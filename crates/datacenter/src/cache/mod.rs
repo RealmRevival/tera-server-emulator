@@ -544,27 +544,95 @@ pub struct QuestItemAmount {
     pub amount: i32,
 }
 
-/// Hunt-and-deliver task (`사냥전달Task`): kills of the listed monsters grant quest items, and
-/// the last objective is their delivery to an NPC once every collection objective is full.
-pub const HUNT_DELIVER: u8 = 11;
+/// Kind of a quest task. The catalog stores the number; the names follow the historical
+/// datasheet task types (`방문Task`, `사냥Task`, ...).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[repr(u8)]
+pub enum TaskKind {
+    /// A task type the server does not run.
+    #[default]
+    Unsupported = 0,
+    /// Talk to an NPC (`방문Task`).
+    VisitNpc = 1,
+    /// Kill the listed monsters (`사냥Task`, `그룹사냥Task`).
+    Kill = 2,
+    /// Use a work object (`오브젝트동작Task`).
+    WorkObject = 3,
+    /// Bring a work-object sample to an NPC (`찔러준아이템전달Task`).
+    DeliverWorkSample = 4,
+    /// Gather the listed collections (`채집완료Task`).
+    Gather = 5,
+    /// Use a quest item (`아이템사용Task`).
+    UseItem = 6,
+    /// Deliver items to an NPC (`아이템전달Task`).
+    DeliverItem = 7,
+    /// Reach an area (`PC이동Task`).
+    ReachArea = 8,
+    /// Watch a movie (`동영상재생Task`).
+    Movie = 9,
+    /// Automatic teleport (`텔레포트Task`).
+    Teleport = 10,
+    /// Hunt-and-deliver (`사냥전달Task`): kills of the listed monsters grant quest items, and
+    /// the last objective is their delivery to an NPC once every collection objective is full.
+    HuntDeliver = 11,
+    /// Repeatable hunt (`반복Task`): kills grant quest items, and a turn-in pays the reward and
+    /// starts the next round.
+    RepeatHunt = 12,
+    /// Gather-and-deliver (`채집Task`): gathering fills the first objective, and the last
+    /// objective delivers the gathered items to an NPC.
+    GatherDeliver = 13,
+    /// Condition task completed by using an item (`조건Task` with `아이템사용`).
+    ConditionUseItem = 14,
+    /// Condition task completed by learning a skill (`조건Task` with `스킬습득`).
+    ConditionLearnSkill = 15,
+    /// Branch (`분기Task`): at its NPC the quest continues on one of several paths, chosen by
+    /// the player or by chance.
+    Branch = 16,
+}
 
-/// Repeatable hunting task (`반복Task`): kills of the listed monsters grant quest items, and a
-/// turn-in pays the reward and starts the next round.
-pub const REPEAT_HUNT: u8 = 12;
+impl Serialize for TaskKind {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_u8(*self as u8)
+    }
+}
 
-/// Gather-and-deliver task (`채집Task`): gathering the collection fills the first objective, and
-/// the last objective delivers the gathered items to an NPC.
-pub const GATHER_DELIVER: u8 = 13;
+impl TaskKind {
+    pub fn from_number(number: u8) -> Self {
+        use TaskKind::*;
+        match number {
+            1 => VisitNpc,
+            2 => Kill,
+            3 => WorkObject,
+            4 => DeliverWorkSample,
+            5 => Gather,
+            6 => UseItem,
+            7 => DeliverItem,
+            8 => ReachArea,
+            9 => Movie,
+            10 => Teleport,
+            11 => HuntDeliver,
+            12 => RepeatHunt,
+            13 => GatherDeliver,
+            14 => ConditionUseItem,
+            15 => ConditionLearnSkill,
+            16 => Branch,
+            _ => Unsupported,
+        }
+    }
 
-/// Condition task completed by using an item (`조건Task` with `아이템사용`).
-pub const CONDITION_USE_ITEM: u8 = 14;
+    /// A task whose last objective delivers what the others collected.
+    pub fn delivers(self) -> bool {
+        matches!(self, Self::HuntDeliver | Self::GatherDeliver)
+    }
 
-/// Condition task completed by learning a skill (`조건Task` with `스킬습득`).
-pub const CONDITION_LEARN_SKILL: u8 = 15;
-
-/// Branch task (`분기Task`): at its NPC the quest continues on one of several paths, chosen by
-/// the player or by chance.
-pub const BRANCH: u8 = 16;
+    /// A task finished by talking to its target NPC.
+    pub fn is_contact(self) -> bool {
+        matches!(
+            self,
+            Self::VisitNpc | Self::DeliverWorkSample | Self::DeliverItem
+        )
+    }
+}
 
 fn default_auto_learn() -> bool {
     true

@@ -386,7 +386,7 @@ pub(super) async fn credit_contact_objectives(
             let Some(quest) = lookup.quest(quest_id).filter(|_| in_scope) else {
                 return Ok(None);
             };
-            if task.kind() == BRANCH && task.branch_npc() == Some(contact) {
+            if task.kind() == TaskKind::Branch && task.branch_npc() == Some(contact) {
                 let next = match credit {
                     ContactCredit::Branch { quest, step, next }
                         if !task.branch_auto
@@ -418,14 +418,14 @@ pub(super) async fn credit_contact_objectives(
                 return Ok(None);
             }
             let credits = match task.kind() {
-                1 | 4 | 7 => task.contact_credits(contact),
-                HUNT_DELIVER | GATHER_DELIVER => task.delivery_credits(contact, row.progress),
+                kind if kind.is_contact() => task.contact_credits(contact),
+                kind if kind.delivers() => task.delivery_credits(contact, row.progress),
                 _ => return Ok(None),
             };
             if credits.is_empty() {
                 return Ok(None);
             }
-            if task.kind() == 7 {
+            if task.kind() == TaskKind::DeliverItem {
                 // A final delivery consumes its items together with the turn-in reward.
                 if engine::following(quest, task, task.next_id).is_none()
                     || task.consumed_items.is_empty()

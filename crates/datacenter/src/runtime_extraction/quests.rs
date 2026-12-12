@@ -5,7 +5,7 @@ use std::{
     io,
 };
 
-use serde::{Serialize, Serializer};
+use serde::Serialize;
 
 use crate::{
     Document, Element, QuestNpc, QuestPosition, QuestReward, QuestRewardItem, Value,
@@ -118,32 +118,8 @@ pub(super) fn position(zone_id: i32, text: &str) -> Option<QuestPosition> {
     .then_some(QuestPosition { zone_id, x, y, z })
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Default)]
-#[repr(u8)]
-enum Kind {
-    #[default]
-    Unsupported,
-    VisitNpc,
-    Kill,
-    WorkObject,
-    DeliverWorkSample,
-    Gather,
-    UseItem,
-    DeliverItem,
-    ReachArea,
-    /// `사냥전달Task`; the cache's `HUNT_DELIVER`.
-    HuntDeliver = 11,
-    /// `반복Task` that hunts for its items; the cache's `REPEAT_HUNT`.
-    RepeatHunt = 12,
-    /// `채집Task`; the cache's `GATHER_DELIVER`.
-    GatherDeliver = 13,
-    /// `조건Task` completed by using an item; the cache's `CONDITION_USE_ITEM`.
-    ConditionUseItem = 14,
-    /// `조건Task` completed by learning a skill; the cache's `CONDITION_LEARN_SKILL`.
-    ConditionLearnSkill = 15,
-    /// `분기Task`; the cache's `BRANCH`.
-    Branch = 16,
-}
+/// Task kinds share their catalog numbers with the runtime cache.
+use crate::TaskKind as Kind;
 
 /// One path of a `분기Task`: its `연결Task`, `확률` for automatic branches and `선택지Text`.
 #[derive(Serialize)]
@@ -154,12 +130,6 @@ struct BranchOption {
     percent: u32,
     #[serde(skip_serializing_if = "Option::is_none")]
     label: Option<String>,
-}
-
-impl Serialize for Kind {
-    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        serializer.serialize_u8(*self as u8)
-    }
 }
 
 #[derive(Default, Serialize)]

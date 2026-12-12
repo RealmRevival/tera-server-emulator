@@ -2,7 +2,7 @@
 
 use serde_json::Value;
 use std::{fs, path::Path, process::Command};
-use tera_datacenter::RuntimeCatalog;
+use tera_datacenter::{RuntimeCatalog, TaskKind};
 
 fn write(path: &Path, name: &str, content: &str) {
     fs::write(path.join(name), content).unwrap();
@@ -349,7 +349,13 @@ fn imports_movie_teleport_and_item_use_tasks_that_gf_ships_empty() {
         (1..=5)
             .map(|id| quest.task(id).unwrap().kind())
             .collect::<Vec<_>>(),
-        [9, 10, 6, 0, 1]
+        [
+            TaskKind::Movie,
+            TaskKind::Teleport,
+            TaskKind::UseItem,
+            TaskKind::Unsupported,
+            TaskKind::VisitNpc
+        ]
     );
 }
 

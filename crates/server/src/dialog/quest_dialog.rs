@@ -43,8 +43,10 @@ pub(super) fn ends_here(quest: &JournalQuest, row: &SavedQuest, npc: QuestNpc) -
 fn talk_ends_here(quest: &JournalQuest, row: &SavedQuest, npc: QuestNpc) -> bool {
     row.step > 0
         && quest.task(row.step).is_some_and(|task| {
-            matches!(task.kind(), 1 | 4)
-                && task.next_id.is_none()
+            matches!(
+                task.kind(),
+                TaskKind::VisitNpc | TaskKind::DeliverWorkSample
+            ) && task.next_id.is_none()
                 && task.branches.is_empty()
                 && !task.contact_credits(npc).is_empty()
         })

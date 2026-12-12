@@ -338,7 +338,10 @@ fn import_quest_tasks(
             .filter(|node| node.has_tag_name("Task"))
         {
             let task_id = integer(task, "id");
-            if quest.task(task_id).is_none_or(|entry| entry.kind() != 0) {
+            if quest
+                .task(task_id)
+                .is_none_or(|entry| entry.kind() != crate::TaskKind::Unsupported)
+            {
                 continue;
             }
             let child_text = descendant_text;

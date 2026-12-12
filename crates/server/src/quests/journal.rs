@@ -3,7 +3,7 @@
 use std::{collections::HashSet, io, sync::Arc};
 
 use tera_database::{SavedQuest, Store};
-use tera_datacenter::RuntimeCatalog;
+use tera_datacenter::{RuntimeCatalog, TaskKind};
 use tera_protocol::{opcode, packets::*, wire::Packet};
 
 use crate::{
@@ -101,7 +101,7 @@ impl JournalView<'_> {
         };
         let mut dialogs = Vec::new();
         for target in targets {
-            let marker = if row.step != 0 && task.kind() == 1 {
+            let marker = if row.step != 0 && task.kind() == TaskKind::VisitNpc {
                 task_position.or_else(|| nearest(target))
             } else {
                 nearest(target).or(task_position)
@@ -118,7 +118,7 @@ impl JournalView<'_> {
             }
         }
         if row.step != 0
-            && matches!(task.kind(), 5 | 8)
+            && matches!(task.kind(), TaskKind::Gather | TaskKind::ReachArea)
             && let Some(pos) = task.position
         {
             dialogs.push(QuestDialogEntry {
@@ -315,7 +315,7 @@ pub async fn initial(
                 && let Some(first_task) = catalog
                     .quest(opening.quest_id)
                     .and_then(|quest| quest.first_task())
-                    .filter(|task| task.kind() == 1)
+                    .filter(|task| task.kind() == TaskKind::VisitNpc)
                 && let Some(target_count) = first_task.target_count()
                 && db
                     .quest_journal(owner)

@@ -20,7 +20,7 @@ pub async fn sync(
         let Some(task) = quest.task(row.step) else {
             continue;
         };
-        if task.kind() != 10 {
+        if task.kind() != tera_datacenter::TaskKind::Teleport {
             continue;
         }
         let Some(dest) = task.destination else {
@@ -133,7 +133,7 @@ pub async fn sync(
         let Some(task) = quest.task(row.step) else {
             continue;
         };
-        if task.kind() == 3 {
+        if task.kind() == tera_datacenter::TaskKind::WorkObject {
             for work_id in task.work_object_ids() {
                 if let Some(work) = catalog.work_object(work_id)
                     && work.quest_id == row.id
@@ -145,7 +145,7 @@ pub async fn sync(
                     }
                 }
             }
-        } else if task.kind() == 9
+        } else if task.kind() == tera_datacenter::TaskKind::Movie
             && task.movie_id > 0
             && visit.work_objects.playing_movies.insert((row.id, task.id))
         {

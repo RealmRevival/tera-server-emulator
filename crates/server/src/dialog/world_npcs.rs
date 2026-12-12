@@ -172,12 +172,12 @@ pub(super) fn compute_markers(
                 (false, false) => ACTIVE_QUEST_MARKER,
             };
             match task.kind() {
-                1 | 4 | 7 | BRANCH => {
+                kind if kind.is_contact() || kind == TaskKind::Branch => {
                     for target in task.target_npcs() {
                         add(target, marker);
                     }
                 }
-                HUNT_DELIVER | GATHER_DELIVER => {
+                kind if kind.delivers() => {
                     if let Some(npc) = task.delivery_npc()
                         && row.progress >= task.collect_target()
                     {

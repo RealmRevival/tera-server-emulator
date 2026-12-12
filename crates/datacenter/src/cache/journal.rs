@@ -13,7 +13,7 @@ impl JournalQuest {
     /// Turn-ins allowed when the quest repeats: `Some(0)` without limit, `None` when it does not.
     pub fn repeat_limit(&self) -> Option<u32> {
         let task = self.final_task()?;
-        (task.kind == REPEAT_HUNT).then_some(task.repeat_limit)
+        (task.kind() == TaskKind::RepeatHunt).then_some(task.repeat_limit)
     }
 
     pub fn final_task(&self) -> Option<&JournalTask> {
@@ -37,11 +37,11 @@ impl JournalQuest {
 
     pub fn turn_in_npc_at(&self, ending: i32) -> Option<QuestNpc> {
         let task = self.task(ending)?;
-        match task.kind {
-            1 | 4 | 7 => task.objectives.first()?.targets.first().copied(),
-            HUNT_DELIVER | GATHER_DELIVER => task.delivery_npc(),
-            REPEAT_HUNT => task.turn_in_npc.or(self.start_npc),
-            3 | 9 | 10 => None,
+        match task.kind() {
+            kind if kind.is_contact() => task.objectives.first()?.targets.first().copied(),
+            kind if kind.delivers() => task.delivery_npc(),
+            TaskKind::RepeatHunt => task.turn_in_npc.or(self.start_npc),
+            TaskKind::WorkObject | TaskKind::Movie | TaskKind::Teleport => None,
             _ => self.start_npc,
         }
     }
@@ -119,18 +119,14 @@ impl JournalQuest {
     }
 }
 
-pub(super) fn delivers(kind: u8) -> bool {
-    matches!(kind, HUNT_DELIVER | GATHER_DELIVER)
-}
-
 impl JournalTask {
-    pub fn kind(&self) -> u8 {
-        self.kind
+    pub fn kind(&self) -> TaskKind {
+        TaskKind::from_number(self.kind)
     }
 
     /// The branch NPC of a branch task.
     pub fn branch_npc(&self) -> Option<QuestNpc> {
-        (self.kind == BRANCH)
+        (self.kind() == TaskKind::Branch)
             .then(|| self.objectives.first()?.targets.first().copied())
             .flatten()
     }
@@ -159,7 +155,8 @@ impl JournalTask {
 
     /// The delivery NPC of a hunt-and-deliver task.
     pub fn delivery_npc(&self) -> Option<QuestNpc> {
-        delivers(self.kind)
+        self.kind()
+            .delivers()
             .then(|| self.objectives.last()?.targets.first().copied())
             .flatten()
     }
@@ -175,7 +172,7 @@ impl JournalTask {
 
     /// Objectives the client tracks: a hunt-and-deliver task shows only its collections.
     pub fn tracked_objectives(&self) -> usize {
-        if delivers(self.kind) {
+        if self.kind().delivers() {
             self.objectives.len().saturating_sub(1)
         } else {
             self.objectives.len()
@@ -217,7 +214,7 @@ impl JournalTask {
     pub fn incomplete_target_npcs(&self, counts: &[i32]) -> Vec<QuestNpc> {
         let mut seen = HashSet::new();
         let mut out = Vec::new();
-        if delivers(self.kind) {
+        if self.kind().delivers() {
             let collections = self.objectives.len().saturating_sub(1);
             let collected =
                 self.objectives[..collections]
@@ -231,12 +228,14 @@ impl JournalTask {
             }
         }
         for (index, objective) in self.objectives.iter().enumerate() {
-            if matches!(self.kind, 2 | HUNT_DELIVER | REPEAT_HUNT)
-                && counts.get(index).copied().unwrap_or(0) >= objective.required_count
+            if matches!(
+                self.kind(),
+                TaskKind::Kill | TaskKind::HuntDeliver | TaskKind::RepeatHunt
+            ) && counts.get(index).copied().unwrap_or(0) >= objective.required_count
             {
                 continue;
             }
-            if delivers(self.kind) && index + 1 == self.objectives.len() {
+            if self.kind().delivers() && index + 1 == self.objectives.len() {
                 continue;
             }
             for &npc in &objective.targets {
@@ -253,11 +252,13 @@ impl JournalTask {
     }
 
     pub fn delivers_work_sample(&self) -> bool {
-        self.kind == 4 // QuestTaskKind.DeliverWorkSample in the normalized cache.
+        self.kind() == TaskKind::DeliverWorkSample
     }
 
     pub fn reach_area(&self) -> Option<&QuestArea> {
-        self.area.as_ref().filter(|_| self.kind == 8)
+        self.area
+            .as_ref()
+            .filter(|_| self.kind() == TaskKind::ReachArea)
     }
 
     pub fn target_count(&self) -> Option<i32> {
@@ -293,7 +294,7 @@ impl JournalTask {
     }
 
     pub fn work_object_credits(&self, work_object_id: i32) -> Vec<(i32, i32)> {
-        if self.kind != 3 {
+        if self.kind() != TaskKind::WorkObject {
             return Vec::new();
         }
         self.objectives
@@ -308,9 +309,9 @@ impl JournalTask {
 
     /// Objectives a kill of `npc` advances, with each objective's required count as the cap.
     pub fn kill_credits(&self, npc: QuestNpc) -> Vec<(i32, i32)> {
-        let collections = match self.kind {
-            2 | REPEAT_HUNT => self.objectives.len(),
-            HUNT_DELIVER => self.objectives.len().saturating_sub(1),
+        let collections = match self.kind() {
+            TaskKind::Kill | TaskKind::RepeatHunt => self.objectives.len(),
+            TaskKind::HuntDeliver => self.objectives.len().saturating_sub(1),
             _ => return Vec::new(),
         };
         self.objectives
@@ -333,7 +334,7 @@ impl JournalTask {
     }
 
     pub fn collection_ids(&self) -> impl Iterator<Item = i32> + '_ {
-        matches!(self.kind, 5 | GATHER_DELIVER)
+        matches!(self.kind(), TaskKind::Gather | TaskKind::GatherDeliver)
             .then(|| {
                 self.objectives
                     .iter()
@@ -346,7 +347,8 @@ impl JournalTask {
 
     /// Objectives a gather of `collection_id` advances, capped at their required counts.
     pub fn gather_credits(&self, collection_id: i32) -> Vec<(i32, i32)> {
-        if !matches!(self.kind, 5 | GATHER_DELIVER) || collection_id <= 0 {
+        if !matches!(self.kind(), TaskKind::Gather | TaskKind::GatherDeliver) || collection_id <= 0
+        {
             return Vec::new();
         }
         self.objectives
@@ -359,7 +361,7 @@ impl JournalTask {
 
     /// Objectives a use of `item_id` advances in a condition task.
     pub fn condition_item_credits(&self, item_id: u32) -> Vec<(i32, i32)> {
-        if self.kind != CONDITION_USE_ITEM || item_id == 0 {
+        if self.kind() != TaskKind::ConditionUseItem || item_id == 0 {
             return Vec::new();
         }
         self.objectives
@@ -372,7 +374,7 @@ impl JournalTask {
 
     /// Objectives learning `skill_id` completes in a condition task.
     pub fn learned_skill_credits(&self, skill_id: u32) -> Vec<(i32, i32)> {
-        if self.kind != CONDITION_LEARN_SKILL || skill_id == 0 {
+        if self.kind() != TaskKind::ConditionLearnSkill || skill_id == 0 {
             return Vec::new();
         }
         self.objectives
@@ -384,7 +386,7 @@ impl JournalTask {
     }
 
     pub fn use_item_credits(&self, item_id: u32) -> Vec<(i32, i32)> {
-        if self.kind != 6 || item_id == 0 {
+        if self.kind() != TaskKind::UseItem || item_id == 0 {
             return Vec::new();
         }
         let matches_ingredient = self.consumed_items.iter().any(|c| c.item_id == item_id);
@@ -403,7 +405,9 @@ impl JournalTask {
     }
 
     pub fn matches_deliver_item(&self, item_id: u32) -> bool {
-        self.kind == 7 && item_id != 0 && self.objectives.iter().any(|goal| goal.item_id == item_id)
+        self.kind() == TaskKind::DeliverItem
+            && item_id != 0
+            && self.objectives.iter().any(|goal| goal.item_id == item_id)
     }
 }
 
@@ -454,14 +458,14 @@ mod journal_task_tests {
         catalog.load_world_content(&overlay).unwrap();
         let quest = catalog.quest(7).unwrap();
         let teleport = quest.task(1).unwrap();
-        assert_eq!(teleport.kind(), 10);
+        assert_eq!(teleport.kind(), TaskKind::Teleport);
         assert_eq!(teleport.arrival_heading, Some(3640));
         assert!(teleport.destination.is_some_and(|dest| dest.zone_id == 5));
-        assert_eq!(quest.task(2).unwrap().kind(), 9);
-        assert_eq!(quest.task(3).unwrap().kind(), 6);
+        assert_eq!(quest.task(2).unwrap().kind(), TaskKind::Movie);
+        assert_eq!(quest.task(3).unwrap().kind(), TaskKind::UseItem);
         assert_eq!(quest.task(3).unwrap().target_count(), Some(1));
         // A use-item task without the objective gains it.
-        assert_eq!(quest.task(4).unwrap().kind(), 6);
+        assert_eq!(quest.task(4).unwrap().kind(), TaskKind::UseItem);
         assert!(
             quest
                 .task(4)

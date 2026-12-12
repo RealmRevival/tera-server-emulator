@@ -10,9 +10,7 @@ use std::{
 };
 
 use tera_database::SavedQuest;
-use tera_datacenter::{
-    GATHER_DELIVER, GatheringNode, QuestPosition, RuntimeCatalog, distance_squared,
-};
+use tera_datacenter::{GatheringNode, QuestPosition, RuntimeCatalog, distance_squared};
 use tera_protocol::{opcode, packets::*, wire::Packet};
 use tokio::time::Instant;
 
@@ -217,7 +215,8 @@ pub fn sync_quest_collections(
     let mut desired_ids: HashSet<i32> = HashSet::new();
     for row in rows.iter().filter(|row| !row.completed && row.step > 0) {
         if let Some(task) = catalog.quest(row.id).and_then(|q| q.task(row.step))
-            && (task.kind() != GATHER_DELIVER || row.progress < task.collect_target())
+            && (task.kind() != tera_datacenter::TaskKind::GatherDeliver
+                || row.progress < task.collect_target())
         {
             desired_ids.extend(task.collection_ids());
         }

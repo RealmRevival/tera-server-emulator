@@ -161,7 +161,8 @@ pub async fn dispatch(
                 class,
                 quests::engine::Scope::default(),
                 |_, task| {
-                    Ok((task.kind() == 9 && task.movie_id == req.Movie)
+                    Ok((task.kind() == tera_datacenter::TaskKind::Movie
+                        && task.movie_id == req.Movie)
                         .then(quests::engine::Finish::default))
                 },
             )

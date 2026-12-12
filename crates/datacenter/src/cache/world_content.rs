@@ -294,7 +294,7 @@ impl RuntimeCatalog {
                 }
                 if let Some(area) = stage.area {
                     let territory_id = area.territory_id;
-                    task.kind = 8;
+                    task.kind = TaskKind::ReachArea as u8;
                     task.area = Some(QuestArea::new(
                         area.zone_id,
                         territory_id,
@@ -326,11 +326,11 @@ impl RuntimeCatalog {
                     territory_dirty = true;
                 }
                 if stage.movie_id > 0 {
-                    task.kind = 9;
+                    task.kind = TaskKind::Movie as u8;
                     task.movie_id = stage.movie_id;
                 }
                 if stage.use_item_id > 0 {
-                    task.kind = 6;
+                    task.kind = TaskKind::UseItem as u8;
                     if let Some(goal) = task
                         .objectives
                         .iter_mut()
@@ -351,7 +351,7 @@ impl RuntimeCatalog {
                     }
                 }
                 if let Some(dest) = stage.destination {
-                    task.kind = 10;
+                    task.kind = TaskKind::Teleport as u8;
                     task.destination = Some(QuestPosition {
                         zone_id: dest.zone_id,
                         x: dest.x,

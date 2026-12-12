@@ -235,8 +235,8 @@ fn closing_frame(
     saved_step: i32,
     credits: &[(i32, i32)],
 ) -> io::Result<Option<Vec<u8>>> {
-    use tera_datacenter::{GATHER_DELIVER, REPEAT_HUNT};
-    if matches!(task.kind(), 2 | REPEAT_HUNT) {
+    use tera_datacenter::TaskKind;
+    if matches!(task.kind(), TaskKind::Kill | TaskKind::RepeatHunt) {
         if saved_step == 0 {
             return Ok(None);
         }
@@ -246,7 +246,7 @@ fn closing_frame(
             .map_err(io::Error::other)?;
         return journal::finished_step(quest, counts, 0).map(Some);
     }
-    if matches!(task.kind(), 5 | GATHER_DELIVER)
+    if matches!(task.kind(), TaskKind::Gather | TaskKind::GatherDeliver)
         && task.tracked_objectives() == 1
         && let [(0, required)] = credits
     {
