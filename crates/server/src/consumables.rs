@@ -147,6 +147,11 @@ async fn use_configured_item(
     if request.OwnerId != 0 && request.OwnerId != game_id && request.OwnerId != owner as u64 {
         return Ok(Some(Vec::new()));
     }
+    // Territory-only items work only where an area section enables them, as the client
+    // already enforces once the section's lists arrive.
+    if !crate::item_sections::allows(visit, item) {
+        return crate::social::system_message("SMT_CANT_USE_ITEM_MISS_AREA", &[]).map(Some);
+    }
     let id = match request.DbId {
         0 => None,
         id => match i64::try_from(id) {
@@ -245,23 +250,6 @@ async fn use_configured_item(
         .await?,
     );
     Ok(Some(frames))
-}
-
-/// Uses a quest item chosen from an NPC conversation (`quest/item_use_contacts.tsv`).
-pub(crate) async fn use_quest_item_at_contact(
-    db: Database,
-    catalog: Arc<RuntimeCatalog>,
-    visit: &mut Visit,
-    item: u32,
-) -> io::Result<Vec<Vec<u8>>> {
-    // Use the ordinary quest transaction, including bag ownership and living state.
-    let frames = try_use_quest_item(db, catalog, visit, item, None, None, false)
-        .await?
-        .unwrap_or_default();
-    if frames.is_empty() {
-        return system_chat("You need that item and the matching quest objective to use it here.");
-    }
-    Ok(frames)
 }
 
 async fn try_use_quest_item(

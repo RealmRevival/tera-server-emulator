@@ -13,6 +13,7 @@ mod gm;
 mod handlers;
 mod http;
 mod inventory;
+mod item_sections;
 mod lobby;
 mod logging;
 mod merchant;

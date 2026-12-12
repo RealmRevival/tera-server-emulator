@@ -55,6 +55,8 @@ pub struct Visit {
     work_mailbox: mpsc::Sender<WorkEvent>,
     pub work_inbox: mpsc::Receiver<WorkEvent>,
     pub hidden_tracked_quests: HashSet<i32>,
+    /// Area sections with item rules the player is inside (`item_sections`).
+    pub item_sections: Vec<crate::item_sections::ActiveSection>,
     item_cooldowns: HashMap<ItemCooldown, Instant>,
     pub enchant_contract: Option<(i32, u64)>,
     pub merchant: Option<Merchant>,
@@ -163,6 +165,7 @@ impl Visit {
                 work_mailbox,
                 work_inbox,
                 hidden_tracked_quests,
+                item_sections: Vec::new(),
                 item_cooldowns: HashMap::new(),
                 enchant_contract: None,
                 merchant: None,

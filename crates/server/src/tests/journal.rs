@@ -450,6 +450,7 @@ async fn verify_onboarding(npc_count: usize) {
         journal: S_QUEST_INFO::default(),
         achievements: S_LOAD_ACHIEVEMENT_LIST::default(),
         stats: S_PLAYER_STAT_UPDATE::default(),
+        item_rules: Vec::new(),
     };
     let mut login = vec![10, 0, 0, 0, 0, 0];
     login.extend("hero".encode_utf16().chain([0]).flat_map(u16::to_le_bytes));

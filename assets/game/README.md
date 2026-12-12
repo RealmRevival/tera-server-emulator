@@ -8,7 +8,7 @@ cargo run -p tera-codegen -- datasheets --input <Datasheet directory>
 
 | Table | Contents |
 | --- | --- |
-| `quest/item_use_contacts.tsv` | Hand-checked fallbacks. The listed NPC offers **Use &lt;label&gt;** during the given quest task and runs the normal quest item use (bag and objective checks included). Use them only for use-item tasks whose inventory request the GF client does not send. |
+| `area/item_sections.tsv` | Area sections with item rules: fence, height bounds and the enabled, disabled and sellable item lists. The server sends them on entering and leaving a section; GF strips the enabled lists, without which territory-only items (Stepstone's Flare Gun) cannot be used. |
 | `quest/fixed_poses.tsv` | Hand-checked scene overrides. Keep the model pose by suppressing ambient movement and social animations for the matching template and shape. |
 | `progression/monster_exp.tsv` | Historical kill XP rounded to whole points. Used only for matching zone, template, shape and level when GF has no positive XP. |
 | `combat/class_stats.tsv` | Class power, endurance, attack speed, critical factor, resist and power, and directional critical adjustment |

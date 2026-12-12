@@ -38,6 +38,8 @@ struct TestClient {
     /// The achievement list pushed at world entry.
     achievements: S_LOAD_ACHIEVEMENT_LIST,
     stats: S_PLAYER_STAT_UPDATE,
+    /// Area section item rules, collected aside: the client keeps them as background state.
+    item_rules: Vec<S_ENABLE_DISABLE_SELLABLE_ITEM_LIST>,
 }
 
 impl TestClient {
@@ -64,6 +66,7 @@ impl TestClient {
             journal: S_QUEST_INFO::default(),
             achievements: S_LOAD_ACHIEVEMENT_LIST::default(),
             stats: S_PLAYER_STAT_UPDATE::default(),
+            item_rules: Vec::new(),
         };
         let mut login = vec![10, 0, 0, 0, 0, 0]; // name offset, empty ticket
         login.extend(account.encode_utf16().chain([0]).flat_map(u16::to_le_bytes));
@@ -130,13 +133,20 @@ impl TestClient {
     }
 
     async fn read(&mut self) -> Vec<u8> {
-        tokio::time::timeout(
-            Duration::from_secs(3),
-            read_frame(&mut self.stream, &mut self.crypto.inbound),
-        )
-        .await
-        .expect("response deadline")
-        .unwrap()
+        loop {
+            let frame = tokio::time::timeout(
+                Duration::from_secs(3),
+                read_frame(&mut self.stream, &mut self.crypto.inbound),
+            )
+            .await
+            .expect("response deadline")
+            .unwrap();
+            if field_u16(&frame, 2).unwrap() != S_ENABLE_DISABLE_SELLABLE_ITEM_LIST::OPCODE {
+                return frame;
+            }
+            self.item_rules
+                .push(S_ENABLE_DISABLE_SELLABLE_ITEM_LIST::decode(&frame).unwrap());
+        }
     }
 
     /// Reads frames until one of type `P` arrives, skipping the others.
@@ -150,13 +160,7 @@ impl TestClient {
     }
 
     async fn expect(&mut self, opcode: u16) -> Vec<u8> {
-        let packet = tokio::time::timeout(
-            Duration::from_secs(3),
-            read_frame(&mut self.stream, &mut self.crypto.inbound),
-        )
-        .await
-        .expect("response deadline")
-        .unwrap();
+        let packet = self.read().await;
         assert_eq!(field_u16(&packet, 2).unwrap(), opcode);
         packet
     }

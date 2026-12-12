@@ -370,6 +370,112 @@ pub fn quest_complete_button(quest: i32, task: i32) -> Option<i32> {
         .copied()
 }
 
+/// An area section with item rules (`area/item_sections.tsv`, from the historical area data).
+#[derive(Clone, Debug, PartialEq)]
+pub struct ItemSection {
+    pub area: i32,
+    pub section: i32,
+    min_z: f32,
+    max_z: f32,
+    fence: Vec<[f32; 2]>,
+    /// Territory-only items usable here.
+    pub enabled: Vec<u32>,
+    /// Items that cannot be used here.
+    pub disabled: Vec<u32>,
+    /// Items that can be sold here.
+    pub sellable: Vec<u32>,
+}
+
+impl ItemSection {
+    /// Whether `xyz` lies inside the section's fence and height bounds.
+    pub fn contains(&self, [x, y, z]: [f32; 3]) -> bool {
+        if z < self.min_z || z > self.max_z {
+            return false;
+        }
+        // Even-odd ray cast over the fence polygon.
+        let mut inside = false;
+        let mut previous = self.fence[self.fence.len() - 1];
+        for &point in &self.fence {
+            if (point[1] > y) != (previous[1] > y)
+                && x < (previous[0] - point[0]) * (y - point[1]) / (previous[1] - point[1])
+                    + point[0]
+            {
+                inside = !inside;
+            }
+            previous = point;
+        }
+        inside
+    }
+}
+
+/// Sections with item rules on `continent`.
+pub fn item_sections(continent: i32) -> &'static [ItemSection] {
+    static TABLE: OnceLock<HashMap<i32, Vec<ItemSection>>> = OnceLock::new();
+    fn ids(row: &Row, column: usize) -> Vec<u32> {
+        match row.text(column) {
+            "-" => Vec::new(),
+            text => text
+                .split(',')
+                .map(|id| {
+                    id.parse()
+                        .unwrap_or_else(|_| panic!("{}:{}: invalid id {id}", row.name, row.line))
+                })
+                .collect(),
+        }
+    }
+    TABLE
+        .get_or_init(|| {
+            let mut table: HashMap<i32, Vec<_>> = HashMap::new();
+            for row in rows(table!("area/item_sections.tsv")) {
+                let fence = row
+                    .text(8)
+                    .split(',')
+                    .map(|point| {
+                        point
+                            .split_once(':')
+                            .and_then(|(x, y)| Some([x.parse().ok()?, y.parse().ok()?]))
+                            .unwrap_or_else(|| {
+                                panic!("{}:{}: invalid point {point}", row.name, row.line)
+                            })
+                    })
+                    .collect();
+                table.entry(row.get(0)).or_default().push(ItemSection {
+                    area: row.get(1),
+                    section: row.get(2),
+                    min_z: row.get(3),
+                    max_z: row.get(4),
+                    enabled: ids(&row, 5),
+                    disabled: ids(&row, 6),
+                    sellable: ids(&row, 7),
+                    fence,
+                });
+            }
+            table
+        })
+        .get(&continent)
+        .map_or(&[], Vec::as_slice)
+}
+
+/// Whether some section enables `item`: such an item is usable only inside those sections.
+pub fn territory_item(item: u32) -> bool {
+    static ITEMS: OnceLock<std::collections::HashSet<u32>> = OnceLock::new();
+    ITEMS
+        .get_or_init(|| {
+            rows(table!("area/item_sections.tsv"))
+                .flat_map(|row| {
+                    match row.text(5) {
+                        "-" => "",
+                        text => text,
+                    }
+                    .split(',')
+                    .filter_map(|id| id.parse().ok())
+                    .collect::<Vec<u32>>()
+                })
+                .collect()
+        })
+        .contains(&item)
+}
+
 /// Items a quest task inserts into or deletes from the bag on completion (`quest/task_items.tsv`,
 /// the historical `완료시삽입아이템` and `완료시삭제아이템`), which GF strips from its quest data.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -409,44 +515,6 @@ pub fn quest_task_items(quest: i32) -> &'static [QuestTaskItems] {
             table
         })
         .get(&quest)
-        .map_or(&[], Vec::as_slice)
-}
-
-/// A quest item an NPC conversation can use on the player's behalf
-/// (`quest/item_use_contacts.tsv`). An emulator fallback for use-item tasks whose inventory
-/// request the GF client does not send; the normal quest transaction still checks the bag.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct QuestItemContact {
-    /// Continent (`zone`) the NPC must be in.
-    pub zone: i32,
-    pub quest: i32,
-    pub task: i32,
-    pub item: u32,
-    /// Item name shown on the `Use <label>` button.
-    pub label: &'static str,
-}
-
-/// Quest item uses offered in the conversation of the NPC `hunting_zone`:`template`.
-pub fn quest_item_contacts(hunting_zone: u16, template: u32) -> &'static [QuestItemContact] {
-    static TABLE: OnceLock<HashMap<(u16, u32), Vec<QuestItemContact>>> = OnceLock::new();
-    TABLE
-        .get_or_init(|| {
-            let mut table: HashMap<_, Vec<_>> = HashMap::new();
-            for row in rows(table!("quest/item_use_contacts.tsv")) {
-                table
-                    .entry((row.get(0), row.get(1)))
-                    .or_default()
-                    .push(QuestItemContact {
-                        zone: row.get(2),
-                        quest: row.get(3),
-                        task: row.get(4),
-                        item: row.get(5),
-                        label: row.text(6),
-                    });
-            }
-            table
-        })
-        .get(&(hunting_zone, template))
         .map_or(&[], Vec::as_slice)
 }
 
@@ -768,21 +836,6 @@ pub fn fixed_pose(zone: u16, template: u32, shape: u32) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn quest_item_contacts_list_deplens_flare_gun() {
-        assert_eq!(
-            quest_item_contacts(599, 151),
-            &[QuestItemContact {
-                zone: 5,
-                quest: 59912,
-                task: 10,
-                item: 81258,
-                label: "Flare Gun",
-            }]
-        );
-        assert!(quest_item_contacts(599, 152).is_empty());
-    }
 
     #[test]
     fn tables_parse_and_cover_every_class_and_level() {

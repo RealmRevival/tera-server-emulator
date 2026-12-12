@@ -139,6 +139,7 @@ async fn world_visit(
         replies.extend(v.dialogs.on_movement(catalog, user, location)?);
         v.schedule_companion();
         if v.entered() && before != location {
+            replies.extend(crate::item_sections::sync(v)?);
             let changes = territory::apply(db.clone(), catalog.clone(), v, Some(before)).await?;
             if changes.journal {
                 replies.extend(journal::refresh(db.clone(), catalog.clone(), v).await?);
@@ -164,6 +165,7 @@ async fn world_visit(
         && let Some(owner) = session.account.as_ref()
     {
         replies.extend(v.initial_vitals_packets()?);
+        replies.extend(crate::item_sections::reset(v)?);
         territory::apply(db.clone(), catalog.clone(), v, None).await?;
         replies.extend(inventory::initial(db.clone(), catalog.clone(), v).await?);
         replies.extend(journal::initial(db.clone(), catalog.clone(), v).await?);

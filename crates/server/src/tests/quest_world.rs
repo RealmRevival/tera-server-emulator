@@ -1317,15 +1317,15 @@ async fn persistent_work_objects_are_visible_before_their_quest() {
 
 #[tokio::test]
 async fn flare_uses_the_embedded_rescue_stage_once_and_stays_until_turn_in() {
-    rescue_flare(false).await;
-}
-
-#[tokio::test]
-async fn deplen_fallback_uses_the_same_quest_item() {
     rescue_flare(true).await;
 }
 
-async fn rescue_flare(via_dialog: bool) {
+#[tokio::test]
+async fn flare_is_refused_outside_the_shrine_section() {
+    rescue_flare(false).await;
+}
+
+async fn rescue_flare(in_shrine: bool) {
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path().join("test.db");
     let db = empty_inventory_fixture(&path);
@@ -1339,22 +1339,20 @@ async fn rescue_flare(via_dialog: bool) {
             },
         )
         .unwrap();
-    rusqlite::Connection::open(&path).unwrap().execute_batch(
-        "UPDATE characters SET zone_id=5,x=33376,y=11047,z=-1882 WHERE id=1; INSERT INTO inventory_items (db_id, character_id, item_id, container, slot, amount) VALUES (101,1,81258,0,0,1);"
-    ).unwrap();
+    // Deplen's rescue spot lies in the World Tree Shrine; the village road does not.
+    let (x, y, z) = if in_shrine {
+        (33376, 11047, -1882)
+    } else {
+        (18308, 3043, -4387)
+    };
+    rusqlite::Connection::open(&path).unwrap().execute_batch(&format!(
+        "UPDATE characters SET zone_id=5,x={x},y={y},z={z} WHERE id=1; INSERT INTO inventory_items (db_id, character_id, item_id, container, slot, amount) VALUES (101,1,81258,0,0,1);"
+    )).unwrap();
     // GF leaves the use task untyped. The embedded stage restores the action.
     std::fs::write(temp.path().join("quests.json"),r#"[{"QuestId":59912,"IsMission":true,"Tasks":[
         {"Id":10,"NextId":11,"Kind":0,"Objectives":[{"ItemId":81258,"RequiredCount":1}]},
         {"Id":11,"Kind":1,"Objectives":[{"Targets":[{"HuntingZoneId":599,"TemplateId":151}],"RequiredCount":1}]}
     ]}]"#).unwrap();
-    if via_dialog {
-        std::fs::write(temp.path().join("npcs.tsv"),"hunting_zone_id\ttemplate_id\tshape_id\tlevel\tmax_hp\tscale\tvillager\tname\n599\t151\t530210\t32\t945\t1.0\t1\tDeplen\n").unwrap();
-        std::fs::write(
-            temp.path().join("spawns.tsv"),
-            "zone_id\thunting_zone_id\ttemplate_id\tx\ty\tz\n5\t599\t151\t33437\t10994\t-1870\n",
-        )
-        .unwrap();
-    }
     let mut catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
     catalog.load_embedded_world_content().unwrap();
     let (address, server) = host_test_world(db.clone(), Arc::new(catalog), None, 1).await;
@@ -1365,44 +1363,34 @@ async fn rescue_flare(via_dialog: bool) {
         DbId: 101,
         ..Default::default()
     };
-    if via_dialog {
-        let actor = client.receive_next::<S_SPAWN_NPC>().await;
-        assert_eq!(actor.TemplateId, 151);
-        client
-            .send(C_NPC_CONTACT {
-                GameId: actor.GameId,
-            })
-            .await;
-        let menu = client.receive_next::<S_DIALOG>().await;
-        let option = menu
-            .Buttons
-            .iter()
-            .find(|b| b.Text == "Use Flare Gun")
-            .unwrap();
-        client
-            .send(C_DIALOG {
-                Id: menu.Id,
-                Index: option.Index,
-                ..Default::default()
-            })
-            .await;
+    // World entry hands the client the shrine's item rules, enabling the Flare Gun there only.
+    let enabled = client
+        .item_rules
+        .iter()
+        .any(|rules| rules.ApplyEnabled && rules.Enabled.iter().any(|e| e.ItemId == 81258));
+    assert_eq!(enabled, in_shrine);
+    client.send(request.clone()).await;
+    if in_shrine {
+        let journal = client.receive_next::<S_QUEST_INFO>().await;
+        assert!(journal.Quests.iter().any(|q| q.Id == 59912 && q.Step == 11));
+        // A second use no longer matches the replaced task.
+        client.send(request).await;
     } else {
-        client.send(request.clone()).await;
+        client.receive_next::<S_SYSTEM_MESSAGE>().await;
     }
-    let journal = client.receive_next::<S_QUEST_INFO>().await;
-    assert!(journal.Quests.iter().any(|q| q.Id == 59912 && q.Step == 11));
-    client.send(request).await;
     client
         .write(frame(opcode::C_REQUEST_GAMESTAT_PING, &[]).unwrap())
         .await;
     client.receive_next::<S_RESPONSE_GAMESTAT_PONG>().await;
-    assert!(
-        db.lock()
-            .quest_journal(1)
-            .unwrap()
-            .iter()
-            .any(|r| r.id == 59912 && r.step == 11)
-    );
+    let step = db
+        .lock()
+        .quest_journal(1)
+        .unwrap()
+        .iter()
+        .find(|r| r.id == 59912)
+        .unwrap()
+        .step;
+    assert_eq!(step, if in_shrine { 11 } else { 10 });
     assert_eq!(
         db.lock().items(1, Container::Inventory).unwrap()[0].template,
         81258

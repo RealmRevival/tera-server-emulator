@@ -374,3 +374,20 @@ packet S_SYSTEM_MESSAGE_LOOT_ITEM {
     int32 DisplayType = 0;
     bool Show = true;
 }
+
+struct SectionItemEntry {
+    int32 ItemId;
+}
+
+# Item rules of an area section, sent when the player enters (`Apply*` true) or leaves (false)
+# it. Layout follows the historical server's writer: enabled, disabled and sellable item lists,
+# then one flag per list. GF strips `enableItemId` from its client area data, so a
+# territory-only item (`useOnlyTerritory`) is usable only after this packet enables it.
+packet S_ENABLE_DISABLE_SELLABLE_ITEM_LIST {
+    array<SectionItemEntry> Enabled;
+    array<SectionItemEntry> Disabled;
+    array<SectionItemEntry> Sellable;
+    bool ApplyEnabled;
+    bool ApplyDisabled;
+    bool ApplySellable;
+}

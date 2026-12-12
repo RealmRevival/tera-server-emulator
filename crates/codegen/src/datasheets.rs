@@ -146,6 +146,7 @@ pub fn generate(directory: &Path) -> io::Result<Vec<Table>> {
     tables.push(hunt_credit(directory)?);
     tables.push(complete_buttons(directory)?);
     tables.push(task_items(directory)?);
+    tables.push(item_sections(directory)?);
     tables.push(achievement_any_condition(directory)?);
     tables.push(boss_gauge_layers(directory)?);
     tables.extend(skill_links(directory)?);
@@ -736,6 +737,123 @@ fn task_items(directory: &Path) -> io::Result<Table> {
                 .map(|((quest, task), (granted, consumed))| {
                     vec![quest.to_string(), task.to_string(), granted, consumed]
                 }),
+        ),
+    })
+}
+
+/// Area sections with item rules (`Section@enableItemId`, `disableItemId`, `sellableItemId`):
+/// the continent, the section's fence and height bounds, and the three lists. The historical
+/// server sends them to the client on entering and leaving the section; GF strips the
+/// enabled list from its client area data.
+fn item_sections(directory: &Path) -> io::Result<Table> {
+    let mut paths: Vec<PathBuf> = fs::read_dir(directory.join("AreaData"))?
+        .filter_map(|entry| entry.ok().map(|entry| entry.path()))
+        .filter(|path| path.extension().is_some_and(|ext| ext == "xml"))
+        .collect();
+    paths.sort();
+    let ids = |section: Node, name: &str| -> String {
+        let list: Vec<&str> = section
+            .attribute(name)
+            .unwrap_or("")
+            .split(',')
+            .map(str::trim)
+            .filter(|id| id.parse::<u32>().is_ok_and(|id| id > 0))
+            .collect();
+        if list.is_empty() {
+            "-".to_owned()
+        } else {
+            list.join(",")
+        }
+    };
+    let float = |section: Node, name: &str| {
+        section
+            .attribute(name)
+            .and_then(|value| value.trim().parse::<f32>().ok())
+            .unwrap_or(0.0)
+    };
+    let mut rows = Vec::new();
+    for path in paths {
+        let text = fs::read_to_string(&path)?;
+        let document = parse(text.trim_start_matches('\u{feff}'))?;
+        let root = document.root_element();
+        let number = |name: &str| {
+            root.attribute(name)
+                .and_then(|value| value.trim().parse::<i32>().ok())
+        };
+        let (Some(continent), Some(area)) = (number("continentId"), number("id")) else {
+            continue;
+        };
+        for section in root
+            .descendants()
+            .filter(|node| node.has_tag_name("Section"))
+        {
+            let lists = [
+                ids(section, "enableItemId"),
+                ids(section, "disableItemId"),
+                ids(section, "sellableItemId"),
+            ];
+            if lists.iter().all(|list| list == "-") {
+                continue;
+            }
+            let Some(id) = section
+                .attribute("id")
+                .and_then(|id| id.trim().parse::<i32>().ok())
+            else {
+                continue;
+            };
+            let points: Vec<[f32; 3]> = section
+                .children()
+                .filter(|node| node.has_tag_name("Fence"))
+                .filter_map(|fence| {
+                    let mut parts = fence
+                        .attribute("pos")?
+                        .split(',')
+                        .map(|part| part.trim().parse::<f32>().ok());
+                    Some([parts.next()??, parts.next()??, parts.next()??])
+                })
+                .collect();
+            if points.len() < 3 {
+                continue;
+            }
+            // Heights are whole units, as the historical server truncates them.
+            let low = points.iter().map(|p| p[2] as i32).min().unwrap_or(0);
+            let high = points.iter().map(|p| p[2] as i32).max().unwrap_or(0);
+            let min_z = (low as f32 - float(section, "subtractMinZ")) as i32;
+            let max_z = (high as f32 + float(section, "addMaxZ")) as i32;
+            let fence = points
+                .iter()
+                .map(|p| format!("{}:{}", p[0].round() as i64, p[1].round() as i64))
+                .collect::<Vec<_>>()
+                .join(",");
+            let [enabled, disabled, sellable] = lists;
+            rows.push(vec![
+                continent.to_string(),
+                area.to_string(),
+                id.to_string(),
+                min_z.to_string(),
+                max_z.to_string(),
+                enabled,
+                disabled,
+                sellable,
+                fence,
+            ]);
+        }
+    }
+    Ok(Table {
+        path: "area/item_sections.tsv",
+        content: tsv(
+            &[
+                "continent",
+                "area",
+                "section",
+                "min_z",
+                "max_z",
+                "enabled",
+                "disabled",
+                "sellable",
+                "fence",
+            ],
+            rows,
         ),
     })
 }

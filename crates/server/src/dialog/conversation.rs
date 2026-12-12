@@ -133,20 +133,6 @@ pub async fn dispatch(
             entry.Index = entry.Id;
             buttons.push(entry);
         }
-        // A second way to submit a quest item use when the GF inventory sends no request.
-        // Contact range is checked both here and again on selection.
-        for rule in tera_assets::quest_item_contacts(contact.hunting_zone_id, contact.template_id) {
-            if rule.zone == zone
-                && choices.len() < 5
-                && snapshot
-                    .iter()
-                    .any(|r| r.id == rule.quest && r.step == rule.task && !r.completed)
-            {
-                choices.push(Choice::UseQuestItem(rule.item));
-                let label = format!("Use {}", rule.label);
-                buttons.push(button(&label, choices.len() as u32, OPTION_BUTTON));
-            }
-        }
         push_source_entries(&catalog, source, &mut choices, &mut buttons);
         let reward_quest = choices.iter().find_map(|choice| match choice {
             Choice::TurnIn(id) => catalog
@@ -232,12 +218,6 @@ pub async fn dispatch(
         let mut frames = Vec::new();
         if (request.Index as usize) <= dialog.choices.len() {
             match dialog.choices[request.Index as usize - 1] {
-                Choice::UseQuestItem(item) => {
-                    frames.extend(
-                        crate::consumables::use_quest_item_at_contact(db, catalog, visit, item)
-                            .await?,
-                    );
-                }
                 Choice::Shop(index) => {
                     if let Some(storefront) = catalog.storefronts().get(index) {
                         frames.extend(merchant::open(storefront, visit)?);
