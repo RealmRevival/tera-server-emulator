@@ -96,6 +96,23 @@ pub struct WorkObjects {
 }
 
 impl WorkObjects {
+    /// The quest transaction has already stored the destination. Only the
+    /// visual transition is delayed while the client plays the script.
+    pub(crate) fn schedule_departure(
+        &mut self,
+        script: u32,
+        zone_id: i32,
+        xyz: [f32; 3],
+        heading: i16,
+    ) {
+        self.pending_teleport = Some(PendingWorkTeleport {
+            deadline: Instant::now() + departure_script_delay(script),
+            zone_id,
+            xyz,
+            heading,
+        });
+    }
+
     pub fn departing(&self) -> bool {
         self.pending_teleport.is_some()
     }

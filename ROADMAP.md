@@ -1,5 +1,8 @@
 # Roadmap
 
+- [x] Separate initial selection and transfer cleanup. Preserve the committed destination and live vitals on interrupted travel.
+- [ ] Verify ordinary and interrupted party travel on two GF desktops, including reconnect during departure.
+
 - [x] Group pending launches, impacts and end notifications. Clear old-space actions on travel and disconnect.
 - [ ] Verify concurrent casts and travel during flight with two desktop clients.
 

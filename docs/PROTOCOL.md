@@ -1,5 +1,9 @@
 # TERA GF 115.02 Network & Launcher Protocol
 
+## Interrupted topology load (2026-12-12)
+
+The encrypted party regression disconnects the leader after the village teleport sends `S_LOAD_TOPO` and before `C_LOAD_TOPO_FIN`. The remaining player receives `S_LEAVE_PARTY`. A second encrypted test acknowledges the transfer, receives the spawn and verifies that the other member still receives party markers from the leader.
+
 ## Scheduled projectile notifications (2026-12-12)
 
 For a delayed server-spawned projectile, the pending action owns both `S_START_USER_PROJECTILE` and the matching `S_END_USER_PROJECTILE` until release. Cancellation before release discards both frames and queued impacts. Departure sends end frames for visible flights to the old space before removing the player. Client hit reports remain ignored.

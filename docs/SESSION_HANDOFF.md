@@ -1,5 +1,7 @@
 # Session Handoff
 
+Session phases distinguish initial selection, active presence and travel. Headless checks cover failed starter setup, disconnect during a departure script and disconnect before destination acknowledgement. On desktop check a two-player party during ordinary travel and interrupted travel. Confirm the saved destination and live HP and MP after reconnect.
+
 Delayed launches now own their effects until release. Verify interrupted casts and travel during flight with two clients. Check that the old space sees the end before despawn and that no old impacts reach the destination.
 
 Inventory changes now require a transaction or savepoint. Test discarding a partial stack and retrieving a stored starting item on desktop. Stored copies count toward recovery and must be retrieved for use.
@@ -189,11 +191,7 @@ Keep this file at or under 200 lines. Older sessions live in git history (and, o
 - `emu-launcher` 0.3.0 is on crates.io (published by the owner; later tags publish through crates.io Trusted Publishing). `tera-launcher` now depends on `emu-launcher-core`/`emu-launcher-ui` `0.3` instead of the Git tag.
 - Not verified yet: the installer and the update flow on a desktop.
 
-## Review fixes: loot, achievement rewards, zone saves, peer despawns (2026-12-05)
+## Review follow-up (2026-12-05)
 
-- A loot pickup into a full bag removed the drop from the registry and lost it. A failed grant now puts the drop back and tells the player the bag is full; the combat test fills the bag, fails, frees it and loots the same drop.
-- Achievements were stored as done before their rewards, each reward in its own transaction, so a full bag lost items. Completion, money and items now commit together; what does not fit goes out as an `Achievements` parcel (database test).
-- Location saves never wrote the zone: Teleport to Village, quest teleports into another zone and the logout save paired the old zone with new coordinates. `save_location` and `save_world_state` now always store the zone (the GM teleport uses the same call); the services test starts in zone 13 and checks zone 5 after the village teleport.
-- Peer replication dropped a `S_DESPAWN_USER`/companion despawn when the viewer's mailbox was full while forgetting the avatar, leaving a ghost. Such despawns are queued per viewer and retried before the next spawn and on the viewer's reconcile (unit test).
-- `tera-portal` accepts `TERA_PORT` like the server (`TERA_GAME_PORT` still wins). `AGENTS.md` known gaps and the architecture's catalog format note were stale and were updated.
+Earlier fixes cover full bags, reward parcels, zone saves and peer despawn retries. See git history for regression details.
 - Not done: party achievements still come from roster packets (only a dropped roster loses them); SQLite contention needs measuring before any pool; typed test fixtures and the `npcs.rs`/`dialog` splits are refactors left for later. The server ignores `TERA_DATACENTER_PATH` (the launcher sets it); it loads only the prebuilt catalog, which matters for releases.

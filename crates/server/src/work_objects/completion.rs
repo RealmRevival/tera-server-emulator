@@ -155,13 +155,12 @@ pub async fn tick(
                     // Sync work objects immediately so the interaction marker disappears while
                     // the departure script plays its fade-out and red system message.
                     frames.extend(sync(db, catalog, visit).await?);
-                    visit.work_objects.pending_teleport = Some(PendingWorkTeleport {
-                        deadline: Instant::now()
-                            + departure_script_delay(template.departure_script_id),
-                        zone_id: dest.zone_id,
-                        xyz: [dest.x, dest.y, dest.z],
+                    visit.work_objects.schedule_departure(
+                        template.departure_script_id,
+                        dest.zone_id,
+                        [dest.x, dest.y, dest.z],
                         heading,
-                    });
+                    );
                     return Ok(frames);
                 }
                 frames.extend(visit.teleport_to(

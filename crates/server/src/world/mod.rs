@@ -41,6 +41,15 @@ pub(crate) enum ItemCooldown {
     Group(u32),
 }
 
+/// Both initial entry and travel await a topology acknowledgement, but only
+/// travel has an existing party membership and live vitals to preserve.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum VisitPhase {
+    Selected,
+    Present,
+    Transferring,
+}
+
 pub struct Visit {
     db: Database,
     online: Players,
@@ -48,7 +57,7 @@ pub struct Visit {
     state: Selected,
     catalog: Arc<RuntimeCatalog>,
     stat_inputs: Inputs,
-    entered: bool,
+    phase: VisitPhase,
     has_moved: bool,
     mailbox: mpsc::Sender<Vec<u8>>,
     pub inbox: mpsc::Receiver<Vec<u8>>,
@@ -84,28 +93,65 @@ pub struct Visit {
 
 impl Drop for Visit {
     fn drop(&mut self) {
-        if self.entered {
+        let id = self.state.character.Id;
+        if self.phase != VisitPhase::Selected {
             self.inbox.close();
-            self.unpublish();
-            self.parties.lock().disconnect(self.state.character.Id);
-        }
-        {
-            let mut db = self.db.lock();
-            if self.entered
-                && let Err(e) = db.save_world_state(
-                    self.state.character.Id,
-                    self.state.zone,
-                    self.state.xyz,
-                    self.state.heading,
-                    self.state.character.Hp,
-                    self.state.character.Mp,
-                )
-            {
-                tracing::error!("Failed to persist character state: {e}");
+            if self.entered() {
+                self.unpublish();
             }
-            db.release(self.state.character.Id);
+            self.parties.lock().disconnect(id);
         }
+
+        // Travel has already committed the destination. During a departure
+        // script the visible coordinates still describe the previous map.
+        let mut db = self.db.lock();
+        let hp = self.state.character.Hp;
+        let mp = self.state.character.Mp;
+        let saved = match self.phase {
+            VisitPhase::Selected => Ok(()),
+            VisitPhase::Present if !self.work_objects.departing() => db.save_world_state(
+                id,
+                self.state.zone,
+                self.state.xyz,
+                self.state.heading,
+                hp,
+                mp,
+            ),
+            VisitPhase::Present | VisitPhase::Transferring => db.save_vitals(id, hp, mp),
+        };
+        if let Err(e) = saved {
+            tracing::error!("Failed to persist character state: {e}");
+        }
+        db.release(id);
     }
+}
+
+fn prepare_character(
+    store: &mut tera_database::Store,
+    catalog: &RuntimeCatalog,
+    account: &str,
+    selected: &mut Selected,
+) -> io::Result<(Inputs, HashSet<i32>)> {
+    let id = selected.character.Id;
+    let class = selected.character.Class;
+    store
+        .ensure_starter_items(id, class)
+        .map_err(io::Error::other)?;
+    if selected.character.Equipment == [0; 48] {
+        store
+            .ensure_starter_equipment(id, class)
+            .map_err(io::Error::other)?;
+        selected.character = store
+            .list(account)
+            .map_err(io::Error::other)?
+            .into_iter()
+            .find(|c| c.Id == id)
+            .ok_or_else(|| {
+                io::Error::new(io::ErrorKind::NotFound, "selected character disappeared")
+            })?;
+    }
+    let hidden = store.hidden_tracked_quests(id).map_err(io::Error::other)?;
+    Ok((Inputs::load(store, catalog, id)?, hidden))
 }
 
 impl Visit {
@@ -120,29 +166,13 @@ impl Visit {
     ) -> io::Result<Option<Self>> {
         let id = i32::read(packet, &mut 4)?;
         with_database(db.clone(), move |store| {
-            let hidden_tracked_quests =
-                store.hidden_tracked_quests(id).map_err(io::Error::other)?;
-            let mut state = store.select(&account, id).map_err(io::Error::other)?;
-            if let Some(selected) = state.as_mut() {
-                store
-                    .ensure_starter_items(selected.character.Id, selected.character.Class)
-                    .map_err(io::Error::other)?;
-                if selected.character.Equipment == [0; 48] {
-                    store
-                        .ensure_starter_equipment(selected.character.Id, selected.character.Class)
-                        .map_err(io::Error::other)?;
-                    if let Some(refreshed) = store
-                        .list(&account)
-                        .map_err(io::Error::other)?
-                        .into_iter()
-                        .find(|c| c.Id == selected.character.Id)
-                    {
-                        selected.character = refreshed;
-                    }
-                }
-            }
-            let Some(state) = state else { return Ok(None) };
-            let stat_inputs = Inputs::load(store, &catalog, id)?;
+            let Some(mut state) = store.select(&account, id).map_err(io::Error::other)? else {
+                return Ok(None);
+            };
+            // Until Visit exists there is no Drop handler to release the reservation.
+            let (stat_inputs, hidden_tracked_quests) =
+                prepare_character(store, &catalog, &account, &mut state)
+                    .inspect_err(|_| store.release(id))?;
             let (mailbox, inbox) = mpsc::channel(64);
             let (work_mailbox, work_inbox) = mpsc::channel(64);
             Ok(Some(Self {
@@ -152,7 +182,7 @@ impl Visit {
                 state,
                 catalog,
                 stat_inputs,
-                entered: false,
+                phase: VisitPhase::Selected,
                 has_moved: false,
                 mailbox,
                 inbox,
@@ -355,8 +385,8 @@ impl Visit {
 
     pub fn handle(&mut self, code: u16, packet: &[u8]) -> io::Result<Vec<Vec<u8>>> {
         match code {
-            opcode::C_LOAD_TOPO_FIN if !self.entered => {
-                self.entered = true;
+            opcode::C_LOAD_TOPO_FIN if !self.entered() => {
+                self.phase = VisitPhase::Present;
                 self.publish()?;
                 let [x, y, z] = self.state.xyz;
                 Ok(vec![
@@ -376,7 +406,7 @@ impl Visit {
                     .encode()?,
                 ])
             }
-            opcode::C_PLAYER_LOCATION if self.entered => {
+            opcode::C_PLAYER_LOCATION if self.entered() => {
                 let request = C_PLAYER_LOCATION::decode(packet)?;
                 let xyz = [request.X, request.Y, request.Z];
                 let destination = [request.DestX, request.DestY, request.DestZ];
@@ -408,7 +438,7 @@ impl Visit {
                 }
                 Ok(vec![])
             }
-            opcode::C_PLAYER_FLYING_LOCATION if self.entered => {
+            opcode::C_PLAYER_FLYING_LOCATION if self.entered() => {
                 let request = C_PLAYER_FLYING_LOCATION::decode(packet)?;
                 let xyz = [request.X, request.Y, request.Z];
                 if xyz
@@ -445,14 +475,14 @@ impl Visit {
                 S_PREPARE_RETURN_TO_LOBBY { Time: 0 }.encode()?,
                 frame(opcode::S_RETURN_TO_LOBBY, &[])?,
             ]),
-            opcode::C_SET_VISIBLE_RANGE if self.entered && packet.len() >= 8 => {
+            opcode::C_SET_VISIBLE_RANGE if self.entered() && packet.len() >= 8 => {
                 if let Ok(range) = i32::read(packet, &mut 4) {
                     tracing::debug!(target: "world", "C_SET_VISIBLE_RANGE range={range}");
                 }
                 self.online.lock().reconcile(self.character().Id, true)?;
                 Ok(Vec::new())
             }
-            opcode::C_SOCIAL if self.entered => {
+            opcode::C_SOCIAL if self.entered() => {
                 let request = C_SOCIAL::decode(packet)?;
                 let frame = S_SOCIAL {
                     Target: self.game_id(),
@@ -470,12 +500,12 @@ impl Visit {
                 }
                 Ok(vec![frame])
             }
-            opcode::C_UNMOUNT_VEHICLE if self.entered => self.set_mount(0, 0),
+            opcode::C_UNMOUNT_VEHICLE if self.entered() => self.set_mount(0, 0),
             _ => Ok(vec![]),
         }
     }
 
     pub fn entered(&self) -> bool {
-        self.entered
+        self.phase == VisitPhase::Present
     }
 }

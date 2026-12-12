@@ -531,9 +531,7 @@ async fn verify_onboarding(npc_count: usize) {
     server.await.unwrap();
 }
 
-#[tokio::test]
-async fn party_members_see_each_others_abnormalities() {
-    let (address, server) = start_test_world(None).await;
+async fn connect_party(address: std::net::SocketAddr) -> (TestClient, TestClient) {
     let mut alice = TestClient::connect(address, "first", 1).await;
     let mut boris = TestClient::connect(address, "second", 2).await;
     alice
@@ -552,6 +550,53 @@ async fn party_members_see_each_others_abnormalities() {
         .await;
     alice.receive_next::<S_PARTY_MEMBER_LIST>().await;
     boris.receive_next::<S_PARTY_MEMBER_LIST>().await;
+    (alice, boris)
+}
+
+#[tokio::test]
+async fn acknowledged_transfer_preserves_party_membership() {
+    let (address, server) = start_test_world(None).await;
+    let (mut alice, mut boris) = connect_party(address).await;
+    alice.send(C_TELEPORT_TO_VILLAGE::default()).await;
+    alice.receive_next::<S_LOAD_TOPO>().await;
+    alice
+        .write(frame(opcode::C_LOAD_TOPO_FIN, &[]).unwrap())
+        .await;
+    alice.receive_next::<S_SPAWN_ME>().await;
+    let markers = vec![PartyMarker {
+        Color: 2,
+        Target: 42,
+    }];
+    alice
+        .send(C_PARTY_MARKER {
+            Markers: markers.clone(),
+        })
+        .await;
+    assert_eq!(
+        boris.receive_next::<S_PARTY_MARKER>().await.Markers,
+        markers
+    );
+    drop((alice, boris));
+    server.await.unwrap();
+}
+
+#[tokio::test]
+async fn disconnect_during_transfer_releases_the_party() {
+    let (address, server) = start_test_world(None).await;
+    let (mut alice, mut boris) = connect_party(address).await;
+    alice.send(C_TELEPORT_TO_VILLAGE::default()).await;
+    alice.receive_next::<S_LOAD_TOPO>().await;
+    // The old presence has gone, but the party still owns this session until disconnect.
+    drop(alice);
+    boris.receive_next::<S_LEAVE_PARTY>().await;
+    drop(boris);
+    server.await.unwrap();
+}
+
+#[tokio::test]
+async fn party_members_see_each_others_abnormalities() {
+    let (address, server) = start_test_world(None).await;
+    let (mut alice, mut boris) = connect_party(address).await;
 
     alice
         .send(C_CHAT {
@@ -619,24 +664,7 @@ async fn leader_party_markers_reach_every_member_and_others_are_ignored() {
     std::fs::write(temp.path().join("quests.json"), "[]").unwrap();
     let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
     let (address, server) = host_test_world(db, catalog, None, 2).await;
-    let mut alice = TestClient::connect(address, "first", 1).await;
-    let mut boris = TestClient::connect(address, "second", 2).await;
-    alice
-        .send(C_REQUEST_CONTRACT {
-            Name: "Boris".into(),
-            Type: 4,
-            ..Default::default()
-        })
-        .await;
-    let invite = boris.receive_next::<S_REQUEST_CONTRACT>().await;
-    boris
-        .send(C_ACCEPT_CONTRACT {
-            Type: 4,
-            Id: invite.Id,
-        })
-        .await;
-    alice.receive_next::<S_PARTY_MEMBER_LIST>().await;
-    boris.receive_next::<S_PARTY_MEMBER_LIST>().await;
+    let (mut alice, mut boris) = connect_party(address).await;
 
     let markers = vec![
         PartyMarker {

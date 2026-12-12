@@ -8,7 +8,7 @@ impl Visit {
     /// Snapshot the live pools under the same lock for both transfer and logout.
     pub(super) fn unpublish(&mut self) {
         let endings = self.combat.leave_space();
-        if !self.entered {
+        if !self.entered() {
             return;
         }
         let id = self.state.character.Id;

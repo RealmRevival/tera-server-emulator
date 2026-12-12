@@ -340,7 +340,7 @@ impl Visit {
 
     pub fn vitals(&self) -> Vitals {
         let c = self.character();
-        if self.entered
+        if self.entered()
             && let Some(player) = self.online.lock().players.get(&c.Id)
         {
             return Vitals {

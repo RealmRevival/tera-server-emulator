@@ -2,6 +2,100 @@
 
 use super::*;
 
+async fn select_first(
+    db: &persistence::Database,
+    players: online::Players,
+) -> std::io::Result<Option<world::Visit>> {
+    world::Visit::select(
+        db.clone(),
+        players,
+        party::Parties::default(),
+        Arc::default(),
+        Arc::default(),
+        "first".into(),
+        &frame(opcode::C_SELECT_USER, &1i32.to_le_bytes()).unwrap(),
+    )
+    .await
+}
+
+#[tokio::test]
+async fn failed_character_setup_releases_only_its_own_reservation() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("test.db");
+    let db = test_store(&path);
+    let sql = rusqlite::Connection::open(&path).unwrap();
+    sql.execute_batch(
+        "CREATE TRIGGER reject_starter BEFORE INSERT ON inventory_items
+        BEGIN SELECT RAISE(ABORT, 'starter insertion failed'); END;",
+    )
+    .unwrap();
+    assert!(select_first(&db, Default::default()).await.is_err());
+    sql.execute_batch("DROP TRIGGER reject_starter").unwrap();
+    let visit = select_first(&db, Default::default())
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(!visit.entered());
+    assert!(
+        select_first(&db, Default::default())
+            .await
+            .unwrap()
+            .is_none()
+    );
+    assert!(
+        select_first(&db, Default::default())
+            .await
+            .unwrap()
+            .is_none()
+    );
+    // An unacknowledged initial selection has no live world snapshot to save.
+    db.lock().save_vitals(1, 21, 12).unwrap();
+    drop(visit);
+    let selected = db.lock().select("first", 1).unwrap().unwrap();
+    assert_eq!((selected.character.Hp, selected.character.Mp), (21, 12));
+    db.lock().release(1);
+}
+
+#[tokio::test]
+async fn disconnect_during_transfer_preserves_live_pools_and_destination() {
+    verify_departure(false).await;
+    verify_departure(true).await;
+}
+
+async fn verify_departure(during_script: bool) {
+    let db = test_store(Path::new(":memory:"));
+    let players = online::Players::default();
+    let mut visit = select_first(&db, players.clone()).await.unwrap().unwrap();
+    visit.handle(opcode::C_LOAD_TOPO_FIN, &[]).unwrap();
+    {
+        let mut online = players.lock();
+        let player = online.players.get_mut(&1).unwrap();
+        player.hp = 41;
+        player.mp = 17;
+    }
+    let destination = [111.0, 222.0, 333.0];
+    db.lock().save_location(1, 13, destination, 45).unwrap();
+    if during_script {
+        visit
+            .work_objects
+            .schedule_departure(1, 13, destination, 45);
+        assert!(visit.entered());
+    } else {
+        visit.teleport_to(13, destination, 45).unwrap();
+        assert!(!visit.entered());
+    }
+    drop(visit);
+    assert!(!players.lock().players.contains_key(&1));
+    let mut store = db.lock();
+    let selected = store.select("first", 1).unwrap().unwrap();
+    assert_eq!((selected.character.Hp, selected.character.Mp), (41, 17));
+    assert_eq!(
+        (selected.zone, selected.xyz, selected.heading),
+        (13, destination, 45)
+    );
+    store.release(1);
+}
+
 #[tokio::test]
 async fn crests_parcels_web_shop_and_unstuck_persist_and_roundtrip() {
     let temp = tempfile::tempdir().unwrap();

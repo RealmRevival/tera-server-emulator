@@ -22,7 +22,7 @@ impl Visit {
         heading: i16,
     ) -> io::Result<Vec<Vec<u8>>> {
         self.unpublish();
-        self.entered = false;
+        self.phase = VisitPhase::Transferring;
         (self.work_mailbox, self.work_inbox) = mpsc::channel(64);
         self.has_moved = false;
         self.state.zone = zone;

@@ -1,5 +1,9 @@
 # Research & Implementation Status
 
+## Transfer disconnects and character reservations (2026-12-12)
+
+A headless transfer test previously reloaded 2,007 HP and 1,300 MP after the online values had reached 41 and 17. Both the delayed departure and loading cases now preserve 41 and 17 alongside the committed destination. An encrypted two-player test confirms that the remaining member receives the party leave packet. An injected SQLite failure during starter setup permits a retry without releasing an existing session's reservation.
+
 ## Delayed effects and space changes (2026-12-12)
 
 Headless tests cover cancellation and replacement before a launch, replacing an action after release, processing both deadlines on a late tick and clearing pending effects on departure. Server-spawned flights use a process-wide ID sequence. Travel and logout share the same departure path and snapshot live HP and MP while removing the character. Two-client presentation remains unverified.
