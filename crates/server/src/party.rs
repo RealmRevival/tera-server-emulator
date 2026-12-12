@@ -360,6 +360,16 @@ impl Directory {
                     self.leave(target)?;
                 }
             }
+            opcode::C_PARTY_MARKER => {
+                // Like the historical party view, the leader's markers reach every member.
+                let frame = S_PARTY_MARKER {
+                    Markers: C_PARTY_MARKER::decode(packet)?.Markers,
+                }
+                .encode()?;
+                for member in members.iter() {
+                    send(member, frame.clone());
+                }
+            }
             opcode::C_CHANGE_PARTY_MANAGER => {
                 let target = C_CHANGE_PARTY_MANAGER::decode(packet)?.PlayerId as i32;
                 if let Some(position) = members.iter().position(|member| member.id == target)

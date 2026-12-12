@@ -203,6 +203,22 @@ packet C_REMOVE_BLOCKED_USER {
     uint32 ServerId;
 }
 
+# A party marker: its colour and the marked creature. Layout from the historical server's
+# request parser (14-byte array entries).
+struct PartyMarker {
+    uint16 Color;
+    uint64 Target;
+}
+
+packet C_PARTY_MARKER {
+    array<PartyMarker> Markers;
+}
+
+# The leader's markers, sent to every member.
+packet S_PARTY_MARKER {
+    array<PartyMarker> Markers;
+}
+
 packet C_CHANGE_PARTY_MANAGER {
     uint32 ServerId;
     uint32 PlayerId;

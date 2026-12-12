@@ -611,3 +611,71 @@ async fn complete_quest_query_answers_whether_the_quest_is_completed() {
     drop(client);
     server.await.unwrap();
 }
+
+#[tokio::test]
+async fn leader_party_markers_reach_every_member_and_others_are_ignored() {
+    let temp = tempfile::tempdir().unwrap();
+    let db = test_store(&temp.path().join("test.db"));
+    std::fs::write(temp.path().join("quests.json"), "[]").unwrap();
+    let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
+    let (address, server) = host_test_world(db, catalog, None, 2).await;
+    let mut alice = TestClient::connect(address, "first", 1).await;
+    let mut boris = TestClient::connect(address, "second", 2).await;
+    alice
+        .send(C_REQUEST_CONTRACT {
+            Name: "Boris".into(),
+            Type: 4,
+            ..Default::default()
+        })
+        .await;
+    let invite = boris.receive_next::<S_REQUEST_CONTRACT>().await;
+    boris
+        .send(C_ACCEPT_CONTRACT {
+            Type: 4,
+            Id: invite.Id,
+        })
+        .await;
+    alice.receive_next::<S_PARTY_MEMBER_LIST>().await;
+    boris.receive_next::<S_PARTY_MEMBER_LIST>().await;
+
+    let markers = vec![
+        PartyMarker {
+            Color: 1,
+            Target: 0x0101_0000_0000_0042,
+        },
+        PartyMarker {
+            Color: 3,
+            Target: 0x0101_0000_0000_0043,
+        },
+    ];
+    alice
+        .send(C_PARTY_MARKER {
+            Markers: markers.clone(),
+        })
+        .await;
+    assert_eq!(
+        alice.receive_next::<S_PARTY_MARKER>().await.Markers,
+        markers
+    );
+    assert_eq!(
+        boris.receive_next::<S_PARTY_MARKER>().await.Markers,
+        markers
+    );
+
+    // Only the leader marks targets.
+    boris
+        .send(C_PARTY_MARKER {
+            Markers: Vec::new(),
+        })
+        .await;
+    boris
+        .write(frame(opcode::C_REQUEST_GAMESTAT_PING, &[]).unwrap())
+        .await;
+    let mut reply = boris.read().await;
+    while field_u16(&reply, 2).unwrap() != S_RESPONSE_GAMESTAT_PONG::OPCODE {
+        assert_ne!(field_u16(&reply, 2).unwrap(), S_PARTY_MARKER::OPCODE);
+        reply = boris.read().await;
+    }
+    drop((alice, boris));
+    server.await.unwrap();
+}

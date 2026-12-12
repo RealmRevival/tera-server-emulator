@@ -241,6 +241,7 @@ impl Registry {
             C_DISMISS_PARTY => C_DISMISS_PARTY => Party,
             C_BAN_PARTY_MEMBER => C_BAN_PARTY_MEMBER => Party,
             C_CHANGE_PARTY_MANAGER => C_CHANGE_PARTY_MANAGER => Party,
+            C_PARTY_MARKER => C_PARTY_MARKER => Party,
             C_EXIT => ExitPacket => System,
             C_CANCEL_EXIT => CancelExitPacket => System,
             C_CANCEL_RETURN_TO_LOBBY => CancelLobbyPacket => System,
