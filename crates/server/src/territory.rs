@@ -14,6 +14,10 @@ use crate::{
 pub struct Changes {
     pub journal: bool,
     pub inventory: bool,
+    /// Quests accepted or moved to another task.
+    pub advanced: Vec<i32>,
+    /// Quests whose counters changed.
+    pub counted: Vec<i32>,
 }
 
 pub async fn apply(
@@ -84,6 +88,7 @@ pub async fn apply(
                     continue;
                 }
                 changes.journal = true;
+                changes.advanced.push(id);
                 (step, target_count > 1)
             };
             let Some(task) = quest.task(step) else {
@@ -113,6 +118,11 @@ pub async fn apply(
                 .map_err(io::Error::other)?
             {
                 changes.journal = true;
+                if updated.step != step {
+                    changes.advanced.push(id);
+                } else {
+                    changes.counted.push(id);
+                }
                 changes.inventory |= updated.step != step && !transition.effects.items.is_empty();
             }
         }

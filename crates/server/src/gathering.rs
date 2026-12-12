@@ -448,7 +448,6 @@ pub async fn tick(
                     catalog,
                     visit,
                     quests::engine::Scope::default(),
-                    quests::engine::JournalUpdate::Incremental,
                     move |_, task| task.gather_credits(template_id),
                 )
                 .await?,

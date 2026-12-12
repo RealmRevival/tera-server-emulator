@@ -173,17 +173,13 @@ async fn combat_skills_kill_quests_loot_respawn_and_cooldowns_work_end_to_end() 
     assert_eq!(exp.NextLevelExp, tera_assets::exp_to_next(1).unwrap());
     assert_eq!(exp.MonsterGameId, mob.GameId);
 
-    // Kill quest 3001 updated.
-    client.expect(opcode::S_CLEAR_QUEST_INFO).await;
-    client
-        .expect(opcode::S_CLEAR_WORLD_QUEST_VILLAGER_INFO)
-        .await;
-    client.expect(opcode::S_COMPLETED_MISSION_INFO).await;
-    let quest_info = client.receive::<S_QUEST_INFO>().await;
-    assert_eq!(quest_info.Quests[0].Id, 3001);
+    // Kill quest 3001: the final count first, then only the quest whose task changed.
     let update = client.receive::<S_UPDATE_QUEST>().await;
     assert_eq!((update.Id, update.DbId), (3001, 3001));
     assert!(update.StepCompleted && update.Dialogs.is_empty());
+    let quest_info = client.receive::<S_QUEST_INFO>().await;
+    assert_eq!(quest_info.Quests.len(), 1);
+    assert_eq!(quest_info.Quests[0].Id, 3001);
 
     // Loot drop spawned.
     let drop_pkt = client.receive::<S_SPAWN_DROPITEM>().await;
@@ -496,15 +492,8 @@ async fn kill_closes_the_old_hunt_before_switching_to_talk_and_keeps_other_hunts
     let talk = info.Quests.iter().find(|q| q.Id == 59903).unwrap();
     assert_eq!(talk.Step, 3);
     assert!(talk.Dialogs.iter().all(|d| d.TemplateId != 5017));
-    let active = info.Quests.iter().find(|q| q.Id == 3002).unwrap();
-    assert_eq!(
-        (
-            active.Step,
-            active.Goals[0].Count,
-            active.Dialogs[0].TemplateId
-        ),
-        (2, 1, 5017)
-    );
+    // The other hunt keeps its counters: only the quest whose task changed is resent.
+    assert!(info.Quests.iter().all(|q| q.Id != 3002));
     client
         .send(C_SET_TARGET_INFO {
             Target: mobs[1].GameId,

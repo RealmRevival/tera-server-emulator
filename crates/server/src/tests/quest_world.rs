@@ -98,8 +98,9 @@ async fn territory_quests_start_on_entry_and_credit_only_new_crossings() {
     assert_eq!(client.journal.Quests[0].Goals[0].Count, 0);
 
     move_to(&mut client, 16500.0).await;
-    let row = next_quest_snapshot(&mut client).await.Quests.remove(0);
-    assert_eq!((row.Step, row.Goals[0].Count), (1, 1));
+    // The first crossing only counts.
+    let update = client.receive_next::<S_UPDATE_QUEST>().await;
+    assert_eq!((update.Id, update.Goals[0].Count), (1001, 1));
     move_to(&mut client, 16540.0).await;
     ping(&mut client).await;
     move_to(&mut client, 16260.0).await;
@@ -121,15 +122,12 @@ async fn territory_quests_start_on_entry_and_credit_only_new_crossings() {
     let mut client = TestClient::connect(address, "first", 1).await;
     assert_eq!(client.journal.Quests[0].Step, 2);
     move_to(&mut client, 16800.0).await;
-    client.expect(opcode::S_CLEAR_QUEST_INFO).await;
-    client
-        .expect(opcode::S_CLEAR_WORLD_QUEST_VILLAGER_INFO)
-        .await;
+    // The mission completes on its own: it leaves the tracker and joins the mission list.
+    assert_eq!(client.receive_next::<S_DELETE_QUEST>().await.Id, 1001);
     assert_eq!(
         client.receive::<S_COMPLETED_MISSION_INFO>().await.Missions[0].QuestId,
         1001
     );
-    assert!(client.receive::<S_QUEST_INFO>().await.Quests.is_empty());
     client.expect(opcode::S_INVEN_USERDATA).await;
     let bag = client.receive::<S_ITEMLIST>().await;
     assert_eq!(
@@ -426,10 +424,6 @@ async fn quest_dialogs_reconcile_markers_offer_visit_turn_in_and_chain_follow_up
         .await;
     let after_visit = next_quest_snapshot(&mut client).await;
     assert_eq!(after_visit.Quests[0].Step, 2);
-    assert_eq!(
-        client.receive::<S_UPDATE_QUEST>().await.Id,
-        after_visit.Quests[0].Id
-    );
     let giver_active = client.receive::<S_QUEST_VILLAGER_INFO>().await;
     assert_eq!(
         (giver_active.GameId, giver_active.Marker),
@@ -486,7 +480,6 @@ async fn quest_dialogs_reconcile_markers_offer_visit_turn_in_and_chain_follow_up
         .await;
     let ready = next_quest_snapshot(&mut client).await;
     assert_eq!(ready.Quests[0].Step, 2);
-    assert!(client.receive::<S_UPDATE_QUEST>().await.StepCompleted);
     let giver_turnin = client.receive::<S_QUEST_VILLAGER_INFO>().await;
     assert_eq!(
         (giver_turnin.GameId, giver_turnin.Marker),
@@ -534,10 +527,7 @@ async fn quest_dialogs_reconcile_markers_offer_visit_turn_in_and_chain_follow_up
     let changed = client.receive::<S_INVEN_CHANGEDSLOT>().await;
     assert_eq!(changed.Slots.len(), 1);
     client.expect(opcode::S_SKILL_LIST).await;
-    client.expect(opcode::S_CLEAR_QUEST_INFO).await;
-    client
-        .expect(opcode::S_CLEAR_WORLD_QUEST_VILLAGER_INFO)
-        .await;
+    // The completed mission list, then only the chained quest: no journal replacement.
     assert_eq!(
         client.receive::<S_COMPLETED_MISSION_INFO>().await.Missions[0].QuestId,
         2001
@@ -545,7 +535,6 @@ async fn quest_dialogs_reconcile_markers_offer_visit_turn_in_and_chain_follow_up
     let chained = client.receive::<S_QUEST_INFO>().await;
     assert_eq!(chained.Quests.len(), 1);
     assert_eq!((chained.Quests[0].Id, chained.Quests[0].Step), (2002, 1));
-    client.expect(opcode::S_DAILY_QUEST_COMPLETE_COUNT).await;
     let giver_done = client.receive::<S_QUEST_VILLAGER_INFO>().await;
     // The giver now offers 2003 (ordinary quest, available marker 21).
     assert_eq!((giver_done.GameId, giver_done.Marker), (giver.GameId, 21));
@@ -740,12 +729,12 @@ async fn work_object_advances_into_movie_and_atomic_quest_teleport() {
         .await;
     let at_teleport = next_quest_snapshot(&mut client).await;
     assert_eq!(at_teleport.Quests[0].Step, 3);
+    // The teleport completes 4001, which leaves the tracker.
     assert_eq!(
-        client.receive::<S_UPDATE_QUEST>().await.Id,
-        at_teleport.Quests[0].Id
+        client.receive_next::<S_DELETE_QUEST>().await.Id,
+        at_teleport.Quests[0].Id as u32
     );
-    let after_teleport = next_quest_snapshot(&mut client).await;
-    assert!(after_teleport.Quests.is_empty());
+    client.expect(opcode::S_COMPLETED_MISSION_INFO).await;
     let topo = client.receive::<S_LOAD_TOPO>().await;
     assert_eq!(
         (topo.Zone, topo.X, topo.Y, topo.Z),
@@ -821,8 +810,7 @@ async fn counted_gather_requires_two_collections_before_delivery() {
             client.receive::<S_DESPAWN_COLLECTION>().await.GameId,
             node.GameId
         );
-        let info = client.receive::<S_QUEST_INFO>().await;
-        assert_eq!(info.Quests[0].Id, 4013);
+        // A collection only counts: the quest's task stays, so it is updated, not resent.
         let update = client.receive::<S_UPDATE_QUEST>().await;
         assert_eq!((update.Id, update.DbId), (4013, 4013));
         let store = Store::open(&path).unwrap();
@@ -837,7 +825,6 @@ async fn counted_gather_requires_two_collections_before_delivery() {
     assert_eq!(client.receive::<S_QUEST_VILLAGER_INFO>().await.Marker, 19);
     client.send(contact).await;
     next_quest_snapshot(&mut client).await;
-    client.receive::<S_UPDATE_QUEST>().await;
     assert_eq!(client.receive::<S_QUEST_VILLAGER_INFO>().await.Marker, 4);
     assert!(
         client.receive::<S_DIALOG>().await.Buttons[0]
@@ -932,21 +919,17 @@ async fn quest_branches_persist_the_chosen_path_and_ignore_stale_dialogs() {
             .await;
     }
     assert_eq!(next_quest_snapshot(&mut client).await.Quests[0].Step, 3);
-    client.receive::<S_UPDATE_QUEST>().await;
     client.expect(opcode::S_DIALOG_CLOSE).await;
     client.send(contact.clone()).await;
     assert_eq!(next_quest_snapshot(&mut client).await.Quests[0].Step, 5);
-    client.receive::<S_UPDATE_QUEST>().await;
     client.receive::<S_DIALOG>().await;
     client.send(contact.clone()).await;
     assert_eq!(next_quest_snapshot(&mut client).await.Quests[0].Step, 6);
-    client.receive::<S_UPDATE_QUEST>().await;
     // Task 6 pays a reward, so its NPC already shows the turn-in marker.
     assert_eq!(client.receive::<S_QUEST_VILLAGER_INFO>().await.Marker, 4);
     client.receive::<S_DIALOG>().await;
     client.send(contact).await;
     assert_eq!(next_quest_snapshot(&mut client).await.Quests[0].Step, 6);
-    assert!(client.receive::<S_UPDATE_QUEST>().await.StepCompleted);
     let turn_in = client.receive::<S_DIALOG>().await;
     let reward = &turn_in.QuestRewards[0].Items[0];
     assert_eq!((reward.Id, reward.Amount), (501, 2));
@@ -973,13 +956,10 @@ async fn quest_branches_persist_the_chosen_path_and_ignore_stale_dialogs() {
     server.abort();
 }
 
+/// The next journal update. Outside world entry it carries only the quests whose task
+/// changed, as on the historical server.
 async fn next_quest_snapshot(client: &mut TestClient) -> S_QUEST_INFO {
-    client.expect(opcode::S_CLEAR_QUEST_INFO).await;
-    client
-        .expect(opcode::S_CLEAR_WORLD_QUEST_VILLAGER_INFO)
-        .await;
-    client.expect(opcode::S_COMPLETED_MISSION_INFO).await;
-    client.receive().await
+    client.receive_next().await
 }
 
 #[tokio::test]
@@ -1146,8 +1126,6 @@ async fn quest_collections_keep_remaining_nodes_after_gathering() {
     assert_eq!((popup.Item, popup.Amount), (81251, 1));
     let info = client.receive::<S_QUEST_INFO>().await;
     assert_eq!((info.Quests[0].Id, info.Quests[0].Step), (4014, 2));
-    let update = client.receive::<S_UPDATE_QUEST>().await;
-    assert_eq!((update.Id, update.DbId), (4014, 4014));
     client.expect(opcode::S_INVEN_USERDATA).await;
     let bag = client.receive::<S_ITEMLIST>().await;
     assert_eq!(bag.Items.len(), 1);

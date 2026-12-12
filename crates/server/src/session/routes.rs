@@ -142,7 +142,16 @@ async fn world_visit(
             replies.extend(crate::item_sections::sync(v)?);
             let changes = territory::apply(db.clone(), catalog.clone(), v, Some(before)).await?;
             if changes.journal {
-                replies.extend(journal::refresh(db.clone(), catalog.clone(), v).await?);
+                replies.extend(
+                    journal::changed(
+                        db.clone(),
+                        catalog.clone(),
+                        v,
+                        changes.advanced.clone(),
+                        changes.counted.clone(),
+                    )
+                    .await?,
+                );
                 replies.extend(dialog::refresh_markers(db.clone(), catalog.clone(), v).await?);
             }
             if changes.inventory {

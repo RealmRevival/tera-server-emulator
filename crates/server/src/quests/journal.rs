@@ -184,19 +184,62 @@ impl JournalView<'_> {
         Ok(frames)
     }
 
-    /// Incremental `S_QUEST_INFO` (no clear) for `updates`, followed by their `S_UPDATE_QUEST`.
-    fn incremental(&self, rows: Vec<SavedQuest>, updates: &[i32]) -> io::Result<Vec<Vec<u8>>> {
+    /// The completed mission list, resent when a mission completes.
+    fn completed_missions(&self, rows: &[SavedQuest]) -> io::Result<Vec<u8>> {
+        S_COMPLETED_MISSION_INFO {
+            Missions: rows
+                .iter()
+                .filter(|row| row.completed)
+                .filter(|row| self.catalog.quest(row.id).is_some_and(|q| q.is_mission))
+                .map(|row| CompletedMissionEntry { QuestId: row.id })
+                .collect(),
+        }
+        .encode()
+    }
+
+    /// Outside world entry, like the historical server: `S_QUEST_INFO` with only the quests
+    /// whose task changed or that were accepted (`advanced`), then `S_UPDATE_QUEST` for quests
+    /// whose counters changed (`counted`).
+    fn changed(
+        &self,
+        rows: Vec<SavedQuest>,
+        advanced: &[i32],
+        counted: &[i32],
+    ) -> io::Result<Vec<Vec<u8>>> {
         let mut quests = Vec::new();
         let mut update_frames = Vec::new();
+        let mut mission_done = false;
         for row in rows
-            .into_iter()
-            .filter(|row| !row.completed && updates.contains(&row.id))
+            .iter()
+            .filter(|row| row.completed && advanced.contains(&row.id))
         {
+            // A quest that completed on its own leaves the tracker.
+            update_frames.push(
+                S_DELETE_QUEST {
+                    Id: row.id as u32,
+                    DbId: row.id as u32,
+                    ..Default::default()
+                }
+                .encode()?,
+            );
+            mission_done |= self.catalog.quest(row.id).is_some_and(|q| q.is_mission);
+        }
+        if mission_done {
+            update_frames.push(self.completed_missions(&rows)?);
+        }
+        for row in rows.into_iter().filter(|row| !row.completed) {
+            let is_advanced = advanced.contains(&row.id);
+            if !is_advanced && !counted.contains(&row.id) {
+                continue;
+            }
             let Some(entry) = self.entry(&row)? else {
                 continue;
             };
-            update_frames.push(update_frame(&entry, row.step == 0)?);
-            quests.push(entry);
+            if is_advanced {
+                quests.push(entry);
+            } else {
+                update_frames.push(update_frame(&entry, row.step == 0)?);
+            }
         }
         let mut frames = Vec::with_capacity(update_frames.len() + 1);
         if !quests.is_empty() {
@@ -240,16 +283,21 @@ fn snapshot(
     view.snapshot(rows, updates)
 }
 
-/// Sends incremental `S_QUEST_INFO` (without `S_CLEAR_QUEST_INFO`) followed by `S_UPDATE_QUEST`
-/// for `updates`. Because `S_UPDATE_QUEST` carries only `Id`/`DbId` (no `Step`), `S_QUEST_INFO`
-/// communicates the step transition to the tracker, while `S_UPDATE_QUEST` refreshes
-/// objective counts in place. Falls back to a full snapshot if any updated quest completed.
-pub async fn update_quests(
+/// Reports journal changes outside world entry. Like the historical server, which clears and
+/// resends the whole journal only on entering the world (`QuestManager::SendAllQuestInfo`), a
+/// changed task or an accepted quest resends only that quest (`advanced`) and a counter change
+/// only updates it (`counted`). A full replacement makes the client greet every quest again as
+/// newly accepted, with its notification sound.
+pub async fn changed(
     db: Database,
     catalog: Arc<RuntimeCatalog>,
     visit: &Visit,
-    updates: Vec<i32>,
+    advanced: Vec<i32>,
+    counted: Vec<i32>,
 ) -> io::Result<Vec<Vec<u8>>> {
+    if advanced.is_empty() && counted.is_empty() {
+        return Ok(Vec::new());
+    }
     let owner = visit.character().Id;
     let (zone, origin) = visit.location();
     let hidden = visit.hidden_tracked_quests.clone();
@@ -263,37 +311,31 @@ pub async fn update_quests(
             origin,
             hidden: &hidden,
         };
-        if rows
-            .iter()
-            .any(|row| row.completed && updates.contains(&row.id))
-        {
-            view.snapshot(rows, &updates)
-        } else {
-            view.incremental(rows, &updates)
-        }
+        view.changed(rows, &advanced, &counted)
     })
     .await
 }
 
-pub async fn refresh(
+/// The completed mission list, after a mission is turned in.
+pub async fn completed_missions(
     db: Database,
     catalog: Arc<RuntimeCatalog>,
     visit: &Visit,
-) -> io::Result<Vec<Vec<u8>>> {
-    refresh_with_updates(db, catalog, visit, Vec::new()).await
-}
-
-pub async fn refresh_with_updates(
-    db: Database,
-    catalog: Arc<RuntimeCatalog>,
-    visit: &Visit,
-    updates: Vec<i32>,
-) -> io::Result<Vec<Vec<u8>>> {
+) -> io::Result<Vec<u8>> {
     let owner = visit.character().Id;
     let (zone, origin) = visit.location();
     let hidden = visit.hidden_tracked_quests.clone();
     with_database(db, move |db| {
-        snapshot(db, &catalog, owner, zone, origin, &hidden, &updates)
+        let rows = db.quest_journal(owner).map_err(io::Error::other)?;
+        let view = JournalView {
+            db,
+            catalog: &catalog,
+            owner,
+            zone,
+            origin,
+            hidden: &hidden,
+        };
+        view.completed_missions(&rows)
     })
     .await
 }

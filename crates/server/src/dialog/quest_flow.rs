@@ -4,7 +4,7 @@
 use super::*;
 use crate::quests::{
     effects::reward_item_changes,
-    engine::{self, Finish, JournalUpdate, Scope},
+    engine::{self, Finish, Scope},
 };
 
 pub(crate) enum QuestOrigin {
@@ -23,11 +23,17 @@ pub(crate) async fn start_quest(
     if !accept_quest(db.clone(), &catalog, visit, quest_id, origin).await? {
         return Ok(None);
     }
-    let mut frames = journal::refresh(db.clone(), catalog.clone(), visit).await?;
     let changes = territory::apply(db.clone(), catalog.clone(), visit, None).await?;
-    if changes.journal {
-        frames.extend(journal::refresh(db.clone(), catalog.clone(), visit).await?);
-    }
+    let mut advanced = vec![quest_id];
+    advanced.extend(changes.advanced.iter().copied());
+    let mut frames = journal::changed(
+        db.clone(),
+        catalog.clone(),
+        visit,
+        advanced,
+        changes.counted.clone(),
+    )
+    .await?;
     if changes.inventory
         || catalog
             .quest(quest_id)
@@ -148,80 +154,87 @@ pub(super) async fn complete_quest(
                 target_count: task.target_count()?,
             })
         }));
-    let (completed, retry_delivery, progression, slots) = with_database(db.clone(), move |db| {
-        let current = db
-            .progression(owner)
-            .map_err(io::Error::other)?
-            .ok_or_else(|| {
-                io::Error::new(io::ErrorKind::NotFound, "character progression missing")
-            })?;
-        let rows = db.quest_journal(owner).map_err(io::Error::other)?;
-        let Some(row) = rows.iter().find(|row| row.id == quest_id && !row.completed) else {
-            return Ok((false, false, current, Vec::new()));
-        };
-        if row.step != expected_step || row.terminal_task != expected_terminal {
-            return Ok((false, false, current, Vec::new()));
-        }
-        let delivering = row.step != 0;
-        let mut items = if delivering {
-            let Some((_, required)) = delivery.filter(|(step, _)| *step == row.step) else {
-                return Ok((false, false, current, Vec::new()));
-            };
-            required
-        } else {
-            Vec::new()
-        };
-        items.extend(item_changes);
-        let follow_ups: Vec<_> = follow_catalog
-            .chained_quests(quest_id)
-            .filter(|quest| {
-                quest.prerequisites().all(|id| {
-                    id == quest_id || rows.iter().any(|saved| saved.id == id && saved.completed)
-                })
-            })
-            .filter_map(|quest| {
-                let task = quest.first_task()?;
-                Some(QuestStart {
-                    id: quest.quest_id,
-                    step: task.id,
-                    target_count: task.target_count()?,
-                })
-            })
-            .collect();
-        let progression = calculate_progression(current, gained_exp, money_reward, class);
-        let before = (!items.is_empty())
-            .then(|| inventory::bag_snapshot(db, owner))
-            .transpose()?;
-        let completed = if let Some((limit, restart)) = repeat {
-            let effects = QuestEffects {
-                items,
-                progression: Some(progression),
-                ..Default::default()
-            };
-            db.repeat_quest_at_step(owner, quest_id, row.step, &effects, restart, limit)
+    let (completed, retry_delivery, progression, slots, accepted) =
+        with_database(db.clone(), move |db| {
+            let current = db
+                .progression(owner)
                 .map_err(io::Error::other)?
-        } else {
-            db.complete_quest_at_step(
-                owner,
-                quest_id,
-                row.step,
-                &QuestEffects {
+                .ok_or_else(|| {
+                    io::Error::new(io::ErrorKind::NotFound, "character progression missing")
+                })?;
+            let rows = db.quest_journal(owner).map_err(io::Error::other)?;
+            let Some(row) = rows.iter().find(|row| row.id == quest_id && !row.completed) else {
+                return Ok((false, false, current, Vec::new(), Vec::new()));
+            };
+            if row.step != expected_step || row.terminal_task != expected_terminal {
+                return Ok((false, false, current, Vec::new(), Vec::new()));
+            }
+            let delivering = row.step != 0;
+            let mut items = if delivering {
+                let Some((_, required)) = delivery.filter(|(step, _)| *step == row.step) else {
+                    return Ok((false, false, current, Vec::new(), Vec::new()));
+                };
+                required
+            } else {
+                Vec::new()
+            };
+            items.extend(item_changes);
+            let follow_ups: Vec<_> = follow_catalog
+                .chained_quests(quest_id)
+                .filter(|quest| {
+                    quest.prerequisites().all(|id| {
+                        id == quest_id || rows.iter().any(|saved| saved.id == id && saved.completed)
+                    })
+                })
+                .filter_map(|quest| {
+                    let task = quest.first_task()?;
+                    Some(QuestStart {
+                        id: quest.quest_id,
+                        step: task.id,
+                        target_count: task.target_count()?,
+                    })
+                })
+                .collect();
+            let progression = calculate_progression(current, gained_exp, money_reward, class);
+            let before = (!items.is_empty())
+                .then(|| inventory::bag_snapshot(db, owner))
+                .transpose()?;
+            // Quests the turn-in starts: the follow-ups, or the next round of a repeatable quest.
+            let accepted: Vec<i32> = if repeat.is_some() {
+                vec![quest_id]
+            } else {
+                follow_ups.iter().map(|start| start.id).collect()
+            };
+            let completed = if let Some((limit, restart)) = repeat {
+                let effects = QuestEffects {
                     items,
                     progression: Some(progression),
                     ..Default::default()
-                },
-                &follow_ups,
-            )
-            .map_err(io::Error::other)?
-        };
-        let slots = if let Some(before) = before {
-            inventory::changed_slots(&before, &inventory::bag_snapshot(db, owner)?)
-        } else {
-            Vec::new()
-        };
-        Ok((completed, delivering, progression, slots))
-    })
-    .await?;
+                };
+                db.repeat_quest_at_step(owner, quest_id, row.step, &effects, restart, limit)
+                    .map_err(io::Error::other)?
+            } else {
+                db.complete_quest_at_step(
+                    owner,
+                    quest_id,
+                    row.step,
+                    &QuestEffects {
+                        items,
+                        progression: Some(progression),
+                        ..Default::default()
+                    },
+                    &follow_ups,
+                )
+                .map_err(io::Error::other)?
+            };
+            let slots = if let Some(before) = before {
+                inventory::changed_slots(&before, &inventory::bag_snapshot(db, owner)?)
+            } else {
+                Vec::new()
+            };
+            Ok((completed, delivering, progression, slots, accepted))
+        })
+        .await?;
     if !completed {
         if retry_delivery {
             return system_chat("Bring the required items and leave room for the quest reward.");
@@ -262,10 +275,16 @@ pub(super) async fn complete_quest(
     frames.extend(inventory::initial(db.clone(), catalog.clone(), visit).await?);
     frames.extend(inventory::changed_slot_frame(slots)?);
     if visit.character().Level > previous_level {
-        frames.extend(journal::initial(db.clone(), catalog.clone(), visit).await?);
-    } else {
-        frames.extend(journal::refresh(db.clone(), catalog.clone(), visit).await?);
+        frames.extend(journal::skills(db.clone(), catalog.clone(), visit).await?);
     }
+    if catalog
+        .quest(quest_id)
+        .is_some_and(|quest| quest.is_mission)
+    {
+        frames.push(journal::completed_missions(db.clone(), catalog.clone(), visit).await?);
+    }
+    frames
+        .extend(journal::changed(db.clone(), catalog.clone(), visit, accepted, Vec::new()).await?);
     frames.extend(refresh_markers(db.clone(), catalog.clone(), visit).await?);
     frames.extend(
         crate::achievements::record(
@@ -442,5 +461,5 @@ pub(super) async fn credit_contact_objectives(
         })
     })
     .await?;
-    engine::publish(db, catalog, visit, progress, JournalUpdate::Replace).await
+    engine::publish(db, catalog, visit, progress).await
 }

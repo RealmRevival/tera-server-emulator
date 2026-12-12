@@ -8,7 +8,8 @@
 //!
 //! 1. closing `S_UPDATE_QUEST` for a goal the next task replaces,
 //! 2. level and experience, payouts and item popups,
-//! 3. territory-triggered starts, the journal, NPC markers and quest collections,
+//! 3. territory-triggered starts, the changed quests of the journal, NPC markers and quest
+//!    collections,
 //! 4. the bag and its changed slots, after the journal that explains the new items,
 //! 5. work objects.
 
@@ -81,6 +82,8 @@ pub(crate) struct Scope {
 pub(crate) struct Progress {
     /// Quests whose progress changed.
     pub changed: Vec<i32>,
+    /// Quests whose task changed: the journal resends them whole.
+    pub advanced: Vec<i32>,
     closing: Vec<Vec<u8>>,
     awards: StepAwards,
     bag_before: Option<Vec<Item>>,
@@ -92,6 +95,17 @@ pub(crate) struct Progress {
 impl Progress {
     pub(crate) fn is_empty(&self) -> bool {
         self.changed.is_empty()
+    }
+
+    /// The journal changes of this progress: (`advanced`, `counted`).
+    pub(crate) fn journal_changes(&self) -> (Vec<i32>, Vec<i32>) {
+        let counted = self
+            .changed
+            .iter()
+            .copied()
+            .filter(|id| !self.advanced.contains(id))
+            .collect();
+        (self.advanced.clone(), counted)
     }
 
     /// Sends the step awards and bag changes only, for a caller that refreshes the journal and
@@ -201,14 +215,10 @@ pub(crate) fn run(
         };
         progress.changed.push(row.id);
         if saved.step != task.id {
-            progress.closing.extend(closing_frame(
-                store,
-                owner,
-                row.id,
-                task,
-                saved.step,
-                &finish.credits,
-            )?);
+            progress.advanced.push(row.id);
+            progress
+                .closing
+                .extend(closing_frame(store, owner, row.id, task, &finish.credits)?);
             progress
                 .awards
                 .committed(owner, row.id, &step.transition.effects, step.reward);
@@ -224,22 +234,18 @@ pub(crate) fn run(
     Ok(progress)
 }
 
-/// The next task's snapshot replaces a finished goal. Send its final count while the client
-/// still associates it with its mobs or nodes. Terminal hunts keep their counters in the
-/// turn-in update instead.
+/// A finished goal's final count, sent before the journal moves on (like the historical
+/// `Task::SetTaskGoal` before `GoNextTask`), while the client still associates it with its
+/// mobs or nodes.
 fn closing_frame(
     store: &Store,
     owner: i32,
     quest: i32,
     task: &JournalTask,
-    saved_step: i32,
     credits: &[(i32, i32)],
 ) -> io::Result<Option<Vec<u8>>> {
     use tera_datacenter::TaskKind;
     if matches!(task.kind(), TaskKind::Kill | TaskKind::RepeatHunt) {
-        if saved_step == 0 {
-            return Ok(None);
-        }
         let mut counts = vec![0; task.tracked_objectives()];
         store
             .quest_objectives(owner, quest, task.id, &mut counts)
@@ -256,26 +262,16 @@ fn closing_frame(
     Ok(None)
 }
 
-/// How the journal reports changed quests.
-#[derive(Clone, Copy)]
-pub(crate) enum JournalUpdate {
-    /// Replace the whole journal, then send `S_UPDATE_QUEST` for the changed quests. Hunts use
-    /// it so that markers of finished targets clear.
-    Replace,
-    /// Send only the changed quests' entries and updates.
-    Incremental,
-}
-
 /// Sends what `progress` committed, in the order described in the module documentation.
 pub(crate) async fn publish(
     db: Database,
     catalog: Arc<RuntimeCatalog>,
     visit: &mut Visit,
     progress: Progress,
-    update: JournalUpdate,
 ) -> io::Result<Vec<Vec<u8>>> {
     let Progress {
         changed,
+        mut advanced,
         closing,
         mut awards,
         slots,
@@ -289,15 +285,13 @@ pub(crate) async fn publish(
     }
     let territory = crate::territory::apply(db.clone(), catalog.clone(), visit, None).await?;
     bag_changed |= territory.inventory;
-    frames.extend(match update {
-        _ if territory.journal => journal::refresh(db.clone(), catalog.clone(), visit).await?,
-        JournalUpdate::Replace => {
-            journal::refresh_with_updates(db.clone(), catalog.clone(), visit, changed).await?
-        }
-        JournalUpdate::Incremental => {
-            journal::update_quests(db.clone(), catalog.clone(), visit, changed).await?
-        }
-    });
+    advanced.extend(territory.advanced);
+    let counted: Vec<i32> = changed
+        .into_iter()
+        .chain(territory.counted)
+        .filter(|id| !advanced.contains(id))
+        .collect();
+    frames.extend(journal::changed(db.clone(), catalog.clone(), visit, advanced, counted).await?);
     let rows = super::load_journal(db.clone(), visit.character().Id).await?;
     frames.extend(visit.dialogs.reconcile_markers(&catalog, &rows)?);
     frames.extend(gathering::sync_quest_collections(&catalog, visit, &rows)?);
@@ -315,7 +309,6 @@ pub(crate) async fn credit_and_publish(
     catalog: Arc<RuntimeCatalog>,
     visit: &mut Visit,
     scope: Scope,
-    update: JournalUpdate,
     credits_for: impl FnMut(i32, &JournalTask) -> Vec<(i32, i32)> + Send + 'static,
 ) -> io::Result<Vec<Vec<u8>>> {
     let owner = visit.character().Id;
@@ -325,7 +318,7 @@ pub(crate) async fn credit_and_publish(
         credit(store, &rules, owner, class, scope, credits_for)
     })
     .await?;
-    publish(db, catalog, visit, progress, update).await
+    publish(db, catalog, visit, progress).await
 }
 
 #[cfg(test)]

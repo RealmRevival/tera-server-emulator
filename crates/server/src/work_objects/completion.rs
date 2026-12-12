@@ -117,6 +117,7 @@ pub async fn tick(
         .await?;
         let changed = !progress.is_empty();
         let travelled = progress.travelled;
+        let (advanced, counted) = progress.journal_changes();
         frames.extend(
             progress
                 .publish_awards(db.clone(), catalog.clone(), visit)
@@ -137,7 +138,9 @@ pub async fn tick(
                     reason,
                 });
             }
-            frames.extend(journal::refresh(db.clone(), catalog.clone(), visit).await?);
+            frames.extend(
+                journal::changed(db.clone(), catalog.clone(), visit, advanced, counted).await?,
+            );
             frames.extend(dialog::refresh_markers(db.clone(), catalog.clone(), visit).await?);
             if travelled && let Some(dest) = dest {
                 if template.departure_script_id > 0 {

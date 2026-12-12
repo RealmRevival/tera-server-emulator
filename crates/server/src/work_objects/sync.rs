@@ -76,12 +76,15 @@ pub async fn sync(
                     reason: TravelReason::RetainedHeading,
                 });
             }
+            let (advanced, counted) = progress.journal_changes();
             frames.extend(
                 progress
                     .publish_awards(db.clone(), catalog.clone(), visit)
                     .await?,
             );
-            frames.extend(journal::refresh(db.clone(), catalog.clone(), visit).await?);
+            frames.extend(
+                journal::changed(db.clone(), catalog.clone(), visit, advanced, counted).await?,
+            );
             frames.extend(visit.teleport_to(dest.zone_id, [dest.x, dest.y, dest.z], heading)?);
             teleported = true;
             break;

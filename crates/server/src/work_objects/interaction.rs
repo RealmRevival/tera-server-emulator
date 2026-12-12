@@ -168,14 +168,7 @@ pub async fn dispatch(
             )
         })
         .await?;
-        return quests::engine::publish(
-            db,
-            catalog,
-            visit,
-            progress,
-            quests::engine::JournalUpdate::Replace,
-        )
-        .await;
+        return quests::engine::publish(db, catalog, visit, progress).await;
     }
 
     Ok(Vec::new())

@@ -306,13 +306,9 @@ async fn skill_learning_mounts_and_timed_abnormalities_work_over_encrypted_trans
     client.expect(opcode::S_ITEMLIST).await;
     client.expect(opcode::S_USER_ITEMLEVEL_INFO).await;
     client.expect(opcode::S_CREST_INFO).await;
-    client.expect(opcode::S_CLEAR_QUEST_INFO).await;
-    client
-        .expect(opcode::S_CLEAR_WORLD_QUEST_VILLAGER_INFO)
-        .await;
-    client.expect(opcode::S_COMPLETED_MISSION_INFO).await;
-    client.expect(opcode::S_QUEST_INFO).await;
-    client.expect(opcode::S_UPDATE_QUEST).await;
+    // The learned skill finishes the condition task: only that quest is resent.
+    let ready = client.receive::<S_QUEST_INFO>().await;
+    assert_eq!((ready.Quests.len(), ready.Quests[0].Id), (1, 4015));
 
     // Mount via !mount, then verify auto-dismount on skill cast.
     client

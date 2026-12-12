@@ -8,7 +8,7 @@ use tera_protocol::{opcode, packets::*, wire::Packet};
 use crate::{
     inventory,
     persistence::{Database, with_database},
-    quests::engine::{self, JournalUpdate, Progress, Scope},
+    quests::engine::{self, Progress, Scope},
     social::system_chat,
     world::{ItemCooldown, Visit},
 };
@@ -42,7 +42,7 @@ enum QuestItemResult {
     Unmatched,
     Rejected,
     Delivery,
-    Applied(Progress),
+    Applied(Box<Progress>),
     Prepare {
         duration: u32,
         motion: u32,
@@ -336,7 +336,7 @@ async fn try_use_quest_item(
                     |_, task| task.use_item_credits(item_id),
                 )?;
                 if !progress.is_empty() {
-                    return Ok(QuestItemResult::Applied(progress));
+                    return Ok(QuestItemResult::Applied(Box::new(progress)));
                 }
             } else if task.matches_deliver_item(item_id) {
                 deliver_hint = true;
@@ -354,8 +354,7 @@ async fn try_use_quest_item(
     match result {
         QuestItemResult::Applied(progress) => {
             let document = catalog.document_text(item_id);
-            let mut frames =
-                engine::publish(db, catalog, visit, progress, JournalUpdate::Replace).await?;
+            let mut frames = engine::publish(db, catalog, visit, *progress).await?;
             if let Some(text) = document {
                 frames.extend(
                     visit

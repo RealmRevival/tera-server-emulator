@@ -50,13 +50,5 @@ pub async fn credit_objectives(
     visit: &mut Visit,
     credits_for: impl Fn(i32, &JournalTask) -> Vec<(i32, i32)> + Send + 'static,
 ) -> io::Result<Vec<Vec<u8>>> {
-    engine::credit_and_publish(
-        db,
-        catalog,
-        visit,
-        engine::Scope::default(),
-        engine::JournalUpdate::Replace,
-        credits_for,
-    )
-    .await
+    engine::credit_and_publish(db, catalog, visit, engine::Scope::default(), credits_for).await
 }

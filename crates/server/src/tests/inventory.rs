@@ -432,12 +432,7 @@ async fn catalog_consumable_restores_both_pools_and_uses_configured_cooldown() {
     assert_eq!(alice.receive::<S_ITEMLIST>().await.Items[0].Amount, 1);
     alice.expect(opcode::S_ITEMLIST).await;
     alice.expect(opcode::S_USER_ITEMLEVEL_INFO).await;
-    alice.expect(opcode::S_CLEAR_QUEST_INFO).await;
-    alice
-        .expect(opcode::S_CLEAR_WORLD_QUEST_VILLAGER_INFO)
-        .await;
-    alice.expect(opcode::S_COMPLETED_MISSION_INFO).await;
-    alice.expect(opcode::S_QUEST_INFO).await;
+    // The condition counts once; the task stays, so only the counter is updated.
     alice.expect(opcode::S_UPDATE_QUEST).await;
     alice.send(request).await;
     alice
