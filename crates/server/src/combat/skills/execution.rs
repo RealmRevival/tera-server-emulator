@@ -409,9 +409,7 @@ pub(in crate::combat) async fn play_skill(
             ];
             let launch_delay_ms = scaled(slug.launch_delay_ms.max(0)).max(0);
             let launch_at = now_tokio + Duration::from_millis(launch_delay_ms as u64);
-            visit.combat.next_projectile_id =
-                visit.combat.next_projectile_id.wrapping_add(1).max(1);
-            let proj_id = 0x0002_0000_0000_0000 | visit.combat.next_projectile_id;
+            let proj_id = next_projectile_id();
             let start_frame = S_START_USER_PROJECTILE {
                 GameId: visit.game_id(),
                 TemplateId: template_id as i32,
@@ -430,19 +428,6 @@ pub(in crate::combat) async fn play_skill(
                 ProjectileSpeed: 1.0,
             }
             .encode()?;
-            if launch_delay_ms == 0 {
-                visit.broadcast_space_except(&start_frame);
-                frames.push(start_frame);
-            } else {
-                visit
-                    .combat
-                    .pending_projectiles
-                    .push(PendingProjectileEvent {
-                        due_at: launch_at,
-                        action_id: Some(action_id),
-                        frame: start_frame,
-                    });
-            }
             let slug_info = catalog
                 .combat
                 .player_skill(template_id, slug.slug_skill_id)
@@ -466,13 +451,14 @@ pub(in crate::combat) async fn play_skill(
             );
             let mut end_delay_ms = (slug.range / slug.speed.max(1.0) * 1000.0) as u64;
             let mut end_target = 0;
+            let mut scheduled = Vec::with_capacity(targets.len());
             for (target, flight) in targets {
                 let travel_ms = (flight / slug.speed.max(1.0) * 1000.0) as u64;
                 if !slug.piercing {
                     end_delay_ms = travel_ms;
                     end_target = target;
                 }
-                visit.combat.pending_hits.push(PendingHit {
+                scheduled.push(PendingHit {
                     due_at: launch_at + Duration::from_millis(travel_ms),
                     action_id,
                     skill_id: encode_action_skill_id(slug.slug_skill_id),
@@ -495,14 +481,24 @@ pub(in crate::combat) async fn play_skill(
                 ..Default::default()
             }
             .encode()?;
-            visit
-                .combat
-                .pending_projectiles
-                .push(PendingProjectileEvent {
-                    due_at: launch_at + Duration::from_millis(end_delay_ms),
-                    action_id: None,
-                    frame: end_frame,
-                });
+            let launch = if launch_delay_ms == 0 {
+                visit.broadcast_space_except(&start_frame);
+                frames.push(start_frame);
+                visit.combat.pending_hits.extend(scheduled);
+                None
+            } else {
+                Some(Launch {
+                    action_id,
+                    at: launch_at,
+                    frame: start_frame,
+                    impacts: scheduled,
+                })
+            };
+            visit.combat.flights.push(Flight {
+                launch,
+                end_at: launch_at + Duration::from_millis(end_delay_ms),
+                end_frame,
+            });
             impacts.clear();
         } else if let Some(projectile) = skill_info.as_ref().and_then(|s| s.projectile) {
             // A bullet projectile skill's area is its flight range around the caster, not an

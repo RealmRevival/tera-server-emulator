@@ -1,5 +1,8 @@
 # Roadmap
 
+- [x] Group pending launches, impacts and end notifications. Clear old-space actions on travel and disconnect.
+- [ ] Verify concurrent casts and travel during flight with two desktop clients.
+
 - [x] Share inventory mutation rules across transactions and quest savepoints. Cover invalid discards and recovery with stored copies.
 
 - [x] Preserve branch edges, validate after world stages and roll back failed multi-quest events.

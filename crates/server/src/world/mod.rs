@@ -84,15 +84,9 @@ pub struct Visit {
 
 impl Drop for Visit {
     fn drop(&mut self) {
-        let mut hp = self.state.character.Hp;
-        let mut mp = self.state.character.Mp;
         if self.entered {
             self.inbox.close();
-            if let Some(player) = self.online.lock().players.get(&self.state.character.Id) {
-                hp = player.hp;
-                mp = player.mp;
-            }
-            self.online.lock().remove(self.state.character.Id);
+            self.unpublish();
             self.parties.lock().disconnect(self.state.character.Id);
         }
         {
@@ -103,8 +97,8 @@ impl Drop for Visit {
                     self.state.zone,
                     self.state.xyz,
                     self.state.heading,
-                    hp,
-                    mp,
+                    self.state.character.Hp,
+                    self.state.character.Mp,
                 )
             {
                 tracing::error!("Failed to persist character state: {e}");

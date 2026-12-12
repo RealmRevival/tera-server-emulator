@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+mod flights;
+use flights::{Flight, Launch, next_projectile_id};
 mod lifecycle;
 pub use lifecycle::tick;
 mod dispatch;
@@ -54,9 +56,7 @@ pub struct CombatState {
     active_skill: Option<ActiveSkill>,
     last_cast: Option<LastCast>,
     pending_hits: Vec<PendingHit>,
-    /// Scheduled `S_START_USER_PROJECTILE` / `S_END_USER_PROJECTILE` packets for server-spawned
-    /// `userslug` projectiles (e.g. Sorcerer Arcane Pulse).
-    pending_projectiles: Vec<PendingProjectileEvent>,
+    flights: Vec<Flight>,
     /// Caster abnormalities of the active skill: (action, abnormality, due time).
     pending_self_buffs: Vec<(u32, u32, tokio::time::Instant)>,
     /// Current class resource; `None` until first spent, so a fresh pool uses its initial value.
@@ -71,7 +71,6 @@ pub struct CombatState {
     last_combat_at: Option<tokio::time::Instant>,
     next_action_id: u32,
     next_hit_id: u32,
-    next_projectile_id: u64,
     /// Targets accepted by `C_CAN_LOCKON_TARGET` for the current lock-on skill.
     locked_targets: Vec<u64>,
     /// Lock-on targets of the last targeted cast. Their distance was accepted at lock time, so
@@ -90,14 +89,6 @@ impl CombatState {
             .map(|(skill, _)| encode_action_skill_id(skill))
             .collect()
     }
-}
-
-struct PendingProjectileEvent {
-    due_at: tokio::time::Instant,
-    /// When `Some(action_id)`, only fires if the caster is alive (or the launch already happened
-    /// for `None`).
-    action_id: Option<u32>,
-    frame: Vec<u8>,
 }
 
 #[derive(Clone, Copy)]
@@ -273,7 +264,7 @@ impl CombatState {
         [
             action,
             hit,
-            self.pending_projectiles.iter().map(|p| p.due_at).min(),
+            self.flights.iter().map(Flight::deadline).min(),
             stance,
             self.pending_self_buffs.iter().map(|&(_, _, due)| due).min(),
             self.stamina_due,

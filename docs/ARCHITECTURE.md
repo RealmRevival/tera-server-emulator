@@ -31,6 +31,8 @@ The Cargo workspace under `crates/` has separate crates for transport crypto, ge
 
 The Rust world visit owns an exclusive character reservation. Acknowledging topology registers its presence in a localhost-only status endpoint. The visit releases the reservation and saves position on lobby return, socket disconnect or managed shutdown. The launcher closes its child process's stdin pipe to request shutdown and polls the status endpoint independently of the visible window.
 
+The combat scheduler keeps deferred impacts with the launch until release. A released flight keeps its own end deadline. Departure discards pending actions and target references, preserves cooldowns and class resources, and sends outstanding end notifications before removing the actor.
+
 Rust session mailboxes deliver peer and social frames through the owning session's outbound cipher. The world registry tracks which peers each client has been sent and filters local visibility and chat by zone scope. Party invitations and membership use a separate synchronized directory. SQLite retains the existing friend and block table layout.
 
 Inventory movement, sort, stack removal and quest abandonment use scoped transactions. `inventory/changes.rs` owns the shared wallet and stack operations. The caller rolls back a rejected batch. Quest savepoints allow one rejected transition to leave other accepted transitions intact. Recovery counts owned copies across the bag, vault and equipment. Consumption draws from the bag only. The runtime catalog reads normalized metadata and uses the binary DataCenter reader as a fallback for equipment classifications and class skill grants.

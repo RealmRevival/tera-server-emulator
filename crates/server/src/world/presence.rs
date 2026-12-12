@@ -4,6 +4,28 @@
 use super::*;
 
 impl Visit {
+    /// Finish visible effects in the departing space before peers see the despawn.
+    /// Snapshot the live pools under the same lock for both transfer and logout.
+    pub(super) fn unpublish(&mut self) {
+        let endings = self.combat.leave_space();
+        if !self.entered {
+            return;
+        }
+        let id = self.state.character.Id;
+        let mut online = self.online.lock();
+        if let Some(player) = online.players.get(&id) {
+            self.state.character.Hp = player.hp;
+            self.state.character.Mp = player.mp;
+            if !endings.is_empty() {
+                let space = WorldSpace::for_player(&online, self.state.zone, id);
+                for frame in endings {
+                    broadcast_space_except(&online, space, id, &frame);
+                }
+            }
+        }
+        online.remove(id);
+    }
+
     pub fn sync_online_visible_npcs(&self) {
         if let Some(player) = self.online.lock().players.get_mut(&self.state.character.Id)
             && player.visible_npcs != self.visible_npcs

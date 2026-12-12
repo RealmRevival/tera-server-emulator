@@ -1,5 +1,7 @@
 # Session Handoff
 
+Delayed launches now own their effects until release. Verify interrupted casts and travel during flight with two clients. Check that the old space sees the end before despawn and that no old impacts reach the destination.
+
 Inventory changes now require a transaction or savepoint. Test discarding a partial stack and retrieving a stored starting item on desktop. Stored copies count toward recovery and must be retrieved for use.
 
 Rebuild the runtime catalog for format 22. Run `cargo test --locked -p tera-datacenter gf_branch_routes -- --ignored --nocapture` with local GF data. World stages restored routes in 11 missions. Verify choices and endings in 801, 3901 and 4001 on desktop. Event credits now commit together, with a savepoint per quest. Recovery checks the active step and reports changed slots. #28 and #33 still need fresh desktop evidence.

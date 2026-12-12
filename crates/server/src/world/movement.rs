@@ -21,10 +21,7 @@ impl Visit {
         xyz: [f32; 3],
         heading: i16,
     ) -> io::Result<Vec<Vec<u8>>> {
-        self.combat.clear_skill_connection();
-        if self.entered {
-            self.online.lock().remove(self.character().Id);
-        }
+        self.unpublish();
         self.entered = false;
         (self.work_mailbox, self.work_inbox) = mpsc::channel(64);
         self.has_moved = false;

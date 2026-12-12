@@ -1,5 +1,9 @@
 # Research & Implementation Status
 
+## Delayed effects and space changes (2026-12-12)
+
+Headless tests cover cancellation and replacement before a launch, replacing an action after release, processing both deadlines on a late tick and clearing pending effects on departure. Server-spawned flights use a process-wide ID sequence. Travel and logout share the same departure path and snapshot live HP and MP while removing the character. Two-client presentation remains unverified.
+
 ## Inventory transactions (2026-12-12)
 
 Database regressions reproduced oversized discard deleting a whole stack and automatic recovery replacing copies already stored in the vault. The fixes reject stale quantities and restore only the character-wide deficit. A three-quest test verifies that rejecting one reward undoes its grant and partial ingredient removal while the other two transitions commit. The encrypted inventory test covers invalid discards, a valid partial discard and a reconnect.

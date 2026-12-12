@@ -65,31 +65,16 @@ pub async fn tick(
         }
     }
 
-    if visit
-        .combat
-        .pending_projectiles
-        .iter()
-        .any(|p| p.due_at <= now)
-    {
-        let mut remaining = Vec::new();
-        let mut due = Vec::new();
-        for event in visit.combat.pending_projectiles.drain(..) {
-            if event.due_at <= now {
-                due.push(event);
-            } else {
-                remaining.push(event);
-            }
-        }
-        visit.combat.pending_projectiles = remaining;
-        let active_id = visit.combat.active_skill.as_ref().map(|a| a.action_id);
-        for event in due {
-            if let Some(action_id) = event.action_id
-                && (visit.vitals().hp <= 0 || active_id != Some(action_id))
-            {
-                continue;
-            }
-            visit.broadcast_space_except(&event.frame);
-            frames.push(event.frame);
+    if !visit.combat.flights.is_empty() {
+        let active = visit
+            .combat
+            .active_skill
+            .as_ref()
+            .filter(|_| visit.vitals().hp > 0)
+            .map(|action| action.action_id);
+        for frame in visit.combat.advance_flights(now, active) {
+            visit.broadcast_space_except(&frame);
+            frames.push(frame);
         }
     }
 
