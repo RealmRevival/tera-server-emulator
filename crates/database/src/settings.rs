@@ -44,6 +44,27 @@ impl Store {
         Ok(())
     }
 
+    /// Stops showing tutorial tip `tip` to character `id`.
+    pub fn hide_tip(&self, id: i32, tip: u32) -> Result<()> {
+        self.connection.execute(
+            "INSERT INTO character_hidden_tips(character_id,tip_id) VALUES (?1,?2)
+             ON CONFLICT(character_id,tip_id) DO NOTHING",
+            params![id, tip],
+        )?;
+        Ok(())
+    }
+
+    pub fn tip_hidden(&self, id: i32, tip: u32) -> Result<bool> {
+        self.connection
+            .query_row(
+                "SELECT 1 FROM character_hidden_tips WHERE character_id=?1 AND tip_id=?2",
+                params![id, tip],
+                |_| Ok(()),
+            )
+            .optional()
+            .map(|row| row.is_some())
+    }
+
     pub fn visit_section(&self, id: i32, section: &VisitedSectionEntry) -> Result<bool> {
         let changed = self.connection.execute(
             "INSERT INTO character_visited_sections(character_id,map_id,guard_id,section_id)

@@ -54,7 +54,7 @@ pub(super) async fn run(
         Handler::Social => social(session, ctx, code, packet).await,
         Handler::Chat => chat(session, ctx, packet).await,
         Handler::Party => party(session, ctx, code, packet).await,
-        Handler::System => system(session, code, packet).await,
+        Handler::System => system(session, ctx, code, packet).await,
         Handler::Lobby => lobby(session, ctx, code, packet).await,
         Handler::Handshake => handshake(session, ctx, code, packet).await,
         Handler::Ignore => Ok(Handled),
@@ -525,7 +525,12 @@ async fn party(
     Ok(Handled)
 }
 
-async fn system(session: &mut Session, code: u16, packet: &[u8]) -> io::Result<Outcome> {
+async fn system(
+    session: &mut Session,
+    ctx: &ServerContext,
+    code: u16,
+    packet: &[u8],
+) -> io::Result<Outcome> {
     let frames = match code {
         opcode::C_EXIT => {
             session.visit = None;
@@ -540,17 +545,33 @@ async fn system(session: &mut Session, code: u16, packet: &[u8]) -> io::Result<O
         }
         opcode::C_REQUEST_PLAYTIME => vec![S_REMAIN_PLAY_TIME::default().encode()?],
         opcode::C_SIMPLE_TIP_REPEAT_CHECK => {
-            let tip = packet
-                .get(4..8)
-                .and_then(|bytes| bytes.try_into().ok())
-                .map_or(0, u32::from_le_bytes);
+            let tip = C_SIMPLE_TIP_REPEAT_CHECK::decode(packet)?.Tip;
+            let hide = match session.visit.as_ref().map(|v| v.character().Id) {
+                Some(owner) => {
+                    crate::persistence::with_database(ctx.db.clone(), move |db| {
+                        db.tip_hidden(owner, tip).map_err(io::Error::other)
+                    })
+                    .await?
+                }
+                None => false,
+            };
             vec![
                 S_SIMPLE_TIP_REPEAT_CHECK {
                     Tip: tip,
-                    ..Default::default()
+                    Hide: hide,
                 }
                 .encode()?,
             ]
+        }
+        opcode::C_SIMPLE_TIP_DONT_REPEAT => {
+            let tip = C_SIMPLE_TIP_DONT_REPEAT::decode(packet)?.Tip;
+            if let Some(owner) = session.visit.as_ref().map(|v| v.character().Id) {
+                crate::persistence::with_database(ctx.db.clone(), move |db| {
+                    db.hide_tip(owner, tip).map_err(io::Error::other)
+                })
+                .await?;
+            }
+            Vec::new()
         }
         _ => return Ok(Pass),
     };

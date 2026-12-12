@@ -43,7 +43,6 @@ type ServerTimePacket = RawPacket<{ opcode::C_SERVER_TIME }>;
 type DashLocationPacket = RawPacket<{ opcode::C_NOTIFY_LOCATION_IN_DASH }>;
 type WebShopPacket = RawPacket<{ opcode::C_SHOW_AWESOMIUMWEB_SHOP }>;
 type PlaytimePacket = RawPacket<{ opcode::C_REQUEST_PLAYTIME }>;
-type SimpleTipPacket = RawPacket<{ opcode::C_SIMPLE_TIP_REPEAT_CHECK }>;
 type RightItemsPacket = RawPacket<{ opcode::C_REQUEST_RIGHT_ITEM_LIST }>;
 type EventGuidePacket = RawPacket<{ opcode::C_EVENT_GUIDE }>;
 type AchievementListPacket = RawPacket<{ opcode::C_REQUEST_ACHIEVEMENT_LIST }>;
@@ -246,7 +245,8 @@ impl Registry {
             C_CANCEL_EXIT => CancelExitPacket => System,
             C_CANCEL_RETURN_TO_LOBBY => CancelLobbyPacket => System,
             C_REQUEST_PLAYTIME => PlaytimePacket => System,
-            C_SIMPLE_TIP_REPEAT_CHECK => SimpleTipPacket => System,
+            C_SIMPLE_TIP_REPEAT_CHECK => C_SIMPLE_TIP_REPEAT_CHECK => System,
+            C_SIMPLE_TIP_DONT_REPEAT => C_SIMPLE_TIP_DONT_REPEAT => System,
             C_GET_USER_LIST => GetUserListPacket => Lobby,
             C_CAN_CREATE_USER => CanCreateUserPacket => Lobby,
             C_CHECK_USERNAME => C_CHECK_USERNAME => Lobby,

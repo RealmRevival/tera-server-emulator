@@ -53,6 +53,13 @@ CREATE TABLE IF NOT EXISTS character_active_crests (
     crest_id INTEGER NOT NULL,
     PRIMARY KEY (character_id, crest_id)
 );
+-- Tutorial tips a character asked not to see again (C_SIMPLE_TIP_DONT_REPEAT).
+CREATE TABLE IF NOT EXISTS character_hidden_tips (
+    character_id INTEGER NOT NULL,
+    tip_id INTEGER NOT NULL,
+    PRIMARY KEY (character_id, tip_id)
+);
+
 CREATE TABLE IF NOT EXISTS character_visited_sections (
     character_id INTEGER NOT NULL,
     map_id INTEGER NOT NULL,

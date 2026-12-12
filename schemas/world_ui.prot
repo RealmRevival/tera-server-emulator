@@ -21,9 +21,19 @@ packet S_REMAIN_PLAY_TIME {
 packet S_RESPONSE_GAMESTAT_PONG {
 }
 
+# Whether to show a tutorial tip: as on the historical server, `Hide` is set for a tip the
+# character asked not to see again.
 packet S_SIMPLE_TIP_REPEAT_CHECK {
     uint32 Tip;
-    bool Unk1;
+    bool Hide;
+}
+
+packet C_SIMPLE_TIP_REPEAT_CHECK {
+    uint32 Tip;
+}
+
+packet C_SIMPLE_TIP_DONT_REPEAT {
+    uint32 Tip;
 }
 
 packet S_DESPAWN_USER {

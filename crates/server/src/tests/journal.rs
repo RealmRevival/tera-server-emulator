@@ -679,3 +679,35 @@ async fn leader_party_markers_reach_every_member_and_others_are_ignored() {
     drop((alice, boris));
     server.await.unwrap();
 }
+
+#[tokio::test]
+async fn tutorial_tips_stay_hidden_once_the_character_declines_them() {
+    let temp = tempfile::tempdir().unwrap();
+    let db = test_store(&temp.path().join("test.db"));
+    std::fs::write(temp.path().join("quests.json"), "[]").unwrap();
+    let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
+    let (address, server) = host_test_world(db.clone(), catalog, None, 1).await;
+    let mut client = TestClient::connect(address, "first", 1).await;
+    client.send(C_SIMPLE_TIP_REPEAT_CHECK { Tip: 42 }).await;
+    let shown = client.receive_next::<S_SIMPLE_TIP_REPEAT_CHECK>().await;
+    assert_eq!((shown.Tip, shown.Hide), (42, false));
+    client.send(C_SIMPLE_TIP_DONT_REPEAT { Tip: 42 }).await;
+    client.send(C_SIMPLE_TIP_REPEAT_CHECK { Tip: 42 }).await;
+    assert!(
+        client
+            .receive_next::<S_SIMPLE_TIP_REPEAT_CHECK>()
+            .await
+            .Hide
+    );
+    client.send(C_SIMPLE_TIP_REPEAT_CHECK { Tip: 43 }).await;
+    assert!(
+        !client
+            .receive_next::<S_SIMPLE_TIP_REPEAT_CHECK>()
+            .await
+            .Hide
+    );
+    assert!(db.lock().tip_hidden(1, 42).unwrap());
+    assert!(!db.lock().tip_hidden(2, 42).unwrap());
+    drop(client);
+    server.await.unwrap();
+}
