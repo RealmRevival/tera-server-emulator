@@ -37,7 +37,9 @@ Rust session mailboxes deliver peer and social frames through the owning session
 
 Inventory movement, sort, stack removal and quest abandonment use scoped transactions. `inventory/changes.rs` owns the shared wallet and stack operations. The caller rolls back a rejected batch. Quest savepoints allow one rejected transition to leave other accepted transitions intact. Recovery counts owned copies across the bag, vault and equipment. Consumption draws from the bag only. The runtime catalog reads normalized metadata and uses the binary DataCenter reader as a fallback for equipment classifications and class skill grants.
 
-The Rust storefront keeps quoted lines in the current world visit. The runtime catalog defines range and price rules. SQLite applies gold, exact-stack sales and purchases atomically, and the session clears the basket after settlement.
+Map transfer clears interaction state before the client acknowledges the new topology. Gathering attempts, temporary contracts, document and NPC windows, actor references and companion movement deadlines belong to one map load. Dialog IDs continue across loads. Shared NPC conversations use a weak reference to the work channel created for that presence, so reentry between simulation ticks releases the old conversation.
+
+The Rust storefront keeps quoted lines until the player closes the store, settles the basket or changes maps. The runtime catalog defines range and price rules. SQLite applies gold, exact-stack sales and purchases atomically, and the session clears the basket after settlement.
 
 Configured storefront NPCs and gathering nodes use visit-scoped actor IDs. Dialog choices retain the selected storefront and revalidate the player's range. Gathering attempts and respawn deadlines run in the session loop alongside peer messages and its in-progress frame read. SQLite commits the reward and owner-scoped cooldown together. Companion actors follow the owner and are replicated through the same shared-zone registry as their owner.
 

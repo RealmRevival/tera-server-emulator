@@ -17,7 +17,7 @@ async fn merchant_contact_binds_the_dialog_and_basket_to_the_selected_actor() {
          "Offers":[{"ItemId":500,"BuyPrice":250}]}
     ]}"#,
     );
-    let (address, server) = host_test_world(db, catalog, None, 1).await;
+    let (address, server) = host_test_world(db.clone(), catalog, None, 1).await;
     let mut client = TestClient::connect(address, "first", 1).await;
     let actor = client.receive::<S_SPAWN_NPC>().await;
     assert_eq!((actor.HuntingZoneId, actor.TemplateId), (9, 90));
@@ -77,6 +77,83 @@ async fn merchant_contact_binds_the_dialog_and_basket_to_the_selected_actor() {
         })
         .await;
     assert_eq!(client.receive::<S_STORE_BASKET>().await.Cost, 500);
+
+    // Village travel reloads the same zone inside the radius of both stores.
+    let before = db.lock().money(1).unwrap();
+    client.send(C_TELEPORT_TO_VILLAGE::default()).await;
+    client.receive_next::<S_LOAD_TOPO>().await;
+    client
+        .write(frame(opcode::C_LOAD_TOPO_FIN, &[]).unwrap())
+        .await;
+    let replacement = client.receive_next::<S_SPAWN_NPC>().await;
+    assert_ne!(replacement.GameId, actor.GameId);
+    client
+        .send(C_STORE_COMMIT {
+            GameId: online::game_id(1),
+            ContractId: contract.Id,
+        })
+        .await;
+    client
+        .write(frame(opcode::C_REQUEST_GAMESTAT_PING, &[]).unwrap())
+        .await;
+    client.receive_next::<S_RESPONSE_GAMESTAT_PONG>().await;
+    assert_eq!(db.lock().money(1).unwrap(), before);
+    assert!(
+        !db.lock()
+            .items(1, Container::Inventory)
+            .unwrap()
+            .iter()
+            .any(|item| item.template == 500)
+    );
+
+    // A fresh contract on the replacement actor must still work.
+    client
+        .send(C_NPC_CONTACT {
+            GameId: replacement.GameId,
+        })
+        .await;
+    let reopened = client.receive_next::<S_DIALOG>().await;
+    assert_ne!(reopened.Id, fresh.Id);
+    client
+        .send(C_DIALOG {
+            Id: reopened.Id,
+            Index: reopened.Buttons[0].Index,
+            ..Default::default()
+        })
+        .await;
+    let current = client.receive_next::<S_REQUEST_CONTRACT>().await;
+    assert_ne!(current.Id, contract.Id);
+    assert!(client.receive::<S_STORE_BASKET>().await.BuyItems.is_empty());
+    client.expect(opcode::S_DIALOG_CLOSE).await;
+    client
+        .send(C_STORE_BUY_ADD_BASKET {
+            GameId: online::game_id(1),
+            ContractId: current.Id,
+            ItemId: 500,
+            Amount: 1,
+        })
+        .await;
+    assert_eq!(client.receive::<S_STORE_BASKET>().await.Cost, 250);
+    client
+        .send(C_STORE_COMMIT {
+            GameId: online::game_id(1),
+            ContractId: current.Id,
+        })
+        .await;
+    assert!(
+        client
+            .receive_next::<S_STORE_BASKET>()
+            .await
+            .BuyItems
+            .is_empty()
+    );
+    assert_eq!(db.lock().money(1).unwrap(), before - 250);
+    let bag = db.lock().items(1, Container::Inventory).unwrap();
+    assert_eq!(
+        bag.iter().find(|item| item.template == 500).unwrap().amount,
+        1
+    );
+
     drop(client);
     server.await.unwrap();
 }

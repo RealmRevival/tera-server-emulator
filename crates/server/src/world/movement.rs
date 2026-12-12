@@ -15,6 +15,23 @@ impl Visit {
         }
     }
 
+    /// Discard map-local interactions immediately. The next topology may be
+    /// the same zone and the player may still be within range of the old NPC.
+    fn clear_interactions(&mut self) {
+        (self.work_mailbox, self.work_inbox) = mpsc::channel(64);
+        self.has_moved = false;
+        self.dialogs.leave_space();
+        self.gathering = Gathering::default();
+        self.merchant = None;
+        self.enchant_contract = None;
+        self.companion_tick = None;
+        self.item_sections.clear();
+        self.work_objects.clear();
+        self.pending_recipe = None;
+        self.visible_npcs.clear();
+        self.encounter_deadline = None;
+    }
+
     pub fn teleport_to(
         &mut self,
         zone: i32,
@@ -23,15 +40,10 @@ impl Visit {
     ) -> io::Result<Vec<Vec<u8>>> {
         self.unpublish();
         self.phase = VisitPhase::Transferring;
-        (self.work_mailbox, self.work_inbox) = mpsc::channel(64);
-        self.has_moved = false;
+        self.clear_interactions();
         self.state.zone = zone;
         self.state.xyz = xyz;
         self.state.heading = heading;
-        self.work_objects.clear();
-        self.pending_recipe = None;
-        self.visible_npcs.clear();
-        self.encounter_deadline = None;
         Ok(vec![
             S_LOAD_TOPO {
                 Zone: zone,

@@ -19,6 +19,53 @@ async fn select_first(
 }
 
 #[tokio::test]
+async fn travel_clears_old_interactions_before_topology_acknowledgement() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = empty_inventory_fixture(&dir.path().join("test.db"));
+    let catalog = rules(
+        &dir,
+        r#"{"GatheringNodes":[{
+        "Id":4,"TemplateId":90,"Position":{"ZoneId":5,"X":16260,"Y":1253,"Z":-4410},
+        "Reward":{"ItemId":500,"Amount":2},"PrepareMs":350,"RespawnMs":1800
+    }]}"#,
+    );
+    let mut visit = select_first(&db, Default::default())
+        .await
+        .unwrap()
+        .unwrap();
+    visit.handle(opcode::C_LOAD_TOPO_FIN, &[]).unwrap();
+    visit.gathering = gathering::Gathering::load(db.clone(), &catalog, 1, 5)
+        .await
+        .unwrap();
+    let frames = visit
+        .gathering
+        .spawn_ready(tokio::time::Instant::now())
+        .unwrap();
+    let node = S_SPAWN_COLLECTION::decode(&frames[0]).unwrap();
+    let pick = C_COLLECTION_PICKSTART {
+        GameId: node.GameId,
+    }
+    .encode()
+    .unwrap();
+    let started = gathering::dispatch(&mut visit, opcode::C_COLLECTION_PICKSTART, &pick).unwrap();
+    assert_eq!(started.len(), 1);
+    assert!(visit.gathering.deadline().is_some());
+    visit.enchant_contract = Some((11, 42));
+    visit.companion_tick = Some(tokio::time::Instant::now());
+    let owner = visit.game_id();
+    let first = visit.dialogs.read_document(owner, 1, 2).unwrap();
+    let id = S_DIALOG::decode(&first[0]).unwrap().Id;
+    visit.teleport_to(5, [16260.0, 1253.0, -4410.0], 0).unwrap();
+    assert!(visit.gathering.deadline().is_none());
+    assert!(visit.enchant_contract.is_none());
+    assert!(visit.companion_tick.is_none());
+    visit.handle(opcode::C_LOAD_TOPO_FIN, &[]).unwrap();
+    let second = visit.dialogs.read_document(owner, 1, 2).unwrap();
+    assert_eq!(second.len(), 1, "no stale document close after reentry");
+    assert_ne!(S_DIALOG::decode(&second[0]).unwrap().Id, id);
+}
+
+#[tokio::test]
 async fn failed_character_setup_releases_only_its_own_reservation() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("test.db");

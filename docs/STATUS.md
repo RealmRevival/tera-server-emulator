@@ -1,5 +1,9 @@
 # Research & Implementation Status
 
+## Same-zone travel and interactions (2026-12-12)
+
+The encrypted storefront fixture reproduced a 500-coin debit from an old basket after village travel within shop range. Replaying the old commit now leaves the balance and bag unchanged. A new contract buys one item for 250 coins. Separate regressions check that gathering deadlines disappear before acknowledgement, document IDs advance across travel and a replacement presence releases a shared NPC even if a job still holds the old sender. Desktop presentation is pending.
+
 ## Transfer disconnects and character reservations (2026-12-12)
 
 A headless transfer test previously reloaded 2,007 HP and 1,300 MP after the online values had reached 41 and 17. Both the delayed departure and loading cases now preserve 41 and 17 alongside the committed destination. An encrypted two-player test confirms that the remaining member receives the party leave packet. An injected SQLite failure during starter setup permits a retry without releasing an existing session's reservation.

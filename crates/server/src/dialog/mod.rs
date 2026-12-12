@@ -119,6 +119,15 @@ struct Dialog {
 }
 
 impl Dialogs {
+    /// Actor IDs and open windows belong to the previous topology. Keep the
+    /// sequence so an old choice cannot match the next conversation.
+    pub(crate) fn leave_space(&mut self) {
+        *self = Self {
+            next_id: self.next_id,
+            ..Default::default()
+        };
+    }
+
     /// The NPC a dialog event concerns: the open conversation's, cleared when it closes.
     pub fn dialog_partner(&mut self, closing: bool) -> Option<(u64, bool)> {
         let partner = self

@@ -159,7 +159,7 @@ pub struct SpawnedNpc {
     npc_target: Option<u64>,
     /// Players in conversation with this NPC and when they last reported it. Like the
     /// historical peace state, the NPC stands still while it has any.
-    dialog_partners: HashMap<i32, Instant>,
+    dialog_partners: HashMap<i32, fights::DialogPartner>,
     /// The last player who hit the NPC, credited when another NPC lands the killing blow.
     last_player_attacker: Option<i32>,
 }

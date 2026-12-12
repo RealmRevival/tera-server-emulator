@@ -300,7 +300,7 @@ fn a_conversation_holds_the_npc_and_its_end_cancels_the_talking_pose() {
             block: Default::default(),
         },
     );
-    let online = players.lock();
+    let mut online = players.lock();
     let now = Instant::now();
     registry.dialog_event(&online, guard, 1, (0, 0), now);
     let npc = registry.npcs.get_mut(&guard).unwrap();
@@ -333,4 +333,25 @@ fn a_conversation_holds_the_npc_and_its_end_cancels_the_talking_pose() {
     assert_eq!(S_DIALOG_EVENT::decode(&closed).unwrap().Type, 2);
     let cancel = S_SOCIAL_CANCEL::decode(&inbox.try_recv().unwrap()).unwrap();
     assert_eq!(cancel.Target, guard);
+
+    // Travel and re-entry can both finish between simulation ticks.
+    registry.dialog_event(&online, guard, 1, (0, 0), now);
+    inbox.try_recv().unwrap();
+    let (fresh, _events) = mpsc::channel(8);
+    // A queued job can still own the old sender. Its identity must no longer match.
+    let _old_sender =
+        std::mem::replace(&mut online.players.get_mut(&1).unwrap().work_mailbox, fresh);
+    assert!(
+        !registry
+            .npcs
+            .get_mut(&guard)
+            .unwrap()
+            .in_conversation(&online, now)
+    );
+    assert_eq!(
+        S_SOCIAL_CANCEL::decode(&inbox.try_recv().unwrap())
+            .unwrap()
+            .Target,
+        guard
+    );
 }

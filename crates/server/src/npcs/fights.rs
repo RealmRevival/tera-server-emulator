@@ -280,6 +280,14 @@ impl SpawnedNpc {
     }
 }
 
+/// The work channel is replaced on each map load. A weak handle identifies
+/// the exact presence without keeping an old mailbox alive.
+#[derive(Clone)]
+pub(super) struct DialogPartner {
+    last_event: Instant,
+    presence: tokio::sync::mpsc::WeakSender<crate::online::WorkEvent>,
+}
+
 /// A conversation partner who stopped reporting is dropped after this long, so a lost
 /// connection cannot freeze an NPC (an emulator choice; the historical server keeps the time).
 const DIALOG_PARTNER_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(120);
@@ -290,8 +298,15 @@ impl SpawnedNpc {
         if self.dialog_partners.is_empty() {
             return false;
         }
-        self.dialog_partners.retain(|player, at| {
-            now.duration_since(*at) < DIALOG_PARTNER_TIMEOUT && online.players.contains_key(player)
+        self.dialog_partners.retain(|id, partner| {
+            let Some(player) = online.players.get(id) else {
+                return false;
+            };
+            now.duration_since(partner.last_event) < DIALOG_PARTNER_TIMEOUT
+                && partner
+                    .presence
+                    .upgrade()
+                    .is_some_and(|sender| sender.same_channel(&player.work_mailbox))
         });
         if self.dialog_partners.is_empty() {
             self.end_conversation(online);
@@ -329,7 +344,16 @@ impl NpcRegistry {
         if kind == 2 {
             npc.dialog_partners.remove(&player);
         } else {
-            npc.dialog_partners.insert(player, now);
+            let Some(presence) = online.players.get(&player) else {
+                return;
+            };
+            npc.dialog_partners.insert(
+                player,
+                DialogPartner {
+                    last_event: now,
+                    presence: presence.work_mailbox.downgrade(),
+                },
+            );
         }
         if let Ok(frame) = (S_DIALOG_EVENT {
             Npc: npc.game_id,

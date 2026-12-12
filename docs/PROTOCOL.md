@@ -1,5 +1,9 @@
 # TERA GF 115.02 Network & Launcher Protocol
 
+## Merchant contracts across map loads (2026-12-12)
+
+A basket expires when travel begins, including transfers within the same zone. After the new topology loads, `C_STORE_COMMIT` with the previous contract ID cannot settle the basket. Opening the replacement actor gives a fresh dialog ID, contract ID and empty basket. The regression checks the persisted balance and inventory after both the stale and fresh requests.
+
 ## Interrupted topology load (2026-12-12)
 
 The encrypted party regression disconnects the leader after the village teleport sends `S_LOAD_TOPO` and before `C_LOAD_TOPO_FIN`. The remaining player receives `S_LEAVE_PARTY`. A second encrypted test acknowledges the transfer, receives the spawn and verifies that the other member still receives party markers from the leader.

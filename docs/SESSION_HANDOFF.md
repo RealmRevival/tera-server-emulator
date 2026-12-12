@@ -1,5 +1,7 @@
 # Session Handoff
 
+Map loads now discard old interactions before acknowledgement. Retest village travel within shop range, travel while gathering and immediate reentry during an NPC conversation. Check that the shop reopens empty and the NPC resumes its patrol.
+
 Session phases distinguish initial selection, active presence and travel. Headless checks cover failed starter setup, disconnect during a departure script and disconnect before destination acknowledgement. On desktop check a two-player party during ordinary travel and interrupted travel. Confirm the saved destination and live HP and MP after reconnect.
 
 Delayed launches now own their effects until release. Verify interrupted casts and travel during flight with two clients. Check that the old space sees the end before despawn and that no old impacts reach the destination.

@@ -1,5 +1,8 @@
 # Roadmap
 
+- [x] Expire interactions on map reload and verify that only a new merchant contract can settle.
+- [ ] Check shop, gathering and conversation windows during same-zone travel in the GF client.
+
 - [x] Separate initial selection and transfer cleanup. Preserve the committed destination and live vitals on interrupted travel.
 - [ ] Verify ordinary and interrupted party travel on two GF desktops, including reconnect during departure.
 
