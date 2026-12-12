@@ -165,6 +165,15 @@ pub(in crate::combat) fn handle_lockon(
         && visit.combat.locked_targets.len() < MAX_LOCKED_TARGETS;
     if success {
         visit.combat.locked_targets.push(target);
+        // Like the historical lock-on check, a locked player learns who targets them.
+        if valid_player && target != visit.game_id() {
+            let frame = S_LOCKON_YOU {
+                Source: visit.game_id(),
+                SkillId: req.SkillId,
+            }
+            .encode()?;
+            visit.send_to_player(target, frame);
+        }
     }
     Ok(vec![
         S_CAN_LOCKON_TARGET {

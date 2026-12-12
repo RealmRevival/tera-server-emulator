@@ -1135,3 +1135,27 @@ fn shield_barrage_speed_is_local_to_its_skill_category() {
     assert_eq!(catalog.attack_speed_for(20, &[12]), 10);
     assert_eq!(catalog.attack_speed_for(30, &[]), 5);
 }
+
+#[tokio::test]
+async fn locking_onto_a_player_tells_that_player() {
+    let temp = tempfile::tempdir().unwrap();
+    let db = test_store(&temp.path().join("test.db"));
+    let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
+    let (address, server) = host_test_world(db, catalog, None, 2).await;
+    let mut alice = TestClient::connect(address, "first", 1).await;
+    let mut boris = TestClient::connect(address, "second", 2).await;
+    alice.receive_next::<S_SPAWN_USER>().await;
+    let skill = (1u64 << 28) | 10100;
+    alice
+        .send(C_CAN_LOCKON_TARGET {
+            Target: online::game_id(2),
+            Unk: 3,
+            SkillId: skill,
+        })
+        .await;
+    assert!(alice.receive_next::<S_CAN_LOCKON_TARGET>().await.Success);
+    let locked = boris.receive_next::<S_LOCKON_YOU>().await;
+    assert_eq!((locked.Source, locked.SkillId), (online::game_id(1), skill));
+    drop((alice, boris));
+    server.await.unwrap();
+}

@@ -407,6 +407,11 @@ packet S_CAN_LOCKON_TARGET {
     uint64 SkillId;
     bool Success;
 }
+# Tells a player that `Source` locked onto them with `SkillId` (historical writer: two u64).
+packet S_LOCKON_YOU {
+    uint64 Source;
+    uint64 SkillId;
+}
 # 20-byte request: target at +4, skill at +12.
 packet C_CANCEL_LOCKON_TARGET {
     uint64 Target;

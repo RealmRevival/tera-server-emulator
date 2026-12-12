@@ -33,6 +33,7 @@ Keep this file at or under 200 lines. Older sessions live in git history (and, o
 - Handlers are compared with the historical server's replies (its `Handler_C_*` functions and the packets they write). Gaps found in existing systems: `S_COMPLETE_QUEST`, `S_REPLY_RET_VILLAGE_INFO`, `S_CONNECT_SKILL_ARROW`, `S_USER_MOVETYPE`, `S_LOCKON_YOU`; unhandled requests in existing systems: `C_TRY_NPC_INTERACTION`, `C_PARTY_MARKER`, `C_SHOW_QUEST_INFO_DIALOG`, `C_SIMPLE_TIP_DONT_REPEAT`.
 - `C_PARTY_MARKER` from the leader reaches every member as `S_PARTY_MARKER` (`{u16 colour, u64 target}` entries from the historical parser; desktop check pending). Not gaps for current systems: `S_USER_MOVETYPE` is only sent while moving under fear, `C_TRY_NPC_INTERACTION` drives flying-interaction quest tasks.
 - Tutorial tips: `C_SIMPLE_TIP_DONT_REPEAT` stores the tip per character (`character_hidden_tips`) and `S_SIMPLE_TIP_REPEAT_CHECK.Hide` answers it, like the historical `CheckTutorialSimpleTip`. Not modelled: the datasheet limit on how often a tip shows.
+- Locking onto a player (supportive lock-on skills) now sends that player `S_LOCKON_YOU {source, skill}`, like the historical `CheckLockOnTarget`.
 - `C_COMPLETE_QUEST` is a query, as on the historical server: `S_COMPLETE_QUEST` answers whether the quest is completed. It no longer turns a quest in; turn-ins go through the conversation.
 
 ## Quest engine (2026-12-12)

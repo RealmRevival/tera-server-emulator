@@ -38,6 +38,17 @@ impl Visit {
         })
     }
 
+    /// Sends `frame` to the visible player `target` (a game ID) in the same space.
+    pub fn send_to_player(&self, target: u64, frame: Vec<u8>) {
+        let online = self.online.lock();
+        let space = WorldSpace::for_player(&online, self.state.zone, self.character().Id);
+        if let Some(player) = online.players.values().find(|player| {
+            game_id(player.id) == target && space.contains_player(player.id, player.zone)
+        }) {
+            let _ = player.mailbox.try_send(frame);
+        }
+    }
+
     pub fn broadcast_space_except(&self, frame: &[u8]) {
         let online = self.online.lock();
         let space = WorldSpace::for_player(&online, self.state.zone, self.character().Id);
