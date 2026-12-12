@@ -145,6 +145,7 @@ pub fn generate(directory: &Path) -> io::Result<Vec<Table>> {
     tables.push(npc_air_reactions(directory)?);
     tables.push(hunt_credit(directory)?);
     tables.push(complete_buttons(directory)?);
+    tables.push(task_items(directory)?);
     tables.push(achievement_any_condition(directory)?);
     tables.push(boss_gauge_layers(directory)?);
     tables.extend(skill_links(directory)?);
@@ -669,6 +670,72 @@ fn complete_buttons(directory: &Path) -> io::Result<Table> {
             rows.into_iter().map(|((quest, task), string)| {
                 vec![quest.to_string(), task.to_string(), string.to_string()]
             }),
+        ),
+    })
+}
+
+/// Items each quest task inserts (`완료시삽입아이템`) and deletes (`완료시삭제아이템`) when it
+/// completes. GF strips both lists from its quest data.
+fn task_items(directory: &Path) -> io::Result<Table> {
+    let quests = directory.join("QuestData");
+    let mut paths: Vec<PathBuf> = fs::read_dir(&quests)?
+        .filter_map(|entry| entry.ok().map(|entry| entry.path()))
+        .filter(|path| path.extension().is_some_and(|ext| ext == "quest"))
+        .collect();
+    paths.sort();
+    let list = |task: Node, name: &str| -> String {
+        let items: Vec<String> = task
+            .descendants()
+            .filter(|node| node.has_tag_name(name))
+            .filter_map(|entry| {
+                let number = |field: &str| {
+                    child(entry, field)
+                        .and_then(|node| node.text())
+                        .and_then(|text| text.trim().parse::<i64>().ok())
+                };
+                let (item, amount) = (number("아이템Id")?, number("아이템갯수")?);
+                (item > 0 && amount > 0).then(|| format!("{item}:{amount}"))
+            })
+            .collect();
+        if items.is_empty() {
+            "-".to_owned()
+        } else {
+            items.join(",")
+        }
+    };
+    let mut rows = BTreeMap::new();
+    for path in paths {
+        let text = fs::read_to_string(&path)?;
+        let document = parse(text.trim_start_matches('\u{feff}'))?;
+        let root = document.root_element();
+        let Some(quest) = root
+            .attribute("id")
+            .and_then(|id| id.trim().parse::<i32>().ok())
+        else {
+            continue;
+        };
+        for task in root.descendants().filter(|node| node.has_tag_name("Task")) {
+            let Some(task_id) = task
+                .attribute("id")
+                .and_then(|id| id.trim().parse::<i32>().ok())
+            else {
+                continue;
+            };
+            let granted = list(task, "완료시삽입아이템");
+            let consumed = list(task, "완료시삭제아이템");
+            if granted != "-" || consumed != "-" {
+                rows.entry((quest, task_id)).or_insert((granted, consumed));
+            }
+        }
+    }
+    Ok(Table {
+        path: "quest/task_items.tsv",
+        content: tsv(
+            &["quest_id", "task_id", "granted", "consumed"],
+            rows.into_iter()
+                .map(|((quest, task), (granted, consumed))| {
+                    vec![quest.to_string(), task.to_string(), granted, consumed]
+                }),
         ),
     })
 }

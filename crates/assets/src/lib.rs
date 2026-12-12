@@ -370,6 +370,48 @@ pub fn quest_complete_button(quest: i32, task: i32) -> Option<i32> {
         .copied()
 }
 
+/// Items a quest task inserts into or deletes from the bag on completion (`quest/task_items.tsv`,
+/// the historical `완료시삽입아이템` and `완료시삭제아이템`), which GF strips from its quest data.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct QuestTaskItems {
+    pub task: i32,
+    pub granted: Vec<(u32, i32)>,
+    pub consumed: Vec<(u32, i32)>,
+}
+
+/// Completion items of the tasks of `quest`.
+pub fn quest_task_items(quest: i32) -> &'static [QuestTaskItems] {
+    static TABLE: OnceLock<HashMap<i32, Vec<QuestTaskItems>>> = OnceLock::new();
+    fn items(row: &Row, column: usize) -> Vec<(u32, i32)> {
+        let text = row.text(column);
+        if text == "-" {
+            return Vec::new();
+        }
+        text.split(',')
+            .map(|entry| {
+                entry
+                    .split_once(':')
+                    .and_then(|(id, amount)| Some((id.parse().ok()?, amount.parse().ok()?)))
+                    .unwrap_or_else(|| panic!("{}:{}: invalid item {entry}", row.name, row.line))
+            })
+            .collect()
+    }
+    TABLE
+        .get_or_init(|| {
+            let mut table: HashMap<i32, Vec<_>> = HashMap::new();
+            for row in rows(table!("quest/task_items.tsv")) {
+                table.entry(row.get(0)).or_default().push(QuestTaskItems {
+                    task: row.get(1),
+                    granted: items(&row, 2),
+                    consumed: items(&row, 3),
+                });
+            }
+            table
+        })
+        .get(&quest)
+        .map_or(&[], Vec::as_slice)
+}
+
 /// A quest item an NPC conversation can use on the player's behalf
 /// (`quest/item_use_contacts.tsv`). An emulator fallback for use-item tasks whose inventory
 /// request the GF client does not send; the normal quest transaction still checks the bag.

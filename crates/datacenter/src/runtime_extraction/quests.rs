@@ -12,7 +12,7 @@ use crate::{
     cache::{QuestCollectionEntry, QuestItemAmount},
 };
 
-use super::{fields, first_child, read_position, sheets};
+use super::{fields, first_child, read_position, rows, sheets};
 
 #[derive(Clone, Copy)]
 pub(super) struct Node<'a> {
@@ -253,7 +253,7 @@ struct Reader<'a> {
     dialogues: HashMap<(i32, i32), Vec<Dialogue>>,
     compensation: HashMap<i32, Vec<Node<'a>>>,
     geography: super::quest_geography::Geography<'a>,
-    sticky_grass_recipe: Option<QuestItemRecipe>,
+    tool_recipes: HashMap<u32, QuestItemRecipe>,
     direct_documents: HashSet<u32>,
     collections: HashSet<i32>,
 }
@@ -324,7 +324,7 @@ pub(crate) fn read(
         dialogues,
         compensation,
         geography: super::quest_geography::Geography::read(doc)?,
-        sticky_grass_recipe: sticky_grass_recipe(doc)?,
+        tool_recipes: tool_recipes(doc)?,
         direct_documents,
         collections: collections.iter().map(|entry| entry.template_id).collect(),
     };
@@ -454,11 +454,7 @@ impl<'a> Reader<'a> {
             }
         }
         let unavailable = block_unreachable_branch_endings(&mut tasks) || missing_collection;
-        if quest_id == 59902
-            && let Some(recipe) = &self.sticky_grass_recipe
-        {
-            apply_sticky_grass_actions(&mut tasks, recipe);
-        }
+        apply_item_effects(quest_id, &mut tasks, &self.tool_recipes);
         let sample_deliveries: HashSet<_> = tasks
             .iter()
             .filter(|task| {
@@ -563,9 +559,12 @@ impl<'a> Reader<'a> {
         let kind = if objectives.is_empty() {
             Kind::Unsupported
         } else if name == "아이템사용Task"
-            && self.direct_documents.contains(&objectives[0].item_id)
-            && direct_document_body(body)?
+            && (self.tool_recipes.contains_key(&objectives[0].item_id)
+                || self.direct_documents.contains(&objectives[0].item_id)
+                    && direct_document_body(body)?)
         {
+            // Reading a document, or using a crafting tool, which crafts like the historical
+            // server's item use. Other item uses stay unsupported until a client sends them.
             Kind::UseItem
         } else {
             kind
@@ -1096,7 +1095,9 @@ fn read_reward(compensation: Node<'_>) -> io::Result<Option<QuestReward>> {
     Ok(None)
 }
 
+#[derive(Clone)]
 struct QuestItemRecipe {
+    result: QuestItemAmount,
     ingredients: Vec<QuestItemAmount>,
     duration_ms: u32,
     social: u32,
@@ -1106,86 +1107,82 @@ fn is_zero(value: &u32) -> bool {
     *value == 0
 }
 
-fn sticky_grass_recipe(doc: &Document) -> io::Result<Option<QuestItemRecipe>> {
+/// Recipes started by using an item, keyed by that item: `ItemData@itemMixId` pointing at a
+/// certain (`successRate` 1) `ItemMixData` recipe with a result. As on the historical server,
+/// using such an item crafts; a use-item task only counts the use.
+fn tool_recipes(doc: &Document) -> io::Result<HashMap<u32, QuestItemRecipe>> {
+    let mut recipes = HashMap::new();
     for sheet in sheets(doc, "ItemMixData")? {
         for recipe in Node::new(doc, sheet).children()? {
-            if recipe.number::<i32>("itemMixId")? != Some(801) {
+            let Some(id) = recipe.number::<u32>("itemMixId")?.filter(|&id| id > 0) else {
+                continue;
+            };
+            if recipe.value("successRate")? != "1" {
                 continue;
             }
-            let result = item_amount(recipe.child("Result")?, "successItemId", "successCount")?;
-            if recipe.value("successRate")? != "1"
-                || !matches!(
-                    result,
-                    Some(QuestItemAmount {
-                        item_id: 81253,
-                        amount: 1
-                    })
-                )
-            {
-                return Ok(None);
-            }
+            let Some(result) =
+                item_amount(recipe.child("Result")?, "successItemId", "successCount")?
+            else {
+                continue;
+            };
             let mut ingredients = Vec::new();
             for item in recipe.child("Materials")?.children()? {
-                let Some(entry) = item_amount(item, "itemId", "count")? else {
-                    return Ok(None);
-                };
-                ingredients.push(entry);
+                ingredients.extend(item_amount(item, "itemId", "count")?);
             }
-            return Ok((ingredients.len() == 2
-                && [81251, 81255].iter().all(|id| {
-                    ingredients
-                        .iter()
-                        .any(|entry| entry.item_id == *id && entry.amount == 1)
-                }))
-            .then_some(QuestItemRecipe {
+            recipes.entry(id).or_insert(QuestItemRecipe {
+                result,
                 ingredients,
                 duration_ms: recipe
                     .number::<u32>("progressTime")?
                     .unwrap_or_default()
                     .saturating_mul(1_000),
                 social: recipe.number::<u32>("progressSocial")?.unwrap_or_default(),
-            }));
+            });
         }
     }
-    Ok(None)
+    let mut tools = HashMap::new();
+    rows(doc, "ItemData", |row| {
+        let (item, mix) = (row.number("id"), row.number("itemMixId"));
+        if item > 0
+            && let Some(recipe) = recipes.get(&mix)
+        {
+            tools.entry(item).or_insert_with(|| recipe.clone());
+        }
+    })?;
+    Ok(tools)
 }
 
-fn apply_sticky_grass_actions(tasks: &mut [Task], recipe: &QuestItemRecipe) {
-    let gather = tasks.iter().position(|task| {
-        task.id == 6
-            && task.kind == Kind::Gather
-            && task
-                .objectives
-                .first()
-                .is_some_and(|goal| goal.item_id == 81251)
-            && task.next_id == Some(7)
-    });
-    let step = |id, item, next| {
-        tasks.iter().position(|task| {
-            task.id == id
-                && task.next_id == Some(next)
-                && matches!(task.objectives.as_slice(), [goal] if goal.item_id == item)
-        })
-    };
-    let (Some(_), Some(usage), Some(delivery)) = (gather, step(7, 81252, 8), step(8, 81253, 9))
-    else {
-        return;
-    };
-    let amount = |item_id| QuestItemAmount { item_id, amount: 1 };
-    // The two contacts supply the doll and sewing kit. Gathering only gives the grass.
-    for task in tasks
-        .iter_mut()
-        .filter(|task| task.kind == Kind::VisitNpc && matches!(task.id, 4 | 5))
-    {
-        task.granted_items = vec![amount(if task.id == 4 { 81255 } else { 81252 })];
+/// Item effects GF strips from its quest data. A use-item task of a crafting tool spends the
+/// recipe's ingredients and yields its result. Every task applies the items it inserts and
+/// deletes on completion (`quest/task_items.tsv`, generated from the historical datasheets).
+fn apply_item_effects(quest_id: i32, tasks: &mut [Task], tools: &HashMap<u32, QuestItemRecipe>) {
+    for task in tasks.iter_mut().filter(|task| task.kind == Kind::UseItem) {
+        let [goal] = task.objectives.as_slice() else {
+            continue;
+        };
+        if let Some(recipe) = tools.get(&goal.item_id) {
+            task.consumed_items = recipe.ingredients.clone();
+            task.granted_items = vec![recipe.result];
+            task.item_use_duration_ms = recipe.duration_ms;
+            task.item_use_social = recipe.social;
+        }
     }
-    tasks[usage].kind = Kind::UseItem;
-    tasks[usage].consumed_items = recipe.ingredients.clone();
-    tasks[usage].item_use_duration_ms = recipe.duration_ms;
-    tasks[usage].item_use_social = recipe.social;
-    tasks[usage].granted_items = vec![amount(81253)];
-    tasks[delivery].kind = Kind::DeliverItem;
-    tasks[delivery].consumed_items = vec![amount(81253), amount(81252)];
+    let merge = |into: &mut Vec<QuestItemAmount>, items: &[(u32, i32)]| {
+        for &(item_id, amount) in items {
+            if !into.iter().any(|entry| entry.item_id == item_id) {
+                into.push(QuestItemAmount { item_id, amount });
+            }
+        }
+    };
+    for rule in tera_assets::quest_task_items(quest_id) {
+        if let Some(task) = tasks
+            .iter_mut()
+            .find(|task| task.id == rule.task && task.kind != Kind::Unsupported)
+        {
+            merge(&mut task.granted_items, &rule.granted);
+            merge(&mut task.consumed_items, &rule.consumed);
+        }
+    }
 }
 
 #[derive(Serialize)]
