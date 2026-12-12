@@ -23,7 +23,7 @@ use std::{
     time::Duration,
 };
 
-use tera_database::{QuestEffects, QuestItemChange, QuestTransition, QuestTravel};
+use tera_database::{QuestEffects, QuestItemChange, QuestTravel};
 use tera_datacenter::{QuestNpc, QuestPosition, QuestWorkObject, RuntimeCatalog, WorkOutcome};
 use tera_protocol::{opcode, packets::*, wire::Packet};
 use tokio::time::Instant;

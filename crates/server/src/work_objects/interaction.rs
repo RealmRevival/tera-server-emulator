@@ -151,55 +151,30 @@ pub async fn dispatch(
     if code == opcode::C_END_MOVIE {
         let req = C_END_MOVIE::decode(packet)?;
         let owner = visit.character().Id;
+        let class = visit.character().Class;
         let rules = catalog.clone();
-        let advanced = with_database(db.clone(), move |store| {
-            let rows = store.quest_journal(owner).map_err(io::Error::other)?;
-            let mut changed = false;
-            for row in rows.into_iter().filter(|r| !r.completed && r.step > 0) {
-                let Some(quest) = rules.quest(row.id) else {
-                    continue;
-                };
-                let Some(task) = quest.task(row.step) else {
-                    continue;
-                };
-                if task.kind() != 9 || task.movie_id != req.Movie {
-                    continue;
-                }
-                let next_task = task
-                    .next_id
-                    .and_then(|id| (id > task.id).then(|| quest.task(id)).flatten());
-                let (next_step, next_count) = next_task
-                    .map(|t| (t.id, t.target_count().unwrap_or(0)))
-                    .unwrap_or((0, 0));
-                let complete = next_task.is_none() && quest.auto_complete;
-                if store
-                    .advance_quest(
-                        owner,
-                        row.id,
-                        task.id,
-                        &QuestTransition {
-                            next_step,
-                            next_target_count: next_count,
-                            complete,
-                            effects: QuestEffects::default(),
-                        },
-                    )
-                    .map_err(io::Error::other)?
-                    .is_some()
-                {
-                    changed = true;
-                }
-            }
-            Ok(changed)
+        let progress = with_database(db.clone(), move |store| {
+            quests::engine::run(
+                store,
+                &rules,
+                owner,
+                class,
+                quests::engine::Scope::default(),
+                |_, task| {
+                    Ok((task.kind() == 9 && task.movie_id == req.Movie)
+                        .then(quests::engine::Finish::default))
+                },
+            )
         })
         .await?;
-        let mut frames = Vec::new();
-        if advanced {
-            frames.extend(journal::refresh(db.clone(), catalog.clone(), visit).await?);
-            frames.extend(dialog::refresh_markers(db.clone(), catalog.clone(), visit).await?);
-            frames.extend(sync(db, catalog, visit).await?);
-        }
-        return Ok(frames);
+        return quests::engine::publish(
+            db,
+            catalog,
+            visit,
+            progress,
+            quests::engine::JournalUpdate::Replace,
+        )
+        .await;
     }
 
     Ok(Vec::new())

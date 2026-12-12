@@ -261,6 +261,9 @@ async fn verify_needle_and_thread(native_contract: bool) {
     assert_eq!((result.ContractId, result.Success), (id, true));
     assert_eq!(client.receive::<S_CANCEL_CONTRACT>().await.Id, id);
     client.expect(opcode::S_SOCIAL_CANCEL).await;
+    // The repaired doll is announced like any other quest item grant.
+    let popup = client.receive::<S_SYSTEM_MESSAGE_LOOT_ITEM>().await;
+    assert_eq!((popup.Item, popup.Amount), (81253, 1));
     client.expect(opcode::S_CLEAR_QUEST_INFO).await;
     client
         .expect(opcode::S_CLEAR_WORLD_QUEST_VILLAGER_INFO)
@@ -268,12 +271,21 @@ async fn verify_needle_and_thread(native_contract: bool) {
     client.expect(opcode::S_COMPLETED_MISSION_INFO).await;
     let journal = client.receive::<S_QUEST_INFO>().await;
     assert_eq!((journal.Quests[0].Id, journal.Quests[0].Step), (59902, 8));
+    // Every quest event replaces the journal and then updates the changed quest.
+    assert_eq!(client.receive::<S_UPDATE_QUEST>().await.Id, 59902);
     client.expect(opcode::S_INVEN_USERDATA).await;
     let bag = client.receive::<S_ITEMLIST>().await;
     assert!(bag.Items.iter().any(|i| i.Id == 81253));
     assert!(!bag.Items.iter().any(|i| i.Id == 81251 || i.Id == 81255));
     client.expect(opcode::S_ITEMLIST).await;
     client.expect(opcode::S_USER_ITEMLEVEL_INFO).await;
+    assert!(
+        !client
+            .receive::<S_INVEN_CHANGEDSLOT>()
+            .await
+            .Slots
+            .is_empty()
+    );
     let despawned = client.receive::<S_DESPAWN_NPC>().await;
     assert_eq!(despawned.GameId, crying.GameId);
     let after_doll = client.receive::<S_SPAWN_NPC>().await;

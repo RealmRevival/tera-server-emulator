@@ -2,7 +2,10 @@
 //! Quest acceptance, completion, final rewards and NPC contact objectives.
 
 use super::*;
-use crate::quests::effects::{StepAwards, reward_item_changes, step_transition};
+use crate::quests::{
+    effects::reward_item_changes,
+    engine::{self, Finish, JournalUpdate, Scope},
+};
 
 pub(crate) enum QuestOrigin {
     Npc(QuestNpc),
@@ -369,31 +372,25 @@ pub(super) async fn credit_contact_objectives(
     let owner = visit.character().Id;
     let class = visit.character().Class;
     let rules = catalog.clone();
-    let (changed, awards) = with_database(db.clone(), move |db| {
-        let rows = db.quest_journal(owner).map_err(io::Error::other)?;
-        let mut changed = false;
-        let mut awards = StepAwards::default();
-        for row in rows
-            .into_iter()
-            .filter(|row| !row.completed && row.step > 0)
-            .filter(|row| match &credit {
-                ContactCredit::Contact { deferred } => !deferred.contains(&row.id),
-                ContactCredit::Story { quest, task } => (row.id, row.step) == (*quest, *task),
+    let progress = with_database(db.clone(), move |db| {
+        let lookup = rules.clone();
+        engine::run(db, &rules, owner, class, Scope::default(), |row, task| {
+            let quest_id = row.id;
+            let in_scope = match &credit {
+                ContactCredit::Contact { deferred } => !deferred.contains(&quest_id),
+                ContactCredit::Story { quest, task: step } => {
+                    (quest_id, task.id) == (*quest, *step)
+                }
                 ContactCredit::Branch { .. } => true,
-            })
-        {
-            let Some(quest) = rules.quest(row.id) else {
-                continue;
             };
-            let Some(task) = quest.task(row.step) else {
-                continue;
+            let Some(quest) = lookup.quest(quest_id).filter(|_| in_scope) else {
+                return Ok(None);
             };
-            let (credits, next_id) = if task.kind() == BRANCH && task.branch_npc() == Some(contact)
-            {
+            if task.kind() == BRANCH && task.branch_npc() == Some(contact) {
                 let next = match credit {
                     ContactCredit::Branch { quest, step, next }
                         if !task.branch_auto
-                            && (quest, step) == (row.id, row.step)
+                            && (quest, step) == (quest_id, task.id)
                             && task.branches.iter().any(|option| option.next_id == next) =>
                     {
                         Some(next)
@@ -408,55 +405,42 @@ pub(super) async fn credit_contact_objectives(
                     _ => None,
                 };
                 let Some(next) = next.filter(|&id| id > task.id && quest.task(id).is_some()) else {
-                    continue;
+                    return Ok(None);
                 };
-                (task.contact_credits(contact), Some(next))
-            } else if !matches!(credit, ContactCredit::Branch { .. }) {
-                let credits = match task.kind() {
-                    1 | 4 | 7 => task.contact_credits(contact),
-                    HUNT_DELIVER | GATHER_DELIVER => task.delivery_credits(contact, row.progress),
-                    _ => continue,
-                };
-                (credits, task.next_id)
-            } else {
-                continue;
+                let credits = task.contact_credits(contact);
+                return Ok((!credits.is_empty()).then(|| Finish {
+                    credits,
+                    branch: Some(next),
+                    ..Default::default()
+                }));
+            }
+            if matches!(credit, ContactCredit::Branch { .. }) {
+                return Ok(None);
+            }
+            let credits = match task.kind() {
+                1 | 4 | 7 => task.contact_credits(contact),
+                HUNT_DELIVER | GATHER_DELIVER => task.delivery_credits(contact, row.progress),
+                _ => return Ok(None),
             };
             if credits.is_empty() {
-                continue;
+                return Ok(None);
             }
-            let next_task = next_id.and_then(|id| (id > task.id).then(|| quest.task(id)).flatten());
-            let is_delivery = task.kind() == 7;
-            if is_delivery && (next_task.is_none() || task.consumed_items.is_empty()) {
+            if task.kind() == 7 {
                 // A final delivery consumes its items together with the turn-in reward.
-                continue;
-            }
-            let step_reward = next_task.and_then(|_| quest.reward(task.reward_group));
-            let transition = step_transition(db, owner, class, task, next_task, step_reward)?;
-            let saved = if is_delivery {
-                db.advance_quest(owner, row.id, task.id, &transition)
-            } else {
-                db.record_objectives(owner, row.id, task.id, &credits, &transition)
-            };
-            if let Some(saved) = saved.map_err(io::Error::other)? {
-                changed = true;
-                if saved.step != task.id {
-                    awards.committed(owner, row.id, &transition.effects, step_reward);
+                if engine::following(quest, task, task.next_id).is_none()
+                    || task.consumed_items.is_empty()
+                {
+                    return Ok(None);
                 }
+                // A delivery finishes at once; its credits only select the contact.
+                return Ok(Some(Finish::default()));
             }
-        }
-        Ok((changed, awards))
+            Ok(Some(Finish {
+                credits,
+                ..Default::default()
+            }))
+        })
     })
     .await?;
-    let mut frames = awards.frames(db.clone(), catalog.clone(), visit).await?;
-    if changed {
-        frames.extend(journal::refresh(db.clone(), catalog.clone(), visit).await?);
-        let territory_changes = territory::apply(db.clone(), catalog.clone(), visit, None).await?;
-        if territory_changes.journal {
-            frames.extend(journal::refresh(db.clone(), catalog.clone(), visit).await?);
-        }
-        if territory_changes.inventory {
-            frames.extend(inventory::initial(db, catalog, visit).await?);
-        }
-    }
-    Ok(frames)
+    engine::publish(db, catalog, visit, progress, JournalUpdate::Replace).await
 }

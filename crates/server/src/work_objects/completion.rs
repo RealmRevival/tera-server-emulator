@@ -73,71 +73,55 @@ pub async fn tick(
         let grant_items = template.grant_items.clone();
         let dest = template.destination;
         let heading = template.teleport_heading.unwrap_or(visit.heading());
-        let (changed, inventory_changed, travelled) = with_database(db.clone(), move |store| {
-            let rows = store.quest_journal(owner).map_err(io::Error::other)?;
-            let mut changed = false;
-            let mut inv_changed = false;
-            let mut travelled = false;
-            for row in rows
-                .into_iter()
-                .filter(|r| r.id == quest_id && !r.completed && r.step > 0)
-            {
-                let Some(quest) = rules.quest(row.id) else {
-                    continue;
-                };
-                let Some(task) = quest.task(row.step) else {
-                    continue;
-                };
-                let credits = task.work_object_credits(work_id);
-                if credits.is_empty() {
-                    continue;
-                }
-                let next_task = task
-                    .next_id
-                    .and_then(|id| (id > task.id).then(|| quest.task(id)).flatten());
-                let (next_step, next_count) = next_task
-                    .map(|t| (t.id, t.target_count().unwrap_or(0)))
-                    .unwrap_or((0, 0));
-                let complete = next_task.is_none() && (quest.auto_complete || dest.is_some());
-                let items: Vec<QuestItemChange> = grant_items
-                    .iter()
-                    .filter(|i| i.item_id != 0 && i.amount > 0)
-                    .map(|i| QuestItemChange {
-                        item: i.item_id,
-                        amount: i.amount,
-                        restore_missing: false,
-                    })
-                    .collect();
-                let travel = dest.map(|d| QuestTravel {
-                    zone: d.zone_id,
-                    xyz: [d.x, d.y, d.z],
-                    heading,
-                });
-                let transition = QuestTransition {
-                    next_step,
-                    next_target_count: next_count,
-                    complete,
-                    effects: QuestEffects {
-                        items,
-                        travel,
+        let class = visit.character().Class;
+        let progress = with_database(db.clone(), move |store| {
+            quests::engine::run(
+                store,
+                &rules,
+                owner,
+                class,
+                quests::engine::Scope::default(),
+                |row, task| {
+                    let credits = task.work_object_credits(work_id);
+                    if row.id != quest_id || credits.is_empty() {
+                        return Ok(None);
+                    }
+                    let items = grant_items
+                        .iter()
+                        .filter(|i| i.item_id != 0 && i.amount > 0)
+                        .map(|i| QuestItemChange {
+                            item: i.item_id,
+                            amount: i.amount,
+                            restore_missing: false,
+                        })
+                        .collect();
+                    let travel = dest.map(|d| QuestTravel {
+                        zone: d.zone_id,
+                        xyz: [d.x, d.y, d.z],
+                        heading,
+                    });
+                    Ok(Some(quests::engine::Finish {
+                        credits,
+                        effects: QuestEffects {
+                            items,
+                            travel,
+                            ..Default::default()
+                        },
+                        // A teleporting object ends the quest's tasks here.
+                        complete_last: dest.is_some(),
                         ..Default::default()
-                    },
-                };
-                if let Some(saved) = store
-                    .record_objectives(owner, row.id, task.id, &credits, &transition)
-                    .map_err(io::Error::other)?
-                {
-                    changed = true;
-                    inv_changed |= saved.step != task.id && !transition.effects.items.is_empty();
-                    travelled |= saved.step != task.id && dest.is_some();
-                }
-            }
-            Ok((changed, inv_changed, travelled))
+                    }))
+                },
+            )
         })
         .await?;
-        if inventory_changed {
-            frames.extend(inventory::initial(db.clone(), catalog.clone(), visit).await?);
-        }
+        let changed = !progress.is_empty();
+        let travelled = progress.travelled;
+        frames.extend(
+            progress
+                .publish_awards(db.clone(), catalog.clone(), visit)
+                .await?,
+        );
         if changed {
             frames.extend(apply_outcome(&catalog, npcs, visit, &template, position)?);
             let reason = match (dest, template.teleport_heading, travelled) {

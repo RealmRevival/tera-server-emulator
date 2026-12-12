@@ -8,7 +8,7 @@
 
 | Module | Responsibility |
 | --- | --- |
-| `quests/` | Journal snapshots and ordered inventory effects for quest tasks. Combat, dialog, gathering, consumables and territory use the same conversion. Each event handler still owns objective matching and its transaction. |
+| `quests/` | `engine.rs` is the single path from a gameplay event to a committed quest step. Each source (kill, gather, item use, skill learn, talk, delivery, branch, movie, work object, teleport, territory) only reports what its event credits on a task (`Finish`). The engine applies one transition rule (forward `next_id`, task items, step reward, `auto_complete`), commits each step in one transaction and publishes in a fixed order: closing goal, XP and payouts, item popups, journal, markers, collections, bag and changed slots, work objects. `journal.rs` builds tracker entries once for the full and incremental journal. |
 | `http/` | Router and application state, with separate status, shop and GM handlers. HTTP database operations use the blocking-task helper in `persistence.rs`. |
 | `session/` | TCP handshake and encrypted framing in `transport.rs`; session dispatch, mailbox delivery and optional deadlines in `dispatch.rs`. A pending frame read remains pinned across timer and mailbox events. |
 | `persistence.rs` | Shared database handle and blocking SQLite access used by async handlers. |

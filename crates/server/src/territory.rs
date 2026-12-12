@@ -1,13 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-use crate::quests::effects::task_item_changes;
-
 use std::{collections::HashMap, io, sync::Arc};
 
-use tera_database::{QuestEffects, QuestStart, QuestTransition};
+use tera_database::{QuestEffects, QuestStart};
 use tera_datacenter::RuntimeCatalog;
 
 use crate::{
     persistence::{Database, with_database},
+    quests::engine,
     world::Visit,
 };
 
@@ -36,6 +35,7 @@ pub async fn apply(
         return Ok(Changes::default());
     }
     let owner = visit.character().Id;
+    let class = visit.character().Class;
     with_database(db, move |db| {
         let rows: HashMap<_, _> = db
             .quest_journal(owner)
@@ -99,31 +99,15 @@ pub async fn apply(
                 continue;
             };
             let credits = task.territory_credits(area.territory_id);
+            // Arrival is checked from movement, where no reward popups can follow; a step
+            // reward waits for a credit through the quest engine.
             if credits.is_empty() || task.reward_group != 0 {
                 continue;
             }
-            let (next_step, next_target_count) = if let Some(id) = task.next_id {
-                let Some(goal) = quest
-                    .task(id)
-                    .and_then(|next| next.target_count())
-                    .filter(|_| id > task.id)
-                else {
-                    continue;
-                };
-                (id, goal)
-            } else {
-                (0, 0)
-            };
-            let items = task_item_changes(task);
-            let transition = QuestTransition {
-                next_step,
-                next_target_count,
-                complete: next_step == 0 && quest.auto_complete,
-                effects: QuestEffects {
-                    items,
-                    ..Default::default()
-                },
-            };
+            let next = engine::following(quest, task, task.next_id);
+            let transition =
+                engine::step(db, owner, class, quest, task, next, QuestEffects::default())?
+                    .transition;
             if let Some(updated) = db
                 .record_objectives(owner, id, task.id, &credits, &transition)
                 .map_err(io::Error::other)?

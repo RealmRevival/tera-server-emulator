@@ -426,6 +426,10 @@ async fn quest_dialogs_reconcile_markers_offer_visit_turn_in_and_chain_follow_up
         .await;
     let after_visit = next_quest_snapshot(&mut client).await;
     assert_eq!(after_visit.Quests[0].Step, 2);
+    assert_eq!(
+        client.receive::<S_UPDATE_QUEST>().await.Id,
+        after_visit.Quests[0].Id
+    );
     let giver_active = client.receive::<S_QUEST_VILLAGER_INFO>().await;
     assert_eq!(
         (giver_active.GameId, giver_active.Marker),
@@ -482,6 +486,7 @@ async fn quest_dialogs_reconcile_markers_offer_visit_turn_in_and_chain_follow_up
         .await;
     let ready = next_quest_snapshot(&mut client).await;
     assert_eq!(ready.Quests[0].Step, 2);
+    assert!(client.receive::<S_UPDATE_QUEST>().await.StepCompleted);
     let giver_turnin = client.receive::<S_QUEST_VILLAGER_INFO>().await;
     assert_eq!(
         (giver_turnin.GameId, giver_turnin.Marker),
@@ -696,11 +701,20 @@ async fn work_object_advances_into_movie_and_atomic_quest_teleport() {
     client.expect(opcode::S_SOCIAL_CANCEL).await;
     let end_script = client.receive::<S_START_ACTION_SCRIPT>().await;
     assert_eq!(end_script.ScriptId, 102);
+    let popup = client.receive::<S_SYSTEM_MESSAGE_LOOT_ITEM>().await;
+    assert_eq!(popup.Item, 500);
     client.expect(opcode::S_INVEN_USERDATA).await;
     let bag = client.receive::<S_ITEMLIST>().await;
     assert_eq!(bag.Items[0].Id, 500);
     client.expect(opcode::S_ITEMLIST).await;
     client.expect(opcode::S_USER_ITEMLEVEL_INFO).await;
+    assert!(
+        !client
+            .receive::<S_INVEN_CHANGEDSLOT>()
+            .await
+            .Slots
+            .is_empty()
+    );
     let after_work = next_quest_snapshot(&mut client).await;
     assert_eq!(after_work.Quests[0].Step, 2);
     let movie = client.receive::<S_PLAY_MOVIE>().await;
@@ -726,6 +740,10 @@ async fn work_object_advances_into_movie_and_atomic_quest_teleport() {
         .await;
     let at_teleport = next_quest_snapshot(&mut client).await;
     assert_eq!(at_teleport.Quests[0].Step, 3);
+    assert_eq!(
+        client.receive::<S_UPDATE_QUEST>().await.Id,
+        at_teleport.Quests[0].Id
+    );
     let after_teleport = next_quest_snapshot(&mut client).await;
     assert!(after_teleport.Quests.is_empty());
     let topo = client.receive::<S_LOAD_TOPO>().await;
@@ -819,6 +837,7 @@ async fn counted_gather_requires_two_collections_before_delivery() {
     assert_eq!(client.receive::<S_QUEST_VILLAGER_INFO>().await.Marker, 19);
     client.send(contact).await;
     next_quest_snapshot(&mut client).await;
+    client.receive::<S_UPDATE_QUEST>().await;
     assert_eq!(client.receive::<S_QUEST_VILLAGER_INFO>().await.Marker, 4);
     assert!(
         client.receive::<S_DIALOG>().await.Buttons[0]
@@ -913,17 +932,21 @@ async fn quest_branches_persist_the_chosen_path_and_ignore_stale_dialogs() {
             .await;
     }
     assert_eq!(next_quest_snapshot(&mut client).await.Quests[0].Step, 3);
+    client.receive::<S_UPDATE_QUEST>().await;
     client.expect(opcode::S_DIALOG_CLOSE).await;
     client.send(contact.clone()).await;
     assert_eq!(next_quest_snapshot(&mut client).await.Quests[0].Step, 5);
+    client.receive::<S_UPDATE_QUEST>().await;
     client.receive::<S_DIALOG>().await;
     client.send(contact.clone()).await;
     assert_eq!(next_quest_snapshot(&mut client).await.Quests[0].Step, 6);
+    client.receive::<S_UPDATE_QUEST>().await;
     // Task 6 pays a reward, so its NPC already shows the turn-in marker.
     assert_eq!(client.receive::<S_QUEST_VILLAGER_INFO>().await.Marker, 4);
     client.receive::<S_DIALOG>().await;
     client.send(contact).await;
     assert_eq!(next_quest_snapshot(&mut client).await.Quests[0].Step, 6);
+    assert!(client.receive::<S_UPDATE_QUEST>().await.StepCompleted);
     let turn_in = client.receive::<S_DIALOG>().await;
     let reward = &turn_in.QuestRewards[0].Items[0];
     assert_eq!((reward.Id, reward.Amount), (501, 2));
@@ -1590,8 +1613,8 @@ async fn intermediate_talk_previews_and_pays_only_its_own_reward_once() {
     let money = client.receive_next::<S_SYSTEM_REWARD_MESSAGE>().await;
     let xp = client.receive::<S_SYSTEM_REWARD_MESSAGE>().await;
     assert_eq!((money.Rewards[0].Amount, xp.Rewards[0].Amount), (19, 198));
-    client.expect(opcode::S_INVEN_USERDATA).await;
-    let bag = client.receive::<S_ITEMLIST>().await;
+    // The bag follows the journal that explains its change.
+    let bag = client.receive_next::<S_ITEMLIST>().await;
     assert_eq!(bag.Money, before + 19);
     client.receive_next::<S_DIALOG_CLOSE>().await;
     client.send(pick(&story)).await;

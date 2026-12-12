@@ -37,26 +37,23 @@ pub async fn sync(
             }
             continue;
         };
-        let next_task = task
-            .next_id
-            .and_then(|id| (id > task.id).then(|| quest.task(id)).flatten());
-        let (next_step, next_count) = next_task
-            .map(|t| (t.id, t.target_count().unwrap_or(0)))
-            .unwrap_or((0, 0));
         let heading = task.arrival_heading.unwrap_or(visit.heading());
         let quest_id = row.id;
         let expected_step = task.id;
-        let complete = next_task.is_none() && quest.auto_complete;
-        let advanced = with_database(db.clone(), move |store| {
-            store
-                .advance_quest(
-                    owner,
-                    quest_id,
-                    expected_step,
-                    &QuestTransition {
-                        next_step,
-                        next_target_count: next_count,
-                        complete,
+        let class = visit.character().Class;
+        let rules = catalog.clone();
+        let progress = with_database(db.clone(), move |store| {
+            quests::engine::run(
+                store,
+                &rules,
+                owner,
+                class,
+                quests::engine::Scope {
+                    only: Some((quest_id, expected_step)),
+                    item: None,
+                },
+                |_, _| {
+                    Ok(Some(quests::engine::Finish {
                         effects: QuestEffects {
                             travel: Some(QuestTravel {
                                 zone: dest.zone_id,
@@ -65,12 +62,13 @@ pub async fn sync(
                             }),
                             ..Default::default()
                         },
-                    },
-                )
-                .map_err(io::Error::other)
+                        ..Default::default()
+                    }))
+                },
+            )
         })
         .await?;
-        if advanced.is_some() {
+        if !progress.is_empty() {
             if task.arrival_heading.is_none() {
                 visit.fallback_usage.record(Fallback::QuestTeleport {
                     quest_id,
@@ -78,6 +76,11 @@ pub async fn sync(
                     reason: TravelReason::RetainedHeading,
                 });
             }
+            frames.extend(
+                progress
+                    .publish_awards(db.clone(), catalog.clone(), visit)
+                    .await?,
+            );
             frames.extend(journal::refresh(db.clone(), catalog.clone(), visit).await?);
             frames.extend(visit.teleport_to(dest.zone_id, [dest.x, dest.y, dest.z], heading)?);
             teleported = true;

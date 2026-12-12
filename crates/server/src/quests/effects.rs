@@ -113,6 +113,11 @@ impl StepAwards {
         }
     }
 
+    /// Whether the bag changed, leaving the inventory refresh to the caller.
+    pub(crate) fn take_inventory(&mut self) -> bool {
+        std::mem::take(&mut self.inventory)
+    }
+
     pub(crate) async fn frames(
         self,
         db: Database,

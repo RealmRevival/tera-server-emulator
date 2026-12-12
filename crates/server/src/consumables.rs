@@ -1,16 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-use crate::quests::effects::task_item_changes;
-
 use std::{io, sync::Arc, time::Duration};
 
-use tera_database::{Container, QuestEffects, QuestTransition};
+use tera_database::Container;
 use tera_datacenter::RuntimeCatalog;
 use tera_protocol::{opcode, packets::*, wire::Packet};
 
 use crate::{
-    dialog, inventory,
+    inventory,
     persistence::{Database, with_database},
-    quests::journal,
+    quests::engine::{self, JournalUpdate, Progress, Scope},
     social::system_chat,
     world::{ItemCooldown, Visit},
 };
@@ -44,9 +42,7 @@ enum QuestItemResult {
     Unmatched,
     Rejected,
     Delivery,
-    Applied {
-        inventory_changed: bool,
-    },
+    Applied(Progress),
     Prepare {
         duration: u32,
         motion: u32,
@@ -281,6 +277,7 @@ async fn try_use_quest_item(
         return Ok(None);
     }
     let owner = visit.character().Id;
+    let class = visit.character().Class;
     let cat = catalog.clone();
     let recipe_pending = visit.pending_recipe.is_some();
     let alive = visit.vitals().hp > 0;
@@ -304,18 +301,6 @@ async fn try_use_quest_item(
                 if !alive {
                     continue;
                 }
-                let (next_step, next_target_count) = if let Some(next_id) = task.next_id {
-                    let Some(goal) = quest
-                        .task(next_id)
-                        .and_then(|next| next.target_count())
-                        .filter(|_| next_id > task.id)
-                    else {
-                        continue;
-                    };
-                    (next_id, goal)
-                } else {
-                    (0, 0)
-                };
                 let (duration, motion) = if task.item_use_duration_ms > 0 {
                     (task.item_use_duration_ms, task.item_use_social)
                 } else {
@@ -351,31 +336,19 @@ async fn try_use_quest_item(
                         item_instance: tool.db_id,
                     });
                 }
-                let items = task_item_changes(task);
-                let transition = QuestTransition {
-                    next_step,
-                    next_target_count,
-                    complete: next_step == 0 && quest.auto_complete,
-                    effects: QuestEffects {
-                        items,
-                        ..Default::default()
+                let progress = engine::credit(
+                    store,
+                    &cat,
+                    owner,
+                    class,
+                    Scope {
+                        only: Some((row.id, row.step)),
+                        item: Some((item_id, item_instance)),
                     },
-                };
-                if let Some(updated) = store
-                    .record_objectives_with_item(
-                        owner,
-                        row.id,
-                        task.id,
-                        &credits,
-                        &transition,
-                        Some((item_id, item_instance)),
-                    )
-                    .map_err(io::Error::other)?
-                {
-                    return Ok(QuestItemResult::Applied {
-                        inventory_changed: updated.step != row.step
-                            && !transition.effects.items.is_empty(),
-                    });
+                    |_, task| task.use_item_credits(item_id),
+                )?;
+                if !progress.is_empty() {
+                    return Ok(QuestItemResult::Applied(progress));
                 }
             } else if task.matches_deliver_item(item_id) {
                 deliver_hint = true;
@@ -391,13 +364,10 @@ async fn try_use_quest_item(
     })
     .await?;
     match result {
-        QuestItemResult::Applied { inventory_changed } => {
-            let mut frames = journal::refresh(db.clone(), catalog.clone(), visit).await?;
-            frames.extend(dialog::refresh_markers(db.clone(), catalog.clone(), visit).await?);
+        QuestItemResult::Applied(progress) => {
             let document = catalog.document_text(item_id);
-            if inventory_changed {
-                frames.extend(inventory::initial(db, catalog, visit).await?);
-            }
+            let mut frames =
+                engine::publish(db, catalog, visit, progress, JournalUpdate::Replace).await?;
             if let Some(text) = document {
                 frames.extend(
                     visit

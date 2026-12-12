@@ -28,11 +28,12 @@ Only desktop testers mark checkboxes. Source keys stay in Markdown comments. Unr
 
 Keep this file at or under 200 lines. Older sessions live in git history (and, on the owner's machine, in the gitignored `docs/SESSION_HISTORY.local.md`). Commit handoff and doc updates together with the feature, fix or refactor they describe, never on their own.
 
-## Quest journal builder and item-use contacts (2026-12-12)
+## Quest engine (2026-12-12)
 
-- `quests/journal.rs`: `JournalView::entry` builds each tracker entry (goal counts, NPC and position markers) once; the full snapshot and the incremental update only choose which packets to send. No packet change intended.
-- Deplen's **Use Flare Gun** is now a row in `assets/game/quest/item_use_contacts.tsv` (`Choice::UseQuestItem`). Add a row, not Rust, for the next use-item task whose inventory request GF omits.
-- Next refactor candidates, in order: route gathering, consumables, territory and work-object credits through one quest transition helper (`quests::credit_objectives` already covers conditions); split `npcs/combat.rs` and `gm.rs`; measure the NPC tick before adding a spatial index.
+- `quests::engine` replaces seven hand-written transitions (kills, condition items, skill learn, gathering, quest item use, talks/deliveries/branches, movies, auto-teleports, work objects, territory). Like the historical server's per-task event messages, a source only reports its credits. The rules are now the same everywhere: a backward or missing `next_id` ends the tasks, the step reward is paid by every source, `auto_complete` applies everywhere.
+- Packet changes to retest on desktop: every quest event now replaces the journal and then sends `S_UPDATE_QUEST` for the changed quest (talks, movies and item use did not). Item grants of item-use and work-object tasks now show the loot popup and `S_INVEN_CHANGEDSLOT`. The bag is sent after the journal for kills and talks too (gathering already did, #20).
+- Historical detail not mirrored: a use-item task is credited at task start when its item is already equipped. None of the 10 GF use-item task items is equipment.
+- Deplen's **Use Flare Gun** is a row in `assets/game/quest/item_use_contacts.tsv` (`Choice::UseQuestItem`).
 
 ## Quest reward popups and fighting allies (2026-12-11, issues #18, #25, #31)
 

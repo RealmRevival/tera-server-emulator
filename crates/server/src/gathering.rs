@@ -1,6 +1,4 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-use crate::quests::effects::task_item_changes;
-
 use std::{
     collections::{HashMap, HashSet},
     io,
@@ -11,7 +9,7 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
-use tera_database::{QuestEffects, QuestTransition, SavedQuest};
+use tera_database::SavedQuest;
 use tera_datacenter::{
     GATHER_DELIVER, GatheringNode, QuestPosition, RuntimeCatalog, distance_squared,
 };
@@ -21,7 +19,7 @@ use tokio::time::Instant;
 use crate::{
     inventory,
     persistence::{Database, with_database},
-    quests::{self, journal},
+    quests,
     world::Visit,
 };
 
@@ -445,113 +443,17 @@ pub async fn tick(
                 }
                 .encode()?,
             );
-            let cat = catalog.clone();
-            let (finished_steps, changed_quests, granted_items, inventory_changed, slots) =
-                with_database(db.clone(), move |db| {
-                    let rows = db.quest_journal(owner).map_err(io::Error::other)?;
-                    let mut finished_steps = Vec::new();
-                    let mut changed_quests = Vec::new();
-                    let mut granted_items = Vec::new();
-                    let mut inventory_changed = false;
-                    let mut before = None;
-                    for row in rows.into_iter().filter(|r| !r.completed && r.step > 0) {
-                        let Some(quest) = cat.quest(row.id) else {
-                            continue;
-                        };
-                        let Some(task) = quest.task(row.step) else {
-                            continue;
-                        };
-                        let credits = task.gather_credits(template_id);
-                        if credits.is_empty() {
-                            continue;
-                        }
-                        let (next_step, next_target_count) = if let Some(next_id) = task.next_id {
-                            let Some(goal) = quest
-                                .task(next_id)
-                                .and_then(|next| next.target_count())
-                                .filter(|_| next_id > task.id)
-                            else {
-                                continue;
-                            };
-                            (next_id, goal)
-                        } else {
-                            (0, 0)
-                        };
-                        let items = task_item_changes(task);
-                        if !items.is_empty() && before.is_none() {
-                            before = Some(inventory::bag_snapshot(db, owner)?);
-                        }
-                        let transition = QuestTransition {
-                            next_step,
-                            next_target_count,
-                            complete: next_step == 0 && quest.auto_complete,
-                            effects: QuestEffects {
-                                items,
-                                ..Default::default()
-                            },
-                        };
-                        if let Some(updated) = db
-                            .record_objectives(owner, row.id, task.id, &credits, &transition)
-                            .map_err(io::Error::other)?
-                        {
-                            changed_quests.push(row.id);
-                            // The old collection goal disappears from the next step's snapshot.
-                            // Send its final count while the client still knows that goal.
-                            if updated.step != row.step
-                                && task.tracked_objectives() == 1
-                                && let [(0, required)] = credits.as_slice()
-                            {
-                                finished_steps.push(crate::quests::journal::finished_step(
-                                    row.id,
-                                    [*required],
-                                    u16::try_from(*required).unwrap_or(u16::MAX),
-                                )?);
-                            }
-                            if updated.step != row.step && !transition.effects.items.is_empty() {
-                                inventory_changed = true;
-                                for change in &transition.effects.items {
-                                    if change.amount > 0 {
-                                        granted_items.push((change.item, change.amount));
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    let slots = if let Some(before) = before {
-                        inventory::changed_slots(&before, &inventory::bag_snapshot(db, owner)?)
-                    } else {
-                        Vec::new()
-                    };
-                    Ok((
-                        finished_steps,
-                        changed_quests,
-                        granted_items,
-                        inventory_changed,
-                        slots,
-                    ))
-                })
-                .await?;
-            frames.extend(finished_steps);
-            for (item_id, delta) in granted_items {
-                frames.push(crate::combat::loot::loot_item_popup(
-                    &visit.character().Name,
-                    item_id,
-                    delta,
-                )?);
-            }
-            if !changed_quests.is_empty() {
-                frames.extend(
-                    journal::update_quests(db.clone(), catalog.clone(), visit, changed_quests)
-                        .await?,
-                );
-                let rows = quests::load_journal(db.clone(), visit.character().Id).await?;
-                frames.extend(visit.dialogs.reconcile_markers(&catalog, &rows)?);
-                frames.extend(sync_quest_collections(&catalog, visit, &rows)?);
-            }
-            if inventory_changed {
-                frames.extend(inventory::initial(db, catalog, visit).await?);
-                frames.extend(inventory::changed_slot_frame(slots)?);
-            }
+            frames.extend(
+                quests::engine::credit_and_publish(
+                    db,
+                    catalog,
+                    visit,
+                    quests::engine::Scope::default(),
+                    quests::engine::JournalUpdate::Incremental,
+                    move |_, task| task.gather_credits(template_id),
+                )
+                .await?,
+            );
         }
     }
     Ok(frames)
