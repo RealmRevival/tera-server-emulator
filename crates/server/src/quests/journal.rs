@@ -2,7 +2,7 @@
 
 use std::{collections::HashSet, io, sync::Arc};
 
-use tera_database::Store;
+use tera_database::{SavedQuest, Store};
 use tera_datacenter::RuntimeCatalog;
 use tera_protocol::{opcode, packets::*, wire::Packet};
 
@@ -51,32 +51,28 @@ pub(crate) fn finished_step(
     .encode()
 }
 
-fn snapshot(
-    db: &Store,
-    catalog: &RuntimeCatalog,
+/// Who the journal is built for: owner, current location (for nearest NPC markers) and the
+/// quests whose tracker the player hid.
+struct JournalView<'a> {
+    db: &'a Store,
+    catalog: &'a RuntimeCatalog,
     owner: i32,
     zone: i32,
     origin: [f32; 3],
-    hidden: &HashSet<i32>,
-    updates: &[i32],
-) -> io::Result<Vec<Vec<u8>>> {
-    let rows = db.quest_journal(owner).map_err(io::Error::other)?;
-    let mut quests = Vec::new();
-    let mut completed = Vec::new();
-    let mut update_frames = Vec::new();
-    for row in rows {
-        let Some(quest) = catalog.quest(row.id) else {
-            continue;
+    hidden: &'a HashSet<i32>,
+}
+
+impl JournalView<'_> {
+    /// Builds the tracker entry for one active quest: the current (or terminal) task, its goal
+    /// counts and the markers of the NPCs or places still to visit. `None` when the catalog no
+    /// longer knows the quest or task.
+    fn entry(&self, row: &SavedQuest) -> io::Result<Option<QuestInfoEntry>> {
+        let Some(quest) = self.catalog.quest(row.id) else {
+            return Ok(None);
         };
-        if row.completed {
-            if quest.is_mission {
-                completed.push(CompletedMissionEntry { QuestId: row.id });
-            }
-            continue;
-        }
         let step = row.terminal_task.unwrap_or(row.step);
         let Some(task) = quest.task(step) else {
-            continue;
+            return Ok(None);
         };
         let mut counts = vec![0; task.objectives()];
         match counts.as_mut_slice() {
@@ -88,11 +84,13 @@ fn snapshot(
                     row.progress
                 }
             }
-            multiple => db
-                .quest_objectives(owner, row.id, task.id, multiple)
+            multiple => self
+                .db
+                .quest_objectives(self.owner, row.id, task.id, multiple)
                 .map_err(io::Error::other)?,
         }
-        let mut dialogs = Vec::new();
+        let task_position = task.position.map(|p| (p.zone_id, [p.x, p.y, p.z]));
+        let nearest = |target| find_npc_marker(self.catalog, target, self.zone, self.origin);
         let targets: Vec<_> = if row.step == 0 {
             quest.turn_in_npc_at(step).into_iter().collect()
         } else {
@@ -101,14 +99,12 @@ fn snapshot(
                 .take(8)
                 .collect()
         };
+        let mut dialogs = Vec::new();
         for target in targets {
             let marker = if row.step != 0 && task.kind() == 1 {
-                task.position
-                    .map(|p| (p.zone_id, [p.x, p.y, p.z]))
-                    .or_else(|| find_npc_marker(catalog, target, zone, origin))
+                task_position.or_else(|| nearest(target))
             } else {
-                find_npc_marker(catalog, target, zone, origin)
-                    .or_else(|| task.position.map(|p| (p.zone_id, [p.x, p.y, p.z])))
+                nearest(target).or(task_position)
             };
             if let Some((marker_zone, [x, y, z])) = marker {
                 dialogs.push(QuestDialogEntry {
@@ -137,7 +133,7 @@ fn snapshot(
         // task's NPC targets, and the client marks the task's objects from its own quest data.
         // A hunt-and-deliver task tracks its collections; the delivery is not a client goal.
         counts.truncate(task.tracked_objectives());
-        let entry = QuestInfoEntry {
+        Ok(Some(QuestInfoEntry {
             Dialogs: dialogs,
             Id: row.id,
             DbId: row.id,
@@ -146,35 +142,102 @@ fn snapshot(
                 .into_iter()
                 .map(|count| QuestGoalEntry { Count: count })
                 .collect(),
-            ShowTracker: !hidden.contains(&row.id),
+            ShowTracker: !self.hidden.contains(&row.id),
             ..Default::default()
-        };
-        if updates.contains(&row.id) {
-            update_frames.push(
-                S_UPDATE_QUEST {
-                    Id: entry.Id,
-                    DbId: entry.DbId,
-                    Dialogs: entry.Dialogs.clone(),
-                    Goals: entry.Goals.clone(),
-                    CollectionCount: 0,
-                    StepCompleted: row.step == 0,
-                }
-                .encode()?,
-            );
-        }
-        quests.push(entry);
+        }))
     }
-    let mut frames = vec![
-        S_CLEAR_QUEST_INFO::default().encode()?,
-        S_CLEAR_WORLD_QUEST_VILLAGER_INFO::default().encode()?,
-        S_COMPLETED_MISSION_INFO {
-            Missions: completed,
+
+    /// Full journal replacement, followed by `S_UPDATE_QUEST` for each quest in `updates`.
+    fn snapshot(&self, rows: Vec<SavedQuest>, updates: &[i32]) -> io::Result<Vec<Vec<u8>>> {
+        let mut quests = Vec::new();
+        let mut completed = Vec::new();
+        let mut update_frames = Vec::new();
+        for row in rows {
+            if row.completed {
+                if self
+                    .catalog
+                    .quest(row.id)
+                    .is_some_and(|quest| quest.is_mission)
+                {
+                    completed.push(CompletedMissionEntry { QuestId: row.id });
+                }
+                continue;
+            }
+            let Some(entry) = self.entry(&row)? else {
+                continue;
+            };
+            if updates.contains(&row.id) {
+                update_frames.push(update_frame(&entry, row.step == 0)?);
+            }
+            quests.push(entry);
         }
-        .encode()?,
-        S_QUEST_INFO { Quests: quests }.encode()?,
-    ];
-    frames.extend(update_frames);
-    Ok(frames)
+        let mut frames = vec![
+            S_CLEAR_QUEST_INFO::default().encode()?,
+            S_CLEAR_WORLD_QUEST_VILLAGER_INFO::default().encode()?,
+            S_COMPLETED_MISSION_INFO {
+                Missions: completed,
+            }
+            .encode()?,
+            S_QUEST_INFO { Quests: quests }.encode()?,
+        ];
+        frames.extend(update_frames);
+        Ok(frames)
+    }
+
+    /// Incremental `S_QUEST_INFO` (no clear) for `updates`, followed by their `S_UPDATE_QUEST`.
+    fn incremental(&self, rows: Vec<SavedQuest>, updates: &[i32]) -> io::Result<Vec<Vec<u8>>> {
+        let mut quests = Vec::new();
+        let mut update_frames = Vec::new();
+        for row in rows
+            .into_iter()
+            .filter(|row| !row.completed && updates.contains(&row.id))
+        {
+            let Some(entry) = self.entry(&row)? else {
+                continue;
+            };
+            update_frames.push(update_frame(&entry, row.step == 0)?);
+            quests.push(entry);
+        }
+        let mut frames = Vec::with_capacity(update_frames.len() + 1);
+        if !quests.is_empty() {
+            frames.push(S_QUEST_INFO { Quests: quests }.encode()?);
+        }
+        frames.extend(update_frames);
+        Ok(frames)
+    }
+}
+
+fn update_frame(entry: &QuestInfoEntry, step_completed: bool) -> io::Result<Vec<u8>> {
+    S_UPDATE_QUEST {
+        Id: entry.Id,
+        DbId: entry.DbId,
+        Dialogs: entry.Dialogs.clone(),
+        Goals: entry.Goals.clone(),
+        CollectionCount: 0,
+        StepCompleted: step_completed,
+    }
+    .encode()
+}
+
+fn snapshot(
+    db: &Store,
+    catalog: &RuntimeCatalog,
+    owner: i32,
+    zone: i32,
+    origin: [f32; 3],
+    hidden: &HashSet<i32>,
+    updates: &[i32],
+) -> io::Result<Vec<Vec<u8>>> {
+    let rows = db.quest_journal(owner).map_err(io::Error::other)?;
+    let view = JournalView {
+        db,
+        catalog,
+        owner,
+        zone,
+        origin,
+        hidden,
+    };
+    view.snapshot(rows, updates)
 }
 
 /// Sends incremental `S_QUEST_INFO` (without `S_CLEAR_QUEST_INFO`) followed by `S_UPDATE_QUEST`
@@ -192,117 +255,22 @@ pub async fn update_quests(
     let hidden = visit.hidden_tracked_quests.clone();
     with_database(db, move |db| {
         let rows = db.quest_journal(owner).map_err(io::Error::other)?;
+        let view = JournalView {
+            db,
+            catalog: &catalog,
+            owner,
+            zone,
+            origin,
+            hidden: &hidden,
+        };
         if rows
             .iter()
             .any(|row| row.completed && updates.contains(&row.id))
         {
-            return snapshot(db, &catalog, owner, zone, origin, &hidden, &updates);
+            view.snapshot(rows, &updates)
+        } else {
+            view.incremental(rows, &updates)
         }
-        let mut quest_entries = Vec::new();
-        let mut update_frames = Vec::new();
-        for row in rows
-            .into_iter()
-            .filter(|row| !row.completed && updates.contains(&row.id))
-        {
-            let Some(quest) = catalog.quest(row.id) else {
-                continue;
-            };
-            let step = row.terminal_task.unwrap_or(row.step);
-            let Some(task) = quest.task(step) else {
-                continue;
-            };
-            let mut counts = vec![0; task.objectives()];
-            match counts.as_mut_slice() {
-                [] => {}
-                [only] => {
-                    *only = if task.delivers_work_sample() {
-                        1
-                    } else {
-                        row.progress
-                    }
-                }
-                multiple => db
-                    .quest_objectives(owner, row.id, task.id, multiple)
-                    .map_err(io::Error::other)?,
-            }
-            let mut dialogs = Vec::new();
-            let targets: Vec<_> = if row.step == 0 {
-                quest.turn_in_npc_at(step).into_iter().collect()
-            } else {
-                task.incomplete_target_npcs(&counts)
-                    .into_iter()
-                    .take(8)
-                    .collect()
-            };
-            for target in targets {
-                let marker = if row.step != 0 && task.kind() == 1 {
-                    task.position
-                        .map(|p| (p.zone_id, [p.x, p.y, p.z]))
-                        .or_else(|| find_npc_marker(&catalog, target, zone, origin))
-                } else {
-                    find_npc_marker(&catalog, target, zone, origin)
-                        .or_else(|| task.position.map(|p| (p.zone_id, [p.x, p.y, p.z])))
-                };
-                if let Some((marker_zone, [x, y, z])) = marker {
-                    dialogs.push(QuestDialogEntry {
-                        X: x,
-                        Y: y,
-                        Z: z,
-                        Zone: marker_zone,
-                        HuntingZoneId: i32::from(target.hunting_zone_id),
-                        TemplateId: target.template_id as i32,
-                    });
-                }
-            }
-            if row.step != 0
-                && matches!(task.kind(), 5 | 8)
-                && let Some(pos) = task.position
-            {
-                dialogs.push(QuestDialogEntry {
-                    X: pos.x,
-                    Y: pos.y,
-                    Z: pos.z,
-                    Zone: pos.zone_id,
-                    ..Default::default()
-                });
-            }
-            counts.truncate(task.tracked_objectives());
-            let entry = QuestInfoEntry {
-                Dialogs: dialogs,
-                Id: row.id,
-                DbId: row.id,
-                Step: task.id,
-                Goals: counts
-                    .into_iter()
-                    .map(|count| QuestGoalEntry { Count: count })
-                    .collect(),
-                ShowTracker: !hidden.contains(&row.id),
-                ..Default::default()
-            };
-            update_frames.push(
-                S_UPDATE_QUEST {
-                    Id: entry.Id,
-                    DbId: entry.DbId,
-                    Dialogs: entry.Dialogs.clone(),
-                    Goals: entry.Goals.clone(),
-                    CollectionCount: 0,
-                    StepCompleted: row.step == 0,
-                }
-                .encode()?,
-            );
-            quest_entries.push(entry);
-        }
-        let mut frames = Vec::with_capacity(update_frames.len() + 1);
-        if !quest_entries.is_empty() {
-            frames.push(
-                S_QUEST_INFO {
-                    Quests: quest_entries,
-                }
-                .encode()?,
-            );
-        }
-        frames.extend(update_frames);
-        Ok(frames)
     })
     .await
 }

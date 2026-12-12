@@ -262,7 +262,7 @@ GF DataCenter `387463` supplies 14 placements for Sticky Grass collection `402`.
 
 For a single collection goal the server sends the final `S_UPDATE_QUEST` with the completed count and `StepCompleted` before the next step's `S_QUEST_INFO` and update. This sequence is experimental. The previous actor replacement cleared red icons on desktop. Loopback now checks that only harvested nodes despawn, that the remaining node rejects more gathers and that the granted item has a matching changed-slot notification. Verify icon removal and first bag appearance on GF.
 
-For a document in the bag, the server sends `S_DIALOG` using the item template, zone zero and the localized villager dialogue text key. The GF data supplies the page. The panel layout still needs a desktop check. During the rescue objective Deplen also offers **Use Flare Gun**. Contact and selection check proximity and the normal quest transaction checks the item. This is an emulator fallback for a missing inventory request.
+For a document in the bag, the server sends `S_DIALOG` using the item template, zone zero and the localized villager dialogue text key. The GF data supplies the page. The panel layout still needs a desktop check. During the rescue objective Deplen also offers **Use Flare Gun**. Contact and selection check proximity and the normal quest transaction checks the item. This is an emulator fallback for a missing inventory request, listed in `assets/game/quest/item_use_contacts.tsv`.
 
 Peace balloons use `S_QUEST_BALLOON` with a `@monsterBehavior` reference. A zero placement AI falls back to the template for speech. The four Shadetree speakers have independent 15-second rolls with a 50% chance.
 

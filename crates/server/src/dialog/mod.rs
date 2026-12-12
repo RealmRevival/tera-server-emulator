@@ -70,7 +70,8 @@ struct DialogActor {
 
 #[derive(Clone, Copy)]
 enum Choice {
-    SignalRescue,
+    /// Uses this quest item from the bag (`quest/item_use_contacts.tsv`).
+    UseQuestItem(u32),
     Shop(usize),
     Banker,
     SkillTrainer,

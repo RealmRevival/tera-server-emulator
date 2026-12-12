@@ -370,6 +370,44 @@ pub fn quest_complete_button(quest: i32, task: i32) -> Option<i32> {
         .copied()
 }
 
+/// A quest item an NPC conversation can use on the player's behalf
+/// (`quest/item_use_contacts.tsv`). An emulator fallback for use-item tasks whose inventory
+/// request the GF client does not send; the normal quest transaction still checks the bag.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct QuestItemContact {
+    /// Continent (`zone`) the NPC must be in.
+    pub zone: i32,
+    pub quest: i32,
+    pub task: i32,
+    pub item: u32,
+    /// Item name shown on the `Use <label>` button.
+    pub label: &'static str,
+}
+
+/// Quest item uses offered in the conversation of the NPC `hunting_zone`:`template`.
+pub fn quest_item_contacts(hunting_zone: u16, template: u32) -> &'static [QuestItemContact] {
+    static TABLE: OnceLock<HashMap<(u16, u32), Vec<QuestItemContact>>> = OnceLock::new();
+    TABLE
+        .get_or_init(|| {
+            let mut table: HashMap<_, Vec<_>> = HashMap::new();
+            for row in rows(table!("quest/item_use_contacts.tsv")) {
+                table
+                    .entry((row.get(0), row.get(1)))
+                    .or_default()
+                    .push(QuestItemContact {
+                        zone: row.get(2),
+                        quest: row.get(3),
+                        task: row.get(4),
+                        item: row.get(5),
+                        label: row.text(6),
+                    });
+            }
+            table
+        })
+        .get(&(hunting_zone, template))
+        .map_or(&[], Vec::as_slice)
+}
+
 /// HP bar count of a boss gauge (`combat/boss_gauge_layers.tsv`), when it has more than one.
 pub fn boss_gauge_layers(hunting_zone: u16, template: u32) -> Option<u32> {
     static TABLE: OnceLock<HashMap<(u16, u32), u32>> = OnceLock::new();
@@ -688,6 +726,21 @@ pub fn fixed_pose(zone: u16, template: u32, shape: u32) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn quest_item_contacts_list_deplens_flare_gun() {
+        assert_eq!(
+            quest_item_contacts(599, 151),
+            &[QuestItemContact {
+                zone: 5,
+                quest: 59912,
+                task: 10,
+                item: 81258,
+                label: "Flare Gun",
+            }]
+        );
+        assert!(quest_item_contacts(599, 152).is_empty());
+    }
 
     #[test]
     fn tables_parse_and_cover_every_class_and_level() {

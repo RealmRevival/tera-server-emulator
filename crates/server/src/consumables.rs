@@ -251,17 +251,19 @@ async fn use_configured_item(
     Ok(Some(frames))
 }
 
-pub(crate) async fn signal_rescue(
+/// Uses a quest item chosen from an NPC conversation (`quest/item_use_contacts.tsv`).
+pub(crate) async fn use_quest_item_at_contact(
     db: Database,
     catalog: Arc<RuntimeCatalog>,
     visit: &mut Visit,
+    item: u32,
 ) -> io::Result<Vec<Vec<u8>>> {
     // Use the ordinary quest transaction, including bag ownership and living state.
-    let frames = try_use_quest_item(db, catalog, visit, 81258, None, None, false)
+    let frames = try_use_quest_item(db, catalog, visit, item, None, None, false)
         .await?
         .unwrap_or_default();
     if frames.is_empty() {
-        return system_chat("You need the Flare Gun and the rescue objective to signal for help.");
+        return system_chat("You need that item and the matching quest objective to use it here.");
     }
     Ok(frames)
 }

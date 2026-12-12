@@ -28,6 +28,12 @@ Only desktop testers mark checkboxes. Source keys stay in Markdown comments. Unr
 
 Keep this file at or under 200 lines. Older sessions live in git history (and, on the owner's machine, in the gitignored `docs/SESSION_HISTORY.local.md`). Commit handoff and doc updates together with the feature, fix or refactor they describe, never on their own.
 
+## Quest journal builder and item-use contacts (2026-12-12)
+
+- `quests/journal.rs`: `JournalView::entry` builds each tracker entry (goal counts, NPC and position markers) once; the full snapshot and the incremental update only choose which packets to send. No packet change intended.
+- Deplen's **Use Flare Gun** is now a row in `assets/game/quest/item_use_contacts.tsv` (`Choice::UseQuestItem`). Add a row, not Rust, for the next use-item task whose inventory request GF omits.
+- Next refactor candidates, in order: route gathering, consumables, territory and work-object credits through one quest transition helper (`quests::credit_objectives` already covers conditions); split `npcs/combat.rs` and `gm.rs`; measure the NPC tick before adding a spatial index.
+
 ## Quest reward popups and fighting allies (2026-12-11, issues #18, #25, #31)
 
 - #18 sends a separate native reward message for each positive money and XP payment. Check once per confirmed step and turn-in, alongside the item popup. The earlier deletion-only approach failed on desktop.
@@ -90,11 +96,6 @@ Keep this file at or under 200 lines. Older sessions live in git history (and, o
 - Motes and other `IMMEDIATE` items apply their linked skill on pickup (`ItemCatalog::pickup_effect`). Catalog format 16 adds abnormality `Ticks`; `Visit::expire_abnormalities` runs due ticks before expiry. Type 52 is MP.
 - Level-up already restores full HP and MP (progression rebuilds vitals at the new level and the server sends a stat update). No evidence was found for a cooldown reset on level-up.
 - Next: desktop check of a mote pickup and an MP-over-time tick; NPC abnormality ticks and stamina (type 53) remain open.
-
-## Stepstone desktop retest (2026-12-08)
-
-- GF `115.02` reproduced #7 after gathering advanced quest `59902` from task 6 to task 7. After the server began refreshing visible actors whose template was no longer needed, the remaining plants stayed in place and their red icons cleared as the tracker advanced. The harvested actor keeps its respawn delay.
-- The GF client displayed the native Combining items bar and awarded Patched Zo-Zo (#8). The yellow marker appeared after the Glennock dialog, and watering the sapling led into `59906` (#13). GM commands set the prerequisites and starting checkpoints. The client performed the actions.
 
 ## Current setup
 
