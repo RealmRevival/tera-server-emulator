@@ -64,7 +64,7 @@ impl RuntimeCatalog {
 
     pub fn chained_quests(&self, quest_id: i32) -> impl Iterator<Item = &JournalQuest> {
         self.quests.values().filter(move |quest| {
-            !quest.unavailable
+            quest.has_supported_task()
                 && quest.prerequisites().any(|id| id == quest_id)
                 && quest.start_npc.is_none()
                 && quest.start_area.is_none()

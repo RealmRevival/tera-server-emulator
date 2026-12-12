@@ -1,12 +1,16 @@
 # Session Handoff
 
+Rebuild the runtime catalog for format 22. Run `cargo test --locked -p tera-datacenter gf_branch_routes -- --ignored --nocapture` with local GF data. World stages restored routes in 11 missions. Verify choices and endings in 801, 3901 and 4001 on desktop. Event credits now commit together, with a savepoint per quest. Recovery checks the active step and reports changed slots. #28 and #33 still need fresh desktop evidence.
+
+The opcode registry distinguishes ignored requests, empty responses, partial handlers and routes. Use `// coverage: empty` or `// coverage: partial` on registrations and rerun `tera-codegen progress` after a change.
+
 Retest **To Protect the Sorrow Tree** on GF. After one Agitated Ghilliedhu kill, check that red markers disappear from survivors unless another hunt needs them. The final hunt count now precedes journal replacement.
 
 Manual Learn follows the historical sequence of result, list, inventory and crest refresh. Verify Shield Barrage I in a free slot and an upgrade in its existing slot. Previously learned skills are left alone.
 
-To Soothe a Crying Child now awards and announces Damaged Zo-Zo and Needle and Thread at their respective contacts. Only Sticky Grass drops at harvest. The server ignores obsolete task restoration data in existing format 21 catalogs. Verify a fresh playthrough from the doll interaction.
+To Soothe a Crying Child now awards and announces Damaged Zo-Zo and Needle and Thread at their respective contacts. Only Sticky Grass drops at harvest. Verify a fresh playthrough from the doll interaction.
 
-Catalog format 21 includes documents and skill-specific speed modifiers. World corrections are now importer inputs in `assets/world_corrections`. Rebuild after regenerating `assets/world`. Run `cargo test --locked -p tera-server stepstone_runtime_catalog -- --ignored` with a local GF catalog to check the letter, Lancer modifier, pose, speech, ally targets and boss triggers.
+Catalog format 22 includes documents and skill-specific speed modifiers. World corrections are now importer inputs in `assets/world_corrections`. Rebuild after regenerating `assets/world`. Run `cargo test --locked -p tera-server stepstone_runtime_catalog -- --ignored` with a local GF catalog to check the letter, Lancer modifier, pose, speech, ally targets and boss triggers.
 
 Desktop checks pending for Sticky Grass markers and bag tint (#7, #20), turn-in popups (#18), Anya and Zo-Zo during departure (#21), Shadetree speech (#24), Emun and Valkyon allies (#25, #31), Shield Barrage speed and expiry (#26), Predator phase (#27), Emun's letter (#29), Bertell (#30) and Deplen (#32). For #33 test inventory first, then Deplen's **Use Flare Gun** fallback. Check both the next dialogue and rescue visuals.
 
@@ -189,11 +193,3 @@ Keep this file at or under 200 lines. Older sessions live in git history (and, o
 - Peer replication dropped a `S_DESPAWN_USER`/companion despawn when the viewer's mailbox was full while forgetting the avatar, leaving a ghost. Such despawns are queued per viewer and retried before the next spawn and on the viewer's reconcile (unit test).
 - `tera-portal` accepts `TERA_PORT` like the server (`TERA_GAME_PORT` still wins). `AGENTS.md` known gaps and the architecture's catalog format note were stale and were updated.
 - Not done: party achievements still come from roster packets (only a dropped roster loses them); SQLite contention needs measuring before any pool; typed test fixtures and the `npcs.rs`/`dialog` splits are refactors left for later. The server ignores `TERA_DATACENTER_PATH` (the launcher sets it); it loads only the prebuilt catalog, which matters for releases.
-
-## NPC menu type, quest offers, starter items and adventure coins (2026-12-05)
-
-- Desktop report: Glennock's menu showed only Cancel. The GF `S_DIALOG` handler opens the NPC menu window (the only one listing quest entries) for dialog type 1 alone; type 0 opened the conversation window, which ignores quest buttons. The menu now uses type 1 (confirmed on the desktop).
-- Quest offers (type 2) carry one `Accept` bar with the interaction key (button type 5), without Goodbye or the quest title, as in GF footage; closing the window declines.
-- After a turn-in the NPC menu reopens in the same conversation when the NPC still has quests or services (no new contact needed, as in GF footage where 59902 follows 59901); the player picks the next quest from the list instead of landing in its offer. The quest dialog test covers the reopened menu and picking the follow-up.
-- Starter items follow the historical creation data: 20 minor HP (6550) and 20 minor MP (6560) potions; Reapers get 6551/6561 ×20, 362 ×10, 391 ×3 and 200999 ×5. Before: 10 × 6550 and 10 × 6552. Existing characters keep their bags; only new characters get the new set.
-- Adventure coins: maximum 1,400 (GF footage at level 1) instead of 1,000. The historical servers have no adventure coin system (their "fatigability" is the production points, `FatigueConfig` max 4,000), so the regeneration rate is unknown; nothing spends coins yet, so they stay full.

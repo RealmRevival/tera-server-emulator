@@ -363,6 +363,7 @@ impl RuntimeCatalog {
                     }
                 }
             }
+            quest.validate_routes();
         }
         if territory_dirty {
             let mut quests_by_territory: HashMap<i32, Vec<i32>> = HashMap::new();

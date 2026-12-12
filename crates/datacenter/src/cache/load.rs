@@ -31,7 +31,10 @@ impl RuntimeCatalog {
             .collect();
         let quests: HashMap<_, _> = read_json::<Vec<JournalQuest>>(&directory.join("quests.json"))?
             .into_iter()
-            .map(|quest| (quest.quest_id, quest))
+            .map(|mut quest| {
+                quest.validate_routes();
+                (quest.quest_id, quest)
+            })
             .collect();
         let work_objects: HashMap<_, _> =
             read_json::<Vec<QuestWorkObject>>(&directory.join("work_objects.json"))?

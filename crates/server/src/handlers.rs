@@ -217,10 +217,10 @@ impl Registry {
             C_REQUEST_ACHIEVEMENT_LIST => AchievementListPacket => Services,
             C_APPLY_TITLE => C_APPLY_TITLE => Services,
             C_SKILL_LEARN_LIST => SkillLearnListPacket => Services,
-            C_RQ_SKILL_POLISHING_LIST => SkillPolishingListPacket => Services,
-            C_RQ_SKILL_POLISHING_EXP_INFO => SkillPolishingExpPacket => Services,
-            C_CLASS_ENHANCE_SKILL_LIST => ClassEnhanceListPacket => Services,
-            C_REQUEST_INGAMESTORE_PRODUCT_LIST => StoreProductsPacket => Services,
+            C_RQ_SKILL_POLISHING_LIST => SkillPolishingListPacket => Services, // coverage: empty
+            C_RQ_SKILL_POLISHING_EXP_INFO => SkillPolishingExpPacket => Services, // coverage: empty
+            C_CLASS_ENHANCE_SKILL_LIST => ClassEnhanceListPacket => Services, // coverage: empty
+            C_REQUEST_INGAMESTORE_PRODUCT_LIST => StoreProductsPacket => Services, // coverage: empty
             C_SAVE_CLIENT_ACCOUNT_SETTING => C_SAVE_CLIENT_ACCOUNT_SETTING => AccountSettings,
             C_SAVE_CLIENT_USER_SETTING => C_SAVE_CLIENT_USER_SETTING => UserSettings,
             C_VISIT_NEW_SECTION => C_VISIT_NEW_SECTION => SectionVisit,
@@ -245,7 +245,7 @@ impl Registry {
             C_CANCEL_EXIT => CancelExitPacket => System,
             C_CANCEL_RETURN_TO_LOBBY => CancelLobbyPacket => System,
             C_REQUEST_PLAYTIME => PlaytimePacket => System,
-            C_SIMPLE_TIP_REPEAT_CHECK => C_SIMPLE_TIP_REPEAT_CHECK => System,
+            C_SIMPLE_TIP_REPEAT_CHECK => C_SIMPLE_TIP_REPEAT_CHECK => System, // coverage: partial
             C_SIMPLE_TIP_DONT_REPEAT => C_SIMPLE_TIP_DONT_REPEAT => System,
             C_GET_USER_LIST => GetUserListPacket => Lobby,
             C_CAN_CREATE_USER => CanCreateUserPacket => Lobby,

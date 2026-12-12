@@ -43,6 +43,9 @@ async fn reaching_movie_task_plays_it_and_recovers_the_quest_starting_item() {
     );
     client.expect(opcode::S_ITEMLIST).await;
     client.expect(opcode::S_USER_ITEMLEVEL_INFO).await;
+    let changed = client.receive::<S_INVEN_CHANGEDSLOT>().await;
+    assert_eq!(changed.Pocket, 0);
+    assert_eq!(changed.Slots, [ChangedSlot { Slot: 0 }]);
     client
         .send(C_END_MOVIE {
             Movie: 3003,

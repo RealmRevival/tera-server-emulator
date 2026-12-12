@@ -221,6 +221,8 @@ pub struct JournalQuest {
     #[serde(default)]
     #[serde(alias = "BlockedBranch")]
     unavailable: bool,
+    #[serde(skip)]
+    blocked_routes: bool,
     #[serde(default, deserialize_with = "null_to_default")]
     pub auto_complete: bool,
 }

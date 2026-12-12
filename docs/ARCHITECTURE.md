@@ -129,7 +129,7 @@ The export also includes villager dialogue keys and service classifications, ach
 
 ### Catalog validation
 
-`validate --catalog` checks the catalog and extraction format versions, requires all 28 data files, and checks their counts, selected record keys and relationships. The server requires catalog format 14, which adds NPC hit cylinders and the combat projections for HP costs, immunity, second-hit self effects and stack triggers. Manifests include sizes and SHA-256 digests for every data file and a SHA-256 digest for the unpacked source image.
+`validate --catalog` checks the catalog and extraction format versions, requires all 28 data files, and checks their counts, selected record keys and relationships. The server requires catalog format 22. It retains branch choices and validates reachable endings on load and after world stage updates. Manifests include sizes and SHA-256 digests for every data file and a SHA-256 digest for the unpacked source image.
 
 `audit --input --catalog` additionally checks the full extraction against the manifest and reports unresolved references by source table, record and field. The checked relationships cover NPC placements, quest prerequisites and objectives, work-object destinations, skill redirects and grants, item references, villager records, achievements, recipes and crest passivities. Unresolved references remain visible for investigation, including references to targets outside the current projection. File corruption, missing files, incompatible formats and structural inconsistencies fail validation. Audits write JSON to standard output or to a new file selected by `--output`.
 
@@ -312,3 +312,7 @@ Ambient critters have no default drops. A per-template `Loot` rule can give them
 | Personal vault | `!vault`, `!deposit <bag slot> <vault slot>`, `!withdraw <vault slot> <bag slot>`. |
 | Companion | Use the configured registration item, then `!companion`, `!companion <item id>`, or `!companion 0`. |
 | Broker | `!broker [item id]`, `!listitem <bag slot> <quantity> <total price>`, `!purchase <listing id>`, `!unlist <listing id>`, `!collectsales`. |
+
+## Quest event persistence
+
+The first matching transition opens an immediate transaction. Each transition uses a savepoint so a rejected credit can be skipped. Errors during the event roll back prior credits. The server records step awards in the XP ledger after commit. Delivery to the client is separate from the database commit.

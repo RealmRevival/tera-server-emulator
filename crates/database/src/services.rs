@@ -29,7 +29,12 @@ pub(super) fn change_balance(tx: &Transaction<'_>, owner: i32, delta: i64) -> Re
     .optional()
 }
 
-pub(super) fn add_item(tx: &Transaction<'_>, owner: i32, item: u32, amount: u32) -> Result<bool> {
+pub(super) fn add_item(
+    tx: &rusqlite::Connection,
+    owner: i32,
+    item: u32,
+    amount: u32,
+) -> Result<bool> {
     if item == 0 || amount == 0 || amount > i32::MAX as u32 {
         return Ok(false);
     }
@@ -70,7 +75,7 @@ pub(super) fn add_item(tx: &Transaction<'_>, owner: i32, item: u32, amount: u32)
     Ok(true)
 }
 
-fn remove_stack(tx: &Transaction<'_>, id: i64, current: u32, amount: u32) -> Result<()> {
+fn remove_stack(tx: &rusqlite::Connection, id: i64, current: u32, amount: u32) -> Result<()> {
     if current == amount {
         tx.execute("DELETE FROM inventory_items WHERE db_id=?1", [id])?;
     } else {
@@ -129,7 +134,7 @@ fn consume_inventory_item(
     Ok(true)
 }
 
-fn remove_items(tx: &Transaction<'_>, owner: i32, item: u32, mut amount: u32) -> Result<bool> {
+fn remove_items(tx: &rusqlite::Connection, owner: i32, item: u32, mut amount: u32) -> Result<bool> {
     let stacks = {
         let mut query = tx.prepare_cached(
             "SELECT db_id,amount FROM inventory_items
@@ -156,7 +161,7 @@ fn remove_items(tx: &Transaction<'_>, owner: i32, item: u32, mut amount: u32) ->
 }
 
 pub(crate) fn apply_quest_items(
-    tx: &Transaction<'_>,
+    tx: &rusqlite::Connection,
     owner: i32,
     changes: &[QuestItemChange],
 ) -> Result<bool> {

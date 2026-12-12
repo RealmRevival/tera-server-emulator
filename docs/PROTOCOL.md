@@ -1,5 +1,11 @@
 # TERA GF 115.02 Network & Launcher Protocol
 
+## Quest recovery and route reporting (2026-12-12)
+
+On recovery of a missing starting item the encrypted movie test receives the inventory refresh, item level and one `S_INVEN_CHANGEDSLOT` for the recovered slot. Repeating the movie end leaves one item. This covers automatic recovery only. The standalone backup request remains unhandled.
+
+The registry counts 112 distinct routed requests including the partial tip check. Eight ignored requests and four explicit empty responses are excluded. Outgoing packet construction is counted independently.
+
 Issues #20, #21 and #33. Gathering and quest turn-in send changed bag slots. Departure scripts retain the source NPCs while work markers update. An encrypted fixture verifies Flare advances task 10 once if a request arrives. Confirm client item state, departure visuals and the rescue sequence on desktop.
 
 ## Quest completion and NPC fights (2026-12-12)

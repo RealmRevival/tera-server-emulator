@@ -453,7 +453,11 @@ impl<'a> Reader<'a> {
                 missing_collection = true;
             }
         }
-        let unavailable = block_unreachable_branch_endings(&mut tasks) || missing_collection;
+        // Preserve branch edges until the world stages have restored their targets.
+        let unavailable = missing_collection
+            || tasks
+                .iter()
+                .any(|task| task.source_task_name == "분기Task" && task.kind != Kind::Branch);
         apply_item_effects(quest_id, &mut tasks, &self.tool_recipes);
         let sample_deliveries: HashSet<_> = tasks
             .iter()
@@ -1208,54 +1212,6 @@ pub(crate) fn task_inventory(quests: &BTreeMap<i32, Quest>) -> (usize, Vec<Unsup
         }
     }
     (tasks, unsupported)
-}
-
-/// Every route from the first task must end in a supported task.
-fn block_unreachable_branch_endings(tasks: &mut [Task]) -> bool {
-    if !tasks.iter().any(|task| task.source_task_name == "분기Task") {
-        return false;
-    }
-    fn endings(tasks: &[Task], id: i32, path: &mut Vec<i32>, out: &mut HashSet<i32>) -> bool {
-        let Some(task) = tasks.iter().find(|task| task.id == id) else {
-            return false;
-        };
-        if path.contains(&id) {
-            return false;
-        }
-        path.push(id);
-        let valid = if task.kind == Kind::Unsupported {
-            false
-        } else if task.kind == Kind::Branch {
-            !task.branches.is_empty()
-                && task
-                    .branches
-                    .iter()
-                    .all(|branch| branch.next_id > id && endings(tasks, branch.next_id, path, out))
-        } else {
-            match task.next_id {
-                None => {
-                    out.insert(id);
-                    true
-                }
-                Some(next) => next > id && endings(tasks, next, path, out),
-            }
-        };
-        path.pop();
-        valid
-    }
-    let mut out = HashSet::new();
-    let playable = tasks
-        .first()
-        .is_some_and(|first| endings(tasks, first.id, &mut Vec::new(), &mut out))
-        && !out.is_empty();
-    if !playable {
-        for task in tasks.iter_mut().filter(|task| task.kind == Kind::Branch) {
-            task.kind = Kind::Unsupported;
-            task.objectives.clear();
-            task.branches.clear();
-        }
-    }
-    !playable
 }
 
 #[cfg(test)]

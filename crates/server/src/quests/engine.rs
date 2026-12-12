@@ -166,8 +166,8 @@ pub(crate) fn credit(
     })
 }
 
-/// Applies `finish_for` to every active task in `scope` and commits each transition in its own
-/// transaction, collecting what the client must be told.
+/// Applies `finish_for` to every active task in `scope` and commits the event once
+/// all changes and outgoing objective updates have been collected.
 pub(crate) fn run(
     store: &mut Store,
     catalog: &RuntimeCatalog,
@@ -177,6 +177,8 @@ pub(crate) fn run(
     mut finish_for: impl FnMut(&SavedQuest, &JournalTask) -> io::Result<Option<Finish>>,
 ) -> io::Result<Progress> {
     let rows = store.quest_journal(owner).map_err(io::Error::other)?;
+    let mut event = store.quest_event();
+    let mut pending_awards = Vec::new();
     let mut progress = Progress::default();
     for row in rows
         .into_iter()
@@ -199,9 +201,9 @@ pub(crate) fn run(
             progress.bag_before = Some(inventory::bag_snapshot(store, owner)?);
         }
         let saved = if finish.credits.is_empty() {
-            store.advance_quest(owner, row.id, task.id, &step.transition)
+            event.advance_quest(owner, row.id, task.id, &step.transition)
         } else {
-            store.record_objectives_with_item(
+            event.record_objectives_with_item(
                 owner,
                 row.id,
                 task.id,
@@ -219,10 +221,8 @@ pub(crate) fn run(
             progress
                 .closing
                 .extend(closing_frame(store, owner, row.id, task, &finish.credits)?);
-            progress
-                .awards
-                .committed(owner, row.id, &step.transition.effects, step.reward);
             progress.travelled |= step.transition.effects.travel.is_some();
+            pending_awards.push((row.id, step));
         }
         if scope.item.is_some() {
             break;
@@ -230,6 +230,12 @@ pub(crate) fn run(
     }
     if let Some(before) = &progress.bag_before {
         progress.slots = inventory::changed_slots(before, &inventory::bag_snapshot(store, owner)?);
+    }
+    event.commit().map_err(io::Error::other)?;
+    for (quest, step) in pending_awards {
+        progress
+            .awards
+            .committed(owner, quest, &step.transition.effects, step.reward);
     }
     Ok(progress)
 }
@@ -372,6 +378,62 @@ mod tests {
             task.gather_credits(node)
         })
         .unwrap()
+    }
+
+    #[test]
+    fn failed_second_quest_rolls_back_the_event_and_retry_pays_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let _ = catalog(dir.path(), false);
+        let path = dir.path().join("quests.json");
+        let json = std::fs::read_to_string(&path).unwrap();
+        let row = &json[1..json.len() - 1];
+        std::fs::write(
+            path,
+            format!(
+                "[{row},{}]",
+                row.replace(r#""QuestId":7"#, r#""QuestId":8"#)
+            ),
+        )
+        .unwrap();
+        let catalog = RuntimeCatalog::from_cache(dir.path()).unwrap();
+        let mut store = store(dir.path());
+        store
+            .accept_quest(
+                1,
+                QuestStart {
+                    id: 8,
+                    step: 1,
+                    target_count: 1,
+                },
+            )
+            .unwrap();
+        let money = store.money(1).unwrap();
+        let mut count = 0;
+        let result = run(&mut store, &catalog, 1, 0, Scope::default(), |_, task| {
+            count += 1;
+            if count == 2 {
+                return Err(io::Error::other("second quest failed"));
+            }
+            Ok(Some(Finish {
+                credits: task.gather_credits(11),
+                ..Default::default()
+            }))
+        });
+        assert!(result.is_err());
+        assert_eq!(count, 2);
+        drop(store);
+        let mut store = Store::open(&dir.path().join("test.db")).unwrap();
+        assert_eq!(store.money(1).unwrap(), money);
+        assert!(
+            store
+                .quest_journal(1)
+                .unwrap()
+                .iter()
+                .all(|q| q.step == 1 && q.progress == 0)
+        );
+        assert_eq!(gather(&mut store, &catalog, 11).changed.len(), 2);
+        assert!(gather(&mut store, &catalog, 11).is_empty());
+        assert_eq!(store.money(1).unwrap(), money + 10);
     }
 
     #[test]

@@ -32,6 +32,7 @@ struct Opcode {
 struct Row<'a> {
     opcode: &'a Opcode,
     implemented: bool,
+    route: Option<Route>,
     fields: Option<FieldCount>,
 }
 
@@ -147,14 +148,41 @@ fn load_opcodes(path: &Path) -> io::Result<Vec<Opcode>> {
 }
 
 /// Request routes registered in the Rust dispatcher (`C_NAME => Type => Handler,`).
-fn rust_routes(path: &Path) -> io::Result<BTreeSet<String>> {
-    Ok(fs::read_to_string(path)?
-        .lines()
-        .filter_map(|line| {
-            let parts: Vec<&str> = line.trim().trim_end_matches(',').split(" => ").collect();
-            (parts.len() == 3 && parts[0].starts_with("C_")).then(|| parts[0].to_owned())
-        })
-        .collect())
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+enum Route {
+    Ignored,
+    Empty,
+    Partial,
+    Routed,
+}
+
+impl Route {
+    fn counted(self) -> bool {
+        matches!(self, Self::Routed | Self::Partial)
+    }
+}
+
+fn rust_routes(source: &str) -> io::Result<BTreeMap<String, Route>> {
+    let mut routes = BTreeMap::<String, Route>::new();
+    for line in source.lines() {
+        let (entry, comment) = line.split_once("//").unwrap_or((line, ""));
+        let parts: Vec<_> = entry.trim().trim_end_matches(',').split(" => ").collect();
+        if parts.len() != 3 || !parts[0].starts_with("C_") {
+            continue;
+        }
+        let status = match (parts[2], comment.trim().strip_prefix("coverage: ")) {
+            ("Ignore", _) => Route::Ignored,
+            (_, Some("empty")) => Route::Empty,
+            (_, Some("partial")) => Route::Partial,
+            (_, None) => Route::Routed,
+            (_, Some(value)) => return Err(io::Error::other(format!("unknown coverage {value}"))),
+        };
+        routes
+            .entry(parts[0].to_owned())
+            .and_modify(|r| *r = (*r).max(status))
+            .or_insert(status);
+    }
+    Ok(routes)
 }
 
 /// Server-to-client packets the Rust server constructs outside its tests.
@@ -215,12 +243,12 @@ fn progress(root: &Path, check: bool) -> io::Result<bool> {
     let opcodes = load_opcodes(&root.join("assets/protocol/opcodes.115.02.tsv"))?;
     let schemas = Schemas::load(&root.join("schemas"))?;
     let server = root.join("crates/server/src");
-    let routes = rust_routes(&server.join("handlers.rs"))?;
+    let routes = rust_routes(&fs::read_to_string(server.join("handlers.rs"))?)?;
     let mut replies = BTreeSet::new();
     rust_replies(&server, &mut replies)?;
 
     let known: BTreeSet<&str> = opcodes.iter().map(|o| o.name.as_str()).collect();
-    if let Some(route) = routes.iter().find(|route| !known.contains(route.as_str())) {
+    if let Some(route) = routes.keys().find(|route| !known.contains(route.as_str())) {
         return Err(io::Error::other(format!(
             "route {route} is not in the opcode map"
         )));
@@ -229,8 +257,9 @@ fn progress(root: &Path, check: bool) -> io::Result<bool> {
         .iter()
         .map(|opcode| Row {
             opcode,
+            route: routes.get(&opcode.name).copied(),
             implemented: if opcode.request {
-                routes.contains(&opcode.name)
+                routes.get(&opcode.name).is_some_and(|r| r.counted())
             } else {
                 replies.contains(&opcode.name)
             },
@@ -267,10 +296,11 @@ fn progress(root: &Path, check: bool) -> io::Result<bool> {
         fs::write(&combat_registry_path, &combat_registry)?;
     }
     let implemented = rows.iter().filter(|row| row.implemented).count();
+    let requests = routes.values().filter(|r| r.counted()).count();
     println!(
         "[progress] {implemented} implemented opcodes ({} requests, {} replies)",
-        routes.len(),
-        implemented - routes.len()
+        requests,
+        implemented - requests
     );
     Ok(true)
 }
@@ -339,7 +369,7 @@ fn summary(rows: &[Row], gameplay: &str) -> String {
     );
     let _ = writeln!(
         out,
-        "**Opcodes** counts the GF `115.02` x64 opcodes of each system that the Rust server implements: a request with a registered route or a reply the server constructs. **Missing** is the number of remaining opcodes in that system. **Fields** is the share of fields in implemented packets with a recovered meaning; `Unk*` fields and `pad<N>` gaps in `schemas/*.prot` count as unknown, and implemented packets without a shared schema are left out. **Overall** = opcodes × fields. Out of scope (excluded): {excluded} {}.\n",
+        "**Opcodes** counts the GF `115.02` x64 opcodes of each system that the Rust server implements: a routed request or a reply the server constructs. Ignored requests and explicitly marked empty responses are excluded from the implemented count. Partial routes count toward protocol coverage. Routing alone does not establish gameplay parity. **Missing** is the number of remaining opcodes in that system. **Fields** is the share of fields in implemented packets with a recovered meaning; `Unk*` fields and `pad<N>` gaps in `schemas/*.prot` count as unknown, and implemented packets without a shared schema are left out. **Overall** = opcodes × fields. Out of scope (excluded): {excluded} {}.\n",
         systems::OUT_OF_SCOPE
     );
     out.push_str(
@@ -729,7 +759,14 @@ fn registry(rows: &[Row], summary: &str) -> String {
                 "\n### {current}\n\n| Opcode | Name | Direction | Status | Fields |\n| ---: | :--- | :--- | :--- | ---: |"
             );
         }
-        let status = if current == systems::OUT_OF_SCOPE {
+        let status = if let Some(route) = row.route {
+            match route {
+                Route::Ignored => "Ignored",
+                Route::Empty => "Empty reply",
+                Route::Partial => "Partial",
+                Route::Routed => "Routed",
+            }
+        } else if current == systems::OUT_OF_SCOPE {
             "Out of scope"
         } else if row.implemented {
             "Implemented"
@@ -753,7 +790,24 @@ fn registry(rows: &[Row], summary: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::inline_test_module;
+    use super::{Route, inline_test_module, rust_routes};
+
+    #[test]
+    fn coverage_distinguishes_empty_ignored_and_shared_routes() {
+        let routes = rust_routes(
+            "C_A => P => Ignore,
+            C_B => P => Services, // coverage: empty
+            C_C => P => System, // coverage: partial
+            C_D => P => Inventory,
+            C_D => P => Ignore,",
+        )
+        .unwrap();
+        assert_eq!(routes.len(), 4);
+        assert_eq!(routes["C_D"], Route::Routed);
+        assert_eq!(routes["C_C"], Route::Partial);
+        assert_eq!(routes.values().filter(|r| r.counted()).count(), 2);
+        assert!(rust_routes("C_A => P => System, // coverage: typo").is_err());
+    }
 
     #[test]
     fn test_module_declarations_keep_the_file_in_scope() {

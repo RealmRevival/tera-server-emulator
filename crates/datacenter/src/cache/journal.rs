@@ -93,7 +93,43 @@ impl JournalQuest {
     }
 
     pub fn has_supported_task(&self) -> bool {
-        !self.unavailable && self.tasks.iter().any(|task| task.kind != 0)
+        !self.unavailable && !self.blocked_routes && self.tasks.iter().any(|task| task.kind != 0)
+    }
+
+    /// Check only reachable tasks. Every branch must lead forward to a supported ending.
+    /// The original options remain intact so a later world overlay can repair a route.
+    pub(super) fn validate_routes(&mut self) {
+        if !self.tasks.iter().any(|t| t.kind() == TaskKind::Branch) {
+            self.blocked_routes = false;
+            return;
+        }
+        let mut pending = vec![self.tasks[0].id];
+        let mut visited = std::collections::HashSet::new();
+        self.blocked_routes = true;
+        while let Some(id) = pending.pop() {
+            if !visited.insert(id) {
+                continue;
+            }
+            let Some(task) = self.task(id) else { return };
+            match task.kind() {
+                TaskKind::Unsupported => return,
+                TaskKind::Branch => {
+                    if task.branches.is_empty() || task.branches.iter().any(|b| b.next_id <= id) {
+                        return;
+                    }
+                    pending.extend(task.branches.iter().map(|b| b.next_id));
+                }
+                _ => {
+                    if let Some(next) = task.next_id {
+                        if next <= id {
+                            return;
+                        }
+                        pending.push(next);
+                    }
+                }
+            }
+        }
+        self.blocked_routes = false;
     }
 
     pub fn first_task(&self) -> Option<&JournalTask> {
@@ -430,6 +466,66 @@ mod journal_task_tests {
             template_id: 7,
         };
         assert_eq!(quest.task(1).unwrap().kill_credits(wolf), [(0, 5)]);
+    }
+
+    #[test]
+    fn branch_routes_recover_only_when_all_targets_are_supported() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path().join("quests.json"),
+            r#"[{"QuestId":7,"IsMission":true,"Tasks":[
+            {"Id":1,"Kind":16,"Branches":[{"NextId":2},{"NextId":3}]},
+            {"Id":2,"Kind":1,"NextId":4},{"Id":3,"Kind":0,"NextId":4},
+            {"Id":4,"Kind":1}]}]"#,
+        )
+        .unwrap();
+        let mut catalog = RuntimeCatalog::from_cache(dir.path()).unwrap();
+        assert!(!catalog.quest(7).unwrap().has_supported_task());
+        catalog
+            .apply_world_content(
+                r#"{"instanceQuests":[{"questId":7,"stages":[
+            {"taskId":3,"movieId":42}]}]}"#,
+            )
+            .unwrap();
+        let q = catalog.quests.get_mut(&7).unwrap();
+        assert!(q.has_supported_task());
+        assert_eq!(q.tasks[0].branches.len(), 2);
+        for id in [1, 99] {
+            q.tasks[2].next_id = Some(id);
+            q.validate_routes();
+            assert!(!q.has_supported_task());
+        }
+        q.tasks[2].next_id = Some(4);
+        q.tasks[0].branches.clear();
+        q.validate_routes();
+        assert!(!q.has_supported_task());
+    }
+
+    #[test]
+    #[ignore = "requires a local GF catalog"]
+    fn gf_branch_routes_after_world_stages() {
+        let dir = std::env::var_os("TERA_TEST_CATALOG")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| {
+                std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/game_data")
+            });
+        let mut catalog = RuntimeCatalog::load(&dir).unwrap();
+        let blocked: Vec<_> = catalog
+            .quests
+            .values()
+            .filter(|q| q.blocked_routes)
+            .map(|q| q.quest_id)
+            .collect();
+        catalog.load_embedded_world_content().unwrap();
+        let mut restored: Vec<_> = blocked
+            .into_iter()
+            .filter(|&id| catalog.quest(id).unwrap().has_supported_task())
+            .collect();
+        restored.sort_unstable();
+        eprintln!("Restored routes: {restored:?}");
+        for id in [801, 3901, 4001] {
+            assert!(restored.contains(&id));
+        }
     }
 
     #[test]

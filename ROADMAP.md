@@ -1,5 +1,9 @@
 # Roadmap
 
+- [x] Preserve branch edges, validate after world stages and roll back failed multi-quest events.
+- [ ] Verify routes in 801, 3901 and 4001 through choice, relog and final reward. Check remaining blocked paths against the loaded graph.
+- [ ] Verify the standalone journal information, recovery and rollback flows independently of automatic starting-item recovery.
+
 Check red markers on surviving Agitated Ghilliedhus immediately after the first kill in **To Protect the Sorrow Tree**, before talking to the next NPC.
 
 Check **To Help by Gathering** for one 19 copper popup and one 198 XP popup with the same amounts in the wallet and XP ledger. Verify item-only turn-ins separately.

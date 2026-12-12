@@ -1,5 +1,11 @@
 # Research & Implementation Status
 
+## Branch validation and quest events (2026-12-12)
+
+Catalog 22 preserves choices until world stages load. On GF revision 387463 the embedded stages restored valid paths for missions 801, 3901, 4001, 4503, 4803, 4902, 5001, 6305, 17216, 61902 and 61904. The raw unsupported task count fell from 776 to 711 because the importer stopped erasing branch data. This count cannot establish completed gameplay. Validation checked all 28 file digests and reported 1,347 unresolved references.
+
+An injected second-quest failure rolled back the first reward and counter. Reopening the database and retrying awarded each quest once. The inventory recovery test checks ownership, active step, missing quantity and repeat requests. Desktop verification remains open.
+
 Encrypted combat tests verify the 1/1 hunt update before the next task, a concurrent 1/2 hunt and the surviving target. Red marker removal for Agitated Ghilliedhu requires a GF desktop check.
 
 Encrypted tests cover manual learning, rank replacement IDs, duplicate requests and exact payment. The result, skill list, inventory and crest refresh follow the historical order. GF shortcut placement remains unverified.

@@ -13,6 +13,13 @@ pub struct QuestStart {
     pub target_count: i32,
 }
 
+pub struct QuestRecovery {
+    pub quest: i32,
+    pub step: i32,
+    pub item: u32,
+    pub amount: i32,
+}
+
 pub struct QuestItemChange {
     pub item: u32,
     pub amount: i32,
@@ -68,7 +75,12 @@ fn read_quest(row: &Row<'_>) -> Result<SavedQuest> {
     })
 }
 
-fn remember_terminal_task(tx: &Transaction<'_>, owner: i32, quest: i32, step: i32) -> Result<()> {
+fn remember_terminal_task(
+    tx: &rusqlite::Connection,
+    owner: i32,
+    quest: i32,
+    step: i32,
+) -> Result<()> {
     tx.execute(
         "INSERT INTO quest_terminal_tasks (character_id,quest_id,task_id) VALUES (?1,?2,?3)
          ON CONFLICT(character_id,quest_id) DO UPDATE SET task_id=excluded.task_id",
@@ -89,7 +101,7 @@ fn insert_quest(tx: &Transaction<'_>, owner: i32, start: QuestStart) -> Result<b
     )? == 1)
 }
 
-fn stamp_completion(tx: &Transaction<'_>, owner: i32, quest: i32) -> Result<()> {
+fn stamp_completion(tx: &rusqlite::Connection, owner: i32, quest: i32) -> Result<()> {
     tx.execute(
         "INSERT INTO quest_completion_times (character_id,quest_id,completion_time)
          VALUES (?1,?2,unixepoch())",
@@ -103,7 +115,7 @@ fn stamp_completion(tx: &Transaction<'_>, owner: i32, quest: i32) -> Result<()> 
 }
 
 pub(crate) fn apply_effects(
-    tx: &Transaction<'_>,
+    tx: &rusqlite::Connection,
     owner: i32,
     effects: &QuestEffects,
 ) -> Result<bool> {
@@ -171,13 +183,36 @@ impl Store {
         Ok(true)
     }
 
-    pub fn restore_quest_items(&mut self, owner: i32, items: &[QuestItemChange]) -> Result<bool> {
+    /// Recheck the journal inside the write transaction. An earlier world snapshot
+    /// may refer to a task the character has already finished or abandoned.
+    pub fn restore_quest_items(&mut self, owner: i32, requests: &[QuestRecovery]) -> Result<bool> {
         let tx = self
             .connection
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
         let before = tx.total_changes();
-        if !apply_quest_items(&tx, owner, items)? {
-            return Ok(false);
+        for request in requests {
+            if request.step <= 0 || request.amount <= 0 || request.item == 0 {
+                continue;
+            }
+            let active: bool = tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM character_quests
+                 WHERE character_id=?1 AND quest_id=?2 AND step=?3 AND completed=0)",
+                params![owner, request.quest, request.step],
+                |r| r.get(0),
+            )?;
+            if active
+                && !apply_quest_items(
+                    &tx,
+                    owner,
+                    &[QuestItemChange {
+                        item: request.item,
+                        amount: request.amount,
+                        restore_missing: true,
+                    }],
+                )?
+            {
+                return Ok(false);
+            }
         }
         let changed = tx.total_changes() != before;
         tx.commit()?;
@@ -193,104 +228,21 @@ impl Store {
         credits: &[(i32, i32)],
         transition: &QuestTransition,
     ) -> Result<Option<SavedQuest>> {
-        self.record_objectives_with_item(owner, quest, step, credits, transition, None)
+        let mut event = self.quest_event();
+        let result =
+            event.record_objectives_with_item(owner, quest, step, credits, transition, None)?;
+        event.commit()?;
+        Ok(result)
     }
 
-    /// Validate possession and credit the quest event in the same transaction.
-    pub fn record_objectives_with_item(
-        &mut self,
-        owner: i32,
-        quest: i32,
-        step: i32,
-        credits: &[(i32, i32)],
-        transition: &QuestTransition,
-        item: Option<(u32, Option<i64>)>,
-    ) -> Result<Option<SavedQuest>> {
-        let mut indices = HashSet::new();
-        if !transition.valid(step)
-            || credits.is_empty()
-            || credits
-                .iter()
-                .any(|&(index, required)| index < 0 || required <= 0 || !indices.insert(index))
-        {
-            return Ok(None);
+    /// One event can credit several quests. Only start writing on the first match.
+    pub fn quest_event(&self) -> QuestEvent<'_> {
+        QuestEvent {
+            store: self,
+            transaction: None,
         }
-        let tx = self
-            .connection
-            .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        if let Some((template, instance)) = item {
-            let owned: bool = tx.query_row(
-                "SELECT EXISTS(SELECT 1 FROM inventory_items
-                 WHERE character_id=?1 AND item_id=?2 AND container=?3 AND amount>0
-                 AND (?4 IS NULL OR db_id=?4))",
-                params![owner, template, Container::Inventory as u32, instance],
-                |row| row.get(0),
-            )?;
-            if !owned {
-                return Ok(None);
-            }
-        }
-        let target: Option<i32> = tx
-            .query_row(
-                "SELECT target_count FROM character_quests
-                 WHERE character_id=?1 AND quest_id=?2 AND step=?3 AND completed=0",
-                params![owner, quest, step],
-                |row| row.get(0),
-            )
-            .optional()?;
-        let Some(target) = target.filter(|&target| target > 0) else {
-            return Ok(None);
-        };
-        let mut changed = 0;
-        for &(index, required) in credits {
-            changed += tx.execute(
-                "INSERT INTO quest_objective_progress
-                 (character_id,quest_id,task_id,objective_index,progress)
-                 VALUES (?1,?2,?3,?4,1)
-                 ON CONFLICT(character_id,quest_id,task_id,objective_index)
-                 DO UPDATE SET progress=progress+1 WHERE progress<?5",
-                params![owner, quest, step, index, required],
-            )?;
-        }
-        if changed == 0 {
-            return Ok(None);
-        }
-        let total: i32 = tx.query_row(
-            "SELECT COALESCE(SUM(progress),0) FROM quest_objective_progress
-             WHERE character_id=?1 AND quest_id=?2 AND task_id=?3",
-            params![owner, quest, step],
-            |row| row.get(0),
-        )?;
-        let advanced = total >= target;
-        if advanced && !apply_effects(&tx, owner, &transition.effects)? {
-            return Ok(None);
-        }
-        let (next, progress, goal) = if advanced && transition.next_step != 0 {
-            (transition.next_step, 0, transition.next_target_count)
-        } else if advanced {
-            (0, total, target)
-        } else {
-            (step, total, target)
-        };
-        let completed = advanced && transition.complete;
-        let mut updated = tx.query_row(
-            "UPDATE character_quests SET step=?3,progress=?4,target_count=?5,completed=?6
-             WHERE character_id=?1 AND quest_id=?2
-             RETURNING quest_id,step,progress,target_count,completed",
-            params![owner, quest, next, progress, goal, completed],
-            read_quest,
-        )?;
-        if completed {
-            stamp_completion(&tx, owner, quest)?;
-        } else if next == 0 {
-            remember_terminal_task(&tx, owner, quest, step)?;
-            updated.terminal_task = Some(step);
-        }
-        tx.commit()?;
-        Ok(Some(updated))
     }
 
-    /// Advance a validated movie, travel, or other non-counter quest event.
     pub fn advance_quest(
         &mut self,
         owner: i32,
@@ -298,45 +250,9 @@ impl Store {
         step: i32,
         transition: &QuestTransition,
     ) -> Result<Option<SavedQuest>> {
-        if !transition.valid(step) {
-            return Ok(None);
-        }
-        let tx = self
-            .connection
-            .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let goal = if transition.next_step == 0 {
-            0
-        } else {
-            transition.next_target_count
-        };
-        let mut result = tx
-            .query_row(
-                "UPDATE character_quests SET step=?4,progress=0,target_count=?5,completed=?6
-                 WHERE character_id=?1 AND quest_id=?2 AND step=?3 AND completed=0
-                 RETURNING quest_id,step,progress,target_count,completed",
-                params![
-                    owner,
-                    quest,
-                    step,
-                    transition.next_step,
-                    goal,
-                    transition.complete
-                ],
-                read_quest,
-            )
-            .optional()?;
-        if result.is_none() || !apply_effects(&tx, owner, &transition.effects)? {
-            return Ok(None);
-        }
-        if transition.complete {
-            stamp_completion(&tx, owner, quest)?;
-        } else if transition.next_step == 0 {
-            remember_terminal_task(&tx, owner, quest, step)?;
-            if let Some(saved) = &mut result {
-                saved.terminal_task = Some(step);
-            }
-        }
-        tx.commit()?;
+        let mut event = self.quest_event();
+        let result = event.advance_quest(owner, quest, step, transition)?;
+        event.commit()?;
         Ok(result)
     }
 
@@ -460,6 +376,173 @@ impl Store {
     }
 }
 
+/// A rejected transition rolls back to its savepoint. Dropping the event on a
+/// database or serialization error rolls back all previously accepted transitions.
+pub struct QuestEvent<'a> {
+    store: &'a Store,
+    transaction: Option<Transaction<'a>>,
+}
+
+impl QuestEvent<'_> {
+    fn transition(&mut self) -> Result<rusqlite::Savepoint<'_>> {
+        let tx = match &mut self.transaction {
+            Some(tx) => tx,
+            slot @ None => slot.insert(Transaction::new_unchecked(
+                &self.store.connection,
+                TransactionBehavior::Immediate,
+            )?),
+        };
+        tx.savepoint()
+    }
+
+    pub fn commit(self) -> Result<()> {
+        if let Some(tx) = self.transaction {
+            tx.commit()?;
+        }
+        Ok(())
+    }
+
+    /// Validate possession and credit the quest event in the same transaction.
+    pub fn record_objectives_with_item(
+        &mut self,
+        owner: i32,
+        quest: i32,
+        step: i32,
+        credits: &[(i32, i32)],
+        transition: &QuestTransition,
+        item: Option<(u32, Option<i64>)>,
+    ) -> Result<Option<SavedQuest>> {
+        let mut indices = HashSet::new();
+        if !transition.valid(step)
+            || credits.is_empty()
+            || credits
+                .iter()
+                .any(|&(index, required)| index < 0 || required <= 0 || !indices.insert(index))
+        {
+            return Ok(None);
+        }
+        let tx = self.transition()?;
+        if let Some((template, instance)) = item {
+            let owned: bool = tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM inventory_items
+                 WHERE character_id=?1 AND item_id=?2 AND container=?3 AND amount>0
+                 AND (?4 IS NULL OR db_id=?4))",
+                params![owner, template, Container::Inventory as u32, instance],
+                |row| row.get(0),
+            )?;
+            if !owned {
+                return Ok(None);
+            }
+        }
+        let target: Option<i32> = tx
+            .query_row(
+                "SELECT target_count FROM character_quests
+                 WHERE character_id=?1 AND quest_id=?2 AND step=?3 AND completed=0",
+                params![owner, quest, step],
+                |row| row.get(0),
+            )
+            .optional()?;
+        let Some(target) = target.filter(|&target| target > 0) else {
+            return Ok(None);
+        };
+        let mut changed = 0;
+        for &(index, required) in credits {
+            changed += tx.execute(
+                "INSERT INTO quest_objective_progress
+                 (character_id,quest_id,task_id,objective_index,progress)
+                 VALUES (?1,?2,?3,?4,1)
+                 ON CONFLICT(character_id,quest_id,task_id,objective_index)
+                 DO UPDATE SET progress=progress+1 WHERE progress<?5",
+                params![owner, quest, step, index, required],
+            )?;
+        }
+        if changed == 0 {
+            return Ok(None);
+        }
+        let total: i32 = tx.query_row(
+            "SELECT COALESCE(SUM(progress),0) FROM quest_objective_progress
+             WHERE character_id=?1 AND quest_id=?2 AND task_id=?3",
+            params![owner, quest, step],
+            |row| row.get(0),
+        )?;
+        let advanced = total >= target;
+        if advanced && !apply_effects(&tx, owner, &transition.effects)? {
+            return Ok(None);
+        }
+        let (next, progress, goal) = if advanced && transition.next_step != 0 {
+            (transition.next_step, 0, transition.next_target_count)
+        } else if advanced {
+            (0, total, target)
+        } else {
+            (step, total, target)
+        };
+        let completed = advanced && transition.complete;
+        let mut updated = tx.query_row(
+            "UPDATE character_quests SET step=?3,progress=?4,target_count=?5,completed=?6
+             WHERE character_id=?1 AND quest_id=?2
+             RETURNING quest_id,step,progress,target_count,completed",
+            params![owner, quest, next, progress, goal, completed],
+            read_quest,
+        )?;
+        if completed {
+            stamp_completion(&tx, owner, quest)?;
+        } else if next == 0 {
+            remember_terminal_task(&tx, owner, quest, step)?;
+            updated.terminal_task = Some(step);
+        }
+        tx.commit()?;
+        Ok(Some(updated))
+    }
+
+    /// Advance a validated movie, travel, or other non-counter quest event.
+    pub fn advance_quest(
+        &mut self,
+        owner: i32,
+        quest: i32,
+        step: i32,
+        transition: &QuestTransition,
+    ) -> Result<Option<SavedQuest>> {
+        if !transition.valid(step) {
+            return Ok(None);
+        }
+        let tx = self.transition()?;
+        let goal = if transition.next_step == 0 {
+            0
+        } else {
+            transition.next_target_count
+        };
+        let mut result = tx
+            .query_row(
+                "UPDATE character_quests SET step=?4,progress=0,target_count=?5,completed=?6
+                 WHERE character_id=?1 AND quest_id=?2 AND step=?3 AND completed=0
+                 RETURNING quest_id,step,progress,target_count,completed",
+                params![
+                    owner,
+                    quest,
+                    step,
+                    transition.next_step,
+                    goal,
+                    transition.complete
+                ],
+                read_quest,
+            )
+            .optional()?;
+        if result.is_none() || !apply_effects(&tx, owner, &transition.effects)? {
+            return Ok(None);
+        }
+        if transition.complete {
+            stamp_completion(&tx, owner, quest)?;
+        } else if transition.next_step == 0 {
+            remember_terminal_task(&tx, owner, quest, step)?;
+            if let Some(saved) = &mut result {
+                saved.terminal_task = Some(step);
+            }
+        }
+        tx.commit()?;
+        Ok(result)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -480,6 +563,48 @@ mod tests {
             amount,
             restore_missing: false,
         }
+    }
+
+    #[test]
+    fn recovery_checks_active_step_owner_and_missing_quantity() {
+        let mut db = Store::open(Path::new(":memory:")).unwrap();
+        db.create(
+            "first",
+            &C_CREATE_USER {
+                Name: "Alice".into(),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let recovery = [QuestRecovery {
+            quest: 100,
+            step: 1,
+            item: 12,
+            amount: 2,
+        }];
+        assert!(!db.restore_quest_items(1, &recovery).unwrap());
+        db.accept_quest(1, start(100, 1, 1)).unwrap();
+        assert!(!db.restore_quest_items(2, &recovery).unwrap());
+        db.exchange(1, &[(12, 1)], 0).unwrap().unwrap();
+        assert!(db.restore_quest_items(1, &recovery).unwrap());
+        assert!(!db.restore_quest_items(1, &recovery).unwrap());
+        assert_eq!(db.items(1, Container::Inventory).unwrap()[0].amount, 2);
+        db.exchange(1, &[(12, -2)], 0).unwrap().unwrap();
+        db.advance_quest(
+            1,
+            100,
+            1,
+            &QuestTransition {
+                next_step: 2,
+                next_target_count: 1,
+                complete: false,
+                effects: QuestEffects::default(),
+            },
+        )
+        .unwrap()
+        .unwrap();
+        assert!(!db.restore_quest_items(1, &recovery).unwrap());
+        assert!(db.items(1, Container::Inventory).unwrap().is_empty());
     }
 
     #[test]
