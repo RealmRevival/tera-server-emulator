@@ -1,6 +1,6 @@
 # Research & Implementation Status
 
-Encrypted tests cover manual learning, rank replacement IDs, duplicate requests and exact payment. The new list-first sequence for manual learning needs a GF desktop check for actual shortcut placement.
+Encrypted tests cover manual learning, rank replacement IDs, duplicate requests and exact payment. The result, skill list, inventory and crest refresh follow the historical order. GF shortcut placement remains unverified.
 
 Encrypted loopback verifies separate grants for Damaged Zo-Zo, Needle and Thread and Sticky Grass. Gathering emits one loot notification and leaves both earlier stacks unchanged. An empty bag at the gathering checkpoint receives only grass. Quest starting-item recovery remains independent.
 
@@ -85,7 +85,7 @@ The unpacked GF client confirms the air and periodic reaction position packet la
 
 The world overlay imports compatible normal-mode NPC attacks, including range rates, probabilities, cooldowns and supported combat-time and HP predicates. It also imports the historical short-term triggers, the links between works, scripted moves and the zone event groups that AI works and NPC health thresholds start (5,529 events from `DungeonData`). The server runs these scenes per world space: the Argon Predator below 80% HP shows its warning, turns invincible, walks to the device point and summons the argon spike, and destroying the spike kills it (issue #27). Headless tests cover the import and the scene; the GF rendering of `S_DUNGEON_EVENT_MESSAGE` is unconfirmed.
 
-Guards and quest companions placed as aggressive villagers (Emun and the Shadetree party, the Valkyon Federation Security soldiers) now attack hostile NPCs inside their view radius, and the monsters fight back; allies stop at 1 HP (issues #25, #31). Quest completion sends `S_DELETE_QUEST` so the client can show its money and XP reward popups (issue #18). Both have headless coverage; desktop rendering is pending. The server runs class-specific `ManaPoint` rules and sends an incremental update for kill objectives. The native item-mix contract has encrypted server coverage. Client rendering for that contract, kill markers and the opt-in boss stack packet still needs a GF desktop session. [Protocol](PROTOCOL.md#quest-kill-updates-item-mixing-and-the-boss-counter)
+Guards and quest companions placed as aggressive villagers (Emun and the Shadetree party, the Valkyon Federation Security soldiers) now attack hostile NPCs inside their view radius, and the monsters fight back; allies stop at 1 HP (issues #25, #31). Confirmed quest steps and turn-ins send `S_SYSTEM_REWARD_MESSAGE` for money and XP (issue #18). Both have headless coverage; desktop rendering is pending. The server runs class-specific `ManaPoint` rules and sends an incremental update for kill objectives. The native item-mix contract has encrypted server coverage. Client rendering for that contract, kill markers and the opt-in boss stack packet still needs a GF desktop session. [Protocol](PROTOCOL.md#quest-kill-updates-item-mixing-and-the-boss-counter)
 
 ## NPC encounters and compatibility
 

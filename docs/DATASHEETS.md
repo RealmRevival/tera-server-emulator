@@ -363,7 +363,7 @@ Source counts walk the unpacked image. Extracted counts use the export inventory
 | PreviewSet | 96 | 96 | - | - | - | - | - | - | 18 |
 | PromotionConfig | 41 | 41 | - | - | - | - | - | - | 8 |
 | PvpSystem | 14 | 14 | - | - | - | - | - | - | 12 |
-| Quest | 162449 | 162449 | 2591 Quest | 2591 | 2591 | Journal | 18 e.g. combat_skills_kill_quests_loot_respawn_and_cooldowns_work_end_to_end | 0/7572 | 0 |
+| Quest | 162449 | 162449 | 2591 Quest | 2591 | 2591 | Journal | 19 e.g. combat_skills_kill_quests_loot_respawn_and_cooldowns_work_end_to_end | 0/7572 | 0 |
 | QuestCompensationData | 16855 | 16855 | - | - | - | - | - | - | 9 |
 | QuestDialog | 28164 | 28164 | - | - | - | - | - | - | 2 |
 | QuestFieldData | 11 | 11 | - | - | - | - | - | - | 3 |

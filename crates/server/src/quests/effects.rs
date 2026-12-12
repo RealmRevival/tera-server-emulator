@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+use crate::{inventory, persistence::Database, world::Visit};
+use std::{io, sync::Arc};
 use tera_database::QuestItemChange;
-use tera_datacenter::JournalTask;
+use tera_database::{CharacterProgression, QuestEffects, QuestTransition, Store};
+use tera_datacenter::{JournalTask, QuestReward, RuntimeCatalog};
+
 pub(crate) fn task_item_changes(task: &JournalTask) -> Vec<QuestItemChange> {
     let mut changes = Vec::new();
     for (items, sign) in [(&task.consumed_items, -1), (&task.granted_items, 1)] {
@@ -17,10 +21,178 @@ pub(crate) fn task_item_changes(task: &JournalTask) -> Vec<QuestItemChange> {
     changes
 }
 
+pub(crate) fn reward_item_changes(reward: &QuestReward, class: i32) -> Vec<QuestItemChange> {
+    reward
+        .items
+        .iter()
+        .filter(|item| {
+            item.character_class
+                .is_none_or(|required| required == class)
+        })
+        .filter_map(|item| {
+            Some(QuestItemChange {
+                item: item.item_id,
+                amount: i32::try_from(item.amount).ok()?,
+                restore_missing: false,
+            })
+        })
+        .collect()
+}
+
+pub(crate) fn step_transition(
+    store: &Store,
+    owner: i32,
+    class: i32,
+    task: &JournalTask,
+    next: Option<&JournalTask>,
+    reward: Option<&QuestReward>,
+) -> io::Result<QuestTransition> {
+    let mut items = task_item_changes(task);
+    let mut progression = None;
+    if let Some(reward) = reward {
+        items.extend(reward_item_changes(reward, class));
+        if reward.exp > 0 || reward.money > 0 {
+            let current = store
+                .progression(owner)
+                .map_err(io::Error::other)?
+                .ok_or_else(|| {
+                    io::Error::new(io::ErrorKind::NotFound, "character progression missing")
+                })?;
+            progression = Some(crate::progression::calculate_progression(
+                current,
+                reward.exp,
+                reward.money,
+                class,
+            ));
+        }
+    }
+    Ok(QuestTransition {
+        next_step: next.map_or(0, |t| t.id),
+        next_target_count: next.map_or(0, |t| t.target_count().unwrap_or(0)),
+        complete: false,
+        effects: QuestEffects {
+            items,
+            progression,
+            ..Default::default()
+        },
+    })
+}
+
+/// Emit only the effects of steps that actually advanced in the database.
+#[derive(Default)]
+pub(crate) struct StepAwards {
+    inventory: bool,
+    grants: Vec<(u32, i32)>,
+    payouts: Vec<(i64, i64)>,
+    gained_exp: i64,
+    progression: Option<CharacterProgression>,
+}
+
+impl StepAwards {
+    pub(crate) fn committed(
+        &mut self,
+        owner: i32,
+        quest: i32,
+        effects: &QuestEffects,
+        reward: Option<&QuestReward>,
+    ) {
+        self.inventory |= !effects.items.is_empty();
+        self.grants.extend(
+            effects
+                .items
+                .iter()
+                .filter(|item| item.amount > 0 && !item.restore_missing)
+                .map(|item| (item.item, item.amount)),
+        );
+        if let (Some(state), Some(reward)) = (effects.progression, reward) {
+            self.inventory |= reward.money > 0;
+            self.gained_exp = self.gained_exp.saturating_add(reward.exp.max(0));
+            self.payouts.push((reward.money, reward.exp));
+            self.progression = Some(state);
+            crate::progression::record(owner, "step", 0, quest.into(), reward.exp, state);
+        }
+    }
+
+    pub(crate) async fn frames(
+        self,
+        db: Database,
+        catalog: Arc<RuntimeCatalog>,
+        visit: &mut Visit,
+    ) -> io::Result<Vec<Vec<u8>>> {
+        let mut frames = Vec::new();
+        if let Some(progression) = self.progression {
+            let previous_level = visit.character().Level;
+            frames.extend(visit.apply_progression(progression, self.gained_exp)?);
+            if visit.character().Level > previous_level {
+                frames.extend(super::journal::skills(db.clone(), catalog.clone(), visit).await?);
+            }
+        }
+        for (money, exp) in self.payouts {
+            frames.extend(reward_messages(money, exp)?);
+        }
+        for (item, amount) in self.grants {
+            frames.push(crate::combat::loot::loot_item_popup(
+                &visit.character().Name,
+                item,
+                amount,
+            )?);
+        }
+        if self.inventory {
+            frames.extend(inventory::initial(db, catalog, visit).await?);
+        }
+        Ok(frames)
+    }
+}
+
+/// Only emit notifications for a committed payout. GF uses reward types 4 and 5
+/// for money and experience. Item grants have their own loot packet.
+pub(crate) fn reward_messages(money: i64, exp: i64) -> std::io::Result<Vec<Vec<u8>>> {
+    use tera_protocol::{
+        packets::{S_SYSTEM_REWARD_MESSAGE, SystemRewardEntry},
+        wire::Packet,
+    };
+    let mut frames = Vec::new();
+    if money > 0 {
+        frames.extend(crate::social::system_message(
+            "SMT_LOOTED_MONEY",
+            &[("Money", &money.to_string())],
+        )?);
+    }
+    for (kind, item, amount) in [(4, crate::npcs::GOLD_ITEM_ID, money), (5, 20_000_001, exp)] {
+        if amount > 0 {
+            frames.push(
+                S_SYSTEM_REWARD_MESSAGE {
+                    Rewards: vec![SystemRewardEntry {
+                        Type: kind,
+                        ItemId: item,
+                        Amount: amount,
+                    }],
+                }
+                .encode()?,
+            );
+        }
+    }
+    Ok(frames)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use tera_datacenter::RuntimeCatalog;
+
+    #[test]
+    fn quest_hud_skips_nonpositive_amounts_and_preserves_large_xp() {
+        assert!(reward_messages(0, -1).unwrap().is_empty());
+        let amount = i64::from(u32::MAX) + 1;
+        let frames = reward_messages(0, amount).unwrap();
+        assert_eq!(frames.len(), 1);
+        let frame = &frames[0];
+        assert_eq!(frame.len(), 28);
+        assert_eq!(&frame[4..12], &[1, 0, 8, 0, 8, 0, 0, 0]);
+        assert_eq!(&frame[12..16], &5u32.to_le_bytes());
+        assert_eq!(&frame[16..20], &20_000_001u32.to_le_bytes());
+        assert_eq!(&frame[20..], &amount.to_le_bytes());
+    }
 
     #[test]
     fn orders_consumption_before_grants_and_skips_invalid_entries() {

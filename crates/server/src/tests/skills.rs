@@ -289,7 +289,7 @@ async fn skill_learning_mounts_and_timed_abnormalities_work_over_encrypted_trans
     let (address, server) = host_test_world(db, catalog, None, 1).await;
     let mut client = TestClient::connect(address, "first", 1).await;
 
-    // The active skill is listed before the hotbar notification.
+    // A successful manual learn publishes the new rank, skills, bag and glyphs.
     client
         .send(C_SKILL_LEARN_REQUEST {
             Id: 220100,
@@ -297,10 +297,15 @@ async fn skill_learning_mounts_and_timed_abnormalities_work_over_encrypted_trans
             ..Default::default()
         })
         .await;
-    let skill_list = client.receive::<S_SKILL_LIST>().await;
-    assert!(skill_list.Skills.iter().any(|s| s.Id == 220100));
     let learned = client.receive::<S_SKILL_LEARN_RESULT>().await;
     assert!(learned.Success && learned.NewSkill == 220100);
+    let skill_list = client.receive::<S_SKILL_LIST>().await;
+    assert!(skill_list.Skills.iter().any(|s| s.Id == 220100));
+    client.expect(opcode::S_INVEN_USERDATA).await;
+    client.expect(opcode::S_ITEMLIST).await;
+    client.expect(opcode::S_ITEMLIST).await;
+    client.expect(opcode::S_USER_ITEMLEVEL_INFO).await;
+    client.expect(opcode::S_CREST_INFO).await;
     client.expect(opcode::S_CLEAR_QUEST_INFO).await;
     client
         .expect(opcode::S_CLEAR_WORLD_QUEST_VILLAGER_INFO)
@@ -952,15 +957,16 @@ async fn manual_skills_require_learning_and_deduct_cost() {
             ..Default::default()
         })
         .await;
-    let skill_list = client.receive::<S_SKILL_LIST>().await;
-    assert!(skill_list.Skills.iter().any(|s| s.Id == 20100));
     let result = client.receive::<S_SKILL_LEARN_RESULT>().await;
     assert!(result.Success && !result.Forced);
     assert_eq!((result.OldSkill, result.NewSkill), (0, 20100));
+    let skill_list = client.receive::<S_SKILL_LIST>().await;
+    assert!(skill_list.Skills.iter().any(|s| s.Id == 20100));
     client.expect(opcode::S_INVEN_USERDATA).await;
     assert_eq!(client.receive::<S_ITEMLIST>().await.Money, 65);
     client.expect(opcode::S_ITEMLIST).await;
     client.expect(opcode::S_USER_ITEMLEVEL_INFO).await;
+    client.expect(opcode::S_CREST_INFO).await;
     assert_eq!(Store::open(&path).unwrap().money(1).unwrap(), 65);
 
     // A replay must not insert a second shortcut or charge twice.
@@ -987,12 +993,17 @@ async fn manual_skills_require_learning_and_deduct_cost() {
             ..Default::default()
         })
         .await;
-    let list = client.receive::<S_SKILL_LIST>().await;
-    assert!(list.Skills.iter().any(|s| s.Id == 20200 && s.Active));
-    assert!(!list.Skills.iter().any(|s| s.Id == 20100));
     let upgraded = client.receive::<S_SKILL_LEARN_RESULT>().await;
     assert!(upgraded.Success && !upgraded.Forced);
     assert_eq!((upgraded.OldSkill, upgraded.NewSkill), (20100, 20200));
+    let list = client.receive::<S_SKILL_LIST>().await;
+    assert!(list.Skills.iter().any(|s| s.Id == 20200 && s.Active));
+    assert!(!list.Skills.iter().any(|s| s.Id == 20100));
+    client.expect(opcode::S_INVEN_USERDATA).await;
+    client.expect(opcode::S_ITEMLIST).await;
+    client.expect(opcode::S_ITEMLIST).await;
+    client.expect(opcode::S_USER_ITEMLEVEL_INFO).await;
+    client.expect(opcode::S_CREST_INFO).await;
     assert_eq!(Store::open(&path).unwrap().money(1).unwrap(), 55);
     drop(client);
     server.await.unwrap();

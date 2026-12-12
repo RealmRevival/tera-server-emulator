@@ -19,7 +19,7 @@ pub async fn dispatch(
         let Some(quest) = catalog.quest(quest_id) else {
             return Ok(Vec::new());
         };
-        let rows = snapshot(db.clone(), visit.character().Id).await?.rows;
+        let rows = quests::load_journal(db.clone(), visit.character().Id).await?;
         let Some(row) = rows.iter().find(|row| row.id == quest_id && !row.completed) else {
             return Ok(Vec::new());
         };
@@ -54,9 +54,8 @@ pub async fn dispatch(
         }
         // Quest conversations wait in the NPC's menu, as in the official flow: the player
         // picks the quest, and only then does its talk objective count.
-        let before = snapshot(db.clone(), visit.character().Id).await?;
+        let before = quests::load_journal(db.clone(), visit.character().Id).await?;
         let stories: Vec<Choice> = before
-            .rows
             .iter()
             .filter(|row| !row.completed)
             .filter_map(|row| {
@@ -87,9 +86,9 @@ pub async fn dispatch(
             },
         )
         .await?;
-        let snapshot = snapshot(db.clone(), visit.character().Id).await?;
-        frames.extend(visit.dialogs.reconcile_markers(&catalog, &snapshot.rows)?);
-        let (offers, offer_buttons) = build_choices(&catalog, contact, &snapshot.rows);
+        let snapshot = quests::load_journal(db.clone(), visit.character().Id).await?;
+        frames.extend(visit.dialogs.reconcile_markers(&catalog, &snapshot)?);
+        let (offers, offer_buttons) = build_choices(&catalog, contact, &snapshot);
         let mut choices = Vec::new();
         let mut buttons = Vec::new();
         for story in stories {
@@ -139,7 +138,6 @@ pub async fn dispatch(
         if (contact.hunting_zone_id, contact.template_id) == (599, 151)
             && zone == 5
             && snapshot
-                .rows
                 .iter()
                 .any(|r| r.id == 59912 && r.step == 10 && !r.completed)
             && choices.len() < 5
@@ -151,7 +149,7 @@ pub async fn dispatch(
         let reward_quest = choices.iter().find_map(|choice| match choice {
             Choice::TurnIn(id) => catalog
                 .quest(*id)
-                .zip(snapshot.rows.iter().find(|row| row.id == *id)),
+                .zip(snapshot.iter().find(|row| row.id == *id)),
             _ => None,
         });
         let rewards = reward_quest
@@ -160,7 +158,6 @@ pub async fn dispatch(
                     quest,
                     row.terminal_task.unwrap_or(row.step),
                     visit.character().Class,
-                    snapshot.progression.level,
                 )
             })
             .into_iter()
@@ -284,10 +281,9 @@ pub async fn dispatch(
                         )
                         .await?,
                     );
-                    let snapshot = snapshot(db.clone(), visit.character().Id).await?;
-                    frames.extend(visit.dialogs.reconcile_markers(&catalog, &snapshot.rows)?);
+                    let snapshot = quests::load_journal(db.clone(), visit.character().Id).await?;
+                    frames.extend(visit.dialogs.reconcile_markers(&catalog, &snapshot)?);
                     let row = snapshot
-                        .rows
                         .iter()
                         .find(|row| row.id == quest && !row.completed);
                     let journal = catalog.quest(quest);

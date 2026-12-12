@@ -4,14 +4,14 @@ pub mod journal;
 
 use std::{io, sync::Arc};
 
-use tera_database::{CharacterProgression, QuestEffects, QuestItemChange, SavedQuest};
+use tera_database::SavedQuest;
 use tera_datacenter::{JournalTask, RuntimeCatalog};
 
 use crate::{
     dialog, gathering, inventory,
     npcs::WorldNpcs,
     persistence::{Database, with_database},
-    quests::effects::task_item_changes,
+    quests::effects::{StepAwards, step_transition},
     world::Visit,
 };
 
@@ -53,121 +53,43 @@ pub async fn credit_objectives(
     let owner = visit.character().Id;
     let class = visit.character().Class;
     let rules = catalog.clone();
-    let (changed, inventory_changed, gained_exp, progression) =
-        with_database(db.clone(), move |store| {
-            let rows = store.quest_journal(owner).map_err(io::Error::other)?;
-            let mut changed = Vec::new();
-            let mut inventory_changed = false;
-            let mut gained_exp = 0i64;
-            let mut progression: Option<CharacterProgression> = None;
-            for row in rows
-                .into_iter()
-                .filter(|row| !row.completed && row.step > 0)
+    let (changed, awards) = with_database(db.clone(), move |store| {
+        let rows = store.quest_journal(owner).map_err(io::Error::other)?;
+        let mut changed = Vec::new();
+        let mut awards = StepAwards::default();
+        for row in rows
+            .into_iter()
+            .filter(|row| !row.completed && row.step > 0)
+        {
+            let Some(quest) = rules.quest(row.id) else {
+                continue;
+            };
+            let Some(task) = quest.task(row.step) else {
+                continue;
+            };
+            let credits = credits_for(row.id, task);
+            if credits.is_empty() {
+                continue;
+            }
+            let next_task = task
+                .next_id
+                .and_then(|id| (id > task.id).then(|| quest.task(id)).flatten());
+            let step_reward = next_task.and_then(|_| quest.reward(task.reward_group));
+            let transition = step_transition(store, owner, class, task, next_task, step_reward)?;
+            if let Some(saved) = store
+                .record_objectives(owner, row.id, task.id, &credits, &transition)
+                .map_err(io::Error::other)?
             {
-                let Some(quest) = rules.quest(row.id) else {
-                    continue;
-                };
-                let Some(task) = quest.task(row.step) else {
-                    continue;
-                };
-                let credits = credits_for(row.id, task);
-                if credits.is_empty() {
-                    continue;
-                }
-                let next_task = task
-                    .next_id
-                    .and_then(|id| (id > task.id).then(|| quest.task(id)).flatten());
-                let step_reward = next_task.and_then(|_| quest.reward(task.reward_group));
-                let mut items = task_item_changes(task);
-                if let Some(reward) = step_reward {
-                    items.extend(
-                        reward
-                            .items
-                            .iter()
-                            .filter(|item| {
-                                item.character_class
-                                    .is_none_or(|required| required == class)
-                            })
-                            .filter_map(|item| {
-                                Some(QuestItemChange {
-                                    item: item.item_id,
-                                    amount: i32::try_from(item.amount).ok()?,
-                                    restore_missing: false,
-                                })
-                            }),
-                    );
-                }
-                let (next_step, next_count) = next_task
-                    .map(|next| (next.id, next.target_count().unwrap_or(0)))
-                    .unwrap_or((0, 0));
-                let progression_effect = if let Some(reward) = step_reward
-                    && (reward.exp > 0 || reward.money > 0)
-                {
-                    let current = store
-                        .progression(owner)
-                        .map_err(io::Error::other)?
-                        .ok_or_else(|| {
-                            io::Error::new(io::ErrorKind::NotFound, "character progression missing")
-                        })?;
-                    Some(crate::progression::calculate_progression(
-                        current,
-                        reward.exp,
-                        reward.money,
-                        class,
-                    ))
-                } else {
-                    None
-                };
-                let transition = tera_database::QuestTransition {
-                    next_step,
-                    next_target_count: next_count,
-                    complete: false,
-                    effects: QuestEffects {
-                        items,
-                        progression: progression_effect,
-                        ..Default::default()
-                    },
-                };
-                if let Some(saved) = store
-                    .record_objectives(owner, row.id, task.id, &credits, &transition)
-                    .map_err(io::Error::other)?
-                {
-                    changed.push(row.id);
-                    let advanced = saved.step != task.id;
-                    inventory_changed |= advanced && !transition.effects.items.is_empty();
-                    if advanced && let Some(reward) = step_reward {
-                        gained_exp = gained_exp.saturating_add(reward.exp.max(0));
-                        if reward.exp > 0 || reward.money > 0 {
-                            progression = store.progression(owner).map_err(io::Error::other)?;
-                            if let Some(state) = progression {
-                                crate::progression::record(
-                                    owner,
-                                    "step",
-                                    0,
-                                    row.id.into(),
-                                    reward.exp,
-                                    state,
-                                );
-                            }
-                        }
-                    }
+                changed.push(row.id);
+                if saved.step != task.id {
+                    awards.committed(owner, row.id, &transition.effects, step_reward);
                 }
             }
-            Ok((changed, inventory_changed, gained_exp, progression))
-        })
-        .await?;
-
-    let mut frames = Vec::new();
-    if let Some(progression) = progression {
-        let previous_level = visit.character().Level;
-        frames.extend(visit.apply_progression(progression, gained_exp)?);
-        if visit.character().Level > previous_level {
-            frames.extend(journal::skills(db.clone(), catalog.clone(), visit).await?);
         }
-    }
-    if inventory_changed {
-        frames.extend(inventory::initial(db.clone(), catalog.clone(), visit).await?);
-    }
+        Ok((changed, awards))
+    })
+    .await?;
+    let mut frames = awards.frames(db.clone(), catalog.clone(), visit).await?;
     if !changed.is_empty() {
         let territory_changes =
             crate::territory::apply(db.clone(), catalog.clone(), visit, None).await?;

@@ -1,20 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 use super::*;
 
-pub(super) async fn snapshot(db: Database, owner: i32) -> io::Result<QuestSnapshot> {
-    with_database(db, move |db| {
-        let rows = db.quest_journal(owner).map_err(io::Error::other)?;
-        let progression = db
-            .progression(owner)
-            .map_err(io::Error::other)?
-            .ok_or_else(|| {
-                io::Error::new(io::ErrorKind::NotFound, "character progression missing")
-            })?;
-        Ok(QuestSnapshot { rows, progression })
-    })
-    .await
-}
-
 pub(super) fn build_choices(
     catalog: &RuntimeCatalog,
     contact: QuestNpc,

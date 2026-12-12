@@ -2,6 +2,7 @@
 //! Quest acceptance, completion, final rewards and NPC contact objectives.
 
 use super::*;
+use crate::quests::effects::{StepAwards, reward_item_changes, step_transition};
 
 pub(crate) enum QuestOrigin {
     Npc(QuestNpc),
@@ -115,7 +116,7 @@ pub(super) async fn complete_quest(
     let Some(quest) = catalog.quest(quest_id) else {
         return Ok(Vec::new());
     };
-    let rows = snapshot(db.clone(), owner).await?.rows;
+    let rows = quests::load_journal(db.clone(), owner).await?;
     let Some(expected) = rows.iter().find(|row| row.id == quest_id && !row.completed) else {
         return Ok(Vec::new());
     };
@@ -125,12 +126,12 @@ pub(super) async fn complete_quest(
     if quest.turn_in_npc_at(ending) != contact {
         return Ok(Vec::new());
     }
-    let reward = final_reward(quest, ending, visit.character().Level);
+    let reward = final_reward(quest, ending);
     let follow_catalog = catalog.clone();
     let delivery = contact
         .and_then(|_| quest.terminal_delivery(ending))
         .map(|task| (task.id, task_item_changes(task)));
-    let item_changes = reward_item_changes(&reward, class);
+    let item_changes = reward_item_changes(reward, class);
     let gained_exp = reward.exp.max(0);
     let money_reward = reward.money.max(0);
     let previous_level = visit.character().Level;
@@ -224,8 +225,7 @@ pub(super) async fn complete_quest(
         }
         return Ok(Vec::new());
     }
-    // The client shows the money and XP reward popups when the completed quest leaves the
-    // journal, from its own quest compensation data.
+    // Journal removal carries compensation modifiers. The HUD needs the actual awards separately.
     let mut frames = vec![
         S_DELETE_QUEST {
             Id: quest_id as u32,
@@ -243,7 +243,11 @@ pub(super) async fn complete_quest(
         progression,
     );
     frames.extend(visit.apply_progression(progression, gained_exp)?);
-    for change in reward_item_changes(&reward, class) {
+    frames.extend(crate::quests::effects::reward_messages(
+        money_reward,
+        gained_exp,
+    )?);
+    for change in reward_item_changes(reward, class) {
         if change.amount > 0 {
             frames.push(crate::combat::loot::loot_item_popup(
                 &visit.character().Name,
@@ -260,16 +264,6 @@ pub(super) async fn complete_quest(
         frames.extend(journal::refresh(db.clone(), catalog.clone(), visit).await?);
     }
     frames.extend(refresh_markers(db.clone(), catalog.clone(), visit).await?);
-    frames.extend(system_chat(&format!(
-        "Completed Quest #{quest_id}! Earned {} XP, {} copper{}.",
-        gained_exp,
-        money_reward,
-        if item_changes_len(&reward, class) > 0 {
-            " and item(s)"
-        } else {
-            ""
-        }
-    ))?);
     frames.extend(
         crate::achievements::record(
             db,
@@ -300,8 +294,8 @@ pub(crate) async fn force_complete_quest(
     let owner = visit.character().Id;
     let class = visit.character().Class;
     let ending = quest.task(0).map_or(0, |task| task.id);
-    let reward = final_reward(quest, ending, visit.character().Level);
-    let items = reward_item_changes(&reward, class);
+    let reward = final_reward(quest, ending);
+    let items = reward_item_changes(reward, class);
     let gained_exp = reward.exp.max(0);
     let money = reward.money.max(0);
     let progression = with_database(db.clone(), move |db| {
@@ -336,6 +330,7 @@ pub(crate) async fn force_complete_quest(
         progression,
     );
     let mut frames = visit.apply_progression(progression, gained_exp)?;
+    frames.extend(crate::quests::effects::reward_messages(money, gained_exp)?);
     if visit.character().Level > previous_level {
         frames.extend(journal::skills(db.clone(), catalog.clone(), visit).await?);
     }
@@ -343,66 +338,14 @@ pub(crate) async fn force_complete_quest(
     Ok(Some((frames, gained_exp, money)))
 }
 
-pub(super) fn final_reward(quest: &JournalQuest, ending: i32, level: i32) -> QuestReward {
-    quest.final_reward_at(ending).map_or_else(
-        || {
-            if quest.rewards.is_empty() {
-                QuestReward {
-                    exp: 350 + i64::from(level) * 150,
-                    money: 500 + i64::from(level) * 100,
-                    items: Vec::new(),
-                }
-            } else {
-                QuestReward {
-                    exp: 0,
-                    money: 0,
-                    items: Vec::new(),
-                }
-            }
-        },
-        |reward| QuestReward {
-            exp: reward.exp,
-            money: reward.money,
-            items: reward
-                .items
-                .iter()
-                .map(|item| tera_datacenter::QuestRewardItem {
-                    item_id: item.item_id,
-                    amount: item.amount,
-                    character_class: item.character_class,
-                })
-                .collect(),
-        },
-    )
-}
-
-pub(super) fn item_changes_len(reward: &QuestReward, class: i32) -> usize {
-    reward
-        .items
-        .iter()
-        .filter(|item| {
-            item.character_class
-                .is_none_or(|required| required == class)
-        })
-        .count()
-}
-
-pub(super) fn reward_item_changes(reward: &QuestReward, class: i32) -> Vec<QuestItemChange> {
-    reward
-        .items
-        .iter()
-        .filter(|item| {
-            item.character_class
-                .is_none_or(|required| required == class)
-        })
-        .filter_map(|item| {
-            Some(QuestItemChange {
-                item: item.item_id,
-                amount: i32::try_from(item.amount).ok()?,
-                restore_missing: false,
-            })
-        })
-        .collect()
+/// A missing compensation group must never generate a level-based payout.
+pub(super) fn final_reward(quest: &JournalQuest, ending: i32) -> &QuestReward {
+    static EMPTY: QuestReward = QuestReward {
+        exp: 0,
+        money: 0,
+        items: Vec::new(),
+    };
+    quest.final_reward_at(ending).unwrap_or(&EMPTY)
 }
 
 /// Which contact objectives a conversation credits.
@@ -426,13 +369,10 @@ pub(super) async fn credit_contact_objectives(
     let owner = visit.character().Id;
     let class = visit.character().Class;
     let rules = catalog.clone();
-    let result = with_database(db.clone(), move |db| {
+    let (changed, awards) = with_database(db.clone(), move |db| {
         let rows = db.quest_journal(owner).map_err(io::Error::other)?;
         let mut changed = false;
-        let mut inventory = false;
-        let mut grants = Vec::new();
-        let mut gained_exp = 0i64;
-        let mut progression = None;
+        let mut awards = StepAwards::default();
         for row in rows
             .into_iter()
             .filter(|row| !row.completed && row.step > 0)
@@ -491,41 +431,7 @@ pub(super) async fn credit_contact_objectives(
                 continue;
             }
             let step_reward = next_task.and_then(|_| quest.reward(task.reward_group));
-            let mut items = task_item_changes(task);
-            if let Some(reward) = step_reward {
-                items.extend(reward_item_changes(reward, class));
-            }
-            let (next_step, next_count) = next_task
-                .map(|task| (task.id, task.target_count().unwrap_or(0)))
-                .unwrap_or((0, 0));
-            let progression_effect = if let Some(reward) = step_reward
-                && (reward.exp > 0 || reward.money > 0)
-            {
-                let current = db
-                    .progression(owner)
-                    .map_err(io::Error::other)?
-                    .ok_or_else(|| {
-                        io::Error::new(io::ErrorKind::NotFound, "character progression missing")
-                    })?;
-                Some(calculate_progression(
-                    current,
-                    reward.exp,
-                    reward.money,
-                    class,
-                ))
-            } else {
-                None
-            };
-            let transition = tera_database::QuestTransition {
-                next_step,
-                next_target_count: next_count,
-                complete: false,
-                effects: QuestEffects {
-                    items,
-                    progression: progression_effect,
-                    ..Default::default()
-                },
-            };
+            let transition = step_transition(db, owner, class, task, next_task, step_reward)?;
             let saved = if is_delivery {
                 db.advance_quest(owner, row.id, task.id, &transition)
             } else {
@@ -533,62 +439,16 @@ pub(super) async fn credit_contact_objectives(
             };
             if let Some(saved) = saved.map_err(io::Error::other)? {
                 changed = true;
-                let advanced = saved.step != task.id;
-                if advanced && !transition.effects.items.is_empty() {
-                    inventory = true;
-                    grants.extend(
-                        task.granted_items
-                            .iter()
-                            .filter(|item| item.item_id != 0 && item.amount > 0)
-                            .map(|item| (item.item_id, item.amount)),
-                    );
-                }
-                if advanced && let Some(reward) = step_reward {
-                    gained_exp = gained_exp.saturating_add(reward.exp.max(0));
-                    if reward.exp > 0 || reward.money > 0 {
-                        progression = db.progression(owner).map_err(io::Error::other)?;
-                        if let Some(state) = progression {
-                            crate::progression::record(
-                                owner,
-                                "step",
-                                0,
-                                row.id.into(),
-                                reward.exp,
-                                state,
-                            );
-                        }
-                    }
+                if saved.step != task.id {
+                    awards.committed(owner, row.id, &transition.effects, step_reward);
                 }
             }
         }
-        Ok(ContactProgress {
-            grants,
-            changed,
-            inventory,
-            gained_exp,
-            progression,
-        })
+        Ok((changed, awards))
     })
     .await?;
-    let mut frames = Vec::new();
-    if let Some(progression) = result.progression {
-        let previous_level = visit.character().Level;
-        frames.extend(visit.apply_progression(progression, result.gained_exp)?);
-        if visit.character().Level > previous_level {
-            frames.extend(journal::skills(db.clone(), catalog.clone(), visit).await?);
-        }
-    }
-    for (item, amount) in result.grants {
-        frames.push(crate::combat::loot::loot_item_popup(
-            &visit.character().Name,
-            item,
-            amount,
-        )?);
-    }
-    if result.inventory {
-        frames.extend(inventory::initial(db.clone(), catalog.clone(), visit).await?);
-    }
-    if result.changed {
+    let mut frames = awards.frames(db.clone(), catalog.clone(), visit).await?;
+    if changed {
         frames.extend(journal::refresh(db.clone(), catalog.clone(), visit).await?);
         let territory_changes = territory::apply(db.clone(), catalog.clone(), visit, None).await?;
         if territory_changes.journal {

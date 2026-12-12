@@ -1,5 +1,7 @@
 # Roadmap
 
+Check **To Help by Gathering** for one 19 copper popup and one 198 XP popup with the same amounts in the wallet and XP ledger. Verify item-only turn-ins separately.
+
 Check the manual Learn button with a free shortcut slot and a rank upgrade. Verify that custom bindings survive relogging.
 
 Retest **To Soothe a Crying Child** from the damaged doll through repair. Check each contact for its own item notification and confirm only Sticky Grass appears at harvest.

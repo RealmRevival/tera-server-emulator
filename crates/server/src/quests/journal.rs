@@ -542,10 +542,8 @@ pub async fn dispatch(
                 .encode()?,
             ]);
         }
-        // The client attempts shortcut placement while handling the learn result.
-        // Publish the learned rank first so it is available during that lookup.
-        let mut frames = skills(db.clone(), catalog.clone(), visit).await?;
-        frames.push(
+        // A manual purchase announces the rank before refreshing skills, inventory and glyphs.
+        let mut frames = vec![
             S_SKILL_LEARN_RESULT {
                 Success: true,
                 OldSkill: u32::try_from(prev_skill_id).unwrap_or(0),
@@ -553,10 +551,10 @@ pub async fn dispatch(
                 ..Default::default()
             }
             .encode()?,
-        );
-        if cost > 0 {
-            frames.extend(crate::inventory::initial(db.clone(), catalog.clone(), visit).await?);
-        }
+        ];
+        frames.extend(skills(db.clone(), catalog.clone(), visit).await?);
+        frames.extend(crate::inventory::initial(db.clone(), catalog.clone(), visit).await?);
+        frames.push(crate::services::crest_info(db.clone(), owner).await?);
         // Condition tasks waiting for this skill complete when it is learned.
         let learned = request.Id & 0x0FFF_FFFF;
         frames.extend(

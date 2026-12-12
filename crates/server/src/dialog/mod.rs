@@ -6,7 +6,7 @@ use quest_dialog::{dialog_reward, ends_here, open_offer, open_story, turn_in};
 mod menu;
 use menu::{
     COMPLETE_BUTTON, MENU_DIALOG, OPTION_BUTTON, QuestButton, build_choices, button, can_offer,
-    quest_button, safe_title, snapshot,
+    quest_button, safe_title,
 };
 mod services;
 use services::{push_source_entries, source_dialog_text_id};
@@ -15,7 +15,7 @@ use crate::quests::effects::task_item_changes;
 
 use std::{collections::HashMap, io, sync::Arc};
 
-use tera_database::{CharacterProgression, QuestEffects, QuestItemChange, QuestStart, SavedQuest};
+use tera_database::{QuestEffects, QuestStart, SavedQuest};
 use tera_datacenter::{
     BRANCH, GATHER_DELIVER, HUNT_DELIVER, JournalQuest, QuestActorService, QuestNpc, QuestReward,
     RuntimeCatalog,
@@ -116,19 +116,6 @@ struct Dialog {
     source: ActorSource,
     choices: Vec<Choice>,
     id: u32,
-}
-
-struct ContactProgress {
-    grants: Vec<(u32, i32)>,
-    changed: bool,
-    inventory: bool,
-    gained_exp: i64,
-    progression: Option<CharacterProgression>,
-}
-
-struct QuestSnapshot {
-    rows: Vec<tera_database::SavedQuest>,
-    progression: CharacterProgression,
 }
 
 impl Dialogs {

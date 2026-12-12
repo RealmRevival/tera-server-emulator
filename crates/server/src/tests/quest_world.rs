@@ -503,6 +503,16 @@ async fn quest_dialogs_reconcile_markers_offer_visit_turn_in_and_chain_follow_up
     assert_eq!(exp.TotalExp, 900);
     assert_eq!(exp.NextLevelExp, tera_assets::exp_to_next(2).unwrap());
     assert_eq!(exp.MonsterGameId, 0);
+    assert_eq!(
+        client.receive::<S_SYSTEM_MESSAGE>().await.Message,
+        "@380\x0bMoney\x0b250"
+    );
+    for expected in [(4, 20_000_000, 250), (5, 20_000_001, 900)] {
+        let popup = client.receive::<S_SYSTEM_REWARD_MESSAGE>().await;
+        assert_eq!(popup.Rewards.len(), 1);
+        let row = &popup.Rewards[0];
+        assert_eq!((row.Type, row.ItemId, row.Amount), expected);
+    }
     let popup = client.receive::<S_SYSTEM_MESSAGE_LOOT_ITEM>().await;
     assert_eq!((popup.Item, popup.Amount), (500, 1));
     client.expect(opcode::S_INVEN_USERDATA).await;
@@ -538,13 +548,6 @@ async fn quest_dialogs_reconcile_markers_offer_visit_turn_in_and_chain_follow_up
     assert_eq!(
         (scout_chained.GameId, scout_chained.Marker),
         (scout.GameId, 11)
-    );
-    assert!(
-        client
-            .receive::<S_CHAT>()
-            .await
-            .Message
-            .contains("Completed Quest #2001")
     );
     // The giver's menu reopens with the next quest and its services, so the player picks the
     // follow-up from the list instead of being dropped into its offer.
@@ -1533,4 +1536,72 @@ async fn tutorial_contacts_give_doll_and_sewing_kit_before_sticky_grass() {
     assert_eq!(items, [(81251, 1), (81252, 1), (81255, 1)]);
     drop(client);
     server.await.unwrap();
+}
+
+#[tokio::test]
+async fn intermediate_talk_previews_and_pays_only_its_own_reward_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = empty_inventory_fixture(&dir.path().join("test.db"));
+    let before = db.lock().money(1).unwrap();
+    db.lock()
+        .accept_quest(
+            1,
+            tera_database::QuestStart {
+                id: 4016,
+                step: 1,
+                target_count: 1,
+            },
+        )
+        .unwrap();
+    std::fs::write(dir.path().join("quests.json"), r#"[{"QuestId":4016,"IsMission":true,
+        "Rewards":[{"Exp":198,"Money":19}],"Tasks":[
+        {"Id":1,"NextId":2,"Kind":1,"DialogTextId":1,"RewardGroup":1,"Objectives":[{"Targets":[{"HuntingZoneId":9,"TemplateId":93}],"RequiredCount":1}]},
+        {"Id":2,"Kind":1,"Objectives":[{"Targets":[{"HuntingZoneId":9,"TemplateId":94}],"RequiredCount":1}]}
+    ]}]"#).unwrap();
+    let rules = dir.path().join("gameplay.json");
+    std::fs::write(
+        &rules,
+        r#"{"QuestActors":[{"Name":"Guide","Template":{"HuntingZoneId":9,"TemplateId":93},
+        "Position":{"ZoneId":5,"X":16260,"Y":1253,"Z":-4410},"Radius":350}]}"#,
+    )
+    .unwrap();
+    let mut catalog = RuntimeCatalog::from_cache(dir.path()).unwrap();
+    catalog.load_gameplay_rules(&rules).unwrap();
+    let (address, server) = host_test_world(db.clone(), Arc::new(catalog), None, 1).await;
+    let mut client = TestClient::connect(address, "first", 1).await;
+    let actor = client.receive_next::<S_SPAWN_NPC>().await;
+    client
+        .send(C_NPC_CONTACT {
+            GameId: actor.GameId,
+        })
+        .await;
+    let pick = |dialog: &S_DIALOG| C_DIALOG {
+        Id: dialog.Id,
+        Index: dialog.Buttons[0].Index,
+        ..Default::default()
+    };
+    let menu = client.receive_next::<S_DIALOG>().await;
+    client.send(pick(&menu)).await;
+    let story = client.receive::<S_DIALOG>().await;
+    let reward = &story.QuestRewards[0];
+    assert_eq!((reward.Money, reward.Exp), (19, 198));
+    assert_eq!(db.lock().money(1).unwrap(), before);
+    client.send(pick(&story)).await;
+    let money = client.receive_next::<S_SYSTEM_REWARD_MESSAGE>().await;
+    let xp = client.receive::<S_SYSTEM_REWARD_MESSAGE>().await;
+    assert_eq!((money.Rewards[0].Amount, xp.Rewards[0].Amount), (19, 198));
+    client.expect(opcode::S_INVEN_USERDATA).await;
+    let bag = client.receive::<S_ITEMLIST>().await;
+    assert_eq!(bag.Money, before + 19);
+    client.receive_next::<S_DIALOG_CLOSE>().await;
+    client.send(pick(&story)).await;
+    client
+        .send(C_NPC_CONTACT {
+            GameId: actor.GameId,
+        })
+        .await;
+    client.receive::<S_DIALOG>().await;
+    drop(client);
+    server.await.unwrap();
+    assert_eq!(db.lock().money(1).unwrap(), before + 19);
 }

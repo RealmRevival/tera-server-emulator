@@ -16,12 +16,7 @@ pub(super) fn open_offer(
     let id = visit.dialogs.next_id;
     let packet = S_DIALOG {
         Buttons: vec![button("Accept", 1, COMPLETE_BUTTON)],
-        QuestRewards: vec![dialog_reward(
-            quest,
-            0,
-            visit.character().Class,
-            visit.character().Level,
-        )],
+        QuestRewards: vec![dialog_reward(quest, 0, visit.character().Class)],
         GameId: dialog.actor,
         Type: 2,
         Key1: quest_id as u32,
@@ -77,8 +72,8 @@ pub(super) async fn turn_in(
         )
         .await?,
     );
-    let snapshot = snapshot(db, visit.character().Id).await?;
-    let (mut choices, mut buttons) = build_choices(&catalog, dialog.npc, &snapshot.rows);
+    let snapshot = quests::load_journal(db, visit.character().Id).await?;
+    let (mut choices, mut buttons) = build_choices(&catalog, dialog.npc, &snapshot);
     push_source_entries(&catalog, dialog.source, &mut choices, &mut buttons);
     if buttons.is_empty() {
         return Ok(false);
@@ -127,9 +122,8 @@ pub(super) async fn open_story(
     text_id: u32,
 ) -> io::Result<Vec<Vec<u8>>> {
     let mut frames = Vec::new();
-    let snapshot = snapshot(db, visit.character().Id).await?;
+    let snapshot = quests::load_journal(db, visit.character().Id).await?;
     let row = snapshot
-        .rows
         .iter()
         .find(|row| row.id == quest_id && !row.completed);
     // The talk of the current step is still pending until the player confirms it.
@@ -166,12 +160,11 @@ pub(super) async fn open_story(
                 quest,
                 row.terminal_task.unwrap_or(row.step),
                 visit.character().Class,
-                snapshot.progression.level,
             )],
         ),
         // A manual branch task offers its options inside the conversation.
         None => {
-            let (offers, labels) = build_choices(&catalog, dialog.npc, &snapshot.rows);
+            let (offers, labels) = build_choices(&catalog, dialog.npc, &snapshot);
             let mut choices = Vec::new();
             let mut buttons = Vec::new();
             for (choice, mut entry) in offers.into_iter().zip(labels) {
@@ -189,7 +182,18 @@ pub(super) async fn open_story(
                     choices.push(confirm);
                 }
             }
-            (choices, buttons, Vec::new())
+            let rewards = catalog
+                .quest(quest_id)
+                .filter(|quest| {
+                    pending
+                        && quest.task(task_id).is_some_and(|task| {
+                            task.next_id.is_some() && quest.reward(task.reward_group).is_some()
+                        })
+                })
+                .map(|quest| dialog_reward(quest, task_id, visit.character().Class))
+                .into_iter()
+                .collect();
+            (choices, buttons, rewards)
         }
     };
     visit.dialogs.next_id = visit.dialogs.next_id.wrapping_add(1).max(1);
@@ -214,32 +218,8 @@ pub(super) async fn open_story(
     Ok(frames)
 }
 
-pub(super) fn dialog_reward(
-    quest: &JournalQuest,
-    ending: i32,
-    class: i32,
-    level: i32,
-) -> DialogRewardEntry {
-    let fallback;
-    let reward = match quest.final_reward_at(ending) {
-        Some(reward) => reward,
-        None if quest.rewards.is_empty() => {
-            fallback = QuestReward {
-                exp: 350 + i64::from(level) * 150,
-                money: 500 + i64::from(level) * 100,
-                items: Vec::new(),
-            };
-            &fallback
-        }
-        None => {
-            fallback = QuestReward {
-                exp: 0,
-                money: 0,
-                items: Vec::new(),
-            };
-            &fallback
-        }
-    };
+pub(super) fn dialog_reward(quest: &JournalQuest, ending: i32, class: i32) -> DialogRewardEntry {
+    let reward = final_reward(quest, ending);
     DialogRewardEntry {
         Items: reward
             .items
@@ -256,5 +236,19 @@ pub(super) fn dialog_reward(
         Exp: reward.exp.max(0) as u64,
         Money: reward.money.max(0) as u64,
         ..Default::default()
+    }
+}
+
+#[test]
+fn missing_compensation_does_not_create_money_or_exp() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("quests.json"),r#"[{"QuestId":4016,"IsMission":true,
+        "Tasks":[{"Id":1,"Kind":1,"Objectives":[{"Targets":[{"HuntingZoneId":9,"TemplateId":93}],"RequiredCount":1}]}]}]"#).unwrap();
+    let catalog = RuntimeCatalog::from_cache(dir.path()).unwrap();
+    let quest = catalog.quest(4016).unwrap();
+    for step in [0, 1] {
+        let reward = dialog_reward(quest, step, 0);
+        assert_eq!((reward.Money, reward.Exp), (0, 0));
+        assert!(reward.Items.is_empty());
     }
 }

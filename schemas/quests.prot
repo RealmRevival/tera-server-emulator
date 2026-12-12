@@ -281,6 +281,17 @@ packet S_DESPAWN_WORKOBJECT {
 # client shows the quest's money and XP reward popups from its own compensation data. An
 # abandon sends it cancelled with no boost. Layout from the historical writer; the GF decoder
 # is not yet confirmed.
+# Linked reward entries consumed by the native HUD. Amount is in copper or XP.
+struct SystemRewardEntry {
+    uint32 Type;
+    uint32 ItemId;
+    int64 Amount;
+}
+
+packet S_SYSTEM_REWARD_MESSAGE {
+    array<SystemRewardEntry> Rewards;
+}
+
 packet S_DELETE_QUEST {
     uint32 Id;
     uint32 DbId;
