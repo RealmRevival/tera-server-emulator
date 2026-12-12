@@ -14,24 +14,19 @@ pub async fn dispatch(
     }
     let (zone, xyz) = visit.location();
     if code == opcode::C_COMPLETE_QUEST {
+        // Like the historical server, the client only asks whether the quest is completed
+        // (a repeatable quest that is active again is not); turn-ins go through the
+        // NPC conversation.
         let request = C_COMPLETE_QUEST::decode(packet)?;
         let quest_id = i32::try_from(request.QuestId).map_err(|_| tera_protocol::invalid())?;
-        let Some(quest) = catalog.quest(quest_id) else {
-            return Ok(Vec::new());
-        };
         let rows = quests::load_journal(db.clone(), visit.character().Id).await?;
-        let Some(row) = rows.iter().find(|row| row.id == quest_id && !row.completed) else {
-            return Ok(Vec::new());
-        };
-        let contact = quest.turn_in_npc_at(row.terminal_task.unwrap_or(row.step));
-        if contact.is_some_and(|contact| {
-            !visit.dialogs.actors.iter().any(|actor| {
-                actor.npc == contact && Dialogs::source_in_range(&catalog, actor.source, zone, xyz)
-            })
-        }) {
-            return Ok(Vec::new());
-        }
-        return complete_quest(db, catalog, visit, quest_id, contact).await;
+        let completed = rows.iter().any(|row| row.id == quest_id && row.completed);
+        return Ok(vec![
+            S_COMPLETE_QUEST {
+                Completed: completed,
+            }
+            .encode()?,
+        ]);
     }
     if code == opcode::C_NPC_CONTACT && packet.len() == 12 {
         let actor_id = C_NPC_CONTACT::decode(packet)?.GameId;

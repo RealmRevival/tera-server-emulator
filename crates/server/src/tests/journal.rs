@@ -571,3 +571,48 @@ async fn party_members_see_each_others_abnormalities() {
     drop((alice, boris));
     server.await.unwrap();
 }
+
+#[tokio::test]
+async fn complete_quest_query_answers_whether_the_quest_is_completed() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("test.db");
+    let db = empty_inventory_fixture(&path);
+    for id in [7001, 7002] {
+        db.lock()
+            .accept_quest(
+                1,
+                tera_database::QuestStart {
+                    id,
+                    step: 1,
+                    target_count: 1,
+                },
+            )
+            .unwrap();
+    }
+    assert!(
+        db.lock()
+            .complete_quest_at_step(1, 7001, 1, &Default::default(), &[])
+            .unwrap()
+    );
+    std::fs::write(
+        temp.path().join("quests.json"),
+        r#"[{"QuestId":7001,"IsMission":false,"Tasks":[{"Id":1,"Kind":1}]},
+            {"QuestId":7002,"IsMission":false,"Tasks":[{"Id":1,"Kind":1}]}]"#,
+    )
+    .unwrap();
+    let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
+    let (address, server) = host_test_world(db, catalog, None, 1).await;
+    let mut client = TestClient::connect(address, "first", 1).await;
+    for (quest, completed) in [(7001, true), (7002, false), (7003, false)] {
+        client
+            .send(C_COMPLETE_QUEST {
+                QuestId: quest,
+                ..Default::default()
+            })
+            .await;
+        let reply = client.receive_next::<S_COMPLETE_QUEST>().await;
+        assert_eq!(reply.Completed, completed, "quest {quest}");
+    }
+    drop(client);
+    server.await.unwrap();
+}
