@@ -119,6 +119,7 @@ struct Dialog {
 }
 
 struct ContactProgress {
+    grants: Vec<(u32, i32)>,
     changed: bool,
     inventory: bool,
     gained_exp: i64,

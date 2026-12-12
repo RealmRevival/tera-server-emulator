@@ -1,5 +1,9 @@
 # Roadmap
 
+Check the manual Learn button with a free shortcut slot and a rank upgrade. Verify that custom bindings survive relogging.
+
+Retest **To Soothe a Crying Child** from the damaged doll through repair. Check each contact for its own item notification and confirm only Sticky Grass appears at harvest.
+
 ## Stepstone desktop verification
 
 Use the [manual regression checklist](docs/manual/Regressions/0001.md) to record desktop passes. Compare in-place collection updates and first bag appearance (#7, #20), reward popups (#18), departures and pose (#21, #30, #32), speech and combat (#24-27, #31) and the localized letter (#29). Capture the XP ledger for #28. Resolve the missing inventory request and verify rescue visuals for #33. Deplen offers a fallback while investigating. See [protocol notes](docs/PROTOCOL.md).

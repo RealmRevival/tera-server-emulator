@@ -542,8 +542,10 @@ pub async fn dispatch(
                 .encode()?,
             ]);
         }
-        let mut frames = vec![
-            // The previous rank lets the client replace it on the hotbar.
+        // The client attempts shortcut placement while handling the learn result.
+        // Publish the learned rank first so it is available during that lookup.
+        let mut frames = skills(db.clone(), catalog.clone(), visit).await?;
+        frames.push(
             S_SKILL_LEARN_RESULT {
                 Success: true,
                 OldSkill: u32::try_from(prev_skill_id).unwrap_or(0),
@@ -551,8 +553,7 @@ pub async fn dispatch(
                 ..Default::default()
             }
             .encode()?,
-        ];
-        frames.extend(skills(db.clone(), catalog.clone(), visit).await?);
+        );
         if cost > 0 {
             frames.extend(crate::inventory::initial(db.clone(), catalog.clone(), visit).await?);
         }

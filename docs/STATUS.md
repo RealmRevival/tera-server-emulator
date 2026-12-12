@@ -1,5 +1,9 @@
 # Research & Implementation Status
 
+Encrypted tests cover manual learning, rank replacement IDs, duplicate requests and exact payment. The new list-first sequence for manual learning needs a GF desktop check for actual shortcut placement.
+
+Encrypted loopback verifies separate grants for Damaged Zo-Zo, Needle and Thread and Sticky Grass. Gathering emits one loot notification and leaves both earlier stacks unchanged. An empty bag at the gathering checkpoint receives only grass. Quest starting-item recovery remains independent.
+
 Catalog format 21 includes documents and skill-specific speed modifiers. World corrections are now importer inputs in `assets/world_corrections`. Rebuild after regenerating `assets/world`. Run `cargo test --locked -p tera-server stepstone_runtime_catalog -- --ignored` with a local GF catalog to check the letter, Lancer modifier, pose, speech, ally targets and boss triggers.
 
 Desktop checks pending for Sticky Grass markers and bag tint (#7, #20), turn-in popups (#18), Anya and Zo-Zo during departure (#21), Shadetree speech (#24), Emun and Valkyon allies (#25, #31), Shield Barrage speed and expiry (#26), Predator phase (#27), Emun's letter (#29), Bertell (#30) and Deplen (#32). For #33 test inventory first, then Deplen's **Use Flare Gun** fallback. Check both the next dialogue and rescue visuals.

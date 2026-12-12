@@ -1,5 +1,9 @@
 # Session Handoff
 
+Manual Learn now sends the skill list before the result. Verify Shield Barrage I in a free slot and an upgrade in its existing slot. Previously learned skills are left alone.
+
+To Soothe a Crying Child now awards and announces Damaged Zo-Zo and Needle and Thread at their respective contacts. Only Sticky Grass drops at harvest. The server ignores obsolete task restoration data in existing format 21 catalogs. Verify a fresh playthrough from the doll interaction.
+
 Catalog format 21 includes documents and skill-specific speed modifiers. World corrections are now importer inputs in `assets/world_corrections`. Rebuild after regenerating `assets/world`. Run `cargo test --locked -p tera-server stepstone_runtime_catalog -- --ignored` with a local GF catalog to check the letter, Lancer modifier, pose, speech, ally targets and boss triggers.
 
 Desktop checks pending for Sticky Grass markers and bag tint (#7, #20), turn-in popups (#18), Anya and Zo-Zo during departure (#21), Shadetree speech (#24), Emun and Valkyon allies (#25, #31), Shield Barrage speed and expiry (#26), Predator phase (#27), Emun's letter (#29), Bertell (#30) and Deplen (#32). For #33 test inventory first, then Deplen's **Use Flare Gun** fallback. Check both the next dialogue and rescue visuals.

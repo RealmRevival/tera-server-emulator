@@ -545,7 +545,6 @@ struct Task {
     objectives: Vec<Objective>,
     consumed_items: Vec<QuestItemAmount>,
     granted_items: Vec<QuestItemAmount>,
-    restored_items: Vec<QuestItemAmount>,
     complete_abnormality_id: u32,
 }
 
@@ -717,7 +716,6 @@ fn quests(
             for (field, items) in [
                 ("ConsumedItems", task.consumed_items),
                 ("GrantedItems", task.granted_items),
-                ("RestoredItems", task.restored_items),
             ] {
                 for item in items {
                     reference(

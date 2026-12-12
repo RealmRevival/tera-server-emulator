@@ -1047,7 +1047,8 @@ async fn quest_collections_keep_remaining_nodes_after_gathering() {
     std::fs::write(
         temp.path().join("quests.json"),
         r#"[{"QuestId":4014,"IsMission":false,"Tasks":[
-            {"Id":1,"Kind":5,"NextId":2,"Objectives":[{"CollectionId":43,"RequiredCount":1,"ItemId":81251}],"GrantedItems":[{"ItemId":81251,"Amount":1}]},
+            {"Id":1,"Kind":5,"NextId":2,"Objectives":[{"CollectionId":43,"RequiredCount":1,"ItemId":81251}],"GrantedItems":[{"ItemId":81251,"Amount":1}],
+             "RestoredItems":[{"ItemId":81252,"Amount":1},{"ItemId":81255,"Amount":1}]},
             {"Id":2,"Kind":1,"Objectives":[{"Targets":[{"HuntingZoneId":9,"TemplateId":93}],"RequiredCount":1}]}
         ]}]"#,
     )
@@ -1123,6 +1124,7 @@ async fn quest_collections_keep_remaining_nodes_after_gathering() {
     assert_eq!((update.Id, update.DbId), (4014, 4014));
     client.expect(opcode::S_INVEN_USERDATA).await;
     let bag = client.receive::<S_ITEMLIST>().await;
+    assert_eq!(bag.Items.len(), 1);
     assert_eq!((bag.Items[0].Id, bag.Items[0].Amount), (81251, 1));
     assert!(!bag.Items[0].Damaged);
     client.expect(opcode::S_ITEMLIST).await;
@@ -1449,6 +1451,86 @@ async fn emun_document_opens_owned_letter_again_without_double_credit() {
             .iter()
             .any(|r| r.id == 59909 && r.step == 3)
     );
+    drop(client);
+    server.await.unwrap();
+}
+
+#[tokio::test]
+async fn tutorial_contacts_give_doll_and_sewing_kit_before_sticky_grass() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = empty_inventory_fixture(&dir.path().join("test.db"));
+    db.lock()
+        .accept_quest(
+            1,
+            tera_database::QuestStart {
+                id: 59902,
+                step: 4,
+                target_count: 1,
+            },
+        )
+        .unwrap();
+    std::fs::write(dir.path().join("quests.json"),r#"[{"QuestId":59902,"IsMission":true,"Tasks":[
+        {"Id":4,"NextId":5,"Kind":1,"Objectives":[{"Targets":[{"HuntingZoneId":599,"TemplateId":201}],"RequiredCount":1}],"GrantedItems":[{"ItemId":81255,"Amount":1}]},
+        {"Id":5,"NextId":6,"Kind":1,"Objectives":[{"Targets":[{"HuntingZoneId":599,"TemplateId":119}],"RequiredCount":1}],"GrantedItems":[{"ItemId":81252,"Amount":1}]},
+        {"Id":6,"NextId":7,"Kind":5,"Objectives":[{"CollectionId":402,"RequiredCount":1,"ItemId":81251}],"GrantedItems":[{"ItemId":81251,"Amount":1}],
+         "RestoredItems":[{"ItemId":81252,"Amount":1},{"ItemId":81255,"Amount":1}]},
+        {"Id":7,"Kind":6,"Objectives":[{"ItemId":81252,"RequiredCount":1}]}
+    ]}]"#).unwrap();
+    std::fs::write(
+        dir.path().join("quest_collections.json"),
+        r#"[{"TemplateId":402,"Locations":[{"ZoneId":5,"X":16270,"Y":1253,"Z":-4410}]}]"#,
+    )
+    .unwrap();
+    let rules = dir.path().join("gameplay.json");
+    std::fs::write(&rules,r#"{"QuestActors":[
+        {"Name":"Zo-Zo","Template":{"HuntingZoneId":599,"TemplateId":201},"Position":{"ZoneId":5,"X":16260,"Y":1253,"Z":-4410},"Radius":350},
+        {"Name":"Helper","Template":{"HuntingZoneId":599,"TemplateId":119},"Position":{"ZoneId":5,"X":16280,"Y":1253,"Z":-4410},"Radius":350}
+    ]}"#).unwrap();
+    let mut catalog = RuntimeCatalog::from_cache(dir.path()).unwrap();
+    catalog.load_gameplay_rules(&rules).unwrap();
+    let (address, server) = host_test_world(db.clone(), Arc::new(catalog), None, 1).await;
+    let mut client = TestClient::connect(address, "first", 1).await;
+    let grass = client.receive_next::<S_SPAWN_COLLECTION>().await;
+    let actors = [
+        client.receive_next::<S_SPAWN_NPC>().await,
+        client.receive_next::<S_SPAWN_NPC>().await,
+    ];
+    for (npc, item, slots) in [(201, 81255, 1), (119, 81252, 2)] {
+        let actor = actors.iter().find(|a| a.TemplateId == npc).unwrap();
+        client
+            .send(C_NPC_CONTACT {
+                GameId: actor.GameId,
+            })
+            .await;
+        let popup = client.receive_next::<S_SYSTEM_MESSAGE_LOOT_ITEM>().await;
+        assert_eq!((popup.Item, popup.Amount), (item, 1));
+        let bag = client.receive_next::<S_ITEMLIST>().await;
+        assert_eq!(bag.Items.len(), slots);
+        assert!(
+            bag.Items
+                .iter()
+                .any(|entry| entry.Id == item && entry.Amount == 1)
+        );
+        client.receive_next::<S_DIALOG>().await;
+    }
+    client
+        .send(C_COLLECTION_PICKSTART {
+            GameId: grass.GameId,
+        })
+        .await;
+    let popup = client.receive_next::<S_SYSTEM_MESSAGE_LOOT_ITEM>().await;
+    assert_eq!((popup.Item, popup.Amount), (81251, 1));
+    let info = client.receive::<S_QUEST_INFO>().await;
+    assert_eq!(info.Quests[0].Step, 7);
+    let mut items = db
+        .lock()
+        .items(1, Container::Inventory)
+        .unwrap()
+        .into_iter()
+        .map(|item| (item.template, item.amount))
+        .collect::<Vec<_>>();
+    items.sort_unstable();
+    assert_eq!(items, [(81251, 1), (81252, 1), (81255, 1)]);
     drop(client);
     server.await.unwrap();
 }

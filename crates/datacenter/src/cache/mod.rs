@@ -443,8 +443,6 @@ pub struct JournalTask {
     #[serde(default, deserialize_with = "null_to_default")]
     pub granted_items: Vec<QuestItemAmount>,
     #[serde(default, deserialize_with = "null_to_default")]
-    pub restored_items: Vec<QuestItemAmount>,
-    #[serde(default, deserialize_with = "null_to_default")]
     pub reward_group: i32,
     #[serde(default, deserialize_with = "null_to_default")]
     pub dialog_text_id: u32,

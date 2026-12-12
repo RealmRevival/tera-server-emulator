@@ -205,7 +205,6 @@ struct Task {
     reward_group: i32,
     consumed_items: Vec<QuestItemAmount>,
     granted_items: Vec<QuestItemAmount>,
-    restored_items: Vec<QuestItemAmount>,
     complete_abnormality_id: u32,
     #[serde(skip_serializing_if = "is_zero")]
     item_use_duration_ms: u32,
@@ -641,7 +640,6 @@ impl<'a> Reader<'a> {
             } else {
                 Vec::new()
             },
-            restored_items: Vec::new(),
             item_use_duration_ms: 0,
             item_use_social: 0,
             complete_abnormality_id: body.number_at("완료시이상상태적용")?.max(0) as u32,
@@ -1199,19 +1197,18 @@ fn apply_sticky_grass_actions(tasks: &mut [Task], recipe: &QuestItemRecipe) {
                 && matches!(task.objectives.as_slice(), [goal] if goal.item_id == item)
         })
     };
-    let (Some(gather), Some(usage), Some(delivery)) =
-        (gather, step(7, 81252, 8), step(8, 81253, 9))
+    let (Some(_), Some(usage), Some(delivery)) = (gather, step(7, 81252, 8), step(8, 81253, 9))
     else {
         return;
     };
     let amount = |item_id| QuestItemAmount { item_id, amount: 1 };
+    // The two contacts supply the doll and sewing kit. Gathering only gives the grass.
     for task in tasks
         .iter_mut()
         .filter(|task| task.kind == Kind::VisitNpc && matches!(task.id, 4 | 5))
     {
         task.granted_items = vec![amount(if task.id == 4 { 81255 } else { 81252 })];
     }
-    tasks[gather].restored_items = vec![amount(81252), amount(81255)];
     tasks[usage].kind = Kind::UseItem;
     tasks[usage].consumed_items = recipe.ingredients.clone();
     tasks[usage].item_use_duration_ms = recipe.duration_ms;

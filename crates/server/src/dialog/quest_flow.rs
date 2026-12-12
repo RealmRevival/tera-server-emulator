@@ -430,6 +430,7 @@ pub(super) async fn credit_contact_objectives(
         let rows = db.quest_journal(owner).map_err(io::Error::other)?;
         let mut changed = false;
         let mut inventory = false;
+        let mut grants = Vec::new();
         let mut gained_exp = 0i64;
         let mut progression = None;
         for row in rows
@@ -533,7 +534,15 @@ pub(super) async fn credit_contact_objectives(
             if let Some(saved) = saved.map_err(io::Error::other)? {
                 changed = true;
                 let advanced = saved.step != task.id;
-                inventory |= advanced && !transition.effects.items.is_empty();
+                if advanced && !transition.effects.items.is_empty() {
+                    inventory = true;
+                    grants.extend(
+                        task.granted_items
+                            .iter()
+                            .filter(|item| item.item_id != 0 && item.amount > 0)
+                            .map(|item| (item.item_id, item.amount)),
+                    );
+                }
                 if advanced && let Some(reward) = step_reward {
                     gained_exp = gained_exp.saturating_add(reward.exp.max(0));
                     if reward.exp > 0 || reward.money > 0 {
@@ -553,6 +562,7 @@ pub(super) async fn credit_contact_objectives(
             }
         }
         Ok(ContactProgress {
+            grants,
             changed,
             inventory,
             gained_exp,
@@ -567,6 +577,13 @@ pub(super) async fn credit_contact_objectives(
         if visit.character().Level > previous_level {
             frames.extend(journal::skills(db.clone(), catalog.clone(), visit).await?);
         }
+    }
+    for (item, amount) in result.grants {
+        frames.push(crate::combat::loot::loot_item_popup(
+            &visit.character().Name,
+            item,
+            amount,
+        )?);
     }
     if result.inventory {
         frames.extend(inventory::initial(db.clone(), catalog.clone(), visit).await?);

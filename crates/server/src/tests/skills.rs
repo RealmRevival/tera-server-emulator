@@ -289,7 +289,7 @@ async fn skill_learning_mounts_and_timed_abnormalities_work_over_encrypted_trans
     let (address, server) = host_test_world(db, catalog, None, 1).await;
     let mut client = TestClient::connect(address, "first", 1).await;
 
-    // Learn a new skill and verify S_SKILL_LEARN_RESULT + updated S_SKILL_LIST.
+    // The active skill is listed before the hotbar notification.
     client
         .send(C_SKILL_LEARN_REQUEST {
             Id: 220100,
@@ -297,10 +297,10 @@ async fn skill_learning_mounts_and_timed_abnormalities_work_over_encrypted_trans
             ..Default::default()
         })
         .await;
-    let learned = client.receive::<S_SKILL_LEARN_RESULT>().await;
-    assert!(learned.Success && learned.NewSkill == 220100);
     let skill_list = client.receive::<S_SKILL_LIST>().await;
     assert!(skill_list.Skills.iter().any(|s| s.Id == 220100));
+    let learned = client.receive::<S_SKILL_LEARN_RESULT>().await;
+    assert!(learned.Success && learned.NewSkill == 220100);
     client.expect(opcode::S_CLEAR_QUEST_INFO).await;
     client
         .expect(opcode::S_CLEAR_WORLD_QUEST_VILLAGER_INFO)
@@ -883,7 +883,8 @@ async fn manual_skills_require_learning_and_deduct_cost() {
         r#"{
             "0": [
                 {"RequiredLevel": 1, "SkillId": 10100, "IsActive": true, "Race": -1, "Gender": -1, "AutoLearn": true, "Cost": 0, "PrevSkillId": 0},
-                {"RequiredLevel": 2, "SkillId": 20100, "IsActive": true, "Race": -1, "Gender": -1, "AutoLearn": false, "Cost": 35, "PrevSkillId": 0}
+                {"RequiredLevel": 2, "SkillId": 20100, "IsActive": true, "Race": -1, "Gender": -1, "AutoLearn": false, "Cost": 35, "PrevSkillId": 0},
+                {"RequiredLevel": 3, "SkillId": 20200, "IsActive": true, "Race": -1, "Gender": -1, "AutoLearn": false, "Cost": 10, "PrevSkillId": 20100}
             ]
         }"#,
     )
@@ -904,7 +905,12 @@ async fn manual_skills_require_learning_and_deduct_cost() {
         .write(frame(opcode::C_SKILL_LEARN_LIST, &[]).unwrap())
         .await;
     let list = client.receive::<S_SKILL_LEARN_LIST>().await;
-    assert_eq!(list.Skills.len(), 1);
+    assert_eq!(list.Skills.len(), 2);
+    assert!(
+        list.Skills
+            .iter()
+            .any(|entry| entry.Id == 20200 && !entry.Available)
+    );
     assert_eq!(
         (
             list.Skills[0].Id,
@@ -946,16 +952,48 @@ async fn manual_skills_require_learning_and_deduct_cost() {
             ..Default::default()
         })
         .await;
-    let result = client.receive::<S_SKILL_LEARN_RESULT>().await;
-    assert_eq!((result.Success, result.NewSkill), (true, 20100));
     let skill_list = client.receive::<S_SKILL_LIST>().await;
     assert!(skill_list.Skills.iter().any(|s| s.Id == 20100));
+    let result = client.receive::<S_SKILL_LEARN_RESULT>().await;
+    assert!(result.Success && !result.Forced);
+    assert_eq!((result.OldSkill, result.NewSkill), (0, 20100));
     client.expect(opcode::S_INVEN_USERDATA).await;
     assert_eq!(client.receive::<S_ITEMLIST>().await.Money, 65);
     client.expect(opcode::S_ITEMLIST).await;
     client.expect(opcode::S_USER_ITEMLEVEL_INFO).await;
     assert_eq!(Store::open(&path).unwrap().money(1).unwrap(), 65);
 
+    // A replay must not insert a second shortcut or charge twice.
+    client
+        .send(C_SKILL_LEARN_REQUEST {
+            Id: 20100,
+            Active: true,
+            ..Default::default()
+        })
+        .await;
+    assert!(!client.receive::<S_SKILL_LEARN_RESULT>().await.Success);
+    assert_eq!(Store::open(&path).unwrap().money(1).unwrap(), 65);
+    client
+        .send(C_CHAT {
+            Message: "!level 3".into(),
+            Channel: 0,
+        })
+        .await;
+    client.receive_next::<S_CHAT>().await;
+    client
+        .send(C_SKILL_LEARN_REQUEST {
+            Id: 20200,
+            Active: true,
+            ..Default::default()
+        })
+        .await;
+    let list = client.receive::<S_SKILL_LIST>().await;
+    assert!(list.Skills.iter().any(|s| s.Id == 20200 && s.Active));
+    assert!(!list.Skills.iter().any(|s| s.Id == 20100));
+    let upgraded = client.receive::<S_SKILL_LEARN_RESULT>().await;
+    assert!(upgraded.Success && !upgraded.Forced);
+    assert_eq!((upgraded.OldSkill, upgraded.NewSkill), (20100, 20200));
+    assert_eq!(Store::open(&path).unwrap().money(1).unwrap(), 55);
     drop(client);
     server.await.unwrap();
 }
