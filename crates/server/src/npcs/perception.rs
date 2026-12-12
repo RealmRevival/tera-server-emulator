@@ -89,7 +89,7 @@ impl SpawnedNpc {
                     if alert_radius > 0.0 {
                         self.turn(online, heading);
                     }
-                    self.broadcast_status(online, NpcStatus::Combat, spot.game_id());
+                    self.set_state(online, NpcStatus::Combat, spot.game_id());
                     if let Ok(frame) = (S_NPC_TARGET_USER {
                         Target: self.game_id,
                         Status: 1,
@@ -106,7 +106,7 @@ impl SpawnedNpc {
                         let entered = self.alert_target != Some(spot.id);
                         self.alert_target = Some(spot.id);
                         self.turn(online, heading);
-                        self.broadcast_status(online, NpcStatus::Caution, spot.game_id());
+                        self.set_state(online, NpcStatus::Caution, spot.game_id());
                         // The historical caution state announces itself with AI event 4,
                         // which the client draws as the `!` over the NPC.
                         if entered
@@ -123,7 +123,7 @@ impl SpawnedNpc {
                 _ => {
                     if self.alert_target.take().is_some() {
                         self.turn(online, self.spawn_heading);
-                        self.broadcast_status(online, NpcStatus::Peace, 0);
+                        self.set_state(online, NpcStatus::Peace, 0);
                     }
                 }
             }

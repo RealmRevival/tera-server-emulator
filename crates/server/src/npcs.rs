@@ -49,6 +49,7 @@ use crate::{
 };
 
 pub const GOLD_ITEM_ID: u32 = 20_000_000;
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum NpcStatus {
     Peace = 0,
     Caution = 1,
@@ -133,6 +134,8 @@ pub struct SpawnedNpc {
     pub alert_target: Option<i32>,
     /// Walking back to the spawn point after losing the target (FSM return state).
     returning: bool,
+    /// The state the client last saw (`S_NPC_STATUS`).
+    state: NpcStatus,
     /// The NPC ignores perception until this time after it becomes visible, so the client can
     /// finish loading its model before movement and combat packets arrive.
     engage_after: Option<Instant>,
@@ -188,9 +191,26 @@ impl SpawnedNpc {
         broadcast_npc_viewers(online, self.space, self.game_id, None, frame);
     }
 
-    fn broadcast_status(&self, online: &Online, status: NpcStatus, target: u64) {
+    /// Moves the NPC to `status` and tells its viewers. Like the historical
+    /// `Npc::SetNpcState`, an unchanged state sends nothing.
+    fn set_state(&mut self, online: &Online, status: NpcStatus, target: u64) {
+        if self.state == status {
+            return;
+        }
+        self.state = status;
         if let Ok(frame) = status.encode(self.game_id, i32::from(self.hp_level()), target) {
             self.broadcast(online, &frame);
+        }
+    }
+
+    /// Leaves combat once nothing is left to fight: back home through the return state, or
+    /// straight to peace when already there.
+    fn leave_combat(&mut self, online: &Online) {
+        if dist_sq_3d(self.xyz, self.spawn_xyz) > 4.0 {
+            self.returning = true;
+            self.set_state(online, NpcStatus::Return, 0);
+        } else {
+            self.set_state(online, NpcStatus::Peace, 0);
         }
     }
 

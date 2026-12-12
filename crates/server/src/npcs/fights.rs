@@ -18,6 +18,9 @@ pub(super) struct NpcSnapshot {
     pub(super) space: WorldSpace,
     pub(super) xyz: [f32; 3],
     pub(super) hostile: bool,
+    /// Walking home after a fight: like the historical return state, out of reach of new
+    /// fights until it arrives.
+    pub(super) returning: bool,
 }
 
 /// An NPC attack impact that reached another NPC, applied after the NPC pass.
@@ -44,12 +47,22 @@ impl SpawnedNpc {
             && !self.attack_skills.is_empty()
     }
 
-    /// The nearest living hostile NPC inside the ally's view radius.
+    /// The squared distance from its spawn an NPC may stray while fighting.
+    pub(super) fn leash_sq(&self) -> f32 {
+        self.template.behavior.leash_range.max(300.0).powi(2)
+    }
+
+    /// The nearest living hostile NPC inside the ally's view radius. Like the historical
+    /// combat state, which drops an aggro target beyond its return distance, the ally only
+    /// takes targets inside its leash around its spawn; otherwise it would chase past the
+    /// leash, walk home, see the same monster and start over.
     pub(super) fn find_npc_target(&self, index: &NpcIndex) -> Option<u64> {
         let radius = self.template.behavior.aggro_radius;
+        let leash_sq = self.leash_sq();
         index
             .iter()
-            .filter(|(_, other)| other.space == self.space && other.hostile)
+            .filter(|(_, other)| other.space == self.space && other.hostile && !other.returning)
+            .filter(|(_, other)| super::dist_sq_3d(self.spawn_xyz, other.xyz) <= leash_sq)
             .map(|(&id, other)| (id, dist_sq_2d(self.xyz, other.xyz)))
             .filter(|&(_, d2)| d2 <= radius * radius)
             .min_by(|a, b| a.1.total_cmp(&b.1))
@@ -70,6 +83,7 @@ impl NpcRegistry {
                         space: npc.space,
                         xyz: npc.xyz,
                         hostile: !npc.template.is_villager && npc.can_be_attacked(),
+                        returning: npc.returning,
                     },
                 )
             })
@@ -171,9 +185,10 @@ impl NpcRegistry {
         if attacker_ally != target.template.is_villager
             && target.aggro_target.is_none()
             && target.npc_target.is_none()
+            && !target.returning
         {
             target.npc_target = Some(hit.attacker);
-            target.returning = false;
+            target.set_state(online, super::NpcStatus::Combat, hit.attacker);
         }
         if target.hp > 0 {
             if applied > 0 {
@@ -193,7 +208,7 @@ impl NpcRegistry {
             });
         }
         target.die(now);
-        target.broadcast_status(online, NpcStatus::Dead, 0);
+        target.set_state(online, NpcStatus::Dead, 0);
         if let Ok(frame) = (S_DESPAWN_NPC {
             GameId: hit.target,
             X: target.xyz[0],

@@ -108,7 +108,7 @@ impl SpawnedNpc {
         self.send_move(online, from, self.spawn_xyz, speed, move_type);
         if arrived {
             self.returning = false;
-            self.broadcast_status(online, NpcStatus::Peace, 0);
+            self.set_state(online, NpcStatus::Peace, 0);
         }
     }
 

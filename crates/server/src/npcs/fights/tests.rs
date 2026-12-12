@@ -6,7 +6,10 @@ use std::{
 };
 
 use tera_datacenter::{QuestNpc, RuntimeCatalog};
-use tera_protocol::packets::S_SPAWN_USER;
+use tera_protocol::{
+    packets::{S_NPC_STATUS, S_SPAWN_USER},
+    wire::Packet,
+};
 use tokio::sync::mpsc;
 
 use super::super::{NpcRegistry, WorldSpace};
@@ -88,7 +91,7 @@ fn a_guard_attacks_a_nearby_monster_which_fights_back_without_killing_it() {
     registry.attach_catalog(catalog.clone());
     registry.ensure_space(space, &catalog);
     let (guard, raider) = (find(&registry, GUARD), find(&registry, RAIDER));
-    let (mailbox, _inbox) = mpsc::channel(4096);
+    let (mailbox, mut inbox) = mpsc::channel(4096);
     let (work_mailbox, _work_inbox) = mpsc::channel(64);
     let players = Players::default();
     players.lock().players.insert(
@@ -146,6 +149,18 @@ fn a_guard_attacks_a_nearby_monster_which_fights_back_without_killing_it() {
         );
         std::thread::sleep(Duration::from_millis(10));
     }
+
+    // Like the historical `SetNpcState`, each NPC enters combat once and stays there while
+    // it fights: no peace in between, which the client drew as idle between attacks.
+    let mut states: std::collections::HashMap<u64, Vec<i32>> = Default::default();
+    while let Ok(frame) = inbox.try_recv() {
+        if u16::from_le_bytes([frame[2], frame[3]]) == S_NPC_STATUS::OPCODE {
+            let status = S_NPC_STATUS::decode(&frame).unwrap();
+            states.entry(status.GameId).or_default().push(status.Status);
+        }
+    }
+    assert_eq!(states.get(&guard).map(Vec::as_slice), Some(&[2][..]));
+    assert_eq!(states.get(&raider).map(Vec::as_slice), Some(&[2][..]));
 
     // A guard never falls: its HP stops at 1.
     let hit = super::PendingNpcHit {
@@ -215,4 +230,26 @@ fn stepstone_runtime_catalog() {
             "no hostile in range of {zone}:{id}"
         );
     }
+}
+
+#[test]
+fn a_guard_ignores_monsters_beyond_its_leash_and_returning_ones() {
+    let catalog = Arc::new(guard_catalog());
+    let space = WorldSpace::Shared(ZONE);
+    let mut registry = NpcRegistry::default();
+    registry.attach_catalog(catalog.clone());
+    registry.ensure_space(space, &catalog);
+    let (guard, raider) = (find(&registry, GUARD), find(&registry, RAIDER));
+    let mut index = registry.snapshot(|_| true);
+    assert_eq!(registry.npcs[&guard].find_npc_target(&index), Some(raider));
+    // Returning home, the raider is out of reach of new fights.
+    index.get_mut(&raider).unwrap().returning = true;
+    assert_eq!(registry.npcs[&guard].find_npc_target(&index), None);
+    // In view of the guard but beyond the leash around its spawn: chasing it would only
+    // drag the guard past its leash and back again.
+    index.get_mut(&raider).unwrap().returning = false;
+    let guard_npc = registry.npcs.get_mut(&guard).unwrap();
+    guard_npc.xyz = [2_200.0, 0.0, 0.0];
+    index.get_mut(&raider).unwrap().xyz = [2_350.0, 0.0, 0.0];
+    assert_eq!(registry.npcs[&guard].find_npc_target(&index), None);
 }

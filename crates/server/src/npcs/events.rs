@@ -484,7 +484,7 @@ impl NpcRegistry {
         {
             npc.broadcast(online, &frame);
         }
-        npc.broadcast_status(online, NpcStatus::Dead, 0);
+        npc.set_state(online, NpcStatus::Dead, 0);
         if let Ok(frame) = (S_DESPAWN_NPC {
             GameId: npc_id,
             X: npc.xyz[0],

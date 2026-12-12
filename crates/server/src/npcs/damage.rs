@@ -34,6 +34,8 @@ impl NpcRegistry {
         } else if engages {
             npc.aggro_target = Some(attacker_char_id);
             npc.returning = false;
+            // The hit reply carries the combat status itself.
+            npc.state = super::NpcStatus::Combat;
         }
         let aggro_target_game_id = npc.aggro_target.map_or(0, game_id);
         let result = DamageResult {

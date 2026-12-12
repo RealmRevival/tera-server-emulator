@@ -94,6 +94,7 @@ impl NpcRegistry {
                 wander_rng: crate::damage::SplitMix(id),
                 alert_target: None,
                 returning: false,
+                state: super::NpcStatus::Peace,
                 engage_after: None,
                 aggro_target: None,
                 active_attack: None,

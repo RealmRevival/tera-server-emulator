@@ -132,6 +132,8 @@ impl NpcRegistry {
                     npc.hp_events_fired.clear();
                     npc.npc_target = None;
                     npc.last_player_attacker = None;
+                    npc.returning = false;
+                    npc.state = NpcStatus::Peace;
                     if let Ok(frame) = npc.spawn_packet().encode() {
                         for player in online.players.values() {
                             if npc.space.contains_player(player.id, player.zone)
@@ -172,6 +174,16 @@ impl NpcRegistry {
                 npc.step_home(&online);
                 continue;
             }
+            if npc.npc_target.is_none()
+                && npc.aggro_target.is_none()
+                && !npc.returning
+                && npc.active_attack.is_none()
+                && npc.is_ally_fighter()
+                && let Some(other) = npc.find_npc_target(&npc_index)
+            {
+                npc.npc_target = Some(other);
+                npc.set_state(&online, NpcStatus::Combat, other);
+            }
             if npc.alert_target.is_none()
                 && npc.aggro_target.is_none()
                 && npc.npc_target.is_none()
@@ -182,13 +194,6 @@ impl NpcRegistry {
             }
 
             npc.perceive(&online, &by_zone, now);
-            if npc.npc_target.is_none()
-                && !npc.returning
-                && npc.active_attack.is_none()
-                && npc.is_ally_fighter()
-            {
-                npc.npc_target = npc.find_npc_target(&npc_index);
-            }
 
             if npc.advance_attack(
                 &mut online,
@@ -201,26 +206,28 @@ impl NpcRegistry {
                 continue;
             }
 
-            let leash_sq = npc.template.behavior.leash_range.max(300.0).powi(2);
+            let leash_sq = npc.leash_sq();
             let Some(target_id) = npc.aggro_target else {
                 // No player to fight: an NPC opponent, if any.
                 let Some(other) = npc.npc_target else {
                     npc.combat_ai.reset();
+                    // The opponent died or was dropped: leave combat instead of idling in it.
+                    if npc.state == NpcStatus::Combat && npc.active_attack.is_none() {
+                        npc.next_attack_at = None;
+                        npc.leave_combat(&online);
+                    }
                     continue;
                 };
                 let within_leash = dist_sq_3d(npc.spawn_xyz, npc.xyz) <= leash_sq;
                 let Some(target_xyz) = npc_index
                     .get(&other)
-                    .filter(|target| target.space == npc.space && within_leash)
+                    .filter(|target| target.space == npc.space && !target.returning && within_leash)
                     .map(|target| target.xyz)
                 else {
                     npc.npc_target = None;
                     npc.next_attack_at = None;
                     npc.combat_ai.reset();
-                    if dist_sq_3d(npc.xyz, npc.spawn_xyz) > 4.0 {
-                        npc.returning = true;
-                        npc.broadcast_status(&online, NpcStatus::Return, 0);
-                    }
+                    npc.leave_combat(&online);
                     continue;
                 };
                 npc.engage(
@@ -261,10 +268,7 @@ impl NpcRegistry {
                 {
                     let _ = old.mailbox.try_send(frame);
                 }
-                if dist_sq_3d(npc.xyz, npc.spawn_xyz) > 4.0 {
-                    npc.returning = true;
-                    npc.broadcast_status(&online, NpcStatus::Return, 0);
-                }
+                npc.leave_combat(&online);
                 continue;
             };
 
