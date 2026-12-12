@@ -86,6 +86,13 @@ pub fn server_options() -> Vec<OptionSpec> {
             "data/packets.jsonl",
         ),
         OptionSpec::text(
+            "TERA_XP_TRACE_PATH",
+            "diagnostic",
+            "XP ledger file",
+            "Records kill, quest and GM experience awards in TSV. Replaces the file at server startup.",
+            "data/xp.tsv",
+        ),
+        OptionSpec::text(
             "TERA_TIMING_TRACE_PATH",
             "diagnostic",
             "Timing trace file",
@@ -117,7 +124,7 @@ pub fn server_options() -> Vec<OptionSpec> {
             "TERA_WORLD_CONTENT_PATH",
             "data",
             "World content overlay",
-            "Replaces config/world_content.json and data/world_content.local.json.",
+            "Replaces the embedded world tables and any local world import.",
             "data/world_content.local.json",
         ),
         OptionSpec::text(

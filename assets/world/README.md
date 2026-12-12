@@ -1,6 +1,6 @@
 # World content tables
 
-Normalized tables of the server-side world rules the GF client DataCenter does not ship: NPC combat AI, perception and aggro, monster loot, wandering, quest-driven NPC visibility, extra placements, work-object headings and effects, and quest tasks restored from the historical datasheets. The build script of `tera-datacenter` compiles every `*.tsv` here into the server; `config/world_content.json` applies hand-checked corrections first.
+Normalized tables of the server-side world rules the GF client DataCenter does not ship: NPC combat AI, perception and aggro, monster loot, wandering, quest-driven NPC visibility, extra placements, work-object headings and effects, and quest tasks restored from the historical datasheets. The build script of `tera-datacenter` compiles every `*.tsv` here into the server. The importer applies the [curated corrections](../world_corrections) during regeneration.
 
 | Table | Contents |
 | --- | --- |
@@ -35,4 +35,4 @@ cargo run -p tera-datacenter --release -- import-world-content --input <Datashee
 cargo run -p tera-datacenter --release -- world-tables --input data/world_content.generated.json --output assets/world --check
 ```
 
-Writing replaces every `*.tsv` here. Put corrections in `config/world_content.json`, never in these tables, so a regeneration reproduces them. A `data/world_content.local.json` file, when present, replaces these tables at startup for experiments.
+Writing replaces every `*.tsv` here. Put corrections in `assets/world_corrections`, never in these tables, so a regeneration reproduces them. A `data/world_content.local.json` file, when present, replaces these tables at startup for experiments.

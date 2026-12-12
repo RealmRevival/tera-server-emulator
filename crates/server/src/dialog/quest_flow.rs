@@ -234,6 +234,14 @@ pub(super) async fn complete_quest(
         }
         .encode()?,
     ];
+    crate::progression::record(
+        visit.character().Id,
+        "turn-in",
+        0,
+        quest_id.into(),
+        gained_exp,
+        progression,
+    );
     frames.extend(visit.apply_progression(progression, gained_exp)?);
     for change in reward_item_changes(&reward, class) {
         if change.amount > 0 {
@@ -319,6 +327,14 @@ pub(crate) async fn force_complete_quest(
         return Ok(None);
     };
     let previous_level = visit.character().Level;
+    crate::progression::record(
+        visit.character().Id,
+        "gm-quest",
+        0,
+        quest_id.into(),
+        gained_exp,
+        progression,
+    );
     let mut frames = visit.apply_progression(progression, gained_exp)?;
     if visit.character().Level > previous_level {
         frames.extend(journal::skills(db.clone(), catalog.clone(), visit).await?);
@@ -522,6 +538,16 @@ pub(super) async fn credit_contact_objectives(
                     gained_exp = gained_exp.saturating_add(reward.exp.max(0));
                     if reward.exp > 0 || reward.money > 0 {
                         progression = db.progression(owner).map_err(io::Error::other)?;
+                        if let Some(state) = progression {
+                            crate::progression::record(
+                                owner,
+                                "step",
+                                0,
+                                row.id.into(),
+                                reward.exp,
+                                state,
+                            );
+                        }
                     }
                 }
             }

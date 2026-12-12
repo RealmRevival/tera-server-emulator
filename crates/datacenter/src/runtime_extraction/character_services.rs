@@ -391,6 +391,8 @@ struct Abnormality {
     combat_speed_bonus: i32,
     #[serde(skip_serializing_if = "crate::combat::is_zero")]
     attack_speed_bonus: i32,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    by_skill_category: Vec<i32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     stack_trigger: Option<crate::AbnormalityStackTrigger>,
     #[serde(skip_serializing_if = "is_zero_i64")]
@@ -424,6 +426,12 @@ fn abnormalities(doc: &Document) -> io::Result<Vec<Abnormality>> {
                 id,
                 duration_ms,
                 is_buff: attrs.authored_flag("isBuff"),
+                by_skill_category: attrs
+                    .text("bySkillCategory")
+                    .split(',')
+                    .filter_map(|s| s.trim().parse().ok())
+                    .filter(|&n| n > 0)
+                    .collect(),
                 ..Abnormality::default()
             };
             for child in doc.children(entry)? {

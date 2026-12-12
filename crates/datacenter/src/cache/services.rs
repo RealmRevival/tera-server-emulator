@@ -4,6 +4,11 @@
 use super::*;
 
 impl RuntimeCatalog {
+    /// Zone-zero villager pages are addressed by the document item template.
+    pub fn document_text(&self, item: u32) -> Option<u32> {
+        self.document_texts.get(&item).copied()
+    }
+
     pub fn shop_items(&self) -> &[ShopCatalogItem] {
         &self.shop_items
     }

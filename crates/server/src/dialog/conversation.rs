@@ -35,6 +35,7 @@ pub async fn dispatch(
     }
     if code == opcode::C_NPC_CONTACT && packet.len() == 12 {
         let actor_id = C_NPC_CONTACT::decode(packet)?.GameId;
+        visit.dialogs.document = None;
         visit.dialogs.active = None;
         let Some((source, contact)) = visit
             .dialogs
@@ -133,6 +134,19 @@ pub async fn dispatch(
             entry.Index = entry.Id;
             buttons.push(entry);
         }
+        // A second way to submit the use when the GF inventory sends no request.
+        // Contact range is checked both here and again on selection.
+        if (contact.hunting_zone_id, contact.template_id) == (599, 151)
+            && zone == 5
+            && snapshot
+                .rows
+                .iter()
+                .any(|r| r.id == 59912 && r.step == 10 && !r.completed)
+            && choices.len() < 5
+        {
+            choices.push(Choice::SignalRescue);
+            buttons.push(button("Use Flare Gun", choices.len() as u32, OPTION_BUTTON));
+        }
         push_source_entries(&catalog, source, &mut choices, &mut buttons);
         let reward_quest = choices.iter().find_map(|choice| match choice {
             Choice::TurnIn(id) => catalog
@@ -184,6 +198,9 @@ pub async fn dispatch(
 
     if code == opcode::C_DIALOG && packet.len() == 28 {
         let request = C_DIALOG::decode(packet)?;
+        if visit.dialogs.document == Some(request.Id) {
+            return visit.dialogs.close(user);
+        }
         let Some(current) = visit.dialogs.active.as_ref() else {
             return Ok(Vec::new());
         };
@@ -216,6 +233,9 @@ pub async fn dispatch(
         let mut frames = Vec::new();
         if (request.Index as usize) <= dialog.choices.len() {
             match dialog.choices[request.Index as usize - 1] {
+                Choice::SignalRescue => {
+                    frames.extend(crate::consumables::signal_rescue(db, catalog, visit).await?);
+                }
                 Choice::Shop(index) => {
                     if let Some(storefront) = catalog.storefronts().get(index) {
                         frames.extend(merchant::open(storefront, visit)?);

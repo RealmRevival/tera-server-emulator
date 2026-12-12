@@ -1,0 +1,6 @@
+@parent	area.fence[]	area.maxZ	area.minZ	area.territoryId	area.zoneId	consumedItems[]	encounterSpawns[]	position.x	position.y	position.z	position.zoneId	taskId
+1						1						11
+2	4	-2957.928	-3535.848	82800127	9828			19290	8790	-3310	9828	1
+2							22					3
+2							5					4
+2							1					5

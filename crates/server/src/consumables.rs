@@ -171,6 +171,24 @@ async fn use_configured_item(
     {
         return Ok(Some(frames));
     }
+    if let Some(text) = catalog.document_text(item) {
+        if visit.vitals().hp <= 0 {
+            return Ok(Some(Vec::new()));
+        }
+        let held = with_database(db, move |store| {
+            Ok(store
+                .items(owner, Container::Inventory)
+                .map_err(io::Error::other)?
+                .iter()
+                .any(|entry| entry.template == item && id.is_none_or(|key| key == entry.db_id)))
+        })
+        .await?;
+        return if held {
+            visit.dialogs.read_document(game_id, item, text).map(Some)
+        } else {
+            Ok(Some(Vec::new()))
+        };
+    }
     let companion = catalog.is_companion_item(item);
     let effect = catalog.items.use_effect(item).cloned();
     if !companion && effect.is_none() {
@@ -231,6 +249,21 @@ async fn use_configured_item(
         .await?,
     );
     Ok(Some(frames))
+}
+
+pub(crate) async fn signal_rescue(
+    db: Database,
+    catalog: Arc<RuntimeCatalog>,
+    visit: &mut Visit,
+) -> io::Result<Vec<Vec<u8>>> {
+    // Use the ordinary quest transaction, including bag ownership and living state.
+    let frames = try_use_quest_item(db, catalog, visit, 81258, None, None, false)
+        .await?
+        .unwrap_or_default();
+    if frames.is_empty() {
+        return system_chat("You need the Flare Gun and the rescue objective to signal for help.");
+    }
+    Ok(frames)
 }
 
 async fn try_use_quest_item(
@@ -359,8 +392,16 @@ async fn try_use_quest_item(
         QuestItemResult::Applied { inventory_changed } => {
             let mut frames = journal::refresh(db.clone(), catalog.clone(), visit).await?;
             frames.extend(dialog::refresh_markers(db.clone(), catalog.clone(), visit).await?);
+            let document = catalog.document_text(item_id);
             if inventory_changed {
                 frames.extend(inventory::initial(db, catalog, visit).await?);
+            }
+            if let Some(text) = document {
+                frames.extend(
+                    visit
+                        .dialogs
+                        .read_document(visit.game_id(), item_id, text)?,
+                );
             }
             Ok(Some(frames))
         }

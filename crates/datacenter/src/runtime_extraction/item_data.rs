@@ -331,6 +331,7 @@ fn item_use_row(
             .iter()
             .any(|key| category.eq_ignore_ascii_case(key))
         && ![
+            "DOCUMENT",
             "GET_SERVANT",
             "POTION",
             "DISPEL",

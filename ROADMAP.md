@@ -1,5 +1,9 @@
 # Roadmap
 
+## Stepstone desktop verification
+
+Use the [manual regression checklist](docs/manual/Regressions/0001.md) to record desktop passes. Compare in-place collection updates and first bag appearance (#7, #20), reward popups (#18), departures and pose (#21, #30, #32), speech and combat (#24-27, #31) and the localized letter (#29). Capture the XP ledger for #28. Resolve the missing inventory request and verify rescue visuals for #33. Deplen offers a fallback while investigating. See [protocol notes](docs/PROTOCOL.md).
+
 [Datasheet coverage](docs/DATASHEETS.md) compares all 651 source inventories with extracted nodes and measures ten runtime projections. Use the documented --check command after regeneration. Unmapped fields and test names are review leads. Only manual checkboxes record client passes.
 
 The [playtest register](docs/manual/README.md) links each indexed name to the checklist and shows passes per name for quests, classes, skills and dungeons. The coverage report counts named and unresolved candidates separately from tester results. Summary refresh preserves the last source report.

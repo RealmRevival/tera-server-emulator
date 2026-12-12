@@ -1066,3 +1066,23 @@ async fn level_up_announces_granted_skills_so_the_client_fills_the_hotbar() {
     drop(client);
     server.await.unwrap();
 }
+
+#[test]
+fn shield_barrage_speed_is_local_to_its_skill_category() {
+    let temp = tempfile::tempdir().unwrap();
+    std::fs::write(
+        temp.path().join("abnormalities.json"),
+        r#"[
+ {"Id":201550,"DurationMs":10000,"AttackSpeedBonus":20,"BySkillCategory":[2018]},
+ {"Id":20,"AttackSpeedBonus":10,"BySkillCategory":[11,12]},
+ {"Id":30,"AttackSpeedBonus":5}
+ ]"#,
+    )
+    .unwrap();
+    let catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
+    assert_eq!(catalog.attack_speed_for(201550, &[]), 0);
+    assert_eq!(catalog.attack_speed_for(201550, &[2001, 11]), 0);
+    assert_eq!(catalog.attack_speed_for(201550, &[11, 2018]), 20);
+    assert_eq!(catalog.attack_speed_for(20, &[12]), 10);
+    assert_eq!(catalog.attack_speed_for(30, &[]), 5);
+}

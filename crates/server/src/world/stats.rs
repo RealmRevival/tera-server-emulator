@@ -4,17 +4,17 @@
 use super::*;
 
 impl Visit {
-    pub(crate) fn attack_speed_multiplier(&self) -> f32 {
-        1.0 + f32::from(self.attack_speed_bonus()) / 100.0
+    pub(crate) fn attack_speed_multiplier(&self, categories: &[i32]) -> f32 {
+        1.0 + f32::from(self.attack_speed_bonus(categories)) / 100.0
     }
 
-    fn attack_speed_bonus(&self) -> i16 {
+    fn attack_speed_bonus(&self, categories: &[i32]) -> i16 {
         let now = tokio::time::Instant::now();
         self.abnormalities
             .iter()
             .filter(|(_, deadline)| **deadline > now)
             .fold(0_i32, |bonus, (&id, _)| {
-                bonus.saturating_add(self.catalog.abnormality_stats(id).attack_speed_bonus)
+                bonus.saturating_add(self.catalog.attack_speed_for(id, categories))
             })
             .clamp(-75, i32::from(i16::MAX)) as i16
     }
@@ -293,7 +293,7 @@ impl Visit {
             DefensePhysical: def,
             DefenseMagical: def,
             RunSpeedBonus: speed.clamp(i32::from(i16::MIN), i32::from(i16::MAX)) as i16,
-            AttackSpeedBonus: self.attack_speed_bonus(),
+            AttackSpeedBonus: self.attack_speed_bonus(&[]),
             Level: level as u16,
             TrueLevel: level,
             Alive: vitals.hp > 0,

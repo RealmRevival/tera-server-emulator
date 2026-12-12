@@ -161,6 +161,14 @@ pub(crate) async fn on_monster_killed(
         Ok(next)
     })
     .await?;
+    crate::progression::record(
+        owner,
+        "kill",
+        template.key.hunting_zone_id,
+        template.key.template_id.into(),
+        gained_exp,
+        progression,
+    );
     frames.extend(visit.apply_progression_from(progression, gained_exp, npc_id)?);
     if visit.character().Level > previous_level {
         frames.extend(journal::skills(db.clone(), catalog.clone(), visit).await?);

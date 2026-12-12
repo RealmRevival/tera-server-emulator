@@ -15,6 +15,23 @@ impl RuntimeCatalog {
             .filter(|&duration| duration > 0)
     }
 
+    /// Global stats omit bonuses limited to a particular skill family.
+    pub fn attack_speed_for(&self, id: u32, categories: &[i32]) -> i32 {
+        let Some(entry) = self.abnormalities.get(&id) else {
+            return 0;
+        };
+        if entry.by_skill_category.is_empty()
+            || entry
+                .by_skill_category
+                .iter()
+                .any(|c| categories.contains(c))
+        {
+            entry.stats.attack_speed_bonus
+        } else {
+            0
+        }
+    }
+
     pub fn abnormality_stats(&self, id: u32) -> AbnormalityStats {
         let mut stats = self
             .abnormalities

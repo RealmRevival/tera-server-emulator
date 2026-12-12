@@ -424,12 +424,7 @@ async fn verify_onboarding(npc_count: usize) {
     )
     .unwrap();
     let mut catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
-    catalog
-        .load_world_content(
-            &std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("../../config/world_content.json"),
-        )
-        .unwrap();
+    catalog.load_embedded_world_content().unwrap();
     let catalog = Arc::new(catalog);
     let (address, server) = host_test_world(db, catalog, None, 1).await;
 

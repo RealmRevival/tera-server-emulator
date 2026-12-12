@@ -110,6 +110,7 @@ async fn main() -> io::Result<()> {
     if let Some(path) = packet_trace::enable_from_env("TERA_PACKET_TRACE_PATH")? {
         tracing::info!("Packet trace: {}", path.display());
     }
+    progression::enable_ledger()?;
     let timing_path = env::var_os("TERA_TIMING_TRACE_PATH").map(std::path::PathBuf::from);
     let timing = timing_path.as_ref().map(|_| Arc::new(timing::Trace::new()));
     let fallback_path = std::path::PathBuf::from(
@@ -121,10 +122,6 @@ async fn main() -> io::Result<()> {
     if let Some(path) = env::var_os("TERA_WORLD_CONTENT_PATH") {
         catalog.load_world_content(std::path::Path::new(&path))?;
     } else {
-        // The generated tables (`assets/world`) first, then the hand-checked corrections, so
-        // a correction wins wherever both name the same NPC, quest or work object (every
-        // section replaces per key; placements and encounter spawns are merged). A local
-        // import in `data/world_content.local.json` replaces the tables while experimenting.
         let local = std::path::Path::new("data/world_content.local.json");
         if local.exists() {
             catalog.load_world_content(local)?;
@@ -132,16 +129,6 @@ async fn main() -> io::Result<()> {
         } else {
             catalog.load_embedded_world_content()?;
             tracing::info!("World content: compiled assets/world tables");
-        }
-        let corrections = std::path::Path::new("config/world_content.json");
-        if corrections.exists() {
-            catalog.load_world_content(corrections)?;
-            tracing::info!("World content corrections: {}", corrections.display());
-        } else {
-            tracing::warn!(
-                "World content corrections not found: {}",
-                corrections.display()
-            );
         }
     }
     if let Some(path) = env::var_os("TERA_GAMEPLAY_RULES_PATH") {

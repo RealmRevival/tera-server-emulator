@@ -52,6 +52,7 @@ pub struct Dialogs {
     visible_markers: HashMap<u64, i16>,
     active: Option<Dialog>,
     next_id: u32,
+    document: Option<u32>,
 }
 
 #[derive(Clone, Copy)]
@@ -69,6 +70,7 @@ struct DialogActor {
 
 #[derive(Clone, Copy)]
 enum Choice {
+    SignalRescue,
     Shop(usize),
     Banker,
     SkillTrainer,
@@ -330,9 +332,37 @@ impl Dialogs {
         }
     }
 
+    pub(crate) fn read_document(
+        &mut self,
+        user: u64,
+        item: u32,
+        text: u32,
+    ) -> io::Result<Vec<Vec<u8>>> {
+        let mut frames = self.close(user)?;
+        self.next_id = self.next_id.wrapping_add(1).max(1);
+        self.document = Some(self.next_id);
+        // VillagerDialog supplies the localized page and its CLOSEPAGEBUTTON.
+        frames.push(
+            S_DIALOG {
+                GameId: user,
+                Type: MENU_DIALOG,
+                Key1: item,
+                Key2: 0,
+                TextId: text,
+                Id: self.next_id,
+                ..Default::default()
+            }
+            .encode()?,
+        );
+        Ok(frames)
+    }
+
     fn close(&mut self, user: u64) -> io::Result<Vec<Vec<u8>>> {
+        let open = self.document.take().is_some();
         self.active
             .take()
+            .map(|_| ())
+            .or_else(|| open.then_some(()))
             .map(|_| {
                 S_DIALOG_CLOSE {
                     Target: user,

@@ -170,6 +170,7 @@ async fn run(
             let updated = crate::progression::calculate_progression(current, amount, 0, class);
             save_progression(ctx, owner, updated).await?;
             let previous = visit.character().Level;
+            crate::progression::record(visit.character().Id, "gm", 0, 0, amount, updated);
             let mut frames = visit.apply_progression(updated, amount)?;
             if updated.level != previous {
                 frames.extend(journal::initial(ctx.db.clone(), ctx.catalog.clone(), visit).await?);

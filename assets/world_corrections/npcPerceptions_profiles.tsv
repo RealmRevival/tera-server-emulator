@@ -1,0 +1,4 @@
+perception.aggressive	perception.alertAngle	perception.alertRadius	perception.leashRange	perception.viewAngle	perception.viewRadius	profile
+false	360	200	2000	360	150	1
+true	360	300	2000	360	250	2
+true	360	3000	3000	360	3000	3

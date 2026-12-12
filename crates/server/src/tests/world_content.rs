@@ -303,7 +303,7 @@ async fn repaired_doll_deduplicates_routes_to_work_object_teleport_and_charge_sk
     std::fs::write(
         temp.path().join("npcs.tsv"),
         "huntingZoneId\ttemplateId\tshapeId\tlevel\tmaxHp\tscale\tvillager\tname\n\
-         599\t202\t905720\t1\t5000\t1.0\t1\tRepairedZoZo\n",
+         599\t202\t905720\t1\t5000\t1.0\t1\tRepairedZoZo\n599\t116\t400020\t1\t5000\t1.0\t1\tAnya\n",
     )
     .unwrap();
     std::fs::write(
@@ -339,9 +339,11 @@ async fn repaired_doll_deduplicates_routes_to_work_object_teleport_and_charge_sk
         &world_content,
         r#"{
             "npcPhases": [
+                {"npc":{"huntingZoneId":599,"templateId":116},"hide":{"questId":59902,"taskId":10}},
                 {"npc":{"huntingZoneId":599,"templateId":202},"hide":{"questId":59902,"taskId":10}}
             ],
             "npcPlacements": [
+                {"continentId": 5, "huntingZoneId": 599, "templateId": 116, "x": 16270.0, "y": 1253.0, "z": -4410.0},
                 {"continentId": 5, "huntingZoneId": 599, "templateId": 202, "x": 16288.0, "y": 1253.0, "z": -4410.0}
             ],
             "workVisuals": [
@@ -363,8 +365,13 @@ async fn repaired_doll_deduplicates_routes_to_work_object_teleport_and_charge_sk
     let mut client = TestClient::connect(address, "first", 1).await;
 
     // Only ONE 599:202 doll spawns (deduplicated against ambient_npcs.json), plus work object 81813.
-    let doll = client.receive::<S_SPAWN_NPC>().await;
-    assert_eq!(doll.TemplateId, 202);
+    let mut scene = [
+        client.receive::<S_SPAWN_NPC>().await,
+        client.receive::<S_SPAWN_NPC>().await,
+    ];
+    scene.sort_by_key(|actor| actor.TemplateId);
+    let [anya, doll] = scene;
+    assert_eq!((anya.TemplateId, doll.TemplateId), (116, 202));
     let work = client.receive::<S_SPAWN_WORKOBJECT>().await;
     assert_eq!(work.TemplateId, 81813);
     client.expect(opcode::S_SET_WORKOBJECT).await;

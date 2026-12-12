@@ -42,6 +42,48 @@ pub(crate) fn calculate_progression(
     }
 }
 
+static LEDGER: std::sync::OnceLock<parking_lot::Mutex<std::io::LineWriter<std::fs::File>>> =
+    std::sync::OnceLock::new();
+
+pub fn enable_ledger() -> std::io::Result<()> {
+    use std::io::Write;
+    if let Some(path) = std::env::var_os("TERA_XP_TRACE_PATH") {
+        let mut out = std::io::LineWriter::new(std::fs::File::create(path)?);
+        writeln!(
+            out,
+            "character\tsource\tzone\tid\taward\tlevel\texp\ttotal\tremaining"
+        )?;
+        let _ = LEDGER.set(parking_lot::Mutex::new(out));
+    }
+    Ok(())
+}
+
+/// Only call after a successful database write. Never block gameplay on a trace error.
+pub fn record(
+    owner: i32,
+    source: &str,
+    zone: u16,
+    id: i64,
+    award: i64,
+    state: CharacterProgression,
+) {
+    use std::io::Write;
+    let Some(out) = LEDGER.get() else { return };
+    let total = tera_assets::cumulative_exp(state.level, state.exp);
+    let remaining = tera_assets::exp_to_next(state.level)
+        .unwrap_or_default()
+        .saturating_sub(state.exp)
+        .max(0);
+    if let Err(error) = writeln!(
+        out.lock(),
+        "{owner}\t{source}\t{zone}\t{id}\t{award}\t{}\t{}\t{total}\t{remaining}",
+        state.level,
+        state.exp
+    ) {
+        tracing::warn!(%error, "Cannot write XP ledger");
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -75,9 +117,23 @@ mod tests {
         ] {
             state = calculate_progression(state, amount, 0, 0);
         }
-        assert_eq!(tera_assets::cumulative_exp(state.level, state.exp), 11662);
+        assert_eq!(
+            (
+                state.level,
+                tera_assets::cumulative_exp(state.level, state.exp)
+            ),
+            (4, 11662)
+        );
+        assert_eq!(tera_assets::cumulative_exp(5, 0) - 11662, 4964);
         state = calculate_progression(state, 7892, 0, 0);
-        assert_eq!(tera_assets::cumulative_exp(state.level, state.exp), 19554);
+        assert_eq!(
+            (
+                state.level,
+                tera_assets::cumulative_exp(state.level, state.exp)
+            ),
+            (5, 19554)
+        );
+        assert_eq!(tera_assets::cumulative_exp(7, 0) - 19554, 27672);
     }
 
     #[test]

@@ -163,3 +163,56 @@ fn a_guard_attacks_a_nearby_monster_which_fights_back_without_killing_it() {
     assert!(registry.npcs[&guard].alive);
     assert_eq!(registry.npcs[&guard].hp, 1);
 }
+
+#[test]
+#[ignore = "requires a locally generated GF 115.02 catalog"]
+fn stepstone_runtime_catalog() {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/game_data");
+    let mut catalog = RuntimeCatalog::from_cache(&path).unwrap();
+    catalog.load_embedded_world_content().unwrap();
+    assert_eq!(catalog.document_text(81257), Some(1));
+    assert_eq!(catalog.attack_speed_for(201550, &[2018]), 20);
+    assert_eq!(catalog.attack_speed_for(201550, &[2001]), 0);
+    let mut registry = NpcRegistry::default();
+    for zone in [5, 9827, 9828] {
+        for spawn in catalog.combat.spawns(zone) {
+            registry.insert_spawn(WorldSpace::Shared(zone), &catalog, spawn, None);
+        }
+    }
+    let actor = |hunting_zone_id, template_id| {
+        let key = QuestNpc {
+            hunting_zone_id,
+            template_id,
+        };
+        registry
+            .npcs
+            .values()
+            .find(|npc| npc.template.key == key)
+            .unwrap_or_else(|| panic!("missing placement {hunting_zone_id}:{template_id}"))
+    };
+    assert!(actor(599, 151).presentation.fixed_pose);
+    assert!(actor(827, 239).template.behavior.balloon.is_some());
+    assert!(
+        !actor(828, 5000)
+            .template
+            .behavior
+            .combat_ai
+            .as_ref()
+            .unwrap()
+            .triggers
+            .is_empty()
+    );
+    let index = registry.snapshot(|_| true);
+    for (zone, id) in [(599, 165), (828, 102)] {
+        let npc = actor(zone, id);
+        assert!(npc.is_ally_fighter(), "{zone}:{id} cannot fight");
+        assert!(
+            registry
+                .npcs
+                .values()
+                .any(|other| other.template.key == npc.template.key
+                    && other.find_npc_target(&index).is_some()),
+            "no hostile in range of {zone}:{id}"
+        );
+    }
+}

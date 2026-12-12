@@ -29,11 +29,10 @@ if ($Installer -and !(Test-Path $Iscc)) { throw "Inno Setup compiler not found a
 
 if (Test-Path $OutDir) { Remove-Item -Recurse -Force $OutDir }
 $stage = Join-Path $OutDir 'TeraEmulator'
-New-Item -ItemType Directory -Force "$stage/config" | Out-Null
+New-Item -ItemType Directory -Force $stage | Out-Null
 foreach ($exe in 'tera-launcher', 'tera-server', 'tera-datacenter') {
     Copy-Item "target/release/$exe.exe" $stage
 }
-Copy-Item config/world_content.json "$stage/config/"
 Copy-Item LICENSE, NOTICE.md, README.md, CHANGELOG.md $stage
 
 $portable = "tera-emulator-$Version-windows-x64-portable.zip"

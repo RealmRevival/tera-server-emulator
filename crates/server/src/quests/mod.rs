@@ -139,6 +139,16 @@ pub async fn credit_objectives(
                         gained_exp = gained_exp.saturating_add(reward.exp.max(0));
                         if reward.exp > 0 || reward.money > 0 {
                             progression = store.progression(owner).map_err(io::Error::other)?;
+                            if let Some(state) = progression {
+                                crate::progression::record(
+                                    owner,
+                                    "step",
+                                    0,
+                                    row.id.into(),
+                                    reward.exp,
+                                    state,
+                                );
+                            }
                         }
                     }
                 }

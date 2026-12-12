@@ -21,7 +21,6 @@ mod dungeon_events;
 
 type NpcKey = (i32, i32);
 type TerritorySpawns = HashMap<NpcKey, Option<Vec<(i32, i64)>>>;
-const DEFAULTS: &str = include_str!("../../../config/world_content.json");
 
 #[derive(Default, Serialize)]
 pub struct Report {
@@ -57,7 +56,7 @@ struct Abnormality {
 
 pub fn import(directory: &Path, catalog_dir: &Path, output: &Path) -> io::Result<Report> {
     let catalog = RuntimeCatalog::from_cache(catalog_dir)?;
-    let mut defaults: Value = serde_json::from_str(DEFAULTS)?;
+    let mut defaults = crate::world_tables::corrections()?;
     let mut phases = index(&mut defaults, "npcPhases", npc_key);
     let mut perceptions = index(&mut defaults, "npcPerceptions", npc_key);
     let mut report = Report::default();
@@ -787,7 +786,11 @@ fn import_npc_ai(
                 }
                 moves.push(entry);
             }
-            if !is_object_npc && let Some(spec) = ai.and_then(|id| peace_balloons.get(&id)) {
+            // Zero on a placement leaves the template's speech profile in effect.
+            let speaker = ai
+                .filter(|id| *id != 0)
+                .unwrap_or_else(|| integer(row, "aiid"));
+            if !is_object_npc && let Some(spec) = peace_balloons.get(&speaker) {
                 let mut entry = spec.clone();
                 entry["npc"] = npc_json(key);
                 balloons.push(entry);

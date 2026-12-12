@@ -225,25 +225,11 @@ pub fn sync_quest_collections(
         }
     }
     let mut frames = Vec::new();
-    // Let the client rebuild nameplates for visible nodes that stopped being objectives.
-    // A node already on cooldown keeps its original respawn deadline.
+    // Preserve unharvested actors and existing respawn deadlines.
     let mut kept = Vec::with_capacity(visit.gathering.quest_nodes.len());
     for mut node in visit.gathering.quest_nodes.drain(..) {
         if node.position.zone_id == zone {
             let needed = desired_ids.contains(&node.template_id);
-            if node.needed
-                && !needed
-                && let Some(id) = node.visible_id
-            {
-                frames.push(
-                    S_DESPAWN_COLLECTION {
-                        GameId: id,
-                        Collected: false,
-                    }
-                    .encode()?,
-                );
-                frames.push(node.spawn()?);
-            }
             node.needed = needed;
             kept.push(node);
         } else if let Some(id) = node.visible_id {
@@ -460,9 +446,10 @@ pub async fn tick(
                 .encode()?,
             );
             let cat = catalog.clone();
-            let (changed_quests, granted_items, inventory_changed, slots) =
+            let (finished_steps, changed_quests, granted_items, inventory_changed, slots) =
                 with_database(db.clone(), move |db| {
                     let rows = db.quest_journal(owner).map_err(io::Error::other)?;
+                    let mut finished_steps = Vec::new();
                     let mut changed_quests = Vec::new();
                     let mut granted_items = Vec::new();
                     let mut inventory_changed = false;
@@ -508,6 +495,25 @@ pub async fn tick(
                             .map_err(io::Error::other)?
                         {
                             changed_quests.push(row.id);
+                            // The old collection goal disappears from the next step's snapshot.
+                            // Send its final count while the client still knows that goal.
+                            if updated.step != row.step
+                                && task.tracked_objectives() == 1
+                                && let [(0, required)] = credits.as_slice()
+                            {
+                                finished_steps.push(
+                                    S_UPDATE_QUEST {
+                                        Id: row.id,
+                                        DbId: row.id,
+                                        StepCompleted: true,
+                                        Goals: vec![QuestGoalEntry { Count: *required }],
+                                        CollectionCount: u16::try_from(*required)
+                                            .unwrap_or(u16::MAX),
+                                        ..Default::default()
+                                    }
+                                    .encode()?,
+                                );
+                            }
                             if updated.step != row.step && !transition.effects.items.is_empty() {
                                 inventory_changed = true;
                                 for change in &transition.effects.items {
@@ -523,9 +529,16 @@ pub async fn tick(
                     } else {
                         Vec::new()
                     };
-                    Ok((changed_quests, granted_items, inventory_changed, slots))
+                    Ok((
+                        finished_steps,
+                        changed_quests,
+                        granted_items,
+                        inventory_changed,
+                        slots,
+                    ))
                 })
                 .await?;
+            frames.extend(finished_steps);
             for (item_id, delta) in granted_items {
                 frames.push(crate::combat::loot::loot_item_popup(
                     &visit.character().Name,

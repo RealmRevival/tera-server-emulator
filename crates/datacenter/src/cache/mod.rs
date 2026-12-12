@@ -46,6 +46,7 @@ pub struct RuntimeCatalog {
     companion_items: HashMap<u32, Option<ActorTemplate>>,
     gathering_nodes: HashMap<i32, Vec<GatheringNode>>,
     quest_actors: Vec<QuestActor>,
+    document_texts: HashMap<u32, u32>,
     quests_by_npc: HashMap<QuestNpc, Vec<i32>>,
     shop_items: Vec<ShopCatalogItem>,
     abnormalities: HashMap<u32, AbnormalityEntry>,
@@ -359,6 +360,8 @@ pub struct AbnormalityStackTrigger {
 #[derive(Deserialize)]
 #[serde(rename_all = "PascalCase")]
 struct AbnormalityEntry {
+    #[serde(default)]
+    by_skill_category: Vec<i32>,
     #[serde(flatten)]
     stats: AbnormalityStats,
     #[serde(default)]

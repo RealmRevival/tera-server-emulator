@@ -77,8 +77,27 @@ impl RuntimeCatalog {
         for ids in quests_by_territory.values_mut() {
             ids.sort_unstable();
         }
+        #[derive(Deserialize)]
+        #[serde(rename_all = "PascalCase")]
+        struct Dialogue {
+            hunting_zone_id: i32,
+            template_id: u32,
+            text_id: u32,
+        }
+        let items = ItemCatalog::from_cache(directory)?;
+        let document_texts =
+            read_json::<Vec<Dialogue>>(&directory.join("villager_dialogues.json"))?
+                .into_iter()
+                .filter(|d| {
+                    d.hunting_zone_id == 0
+                        && d.text_id != 0
+                        && items.category(d.template_id) == Some("document")
+                })
+                .map(|d| (d.template_id, d.text_id))
+                .collect();
         Ok(Self {
-            items: ItemCatalog::from_cache(directory)?,
+            document_texts,
+            items,
             combat: CombatCatalog::from_cache(directory)?,
             quests,
             encounters: HashMap::new(),

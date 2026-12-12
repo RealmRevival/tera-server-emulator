@@ -35,7 +35,7 @@ The bulk is heavily duplicated per NPC:
 | `npcPlacements` | 764 | | 0.10 MB |
 | others | 404 | | 0.05 MB |
 
-Proposal: have the importer write normalized TSV tables under `assets/world/` (one profile table plus an NPC-to-profile table for moves, perception and AI; flat tables for phases, placements, work headings and effects, quest stages), embedded by `tera-assets` like `assets/game`. Expected size is about 1 MB. `config/world_content.json` stays as the hand-checked override layer; the local JSON overlay remains supported for experiments. Add a `--check` mode so a local run proves the tables match the datasheets.
+Implemented in [assets/world](../assets/world/README.md). The importer merges curated TSV inputs during regeneration. The server also accepts a complete local JSON replacement.
 
 Repository policy allows curated, compact gameplay tables taken from publicly available datasheets and forbids raw dumps. Normalized per-NPC tables fit the first; the 10.9 MB JSON is closer to the second. This is the owner's call before anything is committed.
 

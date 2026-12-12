@@ -170,7 +170,7 @@ impl SpawnedNpc {
             let msg_id = rule.messages[idx];
             if let Ok(frame) = (S_QUEST_BALLOON {
                 Source: self.game_id,
-                Message: format!("@npc:{msg_id}"),
+                Message: format!("@monsterBehavior:{msg_id}"),
             })
             .encode()
             {

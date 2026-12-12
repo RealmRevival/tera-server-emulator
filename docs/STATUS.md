@@ -1,5 +1,11 @@
 # Research & Implementation Status
 
+Catalog format 21 includes documents and skill-specific speed modifiers. World corrections are now importer inputs in `assets/world_corrections`. Rebuild after regenerating `assets/world`. Run `cargo test --locked -p tera-server stepstone_runtime_catalog -- --ignored` with a local GF catalog to check the letter, Lancer modifier, pose, speech, ally targets and boss triggers.
+
+Desktop checks pending for Sticky Grass markers and bag tint (#7, #20), turn-in popups (#18), Anya and Zo-Zo during departure (#21), Shadetree speech (#24), Emun and Valkyon allies (#25, #31), Shield Barrage speed and expiry (#26), Predator phase (#27), Emun's letter (#29), Bertell (#30) and Deplen (#32). For #33 test inventory first, then Deplen's **Use Flare Gun** fallback. Check both the next dialogue and rescue visuals.
+
+For #28 set `TERA_XP_TRACE_PATH=data/xp.tsv` before server startup. Each run replaces the file. Compare committed awards at Predator and Walgrey by character, source, zone, template or quest, level, cumulative XP and remaining XP. The recorded route is 4,964 XP short of level 5 at Predator and 27,672 XP short of level 7 at Walgrey. No multiplier has been assumed.
+
 [Datasheet coverage](DATASHEETS.md) compares all 651 source inventories with extracted nodes and measures ten runtime projections. Use the documented --check command after regeneration. Unmapped fields and test names are review leads. Only manual checkboxes record client passes.
 
 The NPC registry now separates targets, damage, loot, simulation and presentation. NPC visibility is per viewer and no longer cancels other players' attacks. The Deplen scene override suppresses ambient actions on the injured model (#32). Verify the pose and the #21 and #30 transitions in the client. Combat, skills, dialogue and work objects now separate dispatch from lifecycle and effects.
@@ -39,7 +45,7 @@ Only desktop testers mark checkboxes. Source keys stay in Markdown comments. Unr
 
 ## Stepstone desktop retest (2026-12-08)
 
-- Sticky Grass markers persisted on visible plants after advancing to the repair objective (#7). With the server refreshing the remaining actors after the journal update, the GF client cleared their red icons while keeping the plants visible. Encrypted loopback checks the actor replacement and rejects gathering from the refreshed node.
+- The previous actor refresh cleared Sticky Grass icons in GF. The new in-place update still needs a desktop check (#7).
 - Needle and Thread opened the native Combining items bar, awarded Patched Zo-Zo and advanced the quest (#8). The Tiaran Sapling arrow appeared after speaking to Glennock, and the watering interaction advanced to the next quest (#13). Both flows were observed in GF `115.02` from GM-prepared checkpoints.
 
 ## Party quest sharing (2026-12-08)

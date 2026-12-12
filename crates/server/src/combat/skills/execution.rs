@@ -94,7 +94,11 @@ pub(in crate::combat) async fn play_skill(
         }
         _ => {}
     }
-    let speed = visit.attack_speed_multiplier();
+    let speed = visit.attack_speed_multiplier(
+        skill_info
+            .as_ref()
+            .map_or(&[], |skill| skill.categories.as_slice()),
+    );
     let scaled = |ms: i32| (ms as f32 / speed).round() as i32;
     let invincible_ms = skill_info
         .as_ref()

@@ -9,7 +9,7 @@ Source counts walk the unpacked image. Extracted counts use the export inventory
 | (unnamed) | 2427 | 2427 | - | - | - | - | - | - | 0 |
 | AIData | 130369 | 130369 | - | - | - | - | - | - | 10 |
 | AIEditorHtmlHelp | 23 | 23 | - | - | - | - | - | - | 0 |
-| Abnormality | 31798 | 31798 | 13117 Abnormal | 13106 | 13106 | Effects | 5 e.g. connected_skills_follow_category_and_abnormality_rules | 0/18 | 37 |
+| Abnormality | 31798 | 31798 | 13117 Abnormal | 13106 | 13106 | Effects | 5 e.g. connected_skills_follow_category_and_abnormality_rules | 0/18 | 36 |
 | AbnormalityIconData | 12645 | 12645 | - | - | - | - | - | - | 1 |
 | AbnormalityMarker | 10 | 10 | - | - | - | - | - | - | 0 |
 | AbuseLetterList | 5905 | 5905 | - | - | - | - | - | - | 0 |
@@ -248,7 +248,7 @@ Source counts walk the unpacked image. Extracted counts use the export inventory
 | InventoryInfo | 4 | 4 | - | - | - | - | - | - | 7 |
 | InviteFriend | 43 | 43 | - | - | - | - | - | - | 5 |
 | ItemConversion | 53649 | 53649 | - | - | - | - | - | - | 7 |
-| ItemData | 123930 | 123930 | 123909 Item | 123879 | 123879 | Item categories | 2 e.g. needle_and_thread_use_item_repairs_doll_and_swaps_phased_anya | 0/18 | 100 |
+| ItemData | 123930 | 123930 | 123909 Item | 123879 | 123879 | Item categories | 3 e.g. deplen_fallback_uses_the_same_quest_item | 0/18 | 100 |
 | ItemDecompositionData | 10 | 10 | - | - | - | - | - | - | 2 |
 | ItemEquipRestriction | 2772 | 2772 | - | - | - | - | - | - | 4 |
 | ItemExtractRecipe | 61 | 61 | - | - | - | - | - | - | 2 |
@@ -363,7 +363,7 @@ Source counts walk the unpacked image. Extracted counts use the export inventory
 | PreviewSet | 96 | 96 | - | - | - | - | - | - | 18 |
 | PromotionConfig | 41 | 41 | - | - | - | - | - | - | 8 |
 | PvpSystem | 14 | 14 | - | - | - | - | - | - | 12 |
-| Quest | 162449 | 162449 | 2591 Quest | 2591 | 2591 | Journal | 17 e.g. combat_skills_kill_quests_loot_respawn_and_cooldowns_work_end_to_end | 0/7572 | 0 |
+| Quest | 162449 | 162449 | 2591 Quest | 2591 | 2591 | Journal | 18 e.g. combat_skills_kill_quests_loot_respawn_and_cooldowns_work_end_to_end | 0/7572 | 0 |
 | QuestCompensationData | 16855 | 16855 | - | - | - | - | - | - | 9 |
 | QuestDialog | 28164 | 28164 | - | - | - | - | - | - | 2 |
 | QuestFieldData | 11 | 11 | - | - | - | - | - | - | 3 |
@@ -410,9 +410,9 @@ Source counts walk the unpacked image. Extracted counts use the export inventory
 | SituationExpressionData | 2303 | 2303 | - | - | - | - | - | - | 19 |
 | SituationOptionData | 16 | 16 | - | - | - | - | - | - | 2 |
 | SkillCameraEffectList | 31 | 31 | - | - | - | - | - | - | 8 |
-| SkillData | 10202459 | 10202459 | 247539 Skill | 46660 | 46660 | Player skills | 12 e.g. ambient_critters_world_npc_dialogs_held_skills_and_logout_ui_settings_work | 0/18 | 316 |
+| SkillData | 10202459 | 10202459 | 247539 Skill | 46660 | 46660 | Player skills | 13 e.g. ambient_critters_world_npc_dialogs_held_skills_and_logout_ui_settings_work | 0/18 | 316 |
 | SkillEffectData | 165634 | 165634 | - | - | - | - | - | - | 79 |
-| SkillGetConList | 5642 | 5642 | 5632 SkillList | 2575 | 2575 | Class grants | 12 e.g. ambient_critters_world_npc_dialogs_held_skills_and_logout_ui_settings_work | 0/117 | 17 |
+| SkillGetConList | 5642 | 5642 | 5632 SkillList | 2575 | 2575 | Class grants | 13 e.g. ambient_critters_world_npc_dialogs_held_skills_and_logout_ui_settings_work | 0/117 | 17 |
 | SkillHotKeyData | 812 | 812 | - | - | - | - | - | - | 10 |
 | SkillIconData | 7311 | 7311 | - | - | - | - | - | - | 4 |
 | SkillPeriod | 1304 | 1304 | - | - | - | - | - | - | 0 |
@@ -661,7 +661,7 @@ Source counts walk the unpacked image. Extracted counts use the export inventory
 ## Field candidates by sheet
 
 - AIData - avoidSkillId, cooltime, enable, hpResetWhenCombatEnd, moveInTerritory, msgImmediately, noMove, recentPcBehiviorTime, targetDistance, timeout
-- Abnormality - ShaderOnAlly, ShaderOnMy, ShaderOnOther, alwaysVisibleEffect, appearEffectId, appearShader, arcaneFxId, attackEffectId, bySkillCategory, canHold, damageEffectId, disappearEffectId, disappearShader, effectId, effectPart, effectTime, group, isBlockOtherSpecialShader, isEnemyCheck, isHideOnRaid, isHideOnRefresh, isShow, isStartPostProcessEffect, linkEffectDuration, linkEffectResource, notCareDeath, overlayEffectId, overrideShaderCondition, postProcessAppearTime, postProcessDisappearTime, postProcessEffectDelayTime, postProcessEffectIds, postProcessId, priority, property, stopByRelax, useDamageFont
+- Abnormality - ShaderOnAlly, ShaderOnMy, ShaderOnOther, alwaysVisibleEffect, appearEffectId, appearShader, arcaneFxId, attackEffectId, canHold, damageEffectId, disappearEffectId, disappearShader, effectId, effectPart, effectTime, group, isBlockOtherSpecialShader, isEnemyCheck, isHideOnRaid, isHideOnRefresh, isShow, isStartPostProcessEffect, linkEffectDuration, linkEffectResource, notCareDeath, overlayEffectId, overrideShaderCondition, postProcessAppearTime, postProcessDisappearTime, postProcessEffectDelayTime, postProcessEffectIds, postProcessId, priority, property, stopByRelax, useDamageFont
 - AbnormalityIconData - iconName
 - AccCustomizeData - useCustomize
 - Accessory - attachBone, desc, doNotValidateForPremiumHair, emitter, exclusiveSlot, grade, includeAnimationParts, inheritParentSRT, mesh, partsId, physicsAsset, rot, slot
