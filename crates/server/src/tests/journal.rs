@@ -604,12 +604,7 @@ async fn complete_quest_query_answers_whether_the_quest_is_completed() {
     let (address, server) = host_test_world(db, catalog, None, 1).await;
     let mut client = TestClient::connect(address, "first", 1).await;
     for (quest, completed) in [(7001, true), (7002, false), (7003, false)] {
-        client
-            .send(C_COMPLETE_QUEST {
-                QuestId: quest,
-                ..Default::default()
-            })
-            .await;
+        client.send(C_COMPLETE_QUEST { QuestId: quest }).await;
         let reply = client.receive_next::<S_COMPLETE_QUEST>().await;
         assert_eq!(reply.Completed, completed, "quest {quest}");
     }
