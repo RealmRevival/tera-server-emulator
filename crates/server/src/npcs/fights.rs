@@ -280,5 +280,72 @@ impl SpawnedNpc {
     }
 }
 
+/// A conversation partner who stopped reporting is dropped after this long, so a lost
+/// connection cannot freeze an NPC (an emulator choice; the historical server keeps the time).
+const DIALOG_PARTNER_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(120);
+
+impl SpawnedNpc {
+    /// Whether a player still talks with this NPC; forgets partners who left or went silent.
+    pub(super) fn in_conversation(&mut self, online: &Online, now: Instant) -> bool {
+        if self.dialog_partners.is_empty() {
+            return false;
+        }
+        self.dialog_partners.retain(|player, at| {
+            now.duration_since(*at) < DIALOG_PARTNER_TIMEOUT && online.players.contains_key(player)
+        });
+        if self.dialog_partners.is_empty() {
+            self.end_conversation(online);
+            return false;
+        }
+        true
+    }
+
+    fn end_conversation(&self, online: &Online) {
+        if let Ok(frame) = (S_SOCIAL_CANCEL {
+            Target: self.game_id,
+        })
+        .encode()
+        {
+            self.broadcast(online, &frame);
+        }
+    }
+}
+
+impl NpcRegistry {
+    /// A player opened (types 0 and 1) or closed (type 2) a conversation with `npc`. As in the
+    /// historical `Npc::OnDialogEvent`, nearby players learn of it, the NPC stops moving while it
+    /// has partners, and ends its talking pose when the last one leaves.
+    pub fn dialog_event(
+        &mut self,
+        online: &Online,
+        npc: u64,
+        player: i32,
+        (kind, value): (i32, i32),
+        now: Instant,
+    ) {
+        let Some(npc) = self.npcs.get_mut(&npc).filter(|npc| npc.alive) else {
+            return;
+        };
+        if kind == 2 {
+            npc.dialog_partners.remove(&player);
+        } else {
+            npc.dialog_partners.insert(player, now);
+        }
+        if let Ok(frame) = (S_DIALOG_EVENT {
+            Npc: npc.game_id,
+            User: crate::online::game_id(player),
+            Type: kind,
+            Value: value,
+        })
+        .encode()
+        {
+            npc.broadcast(online, &frame);
+        }
+        if kind == 2 && npc.dialog_partners.is_empty() {
+            npc.end_conversation(online);
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests;

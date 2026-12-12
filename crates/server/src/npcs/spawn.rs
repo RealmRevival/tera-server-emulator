@@ -109,6 +109,7 @@ impl NpcRegistry {
                 event_territory: None,
                 hp_events_fired: Vec::new(),
                 npc_target: None,
+                dialog_partners: Default::default(),
                 last_player_attacker: None,
             },
         );

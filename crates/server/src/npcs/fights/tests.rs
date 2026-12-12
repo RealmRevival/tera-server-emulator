@@ -7,7 +7,7 @@ use std::{
 
 use tera_datacenter::{QuestNpc, RuntimeCatalog};
 use tera_protocol::{
-    packets::{S_NPC_STATUS, S_SPAWN_USER},
+    packets::{S_DIALOG_EVENT, S_NPC_STATUS, S_SOCIAL_CANCEL, S_SPAWN_USER},
     wire::Packet,
 };
 use tokio::sync::mpsc;
@@ -252,4 +252,85 @@ fn a_guard_ignores_monsters_beyond_its_leash_and_returning_ones() {
     guard_npc.xyz = [2_200.0, 0.0, 0.0];
     index.get_mut(&raider).unwrap().xyz = [2_350.0, 0.0, 0.0];
     assert_eq!(registry.npcs[&guard].find_npc_target(&index), None);
+}
+
+#[test]
+fn a_conversation_holds_the_npc_and_its_end_cancels_the_talking_pose() {
+    let catalog = Arc::new(guard_catalog());
+    let space = WorldSpace::Shared(ZONE);
+    let mut registry = NpcRegistry::default();
+    registry.attach_catalog(catalog.clone());
+    registry.ensure_space(space, &catalog);
+    let guard = find(&registry, GUARD);
+    let (mailbox, mut inbox) = mpsc::channel(64);
+    let (work_mailbox, _work_inbox) = mpsc::channel(8);
+    let players = Players::default();
+    players.lock().players.insert(
+        1,
+        Player {
+            id: 1,
+            name: String::new(),
+            zone: ZONE,
+            level: 5,
+            x: 50.0,
+            y: 0.0,
+            z: 0.0,
+            class: 0,
+            race: 0,
+            gender: 0,
+            hp: 100,
+            mp: 100,
+            max_hp: 100,
+            max_mp: 100,
+            mana: Default::default(),
+            incoming_stats: Default::default(),
+            abnormalities: Default::default(),
+            mailbox,
+            work_mailbox,
+            avatar: Arc::new(S_SPAWN_USER::default()),
+            heading: 0,
+            displayed: Default::default(),
+            companion: None,
+            displayed_companions: Default::default(),
+            pending_despawns: Vec::new(),
+            visible_npcs: registry.npcs.keys().copied().collect(),
+            shields: Default::default(),
+            damage_guard: Default::default(),
+            skill_hit_invincibility: None,
+            block: Default::default(),
+        },
+    );
+    let online = players.lock();
+    let now = Instant::now();
+    registry.dialog_event(&online, guard, 1, (0, 0), now);
+    let npc = registry.npcs.get_mut(&guard).unwrap();
+    assert!(npc.in_conversation(&online, now));
+    let opened = S_DIALOG_EVENT::decode(&inbox.try_recv().unwrap()).unwrap();
+    assert_eq!(
+        (opened.Npc, opened.User, opened.Type),
+        (guard, crate::online::game_id(1), 0)
+    );
+    // A partner who goes silent is forgotten, so the NPC cannot stay frozen.
+    assert!(!npc.in_conversation(&online, now + Duration::from_secs(121)));
+    let timed_out = S_SOCIAL_CANCEL::decode(&inbox.try_recv().unwrap()).unwrap();
+    assert_eq!(timed_out.Target, guard);
+    registry.dialog_event(&online, guard, 1, (0, 0), now);
+    assert_eq!(
+        S_DIALOG_EVENT::decode(&inbox.try_recv().unwrap())
+            .unwrap()
+            .Type,
+        0
+    );
+    registry.dialog_event(&online, guard, 1, (2, 0), now);
+    assert!(
+        !registry
+            .npcs
+            .get_mut(&guard)
+            .unwrap()
+            .in_conversation(&online, now)
+    );
+    let closed = inbox.try_recv().unwrap();
+    assert_eq!(S_DIALOG_EVENT::decode(&closed).unwrap().Type, 2);
+    let cancel = S_SOCIAL_CANCEL::decode(&inbox.try_recv().unwrap()).unwrap();
+    assert_eq!(cancel.Target, guard);
 }

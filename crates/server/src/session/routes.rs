@@ -248,6 +248,38 @@ async fn npc_dialog(
     active
         .dialogs
         .refresh_world_locations(&ctx.npcs, active.world_space());
+    if code == opcode::C_DIALOG_EVENT {
+        let event = C_DIALOG_EVENT::decode(packet)?;
+        if let Some((npc, world)) = active.dialogs.dialog_partner(event.Type == 2) {
+            if world {
+                // NPC registry before players, the order the NPC tick takes them in.
+                let mut npcs = ctx.npcs.lock();
+                let online = ctx.players.lock();
+                npcs.dialog_event(
+                    &online,
+                    npc,
+                    active.character().Id,
+                    (event.Type, event.Value),
+                    std::time::Instant::now(),
+                );
+            } else {
+                // A quest actor exists only for this player.
+                session
+                    .out
+                    .send_all(vec![
+                        S_DIALOG_EVENT {
+                            Npc: npc,
+                            User: active.game_id(),
+                            Type: event.Type,
+                            Value: event.Value,
+                        }
+                        .encode()?,
+                    ])
+                    .await?;
+            }
+        }
+        return Ok(Handled);
+    }
     let frames =
         dialog::dispatch(ctx.db.clone(), ctx.catalog.clone(), active, code, packet).await?;
     session.out.send_all(frames).await?;

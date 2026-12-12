@@ -52,6 +52,8 @@ pub struct Dialogs {
     active: Option<Dialog>,
     next_id: u32,
     document: Option<u32>,
+    /// The NPC of the open conversation: its game ID and whether it is a shared world NPC.
+    partner: Option<(u64, bool)>,
 }
 
 #[derive(Clone, Copy)]
@@ -117,6 +119,22 @@ struct Dialog {
 }
 
 impl Dialogs {
+    /// The NPC a dialog event concerns: the open conversation's, cleared when it closes.
+    pub fn dialog_partner(&mut self, closing: bool) -> Option<(u64, bool)> {
+        let partner = self
+            .active
+            .as_ref()
+            .map(|dialog| {
+                (
+                    dialog.actor,
+                    matches!(dialog.source, ActorSource::WorldNpc { .. }),
+                )
+            })
+            .or(self.partner);
+        self.partner = if closing { None } else { partner };
+        partner
+    }
+
     pub fn refresh_world_locations(&mut self, npcs: &WorldNpcs, space: WorldSpace) {
         let registry = npcs.lock();
         for actor in &mut self.actors {

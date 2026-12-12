@@ -54,10 +54,20 @@ packet C_DIALOG {
     int32 Unk;
 }
 
+# The client reports opening (types 0 and 1) and closing (type 2) the conversation `DialogId`;
+# the historical server reads the fields in this order.
 packet C_DIALOG_EVENT {
-    int32 Page;
     int32 DialogId;
-    int32 Unk;
+    int32 Type;
+    int32 Value;
+}
+
+# Tells nearby players that `Npc` talks with `User`, so their clients turn it toward that player.
+packet S_DIALOG_EVENT {
+    uint64 Npc;
+    uint64 User;
+    int32 Type;
+    int32 Value;
 }
 
 packet S_DIALOG_CLOSE {
