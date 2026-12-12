@@ -7,7 +7,7 @@ use rusqlite::{Result, TransactionBehavior, params};
 
 use crate::{
     ContactList, Store,
-    services::{add_item, change_balance},
+    inventory::changes::{add_item, change_balance},
 };
 
 impl Store {

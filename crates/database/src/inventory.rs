@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
+pub(crate) mod changes;
+
 use std::collections::{HashMap, HashSet};
 
 use rusqlite::{OptionalExtension, Result, Row, TransactionBehavior, params};
@@ -240,13 +242,8 @@ impl Store {
         let Some((id, current)) = existing else {
             return Ok(false);
         };
-        if amount >= current {
-            tx.execute("DELETE FROM inventory_items WHERE db_id=?1", [id])?;
-        } else {
-            tx.execute(
-                "UPDATE inventory_items SET amount=?2 WHERE db_id=?1",
-                params![id, current - amount],
-            )?;
+        if !changes::remove_stack(&tx, owner, id, current, amount)? {
+            return Ok(false);
         }
         tx.commit()?;
         Ok(true)

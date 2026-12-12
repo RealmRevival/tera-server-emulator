@@ -1,5 +1,7 @@
 # Session Handoff
 
+Inventory changes now require a transaction or savepoint. Test discarding a partial stack and retrieving a stored starting item on desktop. Stored copies count toward recovery and must be retrieved for use.
+
 Rebuild the runtime catalog for format 22. Run `cargo test --locked -p tera-datacenter gf_branch_routes -- --ignored --nocapture` with local GF data. World stages restored routes in 11 missions. Verify choices and endings in 801, 3901 and 4001 on desktop. Event credits now commit together, with a savepoint per quest. Recovery checks the active step and reports changed slots. #28 and #33 still need fresh desktop evidence.
 
 The opcode registry distinguishes ignored requests, empty responses, partial handlers and routes. Use `// coverage: empty` or `// coverage: partial` on registrations and rerun `tera-codegen progress` after a change.

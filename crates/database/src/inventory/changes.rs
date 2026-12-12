@@ -1,0 +1,203 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+//! Inventory and wallet mutations inside a caller-owned transaction.
+//! A rejected batch must roll back its scope, including any earlier stack changes.
+
+use super::Container;
+use rusqlite::{Connection, OptionalExtension, Result, Savepoint, Transaction, params};
+use std::{collections::HashSet, ops::Deref};
+
+/// Limit writes to an explicit transaction or a quest event's savepoint.
+pub(crate) trait WriteScope: Deref<Target = Connection> {}
+impl WriteScope for Transaction<'_> {}
+impl WriteScope for Savepoint<'_> {}
+
+pub(crate) fn change_balance(tx: &Transaction<'_>, owner: i32, delta: i64) -> Result<Option<i64>> {
+    let Some(minimum) = delta.min(0).checked_neg() else {
+        return Ok(None);
+    };
+    tx.query_row(
+        "UPDATE characters SET money=money+?2
+         WHERE id=?1 AND money>=?3 AND money<=?4 RETURNING money",
+        params![owner, delta, minimum, i64::MAX - delta.max(0)],
+        |row| row.get(0),
+    )
+    .optional()
+}
+
+pub(crate) fn add_item(tx: &impl WriteScope, owner: i32, item: u32, amount: u32) -> Result<bool> {
+    if item == 0 || amount == 0 || amount > i32::MAX as u32 {
+        return Ok(false);
+    }
+    let existing: Option<i64> = tx
+        .query_row(
+            "SELECT db_id FROM inventory_items
+             WHERE character_id=?1 AND container=0 AND item_id=?2
+               AND enchant=0 AND soulbound=0 AND amount<=?3
+             ORDER BY slot, db_id LIMIT 1",
+            params![owner, item, i32::MAX as u32 - amount],
+            |row| row.get(0),
+        )
+        .optional()?;
+    if let Some(id) = existing {
+        tx.execute(
+            "UPDATE inventory_items SET amount=amount+?2 WHERE db_id=?1",
+            params![id, amount],
+        )?;
+        return Ok(true);
+    }
+    let occupied = {
+        let mut query = tx.prepare_cached(
+            "SELECT slot FROM inventory_items WHERE character_id=?1 AND container=0",
+        )?;
+        query
+            .query_map([owner], |row| row.get(0))?
+            .collect::<Result<HashSet<u32>>>()?
+    };
+    let Some(slot) = (0..Container::Inventory.capacity()).find(|slot| !occupied.contains(slot))
+    else {
+        return Ok(false);
+    };
+    tx.execute(
+        "INSERT INTO inventory_items (character_id,item_id,container,slot,amount)
+         VALUES (?1,?2,0,?3,?4)",
+        params![owner, item, slot, amount],
+    )?;
+    Ok(true)
+}
+
+/// The stack must still belong to this character and have the observed quantity.
+pub(super) fn remove_stack(
+    tx: &impl WriteScope,
+    owner: i32,
+    id: i64,
+    current: u32,
+    amount: u32,
+) -> Result<bool> {
+    if amount == 0 || amount > current {
+        return Ok(false);
+    }
+    let affected = if amount == current {
+        tx.execute("DELETE FROM inventory_items WHERE character_id=?1 AND container=0 AND db_id=?2 AND amount=?3",
+            params![owner, id, current])?
+    } else {
+        tx.execute(
+            "UPDATE inventory_items SET amount=amount-?4
+                    WHERE character_id=?1 AND container=0 AND db_id=?2 AND amount=?3",
+            params![owner, id, current, amount],
+        )?
+    };
+    Ok(affected == 1)
+}
+
+pub(crate) fn remove_sale(
+    tx: &Transaction<'_>,
+    owner: i32,
+    db_id: i64,
+    item: u32,
+    amount: u32,
+    expected_slot: Option<u32>,
+) -> Result<bool> {
+    let current: Option<u32> = tx
+        .query_row(
+            "SELECT amount FROM inventory_items WHERE character_id=?1 AND db_id=?2
+         AND item_id=?3 AND container=0 AND soulbound=0 AND enchant=0
+         AND (?4 IS NULL OR slot=?4)",
+            params![owner, db_id, item, expected_slot],
+            |row| row.get(0),
+        )
+        .optional()?;
+    let Some(current) = current else {
+        return Ok(false);
+    };
+    remove_stack(tx, owner, db_id, current, amount)
+}
+
+pub(crate) fn consume_inventory_item(
+    tx: &Transaction<'_>,
+    owner: i32,
+    item: u32,
+    db_id: Option<i64>,
+) -> Result<bool> {
+    let stack: Option<(i64, u32)> = tx
+        .query_row(
+            "SELECT db_id,amount FROM inventory_items
+         WHERE character_id=?1 AND item_id=?2 AND container=0 AND amount>0
+         AND (?3 IS NULL OR db_id=?3)
+         ORDER BY slot,db_id LIMIT 1",
+            params![owner, item, db_id],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()?;
+    let Some((id, amount)) = stack else {
+        return Ok(false);
+    };
+    remove_stack(tx, owner, id, amount, 1)
+}
+
+pub(crate) fn remove_items(
+    tx: &impl WriteScope,
+    owner: i32,
+    item: u32,
+    mut amount: u32,
+) -> Result<bool> {
+    let stacks = {
+        let mut query = tx.prepare_cached(
+            "SELECT db_id,amount FROM inventory_items
+             WHERE character_id=?1 AND container=0 AND item_id=?2
+             ORDER BY slot,db_id",
+        )?;
+        query
+            .query_map(params![owner, item], |row| {
+                Ok((row.get::<_, i64>(0)?, row.get::<_, u32>(1)?))
+            })?
+            .collect::<Result<Vec<_>>>()?
+    };
+    for (id, current) in stacks {
+        let taken = amount.min(current);
+        if taken > 0 && !remove_stack(tx, owner, id, current, taken)? {
+            return Ok(false);
+        }
+        amount -= taken;
+        if amount == 0 {
+            return Ok(true);
+        }
+    }
+    Ok(amount == 0)
+}
+
+/// Apply in caller order so consumption can free a slot for a subsequent grant.
+pub(crate) fn apply_delta(
+    tx: &impl WriteScope,
+    owner: i32,
+    item: u32,
+    amount: i32,
+) -> Result<bool> {
+    match amount {
+        1.. => add_item(tx, owner, item, amount as u32),
+        ..=-1 => remove_items(tx, owner, item, amount.unsigned_abs()),
+        0 => Ok(true),
+    }
+}
+
+/// Ownership includes storage and equipment. Recovery can fill a deficit but
+/// never moves the player's existing stacks back to the bag.
+pub(crate) fn restore_missing(
+    tx: &impl WriteScope,
+    owner: i32,
+    item: u32,
+    required: i32,
+) -> Result<bool> {
+    if required < 0 {
+        return Ok(false);
+    }
+    let existing: i64 = tx.query_row(
+        "SELECT COALESCE(SUM(amount),0) FROM inventory_items WHERE character_id=?1 AND item_id=?2",
+        params![owner, item],
+        |row| row.get(0),
+    )?;
+    let missing = i64::from(required) - existing;
+    if missing <= 0 {
+        return Ok(true);
+    }
+    add_item(tx, owner, item, missing as u32)
+}

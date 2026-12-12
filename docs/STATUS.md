@@ -1,5 +1,9 @@
 # Research & Implementation Status
 
+## Inventory transactions (2026-12-12)
+
+Database regressions reproduced oversized discard deleting a whole stack and automatic recovery replacing copies already stored in the vault. The fixes reject stale quantities and restore only the character-wide deficit. A three-quest test verifies that rejecting one reward undoes its grant and partial ingredient removal while the other two transitions commit. The encrypted inventory test covers invalid discards, a valid partial discard and a reconnect.
+
 ## Branch validation and quest events (2026-12-12)
 
 Catalog 22 preserves choices until world stages load. On GF revision 387463 the embedded stages restored valid paths for missions 801, 3901, 4001, 4503, 4803, 4902, 5001, 6305, 17216, 61902 and 61904. The raw unsupported task count fell from 776 to 711 because the importer stopped erasing branch data. This count cannot establish completed gameplay. Validation checked all 28 file digests and reported 1,347 unresolved references.

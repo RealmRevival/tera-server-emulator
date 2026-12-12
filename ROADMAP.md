@@ -1,5 +1,7 @@
 # Roadmap
 
+- [x] Share inventory mutation rules across transactions and quest savepoints. Cover invalid discards and recovery with stored copies.
+
 - [x] Preserve branch edges, validate after world stages and roll back failed multi-quest events.
 - [ ] Verify routes in 801, 3901 and 4001 through choice, relog and final reward. Check remaining blocked paths against the loaded graph.
 - [ ] Verify the standalone journal information, recovery and rollback flows independently of automatic starting-item recovery.

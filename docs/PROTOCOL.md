@@ -1,5 +1,9 @@
 # TERA GF 115.02 Network & Launcher Protocol
 
+## Inventory quantities (2026-12-12)
+
+The server accepts a positive `C_DEL_ITEM.Amount` up to the current stack quantity. The encrypted test expects no refresh for zero or excess amounts, then a refresh after a valid discard. These are server safeguards. Desktop packet values still need confirmation.
+
 ## Quest recovery and route reporting (2026-12-12)
 
 On recovery of a missing starting item the encrypted movie test receives the inventory refresh, item level and one `S_INVEN_CHANGEDSLOT` for the recovered slot. Repeating the movie end leaves one item. This covers automatic recovery only. The standalone backup request remains unhandled.

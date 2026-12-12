@@ -241,6 +241,19 @@ async fn inventory_mutations_persist_and_publish_equipment_to_peers() {
         (100, 7, 100)
     );
 
+    // Invalid amounts must leave the stack untouched and send no inventory refresh.
+    for amount in [0, 5] {
+        alice
+            .send(C_DEL_ITEM {
+                GameId: actor.GameId,
+                Slot: 1,
+                Amount: amount,
+                ..Default::default()
+            })
+            .await;
+        ping(&mut alice).await;
+    }
+
     alice
         .send(C_DEL_ITEM {
             GameId: actor.GameId,

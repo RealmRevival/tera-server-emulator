@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 use crate::{
     Store,
-    services::{add_item, change_balance},
+    inventory::changes::{add_item, change_balance},
 };
 use rusqlite::{OptionalExtension, Result, Row, TransactionBehavior, params};
 #[derive(Clone)]

@@ -8,7 +8,7 @@
 
 | Module | Responsibility |
 | --- | --- |
-| `quests/` | `engine.rs` is the single path from a gameplay event to a committed quest step. Each source (kill, gather, item use, skill learn, talk, delivery, branch, movie, work object, teleport, territory) only reports what its event credits on a task (`Finish`). The engine applies one transition rule (forward `next_id`, task items, step reward, `auto_complete`), commits each step in one transaction and publishes in a fixed order: closing goal, XP and payouts, item popups, journal, markers, collections, bag and changed slots, work objects. `journal.rs` builds tracker entries once for the full and incremental journal. |
+| `quests/` | `engine.rs` is the single path from a gameplay event to a committed quest step. Each source (kill, gather, item use, skill learn, talk, delivery, branch, movie, work object, teleport, territory) only reports what its event credits on a task (`Finish`). The engine applies one transition rule (forward `next_id`, task items, step reward, `auto_complete`), commits the event in one transaction with a savepoint per step and publishes in a fixed order: closing goal, XP and payouts, item popups, journal, markers, collections, bag and changed slots, work objects. `journal.rs` builds tracker entries once for the full and incremental journal. |
 | `http/` | Router and application state, with separate status, shop and GM handlers. HTTP database operations use the blocking-task helper in `persistence.rs`. |
 | `session/` | TCP handshake and encrypted framing in `transport.rs`; session dispatch, mailbox delivery and optional deadlines in `dispatch.rs`. A pending frame read remains pinned across timer and mailbox events. |
 | `persistence.rs` | Shared database handle and blocking SQLite access used by async handlers. |
@@ -33,7 +33,7 @@ The Rust world visit owns an exclusive character reservation. Acknowledging topo
 
 Rust session mailboxes deliver peer and social frames through the owning session's outbound cipher. The world registry tracks which peers each client has been sent and filters local visibility and chat by zone scope. Party invitations and membership use a separate synchronized directory. SQLite retains the existing friend and block table layout.
 
-Inventory movement, sort, stack removal and quest abandonment use scoped transactions. The runtime catalog reads normalized metadata and uses the binary DataCenter reader as a fallback for equipment classifications and class skill grants.
+Inventory movement, sort, stack removal and quest abandonment use scoped transactions. `inventory/changes.rs` owns the shared wallet and stack operations. The caller rolls back a rejected batch. Quest savepoints allow one rejected transition to leave other accepted transitions intact. Recovery counts owned copies across the bag, vault and equipment. Consumption draws from the bag only. The runtime catalog reads normalized metadata and uses the binary DataCenter reader as a fallback for equipment classifications and class skill grants.
 
 The Rust storefront keeps quoted lines in the current world visit. The runtime catalog defines range and price rules. SQLite applies gold, exact-stack sales and purchases atomically, and the session clears the basket after settlement.
 

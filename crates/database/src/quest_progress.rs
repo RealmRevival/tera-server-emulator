@@ -4,7 +4,11 @@ use std::collections::HashSet;
 
 use rusqlite::{OptionalExtension, Result, Row, Transaction, TransactionBehavior, params};
 
-use crate::{Container, Store, journal::SavedQuest, services::apply_quest_items};
+use crate::{
+    Container, Store,
+    inventory::changes::{WriteScope, apply_delta, restore_missing},
+    journal::SavedQuest,
+};
 
 #[derive(Clone, Copy)]
 pub struct QuestStart {
@@ -114,8 +118,26 @@ fn stamp_completion(tx: &rusqlite::Connection, owner: i32, quest: i32) -> Result
     Ok(())
 }
 
+fn apply_quest_items(
+    tx: &impl WriteScope,
+    owner: i32,
+    changes: &[QuestItemChange],
+) -> Result<bool> {
+    for change in changes {
+        let applied = if change.restore_missing {
+            restore_missing(tx, owner, change.item, change.amount)?
+        } else {
+            apply_delta(tx, owner, change.item, change.amount)?
+        };
+        if !applied {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
 pub(crate) fn apply_effects(
-    tx: &rusqlite::Connection,
+    tx: &impl WriteScope,
     owner: i32,
     effects: &QuestEffects,
 ) -> Result<bool> {
@@ -200,17 +222,7 @@ impl Store {
                 params![owner, request.quest, request.step],
                 |r| r.get(0),
             )?;
-            if active
-                && !apply_quest_items(
-                    &tx,
-                    owner,
-                    &[QuestItemChange {
-                        item: request.item,
-                        amount: request.amount,
-                        restore_missing: true,
-                    }],
-                )?
-            {
+            if active && !restore_missing(&tx, owner, request.item, request.amount)? {
                 return Ok(false);
             }
         }

@@ -406,7 +406,7 @@ impl Inventory<'_> {
                     || !self.is_self(request.GameId)
                     || !self
                         .db
-                        .remove_inventory_amount(self.owner, request.Slot, request.Amount.max(1))
+                        .remove_inventory_amount(self.owner, request.Slot, request.Amount)
                         .map_err(io::Error::other)?
                 {
                     return Ok(Update::default());
