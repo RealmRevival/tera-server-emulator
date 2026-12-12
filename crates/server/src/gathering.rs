@@ -501,18 +501,11 @@ pub async fn tick(
                                 && task.tracked_objectives() == 1
                                 && let [(0, required)] = credits.as_slice()
                             {
-                                finished_steps.push(
-                                    S_UPDATE_QUEST {
-                                        Id: row.id,
-                                        DbId: row.id,
-                                        StepCompleted: true,
-                                        Goals: vec![QuestGoalEntry { Count: *required }],
-                                        CollectionCount: u16::try_from(*required)
-                                            .unwrap_or(u16::MAX),
-                                        ..Default::default()
-                                    }
-                                    .encode()?,
-                                );
+                                finished_steps.push(crate::quests::journal::finished_step(
+                                    row.id,
+                                    [*required],
+                                    u16::try_from(*required).unwrap_or(u16::MAX),
+                                )?);
                             }
                             if updated.step != row.step && !transition.effects.items.is_empty() {
                                 inventory_changed = true;

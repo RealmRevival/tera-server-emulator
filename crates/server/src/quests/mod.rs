@@ -53,9 +53,10 @@ pub async fn credit_objectives(
     let owner = visit.character().Id;
     let class = visit.character().Class;
     let rules = catalog.clone();
-    let (changed, awards) = with_database(db.clone(), move |store| {
+    let (changed, mut frames, awards) = with_database(db.clone(), move |store| {
         let rows = store.quest_journal(owner).map_err(io::Error::other)?;
         let mut changed = Vec::new();
+        let mut finished = Vec::new();
         let mut awards = StepAwards::default();
         for row in rows
             .into_iter()
@@ -82,14 +83,24 @@ pub async fn credit_objectives(
             {
                 changed.push(row.id);
                 if saved.step != task.id {
+                    // The next task replaces the hunt's counters in the snapshot. Close
+                    // the old hunt first, while the client still associates it with the mobs.
+                    // Terminal hunts retain their counters in the regular turn-in update.
+                    if saved.step > 0 && matches!(task.kind(), 2 | tera_datacenter::REPEAT_HUNT) {
+                        let mut counts = vec![0; task.tracked_objectives()];
+                        store
+                            .quest_objectives(owner, row.id, task.id, &mut counts)
+                            .map_err(io::Error::other)?;
+                        finished.push(journal::finished_step(row.id, counts, 0)?);
+                    }
                     awards.committed(owner, row.id, &transition.effects, step_reward);
                 }
             }
         }
-        Ok((changed, awards))
+        Ok((changed, finished, awards))
     })
     .await?;
-    let mut frames = awards.frames(db.clone(), catalog.clone(), visit).await?;
+    frames.extend(awards.frames(db.clone(), catalog.clone(), visit).await?);
     if !changed.is_empty() {
         let territory_changes =
             crate::territory::apply(db.clone(), catalog.clone(), visit, None).await?;

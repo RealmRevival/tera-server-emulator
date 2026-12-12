@@ -1,5 +1,7 @@
 # Research & Implementation Status
 
+Encrypted combat tests verify the 1/1 hunt update before the next task, a concurrent 1/2 hunt and the surviving target. Red marker removal for Agitated Ghilliedhu requires a GF desktop check.
+
 Encrypted tests cover manual learning, rank replacement IDs, duplicate requests and exact payment. The result, skill list, inventory and crest refresh follow the historical order. GF shortcut placement remains unverified.
 
 Encrypted loopback verifies separate grants for Damaged Zo-Zo, Needle and Thread and Sticky Grass. Gathering emits one loot notification and leaves both earlier stacks unchanged. An empty bag at the gathering checkpoint receives only grass. Quest starting-item recovery remains independent.

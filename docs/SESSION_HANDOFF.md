@@ -1,5 +1,7 @@
 # Session Handoff
 
+Retest **To Protect the Sorrow Tree** on GF. After one Agitated Ghilliedhu kill, check that red markers disappear from survivors unless another hunt needs them. The final hunt count now precedes journal replacement.
+
 Manual Learn follows the historical sequence of result, list, inventory and crest refresh. Verify Shield Barrage I in a free slot and an upgrade in its existing slot. Previously learned skills are left alone.
 
 To Soothe a Crying Child now awards and announces Damaged Zo-Zo and Needle and Thread at their respective contacts. Only Sticky Grass drops at harvest. The server ignores obsolete task restoration data in existing format 21 catalogs. Verify a fresh playthrough from the doll interaction.

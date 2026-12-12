@@ -31,6 +31,26 @@ fn find_npc_marker(
         .map(|spawn| (spawn.zone_id, spawn.xyz))
 }
 
+/// This packet has no task ID. Send it before replacing the current task.
+pub(crate) fn finished_step(
+    id: i32,
+    counts: impl IntoIterator<Item = i32>,
+    collection_count: u16,
+) -> io::Result<Vec<u8>> {
+    S_UPDATE_QUEST {
+        Id: id,
+        DbId: id,
+        StepCompleted: true,
+        Goals: counts
+            .into_iter()
+            .map(|count| QuestGoalEntry { Count: count })
+            .collect(),
+        CollectionCount: collection_count,
+        ..Default::default()
+    }
+    .encode()
+}
+
 fn snapshot(
     db: &Store,
     catalog: &RuntimeCatalog,

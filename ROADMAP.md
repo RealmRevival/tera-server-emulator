@@ -1,5 +1,7 @@
 # Roadmap
 
+Check red markers on surviving Agitated Ghilliedhus immediately after the first kill in **To Protect the Sorrow Tree**, before talking to the next NPC.
+
 Check **To Help by Gathering** for one 19 copper popup and one 198 XP popup with the same amounts in the wallet and XP ledger. Verify item-only turn-ins separately.
 
 Check the manual Learn button with a free shortcut slot and a rank upgrade. Verify that custom bindings survive relogging.

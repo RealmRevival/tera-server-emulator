@@ -424,3 +424,94 @@ async fn historical_loot_bags_drop_motes_that_apply_periodic_recovery_on_pickup(
     let end = client.receive_next::<S_ABNORMALITY_END>().await;
     assert_eq!(end.Id, 2010);
 }
+
+#[tokio::test]
+async fn kill_closes_the_old_hunt_before_switching_to_talk_and_keeps_other_hunts() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = empty_inventory_fixture(&dir.path().join("test.db"));
+    for (id, target_count) in [(59903, 1), (3002, 2)] {
+        db.lock()
+            .accept_quest(
+                1,
+                QuestStart {
+                    id,
+                    step: 2,
+                    target_count,
+                },
+            )
+            .unwrap();
+    }
+    std::fs::write(dir.path().join("quests.json"),r#"[
+        {"QuestId":59903,"IsMission":true,"Title":"To Protect the Sorrow Tree","Tasks":[
+            {"Id":2,"NextId":3,"Kind":2,"Objectives":[{"Targets":[{"HuntingZoneId":827,"TemplateId":5017}],"RequiredCount":1}]},
+            {"Id":3,"Kind":1,"Objectives":[{"Targets":[{"HuntingZoneId":827,"TemplateId":222}],"RequiredCount":1}]}]},
+        {"QuestId":3002,"IsMission":false,"Tasks":[
+            {"Id":2,"Kind":2,"Objectives":[{"Targets":[{"HuntingZoneId":827,"TemplateId":5017}],"RequiredCount":2}]}]}
+    ]"#).unwrap();
+    std::fs::write(
+        dir.path().join("player_skills.json"),
+        r#"[{"TemplateId":10101,"SkillId":10100,
+        "AttackRange":300.0,"AttackAngle":360.0,"DamageMultiplier":1.0,"StageDurationsMs":[150]}]"#,
+    )
+    .unwrap();
+    let rules = dir.path().join("gameplay.json");
+    std::fs::write(&rules,r#"{"Npcs":[{
+        "Npc":{"HuntingZoneId":827,"TemplateId":5017},"Name":"Agitated Ghilliedhu","Level":2,"MaxHp":100,"Exp":120,
+        "Spawns":[{"ZoneId":5,"X":16280,"Y":1253,"Z":-4410},{"ZoneId":5,"X":17180,"Y":1253,"Z":-4410}]
+    }]}"#).unwrap();
+    let mut catalog = RuntimeCatalog::from_cache(dir.path()).unwrap();
+    catalog.load_gameplay_rules(&rules).unwrap();
+    let (address, server) = host_test_world(db, Arc::new(catalog), None, 1).await;
+    let mut client = TestClient::connect(address, "first", 1).await;
+    let mut mobs = [
+        client.receive::<S_SPAWN_NPC>().await,
+        client.receive::<S_SPAWN_NPC>().await,
+    ];
+    mobs.sort_by(|a, b| a.X.total_cmp(&b.X));
+    client
+        .send(C_START_SKILL {
+            SkillId: (1u64 << 28) | 10100,
+            X: 16260.,
+            Y: 1253.,
+            Z: -4410.,
+            DestX: 16280.,
+            DestY: 1253.,
+            DestZ: -4410.,
+            Target: mobs[0].GameId,
+            ..Default::default()
+        })
+        .await;
+    assert_eq!(
+        client.receive_next::<S_DESPAWN_NPC>().await.GameId,
+        mobs[0].GameId
+    );
+    client.receive::<S_PLAYER_CHANGE_EXP>().await;
+    let finished = client.receive::<S_UPDATE_QUEST>().await;
+    assert_eq!(
+        (finished.Id, finished.DbId, finished.Goals[0].Count),
+        (59903, 59903, 1)
+    );
+    assert!(finished.StepCompleted && finished.Dialogs.is_empty());
+    let info = client.receive_next::<S_QUEST_INFO>().await;
+    let talk = info.Quests.iter().find(|q| q.Id == 59903).unwrap();
+    assert_eq!(talk.Step, 3);
+    assert!(talk.Dialogs.iter().all(|d| d.TemplateId != 5017));
+    let active = info.Quests.iter().find(|q| q.Id == 3002).unwrap();
+    assert_eq!(
+        (
+            active.Step,
+            active.Goals[0].Count,
+            active.Dialogs[0].TemplateId
+        ),
+        (2, 1, 5017)
+    );
+    client
+        .send(C_SET_TARGET_INFO {
+            Target: mobs[1].GameId,
+        })
+        .await;
+    let hp = client.receive_next::<S_SHOW_HP>().await;
+    assert_eq!((hp.GameId, hp.CurHp), (mobs[1].GameId, 100));
+    drop(client);
+    server.await.unwrap();
+}
