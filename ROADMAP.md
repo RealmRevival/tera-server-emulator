@@ -117,7 +117,9 @@ Everything below passes headless or encrypted loopback tests but has not been co
 
 ## Items, services and later systems
 
-- [ ] Dismantling, warehouse slot operations, pocket expansion, presets, binding, combining and repair.
+- [x] Personal warehouse money, partial stacks, swaps and sorting on one page in headless tests.
+- [ ] Verify warehouse packet layouts and sort order on GF. Resolve paging.
+- [ ] Dismantling, pocket expansion, presets, binding, combining and repair.
 - [ ] Validate the Tikat category and product fields with a small local catalog before streaming all 1,337 items.
 - [ ] The remaining GM commands by category (47 of 513 in scope), starting with NPC spawning, items and inventory, and the tutorial quest skip (`C_JUMP_QUEST`).
 - [ ] Persistent equipment progression, storage, trade, broker and guild flows.

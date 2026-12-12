@@ -1,13 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
-use std::{
-    io,
-    sync::{
-        Arc,
-        atomic::{AtomicI32, Ordering},
-    },
-};
+pub(crate) mod warehouse;
+pub use warehouse::open_warehouse_dialog;
 
+use std::{io, sync::Arc};
 use tera_database::{Container, Item, ItemSlot, MoveItem, Store};
 use tera_datacenter::RuntimeCatalog;
 use tera_protocol::{opcode, packets::*, wire::Packet};
@@ -16,10 +12,6 @@ use crate::{
     persistence::{Database, with_database},
     world::Visit,
 };
-
-const WAREHOUSE_SLOTS: u32 = 72;
-const WAREHOUSE_CONTRACT: i32 = 26;
-static NEXT_WAREHOUSE_ID: AtomicI32 = AtomicI32::new(1);
 
 #[derive(Default)]
 pub struct Update {
@@ -119,33 +111,6 @@ impl Inventory<'_> {
             frames,
             appearance: Some(appearance),
         })
-    }
-
-    fn warehouse_frame(&self, offset: i32) -> io::Result<Vec<u8>> {
-        let items = self
-            .db
-            .items(self.owner, Container::Vault)
-            .map_err(io::Error::other)?;
-        S_VIEW_WARE_EX {
-            GameId: self.game_id,
-            Container: Container::Vault as i32,
-            Offset: offset.max(0),
-            Slots: WAREHOUSE_SLOTS as i16,
-            Items: items
-                .into_iter()
-                .map(|item| WareItemEntry {
-                    Id: item.template as i32,
-                    DbId: item.db_id as u64,
-                    OwnerId: self.owner as u64,
-                    Slot: item.position.slot as i32,
-                    Amount: item.amount as i32,
-                    Enchant: item.enchant as i32,
-                    SoulboundStatus: i32::from(item.soulbound),
-                })
-                .collect(),
-            ..Default::default()
-        }
-        .encode()
     }
 
     fn tooltip(&self, request: C_SHOW_ITEM_TOOLTIP_EX) -> io::Result<Option<Vec<u8>>> {
@@ -332,38 +297,6 @@ impl Inventory<'_> {
         }
     }
 
-    fn move_warehouse(
-        &mut self,
-        from: ItemSlot,
-        to: Container,
-        target: i32,
-        id: u64,
-        offset: i32,
-    ) -> io::Result<Vec<Vec<u8>>> {
-        let destination = u32::try_from(target).ok();
-        if destination.is_some_and(|slot| slot >= WAREHOUSE_SLOTS) {
-            return Ok(Vec::new());
-        }
-        let result = self
-            .db
-            .move_item(
-                self.owner,
-                MoveItem {
-                    from,
-                    to,
-                    destination,
-                    swap: true,
-                    expected_id: (id != 0).then_some(id as i64),
-                },
-            )
-            .map_err(io::Error::other)?;
-        if result.is_some() {
-            Ok(vec![self.inventory_frame()?, self.warehouse_frame(offset)?])
-        } else {
-            Ok(Vec::new())
-        }
-    }
-
     fn is_self(&self, game_id: u64) -> bool {
         game_id == 0 || game_id == self.game_id
     }
@@ -429,45 +362,6 @@ impl Inventory<'_> {
                     return Ok(Update::default());
                 }
                 vec![self.inventory_frame()?]
-            }
-            opcode::C_VIEW_WARE => {
-                let request = C_VIEW_WARE::decode(packet)?;
-                if !self.is_self(request.GameId) {
-                    return Ok(Update::default());
-                }
-                vec![self.warehouse_frame(request.Offset)?]
-            }
-            opcode::C_PUT_WARE_ITEM => {
-                let request = C_PUT_WARE_ITEM::decode(packet)?;
-                if request.FromPocket != 0 || request.Money != 0 || !self.is_self(request.GameId) {
-                    return Ok(Update::default());
-                }
-                self.move_warehouse(
-                    ItemSlot {
-                        container: Container::Inventory,
-                        slot: request.FromSlot as u32,
-                    },
-                    Container::Vault,
-                    request.ToSlot,
-                    request.DbId,
-                    request.Offset,
-                )?
-            }
-            opcode::C_GET_WARE_ITEM => {
-                let request = C_GET_WARE_ITEM::decode(packet)?;
-                if request.ToPocket != 0 || request.Money != 0 || !self.is_self(request.GameId) {
-                    return Ok(Update::default());
-                }
-                self.move_warehouse(
-                    ItemSlot {
-                        container: Container::Vault,
-                        slot: request.FromSlot as u32,
-                    },
-                    Container::Inventory,
-                    request.ToSlot,
-                    request.DbId,
-                    request.Offset,
-                )?
             }
             _ => Vec::new(),
         };
@@ -640,50 +534,4 @@ pub async fn dispatch(
         .dispatch(code, &packet)
     })
     .await
-}
-
-pub async fn open_warehouse(
-    db: Database,
-    catalog: Arc<RuntimeCatalog>,
-    visit: &Visit,
-    packet: &[u8],
-) -> io::Result<Option<Vec<Vec<u8>>>> {
-    if packet.len() < 34 || C_REQUEST_CONTRACT::decode(packet)?.Type != WAREHOUSE_CONTRACT {
-        return Ok(None);
-    }
-    Ok(Some(open_warehouse_dialog(db, catalog, visit).await?))
-}
-
-pub async fn open_warehouse_dialog(
-    db: Database,
-    catalog: Arc<RuntimeCatalog>,
-    visit: &Visit,
-) -> io::Result<Vec<Vec<u8>>> {
-    let (owner, game_id, owner_name) = (
-        visit.character().Id,
-        visit.game_id(),
-        visit.character().Name.clone(),
-    );
-    let id = NEXT_WAREHOUSE_ID.fetch_add(1, Ordering::Relaxed);
-    let request = S_REQUEST_CONTRACT {
-        SenderName: owner_name.clone(),
-        RecipientName: "Banker".into(),
-        SenderId: game_id,
-        Type: WAREHOUSE_CONTRACT,
-        Id: id,
-        ..Default::default()
-    }
-    .encode()?;
-    let warehouse = with_database(db, move |db| {
-        Inventory {
-            db,
-            catalog,
-            owner,
-            game_id,
-            owner_name,
-        }
-        .warehouse_frame(0)
-    })
-    .await?;
-    Ok(vec![request, warehouse])
 }

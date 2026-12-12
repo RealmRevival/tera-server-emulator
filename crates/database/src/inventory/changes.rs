@@ -73,17 +73,28 @@ pub(super) fn remove_stack(
     current: u32,
     amount: u32,
 ) -> Result<bool> {
+    remove_from_container(tx, owner, Container::Inventory, id, current, amount)
+}
+
+pub(super) fn remove_from_container(
+    tx: &impl WriteScope,
+    owner: i32,
+    container: Container,
+    id: i64,
+    current: u32,
+    amount: u32,
+) -> Result<bool> {
     if amount == 0 || amount > current {
         return Ok(false);
     }
     let affected = if amount == current {
-        tx.execute("DELETE FROM inventory_items WHERE character_id=?1 AND container=0 AND db_id=?2 AND amount=?3",
-            params![owner, id, current])?
+        tx.execute("DELETE FROM inventory_items WHERE character_id=?1 AND container=?4 AND db_id=?2 AND amount=?3",
+            params![owner, id, current, container as u32])?
     } else {
         tx.execute(
             "UPDATE inventory_items SET amount=amount-?4
-                    WHERE character_id=?1 AND container=0 AND db_id=?2 AND amount=?3",
-            params![owner, id, current, amount],
+                    WHERE character_id=?1 AND container=?5 AND db_id=?2 AND amount=?3",
+            params![owner, id, current, amount, container as u32],
         )?
     };
     Ok(affected == 1)

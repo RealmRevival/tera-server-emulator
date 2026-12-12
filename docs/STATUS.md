@@ -1,5 +1,9 @@
 # Research & Implementation Status
 
+## Personal storage (2026-12-12)
+
+The encrypted client fixture deposited 750 coins, withdrew 250 and recovered the remaining 500 after reopening the database. It split a stack, swapped slots, sorted the page and merged a partial withdrawal. Invalid owners, stale item IDs, unsupported pages, insufficient funds and requests after cancellation left the tested state intact. Database tests cover integer overflow and rollback. GF desktop packet layouts and presentation remain unverified.
+
 ## Same-zone travel and interactions (2026-12-12)
 
 The encrypted storefront fixture reproduced a 500-coin debit from an old basket after village travel within shop range. Replaying the old commit now leaves the balance and bag unchanged. A new contract buys one item for 250 coins. Separate regressions check that gathering deadlines disappear before acknowledgement, document IDs advance across travel and a replacement presence releases a shared NPC even if a job still holds the old sender. Desktop presentation is pending.

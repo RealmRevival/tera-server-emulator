@@ -1,0 +1,285 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+//! Personal storage. A contract belongs to the current map and character.
+
+use super::*;
+use std::sync::atomic::{AtomicI32, Ordering};
+
+const WAREHOUSE_CONTRACT: i32 = 26;
+static NEXT_WAREHOUSE_ID: AtomicI32 = AtomicI32::new(1);
+
+fn personal(kind: i32) -> bool {
+    kind == 1 || kind == Container::Vault as i32
+}
+
+struct Transfer {
+    from: Container,
+    slot: i32,
+    destination: i32,
+    template: u32,
+    id: u64,
+    amount: i32,
+    money: i64,
+    offset: i32,
+}
+
+impl Inventory<'_> {
+    fn warehouse_frame(&self, offset: i32) -> io::Result<Vec<u8>> {
+        let items = self
+            .db
+            .items(self.owner, Container::Vault)
+            .map_err(io::Error::other)?;
+        S_VIEW_WARE_EX {
+            GameId: self.game_id,
+            Container: Container::Vault as i32,
+            Offset: offset.max(0),
+            Slots: Container::Vault.destination_capacity() as i16,
+            Money: self.db.vault_money(self.owner).map_err(io::Error::other)?,
+            Items: items
+                .into_iter()
+                .filter(|item| item.position.slot < Container::Vault.destination_capacity())
+                .map(|item| WareItemEntry {
+                    Id: item.template as i32,
+                    DbId: item.db_id as u64,
+                    OwnerId: self.owner as u64,
+                    Slot: item.position.slot as i32,
+                    Amount: item.amount as i32,
+                    Enchant: item.enchant as i32,
+                    SoulboundStatus: i32::from(item.soulbound),
+                })
+                .collect(),
+            ..Default::default()
+        }
+        .encode()
+    }
+
+    fn transfer(&mut self, request: Transfer) -> io::Result<Vec<Vec<u8>>> {
+        let deposit = request.from == Container::Inventory;
+        if request.money < 0 || request.amount < 0 {
+            return Ok(Vec::new());
+        }
+        let changed = if request.money > 0 {
+            if request.id != 0 || request.amount != 0 || request.template != 0 {
+                return Ok(Vec::new());
+            }
+            let delta = if deposit {
+                request.money
+            } else {
+                -request.money
+            };
+            self.db
+                .transfer_vault_money(self.owner, delta)
+                .map_err(io::Error::other)?
+        } else {
+            if request.slot < 0
+                || request.slot as u32 >= request.from.destination_capacity()
+                || request.destination < -1
+                || request.id > i64::MAX as u64
+            {
+                return Ok(Vec::new());
+            }
+            let to = if deposit {
+                Container::Vault
+            } else {
+                Container::Inventory
+            };
+            let movement = MoveItem {
+                from: ItemSlot {
+                    container: request.from,
+                    slot: request.slot as u32,
+                },
+                to,
+                destination: u32::try_from(request.destination).ok(),
+                swap: true,
+                expected_id: (request.id != 0).then_some(request.id as i64),
+            };
+            self.db
+                .move_quantity(
+                    self.owner,
+                    movement,
+                    request.amount as u32,
+                    request.template,
+                )
+                .map_err(io::Error::other)?
+                .is_some()
+        };
+        if !changed {
+            return Ok(Vec::new());
+        }
+        Ok(vec![
+            self.inventory_frame()?,
+            self.warehouse_frame(request.offset)?,
+        ])
+    }
+
+    fn warehouse_request(&mut self, code: u16, packet: &[u8]) -> io::Result<Vec<Vec<u8>>> {
+        match code {
+            opcode::C_VIEW_WARE => {
+                let r = C_VIEW_WARE::decode(packet)?;
+                if !self.is_self(r.GameId) || !personal(r.Type) {
+                    return Ok(Vec::new());
+                }
+                Ok(vec![self.warehouse_frame(r.Offset)?])
+            }
+            opcode::C_PUT_WARE_ITEM => {
+                let r = C_PUT_WARE_ITEM::decode(packet)?;
+                if !self.is_self(r.GameId) || !personal(r.Container) || r.FromPocket != 0 {
+                    return Ok(Vec::new());
+                }
+                self.transfer(Transfer {
+                    from: Container::Inventory,
+                    slot: r.FromSlot,
+                    destination: r.ToSlot,
+                    template: r.ItemId,
+                    id: r.DbId,
+                    amount: r.Amount,
+                    money: r.Money,
+                    offset: r.Offset,
+                })
+            }
+            opcode::C_GET_WARE_ITEM => {
+                let r = C_GET_WARE_ITEM::decode(packet)?;
+                if !self.is_self(r.GameId) || !personal(r.Container) || r.ToPocket != 0 {
+                    return Ok(Vec::new());
+                }
+                self.transfer(Transfer {
+                    from: Container::Vault,
+                    slot: r.FromSlot,
+                    destination: r.ToSlot,
+                    template: 0,
+                    id: r.DbId,
+                    amount: r.Amount,
+                    money: r.Money,
+                    offset: r.Offset,
+                })
+            }
+            opcode::C_MOVE_WARE_POS => {
+                let r = C_MOVE_WARE_POS::decode(packet)?;
+                if !self.is_self(r.GameId)
+                    || !personal(r.Container)
+                    || r.Unk1 != 0
+                    || r.Unk2 != 0
+                    || r.Unk3 != 0
+                    || r.FromSlot >= Container::Vault.destination_capacity()
+                {
+                    return Ok(Vec::new());
+                }
+                let movement = MoveItem {
+                    from: ItemSlot {
+                        container: Container::Vault,
+                        slot: r.FromSlot,
+                    },
+                    to: Container::Vault,
+                    destination: Some(r.ToSlot),
+                    swap: true,
+                    expected_id: None,
+                };
+                if self
+                    .db
+                    .move_item(self.owner, movement)
+                    .map_err(io::Error::other)?
+                    .is_none()
+                {
+                    return Ok(Vec::new());
+                }
+                Ok(vec![self.warehouse_frame(0)?])
+            }
+            opcode::C_WAREHOUSE_AUTO_SORT => {
+                let r = C_WAREHOUSE_AUTO_SORT::decode(packet)?;
+                // Only the default personal page is modeled.
+                if !personal(r.Container) || r.Unk1 != 0 || r.Unk2 != 0 {
+                    return Ok(Vec::new());
+                }
+                self.db.sort_vault(self.owner).map_err(io::Error::other)?;
+                Ok(vec![self.warehouse_frame(0)?])
+            }
+            _ => Ok(Vec::new()),
+        }
+    }
+}
+
+pub(crate) async fn dispatch(
+    db: Database,
+    catalog: Arc<RuntimeCatalog>,
+    visit: &mut Visit,
+    code: u16,
+    packet: &[u8],
+) -> io::Result<Option<Vec<Vec<u8>>>> {
+    if code == opcode::C_REQUEST_CONTRACT {
+        if packet.len() < 34 || C_REQUEST_CONTRACT::decode(packet)?.Type != WAREHOUSE_CONTRACT {
+            return Ok(None);
+        }
+        return open_warehouse_dialog(db, catalog, visit).await.map(Some);
+    }
+    if code == opcode::C_CANCEL_CONTRACT {
+        let request = C_CANCEL_CONTRACT::decode(packet)?;
+        if request.Type != WAREHOUSE_CONTRACT {
+            return Ok(None);
+        }
+        if visit.warehouse_contract != Some(request.Id) {
+            return Ok(Some(Vec::new()));
+        }
+        visit.warehouse_contract = None;
+        return Ok(Some(vec![
+            S_CANCEL_CONTRACT {
+                SenderId: visit.game_id(),
+                Type: WAREHOUSE_CONTRACT,
+                Id: request.Id,
+                ..Default::default()
+            }
+            .encode()?,
+        ]));
+    }
+    if visit.warehouse_contract.is_none() {
+        return Ok(Some(Vec::new()));
+    }
+    let owner = visit.character().Id;
+    let game_id = visit.game_id();
+    let packet = packet.to_vec();
+    with_database(db, move |db| {
+        Inventory {
+            db,
+            catalog,
+            owner,
+            game_id,
+            owner_name: String::new(),
+        }
+        .warehouse_request(code, &packet)
+    })
+    .await
+    .map(Some)
+}
+
+pub async fn open_warehouse_dialog(
+    db: Database,
+    catalog: Arc<RuntimeCatalog>,
+    visit: &mut Visit,
+) -> io::Result<Vec<Vec<u8>>> {
+    let (owner, game_id, owner_name) = (
+        visit.character().Id,
+        visit.game_id(),
+        visit.character().Name.clone(),
+    );
+    let id = NEXT_WAREHOUSE_ID.fetch_add(1, Ordering::Relaxed);
+    let request = S_REQUEST_CONTRACT {
+        SenderName: owner_name.clone(),
+        RecipientName: "Banker".into(),
+        SenderId: game_id,
+        Type: WAREHOUSE_CONTRACT,
+        Id: id,
+        ..Default::default()
+    }
+    .encode()?;
+    let warehouse = with_database(db, move |db| {
+        Inventory {
+            db,
+            catalog,
+            owner,
+            game_id,
+            owner_name,
+        }
+        .warehouse_frame(0)
+    })
+    .await?;
+    visit.warehouse_contract = Some(id);
+    Ok(vec![request, warehouse])
+}

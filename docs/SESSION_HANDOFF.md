@@ -1,5 +1,7 @@
 # Session Handoff
 
+Personal warehouse changes have encrypted headless coverage. Verify the GF storage panel, money transfers, partial stacks, slot moves and sort. Check the unknown page fields and withdrawal layout before extending beyond one page.
+
 Map loads now discard old interactions before acknowledgement. Retest village travel within shop range, travel while gathering and immediate reentry during an NPC conversation. Check that the shop reopens empty and the NPC resumes its patrol.
 
 Session phases distinguish initial selection, active presence and travel. Headless checks cover failed starter setup, disconnect during a departure script and disconnect before destination acknowledgement. On desktop check a two-player party during ordinary travel and interrupted travel. Confirm the saved destination and live HP and MP after reconnect.
@@ -193,7 +195,5 @@ Keep this file at or under 200 lines. Older sessions live in git history (and, o
 - `emu-launcher` 0.3.0 is on crates.io (published by the owner; later tags publish through crates.io Trusted Publishing). `tera-launcher` now depends on `emu-launcher-core`/`emu-launcher-ui` `0.3` instead of the Git tag.
 - Not verified yet: the installer and the update flow on a desktop.
 
-## Review follow-up (2026-12-05)
-
-Earlier fixes cover full bags, reward parcels, zone saves and peer despawn retries. See git history for regression details.
+## Review follow-up
 - Not done: party achievements still come from roster packets (only a dropped roster loses them); SQLite contention needs measuring before any pool; typed test fixtures and the `npcs.rs`/`dialog` splits are refactors left for later. The server ignores `TERA_DATACENTER_PATH` (the launcher sets it); it loads only the prebuilt catalog, which matters for releases.

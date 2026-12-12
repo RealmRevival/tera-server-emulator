@@ -45,6 +45,7 @@ pub(super) async fn run(
         Handler::Consumable => consumable(session, ctx, code, packet).await,
         Handler::Enchanting => enchanting(session, ctx, code, packet).await,
         Handler::Merchant => merchant(session, ctx, code, packet).await,
+        Handler::Warehouse => warehouse(session, ctx, code, packet).await,
         Handler::Inventory => inventory(session, ctx, code, packet).await,
         Handler::Journal => journal(session, ctx, code, packet).await,
         Handler::Services => services(session, ctx, code, packet).await,
@@ -365,6 +366,25 @@ async fn merchant(
     }
 }
 
+async fn warehouse(
+    session: &mut Session,
+    ctx: &ServerContext,
+    code: u16,
+    packet: &[u8],
+) -> io::Result<Outcome> {
+    let Some(active) = entered(&mut session.visit) else {
+        return Ok(Pass);
+    };
+    let Some(frames) =
+        inventory::warehouse::dispatch(ctx.db.clone(), ctx.catalog.clone(), active, code, packet)
+            .await?
+    else {
+        return Ok(Pass);
+    };
+    session.out.send_all(frames).await?;
+    Ok(Handled)
+}
+
 async fn inventory(
     session: &mut Session,
     ctx: &ServerContext,
@@ -546,13 +566,6 @@ async fn party(
     let Some(active) = session.visit.as_ref().filter(|v| v.entered()) else {
         return Ok(Handled);
     };
-    if code == opcode::C_REQUEST_CONTRACT
-        && let Some(frames) =
-            inventory::open_warehouse(ctx.db.clone(), ctx.catalog.clone(), active, packet).await?
-    {
-        session.out.send_all(frames).await?;
-        return Ok(Handled);
-    }
     let frames = party::dispatch(
         ctx.db.clone(),
         &ctx.players,

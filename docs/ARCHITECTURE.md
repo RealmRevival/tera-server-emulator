@@ -195,6 +195,10 @@ The Rust scheduling and ownership baseline, GF evidence boundaries and candidate
 - Active quest state controls collection visibility, work objects, and checks for the tutorial village territory. The quest transaction applies the supported ingredient consumption and item grants with the final objective credit. Inventory moves and sort operations refresh the bag from persisted slots.
 - DarkBlood's composition and World ownership notes and MHServerEmu's game-loop organization informed the state ownership review. [DarkBlood architecture](https://github.com/saitatter/darkblood-server-emulator/blob/61476456632f50c6f15c16210945c256d086cc13/docs/ARCHITECTURE.md) · [MHServerEmu game loop](https://github.com/Crypto137/MHServerEmu/blob/1a309e526a74b2066ea6705e7ca4e17c4ba32489/src/MHServerEmu.Games/Game.cs#L207)
 
+### Personal storage
+
+The warehouse route owns type 26 contracts for one map visit. Cancellation and travel clear the active ID. The local model uses one 72-slot page per character. Money transfers update the character and vault balances in one immediate SQLite transaction. Item moves share inventory ownership and slot checks. Splitting creates a new instance and preserves its attributes. Explicit quantities can merge plain matching items when at least one stack holds multiple units. Sorting compacts by template, descending enchantment, binding and instance ID. This is a deterministic local rule.
+
 ## Local Gameplay Rules
 
 The server keys world presence, NPCs, drops, and broadcasts by world space. A solo zone receives a fresh space on each visit. The player retains persisted quest progress and location. The space restores its current encounter phase from the active quest step and retires its NPCs when a player leaves or changes phase.

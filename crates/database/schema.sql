@@ -98,6 +98,11 @@ CREATE TABLE IF NOT EXISTS characters (
 );
 CREATE INDEX IF NOT EXISTS idx_characters_account ON characters(account_name);
 
+CREATE TABLE IF NOT EXISTS character_vaults (
+    character_id INTEGER PRIMARY KEY REFERENCES characters(id) ON DELETE CASCADE,
+    money INTEGER NOT NULL DEFAULT 0 CHECK(money >= 0)
+);
+
 CREATE TABLE IF NOT EXISTS character_friends (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     character_id INTEGER NOT NULL,

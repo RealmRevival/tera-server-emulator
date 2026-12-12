@@ -67,6 +67,7 @@ pub struct Visit {
     /// Area sections with item rules the player is inside (`item_sections`).
     pub item_sections: Vec<crate::item_sections::ActiveSection>,
     item_cooldowns: HashMap<ItemCooldown, Instant>,
+    pub(crate) warehouse_contract: Option<i32>,
     pub enchant_contract: Option<(i32, u64)>,
     pub merchant: Option<Merchant>,
     pub gathering: Gathering,
@@ -191,6 +192,7 @@ impl Visit {
                 hidden_tracked_quests,
                 item_sections: Vec::new(),
                 item_cooldowns: HashMap::new(),
+                warehouse_contract: None,
                 enchant_contract: None,
                 merchant: None,
                 gathering: Gathering::default(),

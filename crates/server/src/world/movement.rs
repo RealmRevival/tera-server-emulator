@@ -23,6 +23,7 @@ impl Visit {
         self.dialogs.leave_space();
         self.gathering = Gathering::default();
         self.merchant = None;
+        self.warehouse_contract = None;
         self.enchant_contract = None;
         self.companion_tick = None;
         self.item_sections.clear();
