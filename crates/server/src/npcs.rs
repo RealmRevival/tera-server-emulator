@@ -20,6 +20,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+mod aggro;
 mod combat;
 mod combat_ai;
 mod debug;
@@ -188,11 +189,13 @@ pub struct SpawnedNpc {
     abnormality_overrides: HashMap<u32, Vec<tera_datacenter::StatEffect>>,
     /// Per-attacker weak-point / runemark stacks (0..=7, Valkyrie `S_WEAK_POINT`).
     weak_points: HashMap<i32, u32>,
-    /// Per-player threat table driving `aggro_target` selection.
+    /// Hate list: aggro per player; the highest entry is `aggro_target` (see `aggro`).
     threat: HashMap<i32, f64>,
-    /// Cumulative damage taken since the last enrage (triggers at 10% max HP).
-    enrage_damage: i64,
-    /// When the current enrage window ends (36 s).
+    /// When non-target hate entries next decay.
+    aggro_decay_at: Option<Instant>,
+    /// Anger gauge filled by damage taken outside anger mode.
+    anger: i64,
+    /// When the current anger mode ends.
     enraged_until: Option<Instant>,
     /// Event territory whose `spawn` step created the NPC; it does not respawn.
     event_territory: Option<u32>,
@@ -274,9 +277,8 @@ impl SpawnedNpc {
     /// Leaves combat once nothing is left to fight: back home through the return state, or
     /// straight to peace when already there.
     fn leave_combat(&mut self, online: &Online) {
-        self.threat.clear();
-        self.enrage_damage = 0;
-        self.enraged_until = None;
+        self.clear_aggro();
+        self.end_anger();
         if dist_sq_3d(self.xyz, self.spawn_xyz) > 4.0 {
             self.returning = true;
             self.set_state(online, NpcStatus::Return, 0);

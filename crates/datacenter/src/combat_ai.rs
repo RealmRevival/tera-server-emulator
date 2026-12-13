@@ -89,19 +89,38 @@ pub struct NpcAiTrigger {
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", rename_all_fields = "camelCase")]
 pub enum NpcAiCondition {
     CombatTimeBelow(u64),
     CombatTimeAbove(u64),
     HealthBelow(f32),
     HealthAbove(f32),
     TargetWithin(f32),
-    /// Target angle in degrees `(0..=360)` relative to the NPC's facing (`GetTargetDir()` / `PcTargetByDirectionEx`).
-    TargetAngleBetween(f32, f32),
+    /// `GetTargetDir() > n`. The historical value is the target direction minus the NPC heading,
+    /// in degrees truncated toward zero and not wrapped, so it ranges over `-359..=359`.
+    TargetDirAbove(i32),
+    /// `GetTargetDir() < n`.
+    TargetDirBelow(i32),
+    /// `PcTargetByDirectionEx(direction, range, skill, minRate, maxRate, _)`: the target stands
+    /// in the sector `heading + direction ± range / 2` (degrees) and within `max_rate` times the
+    /// skill's range.
+    TargetInSector {
+        direction: i32,
+        range: i32,
+        skill_id: u32,
+        max_rate: f32,
+    },
     /// Target within `skill_range(skill_id) * rate` (`IsInSkillAttackRange`).
     InSkillRange(u32, f32),
     /// Target's class ID is one of the listed classes (`GetTargetClass()`).
     TargetClassIn(Vec<i32>),
+    /// `IsPrevAttack(mode, work) == expected`: with `last_only` the most recent work started
+    /// is `work`, otherwise `work` is among the last ten started.
+    PrevAttack {
+        last_only: bool,
+        work: u32,
+        expected: bool,
+    },
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize)]

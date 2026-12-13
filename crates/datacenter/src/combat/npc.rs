@@ -270,6 +270,8 @@ pub struct NpcTemplate {
     pub walk_speed: i16,
     pub run_speed: i16,
     pub hit_cylinders: Vec<HitCylinder>,
+    /// GF `Anger@gaugeSize`: accumulated anger that starts anger mode (0 never enrages).
+    pub anger_gauge: i64,
 }
 
 #[derive(Clone, Copy, Deserialize, Serialize)]

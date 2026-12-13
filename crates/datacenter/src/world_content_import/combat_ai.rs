@@ -235,10 +235,24 @@ fn read_triggers(
 fn conditions(raw: &str) -> Option<Vec<NpcAiCondition>> {
     let mut parsed = Vec::new();
     for expression in raw.split(" AND ") {
-        let expression: String = expression
+        let mut expression: String = expression
             .chars()
             .filter(|ch| !ch.is_whitespace())
             .collect();
+        // A parenthesized group of `AND` terms splits into terms with unbalanced parentheses.
+        let depth = |text: &str| {
+            text.chars().fold(0i32, |depth, ch| match ch {
+                '(' => depth + 1,
+                ')' => depth - 1,
+                _ => depth,
+            })
+        };
+        while depth(&expression) > 0 && expression.starts_with('(') {
+            expression.remove(0);
+        }
+        while depth(&expression) < 0 && expression.ends_with(')') {
+            expression.pop();
+        }
         // `PcTargetByAggro()` only selects the current target, which the NPC fights anyway.
         if matches!(expression.as_str(), "" | "1" | "PcTargetByAggro()") {
             continue;
@@ -252,9 +266,9 @@ fn conditions(raw: &str) -> Option<Vec<NpcAiCondition>> {
         } else if let Some(ratio) = expression.strip_prefix("GetHpRatio()>") {
             NpcAiCondition::HealthAbove(number(Some(ratio))?)
         } else if let Some(deg) = expression.strip_prefix("GetTargetDir()>") {
-            NpcAiCondition::TargetAngleBetween(number(Some(deg))?, 360.0)
+            NpcAiCondition::TargetDirAbove(deg.parse().ok()?)
         } else if let Some(deg) = expression.strip_prefix("GetTargetDir()<") {
-            NpcAiCondition::TargetAngleBetween(0.0, number(Some(deg))?)
+            NpcAiCondition::TargetDirBelow(deg.parse().ok()?)
         } else if let Some(args) = expression
             .strip_prefix("IsInSkillAttackRange(")
             .and_then(|s| s.strip_suffix(')'))
@@ -264,6 +278,16 @@ fn conditions(raw: &str) -> Option<Vec<NpcAiCondition>> {
             let _ = parts.next()?;
             let rate = parts.next().and_then(|r| number(Some(r))).unwrap_or(1.0);
             NpcAiCondition::InSkillRange(skill_id, rate)
+        } else if let Some((call, expected)) = expression
+            .strip_prefix("IsPrevAttack(")
+            .and_then(|rest| rest.split_once(")=="))
+        {
+            let (mode, work) = call.split_once(',')?;
+            NpcAiCondition::PrevAttack {
+                last_only: mode.parse::<i32>().ok()? != 0,
+                work: work.parse().ok()?,
+                expected: expected.parse::<i32>().ok()? != 0,
+            }
         } else if expression.contains("GetTargetClass()==") {
             let classes: Option<Vec<i32>> = expression
                 .split("OR")
@@ -279,11 +303,17 @@ fn conditions(raw: &str) -> Option<Vec<NpcAiCondition>> {
             .and_then(|s| s.strip_suffix(')'))
         {
             let mut parts = args.split(',');
-            let center = number(parts.next())?;
-            let spread = number(parts.next())?;
-            let min = (center - spread * 0.5).clamp(0.0, 360.0);
-            let max = (center + spread * 0.5).clamp(0.0, 360.0);
-            NpcAiCondition::TargetAngleBetween(min, max)
+            let direction = parts.next()?.parse().ok()?;
+            let range = parts.next()?.parse().ok()?;
+            let skill_id = parts.next()?.parse().ok()?;
+            let _min_rate = parts.next()?;
+            let max_rate = number(parts.next())?;
+            NpcAiCondition::TargetInSector {
+                direction,
+                range,
+                skill_id,
+                max_rate,
+            }
         } else {
             let radius = expression
                 .strip_prefix("PcTargetByDirection(360,360,1,")?
@@ -349,4 +379,31 @@ pub(super) fn compatible(ai: &NpcCombatAi, skills: &[NpcAttackSkill]) -> Option<
         profile.triggers.clear();
     }
     (has_attack || profile.flee.is_some()).then_some(profile)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn json(raw: &str) -> serde_json::Value {
+        serde_json::to_value(conditions(raw).expect("parsed")).unwrap()
+    }
+
+    #[test]
+    fn previous_attack_and_grouped_direction_terms_parse() {
+        assert_eq!(
+            json("IsPrevAttack(1, 231) == 0 AND (GetTargetDir() > -60 AND GetTargetDir() < 60)"),
+            serde_json::json!([
+                {"prevAttack": {"lastOnly": true, "work": 231, "expected": false}},
+                {"targetDirAbove": -60},
+                {"targetDirBelow": 60},
+            ])
+        );
+        assert_eq!(
+            json("PcTargetByDirectionEx(270, 120, 1108, 1, 1, 0)"),
+            serde_json::json!([{"targetInSector":
+                {"direction": 270, "range": 120, "skillId": 1108, "maxRate": 1.0}}])
+        );
+        assert!(conditions("GetUnknownThing() > 3").is_none());
+    }
 }

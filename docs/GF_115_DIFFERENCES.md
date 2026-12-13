@@ -11,7 +11,6 @@ historical `100.02` server baseline and our target client, **TERA Online PC — 
 ### Patch 101 — Dungeon Gauntlets (Late 2020)
 - **Dungeon Gauntlets:** High-difficulty dungeon gauntlet progression with tiered challenges and
   expanded card fragments/collections.
-- **Combat & AI:** No structural changes to boss enrage timers (`36 s`) or `10%` HP thresholds.
 
 ### Patch 102 — The Catalepticon (January 2021)
 - **New Instances:** *The Catalepticon* (Normal & Hard, 5-player, boss Lumikan, no entry limit)
@@ -68,9 +67,9 @@ historical `100.02` server baseline and our target client, **TERA Online PC — 
 ### Patch 110 — Resonance Dungeons & Combat Formula Rework (September / October 2021)
 - **Resonance Gates:** *Resonance Gates* and *Bloody Resonance Gates* in Balderon (5-player timed
   challenges requiring `Resonance Stones` from level 65+ dungeons).
-- **Piercing Formula Change:** Piercing (`1007` Physical / `1008` Magical) is now applied **prior
-  to** flat resistance reductions (`1009` / `1010`), preventing resistance debuffs from diluting
-  piercing value.
+- **Piercing order (unverified):** an earlier version of this note said piercing (`1007`/`1008`)
+  now applies before flat resistance reduction (`1009`/`1010`). No public patch note or GF
+  evidence was found for it, so the emulator keeps the historical order (see section 2).
 - **Tank & Healer Resistance Debuff Rework (`StatLink`):** Target resistance debuffs were
   streamlined to scale dynamically off the caster's own stats via `<StatLink type="..." ratio="..."/>`
   (e.g. Lancer *Debilitate* reducing both physical and magical resistance by a share of the
@@ -103,13 +102,13 @@ historical `100.02` server baseline and our target client, **TERA Online PC — 
 
 | Area | Historical `100.02` | GF EU `115.02` | Emulator Status |
 | :--- | :--- | :--- | :--- |
-| **Piercing vs Ignore Defence** | Piercing applied alongside/after resistance reductions | **Patch 110:** Piercing (`1007`/`1008`) applies **before** flat ignore defence (`1009`/`1010`), clamped at `-maxIgnoreDefence` (`-33333`) | **Implemented** in `crates/server/src/damage.rs` |
+| **Piercing vs Ignore Defence** | Flat reduction (`1009`/`1010`) first, clamped to `[-maxIgnoreDefence, defence]`; piercing (`1007`/`1008`) then scales a non-negative result by `1 - min(p / (p + 10000), 0.8)` | No GF evidence of a change | **Historical order** in `crates/server/src/damage.rs` |
 | **Dynamic `StatLink` Debuffs** | Static/class-specific resistance cuts | **Patch 110:** `<StatLink type="..." ratio="..."/>` scales target `1003`/`1004` (and other stats) from the caster's live stat | **Implemented** in `runtime_extraction/abnormalities.rs`, `npcs/damage.rs`, `npcs/events.rs` |
 | **Boss Gauge Layers** | `BossGage.xml` authors `layer` (segmented `X10` bars) | `BossGage` drops `layer`; client renders one bar and uses `S_BOSS_GAGE_STACK_INFO` for infinity/stack mode | **Implemented** in `combat/hits.rs` |
 | **DPS Meter** | Absent | **Patch 105–109:** Native client DPS meter driven by `S_EACH_SKILL_RESULT` & `S_BOSS_GAGE_INFO` | **Compatible** (wire fields match) |
 | **Player Stat Packet** | Earlier `S_PLAYER_STAT_UPDATE` layout | **Patch 108:** `.17` layout with physical/magical attack, defence, crit power, piercing, defence reduction, heal value | **Implemented** in `schemas/stats.prot` & `world/stats.rs` |
 | **Skill Cooldown Packet** | Single cooldown duration | **Patch 114:** `S_START_COOLTIME_SKILL` adds `UsedStacks` and `NextStackMilliseconds` | **Implemented** in `schemas/combat.prot` |
-| **Enrage & Core Boss AI** | `10%` HP threshold, `36 s` duration, `AngerMode` skills, threat table | **Unchanged** across `101`–`115.02` | **Implemented** in `npcs/damage.rs`, `npcs/combat_ai.rs` |
+| **Anger mode & hate list** | Per template `NpcData/Anger`: `gaugeSize`, `time`, `moveSpeedUpRate`; damage fills the gauge; highest aggro is the target, a new target gets `+100`, other entries decay `9% + 3`/s (`WorldData/Aggro`) | GF keeps only `Anger@gaugeSize`; no evidence of a rule change | **Implemented** in `npcs/aggro.rs` (`time` and speed from `combat/npc_anger.tsv`) |
 | **Padded x64 Request Frames** | Unpadded 32-bit/early 64-bit layouts | GF `115.02` x64 adds an 8-byte prefix on `C_START_SKILL`, `C_START_TARGETED_SKILL`, `C_START_INSTANCE_SKILL(_EX)`, `C_START_COMBO_INSTANT_SKILL`, `C_SKILL_LEARN_REQUEST` | **Implemented** in `schemas/*.prot` |
 
 ---

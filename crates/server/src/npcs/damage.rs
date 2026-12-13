@@ -49,28 +49,13 @@ impl NpcRegistry {
         if killed {
             cancelled_attack = npc.die(now);
         } else if engages {
-            let added_threat = (applied_damage.max(1) as f64) * threat_scale.max(0.0);
-            let entry = npc.threat.entry(attacker_char_id).or_insert(0.0);
-            *entry += added_threat;
-            let attacker_threat = *entry;
-            let current_threat = npc
-                .aggro_target
-                .and_then(|id| npc.threat.get(&id).copied())
-                .unwrap_or(0.0);
-            if npc.aggro_target.is_none()
-                || npc.aggro_target == Some(attacker_char_id)
-                || attacker_threat > current_threat * 1.1
-            {
-                npc.aggro_target = Some(attacker_char_id);
-            }
-            if !npc.is_enraged(now) && applied_damage > 0 && npc.max_hp >= 100 {
-                npc.enrage_damage = npc.enrage_damage.saturating_add(applied_damage);
-                let threshold = (npc.max_hp / 10).max(1);
-                if npc.enrage_damage >= threshold {
-                    npc.enrage_damage = 0;
-                    npc.enraged_until = Some(now + Duration::from_secs(36));
-                }
-            }
+            // Like the historical periodic-damage path, the hit adds its damage both as aggro
+            // and as anger.
+            npc.add_aggro(
+                attacker_char_id,
+                (applied_damage.max(1) as f64) * threat_scale.max(0.0),
+            );
+            npc.add_anger(applied_damage, now);
             npc.returning = false;
             // The hit reply carries the combat status itself.
             npc.state = super::NpcStatus::Combat;
@@ -119,8 +104,7 @@ impl NpcRegistry {
                     && !debug_passive(other.template.key)
                     && dist_sq_2d(other.xyz, origin) <= COOP_RADIUS_SQ
                 {
-                    other.aggro_target = Some(attacker_char_id);
-                    other.threat.entry(attacker_char_id).or_insert(1.0);
+                    other.add_aggro(attacker_char_id, 1.0);
                     other.state = super::NpcStatus::Combat;
                 }
             }

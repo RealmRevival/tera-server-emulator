@@ -226,6 +226,42 @@ pub fn npc_speeds(hunting_zone_id: u16, template_id: u32) -> (i16, i16) {
         .unwrap_or_else(|| panic!("combat/npc_speeds.tsv lacks the default row"))
 }
 
+/// Authored anger mode of an NPC template (`NpcData/Template/Anger`), apart from the gauge size
+/// that the GF client DataCenter keeps.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct NpcAnger {
+    /// How long anger mode lasts once the gauge fills (`time`).
+    pub time_ms: u32,
+    /// Run speed multiplier while in anger mode (`moveSpeedUpRate`).
+    pub move_speed_up_rate: f32,
+    /// Death ends anger mode (`clearAngerModeWhenDied`).
+    pub clear_when_died: bool,
+}
+
+/// Anger mode for an NPC template (`combat/npc_anger.tsv`), or the common default.
+pub fn npc_anger(hunting_zone_id: u16, template_id: u32) -> NpcAnger {
+    static TABLE: OnceLock<HashMap<(u16, u32), NpcAnger>> = OnceLock::new();
+    let table = TABLE.get_or_init(|| {
+        rows(table!("combat/npc_anger.tsv"))
+            .map(|row| {
+                (
+                    (row.get(0), row.get(1)),
+                    NpcAnger {
+                        time_ms: row.get(2),
+                        move_speed_up_rate: row.get(3),
+                        clear_when_died: row.get::<u8>(4) != 0,
+                    },
+                )
+            })
+            .collect()
+    });
+    table
+        .get(&(hunting_zone_id, template_id))
+        .or_else(|| table.get(&(0, 0)))
+        .copied()
+        .unwrap_or_else(|| panic!("combat/npc_anger.tsv lacks the default row"))
+}
+
 /// Milliseconds after `skill_id` spends stamina before the class pool regenerates again
 /// (`combat/stamina_recovery_delays.tsv`); 0 when the pool recovers at its next tick.
 pub fn stamina_recovery_delay(template_id: u32, skill_id: u32) -> u32 {
@@ -868,6 +904,13 @@ mod tests {
         assert_eq!(npc_speeds(599, 118), (60, 110));
         assert_eq!(npc_speeds(827, 5019), (45, 108));
         assert_eq!(npc_speeds(828, 5000), (0, 190));
+        assert_eq!(npc_anger(0, 0).time_ms, 16_633);
+        let predator = npc_anger(828, 5000);
+        assert_eq!(
+            (predator.time_ms, predator.move_speed_up_rate),
+            (8_906, 2.0)
+        );
+        assert_eq!(constant("aggro_new_target_bonus"), 100.0);
         assert_eq!(monster_exp(828, 5000, 300722, 5), Some(820));
         assert_eq!(monster_exp(828, 5000, 300722, 6), None);
         assert_eq!(monster_exp(828, 5000, 300723, 5), None);

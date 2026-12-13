@@ -315,7 +315,7 @@ async fn weak_point_stacks_accumulate_and_detonate_on_npc() {
 }
 
 #[tokio::test]
-async fn npc_enrages_at_ten_percent_damage_and_linked_passivity_debuffs_target() {
+async fn npc_enrages_when_its_anger_gauge_fills_and_linked_passivity_debuffs_target() {
     let temp = tempfile::tempdir().unwrap();
     let db = test_store(&temp.path().join("test.db"));
     std::fs::write(
@@ -343,7 +343,8 @@ async fn npc_enrages_at_ten_percent_damage_and_linked_passivity_debuffs_target()
         concat!(
             "header\n9\t92\t31\t1\t500\t1\t0\tTarget\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t",
             r#"[{"radius":60,"angle":0,"distance":0,"z":0,"height":120}]"#,
-            "\n"
+            // `Anger@gaugeSize`: the first hit fills it.
+            "\t1\n"
         ),
     )
     .unwrap();
@@ -367,7 +368,7 @@ async fn npc_enrages_at_ten_percent_damage_and_linked_passivity_debuffs_target()
         .await;
     let status = client.receive_next::<S_NPC_STATUS>().await;
     assert_eq!(status.GameId, target);
-    assert!(status.Enraged);
+    assert!(status.Enraged, "an authored anger gauge fills from damage");
     assert!(status.RemainingEnrageTime > 0);
     let debuff = client.receive_next::<S_ABNORMALITY_BEGIN>().await;
     assert_eq!((debuff.Target, debuff.Id), (target, 21120));

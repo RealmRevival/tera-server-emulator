@@ -780,9 +780,8 @@ impl SpawnedNpc {
         self.abnormality_ticks.clear();
         self.abnormality_overrides.clear();
         self.weak_points.clear();
-        self.threat.clear();
-        self.enrage_damage = 0;
-        self.enraged_until = None;
+        self.clear_aggro();
+        self.end_anger();
         if self.encounter.is_none() && self.event_territory.is_none() {
             let respawn_ms = self.template.behavior.respawn_ms.max(100);
             self.respawn_at = Some(now + Duration::from_millis(respawn_ms));

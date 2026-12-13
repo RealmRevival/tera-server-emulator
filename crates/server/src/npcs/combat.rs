@@ -195,7 +195,8 @@ impl NpcRegistry {
                 &mut self.next_hit_id,
                 timing,
             ) {
-                npc.aggro_target = None;
+                // The killed player leaves the hate list; the next entry becomes the target.
+                npc.drop_aggro(attack.target_id);
                 npc.combat_ai.reset();
                 attack.impacts.clear();
             } else if let Some(next) = attack.impacts.last() {
@@ -325,7 +326,7 @@ impl SpawnedNpc {
 
             let finished = attack.impacts.is_empty() && now >= attack.ends_at;
             if target_died {
-                self.aggro_target = None;
+                self.drop_aggro(attack.target_id);
                 self.combat_ai.reset();
             }
             let end_xyz = if finished { attack.end_xyz } else { npc_xyz };
@@ -375,41 +376,43 @@ impl SpawnedNpc {
         let (next_action_id, impact_deadlines) = scheduler;
         // A linked work follows the previous one at once, like the historical next attack, and
         // a short-term trigger interrupts the pause between attacks.
+        let target = super::combat_ai::TargetView::new(
+            self.xyz,
+            target_xyz,
+            dist,
+            online.players.get(&target_id).map(|p| p.class),
+        );
         if self.next_attack_at.is_some_and(|at| now < at)
             && !self.combat_ai.has_queued()
-            && !self.fire_trigger(dist, now)
+            && !self.fire_trigger(target, now)
         {
             return true;
         }
-        let target_angle_deg =
-            crate::damage::angle_from_facing(self.xyz, self.heading, target_xyz).to_degrees();
-        let target_class = online.players.get(&target_id).map(|p| p.class);
-        let (authored, chosen_skill) =
-            match self.choose_work_for(dist, target_angle_deg, target_class, now) {
-                Chosen::Act(NpcAiAction::Flee(distance)) => {
-                    self.combat_ai.flee_remaining = distance;
-                    return true;
+        let (authored, chosen_skill) = match self.choose_work_for(target, now) {
+            Chosen::Act(NpcAiAction::Flee(distance)) => {
+                self.combat_ai.flee_remaining = distance;
+                return true;
+            }
+            Chosen::Act(NpcAiAction::Social(social_id)) => {
+                if let Ok(frame) = (S_SOCIAL {
+                    Target: self.game_id,
+                    Animation: social_id,
+                    ..Default::default()
+                })
+                .encode()
+                {
+                    self.broadcast(online, &frame);
                 }
-                Chosen::Act(NpcAiAction::Social(social_id)) => {
-                    if let Ok(frame) = (S_SOCIAL {
-                        Target: self.game_id,
-                        Animation: social_id,
-                        ..Default::default()
-                    })
-                    .encode()
-                    {
-                        self.broadcast(online, &frame);
-                    }
-                    return true;
-                }
-                Chosen::Act(NpcAiAction::Move(_) | NpcAiAction::Event(_)) => return true,
-                Chosen::Act(NpcAiAction::Skill(id)) => (
-                    true,
-                    self.attack_skills.iter().find(|skill| skill.skill_id == id),
-                ),
-                Chosen::Wait => return false,
-                Chosen::Rules => (false, self.select_attack(dist, attack_range)),
-            };
+                return true;
+            }
+            Chosen::Act(NpcAiAction::Move(_) | NpcAiAction::Event(_)) => return true,
+            Chosen::Act(NpcAiAction::Skill(id)) => (
+                true,
+                self.attack_skills.iter().find(|skill| skill.skill_id == id),
+            ),
+            Chosen::Wait => return false,
+            Chosen::Rules => (false, self.select_attack(dist, attack_range)),
+        };
         let reaction_skill_id = chosen_skill
             .and_then(|s| s.reaction_skill_id)
             .filter(|id| (1..1 << 28).contains(id));

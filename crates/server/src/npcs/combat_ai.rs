@@ -12,6 +12,52 @@ use crate::damage::Roll;
 
 use super::SpawnedNpc;
 
+/// Radians to TERA angle units, as the historical server converts them (slightly below
+/// `32768 / PI`).
+const UNITS_PER_RADIAN: f32 = 10_430.219;
+
+/// Where the NPC's target stands, as the AI conditions see it.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct TargetView {
+    pub(super) distance: f32,
+    /// Direction from the NPC to the target in TERA angle units (65,536 per turn).
+    pub(super) angle: i16,
+    pub(super) class: Option<i32>,
+}
+
+impl TargetView {
+    pub(super) fn new(from: [f32; 3], to: [f32; 3], distance: f32, class: Option<i32>) -> Self {
+        let radians = (to[1] - from[1]).atan2(to[0] - from[0]);
+        Self {
+            distance,
+            // Truncated to an integer, then wrapped to 16 bits like the historical server.
+            angle: (radians * UNITS_PER_RADIAN) as i32 as i16,
+            class,
+        }
+    }
+}
+
+/// Historical `GetTargetDir()`: the target direction minus the NPC heading, converted to
+/// degrees with truncation toward zero. The difference is not wrapped, so a target just across
+/// the rear seam reads close to `-360` or `360`.
+fn target_dir(angle: i16, heading: i16) -> i32 {
+    (i32::from(angle) - i32::from(heading)) * 360 / 65_536
+}
+
+/// Historical sector test of `PcTargetByDirectionEx`: the sector center is the heading plus the
+/// authored direction, wrapped to 16 bits, and spans half the authored range on each side. The
+/// target angle may match directly or one full turn up or down.
+fn in_sector(angle: i16, heading: i16, direction: i32, range: i32) -> bool {
+    let offset = ((direction * 65_536 / 360) & 0xffff) as u16 as i16;
+    let center = i32::from(heading.wrapping_add(offset));
+    let half = ((range * 65_536 / 360) as u32 >> 1) as i32;
+    let (low, high) = (center - half, center + half);
+    let angle = i32::from(angle);
+    [angle, angle + 65_536, angle - 65_536]
+        .iter()
+        .any(|angle| (low..=high).contains(angle))
+}
+
 #[derive(Default)]
 pub(super) struct CombatAiState {
     pub(super) started: Option<Instant>,
@@ -27,6 +73,31 @@ pub(super) struct CombatAiState {
     pub(super) moving: Option<[f32; 3]>,
     /// Event group an AI work started, for the registry to run.
     pub(super) pending_event: Option<u32>,
+    /// The last ten works started (`IsPrevAttack`).
+    recent: RecentWorks,
+}
+
+/// The historical AI attack history: a ring of the last ten work IDs. The slot index starts
+/// at zero and advances before each write, so the first work lands in slot one.
+#[derive(Default, Clone, Copy)]
+struct RecentWorks {
+    ids: [u32; 10],
+    last: usize,
+}
+
+impl RecentWorks {
+    fn push(&mut self, work: u32) {
+        self.last = (self.last + 1) % self.ids.len();
+        self.ids[self.last] = work;
+    }
+
+    fn matches(&self, last_only: bool, work: u32) -> bool {
+        if last_only {
+            self.ids[self.last] == work
+        } else {
+            self.ids.contains(&work)
+        }
+    }
 }
 
 impl CombatAiState {
@@ -115,16 +186,16 @@ impl SpawnedNpc {
     /// profile uses the general attack rules.
     #[cfg(test)]
     pub(super) fn choose_work(&mut self, distance: f32, now: Instant) -> Chosen {
-        self.choose_work_for(distance, 0.0, None, now)
+        let ahead = TargetView {
+            distance,
+            angle: self.heading,
+            class: None,
+        };
+        self.choose_work_for(ahead, now)
     }
 
-    pub(super) fn choose_work_for(
-        &mut self,
-        distance: f32,
-        target_angle_deg: f32,
-        target_class: Option<i32>,
-        now: Instant,
-    ) -> Chosen {
+    pub(super) fn choose_work_for(&mut self, target: TargetView, now: Instant) -> Chosen {
+        let distance = target.distance;
         let behavior = &self.template.behavior;
         if !behavior.attack_priority.is_empty()
             || !behavior.attack_phases.is_empty()
@@ -136,7 +207,7 @@ impl SpawnedNpc {
             return Chosen::Rules;
         }
         if self.combat_ai.queued.is_none() {
-            self.fire_trigger_for(distance, target_angle_deg, target_class, now);
+            self.fire_trigger(target, now);
         }
         let enraged = self.is_enraged(now);
         let behavior = &self.template.behavior;
@@ -170,13 +241,15 @@ impl SpawnedNpc {
                         .is_none_or(|&ready| now >= ready)
                     && holds(
                         &work.conditions,
-                        elapsed,
-                        health,
-                        distance,
-                        target_angle_deg,
-                        target_class,
-                        &self.attack_skills,
-                        fallback,
+                        &Situation {
+                            elapsed,
+                            health,
+                            heading: self.heading,
+                            target,
+                            skills: &self.attack_skills,
+                            fallback_range: fallback,
+                            recent: self.combat_ai.recent,
+                        },
                     )
                     && self.wander_rng.unit() < f64::from(work.probability)
             });
@@ -185,6 +258,7 @@ impl SpawnedNpc {
             return Chosen::Wait;
         };
         let action = work.action_for(enraged);
+        self.combat_ai.recent.push(work.id);
         self.combat_ai.work_ready.insert(
             work.id,
             now + Duration::from_millis(u64::from(work.cooldown_ms)),
@@ -211,17 +285,7 @@ impl SpawnedNpc {
     /// Checks the short-term triggers and queues the work of the first that fires. Like the
     /// historical `ShorttermTarget`, this runs whenever the NPC is free to act, before the
     /// pause between ordinary attacks.
-    pub(super) fn fire_trigger(&mut self, distance: f32, now: Instant) -> bool {
-        self.fire_trigger_for(distance, 0.0, None, now)
-    }
-
-    pub(super) fn fire_trigger_for(
-        &mut self,
-        distance: f32,
-        target_angle_deg: f32,
-        target_class: Option<i32>,
-        now: Instant,
-    ) -> bool {
+    pub(super) fn fire_trigger(&mut self, target: TargetView, now: Instant) -> bool {
         let Some(profile) = self.template.behavior.combat_ai.as_ref() else {
             return false;
         };
@@ -235,13 +299,15 @@ impl SpawnedNpc {
                 .is_none_or(|&ready| now >= ready)
                 && holds(
                     &trigger.conditions,
-                    elapsed,
-                    health,
-                    distance,
-                    target_angle_deg,
-                    target_class,
-                    &self.attack_skills,
-                    fallback,
+                    &Situation {
+                        elapsed,
+                        health,
+                        heading: self.heading,
+                        target,
+                        skills: &self.attack_skills,
+                        fallback_range: fallback,
+                        recent: self.combat_ai.recent,
+                    },
                 )
                 && self.wander_rng.unit() < f64::from(trigger.probability)
         });
@@ -283,31 +349,110 @@ fn scaled_range(range: f32, rate: f32) -> f32 {
     if rate > 0.0 { range * rate } else { range }
 }
 
-#[allow(clippy::too_many_arguments)]
-fn holds(
-    conditions: &[NpcAiCondition],
+/// What the AI conditions are checked against.
+struct Situation<'a> {
     elapsed: Duration,
     health: f32,
-    distance: f32,
-    target_angle_deg: f32,
-    target_class: Option<i32>,
-    skills: &[tera_datacenter::NpcAttackSkill],
+    heading: i16,
+    target: TargetView,
+    skills: &'a [tera_datacenter::NpcAttackSkill],
     fallback_range: f32,
-) -> bool {
+    recent: RecentWorks,
+}
+
+fn holds(conditions: &[NpcAiCondition], at: &Situation<'_>) -> bool {
+    let distance = at.target.distance;
+    let range = |skill_id: u32, rate: f32| {
+        scaled_range(skill_range(at.skills, skill_id, at.fallback_range), rate)
+    };
     conditions.iter().all(|cond| match cond {
-        NpcAiCondition::CombatTimeBelow(ms) => elapsed < Duration::from_millis(*ms),
-        NpcAiCondition::CombatTimeAbove(ms) => elapsed > Duration::from_millis(*ms),
-        NpcAiCondition::HealthBelow(ratio) => health < *ratio,
-        NpcAiCondition::HealthAbove(ratio) => health > *ratio,
+        NpcAiCondition::CombatTimeBelow(ms) => at.elapsed < Duration::from_millis(*ms),
+        NpcAiCondition::CombatTimeAbove(ms) => at.elapsed > Duration::from_millis(*ms),
+        NpcAiCondition::HealthBelow(ratio) => at.health < *ratio,
+        NpcAiCondition::HealthAbove(ratio) => at.health > *ratio,
         NpcAiCondition::TargetWithin(radius) => distance <= *radius,
-        NpcAiCondition::TargetAngleBetween(min, max) => {
-            target_angle_deg >= *min && target_angle_deg <= *max
+        NpcAiCondition::TargetDirAbove(degrees) => {
+            target_dir(at.target.angle, at.heading) > *degrees
         }
-        NpcAiCondition::InSkillRange(skill_id, rate) => {
-            distance <= scaled_range(skill_range(skills, *skill_id, fallback_range), *rate)
+        NpcAiCondition::TargetDirBelow(degrees) => {
+            target_dir(at.target.angle, at.heading) < *degrees
         }
-        NpcAiCondition::TargetClassIn(classes) => {
-            target_class.is_some_and(|class| classes.contains(&class))
+        NpcAiCondition::TargetInSector {
+            direction,
+            range: spread,
+            skill_id,
+            max_rate,
+        } => {
+            in_sector(at.target.angle, at.heading, *direction, *spread)
+                && distance <= range(*skill_id, *max_rate)
         }
+        NpcAiCondition::InSkillRange(skill_id, rate) => distance <= range(*skill_id, *rate),
+        NpcAiCondition::TargetClassIn(classes) => at
+            .target
+            .class
+            .is_some_and(|class| classes.contains(&class)),
+        NpcAiCondition::PrevAttack {
+            last_only,
+            work,
+            expected,
+        } => at.recent.matches(*last_only, *work) == *expected,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const DEG: i32 = 65_536 / 360;
+
+    #[test]
+    fn target_dir_is_an_unwrapped_heading_difference_truncated_toward_zero() {
+        assert_eq!(target_dir(0, 0), 0);
+        // 59.99 degrees to the left reads 59, to the right -59.
+        assert_eq!(target_dir((60 * DEG - 1) as i16, 0), 59);
+        assert_eq!(target_dir((-60 * DEG + 1) as i16, 0), -59);
+        // Facing +170 degrees with the target at -170 degrees: about -340, not +20.
+        let heading = (170 * DEG) as i16;
+        assert_eq!(target_dir((-170 * DEG) as i16, heading), -339);
+    }
+
+    #[test]
+    fn sector_is_centered_on_heading_plus_direction_and_wraps_the_seam() {
+        // `PcTargetByDirectionEx(270, 120, ...)`: 210..=330 degrees to the left, i.e. the right.
+        assert!(in_sector((-90 * DEG) as i16, 0, 270, 120));
+        assert!(!in_sector((90 * DEG) as i16, 0, 270, 120));
+        // Centered on 10 degrees, the sector reaches back across 0 to -50.
+        assert!(in_sector((-40 * DEG) as i16, 0, 10, 120));
+        assert!(!in_sector((-80 * DEG) as i16, 0, 10, 120));
+        // Heading near the seam: the center wraps to 16 bits.
+        let heading = (175 * DEG) as i16;
+        assert!(in_sector((-175 * DEG) as i16, heading, 10, 60));
+    }
+
+    #[test]
+    fn recent_works_hold_the_last_ten_and_start_in_slot_one() {
+        let mut recent = RecentWorks::default();
+        assert!(recent.matches(true, 0), "slot zero starts empty");
+        for work in 1..=11 {
+            recent.push(work);
+        }
+        assert!(recent.matches(true, 11));
+        assert!(!recent.matches(true, 10));
+        assert!(recent.matches(false, 2));
+        assert!(
+            !recent.matches(false, 1),
+            "the eleventh push overwrote the first"
+        );
+    }
+
+    #[test]
+    fn target_view_uses_the_historical_angle_conversion() {
+        let view = TargetView::new([0.0; 3], [0.0, 100.0, 0.0], 100.0, None);
+        assert_eq!(
+            view.angle,
+            (std::f32::consts::FRAC_PI_2 * UNITS_PER_RADIAN) as i16
+        );
+        let behind = TargetView::new([0.0; 3], [-100.0, 0.0, 0.0], 100.0, None);
+        assert_eq!(behind.angle, (PI * UNITS_PER_RADIAN) as i32 as i16);
+    }
 }

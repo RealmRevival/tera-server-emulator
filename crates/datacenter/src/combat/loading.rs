@@ -98,6 +98,11 @@ pub(crate) fn load_npcs_tsv(path: &Path) -> io::Result<HashMap<QuestNpc, NpcTemp
                     .map(|text| serde_json::from_str(text))
                     .transpose()?
                     .unwrap_or_default(),
+                anger_gauge: parts
+                    .get(21)
+                    .and_then(|s| s.parse::<i64>().ok())
+                    .unwrap_or(0)
+                    .max(0),
             },
         );
     }

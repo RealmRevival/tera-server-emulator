@@ -386,22 +386,31 @@ fn combined_power(
         DamageType::None => (1.0, 0.0, 0.0, 0.0),
     };
     let type_power = if critical { type_power.max(1.0) } else { 1.0 };
-    let pen_rate = if piercing > 0.0 {
-        (piercing / (piercing + constant("damage_penetration_const")))
-            .clamp(0.0, constant("max_damage_penetration"))
-    } else {
-        0.0
-    };
-    let after_pierce = if raw_def > 0.0 {
-        raw_def * (1.0 - pen_rate)
-    } else {
-        raw_def
-    };
-    let min_def = -constant("max_ignore_defence");
-    let type_defence = (after_pierce - ignore_def).clamp(min_def, raw_def.max(min_def));
+    let type_defence = type_defence(raw_def, ignore_def, piercing);
     let defence_const = constant("type_defence_const");
     (attack * type_power / critical_rate / constant("type_attack_const"))
         * (1.0 - type_defence / (type_defence + defence_const))
+}
+
+/// The defender's physical or magical defence after the attacker's flat reduction and piercing.
+///
+/// The historical server subtracts the flat reduction first and keeps the result between
+/// `-max_ignore_defence` and the raw defence. Piercing then scales only a non-negative result
+/// by `1 - min(piercing / (piercing + damage_penetration_const), max_damage_penetration)`.
+fn type_defence(raw: f64, ignore: f64, piercing: f64) -> f64 {
+    let floor = -constant("max_ignore_defence");
+    let reduced = raw - ignore;
+    let defence = if reduced < floor {
+        floor
+    } else {
+        raw.min(reduced)
+    };
+    if defence < 0.0 {
+        return defence;
+    }
+    let rate = (piercing / (piercing + constant("damage_penetration_const")))
+        .min(constant("max_damage_penetration"));
+    defence * (1.0 - rate)
 }
 
 pub fn defence(defender: &Defender, ignore_defence_rate: f64) -> f64 {
@@ -561,6 +570,20 @@ mod tests {
             Direction::from_positions([0.0; 3], 0, [0.0, 100.0, 0.0]),
             Direction::Side
         );
+    }
+
+    #[test]
+    fn flat_reduction_precedes_piercing_and_negative_defence_is_not_pierced() {
+        // 50,000 - 5,000 = 45,000, then 10,000 piercing halves it.
+        assert!((type_defence(50_000.0, 5_000.0, 10_000.0) - 22_500.0).abs() < 1e-6);
+        // A reduction below zero keeps the negative value and skips piercing.
+        assert!((type_defence(1_000.0, 5_000.0, 10_000.0) + 4_000.0).abs() < 1e-6);
+        // The floor is -max_ignore_defence and a negative reduction never raises defence.
+        assert!((type_defence(0.0, 1.0e9, 0.0) + constant("max_ignore_defence")).abs() < 1e-6);
+        assert!((type_defence(100.0, -50.0, 0.0) - 100.0).abs() < 1e-6);
+        // Piercing is capped at max_damage_penetration.
+        let capped = 1.0 - constant("max_damage_penetration");
+        assert!((type_defence(1_000.0, 0.0, 1.0e9) - 1_000.0 * capped).abs() < 1e-3);
     }
 
     #[test]

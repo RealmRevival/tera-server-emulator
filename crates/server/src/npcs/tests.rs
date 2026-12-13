@@ -273,7 +273,12 @@ fn combat_ai_uses_anger_skill_when_enraged_and_checks_angle_and_class() {
                 distance_rate: 1.0,
                 cooldown_ms: 0,
                 conditions: vec![
-                    NpcAiCondition::TargetAngleBetween(150.0, 210.0),
+                    NpcAiCondition::TargetInSector {
+                        direction: 180,
+                        range: 60,
+                        skill_id: 3104,
+                        max_rate: 1.0,
+                    },
                     NpcAiCondition::TargetClassIn(vec![0, 1]),
                 ],
                 next: None,
@@ -294,21 +299,28 @@ fn combat_ai_uses_anger_skill_when_enraged_and_checks_angle_and_class() {
     });
     let now = Instant::now();
     npc.combat_ai.started = Some(now);
+    let heading = npc.heading;
+    let view = |turn: i16, class| super::combat_ai::TargetView {
+        distance: 50.0,
+        angle: heading.wrapping_add(turn),
+        class: Some(class),
+    };
+    let (ahead, behind) = (view(1_820, 0), view(i16::MIN, 0));
     assert!(matches!(
-        npc.choose_work_for(50.0, 10.0, Some(0), now),
+        npc.choose_work_for(ahead, now),
         Chosen::Act(NpcAiAction::Skill(3101))
     ));
     assert!(matches!(
-        npc.choose_work_for(50.0, 180.0, Some(0), now),
+        npc.choose_work_for(behind, now),
         Chosen::Act(NpcAiAction::Skill(3104))
     ));
     npc.enraged_until = Some(now + Duration::from_secs(36));
     assert!(matches!(
-        npc.choose_work_for(50.0, 180.0, Some(0), now),
+        npc.choose_work_for(behind, now),
         Chosen::Act(NpcAiAction::Skill(2104))
     ));
     assert!(matches!(
-        npc.choose_work_for(50.0, 180.0, Some(6), now),
+        npc.choose_work_for(view(i16::MIN, 6), now),
         Chosen::Act(NpcAiAction::Skill(2101))
     ));
 }
@@ -527,4 +539,95 @@ fn hiding_a_quest_actor_for_one_viewer_preserves_shared_state() {
     assert!(first.is_empty() && peer.contains(&id));
     assert_eq!(registry.npcs[&id].aggro_target, Some(2));
     assert!(!tera_assets::fixed_pose(599, 151, 530211));
+}
+
+fn single_monster(hp: i64) -> NpcRegistry {
+    let directory = tempfile::tempdir().unwrap();
+    let rules = directory.path().join("rules.json");
+    std::fs::write(
+        &rules,
+        format!(
+            r#"{{"Npcs":[{{"Npc":{{"HuntingZoneId":9,"TemplateId":502}},"MaxHp":{hp},
+                "Spawns":[{{"ZoneId":5,"X":0,"Y":0,"Z":0}}]}}]}}"#
+        ),
+    )
+    .unwrap();
+    let mut catalog = RuntimeCatalog::default();
+    catalog.load_gameplay_rules(&rules).unwrap();
+    let mut registry = NpcRegistry::default();
+    registry.ensure_space(WorldSpace::Shared(5), &catalog);
+    registry
+}
+
+#[test]
+fn hate_list_targets_the_highest_entry_with_the_new_target_bonus() {
+    let mut registry = single_monster(100_000);
+    let space = WorldSpace::Shared(5);
+    let id = *registry.npcs.keys().next().unwrap();
+    registry.apply_damage(space, id, 1, 300).unwrap();
+    let npc = &registry.npcs[&id];
+    assert_eq!(npc.aggro_target, Some(1));
+    // The first target also receives `newTargetAggroBonus` (100).
+    assert_eq!(npc.threat[&1], 400.0);
+
+    // 350 < 400: no switch, the historical server has no other hysteresis.
+    registry.apply_damage(space, id, 2, 350).unwrap();
+    assert_eq!(registry.npcs[&id].aggro_target, Some(1));
+    let result = registry.apply_damage(space, id, 2, 100).unwrap();
+    assert_eq!(registry.npcs[&id].aggro_target, Some(2));
+    assert_eq!(result.aggro_target_game_id, game_id(2));
+    assert_eq!(registry.npcs[&id].threat[&2], 550.0);
+
+    // A lost target leaves the list and the next entry takes over.
+    let npc = registry.npcs.get_mut(&id).unwrap();
+    assert_eq!(npc.drop_aggro(2), Some(1));
+    assert_eq!(npc.threat[&1], 500.0);
+}
+
+#[test]
+fn hate_entries_other_than_the_target_decay_each_second() {
+    let mut registry = single_monster(100_000);
+    let space = WorldSpace::Shared(5);
+    let id = *registry.npcs.keys().next().unwrap();
+    registry.apply_damage(space, id, 1, 1_000).unwrap();
+    registry.apply_damage(space, id, 2, 500).unwrap();
+    let npc = registry.npcs.get_mut(&id).unwrap();
+    let now = Instant::now();
+    npc.decay_aggro(now);
+    assert_eq!(
+        npc.threat[&2], 500.0,
+        "the first call only schedules the decay"
+    );
+    npc.decay_aggro(now + Duration::from_millis(999));
+    assert_eq!(npc.threat[&2], 500.0);
+    npc.decay_aggro(now + Duration::from_secs(1));
+    // 500 - trunc(500 * 0.09 + 3) = 452; the target keeps its aggro.
+    assert_eq!(npc.threat[&2], 452.0);
+    assert_eq!(npc.threat[&1], 1_100.0);
+}
+
+#[test]
+fn anger_mode_needs_an_authored_gauge_and_lasts_the_authored_time() {
+    let mut registry = single_monster(100_000);
+    let space = WorldSpace::Shared(5);
+    let id = *registry.npcs.keys().next().unwrap();
+    // Without a gauge (like the Stepstone monsters) damage never starts anger mode.
+    registry.apply_damage(space, id, 1, 50_000).unwrap();
+    assert!(!registry.npcs[&id].is_enraged(Instant::now()));
+
+    let npc = registry.npcs.get_mut(&id).unwrap();
+    npc.end_anger();
+    npc.template.anger_gauge = 1_000;
+    let result = registry.apply_damage(space, id, 1, 999).unwrap();
+    assert!(!result.enraged);
+    let result = registry.apply_damage(space, id, 1, 1).unwrap();
+    assert!(result.enraged);
+    let time = tera_assets::npc_anger(9, 502).time_ms;
+    assert!((time - 1_000..=time).contains(&(result.remaining_enrage_ms as u32)));
+    let npc = registry.npcs.get_mut(&id).unwrap();
+    let base = npc.template.run_speed.max(1);
+    assert!(npc.angry_run_speed(base, Instant::now()) > base);
+    npc.end_anger();
+    assert_eq!(npc.anger, 0);
+    assert!(!npc.is_enraged(Instant::now()));
 }

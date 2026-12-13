@@ -85,7 +85,7 @@ impl SpawnedNpc {
                 {
                     let heading = heading_toward(self.xyz, [spot.x, spot.y, spot.z]);
                     self.alert_target = None;
-                    self.aggro_target = Some(spot.id);
+                    self.add_aggro(spot.id, tera_assets::constant("aggro_first_by_view"));
                     if alert_radius > 0.0 {
                         self.turn(online, heading);
                     }

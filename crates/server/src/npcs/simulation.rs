@@ -173,10 +173,11 @@ impl NpcRegistry {
                     continue;
                 }
             }
+            npc.decay_aggro(now);
             if let Some(until) = npc.enraged_until
                 && now >= until
             {
-                npc.enraged_until = None;
+                npc.end_anger();
                 let target = npc
                     .aggro_target
                     .map_or(npc.npc_target.unwrap_or(0), game_id);
@@ -293,8 +294,6 @@ impl NpcRegistry {
             // player standing at the edge of its view radius in the same tick it engaged.
             let within_leash = dist_sq_3d(npc.spawn_xyz, npc.xyz) <= leash_sq;
             let Some(target_xyz) = target_pos.filter(|_| within_leash) else {
-                // Lost target or exceeded leash: clear aggro and return to spawn.
-                npc.aggro_target = None;
                 npc.active_attack = None;
                 npc.next_attack_at = None;
                 npc.combat_ai.reset();
@@ -306,6 +305,20 @@ impl NpcRegistry {
                     .encode()
                 {
                     let _ = old.mailbox.try_send(frame);
+                }
+                // A lost target leaves the hate list and the next entry takes over; past the
+                // leash the NPC forgets everyone and returns to spawn.
+                if within_leash && let Some(next) = npc.drop_aggro(target_id) {
+                    if let Some(player) = online.players.get(&next)
+                        && let Ok(frame) = (S_NPC_TARGET_USER {
+                            Target: npc.game_id,
+                            Status: 1,
+                        })
+                        .encode()
+                    {
+                        let _ = player.mailbox.try_send(frame);
+                    }
+                    continue;
                 }
                 npc.leave_combat(&online);
                 resets.push((npc.space, npc.template.key));
