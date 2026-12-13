@@ -1,0 +1,144 @@
+{
+  "categories": [
+    {
+      "id": "world",
+      "title": "World & Network (Server)"
+    },
+    {
+      "id": "test",
+      "title": "Desktop Test Switches (Server)"
+    },
+    {
+      "id": "diagnostic",
+      "title": "Diagnostics & Traces (Server)"
+    },
+    {
+      "id": "data",
+      "title": "Data Paths (Server)"
+    }
+  ],
+  "toggles": [
+    {
+      "key": "TERA_NATIVE_ITEM_MIX_TEST",
+      "section": "server",
+      "category": "test",
+      "label": "Native item mixing (contract 33)",
+      "description": "Routes mix items such as Needle and Thread through the candidate merge contract.",
+      "default": false
+    },
+    {
+      "key": "TERA_NPC_IMPACT_DEADLINES",
+      "section": "server",
+      "category": "test",
+      "label": "NPC impact deadline scheduler",
+      "description": "Resolves authored NPC skill impacts on their own deadlines instead of the simulation tick.",
+      "default": false
+    },
+    {
+      "key": "TERA_TRACE_WORK_TRAVEL",
+      "section": "server",
+      "category": "diagnostic",
+      "label": "Work-object travel trace",
+      "description": "Logs a [WorkTravel] line with the interval between a departure script and the topology load.",
+      "default": false
+    }
+  ],
+  "texts": [
+    {
+      "key": "TERA_SOLO_ZONES",
+      "section": "server",
+      "category": "world",
+      "label": "Solo zones",
+      "description": "Comma-separated zone IDs where each player sees only their own actors and local chat.",
+      "placeholder": "9828"
+    },
+    {
+      "key": "TERA_BIND_ADDRESS",
+      "section": "server",
+      "category": "world",
+      "label": "Bind address",
+      "description": "Address the game port listens on. Use 0.0.0.0 for LAN play; the default is 127.0.0.1.",
+      "placeholder": "127.0.0.1"
+    },
+    {
+      "key": "TERA_SERVER_NAME",
+      "section": "server",
+      "category": "world",
+      "label": "Server name",
+      "description": "Name reported by the status endpoint.",
+      "placeholder": "TeraEmu-115.02"
+    },
+    {
+      "key": "TERA_DEBUG_PASSIVE_NPCS",
+      "section": "server",
+      "category": "test",
+      "label": "Passive NPCs",
+      "description": "Comma-separated hunting zone:template keys that never enter combat, for example 828:5000.",
+      "placeholder": "828:5000"
+    },
+    {
+      "key": "TERA_PACKET_TRACE_PATH",
+      "section": "server",
+      "category": "diagnostic",
+      "label": "Packet trace file",
+      "description": "Writes decoded packets to this file.",
+      "placeholder": "data/packets.jsonl"
+    },
+    {
+      "key": "TERA_XP_TRACE_PATH",
+      "section": "server",
+      "category": "diagnostic",
+      "label": "XP ledger file",
+      "description": "Records kill, quest and GM experience awards in TSV. Replaces the file at server startup.",
+      "placeholder": "data/xp.tsv"
+    },
+    {
+      "key": "TERA_TIMING_TRACE_PATH",
+      "section": "server",
+      "category": "diagnostic",
+      "label": "Timing trace file",
+      "description": "Writes handler timing samples to this file.",
+      "placeholder": "data/timing.json"
+    },
+    {
+      "key": "TERA_PROFILE_PATH",
+      "section": "server",
+      "category": "diagnostic",
+      "label": "Profiler report",
+      "description": "Enables named-scope profiling and writes the report to this file.",
+      "placeholder": "data/profile.txt"
+    },
+    {
+      "key": "TERA_DB_PATH",
+      "section": "server",
+      "category": "data",
+      "label": "Database",
+      "description": "SQLite database path. The default is data/tera.db.",
+      "placeholder": "data/tera.db"
+    },
+    {
+      "key": "TERA_GAME_DATA_PATH",
+      "section": "server",
+      "category": "data",
+      "label": "Runtime catalog",
+      "description": "Use an existing catalog or leave blank to let the launcher manage data/game_data.",
+      "placeholder": "data/game_data"
+    },
+    {
+      "key": "TERA_WORLD_CONTENT_PATH",
+      "section": "server",
+      "category": "data",
+      "label": "World content overlay",
+      "description": "Replaces the embedded world tables and any local world import.",
+      "placeholder": "data/world_content.local.json"
+    },
+    {
+      "key": "TERA_GAMEPLAY_RULES_PATH",
+      "section": "server",
+      "category": "data",
+      "label": "Gameplay rules",
+      "description": "Extra gameplay rules loaded after the catalog.",
+      "placeholder": ""
+    }
+  ]
+}

@@ -14,19 +14,7 @@ pub fn start_local(settings: &Settings) -> io::Result<ManagedProcess> {
         )?
         .canonicalize()
         .map_err(|e| io::Error::new(e.kind(), format!("Could not find tera-server.exe: {e}")))?;
-    let mut command = Command::new(exe);
-    command
-        .current_dir(&settings.root)
-        .arg("--managed")
-        .env("TERA_PORT", settings.port.to_string())
-        .env("TERA_STATUS_PORT", settings.status_port.to_string());
-    for spec in crate::catalog::server_options() {
-        if spec.is_active(&settings.server_options) {
-            command.env(&spec.key, spec.value(&settings.server_options));
-        } else {
-            command.env_remove(&spec.key);
-        }
-    }
+    let command = server_command(exe, settings);
     ManagedProcess::spawn(command, &settings.root.join(SERVER_LOG))
 }
 
@@ -44,5 +32,50 @@ pub fn send_gm_command(port: u16, player: &str, command: &str) -> io::Result<Str
         Ok(reply.message)
     } else {
         Err(io::Error::other(reply.message))
+    }
+}
+
+fn server_command(exe: PathBuf, settings: &Settings) -> Command {
+    let mut command = Command::new(exe);
+    command
+        .current_dir(&settings.root)
+        .arg("--managed")
+        .env("TERA_PORT", settings.port.to_string())
+        .env("TERA_STATUS_PORT", settings.status_port.to_string());
+    for spec in crate::catalog::server_options() {
+        if spec.is_active(&settings.server_options) {
+            command.env(&spec.key, spec.value(&settings.server_options));
+        } else {
+            command.env_remove(&spec.key);
+        }
+    }
+
+    command
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn placeholders_stay_unset_and_overrides_reach_the_process() {
+        let mut settings = Settings::default();
+        settings
+            .server_options
+            .insert("TERA_TRACE_WORK_TRAVEL".into(), "1".into());
+        settings
+            .server_options
+            .insert("TERA_SERVER_NAME".into(), " Example ".into());
+        let command = server_command("test".into(), &settings);
+        let vars: std::collections::BTreeMap<_, _> = command
+            .get_envs()
+            .map(|(key, value)| (key.to_str().unwrap(), value.map(|v| v.to_str().unwrap())))
+            .collect();
+        assert_eq!(vars["TERA_PORT"], Some("7801"));
+        assert_eq!(vars["TERA_STATUS_PORT"], Some("7802"));
+        assert_eq!(vars["TERA_SERVER_NAME"], Some("Example"));
+        assert_eq!(vars["TERA_TRACE_WORK_TRAVEL"], Some("1"));
+        assert_eq!(vars["TERA_DEBUG_PASSIVE_NPCS"], None);
+        assert_eq!(vars["TERA_NPC_IMPACT_DEADLINES"], None);
+        assert_eq!(vars["TERA_GAME_DATA_PATH"], None);
     }
 }

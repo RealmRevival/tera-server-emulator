@@ -1,6 +1,6 @@
 # Session Handoff
 
-Maintenance. Find TERA networking under frontend, rules under game and shared world state under state. Register requests in handlers.rs.
+Maintenance. Edit assets/launcher/options.json for TERA server switches. Text placeholders are examples and are omitted from the environment until configured.
 
 For v0.2.0-alpha, check upgrades with the default catalog and a custom format 32 catalog. The release notes read the required format from the catalog source.
 
