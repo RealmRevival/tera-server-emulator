@@ -1,6 +1,7 @@
 # Research & Implementation Status
 
 ## Source organization and table checks
+- An encrypted loopback client recovers the saved village zone and coordinates after shutdown during travel.
 - Release checks run independently before packaging. Manual builds default to artifacts and version tag pushes still publish.
 - The release notes generator handles both published tags, including the first tag on Windows PowerShell.
 - The standalone emu-telemetry library now provides NPC and dispatch timing.

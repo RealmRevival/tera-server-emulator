@@ -59,7 +59,7 @@ async fn ephemeral_status_and_game_ports_can_restart() {
 pub mod common;
 
 #[tokio::test]
-async fn encrypted_client_reconnects_to_the_same_store() {
+async fn encrypted_client_reconnects_after_shutdown_during_travel() {
     bounded("encrypted reconnect", Duration::from_secs(15), async {
         let mut cfg = config();
         cfg.name = "Test".into();
@@ -74,13 +74,27 @@ async fn encrypted_client_reconnects_to_the_same_store() {
             )
             .unwrap();
         let server = spawn_server(cfg).await.unwrap();
-        let first = common::HeadlessClient::connect(server.game_addr, "first", 1).await;
+        let mut first = common::HeadlessClient::connect(server.game_addr, "first", 1).await;
+        first
+            .send(tera_protocol::packets::C_TELEPORT_TO_VILLAGE::default())
+            .await;
+        let target = first
+            .receive_next::<tera_protocol::packets::S_LOAD_TOPO>()
+            .await;
+        // Shut down before the client acknowledges the new topology.
         server.shutdown().await.unwrap();
         drop(first);
         let mut cfg = ServerConfig::new(db, Arc::default()).unwrap();
         cfg.name = "Test".into();
         let second = spawn_server(cfg).await.unwrap();
-        let _client = common::HeadlessClient::connect(second.game_addr, "first", 1).await;
+        let entry = common::HeadlessClient::connect(second.game_addr, "first", 1)
+            .await
+            .entry;
+        assert_eq!(target.Zone, 5);
+        assert_eq!(
+            (entry.Zone, entry.X, entry.Y, entry.Z),
+            (target.Zone, target.X, target.Y, target.Z)
+        );
         second.shutdown().await.unwrap();
     })
     .await;

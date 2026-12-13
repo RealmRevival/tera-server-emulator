@@ -33,6 +33,7 @@ pub async fn read_frame(
 pub struct HeadlessClient {
     pub stream: TcpStream,
     pub crypto: Session,
+    pub entry: S_LOAD_TOPO,
     pub skills: S_SKILL_LIST,
     pub completed: S_COMPLETED_MISSION_INFO,
     pub journal: S_QUEST_INFO,
@@ -62,6 +63,7 @@ impl HeadlessClient {
         Self {
             stream,
             crypto,
+            entry: S_LOAD_TOPO::default(),
             skills: S_SKILL_LIST::default(),
             completed: S_COMPLETED_MISSION_INFO::default(),
             journal: S_QUEST_INFO::default(),
@@ -95,7 +97,7 @@ impl HeadlessClient {
             .await;
         client.expect(opcode::S_SELECT_USER).await;
         client.expect(opcode::S_LOGIN).await;
-        client.expect(opcode::S_LOAD_TOPO).await;
+        client.entry = client.receive().await;
         client
             .write(frame(opcode::C_LOAD_TOPO_FIN, &[]).unwrap())
             .await;
