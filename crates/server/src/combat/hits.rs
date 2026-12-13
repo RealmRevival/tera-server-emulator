@@ -45,6 +45,7 @@ pub(super) async fn resolve_skill_hits(
         || (spec.targeting_index > 0
             && tera_assets::skill_air_reaction(template_id, raw_skill_id, 0).is_some());
     let mut landed = false;
+    let passives = visit.conditional_passives();
     let level = i64::from(visit.character().Level.max(1));
     let targets = npcs.lock().find_targets(
         space,
@@ -166,6 +167,21 @@ pub(super) async fn resolve_skill_hits(
             )
         };
         let damage = crate::stats::dealt(&sheet, damage);
+        let damage = match npcs.lock().attack_context(space, target_id, xyz) {
+            Some((direction, size, target_hp)) => {
+                let vitals = visit.vitals();
+                let attack = crate::passive_conditions::Attack {
+                    categories: skill_info.map_or(&[][..], |skill| skill.categories.as_slice()),
+                    direction,
+                    target_size: Some(size),
+                    target_hp,
+                    own_hp: vitals.hp as f64 / vitals.max_hp.max(1) as f64,
+                };
+                let scale = crate::passive_conditions::outgoing(&passives, &attack);
+                ((damage as f64 * scale).round() as i64).max(i64::from(damage > 0))
+            }
+            None => damage,
+        };
         let (outcome, air_reaction, applied) = {
             let mut registry = npcs.lock();
             let Some(outcome) = registry.apply_damage(space, target_id, char_id, damage) else {

@@ -377,6 +377,9 @@ impl PassivityEffectType {
                 | Self::ImpactFactor
                 | Self::BalanceFactor
                 | Self::RunSpeed
+                | Self::IncomingDamageRate
+                | Self::DamageBonus
+                | Self::SkillPower
                 | Self::SkillCooldownScale
                 | Self::SkillMpCostDelta
                 | Self::SkillCooldownReset

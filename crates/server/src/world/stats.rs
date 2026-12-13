@@ -289,8 +289,31 @@ impl Visit {
         }
     }
 
+    /// Passivities of passive skills, equipped items and usable crests that scale damage under
+    /// a condition.
+    pub(crate) fn conditional_passives(&self) -> Vec<tera_datacenter::ConditionalPassive> {
+        let character = self.character();
+        let crests = self.catalog.crest_passivities(
+            &self.stat_inputs.crests,
+            character.Class,
+            character.Level.max(1),
+        );
+        self.granted_passives()
+            .into_iter()
+            .filter_map(|id| i32::try_from(id).ok())
+            .chain(self.stat_inputs.passives.iter().copied())
+            .chain(crests)
+            .filter_map(|id| self.catalog.conditional_passive(id))
+            .collect()
+    }
+
     pub(super) fn incoming_stats(&self) -> IncomingStats {
         IncomingStats {
+            guards: self
+                .conditional_passives()
+                .into_iter()
+                .filter(|passive| passive.kind == 102)
+                .collect(),
             gear_defense: self.stat_inputs.gear.defense,
             base: self.base_stat_sheet(),
             effects: self

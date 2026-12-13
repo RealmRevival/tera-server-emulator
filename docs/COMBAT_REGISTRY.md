@@ -9,7 +9,7 @@ Coverage weighted by how often the historical datasheets author each kind: a com
 | System | Kinds | Authored | Coverage |
 | :--- | ---: | ---: | :--- |
 | Abnormality effects | 21/213 | 7770/15151 effect rows | `██████████░░░░░░░░░░` 51% |
-| Passivity effects | 13/154 | 10602/24263 passivities | `████████░░░░░░░░░░░░` 43% |
+| Passivity effects | 16/154 | 13287/24263 passivities | `██████████░░░░░░░░░░` 54% |
 | Quest tasks | 17/38 | 6633/6919 tasks | `███████████████████░` 95% |
 
 ## Abnormality effect types
@@ -57,7 +57,7 @@ Implemented: **21** / 213 total authored types (36 catalogued in `AbnormalityEff
 
 ## Passivity effect types
 
-Implemented: **13** / 154 total authored types (27 catalogued in `PassivityEffectType`).
+Implemented: **16** / 154 total authored types (27 catalogued in `PassivityEffectType`).
 
 | ID | Variant | Status |
 | ---: | :--- | :--- |
@@ -73,14 +73,14 @@ Implemented: **13** / 154 total authored types (27 catalogued in `PassivityEffec
 | `71` | `SkillCooldownScale` | Implemented |
 | `72` | `SkillMpCostDelta` | Implemented |
 | `76` | `SkillCooldownReset` | Implemented |
-| `102` | `IncomingDamageRate` | Missing |
+| `102` | `IncomingDamageRate` | Implemented |
 | `109` | `DamageReduction` | Missing |
 | `113` | `PvpDamage` | Missing |
-| `152` | `DamageBonus` | Missing |
+| `152` | `DamageBonus` | Implemented |
 | `155` | `SkillCritRateMultiplier` | Implemented |
 | `156` | `LinkedEffect` | Missing |
 | `157` | `ApplyAbnormalityOnHit` | Missing |
-| `161` | `SkillPower` | Missing |
+| `161` | `SkillPower` | Implemented |
 | `168` | `HealPower` | Missing |
 | `179` | `AirTargetCritMultiplier` | Missing |
 | `183` | `StaminaRecoveryOnHit` | Missing |

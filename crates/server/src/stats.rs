@@ -97,6 +97,8 @@ pub(crate) struct IncomingStats {
     pub gear_defense: i32,
     pub base: StatSheet,
     pub effects: Vec<(tokio::time::Instant, tera_datacenter::StatEffect)>,
+    /// Conditional damage-taken passivities (see [`crate::passive_conditions`]).
+    pub guards: Vec<tera_datacenter::ConditionalPassive>,
 }
 
 impl IncomingStats {
@@ -156,6 +158,7 @@ mod tests {
         let mut defenses = IncomingStats {
             gear_defense: 160,
             base: StatSheet::default(),
+            guards: Vec::new(),
             effects: vec![
                 (now - Duration::from_secs(1), effect(4, 200.0)),
                 (now + Duration::from_secs(1), effect(4, 52.0)),

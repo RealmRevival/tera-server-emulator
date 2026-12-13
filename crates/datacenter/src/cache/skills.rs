@@ -91,6 +91,24 @@ impl RuntimeCatalog {
         })
     }
 
+    /// Passivity `id` when it scales damage under a condition: damage taken (102), damage
+    /// dealt (152) or skill power (161), authored as a share (method 3).
+    pub fn conditional_passive(&self, id: i32) -> Option<crate::ConditionalPassive> {
+        let effect = self.passivities.get(&id)?;
+        (matches!(effect.r#type, 102 | 152 | 161)
+            && effect.method == 3
+            && effect.value.is_finite()
+            && effect.value > 0.0)
+            .then_some(crate::ConditionalPassive {
+                kind: effect.r#type as u16,
+                value: effect.value,
+                condition: effect.condition,
+                condition_value: effect.condition_value,
+                mob_size: effect.mob_size,
+                skill_category: effect.skill_category.filter(|&c| c != 9999),
+            })
+    }
+
     pub fn passive_run_speed(&self, skill_id: u64) -> i32 {
         i32::try_from(skill_id)
             .ok()
@@ -164,19 +182,14 @@ impl RuntimeCatalog {
         reset
     }
 
-    pub fn crest_skill_modifiers(
-        &self,
-        ids: &[i32],
-        character_class: i32,
-        level: i32,
-        categories: &[i32],
-    ) -> (f64, i32) {
+    /// Passivities of the active crests the character can use: its class, its level, and
+    /// within the crest points of that level, in activation order.
+    pub fn crest_passivities(&self, ids: &[i32], character_class: i32, level: i32) -> Vec<i32> {
         let mut available = self.crest_points.range(..=level).next_back().map_or_else(
             || if self.crest_points.is_empty() { 55 } else { 0 },
             |(_, &points)| points,
         );
-        let mut cooldown = 1.0;
-        let mut mp_delta = 0_i32;
+        let mut passivities = Vec::new();
         for crest in ids.iter().filter_map(|id| self.crests.get(id)) {
             if crest.character_class != character_class
                 || crest.required_level > level
@@ -186,7 +199,22 @@ impl RuntimeCatalog {
                 continue;
             }
             available -= crest.cost_points;
-            let Some(effect) = self.passivities.get(&crest.passivity_id).filter(|effect| {
+            passivities.push(crest.passivity_id);
+        }
+        passivities
+    }
+
+    pub fn crest_skill_modifiers(
+        &self,
+        ids: &[i32],
+        character_class: i32,
+        level: i32,
+        categories: &[i32],
+    ) -> (f64, i32) {
+        let mut cooldown = 1.0;
+        let mut mp_delta = 0_i32;
+        for passivity in self.crest_passivities(ids, character_class, level) {
+            let Some(effect) = self.passivities.get(&passivity).filter(|effect| {
                 effect.condition == 0
                     && effect
                         .skill_category
@@ -458,6 +486,8 @@ mod tests {
                 method: 2,
                 value: 65.0,
                 condition: 0,
+                condition_value: 0.0,
+                mob_size: None,
                 skill_category: None,
             },
         );
@@ -501,6 +531,8 @@ mod tests {
                 method: 0,
                 value: 13006.0,
                 condition: 0,
+                condition_value: 0.0,
+                mob_size: None,
                 skill_category: Some(754),
             },
         );
@@ -512,6 +544,8 @@ mod tests {
                 method: 3,
                 value: 4.0,
                 condition: 25,
+                condition_value: 0.0,
+                mob_size: None,
                 skill_category: Some(755),
             },
         );

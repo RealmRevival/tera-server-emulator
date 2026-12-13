@@ -275,7 +275,7 @@ impl DamageType {
 }
 
 /// NPC `size` used by the critical power multiplier.
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Deserialize, Serialize)]
 pub enum NpcSize {
     Small,
     #[default]
@@ -427,6 +427,10 @@ fn default_leash_range() -> f32 {
 
 fn default_respawn_ms() -> u64 {
     15_000
+}
+
+pub(crate) fn is_zero_f32(value: &f32) -> bool {
+    *value == 0.0
 }
 
 pub(crate) fn is_zero(value: &i32) -> bool {

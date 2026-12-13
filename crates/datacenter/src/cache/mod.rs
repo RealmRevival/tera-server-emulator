@@ -464,7 +464,24 @@ struct Passivity {
     value: f32,
     condition: i32,
     #[serde(default)]
+    condition_value: f32,
+    #[serde(default)]
+    mob_size: Option<crate::NpcSize>,
+    #[serde(default)]
     skill_category: Option<i32>,
+}
+
+/// A passivity that changes damage only when its condition holds (`Passive@condition`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ConditionalPassive {
+    /// `102` damage taken, `152` damage dealt, `161` skill power.
+    pub kind: u16,
+    pub value: f32,
+    pub condition: i32,
+    pub condition_value: f32,
+    pub mob_size: Option<crate::NpcSize>,
+    /// The skill category the effect is limited to, when any (`9999` and `0` mean any).
+    pub skill_category: Option<i32>,
 }
 
 #[derive(Deserialize)]

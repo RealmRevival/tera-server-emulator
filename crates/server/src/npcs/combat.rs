@@ -680,7 +680,20 @@ fn resolve_attack_hit(
                 &mut crate::damage::SplitMix(seed),
             )
             .amount;
-            crate::stats::taken(&sheet, amount)
+            let guards = crate::passive_conditions::incoming(
+                &target.incoming_stats.guards,
+                &crate::passive_conditions::Defence {
+                    direction: crate::damage::Direction::from_positions(
+                        target_xyz,
+                        target.heading,
+                        npc_xyz,
+                    ),
+                    attacker_size: Some(npc.template.size),
+                    own_hp: target.hp as f64 / target.max_hp.max(1) as f64,
+                },
+            );
+            let amount = (amount as f64 * guards).round() as i64;
+            crate::stats::taken(&sheet, amount.max(i64::from(amount > 0)))
         } else {
             target.incoming_stats.damage(target.level, impact.damage)
         };

@@ -197,4 +197,21 @@ impl NpcRegistry {
             crate::damage::Direction::from_positions(npc.xyz, npc.heading, attacker),
         ))
     }
+
+    /// The side of a living NPC the attacker stands on, its size and its HP share.
+    pub fn attack_context(
+        &self,
+        space: WorldSpace,
+        npc_id: u64,
+        attacker: [f32; 3],
+    ) -> Option<(crate::damage::Direction, tera_datacenter::NpcSize, f64)> {
+        let npc = self.npcs.get(&npc_id)?;
+        (npc.space == space && npc.alive).then(|| {
+            (
+                crate::damage::Direction::from_positions(npc.xyz, npc.heading, attacker),
+                npc.template.size,
+                npc.hp as f64 / npc.max_hp.max(1) as f64,
+            )
+        })
+    }
 }

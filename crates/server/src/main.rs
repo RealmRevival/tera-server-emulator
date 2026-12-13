@@ -21,6 +21,7 @@ mod npcs;
 mod online;
 mod packet_trace;
 mod party;
+mod passive_conditions;
 mod peers;
 mod persistence;
 mod progression;
