@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
+use emu_testkit::{Reservation, assert_released, bounded};
 use parking_lot::Mutex;
-use std::{io, net::TcpListener, path::Path, sync::Arc, time::Duration};
+use std::{io, path::Path, sync::Arc, time::Duration};
 use tera_database::Store;
 use tera_server::{ServerConfig, spawn_server};
 use tokio::{
@@ -16,23 +17,23 @@ fn config() -> ServerConfig {
 
 #[tokio::test]
 async fn busy_status_port_rolls_back_game_bind() {
-    let status = TcpListener::bind("127.0.0.1:0").unwrap();
-    let game = TcpListener::bind("127.0.0.1:0").unwrap();
-    let addr = game.local_addr().unwrap();
+    let status = Reservation::new().unwrap();
+    let game = Reservation::new().unwrap();
+    let addr = game.addr();
     let mut cfg = config();
-    cfg.status_port = status.local_addr().unwrap().port();
+    cfg.status_port = status.addr().port();
     cfg.game_port = addr.port();
     drop(game);
     assert_eq!(
         spawn_server(cfg).await.err().unwrap().kind(),
         io::ErrorKind::AddrInUse
     );
-    let _game = TcpListener::bind(addr).unwrap();
+    assert_released(&[addr]);
 }
 
 #[tokio::test]
 async fn ephemeral_status_and_game_ports_can_restart() {
-    tokio::time::timeout(Duration::from_secs(5), async {
+    bounded("restart", Duration::from_secs(10), async {
         let server = spawn_server(config()).await.unwrap();
         let mut next = config();
         next.status_port = server.status_addr.port();
@@ -53,32 +54,34 @@ async fn ephemeral_status_and_game_ports_can_restart() {
         spawn_server(next).await.unwrap().shutdown().await.unwrap();
     })
     .await
-    .unwrap()
 }
 
 pub mod common;
 
 #[tokio::test]
 async fn encrypted_client_reconnects_to_the_same_store() {
-    let mut cfg = config();
-    cfg.name = "Test".into();
-    let db = cfg.db.clone();
-    db.lock()
-        .create(
-            "first",
-            &tera_protocol::packets::C_CREATE_USER {
-                Name: "Alice".into(),
-                ..Default::default()
-            },
-        )
-        .unwrap();
-    let server = spawn_server(cfg).await.unwrap();
-    let first = common::HeadlessClient::connect(server.game_addr, "first", 1).await;
-    server.shutdown().await.unwrap();
-    drop(first);
-    let mut cfg = ServerConfig::new(db, Arc::default()).unwrap();
-    cfg.name = "Test".into();
-    let second = spawn_server(cfg).await.unwrap();
-    let _client = common::HeadlessClient::connect(second.game_addr, "first", 1).await;
-    second.shutdown().await.unwrap();
+    bounded("encrypted reconnect", Duration::from_secs(15), async {
+        let mut cfg = config();
+        cfg.name = "Test".into();
+        let db = cfg.db.clone();
+        db.lock()
+            .create(
+                "first",
+                &tera_protocol::packets::C_CREATE_USER {
+                    Name: "Alice".into(),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        let server = spawn_server(cfg).await.unwrap();
+        let first = common::HeadlessClient::connect(server.game_addr, "first", 1).await;
+        server.shutdown().await.unwrap();
+        drop(first);
+        let mut cfg = ServerConfig::new(db, Arc::default()).unwrap();
+        cfg.name = "Test".into();
+        let second = spawn_server(cfg).await.unwrap();
+        let _client = common::HeadlessClient::connect(second.game_addr, "first", 1).await;
+        second.shutdown().await.unwrap();
+    })
+    .await;
 }

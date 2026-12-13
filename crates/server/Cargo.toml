@@ -24,4 +24,5 @@ tera-protocol = {path="../protocol"}
 tokio = {version="1",features=["rt-multi-thread","macros","net","io-util","signal","sync","time"]}
 
 [dev-dependencies]
+emu-testkit = { git = "https://github.com/saitatter/emu-testkit.git", rev = "eefe58dbb23372d80474e74df801198ab24c6c24" }
 rusqlite = "0.37"

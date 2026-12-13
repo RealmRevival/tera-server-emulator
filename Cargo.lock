@@ -1269,6 +1269,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "emu-testkit"
+version = "0.1.0"
+source = "git+https://github.com/saitatter/emu-testkit.git?rev=eefe58dbb23372d80474e74df801198ab24c6c24#eefe58dbb23372d80474e74df801198ab24c6c24"
+dependencies = [
+ "tokio",
+]
+
+[[package]]
 name = "encoding_rs"
 version = "0.8.44"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4869,6 +4877,7 @@ version = "0.2.0-alpha"
 dependencies = [
  "axum",
  "emu-runtime",
+ "emu-testkit",
  "getrandom 0.3.4",
  "parking_lot",
  "rusqlite",

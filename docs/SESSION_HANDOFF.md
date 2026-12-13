@@ -1,6 +1,6 @@
 # Session Handoff
 
-Maintenance. The pinned emu-runtime crate handles listener rollback and a five-second session grace period.
+Maintenance. Lifecycle tests use emu-testkit for loopback reservations, release checks and deadlines.
 
 For v0.2.0-alpha, check upgrades with the default catalog and a custom format 32 catalog. The release notes read the required format from the catalog source.
 
