@@ -1,6 +1,6 @@
 # Session Handoff
 
-Maintenance. NPC launches, hits and event tasks have dedicated modules. Filter server tests by function name or the quest_world and skills groups.
+Maintenance. Catalog reference checks share one index and sort results in catalog/references.rs. Add domain checks in its submodules.
 
 For v0.2.0-alpha, check upgrades with the default catalog and a custom format 32 catalog. The release notes read the required format from the catalog source.
 

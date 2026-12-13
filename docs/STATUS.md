@@ -1,6 +1,7 @@
 # Research & Implementation Status
 
 ## Source organization and table checks
+- The catalog inspector runs separate world, item, skill, quest and service checks with a shared index and deterministic result ordering.
 - Workspace tests cover NPC launches, impacts, event tasks and GM argument parsing. Encrypted quest and skill scenarios are grouped by behavior.
 - Tests regenerate the complete embedded world, check registered gameplay files and reject invalid parent links, profiles, headers and unused tables. A forced replacement failure restores both originals.
 - DataCenter tests pass after isolating table I/O, shared profiles, world imports, quest objectives and combat skill extraction.
