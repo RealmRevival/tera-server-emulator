@@ -320,6 +320,7 @@ fn read_tasks(
                         .is_some_and(|turn| turn.eq_ignore_ascii_case("on")),
                 })
             }),
+            "updatequest" => quest_step(Some(row)).map(DungeonEventAction::UpdateQuest),
             "playmovie" => u32::try_from(integer(row, "id"))
                 .ok()
                 .filter(|id| *id > 0)

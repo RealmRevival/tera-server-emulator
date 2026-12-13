@@ -765,6 +765,18 @@ fn task_objectives(
                 .collect(),
         ),
         "사냥전달Task" => (Kind::HuntDeliver, hunt_delivery(body)?),
+        "사냥수집Task" => match hunt_collect(body)? {
+            objectives if objectives.is_empty() => (Kind::Unsupported, objectives),
+            objectives => (Kind::HuntCollect, objectives),
+        },
+        // The body names only the dungeon; the dungeon's own events finish the task.
+        "던전이벤트Task" => (
+            Kind::DungeonEvent,
+            vec![Objective {
+                required_count: 1,
+                ..Objective::default()
+            }],
+        ),
         "반복Task" => (Kind::RepeatHunt, repeat_hunt(body)?.into_iter().collect()),
         "채집Task" => (Kind::GatherDeliver, gather_delivery(body)?),
         "조건Task" => condition(body)?,
@@ -844,6 +856,43 @@ fn hunt_delivery(body: Node<'_>) -> io::Result<Vec<Objective>> {
         required_count: 1,
         ..Objective::default()
     });
+    Ok(objectives)
+}
+
+/// Each `수집아이템지정` row is one objective: kills of its monster fill `목표수량` with
+/// `획득확률` percent. Rows that grant more than one per kill (`획득수량`) are not modelled.
+fn hunt_collect(body: Node<'_>) -> io::Result<Vec<Objective>> {
+    let mut objectives = Vec::new();
+    for row in body.child("수집아이템지정")?.children()? {
+        let Some(npc) = row.npc("몬스터Id")? else {
+            return Ok(Vec::new());
+        };
+        let count = row.number_at("목표수량")?;
+        let per_kill = match row.text("획득수량")?.trim() {
+            "" => 1,
+            text => text.parse::<i32>().unwrap_or(0),
+        };
+        let percent = match row.text("획득확률")?.trim() {
+            "" => 100,
+            text => match text.parse::<u8>() {
+                Ok(percent @ 1..=100) => percent,
+                _ => return Ok(Vec::new()),
+            },
+        };
+        if count <= 0 || per_kill != 1 {
+            return Ok(Vec::new());
+        }
+        objectives.push(Objective {
+            targets: vec![npc],
+            required_count: count,
+            credit_percents: if percent == 100 {
+                Vec::new()
+            } else {
+                vec![percent]
+            },
+            ..Objective::default()
+        });
+    }
     Ok(objectives)
 }
 

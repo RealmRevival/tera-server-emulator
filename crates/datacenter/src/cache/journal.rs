@@ -266,7 +266,10 @@ impl JournalTask {
         for (index, objective) in self.objectives.iter().enumerate() {
             if matches!(
                 self.kind(),
-                TaskKind::Kill | TaskKind::HuntDeliver | TaskKind::RepeatHunt
+                TaskKind::Kill
+                    | TaskKind::HuntDeliver
+                    | TaskKind::RepeatHunt
+                    | TaskKind::HuntCollect
             ) && counts.get(index).copied().unwrap_or(0) >= objective.required_count
             {
                 continue;
@@ -346,7 +349,7 @@ impl JournalTask {
     /// Objectives a kill of `npc` advances, with each objective's required count as the cap.
     pub fn kill_credits(&self, npc: QuestNpc) -> Vec<(i32, i32)> {
         let collections = match self.kind() {
-            TaskKind::Kill | TaskKind::RepeatHunt => self.objectives.len(),
+            TaskKind::Kill | TaskKind::RepeatHunt | TaskKind::HuntCollect => self.objectives.len(),
             TaskKind::HuntDeliver => self.objectives.len().saturating_sub(1),
             _ => return Vec::new(),
         };
@@ -358,6 +361,18 @@ impl JournalTask {
                 objective.targets.contains(&npc) && objective.required_count > 0
             })
             .map(|(index, objective)| (index as i32, objective.required_count))
+            .collect()
+    }
+
+    /// The credit a scripted event's `updateQuest` step gives a dungeon-event task.
+    pub fn dungeon_event_credits(&self) -> Vec<(i32, i32)> {
+        if self.kind() != TaskKind::DungeonEvent {
+            return Vec::new();
+        }
+        self.objectives
+            .iter()
+            .enumerate()
+            .map(|(index, objective)| (index as i32, objective.required_count.max(1)))
             .collect()
     }
 
@@ -570,6 +585,42 @@ mod journal_task_tests {
                 .iter()
                 .any(|goal| goal.item_id == 600)
         );
+    }
+
+    #[test]
+    fn hunt_collect_credits_kills_with_their_chance_and_needs_no_delivery() {
+        let quest = quest(
+            r#"{"QuestId":203,"IsMission":false,"Tasks":[{"Id":4,"Kind":17,"Objectives":[
+                {"Targets":[{"HuntingZoneId":2,"TemplateId":259}],"RequiredCount":3,
+                 "CreditPercents":[40]}]}]}"#,
+        );
+        let task = quest.task(4).unwrap();
+        assert_eq!(task.kind(), TaskKind::HuntCollect);
+        let monster = QuestNpc {
+            hunting_zone_id: 2,
+            template_id: 259,
+        };
+        assert_eq!(task.kill_credits(monster), [(0, 3)]);
+        assert_eq!(task.kill_credit_percent(0, monster), 40);
+        assert_eq!(task.tracked_objectives(), 1);
+        assert!(task.incomplete_target_npcs(&[3]).is_empty());
+        assert!(task.dungeon_event_credits().is_empty());
+    }
+
+    #[test]
+    fn dungeon_event_tasks_take_only_the_event_credit() {
+        let quest = quest(
+            r#"{"QuestId":46901,"IsMission":false,"Tasks":[{"Id":6,"Kind":18,"Objectives":[
+                {"RequiredCount":1}]}]}"#,
+        );
+        let task = quest.task(6).unwrap();
+        assert_eq!(task.kind(), TaskKind::DungeonEvent);
+        assert_eq!(task.dungeon_event_credits(), [(0, 1)]);
+        let anyone = QuestNpc {
+            hunting_zone_id: 1,
+            template_id: 1,
+        };
+        assert!(task.kill_credits(anyone).is_empty());
     }
 
     #[test]

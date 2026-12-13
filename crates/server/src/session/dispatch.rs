@@ -191,6 +191,24 @@ pub(crate) async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Resu
                                     )
                                     .await?
                                 }
+                                online::WorkEvent::QuestTask { quest, task } => {
+                                    let frames = crate::quests::credit_objectives(
+                                        ctx.db.clone(),
+                                        ctx.catalog.clone(),
+                                        active,
+                                        move |quest_id, journal_task| {
+                                            if quest_id == quest && journal_task.id == task {
+                                                journal_task.dungeon_event_credits()
+                                            } else {
+                                                Vec::new()
+                                            }
+                                        },
+                                    )
+                                    .await?;
+                                    session.out.send_all(frames).await?;
+                                    after_world_change(&ctx, &mut session.out, active, Change::Quests).await?;
+                                    Vec::new()
+                                }
                                 online::WorkEvent::Gm { line, reply } => {
                                     let outcome = gm::execute(&ctx, active, &line).await?;
                                     let mut frames = outcome.frames;

@@ -524,6 +524,12 @@ pub enum TaskKind {
     /// Branch (`분기Task`): at its NPC the quest continues on one of several paths, chosen by
     /// the player or by chance.
     Branch = 16,
+    /// Hunt-and-collect (`사냥수집Task`): kills of the listed monsters fill each objective with
+    /// its authored chance (`획득확률`); there is no delivery.
+    HuntCollect = 17,
+    /// Dungeon event (`던전이벤트Task`): finished when a scripted event of the player's space
+    /// runs `updateQuest` for this quest and task.
+    DungeonEvent = 18,
 }
 
 impl Serialize for TaskKind {
@@ -552,6 +558,8 @@ impl TaskKind {
             14 => ConditionUseItem,
             15 => ConditionLearnSkill,
             16 => Branch,
+            17 => HuntCollect,
+            18 => DungeonEvent,
             _ => Unsupported,
         }
     }

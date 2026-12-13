@@ -112,6 +112,9 @@ pub enum DungeonEventAction {
     TurnAi(EventTurnAi),
     /// Plays a movie for every player of the space (`playMovie`).
     PlayMovie(u32),
+    /// Credits the dungeon-event task of a quest for every player of the space
+    /// (`updateQuest`).
+    UpdateQuest(QuestStep),
     /// Only waits (a leading `empty` task).
     Wait,
 }

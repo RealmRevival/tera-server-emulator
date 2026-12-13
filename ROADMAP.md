@@ -90,7 +90,7 @@ Everything below passes headless or encrypted loopback tests but has not been co
 
 ## Quests and world content
 
-- [ ] Task kinds for the stripped historical tasks: condition, branch, PC move, escort, dungeon event and Dark Rift (278 quests).
+- [ ] Remaining quest task kinds: escort (`호위Task`, 34 GF tasks), abnormality (`이상상태Task`, 12), skill hit (`스킬타격Task`, 8), social (`소셜Task`), the other condition variants (battleground win, enchant and gamble attempts), Dark Rift (`검은틈Task`), guardian missions, minigames and fishing. 641 GF task flags in 435 quests remain.
 - [ ] Dispatch every supported quest task by type, keep unknown objectives for investigation, and persist quest transitions with their effects.
 - [ ] Missing quest data, territory-triggered acceptance, timed expiry and reset.
 - [ ] Remaining movement tracker conflicts, missing territories, absolute-height fences and timed objectives.

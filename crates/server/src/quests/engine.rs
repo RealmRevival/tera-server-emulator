@@ -251,7 +251,10 @@ fn closing_frame(
     credits: &[(i32, i32)],
 ) -> io::Result<Option<Vec<u8>>> {
     use tera_datacenter::TaskKind;
-    if matches!(task.kind(), TaskKind::Kill | TaskKind::RepeatHunt) {
+    if matches!(
+        task.kind(),
+        TaskKind::Kill | TaskKind::RepeatHunt | TaskKind::HuntCollect
+    ) {
         let mut counts = vec![0; task.tracked_objectives()];
         store
             .quest_objectives(owner, quest, task.id, &mut counts)

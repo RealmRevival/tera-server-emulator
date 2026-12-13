@@ -516,6 +516,8 @@ const SUPPORTED_QUEST_TASKS: &[&str] = &[
     "아이템사용Task",
     "조건Task/아이템사용",
     "조건Task/스킬습득",
+    "사냥수집Task",
+    "던전이벤트Task",
 ];
 
 /// Reads a `assets/game/progress` usage table into `(key, weight)` rows; `column` picks the

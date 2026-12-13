@@ -210,6 +210,11 @@ pub enum WorkEvent {
         xyz: [f32; 3],
         template: Box<tera_datacenter::NpcTemplate>,
     },
+    /// A scripted event of the player's space finished a quest's dungeon-event task.
+    QuestTask {
+        quest: i32,
+        task: i32,
+    },
     /// A GM command from the launcher bridge, run against this player's session.
     Gm {
         line: String,

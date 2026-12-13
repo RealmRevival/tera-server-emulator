@@ -565,6 +565,16 @@ impl NpcRegistry {
                     }
                 }
             }
+            DungeonEventAction::UpdateQuest(step) => {
+                for player in online.players.values() {
+                    if space.contains_player(player.id, player.zone) {
+                        let _ = player.work_mailbox.try_send(WorkEvent::QuestTask {
+                            quest: step.quest,
+                            task: step.task,
+                        });
+                    }
+                }
+            }
             DungeonEventAction::PlayMovie(movie) => {
                 if let Ok(frame) = (S_PLAY_MOVIE { Movie: *movie }).encode() {
                     broadcast_space(online, space, &frame);
