@@ -1,6 +1,8 @@
 # Research & Implementation Status
 
 ## Source organization and table checks
+
+- The code generator separates route analysis, protocol reports, command coverage and gameplay reports. The progress check, workspace build, 248 standard tests, both GF catalog tests and Clippy passed.
 - Quest persistence separates event savepoints from item, progression and travel effects. All 20 database tests pass.
 - The catalog inspector runs separate world, item, skill, quest and service checks with a shared index and deterministic result ordering.
 - Workspace tests cover NPC launches, impacts, event tasks and GM argument parsing. Encrypted quest and skill scenarios are grouped by behavior.
