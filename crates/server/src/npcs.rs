@@ -33,6 +33,7 @@ mod perception;
 mod presentation;
 mod spawn;
 
+pub use aggro::AggroSource;
 use combat::ActiveNpcAttack;
 #[cfg(test)]
 use combat::NpcImpact;
@@ -191,6 +192,8 @@ pub struct SpawnedNpc {
     weak_points: HashMap<i32, u32>,
     /// Hate list: aggro per player; the highest entry is `aggro_target` (see `aggro`).
     threat: HashMap<i32, f64>,
+    /// Spread list: aggro shared with clan members each second (see `aggro`).
+    spread: HashMap<i32, f64>,
     /// When non-target hate entries next decay.
     aggro_decay_at: Option<Instant>,
     /// Anger gauge filled by damage taken outside anger mode.

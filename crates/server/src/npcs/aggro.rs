@@ -6,17 +6,93 @@
 //! every entry other than the current target loses `aggroDecreaseRate` of itself plus
 //! `basicAggroDecreaseAmount`, never dropping below zero.
 //!
+//! Weights and sharing (`NpcData/Aggro`): an attack's aggro is multiplied by the sight weight
+//! when the attacker stands in the NPC's sight, by the hate-skill weight for a listed skill
+//! category and by the big-reaction weight while the NPC is in a reaction. A share of it
+//! (`aggroSendStackRate`, or the first-attack rate) goes to the NPC's spread list, which decays
+//! like the hate list. Each second the five largest spread entries go to every NPC of the same
+//! clan (an empty clan name included) within `aggroSendToClanDistance`, which receives them
+//! times its `aggroReceiveRate`, and only for attackers it sees when `aggroReceiveOnlyInSight`.
+//!
 //! Anger: damage taken outside anger mode fills the gauge. When the gauge reaches the template's
 //! `Anger@gaugeSize`, anger mode lasts for `Anger@time`, and leaving it empties the gauge.
 //! Templates whose gauge is below one, and villagers, never enter anger mode. While angry, the NPC
 //! runs at `moveSpeedUpRate` times its run speed.
 
 use super::*;
+use tera_datacenter::NpcAggroRule;
 
-/// How often non-target hate entries decay.
+/// How often non-target hate entries decay and spread entries are shared.
 const AGGRO_DECAY_INTERVAL: Duration = Duration::from_secs(1);
 
+/// How many spread entries an NPC shares per second.
+const SHARED_ENTRIES: usize = 5;
+
+/// The player behind an attack, for the aggro weights.
+pub struct AggroSource<'a> {
+    pub char_id: i32,
+    pub xyz: [f32; 3],
+    pub skill_categories: &'a [i32],
+    /// The attacker's aggro multiplier (threat stat and threat passivities).
+    pub scale: f64,
+}
+
+/// Spread entries one NPC shares this second.
+pub(super) struct AggroShare {
+    space: WorldSpace,
+    from: u64,
+    xyz: [f32; 3],
+    clan: String,
+    distance: f32,
+    entries: Vec<(i32, f64)>,
+}
+
+/// The historical sight test: within `view_radius` on the ground, within the smaller of the
+/// radius and 500 in height, and inside `heading ± view_angle / 2`. Terrain occlusion is not
+/// modelled.
+fn sees(npc: &SpawnedNpc, rule: &NpcAggroRule, xyz: [f32; 3]) -> bool {
+    if !xyz.iter().all(|value| value.is_finite()) {
+        return false;
+    }
+    let reach = rule.view_radius.min(500.0);
+    if (xyz[2] - npc.xyz[2]).abs() > reach || dist_sq_2d(npc.xyz, xyz) > rule.view_radius.powi(2) {
+        return false;
+    }
+    let view = combat_ai::TargetView::new(npc.xyz, xyz, 0.0, None);
+    combat_ai::in_sector(view.angle, npc.heading, 0, rule.view_angle as i32)
+}
+
 impl SpawnedNpc {
+    /// Adds the aggro of a player's attack: `amount` times the attacker's scale and this NPC's
+    /// weights, and its share for the spread list.
+    pub(super) fn add_attack_aggro(&mut self, source: &AggroSource<'_>, amount: f64, now: Instant) {
+        let mut amount = amount * source.scale.max(0.0);
+        if let Some(rule) = self.template.behavior.aggro.clone() {
+            if sees(self, &rule, source.xyz) {
+                amount *= f64::from(rule.sight_weight);
+            }
+            if source
+                .skill_categories
+                .iter()
+                .any(|category| rule.hate_skill_categories.contains(category))
+            {
+                amount *= f64::from(rule.hate_skill_weight);
+            }
+            if self.air_reaction_until.is_some_and(|until| until > now) {
+                amount *= f64::from(rule.big_reaction_weight);
+            }
+            let rate = if self.spread.contains_key(&source.char_id) {
+                rule.send_stack_rate
+            } else {
+                rule.send_stack_rate_first
+            };
+            if rate > 0.0 {
+                *self.spread.entry(source.char_id).or_insert(0.0) += amount * f64::from(rate);
+            }
+        }
+        self.add_aggro(source.char_id, amount);
+    }
+
     /// Adds `amount` aggro for `char_id` and retargets the highest entry.
     pub(super) fn add_aggro(&mut self, char_id: i32, amount: f64) {
         *self.threat.entry(char_id).or_insert(0.0) += amount.max(0.0);
@@ -58,31 +134,77 @@ impl SpawnedNpc {
     /// Forgets every hate entry.
     pub(super) fn clear_aggro(&mut self) {
         self.threat.clear();
+        self.spread.clear();
         self.aggro_target = None;
         self.aggro_decay_at = None;
     }
 
     /// Applies the once-per-second decay to every entry except the current target.
-    pub(super) fn decay_aggro(&mut self, now: Instant) {
-        if self.threat.is_empty() {
+    /// Returns the spread entries to share when the one-second step ran.
+    pub(super) fn decay_aggro(&mut self, now: Instant) -> Option<AggroShare> {
+        if self.threat.is_empty() && self.spread.is_empty() {
             self.aggro_decay_at = None;
-            return;
+            return None;
         }
         let Some(due) = self.aggro_decay_at else {
             self.aggro_decay_at = Some(now + AGGRO_DECAY_INTERVAL);
-            return;
+            return None;
         };
         if now < due {
-            return;
+            return None;
         }
         self.aggro_decay_at = Some(now + AGGRO_DECAY_INTERVAL);
         let rate = constant("aggro_decrease_rate");
         let amount = constant("aggro_decrease_amount");
-        for (&id, value) in &mut self.threat {
-            if Some(id) != self.aggro_target {
+        let target = self.aggro_target;
+        for (&id, value) in self.threat.iter_mut().chain(self.spread.iter_mut()) {
+            if Some(id) != target {
                 // The historical server truncates the decrement to a whole amount.
                 *value = (*value - (*value * rate + amount).trunc()).max(0.0);
             }
+        }
+        // A returning NPC shares nothing.
+        let rule = self.template.behavior.aggro.as_ref()?;
+        if self.returning || rule.clan_distance <= 0.0 {
+            return None;
+        }
+        let mut entries: Vec<_> = self
+            .spread
+            .iter()
+            .filter(|(_, value)| **value > 0.0)
+            .map(|(&id, &value)| (id, value))
+            .collect();
+        entries.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
+        entries.truncate(SHARED_ENTRIES);
+        (!entries.is_empty()).then(|| AggroShare {
+            space: self.space,
+            from: self.game_id,
+            xyz: self.xyz,
+            clan: rule.clan_name.clone(),
+            distance: rule.clan_distance,
+            entries,
+        })
+    }
+
+    /// Receives aggro another NPC of its clan shared.
+    fn receive_shared_aggro(&mut self, online: &Online, entries: &[(i32, f64)]) {
+        let Some(rule) = self.template.behavior.aggro.clone() else {
+            return;
+        };
+        let idle = self.aggro_target.is_none();
+        for &(char_id, amount) in entries {
+            let seen = online
+                .players
+                .get(&char_id)
+                .is_some_and(|player| sees(self, &rule, [player.x, player.y, player.z]));
+            if rule.receive_only_in_sight && !seen {
+                continue;
+            }
+            self.add_aggro(char_id, amount * f64::from(rule.receive_rate));
+        }
+        if idle && let Some(target) = self.aggro_target {
+            self.returning = false;
+            self.set_state(online, NpcStatus::Combat, game_id(target));
         }
     }
 
@@ -121,5 +243,35 @@ impl SpawnedNpc {
         }
         let scaled = f32::from(base) * self.anger_profile().move_speed_up_rate;
         scaled.round().clamp(0.0, f32::from(i16::MAX)) as i16
+    }
+}
+
+/// Delivers this second's shared spread entries to the clan members in range.
+pub(super) fn share_aggro(
+    npcs: &mut HashMap<u64, SpawnedNpc>,
+    online: &Online,
+    shares: Vec<AggroShare>,
+) {
+    for share in shares {
+        let range = share.distance.powi(2);
+        for npc in npcs.values_mut() {
+            if npc.game_id == share.from
+                || npc.space != share.space
+                || !npc.alive
+                || npc.returning
+                || npc.template.is_villager
+                || debug_passive(npc.template.key)
+                || npc
+                    .template
+                    .behavior
+                    .aggro
+                    .as_ref()
+                    .is_none_or(|rule| rule.clan_name != share.clan)
+                || dist_sq_2d(npc.xyz, share.xyz) >= range
+            {
+                continue;
+            }
+            npc.receive_shared_aggro(online, &share.entries);
+        }
     }
 }

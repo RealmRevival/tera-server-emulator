@@ -10,17 +10,24 @@ impl NpcRegistry {
         attacker_char_id: i32,
         damage: i64,
     ) -> Option<DamageResult> {
-        self.apply_damage_with_threat(space, npc_id, attacker_char_id, damage, 1.0)
+        let source = AggroSource {
+            char_id: attacker_char_id,
+            xyz: [f32::NAN; 3],
+            skill_categories: &[],
+            scale: 1.0,
+        };
+        self.apply_attack_damage(space, npc_id, &source, damage)
     }
 
-    pub fn apply_damage_with_threat(
+    /// Applies a player's hit: damage, the weighted aggro of the attack and anger.
+    pub fn apply_attack_damage(
         &mut self,
         space: WorldSpace,
         npc_id: u64,
-        attacker_char_id: i32,
+        source: &AggroSource<'_>,
         damage: i64,
-        threat_scale: f64,
     ) -> Option<DamageResult> {
+        let attacker_char_id = source.char_id;
         let npc = self.npcs.get_mut(&npc_id)?;
         if npc.space != space || !npc.alive || !npc.can_be_attacked() {
             return None;
@@ -51,10 +58,7 @@ impl NpcRegistry {
         } else if engages {
             // Like the historical periodic-damage path, the hit adds its damage both as aggro
             // and as anger.
-            npc.add_aggro(
-                attacker_char_id,
-                (applied_damage.max(1) as f64) * threat_scale.max(0.0),
-            );
+            npc.add_attack_aggro(source, applied_damage.max(1) as f64, now);
             npc.add_anger(applied_damage, now);
             npc.returning = false;
             // The hit reply carries the combat status itself.
@@ -81,33 +85,11 @@ impl NpcRegistry {
             cancelled_attack,
         };
         let event_territory = npc.event_territory;
-        let coop_origin = (newly_aggroed && !npc.template.is_villager)
-            .then_some((npc.template.key.hunting_zone_id, npc.xyz));
         if applied_damage > 0 {
             self.check_hp_triggers(npc_id);
         }
         if killed && let Some(territory_id) = event_territory {
             self.check_eliminate_trigger(space, territory_id);
-        }
-        if let Some((hz, origin)) = coop_origin {
-            // Aggro cooperation: nearby idle monsters of the same hunting zone join the fight.
-            const COOP_RADIUS_SQ: f32 = 250.0 * 250.0;
-            for other in self.npcs.values_mut() {
-                if other.game_id != npc_id
-                    && other.space == space
-                    && other.alive
-                    && !other.template.is_villager
-                    && !other.passive
-                    && !other.returning
-                    && other.aggro_target.is_none()
-                    && other.template.key.hunting_zone_id == hz
-                    && !debug_passive(other.template.key)
-                    && dist_sq_2d(other.xyz, origin) <= COOP_RADIUS_SQ
-                {
-                    other.add_aggro(attacker_char_id, 1.0);
-                    other.state = super::NpcStatus::Combat;
-                }
-            }
         }
         self.forget_if_scripted(npc_id);
         Some(result)

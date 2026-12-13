@@ -111,6 +111,7 @@ impl NpcRegistry {
                 abnormality_overrides: HashMap::new(),
                 weak_points: HashMap::new(),
                 threat: HashMap::new(),
+                spread: HashMap::new(),
                 aggro_decay_at: None,
                 anger: 0,
                 enraged_until: None,

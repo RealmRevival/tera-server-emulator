@@ -326,7 +326,7 @@ fn combat_ai_uses_anger_skill_when_enraged_and_checks_angle_and_class() {
 }
 
 #[test]
-fn aggro_cooperation_alerts_nearby_monsters_of_the_same_hunting_zone() {
+fn clan_members_in_range_receive_shared_spread_aggro_each_second() {
     let directory = tempfile::tempdir().unwrap();
     let rules = directory.path().join("rules.json");
     std::fs::write(
@@ -347,10 +347,41 @@ fn aggro_cooperation_alerts_nearby_monsters_of_the_same_hunting_zone() {
         .collect::<std::collections::BTreeMap<_, _>>()
         .into_values()
         .collect();
+    for npc in registry.npcs.values_mut() {
+        npc.template.behavior.aggro = Some(tera_datacenter::NpcAggroRule {
+            view_radius: 200.0,
+            view_angle: 360.0,
+            sight_weight: 1.3,
+            hate_skill_weight: 1.0,
+            hate_skill_categories: Vec::new(),
+            big_reaction_weight: 0.5,
+            send_stack_rate: 0.1,
+            send_stack_rate_first: 2.0,
+            receive_rate: 0.5,
+            receive_only_in_sight: false,
+            clan_name: String::new(),
+            clan_distance: 300.0,
+        });
+    }
     registry.apply_damage(space, ids[0], 42, 10).unwrap();
     assert_eq!(registry.npcs[&ids[0]].aggro_target, Some(42));
-    assert_eq!(registry.npcs[&ids[1]].aggro_target, Some(42));
-    assert_eq!(registry.npcs[&ids[2]].aggro_target, None);
+    // Nothing is shared before the one-second step.
+    assert_eq!(registry.npcs[&ids[1]].aggro_target, None);
+    let now = Instant::now();
+    let sender = registry.npcs.get_mut(&ids[0]).unwrap();
+    assert!(sender.decay_aggro(now).is_none());
+    let share = sender.decay_aggro(now + Duration::from_secs(1)).unwrap();
+    let players = Players::default();
+    let online = players.lock();
+    super::aggro::share_aggro(&mut registry.npcs, &online, vec![share]);
+    // First-attack share 10 x 2, received at half rate, plus the new-target bonus.
+    let neighbour = &registry.npcs[&ids[1]];
+    assert_eq!(neighbour.aggro_target, Some(42));
+    assert_eq!(neighbour.threat[&42], 110.0);
+    assert_eq!(
+        registry.npcs[&ids[2]].aggro_target, None,
+        "800 units is out of range"
+    );
 }
 
 #[test]
@@ -630,4 +661,49 @@ fn anger_mode_needs_an_authored_gauge_and_lasts_the_authored_time() {
     npc.end_anger();
     assert_eq!(npc.anger, 0);
     assert!(!npc.is_enraged(Instant::now()));
+}
+
+#[test]
+fn attack_aggro_applies_sight_hate_skill_and_reaction_weights() {
+    let mut registry = single_monster(100_000);
+    let space = WorldSpace::Shared(5);
+    let id = *registry.npcs.keys().next().unwrap();
+    let npc = registry.npcs.get_mut(&id).unwrap();
+    npc.template.behavior.aggro = Some(tera_datacenter::NpcAggroRule {
+        view_radius: 200.0,
+        view_angle: 360.0,
+        sight_weight: 1.5,
+        hate_skill_weight: 2.0,
+        hate_skill_categories: vec![99],
+        big_reaction_weight: 0.5,
+        send_stack_rate: 0.1,
+        send_stack_rate_first: 0.5,
+        receive_rate: 1.0,
+        receive_only_in_sight: false,
+        clan_name: String::new(),
+        clan_distance: 0.0,
+    });
+    let near = AggroSource {
+        char_id: 1,
+        xyz: [100.0, 0.0, 0.0],
+        skill_categories: &[99, 7],
+        scale: 1.0,
+    };
+    registry.apply_attack_damage(space, id, &near, 100).unwrap();
+    // 100 x 1.5 (in sight) x 2 (hate skill) + 100 new-target bonus.
+    assert_eq!(registry.npcs[&id].threat[&1], 400.0);
+    assert_eq!(
+        registry.npcs[&id].spread[&1], 150.0,
+        "first-attack share 0.5"
+    );
+
+    let far = AggroSource {
+        char_id: 2,
+        xyz: [1_000.0, 0.0, 0.0],
+        skill_categories: &[7],
+        scale: 2.0,
+    };
+    registry.apply_attack_damage(space, id, &far, 100).unwrap();
+    // Out of sight and no hate skill: only the attacker's scale applies.
+    assert_eq!(registry.npcs[&id].threat[&2], 200.0);
 }

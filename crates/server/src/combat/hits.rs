@@ -201,9 +201,17 @@ pub(super) async fn resolve_skill_hits(
             * catalog.passive_skill_threat_scale(&active_passivities, skill_categories);
         let (outcome, air_reaction, applied) = {
             let mut registry = npcs.lock();
-            let Some(outcome) =
-                registry.apply_damage_with_threat(space, target_id, char_id, damage, threat_scale)
-            else {
+            let Some(outcome) = registry.apply_attack_damage(
+                space,
+                target_id,
+                &crate::npcs::AggroSource {
+                    char_id,
+                    xyz,
+                    skill_categories,
+                    scale: threat_scale,
+                },
+                damage,
+            ) else {
                 continue;
             };
             let air = if !outcome.killed {

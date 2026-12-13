@@ -121,6 +121,7 @@ impl NpcRegistry {
         } = self;
         let mut finished = Vec::new();
         let mut resets = Vec::new();
+        let mut shares = Vec::new();
         for npc in npcs.values_mut() {
             if !npc.alive {
                 let _respawn = tera_profile::scope!("npc.tick.npcs.respawn");
@@ -173,7 +174,7 @@ impl NpcRegistry {
                     continue;
                 }
             }
-            npc.decay_aggro(now);
+            shares.extend(npc.decay_aggro(now));
             if let Some(until) = npc.enraged_until
                 && now >= until
             {
@@ -333,6 +334,8 @@ impl NpcRegistry {
                 fallback_usage,
             );
         }
+
+        super::aggro::share_aggro(npcs, &online, shares);
 
         // 3. Scripted zone events started by AI works, health thresholds and flags.
         let groups: Vec<(WorldSpace, u32)> = npcs

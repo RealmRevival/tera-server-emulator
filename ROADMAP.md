@@ -75,7 +75,7 @@ Everything below passes headless or encrypted loopback tests but has not been co
 
 ## Combat and NPC behavior
 
-- [ ] Remaining historical aggro rules: hate-skill, sight, reaction and receive-rate weights, spread aggro, aggro from heals, taunt (`max + targetChangeAggroGap + firstAggroByMonsterView`) and NPC party sharing. Replace the 250-unit same-hunting-zone pull, which has no historical counterpart.
+- [ ] Remaining historical aggro rules: aggro from heals, taunt (`max + targetChangeAggroGap + firstAggroByMonsterView`), NPC party sharing (`aggroSendToPartyDistance`), shared hate lists (`aggroShareGroupId`, split between owners), `aggroIgnoreClanName`, and terrain occlusion in the sight test.
 - [ ] Remaining anger rules: the abnormalities applied on entering and leaving anger mode, `onChangeAngerMode`, anger when a party member dies (`modeOnProbabilityWhenPartyMemberDead`), anger from taunts and counter-flee.
 - [ ] `PcTargetByDirectionEx` and the other `PcTargetBy*` selectors as target switches among aggro creatures (currently conditions on the current target), with the skill's minimum range.
 - [ ] Player-vs-player combat. The server has no PvP damage path; when it does, apply blocks between players and the `ignoreDefence` flag GF authors on 14,993 player skills.

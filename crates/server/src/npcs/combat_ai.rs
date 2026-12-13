@@ -47,7 +47,7 @@ fn target_dir(angle: i16, heading: i16) -> i32 {
 /// Historical sector test of `PcTargetByDirectionEx`: the sector center is the heading plus the
 /// authored direction, wrapped to 16 bits, and spans half the authored range on each side. The
 /// target angle may match directly or one full turn up or down.
-fn in_sector(angle: i16, heading: i16, direction: i32, range: i32) -> bool {
+pub(super) fn in_sector(angle: i16, heading: i16, direction: i32, range: i32) -> bool {
     let offset = ((direction * 65_536 / 360) & 0xffff) as u16 as i16;
     let center = i32::from(heading.wrapping_add(offset));
     let half = ((range * 65_536 / 360) as u32 >> 1) as i32;
