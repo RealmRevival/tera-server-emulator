@@ -1,0 +1,267 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
+use super::*;
+
+pub(super) fn player(
+    doc: &Document,
+    skill: Element<'_>,
+    attrs: &Attributes,
+    template_id: u32,
+    skill_id: u32,
+    animations: &AnimationDistances,
+) -> io::Result<PlayerSkill> {
+    let kind = attrs.text("type");
+    let rate = time_rate(attrs, 0.05);
+    let precondition = first_child(doc, Some(skill), "Precondition")?;
+    let condition = fields(doc, precondition)?;
+    let cost = fields(doc, first_child(doc, precondition, "Cost")?)?;
+    let action = first_child(doc, Some(skill), "Action")?;
+    let invincible = fields(doc, first_child(doc, action, "MoveInvincible")?)?;
+    let category = attrs
+        .text("category")
+        .split(',')
+        .next()
+        .and_then(|id| id.trim().parse().ok())
+        .unwrap_or_default();
+    let hit_invincibility = if let Some(window) = first_child(doc, action, "HitInvincible")? {
+        let data = fields(doc, Some(window))?;
+        Some((
+            data.number("startTime"),
+            data.number("endTime"),
+            data.text("exceptionalSkillCategory")
+                .split(',')
+                .filter_map(|s| s.parse().ok())
+                .filter(|&id| id > 0)
+                .collect(),
+        ))
+    } else {
+        tera_assets::skill_hit_window(template_id, skill_id, category)
+            .map(|w| (w.start_ms, w.end_ms, w.exception_categories.clone()))
+    }
+    .and_then(|(start, end, exception_categories)| {
+        let scale = |ms| round_ms(ms as f32 / rate).clamp(0, 30_000) as u32;
+        let (start_ms, end_ms) = (scale(start), scale(end));
+        (start_ms < end_ms).then_some(crate::combat::HitInvincibility {
+            start_ms,
+            end_ms,
+            exception_categories,
+        })
+    });
+    let cancel = fields(doc, first_child(doc, action, "Cancel")?)?;
+    let property = fields(doc, first_child(doc, Some(skill), "Property")?)?;
+    let defence = property
+        .authored_flag("defence")
+        .then(|| -> io::Result<_> {
+            let block = fields(doc, first_child(doc, Some(skill), "Defence")?)?;
+            Ok(crate::combat::SkillDefence {
+                all_direction: block.authored_flag("allDirection"),
+                stamina_drain: stamina_drain(doc, skill)?,
+            })
+        })
+        .transpose()?;
+    let connect = first_child(doc, Some(skill), "ConnectSkill")?;
+    let connect_next_skill_id = attrs.number("connectNextSkill");
+    let redirect_skill_id = if kind == "change" {
+        fields(doc, connect)?.number("redirectSkill")
+    } else {
+        0
+    };
+    let stages = read_stages(doc, action, rate, Some(animations))?;
+    let total_atk = total_atk(attrs);
+    let impacts = read_impacts(doc, skill, rate, total_atk)?;
+    // Keep the first authored area if multiple areas have the same maximum radius.
+    let largest_area = impacts
+        .iter()
+        .flat_map(|impact| &impact.areas)
+        .rev()
+        .max_by(|a, b| a.radius.total_cmp(&b.radius));
+    let factor = |field| {
+        let value = finite(attrs.float(field, 1.0), 1.0);
+        if value < 0.0 { 1.0 } else { value.min(20.0) }
+    };
+    let (self_abnormalities, target_abnormalities) = skill_abnormalities(doc, skill, attrs, rate)?;
+    let max_charge_ms = charge_limit_ms(doc, skill, rate)?;
+    Ok(PlayerSkill {
+        template_id,
+        skill_id,
+        categories: attrs
+            .text("category")
+            .split(',')
+            .filter_map(|id| id.trim().parse().ok())
+            .collect(),
+        redirect_skill_id,
+        mp_cost: cost.integer("mp", 0).max(0),
+        hp_cost: cost.integer("hp", 0).max(0),
+        stamina_cost: Some(cost.integer("st", 0).max(0)).filter(|&cost| cost != 0),
+        stamina_recovery_delay_ms: tera_assets::stamina_recovery_delay(template_id, skill_id),
+        only_after_defence: property.text("afterDefenceSuccess") == "onlyAfter",
+        max_charge_ms,
+        cooldown_ms: condition.integer("coolTime", 0).max(0),
+        show_cooldown_ms: condition.integer("showCoolTime", 0).max(0),
+        max_stacks: condition.integer("maxStack", 1).max(1),
+        cooldown_group: 0,
+        shared_cooldown_ms: 0,
+        invincible_ms: if invincible.integer("startTime", 0) == 0 {
+            invincible.integer("endTime", 0).clamp(0, 30_000)
+        } else {
+            0
+        },
+        hit_invincibility,
+        defence,
+        hit_delay_ms: impacts.first().map_or(0, |impact| impact.delay_ms),
+        attack_range: largest_area.map_or_else(
+            || finite(attrs.float_or_text("attackRange"), 0.0),
+            |area| area.radius,
+        ),
+        attack_angle: largest_area.map_or(360.0, |area| area.angle),
+        offset_distance: largest_area.map_or(0.0, |area| area.offset),
+        is_non_damaging: matches!(kind, "counter" | "evade")
+            && attrs.text("totalAtk").trim().parse::<f32>() == Ok(0.0),
+        hit_on_release: matches!(kind, "charge" | "movingCharge"),
+        moves_caster: kind == "evade",
+        root_motion_distance: stages.root_motion(),
+        damage_multiplier: 1.0,
+        physical_factor: factor("physicalFactor"),
+        magical_factor: factor("magicalFactor"),
+        critical_chance_basis_points: 2500,
+        total_atk,
+        damage_type: DamageType::parse(attrs.text("skillDamageType")),
+        impacts,
+        stage_durations_ms: stages.durations_ms,
+        stage_anim_seqs: stages.animations,
+        next_skill_id: attrs.integer("nextSkill", 0).max(0) as u32,
+        connect_next_skill_id,
+        is_connect: kind == "connect",
+        is_held: matches!(kind, "press" | "pressHit" | "charge" | "movingCharge"),
+        rear_cancel_ms: round_ms(cancel.number("rearCancelStartTime") as f32 / rate).max(0) as u32,
+        connections: skill_connections(doc, connect, template_id, skill_id)?,
+        connection_effect: tera_assets::skill_connection_effect(
+            template_id,
+            skill_id,
+            connect_next_skill_id,
+        )
+        .filter(|_| attrs.number("abnormalityOnShot") == 0)
+        .map(|(abnormality_id, delay)| SelfAbnormality {
+            abnormality_id,
+            on_hit: false,
+            delay_ms: round_ms(delay as f32 / rate).max(0) as u32,
+        }),
+        projectile: projectile(doc, skill, attrs, skill_id, rate)?,
+        self_abnormalities,
+        target_abnormalities,
+    })
+}
+
+fn skill_connections(
+    doc: &Document,
+    connection: Option<Element<'_>>,
+    template: u32,
+    skill: u32,
+) -> io::Result<Vec<SkillConnection>> {
+    let mut rules = Vec::new();
+    let Some(connection) = connection else {
+        return Ok(rules);
+    };
+    let mut category_index = 0;
+    let mut abnormality_index = 0;
+    for node in doc.children(connection)? {
+        let fields = fields(doc, Some(node))?;
+        let redirect = fields.number("redirectSkill");
+        match doc.name(node)?.as_str() {
+            "AddConnectSkill" => {
+                let categories = if fields.text("categoryCondition").is_empty() {
+                    tera_assets::skill_connection_categories(
+                        template,
+                        skill,
+                        false,
+                        category_index,
+                        redirect,
+                    )
+                    .to_vec()
+                } else {
+                    fields
+                        .text("categoryCondition")
+                        .split(',')
+                        .map(|value| value.trim().parse().ok())
+                        .collect::<Option<Vec<i32>>>()
+                        .unwrap_or_default()
+                };
+                category_index += 1;
+                if redirect != 0 && !categories.is_empty() {
+                    rules.push(SkillConnection {
+                        skill_id: redirect,
+                        required_abnormality: None,
+                        required_categories: categories,
+                        excluded_categories: Vec::new(),
+                    });
+                }
+            }
+            "AddAbnormalityConnectSkill" => {
+                let abnormality = fields.number("abnormalityId");
+                let excluded = if fields.text("notConnectCategory").is_empty() {
+                    tera_assets::skill_connection_categories(
+                        template,
+                        skill,
+                        true,
+                        abnormality_index,
+                        redirect,
+                    )
+                    .to_vec()
+                } else {
+                    fields
+                        .text("notConnectCategory")
+                        .split(',')
+                        .map(|value| value.trim().parse().ok())
+                        .collect::<Option<Vec<i32>>>()
+                        .unwrap_or_default()
+                };
+                abnormality_index += 1;
+                if redirect != 0 && abnormality != 0 {
+                    rules.push(SkillConnection {
+                        skill_id: redirect,
+                        required_abnormality: Some(abnormality),
+                        required_categories: Vec::new(),
+                        excluded_categories: excluded,
+                    });
+                }
+            }
+            _ => {}
+        }
+    }
+    Ok(rules)
+}
+
+fn projectile(
+    doc: &Document,
+    skill: Element<'_>,
+    attrs: &Attributes,
+    skill_id: u32,
+    rate: f32,
+) -> io::Result<Option<ProjectileSpec>> {
+    let Some(bullet) = first_child(doc, Some(skill), "Bullet")? else {
+        return Ok(None);
+    };
+    let bullet = fields(doc, Some(bullet))?;
+    let flight_ms = bullet.float("flyingDuration", 0.0);
+    let visual_skill_id = bullet.integer("shotSkill", 0);
+    // The existing GF profile estimates collision geometry for the Fireball category.
+    if flight_ms.is_finite()
+        && flight_ms > 0.0
+        && visual_skill_id > 0
+        && bullet.integer("startSkill", 0) as u32 == skill_id
+        && attrs
+            .text("category")
+            .split(',')
+            .any(|value| value.trim().parse() == Ok(5001_i32))
+    {
+        let range = 465.0;
+        return Ok(Some(ProjectileSpec {
+            speed: range * 1000.0 * rate / flight_ms,
+            range,
+            radius: 45.0,
+            launch_delay_ms: round_ms(bullet.float("detachTime", 0.0) / rate).max(0),
+            visual_skill_id: visual_skill_id as u32,
+        }));
+    }
+    Ok(None)
+}

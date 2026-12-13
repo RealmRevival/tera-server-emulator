@@ -1,6 +1,6 @@
 # Session Handoff
 
-Maintenance. Gameplay readers are grouped by domain under crates/assets/src. The crate root re-exports their public API.
+Maintenance. World import, world tables and runtime extraction have separate domain modules. Keep table IDs in world_tables/layout.rs.
 
 For v0.2.0-alpha, check upgrades with the default catalog and a custom format 32 catalog. The release notes read the required format from the catalog source.
 
