@@ -668,8 +668,12 @@ fn scripted_boss_phase_imports_triggers_links_moves_and_zone_events() {
     );
     assert_eq!(
         boss["triggers"],
-        serde_json::json!([{"id": 4, "attack": 212, "probability": 1.0,
-            "cooldownMs": 3_600_000, "conditions": [{"healthBelow": 0.8}]}])
+        serde_json::json!([
+            {"id": 4, "attack": 212, "probability": 1.0,
+                "cooldownMs": 3_600_000, "conditions": [{"healthBelow": 0.8}]},
+            {"id": 3, "attack": 101, "probability": 0.8,
+                "cooldownMs": 0, "conditions": [{"targetAngleBetween": [130.0, 250.0]}]}
+        ])
     );
     let attacks = boss["attacks"].as_array().unwrap();
     let ids: Vec<_> = attacks

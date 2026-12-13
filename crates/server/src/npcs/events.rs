@@ -39,6 +39,8 @@ pub(super) struct EventRuntime {
     /// Non-repeating events that already ran in a space.
     fired: HashSet<(WorldSpace, usize)>,
     flags: HashMap<(WorldSpace, String), i32>,
+    timers: HashMap<(WorldSpace, String), Instant>,
+    disabled_groups: HashSet<(WorldSpace, u32)>,
     pending: Vec<(WorldSpace, usize)>,
 }
 
@@ -55,6 +57,8 @@ impl EventRuntime {
         self.running.retain(|run| !gone(run.space));
         self.fired.retain(|(space, _)| !gone(*space));
         self.flags.retain(|(space, _), _| !gone(*space));
+        self.timers.retain(|(space, _), _| !gone(*space));
+        self.disabled_groups.retain(|(space, _)| !gone(*space));
         self.pending.retain(|(space, _)| !gone(*space));
     }
 
@@ -297,6 +301,26 @@ impl NpcRegistry {
         });
     }
 
+    /// Fires `Eliminate(territory_id)` if no living NPCs from `territory_id` remain in `space`.
+    pub(super) fn check_eliminate_trigger(&mut self, space: WorldSpace, territory_id: u32) {
+        let any_alive = self.npcs.values().any(|npc| {
+            npc.space == space && npc.alive && npc.event_territory == Some(territory_id)
+        });
+        if !any_alive {
+            self.queue_matching(space, |trigger| {
+                *trigger == DungeonEventTrigger::Eliminate(territory_id)
+            });
+        }
+    }
+
+    /// Fires `NpcReset` events when an NPC leaves combat and resets.
+    pub(super) fn queue_npc_reset(&mut self, space: WorldSpace, key: tera_datacenter::QuestNpc) {
+        self.queue_matching(
+            space,
+            |trigger| matches!(trigger, DungeonEventTrigger::NpcReset(npc) if npc.key() == key),
+        );
+    }
+
     fn queue_matching(
         &mut self,
         space: WorldSpace,
@@ -342,6 +366,21 @@ impl NpcRegistry {
         let Some(catalog) = self.catalog.clone() else {
             return;
         };
+        let mut due_timers = Vec::new();
+        self.events.timers.retain(|(space, name), &mut due| {
+            if now >= due {
+                due_timers.push((*space, name.clone()));
+                false
+            } else {
+                true
+            }
+        });
+        for (space, name) in due_timers {
+            self.queue_matching(
+                space,
+                |trigger| matches!(trigger, DungeonEventTrigger::Timer(t) if *t == name),
+            );
+        }
         let events = catalog.combat.dungeon_events();
         let mut starts = 0;
         loop {
@@ -350,6 +389,11 @@ impl NpcRegistry {
                 let Some(event) = events.get(index) else {
                     continue;
                 };
+                if let DungeonEventTrigger::Group(id) = event.trigger
+                    && self.events.disabled_groups.contains(&(space, id))
+                {
+                    continue;
+                }
                 let running = self
                     .events
                     .running
@@ -447,6 +491,21 @@ impl NpcRegistry {
                     self.queue_matching(space, |trigger| {
                         matches!(trigger, DungeonEventTrigger::Flag(flag) if *flag == name)
                     });
+                }
+            }
+            DungeonEventAction::Timer(timer) => {
+                self.events.timers.insert(
+                    (space, timer.name.clone()),
+                    now + Duration::from_millis(u64::from(timer.duration_ms)),
+                );
+            }
+            DungeonEventAction::EventState(toggle) => {
+                if toggle.enabled {
+                    self.events
+                        .disabled_groups
+                        .remove(&(space, toggle.group_id));
+                } else {
+                    self.events.disabled_groups.insert((space, toggle.group_id));
                 }
             }
             DungeonEventAction::Wait => {}

@@ -112,20 +112,21 @@ pub(super) fn read(ai: Node<'_, '_>, moves: &HashMap<i32, NpcAiMove>) -> Option<
         let Some(&work) = works.get(&id) else {
             continue;
         };
-        let behavior = integer(work, "normalBehaviorId");
-        let action = match (work.attribute("normalBehaviorType"), behavior) {
-            (Some("skill"), 1..) => NpcAiAction::Skill(behavior as u32),
-            (Some("activeMove"), FLEE_MOVE) => match flee {
-                Some(flee) => NpcAiAction::Flee(flee.distance),
-                None => continue,
-            },
-            (Some("activeMove"), _) => match moves.get(&behavior) {
-                Some(&point) => NpcAiAction::Move(point),
-                None => continue,
-            },
-            (Some("dungeonEventGroup"), 1..) => NpcAiAction::Event(behavior as u32),
-            _ => continue,
+        let Some(action) = parse_behavior(
+            work.attribute("normalBehaviorType"),
+            integer(work, "normalBehaviorId"),
+            flee,
+            moves,
+        ) else {
+            continue;
         };
+        let anger_action = parse_behavior(
+            work.attribute("angerBehaviorType"),
+            integer(work, "angerBehaviorId"),
+            flee,
+            moves,
+        )
+        .filter(|&anger| anger != action);
         let entry = listed.iter().find(|(work_id, ..)| *work_id == id);
         let parsed = conditions(work.attribute("preProcess").unwrap_or_default());
         // A work whose conditions the emulator cannot evaluate is never chosen on its own, but
@@ -142,6 +143,7 @@ pub(super) fn read(ai: Node<'_, '_>, moves: &HashMap<i32, NpcAiMove>) -> Option<
         attacks.push(NpcAiAttack {
             id,
             action,
+            anger_action,
             probability,
             distance_rate,
             cooldown_ms: integer(work, "coolTime").max(0) as u32,
@@ -161,6 +163,22 @@ pub(super) fn read(ai: Node<'_, '_>, moves: &HashMap<i32, NpcAiMove>) -> Option<
         triggers,
     };
     (!profile.attacks.is_empty() || profile.flee.is_some()).then_some(profile)
+}
+
+fn parse_behavior(
+    kind: Option<&str>,
+    behavior: i32,
+    flee: Option<NpcFlee>,
+    moves: &HashMap<i32, NpcAiMove>,
+) -> Option<NpcAiAction> {
+    match (kind, behavior) {
+        (Some("skill"), 1..) => Some(NpcAiAction::Skill(behavior as u32)),
+        (Some("activeMove"), FLEE_MOVE) => flee.map(|flee| NpcAiAction::Flee(flee.distance)),
+        (Some("activeMove"), _) => moves.get(&behavior).copied().map(NpcAiAction::Move),
+        (Some("dungeonEventGroup"), 1..) => Some(NpcAiAction::Event(behavior as u32)),
+        (Some("social"), 1..) => Some(NpcAiAction::Social(behavior as u32)),
+        _ => None,
+    }
 }
 
 fn next_work(work: Node<'_, '_>) -> Option<NpcAiNext> {
@@ -233,6 +251,39 @@ fn conditions(raw: &str) -> Option<Vec<NpcAiCondition>> {
             NpcAiCondition::HealthBelow(number(Some(ratio))?)
         } else if let Some(ratio) = expression.strip_prefix("GetHpRatio()>") {
             NpcAiCondition::HealthAbove(number(Some(ratio))?)
+        } else if let Some(deg) = expression.strip_prefix("GetTargetDir()>") {
+            NpcAiCondition::TargetAngleBetween(number(Some(deg))?, 360.0)
+        } else if let Some(deg) = expression.strip_prefix("GetTargetDir()<") {
+            NpcAiCondition::TargetAngleBetween(0.0, number(Some(deg))?)
+        } else if let Some(args) = expression
+            .strip_prefix("IsInSkillAttackRange(")
+            .and_then(|s| s.strip_suffix(')'))
+        {
+            let mut parts = args.split(',');
+            let skill_id = parts.next()?.parse::<u32>().ok()?;
+            let _ = parts.next()?;
+            let rate = parts.next().and_then(|r| number(Some(r))).unwrap_or(1.0);
+            NpcAiCondition::InSkillRange(skill_id, rate)
+        } else if expression.contains("GetTargetClass()==") {
+            let classes: Option<Vec<i32>> = expression
+                .split("OR")
+                .map(|part| part.strip_prefix("GetTargetClass()==")?.parse::<i32>().ok())
+                .collect();
+            let classes = classes?;
+            if classes.is_empty() {
+                return None;
+            }
+            NpcAiCondition::TargetClassIn(classes)
+        } else if let Some(args) = expression
+            .strip_prefix("PcTargetByDirectionEx(")
+            .and_then(|s| s.strip_suffix(')'))
+        {
+            let mut parts = args.split(',');
+            let center = number(parts.next())?;
+            let spread = number(parts.next())?;
+            let min = (center - spread * 0.5).clamp(0.0, 360.0);
+            let max = (center + spread * 0.5).clamp(0.0, 360.0);
+            NpcAiCondition::TargetAngleBetween(min, max)
         } else {
             let radius = expression
                 .strip_prefix("PcTargetByDirection(360,360,1,")?
@@ -247,10 +298,14 @@ fn conditions(raw: &str) -> Option<Vec<NpcAiCondition>> {
 /// Keeps the works the NPC can play with its GF skills. A removed work is skipped over: links
 /// to it continue with the work it would have led to.
 pub(super) fn compatible(ai: &NpcCombatAi, skills: &[NpcAttackSkill]) -> Option<NpcCombatAi> {
-    let playable = |attack: &NpcAiAttack| match attack.action {
+    let action_playable = |action: NpcAiAction| match action {
         NpcAiAction::Skill(id) => skills.iter().any(|skill| skill.skill_id == id),
-        NpcAiAction::Flee(_) | NpcAiAction::Move(_) | NpcAiAction::Event(_) => true,
+        NpcAiAction::Flee(_)
+        | NpcAiAction::Move(_)
+        | NpcAiAction::Event(_)
+        | NpcAiAction::Social(_) => true,
     };
+    let playable = |attack: &NpcAiAttack| action_playable(attack.action);
     let removed: HashMap<u32, Option<NpcAiNext>> = ai
         .attacks
         .iter()
@@ -269,6 +324,9 @@ pub(super) fn compatible(ai: &NpcCombatAi, skills: &[NpcAttackSkill]) -> Option<
     let mut profile = ai.clone();
     profile.attacks.retain(playable);
     for attack in &mut profile.attacks {
+        if attack.anger_action.is_some_and(|a| !action_playable(a)) {
+            attack.anger_action = None;
+        }
         attack.next = attack.next.and_then(|next| {
             Some(NpcAiNext {
                 attack: resolve(next.attack)?,

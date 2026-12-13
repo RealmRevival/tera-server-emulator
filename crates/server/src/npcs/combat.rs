@@ -381,19 +381,35 @@ impl SpawnedNpc {
         {
             return true;
         }
-        let (authored, chosen_skill) = match self.choose_work(dist, now) {
-            Chosen::Act(NpcAiAction::Flee(distance)) => {
-                self.combat_ai.flee_remaining = distance;
-                return true;
-            }
-            Chosen::Act(NpcAiAction::Move(_) | NpcAiAction::Event(_)) => return true,
-            Chosen::Act(NpcAiAction::Skill(id)) => (
-                true,
-                self.attack_skills.iter().find(|skill| skill.skill_id == id),
-            ),
-            Chosen::Wait => return false,
-            Chosen::Rules => (false, self.select_attack(dist, attack_range)),
-        };
+        let target_angle_deg =
+            crate::damage::angle_from_facing(self.xyz, self.heading, target_xyz).to_degrees();
+        let target_class = online.players.get(&target_id).map(|p| p.class);
+        let (authored, chosen_skill) =
+            match self.choose_work_for(dist, target_angle_deg, target_class, now) {
+                Chosen::Act(NpcAiAction::Flee(distance)) => {
+                    self.combat_ai.flee_remaining = distance;
+                    return true;
+                }
+                Chosen::Act(NpcAiAction::Social(social_id)) => {
+                    if let Ok(frame) = (S_SOCIAL {
+                        Target: self.game_id,
+                        Animation: social_id,
+                        ..Default::default()
+                    })
+                    .encode()
+                    {
+                        self.broadcast(online, &frame);
+                    }
+                    return true;
+                }
+                Chosen::Act(NpcAiAction::Move(_) | NpcAiAction::Event(_)) => return true,
+                Chosen::Act(NpcAiAction::Skill(id)) => (
+                    true,
+                    self.attack_skills.iter().find(|skill| skill.skill_id == id),
+                ),
+                Chosen::Wait => return false,
+                Chosen::Rules => (false, self.select_attack(dist, attack_range)),
+            };
         let reaction_skill_id = chosen_skill
             .and_then(|s| s.reaction_skill_id)
             .filter(|id| (1..1 << 28).contains(id));

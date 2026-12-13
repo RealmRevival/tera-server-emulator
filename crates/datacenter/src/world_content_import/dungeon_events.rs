@@ -15,8 +15,8 @@ use serde_json::{Value, json};
 use super::{children, files, integer, number, packed_heading, xml, xml_text};
 use crate::{
     DungeonEvent, DungeonEventAction, DungeonEventTask, DungeonEventTrigger, EventAbnormality,
-    EventActionScript, EventFlag, EventMessage, EventNpc, NpcHpTrigger, QuestNpc, RuntimeCatalog,
-    runtime_extraction::read_position,
+    EventActionScript, EventFlag, EventMessage, EventNpc, EventStateToggle, EventTimer,
+    NpcHpTrigger, QuestNpc, RuntimeCatalog, runtime_extraction::read_position,
 };
 
 /// Most copies of one territory row an event spawns.
@@ -73,6 +73,31 @@ pub(super) fn import(
                     if let Some(name) = group.attribute("name").filter(|name| !name.is_empty()) {
                         triggers.push(DungeonEventTrigger::Flag(name.to_owned()));
                     }
+                }
+                "eliminate" => {
+                    let id = integer(group, "territoryId").max(integer(group, "value"));
+                    if let Ok(id) = u32::try_from(id)
+                        && id > 0
+                    {
+                        triggers.push(DungeonEventTrigger::Eliminate(id));
+                    }
+                }
+                "timer" => {
+                    if let Some(name) = group
+                        .attribute("name")
+                        .or_else(|| group.attribute("value"))
+                        .filter(|name| !name.is_empty())
+                    {
+                        triggers.push(DungeonEventTrigger::Timer(name.to_owned()));
+                    }
+                }
+                "npcreset" => {
+                    if let Some(npc) = event_npc(group.attribute("uniqueId")) {
+                        triggers.push(DungeonEventTrigger::NpcReset(npc));
+                    }
+                }
+                "initialize" => {
+                    triggers.push(DungeonEventTrigger::Initialize);
                 }
                 _ => {}
             }
@@ -158,6 +183,27 @@ fn read_tasks(
                         value: integer(row, "value"),
                     })
                 }),
+            "timer" => row
+                .attribute("name")
+                .filter(|name| !name.is_empty())
+                .map(|name| {
+                    let secs = number(row.attribute("value")).unwrap_or(0.0).max(0.0);
+                    let duration_ms = (secs * 1000.0).round().min(3_600_000.0) as u32;
+                    DungeonEventAction::Timer(EventTimer {
+                        name: name.to_owned(),
+                        duration_ms,
+                    })
+                }),
+            "eventstate" => {
+                let id = integer(row, "targetEventGroupId").max(integer(row, "id"));
+                let enabled = row
+                    .attribute("state")
+                    .or_else(|| row.attribute("enable"))
+                    .is_some_and(|v| v.eq_ignore_ascii_case("true") || v == "1");
+                u32::try_from(id).ok().filter(|&id| id > 0).map(|group_id| {
+                    DungeonEventAction::EventState(EventStateToggle { group_id, enabled })
+                })
+            }
             _ => {
                 *report.unsupported_tasks.entry(kind.clone()).or_default() += 1;
                 None

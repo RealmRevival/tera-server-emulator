@@ -216,6 +216,7 @@ fn authored_attack_checks_range_time_and_work_cooldown() {
         attacks: vec![NpcAiAttack {
             id: 8,
             action: NpcAiAction::Flee(350.0),
+            anger_action: None,
             probability: 1.0,
             distance_rate: 0.5,
             cooldown_ms: 10_000,
@@ -243,6 +244,101 @@ fn authored_attack_checks_range_time_and_work_cooldown() {
         npc.choose_work(20.0, now + Duration::from_secs(15)),
         Chosen::Wait
     ));
+}
+
+#[test]
+fn combat_ai_uses_anger_skill_when_enraged_and_checks_angle_and_class() {
+    use super::combat_ai::Chosen;
+    use tera_datacenter::{NpcAiAction, NpcAiAttack, NpcAiCondition, NpcCombatAi};
+    let directory = tempfile::tempdir().unwrap();
+    let rules = directory.path().join("rules.json");
+    std::fs::write(
+        &rules,
+        r#"{"Npcs":[{"Npc":{"HuntingZoneId":9,"TemplateId":501},
+                "Spawns":[{"ZoneId":5,"X":0,"Y":0,"Z":0}]}]}"#,
+    )
+    .unwrap();
+    let mut catalog = RuntimeCatalog::default();
+    catalog.load_gameplay_rules(&rules).unwrap();
+    let mut registry = NpcRegistry::default();
+    registry.ensure_space(WorldSpace::Shared(5), &catalog);
+    let npc = registry.npcs.values_mut().next().unwrap();
+    npc.template.behavior.combat_ai = Some(NpcCombatAi {
+        attacks: vec![
+            NpcAiAttack {
+                id: 1,
+                action: NpcAiAction::Skill(3104),
+                anger_action: Some(NpcAiAction::Skill(2104)),
+                probability: 1.0,
+                distance_rate: 1.0,
+                cooldown_ms: 0,
+                conditions: vec![
+                    NpcAiCondition::TargetAngleBetween(150.0, 210.0),
+                    NpcAiCondition::TargetClassIn(vec![0, 1]),
+                ],
+                next: None,
+            },
+            NpcAiAttack {
+                id: 2,
+                action: NpcAiAction::Skill(3101),
+                anger_action: Some(NpcAiAction::Skill(2101)),
+                probability: 1.0,
+                distance_rate: 1.0,
+                cooldown_ms: 0,
+                conditions: Vec::new(),
+                next: None,
+            },
+        ],
+        flee: None,
+        triggers: Vec::new(),
+    });
+    let now = Instant::now();
+    npc.combat_ai.started = Some(now);
+    assert!(matches!(
+        npc.choose_work_for(50.0, 10.0, Some(0), now),
+        Chosen::Act(NpcAiAction::Skill(3101))
+    ));
+    assert!(matches!(
+        npc.choose_work_for(50.0, 180.0, Some(0), now),
+        Chosen::Act(NpcAiAction::Skill(3104))
+    ));
+    npc.enraged_until = Some(now + Duration::from_secs(36));
+    assert!(matches!(
+        npc.choose_work_for(50.0, 180.0, Some(0), now),
+        Chosen::Act(NpcAiAction::Skill(2104))
+    ));
+    assert!(matches!(
+        npc.choose_work_for(50.0, 180.0, Some(6), now),
+        Chosen::Act(NpcAiAction::Skill(2101))
+    ));
+}
+
+#[test]
+fn aggro_cooperation_alerts_nearby_monsters_of_the_same_hunting_zone() {
+    let directory = tempfile::tempdir().unwrap();
+    let rules = directory.path().join("rules.json");
+    std::fs::write(
+        &rules,
+        r#"{"Npcs":[{"Npc":{"HuntingZoneId":9,"TemplateId":501},
+                "Spawns":[{"ZoneId":5,"X":0,"Y":0,"Z":0},{"ZoneId":5,"X":150,"Y":0,"Z":0},{"ZoneId":5,"X":800,"Y":0,"Z":0}]}]}"#,
+    )
+    .unwrap();
+    let mut catalog = RuntimeCatalog::default();
+    catalog.load_gameplay_rules(&rules).unwrap();
+    let mut registry = NpcRegistry::default();
+    let space = WorldSpace::Shared(5);
+    registry.ensure_space(space, &catalog);
+    let ids: Vec<u64> = registry
+        .npcs
+        .values()
+        .map(|n| (n.xyz[0] as i32, n.game_id))
+        .collect::<std::collections::BTreeMap<_, _>>()
+        .into_values()
+        .collect();
+    registry.apply_damage(space, ids[0], 42, 10).unwrap();
+    assert_eq!(registry.npcs[&ids[0]].aggro_target, Some(42));
+    assert_eq!(registry.npcs[&ids[1]].aggro_target, Some(42));
+    assert_eq!(registry.npcs[&ids[2]].aggro_target, None);
 }
 
 #[test]

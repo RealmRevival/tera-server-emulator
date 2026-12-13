@@ -120,6 +120,7 @@ impl NpcRegistry {
             ..
         } = self;
         let mut finished = Vec::new();
+        let mut resets = Vec::new();
         for npc in npcs.values_mut() {
             if !npc.alive {
                 let _respawn = tera_profile::scope!("npc.tick.npcs.respawn");
@@ -307,6 +308,7 @@ impl NpcRegistry {
                     let _ = old.mailbox.try_send(frame);
                 }
                 npc.leave_combat(&online);
+                resets.push((npc.space, npc.template.key));
                 continue;
             };
 
@@ -333,6 +335,9 @@ impl NpcRegistry {
         }
         for (space, group) in groups {
             self.queue_group(space, group);
+        }
+        for (space, key) in resets {
+            self.queue_npc_reset(space, key);
         }
         self.run_events(&mut online, now);
     }

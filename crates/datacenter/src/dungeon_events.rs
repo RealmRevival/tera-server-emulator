@@ -30,6 +30,14 @@ pub enum DungeonEventTrigger {
     NpcHp(NpcHpTrigger),
     /// Started when a `flag` task sets this name to a non-zero value.
     Flag(String),
+    /// Started when all living NPCs spawned by this event territory are defeated.
+    Eliminate(u32),
+    /// Started when a named `timer` task expires.
+    Timer(String),
+    /// Started when the matching NPC leaves combat and resets.
+    NpcReset(EventNpc),
+    /// Started once when the world space initializes.
+    Initialize,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Deserialize, Serialize)]
@@ -60,6 +68,10 @@ pub enum DungeonEventAction {
     KillNpc(EventNpc),
     ActionScript(EventActionScript),
     Flag(EventFlag),
+    /// Starts a named timer that triggers matching `DungeonEventTrigger::Timer` groups.
+    Timer(EventTimer),
+    /// Enables or disables a group ID in this world space.
+    EventState(EventStateToggle),
     /// Only waits (a leading `empty` task).
     Wait,
 }
@@ -118,6 +130,20 @@ pub struct EventActionScript {
 pub struct EventFlag {
     pub name: String,
     pub value: i32,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EventTimer {
+    pub name: String,
+    pub duration_ms: u32,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EventStateToggle {
+    pub group_id: u32,
+    pub enabled: bool,
 }
 
 /// The NPCs an event `spawn` or `despawn` task names through their territory.

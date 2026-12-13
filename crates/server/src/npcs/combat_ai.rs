@@ -82,7 +82,9 @@ impl SpawnedNpc {
                             work.distance_rate,
                         )),
                         NpcAiAction::Flee(_) => Some(fallback),
-                        NpcAiAction::Move(_) | NpcAiAction::Event(_) => None,
+                        NpcAiAction::Move(_) | NpcAiAction::Event(_) | NpcAiAction::Social(_) => {
+                            None
+                        }
                     })
                     .reduce(f32::max)
                     .unwrap_or(fallback)
@@ -111,7 +113,18 @@ impl SpawnedNpc {
     /// Picks the next work: a queued link first, then a short-term trigger whose conditions
     /// hold, then the first tension work that is in range, ready and wins its roll. An absent
     /// profile uses the general attack rules.
+    #[cfg(test)]
     pub(super) fn choose_work(&mut self, distance: f32, now: Instant) -> Chosen {
+        self.choose_work_for(distance, 0.0, None, now)
+    }
+
+    pub(super) fn choose_work_for(
+        &mut self,
+        distance: f32,
+        target_angle_deg: f32,
+        target_class: Option<i32>,
+        now: Instant,
+    ) -> Chosen {
         let behavior = &self.template.behavior;
         if !behavior.attack_priority.is_empty()
             || !behavior.attack_phases.is_empty()
@@ -123,26 +136,30 @@ impl SpawnedNpc {
             return Chosen::Rules;
         }
         if self.combat_ai.queued.is_none() {
-            self.fire_trigger(distance, now);
+            self.fire_trigger_for(distance, target_angle_deg, target_class, now);
         }
+        let enraged = self.is_enraged(now);
         let behavior = &self.template.behavior;
         let Some(profile) = behavior.combat_ai.as_ref() else {
             return Chosen::Rules;
         };
         let elapsed = now.saturating_duration_since(self.combat_ai.started.unwrap_or(now));
         let health = self.hp as f32 / self.max_hp as f32;
+        let fallback = behavior.attack_range.max(60.0);
         let mut selected = self
             .combat_ai
             .queued
             .take()
             .and_then(|id| profile.attack(id));
         if selected.is_none() {
-            let fallback = behavior.attack_range.max(60.0);
             selected = profile.attacks.iter().find(|work| {
-                let range = match work.action {
+                let action = work.action_for(enraged);
+                let range = match action {
                     NpcAiAction::Skill(id) => skill_range(&self.attack_skills, id, fallback),
                     NpcAiAction::Flee(_) => fallback,
-                    NpcAiAction::Move(_) | NpcAiAction::Event(_) => f32::INFINITY,
+                    NpcAiAction::Move(_) | NpcAiAction::Event(_) | NpcAiAction::Social(_) => {
+                        f32::INFINITY
+                    }
                 };
                 work.probability > 0.0
                     && distance <= scaled_range(range, work.distance_rate)
@@ -151,19 +168,29 @@ impl SpawnedNpc {
                         .work_ready
                         .get(&work.id)
                         .is_none_or(|&ready| now >= ready)
-                    && holds(&work.conditions, elapsed, health, distance)
+                    && holds(
+                        &work.conditions,
+                        elapsed,
+                        health,
+                        distance,
+                        target_angle_deg,
+                        target_class,
+                        &self.attack_skills,
+                        fallback,
+                    )
                     && self.wander_rng.unit() < f64::from(work.probability)
             });
         }
         let Some(work) = selected else {
             return Chosen::Wait;
         };
+        let action = work.action_for(enraged);
         self.combat_ai.work_ready.insert(
             work.id,
             now + Duration::from_millis(u64::from(work.cooldown_ms)),
         );
         self.combat_ai.after = work.next;
-        match work.action {
+        match action {
             NpcAiAction::Move(point) => {
                 self.combat_ai.moving = Some(self.move_destination(point));
             }
@@ -172,26 +199,50 @@ impl SpawnedNpc {
                 let roll = self.wander_rng.unit();
                 self.combat_ai.finish_work(roll);
             }
+            NpcAiAction::Social(_) => {
+                let roll = self.wander_rng.unit();
+                self.combat_ai.finish_work(roll);
+            }
             NpcAiAction::Skill(_) | NpcAiAction::Flee(_) => {}
         }
-        Chosen::Act(work.action)
+        Chosen::Act(action)
     }
 
     /// Checks the short-term triggers and queues the work of the first that fires. Like the
     /// historical `ShorttermTarget`, this runs whenever the NPC is free to act, before the
     /// pause between ordinary attacks.
     pub(super) fn fire_trigger(&mut self, distance: f32, now: Instant) -> bool {
+        self.fire_trigger_for(distance, 0.0, None, now)
+    }
+
+    pub(super) fn fire_trigger_for(
+        &mut self,
+        distance: f32,
+        target_angle_deg: f32,
+        target_class: Option<i32>,
+        now: Instant,
+    ) -> bool {
         let Some(profile) = self.template.behavior.combat_ai.as_ref() else {
             return false;
         };
         let elapsed = now.saturating_duration_since(self.combat_ai.started.unwrap_or(now));
         let health = self.hp as f32 / self.max_hp as f32;
+        let fallback = self.template.behavior.attack_range.max(60.0);
         let trigger = profile.triggers.iter().find(|trigger| {
             self.combat_ai
                 .trigger_ready
                 .get(&trigger.id)
                 .is_none_or(|&ready| now >= ready)
-                && holds(&trigger.conditions, elapsed, health, distance)
+                && holds(
+                    &trigger.conditions,
+                    elapsed,
+                    health,
+                    distance,
+                    target_angle_deg,
+                    target_class,
+                    &self.attack_skills,
+                    fallback,
+                )
                 && self.wander_rng.unit() < f64::from(trigger.probability)
         });
         let Some(trigger) = trigger else {
@@ -232,12 +283,31 @@ fn scaled_range(range: f32, rate: f32) -> f32 {
     if rate > 0.0 { range * rate } else { range }
 }
 
-fn holds(conditions: &[NpcAiCondition], elapsed: Duration, health: f32, distance: f32) -> bool {
-    conditions.iter().all(|cond| match *cond {
-        NpcAiCondition::CombatTimeBelow(ms) => elapsed < Duration::from_millis(ms),
-        NpcAiCondition::CombatTimeAbove(ms) => elapsed > Duration::from_millis(ms),
-        NpcAiCondition::HealthBelow(ratio) => health < ratio,
-        NpcAiCondition::HealthAbove(ratio) => health > ratio,
-        NpcAiCondition::TargetWithin(radius) => distance <= radius,
+#[allow(clippy::too_many_arguments)]
+fn holds(
+    conditions: &[NpcAiCondition],
+    elapsed: Duration,
+    health: f32,
+    distance: f32,
+    target_angle_deg: f32,
+    target_class: Option<i32>,
+    skills: &[tera_datacenter::NpcAttackSkill],
+    fallback_range: f32,
+) -> bool {
+    conditions.iter().all(|cond| match cond {
+        NpcAiCondition::CombatTimeBelow(ms) => elapsed < Duration::from_millis(*ms),
+        NpcAiCondition::CombatTimeAbove(ms) => elapsed > Duration::from_millis(*ms),
+        NpcAiCondition::HealthBelow(ratio) => health < *ratio,
+        NpcAiCondition::HealthAbove(ratio) => health > *ratio,
+        NpcAiCondition::TargetWithin(radius) => distance <= *radius,
+        NpcAiCondition::TargetAngleBetween(min, max) => {
+            target_angle_deg >= *min && target_angle_deg <= *max
+        }
+        NpcAiCondition::InSkillRange(skill_id, rate) => {
+            distance <= scaled_range(skill_range(skills, *skill_id, fallback_range), *rate)
+        }
+        NpcAiCondition::TargetClassIn(classes) => {
+            target_class.is_some_and(|class| classes.contains(&class))
+        }
     })
 }

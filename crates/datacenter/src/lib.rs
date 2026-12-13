@@ -36,8 +36,8 @@ pub use combat_ai::{
 };
 pub use dungeon_events::{
     DungeonEvent, DungeonEventAction, DungeonEventTask, DungeonEventTrigger, DungeonEvents,
-    EventAbnormality, EventActionScript, EventFlag, EventMessage, EventNpc, EventTerritory,
-    EventTerritoryNpc, NpcHpTrigger,
+    EventAbnormality, EventActionScript, EventFlag, EventMessage, EventNpc, EventStateToggle,
+    EventTerritory, EventTerritoryNpc, EventTimer, NpcHpTrigger,
 };
 use flate2::{Compression, read::ZlibDecoder, write::ZlibEncoder};
 pub use interactions::{

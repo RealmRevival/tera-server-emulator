@@ -22,6 +22,9 @@ pub struct NpcCombatAi {
 pub struct NpcAiAttack {
     pub id: u32,
     pub action: NpcAiAction,
+    /// Authored `angerBehaviorId`/`angerBehaviorType` played instead of `action` while enraged.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub anger_action: Option<NpcAiAction>,
     pub probability: f32,
     pub distance_rate: f32,
     pub cooldown_ms: u32,
@@ -31,6 +34,17 @@ pub struct NpcAiAttack {
     pub next: Option<NpcAiNext>,
 }
 
+impl NpcAiAttack {
+    /// Returns the action for the current enrage state (`anger_action` when enraged, else `action`).
+    pub fn action_for(&self, enraged: bool) -> NpcAiAction {
+        if enraged {
+            self.anger_action.unwrap_or(self.action)
+        } else {
+            self.action
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct NpcAiNext {
@@ -38,7 +52,7 @@ pub struct NpcAiNext {
     pub probability: f32,
 }
 
-#[derive(Clone, Copy, Debug, Deserialize, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum NpcAiAction {
     Skill(u32),
@@ -47,11 +61,13 @@ pub enum NpcAiAction {
     Move(NpcAiMove),
     /// `dungeonEventGroup`: start the zone's event group with this ID.
     Event(u32),
+    /// `social`: play a social/emote animation (`S_SOCIAL`).
+    Social(u32),
 }
 
 /// A scripted move. `relative` points are (forward, left, up) from the NPC's position and
 /// heading when the move starts.
-#[derive(Clone, Copy, Debug, Deserialize, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct NpcAiMove {
     pub x: f32,
@@ -80,6 +96,12 @@ pub enum NpcAiCondition {
     HealthBelow(f32),
     HealthAbove(f32),
     TargetWithin(f32),
+    /// Target angle in degrees `(0..=360)` relative to the NPC's facing (`GetTargetDir()` / `PcTargetByDirectionEx`).
+    TargetAngleBetween(f32, f32),
+    /// Target within `skill_range(skill_id) * rate` (`IsInSkillAttackRange`).
+    InSkillRange(u32, f32),
+    /// Target's class ID is one of the listed classes (`GetTargetClass()`).
+    TargetClassIn(Vec<i32>),
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize)]
