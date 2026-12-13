@@ -313,12 +313,20 @@ fn conditions(raw: &str) -> Option<Vec<NpcAiCondition>> {
                 range,
                 skill_id,
                 max_rate,
+                pick: parts.next()?.parse().ok()?,
             }
         } else {
-            let radius = expression
-                .strip_prefix("PcTargetByDirection(360,360,1,")?
-                .strip_suffix(",0)")?;
-            NpcAiCondition::TargetWithin(number(Some(radius))?)
+            let args = expression
+                .strip_prefix("PcTargetByDirection(")?
+                .strip_suffix(')')?;
+            let mut parts = args.split(',');
+            NpcAiCondition::TargetInArea {
+                direction: parts.next()?.parse().ok()?,
+                range: parts.next()?.parse().ok()?,
+                min_distance: number(parts.next())?,
+                max_distance: number(parts.next())?,
+                pick: parts.next()?.parse().ok()?,
+            }
         };
         parsed.push(condition);
     }
@@ -402,7 +410,12 @@ mod tests {
         assert_eq!(
             json("PcTargetByDirectionEx(270, 120, 1108, 1, 1, 0)"),
             serde_json::json!([{"targetInSector":
-                {"direction": 270, "range": 120, "skillId": 1108, "maxRate": 1.0}}])
+                {"direction": 270, "range": 120, "skillId": 1108, "maxRate": 1.0, "pick": 0}}])
+        );
+        assert_eq!(
+            json("PcTargetByDirection(1, 360, 125, 1000, 1)"),
+            serde_json::json!([{"targetInArea": {"direction": 1, "range": 360,
+                "minDistance": 125.0, "maxDistance": 1000.0, "pick": 1}}])
         );
         assert!(conditions("GetUnknownThing() > 3").is_none());
     }

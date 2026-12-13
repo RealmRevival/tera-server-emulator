@@ -278,6 +278,7 @@ fn combat_ai_uses_anger_skill_when_enraged_and_checks_angle_and_class() {
                         range: 60,
                         skill_id: 3104,
                         max_rate: 1.0,
+                        pick: 0,
                     },
                     NpcAiCondition::TargetClassIn(vec![0, 1]),
                 ],
@@ -299,28 +300,41 @@ fn combat_ai_uses_anger_skill_when_enraged_and_checks_angle_and_class() {
     });
     let now = Instant::now();
     npc.combat_ai.started = Some(now);
-    let heading = npc.heading;
-    let view = |turn: i16, class| super::combat_ai::TargetView {
-        distance: 50.0,
-        angle: heading.wrapping_add(turn),
-        class: Some(class),
+    let (origin, heading) = (npc.xyz, npc.heading);
+    // A player 50 units away, `turn` TERA units from the NPC's facing.
+    let view = |char_id, turn: i16, class| {
+        let radians = f32::from(heading.wrapping_add(turn)) * std::f32::consts::PI / 32_768.0;
+        let xyz = [
+            origin[0] + 50.0 * radians.cos(),
+            origin[1] + 50.0 * radians.sin(),
+            origin[2],
+        ];
+        super::combat_ai::TargetView::new(origin, xyz, 50.0, Some(class)).of(char_id)
     };
-    let (ahead, behind) = (view(1_820, 0), view(i16::MIN, 0));
+    let (ahead, behind) = (view(1, 1_820, 0), view(2, i16::MIN, 0));
     assert!(matches!(
-        npc.choose_work_for(ahead, now),
+        npc.choose_work_for(ahead, &[ahead], now),
         Chosen::Act(NpcAiAction::Skill(3101))
     ));
+    // The rear sector selects the player behind even though the target stands ahead, and the
+    // work aims at that player.
     assert!(matches!(
-        npc.choose_work_for(behind, now),
+        npc.choose_work_for(ahead, &[ahead, behind], now),
         Chosen::Act(NpcAiAction::Skill(3104))
     ));
+    assert_eq!(npc.combat_ai.aimed.map(|view| view.char_id), Some(2));
     npc.enraged_until = Some(now + Duration::from_secs(36));
     assert!(matches!(
-        npc.choose_work_for(behind, now),
+        npc.choose_work_for(behind, &[behind], now),
         Chosen::Act(NpcAiAction::Skill(2104))
     ));
+    assert!(
+        npc.combat_ai.aimed.is_none(),
+        "the selected player is already the target"
+    );
+    let rogue = view(3, i16::MIN, 6);
     assert!(matches!(
-        npc.choose_work_for(view(i16::MIN, 6), now),
+        npc.choose_work_for(rogue, &[rogue], now),
         Chosen::Act(NpcAiAction::Skill(2101))
     ));
 }

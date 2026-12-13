@@ -673,7 +673,7 @@ fn scripted_boss_phase_imports_triggers_links_moves_and_zone_events() {
                 "cooldownMs": 3_600_000, "conditions": [{"healthBelow": 0.8}]},
             {"id": 3, "attack": 101, "probability": 0.8,
                 "cooldownMs": 0, "conditions": [{"targetInSector":
-                    {"direction": 190, "range": 120, "skillId": 1104, "maxRate": 1.0}}]}
+                    {"direction": 190, "range": 120, "skillId": 1104, "maxRate": 1.0, "pick": 0}}]}
         ])
     );
     let attacks = boss["attacks"].as_array().unwrap();

@@ -381,14 +381,22 @@ impl SpawnedNpc {
             target_xyz,
             dist,
             online.players.get(&target_id).map(|p| p.class),
-        );
+        )
+        .of(target_id);
+        let candidates = self.hate_list_views(online);
         if self.next_attack_at.is_some_and(|at| now < at)
             && !self.combat_ai.has_queued()
-            && !self.fire_trigger(target, now)
+            && !self.fire_trigger(target, &candidates, now)
         {
             return true;
         }
-        let (authored, chosen_skill) = match self.choose_work_for(target, now) {
+        let chosen = self.choose_work_for(target, &candidates, now);
+        // A target selector aims this work at another player of the hate list.
+        let (target_id, target_npc, target_xyz, dist) = match self.combat_ai.aimed.take() {
+            Some(aimed) => (aimed.char_id, None, aimed.xyz, aimed.distance),
+            None => (target_id, target_npc, target_xyz, dist),
+        };
+        let (authored, chosen_skill) = match chosen {
             Chosen::Act(NpcAiAction::Flee(distance)) => {
                 self.combat_ai.flee_remaining = distance;
                 return true;

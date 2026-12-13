@@ -95,20 +95,31 @@ pub enum NpcAiCondition {
     CombatTimeAbove(u64),
     HealthBelow(f32),
     HealthAbove(f32),
-    TargetWithin(f32),
+    /// `PcTargetByDirection(direction, range, minDistance, maxDistance, pick)`: selects a player
+    /// of the hate list inside the sector `heading + direction ± range / 2` (degrees) and
+    /// between the two ground distances, and aims the work at it. `pick` chooses among several:
+    /// 0 the nearest, 1 the farthest, 2 the smallest absolute world direction.
+    TargetInArea {
+        direction: i32,
+        range: i32,
+        min_distance: f32,
+        max_distance: f32,
+        pick: u8,
+    },
     /// `GetTargetDir() > n`. The historical value is the target direction minus the NPC heading,
     /// in degrees truncated toward zero and not wrapped, so it ranges over `-359..=359`.
     TargetDirAbove(i32),
     /// `GetTargetDir() < n`.
     TargetDirBelow(i32),
-    /// `PcTargetByDirectionEx(direction, range, skill, minRate, maxRate, _)`: the target stands
-    /// in the sector `heading + direction ± range / 2` (degrees) and within `max_rate` times the
-    /// skill's range.
+    /// `PcTargetByDirectionEx(direction, range, skill, minRate, maxRate, pick)`: like
+    /// `TargetInArea`, within `max_rate` times the skill's range.
     TargetInSector {
         direction: i32,
         range: i32,
         skill_id: u32,
         max_rate: f32,
+        #[serde(default)]
+        pick: u8,
     },
     /// Target within `skill_range(skill_id) * rate` (`IsInSkillAttackRange`).
     InSkillRange(u32, f32),

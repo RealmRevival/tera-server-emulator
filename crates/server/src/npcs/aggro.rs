@@ -95,6 +95,33 @@ impl SpawnedNpc {
         self.add_aggro(source.char_id, amount);
     }
 
+    /// The living players of the hate list in this NPC's space, highest aggro first, as the
+    /// AI target selectors see them.
+    pub(super) fn hate_list_views(&self, online: &Online) -> Vec<combat_ai::TargetView> {
+        let mut entries: Vec<_> = self
+            .threat
+            .iter()
+            .map(|(&id, &value)| (id, value))
+            .collect();
+        entries.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
+        entries
+            .into_iter()
+            .filter_map(|(id, _)| {
+                let player = online.players.get(&id)?;
+                (self.space.contains_player(player.id, player.zone) && player.hp > 0).then(|| {
+                    let xyz = [player.x, player.y, player.z];
+                    combat_ai::TargetView::new(
+                        self.xyz,
+                        xyz,
+                        dist_sq_3d(self.xyz, xyz).sqrt(),
+                        Some(player.class),
+                    )
+                    .of(id)
+                })
+            })
+            .collect()
+    }
+
     /// Adds `amount` aggro for `char_id` and retargets the highest entry.
     pub(super) fn add_aggro(&mut self, char_id: i32, amount: f64) {
         *self.threat.entry(char_id).or_insert(0.0) += amount.max(0.0);
