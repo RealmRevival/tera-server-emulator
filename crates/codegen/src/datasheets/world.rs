@@ -1,0 +1,250 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+//! World constants from `WorldData`: level adjustments, levels, experience gaps and stamina.
+
+use super::*;
+
+pub(super) fn constants(root: Node<'_, '_>) -> io::Result<Table> {
+    let mut rows = Vec::new();
+    let mut add = |key: &str, element: &[&str], attribute: &str| -> io::Result<()> {
+        let node = path(root, element)?;
+        rows.push(vec![key.to_owned(), number(node, attribute)?]);
+        Ok(())
+    };
+    add("critical_damage_rate", &["Critical"], "damageRate")?;
+    add("critical_size_player", &["Critical"], "player")?;
+    add("critical_size_large", &["Critical"], "npcLarge")?;
+    add("critical_size_medium", &["Critical"], "npcMedium")?;
+    add("critical_size_small", &["Critical"], "npcSmall")?;
+    add("critical_size_other", &["Critical"], "elseCreature")?;
+    add("critical_heal_power", &["Critical"], "healPowerRate")?;
+    add("attack_stat_rate", &["Atk"], "statRate")?;
+    add("weapon_attack_rate", &["Atk"], "adjDual")?;
+    add("endurance_defence_rate", &["Def"], "adjMail")?;
+    add("defence_exponent", &["Def"], "powAdjust")?;
+    add(
+        "type_attack_const",
+        &["SkillDamageTypeConstant"],
+        "skillDamageTypeAttackConst",
+    )?;
+    add(
+        "type_defence_const",
+        &["SkillDamageTypeConstant"],
+        "skillDamageTypeDefenceConst",
+    )?;
+    add(
+        "damage_penetration_const",
+        &["IgnoreDefence"],
+        "damagePenetrationConst",
+    )?;
+    add(
+        "max_damage_penetration",
+        &["IgnoreDefence"],
+        "maxDamagePenetration",
+    )?;
+    add("max_ignore_defence", &["IgnoreDefence"], "maxIgnoreDefence")?;
+    add(
+        "hit_count_damage_a",
+        &["DamageFormula"],
+        "hitCountDamageRevisionA",
+    )?;
+    add(
+        "hit_count_damage_b",
+        &["DamageFormula"],
+        "hitCountDamageRevisionB",
+    )?;
+    add(
+        "untargeted_pc_damage_small",
+        &["HitDamageAdjustForPC"],
+        "bySmallNpc",
+    )?;
+    add(
+        "untargeted_pc_damage_medium",
+        &["HitDamageAdjustForPC"],
+        "byMediumNpc",
+    )?;
+    add(
+        "untargeted_pc_damage_large",
+        &["HitDamageAdjustForPC"],
+        "byLargeNpc",
+    )?;
+    add(
+        "hp_recovery_interval_ms",
+        &["UserHpRecovery"],
+        "recoveryInterval",
+    )?;
+    add("hp_recovery_rate", &["UserHpRecovery"], "recoveryRate")?;
+    add(
+        "combat_timeout_pve_ms",
+        &["UserCombatStatus"],
+        "timeoutOnPve",
+    )?;
+    add(
+        "combat_timeout_pvp_ms",
+        &["UserCombatStatus"],
+        "timeoutOnPvp",
+    )?;
+    add("warning_hp_ratio", &["UserWarningHp"], "percent")?;
+    add("loot_distance", &["DroppedItem"], "lootingDistance")?;
+    add(
+        "loot_ownership_sec",
+        &["DroppedItem"],
+        "ownershipGuaranteeSec",
+    )?;
+    add("loot_despawn_sec", &["DroppedItem"], "spawnGuaranteeSec")?;
+    add("aggro_return_distance", &["Aggro"], "returnDistance")?;
+    add("revival_hp_rate", &["Revival"], "recoveryRateHp")?;
+    add("revival_auto_sec", &["Revival"], "autoRevivalTime")?;
+    add("aggro_check_interval_ms", &["Aggro"], "aggroCheckInterval")?;
+    add(
+        "max_skill_attack_advantage_level",
+        &["LevelAdjust", "MaxSkillAtkAdvantage"],
+        "applyLevel",
+    )?;
+    rows.sort();
+    Ok(Table {
+        path: "combat/constants.tsv",
+        content: tsv(&["key", "value"], rows),
+    })
+}
+
+pub(super) fn level_adjust(root: Node<'_, '_>) -> io::Result<Table> {
+    let mut rows = Vec::new();
+    for (kind, element) in [("damage", "Damage"), ("critical", "Critical")] {
+        let section = path(root, &["LevelAdjust", element])?;
+        for (enemy, name) in [
+            ("strong", "StrongEnemy"),
+            ("strong_light_party", "StrongEnemyLightParty"),
+            ("strong_solo", "StrongEnemySolo"),
+            ("weak", "WeakEnemy"),
+        ] {
+            let node = path(section, &[name])?;
+            rows.push(vec![
+                kind.to_owned(),
+                enemy.to_owned(),
+                number(node, "pve")?,
+                number(node, "pveMax")?,
+                number(node, "pvp")?,
+                number(node, "pvpMax")?,
+            ]);
+        }
+    }
+    Ok(Table {
+        path: "combat/level_adjust.tsv",
+        content: tsv(&["kind", "enemy", "pve", "pve_max", "pvp", "pvp_max"], rows),
+    })
+}
+
+pub(super) fn target_count_adjust(root: Node<'_, '_>) -> io::Result<Table> {
+    let rows = path(root, &["DamageAdjust"])?
+        .children()
+        .filter(|node| node.has_tag_name("Adjust"))
+        .map(|node| {
+            Ok(vec![
+                number(node, "targetCount")?,
+                number(node, "normalAtk")?,
+                number(node, "pierceAtk")?,
+            ])
+        })
+        .collect::<io::Result<Vec<_>>>()?;
+    Ok(Table {
+        path: "combat/target_count_adjust.tsv",
+        content: tsv(&["targets", "normal", "pierce"], rows),
+    })
+}
+
+pub(super) fn levels(root: Node<'_, '_>) -> io::Result<Table> {
+    let rows = path(root, &["StatByLevel"])?
+        .children()
+        .filter(|node| node.has_tag_name("Stat"))
+        .map(|node| Ok(vec![number(node, "level")?, number(node, "expNeeded")?]))
+        .collect::<io::Result<Vec<_>>>()?;
+    Ok(Table {
+        path: "progression/levels.tsv",
+        content: tsv(&["level", "exp_to_next"], rows),
+    })
+}
+
+pub(super) fn exp_level_gap(root: Node<'_, '_>) -> io::Result<Table> {
+    let exp = path(root, &["LevelAdjust", "Exp"])?;
+    let rows = exp
+        .children()
+        .filter(|node| node.has_tag_name("WeakEnemy"))
+        .map(|node| {
+            Ok(vec![
+                number(node, "levelGap")?,
+                number(node, "expAdjust")?,
+                number(node, "goldBagAdjust")?,
+                number(node, "itemBagAdjust")?,
+            ])
+        })
+        .collect::<io::Result<Vec<_>>>()?;
+    Ok(Table {
+        path: "progression/exp_level_gap.tsv",
+        content: tsv(
+            &["level_gap", "exp_penalty", "gold_penalty", "item_penalty"],
+            rows,
+        ),
+    })
+}
+
+/// Class resource (`Stamina`): maximum, tick and recovery rates. Classes without an entry have
+/// no resource; dynamic maximums by level are listed as extra rows.
+pub(super) fn stamina(root: Node<'_, '_>) -> io::Result<Table> {
+    let mut rows = Vec::new();
+    for node in path(root, &["Stamina"])?
+        .children()
+        .filter(Node::is_element)
+    {
+        let name = node.tag_name().name().to_ascii_lowercase();
+        let Some(class) = CLASSES.iter().position(|class| *class == name) else {
+            continue;
+        };
+        let base = [
+            number(node, "tickInterval")?,
+            number(node, "recoveryRateNormal")?,
+            number(node, "recoveryRateLow")?,
+        ];
+        let mut row = vec![
+            class.to_string(),
+            CLASS_NAMES[class].to_owned(),
+            "0".to_owned(),
+            number(node, "maxST")?,
+        ];
+        row.extend(base.clone());
+        rows.push(row);
+        for dynamic in node
+            .children()
+            .filter(|n| n.has_tag_name("DynamicMaxStamina"))
+        {
+            let mut row = vec![
+                class.to_string(),
+                CLASS_NAMES[class].to_owned(),
+                number(dynamic, "level")?,
+                number(dynamic, "maxST")?,
+            ];
+            row.extend(base.clone());
+            rows.push(row);
+        }
+    }
+    rows.sort_by_key(|row| {
+        (
+            row[0].parse::<i32>().unwrap_or(0),
+            row[2].parse::<i32>().unwrap_or(0),
+        )
+    });
+    Ok(Table {
+        path: "combat/stamina.tsv",
+        content: tsv(
+            &[
+                "class",
+                "name",
+                "from_level",
+                "max",
+                "tick_ms",
+                "recovery_normal",
+                "recovery_low",
+            ],
+            rows,
+        ),
+    })
+}
