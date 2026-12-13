@@ -257,6 +257,7 @@ fn world(
             walk_speed,
             run_speed,
             hit_cylinders,
+            anger_gauge,
         ]| {
             let zone = number::<u16>("hunting zone", zone)?;
             let template = number::<u32>("NPC template", template)?;
@@ -296,6 +297,9 @@ fn world(
                 number::<i32>("quest phase", value)?;
             }
             number::<i64>("experience", exp)?;
+            if number::<i64>("anger gauge", anger_gauge)? < 0 {
+                return Err(invalid("invalid NPC anger gauge"));
+            }
             table.unique(&mut npcs, pair(zone, template))
         },
     )?;

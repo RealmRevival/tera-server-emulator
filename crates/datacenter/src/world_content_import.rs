@@ -16,6 +16,7 @@ use crate::{
     runtime_extraction::read_position,
 };
 
+mod aggro;
 mod combat_ai;
 mod dungeon_events;
 
@@ -95,8 +96,19 @@ pub fn import(directory: &Path, catalog_dir: &Path, output: &Path) -> io::Result
     )?;
 
     import_quest_tasks(directory, &catalog, &mut defaults, &mut report)?;
-    let (events, event_territories) =
-        dungeon_events::import(directory, &catalog, &mut report.dungeon_events)?;
+    let authored_quests: BTreeSet<i32> = defaults["instanceQuests"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|quest| quest["questId"].as_i64())
+        .filter_map(|id| i32::try_from(id).ok())
+        .collect();
+    let (events, event_territories) = dungeon_events::import(
+        directory,
+        &catalog,
+        &authored_quests,
+        &mut report.dungeon_events,
+    )?;
 
     defaults["npcPhases"] = Value::Array(phases.into_values().collect());
     defaults["npcPlacements"] = Value::Array(placements.into_values().collect());
@@ -107,6 +119,8 @@ pub fn import(directory: &Path, catalog_dir: &Path, output: &Path) -> io::Result
     defaults["npcCombatAi"] = Value::Array(combat_ai);
     defaults["dungeonEvents"] = Value::Array(events);
     defaults["eventTerritories"] = Value::Array(event_territories);
+    let aggro_keys = perceptions.keys().copied().collect();
+    defaults["npcAggro"] = Value::Array(aggro::import(directory, &shapes, &aggro_keys)?);
     defaults["npcPerceptions"] = Value::Array(perceptions.into_values().collect());
     defaults["workHeadings"] = Value::Array(headings);
     shorten_f32(&mut defaults);

@@ -51,6 +51,14 @@ packet S_CANNOT_START_SKILL {
     uint64 SkillId;
 }
 
+packet S_WEAK_POINT {
+    uint64 Target;
+    uint32 RunemarksRemoved = 0;
+    uint32 RunemarksAdded = 0;
+    uint32 Type = 0;
+    uint32 SkillId = 0;
+}
+
 # C_START_SKILL (GF 115.02 x64: 58 bytes = 4 header + 8 prefix + 46 body)
 packet C_START_SKILL {
     pad<8> Prefix;

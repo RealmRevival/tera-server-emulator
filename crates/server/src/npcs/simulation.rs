@@ -39,7 +39,14 @@ impl NpcRegistry {
             }
             if mp {
                 let before = player.mp;
-                player.mp = player.mana.heartbeat(player.class, before, player.max_mp);
+                let mp_bonus = player
+                    .incoming_stats
+                    .sheet()
+                    .whole(crate::stat_sheet::Stat::MpRegen) as i32;
+                player.mp =
+                    player
+                        .mana
+                        .heartbeat_with_bonus(player.class, before, player.max_mp, mp_bonus);
                 if before == player.mp {
                     continue;
                 }
@@ -113,6 +120,8 @@ impl NpcRegistry {
             ..
         } = self;
         let mut finished = Vec::new();
+        let mut resets = Vec::new();
+        let mut shares = Vec::new();
         for npc in npcs.values_mut() {
             if !npc.alive {
                 let _respawn = tera_profile::scope!("npc.tick.npcs.respawn");
@@ -163,6 +172,24 @@ impl NpcRegistry {
                     }
                 } else {
                     continue;
+                }
+            }
+            shares.extend(npc.decay_aggro(now));
+            if let Some(until) = npc.enraged_until
+                && now >= until
+            {
+                npc.end_anger();
+                let target = npc
+                    .aggro_target
+                    .map_or(npc.npc_target.unwrap_or(0), game_id);
+                if let Ok(frame) = npc.state.encode_with_enrage(
+                    npc.game_id,
+                    i32::from(npc.hp_level()),
+                    target,
+                    false,
+                    0,
+                ) {
+                    npc.broadcast(&online, &frame);
                 }
             }
             npc.effects = Default::default();
@@ -268,8 +295,6 @@ impl NpcRegistry {
             // player standing at the edge of its view radius in the same tick it engaged.
             let within_leash = dist_sq_3d(npc.spawn_xyz, npc.xyz) <= leash_sq;
             let Some(target_xyz) = target_pos.filter(|_| within_leash) else {
-                // Lost target or exceeded leash: clear aggro and return to spawn.
-                npc.aggro_target = None;
                 npc.active_attack = None;
                 npc.next_attack_at = None;
                 npc.combat_ai.reset();
@@ -282,7 +307,22 @@ impl NpcRegistry {
                 {
                     let _ = old.mailbox.try_send(frame);
                 }
+                // A lost target leaves the hate list and the next entry takes over; past the
+                // leash the NPC forgets everyone and returns to spawn.
+                if within_leash && let Some(next) = npc.drop_aggro(target_id) {
+                    if let Some(player) = online.players.get(&next)
+                        && let Ok(frame) = (S_NPC_TARGET_USER {
+                            Target: npc.game_id,
+                            Status: 1,
+                        })
+                        .encode()
+                    {
+                        let _ = player.mailbox.try_send(frame);
+                    }
+                    continue;
+                }
                 npc.leave_combat(&online);
+                resets.push((npc.space, npc.template.key));
                 continue;
             };
 
@@ -294,6 +334,8 @@ impl NpcRegistry {
                 fallback_usage,
             );
         }
+
+        super::aggro::share_aggro(npcs, &online, shares);
 
         // 3. Scripted zone events started by AI works, health thresholds and flags.
         let groups: Vec<(WorldSpace, u32)> = npcs
@@ -309,6 +351,9 @@ impl NpcRegistry {
         }
         for (space, group) in groups {
             self.queue_group(space, group);
+        }
+        for (space, key) in resets {
+            self.queue_npc_reset(space, key);
         }
         self.run_events(&mut online, now);
     }

@@ -13,6 +13,8 @@ struct WorldContentFile {
     #[serde(default)]
     npc_perceptions: Vec<WorldNpcPerception>,
     #[serde(default)]
+    npc_aggro: Vec<WorldNpcAggro>,
+    #[serde(default)]
     npc_patrols: Vec<WorldNpcPatrol>,
     #[serde(default)]
     npc_random_moves: Vec<WorldNpcRandomMove>,
@@ -82,6 +84,15 @@ struct WorldNpcPatrol {
     npc: WorldNpcKey,
     zone_id: i32,
     points: Vec<[f32; 3]>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct WorldNpcAggro {
+    npc: WorldNpcKey,
+    #[serde(default)]
+    shape_id: u32,
+    aggro: NpcAggroRule,
 }
 
 #[derive(Deserialize)]
@@ -277,6 +288,34 @@ impl CombatCatalog {
             if entry.perception.leash_range > 0.0 {
                 npc.behavior.leash_range = entry.perception.leash_range;
             }
+        }
+        for entry in content.npc_aggro {
+            let key = QuestNpc {
+                hunting_zone_id: entry.npc.hunting_zone_id,
+                template_id: entry.npc.template_id,
+            };
+            let Some(npc) = self.npcs.get_mut(&key) else {
+                continue;
+            };
+            let rule = entry.aggro;
+            let finite = [
+                rule.view_radius,
+                rule.view_angle,
+                rule.sight_weight,
+                rule.hate_skill_weight,
+                rule.big_reaction_weight,
+                rule.send_stack_rate,
+                rule.send_stack_rate_first,
+                rule.receive_rate,
+                rule.clan_distance,
+            ]
+            .iter()
+            .all(|value| value.is_finite() && *value >= 0.0);
+            if !finite || entry.shape_id != 0 && npc.shape_id != 0 && npc.shape_id != entry.shape_id
+            {
+                continue;
+            }
+            npc.behavior.aggro = Some(rule);
         }
         for entry in content.npc_random_moves {
             let key = QuestNpc {

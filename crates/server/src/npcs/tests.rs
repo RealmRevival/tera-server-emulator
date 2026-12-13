@@ -216,6 +216,7 @@ fn authored_attack_checks_range_time_and_work_cooldown() {
         attacks: vec![NpcAiAttack {
             id: 8,
             action: NpcAiAction::Flee(350.0),
+            anger_action: None,
             probability: 1.0,
             distance_rate: 0.5,
             cooldown_ms: 10_000,
@@ -243,6 +244,158 @@ fn authored_attack_checks_range_time_and_work_cooldown() {
         npc.choose_work(20.0, now + Duration::from_secs(15)),
         Chosen::Wait
     ));
+}
+
+#[test]
+fn combat_ai_uses_anger_skill_when_enraged_and_checks_angle_and_class() {
+    use super::combat_ai::Chosen;
+    use tera_datacenter::{NpcAiAction, NpcAiAttack, NpcAiCondition, NpcCombatAi};
+    let directory = tempfile::tempdir().unwrap();
+    let rules = directory.path().join("rules.json");
+    std::fs::write(
+        &rules,
+        r#"{"Npcs":[{"Npc":{"HuntingZoneId":9,"TemplateId":501},
+                "Spawns":[{"ZoneId":5,"X":0,"Y":0,"Z":0}]}]}"#,
+    )
+    .unwrap();
+    let mut catalog = RuntimeCatalog::default();
+    catalog.load_gameplay_rules(&rules).unwrap();
+    let mut registry = NpcRegistry::default();
+    registry.ensure_space(WorldSpace::Shared(5), &catalog);
+    let npc = registry.npcs.values_mut().next().unwrap();
+    npc.template.behavior.combat_ai = Some(NpcCombatAi {
+        attacks: vec![
+            NpcAiAttack {
+                id: 1,
+                action: NpcAiAction::Skill(3104),
+                anger_action: Some(NpcAiAction::Skill(2104)),
+                probability: 1.0,
+                distance_rate: 1.0,
+                cooldown_ms: 0,
+                conditions: vec![
+                    NpcAiCondition::TargetInSector {
+                        direction: 180,
+                        range: 60,
+                        skill_id: 3104,
+                        max_rate: 1.0,
+                        pick: 0,
+                    },
+                    NpcAiCondition::TargetClassIn(vec![0, 1]),
+                ],
+                next: None,
+            },
+            NpcAiAttack {
+                id: 2,
+                action: NpcAiAction::Skill(3101),
+                anger_action: Some(NpcAiAction::Skill(2101)),
+                probability: 1.0,
+                distance_rate: 1.0,
+                cooldown_ms: 0,
+                conditions: Vec::new(),
+                next: None,
+            },
+        ],
+        flee: None,
+        triggers: Vec::new(),
+    });
+    let now = Instant::now();
+    npc.combat_ai.started = Some(now);
+    let (origin, heading) = (npc.xyz, npc.heading);
+    // A player 50 units away, `turn` TERA units from the NPC's facing.
+    let view = |char_id, turn: i16, class| {
+        let radians = f32::from(heading.wrapping_add(turn)) * std::f32::consts::PI / 32_768.0;
+        let xyz = [
+            origin[0] + 50.0 * radians.cos(),
+            origin[1] + 50.0 * radians.sin(),
+            origin[2],
+        ];
+        super::combat_ai::TargetView::new(origin, xyz, 50.0, Some(class)).of(char_id)
+    };
+    let (ahead, behind) = (view(1, 1_820, 0), view(2, i16::MIN, 0));
+    assert!(matches!(
+        npc.choose_work_for(ahead, &[ahead], now),
+        Chosen::Act(NpcAiAction::Skill(3101))
+    ));
+    // The rear sector selects the player behind even though the target stands ahead, and the
+    // work aims at that player.
+    assert!(matches!(
+        npc.choose_work_for(ahead, &[ahead, behind], now),
+        Chosen::Act(NpcAiAction::Skill(3104))
+    ));
+    assert_eq!(npc.combat_ai.aimed.map(|view| view.char_id), Some(2));
+    npc.enraged_until = Some(now + Duration::from_secs(36));
+    assert!(matches!(
+        npc.choose_work_for(behind, &[behind], now),
+        Chosen::Act(NpcAiAction::Skill(2104))
+    ));
+    assert!(
+        npc.combat_ai.aimed.is_none(),
+        "the selected player is already the target"
+    );
+    let rogue = view(3, i16::MIN, 6);
+    assert!(matches!(
+        npc.choose_work_for(rogue, &[rogue], now),
+        Chosen::Act(NpcAiAction::Skill(2101))
+    ));
+}
+
+#[test]
+fn clan_members_in_range_receive_shared_spread_aggro_each_second() {
+    let directory = tempfile::tempdir().unwrap();
+    let rules = directory.path().join("rules.json");
+    std::fs::write(
+        &rules,
+        r#"{"Npcs":[{"Npc":{"HuntingZoneId":9,"TemplateId":501},
+                "Spawns":[{"ZoneId":5,"X":0,"Y":0,"Z":0},{"ZoneId":5,"X":150,"Y":0,"Z":0},{"ZoneId":5,"X":800,"Y":0,"Z":0}]}]}"#,
+    )
+    .unwrap();
+    let mut catalog = RuntimeCatalog::default();
+    catalog.load_gameplay_rules(&rules).unwrap();
+    let mut registry = NpcRegistry::default();
+    let space = WorldSpace::Shared(5);
+    registry.ensure_space(space, &catalog);
+    let ids: Vec<u64> = registry
+        .npcs
+        .values()
+        .map(|n| (n.xyz[0] as i32, n.game_id))
+        .collect::<std::collections::BTreeMap<_, _>>()
+        .into_values()
+        .collect();
+    for npc in registry.npcs.values_mut() {
+        npc.template.behavior.aggro = Some(tera_datacenter::NpcAggroRule {
+            view_radius: 200.0,
+            view_angle: 360.0,
+            sight_weight: 1.3,
+            hate_skill_weight: 1.0,
+            hate_skill_categories: Vec::new(),
+            big_reaction_weight: 0.5,
+            send_stack_rate: 0.1,
+            send_stack_rate_first: 2.0,
+            receive_rate: 0.5,
+            receive_only_in_sight: false,
+            clan_name: String::new(),
+            clan_distance: 300.0,
+        });
+    }
+    registry.apply_damage(space, ids[0], 42, 10).unwrap();
+    assert_eq!(registry.npcs[&ids[0]].aggro_target, Some(42));
+    // Nothing is shared before the one-second step.
+    assert_eq!(registry.npcs[&ids[1]].aggro_target, None);
+    let now = Instant::now();
+    let sender = registry.npcs.get_mut(&ids[0]).unwrap();
+    assert!(sender.decay_aggro(now).is_none());
+    let share = sender.decay_aggro(now + Duration::from_secs(1)).unwrap();
+    let players = Players::default();
+    let online = players.lock();
+    super::aggro::share_aggro(&mut registry.npcs, &online, vec![share]);
+    // First-attack share 10 x 2, received at half rate, plus the new-target bonus.
+    let neighbour = &registry.npcs[&ids[1]];
+    assert_eq!(neighbour.aggro_target, Some(42));
+    assert_eq!(neighbour.threat[&42], 110.0);
+    assert_eq!(
+        registry.npcs[&ids[2]].aggro_target, None,
+        "800 units is out of range"
+    );
 }
 
 #[test]
@@ -431,4 +584,203 @@ fn hiding_a_quest_actor_for_one_viewer_preserves_shared_state() {
     assert!(first.is_empty() && peer.contains(&id));
     assert_eq!(registry.npcs[&id].aggro_target, Some(2));
     assert!(!tera_assets::fixed_pose(599, 151, 530211));
+}
+
+fn single_monster(hp: i64) -> NpcRegistry {
+    let directory = tempfile::tempdir().unwrap();
+    let rules = directory.path().join("rules.json");
+    std::fs::write(
+        &rules,
+        format!(
+            r#"{{"Npcs":[{{"Npc":{{"HuntingZoneId":9,"TemplateId":502}},"MaxHp":{hp},
+                "Spawns":[{{"ZoneId":5,"X":0,"Y":0,"Z":0}}]}}]}}"#
+        ),
+    )
+    .unwrap();
+    let mut catalog = RuntimeCatalog::default();
+    catalog.load_gameplay_rules(&rules).unwrap();
+    let mut registry = NpcRegistry::default();
+    registry.ensure_space(WorldSpace::Shared(5), &catalog);
+    registry
+}
+
+#[test]
+fn hate_list_targets_the_highest_entry_with_the_new_target_bonus() {
+    let mut registry = single_monster(100_000);
+    let space = WorldSpace::Shared(5);
+    let id = *registry.npcs.keys().next().unwrap();
+    registry.apply_damage(space, id, 1, 300).unwrap();
+    let npc = &registry.npcs[&id];
+    assert_eq!(npc.aggro_target, Some(1));
+    // The first target also receives `newTargetAggroBonus` (100).
+    assert_eq!(npc.threat[&1], 400.0);
+
+    // 350 < 400: no switch, the historical server has no other hysteresis.
+    registry.apply_damage(space, id, 2, 350).unwrap();
+    assert_eq!(registry.npcs[&id].aggro_target, Some(1));
+    let result = registry.apply_damage(space, id, 2, 100).unwrap();
+    assert_eq!(registry.npcs[&id].aggro_target, Some(2));
+    assert_eq!(result.aggro_target_game_id, game_id(2));
+    assert_eq!(registry.npcs[&id].threat[&2], 550.0);
+
+    // A lost target leaves the list and the next entry takes over.
+    let npc = registry.npcs.get_mut(&id).unwrap();
+    assert_eq!(npc.drop_aggro(2), Some(1));
+    assert_eq!(npc.threat[&1], 500.0);
+}
+
+#[test]
+fn hate_entries_other_than_the_target_decay_each_second() {
+    let mut registry = single_monster(100_000);
+    let space = WorldSpace::Shared(5);
+    let id = *registry.npcs.keys().next().unwrap();
+    registry.apply_damage(space, id, 1, 1_000).unwrap();
+    registry.apply_damage(space, id, 2, 500).unwrap();
+    let npc = registry.npcs.get_mut(&id).unwrap();
+    let now = Instant::now();
+    npc.decay_aggro(now);
+    assert_eq!(
+        npc.threat[&2], 500.0,
+        "the first call only schedules the decay"
+    );
+    npc.decay_aggro(now + Duration::from_millis(999));
+    assert_eq!(npc.threat[&2], 500.0);
+    npc.decay_aggro(now + Duration::from_secs(1));
+    // 500 - trunc(500 * 0.09 + 3) = 452; the target keeps its aggro.
+    assert_eq!(npc.threat[&2], 452.0);
+    assert_eq!(npc.threat[&1], 1_100.0);
+}
+
+#[test]
+fn anger_mode_needs_an_authored_gauge_and_lasts_the_authored_time() {
+    let mut registry = single_monster(100_000);
+    let space = WorldSpace::Shared(5);
+    let id = *registry.npcs.keys().next().unwrap();
+    // Without a gauge (like the Stepstone monsters) damage never starts anger mode.
+    registry.apply_damage(space, id, 1, 50_000).unwrap();
+    assert!(!registry.npcs[&id].is_enraged(Instant::now()));
+
+    let npc = registry.npcs.get_mut(&id).unwrap();
+    npc.end_anger();
+    npc.template.anger_gauge = 1_000;
+    let result = registry.apply_damage(space, id, 1, 999).unwrap();
+    assert!(!result.enraged);
+    let result = registry.apply_damage(space, id, 1, 1).unwrap();
+    assert!(result.enraged);
+    let time = tera_assets::npc_anger(9, 502).time_ms;
+    assert!((time - 1_000..=time).contains(&(result.remaining_enrage_ms as u32)));
+    let npc = registry.npcs.get_mut(&id).unwrap();
+    let base = npc.template.run_speed.max(1);
+    assert!(npc.angry_run_speed(base, Instant::now()) > base);
+    npc.end_anger();
+    assert_eq!(npc.anger, 0);
+    assert!(!npc.is_enraged(Instant::now()));
+}
+
+#[test]
+fn attack_aggro_applies_sight_hate_skill_and_reaction_weights() {
+    let mut registry = single_monster(100_000);
+    let space = WorldSpace::Shared(5);
+    let id = *registry.npcs.keys().next().unwrap();
+    let npc = registry.npcs.get_mut(&id).unwrap();
+    npc.template.behavior.aggro = Some(tera_datacenter::NpcAggroRule {
+        view_radius: 200.0,
+        view_angle: 360.0,
+        sight_weight: 1.5,
+        hate_skill_weight: 2.0,
+        hate_skill_categories: vec![99],
+        big_reaction_weight: 0.5,
+        send_stack_rate: 0.1,
+        send_stack_rate_first: 0.5,
+        receive_rate: 1.0,
+        receive_only_in_sight: false,
+        clan_name: String::new(),
+        clan_distance: 0.0,
+    });
+    let near = AggroSource {
+        char_id: 1,
+        xyz: [100.0, 0.0, 0.0],
+        skill_categories: &[99, 7],
+        scale: 1.0,
+        effect: None,
+    };
+    registry.apply_attack_damage(space, id, &near, 100).unwrap();
+    // 100 x 1.5 (in sight) x 2 (hate skill) + 100 new-target bonus.
+    assert_eq!(registry.npcs[&id].threat[&1], 400.0);
+    assert_eq!(
+        registry.npcs[&id].spread[&1], 150.0,
+        "first-attack share 0.5"
+    );
+
+    let far = AggroSource {
+        char_id: 2,
+        xyz: [1_000.0, 0.0, 0.0],
+        skill_categories: &[7],
+        scale: 2.0,
+        effect: None,
+    };
+    registry.apply_attack_damage(space, id, &far, 100).unwrap();
+    // Out of sight and no hate skill: only the attacker's scale applies.
+    assert_eq!(registry.npcs[&id].threat[&2], 200.0);
+}
+
+#[test]
+fn taunts_and_forced_top_follow_level_limit_and_duration() {
+    let mut registry = single_monster(100_000);
+    let space = WorldSpace::Shared(5);
+    let id = *registry.npcs.keys().next().unwrap();
+    let npc = registry.npcs.get_mut(&id).unwrap();
+    npc.template.level = 10;
+    npc.template.anger_gauge = 1_000_000;
+    registry.apply_damage(space, id, 1, 5_000).unwrap();
+    let hit = |char_id, effect| AggroSource {
+        char_id,
+        xyz: [f32::NAN; 3],
+        skill_categories: &[],
+        scale: 1.0,
+        effect: Some(effect),
+    };
+    let weak_taunt = tera_assets::SkillAggro {
+        taunt_level: 9,
+        ..Default::default()
+    };
+    registry
+        .apply_attack_damage(space, id, &hit(2, weak_taunt), 1)
+        .unwrap();
+    assert_eq!(
+        registry.npcs[&id].aggro_target,
+        Some(1),
+        "level 10 resists a level 9 taunt"
+    );
+
+    let taunt = tera_assets::SkillAggro {
+        taunt_level: 75,
+        ..Default::default()
+    };
+    let result = registry
+        .apply_attack_damage(space, id, &hit(2, taunt), 1)
+        .unwrap();
+    let npc = &registry.npcs[&id];
+    assert_eq!(npc.aggro_target, Some(2));
+    // Highest entry (5,000 + 100 bonus) + 50 gap + 20; the new-target bonus does not apply
+    // twice because the taunt itself retargets.
+    assert_eq!(npc.threat[&2], 5_100.0 + 50.0 + 20.0 + 100.0);
+    assert!(
+        result.enraged || npc.is_enraged(Instant::now()),
+        "a taunt starts anger mode"
+    );
+
+    let shout = tera_assets::SkillAggro {
+        top_aggro_ms: 5_000,
+        ..Default::default()
+    };
+    registry
+        .apply_attack_damage(space, id, &hit(3, shout), 1)
+        .unwrap();
+    registry.apply_damage(space, id, 1, 50_000).unwrap();
+    assert_eq!(
+        registry.npcs[&id].aggro_target,
+        Some(3),
+        "forced top holds against more aggro"
+    );
 }

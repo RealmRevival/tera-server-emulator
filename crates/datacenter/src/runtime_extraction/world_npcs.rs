@@ -34,6 +34,8 @@ struct Template {
     walk_speed: f64,
     run_speed: f64,
     hit_cylinders: Vec<HitCylinder>,
+    /// `Anger@gaugeSize`: anger that starts anger mode; below 1 the NPC never enrages.
+    anger_gauge: i64,
 }
 
 impl Template {
@@ -135,7 +137,7 @@ impl WorldNpcs {
             let name = npc.name.replace(['\t', '\r', '\n'], " ");
             writeln!(
                 npcs,
-                "{zone}\t{template_id}\t{}\t{}\t{}\t{:.3}\t{}\t{name}\t{}\t{}\t{}\t{}\t{}\t0\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
+                "{zone}\t{template_id}\t{}\t{}\t{}\t{:.3}\t{}\t{name}\t{}\t{}\t{}\t{}\t{}\t0\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
                 npc.shape_id,
                 npc.level,
                 npc.max_hp,
@@ -153,6 +155,7 @@ impl WorldNpcs {
                 npc.walk_speed,
                 npc.run_speed,
                 serde_json::to_string(&npc.hit_cylinders)?,
+                npc.anger_gauge,
             )?;
         }
         npcs.flush()?;
@@ -260,6 +263,7 @@ fn read_templates(doc: &Document) -> io::Result<BTreeMap<NpcKey, Template>> {
             }
             let key = (zone, id);
             let stat = fields(doc, first_child(doc, Some(row), "Stat")?)?;
+            let anger = fields(doc, first_child(doc, Some(row), "Anger")?)?;
             let shape_id = attrs.integer("shapeId", 0);
             let scale = attrs.float("scale", 1.0);
             let (walk, run) = tera_assets::npc_speeds(zone as u16, id as u32);
@@ -316,6 +320,9 @@ fn read_templates(doc: &Document) -> io::Result<BTreeMap<NpcKey, Template>> {
                     appear_task: attrs.integer("appearQuestTaskId", 0),
                     hide_quest: attrs.integer("hideQuestId", 0),
                     hide_task: attrs.integer("hideQuestTaskId", 0),
+                    anger_gauge: anger
+                        .decimal("gaugeSize")
+                        .map_or(0, |gauge| gauge.clamp(0.0, i64::MAX as f64) as i64),
                 },
             );
         }

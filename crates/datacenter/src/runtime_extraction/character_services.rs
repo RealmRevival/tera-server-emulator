@@ -87,6 +87,12 @@ struct Passivity {
     mob_size: Option<crate::NpcSize>,
     #[serde(skip_serializing_if = "Option::is_none")]
     skill_category: Option<i32>,
+    #[serde(skip_serializing_if = "is_one_f32")]
+    prob: f32,
+}
+
+fn is_one_f32(value: &f32) -> bool {
+    (*value - 1.0).abs() < 1e-6
 }
 
 fn crest_costs(doc: &Document) -> io::Result<BTreeMap<i32, i32>> {
@@ -159,6 +165,9 @@ fn crests_and_passivities(doc: &Document) -> io::Result<(Vec<Crest>, Vec<Passivi
                         .parse::<i32>()
                         .ok()
                         .filter(|&id| id > 0),
+                    prob: Some(row.float_or_text("prob"))
+                        .filter(|p| p.is_finite() && *p > 0.0)
+                        .unwrap_or(1.0),
                 },
             );
         }

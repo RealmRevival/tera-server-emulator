@@ -95,6 +95,19 @@ pub(super) fn constants(root: Node<'_, '_>) -> io::Result<Table> {
     add("revival_hp_rate", &["Revival"], "recoveryRateHp")?;
     add("revival_auto_sec", &["Revival"], "autoRevivalTime")?;
     add("aggro_check_interval_ms", &["Aggro"], "aggroCheckInterval")?;
+    add("aggro_first_by_view", &["Aggro"], "firstAggroByMonsterView")?;
+    add("aggro_decrease_rate", &["Aggro"], "aggroDecreaseRate")?;
+    add(
+        "aggro_decrease_amount",
+        &["Aggro"],
+        "basicAggroDecreaseAmount",
+    )?;
+    add(
+        "aggro_target_change_gap",
+        &["Aggro"],
+        "targetChangeAggroGap",
+    )?;
+    add("aggro_new_target_bonus", &["Aggro"], "newTargetAggroBonus")?;
     add(
         "max_skill_attack_advantage_level",
         &["LevelAdjust", "MaxSkillAtkAdvantage"],

@@ -1,0 +1,5 @@
+#!/bin/sh
+# SPDX-License-Identifier: AGPL-3.0-only
+# Rejects a commit whose Rust files are not formatted, before CI does.
+# Enable once per clone: git config core.hooksPath .githooks
+exec cargo fmt --all --check

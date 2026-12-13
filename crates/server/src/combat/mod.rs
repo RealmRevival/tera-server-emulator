@@ -255,6 +255,28 @@ impl CombatState {
         stamina_frame(remaining, max)
     }
 
+    /// Applies a signed `delta` to the class resource, clamped to `[0, max]`.
+    pub fn change_stamina(
+        &mut self,
+        pool: Option<tera_assets::ClassResource>,
+        delta: i32,
+    ) -> io::Result<Option<Vec<u8>>> {
+        let Some(pool) = pool else {
+            return Ok(None);
+        };
+        let (current, max) = self.stamina(Some(pool));
+        let next = current.saturating_add(delta).clamp(0, max);
+        if next == current {
+            return Ok(None);
+        }
+        self.stamina = Some(next);
+        if next < max && self.stamina_due.is_none() && pool.recovery_per_tick() > 0 {
+            self.stamina_due =
+                Some(tokio::time::Instant::now() + Duration::from_millis(pool.tick_ms.max(1)));
+        }
+        Ok(Some(stamina_frame(next, max)?))
+    }
+
     pub fn deadline(&self) -> Option<tokio::time::Instant> {
         let action = self.active_skill.as_ref().map(|a| {
             a.stamina_drain

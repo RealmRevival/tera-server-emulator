@@ -158,7 +158,13 @@ pub(in crate::combat) async fn play_skill(
         // A block lasts until it is released or its stamina runs out; the hour is only a cap.
         HELD_BLOCK_LIMIT_MS
     } else if cast.held_input {
-        HELD_SKILL_LIMIT_MS
+        skill_info
+            .as_ref()
+            .map(|s| s.max_charge_ms)
+            .filter(|&ms| ms > 0)
+            .map_or(HELD_SKILL_LIMIT_MS, |ms| {
+                scaled(ms as i32).clamp(500, 30_000) as u64
+            })
     } else {
         stage_delay_ms(&stage_durations, 0, invincible_ms)
     };
@@ -286,12 +292,35 @@ pub(in crate::combat) async fn play_skill(
             ));
         }
     }
+    if let Some(skill) = skill_info.as_ref()
+        && !skill.categories.is_empty()
+    {
+        let passivities = visit.active_passivity_ids();
+        let triggers = catalog.passive_skill_abnormality_triggers(&passivities, &skill.categories);
+        let mut roll = crate::damage::SplitMix(
+            (u64::from(action_id) << 32) ^ u64::from(player_skill_id) ^ visit.game_id(),
+        );
+        for (abn_id, prob) in triggers {
+            if (prob >= 1.0 || crate::damage::Roll::unit(&mut roll) < f64::from(prob))
+                && let Some(duration) = catalog.abnormality_duration(abn_id)
+            {
+                frames.extend(visit.apply_abnormality(abn_id, duration)?);
+            }
+        }
+    }
 
     // Held press inputs (block stances like Axe Block 20100 and charge-ups like Thunder Strike 30100)
     // never deal damage on press; charge skills resolve when released.
     let non_damaging =
         self_buff_only || cast.held_input || skill_info.as_ref().is_some_and(|s| s.is_non_damaging);
     if !non_damaging {
+        let range_scale = skill_info
+            .as_ref()
+            .filter(|s| !s.categories.is_empty())
+            .map_or(1.0, |s| {
+                let passivities = visit.active_passivity_ids();
+                catalog.passive_skill_range_scale(&passivities, &s.categories)
+            });
         let range = skill_info.as_ref().map_or(240.0, |s| {
             if s.attack_range > 0.0 {
                 s.attack_range
@@ -303,7 +332,7 @@ pub(in crate::combat) async fn play_skill(
                 });
                 240.0
             }
-        });
+        }) * range_scale;
         let angle = skill_info.as_ref().map_or(180.0, |s| s.attack_angle);
         let skill_factor = skill_info.as_ref().map_or(1.0, |s| {
             s.physical_factor.max(s.magical_factor).clamp(0.5, 4.0)

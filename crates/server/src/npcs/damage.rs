@@ -2,6 +2,7 @@
 use super::*;
 
 impl NpcRegistry {
+    #[cfg(test)]
     pub fn apply_damage(
         &mut self,
         space: WorldSpace,
@@ -9,6 +10,25 @@ impl NpcRegistry {
         attacker_char_id: i32,
         damage: i64,
     ) -> Option<DamageResult> {
+        let source = AggroSource {
+            char_id: attacker_char_id,
+            xyz: [f32::NAN; 3],
+            skill_categories: &[],
+            scale: 1.0,
+            effect: None,
+        };
+        self.apply_attack_damage(space, npc_id, &source, damage)
+    }
+
+    /// Applies a player's hit: damage, the weighted aggro of the attack and anger.
+    pub fn apply_attack_damage(
+        &mut self,
+        space: WorldSpace,
+        npc_id: u64,
+        source: &AggroSource<'_>,
+        damage: i64,
+    ) -> Option<DamageResult> {
+        let attacker_char_id = source.char_id;
         let npc = self.npcs.get_mut(&npc_id)?;
         if npc.space != space || !npc.alive || !npc.can_be_attacked() {
             return None;
@@ -32,17 +52,29 @@ impl NpcRegistry {
         // Ambient spawns are only non-aggressive: like any monster without
         // `isAggressiveMonster`, they fight back once attacked.
         let engages = !debug_passive(npc.template.key);
-        let newly_aggroed = !killed && engages && npc.aggro_target != Some(attacker_char_id);
+        let prev_aggro = npc.aggro_target;
         let mut cancelled_attack = None;
         if killed {
             cancelled_attack = npc.die(now);
         } else if engages {
-            npc.aggro_target = Some(attacker_char_id);
+            // Like the historical periodic-damage path, the hit adds its damage both as aggro
+            // and as anger.
+            let flat = source.effect.map_or(0.0, |effect| effect.aggro);
+            npc.add_attack_aggro(source, applied_damage.max(1) as f64 + flat, now);
+            npc.add_anger(applied_damage, now);
+            if let Some(effect) = source.effect {
+                npc.apply_skill_aggro(attacker_char_id, effect, now);
+            }
             npc.returning = false;
             // The hit reply carries the combat status itself.
             npc.state = super::NpcStatus::Combat;
         }
+        let newly_aggroed = !killed
+            && engages
+            && npc.aggro_target == Some(attacker_char_id)
+            && prev_aggro != Some(attacker_char_id);
         let aggro_target_game_id = npc.aggro_target.map_or(0, game_id);
+        let (enraged, remaining_enrage_ms) = npc.enrage_status(now);
         let result = DamageResult {
             npc_id,
             template: npc.template.clone(),
@@ -53,10 +85,16 @@ impl NpcRegistry {
             killed,
             newly_aggroed,
             aggro_target_game_id,
+            enraged,
+            remaining_enrage_ms,
             cancelled_attack,
         };
+        let (event_territory, npc_key) = (npc.event_territory, npc.template.key);
         if applied_damage > 0 {
             self.check_hp_triggers(npc_id);
+        }
+        if killed {
+            self.on_npc_death(space, npc_key, event_territory);
         }
         self.forget_if_scripted(npc_id);
         Some(result)
@@ -70,16 +108,72 @@ impl NpcRegistry {
         npc_id: u64,
         id: u32,
         source: u64,
+        caster_stats: Option<&crate::stat_sheet::StatSheet>,
     ) -> Option<Vec<u8>> {
-        let duration_ms = self
-            .catalog
+        let catalog = self.catalog.clone();
+        let duration_ms = catalog
             .as_deref()
             .and_then(|catalog| catalog.abnormality_duration(id))?;
         let npc = self.npcs.get_mut(&npc_id)?;
         if npc.space != space || !npc.alive {
             return None;
         }
-        npc.begin_abnormality(id, duration_ms, source, Instant::now())
+        npc.begin_abnormality(
+            id,
+            duration_ms,
+            source,
+            Instant::now(),
+            catalog.as_deref(),
+            caster_stats,
+        )
+    }
+
+    pub fn is_airborne(&self, space: WorldSpace, npc_id: u64) -> bool {
+        let now = Instant::now();
+        self.npcs.get(&npc_id).is_some_and(|npc| {
+            npc.space == space
+                && npc.alive
+                && npc.air_reaction_until.is_some_and(|until| until > now)
+        })
+    }
+
+    /// Adds `amount` weak-point (runemark) stacks for `attacker_char_id`, capped at 7.
+    /// Returns `(previous_stacks, current_stacks)` when the NPC is alive in `space`.
+    pub fn add_weak_points(
+        &mut self,
+        space: WorldSpace,
+        npc_id: u64,
+        attacker_char_id: i32,
+        amount: u32,
+    ) -> Option<(u32, u32)> {
+        if amount == 0 {
+            return None;
+        }
+        let npc = self.npcs.get_mut(&npc_id)?;
+        if npc.space != space || !npc.alive {
+            return None;
+        }
+        let entry = npc.weak_points.entry(attacker_char_id).or_insert(0);
+        let before = *entry;
+        let next = before.saturating_add(amount).min(7);
+        *entry = next;
+        Some((before, next))
+    }
+
+    /// Consumes all weak-point (runemark) stacks for `attacker_char_id` on `npc_id`.
+    pub fn consume_weak_points(
+        &mut self,
+        space: WorldSpace,
+        npc_id: u64,
+        attacker_char_id: i32,
+    ) -> u32 {
+        let Some(npc) = self.npcs.get_mut(&npc_id) else {
+            return 0;
+        };
+        if npc.space != space || !npc.alive {
+            return 0;
+        }
+        npc.weak_points.remove(&attacker_char_id).unwrap_or(0)
     }
 
     pub fn apply_air_reaction(

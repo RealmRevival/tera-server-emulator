@@ -1,47 +1,27 @@
 # Roadmap
 
+Open work for **tera-server-emulator** targeting **TERA Online PC (Gameforge EU `115.02` x64)**. Finished milestones are removed; [Status](docs/STATUS.md), the [session handoff](docs/SESSION_HANDOFF.md) and git history record them. The project is playable once a character can be controlled on the map with persistent state in the unmodified client.
+
+## Release and sessions
+
 - [ ] Verify v0.2.0-alpha installer and portable upgrades on Windows with existing characters and both default and custom catalogs.
-
-- [x] Expire interactions on map reload and verify that only a new merchant contract can settle.
 - [ ] Check shop, gathering and conversation windows during same-zone travel in the GF client.
-
-- [x] Separate initial selection and transfer cleanup. Preserve the committed destination and live vitals on interrupted travel.
 - [ ] Verify ordinary and interrupted party travel on two GF desktops, including reconnect during departure.
-
-- [x] Group pending launches, impacts and end notifications. Clear old-space actions on travel and disconnect.
 - [ ] Verify concurrent casts and travel during flight with two desktop clients.
-
-- [x] Share inventory mutation rules across transactions and quest savepoints. Cover invalid discards and recovery with stored copies.
-
-- [x] Preserve branch edges, validate after world stages and roll back failed multi-quest events.
-- [ ] Verify routes in 801, 3901 and 4001 through choice, relog and final reward. Check remaining blocked paths against the loaded graph.
-- [ ] Verify the standalone journal information, recovery and rollback flows independently of automatic starting-item recovery.
-
-Check red markers on surviving Agitated Ghilliedhus immediately after the first kill in **To Protect the Sorrow Tree**, before talking to the next NPC.
-
-Check **To Help by Gathering** for one 19 copper popup and one 198 XP popup with the same amounts in the wallet and XP ledger. Verify item-only turn-ins separately.
-
-Check the manual Learn button with a free shortcut slot and a rank upgrade. Verify that custom bindings survive relogging.
-
-Retest **To Soothe a Crying Child** from the damaged doll through repair. Check each contact for its own item notification and confirm only Sticky Grass appears at harvest.
 
 ## Stepstone desktop verification
 
-Use the [manual regression checklist](docs/manual/Regressions/0001.md) to record desktop passes. Compare in-place collection updates and first bag appearance (#7, #20), reward popups (#18), departures and pose (#21, #30, #32), speech and combat (#24-27, #31) and the localized letter (#29). Capture the XP ledger for #28. Verify the full rescue sequence for #33 on a normal playthrough. See [protocol notes](docs/PROTOCOL.md).
+Use the [manual regression checklist](docs/manual/Regressions/0001.md) to record desktop passes; only desktop testers mark checkboxes. The [playtest register](docs/manual/README.md) links each indexed name to the checklist, and [datasheet coverage](docs/DATASHEETS.md) lists review leads. See [protocol notes](docs/PROTOCOL.md).
 
-[Datasheet coverage](docs/DATASHEETS.md) compares all 651 source inventories with extracted nodes and measures ten runtime projections. Use the documented --check command after regeneration. Unmapped fields and test names are review leads. Only manual checkboxes record client passes.
-
-The [playtest register](docs/manual/README.md) links each indexed name to the checklist and shows passes per name for quests, classes, skills and dungeons. The coverage report counts named and unresolved candidates separately from tester results. Summary refresh preserves the last source report.
-
-Issue #28 remains open. Imported 10,220 historical base kill values. Of 12,425 GF non-villager templates with zero XP, 9,927 match zone, template, shape and level. The recorded Stepstone route originally reached 8,149 total XP after Predator and 16,041 at Walgrey. Replaying with these values predicts 11,662 and 19,554 (levels 4 and 5). Investigate missing multipliers or reward sources before treating levels 5 and 7 as verified.
-
-Issues #20, #21 and #33. Gathering and quest turn-in send changed bag slots. Departure scripts retain the source NPCs while work markers update. The encrypted Flare Gun test crosses the shrine boundary in both directions. It checks for a single enable on entry, no repeat inside, denial on exit and one advance to step 11 after reentry. GF inventory use and turn-in passed from a seeded step 9. The rescue scene remains unconfirmed.
-
-Issue #30. Bertell remains visible through the first objective of For Valorous Service. An embedded-world regression covers acceptance and departure. On GF 115.02 at `463eb80`, Bertell stayed visible on acceptance. Deplen (#32) was prone on login nearby and through the step 9 to 10 dialogue. Check his first appearance when approaching from a distance.
-
-Only desktop testers mark checkboxes. Source keys stay in Markdown comments. Unresolved labels are omitted from the totals. Full generation reads the GF image and runtime catalog. Summary refresh works without local client data.
-
-Open work for **tera-server-emulator** targeting **TERA Online PC (Gameforge EU `115.02` x64)**. Finished milestones are removed; [Status](docs/STATUS.md), the [session handoff](docs/SESSION_HANDOFF.md) and git history record them. The project is playable once a character can be controlled on the map with persistent state in the unmodified client.
+- [ ] Routes in 801, 3901 and 4001 through choice, relog and final reward. Check remaining blocked paths against the loaded graph.
+- [ ] The standalone journal information, recovery and rollback flows, independently of automatic starting-item recovery.
+- [ ] Red markers on surviving Agitated Ghilliedhus right after the first kill in **To Protect the Sorrow Tree**, before the next NPC.
+- [ ] **To Help by Gathering**: one 19 copper popup and one 198 XP popup matching the wallet and XP ledger; item-only turn-ins separately.
+- [ ] The manual Learn button with a free shortcut slot and a rank upgrade; custom bindings survive relogging.
+- [ ] **To Soothe a Crying Child** from the damaged doll through repair: one item notification per contact, only Sticky Grass at harvest.
+- [ ] In-place collection updates and first bag appearance (#7, #20), reward popups (#18), departures and pose (#21, #30, #32), speech and combat (#24–27, #31), the localized letter (#29), rescue visuals on a full playthrough (#33).
+- [ ] Issue #28: imported 10,220 historical base kill values predict 11,662 XP after Predator and 19,554 at Walgrey (levels 4 and 5). Capture the XP ledger and look for missing multipliers or reward sources before treating levels 5 and 7 as verified.
+- [ ] Issue #30: Check Bertell on departure after the first objective. He remained visible on acceptance in GF 115.02.
 
 ## Behavior to verify in the GF desktop client
 
@@ -58,6 +38,8 @@ Everything below passes headless or encrypted loopback tests but has not been co
 - [ ] **Blocking** (Lancer Shield Defence first): a frontal hit plays the block reaction (`S_DEFEND_SUCCESS`) and deals no damage; a hit from behind lands; the RE bar drops about 100 per second while blocking, the block breaks at 0 RE after about 15 s, and RE regenerates again 3 s after release.
 - [ ] **Unblockable attacks**: monster skills flagged `ignoreDefence` (and areas with `subIgnoreDefence`) hurt through a held block.
 - [ ] **Block follow-ups**: Riposte and the Warrior follow-ups are refused without a block, work once right after a block, and the 2 s window feels right. Berserker and Warrior blocks (no stamina cost) still hold.
+- [ ] **Anger mode and aggro**: Stepstone monsters never show the enrage icon; a monster with an authored gauge enrages, runs faster and plays its anger works; boss side and rear works fire; a second player takes aggro only by out-damaging the bonus.
+- [ ] Held charge limits, the block arc and the 2 s follow-up window; Valkyrie runemarks (`S_WEAK_POINT`) and their detonation.
 - [ ] Shield abnormalities show the absorb text; party members see each other's buffs.
 - [ ] Class combo chains, starting with the Warrior Scythe and the Brawler Quick Dash follow-ups. [Skill connections](docs/PROTOCOL.md#skill-connections-and-combo-chains-2026-12-04)
 - [ ] Damage and critical numbers: 26 (52 critical) for a level 3 Warrior's first combo hit on Varkas, 49 for Varkas's basic attack.
@@ -79,7 +61,7 @@ Everything below passes headless or encrypted loopback tests but has not been co
 - [ ] Branch choices, repeat turn-ins, counted gathers and condition feedback; the NPC menu reopening after a turn-in; completed story journal entries.
 - [ ] The Add to Quest Tracker toggle and tracker persistence after quest updates and reconnect.
 - [ ] The native quest share prompt and cancel layouts, then wire the desktop dialog.
-- [ ] NPC movement packets and patrols.
+- [ ] NPC movement packets and patrols; the injured Deplen model on repeated approaches, the shared phase rules with Bertell and the Zo-Zo departure.
 
 ### Players, items and services
 
@@ -88,24 +70,23 @@ Everything below passes headless or encrypted loopback tests but has not been co
 - [ ] Dialog rendering, overhead markers, inventory capacity, calendar, achievements and the offline shop entry point. See [First Login and Client Panels](docs/CLIENT_UI.md).
 - [ ] Reward-choice UI, XP thresholds, per-template loot rules and party credit.
 - [ ] The merchant basket, companion manager, crafting, equipment upgrades, vault and broker panels.
+- [ ] Warehouse packet layouts and sort order; resolve paging.
 - [ ] Native store item details, currency and purchase; Dressing Room activation and preview.
 
 ## Combat and NPC behavior
 
-- [ ] Check the injured Deplen model on repeated approaches after disabling idle socials. Verify the shared phase rules with Bertell and the Zo-Zo departure.
-
+- [ ] Remaining historical aggro rules: aggro from heals (dispatched through a virtual call on the healed creature), NPC party sharing (`aggroSendToPartyDistance`), shared hate lists (`aggroShareGroupId`, split between owners), `aggroIgnoreClanName`, and terrain occlusion in the sight test.
+- [ ] Remaining anger rules: the abnormalities applied on entering and leaving anger mode, `onChangeAngerMode`, anger when a party member dies (`modeOnProbabilityWhenPartyMemberDead`) and on counter-flee.
+- [ ] The remaining target selectors (`PcTargetBySkillCategoryUsing`, `...AreaRandom`, `...Hp`, `...Abnormal`, `...SkillCategoryUsed(Ex)`, `...LastTarget`, the `NpcTargetBy*` family) and the skill's minimum range for `PcTargetByDirectionEx`.
 - [ ] Player-vs-player combat. The server has no PvP damage path; when it does, apply blocks between players and the `ignoreDefence` flag GF authors on 14,993 player skills.
 - [ ] The monster answer to repeated blocks. The historical server forces an authored attack after a number of blocks, but only two TW `100.02` AI entries use it and GF ships no AI data; implement it only with GF evidence.
-- [ ] Authored limits for held charge and press skills, which still end after 8 s. Confirm the block arc (front half is an assumption) and the follow-up window.
-- [ ] Valkyrie runemarks (`S_WEAK_POINT`): runemark stacks on monsters and their detonation.
 - [ ] Authoritative grounded and air reactions with validated position reports.
-- [ ] NPC abnormality ticks and stamina effects (type 53); native per-skill conditions.
-- [ ] Scripted encounters beyond the AI and health-threshold events: quest-progress, timer, territory and kill-count event triggers, and the event steps not modelled yet (pattern changes, AI toggles, timers, guides, movies, work-object spawns). The import report lists them by count.
-- [ ] AI coverage for anger patterns, social and rotate works, dynamic spawns and unsupported target selectors (aggro rank, skill used, class).
-- [ ] NPC fights beyond allies against monsters: monsters that start fights with allies, party orders (`Cooperation`), aggro sharing, and ally death and respawn rules (allies stop at 1 HP for now).
+- [ ] Remaining per-skill abnormality conditions.
+- [ ] Remaining scripted-event triggers (`talkNpc`, `workObject`, `eventGage`, `npcPartBreak`, `annihilated`, `questFail`, user counts) and steps (`changePatternList`, `soundOn`, guides, `turnAbnormalityTerritory`, console events, dynamic geometry, work-object spawns, rank and gauge UI).
+- [ ] AI rotate works, dynamic spawns and aggro-rank/skill-used selectors.
+- [ ] NPC fights beyond allies against monsters: monsters that start fights with allies, party orders (`Cooperation`), and ally death and respawn rules (allies stop at 1 HP for now).
 - [ ] Navigation, map collision, vertical boundaries, action-specific hit cylinders and the projection geometry of other skill categories.
-- [ ] Validate damage formulas, direction quadrants, rounding, per-NPC critical stats, effect stacking, conditional passivities and further glyph and abnormality types against GF evidence.
-- [ ] Reconstruct the class `ManaPoint` rules (MP gain, decay and regeneration) and add a curated NPC walk and run speed table. [Hardcoded value audit](docs/GENERALIZATION.md#hardcoded-value-audit-2026-12-03)
+- [ ] Validate damage formulas, direction quadrants, rounding, per-NPC critical stats, effect stacking, conditional passivities and further glyph and abnormality types against GF evidence. [Hardcoded value audit](docs/GENERALIZATION.md#hardcoded-value-audit-2026-12-03)
 
 ## Quests and world content
 
@@ -115,13 +96,10 @@ Everything below passes headless or encrypted loopback tests but has not been co
 - [ ] Remaining movement tracker conflicts, missing territories, absolute-height fences and timed objectives.
 - [ ] NPC phase records with missing or incompatible GF quest references, as their quests gain support.
 - [ ] Source and projection gaps: shared work-object scopes, out-of-range player skill templates and unavailable combat parameters.
-- [x] Use `inventory::changed_slots` for quest rewards and gathering.
 
 ## Items, services and later systems
 
-- [x] Personal warehouse money, partial stacks, swaps and sorting on one page in headless tests.
-- [ ] Verify warehouse packet layouts and sort order on GF. Resolve paging.
-- [ ] Dismantling, pocket expansion, presets, binding, combining and repair.
+- [ ] Dismantling, pocket expansion, presets, binding, combining and repair through the client's own requests (the `!gear` commands stand in until they are captured).
 - [ ] Validate the Tikat category and product fields with a small local catalog before streaming all 1,337 items.
 - [ ] The remaining GM commands by category (47 of 513 in scope), starting with NPC spawning, items and inventory, and the tutorial quest skip (`C_JUMP_QUEST`).
 - [ ] Persistent equipment progression, storage, trade, broker and guild flows.

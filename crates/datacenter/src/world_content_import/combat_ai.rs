@@ -112,20 +112,21 @@ pub(super) fn read(ai: Node<'_, '_>, moves: &HashMap<i32, NpcAiMove>) -> Option<
         let Some(&work) = works.get(&id) else {
             continue;
         };
-        let behavior = integer(work, "normalBehaviorId");
-        let action = match (work.attribute("normalBehaviorType"), behavior) {
-            (Some("skill"), 1..) => NpcAiAction::Skill(behavior as u32),
-            (Some("activeMove"), FLEE_MOVE) => match flee {
-                Some(flee) => NpcAiAction::Flee(flee.distance),
-                None => continue,
-            },
-            (Some("activeMove"), _) => match moves.get(&behavior) {
-                Some(&point) => NpcAiAction::Move(point),
-                None => continue,
-            },
-            (Some("dungeonEventGroup"), 1..) => NpcAiAction::Event(behavior as u32),
-            _ => continue,
+        let Some(action) = parse_behavior(
+            work.attribute("normalBehaviorType"),
+            integer(work, "normalBehaviorId"),
+            flee,
+            moves,
+        ) else {
+            continue;
         };
+        let anger_action = parse_behavior(
+            work.attribute("angerBehaviorType"),
+            integer(work, "angerBehaviorId"),
+            flee,
+            moves,
+        )
+        .filter(|&anger| anger != action);
         let entry = listed.iter().find(|(work_id, ..)| *work_id == id);
         let parsed = conditions(work.attribute("preProcess").unwrap_or_default());
         // A work whose conditions the emulator cannot evaluate is never chosen on its own, but
@@ -142,6 +143,7 @@ pub(super) fn read(ai: Node<'_, '_>, moves: &HashMap<i32, NpcAiMove>) -> Option<
         attacks.push(NpcAiAttack {
             id,
             action,
+            anger_action,
             probability,
             distance_rate,
             cooldown_ms: integer(work, "coolTime").max(0) as u32,
@@ -161,6 +163,22 @@ pub(super) fn read(ai: Node<'_, '_>, moves: &HashMap<i32, NpcAiMove>) -> Option<
         triggers,
     };
     (!profile.attacks.is_empty() || profile.flee.is_some()).then_some(profile)
+}
+
+fn parse_behavior(
+    kind: Option<&str>,
+    behavior: i32,
+    flee: Option<NpcFlee>,
+    moves: &HashMap<i32, NpcAiMove>,
+) -> Option<NpcAiAction> {
+    match (kind, behavior) {
+        (Some("skill"), 1..) => Some(NpcAiAction::Skill(behavior as u32)),
+        (Some("activeMove"), FLEE_MOVE) => flee.map(|flee| NpcAiAction::Flee(flee.distance)),
+        (Some("activeMove"), _) => moves.get(&behavior).copied().map(NpcAiAction::Move),
+        (Some("dungeonEventGroup"), 1..) => Some(NpcAiAction::Event(behavior as u32)),
+        (Some("social"), 1..) => Some(NpcAiAction::Social(behavior as u32)),
+        _ => None,
+    }
 }
 
 fn next_work(work: Node<'_, '_>) -> Option<NpcAiNext> {
@@ -217,10 +235,24 @@ fn read_triggers(
 fn conditions(raw: &str) -> Option<Vec<NpcAiCondition>> {
     let mut parsed = Vec::new();
     for expression in raw.split(" AND ") {
-        let expression: String = expression
+        let mut expression: String = expression
             .chars()
             .filter(|ch| !ch.is_whitespace())
             .collect();
+        // A parenthesized group of `AND` terms splits into terms with unbalanced parentheses.
+        let depth = |text: &str| {
+            text.chars().fold(0i32, |depth, ch| match ch {
+                '(' => depth + 1,
+                ')' => depth - 1,
+                _ => depth,
+            })
+        };
+        while depth(&expression) > 0 && expression.starts_with('(') {
+            expression.remove(0);
+        }
+        while depth(&expression) < 0 && expression.ends_with(')') {
+            expression.pop();
+        }
         // `PcTargetByAggro()` only selects the current target, which the NPC fights anyway.
         if matches!(expression.as_str(), "" | "1" | "PcTargetByAggro()") {
             continue;
@@ -233,11 +265,68 @@ fn conditions(raw: &str) -> Option<Vec<NpcAiCondition>> {
             NpcAiCondition::HealthBelow(number(Some(ratio))?)
         } else if let Some(ratio) = expression.strip_prefix("GetHpRatio()>") {
             NpcAiCondition::HealthAbove(number(Some(ratio))?)
+        } else if let Some(deg) = expression.strip_prefix("GetTargetDir()>") {
+            NpcAiCondition::TargetDirAbove(deg.parse().ok()?)
+        } else if let Some(deg) = expression.strip_prefix("GetTargetDir()<") {
+            NpcAiCondition::TargetDirBelow(deg.parse().ok()?)
+        } else if let Some(args) = expression
+            .strip_prefix("IsInSkillAttackRange(")
+            .and_then(|s| s.strip_suffix(')'))
+        {
+            let mut parts = args.split(',');
+            let skill_id = parts.next()?.parse::<u32>().ok()?;
+            let _ = parts.next()?;
+            let rate = parts.next().and_then(|r| number(Some(r))).unwrap_or(1.0);
+            NpcAiCondition::InSkillRange(skill_id, rate)
+        } else if let Some((call, expected)) = expression
+            .strip_prefix("IsPrevAttack(")
+            .and_then(|rest| rest.split_once(")=="))
+        {
+            let (mode, work) = call.split_once(',')?;
+            NpcAiCondition::PrevAttack {
+                last_only: mode.parse::<i32>().ok()? != 0,
+                work: work.parse().ok()?,
+                expected: expected.parse::<i32>().ok()? != 0,
+            }
+        } else if expression.contains("GetTargetClass()==") {
+            let classes: Option<Vec<i32>> = expression
+                .split("OR")
+                .map(|part| part.strip_prefix("GetTargetClass()==")?.parse::<i32>().ok())
+                .collect();
+            let classes = classes?;
+            if classes.is_empty() {
+                return None;
+            }
+            NpcAiCondition::TargetClassIn(classes)
+        } else if let Some(args) = expression
+            .strip_prefix("PcTargetByDirectionEx(")
+            .and_then(|s| s.strip_suffix(')'))
+        {
+            let mut parts = args.split(',');
+            let direction = parts.next()?.parse().ok()?;
+            let range = parts.next()?.parse().ok()?;
+            let skill_id = parts.next()?.parse().ok()?;
+            let _min_rate = parts.next()?;
+            let max_rate = number(parts.next())?;
+            NpcAiCondition::TargetInSector {
+                direction,
+                range,
+                skill_id,
+                max_rate,
+                pick: parts.next()?.parse().ok()?,
+            }
         } else {
-            let radius = expression
-                .strip_prefix("PcTargetByDirection(360,360,1,")?
-                .strip_suffix(",0)")?;
-            NpcAiCondition::TargetWithin(number(Some(radius))?)
+            let args = expression
+                .strip_prefix("PcTargetByDirection(")?
+                .strip_suffix(')')?;
+            let mut parts = args.split(',');
+            NpcAiCondition::TargetInArea {
+                direction: parts.next()?.parse().ok()?,
+                range: parts.next()?.parse().ok()?,
+                min_distance: number(parts.next())?,
+                max_distance: number(parts.next())?,
+                pick: parts.next()?.parse().ok()?,
+            }
         };
         parsed.push(condition);
     }
@@ -247,10 +336,14 @@ fn conditions(raw: &str) -> Option<Vec<NpcAiCondition>> {
 /// Keeps the works the NPC can play with its GF skills. A removed work is skipped over: links
 /// to it continue with the work it would have led to.
 pub(super) fn compatible(ai: &NpcCombatAi, skills: &[NpcAttackSkill]) -> Option<NpcCombatAi> {
-    let playable = |attack: &NpcAiAttack| match attack.action {
+    let action_playable = |action: NpcAiAction| match action {
         NpcAiAction::Skill(id) => skills.iter().any(|skill| skill.skill_id == id),
-        NpcAiAction::Flee(_) | NpcAiAction::Move(_) | NpcAiAction::Event(_) => true,
+        NpcAiAction::Flee(_)
+        | NpcAiAction::Move(_)
+        | NpcAiAction::Event(_)
+        | NpcAiAction::Social(_) => true,
     };
+    let playable = |attack: &NpcAiAttack| action_playable(attack.action);
     let removed: HashMap<u32, Option<NpcAiNext>> = ai
         .attacks
         .iter()
@@ -269,6 +362,9 @@ pub(super) fn compatible(ai: &NpcCombatAi, skills: &[NpcAttackSkill]) -> Option<
     let mut profile = ai.clone();
     profile.attacks.retain(playable);
     for attack in &mut profile.attacks {
+        if attack.anger_action.is_some_and(|a| !action_playable(a)) {
+            attack.anger_action = None;
+        }
         attack.next = attack.next.and_then(|next| {
             Some(NpcAiNext {
                 attack: resolve(next.attack)?,
@@ -291,4 +387,36 @@ pub(super) fn compatible(ai: &NpcCombatAi, skills: &[NpcAttackSkill]) -> Option<
         profile.triggers.clear();
     }
     (has_attack || profile.flee.is_some()).then_some(profile)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn json(raw: &str) -> serde_json::Value {
+        serde_json::to_value(conditions(raw).expect("parsed")).unwrap()
+    }
+
+    #[test]
+    fn previous_attack_and_grouped_direction_terms_parse() {
+        assert_eq!(
+            json("IsPrevAttack(1, 231) == 0 AND (GetTargetDir() > -60 AND GetTargetDir() < 60)"),
+            serde_json::json!([
+                {"prevAttack": {"lastOnly": true, "work": 231, "expected": false}},
+                {"targetDirAbove": -60},
+                {"targetDirBelow": 60},
+            ])
+        );
+        assert_eq!(
+            json("PcTargetByDirectionEx(270, 120, 1108, 1, 1, 0)"),
+            serde_json::json!([{"targetInSector":
+                {"direction": 270, "range": 120, "skillId": 1108, "maxRate": 1.0, "pick": 0}}])
+        );
+        assert_eq!(
+            json("PcTargetByDirection(1, 360, 125, 1000, 1)"),
+            serde_json::json!([{"targetInArea": {"direction": 1, "range": 360,
+                "minDistance": 125.0, "maxDistance": 1000.0, "pick": 1}}])
+        );
+        assert!(conditions("GetUnknownThing() > 3").is_none());
+    }
 }

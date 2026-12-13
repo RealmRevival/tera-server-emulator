@@ -99,6 +99,8 @@ pub(crate) struct IncomingStats {
     pub effects: Vec<(tokio::time::Instant, tera_datacenter::StatEffect)>,
     /// Conditional damage-taken passivities (see [`crate::passive_conditions`]).
     pub guards: Vec<tera_datacenter::ConditionalPassive>,
+    /// Flat damage absorbed by a held block (`DamageReduction`, passivity 109).
+    pub block_damage_reduction: i64,
 }
 
 impl IncomingStats {
@@ -154,10 +156,12 @@ mod tests {
             kind,
             method: 2,
             value,
+            stat_link: None,
         };
         let mut defenses = IncomingStats {
             gear_defense: 160,
             base: StatSheet::default(),
+            block_damage_reduction: 0,
             guards: Vec::new(),
             effects: vec![
                 (now - Duration::from_secs(1), effect(4, 200.0)),
@@ -172,6 +176,7 @@ mod tests {
                 kind: 104,
                 method: 3,
                 value: 1.2,
+                stat_link: None,
             },
         ));
         assert_eq!(defenses.damage(1, 200), 164);

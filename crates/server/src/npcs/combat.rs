@@ -195,7 +195,8 @@ impl NpcRegistry {
                 &mut self.next_hit_id,
                 timing,
             ) {
-                npc.aggro_target = None;
+                // The killed player leaves the hate list; the next entry becomes the target.
+                npc.drop_aggro(attack.target_id);
                 npc.combat_ai.reset();
                 attack.impacts.clear();
             } else if let Some(next) = attack.impacts.last() {
@@ -325,7 +326,7 @@ impl SpawnedNpc {
 
             let finished = attack.impacts.is_empty() && now >= attack.ends_at;
             if target_died {
-                self.aggro_target = None;
+                self.drop_aggro(attack.target_id);
                 self.combat_ai.reset();
             }
             let end_xyz = if finished { attack.end_xyz } else { npc_xyz };
@@ -367,7 +368,7 @@ impl SpawnedNpc {
         scheduler: (&mut u32, &mut Option<BinaryHeap<Reverse<ImpactDeadline>>>),
         fallback_usage: &Usage,
     ) -> bool {
-        if self.effects.silenced {
+        if self.effects.silenced || self.ai_off {
             return false;
         }
         let (target_id, target_npc, target_xyz) = target;
@@ -375,15 +376,41 @@ impl SpawnedNpc {
         let (next_action_id, impact_deadlines) = scheduler;
         // A linked work follows the previous one at once, like the historical next attack, and
         // a short-term trigger interrupts the pause between attacks.
+        let target = super::combat_ai::TargetView::new(
+            self.xyz,
+            target_xyz,
+            dist,
+            online.players.get(&target_id).map(|p| p.class),
+        )
+        .of(target_id);
+        let candidates = self.hate_list_views(online);
         if self.next_attack_at.is_some_and(|at| now < at)
             && !self.combat_ai.has_queued()
-            && !self.fire_trigger(dist, now)
+            && !self.fire_trigger(target, &candidates, now)
         {
             return true;
         }
-        let (authored, chosen_skill) = match self.choose_work(dist, now) {
+        let chosen = self.choose_work_for(target, &candidates, now);
+        // A target selector aims this work at another player of the hate list.
+        let (target_id, target_npc, target_xyz, dist) = match self.combat_ai.aimed.take() {
+            Some(aimed) => (aimed.char_id, None, aimed.xyz, aimed.distance),
+            None => (target_id, target_npc, target_xyz, dist),
+        };
+        let (authored, chosen_skill) = match chosen {
             Chosen::Act(NpcAiAction::Flee(distance)) => {
                 self.combat_ai.flee_remaining = distance;
+                return true;
+            }
+            Chosen::Act(NpcAiAction::Social(social_id)) => {
+                if let Ok(frame) = (S_SOCIAL {
+                    Target: self.game_id,
+                    Animation: social_id,
+                    ..Default::default()
+                })
+                .encode()
+                {
+                    self.broadcast(online, &frame);
+                }
                 return true;
             }
             Chosen::Act(NpcAiAction::Move(_) | NpcAiAction::Event(_)) => return true,
@@ -633,21 +660,26 @@ fn resolve_attack_hit(
     {
         let target_gid = target.game_id();
         let target_xyz = [target.x, target.y, target.z];
-        if let Some(stance) = target.block.stance.filter(|stance| {
+        let blocked = target.block.stance.filter(|stance| {
             stance.covers(target_xyz, target.heading, npc_xyz)
                 && !attack.ignores_block(impact, target_xyz)
-        }) {
-            // A blocked attack deals no damage; everyone watching sees the block.
+        });
+        let block_cap = target.incoming_stats.block_damage_reduction;
+        let defend_frame = blocked.and_then(|stance| {
             target.block.succeeded_at = Some(impact.at);
-            if let Ok(frame) = (S_DEFEND_SUCCESS {
+            S_DEFEND_SUCCESS {
                 GameId: target_gid,
                 SkillId: stance.skill_id,
                 ..Default::default()
-            })
+            }
             .encode()
-            {
+            .ok()
+        });
+        if blocked.is_some() && block_cap <= 0 {
+            if let Some(frame) = defend_frame {
                 npc.broadcast(online, &frame);
             }
+            // Without an authored block cap, a held block absorbs the entire hit.
             return false;
         }
         *next_hit_id = next_hit_id.wrapping_add(1).max(1);
@@ -693,12 +725,27 @@ fn resolve_attack_hit(
                     ),
                     attacker_size: Some(npc.template.size),
                     own_hp: target.hp as f64 / target.max_hp.max(1) as f64,
+                    attacker_enraged: npc.is_enraged(impact.at),
+                    attacker_has_aggro_on_self: npc.aggro_target == Some(target.id),
+                    self_in_reaction: target.reaction.is_some(),
                 },
             );
             let amount = (amount as f64 * guards).round() as i64;
             crate::stats::taken(&sheet, amount.max(i64::from(amount > 0)))
         } else {
             target.incoming_stats.damage(target.level, impact.damage)
+        };
+        let damage = if blocked.is_some() {
+            let bleed = damage.saturating_sub(block_cap);
+            if bleed <= 0 {
+                if let Some(frame) = defend_frame {
+                    npc.broadcast(online, &frame);
+                }
+                return false;
+            }
+            bleed
+        } else {
+            damage
         };
         let absorbed = target.absorb(damage);
         if absorbed > 0
@@ -738,6 +785,9 @@ fn resolve_attack_hit(
         }
         let reaction_heading = target.heading;
 
+        if let Some(frame) = defend_frame {
+            npc.broadcast(online, &frame);
+        }
         // A fully absorbed hit still lands: the client shows the hit and the absorb text.
         if applied > 0 || absorbed > 0 {
             tracing::debug!(

@@ -1,0 +1,130 @@
+# GF EU 115.02 vs Historical 100.02 Reference — Patch Notes & Differences
+
+This document records the gameplay, combat, protocol and DataCenter differences between the
+historical `100.02` server baseline and our target client, **TERA Online PC — Gameforge EU
+`115.02` x64** (DataCenter revision `387463`, final official PC release, June 2022).
+
+---
+
+## 1. Patch-by-Patch Summary (`101` → `115.02`)
+
+### Patch 101 — Dungeon Gauntlets (Late 2020)
+- **Dungeon Gauntlets:** High-difficulty dungeon gauntlet progression with tiered challenges and
+  expanded card fragments/collections.
+
+### Patch 102 — The Catalepticon (January 2021)
+- **New Instances:** *The Catalepticon* (Normal & Hard, 5-player, boss Lumikan, no entry limit)
+  and *Ruinous Manor (Hard)* returned to rotation.
+- **Kaia's Soul Gear:** Upgrade tier above Mythical gear (+0 to +9) with early safe-enchant
+  protection.
+
+### Patch 103 — The Crimson Killing Grounds (February 2021)
+- **New Instances:** *Killing Grounds* (Normal & Hard, boss Gardan); *The Catalepticon* added as
+  a solo **Ace Dungeon**.
+- **Etchings:** Permanent etching adjustments.
+
+### Patch 104 — Battleground Rewards (March 2021)
+- **PvP:** Reward restructuring and balance adjustments for *Fraywind Canyon* and *Corsairs'
+  Stronghold*.
+
+### Patch 105 — The DPS Meter (April / May 2021)
+- **Official In-Game DPS Meter:** Native client damage meter tracking personal and party DPS
+  during boss encounters (fed by `S_EACH_SKILL_RESULT` and `S_BOSS_GAGE_INFO`).
+- **Instances & Accessories:** *RK-9 Kennel (Hard)* returned; masks, brooches and belts with
+  random Fury/Wisdom options and Golden Cryolite option locking/extraction.
+- **QoL:** Cutscene auto-skip option, extra Highwatch channels, inventory auto-fill helpers.
+
+### Patch 106 — Additional Features & TERA Battle Pass (June 2021)
+- **Expanded DPS Meter:** Skill sequence tracking and player ranking inspection (gear, glyphs,
+  EP, card collections).
+- **Solo Trial:** *Harnovog's Trial*.
+- **TERA Battle Pass:** Native Battle Pass UI (`BattlePassExp` / `BattlePassMission` sheets).
+- **Battlegrounds & Brooches:** Corsairs' Stronghold tank HP/speed tweaks, Fraywind Canyon
+  healer cap reduction, unified brooch cleanse behavior.
+
+### Patch 107 — Class Balancing & Interface (July 2021)
+- **Class Balancing:** Broad skill damage/buff passes across classes, notably Berserker
+  *Unleashed* stacking up to 7 and Warrior Skill Advancement updates.
+- **Combat UI:** Boss telegraph and battle UI refinements.
+
+### Patch 108 — Fusion Laboratory & Mahtnan's Gear (August 2021)
+- **New Instances:** *The Fusion Laboratory* (Normal & Hard, Exodor Verrak Fortress Depths, boss
+  Rogash); temporary returns of *The Abscess* and *Velik's Hold*.
+- **Mahtnan's Gear:** Dungeon-dropped gear (Blue / Gold / Purple) enchantable to `+12` without
+  degradation or repair on failure, with fixed class passives and rerollable options.
+- **Protocol:** `S_PLAYER_STAT_UPDATE` updated to layout `.17` (physical/magical min/max attack,
+  physical/magical defence, piercing, defence reduction, physical/magical crit power, heal value,
+  adventure coins, elemental edges).
+- **GvG:** Weekly GvG declaration cap and increased Guild Fund costs.
+
+### Patch 109 — Baldera (August / September 2021)
+- **New Zone:** Level 71 open-world zone **Baldera** (north of Oblivion Woods) with town
+  **Balderon**, new quests and achievements.
+- **Solo Instance:** *Rogash's Trial* (Level 70, iLvl 504).
+- **QoL:** DPS meter CPU/memory optimizations (timer stops immediately after combat), extra Elin
+  eye options, TERA Pass updates.
+
+### Patch 110 — Resonance Dungeons & Combat Formula Rework (September / October 2021)
+- **Resonance Gates:** *Resonance Gates* and *Bloody Resonance Gates* in Balderon (5-player timed
+  challenges requiring `Resonance Stones` from level 65+ dungeons).
+- **Piercing order (unverified):** an earlier version of this note said piercing (`1007`/`1008`)
+  now applies before flat resistance reduction (`1009`/`1010`). No public patch note or GF
+  evidence was found for it, so the emulator keeps the historical order (see section 2).
+- **Tank & Healer Resistance Debuff Rework (`StatLink`):** Target resistance debuffs were
+  streamlined to scale dynamically off the caster's own stats via `<StatLink type="..." ratio="..."/>`
+  (e.g. Lancer *Debilitate* reducing both physical and magical resistance by a share of the
+  Lancer's physical resistance; Brawler *Jackhammer* scaling physical resistance reduction from
+  self-stats).
+- **PvP:** Temporary 5v5 *Coastal Battleground*.
+
+### Patches 111 & 112 — Cursed Antaroth's Abyss (December 2021, bundled in EU)
+- **New Instance:** *Cursed Antaroth's Abyss*.
+- **Baldera & World:** *Second Argon Invasion* questline, monster placement rebalancing, solo
+  content NPCs moved from Highwatch to Balderon, Island of Dawn BAM & Vanguard cleanup.
+- **Events:** TERA Advent Calendar and World Dungeon Challenge integration.
+
+### Patches 113 & 114 — Ice Throne & Skill Cooldown Stacks (February 2022, bundled in EU)
+- **New Instance:** *Ice Throne* (5-player Hard, Chaos, and Solo variants, Ice Wyvern boss) plus
+  Shandra Manaya-themed endgame updates.
+- **Gear & Cards:** *Frost Flower* gear, rare/legendary accessory crystals, expanded legendary
+  card collection.
+- **Class Updates:** New elite/class change skills (notably Slayer and Archer) and balance passes.
+- **Protocol:** `S_START_COOLTIME_SKILL` updated with `UsedStacks` and `NextStackMilliseconds`
+  for multi-charge/stacked cooldown skills.
+
+### Patch 115 / `115.02` — Final Maintenance Build (March – June 2022)
+- **Maintenance & Wind-Down:** Minor backend/hotfix client revision (`115.02`, DataCenter
+  `387463`) with minor Slayer/card adjustments prior to the global PC shutdown on June 30, 2022.
+
+---
+
+## 2. Combat, AI & Stat Deltas (`100.02` → `115.02`)
+
+| Area | Historical `100.02` | GF EU `115.02` | Emulator Status |
+| :--- | :--- | :--- | :--- |
+| **Piercing vs Ignore Defence** | Flat reduction (`1009`/`1010`) first, clamped to `[-maxIgnoreDefence, defence]`; piercing (`1007`/`1008`) then scales a non-negative result by `1 - min(p / (p + 10000), 0.8)` | No GF evidence of a change | **Historical order** in `crates/server/src/damage.rs` |
+| **Dynamic `StatLink` Debuffs** | Static/class-specific resistance cuts | **Patch 110:** `<StatLink type="..." ratio="..."/>` scales target `1003`/`1004` (and other stats) from the caster's live stat | **Implemented** in `runtime_extraction/abnormalities.rs`, `npcs/damage.rs`, `npcs/events.rs` |
+| **Boss Gauge Layers** | `BossGage.xml` authors `layer` (segmented `X10` bars) | `BossGage` drops `layer`; client renders one bar and uses `S_BOSS_GAGE_STACK_INFO` for infinity/stack mode | **Implemented** in `combat/hits.rs` |
+| **DPS Meter** | Absent | **Patch 105–109:** Native client DPS meter driven by `S_EACH_SKILL_RESULT` & `S_BOSS_GAGE_INFO` | **Compatible** (wire fields match) |
+| **Player Stat Packet** | Earlier `S_PLAYER_STAT_UPDATE` layout | **Patch 108:** `.17` layout with physical/magical attack, defence, crit power, piercing, defence reduction, heal value | **Implemented** in `schemas/stats.prot` & `world/stats.rs` |
+| **Skill Cooldown Packet** | Single cooldown duration | **Patch 114:** `S_START_COOLTIME_SKILL` adds `UsedStacks` and `NextStackMilliseconds` | **Implemented** in `schemas/combat.prot` |
+| **Anger mode & hate list** | Per template `NpcData/Anger`: `gaugeSize`, `time`, `moveSpeedUpRate`; damage fills the gauge; highest aggro is the target, a new target gets `+100`, other entries decay `9% + 3`/s (`WorldData/Aggro`) | GF keeps only `Anger@gaugeSize`; no evidence of a rule change | **Implemented** in `npcs/aggro.rs` (`time` and speed from `combat/npc_anger.tsv`) |
+| **Padded x64 Request Frames** | Unpadded 32-bit/early 64-bit layouts | GF `115.02` x64 adds an 8-byte prefix on `C_START_SKILL`, `C_START_TARGETED_SKILL`, `C_START_INSTANCE_SKILL(_EX)`, `C_START_COMBO_INSTANT_SKILL`, `C_SKILL_LEARN_REQUEST` | **Implemented** in `schemas/*.prot` |
+
+---
+
+## 3. DataCenter Stripping in GF `115.02` (`rev 387463`)
+
+Compared to server-side datasheets, the shipped GF `115.02` client `DataCenter_Final_EUR.dat`
+strips server-only combat and world data. The emulator restores these through curated tables in
+`assets/game` and `assets/world`:
+
+- **Combat constants & base stats:** `WorldData` combat constants, `UserData` base stats,
+  `Critical`, `LevelAdjust`, `ManaPoint` and `Stamina` pools (`assets/game/combat/`).
+- **NPC combat & movement:** `AIData`, `DungeonData`, `NpcData` walk/run speeds, perception
+  radii/aggression, and `ECompensation` loot bags (`assets/world/` + `assets/game/combat/`).
+- **Player skill metadata:** `MoveInvincible` hit-immunity windows, `stRecoveryDelay`,
+  `DefaultSkillSet` starting passives, and `ProjectileSkill` geometry (`assets/game/combat/`).
+- **Quest & world tasks:** Stripped quest movie/teleport/item-use bodies, `WorkGroup` effects,
+  `TeleportData` coordinates, and `NpcData` quest phase windows (`assets/world/` +
+  `assets/world_corrections/`).

@@ -73,6 +73,26 @@ pub enum AbnormalityEffectType {
     /// Ends the abnormality named by its value when this one finishes.
     EndAbnormality = 264,
     AwakeningStat = 335,
+    /// Physical amplification (flat or percent).
+    PhysicalAttack = 1001,
+    /// Magical amplification (flat or percent).
+    MagicalAttack = 1002,
+    /// Physical resistance (flat or percent).
+    PhysicalDefence = 1003,
+    /// Magical resistance (flat or percent).
+    MagicalDefence = 1004,
+    /// Physical critical power bonus.
+    PhysicalCritPower = 1005,
+    /// Magical critical power bonus.
+    MagicalCritPower = 1006,
+    /// Physical resistance piercing.
+    PhysicalPiercing = 1007,
+    /// Magical resistance piercing.
+    MagicalPiercing = 1008,
+    /// Flat physical resistance reduction.
+    PhysicalIgnoreDefence = 1009,
+    /// Flat magical resistance reduction.
+    MagicalIgnoreDefence = 1010,
 }
 
 impl AbnormalityEffectType {
@@ -115,6 +135,16 @@ impl AbnormalityEffectType {
         Self::StackTrigger,
         Self::EndAbnormality,
         Self::AwakeningStat,
+        Self::PhysicalAttack,
+        Self::MagicalAttack,
+        Self::PhysicalDefence,
+        Self::MagicalDefence,
+        Self::PhysicalCritPower,
+        Self::MagicalCritPower,
+        Self::PhysicalPiercing,
+        Self::MagicalPiercing,
+        Self::PhysicalIgnoreDefence,
+        Self::MagicalIgnoreDefence,
     ];
 
     pub const fn from_id(id: i32) -> Option<Self> {
@@ -156,6 +186,16 @@ impl AbnormalityEffectType {
             248 => Some(Self::StackTrigger),
             264 => Some(Self::EndAbnormality),
             335 => Some(Self::AwakeningStat),
+            1001 => Some(Self::PhysicalAttack),
+            1002 => Some(Self::MagicalAttack),
+            1003 => Some(Self::PhysicalDefence),
+            1004 => Some(Self::MagicalDefence),
+            1005 => Some(Self::PhysicalCritPower),
+            1006 => Some(Self::MagicalCritPower),
+            1007 => Some(Self::PhysicalPiercing),
+            1008 => Some(Self::MagicalPiercing),
+            1009 => Some(Self::PhysicalIgnoreDefence),
+            1010 => Some(Self::MagicalIgnoreDefence),
             _ => None,
         }
     }
@@ -203,6 +243,16 @@ impl AbnormalityEffectType {
             Self::StackTrigger => "StackTrigger",
             Self::EndAbnormality => "EndAbnormality",
             Self::AwakeningStat => "AwakeningStat",
+            Self::PhysicalAttack => "PhysicalAttack",
+            Self::MagicalAttack => "MagicalAttack",
+            Self::PhysicalDefence => "PhysicalDefence",
+            Self::MagicalDefence => "MagicalDefence",
+            Self::PhysicalCritPower => "PhysicalCritPower",
+            Self::MagicalCritPower => "MagicalCritPower",
+            Self::PhysicalPiercing => "PhysicalPiercing",
+            Self::MagicalPiercing => "MagicalPiercing",
+            Self::PhysicalIgnoreDefence => "PhysicalIgnoreDefence",
+            Self::MagicalIgnoreDefence => "MagicalIgnoreDefence",
         }
     }
 
@@ -218,9 +268,12 @@ impl AbnormalityEffectType {
                 | Self::CritResist
                 | Self::ImpactFactor
                 | Self::BalanceFactor
+                | Self::CritPower
+                | Self::Threat
                 | Self::AttackSpeed
                 | Self::AttackSpeedCut
                 | Self::DamageTaken
+                | Self::HealReceived
                 | Self::DamageDealtMultiplier
                 | Self::Stun
                 | Self::ApplyAbnormality
@@ -235,10 +288,21 @@ impl AbnormalityEffectType {
                 | Self::MoveSpeedPercent
                 | Self::PeriodicHpChange
                 | Self::PeriodicMpChange
+                | Self::PeriodicStaminaChange
                 | Self::Shield
                 | Self::SkillAttackSpeed
                 | Self::StackTrigger
                 | Self::Immunity
+                | Self::PhysicalAttack
+                | Self::MagicalAttack
+                | Self::PhysicalDefence
+                | Self::MagicalDefence
+                | Self::PhysicalCritPower
+                | Self::MagicalCritPower
+                | Self::PhysicalPiercing
+                | Self::MagicalPiercing
+                | Self::PhysicalIgnoreDefence
+                | Self::MagicalIgnoreDefence
         )
     }
 }
@@ -261,9 +325,17 @@ pub enum PassivityEffectType {
     CombatRunSpeed = 17,
     /// Run speed added out of combat (the class speed passives).
     PeaceRunSpeed = 18,
+    CritPower = 19,
+    Threat = 20,
+    /// Flat MP recovered per heartbeat tick.
+    MpRegen = 21,
+    /// Attack speed bonus (shares the same stat as abnormality 24).
+    AttackSpeed = 25,
     SkillCooldownScale = 71,
     SkillMpCostDelta = 72,
     SkillCooldownReset = 76,
+    /// Multiplies skill reach/radius for matching skill categories.
+    SkillRangeScale = 77,
     /// Multiplies damage taken under the condition (frontal hits, HP above a share).
     IncomingDamageRate = 102,
     DamageReduction = 109,
@@ -275,6 +347,12 @@ pub enum PassivityEffectType {
     LinkedEffect = 156,
     ApplyAbnormalityOnHit = 157,
     SkillPower = 161,
+    /// Multiplies threat generated by matching skill categories.
+    SkillThreatScale = 164,
+    /// Multiplies heal output of matching skill categories.
+    SkillHealScale = 165,
+    /// Flat critical power bonus under a condition (e.g. Focused/Bitter/Savage crystals).
+    ConditionalCritPower = 167,
     HealPower = 168,
     AirTargetCritMultiplier = 179,
     StaminaRecoveryOnHit = 183,
@@ -282,6 +360,16 @@ pub enum PassivityEffectType {
     CritPowerScale = 194,
     SkillAbnormalityTrigger = 209,
     ComboHotkeyTrigger = 247,
+    PhysicalAttack = 1001,
+    MagicalAttack = 1002,
+    PhysicalDefence = 1003,
+    MagicalDefence = 1004,
+    PhysicalCritPower = 1005,
+    MagicalCritPower = 1006,
+    PhysicalPiercing = 1007,
+    MagicalPiercing = 1008,
+    PhysicalIgnoreDefence = 1009,
+    MagicalIgnoreDefence = 1010,
 }
 
 impl PassivityEffectType {
@@ -298,9 +386,14 @@ impl PassivityEffectType {
         Self::BalanceFactor,
         Self::CombatRunSpeed,
         Self::PeaceRunSpeed,
+        Self::CritPower,
+        Self::Threat,
+        Self::MpRegen,
+        Self::AttackSpeed,
         Self::SkillCooldownScale,
         Self::SkillMpCostDelta,
         Self::SkillCooldownReset,
+        Self::SkillRangeScale,
         Self::IncomingDamageRate,
         Self::DamageReduction,
         Self::PvpDamage,
@@ -309,6 +402,9 @@ impl PassivityEffectType {
         Self::LinkedEffect,
         Self::ApplyAbnormalityOnHit,
         Self::SkillPower,
+        Self::SkillThreatScale,
+        Self::SkillHealScale,
+        Self::ConditionalCritPower,
         Self::HealPower,
         Self::AirTargetCritMultiplier,
         Self::StaminaRecoveryOnHit,
@@ -316,6 +412,16 @@ impl PassivityEffectType {
         Self::CritPowerScale,
         Self::SkillAbnormalityTrigger,
         Self::ComboHotkeyTrigger,
+        Self::PhysicalAttack,
+        Self::MagicalAttack,
+        Self::PhysicalDefence,
+        Self::MagicalDefence,
+        Self::PhysicalCritPower,
+        Self::MagicalCritPower,
+        Self::PhysicalPiercing,
+        Self::MagicalPiercing,
+        Self::PhysicalIgnoreDefence,
+        Self::MagicalIgnoreDefence,
     ];
 
     pub const fn from_id(id: i32) -> Option<Self> {
@@ -331,9 +437,14 @@ impl PassivityEffectType {
             9 => Some(Self::BalanceFactor),
             17 => Some(Self::CombatRunSpeed),
             18 => Some(Self::PeaceRunSpeed),
+            19 => Some(Self::CritPower),
+            20 => Some(Self::Threat),
+            21 => Some(Self::MpRegen),
+            25 => Some(Self::AttackSpeed),
             71 => Some(Self::SkillCooldownScale),
             72 => Some(Self::SkillMpCostDelta),
             76 => Some(Self::SkillCooldownReset),
+            77 => Some(Self::SkillRangeScale),
             102 => Some(Self::IncomingDamageRate),
             109 => Some(Self::DamageReduction),
             113 => Some(Self::PvpDamage),
@@ -342,6 +453,9 @@ impl PassivityEffectType {
             156 => Some(Self::LinkedEffect),
             157 => Some(Self::ApplyAbnormalityOnHit),
             161 => Some(Self::SkillPower),
+            164 => Some(Self::SkillThreatScale),
+            165 => Some(Self::SkillHealScale),
+            167 => Some(Self::ConditionalCritPower),
             168 => Some(Self::HealPower),
             179 => Some(Self::AirTargetCritMultiplier),
             183 => Some(Self::StaminaRecoveryOnHit),
@@ -349,6 +463,16 @@ impl PassivityEffectType {
             194 => Some(Self::CritPowerScale),
             209 => Some(Self::SkillAbnormalityTrigger),
             247 => Some(Self::ComboHotkeyTrigger),
+            1001 => Some(Self::PhysicalAttack),
+            1002 => Some(Self::MagicalAttack),
+            1003 => Some(Self::PhysicalDefence),
+            1004 => Some(Self::MagicalDefence),
+            1005 => Some(Self::PhysicalCritPower),
+            1006 => Some(Self::MagicalCritPower),
+            1007 => Some(Self::PhysicalPiercing),
+            1008 => Some(Self::MagicalPiercing),
+            1009 => Some(Self::PhysicalIgnoreDefence),
+            1010 => Some(Self::MagicalIgnoreDefence),
             _ => None,
         }
     }
@@ -370,9 +494,14 @@ impl PassivityEffectType {
             Self::BalanceFactor => "BalanceFactor",
             Self::CombatRunSpeed => "CombatRunSpeed",
             Self::PeaceRunSpeed => "PeaceRunSpeed",
+            Self::CritPower => "CritPower",
+            Self::Threat => "Threat",
+            Self::MpRegen => "MpRegen",
+            Self::AttackSpeed => "AttackSpeed",
             Self::SkillCooldownScale => "SkillCooldownScale",
             Self::SkillMpCostDelta => "SkillMpCostDelta",
             Self::SkillCooldownReset => "SkillCooldownReset",
+            Self::SkillRangeScale => "SkillRangeScale",
             Self::IncomingDamageRate => "IncomingDamageRate",
             Self::DamageReduction => "DamageReduction",
             Self::PvpDamage => "PvpDamage",
@@ -381,6 +510,9 @@ impl PassivityEffectType {
             Self::LinkedEffect => "LinkedEffect",
             Self::ApplyAbnormalityOnHit => "ApplyAbnormalityOnHit",
             Self::SkillPower => "SkillPower",
+            Self::SkillThreatScale => "SkillThreatScale",
+            Self::SkillHealScale => "SkillHealScale",
+            Self::ConditionalCritPower => "ConditionalCritPower",
             Self::HealPower => "HealPower",
             Self::AirTargetCritMultiplier => "AirTargetCritMultiplier",
             Self::StaminaRecoveryOnHit => "StaminaRecoveryOnHit",
@@ -388,6 +520,16 @@ impl PassivityEffectType {
             Self::CritPowerScale => "CritPowerScale",
             Self::SkillAbnormalityTrigger => "SkillAbnormalityTrigger",
             Self::ComboHotkeyTrigger => "ComboHotkeyTrigger",
+            Self::PhysicalAttack => "PhysicalAttack",
+            Self::MagicalAttack => "MagicalAttack",
+            Self::PhysicalDefence => "PhysicalDefence",
+            Self::MagicalDefence => "MagicalDefence",
+            Self::PhysicalCritPower => "PhysicalCritPower",
+            Self::MagicalCritPower => "MagicalCritPower",
+            Self::PhysicalPiercing => "PhysicalPiercing",
+            Self::MagicalPiercing => "MagicalPiercing",
+            Self::PhysicalIgnoreDefence => "PhysicalIgnoreDefence",
+            Self::MagicalIgnoreDefence => "MagicalIgnoreDefence",
         }
     }
 
@@ -406,13 +548,40 @@ impl PassivityEffectType {
                 | Self::RunSpeed
                 | Self::CombatRunSpeed
                 | Self::PeaceRunSpeed
+                | Self::CritPower
+                | Self::Threat
+                | Self::MpRegen
+                | Self::AttackSpeed
                 | Self::IncomingDamageRate
+                | Self::DamageReduction
                 | Self::DamageBonus
                 | Self::SkillPower
+                | Self::SkillThreatScale
+                | Self::SkillHealScale
+                | Self::ConditionalCritPower
+                | Self::HealPower
                 | Self::SkillCooldownScale
                 | Self::SkillMpCostDelta
                 | Self::SkillCooldownReset
+                | Self::SkillRangeScale
                 | Self::SkillCritRateMultiplier
+                | Self::LinkedEffect
+                | Self::ApplyAbnormalityOnHit
+                | Self::AirTargetCritMultiplier
+                | Self::StaminaRecoveryOnHit
+                | Self::RunemarkOrEdgeStack
+                | Self::CritPowerScale
+                | Self::SkillAbnormalityTrigger
+                | Self::PhysicalAttack
+                | Self::MagicalAttack
+                | Self::PhysicalDefence
+                | Self::MagicalDefence
+                | Self::PhysicalCritPower
+                | Self::MagicalCritPower
+                | Self::PhysicalPiercing
+                | Self::MagicalPiercing
+                | Self::PhysicalIgnoreDefence
+                | Self::MagicalIgnoreDefence
         )
     }
 }

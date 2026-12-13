@@ -33,6 +33,13 @@ pub async fn sync_world(
     markers: bool,
 ) -> io::Result<Vec<Vec<u8>>> {
     let rows = load_journal(db, visit.character().Id).await?;
+    let steps: Vec<(i32, i32)> = rows
+        .iter()
+        .filter(|row| !row.completed)
+        .map(|row| (row.id, row.step))
+        .collect();
+    npcs.lock()
+        .quest_progress(visit.world_space(), visit.character().Id, &steps);
     let mut frames = Vec::new();
     if markers {
         frames.extend(visit.dialogs.reconcile_markers(catalog, &rows)?);

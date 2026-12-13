@@ -106,6 +106,9 @@ pub struct PlayerSkill {
     /// Counter) can only follow a successful block.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub only_after_defence: bool,
+    /// Authored maximum held-charge duration from `ChargingStageList` (ms); zero uses the fallback.
+    #[serde(default, skip_serializing_if = "zero_u32")]
+    pub max_charge_ms: u32,
     #[serde(default, deserialize_with = "null_to_default")]
     pub cooldown_ms: i32,
     /// Authored `showCoolTime`: the cooldown the client displays for a skill without its own

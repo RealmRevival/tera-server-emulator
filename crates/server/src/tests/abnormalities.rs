@@ -192,3 +192,186 @@ async fn skill_debuffs_land_on_the_enemies_they_strike() {
     drop(client);
     server.await.unwrap();
 }
+
+#[tokio::test]
+async fn periodic_stamina_tick_and_player_hp_on_end_kill_work() {
+    let temp = tempfile::tempdir().unwrap();
+    let db = test_store(&temp.path().join("test.db"));
+    std::fs::write(
+        temp.path().join("player_skills.json"),
+        r#"[{"TemplateId":10101,"SkillId":10100,"AttackRange":100,"AttackAngle":90,
+             "SelfAbnormalities":[{"DelayMs":0,"AbnormalityId":64000},{"DelayMs":0,"AbnormalityId":64001}]}]"#,
+    )
+    .unwrap();
+    std::fs::write(
+        temp.path().join("abnormalities.json"),
+        r#"[
+            {"Id":64000,"DurationMs":1000,"Ticks":[{"Resource":"Stamina","IntervalMs":0,"Value":-200,"Percent":false}]},
+            {"Id":64001,"DurationMs":40,"HpOnEnd":{"Method":1,"Value":0}}
+        ]"#,
+    )
+    .unwrap();
+    let catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
+    let (address, server) = host_test_world(db, Arc::new(catalog), None, 1).await;
+    let mut client = TestClient::connect(address, "first", 1).await;
+    client
+        .send(C_START_SKILL {
+            SkillId: (1u64 << 28) | 10100,
+            X: 16260.0,
+            Y: 1253.0,
+            Z: -4410.0,
+            ..Default::default()
+        })
+        .await;
+    let stamina = client.receive_next::<S_PLAYER_CHANGE_STAMINA>().await;
+    assert!(stamina.Current < stamina.Max);
+    let life = client.receive_next::<S_CREATURE_LIFE>().await;
+    assert!(!life.Alive);
+    client.expect(opcode::S_SHOW_REVIVE_UI).await;
+    drop(client);
+    server.await.unwrap();
+}
+
+#[tokio::test]
+async fn weak_point_stacks_accumulate_and_detonate_on_npc() {
+    let temp = tempfile::tempdir().unwrap();
+    let db = test_store(&temp.path().join("test.db"));
+    std::fs::write(
+        temp.path().join("player_skills.json"),
+        r#"[
+            {"TemplateId":10101,"SkillId":10100,"Categories":[761],"AttackRange":150,"AttackAngle":90},
+            {"TemplateId":10101,"SkillId":10200,"Categories":[13008],"AttackRange":150,"AttackAngle":90}
+        ]"#,
+    )
+    .unwrap();
+    std::fs::write(
+        temp.path().join("class_skills.json"),
+        r#"{"0":[{"SkillId":94006,"RequiredLevel":1,"Race":-1,"Gender":-1,"IsActive":false,"AutoLearn":true}]}"#,
+    )
+    .unwrap();
+    std::fs::write(
+        temp.path().join("passivities.json"),
+        r#"[{"Id":94006,"Type":193,"Method":1,"Value":1.0,"Condition":33,"SkillCategory":761}]"#,
+    )
+    .unwrap();
+    std::fs::write(
+        temp.path().join("npcs.tsv"),
+        concat!(
+            "header\n9\t92\t31\t1\t100000000\t1\t0\tTarget\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t",
+            r#"[{"radius":60,"angle":0,"distance":0,"z":0,"height":120}]"#,
+            "\n"
+        ),
+    )
+    .unwrap();
+    std::fs::write(
+        temp.path().join("spawns.tsv"),
+        "header\n5\t9\t92\t16300\t1253\t-4410\n",
+    )
+    .unwrap();
+    let catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
+    let (address, server) = host_test_world(db, Arc::new(catalog), None, 1).await;
+    let mut client = TestClient::connect(address, "first", 1).await;
+    let target = client.receive_next::<S_SPAWN_NPC>().await.GameId;
+    client
+        .send(C_START_SKILL {
+            SkillId: (1u64 << 28) | 10100,
+            X: 16260.0,
+            Y: 1253.0,
+            Z: -4410.0,
+            ..Default::default()
+        })
+        .await;
+    let stacked = client.receive_next::<S_WEAK_POINT>().await;
+    assert_eq!(
+        (
+            stacked.Target,
+            stacked.RunemarksRemoved,
+            stacked.RunemarksAdded,
+            stacked.Type
+        ),
+        (target, 0, 1, 0)
+    );
+    client
+        .send(C_START_SKILL {
+            SkillId: (1u64 << 28) | 10200,
+            X: 16260.0,
+            Y: 1253.0,
+            Z: -4410.0,
+            ..Default::default()
+        })
+        .await;
+    let detonated = client.receive_next::<S_WEAK_POINT>().await;
+    assert_eq!(
+        (
+            detonated.Target,
+            detonated.RunemarksRemoved,
+            detonated.RunemarksAdded,
+            detonated.Type
+        ),
+        (target, 1, 0, 1)
+    );
+    drop(client);
+    server.await.unwrap();
+}
+
+#[tokio::test]
+async fn npc_enrages_when_its_anger_gauge_fills_and_linked_passivity_debuffs_target() {
+    let temp = tempfile::tempdir().unwrap();
+    let db = test_store(&temp.path().join("test.db"));
+    std::fs::write(
+        temp.path().join("player_skills.json"),
+        r#"[{"TemplateId":10101,"SkillId":10100,"Categories":[1001],"AttackRange":150,"AttackAngle":90}]"#,
+    )
+    .unwrap();
+    std::fs::write(
+        temp.path().join("class_skills.json"),
+        r#"{"0":[{"SkillId":21039,"RequiredLevel":1,"Race":-1,"Gender":-1,"IsActive":false,"AutoLearn":true}]}"#,
+    )
+    .unwrap();
+    std::fs::write(
+        temp.path().join("passivities.json"),
+        r#"[{"Id":21039,"Type":156,"Method":4,"Value":21120.0,"Condition":25,"SkillCategory":1001}]"#,
+    )
+    .unwrap();
+    std::fs::write(
+        temp.path().join("abnormalities.json"),
+        r#"[{"Id":21120,"DurationMs":5000,"StatEffects":[{"Type":104,"Method":3,"Value":1.2}]}]"#,
+    )
+    .unwrap();
+    std::fs::write(
+        temp.path().join("npcs.tsv"),
+        concat!(
+            "header\n9\t92\t31\t1\t500\t1\t0\tTarget\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t",
+            r#"[{"radius":60,"angle":0,"distance":0,"z":0,"height":120}]"#,
+            // `Anger@gaugeSize`: the first hit fills it.
+            "\t1\n"
+        ),
+    )
+    .unwrap();
+    std::fs::write(
+        temp.path().join("spawns.tsv"),
+        "header\n5\t9\t92\t16300\t1253\t-4410\n",
+    )
+    .unwrap();
+    let catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
+    let (address, server) = host_test_world(db, Arc::new(catalog), None, 1).await;
+    let mut client = TestClient::connect(address, "first", 1).await;
+    let target = client.receive_next::<S_SPAWN_NPC>().await.GameId;
+    client
+        .send(C_START_SKILL {
+            SkillId: (1u64 << 28) | 10100,
+            X: 16260.0,
+            Y: 1253.0,
+            Z: -4410.0,
+            ..Default::default()
+        })
+        .await;
+    let status = client.receive_next::<S_NPC_STATUS>().await;
+    assert_eq!(status.GameId, target);
+    assert!(status.Enraged, "an authored anger gauge fills from damage");
+    assert!(status.RemainingEnrageTime > 0);
+    let debuff = client.receive_next::<S_ABNORMALITY_BEGIN>().await;
+    assert_eq!((debuff.Target, debuff.Id), (target, 21120));
+    drop(client);
+    server.await.unwrap();
+}

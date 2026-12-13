@@ -1,6 +1,11 @@
 key	value
 aggro_check_interval_ms	1000
+aggro_decrease_amount	3
+aggro_decrease_rate	0.09
+aggro_first_by_view	20
+aggro_new_target_bonus	100
 aggro_return_distance	2500
+aggro_target_change_gap	50
 attack_stat_rate	0.01
 combat_timeout_pve_ms	15000
 combat_timeout_pvp_ms	20000

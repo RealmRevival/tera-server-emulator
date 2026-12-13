@@ -15,8 +15,9 @@ use serde_json::{Value, json};
 use super::{children, files, integer, number, packed_heading, xml, xml_text};
 use crate::{
     DungeonEvent, DungeonEventAction, DungeonEventTask, DungeonEventTrigger, EventAbnormality,
-    EventActionScript, EventFlag, EventMessage, EventNpc, NpcHpTrigger, QuestNpc, RuntimeCatalog,
-    runtime_extraction::read_position,
+    EventActionScript, EventFlag, EventKillCount, EventMessage, EventNpc, EventNpcState,
+    EventStateToggle, EventTerritoryKill, EventTimer, EventTurnAi, NpcHpTrigger, QuestNpc,
+    QuestStep, RuntimeCatalog, runtime_extraction::read_position,
 };
 
 /// Most copies of one territory row an event spawns.
@@ -29,15 +30,37 @@ pub struct EventReport {
     pub territories: usize,
     /// Task types skipped because the emulator does not model them, with their count.
     pub unsupported_tasks: BTreeMap<String, usize>,
+    /// Group types skipped because the emulator does not model their trigger.
+    pub unsupported_triggers: BTreeMap<String, usize>,
+    /// `questProgress` events left out because a hand-authored instance stage plays them.
+    pub authored_quest_events: usize,
 }
 
+/// The quest and task an `Event` row names, if any.
+fn quest_step(event: Option<Node<'_, '_>>) -> Option<QuestStep> {
+    let event = event?;
+    let quest = integer(event, "questId");
+    let task = integer(event, "taskId");
+    (quest > 0 && task > 0).then_some(QuestStep { quest, task })
+}
+
+/// `huntingZoneId,territoryId` of a territory trigger.
+fn trigger_territory(text: Option<&str>) -> Option<u32> {
+    let (_, id) = text?.split_once(',')?;
+    id.trim().parse().ok().filter(|id| *id > 0)
+}
+
+/// Imports the events of every zone. `authored_quests` are quests whose instance stages are
+/// hand-authored in the world corrections; their `questProgress` events would play twice.
 pub(super) fn import(
     directory: &Path,
     catalog: &RuntimeCatalog,
+    authored_quests: &BTreeSet<i32>,
     report: &mut EventReport,
 ) -> io::Result<(Vec<Value>, Vec<Value>)> {
     let mut events = Vec::new();
     let mut territory_ids = BTreeSet::new();
+    let mut fenced = BTreeSet::new();
     for (zone, path) in files(directory, "DungeonData_")? {
         let text = xml_text(&path)?;
         let doc = xml(&text, &path)?;
@@ -52,12 +75,64 @@ pub(super) fn import(
             {
                 triggers.push(DungeonEventTrigger::Group(id));
             }
-            match group
+            let first_event = children(group, "Event").next();
+            let kind = group
                 .attribute("type")
                 .unwrap_or_default()
-                .to_ascii_lowercase()
-                .as_str()
-            {
+                .to_ascii_lowercase();
+            match kind.as_str() {
+                "questprogress" => {
+                    if let Some(step) = quest_step(first_event) {
+                        if authored_quests.contains(&step.quest) {
+                            report.authored_quest_events += 1;
+                            continue;
+                        }
+                        triggers.push(DungeonEventTrigger::QuestProgress(step));
+                    }
+                }
+                "enterterritory" => {
+                    if let Some(territory) = trigger_territory(group.attribute("uniqueId")) {
+                        fenced.insert(territory);
+                        triggers.push(DungeonEventTrigger::EnterTerritory {
+                            territory,
+                            quest: quest_step(first_event),
+                        });
+                    }
+                }
+                "leaveterritory" => {
+                    if let Some(territory) = trigger_territory(group.attribute("uniqueId")) {
+                        fenced.insert(territory);
+                        triggers.push(DungeonEventTrigger::LeaveTerritory(territory));
+                    }
+                }
+                "npcstate" => {
+                    let state = match group
+                        .attribute("value")
+                        .unwrap_or_default()
+                        .to_ascii_lowercase()
+                        .as_str()
+                    {
+                        "combat" => Some(EventNpcState::Combat),
+                        "caution" => Some(EventNpcState::Caution),
+                        _ => None,
+                    };
+                    if let (Some(npc), Some(state)) =
+                        (event_npc(group.attribute("uniqueId")), state)
+                    {
+                        triggers.push(DungeonEventTrigger::NpcState { npc, state });
+                    }
+                }
+                "killcount" => {
+                    if let Ok(value) = u32::try_from(integer(group, "value")) {
+                        triggers.push(DungeonEventTrigger::KillCount {
+                            name: group
+                                .attribute("killCountName")
+                                .unwrap_or_default()
+                                .to_owned(),
+                            value,
+                        });
+                    }
+                }
                 "npchp" => {
                     if let (Some(npc), Some(percent)) = (
                         event_npc(group.attribute("uniqueId")),
@@ -74,7 +149,39 @@ pub(super) fn import(
                         triggers.push(DungeonEventTrigger::Flag(name.to_owned()));
                     }
                 }
-                _ => {}
+                // The repeating form differs only by being authored with `repeat`.
+                "eliminate" | "eliminaterepeatly" => {
+                    let id = integer(group, "territoryId").max(integer(group, "value"));
+                    if let Ok(id) = u32::try_from(id)
+                        && id > 0
+                    {
+                        triggers.push(DungeonEventTrigger::Eliminate(id));
+                    }
+                }
+                "timer" => {
+                    if let Some(name) = group
+                        .attribute("name")
+                        .or_else(|| group.attribute("value"))
+                        .filter(|name| !name.is_empty())
+                    {
+                        triggers.push(DungeonEventTrigger::Timer(name.to_owned()));
+                    }
+                }
+                "npcreset" => {
+                    if let Some(npc) = event_npc(group.attribute("uniqueId")) {
+                        triggers.push(DungeonEventTrigger::NpcReset(npc));
+                    }
+                }
+                "initialize" => {
+                    triggers.push(DungeonEventTrigger::Initialize);
+                }
+                "none" => {}
+                other => {
+                    *report
+                        .unsupported_triggers
+                        .entry(other.to_owned())
+                        .or_default() += 1;
+                }
             }
             if triggers.is_empty() {
                 continue;
@@ -101,7 +208,7 @@ pub(super) fn import(
             }
         }
     }
-    let territories = import_territories(directory, catalog, &territory_ids)?;
+    let territories = import_territories(directory, catalog, &territory_ids, &fenced)?;
     report.territories = territories.len();
     Ok((events, territories))
 }
@@ -158,6 +265,75 @@ fn read_tasks(
                         value: integer(row, "value"),
                     })
                 }),
+            "timer" => row
+                .attribute("name")
+                .filter(|name| !name.is_empty())
+                .map(|name| {
+                    let secs = number(row.attribute("value")).unwrap_or(0.0).max(0.0);
+                    let duration_ms = (secs * 1000.0).round().min(3_600_000.0) as u32;
+                    DungeonEventAction::Timer(EventTimer {
+                        name: name.to_owned(),
+                        duration_ms,
+                    })
+                }),
+            "killinterritory" => territory(row).map(|territory| {
+                DungeonEventAction::KillInTerritory(EventTerritoryKill {
+                    territory,
+                    template_id: u32::try_from(integer(row, "targetTemplateId"))
+                        .ok()
+                        .filter(|id| *id > 0),
+                })
+            }),
+            "killcount" => {
+                let zone = u16::try_from(integer(row, "huntingZoneId")).unwrap_or(0);
+                let npcs = row
+                    .attribute("npcTemplateId")
+                    .unwrap_or_default()
+                    .split(',')
+                    .filter_map(|id| id.trim().parse::<u32>().ok())
+                    .filter(|_| zone > 0)
+                    .map(|template_id| EventNpc {
+                        hunting_zone_id: zone,
+                        template_id,
+                    })
+                    .collect();
+                match row.attribute("action").unwrap_or_default() {
+                    "start" | "stop" => Some(DungeonEventAction::KillCount(EventKillCount {
+                        name: row
+                            .attribute("killCountName")
+                            .unwrap_or_default()
+                            .to_owned(),
+                        start: row.attribute("action") == Some("start"),
+                        npcs,
+                    })),
+                    _ => None,
+                }
+            }
+            "turnai" => territory(row).map(|territory| {
+                DungeonEventAction::TurnAi(EventTurnAi {
+                    territory,
+                    template_id: u32::try_from(integer(row, "templateId"))
+                        .ok()
+                        .filter(|id| *id > 0),
+                    on: row
+                        .attribute("turn")
+                        .is_some_and(|turn| turn.eq_ignore_ascii_case("on")),
+                })
+            }),
+            "playmovie" => u32::try_from(integer(row, "id"))
+                .ok()
+                .filter(|id| *id > 0)
+                .map(DungeonEventAction::PlayMovie),
+            "eventstate" => {
+                let id = integer(row, "targetEventGroupId").max(integer(row, "id"));
+                let enabled = row
+                    .attribute("state")
+                    .or_else(|| row.attribute("enable"))
+                    .is_some_and(|v| v.eq_ignore_ascii_case("true") || v == "1");
+                u32::try_from(id).ok().filter(|&id| id > 0).map(|group_id| {
+                    DungeonEventAction::EventState(EventStateToggle { group_id, enabled })
+                })
+            }
             _ => {
                 *report.unsupported_tasks.entry(kind.clone()).or_default() += 1;
                 None
@@ -239,13 +415,18 @@ fn event_npc(text: Option<&str>) -> Option<EventNpc> {
     })
 }
 
-/// The NPC rows of the named territories, restricted to templates the GF client knows.
+/// The NPC rows of the territories spawn steps name, restricted to templates the GF client
+/// knows, and the fences of the territories triggers watch. Like the historical section
+/// bounds, a fence spans from its lowest point minus `subtractMinZ` to its highest plus
+/// `addMaxZ`.
 fn import_territories(
     directory: &Path,
     catalog: &RuntimeCatalog,
     wanted: &BTreeSet<u32>,
+    fenced: &BTreeSet<u32>,
 ) -> io::Result<Vec<Value>> {
     let mut found: BTreeMap<u32, Vec<Value>> = BTreeMap::new();
+    let mut fences: BTreeMap<u32, Value> = BTreeMap::new();
     for (zone, path) in files(directory, "TerritoryData_")? {
         let Ok(hunting_zone_id) = u16::try_from(zone) else {
             continue;
@@ -258,10 +439,33 @@ fn import_territories(
         {
             let Some(id) = u32::try_from(integer(territory, "id"))
                 .ok()
-                .filter(|id| wanted.contains(id))
+                .filter(|id| wanted.contains(id) || fenced.contains(id))
             else {
                 continue;
             };
+            if fenced.contains(&id) {
+                let points: Vec<[f32; 3]> = children(territory, "Fence")
+                    .filter_map(|fence| read_position(&mut fence.attribute("pos")?.split(',')))
+                    .collect();
+                if points.len() >= 3 {
+                    let low = points.iter().map(|p| p[2]).fold(f32::INFINITY, f32::min);
+                    let high = points
+                        .iter()
+                        .map(|p| p[2])
+                        .fold(f32::NEG_INFINITY, f32::max);
+                    fences.insert(
+                        id,
+                        json!({
+                            "fence": points.iter().map(|p| [p[0], p[1]]).collect::<Vec<_>>(),
+                            "minZ": low - number(territory.attribute("subtractMinZ")).unwrap_or(0.0),
+                            "maxZ": high + number(territory.attribute("addMaxZ")).unwrap_or(0.0),
+                        }),
+                    );
+                }
+            }
+            if !wanted.contains(&id) {
+                continue;
+            }
             let rows = found.entry(id).or_default();
             for row in children(territory, "Npc") {
                 let Ok(template_id) = u32::try_from(integer(row, "npcTemplateId")) else {
@@ -294,9 +498,24 @@ fn import_territories(
             }
         }
     }
+    let with_fence: BTreeSet<u32> = fences.keys().copied().collect();
+    for id in &with_fence {
+        found.entry(*id).or_default();
+    }
     Ok(found
         .into_iter()
-        .filter(|(_, npcs)| !npcs.is_empty())
-        .map(|(id, npcs)| json!({"id": id, "npcs": npcs}))
+        .filter(|(id, npcs)| !npcs.is_empty() || with_fence.contains(id))
+        .map(|(id, npcs)| {
+            let mut row = json!({"id": id});
+            if !npcs.is_empty() {
+                row["npcs"] = Value::Array(npcs);
+            }
+            if let Some(Value::Object(fence)) = fences.remove(&id) {
+                for (key, value) in fence {
+                    row[key] = value;
+                }
+            }
+            row
+        })
         .collect())
 }

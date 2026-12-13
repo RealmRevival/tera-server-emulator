@@ -20,9 +20,11 @@ use std::{
     time::{Duration, Instant},
 };
 
+mod aggro;
 mod combat;
 mod combat_ai;
 mod debug;
+mod event_triggers;
 mod events;
 mod fights;
 mod loot;
@@ -32,6 +34,7 @@ mod perception;
 mod presentation;
 mod spawn;
 
+pub use aggro::AggroSource;
 use combat::ActiveNpcAttack;
 #[cfg(test)]
 use combat::NpcImpact;
@@ -59,13 +62,21 @@ pub(crate) enum NpcStatus {
 }
 
 impl NpcStatus {
-    pub(crate) fn encode(self, game_id: u64, hp_level: i32, target: u64) -> io::Result<Vec<u8>> {
+    pub(crate) fn encode_with_enrage(
+        self,
+        game_id: u64,
+        hp_level: i32,
+        target: u64,
+        enraged: bool,
+        remaining_enrage_ms: i32,
+    ) -> io::Result<Vec<u8>> {
         S_NPC_STATUS {
             GameId: game_id,
+            Enraged: enraged,
+            RemainingEnrageTime: remaining_enrage_ms.max(0),
             HpLevel: hp_level,
             Target: target,
             Status: self as i32,
-            ..Default::default()
         }
         .encode()
     }
@@ -172,8 +183,28 @@ pub struct SpawnedNpc {
     pub respawn_at: Option<Instant>,
     encounter: Option<(EncounterSpawn, tokio::time::Instant)>,
     work_origin: Option<(i32, [f32; 3])>,
-    /// Abnormalities a scripted event put on the NPC, with their end.
+    /// Abnormalities a scripted event or skill put on the NPC, with their end.
     abnormalities: Vec<(u32, Instant)>,
+    /// Next periodic HP tick per `(abnormality_id, tick_index)`.
+    abnormality_ticks: HashMap<(u32, usize), Instant>,
+    /// Resolved `StatLink` stat effects per abnormality ID (scaled from caster's live stats).
+    abnormality_overrides: HashMap<u32, Vec<tera_datacenter::StatEffect>>,
+    /// Per-attacker weak-point / runemark stacks (0..=7, Valkyrie `S_WEAK_POINT`).
+    weak_points: HashMap<i32, u32>,
+    /// A `turnAi` step turned the NPC's AI off: it neither notices nor attacks anyone.
+    ai_off: bool,
+    /// Hate list: aggro per player; the highest entry is `aggro_target` (see `aggro`).
+    threat: HashMap<i32, f64>,
+    /// Spread list: aggro shared with clan members each second (see `aggro`).
+    spread: HashMap<i32, f64>,
+    /// When non-target hate entries next decay.
+    aggro_decay_at: Option<Instant>,
+    /// A player a `TopAggro` skill forces to the top of the hate list, until the instant.
+    forced_top: Option<(i32, Instant)>,
+    /// Anger gauge filled by damage taken outside anger mode.
+    anger: i64,
+    /// When the current anger mode ends.
+    enraged_until: Option<Instant>,
     /// Event territory whose `spawn` step created the NPC; it does not respawn.
     event_territory: Option<u32>,
     /// Health-threshold events this life of the NPC already started.
@@ -224,14 +255,38 @@ impl SpawnedNpc {
             return;
         }
         self.state = status;
-        if let Ok(frame) = status.encode(self.game_id, i32::from(self.hp_level()), target) {
+        let now = Instant::now();
+        let (enraged, remaining_ms) = self.enrage_status(now);
+        if let Ok(frame) = status.encode_with_enrage(
+            self.game_id,
+            i32::from(self.hp_level()),
+            target,
+            enraged,
+            remaining_ms,
+        ) {
             self.broadcast(online, &frame);
+        }
+    }
+
+    pub(super) fn is_enraged(&self, now: Instant) -> bool {
+        self.enraged_until.is_some_and(|until| until > now)
+    }
+
+    pub(super) fn enrage_status(&self, now: Instant) -> (bool, i32) {
+        match self.enraged_until {
+            Some(until) if until > now => (
+                true,
+                i32::try_from(until.duration_since(now).as_millis()).unwrap_or(i32::MAX),
+            ),
+            _ => (false, 0),
         }
     }
 
     /// Leaves combat once nothing is left to fight: back home through the return state, or
     /// straight to peace when already there.
     fn leave_combat(&mut self, online: &Online) {
+        self.clear_aggro();
+        self.end_anger();
         if dist_sq_3d(self.xyz, self.spawn_xyz) > 4.0 {
             self.returning = true;
             self.set_state(online, NpcStatus::Return, 0);
@@ -280,6 +335,8 @@ pub struct DamageResult {
     pub killed: bool,
     pub newly_aggroed: bool,
     pub aggro_target_game_id: u64,
+    pub enraged: bool,
+    pub remaining_enrage_ms: i32,
     pub cancelled_attack: Option<CancelledNpcAttack>,
 }
 
@@ -360,6 +417,7 @@ impl NpcRegistry {
         );
         self.events
             .forget_spaces(|space| matches!(space, WorldSpace::Solo(_, owner) if owner == char_id));
+        self.events.triggers.forget_player(char_id);
     }
 }
 

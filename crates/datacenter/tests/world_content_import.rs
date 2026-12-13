@@ -176,7 +176,8 @@ fn imports_compatible_world_content_and_rejects_ambiguous_rules() {
             "added_quest_movies":0,"added_quest_teleports":0,"added_quest_item_uses":0,
             "skipped_npc_phases":1,"incompatible_work_templates":[9103],
             "remapped_work_windows":[9101],"unsupported_work_effects":[9104],
-            "dungeon_events":{"events":0,"tasks":0,"territories":0,"unsupported_tasks":{}}
+            "dungeon_events":{"events":0,"tasks":0,"territories":0,"unsupported_tasks":{},
+                "unsupported_triggers":{},"authored_quest_events":0}
         })
     );
     let output = fs::read(&output_path).unwrap();
@@ -657,8 +658,9 @@ fn scripted_boss_phase_imports_triggers_links_moves_and_zone_events() {
     let report: Value = serde_json::from_slice(&result.stdout).unwrap();
     assert_eq!(
         report["dungeon_events"],
-        serde_json::json!({"events": 2, "tasks": 5, "territories": 1,
-            "unsupported_tasks": {"changepatternlist": 1}})
+        serde_json::json!({"events": 3, "tasks": 6, "territories": 1,
+            "unsupported_tasks": {"changepatternlist": 1}, "unsupported_triggers": {},
+            "authored_quest_events": 0})
     );
     let world: Value = serde_json::from_slice(&fs::read(&output).unwrap()).unwrap();
     let boss = &world["npcCombatAi"][0];
@@ -668,8 +670,13 @@ fn scripted_boss_phase_imports_triggers_links_moves_and_zone_events() {
     );
     assert_eq!(
         boss["triggers"],
-        serde_json::json!([{"id": 4, "attack": 212, "probability": 1.0,
-            "cooldownMs": 3_600_000, "conditions": [{"healthBelow": 0.8}]}])
+        serde_json::json!([
+            {"id": 4, "attack": 212, "probability": 1.0,
+                "cooldownMs": 3_600_000, "conditions": [{"healthBelow": 0.8}]},
+            {"id": 3, "attack": 101, "probability": 0.8,
+                "cooldownMs": 0, "conditions": [{"targetInSector":
+                    {"direction": 190, "range": 120, "skillId": 1104, "maxRate": 1.0, "pick": 0}}]}
+        ])
     );
     let attacks = boss["attacks"].as_array().unwrap();
     let ids: Vec<_> = attacks
@@ -701,6 +708,9 @@ fn scripted_boss_phase_imports_triggers_links_moves_and_zone_events() {
                 "percent": 0.0}}, "repeat": true, "tasks": [
                 {"action": "wait", "waitMs": 3000},
                 {"action": {"killNpc": {"huntingZoneId": 88, "templateId": 5000}}}
+            ]},
+            {"zoneId": 9088, "trigger": {"questProgress": {"quest": 1, "task": 1}}, "tasks": [
+                {"action": {"flag": {"name": "mission", "value": 1}}}
             ]}
         ])
     );
@@ -714,6 +724,6 @@ fn scripted_boss_phase_imports_triggers_links_moves_and_zone_events() {
     let mut loaded = RuntimeCatalog::from_cache(&catalog).unwrap();
     loaded.load_world_content(&output).unwrap();
     let events = loaded.combat.dungeon_events();
-    assert_eq!(events.in_zone(9088).count(), 2);
+    assert_eq!(events.in_zone(9088).count(), 3);
     assert_eq!(events.territory(8800109).unwrap().npcs.len(), 1);
 }

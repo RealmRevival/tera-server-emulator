@@ -43,19 +43,13 @@ pub(super) fn boss_gauge_layers(directory: &Path) -> io::Result<Table> {
     })
 }
 
-/// NPC critical stats. The first row (zone 0, template 0) is the most common value; other rows
-/// list only templates that differ from it.
-pub(super) fn npc_critical(directory: &Path) -> io::Result<Table> {
-    let mut paths: Vec<PathBuf> = fs::read_dir(directory)?
-        .filter_map(|entry| entry.ok().map(|entry| entry.path()))
-        .filter(|path| {
-            path.file_name()
-                .and_then(|name| name.to_str())
-                .is_some_and(|name| name.starts_with("NpcData_") && name.ends_with(".xml"))
-        })
-        .collect();
-    paths.sort();
-    let mut stats = BTreeMap::new();
+/// Calls `visit` with the hunting zone and node of every `Template` in `NpcData_*.xml`, in file
+/// name order.
+fn for_each_npc_template(
+    directory: &Path,
+    mut visit: impl FnMut(i32, Node<'_, '_>) -> io::Result<()>,
+) -> io::Result<()> {
+    let paths = sheet_paths(directory, "NpcData_")?;
     for path in paths {
         let text = fs::read_to_string(&path)?;
         let document = parse(text.trim_start_matches('\u{feff}'))?;
@@ -67,50 +61,120 @@ pub(super) fn npc_critical(directory: &Path) -> io::Result<Table> {
             continue;
         };
         for template in root.children().filter(|node| node.has_tag_name("Template")) {
-            let Some(id) = template
-                .attribute("id")
-                .and_then(|id| id.trim().parse::<i32>().ok())
-            else {
-                continue;
-            };
-            let (Some(critical), Some(adjust)) = (
-                child(template, "Critical"),
-                child(template, "CriticalAdjust"),
-            ) else {
-                continue;
-            };
-            let row = vec![
-                number(critical, "str")?,
-                number(critical, "res")?,
-                number(critical, "powRate")?,
-                number(adjust, "front")?,
-                number(adjust, "right")?,
-                number(adjust, "back")?,
-            ];
-            stats.insert((zone, id), row);
+            visit(zone, template)?;
         }
     }
-    let mut counts: BTreeMap<&Vec<String>, usize> = BTreeMap::new();
-    for row in stats.values() {
-        *counts.entry(row).or_default() += 1;
+    Ok(())
+}
+
+fn template_id(template: Node<'_, '_>) -> Option<i32> {
+    template
+        .attribute("id")
+        .and_then(|id| id.trim().parse::<i32>().ok())
+}
+
+/// Rows of a per-template table: first a default row (zone 0, template 0) with the most common
+/// value, then only the templates that differ from it.
+fn with_default_row<V: Ord + Clone>(
+    values: &BTreeMap<(i32, i32), V>,
+    what: &str,
+    columns: impl Fn(&V) -> Vec<String>,
+) -> io::Result<Vec<Vec<String>>> {
+    let mut counts: BTreeMap<&V, usize> = BTreeMap::new();
+    for value in values.values() {
+        *counts.entry(value).or_default() += 1;
     }
     let default = counts
         .iter()
-        .max_by_key(|(row, count)| (**count, std::cmp::Reverse(*row)))
-        .map(|(row, _)| (*row).clone())
-        .ok_or_else(|| invalid("no NPC critical stats"))?;
-    let mut rows = vec![{
-        let mut row = vec!["0".to_owned(), "0".to_owned()];
-        row.extend(default.clone());
+        .max_by_key(|(value, count)| (**count, std::cmp::Reverse(*value)))
+        .map(|(value, _)| *value)
+        .ok_or_else(|| invalid(format!("no NPC {what}")))?;
+    let row = |zone: i32, id: i32, value: &V| {
+        let mut row = vec![zone.to_string(), id.to_string()];
+        row.extend(columns(value));
         row
-    }];
-    for ((zone, id), row) in &stats {
-        if *row != default {
-            let mut out = vec![zone.to_string(), id.to_string()];
-            out.extend(row.clone());
-            rows.push(out);
-        }
-    }
+    };
+    let mut rows = vec![row(0, 0, default)];
+    rows.extend(
+        values
+            .iter()
+            .filter(|(_, value)| *value != default)
+            .map(|(&(zone, id), value)| row(zone, id, value)),
+    );
+    Ok(rows)
+}
+
+/// NPC anger mode (`Anger@time`, `moveSpeedUpRate` and `clearAngerModeWhenDied`). GF keeps only
+/// `Anger@gaugeSize`, which the runtime catalog extracts. The historical server reads `time` as
+/// whole milliseconds. The first row (zone 0, template 0) is the most common value; other rows
+/// list only templates that differ from it.
+pub(super) fn npc_anger(directory: &Path) -> io::Result<Table> {
+    let mut anger = BTreeMap::new();
+    for_each_npc_template(directory, |zone, template| {
+        let (Some(id), Some(node)) = (template_id(template), child(template, "Anger")) else {
+            return Ok(());
+        };
+        let time = node
+            .attribute("time")
+            .and_then(|time| time.trim().parse::<f64>().ok())
+            .unwrap_or_default()
+            .trunc()
+            .clamp(0.0, f64::from(i32::MAX)) as i32;
+        let clear = node
+            .attribute("clearAngerModeWhenDied")
+            .is_some_and(|flag| flag.trim().eq_ignore_ascii_case("true"));
+        anger.insert(
+            (zone, id),
+            (time, number_or(node, "moveSpeedUpRate", 1.0)?, clear),
+        );
+        Ok(())
+    })?;
+    let rows = with_default_row(&anger, "anger", |(time, speed, clear)| {
+        vec![
+            time.to_string(),
+            speed.clone(),
+            u8::from(*clear).to_string(),
+        ]
+    })?;
+    Ok(Table {
+        path: "combat/npc_anger.tsv",
+        content: tsv(
+            &[
+                "hunting_zone_id",
+                "template_id",
+                "time_ms",
+                "move_speed_up_rate",
+                "clear_when_died",
+            ],
+            rows,
+        ),
+    })
+}
+
+/// NPC critical stats. The first row (zone 0, template 0) is the most common value; other rows
+/// list only templates that differ from it.
+pub(super) fn npc_critical(directory: &Path) -> io::Result<Table> {
+    let mut stats = BTreeMap::new();
+    for_each_npc_template(directory, |zone, template| {
+        let (Some(id), Some(critical), Some(adjust)) = (
+            template_id(template),
+            child(template, "Critical"),
+            child(template, "CriticalAdjust"),
+        ) else {
+            return Ok(());
+        };
+        let row = vec![
+            number(critical, "str")?,
+            number(critical, "res")?,
+            number(critical, "powRate")?,
+            number(adjust, "front")?,
+            number(adjust, "right")?,
+            number(adjust, "back")?,
+        ];
+        stats.insert((zone, id), row);
+        Ok(())
+    })?;
+    let rows = with_default_row(&stats, "critical stats", Clone::clone)?;
     Ok(Table {
         path: "combat/npc_critical.tsv",
         content: tsv(
@@ -134,94 +198,45 @@ pub(super) fn npc_critical(directory: &Path) -> io::Result<Table> {
 /// is the most common pair; other rows list only templates that differ from it.
 /// Collect kill XP in the same pass, retaining shape and level for compatibility checks.
 pub(super) fn npc_stats(directory: &Path) -> io::Result<[Table; 2]> {
-    let mut paths: Vec<PathBuf> = fs::read_dir(directory)?
-        .filter_map(|entry| entry.ok().map(|entry| entry.path()))
-        .filter(|path| {
-            path.file_name()
-                .and_then(|name| name.to_str())
-                .is_some_and(|name| name.starts_with("NpcData_") && name.ends_with(".xml"))
-        })
-        .collect();
-    paths.sort();
     let mut speeds = BTreeMap::new();
     let mut experience = BTreeMap::new();
-    for path in paths {
-        let text = fs::read_to_string(&path)?;
-        let document = parse(text.trim_start_matches('\u{feff}'))?;
-        let root = document.root_element();
-        let Some(zone) = root
-            .attribute("huntingZoneId")
-            .and_then(|z| z.trim().parse::<i32>().ok())
-        else {
-            continue;
+    for_each_npc_template(directory, |zone, template| {
+        let (Some(id), Some(stat)) = (template_id(template), child(template, "Stat")) else {
+            return Ok(());
         };
-        for template in root.children().filter(|node| node.has_tag_name("Template")) {
-            let Some(id) = template
-                .attribute("id")
-                .and_then(|id| id.trim().parse::<i32>().ok())
-            else {
-                continue;
-            };
-            let Some(stat) = child(template, "Stat") else {
-                continue;
-            };
-            let speed = |name: &str| {
-                stat.attribute(name)
-                    .map(str::trim)
-                    .filter(|text| !text.is_empty())
-                    .and_then(|text| text.parse::<f64>().ok())
-                    .unwrap_or_default()
-                    .round()
-                    .clamp(0.0, f64::from(i16::MAX)) as i16
-            };
-            if template.attribute("villager") != Some("true")
-                && let Some(shape) = template
-                    .attribute("shapeId")
-                    .and_then(|v| v.parse::<u32>().ok())
-                    .filter(|v| *v > 0)
-                && let Some(level) = stat
-                    .attribute("level")
-                    .and_then(|v| v.parse::<i32>().ok())
-                    .filter(|v| *v > 0)
-                && let Some(exp) = stat
-                    .attribute("exp")
-                    .and_then(|v| v.trim().parse::<f64>().ok())
-                    .filter(|v| v.is_finite() && *v >= 0.0)
-                && u16::try_from(zone).is_ok()
-                && id > 0
-            {
-                experience.insert((zone, id, shape, level), exp.round() as i64);
-            }
-            let walk = speed("walkSpeed");
-            let run = speed("runSpeed");
-            speeds.insert((zone, id), (walk, run));
+        let speed = |name: &str| {
+            stat.attribute(name)
+                .map(str::trim)
+                .filter(|text| !text.is_empty())
+                .and_then(|text| text.parse::<f64>().ok())
+                .unwrap_or_default()
+                .round()
+                .clamp(0.0, f64::from(i16::MAX)) as i16
+        };
+        if template.attribute("villager") != Some("true")
+            && let Some(shape) = template
+                .attribute("shapeId")
+                .and_then(|v| v.parse::<u32>().ok())
+                .filter(|v| *v > 0)
+            && let Some(level) = stat
+                .attribute("level")
+                .and_then(|v| v.parse::<i32>().ok())
+                .filter(|v| *v > 0)
+            && let Some(exp) = stat
+                .attribute("exp")
+                .and_then(|v| v.trim().parse::<f64>().ok())
+                .filter(|v| v.is_finite() && *v >= 0.0)
+            && u16::try_from(zone).is_ok()
+            && id > 0
+        {
+            experience.insert((zone, id, shape, level), exp.round() as i64);
         }
-    }
-    let mut counts: BTreeMap<(i16, i16), usize> = BTreeMap::new();
-    for &pair in speeds.values() {
-        *counts.entry(pair).or_default() += 1;
-    }
-    let default = counts
-        .iter()
-        .max_by_key(|(pair, count)| (**count, std::cmp::Reverse(*pair)))
-        .map(|(pair, _)| *pair)
-        .ok_or_else(|| invalid("no NPC speeds"))?;
-    let mut rows = vec![vec![
-        "0".to_owned(),
-        "0".to_owned(),
-        default.0.to_string(),
-        default.1.to_string(),
-    ]];
-    for ((zone, id), (walk, run)) in speeds {
-        if (walk, run) != default {
-            rows.push(vec![
-                zone.to_string(),
-                id.to_string(),
-                walk.to_string(),
-                run.to_string(),
-            ]);
-        }
-    }
+        speeds.insert((zone, id), (speed("walkSpeed"), speed("runSpeed")));
+        Ok(())
+    })?;
+    let rows = with_default_row(&speeds, "speeds", |(walk, run)| {
+        vec![walk.to_string(), run.to_string()]
+    })?;
     Ok([
         Table {
             path: "combat/npc_speeds.tsv",
@@ -283,59 +298,31 @@ pub(super) fn npc_air_reactions(directory: &Path) -> io::Result<Table> {
         }
     }
 
-    let mut paths: Vec<_> = fs::read_dir(directory)?
-        .filter_map(|entry| entry.ok().map(|entry| entry.path()))
-        .filter(|file| {
-            file.file_name()
-                .and_then(|name| name.to_str())
-                .is_some_and(|name| name.starts_with("NpcData_") && name.ends_with(".xml"))
-        })
-        .collect();
-    paths.sort();
-
     let mut entries = BTreeMap::<(u16, u32), u32>::new();
-    for file in paths {
-        let text = fs::read_to_string(&file)?;
-        let text = text.trim_start_matches('\u{feff}');
-        let doc = parse(text)?;
-        let root = doc.root_element();
-        let Some(hz) = root
-            .attribute("huntingZoneId")
-            .and_then(|v| v.trim().parse::<u16>().ok())
-        else {
-            continue;
-        };
-        for tpl in root.children().filter(|node| node.has_tag_name("Template")) {
-            if tpl
-                .attribute("villager")
+    for_each_npc_template(directory, |zone, tpl| {
+        let flag = |name: &str| {
+            tpl.attribute(name)
                 .is_some_and(|v| v.trim().eq_ignore_ascii_case("true"))
-                || tpl
-                    .attribute("isBoss")
-                    .is_some_and(|v| v.trim().eq_ignore_ascii_case("true"))
-            {
-                continue;
-            }
-            let size = tpl.attribute("size").map(str::trim).unwrap_or("");
-            if !size.eq_ignore_ascii_case("small") && !size.eq_ignore_ascii_case("medium") {
-                continue;
-            }
-            let Some(tid) = tpl
-                .attribute("id")
-                .and_then(|v| v.trim().parse::<u32>().ok())
-            else {
-                continue;
-            };
-            let Some(basic_id) = tpl
-                .attribute("basicActionId")
-                .and_then(|v| v.trim().parse::<u32>().ok())
-            else {
-                continue;
-            };
-            if let Some(&reaction_id) = motion_one.get(&basic_id) {
-                entries.insert((hz, tid), reaction_id);
-            }
+        };
+        let size = tpl.attribute("size").map(str::trim).unwrap_or("");
+        if flag("villager")
+            || flag("isBoss")
+            || !size.eq_ignore_ascii_case("small") && !size.eq_ignore_ascii_case("medium")
+        {
+            return Ok(());
         }
-    }
+        let parse = |name: &str| {
+            tpl.attribute(name)
+                .and_then(|v| v.trim().parse::<u32>().ok())
+        };
+        if let (Ok(hz), Some(tid), Some(basic_id)) =
+            (u16::try_from(zone), parse("id"), parse("basicActionId"))
+            && let Some(&reaction_id) = motion_one.get(&basic_id)
+        {
+            entries.insert((hz, tid), reaction_id);
+        }
+        Ok(())
+    })?;
 
     let rows = entries.into_iter().map(|((hz, tid), reaction_id)| {
         vec![hz.to_string(), tid.to_string(), reaction_id.to_string()]

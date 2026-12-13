@@ -98,6 +98,11 @@ pub(crate) fn load_npcs_tsv(path: &Path) -> io::Result<HashMap<QuestNpc, NpcTemp
                     .map(|text| serde_json::from_str(text))
                     .transpose()?
                     .unwrap_or_default(),
+                anger_gauge: parts
+                    .get(21)
+                    .and_then(|s| s.parse::<i64>().ok())
+                    .unwrap_or(0)
+                    .max(0),
             },
         );
     }
@@ -162,7 +167,10 @@ struct AmbientNpcSpawn {
     z: f32,
 }
 
-pub(crate) fn load_ambient_npcs(path: &Path, spawns: &mut HashMap<i32, Vec<NpcSpawn>>) -> io::Result<()> {
+pub(crate) fn load_ambient_npcs(
+    path: &Path,
+    spawns: &mut HashMap<i32, Vec<NpcSpawn>>,
+) -> io::Result<()> {
     let entries = read_json::<Vec<AmbientNpcEntry>>(path)?;
     for entry in entries {
         let zone_id = entry.spawn.continent_id;

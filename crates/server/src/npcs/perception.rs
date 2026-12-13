@@ -47,6 +47,7 @@ impl SpawnedNpc {
         // Alert & aggressive perception when idle.
         let _perception = tera_profile::scope!("npc.tick.npcs.perception");
         if self.aggro_target.is_none()
+            && !self.ai_off
             && !self.returning
             && self.engage_after.is_none_or(|at| now >= at)
             && !debug_passive(self.template.key)
@@ -85,7 +86,7 @@ impl SpawnedNpc {
                 {
                     let heading = heading_toward(self.xyz, [spot.x, spot.y, spot.z]);
                     self.alert_target = None;
-                    self.aggro_target = Some(spot.id);
+                    self.add_aggro(spot.id, tera_assets::constant("aggro_first_by_view"));
                     if alert_radius > 0.0 {
                         self.turn(online, heading);
                     }

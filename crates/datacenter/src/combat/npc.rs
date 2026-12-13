@@ -92,6 +92,41 @@ pub struct NpcBehaviorRule {
     pub balloon: Option<NpcBalloonRule>,
     #[serde(skip)]
     pub combat_ai: Option<crate::NpcCombatAi>,
+    /// Historical aggro weights and sharing (`NpcData/Aggro`, placement overrides).
+    #[serde(skip)]
+    pub aggro: Option<NpcAggroRule>,
+}
+
+/// How an NPC weighs the aggro it receives and shares it with nearby NPCs (`NpcData/Aggro`;
+/// view and sharing distances from the NPC's placements when they agree).
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct NpcAggroRule {
+    /// Sight used by the sight weight and `aggroReceiveOnlyInSight`.
+    pub view_radius: f32,
+    pub view_angle: f32,
+    /// Multiplier for an attacker inside the NPC's sight (`sightRangeAggroWeight`).
+    pub sight_weight: f32,
+    /// Multiplier for an attacker using one of `hate_skill_categories` (`hateSkillAggroWeight`).
+    pub hate_skill_weight: f32,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub hate_skill_categories: Vec<i32>,
+    /// Multiplier while the NPC is in a big reaction (`bigReactionAggroWeight`).
+    pub big_reaction_weight: f32,
+    /// Share of gained aggro kept for spreading once the attacker is already on the spread
+    /// list (`aggroSendStackRate`), and on the first attack (`...WhenFirstAttacked`).
+    pub send_stack_rate: f32,
+    pub send_stack_rate_first: f32,
+    /// Multiplier on aggro received from other NPCs (`aggroReceiveRate`).
+    pub receive_rate: f32,
+    /// Receive shared aggro only for attackers in sight (`aggroReceiveOnlyInSight`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub receive_only_in_sight: bool,
+    /// NPCs with the same clan name (an empty name included) share aggro.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub clan_name: String,
+    /// Range of sharing with clan members (`aggroSendToClanDistance`).
+    pub clan_distance: f32,
 }
 
 /// Peace-state ambient speech balloon emitted periodically via `S_QUEST_BALLOON` (`@npc:<id>`).
@@ -169,6 +204,7 @@ impl Default for NpcBehaviorRule {
             random_move: None,
             balloon: None,
             combat_ai: None,
+            aggro: None,
         }
     }
 }
@@ -270,6 +306,8 @@ pub struct NpcTemplate {
     pub walk_speed: i16,
     pub run_speed: i16,
     pub hit_cylinders: Vec<HitCylinder>,
+    /// GF `Anger@gaugeSize`: accumulated anger that starts anger mode (0 never enrages).
+    pub anger_gauge: i64,
 }
 
 #[derive(Clone, Copy, Deserialize, Serialize)]

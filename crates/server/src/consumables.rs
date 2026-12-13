@@ -210,7 +210,16 @@ async fn use_configured_item(
     // The linked common skill's `HpDiff`, `MpDiff` and abnormalities define the effect.
     let effect = effect.unwrap_or_default();
     let mut vitals = visit.vitals();
-    vitals.hp = (vitals.hp + i64::from(effect.hp_diff)).clamp(0, vitals.max_hp);
+    let hp_gain = if effect.hp_diff > 0 {
+        let heal_received = visit
+            .stat_sheet()
+            .get(crate::stat_sheet::Stat::HealReceived)
+            .max(0.0);
+        (f64::from(effect.hp_diff) * heal_received).round() as i64
+    } else {
+        i64::from(effect.hp_diff)
+    };
+    vitals.hp = (vitals.hp + hp_gain).clamp(0, vitals.max_hp);
     let class = visit.character().Class;
     vitals.mp = (vitals.mp + effect.mp_for(class)).clamp(0, vitals.max_mp);
     let (hp, mp) = (vitals.hp, vitals.mp);

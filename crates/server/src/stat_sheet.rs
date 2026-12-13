@@ -45,9 +45,39 @@ pub enum Stat {
     PeaceSpeed,
     /// Run speed added in combat (type 25, e.g. Skirmish Running).
     CombatSpeed,
+    /// Critical power multiplier (type 19).
+    CritPower,
+    /// Threat/aggro generation multiplier (type 20); `1` by default.
+    Threat,
+    /// Flat MP recovered per heartbeat tick (passivity 21).
+    MpRegen,
+    /// Flat heal power bonus (passivity 168).
+    HealPower,
+    /// Multiplier of healing received (abnormality 105); `1` by default.
+    HealReceived,
+    /// Physical amplification (type 1001).
+    PhysicalAttack,
+    /// Magical amplification (type 1002).
+    MagicalAttack,
+    /// Physical resistance (type 1003).
+    PhysicalDefence,
+    /// Magical resistance (type 1004).
+    MagicalDefence,
+    /// Physical critical power multiplier (type 1005).
+    PhysicalCritPower,
+    /// Magical critical power multiplier (type 1006).
+    MagicalCritPower,
+    /// Physical resistance piercing (type 1007).
+    PhysicalPiercing,
+    /// Magical resistance piercing (type 1008).
+    MagicalPiercing,
+    /// Flat physical resistance reduction (type 1009).
+    PhysicalIgnoreDefence,
+    /// Flat magical resistance reduction (type 1010).
+    MagicalIgnoreDefence,
 }
 
-const STATS: usize = 15;
+const STATS: usize = 30;
 
 /// The historical floor of the skill movement multiplier.
 pub const MIN_SKILL_MOVE_RATE: f64 = 0.0001;
@@ -55,6 +85,12 @@ pub const MIN_SKILL_MOVE_RATE: f64 = 0.0001;
 impl Stat {
     /// The stat an effect `type` changes.
     pub fn from_effect(kind: u16) -> Option<Self> {
+        if kind == 168 {
+            return Some(Self::HealPower);
+        }
+        if kind == 21 {
+            return Some(Self::MpRegen);
+        }
         Some(match Effect::from_id(i32::from(kind))? {
             Effect::MaxHp => Self::MaxHp,
             Effect::MaxMp => Self::MaxMp,
@@ -64,13 +100,26 @@ impl Stat {
             Effect::CritResist => Self::CritResist,
             Effect::ImpactFactor => Self::Impact,
             Effect::BalanceFactor => Self::Balance,
+            Effect::CritPower => Self::CritPower,
+            Effect::Threat => Self::Threat,
             Effect::AttackSpeed | Effect::AttackSpeedCut => Self::AttackSpeed,
             Effect::SkillMoveRate => Self::SkillMoveRate,
             Effect::MoveSpeed => Self::RunSpeed,
             Effect::MoveSpeedPercent => Self::PeaceSpeed,
             Effect::CombatMoveSpeed => Self::CombatSpeed,
             Effect::DamageTaken => Self::DamageTaken,
+            Effect::HealReceived => Self::HealReceived,
             Effect::DamageDealtMultiplier => Self::DamageDealt,
+            Effect::PhysicalAttack => Self::PhysicalAttack,
+            Effect::MagicalAttack => Self::MagicalAttack,
+            Effect::PhysicalDefence => Self::PhysicalDefence,
+            Effect::MagicalDefence => Self::MagicalDefence,
+            Effect::PhysicalCritPower => Self::PhysicalCritPower,
+            Effect::MagicalCritPower => Self::MagicalCritPower,
+            Effect::PhysicalPiercing => Self::PhysicalPiercing,
+            Effect::MagicalPiercing => Self::MagicalPiercing,
+            Effect::PhysicalIgnoreDefence => Self::PhysicalIgnoreDefence,
+            Effect::MagicalIgnoreDefence => Self::MagicalIgnoreDefence,
             _ => return None,
         })
     }
@@ -103,6 +152,9 @@ pub fn player_base(
     );
     sheet.set(Stat::AttackSpeed, class_stats.attack_speed);
     sheet.set(Stat::RunSpeed, f64::from(class_base_speeds(class).1));
+    sheet.set(Stat::CritPower, class_stats.critical_power);
+    sheet.set(Stat::PhysicalCritPower, class_stats.physical_critical_power);
+    sheet.set(Stat::MagicalCritPower, class_stats.magical_critical_power);
     sheet
 }
 
@@ -139,6 +191,11 @@ impl Default for StatSheet {
         sheet.set(Stat::DamageTaken, 1.0);
         sheet.set(Stat::DamageDealt, 1.0);
         sheet.set(Stat::SkillMoveRate, 1.0);
+        sheet.set(Stat::HealReceived, 1.0);
+        sheet.set(Stat::Threat, 1.0);
+        sheet.set(Stat::CritPower, 2.0);
+        sheet.set(Stat::PhysicalCritPower, 1.0);
+        sheet.set(Stat::MagicalCritPower, 1.0);
         sheet
     }
 }
@@ -155,6 +212,21 @@ impl StatSheet {
 
     pub fn set(&mut self, stat: Stat, value: f64) {
         self.0[stat.index()] = value;
+    }
+
+    /// Resolves a `StatLink` effect against `self` (the caster's live stat sheet), clamping
+    /// to `[min, max]` when `min < max`. Effects without a `StatLink` are returned unchanged.
+    pub fn resolve_effect(&self, mut effect: StatEffect) -> StatEffect {
+        if let Some(link) = effect.stat_link.take()
+            && let Some(source) = Stat::from_effect(link.source_type)
+        {
+            let mut value = f64::from(effect.value) + self.get(source) * f64::from(link.ratio);
+            if link.min < link.max {
+                value = value.clamp(f64::from(link.min), f64::from(link.max));
+            }
+            effect.value = value as f32;
+        }
+        effect
     }
 
     /// `stat` rounded to the integer the client shows.
@@ -244,6 +316,7 @@ mod tests {
             kind,
             method,
             value,
+            stat_link: None,
         }
     }
 
@@ -305,6 +378,7 @@ mod tests {
             kind: 27,
             method: 2,
             value: 50.0,
+            stat_link: None,
         }];
         stats.apply_passives(&passives);
         let slow = effect(5, 4, 0.5);
@@ -334,9 +408,56 @@ mod tests {
         let contagion = effect(104, 3, 1.2);
         stats.apply([(&contagion, 2)]);
         assert!((stats.get(Stat::DamageTaken) - 1.400002).abs() < 1e-6);
-        let unknown = effect(19, 2, 5.0);
+        let unknown = effect(30, 2, 5.0);
         let before = stats;
         stats.apply([(&unknown, 1)]);
         assert_eq!(stats, before);
+    }
+
+    #[test]
+    fn crit_heal_and_physical_magical_stats_flow_through_sheet() {
+        let mut stats = player_base(0, 1, &Default::default());
+        let passives = [
+            effect(19, 2, 0.06),
+            effect(168, 2, 72.0),
+            effect(1001, 2, 1500.0),
+            effect(1005, 2, 0.04),
+            effect(1007, 2, 4000.0),
+            effect(1009, 2, 2000.0),
+        ];
+        stats.apply_passives(&passives);
+        let heal_buff = effect(105, 3, 1.1);
+        stats.apply([(&heal_buff, 1)]);
+        let base_phys_crit = tera_assets::class_stats(0).physical_critical_power;
+        assert!((stats.get(Stat::CritPower) - 2.06).abs() < 1e-5);
+        assert!((stats.get(Stat::HealPower) - 72.0).abs() < 1e-5);
+        assert!((stats.get(Stat::HealReceived) - 1.1).abs() < 1e-4);
+        assert!((stats.get(Stat::PhysicalAttack) - 1500.0).abs() < 1e-5);
+        assert!((stats.get(Stat::PhysicalCritPower) - (base_phys_crit + 0.04)).abs() < 1e-5);
+        assert!((stats.get(Stat::PhysicalPiercing) - 4000.0).abs() < 1e-5);
+        assert!((stats.get(Stat::PhysicalIgnoreDefence) - 2000.0).abs() < 1e-5);
+    }
+
+    #[test]
+    fn stat_link_scales_debuff_from_caster_stat_and_clamps() {
+        let mut caster = StatSheet::default();
+        caster.set(Stat::PhysicalDefence, 50_000.0);
+        let debilitate = StatEffect {
+            kind: 1004,
+            method: 2,
+            value: 0.0,
+            stat_link: Some(tera_datacenter::StatLink {
+                source_type: 1003,
+                ratio: -0.2,
+                min: -1_000_000.0,
+                max: 0.0,
+            }),
+        };
+        let resolved = caster.resolve_effect(debilitate);
+        assert!((resolved.value - (-10_000.0)).abs() < 1e-3);
+        let mut target = StatSheet::default();
+        target.set(Stat::MagicalDefence, 30_000.0);
+        target.apply([(&resolved, 1)]);
+        assert!((target.get(Stat::MagicalDefence) - 20_000.0).abs() < 1e-3);
     }
 }

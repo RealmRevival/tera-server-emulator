@@ -257,6 +257,7 @@ mod tests {
                 condition_value: 0.0,
                 mob_size: None,
                 skill_category: None,
+                prob: 1.0,
             },
         );
 
@@ -302,6 +303,7 @@ mod tests {
                 condition_value: 0.0,
                 mob_size: None,
                 skill_category: Some(754),
+                prob: 1.0,
             },
         );
         catalog.passivities.insert(
@@ -315,6 +317,7 @@ mod tests {
                 condition_value: 0.0,
                 mob_size: None,
                 skill_category: Some(755),
+                prob: 1.0,
             },
         );
         let passives = [94002, 94009];

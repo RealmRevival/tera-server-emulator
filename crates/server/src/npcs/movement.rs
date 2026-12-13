@@ -35,10 +35,11 @@ impl SpawnedNpc {
     }
 
     pub(super) fn run_speed(&self) -> i16 {
-        match self.template.run_speed {
+        let base = match self.template.run_speed {
             1.. => self.template.run_speed,
             _ => NPC_RUN_SPEED,
-        }
+        };
+        self.angry_run_speed(base, Instant::now())
     }
 
     /// Sends a move from `from` toward `dest`. The destination is where the current movement
