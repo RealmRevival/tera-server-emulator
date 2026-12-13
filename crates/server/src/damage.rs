@@ -578,21 +578,25 @@ mod tests {
                 kind: 1001,
                 method: 2,
                 value: 20_000.0,
+                stat_link: None,
             },
             tera_datacenter::StatEffect {
                 kind: 1007,
                 method: 2,
                 value: 10_000.0,
+                stat_link: None,
             },
             tera_datacenter::StatEffect {
                 kind: 1009,
                 method: 2,
                 value: 5_000.0,
+                stat_link: None,
             },
             tera_datacenter::StatEffect {
                 kind: 19,
                 method: 2,
                 value: 0.5,
+                stat_link: None,
             },
         ];
         sheet.apply(effects.iter().map(|e| (e, 1)));

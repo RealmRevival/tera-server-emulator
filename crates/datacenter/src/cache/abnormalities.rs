@@ -71,6 +71,18 @@ impl HpChange {
     }
 }
 
+/// Dynamic stat scaling from the caster's stat (`AbnormalityEffect/StatLink`, GF 110+).
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq)]
+#[serde(rename_all = "PascalCase")]
+pub struct StatLink {
+    pub source_type: u16,
+    pub ratio: f32,
+    #[serde(default)]
+    pub min: f32,
+    #[serde(default)]
+    pub max: f32,
+}
+
 /// One authored stat change (`AbnormalityEffect` or passivity `type`, `method`, `value`).
 ///
 /// Methods, in the order the historical server applies them: `1` sets the stat, `2` adds to
@@ -83,6 +95,8 @@ pub struct StatEffect {
     pub kind: u16,
     pub method: u8,
     pub value: f32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stat_link: Option<StatLink>,
 }
 
 /// Resource a periodic abnormality effect changes (`AbnormalityEffect` types 51, 52 and 53).

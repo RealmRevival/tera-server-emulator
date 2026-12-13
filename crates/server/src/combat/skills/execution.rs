@@ -158,7 +158,13 @@ pub(in crate::combat) async fn play_skill(
         // A block lasts until it is released or its stamina runs out; the hour is only a cap.
         HELD_BLOCK_LIMIT_MS
     } else if cast.held_input {
-        HELD_SKILL_LIMIT_MS
+        skill_info
+            .as_ref()
+            .map(|s| s.max_charge_ms)
+            .filter(|&ms| ms > 0)
+            .map_or(HELD_SKILL_LIMIT_MS, |ms| {
+                scaled(ms as i32).clamp(500, 30_000) as u64
+            })
     } else {
         stage_delay_ms(&stage_durations, 0, invincible_ms)
     };

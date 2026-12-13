@@ -295,9 +295,13 @@ pub(super) async fn resolve_skill_hits(
         frames.push(show_hp_pkt);
         if outcome.applied_damage > 0 && !outcome.killed {
             for &id in &debuffs {
-                let begin =
-                    npcs.lock()
-                        .apply_skill_abnormality(space, outcome.npc_id, id, visit.game_id());
+                let begin = npcs.lock().apply_skill_abnormality(
+                    space,
+                    outcome.npc_id,
+                    id,
+                    visit.game_id(),
+                    Some(&sheet),
+                );
                 if let Some(frame) = begin {
                     visit.broadcast_npc_viewers(outcome.npc_id, &frame);
                     frames.push(frame);
@@ -315,6 +319,7 @@ pub(super) async fn resolve_skill_hits(
                             outcome.npc_id,
                             abn_id,
                             visit.game_id(),
+                            Some(&sheet),
                         )
                     {
                         visit.broadcast_npc_viewers(outcome.npc_id, &frame);

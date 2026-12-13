@@ -214,6 +214,21 @@ impl StatSheet {
         self.0[stat.index()] = value;
     }
 
+    /// Resolves a `StatLink` effect against `self` (the caster's live stat sheet), clamping
+    /// to `[min, max]` when `min < max`. Effects without a `StatLink` are returned unchanged.
+    pub fn resolve_effect(&self, mut effect: StatEffect) -> StatEffect {
+        if let Some(link) = effect.stat_link.take()
+            && let Some(source) = Stat::from_effect(link.source_type)
+        {
+            let mut value = f64::from(effect.value) + self.get(source) * f64::from(link.ratio);
+            if link.min < link.max {
+                value = value.clamp(f64::from(link.min), f64::from(link.max));
+            }
+            effect.value = value as f32;
+        }
+        effect
+    }
+
     /// `stat` rounded to the integer the client shows.
     pub fn whole(&self, stat: Stat) -> i64 {
         self.get(stat).round() as i64
@@ -301,6 +316,7 @@ mod tests {
             kind,
             method,
             value,
+            stat_link: None,
         }
     }
 
@@ -362,6 +378,7 @@ mod tests {
             kind: 27,
             method: 2,
             value: 50.0,
+            stat_link: None,
         }];
         stats.apply_passives(&passives);
         let slow = effect(5, 4, 0.5);
@@ -419,5 +436,28 @@ mod tests {
         assert!((stats.get(Stat::PhysicalCritPower) - (base_phys_crit + 0.04)).abs() < 1e-5);
         assert!((stats.get(Stat::PhysicalPiercing) - 4000.0).abs() < 1e-5);
         assert!((stats.get(Stat::PhysicalIgnoreDefence) - 2000.0).abs() < 1e-5);
+    }
+
+    #[test]
+    fn stat_link_scales_debuff_from_caster_stat_and_clamps() {
+        let mut caster = StatSheet::default();
+        caster.set(Stat::PhysicalDefence, 50_000.0);
+        let debilitate = StatEffect {
+            kind: 1004,
+            method: 2,
+            value: 0.0,
+            stat_link: Some(tera_datacenter::StatLink {
+                source_type: 1003,
+                ratio: -0.2,
+                min: -1_000_000.0,
+                max: 0.0,
+            }),
+        };
+        let resolved = caster.resolve_effect(debilitate);
+        assert!((resolved.value - (-10_000.0)).abs() < 1e-3);
+        let mut target = StatSheet::default();
+        target.set(Stat::MagicalDefence, 30_000.0);
+        target.apply([(&resolved, 1)]);
+        assert!((target.get(Stat::MagicalDefence) - 20_000.0).abs() < 1e-3);
     }
 }

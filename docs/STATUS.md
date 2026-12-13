@@ -2,7 +2,7 @@
 
 ## Combat AI, dungeon events and GF 115.02 parity (2026-12-13)
 
-Combat AI now imports and executes authored `AngerMode` behaviors (`angerBehaviorId` / `angerBehaviorType`) while an NPC is enraged, `social` works (`S_SOCIAL`), and target-angle (`GetTargetDir`, `PcTargetByDirectionEx`), skill-range (`IsInSkillAttackRange`) and target-class (`GetTargetClass`) expressions. Dungeon events now support `eliminate`, `timer`, `npcreset` and `initialize` triggers plus `timer` and `eventstate` tasks. Monsters entering combat against a player alert idle same-hunting-zone allies within 250 units (aggro cooperation). Unit and importer tests cover all new rules; desktop verification remains open.
+Catalog format 35 adds GF 110+ `<StatLink>` dynamic debuff scaling (resolving caster-scaled resistance cuts on NPCs and self-buffs) and authored `ChargingStageList` held-charge limits (`max_charge_ms`). Combat AI now imports and executes authored `AngerMode` behaviors (`angerBehaviorId` / `angerBehaviorType`) while an NPC is enraged, `social` works (`S_SOCIAL`), and target-angle (`GetTargetDir`, `PcTargetByDirectionEx`), skill-range (`IsInSkillAttackRange`) and target-class (`GetTargetClass`) expressions. Dungeon events now support `eliminate`, `timer`, `npcreset` and `initialize` triggers plus `timer` and `eventstate` tasks. Monsters entering combat against a player alert idle same-hunting-zone allies within 250 units (aggro cooperation). All GF `100.02` → `115.02` patch notes and differences are recorded in [GF 115.02 differences](GF_115_DIFFERENCES.md). Unit and importer tests cover all new rules; desktop verification remains open.
 
 ## Combat, abnormality and passivity parity (2026-12-13)
 

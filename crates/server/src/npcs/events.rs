@@ -92,16 +92,22 @@ impl SpawnedNpc {
         }
     }
 
-    /// Stats after the running abnormalities (only the multipliers apply to NPCs so far).
+    /// Stats after the running abnormalities (including resolved `StatLink` debuffs).
     pub(super) fn stat_sheet(&self, now: Instant, catalog: &RuntimeCatalog) -> StatSheet {
         let mut sheet = StatSheet::default();
-        sheet.apply(
-            self.abnormalities
-                .iter()
-                .filter(|&&(_, until)| until > now)
-                .flat_map(|&(id, _)| catalog.abnormality_stat_effects(id))
-                .map(|effect| (effect, 1)),
-        );
+        let resolved: Vec<tera_datacenter::StatEffect> = self
+            .abnormalities
+            .iter()
+            .filter(|&&(_, until)| until > now)
+            .flat_map(|&(id, _)| {
+                self.abnormality_overrides
+                    .get(&id)
+                    .map_or_else(|| catalog.abnormality_stat_effects(id), Vec::as_slice)
+                    .iter()
+                    .copied()
+            })
+            .collect();
+        sheet.apply(resolved.iter().map(|effect| (effect, 1)));
         sheet
     }
 
@@ -113,16 +119,26 @@ impl SpawnedNpc {
         source: u64,
         now: Instant,
         catalog: Option<&RuntimeCatalog>,
+        caster_stats: Option<&StatSheet>,
     ) -> Option<Vec<u8>> {
         let refreshed = self.abnormalities.iter().any(|&(known, _)| known == id);
         self.abnormalities.retain(|&(known, _)| known != id);
         self.abnormalities
             .push((id, now + Duration::from_millis(duration_ms)));
-        if !refreshed && let Some(catalog) = catalog {
-            for (index, tick) in catalog.abnormality_ticks(id).iter().enumerate() {
-                if tick.resource == tera_datacenter::TickResource::Hp {
-                    let due = now + Duration::from_millis(u64::from(tick.interval_ms));
-                    self.abnormality_ticks.insert((id, index), due);
+        if let Some(catalog) = catalog {
+            if let Some(caster) = caster_stats {
+                let raw = catalog.abnormality_stat_effects(id);
+                if raw.iter().any(|e| e.stat_link.is_some()) {
+                    self.abnormality_overrides
+                        .insert(id, raw.iter().map(|&e| caster.resolve_effect(e)).collect());
+                }
+            }
+            if !refreshed {
+                for (index, tick) in catalog.abnormality_ticks(id).iter().enumerate() {
+                    if tick.resource == tera_datacenter::TickResource::Hp {
+                        let due = now + Duration::from_millis(u64::from(tick.interval_ms));
+                        self.abnormality_ticks.insert((id, index), due);
+                    }
                 }
             }
         }
@@ -259,12 +275,13 @@ impl SpawnedNpc {
         for id in ended.into_iter().chain(linked) {
             self.abnormality_ticks
                 .retain(|&(tick_id, _), _| tick_id != id);
+            self.abnormality_overrides.remove(&id);
             self.send_abnormality_end(online, id);
         }
         for id in follow_ups {
             if let Some(duration) = catalog.abnormality_duration(id)
                 && let Some(frame) =
-                    self.begin_abnormality(id, duration, self.game_id, now, Some(catalog))
+                    self.begin_abnormality(id, duration, self.game_id, now, Some(catalog), None)
             {
                 self.broadcast(online, &frame);
             }
@@ -584,9 +601,14 @@ impl NpcRegistry {
                 continue;
             }
             let source = npc.game_id;
-            if let Some(frame) =
-                npc.begin_abnormality(abnormality.id, duration_ms, source, now, Some(catalog))
-            {
+            if let Some(frame) = npc.begin_abnormality(
+                abnormality.id,
+                duration_ms,
+                source,
+                now,
+                Some(catalog),
+                None,
+            ) {
                 npc.broadcast(online, &frame);
             }
         }
@@ -756,6 +778,7 @@ impl SpawnedNpc {
         self.combat_ai.reset();
         self.abnormalities.clear();
         self.abnormality_ticks.clear();
+        self.abnormality_overrides.clear();
         self.weak_points.clear();
         self.threat.clear();
         self.enrage_damage = 0;

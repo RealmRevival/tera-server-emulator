@@ -387,6 +387,36 @@ fn skill_abnormalities(
     Ok((out, targets))
 }
 
+/// Total authored charge duration from `<ChargingStageList>` (sum of `ChargeStage@duration`
+/// plus up to 4 overcharge `<Interval>` ticks), scaled by `timeRate`.
+fn charge_limit_ms(doc: &Document, skill: Element<'_>, rate: f32) -> io::Result<u32> {
+    let Some(list) = first_child(doc, Some(skill), "ChargingStageList")? else {
+        return Ok(0);
+    };
+    let mut total_ms = 0.0_f32;
+    for child in doc.children(list)? {
+        match doc.name(child)?.as_str() {
+            "ChargeStage" => {
+                let d = fields(doc, Some(child))?.float_or_text("duration");
+                if d.is_finite() && d > 0.0 {
+                    total_ms += d;
+                }
+            }
+            "Interval" => {
+                let t = fields(doc, Some(child))?.float_or_text("time");
+                if t.is_finite() && t > 0.0 {
+                    total_ms += t * 4.0;
+                }
+            }
+            _ => {}
+        }
+    }
+    if total_ms <= 0.0 {
+        return Ok(0);
+    }
+    Ok(round_ms(total_ms / rate).clamp(500, 30_000) as u32)
+}
+
 /// Stamina spent by a repeating `Targeting` (`interval > 0`, `until = -1`) with a `Cost@st`,
 /// as GF authors the Lancer and Warrior blocks. The times stay as authored: `timeRate`
 /// paces the animation, not the cost.
@@ -585,6 +615,7 @@ fn player(
         if value < 0.0 { 1.0 } else { value.min(20.0) }
     };
     let (self_abnormalities, target_abnormalities) = skill_abnormalities(doc, skill, attrs, rate)?;
+    let max_charge_ms = charge_limit_ms(doc, skill, rate)?;
     Ok(PlayerSkill {
         template_id,
         skill_id,
@@ -599,6 +630,7 @@ fn player(
         stamina_cost: Some(cost.integer("st", 0).max(0)).filter(|&cost| cost != 0),
         stamina_recovery_delay_ms: tera_assets::stamina_recovery_delay(template_id, skill_id),
         only_after_defence: property.text("afterDefenceSuccess") == "onlyAfter",
+        max_charge_ms,
         cooldown_ms: condition.integer("coolTime", 0).max(0),
         show_cooldown_ms: condition.integer("showCoolTime", 0).max(0),
         max_stacks: condition.integer("maxStack", 1).max(1),

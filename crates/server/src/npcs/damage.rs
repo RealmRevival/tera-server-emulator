@@ -137,6 +137,7 @@ impl NpcRegistry {
         npc_id: u64,
         id: u32,
         source: u64,
+        caster_stats: Option<&crate::stat_sheet::StatSheet>,
     ) -> Option<Vec<u8>> {
         let catalog = self.catalog.clone();
         let duration_ms = catalog
@@ -146,7 +147,14 @@ impl NpcRegistry {
         if npc.space != space || !npc.alive {
             return None;
         }
-        npc.begin_abnormality(id, duration_ms, source, Instant::now(), catalog.as_deref())
+        npc.begin_abnormality(
+            id,
+            duration_ms,
+            source,
+            Instant::now(),
+            catalog.as_deref(),
+            caster_stats,
+        )
     }
 
     pub fn is_airborne(&self, space: WorldSpace, npc_id: u64) -> bool {

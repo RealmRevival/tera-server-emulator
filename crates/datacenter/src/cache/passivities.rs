@@ -75,6 +75,7 @@ impl RuntimeCatalog {
             kind: kind as u16,
             method: effect.method as u8,
             value: effect.value,
+            stat_link: None,
         })
     }
 

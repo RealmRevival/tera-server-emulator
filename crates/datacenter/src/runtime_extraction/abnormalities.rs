@@ -132,12 +132,31 @@ pub(super) fn abnormalities(doc: &Document) -> io::Result<Vec<Abnormality>> {
                             chained.insert(target);
                         }
                     }
+                    let mut stat_link = None;
+                    for sub in doc.children(child)? {
+                        if doc.name(sub)? == "StatLink" {
+                            let link = fields(doc, Some(sub))?;
+                            let source_type = link.integer("type", 0);
+                            let ratio = link.float_or_text("ratio");
+                            if source_type > 0 && ratio.is_finite() && ratio != 0.0 {
+                                let min = attrs.float_or_text("min");
+                                let max = attrs.float_or_text("max");
+                                stat_link = Some(crate::StatLink {
+                                    source_type: source_type as u16,
+                                    ratio,
+                                    min: if min.is_finite() { min } else { 0.0 },
+                                    max: if max.is_finite() { max } else { 0.0 },
+                                });
+                            }
+                        }
+                    }
                     if value.is_finite() {
                         abnormality.accumulate(
                             kind,
                             attrs.integer("method", 0),
                             value,
                             attrs.integer("tickInterval", 0),
+                            stat_link,
                         );
                         if kind == Effect::StackTrigger.id()
                             && let Ok(target) = attrs.text("value").parse::<u32>()
@@ -215,7 +234,14 @@ fn is_zero_i64(value: &i64) -> bool {
 }
 
 impl Abnormality {
-    fn accumulate(&mut self, kind: i32, method: i32, value: f32, interval: i32) {
+    fn accumulate(
+        &mut self,
+        kind: i32,
+        method: i32,
+        value: f32,
+        interval: i32,
+        stat_link: Option<crate::StatLink>,
+    ) {
         // Creature stats (max HP and MP, power, endurance, critical factor and resist, impact,
         // balance, attack speed with 45 sharing 24's stat, damage taken and dealt) run through
         // the runtime stat engine.
@@ -258,6 +284,7 @@ impl Abnormality {
                 kind: kind as u16,
                 method: method as u8,
                 value,
+                stat_link,
             });
             return;
         }

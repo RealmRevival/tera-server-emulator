@@ -96,14 +96,16 @@ impl Visit {
     /// Stats after the running abnormalities, in the historical order.
     pub(crate) fn stat_sheet(&self) -> StatSheet {
         let now = tokio::time::Instant::now();
-        let mut sheet = self.base_stat_sheet();
-        sheet.apply(
-            self.abnormalities
-                .iter()
-                .filter(|(_, deadline)| **deadline > now)
-                .flat_map(|(&id, _)| self.catalog.abnormality_stat_effects(id))
-                .map(|effect| (effect, 1)),
-        );
+        let base = self.base_stat_sheet();
+        let mut sheet = base;
+        let resolved: Vec<tera_datacenter::StatEffect> = self
+            .abnormalities
+            .iter()
+            .filter(|(_, deadline)| **deadline > now)
+            .flat_map(|(&id, _)| self.catalog.abnormality_stat_effects(id))
+            .map(|&effect| base.resolve_effect(effect))
+            .collect();
+        sheet.apply(resolved.iter().map(|effect| (effect, 1)));
         sheet
     }
 

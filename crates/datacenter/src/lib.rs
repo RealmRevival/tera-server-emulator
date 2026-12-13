@@ -21,8 +21,8 @@ pub use cache::{
     AbnormalityStackTrigger, AbnormalityTick, Achievement, AchievementCondition, BranchOption,
     ConditionalPassive, EncounterSpawn, HpChange, JournalQuest, JournalTask, LearnableSkill,
     QuestNpc, QuestPosition, QuestReward, QuestRewardItem, QuestWorkObject, RuntimeCatalog,
-    ShopCatalogItem, StatEffect, TaskKind, TickResource, WorkNpcSpawn, WorkOutcome, current_ranks,
-    skill_rank_key,
+    ShopCatalogItem, StatEffect, StatLink, TaskKind, TickResource, WorkNpcSpawn, WorkOutcome,
+    current_ranks, skill_rank_key,
 };
 pub use combat::{
     CombatCatalog, ConfiguredNpcRule, ConfiguredSpawn, DamageType, LootRule, NpcAttackFallbacks,

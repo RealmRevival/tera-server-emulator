@@ -156,6 +156,7 @@ mod tests {
             kind,
             method: 2,
             value,
+            stat_link: None,
         };
         let mut defenses = IncomingStats {
             gear_defense: 160,
@@ -175,6 +176,7 @@ mod tests {
                 kind: 104,
                 method: 3,
                 value: 1.2,
+                stat_link: None,
             },
         ));
         assert_eq!(defenses.damage(1, 200), 164);

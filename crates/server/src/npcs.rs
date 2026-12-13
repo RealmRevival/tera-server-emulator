@@ -184,6 +184,8 @@ pub struct SpawnedNpc {
     abnormalities: Vec<(u32, Instant)>,
     /// Next periodic HP tick per `(abnormality_id, tick_index)`.
     abnormality_ticks: HashMap<(u32, usize), Instant>,
+    /// Resolved `StatLink` stat effects per abnormality ID (scaled from caster's live stats).
+    abnormality_overrides: HashMap<u32, Vec<tera_datacenter::StatEffect>>,
     /// Per-attacker weak-point / runemark stacks (0..=7, Valkyrie `S_WEAK_POINT`).
     weak_points: HashMap<i32, u32>,
     /// Per-player threat table driving `aggro_target` selection.

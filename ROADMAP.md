@@ -96,7 +96,7 @@ Everything below passes headless or encrypted loopback tests but has not been co
 
 - [ ] Player-vs-player combat. The server has no PvP damage path; when it does, apply blocks between players and the `ignoreDefence` flag GF authors on 14,993 player skills.
 - [ ] The monster answer to repeated blocks. The historical server forces an authored attack after a number of blocks, but only two TW `100.02` AI entries use it and GF ships no AI data; implement it only with GF evidence.
-- [ ] Authored limits for held charge and press skills, which still end after 8 s. Confirm the block arc (front half is an assumption) and the follow-up window.
+- [x] Authored limits for held charge and press skills from `ChargingStageList` (`max_charge_ms`, falling back to 8 s when unauthored); confirming the block arc and 2 s follow-up window on desktop stays open.
 - [x] Valkyrie runemarks (`S_WEAK_POINT`): runemark stacks on monsters and their detonation (desktop verification open).
 - [ ] Authoritative grounded and air reactions with validated position reports (NPC `reaction_skill_id` extracted; desktop verification open).
 - [x] NPC abnormality HP ticks, stamina ticks (type 53), player expiry HP changes (type 221) and physical/magical/crit/heal stat effects (`19`, `105`, `168`, `1001`–`1010`); remaining per-skill conditions stay open.
