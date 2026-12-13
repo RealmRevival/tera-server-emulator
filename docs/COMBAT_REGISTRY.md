@@ -9,7 +9,7 @@ Coverage weighted by how often the historical datasheets author each kind: a com
 | System | Kinds | Authored | Coverage |
 | :--- | ---: | ---: | :--- |
 | Abnormality effects | 20/213 | 7240/15151 effect rows | `█████████░░░░░░░░░░░` 47% |
-| Passivity effects | 5/154 | 3286/24263 passivities | `██░░░░░░░░░░░░░░░░░░` 13% |
+| Passivity effects | 13/154 | 10602/24263 passivities | `████████░░░░░░░░░░░░` 43% |
 | Quest tasks | 17/38 | 6633/6919 tasks | `███████████████████░` 95% |
 
 ## Abnormality effect types
@@ -57,28 +57,31 @@ Implemented: **20** / 213 total authored types (36 catalogued in `AbnormalityEff
 
 ## Passivity effect types
 
-Implemented: **5** / 154 total authored types (24 catalogued in `PassivityEffectType`).
+Implemented: **13** / 154 total authored types (27 catalogued in `PassivityEffectType`).
 
 | ID | Variant | Status |
 | ---: | :--- | :--- |
-| `1` | `MaxHp` | Missing |
-| `2` | `MaxMp` | Missing |
-| `3` | `Power` | Missing |
-| `4` | `Endurance` | Missing |
-| `6` | `CritFactor` | Missing |
+| `1` | `MaxHp` | Implemented |
+| `2` | `MaxMp` | Implemented |
+| `3` | `Power` | Implemented |
+| `4` | `Endurance` | Implemented |
+| `6` | `CritFactor` | Implemented |
+| `7` | `CritResist` | Implemented |
+| `8` | `ImpactFactor` | Implemented |
+| `9` | `BalanceFactor` | Implemented |
 | `18` | `RunSpeed` | Implemented |
 | `71` | `SkillCooldownScale` | Implemented |
 | `72` | `SkillMpCostDelta` | Implemented |
 | `76` | `SkillCooldownReset` | Implemented |
-| `102` | `DamageBoost` | Missing |
+| `102` | `IncomingDamageRate` | Missing |
 | `109` | `DamageReduction` | Missing |
-| `113` | `SkillDamageScale` | Missing |
-| `152` | `SkillCastSpeed` | Missing |
+| `113` | `PvpDamage` | Missing |
+| `152` | `DamageBonus` | Missing |
 | `155` | `SkillCritRateMultiplier` | Implemented |
-| `156` | `SkillPowerScale` | Missing |
+| `156` | `LinkedEffect` | Missing |
 | `157` | `ApplyAbnormalityOnHit` | Missing |
-| `161` | `SkillDamageByTarget` | Missing |
-| `168` | `CritPowerBonus` | Missing |
+| `161` | `SkillPower` | Missing |
+| `168` | `HealPower` | Missing |
 | `179` | `AirTargetCritMultiplier` | Missing |
 | `183` | `StaminaRecoveryOnHit` | Missing |
 | `193` | `RunemarkOrEdgeStack` | Missing |

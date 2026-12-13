@@ -261,7 +261,12 @@ async fn equipped_stats_passive_and_eligible_glyphs_apply_to_combat() {
             {"Id":10001,"Type":18,"Method":2,"Value":50,"Condition":0},
             {"Id":9002,"Type":71,"Method":3,"Value":0.5,"Condition":0,"SkillCategory":1013},
             {"Id":9003,"Type":72,"Method":2,"Value":-20,"Condition":0,"SkillCategory":1013},
-            {"Id":9004,"Type":72,"Method":2,"Value":-50,"Condition":0,"SkillCategory":1013}]"#,
+            {"Id":9004,"Type":72,"Method":2,"Value":-50,"Condition":0,"SkillCategory":1013},
+            {"Id":9100,"Type":3,"Method":2,"Value":20,"Condition":0}]"#,
+        ),
+        (
+            "item_metadata.json",
+            r#"{"equipment":{},"categories":{},"cooldowns":{},"passivities":{"840001":[9100]}}"#,
         ),
         (
             "npcs.tsv",
@@ -285,6 +290,8 @@ async fn equipped_stats_passive_and_eligible_glyphs_apply_to_combat() {
         ),
         (1155, 255, 50)
     );
+    // The weapon's passivity adds 20 power on top of the warrior's 58.
+    assert_eq!((client.stats.Power, client.stats.PowerBonus), (58, 20));
     let mob = client.receive::<S_SPAWN_NPC>().await;
     client
         .send(C_START_SKILL {

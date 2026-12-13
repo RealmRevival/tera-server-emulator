@@ -124,6 +124,9 @@ fn crests_and_passivities(doc: &Document) -> io::Result<(Vec<Crest>, Vec<Passivi
             }
         }
     })?;
+    rows(doc, "ItemData", |row| {
+        referenced.extend(super::item_data::item_passivities(&row));
+    })?;
     let mut passivities = BTreeMap::new();
     rows(doc, "Passivity", |row| {
         let id = row.integer("id", 0);

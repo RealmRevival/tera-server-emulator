@@ -219,10 +219,10 @@ impl Visit {
 
     fn publish(&self) -> io::Result<()> {
         let [x, y, z] = self.state.xyz;
+        let (max_hp, max_mp) = self.max_vitals();
         let mut online = self.online.lock();
         let character = &self.state.character;
-        let vitals =
-            Vitals::from_saved(character.Class, character.Level, character.Hp, character.Mp);
+        let vitals = Vitals::within(character.Hp, character.Mp, max_hp, max_mp);
         let equipment = |index: usize| {
             u32::from_le_bytes(
                 character.Equipment[index * 4..index * 4 + 4]

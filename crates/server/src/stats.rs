@@ -11,6 +11,8 @@ pub(crate) struct Inputs {
     pub gear: EquipmentCombatStats,
     pub item_level: f32,
     pub crests: Vec<i32>,
+    /// Passivities of the equipped items.
+    pub passives: Vec<i32>,
 }
 
 impl Inputs {
@@ -33,6 +35,11 @@ impl Inputs {
             gear,
             item_level: item_level(catalog, &equipment),
             crests: store.active_crests(owner).map_err(io::Error::other)?,
+            passives: equipment
+                .iter()
+                .flat_map(|item| catalog.items.passivities(item.template))
+                .copied()
+                .collect(),
         })
     }
 }

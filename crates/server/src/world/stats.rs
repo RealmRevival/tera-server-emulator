@@ -77,6 +77,7 @@ impl Visit {
         self.state.character.Hp = progression.hp;
         self.state.character.Mp = progression.mp;
         self.state.exp = progression.exp;
+        self.sync_max_vitals();
         let vitals = self.vitals();
         if let Some(player) = self.online.lock().players.get_mut(&self.character().Id) {
             player.level = progression.level;
@@ -173,7 +174,7 @@ impl Visit {
     }
 
     pub(crate) fn combat_stats(&self) -> CombatStats {
-        let base = self.base_stat_sheet();
+        let base = self.class_stat_sheet();
         let sheet = self.stat_sheet();
         let bonus = |stat| (sheet.get(stat) - base.get(stat)).round() as i32;
         CombatStats {
@@ -182,14 +183,29 @@ impl Visit {
         }
     }
 
-    /// The character's own stats before abnormalities.
-    pub(crate) fn base_stat_sheet(&self) -> StatSheet {
+    /// The character's own stats: class, level and equipment, before passivities.
+    pub(crate) fn class_stat_sheet(&self) -> StatSheet {
         let character = self.character();
         crate::stat_sheet::player_base(
             character.Class,
             character.Level.max(1),
             &self.stat_inputs.gear,
         )
+    }
+
+    /// Stats after the unconditional passivities of learned passive skills and equipped items,
+    /// before abnormalities.
+    pub(crate) fn base_stat_sheet(&self) -> StatSheet {
+        let mut sheet = self.class_stat_sheet();
+        let passives: Vec<_> = self
+            .granted_passives()
+            .into_iter()
+            .filter_map(|id| i32::try_from(id).ok())
+            .chain(self.stat_inputs.passives.iter().copied())
+            .filter_map(|id| self.catalog.passive_stat_effect(id))
+            .collect();
+        sheet.apply_passives(&passives);
+        sheet
     }
 
     /// Stats after the running abnormalities, in the historical order.
@@ -218,9 +234,23 @@ impl Visit {
     /// Republishes stats after abnormalities changed: maximum HP and MP follow the stat sheet
     /// (current values never exceed the new maximum), and other actors' hits see the change.
     pub(crate) fn refresh_stats(&mut self) -> io::Result<Vec<Vec<u8>>> {
+        self.sync_max_vitals();
+        self.sync_combat_stats();
+        Ok(vec![self.build_stat_update().encode()?])
+    }
+
+    /// Maximum HP and MP from the stat sheet.
+    pub(crate) fn max_vitals(&self) -> (i64, i32) {
         let sheet = self.stat_sheet();
-        let max_hp = sheet.whole(Stat::MaxHp).max(1);
-        let max_mp = i32::try_from(sheet.whole(Stat::MaxMp).max(0)).unwrap_or(i32::MAX);
+        (
+            sheet.whole(Stat::MaxHp).max(1),
+            i32::try_from(sheet.whole(Stat::MaxMp).max(0)).unwrap_or(i32::MAX),
+        )
+    }
+
+    /// Moves the live maxima to the stat sheet; current values never exceed them.
+    fn sync_max_vitals(&self) {
+        let (max_hp, max_mp) = self.max_vitals();
         if self.entered()
             && let Some(player) = self.online.lock().players.get_mut(&self.character().Id)
         {
@@ -229,8 +259,6 @@ impl Visit {
             player.hp = player.hp.min(max_hp);
             player.mp = player.mp.min(max_mp);
         }
-        self.sync_combat_stats();
-        Ok(vec![self.build_stat_update().encode()?])
     }
 
     pub(crate) fn crest_skill_modifiers(&self, categories: &[i32]) -> (f64, i32) {
@@ -249,6 +277,7 @@ impl Visit {
             Inputs::load(store, &catalog, owner)
         })
         .await?;
+        self.sync_max_vitals();
         self.sync_combat_stats();
         Ok(())
     }
@@ -293,7 +322,7 @@ impl Visit {
     pub fn build_stat_update(&self) -> S_PLAYER_STAT_UPDATE {
         let vitals = self.vitals();
         let level = self.character().Level.max(1);
-        let base = self.base_stat_sheet();
+        let base = self.class_stat_sheet();
         let sheet = self.stat_sheet();
         let class_stats = tera_assets::class_stats(self.character().Class);
         let whole = |sheet: &StatSheet, stat| sheet.whole(stat) as i32;

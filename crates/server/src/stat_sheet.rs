@@ -117,6 +117,42 @@ impl StatSheet {
         self.get(stat).round() as i64
     }
 
+    /// Applies passivity stat effects in the historical passive order: 1 sets, 2 adds, 3 adds
+    /// a share of a base. Maximum HP and MP take the share of their value after passes 1 and 2;
+    /// every other stat takes it of `self` before any passivity (the character's own stat).
+    pub fn apply_passives<'a>(&mut self, effects: impl IntoIterator<Item = &'a StatEffect>) {
+        let effects: Vec<_> = effects
+            .into_iter()
+            .filter_map(|effect| Some((Stat::from_effect(effect.kind)?, effect)))
+            .collect();
+        let own = *self;
+        let pass = |method| {
+            effects
+                .iter()
+                .filter(move |(_, effect)| effect.method == method)
+                .map(|&(stat, effect)| (stat, f64::from(effect.value)))
+        };
+        for (stat, value) in pass(1) {
+            self.set(stat, value);
+        }
+        for (stat, value) in pass(2) {
+            self.set(stat, self.get(stat) + value);
+        }
+        let flat = *self;
+        for (stat, value) in pass(3) {
+            let base = match stat {
+                Stat::MaxHp | Stat::MaxMp => flat.get(stat),
+                _ => own.get(stat),
+            };
+            let change = if value >= 1.0 {
+                base * (value - PERCENT_PIVOT)
+            } else {
+                -(base * (1.0 - value))
+            };
+            self.set(stat, self.get(stat) + change);
+        }
+    }
+
     /// Applies `(effect, stacks)` pairs in the historical order. Effects on stats this sheet
     /// does not model are skipped.
     pub fn apply<'a>(&mut self, effects: impl IntoIterator<Item = (&'a StatEffect, u32)>) {
@@ -184,6 +220,24 @@ mod tests {
         stats.apply(effects.iter().map(|e| (e, 1)));
         // (100 + 20) + 2 × 120 × 0.100001 = 144.00024, then × 1.5.
         assert!((stats.get(Stat::Power) - 216.00036).abs() < 1e-3);
+    }
+
+    #[test]
+    fn passive_shares_use_the_own_stat_except_for_hp_and_mp() {
+        let mut stats = sheet(100.0);
+        stats.set(Stat::MaxHp, 1000.0);
+        let passives = [
+            effect(3, 2, 20.0),
+            effect(3, 3, 1.1),
+            effect(1, 2, 200.0),
+            effect(1, 3, 1.1),
+            // Multiplication is no passive method.
+            effect(3, 4, 2.0),
+        ];
+        stats.apply_passives(&passives);
+        // Power: 100 + 20 + 10% of the own 100; HP: 1200 + 10% of 1200.
+        assert!((stats.get(Stat::Power) - 130.0001).abs() < 1e-3);
+        assert!((stats.get(Stat::MaxHp) - 1320.0012).abs() < 1e-2);
     }
 
     #[test]

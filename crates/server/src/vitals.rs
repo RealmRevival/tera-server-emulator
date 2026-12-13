@@ -55,6 +55,11 @@ pub struct Vitals {
 impl Vitals {
     pub fn from_saved(class: i32, level: i32, hp: i64, mp: i32) -> Self {
         let (max_hp, max_mp) = tera_database::class_max_vitals(class, level);
+        Self::within(hp, mp, max_hp, max_mp)
+    }
+
+    /// Saved HP and MP within the given maxima; zero HP means full.
+    pub fn within(hp: i64, mp: i32, max_hp: i64, max_mp: i32) -> Self {
         Self {
             hp: if hp > 0 { hp.min(max_hp) } else { max_hp },
             mp: mp.clamp(0, max_mp),

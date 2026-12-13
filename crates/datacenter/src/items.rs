@@ -93,6 +93,9 @@ pub struct ItemCatalog {
     pub(crate) cooldown_groups: HashMap<u32, u32>,
     #[serde(default, serialize_with = "serialize_ordered")]
     pub(crate) mix_timing: HashMap<u32, ItemMixTiming>,
+    /// Passivities an equipped item grants (`ItemData@linkPassivityId`).
+    #[serde(default, serialize_with = "serialize_ordered")]
+    pub(crate) passivities: HashMap<u32, Vec<i32>>,
     #[serde(skip)]
     use_effects: HashMap<u32, ItemUseEffect>,
     /// Drops that take effect when picked up (`combatItemType="IMMEDIATE"`, such as motes).
@@ -145,6 +148,7 @@ impl ItemCatalog {
                 .collect(),
             cooldown_groups: HashMap::new(),
             mix_timing: HashMap::new(),
+            passivities: HashMap::new(),
             equipment: equipment
                 .into_iter()
                 .map(|row| (row.item_id, row.item_level))
@@ -158,6 +162,11 @@ impl ItemCatalog {
 
     pub fn combat_stats(&self, item_id: u32) -> EquipmentCombatStats {
         self.combat_stats.get(&item_id).copied().unwrap_or_default()
+    }
+
+    /// Passivities item `template` grants while equipped.
+    pub fn passivities(&self, template: u32) -> &[i32] {
+        self.passivities.get(&template).map_or(&[], Vec::as_slice)
     }
 
     pub fn item_level(&self, template: u32) -> Option<i32> {

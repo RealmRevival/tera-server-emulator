@@ -78,6 +78,10 @@ fn read_items(
                 .entry(id)
                 .or_insert_with(|| category.to_owned());
         }
+        let passivities = item_passivities(&row);
+        if !passivities.is_empty() {
+            items.passivities.entry(id).or_insert(passivities);
+        }
         let template = templates
             .get(&row.number("linkEquipmentId"))
             .or_else(|| templates.get(&id));
@@ -99,6 +103,15 @@ fn read_items(
         });
         visit(id, &row, equipment);
     })
+}
+
+/// `ItemData@linkPassivityId`: passivity IDs separated by `;`.
+pub(super) fn item_passivities(row: &Attributes) -> Vec<i32> {
+    row.text("linkPassivityId")
+        .split(';')
+        .filter_map(|id| id.trim().parse().ok())
+        .filter(|&id| id > 0)
+        .collect()
 }
 
 #[derive(Default)]

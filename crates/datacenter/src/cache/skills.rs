@@ -75,6 +75,22 @@ impl RuntimeCatalog {
             .any(|value| value.effect_type == effect.id() as u32)
     }
 
+    /// The stat change passivity `id` always applies: unconditional, not limited to a skill
+    /// category, on a creature stat (types 1-4 and 6-9) with method 1, 2 or 3.
+    pub fn passive_stat_effect(&self, id: i32) -> Option<crate::StatEffect> {
+        let effect = self.passivities.get(&id)?;
+        (effect.condition == 0
+            && effect.skill_category.is_none()
+            && matches!(effect.r#type, 1..=4 | 6..=9)
+            && (1..=3).contains(&effect.method)
+            && effect.value.is_finite())
+        .then_some(crate::StatEffect {
+            kind: effect.r#type as u16,
+            method: effect.method as u8,
+            value: effect.value,
+        })
+    }
+
     pub fn passive_run_speed(&self, skill_id: u64) -> i32 {
         i32::try_from(skill_id)
             .ok()
