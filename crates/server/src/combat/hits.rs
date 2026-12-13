@@ -25,6 +25,8 @@ pub(super) async fn resolve_skill_hits(
 ) -> io::Result<Vec<Vec<u8>>> {
     let mut frames = Vec::new();
     let mut kills = Vec::new();
+    // Abnormalities this hit put on monsters, for abnormality quest tasks.
+    let mut afflicted: Vec<(QuestNpc, u32)> = Vec::new();
     let space = visit.world_space();
     let char_id = visit.character().Id;
     let template_id = visit.template_id();
@@ -317,6 +319,7 @@ pub(super) async fn resolve_skill_hits(
                 if let Some(frame) = begin {
                     visit.broadcast_npc_viewers(outcome.npc_id, &frame);
                     frames.push(frame);
+                    afflicted.push((outcome.template.key, id));
                 }
             }
             let target_triggers =
@@ -336,6 +339,7 @@ pub(super) async fn resolve_skill_hits(
                     {
                         visit.broadcast_npc_viewers(outcome.npc_id, &frame);
                         frames.push(frame);
+                        afflicted.push((outcome.template.key, abn_id));
                     }
                 }
             }
@@ -480,6 +484,17 @@ pub(super) async fn resolve_skill_hits(
                 }
             }
         }
+    }
+    if !afflicted.is_empty() {
+        frames.extend(
+            crate::quests::credit_objectives(db.clone(), catalog.clone(), visit, move |_, task| {
+                afflicted
+                    .iter()
+                    .flat_map(|&(npc, id)| task.abnormality_credits(npc, id))
+                    .collect()
+            })
+            .await?,
+        );
     }
     for kill in kills {
         frames.extend(

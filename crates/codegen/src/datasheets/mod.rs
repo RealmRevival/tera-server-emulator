@@ -176,6 +176,7 @@ pub fn generate(directory: &Path) -> io::Result<Vec<Table>> {
     tables.push(hunt_credit(directory)?);
     tables.push(complete_buttons(directory)?);
     tables.push(task_items(directory)?);
+    tables.push(abnormality_tasks(directory)?);
     tables.push(item_sections(directory)?);
     tables.push(achievement_any_condition(directory)?);
     tables.push(boss_gauge_layers(directory)?);

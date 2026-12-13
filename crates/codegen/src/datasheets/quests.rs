@@ -380,3 +380,90 @@ pub(super) fn hunt_credit(directory: &Path) -> io::Result<Table> {
         ),
     })
 }
+
+/// Abnormalities of abnormality tasks (`이상상태Task/이상상태지정`), which the GF client
+/// DataCenter strips (it keeps the monster only): one row per quest, task and monster.
+pub(super) fn abnormality_tasks(directory: &Path) -> io::Result<Table> {
+    let quests = directory.join("QuestData");
+    let mut paths: Vec<PathBuf> = fs::read_dir(&quests)?
+        .filter_map(|entry| entry.ok().map(|entry| entry.path()))
+        .filter(|path| path.extension().is_some_and(|ext| ext == "quest"))
+        .collect();
+    paths.sort();
+    let text_of = |node: Node, name: &str| {
+        child(node, name)
+            .and_then(|node| node.text())
+            .map(str::trim)
+            .unwrap_or_default()
+            .to_owned()
+    };
+    let mut rows = BTreeMap::new();
+    for path in paths {
+        let text = fs::read_to_string(&path)?;
+        let document = parse(text.trim_start_matches('\u{feff}'))?;
+        let root = document.root_element();
+        let Some(quest) = root
+            .attribute("id")
+            .and_then(|id| id.trim().parse::<i32>().ok())
+        else {
+            continue;
+        };
+        for task in root.descendants().filter(|node| node.has_tag_name("Task")) {
+            let Some(task_id) = task
+                .attribute("id")
+                .and_then(|id| id.trim().parse::<i32>().ok())
+            else {
+                continue;
+            };
+            let Some(header) = child(task, "Header") else {
+                continue;
+            };
+            if text_of(header, "이름") != "이상상태Task" {
+                continue;
+            }
+            let entries = child(task, "Body")
+                .and_then(|body| child(body, "이상상태지정"))
+                .into_iter()
+                .flat_map(|list| {
+                    list.children()
+                        .filter(|node| node.has_tag_name("이상상태지정"))
+                });
+            for entry in entries {
+                let monster = text_of(entry, "몬스터Id");
+                let Some((zone, template)) = monster.split_once(',') else {
+                    continue;
+                };
+                let (Ok(zone), Ok(template), Ok(abnormality)) = (
+                    zone.trim().parse::<u16>(),
+                    template.trim().parse::<u32>(),
+                    text_of(entry, "이상상태Id").parse::<u32>(),
+                ) else {
+                    continue;
+                };
+                rows.insert((quest, task_id, zone, template), abnormality);
+            }
+        }
+    }
+    Ok(Table {
+        path: "quest/abnormality_tasks.tsv",
+        content: tsv(
+            &[
+                "quest_id",
+                "task_id",
+                "hunting_zone_id",
+                "template_id",
+                "abnormality_id",
+            ],
+            rows.into_iter()
+                .map(|((quest, task, zone, template), abnormality)| {
+                    vec![
+                        quest.to_string(),
+                        task.to_string(),
+                        zone.to_string(),
+                        template.to_string(),
+                        abnormality.to_string(),
+                    ]
+                }),
+        ),
+    })
+}

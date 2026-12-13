@@ -559,6 +559,24 @@ pub struct QuestTaskItems {
 }
 
 /// Completion items of the tasks of `quest`.
+/// The abnormality an abnormality quest task wants on a monster (`quest/abnormality_tasks.tsv`).
+pub fn quest_task_abnormality(
+    quest: i32,
+    task: i32,
+    hunting_zone_id: u16,
+    template_id: u32,
+) -> Option<u32> {
+    static TABLE: OnceLock<HashMap<(i32, i32, u16, u32), u32>> = OnceLock::new();
+    TABLE
+        .get_or_init(|| {
+            rows(table!("quest/abnormality_tasks.tsv"))
+                .map(|row| ((row.get(0), row.get(1), row.get(2), row.get(3)), row.get(4)))
+                .collect()
+        })
+        .get(&(quest, task, hunting_zone_id, template_id))
+        .copied()
+}
+
 pub fn quest_task_items(quest: i32) -> &'static [QuestTaskItems] {
     static TABLE: OnceLock<HashMap<i32, Vec<QuestTaskItems>>> = OnceLock::new();
     fn items(row: &Row, column: usize) -> Vec<(u32, i32)> {

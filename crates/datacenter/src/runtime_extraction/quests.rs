@@ -145,6 +145,8 @@ struct Objective {
     credit_percents: Vec<u8>,
     #[serde(skip_serializing_if = "is_zero")]
     skill_id: u32,
+    #[serde(skip_serializing_if = "is_zero")]
+    abnormality_id: u32,
 }
 
 #[derive(Serialize)]
@@ -558,7 +560,7 @@ impl<'a> Reader<'a> {
         {
             (Kind::Unsupported, Vec::new())
         } else {
-            task_objectives(body, &name, area.as_ref())?
+            task_objectives(body, &name, area.as_ref(), (quest_id, id))?
         };
         let kind = if objectives.is_empty() {
             Kind::Unsupported
@@ -679,6 +681,7 @@ fn task_objectives(
     body: Node<'_>,
     name: &str,
     area: Option<&Area>,
+    (quest_id, task_id): (i32, i32),
 ) -> io::Result<(Kind, Vec<Objective>)> {
     let result = match name {
         "사냥Task" => (
@@ -769,6 +772,26 @@ fn task_objectives(
             objectives if objectives.is_empty() => (Kind::Unsupported, objectives),
             objectives => (Kind::HuntCollect, objectives),
         },
+        "이상상태Task" => (
+            Kind::Abnormality,
+            // GF keeps only the monster; the abnormality comes from the curated table.
+            read_objectives(body.child("이상상태지정")?, |node| {
+                Ok(node.npc("몬스터Id")?.and_then(|npc| {
+                    let abnormality_id = tera_assets::quest_task_abnormality(
+                        quest_id,
+                        task_id,
+                        npc.hunting_zone_id,
+                        npc.template_id,
+                    )?;
+                    Some(Objective {
+                        targets: vec![npc],
+                        required_count: 1,
+                        abnormality_id,
+                        ..Objective::default()
+                    })
+                }))
+            })?,
+        ),
         // The body names only the dungeon; the dungeon's own events finish the task.
         "던전이벤트Task" => (
             Kind::DungeonEvent,

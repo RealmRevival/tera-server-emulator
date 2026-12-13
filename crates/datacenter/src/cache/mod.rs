@@ -452,6 +452,9 @@ struct JournalObjective {
     /// Skill a condition task waits for the player to learn.
     #[serde(default, deserialize_with = "null_to_default")]
     skill_id: u32,
+    /// Abnormality an abnormality task waits to see on its monster.
+    #[serde(default, deserialize_with = "null_to_default")]
+    abnormality_id: u32,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -530,6 +533,8 @@ pub enum TaskKind {
     /// Dungeon event (`던전이벤트Task`): finished when a scripted event of the player's space
     /// runs `updateQuest` for this quest and task.
     DungeonEvent = 18,
+    /// Abnormality (`이상상태Task`): put the listed abnormality on the listed monster.
+    Abnormality = 19,
 }
 
 impl Serialize for TaskKind {
@@ -560,6 +565,7 @@ impl TaskKind {
             16 => Branch,
             17 => HuntCollect,
             18 => DungeonEvent,
+            19 => Abnormality,
             _ => Unsupported,
         }
     }

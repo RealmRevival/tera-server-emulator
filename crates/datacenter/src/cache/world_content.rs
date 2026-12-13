@@ -336,6 +336,7 @@ impl RuntimeCatalog {
                             territory_id,
                             credit_percents: Vec::new(),
                             skill_id: 0,
+                            abnormality_id: 0,
                         });
                     } else {
                         for obj in &mut task.objectives {
@@ -371,6 +372,7 @@ impl RuntimeCatalog {
                             territory_id: 0,
                             credit_percents: Vec::new(),
                             skill_id: 0,
+                            abnormality_id: 0,
                         });
                     }
                 }

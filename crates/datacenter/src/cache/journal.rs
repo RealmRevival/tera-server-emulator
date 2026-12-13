@@ -436,6 +436,24 @@ impl JournalTask {
             .collect()
     }
 
+    /// Objectives an abnormality task completes when the player puts `abnormality_id` on a
+    /// monster of template `npc`.
+    pub fn abnormality_credits(&self, npc: QuestNpc, abnormality_id: u32) -> Vec<(i32, i32)> {
+        if self.kind() != TaskKind::Abnormality {
+            return Vec::new();
+        }
+        self.objectives
+            .iter()
+            .enumerate()
+            .filter(|(_, goal)| {
+                goal.abnormality_id == abnormality_id
+                    && goal.targets.contains(&npc)
+                    && goal.required_count > 0
+            })
+            .map(|(index, goal)| (index as i32, goal.required_count))
+            .collect()
+    }
+
     pub fn use_item_credits(&self, item_id: u32) -> Vec<(i32, i32)> {
         if self.kind() != TaskKind::UseItem || item_id == 0 {
             return Vec::new();
@@ -605,6 +623,27 @@ mod journal_task_tests {
         assert_eq!(task.tracked_objectives(), 1);
         assert!(task.incomplete_target_npcs(&[3]).is_empty());
         assert!(task.dungeon_event_credits().is_empty());
+    }
+
+    #[test]
+    fn abnormality_tasks_need_the_abnormality_on_the_listed_monster() {
+        let quest = quest(
+            r#"{"QuestId":604,"IsMission":false,"Tasks":[{"Id":3,"Kind":19,"Objectives":[
+                {"Targets":[{"HuntingZoneId":420,"TemplateId":4000}],"RequiredCount":1,
+                 "AbnormalityId":70455}]}]}"#,
+        );
+        let task = quest.task(3).unwrap();
+        let monster = QuestNpc {
+            hunting_zone_id: 420,
+            template_id: 4000,
+        };
+        assert_eq!(task.abnormality_credits(monster, 70455), [(0, 1)]);
+        assert!(task.abnormality_credits(monster, 70456).is_empty());
+        let other = QuestNpc {
+            hunting_zone_id: 420,
+            template_id: 4001,
+        };
+        assert!(task.abnormality_credits(other, 70455).is_empty());
     }
 
     #[test]
