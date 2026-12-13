@@ -145,7 +145,7 @@ pub(super) fn skill_links(directory: &Path) -> io::Result<[Table; 3]> {
     }
     Ok([
         Table {
-            path: "combat/skill_connections.tsv",
+            path: tera_assets::tables::SKILL_CONNECTIONS.path,
             content: tsv(
                 &[
                     "template_id",
@@ -170,7 +170,7 @@ pub(super) fn skill_links(directory: &Path) -> io::Result<[Table; 3]> {
             ),
         },
         Table {
-            path: "combat/skill_connection_effects.tsv",
+            path: tera_assets::tables::SKILL_CONNECTION_EFFECTS.path,
             content: tsv(
                 &[
                     "template_id",
@@ -189,7 +189,7 @@ pub(super) fn skill_links(directory: &Path) -> io::Result<[Table; 3]> {
             ),
         },
         Table {
-            path: "combat/skill_hit_invincibility.tsv",
+            path: tera_assets::tables::SKILL_HIT_INVINCIBILITY.path,
             content: tsv(
                 &[
                     "template_id",
@@ -256,7 +256,7 @@ pub(super) fn stamina_recovery_delays(directory: &Path) -> io::Result<Table> {
         ]
     });
     Ok(Table {
-        path: "combat/stamina_recovery_delays.tsv",
+        path: tera_assets::tables::STAMINA_RECOVERY_DELAYS.path,
         content: tsv(&["class_id", "skill_id", "delay_ms"], rows),
     })
 }
@@ -399,7 +399,7 @@ pub(super) fn user_projectiles(directory: &Path) -> io::Result<Table> {
         },
     );
     Ok(Table {
-        path: "combat/user_projectiles.tsv",
+        path: tera_assets::tables::USER_PROJECTILES.path,
         content: tsv(
             &[
                 "class_id",
@@ -542,7 +542,7 @@ pub(super) fn skill_air_reactions(directory: &Path) -> io::Result<Table> {
         },
     );
     Ok(Table {
-        path: "combat/skill_air_reactions.tsv",
+        path: tera_assets::tables::SKILL_AIR_REACTIONS.path,
         content: tsv(
             &[
                 "class_id",
@@ -614,7 +614,7 @@ pub(super) fn skill_aggro(directory: &Path) -> io::Result<Table> {
         row
     });
     Ok(Table {
-        path: "combat/skill_aggro.tsv",
+        path: tera_assets::tables::SKILL_AGGRO.path,
         content: tsv(
             &[
                 "class_id",

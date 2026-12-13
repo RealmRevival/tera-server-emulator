@@ -135,7 +135,7 @@ async fn castanic_running_buff_and_warrior_roll_use_separate_resources() {
     );
     client.expect(opcode::S_ACTION_END).await;
 
-    // Warrior RE follows combat/stamina.tsv: 1,500 maximum, 10 % per one-second tick.
+    // Warrior RE follows combat/resources/stamina.tsv: 1,500 maximum, 10 % per one-second tick.
     for remaining in [1000, 500, 0] {
         client.send(cast(20_100)).await;
         let update = client.receive::<S_PLAYER_CHANGE_STAMINA>().await;

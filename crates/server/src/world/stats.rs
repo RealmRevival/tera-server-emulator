@@ -461,7 +461,7 @@ impl Visit {
             .collect()
     }
 
-    /// Class resource pool at the current level (`combat/stamina.tsv`).
+    /// Class resource pool at the current level (`combat/resources/stamina.tsv`).
     pub fn class_resource(&self) -> Option<tera_assets::ClassResource> {
         let c = self.character();
         tera_assets::class_resource(c.Class, c.Level)

@@ -99,7 +99,7 @@ pub struct PlayerSkill {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stamina_cost: Option<i32>,
     /// Time after this skill spends stamina before the pool regenerates again. GF strips the
-    /// historical `stRecoveryDelay`; `combat/stamina_recovery_delays.tsv` restores it.
+    /// historical `stRecoveryDelay`; `combat/resources/recovery_delays.tsv` restores it.
     #[serde(default, skip_serializing_if = "zero_u32")]
     pub stamina_recovery_delay_ms: u32,
     /// Authored `Property@afterDefenceSuccess="onlyAfter"`: the skill (Riposte, Shield

@@ -33,7 +33,7 @@ pub(super) fn boss_gauge_layers(directory: &Path) -> io::Result<Table> {
         }
     }
     Ok(Table {
-        path: "combat/boss_gauge_layers.tsv",
+        path: tera_assets::tables::BOSS_GAUGE_LAYERS.path,
         content: tsv(
             &["hunting_zone_id", "template_id", "layers"],
             rows.into_iter().map(|((zone, template), layer)| {
@@ -137,7 +137,7 @@ pub(super) fn npc_anger(directory: &Path) -> io::Result<Table> {
         ]
     })?;
     Ok(Table {
-        path: "combat/npc_anger.tsv",
+        path: tera_assets::tables::NPC_ANGER.path,
         content: tsv(
             &[
                 "hunting_zone_id",
@@ -176,7 +176,7 @@ pub(super) fn npc_critical(directory: &Path) -> io::Result<Table> {
     })?;
     let rows = with_default_row(&stats, "critical stats", Clone::clone)?;
     Ok(Table {
-        path: "combat/npc_critical.tsv",
+        path: tera_assets::tables::NPC_CRITICAL.path,
         content: tsv(
             &[
                 "hunting_zone_id",
@@ -239,14 +239,14 @@ pub(super) fn npc_stats(directory: &Path) -> io::Result<[Table; 2]> {
     })?;
     Ok([
         Table {
-            path: "combat/npc_speeds.tsv",
+            path: tera_assets::tables::NPC_SPEEDS.path,
             content: tsv(
                 &["hunting_zone_id", "template_id", "walk_speed", "run_speed"],
                 rows,
             ),
         },
         Table {
-            path: "progression/monster_exp.tsv",
+            path: tera_assets::tables::MONSTER_EXP.path,
             content: tsv(
                 &["hunting_zone_id", "template_id", "shape_id", "level", "exp"],
                 experience
@@ -328,7 +328,7 @@ pub(super) fn npc_air_reactions(directory: &Path) -> io::Result<Table> {
         vec![hz.to_string(), tid.to_string(), reaction_id.to_string()]
     });
     Ok(Table {
-        path: "combat/npc_air_reactions.tsv",
+        path: tera_assets::tables::NPC_AIR_REACTIONS.path,
         content: tsv(&["hunting_zone_id", "template_id", "reaction_id"], rows),
     })
 }

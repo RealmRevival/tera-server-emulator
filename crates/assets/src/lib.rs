@@ -10,21 +10,11 @@ use std::{collections::HashMap, sync::OnceLock};
 pub mod effects;
 pub mod gm;
 
-macro_rules! table {
-    ($path:literal) => {
-        (
-            $path,
-            include_str!(concat!(
-                env!("CARGO_MANIFEST_DIR"),
-                "/../../assets/game/",
-                $path
-            )),
-        )
-    };
-}
+pub mod tables;
 
 /// Rows of a TSV table without its header, split into trimmed cells.
-fn rows((name, text): (&'static str, &'static str)) -> impl Iterator<Item = Row> {
+fn rows(table: tables::Table) -> impl Iterator<Item = Row> {
+    let tables::Table { path: name, text } = table;
     text.lines()
         .enumerate()
         .skip(1)
@@ -58,7 +48,7 @@ impl Row {
     }
 }
 
-/// Per-class base stats (`combat/class_stats.tsv`).
+/// Per-class base stats (`combat/classes/stats.tsv`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ClassStats {
     pub power: f64,
@@ -77,7 +67,7 @@ fn classes() -> &'static [ClassStats] {
     static TABLE: OnceLock<Vec<ClassStats>> = OnceLock::new();
     TABLE.get_or_init(|| {
         let mut classes = Vec::new();
-        for row in rows(table!("combat/class_stats.tsv")) {
+        for row in rows(crate::tables::CLASS_STATS) {
             assert_eq!(row.get::<usize>(0), classes.len(), "class_stats.tsv order");
             classes.push(ClassStats {
                 power: row.get(2),
@@ -109,7 +99,7 @@ pub fn class_stats(class: i32) -> ClassStats {
 pub fn class_vitals(class: i32, level: i32) -> Option<(i64, i32)> {
     static TABLE: OnceLock<HashMap<(i32, i32), (i64, i32)>> = OnceLock::new();
     let table = TABLE.get_or_init(|| {
-        rows(table!("progression/class_levels.tsv"))
+        rows(crate::tables::CLASS_LEVELS)
             .map(|row| ((row.get(0), row.get(1)), (row.get(2), row.get(3))))
             .collect()
     });
@@ -121,7 +111,7 @@ pub fn exp_to_next(level: i32) -> Option<i64> {
     static TABLE: OnceLock<HashMap<i32, i64>> = OnceLock::new();
     TABLE
         .get_or_init(|| {
-            rows(table!("progression/levels.tsv"))
+            rows(crate::tables::LEVELS)
                 .map(|row| (row.get(0), row.get(1)))
                 .collect()
         })
@@ -142,7 +132,7 @@ pub fn cumulative_exp(level: i32, level_exp: i64) -> i64 {
 pub fn max_level() -> i32 {
     static MAX: OnceLock<i32> = OnceLock::new();
     *MAX.get_or_init(|| {
-        rows(table!("progression/levels.tsv"))
+        rows(crate::tables::LEVELS)
             .map(|row| row.get::<i32>(0))
             .max()
             .unwrap_or(1)
@@ -154,7 +144,7 @@ pub fn constant(key: &str) -> f64 {
     static TABLE: OnceLock<HashMap<&'static str, f64>> = OnceLock::new();
     *TABLE
         .get_or_init(|| {
-            rows(table!("combat/constants.tsv"))
+            rows(crate::tables::CONSTANTS)
                 .map(|row| (row.text(0), row.get(1)))
                 .collect()
         })
@@ -168,7 +158,7 @@ pub fn monster_exp(zone: u16, template: u32, shape: u32, level: i32) -> Option<i
     type Key = (u16, u32, u32, i32);
     static XP: OnceLock<HashMap<Key, i64>> = OnceLock::new();
     XP.get_or_init(|| {
-        rows(table!("progression/monster_exp.tsv"))
+        rows(crate::tables::MONSTER_EXP)
             .map(|r| ((r.get(0), r.get(1), r.get(2), r.get(3)), r.get(4)))
             .collect()
     })
@@ -176,7 +166,7 @@ pub fn monster_exp(zone: u16, template: u32, shape: u32, level: i32) -> Option<i
     .copied()
 }
 
-/// NPC critical stats (`combat/npc_critical.tsv`).
+/// NPC critical stats (`combat/npc/critical.tsv`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct NpcCritical {
     pub critical_factor: f64,
@@ -189,7 +179,7 @@ pub struct NpcCritical {
 pub fn npc_critical(hunting_zone_id: u16, template_id: u32) -> NpcCritical {
     static TABLE: OnceLock<HashMap<(u16, u32), NpcCritical>> = OnceLock::new();
     let table = TABLE.get_or_init(|| {
-        rows(table!("combat/npc_critical.tsv"))
+        rows(crate::tables::NPC_CRITICAL)
             .map(|row| {
                 (
                     (row.get(0), row.get(1)),
@@ -207,15 +197,15 @@ pub fn npc_critical(hunting_zone_id: u16, template_id: u32) -> NpcCritical {
         .get(&(hunting_zone_id, template_id))
         .or_else(|| table.get(&(0, 0)))
         .copied()
-        .unwrap_or_else(|| panic!("combat/npc_critical.tsv lacks the default row"))
+        .unwrap_or_else(|| panic!("combat/npc/critical.tsv lacks the default row"))
 }
 
-/// Authored `(walk_speed, run_speed)` for an NPC template (`combat/npc_speeds.tsv`), or the
+/// Authored `(walk_speed, run_speed)` for an NPC template (`combat/npc/speeds.tsv`), or the
 /// common default when the template shares it or is absent.
 pub fn npc_speeds(hunting_zone_id: u16, template_id: u32) -> (i16, i16) {
     static TABLE: OnceLock<HashMap<(u16, u32), (i16, i16)>> = OnceLock::new();
     let table = TABLE.get_or_init(|| {
-        rows(table!("combat/npc_speeds.tsv"))
+        rows(crate::tables::NPC_SPEEDS)
             .map(|row| ((row.get(0), row.get(1)), (row.get(2), row.get(3))))
             .collect()
     });
@@ -223,7 +213,7 @@ pub fn npc_speeds(hunting_zone_id: u16, template_id: u32) -> (i16, i16) {
         .get(&(hunting_zone_id, template_id))
         .or_else(|| table.get(&(0, 0)))
         .copied()
-        .unwrap_or_else(|| panic!("combat/npc_speeds.tsv lacks the default row"))
+        .unwrap_or_else(|| panic!("combat/npc/speeds.tsv lacks the default row"))
 }
 
 /// Aggro effects of a player skill's hit areas (`Area/Effect`).
@@ -239,13 +229,13 @@ pub struct SkillAggro {
     pub top_aggro_ms: u32,
 }
 
-/// Aggro effects of `skill_id` for the class of `template_id` (`combat/skill_aggro.tsv`).
+/// Aggro effects of `skill_id` for the class of `template_id` (`combat/skills/aggro.tsv`).
 pub fn skill_aggro(template_id: u32, skill_id: u32) -> Option<SkillAggro> {
     let class_id = (template_id % 100) as i32 - 1;
     static TABLE: OnceLock<HashMap<(i32, u32), SkillAggro>> = OnceLock::new();
     TABLE
         .get_or_init(|| {
-            rows(table!("combat/skill_aggro.tsv"))
+            rows(crate::tables::SKILL_AGGRO)
                 .map(|row| {
                     (
                         (row.get(0), row.get(1)),
@@ -275,11 +265,11 @@ pub struct NpcAnger {
     pub clear_when_died: bool,
 }
 
-/// Anger mode for an NPC template (`combat/npc_anger.tsv`), or the common default.
+/// Anger mode for an NPC template (`combat/npc/anger.tsv`), or the common default.
 pub fn npc_anger(hunting_zone_id: u16, template_id: u32) -> NpcAnger {
     static TABLE: OnceLock<HashMap<(u16, u32), NpcAnger>> = OnceLock::new();
     let table = TABLE.get_or_init(|| {
-        rows(table!("combat/npc_anger.tsv"))
+        rows(crate::tables::NPC_ANGER)
             .map(|row| {
                 (
                     (row.get(0), row.get(1)),
@@ -296,17 +286,17 @@ pub fn npc_anger(hunting_zone_id: u16, template_id: u32) -> NpcAnger {
         .get(&(hunting_zone_id, template_id))
         .or_else(|| table.get(&(0, 0)))
         .copied()
-        .unwrap_or_else(|| panic!("combat/npc_anger.tsv lacks the default row"))
+        .unwrap_or_else(|| panic!("combat/npc/anger.tsv lacks the default row"))
 }
 
 /// Milliseconds after `skill_id` spends stamina before the class pool regenerates again
-/// (`combat/stamina_recovery_delays.tsv`); 0 when the pool recovers at its next tick.
+/// (`combat/resources/recovery_delays.tsv`); 0 when the pool recovers at its next tick.
 pub fn stamina_recovery_delay(template_id: u32, skill_id: u32) -> u32 {
     let class_id = (template_id % 100) as i32 - 1;
     static TABLE: OnceLock<HashMap<(i32, u32), u32>> = OnceLock::new();
     TABLE
         .get_or_init(|| {
-            rows(table!("combat/stamina_recovery_delays.tsv"))
+            rows(crate::tables::STAMINA_RECOVERY_DELAYS)
                 .map(|row| ((row.get(0), row.get(1)), row.get(2)))
                 .collect()
         })
@@ -315,7 +305,7 @@ pub fn stamina_recovery_delay(template_id: u32, skill_id: u32) -> u32 {
         .unwrap_or(0)
 }
 
-/// Authored flying `userslug` projectile launched by a player skill (`combat/user_projectiles.tsv`).
+/// Authored flying `userslug` projectile launched by a player skill (`combat/skills/projectiles.tsv`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct UserProjectile {
     pub slug_skill_id: u32,
@@ -332,7 +322,7 @@ pub struct UserProjectile {
 pub fn user_projectile(class: i32, skill_id: u32) -> Option<UserProjectile> {
     static TABLE: OnceLock<HashMap<(i32, u32), UserProjectile>> = OnceLock::new();
     let table = TABLE.get_or_init(|| {
-        rows(table!("combat/user_projectiles.tsv"))
+        rows(crate::tables::USER_PROJECTILES)
             .map(|row| {
                 (
                     (row.get(0), row.get(1)),
@@ -366,7 +356,7 @@ pub fn hunt_credit_percent(
     static TABLE: OnceLock<HashMap<Key, u32>> = OnceLock::new();
     TABLE
         .get_or_init(|| {
-            rows(table!("quest/hunt_credit.tsv"))
+            rows(crate::tables::HUNT_CREDIT)
                 .map(|row| {
                     (
                         (row.get(0), row.get(1), row.get(2), row.get(3), row.get(4)),
@@ -399,7 +389,7 @@ pub fn quest_branches(
     TABLE
         .get_or_init(|| {
             let mut entries = HashMap::<_, Vec<_>>::new();
-            for row in rows(table!("quest/branches.tsv")) {
+            for row in rows(crate::tables::BRANCHES) {
                 entries
                     .entry((row.get(0), row.get(1), row.get(2), row.get(3)))
                     .or_default()
@@ -422,7 +412,7 @@ pub fn achievement_any_condition(id: i32) -> bool {
     static TABLE: OnceLock<std::collections::HashSet<i32>> = OnceLock::new();
     TABLE
         .get_or_init(|| {
-            rows(table!("progression/achievement_any_condition.tsv"))
+            rows(crate::tables::ACHIEVEMENT_ANY_CONDITION)
                 .map(|row| row.get(0))
                 .collect()
         })
@@ -435,7 +425,7 @@ pub fn quest_complete_button(quest: i32, task: i32) -> Option<i32> {
     static TABLE: OnceLock<HashMap<(i32, i32), i32>> = OnceLock::new();
     TABLE
         .get_or_init(|| {
-            rows(table!("quest/complete_buttons.tsv"))
+            rows(crate::tables::COMPLETE_BUTTONS)
                 .map(|row| ((row.get(0), row.get(1)), row.get(2)))
                 .collect()
         })
@@ -499,7 +489,7 @@ pub fn item_sections(continent: i32) -> &'static [ItemSection] {
     TABLE
         .get_or_init(|| {
             let mut table: HashMap<i32, Vec<_>> = HashMap::new();
-            for row in rows(table!("area/item_sections.tsv")) {
+            for row in rows(crate::tables::ITEM_SECTIONS) {
                 let fence = row
                     .text(8)
                     .split(',')
@@ -534,7 +524,7 @@ pub fn territory_item(item: u32) -> bool {
     static ITEMS: OnceLock<std::collections::HashSet<u32>> = OnceLock::new();
     ITEMS
         .get_or_init(|| {
-            rows(table!("area/item_sections.tsv"))
+            rows(crate::tables::ITEM_SECTIONS)
                 .flat_map(|row| {
                     match row.text(5) {
                         "-" => "",
@@ -569,7 +559,7 @@ pub fn quest_task_abnormality(
     static TABLE: OnceLock<HashMap<(i32, i32, u16, u32), u32>> = OnceLock::new();
     TABLE
         .get_or_init(|| {
-            rows(table!("quest/abnormality_tasks.tsv"))
+            rows(crate::tables::ABNORMALITY_TASKS)
                 .map(|row| ((row.get(0), row.get(1), row.get(2), row.get(3)), row.get(4)))
                 .collect()
         })
@@ -596,7 +586,7 @@ pub fn quest_task_items(quest: i32) -> &'static [QuestTaskItems] {
     TABLE
         .get_or_init(|| {
             let mut table: HashMap<i32, Vec<_>> = HashMap::new();
-            for row in rows(table!("quest/task_items.tsv")) {
+            for row in rows(crate::tables::TASK_ITEMS) {
                 table.entry(row.get(0)).or_default().push(QuestTaskItems {
                     task: row.get(1),
                     granted: items(&row, 2),
@@ -614,7 +604,7 @@ pub fn boss_gauge_layers(hunting_zone: u16, template: u32) -> Option<u32> {
     static TABLE: OnceLock<HashMap<(u16, u32), u32>> = OnceLock::new();
     TABLE
         .get_or_init(|| {
-            rows(table!("combat/boss_gauge_layers.tsv"))
+            rows(crate::tables::BOSS_GAUGE_LAYERS)
                 .map(|row| ((row.get(0), row.get(1)), row.get(2)))
                 .collect()
         })
@@ -634,7 +624,7 @@ pub fn skill_connection_categories(
     static TABLE: OnceLock<HashMap<Key, Vec<i32>>> = OnceLock::new();
     TABLE
         .get_or_init(|| {
-            rows(table!("combat/skill_connections.tsv"))
+            rows(crate::tables::SKILL_CONNECTIONS)
                 .filter_map(|row| {
                     let categories = row
                         .text(5)
@@ -664,7 +654,7 @@ pub fn skill_connection_effect(template: u32, skill: u32, next: u32) -> Option<(
     static TABLE: OnceLock<HashMap<Key, (u32, u32)>> = OnceLock::new();
     TABLE
         .get_or_init(|| {
-            rows(table!("combat/skill_connection_effects.tsv"))
+            rows(crate::tables::SKILL_CONNECTION_EFFECTS)
                 .map(|row| {
                     (
                         (row.get(0), row.get(1), row.get(2)),
@@ -692,7 +682,7 @@ pub fn skill_hit_window(
     static TABLE: OnceLock<HashMap<Key, SkillHitWindow>> = OnceLock::new();
     TABLE
         .get_or_init(|| {
-            rows(table!("combat/skill_hit_invincibility.tsv"))
+            rows(crate::tables::SKILL_HIT_INVINCIBILITY)
                 .map(|row| {
                     (
                         (row.get(0), row.get(1), row.get(2)),
@@ -718,7 +708,7 @@ pub fn abnormality_stack_trigger(id: u32, target: u32) -> Option<(u32, bool)> {
     static TABLE: OnceLock<HashMap<(u32, u32), (u32, bool)>> = OnceLock::new();
     TABLE
         .get_or_init(|| {
-            rows(table!("combat/abnormality_stack_triggers.tsv"))
+            rows(crate::tables::ABNORMALITY_STACK_TRIGGERS)
                 .map(|row| {
                     (
                         (row.get(0), row.get(1)),
@@ -750,7 +740,7 @@ pub fn skill_air_reaction(
     static TABLE: OnceLock<HashMap<(i32, u32, usize), SkillAirReaction>> = OnceLock::new();
     TABLE
         .get_or_init(|| {
-            rows(table!("combat/skill_air_reactions.tsv"))
+            rows(crate::tables::SKILL_AIR_REACTIONS)
                 .map(|row| {
                     (
                         (row.get(0), row.get(1), row.get(2)),
@@ -773,7 +763,7 @@ pub fn npc_air_reaction_id(hunting_zone_id: u16, template_id: u32) -> Option<u32
     static TABLE: OnceLock<HashMap<(u16, u32), u32>> = OnceLock::new();
     TABLE
         .get_or_init(|| {
-            rows(table!("combat/npc_air_reactions.tsv"))
+            rows(crate::tables::NPC_AIR_REACTIONS)
                 .map(|row| ((row.get(0), row.get(1)), row.get(2)))
                 .collect()
         })
@@ -794,7 +784,7 @@ pub fn level_adjust(kind: &str, enemy: &str) -> LevelAdjust {
     static TABLE: OnceLock<HashMap<(&'static str, &'static str), LevelAdjust>> = OnceLock::new();
     *TABLE
         .get_or_init(|| {
-            rows(table!("combat/level_adjust.tsv"))
+            rows(crate::tables::LEVEL_ADJUST)
                 .map(|row| {
                     (
                         (row.text(0), row.text(1)),
@@ -810,7 +800,7 @@ pub fn level_adjust(kind: &str, enemy: &str) -> LevelAdjust {
         .unwrap_or_else(|| panic!("combat/level_adjust.tsv lacks {kind}/{enemy}"))
 }
 
-/// Class resource pool (`combat/stamina.tsv`): Warrior and Lancer RE, Archer focus, and the
+/// Class resource pool (`combat/resources/stamina.tsv`): Warrior and Lancer RE, Archer focus, and the
 /// resources other classes build in combat.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ClassResource {
@@ -848,7 +838,7 @@ pub fn class_resource(class: i32, level: i32) -> Option<ClassResource> {
     static TABLE: OnceLock<HashMap<i32, Vec<(i32, ClassResource)>>> = OnceLock::new();
     let table = TABLE.get_or_init(|| {
         let mut table: HashMap<i32, Vec<(i32, ClassResource)>> = HashMap::new();
-        for row in rows(table!("combat/stamina.tsv")) {
+        for row in rows(crate::tables::STAMINA) {
             table.entry(row.get(0)).or_default().push((
                 row.get(2),
                 ClassResource {
@@ -886,7 +876,7 @@ pub fn mana_profile(class: i32) -> Option<ManaProfile> {
     static TABLE: OnceLock<HashMap<i32, ManaProfile>> = OnceLock::new();
     TABLE
         .get_or_init(|| {
-            rows(table!("combat/mana.tsv"))
+            rows(crate::tables::MANA)
                 .map(|row| {
                     let decays = match row.text(2) {
                         "TypeA" => false,
@@ -917,7 +907,7 @@ pub fn fixed_pose(zone: u16, template: u32, shape: u32) -> bool {
     static RULES: OnceLock<Vec<(u16, u32, u32)>> = OnceLock::new();
     RULES
         .get_or_init(|| {
-            rows(table!("quest/fixed_poses.tsv"))
+            rows(crate::tables::FIXED_POSES)
                 .map(|r| (r.get(0), r.get(1), r.get(2)))
                 .collect()
         })

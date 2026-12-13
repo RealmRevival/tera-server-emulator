@@ -108,7 +108,7 @@ historical `100.02` server baseline and our target client, **TERA Online PC — 
 | **DPS Meter** | Absent | **Patch 105–109:** Native client DPS meter driven by `S_EACH_SKILL_RESULT` & `S_BOSS_GAGE_INFO` | **Compatible** (wire fields match) |
 | **Player Stat Packet** | Earlier `S_PLAYER_STAT_UPDATE` layout | **Patch 108:** `.17` layout with physical/magical attack, defence, crit power, piercing, defence reduction, heal value | **Implemented** in `schemas/stats.prot` & `world/stats.rs` |
 | **Skill Cooldown Packet** | Single cooldown duration | **Patch 114:** `S_START_COOLTIME_SKILL` adds `UsedStacks` and `NextStackMilliseconds` | **Implemented** in `schemas/combat.prot` |
-| **Anger mode & hate list** | Per template `NpcData/Anger`: `gaugeSize`, `time`, `moveSpeedUpRate`; damage fills the gauge; highest aggro is the target, a new target gets `+100`, other entries decay `9% + 3`/s (`WorldData/Aggro`) | GF keeps only `Anger@gaugeSize`; no evidence of a rule change | **Implemented** in `npcs/aggro.rs` (`time` and speed from `combat/npc_anger.tsv`) |
+| **Anger mode & hate list** | Per template `NpcData/Anger`: `gaugeSize`, `time`, `moveSpeedUpRate`; damage fills the gauge; highest aggro is the target, a new target gets `+100`, other entries decay `9% + 3`/s (`WorldData/Aggro`) | GF keeps only `Anger@gaugeSize`; no evidence of a rule change | **Implemented** in `npcs/aggro.rs` (`time` and speed from `combat/npc/anger.tsv`) |
 | **Padded x64 Request Frames** | Unpadded 32-bit/early 64-bit layouts | GF `115.02` x64 adds an 8-byte prefix on `C_START_SKILL`, `C_START_TARGETED_SKILL`, `C_START_INSTANCE_SKILL(_EX)`, `C_START_COMBO_INSTANT_SKILL`, `C_SKILL_LEARN_REQUEST` | **Implemented** in `schemas/*.prot` |
 
 ---

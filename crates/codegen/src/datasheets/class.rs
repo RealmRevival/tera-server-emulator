@@ -39,7 +39,7 @@ pub(super) fn mana(user: &Document<'_>) -> io::Result<Table> {
         })
         .collect::<io::Result<Vec<_>>>()?;
     Ok(Table {
-        path: "combat/mana.tsv",
+        path: tera_assets::tables::MANA.path,
         content: tsv(
             &[
                 "class",
@@ -116,7 +116,7 @@ pub(super) fn class_stats(user: &Document<'_>) -> io::Result<Table> {
         rows.push(row);
     }
     Ok(Table {
-        path: "combat/class_stats.tsv",
+        path: tera_assets::tables::CLASS_STATS.path,
         content: tsv(
             &[
                 "class",
@@ -169,7 +169,7 @@ pub(super) fn class_levels(user: &Document<'_>) -> io::Result<Table> {
         }
     }
     Ok(Table {
-        path: "progression/class_levels.tsv",
+        path: tera_assets::tables::CLASS_LEVELS.path,
         content: tsv(&["class", "level", "max_hp", "max_mp"], rows),
     })
 }

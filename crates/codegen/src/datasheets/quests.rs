@@ -39,7 +39,7 @@ pub(super) fn achievement_any_condition(directory: &Path) -> io::Result<Table> {
         }
     }
     Ok(Table {
-        path: "progression/achievement_any_condition.tsv",
+        path: tera_assets::tables::ACHIEVEMENT_ANY_CONDITION.path,
         content: tsv(
             &["achievement_id"],
             ids.into_iter().map(|id| vec![id.to_string()]),
@@ -88,7 +88,7 @@ pub(super) fn complete_buttons(directory: &Path) -> io::Result<Table> {
         }
     }
     Ok(Table {
-        path: "quest/complete_buttons.tsv",
+        path: tera_assets::tables::COMPLETE_BUTTONS.path,
         content: tsv(
             &["quest_id", "task_id", "string_id"],
             rows.into_iter().map(|((quest, task), string)| {
@@ -153,7 +153,7 @@ pub(super) fn task_items(directory: &Path) -> io::Result<Table> {
         }
     }
     Ok(Table {
-        path: "quest/task_items.tsv",
+        path: tera_assets::tables::TASK_ITEMS.path,
         content: tsv(
             &["quest_id", "task_id", "granted", "consumed"],
             rows.into_iter()
@@ -263,7 +263,7 @@ pub(super) fn item_sections(directory: &Path) -> io::Result<Table> {
         }
     }
     Ok(Table {
-        path: "area/item_sections.tsv",
+        path: tera_assets::tables::ITEM_SECTIONS.path,
         content: tsv(
             &[
                 "continent",
@@ -356,7 +356,7 @@ pub(super) fn hunt_credit(directory: &Path) -> io::Result<Table> {
         }
     }
     Ok(Table {
-        path: "quest/hunt_credit.tsv",
+        path: tera_assets::tables::HUNT_CREDIT.path,
         content: tsv(
             &[
                 "quest_id",
@@ -445,7 +445,7 @@ pub(super) fn abnormality_tasks(directory: &Path) -> io::Result<Table> {
         }
     }
     Ok(Table {
-        path: "quest/abnormality_tasks.tsv",
+        path: tera_assets::tables::ABNORMALITY_TASKS.path,
         content: tsv(
             &[
                 "quest_id",

@@ -321,25 +321,31 @@ fn populate(c: &mut Cases) -> Result<()> {
         );
     }
     let mut classes = BTreeMap::new();
-    tsv("assets/game/combat/class_skills_catalog.tsv", |r| {
-        classes.insert(r[0].to_owned(), r[1].to_owned());
-        add(
-            c,
-            "Classes",
-            r[1],
-            &[
-                "Creation",
-                "Starting equipment",
-                "Resource recovery",
-                "Basic attack",
-                "Defensive action",
-                "Class mechanic",
-                "Party role",
-                "Level up",
-                "Skill bar after relog",
-            ],
-        );
-    })?;
+    tsv(
+        &format!(
+            "assets/game/{}",
+            tera_assets::tables::CLASS_SKILLS_CATALOG.path
+        ),
+        |r| {
+            classes.insert(r[0].to_owned(), r[1].to_owned());
+            add(
+                c,
+                "Classes",
+                r[1],
+                &[
+                    "Creation",
+                    "Starting equipment",
+                    "Resource recovery",
+                    "Basic attack",
+                    "Defensive action",
+                    "Class mechanic",
+                    "Party role",
+                    "Level up",
+                    "Skill bar after relog",
+                ],
+            );
+        },
+    )?;
     for (class, skills) in table("class_skills")?
         .as_object()
         .ok_or("Missing classes")?
