@@ -109,6 +109,7 @@ impl NpcRegistry {
             next_hit_id,
             impact_deadlines,
             npc_hits,
+            catalog,
             ..
         } = self;
         for npc in npcs.values_mut() {
@@ -165,6 +166,14 @@ impl NpcRegistry {
             }
             if !npc.abnormalities.is_empty() {
                 npc.expire_abnormalities(&online, now);
+                // A stunned NPC makes no new decision; an attack already under way finishes.
+                if npc.active_attack.is_none()
+                    && catalog
+                        .as_deref()
+                        .is_some_and(|catalog| npc.stunned(now, catalog))
+                {
+                    continue;
+                }
             }
             if npc.returning
                 && npc.aggro_target.is_none()

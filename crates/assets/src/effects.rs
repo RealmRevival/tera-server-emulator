@@ -213,6 +213,7 @@ impl AbnormalityEffectType {
                 | Self::AttackSpeed
                 | Self::DamageTaken
                 | Self::DamageDealtMultiplier
+                | Self::Stun
                 | Self::MoveSpeed
                 | Self::CombatMoveSpeed
                 | Self::MoveSpeedPercent

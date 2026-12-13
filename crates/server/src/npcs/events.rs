@@ -71,6 +71,13 @@ impl SpawnedNpc {
         })
     }
 
+    /// Holds a stun (`AbnormalityEffect` type 211).
+    pub(super) fn stunned(&self, now: Instant, catalog: &RuntimeCatalog) -> bool {
+        self.abnormalities.iter().any(|&(id, until)| {
+            until > now && catalog.abnormality_has_effect(id, AbnormalityEffectType::Stun)
+        })
+    }
+
     /// Stats after the running abnormalities (only the multipliers apply to NPCs so far).
     pub(super) fn stat_sheet(&self, now: Instant, catalog: &RuntimeCatalog) -> StatSheet {
         let mut sheet = StatSheet::default();

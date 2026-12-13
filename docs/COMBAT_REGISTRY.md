@@ -8,13 +8,13 @@ Coverage weighted by how often the historical datasheets author each kind: a com
 
 | System | Kinds | Authored | Coverage |
 | :--- | ---: | ---: | :--- |
-| Abnormality effects | 20/213 | 7240/15151 effect rows | `█████████░░░░░░░░░░░` 47% |
+| Abnormality effects | 21/213 | 7770/15151 effect rows | `██████████░░░░░░░░░░` 51% |
 | Passivity effects | 13/154 | 10602/24263 passivities | `████████░░░░░░░░░░░░` 43% |
 | Quest tasks | 17/38 | 6633/6919 tasks | `███████████████████░` 95% |
 
 ## Abnormality effect types
 
-Implemented: **20** / 213 total authored types (36 catalogued in `AbnormalityEffectType`).
+Implemented: **21** / 213 total authored types (36 catalogued in `AbnormalityEffectType`).
 
 | ID | Variant | Status |
 | ---: | :--- | :--- |
@@ -44,7 +44,7 @@ Implemented: **20** / 213 total authored types (36 catalogued in `AbnormalityEff
 | `162` | `DamageDealtMultiplier` | Implemented |
 | `208` | `SkillCooldown` | Missing |
 | `210` | `Restraint` | Missing |
-| `211` | `Stun` | Missing |
+| `211` | `Stun` | Implemented |
 | `221` | `HpChange` | Missing |
 | `223` | `ApplyAbnormality` | Missing |
 | `227` | `Shield` | Implemented |

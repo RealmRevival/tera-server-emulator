@@ -35,7 +35,10 @@ fn guard_catalog() -> RuntimeCatalog {
     write("teleports.json", "[]");
     write("work_objects.json", "[]");
     write("quests.json", "[]");
-    write("abnormalities.json", "[]");
+    write(
+        "abnormalities.json",
+        r#"[{"Id":70000,"DurationMs":5000,"TooltipValues":[{"EffectType":211,"Value":5}]}]"#,
+    );
     write(
         "npc_skills.json",
         r#"[{"HuntingZoneId":99,"TemplateId":165,"Skills":[
@@ -74,24 +77,9 @@ fn guard_catalog() -> RuntimeCatalog {
     catalog
 }
 
-fn find(registry: &NpcRegistry, key: QuestNpc) -> u64 {
-    registry
-        .npcs
-        .values()
-        .find(|npc| npc.template.key == key)
-        .unwrap()
-        .game_id
-}
-
-#[test]
-fn a_guard_attacks_a_nearby_monster_which_fights_back_without_killing_it() {
-    let catalog = Arc::new(guard_catalog());
-    let space = WorldSpace::Shared(ZONE);
-    let mut registry = NpcRegistry::default();
-    registry.attach_catalog(catalog.clone());
-    registry.ensure_space(space, &catalog);
-    let (guard, raider) = (find(&registry, GUARD), find(&registry, RAIDER));
-    let (mailbox, mut inbox) = mpsc::channel(4096);
+/// A player in the zone who sees every NPC, so the zone ticks.
+fn watcher(registry: &NpcRegistry) -> (Players, mpsc::Receiver<Vec<u8>>) {
+    let (mailbox, inbox) = mpsc::channel(4096);
     let (work_mailbox, _work_inbox) = mpsc::channel(64);
     let players = Players::default();
     players.lock().players.insert(
@@ -130,6 +118,27 @@ fn a_guard_attacks_a_nearby_monster_which_fights_back_without_killing_it() {
             block: Default::default(),
         },
     );
+    (players, inbox)
+}
+
+fn find(registry: &NpcRegistry, key: QuestNpc) -> u64 {
+    registry
+        .npcs
+        .values()
+        .find(|npc| npc.template.key == key)
+        .unwrap()
+        .game_id
+}
+
+#[test]
+fn a_guard_attacks_a_nearby_monster_which_fights_back_without_killing_it() {
+    let catalog = Arc::new(guard_catalog());
+    let space = WorldSpace::Shared(ZONE);
+    let mut registry = NpcRegistry::default();
+    registry.attach_catalog(catalog.clone());
+    registry.ensure_space(space, &catalog);
+    let (guard, raider) = (find(&registry, GUARD), find(&registry, RAIDER));
+    let (players, mut inbox) = watcher(&registry);
     let usage = crate::fallbacks::Usage::default();
     let deadline = Instant::now() + Duration::from_secs(4);
     loop {
@@ -178,6 +187,42 @@ fn a_guard_attacks_a_nearby_monster_which_fights_back_without_killing_it() {
     registry.apply_npc_hits(&online, Instant::now());
     assert!(registry.npcs[&guard].alive);
     assert_eq!(registry.npcs[&guard].hp, 1);
+}
+
+#[test]
+fn a_stunned_guard_makes_no_move_until_the_stun_ends() {
+    let catalog = Arc::new(guard_catalog());
+    let space = WorldSpace::Shared(ZONE);
+    let mut registry = NpcRegistry::default();
+    registry.attach_catalog(catalog.clone());
+    registry.ensure_space(space, &catalog);
+    let (guard, raider) = (find(&registry, GUARD), find(&registry, RAIDER));
+    let (players, _inbox) = watcher(&registry);
+    let usage = crate::fallbacks::Usage::default();
+    let stun_ends = Instant::now() + Duration::from_millis(400);
+    registry
+        .npcs
+        .get_mut(&guard)
+        .unwrap()
+        .abnormalities
+        .push((70000, stun_ends));
+    while Instant::now() < stun_ends {
+        registry.tick(&players, &usage, None);
+        assert_eq!(
+            registry.npcs[&guard].npc_target, None,
+            "stunned guard acted"
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let deadline = Instant::now() + Duration::from_secs(4);
+    while registry.npcs[&raider].hp == registry.npcs[&raider].max_hp {
+        assert!(
+            Instant::now() < deadline,
+            "guard never attacked after the stun"
+        );
+        registry.tick(&players, &usage, None);
+        std::thread::sleep(Duration::from_millis(10));
+    }
 }
 
 #[test]
