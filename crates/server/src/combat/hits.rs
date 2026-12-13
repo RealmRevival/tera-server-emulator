@@ -109,6 +109,7 @@ pub(super) async fn resolve_skill_hits(
             continue;
         }
         let stats = visit.combat_stats();
+        let sheet = visit.stat_sheet();
         let defender = (spec.power > 0.0)
             .then(|| npcs.lock().defender(space, target_id, xyz))
             .flatten();
@@ -119,7 +120,8 @@ pub(super) async fn resolve_skill_hits(
                 stats.gear.min_atk,
                 stats.gear.max_atk,
                 stats.power_bonus,
-            );
+            )
+            .with_stats(&sheet);
             let skill_categories = catalog
                 .combat
                 .player_skill(template_id, raw_skill_id)
@@ -158,6 +160,7 @@ pub(super) async fn resolve_skill_hits(
                 is_crit,
             )
         };
+        let damage = crate::stats::dealt(&sheet, damage);
         let (outcome, air_reaction, applied) = {
             let mut registry = npcs.lock();
             let Some(outcome) = registry.apply_damage(space, target_id, char_id, damage) else {

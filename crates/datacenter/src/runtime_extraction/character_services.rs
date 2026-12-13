@@ -397,8 +397,8 @@ struct Abnormality {
     stack_trigger: Option<crate::AbnormalityStackTrigger>,
     #[serde(skip_serializing_if = "is_zero_i64")]
     shield: i64,
-    power_bonus: i32,
-    endurance_bonus: i32,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    stat_effects: Vec<crate::StatEffect>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     ticks: Vec<AbnormalityTick>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -484,11 +484,10 @@ fn abnormalities(doc: &Document) -> io::Result<Vec<Abnormality>> {
                     abnormality.speed_bonus,
                     abnormality.combat_speed_bonus,
                     abnormality.attack_speed_bonus,
-                    abnormality.power_bonus,
-                    abnormality.endurance_bonus,
                 ]
                 .iter()
                 .any(|&value| value != 0)
+                || !abnormality.stat_effects.is_empty()
                 || !abnormality.ticks.is_empty()
                 || abnormality.shield > 0;
             if has_runtime_effect || !abnormality.tooltip_values.is_empty() {
@@ -497,8 +496,6 @@ fn abnormalities(doc: &Document) -> io::Result<Vec<Abnormality>> {
                 }
                 abnormality.speed_bonus = abnormality.speed_bonus.clamp(-150, 300);
                 abnormality.combat_speed_bonus = abnormality.combat_speed_bonus.clamp(-150, 300);
-                abnormality.power_bonus = abnormality.power_bonus.clamp(-200, 500);
-                abnormality.endurance_bonus = abnormality.endurance_bonus.clamp(-200, 500);
                 effects.insert(id, abnormality);
             }
         }
@@ -512,6 +509,17 @@ fn is_zero_i64(value: &i64) -> bool {
 
 impl Abnormality {
     fn accumulate(&mut self, kind: i32, method: i32, value: f32, interval: i32) {
+        // Creature stats (max HP and MP, power, endurance, critical factor and resist, impact,
+        // balance, attack speed with 45 sharing 24's stat, damage taken and dealt) run through
+        // the runtime stat engine.
+        if matches!(kind, 1..=4 | 6..=9 | 24 | 45 | 104 | 162) && (1..=4).contains(&method) {
+            self.stat_effects.push(crate::StatEffect {
+                kind: kind as u16,
+                method: method as u8,
+                value,
+            });
+            return;
+        }
         let bonus = |factor| {
             let value = if method == 3 {
                 (value - 1.0) * factor
@@ -528,14 +536,8 @@ impl Abnormality {
             Some(tera_assets::effects::AbnormalityEffectType::CombatMoveSpeed) if method == 2 => {
                 self.combat_speed_bonus = self.combat_speed_bonus.saturating_add(bonus(150.0));
             }
-            Some(tera_assets::effects::AbnormalityEffectType::AttackSpeed) if method == 3 => {
+            Some(tera_assets::effects::AbnormalityEffectType::SkillAttackSpeed) if method == 3 => {
                 self.attack_speed_bonus = self.attack_speed_bonus.saturating_add(bonus(100.0));
-            }
-            Some(tera_assets::effects::AbnormalityEffectType::Power) => {
-                self.power_bonus = self.power_bonus.wrapping_add(bonus(50.0));
-            }
-            Some(tera_assets::effects::AbnormalityEffectType::Endurance) => {
-                self.endurance_bonus = self.endurance_bonus.wrapping_add(bonus(50.0));
             }
             // Flat absorb pools (`method` 0 or 2); the historical sheets author no percentages.
             Some(tera_assets::effects::AbnormalityEffectType::Shield)

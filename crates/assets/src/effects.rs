@@ -24,31 +24,43 @@ pub enum AbnormalityEffectType {
     CritResist = 7,
     ImpactFactor = 8,
     BalanceFactor = 9,
-    AttackPower = 19,
-    Defense = 20,
-    DamageTaken = 24,
+    CritPower = 19,
+    /// Threat the holder's attacks generate.
+    Threat = 20,
+    /// Attack speed of every skill (45 lowers the same stat).
+    AttackSpeed = 24,
     CombatMoveSpeed = 25,
     MoveSpeedPercent = 27,
-    Stun = 28,
-    Sleep = 29,
-    Root = 30,
-    Silence = 31,
+    /// Movement slows authored as a share of speed.
+    Slow = 28,
+    /// Full-charge and overcharge bonuses.
+    ChargeBoost = 29,
+    Condition = 30,
+    GatheringSkill = 31,
     /// HP change per tick (`method` 3: fraction of maximum, 2: flat); negative values drain.
     PeriodicHpChange = 51,
     /// MP change per tick, with the same methods as HP.
     PeriodicMpChange = 52,
     /// Stamina (class resource) change per tick.
     PeriodicStaminaChange = 53,
+    /// Multiplies the damage the holder takes: `0` makes it invulnerable, `1.2` adds 20%.
+    DamageTaken = 104,
+    /// Multiplies the healing the holder receives.
+    HealReceived = 105,
     /// Multiplies the damage the holder deals (`method` 3), e.g. potions of power and glyphs.
     DamageDealtMultiplier = 162,
-    SkillCategoryDamage = 208,
-    SkillCategoryCooldown = 210,
-    SkillCategoryCastSpeed = 211,
-    Invincible = 221,
-    Block = 223,
+    SkillCooldown = 208,
+    /// Binds, airborne holds and similar loss of control.
+    Restraint = 210,
+    Stun = 211,
+    /// Instant HP change; authored as a large negative amount, it kills the holder.
+    HpChange = 221,
+    /// Applies the abnormality named by its value.
+    ApplyAbnormality = 223,
     /// Absorbs incoming damage up to a flat pool before HP drops.
     Shield = 227,
-    AttackSpeed = 235,
+    /// Attack speed of the skill categories the abnormality names (chained and basic attacks).
+    SkillAttackSpeed = 235,
     GlyphOrVisualFlag = 241,
     /// Immunity to damage, reactions or abnormalities (`method` selects which). NPCs holding
     /// it take no damage, as the Argon Predator during its argon spike phase (`99000085`).
@@ -70,26 +82,28 @@ impl AbnormalityEffectType {
         Self::CritResist,
         Self::ImpactFactor,
         Self::BalanceFactor,
-        Self::AttackPower,
-        Self::Defense,
-        Self::DamageTaken,
+        Self::CritPower,
+        Self::Threat,
+        Self::AttackSpeed,
         Self::CombatMoveSpeed,
         Self::MoveSpeedPercent,
-        Self::Stun,
-        Self::Sleep,
-        Self::Root,
-        Self::Silence,
+        Self::Slow,
+        Self::ChargeBoost,
+        Self::Condition,
+        Self::GatheringSkill,
         Self::PeriodicHpChange,
         Self::PeriodicMpChange,
         Self::PeriodicStaminaChange,
+        Self::DamageTaken,
+        Self::HealReceived,
         Self::DamageDealtMultiplier,
-        Self::SkillCategoryDamage,
-        Self::SkillCategoryCooldown,
-        Self::SkillCategoryCastSpeed,
-        Self::Invincible,
-        Self::Block,
+        Self::SkillCooldown,
+        Self::Restraint,
+        Self::Stun,
+        Self::HpChange,
+        Self::ApplyAbnormality,
         Self::Shield,
-        Self::AttackSpeed,
+        Self::SkillAttackSpeed,
         Self::GlyphOrVisualFlag,
         Self::Immunity,
         Self::StackTrigger,
@@ -108,26 +122,28 @@ impl AbnormalityEffectType {
             7 => Some(Self::CritResist),
             8 => Some(Self::ImpactFactor),
             9 => Some(Self::BalanceFactor),
-            19 => Some(Self::AttackPower),
-            20 => Some(Self::Defense),
-            24 => Some(Self::DamageTaken),
+            19 => Some(Self::CritPower),
+            20 => Some(Self::Threat),
+            24 => Some(Self::AttackSpeed),
             25 => Some(Self::CombatMoveSpeed),
             27 => Some(Self::MoveSpeedPercent),
-            28 => Some(Self::Stun),
-            29 => Some(Self::Sleep),
-            30 => Some(Self::Root),
-            31 => Some(Self::Silence),
+            28 => Some(Self::Slow),
+            29 => Some(Self::ChargeBoost),
+            30 => Some(Self::Condition),
+            31 => Some(Self::GatheringSkill),
             51 => Some(Self::PeriodicHpChange),
             52 => Some(Self::PeriodicMpChange),
             53 => Some(Self::PeriodicStaminaChange),
+            104 => Some(Self::DamageTaken),
+            105 => Some(Self::HealReceived),
             162 => Some(Self::DamageDealtMultiplier),
-            208 => Some(Self::SkillCategoryDamage),
-            210 => Some(Self::SkillCategoryCooldown),
-            211 => Some(Self::SkillCategoryCastSpeed),
-            221 => Some(Self::Invincible),
-            223 => Some(Self::Block),
+            208 => Some(Self::SkillCooldown),
+            210 => Some(Self::Restraint),
+            211 => Some(Self::Stun),
+            221 => Some(Self::HpChange),
+            223 => Some(Self::ApplyAbnormality),
             227 => Some(Self::Shield),
-            235 => Some(Self::AttackSpeed),
+            235 => Some(Self::SkillAttackSpeed),
             241 => Some(Self::GlyphOrVisualFlag),
             245 => Some(Self::Immunity),
             248 => Some(Self::StackTrigger),
@@ -152,26 +168,28 @@ impl AbnormalityEffectType {
             Self::CritResist => "CritResist",
             Self::ImpactFactor => "ImpactFactor",
             Self::BalanceFactor => "BalanceFactor",
-            Self::AttackPower => "AttackPower",
-            Self::Defense => "Defense",
-            Self::DamageTaken => "DamageTaken",
+            Self::CritPower => "CritPower",
+            Self::Threat => "Threat",
+            Self::AttackSpeed => "AttackSpeed",
             Self::CombatMoveSpeed => "CombatMoveSpeed",
             Self::MoveSpeedPercent => "MoveSpeedPercent",
-            Self::Stun => "Stun",
-            Self::Sleep => "Sleep",
-            Self::Root => "Root",
-            Self::Silence => "Silence",
+            Self::Slow => "Slow",
+            Self::ChargeBoost => "ChargeBoost",
+            Self::Condition => "Condition",
+            Self::GatheringSkill => "GatheringSkill",
             Self::PeriodicHpChange => "PeriodicHpChange",
             Self::PeriodicMpChange => "PeriodicMpChange",
             Self::PeriodicStaminaChange => "PeriodicStaminaChange",
+            Self::DamageTaken => "DamageTaken",
+            Self::HealReceived => "HealReceived",
             Self::DamageDealtMultiplier => "DamageDealtMultiplier",
-            Self::SkillCategoryDamage => "SkillCategoryDamage",
-            Self::SkillCategoryCooldown => "SkillCategoryCooldown",
-            Self::SkillCategoryCastSpeed => "SkillCategoryCastSpeed",
-            Self::Invincible => "Invincible",
-            Self::Block => "Block",
+            Self::SkillCooldown => "SkillCooldown",
+            Self::Restraint => "Restraint",
+            Self::Stun => "Stun",
+            Self::HpChange => "HpChange",
+            Self::ApplyAbnormality => "ApplyAbnormality",
             Self::Shield => "Shield",
-            Self::AttackSpeed => "AttackSpeed",
+            Self::SkillAttackSpeed => "SkillAttackSpeed",
             Self::GlyphOrVisualFlag => "GlyphOrVisualFlag",
             Self::Immunity => "Immunity",
             Self::StackTrigger => "StackTrigger",
@@ -184,15 +202,24 @@ impl AbnormalityEffectType {
     pub const fn implemented(self) -> bool {
         matches!(
             self,
-            Self::Power
+            Self::MaxHp
+                | Self::MaxMp
+                | Self::Power
                 | Self::Endurance
+                | Self::CritFactor
+                | Self::CritResist
+                | Self::ImpactFactor
+                | Self::BalanceFactor
+                | Self::AttackSpeed
+                | Self::DamageTaken
+                | Self::DamageDealtMultiplier
                 | Self::MoveSpeed
                 | Self::CombatMoveSpeed
                 | Self::MoveSpeedPercent
                 | Self::PeriodicHpChange
                 | Self::PeriodicMpChange
                 | Self::Shield
-                | Self::AttackSpeed
+                | Self::SkillAttackSpeed
                 | Self::StackTrigger
                 | Self::Immunity
         )

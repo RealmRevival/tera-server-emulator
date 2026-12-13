@@ -5,6 +5,8 @@ use std::io;
 use tera_database::{Container, Item, Store};
 use tera_datacenter::{EquipmentCombatStats, RuntimeCatalog};
 
+use crate::stat_sheet::{Stat, StatSheet};
+
 pub(crate) struct Inputs {
     pub gear: EquipmentCombatStats,
     pub item_level: f32,
@@ -61,7 +63,6 @@ pub(crate) fn item_level(catalog: &RuntimeCatalog, equipped: &[Item]) -> f32 {
 pub(crate) struct CombatStats {
     pub gear: EquipmentCombatStats,
     pub power_bonus: i32,
-    pub endurance_bonus: i32,
 }
 
 impl CombatStats {
@@ -82,34 +83,54 @@ impl CombatStats {
     }
 }
 
+/// What another actor's hit needs from a player: equipment defence, the player's own stats
+/// and the stat effects of their abnormalities until they end.
 #[derive(Clone, Default)]
 pub(crate) struct IncomingStats {
     pub gear_defense: i32,
-    pub endurance: Vec<(tokio::time::Instant, i32)>,
+    pub base: StatSheet,
+    pub effects: Vec<(tokio::time::Instant, tera_datacenter::StatEffect)>,
 }
 
 impl IncomingStats {
-    /// Endurance from active abnormalities.
-    pub fn endurance_bonus(&self) -> i32 {
+    /// The player's stats with the abnormalities still running.
+    pub fn sheet(&self) -> StatSheet {
         let now = tokio::time::Instant::now();
-        self.endurance
-            .iter()
-            .filter(|(until, _)| *until > now)
-            .fold(0_i32, |total, &(_, delta)| total.saturating_add(delta))
+        let mut sheet = self.base;
+        sheet.apply(
+            self.effects
+                .iter()
+                .filter(|(until, _)| *until > now)
+                .map(|(_, effect)| (effect, 1)),
+        );
+        sheet
     }
 
+    /// Endurance from active abnormalities.
+    pub fn endurance_bonus(&self) -> i32 {
+        (self.sheet().get(Stat::Endurance) - self.base.get(Stat::Endurance)).round() as i32
+    }
+
+    /// Damage of an estimated (non-formula) hit after defence and damage taken.
     pub fn damage(&self, level: i32, damage: i64) -> i64 {
         let level = i64::from(level.max(1));
-        let now = tokio::time::Instant::now();
-        let endurance = self
-            .endurance
-            .iter()
-            .filter(|(until, _)| *until > now)
-            .fold(0_i32, |total, &(_, delta)| total.saturating_add(delta));
-        let endurance_defense = i64::from(endurance) * (80 + level * 15) / (50 + level * 2);
+        let endurance = i64::from(self.endurance_bonus());
+        let endurance_defense = endurance * (80 + level * 15) / (50 + level * 2);
         let mitigation = (i64::from(self.gear_defense) + endurance_defense) / 4;
-        damage.saturating_sub(mitigation).max(10)
+        taken(&self.sheet(), damage.saturating_sub(mitigation).max(10))
     }
+}
+
+/// `damage` scaled by the attacker's damage-dealt stat.
+pub(crate) fn dealt(sheet: &StatSheet, damage: i64) -> i64 {
+    let scaled = damage as f64 * sheet.get(Stat::DamageDealt).max(0.0);
+    (scaled.round() as i64).max(i64::from(damage > 0))
+}
+
+/// `damage` scaled by the target's damage-taken stat.
+pub(crate) fn taken(sheet: &StatSheet, damage: i64) -> i64 {
+    let scaled = damage as f64 * sheet.get(Stat::DamageTaken).max(0.0);
+    (scaled.round() as i64).max(i64::from(damage > 0))
 }
 
 #[cfg(test)]
@@ -120,14 +141,30 @@ mod tests {
     #[test]
     fn combat_modifiers_apply_and_expired_endurance_is_ignored() {
         let now = tokio::time::Instant::now();
-        let defenses = IncomingStats {
+        let effect = |kind, value| tera_datacenter::StatEffect {
+            kind,
+            method: 2,
+            value,
+        };
+        let mut defenses = IncomingStats {
             gear_defense: 160,
-            endurance: vec![
-                (now - Duration::from_secs(1), 200),
-                (now + Duration::from_secs(1), 52),
+            base: StatSheet::default(),
+            effects: vec![
+                (now - Duration::from_secs(1), effect(4, 200.0)),
+                (now + Duration::from_secs(1), effect(4, 52.0)),
             ],
         };
         assert_eq!(defenses.damage(1, 200), 137);
+        // Contagion-style debuff: 20% more damage taken.
+        defenses.effects.push((
+            now + Duration::from_secs(1),
+            tera_datacenter::StatEffect {
+                kind: 104,
+                method: 3,
+                value: 1.2,
+            },
+        ));
+        assert_eq!(defenses.damage(1, 200), 164);
         assert_eq!(
             CombatStats::default().outgoing_damage(1, 0, 1.0, false),
             235

@@ -10,7 +10,7 @@ Delayed launches now own their effects until release. Verify interrupted casts a
 
 Inventory changes now require a transaction or savepoint. Test discarding a partial stack and retrieving a stored starting item on desktop. Stored copies count toward recovery and must be retrieved for use.
 
-Rebuild the runtime catalog for format 22. Run `cargo test --locked -p tera-datacenter gf_branch_routes -- --ignored --nocapture` with local GF data. World stages restored routes in 11 missions. Verify choices and endings in 801, 3901 and 4001 on desktop. Event credits now commit together, with a savepoint per quest. Recovery checks the active step and reports changed slots. #28 and #33 still need fresh desktop evidence.
+Rebuild the runtime catalog for format 24. Run `cargo test --locked -p tera-datacenter gf_branch_routes -- --ignored --nocapture` with local GF data. World stages restored routes in 11 missions. Verify choices and endings in 801, 3901 and 4001 on desktop. Event credits now commit together, with a savepoint per quest. Recovery checks the active step and reports changed slots. #28 and #33 still need fresh desktop evidence.
 
 The opcode registry distinguishes ignored requests, empty responses, partial handlers and routes. Use `// coverage: empty` or `// coverage: partial` on registrations and rerun `tera-codegen progress` after a change.
 
@@ -41,6 +41,12 @@ Issue #30. Bertell remains visible through the first objective of For Valorous S
 Only desktop testers mark checkboxes. Source keys stay in Markdown comments. Unresolved labels are omitted from the totals. Full generation reads the GF image and runtime catalog. Summary refresh works without local client data.
 
 Keep this file at or under 200 lines. Older sessions live in git history (and, on the owner's machine, in the gitignored `docs/SESSION_HISTORY.local.md`). Commit handoff and doc updates together with the feature, fix or refactor they describe, never on their own.
+
+## Abnormality stat engine (2026-12-13)
+
+- Effects now run through the historical four-method engine (`stat_sheet.rs`): 1 sets, 2 adds, 3 adds a share of the post-1/2 value (percentages add up; the `0.999999` pivot is kept), 4 multiplies. Catalog format 24 keeps raw `StatEffects` for max HP/MP, power, endurance, crit factor/resist, impact, balance, attack speed (24, 45), damage taken (104) and dealt (162). They drive `S_PLAYER_STAT_UPDATE` (class base plus bonus fields), max HP/MP, attacker and defender stats and the damage multipliers.
+- Effect-type names were checked against the datasheet names and corrected: 24 is attack speed, not damage taken; 104 is damage taken (`0` = invulnerable); 235 is category-limited attack speed; 211 stun, 210 restraint, 221 instant HP change (no longer makes NPCs immune), 19 crit power, 20 threat. Rebuild `data/game_data`. Desktop check: a 20% attack-speed buff shows `+24` on a Warrior and speeds skills.
+- Next: skill debuffs on NPCs (they only land on the caster), passivities through the same engine, crowd control.
 
 ## Skill targetings (2026-12-13)
 
@@ -87,18 +93,6 @@ Keep this file at or under 200 lines. Older sessions live in git history (and, o
 
 - Opening a quest conversation (type 3) no longer credits its talk objective; the closing button (`Choice::Confirm`) does, then turns in a quest whose last talk this was, opens the next conversation at the same NPC, or closes. Closing the window leaves the objective pending. Manual branches were already deferred; auto branches now roll on confirmation.
 - Desktop retest wanted: Niyum in 59902 should keep "talk" until **F**, then show the Thorn Bush step.
-
-## CI and launcher icon (2026-12-11)
-
-- Windows reports a client that closes while the server is writing as `ConnectionAborted` (10053); the server and the test harness now treat it like `ConnectionReset`/EOF as a normal disconnect.
-- The combat end-to-end test respawns its mob after 1500 ms (was 350 ms) so the respawn cannot overtake the cooldown rejection on slow runners.
-- CI caches Cargo builds (`Swatinem/rust-cache`, saved from `main` only), cancels superseded runs only on PRs so every `main` push is verified, and uses the Node 24 action majors.
-- `assets/ui/tera.ico` is now the client's own icon (6 images, 16-64 px) rebuilt from the GF `TERA.exe` icon group, as DarkBlood ships its game icon; the launcher and installer embed it unchanged.
-
-## Server banner (2026-12-11)
-
-- The first world entry of a connection sends a `System` chat line naming the project and its GitHub link, right after `S_USER_BLOCK_LIST` (`session.greeted`); the test login helper expects that `S_CHAT`.
-- `NOTICE.md` adds AGPL section 7(b) terms: every version must keep showing users that attribution; the release ZIP ships it next to `LICENSE`.
 
 ## Blocking (2026-12-11)
 
@@ -180,7 +174,7 @@ Keep this file at or under 200 lines. Older sessions live in git history (and, o
 ## Combat and quest parity pass (2026-12-06)
 
 - GF omits the damage-immunity window from player skill actions. The catalog matches historical skill windows and exception categories by template, skill and primary category. Warrior Evasive Roll authors a 0–1,000 ms hit window and a distinct 0–850 ms movement window. Incoming NPC hits now check the former at their impact time.
-- Historical second-hit targetings reuse the ID of their primary targeting. The catalog attaches their self effects to the primary impact time. Effect 248 triggers a linked effect at the authored threshold, then adjusts the retained count by method. Effect 235 supplies the generic attack-speed modifier. Warrior Combo Attack links 14 stacks to a 10 s, +20% speed bonus and retains 13 stacks when it triggers. The linked bonus does not refresh while active. Misses and unrelated skills do not advance it. Authored application chances and intermediate icon presentation still need parity work.
+- Historical second-hit targetings reuse the ID of their primary targeting. The catalog attaches their self effects to the primary impact time. Effect 248 triggers a linked effect at the authored threshold, then adjusts the retained count by method. Effect 235 supplies the category-limited attack-speed modifier. Warrior Combo Attack links 14 stacks to a 10 s, +20% speed bonus and retains 13 stacks when it triggers. The linked bonus does not refresh while active. Misses and unrelated skills do not advance it. Authored application chances and intermediate icon presentation still need parity work.
 - Combative Strike rank I authors a 74 HP cost in both sources. The runtime projects and spends authored cast HP costs alongside MP and stamina. Both sources give the Argon Predator the same three rest-pose hit cylinders. Melee uses projected bodies, while NPC telegraphs use authored radial bounds, origin and sector rotation. Desktop tests still need to cover the telegraph edge and terrain height.
 - Source placements keep nearby guide arrows and their signed turn-unit headings. The historical spawn writer carries a 16-bit heading immediately after XYZ. The client's visual orientation still needs a desktop check. The 16 historical placements for Argon Soldier `599:5022` are neutral, so their aggro behavior stays as authored.
 - For Valorous Service (`59912`): territory crossings now drive the next task's work and movie sync immediately. The historical quest plays movie 3003, grants item 81258 on acceptance and removes it at the final talk. Active item-use tasks restore that configured starting item if missing, including characters already at task 10. Catalog format 14 requires regeneration.

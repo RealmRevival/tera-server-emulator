@@ -4,11 +4,26 @@
 use super::*;
 
 impl Visit {
+    /// Skill speed: the attack-speed stat's share of the class base, plus the percentages of
+    /// abnormalities limited to `categories` (added, as the stat engine adds percentages).
     pub(crate) fn attack_speed_multiplier(&self, categories: &[i32]) -> f32 {
-        1.0 + f32::from(self.attack_speed_bonus(categories)) / 100.0
+        let base = self.base_stat_sheet().get(Stat::AttackSpeed).max(1.0);
+        let stat = self.stat_sheet().get(Stat::AttackSpeed);
+        let multiplier =
+            stat / base + f64::from(self.category_attack_speed_bonus(categories)) / 100.0;
+        multiplier.max(0.25) as f32
     }
 
-    fn attack_speed_bonus(&self, categories: &[i32]) -> i16 {
+    /// Attack-speed bonus the stat update shows: the class base times the global multiplier.
+    fn attack_speed_bonus(&self) -> i16 {
+        let base = self.base_stat_sheet().get(Stat::AttackSpeed);
+        let bonus = base * (f64::from(self.attack_speed_multiplier(&[])) - 1.0);
+        bonus
+            .round()
+            .clamp(f64::from(i16::MIN), f64::from(i16::MAX)) as i16
+    }
+
+    fn category_attack_speed_bonus(&self, categories: &[i32]) -> i16 {
         let now = tokio::time::Instant::now();
         self.abnormalities
             .iter()
@@ -158,20 +173,64 @@ impl Visit {
     }
 
     pub(crate) fn combat_stats(&self) -> CombatStats {
-        let mut stats = CombatStats {
+        let base = self.base_stat_sheet();
+        let sheet = self.stat_sheet();
+        let bonus = |stat| (sheet.get(stat) - base.get(stat)).round() as i32;
+        CombatStats {
             gear: self.stat_inputs.gear,
-            ..CombatStats::default()
-        };
-        let now = tokio::time::Instant::now();
-        for (&id, &deadline) in &self.abnormalities {
-            if deadline > now {
-                let effect = self.catalog.abnormality_stats(id);
-                stats.power_bonus = stats.power_bonus.saturating_add(effect.power_bonus);
-                stats.endurance_bonus =
-                    stats.endurance_bonus.saturating_add(effect.endurance_bonus);
-            }
+            power_bonus: bonus(Stat::Power),
         }
-        stats
+    }
+
+    /// The character's own stats before abnormalities.
+    pub(crate) fn base_stat_sheet(&self) -> StatSheet {
+        let character = self.character();
+        crate::stat_sheet::player_base(
+            character.Class,
+            character.Level.max(1),
+            &self.stat_inputs.gear,
+        )
+    }
+
+    /// Stats after the running abnormalities, in the historical order.
+    pub(crate) fn stat_sheet(&self) -> StatSheet {
+        let now = tokio::time::Instant::now();
+        let mut sheet = self.base_stat_sheet();
+        sheet.apply(
+            self.abnormalities
+                .iter()
+                .filter(|(_, deadline)| **deadline > now)
+                .flat_map(|(&id, _)| self.catalog.abnormality_stat_effects(id))
+                .map(|effect| (effect, 1)),
+        );
+        sheet
+    }
+
+    /// Whether abnormality `id` changes anything the stat update shows.
+    pub(crate) fn abnormality_changes_stats(&self, id: u32) -> bool {
+        let effect = self.catalog.abnormality_stats(id);
+        effect.attack_speed_bonus != 0
+            || effect.speed_bonus != 0
+            || effect.combat_speed_bonus != 0
+            || !self.catalog.abnormality_stat_effects(id).is_empty()
+    }
+
+    /// Republishes stats after abnormalities changed: maximum HP and MP follow the stat sheet
+    /// (current values never exceed the new maximum), and other actors' hits see the change.
+    pub(crate) fn refresh_stats(&mut self) -> io::Result<Vec<Vec<u8>>> {
+        let sheet = self.stat_sheet();
+        let max_hp = sheet.whole(Stat::MaxHp).max(1);
+        let max_mp = i32::try_from(sheet.whole(Stat::MaxMp).max(0)).unwrap_or(i32::MAX);
+        if self.entered()
+            && let Some(player) = self.online.lock().players.get_mut(&self.character().Id)
+        {
+            player.max_hp = max_hp;
+            player.max_mp = max_mp;
+            player.hp = player.hp.min(max_hp);
+            player.mp = player.mp.min(max_mp);
+        }
+        self.sync_combat_stats();
+        Ok(vec![self.build_stat_update().encode()?])
     }
 
     pub(crate) fn crest_skill_modifiers(&self, categories: &[i32]) -> (f64, i32) {
@@ -204,12 +263,15 @@ impl Visit {
     pub(super) fn incoming_stats(&self) -> IncomingStats {
         IncomingStats {
             gear_defense: self.stat_inputs.gear.defense,
-            endurance: self
+            base: self.base_stat_sheet(),
+            effects: self
                 .abnormalities
                 .iter()
-                .filter_map(|(&id, &until)| {
-                    let delta = self.catalog.abnormality_stats(id).endurance_bonus;
-                    (delta != 0).then_some((until, delta))
+                .flat_map(|(&id, &until)| {
+                    self.catalog
+                        .abnormality_stat_effects(id)
+                        .iter()
+                        .map(move |&effect| (until, effect))
                 })
                 .collect(),
         }
@@ -231,8 +293,11 @@ impl Visit {
     pub fn build_stat_update(&self) -> S_PLAYER_STAT_UPDATE {
         let vitals = self.vitals();
         let level = self.character().Level.max(1);
-        let power = 50 + level * 2;
-        let endurance = 50 + level * 2;
+        let base = self.base_stat_sheet();
+        let sheet = self.stat_sheet();
+        let class_stats = tera_assets::class_stats(self.character().Class);
+        let whole = |sheet: &StatSheet, stat| sheet.whole(stat) as i32;
+        let bonus = |stat| whole(&sheet, stat) - whole(&base, stat);
         let stats = self.combat_stats();
         let atk_min = (80 + level * 25).saturating_add(stats.gear.min_atk);
         let atk_max = (120 + level * 35)
@@ -265,22 +330,32 @@ impl Visit {
         let speed = speed
             .saturating_add(self.combat_speed_bonus())
             .saturating_add(if self.mount_id != 0 { 130 } else { 0 });
-        let (base_walk_speed, base_run_speed, base_attack_speed) =
-            class_base_speeds(character.Class);
+        let (base_walk_speed, base_run_speed) = class_base_speeds(character.Class);
         S_PLAYER_STAT_UPDATE {
             Hp: vitals.hp,
             Mp: vitals.mp,
             MaxHp: vitals.max_hp,
             MaxMp: vitals.max_mp,
-            Power: power,
-            Endurance: endurance,
-            AttackSpeed: base_attack_speed,
+            Power: whole(&base, Stat::Power),
+            Endurance: whole(&base, Stat::Endurance),
+            CritRate: base.get(Stat::CritFactor) as f32,
+            CritResist: base.get(Stat::CritResist) as f32,
+            CritPower: class_stats.critical_power as f32,
+            CritPowerPhysical: class_stats.physical_critical_power as f32,
+            CritPowerMagical: class_stats.magical_critical_power as f32,
+            AttackSpeed: whole(&base, Stat::AttackSpeed) as i16,
             RunSpeed: base_run_speed,
             WalkSpeed: base_walk_speed,
-            PowerBonus: stats.power_bonus,
-            EnduranceBonus: stats.endurance_bonus,
-            ImpactFactor: 50_i32.saturating_add(stats.gear.impact),
-            BalanceFactor: 50_i32.saturating_add(stats.gear.balance),
+            PowerBonus: bonus(Stat::Power),
+            EnduranceBonus: bonus(Stat::Endurance),
+            ImpactFactor: whole(&base, Stat::Impact),
+            BalanceFactor: whole(&base, Stat::Balance),
+            ImpactFactorBonus: bonus(Stat::Impact),
+            BalanceFactorBonus: bonus(Stat::Balance),
+            CritRateBonus: (sheet.get(Stat::CritFactor) - base.get(Stat::CritFactor)) as f32,
+            CritResistBonus: (sheet.get(Stat::CritResist) - base.get(Stat::CritResist)) as f32,
+            HpBonus: bonus(Stat::MaxHp),
+            MpBonus: bonus(Stat::MaxMp),
             TotalAttack: atk_max,
             TotalDefense: def,
             AttackMin: atk_min,
@@ -293,7 +368,7 @@ impl Visit {
             DefensePhysical: def,
             DefenseMagical: def,
             RunSpeedBonus: speed.clamp(i32::from(i16::MIN), i32::from(i16::MAX)) as i16,
-            AttackSpeedBonus: self.attack_speed_bonus(&[]),
+            AttackSpeedBonus: self.attack_speed_bonus(),
             Level: level as u16,
             TrueLevel: level,
             Alive: vitals.hp > 0,
@@ -436,24 +511,24 @@ impl Visit {
     }
 }
 
-/// Authored base `(walk_speed, run_speed, attack_speed)` per class from `UserData`, before
-/// starting speed passives (`RunSpeedBonus`).
-fn class_base_speeds(class: i32) -> (i16, i16, i16) {
+/// Authored base `(walk_speed, run_speed)` per class from `UserData`, before starting speed
+/// passives (`RunSpeedBonus`). Attack speed comes from the class stats.
+fn class_base_speeds(class: i32) -> (i16, i16) {
     match class {
-        0 => (54, 120, 120),  // Warrior (+50 passive = 170)
-        1 => (54, 105, 100),  // Lancer (+65 passive = 170)
-        2 => (54, 110, 110),  // Slayer (+60 passive = 170)
-        3 => (54, 105, 90),   // Berserker (+65 passive = 170)
-        4 => (54, 110, 110),  // Sorcerer (+60 passive = 170)
-        5 => (54, 110, 120),  // Archer (+60 passive = 170)
-        6 => (54, 110, 105),  // Priest (+60 passive = 170)
-        7 => (54, 110, 105),  // Mystic (+60 passive = 170)
-        8 => (50, 110, 105),  // Reaper (+50 passive = 160)
-        9 => (56, 95, 90),    // Gunner (+75 passive = 170)
-        10 => (52, 110, 90),  // Brawler (+60 passive = 170)
-        11 => (50, 130, 100), // Ninja (+60 passive = 190)
-        12 => (56, 110, 100), // Valkyrie (+60 passive = 170)
-        _ => (54, 110, 100),
+        0 => (54, 120),  // Warrior (+50 passive = 170)
+        1 => (54, 105),  // Lancer (+65 passive = 170)
+        2 => (54, 110),  // Slayer (+60 passive = 170)
+        3 => (54, 105),  // Berserker (+65 passive = 170)
+        4 => (54, 110),  // Sorcerer (+60 passive = 170)
+        5 => (54, 110),  // Archer (+60 passive = 170)
+        6 => (54, 110),  // Priest (+60 passive = 170)
+        7 => (54, 110),  // Mystic (+60 passive = 170)
+        8 => (50, 110),  // Reaper (+50 passive = 160)
+        9 => (56, 95),   // Gunner (+75 passive = 170)
+        10 => (52, 110), // Brawler (+60 passive = 170)
+        11 => (50, 130), // Ninja (+60 passive = 190)
+        12 => (56, 110), // Valkyrie (+60 passive = 170)
+        _ => (54, 110),
     }
 }
 

@@ -73,7 +73,8 @@ async fn hp_cost_and_stacked_on_hit_effects_follow_the_catalog() {
             .receive_next::<S_PLAYER_STAT_UPDATE>()
             .await
             .AttackSpeedBonus,
-        20
+        24,
+        "20% of the warrior's base attack speed of 120"
     );
     client.send(cast(10100, 0)).await;
     assert_eq!(client.receive_next::<S_ACTION_STAGE>().await.Speed, 1.2);

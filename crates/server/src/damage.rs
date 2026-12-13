@@ -150,6 +150,14 @@ impl Attacker {
         }
     }
 
+    /// Takes power and critical factor from the attacker's stats after abnormalities.
+    pub fn with_stats(mut self, stats: &crate::stat_sheet::StatSheet) -> Self {
+        use crate::stat_sheet::Stat;
+        self.attack = stats.get(Stat::Power);
+        self.critical_factor = stats.get(Stat::CritFactor);
+        self
+    }
+
     fn is_player(&self) -> bool {
         matches!(self.kind, AttackerKind::Player { .. })
     }
@@ -206,6 +214,16 @@ impl Defender {
             physical_defence: 0.0,
             magical_defence: 0.0,
         }
+    }
+
+    /// Takes endurance and critical resist from a player's stats after abnormalities.
+    pub fn with_stats(mut self, stats: &crate::stat_sheet::StatSheet) -> Self {
+        use crate::stat_sheet::Stat;
+        if let DefenderKind::Player { endurance, .. } = &mut self.kind {
+            *endurance = stats.get(Stat::Endurance);
+        }
+        self.critical_resist = stats.get(Stat::CritResist);
+        self
     }
 
     fn target(&self) -> Target {

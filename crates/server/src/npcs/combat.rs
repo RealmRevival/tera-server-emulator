@@ -645,13 +645,15 @@ fn resolve_attack_hit(
         *next_hit_id = next_hit_id.wrapping_add(1).max(1);
         let hit_id = *next_hit_id;
         let before_hp = target.hp;
+        let sheet = target.incoming_stats.sheet();
         let damage = if impact.power > 0.0 {
             let defender = crate::damage::Defender::player(
                 target.class,
                 target.level,
                 target.incoming_stats.gear_defense,
                 target.incoming_stats.endurance_bonus(),
-            );
+            )
+            .with_stats(&sheet);
             let hit = crate::damage::Hit {
                 power: impact.power,
                 physical_factor: 1.0,
@@ -666,13 +668,14 @@ fn resolve_attack_hit(
                 ),
             };
             let seed = (u64::from(hit_id) << 32) ^ npc_gid ^ attack.skill_id;
-            crate::damage::resolve(
+            let amount = crate::damage::resolve(
                 &attack.attacker,
                 &defender,
                 &hit,
                 &mut crate::damage::SplitMix(seed),
             )
-            .amount
+            .amount;
+            crate::stats::taken(&sheet, amount)
         } else {
             target.incoming_stats.damage(target.level, impact.damage)
         };

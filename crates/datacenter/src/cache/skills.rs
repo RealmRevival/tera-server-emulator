@@ -44,6 +44,13 @@ impl RuntimeCatalog {
         stats
     }
 
+    /// Stat changes of abnormality `id` (see [`crate::StatEffect`]).
+    pub fn abnormality_stat_effects(&self, id: u32) -> &[crate::StatEffect] {
+        self.abnormalities
+            .get(&id)
+            .map_or(&[], |entry| entry.stat_effects.as_slice())
+    }
+
     /// Periodic HP and MP changes of abnormality `id`.
     pub fn abnormality_ticks(&self, id: u32) -> &[crate::AbnormalityTick] {
         self.abnormalities

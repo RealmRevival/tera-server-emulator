@@ -8,45 +8,47 @@ Coverage weighted by how often the historical datasheets author each kind: a com
 
 | System | Kinds | Authored | Coverage |
 | :--- | ---: | ---: | :--- |
-| Abnormality effects | 11/213 | 5701/15151 effect rows | `███████░░░░░░░░░░░░░` 37% |
+| Abnormality effects | 20/213 | 7240/15151 effect rows | `█████████░░░░░░░░░░░` 47% |
 | Passivity effects | 5/154 | 3286/24263 passivities | `██░░░░░░░░░░░░░░░░░░` 13% |
 | Quest tasks | 17/38 | 6633/6919 tasks | `███████████████████░` 95% |
 
 ## Abnormality effect types
 
-Implemented: **11** / 213 total authored types (34 catalogued in `AbnormalityEffectType`).
+Implemented: **20** / 213 total authored types (36 catalogued in `AbnormalityEffectType`).
 
 | ID | Variant | Status |
 | ---: | :--- | :--- |
-| `1` | `MaxHp` | Missing |
-| `2` | `MaxMp` | Missing |
+| `1` | `MaxHp` | Implemented |
+| `2` | `MaxMp` | Implemented |
 | `3` | `Power` | Implemented |
 | `4` | `Endurance` | Implemented |
 | `5` | `MoveSpeed` | Implemented |
-| `6` | `CritFactor` | Missing |
-| `7` | `CritResist` | Missing |
-| `8` | `ImpactFactor` | Missing |
-| `9` | `BalanceFactor` | Missing |
-| `19` | `AttackPower` | Missing |
-| `20` | `Defense` | Missing |
-| `24` | `DamageTaken` | Missing |
+| `6` | `CritFactor` | Implemented |
+| `7` | `CritResist` | Implemented |
+| `8` | `ImpactFactor` | Implemented |
+| `9` | `BalanceFactor` | Implemented |
+| `19` | `CritPower` | Missing |
+| `20` | `Threat` | Missing |
+| `24` | `AttackSpeed` | Implemented |
 | `25` | `CombatMoveSpeed` | Implemented |
 | `27` | `MoveSpeedPercent` | Implemented |
-| `28` | `Stun` | Missing |
-| `29` | `Sleep` | Missing |
-| `30` | `Root` | Missing |
-| `31` | `Silence` | Missing |
+| `28` | `Slow` | Missing |
+| `29` | `ChargeBoost` | Missing |
+| `30` | `Condition` | Missing |
+| `31` | `GatheringSkill` | Missing |
 | `51` | `PeriodicHpChange` | Implemented |
 | `52` | `PeriodicMpChange` | Implemented |
 | `53` | `PeriodicStaminaChange` | Missing |
-| `162` | `DamageDealtMultiplier` | Missing |
-| `208` | `SkillCategoryDamage` | Missing |
-| `210` | `SkillCategoryCooldown` | Missing |
-| `211` | `SkillCategoryCastSpeed` | Missing |
-| `221` | `Invincible` | Missing |
-| `223` | `Block` | Missing |
+| `104` | `DamageTaken` | Implemented |
+| `105` | `HealReceived` | Missing |
+| `162` | `DamageDealtMultiplier` | Implemented |
+| `208` | `SkillCooldown` | Missing |
+| `210` | `Restraint` | Missing |
+| `211` | `Stun` | Missing |
+| `221` | `HpChange` | Missing |
+| `223` | `ApplyAbnormality` | Missing |
 | `227` | `Shield` | Implemented |
-| `235` | `AttackSpeed` | Implemented |
+| `235` | `SkillAttackSpeed` | Implemented |
 | `241` | `GlyphOrVisualFlag` | Missing |
 | `245` | `Immunity` | Implemented |
 | `248` | `StackTrigger` | Implemented |

@@ -1,0 +1,208 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+//! Creature stats after abnormality effects, computed the way the historical server does.
+//!
+//! Every effect names a stat (`type`), a method and a value. The server starts from the
+//! creature's own stats and applies the effects in four passes, one per method:
+//!
+//! 1. sets the stat to the value;
+//! 2. adds the value;
+//! 3. adds `base × (value − 0.999999)` when the value is at least 1, otherwise subtracts
+//!    `base × (1 − value)`, where `base` is the stat after passes 1 and 2, so two `+10%`
+//!    buffs give `+20%` rather than `+21%`;
+//! 4. multiplies the stat by the value.
+//!
+//! Every pass scales the change by the effect's stack count.
+//!
+//! Damage taken (`104`) and dealt (`162`) are read by the historical damage code rather than
+//! this engine; how it combines several of them is not decoded, so the emulator runs them
+//! through the same passes (percentages add up).
+
+use tera_datacenter::StatEffect;
+
+/// A stat abnormality effects can change.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Stat {
+    MaxHp,
+    MaxMp,
+    Power,
+    Endurance,
+    CritFactor,
+    CritResist,
+    Impact,
+    Balance,
+    AttackSpeed,
+    /// Multiplier of the damage the creature takes; `1` by default.
+    DamageTaken,
+    /// Multiplier of the damage the creature deals; `1` by default.
+    DamageDealt,
+}
+
+const STATS: usize = 11;
+
+impl Stat {
+    /// The stat an effect `type` changes.
+    pub fn from_effect(kind: u16) -> Option<Self> {
+        Some(match kind {
+            1 => Self::MaxHp,
+            2 => Self::MaxMp,
+            3 => Self::Power,
+            4 => Self::Endurance,
+            6 => Self::CritFactor,
+            7 => Self::CritResist,
+            8 => Self::Impact,
+            9 => Self::Balance,
+            24 | 45 => Self::AttackSpeed,
+            104 => Self::DamageTaken,
+            162 => Self::DamageDealt,
+            _ => return None,
+        })
+    }
+
+    fn index(self) -> usize {
+        self as usize
+    }
+}
+
+/// A player's own stats before abnormalities: class stats from the curated `UserData`
+/// table, maximum HP and MP by level, and impact and balance from equipment.
+pub fn player_base(
+    class: i32,
+    level: i32,
+    gear: &tera_datacenter::EquipmentCombatStats,
+) -> StatSheet {
+    let class_stats = tera_assets::class_stats(class);
+    let (max_hp, max_mp) = tera_database::class_max_vitals(class, level);
+    let mut sheet = StatSheet::default();
+    sheet.set(Stat::MaxHp, max_hp as f64);
+    sheet.set(Stat::MaxMp, f64::from(max_mp));
+    sheet.set(Stat::Power, class_stats.power);
+    sheet.set(Stat::Endurance, class_stats.endurance);
+    sheet.set(Stat::CritFactor, class_stats.critical_factor);
+    sheet.set(Stat::CritResist, class_stats.critical_resist);
+    sheet.set(Stat::Impact, f64::from(50_i32.saturating_add(gear.impact)));
+    sheet.set(
+        Stat::Balance,
+        f64::from(50_i32.saturating_add(gear.balance)),
+    );
+    sheet.set(Stat::AttackSpeed, class_stats.attack_speed);
+    sheet
+}
+
+/// The historical server's threshold between a raise and a cut in method 3.
+const PERCENT_PIVOT: f64 = 0.999_999;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct StatSheet([f64; STATS]);
+
+impl Default for StatSheet {
+    fn default() -> Self {
+        let mut sheet = Self([0.0; STATS]);
+        sheet.set(Stat::DamageTaken, 1.0);
+        sheet.set(Stat::DamageDealt, 1.0);
+        sheet
+    }
+}
+
+impl StatSheet {
+    pub fn get(&self, stat: Stat) -> f64 {
+        self.0[stat.index()]
+    }
+
+    pub fn set(&mut self, stat: Stat, value: f64) {
+        self.0[stat.index()] = value;
+    }
+
+    /// `stat` rounded to the integer the client shows.
+    pub fn whole(&self, stat: Stat) -> i64 {
+        self.get(stat).round() as i64
+    }
+
+    /// Applies `(effect, stacks)` pairs in the historical order. Effects on stats this sheet
+    /// does not model are skipped.
+    pub fn apply<'a>(&mut self, effects: impl IntoIterator<Item = (&'a StatEffect, u32)>) {
+        let effects: Vec<_> = effects
+            .into_iter()
+            .filter_map(|(effect, stacks)| {
+                Some((Stat::from_effect(effect.kind)?, effect, f64::from(stacks)))
+            })
+            .collect();
+        let pass = |method| {
+            effects
+                .iter()
+                .filter(move |(_, effect, _)| effect.method == method)
+                .map(|&(stat, effect, stacks)| (stat, f64::from(effect.value), stacks))
+        };
+        for (stat, value, _) in pass(1) {
+            self.set(stat, value);
+        }
+        for (stat, value, stacks) in pass(2) {
+            self.set(stat, self.get(stat) + value * stacks);
+        }
+        let base = *self;
+        for (stat, value, stacks) in pass(3) {
+            let base = base.get(stat);
+            let change = if value >= 1.0 {
+                stacks * base * (value - PERCENT_PIVOT)
+            } else {
+                -(stacks * base * (1.0 - value))
+            };
+            self.set(stat, self.get(stat) + change);
+        }
+        for (stat, value, stacks) in pass(4) {
+            self.set(stat, self.get(stat) * value * stacks);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn effect(kind: u16, method: u8, value: f32) -> StatEffect {
+        StatEffect {
+            kind,
+            method,
+            value,
+        }
+    }
+
+    fn sheet(power: f64) -> StatSheet {
+        let mut sheet = StatSheet::default();
+        sheet.set(Stat::Power, power);
+        sheet
+    }
+
+    #[test]
+    fn percentages_add_up_on_the_flat_total() {
+        let mut stats = sheet(100.0);
+        let effects = [
+            effect(3, 3, 1.1),
+            effect(3, 3, 1.1),
+            effect(3, 2, 20.0),
+            effect(3, 4, 1.5),
+        ];
+        stats.apply(effects.iter().map(|e| (e, 1)));
+        // (100 + 20) + 2 × 120 × 0.100001 = 144.00024, then × 1.5.
+        assert!((stats.get(Stat::Power) - 216.00036).abs() < 1e-3);
+    }
+
+    #[test]
+    fn cuts_below_one_and_set_happens_first() {
+        let mut stats = sheet(100.0);
+        let effects = [effect(3, 3, 0.8), effect(3, 1, 50.0)];
+        stats.apply(effects.iter().map(|e| (e, 1)));
+        assert!((stats.get(Stat::Power) - 40.0).abs() < 1e-4);
+    }
+
+    #[test]
+    fn stacks_scale_each_change_and_damage_taken_starts_at_one() {
+        let mut stats = StatSheet::default();
+        let contagion = effect(104, 3, 1.2);
+        stats.apply([(&contagion, 2)]);
+        assert!((stats.get(Stat::DamageTaken) - 1.400002).abs() < 1e-6);
+        let unknown = effect(19, 2, 5.0);
+        let before = stats;
+        stats.apply([(&unknown, 1)]);
+        assert_eq!(stats, before);
+    }
+}

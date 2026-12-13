@@ -339,8 +339,6 @@ pub struct WorkAreaAbnormality {
 pub struct AbnormalityStats {
     id: u32,
     duration_ms: i64,
-    pub power_bonus: i32,
-    pub endurance_bonus: i32,
     pub speed_bonus: i32,
     pub combat_speed_bonus: i32,
     pub attack_speed_bonus: i32,
@@ -367,9 +365,25 @@ struct AbnormalityEntry {
     #[serde(flatten)]
     stats: AbnormalityStats,
     #[serde(default)]
+    stat_effects: Vec<StatEffect>,
+    #[serde(default)]
     ticks: Vec<AbnormalityTick>,
     #[serde(default)]
     tooltip_values: Vec<AbnormalityTooltipValue>,
+}
+
+/// One authored stat change (`AbnormalityEffect` or passivity `type`, `method`, `value`).
+///
+/// Methods, in the order the historical server applies them: `1` sets the stat, `2` adds to
+/// it, `3` adds a share of the stat as it stands after methods 1 and 2 (so percentages add up
+/// rather than compound), `4` multiplies the result.
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq)]
+#[serde(rename_all = "PascalCase")]
+pub struct StatEffect {
+    #[serde(rename = "Type")]
+    pub kind: u16,
+    pub method: u8,
+    pub value: f32,
 }
 
 /// Resource a periodic abnormality effect changes (`AbnormalityEffect` types 51 and 52).

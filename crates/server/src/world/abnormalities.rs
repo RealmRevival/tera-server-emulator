@@ -76,15 +76,8 @@ impl Visit {
         self.publish_party_buffs()?;
         let mut frames = vec![frame];
         frames.extend(self.schedule_abnormality_ticks(id, begin, refreshed)?);
-        let effect = self.catalog.abnormality_stats(id);
-        if effect.attack_speed_bonus != 0
-            || effect.power_bonus != 0
-            || effect.endurance_bonus != 0
-            || effect.speed_bonus != 0
-            || effect.combat_speed_bonus != 0
-        {
-            self.sync_combat_stats();
-            frames.push(self.build_stat_update().encode()?);
+        if self.abnormality_changes_stats(id) {
+            frames.extend(self.refresh_stats()?);
         }
         Ok(frames)
     }
@@ -275,14 +268,7 @@ impl Visit {
             .map(|(&id, _)| id)
             .collect();
         frames.reserve(expired.len());
-        let refresh = expired.iter().any(|&id| {
-            let effect = self.catalog.abnormality_stats(id);
-            effect.attack_speed_bonus != 0
-                || effect.power_bonus != 0
-                || effect.endurance_bonus != 0
-                || effect.speed_bonus != 0
-                || effect.combat_speed_bonus != 0
-        });
+        let refresh = expired.iter().any(|&id| self.abnormality_changes_stats(id));
         if !expired.is_empty()
             && let Some(player) = self.online.lock().players.get_mut(&self.character().Id)
         {
@@ -307,8 +293,7 @@ impl Visit {
             self.publish_party_buffs()?;
         }
         if refresh {
-            self.sync_combat_stats();
-            frames.push(self.build_stat_update().encode()?);
+            frames.extend(self.refresh_stats()?);
         }
         Ok(frames)
     }

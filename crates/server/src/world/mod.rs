@@ -10,6 +10,7 @@ use crate::{
     online::{Player, Players, WorkEvent, game_id},
     party::Parties,
     persistence::{Database, with_database},
+    stat_sheet::{Stat, StatSheet},
     stats::{CombatStats, IncomingStats, Inputs},
     vitals::Vitals,
     work_objects::WorkObjects,

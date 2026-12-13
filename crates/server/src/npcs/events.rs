@@ -63,12 +63,10 @@ impl EventRuntime {
 }
 
 impl SpawnedNpc {
-    /// Holds an abnormality that blocks damage (`Immunity` or `Invincible`).
+    /// Holds an abnormality that blocks damage (`Immunity`).
     pub(super) fn immune(&self, now: Instant, catalog: &RuntimeCatalog) -> bool {
         self.abnormalities.iter().any(|&(id, until)| {
-            until > now
-                && (catalog.abnormality_has_effect(id, AbnormalityEffectType::Immunity)
-                    || catalog.abnormality_has_effect(id, AbnormalityEffectType::Invincible))
+            until > now && catalog.abnormality_has_effect(id, AbnormalityEffectType::Immunity)
         })
     }
 

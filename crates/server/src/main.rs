@@ -28,6 +28,7 @@ mod quests;
 mod services;
 mod session;
 mod social;
+mod stat_sheet;
 mod stats;
 mod territory;
 #[cfg(test)]
