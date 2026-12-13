@@ -75,3 +75,11 @@ Keep listener lifecycle in emu-runtime, loopback test utilities in emu-testkit,
 TSV parsing in emu-assets and optional profiling in emu-telemetry.
 Change generic code upstream first, pin the reviewed Git revision in Cargo.toml
 and commit Cargo.lock. Keep game protocols, schemas and gameplay here.
+
+## Verification and release
+
+Run cargo fmt --all -- --check, cargo build --workspace --locked,
+cargo test --workspace --locked and cargo clippy --workspace --all-targets --locked -- -D warnings.
+Also run cargo run --locked -p tera-codegen -- progress --check.
+The CI result job aggregates checks. A version tag publishes a release.
+Keep the updater package names and SHA256SUMS.txt stable.

@@ -1,6 +1,6 @@
 # Session Handoff
 
-Maintenance. Use docs/releases/TEMPLATE.md for the CHANGELOG section before tagging.
+Maintenance. Release checks run independently before packaging. Manual builds default to artifacts and version tag pushes still publish.
 
 For v0.2.0-alpha, check upgrades with the default catalog and a custom format 32 catalog. The release notes read the required format from the catalog source.
 
