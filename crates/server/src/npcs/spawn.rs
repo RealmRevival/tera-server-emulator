@@ -113,6 +113,7 @@ impl NpcRegistry {
                 threat: HashMap::new(),
                 spread: HashMap::new(),
                 aggro_decay_at: None,
+                forced_top: None,
                 anger: 0,
                 enraged_until: None,
                 event_territory: None,

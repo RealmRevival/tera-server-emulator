@@ -35,6 +35,8 @@ pub struct AggroSource<'a> {
     pub skill_categories: &'a [i32],
     /// The attacker's aggro multiplier (threat stat and threat passivities).
     pub scale: f64,
+    /// The skill's own aggro effects (flat aggro and anger, taunt, forced top).
+    pub effect: Option<tera_assets::SkillAggro>,
 }
 
 /// Spread entries one NPC shares this second.
@@ -103,6 +105,14 @@ impl SpawnedNpc {
     /// character ID wins, so the choice does not depend on map order.
     pub(super) fn retarget_by_aggro(&mut self) -> Option<i32> {
         let current = self.aggro_target;
+        // A forced top target (`TopAggro`) keeps the NPC while it lasts.
+        if let Some((forced, until)) = self.forced_top {
+            if until > Instant::now() && self.threat.contains_key(&forced) {
+                self.aggro_target = Some(forced);
+                return self.aggro_target;
+            }
+            self.forced_top = None;
+        }
         let top = self
             .threat
             .iter()
@@ -135,6 +145,7 @@ impl SpawnedNpc {
     pub(super) fn clear_aggro(&mut self) {
         self.threat.clear();
         self.spread.clear();
+        self.forced_top = None;
         self.aggro_target = None;
         self.aggro_decay_at = None;
     }
@@ -222,12 +233,49 @@ impl SpawnedNpc {
             return false;
         }
         self.anger = self.anger.saturating_add(amount);
-        if self.template.anger_gauge < 1 || self.anger < self.template.anger_gauge {
+        self.anger >= self.template.anger_gauge && self.start_anger(now)
+    }
+
+    /// Enters anger mode for the authored time; templates without a gauge never do.
+    fn start_anger(&mut self, now: Instant) -> bool {
+        if self.template.is_villager || self.template.anger_gauge < 1 {
             return false;
         }
         let duration = Duration::from_millis(u64::from(self.anger_profile().time_ms));
         self.enraged_until = Some(now + duration);
         true
+    }
+
+    /// Applies a skill's own aggro effects after its hit: a taunt the NPC's level allows makes
+    /// the caster the top entry (the highest aggro plus `targetChangeAggroGap` and
+    /// `firstAggroByMonsterView`) and starts anger mode; a forced top keeps the caster targeted
+    /// for its duration; flat anger fills the gauge.
+    pub(super) fn apply_skill_aggro(
+        &mut self,
+        char_id: i32,
+        effect: tera_assets::SkillAggro,
+        now: Instant,
+    ) {
+        if effect.taunt_level > 0 && self.template.level <= effect.taunt_level {
+            let top = self.threat.values().copied().fold(0.0, f64::max);
+            let taunted =
+                top + constant("aggro_target_change_gap") + constant("aggro_first_by_view");
+            self.threat.insert(char_id, taunted);
+            self.retarget_by_aggro();
+            if !self.is_enraged(now) {
+                self.start_anger(now);
+            }
+        }
+        if effect.top_aggro_ms > 0 && self.threat.contains_key(&char_id) {
+            self.forced_top = Some((
+                char_id,
+                now + Duration::from_millis(u64::from(effect.top_aggro_ms)),
+            ));
+            self.retarget_by_aggro();
+        }
+        if effect.anger > 0.0 {
+            self.add_anger(effect.anger as i64, now);
+        }
     }
 
     /// Leaves anger mode and empties the gauge.

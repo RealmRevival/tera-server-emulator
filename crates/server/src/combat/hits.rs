@@ -209,6 +209,10 @@ pub(super) async fn resolve_skill_hits(
                     xyz,
                     skill_categories,
                     scale: threat_scale,
+                    effect: tera_assets::skill_aggro(
+                        template_id,
+                        (skill_id & SKILL_TEMPLATE_MASK) as u32,
+                    ),
                 },
                 damage,
             ) else {

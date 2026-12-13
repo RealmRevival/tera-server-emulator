@@ -78,6 +78,20 @@ fn read(directory: &Path, name: &str) -> io::Result<String> {
     Ok(text.trim_start_matches('\u{feff}').to_owned())
 }
 
+/// The `<prefix>*.xml` sheets in `directory`, sorted by name.
+fn sheet_paths(directory: &Path, prefix: &str) -> io::Result<Vec<PathBuf>> {
+    let mut paths: Vec<PathBuf> = fs::read_dir(directory)?
+        .filter_map(|entry| entry.ok().map(|entry| entry.path()))
+        .filter(|path| {
+            path.file_name()
+                .and_then(|name| name.to_str())
+                .is_some_and(|name| name.starts_with(prefix) && name.ends_with(".xml"))
+        })
+        .collect();
+    paths.sort();
+    Ok(paths)
+}
+
 fn parse(text: &str) -> io::Result<Document<'_>> {
     Document::parse(text).map_err(|error| invalid(error.to_string()))
 }
@@ -156,6 +170,7 @@ pub fn generate(directory: &Path) -> io::Result<Vec<Table>> {
     tables.push(npc_anger(directory)?);
     tables.push(user_projectiles(directory)?);
     tables.push(stamina_recovery_delays(directory)?);
+    tables.push(skill_aggro(directory)?);
     tables.push(skill_air_reactions(directory)?);
     tables.push(npc_air_reactions(directory)?);
     tables.push(hunt_credit(directory)?);

@@ -49,15 +49,7 @@ fn for_each_npc_template(
     directory: &Path,
     mut visit: impl FnMut(i32, Node<'_, '_>) -> io::Result<()>,
 ) -> io::Result<()> {
-    let mut paths: Vec<PathBuf> = fs::read_dir(directory)?
-        .filter_map(|entry| entry.ok().map(|entry| entry.path()))
-        .filter(|path| {
-            path.file_name()
-                .and_then(|name| name.to_str())
-                .is_some_and(|name| name.starts_with("NpcData_") && name.ends_with(".xml"))
-        })
-        .collect();
-    paths.sort();
+    let paths = sheet_paths(directory, "NpcData_")?;
     for path in paths {
         let text = fs::read_to_string(&path)?;
         let document = parse(text.trim_start_matches('\u{feff}'))?;

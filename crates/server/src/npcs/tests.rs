@@ -688,6 +688,7 @@ fn attack_aggro_applies_sight_hate_skill_and_reaction_weights() {
         xyz: [100.0, 0.0, 0.0],
         skill_categories: &[99, 7],
         scale: 1.0,
+        effect: None,
     };
     registry.apply_attack_damage(space, id, &near, 100).unwrap();
     // 100 x 1.5 (in sight) x 2 (hate skill) + 100 new-target bonus.
@@ -702,8 +703,70 @@ fn attack_aggro_applies_sight_hate_skill_and_reaction_weights() {
         xyz: [1_000.0, 0.0, 0.0],
         skill_categories: &[7],
         scale: 2.0,
+        effect: None,
     };
     registry.apply_attack_damage(space, id, &far, 100).unwrap();
     // Out of sight and no hate skill: only the attacker's scale applies.
     assert_eq!(registry.npcs[&id].threat[&2], 200.0);
+}
+
+#[test]
+fn taunts_and_forced_top_follow_level_limit_and_duration() {
+    let mut registry = single_monster(100_000);
+    let space = WorldSpace::Shared(5);
+    let id = *registry.npcs.keys().next().unwrap();
+    let npc = registry.npcs.get_mut(&id).unwrap();
+    npc.template.level = 10;
+    npc.template.anger_gauge = 1_000_000;
+    registry.apply_damage(space, id, 1, 5_000).unwrap();
+    let hit = |char_id, effect| AggroSource {
+        char_id,
+        xyz: [f32::NAN; 3],
+        skill_categories: &[],
+        scale: 1.0,
+        effect: Some(effect),
+    };
+    let weak_taunt = tera_assets::SkillAggro {
+        taunt_level: 9,
+        ..Default::default()
+    };
+    registry
+        .apply_attack_damage(space, id, &hit(2, weak_taunt), 1)
+        .unwrap();
+    assert_eq!(
+        registry.npcs[&id].aggro_target,
+        Some(1),
+        "level 10 resists a level 9 taunt"
+    );
+
+    let taunt = tera_assets::SkillAggro {
+        taunt_level: 75,
+        ..Default::default()
+    };
+    let result = registry
+        .apply_attack_damage(space, id, &hit(2, taunt), 1)
+        .unwrap();
+    let npc = &registry.npcs[&id];
+    assert_eq!(npc.aggro_target, Some(2));
+    // Highest entry (5,000 + 100 bonus) + 50 gap + 20; the new-target bonus does not apply
+    // twice because the taunt itself retargets.
+    assert_eq!(npc.threat[&2], 5_100.0 + 50.0 + 20.0 + 100.0);
+    assert!(
+        result.enraged || npc.is_enraged(Instant::now()),
+        "a taunt starts anger mode"
+    );
+
+    let shout = tera_assets::SkillAggro {
+        top_aggro_ms: 5_000,
+        ..Default::default()
+    };
+    registry
+        .apply_attack_damage(space, id, &hit(3, shout), 1)
+        .unwrap();
+    registry.apply_damage(space, id, 1, 50_000).unwrap();
+    assert_eq!(
+        registry.npcs[&id].aggro_target,
+        Some(3),
+        "forced top holds against more aggro"
+    );
 }

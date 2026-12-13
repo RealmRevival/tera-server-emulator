@@ -24,15 +24,7 @@ pub(super) fn skill_links(directory: &Path) -> io::Result<[Table; 3]> {
             Some((id, targets))
         })
         .collect();
-    let mut paths: Vec<_> = fs::read_dir(directory)?
-        .filter_map(|entry| entry.ok().map(|entry| entry.path()))
-        .filter(|file| {
-            file.file_name()
-                .and_then(|name| name.to_str())
-                .is_some_and(|name| name.starts_with("UserSkillData_") && name.ends_with(".xml"))
-        })
-        .collect();
-    paths.sort();
+    let paths = sheet_paths(directory, "UserSkillData_")?;
     let mut links = BTreeMap::new();
     let mut markers = BTreeMap::new();
     let mut invincibility = BTreeMap::new();
@@ -228,15 +220,7 @@ pub(super) fn skill_links(directory: &Path) -> io::Result<[Table; 3]> {
 /// the class pool waits after the spend before it regenerates. GF strips the attribute.
 /// Keyed by `(class_id, skill_id)`, with the class taken from the skill's `templateId`.
 pub(super) fn stamina_recovery_delays(directory: &Path) -> io::Result<Table> {
-    let mut paths: Vec<PathBuf> = fs::read_dir(directory)?
-        .filter_map(|entry| entry.ok().map(|entry| entry.path()))
-        .filter(|path| {
-            path.file_name()
-                .and_then(|name| name.to_str())
-                .is_some_and(|name| name.starts_with("UserSkillData_") && name.ends_with(".xml"))
-        })
-        .collect();
-    paths.sort();
+    let paths = sheet_paths(directory, "UserSkillData_")?;
     let number = |node: Node<'_, '_>, name: &str| {
         node.attribute(name)
             .and_then(|value| value.trim().parse::<i64>().ok())
@@ -281,15 +265,7 @@ pub(super) fn stamina_recovery_delays(directory: &Path) -> io::Result<Table> {
 /// projectiles (`S_START_USER_PROJECTILE`), such as Sorcerer Arcane Pulse (`40110..40113` ->
 /// `40120..40123`). Keyed by `(class_id, skill_id)`.
 pub(super) fn user_projectiles(directory: &Path) -> io::Result<Table> {
-    let mut paths: Vec<PathBuf> = fs::read_dir(directory)?
-        .filter_map(|entry| entry.ok().map(|entry| entry.path()))
-        .filter(|path| {
-            path.file_name()
-                .and_then(|name| name.to_str())
-                .is_some_and(|name| name.starts_with("UserSkillData_") && name.ends_with(".xml"))
-        })
-        .collect();
-    paths.sort();
+    let paths = sheet_paths(directory, "UserSkillData_")?;
     let mut entries = BTreeMap::new();
     for path in paths {
         let Some(stem) = path.file_stem().and_then(|s| s.to_str()) else {
@@ -576,6 +552,77 @@ pub(super) fn skill_air_reactions(directory: &Path) -> io::Result<Table> {
                 "first_duration_ms",
                 "duration_ms",
                 "distance",
+            ],
+            rows,
+        ),
+    })
+}
+
+/// Aggro effects of player skill areas (`Area/Effect`), which the GF client DataCenter strips:
+/// flat aggro (`AggroDiff`) and anger (`AngerDiff`) per hit, the taunt level limit
+/// (`TauntAggro@levelLimit`) and the forced top-aggro time (`TopAggro@duration`). Keyed by
+/// `(class_id, skill_id)`; when areas differ, each field keeps its largest value.
+pub(super) fn skill_aggro(directory: &Path) -> io::Result<Table> {
+    let value = |effect: Node<'_, '_>, tag: &str, attribute: &str| {
+        child(effect, tag)
+            .and_then(|node| node.attribute(attribute))
+            .and_then(|text| text.trim().parse::<f64>().ok())
+            .filter(|value| value.is_finite() && *value > 0.0)
+            .unwrap_or(0.0)
+    };
+    let mut entries = BTreeMap::<(i64, i64), [f64; 4]>::new();
+    for path in sheet_paths(directory, "UserSkillData_")? {
+        let text = fs::read_to_string(&path)?;
+        let document = parse(text.trim_start_matches('\u{feff}'))?;
+        for skill in document
+            .root_element()
+            .descendants()
+            .filter(|node| node.has_tag_name("Skill"))
+        {
+            let integer = |name: &str| {
+                skill
+                    .attribute(name)
+                    .and_then(|text| text.trim().parse::<i64>().ok())
+            };
+            let (Some(template), Some(id)) = (integer("templateId"), integer("id")) else {
+                continue;
+            };
+            for effect in skill
+                .descendants()
+                .filter(|node| node.has_tag_name("Area"))
+                .filter_map(|area| child(area, "Effect"))
+            {
+                let found = [
+                    value(effect, "AggroDiff", "value"),
+                    value(effect, "AngerDiff", "value"),
+                    value(effect, "TauntAggro", "levelLimit"),
+                    value(effect, "TopAggro", "duration"),
+                ];
+                if found.iter().all(|value| *value == 0.0) {
+                    continue;
+                }
+                let entry = entries.entry((template % 100 - 1, id)).or_default();
+                for (kept, found) in entry.iter_mut().zip(found) {
+                    *kept = kept.max(found);
+                }
+            }
+        }
+    }
+    let rows = entries.into_iter().map(|((class_id, skill_id), values)| {
+        let mut row = vec![class_id.to_string(), skill_id.to_string()];
+        row.extend(values.iter().map(|value| format_number(*value)));
+        row
+    });
+    Ok(Table {
+        path: "combat/skill_aggro.tsv",
+        content: tsv(
+            &[
+                "class_id",
+                "skill_id",
+                "aggro",
+                "anger",
+                "taunt_level",
+                "top_aggro_ms",
             ],
             rows,
         ),

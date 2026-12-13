@@ -226,6 +226,43 @@ pub fn npc_speeds(hunting_zone_id: u16, template_id: u32) -> (i16, i16) {
         .unwrap_or_else(|| panic!("combat/npc_speeds.tsv lacks the default row"))
 }
 
+/// Aggro effects of a player skill's hit areas (`Area/Effect`).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct SkillAggro {
+    /// Flat aggro added per hit (`AggroDiff`).
+    pub aggro: f64,
+    /// Flat anger added per hit (`AngerDiff`).
+    pub anger: f64,
+    /// Highest NPC level the taunt works on (`TauntAggro@levelLimit`); 0 without a taunt.
+    pub taunt_level: i32,
+    /// How long the caster is forced to the top of the hate list (`TopAggro@duration`).
+    pub top_aggro_ms: u32,
+}
+
+/// Aggro effects of `skill_id` for the class of `template_id` (`combat/skill_aggro.tsv`).
+pub fn skill_aggro(template_id: u32, skill_id: u32) -> Option<SkillAggro> {
+    let class_id = (template_id % 100) as i32 - 1;
+    static TABLE: OnceLock<HashMap<(i32, u32), SkillAggro>> = OnceLock::new();
+    TABLE
+        .get_or_init(|| {
+            rows(table!("combat/skill_aggro.tsv"))
+                .map(|row| {
+                    (
+                        (row.get(0), row.get(1)),
+                        SkillAggro {
+                            aggro: row.get(2),
+                            anger: row.get(3),
+                            taunt_level: row.get::<f64>(4) as i32,
+                            top_aggro_ms: row.get::<f64>(5) as u32,
+                        },
+                    )
+                })
+                .collect()
+        })
+        .get(&(class_id, skill_id))
+        .copied()
+}
+
 /// Authored anger mode of an NPC template (`NpcData/Template/Anger`), apart from the gauge size
 /// that the GF client DataCenter keeps.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -905,6 +942,10 @@ mod tests {
         assert_eq!(npc_speeds(827, 5019), (45, 108));
         assert_eq!(npc_speeds(828, 5000), (0, 190));
         assert_eq!(npc_anger(0, 0).time_ms, 16_633);
+        // Lancer (template 10102) Challenging Shout: flat aggro and a 5 s forced top.
+        let shout = skill_aggro(10102, 40100).expect("Challenging Shout");
+        assert_eq!(shout.top_aggro_ms, 5_000);
+        assert!(shout.aggro > 10_000.0);
         let predator = npc_anger(828, 5000);
         assert_eq!(
             (predator.time_ms, predator.move_speed_up_rate),

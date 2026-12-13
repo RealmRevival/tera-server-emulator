@@ -196,6 +196,8 @@ pub struct SpawnedNpc {
     spread: HashMap<i32, f64>,
     /// When non-target hate entries next decay.
     aggro_decay_at: Option<Instant>,
+    /// A player a `TopAggro` skill forces to the top of the hate list, until the instant.
+    forced_top: Option<(i32, Instant)>,
     /// Anger gauge filled by damage taken outside anger mode.
     anger: i64,
     /// When the current anger mode ends.

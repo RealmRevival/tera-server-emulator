@@ -15,6 +15,7 @@ impl NpcRegistry {
             xyz: [f32::NAN; 3],
             skill_categories: &[],
             scale: 1.0,
+            effect: None,
         };
         self.apply_attack_damage(space, npc_id, &source, damage)
     }
@@ -58,8 +59,12 @@ impl NpcRegistry {
         } else if engages {
             // Like the historical periodic-damage path, the hit adds its damage both as aggro
             // and as anger.
-            npc.add_attack_aggro(source, applied_damage.max(1) as f64, now);
+            let flat = source.effect.map_or(0.0, |effect| effect.aggro);
+            npc.add_attack_aggro(source, applied_damage.max(1) as f64 + flat, now);
             npc.add_anger(applied_damage, now);
+            if let Some(effect) = source.effect {
+                npc.apply_skill_aggro(attacker_char_id, effect, now);
+            }
             npc.returning = false;
             // The hit reply carries the combat status itself.
             npc.state = super::NpcStatus::Combat;
