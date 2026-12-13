@@ -18,7 +18,8 @@ use tera_datacenter::{
 use tera_protocol::{packets::*, wire::Packet};
 
 use super::{
-    CancelledNpcAttack, NpcRegistry, NpcStatus, SpawnedNpc, WorldSpace, broadcast_space, dist_sq_2d,
+    CancelledNpcAttack, NpcEffects, NpcRegistry, NpcStatus, SpawnedNpc, WorldSpace,
+    broadcast_space, dist_sq_2d,
 };
 use crate::online::{Online, WorkEvent};
 use crate::stat_sheet::StatSheet;
@@ -71,11 +72,20 @@ impl SpawnedNpc {
         })
     }
 
-    /// Holds a stun (`AbnormalityEffect` type 211).
-    pub(super) fn stunned(&self, now: Instant, catalog: &RuntimeCatalog) -> bool {
-        self.abnormalities.iter().any(|&(id, until)| {
-            until > now && catalog.abnormality_has_effect(id, AbnormalityEffectType::Stun)
-        })
+    /// What the abnormalities running at `now` allow.
+    pub(super) fn current_effects(&self, now: Instant, catalog: &RuntimeCatalog) -> NpcEffects {
+        let running = || {
+            self.abnormalities
+                .iter()
+                .filter(move |&&(_, until)| until > now)
+                .map(|&(id, _)| id)
+        };
+        NpcEffects {
+            stunned: running()
+                .any(|id| catalog.abnormality_has_effect(id, AbnormalityEffectType::Stun)),
+            silenced: running().any(|id| catalog.abnormality_blocks_skill(id, &[])),
+            skill_move_rate: self.stat_sheet(now, catalog).skill_move_rate() as f32,
+        }
     }
 
     /// Stats after the running abnormalities (only the multipliers apply to NPCs so far).

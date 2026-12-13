@@ -110,6 +110,27 @@ impl WorldSpace {
     }
 }
 
+/// What an NPC's running abnormalities allow it this tick.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct NpcEffects {
+    /// A stun (type 211): no new decision; an attack under way finishes.
+    pub stunned: bool,
+    /// A skill restraint without categories (type 210): no new attack.
+    pub silenced: bool,
+    /// Multiplier of the distance its skill stages move it (type 28).
+    pub skill_move_rate: f32,
+}
+
+impl Default for NpcEffects {
+    fn default() -> Self {
+        Self {
+            stunned: false,
+            silenced: false,
+            skill_move_rate: 1.0,
+        }
+    }
+}
+
 pub struct SpawnedNpc {
     pub game_id: u64,
     pub space: WorldSpace,
@@ -142,10 +163,8 @@ pub struct SpawnedNpc {
     pub aggro_target: Option<i32>,
     pub active_attack: Option<ActiveNpcAttack>,
     pub air_reaction_until: Option<Instant>,
-    /// Multiplier of the distance its skill stages move it (abnormality type 28).
-    pub skill_move_rate: f32,
-    /// Holds an abnormality forbidding its skills (type 210): it starts no attack.
-    pub silenced: bool,
+    /// What its running abnormalities allow, refreshed every tick.
+    pub effects: NpcEffects,
     pub next_attack_at: Option<Instant>,
     combat_ai: combat_ai::CombatAiState,
     /// Number of attacks started; rotates through the skills in range.

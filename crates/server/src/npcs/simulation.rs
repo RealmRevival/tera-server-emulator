@@ -165,14 +165,10 @@ impl NpcRegistry {
                     continue;
                 }
             }
-            npc.skill_move_rate = 1.0;
-            npc.silenced = false;
+            npc.effects = Default::default();
             if !npc.abnormalities.is_empty() {
                 if let Some(catalog) = catalog.as_deref() {
-                    npc.skill_move_rate = npc.stat_sheet(now, catalog).skill_move_rate() as f32;
-                    npc.silenced = npc.abnormalities.iter().any(|&(id, until)| {
-                        until > now && catalog.abnormality_blocks_skill(id, &[])
-                    });
+                    npc.effects = npc.current_effects(now, catalog);
                 }
                 if npc.expire_abnormalities(&online, now, catalog.as_deref()) {
                     // Scripted self-destruction: the death runs after this pass.
@@ -180,11 +176,7 @@ impl NpcRegistry {
                     continue;
                 }
                 // A stunned NPC makes no new decision; an attack already under way finishes.
-                if npc.active_attack.is_none()
-                    && catalog
-                        .as_deref()
-                        .is_some_and(|catalog| npc.stunned(now, catalog))
-                {
+                if npc.active_attack.is_none() && npc.effects.stunned {
                     continue;
                 }
             }
