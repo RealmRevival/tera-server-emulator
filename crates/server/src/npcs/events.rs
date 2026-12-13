@@ -21,6 +21,7 @@ use super::{
     CancelledNpcAttack, NpcRegistry, NpcStatus, SpawnedNpc, WorldSpace, broadcast_space, dist_sq_2d,
 };
 use crate::online::{Online, WorkEvent};
+use crate::stat_sheet::StatSheet;
 
 /// Chat channel of event messages that also print in chat.
 const EVENT_CHAT_CHANNEL: u32 = 27;
@@ -68,6 +69,52 @@ impl SpawnedNpc {
         self.abnormalities.iter().any(|&(id, until)| {
             until > now && catalog.abnormality_has_effect(id, AbnormalityEffectType::Immunity)
         })
+    }
+
+    /// Stats after the running abnormalities (only the multipliers apply to NPCs so far).
+    pub(super) fn stat_sheet(&self, now: Instant, catalog: &RuntimeCatalog) -> StatSheet {
+        let mut sheet = StatSheet::default();
+        sheet.apply(
+            self.abnormalities
+                .iter()
+                .filter(|&&(_, until)| until > now)
+                .flat_map(|&(id, _)| catalog.abnormality_stat_effects(id))
+                .map(|effect| (effect, 1)),
+        );
+        sheet
+    }
+
+    /// Starts or refreshes abnormality `id`; returns the frame the viewers need.
+    pub(super) fn begin_abnormality(
+        &mut self,
+        id: u32,
+        duration_ms: u64,
+        source: u64,
+        now: Instant,
+    ) -> Option<Vec<u8>> {
+        let refreshed = self.abnormalities.iter().any(|&(known, _)| known == id);
+        self.abnormalities.retain(|&(known, _)| known != id);
+        self.abnormalities
+            .push((id, now + Duration::from_millis(duration_ms)));
+        let frame = if refreshed {
+            S_ABNORMALITY_REFRESH {
+                Target: self.game_id,
+                Id: id,
+                Duration: duration_ms as i64,
+                ..Default::default()
+            }
+            .encode()
+        } else {
+            S_ABNORMALITY_BEGIN {
+                Target: self.game_id,
+                Source: source,
+                Id: id,
+                Duration: duration_ms as i64,
+                ..Default::default()
+            }
+            .encode()
+        };
+        frame.ok()
     }
 
     /// Ends expired abnormalities and tells the viewers.
@@ -341,17 +388,8 @@ impl NpcRegistry {
                 }
                 continue;
             }
-            npc.abnormalities
-                .push((abnormality.id, now + Duration::from_millis(duration_ms)));
-            if let Ok(frame) = (S_ABNORMALITY_BEGIN {
-                Target: npc.game_id,
-                Source: npc.game_id,
-                Id: abnormality.id,
-                Duration: duration_ms as i64,
-                ..Default::default()
-            })
-            .encode()
-            {
+            let source = npc.game_id;
+            if let Some(frame) = npc.begin_abnormality(abnormality.id, duration_ms, source, now) {
                 npc.broadcast(online, &frame);
             }
         }

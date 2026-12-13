@@ -10,7 +10,7 @@ Delayed launches now own their effects until release. Verify interrupted casts a
 
 Inventory changes now require a transaction or savepoint. Test discarding a partial stack and retrieving a stored starting item on desktop. Stored copies count toward recovery and must be retrieved for use.
 
-Rebuild the runtime catalog for format 24. Run `cargo test --locked -p tera-datacenter gf_branch_routes -- --ignored --nocapture` with local GF data. World stages restored routes in 11 missions. Verify choices and endings in 801, 3901 and 4001 on desktop. Event credits now commit together, with a savepoint per quest. Recovery checks the active step and reports changed slots. #28 and #33 still need fresh desktop evidence.
+Rebuild the runtime catalog for format 25. Run `cargo test --locked -p tera-datacenter gf_branch_routes -- --ignored --nocapture` with local GF data. World stages restored routes in 11 missions. Verify choices and endings in 801, 3901 and 4001 on desktop. Event credits now commit together, with a savepoint per quest. Recovery checks the active step and reports changed slots. #28 and #33 still need fresh desktop evidence.
 
 The opcode registry distinguishes ignored requests, empty responses, partial handlers and routes. Use `// coverage: empty` or `// coverage: partial` on registrations and rerun `tera-codegen progress` after a change.
 
@@ -54,7 +54,8 @@ Keep this file at or under 200 lines. Older sessions live in git history (and, o
 
 - Effects now run through the historical four-method engine (`stat_sheet.rs`): 1 sets, 2 adds, 3 adds a share of the post-1/2 value (percentages add up; the `0.999999` pivot is kept), 4 multiplies. Catalog format 24 keeps raw `StatEffects` for max HP/MP, power, endurance, crit factor/resist, impact, balance, attack speed (24, 45), damage taken (104) and dealt (162). They drive `S_PLAYER_STAT_UPDATE` (class base plus bonus fields), max HP/MP, attacker and defender stats and the damage multipliers.
 - Effect-type names were checked against the datasheet names and corrected: 24 is attack speed, not damage taken; 104 is damage taken (`0` = invulnerable); 235 is category-limited attack speed; 211 stun, 210 restraint, 221 instant HP change (no longer makes NPCs immune), 19 crit power, 20 threat. Rebuild `data/game_data`. Desktop check: a 20% attack-speed buff shows `+24` on a Warrior and speeds skills.
-- Next: skill debuffs on NPCs (they only land on the caster), passivities through the same engine, crowd control.
+- Skill debuffs now reach the enemies a targeting strikes (catalog format 25 `TargetAbnormalities`: `AbnormalityOnCommon` in `enemy`/`enemyOrPvp` areas, 5,711 GF skills). NPCs get `S_ABNORMALITY_BEGIN`/`REFRESH` after the hit result, and their damage-taken effects (104) scale later hits. Assumption: like caster effects, a positive `abnormalityRate` always applies; the historical resist roll is not decoded. Desktop check: Mystic Contagion or Archer Velik's Mark show on the mob and raise party damage.
+- Next: passivities through the same engine, crowd control (211 stun, 210 restraint) on NPCs.
 
 ## Skill targetings (2026-12-13)
 

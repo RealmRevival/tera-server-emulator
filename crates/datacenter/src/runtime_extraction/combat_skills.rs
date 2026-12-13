@@ -298,13 +298,15 @@ pub(super) fn valid_radius(radius: f32) -> bool {
     radius.is_finite() && radius > 0.0 && radius <= 10_000.0
 }
 
-fn self_abnormalities(
+/// Abnormalities a skill applies to its caster and to the enemies it strikes.
+fn skill_abnormalities(
     doc: &Document,
     skill: Element<'_>,
     attrs: &Attributes,
     rate: f32,
-) -> io::Result<Vec<SelfAbnormality>> {
+) -> io::Result<(Vec<SelfAbnormality>, Vec<crate::combat::TargetAbnormality>)> {
     let mut out = Vec::new();
+    let mut targets = Vec::new();
     let on_shot = attrs.integer("abnormalityOnShot", 0);
     if on_shot > 0 && finite(attrs.float_or_text("abnormalityOnShotProb"), 0.0) > 0.0 {
         let invoke = attrs.integer("abnormalityOnShotInvokeTime", 0).max(0);
@@ -315,7 +317,7 @@ fn self_abnormalities(
         });
     }
     let Some(targetings) = first_child(doc, Some(skill), "TargetingList")? else {
-        return Ok(out);
+        return Ok((out, targets));
     };
     let mut primary_times = HashMap::new();
     for targeting in doc.children(targetings)? {
@@ -343,7 +345,13 @@ fn self_abnormalities(
             continue;
         };
         for area in doc.children(areas)? {
-            if doc.name(area)? != "Area" || fields(doc, Some(area))?.text("type") != "me" {
+            if doc.name(area)? != "Area" {
+                continue;
+            }
+            let area_fields = fields(doc, Some(area))?;
+            let kind = area_fields.text("type");
+            let caster = kind == "me";
+            if !caster && !matches!(kind, "enemy" | "enemyOrPvp") {
                 continue;
             }
             let Some(effect) = first_child(doc, Some(area), "Effect")? else {
@@ -355,17 +363,28 @@ fn self_abnormalities(
                 }
                 let node = fields(doc, Some(node))?;
                 let id = node.integer("id", 0);
-                if id > 0 && finite(node.float("abnormalityRate", 1.0), 1.0) > 0.0 {
+                if id <= 0 || finite(node.float("abnormalityRate", 1.0), 1.0) <= 0.0 {
+                    continue;
+                }
+                if caster {
                     out.push(SelfAbnormality {
                         delay_ms: delay,
                         abnormality_id: id as u32,
                         on_hit,
                     });
+                } else {
+                    let effect = crate::combat::TargetAbnormality {
+                        delay_ms: delay,
+                        abnormality_id: id as u32,
+                    };
+                    if !targets.contains(&effect) {
+                        targets.push(effect);
+                    }
                 }
             }
         }
     }
-    Ok(out)
+    Ok((out, targets))
 }
 
 /// Stamina spent by a repeating `Targeting` (`interval > 0`, `until = -1`) with a `Cost@st`,
@@ -565,6 +584,7 @@ fn player(
         let value = finite(attrs.float(field, 1.0), 1.0);
         if value < 0.0 { 1.0 } else { value.min(20.0) }
     };
+    let (self_abnormalities, target_abnormalities) = skill_abnormalities(doc, skill, attrs, rate)?;
     Ok(PlayerSkill {
         template_id,
         skill_id,
@@ -630,7 +650,8 @@ fn player(
             delay_ms: round_ms(delay as f32 / rate).max(0) as u32,
         }),
         projectile: projectile(doc, skill, attrs, skill_id, rate)?,
-        self_abnormalities: self_abnormalities(doc, skill, attrs, rate)?,
+        self_abnormalities,
+        target_abnormalities,
     })
 }
 

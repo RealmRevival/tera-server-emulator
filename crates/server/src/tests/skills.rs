@@ -84,6 +84,62 @@ async fn hp_cost_and_stacked_on_hit_effects_follow_the_catalog() {
 use tera_database::QuestStart;
 
 #[tokio::test]
+async fn skill_debuffs_land_on_the_enemies_they_strike() {
+    let temp = tempfile::tempdir().unwrap();
+    let db = test_store(&temp.path().join("test.db"));
+    std::fs::write(
+        temp.path().join("player_skills.json"),
+        r#"[{"TemplateId":10101,"SkillId":10100,"AttackRange":150,"AttackAngle":90,
+             "TargetAbnormalities":[{"DelayMs":0,"AbnormalityId":62000}]}]"#,
+    )
+    .unwrap();
+    std::fs::write(
+        temp.path().join("abnormalities.json"),
+        r#"[{"Id":62000,"DurationMs":10000,"StatEffects":[{"Type":104,"Method":3,"Value":1.5}]}]"#,
+    )
+    .unwrap();
+    std::fs::write(
+        temp.path().join("npcs.tsv"),
+        concat!(
+            "header\n9\t92\t31\t1\t100000000\t1\t0\tTarget\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t",
+            r#"[{"radius":60,"angle":0,"distance":0,"z":0,"height":120}]"#,
+            "\n"
+        ),
+    )
+    .unwrap();
+    std::fs::write(
+        temp.path().join("spawns.tsv"),
+        "header\n5\t9\t92\t16300\t1253\t-4410\n",
+    )
+    .unwrap();
+    let catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
+    let (address, server) = host_test_world(db, Arc::new(catalog), None, 1).await;
+    let mut client = TestClient::connect(address, "first", 1).await;
+    let target = client.receive_next::<S_SPAWN_NPC>().await.GameId;
+    let cast = C_START_SKILL {
+        SkillId: (1u64 << 28) | 10100,
+        X: 16260.0,
+        Y: 1253.0,
+        Z: -4410.0,
+        ..Default::default()
+    };
+
+    client.send(cast.clone()).await;
+    assert_eq!(
+        client.receive_next::<S_EACH_SKILL_RESULT>().await.Target,
+        target
+    );
+    let begin = client.receive_next::<S_ABNORMALITY_BEGIN>().await;
+    assert_eq!((begin.Target, begin.Id), (target, 62000));
+    client.send(cast).await;
+    client.receive_next::<S_EACH_SKILL_RESULT>().await;
+    let refresh = client.receive_next::<S_ABNORMALITY_REFRESH>().await;
+    assert_eq!((refresh.Target, refresh.Id), (target, 62000));
+    drop(client);
+    server.await.unwrap();
+}
+
+#[tokio::test]
 async fn castanic_running_buff_and_warrior_roll_use_separate_resources() {
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path().join("test.db");

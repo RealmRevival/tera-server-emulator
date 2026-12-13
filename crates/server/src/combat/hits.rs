@@ -31,10 +31,15 @@ pub(super) async fn resolve_skill_hits(
     let raw_skill_id = (skill_id & SKILL_TEMPLATE_MASK) as u32;
     let air_rule =
         tera_assets::skill_air_reaction(template_id, raw_skill_id, spec.targeting_index as usize);
-    let effects = catalog
-        .combat
-        .player_skill(template_id, raw_skill_id)
-        .map_or(&[][..], |skill| skill.self_abnormalities.as_slice());
+    let skill_info = catalog.combat.player_skill(template_id, raw_skill_id);
+    let effects = skill_info.map_or(&[][..], |skill| skill.self_abnormalities.as_slice());
+    // Debuffs this targeting puts on the enemies it strikes.
+    let debuffs: BTreeSet<u32> = skill_info
+        .map_or(&[][..], |skill| skill.target_abnormalities.as_slice())
+        .iter()
+        .filter(|effect| effect.delay_ms == spec.targeting_ms)
+        .map(|effect| effect.abnormality_id)
+        .collect();
     let multi_hit = effects.iter().any(|effect| effect.on_hit)
         || air_rule.is_some()
         || (spec.targeting_index > 0
@@ -248,6 +253,17 @@ pub(super) async fn resolve_skill_hits(
         frames.push(hp_pkt);
         frames.push(status_pkt);
         frames.push(show_hp_pkt);
+        if outcome.applied_damage > 0 && !outcome.killed {
+            for &id in &debuffs {
+                let begin =
+                    npcs.lock()
+                        .apply_skill_abnormality(space, outcome.npc_id, id, visit.game_id());
+                if let Some(frame) = begin {
+                    visit.broadcast_npc_viewers(outcome.npc_id, &frame);
+                    frames.push(frame);
+                }
+            }
+        }
         if outcome.template.is_boss || visit.combat.boss_gauges.contains(&outcome.npc_id) {
             let boss_pkt = S_BOSS_GAGE_INFO {
                 GameId: outcome.npc_id,

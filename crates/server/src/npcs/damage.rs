@@ -20,7 +20,12 @@ impl NpcRegistry {
             .catalog
             .as_deref()
             .is_some_and(|catalog| npc.immune(now, catalog));
-        let applied_damage = if immune { 0 } else { damage.max(1).min(npc.hp) };
+        // Damage-taken abnormalities (vulnerability debuffs, `0` for invulnerability).
+        let damage = match self.catalog.as_deref() {
+            Some(catalog) => crate::stats::taken(&npc.stat_sheet(now, catalog), damage.max(1)),
+            None => damage.max(1),
+        };
+        let applied_damage = if immune { 0 } else { damage.min(npc.hp) };
         npc.last_player_attacker = Some(attacker_char_id);
         npc.hp -= applied_damage;
         let killed = npc.hp == 0;
@@ -55,6 +60,26 @@ impl NpcRegistry {
         }
         self.forget_if_scripted(npc_id);
         Some(result)
+    }
+
+    /// Applies a skill's abnormality to a living NPC and returns the frame its viewers need;
+    /// `None` when the NPC is gone or the abnormality has no duration.
+    pub fn apply_skill_abnormality(
+        &mut self,
+        space: WorldSpace,
+        npc_id: u64,
+        id: u32,
+        source: u64,
+    ) -> Option<Vec<u8>> {
+        let duration_ms = self
+            .catalog
+            .as_deref()
+            .and_then(|catalog| catalog.abnormality_duration(id))?;
+        let npc = self.npcs.get_mut(&npc_id)?;
+        if npc.space != space || !npc.alive {
+            return None;
+        }
+        npc.begin_abnormality(id, duration_ms, source, Instant::now())
     }
 
     pub fn apply_air_reaction(
