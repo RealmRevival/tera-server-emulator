@@ -1,0 +1,237 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
+use crate::{
+    NPC_TICK_MS, ServerConfig, fallbacks, handlers, http, npcs, online, party,
+    session::{ServerContext, serve},
+    timing, vitals,
+};
+use std::{io, net::SocketAddr, sync::Arc, time::Duration};
+use tokio::{
+    net::TcpListener,
+    sync::watch,
+    task::{JoinHandle, JoinSet},
+};
+
+pub struct RunningServer {
+    pub game_addr: SocketAddr,
+    pub status_addr: SocketAddr,
+    stop: tokio::sync::oneshot::Sender<()>,
+    task: JoinHandle<io::Result<()>>,
+}
+
+impl RunningServer {
+    pub async fn shutdown(self) -> io::Result<()> {
+        self.run_until(std::future::ready(())).await
+    }
+
+    pub async fn run_until(mut self, stop: impl Future<Output = ()>) -> io::Result<()> {
+        tokio::select! {
+            result = &mut self.task => result?,
+            _ = stop => {
+                let _ = self.stop.send(());
+                self.task.await?
+            }
+        }
+    }
+}
+
+pub async fn spawn_server(config: ServerConfig) -> io::Result<RunningServer> {
+    handlers::Registry::validate()?;
+    tracing::info!(
+        "Registered {} packet handler routes",
+        handlers::Registry::route_count()
+    );
+
+    let listener = TcpListener::bind((config.host.as_str(), config.game_port)).await?;
+    let status_listener = TcpListener::bind(("127.0.0.1", config.status_port)).await?;
+    let game_addr = listener.local_addr()?;
+    let status_addr = status_listener.local_addr()?;
+    let (stop, shutdown) = tokio::sync::oneshot::channel();
+    let task = tokio::spawn(run(config, listener, status_listener, shutdown));
+    Ok(RunningServer {
+        game_addr,
+        status_addr,
+        stop,
+        task,
+    })
+}
+
+async fn run(
+    config: ServerConfig,
+    listener: TcpListener,
+    status_listener: TcpListener,
+    mut shutdown: tokio::sync::oneshot::Receiver<()>,
+) -> io::Result<()> {
+    let ServerConfig {
+        name,
+        db,
+        catalog,
+        opcodes,
+        solo_zones,
+        impact_deadlines,
+        trace_work_travel,
+        timing_path,
+        fallback_path,
+        profile_path,
+        ..
+    } = config;
+    let status_port = status_listener.local_addr()?.port();
+    let players = online::Players::default();
+    players.lock().solo_zones = solo_zones;
+    players.lock().solo_zones.extend(catalog.encounter_zones());
+    let parties = party::Parties::default();
+    let world_npcs = npcs::WorldNpcs::default();
+    if impact_deadlines {
+        world_npcs.lock().enable_impact_deadlines();
+    }
+    let fallback_usage = Arc::new(fallbacks::Usage::default());
+    let timing = timing_path.as_ref().map(|_| Arc::new(timing::Trace::new()));
+    world_npcs.lock().attach_catalog(catalog.clone());
+    let router = http::router(http::HttpState {
+        server: name.clone(),
+        players: players.clone(),
+        db: db.clone(),
+        catalog: catalog.clone(),
+    });
+    let mut status_task = tokio::spawn(async move { axum::serve(status_listener, router).await });
+    tracing::info!("Rust game server listening on {}", listener.local_addr()?);
+    let (closing, _) = watch::channel(false);
+    let sim_npcs = world_npcs.clone();
+    let sim_players = players.clone();
+    let sim_fallbacks = fallback_usage.clone();
+    let sim_timing = timing.clone();
+    let mut sim_close = closing.subscribe();
+    let sim_task = tokio::spawn(async move {
+        let mut interval = tokio::time::interval(Duration::from_millis(NPC_TICK_MS));
+        let hp_regen_ticks =
+            (tera_assets::constant("hp_recovery_interval_ms") as u64 / NPC_TICK_MS).max(1);
+        let mut ticks: u64 = 0;
+        loop {
+            let impact_at = if impact_deadlines {
+                sim_npcs.lock().next_impact_deadline()
+            } else {
+                None
+            };
+            tokio::select! {
+                _ = async {
+                    if let Some(at) = impact_at {
+                        tokio::time::sleep_until(at.into()).await;
+                    } else {
+                        std::future::pending::<()>().await;
+                    }
+                } => {
+                    let _impacts = tera_profile::scope!("npc.impacts");
+                    let lock = tera_profile::scope!("npc.impacts.lock_npcs");
+                    let mut npcs = sim_npcs.lock();
+                    lock.stop();
+                    npcs.dispatch_impacts(&sim_players, sim_timing.as_deref());
+                }
+                due = interval.tick() => {
+                    ticks = ticks.wrapping_add(1);
+                    let lock = tera_profile::scope!("npc.lock_npcs");
+                    let mut npcs = sim_npcs.lock();
+                    lock.stop();
+                    let dispatch = sim_timing.as_ref().map(|_| std::time::Instant::now());
+                    npcs.tick(&sim_players, &sim_fallbacks, sim_timing.as_deref());
+                    let hp_regen = ticks.is_multiple_of(hp_regen_ticks);
+                    let mp_regen = ticks.is_multiple_of(u64::from(vitals::USER_HEARTBEAT_MS) / NPC_TICK_MS);
+                    if hp_regen || mp_regen {
+                        let _regen = tera_profile::scope!("npc.regenerate_vitals");
+                        npcs.regenerate_vitals(&sim_players, hp_regen, mp_regen);
+                    }
+                    let applied = dispatch.map(|_| std::time::Instant::now());
+                    drop(npcs);
+                    if let Some(((trace, dispatch), applied)) = sim_timing.as_ref().zip(dispatch).zip(applied) {
+                        trace.record(timing::Sample { event: "npc_tick", space: None, due: due.into_std(), dispatch, applied });
+                    }
+                }
+                _ = sim_close.changed() => break,
+            }
+        }
+    });
+    let report_path = fallback_path.clone();
+    let report_usage = fallback_usage.clone();
+    let mut report_close = closing.subscribe();
+    let report_task = tokio::spawn(async move {
+        let Some(report_path) = report_path else {
+            return;
+        };
+        let mut interval = tokio::time::interval(Duration::from_secs(30));
+        interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        loop {
+            tokio::select! {
+                _ = report_close.changed() => break,
+                _ = interval.tick() => fallbacks::save(report_path.clone(), report_usage.clone()).await,
+            }
+        }
+    });
+    let mut sessions = JoinSet::new();
+    let mut outcome = Ok(());
+    loop {
+        let (stream, _) = tokio::select! {
+            result = listener.accept() => match result{
+                Ok(pair)=>pair,
+                Err(error)=>{outcome=Err(error);break;}
+            },
+            result = &mut status_task => {
+                outcome=result.unwrap_or_else(|e|Err(e.into()));
+                break;
+            }
+            _ = &mut shutdown => break,
+            Some(result) = sessions.join_next() => {
+                if let Err(e) = result { tracing::warn!("Session task ended: {e}"); }
+                continue;
+            }
+        };
+        let ctx = ServerContext {
+            name: Arc::clone(&name),
+            db: Arc::clone(&db),
+            players: players.clone(),
+            parties: parties.clone(),
+            npcs: world_npcs.clone(),
+            opcodes: opcodes.clone(),
+            catalog: catalog.clone(),
+            fallback_usage: fallback_usage.clone(),
+            trace_work_travel,
+            timing: timing.clone(),
+            status_port,
+        };
+        let mut signal = closing.subscribe();
+        sessions.spawn(async move {
+            let result = tokio::select! {
+                result = serve(stream, ctx) => result,
+                _ = signal.changed() => Ok(()),
+            };
+            if let Err(err) = result
+                && !matches!(
+                    err.kind(),
+                    io::ErrorKind::UnexpectedEof
+                        | io::ErrorKind::ConnectionReset
+                        | io::ErrorKind::ConnectionAborted
+                )
+            {
+                tracing::info!("Session ended: {err}");
+            }
+        });
+    }
+    drop(listener);
+    closing.send_replace(true);
+    let _ = sim_task.await;
+    while sessions.join_next().await.is_some() {}
+    let _ = report_task.await;
+    if let Some(path) = fallback_path {
+        fallbacks::save(path, fallback_usage).await;
+    }
+    if !status_task.is_finished() {
+        status_task.abort();
+        let _ = status_task.await;
+    }
+    if let Some(path) = profile_path {
+        tera_profile::write_csv(&path)?;
+        eprint!("{}", tera_profile::report());
+    }
+    if let Some((trace, path)) = timing.zip(timing_path) {
+        trace.save(&path)?;
+    }
+    outcome
+}

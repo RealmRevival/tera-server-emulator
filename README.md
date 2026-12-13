@@ -180,7 +180,7 @@ Coverage weighted by how often the historical datasheets author each kind: a com
 
 ## Building from source
 
-Windows 10/11 x64 and [Rust](https://rustup.rs/) 1.93 or later.
+Windows 10/11 x64 and [Rust](https://rustup.rs/) 1.100 or later.
 
 ```powershell
 cargo build --workspace --locked

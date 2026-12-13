@@ -1,6 +1,6 @@
 # Session Handoff
 
-Maintenance. Use the gameplay and world path registries when adding tables. Run tera-codegen progress --check after changes to routes or coverage. The format 38 catalog, GF branch routes and Stepstone checks passed headlessly.
+Maintenance. Use ServerConfig::new for isolated worlds and from_env for the launcher. Both game and status addresses are available after binding.
 
 For v0.2.0-alpha, check upgrades with the default catalog and a custom format 32 catalog. The release notes read the required format from the catalog source.
 

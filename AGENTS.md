@@ -26,9 +26,13 @@ Goal: make the final official **TERA Online PC** client (**Gameforge EU `115.02`
 
 - Configure the local GF `115.02` client path via `--client` or `TERA_CLIENT_EXE`, and the client DataCenter path via `TERA_DATACENTER_PATH` (default relative fallback: `client/S1Game/S1Data/DataCenter_Final_EUR.dat`).
 - Keep machine-specific paths and local-only research notes in the gitignored `docs/LOCAL_NOTES.md`; never commit absolute local paths or proprietary server references to tracked files.
-- Rust toolchain: 1.93 or later (`rustc --version`).
+- Rust toolchain: follow workspace.package.rust-version in Cargo.toml (`rustc --version`).
 
 Use the `reverse-engineer-anything` skill for shipped binary analysis when needed. Do not spawn agents unless the user or an applicable skill explicitly asks for delegation.
+
+## Runtime ownership
+
+Use ServerConfig and spawn_server for in-process tests with isolated stores and ephemeral loopback ports. Await shutdown before reusing ports. Keep process signals and launcher stdin in the binary. The optional emulator-workspace skill helps compare projects. Builds and tests work without it.
 
 ## Evidence discipline
 

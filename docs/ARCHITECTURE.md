@@ -1,5 +1,7 @@
 # Architecture
 
+The server binary owns logging, launcher stdin and Ctrl+C. The tera-server library binds the game and loopback HTTP listeners before spawning the runtime. ServerConfig::new accepts an injected database and runtime catalog with ephemeral ports. ServerConfig::from_env loads production settings. RunningServer reports both bound addresses and supports awaited shutdown.
+
 **tera-server-emulator** is a modular **Rust** workspace organized by responsibility so networking, cryptography, protocol serialization, launcher IPC, and game logic stay cleanly decoupled.
 
 ## Rust workspace
