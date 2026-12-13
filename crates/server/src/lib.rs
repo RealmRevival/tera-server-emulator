@@ -11,6 +11,9 @@ mod fallbacks;
 mod gathering;
 mod gm;
 mod handlers;
+#[cfg(test)]
+#[path = "../tests/common/mod.rs"]
+mod headless;
 mod http;
 mod inventory;
 mod item_sections;

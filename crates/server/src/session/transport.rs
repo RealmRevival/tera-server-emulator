@@ -50,16 +50,6 @@ pub(super) async fn accept_keys(stream: &mut TcpStream) -> io::Result<Session> {
     ))
 }
 
-#[cfg(test)]
-pub(crate) async fn read_frame(
-    stream: &mut (impl AsyncRead + Unpin),
-    cipher: &mut tera_crypto::Pike,
-) -> io::Result<Vec<u8>> {
-    let mut bytes = Vec::new();
-    read_frame_into(stream, cipher, &mut bytes).await?;
-    Ok(bytes)
-}
-
 pub(super) async fn read_frame_into(
     stream: &mut (impl AsyncRead + Unpin),
     cipher: &mut tera_crypto::Pike,

@@ -1,6 +1,6 @@
 # Session Handoff
 
-Maintenance. Use ServerConfig::new for isolated worlds and from_env for the launcher. Both game and status addresses are available after binding.
+Maintenance. Use tests/common for encrypted clients. Scenario hosts share the listener and session runtime with an accelerated simulation clock.
 
 For v0.2.0-alpha, check upgrades with the default catalog and a custom format 32 catalog. The release notes read the required format from the catalog source.
 

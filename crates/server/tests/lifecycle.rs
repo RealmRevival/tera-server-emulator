@@ -55,3 +55,30 @@ async fn ephemeral_status_and_game_ports_can_restart() {
     .await
     .unwrap()
 }
+
+pub mod common;
+
+#[tokio::test]
+async fn encrypted_client_reconnects_to_the_same_store() {
+    let mut cfg = config();
+    cfg.name = "Test".into();
+    let db = cfg.db.clone();
+    db.lock()
+        .create(
+            "first",
+            &tera_protocol::packets::C_CREATE_USER {
+                Name: "Alice".into(),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    let server = spawn_server(cfg).await.unwrap();
+    let first = common::HeadlessClient::connect(server.game_addr, "first", 1).await;
+    server.shutdown().await.unwrap();
+    drop(first);
+    let mut cfg = ServerConfig::new(db, Arc::default()).unwrap();
+    cfg.name = "Test".into();
+    let second = spawn_server(cfg).await.unwrap();
+    let _client = common::HeadlessClient::connect(second.game_addr, "first", 1).await;
+    second.shutdown().await.unwrap();
+}

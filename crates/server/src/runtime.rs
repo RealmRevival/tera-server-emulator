@@ -36,6 +36,15 @@ impl RunningServer {
 }
 
 pub async fn spawn_server(config: ServerConfig) -> io::Result<RunningServer> {
+    start(config, None, Arc::default()).await
+}
+
+/// Scenario hosts accept a fixed number of connections and finish when all disconnect.
+pub(crate) async fn start(
+    config: ServerConfig,
+    limit: Option<usize>,
+    fallback_usage: Arc<fallbacks::Usage>,
+) -> io::Result<RunningServer> {
     handlers::Registry::validate()?;
     tracing::info!(
         "Registered {} packet handler routes",
@@ -47,7 +56,14 @@ pub async fn spawn_server(config: ServerConfig) -> io::Result<RunningServer> {
     let game_addr = listener.local_addr()?;
     let status_addr = status_listener.local_addr()?;
     let (stop, shutdown) = tokio::sync::oneshot::channel();
-    let task = tokio::spawn(run(config, listener, status_listener, shutdown));
+    let task = tokio::spawn(run(
+        config,
+        listener,
+        status_listener,
+        shutdown,
+        limit,
+        fallback_usage,
+    ));
     Ok(RunningServer {
         game_addr,
         status_addr,
@@ -61,6 +77,8 @@ async fn run(
     listener: TcpListener,
     status_listener: TcpListener,
     mut shutdown: tokio::sync::oneshot::Receiver<()>,
+    limit: Option<usize>,
+    fallback_usage: Arc<fallbacks::Usage>,
 ) -> io::Result<()> {
     let ServerConfig {
         name,
@@ -84,7 +102,7 @@ async fn run(
     if impact_deadlines {
         world_npcs.lock().enable_impact_deadlines();
     }
-    let fallback_usage = Arc::new(fallbacks::Usage::default());
+
     let timing = timing_path.as_ref().map(|_| Arc::new(timing::Trace::new()));
     world_npcs.lock().attach_catalog(catalog.clone());
     let router = http::router(http::HttpState {
@@ -102,7 +120,9 @@ async fn run(
     let sim_timing = timing.clone();
     let mut sim_close = closing.subscribe();
     let sim_task = tokio::spawn(async move {
-        let mut interval = tokio::time::interval(Duration::from_millis(NPC_TICK_MS));
+        // The accelerated scenario clock omits automatic regeneration.
+        let tick_ms = if limit.is_some() { 80 } else { NPC_TICK_MS };
+        let mut interval = tokio::time::interval(Duration::from_millis(tick_ms));
         let hp_regen_ticks =
             (tera_assets::constant("hp_recovery_interval_ms") as u64 / NPC_TICK_MS).max(1);
         let mut ticks: u64 = 0;
@@ -135,7 +155,7 @@ async fn run(
                     npcs.tick(&sim_players, &sim_fallbacks, sim_timing.as_deref());
                     let hp_regen = ticks.is_multiple_of(hp_regen_ticks);
                     let mp_regen = ticks.is_multiple_of(u64::from(vitals::USER_HEARTBEAT_MS) / NPC_TICK_MS);
-                    if hp_regen || mp_regen {
+                    if limit.is_none() && (hp_regen || mp_regen) {
                         let _regen = tera_profile::scope!("npc.regenerate_vitals");
                         npcs.regenerate_vitals(&sim_players, hp_regen, mp_regen);
                     }
@@ -167,11 +187,16 @@ async fn run(
     });
     let mut sessions = JoinSet::new();
     let mut outcome = Ok(());
+    let mut accepted = 0;
     loop {
+        let full = limit == Some(accepted);
+        if full && sessions.is_empty() {
+            break;
+        }
         let (stream, _) = tokio::select! {
-            result = listener.accept() => match result{
-                Ok(pair)=>pair,
-                Err(error)=>{outcome=Err(error);break;}
+            result = listener.accept(), if !full => match result {
+                Ok(pair) => pair,
+                Err(error) => {outcome = Err(error); break;}
             },
             result = &mut status_task => {
                 outcome=result.unwrap_or_else(|e|Err(e.into()));
@@ -179,10 +204,14 @@ async fn run(
             }
             _ = &mut shutdown => break,
             Some(result) = sessions.join_next() => {
-                if let Err(e) = result { tracing::warn!("Session task ended: {e}"); }
+                if let Err(e) = result {
+                    if limit.is_some(){ outcome = Err(e.into()); break; }
+                    tracing::warn!("Session task ended: {e}");
+                }
                 continue;
             }
         };
+        accepted += 1;
         let ctx = ServerContext {
             name: Arc::clone(&name),
             db: Arc::clone(&db),
@@ -210,6 +239,7 @@ async fn run(
                         | io::ErrorKind::ConnectionAborted
                 )
             {
+                assert!(limit.is_none(), "unexpected scenario error: {err}");
                 tracing::info!("Session ended: {err}");
             }
         });
