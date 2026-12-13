@@ -1,5 +1,9 @@
 # TERA GF 115.02 Network & Launcher Protocol
 
+## Stepstone XP thresholds (#28)
+
+The encrypted Walgrey turn-in fixture starts at level 5 with 3,362 XP. After a 7,892 XP reward, `S_USER_LEVELUP` reports level 7 and `S_PLAYER_CHANGE_EXP` reports 19,554 total, 954 within the level and 6,400 for the next bar. The server stores the level and within-level XP. The [historical XP table](https://tera.fandom.com/wiki/Experience_point) corroborates adjacent differences at levels 2 and 51. The embedded table supplies the thresholds for this build.
+
 ## Merchant contracts across map loads (2026-12-12)
 
 A basket expires when travel begins, including transfers within the same zone. After the new topology loads, `C_STORE_COMMIT` with the previous contract ID cannot settle the basket. Opening the replacement actor gives a fresh dialog ID, contract ID and empty basket. The regression checks the persisted balance and inventory after both the stale and fresh requests.

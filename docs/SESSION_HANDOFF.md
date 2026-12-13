@@ -34,7 +34,7 @@ The NPC registry now separates targets, damage, loot, simulation and presentatio
 
 The [playtest register](manual/README.md) links each indexed name to the checklist and shows passes per name for quests, classes, skills and dungeons. The coverage report counts named and unresolved candidates separately from tester results. Summary refresh preserves the last source report.
 
-Issue #28 remains open. Imported 10,220 historical base kill values. Of 12,425 GF non-villager templates with zero XP, 9,927 match zone, template, shape and level. The recorded Stepstone route originally reached 8,149 total XP after Predator and 16,041 at Walgrey. Replaying with these values predicts 11,662 and 19,554 (levels 4 and 5). Investigate missing multipliers or reward sources before treating levels 5 and 7 as verified.
+Issue #28. StatByLevel.expNeeded holds cumulative thresholds. Subtract adjacent values to size each XP bar. The recorded award replay reaches 10,842 XP before Predator, 11,662 after the kill (both level 5) and 19,554 after Walgrey (level 7 with 954 XP). Check the first level 5 transition on a fresh GF character. Existing saves retain their stored level and progress.
 
 Issues #20, #21 and #33. Gathering and quest turn-in send changed bag slots. Departure scripts retain the source NPCs while work markers update. An encrypted fixture verifies Flare advances task 10 once if a request arrives. Confirm client item state, departure visuals and the rescue sequence on desktop.
 

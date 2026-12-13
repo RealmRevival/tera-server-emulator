@@ -502,7 +502,7 @@ async fn quest_dialogs_reconcile_markers_offer_visit_turn_in_and_chain_follow_up
     assert_eq!(exp.GainedTotalExp, 900);
     assert_eq!(exp.LevelExp, expected_level2_exp);
     assert_eq!(exp.TotalExp, 900);
-    assert_eq!(exp.NextLevelExp, tera_assets::exp_to_next(2).unwrap());
+    assert_eq!(exp.NextLevelExp, 1846);
     assert_eq!(exp.MonsterGameId, 0);
     assert_eq!(
         client.receive::<S_SYSTEM_MESSAGE>().await.Message,
@@ -1596,4 +1596,69 @@ async fn intermediate_talk_previews_and_pays_only_its_own_reward_once() {
     drop(client);
     server.await.unwrap();
     assert_eq!(db.lock().money(1).unwrap(), before + 19);
+}
+
+#[tokio::test]
+async fn walgrey_turn_in_crosses_two_levels_and_saves_overflow() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = empty_inventory_fixture(&dir.path().join("test.db"));
+    {
+        let mut store = db.lock();
+        let mut state = store.progression(1).unwrap().unwrap();
+        state.level = 5;
+        state.exp = 3362;
+        store.save_progression(1, state).unwrap();
+        store
+            .accept_quest(
+                1,
+                tera_database::QuestStart {
+                    id: 59906,
+                    step: 8,
+                    target_count: 1,
+                },
+            )
+            .unwrap();
+    }
+    std::fs::write(dir.path().join("quests.json"), r#"[{"QuestId":59906,"IsMission":true,
+        "Rewards":[{"Exp":7892,"Money":998}],"Tasks":[
+        {"Id":8,"Kind":1,"DialogTextId":1,"RewardGroup":1,"Objectives":[{"Targets":[{"HuntingZoneId":828,"TemplateId":132}],"RequiredCount":1}]}
+    ]}]"#).unwrap();
+    let rules = dir.path().join("gameplay.json");
+    std::fs::write(
+        &rules,
+        r#"{"QuestActors":[{"Name":"Walgrey","Template":{"HuntingZoneId":828,"TemplateId":132},
+        "Position":{"ZoneId":5,"X":16260,"Y":1253,"Z":-4410},"Radius":350}]}"#,
+    )
+    .unwrap();
+    let mut catalog = RuntimeCatalog::from_cache(dir.path()).unwrap();
+    catalog.load_gameplay_rules(&rules).unwrap();
+    let (address, server) = host_test_world(db.clone(), Arc::new(catalog), None, 1).await;
+    let mut client = TestClient::connect(address, "first", 1).await;
+    let actor = client.receive_next::<S_SPAWN_NPC>().await;
+    client
+        .send(C_NPC_CONTACT {
+            GameId: actor.GameId,
+        })
+        .await;
+    let pick = |dialog: &S_DIALOG| C_DIALOG {
+        Id: dialog.Id,
+        Index: dialog.Buttons[0].Index,
+        ..Default::default()
+    };
+    let menu = client.receive_next::<S_DIALOG>().await;
+    client.send(pick(&menu)).await;
+    let turn_in = client.receive_next::<S_DIALOG>().await;
+    assert_eq!(turn_in.QuestRewards[0].Exp, 7892);
+    client.send(pick(&turn_in)).await;
+    assert_eq!(client.receive_next::<S_USER_LEVELUP>().await.Level, 7);
+    let xp = client.receive_next::<S_PLAYER_CHANGE_EXP>().await;
+    assert_eq!(
+        (xp.GainedTotalExp, xp.TotalExp, xp.LevelExp, xp.NextLevelExp),
+        (7892, 19554, 954, 6400)
+    );
+    let saved = db.lock().progression(1).unwrap().unwrap();
+    assert_eq!((saved.level, saved.exp), (7, 954));
+    assert!(db.lock().quest_journal(1).unwrap()[0].completed);
+    drop(client);
+    server.await.unwrap();
 }

@@ -20,7 +20,7 @@ Use the [manual regression checklist](docs/manual/Regressions/0001.md) to record
 - [ ] The manual Learn button with a free shortcut slot and a rank upgrade; custom bindings survive relogging.
 - [ ] **To Soothe a Crying Child** from the damaged doll through repair: one item notification per contact, only Sticky Grass at harvest.
 - [ ] In-place collection updates and first bag appearance (#7, #20), reward popups (#18), departures and pose (#21, #30, #32), speech and combat (#24–27, #31), the localized letter (#29), rescue visuals (#33).
-- [ ] Issue #28: imported 10,220 historical base kill values predict 11,662 XP after Predator and 19,554 at Walgrey (levels 4 and 5). Capture the XP ledger and look for missing multipliers or reward sources before treating levels 5 and 7 as verified.
+- [ ] Issue #28 — capture a fresh GF XP ledger before and after Predator and after Walgrey. The headless replay reaches level 5 before the boss and level 7 at turn-in. Check the exact timing of level 5.
 - [ ] Issue #30: Bertell stays visible through the first objective of For Valorous Service in the GF client.
 
 ## Behavior to verify in the GF desktop client

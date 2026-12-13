@@ -116,37 +116,44 @@ pub fn class_vitals(class: i32, level: i32) -> Option<(i64, i32)> {
     table.get(&(class, level)).copied()
 }
 
-/// Experience needed to advance from `level` (`progression/levels.tsv`).
+/// StatByLevel.expNeeded is cumulative. Index zero is the starting XP at level one.
+fn xp_thresholds() -> &'static [i64] {
+    static TABLE: OnceLock<Vec<i64>> = OnceLock::new();
+    TABLE.get_or_init(|| {
+        let mut totals = vec![0];
+        for row in rows(table!("progression/levels.tsv")) {
+            let level = row.get::<usize>(0);
+            let threshold = row.get::<i64>(1);
+            assert_eq!(level, totals.len(), "nonconsecutive XP level {level}");
+            assert!(
+                threshold > totals[level - 1],
+                "invalid XP threshold at level {level}"
+            );
+            totals.push(threshold);
+        }
+        totals
+    })
+}
+
+/// Size of this level's XP bar. The capped level has no next level.
 pub fn exp_to_next(level: i32) -> Option<i64> {
-    static TABLE: OnceLock<HashMap<i32, i64>> = OnceLock::new();
-    TABLE
-        .get_or_init(|| {
-            rows(table!("progression/levels.tsv"))
-                .map(|row| (row.get(0), row.get(1)))
-                .collect()
-        })
-        .get(&level)
-        .copied()
+    if !(1..max_level()).contains(&level) {
+        return None;
+    }
+    let totals = xp_thresholds();
+    let i = level as usize;
+    Some(totals[i] - totals[i - 1])
 }
 
 /// Cumulative experience for a character at `level` with `level_exp` progress into that level.
 pub fn cumulative_exp(level: i32, level_exp: i64) -> i64 {
     let clamped = level.clamp(1, max_level());
-    (1..clamped)
-        .filter_map(exp_to_next)
-        .fold(0_i64, i64::saturating_add)
-        .saturating_add(level_exp.max(0))
+    xp_thresholds()[(clamped - 1) as usize].saturating_add(level_exp.max(0))
 }
 
 /// Highest level in `progression/levels.tsv`.
 pub fn max_level() -> i32 {
-    static MAX: OnceLock<i32> = OnceLock::new();
-    *MAX.get_or_init(|| {
-        rows(table!("progression/levels.tsv"))
-            .map(|row| row.get::<i32>(0))
-            .max()
-            .unwrap_or(1)
-    })
+    (xp_thresholds().len() - 1) as i32
 }
 
 /// Named combat constant (`combat/constants.tsv`).
@@ -909,6 +916,25 @@ pub fn fixed_pose(zone: u16, template: u32, shape: u32) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn level_bars_span_adjacent_cumulative_thresholds() {
+        assert_eq!(exp_to_next(0), None);
+        assert_eq!(exp_to_next(1), Some(840));
+        assert_eq!(exp_to_next(2), Some(1846));
+        assert_eq!(cumulative_exp(3, 0), 2686);
+        assert_eq!(cumulative_exp(5, 0), 8300);
+        assert_eq!(cumulative_exp(7, 0), 18600);
+        assert_eq!(exp_to_next(51), Some(27_707_107));
+        assert_eq!(cumulative_exp(70, 0), 77_306_794_231);
+        assert_eq!(exp_to_next(max_level()), None);
+        for level in 1..max_level() {
+            assert_eq!(
+                cumulative_exp(level, exp_to_next(level).unwrap()),
+                cumulative_exp(level + 1, 0)
+            );
+        }
+    }
 
     #[test]
     fn tables_parse_and_cover_every_class_and_level() {

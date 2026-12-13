@@ -21,7 +21,7 @@ cargo run -p tera-codegen -- datasheets --input <Datasheet directory>
 | `combat/mana.tsv` | Class mana management mode, heartbeat cycle, recovery or decay amount, and decay delays |
 | `combat/target_count_adjust.tsv` | Damage share by number of targets hit |
 | `progression/class_levels.tsv` | Maximum HP and MP by class and level |
-| `progression/levels.tsv` | Experience to the next level |
+| `progression/levels.tsv` | Cumulative XP threshold to leave each level (StatByLevel.expNeeded) |
 | `progression/exp_level_gap.tsv` | Experience, gold and item penalties by level gap |
 | `quest/hunt_credit.tsv` | Quest item chance below 100 % per monster of hunt-and-deliver objectives |
 | `quest/task_items.tsv` | Items each quest task inserts (`완료시삽입아이템`) and deletes (`완료시삭제아이템`) on completion, which GF strips from its quest data. The extractor merges them into every supported task. |
