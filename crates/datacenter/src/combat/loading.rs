@@ -162,7 +162,10 @@ struct AmbientNpcSpawn {
     z: f32,
 }
 
-pub(crate) fn load_ambient_npcs(path: &Path, spawns: &mut HashMap<i32, Vec<NpcSpawn>>) -> io::Result<()> {
+pub(crate) fn load_ambient_npcs(
+    path: &Path,
+    spawns: &mut HashMap<i32, Vec<NpcSpawn>>,
+) -> io::Result<()> {
     let entries = read_json::<Vec<AmbientNpcEntry>>(path)?;
     for entry in entries {
         let zone_id = entry.spawn.continent_id;

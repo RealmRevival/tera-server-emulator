@@ -22,7 +22,7 @@ All commits must follow **Conventional Commits** (`type(scope): imperative summa
 
 ## Workflow
 
-1. Format Rust changes with the official `cargo fmt --all` command. CI checks the formatted workspace and runs Clippy.
+1. Format Rust changes with the official `cargo fmt --all` command. CI checks the formatted workspace and runs Clippy. `git config core.hooksPath .githooks` enables a pre-commit format check.
 2. Run `cargo test --workspace --locked` and `cargo clippy --workspace --all-targets --locked -- -D warnings`.
 3. Keep all documentation and code comments in English.
 4. Fill in the pull request template: what changed, the evidence behind it, and the checks.

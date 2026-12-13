@@ -15,7 +15,7 @@ A review of code structure, data layout, tooling and documentation, with propose
 | `protocol` | 660 | 5 | |
 | `profile`, `crypto`, `portal` | 626 | 3 | |
 
-112 workspace tests pass, Clippy is clean with `-D warnings`, and CI checks formatting, build, tests, Clippy and the generated progress block.
+112 workspace tests pass, Clippy is clean with `-D warnings`, and CI checks formatting, then runs tests (which link every binary), Clippy and the generated progress block in parallel.
 
 ## 1. World content as compact tracked tables (high value) — done 2026-12-05
 

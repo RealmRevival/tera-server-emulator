@@ -14,6 +14,11 @@ on:
 permissions:
   contents: write
 
+env:
+  CARGO_INCREMENTAL: 0
+  # Matches CI so the read-only `test` cache below applies.
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
+
 jobs:
   package:
     name: Build and package
@@ -33,6 +38,11 @@ jobs:
             throw "Tag ${{ github.ref_name }} does not match workspace version $version"
           }
           "version=$version" >> $env:GITHUB_OUTPUT
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: test
+          save-if: false
 
       - run: cargo test --workspace --locked
 
