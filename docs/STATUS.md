@@ -1,6 +1,7 @@
 # Research & Implementation Status
 
 ## Source organization and table checks
+- The release notes generator handles both published tags, including the first tag on Windows PowerShell.
 - The standalone emu-telemetry library now provides NPC and dispatch timing.
 - The pinned emu-assets parser checks TSV widths and keeps source line numbers. Game schemas stay local.
 - Lifecycle tests use emu-testkit for loopback reservations, release checks and deadlines.

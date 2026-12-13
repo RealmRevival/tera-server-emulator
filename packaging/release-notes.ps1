@@ -22,14 +22,27 @@ $changelog = [System.IO.File]::ReadAllText((Resolve-Path 'CHANGELOG.md'))
 $section = [regex]::Match($changelog, "(?ms)^## \[$([regex]::Escape($Version))\][^\n]*\n(.*?)(?=^## \[|^\[[0-9])")
 if (!$section.Success) { throw "CHANGELOG.md has no section for $Version" }
 
+$summary = $section.Groups[1].Value.Trim()
+if (!$summary -or $summary.Contains('<!-- TODO') -or $summary -notmatch '(?m)^- \S') {
+    throw "Finish the CHANGELOG.md summary for $Version (see docs/releases/TEMPLATE.md)."
+}
+$changes = $false
+foreach ($line in $summary -split '\r?\n') {
+    if ($line -match '^### ') { $changes = $true; continue }
+    if ($changes -and $line.Trim() -and $line -notmatch '^- \S') {
+        throw "Use one bullet per change in CHANGELOG.md under $Version."
+    }
+}
+
 # Read the required catalog format from the same checkout as the packaged binaries.
 $catalog = Select-String -Path crates/datacenter/src/catalog.rs -Pattern '^const FORMAT_VERSION: u32 = (\d+);'
 if (!$catalog) { throw 'Cannot determine the runtime catalog format.' }
 $format = $catalog.Matches[0].Groups[1].Value
 
 # Commits since the previous release tag, oldest tag reachable before this one.
-$previous = git describe --tags --match 'v[0-9]*' --abbrev=0 "$Head^" 2>$null
-if ($LASTEXITCODE -ne 0) { $previous = $null }
+$previous = git describe --tags --match 'v[0-9]*' --abbrev=0 --always "$Head^"
+if ($LASTEXITCODE -ne 0) { throw "Cannot inspect the parent of $Head." }
+if ($previous -notlike "v*") { $previous = $null }
 $range = if ($previous) { "$previous..$Head" } else { $Head }
 $log = @(git -c i18n.logOutputEncoding=UTF-8 log --no-merges '--format=%h%x1f%H%x1f%an%x1f%ae%x1f%s' $range)
 if ($LASTEXITCODE -ne 0) { throw 'git log failed' }
@@ -98,7 +111,7 @@ $out.Add('4. Press **PLAY TERA**.')
 $out.Add('')
 $out.Add("**Upgrading** Back up ``data/`` before updating. The launcher rebuilds the default catalog automatically. If you use a custom catalog, rebuild it with the bundled ``tera-datacenter`` for format $format.")
 $out.Add('')
-$out.Add($section.Groups[1].Value.Trim())
+$out.Add($summary)
 $out.Add('')
 $out.Add($(if ($previous) { "### Changes since ``$previous`` ($count commits)" } else { "### Changes ($count commits)" }))
 $out.Add('')
