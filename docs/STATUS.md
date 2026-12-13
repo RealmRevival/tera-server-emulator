@@ -1,6 +1,7 @@
 # Research & Implementation Status
 
 ## Source organization and table checks
+- World tables and corrections share a nested layout. Round-trip and embedded correction tests pass.
 - The build and importer resolve logical table IDs through a shared registry. Discovery rejects unregistered TSV files.
 ## Combat AI, dungeon events and GF 115.02 parity (2026-12-13)
 

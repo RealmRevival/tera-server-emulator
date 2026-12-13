@@ -2,7 +2,9 @@
 
 Normalized tables of the server-side world rules the GF client DataCenter does not ship: NPC combat AI, perception and aggro, monster loot, wandering, quest-driven NPC visibility, extra placements, work-object headings and effects, and quest tasks restored from the historical datasheets. The build script of `tera-datacenter` compiles every `*.tsv` here into the server. The importer applies the [curated corrections](../world_corrections) during regeneration.
 
-| Table | Contents |
+The [layout registry](../../crates/datacenter/src/world_tables/layout.rs) maps the logical names below to paths under npc, events, quests, work and loot in both trees. Teleports stay at the root.
+
+| Logical table | Contents |
 | --- | --- |
 | `npcCombatAi` → `_profiles` → `_profiles_attacks` (→ `_conditions`), `_profiles_triggers` (→ `_conditions`) | Each NPC's AI profile: its flee rule; its works (skill, scripted move or zone event group, with cooldown, distance, probability, conditions and the work that follows); and its short-term triggers (the HP thresholds that start a scripted phase) |
 | `dungeonEvents` → `_tasks` | Scripted zone events by continent: started by an AI work, an NPC health threshold or a flag; their messages, abnormalities, spawns, despawns, kills, action scripts and flags in order, with the wait after each |
@@ -21,9 +23,9 @@ Normalized tables of the server-side world rules the GF client DataCenter does n
 ## Format
 
 - One column per field. A field of a nested object is a dotted column (`npc.huntingZoneId`, `action.skill`).
-- A list of objects is a child table named `<parent>_<field>`. Its `@parent` column holds the 1-based row of the parent row, and the parent records the count in `<field>[]`.
+- A list of objects is a child table with logical ID `<parent>_<field>`. Its `@parent` column holds the 1-based row of the parent row, and the parent records the count in `<field>[]`.
 - Each cell holds the field's JSON value; an empty cell is an absent field. Lists of plain values (`socials`, patrol points) and empty lists stay as JSON cells.
-- The per-NPC perception, wandering, loot and combat AI rows share profiles: `<section>.tsv` maps each NPC to a `profile` row of `<section>_profiles.tsv`.
+- The per-NPC perception, wandering, loot and combat AI rows share profiles: `mappings.tsv` maps each NPC to a `profile` row of `profiles.tsv`.
 
 The tables convert back to exactly the document `import-world-content` writes.
 

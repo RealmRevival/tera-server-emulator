@@ -6,14 +6,14 @@
 //! section becomes a table with one column per field:
 //!
 //! - nested objects spread into dotted columns (`npc.huntingZoneId`, `flee.distance`);
-//! - a list of objects becomes a child table named `<table>_<field>`, whose `@parent` column
+//! - a list of objects becomes a child table with logical ID `<table>_<field>`, whose `@parent` column
 //!   holds the 1-based row of the parent, while the parent keeps the count in `<field>[]`;
 //! - a list of plain values (`socials`) and an empty list or object stay as a JSON cell.
 //!
 //! Each cell holds the field's JSON value and an empty cell is an absent field, so the tables
-//! convert back to exactly the same document. The three per-NPC sections repeat a few hundred
+//! convert back to exactly the same document. The profiled NPC sections repeat a few hundred
 //! profiles across thousands of NPCs: their profiles are stored once in
-//! `<section>_profiles.tsv`, and `<section>.tsv` maps each NPC to its profile.
+//! `profiles.tsv`, and `mappings.tsv` maps each NPC to its profile.
 
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap, hash_map::Entry},
@@ -53,7 +53,7 @@ const PROFILE: &str = "profile";
 const PARENT: &str = "@parent";
 const COUNT: &str = "[]";
 
-/// Every `assets/world/*.tsv`, listed by the build script.
+/// Every `assets/world/**/*.tsv`, listed by the build script.
 const EMBEDDED: &[(&str, &str)] = include!(concat!(env!("OUT_DIR"), "/world_tables.rs"));
 
 type Row = Map<String, Value>;
@@ -475,7 +475,7 @@ mod tests {
         assert_eq!(rows("instanceQuests_stages_area_fence"), Some(2));
         assert_eq!(rows("workEffects_outcomes_spawns"), Some(1));
         let attacks =
-            fs::read_to_string(directory.path().join("npcCombatAi_profiles_attacks.tsv")).unwrap();
+            fs::read_to_string(directory.path().join("npc/combat_ai/attacks.tsv")).unwrap();
         assert!(
             attacks.starts_with("@parent\taction.flee\taction.skill\tconditions\tconditions[]")
         );
@@ -490,12 +490,7 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         write(&sample(), directory.path()).unwrap();
         write(&json!({}), directory.path()).unwrap();
-        assert!(
-            !directory
-                .path()
-                .join("workEffects_outcomes_spawns.tsv")
-                .exists()
-        );
+        assert!(!directory.path().join("work/spawns.tsv").exists());
         assert_eq!(
             read_dir(directory.path()).unwrap(),
             with_all_sections(json!({}))

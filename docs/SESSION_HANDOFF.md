@@ -1,6 +1,6 @@
 # Session Handoff
 
-Maintenance. Register new world tables in world_tables/layout.rs before regenerating.
+Maintenance. Use the same relative paths for generated world tables and curated corrections. Register new IDs in world_tables/layout.rs.
 
 For v0.2.0-alpha, check upgrades with the default catalog and a custom format 32 catalog. The release notes read the required format from the catalog source.
 
