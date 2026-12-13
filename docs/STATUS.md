@@ -1,5 +1,9 @@
 # Research & Implementation Status
 
+## Combat, abnormality and passivity parity (2026-12-13)
+
+Catalog format 34 extracts `Passivity@prob`, NPC `Area/Reaction` motion IDs (`reaction_skill_id`), periodic stamina ticks (type `53`), and stat effects `19`, `105`, `168` and `1001`–`1010` (physical/magical amplification, resistance, crit power, piercing and ignore defence). `StatSheet`, `damage.rs` and `S_PLAYER_STAT_UPDATE` apply all of them, and healing paths scale by `HealReceived`. Passivities `109` (block damage reduction bleed-through), `157` (on-hit self abnormality), `179` (airborne crit multiplier), `183` (stamina on hit), `193` (Valkyrie runemarks via `S_WEAK_POINT`), `194` (crit power scale) and `209` (on-cast self abnormality) now run, alongside NPC periodic HP ticks and player expiry `HpChange` (`221`). Encrypted tests cover stamina ticks, expiry death, runemark stacking/detonation and physical/magical stats; desktop verification in GF `115.02` remains open.
+
 ## Alpha 0.2.0 packaging (2026-12-13)
 
 Release notes derive the required catalog format (32) from the packaged revision. Desktop installation and upgrades still need verification.

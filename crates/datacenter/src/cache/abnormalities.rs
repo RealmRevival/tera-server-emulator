@@ -85,11 +85,12 @@ pub struct StatEffect {
     pub value: f32,
 }
 
-/// Resource a periodic abnormality effect changes (`AbnormalityEffect` types 51 and 52).
+/// Resource a periodic abnormality effect changes (`AbnormalityEffect` types 51, 52 and 53).
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
 pub enum TickResource {
     Hp,
     Mp,
+    Stamina,
 }
 
 /// One periodic HP or MP change of an abnormality.

@@ -769,6 +769,42 @@ fn projectile(
     Ok(None)
 }
 
+/// Reads the first authored reaction motion ID (`basicMotionId` when `basicRate > 0`,
+/// otherwise `miniMotionId` when `miniRate > 0`) from an NPC skill's targeting areas.
+fn npc_reaction_motion_id(doc: &Document, skill: Element<'_>) -> io::Result<Option<u32>> {
+    let Some(targetings) = first_child(doc, Some(skill), "TargetingList")? else {
+        return Ok(None);
+    };
+    for targeting in doc.children(targetings)? {
+        if doc.name(targeting)? != "Targeting" {
+            continue;
+        }
+        let Some(areas) = first_child(doc, Some(targeting), "AreaList")? else {
+            continue;
+        };
+        for area in doc.children(areas)? {
+            if doc.name(area)? != "Area" {
+                continue;
+            }
+            let Some(reaction) = first_child(doc, Some(area), "Reaction")? else {
+                continue;
+            };
+            let attrs = fields(doc, Some(reaction))?;
+            let basic_rate = finite(attrs.float_or_text("basicRate"), 0.0);
+            let basic_motion = attrs.integer("basicMotionId", 0);
+            if basic_rate > 0.0 && basic_motion > 0 {
+                return Ok(Some(basic_motion as u32));
+            }
+            let mini_rate = finite(attrs.float_or_text("miniRate"), 0.0);
+            let mini_motion = attrs.integer("miniMotionId", 0);
+            if mini_rate > 0.0 && mini_motion > 0 {
+                return Ok(Some(mini_motion as u32));
+            }
+        }
+    }
+    Ok(None)
+}
+
 /// NPC actions the AI can play. Skills without `totalAtk` (roars, back jumps, groggy and summon
 /// motions) are kept so authored AI works and scripted phases can play them; general attack
 /// selection skips them.
@@ -817,8 +853,9 @@ fn npc(
     let duration = impacts
         .last()
         .map_or(duration, |impact| duration.max(impact.delay_ms + 80));
+    let reaction_skill_id = npc_reaction_motion_id(doc, skill)?;
     Ok(Some(NpcAttackSkill {
-        reaction_skill_id: None,
+        reaction_skill_id,
         skill_id,
         categories: attrs
             .text("category")

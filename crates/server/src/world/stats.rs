@@ -189,9 +189,8 @@ impl Visit {
         }
     }
 
-    /// Passivities of passive skills, equipped items and usable crests that scale damage under
-    /// a condition.
-    pub(crate) fn conditional_passives(&self) -> Vec<tera_datacenter::ConditionalPassive> {
+    /// All active passivity IDs: learned passive skills, equipped items and usable crests.
+    pub(crate) fn active_passivity_ids(&self) -> Vec<i32> {
         let character = self.character();
         let crests = self.catalog.crest_passivities(
             &self.stat_inputs.crests,
@@ -203,17 +202,27 @@ impl Visit {
             .filter_map(|id| i32::try_from(id).ok())
             .chain(self.stat_inputs.passives.iter().copied())
             .chain(crests)
+            .collect()
+    }
+
+    /// Passivities of passive skills, equipped items and usable crests that scale damage under
+    /// a condition.
+    pub(crate) fn conditional_passives(&self) -> Vec<tera_datacenter::ConditionalPassive> {
+        self.active_passivity_ids()
+            .into_iter()
             .filter_map(|id| self.catalog.conditional_passive(id))
             .collect()
     }
 
     pub(super) fn incoming_stats(&self) -> IncomingStats {
+        let passivities = self.active_passivity_ids();
         IncomingStats {
-            guards: self
-                .conditional_passives()
-                .into_iter()
+            guards: passivities
+                .iter()
+                .filter_map(|&id| self.catalog.conditional_passive(id))
                 .filter(|passive| passive.kind == 102)
                 .collect(),
+            block_damage_reduction: self.catalog.passive_block_damage_reduction(&passivities),
             gear_defense: self.stat_inputs.gear.defense,
             base: self.base_stat_sheet(),
             effects: self
@@ -248,7 +257,6 @@ impl Visit {
         let level = self.character().Level.max(1);
         let base = self.class_stat_sheet();
         let sheet = self.stat_sheet();
-        let class_stats = tera_assets::class_stats(self.character().Class);
         let whole = |sheet: &StatSheet, stat| sheet.whole(stat) as i32;
         let bonus = |stat| whole(&sheet, stat) - whole(&base, stat);
         let stats = self.combat_stats();
@@ -270,9 +278,9 @@ impl Visit {
             Endurance: whole(&base, Stat::Endurance),
             CritRate: base.get(Stat::CritFactor) as f32,
             CritResist: base.get(Stat::CritResist) as f32,
-            CritPower: class_stats.critical_power as f32,
-            CritPowerPhysical: class_stats.physical_critical_power as f32,
-            CritPowerMagical: class_stats.magical_critical_power as f32,
+            CritPower: base.get(Stat::CritPower) as f32,
+            CritPowerPhysical: base.get(Stat::PhysicalCritPower) as f32,
+            CritPowerMagical: base.get(Stat::MagicalCritPower) as f32,
             AttackSpeed: whole(&base, Stat::AttackSpeed) as i16,
             RunSpeed: base_run_speed,
             WalkSpeed: base_walk_speed,
@@ -284,6 +292,11 @@ impl Visit {
             BalanceFactorBonus: bonus(Stat::Balance),
             CritRateBonus: (sheet.get(Stat::CritFactor) - base.get(Stat::CritFactor)) as f32,
             CritResistBonus: (sheet.get(Stat::CritResist) - base.get(Stat::CritResist)) as f32,
+            CritPowerBonus: (sheet.get(Stat::CritPower) - base.get(Stat::CritPower)) as f32,
+            CritPowerPhysicalBonus: (sheet.get(Stat::PhysicalCritPower)
+                - base.get(Stat::PhysicalCritPower)) as f32,
+            CritPowerMagicalBonus: (sheet.get(Stat::MagicalCritPower)
+                - base.get(Stat::MagicalCritPower)) as f32,
             HpBonus: bonus(Stat::MaxHp),
             MpBonus: bonus(Stat::MaxMp),
             TotalAttack: atk_max,
@@ -294,9 +307,26 @@ impl Visit {
             AttackPhysicalMax: atk_max,
             AttackMagicalMin: atk_min,
             AttackMagicalMax: atk_max,
+            AttackPhysicalMinBonus: bonus(Stat::PhysicalAttack),
+            AttackPhysicalMaxBonus: bonus(Stat::PhysicalAttack),
+            AttackMagicalMinBonus: bonus(Stat::MagicalAttack),
+            AttackMagicalMaxBonus: bonus(Stat::MagicalAttack),
             Defense: def,
             DefensePhysical: def,
             DefenseMagical: def,
+            DefensePhysicalBonus: bonus(Stat::PhysicalDefence),
+            DefenseMagicalBonus: bonus(Stat::MagicalDefence),
+            DefenseReductionPhysical: whole(&base, Stat::PhysicalIgnoreDefence),
+            DefenseReductionMagical: whole(&base, Stat::MagicalIgnoreDefence),
+            DefenseReductionPhysicalBonus: bonus(Stat::PhysicalIgnoreDefence),
+            DefenseReductionMagicalBonus: bonus(Stat::MagicalIgnoreDefence),
+            PiercingPhysical: base.get(Stat::PhysicalPiercing) as f32,
+            PiercingMagical: base.get(Stat::MagicalPiercing) as f32,
+            PiercingPhysicalBonus: (sheet.get(Stat::PhysicalPiercing)
+                - base.get(Stat::PhysicalPiercing)) as f32,
+            PiercingMagicalBonus: (sheet.get(Stat::MagicalPiercing)
+                - base.get(Stat::MagicalPiercing)) as f32,
+            HealValue: sheet.get(Stat::HealPower) as f32,
             RunSpeedBonus: speed.clamp(i32::from(i16::MIN), i32::from(i16::MAX)) as i16,
             AttackSpeedBonus: self.attack_speed_bonus(),
             Level: level as u16,
@@ -438,6 +468,12 @@ impl Visit {
     /// Current and maximum class resource.
     pub fn stamina(&self) -> (i32, i32) {
         self.combat.stamina(self.class_resource())
+    }
+
+    /// Applies a signed `delta` to the character's class resource and returns the update frame.
+    pub(crate) fn change_stamina(&mut self, delta: i32) -> io::Result<Option<Vec<u8>>> {
+        let pool = self.class_resource();
+        self.combat.change_stamina(pool, delta)
     }
 }
 

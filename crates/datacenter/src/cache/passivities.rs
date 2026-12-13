@@ -27,6 +27,12 @@ pub(crate) struct Passivity {
     pub(crate) mob_size: Option<crate::NpcSize>,
     #[serde(default)]
     pub(crate) skill_category: Option<i32>,
+    #[serde(default = "default_prob")]
+    pub(crate) prob: f32,
+}
+
+fn default_prob() -> f32 {
+    1.0
 }
 
 /// A passivity that changes damage only when its condition holds (`Passive@condition`).
@@ -44,20 +50,23 @@ pub struct ConditionalPassive {
 
 impl RuntimeCatalog {
     /// The stat change passivity `id` always applies: unconditional, not limited to a skill
-    /// category, on a creature stat (types 1-9, 17 and 18) with method 1, 2 or 3.
+    /// category, on a creature stat (types 1-9, 17-19, 168 and 1001-1010) with method 1, 2 or 3.
     ///
     /// The returned `kind` is in abnormality numbering, which the stat engine reads: passive
     /// run speed (5) stays 5, combat speed (17) becomes 25 and peace speed (18) becomes 27, as
-    /// the historical server writes them to the same stats.
+    /// the historical server writes them to the same stats. Heal power (168) is authored with
+    /// condition 25 (on cast) and always feeds the character's heal stat.
     pub fn passive_stat_effect(&self, id: i32) -> Option<crate::StatEffect> {
         let effect = self.passivities.get(&id)?;
         let kind = match effect.r#type {
-            kind @ (1..=9) => kind,
+            kind @ (1..=9 | 19 | 168 | 1001..=1010) => kind,
             17 => 25,
             18 => 27,
             _ => return None,
         };
-        (effect.condition == 0
+        let condition_ok =
+            effect.condition == 0 || (effect.r#type == 168 && effect.condition == 25);
+        (condition_ok
             && effect.skill_category.is_none()
             && (1..=3).contains(&effect.method)
             && effect.value.is_finite())
@@ -201,5 +210,247 @@ impl RuntimeCatalog {
             }
         }
         (cooldown, mp_delta)
+    }
+
+    /// Flat damage reduction while blocking (`DamageReduction`, type 109, condition 16).
+    pub fn passive_block_damage_reduction(&self, passivities: &[i32]) -> i64 {
+        let mut total = 0_i64;
+        for &id in passivities {
+            let Some(effect) = self.passivities.get(&id) else {
+                continue;
+            };
+            if tera_assets::effects::PassivityEffectType::from_id(effect.r#type)
+                == Some(tera_assets::effects::PassivityEffectType::DamageReduction)
+                && effect.method == 2
+                && effect.condition == 16
+                && effect.value.is_finite()
+                && effect.value > 0.0
+            {
+                total = total.saturating_add(effect.value.round() as i64);
+            }
+        }
+        total
+    }
+
+    /// Self-abnormalities triggered when casting a skill (`SkillAbnormalityTrigger`, type 209).
+    pub fn passive_skill_abnormality_triggers(
+        &self,
+        passivities: &[i32],
+        categories: &[i32],
+    ) -> Vec<(u32, f32)> {
+        self.passive_abnormality_triggers(
+            passivities,
+            categories,
+            tera_assets::effects::PassivityEffectType::SkillAbnormalityTrigger,
+            0,
+        )
+    }
+
+    /// Self-abnormalities triggered when landing a hit (`ApplyAbnormalityOnHit`, type 157).
+    pub fn passive_on_hit_abnormalities(
+        &self,
+        passivities: &[i32],
+        categories: &[i32],
+    ) -> Vec<(u32, f32)> {
+        self.passive_abnormality_triggers(
+            passivities,
+            categories,
+            tera_assets::effects::PassivityEffectType::ApplyAbnormalityOnHit,
+            25,
+        )
+    }
+
+    fn passive_abnormality_triggers(
+        &self,
+        passivities: &[i32],
+        categories: &[i32],
+        wanted: tera_assets::effects::PassivityEffectType,
+        condition: i32,
+    ) -> Vec<(u32, f32)> {
+        let mut out = Vec::new();
+        for &id in passivities {
+            let Some(effect) = self.passivities.get(&id) else {
+                continue;
+            };
+            if tera_assets::effects::PassivityEffectType::from_id(effect.r#type) == Some(wanted)
+                && effect.condition == condition
+                && effect.value.is_finite()
+                && effect.value > 0.0
+                && effect
+                    .skill_category
+                    .is_some_and(|cat| cat == 9999 || categories.contains(&cat))
+            {
+                let abn_id = effect.value.round_ties_even() as u32;
+                if abn_id > 0 {
+                    out.push((abn_id, effect.prob.clamp(0.0, 1.0)));
+                }
+            }
+        }
+        out
+    }
+
+    /// Class resource / stamina recovered per hit (`StaminaRecoveryOnHit`, type 183).
+    pub fn passive_stamina_on_hit(&self, passivities: &[i32], categories: &[i32]) -> i32 {
+        let mut total = 0_i32;
+        for &id in passivities {
+            let Some(effect) = self.passivities.get(&id) else {
+                continue;
+            };
+            if tera_assets::effects::PassivityEffectType::from_id(effect.r#type)
+                == Some(tera_assets::effects::PassivityEffectType::StaminaRecoveryOnHit)
+                && effect.method == 2
+                && effect.condition == 25
+                && effect.value.is_finite()
+                && effect
+                    .skill_category
+                    .is_some_and(|cat| cat == 9999 || categories.contains(&cat))
+            {
+                total = total.saturating_add(effect.value.round_ties_even() as i32);
+            }
+        }
+        total
+    }
+
+    /// Critical chance multiplier against airborne targets (`AirTargetCritMultiplier`, type 179).
+    pub fn passive_air_crit_multiplier(&self, passivities: &[i32], categories: &[i32]) -> f64 {
+        let mut mul = 1.0;
+        for &id in passivities {
+            let Some(effect) = self.passivities.get(&id) else {
+                continue;
+            };
+            if tera_assets::effects::PassivityEffectType::from_id(effect.r#type)
+                == Some(tera_assets::effects::PassivityEffectType::AirTargetCritMultiplier)
+                && effect.method == 3
+                && effect.value.is_finite()
+                && effect.value > 0.0
+                && effect
+                    .skill_category
+                    .is_some_and(|cat| cat == 9999 || categories.contains(&cat))
+            {
+                mul *= 1.0 + f64::from(effect.value);
+            }
+        }
+        mul
+    }
+
+    /// Critical power multiplier for specific skill categories (`CritPowerScale`, type 194).
+    pub fn passive_crit_power_scale(&self, passivities: &[i32], categories: &[i32]) -> f64 {
+        let mut mul = 1.0;
+        for &id in passivities {
+            let Some(effect) = self.passivities.get(&id) else {
+                continue;
+            };
+            if tera_assets::effects::PassivityEffectType::from_id(effect.r#type)
+                == Some(tera_assets::effects::PassivityEffectType::CritPowerScale)
+                && effect.method == 3
+                && effect.value.is_finite()
+                && effect.value > 0.0
+                && effect
+                    .skill_category
+                    .is_some_and(|cat| cat == 9999 || categories.contains(&cat))
+            {
+                mul *= f64::from(effect.value);
+            }
+        }
+        mul
+    }
+
+    /// Runemark / weak-point stacks added on hit (`RunemarkOrEdgeStack`, type 193).
+    pub fn passive_weak_point_gain(
+        &self,
+        passivities: &[i32],
+        categories: &[i32],
+        target_size: Option<crate::NpcSize>,
+    ) -> u32 {
+        let mut gain = 0_u32;
+        for &id in passivities {
+            let Some(effect) = self.passivities.get(&id) else {
+                continue;
+            };
+            if tera_assets::effects::PassivityEffectType::from_id(effect.r#type)
+                == Some(tera_assets::effects::PassivityEffectType::RunemarkOrEdgeStack)
+                && effect.value.is_finite()
+                && effect.value > 0.0
+                && effect
+                    .mob_size
+                    .is_none_or(|wanted| target_size == Some(wanted))
+                && effect
+                    .skill_category
+                    .is_some_and(|cat| cat == 9999 || categories.contains(&cat))
+            {
+                gain = gain.saturating_add(effect.value.round_ties_even() as u32);
+            }
+        }
+        gain
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn passive(
+        id: i32,
+        r#type: i32,
+        method: i32,
+        value: f32,
+        condition: i32,
+        skill_category: Option<i32>,
+    ) -> Passivity {
+        Passivity {
+            id,
+            r#type,
+            method,
+            value,
+            condition,
+            condition_value: 0.0,
+            mob_size: None,
+            skill_category,
+            prob: 1.0,
+        }
+    }
+
+    #[test]
+    fn resolves_combat_trigger_and_block_passivities() {
+        let mut catalog = RuntimeCatalog::default();
+        catalog
+            .passivities
+            .insert(1, passive(1, 109, 2, 650.0, 16, None));
+        catalog
+            .passivities
+            .insert(2, passive(2, 209, 4, 21010.0, 0, Some(1002)));
+        catalog
+            .passivities
+            .insert(3, passive(3, 157, 4, 21160.0, 25, Some(1010)));
+        catalog
+            .passivities
+            .insert(4, passive(4, 183, 2, 5.0, 25, Some(13013)));
+        catalog
+            .passivities
+            .insert(5, passive(5, 179, 3, 100.0, 25, Some(3099)));
+        catalog
+            .passivities
+            .insert(6, passive(6, 194, 3, 0.9, 25, Some(13011)));
+        catalog
+            .passivities
+            .insert(7, passive(7, 193, 1, 1.0, 33, Some(761)));
+        let ids = [1, 2, 3, 4, 5, 6, 7];
+
+        assert_eq!(catalog.passive_block_damage_reduction(&ids), 650);
+        assert_eq!(
+            catalog.passive_skill_abnormality_triggers(&ids, &[1002]),
+            vec![(21010, 1.0)]
+        );
+        assert_eq!(
+            catalog.passive_on_hit_abnormalities(&ids, &[1010]),
+            vec![(21160, 1.0)]
+        );
+        assert_eq!(catalog.passive_stamina_on_hit(&ids, &[13013]), 5);
+        assert!((catalog.passive_air_crit_multiplier(&ids, &[3099]) - 101.0).abs() < 1e-6);
+        assert!((catalog.passive_crit_power_scale(&ids, &[13011]) - 0.9).abs() < 1e-6);
+        assert_eq!(
+            catalog.passive_weak_point_gain(&ids, &[761], Some(crate::NpcSize::Medium)),
+            1
+        );
     }
 }

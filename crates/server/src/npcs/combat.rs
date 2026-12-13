@@ -633,21 +633,26 @@ fn resolve_attack_hit(
     {
         let target_gid = target.game_id();
         let target_xyz = [target.x, target.y, target.z];
-        if let Some(stance) = target.block.stance.filter(|stance| {
+        let blocked = target.block.stance.filter(|stance| {
             stance.covers(target_xyz, target.heading, npc_xyz)
                 && !attack.ignores_block(impact, target_xyz)
-        }) {
-            // A blocked attack deals no damage; everyone watching sees the block.
+        });
+        let block_cap = target.incoming_stats.block_damage_reduction;
+        let defend_frame = blocked.and_then(|stance| {
             target.block.succeeded_at = Some(impact.at);
-            if let Ok(frame) = (S_DEFEND_SUCCESS {
+            S_DEFEND_SUCCESS {
                 GameId: target_gid,
                 SkillId: stance.skill_id,
                 ..Default::default()
-            })
+            }
             .encode()
-            {
+            .ok()
+        });
+        if blocked.is_some() && block_cap <= 0 {
+            if let Some(frame) = defend_frame {
                 npc.broadcast(online, &frame);
             }
+            // Without an authored block cap, a held block absorbs the entire hit.
             return false;
         }
         *next_hit_id = next_hit_id.wrapping_add(1).max(1);
@@ -700,6 +705,18 @@ fn resolve_attack_hit(
         } else {
             target.incoming_stats.damage(target.level, impact.damage)
         };
+        let damage = if blocked.is_some() {
+            let bleed = damage.saturating_sub(block_cap);
+            if bleed <= 0 {
+                if let Some(frame) = defend_frame {
+                    npc.broadcast(online, &frame);
+                }
+                return false;
+            }
+            bleed
+        } else {
+            damage
+        };
         let absorbed = target.absorb(damage);
         if absorbed > 0
             && let Ok(frame) = (S_ABNORMALITY_DAMAGE_ABSORB {
@@ -738,6 +755,9 @@ fn resolve_attack_hit(
         }
         let reaction_heading = target.heading;
 
+        if let Some(frame) = defend_frame {
+            npc.broadcast(online, &frame);
+        }
         // A fully absorbed hit still lands: the client shows the hit and the absorb text.
         if applied > 0 || absorbed > 0 {
             tracing::debug!(

@@ -108,11 +108,20 @@ impl SpawnedNpc {
         duration_ms: u64,
         source: u64,
         now: Instant,
+        catalog: Option<&RuntimeCatalog>,
     ) -> Option<Vec<u8>> {
         let refreshed = self.abnormalities.iter().any(|&(known, _)| known == id);
         self.abnormalities.retain(|&(known, _)| known != id);
         self.abnormalities
             .push((id, now + Duration::from_millis(duration_ms)));
+        if !refreshed && let Some(catalog) = catalog {
+            for (index, tick) in catalog.abnormality_ticks(id).iter().enumerate() {
+                if tick.resource == tera_datacenter::TickResource::Hp {
+                    let due = now + Duration::from_millis(u64::from(tick.interval_ms));
+                    self.abnormality_ticks.insert((id, index), due);
+                }
+            }
+        }
         let frame = if refreshed {
             S_ABNORMALITY_REFRESH {
                 Target: self.game_id,
@@ -134,15 +143,67 @@ impl SpawnedNpc {
         frame.ok()
     }
 
-    /// Ends expired abnormalities and tells the viewers. Each also ends the abnormalities
-    /// linked to it (effect 264), applies its follow-up (effect 223) and its HP change
-    /// (effect 221). Returns whether that change left the NPC without HP.
+    /// Runs due periodic HP ticks, ends expired abnormalities and tells the viewers. Each ended
+    /// abnormality also ends its linked ones (effect 264), applies its follow-up (effect 223)
+    /// and its HP change (effect 221). Returns whether any HP change left the NPC without HP.
     pub(super) fn expire_abnormalities(
         &mut self,
         online: &Online,
         now: Instant,
         catalog: Option<&RuntimeCatalog>,
     ) -> bool {
+        let before = self.hp;
+        if let Some(catalog) = catalog
+            && !self.abnormality_ticks.is_empty()
+        {
+            let immune = self.immune(now, catalog);
+            let sheet = self.stat_sheet(now, catalog);
+            let heal_received = sheet.get(crate::stat_sheet::Stat::HealReceived).max(0.0);
+            let damage_taken = sheet.get(crate::stat_sheet::Stat::DamageTaken).max(0.0);
+            let mut due_delta = 0_i64;
+            let abnormalities = &self.abnormalities;
+            let max_hp = self.max_hp;
+            self.abnormality_ticks.retain(|&(id, index), next| {
+                let Some(&(_, until)) = abnormalities.iter().find(|&&(known, _)| known == id)
+                else {
+                    return false;
+                };
+                let Some(tick) = catalog.abnormality_ticks(id).get(index) else {
+                    return false;
+                };
+                if tick.interval_ms == 0 {
+                    if *next <= now {
+                        let raw = tick.amount(max_hp);
+                        let delta = if raw > 0 {
+                            (raw as f64 * heal_received).round() as i64
+                        } else if immune {
+                            0
+                        } else {
+                            (raw as f64 * damage_taken).round() as i64
+                        };
+                        due_delta = due_delta.saturating_add(delta);
+                    }
+                    return false;
+                }
+                let interval = Duration::from_millis(u64::from(tick.interval_ms));
+                while *next <= now && *next <= until {
+                    let raw = tick.amount(max_hp);
+                    let delta = if raw > 0 {
+                        (raw as f64 * heal_received).round() as i64
+                    } else if immune {
+                        0
+                    } else {
+                        (raw as f64 * damage_taken).round() as i64
+                    };
+                    due_delta = due_delta.saturating_add(delta);
+                    *next += interval;
+                }
+                *next <= until
+            });
+            if due_delta != 0 {
+                self.hp = self.hp.saturating_add(due_delta).clamp(0, self.max_hp);
+            }
+        }
         let mut ended = Vec::new();
         self.abnormalities.retain(|&(id, until)| {
             let keep = until > now;
@@ -153,11 +214,12 @@ impl SpawnedNpc {
         });
         let Some(catalog) = catalog else {
             for id in ended {
+                self.abnormality_ticks
+                    .retain(|&(tick_id, _), _| tick_id != id);
                 self.send_abnormality_end(online, id);
             }
             return false;
         };
-        let before = self.hp;
         for change in ended
             .iter()
             .filter_map(|&id| catalog.abnormality_hp_on_end(id))
@@ -191,11 +253,14 @@ impl SpawnedNpc {
             .copied()
             .collect();
         for id in ended.into_iter().chain(linked) {
+            self.abnormality_ticks
+                .retain(|&(tick_id, _), _| tick_id != id);
             self.send_abnormality_end(online, id);
         }
         for id in follow_ups {
             if let Some(duration) = catalog.abnormality_duration(id)
-                && let Some(frame) = self.begin_abnormality(id, duration, self.game_id, now)
+                && let Some(frame) =
+                    self.begin_abnormality(id, duration, self.game_id, now, Some(catalog))
             {
                 self.broadcast(online, &frame);
             }
@@ -460,7 +525,9 @@ impl NpcRegistry {
                 continue;
             }
             let source = npc.game_id;
-            if let Some(frame) = npc.begin_abnormality(abnormality.id, duration_ms, source, now) {
+            if let Some(frame) =
+                npc.begin_abnormality(abnormality.id, duration_ms, source, now, Some(catalog))
+            {
                 npc.broadcast(online, &frame);
             }
         }
@@ -629,6 +696,8 @@ impl SpawnedNpc {
         self.next_attack_at = None;
         self.combat_ai.reset();
         self.abnormalities.clear();
+        self.abnormality_ticks.clear();
+        self.weak_points.clear();
         if self.encounter.is_none() && self.event_territory.is_none() {
             let respawn_ms = self.template.behavior.respawn_ms.max(100);
             self.respawn_at = Some(now + Duration::from_millis(respawn_ms));

@@ -107,6 +107,8 @@ impl NpcRegistry {
                 encounter: None,
                 work_origin,
                 abnormalities: Vec::new(),
+                abnormality_ticks: HashMap::new(),
+                weak_points: HashMap::new(),
                 event_territory: None,
                 hp_events_fired: Vec::new(),
                 npc_target: None,

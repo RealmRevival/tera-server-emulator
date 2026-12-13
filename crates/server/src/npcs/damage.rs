@@ -71,15 +71,63 @@ impl NpcRegistry {
         id: u32,
         source: u64,
     ) -> Option<Vec<u8>> {
-        let duration_ms = self
-            .catalog
+        let catalog = self.catalog.clone();
+        let duration_ms = catalog
             .as_deref()
             .and_then(|catalog| catalog.abnormality_duration(id))?;
         let npc = self.npcs.get_mut(&npc_id)?;
         if npc.space != space || !npc.alive {
             return None;
         }
-        npc.begin_abnormality(id, duration_ms, source, Instant::now())
+        npc.begin_abnormality(id, duration_ms, source, Instant::now(), catalog.as_deref())
+    }
+
+    pub fn is_airborne(&self, space: WorldSpace, npc_id: u64) -> bool {
+        let now = Instant::now();
+        self.npcs.get(&npc_id).is_some_and(|npc| {
+            npc.space == space
+                && npc.alive
+                && npc.air_reaction_until.is_some_and(|until| until > now)
+        })
+    }
+
+    /// Adds `amount` weak-point (runemark) stacks for `attacker_char_id`, capped at 7.
+    /// Returns `(previous_stacks, current_stacks)` when the NPC is alive in `space`.
+    pub fn add_weak_points(
+        &mut self,
+        space: WorldSpace,
+        npc_id: u64,
+        attacker_char_id: i32,
+        amount: u32,
+    ) -> Option<(u32, u32)> {
+        if amount == 0 {
+            return None;
+        }
+        let npc = self.npcs.get_mut(&npc_id)?;
+        if npc.space != space || !npc.alive {
+            return None;
+        }
+        let entry = npc.weak_points.entry(attacker_char_id).or_insert(0);
+        let before = *entry;
+        let next = before.saturating_add(amount).min(7);
+        *entry = next;
+        Some((before, next))
+    }
+
+    /// Consumes all weak-point (runemark) stacks for `attacker_char_id` on `npc_id`.
+    pub fn consume_weak_points(
+        &mut self,
+        space: WorldSpace,
+        npc_id: u64,
+        attacker_char_id: i32,
+    ) -> u32 {
+        let Some(npc) = self.npcs.get_mut(&npc_id) else {
+            return 0;
+        };
+        if npc.space != space || !npc.alive {
+            return 0;
+        }
+        npc.weak_points.remove(&attacker_char_id).unwrap_or(0)
     }
 
     pub fn apply_air_reaction(

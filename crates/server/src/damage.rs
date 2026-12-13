@@ -114,6 +114,10 @@ pub struct Attacker {
     pub magical_critical_power: f64,
     pub physical_attack: f64,
     pub magical_attack: f64,
+    pub physical_piercing: f64,
+    pub magical_piercing: f64,
+    pub physical_ignore_defence: f64,
+    pub magical_ignore_defence: f64,
 }
 
 impl Attacker {
@@ -132,6 +136,10 @@ impl Attacker {
             magical_critical_power: base.magical_critical_power,
             physical_attack: 0.0,
             magical_attack: 0.0,
+            physical_piercing: 0.0,
+            magical_piercing: 0.0,
+            physical_ignore_defence: 0.0,
+            magical_ignore_defence: 0.0,
         }
     }
 
@@ -147,14 +155,27 @@ impl Attacker {
             magical_critical_power: 1.0,
             physical_attack: 0.0,
             magical_attack: 0.0,
+            physical_piercing: 0.0,
+            magical_piercing: 0.0,
+            physical_ignore_defence: 0.0,
+            magical_ignore_defence: 0.0,
         }
     }
 
-    /// Takes power and critical factor from the attacker's stats after abnormalities.
+    /// Takes offensive stats from the attacker's stat sheet after passivities and abnormalities.
     pub fn with_stats(mut self, stats: &crate::stat_sheet::StatSheet) -> Self {
         use crate::stat_sheet::Stat;
         self.attack = stats.get(Stat::Power);
         self.critical_factor = stats.get(Stat::CritFactor);
+        self.critical_power = stats.get(Stat::CritPower);
+        self.physical_critical_power = stats.get(Stat::PhysicalCritPower);
+        self.magical_critical_power = stats.get(Stat::MagicalCritPower);
+        self.physical_attack = stats.get(Stat::PhysicalAttack);
+        self.magical_attack = stats.get(Stat::MagicalAttack);
+        self.physical_piercing = stats.get(Stat::PhysicalPiercing);
+        self.magical_piercing = stats.get(Stat::MagicalPiercing);
+        self.physical_ignore_defence = stats.get(Stat::PhysicalIgnoreDefence);
+        self.magical_ignore_defence = stats.get(Stat::MagicalIgnoreDefence);
         self
     }
 
@@ -216,13 +237,15 @@ impl Defender {
         }
     }
 
-    /// Takes endurance and critical resist from a player's stats after abnormalities.
+    /// Takes endurance, critical resist and physical/magical defence from a player's stats.
     pub fn with_stats(mut self, stats: &crate::stat_sheet::StatSheet) -> Self {
         use crate::stat_sheet::Stat;
         if let DefenderKind::Player { endurance, .. } = &mut self.kind {
             *endurance = stats.get(Stat::Endurance);
         }
         self.critical_resist = stats.get(Stat::CritResist);
+        self.physical_defence = stats.get(Stat::PhysicalDefence);
+        self.magical_defence = stats.get(Stat::MagicalDefence);
         self
     }
 
@@ -347,13 +370,35 @@ fn combined_power(
 ) -> f64 {
     let attack = attacker.magical_attack * hit.magical_factor
         + attacker.physical_attack * hit.physical_factor;
-    let (type_power, type_defence) = match hit.damage_type {
-        DamageType::Physical => (attacker.physical_critical_power, defender.physical_defence),
-        DamageType::Magical => (attacker.magical_critical_power, defender.magical_defence),
-        DamageType::None => (1.0, 0.0),
+    let (type_power, raw_def, piercing, ignore_def) = match hit.damage_type {
+        DamageType::Physical => (
+            attacker.physical_critical_power,
+            defender.physical_defence,
+            attacker.physical_piercing,
+            attacker.physical_ignore_defence,
+        ),
+        DamageType::Magical => (
+            attacker.magical_critical_power,
+            defender.magical_defence,
+            attacker.magical_piercing,
+            attacker.magical_ignore_defence,
+        ),
+        DamageType::None => (1.0, 0.0, 0.0, 0.0),
     };
     let type_power = if critical { type_power.max(1.0) } else { 1.0 };
-    let type_defence = type_defence.max(-constant("max_ignore_defence"));
+    let pen_rate = if piercing > 0.0 {
+        (piercing / (piercing + constant("damage_penetration_const")))
+            .clamp(0.0, constant("max_damage_penetration"))
+    } else {
+        0.0
+    };
+    let after_pierce = if raw_def > 0.0 {
+        raw_def * (1.0 - pen_rate)
+    } else {
+        raw_def
+    };
+    let min_def = -constant("max_ignore_defence");
+    let type_defence = (after_pierce - ignore_def).clamp(min_def, raw_def.max(min_def));
     let defence_const = constant("type_defence_const");
     (attack * type_power / critical_rate / constant("type_attack_const"))
         * (1.0 - type_defence / (type_defence + defence_const))
@@ -516,5 +561,47 @@ mod tests {
             Direction::from_positions([0.0; 3], 0, [0.0, 100.0, 0.0]),
             Direction::Side
         );
+    }
+
+    #[test]
+    fn physical_amplification_piercing_and_ignore_defence_raise_damage() {
+        let mut sheet = crate::stat_sheet::player_base(0, 65, &Default::default());
+        let base_attacker = Attacker::player(0, 65, 100, 100, 0).with_stats(&sheet);
+        let mut target_sheet = crate::stat_sheet::StatSheet::default();
+        target_sheet.set(crate::stat_sheet::Stat::PhysicalDefence, 50_000.0);
+        let defender = Defender::player(0, 65, 500, 0).with_stats(&target_sheet);
+        let strike = hit(100.0, Direction::Back);
+        let base_dmg = resolve(&base_attacker, &defender, &strike, &mut Fixed(vec![0.99])).amount;
+
+        let effects = [
+            tera_datacenter::StatEffect {
+                kind: 1001,
+                method: 2,
+                value: 20_000.0,
+            },
+            tera_datacenter::StatEffect {
+                kind: 1007,
+                method: 2,
+                value: 10_000.0,
+            },
+            tera_datacenter::StatEffect {
+                kind: 1009,
+                method: 2,
+                value: 5_000.0,
+            },
+            tera_datacenter::StatEffect {
+                kind: 19,
+                method: 2,
+                value: 0.5,
+            },
+        ];
+        sheet.apply(effects.iter().map(|e| (e, 1)));
+        let boosted = Attacker::player(0, 65, 100, 100, 0).with_stats(&sheet);
+        let boosted_dmg = resolve(&boosted, &defender, &strike, &mut Fixed(vec![0.99])).amount;
+        assert!(boosted_dmg > base_dmg);
+
+        let base_crit = resolve(&base_attacker, &defender, &strike, &mut Fixed(vec![0.0])).amount;
+        let boosted_crit = resolve(&boosted, &defender, &strike, &mut Fixed(vec![0.0])).amount;
+        assert!(boosted_crit > base_crit);
     }
 }

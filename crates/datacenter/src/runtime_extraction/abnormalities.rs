@@ -230,6 +230,7 @@ impl Abnormality {
                     | Effect::CritResist
                     | Effect::ImpactFactor
                     | Effect::BalanceFactor
+                    | Effect::CritPower
                     | Effect::AttackSpeed
                     | Effect::AttackSpeedCut
                     | Effect::SkillMoveRate
@@ -237,7 +238,18 @@ impl Abnormality {
                     | Effect::CombatMoveSpeed
                     | Effect::MoveSpeedPercent
                     | Effect::DamageTaken
+                    | Effect::HealReceived
                     | Effect::DamageDealtMultiplier
+                    | Effect::PhysicalAttack
+                    | Effect::MagicalAttack
+                    | Effect::PhysicalDefence
+                    | Effect::MagicalDefence
+                    | Effect::PhysicalCritPower
+                    | Effect::MagicalCritPower
+                    | Effect::PhysicalPiercing
+                    | Effect::MagicalPiercing
+                    | Effect::PhysicalIgnoreDefence
+                    | Effect::MagicalIgnoreDefence
             )
         ) && (1..=4).contains(&method)
         {
@@ -264,16 +276,18 @@ impl Abnormality {
             Some(Effect::Shield) if value > 0.0 && matches!(method, 0 | 2) => {
                 self.shield = self.shield.saturating_add(value.round() as i64);
             }
-            Some(kind @ (Effect::PeriodicHpChange | Effect::PeriodicMpChange))
-                if value != 0.0 && matches!(method, 2 | 3) =>
-            {
+            Some(
+                kind @ (Effect::PeriodicHpChange
+                | Effect::PeriodicMpChange
+                | Effect::PeriodicStaminaChange),
+            ) if value != 0.0 && matches!(method, 2 | 3) => {
                 // `method="3"` is a fraction of the maximum, `method="2"` a flat amount;
                 // `tickInterval` is in seconds and zero applies once when the effect begins.
                 self.ticks.push(AbnormalityTick {
-                    resource: if kind == Effect::PeriodicHpChange {
-                        TickResource::Hp
-                    } else {
-                        TickResource::Mp
+                    resource: match kind {
+                        Effect::PeriodicHpChange => TickResource::Hp,
+                        Effect::PeriodicMpChange => TickResource::Mp,
+                        _ => TickResource::Stamina,
                     },
                     interval_ms: interval.clamp(0, 3_600).unsigned_abs() * 1000,
                     value: if method == 3 {

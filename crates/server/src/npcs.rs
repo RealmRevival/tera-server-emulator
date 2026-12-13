@@ -172,8 +172,12 @@ pub struct SpawnedNpc {
     pub respawn_at: Option<Instant>,
     encounter: Option<(EncounterSpawn, tokio::time::Instant)>,
     work_origin: Option<(i32, [f32; 3])>,
-    /// Abnormalities a scripted event put on the NPC, with their end.
+    /// Abnormalities a scripted event or skill put on the NPC, with their end.
     abnormalities: Vec<(u32, Instant)>,
+    /// Next periodic HP tick per `(abnormality_id, tick_index)`.
+    abnormality_ticks: HashMap<(u32, usize), Instant>,
+    /// Per-attacker weak-point / runemark stacks (0..=7, Valkyrie `S_WEAK_POINT`).
+    weak_points: HashMap<i32, u32>,
     /// Event territory whose `spawn` step created the NPC; it does not respawn.
     event_territory: Option<u32>,
     /// Health-threshold events this life of the NPC already started.

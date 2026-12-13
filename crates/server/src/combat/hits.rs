@@ -45,7 +45,10 @@ pub(super) async fn resolve_skill_hits(
         || (spec.targeting_index > 0
             && tera_assets::skill_air_reaction(template_id, raw_skill_id, 0).is_some());
     let mut landed = false;
+    let mut hits_landed = 0_i32;
+    let active_passivities = visit.active_passivity_ids();
     let passives = visit.conditional_passives();
+    let skill_categories = skill_info.map_or(&[][..], |skill| skill.categories.as_slice());
     let level = i64::from(visit.character().Level.max(1));
     let targets = npcs.lock().find_targets(
         space,
@@ -120,7 +123,7 @@ pub(super) async fn resolve_skill_hits(
             .then(|| npcs.lock().defender(space, target_id, xyz))
             .flatten();
         let (damage, is_crit) = if let Some((defender, direction)) = defender {
-            let attacker = crate::damage::Attacker::player(
+            let mut attacker = crate::damage::Attacker::player(
                 visit.character().Class,
                 level as i32,
                 stats.gear.min_atk,
@@ -128,12 +131,14 @@ pub(super) async fn resolve_skill_hits(
                 stats.power_bonus,
             )
             .with_stats(&sheet);
-            let skill_categories = catalog
-                .combat
-                .player_skill(template_id, raw_skill_id)
-                .map_or(&[][..], |skill| skill.categories.as_slice());
-            let critical_rate =
+            attacker.critical_power *=
+                catalog.passive_crit_power_scale(&active_passivities, skill_categories);
+            let mut critical_rate =
                 catalog.passive_crit_rate_multiplier(&visit.granted_passives(), skill_categories);
+            if npcs.lock().is_airborne(space, target_id) {
+                critical_rate *=
+                    catalog.passive_air_crit_multiplier(&active_passivities, skill_categories);
+            }
             let hit = crate::damage::Hit {
                 power: spec.power,
                 physical_factor: f64::from(spec.physical_factor),
@@ -194,7 +199,10 @@ pub(super) async fn resolve_skill_hits(
             };
             (outcome, air, timing.map(|_| std::time::Instant::now()))
         };
-        landed |= outcome.applied_damage > 0;
+        if outcome.applied_damage > 0 {
+            landed = true;
+            hits_landed = hits_landed.saturating_add(1);
+        }
         if let Some(((trace, due, dispatch), applied)) = timing.zip(applied) {
             trace.record(crate::timing::Sample {
                 event: "player_hit",
@@ -279,6 +287,48 @@ pub(super) async fn resolve_skill_hits(
                     frames.push(frame);
                 }
             }
+            let is_detonate = skill_categories
+                .iter()
+                .any(|&cat| matches!(cat, 13008 | 13018));
+            if is_detonate {
+                let removed = npcs
+                    .lock()
+                    .consume_weak_points(space, outcome.npc_id, char_id);
+                if removed > 0 {
+                    let wp = S_WEAK_POINT {
+                        Target: outcome.npc_id,
+                        RunemarksRemoved: removed,
+                        RunemarksAdded: 0,
+                        Type: 1,
+                        SkillId: raw_skill_id,
+                    }
+                    .encode()?;
+                    visit.broadcast_npc_viewers(outcome.npc_id, &wp);
+                    frames.push(wp);
+                }
+            } else {
+                let wp_gain = catalog.passive_weak_point_gain(
+                    &active_passivities,
+                    skill_categories,
+                    Some(outcome.template.size),
+                );
+                if wp_gain > 0
+                    && let Some((before, after)) =
+                        npcs.lock()
+                            .add_weak_points(space, outcome.npc_id, char_id, wp_gain)
+                {
+                    let wp = S_WEAK_POINT {
+                        Target: outcome.npc_id,
+                        RunemarksRemoved: before,
+                        RunemarksAdded: after,
+                        Type: if after == before { 3 } else { 0 },
+                        SkillId: raw_skill_id,
+                    }
+                    .encode()?;
+                    visit.broadcast_npc_viewers(outcome.npc_id, &wp);
+                    frames.push(wp);
+                }
+            }
         }
         if outcome.template.is_boss || visit.combat.boss_gauges.contains(&outcome.npc_id) {
             let boss_pkt = S_BOSS_GAGE_INFO {
@@ -355,6 +405,27 @@ pub(super) async fn resolve_skill_hits(
         for id in on_hit {
             if let Some(duration) = catalog.abnormality_duration(id) {
                 frames.extend(visit.apply_abnormality(id, duration)?);
+            }
+        }
+        let stamina_per_hit = catalog.passive_stamina_on_hit(&active_passivities, skill_categories);
+        if stamina_per_hit != 0
+            && let Some(frame) =
+                visit.change_stamina(stamina_per_hit.saturating_mul(hits_landed))?
+        {
+            frames.push(frame);
+        }
+        let passive_triggers =
+            catalog.passive_on_hit_abnormalities(&active_passivities, skill_categories);
+        if !passive_triggers.is_empty() {
+            let mut roll = crate::damage::SplitMix(
+                (u64::from(visit.combat.next_hit_id) << 32) ^ u64::from(char_id as u32) ^ skill_id,
+            );
+            for (abn_id, prob) in passive_triggers {
+                if (prob >= 1.0 || crate::damage::Roll::unit(&mut roll) < f64::from(prob))
+                    && let Some(duration) = catalog.abnormality_duration(abn_id)
+                {
+                    frames.extend(visit.apply_abnormality(abn_id, duration)?);
+                }
             }
         }
     }

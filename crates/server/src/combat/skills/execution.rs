@@ -286,6 +286,22 @@ pub(in crate::combat) async fn play_skill(
             ));
         }
     }
+    if let Some(skill) = skill_info.as_ref()
+        && !skill.categories.is_empty()
+    {
+        let passivities = visit.active_passivity_ids();
+        let triggers = catalog.passive_skill_abnormality_triggers(&passivities, &skill.categories);
+        let mut roll = crate::damage::SplitMix(
+            (u64::from(action_id) << 32) ^ u64::from(player_skill_id) ^ visit.game_id(),
+        );
+        for (abn_id, prob) in triggers {
+            if (prob >= 1.0 || crate::damage::Roll::unit(&mut roll) < f64::from(prob))
+                && let Some(duration) = catalog.abnormality_duration(abn_id)
+            {
+                frames.extend(visit.apply_abnormality(abn_id, duration)?);
+            }
+        }
+    }
 
     // Held press inputs (block stances like Axe Block 20100 and charge-ups like Thunder Strike 30100)
     // never deal damage on press; charge skills resolve when released.

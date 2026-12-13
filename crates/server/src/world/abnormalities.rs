@@ -119,11 +119,17 @@ impl Visit {
         if ticks.is_empty() || vitals.hp <= 0 {
             return Ok(Vec::new());
         }
+        let heal_received = self.stat_sheet().get(Stat::HealReceived).max(0.0);
+        let (_, max_stamina) = self.stamina();
         let before = (vitals.hp, vitals.mp);
+        let mut stamina_delta = 0_i32;
         for tick in ticks {
             match tick.resource {
                 tera_datacenter::TickResource::Hp => {
-                    let change = tick.amount(vitals.max_hp);
+                    let mut change = tick.amount(vitals.max_hp);
+                    if change > 0 {
+                        change = (change as f64 * heal_received).round() as i64;
+                    }
                     vitals.hp = (vitals.hp + change).clamp(1.min(vitals.hp), vitals.max_hp);
                 }
                 tera_datacenter::TickResource::Mp => {
@@ -131,12 +137,24 @@ impl Visit {
                     vitals.mp =
                         (i64::from(vitals.mp) + change).clamp(0, i64::from(vitals.max_mp)) as i32;
                 }
+                tera_datacenter::TickResource::Stamina => {
+                    let change = tick.amount(i64::from(max_stamina));
+                    stamina_delta =
+                        stamina_delta.saturating_add(i32::try_from(change).unwrap_or(i32::MAX));
+                }
             }
         }
-        if (vitals.hp, vitals.mp) == before {
-            return Ok(Vec::new());
+        let mut frames = if (vitals.hp, vitals.mp) != before {
+            self.apply_vitals(vitals)?
+        } else {
+            Vec::new()
+        };
+        if stamina_delta != 0
+            && let Some(frame) = self.change_stamina(stamina_delta)?
+        {
+            frames.push(frame);
         }
-        self.apply_vitals(vitals)
+        Ok(frames)
     }
 
     /// Runs every periodic effect due by now, including a tick that falls exactly on its
@@ -297,6 +315,11 @@ impl Visit {
             .flat_map(|&id| catalog.abnormality_then_apply(id))
             .copied()
             .collect();
+        let hp_changes: Vec<tera_datacenter::HpChange> = expired
+            .iter()
+            .filter(|id| !cancelled.contains(id))
+            .filter_map(|&id| catalog.abnormality_hp_on_end(id))
+            .collect();
         for id in expired {
             self.abnormalities.remove(&id);
             self.abnormality_ticks
@@ -314,6 +337,40 @@ impl Visit {
         }
         if refresh {
             frames.extend(self.refresh_stats()?);
+        }
+        if !hp_changes.is_empty() {
+            let mut vitals = self.vitals();
+            let before_hp = vitals.hp;
+            if before_hp > 0 {
+                for change in hp_changes {
+                    let next = change.apply(vitals.hp, vitals.max_hp);
+                    let delta = next - vitals.hp;
+                    vitals.hp = if delta < 0 {
+                        vitals.hp - self.damage_guard.limit(-delta, vitals.hp)
+                    } else {
+                        next
+                    };
+                }
+                if vitals.hp != before_hp {
+                    let died = vitals.hp == 0;
+                    frames.extend(self.apply_vitals(vitals)?);
+                    if died {
+                        let (_, [x, y, z]) = self.location();
+                        let life = S_CREATURE_LIFE {
+                            GameId: self.game_id(),
+                            X: x,
+                            Y: y,
+                            Z: z,
+                            Alive: false,
+                            ..Default::default()
+                        }
+                        .encode()?;
+                        self.broadcast_space_except(&life);
+                        frames.push(life);
+                        frames.push(S_SHOW_REVIVE_UI::default().encode()?);
+                    }
+                }
+            }
         }
         if !linked.is_empty() {
             frames.extend(self.end_abnormalities(|id| linked.contains(&id))?);

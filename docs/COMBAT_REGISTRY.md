@@ -8,13 +8,13 @@ Coverage weighted by how often the historical datasheets author each kind: a com
 
 | System | Kinds | Authored | Coverage |
 | :--- | ---: | ---: | :--- |
-| Abnormality effects | 29/213 | 11354/15151 effect rows | `██████████████░░░░░░` 74% |
-| Passivity effects | 18/154 | 13357/24263 passivities | `███████████░░░░░░░░░` 55% |
+| Abnormality effects | 40/213 | 11639/15151 effect rows | `███████████████░░░░░` 76% |
+| Passivity effects | 37/154 | 20207/24263 passivities | `████████████████░░░░` 83% |
 | Quest tasks | 17/38 | 6633/6919 tasks | `███████████████████░` 95% |
 
 ## Abnormality effect types
 
-Implemented: **29** / 213 total authored types (37 catalogued in `AbnormalityEffectType`).
+Implemented: **42** / 213 total authored types (47 catalogued in `AbnormalityEffectType`).
 
 | ID | Variant | Status |
 | ---: | :--- | :--- |
@@ -27,7 +27,7 @@ Implemented: **29** / 213 total authored types (37 catalogued in `AbnormalityEff
 | `7` | `CritResist` | Implemented |
 | `8` | `ImpactFactor` | Implemented |
 | `9` | `BalanceFactor` | Implemented |
-| `19` | `CritPower` | Missing |
+| `19` | `CritPower` | Implemented |
 | `20` | `Threat` | Missing |
 | `24` | `AttackSpeed` | Implemented |
 | `25` | `CombatMoveSpeed` | Implemented |
@@ -39,9 +39,9 @@ Implemented: **29** / 213 total authored types (37 catalogued in `AbnormalityEff
 | `45` | `AttackSpeedCut` | Implemented |
 | `51` | `PeriodicHpChange` | Implemented |
 | `52` | `PeriodicMpChange` | Implemented |
-| `53` | `PeriodicStaminaChange` | Missing |
+| `53` | `PeriodicStaminaChange` | Implemented |
 | `104` | `DamageTaken` | Implemented |
-| `105` | `HealReceived` | Missing |
+| `105` | `HealReceived` | Implemented |
 | `162` | `DamageDealtMultiplier` | Implemented |
 | `208` | `SkillCooldown` | Implemented |
 | `210` | `Restraint` | Implemented |
@@ -55,10 +55,20 @@ Implemented: **29** / 213 total authored types (37 catalogued in `AbnormalityEff
 | `248` | `StackTrigger` | Implemented |
 | `264` | `EndAbnormality` | Implemented |
 | `335` | `AwakeningStat` | Missing |
+| `1001` | `PhysicalAttack` | Implemented |
+| `1002` | `MagicalAttack` | Implemented |
+| `1003` | `PhysicalDefence` | Implemented |
+| `1004` | `MagicalDefence` | Implemented |
+| `1005` | `PhysicalCritPower` | Implemented |
+| `1006` | `MagicalCritPower` | Implemented |
+| `1007` | `PhysicalPiercing` | Implemented |
+| `1008` | `MagicalPiercing` | Implemented |
+| `1009` | `PhysicalIgnoreDefence` | Implemented |
+| `1010` | `MagicalIgnoreDefence` | Implemented |
 
 ## Passivity effect types
 
-Implemented: **18** / 154 total authored types (29 catalogued in `PassivityEffectType`).
+Implemented: **37** / 154 total authored types (40 catalogued in `PassivityEffectType`).
 
 | ID | Variant | Status |
 | ---: | :--- | :--- |
@@ -73,24 +83,35 @@ Implemented: **18** / 154 total authored types (29 catalogued in `PassivityEffec
 | `9` | `BalanceFactor` | Implemented |
 | `17` | `CombatRunSpeed` | Implemented |
 | `18` | `PeaceRunSpeed` | Implemented |
+| `19` | `CritPower` | Implemented |
 | `71` | `SkillCooldownScale` | Implemented |
 | `72` | `SkillMpCostDelta` | Implemented |
 | `76` | `SkillCooldownReset` | Implemented |
 | `102` | `IncomingDamageRate` | Implemented |
-| `109` | `DamageReduction` | Missing |
+| `109` | `DamageReduction` | Implemented |
 | `113` | `PvpDamage` | Missing |
 | `152` | `DamageBonus` | Implemented |
 | `155` | `SkillCritRateMultiplier` | Implemented |
 | `156` | `LinkedEffect` | Missing |
-| `157` | `ApplyAbnormalityOnHit` | Missing |
+| `157` | `ApplyAbnormalityOnHit` | Implemented |
 | `161` | `SkillPower` | Implemented |
-| `168` | `HealPower` | Missing |
-| `179` | `AirTargetCritMultiplier` | Missing |
-| `183` | `StaminaRecoveryOnHit` | Missing |
-| `193` | `RunemarkOrEdgeStack` | Missing |
-| `194` | `CritPowerScale` | Missing |
-| `209` | `SkillAbnormalityTrigger` | Missing |
+| `168` | `HealPower` | Implemented |
+| `179` | `AirTargetCritMultiplier` | Implemented |
+| `183` | `StaminaRecoveryOnHit` | Implemented |
+| `193` | `RunemarkOrEdgeStack` | Implemented |
+| `194` | `CritPowerScale` | Implemented |
+| `209` | `SkillAbnormalityTrigger` | Implemented |
 | `247` | `ComboHotkeyTrigger` | Missing |
+| `1001` | `PhysicalAttack` | Implemented |
+| `1002` | `MagicalAttack` | Implemented |
+| `1003` | `PhysicalDefence` | Implemented |
+| `1004` | `MagicalDefence` | Implemented |
+| `1005` | `PhysicalCritPower` | Implemented |
+| `1006` | `MagicalCritPower` | Implemented |
+| `1007` | `PhysicalPiercing` | Implemented |
+| `1008` | `MagicalPiercing` | Implemented |
+| `1009` | `PhysicalIgnoreDefence` | Implemented |
+| `1010` | `MagicalIgnoreDefence` | Implemented |
 
 ## Class skills & passives checklist
 
