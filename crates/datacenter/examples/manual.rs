@@ -403,29 +403,35 @@ fn populate(c: &mut Cases) -> Result<()> {
             &["Verify spawn and interaction or combat"],
         )
     })?;
-    tsv("assets/world/dungeonEvents.tsv", |r| {
-        add(
-            c,
-            "Dungeon-zones",
-            r[7],
-            &[
-                "Entry",
-                "Party visibility",
-                "Encounter triggers",
-                "Clear",
-                "Rewards",
-                "Reset",
-            ],
-        );
-        if !r[5].is_empty() {
+    tsv(
+        &format!(
+            "assets/world/{}",
+            tera_datacenter::world_tables::layout::path("dungeonEvents")?
+        ),
+        |r| {
             add(
                 c,
-                "Encounter-phases",
-                format!("{}/{}/{}%", r[7], r[5], r[6]),
-                &["Trigger phase once at threshold"],
+                "Dungeon-zones",
+                r[7],
+                &[
+                    "Entry",
+                    "Party visibility",
+                    "Encounter triggers",
+                    "Clear",
+                    "Rewards",
+                    "Reset",
+                ],
             );
-        }
-    })?;
+            if !r[5].is_empty() {
+                add(
+                    c,
+                    "Encounter-phases",
+                    format!("{}/{}/{}%", r[7], r[5], r[6]),
+                    &["Trigger phase once at threshold"],
+                );
+            }
+        },
+    )?;
     for (id, action) in [
         (7, "Clear markers without node respawn"),
         (18, "Show quest rewards once"),
@@ -585,21 +591,27 @@ fn labels() -> Result<Labels> {
             }
         }
     }
-    tsv("assets/world/dungeonEvents.tsv", |r| {
-        if let Some(zone) = labels.get(&("Dungeon-zones".into(), r[7].into())) {
-            let actor = labels
-                .get(&("NPCs".into(), format!("{}/{}", r[4], r[5])))
-                .map_or("Encounter", String::as_str);
-            let label = format!("{zone} / {actor} at {}% HP", r[6]);
-            labels.insert(
-                (
-                    "Encounter-phases".into(),
-                    format!("{}/{}/{}%", r[7], r[5], r[6]),
-                ),
-                label,
-            );
-        }
-    })?;
+    tsv(
+        &format!(
+            "assets/world/{}",
+            tera_datacenter::world_tables::layout::path("dungeonEvents")?
+        ),
+        |r| {
+            if let Some(zone) = labels.get(&("Dungeon-zones".into(), r[7].into())) {
+                let actor = labels
+                    .get(&("NPCs".into(), format!("{}/{}", r[4], r[5])))
+                    .map_or("Encounter", String::as_str);
+                let label = format!("{zone} / {actor} at {}% HP", r[6]);
+                labels.insert(
+                    (
+                        "Encounter-phases".into(),
+                        format!("{}/{}/{}%", r[7], r[5], r[6]),
+                    ),
+                    label,
+                );
+            }
+        },
+    )?;
     Ok(labels)
 }
 fn number(fields: &[(String, Value)], key: &str) -> Option<u32> {

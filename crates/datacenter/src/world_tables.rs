@@ -23,6 +23,8 @@ use std::{
 
 use serde_json::{Map, Value};
 
+pub mod layout;
+
 /// Every section, in document order, and whether its rows share profiles.
 pub const SECTIONS: &[(&str, bool)] = &[
     ("openingQuests", false),
@@ -319,15 +321,14 @@ pub fn write(document: &Value, directory: &Path) -> io::Result<Vec<(String, usiz
         writer.add(section, mapping);
     }
     fs::create_dir_all(directory)?;
-    for entry in fs::read_dir(directory)? {
-        let path = entry?.path();
-        if path.extension().is_some_and(|extension| extension == "tsv") {
-            fs::remove_file(path)?;
-        }
+    for (_, path) in layout::discover(directory)? {
+        fs::remove_file(path)?;
     }
     let mut written = Vec::new();
     for (name, rows) in &writer.tables {
-        fs::write(directory.join(format!("{name}.tsv")), table_text(rows)?)?;
+        let path = directory.join(layout::path(name)?);
+        fs::create_dir_all(path.parent().unwrap())?;
+        fs::write(path, table_text(rows)?)?;
         written.push((name.clone(), rows.len()));
     }
     Ok(written)
@@ -376,7 +377,7 @@ pub fn read(source: impl Fn(&str) -> io::Result<Option<String>>) -> io::Result<V
 /// Reads the tables from a directory.
 pub fn read_dir(directory: &Path) -> io::Result<Value> {
     read(
-        |name| match fs::read_to_string(directory.join(format!("{name}.tsv"))) {
+        |name| match fs::read_to_string(directory.join(layout::path(name)?)) {
             Ok(text) => Ok(Some(text)),
             Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
             Err(error) => Err(error),

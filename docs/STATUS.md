@@ -1,5 +1,7 @@
 # Research & Implementation Status
 
+## Source organization and table checks
+- The build and importer resolve logical table IDs through a shared registry. Discovery rejects unregistered TSV files.
 ## Combat AI, dungeon events and GF 115.02 parity (2026-12-13)
 
 Catalog format 36 extracts GF `Anger@gaugeSize`. NPC aggro follows the historical hate list (highest entry, new-target bonus, per-second decay of other entries) and anger mode fills from damage up to the authored gauge for the authored time (`combat/npc_anger.tsv`); templates without a gauge, including the Stepstone monsters, never enrage. Aggro is weighted by sight, hate skills and reactions and spreads each second to same-clan NPCs in range (`npcAggro` world table), replacing the hunting-zone pull. Skill taunts, forced top aggro and flat aggro/anger per hit come from `combat/skill_aggro.tsv`. Scripted dungeon events also start from quest progress, territory entry and exit, NPC states and kill counters, and can kill a territory's NPCs, turn their AI off, play movies and finish quest tasks (`updateQuest`). Catalog formats 37 and 38 add the hunt-collect, dungeon-event and abnormality quest task kinds. AI direction conditions (`GetTargetDir`, `PcTargetByDirectionEx`) and `IsPrevAttack` follow the historical evaluation, and flat defence reduction precedes piercing. Headless only; desktop verification pending.
