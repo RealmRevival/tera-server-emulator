@@ -55,7 +55,7 @@ pub enum AbnormalityEffectType {
     Stun = 211,
     /// Instant HP change; authored as a large negative amount, it kills the holder.
     HpChange = 221,
-    /// Applies the abnormality named by its value.
+    /// Applies the abnormality named by its value when this one runs its course.
     ApplyAbnormality = 223,
     /// Absorbs incoming damage up to a flat pool before HP drops.
     Shield = 227,
@@ -66,7 +66,8 @@ pub enum AbnormalityEffectType {
     /// it take no damage, as the Argon Predator during its argon spike phase (`99000085`).
     Immunity = 245,
     StackTrigger = 248,
-    ClassResourceModify = 264,
+    /// Ends the abnormality named by its value when this one finishes.
+    EndAbnormality = 264,
     AwakeningStat = 335,
 }
 
@@ -107,7 +108,7 @@ impl AbnormalityEffectType {
         Self::GlyphOrVisualFlag,
         Self::Immunity,
         Self::StackTrigger,
-        Self::ClassResourceModify,
+        Self::EndAbnormality,
         Self::AwakeningStat,
     ];
 
@@ -147,7 +148,7 @@ impl AbnormalityEffectType {
             241 => Some(Self::GlyphOrVisualFlag),
             245 => Some(Self::Immunity),
             248 => Some(Self::StackTrigger),
-            264 => Some(Self::ClassResourceModify),
+            264 => Some(Self::EndAbnormality),
             335 => Some(Self::AwakeningStat),
             _ => None,
         }
@@ -193,7 +194,7 @@ impl AbnormalityEffectType {
             Self::GlyphOrVisualFlag => "GlyphOrVisualFlag",
             Self::Immunity => "Immunity",
             Self::StackTrigger => "StackTrigger",
-            Self::ClassResourceModify => "ClassResourceModify",
+            Self::EndAbnormality => "EndAbnormality",
             Self::AwakeningStat => "AwakeningStat",
         }
     }
@@ -214,6 +215,8 @@ impl AbnormalityEffectType {
                 | Self::DamageTaken
                 | Self::DamageDealtMultiplier
                 | Self::Stun
+                | Self::ApplyAbnormality
+                | Self::EndAbnormality
                 | Self::MoveSpeed
                 | Self::CombatMoveSpeed
                 | Self::MoveSpeedPercent

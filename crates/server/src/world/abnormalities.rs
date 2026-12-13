@@ -181,10 +181,10 @@ impl Visit {
                 player.abnormalities.insert(*id, now);
             }
         }
-        for id in ids {
+        for &id in &ids {
             self.abnormalities.insert(id, now);
         }
-        self.expire_abnormalities()
+        self.finish_abnormalities(&ids)
     }
 
     /// Sends the active abnormalities to the other party members.
@@ -257,6 +257,13 @@ impl Visit {
     }
 
     pub fn expire_abnormalities(&mut self) -> io::Result<Vec<Vec<u8>>> {
+        self.finish_abnormalities(&[])
+    }
+
+    /// Ends the abnormalities whose time is up. Like the historical finish, each ended one also
+    /// ends the abnormalities it is linked to (effect 264), and one that ran its course, rather
+    /// than being `cancelled`, applies its follow-up (effect 223).
+    fn finish_abnormalities(&mut self, cancelled: &[u32]) -> io::Result<Vec<Vec<u8>>> {
         let mut frames = self.run_abnormality_ticks()?;
         let now = tokio::time::Instant::now();
         self.abnormality_stacks
@@ -277,6 +284,19 @@ impl Visit {
             player.shields.retain(|id, _| active.contains_key(id));
         }
         let ended = !expired.is_empty();
+        let catalog = self.catalog.clone();
+        let linked: Vec<u32> = expired
+            .iter()
+            .flat_map(|&id| catalog.abnormality_ends_with(id))
+            .copied()
+            .filter(|id| !expired.contains(id))
+            .collect();
+        let follow_ups: Vec<u32> = expired
+            .iter()
+            .filter(|id| !cancelled.contains(id))
+            .flat_map(|&id| catalog.abnormality_then_apply(id))
+            .copied()
+            .collect();
         for id in expired {
             self.abnormalities.remove(&id);
             self.abnormality_ticks
@@ -294,6 +314,14 @@ impl Visit {
         }
         if refresh {
             frames.extend(self.refresh_stats()?);
+        }
+        if !linked.is_empty() {
+            frames.extend(self.end_abnormalities(|id| linked.contains(&id))?);
+        }
+        for id in follow_ups {
+            if let Some(duration) = catalog.abnormality_duration(id) {
+                frames.extend(self.apply_abnormality(id, duration)?);
+            }
         }
         Ok(frames)
     }

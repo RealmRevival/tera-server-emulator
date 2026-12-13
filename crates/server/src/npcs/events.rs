@@ -124,8 +124,14 @@ impl SpawnedNpc {
         frame.ok()
     }
 
-    /// Ends expired abnormalities and tells the viewers.
-    pub(super) fn expire_abnormalities(&mut self, online: &Online, now: Instant) {
+    /// Ends expired abnormalities and tells the viewers. Each also ends the abnormalities
+    /// linked to it (effect 264) and applies its follow-up (effect 223).
+    pub(super) fn expire_abnormalities(
+        &mut self,
+        online: &Online,
+        now: Instant,
+        catalog: Option<&RuntimeCatalog>,
+    ) {
         let mut ended = Vec::new();
         self.abnormalities.retain(|&(id, until)| {
             let keep = until > now;
@@ -134,8 +140,33 @@ impl SpawnedNpc {
             }
             keep
         });
-        for id in ended {
+        let Some(catalog) = catalog else {
+            for id in ended {
+                self.send_abnormality_end(online, id);
+            }
+            return;
+        };
+        let linked: Vec<u32> = ended
+            .iter()
+            .flat_map(|&id| catalog.abnormality_ends_with(id))
+            .copied()
+            .filter(|id| self.abnormalities.iter().any(|&(known, _)| known == *id))
+            .collect();
+        self.abnormalities.retain(|(id, _)| !linked.contains(id));
+        let follow_ups: Vec<u32> = ended
+            .iter()
+            .flat_map(|&id| catalog.abnormality_then_apply(id))
+            .copied()
+            .collect();
+        for id in ended.into_iter().chain(linked) {
             self.send_abnormality_end(online, id);
+        }
+        for id in follow_ups {
+            if let Some(duration) = catalog.abnormality_duration(id)
+                && let Some(frame) = self.begin_abnormality(id, duration, self.game_id, now)
+            {
+                self.broadcast(online, &frame);
+            }
         }
     }
 

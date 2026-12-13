@@ -51,6 +51,20 @@ impl RuntimeCatalog {
             .map_or(&[], |entry| entry.stat_effects.as_slice())
     }
 
+    /// Abnormalities applied when `id` expires (effect 223).
+    pub fn abnormality_then_apply(&self, id: u32) -> &[u32] {
+        self.abnormalities
+            .get(&id)
+            .map_or(&[], |entry| entry.then_apply.as_slice())
+    }
+
+    /// Abnormalities that end together with `id` (effect 264).
+    pub fn abnormality_ends_with(&self, id: u32) -> &[u32] {
+        self.abnormalities
+            .get(&id)
+            .map_or(&[], |entry| entry.ends_with.as_slice())
+    }
+
     /// Periodic HP and MP changes of abnormality `id`.
     pub fn abnormality_ticks(&self, id: u32) -> &[crate::AbnormalityTick] {
         self.abnormalities

@@ -84,6 +84,40 @@ async fn hp_cost_and_stacked_on_hit_effects_follow_the_catalog() {
 use tera_database::QuestStart;
 
 #[tokio::test]
+async fn an_expired_buff_applies_its_follow_up() {
+    let temp = tempfile::tempdir().unwrap();
+    let db = test_store(&temp.path().join("test.db"));
+    std::fs::write(
+        temp.path().join("player_skills.json"),
+        r#"[{"TemplateId":10101,"SkillId":10100,"IsNonDamaging":true,"StageDurationsMs":[150],
+             "SelfAbnormalities":[{"DelayMs":0,"AbnormalityId":63000}]}]"#,
+    )
+    .unwrap();
+    std::fs::write(
+        temp.path().join("abnormalities.json"),
+        r#"[{"Id":63000,"DurationMs":200,"ThenApply":[63001]},{"Id":63001,"DurationMs":5000}]"#,
+    )
+    .unwrap();
+    let catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
+    let (address, server) = host_test_world(db, Arc::new(catalog), None, 1).await;
+    let mut client = TestClient::connect(address, "first", 1).await;
+    client
+        .send(C_START_SKILL {
+            SkillId: (1u64 << 28) | 10100,
+            X: 16260.0,
+            Y: 1253.0,
+            Z: -4410.0,
+            ..Default::default()
+        })
+        .await;
+    assert_eq!(client.receive_next::<S_ABNORMALITY_BEGIN>().await.Id, 63000);
+    assert_eq!(client.receive_next::<S_ABNORMALITY_END>().await.Id, 63000);
+    assert_eq!(client.receive_next::<S_ABNORMALITY_BEGIN>().await.Id, 63001);
+    drop(client);
+    server.await.unwrap();
+}
+
+#[tokio::test]
 async fn skill_debuffs_land_on_the_enemies_they_strike() {
     let temp = tempfile::tempdir().unwrap();
     let db = test_store(&temp.path().join("test.db"));

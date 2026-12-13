@@ -418,10 +418,18 @@ struct Abnormality {
     ticks: Vec<AbnormalityTick>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     tooltip_values: Vec<AbnormalityTooltipValue>,
+    /// Abnormalities applied when this one expires (`AbnormalityEffect` type 223, method 0).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    then_apply: Vec<u32>,
+    /// Abnormalities ended with this one (type 264, method 0).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    ends_with: Vec<u32>,
 }
 
 fn abnormalities(doc: &Document) -> io::Result<Vec<Abnormality>> {
     let mut effects = BTreeMap::new();
+    let mut durations = BTreeMap::new();
+    let mut chained = HashSet::new();
     for sheet in sheets(doc, "Abnormality")? {
         for entry in doc.children(sheet)? {
             let attrs = fields(doc, Some(entry))?;
@@ -454,6 +462,22 @@ fn abnormalities(doc: &Document) -> io::Result<Vec<Abnormality>> {
                     let attrs = fields(doc, Some(child))?;
                     let kind = attrs.integer("type", 0);
                     let value = attrs.float_or_text("value");
+                    if matches!(kind, 223 | 264)
+                        && attrs.integer("method", 0) == 0
+                        && let Ok(target) = attrs.text("value").trim().parse::<u32>()
+                        && target > 0
+                        && target != id as u32
+                    {
+                        let list = if kind == 223 {
+                            &mut abnormality.then_apply
+                        } else {
+                            &mut abnormality.ends_with
+                        };
+                        if !list.contains(&target) {
+                            list.push(target);
+                            chained.insert(target);
+                        }
+                    }
                     if value.is_finite() {
                         abnormality.accumulate(
                             kind,
@@ -504,7 +528,10 @@ fn abnormalities(doc: &Document) -> io::Result<Vec<Abnormality>> {
                 .any(|&value| value != 0)
                 || !abnormality.stat_effects.is_empty()
                 || !abnormality.ticks.is_empty()
+                || !abnormality.then_apply.is_empty()
+                || !abnormality.ends_with.is_empty()
                 || abnormality.shield > 0;
+            durations.insert(id as u32, abnormality.duration_ms);
             if has_runtime_effect || !abnormality.tooltip_values.is_empty() {
                 if !has_runtime_effect {
                     abnormality.duration_ms = 0;
@@ -513,6 +540,19 @@ fn abnormalities(doc: &Document) -> io::Result<Vec<Abnormality>> {
                 abnormality.combat_speed_bonus = abnormality.combat_speed_bonus.clamp(-150, 300);
                 effects.insert(id, abnormality);
             }
+        }
+    }
+    // A chained abnormality keeps its duration even when nothing else about it runs.
+    for target in chained {
+        let Some(&duration_ms) = durations.get(&target) else {
+            continue;
+        };
+        let entry = effects.entry(target as i32).or_insert_with(|| Abnormality {
+            id: target as i32,
+            ..Abnormality::default()
+        });
+        if entry.duration_ms == 0 {
+            entry.duration_ms = duration_ms;
         }
     }
     Ok(effects.into_values().collect())

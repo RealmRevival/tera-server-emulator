@@ -392,6 +392,10 @@ struct AbnormalityEntry {
     ticks: Vec<AbnormalityTick>,
     #[serde(default)]
     tooltip_values: Vec<AbnormalityTooltipValue>,
+    #[serde(default)]
+    then_apply: Vec<u32>,
+    #[serde(default)]
+    ends_with: Vec<u32>,
 }
 
 /// One authored stat change (`AbnormalityEffect` or passivity `type`, `method`, `value`).

@@ -37,7 +37,10 @@ fn guard_catalog() -> RuntimeCatalog {
     write("quests.json", "[]");
     write(
         "abnormalities.json",
-        r#"[{"Id":70000,"DurationMs":5000,"TooltipValues":[{"EffectType":211,"Value":5}]}]"#,
+        r#"[{"Id":70000,"DurationMs":5000,"TooltipValues":[{"EffectType":211,"Value":5}]},
+            {"Id":70001,"DurationMs":100,"ThenApply":[70002]},
+            {"Id":70002,"DurationMs":5000},
+            {"Id":70003,"DurationMs":100,"EndsWith":[70002]}]"#,
     );
     write(
         "npc_skills.json",
@@ -223,6 +226,47 @@ fn a_stunned_guard_makes_no_move_until_the_stun_ends() {
         registry.tick(&players, &usage, None);
         std::thread::sleep(Duration::from_millis(10));
     }
+}
+
+#[test]
+fn an_expiring_abnormality_applies_its_follow_up_and_ends_linked_ones() {
+    let catalog = Arc::new(guard_catalog());
+    let space = WorldSpace::Shared(ZONE);
+    let mut registry = NpcRegistry::default();
+    registry.attach_catalog(catalog.clone());
+    registry.ensure_space(space, &catalog);
+    let guard = find(&registry, GUARD);
+    let (players, _inbox) = watcher(&registry);
+    let usage = crate::fallbacks::Usage::default();
+    let held = |registry: &NpcRegistry| -> Vec<u32> {
+        let mut ids: Vec<_> = registry.npcs[&guard]
+            .abnormalities
+            .iter()
+            .map(|&(id, _)| id)
+            .collect();
+        ids.sort_unstable();
+        ids
+    };
+    let soon = Instant::now() + Duration::from_millis(20);
+    registry
+        .npcs
+        .get_mut(&guard)
+        .unwrap()
+        .abnormalities
+        .push((70001, soon));
+    std::thread::sleep(Duration::from_millis(30));
+    registry.tick(&players, &usage, None);
+    assert_eq!(held(&registry), [70002]);
+    let soon = Instant::now() + Duration::from_millis(20);
+    registry
+        .npcs
+        .get_mut(&guard)
+        .unwrap()
+        .abnormalities
+        .push((70003, soon));
+    std::thread::sleep(Duration::from_millis(30));
+    registry.tick(&players, &usage, None);
+    assert!(held(&registry).is_empty());
 }
 
 #[test]

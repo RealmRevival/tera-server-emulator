@@ -165,7 +165,7 @@ impl NpcRegistry {
                 }
             }
             if !npc.abnormalities.is_empty() {
-                npc.expire_abnormalities(&online, now);
+                npc.expire_abnormalities(&online, now, catalog.as_deref());
                 // A stunned NPC makes no new decision; an attack already under way finishes.
                 if npc.active_attack.is_none()
                     && catalog
