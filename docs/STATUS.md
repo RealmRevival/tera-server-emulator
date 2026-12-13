@@ -38,21 +38,21 @@ Encrypted loopback verifies separate grants for Damaged Zo-Zo, Needle and Thread
 
 Catalog format 21 includes documents and skill-specific speed modifiers. World corrections are now importer inputs in `assets/world_corrections`. Rebuild after regenerating `assets/world`. Run `cargo test --locked -p tera-server stepstone_runtime_catalog -- --ignored` with a local GF catalog to check the letter, Lancer modifier, pose, speech, ally targets and boss triggers.
 
-Desktop checks pending for Sticky Grass markers and bag tint (#7, #20), turn-in popups (#18), Anya and Zo-Zo during departure (#21), Shadetree speech (#24), Emun and Valkyon allies (#25, #31), Shield Barrage speed and expiry (#26), Predator phase (#27), Emun's letter (#29), Bertell (#30) and Deplen (#32). For #33 test inventory first, then Deplen's **Use Flare Gun** fallback. Check both the next dialogue and rescue visuals.
+Desktop checks pending for Sticky Grass markers and bag tint (#7, #20), turn-in popups (#18), Anya and Zo-Zo during departure (#21), Shadetree speech (#24), Emun and Valkyon allies (#25, #31), Shield Barrage speed and expiry (#26), Predator phase (#27), Emun's letter (#29), Bertell on departure (#30) and Deplen on approach (#32). For #33 verify the rescue sequence from a normal quest playthrough.
 
 For #28 set `TERA_XP_TRACE_PATH=data/xp.tsv` before server startup. Each run replaces the file. Compare committed awards at Predator and Walgrey by character, source, zone, template or quest, level, cumulative XP and remaining XP. The recorded route is 4,964 XP short of level 5 at Predator and 27,672 XP short of level 7 at Walgrey. No multiplier has been assumed.
 
 [Datasheet coverage](DATASHEETS.md) compares all 651 source inventories with extracted nodes and measures ten runtime projections. Use the documented --check command after regeneration. Unmapped fields and test names are review leads. Only manual checkboxes record client passes.
 
-The NPC registry now separates targets, damage, loot, simulation and presentation. NPC visibility is per viewer and no longer cancels other players' attacks. The Deplen scene override suppresses ambient actions on the injured model (#32). Verify the pose and the #21 and #30 transitions in the client. Combat, skills, dialogue and work objects now separate dispatch from lifecycle and effects.
+The NPC registry now separates targets, damage, loot, simulation and presentation. NPC visibility is per viewer and no longer cancels other players' attacks. The Deplen scene override suppresses ambient actions on the injured model (#32). Check the pose on approach and the #21 departure in the client. Combat, skills, dialogue and work objects now separate dispatch from lifecycle and effects.
 
 The [playtest register](manual/README.md) links each indexed name to the checklist and shows passes per name for quests, classes, skills and dungeons. The coverage report counts named and unresolved candidates separately from tester results. Summary refresh preserves the last source report.
 
 Issue #28 remains open. Imported 10,220 historical base kill values. Of 12,425 GF non-villager templates with zero XP, 9,927 match zone, template, shape and level. The recorded Stepstone route originally reached 8,149 total XP after Predator and 16,041 at Walgrey. Replaying with these values predicts 11,662 and 19,554 (levels 4 and 5). Investigate missing multipliers or reward sources before treating levels 5 and 7 as verified.
 
-Issues #20, #21 and #33. Gathering and quest turn-in send changed bag slots. Departure scripts retain the source NPCs while work markers update. An encrypted fixture verifies Flare advances task 10 once if a request arrives. Confirm client item state, departure visuals and the rescue sequence on desktop.
+Issues #20, #21 and #33. Gathering and quest turn-in send changed bag slots. Departure scripts retain the source NPCs while work markers update. The encrypted Flare Gun test crosses the shrine boundary in both directions. It checks for a single enable on entry, no repeat inside, denial on exit and one advance to step 11 after reentry. GF inventory use and turn-in passed from a seeded step 9. The rescue scene remains unconfirmed.
 
-Issue #30. Bertell remains visible through the first objective of For Valorous Service. An embedded-world regression covers acceptance and departure. Confirm the transition in the GF client. For #33 the local trace reaches step 10 with Flare in the bag but contains no subsequent item-use request. The client-side cause is still open.
+Issue #30. Bertell remains visible through the first objective of For Valorous Service. An embedded-world regression covers acceptance and departure. On GF 115.02 at `463eb80`, Bertell stayed visible on acceptance. Deplen (#32) was prone on login nearby and through the step 9 to 10 dialogue. Check his first appearance when approaching from a distance.
 
 Only desktop testers mark checkboxes. Source keys stay in Markdown comments. Unresolved labels are omitted from the totals. Full generation reads the GF image and runtime catalog. Summary refresh works without local client data.
 

@@ -22,7 +22,7 @@ On recovery of a missing starting item the encrypted movie test receives the inv
 
 The registry counts 112 distinct routed requests including the partial tip check. Eight ignored requests and four explicit empty responses are excluded. Outgoing packet construction is counted independently.
 
-Issues #20, #21 and #33. Gathering and quest turn-in send changed bag slots. Departure scripts retain the source NPCs while work markers update. An encrypted fixture verifies Flare advances task 10 once if a request arrives. Confirm client item state, departure visuals and the rescue sequence on desktop.
+Issues #20, #21 and #33. Gathering and quest turn-in send changed bag slots. Departure scripts retain the source NPCs while work markers update. The encrypted Flare Gun test crosses the shrine boundary in both directions. It checks for a single enable on entry, no repeat inside, denial on exit and one advance to step 11 after reentry. On GF 115.02 at `76f261f` with a character seeded at step 9, right-clicking Flare near Deplen sent `C_USE_ITEM` and advanced the tracker to Talk to Deplen. Turn-in granted rewards, removed the item and persisted completion. No new NPC spawn was recorded between item use and the next dialogue. The rescue scene remains unconfirmed.
 
 ## Quest completion and NPC fights (2026-12-12)
 
@@ -290,7 +290,7 @@ For a single collection goal the server sends the final `S_UPDATE_QUEST` with th
 
 For a document in the bag, the server sends `S_DIALOG` using the item template, zone zero and the localized villager dialogue text key. The GF data supplies the page. The panel layout still needs a desktop check.
 
-`S_ENABLE_DISABLE_SELLABLE_ITEM_LIST` carries an area section's enabled, disabled and sellable item lists (three `int32` arrays) and one apply flag per list. As on the historical server, the server sends it with the flags set when the player enters a section with item rules and cleared when it leaves (`item_sections.rs`, sections from `assets/game/area/item_sections.tsv`). GF strips `enableItemId` from its client area data, so a territory-only item such as the Flare Gun (#33) stays unusable in the client until this packet enables it. The server also refuses such an item outside its sections (`SMT_CANT_USE_ITEM_MISS_AREA`). The layout follows the historical writer; the GF client still needs a desktop check.
+`S_ENABLE_DISABLE_SELLABLE_ITEM_LIST` carries an area section's enabled, disabled and sellable item lists (three `int32` arrays) and one apply flag per list. As on the historical server, the server sends it with the flags set when the player enters a section with item rules and cleared when it leaves (`item_sections.rs`, sections from `assets/game/area/item_sections.tsv`). GF strips `enableItemId` from its client area data, so a territory-only item such as the Flare Gun (#33) stays unusable in the client until this packet enables it. The server also refuses such an item outside its sections (`SMT_CANT_USE_ITEM_MISS_AREA`). The encrypted movement test checks the apply flag on both entry and exit.
 
 Peace balloons use `S_QUEST_BALLOON` with a `@monsterBehavior` reference. A zero placement AI falls back to the template for speech. The four Shadetree speakers have independent 15-second rolls with a 50% chance.
 

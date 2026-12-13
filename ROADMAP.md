@@ -27,7 +27,7 @@ Retest **To Soothe a Crying Child** from the damaged doll through repair. Check 
 
 ## Stepstone desktop verification
 
-Use the [manual regression checklist](docs/manual/Regressions/0001.md) to record desktop passes. Compare in-place collection updates and first bag appearance (#7, #20), reward popups (#18), departures and pose (#21, #30, #32), speech and combat (#24-27, #31) and the localized letter (#29). Capture the XP ledger for #28. Resolve the missing inventory request and verify rescue visuals for #33. Deplen offers a fallback while investigating. See [protocol notes](docs/PROTOCOL.md).
+Use the [manual regression checklist](docs/manual/Regressions/0001.md) to record desktop passes. Compare in-place collection updates and first bag appearance (#7, #20), reward popups (#18), departures and pose (#21, #30, #32), speech and combat (#24-27, #31) and the localized letter (#29). Capture the XP ledger for #28. Verify the full rescue sequence for #33 on a normal playthrough. See [protocol notes](docs/PROTOCOL.md).
 
 [Datasheet coverage](docs/DATASHEETS.md) compares all 651 source inventories with extracted nodes and measures ten runtime projections. Use the documented --check command after regeneration. Unmapped fields and test names are review leads. Only manual checkboxes record client passes.
 
@@ -35,9 +35,9 @@ The [playtest register](docs/manual/README.md) links each indexed name to the ch
 
 Issue #28 remains open. Imported 10,220 historical base kill values. Of 12,425 GF non-villager templates with zero XP, 9,927 match zone, template, shape and level. The recorded Stepstone route originally reached 8,149 total XP after Predator and 16,041 at Walgrey. Replaying with these values predicts 11,662 and 19,554 (levels 4 and 5). Investigate missing multipliers or reward sources before treating levels 5 and 7 as verified.
 
-Issues #20, #21 and #33. Gathering and quest turn-in send changed bag slots. Departure scripts retain the source NPCs while work markers update. An encrypted fixture verifies Flare advances task 10 once if a request arrives. Confirm client item state, departure visuals and the rescue sequence on desktop.
+Issues #20, #21 and #33. Gathering and quest turn-in send changed bag slots. Departure scripts retain the source NPCs while work markers update. The encrypted Flare Gun test crosses the shrine boundary in both directions. It checks for a single enable on entry, no repeat inside, denial on exit and one advance to step 11 after reentry. GF inventory use and turn-in passed from a seeded step 9. The rescue scene remains unconfirmed.
 
-Issue #30. Bertell remains visible through the first objective of For Valorous Service. An embedded-world regression covers acceptance and departure. Confirm the transition in the GF client. For #33 the local trace reaches step 10 with Flare in the bag but contains no subsequent item-use request. The client-side cause is still open.
+Issue #30. Bertell remains visible through the first objective of For Valorous Service. An embedded-world regression covers acceptance and departure. On GF 115.02 at `463eb80`, Bertell stayed visible on acceptance. Deplen (#32) was prone on login nearby and through the step 9 to 10 dialogue. Check his first appearance when approaching from a distance.
 
 Only desktop testers mark checkboxes. Source keys stay in Markdown comments. Unresolved labels are omitted from the totals. Full generation reads the GF image and runtime catalog. Summary refresh works without local client data.
 

@@ -12,7 +12,7 @@ Delayed launches now own their effects until release. Verify interrupted casts a
 
 Inventory changes now require a transaction or savepoint. Test discarding a partial stack and retrieving a stored starting item on desktop. Stored copies count toward recovery and must be retrieved for use.
 
-Rebuild the runtime catalog for format 33. Run `cargo test --locked -p tera-datacenter gf_branch_routes -- --ignored --nocapture` with local GF data. World stages restored routes in 11 missions. Verify choices and endings in 801, 3901 and 4001 on desktop. Event credits now commit together, with a savepoint per quest. Recovery checks the active step and reports changed slots. #28 and #33 still need fresh desktop evidence.
+Rebuild the runtime catalog for format 33. Run `cargo test --locked -p tera-datacenter gf_branch_routes -- --ignored --nocapture` with local GF data. World stages restored routes in 11 missions. Verify choices and endings in 801, 3901 and 4001 on desktop. Event credits now commit together, with a savepoint per quest. Recovery checks the active step and reports changed slots. #28 still needs fresh desktop evidence.
 
 The opcode registry distinguishes ignored requests, empty responses, partial handlers and routes. Use `// coverage: empty` or `// coverage: partial` on registrations and rerun `tera-codegen progress` after a change.
 
@@ -24,21 +24,21 @@ To Soothe a Crying Child now awards and announces Damaged Zo-Zo and Needle and T
 
 Catalog format 22 includes documents and skill-specific speed modifiers. World corrections are now importer inputs in `assets/world_corrections`. Rebuild after regenerating `assets/world`. Run `cargo test --locked -p tera-server stepstone_runtime_catalog -- --ignored` with a local GF catalog to check the letter, Lancer modifier, pose, speech, ally targets and boss triggers.
 
-Desktop checks pending for Sticky Grass markers and bag tint (#7, #20), turn-in popups (#18), Anya and Zo-Zo during departure (#21), Shadetree speech (#24), Emun and Valkyon allies (#25, #31), Shield Barrage speed and expiry (#26), Predator phase (#27), Emun's letter (#29), Bertell (#30) and Deplen (#32). For #33 test inventory first, then Deplen's **Use Flare Gun** fallback. Check both the next dialogue and rescue visuals.
+Desktop checks pending for Sticky Grass markers and bag tint (#7, #20), turn-in popups (#18), Anya and Zo-Zo during departure (#21), Shadetree speech (#24), Emun and Valkyon allies (#25, #31), Shield Barrage speed and expiry (#26), Predator phase (#27), Emun's letter (#29), Bertell on departure (#30) and Deplen on approach (#32). For #33 verify the rescue sequence from a normal quest playthrough.
 
 For #28 use **XP ledger file** in launcher diagnostics or set `TERA_XP_TRACE_PATH=data/xp.tsv` before server startup. Each run replaces the file. Compare committed awards at Predator and Walgrey by character, source, zone, template or quest, level, cumulative XP and remaining XP. No multiplier has been assumed.
 
 [Datasheet coverage](DATASHEETS.md) compares all 651 source inventories with extracted nodes and measures ten runtime projections. Use the documented --check command after regeneration. Unmapped fields and test names are review leads. Only manual checkboxes record client passes.
 
-The NPC registry now separates targets, damage, loot, simulation and presentation. NPC visibility is per viewer and no longer cancels other players' attacks. The Deplen scene override suppresses ambient actions on the injured model (#32). Verify the pose and the #21 and #30 transitions in the client. Combat, skills, dialogue and work objects now separate dispatch from lifecycle and effects.
+The NPC registry now separates targets, damage, loot, simulation and presentation. NPC visibility is per viewer and no longer cancels other players' attacks. The Deplen scene override suppresses ambient actions on the injured model (#32). Check the pose on approach and the #21 departure in the client. Combat, skills, dialogue and work objects now separate dispatch from lifecycle and effects.
 
 The [playtest register](manual/README.md) links each indexed name to the checklist and shows passes per name for quests, classes, skills and dungeons. The coverage report counts named and unresolved candidates separately from tester results. Summary refresh preserves the last source report.
 
 Issue #28 remains open. Imported 10,220 historical base kill values. Of 12,425 GF non-villager templates with zero XP, 9,927 match zone, template, shape and level. The recorded Stepstone route originally reached 8,149 total XP after Predator and 16,041 at Walgrey. Replaying with these values predicts 11,662 and 19,554 (levels 4 and 5). Investigate missing multipliers or reward sources before treating levels 5 and 7 as verified.
 
-Issues #20, #21 and #33. Gathering and quest turn-in send changed bag slots. Departure scripts retain the source NPCs while work markers update. An encrypted fixture verifies Flare advances task 10 once if a request arrives. Confirm client item state, departure visuals and the rescue sequence on desktop.
+Issues #20, #21 and #33. Gathering and quest turn-in send changed bag slots. Departure scripts retain the source NPCs while work markers update. The encrypted Flare Gun test crosses the shrine boundary in both directions. It checks for a single enable on entry, no repeat inside, denial on exit and one advance to step 11 after reentry. GF inventory use and turn-in passed from a seeded step 9. The rescue scene remains unconfirmed.
 
-Issue #30. Bertell remains visible through the first objective of For Valorous Service. An embedded-world regression covers acceptance and departure. Confirm the transition in the GF client. For #33 the local trace reaches step 10 with Flare in the bag but contains no subsequent item-use request. The client-side cause is still open.
+Issue #30. Bertell remains visible through the first objective of For Valorous Service. An embedded-world regression covers acceptance and departure. On GF 115.02 at `463eb80`, Bertell stayed visible on acceptance. Deplen (#32) was prone on login nearby and through the step 9 to 10 dialogue. Check his first appearance when approaching from a distance.
 
 Only desktop testers mark checkboxes. Source keys stay in Markdown comments. Unresolved labels are omitted from the totals. Full generation reads the GF image and runtime catalog. Summary refresh works without local client data.
 
@@ -88,7 +88,7 @@ Keep this file at or under 200 lines. Older sessions live in git history (and, o
 - Journal updates follow the historical server: the full replacement (`S_CLEAR_QUEST_INFO`) only on world entry; in play a changed task or an accepted quest resends only that quest (`S_QUEST_INFO`), a counter change sends only `S_UPDATE_QUEST`, a quest that completes on its own gets `S_DELETE_QUEST` (and the mission list). The replacement made the client announce every quest as newly accepted, with its sound. Item-use and work-object grants show the loot popup and `S_INVEN_CHANGEDSLOT`; the bag follows the journal.
 - Sticky Grass is no longer special-cased. `quest/task_items.tsv` (generated by `tera-codegen datasheets`) restores task completion items for 184 quests, and a use-item task of a crafting tool (`ItemData@itemMixId`) spends the recipe and yields its result, which enables 9 more quests (50533-50541). Rebuild `data/game_data` (previous catalog in `data/game_data.before-task-items`).
 - Historical detail not mirrored: a use-item task is credited at task start when its item is already equipped. None of the 10 GF use-item task items is equipment.
-- #33 root cause: the server never sent `S_ENABLE_DISABLE_SELLABLE_ITEM_LIST`, so the client kept the territory-only Flare Gun disabled (GF strips the enable lists from its area data). `item_sections.rs` now sends each section's lists on entry/exit; the Deplen button is gone. Desktop check: use the Flare Gun from the bag in the World Tree Shrine. Task kinds are the `TaskKind` enum, shared by the extractor and the cache; catalog numbers are unchanged.
+- #33 root cause: the server never sent `S_ENABLE_DISABLE_SELLABLE_ITEM_LIST`, so the client kept the territory-only Flare Gun disabled (GF strips the enable lists from its area data). `item_sections.rs` now sends each section's lists on entry/exit; the Deplen button is gone. Check the full rescue sequence on a normal playthrough. Task kinds are the `TaskKind` enum, shared by the extractor and the cache; catalog numbers are unchanged.
 
 ## Quest reward popups and fighting allies (2026-12-11, issues #18, #25, #31)
 
