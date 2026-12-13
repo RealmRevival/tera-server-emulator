@@ -1,8 +1,0 @@
-[package]
-name = "tera-profile"
-version.workspace = true
-edition.workspace = true
-license.workspace = true
-rust-version.workspace = true
-publish = false
-description = "Low-overhead named-scope profiler for the TERA server emulator"

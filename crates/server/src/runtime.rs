@@ -143,15 +143,15 @@ async fn run(
                         std::future::pending::<()>().await;
                     }
                 } => {
-                    let _impacts = tera_profile::scope!("npc.impacts");
-                    let lock = tera_profile::scope!("npc.impacts.lock_npcs");
+                    let _impacts = emu_telemetry::scope!("npc.impacts");
+                    let lock = emu_telemetry::scope!("npc.impacts.lock_npcs");
                     let mut npcs = sim_npcs.lock();
                     lock.stop();
                     npcs.dispatch_impacts(&sim_players, sim_timing.as_deref());
                 }
                 due = interval.tick() => {
                     ticks = ticks.wrapping_add(1);
-                    let lock = tera_profile::scope!("npc.lock_npcs");
+                    let lock = emu_telemetry::scope!("npc.lock_npcs");
                     let mut npcs = sim_npcs.lock();
                     lock.stop();
                     let dispatch = sim_timing.as_ref().map(|_| std::time::Instant::now());
@@ -159,7 +159,7 @@ async fn run(
                     let hp_regen = ticks.is_multiple_of(hp_regen_ticks);
                     let mp_regen = ticks.is_multiple_of(u64::from(vitals::USER_HEARTBEAT_MS) / NPC_TICK_MS);
                     if limit.is_none() && (hp_regen || mp_regen) {
-                        let _regen = tera_profile::scope!("npc.regenerate_vitals");
+                        let _regen = emu_telemetry::scope!("npc.regenerate_vitals");
                         npcs.regenerate_vitals(&sim_players, hp_regen, mp_regen);
                     }
                     let applied = dispatch.map(|_| std::time::Instant::now());
@@ -263,8 +263,8 @@ async fn run(
         let _ = status_task.await;
     }
     if let Some(path) = profile_path {
-        tera_profile::write_csv(&path)?;
-        eprint!("{}", tera_profile::report());
+        emu_telemetry::write_csv(&path)?;
+        eprint!("{}", emu_telemetry::report());
     }
     if let Some((trace, path)) = timing.zip(timing_path) {
         trace.save(&path)?;

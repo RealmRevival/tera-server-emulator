@@ -1,15 +1,15 @@
 # Profiling
 
-`tera-profile` (`crates/profile`) times named scopes in any crate. Disabled scopes cost one relaxed atomic load, so instrumentation stays in the code.
+[emu-telemetry](https://github.com/saitatter/emu-telemetry) times named scopes in any crate. Disabled scopes cost one relaxed atomic load, so instrumentation stays in the code.
 
 ## Adding a scope
 
 ```rust
-let _scope = tera_profile::scope!("npc.tick.perception"); // measured until dropped
-let lock = tera_profile::scope!("npc.tick.lock_players");
+let _scope = emu_telemetry::scope!("npc.tick.perception"); // measured until dropped
+let lock = emu_telemetry::scope!("npc.tick.lock_players");
 let guard = players.lock().unwrap();
 lock.stop(); // or end a scope early
-let _route = tera_profile::span(handler.scope()); // name chosen at run time
+let _route = emu_telemetry::span(handler.scope()); // name chosen at run time
 ```
 
 Names are dot-separated paths. The report nests each scope under the name before its last dot, gives its share of the parent and adds a `(self)` row for parent time not covered by children. Use a fixed name per call site. `span` exists for names chosen at run time, such as handler groups, and takes a read lock.
@@ -19,7 +19,7 @@ Timing a scope reads the monotonic clock twice. Per-entity scopes, such as the p
 ## Running
 
 - **Server:** set `TERA_PROFILE_PATH=data/profile.csv`. On graceful shutdown the server writes `scope,calls,total_us,mean_us,max_us` to that file and prints the report to stderr.
-- **Tests and benchmarks:** call `tera_profile::reset()`, `enable(true)`, run the workload, `enable(false)`, then print `tera_profile::report()`. The NPC benchmark does this:
+- **Tests and benchmarks:** call `emu_telemetry::reset()`, `enable(true)`, run the workload, `enable(false)`, then print `emu_telemetry::report()`. The NPC benchmark does this:
 
 ```powershell
 cargo test --release -p tera-server npc_tick_storage -- --ignored --nocapture

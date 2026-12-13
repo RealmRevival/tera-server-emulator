@@ -6,6 +6,7 @@ license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+emu-telemetry = { git = "https://github.com/saitatter/emu-telemetry.git", rev = "47731bacf3ea80f828c4e114f43da4e26b4bc8da" }
 emu-runtime = { git = "https://github.com/saitatter/emu-runtime.git", rev = "19944d6760fcd320c8b451bf57e322462b5ec409" }
 axum = "0.8"
 parking_lot = "0.12"
@@ -15,7 +16,6 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tempfile = "3"
 tera-assets = {path="../assets"}
-tera-profile = {path="../profile"}
 tera-database = {path="../database"}
 tera-datacenter = {path="../datacenter"}
 getrandom = "0.3"

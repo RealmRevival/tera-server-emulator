@@ -1,6 +1,6 @@
 # Session Handoff
 
-Maintenance. The pinned emu-assets parser checks TSV widths and keeps source line numbers. Game schemas stay local.
+Maintenance. TERA_PROFILE_PATH still enables CSV timing through emu-telemetry.
 
 For v0.2.0-alpha, check upgrades with the default catalog and a custom format 32 catalog. The release notes read the required format from the catalog source.
 

@@ -240,7 +240,7 @@ pub(crate) async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Resu
                             after_world_change(&ctx, &mut session.out, active, Change::Quests).await?;
                         }
                         _ = wait_until(active.combat.deadline()) => {
-                            let _combat = tera_profile::scope!("session.combat_tick");
+                            let _combat = emu_telemetry::scope!("session.combat_tick");
                             let frames = combat::tick(ctx.db.clone(), ctx.catalog.clone(), ctx.npcs.clone(), active, ctx.timing.as_deref()).await?;
                             session.out.send_all(frames).await?;
                             flush_achievements(&ctx, &mut session.out, active).await?;
@@ -266,9 +266,9 @@ pub(crate) async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Resu
         };
         packet[2..4].copy_from_slice(&code.to_le_bytes());
         crate::packet_trace::record(session.out.connection, false, &packet);
-        let _request = tera_profile::scope!("session.request");
+        let _request = emu_telemetry::scope!("session.request");
         for handler in handlers::Registry::routes(code) {
-            let _route = tera_profile::span(handler.scope());
+            let _route = emu_telemetry::span(handler.scope());
             if routes::run(handler, &mut session, &ctx, code, &mut packet).await?
                 == Outcome::Handled
             {

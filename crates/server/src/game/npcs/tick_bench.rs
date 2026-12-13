@@ -224,14 +224,14 @@ fn npc_tick_storage() {
         let usage = Usage::default();
         let registry_us = per_tick(|| registry.tick(&players, &usage, None));
         if npcs_per_space * spaces as usize >= 9_600 {
-            tera_profile::reset();
-            tera_profile::enable(true);
+            emu_telemetry::reset();
+            emu_telemetry::enable(true);
             let profiled_us = per_tick(|| registry.tick(&players, &usage, None));
-            tera_profile::enable(false);
+            emu_telemetry::enable(false);
             println!(
                 "profile {spaces}x{npcs_per_space}x{players_per_space}: {profiled_us:.1} us/tick profiled vs {registry_us:.1} unprofiled
 {}",
-                tera_profile::report()
+                emu_telemetry::report()
             );
         }
 

@@ -209,7 +209,7 @@ The launcher can also start the server itself and builds the game data when it i
 | `crates/assets` | Curated gameplay tables from `assets/game` (class stats, combat constants, experience) |
 | `crates/launcher` | GPUI launcher, built on the shared [`emu-launcher`](https://github.com/saitatter/emu-launcher) kit |
 | `crates/portal` | Optional HTTP endpoint with `/serverlist.xml` and `/health` |
-| `crates/codegen`, `crates/profile` | Progress and table generation; the named-scope profiler |
+| `crates/codegen` | Progress and table generation |
 
 `assets/world` holds compact tables (NPC AI, perception, wandering, quest phases, placements, restored quest tasks) taken from public TERA datasheets, since the client DataCenter does not ship them. Design rules and module boundaries: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 

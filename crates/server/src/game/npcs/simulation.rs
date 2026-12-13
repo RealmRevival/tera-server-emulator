@@ -72,14 +72,14 @@ impl NpcRegistry {
         fallback_usage: &Usage,
         timing: Option<&crate::timing::Trace>,
     ) {
-        let _tick = tera_profile::scope!("npc.tick");
+        let _tick = emu_telemetry::scope!("npc.tick");
         let now = Instant::now();
-        let lock = tera_profile::scope!("npc.tick.lock_players");
+        let lock = emu_telemetry::scope!("npc.tick.lock_players");
         let mut online = players.lock();
         lock.stop();
 
         // 1. Expire old loot drops.
-        let drops = tera_profile::scope!("npc.tick.drops");
+        let drops = emu_telemetry::scope!("npc.tick.drops");
         let expired_drops: Vec<(u64, WorldSpace)> = self
             .drops
             .iter()
@@ -96,7 +96,7 @@ impl NpcRegistry {
         drops.stop();
 
         // Player positions cannot change while the tick holds the player lock.
-        let index = tera_profile::scope!("npc.tick.index_players");
+        let index = emu_telemetry::scope!("npc.tick.index_players");
         let mut by_zone: HashMap<i32, Vec<(i32, [f32; 3])>> = HashMap::new();
         for player in online.players.values() {
             by_zone
@@ -109,7 +109,7 @@ impl NpcRegistry {
         let npc_index = self.snapshot(|zone| by_zone.contains_key(&zone));
 
         // 2. Update NPCs (respawns, perception, chase, leash, retaliation attacks).
-        let _npcs = tera_profile::scope!("npc.tick.npcs");
+        let _npcs = emu_telemetry::scope!("npc.tick.npcs");
         let Self {
             npcs,
             next_action_id,
@@ -124,7 +124,7 @@ impl NpcRegistry {
         let mut shares = Vec::new();
         for npc in npcs.values_mut() {
             if !npc.alive {
-                let _respawn = tera_profile::scope!("npc.tick.npcs.respawn");
+                let _respawn = emu_telemetry::scope!("npc.tick.npcs.respawn");
                 if npc.respawn_at.is_some_and(|at| now >= at) {
                     npc.alive = true;
                     npc.hp = npc.max_hp;
@@ -230,7 +230,7 @@ impl NpcRegistry {
                 && npc.npc_target.is_none()
                 && npc.active_attack.is_none()
             {
-                let _patrol = tera_profile::scope!("npc.tick.npcs.patrol");
+                let _patrol = emu_telemetry::scope!("npc.tick.npcs.patrol");
                 npc.idle(&online, now);
             }
 
@@ -280,7 +280,7 @@ impl NpcRegistry {
                 );
                 continue;
             };
-            let _engage = tera_profile::scope!("npc.tick.npcs.engage");
+            let _engage = emu_telemetry::scope!("npc.tick.npcs.engage");
             let target_pos = online
                 .players
                 .get(&target_id)

@@ -1274,6 +1274,11 @@ dependencies = [
 ]
 
 [[package]]
+name = "emu-telemetry"
+version = "0.1.0"
+source = "git+https://github.com/saitatter/emu-telemetry.git?rev=47731bacf3ea80f828c4e114f43da4e26b4bc8da#47731bacf3ea80f828c4e114f43da4e26b4bc8da"
+
+[[package]]
 name = "emu-testkit"
 version = "0.1.0"
 source = "git+https://github.com/saitatter/emu-testkit.git?rev=eefe58dbb23372d80474e74df801198ab24c6c24#eefe58dbb23372d80474e74df801198ab24c6c24"
@@ -4872,10 +4877,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "tera-profile"
-version = "0.2.0-alpha"
-
-[[package]]
 name = "tera-protocol"
 version = "0.2.0-alpha"
 
@@ -4885,6 +4886,7 @@ version = "0.2.0-alpha"
 dependencies = [
  "axum",
  "emu-runtime",
+ "emu-telemetry",
  "emu-testkit",
  "getrandom 0.3.4",
  "parking_lot",
@@ -4896,7 +4898,6 @@ dependencies = [
  "tera-crypto",
  "tera-database",
  "tera-datacenter",
- "tera-profile",
  "tera-protocol",
  "tokio",
  "tracing",

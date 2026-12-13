@@ -78,7 +78,7 @@ impl ServerConfig {
         let impact_deadlines =
             env::var("TERA_NPC_IMPACT_DEADLINES").is_ok_and(|value| value == "1");
         let trace_work_travel = env::var("TERA_TRACE_WORK_TRAVEL").is_ok_and(|value| value == "1");
-        let profile_path = tera_profile::enable_from_env("TERA_PROFILE_PATH");
+        let profile_path = emu_telemetry::enable_from_env("TERA_PROFILE_PATH");
         if let Some(path) = packet_trace::enable_from_env("TERA_PACKET_TRACE_PATH")? {
             tracing::info!("Packet trace: {}", path.display());
         }

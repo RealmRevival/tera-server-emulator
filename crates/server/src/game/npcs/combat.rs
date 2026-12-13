@@ -277,7 +277,7 @@ impl SpawnedNpc {
     ) -> bool {
         // Resolve an in-flight NPC attack animation (delayed impact + delayed S_ACTION_END).
         if let Some(mut attack) = self.active_attack.take() {
-            let _attack = tera_profile::scope!("npc.tick.npcs.attack");
+            let _attack = emu_telemetry::scope!("npc.tick.npcs.attack");
             let npc_gid = self.game_id;
             let npc_xyz = self.xyz;
             let npc_heading = self.heading;
