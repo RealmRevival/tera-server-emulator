@@ -405,7 +405,9 @@ fn read_impacts(
     let Some(targetings) = first_child(doc, Some(skill), "TargetingList")? else {
         return Ok(Vec::new());
     };
-    let mut timings = BTreeMap::<_, Vec<_>>::new();
+    // Areas are grouped by time, as the targeting index of later impacts depends on it; each
+    // keeps its `Targeting@id` and whether it is a super-armor reflection.
+    let mut timings = BTreeMap::<_, Vec<(i32, bool, _)>>::new();
     for targeting in doc.children(targetings)? {
         if doc.name(targeting)? != "Targeting" {
             continue;
@@ -413,8 +415,14 @@ fn read_impacts(
         let Some(areas) = first_child(doc, Some(targeting), "AreaList")? else {
             continue;
         };
-        let time = fields(doc, Some(targeting))?.integer("time", 0);
+        let timing = fields(doc, Some(targeting))?;
+        let time = timing.integer("time", 0);
         let delay = round_ms(time as f32 / rate).clamp(0, 30_000);
+        let reflect = timing.text("type") == "super_armor_reflect";
+        let id = match timing.integer("id", 0) {
+            id if id > 0 => id,
+            _ => -1,
+        };
         for area in doc.children(areas)? {
             if doc.name(area)? != "Area" {
                 continue;
@@ -442,21 +450,40 @@ fn read_impacts(
                 ignore_defence: attrs.authored_flag("subIgnoreDefence"),
             };
             let areas = timings.entry(delay).or_default();
-            if !areas.contains(&area) {
-                areas.push(area);
+            if !areas
+                .iter()
+                .any(|(_, known_reflect, known)| *known == area && *known_reflect == reflect)
+            {
+                areas.push((id, reflect, area));
             }
         }
     }
     Ok(timings
         .into_iter()
-        .map(|(delay_ms, areas)| SkillImpact {
-            delay_ms,
-            power: areas
+        .map(|(delay_ms, mut areas)| {
+            // A reflection sharing its time with real hits is dropped; alone it stays as a
+            // flagged impact so the following targeting indices do not shift.
+            let super_armor_reflect = areas.iter().all(|(_, reflect, _)| *reflect);
+            if !super_armor_reflect {
+                areas.retain(|(_, reflect, _)| !reflect);
+            }
+            let strongest = areas
                 .iter()
-                .map(|area| hit_power(total_atk, area.atk))
-                .fold(0.0, f64::max),
-            areas,
-            damage_multiplier: 1.0,
+                .max_by(|a, b| {
+                    hit_power(total_atk, a.2.atk).total_cmp(&hit_power(total_atk, b.2.atk))
+                })
+                .map_or(-1, |(id, _, _)| *id);
+            SkillImpact {
+                delay_ms,
+                power: areas
+                    .iter()
+                    .map(|(_, _, area)| hit_power(total_atk, area.atk))
+                    .fold(0.0, f64::max),
+                areas: areas.into_iter().map(|(_, _, area)| area).collect(),
+                damage_multiplier: 1.0,
+                targeting_id: strongest,
+                super_armor_reflect,
+            }
         })
         .collect())
 }
@@ -749,7 +776,9 @@ fn npc(
     }
     let duration = stages.durations_ms.iter().sum::<i32>().clamp(700, 10_000);
     let total_atk = total_atk(attrs);
-    let impacts = read_impacts(doc, skill, rate, total_atk)?;
+    // NPC attacks run their own impact pipeline; a super-armor reflection is no hit there.
+    let mut impacts = read_impacts(doc, skill, rate, total_atk)?;
+    impacts.retain(|impact| !impact.super_armor_reflect);
     let hit = impacts.first().map_or(0, |impact| impact.delay_ms);
     let hit_delay_ms = if hit > 0 {
         hit.clamp(250, 300.max(duration - 100))

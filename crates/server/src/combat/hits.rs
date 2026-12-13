@@ -53,12 +53,20 @@ pub(super) async fn resolve_skill_hits(
         visit.combat.fired_locks.contains(&explicit_target),
         reach.explicit_only,
     );
+    // Like the historical targetings, slices sharing a positive `Targeting@id` strike each
+    // target once per cast; `-1` hits are independent. Catalogs without IDs keep one hit per
+    // cast unless the skill authors on-hit effects or air reactions.
+    let once_per = match spec.targeting_id {
+        id if id > 0 => Some(id),
+        0 if !multi_hit => Some(0),
+        _ => None,
+    };
     for target_id in targets {
-        if !multi_hit
+        if let Some(group) = once_per
             && let Some(aid) = action_id
             && let Some(active) = visit.combat.active_skill.as_mut()
             && active.action_id == aid
-            && !active.hit_targets.insert(target_id)
+            && !active.hit_targets.insert((group, target_id))
         {
             continue;
         }

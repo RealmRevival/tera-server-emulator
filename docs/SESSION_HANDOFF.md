@@ -42,6 +42,10 @@ Only desktop testers mark checkboxes. Source keys stay in Markdown comments. Unr
 
 Keep this file at or under 200 lines. Older sessions live in git history (and, on the owner's machine, in the gitignored `docs/SESSION_HISTORY.local.md`). Commit handoff and doc updates together with the feature, fix or refactor they describe, never on their own.
 
+## Skill targetings (2026-12-13)
+
+- Brawler hit twice: its punches author two slices with the same `Targeting@id` (a retry or a sweep), and the `super_armor_reflect` targeting was applied as a normal hit (or merged into one, inflating its power). Catalog format 23 keeps `SkillImpact::targeting_id` (`-1` independent) and flags reflections; a positive ID strikes each target once per cast, reflections are skipped. Impact order is unchanged, so targeting indices still match. Rebuild `data/game_data`. Desktop check: Brawler and Warrior combos deal one hit per swing.
+
 ## Reference handler parity (2026-12-12)
 
 - Handlers are compared with the historical server's replies (its `Handler_C_*` functions and the packets they write). Gaps found in existing systems: `S_COMPLETE_QUEST`, `S_REPLY_RET_VILLAGE_INFO`, `S_CONNECT_SKILL_ARROW`, `S_USER_MOVETYPE`, `S_LOCKON_YOU`; unhandled requests in existing systems: `C_TRY_NPC_INTERACTION`, `C_PARTY_MARKER`, `C_SHOW_QUEST_INFO_DIALOG`, `C_SIMPLE_TIP_DONT_REPEAT`.
@@ -194,6 +198,3 @@ Keep this file at or under 200 lines. Older sessions live in git history (and, o
 - README rewritten for visitors (install, status, build, docs), with the coverage tables and the workspace layout collapsed; the tool commands, every environment variable and the gameplay rules example moved to `ARCHITECTURE.md`. The repository About and topics describe the Rust project.
 - `emu-launcher` 0.3.0 is on crates.io (published by the owner; later tags publish through crates.io Trusted Publishing). `tera-launcher` now depends on `emu-launcher-core`/`emu-launcher-ui` `0.3` instead of the Git tag.
 - Not verified yet: the installer and the update flow on a desktop.
-
-## Review follow-up
-- Not done: party achievements still come from roster packets (only a dropped roster loses them); SQLite contention needs measuring before any pool; typed test fixtures and the `npcs.rs`/`dialog` splits are refactors left for later. The server ignores `TERA_DATACENTER_PATH` (the launcher sets it); it loads only the prebuilt catalog, which matters for releases.

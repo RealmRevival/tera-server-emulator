@@ -320,22 +320,28 @@ pub(in crate::combat) async fn play_skill(
             reach: Reach,
             spec: HitSpec,
         }
-        let impact = |delay_ms: i32, multiplier, power, reach, targeting_index: usize| CastImpact {
-            delay_ms: scaled(delay_ms.max(0)),
-            reach,
-            spec: HitSpec::new(
+        let impact = |delay_ms: i32, multiplier, power, reach, targeting: (usize, i32)| {
+            let mut spec = HitSpec::new(
                 skill_info.as_ref(),
                 power,
                 base_mult * multiplier,
                 delay_ms.max(0) as u32,
             )
-            .with_targeting(targeting_index),
+            .with_targeting(targeting.0);
+            spec.targeting_id = targeting.1;
+            CastImpact {
+                delay_ms: scaled(delay_ms.max(0)),
+                reach,
+                spec,
+            }
         };
         let mut impacts: Vec<_> = match skill_info.as_ref() {
             Some(s) if !s.impacts.is_empty() => s
                 .impacts
                 .iter()
                 .enumerate()
+                // A super-armor reflection reacts to a blocked strike; it is no hit of its own.
+                .filter(|(_, i)| !i.super_armor_reflect)
                 .map(|(targeting_index, i)| {
                     let m = if i.damage_multiplier > 0.0 {
                         i.damage_multiplier
@@ -350,7 +356,13 @@ pub(in crate::combat) async fn play_skill(
                         .map_or(Reach::area(range, angle, 0), |area| {
                             Reach::area(area.radius, area.angle, area.max_targets)
                         });
-                    impact(i.delay_ms, m, i.power, reach, targeting_index)
+                    impact(
+                        i.delay_ms,
+                        m,
+                        i.power,
+                        reach,
+                        (targeting_index, i.targeting_id),
+                    )
                 })
                 .collect(),
             Some(s) => vec![impact(
@@ -358,9 +370,9 @@ pub(in crate::combat) async fn play_skill(
                 1.0,
                 0.0,
                 Reach::area(range, angle, 0),
-                0,
+                (0, 0),
             )],
-            None => vec![impact(0, 1.0, 0.0, Reach::area(range, angle, 0), 0)],
+            None => vec![impact(0, 1.0, 0.0, Reach::area(range, angle, 0), (0, 0))],
         };
         // The reference server deals no damage from areas without power, such as the t=0
         // lock-on entries. Keep zero-power targetings only when they author an air reaction

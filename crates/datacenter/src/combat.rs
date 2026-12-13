@@ -24,6 +24,18 @@ pub struct SkillImpact {
     /// is in `[0, 1]` and the skill has a positive `totalAtk`, otherwise the raw `Effect@atk`.
     #[serde(default)]
     pub power: f64,
+    /// `Targeting@id` of the strongest area. Targetings sharing a positive ID are one hit: a
+    /// later slice (a sweep, or the same area again) only reaches targets the earlier ones
+    /// missed. `-1` marks an independent hit; `0` is a catalog from before this field.
+    #[serde(default, skip_serializing_if = "is_zero_i32")]
+    pub targeting_id: i32,
+    /// A `super_armor_reflect` targeting: a reaction to striking super armor, not a hit.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub super_armor_reflect: bool,
+}
+
+fn is_zero_i32(value: &i32) -> bool {
+    *value == 0
 }
 
 #[derive(Clone, Copy, Deserialize, PartialEq, Serialize)]

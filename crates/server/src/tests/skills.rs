@@ -1155,3 +1155,87 @@ async fn locking_onto_a_player_tells_that_player() {
     drop((alice, boris));
     server.await.unwrap();
 }
+
+/// Hits one mob with two slices of the same punch, whose `Targeting@id`s are `ids`, and
+/// counts the hit results of the cast.
+async fn punch_hits(ids: [i32; 2]) -> usize {
+    let temp = tempfile::tempdir().unwrap();
+    let db = test_store(&temp.path().join("test.db"));
+    std::fs::write(
+        temp.path().join("npcs.tsv"),
+        "huntingZoneId\ttemplateId\tshapeId\tlevel\tmaxHp\tscale\tvillager\tname\n\
+         827\t5017\t300930\t2\t500000\t1.0\t0\tGhilliedhu\n",
+    )
+    .unwrap();
+    std::fs::write(
+        temp.path().join("spawns.tsv"),
+        "continent_id\thunting_zone_id\ttemplate_id\tx\ty\tz\n\
+         5\t827\t5017\t16330.0\t1253.0\t-4410.0\n",
+    )
+    .unwrap();
+    // Brawler punches author an on-hit effect, which used to switch the per-cast check off.
+    std::fs::write(
+        temp.path().join("player_skills.json"),
+        format!(
+            r#"[{{
+            "TemplateId": 10101, "SkillId": 10100, "AttackRange": 80.0, "AttackAngle": 160.0,
+            "StageDurationsMs": [500], "TotalAtk": 10.0,
+            "SelfAbnormalities": [{{"DelayMs": 0, "AbnormalityId": 10153060, "OnHit": true}}],
+            "Impacts": [
+                {{"DelayMs": 0, "Power": 4.0, "SuperArmorReflect": true,
+                  "Areas": [{{"Radius": 200.0, "Angle": 360.0, "MaxTargets": 20, "Atk": 0.4}}]}},
+                {{"DelayMs": 150, "Power": 10.0, "TargetingId": {},
+                  "Areas": [{{"Radius": 120.0, "Angle": 160.0, "MaxTargets": 10, "Atk": 1.0}}]}},
+                {{"DelayMs": 200, "Power": 10.0, "TargetingId": {},
+                  "Areas": [{{"Radius": 120.0, "Angle": 160.0, "MaxTargets": 10, "Atk": 1.0}}]}}
+            ]
+        }}]"#,
+            ids[0], ids[1]
+        ),
+    )
+    .unwrap();
+    let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
+    let (address, server) = host_test_world(db, catalog, None, 1).await;
+    let mut client = TestClient::connect(address, "first", 1).await;
+    let mob = client.receive::<S_SPAWN_NPC>().await;
+    client
+        .send(C_START_SKILL {
+            SkillId: (1u64 << 28) | 10100,
+            X: 16260.0,
+            Y: 1253.0,
+            Z: -4410.0,
+            DestX: 16330.0,
+            DestY: 1253.0,
+            DestZ: -4410.0,
+            Target: mob.GameId,
+            ..Default::default()
+        })
+        .await;
+    let mut hits = 0;
+    loop {
+        let frame = client.read().await;
+        match field_u16(&frame, 2).unwrap() {
+            S_EACH_SKILL_RESULT::OPCODE => {
+                let hit = S_EACH_SKILL_RESULT::decode(&frame).unwrap();
+                assert!(hit.Value > 0, "the super-armor reflection struck as a hit");
+                hits += 1;
+            }
+            S_ACTION_END::OPCODE => break,
+            _ => {}
+        }
+    }
+    drop(client);
+    server.await.unwrap();
+    hits
+}
+
+#[tokio::test]
+async fn slices_sharing_a_targeting_id_strike_a_target_once() {
+    assert_eq!(punch_hits([1, 1]).await, 1);
+}
+
+#[tokio::test]
+async fn independent_targetings_each_strike() {
+    assert_eq!(punch_hits([-1, -1]).await, 2);
+    assert_eq!(punch_hits([1, 2]).await, 2);
+}

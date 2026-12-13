@@ -147,6 +147,9 @@ struct HitSpec {
     targeting_ms: u32,
     /// Index of `<Targeting>` in `<TargetingList>` (used for client reaction/air-reaction lookup).
     targeting_index: i32,
+    /// `Targeting@id` (see `SkillImpact::targeting_id`): a positive ID strikes each target once
+    /// per cast.
+    targeting_id: i32,
 }
 
 impl HitSpec {
@@ -165,6 +168,7 @@ impl HitSpec {
             legacy_crit_bp: skill.map_or(2500, |s| s.critical_chance_basis_points),
             targeting_ms,
             targeting_index: 0,
+            targeting_id: 0,
         }
     }
 
@@ -194,7 +198,8 @@ struct ActiveSkill {
     dest: [f32; 3],
     target: u64,
     pressed: bool,
-    hit_targets: HashSet<u64>,
+    /// Targets already struck by this cast, by `Targeting@id` (`0` for the whole cast).
+    hit_targets: HashSet<(i32, u64)>,
     /// Stamina a held block spends, with the time of its next charge.
     stamina_drain: Option<(tera_datacenter::StaminaDrain, tokio::time::Instant)>,
     /// `stRecoveryDelay` of the skill, applied after each drain charge.
