@@ -1,0 +1,374 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+//! NPC data: sizes, behaviour, loot, templates, spawns and attack skills.
+
+use super::*;
+
+/// NPC `size` used by the critical power multiplier.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Deserialize, Serialize)]
+pub enum NpcSize {
+    Small,
+    #[default]
+    Medium,
+    Large,
+}
+
+impl NpcSize {
+    pub fn parse(text: &str) -> Self {
+        match text.trim().to_ascii_lowercase().as_str() {
+            "small" => Self::Small,
+            "large" => Self::Large,
+            _ => Self::Medium,
+        }
+    }
+
+    pub fn code(self) -> u8 {
+        match self {
+            Self::Small => 0,
+            Self::Medium => 1,
+            Self::Large => 2,
+        }
+    }
+
+    pub fn from_code(code: u8) -> Self {
+        match code {
+            0 => Self::Small,
+            2 => Self::Large,
+            _ => Self::Medium,
+        }
+    }
+}
+
+#[derive(Clone, Deserialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct LootRule {
+    #[serde(alias = "itemId")]
+    pub item_id: u32,
+    #[serde(alias = "minAmount", default = "default_one")]
+    pub min_amount: i32,
+    #[serde(alias = "maxAmount", default = "default_one")]
+    pub max_amount: i32,
+    #[serde(alias = "chanceBasisPoints", default = "default_ten_thousand")]
+    pub chance_basis_points: u32,
+}
+
+pub(crate) fn default_ten_thousand() -> u32 {
+    10_000
+}
+
+#[derive(Clone, Deserialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct NpcBehaviorRule {
+    #[serde(alias = "aggressive", default)]
+    pub aggressive: bool,
+    #[serde(alias = "passiveCaution", default)]
+    pub passive_caution: bool,
+    #[serde(alias = "aggroRadius", default)]
+    pub aggro_radius: f32,
+    #[serde(alias = "alertRadius", default)]
+    pub alert_radius: f32,
+    #[serde(alias = "alertAngle", default = "default_full_angle")]
+    pub alert_angle: f32,
+    #[serde(alias = "viewAngle", default = "default_full_angle")]
+    pub view_angle: f32,
+    #[serde(alias = "attackRange", default = "default_attack_range")]
+    pub attack_range: f32,
+    #[serde(alias = "leashRange", default = "default_leash_range")]
+    pub leash_range: f32,
+    #[serde(alias = "respawnMs", default = "default_respawn_ms")]
+    pub respawn_ms: u64,
+    #[serde(alias = "attackDamage", default)]
+    pub attack_damage: i64,
+    #[serde(alias = "attackCooldownMs", default = "default_attack_cooldown_ms")]
+    pub attack_cooldown_ms: u64,
+    #[serde(alias = "attackPriority", default)]
+    pub attack_priority: Vec<u32>,
+    #[serde(alias = "attackPhases", default)]
+    pub attack_phases: Vec<NpcAttackPhase>,
+    /// Historical peace-state `RandomMove` from the NPC's AI.
+    #[serde(skip)]
+    pub random_move: Option<NpcRandomMove>,
+    /// Historical peace-state ambient speech balloons (`popupMsg`/`msgProb`/`msgInterval`).
+    #[serde(skip)]
+    pub balloon: Option<NpcBalloonRule>,
+    #[serde(skip)]
+    pub combat_ai: Option<crate::NpcCombatAi>,
+}
+
+/// Peace-state ambient speech balloon emitted periodically via `S_QUEST_BALLOON` (`@npc:<id>`).
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NpcBalloonRule {
+    pub interval_ms: u64,
+    pub probability: f32,
+    #[serde(default)]
+    pub messages: Vec<i32>,
+}
+
+/// Peace-state wandering: every `check_interval_ms` the NPC walks a random
+/// `min_distance..=max_distance` step inside `radius` of its spawn with `move_probability`,
+/// otherwise plays one of `socials` with `social_probability`.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NpcRandomMove {
+    pub check_interval_ms: u64,
+    pub move_probability: f32,
+    pub social_probability: f32,
+    pub min_distance: f32,
+    pub max_distance: f32,
+    pub radius: f32,
+    #[serde(default)]
+    pub socials: Vec<u32>,
+}
+
+#[derive(Clone, Deserialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct NpcAttackPhase {
+    #[serde(alias = "healthPercentAtMost")]
+    pub health_percent_at_most: u8,
+    #[serde(alias = "attackPriority")]
+    pub attack_priority: Vec<u32>,
+}
+
+pub(crate) fn default_full_angle() -> f32 {
+    360.0
+}
+
+pub(crate) fn default_attack_range() -> f32 {
+    140.0
+}
+
+/// NPCs without an authored return distance use the world default (`Aggro@returnDistance`).
+pub(crate) fn default_leash_range() -> f32 {
+    tera_assets::constant("aggro_return_distance") as f32
+}
+
+pub(crate) fn default_respawn_ms() -> u64 {
+    15_000
+}
+
+pub(crate) fn default_attack_cooldown_ms() -> u64 {
+    2_200
+}
+
+impl Default for NpcBehaviorRule {
+    fn default() -> Self {
+        Self {
+            aggressive: false,
+            passive_caution: false,
+            aggro_radius: 0.0,
+            alert_radius: 0.0,
+            alert_angle: 360.0,
+            view_angle: 360.0,
+            attack_range: default_attack_range(),
+            leash_range: default_leash_range(),
+            respawn_ms: default_respawn_ms(),
+            attack_damage: 0,
+            attack_cooldown_ms: default_attack_cooldown_ms(),
+            attack_priority: Vec::new(),
+            attack_phases: Vec::new(),
+            random_move: None,
+            balloon: None,
+            combat_ai: None,
+        }
+    }
+}
+
+#[derive(Clone, Deserialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct ConfiguredNpcRule {
+    #[serde(alias = "npc")]
+    pub npc: QuestNpc,
+    #[serde(alias = "name", default)]
+    pub name: String,
+    #[serde(alias = "level", default = "default_one")]
+    pub level: i32,
+    #[serde(alias = "maxHp", default = "default_npc_hp")]
+    pub max_hp: i64,
+    #[serde(alias = "shapeId", default)]
+    pub shape_id: u32,
+    #[serde(alias = "isVillager", default)]
+    pub is_villager: bool,
+    #[serde(alias = "isBoss", default)]
+    pub is_boss: bool,
+    #[serde(alias = "exp", default)]
+    pub exp: i64,
+    #[serde(alias = "behavior", default)]
+    pub behavior: NpcBehaviorRule,
+    #[serde(alias = "loot", default)]
+    pub loot: Vec<LootRule>,
+    #[serde(alias = "spawns", default)]
+    pub spawns: Vec<ConfiguredSpawn>,
+}
+
+pub(crate) fn default_npc_hp() -> i64 {
+    1_000
+}
+
+#[derive(Clone, Copy, Deserialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct ConfiguredSpawn {
+    #[serde(alias = "zoneId")]
+    pub zone_id: i32,
+    #[serde(alias = "x")]
+    pub x: f32,
+    #[serde(alias = "y")]
+    pub y: f32,
+    #[serde(alias = "z")]
+    pub z: f32,
+    #[serde(alias = "heading", default)]
+    pub heading: i16,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct NpcLootItem {
+    pub item_id: u32,
+    pub min_amount: i32,
+    pub max_amount: i32,
+    /// Relative selection weight within its bag (`Item@probability`, scaled to basis points).
+    pub weight_bp: u32,
+}
+
+/// One monster loot bag: it drops with `chance_bp` and then yields one item picked by weight.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NpcLootBag {
+    /// Drop chance in basis points (`0..=10_000`, from `GoldBag@probability` / `ItemBag@probability`).
+    pub chance_bp: u32,
+    /// The shared item list of this bag (`lootBags`).
+    pub items: Arc<[NpcLootItem]>,
+}
+
+#[derive(Clone)]
+pub struct NpcTemplate {
+    pub key: QuestNpc,
+    pub name: String,
+    pub shape_id: u32,
+    pub level: i32,
+    pub max_hp: i64,
+    pub is_villager: bool,
+    pub is_boss: bool,
+    pub exp: i64,
+    pub appear_quest_id: i32,
+    pub appear_quest_task_id: i32,
+    pub hide_quest_id: i32,
+    pub hide_quest_task_id: i32,
+    pub hide_at_task_start: bool,
+    /// The NPC appears once its appear task is complete instead of when that task starts.
+    /// Objective markers use this window: they float over the next task's target.
+    pub appear_after_task: bool,
+    pub behavior: NpcBehaviorRule,
+    pub loot: Option<Vec<LootRule>>,
+    /// Weighted monster loot bags imported from `ECompensation_*.xml`.
+    pub loot_bags: Vec<NpcLootBag>,
+    /// Authored `Stat@atk`.
+    pub attack: f32,
+    /// Authored `Stat@def`.
+    pub defence: f32,
+    pub size: NpcSize,
+    /// `isWideBroadcaster`: seen from twice the normal area-of-interest distance.
+    pub wide_broadcaster: bool,
+    pub walk_speed: i16,
+    pub run_speed: i16,
+    pub hit_cylinders: Vec<HitCylinder>,
+}
+
+#[derive(Clone, Copy, Deserialize, Serialize)]
+pub struct HitCylinder {
+    pub radius: f32,
+    pub angle: f32,
+    pub distance: f32,
+    pub z: f32,
+    pub height: f32,
+}
+
+#[derive(Clone)]
+pub struct NpcSpawn {
+    pub zone_id: i32,
+    pub npc: QuestNpc,
+    pub xyz: [f32; 3],
+    pub heading: i16,
+    pub passive: bool,
+    pub patrol_points: Vec<[f32; 3]>,
+}
+
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct NpcAttackSkill {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reaction_skill_id: Option<u32>,
+    pub skill_id: u32,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub categories: Vec<i32>,
+    #[serde(
+        default = "default_npc_duration_ms",
+        deserialize_with = "null_to_default"
+    )]
+    pub duration_ms: u64,
+    #[serde(default, deserialize_with = "null_to_default")]
+    pub hit_delay_ms: u64,
+    #[serde(default = "default_attack_range", deserialize_with = "null_to_default")]
+    pub attack_range: f32,
+    #[serde(default = "default_one_f32")]
+    pub damage_multiplier: f32,
+    /// Authored `totalAtk`.
+    #[serde(default)]
+    pub total_atk: f64,
+    #[serde(default, deserialize_with = "null_to_default")]
+    pub impacts: Vec<SkillImpact>,
+    /// Duration of each authored stage in milliseconds.
+    #[serde(default, deserialize_with = "null_to_default")]
+    pub stage_durations_ms: Vec<i32>,
+    /// Animation sequences of each stage.
+    #[serde(default, deserialize_with = "null_to_default")]
+    pub stage_anim_seqs: Vec<Vec<SkillAnimSeq>>,
+    #[serde(default)]
+    pub root_motion_distance: f32,
+    /// Authored `Skill@ignoreDefence`: no block stops this attack.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub ignore_defence: bool,
+    #[serde(default, skip_serializing_if = "NpcAttackFallbacks::is_empty")]
+    pub fallbacks: NpcAttackFallbacks,
+    /// The skill authors `totalAtk="0"`: a roar, back jump or summon motion that only AI works
+    /// and scripted phases play.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub motion_only: bool,
+}
+
+impl NpcAttackSkill {
+    /// Whether the skill can be chosen as an attack.
+    pub fn deals_damage(&self) -> bool {
+        !self.motion_only
+    }
+
+    /// Whether the skill can hit anything: an attack, or authored hit areas without `totalAtk`
+    /// (guards and quest companions author their attacks on monsters this way).
+    pub fn hits(&self) -> bool {
+        self.deals_damage() || !self.impacts.is_empty()
+    }
+}
+
+#[derive(Clone, Default, Deserialize, Serialize)]
+#[serde(default, rename_all = "PascalCase")]
+pub struct NpcAttackFallbacks {
+    pub hit_delay: bool,
+    pub range: bool,
+}
+
+impl NpcAttackFallbacks {
+    fn is_empty(&self) -> bool {
+        !self.hit_delay && !self.range
+    }
+}
+
+pub(crate) fn default_npc_duration_ms() -> u64 {
+    1_400
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "PascalCase")]
+pub(crate) struct NpcSkillGroup {
+    pub(crate) hunting_zone_id: u16,
+    pub(crate) template_id: u32,
+    #[serde(default, deserialize_with = "null_to_default")]
+    pub(crate) skills: Vec<NpcAttackSkill>,
+}

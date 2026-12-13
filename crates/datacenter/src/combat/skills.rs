@@ -1,0 +1,267 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+//! Player skill data: impacts, areas, projectiles, defence, connections and abnormalities.
+
+use super::*;
+
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct SkillImpact {
+    #[serde(default, deserialize_with = "null_to_default")]
+    pub delay_ms: i32,
+    #[serde(default = "default_one_f32")]
+    pub damage_multiplier: f32,
+    #[serde(default, deserialize_with = "null_to_default")]
+    pub areas: Vec<SkillArea>,
+    /// Hit power of the strongest area at this time: `totalAtk × Effect@atk` when the share
+    /// is in `[0, 1]` and the skill has a positive `totalAtk`, otherwise the raw `Effect@atk`.
+    #[serde(default)]
+    pub power: f64,
+    /// `Targeting@id` of the strongest area. Targetings sharing a positive ID are one hit: a
+    /// later slice (a sweep, or the same area again) only reaches targets the earlier ones
+    /// missed. `-1` marks an independent hit; `0` is a catalog from before this field.
+    #[serde(default, skip_serializing_if = "is_zero_i32")]
+    pub targeting_id: i32,
+    /// A `super_armor_reflect` targeting: a reaction to striking super armor, not a hit.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub super_armor_reflect: bool,
+}
+
+pub(crate) fn is_zero_i32(value: &i32) -> bool {
+    *value == 0
+}
+
+#[derive(Clone, Copy, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct SkillArea {
+    pub radius: f32,
+    #[serde(default)]
+    pub min_radius: f32,
+    #[serde(default = "default_full_angle")]
+    pub angle: f32,
+    #[serde(default)]
+    pub offset: f32,
+    #[serde(default)]
+    pub offset_angle: f32,
+    #[serde(default)]
+    pub rotate_angle: f32,
+    #[serde(default)]
+    pub max_targets: i32,
+    /// Authored `Effect@atk`: the share of the skill's `totalAtk` dealt by this area.
+    #[serde(default)]
+    pub atk: f32,
+    /// Authored `Area@subIgnoreDefence`: a block does not stop a hit from this area.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub ignore_defence: bool,
+}
+
+#[derive(Clone, Copy, Deserialize, Serialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct ProjectileSpec {
+    pub speed: f32,
+    pub range: f32,
+    pub radius: f32,
+    #[serde(default)]
+    pub launch_delay_ms: i32,
+    #[serde(default)]
+    pub visual_skill_id: u32,
+}
+
+#[derive(Clone, Copy, Deserialize, Serialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct SkillAnimSeq {
+    #[serde(default, deserialize_with = "null_to_default")]
+    pub duration_ms: u32,
+    #[serde(default = "default_one_f32")]
+    pub xy_rate: f32,
+    #[serde(default = "default_one_f32")]
+    pub z_rate: f32,
+    #[serde(default, deserialize_with = "null_to_default")]
+    pub distance: f32,
+}
+
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct PlayerSkill {
+    pub template_id: u32,
+    pub skill_id: u32,
+    #[serde(
+        default,
+        deserialize_with = "null_to_default",
+        skip_serializing_if = "Vec::is_empty"
+    )]
+    pub categories: Vec<i32>,
+    #[serde(default, deserialize_with = "null_to_default")]
+    pub redirect_skill_id: u32,
+    #[serde(default, deserialize_with = "null_to_default")]
+    pub mp_cost: i32,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub hp_cost: i32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stamina_cost: Option<i32>,
+    /// Time after this skill spends stamina before the pool regenerates again. GF strips the
+    /// historical `stRecoveryDelay`; `combat/stamina_recovery_delays.tsv` restores it.
+    #[serde(default, skip_serializing_if = "zero_u32")]
+    pub stamina_recovery_delay_ms: u32,
+    /// Authored `Property@afterDefenceSuccess="onlyAfter"`: the skill (Riposte, Shield
+    /// Counter) can only follow a successful block.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub only_after_defence: bool,
+    #[serde(default, deserialize_with = "null_to_default")]
+    pub cooldown_ms: i32,
+    /// Authored `showCoolTime`: the cooldown the client displays for a skill without its own
+    /// `coolTime`, such as the first part of a chained dash whose follow-up holds the real one.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub show_cooldown_ms: i32,
+    #[serde(default = "default_one")]
+    pub max_stacks: i32,
+    #[serde(default, deserialize_with = "null_to_default")]
+    pub cooldown_group: i32,
+    #[serde(default, deserialize_with = "null_to_default")]
+    pub shared_cooldown_ms: i32,
+    #[serde(default, deserialize_with = "null_to_default")]
+    pub invincible_ms: i32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hit_invincibility: Option<HitInvincibility>,
+    /// Block stance of an authored defence skill (`Property@defence`): while the skill is
+    /// held, attacks it covers are blocked.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub defence: Option<SkillDefence>,
+    #[serde(default, deserialize_with = "null_to_default")]
+    pub hit_delay_ms: i32,
+    #[serde(default, deserialize_with = "null_to_default")]
+    pub attack_range: f32,
+    #[serde(default, deserialize_with = "null_to_default")]
+    pub attack_angle: f32,
+    #[serde(default, deserialize_with = "null_to_default")]
+    pub offset_distance: f32,
+    #[serde(default, deserialize_with = "null_to_default")]
+    pub is_non_damaging: bool,
+    #[serde(default, deserialize_with = "null_to_default")]
+    pub hit_on_release: bool,
+    #[serde(default, deserialize_with = "null_to_default")]
+    pub moves_caster: bool,
+    #[serde(default, deserialize_with = "null_to_default")]
+    pub root_motion_distance: f32,
+    #[serde(default = "default_one_f32")]
+    pub damage_multiplier: f32,
+    #[serde(default = "default_one_f32")]
+    pub physical_factor: f32,
+    #[serde(default = "default_one_f32")]
+    pub magical_factor: f32,
+    #[serde(default = "default_crit_bp")]
+    pub critical_chance_basis_points: u32,
+    /// Authored `totalAtk`.
+    #[serde(default)]
+    pub total_atk: f64,
+    /// Authored `skillDamageType`.
+    #[serde(default)]
+    pub damage_type: DamageType,
+    #[serde(default, deserialize_with = "null_to_default")]
+    pub impacts: Vec<SkillImpact>,
+    #[serde(default, deserialize_with = "null_to_default")]
+    pub stage_durations_ms: Vec<i32>,
+    #[serde(default, deserialize_with = "null_to_default")]
+    pub stage_anim_seqs: Vec<Vec<SkillAnimSeq>>,
+    #[serde(default)]
+    pub next_skill_id: u32,
+    #[serde(default, skip_serializing_if = "zero_u32")]
+    pub connect_next_skill_id: u32,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub is_connect: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub is_held: bool,
+    #[serde(default, skip_serializing_if = "zero_u32")]
+    pub rear_cancel_ms: u32,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub connections: Vec<SkillConnection>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub connection_effect: Option<SelfAbnormality>,
+    #[serde(default)]
+    pub projectile: Option<ProjectileSpec>,
+    /// Abnormalities the skill applies to its caster: `Targeting` areas of type `me` at their
+    /// targeting time, and `abnormalityOnShot` at its invoke time.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub self_abnormalities: Vec<SelfAbnormality>,
+    /// Abnormalities the skill applies to the enemies a targeting strikes (`Targeting` areas
+    /// of type `enemy` or `enemyOrPvp`), at that targeting's time.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub target_abnormalities: Vec<TargetAbnormality>,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "PascalCase")]
+pub struct TargetAbnormality {
+    pub delay_ms: u32,
+    pub abnormality_id: u32,
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct SkillDefence {
+    /// Authored `Defence@allDirection`: blocks attacks from every side, not only the front.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub all_direction: bool,
+    /// Stamina the held stance spends: the repeating `Targeting` (`interval`, `until=-1`)
+    /// with a `Cost@st`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stamina_drain: Option<StaminaDrain>,
+}
+
+/// Stamina a held skill spends: `amount` at `first_ms` after the start, then every
+/// `interval_ms` while it is held.
+#[derive(Clone, Copy, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct StaminaDrain {
+    pub amount: i32,
+    pub first_ms: u32,
+    pub interval_ms: u32,
+}
+
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct HitInvincibility {
+    pub start_ms: u32,
+    pub end_ms: u32,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub exception_categories: Vec<i32>,
+}
+
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct SkillConnection {
+    pub skill_id: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub required_abnormality: Option<u32>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub required_categories: Vec<i32>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub excluded_categories: Vec<i32>,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct SelfAbnormality {
+    pub delay_ms: u32,
+    pub abnormality_id: u32,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub on_hit: bool,
+}
+
+/// `skillDamageType` of a skill.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+pub enum DamageType {
+    #[default]
+    None,
+    Physical,
+    Magical,
+}
+
+impl DamageType {
+    pub fn parse(text: &str) -> Self {
+        match text.trim().to_ascii_lowercase().as_str() {
+            "physical" => Self::Physical,
+            "magical" => Self::Magical,
+            _ => Self::None,
+        }
+    }
+}

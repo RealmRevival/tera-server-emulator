@@ -67,7 +67,7 @@ Keep this file at or under 200 lines. Older sessions live in git history (and, o
 - Abnormality and passivity code has its own modules: catalog types and lookups in `cache/abnormalities.rs` and `cache/passivities.rs`, extraction in `runtime_extraction/abnormalities.rs`; effect types are named through `AbnormalityEffectType` (45 is `AttackSpeedCut`) instead of numbers. The built catalog is byte-identical.
 - Server reorganisation: NPC abnormality effects (stun, restraint, skill movement) are one `NpcEffects` value refreshed per tick; abnormality scenarios live in `tests/abnormalities.rs`; level and skill-grant handling moved to `world/progression.rs`.
 - Run speed follows the historical status rule (format 33): run speed (5) plus the combat bonus (25, passive 17) in combat or the peace bonus (27, passive 18: the class speed passives) out of it, all through the stat engine; entering or leaving combat sends the stat update when the speed changes. Combat therefore drops the class passive bonus (Warrior 170 to 120) unless a combat bonus such as Skirmish Running (25/2/30, now read from data) applies. Desktop check: run speed at combat entry and exit.
-- Next refactor candidates: splitting `codegen/src/datasheets.rs` (2,065 lines) by table group, and `datacenter/src/combat.rs` (1,382 lines) into skills, NPC data and encounters.
+- Generators split by area: `codegen/src/datasheets/` (class, world, skills, NPC, quests, coverage; `datasheets --check` unchanged) and `datacenter/src/combat/` (player skills, NPC data, loading, world-content rules; catalog data files identical).
 
 ## Skill targetings (2026-12-13)
 

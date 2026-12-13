@@ -1,0 +1,338 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+//! NPC rules from the world content file: combat AI, loot, balloons, movement, perception and placements.
+
+use super::*;
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct WorldContentFile {
+    #[serde(default)]
+    npc_phases: Vec<WorldNpcPhase>,
+    #[serde(default)]
+    npc_placements: Vec<WorldNpcPlacement>,
+    #[serde(default)]
+    npc_perceptions: Vec<WorldNpcPerception>,
+    #[serde(default)]
+    npc_patrols: Vec<WorldNpcPatrol>,
+    #[serde(default)]
+    npc_random_moves: Vec<WorldNpcRandomMove>,
+    #[serde(default)]
+    npc_balloons: Vec<WorldNpcBalloon>,
+    #[serde(default)]
+    loot_bags: Vec<WorldLootBag>,
+    #[serde(default)]
+    npc_loot: Vec<WorldNpcLoot>,
+    #[serde(default)]
+    npc_combat_ai: Vec<WorldNpcCombatAi>,
+    #[serde(default)]
+    dungeon_events: Vec<crate::DungeonEvent>,
+    #[serde(default)]
+    event_territories: Vec<crate::EventTerritory>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct WorldNpcLoot {
+    npc: WorldNpcKey,
+    #[serde(default)]
+    bags: Vec<WorldNpcLootBag>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct WorldNpcLootBag {
+    chance_bp: u32,
+    /// ID of the shared item list in `lootBags`.
+    bag: u32,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct WorldLootBag {
+    id: u32,
+    items: Vec<NpcLootItem>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct WorldNpcBalloon {
+    npc: WorldNpcKey,
+    #[serde(flatten)]
+    balloon: NpcBalloonRule,
+}
+
+#[derive(Deserialize)]
+struct WorldNpcCombatAi {
+    npc: WorldNpcKey,
+    #[serde(flatten)]
+    profile: crate::NpcCombatAi,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct WorldNpcRandomMove {
+    npc: WorldNpcKey,
+    #[serde(flatten)]
+    random_move: NpcRandomMove,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct WorldNpcPatrol {
+    npc: WorldNpcKey,
+    zone_id: i32,
+    points: Vec<[f32; 3]>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct WorldNpcPerception {
+    npc: WorldNpcKey,
+    #[serde(default)]
+    shape_id: u32,
+    perception: WorldPerceptionSpec,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct WorldPerceptionSpec {
+    #[serde(default)]
+    alert_radius: f32,
+    #[serde(default = "default_full_angle")]
+    alert_angle: f32,
+    #[serde(default)]
+    view_radius: f32,
+    #[serde(default = "default_full_angle")]
+    view_angle: f32,
+    #[serde(default)]
+    aggressive: bool,
+    #[serde(default)]
+    passive_caution: bool,
+    #[serde(default)]
+    leash_range: f32,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct WorldNpcPhase {
+    npc: WorldNpcKey,
+    #[serde(default)]
+    shape_id: u32,
+    #[serde(default)]
+    appear: Option<QuestPhaseRef>,
+    #[serde(default)]
+    hide: Option<QuestPhaseRef>,
+    #[serde(default)]
+    hide_after_task: bool,
+    #[serde(default)]
+    appear_after_task: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct WorldNpcKey {
+    hunting_zone_id: u16,
+    template_id: u32,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct QuestPhaseRef {
+    #[serde(default)]
+    quest_id: i32,
+    #[serde(default)]
+    task_id: i32,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct WorldNpcPlacement {
+    continent_id: i32,
+    hunting_zone_id: u16,
+    template_id: u32,
+    x: f32,
+    y: f32,
+    z: f32,
+    #[serde(default)]
+    heading: Option<i16>,
+}
+
+impl CombatCatalog {
+    pub fn apply_world_content(&mut self, text: &str) -> io::Result<()> {
+        let content: WorldContentFile = serde_json::from_str(text)
+            .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
+        self.dungeon_events
+            .extend(content.dungeon_events, content.event_territories);
+        for entry in content.npc_combat_ai {
+            let key = QuestNpc {
+                hunting_zone_id: entry.npc.hunting_zone_id,
+                template_id: entry.npc.template_id,
+            };
+            if let Some(npc) = self.npcs.get_mut(&key) {
+                npc.behavior.combat_ai = Some(entry.profile);
+            }
+        }
+        for phase in content.npc_phases {
+            let key = QuestNpc {
+                hunting_zone_id: phase.npc.hunting_zone_id,
+                template_id: phase.npc.template_id,
+            };
+            let Some(npc) = self.npcs.get_mut(&key) else {
+                continue;
+            };
+            if phase.shape_id != 0 && npc.shape_id != 0 && npc.shape_id != phase.shape_id {
+                continue;
+            }
+            if let Some(appear) = phase.appear {
+                npc.appear_quest_id = appear.quest_id;
+                npc.appear_quest_task_id = appear.task_id;
+                npc.appear_after_task = phase.appear_after_task && appear.task_id > 0;
+            }
+            if let Some(hide) = phase.hide {
+                npc.hide_quest_id = hide.quest_id;
+                npc.hide_quest_task_id = hide.task_id;
+                npc.hide_at_task_start = !phase.hide_after_task && hide.task_id > 0;
+            }
+        }
+        for placement in content.npc_placements {
+            let key = QuestNpc {
+                hunting_zone_id: placement.hunting_zone_id,
+                template_id: placement.template_id,
+            };
+            let list = self
+                .spawns_by_zone
+                .entry(placement.continent_id)
+                .or_default();
+            // Authored route points have headings and can be very close together. A position
+            // without a heading can also describe an approximate match to an existing actor.
+            let tolerance = if placement.heading.is_some() {
+                1.0
+            } else {
+                200.0
+            };
+            let existing = list.iter_mut().find(|existing| {
+                existing.npc == key && {
+                    let dx = existing.xyz[0] - placement.x;
+                    let dy = existing.xyz[1] - placement.y;
+                    let dz = existing.xyz[2] - placement.z;
+                    dx * dx + dy * dy + dz * dz <= tolerance * tolerance
+                }
+            });
+            if let Some(existing) = existing {
+                if let Some(heading) = placement.heading {
+                    existing.heading = heading;
+                }
+            } else {
+                list.push(NpcSpawn {
+                    zone_id: placement.continent_id,
+                    npc: key,
+                    xyz: [placement.x, placement.y, placement.z],
+                    heading: placement.heading.unwrap_or_default(),
+                    passive: false,
+                    patrol_points: Vec::new(),
+                });
+            }
+        }
+        for route in content.npc_patrols {
+            if route.points.is_empty()
+                || route
+                    .points
+                    .iter()
+                    .flatten()
+                    .any(|value| !value.is_finite())
+            {
+                continue;
+            }
+            let Some(spawns) = self.spawns_by_zone.get_mut(&route.zone_id) else {
+                continue;
+            };
+            for spawn in spawns.iter_mut().filter(|spawn| {
+                spawn.npc.hunting_zone_id == route.npc.hunting_zone_id
+                    && spawn.npc.template_id == route.npc.template_id
+            }) {
+                spawn.patrol_points.clone_from(&route.points);
+            }
+        }
+        for entry in content.npc_perceptions {
+            let key = QuestNpc {
+                hunting_zone_id: entry.npc.hunting_zone_id,
+                template_id: entry.npc.template_id,
+            };
+            let Some(npc) = self.npcs.get_mut(&key) else {
+                continue;
+            };
+            if entry.shape_id != 0 && npc.shape_id != 0 && npc.shape_id != entry.shape_id {
+                continue;
+            }
+            npc.behavior.alert_radius = entry.perception.alert_radius.max(0.0);
+            npc.behavior.alert_angle = entry.perception.alert_angle.clamp(1.0, 360.0);
+            npc.behavior.view_angle = entry.perception.view_angle.clamp(1.0, 360.0);
+            npc.behavior.aggressive = entry.perception.aggressive;
+            npc.behavior.passive_caution = entry.perception.passive_caution;
+            npc.behavior.aggro_radius = if entry.perception.aggressive {
+                entry.perception.view_radius.max(0.0)
+            } else {
+                0.0
+            };
+            if entry.perception.leash_range > 0.0 {
+                npc.behavior.leash_range = entry.perception.leash_range;
+            }
+        }
+        for entry in content.npc_random_moves {
+            let key = QuestNpc {
+                hunting_zone_id: entry.npc.hunting_zone_id,
+                template_id: entry.npc.template_id,
+            };
+            if let Some(npc) = self.npcs.get_mut(&key) {
+                npc.behavior.random_move = Some(entry.random_move);
+            }
+        }
+        for entry in content.npc_balloons {
+            let key = QuestNpc {
+                hunting_zone_id: entry.npc.hunting_zone_id,
+                template_id: entry.npc.template_id,
+            };
+            if let Some(npc) = self.npcs.get_mut(&key)
+                && !entry.balloon.messages.is_empty()
+                && entry.balloon.interval_ms > 0
+                && entry.balloon.probability > 0.0
+            {
+                npc.behavior.balloon = Some(entry.balloon);
+            }
+        }
+        let lists: HashMap<u32, Arc<[NpcLootItem]>> = content
+            .loot_bags
+            .into_iter()
+            .map(|bag| (bag.id, Arc::from(bag.items)))
+            .collect();
+        for entry in content.npc_loot {
+            let key = QuestNpc {
+                hunting_zone_id: entry.npc.hunting_zone_id,
+                template_id: entry.npc.template_id,
+            };
+            let Some(npc) = self.npcs.get_mut(&key) else {
+                continue;
+            };
+            npc.loot_bags = entry
+                .bags
+                .into_iter()
+                .map(|bag| {
+                    let items = lists.get(&bag.bag).cloned().ok_or_else(|| {
+                        io::Error::new(
+                            io::ErrorKind::InvalidData,
+                            format!(
+                                "NPC {}:{} references missing loot bag {}",
+                                key.hunting_zone_id, key.template_id, bag.bag
+                            ),
+                        )
+                    })?;
+                    Ok(NpcLootBag {
+                        chance_bp: bag.chance_bp.min(10_000),
+                        items,
+                    })
+                })
+                .collect::<io::Result<_>>()?;
+        }
+        Ok(())
+    }
+}

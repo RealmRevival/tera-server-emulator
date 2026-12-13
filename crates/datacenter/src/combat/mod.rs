@@ -1,0 +1,240 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
+use std::{collections::HashMap, fs, io, path::Path, sync::Arc};
+
+use serde::{Deserialize, Serialize};
+
+mod loading;
+mod npc;
+mod skills;
+mod world_content;
+
+pub(crate) use loading::*;
+pub(crate) use npc::NpcSkillGroup;
+pub use npc::*;
+pub use skills::*;
+
+use crate::{
+    QuestNpc,
+    cache::{null_to_default, read_json},
+};
+
+pub(crate) const NPC_TABLE_HEADER: &str = "hunting_zone_id\ttemplate_id\tshape_id\tlevel\tmax_hp\tscale\tvillager\tname\tappear_quest_id\tappear_quest_task_id\thide_quest_id\thide_quest_task_id\texp\thide_at_task_start\tattack\tdefence\tsize\twide_broadcaster\twalk_speed\trun_speed\thit_cylinders";
+
+fn default_crit_bp() -> u32 {
+    2500
+}
+
+fn default_one() -> i32 {
+    1
+}
+
+fn default_one_f32() -> f32 {
+    1.0
+}
+
+pub(crate) fn is_zero_f32(value: &f32) -> bool {
+    *value == 0.0
+}
+
+pub(crate) fn is_zero(value: &i32) -> bool {
+    *value == 0
+}
+
+fn zero_u32(value: &u32) -> bool {
+    *value == 0
+}
+
+#[derive(Default)]
+pub struct CombatCatalog {
+    player_skills: HashMap<(u32, u32), PlayerSkill>,
+    cooldown_redirects: HashMap<(u32, u32), PlayerSkill>,
+    change_skill_buttons: HashMap<(u32, u32), u32>,
+    npc_attack_skills: HashMap<QuestNpc, Vec<NpcAttackSkill>>,
+    npcs: HashMap<QuestNpc, NpcTemplate>,
+    spawns_by_zone: HashMap<i32, Vec<NpcSpawn>>,
+    dungeon_events: crate::DungeonEvents,
+}
+
+impl CombatCatalog {
+    pub(crate) fn player_skill_count(&self) -> usize {
+        self.player_skills.len()
+    }
+
+    pub fn from_cache(directory: &Path) -> io::Result<Self> {
+        let player_skills: HashMap<(u32, u32), PlayerSkill> =
+            read_json::<Vec<PlayerSkill>>(&directory.join("player_skills.json"))?
+                .into_iter()
+                .map(|skill| ((skill.template_id, skill.skill_id), skill))
+                .collect();
+        let mut redirect_groups: HashMap<(u32, u32), Vec<PlayerSkill>> = HashMap::new();
+        for skill in player_skills.values() {
+            if skill.cooldown_ms > 0 && skill.redirect_skill_id != 0 {
+                redirect_groups
+                    .entry((skill.template_id, skill.redirect_skill_id))
+                    .or_default()
+                    .push(skill.clone());
+            }
+        }
+        let cooldown_redirects = redirect_groups
+            .into_iter()
+            .filter_map(|(key, mut group)| (group.len() == 1).then(|| (key, group.remove(0))))
+            .collect();
+        let mut change_skills = HashMap::new();
+        for skill in player_skills
+            .values()
+            .filter(|skill| skill.redirect_skill_id != 0 && skill.stage_durations_ms.is_empty())
+        {
+            let aliases = std::iter::once(skill.redirect_skill_id).chain(
+                skill
+                    .connections
+                    .iter()
+                    .filter(|rule| rule.required_abnormality.is_some())
+                    .map(|rule| rule.skill_id),
+            );
+            for alias in aliases {
+                let entry = change_skills
+                    .entry((skill.template_id, alias))
+                    .or_insert(skill.skill_id);
+                if *entry != skill.skill_id {
+                    *entry = 0;
+                }
+            }
+        }
+        change_skills.retain(|_, id| *id != 0);
+        let npc_attack_skills: HashMap<QuestNpc, Vec<NpcAttackSkill>> =
+            read_json::<Vec<NpcSkillGroup>>(&directory.join("npc_skills.json"))?
+                .into_iter()
+                .filter(|g| !g.skills.is_empty())
+                .map(|g| {
+                    (
+                        QuestNpc {
+                            hunting_zone_id: g.hunting_zone_id,
+                            template_id: g.template_id,
+                        },
+                        g.skills,
+                    )
+                })
+                .collect();
+        let npcs = load_npcs_tsv(&directory.join("npcs.tsv"))?;
+        let mut spawns_by_zone = load_spawns_tsv(&directory.join("spawns.tsv"))?;
+        load_ambient_npcs(&directory.join("ambient_npcs.json"), &mut spawns_by_zone)?;
+        Ok(Self {
+            player_skills,
+            cooldown_redirects,
+            change_skill_buttons: change_skills,
+            npc_attack_skills,
+            npcs,
+            spawns_by_zone,
+            dungeon_events: Default::default(),
+        })
+    }
+
+    pub fn apply_npc_rules(&mut self, rules: Vec<ConfiguredNpcRule>) {
+        for rule in rules {
+            let entry = self.npcs.entry(rule.npc).or_insert_with(|| NpcTemplate {
+                key: rule.npc,
+                name: rule.name.clone(),
+                shape_id: rule.shape_id,
+                level: rule.level.max(1),
+                max_hp: rule.max_hp.max(1),
+                is_villager: rule.is_villager,
+                is_boss: rule.is_boss,
+                exp: rule.exp.max(0),
+                appear_quest_id: 0,
+                appear_quest_task_id: 0,
+                hide_quest_id: 0,
+                hide_quest_task_id: 0,
+                hide_at_task_start: false,
+                appear_after_task: false,
+                behavior: rule.behavior.clone(),
+                loot: None,
+                loot_bags: Vec::new(),
+                attack: 0.0,
+                defence: 0.0,
+                size: NpcSize::default(),
+                wide_broadcaster: false,
+                walk_speed: 0,
+                run_speed: 0,
+                hit_cylinders: Vec::new(),
+            });
+            if !rule.name.is_empty() {
+                entry.name = rule.name;
+            }
+            if rule.shape_id != 0 {
+                entry.shape_id = rule.shape_id;
+            }
+            if rule.level > 0 {
+                entry.level = rule.level;
+            }
+            if rule.max_hp > 0 {
+                entry.max_hp = rule.max_hp;
+            }
+            entry.is_villager = rule.is_villager;
+            entry.is_boss = rule.is_boss;
+            if rule.exp > 0 {
+                entry.exp = rule.exp;
+            }
+            entry.behavior = rule.behavior;
+            if !rule.loot.is_empty() {
+                entry.loot = Some(rule.loot);
+            }
+            for spawn in rule.spawns {
+                self.spawns_by_zone
+                    .entry(spawn.zone_id)
+                    .or_default()
+                    .push(NpcSpawn {
+                        zone_id: spawn.zone_id,
+                        npc: rule.npc,
+                        xyz: [spawn.x, spawn.y, spawn.z],
+                        heading: spawn.heading,
+                        passive: false,
+                        patrol_points: Vec::new(),
+                    });
+            }
+        }
+    }
+
+    pub fn player_skill(&self, template_id: u32, skill_id: u32) -> Option<&PlayerSkill> {
+        self.player_skills.get(&(template_id, skill_id))
+    }
+
+    pub fn skill_cooldown(&self, template_id: u32, skill_id: u32) -> Option<&PlayerSkill> {
+        self.cooldown_redirects
+            .get(&(template_id, skill_id))
+            .or_else(|| self.player_skill(template_id, skill_id))
+    }
+
+    pub fn change_skill_button(&self, template_id: u32, skill_id: u32) -> Option<u32> {
+        self.change_skill_buttons
+            .get(&(template_id, skill_id))
+            .copied()
+    }
+
+    pub fn npc(&self, key: QuestNpc) -> Option<&NpcTemplate> {
+        self.npcs.get(&key)
+    }
+
+    pub fn npc_attack_skills(&self, key: QuestNpc) -> &[NpcAttackSkill] {
+        self.npc_attack_skills.get(&key).map_or(&[], Vec::as_slice)
+    }
+
+    pub fn npc_template_count(&self) -> usize {
+        self.npcs.len()
+    }
+
+    pub fn dungeon_events(&self) -> &crate::DungeonEvents {
+        &self.dungeon_events
+    }
+
+    pub fn spawns(&self, zone_id: i32) -> &[NpcSpawn] {
+        self.spawns_by_zone.get(&zone_id).map_or(&[], Vec::as_slice)
+    }
+
+    /// Every authored spawn with its continent.
+    pub fn all_spawns(&self) -> impl Iterator<Item = (i32, &NpcSpawn)> {
+        self.spawns_by_zone
+            .iter()
+            .flat_map(|(&zone, spawns)| spawns.iter().map(move |spawn| (zone, spawn)))
+    }
+}
