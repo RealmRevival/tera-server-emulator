@@ -39,9 +39,15 @@ pub enum Stat {
     /// Multiplier of the distance skill stages move the creature (lunges, charges); `1` by
     /// default. Slows author it next to their run-speed cut.
     SkillMoveRate,
+    /// Run speed before the peace or combat bonus (type 5).
+    RunSpeed,
+    /// Run speed added out of combat (type 27; class speed passives).
+    PeaceSpeed,
+    /// Run speed added in combat (type 25, e.g. Skirmish Running).
+    CombatSpeed,
 }
 
-const STATS: usize = 12;
+const STATS: usize = 15;
 
 /// The historical floor of the skill movement multiplier.
 pub const MIN_SKILL_MOVE_RATE: f64 = 0.0001;
@@ -60,6 +66,9 @@ impl Stat {
             Effect::BalanceFactor => Self::Balance,
             Effect::AttackSpeed | Effect::AttackSpeedCut => Self::AttackSpeed,
             Effect::SkillMoveRate => Self::SkillMoveRate,
+            Effect::MoveSpeed => Self::RunSpeed,
+            Effect::MoveSpeedPercent => Self::PeaceSpeed,
+            Effect::CombatMoveSpeed => Self::CombatSpeed,
             Effect::DamageTaken => Self::DamageTaken,
             Effect::DamageDealtMultiplier => Self::DamageDealt,
             _ => return None,
@@ -93,7 +102,29 @@ pub fn player_base(
         f64::from(50_i32.saturating_add(gear.balance)),
     );
     sheet.set(Stat::AttackSpeed, class_stats.attack_speed);
+    sheet.set(Stat::RunSpeed, f64::from(class_base_speeds(class).1));
     sheet
+}
+
+/// Authored base `(walk_speed, run_speed)` per class from `UserData`, before starting speed
+/// passives (`RunSpeedBonus`). Attack speed comes from the class stats.
+pub fn class_base_speeds(class: i32) -> (i16, i16) {
+    match class {
+        0 => (54, 120),  // Warrior (+50 passive = 170)
+        1 => (54, 105),  // Lancer (+65 passive = 170)
+        2 => (54, 110),  // Slayer (+60 passive = 170)
+        3 => (54, 105),  // Berserker (+65 passive = 170)
+        4 => (54, 110),  // Sorcerer (+60 passive = 170)
+        5 => (54, 110),  // Archer (+60 passive = 170)
+        6 => (54, 110),  // Priest (+60 passive = 170)
+        7 => (54, 110),  // Mystic (+60 passive = 170)
+        8 => (50, 110),  // Reaper (+50 passive = 160)
+        9 => (56, 95),   // Gunner (+75 passive = 170)
+        10 => (52, 110), // Brawler (+60 passive = 170)
+        11 => (50, 130), // Ninja (+60 passive = 190)
+        12 => (56, 110), // Valkyrie (+60 passive = 170)
+        _ => (54, 110),
+    }
 }
 
 /// The historical server's threshold between a raise and a cut in method 3.
@@ -264,6 +295,29 @@ mod tests {
         let rooted = effect(28, 4, 0.0);
         stats.apply([(&rooted, 1)]);
         assert_eq!(stats.skill_move_rate(), MIN_SKILL_MOVE_RATE);
+    }
+
+    #[test]
+    fn run_speed_slows_cut_the_base_and_bonuses_stay_separate() {
+        let mut stats = player_base(0, 1, &Default::default());
+        assert_eq!(stats.get(Stat::RunSpeed), 120.0);
+        let passives = [StatEffect {
+            kind: 27,
+            method: 2,
+            value: 50.0,
+        }];
+        stats.apply_passives(&passives);
+        let slow = effect(5, 4, 0.5);
+        let skirmish = effect(25, 2, 30.0);
+        stats.apply([(&slow, 1), (&skirmish, 1)]);
+        assert_eq!(
+            (
+                stats.get(Stat::RunSpeed),
+                stats.get(Stat::PeaceSpeed),
+                stats.get(Stat::CombatSpeed)
+            ),
+            (60.0, 50.0, 30.0)
+        );
     }
 
     #[test]

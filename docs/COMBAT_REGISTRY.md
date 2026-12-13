@@ -9,7 +9,7 @@ Coverage weighted by how often the historical datasheets author each kind: a com
 | System | Kinds | Authored | Coverage |
 | :--- | ---: | ---: | :--- |
 | Abnormality effects | 29/213 | 11354/15151 effect rows | `██████████████░░░░░░` 74% |
-| Passivity effects | 16/154 | 13287/24263 passivities | `██████████░░░░░░░░░░` 54% |
+| Passivity effects | 18/154 | 13357/24263 passivities | `███████████░░░░░░░░░` 55% |
 | Quest tasks | 17/38 | 6633/6919 tasks | `███████████████████░` 95% |
 
 ## Abnormality effect types
@@ -58,7 +58,7 @@ Implemented: **29** / 213 total authored types (37 catalogued in `AbnormalityEff
 
 ## Passivity effect types
 
-Implemented: **16** / 154 total authored types (27 catalogued in `PassivityEffectType`).
+Implemented: **18** / 154 total authored types (29 catalogued in `PassivityEffectType`).
 
 | ID | Variant | Status |
 | ---: | :--- | :--- |
@@ -66,11 +66,13 @@ Implemented: **16** / 154 total authored types (27 catalogued in `PassivityEffec
 | `2` | `MaxMp` | Implemented |
 | `3` | `Power` | Implemented |
 | `4` | `Endurance` | Implemented |
+| `5` | `RunSpeed` | Implemented |
 | `6` | `CritFactor` | Implemented |
 | `7` | `CritResist` | Implemented |
 | `8` | `ImpactFactor` | Implemented |
 | `9` | `BalanceFactor` | Implemented |
-| `18` | `RunSpeed` | Implemented |
+| `17` | `CombatRunSpeed` | Implemented |
+| `18` | `PeaceRunSpeed` | Implemented |
 | `71` | `SkillCooldownScale` | Implemented |
 | `72` | `SkillMpCostDelta` | Implemented |
 | `76` | `SkillCooldownReset` | Implemented |

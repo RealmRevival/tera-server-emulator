@@ -110,10 +110,7 @@ impl Visit {
     /// Whether abnormality `id` changes anything the stat update shows.
     pub(crate) fn abnormality_changes_stats(&self, id: u32) -> bool {
         let effect = self.catalog.abnormality_stats(id);
-        effect.attack_speed_bonus != 0
-            || effect.speed_bonus != 0
-            || effect.combat_speed_bonus != 0
-            || !self.catalog.abnormality_stat_effects(id).is_empty()
+        effect.attack_speed_bonus != 0 || !self.catalog.abnormality_stat_effects(id).is_empty()
     }
 
     /// Republishes stats after abnormalities changed: maximum HP and MP follow the stat sheet
@@ -232,17 +229,18 @@ impl Visit {
         }
     }
 
-    pub(crate) fn combat_speed_bonus(&self) -> i32 {
-        if !self.combat.in_combat() {
-            return 0;
-        }
-        let now = tokio::time::Instant::now();
-        self.abnormalities
-            .iter()
-            .filter(|(_, deadline)| **deadline > now)
-            .fold(0_i32, |speed, (&id, _)| {
-                speed.saturating_add(self.catalog.abnormality_stats(id).combat_speed_bonus)
-            })
+    /// Run speed above the class base, as the historical server works it out: the run-speed
+    /// stat plus the combat bonus in combat or the peace bonus out of it, and the mount.
+    pub(crate) fn run_speed_bonus(&self) -> i32 {
+        let base = self.class_stat_sheet().get(Stat::RunSpeed);
+        let sheet = self.stat_sheet();
+        let status = if self.combat.in_combat() {
+            Stat::CombatSpeed
+        } else {
+            Stat::PeaceSpeed
+        };
+        let speed = sheet.get(Stat::RunSpeed) + sheet.get(status) - base;
+        (speed.round() as i32).saturating_add(if self.mount_id != 0 { 130 } else { 0 })
     }
 
     pub fn build_stat_update(&self) -> S_PLAYER_STAT_UPDATE {
@@ -260,32 +258,9 @@ impl Visit {
             .max(atk_min);
         let def = (80 + level * 15).saturating_add(stats.gear.defense);
         let character = self.character();
-        let passive_speed = self
-            .catalog
-            .granted_skills(
-                character.Class,
-                level,
-                self.template_id(),
-                character.Race,
-                character.Gender,
-            )
-            .into_iter()
-            .filter(|&(_, active)| !active)
-            .fold(0_i32, |speed, (id, _)| {
-                speed.saturating_add(self.catalog.passive_run_speed(id))
-            });
-        let now = tokio::time::Instant::now();
-        let speed = self
-            .abnormalities
-            .iter()
-            .filter(|(_, deadline)| **deadline > now)
-            .fold(passive_speed, |speed, (&id, _)| {
-                speed.saturating_add(self.catalog.abnormality_stats(id).speed_bonus)
-            });
-        let speed = speed
-            .saturating_add(self.combat_speed_bonus())
-            .saturating_add(if self.mount_id != 0 { 130 } else { 0 });
-        let (base_walk_speed, base_run_speed) = class_base_speeds(character.Class);
+        let speed = self.run_speed_bonus();
+        let (base_walk_speed, base_run_speed) =
+            crate::stat_sheet::class_base_speeds(character.Class);
         S_PLAYER_STAT_UPDATE {
             Hp: vitals.hp,
             Mp: vitals.mp,
@@ -463,27 +438,6 @@ impl Visit {
     /// Current and maximum class resource.
     pub fn stamina(&self) -> (i32, i32) {
         self.combat.stamina(self.class_resource())
-    }
-}
-
-/// Authored base `(walk_speed, run_speed)` per class from `UserData`, before starting speed
-/// passives (`RunSpeedBonus`). Attack speed comes from the class stats.
-fn class_base_speeds(class: i32) -> (i16, i16) {
-    match class {
-        0 => (54, 120),  // Warrior (+50 passive = 170)
-        1 => (54, 105),  // Lancer (+65 passive = 170)
-        2 => (54, 110),  // Slayer (+60 passive = 170)
-        3 => (54, 105),  // Berserker (+65 passive = 170)
-        4 => (54, 110),  // Sorcerer (+60 passive = 170)
-        5 => (54, 110),  // Archer (+60 passive = 170)
-        6 => (54, 110),  // Priest (+60 passive = 170)
-        7 => (54, 110),  // Mystic (+60 passive = 170)
-        8 => (50, 110),  // Reaper (+50 passive = 160)
-        9 => (56, 95),   // Gunner (+75 passive = 170)
-        10 => (52, 110), // Brawler (+60 passive = 170)
-        11 => (50, 130), // Ninja (+60 passive = 190)
-        12 => (56, 110), // Valkyrie (+60 passive = 170)
-        _ => (54, 110),
     }
 }
 

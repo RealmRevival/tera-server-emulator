@@ -22,8 +22,6 @@ pub(super) struct Abnormality {
     id: i32,
     duration_ms: i64,
     is_buff: bool,
-    speed_bonus: i32,
-    combat_speed_bonus: i32,
     #[serde(skip_serializing_if = "crate::combat::is_zero")]
     attack_speed_bonus: i32,
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -175,13 +173,9 @@ pub(super) fn abnormalities(doc: &Document) -> io::Result<Vec<Abnormality>> {
                 }
             }
             let has_runtime_effect = abnormality.is_buff
-                || [
-                    abnormality.speed_bonus,
-                    abnormality.combat_speed_bonus,
-                    abnormality.attack_speed_bonus,
-                ]
-                .iter()
-                .any(|&value| value != 0)
+                || [abnormality.attack_speed_bonus]
+                    .iter()
+                    .any(|&value| value != 0)
                 || !abnormality.stat_effects.is_empty()
                 || !abnormality.ticks.is_empty()
                 || !abnormality.then_apply.is_empty()
@@ -196,8 +190,6 @@ pub(super) fn abnormalities(doc: &Document) -> io::Result<Vec<Abnormality>> {
                 if !has_runtime_effect {
                     abnormality.duration_ms = 0;
                 }
-                abnormality.speed_bonus = abnormality.speed_bonus.clamp(-150, 300);
-                abnormality.combat_speed_bonus = abnormality.combat_speed_bonus.clamp(-150, 300);
                 effects.insert(id, abnormality);
             }
         }
@@ -241,6 +233,9 @@ impl Abnormality {
                     | Effect::AttackSpeed
                     | Effect::AttackSpeedCut
                     | Effect::SkillMoveRate
+                    | Effect::MoveSpeed
+                    | Effect::CombatMoveSpeed
+                    | Effect::MoveSpeedPercent
                     | Effect::DamageTaken
                     | Effect::DamageDealtMultiplier
             )
@@ -262,12 +257,6 @@ impl Abnormality {
             value.round_ties_even() as i32
         };
         match Effect::from_id(kind) {
-            Some(Effect::MoveSpeed | Effect::MoveSpeedPercent) => {
-                self.speed_bonus = self.speed_bonus.wrapping_add(bonus(150.0))
-            }
-            Some(Effect::CombatMoveSpeed) if method == 2 => {
-                self.combat_speed_bonus = self.combat_speed_bonus.saturating_add(bonus(150.0));
-            }
             Some(Effect::SkillAttackSpeed) if method == 3 => {
                 self.attack_speed_bonus = self.attack_speed_bonus.saturating_add(bonus(100.0));
             }

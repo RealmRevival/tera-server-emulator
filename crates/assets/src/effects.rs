@@ -251,11 +251,16 @@ pub enum PassivityEffectType {
     MaxMp = 2,
     Power = 3,
     Endurance = 4,
+    /// Run speed before the peace or combat bonus.
+    RunSpeed = 5,
     CritFactor = 6,
     CritResist = 7,
     ImpactFactor = 8,
     BalanceFactor = 9,
-    RunSpeed = 18,
+    /// Run speed added in combat.
+    CombatRunSpeed = 17,
+    /// Run speed added out of combat (the class speed passives).
+    PeaceRunSpeed = 18,
     SkillCooldownScale = 71,
     SkillMpCostDelta = 72,
     SkillCooldownReset = 76,
@@ -286,11 +291,13 @@ impl PassivityEffectType {
         Self::MaxMp,
         Self::Power,
         Self::Endurance,
+        Self::RunSpeed,
         Self::CritFactor,
         Self::CritResist,
         Self::ImpactFactor,
         Self::BalanceFactor,
-        Self::RunSpeed,
+        Self::CombatRunSpeed,
+        Self::PeaceRunSpeed,
         Self::SkillCooldownScale,
         Self::SkillMpCostDelta,
         Self::SkillCooldownReset,
@@ -317,11 +324,13 @@ impl PassivityEffectType {
             2 => Some(Self::MaxMp),
             3 => Some(Self::Power),
             4 => Some(Self::Endurance),
+            5 => Some(Self::RunSpeed),
             6 => Some(Self::CritFactor),
             7 => Some(Self::CritResist),
             8 => Some(Self::ImpactFactor),
             9 => Some(Self::BalanceFactor),
-            18 => Some(Self::RunSpeed),
+            17 => Some(Self::CombatRunSpeed),
+            18 => Some(Self::PeaceRunSpeed),
             71 => Some(Self::SkillCooldownScale),
             72 => Some(Self::SkillMpCostDelta),
             76 => Some(Self::SkillCooldownReset),
@@ -354,11 +363,13 @@ impl PassivityEffectType {
             Self::MaxMp => "MaxMp",
             Self::Power => "Power",
             Self::Endurance => "Endurance",
+            Self::RunSpeed => "RunSpeed",
             Self::CritFactor => "CritFactor",
             Self::CritResist => "CritResist",
             Self::ImpactFactor => "ImpactFactor",
             Self::BalanceFactor => "BalanceFactor",
-            Self::RunSpeed => "RunSpeed",
+            Self::CombatRunSpeed => "CombatRunSpeed",
+            Self::PeaceRunSpeed => "PeaceRunSpeed",
             Self::SkillCooldownScale => "SkillCooldownScale",
             Self::SkillMpCostDelta => "SkillMpCostDelta",
             Self::SkillCooldownReset => "SkillCooldownReset",
@@ -393,6 +404,8 @@ impl PassivityEffectType {
                 | Self::ImpactFactor
                 | Self::BalanceFactor
                 | Self::RunSpeed
+                | Self::CombatRunSpeed
+                | Self::PeaceRunSpeed
                 | Self::IncomingDamageRate
                 | Self::DamageBonus
                 | Self::SkillPower

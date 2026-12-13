@@ -12,7 +12,7 @@ Delayed launches now own their effects until release. Verify interrupted casts a
 
 Inventory changes now require a transaction or savepoint. Test discarding a partial stack and retrieving a stored starting item on desktop. Stored copies count toward recovery and must be retrieved for use.
 
-Rebuild the runtime catalog for format 32. Run `cargo test --locked -p tera-datacenter gf_branch_routes -- --ignored --nocapture` with local GF data. World stages restored routes in 11 missions. Verify choices and endings in 801, 3901 and 4001 on desktop. Event credits now commit together, with a savepoint per quest. Recovery checks the active step and reports changed slots. #28 and #33 still need fresh desktop evidence.
+Rebuild the runtime catalog for format 33. Run `cargo test --locked -p tera-datacenter gf_branch_routes -- --ignored --nocapture` with local GF data. World stages restored routes in 11 missions. Verify choices and endings in 801, 3901 and 4001 on desktop. Event credits now commit together, with a savepoint per quest. Recovery checks the active step and reports changed slots. #28 and #33 still need fresh desktop evidence.
 
 The opcode registry distinguishes ignored requests, empty responses, partial handlers and routes. Use `// coverage: empty` or `// coverage: partial` on registrations and rerun `tera-codegen progress` after a change.
 
@@ -66,7 +66,8 @@ Keep this file at or under 200 lines. Older sessions live in git history (and, o
 - Decoded 28 and 210 (format 32). 28 is not a run-speed slow: the historical server keeps it as a skill movement multiplier (floor 0.0001) that scales how far skill stages move the holder; slows author it next to their run-speed cut. Player moving stages and NPC attack travel now follow it (221 GF rows). 210 forbids the skills of the abnormality's `bySkillCategory`, or every skill (silence): players get `S_CANNOT_START_SKILL`, NPCs start no attack (268 GF abnormalities). Desktop check: a Sorcerer frostbite shortens a mob's charge; a silence blocks skills.
 - Abnormality and passivity code has its own modules: catalog types and lookups in `cache/abnormalities.rs` and `cache/passivities.rs`, extraction in `runtime_extraction/abnormalities.rs`; effect types are named through `AbnormalityEffectType` (45 is `AttackSpeedCut`) instead of numbers. The built catalog is byte-identical.
 - Server reorganisation: NPC abnormality effects (stun, restraint, skill movement) are one `NpcEffects` value refreshed per tick; abnormality scenarios live in `tests/abnormalities.rs`; level and skill-grant handling moved to `world/progression.rs`.
-- Next refactor candidates: player run speed through the stat engine (types 5, 25 and 27 are decoded), splitting `codegen/src/datasheets.rs` (2,065 lines) by table group, and `datacenter/src/combat.rs` (1,382 lines) into skills, NPC data and encounters.
+- Run speed follows the historical status rule (format 33): run speed (5) plus the combat bonus (25, passive 17) in combat or the peace bonus (27, passive 18: the class speed passives) out of it, all through the stat engine; entering or leaving combat sends the stat update when the speed changes. Combat therefore drops the class passive bonus (Warrior 170 to 120) unless a combat bonus such as Skirmish Running (25/2/30, now read from data) applies. Desktop check: run speed at combat entry and exit.
+- Next refactor candidates: splitting `codegen/src/datasheets.rs` (2,065 lines) by table group, and `datacenter/src/combat.rs` (1,382 lines) into skills, NPC data and encounters.
 
 ## Skill targetings (2026-12-13)
 

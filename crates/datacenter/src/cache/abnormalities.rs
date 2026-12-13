@@ -9,8 +9,6 @@ use super::*;
 pub struct AbnormalityStats {
     pub(crate) id: u32,
     duration_ms: i64,
-    pub speed_bonus: i32,
-    pub combat_speed_bonus: i32,
     pub attack_speed_bonus: i32,
     pub stack_trigger: Option<AbnormalityStackTrigger>,
     /// Damage the abnormality absorbs before HP drops (`AbnormalityEffect` type 227).
@@ -150,15 +148,9 @@ impl RuntimeCatalog {
     }
 
     pub fn abnormality_stats(&self, id: u32) -> AbnormalityStats {
-        let mut stats = self
-            .abnormalities
+        self.abnormalities
             .get(&id)
-            .map_or_else(AbnormalityStats::default, |entry| entry.stats);
-        // GF 115.02 catalogs generated before combat speed projection omitted Skirmish Running's stat.
-        if id == 90300 && stats.duration_ms > 0 && stats.combat_speed_bonus == 0 {
-            stats.combat_speed_bonus = 30;
-        }
-        stats
+            .map_or_else(AbnormalityStats::default, |entry| entry.stats)
     }
 
     /// Stat changes of abnormality `id` (see [`crate::StatEffect`]).

@@ -103,7 +103,7 @@ async fn castanic_running_buff_and_warrior_roll_use_separate_resources() {
     .unwrap();
     std::fs::write(
         temp.path().join("abnormalities.json"),
-        r#"[{"Id":90300,"DurationMs":180000,"CombatSpeedBonus":30}]"#,
+        r#"[{"Id":90300,"DurationMs":180000,"StatEffects":[{"Type":25,"Method":2,"Value":30}]}]"#,
     )
     .unwrap();
     let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
@@ -259,6 +259,11 @@ async fn equipped_stats_passive_and_eligible_glyphs_apply_to_combat() {
     );
     assert_eq!(client.receive::<S_PLAYER_CHANGE_MP>().await.Diff, -30);
     client.expect(opcode::S_USER_STATUS).await;
+    // Like the historical server, the class speed passive is a peace bonus: combat drops it.
+    assert_eq!(
+        client.receive::<S_PLAYER_STAT_UPDATE>().await.RunSpeedBonus,
+        0
+    );
     client.expect(opcode::S_ACTION_STAGE).await;
     assert!(client.receive::<S_EACH_SKILL_RESULT>().await.Value >= 1235);
     drop(client);

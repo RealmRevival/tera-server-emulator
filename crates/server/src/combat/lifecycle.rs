@@ -234,7 +234,7 @@ pub async fn tick(
         if npcs.lock().has_aggro_on(visit.character().Id) {
             visit.combat.last_combat_at = Some(now);
         } else {
-            let speed_was_buffed = visit.combat_speed_bonus() != 0;
+            let speed_before = visit.run_speed_bonus();
             visit.combat.in_combat = false;
             visit.combat.last_combat_at = None;
             let stance = S_USER_STATUS {
@@ -245,7 +245,8 @@ pub async fn tick(
             .encode()?;
             visit.broadcast_space_except(&stance);
             frames.push(stance);
-            if speed_was_buffed {
+            // Leaving combat swaps the combat speed bonus for the peace bonus.
+            if visit.run_speed_bonus() != speed_before {
                 frames.push(visit.build_stat_update().encode()?);
             }
         }

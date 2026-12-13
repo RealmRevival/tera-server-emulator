@@ -66,6 +66,7 @@ pub(in crate::combat) async fn play_skill(
         visit.combat.last_combat_at = Some(tokio::time::Instant::now());
     }
     if !self_buff_only && !evasive && !visit.combat.in_combat {
+        let speed_before = visit.run_speed_bonus();
         visit.combat.in_combat = true;
         let stance = S_USER_STATUS {
             GameId: visit.game_id(),
@@ -75,7 +76,8 @@ pub(in crate::combat) async fn play_skill(
         .encode()?;
         visit.broadcast_space_except(&stance);
         frames.push(stance);
-        if visit.combat_speed_bonus() != 0 {
+        // Entering combat swaps the peace speed bonus for the combat bonus.
+        if visit.run_speed_bonus() != speed_before {
             frames.push(visit.build_stat_update().encode()?);
         }
     }

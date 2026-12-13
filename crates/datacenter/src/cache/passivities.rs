@@ -44,16 +44,25 @@ pub struct ConditionalPassive {
 
 impl RuntimeCatalog {
     /// The stat change passivity `id` always applies: unconditional, not limited to a skill
-    /// category, on a creature stat (types 1-4 and 6-9) with method 1, 2 or 3.
+    /// category, on a creature stat (types 1-9, 17 and 18) with method 1, 2 or 3.
+    ///
+    /// The returned `kind` is in abnormality numbering, which the stat engine reads: passive
+    /// run speed (5) stays 5, combat speed (17) becomes 25 and peace speed (18) becomes 27, as
+    /// the historical server writes them to the same stats.
     pub fn passive_stat_effect(&self, id: i32) -> Option<crate::StatEffect> {
         let effect = self.passivities.get(&id)?;
+        let kind = match effect.r#type {
+            kind @ (1..=9) => kind,
+            17 => 25,
+            18 => 27,
+            _ => return None,
+        };
         (effect.condition == 0
             && effect.skill_category.is_none()
-            && matches!(effect.r#type, 1..=4 | 6..=9)
             && (1..=3).contains(&effect.method)
             && effect.value.is_finite())
         .then_some(crate::StatEffect {
-            kind: effect.r#type as u16,
+            kind: kind as u16,
             method: effect.method as u8,
             value: effect.value,
         })
@@ -75,20 +84,6 @@ impl RuntimeCatalog {
                 mob_size: effect.mob_size,
                 skill_category: effect.skill_category.filter(|&c| c != 9999),
             })
-    }
-
-    pub fn passive_run_speed(&self, skill_id: u64) -> i32 {
-        i32::try_from(skill_id)
-            .ok()
-            .and_then(|id| self.passivities.get(&id))
-            .filter(|effect| {
-                effect.condition == 0
-                    && effect.skill_category.is_none()
-                    && tera_assets::effects::PassivityEffectType::from_id(effect.r#type)
-                        == Some(tera_assets::effects::PassivityEffectType::RunSpeed)
-                    && effect.method == 2
-            })
-            .map_or(0, |effect| effect.value.round_ties_even() as i32)
     }
 
     /// Crit-rate multiplier from granted passive skills (`SkillCritRateMultiplier`, `method == 3`),
