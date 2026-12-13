@@ -51,8 +51,11 @@ pub(crate) async fn start(
         handlers::Registry::route_count()
     );
 
-    let listener = TcpListener::bind((config.host.as_str(), config.game_port)).await?;
-    let status_listener = TcpListener::bind(("127.0.0.1", config.status_port)).await?;
+    let [listener, status_listener] = emu_runtime::bind_all([
+        ("game", config.host.as_str(), config.game_port),
+        ("status", "127.0.0.1", config.status_port),
+    ])
+    .await?;
     let game_addr = listener.local_addr()?;
     let status_addr = status_listener.local_addr()?;
     let (stop, shutdown) = tokio::sync::oneshot::channel();
@@ -247,7 +250,10 @@ async fn run(
     drop(listener);
     closing.send_replace(true);
     let _ = sim_task.await;
-    while sessions.join_next().await.is_some() {}
+    let report = emu_runtime::drain(&mut sessions, std::time::Duration::from_secs(5)).await;
+    if report.timed_out || report.failed > 0 {
+        tracing::warn!(?report, "Session shutdown incomplete");
+    }
     let _ = report_task.await;
     if let Some(path) = fallback_path {
         fallbacks::save(path, fallback_usage).await;

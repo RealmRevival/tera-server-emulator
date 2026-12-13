@@ -1261,6 +1261,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "emu-runtime"
+version = "0.1.0"
+source = "git+https://github.com/saitatter/emu-runtime.git?rev=19944d6760fcd320c8b451bf57e322462b5ec409#19944d6760fcd320c8b451bf57e322462b5ec409"
+dependencies = [
+ "tokio",
+]
+
+[[package]]
 name = "encoding_rs"
 version = "0.8.44"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4860,6 +4868,7 @@ name = "tera-server"
 version = "0.2.0-alpha"
 dependencies = [
  "axum",
+ "emu-runtime",
  "getrandom 0.3.4",
  "parking_lot",
  "rusqlite",

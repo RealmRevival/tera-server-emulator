@@ -1,6 +1,6 @@
 # Session Handoff
 
-Maintenance. Edit assets/launcher/options.json for TERA server switches. Text placeholders are examples and are omitted from the environment until configured.
+Maintenance. The pinned emu-runtime crate handles listener rollback and a five-second session grace period.
 
 For v0.2.0-alpha, check upgrades with the default catalog and a custom format 32 catalog. The release notes read the required format from the catalog source.
 

@@ -1,6 +1,7 @@
 # Research & Implementation Status
 
 ## Source organization and table checks
+- The pinned emu-runtime crate handles listener rollback and a five-second session grace period.
 - Launcher tests inspect the server command for explicit options, unset placeholders and both network ports. The option catalog remains embedded.
 - The new server module layout passes workspace tests, Clippy and the generated protocol report check.
 - Headless clients reconnect to the same store across runtime restarts. Fixed-count fixtures now exercise the production bootstrap and preserve the 80 ms scenario clock.

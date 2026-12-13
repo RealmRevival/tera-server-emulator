@@ -6,6 +6,7 @@ license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+emu-runtime = { git = "https://github.com/saitatter/emu-runtime.git", rev = "19944d6760fcd320c8b451bf57e322462b5ec409" }
 axum = "0.8"
 parking_lot = "0.12"
 tracing = "0.1"
