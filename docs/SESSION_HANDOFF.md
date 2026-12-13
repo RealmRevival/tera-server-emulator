@@ -1,6 +1,6 @@
 # Session Handoff
 
-Maintenance. Catalog reference checks share one index and sort results in catalog/references.rs. Add domain checks in its submodules.
+Maintenance. Quest event savepoints live in quest_progress/event.rs. Keep reward, item and travel updates in the same transaction.
 
 For v0.2.0-alpha, check upgrades with the default catalog and a custom format 32 catalog. The release notes read the required format from the catalog source.
 

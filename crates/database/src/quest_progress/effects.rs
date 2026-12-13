@@ -1,0 +1,69 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
+use super::*;
+
+pub(super) fn apply_quest_items(
+    tx: &impl WriteScope,
+    owner: i32,
+    changes: &[QuestItemChange],
+) -> Result<bool> {
+    for change in changes {
+        let applied = if change.restore_missing {
+            restore_missing(tx, owner, change.item, change.amount)?
+        } else {
+            apply_delta(tx, owner, change.item, change.amount)?
+        };
+        if !applied {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+pub(crate) fn apply_effects(
+    tx: &impl WriteScope,
+    owner: i32,
+    effects: &QuestEffects,
+) -> Result<bool> {
+    if !apply_quest_items(tx, owner, &effects.items)? {
+        return Ok(false);
+    }
+    if let Some(progression) = &effects.progression
+        && (!(1..=70).contains(&progression.level)
+            || progression.exp < 0
+            || progression.hp < 0
+            || progression.mp < 0
+            || progression.money < 0
+            || tx.execute(
+                "UPDATE characters SET level=?2,exp=?3,hp=?4,mp=?5,money=?6 WHERE id=?1",
+                params![
+                    owner,
+                    progression.level,
+                    progression.exp,
+                    progression.hp,
+                    progression.mp,
+                    progression.money
+                ],
+            )? != 1)
+    {
+        return Ok(false);
+    }
+    if let Some(travel) = &effects.travel
+        && (travel.zone <= 0
+            || !travel.xyz.iter().all(|value| value.abs() <= 1_000_000.0)
+            || tx.execute(
+                "UPDATE characters SET zone_id=?2,x=?3,y=?4,z=?5,heading=?6 WHERE id=?1",
+                params![
+                    owner,
+                    travel.zone,
+                    travel.xyz[0],
+                    travel.xyz[1],
+                    travel.xyz[2],
+                    travel.heading
+                ],
+            )? != 1)
+    {
+        return Ok(false);
+    }
+    Ok(true)
+}
