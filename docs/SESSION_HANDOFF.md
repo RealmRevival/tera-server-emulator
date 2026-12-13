@@ -1,6 +1,6 @@
 # Session Handoff
 
-Maintenance. Run the world_tables tests after changing layout or regeneration. Unknown TSV files stop a write and failed replacements roll back.
+Maintenance. NPC launches, hits and event tasks have dedicated modules. Filter server tests by function name or the quest_world and skills groups.
 
 For v0.2.0-alpha, check upgrades with the default catalog and a custom format 32 catalog. The release notes read the required format from the catalog source.
 

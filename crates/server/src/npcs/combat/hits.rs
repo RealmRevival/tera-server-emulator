@@ -1,0 +1,282 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
+use super::*;
+
+pub(super) fn resolve_attack_hit(
+    npc: &SpawnedNpc,
+    attack: &ActiveNpcAttack,
+    impact: &NpcImpact,
+    online: &mut Online,
+    next_hit_id: &mut u32,
+    timing: Option<&crate::timing::Trace>,
+) -> bool {
+    let space = npc.space;
+    let npc_gid = npc.game_id;
+    let npc_xyz = attack.position_at(impact.at);
+    let npc_hz_u16 = npc.template.key.hunting_zone_id;
+    let npc_template_id = npc.template.key.template_id;
+    let dispatch = timing.map(|_| Instant::now());
+    if let Some(target) = online.players.get_mut(&attack.target_id)
+        && space.contains_player(target.id, target.zone)
+        && target.hp > 0
+        && target.visible_npcs.contains(&npc_gid)
+        && !target
+            .skill_hit_invincibility
+            .as_ref()
+            .is_some_and(|window| window.blocks(impact.at, &attack.categories))
+        && attack.reaches(impact, [target.x, target.y, target.z])
+    {
+        let target_gid = target.game_id();
+        let target_xyz = [target.x, target.y, target.z];
+        let blocked = target.block.stance.filter(|stance| {
+            stance.covers(target_xyz, target.heading, npc_xyz)
+                && !attack.ignores_block(impact, target_xyz)
+        });
+        let block_cap = target.incoming_stats.block_damage_reduction;
+        let defend_frame = blocked.and_then(|stance| {
+            target.block.succeeded_at = Some(impact.at);
+            S_DEFEND_SUCCESS {
+                GameId: target_gid,
+                SkillId: stance.skill_id,
+                ..Default::default()
+            }
+            .encode()
+            .ok()
+        });
+        if blocked.is_some() && block_cap <= 0 {
+            if let Some(frame) = defend_frame {
+                npc.broadcast(online, &frame);
+            }
+            // Without an authored block cap, a held block absorbs the entire hit.
+            return false;
+        }
+        *next_hit_id = next_hit_id.wrapping_add(1).max(1);
+        let hit_id = *next_hit_id;
+        let before_hp = target.hp;
+        let sheet = target.incoming_stats.sheet();
+        let damage = if impact.power > 0.0 {
+            let defender = crate::damage::Defender::player(
+                target.class,
+                target.level,
+                target.incoming_stats.gear_defense,
+                target.incoming_stats.endurance_bonus(),
+            )
+            .with_stats(&sheet);
+            let hit = crate::damage::Hit {
+                power: impact.power,
+                physical_factor: 1.0,
+                magical_factor: 1.0,
+                damage_type: tera_datacenter::DamageType::None,
+                ignore_defence_rate: 0.0,
+                critical_rate: 1.0,
+                direction: crate::damage::Direction::from_positions(
+                    target_xyz,
+                    target.heading,
+                    npc_xyz,
+                ),
+            };
+            let seed = (u64::from(hit_id) << 32) ^ npc_gid ^ attack.skill_id;
+            let amount = crate::damage::resolve(
+                &attack.attacker,
+                &defender,
+                &hit,
+                &mut crate::damage::SplitMix(seed),
+            )
+            .amount;
+            let guards = crate::passive_conditions::incoming(
+                &target.incoming_stats.guards,
+                &crate::passive_conditions::Defence {
+                    direction: crate::damage::Direction::from_positions(
+                        target_xyz,
+                        target.heading,
+                        npc_xyz,
+                    ),
+                    attacker_size: Some(npc.template.size),
+                    own_hp: target.hp as f64 / target.max_hp.max(1) as f64,
+                    attacker_enraged: npc.is_enraged(impact.at),
+                    attacker_has_aggro_on_self: npc.aggro_target == Some(target.id),
+                    self_in_reaction: target.reaction.is_some(),
+                },
+            );
+            let amount = (amount as f64 * guards).round() as i64;
+            crate::stats::taken(&sheet, amount.max(i64::from(amount > 0)))
+        } else {
+            target.incoming_stats.damage(target.level, impact.damage)
+        };
+        let damage = if blocked.is_some() {
+            let bleed = damage.saturating_sub(block_cap);
+            if bleed <= 0 {
+                if let Some(frame) = defend_frame {
+                    npc.broadcast(online, &frame);
+                }
+                return false;
+            }
+            bleed
+        } else {
+            damage
+        };
+        let absorbed = target.absorb(damage);
+        if absorbed > 0
+            && let Ok(frame) = (S_ABNORMALITY_DAMAGE_ABSORB {
+                Target: target.game_id(),
+                Damage: u32::try_from(absorbed).unwrap_or(u32::MAX),
+            })
+            .encode()
+        {
+            let _ = target.mailbox.try_send(frame);
+        }
+        let damage = target.damage_guard.limit(damage - absorbed, target.hp);
+        target.hp = (target.hp - damage).max(0);
+        if let Some((trace, dispatch)) = timing.zip(dispatch) {
+            trace.record(crate::timing::Sample {
+                event: "npc_hit",
+                space: Some(space),
+                due: impact.at,
+                dispatch,
+                applied: Instant::now(),
+            });
+        }
+        let new_hp = target.hp;
+        let max_hp = target.max_hp;
+        let applied = before_hp - new_hp;
+        let died = new_hp == 0 && before_hp > 0;
+        let target_mailbox = target.mailbox.clone();
+        let reaction = attack
+            .reaction_skill_id
+            .filter(|_| applied > 0 && !died)
+            .and_then(|skill| {
+                crate::online::Reaction::new(hit_id, npc_xyz, target_xyz)
+                    .map(|state| (skill, state))
+            });
+        if applied > 0 {
+            target.reaction = reaction.map(|(_, state)| state);
+        }
+        let reaction_heading = target.heading;
+
+        if let Some(frame) = defend_frame {
+            npc.broadcast(online, &frame);
+        }
+        // A fully absorbed hit still lands: the client shows the hit and the absorb text.
+        if applied > 0 || absorbed > 0 {
+            tracing::debug!(
+                target: "combat",
+                "NPC {}:{} (gid={:#x}) hit player {} for {} at npc=({:.0},{:.0},{:.0}) player=({:.0},{:.0},{:.0})",
+                npc_hz_u16,
+                npc_template_id,
+                npc_gid,
+                attack.target_id,
+                applied,
+                npc_xyz[0],
+                npc_xyz[1],
+                npc_xyz[2],
+                target_xyz[0],
+                target_xyz[1],
+                target_xyz[2]
+            );
+            if let Ok(result) = (S_EACH_SKILL_RESULT {
+                Source: npc_gid,
+                Target: target_gid,
+                TemplateId: npc_template_id,
+                SkillId: attack.skill_id,
+                OriginSkill: attack.skill_id,
+                Id: hit_id,
+                Value: applied,
+                ReactionEnable: reaction.is_some(),
+                ReactionPush: reaction.is_some(),
+                ReactionId: reaction.map_or(0, |_| hit_id),
+                ReactionSkillId: reaction.map_or(0, |(skill, _)| {
+                    (1u64 << 32) | (2u64 << 28) | u64::from(skill)
+                }),
+                ReactionHeading: if reaction.is_some() {
+                    reaction_heading
+                } else {
+                    0
+                },
+                ReactionX: reaction.map_or(0.0, |_| target_xyz[0]),
+                ReactionY: reaction.map_or(0.0, |_| target_xyz[1]),
+                ReactionZ: reaction.map_or(0.0, |_| target_xyz[2]),
+                Type: 1,
+                DamageType: 1,
+                ..Default::default()
+            })
+            .encode()
+            {
+                npc.broadcast(online, &result);
+            }
+            if let Ok(hp_pkt) = (S_CREATURE_CHANGE_HP {
+                CurHp: new_hp,
+                MaxHp: max_hp,
+                Diff: -applied,
+                Type: 0,
+                Target: target_gid,
+                Source: npc_gid,
+                ..Default::default()
+            })
+            .encode()
+            {
+                npc.broadcast(online, &hp_pkt);
+            }
+        }
+        if died {
+            if let Ok(life) = (S_CREATURE_LIFE {
+                GameId: target_gid,
+                X: target_xyz[0],
+                Y: target_xyz[1],
+                Z: target_xyz[2],
+                Alive: false,
+                ..Default::default()
+            })
+            .encode()
+            {
+                broadcast_space(online, space, &life);
+            }
+            if let Ok(revive_ui) = S_SHOW_REVIVE_UI::default().encode() {
+                let _ = target_mailbox.try_send(revive_ui);
+            }
+            if let Ok(clear_aggro) = (S_NPC_TARGET_USER {
+                Target: npc_gid,
+                Status: 0,
+            })
+            .encode()
+            {
+                let _ = target_mailbox.try_send(clear_aggro);
+            }
+        }
+        return died;
+    }
+    false
+}
+
+/// The NPC-on-NPC hit of an impact whose area reaches the targeted NPC.
+pub(super) fn npc_hit(
+    npc: &SpawnedNpc,
+    attack: &ActiveNpcAttack,
+    impact: &NpcImpact,
+    index: &crate::npcs::fights::NpcIndex,
+) -> Option<crate::npcs::fights::PendingNpcHit> {
+    let target = attack.target_npc?;
+    let at = index
+        .get(&target)
+        .filter(|other| other.space == npc.space)?;
+    npc_hit_at(npc, attack, impact, target, at.xyz)
+}
+
+pub(super) fn npc_hit_at(
+    npc: &SpawnedNpc,
+    attack: &ActiveNpcAttack,
+    impact: &NpcImpact,
+    target: u64,
+    xyz: [f32; 3],
+) -> Option<crate::npcs::fights::PendingNpcHit> {
+    attack
+        .reaches(impact, xyz)
+        .then(|| crate::npcs::fights::PendingNpcHit {
+            attacker: npc.game_id,
+            target,
+            skill_id: attack.skill_id,
+            damage: impact.damage,
+            power: impact.power,
+            stats: attack.attacker,
+            from: attack.position_at(impact.at),
+        })
+}

@@ -1,0 +1,101 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
+use super::*;
+
+impl NpcRegistry {
+    /// Kills an NPC without an attacker (an event `killNpc`). The player it fought, or else a
+    /// player who sees it, receives the kill credit.
+    pub(in crate::npcs) fn kill_npc(&mut self, online: &Online, npc_id: u64, now: Instant) {
+        let Some(npc) = self.npcs.get_mut(&npc_id).filter(|npc| npc.alive) else {
+            return;
+        };
+        let fought = npc.aggro_target;
+        let cancelled = npc.die(now);
+        let credited = fought
+            .and_then(|id| online.players.get(&id))
+            .filter(|player| npc.space.contains_player(player.id, player.zone))
+            .or_else(|| {
+                online.players.values().find(|player| {
+                    npc.space.contains_player(player.id, player.zone)
+                        && player.visible_npcs.contains(&npc_id)
+                })
+            });
+        if let Some(player) = credited {
+            let _ = player.work_mailbox.try_send(WorkEvent::NpcKilled {
+                npc_id,
+                xyz: npc.xyz,
+                template: Box::new(npc.template.clone()),
+            });
+        }
+        if let Some(attack) = cancelled
+            && let Ok(frame) = (S_ACTION_END {
+                GameId: npc_id,
+                X: npc.xyz[0],
+                Y: npc.xyz[1],
+                Z: npc.xyz[2],
+                Heading: attack.heading,
+                TemplateId: npc.template.key.template_id,
+                SkillId: attack.skill_id,
+                Type: 23,
+                ActionId: attack.action_id,
+            })
+            .encode()
+        {
+            npc.broadcast(online, &frame);
+        }
+        npc.set_state(online, NpcStatus::Dead, 0);
+        if let Ok(frame) = (S_DESPAWN_NPC {
+            GameId: npc_id,
+            X: npc.xyz[0],
+            Y: npc.xyz[1],
+            Z: npc.xyz[2],
+            Type: 5,
+            ..Default::default()
+        })
+        .encode()
+        {
+            npc.broadcast(online, &frame);
+        }
+        let (space, key, territory) = (npc.space, npc.template.key, npc.event_territory);
+        self.check_hp_triggers(npc_id);
+        self.on_npc_death(space, key, territory);
+        self.forget_if_scripted(npc_id);
+    }
+
+    /// Removes a dead NPC that never respawns (work-object and event spawns).
+    pub(in crate::npcs) fn forget_if_scripted(&mut self, npc_id: u64) {
+        if self.npcs.get(&npc_id).is_some_and(|npc| {
+            !npc.alive && (npc.work_origin.is_some() || npc.event_territory.is_some())
+        }) {
+            self.npcs.remove(&npc_id);
+        }
+    }
+}
+
+impl SpawnedNpc {
+    /// Marks the NPC dead and schedules its respawn; returns the attack its death cancels.
+    pub(in crate::npcs) fn die(&mut self, now: Instant) -> Option<CancelledNpcAttack> {
+        self.hp = 0;
+        self.alive = false;
+        self.aggro_target = None;
+        self.npc_target = None;
+        self.air_reaction_until = None;
+        self.next_attack_at = None;
+        self.combat_ai.reset();
+        self.abnormalities.clear();
+        self.abnormality_ticks.clear();
+        self.abnormality_overrides.clear();
+        self.weak_points.clear();
+        self.clear_aggro();
+        self.end_anger();
+        if self.encounter.is_none() && self.event_territory.is_none() {
+            let respawn_ms = self.template.behavior.respawn_ms.max(100);
+            self.respawn_at = Some(now + Duration::from_millis(respawn_ms));
+        }
+        self.active_attack.take().map(|attack| CancelledNpcAttack {
+            skill_id: attack.skill_id,
+            action_id: attack.action_id,
+            heading: attack.heading,
+        })
+    }
+}

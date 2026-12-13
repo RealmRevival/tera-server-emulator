@@ -1,0 +1,221 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
+use super::*;
+
+#[tokio::test]
+async fn emun_document_opens_owned_letter_again_without_double_credit() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("test.db");
+    let db = empty_inventory_fixture(&path);
+    db.lock()
+        .accept_quest(
+            1,
+            tera_database::QuestStart {
+                id: 59909,
+                step: 2,
+                target_count: 1,
+            },
+        )
+        .unwrap();
+    rusqlite::Connection::open(&path).unwrap().execute_batch("INSERT INTO inventory_items (db_id,character_id,item_id,container,slot,amount) VALUES (101,1,81257,0,0,1);").unwrap();
+    for (file, data) in [
+        (
+            "item_use.json",
+            r#"[{"TemplateId":81257,"Category":"document","CombatItemType":"DOCUMENT"}]"#,
+        ),
+        (
+            "villager_dialogues.json",
+            r#"[{"HuntingZoneId":0,"TemplateId":81257,"TextId":1}]"#,
+        ),
+        (
+            "quests.json",
+            r#"[{"QuestId":59909,"IsMission":true,"Tasks":[{"Id":2,"NextId":3,"Kind":6,"Objectives":[{"ItemId":81257,"RequiredCount":1}]},{"Id":3,"Kind":1,"Objectives":[{"Targets":[{"HuntingZoneId":599,"TemplateId":101}],"RequiredCount":1}]}]}]"#,
+        ),
+    ] {
+        std::fs::write(temp.path().join(file), data).unwrap();
+    }
+    let catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
+    let (address, server) = host_test_world(db.clone(), Arc::new(catalog), None, 1).await;
+    let mut client = TestClient::connect(address, "first", 1).await;
+    let request = |key| C_USE_ITEM {
+        OwnerId: online::game_id(1),
+        ItemId: 81257,
+        DbId: key,
+        ..Default::default()
+    };
+    client.send(request(999)).await;
+    client
+        .write(frame(opcode::C_REQUEST_GAMESTAT_PING, &[]).unwrap())
+        .await;
+    client.receive_next::<S_RESPONSE_GAMESTAT_PONG>().await;
+    for _ in 0..2 {
+        client.send(request(101)).await;
+        let page = client.receive_next::<S_DIALOG>().await;
+        assert_eq!((page.Key1, page.Key2, page.TextId), (81257, 0, 1));
+        client
+            .send(C_DIALOG {
+                Id: page.Id,
+                Index: 1,
+                ..Default::default()
+            })
+            .await;
+        client.receive_next::<S_DIALOG_CLOSE>().await;
+    }
+    assert!(
+        db.lock()
+            .quest_journal(1)
+            .unwrap()
+            .iter()
+            .any(|r| r.id == 59909 && r.step == 3)
+    );
+    drop(client);
+    server.await.unwrap();
+}
+
+#[tokio::test]
+async fn tutorial_contacts_give_doll_and_sewing_kit_before_sticky_grass() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = empty_inventory_fixture(&dir.path().join("test.db"));
+    db.lock()
+        .accept_quest(
+            1,
+            tera_database::QuestStart {
+                id: 59902,
+                step: 4,
+                target_count: 1,
+            },
+        )
+        .unwrap();
+    std::fs::write(dir.path().join("quests.json"),r#"[{"QuestId":59902,"IsMission":true,"Tasks":[
+        {"Id":4,"NextId":5,"Kind":1,"Objectives":[{"Targets":[{"HuntingZoneId":599,"TemplateId":201}],"RequiredCount":1}],"GrantedItems":[{"ItemId":81255,"Amount":1}]},
+        {"Id":5,"NextId":6,"Kind":1,"Objectives":[{"Targets":[{"HuntingZoneId":599,"TemplateId":119}],"RequiredCount":1}],"GrantedItems":[{"ItemId":81252,"Amount":1}]},
+        {"Id":6,"NextId":7,"Kind":5,"Objectives":[{"CollectionId":402,"RequiredCount":1,"ItemId":81251}],"GrantedItems":[{"ItemId":81251,"Amount":1}],
+         "RestoredItems":[{"ItemId":81252,"Amount":1},{"ItemId":81255,"Amount":1}]},
+        {"Id":7,"Kind":6,"Objectives":[{"ItemId":81252,"RequiredCount":1}]}
+    ]}]"#).unwrap();
+    std::fs::write(
+        dir.path().join("quest_collections.json"),
+        r#"[{"TemplateId":402,"Locations":[{"ZoneId":5,"X":16270,"Y":1253,"Z":-4410}]}]"#,
+    )
+    .unwrap();
+    let rules = dir.path().join("gameplay.json");
+    std::fs::write(&rules,r#"{"QuestActors":[
+        {"Name":"Zo-Zo","Template":{"HuntingZoneId":599,"TemplateId":201},"Position":{"ZoneId":5,"X":16260,"Y":1253,"Z":-4410},"Radius":350},
+        {"Name":"Helper","Template":{"HuntingZoneId":599,"TemplateId":119},"Position":{"ZoneId":5,"X":16280,"Y":1253,"Z":-4410},"Radius":350}
+    ]}"#).unwrap();
+    let mut catalog = RuntimeCatalog::from_cache(dir.path()).unwrap();
+    catalog.load_gameplay_rules(&rules).unwrap();
+    let (address, server) = host_test_world(db.clone(), Arc::new(catalog), None, 1).await;
+    let mut client = TestClient::connect(address, "first", 1).await;
+    let grass = client.receive_next::<S_SPAWN_COLLECTION>().await;
+    let actors = [
+        client.receive_next::<S_SPAWN_NPC>().await,
+        client.receive_next::<S_SPAWN_NPC>().await,
+    ];
+    for (npc, item, slots) in [(201, 81255, 1), (119, 81252, 2)] {
+        let actor = actors.iter().find(|a| a.TemplateId == npc).unwrap();
+        client
+            .send(C_NPC_CONTACT {
+                GameId: actor.GameId,
+            })
+            .await;
+        let popup = client.receive_next::<S_SYSTEM_MESSAGE_LOOT_ITEM>().await;
+        assert_eq!((popup.Item, popup.Amount), (item, 1));
+        let bag = client.receive_next::<S_ITEMLIST>().await;
+        assert_eq!(bag.Items.len(), slots);
+        assert!(
+            bag.Items
+                .iter()
+                .any(|entry| entry.Id == item && entry.Amount == 1)
+        );
+        client.receive_next::<S_DIALOG>().await;
+    }
+    client
+        .send(C_COLLECTION_PICKSTART {
+            GameId: grass.GameId,
+        })
+        .await;
+    let popup = client.receive_next::<S_SYSTEM_MESSAGE_LOOT_ITEM>().await;
+    assert_eq!((popup.Item, popup.Amount), (81251, 1));
+    let info = client.receive::<S_QUEST_INFO>().await;
+    assert_eq!(info.Quests[0].Step, 7);
+    let mut items = db
+        .lock()
+        .items(1, Container::Inventory)
+        .unwrap()
+        .into_iter()
+        .map(|item| (item.template, item.amount))
+        .collect::<Vec<_>>();
+    items.sort_unstable();
+    assert_eq!(items, [(81251, 1), (81252, 1), (81255, 1)]);
+    drop(client);
+    server.await.unwrap();
+}
+
+#[tokio::test]
+async fn intermediate_talk_previews_and_pays_only_its_own_reward_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = empty_inventory_fixture(&dir.path().join("test.db"));
+    let before = db.lock().money(1).unwrap();
+    db.lock()
+        .accept_quest(
+            1,
+            tera_database::QuestStart {
+                id: 4016,
+                step: 1,
+                target_count: 1,
+            },
+        )
+        .unwrap();
+    std::fs::write(dir.path().join("quests.json"), r#"[{"QuestId":4016,"IsMission":true,
+        "Rewards":[{"Exp":198,"Money":19}],"Tasks":[
+        {"Id":1,"NextId":2,"Kind":1,"DialogTextId":1,"RewardGroup":1,"Objectives":[{"Targets":[{"HuntingZoneId":9,"TemplateId":93}],"RequiredCount":1}]},
+        {"Id":2,"Kind":1,"Objectives":[{"Targets":[{"HuntingZoneId":9,"TemplateId":94}],"RequiredCount":1}]}
+    ]}]"#).unwrap();
+    let rules = dir.path().join("gameplay.json");
+    std::fs::write(
+        &rules,
+        r#"{"QuestActors":[{"Name":"Guide","Template":{"HuntingZoneId":9,"TemplateId":93},
+        "Position":{"ZoneId":5,"X":16260,"Y":1253,"Z":-4410},"Radius":350}]}"#,
+    )
+    .unwrap();
+    let mut catalog = RuntimeCatalog::from_cache(dir.path()).unwrap();
+    catalog.load_gameplay_rules(&rules).unwrap();
+    let (address, server) = host_test_world(db.clone(), Arc::new(catalog), None, 1).await;
+    let mut client = TestClient::connect(address, "first", 1).await;
+    let actor = client.receive_next::<S_SPAWN_NPC>().await;
+    client
+        .send(C_NPC_CONTACT {
+            GameId: actor.GameId,
+        })
+        .await;
+    let pick = |dialog: &S_DIALOG| C_DIALOG {
+        Id: dialog.Id,
+        Index: dialog.Buttons[0].Index,
+        ..Default::default()
+    };
+    let menu = client.receive_next::<S_DIALOG>().await;
+    client.send(pick(&menu)).await;
+    let story = client.receive::<S_DIALOG>().await;
+    let reward = &story.QuestRewards[0];
+    assert_eq!((reward.Money, reward.Exp), (19, 198));
+    assert_eq!(db.lock().money(1).unwrap(), before);
+    client.send(pick(&story)).await;
+    let money = client.receive_next::<S_SYSTEM_REWARD_MESSAGE>().await;
+    let xp = client.receive::<S_SYSTEM_REWARD_MESSAGE>().await;
+    assert_eq!((money.Rewards[0].Amount, xp.Rewards[0].Amount), (19, 198));
+    // The bag follows the journal that explains its change.
+    let bag = client.receive_next::<S_ITEMLIST>().await;
+    assert_eq!(bag.Money, before + 19);
+    client.receive_next::<S_DIALOG_CLOSE>().await;
+    client.send(pick(&story)).await;
+    client
+        .send(C_NPC_CONTACT {
+            GameId: actor.GameId,
+        })
+        .await;
+    client.receive::<S_DIALOG>().await;
+    drop(client);
+    server.await.unwrap();
+    assert_eq!(db.lock().money(1).unwrap(), before + 19);
+}

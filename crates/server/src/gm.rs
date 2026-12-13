@@ -6,6 +6,10 @@
 //! command of the historical server's console; `tera_assets::gm::IMPLEMENTED` lists the ones
 //! this server runs, and `run` must handle each of them.
 
+mod args;
+mod quest;
+use args::{Args, int, switch};
+
 use crate::{
     companions, dialog, inventory, npcs::GOLD_ITEM_ID, online::DamageGuard,
     persistence::with_database, quests::journal, services, session::ServerContext,
@@ -43,67 +47,6 @@ impl Outcome {
     }
 }
 
-enum Value {
-    Int(i64),
-    Text(String),
-}
-
-/// Arguments checked against the catalogued parameters. Missing optional values without a
-/// default are `None`.
-struct Args(Vec<Option<Value>>);
-
-impl Args {
-    fn parse(command: &catalog::Command, rest: &str) -> Result<Self, String> {
-        let mut words = rest.split_whitespace().peekable();
-        let mut values = Vec::with_capacity(command.params.len());
-        let last = command.params.len().saturating_sub(1);
-        for (index, param) in command.params.iter().enumerate() {
-            let word = if param.kind == ParamKind::Text && index == last {
-                let text: Vec<&str> = words.by_ref().collect();
-                (!text.is_empty()).then(|| text.join(" "))
-            } else {
-                words.next().map(str::to_owned)
-            };
-            let word = match word {
-                Some(word) => Some(word),
-                None if param.optional => (!param.default.is_empty()).then(|| param.default.into()),
-                None => return Err(format!("Usage: {}", command.usage())),
-            };
-            values.push(match (word, &param.kind) {
-                (None, _) => None,
-                (Some(word), ParamKind::Integer { min, max }) => {
-                    let value: i64 = word
-                        .parse()
-                        .map_err(|_| format!("{} must be a whole number.", param.name))?;
-                    if !(*min..=*max).contains(&value) {
-                        return Err(format!("{} must be between {min} and {max}.", param.name));
-                    }
-                    Some(Value::Int(value))
-                }
-                (Some(word), ParamKind::Text) => Some(Value::Text(word)),
-            });
-        }
-        if words.peek().is_some() {
-            return Err(format!("Usage: {}", command.usage()));
-        }
-        Ok(Self(values))
-    }
-
-    fn int(&self, index: usize) -> Option<i64> {
-        match self.0.get(index)? {
-            Some(Value::Int(value)) => Some(*value),
-            _ => None,
-        }
-    }
-
-    fn text(&self, index: usize) -> &str {
-        match self.0.get(index) {
-            Some(Some(Value::Text(text))) => text,
-            _ => "",
-        }
-    }
-}
-
 /// Runs one command line (with or without its `!`) against `visit`.
 pub(crate) async fn execute(
     ctx: &ServerContext,
@@ -128,22 +71,6 @@ pub(crate) async fn execute(
     };
     run(ctx, visit, command.name, &args, line).await
 }
-
-/// `on`, `off`, or nothing to toggle `current`; the historical console takes `on`/`off` and
-/// `1`/`0`.
-fn switch(args: &Args, current: bool) -> Result<bool, String> {
-    match args.text(0).to_ascii_lowercase().as_str() {
-        "" => Ok(!current),
-        "on" | "1" => Ok(true),
-        "off" | "0" => Ok(false),
-        other => Err(format!("Expected on or off, not `{other}`.")),
-    }
-}
-
-fn int(args: &Args, index: usize) -> i64 {
-    args.int(index).unwrap_or_default()
-}
-
 async fn run(
     ctx: &ServerContext,
     visit: &mut Visit,
@@ -357,158 +284,14 @@ async fn run(
             .await?;
             Ok(Outcome::done(format!("Sent parcel #{id}."), Vec::new()))
         }
-        "start_quest" | "jump_task" => {
-            let quest_id = int(args, 0) as i32;
-            let Some(quest) = ctx.catalog.quest(quest_id) else {
-                return Ok(Outcome::fail(format!("Unknown quest #{quest_id}.")));
-            };
-            let task = match args.int(1) {
-                Some(task) => quest.task(task as i32),
-                None => quest.first_task(),
-            };
-            let Some(task) = task else {
-                return Ok(Outcome::fail(format!(
-                    "Quest #{quest_id} has no such task."
-                )));
-            };
-            set_quest_step(
-                ctx,
-                visit,
-                quest_id,
-                task.id,
-                task.target_count().unwrap_or(1),
-            )
-            .await
-        }
-        "next_task" => {
-            let quest_id = int(args, 0) as i32;
-            let Some(quest) = ctx.catalog.quest(quest_id) else {
-                return Ok(Outcome::fail(format!("Unknown quest #{quest_id}.")));
-            };
-            let row = journal_rows(ctx, owner)
-                .await?
-                .into_iter()
-                .find(|row| row.id == quest_id && !row.completed);
-            let Some(row) = row else {
-                return Ok(Outcome::fail(format!(
-                    "Quest #{quest_id} is not in progress."
-                )));
-            };
-            let next = quest
-                .task(row.step)
-                .and_then(|task| {
-                    task.next_id
-                        .or_else(|| task.branches.first().map(|branch| branch.next_id))
-                })
-                .and_then(|next| quest.task(next));
-            let Some(next) = next else {
-                return Ok(Outcome::fail(format!(
-                    "Task {} is the last task of #{quest_id}; use !complete_quest {quest_id}.",
-                    row.step
-                )));
-            };
-            set_quest_step(
-                ctx,
-                visit,
-                quest_id,
-                next.id,
-                next.target_count().unwrap_or(1),
-            )
-            .await
-        }
-        "clear_quest" if args.int(0).is_none() => {
-            let count = with_database(ctx.db.clone(), move |db| {
-                db.gm_clear_all_quests(owner).map_err(io::Error::other)
-            })
-            .await?;
-            let frames = quest_frames(ctx, visit).await?;
-            Ok(Outcome::done(format!("Forgot {count} quests."), frames))
-        }
-        "clear_quest" => {
-            let quest_id = int(args, 0) as i32;
-            let cleared = with_database(ctx.db.clone(), move |db| {
-                db.gm_clear_quest(owner, quest_id).map_err(io::Error::other)
-            })
-            .await?;
-            if !cleared {
-                return Ok(Outcome::fail(format!(
-                    "Quest #{quest_id} has no saved state."
-                )));
-            }
-            let frames = quest_frames(ctx, visit).await?;
-            Ok(Outcome::done(
-                format!("Quest #{quest_id} forgotten."),
-                frames,
-            ))
-        }
-        "complete_quest" => {
-            let quest_id = int(args, 0) as i32;
-            let Some((mut frames, exp, money)) =
-                dialog::force_complete_quest(ctx.db.clone(), ctx.catalog.clone(), visit, quest_id)
-                    .await?
-            else {
-                return Ok(Outcome::fail(format!(
-                    "Quest #{quest_id} is unknown or its reward does not fit in the inventory."
-                )));
-            };
-            frames.extend(quest_frames(ctx, visit).await?);
-            Ok(Outcome::done(
-                format!("Completed quest #{quest_id}: {exp} XP, {money} copper."),
-                frames,
-            ))
-        }
-        "complete_all_quest" => {
-            let open: Vec<i32> = journal_rows(ctx, owner)
-                .await?
-                .into_iter()
-                .filter(|row| !row.completed)
-                .map(|row| row.id)
-                .collect();
-            let mut frames = Vec::new();
-            let mut completed = 0;
-            for quest_id in &open {
-                if let Some((quest_frames, _, _)) = dialog::force_complete_quest(
-                    ctx.db.clone(),
-                    ctx.catalog.clone(),
-                    visit,
-                    *quest_id,
-                )
-                .await?
-                {
-                    frames.extend(quest_frames);
-                    completed += 1;
-                }
-            }
-            frames.extend(quest_frames(ctx, visit).await?);
-            Ok(Outcome::done(
-                format!("Completed {completed} of {} open quests.", open.len()),
-                frames,
-            ))
-        }
-        "refresh_quest" => {
-            let frames = quest_frames(ctx, visit).await?;
-            Ok(Outcome::done("Quest journal resent.", frames))
-        }
-        "get_quest" => {
-            let quest_id = int(args, 0) as i32;
-            let row = journal_rows(ctx, owner)
-                .await?
-                .into_iter()
-                .find(|row| row.id == quest_id);
-            let title = ctx
-                .catalog
-                .quest(quest_id)
-                .map_or("unknown quest", |quest| quest.title.as_str());
-            let message = match row {
-                None => format!("#{quest_id} {title}: not started."),
-                Some(row) if row.completed => format!("#{quest_id} {title}: completed."),
-                Some(row) => format!(
-                    "#{quest_id} {title}: task {}, progress {}/{}.",
-                    row.step, row.progress, row.target_count
-                ),
-            };
-            Ok(Outcome::done(message, Vec::new()))
-        }
+        "start_quest" | "jump_task" => quest::start_quest(ctx, visit, args).await,
+        "next_task" => quest::next_task(ctx, visit, args).await,
+        "clear_quest" if args.int(0).is_none() => quest::clear_journal(ctx, visit).await,
+        "clear_quest" => quest::clear_quest(ctx, visit, args).await,
+        "complete_quest" => quest::complete_quest(ctx, visit, args).await,
+        "complete_all_quest" => quest::complete_all_quest(ctx, visit).await,
+        "refresh_quest" => quest::refresh_quest(ctx, visit).await,
+        "get_quest" => quest::get_quest(ctx, visit, args).await,
         "learn_skill" | "forget_skill" | "clear_all_skill" => {
             let skill = int(args, 0) as u64;
             let changed = with_database(ctx.db.clone(), {
@@ -713,45 +496,6 @@ async fn save_vitals(ctx: &ServerContext, owner: i32, hp: i64, mp: i32) -> io::R
         db.save_vitals(owner, hp, mp).map_err(io::Error::other)
     })
     .await
-}
-
-async fn journal_rows(
-    ctx: &ServerContext,
-    owner: i32,
-) -> io::Result<Vec<tera_database::SavedQuest>> {
-    crate::quests::load_journal(ctx.db.clone(), owner).await
-}
-
-/// Journal, skill list and quest markers after a quest state change.
-async fn quest_frames(ctx: &ServerContext, visit: &mut Visit) -> io::Result<Vec<Vec<u8>>> {
-    let mut frames = journal::initial(ctx.db.clone(), ctx.catalog.clone(), visit).await?;
-    frames.extend(dialog::refresh_markers(ctx.db.clone(), ctx.catalog.clone(), visit).await?);
-    Ok(frames)
-}
-
-async fn set_quest_step(
-    ctx: &ServerContext,
-    visit: &mut Visit,
-    quest_id: i32,
-    step: i32,
-    target_count: i32,
-) -> io::Result<Outcome> {
-    let owner = visit.character().Id;
-    let saved = with_database(ctx.db.clone(), move |db| {
-        db.gm_set_quest_step(owner, quest_id, step, target_count)
-            .map_err(io::Error::other)
-    })
-    .await?;
-    if !saved {
-        return Ok(Outcome::fail(format!(
-            "Quest #{quest_id} could not be saved."
-        )));
-    }
-    let frames = quest_frames(ctx, visit).await?;
-    Ok(Outcome::done(
-        format!("Quest #{quest_id} is at task {step}."),
-        frames,
-    ))
 }
 
 /// Sets the level with full HP and MP and no experience in the new level.

@@ -104,7 +104,7 @@ Everything below passes headless or encrypted loopback tests but has not been co
 - [ ] The remaining GM commands by category (47 of 513 in scope), starting with NPC spawning, items and inventory, and the tutorial quest skip (`C_JUMP_QUEST`).
 - [ ] Persistent equipment progression, storage, trade, broker and guild flows.
 - [ ] Party dungeons with eligibility, completion and reset rules.
-- [ ] The remaining curated gameplay tables the client DataCenter strips (`assets/game`).
+- [ ] Restore the remaining gameplay tables stripped from the client DataCenter and register their paths in `crates/assets/src/tables.rs`.
 
 ## Engineering
 

@@ -1,0 +1,266 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
+use super::*;
+
+impl SpawnedNpc {
+    pub(in crate::npcs) fn start_attack(
+        &mut self,
+        online: &Online,
+        now: Instant,
+        target: (i32, Option<u64>, [f32; 3]),
+        ranges: (f32, f32),
+        scheduler: (&mut u32, &mut Option<BinaryHeap<Reverse<ImpactDeadline>>>),
+        fallback_usage: &Usage,
+    ) -> bool {
+        if self.effects.silenced || self.ai_off {
+            return false;
+        }
+        let (target_id, target_npc, target_xyz) = target;
+        let (dist, attack_range) = ranges;
+        let (next_action_id, impact_deadlines) = scheduler;
+        // A linked work follows the previous one at once, like the historical next attack, and
+        // a short-term trigger interrupts the pause between attacks.
+        let target = crate::npcs::combat_ai::TargetView::new(
+            self.xyz,
+            target_xyz,
+            dist,
+            online.players.get(&target_id).map(|p| p.class),
+        )
+        .of(target_id);
+        let candidates = self.hate_list_views(online);
+        if self.next_attack_at.is_some_and(|at| now < at)
+            && !self.combat_ai.has_queued()
+            && !self.fire_trigger(target, &candidates, now)
+        {
+            return true;
+        }
+        let chosen = self.choose_work_for(target, &candidates, now);
+        // A target selector aims this work at another player of the hate list.
+        let (target_id, target_npc, target_xyz, dist) = match self.combat_ai.aimed.take() {
+            Some(aimed) => (aimed.char_id, None, aimed.xyz, aimed.distance),
+            None => (target_id, target_npc, target_xyz, dist),
+        };
+        let (authored, chosen_skill) = match chosen {
+            Chosen::Act(NpcAiAction::Flee(distance)) => {
+                self.combat_ai.flee_remaining = distance;
+                return true;
+            }
+            Chosen::Act(NpcAiAction::Social(social_id)) => {
+                if let Ok(frame) = (S_SOCIAL {
+                    Target: self.game_id,
+                    Animation: social_id,
+                    ..Default::default()
+                })
+                .encode()
+                {
+                    self.broadcast(online, &frame);
+                }
+                return true;
+            }
+            Chosen::Act(NpcAiAction::Move(_) | NpcAiAction::Event(_)) => return true,
+            Chosen::Act(NpcAiAction::Skill(id)) => (
+                true,
+                self.attack_skills.iter().find(|skill| skill.skill_id == id),
+            ),
+            Chosen::Wait => return false,
+            Chosen::Rules => (false, self.select_attack(dist, attack_range)),
+        };
+        let reaction_skill_id = chosen_skill
+            .and_then(|s| s.reaction_skill_id)
+            .filter(|id| (1..1 << 28).contains(id));
+        let raw_skill_id = chosen_skill.map_or(1101u32, |s| s.skill_id);
+        let record_fallback = |reason| {
+            fallback_usage.record(Fallback::NpcAttack {
+                hunting_zone_id: self.template.key.hunting_zone_id,
+                template_id: self.template.key.template_id,
+                skill_id: raw_skill_id,
+                reason,
+            })
+        };
+        match chosen_skill {
+            None => record_fallback(NpcReason::MissingAttackDefinition),
+            Some(skill) => {
+                if skill.hit_delay_ms == 0 || skill.fallbacks.hit_delay {
+                    record_fallback(NpcReason::MissingHitDelay);
+                }
+                if skill.attack_range <= 0.0 || skill.fallbacks.range {
+                    record_fallback(NpcReason::MissingAttackRange);
+                }
+            }
+        }
+        let duration_ms = chosen_skill
+            .map_or(1_400, |s| s.duration_ms)
+            .clamp(600, 10_000);
+        let hit_delay_ms = chosen_skill
+            .map_or(500, |s| {
+                if s.hit_delay_ms > 0 {
+                    s.hit_delay_ms
+                } else {
+                    400
+                }
+            })
+            .clamp(150, duration_ms.saturating_sub(100).max(150));
+        let skill_range = chosen_skill.map_or(attack_range, |s| s.attack_range.max(attack_range));
+        let hit_range = (skill_range + 90.0).max(180.0);
+        let mult = chosen_skill.map_or(1.0, |s| s.damage_multiplier.clamp(0.25, 4.0));
+        let base_damage = if self.template.behavior.attack_damage > 0 {
+            self.template.behavior.attack_damage
+        } else {
+            record_fallback(NpcReason::EstimatedDamage);
+            (i64::from(self.template.level) * 18 + 25).max(15)
+        };
+        let damage = ((base_damage as f32) * mult).round().max(10.0) as i64;
+        let attacker = crate::damage::Attacker::npc(
+            self.template.key.hunting_zone_id,
+            self.template.key.template_id,
+            self.template.level,
+            self.template.attack,
+        );
+        let npc_gid = self.game_id;
+        let npc_xyz = self.xyz;
+        let npc_heading = self.heading;
+        let npc_template_id = self.template.key.template_id;
+        let npc_hz = u64::from(self.template.key.hunting_zone_id);
+        let skill_id = (1u64 << 32)
+            | (1u64 << 28)
+            | ((npc_hz & 0xFFF) << 16)
+            | (u64::from(raw_skill_id) & 0xFFFF);
+        let target_gid = target_npc.unwrap_or_else(|| game_id(target_id));
+        // Every authored stage is played in order; later stages start when the previous
+        // stage's duration has elapsed (a jump's landing is its own stage).
+        // Forward root motion is shortened so the NPC lands at its target instead of
+        // overshooting it; the client follows the distance in each animation sequence.
+        let authored_travel = chosen_skill.map_or(0.0, |s| s.root_motion_distance);
+        let scale = if authored_travel > 1.0 {
+            ((dist - ROOT_MOTION_STOP_SHORT).max(0.0) / authored_travel).min(1.0)
+        } else {
+            1.0
+        } * self.effects.skill_move_rate;
+        let mut stages: Vec<(Duration, Vec<ActionStageAnimSeq>)> = Vec::new();
+        let mut motion = vec![(now, 0.0_f32)];
+        let mut stage_offset = Duration::ZERO;
+        let mut travel = 0.0_f32;
+        if let Some(skill) = chosen_skill {
+            for (index, seqs) in skill.stage_anim_seqs.iter().enumerate() {
+                let scaled: Vec<tera_datacenter::SkillAnimSeq> = seqs
+                    .iter()
+                    .map(|seq| tera_datacenter::SkillAnimSeq {
+                        distance: seq.distance * scale,
+                        ..*seq
+                    })
+                    .collect();
+                stages.push((stage_offset, wire_anim_seq(&scaled)));
+                let stage_ms = skill.stage_durations_ms.get(index).copied().unwrap_or(0);
+                stage_offset += Duration::from_millis(stage_ms.clamp(0, 10_000) as u64);
+                travel += scaled
+                    .iter()
+                    .map(|seq| seq.distance * seq.xy_rate)
+                    .sum::<f32>();
+                motion.push((now + stage_offset, travel));
+            }
+        }
+        if stages.is_empty() {
+            stages.push((Duration::ZERO, Vec::new()));
+        }
+        let duration_ms = duration_ms.max(stage_offset.as_millis() as u64);
+        let rad = f32::from(self.heading) * (PI / 32_768.0);
+        let end_xyz = [
+            self.xyz[0] + rad.cos() * travel,
+            self.xyz[1] + rad.sin() * travel,
+            self.xyz[2],
+        ];
+        let mut impacts: Vec<_> = chosen_skill
+            .into_iter()
+            .flat_map(|skill| &skill.impacts)
+            .map(|impact| NpcImpact {
+                at: now + Duration::from_millis(impact.delay_ms.max(0) as u64),
+                damage: (damage as f32 * impact.damage_multiplier.clamp(0.25, 4.0)).round() as i64,
+                power: impact.power,
+                areas: impact.areas.clone(),
+            })
+            .collect();
+        let authored_non_damage = authored
+            && chosen_skill.is_some_and(|skill| skill.total_atk <= 0.0)
+            && impacts.is_empty();
+        if impacts.is_empty() && !authored_non_damage {
+            impacts.push(NpcImpact {
+                at: now + Duration::from_millis(hit_delay_ms),
+                damage,
+                power: 0.0,
+                areas: Vec::new(),
+            });
+        }
+        impacts.sort_by_key(|impact| impact.at);
+        let hit_at = impacts.first().map(|impact| impact.at);
+        let ends_at = (now + Duration::from_millis(duration_ms))
+            .max(impacts.last().map_or(now, |impact| impact.at));
+        let cooldown =
+            Duration::from_millis(self.template.behavior.attack_cooldown_ms).max(ends_at - now);
+        impacts.reverse();
+        let categories = chosen_skill.map_or_else(Vec::new, |skill| skill.categories.clone());
+        let ignore_defence = chosen_skill.is_some_and(|skill| skill.ignore_defence);
+        self.next_attack_at = Some(now + cooldown);
+        self.attacks_started = self.attacks_started.wrapping_add(1);
+        *next_action_id = next_action_id.wrapping_add(1).max(1);
+        let action_id = *next_action_id;
+        {
+            self.active_attack = Some(ActiveNpcAttack {
+                reaction_skill_id,
+                target_id,
+                skill_id,
+                categories,
+                ignore_defence,
+                action_id,
+                hit_range,
+                attacker,
+                impacts,
+                ends_at,
+                end_xyz,
+                start_xyz: npc_xyz,
+                heading: npc_heading,
+                motion,
+                later_stages: stages
+                    .drain(1..)
+                    .enumerate()
+                    .map(|(index, (offset, seqs))| (index as u32 + 1, now + offset, seqs))
+                    .rev()
+                    .collect(),
+                target_xyz,
+                target_npc,
+            });
+            if let (Some(queue), Some(hit_at)) = (impact_deadlines, hit_at) {
+                queue.push(Reverse(ImpactDeadline {
+                    at: hit_at,
+                    npc_id: self.game_id,
+                    action_id,
+                }));
+            }
+        }
+
+        let first_seq = stages.pop().map(|(_, seqs)| seqs).unwrap_or_default();
+        if let Ok(stage) = (S_ACTION_STAGE {
+            AnimSeq: first_seq,
+            GameId: npc_gid,
+            X: npc_xyz[0],
+            Y: npc_xyz[1],
+            Z: npc_xyz[2],
+            Heading: npc_heading,
+            TemplateId: npc_template_id,
+            SkillId: skill_id,
+            Speed: 1.0,
+            ProjectileSpeed: 1.0,
+            ActionId: action_id,
+            EffectScale: 1.0,
+            DestX: target_xyz[0],
+            DestY: target_xyz[1],
+            DestZ: target_xyz[2],
+            Target: target_gid,
+            ..Default::default()
+        })
+        .encode()
+        {
+            self.broadcast(online, &stage);
+        }
+        true
+    }
+}
