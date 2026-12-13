@@ -126,9 +126,10 @@ pub(super) fn prepare_cast(
         };
         if base_cooldown_ms > 0 {
             let cooldown_ms = (f64::from(base_cooldown_ms)
-                * visit.crest_skill_modifiers(&info.categories).0)
-                .round_ties_even()
-                .max(1.0) as i32;
+                * visit.crest_skill_modifiers(&info.categories).0
+                * visit.abnormality_cooldown_scale(&info.categories))
+            .round_ties_even()
+            .max(1.0) as i32;
             let queue = visit
                 .combat
                 .skill_cooldowns

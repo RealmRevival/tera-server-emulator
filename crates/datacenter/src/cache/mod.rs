@@ -398,6 +398,8 @@ struct AbnormalityEntry {
     ends_with: Vec<u32>,
     #[serde(default)]
     hp_on_end: Option<HpChange>,
+    #[serde(default)]
+    cooldown_scale: Option<f32>,
 }
 
 /// An HP change an abnormality makes when it finishes (`AbnormalityEffect` type 221): method

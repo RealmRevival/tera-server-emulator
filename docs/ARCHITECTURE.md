@@ -133,7 +133,7 @@ The export also includes villager dialogue keys and service classifications, ach
 
 ### Catalog validation
 
-`validate --catalog` checks the catalog and extraction format versions, requires all 28 data files, and checks their counts, selected record keys and relationships. The server requires catalog format 29. It retains branch choices and validates reachable endings on load and after world stage updates. Manifests include sizes and SHA-256 digests for every data file and a SHA-256 digest for the unpacked source image.
+`validate --catalog` checks the catalog and extraction format versions, requires all 28 data files, and checks their counts, selected record keys and relationships. The server requires catalog format 30. It retains branch choices and validates reachable endings on load and after world stage updates. Manifests include sizes and SHA-256 digests for every data file and a SHA-256 digest for the unpacked source image.
 
 `audit --input --catalog` additionally checks the full extraction against the manifest and reports unresolved references by source table, record and field. The checked relationships cover NPC placements, quest prerequisites and objectives, work-object destinations, skill redirects and grants, item references, villager records, achievements, recipes and crest passivities. Unresolved references remain visible for investigation, including references to targets outside the current projection. File corruption, missing files, incompatible formats and structural inconsistencies fail validation. Audits write JSON to standard output or to a new file selected by `--output`.
 

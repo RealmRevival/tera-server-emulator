@@ -261,6 +261,16 @@ impl Visit {
         }
     }
 
+    /// Cooldown multiplier of the running abnormalities for a skill with `categories`.
+    pub(crate) fn abnormality_cooldown_scale(&self, categories: &[i32]) -> f64 {
+        let now = tokio::time::Instant::now();
+        self.abnormalities
+            .iter()
+            .filter(|(_, deadline)| **deadline > now)
+            .map(|(&id, _)| self.catalog.abnormality_cooldown_scale(id, categories))
+            .product()
+    }
+
     pub(crate) fn crest_skill_modifiers(&self, categories: &[i32]) -> (f64, i32) {
         self.catalog.crest_skill_modifiers(
             &self.stat_inputs.crests,

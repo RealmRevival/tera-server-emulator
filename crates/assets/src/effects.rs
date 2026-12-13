@@ -49,6 +49,7 @@ pub enum AbnormalityEffectType {
     HealReceived = 105,
     /// Multiplies the damage the holder deals (`method` 3), e.g. potions of power and glyphs.
     DamageDealtMultiplier = 162,
+    /// Multiplies the cooldown of the skills in the abnormality's `bySkillCategory`.
     SkillCooldown = 208,
     /// Binds, airborne holds and similar loss of control.
     Restraint = 210,
@@ -220,6 +221,7 @@ impl AbnormalityEffectType {
                 | Self::EndAbnormality
                 | Self::HpChange
                 | Self::Marker
+                | Self::SkillCooldown
                 | Self::MoveSpeed
                 | Self::CombatMoveSpeed
                 | Self::MoveSpeedPercent

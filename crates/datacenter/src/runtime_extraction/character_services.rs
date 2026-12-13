@@ -427,6 +427,9 @@ struct Abnormality {
     /// HP change when the abnormality finishes (type 221).
     #[serde(skip_serializing_if = "Option::is_none")]
     hp_on_end: Option<crate::HpChange>,
+    /// Cooldown multiplier of the skills in `by_skill_category` (type 208, methods 0 and 3).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    cooldown_scale: Option<f32>,
     /// A marker without effect of its own (type 241), still shown and held.
     #[serde(skip)]
     marker: bool,
@@ -470,6 +473,14 @@ fn abnormalities(doc: &Document) -> io::Result<Vec<Abnormality>> {
                     let value = attrs.float_or_text("value");
                     if kind == 241 {
                         abnormality.marker = true;
+                    }
+                    if kind == 208
+                        && matches!(attrs.integer("method", 0), 0 | 3)
+                        && value.is_finite()
+                        && value > 0.0
+                    {
+                        abnormality.cooldown_scale =
+                            Some(abnormality.cooldown_scale.unwrap_or(1.0) * value);
                     }
                     if kind == 221
                         && let method @ 1..=3 = attrs.integer("method", 0)
@@ -550,6 +561,7 @@ fn abnormalities(doc: &Document) -> io::Result<Vec<Abnormality>> {
                 || !abnormality.then_apply.is_empty()
                 || !abnormality.ends_with.is_empty()
                 || abnormality.hp_on_end.is_some()
+                || abnormality.cooldown_scale.is_some()
                 || abnormality.marker
                 || abnormality.shield > 0;
             durations.insert(id as u32, abnormality.duration_ms);

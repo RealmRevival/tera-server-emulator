@@ -10,7 +10,7 @@ Delayed launches now own their effects until release. Verify interrupted casts a
 
 Inventory changes now require a transaction or savepoint. Test discarding a partial stack and retrieving a stored starting item on desktop. Stored copies count toward recovery and must be retrieved for use.
 
-Rebuild the runtime catalog for format 29. Run `cargo test --locked -p tera-datacenter gf_branch_routes -- --ignored --nocapture` with local GF data. World stages restored routes in 11 missions. Verify choices and endings in 801, 3901 and 4001 on desktop. Event credits now commit together, with a savepoint per quest. Recovery checks the active step and reports changed slots. #28 and #33 still need fresh desktop evidence.
+Rebuild the runtime catalog for format 30. Run `cargo test --locked -p tera-datacenter gf_branch_routes -- --ignored --nocapture` with local GF data. World stages restored routes in 11 missions. Verify choices and endings in 801, 3901 and 4001 on desktop. Event credits now commit together, with a savepoint per quest. Recovery checks the active step and reports changed slots. #28 and #33 still need fresh desktop evidence.
 
 The opcode registry distinguishes ignored requests, empty responses, partial handlers and routes. Use `// coverage: empty` or `// coverage: partial` on registrations and rerun `tera-codegen progress` after a change.
 
@@ -60,7 +60,8 @@ Keep this file at or under 200 lines. Older sessions live in git history (and, o
 - Conditional passivities (`passive_conditions.rs`, format 27 adds `ConditionValue` and `MobSize`) from passive skills, items and usable crests: like the historical passive resolver, shares (`value − 1`) add up per kind, then damage dealt (152) and skill power (161) each scale player hits and damage taken (102) scales NPC hits on players. Judged: any attack (25), side (24 attack, 14 hit; 1 front, 2 back), target HP below/at least (27/34), own HP (28/35 attack, 17/19 hit), any hit (15), skill category and target size. Reaction, enraged and aggro conditions (21, 26, 29, 9-11) never hold yet. Desktop check: a weapon with a back-attack roll deals more from behind; a Warrior crest on a skill raises its damage.
 - Abnormality chains (format 28): like the historical finish, an abnormality that runs its course applies its follow-up (223, method 0) and any ending one also ends its linked abnormalities (264, method 0), on players and NPCs; a removal does not chain. Chained targets keep their authored duration. GF data: 405 follow-ups, 436 links. Desktop check: Warrior Combative Strike style buffs that turn into a second buff on expiry.
 - Finishing HP changes (format 29, effect 221, 416 GF abnormalities): when an NPC's abnormality runs out, method 1 sets HP, 2 adds the value, 3 adds `value − 1` of the maximum; reaching zero kills it through the scripted kill (scripted suicides, bombs). Player holders are not changed yet (needs the death flow). Markers without effect (241, 1,423 rows) now keep their duration, so they begin and show like any abnormality.
-- Next: restraint (210), skill cooldown (208), slow (28).
+- Cooldown abnormalities (format 30, effect 208 methods 0 and 3, e.g. TERA Time 0.85): cooldowns of skills in the abnormality's `bySkillCategory` (none or `9999`: every skill) scale by the value; several multiply (the historical combination is not decoded). Method 1 (Ninja per-hit cooldown steps) is left out.
+- Next: slow (28) and restraint (210) need their historical stat and hold semantics decoded first.
 
 ## Skill targetings (2026-12-13)
 

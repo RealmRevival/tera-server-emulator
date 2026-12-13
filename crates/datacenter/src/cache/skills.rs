@@ -58,6 +58,23 @@ impl RuntimeCatalog {
             .map_or(&[], |entry| entry.then_apply.as_slice())
     }
 
+    /// Cooldown multiplier abnormality `id` applies to a skill with `categories` (effect 208);
+    /// an abnormality without categories, or with `9999`, covers every skill.
+    pub fn abnormality_cooldown_scale(&self, id: u32, categories: &[i32]) -> f64 {
+        let Some(entry) = self.abnormalities.get(&id) else {
+            return 1.0;
+        };
+        let Some(scale) = entry.cooldown_scale else {
+            return 1.0;
+        };
+        let covered = entry.by_skill_category.is_empty()
+            || entry
+                .by_skill_category
+                .iter()
+                .any(|category| *category == 9999 || categories.contains(category));
+        if covered { f64::from(scale) } else { 1.0 }
+    }
+
     /// HP change abnormality `id` makes when it finishes (effect 221).
     pub fn abnormality_hp_on_end(&self, id: u32) -> Option<crate::HpChange> {
         self.abnormalities
