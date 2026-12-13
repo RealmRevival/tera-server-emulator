@@ -1,0 +1,121 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+//! Level and experience changes, and the skills a new level grants.
+
+use super::*;
+
+impl Visit {
+    pub fn apply_progression(
+        &mut self,
+        progression: tera_database::CharacterProgression,
+        gained_exp: i64,
+    ) -> io::Result<Vec<Vec<u8>>> {
+        self.apply_progression_from(progression, gained_exp, 0)
+    }
+
+    pub fn apply_progression_from(
+        &mut self,
+        progression: tera_database::CharacterProgression,
+        gained_exp: i64,
+        monster_game_id: u64,
+    ) -> io::Result<Vec<Vec<u8>>> {
+        let previous_level = self.state.character.Level;
+        self.state.character.Level = progression.level;
+        self.state.character.Hp = progression.hp;
+        self.state.character.Mp = progression.mp;
+        self.state.exp = progression.exp;
+        self.sync_max_vitals();
+        let vitals = self.vitals();
+        if let Some(player) = self.online.lock().players.get_mut(&self.character().Id) {
+            player.level = progression.level;
+            player.hp = vitals.hp;
+            player.mp = vitals.mp;
+            player.max_hp = vitals.max_hp;
+            player.max_mp = vitals.max_mp;
+            std::sync::Arc::make_mut(&mut player.avatar).Level = progression.level;
+        }
+        let level = progression.level.clamp(1, tera_assets::max_level());
+        let mut frames = Vec::with_capacity(3);
+        // Send `S_USER_LEVELUP` before `S_PLAYER_CHANGE_EXP` (matching the historical server):
+        // the client resets the XP bar on level-up, so sending the new level's XP afterwards
+        // preserves the overflow progress.
+        if progression.level > previous_level {
+            let levelup = S_USER_LEVELUP {
+                GameId: self.game_id(),
+                Level: progression.level,
+            }
+            .encode()?;
+            frames.push(levelup.clone());
+            let online = self.online.lock();
+            if let Some(player) = online.players.get(&self.character().Id) {
+                for peer in online
+                    .players
+                    .values()
+                    .filter(|peer| peer.id != player.id && peer.displayed.contains(&player.id))
+                {
+                    let _ = peer.mailbox.try_send(levelup.clone());
+                }
+            }
+            drop(online);
+            frames.push(self.build_stat_update().encode()?);
+        }
+        frames.push(
+            S_PLAYER_CHANGE_EXP {
+                GainedTotalExp: gained_exp,
+                TotalExp: tera_assets::cumulative_exp(level, progression.exp),
+                LevelExp: progression.exp,
+                NextLevelExp: tera_assets::exp_to_next(level).unwrap_or(0),
+                MonsterGameId: monster_game_id & 0x7fff_ffff_ffff_ffff,
+                ..Default::default()
+            }
+            .encode()?,
+        );
+        if progression.level > previous_level {
+            frames.extend(self.granted_skill_results(previous_level, progression.level)?);
+        }
+        Ok(frames)
+    }
+
+    /// One successful `S_SKILL_LEARN_RESULT` per active skill rank the new level grants, as the
+    /// historical server sends for each learned skill. The client puts `NewSkill` on the hotbar
+    /// itself: it replaces `OldSkill` (the previous rank) where that sits, or takes the skill's
+    /// default column or a free slot. `S_SKILL_LIST` alone never touches the hotbar.
+    fn granted_skill_results(&self, previous: i32, level: i32) -> io::Result<Vec<Vec<u8>>> {
+        let character = &self.state.character;
+        let ranks = |level| {
+            tera_datacenter::current_ranks(self.catalog.granted_skills(
+                character.Class,
+                level,
+                self.template_id(),
+                character.Race,
+                character.Gender,
+            ))
+            .into_iter()
+            .filter_map(|(id, active)| active.then_some(id))
+            .collect::<Vec<_>>()
+        };
+        let before: HashMap<_, _> = ranks(previous)
+            .into_iter()
+            .map(|id| (tera_datacenter::skill_rank_key(id), id))
+            .collect();
+        ranks(level)
+            .into_iter()
+            .filter(|id| before.get(&tera_datacenter::skill_rank_key(*id)) != Some(id))
+            .filter_map(|id| {
+                let old = before
+                    .get(&tera_datacenter::skill_rank_key(id))
+                    .copied()
+                    .unwrap_or(0);
+                Some((u32::try_from(id).ok()?, u32::try_from(old).ok()?))
+            })
+            .map(|(new, old)| {
+                S_SKILL_LEARN_RESULT {
+                    Success: true,
+                    OldSkill: old,
+                    NewSkill: new,
+                    ..Default::default()
+                }
+                .encode()
+            })
+            .collect()
+    }
+}

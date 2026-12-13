@@ -65,7 +65,8 @@ Keep this file at or under 200 lines. Older sessions live in git history (and, o
 - Cooldown abnormalities (format 30, effect 208 methods 0 and 3, e.g. TERA Time 0.85): cooldowns of skills in the abnormality's `bySkillCategory` (none or `9999`: every skill) scale by the value; several multiply (the historical combination is not decoded). Method 1 (Ninja per-hit cooldown steps) is left out.
 - Decoded 28 and 210 (format 32). 28 is not a run-speed slow: the historical server keeps it as a skill movement multiplier (floor 0.0001) that scales how far skill stages move the holder; slows author it next to their run-speed cut. Player moving stages and NPC attack travel now follow it (221 GF rows). 210 forbids the skills of the abnormality's `bySkillCategory`, or every skill (silence): players get `S_CANNOT_START_SKILL`, NPCs start no attack (268 GF abnormalities). Desktop check: a Sorcerer frostbite shortens a mob's charge; a silence blocks skills.
 - Abnormality and passivity code has its own modules: catalog types and lookups in `cache/abnormalities.rs` and `cache/passivities.rs`, extraction in `runtime_extraction/abnormalities.rs`; effect types are named through `AbnormalityEffectType` (45 is `AttackSpeedCut`) instead of numbers. The built catalog is byte-identical.
-- Next: code refactors and reorganisation.
+- Server reorganisation: NPC abnormality effects (stun, restraint, skill movement) are one `NpcEffects` value refreshed per tick; abnormality scenarios live in `tests/abnormalities.rs`; level and skill-grant handling moved to `world/progression.rs`.
+- Next refactor candidates: player run speed through the stat engine (types 5, 25 and 27 are decoded), splitting `codegen/src/datasheets.rs` (2,065 lines) by table group, and `datacenter/src/combat.rs` (1,382 lines) into skills, NPC data and encounters.
 
 ## Skill targetings (2026-12-13)
 

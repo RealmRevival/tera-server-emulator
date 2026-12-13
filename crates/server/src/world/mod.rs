@@ -33,6 +33,7 @@ use tokio::sync::mpsc;
 mod abnormalities;
 mod movement;
 mod presence;
+mod progression;
 mod settings;
 mod stats;
 
