@@ -110,6 +110,7 @@ impl NpcRegistry {
                 abnormality_ticks: HashMap::new(),
                 abnormality_overrides: HashMap::new(),
                 weak_points: HashMap::new(),
+                ai_off: false,
                 threat: HashMap::new(),
                 spread: HashMap::new(),
                 aggro_decay_at: None,

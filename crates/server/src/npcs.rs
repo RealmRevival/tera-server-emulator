@@ -24,6 +24,7 @@ mod aggro;
 mod combat;
 mod combat_ai;
 mod debug;
+mod event_triggers;
 mod events;
 mod fights;
 mod loot;
@@ -190,6 +191,8 @@ pub struct SpawnedNpc {
     abnormality_overrides: HashMap<u32, Vec<tera_datacenter::StatEffect>>,
     /// Per-attacker weak-point / runemark stacks (0..=7, Valkyrie `S_WEAK_POINT`).
     weak_points: HashMap<i32, u32>,
+    /// A `turnAi` step turned the NPC's AI off: it neither notices nor attacks anyone.
+    ai_off: bool,
     /// Hate list: aggro per player; the highest entry is `aggro_target` (see `aggro`).
     threat: HashMap<i32, f64>,
     /// Spread list: aggro shared with clan members each second (see `aggro`).
@@ -414,6 +417,7 @@ impl NpcRegistry {
         );
         self.events
             .forget_spaces(|space| matches!(space, WorldSpace::Solo(_, owner) if owner == char_id));
+        self.events.triggers.forget_player(char_id);
     }
 }
 

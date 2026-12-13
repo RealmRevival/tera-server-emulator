@@ -42,6 +42,8 @@ pub(super) struct EventRuntime {
     timers: HashMap<(WorldSpace, String), Instant>,
     disabled_groups: HashSet<(WorldSpace, u32)>,
     pending: Vec<(WorldSpace, usize)>,
+    /// Player-driven triggers and kill counters.
+    pub(super) triggers: super::event_triggers::TriggerState,
 }
 
 #[derive(Clone, Copy)]
@@ -60,6 +62,7 @@ impl EventRuntime {
         self.timers.retain(|(space, _), _| !gone(*space));
         self.disabled_groups.retain(|(space, _)| !gone(*space));
         self.pending.retain(|(space, _)| !gone(*space));
+        self.triggers.forget_space(gone);
     }
 
     #[cfg(test)]
@@ -338,7 +341,7 @@ impl NpcRegistry {
         );
     }
 
-    fn queue_matching(
+    pub(super) fn queue_matching(
         &mut self,
         space: WorldSpace,
         matches: impl Fn(&DungeonEventTrigger) -> bool,
@@ -383,6 +386,7 @@ impl NpcRegistry {
         let Some(catalog) = self.catalog.clone() else {
             return;
         };
+        self.check_npc_states();
         let mut due_timers = Vec::new();
         self.events.timers.retain(|(space, name), &mut due| {
             if now >= due {
@@ -523,6 +527,47 @@ impl NpcRegistry {
                         .remove(&(space, toggle.group_id));
                 } else {
                     self.events.disabled_groups.insert((space, toggle.group_id));
+                }
+            }
+            DungeonEventAction::KillInTerritory(kill) => {
+                let ids: Vec<u64> = self
+                    .npcs
+                    .values()
+                    .filter(|npc| {
+                        npc.space == space
+                            && npc.alive
+                            && npc.event_territory == Some(kill.territory)
+                            && kill
+                                .template_id
+                                .is_none_or(|id| npc.template.key.template_id == id)
+                    })
+                    .map(|npc| npc.game_id)
+                    .collect();
+                for id in ids {
+                    self.kill_npc(online, id, now);
+                }
+            }
+            DungeonEventAction::KillCount(counter) => {
+                self.set_kill_counter(space, &counter.name, counter.start, &counter.npcs);
+            }
+            DungeonEventAction::TurnAi(turn) => {
+                for npc in self.npcs.values_mut().filter(|npc| {
+                    npc.space == space
+                        && npc.event_territory == Some(turn.territory)
+                        && turn
+                            .template_id
+                            .is_none_or(|id| npc.template.key.template_id == id)
+                }) {
+                    npc.ai_off = !turn.on;
+                    if npc.ai_off {
+                        npc.active_attack = None;
+                        npc.next_attack_at = None;
+                    }
+                }
+            }
+            DungeonEventAction::PlayMovie(movie) => {
+                if let Ok(frame) = (S_PLAY_MOVIE { Movie: *movie }).encode() {
+                    broadcast_space(online, space, &frame);
                 }
             }
             DungeonEventAction::Wait => {}
@@ -752,7 +797,9 @@ impl NpcRegistry {
         {
             npc.broadcast(online, &frame);
         }
+        let (space, key, territory) = (npc.space, npc.template.key, npc.event_territory);
         self.check_hp_triggers(npc_id);
+        self.on_npc_death(space, key, territory);
         self.forget_if_scripted(npc_id);
     }
 

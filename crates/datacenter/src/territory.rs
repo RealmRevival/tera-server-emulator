@@ -36,24 +36,34 @@ impl QuestArea {
         }
     }
 
-    pub fn contains(&self, (zone, [x, y, z]): (i32, [f32; 3])) -> bool {
-        if zone != self.zone_id || !(self.min_z..=self.max_z).contains(&z) || self.fence.len() < 3 {
-            return false;
-        }
-        let mut inside = false;
-        let mut previous = self.fence.last().unwrap();
-        for vertex in &self.fence {
-            if (vertex.y > y) != (previous.y > y)
-                && x < (previous.x - vertex.x) * (y - vertex.y) / (previous.y - vertex.y) + vertex.x
-            {
-                inside = !inside;
-            }
-            previous = vertex;
-        }
-        inside
+    pub fn contains(&self, (zone, xyz): (i32, [f32; 3])) -> bool {
+        zone == self.zone_id
+            && (self.min_z..=self.max_z).contains(&xyz[2])
+            && self.fence.len() >= 3
+            && fence_contains(self.fence.iter().map(|vertex| (vertex.x, vertex.y)), xyz)
     }
 
     pub fn entered(&self, before: Option<(i32, [f32; 3])>, now: (i32, [f32; 3])) -> bool {
         self.contains(now) && before.is_none_or(|location| !self.contains(location))
     }
+}
+
+/// Even-odd point-in-polygon test of `xyz` on the ground against the fence outline.
+pub fn fence_contains(
+    fence: impl Iterator<Item = (f32, f32)> + Clone,
+    [x, y, _]: [f32; 3],
+) -> bool {
+    let Some(mut previous) = fence.clone().last() else {
+        return false;
+    };
+    let mut inside = false;
+    for vertex in fence {
+        if (vertex.1 > y) != (previous.1 > y)
+            && x < (previous.0 - vertex.0) * (y - vertex.1) / (previous.1 - vertex.1) + vertex.0
+        {
+            inside = !inside;
+        }
+        previous = vertex;
+    }
+    inside
 }

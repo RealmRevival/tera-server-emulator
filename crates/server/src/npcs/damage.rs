@@ -89,12 +89,12 @@ impl NpcRegistry {
             remaining_enrage_ms,
             cancelled_attack,
         };
-        let event_territory = npc.event_territory;
+        let (event_territory, npc_key) = (npc.event_territory, npc.template.key);
         if applied_damage > 0 {
             self.check_hp_triggers(npc_id);
         }
-        if killed && let Some(territory_id) = event_territory {
-            self.check_eliminate_trigger(space, territory_id);
+        if killed {
+            self.on_npc_death(space, npc_key, event_territory);
         }
         self.forget_if_scripted(npc_id);
         Some(result)

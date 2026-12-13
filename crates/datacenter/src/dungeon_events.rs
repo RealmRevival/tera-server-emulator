@@ -22,7 +22,7 @@ pub struct DungeonEvent {
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", rename_all_fields = "camelCase")]
 pub enum DungeonEventTrigger {
     /// Started by an NPC AI work (`dungeonEventGroup`) with this group ID.
     Group(u32),
@@ -38,6 +38,37 @@ pub enum DungeonEventTrigger {
     NpcReset(EventNpc),
     /// Started once when the world space initializes.
     Initialize,
+    /// Started when a player of the space reaches a quest task (`questProgress`).
+    QuestProgress(QuestStep),
+    /// Started when a living player enters the territory; with `quest`, only while that
+    /// player is at the quest task.
+    EnterTerritory {
+        territory: u32,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        quest: Option<QuestStep>,
+    },
+    /// Started when a player leaves the territory.
+    LeaveTerritory(u32),
+    /// Started when a matching NPC enters combat or caution (`npcState`).
+    NpcState { npc: EventNpc, state: EventNpcState },
+    /// Started when a named kill counter (`killCount` task) reaches `value`.
+    KillCount { name: String, value: u32 },
+}
+
+/// A quest and one of its tasks.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct QuestStep {
+    pub quest: i32,
+    pub task: i32,
+}
+
+/// NPC states an `npcState` group waits for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum EventNpcState {
+    Caution,
+    Combat,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Deserialize, Serialize)]
@@ -72,6 +103,15 @@ pub enum DungeonEventAction {
     Timer(EventTimer),
     /// Enables or disables a group ID in this world space.
     EventState(EventStateToggle),
+    /// Kills the living NPCs an event territory spawned, optionally of one template.
+    KillInTerritory(EventTerritoryKill),
+    /// Starts or stops a named kill counter (`killCount`).
+    KillCount(EventKillCount),
+    /// Turns the AI of NPCs on or off (`turnAi`): an NPC without AI neither notices nor
+    /// attacks anyone.
+    TurnAi(EventTurnAi),
+    /// Plays a movie for every player of the space (`playMovie`).
+    PlayMovie(u32),
     /// Only waits (a leading `empty` task).
     Wait,
 }
@@ -146,12 +186,62 @@ pub struct EventStateToggle {
     pub enabled: bool,
 }
 
-/// The NPCs an event `spawn` or `despawn` task names through their territory.
+#[derive(Clone, Copy, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EventTerritoryKill {
+    pub territory: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub template_id: Option<u32>,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EventKillCount {
+    /// Counter name; the unnamed counter is the empty name.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub name: String,
+    /// `false` stops counting.
+    pub start: bool,
+    /// NPCs whose deaths count; empty counts every NPC of the space.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub npcs: Vec<EventNpc>,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EventTurnAi {
+    /// The event territory whose spawned NPCs change.
+    pub territory: u32,
+    /// Only NPCs of this template, when set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub template_id: Option<u32>,
+    pub on: bool,
+}
+
+/// The NPCs an event `spawn` or `despawn` task names through their territory, and the fence a
+/// territory trigger watches.
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct EventTerritory {
     pub id: u32,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub npcs: Vec<EventTerritoryNpc>,
+    /// Ground outline (`Fence` x, y), when a territory trigger needs it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub fence: Vec<[f32; 2]>,
+    #[serde(default)]
+    pub min_z: f32,
+    #[serde(default)]
+    pub max_z: f32,
+}
+
+impl EventTerritory {
+    /// Whether `xyz` lies inside the fence and its vertical bounds.
+    pub fn contains(&self, xyz: [f32; 3]) -> bool {
+        self.fence.len() >= 3
+            && (self.min_z..=self.max_z).contains(&xyz[2])
+            && crate::territory::fence_contains(self.fence.iter().map(|[x, y]| (*x, *y)), xyz)
+    }
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize)]
@@ -174,15 +264,23 @@ pub struct DungeonEvents {
 }
 
 impl DungeonEvents {
-    /// Adds events and territories; an event replaces one of the same zone and trigger.
+    /// Adds events and territories. An event replaces one of the same zone and trigger that an
+    /// earlier call added, once; events of one call that share a trigger all stay, like the
+    /// historical groups.
     pub fn extend(&mut self, events: Vec<DungeonEvent>, territories: Vec<EventTerritory>) {
+        let earlier = self.events.len();
+        let mut replaced = std::collections::HashSet::new();
         for event in events {
             let existing = self.by_zone.get(&event.zone_id).and_then(|indices| {
-                indices
-                    .iter()
-                    .copied()
-                    .find(|&index| self.events[index].trigger == event.trigger)
+                indices.iter().copied().find(|&index| {
+                    index < earlier
+                        && !replaced.contains(&index)
+                        && self.events[index].trigger == event.trigger
+                })
             });
+            if let Some(index) = existing {
+                replaced.insert(index);
+            }
             match existing {
                 Some(index) => self.events[index] = event,
                 None => {
@@ -218,6 +316,23 @@ impl DungeonEvents {
 
     pub fn territory(&self, id: u32) -> Option<&EventTerritory> {
         self.territories.get(&id)
+    }
+
+    /// The fenced territories some trigger of `zone_id` watches.
+    pub fn watched_territories(&self, zone_id: i32) -> impl Iterator<Item = &EventTerritory> {
+        let mut ids: Vec<u32> = self
+            .in_zone(zone_id)
+            .filter_map(|(_, event)| match event.trigger {
+                DungeonEventTrigger::EnterTerritory { territory, .. }
+                | DungeonEventTrigger::LeaveTerritory(territory) => Some(territory),
+                _ => None,
+            })
+            .collect();
+        ids.sort_unstable();
+        ids.dedup();
+        ids.into_iter()
+            .filter_map(|id| self.territories.get(&id))
+            .filter(|territory| territory.fence.len() >= 3)
     }
 
     pub fn len(&self) -> usize {

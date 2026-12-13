@@ -27,6 +27,11 @@ const IMMUNITY: u32 = 7_000_085;
 /// group 9 (message, invincibility, device spawn), walks a short way and roars; the device's
 /// death kills the boss.
 fn scene_catalog() -> RuntimeCatalog {
+    catalog_with(SCENE)
+}
+
+/// The boss, its device and the given world content.
+fn catalog_with(world: &str) -> RuntimeCatalog {
     let directory = tempfile::tempdir().unwrap();
     let write = |name: &str, content: &str| {
         std::fs::write(directory.path().join(name), content).unwrap();
@@ -58,9 +63,11 @@ fn scene_catalog() -> RuntimeCatalog {
         "continent_id\thunting_zone_id\ttemplate_id\tx\ty\tz\n9088\t88\t5000\t0\t0\t0\n",
     );
     let mut catalog = RuntimeCatalog::from_cache(directory.path()).unwrap();
+    catalog.apply_world_content(world).unwrap();
     catalog
-        .apply_world_content(
-            r#"{
+}
+
+const SCENE: &str = r#"{
             "npcCombatAi": [{"npc": {"huntingZoneId": 88, "templateId": 5000},
                 "attacks": [
                     {"id": 101, "action": {"skill": 3101}, "probability": 1.0, "distanceRate": 1.0,
@@ -89,11 +96,7 @@ fn scene_catalog() -> RuntimeCatalog {
             ],
             "eventTerritories": [{"id": 8800109, "npcs": [{"npc": {"huntingZoneId": 88,
                 "templateId": 6000}, "x": 120.0, "y": 0.0, "z": 0.0, "heading": 0}]}]
-        }"#,
-        )
-        .unwrap();
-    catalog
-}
+        }"#;
 
 fn player(
     registry: &NpcRegistry,
@@ -266,4 +269,91 @@ fn a_health_trigger_plays_the_scripted_phase_and_the_device_death_kills_the_boss
             _ => None,
         });
     assert_eq!(credited, Some((boss, true)));
+}
+
+#[test]
+fn quest_progress_territory_npc_state_and_kill_count_triggers_start_their_groups() {
+    let catalog = Arc::new(catalog_with(
+        r#"{
+        "dungeonEvents": [
+            {"zoneId": 9088, "trigger": {"questProgress": {"quest": 700, "task": 2}}, "tasks": [
+                {"action": {"killCount": {"name": "devices", "start": true,
+                    "npcs": [{"huntingZoneId": 88, "templateId": 6000}]}}},
+                {"action": {"spawn": 8800109}}]},
+            {"zoneId": 9088, "trigger": {"killCount": {"name": "devices", "value": 1}}, "tasks": [
+                {"action": {"flag": {"name": "devices", "value": 1}}}]},
+            {"zoneId": 9088, "trigger": {"enterTerritory": {"territory": 8800300}}, "tasks": [
+                {"action": {"playMovie": 77}}]},
+            {"zoneId": 9088, "trigger": {"npcState": {"npc": {"huntingZoneId": 88,
+                "templateId": 5000}, "state": "combat"}}, "tasks": [
+                {"action": {"flag": {"name": "fight", "value": 1}}},
+                {"action": {"turnAi": {"territory": 8800109, "on": false}}}]}
+        ],
+        "eventTerritories": [
+            {"id": 8800109, "npcs": [{"npc": {"huntingZoneId": 88, "templateId": 6000},
+                "x": 120.0, "y": 0.0, "z": 0.0, "heading": 0}]},
+            {"id": 8800300, "fence": [[400.0, 400.0], [600.0, 400.0], [600.0, 600.0],
+                [400.0, 600.0]], "minZ": -100.0, "maxZ": 100.0}
+        ]
+    }"#,
+    ));
+    let space = WorldSpace::Solo(ZONE, 1);
+    let mut registry = NpcRegistry::default();
+    registry.attach_catalog(catalog.clone());
+    registry.ensure_space(space, &catalog);
+    let (mailbox, mut inbox) = mpsc::channel(256);
+    let (work, _work_inbox) = mpsc::channel(64);
+    let players = Players::default();
+    players
+        .lock()
+        .players
+        .insert(1, player(&registry, mailbox, work));
+    let flag = |registry: &NpcRegistry, name: &str| {
+        registry
+            .events
+            .flags
+            .get(&(space, name.to_owned()))
+            .copied()
+    };
+
+    // Reaching quest 700 task 2 spawns the device and starts counting its deaths.
+    registry.quest_progress(space, 1, &[(700, 1)]);
+    tick_until(&mut registry, &players, |registry| {
+        registry.events.is_idle()
+    });
+    assert!(find(&registry, DEVICE).is_none(), "task 1 starts nothing");
+    registry.quest_progress(space, 1, &[(700, 2)]);
+    tick_until(&mut registry, &players, |registry| {
+        find(registry, DEVICE).is_some()
+    });
+    let device = find(&registry, DEVICE).unwrap();
+    registry.apply_damage(space, device, 1, 1_000_000).unwrap();
+    tick_until(&mut registry, &players, |registry| {
+        flag(registry, "devices") == Some(1)
+    });
+
+    // Entering the fenced territory plays the movie; standing inside does not repeat it.
+    registry.player_moved(space, 1, [500.0, 500.0, 0.0], true);
+    tick_until(&mut registry, &players, |registry| {
+        registry.events.is_idle()
+    });
+    let movie = S_PLAY_MOVIE { Movie: 77 }.encode().unwrap();
+    let frames: Vec<Vec<u8>> = std::iter::from_fn(|| inbox.try_recv().ok()).collect();
+    assert_eq!(frames.iter().filter(|frame| **frame == movie).count(), 1);
+    registry.player_moved(space, 1, [510.0, 500.0, 0.0], true);
+    registry.player_moved(space, 1, [500.0, 500.0, 500.0], true);
+    tick_until(&mut registry, &players, |registry| {
+        registry.events.is_idle()
+    });
+    assert!(
+        !std::iter::from_fn(|| inbox.try_recv().ok()).any(|frame| frame == movie),
+        "moving inside or above the fence starts nothing"
+    );
+
+    // The boss entering combat starts its npcState group.
+    let boss = find(&registry, BOSS).unwrap();
+    registry.apply_damage(space, boss, 1, 10).unwrap();
+    tick_until(&mut registry, &players, |registry| {
+        flag(registry, "fight") == Some(1)
+    });
 }

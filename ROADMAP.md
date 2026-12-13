@@ -82,7 +82,7 @@ Everything below passes headless or encrypted loopback tests but has not been co
 - [ ] The monster answer to repeated blocks. The historical server forces an authored attack after a number of blocks, but only two TW `100.02` AI entries use it and GF ships no AI data; implement it only with GF evidence.
 - [ ] Authoritative grounded and air reactions with validated position reports.
 - [ ] Remaining per-skill abnormality conditions.
-- [ ] Scripted encounters beyond the AI, health, eliminate, timer, npcreset and initialize events: quest-progress and territory triggers, and remaining event steps (pattern changes, AI toggles, guides, movies, work-object spawns).
+- [ ] Remaining scripted-event triggers (`talkNpc`, `workObject`, `eventGage`, `npcPartBreak`, `annihilated`, `questFail`, user counts) and steps (`changePatternList`, `soundOn`, guides, `turnAbnormalityTerritory`, console events, dynamic geometry, work-object spawns, rank and gauge UI).
 - [ ] AI rotate works, dynamic spawns and aggro-rank/skill-used selectors.
 - [ ] NPC fights beyond allies against monsters: monsters that start fights with allies, party orders (`Cooperation`), and ally death and respawn rules (allies stop at 1 HP for now).
 - [ ] Navigation, map collision, vertical boundaries, action-specific hit cylinders and the projection geometry of other skill categories.

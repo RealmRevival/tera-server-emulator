@@ -96,8 +96,19 @@ pub fn import(directory: &Path, catalog_dir: &Path, output: &Path) -> io::Result
     )?;
 
     import_quest_tasks(directory, &catalog, &mut defaults, &mut report)?;
-    let (events, event_territories) =
-        dungeon_events::import(directory, &catalog, &mut report.dungeon_events)?;
+    let authored_quests: BTreeSet<i32> = defaults["instanceQuests"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|quest| quest["questId"].as_i64())
+        .filter_map(|id| i32::try_from(id).ok())
+        .collect();
+    let (events, event_territories) = dungeon_events::import(
+        directory,
+        &catalog,
+        &authored_quests,
+        &mut report.dungeon_events,
+    )?;
 
     defaults["npcPhases"] = Value::Array(phases.into_values().collect());
     defaults["npcPlacements"] = Value::Array(placements.into_values().collect());

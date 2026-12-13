@@ -1,0 +1,199 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+//! Event triggers that follow players and NPCs rather than an AI work: quest progress,
+//! territory entry and exit, NPC states, deaths and kill counters, like the historical dungeon
+//! instance (`DungeonData` event groups).
+
+use std::collections::{HashMap, HashSet};
+
+use tera_datacenter::{DungeonEventTrigger, EventNpc, EventNpcState, QuestNpc};
+
+use super::{NpcRegistry, NpcStatus, WorldSpace};
+
+/// Per-space state of the player-driven triggers and kill counters.
+#[derive(Default)]
+pub(super) struct TriggerState {
+    /// Watched territories each player stands in.
+    inside: HashMap<(WorldSpace, i32), HashSet<u32>>,
+    /// The task each player's quests are at, as last reported.
+    quest_steps: HashMap<(WorldSpace, i32), HashMap<i32, i32>>,
+    /// Running `killCount` counters by name.
+    kill_counters: HashMap<(WorldSpace, String), KillCounter>,
+    /// The last state an NPC reported, for `npcState`.
+    npc_states: HashMap<u64, NpcStatus>,
+}
+
+struct KillCounter {
+    npcs: Vec<EventNpc>,
+    count: u32,
+    active: bool,
+}
+
+impl TriggerState {
+    pub(super) fn forget_space(&mut self, gone: impl Fn(WorldSpace) -> bool) {
+        self.inside.retain(|(space, _), _| !gone(*space));
+        self.quest_steps.retain(|(space, _), _| !gone(*space));
+        self.kill_counters.retain(|(space, _), _| !gone(*space));
+    }
+
+    /// Forgets a player who left the world or travelled, in every space.
+    pub(super) fn forget_player(&mut self, char_id: i32) {
+        self.inside.retain(|(_, id), _| *id != char_id);
+        self.quest_steps.retain(|(_, id), _| *id != char_id);
+    }
+}
+
+impl NpcRegistry {
+    /// Records a player's quest tasks in `space` and starts the `questProgress` groups of every
+    /// task the player newly reached, including the tasks found on the first report.
+    pub fn quest_progress(&mut self, space: WorldSpace, char_id: i32, steps: &[(i32, i32)]) {
+        let current: HashMap<i32, i32> = steps.iter().copied().collect();
+        let previous = self
+            .events
+            .triggers
+            .quest_steps
+            .insert((space, char_id), current.clone())
+            .unwrap_or_default();
+        for (quest, task) in current {
+            if previous.get(&quest) != Some(&task) {
+                self.queue_matching(space, |trigger| {
+                    matches!(trigger, DungeonEventTrigger::QuestProgress(step)
+                        if step.quest == quest && step.task == task)
+                });
+            }
+        }
+    }
+
+    /// Starts the territory groups a player's move enters or leaves. A dead player (`alive`
+    /// false) enters nothing, like the historical check.
+    pub fn player_moved(&mut self, space: WorldSpace, char_id: i32, xyz: [f32; 3], alive: bool) {
+        let Some(catalog) = self.catalog.clone() else {
+            return;
+        };
+        let events = catalog.combat.dungeon_events();
+        let now_inside: HashSet<u32> = events
+            .watched_territories(space.zone_id())
+            .filter(|territory| territory.contains(xyz))
+            .map(|territory| territory.id)
+            .collect();
+        let before = self
+            .events
+            .triggers
+            .inside
+            .insert((space, char_id), now_inside.clone())
+            .unwrap_or_default();
+        let steps = self
+            .events
+            .triggers
+            .quest_steps
+            .get(&(space, char_id))
+            .cloned()
+            .unwrap_or_default();
+        for &territory in now_inside.difference(&before) {
+            if !alive {
+                continue;
+            }
+            self.queue_matching(space, |trigger| match trigger {
+                DungeonEventTrigger::EnterTerritory {
+                    territory: watched,
+                    quest,
+                } => {
+                    *watched == territory
+                        && quest.is_none_or(|step| steps.get(&step.quest) == Some(&step.task))
+                }
+                _ => false,
+            });
+        }
+        for &territory in before.difference(&now_inside) {
+            self.queue_matching(space, |trigger| {
+                *trigger == DungeonEventTrigger::LeaveTerritory(territory)
+            });
+        }
+    }
+
+    /// The death of an NPC in `space`: elimination of its event territory and kill counters.
+    pub(super) fn on_npc_death(
+        &mut self,
+        space: WorldSpace,
+        key: QuestNpc,
+        event_territory: Option<u32>,
+    ) {
+        if let Some(territory) = event_territory {
+            self.check_eliminate_trigger(space, territory);
+        }
+        let reached: Vec<(String, u32)> = self
+            .events
+            .triggers
+            .kill_counters
+            .iter_mut()
+            .filter(|((counter_space, _), counter)| {
+                *counter_space == space
+                    && counter.active
+                    && (counter.npcs.is_empty() || counter.npcs.iter().any(|npc| npc.key() == key))
+            })
+            .map(|((_, name), counter)| {
+                counter.count += 1;
+                (name.clone(), counter.count)
+            })
+            .collect();
+        for (name, count) in reached {
+            self.queue_matching(space, |trigger| {
+                matches!(trigger, DungeonEventTrigger::KillCount { name: wanted, value }
+                    if *wanted == name && *value == count)
+            });
+        }
+    }
+
+    /// Starts (from zero) or stops a kill counter. Stopping the unnamed counter stops all of
+    /// them, as the authored stop steps name none.
+    pub(super) fn set_kill_counter(
+        &mut self,
+        space: WorldSpace,
+        name: &str,
+        start: bool,
+        npcs: &[EventNpc],
+    ) {
+        let counters = &mut self.events.triggers.kill_counters;
+        if start {
+            counters.insert(
+                (space, name.to_owned()),
+                KillCounter {
+                    npcs: npcs.to_vec(),
+                    count: 0,
+                    active: true,
+                },
+            );
+        } else {
+            for ((counter_space, counter_name), counter) in counters.iter_mut() {
+                if *counter_space == space && (name.is_empty() || counter_name == name) {
+                    counter.active = false;
+                }
+            }
+        }
+    }
+
+    /// Starts the `npcState` groups of NPCs that entered combat or caution since the last
+    /// tick.
+    pub(super) fn check_npc_states(&mut self) {
+        let mut entered = Vec::new();
+        let states = &mut self.events.triggers.npc_states;
+        for npc in self.npcs.values() {
+            let previous = states.insert(npc.game_id, npc.state);
+            if previous == Some(npc.state) {
+                continue;
+            }
+            let state = match npc.state {
+                NpcStatus::Combat => EventNpcState::Combat,
+                NpcStatus::Caution => EventNpcState::Caution,
+                _ => continue,
+            };
+            entered.push((npc.space, npc.template.key, state));
+        }
+        states.retain(|id, _| self.npcs.contains_key(id));
+        for (space, key, state) in entered {
+            self.queue_matching(space, |trigger| {
+                matches!(trigger, DungeonEventTrigger::NpcState { npc, state: wanted }
+                    if npc.key() == key && *wanted == state)
+            });
+        }
+    }
+}

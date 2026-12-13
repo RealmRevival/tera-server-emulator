@@ -368,7 +368,7 @@ impl SpawnedNpc {
         scheduler: (&mut u32, &mut Option<BinaryHeap<Reverse<ImpactDeadline>>>),
         fallback_usage: &Usage,
     ) -> bool {
-        if self.effects.silenced {
+        if self.effects.silenced || self.ai_off {
             return false;
         }
         let (target_id, target_npc, target_xyz) = target;

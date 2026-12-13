@@ -153,6 +153,14 @@ async fn world_visit(
             [report.DestX, report.DestY, report.DestZ],
         )?);
         v.dialogs.refresh_world_locations(npcs, v.world_space());
+        if v.entered() {
+            npcs.lock().player_moved(
+                v.world_space(),
+                v.character().Id,
+                location.1,
+                v.vitals().hp > 0,
+            );
+        }
         replies.extend(v.dialogs.on_movement(catalog, user, location)?);
         v.schedule_companion();
         if v.entered() && before != location {
