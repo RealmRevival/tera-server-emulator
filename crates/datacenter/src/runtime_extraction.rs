@@ -7,6 +7,7 @@ use std::{
 
 use crate::{Document, Element, Value, cache::SkillGrant};
 
+mod abnormalities;
 pub(crate) mod character_services;
 pub(crate) mod combat_skills;
 pub(crate) mod field_coverage;

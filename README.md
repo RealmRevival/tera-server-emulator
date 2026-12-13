@@ -104,7 +104,7 @@ Coverage weighted by how often the historical datasheets author each kind: a com
 
 | System | Kinds | Authored | Coverage |
 | :--- | ---: | ---: | :--- |
-| Abnormality effects | 28/213 | 11353/15151 effect rows | `██████████████░░░░░░` 74% |
+| Abnormality effects | 29/213 | 11354/15151 effect rows | `██████████████░░░░░░` 74% |
 | Passivity effects | 16/154 | 13287/24263 passivities | `██████████░░░░░░░░░░` 54% |
 | Quest tasks | 17/38 | 6633/6919 tasks | `███████████████████░` 95% |
 

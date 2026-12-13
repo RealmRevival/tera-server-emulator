@@ -37,6 +37,8 @@ pub enum AbnormalityEffectType {
     ChargeBoost = 29,
     Condition = 30,
     GatheringSkill = 31,
+    /// Lowers attack speed through the same stat as 24.
+    AttackSpeedCut = 45,
     /// HP change per tick (`method` 3: fraction of maximum, 2: flat); negative values drain.
     PeriodicHpChange = 51,
     /// MP change per tick, with the same methods as HP.
@@ -94,6 +96,7 @@ impl AbnormalityEffectType {
         Self::ChargeBoost,
         Self::Condition,
         Self::GatheringSkill,
+        Self::AttackSpeedCut,
         Self::PeriodicHpChange,
         Self::PeriodicMpChange,
         Self::PeriodicStaminaChange,
@@ -134,6 +137,7 @@ impl AbnormalityEffectType {
             29 => Some(Self::ChargeBoost),
             30 => Some(Self::Condition),
             31 => Some(Self::GatheringSkill),
+            45 => Some(Self::AttackSpeedCut),
             51 => Some(Self::PeriodicHpChange),
             52 => Some(Self::PeriodicMpChange),
             53 => Some(Self::PeriodicStaminaChange),
@@ -180,6 +184,7 @@ impl AbnormalityEffectType {
             Self::ChargeBoost => "ChargeBoost",
             Self::Condition => "Condition",
             Self::GatheringSkill => "GatheringSkill",
+            Self::AttackSpeedCut => "AttackSpeedCut",
             Self::PeriodicHpChange => "PeriodicHpChange",
             Self::PeriodicMpChange => "PeriodicMpChange",
             Self::PeriodicStaminaChange => "PeriodicStaminaChange",
@@ -214,6 +219,7 @@ impl AbnormalityEffectType {
                 | Self::ImpactFactor
                 | Self::BalanceFactor
                 | Self::AttackSpeed
+                | Self::AttackSpeedCut
                 | Self::DamageTaken
                 | Self::DamageDealtMultiplier
                 | Self::Stun

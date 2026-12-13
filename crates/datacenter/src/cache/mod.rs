@@ -21,11 +21,21 @@ use crate::{
     QuestArea, Storefront,
 };
 
+mod abnormalities;
 mod journal;
 mod load;
+mod passivities;
 mod quests;
 mod services;
 mod skills;
+
+pub(crate) use abnormalities::AbnormalityEntry;
+pub use abnormalities::{
+    AbnormalityStackTrigger, AbnormalityTick, AbnormalityTooltipValue, HpChange, StatEffect,
+    TickResource,
+};
+pub use passivities::ConditionalPassive;
+pub(crate) use passivities::{Crest, Passivity};
 mod world_content;
 
 #[derive(Deserialize, Default)]
@@ -353,166 +363,6 @@ pub struct WorkAreaAbnormality {
     pub id: u32,
     #[serde(alias = "radius")]
     pub radius: f32,
-}
-
-#[derive(Clone, Copy, Default, Deserialize)]
-#[serde(rename_all = "PascalCase")]
-#[serde(default)]
-pub struct AbnormalityStats {
-    id: u32,
-    duration_ms: i64,
-    pub speed_bonus: i32,
-    pub combat_speed_bonus: i32,
-    pub attack_speed_bonus: i32,
-    pub stack_trigger: Option<AbnormalityStackTrigger>,
-    /// Damage the abnormality absorbs before HP drops (`AbnormalityEffect` type 227).
-    pub shield: i64,
-}
-
-#[derive(Clone, Copy, Deserialize, Serialize)]
-#[serde(rename_all = "PascalCase")]
-pub struct AbnormalityStackTrigger {
-    pub abnormality_id: u32,
-    pub threshold: u32,
-    pub no_refresh: bool,
-    #[serde(default)]
-    pub remaining_stacks: u32,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "PascalCase")]
-struct AbnormalityEntry {
-    #[serde(default)]
-    by_skill_category: Vec<i32>,
-    #[serde(flatten)]
-    stats: AbnormalityStats,
-    #[serde(default)]
-    stat_effects: Vec<StatEffect>,
-    #[serde(default)]
-    ticks: Vec<AbnormalityTick>,
-    #[serde(default)]
-    tooltip_values: Vec<AbnormalityTooltipValue>,
-    #[serde(default)]
-    then_apply: Vec<u32>,
-    #[serde(default)]
-    ends_with: Vec<u32>,
-    #[serde(default)]
-    hp_on_end: Option<HpChange>,
-    #[serde(default)]
-    cooldown_scale: Option<f32>,
-    #[serde(default)]
-    blocks_skills: bool,
-}
-
-/// An HP change an abnormality makes when it finishes (`AbnormalityEffect` type 221): method
-/// 1 sets HP, 2 adds `value`, 3 adds `value − 1` times the maximum.
-#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq)]
-#[serde(rename_all = "PascalCase")]
-pub struct HpChange {
-    pub method: u8,
-    pub value: f64,
-}
-
-impl HpChange {
-    /// HP after the change, between zero and `max`.
-    pub fn apply(&self, hp: i64, max: i64) -> i64 {
-        let next = match self.method {
-            1 => self.value,
-            2 => hp as f64 + self.value,
-            _ => hp as f64 + max as f64 * (self.value - 1.0),
-        };
-        (next.round() as i64).clamp(0, max)
-    }
-}
-
-/// One authored stat change (`AbnormalityEffect` or passivity `type`, `method`, `value`).
-///
-/// Methods, in the order the historical server applies them: `1` sets the stat, `2` adds to
-/// it, `3` adds a share of the stat as it stands after methods 1 and 2 (so percentages add up
-/// rather than compound), `4` multiplies the result.
-#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq)]
-#[serde(rename_all = "PascalCase")]
-pub struct StatEffect {
-    #[serde(rename = "Type")]
-    pub kind: u16,
-    pub method: u8,
-    pub value: f32,
-}
-
-/// Resource a periodic abnormality effect changes (`AbnormalityEffect` types 51 and 52).
-#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
-pub enum TickResource {
-    Hp,
-    Mp,
-}
-
-/// One periodic HP or MP change of an abnormality.
-#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq)]
-#[serde(rename_all = "PascalCase")]
-pub struct AbnormalityTick {
-    pub resource: TickResource,
-    /// Milliseconds between changes; zero changes once when the abnormality begins.
-    pub interval_ms: u32,
-    /// Fraction of the maximum when `percent`, otherwise a flat amount. Negative drains.
-    pub value: f32,
-    pub percent: bool,
-}
-
-impl AbnormalityTick {
-    /// The signed change this tick applies to a resource with maximum `max`.
-    pub fn amount(&self, max: i64) -> i64 {
-        if self.percent {
-            (max as f64 * f64::from(self.value)).round() as i64
-        } else {
-            f64::from(self.value).round() as i64
-        }
-    }
-}
-
-#[derive(Deserialize, Serialize)]
-#[serde(rename_all = "PascalCase")]
-pub struct AbnormalityTooltipValue {
-    pub effect_type: u32,
-    pub value: f32,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "PascalCase")]
-struct Crest {
-    id: i32,
-    character_class: i32,
-    required_level: i32,
-    cost_points: i32,
-    passivity_id: i32,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "PascalCase")]
-struct Passivity {
-    id: i32,
-    r#type: i32,
-    method: i32,
-    value: f32,
-    condition: i32,
-    #[serde(default)]
-    condition_value: f32,
-    #[serde(default)]
-    mob_size: Option<crate::NpcSize>,
-    #[serde(default)]
-    skill_category: Option<i32>,
-}
-
-/// A passivity that changes damage only when its condition holds (`Passive@condition`).
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct ConditionalPassive {
-    /// `102` damage taken, `152` damage dealt, `161` skill power.
-    pub kind: u16,
-    pub value: f32,
-    pub condition: i32,
-    pub condition_value: f32,
-    pub mob_size: Option<crate::NpcSize>,
-    /// The skill category the effect is limited to, when any (`9999` and `0` mean any).
-    pub skill_category: Option<i32>,
 }
 
 #[derive(Deserialize)]

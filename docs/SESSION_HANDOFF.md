@@ -62,6 +62,7 @@ Keep this file at or under 200 lines. Older sessions live in git history (and, o
 - Finishing HP changes (format 29, effect 221, 416 GF abnormalities): when an NPC's abnormality runs out, method 1 sets HP, 2 adds the value, 3 adds `value − 1` of the maximum; reaching zero kills it through the scripted kill (scripted suicides, bombs). Player holders are not changed yet (needs the death flow). Markers without effect (241, 1,423 rows) now keep their duration, so they begin and show like any abnormality.
 - Cooldown abnormalities (format 30, effect 208 methods 0 and 3, e.g. TERA Time 0.85): cooldowns of skills in the abnormality's `bySkillCategory` (none or `9999`: every skill) scale by the value; several multiply (the historical combination is not decoded). Method 1 (Ninja per-hit cooldown steps) is left out.
 - Decoded 28 and 210 (format 32). 28 is not a run-speed slow: the historical server keeps it as a skill movement multiplier (floor 0.0001) that scales how far skill stages move the holder; slows author it next to their run-speed cut. Player moving stages and NPC attack travel now follow it (221 GF rows). 210 forbids the skills of the abnormality's `bySkillCategory`, or every skill (silence): players get `S_CANNOT_START_SKILL`, NPCs start no attack (268 GF abnormalities). Desktop check: a Sorcerer frostbite shortens a mob's charge; a silence blocks skills.
+- Abnormality and passivity code has its own modules: catalog types and lookups in `cache/abnormalities.rs` and `cache/passivities.rs`, extraction in `runtime_extraction/abnormalities.rs`; effect types are named through `AbnormalityEffectType` (45 is `AttackSpeedCut`) instead of numbers. The built catalog is byte-identical.
 - Next: code refactors and reorganisation.
 
 ## Skill targetings (2026-12-13)
@@ -119,13 +120,6 @@ Keep this file at or under 200 lines. Older sessions live in git history (and, o
 ## Gameplay coverage bars (2026-12-11)
 
 - `tera-codegen progress` adds a **Gameplay systems** table to the README and combat registry: abnormality effects, passivity effects and quest tasks, each weighted by how often the TW `100.02` datasheets author it (`assets/game/progress/*.tsv`, written by `tera-codegen datasheets`). Supported quest task kinds are listed in `SUPPORTED_QUEST_TASKS` in the codegen; update it with the catalog's task mapping.
-
-## Monster loot and periodic abnormalities (2026-12-11)
-
-- Loot comes from `assets/world/npcLoot*` and the shared `lootBags*` lists (`import-world-content` deduplicates identical item lists). The local TW `100.02` datasheets regenerate the tables exactly.
-- Motes and other `IMMEDIATE` items apply their linked skill on pickup (`ItemCatalog::pickup_effect`). Catalog format 16 adds abnormality `Ticks`; `Visit::expire_abnormalities` runs due ticks before expiry. Type 52 is MP.
-- Level-up already restores full HP and MP (progression rebuilds vitals at the new level and the server sends a stat update). No evidence was found for a cooldown reset on level-up.
-- Next: desktop check of a mote pickup and an MP-over-time tick; NPC abnormality ticks and stamina (type 53) remain open.
 
 ## Current setup
 

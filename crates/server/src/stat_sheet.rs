@@ -17,6 +17,7 @@
 //! this engine; how it combines several of them is not decoded, so the emulator runs them
 //! through the same passes (percentages add up).
 
+use tera_assets::effects::AbnormalityEffectType as Effect;
 use tera_datacenter::StatEffect;
 
 /// A stat abnormality effects can change.
@@ -48,19 +49,19 @@ pub const MIN_SKILL_MOVE_RATE: f64 = 0.0001;
 impl Stat {
     /// The stat an effect `type` changes.
     pub fn from_effect(kind: u16) -> Option<Self> {
-        Some(match kind {
-            1 => Self::MaxHp,
-            2 => Self::MaxMp,
-            3 => Self::Power,
-            4 => Self::Endurance,
-            6 => Self::CritFactor,
-            7 => Self::CritResist,
-            8 => Self::Impact,
-            9 => Self::Balance,
-            24 | 45 => Self::AttackSpeed,
-            28 => Self::SkillMoveRate,
-            104 => Self::DamageTaken,
-            162 => Self::DamageDealt,
+        Some(match Effect::from_id(i32::from(kind))? {
+            Effect::MaxHp => Self::MaxHp,
+            Effect::MaxMp => Self::MaxMp,
+            Effect::Power => Self::Power,
+            Effect::Endurance => Self::Endurance,
+            Effect::CritFactor => Self::CritFactor,
+            Effect::CritResist => Self::CritResist,
+            Effect::ImpactFactor => Self::Impact,
+            Effect::BalanceFactor => Self::Balance,
+            Effect::AttackSpeed | Effect::AttackSpeedCut => Self::AttackSpeed,
+            Effect::SkillMoveRate => Self::SkillMoveRate,
+            Effect::DamageTaken => Self::DamageTaken,
+            Effect::DamageDealtMultiplier => Self::DamageDealt,
             _ => return None,
         })
     }
