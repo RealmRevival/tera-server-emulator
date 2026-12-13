@@ -112,6 +112,7 @@ impl NpcRegistry {
             catalog,
             ..
         } = self;
+        let mut finished = Vec::new();
         for npc in npcs.values_mut() {
             if !npc.alive {
                 let _respawn = tera_profile::scope!("npc.tick.npcs.respawn");
@@ -165,7 +166,11 @@ impl NpcRegistry {
                 }
             }
             if !npc.abnormalities.is_empty() {
-                npc.expire_abnormalities(&online, now, catalog.as_deref());
+                if npc.expire_abnormalities(&online, now, catalog.as_deref()) {
+                    // Scripted self-destruction: the death runs after this pass.
+                    finished.push(npc.game_id);
+                    continue;
+                }
                 // A stunned NPC makes no new decision; an attack already under way finishes.
                 if npc.active_attack.is_none()
                     && catalog
@@ -299,6 +304,9 @@ impl NpcRegistry {
             })
             .collect();
         self.apply_npc_hits(&online, now);
+        for id in finished {
+            self.kill_npc(&online, id, now);
+        }
         for (space, group) in groups {
             self.queue_group(space, group);
         }

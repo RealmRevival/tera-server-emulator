@@ -125,13 +125,14 @@ impl SpawnedNpc {
     }
 
     /// Ends expired abnormalities and tells the viewers. Each also ends the abnormalities
-    /// linked to it (effect 264) and applies its follow-up (effect 223).
+    /// linked to it (effect 264), applies its follow-up (effect 223) and its HP change
+    /// (effect 221). Returns whether that change left the NPC without HP.
     pub(super) fn expire_abnormalities(
         &mut self,
         online: &Online,
         now: Instant,
         catalog: Option<&RuntimeCatalog>,
-    ) {
+    ) -> bool {
         let mut ended = Vec::new();
         self.abnormalities.retain(|&(id, until)| {
             let keep = until > now;
@@ -144,8 +145,29 @@ impl SpawnedNpc {
             for id in ended {
                 self.send_abnormality_end(online, id);
             }
-            return;
+            return false;
         };
+        let before = self.hp;
+        for change in ended
+            .iter()
+            .filter_map(|&id| catalog.abnormality_hp_on_end(id))
+        {
+            self.hp = change.apply(self.hp, self.max_hp);
+        }
+        if self.hp != before
+            && self.hp > 0
+            && let Ok(frame) = (S_CREATURE_CHANGE_HP {
+                CurHp: self.hp,
+                MaxHp: self.max_hp,
+                Diff: self.hp - before,
+                Target: self.game_id,
+                Source: self.game_id,
+                ..Default::default()
+            })
+            .encode()
+        {
+            self.broadcast(online, &frame);
+        }
         let linked: Vec<u32> = ended
             .iter()
             .flat_map(|&id| catalog.abnormality_ends_with(id))
@@ -168,6 +190,7 @@ impl SpawnedNpc {
                 self.broadcast(online, &frame);
             }
         }
+        self.hp == 0 && before > 0
     }
 
     fn send_abnormality_end(&self, online: &Online, id: u32) {

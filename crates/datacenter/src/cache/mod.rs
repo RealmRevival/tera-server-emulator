@@ -396,6 +396,29 @@ struct AbnormalityEntry {
     then_apply: Vec<u32>,
     #[serde(default)]
     ends_with: Vec<u32>,
+    #[serde(default)]
+    hp_on_end: Option<HpChange>,
+}
+
+/// An HP change an abnormality makes when it finishes (`AbnormalityEffect` type 221): method
+/// 1 sets HP, 2 adds `value`, 3 adds `value − 1` times the maximum.
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq)]
+#[serde(rename_all = "PascalCase")]
+pub struct HpChange {
+    pub method: u8,
+    pub value: f64,
+}
+
+impl HpChange {
+    /// HP after the change, between zero and `max`.
+    pub fn apply(&self, hp: i64, max: i64) -> i64 {
+        let next = match self.method {
+            1 => self.value,
+            2 => hp as f64 + self.value,
+            _ => hp as f64 + max as f64 * (self.value - 1.0),
+        };
+        (next.round() as i64).clamp(0, max)
+    }
 }
 
 /// One authored stat change (`AbnormalityEffect` or passivity `type`, `method`, `value`).

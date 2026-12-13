@@ -53,7 +53,7 @@ pub enum AbnormalityEffectType {
     /// Binds, airborne holds and similar loss of control.
     Restraint = 210,
     Stun = 211,
-    /// Instant HP change; authored as a large negative amount, it kills the holder.
+    /// HP change when the abnormality finishes; a large negative amount kills the holder.
     HpChange = 221,
     /// Applies the abnormality named by its value when this one runs its course.
     ApplyAbnormality = 223,
@@ -61,7 +61,8 @@ pub enum AbnormalityEffectType {
     Shield = 227,
     /// Attack speed of the skill categories the abnormality names (chained and basic attacks).
     SkillAttackSpeed = 235,
-    GlyphOrVisualFlag = 241,
+    /// An abnormality without effect of its own: shown, held and checked by conditions.
+    Marker = 241,
     /// Immunity to damage, reactions or abnormalities (`method` selects which). NPCs holding
     /// it take no damage, as the Argon Predator during its argon spike phase (`99000085`).
     Immunity = 245,
@@ -105,7 +106,7 @@ impl AbnormalityEffectType {
         Self::ApplyAbnormality,
         Self::Shield,
         Self::SkillAttackSpeed,
-        Self::GlyphOrVisualFlag,
+        Self::Marker,
         Self::Immunity,
         Self::StackTrigger,
         Self::EndAbnormality,
@@ -145,7 +146,7 @@ impl AbnormalityEffectType {
             223 => Some(Self::ApplyAbnormality),
             227 => Some(Self::Shield),
             235 => Some(Self::SkillAttackSpeed),
-            241 => Some(Self::GlyphOrVisualFlag),
+            241 => Some(Self::Marker),
             245 => Some(Self::Immunity),
             248 => Some(Self::StackTrigger),
             264 => Some(Self::EndAbnormality),
@@ -191,7 +192,7 @@ impl AbnormalityEffectType {
             Self::ApplyAbnormality => "ApplyAbnormality",
             Self::Shield => "Shield",
             Self::SkillAttackSpeed => "SkillAttackSpeed",
-            Self::GlyphOrVisualFlag => "GlyphOrVisualFlag",
+            Self::Marker => "Marker",
             Self::Immunity => "Immunity",
             Self::StackTrigger => "StackTrigger",
             Self::EndAbnormality => "EndAbnormality",
@@ -217,6 +218,8 @@ impl AbnormalityEffectType {
                 | Self::Stun
                 | Self::ApplyAbnormality
                 | Self::EndAbnormality
+                | Self::HpChange
+                | Self::Marker
                 | Self::MoveSpeed
                 | Self::CombatMoveSpeed
                 | Self::MoveSpeedPercent

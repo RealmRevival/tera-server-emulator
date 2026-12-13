@@ -424,6 +424,12 @@ struct Abnormality {
     /// Abnormalities ended with this one (type 264, method 0).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     ends_with: Vec<u32>,
+    /// HP change when the abnormality finishes (type 221).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    hp_on_end: Option<crate::HpChange>,
+    /// A marker without effect of its own (type 241), still shown and held.
+    #[serde(skip)]
+    marker: bool,
 }
 
 fn abnormalities(doc: &Document) -> io::Result<Vec<Abnormality>> {
@@ -462,6 +468,19 @@ fn abnormalities(doc: &Document) -> io::Result<Vec<Abnormality>> {
                     let attrs = fields(doc, Some(child))?;
                     let kind = attrs.integer("type", 0);
                     let value = attrs.float_or_text("value");
+                    if kind == 241 {
+                        abnormality.marker = true;
+                    }
+                    if kind == 221
+                        && let method @ 1..=3 = attrs.integer("method", 0)
+                        && let Ok(value) = attrs.text("value").trim().parse::<f64>()
+                        && value.is_finite()
+                    {
+                        abnormality.hp_on_end = Some(crate::HpChange {
+                            method: method as u8,
+                            value,
+                        });
+                    }
                     if matches!(kind, 223 | 264)
                         && attrs.integer("method", 0) == 0
                         && let Ok(target) = attrs.text("value").trim().parse::<u32>()
@@ -530,6 +549,8 @@ fn abnormalities(doc: &Document) -> io::Result<Vec<Abnormality>> {
                 || !abnormality.ticks.is_empty()
                 || !abnormality.then_apply.is_empty()
                 || !abnormality.ends_with.is_empty()
+                || abnormality.hp_on_end.is_some()
+                || abnormality.marker
                 || abnormality.shield > 0;
             durations.insert(id as u32, abnormality.duration_ms);
             if has_runtime_effect || !abnormality.tooltip_values.is_empty() {

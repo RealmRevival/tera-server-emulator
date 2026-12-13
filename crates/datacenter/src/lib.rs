@@ -19,9 +19,10 @@ use aes::{
 };
 pub use cache::{
     AbnormalityStackTrigger, AbnormalityTick, Achievement, AchievementCondition, BranchOption,
-    ConditionalPassive, EncounterSpawn, JournalQuest, JournalTask, LearnableSkill, QuestNpc,
-    QuestPosition, QuestReward, QuestRewardItem, QuestWorkObject, RuntimeCatalog, ShopCatalogItem,
-    StatEffect, TaskKind, TickResource, WorkNpcSpawn, WorkOutcome, current_ranks, skill_rank_key,
+    ConditionalPassive, EncounterSpawn, HpChange, JournalQuest, JournalTask, LearnableSkill,
+    QuestNpc, QuestPosition, QuestReward, QuestRewardItem, QuestWorkObject, RuntimeCatalog,
+    ShopCatalogItem, StatEffect, TaskKind, TickResource, WorkNpcSpawn, WorkOutcome, current_ranks,
+    skill_rank_key,
 };
 pub use combat::{
     CombatCatalog, ConfiguredNpcRule, ConfiguredSpawn, DamageType, LootRule, NpcAttackFallbacks,

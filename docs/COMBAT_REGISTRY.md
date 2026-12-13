@@ -8,13 +8,13 @@ Coverage weighted by how often the historical datasheets author each kind: a com
 
 | System | Kinds | Authored | Coverage |
 | :--- | ---: | ---: | :--- |
-| Abnormality effects | 23/213 | 8908/15151 effect rows | `███████████░░░░░░░░░` 58% |
+| Abnormality effects | 25/213 | 10707/15151 effect rows | `██████████████░░░░░░` 70% |
 | Passivity effects | 16/154 | 13287/24263 passivities | `██████████░░░░░░░░░░` 54% |
 | Quest tasks | 17/38 | 6633/6919 tasks | `███████████████████░` 95% |
 
 ## Abnormality effect types
 
-Implemented: **23** / 213 total authored types (36 catalogued in `AbnormalityEffectType`).
+Implemented: **25** / 213 total authored types (36 catalogued in `AbnormalityEffectType`).
 
 | ID | Variant | Status |
 | ---: | :--- | :--- |
@@ -45,11 +45,11 @@ Implemented: **23** / 213 total authored types (36 catalogued in `AbnormalityEff
 | `208` | `SkillCooldown` | Missing |
 | `210` | `Restraint` | Missing |
 | `211` | `Stun` | Implemented |
-| `221` | `HpChange` | Missing |
+| `221` | `HpChange` | Implemented |
 | `223` | `ApplyAbnormality` | Implemented |
 | `227` | `Shield` | Implemented |
 | `235` | `SkillAttackSpeed` | Implemented |
-| `241` | `GlyphOrVisualFlag` | Missing |
+| `241` | `Marker` | Implemented |
 | `245` | `Immunity` | Implemented |
 | `248` | `StackTrigger` | Implemented |
 | `264` | `EndAbnormality` | Implemented |

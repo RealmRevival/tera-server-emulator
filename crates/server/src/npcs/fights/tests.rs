@@ -40,7 +40,9 @@ fn guard_catalog() -> RuntimeCatalog {
         r#"[{"Id":70000,"DurationMs":5000,"TooltipValues":[{"EffectType":211,"Value":5}]},
             {"Id":70001,"DurationMs":100,"ThenApply":[70002]},
             {"Id":70002,"DurationMs":5000},
-            {"Id":70003,"DurationMs":100,"EndsWith":[70002]}]"#,
+            {"Id":70003,"DurationMs":100,"EndsWith":[70002]},
+            {"Id":70004,"DurationMs":100,"HpOnEnd":{"Method":3,"Value":0.5}},
+            {"Id":70005,"DurationMs":100,"HpOnEnd":{"Method":2,"Value":-10000000}}]"#,
     );
     write(
         "npc_skills.json",
@@ -267,6 +269,34 @@ fn an_expiring_abnormality_applies_its_follow_up_and_ends_linked_ones() {
     std::thread::sleep(Duration::from_millis(30));
     registry.tick(&players, &usage, None);
     assert!(held(&registry).is_empty());
+}
+
+#[test]
+fn a_finishing_abnormality_changes_hp_and_can_destroy_its_holder() {
+    let catalog = Arc::new(guard_catalog());
+    let space = WorldSpace::Shared(ZONE);
+    let mut registry = NpcRegistry::default();
+    registry.attach_catalog(catalog.clone());
+    registry.ensure_space(space, &catalog);
+    let raider = find(&registry, RAIDER);
+    let (players, _inbox) = watcher(&registry);
+    let usage = crate::fallbacks::Usage::default();
+    let finish = |registry: &mut NpcRegistry, id| {
+        let soon = Instant::now() + Duration::from_millis(20);
+        registry
+            .npcs
+            .get_mut(&raider)
+            .unwrap()
+            .abnormalities
+            .push((id, soon));
+        std::thread::sleep(Duration::from_millis(30));
+        registry.tick(&players, &usage, None);
+    };
+    finish(&mut registry, 70004);
+    assert_eq!(registry.npcs[&raider].hp, 1500);
+    assert!(registry.npcs[&raider].alive);
+    finish(&mut registry, 70005);
+    assert!(!registry.npcs[&raider].alive);
 }
 
 #[test]

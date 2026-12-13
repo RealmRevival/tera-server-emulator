@@ -58,6 +58,13 @@ impl RuntimeCatalog {
             .map_or(&[], |entry| entry.then_apply.as_slice())
     }
 
+    /// HP change abnormality `id` makes when it finishes (effect 221).
+    pub fn abnormality_hp_on_end(&self, id: u32) -> Option<crate::HpChange> {
+        self.abnormalities
+            .get(&id)
+            .and_then(|entry| entry.hp_on_end)
+    }
+
     /// Abnormalities that end together with `id` (effect 264).
     pub fn abnormality_ends_with(&self, id: u32) -> &[u32] {
         self.abnormalities
