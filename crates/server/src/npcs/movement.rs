@@ -180,6 +180,13 @@ impl SpawnedNpc {
         }
     }
 
+    /// A walk advertises its full destination. Cancel it before an ally fights in place.
+    pub(super) fn stop_wandering(&mut self, online: &Online) {
+        if self.wander_target.take().is_some() {
+            self.send_location(online, self.xyz, self.walk_speed(), NPC_MOVE_STOP);
+        }
+    }
+
     fn wander(&mut self, online: &Online, now: Instant) {
         use crate::damage::Roll;
         let Some(spec) = self.template.behavior.random_move.clone() else {

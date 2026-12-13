@@ -1,5 +1,7 @@
 # Session Handoff
 
+For #31, set `TERA_TEST_CATALOG` to a generated GF catalog and run `cargo test --locked -p tera-server valkyon_patrol -- --ignored`. On desktop, pull an Argon Soldier within 200 units of a walking Valkyon guard. Check whether the guard interrupts the walk, turns and attacks.
+
 For v0.2.0-alpha, check upgrades with the default catalog and a custom format 32 catalog. The release notes read the required format from the catalog source.
 
 Personal warehouse changes have encrypted headless coverage. Verify the GF storage panel, money transfers, partial stacks, slot moves and sort. Check the unknown page fields and withdrawal layout before extending beyond one page.

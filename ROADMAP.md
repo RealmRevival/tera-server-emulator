@@ -61,7 +61,7 @@ Everything below passes headless or encrypted loopback tests but has not been co
 - [ ] Branch choices, repeat turn-ins, counted gathers and condition feedback; the NPC menu reopening after a turn-in; completed story journal entries.
 - [ ] The Add to Quest Tracker toggle and tracker persistence after quest updates and reconnect.
 - [ ] The native quest share prompt and cancel layouts, then wire the desktop dialog.
-- [ ] NPC movement packets and patrols; the injured Deplen model on repeated approaches, the shared phase rules with Bertell and the Zo-Zo departure.
+- [ ] NPC movement packets and patrols, including visible interruption of a Valkyon walk on combat entry (#31); the injured Deplen model on repeated approaches, the shared phase rules with Bertell and the Zo-Zo departure.
 
 ### Players, items and services
 

@@ -222,6 +222,7 @@ impl NpcRegistry {
                 && npc.is_ally_fighter()
                 && let Some(other) = npc.find_npc_target(&npc_index)
             {
+                npc.stop_wandering(&online);
                 npc.npc_target = Some(other);
                 npc.set_state(&online, NpcStatus::Combat, other);
             }

@@ -476,3 +476,127 @@ fn a_conversation_holds_the_npc_and_its_end_cancels_the_talking_pose() {
         guard
     );
 }
+
+#[test]
+fn guard_stops_wandering_to_assist_the_player() {
+    let mut catalog = guard_catalog();
+    catalog
+        .apply_world_content(
+            r#"{"npcRandomMoves":[{"npc":{"huntingZoneId":99,"templateId":165},"radius":500.0,
+        "checkIntervalMs":5000,"moveProbability":1.0,"socialProbability":0.0,
+        "minDistance":100.0,"maxDistance":200.0}]}"#,
+        )
+        .unwrap();
+    check_patrol_assist(catalog, ZONE, GUARD, RAIDER);
+}
+
+#[test]
+#[ignore = "requires a locally generated GF 115.02 catalog"]
+fn valkyon_patrol_engages_an_argon_soldier() {
+    let path = std::env::var_os("TERA_TEST_CATALOG")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| {
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/game_data")
+        });
+    let mut catalog = RuntimeCatalog::from_cache(&path).unwrap();
+    catalog.load_embedded_world_content().unwrap();
+    check_patrol_assist(
+        catalog,
+        5,
+        QuestNpc {
+            hunting_zone_id: 599,
+            template_id: 165,
+        },
+        QuestNpc {
+            hunting_zone_id: 599,
+            template_id: 5022,
+        },
+    );
+}
+
+fn check_patrol_assist(
+    catalog: RuntimeCatalog,
+    zone: i32,
+    guard_key: QuestNpc,
+    enemy_key: QuestNpc,
+) {
+    use tera_protocol::packets::{S_EACH_SKILL_RESULT, S_NPC_LOCATION};
+    let catalog = Arc::new(catalog);
+    let space = WorldSpace::Shared(zone);
+    let mut registry = NpcRegistry::default();
+    registry.attach_catalog(catalog.clone());
+    registry.ensure_space(space, &catalog);
+    let index = registry.snapshot(|_| true);
+    let (guard, enemy) = registry
+        .npcs
+        .values()
+        .filter(|npc| npc.template.key == guard_key)
+        .filter_map(|npc| Some((npc.game_id, npc.find_npc_target(&index)?)))
+        .filter(|&(_, id)| registry.npcs[&id].template.key == enemy_key)
+        .min_by_key(|&(id, _)| id)
+        .expect("no guard beside the requested enemy");
+    registry.npcs.retain(|&id, _| id == guard || id == enemy);
+    let (players, mut inbox) = watcher(&registry);
+    let destination = registry.npcs[&enemy].xyz;
+    let npc = registry.npcs.get_mut(&guard).unwrap();
+    let [x, y, z] = npc.xyz;
+    {
+        let mut online = players.lock();
+        let player = online.players.get_mut(&1).unwrap();
+        player.zone = zone;
+        [player.x, player.y, player.z] = [x, y, z];
+        player.hp = 10000;
+        player.max_hp = player.hp;
+        // Start a real walk without waiting for a random idle roll.
+        npc.wander_target = Some(destination);
+        npc.idle(&online, Instant::now());
+    }
+    let position = npc.xyz;
+    assert_ne!(position, [x, y, z]);
+    registry.apply_damage(space, enemy, 1, 1).unwrap();
+    assert_eq!(registry.npcs[&enemy].aggro_target, Some(1));
+    let hp = registry.npcs[&enemy].hp;
+    let usage = crate::fallbacks::Usage::default();
+    let deadline = Instant::now() + Duration::from_secs(8);
+    let mut walked = false;
+    let mut stopped = false;
+    loop {
+        registry.tick(&players, &usage, None);
+        while let Ok(frame) = inbox.try_recv() {
+            match u16::from_le_bytes([frame[2], frame[3]]) {
+                S_NPC_LOCATION::OPCODE => {
+                    let loc = S_NPC_LOCATION::decode(&frame).unwrap();
+                    if loc.GameId == guard {
+                        if loc.MoveType == 0 && [loc.DestX, loc.DestY, loc.DestZ] == destination {
+                            walked = true;
+                        }
+                        if loc.MoveType == 7 && [loc.DestX, loc.DestY, loc.DestZ] == position {
+                            stopped = walked;
+                        }
+                    }
+                }
+                S_NPC_STATUS::OPCODE => {
+                    let status = S_NPC_STATUS::decode(&frame).unwrap();
+                    if status.GameId == guard && status.Status == 2 {
+                        assert!(stopped, "guard entered combat without stopping its walk");
+                    }
+                }
+                S_EACH_SKILL_RESULT::OPCODE => {
+                    let hit = S_EACH_SKILL_RESULT::decode(&frame).unwrap();
+                    if hit.Source == guard && hit.Target == enemy && hit.Value > 0 {
+                        assert!(registry.npcs[&enemy].hp < hp);
+                        if registry.npcs[&enemy].alive {
+                            assert_eq!(registry.npcs[&enemy].aggro_target, Some(1));
+                        }
+                        assert!(stopped, "guard hit the enemy without stopping its walk");
+                        assert!(registry.npcs[&guard].wander_target.is_none());
+                        return;
+                    }
+                }
+                _ => {}
+            }
+        }
+        assert!(Instant::now() < deadline, "guard did not hit the enemy");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
