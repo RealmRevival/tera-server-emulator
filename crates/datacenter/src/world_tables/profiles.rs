@@ -30,23 +30,32 @@ pub(super) fn split(rows: Vec<Row>) -> io::Result<(Vec<Row>, Vec<Row>)> {
     Ok((mapping, profiles))
 }
 pub(super) fn expand(section: &str, rows: Vec<Row>, profiles: Vec<Row>) -> io::Result<Vec<Value>> {
-    let bodies: HashMap<u64, Row> = profiles
-        .into_iter()
-        .map(|mut body| {
-            let id = body
-                .remove(PROFILE)
-                .and_then(|id| id.as_u64())
-                .ok_or_else(|| invalid(format!("{section}_profiles.tsv: no profile ID")))?;
-            Ok((id, body))
-        })
-        .collect::<io::Result<_>>()?;
+    let mut bodies = HashMap::new();
+    let file = layout::path(&format!("{section}_profiles"))?;
+    for (index, mut body) in profiles.into_iter().enumerate() {
+        let id = body
+            .remove(PROFILE)
+            .and_then(|v| v.as_u64())
+            .filter(|id| *id != 0)
+            .ok_or_else(|| invalid(format!("{file}:{}:{PROFILE}: invalid ID", index + 2)))?;
+        if bodies.insert(id, body).is_some() {
+            return Err(invalid(format!(
+                "{file}:{}:{PROFILE}: duplicate ID {id}",
+                index + 2
+            )));
+        }
+    }
+    let file = layout::path(section)?;
     rows.into_iter()
-        .map(|mut row| {
+        .enumerate()
+        .map(|(index, mut row)| {
             let body = row
                 .remove(PROFILE)
                 .and_then(|id| id.as_u64())
                 .and_then(|id| bodies.get(&id))
-                .ok_or_else(|| invalid(format!("{section}.tsv: unknown profile")))?;
+                .ok_or_else(|| {
+                    invalid(format!("{file}:{}:{PROFILE}: unknown profile", index + 2))
+                })?;
             row.extend(body.clone());
             Ok(Value::Object(row))
         })

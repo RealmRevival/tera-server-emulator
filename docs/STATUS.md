@@ -1,6 +1,7 @@
 # Research & Implementation Status
 
 ## Source organization and table checks
+- Tests regenerate the complete embedded world, check registered gameplay files and reject invalid parent links, profiles, headers and unused tables. A forced replacement failure restores both originals.
 - DataCenter tests pass after isolating table I/O, shared profiles, world imports, quest objectives and combat skill extraction.
 - The gameplay modules share the TSV row parser. Asset tests exercise class, resource and combat lookups through the crate root.
 - Gameplay readers and datasheet writers share path constants. The progress check passes with the new coverage and class paths.

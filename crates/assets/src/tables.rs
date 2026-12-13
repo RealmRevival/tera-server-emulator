@@ -7,10 +7,15 @@ pub struct Table {
 }
 
 macro_rules! tables {
- ($($id:ident => $path:literal),* $(,)?) => {
- $(pub const $id: Table = Table {path:$path,text:include_str!(concat!("../../../assets/game/",$path))};)*
- pub const ALL: &[Table] = &[$($id),*];
- }
+    ($($id:ident => $path:literal),* $(,)?) => {
+        $(
+            pub const $id: Table = Table {
+                path: $path,
+                text: include_str!(concat!("../../../assets/game/", $path)),
+            };
+        )*
+        pub const ALL: &[Table] = &[$($id),*];
+    };
 }
 
 tables! {

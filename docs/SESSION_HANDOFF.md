@@ -1,6 +1,6 @@
 # Session Handoff
 
-Maintenance. World import, world tables and runtime extraction have separate domain modules. Keep table IDs in world_tables/layout.rs.
+Maintenance. Run the world_tables tests after changing layout or regeneration. Unknown TSV files stop a write and failed replacements roll back.
 
 For v0.2.0-alpha, check upgrades with the default catalog and a custom format 32 catalog. The release notes read the required format from the catalog source.
 

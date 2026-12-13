@@ -38,4 +38,4 @@ cargo run -p tera-datacenter --release -- import-world-content --input <Datashee
 cargo run -p tera-datacenter --release -- world-tables --input data/world_content.generated.json --output assets/world --check
 ```
 
-Writing replaces every `*.tsv` here. Put corrections in `assets/world_corrections`, never in these tables, so a regeneration reproduces them. A `data/world_content.local.json` file, when present, replaces these tables at startup for experiments.
+The writer stages and reads back the full document before publishing changes. It skips unchanged tables, removes obsolete registered tables and rolls back failed replacements. Unknown TSV files stop regeneration. Keep other exports outside this directory. Put corrections in `assets/world_corrections`, never in these tables, so a regeneration reproduces them. A `data/world_content.local.json` file, when present, replaces these tables at startup for experiments.

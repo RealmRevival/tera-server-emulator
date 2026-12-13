@@ -101,6 +101,12 @@ pub fn discover(root: &Path) -> io::Result<Vec<(&'static str, PathBuf)>> {
             let entry = entry?;
             let file = entry.path();
             let kind = entry.file_type()?;
+            if kind.is_symlink() {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    format!("unexpected link {}", file.display()),
+                ));
+            }
             if kind.is_dir() {
                 visit(root, &file, files)?;
             } else if file.extension().is_some_and(|ext| ext == "tsv") {
@@ -121,6 +127,21 @@ pub fn discover(root: &Path) -> io::Result<Vec<(&'static str, PathBuf)>> {
             }
         }
         Ok(())
+    }
+    let mut names = std::collections::BTreeSet::new();
+    let mut paths = std::collections::BTreeSet::new();
+    for &(id, relative) in TABLES {
+        if !names.insert(id)
+            || !paths.insert(relative.to_ascii_lowercase())
+            || Path::new(relative)
+                .components()
+                .any(|c| !matches!(c, std::path::Component::Normal(_)))
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                format!("invalid or duplicate table {id} ({relative})"),
+            ));
+        }
     }
     let mut files = Vec::new();
     visit(root, root, &mut files)?;

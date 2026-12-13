@@ -4,12 +4,19 @@ use super::*;
 
 fn parse_table(name: &str, text: &str) -> io::Result<Vec<Row>> {
     let mut lines = text.lines();
-    let header: Vec<&str> = lines
-        .next()
-        .unwrap_or_default()
-        .split('\t')
-        .filter(|column| !column.is_empty())
-        .collect();
+    let header: Vec<_> = lines.next().unwrap_or_default().split('\t').collect();
+    if text == "\n" || text == "\r\n" {
+        return Ok(Vec::new());
+    }
+    let mut seen = BTreeSet::new();
+    for (i, column) in header.iter().enumerate() {
+        if column.trim().is_empty() || !seen.insert(column) {
+            return Err(invalid(format!(
+                "{name}:1:{}: empty or duplicate column {column:?}",
+                i + 1
+            )));
+        }
+    }
     lines
         .enumerate()
         .filter(|(_, line)| !line.is_empty())
@@ -17,7 +24,7 @@ fn parse_table(name: &str, text: &str) -> io::Result<Vec<Row>> {
             let cells: Vec<&str> = line.split('\t').collect();
             if cells.len() != header.len() {
                 return Err(invalid(format!(
-                    "{name}.tsv:{}: {} cells for {} columns",
+                    "{name}:{}: {} cells for {} columns",
                     index + 2,
                     cells.len(),
                     header.len()
@@ -29,7 +36,7 @@ fn parse_table(name: &str, text: &str) -> io::Result<Vec<Row>> {
                     continue;
                 }
                 let value = serde_json::from_str(cell)
-                    .map_err(|error| invalid(format!("{name}.tsv:{}: {error}", index + 2)))?;
+                    .map_err(|error| invalid(format!("{name}:{}:{column}: {error}", index + 2)))?;
                 row.insert((*column).to_owned(), value);
             }
             Ok(row)
@@ -59,7 +66,11 @@ fn load(source: Source, table: &str) -> io::Result<Vec<Row>> {
     let Some(text) = source(table)? else {
         return Ok(Vec::new());
     };
-    let rows = parse_table(table, &text)?;
+    decode(source, table, &text)
+}
+
+fn decode(source: Source, table: &str, text: &str) -> io::Result<Vec<Row>> {
+    let rows = parse_table(layout::path(table)?, text)?;
     let lists: BTreeSet<String> = rows
         .iter()
         .flat_map(|row| row.keys())
@@ -69,12 +80,24 @@ fn load(source: Source, table: &str) -> io::Result<Vec<Row>> {
     for path in &lists {
         let name = child_name(table, path);
         let mut grouped: HashMap<usize, Vec<Row>> = HashMap::new();
-        for mut child in load(source, &name)? {
+        let file = layout::path(&name)?;
+        for (index, mut child) in load(source, &name)?.into_iter().enumerate() {
             let parent = child
                 .remove(PARENT)
                 .and_then(|parent| parent.as_u64())
                 .and_then(|parent| usize::try_from(parent).ok())
-                .ok_or_else(|| invalid(format!("{name}.tsv: row without {PARENT}")))?;
+                .filter(|&id| {
+                    id > 0
+                        && rows
+                            .get(id - 1)
+                            .is_some_and(|row| row.contains_key(&format!("{path}{COUNT}")))
+                })
+                .ok_or_else(|| {
+                    invalid(format!(
+                        "{file}:{}:{PARENT}: missing or invalid parent",
+                        index + 2
+                    ))
+                })?;
             grouped.entry(parent).or_default().push(child);
         }
         children.insert(path.clone(), grouped);
@@ -91,7 +114,8 @@ fn load(source: Source, table: &str) -> io::Result<Vec<Row>> {
                         .unwrap_or_default();
                     if Some(items.len() as u64) != value.as_u64() {
                         return Err(invalid(format!(
-                            "{table}.tsv:{}: {path} expects {value} child rows, found {}",
+                            "{}:{}: {path} expects {value} child rows, found {}",
+                            layout::path(table)?,
                             index + 2,
                             items.len()
                         )));
@@ -112,10 +136,10 @@ pub fn read(source: impl Fn(&str) -> io::Result<Option<String>>) -> io::Result<V
     let source: Source = &source;
     let mut document = Row::new();
     for &(section, profiled) in SECTIONS {
-        if source(section)?.is_none() {
+        let Some(text) = source(section)? else {
             continue;
-        }
-        let rows = load(source, section)?;
+        };
+        let rows = decode(source, section, &text)?;
         let items: Vec<Value> = if profiled {
             let profiles = load(source, &format!("{section}_profiles"))?;
             profiles::expand(section, rows, profiles)?
@@ -129,18 +153,31 @@ pub fn read(source: impl Fn(&str) -> io::Result<Option<String>>) -> io::Result<V
 
 /// Reads the tables from a directory.
 pub fn read_dir(directory: &Path) -> io::Result<Value> {
-    read(
-        |name| match fs::read_to_string(directory.join(layout::path(name)?)) {
-            Ok(text) => Ok(Some(text)),
-            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
-            Err(error) => Err(error),
-        },
-    )
+    let files: BTreeMap<_, _> = layout::discover(directory)?.into_iter().collect();
+    read_checked(files.keys().copied(), |id| {
+        files.get(id).map(fs::read_to_string).transpose()
+    })
+}
+
+// Every discovered child table must be reached through its parent's list column.
+fn read_checked<'a>(
+    ids: impl Iterator<Item = &'a str>,
+    source: impl Fn(&str) -> io::Result<Option<String>>,
+) -> io::Result<Value> {
+    let unused = std::cell::RefCell::new(ids.collect::<BTreeSet<_>>());
+    let document = read(|name| {
+        unused.borrow_mut().remove(name);
+        source(name)
+    })?;
+    if let Some(id) = unused.into_inner().first() {
+        return Err(invalid(format!("unreferenced table {}", layout::path(id)?)));
+    }
+    Ok(document)
 }
 
 /// The tables tracked in `assets/world`, compiled into the binary.
 pub fn embedded() -> io::Result<Value> {
-    read(|name| {
+    read_checked(EMBEDDED.iter().map(|(name, _)| *name), |name| {
         Ok(EMBEDDED
             .iter()
             .find(|(table, _)| *table == name)
@@ -151,7 +188,7 @@ pub fn embedded() -> io::Result<Value> {
 /// Curated inputs for regeneration only. The server uses the complete world tables.
 pub(crate) fn corrections() -> io::Result<Value> {
     const TABLES: &[(&str, &str)] = include!(concat!(env!("OUT_DIR"), "/world_corrections.rs"));
-    read(|name| {
+    read_checked(TABLES.iter().map(|(name, _)| *name), |name| {
         Ok(TABLES
             .iter()
             .find(|(table, _)| *table == name)

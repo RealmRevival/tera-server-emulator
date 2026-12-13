@@ -132,3 +132,64 @@ fn embedded_tables_parse() {
     }));
     assert_eq!(world.as_object().unwrap().len(), SECTIONS.len());
 }
+
+#[test]
+fn rejects_broken_links_headers_and_unused_tables() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    write(&sample(), root).unwrap();
+    let attacks = root.join("npc/combat_ai/attacks.tsv");
+    let original = fs::read_to_string(&attacks).unwrap();
+    for (text, expected) in [
+        ("a\ta\n", "duplicate"),
+        ("a\tb\n1\n", "cells"),
+        ("@parent\tid\n999\t2\n", "@parent"),
+        ("id\nbad\n", ":2:id"),
+    ] {
+        fs::write(&attacks, text).unwrap();
+        let error = read_dir(root).unwrap_err().to_string();
+        assert!(
+            error.contains("attacks.tsv") && error.contains(expected),
+            "{error}"
+        );
+    }
+    fs::write(&attacks, original).unwrap();
+    fs::write(root.join("npc/combat_ai/profiles.tsv"), "profile\n1\n1\n").unwrap();
+    assert!(
+        read_dir(root)
+            .unwrap_err()
+            .to_string()
+            .contains("duplicate ID")
+    );
+    write(&sample(), root).unwrap();
+    fs::write(root.join("work/abnormalities.tsv"), "id\n1\n").unwrap();
+    assert!(
+        read_dir(root)
+            .unwrap_err()
+            .to_string()
+            .contains("unreferenced")
+    );
+    fs::write(root.join("work/unknown.tsv"), "id\n").unwrap();
+    assert!(write(&sample(), root).is_err());
+}
+
+#[test]
+fn invalid_generation_preserves_world_and_unchanged_files_keep_line_endings() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    write(&sample(), root).unwrap();
+    let path = root.join("npc/phases.tsv");
+    let text = fs::read_to_string(&path).unwrap().replace('\n', "\r\n");
+    fs::write(&path, &text).unwrap();
+    write(&sample(), root).unwrap();
+    assert_eq!(fs::read_to_string(&path).unwrap(), text);
+    assert!(write(&json!({"npcPhases":[{"unknown":[{"id":1}]}]}), root).is_err());
+    assert_eq!(read_dir(root).unwrap(), with_all_sections(sample()));
+}
+
+#[test]
+fn regenerate_embedded_world() {
+    let dir = tempfile::tempdir().unwrap();
+    let world = embedded().unwrap();
+    assert_eq!(write(&world, dir.path()).unwrap().len(), EMBEDDED.len());
+}

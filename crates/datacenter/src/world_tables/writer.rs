@@ -126,16 +126,116 @@ pub fn write(document: &Value, directory: &Path) -> io::Result<Vec<(String, usiz
         writer.tables.entry(section.to_owned()).or_default();
         writer.add(section, mapping);
     }
-    fs::create_dir_all(directory)?;
-    for (_, path) in layout::discover(directory)? {
-        fs::remove_file(path)?;
+    let mut expected = document
+        .as_object()
+        .cloned()
+        .ok_or_else(|| invalid("world must be an object"))?;
+    for &(id, _) in SECTIONS {
+        expected
+            .entry(id)
+            .or_insert_with(|| Value::Array(Vec::new()));
     }
+    fs::create_dir_all(directory)?;
+    let previous = layout::discover(directory)?;
+    let stage = tempfile::tempdir_in(directory)?;
     let mut written = Vec::new();
     for (name, rows) in &writer.tables {
-        let path = directory.join(layout::path(name)?);
+        let path = stage.path().join(layout::path(name)?);
         fs::create_dir_all(path.parent().unwrap())?;
         fs::write(path, table_text(rows)?)?;
         written.push((name.clone(), rows.len()));
     }
+    if read_dir(stage.path())? != Value::Object(expected) {
+        return Err(invalid("staged world tables differ from input"));
+    }
+    let mut updates = Vec::new();
+    for name in writer.tables.keys() {
+        let relative = layout::path(name)?;
+        let target = directory.join(relative);
+        let new = stage.path().join(relative);
+        if target.try_exists()?
+            && fs::read_to_string(&target)?.replace("\r\n", "\n") == fs::read_to_string(&new)?
+        {
+            continue;
+        }
+        fs::create_dir_all(target.parent().unwrap())?;
+        updates.push((target, Some(new)));
+    }
+    for (id, path) in previous {
+        if !writer.tables.contains_key(id) {
+            updates.push((path, None));
+        }
+    }
+    publish(directory, updates)?;
     Ok(written)
+}
+
+use std::path::PathBuf;
+
+// Keep the old files until every replacement and stale-table removal succeeds.
+fn publish(directory: &Path, updates: Vec<(PathBuf, Option<PathBuf>)>) -> io::Result<()> {
+    let backup = tempfile::tempdir_in(directory)?;
+    let mut undo = Vec::new();
+    let result =
+        updates
+            .into_iter()
+            .enumerate()
+            .try_for_each(|(index, (target, new))| -> io::Result<()> {
+                let old = if target.try_exists()? {
+                    let path = backup.path().join(index.to_string());
+                    fs::rename(&target, &path)?;
+                    Some(path)
+                } else {
+                    None
+                };
+                undo.push((target.clone(), old));
+                if let Some(new) = new {
+                    fs::rename(new, target)?;
+                }
+                Ok(())
+            });
+    if let Err(error) = result {
+        for (target, old) in undo.into_iter().rev() {
+            let restore = match old {
+                Some(path) => fs::rename(path, &target),
+                None => match fs::remove_file(&target) {
+                    Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
+                    result => result,
+                },
+            };
+            if let Err(e) = restore {
+                return Err(io::Error::other(format!(
+                    "{error}, restoring {} failed ({e}), backups in {}",
+                    target.display(),
+                    backup.keep().display()
+                )));
+            }
+        }
+        return Err(error);
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn failed_replacement_restores_previous_tables() {
+        let dir = tempfile::tempdir().unwrap();
+        let a = dir.path().join("a");
+        let b = dir.path().join("b");
+        let new = dir.path().join("new");
+        fs::write(&a, "first").unwrap();
+        fs::write(&b, "second").unwrap();
+        fs::write(&new, "changed").unwrap();
+        assert!(
+            publish(
+                dir.path(),
+                vec![(a.clone(), Some(new.clone())), (b.clone(), Some(new))]
+            )
+            .is_err()
+        );
+        assert_eq!(fs::read_to_string(a).unwrap(), "first");
+        assert_eq!(fs::read_to_string(b).unwrap(), "second");
+    }
 }

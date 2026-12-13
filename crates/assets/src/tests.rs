@@ -73,3 +73,55 @@ fn class_resources_follow_level_and_class() {
     assert_eq!((gunner.max, gunner.initial()), (1220, 0));
     assert_eq!(class_resource(9, 65).unwrap().max, 1500);
 }
+
+#[test]
+fn registered_tables_have_unique_paths_headers_and_consistent_width() {
+    let mut paths = std::collections::BTreeSet::new();
+    for table in tables::ALL {
+        let path = table.path;
+        assert!(paths.insert(path.to_ascii_lowercase()), "{path}");
+        let mut lines = table.text.lines();
+        let mut columns = std::collections::BTreeSet::new();
+        for column in lines.next().unwrap().split('\t') {
+            assert!(
+                !column.is_empty() && columns.insert(column),
+                "{path}: {column}"
+            );
+        }
+        for (index, line) in lines.enumerate() {
+            assert_eq!(
+                line.split('\t').count(),
+                columns.len(),
+                "{path}:{}",
+                index + 2
+            );
+        }
+    }
+}
+
+#[test]
+fn gameplay_registry_covers_every_tsv() {
+    use std::{
+        collections::BTreeSet,
+        fs,
+        path::{Path, PathBuf},
+    };
+    fn collect(dir: &Path, files: &mut BTreeSet<PathBuf>) {
+        for entry in fs::read_dir(dir).unwrap() {
+            let entry = entry.unwrap();
+            let path = entry.path();
+            if entry.file_type().unwrap().is_dir() {
+                collect(&path, files);
+            } else if path.extension().is_some_and(|ext| ext == "tsv") {
+                files.insert(path);
+            }
+        }
+    }
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/game");
+    let mut files = BTreeSet::new();
+    collect(&root, &mut files);
+    assert_eq!(
+        files,
+        tables::ALL.iter().map(|t| root.join(t.path)).collect()
+    );
+}
