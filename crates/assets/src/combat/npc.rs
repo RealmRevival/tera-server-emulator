@@ -1,0 +1,116 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
+use crate::table::rows;
+use std::collections::HashMap;
+use std::sync::OnceLock;
+/// NPC critical stats (`combat/npc/critical.tsv`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct NpcCritical {
+    pub critical_factor: f64,
+    pub critical_resist: f64,
+    pub critical_power: f64,
+    pub direction_adjust: [f64; 3],
+}
+
+/// Critical stats for an NPC template, or the common default.
+pub fn npc_critical(hunting_zone_id: u16, template_id: u32) -> NpcCritical {
+    static TABLE: OnceLock<HashMap<(u16, u32), NpcCritical>> = OnceLock::new();
+    let table = TABLE.get_or_init(|| {
+        rows(crate::tables::NPC_CRITICAL)
+            .map(|row| {
+                (
+                    (row.get(0), row.get(1)),
+                    NpcCritical {
+                        critical_factor: row.get(2),
+                        critical_resist: row.get(3),
+                        critical_power: row.get(4),
+                        direction_adjust: [row.get(5), row.get(6), row.get(7)],
+                    },
+                )
+            })
+            .collect()
+    });
+    table
+        .get(&(hunting_zone_id, template_id))
+        .or_else(|| table.get(&(0, 0)))
+        .copied()
+        .unwrap_or_else(|| panic!("combat/npc/critical.tsv lacks the default row"))
+}
+
+/// Authored `(walk_speed, run_speed)` for an NPC template (`combat/npc/speeds.tsv`), or the
+/// common default when the template shares it or is absent.
+pub fn npc_speeds(hunting_zone_id: u16, template_id: u32) -> (i16, i16) {
+    static TABLE: OnceLock<HashMap<(u16, u32), (i16, i16)>> = OnceLock::new();
+    let table = TABLE.get_or_init(|| {
+        rows(crate::tables::NPC_SPEEDS)
+            .map(|row| ((row.get(0), row.get(1)), (row.get(2), row.get(3))))
+            .collect()
+    });
+    table
+        .get(&(hunting_zone_id, template_id))
+        .or_else(|| table.get(&(0, 0)))
+        .copied()
+        .unwrap_or_else(|| panic!("combat/npc/speeds.tsv lacks the default row"))
+}
+
+/// Authored anger mode of an NPC template (`NpcData/Template/Anger`), apart from the gauge size
+/// that the GF client DataCenter keeps.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct NpcAnger {
+    /// How long anger mode lasts once the gauge fills (`time`).
+    pub time_ms: u32,
+    /// Run speed multiplier while in anger mode (`moveSpeedUpRate`).
+    pub move_speed_up_rate: f32,
+    /// Death ends anger mode (`clearAngerModeWhenDied`).
+    pub clear_when_died: bool,
+}
+
+/// Anger mode for an NPC template (`combat/npc/anger.tsv`), or the common default.
+pub fn npc_anger(hunting_zone_id: u16, template_id: u32) -> NpcAnger {
+    static TABLE: OnceLock<HashMap<(u16, u32), NpcAnger>> = OnceLock::new();
+    let table = TABLE.get_or_init(|| {
+        rows(crate::tables::NPC_ANGER)
+            .map(|row| {
+                (
+                    (row.get(0), row.get(1)),
+                    NpcAnger {
+                        time_ms: row.get(2),
+                        move_speed_up_rate: row.get(3),
+                        clear_when_died: row.get::<u8>(4) != 0,
+                    },
+                )
+            })
+            .collect()
+    });
+    table
+        .get(&(hunting_zone_id, template_id))
+        .or_else(|| table.get(&(0, 0)))
+        .copied()
+        .unwrap_or_else(|| panic!("combat/npc/anger.tsv lacks the default row"))
+}
+
+/// HP bar count of a boss gauge (`combat/boss_gauge_layers.tsv`), when it has more than one.
+pub fn boss_gauge_layers(hunting_zone: u16, template: u32) -> Option<u32> {
+    static TABLE: OnceLock<HashMap<(u16, u32), u32>> = OnceLock::new();
+    TABLE
+        .get_or_init(|| {
+            rows(crate::tables::BOSS_GAUGE_LAYERS)
+                .map(|row| ((row.get(0), row.get(1)), row.get(2)))
+                .collect()
+        })
+        .get(&(hunting_zone, template))
+        .copied()
+}
+
+/// Motion-1 air-reaction ID for a normal/minion NPC `(hunting_zone_id, template_id)`.
+pub fn npc_air_reaction_id(hunting_zone_id: u16, template_id: u32) -> Option<u32> {
+    static TABLE: OnceLock<HashMap<(u16, u32), u32>> = OnceLock::new();
+    TABLE
+        .get_or_init(|| {
+            rows(crate::tables::NPC_AIR_REACTIONS)
+                .map(|row| ((row.get(0), row.get(1)), row.get(2)))
+                .collect()
+        })
+        .get(&(hunting_zone_id, template_id))
+        .copied()
+}

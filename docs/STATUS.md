@@ -1,6 +1,7 @@
 # Research & Implementation Status
 
 ## Source organization and table checks
+- The gameplay modules share the TSV row parser. Asset tests exercise class, resource and combat lookups through the crate root.
 - Gameplay readers and datasheet writers share path constants. The progress check passes with the new coverage and class paths.
 - World tables and corrections share a nested layout. Round-trip and embedded correction tests pass.
 - The build and importer resolve logical table IDs through a shared registry. Discovery rejects unregistered TSV files.

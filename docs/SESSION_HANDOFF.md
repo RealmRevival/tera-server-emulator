@@ -1,6 +1,6 @@
 # Session Handoff
 
-Maintenance. Register gameplay paths in tera-assets tables.rs. Coverage weights live in game/coverage and leveling rules in game/progression.
+Maintenance. Gameplay readers are grouped by domain under crates/assets/src. The crate root re-exports their public API.
 
 For v0.2.0-alpha, check upgrades with the default catalog and a custom format 32 catalog. The release notes read the required format from the catalog source.
 
