@@ -35,9 +35,15 @@ pub enum Stat {
     DamageTaken,
     /// Multiplier of the damage the creature deals; `1` by default.
     DamageDealt,
+    /// Multiplier of the distance skill stages move the creature (lunges, charges); `1` by
+    /// default. Slows author it next to their run-speed cut.
+    SkillMoveRate,
 }
 
-const STATS: usize = 11;
+const STATS: usize = 12;
+
+/// The historical floor of the skill movement multiplier.
+pub const MIN_SKILL_MOVE_RATE: f64 = 0.0001;
 
 impl Stat {
     /// The stat an effect `type` changes.
@@ -52,6 +58,7 @@ impl Stat {
             8 => Self::Impact,
             9 => Self::Balance,
             24 | 45 => Self::AttackSpeed,
+            28 => Self::SkillMoveRate,
             104 => Self::DamageTaken,
             162 => Self::DamageDealt,
             _ => return None,
@@ -99,11 +106,17 @@ impl Default for StatSheet {
         let mut sheet = Self([0.0; STATS]);
         sheet.set(Stat::DamageTaken, 1.0);
         sheet.set(Stat::DamageDealt, 1.0);
+        sheet.set(Stat::SkillMoveRate, 1.0);
         sheet
     }
 }
 
 impl StatSheet {
+    /// The skill movement multiplier, no lower than the historical floor.
+    pub fn skill_move_rate(&self) -> f64 {
+        self.get(Stat::SkillMoveRate).max(MIN_SKILL_MOVE_RATE)
+    }
+
     pub fn get(&self, stat: Stat) -> f64 {
         self.0[stat.index()]
     }
@@ -238,6 +251,18 @@ mod tests {
         // Power: 100 + 20 + 10% of the own 100; HP: 1200 + 10% of 1200.
         assert!((stats.get(Stat::Power) - 130.0001).abs() < 1e-3);
         assert!((stats.get(Stat::MaxHp) - 1320.0012).abs() < 1e-2);
+    }
+
+    #[test]
+    fn slows_scale_skill_movement_down_to_the_historical_floor() {
+        let mut stats = StatSheet::default();
+        assert_eq!(stats.skill_move_rate(), 1.0);
+        let frostbite = effect(28, 3, 0.7);
+        stats.apply([(&frostbite, 1)]);
+        assert!((stats.skill_move_rate() - 0.7).abs() < 1e-6);
+        let rooted = effect(28, 4, 0.0);
+        stats.apply([(&rooted, 1)]);
+        assert_eq!(stats.skill_move_rate(), MIN_SKILL_MOVE_RATE);
     }
 
     #[test]

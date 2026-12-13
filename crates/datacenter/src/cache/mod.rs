@@ -400,6 +400,8 @@ struct AbnormalityEntry {
     hp_on_end: Option<HpChange>,
     #[serde(default)]
     cooldown_scale: Option<f32>,
+    #[serde(default)]
+    blocks_skills: bool,
 }
 
 /// An HP change an abnormality makes when it finishes (`AbnormalityEffect` type 221): method

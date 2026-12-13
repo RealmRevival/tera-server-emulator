@@ -165,7 +165,15 @@ impl NpcRegistry {
                     continue;
                 }
             }
+            npc.skill_move_rate = 1.0;
+            npc.silenced = false;
             if !npc.abnormalities.is_empty() {
+                if let Some(catalog) = catalog.as_deref() {
+                    npc.skill_move_rate = npc.stat_sheet(now, catalog).skill_move_rate() as f32;
+                    npc.silenced = npc.abnormalities.iter().any(|&(id, until)| {
+                        until > now && catalog.abnormality_blocks_skill(id, &[])
+                    });
+                }
                 if npc.expire_abnormalities(&online, now, catalog.as_deref()) {
                     // Scripted self-destruction: the death runs after this pass.
                     finished.push(npc.game_id);

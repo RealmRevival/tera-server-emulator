@@ -132,6 +132,8 @@ pub(in crate::combat) async fn play_skill(
     // the root motion along its facing) and sends it as the stage destination; the GF client
     // moves toward that point. A Backstep arrives without a destination, so it would play in
     // place. Terrain collision of the end point is not modelled.
+    // Slows and rush buffs scale how far a moving stage carries the caster (type 28).
+    root_motion_distance *= visit.stat_sheet().skill_move_rate() as f32;
     let dest = if moves_caster && root_motion_distance.abs() >= 10.0 && dist_sq(dest, xyz) < 1.0 {
         // With the full path free, the historical server sends no anim sequence: the client
         // plays the animation's own root motion. Explicit distances (only sent when terrain

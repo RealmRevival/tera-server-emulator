@@ -88,7 +88,9 @@ pub(super) fn prepare_cast(
         ];
         return Ok(None);
     }
-    if hp_cost >= vitals.hp
+    let blocked = visit.skill_blocked(skill_info.as_ref().map_or(&[][..], |s| &s.categories));
+    if blocked
+        || hp_cost >= vitals.hp
         || mp_cost > vitals.mp
         || (stamina_cost > 0 && (stamina_max == 0 || stamina_cost > stamina))
     {

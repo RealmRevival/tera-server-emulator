@@ -142,6 +142,10 @@ pub struct SpawnedNpc {
     pub aggro_target: Option<i32>,
     pub active_attack: Option<ActiveNpcAttack>,
     pub air_reaction_until: Option<Instant>,
+    /// Multiplier of the distance its skill stages move it (abnormality type 28).
+    pub skill_move_rate: f32,
+    /// Holds an abnormality forbidding its skills (type 210): it starts no attack.
+    pub silenced: bool,
     pub next_attack_at: Option<Instant>,
     combat_ai: combat_ai::CombatAiState,
     /// Number of attacks started; rotates through the skills in range.

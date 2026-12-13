@@ -10,7 +10,7 @@ Delayed launches now own their effects until release. Verify interrupted casts a
 
 Inventory changes now require a transaction or savepoint. Test discarding a partial stack and retrieving a stored starting item on desktop. Stored copies count toward recovery and must be retrieved for use.
 
-Rebuild the runtime catalog for format 30. Run `cargo test --locked -p tera-datacenter gf_branch_routes -- --ignored --nocapture` with local GF data. World stages restored routes in 11 missions. Verify choices and endings in 801, 3901 and 4001 on desktop. Event credits now commit together, with a savepoint per quest. Recovery checks the active step and reports changed slots. #28 and #33 still need fresh desktop evidence.
+Rebuild the runtime catalog for format 32. Run `cargo test --locked -p tera-datacenter gf_branch_routes -- --ignored --nocapture` with local GF data. World stages restored routes in 11 missions. Verify choices and endings in 801, 3901 and 4001 on desktop. Event credits now commit together, with a savepoint per quest. Recovery checks the active step and reports changed slots. #28 and #33 still need fresh desktop evidence.
 
 The opcode registry distinguishes ignored requests, empty responses, partial handlers and routes. Use `// coverage: empty` or `// coverage: partial` on registrations and rerun `tera-codegen progress` after a change.
 
@@ -61,7 +61,8 @@ Keep this file at or under 200 lines. Older sessions live in git history (and, o
 - Abnormality chains (format 28): like the historical finish, an abnormality that runs its course applies its follow-up (223, method 0) and any ending one also ends its linked abnormalities (264, method 0), on players and NPCs; a removal does not chain. Chained targets keep their authored duration. GF data: 405 follow-ups, 436 links. Desktop check: Warrior Combative Strike style buffs that turn into a second buff on expiry.
 - Finishing HP changes (format 29, effect 221, 416 GF abnormalities): when an NPC's abnormality runs out, method 1 sets HP, 2 adds the value, 3 adds `value − 1` of the maximum; reaching zero kills it through the scripted kill (scripted suicides, bombs). Player holders are not changed yet (needs the death flow). Markers without effect (241, 1,423 rows) now keep their duration, so they begin and show like any abnormality.
 - Cooldown abnormalities (format 30, effect 208 methods 0 and 3, e.g. TERA Time 0.85): cooldowns of skills in the abnormality's `bySkillCategory` (none or `9999`: every skill) scale by the value; several multiply (the historical combination is not decoded). Method 1 (Ninja per-hit cooldown steps) is left out.
-- Next: slow (28) and restraint (210) need their historical stat and hold semantics decoded first.
+- Decoded 28 and 210 (format 32). 28 is not a run-speed slow: the historical server keeps it as a skill movement multiplier (floor 0.0001) that scales how far skill stages move the holder; slows author it next to their run-speed cut. Player moving stages and NPC attack travel now follow it (221 GF rows). 210 forbids the skills of the abnormality's `bySkillCategory`, or every skill (silence): players get `S_CANNOT_START_SKILL`, NPCs start no attack (268 GF abnormalities). Desktop check: a Sorcerer frostbite shortens a mob's charge; a silence blocks skills.
+- Next: code refactors and reorganisation.
 
 ## Skill targetings (2026-12-13)
 

@@ -84,6 +84,52 @@ async fn hp_cost_and_stacked_on_hit_effects_follow_the_catalog() {
 use tera_database::QuestStart;
 
 #[tokio::test]
+async fn restraint_abnormalities_forbid_the_skills_they_name() {
+    let temp = tempfile::tempdir().unwrap();
+    let db = test_store(&temp.path().join("test.db"));
+    std::fs::write(
+        temp.path().join("player_skills.json"),
+        r#"[{"TemplateId":10101,"SkillId":10100,"IsNonDamaging":true,"StageDurationsMs":[100],
+             "SelfAbnormalities":[{"DelayMs":0,"AbnormalityId":65000}]},
+            {"TemplateId":10101,"SkillId":10200,"IsNonDamaging":true,"StageDurationsMs":[100],
+             "Categories":[1013]},
+            {"TemplateId":10101,"SkillId":10300,"IsNonDamaging":true,"StageDurationsMs":[100],
+             "Categories":[2001]}]"#,
+    )
+    .unwrap();
+    std::fs::write(
+        temp.path().join("abnormalities.json"),
+        r#"[{"Id":65000,"DurationMs":60000,"BySkillCategory":[1013],"BlocksSkills":true}]"#,
+    )
+    .unwrap();
+    let catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
+    let (address, server) = host_test_world(db, Arc::new(catalog), None, 1).await;
+    let mut client = TestClient::connect(address, "first", 1).await;
+    let cast = |id| C_START_SKILL {
+        SkillId: (1u64 << 28) | id,
+        X: 16260.0,
+        Y: 1253.0,
+        Z: -4410.0,
+        ..Default::default()
+    };
+    client.send(cast(10100)).await;
+    assert_eq!(client.receive_next::<S_ABNORMALITY_BEGIN>().await.Id, 65000);
+    tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+    client.send(cast(10200)).await;
+    assert_eq!(
+        client.receive_next::<S_CANNOT_START_SKILL>().await.SkillId,
+        (1u64 << 28) | 10200
+    );
+    client.send(cast(10300)).await;
+    assert_eq!(
+        client.receive_next::<S_ACTION_STAGE>().await.SkillId,
+        (1u64 << 28) | 10300
+    );
+    drop(client);
+    server.await.unwrap();
+}
+
+#[tokio::test]
 async fn cooldown_abnormalities_scale_the_skills_they_cover() {
     let temp = tempfile::tempdir().unwrap();
     let db = test_store(&temp.path().join("test.db"));
@@ -117,19 +163,24 @@ async fn cooldown_abnormalities_scale_the_skills_they_cover() {
     tokio::time::sleep(std::time::Duration::from_millis(150)).await;
     client.send(cast(10200)).await;
     assert_eq!(
-        client.receive_next::<S_START_COOLTIME_SKILL>().await.Milliseconds,
+        client
+            .receive_next::<S_START_COOLTIME_SKILL>()
+            .await
+            .Milliseconds,
         500
     );
     tokio::time::sleep(std::time::Duration::from_millis(150)).await;
     client.send(cast(10300)).await;
     assert_eq!(
-        client.receive_next::<S_START_COOLTIME_SKILL>().await.Milliseconds,
+        client
+            .receive_next::<S_START_COOLTIME_SKILL>()
+            .await
+            .Milliseconds,
         1000
     );
     drop(client);
     server.await.unwrap();
 }
-
 
 #[tokio::test]
 async fn an_expired_buff_applies_its_follow_up() {

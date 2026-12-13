@@ -430,6 +430,9 @@ struct Abnormality {
     /// Cooldown multiplier of the skills in `by_skill_category` (type 208, methods 0 and 3).
     #[serde(skip_serializing_if = "Option::is_none")]
     cooldown_scale: Option<f32>,
+    /// Forbids the skills in `by_skill_category`, or every skill without one (type 210).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    blocks_skills: bool,
     /// A marker without effect of its own (type 241), still shown and held.
     #[serde(skip)]
     marker: bool,
@@ -473,6 +476,9 @@ fn abnormalities(doc: &Document) -> io::Result<Vec<Abnormality>> {
                     let value = attrs.float_or_text("value");
                     if kind == 241 {
                         abnormality.marker = true;
+                    }
+                    if kind == 210 {
+                        abnormality.blocks_skills = true;
                     }
                     if kind == 208
                         && matches!(attrs.integer("method", 0), 0 | 3)
@@ -562,6 +568,7 @@ fn abnormalities(doc: &Document) -> io::Result<Vec<Abnormality>> {
                 || !abnormality.ends_with.is_empty()
                 || abnormality.hp_on_end.is_some()
                 || abnormality.cooldown_scale.is_some()
+                || abnormality.blocks_skills
                 || abnormality.marker
                 || abnormality.shield > 0;
             durations.insert(id as u32, abnormality.duration_ms);
@@ -600,7 +607,7 @@ impl Abnormality {
         // Creature stats (max HP and MP, power, endurance, critical factor and resist, impact,
         // balance, attack speed with 45 sharing 24's stat, damage taken and dealt) run through
         // the runtime stat engine.
-        if matches!(kind, 1..=4 | 6..=9 | 24 | 45 | 104 | 162) && (1..=4).contains(&method) {
+        if matches!(kind, 1..=4 | 6..=9 | 24 | 28 | 45 | 104 | 162) && (1..=4).contains(&method) {
             self.stat_effects.push(crate::StatEffect {
                 kind: kind as u16,
                 method: method as u8,

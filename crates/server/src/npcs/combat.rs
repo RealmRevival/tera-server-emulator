@@ -367,6 +367,9 @@ impl SpawnedNpc {
         scheduler: (&mut u32, &mut Option<BinaryHeap<Reverse<ImpactDeadline>>>),
         fallback_usage: &Usage,
     ) -> bool {
+        if self.silenced {
+            return false;
+        }
         let (target_id, target_npc, target_xyz) = target;
         let (dist, attack_range) = ranges;
         let (next_action_id, impact_deadlines) = scheduler;
@@ -461,7 +464,7 @@ impl SpawnedNpc {
             ((dist - ROOT_MOTION_STOP_SHORT).max(0.0) / authored_travel).min(1.0)
         } else {
             1.0
-        };
+        } * self.skill_move_rate;
         let mut stages: Vec<(Duration, Vec<ActionStageAnimSeq>)> = Vec::new();
         let mut motion = vec![(now, 0.0_f32)];
         let mut stage_offset = Duration::ZERO;

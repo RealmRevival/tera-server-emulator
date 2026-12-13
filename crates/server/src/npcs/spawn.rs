@@ -99,6 +99,8 @@ impl NpcRegistry {
                 aggro_target: None,
                 active_attack: None,
                 air_reaction_until: None,
+                skill_move_rate: 1.0,
+                silenced: false,
                 next_attack_at: None,
                 combat_ai: Default::default(),
                 attacks_started: 0,

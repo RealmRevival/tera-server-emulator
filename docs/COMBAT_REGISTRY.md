@@ -8,13 +8,13 @@ Coverage weighted by how often the historical datasheets author each kind: a com
 
 | System | Kinds | Authored | Coverage |
 | :--- | ---: | ---: | :--- |
-| Abnormality effects | 26/213 | 10924/15151 effect rows | `██████████████░░░░░░` 72% |
+| Abnormality effects | 28/213 | 11353/15151 effect rows | `██████████████░░░░░░` 74% |
 | Passivity effects | 16/154 | 13287/24263 passivities | `██████████░░░░░░░░░░` 54% |
 | Quest tasks | 17/38 | 6633/6919 tasks | `███████████████████░` 95% |
 
 ## Abnormality effect types
 
-Implemented: **26** / 213 total authored types (36 catalogued in `AbnormalityEffectType`).
+Implemented: **28** / 213 total authored types (36 catalogued in `AbnormalityEffectType`).
 
 | ID | Variant | Status |
 | ---: | :--- | :--- |
@@ -32,7 +32,7 @@ Implemented: **26** / 213 total authored types (36 catalogued in `AbnormalityEff
 | `24` | `AttackSpeed` | Implemented |
 | `25` | `CombatMoveSpeed` | Implemented |
 | `27` | `MoveSpeedPercent` | Implemented |
-| `28` | `Slow` | Missing |
+| `28` | `SkillMoveRate` | Implemented |
 | `29` | `ChargeBoost` | Missing |
 | `30` | `Condition` | Missing |
 | `31` | `GatheringSkill` | Missing |
@@ -43,7 +43,7 @@ Implemented: **26** / 213 total authored types (36 catalogued in `AbnormalityEff
 | `105` | `HealReceived` | Missing |
 | `162` | `DamageDealtMultiplier` | Implemented |
 | `208` | `SkillCooldown` | Implemented |
-| `210` | `Restraint` | Missing |
+| `210` | `Restraint` | Implemented |
 | `211` | `Stun` | Implemented |
 | `221` | `HpChange` | Implemented |
 | `223` | `ApplyAbnormality` | Implemented |

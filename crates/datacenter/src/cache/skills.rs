@@ -75,6 +75,19 @@ impl RuntimeCatalog {
         if covered { f64::from(scale) } else { 1.0 }
     }
 
+    /// Whether abnormality `id` forbids a skill with `categories` (effect 210): the skills of
+    /// its `bySkillCategory`, or every skill when it names none or `9999`.
+    pub fn abnormality_blocks_skill(&self, id: u32, categories: &[i32]) -> bool {
+        self.abnormalities.get(&id).is_some_and(|entry| {
+            entry.blocks_skills
+                && (entry.by_skill_category.is_empty()
+                    || entry
+                        .by_skill_category
+                        .iter()
+                        .any(|category| *category == 9999 || categories.contains(category)))
+        })
+    }
+
     /// HP change abnormality `id` makes when it finishes (effect 221).
     pub fn abnormality_hp_on_end(&self, id: u32) -> Option<crate::HpChange> {
         self.abnormalities

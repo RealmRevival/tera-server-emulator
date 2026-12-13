@@ -261,6 +261,14 @@ impl Visit {
         }
     }
 
+    /// Whether a running abnormality forbids a skill with `categories` (silence, restraint).
+    pub(crate) fn skill_blocked(&self, categories: &[i32]) -> bool {
+        let now = tokio::time::Instant::now();
+        self.abnormalities.iter().any(|(&id, &deadline)| {
+            deadline > now && self.catalog.abnormality_blocks_skill(id, categories)
+        })
+    }
+
     /// Cooldown multiplier of the running abnormalities for a skill with `categories`.
     pub(crate) fn abnormality_cooldown_scale(&self, categories: &[i32]) -> f64 {
         let now = tokio::time::Instant::now();

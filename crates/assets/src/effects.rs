@@ -31,8 +31,8 @@ pub enum AbnormalityEffectType {
     AttackSpeed = 24,
     CombatMoveSpeed = 25,
     MoveSpeedPercent = 27,
-    /// Movement slows authored as a share of speed.
-    Slow = 28,
+    /// Multiplies how far skill stages move the holder; slows author it next to their run-speed cut.
+    SkillMoveRate = 28,
     /// Full-charge and overcharge bonuses.
     ChargeBoost = 29,
     Condition = 30,
@@ -51,7 +51,7 @@ pub enum AbnormalityEffectType {
     DamageDealtMultiplier = 162,
     /// Multiplies the cooldown of the skills in the abnormality's `bySkillCategory`.
     SkillCooldown = 208,
-    /// Binds, airborne holds and similar loss of control.
+    /// Forbids the skills of the abnormality's `bySkillCategory`, or every skill (silence).
     Restraint = 210,
     Stun = 211,
     /// HP change when the abnormality finishes; a large negative amount kills the holder.
@@ -90,7 +90,7 @@ impl AbnormalityEffectType {
         Self::AttackSpeed,
         Self::CombatMoveSpeed,
         Self::MoveSpeedPercent,
-        Self::Slow,
+        Self::SkillMoveRate,
         Self::ChargeBoost,
         Self::Condition,
         Self::GatheringSkill,
@@ -130,7 +130,7 @@ impl AbnormalityEffectType {
             24 => Some(Self::AttackSpeed),
             25 => Some(Self::CombatMoveSpeed),
             27 => Some(Self::MoveSpeedPercent),
-            28 => Some(Self::Slow),
+            28 => Some(Self::SkillMoveRate),
             29 => Some(Self::ChargeBoost),
             30 => Some(Self::Condition),
             31 => Some(Self::GatheringSkill),
@@ -176,7 +176,7 @@ impl AbnormalityEffectType {
             Self::AttackSpeed => "AttackSpeed",
             Self::CombatMoveSpeed => "CombatMoveSpeed",
             Self::MoveSpeedPercent => "MoveSpeedPercent",
-            Self::Slow => "Slow",
+            Self::SkillMoveRate => "SkillMoveRate",
             Self::ChargeBoost => "ChargeBoost",
             Self::Condition => "Condition",
             Self::GatheringSkill => "GatheringSkill",
@@ -222,6 +222,8 @@ impl AbnormalityEffectType {
                 | Self::HpChange
                 | Self::Marker
                 | Self::SkillCooldown
+                | Self::SkillMoveRate
+                | Self::Restraint
                 | Self::MoveSpeed
                 | Self::CombatMoveSpeed
                 | Self::MoveSpeedPercent
