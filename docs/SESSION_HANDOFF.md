@@ -42,6 +42,10 @@ Only desktop testers mark checkboxes. Source keys stay in Markdown comments. Unr
 
 Keep this file at or under 200 lines. Older sessions live in git history (and, on the owner's machine, in the gitignored `docs/SESSION_HISTORY.local.md`). Commit handoff and doc updates together with the feature, fix or refactor they describe, never on their own.
 
+## Reaction pushes (2026-12-13)
+
+- An NPC skill with `reaction_skill_id` pushes the player it hits: `S_EACH_SKILL_RESULT` carries the reaction, and the server accepts `C_NOTIFY_LOCATION_IN_REACTION` and `C_UPDATE_REACTION_POS` only along that push (≤ 100 units, 650 ms, rising sequence), as ordinary movement. The extractor does not fill `reaction_skill_id` yet, so live NPCs never push; only the headless test configures one.
+
 ## Gear workshop (2026-12-13)
 
 - `!gear` chat controls drive inventory operations that have no verified desktop request yet: pocket expansion, filter and collection, equipment presets (save/apply), bind/unbind, repair, and combine/dismantle recipes. Rules (`workshop` in the world content file: recipes, pocket, unbind and repair costs, revive wear) are validated on load. Reviving wears equipped gear by `revive_wear` percent. Replace the commands with the client's own requests once captured.
@@ -108,11 +112,6 @@ Keep this file at or under 200 lines. Older sessions live in git history (and, o
 
 - `Directory::update_buffs` runs from `Visit::apply_abnormality` and on expiry. Shield pools live in `online::Player::shields` (filled on begin, cleared on expiry) and `Player::absorb` drains them in the NPC hit path. Catalog format 17 adds `Shield`; type 162 is `DamageDealtMultiplier`, 227 is `Shield`.
 - `inventory::changed_slots` diffs two bag snapshots; only loot pickups use it so far. Next: use it for quest rewards and gathering.
-
-## Native system messages (2026-12-11)
-
-- `tera_protocol::sysmsg::format("SMT_…", &[(param, value)])` and `social::system_message` build `S_SYSTEM_MESSAGE`. Prefer them over `system_chat` whenever `StrSheet_SystemMessage` has a matching `SMT_*` text. The ID table came from the unpacked GF client (local notes record how); regenerate it only from that client.
-- Passive cooldown resets send `S_CREST_MESSAGE` type 6 after the zero-length `S_START_COOLTIME_SKILL`. Next: desktop check that the banner and the native messages render.
 
 ## Gameplay coverage bars (2026-12-11)
 

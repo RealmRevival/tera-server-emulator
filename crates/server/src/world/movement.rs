@@ -4,10 +4,57 @@
 use super::*;
 
 impl Visit {
+    pub(crate) fn reaction_motion(
+        &self,
+        code: u16,
+        packet: &[u8],
+    ) -> io::Result<Option<C_PLAYER_LOCATION>> {
+        if !self.entered() {
+            return Ok(None);
+        }
+        let (id, seq, xyz) = if code == opcode::C_UPDATE_REACTION_POS {
+            let r = C_UPDATE_REACTION_POS::decode(packet)?;
+            (r.BehaviorId, Some(r.Sequence), [r.X, r.Y, r.Z])
+        } else {
+            let r = C_NOTIFY_LOCATION_IN_REACTION::decode(packet)?;
+            (r.BehaviorId, None, [r.X, r.Y, r.Z])
+        };
+        let mut online = self.online.lock();
+        let Some(player) = online.players.get_mut(&self.character().Id) else {
+            return Ok(None);
+        };
+        if player.hp <= 0
+            || !player
+                .reaction
+                .as_mut()
+                .is_some_and(|state| state.accept(id, seq, xyz))
+        {
+            return Ok(None);
+        }
+        let [x, y, z] = xyz;
+        Ok(Some(C_PLAYER_LOCATION {
+            X: x,
+            Y: y,
+            Z: z,
+            DestX: x,
+            DestY: y,
+            DestZ: z,
+            Heading: self.state.heading,
+            ..Default::default()
+        }))
+    }
+
+    pub(crate) fn clear_reaction(&self) {
+        if let Some(player) = self.online.lock().players.get_mut(&self.character().Id) {
+            player.reaction = None;
+        }
+    }
+
     pub fn set_action_position(&mut self, xyz: [f32; 3], heading: i16) {
         self.state.xyz = xyz;
         self.state.heading = heading;
         if let Some(player) = self.online.lock().players.get_mut(&self.character().Id) {
+            player.reaction = None;
             player.x = xyz[0];
             player.y = xyz[1];
             player.z = xyz[2];

@@ -17,6 +17,7 @@ use tera_datacenter::{NpcAttackSkill, SkillArea};
 use tera_protocol::{packets::*, wire::Packet};
 
 pub struct ActiveNpcAttack {
+    pub reaction_skill_id: Option<u32>,
     pub target_id: i32,
     pub skill_id: u64,
     pub categories: Vec<i32>,
@@ -390,6 +391,9 @@ impl SpawnedNpc {
             Chosen::Wait => return false,
             Chosen::Rules => (false, self.select_attack(dist, attack_range)),
         };
+        let reaction_skill_id = chosen_skill
+            .and_then(|s| s.reaction_skill_id)
+            .filter(|id| (1..1 << 28).contains(id));
         let raw_skill_id = chosen_skill.map_or(1101u32, |s| s.skill_id);
         let record_fallback = |reason| {
             fallback_usage.record(Fallback::NpcAttack {
@@ -527,6 +531,7 @@ impl SpawnedNpc {
         let action_id = *next_action_id;
         {
             self.active_attack = Some(ActiveNpcAttack {
+                reaction_skill_id,
                 target_id,
                 skill_id,
                 categories,
@@ -705,6 +710,17 @@ fn resolve_attack_hit(
         let applied = before_hp - new_hp;
         let died = new_hp == 0 && before_hp > 0;
         let target_mailbox = target.mailbox.clone();
+        let reaction = attack
+            .reaction_skill_id
+            .filter(|_| applied > 0 && !died)
+            .and_then(|skill| {
+                crate::online::Reaction::new(hit_id, npc_xyz, target_xyz)
+                    .map(|state| (skill, state))
+            });
+        if applied > 0 {
+            target.reaction = reaction.map(|(_, state)| state);
+        }
+        let reaction_heading = target.heading;
 
         // A fully absorbed hit still lands: the client shows the hit and the absorb text.
         if applied > 0 || absorbed > 0 {
@@ -731,6 +747,20 @@ fn resolve_attack_hit(
                 OriginSkill: attack.skill_id,
                 Id: hit_id,
                 Value: applied,
+                ReactionEnable: reaction.is_some(),
+                ReactionPush: reaction.is_some(),
+                ReactionId: reaction.map_or(0, |_| hit_id),
+                ReactionSkillId: reaction.map_or(0, |(skill, _)| {
+                    (1u64 << 32) | (2u64 << 28) | u64::from(skill)
+                }),
+                ReactionHeading: if reaction.is_some() {
+                    reaction_heading
+                } else {
+                    0
+                },
+                ReactionX: reaction.map_or(0.0, |_| target_xyz[0]),
+                ReactionY: reaction.map_or(0.0, |_| target_xyz[1]),
+                ReactionZ: reaction.map_or(0.0, |_| target_xyz[2]),
                 Type: 1,
                 DamageType: 1,
                 ..Default::default()

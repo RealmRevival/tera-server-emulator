@@ -142,6 +142,8 @@ impl Registry {
             C_SELECT_USER => SelectUserPacket => SelectUser,
             C_LOAD_TOPO_FIN => LoadTopologyPacket => WorldVisit,
             C_PLAYER_LOCATION => C_PLAYER_LOCATION => WorldVisit,
+            C_NOTIFY_LOCATION_IN_REACTION => C_NOTIFY_LOCATION_IN_REACTION => WorldVisit, // coverage: partial
+            C_UPDATE_REACTION_POS => C_UPDATE_REACTION_POS => WorldVisit, // coverage: partial
             C_RETURN_TO_LOBBY => ReturnLobbyPacket => WorldVisit,
             C_SET_VISIBLE_RANGE => C_SET_VISIBLE_RANGE => WorldVisit,
             C_SOCIAL => C_SOCIAL => WorldVisit,

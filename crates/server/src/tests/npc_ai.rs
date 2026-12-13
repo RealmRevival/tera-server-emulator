@@ -722,3 +722,62 @@ async fn held_block_spends_stamina_until_it_breaks() {
     drop(client);
     server.await.unwrap();
 }
+
+#[tokio::test]
+async fn configured_push_accepts_only_the_active_path_and_sequence() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("test.db");
+    let db = test_store(&path);
+    std::fs::write(temp.path().join("npc_skills.json"),r#"[{"HuntingZoneId":9,"TemplateId":502,"Skills":[{"SkillId":1106,"ReactionSkillId":77,"DurationMs":1400,"AttackRange":250.0}]}]"#).unwrap();
+    let rules_path = temp.path().join("gameplay.json");
+    std::fs::write(&rules_path,
+        r#"{"Npcs":[{"Npc":{"HuntingZoneId":9,"TemplateId":502},"Name":"Wolf","Level":1,"MaxHp":5000,
+        "Behavior":{"Aggressive":true,"AggroRadius":300.0,"AlertRadius":350.0,"AttackRange":250.0,"AttackDamage":10,"AttackCooldownMs":5000},
+        "Spawns":[{"ZoneId":5,"X":16280.0,"Y":1253.0,"Z":-4410.0}]}]}"#,
+    ).unwrap();
+    let mut catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
+    catalog.load_gameplay_rules(&rules_path).unwrap();
+    let (address, server) = host_test_world(db, Arc::new(catalog), None, 1).await;
+    let mut client = TestClient::connect(address, "first", 1).await;
+    let hit = client.receive_next::<S_EACH_SKILL_RESULT>().await;
+    assert!(hit.ReactionEnable && hit.ReactionPush);
+    let id = u64::from(hit.ReactionId);
+    client
+        .send(C_NOTIFY_LOCATION_IN_REACTION {
+            BehaviorId: id,
+            X: 16250.0,
+            Y: 1253.0,
+            Z: -4410.0,
+        })
+        .await;
+    for (behavior, x, seq) in [
+        (id, 16240.0, 1),
+        (id, 16230.0, 1),
+        (id + 1, 16225.0, 2),
+        (id, 15000.0, 3),
+        (id, 16255.0, 4),
+    ] {
+        client
+            .send(C_UPDATE_REACTION_POS {
+                BehaviorId: behavior,
+                Sequence: seq,
+                X: x,
+                Y: 1253.0,
+                Z: -4410.0,
+                ..Default::default()
+            })
+            .await;
+    }
+    client
+        .write(frame(opcode::C_REQUEST_GAMESTAT_PING, &[]).unwrap())
+        .await;
+    client.receive_next::<S_RESPONSE_GAMESTAT_PONG>().await;
+    drop(client);
+    server.await.unwrap();
+    let saved = Store::open(&path)
+        .unwrap()
+        .select("first", 1)
+        .unwrap()
+        .unwrap();
+    assert_eq!(saved.xyz, [16240.0, 1253.0, -4410.0]);
+}

@@ -298,6 +298,7 @@ fn queued_impacts_revalidate_action_and_scope_and_only_apply_once() {
             visible_npcs: registry.npcs.keys().copied().collect(),
             shields: Default::default(),
             damage_guard: Default::default(),
+            reaction: None,
             skill_hit_invincibility: None,
             block: Default::default(),
         },
@@ -330,6 +331,7 @@ fn queued_impacts_revalidate_action_and_scope_and_only_apply_once() {
             });
         }
         npc.active_attack = Some(ActiveNpcAttack {
+            reaction_skill_id: None,
             target_npc: None,
             categories: Vec::new(),
             ignore_defence: false,

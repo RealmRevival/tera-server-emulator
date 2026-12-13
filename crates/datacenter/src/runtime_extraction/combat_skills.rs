@@ -797,6 +797,7 @@ fn npc(
         .last()
         .map_or(duration, |impact| duration.max(impact.delay_ms + 80));
     Ok(Some(NpcAttackSkill {
+        reaction_skill_id: None,
         skill_id,
         categories: attrs
             .text("category")

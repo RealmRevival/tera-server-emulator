@@ -296,6 +296,7 @@ impl Visit {
                 visible_npcs: Default::default(),
                 shields: Default::default(),
                 damage_guard: self.damage_guard,
+                reaction: None,
                 skill_hit_invincibility: None,
                 block: Default::default(),
             },

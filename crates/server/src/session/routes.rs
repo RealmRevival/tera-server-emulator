@@ -126,6 +126,22 @@ async fn world_visit(
     };
     let (db, catalog, npcs) = (&ctx.db, &ctx.catalog, &ctx.npcs);
     let before = v.location();
+    let motion;
+    let (code, packet) = if matches!(
+        code,
+        opcode::C_NOTIFY_LOCATION_IN_REACTION | opcode::C_UPDATE_REACTION_POS
+    ) {
+        let Some(report) = v.reaction_motion(code, packet)? else {
+            return Ok(Handled);
+        };
+        motion = report.encode()?;
+        (opcode::C_PLAYER_LOCATION, motion.as_slice())
+    } else {
+        if code == opcode::C_PLAYER_LOCATION {
+            v.clear_reaction();
+        }
+        (code, packet)
+    };
     let mut replies = v.handle(code, packet)?;
     if code == opcode::C_PLAYER_LOCATION {
         replies.extend(merchant::close_if_outside(v)?);

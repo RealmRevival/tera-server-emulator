@@ -247,6 +247,7 @@ mod tests {
             visible_npcs: Default::default(),
             shields: Default::default(),
             damage_guard: Default::default(),
+            reaction: None,
             skill_hit_invincibility: None,
             block: Default::default(),
         }

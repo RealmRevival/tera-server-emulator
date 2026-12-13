@@ -41,9 +41,65 @@ pub struct Player {
     pub visible_npcs: HashSet<u64>,
     /// GM protection against incoming damage.
     pub damage_guard: DamageGuard,
+    pub reaction: Option<Reaction>,
     pub skill_hit_invincibility: Option<SkillHitWindow>,
     /// Held defence skill and the last block it made.
     pub block: Block,
+}
+
+/// A short, server-issued push along the line away from the attacker.
+#[derive(Clone, Copy)]
+pub struct Reaction {
+    id: u32,
+    start: [f32; 3],
+    axis: [f32; 2],
+    progress: f32,
+    sequence: Option<u32>,
+    deadline: std::time::Instant,
+}
+
+impl Reaction {
+    pub fn new(id: u32, source: [f32; 3], start: [f32; 3]) -> Option<Self> {
+        let dx = start[0] - source[0];
+        let dy = start[1] - source[1];
+        let length = dx.hypot(dy);
+        if id == 0 || !length.is_finite() || length < 0.01 {
+            return None;
+        }
+        Some(Self {
+            id,
+            start,
+            axis: [dx / length, dy / length],
+            progress: 0.0,
+            sequence: None,
+            deadline: std::time::Instant::now() + std::time::Duration::from_millis(650),
+        })
+    }
+
+    pub fn accept(&mut self, behavior: u64, sequence: Option<u32>, xyz: [f32; 3]) -> bool {
+        if behavior != u64::from(self.id)
+            || std::time::Instant::now() >= self.deadline
+            || xyz.iter().any(|v| !v.is_finite() || v.abs() > 1_000_000.0)
+            || sequence
+                .zip(self.sequence)
+                .is_some_and(|(next, last)| next <= last)
+        {
+            return false;
+        }
+        let dx = xyz[0] - self.start[0];
+        let dy = xyz[1] - self.start[1];
+        let [x, y] = self.axis;
+        let progress = dx * x + dy * y;
+        if !(self.progress..=100.0).contains(&progress)
+            || (dx * y - dy * x).abs() > 4.0
+            || (xyz[2] - self.start[2]).abs() > 8.0
+        {
+            return false;
+        }
+        self.progress = progress;
+        self.sequence = sequence.or(self.sequence);
+        true
+    }
 }
 
 /// Block state of a player.

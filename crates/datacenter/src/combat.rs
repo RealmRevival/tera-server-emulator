@@ -574,6 +574,8 @@ pub struct NpcSpawn {
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(rename_all = "PascalCase")]
 pub struct NpcAttackSkill {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reaction_skill_id: Option<u32>,
     pub skill_id: u32,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub categories: Vec<i32>,
