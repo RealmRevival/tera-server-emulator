@@ -1,6 +1,6 @@
 # Session Handoff
 
-Maintenance. Lifecycle tests use emu-testkit for loopback reservations, release checks and deadlines.
+Maintenance. The pinned emu-assets parser checks TSV widths and keeps source line numbers. Game schemas stay local.
 
 For v0.2.0-alpha, check upgrades with the default catalog and a custom format 32 catalog. The release notes read the required format from the catalog source.
 

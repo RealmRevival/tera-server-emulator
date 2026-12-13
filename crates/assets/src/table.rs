@@ -4,14 +4,11 @@ use crate::tables;
 /// Rows of a TSV table without its header, split into trimmed cells.
 pub(crate) fn rows(table: tables::Table) -> impl Iterator<Item = Row> {
     let tables::Table { path: name, text } = table;
-    text.lines()
-        .enumerate()
-        .skip(1)
-        .filter(|(_, line)| !line.trim().is_empty())
-        .map(move |(index, line)| Row {
-            name,
-            line: index + 1,
-            cells: line.split('\t').map(str::trim).collect(),
+    emu_assets::rows(name, text)
+        .unwrap_or_else(|e| panic!("{e}"))
+        .map(move |row| {
+            let (line, cells) = row.unwrap_or_else(|e| panic!("{e}"));
+            Row { name, line, cells }
         })
 }
 
