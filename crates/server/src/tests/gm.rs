@@ -97,3 +97,108 @@ async fn gm_commands_change_level_quests_vitals_and_guards_over_encrypted_transp
     let quest = &store.quest_journal(1).unwrap()[0];
     assert_eq!((quest.id, quest.completed), (59901, true));
 }
+
+#[tokio::test]
+async fn workshop_commands_use_owned_stacks_and_persistent_pockets() {
+    use tera_database::Container;
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("test.db");
+    let db = empty_inventory_fixture(&path);
+    db.lock()
+        .exchange(1, &[(800, 6), (901, 1)], 0)
+        .unwrap()
+        .unwrap();
+    std::fs::write(
+        temp.path().join("item_metadata.json"),
+        r#"{"equipment":{"901":10},"categories":{"901":"staff"},"cooldowns":{}}"#,
+    )
+    .unwrap();
+    let mut catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
+    catalog.apply_world_content(r#"{"workshop":{"pocketCost":200,"unbindCost":10,"repairPerPoint":2,"reviveWear":5,
+        "recipes":[{"operation":"combine","input":800,"required":3,"output":801,"amount":1,"cost":5},
+                   {"operation":"dismantle","input":801,"required":1,"output":800,"amount":2,"cost":1}]}}"#).unwrap();
+    let (address, server) = host_test_world(db.clone(), Arc::new(catalog), None, 1).await;
+    let mut client = TestClient::connect(address, "first", 1).await;
+    for args in [
+        "combine 0",
+        "dismantle 2",
+        "bind 1",
+        "unbind 1",
+        "expand",
+        "filter 800",
+        "collect",
+    ] {
+        let (_, reply) = run(&mut client, &format!("!gear {args}")).await;
+        assert!(reply.contains("updated"), "{args} {reply}");
+    }
+    for args in ["expand", "dismantle 0", "unbind 1", "apply 1", "collect"] {
+        assert!(
+            run(&mut client, &format!("!gear {args}"))
+                .await
+                .1
+                .contains("rejected")
+        );
+    }
+    assert_eq!(db.lock().money(1).unwrap(), 99784);
+    assert_eq!(db.lock().pocket_filter(2).unwrap(), None);
+    client
+        .send(C_SHOW_ITEMLIST {
+            Pocket: 1,
+            ..Default::default()
+        })
+        .await;
+    client.expect(opcode::S_INVEN_USERDATA).await;
+    let list = client.receive::<S_ITEMLIST>().await;
+    assert_eq!(
+        (list.Pocket, list.NumPockets, list.Items[0].Amount),
+        (1, 2, 5)
+    );
+    client
+        .send(C_MOVE_ITEM {
+            GameId: online::game_id(1),
+            FromPocket: 1,
+            ..Default::default()
+        })
+        .await;
+    client.receive_next::<S_INVEN_USERDATA>().await;
+    for _ in 0..3 {
+        client.expect(opcode::S_ITEMLIST).await;
+    }
+    assert!(db.lock().items(1, Container::Pocket).unwrap().is_empty());
+    let gear = db.lock().items(1, Container::Inventory).unwrap()[1].db_id;
+    client
+        .send(C_USE_ITEM {
+            ItemId: 901,
+            DbId: gear as u64,
+            ..Default::default()
+        })
+        .await;
+    client.receive_next::<S_USER_EXTERNAL_CHANGE>().await;
+    assert!(run(&mut client, "!gear save 1").await.1.contains("updated"));
+    db.lock().revive_with_wear(1, 100, 10, 5).unwrap();
+    client
+        .send(C_UNEQUIP_ITEM {
+            GameId: online::game_id(1),
+            ProfileSlot: 1,
+            InvenSlot: 1,
+            ..Default::default()
+        })
+        .await;
+    client.receive_next::<S_USER_EXTERNAL_CHANGE>().await;
+    assert!(
+        run(&mut client, "!gear repair 1")
+            .await
+            .1
+            .contains("updated")
+    );
+    assert_eq!(db.lock().money(1).unwrap(), 99774);
+    let (frames, reply) = run(&mut client, "!gear apply 1").await;
+    assert!(reply.contains("updated"));
+    assert!(frames.contains(&opcode::S_USER_EXTERNAL_CHANGE));
+    drop(client);
+    server.await.unwrap();
+    let db = Store::open(&path).unwrap();
+    assert_eq!(db.pocket_filter(1).unwrap(), Some(800));
+    let equipped = db.items(1, Container::Equipment).unwrap();
+    assert_eq!((equipped[0].db_id, equipped[0].wear), (gear, 0));
+}

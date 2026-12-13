@@ -33,6 +33,7 @@ pub(crate) fn add_item(tx: &impl WriteScope, owner: i32, item: u32, amount: u32)
             "SELECT db_id FROM inventory_items
              WHERE character_id=?1 AND container=0 AND item_id=?2
                AND enchant=0 AND soulbound=0 AND amount<=?3
+               AND NOT EXISTS (SELECT 1 FROM equipment_wear WHERE instance=db_id)
              ORDER BY slot, db_id LIMIT 1",
             params![owner, item, i32::MAX as u32 - amount],
             |row| row.get(0),

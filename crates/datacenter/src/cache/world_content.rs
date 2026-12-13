@@ -26,6 +26,8 @@ impl RuntimeCatalog {
         #[serde(rename_all = "camelCase")]
         struct WorldContentWorkFile {
             #[serde(default)]
+            workshop: Workshop,
+            #[serde(default)]
             work_visuals: Vec<WorldWorkVisual>,
             #[serde(default)]
             work_effects: Vec<WorldWorkEffect>,
@@ -156,6 +158,28 @@ impl RuntimeCatalog {
         }
         let content: WorldContentWorkFile = serde_json::from_str(text)
             .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
+        let rules = content.workshop;
+        let mut keys = std::collections::HashSet::new();
+        if rules.revive_wear > 100
+            || rules.pocket_cost < 0
+            || rules.unbind_cost < 0
+            || rules.repair_per_point < 0
+            || rules.recipes.iter().any(|r| {
+                !matches!(r.operation.as_str(), "combine" | "dismantle")
+                    || r.input == r.output
+                    || r.cost < 0
+                    || [r.input, r.output, r.required, r.amount]
+                        .iter()
+                        .any(|&v| v == 0 || v > i32::MAX as u32)
+                    || !keys.insert((&r.operation, r.input))
+            })
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "invalid workshop rule",
+            ));
+        }
+        self.workshop = rules;
         for opening in content.opening_quests {
             if opening.zone_id > 0 && self.quests.contains_key(&opening.quest_id) {
                 self.opening_quests.insert(opening.zone_id, opening);

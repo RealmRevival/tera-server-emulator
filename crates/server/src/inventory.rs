@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 pub(crate) mod warehouse;
+pub(crate) mod workshop;
 pub use warehouse::open_warehouse_dialog;
 
 use std::{io, sync::Arc};
@@ -33,6 +34,13 @@ impl Inventory<'_> {
             .db
             .items(self.owner, container)
             .map_err(io::Error::other)?;
+        let bag = matches!(container, Container::Inventory | Container::Pocket);
+        let expanded = bag
+            && self
+                .db
+                .pocket_filter(self.owner)
+                .map_err(io::Error::other)?
+                .is_some();
         Ok(S_ITEMLIST {
             Items: items
                 .into_iter()
@@ -43,17 +51,37 @@ impl Inventory<'_> {
                     Slot: item.position.slot,
                     Amount: item.amount as i32,
                     Enchant: item.enchant as i32,
+                    Durability: self.durability(&item),
+                    Damaged: item.wear == 100,
                     SoulboundStatus: i32::from(item.soulbound),
                     BoundToPlayer: if item.soulbound { self.owner as u64 } else { 0 },
                     ..Default::default()
                 })
                 .collect(),
             GameId: self.game_id,
-            Container: container as i32,
+            Container: if bag { 0 } else { container as i32 },
+            Pocket: i32::from(container == Container::Pocket),
+            NumPockets: 1 + i32::from(expanded),
             Size: container.capacity() as i32,
             Money: money,
             ..Default::default()
         })
+    }
+
+    fn durability(&self, item: &Item) -> i32 {
+        if item.wear > 0
+            || (self.catalog.workshop.revive_wear > 0
+                && self
+                    .catalog
+                    .items
+                    .category(item.template)
+                    .and_then(equipment_slot)
+                    .is_some())
+        {
+            100 - item.wear as i32
+        } else {
+            0
+        }
     }
 
     fn equipment(&self) -> io::Result<Vec<Item>> {
@@ -88,11 +116,14 @@ impl Inventory<'_> {
         let money = self.db.money(self.owner).map_err(io::Error::other)?;
         let mut inventory = self.pack_items(Container::Inventory, money)?;
         inventory.LastInBatch = false;
-        Ok(vec![
-            self.userdata(item_level)?,
-            inventory.encode()?,
-            self.pack_items(Container::Equipment, money)?.encode()?,
-        ])
+        let mut frames = vec![self.userdata(item_level)?, inventory.encode()?];
+        if inventory.NumPockets > 1 {
+            let mut pocket = self.pack_items(Container::Pocket, money)?;
+            pocket.LastInBatch = false;
+            frames.push(pocket.encode()?);
+        }
+        frames.push(self.pack_items(Container::Equipment, money)?.encode()?);
+        Ok(frames)
     }
 
     fn inventory_frame(&self) -> io::Result<Vec<u8>> {
@@ -128,7 +159,13 @@ impl Inventory<'_> {
             Id: item.template,
             OwnerId: self.game_id,
             Slot: item.position.slot,
-            Container: item.position.container as i32,
+            Container: if item.position.container == Container::Pocket {
+                0
+            } else {
+                item.position.container as i32
+            },
+            Pocket: i32::from(item.position.container == Container::Pocket),
+            Durability: self.durability(&item),
             AmountTotal: item.amount as i32,
             Amount: item.amount as i32,
             Enchant: item.enchant as i32,
@@ -237,13 +274,21 @@ impl Inventory<'_> {
     }
 
     fn move_or_swap(&mut self, request: C_MOVE_ITEM) -> io::Result<Update> {
-        let allowed =
-            |container| Container::from_wire(container).filter(|kind| *kind != Container::Vault);
-        let (Some(from), Some(to)) = (allowed(request.FromContainer), allowed(request.ToContainer))
-        else {
+        let allowed = |container, pocket| match (container, pocket) {
+            (0, 1) => Some(Container::Pocket),
+            (_, 0) => Container::from_wire(container).filter(|kind| *kind != Container::Vault),
+            _ => None,
+        };
+        let (Some(from), Some(to)) = (
+            allowed(request.FromContainer, request.FromPocket),
+            allowed(request.ToContainer, request.ToPocket),
+        ) else {
             return Ok(Update::default());
         };
-        if request.GameId != self.game_id || request.FromPocket != 0 || request.ToPocket != 0 {
+        if request.GameId != self.game_id
+            || (matches!(from, Container::Pocket) && to == Container::Equipment)
+            || (from == Container::Equipment && to == Container::Pocket)
+        {
             return Ok(Update::default());
         }
         let destination_slot = if to == Container::Equipment && request.ToSlot == 0 {
@@ -289,6 +334,11 @@ impl Inventory<'_> {
         }
         if from == Container::Equipment || to == Container::Equipment {
             self.gear_refresh(None)
+        } else if from == Container::Pocket || to == Container::Pocket {
+            Ok(Update {
+                frames: self.full_refresh(self.item_level(&self.equipment()?))?,
+                appearance: None,
+            })
         } else {
             Ok(Update {
                 frames: vec![self.inventory_frame()?],
@@ -307,10 +357,21 @@ impl Inventory<'_> {
                 let request = C_SHOW_ITEMLIST::decode(packet)?;
                 let container = Container::from_wire(request.Container as u32)
                     .filter(|kind| *kind != Container::Vault);
-                let Some(container) =
-                    container.filter(|_| request.Pocket == 0 && self.is_self(request.GameId))
-                else {
+                if !self.is_self(request.GameId) {
                     return Ok(Update::default());
+                }
+                let container = match (container, request.Pocket) {
+                    (Some(kind), 0) => kind,
+                    (Some(Container::Inventory), 1)
+                        if self
+                            .db
+                            .pocket_filter(self.owner)
+                            .map_err(io::Error::other)?
+                            .is_some() =>
+                    {
+                        Container::Pocket
+                    }
+                    _ => return Ok(Update::default()),
                 };
                 let money = self.db.money(self.owner).map_err(io::Error::other)?;
                 let mut view = self.pack_items(container, money)?;

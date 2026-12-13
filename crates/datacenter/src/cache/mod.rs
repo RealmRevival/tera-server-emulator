@@ -28,8 +28,30 @@ mod services;
 mod skills;
 mod world_content;
 
+#[derive(Deserialize, Default)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Workshop {
+    pub recipes: Vec<WorkshopRecipe>,
+    pub pocket_cost: i64,
+    pub unbind_cost: i64,
+    pub repair_per_point: i64,
+    pub revive_wear: u32,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkshopRecipe {
+    pub operation: String,
+    pub input: u32,
+    pub required: u32,
+    pub output: u32,
+    pub amount: u32,
+    pub cost: i64,
+}
+
 #[derive(Default)]
 pub struct RuntimeCatalog {
+    pub workshop: Workshop,
     pub items: ItemCatalog,
     pub combat: CombatCatalog,
     quests: HashMap<i32, JournalQuest>,

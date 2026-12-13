@@ -32,8 +32,11 @@ pub(super) async fn handle_revive(
         max_mp,
     };
     let owner = visit.character().Id;
+    let wear = catalog.workshop.revive_wear;
     with_database(db.clone(), move |store| {
-        store.save_vitals(owner, hp, mp).map_err(io::Error::other)
+        store
+            .revive_with_wear(owner, hp, mp, wear)
+            .map_err(io::Error::other)
     })
     .await?;
     let mut frames = visit.apply_vitals(restored)?;
@@ -50,6 +53,9 @@ pub(super) async fn handle_revive(
     visit.broadcast_space_except(&life);
     frames.push(life);
     frames.push(visit.build_stat_update().encode()?);
+    if wear > 0 {
+        frames.extend(crate::inventory::initial(db.clone(), catalog.clone(), visit).await?);
+    }
     // Every revive follows a death; counting it here keeps the counter in the session.
     frames.extend(
         crate::achievements::record(db, catalog, visit, &[crate::achievements::Event::Death])

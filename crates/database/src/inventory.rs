@@ -2,6 +2,7 @@
 
 pub(crate) mod changes;
 mod vault;
+mod workshop;
 
 use std::collections::{HashMap, HashSet};
 
@@ -14,6 +15,7 @@ use crate::Store;
 pub enum Container {
     Inventory = 0,
     Vault = 100,
+    Pocket = 101,
     Equipment = 14,
 }
 
@@ -29,7 +31,7 @@ impl Container {
 
     pub fn capacity(self) -> u32 {
         match self {
-            Self::Inventory => 72,
+            Self::Inventory | Self::Pocket => 72,
             Self::Equipment => 24,
             Self::Vault => 100,
         }
@@ -65,12 +67,16 @@ pub struct Item {
     pub amount: u32,
     pub enchant: u32,
     pub soulbound: bool,
+    pub wear: u32,
 }
 
-const COLUMNS: &str = "db_id, item_id, container, slot, amount, enchant, soulbound";
+const COLUMNS: &str = "db_id, item_id, container, slot, amount, enchant, soulbound, COALESCE((SELECT wear FROM equipment_wear WHERE instance=db_id),0)";
 
 fn row_item(row: &Row<'_>) -> Result<Item> {
-    let container = Container::from_wire(row.get(2)?).ok_or(rusqlite::Error::InvalidQuery)?;
+    let container = match row.get(2)? {
+        101 => Container::Pocket,
+        id => Container::from_wire(id).ok_or(rusqlite::Error::InvalidQuery)?,
+    };
     Ok(Item {
         db_id: row.get(0)?,
         template: row.get(1)?,
@@ -81,6 +87,7 @@ fn row_item(row: &Row<'_>) -> Result<Item> {
         amount: row.get(4)?,
         enchant: row.get(5)?,
         soulbound: row.get(6)?,
+        wear: row.get(7)?,
     })
 }
 
@@ -135,6 +142,11 @@ impl Store {
             swap,
             expected_id,
         } = movement;
+        if (from.container == Container::Pocket || to == Container::Pocket)
+            && self.pocket_filter(owner)?.is_none()
+        {
+            return Ok(None);
+        }
         let capacity = to.destination_capacity();
         if from.slot >= from.container.capacity()
             || destination.is_some_and(|slot| slot >= capacity)
@@ -194,7 +206,9 @@ impl Store {
         let partial = amount > 0 && amount < stack.amount;
         let merge = amount > 0
             && target.as_ref().is_some_and(|item| {
-                item.template == stack.template
+                item.wear == 0
+                    && stack.wear == 0
+                    && item.template == stack.template
                     && item.enchant == 0
                     && stack.enchant == 0
                     && !item.soulbound

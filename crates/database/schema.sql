@@ -9,6 +9,21 @@ CREATE TABLE IF NOT EXISTS inventory_items (
     enchant INTEGER NOT NULL DEFAULT 0,
     soulbound INTEGER NOT NULL DEFAULT 0
 );
+CREATE TABLE IF NOT EXISTS inventory_pockets (
+    owner INTEGER PRIMARY KEY REFERENCES characters(id) ON DELETE CASCADE,
+    filter INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS equipment_presets (
+    owner INTEGER NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+    preset INTEGER NOT NULL,
+    slot INTEGER NOT NULL,
+    instance INTEGER NOT NULL,
+    PRIMARY KEY(owner,preset,slot)
+);
+CREATE TABLE IF NOT EXISTS equipment_wear (
+    instance INTEGER PRIMARY KEY REFERENCES inventory_items(db_id) ON DELETE CASCADE,
+    wear INTEGER NOT NULL CHECK(wear BETWEEN 1 AND 100)
+);
 CREATE INDEX IF NOT EXISTS idx_inventory_char ON inventory_items(character_id, container, slot);
 CREATE TABLE IF NOT EXISTS inventory_seeded (character_id INTEGER PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS equipment_seeded (character_id INTEGER PRIMARY KEY);

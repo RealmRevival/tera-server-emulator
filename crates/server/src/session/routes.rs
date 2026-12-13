@@ -543,6 +543,8 @@ async fn chat(session: &mut Session, ctx: &ServerContext, packet: &[u8]) -> io::
         journal::reply_to_quest_share(ctx.db.clone(), ctx.catalog.clone(), active, plain).await?
     {
         frames
+    } else if let Some(args) = plain.strip_prefix("!gear ") {
+        inventory::workshop::handle(ctx.db.clone(), ctx.catalog.clone(), active, args).await?
     } else if let Some(command) = command {
         let outcome = gm::execute(ctx, active, command).await?;
         let mut frames = outcome.frames;

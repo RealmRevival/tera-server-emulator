@@ -99,6 +99,7 @@ impl RuntimeCatalog {
                 .map(|d| (d.template_id, d.text_id))
                 .collect();
         Ok(Self {
+            workshop: Default::default(),
             document_texts,
             items,
             combat: CombatCatalog::from_cache(directory)?,

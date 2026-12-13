@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+pub use rusqlite::Result as StoreResult;
 mod achievements;
 mod contacts;
 mod gm;

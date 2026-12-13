@@ -42,6 +42,10 @@ Only desktop testers mark checkboxes. Source keys stay in Markdown comments. Unr
 
 Keep this file at or under 200 lines. Older sessions live in git history (and, on the owner's machine, in the gitignored `docs/SESSION_HISTORY.local.md`). Commit handoff and doc updates together with the feature, fix or refactor they describe, never on their own.
 
+## Gear workshop (2026-12-13)
+
+- `!gear` chat controls drive inventory operations that have no verified desktop request yet: pocket expansion, filter and collection, equipment presets (save/apply), bind/unbind, repair, and combine/dismantle recipes. Rules (`workshop` in the world content file: recipes, pocket, unbind and repair costs, revive wear) are validated on load. Reviving wears equipped gear by `revive_wear` percent. Replace the commands with the client's own requests once captured.
+
 ## Abnormality stat engine (2026-12-13)
 
 - Effects now run through the historical four-method engine (`stat_sheet.rs`): 1 sets, 2 adds, 3 adds a share of the post-1/2 value (percentages add up; the `0.999999` pivot is kept), 4 multiplies. Catalog format 24 keeps raw `StatEffects` for max HP/MP, power, endurance, crit factor/resist, impact, balance, attack speed (24, 45), damage taken (104) and dealt (162). They drive `S_PLAYER_STAT_UPDATE` (class base plus bonus fields), max HP/MP, attacker and defender stats and the damage multipliers.
