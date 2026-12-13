@@ -22,6 +22,11 @@ $changelog = [System.IO.File]::ReadAllText((Resolve-Path 'CHANGELOG.md'))
 $section = [regex]::Match($changelog, "(?ms)^## \[$([regex]::Escape($Version))\][^\n]*\n(.*?)(?=^## \[|^\[[0-9])")
 if (!$section.Success) { throw "CHANGELOG.md has no section for $Version" }
 
+# Read the required catalog format from the same checkout as the packaged binaries.
+$catalog = Select-String -Path crates/datacenter/src/catalog.rs -Pattern '^const FORMAT_VERSION: u32 = (\d+);'
+if (!$catalog) { throw 'Cannot determine the runtime catalog format.' }
+$format = $catalog.Matches[0].Groups[1].Value
+
 # Commits since the previous release tag, oldest tag reachable before this one.
 $previous = git describe --tags --match 'v[0-9]*' --abbrev=0 "$Head^" 2>$null
 if ($LASTEXITCODE -ne 0) { $previous = $null }
@@ -89,7 +94,9 @@ $out.Add('### Quick Start (Windows x64; bring your own GF `115.02` client)')
 $out.Add("1. Download ``$setup`` (per-user installer, no administrator rights) or extract ``$portable``.")
 $out.Add('2. Start **TERA Emulator**, click the client badge and select `Client\Binaries\TERA.exe` (Gameforge EU `115.02` x64, SHA-256 `9fe1a5d6e53a89cca11cb9ea8eb2378e89984edd202cd4ea7e5be0fa71534b95`).')
 $out.Add('3. Start the local server. The first start builds the game data from your client''s DataCenter (about 20 seconds).')
-$out.Add('4. Press **PLAY TERA**. Earlier installs update from the launcher and keep `data/` (characters, settings).')
+$out.Add('4. Press **PLAY TERA**.')
+$out.Add('')
+$out.Add("**Upgrading** Back up ``data/`` before updating. The launcher rebuilds the default catalog automatically. If you use a custom catalog, rebuild it with the bundled ``tera-datacenter`` for format $format.")
 $out.Add('')
 $out.Add($section.Groups[1].Value.Trim())
 $out.Add('')

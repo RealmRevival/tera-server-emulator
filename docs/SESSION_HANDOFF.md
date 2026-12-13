@@ -1,5 +1,7 @@
 # Session Handoff
 
+For v0.2.0-alpha, check upgrades with the default catalog and a custom format 32 catalog. The release notes read the required format from the catalog source.
+
 Personal warehouse changes have encrypted headless coverage. Verify the GF storage panel, money transfers, partial stacks, slot moves and sort. Check the unknown page fields and withdrawal layout before extending beyond one page.
 
 Map loads now discard old interactions before acknowledgement. Retest village travel within shop range, travel while gathering and immediate reentry during an NPC conversation. Check that the shop reopens empty and the NPC resumes its patrol.

@@ -1,5 +1,7 @@
 # Roadmap
 
+- [ ] Verify v0.2.0-alpha installer and portable upgrades on Windows with existing characters and both default and custom catalogs.
+
 - [x] Expire interactions on map reload and verify that only a new merchant contract can settle.
 - [ ] Check shop, gathering and conversation windows during same-zone travel in the GF client.
 

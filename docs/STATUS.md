@@ -1,5 +1,9 @@
 # Research & Implementation Status
 
+## Alpha 0.2.0 packaging (2026-12-13)
+
+Release notes derive the required catalog format (32) from the packaged revision. Desktop installation and upgrades still need verification.
+
 ## Personal storage (2026-12-12)
 
 The encrypted client fixture deposited 750 coins, withdrew 250 and recovered the remaining 500 after reopening the database. It split a stack, swapped slots, sorted the page and merged a partial withdrawal. Invalid owners, stale item IDs, unsupported pages, insufficient funds and requests after cancellation left the tested state intact. Database tests cover integer overflow and rollback. GF desktop packet layouts and presentation remain unverified.

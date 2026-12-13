@@ -2,11 +2,14 @@
 
 All notable changes to the TERA emulator. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow [Semantic Versioning](https://semver.org/). Releases stay alpha (`0.x.y-alpha`) until the roadmap's playable milestone; alpha releases are published as full GitHub releases, not pre-releases.
 
-## [0.2.0-alpha] - 2026-12-11
+## [0.2.0-alpha] - 2026-12-13
 
-Second alpha for the Gameforge EU `115.02` x64 client: blocking, scripted boss phases, fighting allies and many quest and skill fixes. The launcher rebuilds the game data on its first start after the update (catalog format 20); characters are kept.
+The second alpha for Gameforge EU `115.02` x64 adds blocking, scripted boss phases, fighting allies and personal storage. The launcher rebuilds the default game catalog on first start after the update.
 
 ### Added
+- Personal warehouse deposits, withdrawals, stack splitting and sorting. The storage panel still needs desktop testing.
+- Gear presets, repair and crafting operations through the experimental `!gear` chat commands.
+- Passive skills and equipment bonuses affect combat stats. Debuffs can change skill movement, cooldowns and available skills.
 - Blocking with held defence skills: frontal NPC hits are stopped, blocks drain stamina while held and unlock their follow-up skills (Lancer, Warrior, Berserker, Brawler).
 - Scripted boss phases from the historical AI and dungeon events: HP thresholds, warnings, summons, immunity buffs and linked attacks (for example the Argon Predator).
 - Guards and quest companions fight nearby monsters.
@@ -18,6 +21,9 @@ Second alpha for the Gameforge EU `115.02` x64 client: blocking, scripted boss p
 - The launcher uses the client's own icon.
 
 ### Fixed
+- Quest events commit rewards together and update individual journal entries. Branch choices persist across world stage changes.
+- Interrupted travel preserves the saved destination and character vitals. Changing maps clears stale interactions and pending attacks.
+- Repeated targeting slices no longer cause duplicate hits in Brawler combos.
 - Skills learned at level-up or ranked up land on the hotbar; starting racial and class passives unlock automatically.
 - Quest talk objectives count only when the conversation is confirmed; departure scenes keep their NPCs; gathering and turn-ins refresh changed bag slots.
 - Combo chains, redirect buttons, class run speeds, NPC walk and run speeds, patrols and knock-ups follow the client data.
