@@ -15,6 +15,7 @@ use tokio::{
     net::TcpStream,
 };
 
+mod abnormalities;
 mod combat;
 mod fallback_usage;
 mod gm;
