@@ -119,6 +119,20 @@ pub(super) async fn resolve_skill_hits(
         }
         let stats = visit.combat_stats();
         let sheet = visit.stat_sheet();
+        let vitals = visit.vitals();
+        let attack_ctx = npcs
+            .lock()
+            .attack_context(space, target_id, xyz, char_id)
+            .map(|ctx| crate::passive_conditions::Attack {
+                categories: skill_categories,
+                direction: ctx.direction,
+                target_size: Some(ctx.size),
+                target_hp: ctx.hp_ratio,
+                own_hp: vitals.hp as f64 / vitals.max_hp.max(1) as f64,
+                target_enraged: ctx.enraged,
+                target_has_aggro_on_self: ctx.aggro_on_attacker,
+                target_in_reaction: ctx.in_reaction,
+            });
         let defender = (spec.power > 0.0)
             .then(|| npcs.lock().defender(space, target_id, xyz))
             .flatten();
@@ -131,6 +145,10 @@ pub(super) async fn resolve_skill_hits(
                 stats.power_bonus,
             )
             .with_stats(&sheet);
+            if let Some(ref attack) = attack_ctx {
+                attacker.critical_power +=
+                    crate::passive_conditions::crit_power_bonus(&passives, attack);
+            }
             attacker.critical_power *=
                 catalog.passive_crit_power_scale(&active_passivities, skill_categories);
             let mut critical_rate =
@@ -172,24 +190,20 @@ pub(super) async fn resolve_skill_hits(
             )
         };
         let damage = crate::stats::dealt(&sheet, damage);
-        let damage = match npcs.lock().attack_context(space, target_id, xyz) {
-            Some((direction, size, target_hp)) => {
-                let vitals = visit.vitals();
-                let attack = crate::passive_conditions::Attack {
-                    categories: skill_info.map_or(&[][..], |skill| skill.categories.as_slice()),
-                    direction,
-                    target_size: Some(size),
-                    target_hp,
-                    own_hp: vitals.hp as f64 / vitals.max_hp.max(1) as f64,
-                };
-                let scale = crate::passive_conditions::outgoing(&passives, &attack);
+        let damage = match attack_ctx {
+            Some(ref attack) => {
+                let scale = crate::passive_conditions::outgoing(&passives, attack);
                 ((damage as f64 * scale).round() as i64).max(i64::from(damage > 0))
             }
             None => damage,
         };
+        let threat_scale = sheet.get(crate::stat_sheet::Stat::Threat).max(0.0)
+            * catalog.passive_skill_threat_scale(&active_passivities, skill_categories);
         let (outcome, air_reaction, applied) = {
             let mut registry = npcs.lock();
-            let Some(outcome) = registry.apply_damage(space, target_id, char_id, damage) else {
+            let Some(outcome) =
+                registry.apply_damage_with_threat(space, target_id, char_id, damage, threat_scale)
+            else {
                 continue;
             };
             let air = if !outcome.killed {
@@ -257,10 +271,12 @@ pub(super) async fn resolve_skill_hits(
         } else {
             NpcStatus::Peace
         };
-        let status_pkt = status.encode(
+        let status_pkt = status.encode_with_enrage(
             outcome.npc_id,
             compute_hp_level(outcome.hp, outcome.max_hp),
             outcome.aggro_target_game_id,
+            outcome.enraged,
+            outcome.remaining_enrage_ms,
         )?;
         let show_hp_pkt = S_SHOW_HP {
             GameId: outcome.npc_id,
@@ -285,6 +301,25 @@ pub(super) async fn resolve_skill_hits(
                 if let Some(frame) = begin {
                     visit.broadcast_npc_viewers(outcome.npc_id, &frame);
                     frames.push(frame);
+                }
+            }
+            let target_triggers =
+                catalog.passive_target_abnormalities_on_hit(&active_passivities, skill_categories);
+            if !target_triggers.is_empty() {
+                let mut roll =
+                    crate::damage::SplitMix((u64::from(hit_id) << 32) ^ outcome.npc_id ^ skill_id);
+                for (abn_id, prob) in target_triggers {
+                    if (prob >= 1.0 || crate::damage::Roll::unit(&mut roll) < f64::from(prob))
+                        && let Some(frame) = npcs.lock().apply_skill_abnormality(
+                            space,
+                            outcome.npc_id,
+                            abn_id,
+                            visit.game_id(),
+                        )
+                    {
+                        visit.broadcast_npc_viewers(outcome.npc_id, &frame);
+                        frames.push(frame);
+                    }
                 }
             }
             let is_detonate = skill_categories

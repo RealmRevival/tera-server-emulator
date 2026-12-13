@@ -2,12 +2,24 @@
 use super::*;
 
 impl NpcRegistry {
+    #[cfg(test)]
     pub fn apply_damage(
         &mut self,
         space: WorldSpace,
         npc_id: u64,
         attacker_char_id: i32,
         damage: i64,
+    ) -> Option<DamageResult> {
+        self.apply_damage_with_threat(space, npc_id, attacker_char_id, damage, 1.0)
+    }
+
+    pub fn apply_damage_with_threat(
+        &mut self,
+        space: WorldSpace,
+        npc_id: u64,
+        attacker_char_id: i32,
+        damage: i64,
+        threat_scale: f64,
     ) -> Option<DamageResult> {
         let npc = self.npcs.get_mut(&npc_id)?;
         if npc.space != space || !npc.alive || !npc.can_be_attacked() {
@@ -32,17 +44,43 @@ impl NpcRegistry {
         // Ambient spawns are only non-aggressive: like any monster without
         // `isAggressiveMonster`, they fight back once attacked.
         let engages = !debug_passive(npc.template.key);
-        let newly_aggroed = !killed && engages && npc.aggro_target != Some(attacker_char_id);
+        let prev_aggro = npc.aggro_target;
         let mut cancelled_attack = None;
         if killed {
             cancelled_attack = npc.die(now);
         } else if engages {
-            npc.aggro_target = Some(attacker_char_id);
+            let added_threat = (applied_damage.max(1) as f64) * threat_scale.max(0.0);
+            let entry = npc.threat.entry(attacker_char_id).or_insert(0.0);
+            *entry += added_threat;
+            let attacker_threat = *entry;
+            let current_threat = npc
+                .aggro_target
+                .and_then(|id| npc.threat.get(&id).copied())
+                .unwrap_or(0.0);
+            if npc.aggro_target.is_none()
+                || npc.aggro_target == Some(attacker_char_id)
+                || attacker_threat > current_threat * 1.1
+            {
+                npc.aggro_target = Some(attacker_char_id);
+            }
+            if !npc.is_enraged(now) && applied_damage > 0 && npc.max_hp >= 100 {
+                npc.enrage_damage = npc.enrage_damage.saturating_add(applied_damage);
+                let threshold = (npc.max_hp / 10).max(1);
+                if npc.enrage_damage >= threshold {
+                    npc.enrage_damage = 0;
+                    npc.enraged_until = Some(now + Duration::from_secs(36));
+                }
+            }
             npc.returning = false;
             // The hit reply carries the combat status itself.
             npc.state = super::NpcStatus::Combat;
         }
+        let newly_aggroed = !killed
+            && engages
+            && npc.aggro_target == Some(attacker_char_id)
+            && prev_aggro != Some(attacker_char_id);
         let aggro_target_game_id = npc.aggro_target.map_or(0, game_id);
+        let (enraged, remaining_enrage_ms) = npc.enrage_status(now);
         let result = DamageResult {
             npc_id,
             template: npc.template.clone(),
@@ -53,6 +91,8 @@ impl NpcRegistry {
             killed,
             newly_aggroed,
             aggro_target_game_id,
+            enraged,
+            remaining_enrage_ms,
             cancelled_attack,
         };
         if applied_damage > 0 {

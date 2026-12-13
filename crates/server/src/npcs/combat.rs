@@ -698,6 +698,9 @@ fn resolve_attack_hit(
                     ),
                     attacker_size: Some(npc.template.size),
                     own_hp: target.hp as f64 / target.max_hp.max(1) as f64,
+                    attacker_enraged: npc.is_enraged(impact.at),
+                    attacker_has_aggro_on_self: npc.aggro_target == Some(target.id),
+                    self_in_reaction: target.reaction.is_some(),
                 },
             );
             let amount = (amount as f64 * guards).round() as i64;

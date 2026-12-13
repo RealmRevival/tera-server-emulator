@@ -308,6 +308,13 @@ pub(in crate::combat) async fn play_skill(
     let non_damaging =
         self_buff_only || cast.held_input || skill_info.as_ref().is_some_and(|s| s.is_non_damaging);
     if !non_damaging {
+        let range_scale = skill_info
+            .as_ref()
+            .filter(|s| !s.categories.is_empty())
+            .map_or(1.0, |s| {
+                let passivities = visit.active_passivity_ids();
+                catalog.passive_skill_range_scale(&passivities, &s.categories)
+            });
         let range = skill_info.as_ref().map_or(240.0, |s| {
             if s.attack_range > 0.0 {
                 s.attack_range
@@ -319,7 +326,7 @@ pub(in crate::combat) async fn play_skill(
                 });
                 240.0
             }
-        });
+        }) * range_scale;
         let angle = skill_info.as_ref().map_or(180.0, |s| s.attack_angle);
         let skill_factor = skill_info.as_ref().map_or(1.0, |s| {
             s.physical_factor.max(s.magical_factor).clamp(0.5, 4.0)

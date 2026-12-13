@@ -101,7 +101,7 @@ Everything below passes headless or encrypted loopback tests but has not been co
 - [ ] Authoritative grounded and air reactions with validated position reports (NPC `reaction_skill_id` extracted; desktop verification open).
 - [x] NPC abnormality HP ticks, stamina ticks (type 53), player expiry HP changes (type 221) and physical/magical/crit/heal stat effects (`19`, `105`, `168`, `1001`–`1010`); remaining per-skill conditions stay open.
 - [ ] Scripted encounters beyond the AI and health-threshold events: quest-progress, timer, territory and kill-count event triggers, and the event steps not modelled yet (pattern changes, AI toggles, timers, guides, movies, work-object spawns). The import report lists them by count.
-- [ ] AI coverage for anger patterns, social and rotate works, dynamic spawns and unsupported target selectors (aggro rank, skill used, class).
+- [x] NPC threat table, 36 s enrage state (`S_NPC_STATUS.Enraged`) and enraged/aggro/reaction passive conditions (`9`–`11`, `21`, `26`, `29`); AI coverage for anger patterns, social and rotate works, dynamic spawns and unsupported target selectors (aggro rank, skill used, class) stays open.
 - [ ] NPC fights beyond allies against monsters: monsters that start fights with allies, party orders (`Cooperation`), aggro sharing, and ally death and respawn rules (allies stop at 1 HP for now).
 - [ ] Navigation, map collision, vertical boundaries, action-specific hit cylinders and the projection geometry of other skill categories.
 - [ ] Validate damage formulas, direction quadrants, rounding, per-NPC critical stats, effect stacking, conditional passivities and further glyph and abnormality types against GF evidence.

@@ -39,7 +39,14 @@ impl NpcRegistry {
             }
             if mp {
                 let before = player.mp;
-                player.mp = player.mana.heartbeat(player.class, before, player.max_mp);
+                let mp_bonus = player
+                    .incoming_stats
+                    .sheet()
+                    .whole(crate::stat_sheet::Stat::MpRegen) as i32;
+                player.mp =
+                    player
+                        .mana
+                        .heartbeat_with_bonus(player.class, before, player.max_mp, mp_bonus);
                 if before == player.mp {
                     continue;
                 }
@@ -163,6 +170,23 @@ impl NpcRegistry {
                     }
                 } else {
                     continue;
+                }
+            }
+            if let Some(until) = npc.enraged_until
+                && now >= until
+            {
+                npc.enraged_until = None;
+                let target = npc
+                    .aggro_target
+                    .map_or(npc.npc_target.unwrap_or(0), game_id);
+                if let Ok(frame) = npc.state.encode_with_enrage(
+                    npc.game_id,
+                    i32::from(npc.hp_level()),
+                    target,
+                    false,
+                    0,
+                ) {
+                    npc.broadcast(&online, &frame);
                 }
             }
             npc.effects = Default::default();

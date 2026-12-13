@@ -231,6 +231,7 @@ impl Abnormality {
                     | Effect::ImpactFactor
                     | Effect::BalanceFactor
                     | Effect::CritPower
+                    | Effect::Threat
                     | Effect::AttackSpeed
                     | Effect::AttackSpeedCut
                     | Effect::SkillMoveRate

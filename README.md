@@ -104,8 +104,8 @@ Coverage weighted by how often the historical datasheets author each kind: a com
 
 | System | Kinds | Authored | Coverage |
 | :--- | ---: | ---: | :--- |
-| Abnormality effects | 40/213 | 11639/15151 effect rows | `███████████████░░░░░` 76% |
-| Passivity effects | 37/154 | 20207/24263 passivities | `████████████████░░░░` 83% |
+| Abnormality effects | 41/213 | 11688/15151 effect rows | `███████████████░░░░░` 77% |
+| Passivity effects | 45/154 | 21620/24263 passivities | `█████████████████░░░` 89% |
 | Quest tasks | 17/38 | 6633/6919 tasks | `███████████████████░` 95% |
 
 <details><summary>Implemented packets that still contain unknown fields (75)</summary>

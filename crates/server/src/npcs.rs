@@ -59,13 +59,21 @@ pub(crate) enum NpcStatus {
 }
 
 impl NpcStatus {
-    pub(crate) fn encode(self, game_id: u64, hp_level: i32, target: u64) -> io::Result<Vec<u8>> {
+    pub(crate) fn encode_with_enrage(
+        self,
+        game_id: u64,
+        hp_level: i32,
+        target: u64,
+        enraged: bool,
+        remaining_enrage_ms: i32,
+    ) -> io::Result<Vec<u8>> {
         S_NPC_STATUS {
             GameId: game_id,
+            Enraged: enraged,
+            RemainingEnrageTime: remaining_enrage_ms.max(0),
             HpLevel: hp_level,
             Target: target,
             Status: self as i32,
-            ..Default::default()
         }
         .encode()
     }
@@ -178,6 +186,12 @@ pub struct SpawnedNpc {
     abnormality_ticks: HashMap<(u32, usize), Instant>,
     /// Per-attacker weak-point / runemark stacks (0..=7, Valkyrie `S_WEAK_POINT`).
     weak_points: HashMap<i32, u32>,
+    /// Per-player threat table driving `aggro_target` selection.
+    threat: HashMap<i32, f64>,
+    /// Cumulative damage taken since the last enrage (triggers at 10% max HP).
+    enrage_damage: i64,
+    /// When the current enrage window ends (36 s).
+    enraged_until: Option<Instant>,
     /// Event territory whose `spawn` step created the NPC; it does not respawn.
     event_territory: Option<u32>,
     /// Health-threshold events this life of the NPC already started.
@@ -228,14 +242,39 @@ impl SpawnedNpc {
             return;
         }
         self.state = status;
-        if let Ok(frame) = status.encode(self.game_id, i32::from(self.hp_level()), target) {
+        let now = Instant::now();
+        let (enraged, remaining_ms) = self.enrage_status(now);
+        if let Ok(frame) = status.encode_with_enrage(
+            self.game_id,
+            i32::from(self.hp_level()),
+            target,
+            enraged,
+            remaining_ms,
+        ) {
             self.broadcast(online, &frame);
+        }
+    }
+
+    pub(super) fn is_enraged(&self, now: Instant) -> bool {
+        self.enraged_until.is_some_and(|until| until > now)
+    }
+
+    pub(super) fn enrage_status(&self, now: Instant) -> (bool, i32) {
+        match self.enraged_until {
+            Some(until) if until > now => (
+                true,
+                i32::try_from(until.duration_since(now).as_millis()).unwrap_or(i32::MAX),
+            ),
+            _ => (false, 0),
         }
     }
 
     /// Leaves combat once nothing is left to fight: back home through the return state, or
     /// straight to peace when already there.
     fn leave_combat(&mut self, online: &Online) {
+        self.threat.clear();
+        self.enrage_damage = 0;
+        self.enraged_until = None;
         if dist_sq_3d(self.xyz, self.spawn_xyz) > 4.0 {
             self.returning = true;
             self.set_state(online, NpcStatus::Return, 0);
@@ -284,6 +323,8 @@ pub struct DamageResult {
     pub killed: bool,
     pub newly_aggroed: bool,
     pub aggro_target_game_id: u64,
+    pub enraged: bool,
+    pub remaining_enrage_ms: i32,
     pub cancelled_attack: Option<CancelledNpcAttack>,
 }
 

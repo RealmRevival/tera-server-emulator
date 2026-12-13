@@ -59,9 +59,10 @@ impl RuntimeCatalog {
     pub fn passive_stat_effect(&self, id: i32) -> Option<crate::StatEffect> {
         let effect = self.passivities.get(&id)?;
         let kind = match effect.r#type {
-            kind @ (1..=9 | 19 | 168 | 1001..=1010) => kind,
+            kind @ (1..=9 | 19 | 20 | 21 | 168 | 1001..=1010) => kind,
             17 => 25,
             18 => 27,
+            25 => 24,
             _ => return None,
         };
         let condition_ok =
@@ -77,22 +78,26 @@ impl RuntimeCatalog {
         })
     }
 
-    /// Passivity `id` when it scales damage under a condition: damage taken (102), damage
-    /// dealt (152) or skill power (161), authored as a share (method 3).
+    /// Passivity `id` when it scales damage or crit power under a condition: damage taken
+    /// (102), damage dealt (152) or skill power (161) as a share (method 3), or conditional
+    /// critical power (167, e.g. Focused/Bitter/Savage crystals) as a flat add (method 2).
     pub fn conditional_passive(&self, id: i32) -> Option<crate::ConditionalPassive> {
         let effect = self.passivities.get(&id)?;
-        (matches!(effect.r#type, 102 | 152 | 161)
-            && effect.method == 3
-            && effect.value.is_finite()
-            && effect.value > 0.0)
-            .then_some(crate::ConditionalPassive {
+        let valid = match effect.r#type {
+            102 | 152 | 161 => effect.method == 3,
+            167 => effect.method == 2,
+            _ => false,
+        };
+        (valid && effect.value.is_finite() && effect.value > 0.0).then_some(
+            crate::ConditionalPassive {
                 kind: effect.r#type as u16,
                 value: effect.value,
                 condition: effect.condition,
                 condition_value: effect.condition_value,
                 mob_size: effect.mob_size,
                 skill_category: effect.skill_category.filter(|&c| c != 9999),
-            })
+            },
+        )
     }
 
     /// Crit-rate multiplier from granted passive skills (`SkillCritRateMultiplier`, `method == 3`),
@@ -383,6 +388,89 @@ impl RuntimeCatalog {
         }
         gain
     }
+
+    /// Target abnormalities applied on hit (`LinkedEffect`, type 156).
+    pub fn passive_target_abnormalities_on_hit(
+        &self,
+        passivities: &[i32],
+        categories: &[i32],
+    ) -> Vec<(u32, f32)> {
+        self.passive_abnormality_triggers(
+            passivities,
+            categories,
+            tera_assets::effects::PassivityEffectType::LinkedEffect,
+            25,
+        )
+    }
+
+    /// Skill reach/range multiplier (`SkillRangeScale`, type 77).
+    pub fn passive_skill_range_scale(&self, passivities: &[i32], categories: &[i32]) -> f32 {
+        let mut mul = 1.0_f32;
+        for &id in passivities {
+            let Some(effect) = self.passivities.get(&id) else {
+                continue;
+            };
+            if tera_assets::effects::PassivityEffectType::from_id(effect.r#type)
+                == Some(tera_assets::effects::PassivityEffectType::SkillRangeScale)
+                && effect.method == 3
+                && effect.condition == 0
+                && effect.value.is_finite()
+                && effect.value > 0.0
+                && effect
+                    .skill_category
+                    .is_some_and(|cat| cat == 9999 || categories.contains(&cat))
+            {
+                mul *= effect.value;
+            }
+        }
+        mul
+    }
+
+    /// Threat multiplier for matching skill categories (`SkillThreatScale`, type 164).
+    pub fn passive_skill_threat_scale(&self, passivities: &[i32], categories: &[i32]) -> f64 {
+        let mut mul = 1.0_f64;
+        for &id in passivities {
+            let Some(effect) = self.passivities.get(&id) else {
+                continue;
+            };
+            if tera_assets::effects::PassivityEffectType::from_id(effect.r#type)
+                == Some(tera_assets::effects::PassivityEffectType::SkillThreatScale)
+                && effect.method == 3
+                && effect.condition == 25
+                && effect.value.is_finite()
+                && effect.value > 0.0
+                && effect
+                    .skill_category
+                    .is_some_and(|cat| cat == 9999 || categories.contains(&cat))
+            {
+                mul *= f64::from(effect.value);
+            }
+        }
+        mul
+    }
+
+    /// Heal multiplier for matching skill categories (`SkillHealScale`, type 165).
+    pub fn passive_skill_heal_scale(&self, passivities: &[i32], categories: &[i32]) -> f64 {
+        let mut mul = 1.0_f64;
+        for &id in passivities {
+            let Some(effect) = self.passivities.get(&id) else {
+                continue;
+            };
+            if tera_assets::effects::PassivityEffectType::from_id(effect.r#type)
+                == Some(tera_assets::effects::PassivityEffectType::SkillHealScale)
+                && effect.method == 3
+                && effect.condition == 25
+                && effect.value.is_finite()
+                && effect.value > 0.0
+                && effect
+                    .skill_category
+                    .is_some_and(|cat| cat == 9999 || categories.contains(&cat))
+            {
+                mul *= f64::from(effect.value);
+            }
+        }
+        mul
+    }
 }
 
 #[cfg(test)]
@@ -452,5 +540,30 @@ mod tests {
             catalog.passive_weak_point_gain(&ids, &[761], Some(crate::NpcSize::Medium)),
             1
         );
+
+        catalog
+            .passivities
+            .insert(8, passive(8, 77, 3, 1.25, 0, Some(8047)));
+        catalog
+            .passivities
+            .insert(9, passive(9, 156, 4, 21120.0, 25, Some(1001)));
+        catalog
+            .passivities
+            .insert(10, passive(10, 164, 3, 2.0, 25, Some(1017)));
+        catalog
+            .passivities
+            .insert(11, passive(11, 165, 3, 1.2, 25, Some(7018)));
+        catalog
+            .passivities
+            .insert(12, passive(12, 167, 2, 1.35, 26, None));
+        let more = [8, 9, 10, 11, 12];
+        assert!((catalog.passive_skill_range_scale(&more, &[8047]) - 1.25).abs() < 1e-6);
+        assert_eq!(
+            catalog.passive_target_abnormalities_on_hit(&more, &[1001]),
+            vec![(21120, 1.0)]
+        );
+        assert!((catalog.passive_skill_threat_scale(&more, &[1017]) - 2.0).abs() < 1e-6);
+        assert!((catalog.passive_skill_heal_scale(&more, &[7018]) - 1.2).abs() < 1e-6);
+        assert_eq!(catalog.conditional_passive(12).map(|p| p.kind), Some(167));
     }
 }

@@ -198,20 +198,33 @@ impl NpcRegistry {
         ))
     }
 
-    /// The side of a living NPC the attacker stands on, its size and its HP share.
+    /// Context of a living NPC needed by conditional passivities when an attack lands.
     pub fn attack_context(
         &self,
         space: WorldSpace,
         npc_id: u64,
         attacker: [f32; 3],
-    ) -> Option<(crate::damage::Direction, tera_datacenter::NpcSize, f64)> {
+        attacker_char_id: i32,
+    ) -> Option<NpcAttackContext> {
         let npc = self.npcs.get(&npc_id)?;
-        (npc.space == space && npc.alive).then(|| {
-            (
-                crate::damage::Direction::from_positions(npc.xyz, npc.heading, attacker),
-                npc.template.size,
-                npc.hp as f64 / npc.max_hp.max(1) as f64,
-            )
+        let now = Instant::now();
+        (npc.space == space && npc.alive).then(|| NpcAttackContext {
+            direction: crate::damage::Direction::from_positions(npc.xyz, npc.heading, attacker),
+            size: npc.template.size,
+            hp_ratio: npc.hp as f64 / npc.max_hp.max(1) as f64,
+            enraged: npc.is_enraged(now),
+            aggro_on_attacker: npc.aggro_target == Some(attacker_char_id),
+            in_reaction: npc.air_reaction_until.is_some_and(|until| until > now),
         })
     }
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct NpcAttackContext {
+    pub direction: crate::damage::Direction,
+    pub size: tera_datacenter::NpcSize,
+    pub hp_ratio: f64,
+    pub enraged: bool,
+    pub aggro_on_attacker: bool,
+    pub in_reaction: bool,
 }

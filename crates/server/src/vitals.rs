@@ -23,7 +23,12 @@ impl ManaState {
         }
     }
 
+    #[cfg(test)]
     pub fn heartbeat(&mut self, class: i32, current: i32, max: i32) -> i32 {
+        self.heartbeat_with_bonus(class, current, max, 0)
+    }
+
+    pub fn heartbeat_with_bonus(&mut self, class: i32, current: i32, max: i32, bonus: i32) -> i32 {
         let Some(profile) = tera_assets::mana_profile(class) else {
             return current;
         };
@@ -41,7 +46,12 @@ impl ManaState {
         if profile.decays && self.decay_left_ms != Some(0) {
             return current;
         }
-        current.saturating_add(profile.effect).clamp(0, max)
+        let delta = if profile.decays {
+            profile.effect
+        } else {
+            profile.effect.saturating_add(bonus)
+        };
+        current.saturating_add(delta).clamp(0, max)
     }
 }
 

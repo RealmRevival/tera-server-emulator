@@ -313,3 +313,64 @@ async fn weak_point_stacks_accumulate_and_detonate_on_npc() {
     drop(client);
     server.await.unwrap();
 }
+
+#[tokio::test]
+async fn npc_enrages_at_ten_percent_damage_and_linked_passivity_debuffs_target() {
+    let temp = tempfile::tempdir().unwrap();
+    let db = test_store(&temp.path().join("test.db"));
+    std::fs::write(
+        temp.path().join("player_skills.json"),
+        r#"[{"TemplateId":10101,"SkillId":10100,"Categories":[1001],"AttackRange":150,"AttackAngle":90}]"#,
+    )
+    .unwrap();
+    std::fs::write(
+        temp.path().join("class_skills.json"),
+        r#"{"0":[{"SkillId":21039,"RequiredLevel":1,"Race":-1,"Gender":-1,"IsActive":false,"AutoLearn":true}]}"#,
+    )
+    .unwrap();
+    std::fs::write(
+        temp.path().join("passivities.json"),
+        r#"[{"Id":21039,"Type":156,"Method":4,"Value":21120.0,"Condition":25,"SkillCategory":1001}]"#,
+    )
+    .unwrap();
+    std::fs::write(
+        temp.path().join("abnormalities.json"),
+        r#"[{"Id":21120,"DurationMs":5000,"StatEffects":[{"Type":104,"Method":3,"Value":1.2}]}]"#,
+    )
+    .unwrap();
+    std::fs::write(
+        temp.path().join("npcs.tsv"),
+        concat!(
+            "header\n9\t92\t31\t1\t500\t1\t0\tTarget\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t",
+            r#"[{"radius":60,"angle":0,"distance":0,"z":0,"height":120}]"#,
+            "\n"
+        ),
+    )
+    .unwrap();
+    std::fs::write(
+        temp.path().join("spawns.tsv"),
+        "header\n5\t9\t92\t16300\t1253\t-4410\n",
+    )
+    .unwrap();
+    let catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
+    let (address, server) = host_test_world(db, Arc::new(catalog), None, 1).await;
+    let mut client = TestClient::connect(address, "first", 1).await;
+    let target = client.receive_next::<S_SPAWN_NPC>().await.GameId;
+    client
+        .send(C_START_SKILL {
+            SkillId: (1u64 << 28) | 10100,
+            X: 16260.0,
+            Y: 1253.0,
+            Z: -4410.0,
+            ..Default::default()
+        })
+        .await;
+    let status = client.receive_next::<S_NPC_STATUS>().await;
+    assert_eq!(status.GameId, target);
+    assert!(status.Enraged);
+    assert!(status.RemainingEnrageTime > 0);
+    let debuff = client.receive_next::<S_ABNORMALITY_BEGIN>().await;
+    assert_eq!((debuff.Target, debuff.Id), (target, 21120));
+    drop(client);
+    server.await.unwrap();
+}

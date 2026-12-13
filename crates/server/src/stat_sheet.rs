@@ -47,6 +47,10 @@ pub enum Stat {
     CombatSpeed,
     /// Critical power multiplier (type 19).
     CritPower,
+    /// Threat/aggro generation multiplier (type 20); `1` by default.
+    Threat,
+    /// Flat MP recovered per heartbeat tick (passivity 21).
+    MpRegen,
     /// Flat heal power bonus (passivity 168).
     HealPower,
     /// Multiplier of healing received (abnormality 105); `1` by default.
@@ -73,7 +77,7 @@ pub enum Stat {
     MagicalIgnoreDefence,
 }
 
-const STATS: usize = 28;
+const STATS: usize = 30;
 
 /// The historical floor of the skill movement multiplier.
 pub const MIN_SKILL_MOVE_RATE: f64 = 0.0001;
@@ -83,6 +87,9 @@ impl Stat {
     pub fn from_effect(kind: u16) -> Option<Self> {
         if kind == 168 {
             return Some(Self::HealPower);
+        }
+        if kind == 21 {
+            return Some(Self::MpRegen);
         }
         Some(match Effect::from_id(i32::from(kind))? {
             Effect::MaxHp => Self::MaxHp,
@@ -94,6 +101,7 @@ impl Stat {
             Effect::ImpactFactor => Self::Impact,
             Effect::BalanceFactor => Self::Balance,
             Effect::CritPower => Self::CritPower,
+            Effect::Threat => Self::Threat,
             Effect::AttackSpeed | Effect::AttackSpeedCut => Self::AttackSpeed,
             Effect::SkillMoveRate => Self::SkillMoveRate,
             Effect::MoveSpeed => Self::RunSpeed,
@@ -184,6 +192,7 @@ impl Default for StatSheet {
         sheet.set(Stat::DamageDealt, 1.0);
         sheet.set(Stat::SkillMoveRate, 1.0);
         sheet.set(Stat::HealReceived, 1.0);
+        sheet.set(Stat::Threat, 1.0);
         sheet.set(Stat::CritPower, 2.0);
         sheet.set(Stat::PhysicalCritPower, 1.0);
         sheet.set(Stat::MagicalCritPower, 1.0);
