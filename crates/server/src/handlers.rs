@@ -1,5 +1,21 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
+pub(crate) mod companions;
+pub(crate) mod consumables;
+pub(crate) mod dialog;
+pub(crate) mod enchanting;
+pub(crate) mod gathering;
+pub(crate) mod gm;
+pub(crate) mod inventory;
+pub(crate) mod item_sections;
+pub(crate) mod lobby;
+pub(crate) mod merchant;
+pub(crate) mod peers;
+pub(crate) mod quests;
+pub(crate) mod services;
+pub(crate) mod social;
+pub(crate) mod work_objects;
+
 use std::io;
 
 use tera_protocol::{

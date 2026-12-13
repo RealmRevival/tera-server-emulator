@@ -26,7 +26,7 @@ fn is_chain_marker_abnormality(
         })
 }
 
-pub(in crate::combat) fn connected_cast(
+pub(in crate::game::combat) fn connected_cast(
     catalog: &RuntimeCatalog,
     visit: &Visit,
     requested: u32,

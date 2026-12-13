@@ -3,7 +3,7 @@
 use super::*;
 
 impl SpawnedNpc {
-    pub(in crate::npcs) fn start_attack(
+    pub(in crate::game::npcs) fn start_attack(
         &mut self,
         online: &Online,
         now: Instant,

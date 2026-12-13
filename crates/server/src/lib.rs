@@ -1,51 +1,33 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-mod achievements;
-mod actors;
-mod combat;
-mod companions;
-mod consumables;
-mod damage;
-mod dialog;
-mod enchanting;
+mod config;
 mod fallbacks;
-mod gathering;
-mod gm;
+mod frontend;
+mod game;
 mod handlers;
 #[cfg(test)]
 #[path = "../tests/common/mod.rs"]
 mod headless;
-mod http;
-mod inventory;
-mod item_sections;
-mod lobby;
 pub mod logging;
-mod merchant;
-mod npcs;
-mod online;
-mod packet_trace;
-mod party;
-mod passive_conditions;
-mod peers;
 mod persistence;
-mod progression;
-mod quests;
-mod services;
-mod session;
-mod social;
-mod stat_sheet;
-mod stats;
-mod territory;
+mod runtime;
+mod state;
 #[cfg(test)]
 mod tests;
 mod timing;
-mod vitals;
-mod work_objects;
-mod world;
 
-mod config;
-mod runtime;
 pub use config::ServerConfig;
 pub use persistence::Database;
 pub use runtime::{RunningServer, spawn_server};
+
+use frontend::{http, packet_trace, session};
+use game::{
+    achievements, combat, damage, npcs, passive_conditions, progression, stat_sheet, stats,
+    territory, vitals,
+};
+use handlers::{
+    companions, consumables, dialog, enchanting, gathering, gm, inventory, item_sections, lobby,
+    merchant, quests, services, social, work_objects,
+};
+use state::{actors, online, party, world};
 
 const NPC_TICK_MS: u64 = 200;

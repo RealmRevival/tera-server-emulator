@@ -1,6 +1,7 @@
 # Research & Implementation Status
 
 ## Source organization and table checks
+- The new server module layout passes workspace tests, Clippy and the generated protocol report check.
 - Headless clients reconnect to the same store across runtime restarts. Fixed-count fixtures now exercise the production bootstrap and preserve the 80 ms scenario clock.
 - Server lifecycle tests pass for status bind failure, ephemeral HTTP status, game handshake, shutdown and restart on the same ports.
 - The code generator separates route analysis, protocol reports, command coverage and gameplay reports. The progress check, workspace build, 248 standard tests, both GF catalog tests and Clippy passed.

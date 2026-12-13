@@ -14,7 +14,7 @@ The server displays this Appropriate Legal Notice and author attribution to its 
 
 > TERA Server Emulator by saitatter - github.com/saitatter/tera-server-emulator
 
-It is sent as a `System` chat line sent on the first world entry of every connection (`crates/server/src/session/routes.rs` (`session.greeted`)).
+It is sent as a `System` chat line sent on the first world entry of every connection (`crates/server/src/frontend/session/routes.rs` (`session.greeted`)).
 
 Anyone who conveys this program, or a work based on it, or lets users interact with
 it over a network, must keep this notice displayed to every user at least once per

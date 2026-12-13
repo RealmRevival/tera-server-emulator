@@ -5,7 +5,7 @@ use super::*;
 impl NpcRegistry {
     /// Kills an NPC without an attacker (an event `killNpc`). The player it fought, or else a
     /// player who sees it, receives the kill credit.
-    pub(in crate::npcs) fn kill_npc(&mut self, online: &Online, npc_id: u64, now: Instant) {
+    pub(in crate::game::npcs) fn kill_npc(&mut self, online: &Online, npc_id: u64, now: Instant) {
         let Some(npc) = self.npcs.get_mut(&npc_id).filter(|npc| npc.alive) else {
             return;
         };
@@ -63,7 +63,7 @@ impl NpcRegistry {
     }
 
     /// Removes a dead NPC that never respawns (work-object and event spawns).
-    pub(in crate::npcs) fn forget_if_scripted(&mut self, npc_id: u64) {
+    pub(in crate::game::npcs) fn forget_if_scripted(&mut self, npc_id: u64) {
         if self.npcs.get(&npc_id).is_some_and(|npc| {
             !npc.alive && (npc.work_origin.is_some() || npc.event_territory.is_some())
         }) {
@@ -74,7 +74,7 @@ impl NpcRegistry {
 
 impl SpawnedNpc {
     /// Marks the NPC dead and schedules its respawn; returns the attack its death cancels.
-    pub(in crate::npcs) fn die(&mut self, now: Instant) -> Option<CancelledNpcAttack> {
+    pub(in crate::game::npcs) fn die(&mut self, now: Instant) -> Option<CancelledNpcAttack> {
         self.hp = 0;
         self.alive = false;
         self.aggro_target = None;

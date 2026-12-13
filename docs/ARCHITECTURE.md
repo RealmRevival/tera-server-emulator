@@ -1,5 +1,7 @@
 # Architecture
 
+The server organizes transport and HTTP under frontend, packet entry points under handlers, simulation and rules under game, and live actors, players, parties and visits under state. The canonical request registry stays in handlers.rs. Server scenarios and external integration tests share tests/common without shipping a test client.
+
 The server binary owns logging, launcher stdin and Ctrl+C. The tera-server library binds the game and loopback HTTP listeners before spawning the runtime. ServerConfig::new accepts an injected database and runtime catalog with ephemeral ports. ServerConfig::from_env loads production settings. RunningServer reports both bound addresses and supports awaited shutdown.
 
 **tera-server-emulator** is a modular **Rust** workspace organized by responsibility so networking, cryptography, protocol serialization, launcher IPC, and game logic stay cleanly decoupled.

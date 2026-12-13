@@ -4,14 +4,14 @@ use super::*;
 
 impl SpawnedNpc {
     /// Holds an abnormality that blocks damage (`Immunity`).
-    pub(in crate::npcs) fn immune(&self, now: Instant, catalog: &RuntimeCatalog) -> bool {
+    pub(in crate::game::npcs) fn immune(&self, now: Instant, catalog: &RuntimeCatalog) -> bool {
         self.abnormalities.iter().any(|&(id, until)| {
             until > now && catalog.abnormality_has_effect(id, AbnormalityEffectType::Immunity)
         })
     }
 
     /// What the abnormalities running at `now` allow.
-    pub(in crate::npcs) fn current_effects(
+    pub(in crate::game::npcs) fn current_effects(
         &self,
         now: Instant,
         catalog: &RuntimeCatalog,
@@ -31,7 +31,11 @@ impl SpawnedNpc {
     }
 
     /// Stats after the running abnormalities (including resolved `StatLink` debuffs).
-    pub(in crate::npcs) fn stat_sheet(&self, now: Instant, catalog: &RuntimeCatalog) -> StatSheet {
+    pub(in crate::game::npcs) fn stat_sheet(
+        &self,
+        now: Instant,
+        catalog: &RuntimeCatalog,
+    ) -> StatSheet {
         let mut sheet = StatSheet::default();
         let resolved: Vec<tera_datacenter::StatEffect> = self
             .abnormalities
@@ -50,7 +54,7 @@ impl SpawnedNpc {
     }
 
     /// Starts or refreshes abnormality `id`; returns the frame the viewers need.
-    pub(in crate::npcs) fn begin_abnormality(
+    pub(in crate::game::npcs) fn begin_abnormality(
         &mut self,
         id: u32,
         duration_ms: u64,
@@ -104,7 +108,7 @@ impl SpawnedNpc {
     /// Runs due periodic HP ticks, ends expired abnormalities and tells the viewers. Each ended
     /// abnormality also ends its linked ones (effect 264), applies its follow-up (effect 223)
     /// and its HP change (effect 221). Returns whether any HP change left the NPC without HP.
-    pub(in crate::npcs) fn expire_abnormalities(
+    pub(in crate::game::npcs) fn expire_abnormalities(
         &mut self,
         online: &Online,
         now: Instant,

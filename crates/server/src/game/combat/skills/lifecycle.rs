@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 use super::*;
 
-pub(in crate::combat) async fn handle_release_press_skill(
+pub(in crate::game::combat) async fn handle_release_press_skill(
     db: Database,
     catalog: Arc<RuntimeCatalog>,
     npcs: WorldNpcs,
@@ -145,7 +145,7 @@ pub(in crate::combat) async fn handle_release_press_skill(
 
 /// Accepts a lock-on target the caster can see: a living enemy NPC, or a player in the same
 /// space for supportive lock-ons. A target is locked once.
-pub(in crate::combat) fn handle_lockon(
+pub(in crate::game::combat) fn handle_lockon(
     npcs: WorldNpcs,
     visit: &mut Visit,
     packet: &[u8],
@@ -186,7 +186,7 @@ pub(in crate::combat) fn handle_lockon(
     ])
 }
 
-pub(in crate::combat) fn handle_cancel_skill(
+pub(in crate::game::combat) fn handle_cancel_skill(
     visit: &mut Visit,
     packet: &[u8],
 ) -> io::Result<Vec<Vec<u8>>> {
@@ -224,7 +224,7 @@ pub(in crate::combat) fn handle_cancel_skill(
     Ok(vec![end])
 }
 
-pub(in crate::combat) fn handle_action_location(
+pub(in crate::game::combat) fn handle_action_location(
     visit: &mut Visit,
     packet: &[u8],
 ) -> io::Result<Vec<Vec<u8>>> {

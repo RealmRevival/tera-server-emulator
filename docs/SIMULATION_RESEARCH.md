@@ -17,8 +17,8 @@ The Party Window UI package was re-extracted from the verified installation. Its
 
 ## Rust baseline
 
-- The game executable schedules NPC work on a nominal 200 ms Tokio interval. Vitals run every tenth iteration. The NPC interval uses the locked Tokio version's default burst catch-up behavior. NPC updates read the standard monotonic clock. Session deadlines use Tokio's monotonic clock, so pausing Tokio time alone does not advance the NPC clock in a deterministic test. [Server loop](../crates/server/src/main.rs) · [NPC registry](../crates/server/src/npcs.rs)
-- Each connection owns its mutable visit state. The connection loop multiplexes pending combat, effect, gathering and work deadlines with inbound frames and bounded peer mailboxes. Movement forwarding can enqueue a frame immediately after validated input. The recipient connection owns encryption and socket writes. This is a distinct path from the periodic NPC loop. [Session dispatch](../crates/server/src/session/dispatch.rs) · [Peer forwarding](../crates/server/src/peers.rs)
+- The game executable schedules NPC work on a nominal 200 ms Tokio interval. Vitals run every tenth iteration. The NPC interval uses the locked Tokio version's default burst catch-up behavior. NPC updates read the standard monotonic clock. Session deadlines use Tokio's monotonic clock, so pausing Tokio time alone does not advance the NPC clock in a deterministic test. [Server loop](../crates/server/src/main.rs) · [NPC registry](../crates/server/src/game/npcs.rs)
+- Each connection owns its mutable visit state. The connection loop multiplexes pending combat, effect, gathering and work deadlines with inbound frames and bounded peer mailboxes. Movement forwarding can enqueue a frame immediately after validated input. The recipient connection owns encryption and socket writes. This is a distinct path from the periodic NPC loop. [Session dispatch](../crates/server/src/frontend/session/dispatch.rs) · [Peer forwarding](../crates/server/src/handlers/peers.rs)
 - The integration fixture uses an 80 ms NPC interval. It covers behavior and ordering. The transport performance example separately measures TCP echo, storage and serialization. Timing tests for the shipped server use the 200 ms production loop. [Integration fixture](../crates/server/src/tests.rs) · [Performance example](../crates/server/examples/perf.rs)
 
 ## Encrypted loopback baseline
@@ -80,7 +80,7 @@ With the 350 ms fixture, the independent scheduler also recorded p95 of 10.78–
 
 ## NPC storage layout and the ECS question
 
-`crates/server/src/npcs/tick_bench.rs` is an ignored benchmark of NPC perception storage. It spawns aggressive NPCs across shared world spaces and places each space's players out of range. Perception then scans every candidate on each tick with no state changes or packets. Four layouts do the same work:
+`crates/server/src/game/npcs/tick_bench.rs` is an ignored benchmark of NPC perception storage. It spawns aggressive NPCs across shared world spaces and places each space's players out of range. Perception then scans every candidate on each tick with no state changes or packets. Four layouts do the same work:
 
 - `registry`: the production `NpcRegistry::tick`.
 - `aos`: only the perception checks, over the existing map of `SpawnedNpc` structs.

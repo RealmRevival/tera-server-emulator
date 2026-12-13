@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 use super::*;
 
-pub(in crate::combat) async fn play_skill(
+pub(in crate::game::combat) async fn play_skill(
     db: Database,
     catalog: Arc<RuntimeCatalog>,
     npcs: WorldNpcs,
