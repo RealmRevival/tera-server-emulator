@@ -1238,21 +1238,21 @@ dependencies = [
 [[package]]
 name = "emu-assets"
 version = "0.1.0"
-source = "git+https://github.com/RealmRevival/emu-kit.git?rev=2d7b8fd4fc9c78b656bbbeee96ee73daeacb6504#2d7b8fd4fc9c78b656bbbeee96ee73daeacb6504"
+source = "git+https://github.com/RealmRevival/emu-kit.git?rev=7ba7e545707d76ab3e1d10f944d679df7931850d#7ba7e545707d76ab3e1d10f944d679df7931850d"
 
 [[package]]
 name = "emu-gm-bridge"
 version = "0.1.0"
-source = "git+https://github.com/RealmRevival/emu-kit.git?rev=2d7b8fd4fc9c78b656bbbeee96ee73daeacb6504#2d7b8fd4fc9c78b656bbbeee96ee73daeacb6504"
+source = "git+https://github.com/RealmRevival/emu-kit.git?rev=7ba7e545707d76ab3e1d10f944d679df7931850d#7ba7e545707d76ab3e1d10f944d679df7931850d"
 dependencies = [
  "serde",
 ]
 
 [[package]]
 name = "emu-launcher-core"
-version = "0.5.0"
+version = "0.6.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "fbe049a1d5a026eb244013c581a829b4fb957513b732ab14c74edc2df5133073"
+checksum = "c9835570ddda7603e853044facd8cef3010518c3d08f4c3523a20f37a13b559f"
 dependencies = [
  "semver",
  "serde",
@@ -1264,9 +1264,9 @@ dependencies = [
 
 [[package]]
 name = "emu-launcher-ui"
-version = "0.5.0"
+version = "0.6.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3b6755b7f617e40613509865e510eb1402bd99e7c61ca3e43396efd37ac887ad"
+checksum = "99dd5d03a23e79bae910a06670ba9023ec12709e8bd74b1f545069d03a2a5805"
 dependencies = [
  "emu-launcher-core",
  "gpui",
@@ -1276,12 +1276,12 @@ dependencies = [
 [[package]]
 name = "emu-reporting"
 version = "0.1.0"
-source = "git+https://github.com/RealmRevival/emu-kit.git?rev=2d7b8fd4fc9c78b656bbbeee96ee73daeacb6504#2d7b8fd4fc9c78b656bbbeee96ee73daeacb6504"
+source = "git+https://github.com/RealmRevival/emu-kit.git?rev=7ba7e545707d76ab3e1d10f944d679df7931850d#7ba7e545707d76ab3e1d10f944d679df7931850d"
 
 [[package]]
 name = "emu-runtime"
 version = "0.1.0"
-source = "git+https://github.com/RealmRevival/emu-kit.git?rev=2d7b8fd4fc9c78b656bbbeee96ee73daeacb6504#2d7b8fd4fc9c78b656bbbeee96ee73daeacb6504"
+source = "git+https://github.com/RealmRevival/emu-kit.git?rev=7ba7e545707d76ab3e1d10f944d679df7931850d#7ba7e545707d76ab3e1d10f944d679df7931850d"
 dependencies = [
  "tokio",
 ]
@@ -1289,12 +1289,12 @@ dependencies = [
 [[package]]
 name = "emu-telemetry"
 version = "0.1.0"
-source = "git+https://github.com/RealmRevival/emu-kit.git?rev=2d7b8fd4fc9c78b656bbbeee96ee73daeacb6504#2d7b8fd4fc9c78b656bbbeee96ee73daeacb6504"
+source = "git+https://github.com/RealmRevival/emu-kit.git?rev=7ba7e545707d76ab3e1d10f944d679df7931850d#7ba7e545707d76ab3e1d10f944d679df7931850d"
 
 [[package]]
 name = "emu-testkit"
 version = "0.1.0"
-source = "git+https://github.com/RealmRevival/emu-kit.git?rev=2d7b8fd4fc9c78b656bbbeee96ee73daeacb6504#2d7b8fd4fc9c78b656bbbeee96ee73daeacb6504"
+source = "git+https://github.com/RealmRevival/emu-kit.git?rev=7ba7e545707d76ab3e1d10f944d679df7931850d#7ba7e545707d76ab3e1d10f944d679df7931850d"
 dependencies = [
  "tokio",
 ]

@@ -11,8 +11,8 @@ windows-sys = { version = "0.61", features = ["Win32_UI_WindowsAndMessaging","Wi
 serde = {version = "1", features = ["derive"]}
 serde_json = "1"
 tera-assets = { path = "../assets" }
-emu-launcher-core = "0.5.0"
-emu-launcher-ui = "0.5.0"
+emu-launcher-core = "0.6.0"
+emu-launcher-ui = "0.6.0"
 
 [dev-dependencies]
 tempfile = "3"

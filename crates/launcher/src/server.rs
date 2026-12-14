@@ -1,8 +1,23 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 use crate::settings::Settings;
-pub use emu_launcher_core::gm_bridge::{OnlinePlayer, ServerStatus as Status};
-use emu_launcher_core::{gm_bridge::GmBridgeClient, process::ManagedProcess};
+use emu_launcher_core::{
+    gm_bridge::{GmBridgeClient, ServerStatus},
+    process::ManagedProcess,
+};
+use serde::Deserialize;
 use std::{env, io, path::PathBuf, process::Command, time::Duration};
+
+/// TERA-specific online character entry reported by `GET /api/status`.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq)]
+pub struct OnlinePlayer {
+    pub name: String,
+    #[serde(default)]
+    pub zone: i32,
+    #[serde(default)]
+    pub level: i32,
+}
+
+pub type Status = ServerStatus<OnlinePlayer>;
 
 pub const SERVER_LOG: &str = "data/rust_server.log";
 
@@ -21,7 +36,7 @@ pub fn start_local(settings: &Settings) -> io::Result<ManagedProcess> {
 pub fn status(port: u16) -> io::Result<Status> {
     GmBridgeClient::localhost(port)
         .timeout(Duration::from_secs(2))
-        .status()
+        .status_as()
 }
 
 pub fn send_gm_command(port: u16, player: &str, command: &str) -> io::Result<String> {
