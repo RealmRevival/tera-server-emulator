@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+//! Data-driven NPC combat AI: work selection, direction/range/HP conditions, short-term triggers,
+//! linked follow-up works, flee rules, and anger-mode actions.
 
 use std::{
     collections::HashMap,

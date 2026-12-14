@@ -1,4 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+//! Player skill execution: resource spending, cooldowns, block stance, root-motion projection,
+//! `S_ACTION_STAGE` broadcast, and scheduled impact/projectile launches.
+
 use super::*;
 
 pub(in crate::game::combat) async fn play_skill(

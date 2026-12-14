@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+//! Inventory synchronization (`S_INVEN`), item equip/unequip, slot moves, sorting, discard,
+//! and sub-handlers for personal warehouse and gear workshop operations.
 
 pub(crate) mod warehouse;
 pub(crate) mod workshop;

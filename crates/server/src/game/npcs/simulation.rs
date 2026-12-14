@@ -1,4 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+//! Main NPC simulation tick: loot drop expiry, respawns, abnormality/anger timers, idle patrol,
+//! perception, attack advancement, combat engagement, and dungeon event dispatch.
+
 use super::*;
 
 impl NpcRegistry {

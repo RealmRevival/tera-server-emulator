@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+//! Quest orchestration: journal sync, skill learning, quest effects, and the task engine.
+
 pub mod effects;
 pub(crate) mod engine;
 pub mod journal;
+pub(crate) mod skills;
 
 use std::{io, sync::Arc};
 

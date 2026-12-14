@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+//! Transactional SQLite persistence for gameplay services: merchant settlements, enchanting,
+//! gathering, companions, crests, parcels, and item recovery.
 
 use rusqlite::{OptionalExtension, Result, TransactionBehavior, params};
 

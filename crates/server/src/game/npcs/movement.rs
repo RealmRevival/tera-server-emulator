@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+//! NPC locomotion and `S_NPC_LOCATION` replication: patrol routes, random wandering, combat chase,
+//! scripted moves, flee, return-to-spawn, and `MoveType = 7` stops.
 
 use super::{NpcStatus, Online, SpawnedNpc, dist_sq_2d, dist_sq_3d, heading_toward};
 use std::time::{Duration, Instant};

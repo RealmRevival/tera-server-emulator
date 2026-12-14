@@ -1,4 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+//! NPC dialogue menu builders: quest offer, branch, and turn-in button selection and button
+//! type constants matching the GF `115.02` `VillagerHello` / `VillagerDialog` windows.
+
 use super::*;
 
 pub(super) fn build_choices(

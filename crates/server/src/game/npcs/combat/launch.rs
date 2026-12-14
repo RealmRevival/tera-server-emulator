@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+//! NPC attack selection, stage motion planning, chase-stop broadcast, and initial
+//! `S_ACTION_STAGE` dispatch.
 
 use super::*;
 

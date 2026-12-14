@@ -1,4 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+//! Item use (`C_USE_ITEM`), consumables, mounts, documents, crafting tools (`MIX_DISPOSAL`),
+//! and quest item-use triggers.
+
 use std::{io, sync::Arc, time::Duration};
 
 use tera_database::Container;

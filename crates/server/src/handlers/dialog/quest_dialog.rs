@@ -1,4 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+//! Quest offer, story conversation, and turn-in dialogue pages (`S_DIALOG` types 2 and 3) with
+//! class-filtered reward previews.
+
 use super::*;
 
 /// Shows a quest's offer text and rewards with the single Accept bar (button type 5, the

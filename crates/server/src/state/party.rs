@@ -1,4 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+//! Party membership, invitations, leader transfers, party chat, markers, and member state
+//! replication (`S_PARTY_MEMBER_LIST`, `S_PARTY_MEMBER_STAT_UPDATE`, `S_PARTY_MARKER`).
+
 use parking_lot::Mutex;
 
 use std::{

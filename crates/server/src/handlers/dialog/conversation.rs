@@ -1,4 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+//! `C_NPC_CONTACT`, `C_DIALOG`, and `C_COMPLETE_QUEST` dispatch: builds NPC menus, advances
+//! quest conversations/branches/turn-ins, and opens shop, bank, or skill trainer windows.
+
 use super::*;
 
 pub async fn dispatch(

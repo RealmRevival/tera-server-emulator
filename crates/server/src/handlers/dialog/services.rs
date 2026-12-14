@@ -1,4 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+//! Service menu entries (merchant shop, personal warehouse banker, and tactics skill trainer)
+//! for storefronts, quest actors, and world NPCs from `villager_services.json`.
+
 use super::*;
 
 pub(super) fn source_dialog_text_id(catalog: &RuntimeCatalog, source: ActorSource) -> u32 {

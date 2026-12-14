@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+//! Quest extraction from GF `115.02` DataCenter (`Quest`, `StrSheet_Quest`, `QuestCompensationData`)
+//! into `quests.json` and `unsupported_quests.json`.
 
 mod hunts;
 mod items;

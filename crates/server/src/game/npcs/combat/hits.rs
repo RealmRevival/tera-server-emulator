@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+//! NPC impact resolution against players (including frontal block, invincibility frames, and
+//! reaction pushes) and against rival NPCs.
 
 use super::*;
 

@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+//! Active NPC attack lifecycle, per-stage root-motion resolution, telegraph area checks, and
+//! deadline-driven impact dispatch.
 
 mod hits;
 mod launch;

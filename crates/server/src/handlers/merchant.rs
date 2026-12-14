@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+//! NPC merchant contracts (type 9): opening storefronts, buy/sell basket management, and atomic
+//! purchase/sale settlement.
 
 use std::{
     io,

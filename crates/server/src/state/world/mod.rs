@@ -1,4 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+//! Per-session active world visit state: character location, vitals, equipment stats, active
+//! abnormalities, dialogs, gathering, merchant contracts, and peer/NPC visibility.
+
 use crate::merchant::Merchant;
 use crate::{
     actors,

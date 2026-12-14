@@ -1,4 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+//! NPC dialogue state, quest markers (`S_QUEST_VILLAGER_INFO`), actor range checks, and active
+//! conversation tracking (`DialogPartner`) for `C_DIALOG_EVENT` / `S_DIALOG_CLOSE`.
+
 mod conversation;
 pub use conversation::dispatch;
 mod quest_dialog;

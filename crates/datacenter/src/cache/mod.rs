@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+//! In-memory `RuntimeCatalog` loaded from the prebuilt `data/game_data` directory: items,
+//! quests, skills, abnormalities, passivities, NPC templates, spawns, and villager services.
 
 use std::{
     collections::{BTreeMap, HashMap, HashSet},
