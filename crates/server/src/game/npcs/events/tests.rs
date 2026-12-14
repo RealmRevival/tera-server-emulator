@@ -357,3 +357,34 @@ fn quest_progress_territory_npc_state_and_kill_count_triggers_start_their_groups
         flag(registry, "fight") == Some(1)
     });
 }
+
+#[test]
+fn a_territory_spawn_tops_up_instead_of_doubling_placed_npcs() {
+    // The boss is also a static placement at the origin; only the device is missing (#43).
+    let catalog = Arc::new(catalog_with(
+        r#"{"eventTerritories": [{"id": 8800200, "npcs": [
+            {"npc": {"huntingZoneId": 88, "templateId": 5000}, "x": 10.0, "y": 0.0, "z": 0.0,
+                "heading": 0},
+            {"npc": {"huntingZoneId": 88, "templateId": 6000}, "x": 300.0, "y": 0.0, "z": 0.0,
+                "heading": 0}]}]}"#,
+    ));
+    let space = WorldSpace::Solo(ZONE, 1);
+    let mut registry = NpcRegistry::default();
+    registry.attach_catalog(catalog.clone());
+    registry.ensure_space(space, &catalog);
+    let placed = find(&registry, BOSS).unwrap();
+    let players = Players::default();
+    let alive = |registry: &NpcRegistry, key: QuestNpc| {
+        registry
+            .npcs
+            .values()
+            .filter(|npc| npc.alive && npc.template.key == key)
+            .count()
+    };
+    for _ in 0..2 {
+        registry.spawn_territory(&players.lock(), &catalog, space, 8800200);
+        assert_eq!((alive(&registry, BOSS), alive(&registry, DEVICE)), (1, 1));
+    }
+    // The placed boss now belongs to the territory, so its despawn step removes it.
+    assert_eq!(registry.npcs[&placed].event_territory, Some(8800200));
+}

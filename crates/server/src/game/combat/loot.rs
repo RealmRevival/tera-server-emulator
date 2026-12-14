@@ -12,6 +12,7 @@ pub(crate) fn loot_item_popup(player_name: &str, item_id: u32, amount: i32) -> i
         Item: item_id as i32,
         Amount: amount,
         Show: true,
+        Awakened: false,
         ..Default::default()
     }
     .encode()

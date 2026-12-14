@@ -26,7 +26,7 @@ Issues #20, #21 and #33. Gathering and quest turn-in send changed bag slots. Dep
 
 ## Quest completion and NPC fights (2026-12-12)
 
-The historical payout writer and the GF reward handler agree on a linked array in `S_SYSTEM_REWARD_MESSAGE`. Each 20-byte row contains the link pair, a 32-bit type, a 32-bit template and a signed 64-bit amount. Send one message per positive payment after commit. Money uses type 4 and template 20000000 in copper, with `SMT_LOOTED_MONEY` for chat. XP uses type 5 and template 20000001. Items retain `S_SYSTEM_MESSAGE_LOOT_ITEM`. Encrypted tests cover intermediate and final payments. Visual confirmation is pending.
+The historical payout writer and the GF reward handler agree on a linked array in `S_SYSTEM_REWARD_MESSAGE`. Each 20-byte row contains the link pair, a 32-bit type, a 32-bit template and a signed 64-bit amount. Send one message per positive payment after commit. Money uses type 4 and template 20000000 in copper, with `SMT_LOOTED_MONEY` for chat. XP uses type 5 and template 20000001. Items retain `S_SYSTEM_MESSAGE_LOOT_ITEM`. Its fields after the amount follow the historical sender, which builds the item link from them: show flag, masterpiece, unidentified grade and awakened. The client prefixes the name with "Awakened" when the last flag is set (#41). Encrypted tests cover intermediate and final payments. Visual confirmation is pending.
 
 Of 2,093 shared quest IDs, 517 had no normal reward on either side. Ordered normal money and XP pairs matched for 1,553 of the other 1,576, including ten Stepstone quests. The catalog retains GF amounts for the 23 differences. Missing compensation gives no synthetic level-based payment. This comparison excludes bonus events, item lists and XP thresholds.
 

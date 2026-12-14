@@ -428,10 +428,11 @@ async fn repaired_doll_deduplicates_routes_to_work_object_teleport_and_charge_sk
     // The teleporting object completes mission 59902: it leaves the tracker.
     assert_eq!(client.receive::<S_DELETE_QUEST>().await.Id, 59902);
     client.expect(opcode::S_COMPLETED_MISSION_INFO).await;
-    let depart = client.receive::<S_START_ACTION_SCRIPT>().await;
-    assert_eq!(depart.ScriptId, 5990001);
+    // The marker leaves while the scene is still visible, before the departure script (#42).
     let despawn = client.receive::<S_DESPAWN_WORKOBJECT>().await;
     assert_eq!(despawn.GameId, work.GameId);
+    let depart = client.receive::<S_START_ACTION_SCRIPT>().await;
+    assert_eq!(depart.ScriptId, 5990001);
     let topo = client.receive::<S_LOAD_TOPO>().await;
     assert_eq!(topo.Zone, 9827);
 

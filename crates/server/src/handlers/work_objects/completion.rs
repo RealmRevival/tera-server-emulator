@@ -144,6 +144,9 @@ pub async fn tick(
             frames.extend(dialog::refresh_markers(db.clone(), catalog.clone(), visit).await?);
             if travelled && let Some(dest) = dest {
                 if template.departure_script_id > 0 {
+                    // Clear the interaction marker before the departure script starts: once the
+                    // script takes over the scene the player no longer sees it go (#42).
+                    frames.extend(sync(db, catalog, visit).await?);
                     frames.push(
                         S_START_ACTION_SCRIPT {
                             GameId: visit.game_id(),
@@ -152,9 +155,6 @@ pub async fn tick(
                         }
                         .encode()?,
                     );
-                    // Sync work objects immediately so the interaction marker disappears while
-                    // the departure script plays its fade-out and red system message.
-                    frames.extend(sync(db, catalog, visit).await?);
                     visit.work_objects.schedule_departure(
                         template.departure_script_id,
                         dest.zone_id,

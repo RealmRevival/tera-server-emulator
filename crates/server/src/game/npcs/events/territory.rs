@@ -19,14 +19,39 @@ impl NpcRegistry {
         let Some(territory) = catalog.combat.dungeon_events().territory(territory_id) else {
             return;
         };
-        if self
-            .npcs
-            .values()
-            .any(|npc| npc.space == space && npc.alive && npc.event_territory == Some(territory_id))
-        {
-            return;
-        }
+        // Like the historical spawn step, which only tops each spawn template of the territory
+        // up to its count, a row whose NPC is already alive spawns nothing (#43). The world's
+        // initial placement and the event step share one territory there: the catalog's static
+        // copy of a row is the territory's NPC, so it is taken over instead of doubled, and a
+        // dead static copy is dropped so its respawn cannot exceed the count later.
+        let limit = TERRITORY_MATCH_DISTANCE * TERRITORY_MATCH_DISTANCE;
+        let mut claimed = HashSet::new();
         for row in &territory.npcs {
+            let copies: Vec<(u64, bool)> = self
+                .npcs
+                .values()
+                .filter(|npc| {
+                    npc.space == space
+                        && !claimed.contains(&npc.game_id)
+                        && (npc.event_territory == Some(territory_id)
+                            || npc.event_territory.is_none()
+                                && npc.work_origin.is_none()
+                                && npc.encounter.is_none())
+                        && npc.template.key == row.npc.key()
+                        && dist_sq_2d([row.x, row.y, row.z], npc.spawn_xyz) <= limit
+                })
+                .map(|npc| (npc.game_id, npc.alive))
+                .collect();
+            if let Some(&(id, _)) = copies.iter().find(|(_, alive)| *alive) {
+                claimed.insert(id);
+                if let Some(npc) = self.npcs.get_mut(&id) {
+                    npc.event_territory = Some(territory_id);
+                }
+                continue;
+            }
+            for (id, _) in copies {
+                self.npcs.remove(&id);
+            }
             let spawn = NpcSpawn {
                 zone_id: space.zone_id(),
                 npc: row.npc.key(),
@@ -37,6 +62,7 @@ impl NpcRegistry {
             };
             if let Some(npc) = self.insert_spawn(space, catalog, &spawn, None) {
                 npc.event_territory = Some(territory_id);
+                claimed.insert(npc.game_id);
             }
         }
         notify_space(online, space, || WorkEvent::RefreshNpcs);

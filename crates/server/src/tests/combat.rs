@@ -227,6 +227,8 @@ async fn combat_skills_kill_quests_loot_respawn_and_cooldowns_work_end_to_end() 
     assert_eq!(drop_gone.GameId, drop_pkt.GameId);
     let popup = client.receive::<S_SYSTEM_MESSAGE_LOOT_ITEM>().await;
     assert_eq!((popup.Item, popup.Amount, popup.Show), (777, 3, true));
+    // The trailing flag is `awakened`; setting it prefixed every looted item name (#41).
+    assert!(!popup.Awakened && !popup.Masterpiece && popup.EnchantCount == 0);
     assert!(popup.SysMessage.contains("@item:777"));
     client.expect(opcode::S_INVEN_USERDATA).await;
     let bag = client.receive::<S_ITEMLIST>().await;

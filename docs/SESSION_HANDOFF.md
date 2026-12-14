@@ -24,9 +24,9 @@ The opcode registry distinguishes ignored requests, empty responses, partial han
 
 Retest **To Protect the Sorrow Tree** on GF. After one Agitated Ghilliedhu kill, check that red markers disappear from survivors unless another hunt needs them. The final hunt count now precedes journal replacement.
 
-Manual Learn follows the historical sequence of result, list, inventory and crest refresh. Verify Shield Barrage I in a free slot and an upgrade in its existing slot. Previously learned skills are left alone.
+Manual Learn (#44) already matches the historical server: result, list, inventory and crest refresh, with `Forced` 0 because the `npc` learn type maps to 0. No server change. On desktop record the skill, the free slots and where it lands. Verify Shield Barrage I in a free slot and an upgrade in its existing slot.
 
-To Soothe a Crying Child now awards and announces Damaged Zo-Zo and Needle and Thread at their respective contacts. Only Sticky Grass drops at harvest. Verify a fresh playthrough from the doll interaction.
+Issues #41-#43. Loot popups set the trailing awakened flag, so every item read "Awakened"; they now send the historical show flag instead. Work-object departures clear the marker before the departure script, following the historical quest-event-then-effects order. Event territory spawns top each row up to its count and take over the matching static NPC, so Anya and Agitated Ghilliedhu appear once. Verify fresh To Soothe a Crying Child and To Protect the Sorrow Tree runs.
 
 Catalog format 22 includes documents and skill-specific speed modifiers. World corrections are now importer inputs in `assets/world_corrections`. Rebuild after regenerating `assets/world`. Run `cargo test --locked -p tera-server stepstone_runtime_catalog -- --ignored` with a local GF catalog to check the letter, Lancer modifier, pose, speech, ally targets and boss triggers.
 
