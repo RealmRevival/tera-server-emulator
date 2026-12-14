@@ -83,6 +83,14 @@ async fn combat_skills_kill_quests_loot_respawn_and_cooldowns_work_end_to_end() 
                 "TemplateId": 10101,
                 "SkillId": 10400,
                 "ShowCooldownMs": 3000,
+                "ConnectNextSkillId": 10430,
+                "IsNonDamaging": true,
+                "StageDurationsMs": [150]
+            },
+            {
+                "TemplateId": 10101,
+                "SkillId": 10430,
+                "CooldownMs": 3000,
                 "IsNonDamaging": true,
                 "StageDurationsMs": [150]
             }
@@ -301,19 +309,29 @@ async fn combat_skills_kill_quests_loot_respawn_and_cooldowns_work_end_to_end() 
         (changed.SkillId, changed.ActionId)
     );
 
-    // A skill with only a displayed cooldown (`showCoolTime`) still starts and enforces it.
+    // A chain opener with only `showCoolTime` (Quick Dash 400100 -> 400130) does not start a
+    // cooldown on the first use; the follow-up starts the cooldown and blocks further casts.
     let dash = C_START_SKILL {
         SkillId: (1u64 << 28) | 10400,
         ..change
     };
     client.send(dash.clone()).await;
+    client.expect(opcode::S_ACTION_STAGE).await;
+    client.expect(opcode::S_ACTION_END).await;
+    let dash_follow_up = C_START_SKILL {
+        SkillId: (1u64 << 28) | 10430,
+        ..dash.clone()
+    };
+    client.send(dash_follow_up.clone()).await;
     let dash_cd = client.receive::<S_START_COOLTIME_SKILL>().await;
     assert_eq!(
         (dash_cd.SkillId, dash_cd.Milliseconds),
-        (dash.SkillId, 3000)
+        (dash_follow_up.SkillId, 3000)
     );
     client.expect(opcode::S_ACTION_STAGE).await;
     client.expect(opcode::S_ACTION_END).await;
+    client.send(dash_follow_up).await;
+    client.expect(opcode::S_CANNOT_START_SKILL).await;
     client.send(dash).await;
     client.expect(opcode::S_CANNOT_START_SKILL).await;
 

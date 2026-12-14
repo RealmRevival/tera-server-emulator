@@ -59,7 +59,6 @@ pub(super) fn prepare_cast(
         .filter(|info| {
             requested_template_skill == player_skill_id
                 || info.cooldown_ms > 0
-                || info.show_cooldown_ms > 0
                 || info.cooldown_group > 0
         })
         .or_else(|| catalog.combat.skill_cooldown(template_id, player_skill_id))
@@ -120,12 +119,36 @@ pub(super) fn prepare_cast(
             ];
             return Ok(None);
         }
-        // Without its own `coolTime`, a skill uses the cooldown the client shows for it.
-        let base_cooldown_ms = if info.cooldown_ms > 0 {
-            info.cooldown_ms
-        } else {
-            info.show_cooldown_ms
-        };
+        // `showCoolTime` is display-only on the client; the historical server only starts
+        // cooldowns from `coolTime`. Chain openers (e.g. Quick Dash 400100 -> 400130) leave
+        // the first cast free and only trigger the cooldown on the follow-up cast, while
+        // still refusing a new opener while that follow-up cooldown is running.
+        if info.cooldown_ms == 0
+            && info.show_cooldown_ms > 0
+            && info.connect_next_skill_id != 0
+            && let Some(queue) = visit
+                .combat
+                .skill_cooldowns
+                .get_mut(&info.connect_next_skill_id)
+        {
+            while queue.front().is_some_and(|&ready| ready <= now) {
+                queue.pop_front();
+            }
+            let follow_up_stacks = catalog
+                .combat
+                .player_skill(template_id, info.connect_next_skill_id)
+                .map_or(1, |follow_up| follow_up.max_stacks.max(1) as usize);
+            if queue.len() >= follow_up_stacks {
+                *frames = vec![
+                    S_CANNOT_START_SKILL {
+                        SkillId: encode_action_skill_id(player_skill_id),
+                    }
+                    .encode()?,
+                ];
+                return Ok(None);
+            }
+        }
+        let base_cooldown_ms = info.cooldown_ms;
         if base_cooldown_ms > 0 {
             let cooldown_ms = (f64::from(base_cooldown_ms)
                 * visit.crest_skill_modifiers(&info.categories).0
