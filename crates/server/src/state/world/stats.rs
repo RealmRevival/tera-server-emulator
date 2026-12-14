@@ -258,9 +258,11 @@ impl Visit {
         let vitals = self.vitals();
         let level = self.character().Level.max(1);
         let base = self.class_stat_sheet();
+        let post_passives = self.base_stat_sheet();
         let sheet = self.stat_sheet();
         let whole = |sheet: &StatSheet, stat| sheet.whole(stat) as i32;
         let bonus = |stat| whole(&sheet, stat) - whole(&base, stat);
+        let abn_bonus = |stat| whole(&sheet, stat) - whole(&post_passives, stat);
         let stats = self.combat_stats();
         let atk_min = (80 + level * 25).saturating_add(stats.gear.min_atk);
         let atk_max = (120 + level * 35)
@@ -299,8 +301,11 @@ impl Visit {
                 - base.get(Stat::PhysicalCritPower)) as f32,
             CritPowerMagicalBonus: (sheet.get(Stat::MagicalCritPower)
                 - base.get(Stat::MagicalCritPower)) as f32,
-            HpBonus: bonus(Stat::MaxHp),
-            MpBonus: bonus(Stat::MaxMp),
+            // Like the historical server, HpBonus and MpBonus carry only abnormality changes
+            // above the post-equipment/post-passive maximum, so permanent gear raises MaxHp/MaxMp
+            // directly instead of splitting into `base + gear` on the HUD (#47).
+            HpBonus: abn_bonus(Stat::MaxHp),
+            MpBonus: abn_bonus(Stat::MaxMp),
             TotalAttack: atk_max,
             TotalDefense: def,
             AttackMin: atk_min,
