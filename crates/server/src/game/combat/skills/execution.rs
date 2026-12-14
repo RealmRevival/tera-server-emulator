@@ -4,6 +4,481 @@
 
 use super::*;
 
+#[derive(Clone, Copy)]
+struct CastImpact {
+    delay_ms: i32,
+    reach: Reach,
+    spec: HitSpec,
+}
+
+struct StagePlan {
+    invincible_ms: i32,
+    stage_durations: Vec<i32>,
+    stage_anim_seqs: Vec<Vec<tera_datacenter::SkillAnimSeq>>,
+    moves_caster: bool,
+    root_motion_distance: f32,
+    dest: [f32; 3],
+}
+
+fn scale_ms(ms: i32, speed: f32) -> i32 {
+    (ms as f32 / speed).round() as i32
+}
+
+/// Resolves the starting position, facing, and destination for `cast` within the 1,500-unit
+/// anti-desync bound around the server's last known position.
+fn resolve_cast_origin(visit: &Visit, cast: &SkillCast) -> ([f32; 3], i16, [f32; 3]) {
+    let (_, current_xyz) = visit.location();
+    // Skills without a destination (a Sorcerer Backstep sends zeros) still carry the client's
+    // position and facing; replaying them from the server's last known location moved the
+    // caster back to it.
+    if is_valid_coord(cast.xyz) && dist_sq(cast.xyz, current_xyz) <= 1500.0 * 1500.0 {
+        let dest = if is_valid_coord(cast.dest) {
+            cast.dest
+        } else {
+            cast.xyz
+        };
+        (cast.xyz, cast.heading, dest)
+    } else {
+        (current_xyz, visit.heading(), current_xyz)
+    }
+}
+
+/// Cancels any currently playing player skill with `S_ACTION_END` (`Type = 4`).
+fn cancel_previous_skill(
+    visit: &mut Visit,
+    template_id: u32,
+    frames: &mut Vec<Vec<u8>>,
+) -> io::Result<()> {
+    let Some(previous) = visit.combat.active_skill.take() else {
+        return Ok(());
+    };
+    let (_, [px, py, pz]) = visit.location();
+    let cancel_prev = S_ACTION_END {
+        GameId: visit.game_id(),
+        X: px,
+        Y: py,
+        Z: pz,
+        Heading: visit.heading(),
+        TemplateId: template_id,
+        SkillId: previous.skill_id,
+        Type: 4,
+        ActionId: previous.action_id,
+    }
+    .encode()?;
+    visit.broadcast_space_except(&cancel_prev);
+    frames.push(cancel_prev);
+    Ok(())
+}
+
+/// Switches the player into combat stance (`S_USER_STATUS = 1`) and refreshes run speed when
+/// the combat speed bonus differs from the peace speed bonus.
+fn enter_combat_stance(visit: &mut Visit, frames: &mut Vec<Vec<u8>>) -> io::Result<()> {
+    visit.combat.last_combat_at = Some(tokio::time::Instant::now());
+    if visit.combat.in_combat {
+        return Ok(());
+    }
+    let speed_before = visit.run_speed_bonus();
+    visit.combat.in_combat = true;
+    let stance = S_USER_STATUS {
+        GameId: visit.game_id(),
+        Status: 1,
+        BySkill: true,
+    }
+    .encode()?;
+    visit.broadcast_space_except(&stance);
+    frames.push(stance);
+    if visit.run_speed_bonus() != speed_before {
+        frames.push(visit.build_stat_update().encode()?);
+    }
+    Ok(())
+}
+
+/// Computes speed-scaled stage durations, root-motion distance, and destination for a skill cast.
+#[allow(clippy::too_many_arguments)]
+fn build_stage_plan(
+    visit: &Visit,
+    template_id: u32,
+    player_skill_id: u32,
+    skill_info: Option<&tera_datacenter::PlayerSkill>,
+    speed: f32,
+    xyz: [f32; 3],
+    heading: i16,
+    dest: [f32; 3],
+) -> StagePlan {
+    let record_fallback = |reason| {
+        visit.fallback_usage.record(Fallback::PlayerSkill {
+            template_id,
+            skill_id: player_skill_id,
+            reason,
+        });
+    };
+    match skill_info {
+        None => record_fallback(PlayerReason::MissingDefinition),
+        Some(info) if info.stage_durations_ms.is_empty() => {
+            record_fallback(PlayerReason::MissingStageDurations)
+        }
+        _ => {}
+    }
+    let invincible_ms = skill_info.map_or(0, |s| scale_ms(s.invincible_ms.max(0), speed));
+    let stage_durations = skill_info
+        .filter(|s| !s.stage_durations_ms.is_empty())
+        .map_or_else(
+            || vec![invincible_ms.max(700)],
+            |s| {
+                s.stage_durations_ms
+                    .iter()
+                    .map(|&ms| scale_ms(ms, speed))
+                    .collect()
+            },
+        );
+    let mut stage_anim_seqs = skill_info.map_or_else(Vec::new, |s| s.stage_anim_seqs.clone());
+    let moves_caster = skill_info.is_some_and(|s| s.moves_caster);
+    let mut root_motion_distance = skill_info.map_or(0.0, |s| s.root_motion_distance);
+    if moves_caster && root_motion_distance.abs() < 10.0 {
+        record_fallback(PlayerReason::EstimatedEvadeDistance);
+        let evade_dist = skill_info
+            .filter(|s| s.attack_range > 0.0)
+            .map_or(250.0, |s| s.attack_range.clamp(150.0, 300.0));
+        let is_backward_evade = matches!(player_skill_id, 70100 | 60100 | 260100);
+        root_motion_distance = if is_backward_evade {
+            -evade_dist
+        } else {
+            evade_dist
+        };
+    }
+    // Slows and rush buffs scale how far a moving stage carries the caster (type 28).
+    root_motion_distance *= visit.stat_sheet().skill_move_rate() as f32;
+    let dest = if moves_caster && root_motion_distance.abs() >= 10.0 && dist_sq(dest, xyz) < 1.0 {
+        // With the full path free, the historical server sends no anim sequence: the client
+        // plays the animation's own root motion.
+        stage_anim_seqs.clear();
+        let rad = f32::from(heading) * (std::f32::consts::PI / 32_768.0);
+        [
+            xyz[0] + rad.cos() * root_motion_distance,
+            xyz[1] + rad.sin() * root_motion_distance,
+            xyz[2],
+        ]
+    } else {
+        dest
+    };
+    StagePlan {
+        invincible_ms,
+        stage_durations,
+        stage_anim_seqs,
+        moves_caster,
+        root_motion_distance,
+        dest,
+    }
+}
+
+/// Applies immediate abnormalities and schedules delayed self buffs, connection effects, and
+/// passivity triggers for a newly started skill cast.
+#[allow(clippy::too_many_arguments)]
+fn apply_cast_abnormalities(
+    catalog: &RuntimeCatalog,
+    visit: &mut Visit,
+    action_id: u32,
+    player_skill_id: u32,
+    skill_info: Option<&tera_datacenter::PlayerSkill>,
+    speed: f32,
+    now_stage: tokio::time::Instant,
+    consumed_abnormality: Option<u32>,
+    frames: &mut Vec<Vec<u8>>,
+) -> io::Result<()> {
+    for buff in skill_info
+        .map_or(&[][..], |s| s.self_abnormalities.as_slice())
+        .iter()
+        .filter(|buff| !buff.on_hit)
+    {
+        visit.combat.pending_self_buffs.push((
+            action_id,
+            buff.abnormality_id,
+            now_stage + Duration::from_millis(scale_ms(buff.delay_ms as i32, speed) as u64),
+        ));
+    }
+    if let Some(consumed) = consumed_abnormality {
+        frames.extend(visit.end_abnormalities(|active| active == consumed)?);
+    }
+    let connection_effect = skill_info
+        .and_then(|skill| skill.connection_effect)
+        .and_then(|effect| {
+            catalog
+                .abnormality_duration(effect.abnormality_id)
+                .map(|duration| (effect, duration))
+        });
+    if let Some((effect, duration)) = connection_effect {
+        if effect.delay_ms == 0 {
+            frames.extend(visit.apply_abnormality(effect.abnormality_id, duration)?);
+        } else {
+            visit.combat.pending_self_buffs.push((
+                action_id,
+                effect.abnormality_id,
+                now_stage + Duration::from_millis(scale_ms(effect.delay_ms as i32, speed) as u64),
+            ));
+        }
+    }
+    if let Some(skill) = skill_info
+        && !skill.categories.is_empty()
+    {
+        let passivities = visit.active_passivity_ids();
+        let triggers = catalog.passive_skill_abnormality_triggers(&passivities, &skill.categories);
+        let mut roll = crate::damage::SplitMix(
+            (u64::from(action_id) << 32) ^ u64::from(player_skill_id) ^ visit.game_id(),
+        );
+        for (abn_id, prob) in triggers {
+            if (prob >= 1.0 || crate::damage::Roll::unit(&mut roll) < f64::from(prob))
+                && let Some(duration) = catalog.abnormality_duration(abn_id)
+            {
+                frames.extend(visit.apply_abnormality(abn_id, duration)?);
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Builds the filtered list of authored impacts (with scaled delays and per-area reach) and
+/// returns `(base_mult, impacts)`.
+fn build_cast_impacts(
+    catalog: &RuntimeCatalog,
+    visit: &Visit,
+    template_id: u32,
+    player_skill_id: u32,
+    skill_info: Option<&tera_datacenter::PlayerSkill>,
+    speed: f32,
+) -> (f32, Vec<CastImpact>) {
+    let range_scale = skill_info
+        .filter(|s| !s.categories.is_empty())
+        .map_or(1.0, |s| {
+            let passivities = visit.active_passivity_ids();
+            catalog.passive_skill_range_scale(&passivities, &s.categories)
+        });
+    let range = skill_info.map_or(240.0, |s| {
+        if s.attack_range > 0.0 {
+            s.attack_range
+        } else {
+            visit.fallback_usage.record(Fallback::PlayerSkill {
+                template_id,
+                skill_id: player_skill_id,
+                reason: PlayerReason::MissingAttackRange,
+            });
+            240.0
+        }
+    }) * range_scale;
+    let angle = skill_info.map_or(180.0, |s| s.attack_angle);
+    let skill_factor = skill_info.map_or(1.0, |s| {
+        s.physical_factor.max(s.magical_factor).clamp(0.5, 4.0)
+    });
+    let base_mult = skill_info.map_or(1.0, |s| {
+        if s.damage_multiplier > 0.0 {
+            s.damage_multiplier
+        } else {
+            1.0
+        }
+    }) * skill_factor;
+    let impact = |delay_ms: i32, multiplier, power, reach, targeting: (usize, i32)| {
+        let mut spec = HitSpec::new(
+            skill_info,
+            power,
+            base_mult * multiplier,
+            delay_ms.max(0) as u32,
+        )
+        .with_targeting(targeting.0);
+        spec.targeting_id = targeting.1;
+        CastImpact {
+            delay_ms: scale_ms(delay_ms.max(0), speed),
+            reach,
+            spec,
+        }
+    };
+    let mut impacts: Vec<_> = match skill_info {
+        Some(s) if !s.impacts.is_empty() => s
+            .impacts
+            .iter()
+            .enumerate()
+            // A super-armor reflection reacts to a blocked strike; it is no hit of its own.
+            .filter(|(_, i)| !i.super_armor_reflect)
+            .map(|(targeting_index, i)| {
+                let m = if i.damage_multiplier > 0.0 {
+                    i.damage_multiplier
+                } else {
+                    1.0
+                };
+                let reach = i
+                    .areas
+                    .iter()
+                    .filter(|area| area.radius > 0.0)
+                    .max_by(|a, b| a.radius.total_cmp(&b.radius))
+                    .map_or(Reach::area(range, angle, 0), |area| {
+                        Reach::area(area.radius, area.angle, area.max_targets)
+                    });
+                impact(
+                    i.delay_ms,
+                    m,
+                    i.power,
+                    reach,
+                    (targeting_index, i.targeting_id),
+                )
+            })
+            .collect(),
+        Some(s) => vec![impact(
+            s.hit_delay_ms,
+            1.0,
+            0.0,
+            Reach::area(range, angle, 0),
+            (0, 0),
+        )],
+        None => vec![impact(0, 1.0, 0.0, Reach::area(range, angle, 0), (0, 0))],
+    };
+    // The reference server deals no damage from areas without power, such as the t=0 lock-on
+    // entries. Keep zero-power targetings only when they author an air reaction.
+    if impacts.iter().any(|impact| impact.spec.power > 0.0) {
+        impacts.retain(|impact| {
+            impact.spec.power > 0.0
+                || tera_assets::skill_air_reaction(
+                    template_id,
+                    player_skill_id,
+                    impact.spec.targeting_index as usize,
+                )
+                .is_some()
+        });
+    } else if impacts.iter().any(|impact| impact.delay_ms > 0) {
+        impacts.retain(|impact| impact.delay_ms > 0);
+    }
+    (base_mult, impacts)
+}
+
+/// Schedules a server-spawned flying `userslug` projectile (`S_START_USER_PROJECTILE` /
+/// `S_END_USER_PROJECTILE`, e.g. Sorcerer Arcane Pulse) and its impacts along the flight path.
+#[allow(clippy::too_many_arguments)]
+fn schedule_user_slug(
+    catalog: &RuntimeCatalog,
+    npcs: &WorldNpcs,
+    visit: &mut Visit,
+    slug: tera_assets::UserProjectile,
+    template_id: u32,
+    action_id: u32,
+    skill_info: Option<&tera_datacenter::PlayerSkill>,
+    base_mult: f32,
+    speed: f32,
+    xyz: [f32; 3],
+    heading: i16,
+    dest: [f32; 3],
+    now_tokio: tokio::time::Instant,
+    frames: &mut Vec<Vec<u8>>,
+) -> io::Result<()> {
+    let (dx, dy) = (dest[0] - xyz[0], dest[1] - xyz[1]);
+    let aimed = (dx * dx + dy * dy).sqrt();
+    let dir = if aimed > 1.0 {
+        [dx / aimed, dy / aimed]
+    } else {
+        let rad = f32::from(heading) * (std::f32::consts::PI / 32_768.0);
+        [rad.cos(), rad.sin()]
+    };
+    let start = [
+        xyz[0] + dir[0] * slug.detach_distance,
+        xyz[1] + dir[1] * slug.detach_distance,
+        xyz[2] + slug.detach_height,
+    ];
+    let end = [
+        start[0] + dir[0] * slug.range,
+        start[1] + dir[1] * slug.range,
+        start[2],
+    ];
+    let launch_delay_ms = scale_ms(slug.launch_delay_ms.max(0), speed).max(0);
+    let launch_at = now_tokio + Duration::from_millis(launch_delay_ms as u64);
+    let proj_id = next_projectile_id();
+    let start_frame = S_START_USER_PROJECTILE {
+        GameId: visit.game_id(),
+        TemplateId: template_id as i32,
+        Unk1: 0,
+        Id: proj_id,
+        SkillId: u64::from(slug.slug_skill_id),
+        X: start[0],
+        Y: start[1],
+        Z: start[2],
+        DestX: end[0],
+        DestY: end[1],
+        DestZ: end[2],
+        Speed: slug.speed,
+        Distance: slug.range,
+        Curve: false,
+        ProjectileSpeed: 1.0,
+    }
+    .encode()?;
+    let slug_info = catalog
+        .combat
+        .player_skill(template_id, slug.slug_skill_id)
+        .cloned();
+    let slug_power = slug_info.as_ref().map_or(0.0, |s| s.total_atk.max(0.0));
+    let hit_spec = HitSpec::new(
+        slug_info.as_ref().or(skill_info),
+        slug_power,
+        base_mult,
+        launch_delay_ms as u32,
+    );
+    let max_targets = if slug.piercing { 20 } else { 1 };
+    let targets = npcs.lock().projectile_targets(
+        visit.world_space(),
+        &visit.visible_npcs,
+        start,
+        dir,
+        slug.range,
+        slug.radius + PROJECTILE_BODY_ALLOWANCE,
+        max_targets,
+    );
+    let mut end_delay_ms = (slug.range / slug.speed.max(1.0) * 1000.0) as u64;
+    let mut end_target = 0;
+    let mut scheduled = Vec::with_capacity(targets.len());
+    for (target, flight) in targets {
+        let travel_ms = (flight / slug.speed.max(1.0) * 1000.0) as u64;
+        if !slug.piercing {
+            end_delay_ms = travel_ms;
+            end_target = target;
+        }
+        scheduled.push(PendingHit {
+            due_at: launch_at + Duration::from_millis(travel_ms),
+            action_id,
+            skill_id: encode_action_skill_id(slug.slug_skill_id),
+            reach: Reach {
+                range: flight + slug.radius + PROJECTILE_BODY_ALLOWANCE,
+                angle: 360.0,
+                max_targets: 1,
+                explicit_only: true,
+            },
+            spec: hit_spec,
+            target,
+            origin: Some(start),
+        });
+    }
+    let end_frame = S_END_USER_PROJECTILE {
+        Id: proj_id,
+        Unk1: false,
+        Unk2: true,
+        Target: end_target,
+        ..Default::default()
+    }
+    .encode()?;
+    let launch = if launch_delay_ms == 0 {
+        visit.broadcast_space_except(&start_frame);
+        frames.push(start_frame);
+        visit.combat.pending_hits.extend(scheduled);
+        None
+    } else {
+        Some(Launch {
+            action_id,
+            at: launch_at,
+            frame: start_frame,
+            impacts: scheduled,
+        })
+    };
+    visit.combat.flights.push(Flight {
+        launch,
+        end_at: launch_at + Duration::from_millis(end_delay_ms),
+        end_frame,
+    });
+    Ok(())
+}
+
 pub(in crate::game::combat) async fn play_skill(
     db: Database,
     catalog: Arc<RuntimeCatalog>,
@@ -25,39 +500,8 @@ pub(in crate::game::combat) async fn play_skill(
         return Ok(frames);
     };
     let template_id = visit.template_id();
-    let (_, current_xyz) = visit.location();
-    // Skills without a destination (a Sorcerer Backstep sends zeros) still carry the client's
-    // position and facing; replaying them from the server's last known location moved the
-    // caster back to it.
-    let (xyz, heading, dest) =
-        if is_valid_coord(cast.xyz) && dist_sq(cast.xyz, current_xyz) <= 1500.0 * 1500.0 {
-            let dest = if is_valid_coord(cast.dest) {
-                cast.dest
-            } else {
-                cast.xyz
-            };
-            (cast.xyz, cast.heading, dest)
-        } else {
-            (current_xyz, visit.heading(), current_xyz)
-        };
-    if let Some(previous) = visit.combat.active_skill.take() {
-        let (_, [px, py, pz]) = visit.location();
-        let cancel_prev = S_ACTION_END {
-            GameId: visit.game_id(),
-            X: px,
-            Y: py,
-            Z: pz,
-            Heading: visit.heading(),
-            TemplateId: template_id,
-            SkillId: previous.skill_id,
-            Type: 4,
-            ActionId: previous.action_id,
-        }
-        .encode()?;
-        visit.broadcast_space_except(&cancel_prev);
-        frames.push(cancel_prev);
-    }
-
+    let (xyz, heading, dest) = resolve_cast_origin(visit, &cast);
+    cancel_previous_skill(visit, template_id, &mut frames)?;
     visit.set_action_position(xyz, heading);
 
     // Skills without attack power that only affect their caster (self buffs) keep the stance.
@@ -66,93 +510,31 @@ pub(in crate::game::combat) async fn play_skill(
             && (s.is_non_damaging || s.total_atk <= 0.0)
     });
     if !self_buff_only && !evasive {
-        visit.combat.last_combat_at = Some(tokio::time::Instant::now());
-    }
-    if !self_buff_only && !evasive && !visit.combat.in_combat {
-        let speed_before = visit.run_speed_bonus();
-        visit.combat.in_combat = true;
-        let stance = S_USER_STATUS {
-            GameId: visit.game_id(),
-            Status: 1,
-            BySkill: true,
-        }
-        .encode()?;
-        visit.broadcast_space_except(&stance);
-        frames.push(stance);
-        // Entering combat swaps the peace speed bonus for the combat bonus.
-        if visit.run_speed_bonus() != speed_before {
-            frames.push(visit.build_stat_update().encode()?);
-        }
+        enter_combat_stance(visit, &mut frames)?;
     }
 
-    let record_fallback = |reason| {
-        visit.fallback_usage.record(Fallback::PlayerSkill {
-            template_id,
-            skill_id: player_skill_id,
-            reason,
-        });
-    };
-    match &skill_info {
-        None => record_fallback(PlayerReason::MissingDefinition),
-        Some(info) if info.stage_durations_ms.is_empty() => {
-            record_fallback(PlayerReason::MissingStageDurations)
-        }
-        _ => {}
-    }
     let speed = visit.attack_speed_multiplier(
         skill_info
             .as_ref()
             .map_or(&[], |skill| skill.categories.as_slice()),
     );
-    let scaled = |ms: i32| (ms as f32 / speed).round() as i32;
-    let invincible_ms = skill_info
-        .as_ref()
-        .map_or(0, |s| scaled(s.invincible_ms.max(0)));
-    let stage_durations = skill_info
-        .as_ref()
-        .filter(|s| !s.stage_durations_ms.is_empty())
-        .map_or_else(
-            || vec![invincible_ms.max(700)],
-            |s| s.stage_durations_ms.iter().map(|&ms| scaled(ms)).collect(),
-        );
-    let mut stage_anim_seqs = skill_info
-        .as_ref()
-        .map_or_else(Vec::new, |s| s.stage_anim_seqs.clone());
-    let moves_caster = skill_info.as_ref().is_some_and(|s| s.moves_caster);
-    let mut root_motion_distance = skill_info.as_ref().map_or(0.0, |s| s.root_motion_distance);
-    if moves_caster && root_motion_distance.abs() < 10.0 {
-        record_fallback(PlayerReason::EstimatedEvadeDistance);
-        let evade_dist = skill_info
-            .as_ref()
-            .filter(|s| s.attack_range > 0.0)
-            .map_or(250.0, |s| s.attack_range.clamp(150.0, 300.0));
-        let is_backward_evade = matches!(player_skill_id, 70100 | 60100 | 260100);
-        root_motion_distance = if is_backward_evade {
-            -evade_dist
-        } else {
-            evade_dist
-        };
-    }
-    // The historical server works out where a moving stage ends (the caster's position plus
-    // the root motion along its facing) and sends it as the stage destination; the GF client
-    // moves toward that point. A Backstep arrives without a destination, so it would play in
-    // place. Terrain collision of the end point is not modelled.
-    // Slows and rush buffs scale how far a moving stage carries the caster (type 28).
-    root_motion_distance *= visit.stat_sheet().skill_move_rate() as f32;
-    let dest = if moves_caster && root_motion_distance.abs() >= 10.0 && dist_sq(dest, xyz) < 1.0 {
-        // With the full path free, the historical server sends no anim sequence: the client
-        // plays the animation's own root motion. Explicit distances (only sent when terrain
-        // cuts the path short) replace it, and the Backstep's -100 x 2 kept it in place.
-        stage_anim_seqs.clear();
-        let rad = f32::from(heading) * (std::f32::consts::PI / 32_768.0);
-        [
-            xyz[0] + rad.cos() * root_motion_distance,
-            xyz[1] + rad.sin() * root_motion_distance,
-            xyz[2],
-        ]
-    } else {
-        dest
-    };
+    let StagePlan {
+        invincible_ms,
+        stage_durations,
+        stage_anim_seqs,
+        moves_caster,
+        root_motion_distance,
+        dest,
+    } = build_stage_plan(
+        visit,
+        template_id,
+        player_skill_id,
+        skill_info.as_ref(),
+        speed,
+        xyz,
+        heading,
+        dest,
+    );
 
     visit.combat.next_action_id = visit.combat.next_action_id.wrapping_add(1).max(1);
     let action_id = visit.combat.next_action_id;
@@ -166,7 +548,7 @@ pub(in crate::game::combat) async fn play_skill(
             .map(|s| s.max_charge_ms)
             .filter(|&ms| ms > 0)
             .map_or(HELD_SKILL_LIMIT_MS, |ms| {
-                scaled(ms as i32).clamp(500, 30_000) as u64
+                scale_ms(ms as i32, speed).clamp(500, 30_000) as u64
             })
     } else {
         stage_delay_ms(&stage_durations, 0, invincible_ms)
@@ -200,8 +582,10 @@ pub(in crate::game::combat) async fn play_skill(
             .map(|window| {
                 let now = now_stage.into_std();
                 crate::online::SkillHitWindow {
-                    time: (now + Duration::from_millis(scaled(window.start_ms as i32) as u64))
-                        ..(now + Duration::from_millis(scaled(window.end_ms as i32) as u64)),
+                    time: (now
+                        + Duration::from_millis(scale_ms(window.start_ms as i32, speed) as u64))
+                        ..(now
+                            + Duration::from_millis(scale_ms(window.end_ms as i32, speed) as u64)),
                     exception_categories: window.exception_categories.clone(),
                 }
             }),
@@ -215,14 +599,6 @@ pub(in crate::game::combat) async fn play_skill(
                 all_direction: defence.all_direction,
             }),
     );
-    let connection_effect = skill_info
-        .as_ref()
-        .and_then(|skill| skill.connection_effect)
-        .and_then(|effect| {
-            catalog
-                .abnormality_duration(effect.abnormality_id)
-                .map(|duration| (effect, duration))
-        });
     let action_length: u64 = stage_durations
         .iter()
         .map(|&duration| duration.max(0) as u64)
@@ -231,10 +607,11 @@ pub(in crate::game::combat) async fn play_skill(
         button_id,
         skill_id: player_skill_id,
         ready_at: now_stage
-            + Duration::from_millis(scaled(skill.rear_cancel_ms.saturating_sub(30) as i32) as u64),
+            + Duration::from_millis(
+                scale_ms(skill.rear_cancel_ms.saturating_sub(30) as i32, speed) as u64,
+            ),
         // Category connections need the previous skill to still be playing: once its action
-        // ends, the button starts the chain from its first hit again. Abnormality connections
-        // check the abnormality itself, so the connection effect does not extend this window.
+        // ends, the button starts the chain from its first hit again.
         expires_at: now_stage + Duration::from_millis(action_length),
     });
     visit.combat.active_skill = Some(ActiveSkill {
@@ -267,165 +644,32 @@ pub(in crate::game::combat) async fn play_skill(
             }),
         stamina_recovery_delay_ms,
     });
-    for buff in skill_info
-        .as_ref()
-        .map_or(&[][..], |s| s.self_abnormalities.as_slice())
-        .iter()
-        .filter(|buff| !buff.on_hit)
-    {
-        visit.combat.pending_self_buffs.push((
-            action_id,
-            buff.abnormality_id,
-            now_stage + Duration::from_millis(scaled(buff.delay_ms as i32) as u64),
-        ));
-    }
     visit.broadcast_space_except(&stage);
     frames.push(stage);
-    if let Some(consumed) = consumed_abnormality {
-        frames.extend(visit.end_abnormalities(|active| active == consumed)?);
-    }
-    if let Some((effect, duration)) = connection_effect {
-        if effect.delay_ms == 0 {
-            frames.extend(visit.apply_abnormality(effect.abnormality_id, duration)?);
-        } else {
-            visit.combat.pending_self_buffs.push((
-                action_id,
-                effect.abnormality_id,
-                now_stage + Duration::from_millis(scaled(effect.delay_ms as i32) as u64),
-            ));
-        }
-    }
-    if let Some(skill) = skill_info.as_ref()
-        && !skill.categories.is_empty()
-    {
-        let passivities = visit.active_passivity_ids();
-        let triggers = catalog.passive_skill_abnormality_triggers(&passivities, &skill.categories);
-        let mut roll = crate::damage::SplitMix(
-            (u64::from(action_id) << 32) ^ u64::from(player_skill_id) ^ visit.game_id(),
-        );
-        for (abn_id, prob) in triggers {
-            if (prob >= 1.0 || crate::damage::Roll::unit(&mut roll) < f64::from(prob))
-                && let Some(duration) = catalog.abnormality_duration(abn_id)
-            {
-                frames.extend(visit.apply_abnormality(abn_id, duration)?);
-            }
-        }
-    }
+    apply_cast_abnormalities(
+        &catalog,
+        visit,
+        action_id,
+        player_skill_id,
+        skill_info.as_ref(),
+        speed,
+        now_stage,
+        consumed_abnormality,
+        &mut frames,
+    )?;
 
-    // Held press inputs (block stances like Axe Block 20100 and charge-ups like Thunder Strike 30100)
-    // never deal damage on press; charge skills resolve when released.
+    // Held press inputs (block stances and charge-ups) never deal damage on press.
     let non_damaging =
         self_buff_only || cast.held_input || skill_info.as_ref().is_some_and(|s| s.is_non_damaging);
     if !non_damaging {
-        let range_scale = skill_info
-            .as_ref()
-            .filter(|s| !s.categories.is_empty())
-            .map_or(1.0, |s| {
-                let passivities = visit.active_passivity_ids();
-                catalog.passive_skill_range_scale(&passivities, &s.categories)
-            });
-        let range = skill_info.as_ref().map_or(240.0, |s| {
-            if s.attack_range > 0.0 {
-                s.attack_range
-            } else {
-                visit.fallback_usage.record(Fallback::PlayerSkill {
-                    template_id,
-                    skill_id: player_skill_id,
-                    reason: PlayerReason::MissingAttackRange,
-                });
-                240.0
-            }
-        }) * range_scale;
-        let angle = skill_info.as_ref().map_or(180.0, |s| s.attack_angle);
-        let skill_factor = skill_info.as_ref().map_or(1.0, |s| {
-            s.physical_factor.max(s.magical_factor).clamp(0.5, 4.0)
-        });
-        let base_mult = skill_info.as_ref().map_or(1.0, |s| {
-            if s.damage_multiplier > 0.0 {
-                s.damage_multiplier
-            } else {
-                1.0
-            }
-        }) * skill_factor;
-        // Each impact hits its own area. The widest area of an impact sets its reach, so a
-        // t=0 contact area (radius 1 on every Brawler punch) only touches targets in contact
-        // instead of everything in the skill's range at the start of the animation.
-        #[derive(Clone, Copy)]
-        struct CastImpact {
-            delay_ms: i32,
-            reach: Reach,
-            spec: HitSpec,
-        }
-        let impact = |delay_ms: i32, multiplier, power, reach, targeting: (usize, i32)| {
-            let mut spec = HitSpec::new(
-                skill_info.as_ref(),
-                power,
-                base_mult * multiplier,
-                delay_ms.max(0) as u32,
-            )
-            .with_targeting(targeting.0);
-            spec.targeting_id = targeting.1;
-            CastImpact {
-                delay_ms: scaled(delay_ms.max(0)),
-                reach,
-                spec,
-            }
-        };
-        let mut impacts: Vec<_> = match skill_info.as_ref() {
-            Some(s) if !s.impacts.is_empty() => s
-                .impacts
-                .iter()
-                .enumerate()
-                // A super-armor reflection reacts to a blocked strike; it is no hit of its own.
-                .filter(|(_, i)| !i.super_armor_reflect)
-                .map(|(targeting_index, i)| {
-                    let m = if i.damage_multiplier > 0.0 {
-                        i.damage_multiplier
-                    } else {
-                        1.0
-                    };
-                    let reach = i
-                        .areas
-                        .iter()
-                        .filter(|area| area.radius > 0.0)
-                        .max_by(|a, b| a.radius.total_cmp(&b.radius))
-                        .map_or(Reach::area(range, angle, 0), |area| {
-                            Reach::area(area.radius, area.angle, area.max_targets)
-                        });
-                    impact(
-                        i.delay_ms,
-                        m,
-                        i.power,
-                        reach,
-                        (targeting_index, i.targeting_id),
-                    )
-                })
-                .collect(),
-            Some(s) => vec![impact(
-                s.hit_delay_ms,
-                1.0,
-                0.0,
-                Reach::area(range, angle, 0),
-                (0, 0),
-            )],
-            None => vec![impact(0, 1.0, 0.0, Reach::area(range, angle, 0), (0, 0))],
-        };
-        // The reference server deals no damage from areas without power, such as the t=0
-        // lock-on entries. Keep zero-power targetings only when they author an air reaction
-        // (e.g. Valkyrie Leaping Slash's aerial slam-down).
-        if impacts.iter().any(|impact| impact.spec.power > 0.0) {
-            impacts.retain(|impact| {
-                impact.spec.power > 0.0
-                    || tera_assets::skill_air_reaction(
-                        template_id,
-                        player_skill_id,
-                        impact.spec.targeting_index as usize,
-                    )
-                    .is_some()
-            });
-        } else if impacts.iter().any(|impact| impact.delay_ms > 0) {
-            impacts.retain(|impact| impact.delay_ms > 0);
-        }
+        let (base_mult, mut impacts) = build_cast_impacts(
+            &catalog,
+            visit,
+            template_id,
+            player_skill_id,
+            skill_info.as_ref(),
+            speed,
+        );
         let mut hit_targets = if cast.targets.is_empty() {
             vec![cast.target]
         } else {
@@ -433,120 +677,23 @@ pub(in crate::game::combat) async fn play_skill(
         };
         let mut origin = None;
         let now_tokio = tokio::time::Instant::now();
-        // Server-spawned flying `userslug` projectiles (e.g. Sorcerer Arcane Pulse 40110..40113 ->
-        // 40120..40123): emit `S_START_USER_PROJECTILE` / `S_END_USER_PROJECTILE` and schedule
-        // hits along the projectile's flight path using the slug skill's authored `TotalAtk`.
         if let Some(slug) = tera_assets::user_projectile(visit.character().Class, player_skill_id) {
-            let (dx, dy) = (dest[0] - xyz[0], dest[1] - xyz[1]);
-            let aimed = (dx * dx + dy * dy).sqrt();
-            let dir = if aimed > 1.0 {
-                [dx / aimed, dy / aimed]
-            } else {
-                let rad = f32::from(heading) * (std::f32::consts::PI / 32_768.0);
-                [rad.cos(), rad.sin()]
-            };
-            let start = [
-                xyz[0] + dir[0] * slug.detach_distance,
-                xyz[1] + dir[1] * slug.detach_distance,
-                xyz[2] + slug.detach_height,
-            ];
-            let end = [
-                start[0] + dir[0] * slug.range,
-                start[1] + dir[1] * slug.range,
-                start[2],
-            ];
-            let launch_delay_ms = scaled(slug.launch_delay_ms.max(0)).max(0);
-            let launch_at = now_tokio + Duration::from_millis(launch_delay_ms as u64);
-            let proj_id = next_projectile_id();
-            let start_frame = S_START_USER_PROJECTILE {
-                GameId: visit.game_id(),
-                TemplateId: template_id as i32,
-                Unk1: 0,
-                Id: proj_id,
-                SkillId: u64::from(slug.slug_skill_id),
-                X: start[0],
-                Y: start[1],
-                Z: start[2],
-                DestX: end[0],
-                DestY: end[1],
-                DestZ: end[2],
-                Speed: slug.speed,
-                Distance: slug.range,
-                Curve: false,
-                ProjectileSpeed: 1.0,
-            }
-            .encode()?;
-            let slug_info = catalog
-                .combat
-                .player_skill(template_id, slug.slug_skill_id)
-                .cloned();
-            let slug_power = slug_info.as_ref().map_or(0.0, |s| s.total_atk.max(0.0));
-            let hit_spec = HitSpec::new(
-                slug_info.as_ref().or(skill_info.as_ref()),
-                slug_power,
+            schedule_user_slug(
+                &catalog,
+                &npcs,
+                visit,
+                slug,
+                template_id,
+                action_id,
+                skill_info.as_ref(),
                 base_mult,
-                launch_delay_ms as u32,
-            );
-            let max_targets = if slug.piercing { 20 } else { 1 };
-            let targets = npcs.lock().projectile_targets(
-                visit.world_space(),
-                &visit.visible_npcs,
-                start,
-                dir,
-                slug.range,
-                slug.radius + PROJECTILE_BODY_ALLOWANCE,
-                max_targets,
-            );
-            let mut end_delay_ms = (slug.range / slug.speed.max(1.0) * 1000.0) as u64;
-            let mut end_target = 0;
-            let mut scheduled = Vec::with_capacity(targets.len());
-            for (target, flight) in targets {
-                let travel_ms = (flight / slug.speed.max(1.0) * 1000.0) as u64;
-                if !slug.piercing {
-                    end_delay_ms = travel_ms;
-                    end_target = target;
-                }
-                scheduled.push(PendingHit {
-                    due_at: launch_at + Duration::from_millis(travel_ms),
-                    action_id,
-                    skill_id: encode_action_skill_id(slug.slug_skill_id),
-                    reach: Reach {
-                        range: flight + slug.radius + PROJECTILE_BODY_ALLOWANCE,
-                        angle: 360.0,
-                        max_targets: 1,
-                        explicit_only: true,
-                    },
-                    spec: hit_spec,
-                    target,
-                    origin: Some(start),
-                });
-            }
-            let end_frame = S_END_USER_PROJECTILE {
-                Id: proj_id,
-                Unk1: false,
-                Unk2: true,
-                Target: end_target,
-                ..Default::default()
-            }
-            .encode()?;
-            let launch = if launch_delay_ms == 0 {
-                visit.broadcast_space_except(&start_frame);
-                frames.push(start_frame);
-                visit.combat.pending_hits.extend(scheduled);
-                None
-            } else {
-                Some(Launch {
-                    action_id,
-                    at: launch_at,
-                    frame: start_frame,
-                    impacts: scheduled,
-                })
-            };
-            visit.combat.flights.push(Flight {
-                launch,
-                end_at: launch_at + Duration::from_millis(end_delay_ms),
-                end_frame,
-            });
+                speed,
+                xyz,
+                heading,
+                dest,
+                now_tokio,
+                &mut frames,
+            )?;
             impacts.clear();
         } else if let Some(projectile) = skill_info.as_ref().and_then(|s| s.projectile) {
             // A bullet projectile skill's area is its flight range around the caster, not an
