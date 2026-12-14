@@ -7,7 +7,7 @@ use std::{
 
 use tera_datacenter::{QuestNpc, RuntimeCatalog};
 use tera_protocol::{
-    packets::{S_DIALOG_EVENT, S_NPC_STATUS, S_SOCIAL_CANCEL, S_SPAWN_USER},
+    packets::{S_DIALOG_EVENT, S_NPC_LOCATION, S_NPC_STATUS, S_SOCIAL_CANCEL, S_SPAWN_USER},
     wire::Packet,
 };
 use tokio::sync::mpsc;
@@ -423,26 +423,35 @@ fn a_conversation_holds_the_npc_and_its_end_cancels_the_talking_pose() {
     );
     let mut online = players.lock();
     let now = Instant::now();
-    registry.dialog_event(&online, guard, 1, (0, 0), now);
+    // An actively walking NPC broadcasts MoveType = 7 (STOP) before S_DIALOG_EVENT.
+    registry.npcs.get_mut(&guard).unwrap().moving_speed = Some(60);
+    registry.dialog_event(&online, guard, 1, (0, 59902001, 0), now);
     let npc = registry.npcs.get_mut(&guard).unwrap();
     assert!(npc.in_conversation(&online, now));
+    let stop = S_NPC_LOCATION::decode(&inbox.try_recv().unwrap()).unwrap();
+    assert_eq!((stop.GameId, stop.MoveType, stop.Speed), (guard, 7, 60));
     let opened = S_DIALOG_EVENT::decode(&inbox.try_recv().unwrap()).unwrap();
     assert_eq!(
-        (opened.Npc, opened.User, opened.Type),
-        (guard, crate::online::game_id(1), 0)
+        (
+            opened.Npc,
+            opened.User,
+            opened.Type,
+            opened.TextId,
+            opened.Page
+        ),
+        (guard, crate::online::game_id(1), 0, 59902001, 0)
     );
     // A partner who goes silent is forgotten, so the NPC cannot stay frozen.
     assert!(!npc.in_conversation(&online, now + Duration::from_secs(121)));
     let timed_out = S_SOCIAL_CANCEL::decode(&inbox.try_recv().unwrap()).unwrap();
     assert_eq!(timed_out.Target, guard);
-    registry.dialog_event(&online, guard, 1, (0, 0), now);
+    registry.dialog_event(&online, guard, 1, (0, 59902001, 1), now);
+    let reopened = S_DIALOG_EVENT::decode(&inbox.try_recv().unwrap()).unwrap();
     assert_eq!(
-        S_DIALOG_EVENT::decode(&inbox.try_recv().unwrap())
-            .unwrap()
-            .Type,
-        0
+        (reopened.Type, reopened.TextId, reopened.Page),
+        (0, 59902001, 1)
     );
-    registry.dialog_event(&online, guard, 1, (2, 0), now);
+    registry.dialog_event(&online, guard, 1, (2, 0, 0), now);
     assert!(
         !registry
             .npcs
@@ -450,13 +459,14 @@ fn a_conversation_holds_the_npc_and_its_end_cancels_the_talking_pose() {
             .unwrap()
             .in_conversation(&online, now)
     );
-    let closed = inbox.try_recv().unwrap();
-    assert_eq!(S_DIALOG_EVENT::decode(&closed).unwrap().Type, 2);
+    // Like the historical Npc::OnDialogEvent, S_SOCIAL_CANCEL precedes S_DIALOG_EVENT(type=2).
     let cancel = S_SOCIAL_CANCEL::decode(&inbox.try_recv().unwrap()).unwrap();
     assert_eq!(cancel.Target, guard);
+    let closed = S_DIALOG_EVENT::decode(&inbox.try_recv().unwrap()).unwrap();
+    assert_eq!((closed.Type, closed.TextId, closed.Page), (2, 0, 0));
 
     // Travel and re-entry can both finish between simulation ticks.
-    registry.dialog_event(&online, guard, 1, (0, 0), now);
+    registry.dialog_event(&online, guard, 1, (0, 59902001, 0), now);
     inbox.try_recv().unwrap();
     let (fresh, _events) = mpsc::channel(8);
     // A queued job can still own the old sender. Its identity must no longer match.

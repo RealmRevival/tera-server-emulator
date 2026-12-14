@@ -144,6 +144,7 @@ impl NpcRegistry {
                     npc.npc_target = None;
                     npc.last_player_attacker = None;
                     npc.returning = false;
+                    npc.moving_speed = None;
                     npc.state = NpcStatus::Peace;
                     if let Ok(frame) = npc.spawn_packet().encode() {
                         for player in online.players.values() {

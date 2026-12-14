@@ -6,9 +6,7 @@ RealmRevival now hosts the project and shared libraries. Keep the old GitHub nam
 
 Maintenance. The encrypted reconnect test interrupts village travel before topology acknowledgement and verifies the destination after restart.
 
-For v0.2.0-alpha, check upgrades with the default catalog and a custom format 32 catalog. The release notes read the required format from the catalog source.
-
-Personal warehouse changes have encrypted headless coverage. Verify the GF storage panel, money transfers, partial stacks, slot moves and sort. Check the unknown page fields and withdrawal layout before extending beyond one page.
+For v0.2.0-alpha, check upgrades with the default catalog and a custom format 32 catalog. The release notes read the required format from the catalog source. Personal warehouse changes have encrypted headless coverage; verify the GF storage panel, money transfers, partial stacks, slot moves, sort and unknown page fields before extending beyond one page.
 
 Map loads now discard old interactions before acknowledgement. Retest village travel within shop range, travel while gathering and immediate reentry during an NPC conversation. Check that the shop reopens empty and the NPC resumes its patrol.
 
@@ -25,6 +23,8 @@ The opcode registry distinguishes ignored requests, empty responses, partial han
 Retest **To Protect the Sorrow Tree** on GF. After one Agitated Ghilliedhu kill, check that red markers disappear from survivors unless another hunt needs them. The final hunt count now precedes journal replacement.
 
 Manual Learn (#44) already matches the historical server: result, list, inventory and crest refresh, with `Forced` 0 because the `npc` learn type maps to 0. No server change. On desktop record the skill, the free slots and where it lands. Verify Shield Barrage I in a free slot and an upgrade in its existing slot.
+
+Issues #39 and #40. `S_DIALOG_EVENT` now carries the historical 32-byte layout (`Npc`, `User`, `Type`, `TextId`, `Page`) so the client resolves the dialog text and plays its interaction animation. `S_DIALOG_CLOSE` now sends the 8-byte `Id` (`DialogId`), `C_DIALOG_EVENT` validates `DialogId`, and `Npc::dialog_event` stops active movement (`MoveType = 7`) and sends `S_SOCIAL_CANCEL` before `S_DIALOG_EVENT(Type = 2)` so patrolling NPCs like Niyum resume walking after dialog close. Verify Niyum patrol resume and quest NPC interaction animations on desktop.
 
 Issues #41-#43. Loot popups set the trailing awakened flag, so every item read "Awakened"; they now send the historical show flag instead. Work-object departures clear the marker before the departure script, following the historical quest-event-then-effects order. Event territory spawns top each row up to its count and take over the matching static NPC, so Anya and Agitated Ghilliedhu appear once. Verify fresh To Soothe a Crying Child and To Protect the Sorrow Tree runs. #29 and #46: documents open as the historical item dialog (no speaker, type 4), and task completion removes only the listed items the bag still holds, so Dougal accepts the visit after the letter was read. Check the letter title, icon and close button, then Dougal.
 

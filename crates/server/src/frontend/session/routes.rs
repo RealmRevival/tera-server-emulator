@@ -275,7 +275,10 @@ async fn npc_dialog(
         .refresh_world_locations(&ctx.npcs, active.world_space());
     if code == opcode::C_DIALOG_EVENT {
         let event = C_DIALOG_EVENT::decode(packet)?;
-        if let Some((npc, world)) = active.dialogs.dialog_partner(event.Type == 2) {
+        if let Some((npc, world, text_id)) = active
+            .dialogs
+            .dialog_partner(event.DialogId, event.Type == 2)
+        {
             if world {
                 // NPC registry before players, the order the NPC tick takes them in.
                 let mut npcs = ctx.npcs.lock();
@@ -284,23 +287,26 @@ async fn npc_dialog(
                     &online,
                     npc,
                     active.character().Id,
-                    (event.Type, event.Value),
+                    (event.Type, text_id, event.Value),
                     std::time::Instant::now(),
                 );
             } else {
                 // A quest actor exists only for this player.
-                session
-                    .out
-                    .send_all(vec![
-                        S_DIALOG_EVENT {
-                            Npc: npc,
-                            User: active.game_id(),
-                            Type: event.Type,
-                            Value: event.Value,
-                        }
-                        .encode()?,
-                    ])
-                    .await?;
+                let mut frames = Vec::new();
+                if event.Type == 2 {
+                    frames.push(S_SOCIAL_CANCEL { Target: npc }.encode()?);
+                }
+                frames.push(
+                    S_DIALOG_EVENT {
+                        Npc: npc,
+                        User: active.game_id(),
+                        Type: event.Type,
+                        TextId: text_id,
+                        Page: event.Value,
+                    }
+                    .encode()?,
+                );
+                session.out.send_all(frames).await?;
             }
         }
         return Ok(Handled);

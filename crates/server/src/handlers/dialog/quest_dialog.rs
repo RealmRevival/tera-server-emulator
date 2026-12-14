@@ -27,6 +27,7 @@ pub(super) fn open_offer(
     .encode()?;
     visit.dialogs.active = Some(Dialog {
         id,
+        text_id: quest.offer_text_id,
         choices: vec![Choice::Accept(quest_id)],
         ..dialog
     });
@@ -88,12 +89,14 @@ pub(super) async fn turn_in(
         }
     }
     let (npc, actor, source) = (dialog.npc, dialog.actor, dialog.source);
+    let text_id = source_dialog_text_id(&catalog, source);
     visit.dialogs.active = Some(Dialog {
         actor,
         npc,
         source,
         choices,
         id,
+        text_id,
     });
     frames.push(
         S_DIALOG {
@@ -102,7 +105,7 @@ pub(super) async fn turn_in(
             Type: MENU_DIALOG,
             Key1: npc.template_id,
             Key2: u32::from(npc.hunting_zone_id),
-            TextId: source_dialog_text_id(&catalog, source),
+            TextId: text_id,
             Id: id,
             ..Default::default()
         }
@@ -213,6 +216,7 @@ pub(super) async fn open_story(
     };
     visit.dialogs.active = Some(Dialog {
         id,
+        text_id,
         choices,
         ..dialog
     });

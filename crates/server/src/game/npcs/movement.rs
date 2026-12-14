@@ -46,13 +46,18 @@ impl SpawnedNpc {
     /// ends, not the position after one tick: with a per-tick destination the client finishes
     /// each 200 ms segment before the next packet arrives and the walk animation stutters.
     fn send_move(
-        &self,
+        &mut self,
         online: &Online,
         from: [f32; 3],
         dest: [f32; 3],
         speed: i16,
         move_type: i32,
     ) {
+        self.moving_speed = if move_type == NPC_MOVE_WALK {
+            Some(speed)
+        } else {
+            None
+        };
         if let Ok(frame) = (S_NPC_LOCATION {
             GameId: self.game_id,
             X: from[0],
@@ -71,14 +76,26 @@ impl SpawnedNpc {
         }
     }
 
-    fn send_location(&self, online: &Online, from: [f32; 3], speed: i16, move_type: i32) {
-        self.send_move(online, from, self.xyz, speed, move_type);
+    /// Cancels an active walk/run movement with `MoveType = 7` (STOP) at the current position,
+    /// matching the historical `NpcMove::OnEnd` when a dialog or skill interrupts movement.
+    pub(super) fn stop_moving(&mut self, online: &Online) {
+        if let Some(speed) = self.moving_speed.take() {
+            let pos = self.xyz;
+            self.send_move(online, pos, pos, speed, NPC_MOVE_STOP);
+        }
+    }
+
+    fn send_location(&mut self, online: &Online, from: [f32; 3], speed: i16, move_type: i32) {
+        let dest = self.xyz;
+        self.send_move(online, from, dest, speed, move_type);
     }
 
     pub(super) fn turn(&mut self, online: &Online, heading: i16) {
         if self.heading != heading {
             self.heading = heading;
-            self.send_location(online, self.xyz, self.walk_speed(), NPC_MOVE_STOP);
+            let pos = self.xyz;
+            let speed = self.walk_speed();
+            self.send_location(online, pos, speed, NPC_MOVE_STOP);
         }
     }
 

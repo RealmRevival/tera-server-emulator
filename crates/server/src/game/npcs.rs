@@ -216,6 +216,8 @@ pub struct SpawnedNpc {
     dialog_partners: HashMap<i32, fights::DialogPartner>,
     /// The last player who hit the NPC, credited when another NPC lands the killing blow.
     last_player_attacker: Option<i32>,
+    /// Speed of the active walk/run movement if the client is currently moving this NPC.
+    moving_speed: Option<i16>,
 }
 
 impl SpawnedNpc {

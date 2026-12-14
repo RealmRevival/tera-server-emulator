@@ -1915,8 +1915,8 @@ Status is **Implemented** for a registered request route or a constructed reply.
 | `21272` | `S_DESPAWN_EVENT_SEED` | S2C | Missing | — |
 | `43860` | `S_DESPAWN_WORKOBJECT` | S2C | Implemented | 1/2 |
 | `35032` | `S_DIALOG` | S2C | Implemented | 41/42 |
-| `41021` | `S_DIALOG_CLOSE` | S2C | Implemented | 2/2 |
-| `59240` | `S_DIALOG_EVENT` | S2C | Implemented | 4/4 |
+| `41021` | `S_DIALOG_CLOSE` | S2C | Implemented | 1/1 |
+| `59240` | `S_DIALOG_EVENT` | S2C | Implemented | 5/5 |
 | `60190` | `S_END_STACK_ATTENDANCE_EVENT_INFO` | S2C | Missing | — |
 | `36140` | `S_EP_SYSTEM_DAILY_EVENT_EXP_ON_OFF` | S2C | Missing | — |
 | `43377` | `S_EVENT_DIALOG` | S2C | Missing | — |

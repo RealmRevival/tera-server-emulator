@@ -52,8 +52,17 @@ pub struct Dialogs {
     active: Option<Dialog>,
     next_id: u32,
     document: Option<u32>,
-    /// The NPC of the open conversation: its game ID and whether it is a shared world NPC.
-    partner: Option<(u64, bool)>,
+    /// The NPC of the open conversation: its game ID, whether it is a shared world NPC,
+    /// its dialog ID, and its `S_DIALOG.TextId`.
+    partner: Option<DialogPartner>,
+}
+
+#[derive(Clone, Copy)]
+struct DialogPartner {
+    actor: u64,
+    world: bool,
+    dialog_id: u32,
+    text_id: u32,
 }
 
 #[derive(Clone, Copy)]
@@ -116,6 +125,7 @@ struct Dialog {
     source: ActorSource,
     choices: Vec<Choice>,
     id: u32,
+    text_id: u32,
 }
 
 impl Dialogs {
@@ -128,20 +138,40 @@ impl Dialogs {
         };
     }
 
-    /// The NPC a dialog event concerns: the open conversation's, cleared when it closes.
-    pub fn dialog_partner(&mut self, closing: bool) -> Option<(u64, bool)> {
-        let partner = self
+    /// The NPC a dialog event concerns: `(actor, is_world_npc, text_id)`.
+    /// Like the historical `C_DIALOG_EVENT` handler, only events matching the active dialog ID
+    /// (or the just-closed partner dialog ID) are accepted, and closing clears the dialog state
+    /// before reporting `text_id = 0`.
+    pub fn dialog_partner(&mut self, dialog_id: i32, closing: bool) -> Option<(u64, bool, i32)> {
+        let dialog_id = u32::try_from(dialog_id).ok()?;
+        let matched = self
             .active
             .as_ref()
-            .map(|dialog| {
-                (
-                    dialog.actor,
-                    matches!(dialog.source, ActorSource::WorldNpc { .. }),
-                )
+            .filter(|dialog| dialog.id == dialog_id)
+            .map(|dialog| DialogPartner {
+                actor: dialog.actor,
+                world: matches!(dialog.source, ActorSource::WorldNpc { .. }),
+                dialog_id: dialog.id,
+                text_id: dialog.text_id,
             })
-            .or(self.partner);
-        self.partner = if closing { None } else { partner };
-        partner
+            .or_else(|| {
+                self.partner
+                    .filter(|partner| partner.dialog_id == dialog_id)
+            })?;
+        if closing {
+            if self
+                .active
+                .as_ref()
+                .is_some_and(|dialog| dialog.id == dialog_id)
+            {
+                self.active = None;
+            }
+            self.partner = None;
+            Some((matched.actor, matched.world, 0))
+        } else {
+            self.partner = Some(matched);
+            Some((matched.actor, matched.world, matched.text_id as i32))
+        }
     }
 
     pub fn refresh_world_locations(&mut self, npcs: &WorldNpcs, space: WorldSpace) {
@@ -372,20 +402,22 @@ impl Dialogs {
         Ok(frames)
     }
 
-    fn close(&mut self, user: u64) -> io::Result<Vec<Vec<u8>>> {
-        let open = self.document.take().is_some();
-        self.active
+    fn close(&mut self, _user: u64) -> io::Result<Vec<Vec<u8>>> {
+        let closed_id = self
+            .active
             .take()
-            .map(|_| ())
-            .or_else(|| open.then_some(()))
-            .map(|_| {
-                S_DIALOG_CLOSE {
-                    Target: user,
-                    ..Default::default()
-                }
-                .encode()
-                .map(|frame| vec![frame])
+            .map(|dialog| {
+                self.partner = Some(DialogPartner {
+                    actor: dialog.actor,
+                    world: matches!(dialog.source, ActorSource::WorldNpc { .. }),
+                    dialog_id: dialog.id,
+                    text_id: dialog.text_id,
+                });
+                dialog.id
             })
+            .or_else(|| self.document.take());
+        closed_id
+            .map(|id| S_DIALOG_CLOSE { Id: id }.encode().map(|frame| vec![frame]))
             .unwrap_or_else(|| Ok(Vec::new()))
     }
 

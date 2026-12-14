@@ -152,12 +152,14 @@ pub async fn dispatch(
                 entry.Id = quest as u32;
             }
         }
+        let text_id = source_dialog_text_id(&catalog, source);
         visit.dialogs.active = Some(Dialog {
             actor: actor_id,
             npc: contact,
             source,
             choices,
             id: dialog_id,
+            text_id,
         });
         frames.push(
             S_DIALOG {
@@ -167,7 +169,7 @@ pub async fn dispatch(
                 Type: MENU_DIALOG,
                 Key1: contact.template_id,
                 Key2: u32::from(contact.hunting_zone_id),
-                TextId: source_dialog_text_id(&catalog, source),
+                TextId: text_id,
                 Id: dialog_id,
                 ..Default::default()
             }
@@ -209,6 +211,12 @@ pub async fn dispatch(
         }
         let Some(dialog) = visit.dialogs.active.take() else {
             return Ok(Vec::new());
+        };
+        let closing_partner = DialogPartner {
+            actor: dialog.actor,
+            world: matches!(dialog.source, ActorSource::WorldNpc { .. }),
+            dialog_id: dialog.id,
+            text_id: dialog.text_id,
         };
         let mut frames = Vec::new();
         if (request.Index as usize) <= dialog.choices.len() {
@@ -306,10 +314,10 @@ pub async fn dispatch(
                 }
             }
         }
+        visit.dialogs.partner = Some(closing_partner);
         frames.push(
             S_DIALOG_CLOSE {
-                Target: user,
-                ..Default::default()
+                Id: closing_partner.dialog_id,
             }
             .encode()?,
         );

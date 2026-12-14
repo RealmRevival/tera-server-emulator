@@ -328,19 +328,21 @@ impl SpawnedNpc {
 
 impl NpcRegistry {
     /// A player opened (types 0 and 1) or closed (type 2) a conversation with `npc`. As in the
-    /// historical `Npc::OnDialogEvent`, nearby players learn of it, the NPC stops moving while it
-    /// has partners, and ends its talking pose when the last one leaves.
+    /// historical `Npc::OnDialogEvent`, active movement is stopped first (`MoveType = 7`), the
+    /// partner set is updated, `S_SOCIAL_CANCEL` is broadcast before `S_DIALOG_EVENT` when the
+    /// last partner leaves, and nearby players receive `S_DIALOG_EVENT` with `TextId` and `Page`.
     pub fn dialog_event(
         &mut self,
         online: &Online,
         npc: u64,
         player: i32,
-        (kind, value): (i32, i32),
+        (kind, text_id, page): (i32, i32, i32),
         now: Instant,
     ) {
         let Some(npc) = self.npcs.get_mut(&npc).filter(|npc| npc.alive) else {
             return;
         };
+        npc.stop_moving(online);
         if kind == 2 {
             npc.dialog_partners.remove(&player);
         } else {
@@ -355,18 +357,19 @@ impl NpcRegistry {
                 },
             );
         }
+        if kind == 2 && npc.dialog_partners.is_empty() {
+            npc.end_conversation(online);
+        }
         if let Ok(frame) = (S_DIALOG_EVENT {
             Npc: npc.game_id,
             User: crate::online::game_id(player),
             Type: kind,
-            Value: value,
+            TextId: text_id,
+            Page: page,
         })
         .encode()
         {
             npc.broadcast(online, &frame);
-        }
-        if kind == 2 && npc.dialog_partners.is_empty() {
-            npc.end_conversation(online);
         }
     }
 }

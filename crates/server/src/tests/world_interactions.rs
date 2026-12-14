@@ -40,10 +40,7 @@ async fn merchant_contact_binds_the_dialog_and_basket_to_the_selected_actor() {
         ..Default::default()
     };
     move_to(&mut client, 17300.0).await;
-    assert_eq!(
-        client.receive::<S_DIALOG_CLOSE>().await.Target,
-        online::game_id(1)
-    );
+    assert_eq!(client.receive::<S_DIALOG_CLOSE>().await.Id, dialog.Id);
     client.send(contact.clone()).await;
     client.send(choice.clone()).await;
     ping(&mut client).await;
@@ -64,10 +61,7 @@ async fn merchant_contact_binds_the_dialog_and_basket_to_the_selected_actor() {
     let contract = client.receive::<S_REQUEST_CONTRACT>().await;
     assert_eq!(contract.RecipientName, "Garden Shop");
     client.expect(opcode::S_STORE_BASKET).await;
-    assert_eq!(
-        client.receive::<S_DIALOG_CLOSE>().await.Target,
-        online::game_id(1)
-    );
+    assert_eq!(client.receive::<S_DIALOG_CLOSE>().await.Id, fresh.Id);
     client
         .send(C_STORE_BUY_ADD_BASKET {
             GameId: online::game_id(1),
