@@ -94,6 +94,7 @@ struct Launcher {
     branch: String,
     commits: Vec<CommitEntry>,
     page: usize,
+    changelog_scroll: ScrollHandle,
     ipc_logs: Vec<String>,
     server_log_tail: Vec<String>,
     stopping: bool,
@@ -197,6 +198,7 @@ impl Launcher {
             branch: String::new(),
             commits: Vec::new(),
             page: 0,
+            changelog_scroll: ScrollHandle::new(),
             ipc_logs: Vec::new(),
             server_log_tail: Vec::new(),
             stopping: false,
@@ -492,7 +494,7 @@ impl Launcher {
         let executor = cx.background_executor().clone();
         cx.spawn(async move |view, cx| {
             let (branch, commits) = executor
-                .spawn(async move { changelog::load_git_log(&root, CHANGELOG_LIMIT) })
+                .spawn(async move { changelog::load_changelog(&root, CHANGELOG_LIMIT) })
                 .await;
             let _ = view.update(cx, |view, cx| {
                 view.branch = branch;
