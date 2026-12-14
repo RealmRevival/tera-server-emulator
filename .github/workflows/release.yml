@@ -29,6 +29,11 @@ jobs:
         with:
           fetch-depth: 0
 
+      - uses: actions/checkout@v5
+        with:
+          repository: RealmRevival/.github
+          path: .github-shared
+
       - name: Read the version
         id: version
         shell: pwsh
