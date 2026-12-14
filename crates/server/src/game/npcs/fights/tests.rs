@@ -486,3 +486,30 @@ fn a_conversation_holds_the_npc_and_its_end_cancels_the_talking_pose() {
         guard
     );
 }
+
+#[test]
+fn wandering_ally_stops_before_engaging_enemy() {
+    let catalog = Arc::new(guard_catalog());
+    let mut registry = NpcRegistry::default();
+    registry.attach_catalog(catalog.clone());
+    registry.ensure_space(WorldSpace::Shared(ZONE), &catalog);
+    let (guard, raider) = (find(&registry, GUARD), find(&registry, RAIDER));
+    let (players, mut inbox) = watcher(&registry);
+    let usage = crate::fallbacks::Usage::default();
+    let npc = registry.npcs.get_mut(&guard).unwrap();
+    npc.wander_target = Some([0.0, 200.0, 0.0]);
+    npc.moving_speed = Some(60);
+
+    registry.tick(&players, &usage, None);
+
+    let guard_state = &registry.npcs[&guard];
+    assert_eq!(guard_state.npc_target, Some(raider));
+    assert!(guard_state.wander_target.is_none());
+    let stop = S_NPC_LOCATION::decode(&inbox.try_recv().unwrap()).unwrap();
+    assert_eq!((stop.GameId, stop.MoveType, stop.Speed), (guard, 7, 60));
+    let status = S_NPC_STATUS::decode(&inbox.try_recv().unwrap()).unwrap();
+    assert_eq!(
+        (status.GameId, status.Status, status.Target),
+        (guard, 2, raider)
+    );
+}

@@ -40,7 +40,7 @@ The NPC registry now separates targets, damage, loot, simulation and presentatio
 
 The [playtest register](manual/README.md) links each indexed name to the checklist and shows passes per name for quests, classes, skills and dungeons. The coverage report counts named and unresolved candidates separately from tester results. Summary refresh preserves the last source report.
 
-Issue #28 (PR #35, confirmed against `User::GetThisLevelExp`): `StatByLevel.expNeeded` is cumulative, so `exp_to_next(level)` now subtracts adjacent thresholds (`totals[level] - totals[level - 1]`). Replay reaches level 5 before Predator and level 7 after Walgrey; confirm on desktop.
+Issue #28 (PR #35, confirmed against the historical server): `StatByLevel.expNeeded` is cumulative, so `exp_to_next(level)` now subtracts adjacent thresholds (`totals[level] - totals[level - 1]`). Replay reaches level 5 before Predator and level 7 after Walgrey; confirm on desktop. Issue #31 (PR #37): wandering ally fighters now clear `wander_target` and broadcast `MoveType = 7` (`S_NPC_LOCATION` stop) before entering combat with an enemy NPC.
 
 Issues #20, #21 and #33. Gathering and quest turn-in send changed bag slots. Departure scripts retain the source NPCs while work markers update. An encrypted fixture verifies Flare advances task 10 once if a request arrives. Confirm client item state, departure visuals and the rescue sequence on desktop.
 
