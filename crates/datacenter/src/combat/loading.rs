@@ -63,6 +63,12 @@ pub(crate) fn load_npcs_tsv(path: &Path) -> io::Result<HashMap<QuestNpc, NpcTemp
             hunting_zone_id,
             template_id,
         };
+        let scale = float(5);
+        let scale = if scale.is_finite() && scale > 0.0 {
+            scale
+        } else {
+            1.0
+        };
         npcs.insert(
             key,
             NpcTemplate {
@@ -71,6 +77,7 @@ pub(crate) fn load_npcs_tsv(path: &Path) -> io::Result<HashMap<QuestNpc, NpcTemp
                 shape_id,
                 level,
                 max_hp,
+                scale,
                 is_villager,
                 is_boss: false,
                 exp,

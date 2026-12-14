@@ -498,7 +498,7 @@ fn queued_impacts_revalidate_action_and_scope_and_only_apply_once() {
             end_xyz: npc.xyz,
             start_xyz: npc.xyz,
             heading: 0,
-            motion: vec![(now, 0.0)],
+            motion: vec![(now, npc.xyz)],
             later_stages: Vec::new(),
             target_xyz: npc.xyz,
         });

@@ -37,6 +37,10 @@ pub(crate) fn is_zero_f32(value: &f32) -> bool {
     *value == 0.0
 }
 
+pub(crate) fn is_zero_i16(value: &i16) -> bool {
+    *value == 0
+}
+
 pub(crate) fn is_zero(value: &i32) -> bool {
     *value == 0
 }
@@ -138,6 +142,7 @@ impl CombatCatalog {
                 shape_id: rule.shape_id,
                 level: rule.level.max(1),
                 max_hp: rule.max_hp.max(1),
+                scale: 1.0,
                 is_villager: rule.is_villager,
                 is_boss: rule.is_boss,
                 exp: rule.exp.max(0),

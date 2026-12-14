@@ -38,10 +38,10 @@ pub struct ActiveNpcAttack {
     pub end_xyz: [f32; 3],
     pub start_xyz: [f32; 3],
     pub heading: i16,
-    /// Stage boundaries and the root-motion distance covered at each, starting at (start, 0).
-    pub motion: Vec<(Instant, f32)>,
-    /// Stages after the first, as (stage index, start time, animation), latest first.
-    pub later_stages: Vec<(u32, Instant, Vec<ActionStageAnimSeq>)>,
+    /// Stage boundaries and the world position reached at each, starting at `(start, start_xyz)`.
+    pub motion: Vec<(Instant, [f32; 3])>,
+    /// Stages after the first, as `(stage index, start time, dest, animation)`, latest first.
+    pub later_stages: Vec<(u32, Instant, [f32; 3], Vec<ActionStageAnimSeq>)>,
     pub target_xyz: [f32; 3],
     /// The NPC this attack aims at, when it is not a player.
     pub target_npc: Option<u64>,
@@ -54,45 +54,108 @@ pub(super) struct NpcImpact {
     pub(super) areas: Vec<SkillArea>,
 }
 
-/// Wire form of authored animation sequences; empty when the stage has no root motion.
-fn wire_anim_seq(seqs: &[tera_datacenter::SkillAnimSeq]) -> Vec<ActionStageAnimSeq> {
-    if !seqs.iter().any(|seq| seq.distance.abs() > 0.01) {
-        return Vec::new();
+/// Resolves one NPC skill stage's root motion, wire `AnimSeq`, and `S_ACTION_STAGE` `Dest`,
+/// matching the historical `Skill::StageProcessOnTick`:
+/// - `AnimSeq.Distance` on the wire is always non-negative (`AnimationData@moveDir` gives the
+///   direction on the client, while the server advances along `heading + move_dir`).
+/// - Forward-only stages (`move_dir == 0`) stop short of a target in the front ±90° sector.
+/// - Whenever a stage's distance is shortened (including to `0.0`), every authored `AnimSeq`
+///   entry is sent so the client does not fall back to the full default `AnimationData` travel;
+///   unmodified stages send an empty `AnimSeq` and `Dest = [0.0; 3]`.
+pub(super) fn resolve_stage_motion(
+    start_xyz: [f32; 3],
+    heading: i16,
+    target_xyz: [f32; 3],
+    npc_scale: f32,
+    skill_move_rate: f32,
+    seqs: &[tera_datacenter::SkillAnimSeq],
+) -> ([f32; 3], [f32; 3], Vec<ActionStageAnimSeq>) {
+    let scale = if npc_scale.is_finite() && npc_scale > 0.0 {
+        npc_scale
+    } else {
+        1.0
+    };
+    let move_rate = if skill_move_rate.is_finite() && skill_move_rate > 0.0 {
+        skill_move_rate.max(0.0001)
+    } else {
+        1.0
+    };
+    let raw_total: f32 = seqs.iter().map(|seq| seq.distance.abs() * scale).sum();
+    if raw_total <= 0.01 {
+        return (start_xyz, [0.0; 3], Vec::new());
     }
-    seqs.iter()
-        .map(|seq| ActionStageAnimSeq {
-            Duration: seq.duration_ms,
-            XyRate: seq.xy_rate,
-            ZRate: seq.z_rate,
-            Distance: seq.distance,
-        })
-        .collect()
+    let pure_forward = seqs.iter().all(|seq| seq.move_dir == 0);
+    let mut clamped_to_target = false;
+    let clamped_total = if pure_forward {
+        let to_target = super::heading_toward(start_xyz, target_xyz);
+        let diff = to_target.wrapping_sub(heading);
+        if diff.unsigned_abs() <= 0x3fff {
+            let dist_2d = (target_xyz[0] - start_xyz[0]).hypot(target_xyz[1] - start_xyz[1]);
+            let limit = (dist_2d - ROOT_MOTION_STOP_SHORT).max(0.0);
+            if limit < raw_total {
+                clamped_to_target = true;
+                limit
+            } else {
+                raw_total
+            }
+        } else {
+            raw_total
+        }
+    } else {
+        raw_total
+    };
+    let allowed_total = clamped_total * move_rate;
+    let shortened = raw_total - allowed_total > 0.01;
+    let mut remaining = allowed_total;
+    let mut end_xyz = start_xyz;
+    let mut wire_seqs = if shortened {
+        Vec::with_capacity(seqs.len())
+    } else {
+        Vec::new()
+    };
+    for seq in seqs {
+        let raw = seq.distance.abs() * scale;
+        let step = if shortened {
+            let taken = raw.min(remaining).max(0.0);
+            remaining = (remaining - taken).max(0.0);
+            taken
+        } else {
+            raw
+        };
+        let rad = f32::from(heading.wrapping_add(seq.move_dir)) * (PI / 32_768.0);
+        end_xyz[0] += rad.cos() * step;
+        end_xyz[1] += rad.sin() * step;
+        if shortened {
+            wire_seqs.push(ActionStageAnimSeq {
+                Duration: seq.duration_ms,
+                XyRate: seq.xy_rate,
+                ZRate: 1.0,
+                Distance: step,
+            });
+        }
+    }
+    let dest = if clamped_to_target { end_xyz } else { [0.0; 3] };
+    (end_xyz, dest, wire_seqs)
 }
 
 impl ActiveNpcAttack {
-    /// NPC position at `at`: the travelled distance grows linearly within each stage
-    /// (`motion` holds the stage boundaries and the distance covered by then).
+    /// NPC position at `at`: interpolates linearly between stage start and end positions.
     fn position_at(&self, at: Instant) -> [f32; 3] {
-        let mut travelled = 0.0;
+        let mut pos = self.start_xyz;
         for pair in self.motion.windows(2) {
             let ((from_at, from), (to_at, to)) = (pair[0], pair[1]);
             if at >= to_at {
-                travelled = to;
+                pos = to;
                 continue;
             }
             if at > from_at {
                 let span = to_at.duration_since(from_at).as_secs_f32();
                 let part = at.duration_since(from_at).as_secs_f32() / span.max(0.001);
-                travelled = from + (to - from) * part;
+                pos = std::array::from_fn(|i| from[i] + (to[i] - from[i]) * part);
             }
             break;
         }
-        let rad = f32::from(self.heading) * (PI / 32_768.0);
-        [
-            self.start_xyz[0] + rad.cos() * travelled,
-            self.start_xyz[1] + rad.sin() * travelled,
-            self.start_xyz[2],
-        ]
+        pos
     }
 
     /// Whether `target` stands inside any authored area at the impact time.
@@ -287,9 +350,9 @@ impl SpawnedNpc {
             while attack
                 .later_stages
                 .last()
-                .is_some_and(|(_, at, _)| *at <= now)
+                .is_some_and(|(_, at, _, _)| *at <= now)
             {
-                let (index, start_at, seqs) = attack.later_stages.pop().unwrap();
+                let (index, start_at, dest, seqs) = attack.later_stages.pop().unwrap();
                 let xyz = attack.position_at(start_at);
                 if let Ok(stage) = (S_ACTION_STAGE {
                     AnimSeq: seqs,
@@ -305,9 +368,9 @@ impl SpawnedNpc {
                     ProjectileSpeed: 1.0,
                     ActionId: attack.action_id,
                     EffectScale: 1.0,
-                    DestX: attack.target_xyz[0],
-                    DestY: attack.target_xyz[1],
-                    DestZ: attack.target_xyz[2],
+                    DestX: dest[0],
+                    DestY: dest[1],
+                    DestZ: dest[2],
                     Target: game_id(attack.target_id),
                     ..Default::default()
                 })
@@ -400,5 +463,75 @@ mod tests {
         assert!(!hits(-90.0, 100.0)); // Just outside the outer radius.
         assert!(!hits(-50.0, 122.0)); // Just beyond the sector edge.
         assert!(!hits(50.0, 100.0)); // Opposite side.
+    }
+
+    #[test]
+    fn stage_motion_clamped_to_zero_still_emits_anim_seq_entries() {
+        let seqs = [tera_datacenter::SkillAnimSeq {
+            duration_ms: 600,
+            xy_rate: 1.5,
+            z_rate: 1.0,
+            distance: 300.0,
+            move_dir: 0,
+        }];
+        let (end, dest, wire) =
+            resolve_stage_motion([100.0, 0.0, 0.0], 0, [130.0, 0.0, 0.0], 1.0, 1.0, &seqs);
+        assert_eq!(end, [100.0, 0.0, 0.0]);
+        assert_eq!(dest, end);
+        assert_eq!(wire.len(), 1);
+        assert_eq!((wire[0].Duration, wire[0].Distance), (600, 0.0));
+    }
+
+    #[test]
+    fn stage_motion_consumes_clamped_distance_and_ignores_xy_rate() {
+        let seqs = [
+            tera_datacenter::SkillAnimSeq {
+                duration_ms: 300,
+                xy_rate: 2.0,
+                z_rate: 1.0,
+                distance: 100.0,
+                move_dir: 0,
+            },
+            tera_datacenter::SkillAnimSeq {
+                duration_ms: 400,
+                xy_rate: 0.5,
+                z_rate: 1.0,
+                distance: 200.0,
+                move_dir: 0,
+            },
+        ];
+        // Target at x = 200 -> stop short at 200 - ROOT_MOTION_STOP_SHORT (40) = 160 units forward.
+        let (end, dest, wire) =
+            resolve_stage_motion([0.0; 3], 0, [200.0, 0.0, 0.0], 1.0, 1.0, &seqs);
+        assert!((end[0] - 160.0).abs() < 0.01);
+        assert_eq!(dest, end);
+        assert_eq!(wire.len(), 2);
+        assert!((wire[0].Distance - 100.0).abs() < 0.01);
+        assert!((wire[1].Distance - 60.0).abs() < 0.01);
+    }
+
+    #[test]
+    fn stage_motion_backward_keeps_positive_wire_distance_and_scales_by_npc_scale() {
+        let seqs = [tera_datacenter::SkillAnimSeq {
+            duration_ms: 500,
+            xy_rate: 1.0,
+            z_rate: 1.0,
+            distance: 200.0,
+            move_dir: i16::MIN,
+        }];
+        // Unshortened back-jump with npc_scale = 1.5 -> moves -300 along X, empty wire AnimSeq, Dest = 0.
+        let (end, dest, wire) =
+            resolve_stage_motion([0.0; 3], 0, [50.0, 0.0, 0.0], 1.5, 1.0, &seqs);
+        assert!((end[0] + 300.0).abs() < 0.1);
+        assert_eq!(dest, [0.0; 3]);
+        assert!(wire.is_empty());
+
+        // Slowed by skill_move_rate = 0.5 -> moves -150 along X, positive wire Distance = 150.
+        let (end, dest, wire) =
+            resolve_stage_motion([0.0; 3], 0, [50.0, 0.0, 0.0], 1.5, 0.5, &seqs);
+        assert!((end[0] + 150.0).abs() < 0.1);
+        assert_eq!(dest, [0.0; 3]);
+        assert_eq!(wire.len(), 1);
+        assert!((wire[0].Distance - 150.0).abs() < 0.01);
     }
 }

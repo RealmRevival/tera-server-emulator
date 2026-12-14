@@ -39,9 +39,10 @@ pub(crate) struct CombatSkills {
 /// Root motion of an animation clip (`AnimationData/AnimSet/Animation`).
 #[derive(Clone, Copy)]
 pub(super) struct Clip {
-    /// Distance at the end of the clip (`moveDistance7`), negative when `moveDir` points
-    /// backwards.
+    /// Non-negative distance at the end of the clip (`moveDistance7`).
     distance: f32,
+    /// Authored `moveDir` heading offset in 16-bit turn units (`0` = forward).
+    move_dir: i16,
     duration_ms: i32,
 }
 
@@ -59,20 +60,17 @@ impl AnimationDistances {
                 let set_name = fields(doc, Some(set))?.text("name").to_ascii_lowercase();
                 for animation in doc.children(set)? {
                     let attrs = fields(doc, Some(animation))?;
-                    let mut distance = if attrs.flag("rootMotion") {
-                        finite(attrs.float("moveDistance7", 0.0), 0.0)
+                    let distance = if attrs.flag("rootMotion") {
+                        finite(attrs.float("moveDistance7", 0.0), 0.0).abs()
                     } else {
                         0.0
                     };
-                    // `moveDir` is a heading offset; a backward clip moves against the facing.
-                    let direction = attrs.integer("moveDir", 0) as f32 * PI / 32_768.0;
-                    if direction.cos() < 0.0 {
-                        distance = -distance;
-                    }
+                    let move_dir = attrs.integer("moveDir", 0) as i16;
                     distances.insert(
                         (set_name.clone(), attrs.text("name").to_ascii_lowercase()),
                         Clip {
                             distance,
+                            move_dir,
                             duration_ms: attrs.integer("animDuration", 0).max(0),
                         },
                     );
@@ -219,7 +217,10 @@ impl Stages {
             .animations
             .iter()
             .flatten()
-            .map(|seq| seq.distance * seq.xy_rate)
+            .map(|seq| {
+                let rad = f32::from(seq.move_dir) * (PI / 32_768.0);
+                seq.distance * rad.cos()
+            })
             .sum();
         finite(distance, 0.0).clamp(-800.0, 800.0)
     }
@@ -279,10 +280,15 @@ pub(super) fn read_stages(
                 attrs.float("movingDistance", f32::NAN),
                 attrs.float("distance", 0.0),
             );
-            let distance = if authored.abs() > 0.01 {
-                authored
+            let (distance, move_dir) = if authored.abs() > 0.01 {
+                let dir = if authored < 0.0 {
+                    i16::MIN
+                } else {
+                    clip.map_or(0, |clip| clip.move_dir)
+                };
+                (authored.abs(), dir)
             } else {
-                clip.map_or(0.0, |clip| clip.distance)
+                clip.map_or((0.0, 0), |clip| (clip.distance, clip.move_dir))
             };
             // Keep one entry per authored sequence: the client pairs the `S_ACTION_STAGE`
             // sequences with its own, and a shorter list crashed it on the Brawler's 20110.
@@ -290,7 +296,8 @@ pub(super) fn read_stages(
                 duration_ms: round_ms(seq_ms as f32 / rate).clamp(0, 10_000) as u32,
                 xy_rate: finite(xy_rate, 1.0),
                 z_rate: finite(z_rate, 1.0),
-                distance: finite(distance, 0.0).clamp(-1000.0, 1000.0),
+                distance: finite(distance, 0.0).clamp(0.0, 1000.0),
+                move_dir,
             });
         }
         let raw_ms = if sum_explicit > 0 {

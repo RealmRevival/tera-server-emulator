@@ -77,6 +77,9 @@ pub struct SkillAnimSeq {
     pub z_rate: f32,
     #[serde(default, deserialize_with = "null_to_default")]
     pub distance: f32,
+    /// Authored `AnimationData@moveDir` heading offset in 16-bit turn units (`0` = forward).
+    #[serde(default, skip_serializing_if = "is_zero_i16")]
+    pub move_dir: i16,
 }
 
 #[derive(Clone, Deserialize, Serialize)]

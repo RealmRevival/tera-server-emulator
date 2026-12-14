@@ -4,11 +4,7 @@ Pinned emu-reporting for playtest pagination and datasheet coverage. Summary out
 
 RealmRevival now hosts the project and shared libraries. Keep the old GitHub namespace unused so installed launchers can follow redirects.
 
-Maintenance. The encrypted reconnect test interrupts village travel before topology acknowledgement and verifies the destination after restart.
-
-For v0.2.0-alpha, check upgrades with the default catalog and a custom format 32 catalog. The release notes read the required format from the catalog source. Personal warehouse changes have encrypted headless coverage; verify the GF storage panel, money transfers, partial stacks, slot moves, sort and unknown page fields before extending beyond one page.
-
-Map loads now discard old interactions before acknowledgement. Retest village travel within shop range, travel while gathering and immediate reentry during an NPC conversation. Check that the shop reopens empty and the NPC resumes its patrol.
+Maintenance. The encrypted reconnect test interrupts village travel before topology acknowledgement and verifies the destination after restart. Map loads discard old interactions before acknowledgement; retest village travel within shop range, while gathering and immediate reentry during an NPC conversation.
 
 Session phases distinguish initial selection, active presence and travel. Headless checks cover failed starter setup, disconnect during a departure script and disconnect before destination acknowledgement. On desktop check a two-player party during ordinary travel and interrupted travel. Confirm the saved destination and live HP and MP after reconnect.
 
@@ -23,6 +19,8 @@ The opcode registry distinguishes ignored requests, empty responses, partial han
 Retest **To Protect the Sorrow Tree** on GF. After one Agitated Ghilliedhu kill, check that red markers disappear from survivors unless another hunt needs them. The final hunt count now precedes journal replacement.
 
 Manual Learn (#44) already matches the historical server: result, list, inventory and crest refresh, with `Forced` 0 because the `npc` learn type maps to 0. No server change. On desktop record the skill, the free slots and where it lands. Verify Shield Barrage I in a free slot and an upgrade in its existing slot.
+
+NPC combat teleports before telegraphs (catalog format 39): `SkillAnimSeq` now stores non-negative `distance` plus `move_dir`, and `NpcTemplate` loads `scale`. `resolve_stage_motion` resolves each stage independently like the historical server: forward stages stop short of targets in the front ±90° sector, shortened stages (including clamped to `0`) always emit every `AnimSeq` entry so the client does not fall back to default root motion, backward clips keep positive wire `Distance` and advance along `heading + move_dir`, `S_ACTION_STAGE.Dest` is `end_xyz` only when clamped to target (else `0`), and `start_attack` stops active chase movement with `MoveType = 7`. Rebuild `data/game_data` (format 39) and verify NPC attacks/telegraphs on desktop.
 
 Issues #39 and #40. `S_DIALOG_EVENT` now carries the historical 32-byte layout (`Npc`, `User`, `Type`, `TextId`, `Page`) so the client resolves the dialog text and plays its interaction animation. `S_DIALOG_CLOSE` now sends the 8-byte `Id` (`DialogId`), `C_DIALOG_EVENT` validates `DialogId`, and `Npc::dialog_event` stops active movement (`MoveType = 7`) and sends `S_SOCIAL_CANCEL` before `S_DIALOG_EVENT(Type = 2)` so patrolling NPCs like Niyum resume walking after dialog close. Verify Niyum patrol resume and quest NPC interaction animations on desktop.
 

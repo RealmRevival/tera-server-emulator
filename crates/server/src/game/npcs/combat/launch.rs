@@ -128,47 +128,33 @@ impl SpawnedNpc {
         let target_gid = target_npc.unwrap_or_else(|| game_id(target_id));
         // Every authored stage is played in order; later stages start when the previous
         // stage's duration has elapsed (a jump's landing is its own stage).
-        // Forward root motion is shortened so the NPC lands at its target instead of
-        // overshooting it; the client follows the distance in each animation sequence.
-        let authored_travel = chosen_skill.map_or(0.0, |s| s.root_motion_distance);
-        let scale = if authored_travel > 1.0 {
-            ((dist - ROOT_MOTION_STOP_SHORT).max(0.0) / authored_travel).min(1.0)
-        } else {
-            1.0
-        } * self.effects.skill_move_rate;
-        let mut stages: Vec<(Duration, Vec<ActionStageAnimSeq>)> = Vec::new();
-        let mut motion = vec![(now, 0.0_f32)];
+        // Each stage resolves its root motion independently, matching `Skill::StageProcessOnTick`.
+        let mut stages: Vec<(Duration, [f32; 3], Vec<ActionStageAnimSeq>)> = Vec::new();
+        let mut motion = vec![(now, npc_xyz)];
         let mut stage_offset = Duration::ZERO;
-        let mut travel = 0.0_f32;
+        let mut stage_xyz = npc_xyz;
         if let Some(skill) = chosen_skill {
             for (index, seqs) in skill.stage_anim_seqs.iter().enumerate() {
-                let scaled: Vec<tera_datacenter::SkillAnimSeq> = seqs
-                    .iter()
-                    .map(|seq| tera_datacenter::SkillAnimSeq {
-                        distance: seq.distance * scale,
-                        ..*seq
-                    })
-                    .collect();
-                stages.push((stage_offset, wire_anim_seq(&scaled)));
+                let (next_xyz, dest, wire_seqs) = resolve_stage_motion(
+                    stage_xyz,
+                    npc_heading,
+                    target_xyz,
+                    self.template.scale,
+                    self.effects.skill_move_rate,
+                    seqs,
+                );
+                stages.push((stage_offset, dest, wire_seqs));
                 let stage_ms = skill.stage_durations_ms.get(index).copied().unwrap_or(0);
                 stage_offset += Duration::from_millis(stage_ms.clamp(0, 10_000) as u64);
-                travel += scaled
-                    .iter()
-                    .map(|seq| seq.distance * seq.xy_rate)
-                    .sum::<f32>();
-                motion.push((now + stage_offset, travel));
+                stage_xyz = next_xyz;
+                motion.push((now + stage_offset, stage_xyz));
             }
         }
         if stages.is_empty() {
-            stages.push((Duration::ZERO, Vec::new()));
+            stages.push((Duration::ZERO, [0.0; 3], Vec::new()));
         }
         let duration_ms = duration_ms.max(stage_offset.as_millis() as u64);
-        let rad = f32::from(self.heading) * (PI / 32_768.0);
-        let end_xyz = [
-            self.xyz[0] + rad.cos() * travel,
-            self.xyz[1] + rad.sin() * travel,
-            self.xyz[2],
-        ];
+        let end_xyz = stage_xyz;
         let mut impacts: Vec<_> = chosen_skill
             .into_iter()
             .flat_map(|skill| &skill.impacts)
@@ -222,7 +208,9 @@ impl SpawnedNpc {
                 later_stages: stages
                     .drain(1..)
                     .enumerate()
-                    .map(|(index, (offset, seqs))| (index as u32 + 1, now + offset, seqs))
+                    .map(|(index, (offset, dest, seqs))| {
+                        (index as u32 + 1, now + offset, dest, seqs)
+                    })
                     .rev()
                     .collect(),
                 target_xyz,
@@ -237,7 +225,13 @@ impl SpawnedNpc {
             }
         }
 
-        let first_seq = stages.pop().map(|(_, seqs)| seqs).unwrap_or_default();
+        // Cancel any active chase movement with MoveType = 7 (STOP) before starting the skill,
+        // matching the historical `NpcMove::OnEnd`.
+        self.stop_moving(online);
+        let (_, first_dest, first_seq) =
+            stages
+                .pop()
+                .unwrap_or((Duration::ZERO, [0.0; 3], Vec::new()));
         if let Ok(stage) = (S_ACTION_STAGE {
             AnimSeq: first_seq,
             GameId: npc_gid,
@@ -251,9 +245,9 @@ impl SpawnedNpc {
             ProjectileSpeed: 1.0,
             ActionId: action_id,
             EffectScale: 1.0,
-            DestX: target_xyz[0],
-            DestY: target_xyz[1],
-            DestZ: target_xyz[2],
+            DestX: first_dest[0],
+            DestY: first_dest[1],
+            DestZ: first_dest[2],
             Target: target_gid,
             ..Default::default()
         })

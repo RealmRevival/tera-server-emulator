@@ -281,6 +281,8 @@ pub struct NpcTemplate {
     pub shape_id: u32,
     pub level: i32,
     pub max_hp: i64,
+    /// Authored `NpcData/Template@scale` (scales hit cylinders and skill root motion).
+    pub scale: f32,
     pub is_villager: bool,
     pub is_boss: bool,
     pub exp: i64,
