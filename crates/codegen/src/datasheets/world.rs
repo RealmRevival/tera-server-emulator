@@ -173,7 +173,7 @@ pub(super) fn levels(root: Node<'_, '_>) -> io::Result<Table> {
         .collect::<io::Result<Vec<_>>>()?;
     Ok(Table {
         path: tera_assets::tables::LEVELS.path,
-        content: tsv(&["level", "exp_to_next"], rows),
+        content: tsv(&["level", "cumulative_exp_to_next"], rows),
     })
 }
 

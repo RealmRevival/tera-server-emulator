@@ -14,26 +14,40 @@ pub fn class_vitals(class: i32, level: i32) -> Option<(i64, i32)> {
     table.get(&(class, level)).copied()
 }
 
-/// Experience needed to advance from `level` (`progression/levels.tsv`).
+/// `StatByLevel.expNeeded` is cumulative (verified against the historical `User::GetThisLevelExp`).
+/// Index zero is the starting XP at level one.
+fn xp_thresholds() -> &'static [i64] {
+    static TABLE: OnceLock<Vec<i64>> = OnceLock::new();
+    TABLE.get_or_init(|| {
+        let mut totals = vec![0];
+        for row in rows(crate::tables::LEVELS) {
+            let level = row.get::<usize>(0);
+            let threshold = row.get::<i64>(1);
+            assert_eq!(level, totals.len(), "nonconsecutive XP level {level}");
+            assert!(
+                threshold > totals[level - 1],
+                "invalid XP threshold at level {level}"
+            );
+            totals.push(threshold);
+        }
+        totals
+    })
+}
+
+/// Size of this level's XP bar (`totals[level] - totals[level - 1]`). The capped level has no next.
 pub fn exp_to_next(level: i32) -> Option<i64> {
-    static TABLE: OnceLock<HashMap<i32, i64>> = OnceLock::new();
-    TABLE
-        .get_or_init(|| {
-            rows(crate::tables::LEVELS)
-                .map(|row| (row.get(0), row.get(1)))
-                .collect()
-        })
-        .get(&level)
-        .copied()
+    if !(1..max_level()).contains(&level) {
+        return None;
+    }
+    let totals = xp_thresholds();
+    let i = level as usize;
+    Some(totals[i] - totals[i - 1])
 }
 
 /// Cumulative experience for a character at `level` with `level_exp` progress into that level.
 pub fn cumulative_exp(level: i32, level_exp: i64) -> i64 {
     let clamped = level.clamp(1, max_level());
-    (1..clamped)
-        .filter_map(exp_to_next)
-        .fold(0_i64, i64::saturating_add)
-        .saturating_add(level_exp.max(0))
+    xp_thresholds()[(clamped - 1) as usize].saturating_add(level_exp.max(0))
 }
 
 /// Highest level in `progression/levels.tsv`.

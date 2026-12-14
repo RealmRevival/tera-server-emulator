@@ -15,7 +15,12 @@ fn tables_parse_and_cover_every_class_and_level() {
             );
         }
     }
-    assert!(exp_to_next(1).is_some_and(|exp| exp > 0));
+    assert_eq!(exp_to_next(1), Some(840));
+    assert_eq!(exp_to_next(2), Some(1846));
+    assert_eq!(cumulative_exp(3, 0), 2686);
+    assert_eq!(cumulative_exp(5, 0), 8300);
+    assert_eq!(cumulative_exp(7, 0), 18600);
+    assert_eq!(exp_to_next(max_level()), None);
     let l1 = exp_to_next(1).unwrap();
     let l2 = exp_to_next(2).unwrap();
     assert_eq!(cumulative_exp(1, 120), 120);

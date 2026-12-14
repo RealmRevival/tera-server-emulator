@@ -122,18 +122,18 @@ mod tests {
                 state.level,
                 tera_assets::cumulative_exp(state.level, state.exp)
             ),
-            (4, 11662)
+            (5, 11662)
         );
-        assert_eq!(tera_assets::cumulative_exp(5, 0) - 11662, 4964);
+        assert_eq!(tera_assets::cumulative_exp(6, 0) - 11662, 338);
         state = calculate_progression(state, 7892, 0, 0);
         assert_eq!(
             (
                 state.level,
                 tera_assets::cumulative_exp(state.level, state.exp)
             ),
-            (5, 19554)
+            (7, 19554)
         );
-        assert_eq!(tera_assets::cumulative_exp(7, 0) - 19554, 27672);
+        assert_eq!(state.exp, 19554 - tera_assets::cumulative_exp(7, 0));
     }
 
     #[test]
