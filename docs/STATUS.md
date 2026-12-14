@@ -1,5 +1,7 @@
 # Research & Implementation Status
 
+Pinned emu-reporting for playtest pagination and datasheet coverage. Summary output matched all existing register pages on isolated copies. Game data and labels remain local.
+
 RealmRevival now hosts the project and shared libraries. Keep the old GitHub namespace unused so installed launchers can follow redirects.
 
 ## Source organization and table checks

@@ -1266,6 +1266,11 @@ dependencies = [
 ]
 
 [[package]]
+name = "emu-reporting"
+version = "0.1.0"
+source = "git+https://github.com/RealmRevival/emu-reporting.git?rev=754344af4abf4d898f16961b6e2a984675f80149#754344af4abf4d898f16961b6e2a984675f80149"
+
+[[package]]
 name = "emu-runtime"
 version = "0.1.0"
 source = "git+https://github.com/RealmRevival/emu-runtime.git?rev=19944d6760fcd320c8b451bf57e322462b5ec409#19944d6760fcd320c8b451bf57e322462b5ec409"
@@ -4840,6 +4845,7 @@ name = "tera-datacenter"
 version = "0.2.0-alpha"
 dependencies = [
  "aes",
+ "emu-reporting",
  "flate2",
  "quick-xml",
  "rayon",

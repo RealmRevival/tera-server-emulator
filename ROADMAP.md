@@ -1,5 +1,7 @@
 # Roadmap
 
+- [x] Pinned emu-reporting for playtest pagination and datasheet coverage. Summary output matched all existing register pages on isolated copies. Game data and labels remain local.
+
 - [x] RealmRevival now hosts the project and shared libraries. Keep the old GitHub namespace unused so installed launchers can follow redirects.
 
 Open work for **tera-server-emulator** targeting **TERA Online PC (Gameforge EU `115.02` x64)**. Finished milestones are removed; [Status](docs/STATUS.md), the [session handoff](docs/SESSION_HANDOFF.md) and git history record them. The project is playable once a character can be controlled on the map with persistent state in the unmodified client.
