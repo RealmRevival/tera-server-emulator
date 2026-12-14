@@ -7,4 +7,4 @@ rust-version.workspace = true
 publish = false
 
 [dependencies]
-emu-assets = { git = "https://github.com/saitatter/emu-assets.git", rev = "9cb999064e3206562d3f23680e7b06cac1eb4dff" }
+emu-assets = { git = "https://github.com/RealmRevival/emu-assets.git", rev = "9cb999064e3206562d3f23680e7b06cac1eb4dff" }

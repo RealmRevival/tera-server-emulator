@@ -10,7 +10,7 @@ param(
     [Parameter(Mandatory = $true)][string]$Version,
     [string]$PackageDir = 'target/package',
     [string]$Output = 'target/package/notes.md',
-    [string]$Repository = 'saitatter/tera-server-emulator',
+    [string]$Repository = 'RealmRevival/tera-server-emulator',
     [string]$Head = 'HEAD'
 )
 $ErrorActionPreference = 'Stop'

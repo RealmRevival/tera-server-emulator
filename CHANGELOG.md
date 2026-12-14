@@ -53,5 +53,5 @@ First packaged alpha for the Gameforge EU `115.02` x64 client. It needs your own
 - Adventure coins do not regenerate; nothing spends them yet.
 - The launcher's News tab shows the Git history only in a source checkout.
 
-[0.2.0-alpha]: https://github.com/saitatter/tera-server-emulator/releases/tag/v0.2.0-alpha
-[0.1.0-alpha.1]: https://github.com/saitatter/tera-server-emulator/releases/tag/v0.1.0-alpha.1
+[0.2.0-alpha]: https://github.com/RealmRevival/tera-server-emulator/releases/tag/v0.2.0-alpha
+[0.1.0-alpha.1]: https://github.com/RealmRevival/tera-server-emulator/releases/tag/v0.1.0-alpha.1

@@ -1,5 +1,7 @@
 # Research & Implementation Status
 
+RealmRevival now hosts the project and shared libraries. Keep the old GitHub namespace unused so installed launchers can follow redirects.
+
 ## Source organization and table checks
 - An encrypted loopback client recovers the saved village zone and coordinates after shutdown during travel.
 - Release checks run independently before packaging. Manual builds default to artifacts and version tag pushes still publish.

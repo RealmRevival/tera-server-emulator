@@ -26,7 +26,7 @@ The Cargo workspace under `crates/` has separate crates for transport crypto, ge
 
 ### Shared launcher kit
 
-`tera-launcher` is built on the [`emu-launcher`](https://github.com/saitatter/emu-launcher) crates (`emu-launcher-core` and `emu-launcher-ui` from crates.io). The kit contains no TERA code and is shared with the DarkBlood launcher.
+`tera-launcher` is built on the [`emu-launcher`](https://github.com/RealmRevival/emu-launcher) crates (`emu-launcher-core` and `emu-launcher-ui` from crates.io). The kit contains no TERA code and is shared with the DarkBlood launcher.
 
 - `emu-launcher-core` has no GUI. It provides the JSON configuration store, Conventional Commit changelog parsing, TCP latency probes, the managed server process, option specs, the GM command catalog with `;` macros and pins, self-update from GitHub Releases, and the `Brand` and `ClientLauncher` contracts.
 - `emu-launcher-ui` provides the `Theme` color tokens, styled components, `TextInput`, the window shell, `OptionsPanel` and `GmConsole`.
@@ -197,7 +197,7 @@ The Rust scheduling and ownership baseline, GF evidence boundaries and candidate
 - The NPC simulation indexes catalog spawn points when a zone first loads. One 200 ms loop updates active NPCs and respawn deadlines. A shared visibility lock orders entity updates with initial zone publication and per-player spawn/despawn changes. Player damage is applied through the target session's serialized execution.
 - Quest definitions come from the local DataCenter cache. Kill and NPC-contact events match the active task and its NPC targets. SQLite stores counts by character, quest, task, and objective index, and advances a task in the same transaction as its final credit.
 - Active quest state controls collection visibility, work objects, and checks for the tutorial village territory. The quest transaction applies the supported ingredient consumption and item grants with the final objective credit. Inventory moves and sort operations refresh the bag from persisted slots.
-- DarkBlood's composition and World ownership notes and MHServerEmu's game-loop organization informed the state ownership review. [DarkBlood architecture](https://github.com/saitatter/darkblood-server-emulator/blob/61476456632f50c6f15c16210945c256d086cc13/docs/ARCHITECTURE.md) · [MHServerEmu game loop](https://github.com/Crypto137/MHServerEmu/blob/1a309e526a74b2066ea6705e7ca4e17c4ba32489/src/MHServerEmu.Games/Game.cs#L207)
+- DarkBlood's composition and World ownership notes and MHServerEmu's game-loop organization informed the state ownership review. [DarkBlood architecture](https://github.com/RealmRevival/darkblood-server-emulator/blob/61476456632f50c6f15c16210945c256d086cc13/docs/ARCHITECTURE.md) · [MHServerEmu game loop](https://github.com/Crypto137/MHServerEmu/blob/1a309e526a74b2066ea6705e7ca4e17c4ba32489/src/MHServerEmu.Games/Game.cs#L207)
 
 ### Personal storage
 

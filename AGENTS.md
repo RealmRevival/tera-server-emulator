@@ -45,7 +45,7 @@ Use ServerConfig and spawn_server for in-process tests with isolated stores and 
 
 - Workspace: `Cargo.toml` (Rust 2024 edition, `cargo clippy -D warnings` policy).
 - Crates: `crates/assets`, `crates/codegen`, `crates/crypto`, `crates/database`, `crates/datacenter`, `crates/launcher`, `crates/portal`, `crates/protocol`, `crates/server`.
-- Launcher kit: `crates/launcher` depends on the shared [`emu-launcher`](https://github.com/saitatter/emu-launcher) crates from crates.io (`emu-launcher-core`, `emu-launcher-ui`). Change game-independent launcher code there, release it (a `v*` tag publishes to crates.io), then bump the version here. For simultaneous local work, use the untracked `.cargo/config.toml` `[patch.crates-io]` override described in that repository's README.
+- Launcher kit: `crates/launcher` depends on the shared [`emu-launcher`](https://github.com/RealmRevival/emu-launcher) crates from crates.io (`emu-launcher-core`, `emu-launcher-ui`). Change game-independent launcher code there, release it (a `v*` tag publishes to crates.io), then bump the version here. For simultaneous local work, use the untracked `.cargo/config.toml` `[patch.crates-io]` override described in that repository's README.
 - **No hardcoded integer opcodes in server handlers**: always register opcodes by canonical name in `crates/server/src/handlers.rs` (`C_CHECK_VERSION`, `C_LOGIN_ARBITER`, etc.) and use the schema-generated packet types.
 - **No legacy or data-migration code before the first release**: change persistence schemas freely and reset local `data/` instead of writing migration shims.
 - **Headless tests first**: run `cargo test --workspace --locked` to verify crypto, serialization, opcode maps, and protocol flows before requesting a live client test.

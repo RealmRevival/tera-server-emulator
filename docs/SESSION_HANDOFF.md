@@ -1,5 +1,7 @@
 # Session Handoff
 
+RealmRevival now hosts the project and shared libraries. Keep the old GitHub namespace unused so installed launchers can follow redirects.
+
 Maintenance. The encrypted reconnect test interrupts village travel before topology acknowledgement and verifies the destination after restart.
 
 For v0.2.0-alpha, check upgrades with the default catalog and a custom format 32 catalog. The release notes read the required format from the catalog source.

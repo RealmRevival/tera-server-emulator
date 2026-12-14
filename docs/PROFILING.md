@@ -1,6 +1,6 @@
 # Profiling
 
-[emu-telemetry](https://github.com/saitatter/emu-telemetry) times named scopes in any crate. Disabled scopes cost one relaxed atomic load, so instrumentation stays in the code.
+[emu-telemetry](https://github.com/RealmRevival/emu-telemetry) times named scopes in any crate. Disabled scopes cost one relaxed atomic load, so instrumentation stays in the code.
 
 ## Adding a scope
 

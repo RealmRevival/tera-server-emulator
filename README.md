@@ -2,8 +2,8 @@
 
 [Datasheet coverage](docs/DATASHEETS.md) compares all 651 source inventories with extracted nodes and measures ten runtime projections.
 
-[![CI](https://github.com/saitatter/tera-server-emulator/actions/workflows/ci.yml/badge.svg)](https://github.com/saitatter/tera-server-emulator/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/github/v/release/saitatter/tera-server-emulator?include_prereleases&label=release)](https://github.com/saitatter/tera-server-emulator/releases)
+[![CI](https://github.com/RealmRevival/tera-server-emulator/actions/workflows/ci.yml/badge.svg)](https://github.com/RealmRevival/tera-server-emulator/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/RealmRevival/tera-server-emulator?include_prereleases&label=release)](https://github.com/RealmRevival/tera-server-emulator/releases)
 [![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue)](LICENSE)
 
 An open-source server emulator and launcher, written in Rust, that lets the unmodified final **TERA Online** PC client (**Gameforge EU `115.02` x64**) play offline or over a LAN.
@@ -13,7 +13,7 @@ An open-source server emulator and launcher, written in Rust, that lets the unmo
 ## Install
 
 1. You need your own **TERA GF `115.02` (x64)** client ([supported build](#supported-client)); no game files are included.
-2. Download the latest [release](https://github.com/saitatter/tera-server-emulator/releases): the installer (`...-setup.exe`, per user, no administrator rights) or the portable zip.
+2. Download the latest [release](https://github.com/RealmRevival/tera-server-emulator/releases): the installer (`...-setup.exe`, per user, no administrator rights) or the portable zip.
 3. Start **TERA Emulator**, click the client badge and select `Client\Binaries\TERA.exe`.
 4. Start the local server. The first start builds the server's game data from your client's DataCenter (about 20 seconds).
 5. Press **PLAY TERA**.
@@ -207,7 +207,7 @@ The launcher can also start the server itself and builds the game data when it i
 | `crates/database` | SQLite persistence |
 | `crates/datacenter` | DataCenter reader, extraction and runtime catalog (`tera-datacenter`) |
 | `crates/assets` | Curated gameplay tables from `assets/game` (class stats, combat constants, experience) |
-| `crates/launcher` | GPUI launcher, built on the shared [`emu-launcher`](https://github.com/saitatter/emu-launcher) kit |
+| `crates/launcher` | GPUI launcher, built on the shared [`emu-launcher`](https://github.com/RealmRevival/emu-launcher) kit |
 | `crates/portal` | Optional HTTP endpoint with `/serverlist.xml` and `/health` |
 | `crates/codegen` | Progress and table generation |
 

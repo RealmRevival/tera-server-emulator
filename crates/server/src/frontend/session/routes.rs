@@ -219,7 +219,7 @@ async fn world_visit(
         if !session.greeted {
             session.greeted = true;
             replies.push(social::system_chat_frame(
-                "TERA Server Emulator by saitatter - github.com/saitatter/tera-server-emulator",
+                "TERA Server Emulator by saitatter - github.com/RealmRevival/tera-server-emulator",
             )?);
         }
         v.gathering =

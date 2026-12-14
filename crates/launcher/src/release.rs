@@ -24,7 +24,7 @@ const CATALOG: &str = "data/game_data";
 
 pub fn update_source() -> UpdateSource {
     UpdateSource {
-        repository: "saitatter/tera-server-emulator".into(),
+        repository: "RealmRevival/tera-server-emulator".into(),
         package: "tera-emulator".into(),
         prereleases: true,
     }
