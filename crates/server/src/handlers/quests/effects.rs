@@ -1,19 +1,30 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 use crate::{inventory, persistence::Database, world::Visit};
 use std::{io, sync::Arc};
-use tera_database::QuestItemChange;
 use tera_database::{CharacterProgression, QuestEffects, QuestTransition, Store};
+use tera_database::{QuestItemChange, QuestItemMode};
 use tera_datacenter::{JournalTask, QuestReward, RuntimeCatalog};
 
 pub(crate) fn task_item_changes(task: &JournalTask) -> Vec<QuestItemChange> {
+    // A delivery requires its items. Other tasks only clean up what the player still holds on
+    // completion, like the historical quest trash bag (#46: a read letter is already gone when
+    // the next visit lists it again).
+    let discard = if task.kind() == tera_datacenter::TaskKind::DeliverItem {
+        QuestItemMode::Exact
+    } else {
+        QuestItemMode::DiscardOwned
+    };
     let mut changes = Vec::new();
-    for (items, sign) in [(&task.consumed_items, -1), (&task.granted_items, 1)] {
+    for (items, sign, mode) in [
+        (&task.consumed_items, -1, discard),
+        (&task.granted_items, 1, QuestItemMode::Exact),
+    ] {
         for item in items {
             if item.item_id != 0 && item.amount > 0 {
                 changes.push(QuestItemChange {
                     item: item.item_id,
                     amount: sign * item.amount,
-                    restore_missing: false,
+                    mode,
                 });
             }
         }
@@ -33,7 +44,7 @@ pub(crate) fn reward_item_changes(reward: &QuestReward, class: i32) -> Vec<Quest
             Some(QuestItemChange {
                 item: item.item_id,
                 amount: i32::try_from(item.amount).ok()?,
-                restore_missing: false,
+                mode: QuestItemMode::Exact,
             })
         })
         .collect()
@@ -101,7 +112,7 @@ impl StepAwards {
             effects
                 .items
                 .iter()
-                .filter(|item| item.amount > 0 && !item.restore_missing)
+                .filter(|item| item.amount > 0 && item.mode == QuestItemMode::Exact)
                 .map(|item| (item.item, item.amount)),
         );
         if let (Some(state), Some(reward)) = (effects.progression, reward) {
@@ -214,9 +225,12 @@ mod tests {
         assert_eq!(
             changes
                 .iter()
-                .map(|x| (x.item, x.amount, x.restore_missing))
+                .map(|x| (x.item, x.amount, x.mode))
                 .collect::<Vec<_>>(),
-            [(1, -2, false), (2, 3, false)]
+            [
+                (1, -2, QuestItemMode::DiscardOwned),
+                (2, 3, QuestItemMode::Exact)
+            ]
         );
     }
 }

@@ -15,7 +15,7 @@ use rusqlite::{OptionalExtension, Result, Row, Transaction, TransactionBehavior,
 
 use crate::{
     Container, Store,
-    inventory::changes::{WriteScope, apply_delta, restore_missing},
+    inventory::changes::{WriteScope, apply_delta, discard_owned, restore_missing},
     journal::SavedQuest,
 };
 
@@ -36,7 +36,19 @@ pub struct QuestRecovery {
 pub struct QuestItemChange {
     pub item: u32,
     pub amount: i32,
-    pub restore_missing: bool,
+    pub mode: QuestItemMode,
+}
+
+/// How a quest item change applies to the inventory.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum QuestItemMode {
+    /// Adds or removes exactly `amount`; a missing item fails the transition.
+    Exact,
+    /// Fills the deficit up to `amount`, counting stored and equipped copies.
+    RestoreMissing,
+    /// Removes up to `amount` from the bag. Like the historical quest trash bag, an item the
+    /// player no longer holds is skipped instead of failing the task.
+    DiscardOwned,
 }
 
 #[derive(Clone, Copy)]

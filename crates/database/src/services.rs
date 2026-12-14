@@ -477,7 +477,7 @@ mod tests {
         let change = |item, amount| QuestItemChange {
             item,
             amount,
-            restore_missing: false,
+            mode: crate::QuestItemMode::Exact,
         };
         let next = |items| QuestTransition {
             next_step: 2,

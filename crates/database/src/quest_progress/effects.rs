@@ -8,10 +8,14 @@ pub(super) fn apply_quest_items(
     changes: &[QuestItemChange],
 ) -> Result<bool> {
     for change in changes {
-        let applied = if change.restore_missing {
-            restore_missing(tx, owner, change.item, change.amount)?
-        } else {
-            apply_delta(tx, owner, change.item, change.amount)?
+        let applied = match change.mode {
+            QuestItemMode::Exact => apply_delta(tx, owner, change.item, change.amount)?,
+            QuestItemMode::RestoreMissing => {
+                restore_missing(tx, owner, change.item, change.amount)?
+            }
+            QuestItemMode::DiscardOwned => {
+                discard_owned(tx, owner, change.item, change.amount.unsigned_abs())?
+            }
         };
         if !applied {
             return Ok(false);

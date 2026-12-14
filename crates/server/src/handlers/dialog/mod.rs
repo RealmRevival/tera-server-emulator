@@ -5,8 +5,8 @@ mod quest_dialog;
 use quest_dialog::{dialog_reward, ends_here, open_offer, open_story, turn_in};
 mod menu;
 use menu::{
-    COMPLETE_BUTTON, MENU_DIALOG, OPTION_BUTTON, QuestButton, build_choices, button, can_offer,
-    quest_button, safe_title,
+    COMPLETE_BUTTON, ITEM_DIALOG, MENU_DIALOG, OPTION_BUTTON, QuestButton, build_choices, button,
+    can_offer, quest_button, safe_title,
 };
 mod services;
 use services::{push_source_entries, source_dialog_text_id};
@@ -354,11 +354,13 @@ impl Dialogs {
         let mut frames = self.close(user)?;
         self.next_id = self.next_id.wrapping_add(1).max(1);
         self.document = Some(self.next_id);
-        // VillagerDialog supplies the localized page and its CLOSEPAGEBUTTON.
+        // Like the historical item dialog, the page has no speaker (`GameId` 0) and uses the
+        // item dialog type, so the client shows the document panel with the item's name, its
+        // book icon and the page's CLOSEPAGEBUTTON from VillagerDialog (#29).
         frames.push(
             S_DIALOG {
-                GameId: user,
-                Type: MENU_DIALOG,
+                GameId: 0,
+                Type: ITEM_DIALOG,
                 Key1: item,
                 Key2: 0,
                 TextId: text,

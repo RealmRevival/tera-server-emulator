@@ -75,7 +75,7 @@ async fn accept_quest(
         .map(|item| tera_database::QuestItemChange {
             item: item.item_id,
             amount: item.amount,
-            restore_missing: true,
+            mode: tera_database::QuestItemMode::RestoreMissing,
         })
         .collect::<Vec<_>>();
     let owner = visit.character().Id;

@@ -109,6 +109,8 @@ pub(super) fn safe_title(title: &str, quest_id: i32) -> String {
 /// entries) only for type 1; every other type opens the conversation window, which drops
 /// quest-icon buttons and leaves only Cancel.
 pub(super) const MENU_DIALOG: u32 = 1;
+/// `S_DIALOG` type of a page opened from an item (a document) rather than an NPC.
+pub(super) const ITEM_DIALOG: u32 = 4;
 /// Button type of a branch option or service entry.
 pub(super) const OPTION_BUTTON: u32 = 1;
 /// Button type of the historical task completion button (`완료버튼Text`); the GF client draws

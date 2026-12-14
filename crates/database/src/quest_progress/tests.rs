@@ -16,7 +16,7 @@ fn item(id: u32, amount: i32) -> QuestItemChange {
     QuestItemChange {
         item: id,
         amount,
-        restore_missing: false,
+        mode: QuestItemMode::Exact,
     }
 }
 
@@ -239,4 +239,38 @@ fn terminal_delivery_requires_every_item_and_the_current_step() {
     );
     assert!(db.quest_journal(1).unwrap()[0].completed);
     assert_eq!(db.quest_completion_times(1).unwrap().len(), 1);
+}
+
+#[test]
+fn completion_cleanup_discards_only_what_the_bag_still_holds() {
+    let mut db = Store::open(Path::new(":memory:")).unwrap();
+    db.create(
+        "first",
+        &C_CREATE_USER {
+            Name: "Alice".into(),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    db.accept_quest(1, start(100, 3, 1)).unwrap();
+    db.exchange(1, &[(40, 1)], 0).unwrap().unwrap();
+    let discard = |item, amount| QuestItemChange {
+        item,
+        amount,
+        mode: QuestItemMode::DiscardOwned,
+    };
+    // The letter (item 50) is already gone and item 40 holds one copy of the two listed: the
+    // visit still advances, removing what is there (#46).
+    let transition = QuestTransition {
+        next_step: 4,
+        next_target_count: 1,
+        complete: false,
+        effects: QuestEffects {
+            items: vec![discard(50, -1), discard(40, -2)],
+            ..Default::default()
+        },
+    };
+    db.advance_quest(1, 100, 3, &transition).unwrap().unwrap();
+    assert_eq!(db.quest_journal(1).unwrap()[0].step, 4);
+    assert!(db.items(1, Container::Inventory).unwrap().is_empty());
 }

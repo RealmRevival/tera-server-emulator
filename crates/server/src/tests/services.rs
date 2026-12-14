@@ -54,7 +54,13 @@ async fn travel_clears_old_interactions_before_topology_acknowledgement() {
     visit.companion_tick = Some(tokio::time::Instant::now());
     let owner = visit.game_id();
     let first = visit.dialogs.read_document(owner, 1, 2).unwrap();
-    let id = S_DIALOG::decode(&first[0]).unwrap().Id;
+    let page = S_DIALOG::decode(&first[0]).unwrap();
+    // A document page has no speaker and the item dialog type (#29).
+    assert_eq!(
+        (page.GameId, page.Type, page.Key1, page.TextId),
+        (0, 4, 1, 2)
+    );
+    let id = page.Id;
     visit.teleport_to(5, [16260.0, 1253.0, -4410.0], 0).unwrap();
     assert!(visit.gathering.deadline().is_none());
     assert!(visit.enchant_contract.is_none());

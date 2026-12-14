@@ -92,7 +92,7 @@ pub async fn tick(
                         .map(|i| QuestItemChange {
                             item: i.item_id,
                             amount: i.amount,
-                            restore_missing: false,
+                            mode: tera_database::QuestItemMode::Exact,
                         })
                         .collect();
                     let travel = dest.map(|d| QuestTravel {
