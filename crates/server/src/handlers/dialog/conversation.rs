@@ -128,7 +128,7 @@ pub async fn dispatch(
             entry.Index = entry.Id;
             buttons.push(entry);
         }
-        push_source_entries(&catalog, source, &mut choices, &mut buttons);
+        push_source_entries(&catalog, contact, source, &mut choices, &mut buttons);
         let reward_quest = choices.iter().find_map(|choice| match choice {
             Choice::TurnIn(id) => catalog
                 .quest(*id)
@@ -225,6 +225,25 @@ pub async fn dispatch(
                     if let Some(storefront) = catalog.storefronts().get(index) {
                         frames.extend(merchant::open(storefront, visit)?);
                     }
+                }
+                Choice::WorldShop => {
+                    let (shop_zone, shop_xyz) = match dialog.source {
+                        ActorSource::WorldNpc { zone, xyz } => (zone, xyz),
+                        _ => (zone, xyz),
+                    };
+                    let name = catalog
+                        .combat
+                        .npc(dialog.npc)
+                        .map(|npc| npc.name.clone())
+                        .filter(|name| !name.trim().is_empty())
+                        .unwrap_or_else(|| "Merchant".to_owned());
+                    let storefront = tera_datacenter::Storefront::for_world_merchant(
+                        name,
+                        shop_zone,
+                        shop_xyz,
+                        catalog.shop_items(),
+                    );
+                    frames.extend(merchant::open(&storefront, visit)?);
                 }
                 Choice::Banker => {
                     frames.extend(

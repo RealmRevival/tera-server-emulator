@@ -36,6 +36,9 @@ pub use abnormalities::{
 };
 pub use passivities::ConditionalPassive;
 pub(crate) use passivities::{Crest, Passivity};
+pub use services::{
+    VILLAGER_SERVICE_BANKER, VILLAGER_SERVICE_MERCHANT, VILLAGER_SERVICE_SKILL_TRAINER,
+};
 mod world_content;
 
 #[derive(Deserialize, Default)]
@@ -79,6 +82,7 @@ pub struct RuntimeCatalog {
     gathering_nodes: HashMap<i32, Vec<GatheringNode>>,
     quest_actors: Vec<QuestActor>,
     document_texts: HashMap<u32, u32>,
+    villager_services: HashMap<QuestNpc, u16>,
     quests_by_npc: HashMap<QuestNpc, Vec<i32>>,
     shop_items: Vec<ShopCatalogItem>,
     abnormalities: HashMap<u32, AbnormalityEntry>,

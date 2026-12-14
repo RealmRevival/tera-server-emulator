@@ -86,4 +86,32 @@ impl Storefront {
     pub fn dialogue_text_id(&self) -> u32 {
         self.dialogue_text_id
     }
+
+    /// Builds a runtime storefront for a world merchant NPC backed by `shop_items.json`.
+    pub fn for_world_merchant(
+        name: String,
+        zone_id: i32,
+        position: [f32; 3],
+        items: &[crate::ShopCatalogItem],
+    ) -> Self {
+        let mut seen = HashSet::new();
+        let offers = items
+            .iter()
+            .filter(|item| item.template_id != 0 && item.price > 0 && seen.insert(item.template_id))
+            .map(|item| Offer {
+                item_id: item.template_id,
+                buy_price: item.price,
+                sell_price: (item.price / 4).max(1),
+            })
+            .collect();
+        Self {
+            name,
+            zone_id,
+            position,
+            radius: 350.0,
+            offers,
+            npc: None,
+            dialogue_text_id: 1,
+        }
+    }
 }

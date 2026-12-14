@@ -77,7 +77,13 @@ pub(super) async fn turn_in(
     );
     let snapshot = quests::load_journal(db, visit.character().Id).await?;
     let (mut choices, mut buttons) = build_choices(&catalog, dialog.npc, &snapshot);
-    push_source_entries(&catalog, dialog.source, &mut choices, &mut buttons);
+    push_source_entries(
+        &catalog,
+        dialog.npc,
+        dialog.source,
+        &mut choices,
+        &mut buttons,
+    );
     if buttons.is_empty() {
         return Ok(false);
     }

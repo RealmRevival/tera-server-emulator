@@ -81,6 +81,7 @@ struct DialogActor {
 #[derive(Clone, Copy)]
 enum Choice {
     Shop(usize),
+    WorldShop,
     Banker,
     SkillTrainer,
     ViewOffer(i32),

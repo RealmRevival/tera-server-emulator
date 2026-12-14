@@ -98,9 +98,31 @@ impl RuntimeCatalog {
                 })
                 .map(|d| (d.template_id, d.text_id))
                 .collect();
+        #[derive(Deserialize)]
+        #[serde(rename_all = "PascalCase")]
+        struct ServiceRow {
+            hunting_zone_id: u16,
+            template_id: u32,
+            services: u16,
+        }
+        let villager_services =
+            read_json::<Vec<ServiceRow>>(&directory.join("villager_services.json"))?
+                .into_iter()
+                .filter(|row| row.services != 0 && row.hunting_zone_id > 0 && row.template_id > 0)
+                .map(|row| {
+                    (
+                        QuestNpc {
+                            hunting_zone_id: row.hunting_zone_id,
+                            template_id: row.template_id,
+                        },
+                        row.services,
+                    )
+                })
+                .collect();
         Ok(Self {
             workshop: Default::default(),
             document_texts,
+            villager_services,
             items,
             combat: CombatCatalog::from_cache(directory)?,
             quests,
