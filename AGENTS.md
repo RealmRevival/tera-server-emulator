@@ -71,9 +71,11 @@ Update status/protocol/roadmap when milestones are actually verified. Gameplay r
 
 ## Shared Rust libraries
 
-Keep listener lifecycle in emu-runtime, loopback test utilities in emu-testkit,
-TSV parsing in emu-assets and optional profiling in emu-telemetry.
-Change generic code upstream first, pin the reviewed Git revision in Cargo.toml
+Shared server crates live in [`RealmRevival/emu-kit`](https://github.com/RealmRevival/emu-kit):
+`emu-runtime` (listener lifecycle and managed shutdown), `emu-testkit` (loopback test utilities),
+`emu-assets` (TSV parsing), `emu-telemetry` (optional profiling), `emu-reporting` (playtest and
+coverage reports), and `emu-gm-bridge` (HTTP JSON GM bridge wire contract).
+Change generic code upstream in `emu-kit` first, pin the reviewed Git revision in Cargo.toml
 and commit Cargo.lock. Keep game protocols, schemas and gameplay here.
 
 ## Verification and release

@@ -1238,7 +1238,15 @@ dependencies = [
 [[package]]
 name = "emu-assets"
 version = "0.1.0"
-source = "git+https://github.com/RealmRevival/emu-assets.git?rev=9cb999064e3206562d3f23680e7b06cac1eb4dff#9cb999064e3206562d3f23680e7b06cac1eb4dff"
+source = "git+https://github.com/RealmRevival/emu-kit.git?rev=2d7b8fd4fc9c78b656bbbeee96ee73daeacb6504#2d7b8fd4fc9c78b656bbbeee96ee73daeacb6504"
+
+[[package]]
+name = "emu-gm-bridge"
+version = "0.1.0"
+source = "git+https://github.com/RealmRevival/emu-kit.git?rev=2d7b8fd4fc9c78b656bbbeee96ee73daeacb6504#2d7b8fd4fc9c78b656bbbeee96ee73daeacb6504"
+dependencies = [
+ "serde",
+]
 
 [[package]]
 name = "emu-launcher-core"
@@ -1268,12 +1276,12 @@ dependencies = [
 [[package]]
 name = "emu-reporting"
 version = "0.1.0"
-source = "git+https://github.com/RealmRevival/emu-reporting.git?rev=754344af4abf4d898f16961b6e2a984675f80149#754344af4abf4d898f16961b6e2a984675f80149"
+source = "git+https://github.com/RealmRevival/emu-kit.git?rev=2d7b8fd4fc9c78b656bbbeee96ee73daeacb6504#2d7b8fd4fc9c78b656bbbeee96ee73daeacb6504"
 
 [[package]]
 name = "emu-runtime"
 version = "0.1.0"
-source = "git+https://github.com/RealmRevival/emu-runtime.git?rev=19944d6760fcd320c8b451bf57e322462b5ec409#19944d6760fcd320c8b451bf57e322462b5ec409"
+source = "git+https://github.com/RealmRevival/emu-kit.git?rev=2d7b8fd4fc9c78b656bbbeee96ee73daeacb6504#2d7b8fd4fc9c78b656bbbeee96ee73daeacb6504"
 dependencies = [
  "tokio",
 ]
@@ -1281,12 +1289,12 @@ dependencies = [
 [[package]]
 name = "emu-telemetry"
 version = "0.1.0"
-source = "git+https://github.com/RealmRevival/emu-telemetry.git?rev=47731bacf3ea80f828c4e114f43da4e26b4bc8da#47731bacf3ea80f828c4e114f43da4e26b4bc8da"
+source = "git+https://github.com/RealmRevival/emu-kit.git?rev=2d7b8fd4fc9c78b656bbbeee96ee73daeacb6504#2d7b8fd4fc9c78b656bbbeee96ee73daeacb6504"
 
 [[package]]
 name = "emu-testkit"
 version = "0.1.0"
-source = "git+https://github.com/RealmRevival/emu-testkit.git?rev=eefe58dbb23372d80474e74df801198ab24c6c24#eefe58dbb23372d80474e74df801198ab24c6c24"
+source = "git+https://github.com/RealmRevival/emu-kit.git?rev=2d7b8fd4fc9c78b656bbbeee96ee73daeacb6504#2d7b8fd4fc9c78b656bbbeee96ee73daeacb6504"
 dependencies = [
  "tokio",
 ]
@@ -4891,6 +4899,7 @@ name = "tera-server"
 version = "0.2.0-alpha"
 dependencies = [
  "axum",
+ "emu-gm-bridge",
  "emu-runtime",
  "emu-telemetry",
  "emu-testkit",

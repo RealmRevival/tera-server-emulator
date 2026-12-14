@@ -2,31 +2,24 @@
 //! Launcher GM bridge. Commands run inside the target player's session (see `crate::gm`), so
 //! they update the live client; only announcements work without an online target.
 
-use super::{ActionResponse, HttpState};
+use super::HttpState;
 use crate::{
     online::{GmReply, WorkEvent, find_player},
     social::system_chat,
 };
 use axum::{Json, extract::State, http::StatusCode};
-use serde::Deserialize;
+use emu_gm_bridge::{GmCommandReply, GmCommandRequest};
 use std::time::Duration;
 use tokio::sync::oneshot;
-
-#[derive(Deserialize)]
-pub(super) struct GmCommandRequest {
-    #[serde(default)]
-    player: String,
-    command: String,
-}
 
 fn reply(
     status: StatusCode,
     ok: bool,
     message: impl Into<String>,
-) -> (StatusCode, Json<ActionResponse>) {
+) -> (StatusCode, Json<GmCommandReply>) {
     (
         status,
-        Json(ActionResponse {
+        Json(GmCommandReply {
             ok,
             message: message.into(),
         }),
@@ -36,7 +29,7 @@ fn reply(
 pub(super) async fn gm_command(
     State(state): State<HttpState>,
     Json(req): Json<GmCommandRequest>,
-) -> (StatusCode, Json<ActionResponse>) {
+) -> (StatusCode, Json<GmCommandReply>) {
     let text = req.command.trim();
     let Some(word) = text.split_whitespace().next() else {
         return reply(StatusCode::BAD_REQUEST, false, "Empty command.");

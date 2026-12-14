@@ -6,8 +6,9 @@ license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
-emu-telemetry = { git = "https://github.com/RealmRevival/emu-telemetry.git", rev = "47731bacf3ea80f828c4e114f43da4e26b4bc8da" }
-emu-runtime = { git = "https://github.com/RealmRevival/emu-runtime.git", rev = "19944d6760fcd320c8b451bf57e322462b5ec409" }
+emu-telemetry = { git = "https://github.com/RealmRevival/emu-kit.git", rev = "2d7b8fd4fc9c78b656bbbeee96ee73daeacb6504" }
+emu-runtime = { git = "https://github.com/RealmRevival/emu-kit.git", rev = "2d7b8fd4fc9c78b656bbbeee96ee73daeacb6504" }
+emu-gm-bridge = { git = "https://github.com/RealmRevival/emu-kit.git", rev = "2d7b8fd4fc9c78b656bbbeee96ee73daeacb6504" }
 axum = "0.8"
 parking_lot = "0.12"
 tracing = "0.1"
@@ -24,5 +25,5 @@ tera-protocol = {path="../protocol"}
 tokio = {version="1",features=["rt-multi-thread","macros","net","io-util","signal","sync","time"]}
 
 [dev-dependencies]
-emu-testkit = { git = "https://github.com/RealmRevival/emu-testkit.git", rev = "eefe58dbb23372d80474e74df801198ab24c6c24" }
+emu-testkit = { git = "https://github.com/RealmRevival/emu-kit.git", rev = "2d7b8fd4fc9c78b656bbbeee96ee73daeacb6504" }
 rusqlite = "0.37"
