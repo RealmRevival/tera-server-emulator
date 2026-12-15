@@ -415,6 +415,16 @@ pub async fn tick(
                     }
                     .encode()?,
                 );
+                frames.extend(
+                    award_gather_exp(
+                        db.clone(),
+                        catalog.clone(),
+                        visit,
+                        rule.zone_id() as u16,
+                        rule.id,
+                    )
+                    .await?,
+                );
                 frames.push(crate::combat::loot::loot_item_popup(
                     &visit.character().Name,
                     item,
@@ -432,6 +442,7 @@ pub async fn tick(
                 return Ok(frames);
             }
             let template_id = node.template_id;
+            let zone_id = node.position.zone_id as u16;
             node.visible_id = None;
             node.respawn = now + Duration::from_millis(QUEST_RESPAWN_MS);
             frames.push(finish_packet(user, visible_id, 3)?);
@@ -441,6 +452,9 @@ pub async fn tick(
                     Collected: true,
                 }
                 .encode()?,
+            );
+            frames.extend(
+                award_gather_exp(db.clone(), catalog.clone(), visit, zone_id, template_id).await?,
             );
             frames.extend(
                 quests::engine::credit_and_publish(
@@ -453,6 +467,49 @@ pub async fn tick(
                 .await?,
             );
         }
+    }
+    Ok(frames)
+}
+
+async fn award_gather_exp(
+    db: Database,
+    catalog: Arc<RuntimeCatalog>,
+    visit: &mut Visit,
+    zone_id: u16,
+    collection_id: i32,
+) -> io::Result<Vec<Vec<u8>>> {
+    let owner = visit.character().Id;
+    let class = visit.character().Class;
+    let previous_level = visit.character().Level;
+    let gained_exp = tera_assets::collection_exp(1, previous_level);
+    if gained_exp <= 0 {
+        return Ok(Vec::new());
+    }
+    let progression = with_database(db.clone(), move |store| {
+        let Some(current) = store.progression(owner).map_err(io::Error::other)? else {
+            return Ok(None);
+        };
+        let next = crate::progression::calculate_progression(current, gained_exp, 0, class);
+        store
+            .save_progression(owner, next)
+            .map_err(io::Error::other)?;
+        Ok(Some(next))
+    })
+    .await?;
+    let Some(progression) = progression else {
+        return Ok(Vec::new());
+    };
+    crate::progression::record(
+        owner,
+        "gather",
+        zone_id,
+        collection_id.into(),
+        gained_exp,
+        progression,
+    );
+    let mut frames = visit.apply_progression(progression, gained_exp)?;
+    if visit.character().Level > previous_level {
+        frames.extend(quests::journal::skills(db, catalog, visit).await?);
     }
     Ok(frames)
 }

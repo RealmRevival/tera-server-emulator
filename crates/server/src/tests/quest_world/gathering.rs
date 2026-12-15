@@ -61,6 +61,10 @@ async fn counted_gather_requires_two_collections_before_delivery() {
             client.receive::<S_DESPAWN_COLLECTION>().await.GameId,
             node.GameId
         );
+        assert_eq!(
+            client.receive::<S_PLAYER_CHANGE_EXP>().await.GainedTotalExp,
+            196
+        );
         // A collection only counts: the quest's task stays, so it is updated, not resent.
         let update = client.receive::<S_UPDATE_QUEST>().await;
         assert_eq!((update.Id, update.DbId), (4013, 4013));
@@ -239,6 +243,10 @@ async fn quest_collections_keep_remaining_nodes_after_gathering() {
     let harvested = client.receive::<S_DESPAWN_COLLECTION>().await;
     assert_eq!(harvested.GameId, first.GameId);
     assert!(harvested.Collected);
+    assert_eq!(
+        client.receive::<S_PLAYER_CHANGE_EXP>().await.GainedTotalExp,
+        196
+    );
     let finished = client.receive::<S_UPDATE_QUEST>().await;
     assert!(finished.StepCompleted);
     assert_eq!(

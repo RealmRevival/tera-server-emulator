@@ -61,6 +61,26 @@ pub fn max_level() -> i32 {
     })
 }
 
+/// Historical gathering XP (`CollectionCommonData` `ExpTable` + `ExpLimitTable`).
+/// Grade 1 collections (such as Stepstone quest plants) cap at user level 1 (`196` XP);
+/// grade 2+ collections scale with user level up to 70.
+pub fn collection_exp(grade: i32, user_level: i32) -> i64 {
+    const EXP_TABLE: [i64; 70] = [
+        196, 245, 306, 383, 478, 598, 747, 934, 1168, 1460, 1825, 2281, 2851, 3564, 4455, 5569,
+        6962, 8702, 10007, 11008, 11558, 12136, 12743, 13380, 14049, 14752, 15489, 16264, 17077,
+        17931, 18828, 19769, 20757, 21795, 22885, 24029, 25231, 26492, 27817, 29208, 30668, 32202,
+        33812, 35502, 37277, 39141, 41098, 43153, 45311, 47576, 49955, 52453, 55076, 57829, 60721,
+        63757, 66945, 70292, 73806, 77497, 81372, 85440, 89712, 94198, 128580, 135009, 141760,
+        148847, 156290, 164104,
+    ];
+    let max_level = match grade {
+        1 => 1,
+        _ => EXP_TABLE.len() as i32,
+    };
+    let effective = user_level.clamp(1, max_level) as usize;
+    EXP_TABLE[effective - 1]
+}
+
 /// Historical base kill XP. Both level and shape must still match the GF template.
 /// A recorded zero is distinct from an absent reward.
 pub fn monster_exp(zone: u16, template: u32, shape: u32, level: i32) -> Option<i64> {
