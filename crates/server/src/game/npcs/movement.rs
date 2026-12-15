@@ -315,7 +315,6 @@ impl SpawnedNpc {
     }
 
     pub(super) fn chase(&mut self, online: &Online, target_xyz: [f32; 3], attack_range: f32) {
-        // Without terrain data, keep the NPC at its current elevation while chasing.
         let from = self.xyz;
         let horizontal = dist_sq_2d(from, target_xyz).sqrt();
         if horizontal <= 1.0 {
@@ -328,7 +327,7 @@ impl SpawnedNpc {
             [
                 from[0] + (target_xyz[0] - from[0]) * ratio,
                 from[1] + (target_xyz[1] - from[1]) * ratio,
-                from[2],
+                from[2] + (target_xyz[2] - from[2]) * ratio,
             ]
         };
         self.xyz = toward(distance_per_tick(speed).min(remaining));

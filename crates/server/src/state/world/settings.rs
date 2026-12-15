@@ -23,13 +23,18 @@ impl Visit {
             {
                 replies.push(S_LOAD_CLIENT_ACCOUNT_SETTING { Data: data }.encode()?);
             }
-            if let Some(data) = db
+            let user_settings = db
                 .client_settings(SettingsOwner::Character(id))
                 .map_err(io::Error::other)?
-                .filter(|data| !data.is_empty())
-            {
-                replies.push(S_LOAD_CLIENT_USER_SETTING { Data: data }.encode()?);
-            }
+                .unwrap_or_default();
+            // Always send `S_LOAD_CLIENT_USER_SETTING` (even empty on first login): the client
+            // waits for it before marking the shortcut bar ready and auto-placing learned skills.
+            replies.push(
+                S_LOAD_CLIENT_USER_SETTING {
+                    Data: user_settings,
+                }
+                .encode()?,
+            );
             Ok(replies)
         })
         .await

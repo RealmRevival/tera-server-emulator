@@ -180,11 +180,12 @@ pub(crate) async fn on_monster_killed(
     let kill_frames = credit_kill_objectives(db.clone(), catalog.clone(), visit, quest_npc).await?;
     let quest_changed = !kill_frames.is_empty();
     frames.extend(kill_frames);
-    if quest_changed
-        || catalog
-            .encounter_stages(visit.location().0)
-            .next()
-            .is_some()
+    if quest_changed {
+        frames.extend(crate::quests::sync_world(db.clone(), &catalog, &npcs, visit, true).await?);
+    } else if catalog
+        .encounter_stages(visit.location().0)
+        .next()
+        .is_some()
     {
         frames.extend(
             dialog::sync_world_npcs(db.clone(), catalog.clone(), npcs.clone(), visit).await?,

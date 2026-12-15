@@ -377,8 +377,8 @@ struct ChangedSlot {
 }
 
 packet S_INVEN_CHANGEDSLOT {
-    int32 Pocket;
     array<ChangedSlot> Slots;
+    int32 Pocket;
 }
 
 # Field roles follow the historical sender, which builds the `ItemName` link from the same

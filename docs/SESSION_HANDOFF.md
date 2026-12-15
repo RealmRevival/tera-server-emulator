@@ -18,7 +18,7 @@ The opcode registry distinguishes ignored requests, empty responses, partial han
 
 Retest **To Protect the Sorrow Tree** on GF. After one Agitated Ghilliedhu kill, check that red markers disappear from survivors unless another hunt needs them. The final hunt count now precedes journal replacement.
 
-Manual Learn (#44) already matches the historical server: result, list, inventory and crest refresh, with `Forced` 0 because the `npc` learn type maps to 0. No server change. On desktop record the skill, the free slots and where it lands. Verify Shield Barrage I in a free slot and an upgrade in its existing slot.
+Manual Learn (#44) and hotbar auto-equip: the GF client queues `S_SKILL_LEARN_RESULT` until `S_LOAD_CLIENT_USER_SETTING` marks the shortcut controller loaded, so `load_settings` now always sends `S_LOAD_CLIENT_USER_SETTING` (empty on first login). Inventory NEW markers: `S_INVEN_CHANGEDSLOT` now places `Slots` before `Pocket` to match the historical wire layout. NPC chase now interpolates `Z` toward the target's elevation so bosses do not sink into slopes, and `on_monster_killed` calls `quests::sync_world` on quest change so `questProgress` dungeon events (e.g. Varkas falling -> `59904:2`) fire immediately. Verify all four on desktop.
 
 Issue #45: `RuntimeCatalog` now loads `villager_services.json`, and world NPC menus expose `Open Shop` (merchant), `Open Bank` (banker) and `Tactics & Skills` (skill trainer) buttons, fixing Eddar (`599:158`) and Aldrey (`599:159`). Issue #47: `S_PLAYER_STAT_UPDATE` `HpBonus`/`MpBonus` now match the historical server (`stat_after_abnormalities - stat_after_passives`), so permanent gear MP/HP passivities fold into `MaxHp`/`MaxMp` (`1355 / 1355`) and only temporary buffs show as `+bonus`.
 
