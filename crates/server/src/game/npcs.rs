@@ -406,10 +406,21 @@ pub struct VisibleWorldNpc {
     pub packet: S_SPAWN_NPC,
 }
 
+/// A world NPC leaving a player's visibility set.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct DespawnedNpc {
+    pub game_id: u64,
+    pub xyz: [f32; 3],
+    /// `S_DESPAWN_NPC.Type`: `1` out of view, `2` phase/scripted despawn.
+    pub reason: u32,
+    /// Authored `NpcData/Template@despawnScriptId` played on scripted/phase despawn.
+    pub despawn_script_id: u32,
+}
+
 #[derive(Default)]
 pub struct NpcVisibility {
     pub spawned: Vec<VisibleWorldNpc>,
-    pub despawned: Vec<(u64, [f32; 3])>,
+    pub despawned: Vec<DespawnedNpc>,
     pub next_encounter_spawn: Option<tokio::time::Instant>,
 }
 

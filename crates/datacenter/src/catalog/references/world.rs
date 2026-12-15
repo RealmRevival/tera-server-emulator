@@ -45,6 +45,8 @@ pub(super) fn check(
             run_speed,
             hit_cylinders,
             anger_gauge,
+            spawn_script_id,
+            despawn_script_id,
         ]| {
             let zone = number::<u16>("hunting zone", zone)?;
             let template = number::<u32>("NPC template", template)?;
@@ -87,6 +89,8 @@ pub(super) fn check(
             if number::<i64>("anger gauge", anger_gauge)? < 0 {
                 return Err(invalid("invalid NPC anger gauge"));
             }
+            number::<u32>("spawn script", spawn_script_id)?;
+            number::<u32>("despawn script", despawn_script_id)?;
             table.unique(&mut npcs, pair(zone, template))
         },
     )?;

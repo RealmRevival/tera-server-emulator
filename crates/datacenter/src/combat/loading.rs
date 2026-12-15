@@ -110,6 +110,14 @@ pub(crate) fn load_npcs_tsv(path: &Path) -> io::Result<HashMap<QuestNpc, NpcTemp
                     .and_then(|s| s.parse::<i64>().ok())
                     .unwrap_or(0)
                     .max(0),
+                spawn_script_id: parts
+                    .get(22)
+                    .and_then(|s| s.parse::<u32>().ok())
+                    .unwrap_or(0),
+                despawn_script_id: parts
+                    .get(23)
+                    .and_then(|s| s.parse::<u32>().ok())
+                    .unwrap_or(0),
             },
         );
     }

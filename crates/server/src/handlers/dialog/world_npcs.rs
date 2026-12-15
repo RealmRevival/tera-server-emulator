@@ -47,20 +47,20 @@ pub fn sync_world_npcs_with(
     visit.revoke_hidden_npcs();
     let (newly_visible, despawned) = (visibility.spawned, visibility.despawned);
     let mut frames = Vec::with_capacity(newly_visible.len() + despawned.len());
-    for (game_id, [x, y, z]) in despawned {
+    for entry in despawned {
         visit
             .dialogs
             .actors
-            .retain(|actor| actor.game_id != game_id);
-        visit.dialogs.visible_markers.remove(&game_id);
+            .retain(|actor| actor.game_id != entry.game_id);
+        visit.dialogs.visible_markers.remove(&entry.game_id);
         frames.push(
             S_DESPAWN_NPC {
-                GameId: game_id,
-                X: x,
-                Y: y,
-                Z: z,
-                Type: 1,
-                ..Default::default()
+                GameId: entry.game_id,
+                X: entry.xyz[0],
+                Y: entry.xyz[1],
+                Z: entry.xyz[2],
+                Type: entry.reason,
+                DespawnScript: entry.despawn_script_id,
             }
             .encode()?,
         );
@@ -116,6 +116,42 @@ pub fn sync_world_npcs_with(
     }
     if !villagers.is_empty() {
         frames.push(S_WORLD_QUEST_VILLAGER_INFO { Npcs: villagers }.encode()?);
+    }
+    Ok(frames)
+}
+
+pub async fn despawn_hidden_markers(
+    db: Database,
+    npcs: &WorldNpcs,
+    visit: &mut Visit,
+) -> io::Result<Vec<Vec<u8>>> {
+    if visit.visible_npcs.is_empty() {
+        return Ok(Vec::new());
+    }
+    let rows = quests::load_journal(db, visit.character().Id).await?;
+    let known: HashMap<i32, &SavedQuest> = rows.iter().map(|row| (row.id, row)).collect();
+    let despawned =
+        npcs.lock()
+            .despawn_hidden_markers(visit.world_space(), &mut visit.visible_npcs, &known);
+    visit.revoke_hidden_npcs();
+    let mut frames = Vec::with_capacity(despawned.len());
+    for entry in despawned {
+        visit
+            .dialogs
+            .actors
+            .retain(|actor| actor.game_id != entry.game_id);
+        visit.dialogs.visible_markers.remove(&entry.game_id);
+        frames.push(
+            S_DESPAWN_NPC {
+                GameId: entry.game_id,
+                X: entry.xyz[0],
+                Y: entry.xyz[1],
+                Z: entry.xyz[2],
+                Type: entry.reason,
+                DespawnScript: entry.despawn_script_id,
+            }
+            .encode()?,
+        );
     }
     Ok(frames)
 }

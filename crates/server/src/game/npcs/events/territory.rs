@@ -104,8 +104,8 @@ impl NpcRegistry {
                 X: npc.xyz[0],
                 Y: npc.xyz[1],
                 Z: npc.xyz[2],
-                Type: 1,
-                ..Default::default()
+                Type: 2,
+                DespawnScript: npc.template.despawn_script_id,
             })
             .encode()
             {

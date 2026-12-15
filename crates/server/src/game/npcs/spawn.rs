@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 use super::{
-    NEXT_WORLD_NPC_ID, NpcRegistry, NpcVisibility, SpawnedNpc, VisibleWorldNpc, WorldSpace,
-    dist_sq_2d, game_id,
+    DespawnedNpc, NEXT_WORLD_NPC_ID, NpcRegistry, NpcVisibility, SpawnedNpc, VisibleWorldNpc,
+    WorldSpace, dist_sq_2d, game_id,
 };
 use std::{
     collections::{HashMap, HashSet},
@@ -38,6 +38,7 @@ impl SpawnedNpc {
             WalkSpeed: self.walk_speed(),
             RunSpeed: self.run_speed(),
             NpcName: self.template.name.clone(),
+            SpawnScript: self.template.spawn_script_id,
             ..Default::default()
         }
     }
@@ -225,7 +226,12 @@ impl NpcRegistry {
                         npc.active_attack = None;
                         npc.combat_ai.reset();
                     }
-                    result.despawned.push((npc.game_id, npc.xyz));
+                    result.despawned.push(DespawnedNpc {
+                        game_id: npc.game_id,
+                        xyz: npc.xyz,
+                        reason: 2,
+                        despawn_script_id: npc.template.despawn_script_id,
+                    });
                 }
                 continue;
             }
@@ -233,7 +239,12 @@ impl NpcRegistry {
             let (spawn_sq, despawn_sq) = npc.presentation.ranges;
             if d2 > despawn_sq {
                 if already_visible.remove(&npc.game_id) {
-                    result.despawned.push((npc.game_id, npc.xyz));
+                    result.despawned.push(DespawnedNpc {
+                        game_id: npc.game_id,
+                        xyz: npc.xyz,
+                        reason: 1,
+                        despawn_script_id: npc.template.despawn_script_id,
+                    });
                 }
                 continue;
             }
@@ -267,6 +278,35 @@ impl NpcRegistry {
         result
     }
 
+    /// Despawns visible quest-objective marker NPCs (`appear_after_task`) whose phase window
+    /// has ended, leaving story scene actors intact during a departure script (#21, #42).
+    pub fn despawn_hidden_markers(
+        &self,
+        space: WorldSpace,
+        already_visible: &mut HashSet<u64>,
+        known: &HashMap<i32, &SavedQuest>,
+    ) -> Vec<DespawnedNpc> {
+        let mut despawned = Vec::new();
+        for npc in self.npcs.values() {
+            if npc.space != space
+                || !npc.alive
+                || !npc.template.appear_after_task
+                || npc.visible_in_phase(known)
+            {
+                continue;
+            }
+            if already_visible.remove(&npc.game_id) {
+                despawned.push(DespawnedNpc {
+                    game_id: npc.game_id,
+                    xyz: npc.xyz,
+                    reason: 2,
+                    despawn_script_id: npc.template.despawn_script_id,
+                });
+            }
+        }
+        despawned
+    }
+
     fn sync_encounters(
         &mut self,
         space: WorldSpace,
@@ -294,7 +334,12 @@ impl NpcRegistry {
                 return true;
             }
             if visible.remove(&npc.game_id) && npc.alive {
-                result.despawned.push((npc.game_id, npc.xyz));
+                result.despawned.push(DespawnedNpc {
+                    game_id: npc.game_id,
+                    xyz: npc.xyz,
+                    reason: 2,
+                    despawn_script_id: npc.template.despawn_script_id,
+                });
             }
             false
         });

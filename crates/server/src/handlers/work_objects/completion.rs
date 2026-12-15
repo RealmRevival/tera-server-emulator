@@ -144,9 +144,11 @@ pub async fn tick(
             frames.extend(dialog::refresh_markers(db.clone(), catalog.clone(), visit).await?);
             if travelled && let Some(dest) = dest {
                 if template.departure_script_id > 0 {
-                    // Clear the interaction marker before the departure script starts: once the
-                    // script takes over the scene the player no longer sees it go (#42).
-                    frames.extend(sync(db, catalog, visit).await?);
+                    // Clear the interaction marker and phased arrow NPC before the departure
+                    // script starts so the player sees them vanish before loading (#42), while
+                    // keeping story scene actors visible (#21).
+                    frames.extend(sync(db.clone(), catalog, visit).await?);
+                    frames.extend(dialog::despawn_hidden_markers(db, npcs, visit).await?);
                     frames.push(
                         S_START_ACTION_SCRIPT {
                             GameId: visit.game_id(),

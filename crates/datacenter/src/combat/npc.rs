@@ -310,6 +310,10 @@ pub struct NpcTemplate {
     pub hit_cylinders: Vec<HitCylinder>,
     /// GF `Anger@gaugeSize`: accumulated anger that starts anger mode (0 never enrages).
     pub anger_gauge: i64,
+    /// Authored `NpcData/Template@spawnScriptId`: action script played on scripted/phase spawn.
+    pub spawn_script_id: u32,
+    /// Authored `NpcData/Template@despawnScriptId`: action script played on scripted/phase despawn.
+    pub despawn_script_id: u32,
 }
 
 #[derive(Clone, Copy, Deserialize, Serialize)]

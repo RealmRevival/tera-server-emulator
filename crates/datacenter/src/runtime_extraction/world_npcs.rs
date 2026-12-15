@@ -36,6 +36,8 @@ struct Template {
     hit_cylinders: Vec<HitCylinder>,
     /// `Anger@gaugeSize`: anger that starts anger mode; below 1 the NPC never enrages.
     anger_gauge: i64,
+    spawn_script_id: u32,
+    despawn_script_id: u32,
 }
 
 impl Template {
@@ -137,7 +139,7 @@ impl WorldNpcs {
             let name = npc.name.replace(['\t', '\r', '\n'], " ");
             writeln!(
                 npcs,
-                "{zone}\t{template_id}\t{}\t{}\t{}\t{:.3}\t{}\t{name}\t{}\t{}\t{}\t{}\t{}\t0\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
+                "{zone}\t{template_id}\t{}\t{}\t{}\t{:.3}\t{}\t{name}\t{}\t{}\t{}\t{}\t{}\t0\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
                 npc.shape_id,
                 npc.level,
                 npc.max_hp,
@@ -156,6 +158,8 @@ impl WorldNpcs {
                 npc.run_speed,
                 serde_json::to_string(&npc.hit_cylinders)?,
                 npc.anger_gauge,
+                npc.spawn_script_id,
+                npc.despawn_script_id,
             )?;
         }
         npcs.flush()?;
@@ -233,18 +237,22 @@ fn read_hit_cylinders(doc: &Document) -> io::Result<HashMap<i32, Vec<HitCylinder
 fn read_templates(doc: &Document) -> io::Result<BTreeMap<NpcKey, Template>> {
     let hit_cylinders = read_hit_cylinders(doc)?;
     let mut names = HashMap::new();
-    for sheet in sheets(doc, "StrSheet_Npc")? {
-        for zone in doc.children(sheet)? {
-            let zone_id = fields(doc, Some(zone))?.integer("id", 0);
-            if zone_id == 0 {
-                continue;
-            }
-            for entry in doc.children(zone)? {
-                let entry = fields(doc, Some(entry))?;
-                let template = entry.integer("templateId", 0);
-                let name = entry.text("name");
-                if template != 0 && !name.is_empty() {
-                    names.insert((zone_id, template), name.to_owned());
+    for sheet_name in ["StrSheet_Creature", "StrSheet_Npc"] {
+        for sheet in sheets(doc, sheet_name)? {
+            for zone in doc.children(sheet)? {
+                let zone_id = fields(doc, Some(zone))?.integer("id", 0);
+                if zone_id == 0 {
+                    continue;
+                }
+                for entry in doc.children(zone)? {
+                    let entry = fields(doc, Some(entry))?;
+                    let template = entry.integer("templateId", 0);
+                    let name = entry.text("name");
+                    if template != 0 && !name.is_empty() {
+                        names
+                            .entry((zone_id, template))
+                            .or_insert_with(|| name.to_owned());
+                    }
                 }
             }
         }
@@ -323,6 +331,8 @@ fn read_templates(doc: &Document) -> io::Result<BTreeMap<NpcKey, Template>> {
                     anger_gauge: anger
                         .decimal("gaugeSize")
                         .map_or(0, |gauge| gauge.clamp(0.0, i64::MAX as f64) as i64),
+                    spawn_script_id: attrs.integer("spawnScriptId", 0).max(0) as u32,
+                    despawn_script_id: attrs.integer("despawnScriptId", 0).max(0) as u32,
                 },
             );
         }

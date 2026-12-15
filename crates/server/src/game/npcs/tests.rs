@@ -152,7 +152,15 @@ fn encounter_spawns_wait_for_the_stage_and_delay_and_are_isolated() {
         &mut visible,
         &HashMap::from([(700, &quest(3))]),
     );
-    assert_eq!(result.despawned, [(game_id, [1.0, 0.0, 0.0])]);
+    assert_eq!(
+        result.despawned,
+        [DespawnedNpc {
+            game_id,
+            xyz: [1.0, 0.0, 0.0],
+            reason: 2,
+            despawn_script_id: 0,
+        }]
+    );
     assert!(registry.npcs.is_empty());
 }
 
@@ -581,6 +589,7 @@ fn hiding_a_quest_actor_for_one_viewer_preserves_shared_state() {
         &HashMap::from([(700, &quest)]),
     );
     assert_eq!(hidden.despawned.len(), 1);
+    assert_eq!(hidden.despawned[0].reason, 2);
     assert!(first.is_empty() && peer.contains(&id));
     assert_eq!(registry.npcs[&id].aggro_target, Some(2));
     assert!(!tera_assets::fixed_pose(599, 151, 530211));
