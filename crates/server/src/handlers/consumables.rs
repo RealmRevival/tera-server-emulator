@@ -193,6 +193,47 @@ async fn use_configured_item(
             Ok(Some(Vec::new()))
         };
     }
+    if let Some(skill_id) = catalog.items.skillbook_skill(item) {
+        if visit.vitals().hp <= 0 {
+            return Ok(Some(Vec::new()));
+        }
+        let vitals = visit.vitals();
+        let (hp, mp) = (vitals.hp, vitals.mp);
+        let learned = with_database(db.clone(), move |store| {
+            let already = store
+                .learned_skills(owner)
+                .map_err(io::Error::other)?
+                .contains(&u64::from(skill_id));
+            if already {
+                return Ok(false);
+            }
+            if !store
+                .consume_healing_item(owner, item, id, hp, mp)
+                .map_err(io::Error::other)?
+            {
+                return Ok(false);
+            }
+            store
+                .learn_skill(owner, u64::from(skill_id))
+                .map_err(io::Error::other)?;
+            Ok(true)
+        })
+        .await?;
+        if !learned {
+            return Ok(Some(Vec::new()));
+        }
+        let mut frames = vec![
+            S_SKILL_LEARN_RESULT {
+                Success: true,
+                NewSkill: skill_id,
+                ..Default::default()
+            }
+            .encode()?,
+        ];
+        frames.extend(crate::quests::skills::skills(db.clone(), catalog.clone(), visit).await?);
+        frames.extend(inventory::initial(db, catalog, visit).await?);
+        return Ok(Some(frames));
+    }
     let companion = catalog.is_companion_item(item);
     let effect = catalog.items.use_effect(item).cloned();
     if !companion && effect.is_none() {

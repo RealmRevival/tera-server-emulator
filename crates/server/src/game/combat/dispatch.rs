@@ -124,6 +124,31 @@ pub async fn dispatch(
         }
         opcode::C_START_SKILL => {
             let req = C_START_SKILL::decode(packet)?;
+            let raw_skill_id = (req.SkillId & 0x0FFF_FFFF) as u32;
+            if let Some(vehicle_id) = catalog.items.vehicle_for_skill(raw_skill_id) {
+                if visit.vitals().hp <= 0 || visit.combat.in_combat {
+                    return Ok(Vec::new());
+                }
+                let owner = visit.character().Id;
+                let known = with_database(db.clone(), move |store| {
+                    Ok(store
+                        .learned_skills(owner)
+                        .map_err(io::Error::other)?
+                        .contains(&u64::from(raw_skill_id)))
+                })
+                .await?;
+                if !known {
+                    return Ok(Vec::new());
+                }
+                let target_mount = if visit.mount_id == vehicle_id {
+                    0
+                } else {
+                    vehicle_id
+                };
+                let mut frames = visit.set_mount(target_mount, raw_skill_id)?;
+                frames.push(visit.build_stat_update().encode()?);
+                return Ok(frames);
+            }
             play_skill(
                 db,
                 catalog,

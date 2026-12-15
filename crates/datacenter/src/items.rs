@@ -41,6 +41,8 @@ struct ItemUse {
     combat_item_type: String,
     #[serde(default)]
     link_skill_id: i32,
+    #[serde(default)]
+    vehicle_id: u32,
     #[serde(flatten)]
     effect: ItemUseEffect,
 }
@@ -106,6 +108,12 @@ pub struct ItemCatalog {
     /// Linked common skill (`ItemData@linkSkillId`) played when using the item.
     #[serde(skip)]
     link_skills: HashMap<u32, i32>,
+    /// Skillbook items (`combatItemType="SKILLBOOK"` / `category="skillbook"`) -> learned skill ID.
+    #[serde(skip)]
+    skillbooks: HashMap<u32, u32>,
+    /// Riding skill ID -> `VehicleId` from `item_use.json`.
+    #[serde(skip)]
+    vehicle_skills: HashMap<u32, u32>,
 }
 
 /// `ItemData@combatItemType` of drops applied on pickup instead of entering the inventory.
@@ -141,17 +149,35 @@ impl ItemCatalog {
             .filter(|row| row.link_skill_id > 0)
             .map(|row| (row.template_id, row.link_skill_id))
             .collect();
+        let skillbooks: HashMap<u32, u32> = uses
+            .iter()
+            .filter(|row| {
+                row.link_skill_id > 0
+                    && (row.combat_item_type.eq_ignore_ascii_case("SKILLBOOK")
+                        || row.category.eq_ignore_ascii_case("skillbook"))
+            })
+            .map(|row| (row.template_id, row.link_skill_id as u32))
+            .collect();
+        let vehicle_skills: HashMap<u32, u32> = uses
+            .iter()
+            .filter(|row| row.link_skill_id > 0 && row.vehicle_id > 0)
+            .map(|row| (row.link_skill_id as u32, row.vehicle_id))
+            .collect();
         if let Some(mut items) = read_json::<Option<Self>>(&directory.join(ITEM_METADATA_FILE))? {
             items.combat_stats = combat_stats;
             items.use_effects = use_effects;
             items.pickup_effects = pickup_effects;
             items.link_skills = link_skills;
+            items.skillbooks = skillbooks;
+            items.vehicle_skills = vehicle_skills;
             return Ok(items);
         }
         Ok(Self {
             use_effects,
             pickup_effects,
             link_skills,
+            skillbooks,
+            vehicle_skills,
             combat_stats,
             cooldowns: equipment
                 .iter()
@@ -217,5 +243,15 @@ impl ItemCatalog {
     /// Linked common skill (`ItemData@linkSkillId`) played when using `template`.
     pub fn link_skill(&self, template: u32) -> Option<i32> {
         self.link_skills.get(&template).copied()
+    }
+
+    /// Skill ID learned by using a skillbook item (`combatItemType="SKILLBOOK"`).
+    pub fn skillbook_skill(&self, template: u32) -> Option<u32> {
+        self.skillbooks.get(&template).copied()
+    }
+
+    /// Vehicle ID mounted by casting `skill_id` (riding skill).
+    pub fn vehicle_for_skill(&self, skill_id: u32) -> Option<u32> {
+        self.vehicle_skills.get(&skill_id).copied()
     }
 }
