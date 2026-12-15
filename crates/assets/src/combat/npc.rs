@@ -102,15 +102,36 @@ pub fn boss_gauge_layers(hunting_zone: u16, template: u32) -> Option<u32> {
         .copied()
 }
 
-/// Motion-1 air-reaction ID for a normal/minion NPC `(hunting_zone_id, template_id)`.
-pub fn npc_air_reaction_id(hunting_zone_id: u16, template_id: u32) -> Option<u32> {
-    static TABLE: OnceLock<HashMap<(u16, u32), u32>> = OnceLock::new();
+/// Motion-1 air reaction of a normal/minion NPC: its reaction skill ID and the landing/stand-up
+/// (`DownEnd`) duration from `NpcReactionData`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct NpcAirReaction {
+    pub reaction_id: u32,
+    pub stand_up_ms: u32,
+}
+
+/// Motion-1 air reaction for a normal/minion NPC `(hunting_zone_id, template_id)`.
+pub fn npc_air_reaction(hunting_zone_id: u16, template_id: u32) -> Option<NpcAirReaction> {
+    static TABLE: OnceLock<HashMap<(u16, u32), NpcAirReaction>> = OnceLock::new();
     TABLE
         .get_or_init(|| {
             rows(crate::tables::NPC_AIR_REACTIONS)
-                .map(|row| ((row.get(0), row.get(1)), row.get(2)))
+                .map(|row| {
+                    (
+                        (row.get(0), row.get(1)),
+                        NpcAirReaction {
+                            reaction_id: row.get(2),
+                            stand_up_ms: row.get(3),
+                        },
+                    )
+                })
                 .collect()
         })
         .get(&(hunting_zone_id, template_id))
         .copied()
+}
+
+/// Motion-1 air-reaction ID for a normal/minion NPC `(hunting_zone_id, template_id)`.
+pub fn npc_air_reaction_id(hunting_zone_id: u16, template_id: u32) -> Option<u32> {
+    npc_air_reaction(hunting_zone_id, template_id).map(|entry| entry.reaction_id)
 }

@@ -12,22 +12,59 @@ pub(super) fn resolve_attack_hit(
     next_hit_id: &mut u32,
     timing: Option<&crate::timing::Trace>,
 ) -> bool {
+    // Allied villagers never damage players.
+    if npc.template.is_villager {
+        return false;
+    }
     let space = npc.space;
     let npc_gid = npc.game_id;
     let npc_xyz = attack.position_at(impact.at);
     let npc_hz_u16 = npc.template.key.hunting_zone_id;
     let npc_template_id = npc.template.key.template_id;
     let dispatch = timing.map(|_| Instant::now());
-    if let Some(target) = online.players.get_mut(&attack.target_id)
-        && space.contains_player(target.id, target.zone)
-        && target.hp > 0
-        && target.visible_npcs.contains(&npc_gid)
-        && !target
-            .skill_hit_invincibility
-            .as_ref()
-            .is_some_and(|window| window.blocks(impact.at, &attack.categories))
-        && attack.reaches(impact, [target.x, target.y, target.z])
-    {
+
+    // Collect every living player standing inside the impact area (including bystanders when a
+    // monster is fighting an allied NPC or another party member), ordered nearest-first.
+    let mut victims: Vec<(i32, f32)> = online
+        .players
+        .values()
+        .filter(|target| {
+            space.contains_player(target.id, target.zone)
+                && target.hp > 0
+                && target.visible_npcs.contains(&npc_gid)
+                && !target
+                    .skill_hit_invincibility
+                    .as_ref()
+                    .is_some_and(|window| window.blocks(impact.at, &attack.categories))
+                && attack.reaches(impact, [target.x, target.y, target.z])
+        })
+        .map(|target| {
+            let d2 = dist_sq_3d(npc_xyz, [target.x, target.y, target.z]);
+            (target.id, d2)
+        })
+        .collect();
+    if victims.is_empty() {
+        return false;
+    }
+    victims.sort_by(|a, b| {
+        a.1.total_cmp(&b.1)
+            .then_with(|| (b.0 == attack.target_id).cmp(&(a.0 == attack.target_id)))
+    });
+    let max_targets = impact
+        .areas
+        .iter()
+        .map(|area| area.max_targets as usize)
+        .max()
+        .unwrap_or(0);
+    if max_targets > 0 && victims.len() > max_targets {
+        victims.truncate(max_targets);
+    }
+
+    let mut primary_target_died = false;
+    for (player_id, _) in victims {
+        let Some(target) = online.players.get_mut(&player_id) else {
+            continue;
+        };
         let target_gid = target.game_id();
         let target_xyz = [target.x, target.y, target.z];
         let blocked = target.block.stance.filter(|stance| {
@@ -50,7 +87,7 @@ pub(super) fn resolve_attack_hit(
                 npc.broadcast(online, &frame);
             }
             // Without an authored block cap, a held block absorbs the entire hit.
-            return false;
+            continue;
         }
         *next_hit_id = next_hit_id.wrapping_add(1).max(1);
         let hit_id = *next_hit_id;
@@ -111,7 +148,7 @@ pub(super) fn resolve_attack_hit(
                 if let Some(frame) = defend_frame {
                     npc.broadcast(online, &frame);
                 }
-                return false;
+                continue;
             }
             bleed
         } else {
@@ -166,7 +203,7 @@ pub(super) fn resolve_attack_hit(
                 npc_hz_u16,
                 npc_template_id,
                 npc_gid,
-                attack.target_id,
+                player_id,
                 applied,
                 npc_xyz[0],
                 npc_xyz[1],
@@ -243,42 +280,56 @@ pub(super) fn resolve_attack_hit(
             {
                 let _ = target_mailbox.try_send(clear_aggro);
             }
+            if player_id == attack.target_id {
+                primary_target_died = true;
+            }
         }
-        return died;
     }
-    false
+    primary_target_died
 }
 
-/// The NPC-on-NPC hit of an impact whose area reaches the targeted NPC.
-pub(super) fn npc_hit(
+/// Every opposing NPC reached by this impact's area (up to `max_targets`), ordered nearest-first.
+pub(super) fn npc_hits(
     npc: &SpawnedNpc,
     attack: &ActiveNpcAttack,
     impact: &NpcImpact,
     index: &crate::npcs::fights::NpcIndex,
-) -> Option<crate::npcs::fights::PendingNpcHit> {
-    let target = attack.target_npc?;
-    let at = index
-        .get(&target)
-        .filter(|other| other.space == npc.space)?;
-    npc_hit_at(npc, attack, impact, target, at.xyz)
-}
-
-pub(super) fn npc_hit_at(
-    npc: &SpawnedNpc,
-    attack: &ActiveNpcAttack,
-    impact: &NpcImpact,
-    target: u64,
-    xyz: [f32; 3],
-) -> Option<crate::npcs::fights::PendingNpcHit> {
-    attack
-        .reaches(impact, xyz)
-        .then(|| crate::npcs::fights::PendingNpcHit {
+) -> Vec<crate::npcs::fights::PendingNpcHit> {
+    let npc_xyz = attack.position_at(impact.at);
+    let mut victims: Vec<(u64, [f32; 3], f32)> = index
+        .iter()
+        .filter(|&(&id, other)| {
+            id != npc.game_id
+                && other.space == npc.space
+                && !other.returning
+                && other.hostile == npc.template.is_villager
+                && attack.reaches(impact, other.xyz)
+        })
+        .map(|(&id, other)| (id, other.xyz, dist_sq_3d(npc_xyz, other.xyz)))
+        .collect();
+    victims.sort_by(|a, b| {
+        a.2.total_cmp(&b.2)
+            .then_with(|| (Some(b.0) == attack.target_npc).cmp(&(Some(a.0) == attack.target_npc)))
+    });
+    let max_targets = impact
+        .areas
+        .iter()
+        .map(|area| area.max_targets as usize)
+        .max()
+        .unwrap_or(0);
+    if max_targets > 0 && victims.len() > max_targets {
+        victims.truncate(max_targets);
+    }
+    victims
+        .into_iter()
+        .map(|(target, _, _)| crate::npcs::fights::PendingNpcHit {
             attacker: npc.game_id,
             target,
             skill_id: attack.skill_id,
             damage: impact.damage,
             power: impact.power,
             stats: attack.attacker,
-            from: attack.position_at(impact.at),
+            from: npc_xyz,
         })
+        .collect()
 }

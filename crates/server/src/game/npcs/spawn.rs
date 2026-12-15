@@ -98,7 +98,7 @@ impl NpcRegistry {
                 engage_after: None,
                 aggro_target: None,
                 active_attack: None,
-                air_reaction_until: None,
+                air_reaction: None,
                 effects: Default::default(),
                 next_attack_at: None,
                 combat_ai: Default::default(),

@@ -136,7 +136,7 @@ impl NpcRegistry {
                     npc.alert_target = None;
                     npc.aggro_target = None;
                     npc.active_attack = None;
-                    npc.air_reaction_until = None;
+                    npc.air_reaction = None;
                     npc.next_attack_at = None;
                     npc.combat_ai.reset();
                     npc.respawn_at = None;
@@ -161,20 +161,18 @@ impl NpcRegistry {
                 }
                 continue;
             }
-            if let Some(until) = npc.air_reaction_until {
-                if now >= until {
-                    npc.air_reaction_until = None;
-                    if let Ok(frame) = (S_AIR_REACTION_END {
-                        Target: npc.game_id,
-                        X: npc.xyz[0],
-                        Y: npc.xyz[1],
-                        Z: npc.xyz[2],
-                    })
-                    .encode()
-                    {
-                        npc.broadcast(&online, &frame);
-                    }
+            if let Some(mut air) = npc.air_reaction {
+                if !air.landed && now >= air.airborne_until {
+                    npc.xyz = air.dest_xyz;
+                    air.landed = true;
+                }
+                if now >= air.standing_until {
+                    // Normal air-reaction completion does not send `S_AIR_REACTION_END`:
+                    // the client plays the fall and `DownEnd` stand-up animation on its own
+                    // and `S_AIR_REACTION_END` is only for abnormal cancels.
+                    npc.air_reaction = None;
                 } else {
+                    npc.air_reaction = Some(air);
                     continue;
                 }
             }

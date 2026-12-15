@@ -4,7 +4,7 @@
 
 mod hits;
 mod launch;
-use hits::{npc_hit, npc_hit_at, resolve_attack_hit};
+use hits::{npc_hits, resolve_attack_hit};
 
 use super::combat_ai::Chosen;
 use super::{
@@ -44,7 +44,6 @@ pub struct ActiveNpcAttack {
     pub motion: Vec<(Instant, [f32; 3])>,
     /// Stages after the first, as `(stage index, start time, dest, animation)`, latest first.
     pub later_stages: Vec<(u32, Instant, [f32; 3], Vec<ActionStageAnimSeq>)>,
-    pub target_xyz: [f32; 3],
     /// The NPC this attack aims at, when it is not a player.
     pub target_npc: Option<u64>,
 }
@@ -240,21 +239,61 @@ impl NpcRegistry {
                 break;
             }
             queue.pop();
-            let Some(npc) = self
+            let Some((space, is_villager)) = self
                 .npcs
-                .get_mut(&deadline.npc_id)
+                .get(&deadline.npc_id)
                 .filter(|npc| deadline.matches(npc))
+                .map(|npc| (npc.space, npc.template.is_villager))
             else {
+                continue;
+            };
+            let opposing: Vec<(u64, [f32; 3])> = self
+                .npcs
+                .values()
+                .filter(|other| {
+                    other.game_id != deadline.npc_id
+                        && other.alive
+                        && other.space == space
+                        && !other.returning
+                        && (!other.template.is_villager && other.can_be_attacked()) == is_villager
+                })
+                .map(|other| (other.game_id, other.xyz))
+                .collect();
+            let Some(npc) = self.npcs.get_mut(&deadline.npc_id) else {
                 continue;
             };
             let mut attack = npc.active_attack.take().unwrap();
             let impact = attack.impacts.pop().unwrap();
-            // Deadline dispatch has no snapshot: the NPC target is checked where it stood when
-            // the attack began.
-            if let Some(target) = attack.target_npc
-                && let Some(hit) = npc_hit_at(npc, &attack, &impact, target, attack.target_xyz)
-            {
-                self.npc_hits.push(hit);
+            let npc_xyz = attack.position_at(impact.at);
+            let mut npc_victims: Vec<(u64, f32)> = opposing
+                .into_iter()
+                .filter(|&(_, xyz)| attack.reaches(&impact, xyz))
+                .map(|(id, xyz)| (id, dist_sq_3d(npc_xyz, xyz)))
+                .collect();
+            npc_victims.sort_by(|a, b| {
+                a.1.total_cmp(&b.1).then_with(|| {
+                    (Some(b.0) == attack.target_npc).cmp(&(Some(a.0) == attack.target_npc))
+                })
+            });
+            let max_targets = impact
+                .areas
+                .iter()
+                .map(|area| area.max_targets as usize)
+                .max()
+                .unwrap_or(0);
+            if max_targets > 0 && npc_victims.len() > max_targets {
+                npc_victims.truncate(max_targets);
+            }
+            for (target, _) in npc_victims {
+                self.npc_hits.push(super::fights::PendingNpcHit {
+                    attacker: npc.game_id,
+                    target,
+                    skill_id: attack.skill_id,
+                    damage: impact.damage,
+                    power: impact.power,
+                    stats: attack.attacker,
+                    from: npc_xyz,
+                });
             }
             if resolve_attack_hit(
                 npc,
@@ -373,7 +412,9 @@ impl SpawnedNpc {
                     DestX: dest[0],
                     DestY: dest[1],
                     DestZ: dest[2],
-                    Target: game_id(attack.target_id),
+                    Target: attack
+                        .target_npc
+                        .unwrap_or_else(|| game_id(attack.target_id)),
                     ..Default::default()
                 })
                 .encode()
@@ -384,9 +425,9 @@ impl SpawnedNpc {
 
             while !use_deadlines && attack.impacts.last().is_some_and(|impact| impact.at <= now) {
                 let impact = attack.impacts.pop().unwrap();
-                if let Some(hit) = npc_hit(self, &attack, &impact, npc_fight.0) {
-                    npc_fight.1.push(hit);
-                }
+                npc_fight
+                    .1
+                    .extend(npc_hits(self, &attack, &impact, npc_fight.0));
                 if resolve_attack_hit(self, &attack, &impact, online, next_hit_id, timing) {
                     target_died = true;
                     attack.impacts.clear();

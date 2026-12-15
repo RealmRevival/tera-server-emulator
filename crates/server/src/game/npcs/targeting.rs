@@ -214,7 +214,7 @@ impl NpcRegistry {
             hp_ratio: npc.hp as f64 / npc.max_hp.max(1) as f64,
             enraged: npc.is_enraged(now),
             aggro_on_attacker: npc.aggro_target == Some(attacker_char_id),
-            in_reaction: npc.air_reaction_until.is_some_and(|until| until > now),
+            in_reaction: npc.air_reaction.is_some_and(|air| air.is_active(now)),
         })
     }
 }

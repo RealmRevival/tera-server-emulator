@@ -133,7 +133,7 @@ impl NpcRegistry {
         self.npcs.get(&npc_id).is_some_and(|npc| {
             npc.space == space
                 && npc.alive
-                && npc.air_reaction_until.is_some_and(|until| until > now)
+                && npc.air_reaction.is_some_and(|air| air.is_airborne(now))
         })
     }
 
@@ -187,12 +187,12 @@ impl NpcRegistry {
         if npc.space != space || !npc.alive || !npc.can_be_attacked() {
             return None;
         }
-        let reaction_id = tera_assets::npc_air_reaction_id(
+        let air_info = tera_assets::npc_air_reaction(
             npc.template.key.hunting_zone_id,
             npc.template.key.template_id,
         )?;
         let now = Instant::now();
-        let was_airborne = npc.air_reaction_until.is_some_and(|until| until > now);
+        let was_airborne = npc.air_reaction.is_some_and(|air| air.is_airborne(now));
         if !was_airborne && !rule.can_start {
             return None;
         }
@@ -202,19 +202,38 @@ impl NpcRegistry {
             rule.first_duration_ms
         };
         let hold_ms = if duration_ms > 0 { duration_ms } else { 150 };
+        let stand_up_ms = air_info.stand_up_ms;
         npc.active_attack = None;
-        npc.air_reaction_until = Some(now + Duration::from_millis(u64::from(hold_ms)));
         let dx = attacker_xyz[0] - npc.xyz[0];
         let dy = attacker_xyz[1] - npc.xyz[1];
+        let angle = if dx * dx + dy * dy > 1.0 {
+            dy.atan2(dx)
+        } else {
+            f32::from(npc.heading) * (PI / 32_768.0)
+        };
         let reaction_heading = if dx * dx + dy * dy > 1.0 {
-            (dy.atan2(dx) * (32_768.0 / PI)).round() as i16
+            (angle * (32_768.0 / PI)).round() as i16
         } else {
             npc.heading
         };
+        let push = rule.distance as f32;
+        let dest_xyz = [
+            npc.xyz[0] - angle.cos() * push,
+            npc.xyz[1] - angle.sin() * push,
+            npc.xyz[2],
+        ];
+        let airborne_until = now + Duration::from_millis(u64::from(hold_ms));
+        let standing_until = airborne_until + Duration::from_millis(u64::from(stand_up_ms));
+        npc.air_reaction = Some(super::AirReactionState {
+            airborne_until,
+            standing_until,
+            dest_xyz,
+            landed: false,
+        });
         npc.heading = reaction_heading;
         self.next_hit_id = self.next_hit_id.wrapping_add(1).max(1);
         Some(AppliedAirReaction {
-            reaction_skill_id: (1u64 << 32) | (2u64 << 28) | u64::from(reaction_id),
+            reaction_skill_id: (1u64 << 32) | (2u64 << 28) | u64::from(air_info.reaction_id),
             reaction_id: self.next_hit_id,
             reaction_xyz: npc.xyz,
             reaction_heading,

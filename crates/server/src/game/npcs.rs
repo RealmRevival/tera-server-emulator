@@ -142,6 +142,28 @@ impl Default for NpcEffects {
     }
 }
 
+/// Two-stage air reaction matching the historical `AirReaction` lifecycle:
+/// - Stage 0 (`now < airborne_until`): airborne / juggleable (`DoingAirReaction`).
+/// - Stage 1 (`airborne_until <= now < standing_until`): landing + `DownEnd` stand-up
+///   (`DoingAirReactionStanding`); the NPC holds position without sending `S_AIR_REACTION_END`.
+#[derive(Clone, Copy, Debug)]
+pub struct AirReactionState {
+    pub airborne_until: Instant,
+    pub standing_until: Instant,
+    pub dest_xyz: [f32; 3],
+    pub landed: bool,
+}
+
+impl AirReactionState {
+    pub fn is_airborne(&self, now: Instant) -> bool {
+        now < self.airborne_until
+    }
+
+    pub fn is_active(&self, now: Instant) -> bool {
+        now < self.standing_until
+    }
+}
+
 pub struct SpawnedNpc {
     pub game_id: u64,
     pub space: WorldSpace,
@@ -173,7 +195,7 @@ pub struct SpawnedNpc {
     engage_after: Option<Instant>,
     pub aggro_target: Option<i32>,
     pub active_attack: Option<ActiveNpcAttack>,
-    pub air_reaction_until: Option<Instant>,
+    pub air_reaction: Option<AirReactionState>,
     /// What its running abnormalities allow, refreshed every tick.
     pub effects: NpcEffects,
     pub next_attack_at: Option<Instant>,

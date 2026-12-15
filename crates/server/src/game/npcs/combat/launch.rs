@@ -215,7 +215,6 @@ impl SpawnedNpc {
                     })
                     .rev()
                     .collect(),
-                target_xyz,
                 target_npc,
             });
             if let (Some(queue), Some(hit_at)) = (impact_deadlines, hit_at) {
