@@ -36,6 +36,11 @@ async fn rescue_flare(in_shrine: bool) {
         "UPDATE characters SET zone_id=5,x={x},y={y},z={z} WHERE id=1; INSERT INTO inventory_items (db_id, character_id, item_id, container, slot, amount) VALUES (101,1,81258,0,0,1);"
     )).unwrap();
     // GF leaves the use task untyped. The embedded stage restores the action.
+    std::fs::write(
+        temp.path().join("item_use.json"),
+        r#"[{"TemplateId":81258,"Category":"quest","CombatItemType":"DISPOSAL","LinkSkillId":60401100}]"#,
+    )
+    .unwrap();
     std::fs::write(temp.path().join("quests.json"),r#"[{"QuestId":59912,"IsMission":true,"Tasks":[
         {"Id":10,"NextId":11,"Kind":0,"Objectives":[{"ItemId":81258,"RequiredCount":1}]},
         {"Id":11,"Kind":1,"Objectives":[{"Targets":[{"HuntingZoneId":599,"TemplateId":151}],"RequiredCount":1}]}
@@ -58,6 +63,8 @@ async fn rescue_flare(in_shrine: bool) {
     assert_eq!(enabled, in_shrine);
     client.send(request.clone()).await;
     if in_shrine {
+        let stage = client.receive_next::<S_ACTION_STAGE>().await;
+        assert_eq!(stage.SkillId, (1u64 << 28) | 60_401_100);
         let journal = client.receive_next::<S_QUEST_INFO>().await;
         assert!(journal.Quests.iter().any(|q| q.Id == 59912 && q.Step == 11));
         // A second use no longer matches the replaced task.

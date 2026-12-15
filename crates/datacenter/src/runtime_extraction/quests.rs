@@ -445,7 +445,9 @@ impl<'a> Reader<'a> {
         let start = header.child("발생조건")?;
         let mut explicit_start = false;
         for child in start.children()? {
-            if child.name()? != "NPC대화"
+            // `NPC대화` starts from an NPC dialog and `즉시수주` auto-accepts as soon as the
+            // prerequisite quest finishes (e.g. Stepstone `59910` after `59912`).
+            if !matches!(child.name()?.as_str(), "NPC대화" | "즉시수주")
                 && (child.children()?.next().is_some() || !child.value("__value__")?.is_empty())
             {
                 explicit_start = true;

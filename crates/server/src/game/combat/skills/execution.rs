@@ -775,3 +775,80 @@ pub(in crate::game::combat) async fn play_skill(
 
     Ok(frames)
 }
+
+/// Broadcasts `S_ACTION_STAGE` for an item's linked common skill (`ItemData@linkSkillId`, e.g.
+/// Flare `81258` -> `60401100`) and schedules `S_ACTION_END` via `combat::tick`.
+pub fn play_item_skill(visit: &mut Visit, raw_skill_id: u32) -> io::Result<Vec<Vec<u8>>> {
+    let mut frames = Vec::new();
+    let (_, xyz) = visit.location();
+    let heading = visit.heading();
+    let template_id = visit.template_id();
+    if let Some(prev) = visit.combat.active_skill.take() {
+        visit.set_skill_hit_invincibility(None);
+        visit.set_block_stance(None);
+        let end = S_ACTION_END {
+            GameId: visit.game_id(),
+            X: xyz[0],
+            Y: xyz[1],
+            Z: xyz[2],
+            Heading: heading,
+            TemplateId: template_id,
+            SkillId: prev.skill_id,
+            Type: 10,
+            ActionId: prev.action_id,
+        }
+        .encode()?;
+        visit.broadcast_space_except(&end);
+        frames.push(end);
+    }
+    visit.combat.next_action_id = visit.combat.next_action_id.wrapping_add(1).max(1);
+    let action_id = visit.combat.next_action_id;
+    let skill_id = encode_action_skill_id(raw_skill_id);
+    let stage = S_ACTION_STAGE {
+        AnimSeq: Vec::new(),
+        GameId: visit.game_id(),
+        X: xyz[0],
+        Y: xyz[1],
+        Z: xyz[2],
+        Heading: heading,
+        TemplateId: template_id,
+        SkillId: skill_id,
+        Stage: 0,
+        Speed: 1.0,
+        ProjectileSpeed: 1.0,
+        ActionId: action_id,
+        EffectScale: 1.0,
+        Moving: false,
+        DestX: 0.0,
+        DestY: 0.0,
+        DestZ: 0.0,
+        Target: 0,
+    }
+    .encode()?;
+    let now = tokio::time::Instant::now();
+    visit.combat.active_skill = Some(ActiveSkill {
+        action_id,
+        skill_id,
+        requested_skill_id: skill_id,
+        origin: xyz,
+        stage: 0,
+        started_at: now,
+        next_stage_at: now + Duration::from_millis(1_000),
+        stage_durations_ms: vec![1_000],
+        invincible_ms: 0,
+        speed: 1.0,
+        moving: false,
+        moves_caster: false,
+        root_motion_distance: 0.0,
+        stage_anim_seqs: Vec::new(),
+        dest: [0.0; 3],
+        target: 0,
+        pressed: false,
+        hit_targets: HashSet::new(),
+        stamina_drain: None,
+        stamina_recovery_delay_ms: 0,
+    });
+    visit.broadcast_space_except(&stage);
+    frames.push(stage);
+    Ok(frames)
+}

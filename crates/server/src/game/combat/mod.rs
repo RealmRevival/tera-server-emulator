@@ -5,6 +5,7 @@ mod lifecycle;
 pub use lifecycle::tick;
 mod dispatch;
 pub use dispatch::dispatch;
+pub use skills::play_item_skill;
 mod effects;
 use effects::{
     compute_hp_level, dist_sq, encode_action_skill_id, is_valid_coord, stage_delay_ms,

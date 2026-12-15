@@ -39,6 +39,8 @@ struct ItemUse {
     category: String,
     #[serde(default)]
     combat_item_type: String,
+    #[serde(default)]
+    link_skill_id: i32,
     #[serde(flatten)]
     effect: ItemUseEffect,
 }
@@ -101,6 +103,9 @@ pub struct ItemCatalog {
     /// Drops that take effect when picked up (`combatItemType="IMMEDIATE"`, such as motes).
     #[serde(skip)]
     pickup_effects: HashMap<u32, ItemUseEffect>,
+    /// Linked common skill (`ItemData@linkSkillId`) played when using the item.
+    #[serde(skip)]
+    link_skills: HashMap<u32, i32>,
 }
 
 /// `ItemData@combatItemType` of drops applied on pickup instead of entering the inventory.
@@ -131,15 +136,22 @@ impl ItemCatalog {
                 .collect::<HashMap<_, _>>()
         };
         let (use_effects, pickup_effects) = (effects(used), effects(pickup));
+        let link_skills: HashMap<u32, i32> = uses
+            .iter()
+            .filter(|row| row.link_skill_id > 0)
+            .map(|row| (row.template_id, row.link_skill_id))
+            .collect();
         if let Some(mut items) = read_json::<Option<Self>>(&directory.join(ITEM_METADATA_FILE))? {
             items.combat_stats = combat_stats;
             items.use_effects = use_effects;
             items.pickup_effects = pickup_effects;
+            items.link_skills = link_skills;
             return Ok(items);
         }
         Ok(Self {
             use_effects,
             pickup_effects,
+            link_skills,
             combat_stats,
             cooldowns: equipment
                 .iter()
@@ -200,5 +212,10 @@ impl ItemCatalog {
 
     pub fn category(&self, template: u32) -> Option<&str> {
         self.categories.get(&template).map(String::as_str)
+    }
+
+    /// Linked common skill (`ItemData@linkSkillId`) played when using `template`.
+    pub fn link_skill(&self, template: u32) -> Option<i32> {
+        self.link_skills.get(&template).copied()
     }
 }

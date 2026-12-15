@@ -366,7 +366,14 @@ async fn try_use_quest_item(
     match result {
         QuestItemResult::Applied(progress) => {
             let document = catalog.document_text(item_id);
-            let mut frames = engine::publish(db, catalog, visit, *progress).await?;
+            let mut frames = Vec::new();
+            if document.is_none()
+                && let Some(skill_id) = catalog.items.link_skill(item_id)
+                && let Ok(raw) = u32::try_from(skill_id)
+            {
+                frames.extend(crate::combat::play_item_skill(visit, raw)?);
+            }
+            frames.extend(engine::publish(db, catalog, visit, *progress).await?);
             if let Some(text) = document {
                 frames.extend(
                     visit

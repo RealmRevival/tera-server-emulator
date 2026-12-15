@@ -386,6 +386,40 @@ pub async fn initial(
                     .encode()?,
                 );
             }
+            // Auto-accept any chained (`즉시수주`) follow-up quests whose prerequisites are already
+            // completed, so characters returning after catalog/quest fixes are never stranded.
+            let saved = db.quest_journal(owner).map_err(io::Error::other)?;
+            let mut missing_follow_ups = Vec::new();
+            for row in saved.iter().filter(|row| row.completed) {
+                for quest in catalog.chained_quests(row.id) {
+                    if saved.iter().any(|existing| existing.id == quest.quest_id)
+                        || missing_follow_ups
+                            .iter()
+                            .any(|start: &tera_database::QuestStart| start.id == quest.quest_id)
+                    {
+                        continue;
+                    }
+                    if !quest.prerequisites().all(|prereq| {
+                        saved
+                            .iter()
+                            .any(|existing| existing.id == prereq && existing.completed)
+                    }) {
+                        continue;
+                    }
+                    if let Some(first_task) = quest.first_task()
+                        && let Some(target_count) = first_task.target_count()
+                    {
+                        missing_follow_ups.push(tera_database::QuestStart {
+                            id: quest.quest_id,
+                            step: first_task.id,
+                            target_count,
+                        });
+                    }
+                }
+            }
+            for start in missing_follow_ups {
+                db.accept_quest(owner, start).map_err(io::Error::other)?;
+            }
             frames.extend(snapshot(db, &catalog, owner, zone, origin, &hidden, &[])?);
             frames.push(S_DAILY_QUEST_COMPLETE_COUNT::default().encode()?);
             Ok(frames)
