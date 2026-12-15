@@ -389,16 +389,20 @@ impl Dialogs {
         self.next_id = self.next_id.wrapping_add(1).max(1);
         self.document = Some(self.next_id);
         // Like the historical item dialog, the page has no speaker (`GameId` 0) and uses the
-        // item dialog type, so the client shows the document panel with the item's name, its
-        // book icon and the page's CLOSEPAGEBUTTON from VillagerDialog (#29).
+        // item dialog type, so the client shows the document panel with the item's name and its
+        // book icon (#29). Include an explicit close button (`Index = 1`, `AutoClose = true`):
+        // when `Buttons` is empty on GF 115.02, the fallback `CLOSEPAGEBUTTON` uses id `-3`,
+        // which only cleans up child windows without closing the dialog or sending `C_DIALOG`.
         frames.push(
             S_DIALOG {
+                Buttons: vec![button("Close", 1, OPTION_BUTTON)],
                 GameId: 0,
                 Type: ITEM_DIALOG,
                 Key1: item,
                 Key2: 0,
                 TextId: text,
                 Id: self.next_id,
+                AutoClose: true,
                 ..Default::default()
             }
             .encode()?,

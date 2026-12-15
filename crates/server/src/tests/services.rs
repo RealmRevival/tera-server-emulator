@@ -55,11 +55,20 @@ async fn travel_clears_old_interactions_before_topology_acknowledgement() {
     let owner = visit.game_id();
     let first = visit.dialogs.read_document(owner, 1, 2).unwrap();
     let page = S_DIALOG::decode(&first[0]).unwrap();
-    // A document page has no speaker and the item dialog type (#29).
+    // A document page has no speaker, uses the item dialog type (#29), and provides an explicit
+    // close button with `AutoClose` so clicking it closes the window and sends `C_DIALOG`.
     assert_eq!(
-        (page.GameId, page.Type, page.Key1, page.TextId),
-        (0, 4, 1, 2)
+        (
+            page.GameId,
+            page.Type,
+            page.Key1,
+            page.TextId,
+            page.AutoClose
+        ),
+        (0, 4, 1, 2, true)
     );
+    assert_eq!(page.Buttons.len(), 1);
+    assert_eq!((page.Buttons[0].Index, page.Buttons[0].Type), (1, 1));
     let id = page.Id;
     visit.teleport_to(5, [16260.0, 1253.0, -4410.0], 0).unwrap();
     assert!(visit.gathering.deadline().is_none());
