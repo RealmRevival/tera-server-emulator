@@ -6,6 +6,7 @@ pub(crate) mod dialog;
 pub(crate) mod enchanting;
 pub(crate) mod gathering;
 pub(crate) mod gm;
+pub(crate) mod ingame_store;
 pub(crate) mod inventory;
 pub(crate) mod item_sections;
 pub(crate) mod lobby;
@@ -86,6 +87,7 @@ pub enum Handler {
     Gathering,
     Consumable,
     Enchanting,
+    InGameStore,
     Merchant,
     Warehouse,
     Inventory,
@@ -116,6 +118,7 @@ impl Handler {
             Self::Gathering => "session.route.gathering",
             Self::Consumable => "session.route.consumable",
             Self::Enchanting => "session.route.enchanting",
+            Self::InGameStore => "session.route.ingame_store",
             Self::Warehouse => "session.route.warehouse",
             Self::Merchant => "session.route.merchant",
             Self::Inventory => "session.route.inventory",
@@ -199,6 +202,13 @@ impl Registry {
             C_CANCEL_CONTRACT => C_CANCEL_CONTRACT => Enchanting,
             C_REGISTER_ENCHANT_ITEM => C_REGISTER_ENCHANT_ITEM => Enchanting,
             C_REQUEST_ENCHANT => C_REQUEST_ENCHANT => Enchanting,
+            C_REQUEST_CONTRACT => C_REQUEST_CONTRACT => InGameStore,
+            C_CANCEL_CONTRACT => C_CANCEL_CONTRACT => InGameStore,
+            C_SHOW_AWESOMIUMWEB_SHOP => WebShopPacket => InGameStore,
+            C_REQUEST_INGAMESTORE_PRODUCT_LIST => StoreProductsPacket => InGameStore,
+            C_REQUEST_INGAMESTORE_PRODUCT_DETAIL => C_REQUEST_INGAMESTORE_PRODUCT_DETAIL => InGameStore,
+            C_BUY_INGAMESTORE_TCATPRODUCT => C_BUY_INGAMESTORE_TCATPRODUCT => InGameStore,
+            C_BUY_INGAMESTORE_MONEYPRODUCT => C_BUY_INGAMESTORE_MONEYPRODUCT => InGameStore,
             C_REQUEST_CONTRACT => C_REQUEST_CONTRACT => Merchant,
             C_CANCEL_CONTRACT => C_CANCEL_CONTRACT => Merchant,
             C_STORE_BUY_ADD_BASKET => C_STORE_BUY_ADD_BASKET => Merchant,
@@ -233,7 +243,6 @@ impl Registry {
             C_SHOW_PARCEL_MESSAGE => C_SHOW_PARCEL_MESSAGE => Services,
             C_RECV_PARCEL => C_RECV_PARCEL => Services,
             C_DELETE_PARCEL => C_DELETE_PARCEL => Services,
-            C_SHOW_AWESOMIUMWEB_SHOP => WebShopPacket => Services,
             C_REQUEST_COUPON_LIST => C_REQUEST_COUPON_LIST => Services,
             C_TELEPORT_TO_VILLAGE => C_TELEPORT_TO_VILLAGE => Services,
             C_REQUEST_RIGHT_ITEM_LIST => RightItemsPacket => Services,
@@ -244,7 +253,6 @@ impl Registry {
             C_RQ_SKILL_POLISHING_LIST => SkillPolishingListPacket => Services, // coverage: empty
             C_RQ_SKILL_POLISHING_EXP_INFO => SkillPolishingExpPacket => Services, // coverage: empty
             C_CLASS_ENHANCE_SKILL_LIST => ClassEnhanceListPacket => Services, // coverage: empty
-            C_REQUEST_INGAMESTORE_PRODUCT_LIST => StoreProductsPacket => Services, // coverage: empty
             C_SAVE_CLIENT_ACCOUNT_SETTING => C_SAVE_CLIENT_ACCOUNT_SETTING => AccountSettings,
             C_SAVE_CLIENT_USER_SETTING => C_SAVE_CLIENT_USER_SETTING => UserSettings,
             C_VISIT_NEW_SECTION => C_VISIT_NEW_SECTION => SectionVisit,

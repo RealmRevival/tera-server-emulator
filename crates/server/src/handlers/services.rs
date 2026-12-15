@@ -44,7 +44,6 @@ pub async fn dispatch(
     db: Database,
     catalog: Arc<RuntimeCatalog>,
     visit: &mut Visit,
-    status_port: u16,
     code: u16,
     packet: &[u8],
 ) -> io::Result<Vec<Vec<u8>>> {
@@ -190,13 +189,6 @@ pub async fn dispatch(
                 .encode()?,
             ])
         }
-        opcode::C_SHOW_AWESOMIUMWEB_SHOP => {
-            let link = format!(
-                "http://127.0.0.1:{status_port}/shop?player={}",
-                visit.character().Name
-            );
-            Ok(vec![S_SHOW_AWESOMIUMWEB_SHOP { Link: link }.encode()?])
-        }
         opcode::C_REQUEST_COUPON_LIST => {
             let req = C_REQUEST_COUPON_LIST::decode(packet)?;
             Ok(vec![
@@ -209,13 +201,6 @@ pub async fn dispatch(
         }
         opcode::C_REQUEST_RIGHT_ITEM_LIST => Ok(vec![S_RIGHT_ITEM_LIST::default().encode()?]),
         opcode::C_EVENT_GUIDE => Ok(vec![event_guide(unix_days())?]),
-        // The local server sells nothing in the native store, so the catalog is empty.
-        opcode::C_REQUEST_INGAMESTORE_PRODUCT_LIST => Ok(vec![
-            S_INGAMESHOP_CATEGORY_BEGIN::default().encode()?,
-            S_INGAMESHOP_CATEGORY_END::default().encode()?,
-            S_INGAMESHOP_PRODUCT_BEGIN::default().encode()?,
-            S_INGAMESHOP_PRODUCT_END::default().encode()?,
-        ]),
         opcode::C_REQUEST_ACHIEVEMENT_LIST => {
             Ok(vec![crate::achievements::list(db, &catalog, visit).await?])
         }

@@ -72,6 +72,7 @@ impl Visit {
         self.merchant = None;
         self.warehouse_contract = None;
         self.enchant_contract = None;
+        self.ingame_store_contract = None;
         self.companion_tick = None;
         self.item_sections.clear();
         self.work_objects.clear();

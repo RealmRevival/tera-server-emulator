@@ -232,12 +232,80 @@ async fn crests_parcels_web_shop_and_unstuck_persist_and_roundtrip() {
     assert_eq!(deleted.Ids.len(), 1);
     assert_eq!(deleted.Ids[0].Id, parcel_id);
 
-    // 3. Web shop link + Unstuck.
+    // 3. Native TERA Store (contract 63, categories, 3D-preview item IDs, detail, purchase, close).
     client
         .write(frame(opcode::C_SHOW_AWESOMIUMWEB_SHOP, &[]).unwrap())
         .await;
-    let shop = client.receive::<S_SHOW_AWESOMIUMWEB_SHOP>().await;
-    assert!(shop.Link.contains("/shop?player=Alice"));
+    let contract = client.receive::<S_REQUEST_CONTRACT>().await;
+    assert_eq!(contract.Type, crate::ingame_store::CONTRACT_TYPE);
+    client.expect(opcode::S_INGAMESHOP_CATEGORY_BEGIN).await;
+    let mut categories = Vec::new();
+    loop {
+        let frame = client.read().await;
+        match tera_protocol::field_u16(&frame, 2).unwrap() {
+            opcode::S_INGAMESHOP_CATEGORY_DATA => {
+                categories.push(S_INGAMESHOP_CATEGORY_DATA::decode(&frame).unwrap());
+            }
+            opcode::S_INGAMESHOP_CATEGORY_END => break,
+            other => panic!("unexpected opcode {other} in category stream"),
+        }
+    }
+    assert!(categories.iter().any(|c| c.Name == "Costumes"));
+    assert!(categories.iter().any(|c| c.Name == "Weapon Skins"));
+    assert!(categories.iter().any(|c| c.Name == "Mounts"));
+    client.expect(opcode::S_INGAMESHOP_PRODUCT_BEGIN).await;
+    let mut products = Vec::new();
+    let mut item_ids = Vec::new();
+    loop {
+        let frame = client.read().await;
+        match tera_protocol::field_u16(&frame, 2).unwrap() {
+            opcode::S_INGAMESHOP_PRODUCT_DATA => {
+                products.push(S_INGAMESHOP_PRODUCT_DATA::decode(&frame).unwrap());
+            }
+            opcode::S_INGAMESHOP_PRODUCT_ITEMID => {
+                item_ids.push(S_INGAMESHOP_PRODUCT_ITEMID::decode(&frame).unwrap());
+            }
+            opcode::S_INGAMESHOP_PRODUCT_TAG => {}
+            opcode::S_INGAMESHOP_PRODUCT_END => break,
+            other => panic!("unexpected opcode {other} in product stream"),
+        }
+    }
+    assert!(!products.is_empty());
+    assert_eq!(products.len(), item_ids.len());
+    let first = &products[0];
+    client
+        .send(C_REQUEST_INGAMESTORE_PRODUCT_DETAIL {
+            ProductId: first.ProductId.clone(),
+        })
+        .await;
+    let detail = client
+        .receive::<S_REQUEST_INGAMESTORE_PRODUCT_DETAIL>()
+        .await;
+    assert!(detail.Success && !detail.DetailText.is_empty());
+
+    client
+        .send(C_BUY_INGAMESTORE_TCATPRODUCT {
+            ContractId: contract.Id,
+            ProductId: first.TcatItemId,
+            Quantity: 1,
+        })
+        .await;
+    let popup = client.receive::<S_SYSTEM_MESSAGE_LOOT_ITEM>().await;
+    assert_eq!((popup.Item, popup.Amount), (first.TcatItemId, 1));
+    client.receive_next::<S_INVEN_CHANGEDSLOT>().await;
+
+    client
+        .send(C_CANCEL_CONTRACT {
+            Type: crate::ingame_store::CONTRACT_TYPE,
+            Id: contract.Id,
+            ..Default::default()
+        })
+        .await;
+    let closed = client.receive::<S_CANCEL_CONTRACT>().await;
+    assert_eq!(
+        (closed.Type, closed.Id),
+        (crate::ingame_store::CONTRACT_TYPE, contract.Id)
+    );
 
     client.send(C_TELEPORT_TO_VILLAGE::default()).await;
     let topo = client.receive::<S_LOAD_TOPO>().await;
@@ -247,6 +315,13 @@ async fn crests_parcels_web_shop_and_unstuck_persist_and_roundtrip() {
     server.await.unwrap();
 
     let store = Store::open(&path).unwrap();
+    assert!(
+        store
+            .items(1, tera_database::Container::Inventory)
+            .unwrap()
+            .iter()
+            .any(|item| item.template == first.TcatItemId as u32)
+    );
     assert_eq!(store.active_crests(1).unwrap(), [25002, 25003]);
     assert!(store.list_parcels(1).unwrap().is_empty());
     assert_eq!(store.money(1).unwrap(), 100_500);

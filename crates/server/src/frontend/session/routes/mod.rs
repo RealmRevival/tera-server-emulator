@@ -48,6 +48,7 @@ pub(super) async fn run(
         Handler::Gathering => gathering(session, code, packet).await,
         Handler::Consumable => consumable(session, ctx, code, packet).await,
         Handler::Enchanting => enchanting(session, ctx, code, packet).await,
+        Handler::InGameStore => ingame_store(session, ctx, code, packet).await,
         Handler::Merchant => merchant(session, ctx, code, packet).await,
         Handler::Warehouse => warehouse(session, ctx, code, packet).await,
         Handler::Inventory => inventory(session, ctx, code, packet).await,

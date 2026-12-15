@@ -102,6 +102,8 @@ pub(super) async fn chat(
         frames
     } else if let Some(args) = plain.strip_prefix("!gear ") {
         inventory::workshop::handle(ctx.db.clone(), ctx.catalog.clone(), active, args).await?
+    } else if matches!(plain.trim(), "!shop" | "!store" | "!tikat") {
+        crate::ingame_store::open(active)?
     } else if let Some(command) = command {
         let outcome = gm::execute(ctx, active, command).await?;
         let mut frames = outcome.frames;

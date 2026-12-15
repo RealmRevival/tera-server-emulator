@@ -96,7 +96,6 @@ async fn run(
         profile_path,
         ..
     } = config;
-    let status_port = status_listener.local_addr()?.port();
     let players = online::Players::default();
     players.lock().solo_zones = solo_zones;
     players.lock().solo_zones.extend(catalog.encounter_zones());
@@ -226,7 +225,6 @@ async fn run(
             fallback_usage: fallback_usage.clone(),
             trace_work_travel,
             timing: timing.clone(),
-            status_port,
         };
         let mut signal = closing.subscribe();
         sessions.spawn(async move {

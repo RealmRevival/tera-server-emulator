@@ -119,6 +119,14 @@ packet S_INGAMESHOP_CATEGORY_BEGIN {
     byte Unknown = 1;
 }
 
+packet S_INGAMESHOP_CATEGORY_DATA {
+    string CategoryId;
+    string ParentCategoryId;
+    string Name;
+    int32 SortOrder = 0;
+    int32 TabType = 0;
+}
+
 packet S_INGAMESHOP_CATEGORY_END {
     byte Unknown = 1;
 }
@@ -127,8 +135,66 @@ packet S_INGAMESHOP_PRODUCT_BEGIN {
     byte Unknown = 1;
 }
 
+packet S_INGAMESHOP_PRODUCT_DATA {
+    string ProductId;
+    string CategoryId;
+    string Name;
+    string Description;
+    string Icon;
+    string StartDate;
+    string EndDate;
+    string DetailKey;
+    int32 Price = 0;
+    int32 SortOrder = 0;
+    int32 SaleType = 0;
+    int32 OriginalPrice = 0;
+    int32 SalePrice = 0;
+    int32 TcatItemId = 0;
+}
+
+packet S_INGAMESHOP_PRODUCT_ITEMID {
+    string ProductId;
+    string ItemId;
+}
+
+packet S_INGAMESHOP_PRODUCT_TAG {
+    string ProductId;
+    string Tag;
+}
+
+packet S_INGAMESHOP_PRODUCT_SUBPROD {
+    string ProductId;
+    string SubProductId;
+    string SubName;
+    int32 SubPrice = 0;
+}
+
 packet S_INGAMESHOP_PRODUCT_END {
     byte Unknown = 1;
+}
+
+packet C_REQUEST_INGAMESTORE_PRODUCT_DETAIL {
+    string ProductId;
+}
+
+packet S_REQUEST_INGAMESTORE_PRODUCT_DETAIL {
+    string DetailText;
+    bool Success = true;
+}
+
+packet C_BUY_INGAMESTORE_TCATPRODUCT {
+    pad<8> Prefix;
+    int32 ContractId;
+    int32 ProductId;
+    int32 Quantity;
+}
+
+packet C_BUY_INGAMESTORE_MONEYPRODUCT {
+    pad<8> Prefix;
+    string ProductId;
+    int32 ContractId;
+    int32 Quantity;
+    bool Gift = false;
 }
 
 packet S_REPLY_REQUEST_CONTRACT {

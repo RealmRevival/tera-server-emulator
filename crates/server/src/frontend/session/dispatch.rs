@@ -33,7 +33,6 @@ pub(crate) struct ServerContext {
     pub(crate) fallback_usage: Arc<crate::fallbacks::Usage>,
     pub(crate) trace_work_travel: bool,
     pub(crate) timing: Option<Arc<crate::timing::Trace>>,
-    pub(crate) status_port: u16,
 }
 
 /// Encrypted, opcode-mapped write half of a client connection.

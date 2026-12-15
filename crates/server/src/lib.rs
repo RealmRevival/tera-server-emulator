@@ -25,8 +25,8 @@ use game::{
     territory, vitals,
 };
 use handlers::{
-    companions, consumables, dialog, enchanting, gathering, gm, inventory, item_sections, lobby,
-    merchant, quests, services, social, work_objects,
+    companions, consumables, dialog, enchanting, gathering, gm, ingame_store, inventory,
+    item_sections, lobby, merchant, quests, services, social, work_objects,
 };
 use state::{actors, online, party, world};
 

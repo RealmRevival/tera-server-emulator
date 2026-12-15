@@ -145,6 +145,26 @@ pub(super) async fn enchanting(
     }
 }
 
+pub(super) async fn ingame_store(
+    session: &mut Session,
+    ctx: &ServerContext,
+    code: u16,
+    packet: &[u8],
+) -> io::Result<Outcome> {
+    let Some(active) = entered(&mut session.visit) else {
+        return Ok(Pass);
+    };
+    match crate::ingame_store::dispatch(ctx.db.clone(), ctx.catalog.clone(), active, code, packet)
+        .await?
+    {
+        Some(frames) => {
+            session.out.send_all(frames).await?;
+            Ok(Handled)
+        }
+        None => Ok(Pass),
+    }
+}
+
 pub(super) async fn merchant(
     session: &mut Session,
     ctx: &ServerContext,
@@ -233,15 +253,8 @@ pub(super) async fn services(
     packet: &[u8],
 ) -> io::Result<Outcome> {
     if let Some(active) = entered(&mut session.visit) {
-        let frames = services::dispatch(
-            ctx.db.clone(),
-            ctx.catalog.clone(),
-            active,
-            ctx.status_port,
-            code,
-            packet,
-        )
-        .await?;
+        let frames =
+            services::dispatch(ctx.db.clone(), ctx.catalog.clone(), active, code, packet).await?;
         session.out.send_all(frames).await?;
     }
     Ok(Handled)

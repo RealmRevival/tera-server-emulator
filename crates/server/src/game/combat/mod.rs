@@ -43,6 +43,7 @@ mod revive;
 mod skills;
 
 use hits::*;
+pub(crate) use loot::loot_item_popup;
 use loot::*;
 use revive::*;
 use skills::*;
