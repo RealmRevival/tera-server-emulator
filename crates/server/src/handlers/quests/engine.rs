@@ -222,7 +222,7 @@ pub(crate) fn run(
                 .closing
                 .extend(closing_frame(store, owner, row.id, task, &finish.credits)?);
             progress.travelled |= step.transition.effects.travel.is_some();
-            pending_awards.push((row.id, step));
+            pending_awards.push((row.id, step, task.complete_abnormality_id));
         }
         if scope.item.is_some() {
             break;
@@ -232,10 +232,14 @@ pub(crate) fn run(
         progress.slots = inventory::changed_slots(before, &inventory::bag_snapshot(store, owner)?);
     }
     event.commit().map_err(io::Error::other)?;
-    for (quest, step) in pending_awards {
-        progress
-            .awards
-            .committed(owner, quest, &step.transition.effects, step.reward);
+    for (quest, step, complete_abnormality_id) in pending_awards {
+        progress.awards.committed(
+            owner,
+            quest,
+            &step.transition.effects,
+            step.reward,
+            complete_abnormality_id,
+        );
     }
     Ok(progress)
 }

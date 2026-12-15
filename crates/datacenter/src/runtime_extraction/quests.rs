@@ -642,7 +642,14 @@ impl<'a> Reader<'a> {
             },
             item_use_duration_ms: 0,
             item_use_social: 0,
-            complete_abnormality_id: body.number_at("완료시이상상태적용")?.max(0) as u32,
+            complete_abnormality_id: {
+                let from_gf = body.number_at("완료시이상상태적용")?.max(0) as u32;
+                if from_gf != 0 {
+                    from_gf
+                } else {
+                    tera_assets::quest_task_complete_abnormality(quest_id, id).unwrap_or(0)
+                }
+            },
             repeat_limit: if kind == Kind::RepeatHunt {
                 repeat_limit(body)?.unwrap_or(0)
             } else {

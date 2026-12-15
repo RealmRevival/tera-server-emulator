@@ -54,5 +54,6 @@ tables! {
     COMPLETE_BUTTONS => "quest/complete_buttons.tsv",
     FIXED_POSES => "quest/fixed_poses.tsv",
     HUNT_CREDIT => "quest/hunt_credit.tsv",
+    TASK_ABNORMALITIES => "quest/task_abnormalities.tsv",
     TASK_ITEMS => "quest/task_items.tsv",
 }

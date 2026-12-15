@@ -198,6 +198,9 @@ pub struct JournalTask {
     /// The server picks the branch by chance instead of offering a choice.
     #[serde(default)]
     pub branch_auto: bool,
+    /// Abnormality applied when this task completes (`완료시이상상태적용`).
+    #[serde(default, deserialize_with = "null_to_default")]
+    pub complete_abnormality_id: u32,
 }
 
 /// One path of a branch task.

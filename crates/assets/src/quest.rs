@@ -89,6 +89,20 @@ pub struct QuestTaskItems {
     pub consumed: Vec<(u32, i32)>,
 }
 
+/// Abnormality applied to the player when a quest task completes (`quest/task_abnormalities.tsv`,
+/// the historical `완료시이상상태적용`), which GF strips from its quest data.
+pub fn quest_task_complete_abnormality(quest: i32, task: i32) -> Option<u32> {
+    static TABLE: OnceLock<HashMap<(i32, i32), u32>> = OnceLock::new();
+    TABLE
+        .get_or_init(|| {
+            rows(crate::tables::TASK_ABNORMALITIES)
+                .map(|row| ((row.get(0), row.get(1)), row.get(2)))
+                .collect()
+        })
+        .get(&(quest, task))
+        .copied()
+}
+
 /// Completion items of the tasks of `quest`.
 /// The abnormality an abnormality quest task wants on a monster (`quest/abnormality_tasks.tsv`).
 pub fn quest_task_abnormality(

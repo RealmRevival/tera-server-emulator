@@ -97,6 +97,7 @@ pub(crate) struct StepAwards {
     payouts: Vec<(i64, i64)>,
     gained_exp: i64,
     progression: Option<CharacterProgression>,
+    abnormalities: Vec<u32>,
 }
 
 impl StepAwards {
@@ -106,7 +107,11 @@ impl StepAwards {
         quest: i32,
         effects: &QuestEffects,
         reward: Option<&QuestReward>,
+        complete_abnormality_id: u32,
     ) {
+        if complete_abnormality_id != 0 {
+            self.abnormalities.push(complete_abnormality_id);
+        }
         self.inventory |= !effects.items.is_empty();
         self.grants.extend(
             effects
@@ -152,6 +157,11 @@ impl StepAwards {
                 item,
                 amount,
             )?);
+        }
+        for id in self.abnormalities {
+            if let Some(duration_ms) = catalog.abnormality_duration(id) {
+                frames.extend(visit.apply_abnormality(id, duration_ms)?);
+            }
         }
         if self.inventory {
             frames.extend(inventory::initial(db, catalog, visit).await?);

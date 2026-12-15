@@ -467,3 +467,52 @@ pub(super) fn abnormality_tasks(directory: &Path) -> io::Result<Table> {
         ),
     })
 }
+
+/// Abnormalities applied to the player when a quest task completes (`완료시이상상태적용`),
+/// which GF strips from its quest data (e.g. `59904:2 -> 98270001` speed buff).
+pub(super) fn task_abnormalities(directory: &Path) -> io::Result<Table> {
+    let quests = directory.join("QuestData");
+    let mut paths: Vec<PathBuf> = fs::read_dir(&quests)?
+        .filter_map(|entry| entry.ok().map(|entry| entry.path()))
+        .filter(|path| path.extension().is_some_and(|ext| ext == "quest"))
+        .collect();
+    paths.sort();
+    let mut rows = BTreeMap::new();
+    for path in paths {
+        let text = fs::read_to_string(&path)?;
+        let document = parse(text.trim_start_matches('\u{feff}'))?;
+        let root = document.root_element();
+        let Some(quest) = root
+            .attribute("id")
+            .and_then(|id| id.trim().parse::<i32>().ok())
+        else {
+            continue;
+        };
+        for task in root.descendants().filter(|node| node.has_tag_name("Task")) {
+            let Some(task_id) = task
+                .attribute("id")
+                .and_then(|id| id.trim().parse::<i32>().ok())
+            else {
+                continue;
+            };
+            let Some(abnormality) = child(task, "Body")
+                .and_then(|body| child(body, "완료시이상상태적용"))
+                .and_then(|node| node.text())
+                .and_then(|text| text.trim().parse::<u32>().ok())
+                .filter(|&id| id > 0)
+            else {
+                continue;
+            };
+            rows.insert((quest, task_id), abnormality);
+        }
+    }
+    Ok(Table {
+        path: tera_assets::tables::TASK_ABNORMALITIES.path,
+        content: tsv(
+            &["quest_id", "task_id", "abnormality_id"],
+            rows.into_iter().map(|((quest, task), abnormality)| {
+                vec![quest.to_string(), task.to_string(), abnormality.to_string()]
+            }),
+        ),
+    })
+}
