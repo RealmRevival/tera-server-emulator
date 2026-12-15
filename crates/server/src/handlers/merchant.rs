@@ -64,6 +64,31 @@ impl Merchant {
         .encode()
     }
 
+    fn sell_list(&self, game_id: u64) -> io::Result<Vec<u8>> {
+        const MAX_STORE_ITEMS: usize = 120;
+        let items = self
+            .storefront
+            .offers()
+            .take(MAX_STORE_ITEMS)
+            .map(|(item_id, price)| StoreSellItem {
+                ItemId: item_id,
+                Price: i64::from(price),
+                ..Default::default()
+            })
+            .collect();
+        S_STORE_SELL_LIST {
+            Tabs: vec![StoreSellTab {
+                Items: items,
+                TabId: 2900,
+            }],
+            GameId: game_id,
+            ContractId: self.id,
+            ButtonId: 0,
+            CanBuy: true,
+        }
+        .encode()
+    }
+
     fn available(&self, game_id: u64, contract: i32, visit_game_id: u64) -> bool {
         self.id == contract && game_id == visit_game_id
     }
@@ -287,6 +312,7 @@ pub fn open(storefront: &Storefront, visit: &mut Visit) -> io::Result<Vec<Vec<u8
             ..Default::default()
         }
         .encode()?,
+        merchant.sell_list(game_id)?,
         merchant.basket(game_id)?,
     ]);
     visit.merchant = Some(merchant);

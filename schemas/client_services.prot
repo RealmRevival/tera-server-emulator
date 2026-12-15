@@ -334,6 +334,29 @@ packet S_STORE_BASKET {
     int64 Profit = 0;
 }
 
+struct StoreSellItem {
+    uint32 ItemId;
+    int64 Price = 0;
+    bool HasCharLimit = false;
+    int32 CharLimitMax = 0;
+    int32 CharLimitRemaining = 0;
+    bool HasAccountLimit = false;
+    int32 AccountLimitRemaining = 0;
+}
+
+struct StoreSellTab {
+    array<StoreSellItem> Items;
+    int32 TabId = 2900;
+}
+
+packet S_STORE_SELL_LIST {
+    array<StoreSellTab> Tabs;
+    uint64 GameId;
+    int32 ContractId;
+    int32 ButtonId = 0;
+    bool CanBuy = true;
+}
+
 # Native Mail / Parcel UI (historical server layout)
 packet C_LIST_PARCEL {
     int32 Type = 0;
