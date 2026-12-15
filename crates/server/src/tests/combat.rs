@@ -138,6 +138,9 @@ async fn combat_skills_kill_quests_loot_respawn_and_cooldowns_work_end_to_end() 
 
     // Target HP query returns current and max HP.
     client.send(C_SET_TARGET_INFO { Target: mob.GameId }).await;
+    let target_info = client.receive::<S_TARGET_INFO>().await;
+    assert_eq!((target_info.GameId, target_info.Level), (mob.GameId, 2));
+    assert!((target_info.HpRatio - 1.0).abs() < 1e-4);
     let hp_info = client.receive::<S_SHOW_HP>().await;
     assert_eq!(
         (hp_info.GameId, hp_info.CurHp, hp_info.MaxHp),

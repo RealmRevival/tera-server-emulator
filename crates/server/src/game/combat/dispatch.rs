@@ -13,15 +13,37 @@ pub async fn dispatch(
         opcode::C_SET_TARGET_INFO => {
             let req = C_SET_TARGET_INFO::decode(packet)?;
             let space = visit.world_space();
-            let Some((hp, max_hp, enemy)) = npcs.lock().npc_hp(space, req.Target) else {
+            let Some(info) = npcs.lock().npc_target_info(space, req.Target) else {
                 return Ok(Vec::new());
             };
+            let hp_ratio = if info.max_hp > 0 {
+                (info.hp as f32 / info.max_hp as f32).clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
+            let abnormalities = info
+                .abnormalities
+                .into_iter()
+                .map(|(id, duration)| TargetAbnormalityEntry {
+                    Id: id,
+                    Duration: duration,
+                    Stacks: 1,
+                })
+                .collect();
             Ok(vec![
+                S_TARGET_INFO {
+                    Abnormalities: abnormalities,
+                    GameId: req.Target,
+                    HpRatio: hp_ratio,
+                    Level: info.level,
+                    ..Default::default()
+                }
+                .encode()?,
                 S_SHOW_HP {
                     GameId: req.Target,
-                    CurHp: hp,
-                    MaxHp: max_hp,
-                    Enemy: enemy,
+                    CurHp: info.hp,
+                    MaxHp: info.max_hp,
+                    Enemy: info.enemy,
                     ..Default::default()
                 }
                 .encode()?,

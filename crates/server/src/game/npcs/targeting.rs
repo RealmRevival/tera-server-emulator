@@ -1,6 +1,15 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 use super::*;
 
+/// Snapshot for `S_TARGET_INFO` + `S_SHOW_HP`.
+pub struct NpcTargetInfo {
+    pub hp: i64,
+    pub max_hp: i64,
+    pub enemy: bool,
+    pub level: i32,
+    pub abnormalities: Vec<(u32, i64)>,
+}
+
 impl NpcRegistry {
     pub fn has_aggro_on(&self, char_id: i32) -> bool {
         self.npcs
@@ -11,6 +20,29 @@ impl NpcRegistry {
     pub fn npc_hp(&self, space: WorldSpace, npc_id: u64) -> Option<(i64, i64, bool)> {
         let npc = self.npcs.get(&npc_id)?;
         (npc.space == space && npc.alive).then_some((npc.hp, npc.max_hp, npc.can_be_attacked()))
+    }
+
+    pub fn npc_target_info(&self, space: WorldSpace, npc_id: u64) -> Option<NpcTargetInfo> {
+        let npc = self.npcs.get(&npc_id)?;
+        if npc.space != space || !npc.alive {
+            return None;
+        }
+        let now = std::time::Instant::now();
+        let abnormalities = npc
+            .abnormalities
+            .iter()
+            .filter_map(|&(id, expires)| {
+                let remaining = expires.checked_duration_since(now)?;
+                Some((id, remaining.as_millis().min(i64::MAX as u128) as i64))
+            })
+            .collect();
+        Some(NpcTargetInfo {
+            hp: npc.hp,
+            max_hp: npc.max_hp,
+            enemy: npc.can_be_attacked(),
+            level: npc.template.level,
+            abnormalities,
+        })
     }
 
     pub fn npc_key(&self, space: WorldSpace, npc_id: u64) -> Option<QuestNpc> {
