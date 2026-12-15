@@ -6,6 +6,7 @@ use std::{
     io::{self, BufWriter, Write},
     num::NonZeroUsize,
     path::Path,
+    sync::atomic::{AtomicUsize, Ordering},
 };
 
 use serde::{Deserialize, Serialize};
@@ -116,6 +117,74 @@ fn write_template_skills(path: &Path, players: &[PlayerSkill]) -> io::Result<usi
     Ok(groups.len())
 }
 
+/// Progress snapshot emitted while building a runtime catalog from a client DataCenter.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BuildProgress {
+    pub stage: String,
+    /// Progress in `0..=100`.
+    pub percent: u8,
+}
+
+impl BuildProgress {
+    fn new(stage: impl Into<String>, percent: u8) -> Self {
+        Self {
+            stage: stage.into(),
+            percent: percent.min(100),
+        }
+    }
+}
+
+/// Builds a runtime catalog directly from an encrypted client DataCenter file.
+pub fn build_from_datacenter(datacenter: &Path, output: &Path, binary: bool) -> io::Result<()> {
+    build_from_datacenter_with_progress(datacenter, output, binary, &|_| {})
+}
+
+/// Builds a runtime catalog directly from an encrypted client DataCenter file, reporting
+/// stage and percentage updates to `on_progress`.
+pub fn build_from_datacenter_with_progress(
+    datacenter: &Path,
+    output: &Path,
+    binary: bool,
+    on_progress: &(dyn Fn(BuildProgress) + Sync),
+) -> io::Result<()> {
+    on_progress(BuildProgress::new("Reading DataCenter...", 5));
+    let encrypted = fs::read(datacenter)?;
+    on_progress(BuildProgress::new("Unpacking DataCenter...", 12));
+    let raw = crate::unpack(encrypted, &crate::GF_KEY, &crate::GF_IV)?;
+    on_progress(BuildProgress::new("Parsing DataCenter...", 22));
+    let document = crate::Document::parse(raw)?;
+    on_progress(BuildProgress::new("Hashing image...", 28));
+    let source_hash = integrity::sha256(&document.bytes);
+    let extraction_format_version = export::FORMAT_VERSION;
+    let datacenter_revision = document.version;
+
+    pool(None)?.install(|| {
+        if binary {
+            let stage = tempfile::tempdir()?;
+            let directory = stage.path().join("catalog");
+            project_with_progress(
+                extraction_format_version,
+                datacenter_revision,
+                &document,
+                source_hash,
+                &directory,
+                on_progress,
+            )?;
+            on_progress(BuildProgress::new("Packing binary tables...", 90));
+            binary::pack_tables(&directory, output, None).map(|_| ())
+        } else {
+            project_with_progress(
+                extraction_format_version,
+                datacenter_revision,
+                &document,
+                source_hash,
+                output,
+                on_progress,
+            )
+        }
+    })
+}
+
 /// Projects the supported runtime tables from a full Rust extraction into a new directory.
 pub fn generate(input: &Path, output: &Path) -> io::Result<()> {
     generate_with(input, output, GenerateOptions::default()).map(|_| ())
@@ -192,18 +261,62 @@ fn project(
     source_hash: String,
     output: &Path,
 ) -> io::Result<()> {
+    project_with_progress(
+        source.format_version,
+        source.datacenter_revision,
+        document,
+        source_hash,
+        output,
+        &|_| {},
+    )
+}
+
+fn project_with_progress(
+    extraction_format_version: u32,
+    datacenter_revision: u32,
+    document: &crate::Document,
+    source_hash: String,
+    output: &Path,
+    on_progress: &(dyn Fn(BuildProgress) + Sync),
+) -> io::Result<()> {
+    on_progress(BuildProgress::new("Extracting game tables (0/5)...", 30));
+    let completed = AtomicUsize::new(0);
+    let bump = || {
+        let done = completed.fetch_add(1, Ordering::Relaxed) + 1;
+        let percent = 30 + (done * 8) as u8;
+        on_progress(BuildProgress::new(
+            format!("Extracting game tables ({done}/5)..."),
+            percent,
+        ));
+    };
     let (items, (combat_skills, (world_npcs, quest_tables))) = rayon::join(
         || {
             let mut items = ItemCatalog::default();
-            runtime_extraction::item_data::ItemTables::read(document, &mut items)
-                .map(|tables| (items, tables))
+            let result = runtime_extraction::item_data::ItemTables::read(document, &mut items)
+                .map(|tables| (items, tables));
+            if result.is_ok() {
+                bump();
+            }
+            result
         },
         || {
             rayon::join(
-                || runtime_extraction::combat_skills::read(document),
+                || {
+                    let result = runtime_extraction::combat_skills::read(document);
+                    if result.is_ok() {
+                        bump();
+                    }
+                    result
+                },
                 || {
                     rayon::join(
-                        || runtime_extraction::world_npcs::WorldNpcs::read(document),
+                        || {
+                            let result = runtime_extraction::world_npcs::WorldNpcs::read(document);
+                            if result.is_ok() {
+                                bump();
+                            }
+                            result
+                        },
                         || {
                             let collections =
                                 runtime_extraction::quest_objects::collections(document)?;
@@ -213,6 +326,7 @@ fn project(
                                 &quests,
                                 collections,
                             )?;
+                            bump();
                             Ok::<_, io::Error>((quests, objects))
                         },
                     )
@@ -225,8 +339,10 @@ fn project(
     let world_npcs = world_npcs?;
     let (quests, objects) = quest_tables?;
     let skills: BTreeMap<_, _> = runtime_extraction::skills(document)?.into_iter().collect();
+    bump();
     let (quest_tasks, unsupported_tasks) = runtime_extraction::quests::task_inventory(&quests);
 
+    on_progress(BuildProgress::new("Writing item & skill tables...", 74));
     fs::create_dir(output)?;
     export::write_json(&output.join(ITEM_METADATA_FILE), &items)?;
     export::write_json(&output.join("equipment_stats.json"), &item_tables.equipment)?;
@@ -237,6 +353,7 @@ fn project(
     export::write_json(&output.join("npc_skills.json"), &combat_skills.npcs)?;
     let template_skill_sets =
         write_template_skills(&output.join("skills.tsv"), &combat_skills.players)?;
+    on_progress(BuildProgress::new("Writing world & quest tables...", 80));
     let mut service_tables = BTreeMap::new();
     runtime_extraction::world_services::write(document, &world_npcs, output, &mut service_tables)?;
     runtime_extraction::character_services::write(document, output, &mut service_tables)?;
@@ -247,12 +364,13 @@ fn project(
     export::write_json(&output.join("work_objects.json"), &objects.work_objects)?;
     export::write_json(&output.join("quest_collections.json"), &objects.collections)?;
     export::write_json(&output.join("teleports.json"), &objects.teleports)?;
+    on_progress(BuildProgress::new("Verifying catalog checksums...", 86));
     export::write_json(
         &output.join("catalog_manifest.json"),
         &Manifest {
             catalog_format_version: FORMAT_VERSION,
-            extraction_format_version: source.format_version,
-            datacenter_revision: source.datacenter_revision,
+            extraction_format_version,
+            datacenter_revision,
             equipment_levels: items.equipment.len(),
             equipment_stats: item_tables.equipment.len(),
             item_categories: items.categories.len(),

@@ -170,12 +170,11 @@ Keep this file at or under 200 lines. Older sessions live in git history (and, o
 - A three-client encrypted regression checks the chat prompt, SQLite quest and item effects, and rejected replies from a non-member or with a stale offer ID.
 - The checked-in opcode map names the native prompt and cancel packets. Their GF `115.02` payloads remain unverified. A static search of the packed executable's defined strings found no matching quest share names. Desktop confirmation of the chat flow and issues #7, #8 and #13 remains open.
 
-## Launcher catalog startup (2026-12-07)
+## Launcher catalog startup (2026-12-07, updated 2026-12-16)
 
-- The launcher's Runtime catalog setting now controls whether it prepares game data on startup. A custom directory is passed to the server for normal catalog validation. The default directory retains automatic generation and format upgrades.
-- Automatic generation takes an exclusive lock in `data/` and checks readiness again after acquiring it. If replacing the active catalog fails, the launcher attempts to restore it and surfaces the setup error before server startup.
-- Launcher tests cover catalog path selection, successful replacement, and rollback. The PR author reported that concurrent requests against a stub DataCenter command generated one catalog. Windows desktop verification is pending.
-- Integration of PR #15 passed workspace build, tests, Clippy, formatting, and the generated protocol progress check on Windows with Rust 1.100.1.
+- The launcher links `tera-datacenter` directly (instead of shelling out to a potentially stale sibling `tera-datacenter.exe`), so catalog format checks and automatic format upgrades always match the launcher build. Custom runtime catalog paths still bypass automatic generation.
+- `tera_datacenter::catalog::build_from_datacenter_with_progress` builds directly from the encrypted DataCenter in memory (no `.extracting` staging copy) and streams stage + percentage updates while taking the `data/game_data.lock` exclusive lock with rollback on swap failure.
+- In `tera-launcher`, clicking **Start Local Server** replaces the server action row with a non-clickable progress bar showing the current stage and percentage across catalog build and server boot (with fast 300 ms readiness polling) until the server comes online or exits.
 
 ## Combat and quest parity pass (2026-12-06)
 

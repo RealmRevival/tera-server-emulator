@@ -20,8 +20,15 @@ use emu_launcher_ui::{
     Theme,
 };
 use gpui::{prelude::*, *};
+use release::BuildProgress as StartupProgress;
 use settings::Settings;
-use std::{io::ErrorKind, time::Duration};
+use std::{
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::Duration,
+};
 
 const CHANGELOG_LIMIT: usize = 300;
 const COMMITS_PER_PAGE: usize = 15;
@@ -99,8 +106,8 @@ struct Launcher {
     server_log_tail: Vec<String>,
     stopping: bool,
     running_clients: usize,
-    /// Building the runtime catalog before the server starts.
-    preparing: bool,
+    /// Active catalog preparation or server boot progress, replacing the Start button.
+    startup: Option<StartupProgress>,
     /// A newer release, once the background check found one.
     update: Option<update::Release>,
     updating: bool,
@@ -203,7 +210,7 @@ impl Launcher {
             server_log_tail: Vec::new(),
             stopping: false,
             running_clients: 0,
-            preparing: false,
+            startup: None,
             update: None,
             updating: false,
             _subscriptions: subscriptions,
@@ -287,89 +294,146 @@ impl Launcher {
 
     fn toggle_local_server(&mut self, cx: &mut Context<Self>) {
         if let Some(process) = &mut self.local_server {
+            if self.stopping {
+                return;
+            }
             process.request_stop();
             self.stopping = true;
+            self.startup = None;
             self.log_event("[Server] Stopping local server...");
             cx.notify();
             return;
         }
-        if self.preparing || self.updating {
+        if self.startup.is_some() || self.updating {
             return;
         }
         if !release::uses_default_catalog(&self.settings) {
-            self.start_server(cx);
+            self.startup = Some(StartupProgress {
+                stage: "Starting server...".into(),
+                percent: 50,
+            });
+            self.start_server(cx, 80);
             return;
         }
         // The server needs a catalog built from this client's DataCenter; make it first.
         let root = self.settings.root.clone();
         let datacenter = release::datacenter(&self.settings);
-        let development = self.settings.development;
         let executor = cx.background_executor().clone();
-        self.preparing = true;
+        self.startup = Some(StartupProgress {
+            stage: "Checking game data...".into(),
+            percent: 2,
+        });
         cx.spawn(async move |view, cx| {
             let check_root = root.clone();
             let ready = executor
                 .spawn(async move { release::catalog_ready(&check_root) })
                 .await;
-            let built = match ready {
-                Ok(true) => Ok(false),
-                Ok(false) => {
-                    let Some(datacenter) = datacenter else {
-                        let _ = view.update(cx, |view, cx| {
-                            view.preparing = false;
-                            view.message = "Set the client (TERA.exe) first: the server's game \
-                                            data is built from its DataCenter."
-                                .into();
-                            cx.notify();
-                        });
-                        return;
-                    };
+            let built = if ready {
+                Ok(false)
+            } else {
+                let Some(datacenter) = datacenter else {
                     let _ = view.update(cx, |view, cx| {
-                        view.message = "Preparing game data from the client DataCenter \
-                                        (about 20 seconds)..."
+                        view.startup = None;
+                        view.message = "Set the client (TERA.exe) first: the server's game \
+                                        data is built from its DataCenter."
                             .into();
-                        view.log_event(format!(
-                            "[Setup] Building the catalog from {}",
-                            datacenter.display()
-                        ));
                         cx.notify();
                     });
-                    executor
-                        .spawn(async move { release::build_catalog(&root, &datacenter) })
-                        .await
-                        .map(|()| true)
-                }
-                // A source checkout may have a catalog without a sibling DataCenter tool.
-                Err(error) if development && error.kind() == ErrorKind::NotFound => Ok(false),
-                Err(error) => Err(error),
-            };
-            let _ = view.update(cx, |view, cx| {
-                view.preparing = false;
-                match built {
-                    Ok(true) => view.log_event("[Setup] Game data ready."),
-                    Ok(false) => {}
-                    Err(error) => {
-                        view.message = format!("Could not prepare game data: {error}");
-                        view.log_event(format!("[Setup] {}", view.message));
-                        cx.notify();
-                        return;
+                    return;
+                };
+                let _ = view.update(cx, |view, cx| {
+                    view.startup = Some(StartupProgress {
+                        stage: "Reading DataCenter...".into(),
+                        percent: 5,
+                    });
+                    view.message = "Preparing game data from the client DataCenter...".into();
+                    view.log_event(format!(
+                        "[Setup] Building the catalog from {}",
+                        datacenter.display()
+                    ));
+                    cx.notify();
+                });
+                let shared_progress = Arc::new(Mutex::new(StartupProgress {
+                    stage: "Reading DataCenter...".into(),
+                    percent: 5,
+                }));
+                let done = Arc::new(AtomicBool::new(false));
+                let poll_progress = Arc::clone(&shared_progress);
+                let poll_done = Arc::clone(&done);
+                let poll_executor = executor.clone();
+                let poll_view = view.clone();
+                cx.spawn(async move |cx| {
+                    while !poll_done.load(Ordering::Relaxed) {
+                        poll_executor.timer(Duration::from_millis(80)).await;
+                        if poll_done.load(Ordering::Relaxed) {
+                            break;
+                        }
+                        let snapshot = poll_progress.lock().unwrap().clone();
+                        let updated = poll_view.update(cx, |view, cx| {
+                            if view.startup.as_ref() != Some(&snapshot) {
+                                view.startup = Some(snapshot);
+                                cx.notify();
+                            }
+                        });
+                        if updated.is_err() {
+                            break;
+                        }
                     }
+                })
+                .detach();
+                let build_progress = Arc::clone(&shared_progress);
+                let result = executor
+                    .spawn(async move {
+                        release::build_catalog(&root, &datacenter, &|update| {
+                            *build_progress.lock().unwrap() = update;
+                        })
+                    })
+                    .await
+                    .map(|()| true);
+                done.store(true, Ordering::Relaxed);
+                result
+            };
+            let _ = view.update(cx, |view, cx| match built {
+                Ok(true) => {
+                    view.log_event("[Setup] Game data ready.");
+                    view.startup = Some(StartupProgress {
+                        stage: "Starting server...".into(),
+                        percent: 93,
+                    });
+                    view.start_server(cx, 96);
                 }
-                view.start_server(cx);
+                Ok(false) => {
+                    view.startup = Some(StartupProgress {
+                        stage: "Starting server...".into(),
+                        percent: 50,
+                    });
+                    view.start_server(cx, 80);
+                }
+                Err(error) => {
+                    view.startup = None;
+                    view.message = format!("Could not prepare game data: {error}");
+                    view.log_event(format!("[Setup] {}", view.message));
+                    cx.notify();
+                }
             });
         })
         .detach();
         cx.notify();
     }
 
-    fn start_server(&mut self, cx: &mut Context<Self>) {
+    fn start_server(&mut self, cx: &mut Context<Self>, waiting_percent: u8) {
         match server::start_local(&self.settings) {
             Ok(process) => {
                 self.local_server = Some(process);
+                self.startup = Some(StartupProgress {
+                    stage: "Waiting for server...".into(),
+                    percent: waiting_percent,
+                });
                 self.message = "Starting local Rust server...".into();
                 self.log_event("[Server] Started tera-server.exe");
             }
             Err(error) => {
+                self.startup = None;
                 self.message = error.to_string();
                 self.log_event(format!("[Server] Start failed: {error}"));
             }
@@ -408,7 +472,7 @@ impl Launcher {
         if self.updating {
             return;
         }
-        if self.local_server.is_some() || self.preparing {
+        if self.local_server.is_some() || self.startup.is_some() {
             self.message = "Stop the local server before updating.".into();
             cx.notify();
             return;
@@ -602,15 +666,18 @@ impl Launcher {
         let executor = cx.background_executor().clone();
         cx.spawn(async move |view, cx| {
             loop {
-                let Ok((host, game_port, status_port, log)) = view.read_with(cx, |view, _| {
-                    let s = &view.settings;
-                    (
-                        s.host.clone(),
-                        s.port,
-                        s.status_port,
-                        s.root.join(server::SERVER_LOG),
-                    )
-                }) else {
+                let Ok((host, game_port, status_port, log, fast_poll)) =
+                    view.read_with(cx, |view, _| {
+                        let s = &view.settings;
+                        (
+                            s.host.clone(),
+                            s.port,
+                            s.status_port,
+                            s.root.join(server::SERVER_LOG),
+                            view.startup.is_some() && view.local_server.is_some(),
+                        )
+                    })
+                else {
                     break;
                 };
                 let (latency, status, tail) = executor
@@ -631,6 +698,7 @@ impl Launcher {
                             Ok(Some(exit)) => {
                                 view.local_server = None;
                                 view.stopping = false;
+                                view.startup = None;
                                 let msg = if exit.success() {
                                     "Local server stopped.".into()
                                 } else {
@@ -647,13 +715,25 @@ impl Launcher {
                         }
                     }
                     view.apply_status(status);
+                    if view.startup.is_some()
+                        && view.local_server.is_some()
+                        && (view.game_latency.is_some() || view.bridge_online)
+                    {
+                        view.startup = None;
+                        view.message = "Local server is online.".into();
+                    }
                     view.sync_gm_targets(cx);
                     cx.notify();
                 });
                 if updated.is_err() {
                     break;
                 }
-                executor.timer(Duration::from_secs(2)).await;
+                let delay = if fast_poll {
+                    Duration::from_millis(300)
+                } else {
+                    Duration::from_secs(2)
+                };
+                executor.timer(delay).await;
             }
         })
         .detach();

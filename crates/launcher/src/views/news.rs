@@ -84,10 +84,66 @@ impl Launcher {
                     },
                 )),
             );
-        let server_button = if self.local_server.is_some() {
-            "Stop Local Server"
+        let server_actions = if let Some(progress) = &self.startup {
+            let pct = progress.percent.min(100);
+            div().pt(px(2.)).child(
+                div()
+                    .id("server-startup-progress")
+                    .w_full()
+                    .h(px(33.))
+                    .relative()
+                    .overflow_hidden()
+                    .rounded(px(t.radius))
+                    .bg(rgb(t.bg_input))
+                    .border_1()
+                    .border_color(rgb(t.border))
+                    .child(
+                        div()
+                            .absolute()
+                            .top_0()
+                            .bottom_0()
+                            .left_0()
+                            .w(relative(f32::from(pct) / 100.0))
+                            .bg(rgb(t.accent)),
+                    )
+                    .child(
+                        div()
+                            .relative()
+                            .size_full()
+                            .px(px(10.))
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .gap(px(8.))
+                            .text_size(px(12.))
+                            .font_weight(FontWeight::BOLD)
+                            .text_color(rgb(t.text_main))
+                            .child(div().min_w_0().truncate().child(progress.stage.clone()))
+                            .child(div().flex_none().child(format!("{pct}%"))),
+                    ),
+            )
         } else {
-            "Start Local Server"
+            let server_button = if self.stopping {
+                "Stopping..."
+            } else if self.local_server.is_some() {
+                "Stop Local Server"
+            } else {
+                "Start Local Server"
+            };
+            div()
+                .pt(px(2.))
+                .flex()
+                .gap(px(6.))
+                .child(
+                    button(t, "test-server", "Test Server")
+                        .flex_1()
+                        .on_click(cx.listener(|view, _, _, cx| view.probe_now(cx))),
+                )
+                .child(
+                    button(t, "toggle-server", server_button)
+                        .flex_1()
+                        .on_click(cx.listener(|view, _, _, cx| view.toggle_local_server(cx))),
+                )
         };
         let probe_color = if self.game_latency.is_some() {
             t.ok
@@ -131,20 +187,7 @@ impl Launcher {
                                     .on_click(cx.listener(|view, _, _, cx| view.browse(cx))),
                             ),
                     ))
-                    .child(
-                        div()
-                            .pt(px(2.))
-                            .flex()
-                            .gap(px(6.))
-                            .child(
-                                button(t, "test-server", "Test Server")
-                                    .flex_1()
-                                    .on_click(cx.listener(|view, _, _, cx| view.probe_now(cx))),
-                            )
-                            .child(button(t, "toggle-server", server_button).flex_1().on_click(
-                                cx.listener(|view, _, _, cx| view.toggle_local_server(cx)),
-                            )),
-                    )
+                    .child(server_actions)
                     .child(
                         div()
                             .text_size(px(11.5))

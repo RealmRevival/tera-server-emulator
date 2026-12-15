@@ -4877,6 +4877,7 @@ dependencies = [
  "serde_json",
  "tempfile",
  "tera-assets",
+ "tera-datacenter",
  "windows-sys 0.61.2",
  "winresource",
 ]
