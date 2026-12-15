@@ -44,17 +44,34 @@ impl Inputs {
     }
 }
 
+/// Slot revision weights from `EquipmentItemLevelData.xml` (`totalCoefficient = 6.75`).
+fn slot_item_level_weight(slot: u32) -> f32 {
+    match slot {
+        1 => 1.85,                // EQUIP_WEAPON
+        3 => 1.40,                // EQUIP_ARMOR_BODY
+        4 | 5 => 1.25,            // EQUIP_ARMOR_ARM, EQUIP_ARMOR_LEG
+        6..=10 | 19 | 20 => 0.20, // EQUIP_ACCESSORY (earrings, rings, necklace, belt, brooch)
+        11 => 0.10,               // EQUIP_UNDERWEAR
+        _ => 0.0,
+    }
+}
+
 pub(crate) fn item_level(catalog: &RuntimeCatalog, equipped: &[Item]) -> f32 {
-    let mut total = 0.0;
-    let mut count = 0;
+    const TOTAL_COEFFICIENT: f32 = 6.75;
+    let mut weighted = 0.0;
+    let mut matched = false;
     for item in equipped {
+        let weight = slot_item_level_weight(item.position.slot);
+        if weight == 0.0 {
+            continue;
+        }
         if let Some(level) = catalog.items.item_level(item.template) {
-            total += level as f32 + item.enchant as f32 * 2.0;
-            count += 1;
+            weighted += (level as f32 + item.enchant as f32 * 2.0) * weight;
+            matched = true;
         }
     }
-    if count > 0 {
-        total / count as f32
+    if matched {
+        weighted / TOTAL_COEFFICIENT
     } else if equipped.is_empty() {
         0.0
     } else {
