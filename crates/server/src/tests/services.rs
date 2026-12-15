@@ -284,6 +284,8 @@ async fn crests_parcels_web_shop_and_unstuck_persist_and_roundtrip() {
     let first = &products[0];
     assert!(first.StartTime < first.EndTime);
     let first_item_id: i32 = item_ids[0].ItemId.parse().unwrap();
+    assert_eq!(first.Name, first_item_id.to_string());
+    assert_eq!(first.Description, first_item_id.to_string());
     client
         .send(C_REQUEST_INGAMESTORE_PRODUCT_DETAIL {
             ProductId: first.ProductId.clone(),
