@@ -278,8 +278,9 @@ impl NpcRegistry {
         result
     }
 
-    /// Despawns visible quest-objective marker NPCs (`appear_after_task`) whose phase window
-    /// has ended, leaving story scene actors intact during a departure script (#21, #42).
+    /// Despawns visible quest-objective marker NPCs (`appear_after_task` + `hide_after_task`)
+    /// whose phase window has ended, leaving story scene actors (like `599:202`) intact during a
+    /// departure script (#21, #42).
     pub fn despawn_hidden_markers(
         &self,
         space: WorldSpace,
@@ -291,6 +292,7 @@ impl NpcRegistry {
             if npc.space != space
                 || !npc.alive
                 || !npc.template.appear_after_task
+                || npc.template.hide_at_task_start
                 || npc.visible_in_phase(known)
             {
                 continue;
