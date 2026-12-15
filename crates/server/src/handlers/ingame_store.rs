@@ -29,6 +29,7 @@ use crate::{
 };
 
 pub const CONTRACT_TYPE: i32 = 63;
+pub const STYLE_SHOP_CONTRACT_TYPE: i32 = 77;
 const ROOT_CATEGORY_ID: &str = "__BHS__TCAT__";
 static NEXT_CONTRACT_ID: AtomicI32 = AtomicI32::new(63_000);
 
@@ -337,13 +338,42 @@ pub async fn dispatch(
 ) -> io::Result<Option<Vec<Vec<u8>>>> {
     match code {
         opcode::C_REQUEST_CONTRACT => {
-            if C_REQUEST_CONTRACT::decode(packet)?.Type != CONTRACT_TYPE {
-                return Ok(None);
+            let contract_type = C_REQUEST_CONTRACT::decode(packet)?.Type;
+            if contract_type == CONTRACT_TYPE {
+                return Ok(Some(open(&catalog, visit)?));
             }
-            Ok(Some(open(&catalog, visit)?))
+            if contract_type == STYLE_SHOP_CONTRACT_TYPE {
+                let id = NEXT_CONTRACT_ID.fetch_add(1, Ordering::Relaxed);
+                return Ok(Some(vec![
+                    S_REPLY_REQUEST_CONTRACT {
+                        Type: STYLE_SHOP_CONTRACT_TYPE,
+                    }
+                    .encode()?,
+                    S_REQUEST_CONTRACT {
+                        SenderName: visit.character().Name.clone(),
+                        SenderId: visit.game_id(),
+                        Type: STYLE_SHOP_CONTRACT_TYPE,
+                        Id: id,
+                        ..Default::default()
+                    }
+                    .encode()?,
+                ]));
+            }
+            Ok(None)
         }
         opcode::C_CANCEL_CONTRACT => {
             let request = C_CANCEL_CONTRACT::decode(packet)?;
+            if request.Type == STYLE_SHOP_CONTRACT_TYPE {
+                return Ok(Some(vec![
+                    S_CANCEL_CONTRACT {
+                        SenderId: visit.game_id(),
+                        Type: STYLE_SHOP_CONTRACT_TYPE,
+                        Id: request.Id,
+                        ..Default::default()
+                    }
+                    .encode()?,
+                ]));
+            }
             if request.Type != CONTRACT_TYPE {
                 return Ok(None);
             }
