@@ -49,6 +49,33 @@ impl Visit {
         WorldSpace::for_player(&self.online.lock(), self.state.zone, self.character().Id)
     }
 
+    /// Other living party members currently in the same world space, returning their
+    /// `work_mailbox` senders for shared party rewards (kill XP, quest credit).
+    pub fn party_teammates_in_space(
+        &self,
+    ) -> Vec<tokio::sync::mpsc::Sender<crate::online::WorkEvent>> {
+        let me = self.character().Id;
+        let space = self.world_space();
+        let member_ids: Vec<i32> = self
+            .parties
+            .lock()
+            .members(me)
+            .iter()
+            .map(|member| member.id)
+            .filter(|&id| id != me)
+            .collect();
+        if member_ids.is_empty() {
+            return Vec::new();
+        }
+        let online = self.online.lock();
+        member_ids
+            .into_iter()
+            .filter_map(|id| online.players.get(&id))
+            .filter(|player| space.contains_player(player.id, player.zone) && player.hp > 0)
+            .map(|player| player.work_mailbox.clone())
+            .collect()
+    }
+
     /// Whether the living player with `target` game ID shares this player's world space.
     pub fn sees_player(&self, target: u64) -> bool {
         let online = self.online.lock();

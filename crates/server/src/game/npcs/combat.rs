@@ -46,6 +46,8 @@ pub struct ActiveNpcAttack {
     pub later_stages: Vec<(u32, Instant, [f32; 3], Vec<ActionStageAnimSeq>)>,
     /// The NPC this attack aims at, when it is not a player.
     pub target_npc: Option<u64>,
+    /// Debuff/abnormality IDs applied to players struck by this attack.
+    pub target_abnormalities: Vec<u32>,
 }
 
 pub(super) struct NpcImpact {
@@ -301,6 +303,7 @@ impl NpcRegistry {
                 &impact,
                 &mut online,
                 &mut self.next_hit_id,
+                self.catalog.as_deref(),
                 timing,
             ) {
                 // The killed player leaves the hate list; the next entry becomes the target.
@@ -377,8 +380,12 @@ impl SpawnedNpc {
             &super::fights::NpcIndex,
             &mut Vec<super::fights::PendingNpcHit>,
         ),
-        timing: Option<&crate::timing::Trace>,
+        ctx: (
+            Option<&tera_datacenter::RuntimeCatalog>,
+            Option<&crate::timing::Trace>,
+        ),
     ) -> bool {
+        let (catalog, timing) = ctx;
         // Resolve an in-flight NPC attack animation (delayed impact + delayed S_ACTION_END).
         if let Some(mut attack) = self.active_attack.take() {
             let _attack = emu_telemetry::scope!("npc.tick.npcs.attack");
@@ -428,7 +435,8 @@ impl SpawnedNpc {
                 npc_fight
                     .1
                     .extend(npc_hits(self, &attack, &impact, npc_fight.0));
-                if resolve_attack_hit(self, &attack, &impact, online, next_hit_id, timing) {
+                if resolve_attack_hit(self, &attack, &impact, online, next_hit_id, catalog, timing)
+                {
                     target_died = true;
                     attack.impacts.clear();
                 }

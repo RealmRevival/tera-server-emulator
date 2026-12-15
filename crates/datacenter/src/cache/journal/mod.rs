@@ -454,6 +454,36 @@ impl JournalTask {
             .collect()
     }
 
+    /// Objectives a skill-hit task (`스킬타격Task`) credits when `skill_id` strikes `npc`.
+    pub fn skill_hit_credits(&self, npc: QuestNpc, skill_id: u32) -> Vec<(i32, i32)> {
+        if self.kind() != TaskKind::SkillHit || skill_id == 0 {
+            return Vec::new();
+        }
+        self.objectives
+            .iter()
+            .enumerate()
+            .filter(|(_, goal)| {
+                goal.skill_id == skill_id
+                    && (goal.targets.is_empty() || goal.targets.contains(&npc))
+                    && goal.required_count > 0
+            })
+            .map(|(index, goal)| (index as i32, goal.required_count))
+            .collect()
+    }
+
+    /// Objectives a social task (`소셜Task`) completes when the player performs `emote_id`.
+    pub fn social_credits(&self, emote_id: u32) -> Vec<(i32, i32)> {
+        if self.kind() != TaskKind::Social || emote_id == 0 {
+            return Vec::new();
+        }
+        self.objectives
+            .iter()
+            .enumerate()
+            .filter(|(_, goal)| goal.social_id == emote_id && goal.required_count > 0)
+            .map(|(index, goal)| (index as i32, goal.required_count))
+            .collect()
+    }
+
     pub fn use_item_credits(&self, item_id: u32) -> Vec<(i32, i32)> {
         if self.kind() != TaskKind::UseItem || item_id == 0 {
             return Vec::new();

@@ -139,6 +139,35 @@ pub(super) fn task_objectives(
                 ..Objective::default()
             }],
         ),
+        "스킬타격Task" => (
+            Kind::SkillHit,
+            read_objectives(body.child("스킬지정")?, |node| {
+                let skill_id = node.number_at("스킬Id")?.max(0) as u32;
+                let required_count = node.number_at("횟수")?.max(1);
+                let target = node.npc("대상NPC지정")?;
+                Ok((skill_id > 0).then(|| Objective {
+                    targets: target.into_iter().collect(),
+                    required_count,
+                    skill_id,
+                    ..Objective::default()
+                }))
+            })?,
+        ),
+        "소셜Task" => {
+            let social_id = body.number_at("소셜ID")?.max(0) as u32;
+            (
+                Kind::Social,
+                if social_id > 0 {
+                    vec![Objective {
+                        required_count: 1,
+                        social_id,
+                        ..Objective::default()
+                    }]
+                } else {
+                    Vec::new()
+                },
+            )
+        }
         "반복Task" => (Kind::RepeatHunt, repeat_hunt(body)?.into_iter().collect()),
         "채집Task" => (Kind::GatherDeliver, gather_delivery(body)?),
         "조건Task" => condition(body)?,

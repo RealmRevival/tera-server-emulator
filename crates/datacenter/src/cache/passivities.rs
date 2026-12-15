@@ -252,6 +252,20 @@ impl RuntimeCatalog {
         )
     }
 
+    /// Chained-skill hotkey prompts (`ComboHotkeyTrigger`, type 247) triggered on cast.
+    pub fn passive_combo_hotkey_triggers(
+        &self,
+        passivities: &[i32],
+        categories: &[i32],
+    ) -> Vec<(u32, f32)> {
+        self.passive_abnormality_triggers(
+            passivities,
+            categories,
+            tera_assets::effects::PassivityEffectType::ComboHotkeyTrigger,
+            0,
+        )
+    }
+
     /// Self-abnormalities triggered when landing a hit (`ApplyAbnormalityOnHit`, type 157).
     pub fn passive_on_hit_abnormalities(
         &self,

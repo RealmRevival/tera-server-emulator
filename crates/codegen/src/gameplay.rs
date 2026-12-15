@@ -27,6 +27,8 @@ const SUPPORTED_QUEST_TASKS: &[&str] = &[
     "사냥수집Task",
     "던전이벤트Task",
     "이상상태Task",
+    "스킬타격Task",
+    "소셜Task",
 ];
 
 /// Reads a `assets/game/coverage` usage table into `(key, weight)` rows; `column` picks the

@@ -245,6 +245,9 @@ pub(super) struct JournalObjective {
     /// Abnormality an abnormality task waits to see on its monster.
     #[serde(default, deserialize_with = "null_to_default")]
     pub(super) abnormality_id: u32,
+    /// Emote animation ID a social task (`소셜Task`) waits for.
+    #[serde(default, deserialize_with = "null_to_default")]
+    pub(super) social_id: u32,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -325,6 +328,10 @@ pub enum TaskKind {
     DungeonEvent = 18,
     /// Abnormality (`이상상태Task`): put the listed abnormality on the listed monster.
     Abnormality = 19,
+    /// Skill hit (`스킬타격Task`): strike the listed NPC with the listed skill.
+    SkillHit = 20,
+    /// Social (`소셜Task`): perform the listed social emote.
+    Social = 21,
 }
 
 impl Serialize for TaskKind {
@@ -356,6 +363,8 @@ impl TaskKind {
             17 => HuntCollect,
             18 => DungeonEvent,
             19 => Abnormality,
+            20 => SkillHit,
+            21 => Social,
             _ => Unsupported,
         }
     }

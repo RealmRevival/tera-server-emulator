@@ -77,6 +77,13 @@ pub(super) fn npc(
         .last()
         .map_or(duration, |impact| duration.max(impact.delay_ms + 80));
     let reaction_skill_id = npc_reaction_motion_id(doc, skill)?;
+    let (_, target_abns) = skill_abnormalities(doc, skill, attrs, rate)?;
+    let mut target_abnormalities: Vec<u32> = Vec::new();
+    for entry in target_abns {
+        if !target_abnormalities.contains(&entry.abnormality_id) {
+            target_abnormalities.push(entry.abnormality_id);
+        }
+    }
     Ok(Some(NpcAttackSkill {
         reaction_skill_id,
         skill_id,
@@ -104,5 +111,6 @@ pub(super) fn npc(
             .trim()
             .parse::<f32>()
             .is_ok_and(|attack| attack <= 0.0),
+        target_abnormalities,
     }))
 }

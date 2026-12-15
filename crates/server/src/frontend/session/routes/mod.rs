@@ -148,6 +148,18 @@ async fn world_visit(
         (code, packet)
     };
     let mut replies = v.handle(code, packet)?;
+    if code == opcode::C_SOCIAL && v.entered() {
+        let emote = C_SOCIAL::decode(packet)?.Emote;
+        let social_frames =
+            quests::credit_objectives(db.clone(), catalog.clone(), v, move |_, task| {
+                task.social_credits(emote)
+            })
+            .await?;
+        if !social_frames.is_empty() {
+            replies.extend(social_frames);
+            replies.extend(quests::sync_world(db.clone(), catalog, npcs, v, false).await?);
+        }
+    }
     if code == opcode::C_PLAYER_LOCATION {
         replies.extend(merchant::close_if_outside(v)?);
         let (user, location) = (v.game_id(), v.location());

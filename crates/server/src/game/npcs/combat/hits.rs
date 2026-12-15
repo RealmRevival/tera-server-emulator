@@ -10,6 +10,7 @@ pub(super) fn resolve_attack_hit(
     impact: &NpcImpact,
     online: &mut Online,
     next_hit_id: &mut u32,
+    catalog: Option<&tera_datacenter::RuntimeCatalog>,
     timing: Option<&crate::timing::Trace>,
 ) -> bool {
     // Allied villagers never damage players.
@@ -180,6 +181,7 @@ pub(super) fn resolve_attack_hit(
         let applied = before_hp - new_hp;
         let died = new_hp == 0 && before_hp > 0;
         let target_mailbox = target.mailbox.clone();
+        let target_work_mailbox = target.work_mailbox.clone();
         let reaction = attack
             .reaction_skill_id
             .filter(|_| applied > 0 && !died)
@@ -254,6 +256,19 @@ pub(super) fn resolve_attack_hit(
             .encode()
             {
                 npc.broadcast(online, &hp_pkt);
+            }
+            if !died && !attack.target_abnormalities.is_empty() {
+                for &abn_id in &attack.target_abnormalities {
+                    let duration_ms = catalog
+                        .and_then(|cat| cat.abnormality_duration(abn_id))
+                        .unwrap_or(10_000);
+                    let _ = target_work_mailbox.try_send(crate::online::WorkEvent::Abnormality {
+                        origin: target_xyz,
+                        radius: 500.0,
+                        id: abn_id,
+                        duration_ms,
+                    });
+                }
             }
         }
         if died {

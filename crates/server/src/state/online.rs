@@ -210,6 +210,13 @@ pub enum WorkEvent {
         xyz: [f32; 3],
         template: Box<tera_datacenter::NpcTemplate>,
     },
+    /// A party teammate in the same world space killed an NPC: award shared XP, quest kill
+    /// credits, and achievements without spawning duplicate loot.
+    PartyNpcKilled {
+        npc_id: u64,
+        template: Box<tera_datacenter::NpcTemplate>,
+        exp: i64,
+    },
     /// A scripted event of the player's space finished a quest's dungeon-event task.
     QuestTask {
         quest: i32,

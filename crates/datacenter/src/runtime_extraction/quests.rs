@@ -168,6 +168,8 @@ struct Objective {
     skill_id: u32,
     #[serde(skip_serializing_if = "is_zero")]
     abnormality_id: u32,
+    #[serde(skip_serializing_if = "is_zero")]
+    social_id: u32,
 }
 
 #[derive(Serialize)]

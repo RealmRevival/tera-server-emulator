@@ -246,7 +246,7 @@ impl NpcRegistry {
                 impact_deadlines.is_some(),
                 next_hit_id,
                 (&npc_index, npc_hits),
-                timing,
+                (catalog.as_deref(), timing),
             ) {
                 continue;
             }

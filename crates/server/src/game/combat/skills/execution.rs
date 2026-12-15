@@ -238,6 +238,19 @@ fn apply_cast_abnormalities(
                 frames.extend(visit.apply_abnormality(abn_id, duration)?);
             }
         }
+        let combo_prompts = catalog.passive_combo_hotkey_triggers(&passivities, &skill.categories);
+        for (combo_skill_id, prob) in combo_prompts {
+            if prob >= 1.0 || crate::damage::Roll::unit(&mut roll) < f64::from(prob) {
+                frames.push(
+                    S_CONNECT_SKILL_ARROW {
+                        TemplateId: u64::from(visit.template_id()),
+                        SkillId: encode_action_skill_id(combo_skill_id),
+                        Unk: false,
+                    }
+                    .encode()?,
+                );
+            }
+        }
     }
     Ok(())
 }

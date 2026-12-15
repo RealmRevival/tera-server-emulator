@@ -48,6 +48,7 @@ pub(super) async fn resolve_skill_hits(
             && tera_assets::skill_air_reaction(template_id, raw_skill_id, 0).is_some());
     let mut landed = false;
     let mut hits_landed = 0_i32;
+    let mut struck_npcs: Vec<QuestNpc> = Vec::new();
     let active_passivities = visit.active_passivity_ids();
     let passives = visit.conditional_passives();
     let skill_categories = skill_info.map_or(&[][..], |skill| skill.categories.as_slice());
@@ -231,6 +232,7 @@ pub(super) async fn resolve_skill_hits(
             landed = true;
             hits_landed = hits_landed.saturating_add(1);
         }
+        struck_npcs.push(outcome.template.key);
         if let Some(((trace, due, dispatch), applied)) = timing.zip(applied) {
             trace.record(crate::timing::Sample {
                 event: "player_hit",
@@ -484,6 +486,17 @@ pub(super) async fn resolve_skill_hits(
                 }
             }
         }
+    }
+    if !struck_npcs.is_empty() {
+        frames.extend(
+            crate::quests::credit_objectives(db.clone(), catalog.clone(), visit, move |_, task| {
+                struck_npcs
+                    .iter()
+                    .flat_map(|&npc| task.skill_hit_credits(npc, raw_skill_id))
+                    .collect()
+            })
+            .await?,
+        );
     }
     if !afflicted.is_empty() {
         frames.extend(

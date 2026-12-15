@@ -372,6 +372,9 @@ pub struct NpcAttackSkill {
     /// and scripted phases play.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub motion_only: bool,
+    /// Debuff/abnormality IDs authored under `Area/Effect/AbnormalityOnCommon` on enemy areas.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub target_abnormalities: Vec<u32>,
 }
 
 impl NpcAttackSkill {

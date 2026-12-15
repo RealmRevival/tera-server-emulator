@@ -70,6 +70,9 @@ impl SpawnedNpc {
         let reaction_skill_id = chosen_skill
             .and_then(|s| s.reaction_skill_id)
             .filter(|id| (1..1 << 28).contains(id));
+        let target_abnormalities = chosen_skill
+            .map(|skill| skill.target_abnormalities.clone())
+            .unwrap_or_default();
         let raw_skill_id = chosen_skill.map_or(1101u32, |s| s.skill_id);
         let record_fallback = |reason| {
             fallback_usage.record(Fallback::NpcAttack {
@@ -216,6 +219,7 @@ impl SpawnedNpc {
                     .rev()
                     .collect(),
                 target_npc,
+                target_abnormalities,
             });
             if let (Some(queue), Some(hit_at)) = (impact_deadlines, hit_at) {
                 queue.push(Reverse(ImpactDeadline {

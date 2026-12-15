@@ -60,9 +60,20 @@ pub(super) async fn handle_loot(
         let mp_diff = effect.mp_for(visit.character().Class);
         if effect.hp_diff != 0 || mp_diff != 0 {
             let mut vitals = visit.vitals();
+            let before_hp = vitals.hp;
             vitals.hp = (vitals.hp + i64::from(effect.hp_diff)).clamp(0, vitals.max_hp);
+            let healed = (vitals.hp - before_hp).max(0);
             vitals.mp = (vitals.mp + mp_diff).clamp(0, vitals.max_mp);
             frames.extend(visit.apply_vitals(vitals)?);
+            if healed > 0 {
+                let threat = visit.stat_sheet().get(crate::stat_sheet::Stat::Threat);
+                npcs.lock().record_heal_aggro(
+                    visit.world_space(),
+                    owner,
+                    owner,
+                    healed as f64 * threat,
+                );
+            }
         }
         for &abnormality in &effect.abnormalities {
             let duration = catalog.abnormality_duration(abnormality).unwrap_or(10_000);
@@ -141,11 +152,75 @@ pub(crate) async fn on_monster_killed(
     xyz: [f32; 3],
     template: &tera_datacenter::NpcTemplate,
 ) -> io::Result<Vec<Vec<u8>>> {
+    let base_exp = npc_key_exp(template);
+    let teammates = visit.party_teammates_in_space();
+    let party_count = 1 + teammates.len();
+    let gained_exp = if party_count <= 1 || base_exp <= 0 {
+        base_exp
+    } else {
+        let bonus = 1.0 + 0.2 * (party_count.min(5) - 1) as f64;
+        ((base_exp as f64 * bonus) / party_count as f64)
+            .round()
+            .max(1.0) as i64
+    };
+    for mailbox in teammates {
+        let _ = mailbox.try_send(crate::online::WorkEvent::PartyNpcKilled {
+            npc_id,
+            template: Box::new(template.clone()),
+            exp: gained_exp,
+        });
+    }
+    let mut frames = award_kill_credit(
+        db,
+        catalog,
+        npcs.clone(),
+        visit,
+        npc_id,
+        template,
+        gained_exp,
+    )
+    .await?;
+
+    // 3. Spawn loot drops once for the killer's party.
+    let space = visit.world_space();
+    let owner = visit.character().Id;
+    let killer_name = visit.character().Name.clone();
+    let drop_frames = npcs
+        .lock()
+        .spawn_loot(space, npc_id, xyz, owner, &killer_name, template)?;
+    for drop_frame in drop_frames {
+        visit.broadcast_space_except(&drop_frame);
+        frames.push(drop_frame);
+    }
+
+    Ok(frames)
+}
+
+pub(crate) async fn on_party_monster_killed(
+    db: Database,
+    catalog: Arc<RuntimeCatalog>,
+    npcs: WorldNpcs,
+    visit: &mut Visit,
+    npc_id: u64,
+    template: &tera_datacenter::NpcTemplate,
+    gained_exp: i64,
+) -> io::Result<Vec<Vec<u8>>> {
+    award_kill_credit(db, catalog, npcs, visit, npc_id, template, gained_exp).await
+}
+
+async fn award_kill_credit(
+    db: Database,
+    catalog: Arc<RuntimeCatalog>,
+    npcs: WorldNpcs,
+    visit: &mut Visit,
+    npc_id: u64,
+    template: &tera_datacenter::NpcTemplate,
+    gained_exp: i64,
+) -> io::Result<Vec<Vec<u8>>> {
     let mut frames = Vec::new();
     let owner = visit.character().Id;
     let class = visit.character().Class;
     let previous_level = visit.character().Level;
-    let gained_exp = npc_key_exp(template);
 
     // 1. Award XP & persist progression.
     let progression = with_database(db.clone(), move |store| {
@@ -203,17 +278,6 @@ pub(crate) async fn on_monster_killed(
         )
         .await?,
     );
-
-    // 3. Spawn loot drops.
-    let space = visit.world_space();
-    let killer_name = visit.character().Name.clone();
-    let drop_frames = npcs
-        .lock()
-        .spawn_loot(space, npc_id, xyz, owner, &killer_name, template)?;
-    for drop_frame in drop_frames {
-        visit.broadcast_space_except(&drop_frame);
-        frames.push(drop_frame);
-    }
 
     Ok(frames)
 }

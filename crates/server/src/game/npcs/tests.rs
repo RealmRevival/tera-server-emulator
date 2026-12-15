@@ -500,6 +500,7 @@ fn queued_impacts_revalidate_action_and_scope_and_only_apply_once() {
             heading: 0,
             motion: vec![(now, npc.xyz)],
             later_stages: Vec::new(),
+            target_abnormalities: Vec::new(),
         });
         let scheduled = Reverse(ImpactDeadline {
             npc_id: npc.game_id,

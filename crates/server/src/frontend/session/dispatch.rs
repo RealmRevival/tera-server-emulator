@@ -190,6 +190,18 @@ pub(crate) async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Resu
                                     )
                                     .await?
                                 }
+                                online::WorkEvent::PartyNpcKilled { npc_id, template, exp } => {
+                                    crate::combat::loot::on_party_monster_killed(
+                                        ctx.db.clone(),
+                                        ctx.catalog.clone(),
+                                        ctx.npcs.clone(),
+                                        active,
+                                        npc_id,
+                                        &template,
+                                        exp,
+                                    )
+                                    .await?
+                                }
                                 online::WorkEvent::QuestTask { quest, task } => {
                                     let frames = crate::quests::credit_objectives(
                                         ctx.db.clone(),

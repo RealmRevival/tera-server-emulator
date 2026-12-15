@@ -350,3 +350,30 @@ pub(super) fn share_aggro(
         }
     }
 }
+
+impl super::NpcRegistry {
+    /// Records aggro from healing `healed_id` in `space`: every living engaged monster whose hate
+    /// list already includes `healed_id` adds `0.5 * amount` threat for `healer_id`.
+    pub fn record_heal_aggro(
+        &mut self,
+        space: super::WorldSpace,
+        healer_id: i32,
+        healed_id: i32,
+        amount: f64,
+    ) {
+        if amount <= 0.0 {
+            return;
+        }
+        let threat = (amount * 0.5).max(1.0);
+        for npc in self.npcs.values_mut() {
+            if npc.alive
+                && npc.space == space
+                && !npc.template.is_villager
+                && !npc.returning
+                && npc.threat.contains_key(&healed_id)
+            {
+                npc.add_aggro(healer_id, threat);
+            }
+        }
+    }
+}
