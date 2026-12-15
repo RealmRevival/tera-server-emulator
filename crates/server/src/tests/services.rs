@@ -273,6 +273,8 @@ async fn crests_parcels_web_shop_and_unstuck_persist_and_roundtrip() {
     assert!(!products.is_empty());
     assert_eq!(products.len(), item_ids.len());
     let first = &products[0];
+    assert!(first.StartTime < first.EndTime);
+    let first_item_id: i32 = item_ids[0].ItemId.parse().unwrap();
     client
         .send(C_REQUEST_INGAMESTORE_PRODUCT_DETAIL {
             ProductId: first.ProductId.clone(),
@@ -286,12 +288,12 @@ async fn crests_parcels_web_shop_and_unstuck_persist_and_roundtrip() {
     client
         .send(C_BUY_INGAMESTORE_TCATPRODUCT {
             ContractId: contract.Id,
-            ProductId: first.TcatItemId,
+            ProductId: first_item_id,
             Quantity: 1,
         })
         .await;
     let popup = client.receive::<S_SYSTEM_MESSAGE_LOOT_ITEM>().await;
-    assert_eq!((popup.Item, popup.Amount), (first.TcatItemId, 1));
+    assert_eq!((popup.Item, popup.Amount), (first_item_id, 1));
     client.receive_next::<S_INVEN_CHANGEDSLOT>().await;
 
     client
@@ -320,7 +322,7 @@ async fn crests_parcels_web_shop_and_unstuck_persist_and_roundtrip() {
             .items(1, tera_database::Container::Inventory)
             .unwrap()
             .iter()
-            .any(|item| item.template == first.TcatItemId as u32)
+            .any(|item| item.template == first_item_id as u32)
     );
     assert_eq!(store.active_crests(1).unwrap(), [25002, 25003]);
     assert!(store.list_parcels(1).unwrap().is_empty());

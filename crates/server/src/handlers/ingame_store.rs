@@ -486,8 +486,11 @@ pub fn catalog_frames() -> io::Result<Vec<Vec<u8>>> {
                 SortOrder: index as i32,
                 SaleType: 0,
                 OriginalPrice: product.price,
-                SalePrice: product.price,
-                TcatItemId: product.item_id,
+                StartTime: 1,
+                EndTime: i32::MAX,
+                PurchaseLimitType: 0,
+                PurchaseLimitRemaining: 0,
+                PurchaseLimitMax: 0,
             }
             .encode()?,
         );

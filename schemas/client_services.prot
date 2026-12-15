@@ -148,8 +148,11 @@ packet S_INGAMESHOP_PRODUCT_DATA {
     int32 SortOrder = 0;
     int32 SaleType = 0;
     int32 OriginalPrice = 0;
-    int32 SalePrice = 0;
-    int32 TcatItemId = 0;
+    int32 StartTime = 0;
+    int32 EndTime = 0;
+    int32 PurchaseLimitType = 0;
+    int32 PurchaseLimitRemaining = 0;
+    int32 PurchaseLimitMax = 0;
 }
 
 packet S_INGAMESHOP_PRODUCT_ITEMID {
