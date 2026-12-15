@@ -80,11 +80,15 @@ pub(in crate::game::combat) fn connected_cast(
     };
 
     // Unwrap pure redirect / ChangeSkill wrappers (e.g. Valkyrie Slash 10199 -> 10100 or
-    // 15100 during Ragnarok) before resolving the target skill's own combo connections.
+    // 15100 during Ragnarok, or Brawler Counter 20100 -> 20112 after Punch even while 20111's
+    // abnormality is still active) before resolving the target skill's own combo connections.
     let mut redirected = false;
     if !button_skill.is_connect && button_skill.stage_durations_ms.is_empty() {
-        let wrapper_target = candidates(button_skill)
-            .first()
+        let wrapper_candidates = candidates(button_skill);
+        let wrapper_target = wrapper_candidates
+            .iter()
+            .find(|&&(target, _)| target.is_connect && !candidates(target).is_empty())
+            .or_else(|| wrapper_candidates.first())
             .map(|&(target, _)| target)
             .or_else(|| {
                 (button_skill.redirect_skill_id != 0)
