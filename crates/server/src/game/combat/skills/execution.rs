@@ -185,19 +185,25 @@ fn apply_cast_abnormalities(
     consumed_abnormality: Option<u32>,
     frames: &mut Vec<Vec<u8>>,
 ) -> io::Result<()> {
+    if let Some(consumed) = consumed_abnormality {
+        frames.extend(visit.end_abnormalities(|active| active == consumed)?);
+    }
     for buff in skill_info
         .map_or(&[][..], |s| s.self_abnormalities.as_slice())
         .iter()
         .filter(|buff| !buff.on_hit)
     {
-        visit.combat.pending_self_buffs.push((
-            action_id,
-            buff.abnormality_id,
-            now_stage + Duration::from_millis(scale_ms(buff.delay_ms as i32, speed) as u64),
-        ));
-    }
-    if let Some(consumed) = consumed_abnormality {
-        frames.extend(visit.end_abnormalities(|active| active == consumed)?);
+        if buff.delay_ms == 0
+            && let Some(duration) = catalog.abnormality_duration(buff.abnormality_id)
+        {
+            frames.extend(visit.apply_abnormality(buff.abnormality_id, duration)?);
+        } else {
+            visit.combat.pending_self_buffs.push((
+                action_id,
+                buff.abnormality_id,
+                now_stage + Duration::from_millis(scale_ms(buff.delay_ms as i32, speed) as u64),
+            ));
+        }
     }
     let connection_effect = skill_info
         .and_then(|skill| skill.connection_effect)

@@ -35,6 +35,7 @@ tables! {
     SKILL_AIR_REACTIONS => "combat/skills/air_reactions.tsv",
     SKILL_CONNECTION_EFFECTS => "combat/skills/connection_effects.tsv",
     SKILL_CONNECTIONS => "combat/skills/connections.tsv",
+    SKILL_EVADE_REDIRECTS => "combat/skills/evade_redirects.tsv",
     SKILL_HIT_INVINCIBILITY => "combat/skills/hit_invincibility.tsv",
     STAMINA => "combat/resources/stamina.tsv",
     STAMINA_RECOVERY_DELAYS => "combat/resources/recovery_delays.tsv",

@@ -133,6 +133,21 @@ pub fn skill_connection_effect(template: u32, skill: u32, next: u32) -> Option<(
         .copied()
 }
 
+/// Evade follow-up redirect (`<Evade abnormalityId="..." redirectSkill="..."/>`) stripped from the
+/// client DataCenter. Returns `(abnormality_id, redirect_skill_id)`.
+pub fn skill_evade_redirect(template: u32, skill: u32) -> Option<(u32, u32)> {
+    type Key = (u32, u32);
+    static TABLE: OnceLock<HashMap<Key, (u32, u32)>> = OnceLock::new();
+    TABLE
+        .get_or_init(|| {
+            rows(crate::tables::SKILL_EVADE_REDIRECTS)
+                .map(|row| ((row.get(0), row.get(1)), (row.get(2), row.get(3))))
+                .collect()
+        })
+        .get(&(template, skill))
+        .copied()
+}
+
 pub struct SkillHitWindow {
     pub start_ms: u32,
     pub end_ms: u32,

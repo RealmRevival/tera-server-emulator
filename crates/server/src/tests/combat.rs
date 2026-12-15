@@ -39,6 +39,12 @@ async fn combat_skills_kill_quests_loot_respawn_and_cooldowns_work_end_to_end() 
     )
     .unwrap();
 
+    std::fs::write(
+        temp.path().join("abnormalities.json"),
+        r#"[{"Id": 10153150, "DurationMs": 3000, "IsBuff": true}]"#,
+    )
+    .unwrap();
+
     // Character 1 is race=0, gender=0, class=0 => template_id = 10101.
     std::fs::write(
         temp.path().join("player_skills.json"),
@@ -84,6 +90,8 @@ async fn combat_skills_kill_quests_loot_respawn_and_cooldowns_work_end_to_end() 
                 "SkillId": 10400,
                 "ShowCooldownMs": 3000,
                 "ConnectNextSkillId": 10430,
+                "Connections": [{"SkillId": 10430, "RequiredAbnormality": 10153150}],
+                "SelfAbnormalities": [{"DelayMs": 0, "AbnormalityId": 10153150}],
                 "IsNonDamaging": true,
                 "StageDurationsMs": [150]
             },
@@ -309,27 +317,42 @@ async fn combat_skills_kill_quests_loot_respawn_and_cooldowns_work_end_to_end() 
         (changed.SkillId, changed.ActionId)
     );
 
-    // A chain opener with only `showCoolTime` (Quick Dash 400100 -> 400130) does not start a
-    // cooldown on the first use; the follow-up starts the cooldown and blocks further casts.
+    // An evade-redirect opener (Quick Dash 400100 -> 400130 via abnormality 10153150) leaves
+    // the first use off cooldown and applies the marker buff; pressing the same hotbar skill
+    // again redirects to the follow-up, starts the cooldown on both skills, consumes the buff,
+    // and blocks further casts until the cooldown expires.
     let dash = C_START_SKILL {
         SkillId: (1u64 << 28) | 10400,
         ..change
     };
-    client.send(dash.clone()).await;
-    client.expect(opcode::S_ACTION_STAGE).await;
-    client.expect(opcode::S_ACTION_END).await;
     let dash_follow_up = C_START_SKILL {
         SkillId: (1u64 << 28) | 10430,
         ..dash.clone()
     };
-    client.send(dash_follow_up.clone()).await;
-    let dash_cd = client.receive::<S_START_COOLTIME_SKILL>().await;
+    client.send(dash.clone()).await;
+    let first_dash = client.receive::<S_ACTION_STAGE>().await;
+    assert_eq!(first_dash.SkillId, dash.SkillId);
+    let marker = client.receive::<S_ABNORMALITY_BEGIN>().await;
+    assert_eq!(marker.Id, 10153150);
+    client.expect(opcode::S_ACTION_END).await;
+
+    client.send(dash.clone()).await;
+    let follow_up_cd = client.receive::<S_START_COOLTIME_SKILL>().await;
     assert_eq!(
-        (dash_cd.SkillId, dash_cd.Milliseconds),
+        (follow_up_cd.SkillId, follow_up_cd.Milliseconds),
         (dash_follow_up.SkillId, 3000)
     );
-    client.expect(opcode::S_ACTION_STAGE).await;
+    let opener_cd = client.receive::<S_START_COOLTIME_SKILL>().await;
+    assert_eq!(
+        (opener_cd.SkillId, opener_cd.Milliseconds),
+        (dash.SkillId, 3000)
+    );
+    let second_dash = client.receive::<S_ACTION_STAGE>().await;
+    assert_eq!(second_dash.SkillId, dash_follow_up.SkillId);
+    let marker_end = client.receive::<S_ABNORMALITY_END>().await;
+    assert_eq!(marker_end.Id, 10153150);
     client.expect(opcode::S_ACTION_END).await;
+
     client.send(dash_follow_up).await;
     client.expect(opcode::S_CANNOT_START_SKILL).await;
     client.send(dash).await;

@@ -134,7 +134,25 @@ pub(super) fn player(
         is_connect: kind == "connect",
         is_held: matches!(kind, "press" | "pressHit" | "charge" | "movingCharge"),
         rear_cancel_ms: round_ms(cancel.number("rearCancelStartTime") as f32 / rate).max(0) as u32,
-        connections: skill_connections(doc, connect, template_id, skill_id)?,
+        connections: {
+            let mut rules = skill_connections(doc, connect, template_id, skill_id)?;
+            if kind == "evade"
+                && let Some((abnormality_id, redirect_skill_id)) =
+                    evade_redirect(doc, skill, template_id, skill_id)?
+                && !rules.iter().any(|rule| {
+                    rule.skill_id == redirect_skill_id
+                        && rule.required_abnormality == Some(abnormality_id)
+                })
+            {
+                rules.push(SkillConnection {
+                    skill_id: redirect_skill_id,
+                    required_abnormality: Some(abnormality_id),
+                    required_categories: Vec::new(),
+                    excluded_categories: Vec::new(),
+                });
+            }
+            rules
+        },
         connection_effect: tera_assets::skill_connection_effect(
             template_id,
             skill_id,
@@ -229,6 +247,23 @@ fn skill_connections(
         }
     }
     Ok(rules)
+}
+
+fn evade_redirect(
+    doc: &Document,
+    skill: Element<'_>,
+    template: u32,
+    skill_id: u32,
+) -> io::Result<Option<(u32, u32)>> {
+    if let Some(evade) = first_child(doc, Some(skill), "Evade")? {
+        let evade = fields(doc, Some(evade))?;
+        let abnormality = evade.number("abnormalityId");
+        let redirect = evade.number("redirectSkill");
+        if abnormality != 0 && redirect != 0 {
+            return Ok(Some((abnormality, redirect)));
+        }
+    }
+    Ok(tera_assets::skill_evade_redirect(template, skill_id))
 }
 
 fn projectile(

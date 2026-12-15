@@ -148,6 +148,21 @@ pub(super) fn prepare_cast(
                 return Ok(None);
             }
         }
+        let max_stacks = info.max_stacks.max(1) as usize;
+        if let Some(queue) = visit.combat.skill_cooldowns.get_mut(&info.skill_id) {
+            while queue.front().is_some_and(|&ready| ready <= now) {
+                queue.pop_front();
+            }
+            if queue.len() >= max_stacks {
+                *frames = vec![
+                    S_CANNOT_START_SKILL {
+                        SkillId: encode_action_skill_id(player_skill_id),
+                    }
+                    .encode()?,
+                ];
+                return Ok(None);
+            }
+        }
         let base_cooldown_ms = info.cooldown_ms;
         if base_cooldown_ms > 0 {
             let cooldown_ms = (f64::from(base_cooldown_ms)
@@ -160,22 +175,10 @@ pub(super) fn prepare_cast(
                 .skill_cooldowns
                 .entry(info.skill_id)
                 .or_default();
-            while queue.front().is_some_and(|&ready| ready <= now) {
-                queue.pop_front();
-            }
-            let max_stacks = info.max_stacks.max(1) as usize;
-            if queue.len() >= max_stacks {
-                *frames = vec![
-                    S_CANNOT_START_SKILL {
-                        SkillId: encode_action_skill_id(player_skill_id),
-                    }
-                    .encode()?,
-                ];
-                return Ok(None);
-            }
             let start = queue.back().copied().unwrap_or(now);
             let cd = Duration::from_millis(cooldown_ms as u64);
-            queue.push_back(start + cd);
+            let ready_at = start + cd;
+            queue.push_back(ready_at);
             let remaining = queue.front().map_or(0, |&ready| {
                 ready.saturating_duration_since(now).as_millis() as i32
             });
@@ -189,6 +192,34 @@ pub(super) fn prepare_cast(
                 }
                 .encode()?,
             );
+            // When a zero-cooldown opener redirects into a terminal follow-up (e.g. Quick Dash
+            // 400100 -> 400130), mirror the follow-up cooldown onto the opener like the historical
+            // global category cooldown so the hotbar button shows and enforces the cooldown.
+            if requested_template_skill != info.skill_id
+                && info.connect_next_skill_id == 0
+                && info.connections.is_empty()
+                && catalog
+                    .combat
+                    .skill_cooldown(template_id, requested_template_skill)
+                    .is_some_and(|opener| opener.cooldown_ms == 0)
+            {
+                let opener_queue = visit
+                    .combat
+                    .skill_cooldowns
+                    .entry(requested_template_skill)
+                    .or_default();
+                opener_queue.clear();
+                opener_queue.push_back(ready_at);
+                frames.push(
+                    S_START_COOLTIME_SKILL {
+                        SkillId: encode_action_skill_id(requested_template_skill),
+                        Milliseconds: remaining,
+                        UsedStacks: 0,
+                        NextStackMilliseconds: 0,
+                    }
+                    .encode()?,
+                );
+            }
         }
         if info.cooldown_group > 0 && info.shared_cooldown_ms > 0 {
             visit.combat.shared_cooldowns.insert(
