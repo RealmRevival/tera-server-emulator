@@ -88,6 +88,7 @@ Everything below passes headless or encrypted loopback tests but has not been co
 - [ ] Remaining per-skill abnormality conditions.
 - [ ] Remaining scripted-event triggers (`talkNpc`, `workObject`, `eventGage`, `npcPartBreak`, `annihilated`, `questFail`, user counts) and steps (`changePatternList`, `soundOn`, guides, `turnAbnormalityTerritory`, console events, dynamic geometry, work-object spawns, rank and gauge UI).
 - [ ] AI rotate works, dynamic spawns and aggro-rank/skill-used selectors.
+- [ ] Verify Guardian Emun in the GF client (#25). The solo Shadetree regression covers server damage and player aggro. Confirm that Emun visibly attacks the nearby sentry.
 - [ ] NPC fights beyond allies against monsters: monsters that start fights with allies, party orders (`Cooperation`), and ally death and respawn rules (allies stop at 1 HP for now).
 - [ ] Navigation, map collision, vertical boundaries, action-specific hit cylinders and the projection geometry of other skill categories.
 - [ ] Validate damage formulas, direction quadrants, rounding, per-NPC critical stats, effect stacking, conditional passivities and further glyph and abnormality types against GF evidence. [Hardcoded value audit](docs/GENERALIZATION.md#hardcoded-value-audit-2026-12-03)
