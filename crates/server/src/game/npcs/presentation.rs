@@ -22,9 +22,18 @@ impl Presentation {
     }
 }
 impl SpawnedNpc {
+    // Stepstone uses the same arrow model for static and event-spawned objectives.
+    // The event owns the spawn, but each viewer's journal determines when the arrow expires.
+    pub(super) fn is_objective_arrow(&self) -> bool {
+        const OBJECTIVE_ARROW_SHAPE: u32 = 730_250;
+        self.template.shape_id == OBJECTIVE_ARROW_SHAPE
+            && self.template.hide_quest_task_id > 0
+            && !self.template.hide_at_task_start
+    }
+
     pub(super) fn visible_in_phase(&self, known: &HashMap<i32, &SavedQuest>) -> bool {
         self.encounter.is_some()
-            || self.event_territory.is_some()
+            || (self.event_territory.is_some() && !self.is_objective_arrow())
             || is_npc_visible(&self.template, known)
     }
 }

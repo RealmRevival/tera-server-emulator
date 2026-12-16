@@ -70,6 +70,132 @@ fn objective_markers_appear_once_their_appear_task_is_complete() {
 }
 
 #[test]
+fn event_arrow_expires_for_one_viewer_while_the_scene_actor_stays() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    std::fs::write(
+        root.join("npcs.tsv"),
+        "header\n9\t1\t730250\t1\t1\t1\t1\tArrow\n9\t2\t400020\t1\t1\t1\t1\tActor\n",
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("spawns.tsv"),
+        "header\n5\t9\t1\t0\t0\t0\n5\t9\t2\t0\t0\t0\n",
+    )
+    .unwrap();
+    let catalog = RuntimeCatalog::from_cache(root).unwrap();
+    let space = WorldSpace::Shared(5);
+    let mut registry = NpcRegistry::default();
+    registry.ensure_space(space, &catalog);
+    for npc in registry.npcs.values_mut() {
+        npc.event_territory = Some(1);
+        npc.template.appear_quest_id = 700;
+        npc.template.appear_quest_task_id = 2;
+        npc.template.hide_quest_id = 700;
+        npc.template.hide_quest_task_id = 2;
+        npc.template.hide_at_task_start = false;
+    }
+    let quest = tera_database::SavedQuest {
+        id: 700,
+        step: 2,
+        progress: 0,
+        target_count: 1,
+        completed: false,
+        terminal_task: None,
+    };
+    let mut visible = HashSet::new();
+    let current = HashMap::from([(quest.id, &quest)]);
+    let scene = registry.spawn_near(space, &catalog, [0.0; 3], &mut visible, &current);
+    assert_eq!(visible.len(), 2);
+    let arrow = scene
+        .spawned
+        .iter()
+        .find(|npc| npc.npc.template_id == 1)
+        .unwrap()
+        .game_id;
+    assert!(
+        registry
+            .despawn_hidden_markers(space, &mut visible, &current)
+            .is_empty()
+    );
+    let mut other = visible.clone();
+    let done = tera_database::SavedQuest { step: 3, ..quest };
+    let advanced = HashMap::from([(done.id, &done)]);
+    let removed = registry.despawn_hidden_markers(space, &mut visible, &advanced);
+    assert_eq!(removed.len(), 1);
+    assert_eq!(removed[0].game_id, arrow);
+    assert!(
+        registry
+            .spawn_near(space, &catalog, [0.0; 3], &mut visible, &advanced)
+            .spawned
+            .is_empty()
+    );
+    assert!(
+        registry
+            .despawn_hidden_markers(space, &mut other, &current)
+            .is_empty()
+    );
+    assert!(other.contains(&arrow));
+}
+
+#[test]
+#[ignore = "requires a locally generated GF 115.02 catalog"]
+fn stepstone_departure_markers_clear_before_travel() {
+    let path = std::env::var_os("TERA_TEST_CATALOG")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| {
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/game_data")
+        });
+    let mut catalog = RuntimeCatalog::from_cache(&path).unwrap();
+    catalog.load_embedded_world_content().unwrap();
+    let catalog = Arc::new(catalog);
+    for (work_id, marker, next) in [(81813, 197, 10), (81812, 207, 3), (81818, 241, 0)] {
+        let work = catalog.work_object(work_id).unwrap();
+        assert!(work.stays_after_work() && work.departure_script_id > 0);
+        let pos = work.locations[0];
+        let space = WorldSpace::Shared(pos.zone_id);
+        let mut registry = NpcRegistry::default();
+        let mut visible = HashSet::new();
+        let mut quest = tera_database::SavedQuest {
+            id: work.quest_id,
+            step: work.first_task,
+            progress: 0,
+            target_count: 1,
+            completed: false,
+            terminal_task: None,
+        };
+        registry.attach_catalog(catalog.clone());
+        registry.ensure_space(space, &catalog);
+        // A quest event supplies the sapling arrow in Shadetree.
+        registry.quest_progress(space, 1, &[(quest.id, quest.step)]);
+        registry.run_events(&mut Players::default().lock(), Instant::now());
+        let scene = registry.spawn_near(
+            space,
+            &catalog,
+            [pos.x, pos.y, pos.z],
+            &mut visible,
+            &HashMap::from([(quest.id, &quest)]),
+        );
+        let arrow = scene
+            .spawned
+            .iter()
+            .find(|npc| npc.npc.template_id == marker)
+            .unwrap_or_else(|| panic!("missing marker {marker} for {work_id}"));
+        quest.step = next;
+        quest.completed = next == 0;
+        let removed = registry.despawn_hidden_markers(
+            space,
+            &mut visible,
+            &HashMap::from([(quest.id, &quest)]),
+        );
+        assert!(
+            removed.iter().any(|npc| npc.game_id == arrow.game_id),
+            "work {work_id} left its arrow visible"
+        );
+    }
+}
+
+#[test]
 fn encounter_spawns_wait_for_the_stage_and_delay_and_are_isolated() {
     let directory = tempfile::tempdir().unwrap();
     let root = directory.path();
