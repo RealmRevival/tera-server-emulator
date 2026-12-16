@@ -9,17 +9,14 @@ impl NpcRegistry {
         let Some(npc) = self.npcs.get_mut(&npc_id).filter(|npc| npc.alive) else {
             return;
         };
-        let fought = npc.aggro_target;
+        let fought = npc.aggro_target.or(npc.last_player_attacker);
         let cancelled = npc.die(now);
+        // Only credit a scripted `killNpc` (e.g. Argon Predator 828:5000 when the spike dies) to
+        // a player who actually fought/damaged that NPC; unaggroed cleanup kills (e.g. remaining
+        // Agitated Ghilliedhus 827:5017 after Varkas dies) drop no loot and award no XP.
         let credited = fought
             .and_then(|id| online.players.get(&id))
-            .filter(|player| npc.space.contains_player(player.id, player.zone))
-            .or_else(|| {
-                online.players.values().find(|player| {
-                    npc.space.contains_player(player.id, player.zone)
-                        && player.visible_npcs.contains(&npc_id)
-                })
-            });
+            .filter(|player| npc.space.contains_player(player.id, player.zone));
         if let Some(player) = credited {
             let _ = player.work_mailbox.try_send(WorkEvent::NpcKilled {
                 npc_id,
