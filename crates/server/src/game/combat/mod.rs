@@ -286,7 +286,7 @@ impl CombatState {
         });
         let hit = self.pending_hits.iter().map(|h| h.due_at).min();
         let stance = if self.in_combat && self.active_skill.is_none() {
-            self.last_combat_at.map(|t| t + combat_timeout())
+            self.last_combat_at.map(|t| t + combat_peace_grace())
         } else {
             None
         };
@@ -305,8 +305,11 @@ impl CombatState {
 }
 
 /// Time without combat actions before the stance ends (`UserCombatStatus@timeoutOnPve`).
-fn combat_timeout() -> Duration {
-    Duration::from_millis(tera_assets::constant("combat_timeout_pve_ms") as u64)
+/// Grace period before leaving combat once no living enemy holds aggro on the player.
+/// Matches the client's weapon-sheathe cadence (the historical server exits combat when no
+/// enemy holds aggro rather than waiting the full 15 s `timeoutOnPve`).
+fn combat_peace_grace() -> Duration {
+    Duration::from_secs(2)
 }
 
 fn stamina_frame(current: i32, max: i32) -> io::Result<Vec<u8>> {
