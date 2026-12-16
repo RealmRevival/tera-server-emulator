@@ -7,13 +7,10 @@ use tera_database::Store;
 use tera_protocol::{packets::*, wire::Packet};
 
 use super::*;
-use crate::session::transport::read_frame;
-use tera_crypto::Session;
+use crate::headless::{HeadlessClient as TestClient, read_frame};
+use tera_datacenter::RuntimeCatalog;
 use tera_protocol::{field_u16, frame, opcode};
-use tokio::{
-    io::{AsyncReadExt, AsyncWriteExt},
-    net::TcpStream,
-};
+use tokio::io::AsyncWriteExt;
 
 mod abnormalities;
 mod combat;
@@ -29,147 +26,6 @@ mod skills;
 mod work_outcomes;
 mod world_content;
 mod world_interactions;
-
-struct TestClient {
-    stream: TcpStream,
-    crypto: Session,
-    skills: S_SKILL_LIST,
-    completed: S_COMPLETED_MISSION_INFO,
-    journal: S_QUEST_INFO,
-    /// The achievement list pushed at world entry.
-    achievements: S_LOAD_ACHIEVEMENT_LIST,
-    stats: S_PLAYER_STAT_UPDATE,
-    /// Area section item rules, collected aside: the client keeps them as background state.
-    item_rules: Vec<S_ENABLE_DISABLE_SELLABLE_ITEM_LIST>,
-}
-
-impl TestClient {
-    async fn connect(address: std::net::SocketAddr, account: &str, id: i32) -> Self {
-        let mut stream = TcpStream::connect(address).await.unwrap();
-        assert_eq!(stream.read_u32_le().await.unwrap(), 1);
-        let client_keys = [[0x17; 128], [0xfe; 128]];
-        let mut server_keys = [[0; 128]; 2];
-        for (client, server) in client_keys.iter().zip(&mut server_keys) {
-            stream.write_all(client).await.unwrap();
-            stream.read_exact(server).await.unwrap();
-        }
-        let crypto = Session::client(
-            &client_keys[0],
-            &client_keys[1],
-            &server_keys[0],
-            &server_keys[1],
-        );
-        let mut client = Self {
-            stream,
-            crypto,
-            skills: S_SKILL_LIST::default(),
-            completed: S_COMPLETED_MISSION_INFO::default(),
-            journal: S_QUEST_INFO::default(),
-            achievements: S_LOAD_ACHIEVEMENT_LIST::default(),
-            stats: S_PLAYER_STAT_UPDATE::default(),
-            item_rules: Vec::new(),
-        };
-        let mut login = vec![10, 0, 0, 0, 0, 0]; // name offset, empty ticket
-        login.extend(account.encode_utf16().chain([0]).flat_map(u16::to_le_bytes));
-        client
-            .write(frame(opcode::C_LOGIN_ARBITER, &login).unwrap())
-            .await;
-        assert_eq!(
-            client.receive::<S_LOADING_SCREEN_CONTROL_INFO>().await.Unk1,
-            0
-        );
-        let playtime = client.receive::<S_REMAIN_PLAY_TIME>().await;
-        assert_eq!((playtime.Type, playtime.Seconds), (6, 0));
-        assert!(client.receive::<S_LOGIN_ARBITER>().await.Passed);
-        let account_info = client.receive::<S_LOGIN_ACCOUNT_INFO>().await;
-        assert_eq!(
-            (account_info.Unk1, account_info.ServerName.as_str()),
-            (1, "Test")
-        );
-
-        client
-            .write(frame(opcode::C_SELECT_USER, &id.to_le_bytes()).unwrap())
-            .await;
-        client.expect(opcode::S_SELECT_USER).await;
-        client.expect(opcode::S_LOGIN).await;
-        client.expect(opcode::S_LOAD_TOPO).await;
-        client
-            .write(frame(opcode::C_LOAD_TOPO_FIN, &[]).unwrap())
-            .await;
-        client.expect(opcode::S_SPAWN_ME).await;
-        client.expect(opcode::S_CURRENT_CHANNEL).await;
-        client.expect(opcode::S_SERVER_TIME).await;
-        client.expect(opcode::S_GUARD_PK_POLICY).await;
-        client.stats = client.receive().await;
-        client.expect(opcode::S_PLAYER_CHANGE_STAMINA).await;
-        client.expect(opcode::S_PLAYER_CHANGE_MP).await;
-        client.expect(opcode::S_INVEN_USERDATA).await;
-        client.expect(opcode::S_ITEMLIST).await;
-        client.expect(opcode::S_ITEMLIST).await;
-        client.expect(opcode::S_USER_ITEMLEVEL_INFO).await;
-        client.skills = client.receive().await;
-        client.expect(opcode::S_CLEAR_QUEST_INFO).await;
-        client
-            .expect(opcode::S_CLEAR_WORLD_QUEST_VILLAGER_INFO)
-            .await;
-        client.completed = client.receive().await;
-        client.journal = client.receive().await;
-        client.expect(opcode::S_DAILY_QUEST_COMPLETE_COUNT).await;
-        client.expect(opcode::S_CREST_INFO).await;
-        client.achievements = client.receive().await;
-        client.expect(opcode::S_VISITED_SECTION_LIST).await;
-        client.expect(opcode::S_USER_BLOCK_LIST).await;
-        // The first world entry of a connection announces the server in the system chat.
-        client.expect(opcode::S_CHAT).await;
-        client
-    }
-
-    async fn send(&mut self, packet: impl Packet) {
-        self.write(packet.encode().unwrap()).await;
-    }
-
-    async fn write(&mut self, mut wire: Vec<u8>) {
-        self.crypto.outbound.apply(&mut wire);
-        self.stream.write_all(&wire).await.unwrap();
-    }
-
-    async fn read(&mut self) -> Vec<u8> {
-        loop {
-            let frame = tokio::time::timeout(
-                Duration::from_secs(3),
-                read_frame(&mut self.stream, &mut self.crypto.inbound),
-            )
-            .await
-            .expect("response deadline")
-            .unwrap();
-            if field_u16(&frame, 2).unwrap() != S_ENABLE_DISABLE_SELLABLE_ITEM_LIST::OPCODE {
-                return frame;
-            }
-            self.item_rules
-                .push(S_ENABLE_DISABLE_SELLABLE_ITEM_LIST::decode(&frame).unwrap());
-        }
-    }
-
-    /// Reads frames until one of type `P` arrives, skipping the others.
-    async fn receive_next<P: Packet>(&mut self) -> P {
-        loop {
-            let bytes = self.read().await;
-            if field_u16(&bytes, 2).unwrap() == P::OPCODE {
-                return P::decode(&bytes).unwrap();
-            }
-        }
-    }
-
-    async fn expect(&mut self, opcode: u16) -> Vec<u8> {
-        let packet = self.read().await;
-        assert_eq!(field_u16(&packet, 2).unwrap(), opcode);
-        packet
-    }
-
-    async fn receive<P: Packet>(&mut self) -> P {
-        P::decode(&self.expect(P::OPCODE).await).unwrap()
-    }
-}
 
 async fn start_test_world(
     solo_zone: Option<i32>,
@@ -227,60 +83,16 @@ async fn host_test_world_observed(
     tokio::task::JoinHandle<()>,
     Arc<fallbacks::Usage>,
 ) {
-    let opcodes = Arc::new(OpcodeMap::load(None).unwrap());
-    let players = online::Players::default();
-    players.lock().solo_zones.extend(solo_zone);
-    let parties = party::Parties::default();
-    let world_npcs = npcs::WorldNpcs::default();
-    world_npcs.lock().attach_catalog(catalog.clone());
-    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let address = listener.local_addr().unwrap();
-    let report = Arc::new(fallbacks::Usage::default());
-    let fallback_usage = report.clone();
-    let server = tokio::spawn(async move {
-        let sim_npcs = world_npcs.clone();
-        let sim_players = players.clone();
-        let sim_fallbacks = fallback_usage.clone();
-        let sim = tokio::spawn(async move {
-            let mut interval = tokio::time::interval(Duration::from_millis(80));
-            loop {
-                interval.tick().await;
-                sim_npcs.lock().tick(&sim_players, &sim_fallbacks, None);
-            }
-        });
-        let mut sessions = JoinSet::new();
-        for _ in 0..connections {
-            let (socket, _) = listener.accept().await.unwrap();
-            let ctx = ServerContext {
-                name: "Test".into(),
-                db: db.clone(),
-                players: players.clone(),
-                parties: parties.clone(),
-                npcs: world_npcs.clone(),
-                opcodes: opcodes.clone(),
-                catalog: catalog.clone(),
-                fallback_usage: fallback_usage.clone(),
-                trace_work_travel: false,
-                timing: None,
-                status_port: 7802,
-            };
-            sessions.spawn(async move { serve(socket, ctx).await });
-        }
-        while let Some(result) = sessions.join_next().await {
-            let error = result.unwrap().unwrap_err();
-            assert!(
-                matches!(
-                    error.kind(),
-                    io::ErrorKind::UnexpectedEof
-                        | io::ErrorKind::ConnectionReset
-                        | io::ErrorKind::ConnectionAborted
-                ),
-                "{error:?}"
-            );
-        }
-        sim.abort();
-    });
-    (address, server, report)
+    let mut config = ServerConfig::new(db, catalog).unwrap();
+    config.name = "Test".into();
+    config.solo_zones.extend(solo_zone);
+    let usage = Arc::new(fallbacks::Usage::default());
+    let server = runtime::start(config, Some(connections), usage.clone())
+        .await
+        .unwrap();
+    let address = server.game_addr;
+    let task = tokio::spawn(async move { server.run_until(std::future::pending()).await.unwrap() });
+    (address, task, usage)
 }
 
 #[tokio::test]

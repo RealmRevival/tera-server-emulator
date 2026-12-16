@@ -39,7 +39,7 @@ pub(super) fn achievement_any_condition(directory: &Path) -> io::Result<Table> {
         }
     }
     Ok(Table {
-        path: "progression/achievement_any_condition.tsv",
+        path: tera_assets::tables::ACHIEVEMENT_ANY_CONDITION.path,
         content: tsv(
             &["achievement_id"],
             ids.into_iter().map(|id| vec![id.to_string()]),
@@ -88,7 +88,7 @@ pub(super) fn complete_buttons(directory: &Path) -> io::Result<Table> {
         }
     }
     Ok(Table {
-        path: "quest/complete_buttons.tsv",
+        path: tera_assets::tables::COMPLETE_BUTTONS.path,
         content: tsv(
             &["quest_id", "task_id", "string_id"],
             rows.into_iter().map(|((quest, task), string)| {
@@ -153,7 +153,7 @@ pub(super) fn task_items(directory: &Path) -> io::Result<Table> {
         }
     }
     Ok(Table {
-        path: "quest/task_items.tsv",
+        path: tera_assets::tables::TASK_ITEMS.path,
         content: tsv(
             &["quest_id", "task_id", "granted", "consumed"],
             rows.into_iter()
@@ -263,7 +263,7 @@ pub(super) fn item_sections(directory: &Path) -> io::Result<Table> {
         }
     }
     Ok(Table {
-        path: "area/item_sections.tsv",
+        path: tera_assets::tables::ITEM_SECTIONS.path,
         content: tsv(
             &[
                 "continent",
@@ -356,7 +356,7 @@ pub(super) fn hunt_credit(directory: &Path) -> io::Result<Table> {
         }
     }
     Ok(Table {
-        path: "quest/hunt_credit.tsv",
+        path: tera_assets::tables::HUNT_CREDIT.path,
         content: tsv(
             &[
                 "quest_id",
@@ -445,7 +445,7 @@ pub(super) fn abnormality_tasks(directory: &Path) -> io::Result<Table> {
         }
     }
     Ok(Table {
-        path: "quest/abnormality_tasks.tsv",
+        path: tera_assets::tables::ABNORMALITY_TASKS.path,
         content: tsv(
             &[
                 "quest_id",
@@ -464,6 +464,55 @@ pub(super) fn abnormality_tasks(directory: &Path) -> io::Result<Table> {
                         abnormality.to_string(),
                     ]
                 }),
+        ),
+    })
+}
+
+/// Abnormalities applied to the player when a quest task completes (`완료시이상상태적용`),
+/// which GF strips from its quest data (e.g. `59904:2 -> 98270001` speed buff).
+pub(super) fn task_abnormalities(directory: &Path) -> io::Result<Table> {
+    let quests = directory.join("QuestData");
+    let mut paths: Vec<PathBuf> = fs::read_dir(&quests)?
+        .filter_map(|entry| entry.ok().map(|entry| entry.path()))
+        .filter(|path| path.extension().is_some_and(|ext| ext == "quest"))
+        .collect();
+    paths.sort();
+    let mut rows = BTreeMap::new();
+    for path in paths {
+        let text = fs::read_to_string(&path)?;
+        let document = parse(text.trim_start_matches('\u{feff}'))?;
+        let root = document.root_element();
+        let Some(quest) = root
+            .attribute("id")
+            .and_then(|id| id.trim().parse::<i32>().ok())
+        else {
+            continue;
+        };
+        for task in root.descendants().filter(|node| node.has_tag_name("Task")) {
+            let Some(task_id) = task
+                .attribute("id")
+                .and_then(|id| id.trim().parse::<i32>().ok())
+            else {
+                continue;
+            };
+            let Some(abnormality) = child(task, "Body")
+                .and_then(|body| child(body, "완료시이상상태적용"))
+                .and_then(|node| node.text())
+                .and_then(|text| text.trim().parse::<u32>().ok())
+                .filter(|&id| id > 0)
+            else {
+                continue;
+            };
+            rows.insert((quest, task_id), abnormality);
+        }
+    }
+    Ok(Table {
+        path: tera_assets::tables::TASK_ABNORMALITIES.path,
+        content: tsv(
+            &["quest_id", "task_id", "abnormality_id"],
+            rows.into_iter().map(|((quest, task), abnormality)| {
+                vec![quest.to_string(), task.to_string(), abnormality.to_string()]
+            }),
         ),
     })
 }

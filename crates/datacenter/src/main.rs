@@ -555,34 +555,7 @@ fn build_catalog(args: &[OsString]) -> io::Result<()> {
     {
         fs::create_dir_all(parent)?;
     }
-    let mut staging = output.clone().into_os_string();
-    staging.push(".extracting");
-    let staging = PathBuf::from(staging);
-    if staging.exists() {
-        fs::remove_dir_all(&staging)?;
-    }
-    let document = load_document(&input.unwrap_or_else(default_datacenter))?;
-    let result = export::extract_as(
-        &document,
-        &staging,
-        &BTreeSet::new(),
-        export::ExtractFormat::ImageOnly,
-    )
-    .and_then(|()| {
-        drop(document);
-        catalog::generate_with(
-            &staging,
-            &output,
-            catalog::GenerateOptions {
-                jobs: None,
-                reuse: None,
-                binary,
-            },
-        )
-    });
-    let cleanup = fs::remove_dir_all(&staging);
-    result?;
-    cleanup
+    catalog::build_from_datacenter(&input.unwrap_or_else(default_datacenter), &output, binary)
 }
 
 fn world_tables(args: &[OsString]) -> io::Result<()> {

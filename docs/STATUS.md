@@ -1,8 +1,35 @@
 # Research & Implementation Status
 
+Pinned emu-reporting for playtest pagination and datasheet coverage. Summary output matched all existing register pages on isolated copies. Game data and labels remain local.
+
+RealmRevival now hosts the project and shared libraries. Keep the old GitHub namespace unused so installed launchers can follow redirects.
+
+## Source organization and table checks
+- An encrypted loopback client recovers the saved village zone and coordinates after shutdown during travel.
+- Release checks run independently before packaging. Manual builds default to artifacts and version tag pushes still publish.
+- The release notes generator handles both published tags, including the first tag on Windows PowerShell.
+- The standalone emu-telemetry library now provides NPC and dispatch timing.
+- The pinned emu-assets parser checks TSV widths and keeps source line numbers. Game schemas stay local.
+- Lifecycle tests use emu-testkit for loopback reservations, release checks and deadlines.
+- The pinned emu-runtime crate handles listener rollback and a five-second session grace period.
+- Launcher tests inspect the server command for explicit options, unset placeholders and both network ports. The option catalog remains embedded.
+- The new server module layout passes workspace tests, Clippy and the generated protocol report check.
+- Headless clients reconnect to the same store across runtime restarts. Fixed-count fixtures now exercise the production bootstrap and preserve the 80 ms scenario clock.
+- Server lifecycle tests pass for status bind failure, ephemeral HTTP status, game handshake, shutdown and restart on the same ports.
+- The code generator separates route analysis, protocol reports, command coverage and gameplay reports. The progress check, workspace build, 248 standard tests, both GF catalog tests and Clippy passed.
+- Quest persistence separates event savepoints from item, progression and travel effects. All 20 database tests pass.
+- The catalog inspector runs separate world, item, skill, quest and service checks with a shared index and deterministic result ordering.
+- Workspace tests cover NPC launches, impacts, event tasks and GM argument parsing. Encrypted quest and skill scenarios are grouped by behavior.
+- Tests regenerate the complete embedded world, check registered gameplay files and reject invalid parent links, profiles, headers and unused tables. A forced replacement failure restores both originals.
+- DataCenter tests pass after isolating table I/O, shared profiles, world imports, quest objectives and combat skill extraction.
+- The gameplay modules share the TSV row parser. Asset tests exercise class, resource and combat lookups through the crate root.
+- Gameplay readers and datasheet writers share path constants. The progress check passes with the new coverage and class paths.
+- World tables and corrections share a nested layout. Round-trip and embedded correction tests pass.
+- The build and importer resolve logical table IDs through a shared registry. Discovery rejects unregistered TSV files.
+
 ## Combat AI, dungeon events and GF 115.02 parity (2026-12-13)
 
-Catalog format 36 extracts GF `Anger@gaugeSize`. NPC aggro follows the historical hate list (highest entry, new-target bonus, per-second decay of other entries) and anger mode fills from damage up to the authored gauge for the authored time (`combat/npc_anger.tsv`); templates without a gauge, including the Stepstone monsters, never enrage. Aggro is weighted by sight, hate skills and reactions and spreads each second to same-clan NPCs in range (`npcAggro` world table), replacing the hunting-zone pull. Skill taunts, forced top aggro and flat aggro/anger per hit come from `combat/skill_aggro.tsv`. Scripted dungeon events also start from quest progress, territory entry and exit, NPC states and kill counters, and can kill a territory's NPCs, turn their AI off, play movies and finish quest tasks (`updateQuest`). Catalog formats 37 and 38 add the hunt-collect, dungeon-event and abnormality quest task kinds. AI direction conditions (`GetTargetDir`, `PcTargetByDirectionEx`) and `IsPrevAttack` follow the historical evaluation, and flat defence reduction precedes piercing. Headless only; desktop verification pending.
+Catalog format 36 extracts GF `Anger@gaugeSize`. NPC aggro follows the historical hate list (highest entry, new-target bonus, per-second decay of other entries) and anger mode fills from damage up to the authored gauge for the authored time (`combat/npc/anger.tsv`); templates without a gauge, including the Stepstone monsters, never enrage. Aggro is weighted by sight, hate skills and reactions and spreads each second to same-clan NPCs in range (`npcAggro` world table), replacing the hunting-zone pull. Skill taunts, forced top aggro and flat aggro/anger per hit come from `combat/skills/aggro.tsv`. Scripted dungeon events also start from quest progress, territory entry and exit, NPC states and kill counters, and can kill a territory's NPCs, turn their AI off, play movies and finish quest tasks (`updateQuest`). Catalog formats 37 and 38 add the hunt-collect, dungeon-event and abnormality quest task kinds. AI direction conditions (`GetTargetDir`, `PcTargetByDirectionEx`) and `IsPrevAttack` follow the historical evaluation, and flat defence reduction precedes piercing. Headless only; desktop verification pending.
 
 Catalog format 35 adds GF 110+ `<StatLink>` dynamic debuff scaling (resolving caster-scaled resistance cuts on NPCs and self-buffs) and authored `ChargingStageList` held-charge limits (`max_charge_ms`). Combat AI now imports and executes authored `AngerMode` behaviors (`angerBehaviorId` / `angerBehaviorType`) while an NPC is enraged, `social` works (`S_SOCIAL`), and target-angle (`GetTargetDir`, `PcTargetByDirectionEx`), skill-range (`IsInSkillAttackRange`) and target-class (`GetTargetClass`) expressions. Dungeon events now support `eliminate`, `timer`, `npcreset` and `initialize` triggers plus `timer` and `eventstate` tasks. Monsters entering combat against a player alert idle same-hunting-zone allies within 250 units (aggro cooperation). All GF `100.02` → `115.02` patch notes and differences are recorded in [GF 115.02 differences](GF_115_DIFFERENCES.md). Unit and importer tests cover all new rules; desktop verification remains open.
 
@@ -69,7 +96,7 @@ Only desktop testers mark checkboxes. Source keys stay in Markdown comments. Unr
 ## Blocking (2026-12-11)
 
 - Holding a GF defence skill blocks NPC attacks from the front half, or from every side when the skill authors `allDirection`. A blocked hit deals no damage and broadcasts `S_DEFEND_SUCCESS`.
-- Catalog format 19: a held block spends its authored stamina each interval (Lancer Shield Defence 50 RE every 500 ms) and breaks when the pool cannot pay. Spending stamina holds regeneration for the historical `stRecoveryDelay` (3 s on Lancer and Warrior skills, 1 s on Evasive Roll; `combat/stamina_recovery_delays.tsv`), so a Lancer can block for about 15 s. A block lasts until it is released or its stamina runs out; other held skills still end after 8 s.
+- Catalog format 19: a held block spends its authored stamina each interval (Lancer Shield Defence 50 RE every 500 ms) and breaks when the pool cannot pay. Spending stamina holds regeneration for the historical `stRecoveryDelay` (3 s on Lancer and Warrior skills, 1 s on Evasive Roll; `combat/resources/recovery_delays.tsv`), so a Lancer can block for about 15 s. A block lasts until it is released or its stamina runs out; other held skills still end after 8 s.
 - NPC skills with `ignoreDefence` (5,605 attacks) and areas with `subIgnoreDefence` (841) pass through blocks. Skills with `afterDefenceSuccess="onlyAfter"` (146, Riposte and the Warrior follow-ups) need a block in the last 2 s (an emulator assumption) and spend it.
 - Encrypted loopback covers the frontal block, a hit from behind, an unblockable hit, the follow-up gate and the stamina drain; desktop rendering is unverified. Not modelled: player-vs-player blocks (the server has no PvP damage) and the historical forced attack after repeated blocks, which only two TW 100.02 AI entries author and GF does not ship.
 

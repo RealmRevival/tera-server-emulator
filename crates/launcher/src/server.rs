@@ -1,8 +1,23 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 use crate::settings::Settings;
-pub use emu_launcher_core::gm_bridge::{OnlinePlayer, ServerStatus as Status};
-use emu_launcher_core::{gm_bridge::GmBridgeClient, process::ManagedProcess};
+use emu_launcher_core::{
+    gm_bridge::{GmBridgeClient, ServerStatus},
+    process::ManagedProcess,
+};
+use serde::Deserialize;
 use std::{env, io, path::PathBuf, process::Command, time::Duration};
+
+/// TERA-specific online character entry reported by `GET /api/status`.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq)]
+pub struct OnlinePlayer {
+    pub name: String,
+    #[serde(default)]
+    pub zone: i32,
+    #[serde(default)]
+    pub level: i32,
+}
+
+pub type Status = ServerStatus<OnlinePlayer>;
 
 pub const SERVER_LOG: &str = "data/rust_server.log";
 
@@ -14,6 +29,28 @@ pub fn start_local(settings: &Settings) -> io::Result<ManagedProcess> {
         )?
         .canonicalize()
         .map_err(|e| io::Error::new(e.kind(), format!("Could not find tera-server.exe: {e}")))?;
+    let command = server_command(exe, settings);
+    ManagedProcess::spawn(command, &settings.root.join(SERVER_LOG))
+}
+
+pub fn status(port: u16) -> io::Result<Status> {
+    GmBridgeClient::localhost(port)
+        .timeout(Duration::from_secs(2))
+        .status_as()
+}
+
+pub fn send_gm_command(port: u16, player: &str, command: &str) -> io::Result<String> {
+    let reply = GmBridgeClient::localhost(port)
+        .timeout(Duration::from_secs(3))
+        .send_command(player, command)?;
+    if reply.ok {
+        Ok(reply.message)
+    } else {
+        Err(io::Error::other(reply.message))
+    }
+}
+
+fn server_command(exe: PathBuf, settings: &Settings) -> Command {
     let mut command = Command::new(exe);
     command
         .current_dir(&settings.root)
@@ -27,22 +64,33 @@ pub fn start_local(settings: &Settings) -> io::Result<ManagedProcess> {
             command.env_remove(&spec.key);
         }
     }
-    ManagedProcess::spawn(command, &settings.root.join(SERVER_LOG))
+
+    command
 }
 
-pub fn status(port: u16) -> io::Result<Status> {
-    GmBridgeClient::localhost(port)
-        .timeout(Duration::from_secs(2))
-        .status()
-}
-
-pub fn send_gm_command(port: u16, player: &str, command: &str) -> io::Result<String> {
-    let reply = GmBridgeClient::localhost(port)
-        .timeout(Duration::from_secs(3))
-        .send_command(player, command)?;
-    if reply.ok {
-        Ok(reply.message)
-    } else {
-        Err(io::Error::other(reply.message))
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn placeholders_stay_unset_and_overrides_reach_the_process() {
+        let mut settings = Settings::default();
+        settings
+            .server_options
+            .insert("TERA_TRACE_WORK_TRAVEL".into(), "1".into());
+        settings
+            .server_options
+            .insert("TERA_SERVER_NAME".into(), " Example ".into());
+        let command = server_command("test".into(), &settings);
+        let vars: std::collections::BTreeMap<_, _> = command
+            .get_envs()
+            .map(|(key, value)| (key.to_str().unwrap(), value.map(|v| v.to_str().unwrap())))
+            .collect();
+        assert_eq!(vars["TERA_PORT"], Some("7801"));
+        assert_eq!(vars["TERA_STATUS_PORT"], Some("7802"));
+        assert_eq!(vars["TERA_SERVER_NAME"], Some("Example"));
+        assert_eq!(vars["TERA_TRACE_WORK_TRAVEL"], Some("1"));
+        assert_eq!(vars["TERA_DEBUG_PASSIVE_NPCS"], None);
+        assert_eq!(vars["TERA_NPC_IMPACT_DEADLINES"], None);
+        assert_eq!(vars["TERA_GAME_DATA_PATH"], None);
     }
 }

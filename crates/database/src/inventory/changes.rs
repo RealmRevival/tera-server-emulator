@@ -191,6 +191,23 @@ pub(crate) fn apply_delta(
     }
 }
 
+/// Removes up to `amount` copies from the bag and succeeds whatever the bag holds.
+pub(crate) fn discard_owned(
+    tx: &impl WriteScope,
+    owner: i32,
+    item: u32,
+    amount: u32,
+) -> Result<bool> {
+    let held: i64 = tx.query_row(
+        "SELECT COALESCE(SUM(amount),0) FROM inventory_items
+         WHERE character_id=?1 AND container=0 AND item_id=?2",
+        params![owner, item],
+        |row| row.get(0),
+    )?;
+    let taken = u32::try_from(held.clamp(0, i64::from(amount))).unwrap_or(0);
+    remove_items(tx, owner, item, taken)
+}
+
 /// Ownership includes storage and equipment. Recovery can fill a deficit but
 /// never moves the player's existing stacks back to the bag.
 pub(crate) fn restore_missing(

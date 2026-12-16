@@ -36,22 +36,16 @@ fn main() -> io::Result<()> {
     embed_world_tables("world_corrections", "world_corrections.rs")
 }
 
-/// Lists every `assets/world/*.tsv` for `include_str!`, so new child tables need no code change.
+#[path = "src/world_tables/layout.rs"]
+mod layout;
+
 fn embed_world_tables(folder: &str, output: &str) -> io::Result<()> {
     let directory = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../assets")
         .join(folder);
     println!("cargo:rerun-if-changed={}", directory.display());
-    let mut names: Vec<String> = fs::read_dir(&directory)?
-        .filter_map(|entry| {
-            let path = entry.ok()?.path();
-            (path.extension()? == "tsv").then(|| path.file_stem()?.to_str().map(str::to_owned))?
-        })
-        .collect();
-    names.sort();
     let mut code = String::from("&[\n");
-    for name in names {
-        let path = directory.join(format!("{name}.tsv"));
+    for (name, path) in layout::discover(&directory)? {
         println!("cargo:rerun-if-changed={}", path.display());
         code.push_str(&format!(
             "    ({name:?}, include_str!({:?})),\n",

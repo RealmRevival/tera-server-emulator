@@ -1,0 +1,262 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+use super::*;
+
+/// Snapshot for `S_TARGET_INFO` + `S_SHOW_HP`.
+pub struct NpcTargetInfo {
+    pub hp: i64,
+    pub max_hp: i64,
+    pub enemy: bool,
+    pub level: i32,
+    pub abnormalities: Vec<(u32, i64)>,
+}
+
+impl NpcRegistry {
+    pub fn has_aggro_on(&self, char_id: i32) -> bool {
+        self.npcs
+            .values()
+            .any(|npc| npc.alive && npc.aggro_target == Some(char_id))
+    }
+
+    pub fn npc_hp(&self, space: WorldSpace, npc_id: u64) -> Option<(i64, i64, bool)> {
+        let npc = self.npcs.get(&npc_id)?;
+        (npc.space == space && npc.alive).then_some((npc.hp, npc.max_hp, npc.can_be_attacked()))
+    }
+
+    pub fn npc_target_info(&self, space: WorldSpace, npc_id: u64) -> Option<NpcTargetInfo> {
+        let npc = self.npcs.get(&npc_id)?;
+        if npc.space != space || !npc.alive {
+            return None;
+        }
+        let now = std::time::Instant::now();
+        let abnormalities = npc
+            .abnormalities
+            .iter()
+            .filter_map(|&(id, expires)| {
+                let remaining = expires.checked_duration_since(now)?;
+                Some((id, remaining.as_millis().min(i64::MAX as u128) as i64))
+            })
+            .collect();
+        Some(NpcTargetInfo {
+            hp: npc.hp,
+            max_hp: npc.max_hp,
+            enemy: npc.can_be_attacked(),
+            level: npc.template.level,
+            abnormalities,
+        })
+    }
+
+    pub fn npc_key(&self, space: WorldSpace, npc_id: u64) -> Option<QuestNpc> {
+        let npc = self.npcs.get(&npc_id)?;
+        (npc.space == space && npc.alive).then_some(npc.template.key)
+    }
+
+    /// Game ID of the player the NPC is fighting, or 0.
+    pub fn npc_target_game_id(&self, space: WorldSpace, npc_id: u64) -> u64 {
+        self.npcs
+            .get(&npc_id)
+            .filter(|npc| npc.space == space)
+            .and_then(|npc| npc.aggro_target)
+            .map_or(0, game_id)
+    }
+
+    pub fn npc_position(&self, space: WorldSpace, npc_id: u64) -> Option<[f32; 3]> {
+        let npc = self.npcs.get(&npc_id)?;
+        (npc.space == space && npc.alive).then_some(npc.xyz)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn find_targets(
+        &self,
+        space: WorldSpace,
+        visible: &HashSet<u64>,
+        origin: [f32; 3],
+        heading: i16,
+        range: f32,
+        angle_deg: f32,
+        max_targets: usize,
+        explicit_target: u64,
+        explicit_locked: bool,
+        explicit_only: bool,
+    ) -> Vec<u64> {
+        let range = if range > 0.0 { range } else { 220.0 };
+        let range_sq = range * range;
+        if explicit_target != 0
+            && visible.contains(&explicit_target)
+            && let Some(npc) = self.npcs.get(&explicit_target)
+            && npc.space == space
+            && npc.alive
+            && npc.can_be_attacked()
+            // The allowance for the target's body and movement grows with the area, so a
+            // contact-sized area does not reach a target the skill's main hit would.
+            && (explicit_locked
+                || npc.hit_bodies().any(|(center, radius, height)| {
+                    let horizontal = dist_sq_2d(center, origin).sqrt();
+                    let vertical = origin[2] - origin[2].clamp(center[2], center[2] + height);
+                    (horizontal - radius).max(0.0).powi(2) + vertical.powi(2)
+                        <= (range + range.min(80.0)).powi(2)
+                }))
+        {
+            return vec![explicit_target];
+        }
+        if explicit_only {
+            return Vec::new();
+        }
+        let rad = f32::from(heading) * (PI / 32_768.0);
+        let (fx, fy) = (rad.cos(), rad.sin());
+        let half_cos = if angle_deg > 0.0 && angle_deg < 359.0 {
+            Some((angle_deg.to_radians() * 0.5).cos())
+        } else {
+            None
+        };
+        let mut hits: Vec<(f32, u64)> = self
+            .npcs
+            .values()
+            .filter(|npc| {
+                npc.space == space
+                    && npc.alive
+                    && npc.can_be_attacked()
+                    && visible.contains(&npc.game_id)
+            })
+            .filter_map(|npc| {
+                npc.hit_bodies()
+                    .filter_map(|(center, body_radius, height)| {
+                        let dx = center[0] - origin[0];
+                        let dy = center[1] - origin[1];
+                        let vertical = origin[2] - origin[2].clamp(center[2], center[2] + height);
+                        let horizontal = dx.hypot(dy);
+                        let d2 = (horizontal - body_radius).max(0.0).powi(2) + vertical.powi(2);
+                        if d2 > range_sq {
+                            return None;
+                        }
+                        if let Some(min_cos) = half_cos
+                            && horizontal > body_radius.max(1.0)
+                        {
+                            let spread = (body_radius / horizontal).asin();
+                            let half_angle = min_cos.acos() + spread;
+                            if half_angle < PI
+                                && (dx * fx + dy * fy) / horizontal < half_angle.cos()
+                            {
+                                return None;
+                            }
+                        }
+                        Some(d2)
+                    })
+                    .min_by(f32::total_cmp)
+                    .map(|d2| (d2, npc.game_id))
+            })
+            .collect();
+        hits.sort_by(|(a, _), (b, _)| a.total_cmp(b));
+        hits.into_iter()
+            .map(|(_, id)| id)
+            .take(max_targets.max(1))
+            .collect()
+    }
+
+    /// The first attackable NPC a projectile meets on its way from `origin` along the
+    /// horizontal direction `dir` (unit length) over `length` units, and how far it flew.
+    /// `radius` is the projectile's own radius plus an allowance for the target's body.
+    pub fn projectile_target(
+        &self,
+        space: WorldSpace,
+        visible: &HashSet<u64>,
+        origin: [f32; 3],
+        dir: [f32; 2],
+        length: f32,
+        radius: f32,
+    ) -> Option<(u64, f32)> {
+        self.projectile_targets(space, visible, origin, dir, length, radius, 1)
+            .into_iter()
+            .next()
+    }
+
+    /// Attackable visible NPCs hit by a projectile travelling from `origin` along unit horizontal
+    /// direction `dir` over `length` units, ordered nearest first.
+    #[allow(clippy::too_many_arguments)]
+    pub fn projectile_targets(
+        &self,
+        space: WorldSpace,
+        visible: &HashSet<u64>,
+        origin: [f32; 3],
+        dir: [f32; 2],
+        length: f32,
+        radius: f32,
+        max_targets: usize,
+    ) -> Vec<(u64, f32)> {
+        let mut hits: Vec<(u64, f32)> = self
+            .npcs
+            .values()
+            .filter(|npc| {
+                npc.space == space
+                    && npc.alive
+                    && npc.can_be_attacked()
+                    && visible.contains(&npc.game_id)
+                    && (npc.xyz[2] - origin[2]).abs() <= PROJECTILE_HEIGHT_TOLERANCE
+            })
+            .filter_map(|npc| {
+                let dx = npc.xyz[0] - origin[0];
+                let dy = npc.xyz[1] - origin[1];
+                let along = dx * dir[0] + dy * dir[1];
+                let side = dx * dir[1] - dy * dir[0];
+                (along >= -radius && along <= length + radius && side.abs() <= radius)
+                    .then_some((npc.game_id, along.max(0.0)))
+            })
+            .collect();
+        hits.sort_by(|(_, a), (_, b)| a.total_cmp(b));
+        hits.truncate(max_targets);
+        hits
+    }
+
+    /// Combat stats of an attackable NPC and the side the attacker stands on. `None` when the
+    /// catalog has no authored defence for it.
+    pub fn defender(
+        &self,
+        space: WorldSpace,
+        npc_id: u64,
+        attacker: [f32; 3],
+    ) -> Option<(crate::damage::Defender, crate::damage::Direction)> {
+        let npc = self.npcs.get(&npc_id)?;
+        if npc.space != space || !npc.alive || npc.template.defence <= 0.0 {
+            return None;
+        }
+        Some((
+            crate::damage::Defender::npc(
+                npc.template.key.hunting_zone_id,
+                npc.template.key.template_id,
+                npc.template.level,
+                npc.template.defence,
+                npc.template.size,
+            ),
+            crate::damage::Direction::from_positions(npc.xyz, npc.heading, attacker),
+        ))
+    }
+
+    /// Context of a living NPC needed by conditional passivities when an attack lands.
+    pub fn attack_context(
+        &self,
+        space: WorldSpace,
+        npc_id: u64,
+        attacker: [f32; 3],
+        attacker_char_id: i32,
+    ) -> Option<NpcAttackContext> {
+        let npc = self.npcs.get(&npc_id)?;
+        let now = Instant::now();
+        (npc.space == space && npc.alive).then(|| NpcAttackContext {
+            direction: crate::damage::Direction::from_positions(npc.xyz, npc.heading, attacker),
+            size: npc.template.size,
+            hp_ratio: npc.hp as f64 / npc.max_hp.max(1) as f64,
+            enraged: npc.is_enraged(now),
+            aggro_on_attacker: npc.aggro_target == Some(attacker_char_id),
+            in_reaction: npc.air_reaction.is_some_and(|air| air.is_active(now)),
+        })
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct NpcAttackContext {
+    pub direction: crate::damage::Direction,
+    pub size: tera_datacenter::NpcSize,
+    pub hp_ratio: f64,
+    pub enraged: bool,
+    pub aggro_on_attacker: bool,
+    pub in_reaction: bool,
+}

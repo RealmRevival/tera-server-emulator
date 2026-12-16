@@ -1,0 +1,167 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+use super::*;
+
+fn emits_abnormality(skill: &tera_datacenter::PlayerSkill, abnormality_id: u32) -> bool {
+    skill
+        .connection_effect
+        .is_some_and(|effect| effect.abnormality_id == abnormality_id)
+        || skill
+            .self_abnormalities
+            .iter()
+            .any(|effect| effect.abnormality_id == abnormality_id)
+}
+
+fn is_chain_marker_abnormality(
+    catalog: &RuntimeCatalog,
+    template: u32,
+    button_skill: &tera_datacenter::PlayerSkill,
+    abnormality_id: u32,
+) -> bool {
+    emits_abnormality(button_skill, abnormality_id)
+        || button_skill.connections.iter().any(|rule| {
+            catalog
+                .combat
+                .player_skill(template, rule.skill_id)
+                .is_some_and(|target| emits_abnormality(target, abnormality_id))
+        })
+}
+
+pub(in crate::game::combat) fn connected_cast(
+    catalog: &RuntimeCatalog,
+    visit: &Visit,
+    requested: u32,
+) -> Option<(u32, u32, Option<u32>)> {
+    let template = visit.template_id();
+    let now = tokio::time::Instant::now();
+    let previous = visit
+        .combat
+        .last_cast
+        .as_ref()
+        .filter(|cast| cast.expires_at > now);
+    let previous_skill =
+        previous.and_then(|cast| catalog.combat.player_skill(template, cast.skill_id));
+    let mut button = catalog
+        .combat
+        .change_skill_button(template, requested)
+        .unwrap_or(requested);
+    let Some(mut button_skill) = catalog.combat.player_skill(template, button) else {
+        return Some((requested, button, None));
+    };
+    let matches = |rule: &tera_datacenter::SkillConnection| {
+        let excluded = previous_skill.is_some_and(|prior| {
+            rule.excluded_categories
+                .iter()
+                .any(|category| prior.categories.contains(category))
+        });
+        !excluded
+            && if let Some(abnormality) = rule.required_abnormality {
+                visit.can_inspect_abnormality(visit.game_id(), abnormality)
+            } else {
+                !rule.required_categories.is_empty()
+                    && previous_skill.is_some_and(|prior| {
+                        rule.required_categories
+                            .iter()
+                            .all(|category| prior.categories.contains(category))
+                    })
+            }
+    };
+    let candidates = |skill: &tera_datacenter::PlayerSkill| {
+        skill
+            .connections
+            .iter()
+            .filter(|rule| matches(rule))
+            .filter_map(|rule| {
+                catalog
+                    .combat
+                    .player_skill(template, rule.skill_id)
+                    .map(|target| (target, rule.required_abnormality))
+            })
+            .collect::<Vec<_>>()
+    };
+
+    // Unwrap pure redirect / ChangeSkill wrappers (e.g. Valkyrie Slash 10199 -> 10100 or
+    // 15100 during Ragnarok, or Brawler Counter 20100 -> 20112 after Punch even while 20111's
+    // abnormality is still active) before resolving the target skill's own combo connections.
+    let mut redirected = false;
+    if !button_skill.is_connect && button_skill.stage_durations_ms.is_empty() {
+        let wrapper_candidates = candidates(button_skill);
+        let wrapper_target = wrapper_candidates
+            .iter()
+            .find(|&&(target, _)| target.is_connect && !candidates(target).is_empty())
+            .or_else(|| wrapper_candidates.first())
+            .map(|&(target, _)| target)
+            .or_else(|| {
+                (button_skill.redirect_skill_id != 0)
+                    .then(|| {
+                        catalog
+                            .combat
+                            .player_skill(template, button_skill.redirect_skill_id)
+                    })
+                    .flatten()
+            });
+        if let Some(target) = wrapper_target {
+            button = target.skill_id;
+            button_skill = target;
+            redirected = true;
+        }
+    }
+
+    let mut matched = None;
+    for (skill, required_abnormality) in candidates(button_skill) {
+        if skill.is_connect
+            && skill
+                .connections
+                .iter()
+                .any(|rule| !rule.required_categories.is_empty())
+        {
+            if let Some((action, nested_abn)) = candidates(skill).first().copied() {
+                let consumed = nested_abn
+                    .filter(|&abn| is_chain_marker_abnormality(catalog, template, skill, abn));
+                matched = Some((action, consumed));
+                break;
+            }
+        } else if matched.is_none() {
+            let consumed = required_abnormality
+                .filter(|&abn| is_chain_marker_abnormality(catalog, template, button_skill, abn));
+            matched = Some((skill, consumed));
+        }
+    }
+    if let Some((action, consumed)) = matched {
+        if button_skill.is_connect
+            && previous.is_some_and(|cast| cast.button_id == button && cast.ready_at > now)
+        {
+            return None;
+        }
+        return Some((action.skill_id, button, consumed));
+    }
+    if let Some(prior) = previous
+        && let Some(previous_skill) = previous_skill
+        && catalog
+            .combat
+            .player_skill(template, prior.button_id)
+            .is_some_and(|skill| skill.is_connect)
+    {
+        let next = previous_skill.connect_next_skill_id;
+        if next != 0
+            && (button == prior.button_id || requested == next)
+            && catalog.combat.player_skill(template, next).is_some()
+        {
+            return (prior.ready_at <= now).then_some((next, prior.button_id, None));
+        }
+    }
+    if button_skill.is_connect
+        && previous.is_some_and(|cast| cast.button_id == button && cast.ready_at > now)
+    {
+        return None;
+    }
+    if button_skill.redirect_skill_id != 0
+        && button_skill.stage_durations_ms.is_empty()
+        && catalog
+            .combat
+            .player_skill(template, button_skill.redirect_skill_id)
+            .is_some()
+    {
+        return Some((button_skill.redirect_skill_id, button, None));
+    }
+    Some((if redirected { button } else { requested }, button, None))
+}

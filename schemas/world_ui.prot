@@ -284,6 +284,32 @@ packet C_SET_TARGET_INFO {
     uint64 Target;
 }
 
+struct TargetAbnormalityEntry {
+    uint32 Id;
+    int64 Duration = 0;
+    uint32 Stacks = 1;
+}
+
+struct TargetExtraEntry {
+    uint32 Id = 0;
+}
+
+# Opens `S1UI_TargetInfo` with target HP ratio (`0.0..=1.0`), level, and active abnormalities.
+packet S_TARGET_INFO {
+    array<TargetAbnormalityEntry> Abnormalities;
+    array<TargetExtraEntry> Extra;
+    uint64 GameId;
+    float HpRatio = 1.0f;
+    float MpRatio = 0.0f;
+    int32 Level = 1;
+    float StackRatio = 0.0f;
+    float UnkFloat = 0.0f;
+    uint32 Unk1 = 0;
+    uint32 Unk2 = 0;
+    uint32 Unk3 = 0;
+    uint32 Unk4 = 0;
+}
+
 packet C_FACIAL_ATTACHMENT {
     bool Show;
 }

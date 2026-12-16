@@ -77,6 +77,9 @@ pub struct SkillAnimSeq {
     pub z_rate: f32,
     #[serde(default, deserialize_with = "null_to_default")]
     pub distance: f32,
+    /// Authored `AnimationData@moveDir` heading offset in 16-bit turn units (`0` = forward).
+    #[serde(default, skip_serializing_if = "is_zero_i16")]
+    pub move_dir: i16,
 }
 
 #[derive(Clone, Deserialize, Serialize)]
@@ -99,7 +102,7 @@ pub struct PlayerSkill {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stamina_cost: Option<i32>,
     /// Time after this skill spends stamina before the pool regenerates again. GF strips the
-    /// historical `stRecoveryDelay`; `combat/stamina_recovery_delays.tsv` restores it.
+    /// historical `stRecoveryDelay`; `combat/resources/recovery_delays.tsv` restores it.
     #[serde(default, skip_serializing_if = "zero_u32")]
     pub stamina_recovery_delay_ms: u32,
     /// Authored `Property@afterDefenceSuccess="onlyAfter"`: the skill (Riposte, Shield

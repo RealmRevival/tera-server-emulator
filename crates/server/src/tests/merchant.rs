@@ -44,6 +44,9 @@ async fn storefront_checks_range_and_settles_mixed_baskets_atomically() {
     alice.expect(opcode::S_REPLY_REQUEST_CONTRACT).await;
     let contract = alice.receive::<S_REQUEST_CONTRACT>().await;
     assert_eq!(contract.RecipientName, "Local Supplies");
+    let sell_list = alice.receive::<S_STORE_SELL_LIST>().await;
+    assert_eq!(sell_list.ContractId, contract.Id);
+    assert!(!sell_list.Tabs[0].Items.is_empty());
     assert!(alice.receive::<S_STORE_BASKET>().await.BuyItems.is_empty());
 
     let buy = C_STORE_BUY_ADD_BASKET {

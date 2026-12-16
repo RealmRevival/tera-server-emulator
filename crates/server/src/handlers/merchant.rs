@@ -1,0 +1,448 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+//! NPC merchant contracts (type 9): opening storefronts, buy/sell basket management, and atomic
+//! purchase/sale settlement.
+
+use std::{
+    io,
+    sync::{
+        Arc,
+        atomic::{AtomicI32, Ordering},
+    },
+};
+
+use tera_database::{Container, SaleStack};
+use tera_datacenter::{RuntimeCatalog, Storefront};
+use tera_protocol::{opcode, packets::*, wire::Packet};
+
+use crate::{
+    inventory,
+    persistence::{Database, with_database},
+    social::system_chat,
+    world::Visit,
+};
+
+const CONTRACT_TYPE: i32 = 9;
+const MAX_BASKET_LINES: usize = 72;
+static NEXT_ID: AtomicI32 = AtomicI32::new(20_000);
+
+struct BasketLine {
+    item: u32,
+    amount: u32,
+    price: u32,
+}
+
+pub struct Merchant {
+    id: i32,
+    cost: i64,
+    profit: i64,
+    storefront: Storefront,
+    purchases: Vec<BasketLine>,
+    sales: Vec<(BasketLine, SaleStack)>,
+}
+
+impl Merchant {
+    fn basket(&self, game_id: u64) -> io::Result<Vec<u8>> {
+        fn entries<'a>(lines: impl Iterator<Item = &'a BasketLine>) -> Vec<StoreBasketItem> {
+            lines
+                .enumerate()
+                .map(|(index, line)| StoreBasketItem {
+                    Index: index as u32,
+                    ItemId: line.item,
+                    Amount: line.amount,
+                    Price: line.price,
+                })
+                .collect()
+        }
+        S_STORE_BASKET {
+            BuyItems: entries(self.purchases.iter()),
+            SellItems: entries(self.sales.iter().map(|(line, _)| line)),
+            GameId: game_id,
+            ContractId: self.id,
+            Cost: self.cost,
+            Profit: self.profit,
+        }
+        .encode()
+    }
+
+    fn sell_list(&self, game_id: u64) -> io::Result<Vec<u8>> {
+        const MAX_STORE_ITEMS: usize = 120;
+        let items = self
+            .storefront
+            .offers()
+            .take(MAX_STORE_ITEMS)
+            .map(|(item_id, price)| StoreSellItem {
+                ItemId: item_id,
+                Price: i64::from(price),
+                ..Default::default()
+            })
+            .collect();
+        S_STORE_SELL_LIST {
+            Tabs: vec![StoreSellTab {
+                Items: items,
+                TabId: 2900,
+            }],
+            GameId: game_id,
+            ContractId: self.id,
+            ButtonId: 0,
+            CanBuy: true,
+        }
+        .encode()
+    }
+
+    fn available(&self, game_id: u64, contract: i32, visit_game_id: u64) -> bool {
+        self.id == contract && game_id == visit_game_id
+    }
+
+    fn add_purchase(&mut self, item: u32, amount: u32, game_id: u64) -> io::Result<Vec<Vec<u8>>> {
+        let Some(price) = self.storefront.price(item, true) else {
+            return Ok(Vec::new());
+        };
+        if amount == 0 || amount > i32::MAX as u32 || self.purchases.len() >= MAX_BASKET_LINES {
+            return Ok(Vec::new());
+        }
+        let Some(cost) = self.cost.checked_add(i64::from(price) * i64::from(amount)) else {
+            return Ok(Vec::new());
+        };
+        self.purchases.push(BasketLine {
+            item,
+            amount,
+            price,
+        });
+        self.cost = cost;
+        Ok(vec![self.basket(game_id)?])
+    }
+
+    /// Removes `amount` of `item` from the purchases, newest lines first, like the historical
+    /// server's removal by template.
+    fn remove_purchase(
+        &mut self,
+        item: u32,
+        amount: u32,
+        game_id: u64,
+    ) -> io::Result<Vec<Vec<u8>>> {
+        let removed = remove_lines(&mut self.purchases, purchase_line, |_| true, item, amount);
+        self.cost -= removed;
+        Ok(vec![self.basket(game_id)?])
+    }
+
+    fn remove_sale(
+        &mut self,
+        item: u32,
+        amount: u32,
+        db_id: u64,
+        game_id: u64,
+    ) -> io::Result<Vec<Vec<u8>>> {
+        let removed = remove_lines(
+            &mut self.sales,
+            sale_line,
+            |(_, stack)| db_id == 0 || stack.db_id as u64 == db_id,
+            item,
+            amount,
+        );
+        self.profit -= removed;
+        Ok(vec![self.basket(game_id)?])
+    }
+
+    async fn add_sale(
+        &mut self,
+        db: Database,
+        owner: i32,
+        game_id: u64,
+        request: C_STORE_SELL_ADD_BASKET,
+    ) -> io::Result<Vec<Vec<u8>>> {
+        let Some(price) = self.storefront.price(request.ItemId, false) else {
+            return Ok(Vec::new());
+        };
+        if request.Amount == 0
+            || request.Amount > i32::MAX as u32
+            || request.Pocket != 0
+            || request.Slot >= Container::Inventory.capacity()
+            || self.sales.len() >= MAX_BASKET_LINES
+        {
+            return Ok(Vec::new());
+        }
+        let position = request.Slot;
+        let stock = with_database(db, move |db| {
+            Ok(db
+                .items(owner, Container::Inventory)
+                .map_err(io::Error::other)?
+                .into_iter()
+                .find(|item| item.position.slot == position))
+        })
+        .await?;
+        let Some(stock) = stock
+            .filter(|item| item.template == request.ItemId && item.enchant == 0 && !item.soulbound)
+        else {
+            return Ok(Vec::new());
+        };
+        let allocated: u64 = self
+            .sales
+            .iter()
+            .filter(|(_, row)| row.db_id == stock.db_id)
+            .map(|(_, row)| u64::from(row.amount))
+            .sum();
+        if allocated + u64::from(request.Amount) > u64::from(stock.amount) {
+            return Ok(Vec::new());
+        }
+
+        let line = BasketLine {
+            item: stock.template,
+            amount: request.Amount,
+            price,
+        };
+        let exact = SaleStack {
+            db_id: stock.db_id,
+            slot: position,
+            item: stock.template,
+            amount: request.Amount,
+        };
+        let Some(profit) = self
+            .profit
+            .checked_add(i64::from(price) * i64::from(line.amount))
+        else {
+            return Ok(Vec::new());
+        };
+        self.sales.push((line, exact));
+        self.profit = profit;
+        Ok(vec![self.basket(game_id)?])
+    }
+}
+
+/// Takes up to `amount` of `item` from the newest eligible lines and returns their value.
+/// Nothing changes when the eligible lines hold less than `amount`.
+fn remove_lines<T>(
+    lines: &mut Vec<T>,
+    view: fn(&mut T) -> &mut BasketLine,
+    eligible: impl Fn(&T) -> bool,
+    item: u32,
+    amount: u32,
+) -> i64 {
+    let mut held = 0_u64;
+    for row in lines.iter_mut() {
+        if eligible(row) && view(row).item == item {
+            held += u64::from(view(row).amount);
+        }
+    }
+    if amount == 0 || held < u64::from(amount) {
+        return 0;
+    }
+    let mut left = amount;
+    let mut value = 0;
+    for index in (0..lines.len()).rev() {
+        if left == 0 {
+            break;
+        }
+        if !eligible(&lines[index]) {
+            continue;
+        }
+        let row = view(&mut lines[index]);
+        if row.item != item {
+            continue;
+        }
+        let taken = row.amount.min(left);
+        row.amount -= taken;
+        left -= taken;
+        value += i64::from(row.price) * i64::from(taken);
+        if row.amount == 0 {
+            lines.remove(index);
+        }
+    }
+    value
+}
+
+fn purchase_line(line: &mut BasketLine) -> &mut BasketLine {
+    line
+}
+
+fn sale_line(row: &mut (BasketLine, SaleStack)) -> &mut BasketLine {
+    &mut row.0
+}
+
+fn cancel(visit: &mut Visit) -> io::Result<Vec<Vec<u8>>> {
+    let Some(merchant) = visit.merchant.take() else {
+        return Ok(Vec::new());
+    };
+    Ok(vec![
+        S_CANCEL_CONTRACT {
+            SenderId: visit.game_id(),
+            Type: CONTRACT_TYPE,
+            Id: merchant.id,
+            ..Default::default()
+        }
+        .encode()?,
+    ])
+}
+
+pub fn close_if_outside(visit: &mut Visit) -> io::Result<Vec<Vec<u8>>> {
+    let (zone, xyz) = visit.location();
+    if visit
+        .merchant
+        .as_ref()
+        .is_some_and(|merchant| !merchant.storefront.in_range(zone, xyz))
+    {
+        return cancel(visit);
+    }
+    Ok(Vec::new())
+}
+
+pub fn open(storefront: &Storefront, visit: &mut Visit) -> io::Result<Vec<Vec<u8>>> {
+    let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
+    let merchant = Merchant {
+        id,
+        cost: 0,
+        profit: 0,
+        storefront: storefront.clone(),
+        purchases: Vec::new(),
+        sales: Vec::new(),
+    };
+    let game_id = visit.game_id();
+    let mut frames = cancel(visit)?;
+    frames.extend([
+        S_REPLY_REQUEST_CONTRACT {
+            Type: CONTRACT_TYPE,
+        }
+        .encode()?,
+        S_REQUEST_CONTRACT {
+            SenderName: visit.character().Name.clone(),
+            RecipientName: storefront.name.clone(),
+            SenderId: game_id,
+            Type: CONTRACT_TYPE,
+            Id: id,
+            ServerId: 2800,
+            ..Default::default()
+        }
+        .encode()?,
+        merchant.sell_list(game_id)?,
+        merchant.basket(game_id)?,
+    ]);
+    visit.merchant = Some(merchant);
+    Ok(frames)
+}
+
+pub async fn dispatch(
+    db: Database,
+    catalog: Arc<RuntimeCatalog>,
+    visit: &mut Visit,
+    code: u16,
+    packet: &[u8],
+) -> io::Result<Option<Vec<Vec<u8>>>> {
+    if code == opcode::C_REQUEST_CONTRACT {
+        if packet.len() < 34 || C_REQUEST_CONTRACT::decode(packet)?.Type != CONTRACT_TYPE {
+            return Ok(None);
+        }
+        let (zone, xyz) = visit.location();
+        return catalog
+            .storefront(zone, xyz)
+            .map_or(Ok(Some(Vec::new())), |storefront| {
+                open(storefront, visit).map(Some)
+            });
+    }
+    if code == opcode::C_CANCEL_CONTRACT {
+        if packet.len() < 20 {
+            return Ok(None);
+        }
+        let request = C_CANCEL_CONTRACT::decode(packet)?;
+        if request.Type != CONTRACT_TYPE {
+            return Ok(None);
+        }
+        return if visit
+            .merchant
+            .as_ref()
+            .is_some_and(|merchant| request.Id == merchant.id)
+        {
+            cancel(visit).map(Some)
+        } else {
+            Ok(Some(Vec::new()))
+        };
+    }
+    let game_id = visit.game_id();
+    let owner = visit.character().Id;
+    let (zone, xyz) = visit.location();
+    let Some(merchant) = visit.merchant.as_mut() else {
+        return Ok(Some(Vec::new()));
+    };
+    if !merchant.storefront.in_range(zone, xyz) {
+        return cancel(visit).map(Some);
+    }
+    let replies = match code {
+        opcode::C_STORE_BUY_ADD_BASKET => {
+            let request = C_STORE_BUY_ADD_BASKET::decode(packet)?;
+            if !merchant.available(request.GameId, request.ContractId, game_id) {
+                return Ok(Some(Vec::new()));
+            }
+            merchant.add_purchase(request.ItemId, request.Amount, game_id)?
+        }
+        opcode::C_STORE_SELL_ADD_BASKET => {
+            let request = C_STORE_SELL_ADD_BASKET::decode(packet)?;
+            if !merchant.available(request.GameId, request.ContractId, game_id) {
+                return Ok(Some(Vec::new()));
+            }
+            merchant.add_sale(db, owner, game_id, request).await?
+        }
+        opcode::C_STORE_BUY_DEL_BASKET => {
+            let request = C_STORE_BUY_DEL_BASKET::decode(packet)?;
+            if !merchant.available(request.GameId, request.ContractId, game_id) {
+                return Ok(Some(Vec::new()));
+            }
+            merchant.remove_purchase(request.ItemId, request.Amount, game_id)?
+        }
+        opcode::C_STORE_SELL_DEL_BASKET => {
+            let request = C_STORE_SELL_DEL_BASKET::decode(packet)?;
+            if !merchant.available(request.GameId, request.ContractId, game_id) {
+                return Ok(Some(Vec::new()));
+            }
+            merchant.remove_sale(request.ItemId, request.Amount, request.DbId, game_id)?
+        }
+        opcode::C_STORE_COMMIT => {
+            let request = C_STORE_COMMIT::decode(packet)?;
+            if !merchant.available(request.GameId, request.ContractId, game_id) {
+                return Ok(Some(Vec::new()));
+            }
+            return commit(db, catalog, visit).await.map(Some);
+        }
+        _ => return Ok(None),
+    };
+    Ok(Some(replies))
+}
+
+async fn commit(
+    db: Database,
+    catalog: Arc<RuntimeCatalog>,
+    visit: &mut Visit,
+) -> io::Result<Vec<Vec<u8>>> {
+    let game_id = visit.game_id();
+    let owner = visit.character().Id;
+    let merchant = visit.merchant.as_mut().expect("checked open trade");
+    let money_delta = std::mem::take(&mut merchant.profit) - std::mem::take(&mut merchant.cost);
+    let purchases: Vec<_> = merchant
+        .purchases
+        .drain(..)
+        .map(|row| (row.item, row.amount))
+        .collect();
+    let sales: Vec<_> = merchant.sales.drain(..).map(|(_, row)| row).collect();
+    let bought: Vec<_> = purchases.iter().map(|&(item, _)| item).collect();
+    let empty = merchant.basket(game_id)?;
+    if purchases.is_empty() && sales.is_empty() {
+        return Ok(vec![empty]);
+    }
+    let updated = with_database(db.clone(), move |db| {
+        db.commit_storefront(owner, &purchases, &sales, money_delta)
+            .map_err(io::Error::other)
+    })
+    .await?;
+    let mut frames = if updated {
+        for item in bought {
+            visit
+                .achievement_events
+                .push(crate::achievements::Event::ItemBought(item));
+        }
+        visit
+            .achievement_events
+            .push(crate::achievements::Event::MoneyEarned(money_delta.max(0)));
+        inventory::initial(db, catalog, visit).await?
+    } else {
+        system_chat("Trade failed. Check inventory space, gold, and the selected items.")?
+    };
+    frames.push(empty);
+    Ok(frames)
+}

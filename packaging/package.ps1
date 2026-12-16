@@ -15,7 +15,7 @@ param(
     [string]$OutDir = 'target/package',
     [switch]$Installer,
     [string]$Iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe",
-    [string]$Repository = 'saitatter/tera-server-emulator'
+    [string]$Repository = 'RealmRevival/tera-server-emulator'
 )
 $ErrorActionPreference = 'Stop'
 

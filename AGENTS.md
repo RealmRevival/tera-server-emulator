@@ -26,9 +26,13 @@ Goal: make the final official **TERA Online PC** client (**Gameforge EU `115.02`
 
 - Configure the local GF `115.02` client path via `--client` or `TERA_CLIENT_EXE`, and the client DataCenter path via `TERA_DATACENTER_PATH` (default relative fallback: `client/S1Game/S1Data/DataCenter_Final_EUR.dat`).
 - Keep machine-specific paths and local-only research notes in the gitignored `docs/LOCAL_NOTES.md`; never commit absolute local paths or proprietary server references to tracked files.
-- Rust toolchain: 1.93 or later (`rustc --version`).
+- Rust toolchain: follow workspace.package.rust-version in Cargo.toml (`rustc --version`).
 
 Use the `reverse-engineer-anything` skill for shipped binary analysis when needed. Do not spawn agents unless the user or an applicable skill explicitly asks for delegation.
+
+## Runtime ownership
+
+Use ServerConfig and spawn_server for in-process tests with isolated stores and ephemeral loopback ports. Await shutdown before reusing ports. Keep process signals and launcher stdin in the binary. The optional emulator-workspace skill helps compare projects. Builds and tests work without it.
 
 ## Evidence discipline
 
@@ -40,8 +44,8 @@ Use the `reverse-engineer-anything` skill for shipped binary analysis when neede
 ## Implementation route
 
 - Workspace: `Cargo.toml` (Rust 2024 edition, `cargo clippy -D warnings` policy).
-- Crates: `crates/assets`, `crates/codegen`, `crates/crypto`, `crates/database`, `crates/datacenter`, `crates/launcher`, `crates/portal`, `crates/profile`, `crates/protocol`, `crates/server`.
-- Launcher kit: `crates/launcher` depends on the shared [`emu-launcher`](https://github.com/saitatter/emu-launcher) crates from crates.io (`emu-launcher-core`, `emu-launcher-ui`). Change game-independent launcher code there, release it (a `v*` tag publishes to crates.io), then bump the version here. For simultaneous local work, use the untracked `.cargo/config.toml` `[patch.crates-io]` override described in that repository's README.
+- Crates: `crates/assets`, `crates/codegen`, `crates/crypto`, `crates/database`, `crates/datacenter`, `crates/launcher`, `crates/portal`, `crates/protocol`, `crates/server`.
+- Launcher kit: `crates/launcher` depends on the shared [`emu-launcher`](https://github.com/RealmRevival/emu-launcher) crates from crates.io (`emu-launcher-core`, `emu-launcher-ui`). Change game-independent launcher code there, release it (a `v*` tag publishes to crates.io), then bump the version here. For simultaneous local work, use the untracked `.cargo/config.toml` `[patch.crates-io]` override described in that repository's README.
 - **No hardcoded integer opcodes in server handlers**: always register opcodes by canonical name in `crates/server/src/handlers.rs` (`C_CHECK_VERSION`, `C_LOGIN_ARBITER`, etc.) and use the schema-generated packet types.
 - **No legacy or data-migration code before the first release**: change persistence schemas freely and reset local `data/` instead of writing migration shims.
 - **Headless tests first**: run `cargo test --workspace --locked` to verify crypto, serialization, opcode maps, and protocol flows before requesting a live client test.
@@ -64,3 +68,20 @@ See `docs/STATUS.md` and `ROADMAP.md` for the current state. Structural gaps wor
 - Peer replication, parties and the LAN flow have headless tests but little multi-client desktop verification.
 
 Update status/protocol/roadmap when milestones are actually verified. Gameplay requires observed character/map control and persistent state, not a splash screen or server list.
+
+## Shared Rust libraries
+
+Shared server crates live in [`RealmRevival/emu-kit`](https://github.com/RealmRevival/emu-kit):
+`emu-runtime` (listener lifecycle and managed shutdown), `emu-testkit` (loopback test utilities),
+`emu-assets` (TSV parsing), `emu-telemetry` (optional profiling), `emu-reporting` (playtest and
+coverage reports), and `emu-gm-bridge` (HTTP JSON GM bridge wire contract).
+Change generic code upstream in `emu-kit` first, pin the reviewed Git revision in Cargo.toml
+and commit Cargo.lock. Keep game protocols, schemas and gameplay here.
+
+## Verification and release
+
+Run cargo fmt --all -- --check, cargo build --workspace --locked,
+cargo test --workspace --locked and cargo clippy --workspace --all-targets --locked -- -D warnings.
+Also run cargo run --locked -p tera-codegen -- progress --check.
+The CI result job aggregates checks. A version tag publishes a release.
+Keep the updater package names and SHA256SUMS.txt stable.

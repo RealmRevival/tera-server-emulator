@@ -22,147 +22,25 @@ impl Launcher {
     }
 
     fn changelog(&self, t: &Theme, cx: &mut Context<Self>) -> Div {
-        let total = self.commits.len();
-        let total_pages = total.div_ceil(COMMITS_PER_PAGE).max(1);
-        let page = self.page.min(total_pages - 1);
-        let start = page * COMMITS_PER_PAGE;
-        let end = (start + COMMITS_PER_PAGE).min(total);
-
-        let mut list = div()
-            .id("changelog-list")
-            .flex_1()
-            .min_h_0()
-            .overflow_y_scroll()
-            .p(px(8.))
-            .flex()
-            .flex_col()
-            .gap(px(6.));
-        if self.commits.is_empty() {
-            list = list.child(
-                div()
-                    .p(px(4.))
-                    .text_size(px(12.))
-                    .text_color(rgb(t.text_muted))
-                    .child("No Git history found next to the launcher."),
-            );
-        }
-        for commit in &self.commits[start..end] {
-            list = list.child(
-                list_row(t)
-                    .flex_none()
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap(px(8.))
-                            .child(commit_badge(t, &commit.kind, &commit.scope))
-                            .child(div().flex_1())
-                            .child(
-                                div()
-                                    .text_size(px(11.))
-                                    .text_color(rgb(t.text_muted))
-                                    .child(commit.date.clone()),
-                            )
-                            .child(
-                                div()
-                                    .text_size(px(11.))
-                                    .text_color(rgb(t.link))
-                                    .underline()
-                                    .child(commit.hash.clone()),
-                            ),
-                    )
-                    .child(
-                        div()
-                            .text_size(px(12.5))
-                            .font_weight(FontWeight::BOLD)
-                            .text_color(rgb(t.text_main))
-                            .child(commit.summary.clone()),
-                    )
-                    .child(
-                        div()
-                            .text_size(px(11.))
-                            .text_color(rgb(t.text_muted))
-                            .child(format!("by {}", commit.author)),
-                    ),
-            );
-        }
-
-        let mut pager = div().flex().items_center().gap(px(4.)).child(
-            page_button(t, "page-prev", "\u{2039}", false, page == 0).on_click(cx.listener(
-                |view, _, _, cx| {
-                    view.page = view.page.saturating_sub(1);
-                    cx.notify();
-                },
-            )),
-        );
-        for (slot, entry) in page_window(page, total_pages).into_iter().enumerate() {
-            pager = pager.child(match entry {
-                Some(target) => page_button(
-                    t,
-                    ("page", target),
-                    (target + 1).to_string(),
-                    target == page,
-                    false,
-                )
-                .on_click(cx.listener(move |view, _, _, cx| {
-                    view.page = target;
-                    cx.notify();
-                })),
-                None => page_button(t, ("page-gap", slot), "\u{2026}", false, true),
-            });
-        }
-        pager = pager.child(
-            page_button(t, "page-next", "\u{203A}", false, page + 1 >= total_pages).on_click(
-                cx.listener(move |view, _, _, cx| {
-                    if view.page + 1 < total_pages {
-                        view.page += 1;
-                        cx.notify();
-                    }
-                }),
-            ),
-        );
-
-        card(t)
-            .flex_1()
-            .min_w_0()
-            .h_full()
-            .child(
-                card_header(t, "RELEASE CHANGELOG")
-                    .child(
-                        div()
-                            .text_size(px(11.5))
-                            .text_color(rgb(t.text_muted))
-                            .child(format!("({}, {total})", self.branch)),
-                    )
-                    .child(div().flex_1())
-                    .child(
-                        header_button(t, "refresh-changelog", "Refresh")
-                            .on_click(cx.listener(|view, _, _, cx| view.refresh_changelog(cx))),
-                    ),
-            )
-            .child(list)
-            .child(
-                div()
-                    .flex_none()
-                    .h(px(36.))
-                    .px(px(10.))
-                    .bg(rgb(t.bg_card_alt))
-                    .border_t_1()
-                    .border_color(rgb(t.border))
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .child(pager)
-                    .child(
-                        div()
-                            .text_size(px(11.5))
-                            .text_color(rgb(t.text_muted))
-                            .child(format!(
-                                "Page {}/{total_pages}  \u{2022}  {total} changes",
-                                page + 1
-                            )),
-                    ),
-            )
+        let actions = vec![
+            header_button(t, "refresh-changelog", "Refresh")
+                .on_click(cx.listener(|view, _, _, cx| view.refresh_changelog(cx)))
+                .into_any_element(),
+        ];
+        emu_launcher_ui::changelog_card(
+            t,
+            &self.branch,
+            &self.commits,
+            self.page,
+            COMMITS_PER_PAGE,
+            &self.changelog_scroll,
+            actions,
+            |view, next_page, cx| {
+                view.page = next_page;
+                cx.notify();
+            },
+            cx,
+        )
     }
 
     fn server_connection(&self, t: &Theme, cx: &mut Context<Self>) -> Div {
@@ -206,10 +84,66 @@ impl Launcher {
                     },
                 )),
             );
-        let server_button = if self.local_server.is_some() {
-            "Stop Local Server"
+        let server_actions = if let Some(progress) = &self.startup {
+            let pct = progress.percent.min(100);
+            div().pt(px(2.)).child(
+                div()
+                    .id("server-startup-progress")
+                    .w_full()
+                    .h(px(33.))
+                    .relative()
+                    .overflow_hidden()
+                    .rounded(px(t.radius))
+                    .bg(rgb(t.bg_input))
+                    .border_1()
+                    .border_color(rgb(t.border))
+                    .child(
+                        div()
+                            .absolute()
+                            .top_0()
+                            .bottom_0()
+                            .left_0()
+                            .w(relative(f32::from(pct) / 100.0))
+                            .bg(rgb(t.accent)),
+                    )
+                    .child(
+                        div()
+                            .relative()
+                            .size_full()
+                            .px(px(10.))
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .gap(px(8.))
+                            .text_size(px(12.))
+                            .font_weight(FontWeight::BOLD)
+                            .text_color(rgb(t.text_main))
+                            .child(div().min_w_0().truncate().child(progress.stage.clone()))
+                            .child(div().flex_none().child(format!("{pct}%"))),
+                    ),
+            )
         } else {
-            "Start Local Server"
+            let server_button = if self.stopping {
+                "Stopping..."
+            } else if self.local_server.is_some() {
+                "Stop Local Server"
+            } else {
+                "Start Local Server"
+            };
+            div()
+                .pt(px(2.))
+                .flex()
+                .gap(px(6.))
+                .child(
+                    button(t, "test-server", "Test Server")
+                        .flex_1()
+                        .on_click(cx.listener(|view, _, _, cx| view.probe_now(cx))),
+                )
+                .child(
+                    button(t, "toggle-server", server_button)
+                        .flex_1()
+                        .on_click(cx.listener(|view, _, _, cx| view.toggle_local_server(cx))),
+                )
         };
         let probe_color = if self.game_latency.is_some() {
             t.ok
@@ -253,20 +187,7 @@ impl Launcher {
                                     .on_click(cx.listener(|view, _, _, cx| view.browse(cx))),
                             ),
                     ))
-                    .child(
-                        div()
-                            .pt(px(2.))
-                            .flex()
-                            .gap(px(6.))
-                            .child(
-                                button(t, "test-server", "Test Server")
-                                    .flex_1()
-                                    .on_click(cx.listener(|view, _, _, cx| view.probe_now(cx))),
-                            )
-                            .child(button(t, "toggle-server", server_button).flex_1().on_click(
-                                cx.listener(|view, _, _, cx| view.toggle_local_server(cx)),
-                            )),
-                    )
+                    .child(server_actions)
                     .child(
                         div()
                             .text_size(px(11.5))

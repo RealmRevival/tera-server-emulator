@@ -33,7 +33,7 @@ pub(super) fn boss_gauge_layers(directory: &Path) -> io::Result<Table> {
         }
     }
     Ok(Table {
-        path: "combat/boss_gauge_layers.tsv",
+        path: tera_assets::tables::BOSS_GAUGE_LAYERS.path,
         content: tsv(
             &["hunting_zone_id", "template_id", "layers"],
             rows.into_iter().map(|((zone, template), layer)| {
@@ -137,7 +137,7 @@ pub(super) fn npc_anger(directory: &Path) -> io::Result<Table> {
         ]
     })?;
     Ok(Table {
-        path: "combat/npc_anger.tsv",
+        path: tera_assets::tables::NPC_ANGER.path,
         content: tsv(
             &[
                 "hunting_zone_id",
@@ -176,7 +176,7 @@ pub(super) fn npc_critical(directory: &Path) -> io::Result<Table> {
     })?;
     let rows = with_default_row(&stats, "critical stats", Clone::clone)?;
     Ok(Table {
-        path: "combat/npc_critical.tsv",
+        path: tera_assets::tables::NPC_CRITICAL.path,
         content: tsv(
             &[
                 "hunting_zone_id",
@@ -239,14 +239,14 @@ pub(super) fn npc_stats(directory: &Path) -> io::Result<[Table; 2]> {
     })?;
     Ok([
         Table {
-            path: "combat/npc_speeds.tsv",
+            path: tera_assets::tables::NPC_SPEEDS.path,
             content: tsv(
                 &["hunting_zone_id", "template_id", "walk_speed", "run_speed"],
                 rows,
             ),
         },
         Table {
-            path: "progression/monster_exp.tsv",
+            path: tera_assets::tables::MONSTER_EXP.path,
             content: tsv(
                 &["hunting_zone_id", "template_id", "shape_id", "level", "exp"],
                 experience
@@ -298,7 +298,32 @@ pub(super) fn npc_air_reactions(directory: &Path) -> io::Result<Table> {
         }
     }
 
-    let mut entries = BTreeMap::<(u16, u32), u32>::new();
+    let reaction_text = read(directory, "NpcReactionData.xml")?;
+    let reaction_doc = parse(&reaction_text)?;
+    let mut stand_up_ms: HashMap<u32, u32> = HashMap::new();
+    for reaction in reaction_doc
+        .root_element()
+        .children()
+        .filter(|node| node.has_tag_name("Reaction"))
+    {
+        let Some(id) = reaction
+            .attribute("id")
+            .and_then(|v| v.trim().parse::<u32>().ok())
+        else {
+            continue;
+        };
+        let duration = child(reaction, "Action")
+            .and_then(|action| child(action, "StageList"))
+            .and_then(|stages| stages.children().rfind(|node| node.has_tag_name("Stage")))
+            .and_then(|stage| stage.children().rfind(|node| node.has_tag_name("AnimSeq")))
+            .and_then(|seq| seq.attribute("readOnlyDuration"))
+            .and_then(|v| v.trim().parse::<f32>().ok())
+            .filter(|v| v.is_finite() && *v > 0.0)
+            .map_or(0, |v| v.round() as u32);
+        stand_up_ms.insert(id, duration);
+    }
+
+    let mut entries = BTreeMap::<(u16, u32), (u32, u32)>::new();
     for_each_npc_template(directory, |zone, tpl| {
         let flag = |name: &str| {
             tpl.attribute(name)
@@ -319,16 +344,32 @@ pub(super) fn npc_air_reactions(directory: &Path) -> io::Result<Table> {
             (u16::try_from(zone), parse("id"), parse("basicActionId"))
             && let Some(&reaction_id) = motion_one.get(&basic_id)
         {
-            entries.insert((hz, tid), reaction_id);
+            let stand_up = stand_up_ms.get(&reaction_id).copied().unwrap_or(0);
+            entries.insert((hz, tid), (reaction_id, stand_up));
         }
         Ok(())
     })?;
 
-    let rows = entries.into_iter().map(|((hz, tid), reaction_id)| {
-        vec![hz.to_string(), tid.to_string(), reaction_id.to_string()]
-    });
+    let rows = entries
+        .into_iter()
+        .map(|((hz, tid), (reaction_id, stand_up))| {
+            vec![
+                hz.to_string(),
+                tid.to_string(),
+                reaction_id.to_string(),
+                stand_up.to_string(),
+            ]
+        });
     Ok(Table {
-        path: "combat/npc_air_reactions.tsv",
-        content: tsv(&["hunting_zone_id", "template_id", "reaction_id"], rows),
+        path: tera_assets::tables::NPC_AIR_REACTIONS.path,
+        content: tsv(
+            &[
+                "hunting_zone_id",
+                "template_id",
+                "reaction_id",
+                "stand_up_ms",
+            ],
+            rows,
+        ),
     })
 }

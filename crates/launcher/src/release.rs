@@ -8,13 +8,10 @@
 use std::{
     fs, io,
     path::{Path, PathBuf},
-    process::Command,
 };
 
-use emu_launcher_core::{
-    process::hide_console,
-    update::{UpdateSource, Version},
-};
+use emu_launcher_core::update::{UpdateSource, Version};
+pub use tera_datacenter::catalog::BuildProgress;
 
 use crate::{catalog::RUNTIME_CATALOG_ENV, settings::Settings};
 
@@ -24,7 +21,7 @@ const CATALOG: &str = "data/game_data";
 
 pub fn update_source() -> UpdateSource {
     UpdateSource {
-        repository: "saitatter/tera-server-emulator".into(),
+        repository: "RealmRevival/tera-server-emulator".into(),
         package: "tera-emulator".into(),
         prereleases: true,
     }
@@ -57,27 +54,18 @@ pub fn datacenter(settings: &Settings) -> Option<PathBuf> {
     .find(|path| path.is_file())
 }
 
-/// The bundled `tera-datacenter`, started without a console window.
-fn tool() -> io::Result<Command> {
-    let mut command = Command::new(std::env::current_exe()?.with_file_name("tera-datacenter.exe"));
-    hide_console(&mut command);
-    Ok(command)
-}
-
 /// True when `data/game_data` holds a catalog in the format this build expects.
-pub fn catalog_ready(root: &Path) -> io::Result<bool> {
-    Ok(tool()?
-        .arg("check-catalog")
-        .arg("--catalog")
-        .arg(root.join(CATALOG))
-        .output()?
-        .status
-        .success())
+pub fn catalog_ready(root: &Path) -> bool {
+    tera_datacenter::catalog::check_current(&root.join(CATALOG)).is_ok()
 }
 
 /// Builds the catalog from the client DataCenter into a new folder, then swaps it in. The
 /// previous catalog is kept as `data/game_data.previous` until the next build.
-pub fn build_catalog(root: &Path, datacenter: &Path) -> io::Result<()> {
+pub fn build_catalog(
+    root: &Path,
+    datacenter: &Path,
+    on_progress: &(dyn Fn(BuildProgress) + Sync),
+) -> io::Result<()> {
     let data = root.join("data");
     fs::create_dir_all(&data)?;
     let lock = fs::OpenOptions::new()
@@ -86,7 +74,7 @@ pub fn build_catalog(root: &Path, datacenter: &Path) -> io::Result<()> {
         .truncate(false)
         .open(data.join("game_data.lock"))?;
     lock.lock()?;
-    if catalog_ready(root)? {
+    if catalog_ready(root) {
         return Ok(());
     }
 
@@ -96,19 +84,16 @@ pub fn build_catalog(root: &Path, datacenter: &Path) -> io::Result<()> {
     if fresh.exists() {
         fs::remove_dir_all(&fresh)?;
     }
-    let output = tool()?
-        .arg("build-catalog")
-        .arg("--input")
-        .arg(datacenter)
-        .arg("--output")
-        .arg(&fresh)
-        .output()?;
-    if !output.status.success() {
-        return Err(io::Error::other(format!(
-            "tera-datacenter build-catalog failed: {}",
-            String::from_utf8_lossy(&output.stderr).trim()
-        )));
-    }
+    tera_datacenter::catalog::build_from_datacenter_with_progress(
+        datacenter,
+        &fresh,
+        false,
+        on_progress,
+    )?;
+    on_progress(BuildProgress {
+        stage: "Installing catalog...".into(),
+        percent: 90,
+    });
     install_catalog(&fresh, &target, &previous)
 }
 

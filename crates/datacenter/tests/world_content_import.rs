@@ -716,7 +716,7 @@ fn scripted_boss_phase_imports_triggers_links_moves_and_zone_events() {
     );
     assert_eq!(
         world["eventTerritories"],
-        serde_json::json!([{"id": 8800109, "npcs": [{"npc": {"huntingZoneId": 88,
+        serde_json::json!([{"id": 8800109, "eventOnly": true, "npcs": [{"npc": {"huntingZoneId": 88,
             "templateId": 6000}, "x": 18482.5, "y": 9135.6, "z": -3400.7, "heading": -16384}]}])
     );
 

@@ -1,0 +1,240 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
+use crate::table::rows;
+use std::collections::HashMap;
+use std::sync::OnceLock;
+/// Aggro effects of a player skill's hit areas (`Area/Effect`).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct SkillAggro {
+    /// Flat aggro added per hit (`AggroDiff`).
+    pub aggro: f64,
+    /// Flat anger added per hit (`AngerDiff`).
+    pub anger: f64,
+    /// Highest NPC level the taunt works on (`TauntAggro@levelLimit`); 0 without a taunt.
+    pub taunt_level: i32,
+    /// How long the caster is forced to the top of the hate list (`TopAggro@duration`).
+    pub top_aggro_ms: u32,
+}
+
+/// Aggro effects of `skill_id` for the class of `template_id` (`combat/skills/aggro.tsv`).
+pub fn skill_aggro(template_id: u32, skill_id: u32) -> Option<SkillAggro> {
+    let class_id = (template_id % 100) as i32 - 1;
+    static TABLE: OnceLock<HashMap<(i32, u32), SkillAggro>> = OnceLock::new();
+    TABLE
+        .get_or_init(|| {
+            rows(crate::tables::SKILL_AGGRO)
+                .map(|row| {
+                    (
+                        (row.get(0), row.get(1)),
+                        SkillAggro {
+                            aggro: row.get(2),
+                            anger: row.get(3),
+                            taunt_level: row.get::<f64>(4) as i32,
+                            top_aggro_ms: row.get::<f64>(5) as u32,
+                        },
+                    )
+                })
+                .collect()
+        })
+        .get(&(class_id, skill_id))
+        .copied()
+}
+
+/// Authored flying `userslug` projectile launched by a player skill (`combat/skills/projectiles.tsv`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct UserProjectile {
+    pub slug_skill_id: u32,
+    pub launch_delay_ms: i32,
+    pub speed: f32,
+    pub range: f32,
+    pub radius: f32,
+    pub detach_distance: f32,
+    pub detach_height: f32,
+    pub piercing: bool,
+}
+
+/// Server-spawned flying projectile launched by `skill_id` for `class`, when authored.
+pub fn user_projectile(class: i32, skill_id: u32) -> Option<UserProjectile> {
+    static TABLE: OnceLock<HashMap<(i32, u32), UserProjectile>> = OnceLock::new();
+    let table = TABLE.get_or_init(|| {
+        rows(crate::tables::USER_PROJECTILES)
+            .map(|row| {
+                (
+                    (row.get(0), row.get(1)),
+                    UserProjectile {
+                        slug_skill_id: row.get(2),
+                        launch_delay_ms: row.get(3),
+                        speed: row.get(4),
+                        range: row.get(5),
+                        radius: row.get(6),
+                        detach_distance: row.get(7),
+                        detach_height: row.get(8),
+                        piercing: row.get::<u8>(9) != 0,
+                    },
+                )
+            })
+            .collect()
+    });
+    table.get(&(class, skill_id)).copied()
+}
+
+/// Category predicates stripped from the client. The key includes the ordered rule and destination.
+pub fn skill_connection_categories(
+    template: u32,
+    skill: u32,
+    abnormality_rule: bool,
+    index: usize,
+    redirect: u32,
+) -> &'static [i32] {
+    type Key = (u32, u32, bool, usize, u32);
+    static TABLE: OnceLock<HashMap<Key, Vec<i32>>> = OnceLock::new();
+    TABLE
+        .get_or_init(|| {
+            rows(crate::tables::SKILL_CONNECTIONS)
+                .filter_map(|row| {
+                    let categories = row
+                        .text(5)
+                        .split(',')
+                        .map(|value| value.trim().parse().ok())
+                        .collect::<Option<Vec<_>>>()?;
+                    Some((
+                        (
+                            row.get(0),
+                            row.get(1),
+                            row.get::<u8>(2) != 0,
+                            row.get(3),
+                            row.get(4),
+                        ),
+                        categories,
+                    ))
+                })
+                .collect()
+        })
+        .get(&(template, skill, abnormality_rule, index, redirect))
+        .map_or(&[], Vec::as_slice)
+}
+
+/// A guaranteed on-shot effect used by another skill's connection rule.
+pub fn skill_connection_effect(template: u32, skill: u32, next: u32) -> Option<(u32, u32)> {
+    type Key = (u32, u32, u32);
+    static TABLE: OnceLock<HashMap<Key, (u32, u32)>> = OnceLock::new();
+    TABLE
+        .get_or_init(|| {
+            rows(crate::tables::SKILL_CONNECTION_EFFECTS)
+                .map(|row| {
+                    (
+                        (row.get(0), row.get(1), row.get(2)),
+                        (row.get(3), row.get(4)),
+                    )
+                })
+                .collect()
+        })
+        .get(&(template, skill, next))
+        .copied()
+}
+
+/// Evade follow-up redirect (`<Evade abnormalityId="..." redirectSkill="..."/>`) stripped from the
+/// client DataCenter. Returns `(abnormality_id, redirect_skill_id)`.
+pub fn skill_evade_redirect(template: u32, skill: u32) -> Option<(u32, u32)> {
+    type Key = (u32, u32);
+    static TABLE: OnceLock<HashMap<Key, (u32, u32)>> = OnceLock::new();
+    TABLE
+        .get_or_init(|| {
+            rows(crate::tables::SKILL_EVADE_REDIRECTS)
+                .map(|row| ((row.get(0), row.get(1)), (row.get(2), row.get(3))))
+                .collect()
+        })
+        .get(&(template, skill))
+        .copied()
+}
+
+pub struct SkillHitWindow {
+    pub start_ms: u32,
+    pub end_ms: u32,
+    pub exception_categories: Vec<i32>,
+}
+
+pub fn skill_hit_window(
+    template: u32,
+    skill: u32,
+    category: i32,
+) -> Option<&'static SkillHitWindow> {
+    type Key = (u32, u32, i32);
+    static TABLE: OnceLock<HashMap<Key, SkillHitWindow>> = OnceLock::new();
+    TABLE
+        .get_or_init(|| {
+            rows(crate::tables::SKILL_HIT_INVINCIBILITY)
+                .map(|row| {
+                    (
+                        (row.get(0), row.get(1), row.get(2)),
+                        SkillHitWindow {
+                            start_ms: row.get(3),
+                            end_ms: row.get(4),
+                            exception_categories: row
+                                .text(5)
+                                .split(',')
+                                .filter_map(|s| s.parse().ok())
+                                .filter(|&id| id > 0)
+                                .collect(),
+                        },
+                    )
+                })
+                .collect()
+        })
+        .get(&(template, skill, category))
+}
+
+/// Effect 248 requires this many stacks before its linked abnormality is invoked.
+pub fn abnormality_stack_trigger(id: u32, target: u32) -> Option<(u32, bool)> {
+    static TABLE: OnceLock<HashMap<(u32, u32), (u32, bool)>> = OnceLock::new();
+    TABLE
+        .get_or_init(|| {
+            rows(crate::tables::ABNORMALITY_STACK_TRIGGERS)
+                .map(|row| {
+                    (
+                        (row.get(0), row.get(1)),
+                        (row.get(2), row.get::<u8>(3) != 0),
+                    )
+                })
+                .collect()
+        })
+        .get(&(id, target))
+        .copied()
+}
+
+/// Authored air-reaction (knockup / aerial chain) rule for a player skill targeting.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SkillAirReaction {
+    pub can_start: bool,
+    pub first_duration_ms: u32,
+    pub duration_ms: u32,
+    pub distance: i32,
+}
+
+/// Looks up the authored air-reaction rule for a player `(template_id, skill_id, targeting)`.
+pub fn skill_air_reaction(
+    template_id: u32,
+    skill_id: u32,
+    targeting: usize,
+) -> Option<SkillAirReaction> {
+    let class_id = (template_id % 100) as i32 - 1;
+    static TABLE: OnceLock<HashMap<(i32, u32, usize), SkillAirReaction>> = OnceLock::new();
+    TABLE
+        .get_or_init(|| {
+            rows(crate::tables::SKILL_AIR_REACTIONS)
+                .map(|row| {
+                    (
+                        (row.get(0), row.get(1), row.get(2)),
+                        SkillAirReaction {
+                            can_start: row.get::<u8>(3) != 0,
+                            first_duration_ms: row.get(4),
+                            duration_ms: row.get(5),
+                            distance: row.get(6),
+                        },
+                    )
+                })
+                .collect()
+        })
+        .get(&(class_id, skill_id, targeting))
+        .copied()
+}

@@ -18,50 +18,15 @@ concurrency:
 env:
   CARGO_INCREMENTAL: 0
   CARGO_TERM_COLOR: always
-  # Line tables keep panic locations but skip full debug info: faster Windows links and a
-  # smaller cache to restore.
   CARGO_PROFILE_DEV_DEBUG: line-tables-only
 
-# `fmt` fails within seconds on Linux before any Windows runner starts. Clippy, tests and the
-# progress check then run in parallel, each with its own cache; `CI result` is the single
-# required check in the `main` ruleset.
 jobs:
-  fmt:
-    name: Format
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v5
-      - run: cargo fmt --all --check
-
-  clippy:
-    name: Clippy
-    needs: fmt
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@v5
-      - uses: Swatinem/rust-cache@v2
-        with:
-          shared-key: clippy
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
-
-  test:
-    name: Tests and GPUI launcher
-    needs: fmt
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@v5
-      - uses: Swatinem/rust-cache@v2
-        with:
-          shared-key: test
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-      # Links every binary (the launcher included) as test targets and runs the synthetic
-      # DataCenter extraction, catalog and validation pipeline.
-      - run: cargo test --workspace --locked
+  rust:
+    name: Rust
+    uses: RealmRevival/.github/.github/workflows/rust-ci.yml@main
 
   protocol-progress:
     name: Protocol progress
-    needs: fmt
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -85,7 +50,7 @@ jobs:
   result:
     name: CI result
     if: always()
-    needs: [ fmt, clippy, test, protocol-progress ]
+    needs: [ rust, protocol-progress ]
     runs-on: ubuntu-latest
     steps:
       - if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') || contains(needs.*.result, 'skipped')

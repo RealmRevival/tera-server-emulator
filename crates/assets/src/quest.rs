@@ -1,0 +1,167 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
+use crate::table::{Row, rows};
+use std::collections::HashMap;
+use std::sync::OnceLock;
+/// Chance in percent that a kill of the NPC grants the item of a hunt-and-deliver objective
+/// (`quest/hunt_credit.tsv`); every kill counts when the table has no row.
+pub fn hunt_credit_percent(
+    quest_id: i32,
+    task_id: i32,
+    objective: i32,
+    hunting_zone_id: u16,
+    template_id: u32,
+) -> u32 {
+    type Key = (i32, i32, i32, u16, u32);
+    static TABLE: OnceLock<HashMap<Key, u32>> = OnceLock::new();
+    TABLE
+        .get_or_init(|| {
+            rows(crate::tables::HUNT_CREDIT)
+                .map(|row| {
+                    (
+                        (row.get(0), row.get(1), row.get(2), row.get(3), row.get(4)),
+                        row.get(5),
+                    )
+                })
+                .collect()
+        })
+        .get(&(quest_id, task_id, objective, hunting_zone_id, template_id))
+        .copied()
+        .unwrap_or(100)
+}
+
+pub struct QuestBranchOption {
+    pub automatic: bool,
+    pub next_task: i32,
+    pub percent: u32,
+    pub label_id: i32,
+}
+
+/// Authored branch choices keyed by quest, task and contact NPC.
+pub fn quest_branches(
+    quest: i32,
+    task: i32,
+    hunting_zone: u16,
+    template: u32,
+) -> &'static [QuestBranchOption] {
+    type Key = (i32, i32, u16, u32);
+    static TABLE: OnceLock<HashMap<Key, Vec<QuestBranchOption>>> = OnceLock::new();
+    TABLE
+        .get_or_init(|| {
+            let mut entries = HashMap::<_, Vec<_>>::new();
+            for row in rows(crate::tables::BRANCHES) {
+                entries
+                    .entry((row.get(0), row.get(1), row.get(2), row.get(3)))
+                    .or_default()
+                    .push(QuestBranchOption {
+                        automatic: row.get::<u8>(4) != 0,
+                        next_task: row.get(5),
+                        percent: row.get(6),
+                        label_id: row.get(7),
+                    });
+            }
+            entries
+        })
+        .get(&(quest, task, hunting_zone, template))
+        .map_or(&[], Vec::as_slice)
+}
+
+/// `StrSheet_Quest` string of the button that completes a quest task in its conversation
+/// (`quest/complete_buttons.tsv`, the historical `완료버튼Text`).
+pub fn quest_complete_button(quest: i32, task: i32) -> Option<i32> {
+    static TABLE: OnceLock<HashMap<(i32, i32), i32>> = OnceLock::new();
+    TABLE
+        .get_or_init(|| {
+            rows(crate::tables::COMPLETE_BUTTONS)
+                .map(|row| ((row.get(0), row.get(1)), row.get(2)))
+                .collect()
+        })
+        .get(&(quest, task))
+        .copied()
+}
+
+/// Items a quest task inserts into or deletes from the bag on completion (`quest/task_items.tsv`,
+/// the historical `완료시삽입아이템` and `완료시삭제아이템`), which GF strips from its quest data.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct QuestTaskItems {
+    pub task: i32,
+    pub granted: Vec<(u32, i32)>,
+    pub consumed: Vec<(u32, i32)>,
+}
+
+/// Abnormality applied to the player when a quest task completes (`quest/task_abnormalities.tsv`,
+/// the historical `완료시이상상태적용`), which GF strips from its quest data.
+pub fn quest_task_complete_abnormality(quest: i32, task: i32) -> Option<u32> {
+    static TABLE: OnceLock<HashMap<(i32, i32), u32>> = OnceLock::new();
+    TABLE
+        .get_or_init(|| {
+            rows(crate::tables::TASK_ABNORMALITIES)
+                .map(|row| ((row.get(0), row.get(1)), row.get(2)))
+                .collect()
+        })
+        .get(&(quest, task))
+        .copied()
+}
+
+/// Completion items of the tasks of `quest`.
+/// The abnormality an abnormality quest task wants on a monster (`quest/abnormality_tasks.tsv`).
+pub fn quest_task_abnormality(
+    quest: i32,
+    task: i32,
+    hunting_zone_id: u16,
+    template_id: u32,
+) -> Option<u32> {
+    static TABLE: OnceLock<HashMap<(i32, i32, u16, u32), u32>> = OnceLock::new();
+    TABLE
+        .get_or_init(|| {
+            rows(crate::tables::ABNORMALITY_TASKS)
+                .map(|row| ((row.get(0), row.get(1), row.get(2), row.get(3)), row.get(4)))
+                .collect()
+        })
+        .get(&(quest, task, hunting_zone_id, template_id))
+        .copied()
+}
+
+pub fn quest_task_items(quest: i32) -> &'static [QuestTaskItems] {
+    static TABLE: OnceLock<HashMap<i32, Vec<QuestTaskItems>>> = OnceLock::new();
+    fn items(row: &Row, column: usize) -> Vec<(u32, i32)> {
+        let text = row.text(column);
+        if text == "-" {
+            return Vec::new();
+        }
+        text.split(',')
+            .map(|entry| {
+                entry
+                    .split_once(':')
+                    .and_then(|(id, amount)| Some((id.parse().ok()?, amount.parse().ok()?)))
+                    .unwrap_or_else(|| panic!("{}:{}: invalid item {entry}", row.name, row.line))
+            })
+            .collect()
+    }
+    TABLE
+        .get_or_init(|| {
+            let mut table: HashMap<i32, Vec<_>> = HashMap::new();
+            for row in rows(crate::tables::TASK_ITEMS) {
+                table.entry(row.get(0)).or_default().push(QuestTaskItems {
+                    task: row.get(1),
+                    granted: items(&row, 2),
+                    consumed: items(&row, 3),
+                });
+            }
+            table
+        })
+        .get(&quest)
+        .map_or(&[], Vec::as_slice)
+}
+
+/// Scene actors whose base model supplies the pose, without ambient actions.
+pub fn fixed_pose(zone: u16, template: u32, shape: u32) -> bool {
+    static RULES: OnceLock<Vec<(u16, u32, u32)>> = OnceLock::new();
+    RULES
+        .get_or_init(|| {
+            rows(crate::tables::FIXED_POSES)
+                .map(|r| (r.get(0), r.get(1), r.get(2)))
+                .collect()
+        })
+        .contains(&(zone, template, shape))
+}

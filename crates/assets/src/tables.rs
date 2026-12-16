@@ -1,0 +1,59 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
+//! Relative paths used by the generator and compile-time readers.
+pub struct Table {
+    pub path: &'static str,
+    pub(crate) text: &'static str,
+}
+
+macro_rules! tables {
+    ($($id:ident => $path:literal),* $(,)?) => {
+        $(
+            pub const $id: Table = Table {
+                path: $path,
+                text: include_str!(concat!("../../../assets/game/", $path)),
+            };
+        )*
+        pub const ALL: &[Table] = &[$($id),*];
+    };
+}
+
+tables! {
+    ITEM_SECTIONS => "area/item_sections.tsv",
+    ABNORMALITY_STACK_TRIGGERS => "combat/abnormality_stack_triggers.tsv",
+    BOSS_GAUGE_LAYERS => "combat/boss_gauge_layers.tsv",
+    CLASS_SKILLS_CATALOG => "combat/classes/skills.tsv",
+    CLASS_STATS => "combat/classes/stats.tsv",
+    CONSTANTS => "combat/constants.tsv",
+    LEVEL_ADJUST => "combat/level_adjust.tsv",
+    MANA => "combat/resources/mana.tsv",
+    NPC_AIR_REACTIONS => "combat/npc/air_reactions.tsv",
+    NPC_ANGER => "combat/npc/anger.tsv",
+    NPC_CRITICAL => "combat/npc/critical.tsv",
+    NPC_SPEEDS => "combat/npc/speeds.tsv",
+    SKILL_AGGRO => "combat/skills/aggro.tsv",
+    SKILL_AIR_REACTIONS => "combat/skills/air_reactions.tsv",
+    SKILL_CONNECTION_EFFECTS => "combat/skills/connection_effects.tsv",
+    SKILL_CONNECTIONS => "combat/skills/connections.tsv",
+    SKILL_EVADE_REDIRECTS => "combat/skills/evade_redirects.tsv",
+    SKILL_HIT_INVINCIBILITY => "combat/skills/hit_invincibility.tsv",
+    STAMINA => "combat/resources/stamina.tsv",
+    STAMINA_RECOVERY_DELAYS => "combat/resources/recovery_delays.tsv",
+    TARGET_COUNT_ADJUST => "combat/target_count_adjust.tsv",
+    USER_PROJECTILES => "combat/skills/projectiles.tsv",
+    ABNORMALITY_EFFECTS => "coverage/abnormality_effects.tsv",
+    PASSIVITY_EFFECTS => "coverage/passivity_effects.tsv",
+    QUEST_TASKS => "coverage/quest_tasks.tsv",
+    ACHIEVEMENT_ANY_CONDITION => "progression/achievement_any_condition.tsv",
+    CLASS_LEVELS => "progression/class_levels.tsv",
+    EXP_LEVEL_GAP => "progression/exp_level_gap.tsv",
+    LEVELS => "progression/levels.tsv",
+    MONSTER_EXP => "progression/monster_exp.tsv",
+    ABNORMALITY_TASKS => "quest/abnormality_tasks.tsv",
+    BRANCHES => "quest/branches.tsv",
+    COMPLETE_BUTTONS => "quest/complete_buttons.tsv",
+    FIXED_POSES => "quest/fixed_poses.tsv",
+    HUNT_CREDIT => "quest/hunt_credit.tsv",
+    TASK_ABNORMALITIES => "quest/task_abnormalities.tsv",
+    TASK_ITEMS => "quest/task_items.tsv",
+}

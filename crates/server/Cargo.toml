@@ -6,6 +6,9 @@ license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+emu-telemetry = { git = "https://github.com/RealmRevival/emu-kit.git", rev = "7ba7e545707d76ab3e1d10f944d679df7931850d" }
+emu-runtime = { git = "https://github.com/RealmRevival/emu-kit.git", rev = "7ba7e545707d76ab3e1d10f944d679df7931850d" }
+emu-gm-bridge = { git = "https://github.com/RealmRevival/emu-kit.git", rev = "7ba7e545707d76ab3e1d10f944d679df7931850d" }
 axum = "0.8"
 parking_lot = "0.12"
 tracing = "0.1"
@@ -14,7 +17,6 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tempfile = "3"
 tera-assets = {path="../assets"}
-tera-profile = {path="../profile"}
 tera-database = {path="../database"}
 tera-datacenter = {path="../datacenter"}
 getrandom = "0.3"
@@ -23,4 +25,5 @@ tera-protocol = {path="../protocol"}
 tokio = {version="1",features=["rt-multi-thread","macros","net","io-util","signal","sync","time"]}
 
 [dev-dependencies]
+emu-testkit = { git = "https://github.com/RealmRevival/emu-kit.git", rev = "7ba7e545707d76ab3e1d10f944d679df7931850d" }
 rusqlite = "0.37"

@@ -1,0 +1,225 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
+use super::*;
+
+async fn journal_rows(
+    ctx: &ServerContext,
+    owner: i32,
+) -> io::Result<Vec<tera_database::SavedQuest>> {
+    crate::quests::load_journal(ctx.db.clone(), owner).await
+}
+
+/// Journal, skill list and quest markers after a quest state change.
+async fn quest_frames(ctx: &ServerContext, visit: &mut Visit) -> io::Result<Vec<Vec<u8>>> {
+    let mut frames = journal::initial(ctx.db.clone(), ctx.catalog.clone(), visit).await?;
+    frames.extend(dialog::refresh_markers(ctx.db.clone(), ctx.catalog.clone(), visit).await?);
+    Ok(frames)
+}
+
+async fn set_quest_step(
+    ctx: &ServerContext,
+    visit: &mut Visit,
+    quest_id: i32,
+    step: i32,
+    target_count: i32,
+) -> io::Result<Outcome> {
+    let owner = visit.character().Id;
+    let saved = with_database(ctx.db.clone(), move |db| {
+        db.gm_set_quest_step(owner, quest_id, step, target_count)
+            .map_err(io::Error::other)
+    })
+    .await?;
+    if !saved {
+        return Ok(Outcome::fail(format!(
+            "Quest #{quest_id} could not be saved."
+        )));
+    }
+    let frames = quest_frames(ctx, visit).await?;
+    Ok(Outcome::done(
+        format!("Quest #{quest_id} is at task {step}."),
+        frames,
+    ))
+}
+
+pub(super) async fn start_quest(
+    ctx: &ServerContext,
+    visit: &mut Visit,
+    args: &Args,
+) -> io::Result<Outcome> {
+    let quest_id = int(args, 0) as i32;
+    let Some(quest) = ctx.catalog.quest(quest_id) else {
+        return Ok(Outcome::fail(format!("Unknown quest #{quest_id}.")));
+    };
+    let task = match args.int(1) {
+        Some(task) => quest.task(task as i32),
+        None => quest.first_task(),
+    };
+    let Some(task) = task else {
+        return Ok(Outcome::fail(format!(
+            "Quest #{quest_id} has no such task."
+        )));
+    };
+    set_quest_step(
+        ctx,
+        visit,
+        quest_id,
+        task.id,
+        task.target_count().unwrap_or(1),
+    )
+    .await
+}
+
+pub(super) async fn next_task(
+    ctx: &ServerContext,
+    visit: &mut Visit,
+    args: &Args,
+) -> io::Result<Outcome> {
+    let owner = visit.character().Id;
+    let quest_id = int(args, 0) as i32;
+    let Some(quest) = ctx.catalog.quest(quest_id) else {
+        return Ok(Outcome::fail(format!("Unknown quest #{quest_id}.")));
+    };
+    let row = journal_rows(ctx, owner)
+        .await?
+        .into_iter()
+        .find(|row| row.id == quest_id && !row.completed);
+    let Some(row) = row else {
+        return Ok(Outcome::fail(format!(
+            "Quest #{quest_id} is not in progress."
+        )));
+    };
+    let next = quest
+        .task(row.step)
+        .and_then(|task| {
+            task.next_id
+                .or_else(|| task.branches.first().map(|branch| branch.next_id))
+        })
+        .and_then(|next| quest.task(next));
+    let Some(next) = next else {
+        return Ok(Outcome::fail(format!(
+            "Task {} is the last task of #{quest_id}; use !complete_quest {quest_id}.",
+            row.step
+        )));
+    };
+    set_quest_step(
+        ctx,
+        visit,
+        quest_id,
+        next.id,
+        next.target_count().unwrap_or(1),
+    )
+    .await
+}
+
+pub(super) async fn clear_journal(ctx: &ServerContext, visit: &mut Visit) -> io::Result<Outcome> {
+    let owner = visit.character().Id;
+    let count = with_database(ctx.db.clone(), move |db| {
+        db.gm_clear_all_quests(owner).map_err(io::Error::other)
+    })
+    .await?;
+    let frames = quest_frames(ctx, visit).await?;
+    Ok(Outcome::done(format!("Forgot {count} quests."), frames))
+}
+
+pub(super) async fn clear_quest(
+    ctx: &ServerContext,
+    visit: &mut Visit,
+    args: &Args,
+) -> io::Result<Outcome> {
+    let owner = visit.character().Id;
+    let quest_id = int(args, 0) as i32;
+    let cleared = with_database(ctx.db.clone(), move |db| {
+        db.gm_clear_quest(owner, quest_id).map_err(io::Error::other)
+    })
+    .await?;
+    if !cleared {
+        return Ok(Outcome::fail(format!(
+            "Quest #{quest_id} has no saved state."
+        )));
+    }
+    let frames = quest_frames(ctx, visit).await?;
+    Ok(Outcome::done(
+        format!("Quest #{quest_id} forgotten."),
+        frames,
+    ))
+}
+
+pub(super) async fn complete_quest(
+    ctx: &ServerContext,
+    visit: &mut Visit,
+    args: &Args,
+) -> io::Result<Outcome> {
+    let quest_id = int(args, 0) as i32;
+    let Some((mut frames, exp, money)) =
+        dialog::force_complete_quest(ctx.db.clone(), ctx.catalog.clone(), visit, quest_id).await?
+    else {
+        return Ok(Outcome::fail(format!(
+            "Quest #{quest_id} is unknown or its reward does not fit in the inventory."
+        )));
+    };
+    frames.extend(quest_frames(ctx, visit).await?);
+    Ok(Outcome::done(
+        format!("Completed quest #{quest_id}: {exp} XP, {money} copper."),
+        frames,
+    ))
+}
+
+pub(super) async fn complete_all_quest(
+    ctx: &ServerContext,
+    visit: &mut Visit,
+) -> io::Result<Outcome> {
+    let owner = visit.character().Id;
+    let open: Vec<i32> = journal_rows(ctx, owner)
+        .await?
+        .into_iter()
+        .filter(|row| !row.completed)
+        .map(|row| row.id)
+        .collect();
+    let mut frames = Vec::new();
+    let mut completed = 0;
+    for quest_id in &open {
+        if let Some((quest_frames, _, _)) =
+            dialog::force_complete_quest(ctx.db.clone(), ctx.catalog.clone(), visit, *quest_id)
+                .await?
+        {
+            frames.extend(quest_frames);
+            completed += 1;
+        }
+    }
+    frames.extend(quest_frames(ctx, visit).await?);
+    Ok(Outcome::done(
+        format!("Completed {completed} of {} open quests.", open.len()),
+        frames,
+    ))
+}
+
+pub(super) async fn refresh_quest(ctx: &ServerContext, visit: &mut Visit) -> io::Result<Outcome> {
+    let frames = quest_frames(ctx, visit).await?;
+    Ok(Outcome::done("Quest journal resent.", frames))
+}
+
+pub(super) async fn get_quest(
+    ctx: &ServerContext,
+    visit: &mut Visit,
+    args: &Args,
+) -> io::Result<Outcome> {
+    let owner = visit.character().Id;
+    let quest_id = int(args, 0) as i32;
+    let row = journal_rows(ctx, owner)
+        .await?
+        .into_iter()
+        .find(|row| row.id == quest_id);
+    let title = ctx
+        .catalog
+        .quest(quest_id)
+        .map_or("unknown quest", |quest| quest.title.as_str());
+    let message = match row {
+        None => format!("#{quest_id} {title}: not started."),
+        Some(row) if row.completed => format!("#{quest_id} {title}: completed."),
+        Some(row) => format!(
+            "#{quest_id} {title}: task {}, progress {}/{}.",
+            row.step, row.progress, row.target_count
+        ),
+    };
+    Ok(Outcome::done(message, Vec::new()))
+}

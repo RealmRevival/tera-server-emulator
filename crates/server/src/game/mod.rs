@@ -1,0 +1,12 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
+pub(crate) mod achievements;
+pub(crate) mod combat;
+pub(crate) mod damage;
+pub(crate) mod npcs;
+pub(crate) mod passive_conditions;
+pub(crate) mod progression;
+pub(crate) mod stat_sheet;
+pub(crate) mod stats;
+pub(crate) mod territory;
+pub(crate) mod vitals;

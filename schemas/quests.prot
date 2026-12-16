@@ -62,17 +62,18 @@ packet C_DIALOG_EVENT {
     int32 Value;
 }
 
-# Tells nearby players that `Npc` talks with `User`, so their clients turn it toward that player.
+# Tells nearby players that `Npc` talks with `User`, so their clients turn it toward that player
+# and play the dialog page's social animation (`TextId` + `Page`).
 packet S_DIALOG_EVENT {
     uint64 Npc;
     uint64 User;
     int32 Type;
-    int32 Value;
+    int32 TextId;
+    int32 Page;
 }
 
 packet S_DIALOG_CLOSE {
-    uint64 Target;
-    uint32 Type = 0;
+    uint32 Id;
 }
 
 struct DialogButtonEntry {

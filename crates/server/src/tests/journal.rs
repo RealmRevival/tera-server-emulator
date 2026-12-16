@@ -428,30 +428,7 @@ async fn verify_onboarding(npc_count: usize) {
     let catalog = Arc::new(catalog);
     let (address, server) = host_test_world(db, catalog, None, 1).await;
 
-    let mut stream = TcpStream::connect(address).await.unwrap();
-    assert_eq!(stream.read_u32_le().await.unwrap(), 1);
-    let client_keys = [[0x17; 128], [0xfe; 128]];
-    let mut server_keys = [[0; 128]; 2];
-    for (client, server) in client_keys.iter().zip(&mut server_keys) {
-        stream.write_all(client).await.unwrap();
-        stream.read_exact(server).await.unwrap();
-    }
-    let crypto = Session::client(
-        &client_keys[0],
-        &client_keys[1],
-        &server_keys[0],
-        &server_keys[1],
-    );
-    let mut client = TestClient {
-        stream,
-        crypto,
-        skills: S_SKILL_LIST::default(),
-        completed: S_COMPLETED_MISSION_INFO::default(),
-        journal: S_QUEST_INFO::default(),
-        achievements: S_LOAD_ACHIEVEMENT_LIST::default(),
-        stats: S_PLAYER_STAT_UPDATE::default(),
-        item_rules: Vec::new(),
-    };
+    let mut client = TestClient::handshake(address).await;
     let mut login = vec![10, 0, 0, 0, 0, 0];
     login.extend("hero".encode_utf16().chain([0]).flat_map(u16::to_le_bytes));
     client

@@ -1,0 +1,132 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
+use super::*;
+
+#[test]
+fn tables_parse_and_cover_every_class_and_level() {
+    assert_eq!(combat::classes::classes().len(), 13);
+    assert_eq!(class_stats(0).power, 58.0);
+    assert_eq!(class_stats(99), class_stats(0));
+    for class in 0..13 {
+        for level in 1..=max_level() {
+            assert!(
+                class_vitals(class, level).is_some(),
+                "class {class} level {level}"
+            );
+        }
+    }
+    assert_eq!(exp_to_next(1), Some(840));
+    assert_eq!(exp_to_next(2), Some(1846));
+    assert_eq!(cumulative_exp(3, 0), 2686);
+    assert_eq!(cumulative_exp(5, 0), 8300);
+    assert_eq!(cumulative_exp(7, 0), 18600);
+    assert_eq!(exp_to_next(max_level()), None);
+    let l1 = exp_to_next(1).unwrap();
+    let l2 = exp_to_next(2).unwrap();
+    assert_eq!(cumulative_exp(1, 120), 120);
+    assert_eq!(cumulative_exp(2, 60), l1 + 60);
+    assert_eq!(cumulative_exp(3, 15), l1 + l2 + 15);
+    assert_eq!(constant("type_attack_const"), 100_000.0);
+    assert_eq!(npc_critical(0, 0).critical_resist, 180.0);
+    assert_eq!(npc_speeds(0, 0), (60, 110));
+    let leap = skill_air_reaction(10813, 60100, 0).expect("Valkyrie Leaping Slash knockup");
+    assert!(leap.can_start);
+    assert_eq!(leap.first_duration_ms, 822);
+    let slam = skill_air_reaction(10813, 60100, 1).expect("Valkyrie Leaping Slash slam");
+    assert!(!slam.can_start);
+    assert_eq!(npc_air_reaction_id(599, 5000), Some(3_002_201));
+    assert_eq!(npc_speeds(599, 118), (60, 110));
+    assert_eq!(npc_speeds(827, 5019), (45, 108));
+    assert_eq!(npc_speeds(828, 5000), (0, 190));
+    assert_eq!(npc_anger(0, 0).time_ms, 16_633);
+    // Lancer (template 10102) Challenging Shout: flat aggro and a 5 s forced top.
+    let shout = skill_aggro(10102, 40100).expect("Challenging Shout");
+    assert_eq!(shout.top_aggro_ms, 5_000);
+    assert!(shout.aggro > 10_000.0);
+    let predator = npc_anger(828, 5000);
+    assert_eq!(
+        (predator.time_ms, predator.move_speed_up_rate),
+        (8_906, 2.0)
+    );
+    assert_eq!(constant("aggro_new_target_bonus"), 100.0);
+    assert_eq!(monster_exp(828, 5000, 300722, 5), Some(820));
+    assert_eq!(monster_exp(828, 5000, 300722, 6), None);
+    assert_eq!(monster_exp(828, 5000, 300723, 5), None);
+    assert_eq!(monster_exp(827, 5019, 300933, 2), Some(149));
+    assert_eq!(monster_exp(599, 124, 301600, 1), Some(0));
+    let pulse = user_projectile(4, 40110).unwrap();
+    assert_eq!(
+        (
+            pulse.slug_skill_id,
+            pulse.speed as i32,
+            pulse.range as i32,
+            pulse.piercing
+        ),
+        (40120, 700, 525, true)
+    );
+    assert!(level_adjust("critical", "weak").pve > 0.0);
+}
+
+#[test]
+fn class_resources_follow_level_and_class() {
+    let warrior = class_resource(0, 1).unwrap();
+    assert_eq!((warrior.max, warrior.initial()), (1500, 1500));
+    assert_eq!(warrior.recovery_per_tick(), 150);
+    assert!(class_resource(4, 65).is_none(), "sorcerer has no pool");
+    assert!(class_resource(9, 9).is_none(), "gunner unlocks at level 10");
+    let gunner = class_resource(9, 20).unwrap();
+    assert_eq!((gunner.max, gunner.initial()), (1220, 0));
+    assert_eq!(class_resource(9, 65).unwrap().max, 1500);
+}
+
+#[test]
+fn registered_tables_have_unique_paths_headers_and_consistent_width() {
+    let mut paths = std::collections::BTreeSet::new();
+    for table in tables::ALL {
+        let path = table.path;
+        assert!(paths.insert(path.to_ascii_lowercase()), "{path}");
+        let mut lines = table.text.lines();
+        let mut columns = std::collections::BTreeSet::new();
+        for column in lines.next().unwrap().split('\t') {
+            assert!(
+                !column.is_empty() && columns.insert(column),
+                "{path}: {column}"
+            );
+        }
+        for (index, line) in lines.enumerate() {
+            assert_eq!(
+                line.split('\t').count(),
+                columns.len(),
+                "{path}:{}",
+                index + 2
+            );
+        }
+    }
+}
+
+#[test]
+fn gameplay_registry_covers_every_tsv() {
+    use std::{
+        collections::BTreeSet,
+        fs,
+        path::{Path, PathBuf},
+    };
+    fn collect(dir: &Path, files: &mut BTreeSet<PathBuf>) {
+        for entry in fs::read_dir(dir).unwrap() {
+            let entry = entry.unwrap();
+            let path = entry.path();
+            if entry.file_type().unwrap().is_dir() {
+                collect(&path, files);
+            } else if path.extension().is_some_and(|ext| ext == "tsv") {
+                files.insert(path);
+            }
+        }
+    }
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/game");
+    let mut files = BTreeSet::new();
+    collect(&root, &mut files);
+    assert_eq!(
+        files,
+        tables::ALL.iter().map(|t| root.join(t.path)).collect()
+    );
+}

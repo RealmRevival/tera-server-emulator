@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+use emu_reporting::coverage::{manual, save, scan_tests, tests};
 use std::{
     collections::{BTreeMap, BTreeSet},
     env,
@@ -6,80 +7,6 @@ use std::{
     fs, io,
     path::Path,
 };
-fn manual() -> io::Result<BTreeMap<String, String>> {
-    let mut results = BTreeMap::new();
-    for entry in fs::read_dir("docs/manual")? {
-        let dir = entry?.path();
-        if !dir.is_dir() {
-            continue;
-        }
-        let (mut done, mut total) = (0, 0);
-        for file in fs::read_dir(&dir)? {
-            let path = file?.path();
-            if !path.extension().is_some_and(|s| s == "md") {
-                continue;
-            }
-            for line in fs::read_to_string(path)?.lines() {
-                let pass = line.starts_with("- [x] ") || line.starts_with("- [X] ");
-                done += usize::from(pass);
-                total += usize::from(pass || line.starts_with("- [ ] "));
-            }
-        }
-        results.insert(
-            dir.file_name().unwrap().to_string_lossy().into_owned(),
-            format!("{done}/{total}"),
-        );
-    }
-    Ok(results)
-}
-
-fn scan_tests(dir: &Path, names: &mut BTreeSet<String>) -> io::Result<()> {
-    for path in fs::read_dir(dir)? {
-        let path = path?.path();
-        if path.is_dir() {
-            scan_tests(&path, names)?
-        } else if path.extension().is_some_and(|s| s == "rs") {
-            let text = fs::read_to_string(path)?;
-            let mut test = false;
-            for line in text.lines().map(str::trim) {
-                if line.starts_with("#[test]") || line.starts_with("#[tokio::test") {
-                    test = true;
-                } else if test && let Some((_, tail)) = line.split_once("fn ") {
-                    if let Some((name, _)) = tail.split_once('(') {
-                        names.insert(name.to_string());
-                    }
-                    test = false;
-                }
-            }
-        }
-    }
-    Ok(())
-}
-
-fn tests(names: &BTreeSet<String>, word: &str) -> String {
-    if word.is_empty() {
-        return "-".into();
-    }
-    let hits: Vec<_> = names.iter().filter(|n| n.contains(word)).collect();
-    hits.first().map_or_else(
-        || "-".into(),
-        |first| format!("{} e.g. {}", hits.len(), first),
-    )
-}
-
-fn save(report: String) -> io::Result<()> {
-    let path = "docs/DATASHEETS.md";
-    if env::args().any(|a| a == "--check") {
-        if fs::read_to_string(path)?.replace("\r\n", "\n") != report {
-            return Err(io::Error::other(
-                "Datasheet baseline changed. Regenerate and review git diff.",
-            ));
-        }
-        Ok(())
-    } else {
-        fs::write(path, report)
-    }
-}
 
 use serde_json::Value;
 use tera_datacenter::Document;
@@ -123,7 +50,7 @@ fn main() -> io::Result<()> {
     }
     let mut names = BTreeSet::new();
     scan_tests(Path::new("crates/server/src"), &mut names)?;
-    let qa = manual()?;
+    let qa = manual(Path::new("docs/manual"))?;
     let mut literals = BTreeSet::new();
     let mut dirs = vec![Path::new("crates/datacenter/src/runtime_extraction").to_owned()];
     while let Some(dir) = dirs.pop() {
@@ -247,5 +174,9 @@ fn main() -> io::Result<()> {
         )
         .unwrap();
     }
-    save(out + &gaps)
+    save(
+        Path::new("docs/DATASHEETS.md"),
+        out + &gaps,
+        env::args().any(|a| a == "--check"),
+    )
 }

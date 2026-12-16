@@ -1,0 +1,243 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+use super::*;
+
+impl NpcRegistry {
+    #[cfg(test)]
+    pub fn apply_damage(
+        &mut self,
+        space: WorldSpace,
+        npc_id: u64,
+        attacker_char_id: i32,
+        damage: i64,
+    ) -> Option<DamageResult> {
+        let source = AggroSource {
+            char_id: attacker_char_id,
+            xyz: [f32::NAN; 3],
+            skill_categories: &[],
+            scale: 1.0,
+            effect: None,
+        };
+        self.apply_attack_damage(space, npc_id, &source, damage)
+    }
+
+    /// Applies a player's hit: damage, the weighted aggro of the attack and anger.
+    pub fn apply_attack_damage(
+        &mut self,
+        space: WorldSpace,
+        npc_id: u64,
+        source: &AggroSource<'_>,
+        damage: i64,
+    ) -> Option<DamageResult> {
+        let attacker_char_id = source.char_id;
+        let npc = self.npcs.get_mut(&npc_id)?;
+        if npc.space != space || !npc.alive || !npc.can_be_attacked() {
+            return None;
+        }
+        let now = Instant::now();
+        // A scripted invincibility (the Argon Predator's argon spike phase) blocks the damage
+        // but the hit still draws the NPC's attention.
+        let immune = self
+            .catalog
+            .as_deref()
+            .is_some_and(|catalog| npc.immune(now, catalog));
+        // Damage-taken abnormalities (vulnerability debuffs, `0` for invulnerability).
+        let damage = match self.catalog.as_deref() {
+            Some(catalog) => crate::stats::taken(&npc.stat_sheet(now, catalog), damage.max(1)),
+            None => damage.max(1),
+        };
+        let applied_damage = if immune { 0 } else { damage.min(npc.hp) };
+        npc.last_player_attacker = Some(attacker_char_id);
+        npc.hp -= applied_damage;
+        let killed = npc.hp == 0;
+        // Ambient spawns are only non-aggressive: like any monster without
+        // `isAggressiveMonster`, they fight back once attacked.
+        let engages = !debug_passive(npc.template.key);
+        let prev_aggro = npc.aggro_target;
+        let mut cancelled_attack = None;
+        if killed {
+            cancelled_attack = npc.die(now);
+        } else if engages {
+            // Like the historical periodic-damage path, the hit adds its damage both as aggro
+            // and as anger.
+            let flat = source.effect.map_or(0.0, |effect| effect.aggro);
+            npc.add_attack_aggro(source, applied_damage.max(1) as f64 + flat, now);
+            npc.add_anger(applied_damage, now);
+            if let Some(effect) = source.effect {
+                npc.apply_skill_aggro(attacker_char_id, effect, now);
+            }
+            npc.returning = false;
+            // The hit reply carries the combat status itself.
+            npc.state = super::NpcStatus::Combat;
+        }
+        let newly_aggroed = !killed
+            && engages
+            && npc.aggro_target == Some(attacker_char_id)
+            && prev_aggro != Some(attacker_char_id);
+        let aggro_target_game_id = npc.aggro_target.map_or(0, game_id);
+        let (enraged, remaining_enrage_ms) = npc.enrage_status(now);
+        let result = DamageResult {
+            npc_id,
+            template: npc.template.clone(),
+            xyz: npc.xyz,
+            hp: npc.hp,
+            max_hp: npc.max_hp,
+            applied_damage,
+            killed,
+            newly_aggroed,
+            aggro_target_game_id,
+            enraged,
+            remaining_enrage_ms,
+            cancelled_attack,
+        };
+        let (event_territory, npc_key) = (npc.event_territory, npc.template.key);
+        if applied_damage > 0 {
+            self.check_hp_triggers(npc_id);
+        }
+        if killed {
+            self.on_npc_death(space, npc_key, event_territory);
+        }
+        self.forget_if_scripted(npc_id);
+        Some(result)
+    }
+
+    /// Applies a skill's abnormality to a living NPC and returns the frame its viewers need;
+    /// `None` when the NPC is gone or the abnormality has no duration.
+    pub fn apply_skill_abnormality(
+        &mut self,
+        space: WorldSpace,
+        npc_id: u64,
+        id: u32,
+        source: u64,
+        caster_stats: Option<&crate::stat_sheet::StatSheet>,
+    ) -> Option<Vec<u8>> {
+        let catalog = self.catalog.clone();
+        let duration_ms = catalog
+            .as_deref()
+            .and_then(|catalog| catalog.abnormality_duration(id))?;
+        let npc = self.npcs.get_mut(&npc_id)?;
+        if npc.space != space || !npc.alive {
+            return None;
+        }
+        npc.begin_abnormality(
+            id,
+            duration_ms,
+            source,
+            Instant::now(),
+            catalog.as_deref(),
+            caster_stats,
+        )
+    }
+
+    pub fn is_airborne(&self, space: WorldSpace, npc_id: u64) -> bool {
+        let now = Instant::now();
+        self.npcs.get(&npc_id).is_some_and(|npc| {
+            npc.space == space
+                && npc.alive
+                && npc.air_reaction.is_some_and(|air| air.is_airborne(now))
+        })
+    }
+
+    /// Adds `amount` weak-point (runemark) stacks for `attacker_char_id`, capped at 7.
+    /// Returns `(previous_stacks, current_stacks)` when the NPC is alive in `space`.
+    pub fn add_weak_points(
+        &mut self,
+        space: WorldSpace,
+        npc_id: u64,
+        attacker_char_id: i32,
+        amount: u32,
+    ) -> Option<(u32, u32)> {
+        if amount == 0 {
+            return None;
+        }
+        let npc = self.npcs.get_mut(&npc_id)?;
+        if npc.space != space || !npc.alive {
+            return None;
+        }
+        let entry = npc.weak_points.entry(attacker_char_id).or_insert(0);
+        let before = *entry;
+        let next = before.saturating_add(amount).min(7);
+        *entry = next;
+        Some((before, next))
+    }
+
+    /// Consumes all weak-point (runemark) stacks for `attacker_char_id` on `npc_id`.
+    pub fn consume_weak_points(
+        &mut self,
+        space: WorldSpace,
+        npc_id: u64,
+        attacker_char_id: i32,
+    ) -> u32 {
+        let Some(npc) = self.npcs.get_mut(&npc_id) else {
+            return 0;
+        };
+        if npc.space != space || !npc.alive {
+            return 0;
+        }
+        npc.weak_points.remove(&attacker_char_id).unwrap_or(0)
+    }
+
+    pub fn apply_air_reaction(
+        &mut self,
+        space: WorldSpace,
+        npc_id: u64,
+        attacker_xyz: [f32; 3],
+        rule: tera_assets::SkillAirReaction,
+    ) -> Option<AppliedAirReaction> {
+        let npc = self.npcs.get_mut(&npc_id)?;
+        if npc.space != space || !npc.alive || !npc.can_be_attacked() {
+            return None;
+        }
+        let air_info = tera_assets::npc_air_reaction(
+            npc.template.key.hunting_zone_id,
+            npc.template.key.template_id,
+        )?;
+        let now = Instant::now();
+        let was_airborne = npc.air_reaction.is_some_and(|air| air.is_airborne(now));
+        if !was_airborne && !rule.can_start {
+            return None;
+        }
+        let duration_ms = if was_airborne {
+            rule.duration_ms
+        } else {
+            rule.first_duration_ms
+        };
+        let hold_ms = if duration_ms > 0 { duration_ms } else { 150 };
+        let stand_up_ms = air_info.stand_up_ms;
+        npc.active_attack = None;
+        let dx = attacker_xyz[0] - npc.xyz[0];
+        let dy = attacker_xyz[1] - npc.xyz[1];
+        let angle = if dx * dx + dy * dy > 1.0 {
+            dy.atan2(dx)
+        } else {
+            f32::from(npc.heading) * (PI / 32_768.0)
+        };
+        let reaction_heading = if dx * dx + dy * dy > 1.0 {
+            (angle * (32_768.0 / PI)).round() as i16
+        } else {
+            npc.heading
+        };
+        let push = rule.distance as f32;
+        let dest_xyz = [
+            npc.xyz[0] - angle.cos() * push,
+            npc.xyz[1] - angle.sin() * push,
+            npc.xyz[2],
+        ];
+        let airborne_until = now + Duration::from_millis(u64::from(hold_ms));
+        let standing_until = airborne_until + Duration::from_millis(u64::from(stand_up_ms));
+        npc.air_reaction = Some(super::AirReactionState {
+            airborne_until,
+            standing_until,
+            dest_xyz,
+            landed: false,
+        });
+        npc.heading = reaction_heading;
+        self.next_hit_id = self.next_hit_id.wrapping_add(1).max(1);
+        Some(AppliedAirReaction {
+            reaction_skill_id: (1u64 << 32) | (2u64 << 28) | u64::from(air_info.reaction_id),
+            reaction_id: self.next_hit_id,
+            reaction_xyz: npc.xyz,
+            reaction_heading,
+            chain: was_airborne,
+        })
+    }
+}
