@@ -781,3 +781,101 @@ async fn configured_push_accepts_only_the_active_path_and_sequence() {
         .unwrap();
     assert_eq!(saved.xyz, [16240.0, 1253.0, -4410.0]);
 }
+
+#[tokio::test]
+async fn server_dialog_close_resumes_patrol_without_a_client_close_event() {
+    let temp = tempfile::tempdir().unwrap();
+    let db = test_store(&temp.path().join("test.db"));
+    std::fs::write(temp.path().join("npcs.tsv"),
+        "huntingZoneId\ttemplateId\tshapeId\tlevel\tmaxHp\tscale\tvillager\tname\n599\t121\t100\t1\t5000\t1.0\t1\tGuide\n").unwrap();
+    std::fs::write(
+        temp.path().join("ambient_npcs.json"),
+        r#"[{
+        "Spawn":{"ContinentId":5,"HuntingZoneId":599,"TemplateId":121,"X":16290,"Y":1253,"Z":-4410},
+        "PatrolPoints":[{"ZoneId":5,"X":16900,"Y":1253,"Z":-4410}]
+    }]"#,
+    )
+    .unwrap();
+    std::fs::write(temp.path().join("quests.json"),
+        r#"[{"QuestId":4001,"IsMission":true,"Title":"Meet Guide",
+        "StartNpc":{"HuntingZoneId":599,"TemplateId":121},
+        "Tasks":[{"Id":1,"Kind":1,"Objectives":[{"Targets":[{"HuntingZoneId":599,"TemplateId":121}],"RequiredCount":1}]}]}]"#).unwrap();
+    let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
+    let (address, server) = host_test_world(db, catalog, None, 1).await;
+    let mut client = TestClient::connect(address, "first", 1).await;
+    let walk = client.receive_next::<S_NPC_LOCATION>().await;
+    assert_eq!(walk.MoveType, 0);
+    client
+        .send(C_NPC_CONTACT {
+            GameId: walk.GameId,
+        })
+        .await;
+    let dialog = client.receive_next::<S_DIALOG>().await;
+    assert!(!dialog.Buttons.is_empty());
+    let open = C_DIALOG_EVENT {
+        DialogId: dialog.Id as i32,
+        Type: 0,
+        Value: 0,
+    };
+    client.send(open.clone()).await;
+    let stop = tokio::time::timeout(Duration::from_secs(3), async {
+        loop {
+            let movement = client.receive_next::<S_NPC_LOCATION>().await;
+            if movement.MoveType == 7 {
+                break movement;
+            }
+        }
+    })
+    .await
+    .expect("opening the dialog should interrupt patrol");
+    assert_eq!(
+        client.receive_next::<S_DIALOG_EVENT>().await.Npc,
+        walk.GameId
+    );
+    client
+        .send(C_DIALOG {
+            Id: dialog.Id,
+            Index: dialog.Buttons.len() as u32 + 1,
+            ..Default::default()
+        })
+        .await;
+    // Session replies and simulation broadcasts can interleave.
+    let mut closed = false;
+    let mut cancelled = false;
+    let mut acknowledged = false;
+    let mut resumed = None;
+    tokio::time::timeout(Duration::from_secs(3), async {
+        while !acknowledged || !closed || !cancelled || resumed.is_none() {
+            let bytes = client.read().await;
+            match field_u16(&bytes, 2).unwrap() {
+                opcode::S_DIALOG_CLOSE => {
+                    assert_eq!(S_DIALOG_CLOSE::decode(&bytes).unwrap().Id, dialog.Id);
+                    closed = true;
+                    // A delayed page event cannot restart the closed conversation.
+                    client.send(open.clone()).await;
+                    client
+                        .write(frame(opcode::C_REQUEST_GAMESTAT_PING, &[]).unwrap())
+                        .await;
+                }
+                opcode::S_RESPONSE_GAMESTAT_PONG => acknowledged = true,
+                opcode::S_DIALOG_EVENT => panic!("closed dialog reopened"),
+                opcode::S_SOCIAL_CANCEL => {
+                    assert_eq!(S_SOCIAL_CANCEL::decode(&bytes).unwrap().Target, walk.GameId);
+                    cancelled = true;
+                }
+                opcode::S_NPC_LOCATION => {
+                    assert!(cancelled);
+                    resumed.get_or_insert(S_NPC_LOCATION::decode(&bytes).unwrap());
+                }
+                _ => {}
+            }
+        }
+    })
+    .await
+    .expect("server close should release the patrol");
+    let resumed = resumed.unwrap();
+    assert_eq!((resumed.GameId, resumed.MoveType), (walk.GameId, 0));
+    assert_eq!((resumed.X, resumed.DestX), (stop.X, walk.DestX));
+    drop(client);
+    server.await.unwrap();
+}

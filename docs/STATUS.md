@@ -1,5 +1,7 @@
 # Research & Implementation Status
 
+A synthetic patrolling quest giver stayed stopped after the server closed the dialog without a client close event (#39). The encrypted regression now observes a pose cancel and a walk from the stopped position toward the original waypoint. Niyum's desktop animation and the actual client event sequence remain unverified.
+
 Pinned emu-reporting for playtest pagination and datasheet coverage. Summary output matched all existing register pages on isolated copies. Game data and labels remain local.
 
 RealmRevival now hosts the project and shared libraries. Keep the old GitHub namespace unused so installed launchers can follow redirects.

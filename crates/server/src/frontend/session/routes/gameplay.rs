@@ -38,6 +38,8 @@ pub(super) async fn npc_dialog(
         .refresh_world_locations(&ctx.npcs, active.world_space());
     if code == opcode::C_DIALOG_EVENT {
         let event = C_DIALOG_EVENT::decode(packet)?;
+        // Keep a client-closed page alive until the registry processes its close event.
+        let conversation = active.dialogs.conversation();
         if let Some((npc, world, text_id)) = active
             .dialogs
             .dialog_partner(event.DialogId, event.Type == 2)
@@ -51,6 +53,10 @@ pub(super) async fn npc_dialog(
                     npc,
                     active.character().Id,
                     (event.Type, text_id, event.Value),
+                    conversation
+                        .as_ref()
+                        .map(std::sync::Arc::downgrade)
+                        .unwrap_or_default(),
                     std::time::Instant::now(),
                 );
             } else {

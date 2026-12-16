@@ -290,6 +290,7 @@ impl SpawnedNpc {
 #[derive(Clone)]
 pub(super) struct DialogPartner {
     last_event: Instant,
+    conversation: std::sync::Weak<()>,
     presence: tokio::sync::mpsc::WeakSender<crate::online::WorkEvent>,
 }
 
@@ -307,7 +308,8 @@ impl SpawnedNpc {
             let Some(player) = online.players.get(id) else {
                 return false;
             };
-            now.duration_since(partner.last_event) < DIALOG_PARTNER_TIMEOUT
+            partner.conversation.strong_count() > 0
+                && now.duration_since(partner.last_event) < DIALOG_PARTNER_TIMEOUT
                 && partner
                     .presence
                     .upgrade()
@@ -342,15 +344,18 @@ impl NpcRegistry {
         npc: u64,
         player: i32,
         (kind, text_id, page): (i32, i32, i32),
+        conversation: std::sync::Weak<()>,
         now: Instant,
     ) {
         let Some(npc) = self.npcs.get_mut(&npc).filter(|npc| npc.alive) else {
             return;
         };
+        // A late close must not interrupt a patrol that already resumed.
+        if kind == 2 && npc.dialog_partners.remove(&player).is_none() {
+            return;
+        }
         npc.stop_moving(online);
-        if kind == 2 {
-            npc.dialog_partners.remove(&player);
-        } else {
+        if kind != 2 {
             let Some(presence) = online.players.get(&player) else {
                 return;
             };
@@ -358,6 +363,7 @@ impl NpcRegistry {
                 player,
                 DialogPartner {
                     last_event: now,
+                    conversation,
                     presence: presence.work_mailbox.downgrade(),
                 },
             );

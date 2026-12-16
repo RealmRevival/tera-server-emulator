@@ -15,6 +15,8 @@ Open work for **tera-server-emulator** targeting **TERA Online PC (Gameforge EU 
 
 ## Stepstone desktop verification
 
+- [ ] Check Niyum's patrol after dismissing and completing a quest dialog mid-walk (#39). Record movement and animation separately.
+
 Use the [manual regression checklist](docs/manual/Regressions/0001.md) to record desktop passes; only desktop testers mark checkboxes. The [playtest register](docs/manual/README.md) links each indexed name to the checklist, and [datasheet coverage](docs/DATASHEETS.md) lists review leads. See [protocol notes](docs/PROTOCOL.md).
 
 - [ ] Routes in 801, 3901 and 4001 through choice, relog and final reward. Check remaining blocked paths against the loaded graph.

@@ -124,6 +124,8 @@ impl Choice {
 }
 
 struct Dialog {
+    // Shared across pages. Dropping the final page releases the NPC even without a client close.
+    conversation: Arc<()>,
     actor: u64,
     npc: QuestNpc,
     source: ActorSource,
@@ -140,6 +142,10 @@ impl Dialogs {
             next_id: self.next_id,
             ..Default::default()
         };
+    }
+
+    pub fn conversation(&self) -> Option<Arc<()>> {
+        self.active.as_ref().map(|d| d.conversation.clone())
     }
 
     /// The NPC a dialog event concerns: `(actor, is_world_npc, text_id)`.
@@ -159,8 +165,9 @@ impl Dialogs {
                 text_id: dialog.text_id,
             })
             .or_else(|| {
-                self.partner
-                    .filter(|partner| partner.dialog_id == dialog_id)
+                self.partner.filter(|partner| {
+                    closing && self.active.is_none() && partner.dialog_id == dialog_id
+                })
             })?;
         if closing {
             if self

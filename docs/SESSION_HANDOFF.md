@@ -1,5 +1,7 @@
 # Session Handoff
 
+For #39, open Niyum's quest dialog mid-walk. Compare closing the window with confirming the last page. Check walking animation and displacement separately. The encrypted test covers a server close without a matching client close event.
+
 Pinned emu-reporting for playtest pagination and datasheet coverage. Summary output matched all existing register pages on isolated copies. Game data and labels remain local.
 
 RealmRevival now hosts the project and shared libraries. Keep the old GitHub namespace unused so installed launchers can follow redirects.
