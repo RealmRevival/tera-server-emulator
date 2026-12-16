@@ -101,14 +101,22 @@ pub(super) fn import_phases(
                 }
             }
             // Objective markers (race `marker`) float over the target of the task after their
-            // appear task and stay through the hide task. Marker 599:205 has the window 1..2
-            // and Tiaran's Root is the objective of 59901 task 2; 599:196 (2..3) and 599:197
-            // (8..9) likewise mark the work objects of 59902 tasks 3 and 9.
+            // appear task and stay through the hide task. In `NpcData`, `appearQuestTaskId`
+            // names the prerequisite task whose completion reveals the NPC unless the appear task
+            // itself targets the NPC (or `appear == hide`, i.e. an inclusive single-task window).
             let marker = row.attribute("race") == Some("marker") && hide.1 > 0;
+            let targets_appear_task = appear.0 > 0
+                && appear.1 > 0
+                && npc(key).is_some_and(|target_npc| {
+                    catalog
+                        .quest(appear.0)
+                        .and_then(|quest| quest.task(appear.1))
+                        .is_some_and(|task| task.target_npcs().any(|t| t == target_npc))
+                });
             if inclusive || marker || hide_after {
                 phase["hideAfterTask"] = json!(true);
             }
-            if marker && !inclusive && appear.1 > 0 {
+            if !inclusive && appear.1 > 0 && (marker || !targets_appear_task) {
                 phase["appearAfterTask"] = json!(true);
             }
             phases.insert(key, phase);

@@ -308,7 +308,7 @@ async fn repaired_doll_deduplicates_routes_to_work_object_teleport_and_charge_sk
     std::fs::write(
         temp.path().join("npcs.tsv"),
         "huntingZoneId\ttemplateId\tshapeId\tlevel\tmaxHp\tscale\tvillager\tname\n\
-         599\t202\t905720\t1\t5000\t1.0\t1\tRepairedZoZo\n599\t116\t400020\t1\t5000\t1.0\t1\tAnya\n",
+         599\t202\t905720\t1\t5000\t1.0\t1\tRepairedZoZo\n599\t197\t730250\t1\t1\t2.0\t1\tArrow\n599\t116\t400020\t1\t5000\t1.0\t1\tAnya\n",
     )
     .unwrap();
     std::fs::write(
@@ -345,10 +345,12 @@ async fn repaired_doll_deduplicates_routes_to_work_object_teleport_and_charge_sk
         r#"{
             "npcPhases": [
                 {"npc":{"huntingZoneId":599,"templateId":116},"hide":{"questId":59902,"taskId":10}},
-                {"npc":{"huntingZoneId":599,"templateId":202},"hide":{"questId":59902,"taskId":10}}
+                {"npc":{"huntingZoneId":599,"templateId":197},"appear":{"questId":59902,"taskId":8},"appearAfterTask":true,"hide":{"questId":59902,"taskId":9},"hideAfterTask":true},
+                {"npc":{"huntingZoneId":599,"templateId":202},"appear":{"questId":59902,"taskId":8},"appearAfterTask":true,"hide":{"questId":59902,"taskId":10}}
             ],
             "npcPlacements": [
                 {"continentId": 5, "huntingZoneId": 599, "templateId": 116, "x": 16270.0, "y": 1253.0, "z": -4410.0},
+                {"continentId": 5, "huntingZoneId": 599, "templateId": 197, "x": 16288.0, "y": 1253.0, "z": -4380.0},
                 {"continentId": 5, "huntingZoneId": 599, "templateId": 202, "x": 16288.0, "y": 1253.0, "z": -4410.0}
             ],
             "workVisuals": [
@@ -369,14 +371,18 @@ async fn repaired_doll_deduplicates_routes_to_work_object_teleport_and_charge_sk
     let (address, server) = host_test_world(db, Arc::new(catalog), None, 1).await;
     let mut client = TestClient::connect(address, "first", 1).await;
 
-    // Only ONE 599:202 doll spawns (deduplicated against ambient_npcs.json), plus work object 81813.
+    // Only ONE 599:202 doll spawns (deduplicated against ambient_npcs.json), plus 599:197 arrow and work object 81813.
     let mut scene = [
+        client.receive::<S_SPAWN_NPC>().await,
         client.receive::<S_SPAWN_NPC>().await,
         client.receive::<S_SPAWN_NPC>().await,
     ];
     scene.sort_by_key(|actor| actor.TemplateId);
-    let [anya, doll] = scene;
-    assert_eq!((anya.TemplateId, doll.TemplateId), (116, 202));
+    let [anya, arrow, doll] = scene;
+    assert_eq!(
+        (anya.TemplateId, arrow.TemplateId, doll.TemplateId),
+        (116, 197, 202)
+    );
     let work = client.receive::<S_SPAWN_WORKOBJECT>().await;
     assert_eq!(work.TemplateId, 81813);
     client.expect(opcode::S_SET_WORKOBJECT).await;
@@ -428,9 +434,12 @@ async fn repaired_doll_deduplicates_routes_to_work_object_teleport_and_charge_sk
     // The teleporting object completes mission 59902: it leaves the tracker.
     assert_eq!(client.receive::<S_DELETE_QUEST>().await.Id, 59902);
     client.expect(opcode::S_COMPLETED_MISSION_INFO).await;
-    // The marker leaves while the scene is still visible, before the departure script (#42).
+    // The yellow arrow marker (599:197) vanishes before the departure script (#42), while the
+    // doll (599:202) and Anya (599:116) stay visible until S_LOAD_TOPO (#21).
     let despawn = client.receive::<S_DESPAWN_WORKOBJECT>().await;
     assert_eq!(despawn.GameId, work.GameId);
+    let arrow_despawn = client.receive::<S_DESPAWN_NPC>().await;
+    assert_eq!(arrow_despawn.GameId, arrow.GameId);
     let depart = client.receive::<S_START_ACTION_SCRIPT>().await;
     assert_eq!(depart.ScriptId, 5990001);
     let topo = client.receive::<S_LOAD_TOPO>().await;
