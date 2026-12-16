@@ -388,3 +388,32 @@ fn a_territory_spawn_tops_up_instead_of_doubling_placed_npcs() {
     // The placed boss now belongs to the territory, so its despawn step removes it.
     assert_eq!(registry.npcs[&placed].event_territory, Some(8800200));
 }
+
+#[test]
+fn event_only_territory_suppresses_static_spawn_until_event_fires() {
+    let catalog = Arc::new(catalog_with(
+        r#"{
+            "dungeonEvents": [{
+                "zoneId": 9088,
+                "trigger": {"questProgress": {"quest": 59903, "task": 1}},
+                "tasks": [{"action": {"spawn": 8800300}}]
+            }],
+            "eventTerritories": [{
+                "id": 8800300,
+                "eventOnly": true,
+                "npcs": [{"npc": {"huntingZoneId": 88, "templateId": 5000}, "x": 10.0, "y": 0.0, "z": 0.0, "heading": 0}]
+            }]
+        }"#,
+    ));
+    let space = WorldSpace::Solo(ZONE, 1);
+    let mut registry = NpcRegistry::default();
+    registry.attach_catalog(catalog.clone());
+    registry.ensure_space(space, &catalog);
+    // Static spawn at (0,0,0) is within 100 units of the event-only territory NPC, so it waits.
+    assert!(find(&registry, BOSS).is_none());
+    let players = Players::default();
+    registry.quest_progress(space, 1, &[(59903, 1)]);
+    tick_until(&mut registry, &players, |registry| {
+        find(registry, BOSS).is_some()
+    });
+}

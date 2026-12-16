@@ -53,8 +53,16 @@ impl NpcRegistry {
             .encounter_stages(space.zone_id())
             .flat_map(|(_, spawns)| spawns.iter().map(|spawn| spawn.npc))
             .collect();
+        let event_only = catalog
+            .combat
+            .dungeon_events()
+            .event_only_npcs(space.zone_id());
         for spawn in catalog.combat.spawns(space.zone_id()) {
-            if !encounter_npcs.contains(&spawn.npc) {
+            let suppressed_by_event = event_only.iter().any(|row| {
+                row.npc.key() == spawn.npc
+                    && (row.x - spawn.xyz[0]).hypot(row.y - spawn.xyz[1]) <= 100.0
+            });
+            if !encounter_npcs.contains(&spawn.npc) && !suppressed_by_event {
                 self.insert_spawn(space, catalog, spawn, None);
             }
         }
