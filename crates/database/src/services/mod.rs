@@ -1,0 +1,367 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+//! Transactional SQLite persistence for gameplay services: merchant settlements, enchanting,
+//! gathering, companions, crests, parcels, and item recovery.
+
+use rusqlite::{OptionalExtension, Result, TransactionBehavior, params};
+
+use crate::{
+    Store,
+    inventory::changes::{
+        add_item, apply_delta, change_balance, consume_inventory_item, remove_items, remove_sale,
+    },
+    quest_progress::CharacterProgression,
+};
+
+pub struct SaleStack {
+    pub db_id: i64,
+    pub slot: u32,
+    pub item: u32,
+    pub amount: u32,
+}
+
+impl Store {
+    pub fn progression(&self, owner: i32) -> Result<Option<CharacterProgression>> {
+        self.connection
+            .query_row(
+                "SELECT level,exp,hp,mp,money FROM characters WHERE id=?1",
+                [owner],
+                |row| {
+                    Ok(CharacterProgression {
+                        level: row.get(0)?,
+                        exp: row.get(1)?,
+                        hp: row.get(2)?,
+                        mp: row.get(3)?,
+                        money: row.get(4)?,
+                    })
+                },
+            )
+            .optional()
+    }
+
+    pub fn save_progression(
+        &mut self,
+        owner: i32,
+        progression: CharacterProgression,
+    ) -> Result<bool> {
+        let updated = self.connection.execute(
+            "UPDATE characters SET level=?1,exp=?2,hp=?3,mp=?4,money=?5 WHERE id=?6",
+            params![
+                progression.level,
+                progression.exp,
+                progression.hp,
+                progression.mp,
+                progression.money,
+                owner
+            ],
+        )?;
+        Ok(updated > 0)
+    }
+
+    pub fn save_vitals(&self, owner: i32, hp: i64, mp: i32) -> Result<()> {
+        self.connection.execute(
+            "UPDATE characters SET hp=?1,mp=?2 WHERE id=?3",
+            params![hp, mp, owner],
+        )?;
+        Ok(())
+    }
+
+    pub fn grant_loot(
+        &mut self,
+        owner: i32,
+        item_id: u32,
+        amount: u32,
+        gold_item_id: u32,
+    ) -> Result<Option<i64>> {
+        if amount == 0 {
+            return Ok(None);
+        }
+        let tx = self
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let balance = if item_id == gold_item_id {
+            let Some(balance) = change_balance(&tx, owner, i64::from(amount))? else {
+                return Ok(None);
+            };
+            balance
+        } else {
+            if !add_item(&tx, owner, item_id, amount)? {
+                return Ok(None);
+            }
+            tx.query_row("SELECT money FROM characters WHERE id=?1", [owner], |row| {
+                row.get(0)
+            })?
+        };
+        tx.commit()?;
+        Ok(Some(balance))
+    }
+
+    pub fn active_crests(&self, owner: i32) -> Result<Vec<i32>> {
+        let mut query = self.connection.prepare_cached(
+            "SELECT crest_id FROM character_active_crests WHERE character_id=?1 ORDER BY crest_id",
+        )?;
+        query.query_map([owner], |row| row.get(0))?.collect()
+    }
+
+    pub fn set_crest(&self, owner: i32, crest_id: i32, enable: bool) -> Result<()> {
+        if enable {
+            self.connection.execute(
+                "INSERT OR IGNORE INTO character_active_crests (character_id, crest_id) VALUES (?1, ?2)",
+                params![owner, crest_id],
+            )?;
+        } else {
+            self.connection.execute(
+                "DELETE FROM character_active_crests WHERE character_id=?1 AND crest_id=?2",
+                params![owner, crest_id],
+            )?;
+        }
+        Ok(())
+    }
+
+    pub fn replace_crests(&mut self, owner: i32, crests: &[i32]) -> Result<()> {
+        let tx = self
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        tx.execute(
+            "DELETE FROM character_active_crests WHERE character_id=?1",
+            [owner],
+        )?;
+        for &crest_id in crests {
+            if crest_id > 0 {
+                tx.execute(
+                    "INSERT OR IGNORE INTO character_active_crests (character_id, crest_id) VALUES (?1, ?2)",
+                    params![owner, crest_id],
+                )?;
+            }
+        }
+        tx.commit()
+    }
+
+    pub fn commit_storefront(
+        &mut self,
+        owner: i32,
+        purchases: &[(u32, u32)],
+        sales: &[SaleStack],
+        money_delta: i64,
+    ) -> Result<bool> {
+        if purchases.is_empty() && sales.is_empty() {
+            return Ok(false);
+        }
+        let tx = self
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        if change_balance(&tx, owner, money_delta)?.is_none() {
+            return Ok(false);
+        }
+        for sale in sales {
+            if !remove_sale(
+                &tx,
+                owner,
+                sale.db_id,
+                sale.item,
+                sale.amount,
+                Some(sale.slot),
+            )? {
+                return Ok(false);
+            }
+        }
+        for &(item, amount) in purchases {
+            if !add_item(&tx, owner, item, amount)? {
+                return Ok(false);
+            }
+        }
+        tx.commit()?;
+        Ok(true)
+    }
+
+    /// Apply inventory deltas and currency together, or roll back the entire exchange.
+    pub fn exchange(
+        &mut self,
+        owner: i32,
+        changes: &[(u32, i32)],
+        money_delta: i64,
+    ) -> Result<Option<i64>> {
+        let tx = self
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let Some(balance) = change_balance(&tx, owner, money_delta)? else {
+            return Ok(None);
+        };
+        for &(item, amount) in changes {
+            if !apply_delta(&tx, owner, item, amount)? {
+                return Ok(None);
+            }
+        }
+        tx.commit()?;
+        Ok(Some(balance))
+    }
+
+    /// Sell an exact, unbound, unenchanted inventory stack.
+    pub fn sell_inventory(
+        &mut self,
+        owner: i32,
+        db_id: i64,
+        item: u32,
+        amount: u32,
+        proceeds: i64,
+    ) -> Result<Option<i64>> {
+        if amount == 0 || proceeds <= 0 {
+            return Ok(None);
+        }
+        let tx = self
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        if !remove_sale(&tx, owner, db_id, item, amount, None)? {
+            return Ok(None);
+        }
+        let Some(balance) = change_balance(&tx, owner, proceeds)? else {
+            return Ok(None);
+        };
+        tx.commit()?;
+        Ok(Some(balance))
+    }
+
+    /// Enchant an exact owned item, consuming configured material and currency atomically.
+    pub fn upgrade_inventory(
+        &mut self,
+        owner: i32,
+        db_id: i64,
+        expected_enchant: u32,
+        maximum_level: u32,
+        material: Option<(u32, u32)>,
+        cost: i64,
+    ) -> Result<Option<i64>> {
+        if cost < 0 || expected_enchant >= maximum_level.min(15) {
+            return Ok(None);
+        }
+        let tx = self
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let item: Option<u32> = tx
+            .query_row(
+                "SELECT item_id FROM inventory_items
+                 WHERE character_id=?1 AND db_id=?2 AND container IN (0,14)
+                   AND enchant=?3 AND amount=1",
+                params![owner, db_id, expected_enchant],
+                |row| row.get(0),
+            )
+            .optional()?;
+        let Some(item) = item else {
+            return Ok(None);
+        };
+        let Some(balance) = change_balance(&tx, owner, -cost)? else {
+            return Ok(None);
+        };
+        if let Some((template, amount)) = material
+            && (template == 0
+                || template == item
+                || amount == 0
+                || !remove_items(&tx, owner, template, amount)?)
+        {
+            return Ok(None);
+        }
+        tx.execute(
+            "UPDATE inventory_items SET enchant=enchant+1 WHERE db_id=?1",
+            [db_id],
+        )?;
+        tx.commit()?;
+        Ok(Some(balance))
+    }
+
+    /// Consume an exact potion stack and persist both pools atomically.
+    pub fn consume_healing_item(
+        &mut self,
+        owner: i32,
+        item: u32,
+        db_id: Option<i64>,
+        hp: i64,
+        mp: i32,
+    ) -> Result<bool> {
+        if hp <= 0 || mp < 0 {
+            return Ok(false);
+        }
+        let tx = self
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        if !consume_inventory_item(&tx, owner, item, db_id)?
+            || tx.execute(
+                "UPDATE characters SET hp=?2,mp=?3 WHERE id=?1",
+                params![owner, hp, mp],
+            )? != 1
+        {
+            return Ok(false);
+        }
+        tx.commit()?;
+        Ok(true)
+    }
+
+    pub fn companions(&self, owner: i32) -> Result<Vec<u32>> {
+        let mut query = self.connection.prepare_cached(
+            "SELECT item_id FROM character_companions WHERE character_id=?1 ORDER BY item_id",
+        )?;
+        query.query_map([owner], |row| row.get(0))?.collect()
+    }
+
+    /// Learn a companion only if the corresponding inventory item can be consumed.
+    pub fn register_companion(
+        &mut self,
+        owner: i32,
+        item: u32,
+        db_id: Option<i64>,
+    ) -> Result<bool> {
+        let tx = self
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        if tx.execute(
+            "INSERT OR IGNORE INTO character_companions (character_id,item_id) VALUES (?1,?2)",
+            params![owner, item],
+        )? != 1
+            || !consume_inventory_item(&tx, owner, item, db_id)?
+        {
+            return Ok(false);
+        }
+        tx.commit()?;
+        Ok(true)
+    }
+
+    pub fn gathering_cooldowns(&self, owner: i32) -> Result<Vec<(i32, i64)>> {
+        let mut query = self.connection.prepare_cached(
+            "SELECT node_id,ready_at FROM character_gathering WHERE character_id=?1 ORDER BY node_id",
+        )?;
+        query
+            .query_map([owner], |row| Ok((row.get(0)?, row.get(1)?)))?
+            .collect()
+    }
+
+    /// Claim a gathering node and grant its reward in the same transaction.
+    /// The caller supplies authoritative server time and a catalog-defined delay.
+    pub fn harvest(
+        &mut self,
+        owner: i32,
+        node: i32,
+        item: u32,
+        quantity: u32,
+        now_ms: i64,
+        respawn_ms: i64,
+    ) -> Result<bool> {
+        let Some(ready) = now_ms.checked_add(respawn_ms).filter(|_| respawn_ms > 0) else {
+            return Ok(false);
+        };
+        let tx = self
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        if tx.execute(
+            "INSERT INTO character_gathering (character_id,node_id,ready_at) VALUES (?1,?2,?3)
+             ON CONFLICT(character_id,node_id) DO UPDATE SET ready_at=?3 WHERE ready_at<=?4",
+            params![owner, node, ready, now_ms],
+        )? != 1
+            || !add_item(&tx, owner, item, quantity)?
+        {
+            return Ok(false);
+        }
+        tx.commit()?;
+        Ok(true)
+    }
+}
+
+#[cfg(test)]
+mod tests;

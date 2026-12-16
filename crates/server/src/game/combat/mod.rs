@@ -1,0 +1,334 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+mod flights;
+use flights::{Flight, Launch, next_projectile_id};
+mod lifecycle;
+pub use lifecycle::tick;
+mod dispatch;
+pub use dispatch::dispatch;
+pub use skills::play_item_skill;
+mod effects;
+use effects::{
+    compute_hp_level, dist_sq, encode_action_skill_id, is_valid_coord, stage_delay_ms,
+    to_wire_anim_seq,
+};
+
+use std::{
+    collections::{HashMap, HashSet, VecDeque},
+    io,
+    sync::Arc,
+    time::{Duration, Instant},
+};
+
+use tera_datacenter::{QuestNpc, RuntimeCatalog, SkillAnimSeq};
+use tera_protocol::{
+    opcode,
+    packets::*,
+    wire::{Packet, Record},
+};
+
+use crate::{
+    dialog,
+    fallbacks::{Fallback, PlayerReason},
+    inventory,
+    npcs::{GOLD_ITEM_ID, NpcStatus, WorldNpcs, npc_key_exp, npc_quest_key},
+    persistence::{Database, with_database},
+    quests::journal,
+    social::system_message,
+    vitals::Vitals,
+    world::Visit,
+};
+
+mod hits;
+pub(crate) mod loot;
+mod revive;
+mod skills;
+
+use hits::*;
+pub(crate) use loot::loot_item_popup;
+use loot::*;
+use revive::*;
+use skills::*;
+
+const SKILL_TEMPLATE_MASK: u64 = 0x0FFF_FFFF;
+
+#[derive(Default)]
+pub struct CombatState {
+    skill_cooldowns: HashMap<u32, VecDeque<Instant>>,
+    shared_cooldowns: HashMap<i32, Instant>,
+    active_skill: Option<ActiveSkill>,
+    last_cast: Option<LastCast>,
+    pending_hits: Vec<PendingHit>,
+    flights: Vec<Flight>,
+    /// Caster abnormalities of the active skill: (action, abnormality, due time).
+    pending_self_buffs: Vec<(u32, u32, tokio::time::Instant)>,
+    /// Current class resource; `None` until first spent, so a fresh pool uses its initial value.
+    stamina: Option<i32>,
+    stamina_due: Option<tokio::time::Instant>,
+    /// The pool does not regenerate before this time (the spending skill's
+    /// `stRecoveryDelay`).
+    stamina_recovers_at: Option<tokio::time::Instant>,
+    /// NPCs whose boss gauge the client requested; damage updates keep the gauge current.
+    boss_gauges: HashSet<u64>,
+    in_combat: bool,
+    last_combat_at: Option<tokio::time::Instant>,
+    next_action_id: u32,
+    next_hit_id: u32,
+    /// Targets accepted by `C_CAN_LOCKON_TARGET` for the current lock-on skill.
+    locked_targets: Vec<u64>,
+    /// Lock-on targets of the last targeted cast. Their distance was accepted at lock time, so
+    /// impacts reach them wherever they stand.
+    fired_locks: HashSet<u64>,
+    /// GM switch: skills ignore their cooldowns.
+    pub no_cooldown: bool,
+}
+
+impl CombatState {
+    /// Forgets every running skill cooldown and returns the client skill IDs to reset.
+    pub fn reset_cooldowns(&mut self) -> Vec<u64> {
+        self.shared_cooldowns.clear();
+        self.skill_cooldowns
+            .drain()
+            .map(|(skill, _)| encode_action_skill_id(skill))
+            .collect()
+    }
+}
+
+#[derive(Clone, Copy)]
+struct PendingHit {
+    due_at: tokio::time::Instant,
+    action_id: u32,
+    skill_id: u64,
+    reach: Reach,
+    spec: HitSpec,
+    target: u64,
+    /// Where the hit is measured from. A projectile keeps its launch point while the caster
+    /// moves on; other impacts follow the caster.
+    origin: Option<[f32; 3]>,
+}
+
+/// The area one impact reaches.
+#[derive(Clone, Copy)]
+struct Reach {
+    range: f32,
+    angle: f32,
+    /// `MaxTargets` of the impact's widest area.
+    max_targets: usize,
+    /// A projectile hits only the NPC it collided with: no area search follows when that
+    /// target is gone, and the hit lands even after the caster's action ended.
+    explicit_only: bool,
+}
+
+impl Reach {
+    const DEFAULT_MAX_TARGETS: usize = 8;
+
+    fn area(range: f32, angle: f32, max_targets: i32) -> Self {
+        Self {
+            range,
+            angle,
+            max_targets: usize::try_from(max_targets)
+                .ok()
+                .filter(|&n| n > 0)
+                .unwrap_or(Self::DEFAULT_MAX_TARGETS),
+            explicit_only: false,
+        }
+    }
+}
+
+/// Damage inputs of one skill impact.
+#[derive(Clone, Copy)]
+struct HitSpec {
+    /// `totalAtk × Effect@atk`; zero when the catalog lacks it.
+    power: f64,
+    physical_factor: f32,
+    magical_factor: f32,
+    damage_type: tera_datacenter::DamageType,
+    /// Estimate used without authored power.
+    legacy_multiplier: f32,
+    legacy_crit_bp: u32,
+    /// Catalog delay before attack-speed and projectile travel adjustments.
+    targeting_ms: u32,
+    /// Index of `<Targeting>` in `<TargetingList>` (used for client reaction/air-reaction lookup).
+    targeting_index: i32,
+    /// `Targeting@id` (see `SkillImpact::targeting_id`): a positive ID strikes each target once
+    /// per cast.
+    targeting_id: i32,
+}
+
+impl HitSpec {
+    fn new(
+        skill: Option<&tera_datacenter::PlayerSkill>,
+        power: f64,
+        legacy_multiplier: f32,
+        targeting_ms: u32,
+    ) -> Self {
+        Self {
+            power,
+            physical_factor: skill.map_or(1.0, |s| s.physical_factor),
+            magical_factor: skill.map_or(1.0, |s| s.magical_factor),
+            damage_type: skill.map_or_else(Default::default, |s| s.damage_type),
+            legacy_multiplier,
+            legacy_crit_bp: skill.map_or(2500, |s| s.critical_chance_basis_points),
+            targeting_ms,
+            targeting_index: 0,
+            targeting_id: 0,
+        }
+    }
+
+    fn with_targeting(mut self, index: usize) -> Self {
+        self.targeting_index = index as i32;
+        self
+    }
+}
+
+#[derive(Clone)]
+struct ActiveSkill {
+    action_id: u32,
+    skill_id: u64,
+    /// Skill the client asked for; differs from `skill_id` when a `change` skill redirected.
+    requested_skill_id: u64,
+    origin: [f32; 3],
+    stage: u32,
+    started_at: tokio::time::Instant,
+    next_stage_at: tokio::time::Instant,
+    stage_durations_ms: Vec<i32>,
+    invincible_ms: i32,
+    speed: f32,
+    moving: bool,
+    moves_caster: bool,
+    root_motion_distance: f32,
+    stage_anim_seqs: Vec<Vec<SkillAnimSeq>>,
+    dest: [f32; 3],
+    target: u64,
+    pressed: bool,
+    /// Targets already struck by this cast, by `Targeting@id` (`0` for the whole cast).
+    hit_targets: HashSet<(i32, u64)>,
+    /// Stamina a held block spends, with the time of its next charge.
+    stamina_drain: Option<(tera_datacenter::StaminaDrain, tokio::time::Instant)>,
+    /// `stRecoveryDelay` of the skill, applied after each drain charge.
+    stamina_recovery_delay_ms: u32,
+}
+
+struct LastCast {
+    button_id: u32,
+    skill_id: u32,
+    ready_at: tokio::time::Instant,
+    expires_at: tokio::time::Instant,
+}
+
+impl CombatState {
+    pub fn clear_skill_connection(&mut self) {
+        self.last_cast = None;
+    }
+
+    /// Current and maximum class resource for `pool`.
+    pub fn stamina(&self, pool: Option<tera_assets::ClassResource>) -> (i32, i32) {
+        pool.map_or((0, 0), |pool| {
+            let current = self.stamina.unwrap_or_else(|| pool.initial());
+            (current.clamp(0, pool.max), pool.max)
+        })
+    }
+
+    pub fn in_combat(&self) -> bool {
+        self.in_combat
+    }
+
+    /// Spends `amount` of the class resource and holds regeneration for `recovery_delay_ms`.
+    fn spend_stamina(
+        &mut self,
+        pool: Option<tera_assets::ClassResource>,
+        amount: i32,
+        recovery_delay_ms: u32,
+    ) -> io::Result<Vec<u8>> {
+        let (current, max) = self.stamina(pool);
+        let remaining = current - amount;
+        self.stamina = Some(remaining);
+        let now = tokio::time::Instant::now();
+        if recovery_delay_ms > 0 {
+            let until = now + Duration::from_millis(u64::from(recovery_delay_ms));
+            self.stamina_recovers_at =
+                Some(self.stamina_recovers_at.map_or(until, |at| at.max(until)));
+        }
+        if self.stamina_due.is_none()
+            && let Some(pool) = pool
+            && pool.recovery_per_tick() > 0
+        {
+            self.stamina_due = Some(now + Duration::from_millis(pool.tick_ms.max(1)));
+        }
+        stamina_frame(remaining, max)
+    }
+
+    /// Applies a signed `delta` to the class resource, clamped to `[0, max]`.
+    pub fn change_stamina(
+        &mut self,
+        pool: Option<tera_assets::ClassResource>,
+        delta: i32,
+    ) -> io::Result<Option<Vec<u8>>> {
+        let Some(pool) = pool else {
+            return Ok(None);
+        };
+        let (current, max) = self.stamina(Some(pool));
+        let next = current.saturating_add(delta).clamp(0, max);
+        if next == current {
+            return Ok(None);
+        }
+        self.stamina = Some(next);
+        if next < max && self.stamina_due.is_none() && pool.recovery_per_tick() > 0 {
+            self.stamina_due =
+                Some(tokio::time::Instant::now() + Duration::from_millis(pool.tick_ms.max(1)));
+        }
+        Ok(Some(stamina_frame(next, max)?))
+    }
+
+    pub fn deadline(&self) -> Option<tokio::time::Instant> {
+        let action = self.active_skill.as_ref().map(|a| {
+            a.stamina_drain
+                .map_or(a.next_stage_at, |(_, due)| due.min(a.next_stage_at))
+        });
+        let hit = self.pending_hits.iter().map(|h| h.due_at).min();
+        let stance = if self.in_combat && self.active_skill.is_none() {
+            self.last_combat_at.map(|t| t + combat_peace_grace())
+        } else {
+            None
+        };
+        [
+            action,
+            hit,
+            self.flights.iter().map(Flight::deadline).min(),
+            stance,
+            self.pending_self_buffs.iter().map(|&(_, _, due)| due).min(),
+            self.stamina_due,
+        ]
+        .into_iter()
+        .flatten()
+        .min()
+    }
+}
+
+/// Time without combat actions before the stance ends (`UserCombatStatus@timeoutOnPve`).
+/// Grace period before leaving combat once no living enemy holds aggro on the player.
+/// Matches the client's weapon-sheathe cadence (the historical server exits combat when no
+/// enemy holds aggro rather than waiting the full 15 s `timeoutOnPve`).
+fn combat_peace_grace() -> Duration {
+    Duration::from_secs(2)
+}
+
+fn stamina_frame(current: i32, max: i32) -> io::Result<Vec<u8>> {
+    S_PLAYER_CHANGE_STAMINA {
+        Current: current,
+        Max: max,
+        ..Default::default()
+    }
+    .encode()
+}
+
+struct SkillCast {
+    skill_id: u64,
+    xyz: [f32; 3],
+    heading: i16,
+    moving: bool,
+    dest: [f32; 3],
+    target: u64,
+    held_input: bool,
+    /// Lock-on targets of a targeted cast; each receives the skill's impacts.
+    targets: Vec<u64>,
+}

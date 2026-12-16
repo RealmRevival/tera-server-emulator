@@ -47,7 +47,8 @@ impl Launcher {
 
     fn render_header(&self, t: &Theme, cx: &mut Context<Self>) -> Div {
         let online = self.game_latency.is_some();
-        let dot = if self.stopping || (!online && self.local_server.is_some()) {
+        let starting = self.startup.is_some() || (!online && self.local_server.is_some());
+        let dot = if self.stopping || starting {
             t.warn
         } else if online {
             t.ok
@@ -57,7 +58,7 @@ impl Launcher {
         let endpoint = format!("{}:{}", self.settings.host, self.settings.port);
         let label = if self.stopping {
             format!("{endpoint}  Stopping...")
-        } else if !online && self.local_server.is_some() {
+        } else if starting {
             format!("{endpoint}  Starting...")
         } else {
             format!("{endpoint}  {}", probe::describe(self.game_latency))

@@ -115,7 +115,7 @@ pub(super) fn constants(root: Node<'_, '_>) -> io::Result<Table> {
     )?;
     rows.sort();
     Ok(Table {
-        path: "combat/constants.tsv",
+        path: tera_assets::tables::CONSTANTS.path,
         content: tsv(&["key", "value"], rows),
     })
 }
@@ -142,7 +142,7 @@ pub(super) fn level_adjust(root: Node<'_, '_>) -> io::Result<Table> {
         }
     }
     Ok(Table {
-        path: "combat/level_adjust.tsv",
+        path: tera_assets::tables::LEVEL_ADJUST.path,
         content: tsv(&["kind", "enemy", "pve", "pve_max", "pvp", "pvp_max"], rows),
     })
 }
@@ -160,7 +160,7 @@ pub(super) fn target_count_adjust(root: Node<'_, '_>) -> io::Result<Table> {
         })
         .collect::<io::Result<Vec<_>>>()?;
     Ok(Table {
-        path: "combat/target_count_adjust.tsv",
+        path: tera_assets::tables::TARGET_COUNT_ADJUST.path,
         content: tsv(&["targets", "normal", "pierce"], rows),
     })
 }
@@ -172,8 +172,8 @@ pub(super) fn levels(root: Node<'_, '_>) -> io::Result<Table> {
         .map(|node| Ok(vec![number(node, "level")?, number(node, "expNeeded")?]))
         .collect::<io::Result<Vec<_>>>()?;
     Ok(Table {
-        path: "progression/levels.tsv",
-        content: tsv(&["level", "exp_to_next"], rows),
+        path: tera_assets::tables::LEVELS.path,
+        content: tsv(&["level", "cumulative_exp_to_next"], rows),
     })
 }
 
@@ -192,7 +192,7 @@ pub(super) fn exp_level_gap(root: Node<'_, '_>) -> io::Result<Table> {
         })
         .collect::<io::Result<Vec<_>>>()?;
     Ok(Table {
-        path: "progression/exp_level_gap.tsv",
+        path: tera_assets::tables::EXP_LEVEL_GAP.path,
         content: tsv(
             &["level_gap", "exp_penalty", "gold_penalty", "item_penalty"],
             rows,
@@ -246,7 +246,7 @@ pub(super) fn stamina(root: Node<'_, '_>) -> io::Result<Table> {
         )
     });
     Ok(Table {
-        path: "combat/stamina.tsv",
+        path: tera_assets::tables::STAMINA.path,
         content: tsv(
             &[
                 "class",

@@ -1,0 +1,168 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+//! What other players and the NPC simulation see of this player.
+
+use super::*;
+
+impl Visit {
+    /// Finish visible effects in the departing space before peers see the despawn.
+    /// Snapshot the live pools under the same lock for both transfer and logout.
+    pub(super) fn unpublish(&mut self) {
+        let endings = self.combat.leave_space();
+        if !self.entered() {
+            return;
+        }
+        let id = self.state.character.Id;
+        let mut online = self.online.lock();
+        if let Some(player) = online.players.get(&id) {
+            self.state.character.Hp = player.hp;
+            self.state.character.Mp = player.mp;
+            if !endings.is_empty() {
+                let space = WorldSpace::for_player(&online, self.state.zone, id);
+                for frame in endings {
+                    broadcast_space_except(&online, space, id, &frame);
+                }
+            }
+        }
+        online.remove(id);
+    }
+
+    pub fn sync_online_visible_npcs(&self) {
+        if let Some(player) = self.online.lock().players.get_mut(&self.state.character.Id)
+            && player.visible_npcs != self.visible_npcs
+        {
+            for id in self.visible_npcs.difference(&player.visible_npcs) {
+                tracing::debug!(target: "npc", "Sent gid={id:#x} to character {}", player.id);
+            }
+            player.visible_npcs.clone_from(&self.visible_npcs);
+        }
+    }
+
+    pub fn revoke_hidden_npcs(&self) {
+        if let Some(player) = self.online.lock().players.get_mut(&self.state.character.Id) {
+            player
+                .visible_npcs
+                .retain(|id| self.visible_npcs.contains(id));
+        }
+    }
+
+    pub fn world_space(&self) -> WorldSpace {
+        WorldSpace::for_player(&self.online.lock(), self.state.zone, self.character().Id)
+    }
+
+    /// Other living party members currently in the same world space, returning their
+    /// `work_mailbox` senders for shared party rewards (kill XP, quest credit).
+    pub fn party_teammates_in_space(
+        &self,
+    ) -> Vec<tokio::sync::mpsc::Sender<crate::online::WorkEvent>> {
+        let me = self.character().Id;
+        let space = self.world_space();
+        let member_ids: Vec<i32> = self
+            .parties
+            .lock()
+            .members(me)
+            .iter()
+            .map(|member| member.id)
+            .filter(|&id| id != me)
+            .collect();
+        if member_ids.is_empty() {
+            return Vec::new();
+        }
+        let online = self.online.lock();
+        member_ids
+            .into_iter()
+            .filter_map(|id| online.players.get(&id))
+            .filter(|player| space.contains_player(player.id, player.zone) && player.hp > 0)
+            .map(|player| player.work_mailbox.clone())
+            .collect()
+    }
+
+    /// Whether the living player with `target` game ID shares this player's world space.
+    pub fn sees_player(&self, target: u64) -> bool {
+        let online = self.online.lock();
+        let space = WorldSpace::for_player(&online, self.state.zone, self.character().Id);
+        online.players.values().any(|player| {
+            game_id(player.id) == target
+                && player.hp > 0
+                && space.contains_player(player.id, player.zone)
+        })
+    }
+
+    /// Sends `frame` to the visible player `target` (a game ID) in the same space.
+    pub fn send_to_player(&self, target: u64, frame: Vec<u8>) {
+        let online = self.online.lock();
+        let space = WorldSpace::for_player(&online, self.state.zone, self.character().Id);
+        if let Some(player) = online.players.values().find(|player| {
+            game_id(player.id) == target && space.contains_player(player.id, player.zone)
+        }) {
+            let _ = player.mailbox.try_send(frame);
+        }
+    }
+
+    pub fn broadcast_space_except(&self, frame: &[u8]) {
+        let online = self.online.lock();
+        let space = WorldSpace::for_player(&online, self.state.zone, self.character().Id);
+        broadcast_space_except(&online, space, self.character().Id, frame);
+    }
+
+    pub fn broadcast_npc_viewers(&self, npc_id: u64, frame: &[u8]) {
+        let online = self.online.lock();
+        let owner = self.character().Id;
+        let space = WorldSpace::for_player(&online, self.state.zone, owner);
+        broadcast_npc_viewers(&online, space, npc_id, Some(owner), frame);
+    }
+
+    pub fn notify_work_peers(&self, event: impl Fn(&Player) -> Option<WorkEvent>) {
+        let online = self.online.lock();
+        let Some(player) = online.players.get(&self.character().Id) else {
+            return;
+        };
+        for peer in online.players.values() {
+            if peer.id != player.id
+                && online.same_space(peer, player)
+                && let Some(message) = event(peer)
+            {
+                let _ = peer.work_mailbox.try_send(message);
+            }
+        }
+    }
+
+    pub fn share_quest(&self, quest_id: i32, title: &str) -> io::Result<usize> {
+        self.parties
+            .lock()
+            .offer_quest(&self.online.lock(), self.character().Id, quest_id, title)
+    }
+
+    pub fn take_quest_share(&self, id: u64) -> Option<(i32, i32)> {
+        self.parties
+            .lock()
+            .take_quest_share(&self.online.lock(), self.character().Id, id)
+    }
+
+    /// Names, zones and levels of every online player.
+    pub fn online_roster(&self) -> Vec<(String, i32, i32)> {
+        self.online
+            .lock()
+            .players
+            .values()
+            .map(|player| (player.name.clone(), player.zone, player.level))
+            .collect()
+    }
+
+    /// Queues `frame` for every online player except this one.
+    pub fn broadcast_all_except(&self, frame: &[u8]) {
+        let online = self.online.lock();
+        for player in online
+            .players
+            .values()
+            .filter(|player| player.id != self.character().Id)
+        {
+            let _ = player.mailbox.try_send(frame.to_vec());
+        }
+    }
+
+    pub fn publish_equipment(&self, appearance: S_USER_EXTERNAL_CHANGE) -> io::Result<Vec<u8>> {
+        self.online
+            .lock()
+            .equipment(self.character().Id, appearance)
+    }
+}

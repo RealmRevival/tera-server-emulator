@@ -377,20 +377,23 @@ struct ChangedSlot {
 }
 
 packet S_INVEN_CHANGEDSLOT {
-    int32 Pocket;
     array<ChangedSlot> Slots;
+    int32 Pocket;
 }
 
+# Field roles follow the historical sender, which builds the `ItemName` link from the same
+# values: enchant count, masterpiece, unidentified grade and awakened. The client prefixes the
+# item name with "Awakened" when the last flag is set. Every historical caller passes `Show` true.
 packet S_SYSTEM_MESSAGE_LOOT_ITEM {
     string SysMessage;
     int32 Item;
-    int32 Unk1 = 0;
+    int32 EnchantCount = 0;
     int32 Amount;
     int64 Unk2 = 0;
-    bool Unk3 = false;
-    bool Unk4 = false;
-    int32 DisplayType = 0;
     bool Show = true;
+    bool Masterpiece = false;
+    int32 UnidentifiedGrade = 0;
+    bool Awakened = false;
 }
 
 struct SectionItemEntry {

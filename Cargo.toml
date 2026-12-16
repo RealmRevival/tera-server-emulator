@@ -7,7 +7,6 @@ members = [
     "crates/datacenter",
     "crates/launcher",
     "crates/portal",
-    "crates/profile",
     "crates/protocol",
     "crates/server",
 ]

@@ -1,0 +1,364 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+//! Main NPC simulation tick: loot drop expiry, respawns, abnormality/anger timers, idle patrol,
+//! perception, attack advancement, combat engagement, and dungeon event dispatch.
+
+use super::*;
+
+impl NpcRegistry {
+    /// Out-of-combat recovery. HP follows `UserHpRecovery` (a fraction of maximum HP per
+    /// interval). Mana follows the class profile on each user heartbeat.
+    pub fn regenerate_vitals(&self, players: &Players, hp: bool, mp: bool) {
+        let mut online = players.lock();
+        let aggroed_players: HashSet<i32> = self
+            .npcs
+            .values()
+            .filter(|npc| npc.alive)
+            .filter_map(|npc| npc.aggro_target)
+            .collect();
+        for player in online.players.values_mut() {
+            if player.hp <= 0 {
+                continue;
+            }
+            let gid = player.game_id();
+            if hp && player.hp < player.max_hp && !aggroed_players.contains(&player.id) {
+                let gain = ((player.max_hp as f64) * constant("hp_recovery_rate"))
+                    .round_ties_even()
+                    .max(1.0) as i64;
+                let before = player.hp;
+                player.hp = (player.hp + gain).min(player.max_hp);
+                if let Ok(frame) = (S_CREATURE_CHANGE_HP {
+                    CurHp: player.hp,
+                    MaxHp: player.max_hp,
+                    Diff: player.hp - before,
+                    Type: 1,
+                    Target: gid,
+                    Source: gid,
+                    ..Default::default()
+                })
+                .encode()
+                {
+                    let _ = player.mailbox.try_send(frame);
+                }
+            }
+            if mp {
+                let before = player.mp;
+                let mp_bonus = player
+                    .incoming_stats
+                    .sheet()
+                    .whole(crate::stat_sheet::Stat::MpRegen) as i32;
+                player.mp =
+                    player
+                        .mana
+                        .heartbeat_with_bonus(player.class, before, player.max_mp, mp_bonus);
+                if before == player.mp {
+                    continue;
+                }
+                if let Ok(frame) = (S_PLAYER_CHANGE_MP {
+                    Current: player.mp,
+                    Max: player.max_mp,
+                    Diff: player.mp - before,
+                    Type: 1,
+                    Target: gid,
+                    Source: gid,
+                })
+                .encode()
+                {
+                    let _ = player.mailbox.try_send(frame);
+                }
+            }
+        }
+    }
+
+    pub fn tick(
+        &mut self,
+        players: &Players,
+        fallback_usage: &Usage,
+        timing: Option<&crate::timing::Trace>,
+    ) {
+        let _tick = emu_telemetry::scope!("npc.tick");
+        let now = Instant::now();
+        let lock = emu_telemetry::scope!("npc.tick.lock_players");
+        let mut online = players.lock();
+        lock.stop();
+
+        // 1. Expire old loot drops.
+        let drops = emu_telemetry::scope!("npc.tick.drops");
+        let expired_drops: Vec<(u64, WorldSpace)> = self
+            .drops
+            .iter()
+            .filter(|(_, drop)| now >= drop.expires_at)
+            .map(|(&id, drop)| (id, drop.space))
+            .collect();
+        for (drop_id, space) in expired_drops {
+            self.drops.remove(&drop_id);
+            if let Ok(frame) = (S_DESPAWN_DROPITEM { GameId: drop_id }).encode() {
+                broadcast_space(&online, space, &frame);
+            }
+        }
+
+        drops.stop();
+
+        // Player positions cannot change while the tick holds the player lock.
+        let index = emu_telemetry::scope!("npc.tick.index_players");
+        let mut by_zone: HashMap<i32, Vec<(i32, [f32; 3])>> = HashMap::new();
+        for player in online.players.values() {
+            by_zone
+                .entry(player.zone)
+                .or_default()
+                .push((player.id, [player.x, player.y, player.z]));
+        }
+        index.stop();
+
+        let npc_index = self.snapshot(|zone| by_zone.contains_key(&zone));
+
+        // 2. Update NPCs (respawns, perception, chase, leash, retaliation attacks).
+        let _npcs = emu_telemetry::scope!("npc.tick.npcs");
+        let Self {
+            npcs,
+            next_action_id,
+            next_hit_id,
+            impact_deadlines,
+            npc_hits,
+            catalog,
+            ..
+        } = self;
+        let mut finished = Vec::new();
+        let mut resets = Vec::new();
+        let mut shares = Vec::new();
+        for npc in npcs.values_mut() {
+            if !npc.alive {
+                let _respawn = emu_telemetry::scope!("npc.tick.npcs.respawn");
+                if npc.respawn_at.is_some_and(|at| now >= at) {
+                    npc.alive = true;
+                    npc.hp = npc.max_hp;
+                    npc.xyz = npc.spawn_xyz;
+                    npc.heading = npc.spawn_heading;
+                    npc.alert_target = None;
+                    npc.aggro_target = None;
+                    npc.active_attack = None;
+                    npc.air_reaction = None;
+                    npc.next_attack_at = None;
+                    npc.combat_ai.reset();
+                    npc.respawn_at = None;
+                    npc.patrol_index = 0;
+                    npc.next_patrol_at = None;
+                    npc.abnormalities.clear();
+                    npc.hp_events_fired.clear();
+                    npc.npc_target = None;
+                    npc.last_player_attacker = None;
+                    npc.returning = false;
+                    npc.moving_speed = None;
+                    npc.state = NpcStatus::Peace;
+                    if let Ok(frame) = npc.spawn_packet().encode() {
+                        for player in online.players.values() {
+                            if npc.space.contains_player(player.id, player.zone)
+                                && player.visible_npcs.contains(&npc.game_id)
+                            {
+                                let _ = player.mailbox.try_send(frame.clone());
+                            }
+                        }
+                    }
+                }
+                continue;
+            }
+            if let Some(mut air) = npc.air_reaction {
+                if !air.landed && now >= air.airborne_until {
+                    npc.xyz = air.dest_xyz;
+                    air.landed = true;
+                }
+                if now >= air.standing_until {
+                    // Normal air-reaction completion does not send `S_AIR_REACTION_END`:
+                    // the client plays the fall and `DownEnd` stand-up animation on its own
+                    // and `S_AIR_REACTION_END` is only for abnormal cancels.
+                    npc.air_reaction = None;
+                } else {
+                    npc.air_reaction = Some(air);
+                    continue;
+                }
+            }
+            shares.extend(npc.decay_aggro(now));
+            if let Some(until) = npc.enraged_until
+                && now >= until
+            {
+                npc.end_anger();
+                let target = npc
+                    .aggro_target
+                    .map_or(npc.npc_target.unwrap_or(0), game_id);
+                if let Ok(frame) = npc.state.encode_with_enrage(
+                    npc.game_id,
+                    i32::from(npc.hp_level()),
+                    target,
+                    false,
+                    0,
+                ) {
+                    npc.broadcast(&online, &frame);
+                }
+            }
+            npc.effects = Default::default();
+            if !npc.abnormalities.is_empty() {
+                if let Some(catalog) = catalog.as_deref() {
+                    npc.effects = npc.current_effects(now, catalog);
+                }
+                if npc.expire_abnormalities(&online, now, catalog.as_deref()) {
+                    // Scripted self-destruction: the death runs after this pass.
+                    finished.push(npc.game_id);
+                    continue;
+                }
+                // A stunned NPC makes no new decision; an attack already under way finishes.
+                if npc.active_attack.is_none() && npc.effects.stunned {
+                    continue;
+                }
+            }
+            if npc.returning
+                && npc.aggro_target.is_none()
+                && npc.npc_target.is_none()
+                && npc.active_attack.is_none()
+            {
+                npc.step_home(&online);
+                continue;
+            }
+            if npc.npc_target.is_none()
+                && npc.aggro_target.is_none()
+                && !npc.returning
+                && npc.active_attack.is_none()
+                && npc.is_ally_fighter()
+                && let Some(other) = npc.find_npc_target(&npc_index)
+            {
+                npc.wander_target = None;
+                npc.stop_moving(&online);
+                npc.npc_target = Some(other);
+                npc.set_state(&online, NpcStatus::Combat, other);
+            }
+            if npc.alert_target.is_none()
+                && npc.aggro_target.is_none()
+                && npc.npc_target.is_none()
+                && npc.active_attack.is_none()
+            {
+                let _patrol = emu_telemetry::scope!("npc.tick.npcs.patrol");
+                npc.idle(&online, now);
+            }
+
+            npc.perceive(&online, &by_zone, now);
+
+            if npc.advance_attack(
+                &mut online,
+                now,
+                impact_deadlines.is_some(),
+                next_hit_id,
+                (&npc_index, npc_hits),
+                (catalog.as_deref(), timing),
+            ) {
+                continue;
+            }
+
+            let leash_sq = npc.leash_sq();
+            let Some(target_id) = npc.aggro_target else {
+                // No player to fight: an NPC opponent, if any.
+                let Some(other) = npc.npc_target else {
+                    npc.combat_ai.reset();
+                    // The opponent died or was dropped: leave combat instead of idling in it.
+                    if npc.state == NpcStatus::Combat && npc.active_attack.is_none() {
+                        npc.next_attack_at = None;
+                        npc.leave_combat(&online);
+                    }
+                    continue;
+                };
+                let within_leash = dist_sq_3d(npc.spawn_xyz, npc.xyz) <= leash_sq;
+                let Some(target_xyz) = npc_index
+                    .get(&other)
+                    .filter(|target| target.space == npc.space && !target.returning && within_leash)
+                    .map(|target| target.xyz)
+                else {
+                    npc.npc_target = None;
+                    npc.next_attack_at = None;
+                    npc.combat_ai.reset();
+                    npc.leave_combat(&online);
+                    continue;
+                };
+                npc.engage(
+                    &online,
+                    now,
+                    (0, Some(other), target_xyz),
+                    (next_action_id, impact_deadlines),
+                    fallback_usage,
+                );
+                continue;
+            };
+            let _engage = emu_telemetry::scope!("npc.tick.npcs.engage");
+            let target_pos = online
+                .players
+                .get(&target_id)
+                .filter(|p| {
+                    npc.space.contains_player(p.id, p.zone)
+                        && p.hp > 0
+                        && p.visible_npcs.contains(&npc.game_id)
+                })
+                .map(|p| [p.x, p.y, p.z]);
+            // Like the historical `returnDistance`, the leash limits how far the NPC itself
+            // strays from its spawn; measuring the target instead made an NPC at home drop a
+            // player standing at the edge of its view radius in the same tick it engaged.
+            let within_leash = dist_sq_3d(npc.spawn_xyz, npc.xyz) <= leash_sq;
+            let Some(target_xyz) = target_pos.filter(|_| within_leash) else {
+                npc.active_attack = None;
+                npc.next_attack_at = None;
+                npc.combat_ai.reset();
+                if let Some(old) = online.players.get(&target_id)
+                    && let Ok(frame) = (S_NPC_TARGET_USER {
+                        Target: npc.game_id,
+                        Status: 0,
+                    })
+                    .encode()
+                {
+                    let _ = old.mailbox.try_send(frame);
+                }
+                // A lost target leaves the hate list and the next entry takes over; past the
+                // leash the NPC forgets everyone and returns to spawn.
+                if within_leash && let Some(next) = npc.drop_aggro(target_id) {
+                    if let Some(player) = online.players.get(&next)
+                        && let Ok(frame) = (S_NPC_TARGET_USER {
+                            Target: npc.game_id,
+                            Status: 1,
+                        })
+                        .encode()
+                    {
+                        let _ = player.mailbox.try_send(frame);
+                    }
+                    continue;
+                }
+                npc.leave_combat(&online);
+                resets.push((npc.space, npc.template.key));
+                continue;
+            };
+
+            npc.engage(
+                &online,
+                now,
+                (target_id, None, target_xyz),
+                (next_action_id, impact_deadlines),
+                fallback_usage,
+            );
+        }
+
+        super::aggro::share_aggro(npcs, &online, shares);
+
+        // 3. Scripted zone events started by AI works, health thresholds and flags.
+        let groups: Vec<(WorldSpace, u32)> = npcs
+            .values_mut()
+            .filter_map(|npc| {
+                let group = npc.combat_ai.pending_event.take()?;
+                Some((npc.space, group))
+            })
+            .collect();
+        self.apply_npc_hits(&online, now);
+        for id in finished {
+            self.kill_npc(&online, id, now);
+        }
+        for (space, group) in groups {
+            self.queue_group(space, group);
+        }
+        for (space, key) in resets {
+            self.queue_npc_reset(space, key);
+        }
+        self.run_events(&mut online, now);
+    }
+}

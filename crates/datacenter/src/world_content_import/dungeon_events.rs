@@ -320,6 +320,7 @@ fn read_tasks(
                         .is_some_and(|turn| turn.eq_ignore_ascii_case("on")),
                 })
             }),
+            "updatequest" => quest_step(Some(row)).map(DungeonEventAction::UpdateQuest),
             "playmovie" => u32::try_from(integer(row, "id"))
                 .ok()
                 .filter(|id| *id > 0)
@@ -427,6 +428,7 @@ fn import_territories(
 ) -> io::Result<Vec<Value>> {
     let mut found: BTreeMap<u32, Vec<Value>> = BTreeMap::new();
     let mut fences: BTreeMap<u32, Value> = BTreeMap::new();
+    let mut event_only: BTreeSet<u32> = BTreeSet::new();
     for (zone, path) in files(directory, "TerritoryData_")? {
         let Ok(hunting_zone_id) = u16::try_from(zone) else {
             continue;
@@ -465,6 +467,12 @@ fn import_territories(
             }
             if !wanted.contains(&id) {
                 continue;
+            }
+            if territory
+                .attribute("type")
+                .is_some_and(|kind| !kind.is_empty() && !kind.eq_ignore_ascii_case("normal"))
+            {
+                event_only.insert(id);
             }
             let rows = found.entry(id).or_default();
             for row in children(territory, "Npc") {
@@ -509,6 +517,9 @@ fn import_territories(
             let mut row = json!({"id": id});
             if !npcs.is_empty() {
                 row["npcs"] = Value::Array(npcs);
+            }
+            if event_only.contains(&id) {
+                row["eventOnly"] = json!(true);
             }
             if let Some(Value::Object(fence)) = fences.remove(&id) {
                 for (key, value) in fence {

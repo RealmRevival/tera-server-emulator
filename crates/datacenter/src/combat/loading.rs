@@ -63,6 +63,12 @@ pub(crate) fn load_npcs_tsv(path: &Path) -> io::Result<HashMap<QuestNpc, NpcTemp
             hunting_zone_id,
             template_id,
         };
+        let scale = float(5);
+        let scale = if scale.is_finite() && scale > 0.0 {
+            scale
+        } else {
+            1.0
+        };
         npcs.insert(
             key,
             NpcTemplate {
@@ -71,6 +77,7 @@ pub(crate) fn load_npcs_tsv(path: &Path) -> io::Result<HashMap<QuestNpc, NpcTemp
                 shape_id,
                 level,
                 max_hp,
+                scale,
                 is_villager,
                 is_boss: false,
                 exp,
@@ -89,7 +96,7 @@ pub(crate) fn load_npcs_tsv(path: &Path) -> io::Result<HashMap<QuestNpc, NpcTemp
                 wide_broadcaster: parts.get(17).is_some_and(|&s| s == "1"),
                 // GF DataCenter strips `Stat@walkSpeed`/`runSpeed` (leaving only `NpcShape`
                 // animation reference speeds in older catalogs), so resolve authored gameplay
-                // speeds from `assets/game/combat/npc_speeds.tsv`.
+                // speeds from `assets/game/combat/npc/speeds.tsv`.
                 walk_speed: tera_assets::npc_speeds(hunting_zone_id, template_id).0,
                 run_speed: tera_assets::npc_speeds(hunting_zone_id, template_id).1,
                 hit_cylinders: parts
@@ -103,6 +110,14 @@ pub(crate) fn load_npcs_tsv(path: &Path) -> io::Result<HashMap<QuestNpc, NpcTemp
                     .and_then(|s| s.parse::<i64>().ok())
                     .unwrap_or(0)
                     .max(0),
+                spawn_script_id: parts
+                    .get(22)
+                    .and_then(|s| s.parse::<u32>().ok())
+                    .unwrap_or(0),
+                despawn_script_id: parts
+                    .get(23)
+                    .and_then(|s| s.parse::<u32>().ok())
+                    .unwrap_or(0),
             },
         );
     }

@@ -1,5 +1,9 @@
 # Architecture
 
+The server organizes transport and HTTP under frontend, packet entry points under handlers, simulation and rules under game, and live actors, players, parties and visits under state. The canonical request registry stays in handlers.rs. Server scenarios and external integration tests share tests/common without shipping a test client.
+
+The server binary owns logging, launcher stdin and Ctrl+C. The tera-server library binds the game and loopback HTTP listeners before spawning the runtime. ServerConfig::new accepts an injected database and runtime catalog with ephemeral ports. ServerConfig::from_env loads production settings. RunningServer reports both bound addresses and supports awaited shutdown.
+
 **tera-server-emulator** is a modular **Rust** workspace organized by responsibility so networking, cryptography, protocol serialization, launcher IPC, and game logic stay cleanly decoupled.
 
 ## Rust workspace
@@ -22,7 +26,7 @@ The Cargo workspace under `crates/` has separate crates for transport crypto, ge
 
 ### Shared launcher kit
 
-`tera-launcher` is built on the [`emu-launcher`](https://github.com/saitatter/emu-launcher) crates (`emu-launcher-core` and `emu-launcher-ui` from crates.io). The kit contains no TERA code and is shared with the DarkBlood launcher.
+`tera-launcher` is built on the [`emu-launcher`](https://github.com/RealmRevival/emu-launcher) crates (`emu-launcher-core` and `emu-launcher-ui` from crates.io). The kit contains no TERA code and is shared with the DarkBlood launcher.
 
 - `emu-launcher-core` has no GUI. It provides the JSON configuration store, Conventional Commit changelog parsing, TCP latency probes, the managed server process, option specs, the GM command catalog with `;` macros and pins, self-update from GitHub Releases, and the `Brand` and `ClientLauncher` contracts.
 - `emu-launcher-ui` provides the `Theme` color tokens, styled components, `TextInput`, the window shell, `OptionsPanel` and `GmConsole`.
@@ -133,7 +137,7 @@ The export also includes villager dialogue keys and service classifications, ach
 
 ### Catalog validation
 
-`validate --catalog` checks the catalog and extraction format versions, requires all 28 data files, and checks their counts, selected record keys and relationships. The server requires catalog format 36. It retains branch choices and validates reachable endings on load and after world stage updates. Manifests include sizes and SHA-256 digests for every data file and a SHA-256 digest for the unpacked source image.
+`validate --catalog` checks the catalog and extraction format versions, requires all 28 data files, and checks their counts, selected record keys and relationships. The server requires catalog format 38. It retains branch choices and validates reachable endings on load and after world stage updates. Manifests include sizes and SHA-256 digests for every data file and a SHA-256 digest for the unpacked source image.
 
 `audit --input --catalog` additionally checks the full extraction against the manifest and reports unresolved references by source table, record and field. The checked relationships cover NPC placements, quest prerequisites and objectives, work-object destinations, skill redirects and grants, item references, villager records, achievements, recipes and crest passivities. Unresolved references remain visible for investigation, including references to targets outside the current projection. File corruption, missing files, incompatible formats and structural inconsistencies fail validation. Audits write JSON to standard output or to a new file selected by `--output`.
 
@@ -193,7 +197,7 @@ The Rust scheduling and ownership baseline, GF evidence boundaries and candidate
 - The NPC simulation indexes catalog spawn points when a zone first loads. One 200 ms loop updates active NPCs and respawn deadlines. A shared visibility lock orders entity updates with initial zone publication and per-player spawn/despawn changes. Player damage is applied through the target session's serialized execution.
 - Quest definitions come from the local DataCenter cache. Kill and NPC-contact events match the active task and its NPC targets. SQLite stores counts by character, quest, task, and objective index, and advances a task in the same transaction as its final credit.
 - Active quest state controls collection visibility, work objects, and checks for the tutorial village territory. The quest transaction applies the supported ingredient consumption and item grants with the final objective credit. Inventory moves and sort operations refresh the bag from persisted slots.
-- DarkBlood's composition and World ownership notes and MHServerEmu's game-loop organization informed the state ownership review. [DarkBlood architecture](https://github.com/saitatter/darkblood-server-emulator/blob/61476456632f50c6f15c16210945c256d086cc13/docs/ARCHITECTURE.md) · [MHServerEmu game loop](https://github.com/Crypto137/MHServerEmu/blob/1a309e526a74b2066ea6705e7ca4e17c4ba32489/src/MHServerEmu.Games/Game.cs#L207)
+- DarkBlood's composition and World ownership notes and MHServerEmu's game-loop organization informed the state ownership review. [DarkBlood architecture](https://github.com/RealmRevival/darkblood-server-emulator/blob/61476456632f50c6f15c16210945c256d086cc13/docs/ARCHITECTURE.md) · [MHServerEmu game loop](https://github.com/Crypto137/MHServerEmu/blob/1a309e526a74b2066ea6705e7ca4e17c4ba32489/src/MHServerEmu.Games/Game.cs#L207)
 
 ### Personal storage
 

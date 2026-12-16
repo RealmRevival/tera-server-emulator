@@ -1,5 +1,9 @@
 # Roadmap
 
+- [x] Pinned emu-reporting for playtest pagination and datasheet coverage. Summary output matched all existing register pages on isolated copies. Game data and labels remain local.
+
+- [x] RealmRevival now hosts the project and shared libraries. Keep the old GitHub namespace unused so installed launchers can follow redirects.
+
 Open work for **tera-server-emulator** targeting **TERA Online PC (Gameforge EU `115.02` x64)**. Finished milestones are removed; [Status](docs/STATUS.md), the [session handoff](docs/SESSION_HANDOFF.md) and git history record them. The project is playable once a character can be controlled on the map with persistent state in the unmodified client.
 
 ## Release and sessions
@@ -90,7 +94,7 @@ Everything below passes headless or encrypted loopback tests but has not been co
 
 ## Quests and world content
 
-- [ ] Task kinds for the stripped historical tasks: condition, branch, PC move, escort, dungeon event and Dark Rift (278 quests).
+- [ ] Remaining quest task kinds: escort (`호위Task`, 34 GF tasks), skill hit (`스킬타격Task`, 8), social (`소셜Task`), the other condition variants (battleground win, enchant and gamble attempts), Dark Rift (`검은틈Task`), guardian missions, minigames and fishing. 629 GF task flags in 433 quests remain.
 - [ ] Dispatch every supported quest task by type, keep unknown objectives for investigation, and persist quest transitions with their effects.
 - [ ] Missing quest data, territory-triggered acceptance, timed expiry and reset.
 - [ ] Remaining movement tracker conflicts, missing territories, absolute-height fences and timed objectives.
@@ -104,7 +108,7 @@ Everything below passes headless or encrypted loopback tests but has not been co
 - [ ] The remaining GM commands by category (47 of 513 in scope), starting with NPC spawning, items and inventory, and the tutorial quest skip (`C_JUMP_QUEST`).
 - [ ] Persistent equipment progression, storage, trade, broker and guild flows.
 - [ ] Party dungeons with eligibility, completion and reset rules.
-- [ ] The remaining curated gameplay tables the client DataCenter strips (`assets/game`).
+- [ ] Restore the remaining gameplay tables stripped from the client DataCenter and register their paths in `crates/assets/src/tables.rs`.
 
 ## Engineering
 

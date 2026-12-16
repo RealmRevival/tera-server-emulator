@@ -250,6 +250,13 @@ packet S_AIR_REACTION_END {
     float Z;
 }
 
+# Highlights a triggered chained-skill hotkey prompt (Spacebar combo arrow).
+packet S_CONNECT_SKILL_ARROW {
+    uint64 TemplateId;
+    uint64 SkillId;
+    bool Unk = false;
+}
+
 # GF 115.02 periodic reaction position adds a sequence and checksum before the behavior ID.
 packet C_UPDATE_REACTION_POS {
     uint32 Sequence;

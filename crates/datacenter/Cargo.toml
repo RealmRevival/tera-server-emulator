@@ -20,3 +20,6 @@ quick-xml = "0.42"
 
 [build-dependencies]
 sha2 = "0.10.9"
+
+[dev-dependencies]
+emu-reporting = { git = "https://github.com/RealmRevival/emu-kit.git", rev = "7ba7e545707d76ab3e1d10f944d679df7931850d" }

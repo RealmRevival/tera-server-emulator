@@ -1,0 +1,521 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+//! Per-session active world visit state: character location, vitals, equipment stats, active
+//! abnormalities, dialogs, gathering, merchant contracts, and peer/NPC visibility.
+
+use crate::merchant::Merchant;
+use crate::{
+    actors,
+    combat::CombatState,
+    companions,
+    dialog::Dialogs,
+    gathering::Gathering,
+    npcs::{WorldSpace, broadcast_npc_viewers, broadcast_space_except},
+    online::{Player, Players, WorkEvent, game_id},
+    party::Parties,
+    persistence::{Database, with_database},
+    stat_sheet::{Stat, StatSheet},
+    stats::{CombatStats, IncomingStats, Inputs},
+    vitals::Vitals,
+    work_objects::WorkObjects,
+};
+use std::{
+    collections::{HashMap, HashSet},
+    io,
+    sync::Arc,
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
+};
+use tera_database::{Selected, SettingsOwner};
+use tera_datacenter::RuntimeCatalog;
+use tera_protocol::{
+    frame, opcode,
+    packets::*,
+    wire::{Packet, Record},
+};
+use tokio::sync::mpsc;
+
+mod abnormalities;
+mod movement;
+mod presence;
+mod progression;
+mod settings;
+mod stats;
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) enum ItemCooldown {
+    Item(u32),
+    Group(u32),
+}
+
+/// Both initial entry and travel await a topology acknowledgement, but only
+/// travel has an existing party membership and live vitals to preserve.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum VisitPhase {
+    Selected,
+    Present,
+    Transferring,
+}
+
+pub struct Visit {
+    db: Database,
+    online: Players,
+    parties: Parties,
+    state: Selected,
+    catalog: Arc<RuntimeCatalog>,
+    stat_inputs: Inputs,
+    phase: VisitPhase,
+    has_moved: bool,
+    mailbox: mpsc::Sender<Vec<u8>>,
+    pub inbox: mpsc::Receiver<Vec<u8>>,
+    work_mailbox: mpsc::Sender<WorkEvent>,
+    pub work_inbox: mpsc::Receiver<WorkEvent>,
+    pub hidden_tracked_quests: HashSet<i32>,
+    /// Area sections with item rules the player is inside (`item_sections`).
+    pub item_sections: Vec<crate::item_sections::ActiveSection>,
+    item_cooldowns: HashMap<ItemCooldown, Instant>,
+    pub(crate) warehouse_contract: Option<i32>,
+    pub enchant_contract: Option<(i32, u64)>,
+    pub ingame_store_contract: Option<i32>,
+    pub merchant: Option<Merchant>,
+    pub gathering: Gathering,
+    pub(crate) pending_recipe: Option<crate::consumables::PendingRecipe>,
+    pub dialogs: Dialogs,
+    pub combat: CombatState,
+    pub work_objects: WorkObjects,
+    pub fallback_usage: Arc<crate::fallbacks::Usage>,
+    pub visible_npcs: HashSet<u64>,
+    pub(crate) encounter_deadline: Option<tokio::time::Instant>,
+    pub mount_id: u32,
+    abnormalities: HashMap<u32, tokio::time::Instant>,
+    abnormality_stacks: HashMap<u32, (u32, tokio::time::Instant)>,
+    /// Next due time of each periodic HP/MP effect, keyed by abnormality and effect index.
+    abnormality_ticks: HashMap<(u32, usize), tokio::time::Instant>,
+    pub companion_tick: Option<tokio::time::Instant>,
+    /// GM protection against incoming damage, kept across zone changes.
+    damage_guard: crate::online::DamageGuard,
+    /// Achievement events waiting for the session to count them after the current request.
+    pub achievement_events: Vec<crate::achievements::Event>,
+    /// Members of the last party roster this player received; 0 outside a party.
+    pub party_size: usize,
+}
+
+impl Drop for Visit {
+    fn drop(&mut self) {
+        let id = self.state.character.Id;
+        if self.phase != VisitPhase::Selected {
+            self.inbox.close();
+            if self.entered() {
+                self.unpublish();
+            }
+            self.parties.lock().disconnect(id);
+        }
+
+        // Travel has already committed the destination. During a departure
+        // script the visible coordinates still describe the previous map.
+        let mut db = self.db.lock();
+        let hp = self.state.character.Hp;
+        let mp = self.state.character.Mp;
+        let saved = match self.phase {
+            VisitPhase::Selected => Ok(()),
+            VisitPhase::Present if !self.work_objects.departing() => db.save_world_state(
+                id,
+                self.state.zone,
+                self.state.xyz,
+                self.state.heading,
+                hp,
+                mp,
+            ),
+            VisitPhase::Present | VisitPhase::Transferring => db.save_vitals(id, hp, mp),
+        };
+        if let Err(e) = saved {
+            tracing::error!("Failed to persist character state: {e}");
+        }
+        db.release(id);
+    }
+}
+
+fn prepare_character(
+    store: &mut tera_database::Store,
+    catalog: &RuntimeCatalog,
+    account: &str,
+    selected: &mut Selected,
+) -> io::Result<(Inputs, HashSet<i32>)> {
+    let id = selected.character.Id;
+    let class = selected.character.Class;
+    store
+        .ensure_starter_items(id, class)
+        .map_err(io::Error::other)?;
+    if selected.character.Equipment == [0; 48] {
+        store
+            .ensure_starter_equipment(id, class)
+            .map_err(io::Error::other)?;
+        selected.character = store
+            .list(account)
+            .map_err(io::Error::other)?
+            .into_iter()
+            .find(|c| c.Id == id)
+            .ok_or_else(|| {
+                io::Error::new(io::ErrorKind::NotFound, "selected character disappeared")
+            })?;
+    }
+    let hidden = store.hidden_tracked_quests(id).map_err(io::Error::other)?;
+    Ok((Inputs::load(store, catalog, id)?, hidden))
+}
+
+impl Visit {
+    pub async fn select(
+        db: Database,
+        online: Players,
+        parties: Parties,
+        fallback_usage: Arc<crate::fallbacks::Usage>,
+        catalog: Arc<RuntimeCatalog>,
+        account: String,
+        packet: &[u8],
+    ) -> io::Result<Option<Self>> {
+        let id = i32::read(packet, &mut 4)?;
+        with_database(db.clone(), move |store| {
+            let Some(mut state) = store.select(&account, id).map_err(io::Error::other)? else {
+                return Ok(None);
+            };
+            // Until Visit exists there is no Drop handler to release the reservation.
+            let (stat_inputs, hidden_tracked_quests) =
+                prepare_character(store, &catalog, &account, &mut state)
+                    .inspect_err(|_| store.release(id))?;
+            let (mailbox, inbox) = mpsc::channel(64);
+            let (work_mailbox, work_inbox) = mpsc::channel(64);
+            Ok(Some(Self {
+                db,
+                online,
+                parties,
+                state,
+                catalog,
+                stat_inputs,
+                phase: VisitPhase::Selected,
+                has_moved: false,
+                mailbox,
+                inbox,
+                work_mailbox,
+                work_inbox,
+                hidden_tracked_quests,
+                item_sections: Vec::new(),
+                item_cooldowns: HashMap::new(),
+                warehouse_contract: None,
+                enchant_contract: None,
+                ingame_store_contract: None,
+                merchant: None,
+                gathering: Gathering::default(),
+                pending_recipe: None,
+                dialogs: Dialogs::default(),
+                combat: CombatState::default(),
+                work_objects: WorkObjects::default(),
+                fallback_usage,
+                visible_npcs: HashSet::new(),
+                encounter_deadline: None,
+                mount_id: 0,
+                abnormalities: HashMap::new(),
+                abnormality_stacks: HashMap::new(),
+                abnormality_ticks: HashMap::new(),
+                companion_tick: None,
+                damage_guard: Default::default(),
+                achievement_events: Vec::new(),
+                party_size: 0,
+            }))
+        })
+        .await
+    }
+
+    fn publish(&self) -> io::Result<()> {
+        let [x, y, z] = self.state.xyz;
+        let (max_hp, max_mp) = self.max_vitals();
+        let mut online = self.online.lock();
+        let character = &self.state.character;
+        let vitals = Vitals::within(character.Hp, character.Mp, max_hp, max_mp);
+        let equipment = |index: usize| {
+            u32::from_le_bytes(
+                character.Equipment[index * 4..index * 4 + 4]
+                    .try_into()
+                    .unwrap(),
+            )
+        };
+        let style = |index: usize| {
+            u32::from_le_bytes(
+                character.Styles[index * 4..index * 4 + 4]
+                    .try_into()
+                    .unwrap(),
+            )
+        };
+        let avatar = S_SPAWN_USER {
+            Name: character.Name.clone(),
+            Details: character.Details.clone(),
+            Shape: character.Shape.clone(),
+            PlayerId: character.Id as u32,
+            GameId: self.game_id(),
+            TemplateId: self.template_id(),
+            WalkSpeed: 50,
+            RunSpeed: 150,
+            Appearance: character.Appearance,
+            Appearance2: character.Appearance2,
+            Weapon: equipment(0),
+            Body: equipment(3),
+            Hand: equipment(4),
+            Feet: equipment(5),
+            Underwear: equipment(9),
+            Head: equipment(10),
+            Face: equipment(11),
+            StyleHead: style(0),
+            StyleFace: style(1),
+            StyleBack: style(2),
+            StyleWeapon: style(3),
+            StyleBody: style(4),
+            StyleFootprint: style(5),
+            WeaponEnchant: character.WeaponEnchant,
+            Level: character.Level,
+            ..Default::default()
+        };
+        online.players.insert(
+            character.Id,
+            Player {
+                id: character.Id,
+                name: character.Name.clone(),
+                zone: self.state.zone,
+                level: character.Level,
+                x,
+                y,
+                z,
+                class: character.Class,
+                race: character.Race,
+                gender: character.Gender,
+                hp: vitals.hp,
+                mp: vitals.mp,
+                max_hp: vitals.max_hp,
+                max_mp: vitals.max_mp,
+                mana: Default::default(),
+                incoming_stats: self.incoming_stats(),
+                abnormalities: self.abnormalities.clone(),
+                mailbox: self.mailbox.clone(),
+                work_mailbox: self.work_mailbox.clone(),
+                avatar: Arc::new(avatar),
+                heading: self.state.heading,
+                displayed: Default::default(),
+                companion: None,
+                displayed_companions: Default::default(),
+                pending_despawns: Vec::new(),
+                visible_npcs: Default::default(),
+                shields: Default::default(),
+                damage_guard: self.damage_guard,
+                reaction: None,
+                skill_hit_invincibility: None,
+                block: Default::default(),
+            },
+        );
+        online.reconcile(character.Id, false)
+    }
+
+    pub fn game_id(&self) -> u64 {
+        game_id(self.state.character.Id)
+    }
+
+    pub fn character(&self) -> &LobbyEntry {
+        &self.state.character
+    }
+
+    pub fn location(&self) -> (i32, [f32; 3]) {
+        (self.state.zone, self.state.xyz)
+    }
+
+    pub fn heading(&self) -> i16 {
+        self.state.heading
+    }
+
+    pub(crate) fn item_ready(&self, item: ItemCooldown) -> bool {
+        self.item_cooldowns
+            .get(&item)
+            .is_none_or(|&until| Instant::now() >= until)
+    }
+
+    pub(crate) fn start_item_cooldown(&mut self, item: ItemCooldown, duration: Duration) {
+        self.item_cooldowns.insert(item, Instant::now() + duration);
+    }
+
+    pub fn template_id(&self) -> u32 {
+        let c = self.character();
+        (10000i64
+            + (i64::from(c.Race) * 2 + i64::from(c.Gender) + 1) * 100
+            + i64::from(c.Class)
+            + 1) as u32
+    }
+
+    pub fn load(&self) -> io::Result<Vec<Vec<u8>>> {
+        let c = &self.state.character;
+        let mut equipped = [0; 28];
+        for (dest, index) in equipped
+            .as_chunks_mut::<4>()
+            .0
+            .iter_mut()
+            .zip([0, 3, 4, 5, 9, 10, 11])
+        {
+            dest.copy_from_slice(&c.Equipment[index * 4..index * 4 + 4]);
+        }
+        let [x, y, z] = self.state.xyz;
+        let level = c.Level.clamp(1, tera_assets::max_level());
+        let login = S_LOGIN {
+            Name: c.Name.clone(),
+            Details: c.Details.clone(),
+            Shape: c.Shape.clone(),
+            DbId: c.Id,
+            GameId: self.game_id(),
+            TemplateId: self.template_id(),
+            Equipped: equipped,
+            Styles: c.Styles,
+            WeaponEnchant: c.WeaponEnchant,
+            Appearance: c.Appearance,
+            Appearance2: c.Appearance2,
+            Level: level as i16,
+            Exp: tera_assets::cumulative_exp(level, self.state.exp),
+            LevelExp: self.state.exp,
+            NextLevelExp: tera_assets::exp_to_next(level).unwrap_or(0),
+            ServerTime: SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map_err(io::Error::other)?
+                .as_secs(),
+            ..Default::default()
+        };
+        Ok(vec![
+            S_SELECT_USER::default().encode()?,
+            login.encode()?,
+            S_LOAD_TOPO {
+                Zone: self.state.zone,
+                X: x,
+                Y: y,
+                Z: z,
+                ..Default::default()
+            }
+            .encode()?,
+        ])
+    }
+
+    pub fn handle(&mut self, code: u16, packet: &[u8]) -> io::Result<Vec<Vec<u8>>> {
+        match code {
+            opcode::C_LOAD_TOPO_FIN if !self.entered() => {
+                self.phase = VisitPhase::Present;
+                self.publish()?;
+                let [x, y, z] = self.state.xyz;
+                Ok(vec![
+                    S_SPAWN_ME {
+                        GameId: self.game_id(),
+                        X: x,
+                        Y: y,
+                        Z: z,
+                        Heading: self.state.heading,
+                        ..Default::default()
+                    }
+                    .encode()?,
+                    S_CURRENT_CHANNEL {
+                        Zone: self.state.zone,
+                        ..Default::default()
+                    }
+                    .encode()?,
+                ])
+            }
+            opcode::C_PLAYER_LOCATION if self.entered() => {
+                let request = C_PLAYER_LOCATION::decode(packet)?;
+                let xyz = [request.X, request.Y, request.Z];
+                let destination = [request.DestX, request.DestY, request.DestZ];
+                if xyz
+                    .into_iter()
+                    .chain(destination)
+                    .all(|value| value.abs() <= 1_000_000.0)
+                {
+                    self.state.xyz = xyz;
+                    self.state.heading = request.Heading;
+                    let motion = S_USER_LOCATION {
+                        GameId: self.game_id(),
+                        X: request.X,
+                        Y: request.Y,
+                        Z: request.Z,
+                        Heading: request.Heading,
+                        LookDirection: request.LookDirection,
+                        DestX: request.DestX,
+                        DestY: request.DestY,
+                        DestZ: request.DestZ,
+                        MoveType: request.MoveType,
+                        InShuttle: request.InShuttle != 0,
+                        ..Default::default()
+                    };
+                    self.online
+                        .lock()
+                        .movement(self.character().Id, motion, !self.has_moved)?;
+                    self.has_moved = true;
+                }
+                Ok(vec![])
+            }
+            opcode::C_PLAYER_FLYING_LOCATION if self.entered() => {
+                let request = C_PLAYER_FLYING_LOCATION::decode(packet)?;
+                let xyz = [request.X, request.Y, request.Z];
+                if xyz
+                    .iter()
+                    .any(|value| !value.is_finite() || value.abs() > 1_000_000.0)
+                {
+                    return Ok(Vec::new());
+                }
+                let heading =
+                    (request.DirY.atan2(request.DirX) * (32_768.0 / std::f32::consts::PI)) as i16;
+                self.set_action_position(xyz, heading);
+                let flight = S_USER_FLYING_LOCATION {
+                    GameId: self.game_id(),
+                    Type: request.Type,
+                    X: request.X,
+                    Y: request.Y,
+                    Z: request.Z,
+                    DestX: request.DestX,
+                    DestY: request.DestY,
+                    DestZ: request.DestZ,
+                    ControlX: request.ControlX,
+                    ControlY: request.ControlY,
+                    ControlZ: request.ControlZ,
+                    DirectionX: request.DirX,
+                    DirectionY: request.DirY,
+                    DirectionZ: request.DirZ,
+                    ..Default::default()
+                }
+                .encode()?;
+                self.broadcast_space_except(&flight);
+                Ok(Vec::new())
+            }
+            opcode::C_RETURN_TO_LOBBY => Ok(vec![
+                S_PREPARE_RETURN_TO_LOBBY { Time: 0 }.encode()?,
+                frame(opcode::S_RETURN_TO_LOBBY, &[])?,
+            ]),
+            opcode::C_SET_VISIBLE_RANGE if self.entered() && packet.len() >= 8 => {
+                if let Ok(range) = i32::read(packet, &mut 4) {
+                    tracing::debug!(target: "world", "C_SET_VISIBLE_RANGE range={range}");
+                }
+                self.online.lock().reconcile(self.character().Id, true)?;
+                Ok(Vec::new())
+            }
+            opcode::C_SOCIAL if self.entered() => {
+                let request = C_SOCIAL::decode(packet)?;
+                let frame = S_SOCIAL {
+                    Target: self.game_id(),
+                    Animation: request.Emote,
+                    ..Default::default()
+                }
+                .encode()?;
+                let online = self.online.lock();
+                for peer in online
+                    .players
+                    .values()
+                    .filter(|peer| peer.displayed.contains(&self.character().Id))
+                {
+                    let _ = peer.mailbox.try_send(frame.clone());
+                }
+                Ok(vec![frame])
+            }
+            opcode::C_UNMOUNT_VEHICLE if self.entered() => self.set_mount(0, 0),
+            _ => Ok(vec![]),
+        }
+    }
+
+    pub fn entered(&self) -> bool {
+        self.phase == VisitPhase::Present
+    }
+}

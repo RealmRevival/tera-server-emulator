@@ -19,7 +19,7 @@ use crate::{
     cache::{null_to_default, read_json},
 };
 
-pub(crate) const NPC_TABLE_HEADER: &str = "hunting_zone_id\ttemplate_id\tshape_id\tlevel\tmax_hp\tscale\tvillager\tname\tappear_quest_id\tappear_quest_task_id\thide_quest_id\thide_quest_task_id\texp\thide_at_task_start\tattack\tdefence\tsize\twide_broadcaster\twalk_speed\trun_speed\thit_cylinders\tanger_gauge";
+pub(crate) const NPC_TABLE_HEADER: &str = "hunting_zone_id\ttemplate_id\tshape_id\tlevel\tmax_hp\tscale\tvillager\tname\tappear_quest_id\tappear_quest_task_id\thide_quest_id\thide_quest_task_id\texp\thide_at_task_start\tattack\tdefence\tsize\twide_broadcaster\twalk_speed\trun_speed\thit_cylinders\tanger_gauge\tspawn_script_id\tdespawn_script_id";
 
 fn default_crit_bp() -> u32 {
     2500
@@ -35,6 +35,10 @@ fn default_one_f32() -> f32 {
 
 pub(crate) fn is_zero_f32(value: &f32) -> bool {
     *value == 0.0
+}
+
+pub(crate) fn is_zero_i16(value: &i16) -> bool {
+    *value == 0
 }
 
 pub(crate) fn is_zero(value: &i32) -> bool {
@@ -138,6 +142,7 @@ impl CombatCatalog {
                 shape_id: rule.shape_id,
                 level: rule.level.max(1),
                 max_hp: rule.max_hp.max(1),
+                scale: 1.0,
                 is_villager: rule.is_villager,
                 is_boss: rule.is_boss,
                 exp: rule.exp.max(0),
@@ -158,6 +163,8 @@ impl CombatCatalog {
                 run_speed: 0,
                 hit_cylinders: Vec::new(),
                 anger_gauge: 0,
+                spawn_script_id: 0,
+                despawn_script_id: 0,
             });
             if !rule.name.is_empty() {
                 entry.name = rule.name;

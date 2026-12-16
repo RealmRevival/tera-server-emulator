@@ -1,0 +1,150 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
+use super::*;
+
+/// Abnormalities a skill applies to its caster and to the enemies it strikes.
+pub(super) fn skill_abnormalities(
+    doc: &Document,
+    skill: Element<'_>,
+    attrs: &Attributes,
+    rate: f32,
+) -> io::Result<(Vec<SelfAbnormality>, Vec<crate::combat::TargetAbnormality>)> {
+    let mut out = Vec::new();
+    let mut targets = Vec::new();
+    let on_shot = attrs.integer("abnormalityOnShot", 0);
+    if on_shot > 0 && finite(attrs.float_or_text("abnormalityOnShotProb"), 0.0) > 0.0 {
+        let invoke = attrs.integer("abnormalityOnShotInvokeTime", 0).max(0);
+        out.push(SelfAbnormality {
+            delay_ms: round_ms(invoke as f32 / rate).clamp(0, 30_000) as u32,
+            abnormality_id: on_shot as u32,
+            on_hit: false,
+        });
+    }
+    let Some(targetings) = first_child(doc, Some(skill), "TargetingList")? else {
+        return Ok((out, targets));
+    };
+    let mut primary_times = HashMap::new();
+    for targeting in doc.children(targetings)? {
+        let timing = fields(doc, Some(targeting))?;
+        if timing.text("type") != "second_hit" {
+            primary_times.insert(timing.number("id"), timing.integer("time", 0));
+        }
+    }
+    for targeting in doc.children(targetings)? {
+        if doc.name(targeting)? != "Targeting" {
+            continue;
+        }
+        let timing = fields(doc, Some(targeting))?;
+        let on_hit = timing.text("type") == "second_hit";
+        let time = if on_hit {
+            let Some(&primary_time) = primary_times.get(&timing.number("id")) else {
+                continue;
+            };
+            primary_time
+        } else {
+            timing.integer("time", 0)
+        };
+        let delay = round_ms(time as f32 / rate).clamp(0, 30_000) as u32;
+        let Some(areas) = first_child(doc, Some(targeting), "AreaList")? else {
+            continue;
+        };
+        for area in doc.children(areas)? {
+            if doc.name(area)? != "Area" {
+                continue;
+            }
+            let area_fields = fields(doc, Some(area))?;
+            let kind = area_fields.text("type");
+            let caster = kind == "me";
+            if !caster && !matches!(kind, "enemy" | "enemyOrPvp") {
+                continue;
+            }
+            let Some(effect) = first_child(doc, Some(area), "Effect")? else {
+                continue;
+            };
+            for node in doc.children(effect)? {
+                if doc.name(node)? != "AbnormalityOnCommon" {
+                    continue;
+                }
+                let node = fields(doc, Some(node))?;
+                let id = node.integer("id", 0);
+                if id <= 0 || finite(node.float("abnormalityRate", 1.0), 1.0) <= 0.0 {
+                    continue;
+                }
+                if caster {
+                    out.push(SelfAbnormality {
+                        delay_ms: delay,
+                        abnormality_id: id as u32,
+                        on_hit,
+                    });
+                } else {
+                    let effect = crate::combat::TargetAbnormality {
+                        delay_ms: delay,
+                        abnormality_id: id as u32,
+                    };
+                    if !targets.contains(&effect) {
+                        targets.push(effect);
+                    }
+                }
+            }
+        }
+    }
+    Ok((out, targets))
+}
+
+/// Total authored charge duration from `<ChargingStageList>` (sum of `ChargeStage@duration`
+/// plus up to 4 overcharge `<Interval>` ticks), scaled by `timeRate`.
+pub(super) fn charge_limit_ms(doc: &Document, skill: Element<'_>, rate: f32) -> io::Result<u32> {
+    let Some(list) = first_child(doc, Some(skill), "ChargingStageList")? else {
+        return Ok(0);
+    };
+    let mut total_ms = 0.0_f32;
+    for child in doc.children(list)? {
+        match doc.name(child)?.as_str() {
+            "ChargeStage" => {
+                let d = fields(doc, Some(child))?.float_or_text("duration");
+                if d.is_finite() && d > 0.0 {
+                    total_ms += d;
+                }
+            }
+            "Interval" => {
+                let t = fields(doc, Some(child))?.float_or_text("time");
+                if t.is_finite() && t > 0.0 {
+                    total_ms += t * 4.0;
+                }
+            }
+            _ => {}
+        }
+    }
+    if total_ms <= 0.0 {
+        return Ok(0);
+    }
+    Ok(round_ms(total_ms / rate).clamp(500, 30_000) as u32)
+}
+
+/// Stamina spent by a repeating `Targeting` (`interval > 0`, `until = -1`) with a `Cost@st`,
+/// as GF authors the Lancer and Warrior blocks. The times stay as authored: `timeRate`
+/// paces the animation, not the cost.
+pub(super) fn stamina_drain(
+    doc: &Document,
+    skill: Element<'_>,
+) -> io::Result<Option<crate::combat::StaminaDrain>> {
+    let Some(targetings) = first_child(doc, Some(skill), "TargetingList")? else {
+        return Ok(None);
+    };
+    for targeting in doc.children(targetings)? {
+        if doc.name(targeting)? != "Targeting" {
+            continue;
+        }
+        let timing = fields(doc, Some(targeting))?;
+        let interval = timing.integer("interval", 0);
+        let amount = fields(doc, first_child(doc, Some(targeting), "Cost")?)?.integer("st", 0);
+        if interval > 0 && amount > 0 && timing.integer("until", 0) == -1 {
+            return Ok(Some(crate::combat::StaminaDrain {
+                amount,
+                first_ms: timing.integer("time", 0).clamp(0, 30_000) as u32,
+                interval_ms: interval.min(30_000) as u32,
+            }));
+        }
+    }
+    Ok(None)
+}

@@ -1,0 +1,138 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
+use super::*;
+
+#[derive(Deserialize)]
+#[serde(rename_all = "PascalCase")]
+struct Achievement {
+    id: i32,
+    quest_id: i32,
+    reward_items: Vec<crate::QuestRewardItem>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "PascalCase")]
+struct Recipe {
+    id: i32,
+    result_item_id: u32,
+    critical_item_id: u32,
+    materials: Vec<QuestItemAmount>,
+}
+
+pub(super) fn check(
+    directory: &Path,
+    manifest: &Manifest,
+    index: &Index,
+    findings: &mut Vec<MissingReference>,
+) -> io::Result<()> {
+    count("service tables", 12, manifest.service_tables.len())?;
+    for (name, file, field) in [
+        ("enchant_profiles", "enchant_profiles.json", "Id"),
+        ("skill_polishing", "skill_polishing.json", "Id"),
+        ("inventory_expansion", "inventory_expansion.json", "Step"),
+    ] {
+        service(directory, manifest, name, file)?.ids(field)?;
+    }
+    let crest_points = service(
+        directory,
+        manifest,
+        "crest_max_points",
+        "crest_max_points.json",
+    )?;
+    let costs: BTreeMap<u32, u32> = read_json(directory, crest_points.name)?;
+    crest_points.count(costs.len())?;
+    let routes = service(directory, manifest, "pegasus_routes", "pegasus_routes.json")?;
+    let mut route_keys = Keys::new();
+    for row in routes.json::<Value>()? {
+        routes.unique(
+            &mut route_keys,
+            pair(
+                integer(routes.name, &row, "DestinationRegionId")?,
+                integer(routes.name, &row, "PathId")?,
+            ),
+        )?;
+    }
+    for (name, file) in [
+        ("villager_dialogues", "villager_dialogues.json"),
+        ("villager_services", "villager_services.json"),
+    ] {
+        let table = service(directory, manifest, name, file)?;
+        let mut keys = Keys::new();
+        for npc in table.json::<QuestNpc>()? {
+            let key = npc_key(npc);
+            table.unique(&mut keys, key)?;
+            reference(
+                findings,
+                (file, key, "TemplateId"),
+                ("npcs.tsv", key, &index.npcs),
+            );
+        }
+    }
+    let passivities = service(directory, manifest, "passivities", "passivities.json")?;
+    let passivity_ids = passivities.ids("Id")?;
+    let crests = service(directory, manifest, "crests", "crests.json")?;
+    let mut keys = Keys::new();
+    for row in crests.json::<Value>()? {
+        let key = id(integer(crests.name, &row, "Id")?);
+        crests.unique(&mut keys, key)?;
+        let target = integer(crests.name, &row, "PassivityId")?;
+        if target > 0 {
+            reference(
+                findings,
+                (crests.name, key, "PassivityId"),
+                (passivities.name, id(target), &passivity_ids),
+            );
+        }
+    }
+    let achievements = service(directory, manifest, "achievements", "achievements.json")?;
+    let mut keys = Keys::new();
+    for row in achievements.json::<Achievement>()? {
+        let key = id(row.id);
+        achievements.unique(&mut keys, key)?;
+        if row.quest_id > 0 {
+            reference(
+                findings,
+                (achievements.name, key, "QuestId"),
+                ("quests.json", id(row.quest_id), &index.quests),
+            );
+        }
+        for item in row.reward_items {
+            reference(
+                findings,
+                (achievements.name, key, "RewardItems"),
+                ("item index", id(item.item_id), &index.items),
+            );
+        }
+    }
+    let recipes = service(
+        directory,
+        manifest,
+        "crafting_recipes",
+        "crafting_recipes.json",
+    )?;
+    let mut keys = Keys::new();
+    for row in recipes.json::<Recipe>()? {
+        let key = id(row.id);
+        recipes.unique(&mut keys, key)?;
+        reference(
+            findings,
+            (recipes.name, key, "ResultItemId"),
+            ("item index", id(row.result_item_id), &index.items),
+        );
+        if row.critical_item_id > 0 {
+            reference(
+                findings,
+                (recipes.name, key, "CriticalItemId"),
+                ("item index", id(row.critical_item_id), &index.items),
+            );
+        }
+        for item in row.materials {
+            reference(
+                findings,
+                (recipes.name, key, "Materials"),
+                ("item index", id(item.item_id), &index.items),
+            );
+        }
+    }
+    Ok(())
+}

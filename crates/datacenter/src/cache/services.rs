@@ -3,7 +3,16 @@
 
 use super::*;
 
+pub const VILLAGER_SERVICE_MERCHANT: u16 = 1 << 0;
+pub const VILLAGER_SERVICE_BANKER: u16 = 1 << 1;
+pub const VILLAGER_SERVICE_SKILL_TRAINER: u16 = 1 << 6;
+
 impl RuntimeCatalog {
+    /// Service bitmask for a world NPC from `villager_services.json` (`0` if none).
+    pub fn villager_services(&self, npc: QuestNpc) -> u16 {
+        self.villager_services.get(&npc).copied().unwrap_or(0)
+    }
+
     /// Zone-zero villager pages are addressed by the document item template.
     pub fn document_text(&self, item: u32) -> Option<u32> {
         self.document_texts.get(&item).copied()

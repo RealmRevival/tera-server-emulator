@@ -112,6 +112,9 @@ pub enum DungeonEventAction {
     TurnAi(EventTurnAi),
     /// Plays a movie for every player of the space (`playMovie`).
     PlayMovie(u32),
+    /// Credits the dungeon-event task of a quest for every player of the space
+    /// (`updateQuest`).
+    UpdateQuest(QuestStep),
     /// Only waits (a leading `empty` task).
     Wait,
 }
@@ -233,6 +236,10 @@ pub struct EventTerritory {
     pub min_z: f32,
     #[serde(default)]
     pub max_z: f32,
+    /// `Territory@type != "normal"` (e.g. `"quest"`): spawned only by dungeon events, never
+    /// pre-spawned statically when a zone space initializes.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub event_only: bool,
 }
 
 impl EventTerritory {
@@ -316,6 +323,24 @@ impl DungeonEvents {
 
     pub fn territory(&self, id: u32) -> Option<&EventTerritory> {
         self.territories.get(&id)
+    }
+
+    /// NPC placements belonging to `event_only` territories spawned by dungeon events in `zone`.
+    pub fn event_only_npcs(&self, zone: i32) -> Vec<EventTerritoryNpc> {
+        let mut seen = std::collections::HashSet::new();
+        let mut npcs = Vec::new();
+        for (_, event) in self.in_zone(zone) {
+            for task in &event.tasks {
+                if let DungeonEventAction::Spawn(territory) = task.action
+                    && seen.insert(territory)
+                    && let Some(row) = self.territories.get(&territory)
+                    && row.event_only
+                {
+                    npcs.extend_from_slice(&row.npcs);
+                }
+            }
+        }
+        npcs
     }
 
     /// The fenced territories some trigger of `zone_id` watches.

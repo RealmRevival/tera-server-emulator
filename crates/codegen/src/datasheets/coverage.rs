@@ -51,7 +51,7 @@ pub(super) fn effect_usage(directory: &Path) -> io::Result<[Table; 2]> {
     }
     Ok([
         Table {
-            path: "progress/abnormality_effects.tsv",
+            path: tera_assets::tables::ABNORMALITY_EFFECTS.path,
             content: tsv(
                 &["type", "abnormalities", "effects"],
                 abnormal
@@ -66,7 +66,7 @@ pub(super) fn effect_usage(directory: &Path) -> io::Result<[Table; 2]> {
             ),
         },
         Table {
-            path: "progress/passivity_effects.tsv",
+            path: tera_assets::tables::PASSIVITY_EFFECTS.path,
             content: tsv(
                 &["type", "passivities"],
                 passive
@@ -116,7 +116,7 @@ pub(super) fn quest_task_usage(directory: &Path) -> io::Result<Table> {
         }
     }
     Ok(Table {
-        path: "progress/quest_tasks.tsv",
+        path: tera_assets::tables::QUEST_TASKS.path,
         content: tsv(
             &["kind", "tasks"],
             kinds
@@ -158,7 +158,7 @@ pub(super) fn abnormality_stack_triggers(directory: &Path) -> io::Result<Table> 
             .collect::<Vec<_>>()
     });
     Ok(Table {
-        path: "combat/abnormality_stack_triggers.tsv",
+        path: tera_assets::tables::ABNORMALITY_STACK_TRIGGERS.path,
         content: tsv(
             &["stack_id", "trigger_id", "threshold", "trigger_no_refresh"],
             rules,

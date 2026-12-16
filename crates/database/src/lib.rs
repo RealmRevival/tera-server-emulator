@@ -14,8 +14,8 @@ pub use inventory::{Container, Item, ItemSlot, MoveItem};
 pub use journal::SavedQuest;
 pub use parcels::Parcel;
 pub use quest_progress::{
-    CharacterProgression, QuestEffects, QuestEvent, QuestItemChange, QuestRecovery, QuestStart,
-    QuestTransition, QuestTravel,
+    CharacterProgression, QuestEffects, QuestEvent, QuestItemChange, QuestItemMode, QuestRecovery,
+    QuestStart, QuestTransition, QuestTravel,
 };
 use rusqlite::{Connection, Result, params};
 pub use services::SaleStack;

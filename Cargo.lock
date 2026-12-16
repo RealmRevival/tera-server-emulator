@@ -1236,10 +1236,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "emu-assets"
+version = "0.1.0"
+source = "git+https://github.com/RealmRevival/emu-kit.git?rev=7ba7e545707d76ab3e1d10f944d679df7931850d#7ba7e545707d76ab3e1d10f944d679df7931850d"
+
+[[package]]
+name = "emu-gm-bridge"
+version = "0.1.0"
+source = "git+https://github.com/RealmRevival/emu-kit.git?rev=7ba7e545707d76ab3e1d10f944d679df7931850d#7ba7e545707d76ab3e1d10f944d679df7931850d"
+dependencies = [
+ "serde",
+]
+
+[[package]]
 name = "emu-launcher-core"
-version = "0.4.1"
+version = "0.6.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b1523f8c202080d9d76232207659e839e6c9d677468a650dbd8022434bf86ebf"
+checksum = "c9835570ddda7603e853044facd8cef3010518c3d08f4c3523a20f37a13b559f"
 dependencies = [
  "semver",
  "serde",
@@ -1251,13 +1264,39 @@ dependencies = [
 
 [[package]]
 name = "emu-launcher-ui"
-version = "0.4.1"
+version = "0.6.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "643ce4dc528fabe8aa104f2253b02868cf9dedd581f639c29c0325954b7eb769"
+checksum = "99dd5d03a23e79bae910a06670ba9023ec12709e8bd74b1f545069d03a2a5805"
 dependencies = [
  "emu-launcher-core",
  "gpui",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "emu-reporting"
+version = "0.1.0"
+source = "git+https://github.com/RealmRevival/emu-kit.git?rev=7ba7e545707d76ab3e1d10f944d679df7931850d#7ba7e545707d76ab3e1d10f944d679df7931850d"
+
+[[package]]
+name = "emu-runtime"
+version = "0.1.0"
+source = "git+https://github.com/RealmRevival/emu-kit.git?rev=7ba7e545707d76ab3e1d10f944d679df7931850d#7ba7e545707d76ab3e1d10f944d679df7931850d"
+dependencies = [
+ "tokio",
+]
+
+[[package]]
+name = "emu-telemetry"
+version = "0.1.0"
+source = "git+https://github.com/RealmRevival/emu-kit.git?rev=7ba7e545707d76ab3e1d10f944d679df7931850d#7ba7e545707d76ab3e1d10f944d679df7931850d"
+
+[[package]]
+name = "emu-testkit"
+version = "0.1.0"
+source = "git+https://github.com/RealmRevival/emu-kit.git?rev=7ba7e545707d76ab3e1d10f944d679df7931850d#7ba7e545707d76ab3e1d10f944d679df7931850d"
+dependencies = [
+ "tokio",
 ]
 
 [[package]]
@@ -4784,6 +4823,9 @@ dependencies = [
 [[package]]
 name = "tera-assets"
 version = "0.2.0-alpha"
+dependencies = [
+ "emu-assets",
+]
 
 [[package]]
 name = "tera-codegen"
@@ -4811,6 +4853,7 @@ name = "tera-datacenter"
 version = "0.2.0-alpha"
 dependencies = [
  "aes",
+ "emu-reporting",
  "flate2",
  "quick-xml",
  "rayon",
@@ -4834,6 +4877,7 @@ dependencies = [
  "serde_json",
  "tempfile",
  "tera-assets",
+ "tera-datacenter",
  "windows-sys 0.61.2",
  "winresource",
 ]
@@ -4848,10 +4892,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "tera-profile"
-version = "0.2.0-alpha"
-
-[[package]]
 name = "tera-protocol"
 version = "0.2.0-alpha"
 
@@ -4860,6 +4900,10 @@ name = "tera-server"
 version = "0.2.0-alpha"
 dependencies = [
  "axum",
+ "emu-gm-bridge",
+ "emu-runtime",
+ "emu-telemetry",
+ "emu-testkit",
  "getrandom 0.3.4",
  "parking_lot",
  "rusqlite",
@@ -4870,7 +4914,6 @@ dependencies = [
  "tera-crypto",
  "tera-database",
  "tera-datacenter",
- "tera-profile",
  "tera-protocol",
  "tokio",
  "tracing",

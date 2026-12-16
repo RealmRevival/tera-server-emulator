@@ -1,0 +1,419 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
+use std::{
+    sync::Arc,
+    time::{Duration, Instant},
+};
+
+use tera_datacenter::{QuestNpc, RuntimeCatalog};
+use tera_protocol::{packets::*, wire::Packet};
+use tokio::sync::mpsc;
+
+use super::super::{NpcRegistry, WorldSpace};
+use crate::online::{Player, Players, WorkEvent};
+
+const ZONE: i32 = 9088;
+const BOSS: QuestNpc = QuestNpc {
+    hunting_zone_id: 88,
+    template_id: 5000,
+};
+const DEVICE: QuestNpc = QuestNpc {
+    hunting_zone_id: 88,
+    template_id: 6000,
+};
+const IMMUNITY: u32 = 7_000_085;
+
+/// A catalog with the Argon Predator's scene in miniature: below 80% HP the boss starts event
+/// group 9 (message, invincibility, device spawn), walks a short way and roars; the device's
+/// death kills the boss.
+fn scene_catalog() -> RuntimeCatalog {
+    catalog_with(SCENE)
+}
+
+/// The boss, its device and the given world content.
+fn catalog_with(world: &str) -> RuntimeCatalog {
+    let directory = tempfile::tempdir().unwrap();
+    let write = |name: &str, content: &str| {
+        std::fs::write(directory.path().join(name), content).unwrap();
+    };
+    write("teleports.json", "[]");
+    write("work_objects.json", "[]");
+    write("quests.json", "[]");
+    write(
+        "abnormalities.json",
+        &format!(
+            r#"[{{"Id":{IMMUNITY},"DurationMs":15000,"IsBuff":true,
+                "TooltipValues":[{{"EffectType":245,"Value":0.0}}]}}]"#
+        ),
+    );
+    write(
+        "npc_skills.json",
+        r#"[{"HuntingZoneId":88,"TemplateId":5000,"Skills":[
+            {"SkillId":3101,"DurationMs":800,"HitDelayMs":300,"AttackRange":200.0,"TotalAtk":10.0},
+            {"SkillId":1204,"DurationMs":700,"HitDelayMs":300,"AttackRange":200.0,"TotalAtk":0.0,"MotionOnly":true}]}]"#,
+    );
+    write(
+        "npcs.tsv",
+        "hunting_zone_id\ttemplate_id\tshape_id\tlevel\tmax_hp\tscale\tvillager\tname\n\
+         88\t5000\t51\t5\t4000\t1\t0\tPredator\n\
+         88\t6000\t52\t10\t6000\t1\t0\tDevice\n",
+    );
+    write(
+        "spawns.tsv",
+        "continent_id\thunting_zone_id\ttemplate_id\tx\ty\tz\n9088\t88\t5000\t0\t0\t0\n",
+    );
+    let mut catalog = RuntimeCatalog::from_cache(directory.path()).unwrap();
+    catalog.apply_world_content(world).unwrap();
+    catalog
+}
+
+const SCENE: &str = r#"{
+            "npcCombatAi": [{"npc": {"huntingZoneId": 88, "templateId": 5000},
+                "attacks": [
+                    {"id": 101, "action": {"skill": 3101}, "probability": 1.0, "distanceRate": 1.0,
+                        "cooldownMs": 0, "conditions": []},
+                    {"id": 212, "action": {"event": 9}, "probability": 0.0, "distanceRate": 0.0,
+                        "cooldownMs": 0, "conditions": [], "next": {"attack": 213, "probability": 1.0}},
+                    {"id": 213, "action": {"move": {"x": 40.0, "y": 0.0, "z": 0.0}},
+                        "probability": 0.0, "distanceRate": 0.0, "cooldownMs": 0, "conditions": [],
+                        "next": {"attack": 215, "probability": 1.0}},
+                    {"id": 215, "action": {"skill": 1204}, "probability": 0.0, "distanceRate": 0.0,
+                        "cooldownMs": 0, "conditions": []}
+                ],
+                "flee": null,
+                "triggers": [{"id": 4, "attack": 212, "probability": 1.0, "cooldownMs": 3600000,
+                    "conditions": [{"healthBelow": 0.8}]}]}],
+            "dungeonEvents": [
+                {"zoneId": 9088, "trigger": {"group": 9}, "repeat": true, "tasks": [
+                    {"action": {"message": {"text": "@dungeon:9828008", "style": 42}}},
+                    {"action": {"abnormality": {"id": 7000085,
+                        "npc": {"huntingZoneId": 88, "templateId": 5000}}}, "waitMs": 50},
+                    {"action": {"spawn": 8800109}}]},
+                {"zoneId": 9088, "trigger": {"npcHp": {"npc": {"huntingZoneId": 88,
+                    "templateId": 6000}, "percent": 0.0}}, "repeat": true, "tasks": [
+                    {"action": "wait", "waitMs": 50},
+                    {"action": {"killNpc": {"huntingZoneId": 88, "templateId": 5000}}}]}
+            ],
+            "eventTerritories": [{"id": 8800109, "npcs": [{"npc": {"huntingZoneId": 88,
+                "templateId": 6000}, "x": 120.0, "y": 0.0, "z": 0.0, "heading": 0}]}]
+        }"#;
+
+fn player(
+    registry: &NpcRegistry,
+    mailbox: mpsc::Sender<Vec<u8>>,
+    work: mpsc::Sender<WorkEvent>,
+) -> Player {
+    Player {
+        id: 1,
+        name: String::new(),
+        zone: ZONE,
+        level: 5,
+        x: 60.0,
+        y: 0.0,
+        z: 0.0,
+        class: 0,
+        race: 0,
+        gender: 0,
+        hp: 1_000_000,
+        mp: 100,
+        max_hp: 1_000_000,
+        max_mp: 100,
+        mana: Default::default(),
+        incoming_stats: Default::default(),
+        abnormalities: Default::default(),
+        mailbox,
+        work_mailbox: work,
+        avatar: Arc::new(S_SPAWN_USER::default()),
+        heading: 0,
+        displayed: Default::default(),
+        companion: None,
+        displayed_companions: Default::default(),
+        pending_despawns: Vec::new(),
+        visible_npcs: registry.npcs.keys().copied().collect(),
+        shields: Default::default(),
+        damage_guard: Default::default(),
+        reaction: None,
+        skill_hit_invincibility: None,
+        block: Default::default(),
+    }
+}
+
+fn find(registry: &NpcRegistry, key: QuestNpc) -> Option<u64> {
+    registry
+        .npcs
+        .values()
+        .find(|npc| npc.alive && npc.template.key == key)
+        .map(|npc| npc.game_id)
+}
+
+/// Ticks until `done` holds or two seconds pass.
+fn tick_until(
+    registry: &mut NpcRegistry,
+    players: &Players,
+    mut done: impl FnMut(&NpcRegistry) -> bool,
+) {
+    let usage = crate::fallbacks::Usage::default();
+    let deadline = Instant::now() + Duration::from_secs(2);
+    while !done(registry) {
+        if Instant::now() >= deadline {
+            let state: Vec<String> = registry
+                .npcs
+                .values()
+                .map(|npc| {
+                    format!(
+                        "{:?} alive={} hp={} aggro={:?} attack={:?} skills={} moving={:?}",
+                        npc.template.key.template_id,
+                        npc.alive,
+                        npc.hp,
+                        npc.aggro_target,
+                        npc.active_attack
+                            .as_ref()
+                            .map(|attack| attack.skill_id & 0xFFFF),
+                        npc.attack_skills.len(),
+                        npc.combat_ai.moving,
+                    )
+                })
+                .collect();
+            panic!("the scene stalled: {state:?}");
+        }
+        registry.tick(players, &usage, None);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+#[test]
+fn a_health_trigger_plays_the_scripted_phase_and_the_device_death_kills_the_boss() {
+    let catalog = Arc::new(scene_catalog());
+    let space = WorldSpace::Solo(ZONE, 1);
+    let mut registry = NpcRegistry::default();
+    registry.attach_catalog(catalog.clone());
+    registry.ensure_space(space, &catalog);
+    let boss = find(&registry, BOSS).unwrap();
+    let (mailbox, mut inbox) = mpsc::channel(256);
+    let (work, mut work_inbox) = mpsc::channel(64);
+    let players = Players::default();
+    players
+        .lock()
+        .players
+        .insert(1, player(&registry, mailbox, work));
+
+    // Above 80% the boss only attacks; the hit draws its attention.
+    let hit = registry.apply_damage(space, boss, 1, 400).unwrap();
+    assert_eq!(hit.applied_damage, 400);
+    tick_until(&mut registry, &players, |registry| {
+        registry.npcs[&boss].active_attack.is_some()
+    });
+    assert!(registry.events.is_idle());
+
+    // Below 80% the trigger starts event group 9 at the next attack choice.
+    registry.apply_damage(space, boss, 1, 500).unwrap();
+    tick_until(&mut registry, &players, |registry| {
+        find(registry, DEVICE).is_some()
+    });
+    let frames: Vec<Vec<u8>> = std::iter::from_fn(|| inbox.try_recv().ok()).collect();
+    let message = S_DUNGEON_EVENT_MESSAGE {
+        Message: "@dungeon:9828008".into(),
+        Type: 42,
+        Chat: false,
+        Channel: 0,
+    }
+    .encode()
+    .unwrap();
+    assert!(frames.contains(&message), "no event message");
+    let begin = S_ABNORMALITY_BEGIN {
+        Target: boss,
+        Source: boss,
+        Id: IMMUNITY,
+        Duration: 15_000,
+        ..Default::default()
+    }
+    .encode()
+    .unwrap();
+    assert!(frames.contains(&begin), "no invincibility");
+    assert!(
+        std::iter::from_fn(|| work_inbox.try_recv().ok())
+            .any(|event| matches!(event, WorkEvent::RefreshNpcs)),
+        "players were not told about the device"
+    );
+
+    // While invincible the boss takes no damage.
+    let blocked = registry.apply_damage(space, boss, 1, 500).unwrap();
+    assert_eq!(blocked.applied_damage, 0);
+    assert_eq!(blocked.hp, 3_100);
+
+    // The linked works walk the boss to the scripted point and play the roar.
+    tick_until(&mut registry, &players, |registry| {
+        registry.npcs[&boss]
+            .active_attack
+            .as_ref()
+            .is_some_and(|attack| attack.skill_id & 0xFFFF == 1204)
+    });
+    assert!((registry.npcs[&boss].xyz[0] - 40.0).abs() < 1.0);
+
+    // Destroying the device kills the boss shortly after and credits the player.
+    let device = find(&registry, DEVICE).unwrap();
+    let destroyed = registry.apply_damage(space, device, 1, 6_000).unwrap();
+    assert!(destroyed.killed);
+    assert!(
+        !registry.npcs.contains_key(&device),
+        "event spawns do not respawn"
+    );
+    tick_until(&mut registry, &players, |registry| {
+        !registry.npcs[&boss].alive
+    });
+    let credited =
+        std::iter::from_fn(|| work_inbox.try_recv().ok()).find_map(|event| match event {
+            WorkEvent::NpcKilled {
+                npc_id, template, ..
+            } => Some((npc_id, template.key == BOSS)),
+            _ => None,
+        });
+    assert_eq!(credited, Some((boss, true)));
+}
+
+#[test]
+fn quest_progress_territory_npc_state_and_kill_count_triggers_start_their_groups() {
+    let catalog = Arc::new(catalog_with(
+        r#"{
+        "dungeonEvents": [
+            {"zoneId": 9088, "trigger": {"questProgress": {"quest": 700, "task": 2}}, "tasks": [
+                {"action": {"killCount": {"name": "devices", "start": true,
+                    "npcs": [{"huntingZoneId": 88, "templateId": 6000}]}}},
+                {"action": {"spawn": 8800109}}]},
+            {"zoneId": 9088, "trigger": {"killCount": {"name": "devices", "value": 1}}, "tasks": [
+                {"action": {"flag": {"name": "devices", "value": 1}}}]},
+            {"zoneId": 9088, "trigger": {"enterTerritory": {"territory": 8800300}}, "tasks": [
+                {"action": {"playMovie": 77}}]},
+            {"zoneId": 9088, "trigger": {"npcState": {"npc": {"huntingZoneId": 88,
+                "templateId": 5000}, "state": "combat"}}, "tasks": [
+                {"action": {"flag": {"name": "fight", "value": 1}}},
+                {"action": {"turnAi": {"territory": 8800109, "on": false}}}]}
+        ],
+        "eventTerritories": [
+            {"id": 8800109, "npcs": [{"npc": {"huntingZoneId": 88, "templateId": 6000},
+                "x": 120.0, "y": 0.0, "z": 0.0, "heading": 0}]},
+            {"id": 8800300, "fence": [[400.0, 400.0], [600.0, 400.0], [600.0, 600.0],
+                [400.0, 600.0]], "minZ": -100.0, "maxZ": 100.0}
+        ]
+    }"#,
+    ));
+    let space = WorldSpace::Solo(ZONE, 1);
+    let mut registry = NpcRegistry::default();
+    registry.attach_catalog(catalog.clone());
+    registry.ensure_space(space, &catalog);
+    let (mailbox, mut inbox) = mpsc::channel(256);
+    let (work, _work_inbox) = mpsc::channel(64);
+    let players = Players::default();
+    players
+        .lock()
+        .players
+        .insert(1, player(&registry, mailbox, work));
+    let flag = |registry: &NpcRegistry, name: &str| {
+        registry
+            .events
+            .flags
+            .get(&(space, name.to_owned()))
+            .copied()
+    };
+
+    // Reaching quest 700 task 2 spawns the device and starts counting its deaths.
+    registry.quest_progress(space, 1, &[(700, 1)]);
+    tick_until(&mut registry, &players, |registry| {
+        registry.events.is_idle()
+    });
+    assert!(find(&registry, DEVICE).is_none(), "task 1 starts nothing");
+    registry.quest_progress(space, 1, &[(700, 2)]);
+    tick_until(&mut registry, &players, |registry| {
+        find(registry, DEVICE).is_some()
+    });
+    let device = find(&registry, DEVICE).unwrap();
+    registry.apply_damage(space, device, 1, 1_000_000).unwrap();
+    tick_until(&mut registry, &players, |registry| {
+        flag(registry, "devices") == Some(1)
+    });
+
+    // Entering the fenced territory plays the movie; standing inside does not repeat it.
+    registry.player_moved(space, 1, [500.0, 500.0, 0.0], true);
+    tick_until(&mut registry, &players, |registry| {
+        registry.events.is_idle()
+    });
+    let movie = S_PLAY_MOVIE { Movie: 77 }.encode().unwrap();
+    let frames: Vec<Vec<u8>> = std::iter::from_fn(|| inbox.try_recv().ok()).collect();
+    assert_eq!(frames.iter().filter(|frame| **frame == movie).count(), 1);
+    registry.player_moved(space, 1, [510.0, 500.0, 0.0], true);
+    registry.player_moved(space, 1, [500.0, 500.0, 500.0], true);
+    tick_until(&mut registry, &players, |registry| {
+        registry.events.is_idle()
+    });
+    assert!(
+        !std::iter::from_fn(|| inbox.try_recv().ok()).any(|frame| frame == movie),
+        "moving inside or above the fence starts nothing"
+    );
+
+    // The boss entering combat starts its npcState group.
+    let boss = find(&registry, BOSS).unwrap();
+    registry.apply_damage(space, boss, 1, 10).unwrap();
+    tick_until(&mut registry, &players, |registry| {
+        flag(registry, "fight") == Some(1)
+    });
+}
+
+#[test]
+fn a_territory_spawn_tops_up_instead_of_doubling_placed_npcs() {
+    // The boss is also a static placement at the origin; only the device is missing (#43).
+    let catalog = Arc::new(catalog_with(
+        r#"{"eventTerritories": [{"id": 8800200, "npcs": [
+            {"npc": {"huntingZoneId": 88, "templateId": 5000}, "x": 10.0, "y": 0.0, "z": 0.0,
+                "heading": 0},
+            {"npc": {"huntingZoneId": 88, "templateId": 6000}, "x": 300.0, "y": 0.0, "z": 0.0,
+                "heading": 0}]}]}"#,
+    ));
+    let space = WorldSpace::Solo(ZONE, 1);
+    let mut registry = NpcRegistry::default();
+    registry.attach_catalog(catalog.clone());
+    registry.ensure_space(space, &catalog);
+    let placed = find(&registry, BOSS).unwrap();
+    let players = Players::default();
+    let alive = |registry: &NpcRegistry, key: QuestNpc| {
+        registry
+            .npcs
+            .values()
+            .filter(|npc| npc.alive && npc.template.key == key)
+            .count()
+    };
+    for _ in 0..2 {
+        registry.spawn_territory(&players.lock(), &catalog, space, 8800200);
+        assert_eq!((alive(&registry, BOSS), alive(&registry, DEVICE)), (1, 1));
+    }
+    // The placed boss now belongs to the territory, so its despawn step removes it.
+    assert_eq!(registry.npcs[&placed].event_territory, Some(8800200));
+}
+
+#[test]
+fn event_only_territory_suppresses_static_spawn_until_event_fires() {
+    let catalog = Arc::new(catalog_with(
+        r#"{
+            "dungeonEvents": [{
+                "zoneId": 9088,
+                "trigger": {"questProgress": {"quest": 59903, "task": 1}},
+                "tasks": [{"action": {"spawn": 8800300}}]
+            }],
+            "eventTerritories": [{
+                "id": 8800300,
+                "eventOnly": true,
+                "npcs": [{"npc": {"huntingZoneId": 88, "templateId": 5000}, "x": 10.0, "y": 0.0, "z": 0.0, "heading": 0}]
+            }]
+        }"#,
+    ));
+    let space = WorldSpace::Solo(ZONE, 1);
+    let mut registry = NpcRegistry::default();
+    registry.attach_catalog(catalog.clone());
+    registry.ensure_space(space, &catalog);
+    // Static spawn at (0,0,0) is within 100 units of the event-only territory NPC, so it waits.
+    assert!(find(&registry, BOSS).is_none());
+    let players = Players::default();
+    registry.quest_progress(space, 1, &[(59903, 1)]);
+    tick_until(&mut registry, &players, |registry| {
+        find(registry, BOSS).is_some()
+    });
+}

@@ -82,18 +82,22 @@ struct VillagerService {
 
 fn villagers(doc: &Document, npcs: &WorldNpcs) -> io::Result<Vec<VillagerService>> {
     let mut titles = HashMap::new();
-    for sheet in sheets(doc, "StrSheet_Npc")? {
-        for zone in doc.children(sheet)? {
-            let zone_id = fields(doc, Some(zone))?.integer("id", 0);
-            if zone_id <= 0 {
-                continue;
-            }
-            for entry in doc.children(zone)? {
-                let attrs = fields(doc, Some(entry))?;
-                let id = attrs.integer("templateId", 0);
-                let title = attrs.text("title").trim();
-                if id > 0 && !title.is_empty() {
-                    titles.insert((zone_id, id), title.to_owned());
+    for sheet_name in ["StrSheet_Creature", "StrSheet_Npc"] {
+        for sheet in sheets(doc, sheet_name)? {
+            for zone in doc.children(sheet)? {
+                let zone_id = fields(doc, Some(zone))?.integer("id", 0);
+                if zone_id <= 0 {
+                    continue;
+                }
+                for entry in doc.children(zone)? {
+                    let attrs = fields(doc, Some(entry))?;
+                    let id = attrs.integer("templateId", 0);
+                    let title = attrs.text("title").trim();
+                    if id > 0 && !title.is_empty() {
+                        titles
+                            .entry((zone_id, id))
+                            .or_insert_with(|| title.to_owned());
+                    }
                 }
             }
         }
@@ -137,7 +141,7 @@ fn classify_villager(title: &str, name: &str) -> u16 {
     const GUILD_MANAGER: u16 = 1 << 7;
     const CRYSTAL_MERCHANT: u16 = 1 << 8;
     const SPECIALTY_STORE: u16 = 1 << 9;
-    let title = title.to_ascii_lowercase();
+    let title = title.trim().to_ascii_lowercase();
     let rules: &[(&[&str], &str, u16)] = &[
         (&["crystal"], "", CRYSTAL_MERCHANT | MERCHANT),
         (&["specialty"], "", SPECIALTY_STORE | MERCHANT),
@@ -147,14 +151,26 @@ fn classify_villager(title: &str, name: &str) -> u16 {
         (&["broker"], "거래중개", BROKER),
         (&["flight", "pegasus"], "페가수스", FLIGHT_MASTER),
         (&["teleportal", "teleport"], "차원의 마법석", TELEPORTAL),
-        (&["tactics instructor", "skill"], "교관", SKILL_TRAINER),
+        (
+            &["tactics instructor", "magic instructor", "skill"],
+            "교관",
+            SKILL_TRAINER,
+        ),
         (&["guild"], "길드", GUILD_MANAGER),
     ];
     let mut services = 0;
-    for &(tokens, local_name, bits) in rules {
-        if tokens.iter().any(|token| title.contains(token))
-            || !local_name.is_empty() && name.contains(local_name)
-        {
+    if !title.is_empty() {
+        for &(tokens, _, bits) in rules {
+            if tokens.iter().any(|token| title.contains(token)) {
+                services |= bits;
+            }
+        }
+        if services != 0 {
+            return services;
+        }
+    }
+    for &(_, local_name, bits) in rules {
+        if !local_name.is_empty() && name.contains(local_name) {
             services |= bits;
         }
     }

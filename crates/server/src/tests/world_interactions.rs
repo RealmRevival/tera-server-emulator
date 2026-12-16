@@ -40,10 +40,7 @@ async fn merchant_contact_binds_the_dialog_and_basket_to_the_selected_actor() {
         ..Default::default()
     };
     move_to(&mut client, 17300.0).await;
-    assert_eq!(
-        client.receive::<S_DIALOG_CLOSE>().await.Target,
-        online::game_id(1)
-    );
+    assert_eq!(client.receive::<S_DIALOG_CLOSE>().await.Id, dialog.Id);
     client.send(contact.clone()).await;
     client.send(choice.clone()).await;
     ping(&mut client).await;
@@ -63,11 +60,12 @@ async fn merchant_contact_binds_the_dialog_and_basket_to_the_selected_actor() {
     client.expect(opcode::S_REPLY_REQUEST_CONTRACT).await;
     let contract = client.receive::<S_REQUEST_CONTRACT>().await;
     assert_eq!(contract.RecipientName, "Garden Shop");
+    let sell_list = client.receive::<S_STORE_SELL_LIST>().await;
+    assert_eq!(sell_list.ContractId, contract.Id);
+    assert_eq!(sell_list.Tabs[0].Items[0].ItemId, 500);
+    assert_eq!(sell_list.Tabs[0].Items[0].Price, 250);
     client.expect(opcode::S_STORE_BASKET).await;
-    assert_eq!(
-        client.receive::<S_DIALOG_CLOSE>().await.Target,
-        online::game_id(1)
-    );
+    assert_eq!(client.receive::<S_DIALOG_CLOSE>().await.Id, fresh.Id);
     client
         .send(C_STORE_BUY_ADD_BASKET {
             GameId: online::game_id(1),
@@ -123,6 +121,8 @@ async fn merchant_contact_binds_the_dialog_and_basket_to_the_selected_actor() {
         .await;
     let current = client.receive_next::<S_REQUEST_CONTRACT>().await;
     assert_ne!(current.Id, contract.Id);
+    let sell_list = client.receive::<S_STORE_SELL_LIST>().await;
+    assert_eq!(sell_list.ContractId, current.Id);
     assert!(client.receive::<S_STORE_BASKET>().await.BuyItems.is_empty());
     client.expect(opcode::S_DIALOG_CLOSE).await;
     client
@@ -211,6 +211,10 @@ async fn configured_gathering_checks_attempt_ownership_and_restores_cooldown_on_
     let despawn = alice.receive::<S_DESPAWN_COLLECTION>().await;
     assert_eq!(despawn.GameId, owned.GameId);
     assert!(despawn.Collected);
+    assert_eq!(
+        alice.receive::<S_PLAYER_CHANGE_EXP>().await.GainedTotalExp,
+        196
+    );
     let popup = alice.receive::<S_SYSTEM_MESSAGE_LOOT_ITEM>().await;
     assert_eq!((popup.Item, popup.Amount), (500, 2));
     alice.expect(opcode::S_INVEN_USERDATA).await;

@@ -72,7 +72,7 @@ packet S_DESPAWN_NPC {
     float Y;
     float Z;
     uint32 Type = 1;
-    uint32 Unk = 0;
+    uint32 DespawnScript = 0;
 }
 
 # Historical serializer: NPC id and the AI event (4 entering caution, the `!` over its head;

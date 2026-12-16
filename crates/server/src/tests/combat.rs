@@ -39,6 +39,12 @@ async fn combat_skills_kill_quests_loot_respawn_and_cooldowns_work_end_to_end() 
     )
     .unwrap();
 
+    std::fs::write(
+        temp.path().join("abnormalities.json"),
+        r#"[{"Id": 10153150, "DurationMs": 3000, "IsBuff": true}]"#,
+    )
+    .unwrap();
+
     // Character 1 is race=0, gender=0, class=0 => template_id = 10101.
     std::fs::write(
         temp.path().join("player_skills.json"),
@@ -83,6 +89,16 @@ async fn combat_skills_kill_quests_loot_respawn_and_cooldowns_work_end_to_end() 
                 "TemplateId": 10101,
                 "SkillId": 10400,
                 "ShowCooldownMs": 3000,
+                "ConnectNextSkillId": 10430,
+                "Connections": [{"SkillId": 10430, "RequiredAbnormality": 10153150}],
+                "SelfAbnormalities": [{"DelayMs": 0, "AbnormalityId": 10153150}],
+                "IsNonDamaging": true,
+                "StageDurationsMs": [150]
+            },
+            {
+                "TemplateId": 10101,
+                "SkillId": 10430,
+                "CooldownMs": 3000,
                 "IsNonDamaging": true,
                 "StageDurationsMs": [150]
             }
@@ -122,6 +138,9 @@ async fn combat_skills_kill_quests_loot_respawn_and_cooldowns_work_end_to_end() 
 
     // Target HP query returns current and max HP.
     client.send(C_SET_TARGET_INFO { Target: mob.GameId }).await;
+    let target_info = client.receive::<S_TARGET_INFO>().await;
+    assert_eq!((target_info.GameId, target_info.Level), (mob.GameId, 2));
+    assert!((target_info.HpRatio - 1.0).abs() < 1e-4);
     let hp_info = client.receive::<S_SHOW_HP>().await;
     assert_eq!(
         (hp_info.GameId, hp_info.CurHp, hp_info.MaxHp),
@@ -227,6 +246,8 @@ async fn combat_skills_kill_quests_loot_respawn_and_cooldowns_work_end_to_end() 
     assert_eq!(drop_gone.GameId, drop_pkt.GameId);
     let popup = client.receive::<S_SYSTEM_MESSAGE_LOOT_ITEM>().await;
     assert_eq!((popup.Item, popup.Amount, popup.Show), (777, 3, true));
+    // The trailing flag is `awakened`; setting it prefixed every looted item name (#41).
+    assert!(!popup.Awakened && !popup.Masterpiece && popup.EnchantCount == 0);
     assert!(popup.SysMessage.contains("@item:777"));
     client.expect(opcode::S_INVEN_USERDATA).await;
     let bag = client.receive::<S_ITEMLIST>().await;
@@ -299,19 +320,44 @@ async fn combat_skills_kill_quests_loot_respawn_and_cooldowns_work_end_to_end() 
         (changed.SkillId, changed.ActionId)
     );
 
-    // A skill with only a displayed cooldown (`showCoolTime`) still starts and enforces it.
+    // An evade-redirect opener (Quick Dash 400100 -> 400130 via abnormality 10153150) leaves
+    // the first use off cooldown and applies the marker buff; pressing the same hotbar skill
+    // again redirects to the follow-up, starts the cooldown on both skills, consumes the buff,
+    // and blocks further casts until the cooldown expires.
     let dash = C_START_SKILL {
         SkillId: (1u64 << 28) | 10400,
         ..change
     };
+    let dash_follow_up = C_START_SKILL {
+        SkillId: (1u64 << 28) | 10430,
+        ..dash.clone()
+    };
     client.send(dash.clone()).await;
-    let dash_cd = client.receive::<S_START_COOLTIME_SKILL>().await;
+    let first_dash = client.receive::<S_ACTION_STAGE>().await;
+    assert_eq!(first_dash.SkillId, dash.SkillId);
+    let marker = client.receive::<S_ABNORMALITY_BEGIN>().await;
+    assert_eq!(marker.Id, 10153150);
+    client.expect(opcode::S_ACTION_END).await;
+
+    client.send(dash.clone()).await;
+    let follow_up_cd = client.receive::<S_START_COOLTIME_SKILL>().await;
     assert_eq!(
-        (dash_cd.SkillId, dash_cd.Milliseconds),
+        (follow_up_cd.SkillId, follow_up_cd.Milliseconds),
+        (dash_follow_up.SkillId, 3000)
+    );
+    let opener_cd = client.receive::<S_START_COOLTIME_SKILL>().await;
+    assert_eq!(
+        (opener_cd.SkillId, opener_cd.Milliseconds),
         (dash.SkillId, 3000)
     );
-    client.expect(opcode::S_ACTION_STAGE).await;
+    let second_dash = client.receive::<S_ACTION_STAGE>().await;
+    assert_eq!(second_dash.SkillId, dash_follow_up.SkillId);
+    let marker_end = client.receive::<S_ABNORMALITY_END>().await;
+    assert_eq!(marker_end.Id, 10153150);
     client.expect(opcode::S_ACTION_END).await;
+
+    client.send(dash_follow_up).await;
+    client.expect(opcode::S_CANNOT_START_SKILL).await;
     client.send(dash).await;
     client.expect(opcode::S_CANNOT_START_SKILL).await;
 

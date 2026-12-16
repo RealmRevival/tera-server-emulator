@@ -281,6 +281,8 @@ pub struct NpcTemplate {
     pub shape_id: u32,
     pub level: i32,
     pub max_hp: i64,
+    /// Authored `NpcData/Template@scale` (scales hit cylinders and skill root motion).
+    pub scale: f32,
     pub is_villager: bool,
     pub is_boss: bool,
     pub exp: i64,
@@ -308,6 +310,10 @@ pub struct NpcTemplate {
     pub hit_cylinders: Vec<HitCylinder>,
     /// GF `Anger@gaugeSize`: accumulated anger that starts anger mode (0 never enrages).
     pub anger_gauge: i64,
+    /// Authored `NpcData/Template@spawnScriptId`: action script played on scripted/phase spawn.
+    pub spawn_script_id: u32,
+    /// Authored `NpcData/Template@despawnScriptId`: action script played on scripted/phase despawn.
+    pub despawn_script_id: u32,
 }
 
 #[derive(Clone, Copy, Deserialize, Serialize)]
@@ -370,6 +376,9 @@ pub struct NpcAttackSkill {
     /// and scripted phases play.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub motion_only: bool,
+    /// Debuff/abnormality IDs authored under `Area/Effect/AbnormalityOnCommon` on enemy areas.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub target_abnormalities: Vec<u32>,
 }
 
 impl NpcAttackSkill {

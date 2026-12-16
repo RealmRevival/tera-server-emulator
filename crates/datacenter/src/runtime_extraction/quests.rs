@@ -1,4 +1,25 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+//! Quest extraction from GF `115.02` DataCenter (`Quest`, `StrSheet_Quest`, `QuestCompensationData`)
+//! into `quests.json` and `unsupported_quests.json`.
+
+mod hunts;
+mod items;
+mod objectives;
+mod rewards;
+
+use objectives::{read_objectives, task_objectives};
+
+use hunts::{gather_delivery, hunt_collect, hunt_delivery, repeat_hunt, repeat_limit};
+
+use items::{
+    QuestItemRecipe, apply_item_effects, delivery_task, direct_document_body, is_zero, item_amount,
+    tool_recipes,
+};
+
+use rewards::read_reward;
+
+#[cfg(test)]
+mod tests;
 
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap, HashSet},
@@ -145,6 +166,10 @@ struct Objective {
     credit_percents: Vec<u8>,
     #[serde(skip_serializing_if = "is_zero")]
     skill_id: u32,
+    #[serde(skip_serializing_if = "is_zero")]
+    abnormality_id: u32,
+    #[serde(skip_serializing_if = "is_zero")]
+    social_id: u32,
 }
 
 #[derive(Serialize)]
@@ -422,7 +447,9 @@ impl<'a> Reader<'a> {
         let start = header.child("발생조건")?;
         let mut explicit_start = false;
         for child in start.children()? {
-            if child.name()? != "NPC대화"
+            // `NPC대화` starts from an NPC dialog and `즉시수주` auto-accepts as soon as the
+            // prerequisite quest finishes (e.g. Stepstone `59910` after `59912`).
+            if !matches!(child.name()?.as_str(), "NPC대화" | "즉시수주")
                 && (child.children()?.next().is_some() || !child.value("__value__")?.is_empty())
             {
                 explicit_start = true;
@@ -558,7 +585,7 @@ impl<'a> Reader<'a> {
         {
             (Kind::Unsupported, Vec::new())
         } else {
-            task_objectives(body, &name, area.as_ref())?
+            task_objectives(body, &name, area.as_ref(), (quest_id, id))?
         };
         let kind = if objectives.is_empty() {
             Kind::Unsupported
@@ -615,7 +642,14 @@ impl<'a> Reader<'a> {
             },
             item_use_duration_ms: 0,
             item_use_social: 0,
-            complete_abnormality_id: body.number_at("완료시이상상태적용")?.max(0) as u32,
+            complete_abnormality_id: {
+                let from_gf = body.number_at("완료시이상상태적용")?.max(0) as u32;
+                if from_gf != 0 {
+                    from_gf
+                } else {
+                    tera_assets::quest_task_complete_abnormality(quest_id, id).unwrap_or(0)
+                }
+            },
             repeat_limit: if kind == Kind::RepeatHunt {
                 repeat_limit(body)?.unwrap_or(0)
             } else {
@@ -661,534 +695,6 @@ pub(super) fn progress_conditions(body: Node<'_>, kill: bool) -> io::Result<bool
     Ok(false)
 }
 
-fn read_objectives<'a>(
-    container: Node<'a>,
-    read: impl Fn(Node<'a>) -> io::Result<Option<Objective>>,
-) -> io::Result<Vec<Objective>> {
-    let mut objectives = Vec::new();
-    for row in container.children()? {
-        let Some(objective) = read(row)? else {
-            return Ok(Vec::new());
-        };
-        objectives.push(objective);
-    }
-    Ok(objectives)
-}
-
-fn task_objectives(
-    body: Node<'_>,
-    name: &str,
-    area: Option<&Area>,
-) -> io::Result<(Kind, Vec<Objective>)> {
-    let result = match name {
-        "사냥Task" => (
-            Kind::Kill,
-            read_objectives(body.child("몬스터지정")?, |node| {
-                let count = node.number_at("사냥마리수")?;
-                Ok(node
-                    .npc("몬스터Id")?
-                    .filter(|_| count > 0)
-                    .map(|npc| Objective {
-                        targets: vec![npc],
-                        required_count: count,
-                        ..Objective::default()
-                    }))
-            })?,
-        ),
-        "그룹사냥Task" => (
-            Kind::Kill,
-            read_objectives(body.child("몬스터그룹")?, |node| {
-                let count = node.number_at("사냥마리수")?;
-                let mut seen = HashSet::new();
-                let mut targets = Vec::new();
-                for entry in node.child("몬스터지정")?.children()? {
-                    let Some(target) = entry.npc("몬스터Id")? else {
-                        return Ok(None);
-                    };
-                    if seen.insert(target) {
-                        targets.push(target);
-                    }
-                }
-                Ok((count > 0 && !targets.is_empty()).then_some(Objective {
-                    targets,
-                    required_count: count,
-                    ..Objective::default()
-                }))
-            })?,
-        ),
-        "방문Task" => {
-            let mut groups = body.child("방문그룹")?.children()?;
-            let target = match (groups.next(), groups.next()) {
-                (Some(group), None) if group.children()?.count() == 1 => group.npc("NPCId")?,
-                _ => None,
-            };
-            (
-                Kind::VisitNpc,
-                target
-                    .into_iter()
-                    .map(|npc| Objective {
-                        targets: vec![npc],
-                        required_count: 1,
-                        ..Objective::default()
-                    })
-                    .collect(),
-            )
-        }
-        "오브젝트동작Task" => (
-            Kind::WorkObject,
-            read_objectives(body.child("오브젝트지정")?, |node| {
-                let work_object_id = node.number_at("오브젝트Id")?;
-                let required_count = node.number_at("동작횟수")?;
-                Ok(
-                    (work_object_id > 0 && required_count > 0).then_some(Objective {
-                        work_object_id,
-                        required_count,
-                        ..Objective::default()
-                    }),
-                )
-            })?,
-        ),
-        "채집완료Task" => (Kind::Gather, gather(body)?.into_iter().collect()),
-        "아이템사용Task" => (
-            Kind::Unsupported,
-            item_use_objective(body)?.into_iter().collect(),
-        ),
-        "아이템전달Task" => delivery_task(body)?,
-        "PC이동Task" => (
-            Kind::ReachArea,
-            area.into_iter()
-                .map(|area| Objective {
-                    territory_id: area.territory_id,
-                    required_count: 1,
-                    ..Objective::default()
-                })
-                .collect(),
-        ),
-        "사냥전달Task" => (Kind::HuntDeliver, hunt_delivery(body)?),
-        "반복Task" => (Kind::RepeatHunt, repeat_hunt(body)?.into_iter().collect()),
-        "채집Task" => (Kind::GatherDeliver, gather_delivery(body)?),
-        "조건Task" => condition(body)?,
-        "분기Task" => (
-            Kind::Branch,
-            body.npc("대상NPC지정")?
-                .into_iter()
-                .map(|npc| Objective {
-                    targets: vec![npc],
-                    required_count: 1,
-                    ..Objective::default()
-                })
-                .collect(),
-        ),
-        "찔러준아이템전달Task" => {
-            let objectives = body
-                .npc("대상NPC지정")?
-                .into_iter()
-                .map(|npc| Objective {
-                    targets: vec![npc],
-                    required_count: 1,
-                    ..Objective::default()
-                })
-                .collect();
-            (Kind::DeliverWorkSample, objectives)
-        }
-        _ => (Kind::Unsupported, Vec::new()),
-    };
-    Ok(result)
-}
-
-/// Each `아이템작성` row collects `전달수량` quest items from its monsters, each kill granting one
-/// with the monster's `수여확률` percent. A final objective delivers them to `대상NPC지정`.
-fn hunt_delivery(body: Node<'_>) -> io::Result<Vec<Objective>> {
-    let Some(delivery) = body.npc("대상NPC지정")? else {
-        return Ok(Vec::new());
-    };
-    let mut objectives = Vec::new();
-    for item in body.child("아이템작성")?.children()? {
-        let count = item.number_at("전달수량")?;
-        let mut targets = Vec::new();
-        let mut credit_percents = Vec::new();
-        for monster in item.child("몬스터지정")?.children()? {
-            let Some(npc) = monster.npc("몬스터Id")? else {
-                return Ok(Vec::new());
-            };
-            let percent = match monster.text("수여확률")?.trim() {
-                "" => 100,
-                text => match text.parse::<u8>() {
-                    Ok(percent @ 1..=100) => percent,
-                    _ => return Ok(Vec::new()),
-                },
-            };
-            if !targets.contains(&npc) {
-                targets.push(npc);
-                credit_percents.push(percent);
-            }
-        }
-        if count <= 0 || targets.is_empty() {
-            return Ok(Vec::new());
-        }
-        if credit_percents.iter().all(|&percent| percent == 100) {
-            credit_percents.clear();
-        }
-        objectives.push(Objective {
-            targets,
-            required_count: count,
-            credit_percents,
-            ..Objective::default()
-        });
-    }
-    if objectives.is_empty() {
-        return Ok(Vec::new());
-    }
-    objectives.push(Objective {
-        targets: vec![delivery],
-        required_count: 1,
-        ..Objective::default()
-    });
-    Ok(objectives)
-}
-
-/// A `반복Task` hunting for its items (`반복목표` 사냥): kills of the `몬스터지정` monsters grant
-/// one item each with `수여확률` percent, and `아이템작성/전달수량` items complete one round.
-fn repeat_hunt(body: Node<'_>) -> io::Result<Option<Objective>> {
-    if body.text("반복목표")?.trim() != "사냥" || repeat_limit(body)?.is_none() {
-        return Ok(None);
-    }
-    let count = body.child("아이템작성")?.number_at("전달수량")?;
-    let mut targets = Vec::new();
-    let mut credit_percents = Vec::new();
-    for monster in body.child("몬스터지정")?.children()? {
-        let Some(npc) = monster.npc("몬스터Id")? else {
-            return Ok(None);
-        };
-        let percent = match monster.text("수여확률")?.trim() {
-            "" => 100,
-            text => match text.parse::<u8>() {
-                Ok(percent @ 1..=100) => percent,
-                _ => return Ok(None),
-            },
-        };
-        if !targets.contains(&npc) {
-            targets.push(npc);
-            credit_percents.push(percent);
-        }
-    }
-    if count <= 0 || targets.is_empty() {
-        return Ok(None);
-    }
-    if credit_percents.iter().all(|&percent| percent == 100) {
-        credit_percents.clear();
-    }
-    Ok(Some(Objective {
-        targets,
-        required_count: count,
-        credit_percents,
-        ..Objective::default()
-    }))
-}
-
-/// `반복방식` 무한 repeats without limit (0); 유한 allows `반복횟수` turn-ins.
-fn repeat_limit(body: Node<'_>) -> io::Result<Option<u32>> {
-    Ok(match body.text("반복방식")?.trim() {
-        "무한" => Some(0),
-        "유한" => u32::try_from(body.number_at("반복횟수")?)
-            .ok()
-            .filter(|&limit| limit > 0),
-        _ => None,
-    })
-}
-
-/// `채집Task`: gather `채집물지정/콜렉션Id` until `전달아이템지정/전달수량` items are held, then
-/// deliver them to `대상NPC지정`. Timed gathers are not supported.
-fn gather_delivery(body: Node<'_>) -> io::Result<Vec<Objective>> {
-    let timer = body.child("제한시간설정")?.text("제한시간")?;
-    let mut nodes = body.child("채집물지정")?.children()?;
-    let mut items = body.child("전달아이템지정")?.children()?;
-    let (Some(node), None, Some(item), None, Some(delivery)) = (
-        nodes.next(),
-        nodes.next(),
-        items.next(),
-        items.next(),
-        body.npc("대상NPC지정")?,
-    ) else {
-        return Ok(Vec::new());
-    };
-    let collection_id = node.number_at("콜렉션Id")?;
-    let item_id = item.number_at("아이템Id")?;
-    let count = item.number_at("전달수량")?;
-    if !matches!(timer.trim(), "" | "0,0") || collection_id <= 0 || item_id <= 0 || count <= 0 {
-        return Ok(Vec::new());
-    }
-    Ok(vec![
-        Objective {
-            collection_id,
-            item_id: item_id as u32,
-            required_count: count,
-            ..Objective::default()
-        },
-        Objective {
-            targets: vec![delivery],
-            required_count: 1,
-            ..Objective::default()
-        },
-    ])
-}
-
-/// `조건Task` completed by one `완료조건`: using `아이템갯수` of `아이템사용/아이템Id`, or learning
-/// `스킬습득/스킬Id`. Battlefield wins, enchant and gamble attempts are not supported.
-fn condition(body: Node<'_>) -> io::Result<(Kind, Vec<Objective>)> {
-    let mut conditions = body.child("완료조건")?.children()?;
-    let (Some(condition), None) = (conditions.next(), conditions.next()) else {
-        return Ok((Kind::Unsupported, Vec::new()));
-    };
-    Ok(match condition.name()?.as_str() {
-        "아이템사용" => {
-            let item = condition.number_at("아이템Id")?;
-            let count = condition.number_at("아이템갯수")?.max(1);
-            (
-                Kind::ConditionUseItem,
-                (item > 0)
-                    .then_some(Objective {
-                        item_id: item as u32,
-                        required_count: count,
-                        ..Objective::default()
-                    })
-                    .into_iter()
-                    .collect(),
-            )
-        }
-        "스킬습득" => {
-            let skill = condition.number_at("스킬Id")?;
-            (
-                Kind::ConditionLearnSkill,
-                (skill > 0)
-                    .then_some(Objective {
-                        skill_id: skill as u32,
-                        required_count: 1,
-                        ..Objective::default()
-                    })
-                    .into_iter()
-                    .collect(),
-            )
-        }
-        _ => (Kind::Unsupported, Vec::new()),
-    })
-}
-
-fn gather(body: Node<'_>) -> io::Result<Option<Objective>> {
-    let timer = body.child("제한시간설정")?.text("제한시간")?;
-    let mut nodes = body.child("채집물지정")?.children()?;
-    let mut rewards = body.child("수집아이템지정")?.children()?;
-    let (Some(node), None, Some(reward), None) =
-        (nodes.next(), nodes.next(), rewards.next(), rewards.next())
-    else {
-        return Ok(None);
-    };
-    let collection_id = node.number_at("콜렉션Id")?;
-    let item = reward.number_at("획득아이템Id")?;
-    Ok((matches!(timer.as_str(), "" | "0,0")
-        && collection_id > 0
-        && item > 0
-        && reward.number_at("목표수량")? == 1)
-        .then_some(Objective {
-            collection_id,
-            item_id: item as u32,
-            required_count: 1,
-            ..Objective::default()
-        }))
-}
-
-fn item_use_objective(body: Node<'_>) -> io::Result<Option<Objective>> {
-    let mut rows = body.child("아이템지정")?.children()?;
-    let (Some(row), None) = (rows.next(), rows.next()) else {
-        return Ok(None);
-    };
-    let item = row.number_at("아이템Id")?;
-    Ok((item > 0).then_some(Objective {
-        item_id: item as u32,
-        required_count: 1,
-        ..Objective::default()
-    }))
-}
-
-fn direct_document_body(body: Node<'_>) -> io::Result<bool> {
-    if body.number_at("보상")? != 0 {
-        return Ok(false);
-    }
-    for field in body.children()? {
-        if !matches!(field.name()?.as_str(), "아이템지정" | "저널Text" | "보상") {
-            return Ok(false);
-        }
-    }
-    Ok(true)
-}
-
-fn delivery_task(body: Node<'_>) -> io::Result<(Kind, Vec<Objective>)> {
-    let Some(recipient) = body.npc("대상NPC지정")? else {
-        return Ok((Kind::Unsupported, Vec::new()));
-    };
-    let objectives = read_objectives(body.child("아이템지정")?, |row| {
-        let item_id = row.number_at("아이템Id")?;
-        let required_count = row.number_at("전달수량")?;
-        Ok((item_id > 0 && required_count > 0).then_some(Objective {
-            targets: vec![recipient],
-            item_id: item_id as u32,
-            required_count,
-            ..Objective::default()
-        }))
-    })?;
-    let timer = body.child("제한시간설정")?;
-    let timed = [timer.value("__value__")?, timer.text("제한시간")?]
-        .iter()
-        .any(|value| !matches!(value.trim(), "" | "0,0"));
-    let kind = if timed {
-        Kind::Unsupported
-    } else {
-        Kind::DeliverItem
-    };
-    Ok((kind, objectives))
-}
-
-fn item_amount(node: Node<'_>, id: &str, count: &str) -> io::Result<Option<QuestItemAmount>> {
-    let id = node.number::<i32>(id)?.unwrap_or(0);
-    let amount = node.number::<i32>(count)?.unwrap_or(0);
-    Ok((id > 0 && amount > 0).then_some(QuestItemAmount {
-        item_id: id as u32,
-        amount,
-    }))
-}
-
-fn read_reward(compensation: Node<'_>) -> io::Result<Option<QuestReward>> {
-    for reward in compensation.named_children("CompensationType")? {
-        if reward.value("type")? != "normal" {
-            continue;
-        }
-        let mut items = Vec::new();
-        let selectable = reward.value("itemBag")?.eq_ignore_ascii_case("selectable");
-        for node in reward.named_children("Item")? {
-            let Some(item) = item_amount(node, "templateId", "quantity")? else {
-                continue;
-            };
-            let class = node.value("class")?;
-            let class = class.trim();
-            if class.is_empty()
-                || class.eq_ignore_ascii_case("all")
-                || class.eq_ignore_ascii_case("common")
-            {
-                items.push(QuestRewardItem {
-                    item_id: item.item_id,
-                    amount: item.amount as u32,
-                    character_class: None,
-                });
-                if selectable {
-                    break;
-                }
-            } else if let Some(class) = super::class_index(class) {
-                items.push(QuestRewardItem {
-                    item_id: item.item_id,
-                    amount: item.amount as u32,
-                    character_class: Some(class),
-                });
-            }
-        }
-        return Ok(Some(QuestReward {
-            exp: reward.number::<i64>("exp")?.unwrap_or(0).max(0),
-            money: reward.number::<i64>("gold")?.unwrap_or(0).max(0),
-            items,
-        }));
-    }
-    Ok(None)
-}
-
-#[derive(Clone)]
-struct QuestItemRecipe {
-    result: QuestItemAmount,
-    ingredients: Vec<QuestItemAmount>,
-    duration_ms: u32,
-    social: u32,
-}
-
-fn is_zero(value: &u32) -> bool {
-    *value == 0
-}
-
-/// Recipes started by using an item, keyed by that item: `ItemData@itemMixId` pointing at a
-/// certain (`successRate` 1) `ItemMixData` recipe with a result. As on the historical server,
-/// using such an item crafts; a use-item task only counts the use.
-fn tool_recipes(doc: &Document) -> io::Result<HashMap<u32, QuestItemRecipe>> {
-    let mut recipes = HashMap::new();
-    for sheet in sheets(doc, "ItemMixData")? {
-        for recipe in Node::new(doc, sheet).children()? {
-            let Some(id) = recipe.number::<u32>("itemMixId")?.filter(|&id| id > 0) else {
-                continue;
-            };
-            if recipe.value("successRate")? != "1" {
-                continue;
-            }
-            let Some(result) =
-                item_amount(recipe.child("Result")?, "successItemId", "successCount")?
-            else {
-                continue;
-            };
-            let mut ingredients = Vec::new();
-            for item in recipe.child("Materials")?.children()? {
-                ingredients.extend(item_amount(item, "itemId", "count")?);
-            }
-            recipes.entry(id).or_insert(QuestItemRecipe {
-                result,
-                ingredients,
-                duration_ms: recipe
-                    .number::<u32>("progressTime")?
-                    .unwrap_or_default()
-                    .saturating_mul(1_000),
-                social: recipe.number::<u32>("progressSocial")?.unwrap_or_default(),
-            });
-        }
-    }
-    let mut tools = HashMap::new();
-    rows(doc, "ItemData", |row| {
-        let (item, mix) = (row.number("id"), row.number("itemMixId"));
-        if item > 0
-            && let Some(recipe) = recipes.get(&mix)
-        {
-            tools.entry(item).or_insert_with(|| recipe.clone());
-        }
-    })?;
-    Ok(tools)
-}
-
-/// Item effects GF strips from its quest data. A use-item task of a crafting tool spends the
-/// recipe's ingredients and yields its result. Every task applies the items it inserts and
-/// deletes on completion (`quest/task_items.tsv`, generated from the historical datasheets).
-fn apply_item_effects(quest_id: i32, tasks: &mut [Task], tools: &HashMap<u32, QuestItemRecipe>) {
-    for task in tasks.iter_mut().filter(|task| task.kind == Kind::UseItem) {
-        let [goal] = task.objectives.as_slice() else {
-            continue;
-        };
-        if let Some(recipe) = tools.get(&goal.item_id) {
-            task.consumed_items = recipe.ingredients.clone();
-            task.granted_items = vec![recipe.result];
-            task.item_use_duration_ms = recipe.duration_ms;
-            task.item_use_social = recipe.social;
-        }
-    }
-    let merge = |into: &mut Vec<QuestItemAmount>, items: &[(u32, i32)]| {
-        for &(item_id, amount) in items {
-            if !into.iter().any(|entry| entry.item_id == item_id) {
-                into.push(QuestItemAmount { item_id, amount });
-            }
-        }
-    };
-    for rule in tera_assets::quest_task_items(quest_id) {
-        if let Some(task) = tasks
-            .iter_mut()
-            .find(|task| task.id == rule.task && task.kind != Kind::Unsupported)
-        {
-            merge(&mut task.granted_items, &rule.granted);
-            merge(&mut task.consumed_items, &rule.consumed);
-        }
-    }
-}
-
 #[derive(Serialize)]
 pub(crate) struct UnsupportedTask<'a> {
     quest_id: i32,
@@ -1212,49 +718,4 @@ pub(crate) fn task_inventory(quests: &BTreeMap<i32, Quest>) -> (usize, Vec<Unsup
         }
     }
     (tasks, unsupported)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn work_destination_requires_the_declared_zone_and_a_forward_task_link() {
-        let position = QuestPosition {
-            zone_id: 7,
-            x: 10.0,
-            y: 20.0,
-            z: 30.0,
-        };
-        let mut quest = Quest {
-            tasks: vec![
-                Task {
-                    id: 1,
-                    next_id: Some(2),
-                    kind: Kind::WorkObject,
-                    objectives: vec![Objective {
-                        work_object_id: 23,
-                        ..Objective::default()
-                    }],
-                    ..Task::default()
-                },
-                Task {
-                    id: 2,
-                    next_id: Some(3),
-                    ..Task::default()
-                },
-                Task {
-                    id: 3,
-                    position: Some(position),
-                    ..Task::default()
-                },
-            ],
-            ..Quest::default()
-        };
-        assert!(quest.work_destination(23, 1..=1, 7) == Some(position));
-        assert!(quest.work_destination(23, 1..=1, 8).is_none());
-        assert!(quest.work_destination(24, 1..=1, 7).is_none());
-        quest.tasks[1].next_id = Some(1);
-        assert!(quest.work_destination(23, 1..=1, 7).is_none());
-    }
 }

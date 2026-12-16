@@ -1,0 +1,261 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+//! Gameplay packet routes: combat, NPC dialogs, work objects, gathering, items, inventory, and quests.
+
+use super::*;
+
+pub(super) async fn combat(
+    session: &mut Session,
+    ctx: &ServerContext,
+    code: u16,
+    packet: &[u8],
+) -> io::Result<Outcome> {
+    if let Some(active) = entered(&mut session.visit) {
+        let frames = combat::dispatch(
+            ctx.db.clone(),
+            ctx.catalog.clone(),
+            ctx.npcs.clone(),
+            active,
+            code,
+            packet,
+        )
+        .await?;
+        session.out.send_all(frames).await?;
+    }
+    Ok(Handled)
+}
+
+pub(super) async fn npc_dialog(
+    session: &mut Session,
+    ctx: &ServerContext,
+    code: u16,
+    packet: &[u8],
+) -> io::Result<Outcome> {
+    let Some(active) = entered(&mut session.visit) else {
+        return Ok(Handled);
+    };
+    active
+        .dialogs
+        .refresh_world_locations(&ctx.npcs, active.world_space());
+    if code == opcode::C_DIALOG_EVENT {
+        let event = C_DIALOG_EVENT::decode(packet)?;
+        if let Some((npc, world, text_id)) = active
+            .dialogs
+            .dialog_partner(event.DialogId, event.Type == 2)
+        {
+            if world {
+                // NPC registry before players, the order the NPC tick takes them in.
+                let mut npcs = ctx.npcs.lock();
+                let online = ctx.players.lock();
+                npcs.dialog_event(
+                    &online,
+                    npc,
+                    active.character().Id,
+                    (event.Type, text_id, event.Value),
+                    std::time::Instant::now(),
+                );
+            } else {
+                // A quest actor exists only for this player.
+                let mut frames = Vec::new();
+                if event.Type == 2 {
+                    frames.push(S_SOCIAL_CANCEL { Target: npc }.encode()?);
+                }
+                frames.push(
+                    S_DIALOG_EVENT {
+                        Npc: npc,
+                        User: active.game_id(),
+                        Type: event.Type,
+                        TextId: text_id,
+                        Page: event.Value,
+                    }
+                    .encode()?,
+                );
+                session.out.send_all(frames).await?;
+            }
+        }
+        return Ok(Handled);
+    }
+    let frames =
+        dialog::dispatch(ctx.db.clone(), ctx.catalog.clone(), active, code, packet).await?;
+    session.out.send_all(frames).await?;
+    sync_quest_world(session, ctx, true).await?;
+    Ok(Handled)
+}
+
+pub(super) async fn work_object(
+    session: &mut Session,
+    ctx: &ServerContext,
+    code: u16,
+    packet: &[u8],
+) -> io::Result<Outcome> {
+    if let Some(active) = entered(&mut session.visit) {
+        let frames =
+            work_objects::dispatch(ctx.db.clone(), ctx.catalog.clone(), active, code, packet)
+                .await?;
+        session.out.send_all(frames).await?;
+    }
+    Ok(Handled)
+}
+
+pub(super) async fn gathering(
+    session: &mut Session,
+    code: u16,
+    packet: &[u8],
+) -> io::Result<Outcome> {
+    if let Some(active) = entered(&mut session.visit) {
+        let frames = gathering::dispatch(active, code, packet)?;
+        session.out.send_all(frames).await?;
+    }
+    Ok(Handled)
+}
+
+pub(super) async fn consumable(
+    session: &mut Session,
+    ctx: &ServerContext,
+    code: u16,
+    packet: &[u8],
+) -> io::Result<Outcome> {
+    let Some(active) = entered(&mut session.visit) else {
+        return Ok(Pass);
+    };
+    let Some(frames) =
+        consumables::dispatch(ctx.db.clone(), ctx.catalog.clone(), active, code, packet).await?
+    else {
+        return Ok(Pass);
+    };
+    session.out.send_all(frames).await?;
+    sync_quest_world(session, ctx, true).await?;
+    Ok(Handled)
+}
+
+pub(super) async fn enchanting(
+    session: &mut Session,
+    ctx: &ServerContext,
+    code: u16,
+    packet: &[u8],
+) -> io::Result<Outcome> {
+    let Some(active) = entered(&mut session.visit) else {
+        return Ok(Pass);
+    };
+    match enchanting::dispatch(ctx.db.clone(), ctx.catalog.clone(), active, code, packet).await? {
+        Some(frames) => {
+            session.out.send_all(frames).await?;
+            Ok(Handled)
+        }
+        None => Ok(Pass),
+    }
+}
+
+pub(super) async fn ingame_store(
+    session: &mut Session,
+    ctx: &ServerContext,
+    code: u16,
+    packet: &[u8],
+) -> io::Result<Outcome> {
+    let Some(active) = entered(&mut session.visit) else {
+        return Ok(Pass);
+    };
+    match crate::ingame_store::dispatch(ctx.db.clone(), ctx.catalog.clone(), active, code, packet)
+        .await?
+    {
+        Some(frames) => {
+            session.out.send_all(frames).await?;
+            Ok(Handled)
+        }
+        None => Ok(Pass),
+    }
+}
+
+pub(super) async fn merchant(
+    session: &mut Session,
+    ctx: &ServerContext,
+    code: u16,
+    packet: &[u8],
+) -> io::Result<Outcome> {
+    let Some(active) = entered(&mut session.visit) else {
+        return Ok(Pass);
+    };
+    match merchant::dispatch(ctx.db.clone(), ctx.catalog.clone(), active, code, packet).await? {
+        Some(frames) => {
+            session.out.send_all(frames).await?;
+            Ok(Handled)
+        }
+        None => Ok(Pass),
+    }
+}
+
+pub(super) async fn warehouse(
+    session: &mut Session,
+    ctx: &ServerContext,
+    code: u16,
+    packet: &[u8],
+) -> io::Result<Outcome> {
+    let Some(active) = entered(&mut session.visit) else {
+        return Ok(Pass);
+    };
+    let Some(frames) =
+        inventory::warehouse::dispatch(ctx.db.clone(), ctx.catalog.clone(), active, code, packet)
+            .await?
+    else {
+        return Ok(Pass);
+    };
+    session.out.send_all(frames).await?;
+    Ok(Handled)
+}
+
+pub(super) async fn inventory(
+    session: &mut Session,
+    ctx: &ServerContext,
+    code: u16,
+    packet: &mut Vec<u8>,
+) -> io::Result<Outcome> {
+    let Some(active) = entered(&mut session.visit) else {
+        return Ok(Handled);
+    };
+    let mut update = inventory::dispatch(
+        ctx.db.clone(),
+        ctx.catalog.clone(),
+        active,
+        code,
+        std::mem::take(packet),
+    )
+    .await?;
+    if let Some(appearance) = update.appearance {
+        update.frames.push(active.publish_equipment(appearance)?);
+        active.refresh_stat_inputs().await?;
+        update.frames.push(active.build_stat_update().encode()?);
+    }
+    session.out.send_all(update.frames).await?;
+    Ok(Handled)
+}
+
+pub(super) async fn journal(
+    session: &mut Session,
+    ctx: &ServerContext,
+    code: u16,
+    packet: &[u8],
+) -> io::Result<Outcome> {
+    let Some(active) = entered(&mut session.visit) else {
+        return Ok(Handled);
+    };
+    let mut frames =
+        journal::dispatch(ctx.db.clone(), ctx.catalog.clone(), active, code, packet).await?;
+    if code == opcode::C_CANCEL_QUEST {
+        frames.extend(dialog::refresh_markers(ctx.db.clone(), ctx.catalog.clone(), active).await?);
+    }
+    session.out.send_all(frames).await?;
+    Ok(Handled)
+}
+
+pub(super) async fn services(
+    session: &mut Session,
+    ctx: &ServerContext,
+    code: u16,
+    packet: &[u8],
+) -> io::Result<Outcome> {
+    if let Some(active) = entered(&mut session.visit) {
+        let frames =
+            services::dispatch(ctx.db.clone(), ctx.catalog.clone(), active, code, packet).await?;
+        session.out.send_all(frames).await?;
+    }
+    Ok(Handled)
+}

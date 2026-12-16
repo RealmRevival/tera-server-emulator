@@ -171,21 +171,18 @@ async fn inventory_mutations_persist_and_publish_equipment_to_peers() {
             ..Default::default()
         })
         .await;
+    let expected_ilvl = 54.0 * 1.85 / 6.75;
     assert_eq!(alice.receive::<S_EQUIP_ITEM>().await.ItemDbId, 100);
-    assert_eq!(alice.receive::<S_INVEN_USERDATA>().await.ItemLevel, 54.0);
+    assert!((alice.receive::<S_INVEN_USERDATA>().await.ItemLevel - expected_ilvl).abs() < 1e-4);
     alice.expect(opcode::S_ITEMLIST).await;
     let gear = alice.receive::<S_ITEMLIST>().await;
     assert_eq!((gear.Container, gear.Items[0].Slot), (14, 1));
-    assert_eq!(
-        alice.receive::<S_USER_ITEMLEVEL_INFO>().await.ItemLevel,
-        54.0
+    assert!(
+        (alice.receive::<S_USER_ITEMLEVEL_INFO>().await.ItemLevel - expected_ilvl).abs() < 1e-4
     );
     let appearance = alice.receive::<S_USER_EXTERNAL_CHANGE>().await;
     assert_eq!(appearance.Weapon, 299001);
-    assert_eq!(
-        alice.receive::<S_PLAYER_STAT_UPDATE>().await.ItemLevel,
-        54.0
-    );
+    assert!((alice.receive::<S_PLAYER_STAT_UPDATE>().await.ItemLevel - expected_ilvl).abs() < 1e-4);
     assert_eq!(appearance, boris.receive::<S_USER_EXTERNAL_CHANGE>().await);
 
     alice

@@ -86,4 +86,50 @@ impl Storefront {
     pub fn dialogue_text_id(&self) -> u32 {
         self.dialogue_text_id
     }
+
+    pub fn offers(&self) -> impl Iterator<Item = (u32, u32)> + '_ {
+        self.offers
+            .iter()
+            .filter(|offer| offer.buy_price > 0)
+            .map(|offer| (offer.item_id, offer.buy_price))
+    }
+
+    /// Builds a runtime storefront for a world merchant NPC backed by `shop_items.json`.
+    pub fn for_world_merchant(
+        name: String,
+        zone_id: i32,
+        position: [f32; 3],
+        items: &[crate::ShopCatalogItem],
+    ) -> Self {
+        let mut seen = HashSet::new();
+        let mut ordered: Vec<&crate::ShopCatalogItem> = items
+            .iter()
+            .filter(|item| item.template_id != 0 && item.price > 0)
+            .collect();
+        ordered.sort_by_key(|item| {
+            if item.shop_category == "Consumables" {
+                0u8
+            } else {
+                1u8
+            }
+        });
+        let offers = ordered
+            .into_iter()
+            .filter(|item| seen.insert(item.template_id))
+            .map(|item| Offer {
+                item_id: item.template_id,
+                buy_price: item.price,
+                sell_price: (item.price / 4).max(1),
+            })
+            .collect();
+        Self {
+            name,
+            zone_id,
+            position,
+            radius: 350.0,
+            offers,
+            npc: None,
+            dialogue_text_id: 1,
+        }
+    }
 }
