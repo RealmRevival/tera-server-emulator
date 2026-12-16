@@ -18,6 +18,7 @@ pub(super) struct NpcSnapshot {
     pub(super) space: WorldSpace,
     pub(super) xyz: [f32; 3],
     pub(super) hostile: bool,
+    pub(super) ally_fighter: bool,
     /// Walking home after a fight: like the historical return state, out of reach of new
     /// fights until it arrives.
     pub(super) returning: bool,
@@ -83,6 +84,7 @@ impl NpcRegistry {
                         space: npc.space,
                         xyz: npc.xyz,
                         hostile: !npc.template.is_villager && npc.can_be_attacked(),
+                        ally_fighter: npc.is_ally_fighter(),
                         returning: npc.returning,
                     },
                 )
@@ -182,7 +184,10 @@ impl NpcRegistry {
             target.broadcast(online, &frame);
         }
         // A monster an ally strikes fights back unless a player holds its attention.
+        // Non-fighter villagers (teleportals, quest NPCs, merchants) never retaliate or enter
+        // combat, because they have no authored combat skills or animations.
         if attacker_ally != target.template.is_villager
+            && (!target.template.is_villager || target.is_ally_fighter())
             && target.aggro_target.is_none()
             && target.npc_target.is_none()
             && !target.returning

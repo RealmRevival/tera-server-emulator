@@ -317,7 +317,11 @@ pub(super) fn npc_hits(
             id != npc.game_id
                 && other.space == npc.space
                 && !other.returning
-                && other.hostile == npc.template.is_villager
+                && if npc.template.is_villager {
+                    other.hostile
+                } else {
+                    other.ally_fighter
+                }
                 && attack.reaches(impact, other.xyz)
         })
         .map(|(&id, other)| (id, other.xyz, dist_sq_3d(npc_xyz, other.xyz)))
