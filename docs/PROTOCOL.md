@@ -4,7 +4,11 @@
 
 Eddar sent contract 26, S_VIEW_WARE_EX and S_DIALOG_CLOSE. The old 38-byte empty view with storage ID 100 left no bank visible. With personal selector 1 and two int32 fields (highest occupied slot and used slot count) before money, the 46-byte empty view opened Bank and Inventory together on GF 115.02. The contract sequence stayed unchanged.
 
-The [community packet definition](https://github.com/tera-toolbox/tera-data/blob/master/definitions/S_VIEW_WARE_EX.3.def) documents the field order and nested item layout. Populated views have codec and server tests only. Storage continues to use ID 100.
+The [community packet definition](https://github.com/tera-toolbox/tera-data/blob/master/definitions/S_VIEW_WARE_EX.3.def) documents the field order and nested item layout. Storage continues to use ID 100.
+
+Both GF transfer requests are 64 bytes. In `C_GET_WARE_ITEM`, the item template follows the database ID and precedes the quantity. Right-click withdrawal sends -1 for both destination pocket and slot to request automatic placement. Validate the template against the stored stack before moving it.
+
+The desktop client sets both slots to -1 for currency transfers. Deposit uses -1 for source pocket and template with zero database ID and quantity. Withdrawal uses all bits set for database ID and quantity with zero template and destination pocket. Match each combination before changing either balance.
 
 ## Merchant contracts across map loads (2026-12-12)
 

@@ -13,6 +13,7 @@ fn personal(kind: i32) -> bool {
 
 struct Transfer {
     from: Container,
+    pocket: i32,
     slot: i32,
     destination: i32,
     template: u32,
@@ -65,11 +66,27 @@ impl Inventory<'_> {
 
     fn transfer(&mut self, request: Transfer) -> io::Result<Vec<Vec<u8>>> {
         let deposit = request.from == Container::Inventory;
-        if request.money < 0 || request.amount < 0 {
+        if request.money < 0 {
             return Ok(Vec::new());
         }
         let changed = if request.money > 0 {
-            if request.id != 0 || request.amount != 0 || request.template != 0 {
+            // GF uses different unused item fields for Deposit and Withdraw.
+            let currency = match request.from {
+                Container::Inventory => {
+                    request.pocket == -1
+                        && request.template == u32::MAX
+                        && request.id == 0
+                        && request.amount == 0
+                }
+                Container::Vault => {
+                    request.pocket == 0
+                        && request.template == 0
+                        && request.id == u64::MAX
+                        && request.amount == -1
+                }
+                _ => false,
+            };
+            if !currency || request.slot != -1 || request.destination != -1 {
                 return Ok(Vec::new());
             }
             let delta = if deposit {
@@ -81,7 +98,10 @@ impl Inventory<'_> {
                 .transfer_vault_money(self.owner, delta)
                 .map_err(io::Error::other)?
         } else {
-            if request.slot < 0
+            let auto_place = !deposit && request.pocket == -1 && request.destination == -1;
+            if (request.pocket != 0 && !auto_place)
+                || request.amount < 0
+                || request.slot < 0
                 || request.slot as u32 >= request.from.destination_capacity()
                 || request.destination < -1
                 || request.id > i64::MAX as u64
@@ -133,11 +153,12 @@ impl Inventory<'_> {
             }
             opcode::C_PUT_WARE_ITEM => {
                 let r = C_PUT_WARE_ITEM::decode(packet)?;
-                if !self.is_self(r.GameId) || !personal(r.Container) || r.FromPocket != 0 {
+                if !self.is_self(r.GameId) || !personal(r.Container) {
                     return Ok(Vec::new());
                 }
                 self.transfer(Transfer {
                     from: Container::Inventory,
+                    pocket: r.FromPocket,
                     slot: r.FromSlot,
                     destination: r.ToSlot,
                     template: r.ItemId,
@@ -149,14 +170,15 @@ impl Inventory<'_> {
             }
             opcode::C_GET_WARE_ITEM => {
                 let r = C_GET_WARE_ITEM::decode(packet)?;
-                if !self.is_self(r.GameId) || !personal(r.Container) || r.ToPocket != 0 {
+                if !self.is_self(r.GameId) || !personal(r.Container) {
                     return Ok(Vec::new());
                 }
                 self.transfer(Transfer {
                     from: Container::Vault,
+                    pocket: r.ToPocket,
                     slot: r.FromSlot,
                     destination: r.ToSlot,
-                    template: 0,
+                    template: r.ItemId,
                     id: r.DbId,
                     amount: r.Amount,
                     money: r.Money,

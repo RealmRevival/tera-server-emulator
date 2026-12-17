@@ -331,6 +331,7 @@ packet C_GET_WARE_ITEM {
     int64 Money = 0;
     int32 FromSlot = 0;
     uint64 DbId = 0;
+    uint32 ItemId = 0;
     int32 Amount = 0;
     int32 ToPocket = 0;
     int32 ToSlot = -1;

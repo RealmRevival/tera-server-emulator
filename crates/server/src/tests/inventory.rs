@@ -287,6 +287,9 @@ async fn inventory_mutations_persist_and_publish_equipment_to_peers() {
             GameId: actor.GameId,
             FromSlot: 0,
             DbId: 100,
+            ItemId: vault.Items[0].Id as u32,
+            Amount: vault.Items[0].Amount,
+            ToPocket: -1,
             ..Default::default()
         })
         .await;
@@ -575,6 +578,9 @@ async fn warehouse_contract_transfers_sort_and_reject_stale_requests() {
     let mut alice = TestClient::connect(address, "first", 1).await;
     let deposit = |money| C_PUT_WARE_ITEM {
         Money: money,
+        FromPocket: -1,
+        FromSlot: -1,
+        ItemId: u32::MAX,
         ..Default::default()
     };
     alice.send(deposit(100)).await;
@@ -607,6 +613,18 @@ async fn warehouse_contract_transfers_sort_and_reject_stale_requests() {
             ..deposit(100)
         })
         .await;
+    alice
+        .send(C_PUT_WARE_ITEM {
+            ItemId: 800,
+            ..deposit(100)
+        })
+        .await;
+    alice
+        .send(C_PUT_WARE_ITEM {
+            DbId: 1,
+            ..deposit(100)
+        })
+        .await;
     ping(&mut alice).await;
     alice.send(deposit(750)).await;
     let bag = alice.receive::<S_ITEMLIST>().await;
@@ -614,8 +632,18 @@ async fn warehouse_contract_transfers_sort_and_reject_stale_requests() {
     assert_eq!(alice.receive::<S_VIEW_WARE_EX>().await.Money, 750);
     let withdraw = |money| C_GET_WARE_ITEM {
         Money: money,
+        FromSlot: -1,
+        DbId: u64::MAX,
+        Amount: -1,
         ..Default::default()
     };
+    assert_eq!(withdraw(250).encode().unwrap().len(), 64);
+    alice
+        .send(C_GET_WARE_ITEM {
+            ItemId: 800,
+            ..withdraw(100)
+        })
+        .await;
     alice.send(withdraw(751)).await;
     ping(&mut alice).await;
     alice.send(withdraw(250)).await;
@@ -687,11 +715,18 @@ async fn warehouse_contract_transfers_sort_and_reject_stale_requests() {
     let take = |slot| C_GET_WARE_ITEM {
         FromSlot: slot,
         DbId: split,
+        ItemId: 800,
         Amount: 2,
         ToSlot: 0,
         ..Default::default()
     };
     alice.send(take(0)).await;
+    alice
+        .send(C_GET_WARE_ITEM {
+            ItemId: 501,
+            ..take(1)
+        })
+        .await;
     ping(&mut alice).await;
     alice.send(take(1)).await;
     let updated = alice.receive::<S_ITEMLIST>().await;
