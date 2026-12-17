@@ -47,6 +47,13 @@ pub async fn dispatch(
         if !Dialogs::source_in_range(&catalog, source, zone, xyz) {
             return Ok(Vec::new());
         }
+        // GF can target the floating arrow with F instead of the visual actor below it.
+        if let ActorSource::WorldNpc { xyz: marker, .. } = source
+            && let Some(npc) = catalog.combat.npc(contact)
+            && crate::npcs::is_objective_arrow(npc)
+        {
+            return work_objects::prepare_arrow(visit, &catalog, npc, marker);
+        }
         if let Some(work_frames) = work_objects::prepare_visual_npc(visit, contact)? {
             return Ok(work_frames);
         }

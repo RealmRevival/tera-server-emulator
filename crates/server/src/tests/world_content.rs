@@ -291,6 +291,21 @@ async fn verify_needle_and_thread(native_contract: bool) {
 #[tokio::test]
 async fn repaired_doll_deduplicates_routes_to_work_object_teleport_and_charge_skill_chains_release()
 {
+    verify_doll_departure(false, false).await;
+}
+
+#[tokio::test]
+async fn repaired_doll_clears_the_arrow_and_keeps_the_object_before_travel() {
+    verify_doll_departure(true, false).await;
+}
+
+#[tokio::test]
+async fn contacting_the_arrow_prepares_the_doll_instead_of_opening_a_dialog() {
+    verify_doll_departure(true, true).await;
+}
+
+// Cover both a permanent object with a follow-up task (GF) and a terminal, despawning object.
+async fn verify_doll_departure(permanent: bool, target_arrow: bool) {
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path().join("test.db");
     let db = test_store(&path);
@@ -318,17 +333,21 @@ async fn repaired_doll_deduplicates_routes_to_work_object_teleport_and_charge_sk
     .unwrap();
     std::fs::write(
         temp.path().join("quests.json"),
-        r#"[{
-            "QuestId": 59902,
-            "IsMission": true,
-            "AutoComplete": true,
-            "Tasks": [{"Id": 9, "Kind": 3, "Objectives": [{"WorkObjectId": 81813, "RequiredCount": 1}]}]
-        }]"#,
+        if permanent {
+            r#"[{"QuestId":59902,"IsMission":true,"Tasks":[
+                {"Id":9,"NextId":10,"Kind":3,"Objectives":[{"WorkObjectId":81813,"RequiredCount":1}]},
+                {"Id":10,"Kind":1}
+            ]}]"#
+        } else {
+            r#"[{"QuestId":59902,"IsMission":true,"AutoComplete":true,
+                "Tasks":[{"Id":9,"Kind":3,"Objectives":[{"WorkObjectId":81813,"RequiredCount":1}]}]}]"#
+        },
     )
     .unwrap();
     std::fs::write(
         temp.path().join("work_objects.json"),
-        r#"[{"TemplateId": 81813, "QuestId": 59902, "FirstTask": 9, "LastTask": 9, "PrepareMs": 120, "Locations": [{"ZoneId": 5, "X": 16290.0, "Y": 1253.0, "Z": -4410.0}]}]"#,
+        format!(r#"[{{"TemplateId":81813,"QuestId":59902,"FirstTask":9,"LastTask":9,
+            "DespawnAfterWork":{},"PrepareMs":120,"Locations":[{{"ZoneId":5,"X":16290.0,"Y":1253.0,"Z":-4410.0}}]}}]"#, !permanent),
     )
     .unwrap();
     std::fs::write(
@@ -421,23 +440,42 @@ async fn repaired_doll_deduplicates_routes_to_work_object_teleport_and_charge_sk
     let release_end = client.receive::<S_ACTION_END>().await;
     assert_eq!(release_end.SkillId, (1u64 << 28) | 30110);
 
-    // Contacting the visual doll NPC (599:202) triggers work object 81813 -> departure script -> Shadetree 9827!
+    // Both the doll and its floating arrow should prepare the same object exactly once.
     client
         .send(C_NPC_CONTACT {
-            GameId: doll.GameId,
+            GameId: if target_arrow {
+                arrow.GameId
+            } else {
+                doll.GameId
+            },
         })
         .await;
     client.expect(opcode::S_SET_WORKOBJECT).await;
     let prep = client.receive::<S_PREPARE_WORKOBJECT>().await;
     assert_eq!(prep.WorkObject, work.GameId);
+    if target_arrow {
+        client
+            .send(C_NPC_CONTACT {
+                GameId: arrow.GameId,
+            })
+            .await;
+    }
     client.expect(opcode::S_PREPARE_DONE_WORKOBJECT).await;
-    // The teleporting object completes mission 59902: it leaves the tracker.
-    assert_eq!(client.receive::<S_DELETE_QUEST>().await.Id, 59902);
-    client.expect(opcode::S_COMPLETED_MISSION_INFO).await;
+    if permanent {
+        let journal = client.receive::<S_QUEST_INFO>().await;
+        assert!(journal.Quests.iter().any(|q| q.Id == 59902 && q.Step == 10));
+        let inactive = client.receive::<S_SET_WORKOBJECT>().await;
+        assert_eq!((inactive.GameId, inactive.State), (work.GameId, 0));
+    } else {
+        assert_eq!(client.receive::<S_DELETE_QUEST>().await.Id, 59902);
+        client.expect(opcode::S_COMPLETED_MISSION_INFO).await;
+        assert_eq!(
+            client.receive::<S_DESPAWN_WORKOBJECT>().await.GameId,
+            work.GameId
+        );
+    }
     // The yellow arrow marker (599:197) vanishes before the departure script (#42), while the
     // doll (599:202) and Anya (599:116) stay visible until S_LOAD_TOPO (#21).
-    let despawn = client.receive::<S_DESPAWN_WORKOBJECT>().await;
-    assert_eq!(despawn.GameId, work.GameId);
     let arrow_despawn = client.receive::<S_DESPAWN_NPC>().await;
     assert_eq!(arrow_despawn.GameId, arrow.GameId);
     let depart = client.receive::<S_START_ACTION_SCRIPT>().await;

@@ -32,6 +32,7 @@ pub(crate) use loot::roll_loot_bags;
 mod movement;
 mod perception;
 mod presentation;
+pub(crate) use presentation::is_objective_arrow;
 mod spawn;
 
 pub use aggro::AggroSource;
