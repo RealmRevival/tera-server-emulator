@@ -77,7 +77,7 @@ pub struct CombatState {
     boss_gauges: HashSet<u64>,
     in_combat: bool,
     last_combat_at: Option<tokio::time::Instant>,
-    /// When the player last hit an NPC (the historical `UpdateLastPvEDamageTick`).
+    /// When the player last hit an NPC (the historical PvE damage-dealt time).
     pve_dealt_at: Option<tokio::time::Instant>,
     next_action_id: u32,
     next_hit_id: u32,

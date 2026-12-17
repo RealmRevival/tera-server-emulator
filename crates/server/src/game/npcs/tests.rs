@@ -232,6 +232,7 @@ fn authored_attack_checks_range_time_and_work_cooldown() {
             next: None,
         }],
         flee: None,
+        spawns: Vec::new(),
         triggers: Vec::new(),
     });
     let now = Instant::now();
@@ -287,6 +288,7 @@ fn combat_ai_uses_anger_skill_when_enraged_and_checks_angle_and_class() {
                         skill_id: 3104,
                         max_rate: 1.0,
                         pick: 0,
+                        skill_category: None,
                     },
                     NpcAiCondition::TargetClassIn(vec![0, 1]),
                 ],
@@ -304,6 +306,7 @@ fn combat_ai_uses_anger_skill_when_enraged_and_checks_angle_and_class() {
             },
         ],
         flee: None,
+        spawns: Vec::new(),
         triggers: Vec::new(),
     });
     let now = Instant::now();
@@ -468,6 +471,7 @@ fn queued_impacts_revalidate_action_and_scope_and_only_apply_once() {
             skill_hit_invincibility: None,
             block: Default::default(),
             pve_damaged_at: None,
+            recent_skills: Default::default(),
         },
     );
     let now = Instant::now();

@@ -65,7 +65,9 @@ impl SpawnedNpc {
                 }
                 return true;
             }
-            Chosen::Act(NpcAiAction::Move(_) | NpcAiAction::Event(_)) => return true,
+            Chosen::Act(NpcAiAction::Move(_) | NpcAiAction::Event(_) | NpcAiAction::Spawn(_)) => {
+                return true;
+            }
             Chosen::Act(NpcAiAction::Skill(id)) => (
                 true,
                 self.attack_skills.iter().find(|skill| skill.skill_id == id),

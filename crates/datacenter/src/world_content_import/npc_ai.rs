@@ -25,6 +25,13 @@ pub(super) fn import_npc_ai(
         } else {
             HashMap::new()
         };
+        let spawns_path = directory.join(format!("DynamicSpawn_{zone}.xml"));
+        let dynamic_spawns = if spawns_path.exists() {
+            let text = xml_text(&spawns_path)?;
+            combat_ai::dynamic_spawns(xml(&text, &spawns_path)?.root_element())
+        } else {
+            HashMap::new()
+        };
         let mut peace = HashMap::new();
         let mut peace_balloons = HashMap::new();
         let mut combat = HashMap::new();
@@ -92,13 +99,27 @@ pub(super) fn import_npc_ai(
         }
         // Territory rows may override the template AI and pin the NPC in peace.
         let mut placed = HashMap::<i32, (HashSet<i32>, bool)>::new();
+        // The first party of each template: `memberId` to template, for `DynamicSpawn`.
+        let mut parties = HashMap::<i32, HashMap<i32, u32>>::new();
         let territory = directory.join(format!("TerritoryData_{zone}.xml"));
         if territory.exists() {
             let text = xml_text(&territory)?;
-            for row in xml(&text, &territory)?
-                .descendants()
-                .filter(|row| row.has_tag_name("Npc"))
-            {
+            let doc = xml(&text, &territory)?;
+            for party in doc.descendants().filter(|row| row.has_tag_name("Party")) {
+                let members: HashMap<i32, u32> = children(party, "Npc")
+                    .filter_map(|row| {
+                        let member = integer(row, "memberId");
+                        let template = u32::try_from(integer(row, "npcTemplateId")).ok()?;
+                        (member > 0).then_some((member, template))
+                    })
+                    .collect();
+                for &template in members.values() {
+                    parties
+                        .entry(template as i32)
+                        .or_insert_with(|| members.clone());
+                }
+            }
+            for row in doc.descendants().filter(|row| row.has_tag_name("Npc")) {
                 let entry = placed.entry(integer(row, "npcTemplateId")).or_default();
                 if let Some(ai) = row.attribute("ai").and_then(|id| id.trim().parse().ok()) {
                     entry.0.insert(ai);
@@ -142,8 +163,18 @@ pub(super) fn import_npc_ai(
                 balloons.push(entry);
             }
             if let Some(profile) = ai.and_then(|id| combat.get(&id))
-                && let Some(profile) =
-                    combat_ai::compatible(profile, catalog.combat.npc_attack_skills(template.key))
+                && let Ok(zone_id) = u16::try_from(zone)
+                && let Some(profile) = {
+                    let mut profile = profile.clone();
+                    combat_ai::resolve_spawns(
+                        &mut profile,
+                        zone_id,
+                        &dynamic_spawns,
+                        parties.get(&key.1),
+                        |npc| catalog.combat.npc(npc.key()).is_some(),
+                    );
+                    combat_ai::compatible(&profile, catalog.combat.npc_attack_skills(template.key))
+                }
             {
                 let mut entry = serde_json::to_value(profile)?;
                 entry["npc"] = npc_json(key);

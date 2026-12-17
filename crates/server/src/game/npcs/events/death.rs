@@ -62,7 +62,10 @@ impl NpcRegistry {
     /// Removes a dead NPC that never respawns (work-object and event spawns).
     pub(in crate::game::npcs) fn forget_if_scripted(&mut self, npc_id: u64) {
         if self.npcs.get(&npc_id).is_some_and(|npc| {
-            !npc.alive && (npc.work_origin.is_some() || npc.event_territory.is_some())
+            !npc.alive
+                && (npc.work_origin.is_some()
+                    || npc.event_territory.is_some()
+                    || npc.summoner.is_some())
         }) {
             self.npcs.remove(&npc_id);
         }
@@ -85,7 +88,7 @@ impl SpawnedNpc {
         self.weak_points.clear();
         self.clear_aggro();
         self.end_anger();
-        if self.encounter.is_none() && self.event_territory.is_none() {
+        if self.encounter.is_none() && self.event_territory.is_none() && self.summoner.is_none() {
             let respawn_ms = self.template.behavior.respawn_ms.max(100);
             self.respawn_at = Some(now + Duration::from_millis(respawn_ms));
         }

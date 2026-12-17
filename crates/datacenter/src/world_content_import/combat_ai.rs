@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use roxmltree::Node;
 
 use super::{children, integer, number};
 use crate::{
-    Compare, NpcAiAction, NpcAiAttack, NpcAiCondition, NpcAiMove, NpcAiNext, NpcAiTrigger,
-    NpcAttackSkill, NpcCombatAi, NpcFlee,
+    CategoryUse, Compare, NpcAiAction, NpcAiAttack, NpcAiCondition, NpcAiMove, NpcAiNext,
+    NpcAiSpawn, NpcAiSpawnMember, NpcAiTrigger, NpcAttackSkill, NpcCombatAi, NpcFlee,
 };
 
 /// `activeMove` behavior that runs the flee rule (`MonsterFlee`).
@@ -161,6 +161,7 @@ pub(super) fn read(ai: Node<'_, '_>, moves: &HashMap<i32, NpcAiMove>) -> Option<
         attacks,
         flee,
         triggers,
+        spawns: Vec::new(),
     };
     (!profile.attacks.is_empty() || profile.flee.is_some()).then_some(profile)
 }
@@ -177,6 +178,7 @@ fn parse_behavior(
         (Some("activeMove"), _) => moves.get(&behavior).copied().map(NpcAiAction::Move),
         (Some("dungeonEventGroup"), 1..) => Some(NpcAiAction::Event(behavior as u32)),
         (Some("social"), 1..) => Some(NpcAiAction::Social(behavior as u32)),
+        (Some("dynamicSpawn"), 1..) => Some(NpcAiAction::Spawn(behavior as u32)),
         _ => None,
     }
 }
@@ -355,8 +357,35 @@ fn term_condition(term: &str) -> Option<Option<NpcAiCondition>> {
             pick: pick?,
             health,
             abnormality,
+            skill_category: None,
         })
     };
+    let with_category =
+        |condition: Option<NpcAiCondition>, used: Option<CategoryUse>| match (condition?, used?) {
+            (
+                NpcAiCondition::TargetInArea {
+                    direction,
+                    range,
+                    min_distance,
+                    max_distance,
+                    pick,
+                    health,
+                    abnormality,
+                    ..
+                },
+                used,
+            ) => Some(NpcAiCondition::TargetInArea {
+                direction,
+                range,
+                min_distance,
+                max_distance,
+                pick,
+                health,
+                abnormality,
+                skill_category: Some(used),
+            }),
+            _ => None,
+        };
     match (name, args.len()) {
         // `PcTargetByAggro()` only selects the current target, which the NPC fights anyway.
         ("PcTargetByAggro", 0) if flag == Some(true) => Some(None),
@@ -377,6 +406,32 @@ fn term_condition(term: &str) -> Option<Option<NpcAiCondition>> {
             skill_id: id(2)?,
             max_rate: float(4)?,
             pick: u8::try_from(int(5)?).ok()?,
+            skill_category: None,
+        })),
+        ("PcTargetBySkillCategoryUsing", 5) => selector(with_category(
+            area(Some(crate::PICK_FIRST), None, None),
+            int(4).map(|category| CategoryUse {
+                category,
+                within_seconds: None,
+            }),
+        )),
+        ("PcTargetBySkillCategoryUsed", 6) => selector(with_category(
+            area(Some(crate::PICK_FIRST), None, None),
+            int(4).zip(id(5)).map(|(category, seconds)| CategoryUse {
+                category,
+                within_seconds: Some(seconds),
+            }),
+        )),
+        ("PcTargetBySkillCategoryUsedEx", 7) => selector(Some(NpcAiCondition::TargetInSector {
+            direction: int(0)?,
+            range: int(1)?,
+            skill_id: id(2)?,
+            max_rate: float(4)?,
+            pick: crate::PICK_FIRST,
+            skill_category: Some(CategoryUse {
+                category: int(5)?,
+                within_seconds: Some(id(6)?),
+            }),
         })),
         ("PcTargetByLastTarget", 0) => selector(Some(NpcAiCondition::LastTarget)),
         ("IsInAbnormality", 1) => Some(Some(NpcAiCondition::InAbnormality {
@@ -457,6 +512,10 @@ fn numeric(name: &str, args: &[&str], compare: Compare, value: f64) -> Option<Np
             value: ratio,
         },
         ("GetPatternTime", 0) => NpcAiCondition::PatternTime { compare, value },
+        ("GetDynamicSpawnCount", 0) => NpcAiCondition::DynamicSpawnCount {
+            compare,
+            value: count()?,
+        },
         ("GetDamagedCount", 1) => NpcAiCondition::DamagedCount {
             seconds: u32::try_from(int(0)?).ok()?.min(64),
             compare,
@@ -485,6 +544,43 @@ fn numeric(name: &str, args: &[&str], compare: Compare, value: f64) -> Option<Np
             },
             compare,
             value: count()?,
+            scaled: None,
+        },
+        ("GetRangePcNumEx", 7) => NpcAiCondition::PlayersInArea {
+            min_distance: float(1)?,
+            max_distance: float(2)?,
+            range: int(3)?,
+            offset: float(4)?,
+            direction: int(5)?,
+            target_only: match int(6)? {
+                0 => false,
+                1 => true,
+                _ => return None,
+            },
+            compare,
+            value: count()?,
+            scaled: Some(u32::try_from(int(0)?).ok()?),
+        },
+        ("GetAbnormalPcCountInRange", 3) => NpcAiCondition::AbnormalPlayers {
+            abnormality: u32::try_from(int(0)?).ok()?,
+            min_distance: float(1)?,
+            max_distance: float(2)?,
+            compare,
+            value: count()?,
+        },
+        ("GetPcCountInAttackRange", 1) => NpcAiCondition::PlayersInWorkRange {
+            work: u32::try_from(int(0)?).ok()?,
+            min_rate: 0.0,
+            max_rate: 1.0,
+            compare,
+            value: count()?,
+        },
+        ("GetPcCountInAttackRangeEx", 3) => NpcAiCondition::PlayersInWorkRange {
+            work: u32::try_from(int(0)?).ok()?,
+            min_rate: float(1)?,
+            max_rate: float(2)?,
+            compare,
+            value: count()?,
         },
         _ => return None,
     })
@@ -507,7 +603,100 @@ fn next_down(value: f32) -> f32 {
     -next_up(-value)
 }
 
-// Keeps the works the NPC can play with its GF skills. A removed work is skipped over: links
+/// A `SpawnInfo` row of `DynamicSpawn_<zone>.xml`, before its member is resolved.
+#[derive(Clone, Copy)]
+pub(super) struct RawSpawnMember {
+    member: i32,
+    offset: [f32; 3],
+    delay_ms: u32,
+    at_target: bool,
+    despawn_with_owner: bool,
+    extra_aggro: f32,
+}
+
+/// The zone's `DynamicSpawn` groups. Rows that spawn a territory instead of a party member
+/// are left out.
+pub(super) fn dynamic_spawns(root: Node<'_, '_>) -> HashMap<u32, Vec<RawSpawnMember>> {
+    children(root, "DynamicSpawn")
+        .filter_map(|group| {
+            let id = u32::try_from(integer(group, "id"))
+                .ok()
+                .filter(|id| *id > 0)?;
+            let members: Vec<_> = children(group, "SpawnInfo")
+                .filter_map(|row| {
+                    let member = integer(row, "memberId");
+                    let mut offset = row.attribute("relativePos")?.split(',').map(|part| {
+                        part.trim()
+                            .parse::<f32>()
+                            .ok()
+                            .filter(|value| value.is_finite())
+                    });
+                    let offset = [offset.next()??, offset.next()??, offset.next()??];
+                    (member > 0).then(|| RawSpawnMember {
+                        member,
+                        offset,
+                        delay_ms: integer(row, "delay").max(0) as u32,
+                        at_target: matches!(integer(row, "standardPos"), 1 | 2),
+                        despawn_with_owner: row
+                            .attribute("despawnByOwnerDeath")
+                            .is_some_and(|value| value.eq_ignore_ascii_case("true")),
+                        extra_aggro: number(row.attribute("extraAggro")).unwrap_or(0.0),
+                    })
+                })
+                .collect();
+            (!members.is_empty()).then_some((id, members))
+        })
+        .collect()
+}
+
+/// Resolves the groups the profile's works summon against the NPC's party (`memberId` to
+/// template). A member outside the party or the GF catalog is left out, and so is an empty
+/// group, which makes its works unplayable.
+pub(super) fn resolve_spawns(
+    profile: &mut NpcCombatAi,
+    zone: u16,
+    groups: &HashMap<u32, Vec<RawSpawnMember>>,
+    party: Option<&HashMap<i32, u32>>,
+    known: impl Fn(crate::EventNpc) -> bool,
+) {
+    let used: BTreeSet<u32> = profile
+        .attacks
+        .iter()
+        .flat_map(|attack| [Some(attack.action), attack.anger_action])
+        .filter_map(|action| match action {
+            Some(NpcAiAction::Spawn(id)) => Some(id),
+            _ => None,
+        })
+        .collect();
+    profile.spawns = used
+        .into_iter()
+        .filter_map(|id| {
+            let members: Vec<_> = groups
+                .get(&id)?
+                .iter()
+                .filter_map(|raw| {
+                    let npc = crate::EventNpc {
+                        hunting_zone_id: zone,
+                        template_id: *party?.get(&raw.member)?,
+                    };
+                    known(npc).then_some(NpcAiSpawnMember {
+                        npc,
+                        x: raw.offset[0],
+                        y: raw.offset[1],
+                        z: raw.offset[2],
+                        delay_ms: raw.delay_ms,
+                        at_target: raw.at_target,
+                        despawn_with_owner: raw.despawn_with_owner,
+                        extra_aggro: raw.extra_aggro,
+                    })
+                })
+                .collect();
+            (!members.is_empty()).then_some(NpcAiSpawn { id, members })
+        })
+        .collect();
+}
+
+/// Keeps the works the NPC can play with its GF skills. A removed work is skipped over: links
 /// to it continue with the work it would have led to.
 pub(super) fn compatible(ai: &NpcCombatAi, skills: &[NpcAttackSkill]) -> Option<NpcCombatAi> {
     let action_playable = |action: NpcAiAction| match action {
@@ -516,6 +705,7 @@ pub(super) fn compatible(ai: &NpcCombatAi, skills: &[NpcAttackSkill]) -> Option<
         | NpcAiAction::Move(_)
         | NpcAiAction::Event(_)
         | NpcAiAction::Social(_) => true,
+        NpcAiAction::Spawn(id) => ai.spawn(id).is_some(),
     };
     let playable = |attack: &NpcAiAttack| action_playable(attack.action);
     let removed: HashMap<u32, Option<NpcAiNext>> = ai
@@ -681,8 +871,76 @@ mod tests {
                 {"targetInAbnormality": {"id": 5, "expected": true}},
             ])
         );
+        assert_eq!(
+            json(
+                "PcTargetBySkillCategoryUsing(1,360,0,500,13) OR PcTargetBySkillCategoryUsedEx(1, 360, 1102, 1, 0.5, 31, 2)"
+            ),
+            serde_json::json!([{"any": [
+                [{"targetInArea": {"direction": 1, "range": 360, "minDistance": 0.0,
+                    "maxDistance": 500.0, "pick": crate::PICK_FIRST,
+                    "skillCategory": {"category": 13}}}],
+                [{"targetInSector": {"direction": 1, "range": 360, "skillId": 1102,
+                    "maxRate": 0.5, "pick": crate::PICK_FIRST,
+                    "skillCategory": {"category": 31, "withinSeconds": 2}}}],
+            ]}])
+        );
+        assert_eq!(
+            json(
+                "GetRangePcNumEx(0, 0, 1, 90, 0, 180, 0) > 0 AND GetPcCountInAttackRangeEx(101, 0.5, 1) >= 2"
+            ),
+            serde_json::json!([
+                {"playersInArea": {"minDistance": 0.0, "maxDistance": 1.0, "range": 90,
+                    "offset": 0.0, "direction": 180, "targetOnly": false,
+                    "compare": "greater", "value": 0, "scaled": 0}},
+                {"playersInWorkRange": {"work": 101, "minRate": 0.5, "maxRate": 1.0,
+                    "compare": "greaterOrEqual", "value": 2}},
+            ])
+        );
         // Unbalanced parentheses and unknown queries leave the work out.
         assert!(conditions("(GetHpRatio() < 0.5").is_none());
-        assert!(conditions("GetDynamicSpawnCount() < 1").is_none());
+        assert!(conditions("NpcTargetHisBoss()").is_none());
+    }
+
+    #[test]
+    fn dynamic_spawn_groups_resolve_members_through_the_party() {
+        let text = r#"<DynamicSpawnData huntingZoneId="10">
+            <DynamicSpawn id="1">
+                <SpawnInfo memberId="2" relativePos="0,50,0" delay="600" standardPos="1"
+                    despawnByOwnerDeath="true" extraAggro="30"/>
+                <SpawnInfo memberId="9" relativePos="50,0,0" delay="0"/>
+                <SpawnInfo territoryId="77" relativePos="0,0,0"/>
+            </DynamicSpawn>
+            <DynamicSpawn id="2"><SpawnInfo memberId="9" relativePos="1,1,0"/></DynamicSpawn>
+        </DynamicSpawnData>"#;
+        let doc = roxmltree::Document::parse(text).unwrap();
+        let groups = dynamic_spawns(doc.root_element());
+        assert_eq!(groups[&1].len(), 2, "the territory row is left out");
+        let work = |id, group| NpcAiAttack {
+            id,
+            action: NpcAiAction::Spawn(group),
+            anger_action: None,
+            probability: 1.0,
+            distance_rate: 1.0,
+            cooldown_ms: 0,
+            conditions: Vec::new(),
+            next: None,
+        };
+        let mut profile = NpcCombatAi {
+            attacks: vec![work(355, 1), work(356, 2)],
+            ..Default::default()
+        };
+        // Member 2 is template 20 in the party; member 9 is not in it.
+        let party = HashMap::from([(1, 10), (2, 20)]);
+        resolve_spawns(&mut profile, 10, &groups, Some(&party), |_| true);
+        assert_eq!(
+            serde_json::to_value(&profile.spawns).unwrap(),
+            serde_json::json!([{"id": 1, "members": [{"npc": {"huntingZoneId": 10,
+                "templateId": 20}, "x": 0.0, "y": 50.0, "z": 0.0, "delayMs": 600,
+                "atTarget": true, "despawnWithOwner": true, "extraAggro": 30.0}]}])
+        );
+        assert!(
+            profile.spawn(2).is_none(),
+            "a group without members is dropped"
+        );
     }
 }

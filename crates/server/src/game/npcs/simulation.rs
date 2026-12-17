@@ -351,6 +351,10 @@ impl NpcRegistry {
                 Some((npc.space, group))
             })
             .collect();
+        let summons: Vec<(u64, u32)> = npcs
+            .values_mut()
+            .filter_map(|npc| Some((npc.game_id, npc.combat_ai.pending_spawn.take()?)))
+            .collect();
         self.apply_npc_hits(&online, now);
         for id in finished {
             self.kill_npc(&online, id, now);
@@ -358,6 +362,10 @@ impl NpcRegistry {
         for (space, group) in groups {
             self.queue_group(space, group);
         }
+        for (summoner, group) in summons {
+            self.queue_summons(&online, summoner, group, now);
+        }
+        self.update_summons(&mut online, now);
         for (space, key) in resets {
             self.queue_npc_reset(space, key);
         }

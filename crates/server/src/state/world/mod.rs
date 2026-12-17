@@ -308,6 +308,7 @@ impl Visit {
                 skill_hit_invincibility: None,
                 block: Default::default(),
                 pve_damaged_at: None,
+                recent_skills: Default::default(),
             },
         );
         online.reconcile(character.Id, false)
@@ -315,6 +316,13 @@ impl Visit {
 
     pub fn game_id(&self) -> u64 {
         game_id(self.state.character.Id)
+    }
+
+    /// Publishes a started skill for the NPC AI's skill category selectors.
+    pub(crate) fn record_skill(&self, categories: &[i32], duration: Duration) {
+        if let Some(player) = self.online.lock().players.get_mut(&self.state.character.Id) {
+            player.record_skill(categories.to_vec(), duration);
+        }
     }
 
     /// When an NPC last damaged this player, and with `clear` forgets it.

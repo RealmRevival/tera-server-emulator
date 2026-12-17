@@ -13,6 +13,43 @@ pub struct NpcCombatAi {
     /// attack at once (the Argon Predator starts its argon spike phase below 80% HP).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub triggers: Vec<NpcAiTrigger>,
+    /// The groups its `dynamicSpawn` works summon, with members resolved from the NPC's party.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub spawns: Vec<NpcAiSpawn>,
+}
+
+/// A historical `DynamicSpawn` group: NPCs a work summons around the NPC or its target.
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NpcAiSpawn {
+    pub id: u32,
+    pub members: Vec<NpcAiSpawnMember>,
+}
+
+/// One summoned NPC. `x, y, z` are (forward, side, up) from the anchor: the historical
+/// placement turns the offset by the anchor's heading minus the offset's own angle.
+#[derive(Clone, Copy, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NpcAiSpawnMember {
+    pub npc: crate::EventNpc,
+    pub x: f32,
+    pub y: f32,
+    pub z: f32,
+    #[serde(default)]
+    pub delay_ms: u32,
+    /// `standardPos` 1 or 2: placed around the summoner's target.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub at_target: bool,
+    /// `despawnByOwnerDeath`: leaves when the summoner dies.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub despawn_with_owner: bool,
+    /// `extraAggro`: aggro the member starts with on the summoner's target.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub extra_aggro: f32,
+}
+
+fn is_zero(value: &f32) -> bool {
+    *value == 0.0
 }
 
 /// One authored work. A work with zero probability only runs when a trigger or a previous
@@ -63,6 +100,8 @@ pub enum NpcAiAction {
     Event(u32),
     /// `social`: play a social/emote animation (`S_SOCIAL`).
     Social(u32),
+    /// `dynamicSpawn`: summon the [`NpcAiSpawn`] group with this ID.
+    Spawn(u32),
 }
 
 /// A scripted move. `relative` points are (forward, left, up) from the NPC's position and
@@ -116,6 +155,10 @@ pub enum NpcAiCondition {
         health: Option<[f32; 2]>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         abnormality: Option<u32>,
+        /// `PcTargetBySkillCategoryUsing/Used(direction, range, min, max, category[, s])`:
+        /// only players casting, or recently having cast, a skill of the category.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        skill_category: Option<CategoryUse>,
     },
     /// `GetTargetDir() > n`. The historical value is the target direction minus the NPC heading,
     /// in degrees truncated toward zero and not wrapped, so it ranges over `-359..=359`.
@@ -131,6 +174,10 @@ pub enum NpcAiCondition {
         max_rate: f32,
         #[serde(default)]
         pick: u8,
+        /// `PcTargetBySkillCategoryUsedEx(direction, range, skill, minRate, maxRate,
+        /// category, s)`: only players who recently cast a skill of the category.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        skill_category: Option<CategoryUse>,
     },
     /// Target within `skill_range(skill_id) * rate` (`IsInSkillAttackRange`).
     InSkillRange(u32, f32),
@@ -176,6 +223,9 @@ pub enum NpcAiCondition {
     /// the sector of `range` degrees centered `offset` ahead of the NPC in the direction
     /// `heading + direction`, between the two distances from that center. With
     /// `target_only` (mode 1) the value is whether the current target stands there.
+    ///
+    /// `GetRangePcNumEx(skill, minRate, maxRate, range, offset, direction, mode)` scales both
+    /// distances by the range of `skill`, or by the NPC's scale for skill 0 (`scaled`).
     PlayersInArea {
         min_distance: f32,
         max_distance: f32,
@@ -183,6 +233,26 @@ pub enum NpcAiCondition {
         offset: f32,
         direction: i32,
         target_only: bool,
+        compare: Compare,
+        value: u32,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        scaled: Option<u32>,
+    },
+    /// `GetAbnormalPcCountInRange(id, min, max) <op> n`: players around the NPC, between the
+    /// two ground distances, who carry the abnormality.
+    AbnormalPlayers {
+        abnormality: u32,
+        min_distance: f32,
+        max_distance: f32,
+        compare: Compare,
+        value: u32,
+    },
+    /// `GetPcCountInAttackRange(work) <op> n`: hate-list players within the range of the
+    /// work's skill; `...Ex(work, minRate, maxRate)` between the two scaled ranges.
+    PlayersInWorkRange {
+        work: u32,
+        min_rate: f32,
+        max_rate: f32,
         compare: Compare,
         value: u32,
     },
@@ -213,6 +283,11 @@ pub enum NpcAiCondition {
     },
     /// `IsHit() == expected`: whether the NPC's last attack hit a player.
     LastAttackHit(bool),
+    /// `GetDynamicSpawnCount() <op> n`: how many `dynamicSpawn` works the NPC started.
+    DynamicSpawnCount {
+        compare: Compare,
+        value: u32,
+    },
     /// `GetTargetDistanceEx() <op> n`: the 3D distance to the target over the NPC's scale.
     TargetDistanceScaled {
         compare: Compare,
@@ -224,6 +299,18 @@ pub enum NpcAiCondition {
     Any(Vec<Vec<NpcAiCondition>>),
     /// `selector == 0`: no player satisfies the selector; the target stays.
     NoTarget(Box<NpcAiCondition>),
+}
+
+/// A skill category a target selector asks about.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CategoryUse {
+    pub category: i32,
+    /// `None`: the player is casting such a skill now. `Some(s)`: the player started one
+    /// within the last `s` seconds and after the NPC last asked, like the historical recent
+    /// skill check.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub within_seconds: Option<u32>,
 }
 
 /// `pick` value of a target selector that chooses the first accepted player in aggro order.
@@ -285,5 +372,9 @@ fn is_false(value: &bool) -> bool {
 impl NpcCombatAi {
     pub fn attack(&self, id: u32) -> Option<&NpcAiAttack> {
         self.attacks.iter().find(|attack| attack.id == id)
+    }
+
+    pub fn spawn(&self, id: u32) -> Option<&NpcAiSpawn> {
+        self.spawns.iter().find(|spawn| spawn.id == id)
     }
 }

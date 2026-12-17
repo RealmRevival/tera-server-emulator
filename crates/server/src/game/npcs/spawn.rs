@@ -132,6 +132,7 @@ impl NpcRegistry {
                 dialog_partners: Default::default(),
                 last_player_attacker: None,
                 moving_speed: None,
+                summoner: None,
             },
         );
         self.npcs.get_mut(&id)
