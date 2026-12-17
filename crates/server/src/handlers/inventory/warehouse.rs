@@ -28,25 +28,36 @@ impl Inventory<'_> {
             .db
             .items(self.owner, Container::Vault)
             .map_err(io::Error::other)?;
+        let entries: Vec<_> = items
+            .into_iter()
+            .filter(|item| item.position.slot < Container::Vault.destination_capacity())
+            .map(|item| WareItemEntry {
+                Id: item.template as i32,
+                DbId: item.db_id as u64,
+                OwnerId: self.owner as u64,
+                Container: 1,
+                Slot: item.position.slot,
+                AmountTotal: item.amount as i32,
+                Amount: item.amount as i32,
+                Enchant: item.enchant as i32,
+                Soulbound: item.soulbound,
+                ..Default::default()
+            })
+            .collect();
         S_VIEW_WARE_EX {
             GameId: self.game_id,
-            Container: Container::Vault as i32,
+            // GF's personal bank selector differs from the persisted vault container.
+            Container: 1,
             Offset: offset.max(0),
+            MaxUsedSlot: entries
+                .iter()
+                .map(|item| item.Slot as i32)
+                .max()
+                .unwrap_or(0),
+            NumUsedSlots: entries.len() as i32,
             Slots: Container::Vault.destination_capacity() as i16,
             Money: self.db.vault_money(self.owner).map_err(io::Error::other)?,
-            Items: items
-                .into_iter()
-                .filter(|item| item.position.slot < Container::Vault.destination_capacity())
-                .map(|item| WareItemEntry {
-                    Id: item.template as i32,
-                    DbId: item.db_id as u64,
-                    OwnerId: self.owner as u64,
-                    Slot: item.position.slot as i32,
-                    Amount: item.amount as i32,
-                    Enchant: item.enchant as i32,
-                    SoulboundStatus: i32::from(item.soulbound),
-                })
-                .collect(),
+            Items: entries,
             ..Default::default()
         }
         .encode()

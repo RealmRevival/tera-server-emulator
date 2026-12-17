@@ -1,5 +1,7 @@
 # Roadmap
 
+- [x] Verify Open Bank at Eddar and Open Shop at Aldrey in Shadetree on GF 115.02 (#45).
+
 - [x] Pinned emu-reporting for playtest pagination and datasheet coverage. Summary output matched all existing register pages on isolated copies. Game data and labels remain local.
 
 - [x] RealmRevival now hosts the project and shared libraries. Keep the old GitHub namespace unused so installed launchers can follow redirects.

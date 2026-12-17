@@ -337,13 +337,27 @@ packet C_GET_WARE_ITEM {
 }
 
 struct WareItemEntry {
+    array<ItemCrystalEntry> Crystals;
     int32 Id;
     uint64 DbId;
     uint64 OwnerId = 0;
-    int32 Slot;
+    int32 Container = 1;
+    int32 Pocket = 0;
+    uint32 Slot;
+    int32 AmountTotal = 1;
     int32 Amount = 1;
     int32 Enchant = 0;
-    int32 SoulboundStatus = 0;
+    int32 Durability = 0;
+    bool Soulbound = false;
+    uint32 Unknown = 0;
+    bool Masterwork = false;
+    int32 Enigma = 0;
+    int32 EnchantAdvantage = 0;
+    int32 EnchantBonus = 0;
+    int32 EnchantBonusMaxPlus = 0;
+    bool Awakened = false;
+    int32 LiberationStatus = 0;
+    int64 AvailableUntil = 0;
 }
 
 packet S_VIEW_WARE_EX {
@@ -352,6 +366,8 @@ packet S_VIEW_WARE_EX {
     int32 Container = 1;
     int32 Action = 0;
     int32 Offset = 0;
+    int32 MaxUsedSlot = 0;
+    int32 NumUsedSlots = 0;
     int64 Money = 0;
     int16 Slots = 72;
 }

@@ -221,7 +221,13 @@ async fn inventory_mutations_persist_and_publish_equipment_to_peers() {
         })
         .await;
     assert_eq!(alice.receive::<S_REQUEST_CONTRACT>().await.Type, 26);
-    assert!(alice.receive::<S_VIEW_WARE_EX>().await.Items.is_empty());
+    let empty = alice.receive::<S_VIEW_WARE_EX>().await;
+    assert!(empty.Items.is_empty());
+    assert_eq!(
+        (empty.Container, empty.NumUsedSlots, empty.MaxUsedSlot),
+        (1, 0, 0)
+    );
+    assert_eq!(empty.encode().unwrap().len(), 46);
     alice
         .send(C_PUT_WARE_ITEM {
             GameId: actor.GameId,
@@ -235,7 +241,7 @@ async fn inventory_mutations_persist_and_publish_equipment_to_peers() {
     let vault = alice.receive::<S_VIEW_WARE_EX>().await;
     assert_eq!(
         (vault.Container, vault.Offset, vault.Items[0].DbId),
-        (100, 7, 100)
+        (1, 7, 100)
     );
 
     // Invalid amounts must leave the stack untouched and send no inventory refresh.
@@ -640,6 +646,11 @@ async fn warehouse_contract_transfers_sort_and_reject_stale_requests() {
     assert_eq!(alice.receive::<S_ITEMLIST>().await.Items[0].Amount, 5);
     let vault = alice.receive::<S_VIEW_WARE_EX>().await;
     let split = vault.Items[0].DbId;
+    assert_eq!((vault.NumUsedSlots, vault.MaxUsedSlot), (1, 5));
+    assert_eq!(
+        (vault.Items[0].Container, vault.Items[0].AmountTotal),
+        (1, 3)
+    );
     assert_ne!(split, bag.Items[0].DbId);
     assert_eq!((vault.Items[0].Slot, vault.Items[0].Amount), (5, 3));
     alice

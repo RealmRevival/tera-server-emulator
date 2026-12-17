@@ -1,5 +1,11 @@
 # TERA GF 115.02 Network & Launcher Protocol
 
+## Personal bank (#45, 2026-12-17)
+
+Eddar sent contract 26, S_VIEW_WARE_EX and S_DIALOG_CLOSE. The old 38-byte empty view with storage ID 100 left no bank visible. With personal selector 1 and two int32 fields (highest occupied slot and used slot count) before money, the 46-byte empty view opened Bank and Inventory together on GF 115.02. The contract sequence stayed unchanged.
+
+The [community packet definition](https://github.com/tera-toolbox/tera-data/blob/master/definitions/S_VIEW_WARE_EX.3.def) documents the field order and nested item layout. Populated views have codec and server tests only. Storage continues to use ID 100.
+
 ## Merchant contracts across map loads (2026-12-12)
 
 A basket expires when travel begins, including transfers within the same zone. After the new topology loads, `C_STORE_COMMIT` with the previous contract ID cannot settle the basket. Opening the replacement actor gives a fresh dialog ID, contract ID and empty basket. The regression checks the persisted balance and inventory after both the stale and fresh requests.
