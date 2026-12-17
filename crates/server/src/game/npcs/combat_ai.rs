@@ -32,6 +32,8 @@ pub(super) struct TargetView {
     pub(super) class: Option<i32>,
     /// HP over maximum HP (`GetTargetHpRatio`); zero when unknown, like a missing target.
     pub(super) health: f32,
+    /// Set when an `NpcTargetBy*` selector aims the work at another NPC.
+    pub(super) npc: Option<u64>,
 }
 
 impl TargetView {
@@ -45,7 +47,13 @@ impl TargetView {
             angle: (radians * UNITS_PER_RADIAN) as i32 as i16,
             class,
             health: 0.0,
+            npc: None,
         }
+    }
+
+    pub(super) fn of_npc(mut self, game_id: u64) -> Self {
+        self.npc = Some(game_id);
+        self
     }
 
     pub(super) fn of(mut self, char_id: i32) -> Self {
@@ -144,6 +152,8 @@ pub(super) struct CombatAiState {
     last_hit: bool,
     /// The player the last target selector chose (`PcTargetByLastTarget`).
     last_target: Option<i32>,
+    /// The aggro target before the current one (`PcTargetByLastAggroTarget`).
+    last_aggro_target: Option<i32>,
     /// When a skill category selector last asked (`PcTargetBySkillCategoryUsed`): only
     /// skills started since then count.
     category_asked_at: Option<Instant>,
@@ -182,6 +192,42 @@ impl AiWorld<'_> {
             .is_some_and(|player| {
                 player.used_skill_category(used.category, used.within_seconds, since, now)
             })
+    }
+
+    /// Whether the player is in a hit reaction. Only push reactions are modelled, so every
+    /// requested kind matches one.
+    fn player_in_reaction(&self, char_id: i32) -> bool {
+        self.online
+            .and_then(|online| online.players.get(&char_id))
+            .is_some_and(|player| player.reaction.is_some())
+    }
+
+    fn player_view(&self, origin: [f32; 3], char_id: i32) -> Option<TargetView> {
+        let player = self.online?.players.get(&char_id)?;
+        let xyz = [player.x, player.y, player.z];
+        Some(
+            TargetView::new(
+                origin,
+                xyz,
+                super::dist_sq_3d(origin, xyz).sqrt(),
+                Some(player.class),
+            )
+            .of(char_id)
+            .with_health(player.hp, player.max_hp),
+        )
+    }
+
+    fn npc_view(&self, origin: [f32; 3], game_id: u64) -> Option<TargetView> {
+        let npc = self.npcs?.get(&game_id)?;
+        let mut view = TargetView::new(
+            origin,
+            npc.xyz,
+            super::dist_sq_3d(origin, npc.xyz).sqrt(),
+            None,
+        )
+        .of_npc(game_id);
+        view.health = npc.health;
+        Some(view)
     }
 
     fn player_has(&self, char_id: i32, abnormality: u32) -> bool {
@@ -288,6 +334,15 @@ pub(super) enum Chosen {
 }
 
 impl SpawnedNpc {
+    /// Remembers the aggro target the NPC leaves, for `PcTargetByLastAggroTarget`.
+    pub(super) fn note_aggro_change(&mut self, next: Option<i32>) {
+        if let Some(previous) = self.aggro_target
+            && next != Some(previous)
+        {
+            self.combat_ai.last_aggro_target = Some(previous);
+        }
+    }
+
     pub(super) fn combat_attack_range(&self) -> f32 {
         let fallback = self.template.behavior.attack_range.max(60.0);
         self.template
@@ -346,6 +401,7 @@ impl SpawnedNpc {
             angle: self.heading,
             class: None,
             health: 1.0,
+            npc: None,
         };
         self.choose_work_for(ahead, &[], AiWorld::default(), now)
     }
@@ -405,12 +461,26 @@ impl SpawnedNpc {
                 spawn_xyz: self.spawn_xyz,
                 scale: self.template.scale,
                 abnormalities: &self.abnormalities,
+                party: self
+                    .template
+                    .behavior
+                    .party
+                    .as_ref()
+                    .map_or(&[], |party| party.members.as_slice()),
+                boss: self
+                    .template
+                    .behavior
+                    .party
+                    .as_ref()
+                    .and_then(|party| party.boss),
+                summoner: self.summoner.map(|summoner| summoner.id),
             },
             work_counts: &self.combat_ai.work_counts,
             spawns_started: self.combat_ai.spawns_started,
             works: &profile.attacks,
             last_hit: self.combat_ai.last_hit,
             last_target: self.combat_ai.last_target,
+            last_aggro_target: self.combat_ai.last_aggro_target,
             category_asked_at: self.combat_ai.category_asked_at,
             category_asked: Cell::new(false),
             selected: Cell::new(None),
@@ -452,7 +522,8 @@ impl SpawnedNpc {
         }
         let selector_choice = at.selected.get();
         let category_asked = at.category_asked.get();
-        self.combat_ai.aimed = aimed.filter(|chosen| chosen.char_id != target.char_id);
+        self.combat_ai.aimed =
+            aimed.filter(|chosen| (chosen.char_id, chosen.npc) != (target.char_id, target.npc));
         let Some(work) = selected else {
             return Chosen::Wait;
         };
@@ -537,12 +608,26 @@ impl SpawnedNpc {
                 spawn_xyz: self.spawn_xyz,
                 scale: self.template.scale,
                 abnormalities: &self.abnormalities,
+                party: self
+                    .template
+                    .behavior
+                    .party
+                    .as_ref()
+                    .map_or(&[], |party| party.members.as_slice()),
+                boss: self
+                    .template
+                    .behavior
+                    .party
+                    .as_ref()
+                    .and_then(|party| party.boss),
+                summoner: self.summoner.map(|summoner| summoner.id),
             },
             work_counts: &self.combat_ai.work_counts,
             spawns_started: self.combat_ai.spawns_started,
             works: &profile.attacks,
             last_hit: self.combat_ai.last_hit,
             last_target: self.combat_ai.last_target,
+            last_aggro_target: self.combat_ai.last_aggro_target,
             category_asked_at: self.combat_ai.category_asked_at,
             category_asked: Cell::new(false),
             selected: Cell::new(None),
@@ -619,6 +704,21 @@ struct NpcView<'a> {
     scale: f32,
     /// Its abnormalities with their end (`IsInAbnormality`).
     abnormalities: &'a [(u32, Instant)],
+    /// Its `TerritoryData` party's templates and boss.
+    party: &'a [tera_datacenter::EventNpc],
+    boss: Option<tera_datacenter::EventNpc>,
+    summoner: Option<u64>,
+}
+
+impl NpcView<'_> {
+    /// Whether another NPC belongs to this one's group: its party, or its side without one.
+    fn groups_with(&self, other: &super::fights::NpcSnapshot) -> bool {
+        if self.party.is_empty() {
+            other.hostile == self.hostile
+        } else {
+            self.party.iter().any(|member| member.key() == other.key)
+        }
+    }
 }
 
 /// What the AI conditions are checked against.
@@ -646,6 +746,7 @@ struct Situation<'a> {
     works: &'a [tera_datacenter::NpcAiAttack],
     last_hit: bool,
     last_target: Option<i32>,
+    last_aggro_target: Option<i32>,
     category_asked_at: Option<Instant>,
     /// Whether a recently-used skill category selector asked while checking.
     category_asked: Cell<bool>,
@@ -668,7 +769,9 @@ fn holds_from(
     for condition in conditions {
         match evaluate(condition, at, target) {
             Some(Some(chosen)) => {
-                at.selected.set(Some(chosen.char_id));
+                if chosen.npc.is_none() {
+                    at.selected.set(Some(chosen.char_id));
+                }
                 target = chosen;
             }
             Some(None) => {}
@@ -914,7 +1017,7 @@ fn evaluate(
                     .filter(|&(&id, other)| {
                         id != at.npc.game_id
                             && other.space == at.npc.space
-                            && other.hostile == at.npc.hostile
+                            && at.npc.groups_with(other)
                             && super::dist_sq_2d(at.origin, other.xyz) <= reach * reach
                     })
                     .count()
@@ -938,6 +1041,110 @@ fn evaluate(
             f64::from(*value),
         ),
         NpcAiCondition::LastAttackHit(expected) => check(at.last_hit == *expected),
+        NpcAiCondition::NpcInArea {
+            direction,
+            range: spread,
+            min_distance,
+            max_distance,
+            pick: mode,
+            all,
+            template,
+            health,
+            abnormality,
+            reaction,
+        } => {
+            let npcs = at.world.npcs?;
+            let accepted: Vec<TargetView> = npcs
+                .iter()
+                .filter(|&(&id, other)| {
+                    let ground = super::dist_sq_2d(at.origin, other.xyz).sqrt();
+                    let view = TargetView::new(at.origin, other.xyz, ground, None);
+                    id != at.npc.game_id
+                        && other.space == at.npc.space
+                        && !other.returning
+                        && (*all || at.npc.groups_with(other))
+                        && template.is_none_or(|template| other.key.template_id == template)
+                        && health.is_none_or(|[low, high]| (low..=high).contains(&other.health))
+                        && abnormality.is_none_or(|id| other.abnormalities.contains(&id))
+                        && reaction.is_none_or(|_| other.in_reaction)
+                        && (*min_distance..=*max_distance).contains(&ground)
+                        && in_sector(view.angle, at.heading, *direction, *spread)
+                })
+                .filter_map(|(&id, _)| at.world.npc_view(at.origin, id))
+                .collect();
+            // The index is a map: order by game ID so ties and random picks are stable.
+            let mut accepted = accepted;
+            accepted.sort_by_key(|view| view.npc);
+            pick(at.origin, *mode, at.roll, &accepted).map(Some)
+        }
+        NpcAiCondition::Boss => {
+            let boss = at.npc.boss?;
+            let npcs = at.world.npcs?;
+            let (&id, _) = npcs
+                .iter()
+                .filter(|(_, other)| other.space == at.npc.space && other.key == boss.key())
+                .min_by(|a, b| {
+                    super::dist_sq_2d(at.origin, a.1.xyz)
+                        .total_cmp(&super::dist_sq_2d(at.origin, b.1.xyz))
+                })?;
+            at.world.npc_view(at.origin, id).map(Some)
+        }
+        NpcAiCondition::BossDistance { compare: op, value } => {
+            let distance = at
+                .npc
+                .boss
+                .zip(at.world.npcs)
+                .and_then(|(boss, npcs)| {
+                    npcs.values()
+                        .filter(|other| other.space == at.npc.space && other.key == boss.key())
+                        .map(|other| super::dist_sq_2d(at.origin, other.xyz).sqrt())
+                        .min_by(f32::total_cmp)
+                })
+                .unwrap_or(0.0);
+            compare(op, f64::from(distance), f64::from(*value))
+        }
+        NpcAiCondition::Owner => at
+            .npc
+            .summoner
+            .and_then(|owner| at.world.npc_view(at.origin, owner))
+            .map(Some),
+        NpcAiCondition::OwnerTarget => at
+            .npc
+            .summoner
+            .and_then(|owner| at.world.npcs?.get(&owner)?.aggro_target)
+            .and_then(|player| at.world.player_view(at.origin, player))
+            .map(Some),
+        NpcAiCondition::PlayerInReaction {
+            direction,
+            range: spread,
+            min_distance,
+            max_distance,
+            kind: _,
+        } => at
+            .candidates
+            .iter()
+            .find(|view| {
+                let ground = super::dist_sq_2d(at.origin, view.xyz).sqrt();
+                (*min_distance..=*max_distance).contains(&ground)
+                    && in_sector(view.angle, at.heading, *direction, *spread)
+                    && at.world.player_in_reaction(view.char_id)
+            })
+            .map(|view| Some(*view)),
+        NpcAiCondition::TargetInReaction { kind: _, expected } => {
+            let reacting = match target.npc {
+                Some(id) => at
+                    .world
+                    .npcs
+                    .and_then(|npcs| npcs.get(&id))
+                    .is_some_and(|other| other.in_reaction),
+                None => at.world.player_in_reaction(target.char_id),
+            };
+            check(reacting == *expected)
+        }
+        NpcAiCondition::LastAggroTarget => at
+            .last_aggro_target
+            .and_then(|id| at.candidates.iter().find(|view| view.char_id == id))
+            .map(|view| Some(*view)),
         NpcAiCondition::DynamicSpawnCount { compare: op, value } => {
             compare(op, f64::from(at.spawns_started), f64::from(*value))
         }
@@ -1053,12 +1260,16 @@ mod tests {
                     spawn_xyz: [0.0; 3],
                     scale: 2.0,
                     abnormalities: &self.abnormalities,
+                    party: &[],
+                    boss: None,
+                    summoner: None,
                 },
                 work_counts: &self.work_counts,
                 spawns_started: 0,
                 works: &[],
                 last_hit: false,
                 last_target: None,
+                last_aggro_target: None,
                 category_asked_at: None,
                 category_asked: Cell::new(false),
                 selected: Cell::new(None),
@@ -1251,6 +1462,105 @@ mod tests {
             "later terms look at the selected player"
         );
         assert_eq!(at.selected.get(), Some(2));
+    }
+
+    #[test]
+    fn npc_selectors_aim_at_party_members_the_boss_and_the_owner() {
+        use super::super::fights::NpcSnapshot;
+        use tera_datacenter::{EventNpc, QuestNpc};
+        let snapshot = |template, xyz, health: f32, abnormalities: Vec<u32>| NpcSnapshot {
+            space: WorldSpace::Shared(5),
+            xyz,
+            hostile: true,
+            ally_fighter: false,
+            returning: false,
+            key: QuestNpc {
+                hunting_zone_id: 10,
+                template_id: template,
+            },
+            health,
+            abnormalities,
+            in_reaction: template == 22,
+            aggro_target: (template == 30).then_some(7),
+        };
+        let index: NpcIndex = [
+            (2, snapshot(20, [100.0, 0.0, 0.0], 0.3, vec![45603])),
+            (3, snapshot(21, [200.0, 0.0, 0.0], 0.9, vec![])),
+            (4, snapshot(22, [150.0, 0.0, 0.0], 1.0, vec![])),
+            (5, snapshot(30, [300.0, 0.0, 0.0], 1.0, vec![])),
+            (6, snapshot(99, [50.0, 0.0, 0.0], 0.1, vec![])),
+        ]
+        .into_iter()
+        .collect();
+        let party = [20, 21, 22, 30].map(|template_id| EventNpc {
+            hunting_zone_id: 10,
+            template_id,
+        });
+        let fixture = Fixture::new();
+        let target = TargetView::new([0.0; 3], [10.0, 0.0, 0.0], 10.0, None).of(7);
+        let mut at = fixture.at(target, &[]);
+        at.world = AiWorld {
+            online: None,
+            npcs: Some(&index),
+        };
+        at.npc.party = &party;
+        at.npc.boss = Some(party[3]);
+        at.npc.summoner = Some(5);
+        let area = |pick, all, health, abnormality, reaction| NpcAiCondition::NpcInArea {
+            direction: 0,
+            range: 360,
+            min_distance: 0.0,
+            max_distance: 1000.0,
+            pick,
+            all,
+            template: None,
+            health,
+            abnormality,
+            reaction,
+        };
+        let chosen = |condition| holds(&[condition], &at).and_then(|view| view.npc);
+        // The nearest party member; 99:99 is closer but outside the party.
+        assert_eq!(chosen(area(0, false, None, None, None)), Some(2));
+        assert_eq!(chosen(area(0, true, None, None, None)), Some(6));
+        assert_eq!(chosen(area(4, false, None, None, None)), Some(4));
+        assert_eq!(
+            chosen(area(0, false, Some([0.5, 1.0]), None, None)),
+            Some(4)
+        );
+        assert_eq!(
+            chosen(area(PICK_FIRST, false, None, Some(45603), None)),
+            Some(2)
+        );
+        assert_eq!(
+            chosen(area(PICK_FIRST, false, None, None, Some(0))),
+            Some(4)
+        );
+        assert_eq!(chosen(NpcAiCondition::Boss), Some(5));
+        assert!(
+            holds(
+                &[NpcAiCondition::BossDistance {
+                    compare: tera_datacenter::Compare::Equal,
+                    value: 300.0
+                }],
+                &at
+            )
+            .is_some()
+        );
+        assert_eq!(chosen(NpcAiCondition::Owner), Some(5));
+        // An NPC choice is not a player choice for `PcTargetByLastTarget`.
+        assert!(at.selected.get().is_none());
+        // Party members count toward `GetNpcCountInRange`, other NPCs do not.
+        assert!(
+            holds(
+                &[NpcAiCondition::NpcsInRange {
+                    range: 1000.0,
+                    compare: tera_datacenter::Compare::Equal,
+                    value: 4
+                }],
+                &at
+            )
+            .is_some()
+        );
     }
 
     #[test]

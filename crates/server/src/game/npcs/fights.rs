@@ -12,8 +12,9 @@ use tera_protocol::{packets::*, wire::Packet};
 use super::{NpcRegistry, NpcStatus, SpawnedNpc, WorldSpace, dist_sq_2d};
 use crate::online::{Online, WorkEvent};
 
-/// Where an NPC stood at the start of the tick, for target searches and hit checks.
-#[derive(Clone, Copy)]
+/// Where an NPC stood at the start of the tick, for target searches, hit checks and the AI's
+/// NPC selectors.
+#[derive(Clone)]
 pub(super) struct NpcSnapshot {
     pub(super) space: WorldSpace,
     pub(super) xyz: [f32; 3],
@@ -22,6 +23,14 @@ pub(super) struct NpcSnapshot {
     /// Walking home after a fight: like the historical return state, out of reach of new
     /// fights until it arrives.
     pub(super) returning: bool,
+    pub(super) key: tera_datacenter::QuestNpc,
+    /// HP over maximum HP.
+    pub(super) health: f32,
+    /// Its running abnormalities.
+    pub(super) abnormalities: Vec<u32>,
+    /// In an air or standing hit reaction.
+    pub(super) in_reaction: bool,
+    pub(super) aggro_target: Option<i32>,
 }
 
 /// An NPC attack impact that reached another NPC, applied after the NPC pass.
@@ -74,6 +83,7 @@ impl SpawnedNpc {
 impl NpcRegistry {
     /// Living NPCs of the zones players are in.
     pub(super) fn snapshot(&self, zones: impl Fn(i32) -> bool) -> NpcIndex {
+        let now = std::time::Instant::now();
         self.npcs
             .values()
             .filter(|npc| npc.alive && zones(npc.space.zone_id()))
@@ -86,6 +96,16 @@ impl NpcRegistry {
                         hostile: !npc.template.is_villager && npc.can_be_attacked(),
                         ally_fighter: npc.is_ally_fighter(),
                         returning: npc.returning,
+                        key: npc.template.key,
+                        health: npc.hp as f32 / npc.max_hp.max(1) as f32,
+                        abnormalities: npc
+                            .abnormalities
+                            .iter()
+                            .filter(|&&(_, until)| until > now)
+                            .map(|&(id, _)| id)
+                            .collect(),
+                        in_reaction: npc.air_reaction.is_some_and(|air| air.is_active(now)),
+                        aggro_target: npc.aggro_target,
                     },
                 )
             })

@@ -161,7 +161,7 @@ pub(super) fn read(ai: Node<'_, '_>, moves: &HashMap<i32, NpcAiMove>) -> Option<
         attacks,
         flee,
         triggers,
-        spawns: Vec::new(),
+        ..NpcCombatAi::default()
     };
     (!profile.attacks.is_empty() || profile.flee.is_some()).then_some(profile)
 }
@@ -434,6 +434,73 @@ fn term_condition(term: &str) -> Option<Option<NpcAiCondition>> {
             }),
         })),
         ("PcTargetByLastTarget", 0) => selector(Some(NpcAiCondition::LastTarget)),
+        ("PcTargetByLastAggroTarget", 0) => selector(Some(NpcAiCondition::LastAggroTarget)),
+        ("NpcTargetHisBoss", 0) => selector(Some(NpcAiCondition::Boss)),
+        ("TargetMyOwner", 0) => selector(Some(NpcAiCondition::Owner)),
+        ("TargetMyOwnerTarget", 0) => selector(Some(NpcAiCondition::OwnerTarget)),
+        ("IsTargetInReaction", 1) => Some(Some(NpcAiCondition::TargetInReaction {
+            kind: u8::try_from(int(0)?).ok()?,
+            expected: flag?,
+        })),
+        ("PcTargetByReaction", 5) => selector(Some(NpcAiCondition::PlayerInReaction {
+            direction: int(0)?,
+            range: int(1)?,
+            min_distance: float(2)?,
+            max_distance: float(3)?,
+            kind: u8::try_from(int(4)?).ok()?,
+        })),
+        (
+            "NpcTargetByDirection"
+            | "NpcTargetByAreaRandom"
+            | "NpcTargetByAreaRandomAll"
+            | "NpcTargetByHp"
+            | "NpcTargetByAbnormal"
+            | "NpcTargetByAbnormalAll"
+            | "NpcTargetByReaction",
+            _,
+        ) => {
+            let byte = |index: usize| int(index).and_then(|value| u8::try_from(value).ok());
+            let template = |index: usize| id(index).filter(|template| *template > 0);
+            let (pick, all, template, health, abnormality, reaction) = match (name, args.len()) {
+                ("NpcTargetByDirection", 5) => (byte(4)?, false, None, None, None, None),
+                ("NpcTargetByAreaRandom", 5) => {
+                    (crate::PICK_RANDOM, false, template(4), None, None, None)
+                }
+                ("NpcTargetByAreaRandomAll", 5) => {
+                    (crate::PICK_RANDOM, true, template(4), None, None, None)
+                }
+                ("NpcTargetByHp", 7) => (
+                    byte(6).filter(|pick| *pick <= 4)?,
+                    false,
+                    None,
+                    Some([float(4)?, float(5)?]),
+                    None,
+                    None,
+                ),
+                ("NpcTargetByAbnormal", 5) => {
+                    (crate::PICK_FIRST, false, None, None, Some(id(4)?), None)
+                }
+                ("NpcTargetByAbnormalAll", 5) => {
+                    (crate::PICK_FIRST, true, None, None, Some(id(4)?), None)
+                }
+                ("NpcTargetByReaction", 5) => {
+                    (crate::PICK_FIRST, false, None, None, None, Some(byte(4)?))
+                }
+                _ => return None,
+            };
+            selector(Some(NpcAiCondition::NpcInArea {
+                direction: int(0)?,
+                range: int(1)?,
+                min_distance: float(2)?,
+                max_distance: float(3)?,
+                pick,
+                all,
+                template,
+                health,
+                abnormality,
+                reaction,
+            }))
+        }
         ("IsInAbnormality", 1) => Some(Some(NpcAiCondition::InAbnormality {
             id: id(0)?,
             expected: flag?,
@@ -512,6 +579,10 @@ fn numeric(name: &str, args: &[&str], compare: Compare, value: f64) -> Option<Np
             value: ratio,
         },
         ("GetPatternTime", 0) => NpcAiCondition::PatternTime { compare, value },
+        ("GetBossDistance", 0) => NpcAiCondition::BossDistance {
+            compare,
+            value: value as f32,
+        },
         ("GetDynamicSpawnCount", 0) => NpcAiCondition::DynamicSpawnCount {
             compare,
             value: count()?,
@@ -896,9 +967,33 @@ mod tests {
                     "compare": "greaterOrEqual", "value": 2}},
             ])
         );
+        assert_eq!(
+            json(
+                "NpcTargetByReaction(1,360,0,500,3) OR NpcTargetByAreaRandomAll(1, 360, 0, 2000, 202)"
+            ),
+            serde_json::json!([{"any": [
+                [{"npcInArea": {"direction": 1, "range": 360, "minDistance": 0.0,
+                    "maxDistance": 500.0, "pick": crate::PICK_FIRST, "reaction": 3}}],
+                [{"npcInArea": {"direction": 1, "range": 360, "minDistance": 0.0,
+                    "maxDistance": 2000.0, "pick": crate::PICK_RANDOM, "all": true,
+                    "template": 202}}],
+            ]}])
+        );
+        assert_eq!(
+            json(
+                "NpcTargetHisBoss() AND GetBossDistance() > 300 AND TargetMyOwner() AND IsTargetInReaction(3)==1 AND PcTargetByLastAggroTarget()"
+            ),
+            serde_json::json!([
+                "boss",
+                {"bossDistance": {"compare": "greater", "value": 300.0}},
+                "owner",
+                {"targetInReaction": {"kind": 3, "expected": true}},
+                "lastAggroTarget",
+            ])
+        );
         // Unbalanced parentheses and unknown queries leave the work out.
         assert!(conditions("(GetHpRatio() < 0.5").is_none());
-        assert!(conditions("NpcTargetHisBoss()").is_none());
+        assert!(conditions("IsPartyNpcDead()").is_none());
     }
 
     #[test]

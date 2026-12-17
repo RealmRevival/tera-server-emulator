@@ -105,7 +105,12 @@ pub fn import(directory: &Path, catalog_dir: &Path, output: &Path) -> io::Result
     import_placements(directory, &catalog, &phases, &mut placements)?;
     report.added_npc_placements = placements.len() - before;
 
-    let (random_moves, balloons, combat_ai) = import_npc_ai(directory, &catalog)?;
+    let npc_ai::NpcAiRows {
+        random_moves,
+        balloons,
+        combat_ai,
+        parties,
+    } = import_npc_ai(directory, &catalog)?;
     let (npc_loot, loot_bags) = import_npc_loot(directory, &catalog)?;
     report.added_npc_random_moves = random_moves.len();
     report.added_npc_combat_profiles = combat_ai.len();
@@ -144,6 +149,7 @@ pub fn import(directory: &Path, catalog_dir: &Path, output: &Path) -> io::Result
     defaults["lootBags"] = Value::Array(loot_bags);
     defaults["npcLoot"] = Value::Array(npc_loot);
     defaults["npcCombatAi"] = Value::Array(combat_ai);
+    defaults["npcParties"] = Value::Array(parties);
     defaults["dungeonEvents"] = Value::Array(events);
     defaults["eventTerritories"] = Value::Array(event_territories);
     let aggro_keys = perceptions.keys().copied().collect();

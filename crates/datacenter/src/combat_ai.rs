@@ -18,6 +18,17 @@ pub struct NpcCombatAi {
     pub spawns: Vec<NpcAiSpawn>,
 }
 
+/// An NPC's `TerritoryData` party: the group the `NpcTargetBy*` selectors and
+/// `GetNpcCountInRange` look at, and its boss (`Party@bossInstanceId`) for
+/// `NpcTargetHisBoss`. Kept apart from the shared AI profiles.
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NpcParty {
+    pub members: Vec<crate::EventNpc>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub boss: Option<crate::EventNpc>,
+}
+
 /// A historical `DynamicSpawn` group: NPCs a work summons around the NPC or its target.
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -288,6 +299,55 @@ pub enum NpcAiCondition {
         compare: Compare,
         value: u32,
     },
+    /// `NpcTargetBy*(direction, range, min, max, ...)`: aims the work at another NPC in the
+    /// area, of the NPC's party or (`all`) of any party: `NpcTargetByDirection` (pick),
+    /// `...AreaRandom(All)` (template), `...Hp` (HP window, pick), `...Abnormal(All)`
+    /// (abnormality) and `...Reaction` (reaction kind, 0 any).
+    NpcInArea {
+        direction: i32,
+        range: i32,
+        min_distance: f32,
+        max_distance: f32,
+        pick: u8,
+        #[serde(default, skip_serializing_if = "is_false")]
+        all: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        template: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        health: Option<[f32; 2]>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        abnormality: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        reaction: Option<u8>,
+    },
+    /// `NpcTargetHisBoss()`: aims at the party's living boss.
+    Boss,
+    /// `GetBossDistance() <op> n`: ground distance to the party's boss, 0 without one.
+    BossDistance {
+        compare: Compare,
+        value: f32,
+    },
+    /// `TargetMyOwner()`: a summon aims at its summoner.
+    Owner,
+    /// `TargetMyOwnerTarget()`: a summon aims at its summoner's target.
+    OwnerTarget,
+    /// `PcTargetByReaction(direction, range, min, max, kind)`: the first hate-list player in
+    /// the area that is in a hit reaction (kind 0 any).
+    PlayerInReaction {
+        direction: i32,
+        range: i32,
+        min_distance: f32,
+        max_distance: f32,
+        kind: u8,
+    },
+    /// `IsTargetInReaction(kind) == expected`.
+    TargetInReaction {
+        kind: u8,
+        expected: bool,
+    },
+    /// `PcTargetByLastAggroTarget()`: aims at the player the NPC targeted before its current
+    /// aggro target.
+    LastAggroTarget,
     /// `GetTargetDistanceEx() <op> n`: the 3D distance to the target over the NPC's scale.
     TargetDistanceScaled {
         compare: Compare,

@@ -81,7 +81,7 @@ Everything below passes headless or encrypted loopback tests but has not been co
 
 - [ ] Remaining historical aggro rules: aggro from heals (dispatched through a virtual call on the healed creature), NPC party sharing (`aggroSendToPartyDistance`), shared hate lists (`aggroShareGroupId`, split between owners), `aggroIgnoreClanName`, and terrain occlusion in the sight test.
 - [ ] Remaining anger rules: the abnormalities applied on entering and leaving anger mode, `onChangeAngerMode`, anger when a party member dies (`modeOnProbabilityWhenPartyMemberDead`) and on counter-flee.
-- [ ] The remaining target selectors (the `NpcTargetBy*` family, `TargetMyOwner(Target)`, `PcTargetByReaction`, `PcTargetByLastAggroTarget`) and the skill's minimum range for `PcTargetByDirectionEx`.
+- [ ] The remaining target selectors (`NpcTargetByAbnormalCount`, `NpcTargetBySkillCategoryUsedEx`, `TargetPreemptiveStrike`, `PcTargetByTemplateId`) and the skill's minimum range for `PcTargetByDirectionEx`. Reaction selectors accept any reaction kind, since only push and air reactions are modelled.
 - [ ] Remaining AI queries: the boss, territory, reaction and party-NPC queries, and `dynamicSpawn` rows that spawn a whole territory (`territoryId`). A work with an unsupported term is still left out. `GetPatternTime` reads the combat time until pattern lists change, and `IsHit` is inferred as "the last attack landed".
 - [ ] Party members share the PvE damage time that holds the combat stance (the historical damaged tick updates the user's group).
 - [ ] Player-vs-player combat. The server has no PvP damage path; when it does, apply blocks between players and the `ignoreDefence` flag GF authors on 14,993 player skills.

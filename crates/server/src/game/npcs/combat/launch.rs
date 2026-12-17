@@ -45,7 +45,7 @@ impl SpawnedNpc {
         let chosen = self.choose_work_for(target, &candidates, world, now);
         // A target selector aims this work at another player of the hate list.
         let (target_id, target_npc, target_xyz, dist) = match self.combat_ai.aimed.take() {
-            Some(aimed) => (aimed.char_id, None, aimed.xyz, aimed.distance),
+            Some(aimed) => (aimed.char_id, aimed.npc, aimed.xyz, aimed.distance),
             None => (target_id, target_npc, target_xyz, dist),
         };
         let (authored, chosen_skill) = match chosen {
