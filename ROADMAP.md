@@ -83,7 +83,6 @@ Everything below passes headless or encrypted loopback tests but has not been co
 - [ ] Remaining anger rules: the abnormalities applied on entering and leaving anger mode, `onChangeAngerMode`, anger when a party member dies (`modeOnProbabilityWhenPartyMemberDead`) and on counter-flee.
 - [ ] The remaining target selectors (`NpcTargetByAbnormalCount`, `NpcTargetBySkillCategoryUsedEx`, `TargetPreemptiveStrike`, `PcTargetByTemplateId`) and the skill's minimum range for `PcTargetByDirectionEx`. Reaction selectors accept any reaction kind, since only push and air reactions are modelled.
 - [ ] Remaining AI queries: the boss, territory, reaction and party-NPC queries, and `dynamicSpawn` rows that spawn a whole territory (`territoryId`). A work with an unsupported term is still left out. `GetPatternTime` reads the combat time until pattern lists change, and `IsHit` is inferred as "the last attack landed".
-- [ ] Party members share the PvE damage time that holds the combat stance (the historical damaged tick updates the user's group).
 - [ ] Player-vs-player combat. The server has no PvP damage path; when it does, apply blocks between players and the `ignoreDefence` flag GF authors on 14,993 player skills.
 - [ ] The monster answer to repeated blocks. The historical server forces an authored attack after a number of blocks, but only two TW `100.02` AI entries use it and GF ships no AI data; implement it only with GF evidence.
 - [ ] Authoritative grounded and air reactions with validated position reports.

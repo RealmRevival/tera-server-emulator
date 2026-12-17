@@ -48,6 +48,9 @@ pub struct Player {
     /// When an NPC last damaged this player (the historical PvE damage-taken time); it
     /// starts and holds the combat stance. Cleared when the stance ends.
     pub pve_damaged_at: Option<std::time::Instant>,
+    /// When the player's combat stance last ended; older shared party damage cannot restart
+    /// it.
+    pub pve_cleared_at: Option<std::time::Instant>,
     /// The skills the player started recently, newest last, for the NPC AI's skill category
     /// selectors.
     pub recent_skills: std::collections::VecDeque<SkillUse>,

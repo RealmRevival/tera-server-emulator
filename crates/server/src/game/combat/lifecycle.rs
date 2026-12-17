@@ -235,6 +235,7 @@ pub async fn tick(
 pub fn update_stance(npcs: &WorldNpcs, visit: &mut Visit) -> io::Result<Vec<Vec<u8>>> {
     let now = tokio::time::Instant::now();
     let timeout = combat_timeout_pve();
+    visit.share_pve_damage();
     let damaged_at = visit
         .take_pve_damaged_at(false)
         .map(tokio::time::Instant::from_std);

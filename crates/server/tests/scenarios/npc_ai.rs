@@ -44,6 +44,85 @@ async fn a_monster_hit_puts_a_peaceful_player_into_combat_stance() {
 }
 
 #[tokio::test]
+async fn a_hit_on_a_party_member_puts_the_whole_party_into_combat() {
+    let temp = tempfile::tempdir().unwrap();
+    let db = test_store(&temp.path().join("test.db"));
+    let rules_path = temp.path().join("gameplay.json");
+    std::fs::write(
+        &rules_path,
+        r#"{"Npcs":[{
+            "Npc": {"HuntingZoneId": 9, "TemplateId": 502},
+            "Name": "Wolf",
+            "Level": 5,
+            "MaxHp": 5000,
+            "Behavior": {"Aggressive": true, "AggroRadius": 300.0, "AttackRange": 250.0,
+                "AttackDamage": 1, "AttackCooldownMs": 500},
+            "Spawns": [{"ZoneId": 5, "X": 16280.0, "Y": 1253.0, "Z": -4410.0}]
+        }]}"#,
+    )
+    .unwrap();
+    std::fs::write(
+        temp.path().join("npc_skills.json"),
+        r#"[{"HuntingZoneId": 9, "TemplateId": 502, "Skills": [{"SkillId": 1106, "DurationMs": 1400, "AttackRange": 250.0}]}]"#,
+    )
+    .unwrap();
+    let mut catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
+    catalog.load_gameplay_rules(&rules_path).unwrap();
+    let (address, server) = host_test_world(db, Arc::new(catalog), None, 2).await;
+    let mut alice = TestClient::connect(address, "first", 1).await;
+    let mut boris = TestClient::connect(address, "second", 2).await;
+    // Boris walks far out of the wolf's sight; only Alice can be bitten.
+    boris
+        .send(C_PLAYER_LOCATION {
+            X: 19260.0,
+            Y: 1253.0,
+            Z: -4410.0,
+            DestX: 19260.0,
+            DestY: 1253.0,
+            DestZ: -4410.0,
+            ..Default::default()
+        })
+        .await;
+    alice
+        .send(C_REQUEST_CONTRACT {
+            Name: "Boris".into(),
+            Type: 4,
+            ..Default::default()
+        })
+        .await;
+    let invite = boris.receive_next::<S_REQUEST_CONTRACT>().await;
+    boris
+        .send(C_ACCEPT_CONTRACT {
+            Type: 4,
+            Id: invite.Id,
+        })
+        .await;
+    let hit = alice.receive_next::<S_EACH_SKILL_RESULT>().await;
+    assert_eq!(hit.Target, player_game_id(1));
+    // Boris enters combat from Alice's damage, without a bite of his own.
+    loop {
+        let frame = boris.read().await;
+        let code = field_u16(&frame, 2).unwrap();
+        if code == opcode::S_EACH_SKILL_RESULT {
+            assert_ne!(
+                S_EACH_SKILL_RESULT::decode(&frame).unwrap().Target,
+                player_game_id(2),
+                "Boris was bitten himself"
+            );
+        }
+        if code == opcode::S_USER_STATUS {
+            let stance = S_USER_STATUS::decode(&frame).unwrap();
+            if stance.GameId == player_game_id(2) {
+                assert_eq!(stance.Status, 1);
+                break;
+            }
+        }
+    }
+    drop((alice, boris));
+    server.await.unwrap();
+}
+
+#[tokio::test]
 async fn aggressive_npc_kills_player_and_revive_restores_vitals() {
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path().join("test.db");

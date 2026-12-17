@@ -122,6 +122,7 @@ fn watcher(registry: &NpcRegistry) -> (Players, mpsc::Receiver<Vec<u8>>) {
             skill_hit_invincibility: None,
             block: Default::default(),
             pve_damaged_at: None,
+            pve_cleared_at: None,
             recent_skills: Default::default(),
         },
     );
@@ -422,6 +423,7 @@ fn a_conversation_holds_the_npc_and_its_end_cancels_the_talking_pose() {
             skill_hit_invincibility: None,
             block: Default::default(),
             pve_damaged_at: None,
+            pve_cleared_at: None,
             recent_skills: Default::default(),
         },
     );

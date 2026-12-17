@@ -308,6 +308,7 @@ impl Visit {
                 skill_hit_invincibility: None,
                 block: Default::default(),
                 pve_damaged_at: None,
+                pve_cleared_at: None,
                 recent_skills: Default::default(),
             },
         );
@@ -330,9 +331,56 @@ impl Visit {
         let mut online = self.online.lock();
         let player = online.players.get_mut(&self.state.character.Id)?;
         if clear {
+            player.pve_cleared_at = Some(Instant::now());
             player.pve_damaged_at.take()
         } else {
             player.pve_damaged_at
+        }
+    }
+
+    /// Like the historical damaged time, which the server also writes into the victim's
+    /// party, shares this player's latest PvE damage with party members in the same zone.
+    /// A member whose stance ended after that damage keeps its peace; a member at peace is
+    /// woken to start its stance.
+    pub(crate) fn share_pve_damage(&self) {
+        let id = self.state.character.Id;
+        let members: Vec<i32> = self
+            .parties
+            .lock()
+            .members(id)
+            .iter()
+            .map(|member| member.id)
+            .filter(|&member| member != id)
+            .collect();
+        if members.is_empty() {
+            return;
+        }
+        let mut online = self.online.lock();
+        let Some((taken, zone)) = online
+            .players
+            .get(&id)
+            .and_then(|player| Some((player.pve_damaged_at?, player.zone)))
+        else {
+            return;
+        };
+        for member in members {
+            let Some(player) = online.players.get_mut(&member) else {
+                continue;
+            };
+            if player.zone != zone
+                || player.hp <= 0
+                || player
+                    .pve_cleared_at
+                    .is_some_and(|cleared| cleared >= taken)
+                || player.pve_damaged_at.is_some_and(|known| known >= taken)
+            {
+                continue;
+            }
+            let wake = player.pve_damaged_at.is_none();
+            player.pve_damaged_at = Some(taken);
+            if wake {
+                let _ = player.work_mailbox.try_send(WorkEvent::PveDamaged);
+            }
         }
     }
 
