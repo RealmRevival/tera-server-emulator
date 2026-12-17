@@ -229,7 +229,7 @@ pub async fn tick(
         && visit
             .combat
             .last_combat_at
-            .is_some_and(|t| now >= t + combat_peace_grace())
+            .is_some_and(|t| now >= t + COMBAT_PEACE_GRACE)
     {
         if npcs.lock().has_aggro_on(visit.character().Id) {
             visit.combat.last_combat_at = Some(now);

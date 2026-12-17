@@ -138,7 +138,7 @@ pub(super) async fn learn_skill(
     frames.extend(crate::inventory::initial(db.clone(), catalog.clone(), visit).await?);
     frames.push(crate::services::crest_info(db.clone(), owner).await?);
     // Condition tasks waiting for this skill complete when it is learned.
-    let learned = request.Id & 0x0FFF_FFFF;
+    let learned = crate::combat::skill_template(u64::from(request.Id));
     frames.extend(
         crate::quests::credit_objectives(db, catalog, visit, move |_, task| {
             task.learned_skill_credits(learned)

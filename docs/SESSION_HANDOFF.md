@@ -1,5 +1,7 @@
 # Session Handoff
 
+Hardcode audit of the latest commits. Departure travel now waits `S1ActionScripts@playingTime` (GF extraction, plus `departureScriptMs` in the work effect tables) instead of a script ID table and a `cfg!(test)` shortcut; a missing length reports `missing_script_length` and waits 3 s. Rebuild the runtime catalog to pick up native script lengths. The historical server leaves PvE combat once no living enemy holds aggro, otherwise after `timeoutOnPve` without PvE damage; the 2 s pause is ours and the aggro-held timeout exit is still missing. Server scenarios moved to `crates/server/tests/scenarios` (public API only); visit white-box checks moved to `state/world/tests.rs`.
+
 Pinned emu-reporting for playtest pagination and datasheet coverage. Summary output matched all existing register pages on isolated copies. Game data and labels remain local.
 
 RealmRevival now hosts the project and shared libraries. Keep the old GitHub namespace unused so installed launchers can follow redirects.

@@ -35,7 +35,7 @@ async fn storefront_checks_range_and_settles_mixed_baskets_atomically() {
     catalog.load_gameplay_rules(&rules).unwrap();
     let (address, server) = host_test_world(db, Arc::new(catalog), None, 1).await;
     let mut alice = TestClient::connect(address, "first", 1).await;
-    let game_id = online::game_id(1);
+    let game_id = player_game_id(1);
     let open = C_REQUEST_CONTRACT {
         Type: 9,
         ..Default::default()
@@ -69,7 +69,7 @@ async fn storefront_checks_range_and_settles_mixed_baskets_atomically() {
     };
     alice
         .send(C_STORE_BUY_ADD_BASKET {
-            GameId: online::game_id(2),
+            GameId: player_game_id(2),
             ..buy.clone()
         })
         .await;

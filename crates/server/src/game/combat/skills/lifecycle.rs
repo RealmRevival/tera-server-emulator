@@ -30,7 +30,7 @@ pub(in crate::game::combat) async fn handle_release_press_skill(
     let (_, xyz) = visit.location();
     let heading = visit.heading();
     let template_id = visit.template_id();
-    let player_skill_id = (finished.skill_id & SKILL_TEMPLATE_MASK) as u32;
+    let player_skill_id = skill_template(finished.skill_id);
     let skill_info = catalog
         .combat
         .player_skill(template_id, player_skill_id)

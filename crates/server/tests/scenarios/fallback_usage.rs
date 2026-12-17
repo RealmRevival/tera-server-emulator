@@ -3,11 +3,8 @@
 use super::*;
 use serde_json::{Value, json};
 
-fn report(usage: &fallbacks::Usage, directory: &Path) -> Vec<Value> {
-    let path = directory.join("fallback_usage.json");
-    // Both periodic and shutdown snapshots replace the existing file.
-    usage.write(&path).unwrap();
-    usage.write(&path).unwrap();
+/// The shutdown snapshot replaces any periodic report already written to the same file.
+fn report(path: &Path) -> Vec<Value> {
     let report: Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
     assert_eq!(report["format_version"], 1);
     assert_eq!(report["events_without_entry"], 0);
@@ -34,7 +31,9 @@ async fn encrypted_actions_report_defaults_and_count_a_blocked_teleport_once_per
     )
     .unwrap();
     let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
-    let (address, server, usage) = host_test_world_observed(db, catalog, None, 1).await;
+    let path = temp.path().join("fallback_usage.json");
+    let (address, server) =
+        host_test_world_reporting(db, catalog, None, 1, Some(path.clone())).await;
     let mut client = TestClient::connect(address, "first", 1).await;
     assert_eq!(client.journal.Quests[0].Step, 1);
     let cast = C_START_SKILL {
@@ -74,7 +73,7 @@ async fn encrypted_actions_report_defaults_and_count_a_blocked_teleport_once_per
     server.await.unwrap();
 
     assert_eq!(
-        report(&usage, temp.path()),
+        report(&path),
         [
             json!({"area":"player_skill","template_id":10101,"skill_id":10100,
                 "reason":"missing_definition","uses":2}),
@@ -104,7 +103,9 @@ async fn encrypted_client_observes_catalogued_npc_timing_and_range_fallbacks() {
     ).unwrap();
     let mut catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
     catalog.load_gameplay_rules(&rules).unwrap();
-    let (address, server, usage) = host_test_world_observed(db, Arc::new(catalog), None, 1).await;
+    let path = temp.path().join("fallback_usage.json");
+    let (address, server) =
+        host_test_world_reporting(db, Arc::new(catalog), None, 1, Some(path.clone())).await;
     let mut client = TestClient::connect(address, "first", 1).await;
     client.expect(opcode::S_SPAWN_NPC).await;
     client.expect(opcode::S_NPC_STATUS).await;
@@ -114,7 +115,7 @@ async fn encrypted_client_observes_catalogued_npc_timing_and_range_fallbacks() {
     drop(client);
     server.await.unwrap();
     assert_eq!(
-        report(&usage, temp.path()),
+        report(&path),
         [
             json!({"area":"npc_attack","hunting_zone_id":9,"template_id":502,"skill_id":1106,
                 "reason":"missing_hit_delay","uses":1}),

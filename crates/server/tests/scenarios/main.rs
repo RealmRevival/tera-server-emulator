@@ -1,15 +1,24 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+
+//! Encrypted loopback scenarios: each test hosts an in-process world through the public
+//! `ServerConfig`/`spawn_server` API and drives it with headless clients.
 use parking_lot::Mutex;
 
-use std::{path::Path, sync::Arc, time::Duration};
+use std::{
+    path::{Path, PathBuf},
+    sync::Arc,
+    time::Duration,
+};
 
 use tera_database::Store;
 use tera_protocol::{packets::*, wire::Packet};
 
-use super::*;
-use crate::headless::{HeadlessClient as TestClient, read_frame};
+#[path = "../common/mod.rs"]
+mod common;
+use common::{HeadlessClient as TestClient, read_frame};
 use tera_datacenter::RuntimeCatalog;
 use tera_protocol::{field_u16, frame, opcode};
+use tera_server::{Database, ServerConfig, spawn_server};
 use tokio::io::AsyncWriteExt;
 
 mod abnormalities;
@@ -34,7 +43,7 @@ async fn start_test_world(
     host_test_world(db, Arc::default(), solo_zone, 2).await
 }
 
-fn test_store(path: &Path) -> persistence::Database {
+fn test_store(path: &Path) -> Database {
     let db = Arc::new(Mutex::new(Store::open(path).unwrap()));
     for (account, name) in [("first", "Alice"), ("second", "Boris")] {
         db.lock()
@@ -51,7 +60,7 @@ fn test_store(path: &Path) -> persistence::Database {
 }
 
 // These characters have already used or discarded their starter loadout.
-fn empty_inventory_fixture(path: &Path) -> persistence::Database {
+fn empty_inventory_fixture(path: &Path) -> Database {
     let store = test_store(path);
     rusqlite::Connection::open(path)
         .unwrap()
@@ -63,36 +72,38 @@ fn empty_inventory_fixture(path: &Path) -> persistence::Database {
     store
 }
 
+/// Player game IDs on the wire tag the character ID with the user object class bit.
+fn player_game_id(character_id: i32) -> u64 {
+    0x0000_8000_0000_0000 | u64::from(character_id as u32)
+}
+
 async fn host_test_world(
-    db: persistence::Database,
+    db: Database,
     catalog: Arc<RuntimeCatalog>,
     solo_zone: Option<i32>,
     connections: usize,
 ) -> (std::net::SocketAddr, tokio::task::JoinHandle<()>) {
-    let (address, server, _) = host_test_world_observed(db, catalog, solo_zone, connections).await;
-    (address, server)
+    host_test_world_reporting(db, catalog, solo_zone, connections, None).await
 }
 
-async fn host_test_world_observed(
-    db: persistence::Database,
+/// Hosts a scenario world that writes its fallback usage report to `fallback_report` when the
+/// last scenario client disconnects.
+async fn host_test_world_reporting(
+    db: Database,
     catalog: Arc<RuntimeCatalog>,
     solo_zone: Option<i32>,
     connections: usize,
-) -> (
-    std::net::SocketAddr,
-    tokio::task::JoinHandle<()>,
-    Arc<fallbacks::Usage>,
-) {
+    fallback_report: Option<PathBuf>,
+) -> (std::net::SocketAddr, tokio::task::JoinHandle<()>) {
     let mut config = ServerConfig::new(db, catalog).unwrap();
     config.name = "Test".into();
     config.solo_zones.extend(solo_zone);
-    let usage = Arc::new(fallbacks::Usage::default());
-    let server = runtime::start(config, Some(connections), usage.clone())
-        .await
-        .unwrap();
+    config.scenario_connections = Some(connections);
+    config.fallback_path = fallback_report;
+    let server = spawn_server(config).await.unwrap();
     let address = server.game_addr;
     let task = tokio::spawn(async move { server.run_until(std::future::pending()).await.unwrap() });
-    (address, task, usage)
+    (address, task)
 }
 
 #[tokio::test]

@@ -66,7 +66,7 @@ async fn run_work_outcome(solo: bool) {
         })
         .await;
     let effect = receive_matching::<S_ABNORMALITY_BEGIN>(&mut first, |effect| {
-        effect.Target == online::game_id(1)
+        effect.Target == player_game_id(1)
     })
     .await;
     assert_eq!((effect.Id, effect.Duration), (888, 1200));
@@ -98,7 +98,7 @@ async fn run_work_outcome(solo: bool) {
             match field_u16(&frame, 2).unwrap() {
                 opcode::S_ABNORMALITY_BEGIN => {
                     let effect = S_ABNORMALITY_BEGIN::decode(&frame).unwrap();
-                    got_abnormality |= effect.Id == 888 && effect.Target == online::game_id(2);
+                    got_abnormality |= effect.Id == 888 && effect.Target == player_game_id(2);
                 }
                 opcode::S_SPAWN_NPC => {
                     got_npc |= S_SPAWN_NPC::decode(&frame).unwrap().GameId == spawned.GameId
@@ -128,7 +128,7 @@ async fn run_work_outcome(solo: bool) {
         })
         .await;
     let refresh = receive_matching::<S_ABNORMALITY_REFRESH>(&mut first, |effect| {
-        effect.Target == online::game_id(1)
+        effect.Target == player_game_id(1)
     })
     .await;
     assert_eq!(refresh.Id, 888);
@@ -137,13 +137,13 @@ async fn run_work_outcome(solo: bool) {
             let frame = read_packet(&mut second).await;
             match field_u16(&frame, 2).unwrap() {
                 opcode::S_ABNORMALITY_END
-                    if S_ABNORMALITY_END::decode(&frame).unwrap().Target == online::game_id(2) =>
+                    if S_ABNORMALITY_END::decode(&frame).unwrap().Target == player_game_id(2) =>
                 {
                     break;
                 }
                 opcode::S_ABNORMALITY_REFRESH => assert_ne!(
                     S_ABNORMALITY_REFRESH::decode(&frame).unwrap().Target,
-                    online::game_id(2)
+                    player_game_id(2)
                 ),
                 _ => {}
             }
@@ -153,7 +153,7 @@ async fn run_work_outcome(solo: bool) {
         let frame = read_packet(&mut first).await;
         match field_u16(&frame, 2).unwrap() {
             opcode::S_ABNORMALITY_END
-                if S_ABNORMALITY_END::decode(&frame).unwrap().Target == online::game_id(1) =>
+                if S_ABNORMALITY_END::decode(&frame).unwrap().Target == player_game_id(1) =>
             {
                 break;
             }

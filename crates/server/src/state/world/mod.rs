@@ -39,6 +39,8 @@ mod presence;
 mod progression;
 mod settings;
 mod stats;
+#[cfg(test)]
+mod tests;
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) enum ItemCooldown {

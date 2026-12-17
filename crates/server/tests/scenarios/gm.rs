@@ -155,7 +155,7 @@ async fn workshop_commands_use_owned_stacks_and_persistent_pockets() {
     );
     client
         .send(C_MOVE_ITEM {
-            GameId: online::game_id(1),
+            GameId: player_game_id(1),
             FromPocket: 1,
             ..Default::default()
         })
@@ -178,7 +178,7 @@ async fn workshop_commands_use_owned_stacks_and_persistent_pockets() {
     db.lock().revive_with_wear(1, 100, 10, 5).unwrap();
     client
         .send(C_UNEQUIP_ITEM {
-            GameId: online::game_id(1),
+            GameId: player_game_id(1),
             ProfileSlot: 1,
             InvenSlot: 1,
             ..Default::default()

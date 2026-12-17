@@ -1,6 +1,6 @@
 # Architecture
 
-The server organizes transport and HTTP under frontend, packet entry points under handlers, simulation and rules under game, and live actors, players, parties and visits under state. The canonical request registry stays in handlers.rs. Server scenarios and external integration tests share tests/common without shipping a test client.
+The server organizes transport and HTTP under frontend, packet entry points under handlers, simulation and rules under game, and live actors, players, parties and visits under state. The canonical request registry stays in handlers.rs. Encrypted scenarios live in `crates/server/tests/scenarios` and host worlds only through the public `ServerConfig`/`spawn_server` API (`scenario_connections` selects the accelerated scenario host); they share `tests/common` with the lifecycle tests, so no test client ships in the library. White-box checks of private state stay as unit tests beside their module.
 
 The server binary owns logging, launcher stdin and Ctrl+C. The tera-server library binds the game and loopback HTTP listeners before spawning the runtime. ServerConfig::new accepts an injected database and runtime catalog with ephemeral ports. ServerConfig::from_env loads production settings. RunningServer reports both bound addresses and supports awaited shutdown.
 

@@ -157,8 +157,16 @@ pub async fn tick(
                         }
                         .encode()?,
                     );
+                    if template.departure_script_ms == 0 {
+                        visit.fallback_usage.record(Fallback::WorkObjectTeleport {
+                            quest_id: template.quest_id,
+                            work_object_id: work_id,
+                            teleport_id: template.teleport_id,
+                            reason: TravelReason::MissingScriptLength,
+                        });
+                    }
                     visit.work_objects.schedule_departure(
-                        template.departure_script_id,
+                        template.departure_script_ms,
                         dest.zone_id,
                         [dest.x, dest.y, dest.z],
                         heading,

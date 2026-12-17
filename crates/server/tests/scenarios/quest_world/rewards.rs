@@ -38,7 +38,7 @@ async fn emun_document_opens_owned_letter_again_without_double_credit() {
     let (address, server) = host_test_world(db.clone(), Arc::new(catalog), None, 1).await;
     let mut client = TestClient::connect(address, "first", 1).await;
     let request = |key| C_USE_ITEM {
-        OwnerId: online::game_id(1),
+        OwnerId: player_game_id(1),
         ItemId: 81257,
         DbId: key,
         ..Default::default()

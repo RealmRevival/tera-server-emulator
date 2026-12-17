@@ -4,15 +4,10 @@ mod fallbacks;
 mod frontend;
 mod game;
 mod handlers;
-#[cfg(test)]
-#[path = "../tests/common/mod.rs"]
-mod headless;
 pub mod logging;
 mod persistence;
 mod runtime;
 mod state;
-#[cfg(test)]
-mod tests;
 mod timing;
 
 pub use config::ServerConfig;
