@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 use super::*;
+use tera_database::Container;
 
 #[tokio::test]
 async fn configured_companion_registration_consumes_the_selected_owned_stack_once() {
@@ -692,15 +693,31 @@ async fn warehouse_contract_transfers_sort_and_reject_stale_requests() {
         .await;
     alice.expect(opcode::S_ITEMLIST).await;
     alice.expect(opcode::S_VIEW_WARE_EX).await;
+    let relocate = |id, from, to| C_MOVE_WARE_POS {
+        DbId: id,
+        FromSlot: from,
+        ToSlot: to,
+        ..Default::default()
+    };
+    alice.send(relocate(split, 5, 29)).await;
+    let relocated = alice.receive::<S_VIEW_WARE_EX>().await;
+    assert_eq!(
+        (relocated.Items[1].Slot, relocated.Items[1].DbId),
+        (29, split)
+    );
+    alice.send(relocate(split, 2, 29)).await;
+    alice.send(relocate(0, 29, 2)).await;
+    ping(&mut alice).await;
     alice
         .send(C_MOVE_WARE_POS {
-            FromSlot: 5,
+            DbId: split,
+            FromSlot: 29,
             ToSlot: 2,
             ..Default::default()
         })
         .await;
     let moved = alice.receive::<S_VIEW_WARE_EX>().await;
-    assert_eq!((moved.Items[0].DbId, moved.Items[1].Slot), (split, 5));
+    assert_eq!((moved.Items[0].DbId, moved.Items[1].Slot), (split, 29));
     alice
         .send(C_WAREHOUSE_AUTO_SORT {
             Unk1: 1,
@@ -708,7 +725,19 @@ async fn warehouse_contract_transfers_sort_and_reject_stale_requests() {
         })
         .await;
     ping(&mut alice).await;
-    alice.send(C_WAREHOUSE_AUTO_SORT::default()).await;
+    alice
+        .send(C_WAREHOUSE_AUTO_SORT {
+            PageSize: 73,
+            ..Default::default()
+        })
+        .await;
+    ping(&mut alice).await;
+    alice
+        .send(C_WAREHOUSE_AUTO_SORT {
+            PageSize: 72,
+            ..Default::default()
+        })
+        .await;
     let sorted = alice.receive::<S_VIEW_WARE_EX>().await;
     assert_eq!((sorted.Items[0].Slot, sorted.Items[0].Id), (0, 500));
     assert_eq!((sorted.Items[1].Slot, sorted.Items[1].DbId), (1, split));
@@ -720,6 +749,22 @@ async fn warehouse_contract_transfers_sort_and_reject_stale_requests() {
         ToSlot: 0,
         ..Default::default()
     };
+    let stock: Vec<_> = (1..Container::Inventory.capacity())
+        .map(|slot| (100 + slot, 1))
+        .collect();
+    db.lock().exchange(1, &stock, 0).unwrap().unwrap();
+    alice
+        .send(C_GET_WARE_ITEM {
+            ToSlot: -1,
+            ToPocket: -1,
+            ..take(1)
+        })
+        .await;
+    assert_eq!(
+        alice.receive::<S_SYSTEM_MESSAGE>().await.Message,
+        format!("@{}", tera_protocol::sysmsg::id("SMT_INVEN_FULL").unwrap())
+    );
+    assert_eq!(db.lock().items(1, Container::Vault).unwrap()[1].amount, 3);
     alice.send(take(0)).await;
     alice
         .send(C_GET_WARE_ITEM {
@@ -735,6 +780,25 @@ async fn warehouse_contract_transfers_sort_and_reject_stale_requests() {
         (bag.Items[0].DbId, 7)
     );
     assert_eq!(alice.receive::<S_VIEW_WARE_EX>().await.Items[1].Amount, 1);
+    alice
+        .send(C_PUT_WARE_ITEM {
+            ToSlot: 0,
+            ..put(7)
+        })
+        .await;
+    let after = alice.receive::<S_ITEMLIST>().await;
+    assert!(
+        !after
+            .Items
+            .iter()
+            .any(|item| item.DbId == bag.Items[0].DbId)
+    );
+    let deposited = alice.receive::<S_VIEW_WARE_EX>().await;
+    assert_eq!(deposited.Items[0].DbId, sorted.Items[0].DbId);
+    assert_eq!(
+        (deposited.Items[2].Slot, deposited.Items[2].DbId),
+        (2, bag.Items[0].DbId)
+    );
     alice
         .send(C_CANCEL_CONTRACT {
             Type: 26,

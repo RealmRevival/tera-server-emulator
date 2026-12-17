@@ -3,6 +3,7 @@
 
 use super::*;
 use std::sync::atomic::{AtomicI32, Ordering};
+use tera_database::MoveOutcome;
 
 const WAREHOUSE_CONTRACT: i32 = 26;
 static NEXT_WAREHOUSE_ID: AtomicI32 = AtomicI32::new(1);
@@ -123,7 +124,8 @@ impl Inventory<'_> {
                 swap: true,
                 expected_id: (request.id != 0).then_some(request.id as i64),
             };
-            self.db
+            match self
+                .db
                 .move_quantity(
                     self.owner,
                     movement,
@@ -131,7 +133,16 @@ impl Inventory<'_> {
                     request.template,
                 )
                 .map_err(io::Error::other)?
-                .is_some()
+            {
+                MoveOutcome::Moved(_) => true,
+                MoveOutcome::Full if !deposit => {
+                    return crate::social::system_message("SMT_INVEN_FULL", &[]);
+                }
+                MoveOutcome::Full => {
+                    return crate::social::system_message("SMT_WAREHOUSE_FULL", &[]);
+                }
+                MoveOutcome::Rejected => false,
+            }
         };
         if !changed {
             return Ok(Vec::new());
@@ -189,8 +200,8 @@ impl Inventory<'_> {
                 let r = C_MOVE_WARE_POS::decode(packet)?;
                 if !self.is_self(r.GameId)
                     || !personal(r.Container)
-                    || r.Unk1 != 0
-                    || r.Unk2 != 0
+                    || r.DbId == 0
+                    || r.DbId > i64::MAX as u64
                     || r.Unk3 != 0
                     || r.FromSlot >= Container::Vault.destination_capacity()
                 {
@@ -204,7 +215,7 @@ impl Inventory<'_> {
                     to: Container::Vault,
                     destination: Some(r.ToSlot),
                     swap: true,
-                    expected_id: None,
+                    expected_id: Some(r.DbId as i64),
                 };
                 if self
                     .db
@@ -219,7 +230,10 @@ impl Inventory<'_> {
             opcode::C_WAREHOUSE_AUTO_SORT => {
                 let r = C_WAREHOUSE_AUTO_SORT::decode(packet)?;
                 // Only the default personal page is modeled.
-                if !personal(r.Container) || r.Unk1 != 0 || r.Unk2 != 0 {
+                if !personal(r.Container)
+                    || r.Unk1 != 0
+                    || r.PageSize != Container::Vault.destination_capacity() as i32
+                {
                     return Ok(Vec::new());
                 }
                 self.db.sort_vault(self.owner).map_err(io::Error::other)?;
