@@ -297,7 +297,7 @@ impl NpcRegistry {
                     from: npc_xyz,
                 });
             }
-            if resolve_attack_hit(
+            let hits = resolve_attack_hit(
                 npc,
                 &attack,
                 &impact,
@@ -305,7 +305,9 @@ impl NpcRegistry {
                 &mut self.next_hit_id,
                 self.catalog.as_deref(),
                 timing,
-            ) {
+            );
+            npc.combat_ai.note_hit(hits.landed);
+            if hits.target_died {
                 // The killed player leaves the hate list; the next entry becomes the target.
                 npc.drop_aggro(attack.target_id);
                 npc.combat_ai.reset();
@@ -435,8 +437,17 @@ impl SpawnedNpc {
                 npc_fight
                     .1
                     .extend(npc_hits(self, &attack, &impact, npc_fight.0));
-                if resolve_attack_hit(self, &attack, &impact, online, next_hit_id, catalog, timing)
-                {
+                let hits = resolve_attack_hit(
+                    self,
+                    &attack,
+                    &impact,
+                    online,
+                    next_hit_id,
+                    catalog,
+                    timing,
+                );
+                self.combat_ai.note_hit(hits.landed);
+                if hits.target_died {
                     target_died = true;
                     attack.impacts.clear();
                 }

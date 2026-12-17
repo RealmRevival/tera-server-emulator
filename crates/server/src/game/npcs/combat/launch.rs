@@ -7,7 +7,7 @@ use super::*;
 impl SpawnedNpc {
     pub(in crate::game::npcs) fn start_attack(
         &mut self,
-        online: &Online,
+        (online, npc_index): (&Online, &crate::npcs::fights::NpcIndex),
         now: Instant,
         target: (i32, Option<u64>, [f32; 3]),
         ranges: (f32, f32),
@@ -32,13 +32,17 @@ impl SpawnedNpc {
         .of(target_id)
         .with_health(player.map_or(0, |p| p.hp), player.map_or(0, |p| p.max_hp));
         let candidates = self.hate_list_views(online);
+        let world = crate::npcs::combat_ai::AiWorld {
+            online: Some(online),
+            npcs: Some(npc_index),
+        };
         if self.next_attack_at.is_some_and(|at| now < at)
             && !self.combat_ai.has_queued()
-            && !self.fire_trigger(target, &candidates, now)
+            && !self.fire_trigger(target, &candidates, world, now)
         {
             return true;
         }
-        let chosen = self.choose_work_for(target, &candidates, now);
+        let chosen = self.choose_work_for(target, &candidates, world, now);
         // A target selector aims this work at another player of the hate list.
         let (target_id, target_npc, target_xyz, dist) = match self.combat_ai.aimed.take() {
             Some(aimed) => (aimed.char_id, None, aimed.xyz, aimed.distance),

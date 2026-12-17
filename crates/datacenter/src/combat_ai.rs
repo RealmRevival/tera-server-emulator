@@ -98,14 +98,24 @@ pub enum NpcAiCondition {
     /// `PcTargetByDirection(direction, range, minDistance, maxDistance, pick)`: selects a player
     /// of the hate list inside the sector `heading + direction ± range / 2` (degrees) and
     /// between the two ground distances, and aims the work at it. `pick` chooses among several:
-    /// 0 the nearest, 1 the farthest, 2 the smallest absolute world direction, and
-    /// [`PICK_RANDOM`] any of them (`PcTargetByAreaRandom(direction, range, min, max)`).
+    /// 0 the nearest, 1 the farthest, 2 the smallest absolute world direction, 3 the lowest
+    /// and 4 the highest HP ratio, [`PICK_FIRST`] the first in aggro order and
+    /// [`PICK_RANDOM`] any of them.
+    ///
+    /// The same area selects for `PcTargetByAreaRandom(direction, range, min, max)`,
+    /// `PcTargetByHp(direction, range, min, max, hpMin, hpMax, pick)` (only players whose HP
+    /// ratio lies in `health`) and `PcTargetByAbnormal(direction, range, min, max, id)` (the
+    /// first player with abnormality `abnormality`).
     TargetInArea {
         direction: i32,
         range: i32,
         min_distance: f32,
         max_distance: f32,
         pick: u8,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        health: Option<[f32; 2]>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        abnormality: Option<u32>,
     },
     /// `GetTargetDir() > n`. The historical value is the target direction minus the NPC heading,
     /// in degrees truncated toward zero and not wrapped, so it ranges over `-359..=359`.
@@ -152,10 +162,74 @@ pub enum NpcAiCondition {
         compare: Compare,
         value: u32,
     },
+    /// `IsInAbnormality(id) == expected`: the NPC carries the abnormality.
+    InAbnormality {
+        id: u32,
+        expected: bool,
+    },
+    /// `IsTargetInAbnormality(id) == expected`: the target carries the abnormality.
+    TargetInAbnormality {
+        id: u32,
+        expected: bool,
+    },
+    /// `GetRangePcNum(min, max, range, offset, direction, mode) <op> n`: hate-list players in
+    /// the sector of `range` degrees centered `offset` ahead of the NPC in the direction
+    /// `heading + direction`, between the two distances from that center. With
+    /// `target_only` (mode 1) the value is whether the current target stands there.
+    PlayersInArea {
+        min_distance: f32,
+        max_distance: f32,
+        range: i32,
+        offset: f32,
+        direction: i32,
+        target_only: bool,
+        compare: Compare,
+        value: u32,
+    },
+    /// `GetNpcCountInRange(range) <op> n`: other living NPCs of the NPC's side within
+    /// `range` (the historical list is the NPC's group).
+    NpcsInRange {
+        range: f32,
+        compare: Compare,
+        value: u32,
+    },
+    /// `IsOutCombatSpace(distance) == expected`: the NPC stands farther than `distance` from
+    /// its spawn point on the ground.
+    OutOfCombatSpace {
+        distance: f32,
+        expected: bool,
+    },
+    /// `GetPatternTime() <op> ms`: time since the current pattern list started. Without
+    /// pattern list changes it is the combat time.
+    PatternTime {
+        compare: Compare,
+        value: f64,
+    },
+    /// `GetWorkIdExeCount(work) <op> n`: how often the NPC started `work` this fight.
+    WorkCount {
+        work: u32,
+        compare: Compare,
+        value: u32,
+    },
+    /// `IsHit() == expected`: whether the NPC's last attack hit a player.
+    LastAttackHit(bool),
+    /// `GetTargetDistanceEx() <op> n`: the 3D distance to the target over the NPC's scale.
+    TargetDistanceScaled {
+        compare: Compare,
+        value: f32,
+    },
+    /// `PcTargetByLastTarget()`: aims at the player the last target selector chose.
+    LastTarget,
+    /// `a OR b ...`: any of the alternatives, each a list of terms that all hold.
+    Any(Vec<Vec<NpcAiCondition>>),
+    /// `selector == 0`: no player satisfies the selector; the target stays.
+    NoTarget(Box<NpcAiCondition>),
 }
 
+/// `pick` value of a target selector that chooses the first accepted player in aggro order.
+pub const PICK_FIRST: u8 = 254;
 /// `pick` value of a target selector that chooses any accepted player at random.
-pub const PICK_RANDOM: u8 = 3;
+pub const PICK_RANDOM: u8 = 255;
 
 /// A comparison operator of an AI `preProcess` expression.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]

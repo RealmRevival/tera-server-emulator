@@ -34,7 +34,7 @@ pub use combat::{
 };
 pub use combat_ai::{
     Compare, NpcAiAction, NpcAiAttack, NpcAiCondition, NpcAiMove, NpcAiNext, NpcAiTrigger,
-    NpcCombatAi, NpcFlee, PICK_RANDOM,
+    NpcCombatAi, NpcFlee, PICK_FIRST, PICK_RANDOM,
 };
 pub use dungeon_events::{
     DungeonEvent, DungeonEventAction, DungeonEventTask, DungeonEventTrigger, DungeonEvents,

@@ -321,19 +321,24 @@ fn combat_ai_uses_anger_skill_when_enraged_and_checks_angle_and_class() {
     };
     let (ahead, behind) = (view(1, 1_820, 0), view(2, i16::MIN, 0));
     assert!(matches!(
-        npc.choose_work_for(ahead, &[ahead], now),
+        npc.choose_work_for(ahead, &[ahead], super::combat_ai::AiWorld::default(), now),
         Chosen::Act(NpcAiAction::Skill(3101))
     ));
     // The rear sector selects the player behind even though the target stands ahead, and the
     // work aims at that player.
     assert!(matches!(
-        npc.choose_work_for(ahead, &[ahead, behind], now),
+        npc.choose_work_for(
+            ahead,
+            &[ahead, behind],
+            super::combat_ai::AiWorld::default(),
+            now
+        ),
         Chosen::Act(NpcAiAction::Skill(3104))
     ));
     assert_eq!(npc.combat_ai.aimed.map(|view| view.char_id), Some(2));
     npc.enraged_until = Some(now + Duration::from_secs(36));
     assert!(matches!(
-        npc.choose_work_for(behind, &[behind], now),
+        npc.choose_work_for(behind, &[behind], super::combat_ai::AiWorld::default(), now),
         Chosen::Act(NpcAiAction::Skill(2104))
     ));
     assert!(
@@ -342,7 +347,7 @@ fn combat_ai_uses_anger_skill_when_enraged_and_checks_angle_and_class() {
     );
     let rogue = view(3, i16::MIN, 6);
     assert!(matches!(
-        npc.choose_work_for(rogue, &[rogue], now),
+        npc.choose_work_for(rogue, &[rogue], super::combat_ai::AiWorld::default(), now),
         Chosen::Act(NpcAiAction::Skill(2101))
     ));
 }

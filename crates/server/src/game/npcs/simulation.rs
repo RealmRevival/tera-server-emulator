@@ -277,6 +277,7 @@ impl NpcRegistry {
                 };
                 npc.engage(
                     &online,
+                    &npc_index,
                     now,
                     (0, Some(other), target_xyz),
                     (next_action_id, impact_deadlines),
@@ -332,6 +333,7 @@ impl NpcRegistry {
 
             npc.engage(
                 &online,
+                &npc_index,
                 now,
                 (target_id, None, target_xyz),
                 (next_action_id, impact_deadlines),
