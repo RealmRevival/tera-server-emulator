@@ -45,6 +45,9 @@ pub struct Player {
     pub skill_hit_invincibility: Option<SkillHitWindow>,
     /// Held defence skill and the last block it made.
     pub block: Block,
+    /// When an NPC last damaged this player (the historical `UpdateLastPvEDamagedTick`); it
+    /// starts and holds the combat stance. Cleared when the stance ends.
+    pub pve_damaged_at: Option<std::time::Instant>,
 }
 
 /// A short, server-issued push along the line away from the attacker.
@@ -197,6 +200,8 @@ pub struct GmReply {
 
 pub enum WorkEvent {
     RefreshNpcs,
+    /// An NPC hit this player while no PvE damage was on record: re-check the combat stance.
+    PveDamaged,
     Abnormality {
         origin: [f32; 3],
         radius: f32,

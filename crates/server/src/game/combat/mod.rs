@@ -2,7 +2,7 @@
 mod flights;
 use flights::{Flight, Launch, next_projectile_id};
 mod lifecycle;
-pub use lifecycle::tick;
+pub use lifecycle::{tick, update_stance};
 mod dispatch;
 pub use dispatch::dispatch;
 pub use skills::play_item_skill;
@@ -77,6 +77,8 @@ pub struct CombatState {
     boss_gauges: HashSet<u64>,
     in_combat: bool,
     last_combat_at: Option<tokio::time::Instant>,
+    /// When the player last hit an NPC (the historical `UpdateLastPvEDamageTick`).
+    pve_dealt_at: Option<tokio::time::Instant>,
     next_action_id: u32,
     next_hit_id: u32,
     /// Targets accepted by `C_CAN_LOCKON_TARGET` for the current lock-on skill.
@@ -313,11 +315,16 @@ impl CombatState {
 /// Pause after the last combat action before the stance is re-evaluated.
 ///
 /// The historical server leaves PvE combat on its next status update once no living enemy
-/// holds the player in its aggro list; only while one still does it waits
-/// `UserCombatStatus@timeoutOnPve` without PvE damage dealt or taken. The 2 s pause stands in
-/// for that update cadence (an emulator choice, not a datasheet value). The aggro-held
-/// `timeoutOnPve` exit is not modelled yet: a held aggro keeps the stance.
+/// holds the player in its aggro list; while one still does, it leaves once
+/// [`combat_timeout_pve`] passes without PvE damage dealt or taken. The 2 s pause stands in for
+/// that update cadence (an emulator choice, not a datasheet value).
 const COMBAT_PEACE_GRACE: Duration = Duration::from_secs(2);
+
+/// `UserCombatStatus@timeoutOnPve`: PvE damage dealt or taken within it starts the combat
+/// stance and keeps it while an enemy holds aggro.
+fn combat_timeout_pve() -> Duration {
+    Duration::from_millis(tera_assets::constant("combat_timeout_pve_ms") as u64)
+}
 
 fn stamina_frame(current: i32, max: i32) -> io::Result<Vec<u8>> {
     S_PLAYER_CHANGE_STAMINA {

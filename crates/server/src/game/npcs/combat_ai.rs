@@ -3,12 +3,12 @@
 //! linked follow-up works, flee rules, and anger-mode actions.
 
 use std::{
-    collections::HashMap,
+    collections::{HashMap, VecDeque},
     f32::consts::PI,
     time::{Duration, Instant},
 };
 
-use tera_datacenter::{NpcAiAction, NpcAiCondition, NpcAiMove, NpcAiNext};
+use tera_datacenter::{NpcAiAction, NpcAiCondition, NpcAiMove, NpcAiNext, PICK_RANDOM};
 
 use crate::damage::Roll;
 
@@ -28,6 +28,8 @@ pub(super) struct TargetView {
     /// Direction from the NPC to the target in TERA angle units (65,536 per turn).
     pub(super) angle: i16,
     pub(super) class: Option<i32>,
+    /// HP over maximum HP (`GetTargetHpRatio`); zero when unknown, like a missing target.
+    pub(super) health: f32,
 }
 
 impl TargetView {
@@ -40,6 +42,7 @@ impl TargetView {
             // Truncated to an integer, then wrapped to 16 bits like the historical server.
             angle: (radians * UNITS_PER_RADIAN) as i32 as i16,
             class,
+            health: 0.0,
         }
     }
 
@@ -47,12 +50,27 @@ impl TargetView {
         self.char_id = char_id;
         self
     }
+
+    pub(super) fn with_health(mut self, hp: i64, max_hp: i64) -> Self {
+        self.health = if max_hp > 0 {
+            hp as f32 / max_hp as f32
+        } else {
+            0.0
+        };
+        self
+    }
 }
 
 /// Historical target selection among the hate-list players a selector accepted: 0 the nearest
-/// on the ground, 1 the farthest, 2 the smallest absolute world direction from the NPC. Ties
-/// keep the earlier candidate.
-fn pick(origin: [f32; 3], mode: u8, candidates: &[TargetView]) -> Option<TargetView> {
+/// on the ground, 1 the farthest, 2 the smallest absolute world direction from the NPC, and
+/// `PICK_RANDOM` one chosen by `roll` (`0..1`). Ties keep the earlier candidate.
+fn pick(origin: [f32; 3], mode: u8, roll: f64, candidates: &[TargetView]) -> Option<TargetView> {
+    if mode == PICK_RANDOM {
+        let index = (roll * candidates.len() as f64) as usize;
+        return candidates
+            .get(index.min(candidates.len().saturating_sub(1)))
+            .copied();
+    }
     let ground = |view: &TargetView| super::dist_sq_2d(origin, view.xyz);
     candidates.iter().copied().reduce(|best, next| {
         let better = match mode {
@@ -108,6 +126,36 @@ pub(super) struct CombatAiState {
     /// The player the chosen work aims at, when a selector picked someone other than the
     /// aggro target.
     pub(super) aimed: Option<TargetView>,
+    /// When the NPC took its recent hits (`GetDamagedCount`).
+    damaged: DamagedHits,
+}
+
+/// The hits an NPC took in the last 64 seconds, the span of the historical per-second ring
+/// that `GetDamagedCount(seconds)` sums.
+#[derive(Default)]
+struct DamagedHits(VecDeque<Instant>);
+
+impl DamagedHits {
+    const SPAN: Duration = Duration::from_secs(64);
+
+    fn record(&mut self, now: Instant) {
+        while self
+            .0
+            .front()
+            .is_some_and(|&at| now.saturating_duration_since(at) >= Self::SPAN)
+        {
+            self.0.pop_front();
+        }
+        self.0.push_back(now);
+    }
+
+    fn within(&self, seconds: u32, now: Instant) -> u32 {
+        let span = Duration::from_secs(u64::from(seconds.min(64)));
+        self.0
+            .iter()
+            .filter(|&&at| now.saturating_duration_since(at) < span)
+            .count() as u32
+    }
 }
 
 /// The historical AI attack history: a ring of the last ten work IDs. The slot index starts
@@ -142,6 +190,11 @@ impl CombatAiState {
                 ..Self::default()
             };
         }
+    }
+
+    /// Counts a hit the NPC took, for `GetDamagedCount`.
+    pub(super) fn record_damaged(&mut self, now: Instant) {
+        self.damaged.record(now);
     }
 
     /// Whether a chained or triggered work waits to run regardless of range and cooldown.
@@ -225,6 +278,7 @@ impl SpawnedNpc {
             distance,
             angle: self.heading,
             class: None,
+            health: 1.0,
         };
         self.choose_work_for(ahead, &[], now)
     }
@@ -258,6 +312,7 @@ impl SpawnedNpc {
         let elapsed = now.saturating_duration_since(self.combat_ai.started.unwrap_or(now));
         let health = self.hp as f32 / self.max_hp as f32;
         let fallback = behavior.attack_range.max(60.0);
+        let roll = self.wander_rng.unit();
         let mut aimed = self.combat_ai.queued_target.take();
         let mut selected = self
             .combat_ai
@@ -293,7 +348,11 @@ impl SpawnedNpc {
                             candidates,
                             skills: &self.attack_skills,
                             fallback_range: fallback,
-                            recent: self.combat_ai.recent,
+                            recent: &self.combat_ai.recent,
+                            enraged,
+                            damaged: &self.combat_ai.damaged,
+                            now,
+                            roll,
                         },
                     )
                     .is_some_and(|chosen| {
@@ -347,6 +406,8 @@ impl SpawnedNpc {
         let elapsed = now.saturating_duration_since(self.combat_ai.started.unwrap_or(now));
         let health = self.hp as f32 / self.max_hp as f32;
         let fallback = self.template.behavior.attack_range.max(60.0);
+        let enraged = self.is_enraged(now);
+        let roll = self.wander_rng.unit();
         let mut aimed = None;
         let trigger = profile.triggers.iter().find(|trigger| {
             self.combat_ai
@@ -364,7 +425,11 @@ impl SpawnedNpc {
                         candidates,
                         skills: &self.attack_skills,
                         fallback_range: fallback,
-                        recent: self.combat_ai.recent,
+                        recent: &self.combat_ai.recent,
+                        enraged,
+                        damaged: &self.combat_ai.damaged,
+                        now,
+                        roll,
                     },
                 )
                 .is_some_and(|chosen| {
@@ -423,7 +488,12 @@ struct Situation<'a> {
     candidates: &'a [TargetView],
     skills: &'a [tera_datacenter::NpcAttackSkill],
     fallback_range: f32,
-    recent: RecentWorks,
+    recent: &'a RecentWorks,
+    enraged: bool,
+    damaged: &'a DamagedHits,
+    now: Instant,
+    /// A uniform roll in `0..1` for random target selectors.
+    roll: f64,
 }
 
 /// Checks `conditions` in order and returns the player the work aims at when they all hold.
@@ -444,7 +514,7 @@ fn holds(conditions: &[NpcAiCondition], at: &Situation<'_>) -> Option<TargetView
                     && in_sector(view.angle, at.heading, direction, spread)
             })
             .collect();
-        pick(at.origin, mode, &accepted)
+        pick(at.origin, mode, at.roll, &accepted)
     };
     let mut target = at.target;
     for condition in conditions {
@@ -495,6 +565,22 @@ fn holds(conditions: &[NpcAiCondition], at: &Situation<'_>) -> Option<TargetView
                 work,
                 expected,
             } => at.recent.matches(*last_only, *work) == *expected,
+            NpcAiCondition::TargetDistance { compare, value } => compare.test(
+                f64::from(super::dist_sq_3d(at.origin, target.xyz).sqrt()),
+                f64::from(*value),
+            ),
+            NpcAiCondition::TargetHealth { compare, value } => {
+                compare.test(f64::from(target.health), f64::from(*value))
+            }
+            NpcAiCondition::InAnger(expected) => at.enraged == *expected,
+            NpcAiCondition::DamagedCount {
+                seconds,
+                compare,
+                value,
+            } => compare.test(
+                f64::from(at.damaged.within(*seconds, at.now)),
+                f64::from(*value),
+            ),
         };
         if !holds {
             return None;
@@ -541,14 +627,72 @@ mod tests {
             at(2, [100.0, 100.0, 0.0]),
             at(3, [0.0, -500.0, 0.0]),
         ];
-        assert_eq!(pick([0.0; 3], 0, &views).unwrap().char_id, 2);
-        assert_eq!(pick([0.0; 3], 1, &views).unwrap().char_id, 3);
+        assert_eq!(pick([0.0; 3], 0, 0.0, &views).unwrap().char_id, 2);
+        assert_eq!(pick([0.0; 3], 1, 0.0, &views).unwrap().char_id, 3);
         assert_eq!(
-            pick([0.0; 3], 2, &views).unwrap().char_id,
+            pick([0.0; 3], 2, 0.0, &views).unwrap().char_id,
             1,
             "angle 0 is smallest"
         );
-        assert!(pick([0.0; 3], 0, &[]).is_none());
+        assert!(pick([0.0; 3], 0, 0.0, &[]).is_none());
+        // `PcTargetByAreaRandom`: the roll indexes the accepted players.
+        let random = |roll| pick([0.0; 3], PICK_RANDOM, roll, &views).unwrap().char_id;
+        assert_eq!((random(0.0), random(0.5), random(0.999)), (1, 2, 3));
+        assert!(pick([0.0; 3], PICK_RANDOM, 0.5, &[]).is_none());
+    }
+
+    #[test]
+    fn numeric_queries_compare_distance_target_health_anger_and_recent_hits() {
+        use tera_datacenter::Compare;
+        let now = Instant::now();
+        let mut damaged = DamagedHits::default();
+        for ago in [70, 8, 2, 1] {
+            damaged.record(now - Duration::from_secs(ago));
+        }
+        damaged.record(now);
+        // The 70 s old hit left the 64 s ring when the later ones arrived.
+        assert_eq!(damaged.within(64, now), 4);
+        assert_eq!(damaged.within(3, now), 3);
+        let recent = RecentWorks::default();
+        let target = TargetView::new([0.0; 3], [300.0, 0.0, 400.0], 300.0, None)
+            .of(7)
+            .with_health(30, 100);
+        let at = Situation {
+            elapsed: Duration::ZERO,
+            health: 1.0,
+            origin: [0.0; 3],
+            heading: 0,
+            target,
+            candidates: &[],
+            skills: &[],
+            fallback_range: 60.0,
+            recent: &recent,
+            enraged: true,
+            damaged: &damaged,
+            now,
+            roll: 0.0,
+        };
+        let check = |condition| holds(&[condition], &at).is_some();
+        // 3D distance: 500 although the ground distance is 300.
+        assert!(check(NpcAiCondition::TargetDistance {
+            compare: Compare::Greater,
+            value: 450.0
+        }));
+        assert!(check(NpcAiCondition::TargetHealth {
+            compare: Compare::Less,
+            value: 0.5
+        }));
+        assert!(!check(NpcAiCondition::InAnger(false)));
+        assert!(check(NpcAiCondition::DamagedCount {
+            seconds: 3,
+            compare: Compare::Equal,
+            value: 3
+        }));
+        assert!(!check(NpcAiCondition::DamagedCount {
+            seconds: 10,
+            compare: Compare::Less,
+            value: 2
+        }));
     }
 
     #[test]

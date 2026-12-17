@@ -135,6 +135,7 @@ fn player(
         reaction: None,
         skill_hit_invincibility: None,
         block: Default::default(),
+        pve_damaged_at: None,
     }
 }
 

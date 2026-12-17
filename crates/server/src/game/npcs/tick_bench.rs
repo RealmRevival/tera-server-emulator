@@ -65,6 +65,7 @@ fn player(id: i32, zone: i32, visible: HashSet<u64>) -> Player {
         reaction: None,
         skill_hit_invincibility: None,
         block: Default::default(),
+        pve_damaged_at: None,
     }
 }
 

@@ -167,6 +167,9 @@ pub(super) fn resolve_attack_hit(
         }
         let damage = target.damage_guard.limit(damage - absorbed, target.hp);
         target.hp = (target.hp - damage).max(0);
+        // The first hit since the stance ended wakes the session to start combat, after the
+        // hit frames below.
+        let first_pve_hit = target.pve_damaged_at.replace(Instant::now()).is_none();
         if let Some((trace, dispatch)) = timing.zip(dispatch) {
             trace.record(crate::timing::Sample {
                 event: "npc_hit",
@@ -298,6 +301,8 @@ pub(super) fn resolve_attack_hit(
             if player_id == attack.target_id {
                 primary_target_died = true;
             }
+        } else if first_pve_hit {
+            let _ = target_work_mailbox.try_send(crate::online::WorkEvent::PveDamaged);
         }
     }
     primary_target_died

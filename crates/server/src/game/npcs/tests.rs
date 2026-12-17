@@ -462,6 +462,7 @@ fn queued_impacts_revalidate_action_and_scope_and_only_apply_once() {
             reaction: None,
             skill_hit_invincibility: None,
             block: Default::default(),
+            pve_damaged_at: None,
         },
     );
     let now = Instant::now();

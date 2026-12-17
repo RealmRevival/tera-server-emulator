@@ -81,7 +81,9 @@ Everything below passes headless or encrypted loopback tests but has not been co
 
 - [ ] Remaining historical aggro rules: aggro from heals (dispatched through a virtual call on the healed creature), NPC party sharing (`aggroSendToPartyDistance`), shared hate lists (`aggroShareGroupId`, split between owners), `aggroIgnoreClanName`, and terrain occlusion in the sight test.
 - [ ] Remaining anger rules: the abnormalities applied on entering and leaving anger mode, `onChangeAngerMode`, anger when a party member dies (`modeOnProbabilityWhenPartyMemberDead`) and on counter-flee.
-- [ ] The remaining target selectors (`PcTargetBySkillCategoryUsing`, `...AreaRandom`, `...Hp`, `...Abnormal`, `...SkillCategoryUsed(Ex)`, `...LastTarget`, the `NpcTargetBy*` family) and the skill's minimum range for `PcTargetByDirectionEx`.
+- [ ] The remaining target selectors (`PcTargetBySkillCategoryUsing`, `...Hp`, `...Abnormal`, `...SkillCategoryUsed(Ex)`, `...LastTarget`, the `NpcTargetBy*` family) and the skill's minimum range for `PcTargetByDirectionEx`.
+- [ ] Remaining AI queries by frequency in the historical AI sheets: `IsInAbnormality` (4,264), `GetDynamicSpawnCount` (2,763), `GetNpcCountInRange` (2,241), `IsTargetInAbnormality`, `GetRangePcNum(Ex)`, `IsOutCombatSpace`, `GetPatternTime` and `OR` expressions. A work with an unsupported term is still left out.
+- [ ] Party members share the PvE damage time that holds the combat stance (the historical damaged tick updates the user's group).
 - [ ] Player-vs-player combat. The server has no PvP damage path; when it does, apply blocks between players and the `ignoreDefence` flag GF authors on 14,993 player skills.
 - [ ] The monster answer to repeated blocks. The historical server forces an authored attack after a number of blocks, but only two TW `100.02` AI entries use it and GF ships no AI data; implement it only with GF evidence.
 - [ ] Authoritative grounded and air reactions with validated position reports.

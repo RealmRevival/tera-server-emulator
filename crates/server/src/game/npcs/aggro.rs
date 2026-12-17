@@ -117,6 +117,7 @@ impl SpawnedNpc {
                         Some(player.class),
                     )
                     .of(id)
+                    .with_health(player.hp, player.max_hp)
                 })
             })
             .collect()

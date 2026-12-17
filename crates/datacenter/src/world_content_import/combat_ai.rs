@@ -6,8 +6,8 @@ use roxmltree::Node;
 
 use super::{children, integer, number};
 use crate::{
-    NpcAiAction, NpcAiAttack, NpcAiCondition, NpcAiMove, NpcAiNext, NpcAiTrigger, NpcAttackSkill,
-    NpcCombatAi, NpcFlee,
+    Compare, NpcAiAction, NpcAiAttack, NpcAiCondition, NpcAiMove, NpcAiNext, NpcAiTrigger,
+    NpcAttackSkill, NpcCombatAi, NpcFlee,
 };
 
 /// `activeMove` behavior that runs the flee rule (`MonsterFlee`).
@@ -257,7 +257,21 @@ fn conditions(raw: &str) -> Option<Vec<NpcAiCondition>> {
         if matches!(expression.as_str(), "" | "1" | "PcTargetByAggro()") {
             continue;
         }
-        let condition = if let Some(ms) = expression.strip_prefix("GetCombatTime()<") {
+        let condition = if let Some(condition) = compared(&expression) {
+            condition
+        } else if let Some(args) = expression
+            .strip_prefix("PcTargetByAreaRandom(")
+            .and_then(|s| s.strip_suffix(')'))
+        {
+            let mut parts = args.split(',');
+            NpcAiCondition::TargetInArea {
+                direction: parts.next()?.parse().ok()?,
+                range: parts.next()?.parse().ok()?,
+                min_distance: number(parts.next())?,
+                max_distance: number(parts.next())?,
+                pick: crate::PICK_RANDOM,
+            }
+        } else if let Some(ms) = expression.strip_prefix("GetCombatTime()<") {
             NpcAiCondition::CombatTimeBelow(ms.parse().ok()?)
         } else if let Some(ms) = expression.strip_prefix("GetCombatTime()>") {
             NpcAiCondition::CombatTimeAbove(ms.parse().ok()?)
@@ -331,6 +345,72 @@ fn conditions(raw: &str) -> Option<Vec<NpcAiCondition>> {
         parsed.push(condition);
     }
     Some(parsed)
+}
+
+/// Parses the comparisons of numeric AI queries: `GetTargetDistance()`, `GetTargetHpRatio()`,
+/// `IsInAnger()`, `GetDamagedCount(seconds)`, and `GetHpRatio()` with any operator (the strict
+/// `<` and `>` keep their own conditions). `expression` has no whitespace.
+fn compared(expression: &str) -> Option<NpcAiCondition> {
+    let (query, rest) = expression.split_once(')')?;
+    let query = format!("{query})");
+    // A bare boolean query reads as `== 1`.
+    let (compare, value) = match rest {
+        "" => (Compare::Equal, 1.0),
+        _ => {
+            let (compare, value) = Compare::split(rest)?;
+            (compare, value.parse::<f64>().ok()?)
+        }
+    };
+    let ratio = value as f32;
+    Some(match query.as_str() {
+        "GetTargetDistance()" => NpcAiCondition::TargetDistance {
+            compare,
+            value: ratio,
+        },
+        "GetTargetHpRatio()" => NpcAiCondition::TargetHealth {
+            compare,
+            value: ratio,
+        },
+        "IsInAnger()" => match compare {
+            Compare::Equal => NpcAiCondition::InAnger(value != 0.0),
+            Compare::NotEqual => NpcAiCondition::InAnger(value == 0.0),
+            _ => return None,
+        },
+        "GetHpRatio()" => match compare {
+            Compare::LessOrEqual => NpcAiCondition::HealthBelow(next_up(ratio)),
+            Compare::GreaterOrEqual => NpcAiCondition::HealthAbove(next_down(ratio)),
+            _ => return None,
+        },
+        _ => {
+            let seconds = query
+                .strip_prefix("GetDamagedCount(")?
+                .strip_suffix(')')?
+                .parse::<u32>()
+                .ok()?;
+            if value < 0.0 || value.fract() != 0.0 {
+                return None;
+            }
+            NpcAiCondition::DamagedCount {
+                seconds: seconds.min(64),
+                compare,
+                value: value as u32,
+            }
+        }
+    })
+}
+
+/// The smallest `f32` above `value`, so `x <= value` reads as `x < next_up(value)`.
+fn next_up(value: f32) -> f32 {
+    f32::from_bits(if value >= 0.0 {
+        value.to_bits() + 1
+    } else {
+        value.to_bits() - 1
+    })
+}
+
+/// The largest `f32` below `value`, so `x >= value` reads as `x > next_down(value)`.
+fn next_down(value: f32) -> f32 {
+    -next_up(-value)
 }
 
 /// Keeps the works the NPC can play with its GF skills. A removed work is skipped over: links
@@ -418,5 +498,40 @@ mod tests {
                 "minDistance": 125.0, "maxDistance": 1000.0, "pick": 1}}])
         );
         assert!(conditions("GetUnknownThing() > 3").is_none());
+    }
+
+    #[test]
+    fn numeric_queries_and_random_selector_parse_with_any_operator() {
+        assert_eq!(
+            json("GetTargetDistance() >= 250 AND GetTargetHpRatio()<0.5 AND IsInAnger() == 0"),
+            serde_json::json!([
+                {"targetDistance": {"compare": "greaterOrEqual", "value": 250.0}},
+                {"targetHealth": {"compare": "less", "value": 0.5}},
+                {"inAnger": false},
+            ])
+        );
+        assert_eq!(
+            json("IsInAnger() AND GetDamagedCount(3) > 4"),
+            serde_json::json!([
+                {"inAnger": true},
+                {"damagedCount": {"seconds": 3, "compare": "greater", "value": 4}},
+            ])
+        );
+        assert_eq!(
+            json("PcTargetByAreaRandom(1, 360, 0, 2000)"),
+            serde_json::json!([{"targetInArea": {"direction": 1, "range": 360,
+                "minDistance": 0.0, "maxDistance": 2000.0, "pick": crate::PICK_RANDOM}}])
+        );
+        // `<=` and `>=` on the NPC's own HP keep the strict conditions, one float step out.
+        let [
+            NpcAiCondition::HealthBelow(below),
+            NpcAiCondition::HealthAbove(above),
+        ] = conditions("GetHpRatio() <= 0.2 AND GetHpRatio() >= 0.1").unwrap()[..]
+        else {
+            panic!("expected HP bounds");
+        };
+        assert!(0.2 < below && 0.1 > above);
+        assert!(conditions("IsInAnger() > 0").is_none());
+        assert!(conditions("GetDamagedCount(3) > 1.5").is_none());
     }
 }

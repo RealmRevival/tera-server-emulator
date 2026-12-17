@@ -307,6 +307,7 @@ impl Visit {
                 reaction: None,
                 skill_hit_invincibility: None,
                 block: Default::default(),
+                pve_damaged_at: None,
             },
         );
         online.reconcile(character.Id, false)
@@ -314,6 +315,17 @@ impl Visit {
 
     pub fn game_id(&self) -> u64 {
         game_id(self.state.character.Id)
+    }
+
+    /// When an NPC last damaged this player, and with `clear` forgets it.
+    pub(crate) fn take_pve_damaged_at(&self, clear: bool) -> Option<Instant> {
+        let mut online = self.online.lock();
+        let player = online.players.get_mut(&self.state.character.Id)?;
+        if clear {
+            player.pve_damaged_at.take()
+        } else {
+            player.pve_damaged_at
+        }
     }
 
     pub fn character(&self) -> &LobbyEntry {

@@ -3,6 +3,47 @@
 use super::*;
 
 #[tokio::test]
+async fn a_monster_hit_puts_a_peaceful_player_into_combat_stance() {
+    let temp = tempfile::tempdir().unwrap();
+    let db = test_store(&temp.path().join("test.db"));
+    let rules_path = temp.path().join("gameplay.json");
+    std::fs::write(
+        &rules_path,
+        r#"{"Npcs":[{
+            "Npc": {"HuntingZoneId": 9, "TemplateId": 502},
+            "Name": "Wolf",
+            "Level": 5,
+            "MaxHp": 5000,
+            "Behavior": {"Aggressive": true, "AggroRadius": 300.0, "AttackRange": 250.0,
+                "AttackDamage": 1, "AttackCooldownMs": 500},
+            "Spawns": [{"ZoneId": 5, "X": 16280.0, "Y": 1253.0, "Z": -4410.0}]
+        }]}"#,
+    )
+    .unwrap();
+    std::fs::write(
+        temp.path().join("npc_skills.json"),
+        r#"[{"HuntingZoneId": 9, "TemplateId": 502, "Skills": [{"SkillId": 1106, "DurationMs": 1400, "AttackRange": 250.0}]}]"#,
+    )
+    .unwrap();
+    let mut catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
+    catalog.load_gameplay_rules(&rules_path).unwrap();
+    let (address, server) = host_test_world(db, Arc::new(catalog), None, 1).await;
+    let mut client = TestClient::connect(address, "first", 1).await;
+
+    // The player never casts: the historical status update starts the stance on PvE damage
+    // taken, and the stance follows the hit.
+    let hit = client.receive_next::<S_EACH_SKILL_RESULT>().await;
+    assert_eq!(hit.Target, player_game_id(1));
+    let stance = client.receive_next::<S_USER_STATUS>().await;
+    assert_eq!(
+        (stance.GameId, stance.Status, stance.BySkill),
+        (player_game_id(1), 1, false)
+    );
+    drop(client);
+    server.await.unwrap();
+}
+
+#[tokio::test]
 async fn aggressive_npc_kills_player_and_revive_restores_vitals() {
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path().join("test.db");

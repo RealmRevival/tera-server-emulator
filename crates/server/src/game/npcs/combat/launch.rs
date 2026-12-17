@@ -22,13 +22,15 @@ impl SpawnedNpc {
         let (next_action_id, impact_deadlines) = scheduler;
         // A linked work follows the previous one at once, like the historical next attack, and
         // a short-term trigger interrupts the pause between attacks.
+        let player = online.players.get(&target_id);
         let target = crate::npcs::combat_ai::TargetView::new(
             self.xyz,
             target_xyz,
             dist,
-            online.players.get(&target_id).map(|p| p.class),
+            player.map(|p| p.class),
         )
-        .of(target_id);
+        .of(target_id)
+        .with_health(player.map_or(0, |p| p.hp), player.map_or(0, |p| p.max_hp));
         let candidates = self.hate_list_views(online);
         if self.next_attack_at.is_some_and(|at| now < at)
             && !self.combat_ai.has_queued()

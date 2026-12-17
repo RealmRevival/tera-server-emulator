@@ -98,7 +98,8 @@ pub enum NpcAiCondition {
     /// `PcTargetByDirection(direction, range, minDistance, maxDistance, pick)`: selects a player
     /// of the hate list inside the sector `heading + direction ± range / 2` (degrees) and
     /// between the two ground distances, and aims the work at it. `pick` chooses among several:
-    /// 0 the nearest, 1 the farthest, 2 the smallest absolute world direction.
+    /// 0 the nearest, 1 the farthest, 2 the smallest absolute world direction, and
+    /// [`PICK_RANDOM`] any of them (`PcTargetByAreaRandom(direction, range, min, max)`).
     TargetInArea {
         direction: i32,
         range: i32,
@@ -132,6 +133,67 @@ pub enum NpcAiCondition {
         work: u32,
         expected: bool,
     },
+    /// `GetTargetDistance() <op> n`: the 3D distance to the target.
+    TargetDistance {
+        compare: Compare,
+        value: f32,
+    },
+    /// `GetTargetHpRatio() <op> n`: the target's HP over its maximum HP.
+    TargetHealth {
+        compare: Compare,
+        value: f32,
+    },
+    /// `IsInAnger() == expected`: whether the NPC is in anger mode.
+    InAnger(bool),
+    /// `GetDamagedCount(seconds) <op> n`: hits the NPC took in the last `seconds` seconds
+    /// (at most 64, the length of the historical per-second ring).
+    DamagedCount {
+        seconds: u32,
+        compare: Compare,
+        value: u32,
+    },
+}
+
+/// `pick` value of a target selector that chooses any accepted player at random.
+pub const PICK_RANDOM: u8 = 3;
+
+/// A comparison operator of an AI `preProcess` expression.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Compare {
+    Less,
+    LessOrEqual,
+    Greater,
+    GreaterOrEqual,
+    Equal,
+    NotEqual,
+}
+
+impl Compare {
+    /// Splits a leading operator (`<=`, `>=`, `==`, `!=`, `<`, `>`) from `text`.
+    pub fn split(text: &str) -> Option<(Self, &str)> {
+        [
+            ("<=", Self::LessOrEqual),
+            (">=", Self::GreaterOrEqual),
+            ("==", Self::Equal),
+            ("!=", Self::NotEqual),
+            ("<", Self::Less),
+            (">", Self::Greater),
+        ]
+        .into_iter()
+        .find_map(|(token, op)| text.strip_prefix(token).map(|rest| (op, rest)))
+    }
+
+    pub fn test(self, left: f64, right: f64) -> bool {
+        match self {
+            Self::Less => left < right,
+            Self::LessOrEqual => left <= right,
+            Self::Greater => left > right,
+            Self::GreaterOrEqual => left >= right,
+            Self::Equal => left == right,
+            Self::NotEqual => left != right,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize)]
