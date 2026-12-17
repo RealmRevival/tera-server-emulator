@@ -5,7 +5,7 @@ use visibility::reconcile_visibility;
 mod sync;
 pub use sync::sync;
 mod interaction;
-pub use interaction::{dispatch, on_movement, prepare_visual_npc};
+pub use interaction::{dispatch, on_movement, prepare_arrow, prepare_visual_npc};
 mod completion;
 pub use completion::tick;
 mod outcomes;

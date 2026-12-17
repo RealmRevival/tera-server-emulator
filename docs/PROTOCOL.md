@@ -1,5 +1,9 @@
 # TERA GF 115.02 Network & Launcher Protocol
 
+## Objective arrow contact
+
+On GF, F at Zo-Zo can send `C_NPC_CONTACT` for arrow `599:197` instead of doll `599:202`. Resolve the arrow's hide quest and task against the player's visible, ready work objects. Require one matching objective in range of both player and arrow. Ignore ambiguous, unavailable and repeated contacts without opening a dialog. The selected object uses the normal preparation and completion flow.
+
 ## Merchant contracts across map loads (2026-12-12)
 
 A basket expires when travel begins, including transfers within the same zone. After the new topology loads, `C_STORE_COMMIT` with the previous contract ID cannot settle the basket. Opening the replacement actor gives a fresh dialog ID, contract ID and empty basket. The regression checks the persisted balance and inventory after both the stale and fresh requests.

@@ -291,16 +291,21 @@ async fn verify_needle_and_thread(native_contract: bool) {
 #[tokio::test]
 async fn repaired_doll_deduplicates_routes_to_work_object_teleport_and_charge_skill_chains_release()
 {
-    verify_doll_departure(false).await;
+    verify_doll_departure(false, false).await;
 }
 
 #[tokio::test]
 async fn repaired_doll_clears_the_arrow_and_keeps_the_object_before_travel() {
-    verify_doll_departure(true).await;
+    verify_doll_departure(true, false).await;
+}
+
+#[tokio::test]
+async fn contacting_the_arrow_prepares_the_doll_instead_of_opening_a_dialog() {
+    verify_doll_departure(true, true).await;
 }
 
 // Cover both a permanent object with a follow-up task (GF) and a terminal, despawning object.
-async fn verify_doll_departure(permanent: bool) {
+async fn verify_doll_departure(permanent: bool, target_arrow: bool) {
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path().join("test.db");
     let db = test_store(&path);
@@ -435,15 +440,26 @@ async fn verify_doll_departure(permanent: bool) {
     let release_end = client.receive::<S_ACTION_END>().await;
     assert_eq!(release_end.SkillId, (1u64 << 28) | 30110);
 
-    // Contacting the visual doll NPC (599:202) triggers work object 81813 -> departure script -> Shadetree 9827!
+    // Both the doll and its floating arrow should prepare the same object exactly once.
     client
         .send(C_NPC_CONTACT {
-            GameId: doll.GameId,
+            GameId: if target_arrow {
+                arrow.GameId
+            } else {
+                doll.GameId
+            },
         })
         .await;
     client.expect(opcode::S_SET_WORKOBJECT).await;
     let prep = client.receive::<S_PREPARE_WORKOBJECT>().await;
     assert_eq!(prep.WorkObject, work.GameId);
+    if target_arrow {
+        client
+            .send(C_NPC_CONTACT {
+                GameId: arrow.GameId,
+            })
+            .await;
+    }
     client.expect(opcode::S_PREPARE_DONE_WORKOBJECT).await;
     if permanent {
         let journal = client.receive::<S_QUEST_INFO>().await;

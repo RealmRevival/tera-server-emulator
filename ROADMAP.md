@@ -58,7 +58,8 @@ Everything below passes headless or encrypted loopback tests but has not been co
 - [ ] The continuous route through the later Stepstone quests to Velika, including the `59911` movie and Pegasus travel.
 - [ ] Argon Predator (`828:5000`) appears before dealing damage after relogging during quest `59906`, task 5.
 - [ ] Stepstone NPC and work-object icons, patrols, the recipe bar, the RE display and the Varkas HP bar; Zo-Zo, critter ground height and the saved toy delivery.
-- [ ] Check that the arrow clears visibly before loading at work objects 81813, 81818 and 81812 (#42). Check the departure script and the interval to topology load with Anya and Zo-Zo still present (#21).
+- [x] Verify that the arrow clears before loading at 81813 with Anya and Zo-Zo still present (#21, #42). Route F on the arrow to its matching work object.
+- [ ] Check arrow timing on desktop at 81818 and 81812 (#42).
 - [ ] The private encounter spawn, announcement and despawn; the boss stack counter, the item-mix contract and the native type-33 opening payload; kill-marker removal.
 - [ ] The Shadetree objective, NPC alert and aggro indicator, and the boss scene; the optional encounter device event.
 - [ ] Work-object positioning and area effects; launch and hit timing of work-object effects.

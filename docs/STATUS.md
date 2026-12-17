@@ -1,5 +1,7 @@
 # Research & Implementation Status
 
+GF desktop at Tangle Point showed the arrow disappearing while Anya and Zo-Zo remained visible before loading. A separate F contact on the arrow opened an empty dialog. An encrypted regression now verifies that arrow contact starts work on 81813 once and advances 59902 to step 10.
+
 Pinned emu-reporting for playtest pagination and datasheet coverage. Summary output matched all existing register pages on isolated copies. Game data and labels remain local.
 
 RealmRevival now hosts the project and shared libraries. Keep the old GitHub namespace unused so installed launchers can follow redirects.
