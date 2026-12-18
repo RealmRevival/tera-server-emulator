@@ -6,24 +6,24 @@ license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
-emu-telemetry = { git = "https://github.com/RealmRevival/emu-kit.git", rev = "7ba7e545707d76ab3e1d10f944d679df7931850d" }
-emu-runtime = { git = "https://github.com/RealmRevival/emu-kit.git", rev = "7ba7e545707d76ab3e1d10f944d679df7931850d" }
-emu-gm-bridge = { git = "https://github.com/RealmRevival/emu-kit.git", rev = "7ba7e545707d76ab3e1d10f944d679df7931850d" }
-axum = "0.8"
+emu-telemetry = { workspace = true }
+emu-runtime = { workspace = true }
+emu-gm-bridge = { workspace = true }
+axum = { workspace = true }
 parking_lot = "0.12"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", default-features = false, features = ["ansi", "env-filter", "fmt", "std"] }
-serde = { version = "1", features = ["derive"] }
-serde_json = "1"
-tempfile = "3"
-tera-assets = {path="../assets"}
-tera-database = {path="../database"}
-tera-datacenter = {path="../datacenter"}
+serde = { workspace = true }
+serde_json = { workspace = true }
+tempfile = { workspace = true }
+tera-assets = { workspace = true }
+tera-database = { workspace = true }
+tera-datacenter = { workspace = true }
 getrandom = "0.3"
-tera-crypto = {path="../crypto"}
-tera-protocol = {path="../protocol"}
-tokio = {version="1",features=["rt-multi-thread","macros","net","io-util","signal","sync","time"]}
+tera-crypto = { workspace = true }
+tera-protocol = { workspace = true }
+tokio = { workspace = true, features = ["rt-multi-thread","macros","net","io-util","signal","sync","time"] }
 
 [dev-dependencies]
-emu-testkit = { git = "https://github.com/RealmRevival/emu-kit.git", rev = "7ba7e545707d76ab3e1d10f944d679df7931850d" }
-rusqlite = "0.37"
+emu-testkit = { workspace = true }
+rusqlite = { workspace = true }

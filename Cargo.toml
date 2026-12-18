@@ -17,3 +17,25 @@ version = "0.2.0-alpha"
 edition = "2024"
 license = "AGPL-3.0-only"
 rust-version = "1.100"
+
+[workspace.dependencies]
+# emu-kit: bump the reviewed revision here only.
+emu-assets = { git = "https://github.com/RealmRevival/emu-kit.git", rev = "7ba7e545707d76ab3e1d10f944d679df7931850d" }
+emu-gm-bridge = { git = "https://github.com/RealmRevival/emu-kit.git", rev = "7ba7e545707d76ab3e1d10f944d679df7931850d" }
+emu-reporting = { git = "https://github.com/RealmRevival/emu-kit.git", rev = "7ba7e545707d76ab3e1d10f944d679df7931850d" }
+emu-runtime = { git = "https://github.com/RealmRevival/emu-kit.git", rev = "7ba7e545707d76ab3e1d10f944d679df7931850d" }
+emu-telemetry = { git = "https://github.com/RealmRevival/emu-kit.git", rev = "7ba7e545707d76ab3e1d10f944d679df7931850d" }
+emu-testkit = { git = "https://github.com/RealmRevival/emu-kit.git", rev = "7ba7e545707d76ab3e1d10f944d679df7931850d" }
+axum = "0.8"
+roxmltree = "0.20"
+rusqlite = "0.37"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10.9"
+tempfile = "3"
+tokio = "1"
+tera-assets = { path = "crates/assets" }
+tera-crypto = { path = "crates/crypto" }
+tera-database = { path = "crates/database" }
+tera-datacenter = { path = "crates/datacenter" }
+tera-protocol = { path = "crates/protocol" }

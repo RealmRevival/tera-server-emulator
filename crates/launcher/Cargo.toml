@@ -8,15 +8,15 @@ rust-version.workspace = true
 [dependencies]
 gpui = { version = "=0.2.2", default-features = false, features = ["windows-manifest"] }
 windows-sys = { version = "0.61", features = ["Win32_UI_WindowsAndMessaging","Win32_System_DataExchange","Win32_System_LibraryLoader","Win32_Graphics_Gdi"] }
-serde = {version = "1", features = ["derive"]}
-serde_json = "1"
-tera-assets = { path = "../assets" }
-tera-datacenter = { path = "../datacenter" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+tera-assets = { workspace = true }
+tera-datacenter = { workspace = true }
 emu-launcher-core = "0.6.0"
 emu-launcher-ui = "0.6.0"
 
 [dev-dependencies]
-tempfile = "3"
+tempfile = { workspace = true }
 
 [target.'cfg(windows)'.build-dependencies]
 winresource = "0.1"
