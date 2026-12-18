@@ -300,6 +300,14 @@ pub async fn dispatch(
             visit.broadcast_space_except(&frame);
             Ok(vec![frame])
         }
+        opcode::C_DUNGEON_COOL_TIME_LIST => Ok(vec![crate::dungeons::cooldowns(db, visit).await?]),
+        opcode::C_RESET_ALL_DUNGEON => {
+            with_database(db.clone(), move |store| {
+                store.reset_dungeon_entries(owner).map_err(io::Error::other)
+            })
+            .await?;
+            Ok(vec![crate::dungeons::cooldowns(db, visit).await?])
+        }
         opcode::C_ADD_TELEPORT_TO_POS_LIST
         | opcode::C_DELETE_TELEPORT_TO_POS_LIST
         | opcode::C_TELEPORT_TO_POS

@@ -294,6 +294,60 @@ impl Store {
         Ok(true)
     }
 
+    /// `(continent, entries)` a character used on `day` (days since 1970), per dungeon.
+    pub fn dungeon_entries(&self, owner: i32, day: i64) -> Result<Vec<(i32, u32)>> {
+        let mut query = self.connection.prepare_cached(
+            "SELECT continent_id,entries FROM character_dungeon_entries
+             WHERE character_id=?1 AND day=?2",
+        )?;
+        query
+            .query_map(params![owner, day], |row| Ok((row.get(0)?, row.get(1)?)))?
+            .collect()
+    }
+
+    /// Counts an entry into `continent` on `day`, starting over on a new day; returns the
+    /// day's entries, or `None` when `limit` (non-zero) is already used up.
+    pub fn record_dungeon_entry(
+        &mut self,
+        owner: i32,
+        continent: i32,
+        day: i64,
+        limit: u32,
+    ) -> Result<Option<u32>> {
+        let tx = self
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let used: u32 = tx
+            .query_row(
+                "SELECT entries FROM character_dungeon_entries
+                 WHERE character_id=?1 AND continent_id=?2 AND day=?3",
+                params![owner, continent, day],
+                |row| row.get(0),
+            )
+            .optional()?
+            .unwrap_or(0);
+        if limit > 0 && used >= limit {
+            return Ok(None);
+        }
+        tx.execute(
+            "INSERT INTO character_dungeon_entries (character_id,continent_id,day,entries)
+             VALUES (?1,?2,?3,?4)
+             ON CONFLICT(character_id,continent_id) DO UPDATE SET day=?3, entries=?4",
+            params![owner, continent, day, used + 1],
+        )?;
+        tx.commit()?;
+        Ok(Some(used + 1))
+    }
+
+    /// Forgets every dungeon entry of a character (`C_RESET_ALL_DUNGEON`).
+    pub fn reset_dungeon_entries(&self, owner: i32) -> Result<()> {
+        self.connection.execute(
+            "DELETE FROM character_dungeon_entries WHERE character_id=?1",
+            [owner],
+        )?;
+        Ok(())
+    }
+
     /// The positions a character saved for `C_TELEPORT_TO_POS`, in list order.
     pub fn teleport_positions(&self, owner: i32) -> Result<Vec<SavedPosition>> {
         let mut query = self.connection.prepare_cached(

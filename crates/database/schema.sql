@@ -32,6 +32,13 @@ CREATE TABLE IF NOT EXISTS character_companions (
     item_id INTEGER NOT NULL,
     PRIMARY KEY (character_id, item_id)
 );
+CREATE TABLE IF NOT EXISTS character_dungeon_entries (
+    character_id INTEGER NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+    continent_id INTEGER NOT NULL,
+    day INTEGER NOT NULL,
+    entries INTEGER NOT NULL,
+    PRIMARY KEY (character_id, continent_id)
+);
 CREATE TABLE IF NOT EXISTS character_teleport_positions (
     character_id INTEGER NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
     slot INTEGER NOT NULL,

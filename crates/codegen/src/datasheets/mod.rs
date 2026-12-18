@@ -170,6 +170,7 @@ pub fn generate(directory: &Path) -> io::Result<Vec<Table>> {
     tables.push(npc_critical(directory)?);
     tables.extend(npc_stats(directory)?);
     tables.push(npc_anger(directory)?);
+    tables.push(dungeons(directory)?);
     tables.push(user_projectiles(directory)?);
     tables.push(stamina_recovery_delays(directory)?);
     tables.push(skill_aggro(directory)?);

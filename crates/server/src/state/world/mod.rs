@@ -96,6 +96,8 @@ pub struct Visit {
     pub escort: Option<crate::quests::escort::Escort>,
     /// The defence task the player is running (`수호Task`).
     pub defence: Option<crate::quests::escort::Defence>,
+    /// The last topology load ended a travel rather than the first entry.
+    pub arrived_by_travel: bool,
     /// A teleport offer waiting for `C_REPLY_TELEPORT`.
     pub teleport_offer: Option<crate::teleports::TeleportOffer>,
     /// GM protection against incoming damage, kept across zone changes.
@@ -226,6 +228,7 @@ impl Visit {
                 escort: None,
                 defence: None,
                 teleport_offer: None,
+                arrived_by_travel: false,
                 damage_guard: Default::default(),
                 achievement_events: Vec::new(),
                 party_size: 0,
@@ -475,6 +478,7 @@ impl Visit {
     pub fn handle(&mut self, code: u16, packet: &[u8]) -> io::Result<Vec<Vec<u8>>> {
         match code {
             opcode::C_LOAD_TOPO_FIN if !self.entered() => {
+                self.arrived_by_travel = self.phase == VisitPhase::Transferring;
                 self.phase = VisitPhase::Present;
                 self.publish()?;
                 let [x, y, z] = self.state.xyz;

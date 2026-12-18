@@ -4,6 +4,40 @@ use crate::table::rows;
 use std::collections::HashMap;
 use std::sync::OnceLock;
 
+/// Entry rules of a dungeon continent (`services/dungeons.tsv`, from the historical
+/// `DungeonConstraint` and `DungeonMatching`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DungeonRule {
+    pub continent_id: i32,
+    /// Entries a character gets per day; zero is unlimited.
+    pub daily_limit: u32,
+    pub min_level: i32,
+    pub min_item_level: i32,
+}
+
+/// Every dungeon with entry rules, by continent.
+pub fn dungeon_rules() -> &'static [DungeonRule] {
+    static TABLE: OnceLock<Vec<DungeonRule>> = OnceLock::new();
+    TABLE.get_or_init(|| {
+        rows(crate::tables::DUNGEONS)
+            .map(|row| DungeonRule {
+                continent_id: row.get(0),
+                daily_limit: row.get(1),
+                min_level: row.get(2),
+                min_item_level: row.get(3),
+            })
+            .collect()
+    })
+}
+
+/// The entry rules of `continent_id`, if it is a dungeon with any.
+pub fn dungeon_rule(continent_id: i32) -> Option<DungeonRule> {
+    dungeon_rules()
+        .iter()
+        .find(|rule| rule.continent_id == continent_id)
+        .copied()
+}
+
 /// One item a world merchant sells (`services/merchant_items.tsv`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct MerchantItem {

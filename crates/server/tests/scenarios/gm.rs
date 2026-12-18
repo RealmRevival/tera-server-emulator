@@ -241,3 +241,59 @@ async fn saved_positions_and_summons_teleport_players() {
     drop(boris);
     server.await.unwrap();
 }
+
+/// Travels to continent 9017 and finishes loading it.
+async fn enter_dungeon(client: &mut TestClient) {
+    let (seen, _) = run(client, "!teleport 9017 0 0 0").await;
+    assert!(seen.contains(&opcode::S_LOAD_TOPO));
+    client
+        .write(frame(opcode::C_LOAD_TOPO_FIN, &[]).unwrap())
+        .await;
+}
+
+#[tokio::test]
+async fn dungeon_entries_count_per_day_and_turn_away_the_extra_entry() {
+    let temp = tempfile::tempdir().unwrap();
+    let db = test_store(&temp.path().join("test.db"));
+    let (address, server) = host_test_world(db, Arc::new(RuntimeCatalog::default()), None, 1).await;
+    let mut alice = TestClient::connect(address, "first", 1).await;
+    // 9017 allows one entry a day.
+    enter_dungeon(&mut alice).await;
+    assert_eq!(alice.receive_next::<S_ENTER_DUNGEON>().await.Id, 9017);
+    alice.send(C_DUNGEON_COOL_TIME_LIST {}).await;
+    let list = alice.receive_next::<S_DUNGEON_COOL_TIME_LIST>().await;
+    let entry = list
+        .Dungeons
+        .iter()
+        .find(|dungeon| dungeon.Id == 9017)
+        .unwrap();
+    assert_eq!(entry.EntriesDay, 0);
+
+    let (seen, _) = run(&mut alice, "!teleport 5 16260 1253 -4410").await;
+    assert!(seen.contains(&opcode::S_LOAD_TOPO));
+    alice
+        .write(frame(opcode::C_LOAD_TOPO_FIN, &[]).unwrap())
+        .await;
+    enter_dungeon(&mut alice).await;
+    let refused = alice.receive_next::<S_CHAT>().await;
+    assert!(
+        refused.Message.contains("No entries left"),
+        "{}",
+        refused.Message
+    );
+    assert_eq!(alice.receive_next::<S_LOAD_TOPO>().await.Zone, 5);
+    alice
+        .write(frame(opcode::C_LOAD_TOPO_FIN, &[]).unwrap())
+        .await;
+
+    alice.send(C_RESET_ALL_DUNGEON {}).await;
+    let list = alice.receive_next::<S_DUNGEON_COOL_TIME_LIST>().await;
+    let entry = list
+        .Dungeons
+        .iter()
+        .find(|dungeon| dungeon.Id == 9017)
+        .unwrap();
+    assert_eq!(entry.EntriesDay, 1);
+    drop(alice);
+    server.await.unwrap();
+}

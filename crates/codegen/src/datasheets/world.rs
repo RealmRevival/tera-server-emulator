@@ -3,6 +3,68 @@
 
 use super::*;
 
+/// Dungeon entry rules: the daily entry limit of each active `DungeonConstraint` and the
+/// minimum level and item level `DungeonMatching` gives the dungeon.
+pub(super) fn dungeons(directory: &Path) -> io::Result<Table> {
+    let constraints = read(directory, "DungeonConstraint.xml")?;
+    let constraints = parse(&constraints)?;
+    let matching = read(directory, "DungeonMatching.xml")?;
+    let matching = parse(&matching)?;
+    let levels: std::collections::HashMap<i32, (String, String)> = matching
+        .descendants()
+        .filter(|node| node.has_tag_name("Dungeon"))
+        .filter_map(|node| {
+            let id = node.attribute("id")?.trim().parse().ok()?;
+            Some((
+                id,
+                (
+                    node.attribute("dungeonMinLevel")
+                        .unwrap_or("0")
+                        .trim()
+                        .to_owned(),
+                    node.attribute("minItemLevel")
+                        .unwrap_or("0")
+                        .trim()
+                        .to_owned(),
+                ),
+            ))
+        })
+        .collect();
+    let mut rows: Vec<(i32, Vec<String>)> = constraints
+        .descendants()
+        .filter(|node| node.has_tag_name("Constraint"))
+        .filter(|node| {
+            node.attribute("isActive")
+                .is_none_or(|v| v.eq_ignore_ascii_case("true"))
+        })
+        .filter_map(|node| {
+            let continent: i32 = node.attribute("continentId")?.trim().parse().ok()?;
+            let limit = node
+                .attribute("enterLimitCount")
+                .unwrap_or("0")
+                .trim()
+                .to_owned();
+            let (level, item_level) = levels
+                .get(&continent)
+                .cloned()
+                .unwrap_or_else(|| ("0".to_owned(), "0".to_owned()));
+            Some((
+                continent,
+                vec![continent.to_string(), limit, level, item_level],
+            ))
+        })
+        .collect();
+    rows.sort_by_key(|(continent, _)| *continent);
+    rows.dedup_by_key(|(continent, _)| *continent);
+    Ok(Table {
+        path: tera_assets::tables::DUNGEONS.path,
+        content: tsv(
+            &["continent_id", "daily_limit", "min_level", "min_item_level"],
+            rows.into_iter().map(|(_, row)| row),
+        ),
+    })
+}
+
 pub(super) fn constants(root: Node<'_, '_>) -> io::Result<Table> {
     let mut rows = Vec::new();
     let mut add = |key: &str, element: &[&str], attribute: &str| -> io::Result<()> {

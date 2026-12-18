@@ -4,6 +4,7 @@ pub(crate) mod channels;
 pub(crate) mod companions;
 pub(crate) mod consumables;
 pub(crate) mod dialog;
+pub(crate) mod dungeons;
 pub(crate) mod enchanting;
 pub(crate) mod gathering;
 pub(crate) mod gm;
@@ -256,6 +257,8 @@ impl Registry {
             C_DELETE_TELEPORT_TO_POS_LIST => C_DELETE_TELEPORT_TO_POS_LIST => Services,
             C_TELEPORT_TO_POS => C_TELEPORT_TO_POS => Services,
             C_REPLY_TELEPORT => C_REPLY_TELEPORT => Services,
+            C_DUNGEON_COOL_TIME_LIST => C_DUNGEON_COOL_TIME_LIST => Services,
+            C_RESET_ALL_DUNGEON => C_RESET_ALL_DUNGEON => Services,
             C_GET_IN_SHUTTLE => C_GET_IN_SHUTTLE => Services,
             C_SPAWN_BUILD_OBJECT => C_SPAWN_BUILD_OBJECT => Channels,
             C_DESPAWN_BUILD_OBJECT => C_DESPAWN_BUILD_OBJECT => Channels,

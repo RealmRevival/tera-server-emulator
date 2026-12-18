@@ -379,6 +379,37 @@ packet S_EXIT {
 packet S_CANCEL_EXIT {
 }
 
+packet C_DUNGEON_COOL_TIME_LIST {
+}
+
+struct DungeonCooldown {
+    uint32 Id;
+    uint32 Type = 0;
+    uint32 Cooldown = 0;
+    int16 EntriesDay;
+    int16 EntriesWeek = -1;
+    bool GauntletMode = false;
+}
+
+struct BattlegroundEntries {
+    uint32 Id;
+    uint16 Entries;
+}
+
+# Array offsets come first, as in tera-data.
+packet S_DUNGEON_COOL_TIME_LIST {
+    array<DungeonCooldown> Dungeons;
+    array<BattlegroundEntries> Battlegrounds;
+}
+
+packet S_ENTER_DUNGEON {
+    uint32 Id;
+    uint32 Difficulty = 0;
+}
+
+packet C_RESET_ALL_DUNGEON {
+}
+
 # String and array offsets come first, as in tera-data.
 struct TeleportPosition {
     string Name;
