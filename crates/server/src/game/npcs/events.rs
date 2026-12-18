@@ -165,6 +165,7 @@ impl NpcRegistry {
         };
         self.check_npc_states();
         self.check_player_counts(online);
+        self.update_geo(online, now);
         for (char_id, event) in std::mem::take(&mut self.events.player_events) {
             if let Some(player) = online.players.get(&char_id) {
                 let _ = player.work_mailbox.try_send(event);

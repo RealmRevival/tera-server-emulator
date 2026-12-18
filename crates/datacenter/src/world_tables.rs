@@ -53,6 +53,8 @@ pub const SECTIONS: &[(&str, bool)] = &[
     ("npcParties", false),
     ("dungeonEvents", false),
     ("eventTerritories", false),
+    ("geoDoors", false),
+    ("geoShuttles", false),
     ("teleports", false),
     ("workVisuals", false),
     ("workEffects", false),

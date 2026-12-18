@@ -553,3 +553,56 @@ fn sound_camera_and_territory_abnormality_steps_reach_the_players() {
             .any(|event| matches!(event, WorkEvent::EndAbnormality(id) if *id == IMMUNITY))
     );
 }
+
+#[test]
+fn doors_open_on_dynamic_geo_steps_and_shuttles_travel_between_stops() {
+    let catalog = Arc::new(catalog_with(
+        r#"{"dungeonEvents": [
+            {"zoneId": 9088, "trigger": {"userCountInDungeon": 1}, "tasks": [
+                {"action": {"dynamicGeo": 7}}]}
+        ],
+        "geoDoors": [{"zoneId": 9088, "id": 7}],
+        "geoShuttles": [{"zoneId": 9088, "id": 3, "stops": [
+            {"x": 0.0, "y": 0.0, "z": 0.0, "stopMs": 0, "moveMs": 10},
+            {"x": 0.0, "y": 0.0, "z": 500.0, "stopMs": 0, "moveMs": 10}]}]}"#,
+    ));
+    let space = WorldSpace::Shared(ZONE);
+    let mut registry = NpcRegistry::default();
+    registry.attach_catalog(catalog.clone());
+    registry.ensure_space(space, &catalog);
+    let (mailbox, mut inbox) = mpsc::channel(256);
+    let (work, _work_inbox) = mpsc::channel(64);
+    let players = Players::default();
+    players
+        .lock()
+        .players
+        .insert(1, player(&registry, mailbox, work));
+    let usage = crate::fallbacks::Usage::default();
+    registry.tick(&players, &usage, None);
+    let spawns = registry.geo_spawns(space);
+    assert_eq!(spawns.len(), 2, "one door and one shuttle");
+    let door = S_SPAWN_DOOR::decode(&spawns[0]).unwrap();
+    assert_eq!(door.Id, 7);
+    registry.tick(&players, &usage, None);
+    std::thread::sleep(Duration::from_millis(20));
+    registry.tick(&players, &usage, None);
+    let frames: Vec<Vec<u8>> = std::iter::from_fn(|| inbox.try_recv().ok()).collect();
+    let opened = S_SPAWN_DOOR {
+        GameId: door.GameId,
+        Id: 7,
+        Open: true,
+    }
+    .encode()
+    .unwrap();
+    assert!(
+        frames.contains(&opened),
+        "the dynamicGeo step opens the door"
+    );
+    assert!(
+        frames
+            .iter()
+            .filter_map(|frame| S_MOVE_SHUTTLE::decode(frame).ok())
+            .any(|step| step.ToZ == 500.0),
+        "the shuttle leaves its first stop"
+    );
+}

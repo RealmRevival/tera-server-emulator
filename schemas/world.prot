@@ -59,6 +59,65 @@ packet S_SPAWN_ME {
     bool Alive = true;
     bool Lord;
 }
+packet S_SPAWN_DOOR {
+    uint64 GameId;
+    uint32 Id;
+    bool Open;
+}
+
+packet S_SPAWN_SHUTTLE {
+    uint64 GameId;
+    uint32 Id;
+    float X;
+    float Y;
+    float Z;
+    int16 Heading;
+}
+
+packet S_MOVE_SHUTTLE {
+    uint64 GameId;
+    float FromX;
+    float FromY;
+    float FromZ;
+    float ToX;
+    float ToY;
+    float ToZ;
+    uint32 Time;
+}
+
+packet C_GET_IN_SHUTTLE {
+    uint64 GameId;
+    float X;
+    float Y;
+    float Z;
+    float ShuttleX;
+    float ShuttleY;
+    float ShuttleZ;
+}
+
+packet S_GET_IN_SHUTTLE {
+    uint64 Shuttle;
+    uint64 GameId;
+    float ShuttleX;
+    float ShuttleY;
+    float ShuttleZ;
+}
+
+packet C_GET_OUT_SHUTTLE {
+    uint64 GameId;
+    float X;
+    float Y;
+    float Z;
+}
+
+packet S_GET_OUT_SHUTTLE {
+    uint64 Shuttle;
+    uint64 GameId;
+    float X;
+    float Y;
+    float Z;
+}
+
 packet C_LIST_CHANNEL {
     int32 Unk = 0;
     int32 Zone;

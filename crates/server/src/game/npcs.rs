@@ -27,6 +27,7 @@ mod debug;
 mod event_triggers;
 mod events;
 mod fights;
+mod geo;
 mod loot;
 pub(crate) use loot::roll_loot_bags;
 mod movement;
@@ -391,6 +392,7 @@ pub struct NpcRegistry {
     impact_deadlines: Option<BinaryHeap<Reverse<ImpactDeadline>>>,
     catalog: Option<Arc<RuntimeCatalog>>,
     events: events::EventRuntime,
+    geo: geo::GeoRuntime,
     npc_hits: Vec<fights::PendingNpcHit>,
     /// Members of `dynamicSpawn` works waiting for their delay.
     summons: Vec<summons::PendingSummon>,
@@ -456,6 +458,8 @@ impl NpcRegistry {
             |_, drop| !matches!(drop.space, WorldSpace::Solo(_, owner) if owner == char_id),
         );
         self.events
+            .forget_spaces(|space| matches!(space, WorldSpace::Solo(_, owner) if owner == char_id));
+        self.geo
             .forget_spaces(|space| matches!(space, WorldSpace::Solo(_, owner) if owner == char_id));
         self.events.triggers.forget_player(char_id);
     }

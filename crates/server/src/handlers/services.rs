@@ -273,6 +273,33 @@ pub async fn dispatch(
             .await?;
             visit.teleport_to(SAFE_VILLAGE_ZONE, SAFE_VILLAGE_XYZ, 0)
         }
+        // The client moves its player on the shuttle; the others see it board and leave.
+        opcode::C_GET_IN_SHUTTLE => {
+            let request = C_GET_IN_SHUTTLE::decode(packet)?;
+            let frame = S_GET_IN_SHUTTLE {
+                Shuttle: request.GameId,
+                GameId: visit.game_id(),
+                ShuttleX: request.ShuttleX,
+                ShuttleY: request.ShuttleY,
+                ShuttleZ: request.ShuttleZ,
+            }
+            .encode()?;
+            visit.broadcast_space_except(&frame);
+            Ok(vec![frame])
+        }
+        opcode::C_GET_OUT_SHUTTLE => {
+            let request = C_GET_OUT_SHUTTLE::decode(packet)?;
+            let frame = S_GET_OUT_SHUTTLE {
+                Shuttle: request.GameId,
+                GameId: visit.game_id(),
+                X: request.X,
+                Y: request.Y,
+                Z: request.Z,
+            }
+            .encode()?;
+            visit.broadcast_space_except(&frame);
+            Ok(vec![frame])
+        }
         opcode::C_ADD_TELEPORT_TO_POS_LIST
         | opcode::C_DELETE_TELEPORT_TO_POS_LIST
         | opcode::C_TELEPORT_TO_POS

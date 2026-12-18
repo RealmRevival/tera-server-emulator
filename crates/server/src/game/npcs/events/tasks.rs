@@ -149,6 +149,7 @@ impl NpcRegistry {
                     broadcast_space(online, space, &frame);
                 }
             }
+            DungeonEventAction::DynamicGeo(id) => self.open_door(online, space, *id),
             DungeonEventAction::MovePlayers(step) => {
                 for player in online.players.values() {
                     if space.contains_player(player.id, player.zone)

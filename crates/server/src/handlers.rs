@@ -253,6 +253,8 @@ impl Registry {
             C_DELETE_TELEPORT_TO_POS_LIST => C_DELETE_TELEPORT_TO_POS_LIST => Services,
             C_TELEPORT_TO_POS => C_TELEPORT_TO_POS => Services,
             C_REPLY_TELEPORT => C_REPLY_TELEPORT => Services,
+            C_GET_IN_SHUTTLE => C_GET_IN_SHUTTLE => Services,
+            C_GET_OUT_SHUTTLE => C_GET_OUT_SHUTTLE => Services,
             C_REQUEST_RIGHT_ITEM_LIST => RightItemsPacket => Services,
             C_EVENT_GUIDE => EventGuidePacket => Services,
             C_REQUEST_ACHIEVEMENT_LIST => AchievementListPacket => Services,

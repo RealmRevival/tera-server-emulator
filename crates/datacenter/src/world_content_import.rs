@@ -3,6 +3,7 @@
 mod aggro;
 mod combat_ai;
 mod dungeon_events;
+mod dynamic_geo;
 mod loot;
 mod npc_ai;
 mod phases;
@@ -152,6 +153,9 @@ pub fn import(directory: &Path, catalog_dir: &Path, output: &Path) -> io::Result
     defaults["npcParties"] = Value::Array(parties);
     defaults["dungeonEvents"] = Value::Array(events);
     defaults["eventTerritories"] = Value::Array(event_territories);
+    let (doors, shuttles) = dynamic_geo::import(directory)?;
+    defaults["geoDoors"] = Value::Array(doors);
+    defaults["geoShuttles"] = Value::Array(shuttles);
     let aggro_keys = perceptions.keys().copied().collect();
     defaults["npcAggro"] = Value::Array(aggro::import(directory, &shapes, &aggro_keys)?);
     defaults["npcPerceptions"] = Value::Array(perceptions.into_values().collect());

@@ -201,6 +201,8 @@ pub enum DungeonEventAction {
     CameraSet(EventTerritoryToggle),
     /// Starts or stops an event sound (`soundOn`, `soundOff`, `S_PLAY_EVENT_SOUND`).
     Sound(EventSound),
+    /// Opens the door with this ID (`dynamicGeo`).
+    DynamicGeo(u32),
     /// Moves the players of the space (`setPos` with a position, same zone; `teleport` to
     /// another continent).
     MovePlayers(EventMove),

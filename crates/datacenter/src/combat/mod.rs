@@ -58,6 +58,7 @@ pub struct CombatCatalog {
     npcs: HashMap<QuestNpc, NpcTemplate>,
     spawns_by_zone: HashMap<i32, Vec<NpcSpawn>>,
     dungeon_events: crate::DungeonEvents,
+    dynamic_geo: crate::DynamicGeo,
 }
 
 impl CombatCatalog {
@@ -131,6 +132,7 @@ impl CombatCatalog {
             npcs,
             spawns_by_zone,
             dungeon_events: Default::default(),
+            dynamic_geo: Default::default(),
         })
     }
 
@@ -233,6 +235,10 @@ impl CombatCatalog {
 
     pub fn dungeon_events(&self) -> &crate::DungeonEvents {
         &self.dungeon_events
+    }
+
+    pub fn dynamic_geo(&self) -> &crate::DynamicGeo {
+        &self.dynamic_geo
     }
 
     pub fn spawns(&self, zone_id: i32) -> &[NpcSpawn] {

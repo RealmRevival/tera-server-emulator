@@ -393,6 +393,10 @@ fn read_tasks(
             }),
             "updatequest" => quest_step(Some(row)).map(DungeonEventAction::UpdateQuest),
             "eventgage" => event_gauge(row),
+            "dynamicgeo" => u32::try_from(integer(row, "objectId"))
+                .ok()
+                .filter(|id| *id > 0)
+                .map(DungeonEventAction::DynamicGeo),
             "turnabnormalityterritory" | "cameraset" => territory(row).map(|territory| {
                 fenced.insert(territory);
                 let toggle = crate::EventTerritoryToggle {

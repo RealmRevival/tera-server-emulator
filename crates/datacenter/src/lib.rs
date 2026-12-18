@@ -4,6 +4,7 @@ pub mod catalog;
 mod combat;
 mod combat_ai;
 mod dungeon_events;
+mod dynamic_geo;
 pub mod export;
 mod interactions;
 mod items;
@@ -44,6 +45,7 @@ pub use dungeon_events::{
     EventTerritory, EventTerritoryKill, EventTerritoryNpc, EventTerritoryToggle, EventTimer,
     EventTurnAi, GaugeAction, GaugeCompare, NpcHpTrigger, QuestStep, gauge_key,
 };
+pub use dynamic_geo::{DynamicGeo, GeoDoor, GeoShuttle, ShuttleStop};
 use flate2::{Compression, read::ZlibDecoder, write::ZlibEncoder};
 pub use interactions::{
     ActorTemplate, GatheringNode, QuestActor, QuestActorService, distance_squared,
