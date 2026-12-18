@@ -185,6 +185,7 @@ pub fn generate(directory: &Path) -> io::Result<Vec<Table>> {
     tables.push(item_levels(directory)?);
     tables.push(merchant_items(directory)?);
     tables.push(achievement_any_condition(directory)?);
+    tables.push(achievement_targets(directory)?);
     tables.push(boss_gauge_layers(directory)?);
     tables.extend(skill_links(directory)?);
     tables.push(abnormality_stack_triggers(directory)?);

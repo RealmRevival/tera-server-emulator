@@ -30,6 +30,12 @@ const MONSTER_KILLS: i32 = 1009;
 const BOSS_KILLS: i32 = 1010;
 const ITEMS_LOOTED: i32 = 1018;
 const ENCHANTS: i32 = 1025;
+/// Counted per NPC (hunting zone and template, from `achievement_targets`).
+const NPC_KILLS: i32 = 1011;
+/// Counted per item acquired by looting or gathering.
+const ITEM_ACQUIRED: i32 = 1020;
+/// Counted per item used (the item comes from `achievement_targets`).
+const ITEM_USED_COUNT: i32 = 1021;
 /// Counted per abnormality (`value1`), the target is `max`.
 const ABNORMALITY_RECEIVED: i32 = 1074;
 /// Counted per item (`value1`), the target is `max`.
@@ -45,6 +51,10 @@ const ACHIEVEMENT: i32 = 4023;
 const ITEM_BOUGHT: i32 = 4030;
 const ABNORMALITY_SUFFERED: i32 = 4032;
 const QUEST_COMPLETED: i32 = 4037;
+/// A visited section (from `achievement_targets`).
+const SECTION_VISITED: i32 = 4209;
+/// The parameter of a condition whose historical target is unknown: no counter reaches it.
+const UNKNOWN_TARGET: i64 = -1;
 
 /// Something the character did that achievements count.
 #[derive(Clone, Copy)]
@@ -52,9 +62,13 @@ pub enum Event {
     Death,
     Kill {
         boss: bool,
+        npc: (u16, u32),
     },
     QuestCompleted,
-    Looted,
+    /// An item looted from the ground.
+    Looted(u32),
+    /// An item gathered from a node.
+    Gathered(u32),
     MoneyEarned(i64),
     PartyMade,
     PartyJoined,
@@ -78,16 +92,31 @@ impl Event {
         use Change::{Add, Raise};
         match self {
             Self::Death => vec![Add(DEATHS, 0, 1)],
-            Self::Kill { boss: false } => vec![Add(MONSTER_KILLS, 0, 1)],
-            Self::Kill { boss: true } => vec![Add(MONSTER_KILLS, 0, 1), Add(BOSS_KILLS, 0, 1)],
+            Self::Kill { boss, npc } => {
+                let mut changes = vec![
+                    Add(MONSTER_KILLS, 0, 1),
+                    Add(NPC_KILLS, npc_key(i64::from(npc.0), i64::from(npc.1)), 1),
+                ];
+                if boss {
+                    changes.push(Add(BOSS_KILLS, 0, 1));
+                }
+                changes
+            }
             Self::QuestCompleted => vec![Add(QUESTS_COMPLETED, 0, 1)],
-            Self::Looted => vec![Add(ITEMS_LOOTED, 0, 1)],
+            Self::Looted(item) => vec![
+                Add(ITEMS_LOOTED, 0, 1),
+                Add(ITEM_ACQUIRED, i64::from(item), 1),
+            ],
+            Self::Gathered(item) => vec![Add(ITEM_ACQUIRED, i64::from(item), 1)],
             Self::MoneyEarned(amount) if amount > 0 => vec![Add(MONEY_EARNED, 0, amount)],
             Self::PartyMade => vec![Add(PARTIES_MADE, 0, 1)],
             Self::PartyJoined => vec![Add(PARTIES_JOINED, 0, 1)],
             Self::Enchanted(level) => vec![Add(ENCHANTS, 0, 1), Raise(ENCHANT_LEVEL, 0, level)],
             Self::Abnormality(id) => vec![Add(ABNORMALITY_RECEIVED, i64::from(id), 1)],
-            Self::ItemUsed(item) => vec![Add(ITEM_USED, i64::from(item), 1)],
+            Self::ItemUsed(item) => vec![
+                Add(ITEM_USED, i64::from(item), 1),
+                Add(ITEM_USED_COUNT, i64::from(item), 1),
+            ],
             Self::ItemBought(item) => vec![Add(ITEM_BOUGHT, i64::from(item), 1)],
             Self::MoneyEarned(_) | Self::Check => Vec::new(),
         }
@@ -102,6 +131,39 @@ struct State {
     friends: usize,
     quests: HashSet<i32>,
     accomplished: HashSet<i32>,
+    sections: HashSet<i64>,
+}
+
+/// The counter key of one NPC.
+fn npc_key(zone: i64, template: i64) -> i64 {
+    (zone << 32) | template
+}
+
+/// The conditions of an achievement, with the targets GF strips put back into `param`:
+/// a kill count's NPC, an acquire or use count's item, a visit's section.
+fn conditions(
+    achievement: &tera_datacenter::Achievement,
+) -> impl Iterator<Item = AchievementCondition> + '_ {
+    achievement.conditions.iter().map(|&condition| {
+        let template = condition.template;
+        if !matches!(
+            template,
+            NPC_KILLS | ITEM_ACQUIRED | ITEM_USED_COUNT | SECTION_VISITED
+        ) {
+            return condition;
+        }
+        let param = tera_assets::achievement_target(achievement.id, condition.id, template).map_or(
+            UNKNOWN_TARGET,
+            |(target, target2)| {
+                if template == NPC_KILLS {
+                    npc_key(target, target2)
+                } else {
+                    target
+                }
+            },
+        );
+        AchievementCondition { param, ..condition }
+    })
 }
 
 /// The counter a counted condition reads.
@@ -111,6 +173,9 @@ fn counter_key(condition: &AchievementCondition) -> Option<(i32, i64)> {
     }
     match condition.template {
         ABNORMALITY_RECEIVED | ITEM_USED => Some((condition.template, condition.param)),
+        NPC_KILLS | ITEM_ACQUIRED | ITEM_USED_COUNT if condition.param != UNKNOWN_TARGET => {
+            Some((condition.template, condition.param))
+        }
         DEATHS | QUESTS_COMPLETED | MONEY_EARNED | PARTIES_MADE | PARTIES_JOINED
         | MONSTER_KILLS | BOSS_KILLS | ITEMS_LOOTED | ENCHANTS => Some((condition.template, 0)),
         _ => None,
@@ -122,17 +187,15 @@ impl State {
     /// checks carry 1 once they hold (the historical requirement types 1 and 2).
     fn progress(&self, achievement: &tera_datacenter::Achievement) -> AchievementProgress {
         AchievementProgress {
-            Requirements: achievement
-                .conditions
-                .iter()
+            Requirements: conditions(achievement)
                 .map(|condition| AchievementRequirement {
                     Id: condition.id,
                     Type: if condition.count { 1 } else { 2 },
-                    Value: match counter_key(condition) {
+                    Value: match counter_key(&condition) {
                         Some((template, param)) => {
                             self.event(template, param).min(condition.value.max(1))
                         }
-                        None => i64::from(self.satisfies(condition)),
+                        None => i64::from(self.satisfies(&condition)),
                     },
                 })
                 .collect(),
@@ -154,6 +217,9 @@ impl State {
                     self.event(condition.template, 0) >= target
                 }
                 ABNORMALITY_RECEIVED | ITEM_USED => self.event(condition.template, param) >= target,
+                NPC_KILLS | ITEM_ACQUIRED | ITEM_USED_COUNT => {
+                    param != UNKNOWN_TARGET && self.event(condition.template, param) >= target
+                }
                 _ => false,
             };
         }
@@ -169,6 +235,7 @@ impl State {
             ITEM_BOUGHT => self.event(ITEM_BOUGHT, param) >= 1,
             ABNORMALITY_SUFFERED => self.event(ABNORMALITY_RECEIVED, param) >= 1,
             JOINED_PARTY => self.event(PARTIES_JOINED, 0) + self.event(PARTIES_MADE, 0) >= target,
+            SECTION_VISITED => param != UNKNOWN_TARGET && self.sections.contains(&param),
             _ => false,
         }
     }
@@ -230,6 +297,12 @@ pub async fn record(
                 .into_iter()
                 .map(|(id, _)| id)
                 .collect(),
+            sections: store
+                .visited_sections(owner)
+                .map_err(io::Error::other)?
+                .into_iter()
+                .map(|section| i64::from(section.SectionId))
+                .collect(),
         };
         let now = unix_seconds();
         let mut accomplished = Vec::new();
@@ -242,15 +315,9 @@ pub async fn record(
                     || achievement.conditions.is_empty()
                     || state.accomplished.contains(&achievement.id)
                     || !if achievement.any_condition {
-                        achievement
-                            .conditions
-                            .iter()
-                            .any(|condition| state.satisfies(condition))
+                        conditions(achievement).any(|condition| state.satisfies(&condition))
                     } else {
-                        achievement
-                            .conditions
-                            .iter()
-                            .all(|condition| state.satisfies(condition))
+                        conditions(achievement).all(|condition| state.satisfies(&condition))
                     }
                 {
                     continue;
@@ -288,8 +355,8 @@ pub async fn record(
             .filter(|achievement| {
                 achievement.active
                     && !state.accomplished.contains(&achievement.id)
-                    && achievement.conditions.iter().any(|condition| {
-                        counter_key(condition).is_some_and(|key| touched.contains(&key))
+                    && conditions(achievement).any(|condition| {
+                        counter_key(&condition).is_some_and(|key| touched.contains(&key))
                     })
             })
             .take(MAX_PROGRESS_ENTRIES)
@@ -470,17 +537,23 @@ pub async fn initial_progress(
                 .into_iter()
                 .map(|(id, _)| id)
                 .collect(),
+            sections: store
+                .visited_sections(owner)
+                .map_err(io::Error::other)?
+                .into_iter()
+                .map(|section| i64::from(section.SectionId))
+                .collect(),
         };
         Ok(catalog
             .achievements(class)
             .filter(|achievement| {
                 achievement.active
                     && !state.accomplished.contains(&achievement.id)
-                    && achievement.conditions.iter().any(|condition| {
+                    && conditions(achievement).any(|condition| {
                         // A started counter, or a met check of a multi-condition achievement
                         // (one of the two achievements another one needs).
-                        counter_key(condition).map_or_else(
-                            || achievement.conditions.len() > 1 && state.satisfies(condition),
+                        counter_key(&condition).map_or_else(
+                            || achievement.conditions.len() > 1 && state.satisfies(&condition),
                             |(template, param)| state.event(template, param) > 0,
                         )
                     })
@@ -591,4 +664,72 @@ fn unix_seconds() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |elapsed| elapsed.as_secs() as i64)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn achievement(
+        id: i32,
+        template: i32,
+        count: bool,
+        value: i64,
+    ) -> tera_datacenter::Achievement {
+        serde_json::from_value(serde_json::json!({
+            "Id": id,
+            "Classes": "common",
+            "Active": true,
+            "Conditions": [{"Id": 0, "Count": count, "Template": template, "Param": value, "Value": value}],
+        }))
+        .unwrap()
+    }
+
+    fn state() -> State {
+        State {
+            events: HashMap::new(),
+            level: 1,
+            money: 0,
+            friends: 0,
+            quests: HashSet::new(),
+            accomplished: HashSet::new(),
+            sections: HashSet::new(),
+        }
+    }
+
+    fn met(state: &State, achievement: &tera_datacenter::Achievement) -> bool {
+        conditions(achievement).all(|condition| state.satisfies(&condition))
+    }
+
+    #[test]
+    fn stripped_targets_come_back_from_the_historical_rows() {
+        // 209: kill NPC 3:300811 once; 50: use item 8007; 523: visit section 21900097.
+        let kill = achievement(209, NPC_KILLS, true, 1);
+        let used = achievement(50, ITEM_USED_COUNT, true, 100);
+        let visit = achievement(523, SECTION_VISITED, false, 1);
+        let mut state = state();
+        assert!(!met(&state, &kill) && !met(&state, &visit));
+
+        let kill_event = Event::Kill {
+            boss: false,
+            npc: (3, 300811),
+        };
+        for change in kill_event.changes() {
+            if let Change::Add(template, param, amount) = change {
+                *state.events.entry((template, param)).or_default() += amount;
+            }
+        }
+        assert!(met(&state, &kill));
+        state.events.insert((ITEM_USED_COUNT, 8007), 99);
+        assert!(!met(&state, &used));
+        state.events.insert((ITEM_USED_COUNT, 8007), 100);
+        assert!(met(&state, &used));
+        state.sections.insert(21_900_097);
+        assert!(met(&state, &visit));
+
+        // A condition without a historical row is never met by an unrelated counter.
+        let unknown = achievement(999_999_999, NPC_KILLS, true, 1);
+        state.events.insert((NPC_KILLS, 0), 5);
+        assert!(!met(&state, &unknown));
+    }
 }

@@ -53,10 +53,20 @@ pub(super) async fn user_settings(
     Ok(Handled)
 }
 
-pub(super) async fn section_visit(session: &mut Session, packet: &[u8]) -> io::Result<Outcome> {
-    if let Some(v) = session.visit.as_ref().filter(|v| v.entered()) {
+pub(super) async fn section_visit(
+    session: &mut Session,
+    ctx: &ServerContext,
+    packet: &[u8],
+) -> io::Result<Outcome> {
+    if let Some(v) = session.visit.as_mut().filter(|v| v.entered()) {
         let reply = v.visit_section(packet).await?;
+        // Section visits satisfy the historical visit achievements (template 4209).
+        let updates =
+            crate::achievements::record(ctx.db.clone(), ctx.catalog.clone(), v, &[]).await?;
         session.out.send(reply).await?;
+        for frame in updates {
+            session.out.send(frame).await?;
+        }
     }
     Ok(Handled)
 }

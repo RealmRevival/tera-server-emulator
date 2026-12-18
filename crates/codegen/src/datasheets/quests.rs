@@ -47,6 +47,89 @@ pub(super) fn achievement_any_condition(directory: &Path) -> io::Result<Table> {
     })
 }
 
+/// Condition targets GF strips from `AchievementList` (`value2`, `value3`): kill counts
+/// (1011: hunting zone, template), item acquire and use counts (1020, 1021: item) and
+/// section visits (4209: section). The regional EU sheet wins over the base sheet, which wins
+/// over the other regions.
+pub(super) fn achievement_targets(directory: &Path) -> io::Result<Table> {
+    let mut paths: Vec<PathBuf> = fs::read_dir(directory)?
+        .filter_map(|entry| entry.ok().map(|entry| entry.path()))
+        .filter(|path| {
+            path.file_name()
+                .and_then(|name| name.to_str())
+                .is_some_and(|name| name.starts_with("AchievementList") && name.ends_with(".xml"))
+        })
+        .collect();
+    let rank = |path: &PathBuf| match path.file_name().and_then(|name| name.to_str()) {
+        Some("AchievementList_NAEU.xml") => 0,
+        Some("AchievementList.xml") => 1,
+        _ => 2,
+    };
+    paths.sort_by(|a, b| rank(a).cmp(&rank(b)).then_with(|| a.cmp(b)));
+    let mut rows = std::collections::BTreeMap::new();
+    for path in paths {
+        let text = fs::read_to_string(&path)?;
+        let document = parse(text.trim_start_matches('\u{feff}'))?;
+        for achievement in document
+            .root_element()
+            .descendants()
+            .filter(|node| node.has_tag_name("Achievement"))
+        {
+            let Some(id) = achievement
+                .attribute("id")
+                .and_then(|id| id.trim().parse::<i32>().ok())
+            else {
+                continue;
+            };
+            for condition in achievement
+                .children()
+                .filter(|node| node.has_tag_name("Condition"))
+            {
+                let number = |name: &str| {
+                    condition
+                        .attribute(name)
+                        .and_then(|value| value.trim().parse::<i64>().ok())
+                };
+                let (Some(index), Some(template)) = (number("id"), number("templateId")) else {
+                    continue;
+                };
+                let counted = condition.attribute("type") == Some("count");
+                let target = match (template, counted) {
+                    (1011, true) => number("value2").zip(number("value3")),
+                    (1020 | 1021, true) | (4209, false) => number("value2").map(|item| (item, 0)),
+                    _ => None,
+                };
+                if let Some((target, target2)) = target {
+                    rows.entry((id, index, template))
+                        .or_insert((target, target2));
+                }
+            }
+        }
+    }
+    Ok(Table {
+        path: tera_assets::tables::ACHIEVEMENT_TARGETS.path,
+        content: tsv(
+            &[
+                "achievement_id",
+                "condition_id",
+                "template_id",
+                "target",
+                "target2",
+            ],
+            rows.into_iter()
+                .map(|((id, index, template), (target, target2))| {
+                    vec![
+                        id.to_string(),
+                        index.to_string(),
+                        template.to_string(),
+                        target.to_string(),
+                        target2.to_string(),
+                    ]
+                }),
+        ),
+    })
+}
+
 /// The `완료버튼Text` string of each quest task: the label of the conversation button that
 /// completes it. GF keeps the strings in `StrSheet_Quest` but strips the reference.
 pub(super) fn complete_buttons(directory: &Path) -> io::Result<Table> {

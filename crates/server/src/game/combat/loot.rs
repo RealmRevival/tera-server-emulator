@@ -149,7 +149,7 @@ pub(crate) async fn take_drop(
     let event = if item_id == GOLD_ITEM_ID {
         crate::achievements::Event::MoneyEarned(i64::from(amount))
     } else {
-        crate::achievements::Event::Looted
+        crate::achievements::Event::Looted(item_id)
     };
     frames.extend(crate::achievements::record(db, catalog, visit, &[event]).await?);
     Ok(frames)
@@ -286,6 +286,7 @@ async fn award_kill_credit(
             visit,
             &[crate::achievements::Event::Kill {
                 boss: template.is_boss,
+                npc: (template.key.hunting_zone_id, template.key.template_id),
             }],
         )
         .await?,

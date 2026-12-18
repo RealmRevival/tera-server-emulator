@@ -430,8 +430,17 @@ pub async fn tick(
                     item,
                     amount as i32,
                 )?);
-                frames.extend(inventory::initial(db, catalog, visit).await?);
+                frames.extend(inventory::initial(db.clone(), catalog.clone(), visit).await?);
                 frames.extend(inventory::changed_slot_frame(slots)?);
+                frames.extend(
+                    crate::achievements::record(
+                        db,
+                        catalog,
+                        visit,
+                        &[crate::achievements::Event::Gathered(item)],
+                    )
+                    .await?,
+                );
             }
         }
         AttemptTarget::Quest(slot) => {

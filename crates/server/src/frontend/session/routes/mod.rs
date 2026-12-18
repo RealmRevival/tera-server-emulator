@@ -56,7 +56,7 @@ pub(super) async fn run(
         Handler::Services => services(session, ctx, code, packet).await,
         Handler::AccountSettings => account_settings(session, ctx, packet).await,
         Handler::UserSettings => user_settings(session, ctx, packet).await,
-        Handler::SectionVisit => section_visit(session, packet).await,
+        Handler::SectionVisit => section_visit(session, ctx, packet).await,
         Handler::Social => social(session, ctx, code, packet).await,
         Handler::Chat => chat(session, ctx, packet).await,
         Handler::Channels => {

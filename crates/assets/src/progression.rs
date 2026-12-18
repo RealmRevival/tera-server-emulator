@@ -108,6 +108,28 @@ pub fn achievement_any_condition(id: i32) -> bool {
         .contains(&id)
 }
 
+/// The target of an achievement condition GF strips (`value2`/`value3` of
+/// `progression/achievement_targets.tsv`): the hunting zone and template of a kill count, the
+/// item of an acquire or use count, the section of a visit check. `None` when no historical
+/// row names it.
+pub fn achievement_target(achievement: i32, condition: i32, template: i32) -> Option<(i64, i64)> {
+    type Targets = HashMap<(i32, i32, i32), (i64, i64)>;
+    static TABLE: OnceLock<Targets> = OnceLock::new();
+    TABLE
+        .get_or_init(|| {
+            rows(crate::tables::ACHIEVEMENT_TARGETS)
+                .map(|row| {
+                    (
+                        (row.get(0), row.get(1), row.get(2)),
+                        (row.get(3), row.get(4)),
+                    )
+                })
+                .collect()
+        })
+        .get(&(achievement, condition, template))
+        .copied()
+}
+
 struct ItemLevel {
     base: f32,
     per_enchant: f32,
