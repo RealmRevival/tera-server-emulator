@@ -515,3 +515,170 @@ async fn party_looting_positions_leader_changes_and_bans_reach_the_members() {
     drop(boris);
     server.await.unwrap();
 }
+
+fn sysmsg(name: &str) -> String {
+    format!("@{}", tera_protocol::sysmsg::id(name).unwrap())
+}
+
+#[tokio::test]
+async fn party_board_lists_searches_and_carries_applications() {
+    let (address, server) = start_test_world(None).await;
+    let mut alice = TestClient::connect(address, "first", 1).await;
+    let mut boris = TestClient::connect(address, "second", 2).await;
+
+    alice
+        .send(C_REGISTER_PARTY_INFO {
+            Message: "  ".into(),
+            IsRaid: 0,
+        })
+        .await;
+    assert_eq!(
+        alice.receive_next::<S_SYSTEM_MESSAGE>().await.Message,
+        sysmsg("SMT_PARTYBOARD_FAIL_CHANGE_TITLE")
+    );
+    alice
+        .send(C_REGISTER_PARTY_INFO {
+            Message: "Bastion of Lok run".into(),
+            IsRaid: 0,
+        })
+        .await;
+    assert_eq!(
+        alice.receive_next::<S_SYSTEM_MESSAGE>().await.Message,
+        sysmsg("SMT_PARTYBOARD_RECORDED_YOUR_LIST")
+    );
+    let mine = alice.receive_next::<S_MY_PARTY_MATCH_INFO>().await;
+    assert_eq!(
+        (mine.Registered, mine.Message.as_str()),
+        (1, "Bastion of Lok run")
+    );
+
+    // Boris searches by goal; a goal that matches nothing returns an empty page.
+    boris
+        .send(C_REQUEST_PARTY_MATCH_INFO {
+            Purpose: "bastion".into(),
+            MinLevel: 1,
+            MaxLevel: 70,
+            ..Default::default()
+        })
+        .await;
+    let page = boris.receive_next::<S_SHOW_PARTY_MATCH_INFO>().await;
+    assert_eq!((page.PageCurrent, page.PageCount), (0, 0));
+    assert_eq!(page.Listings.len(), 1);
+    let listing = &page.Listings[0];
+    assert_eq!(
+        (
+            listing.LeaderName.as_str(),
+            listing.LeaderPlayerId,
+            listing.PlayerCount
+        ),
+        ("Alice", 1, 1)
+    );
+    boris
+        .send(C_REQUEST_PARTY_MATCH_INFO {
+            Purpose: "velik".into(),
+            ..Default::default()
+        })
+        .await;
+    assert!(
+        boris
+            .receive_next::<S_SHOW_PARTY_MATCH_INFO>()
+            .await
+            .Listings
+            .is_empty()
+    );
+    boris
+        .send(C_REQUEST_PARTY_INFO {
+            PlayerId: 1,
+            ..Default::default()
+        })
+        .await;
+    let members = boris.receive_next::<S_PARTY_MEMBER_INFO>().await;
+    assert_eq!(members.Members.len(), 1);
+    assert!(members.Members[0].Leader);
+
+    // Boris applies; Alice sees the application and turns it down.
+    boris
+        .send(C_APPLY_PARTY {
+            PlayerId: 1,
+            ..Default::default()
+        })
+        .await;
+    assert_eq!(
+        boris.receive_next::<S_SYSTEM_MESSAGE>().await.Message,
+        format!("{}\x0bUserName\x0bAlice", sysmsg("SMT_PARTYBOARD_APPLY"))
+    );
+    let application = alice.receive_next::<S_OTHER_USER_APPLY_PARTY>().await;
+    assert_eq!(
+        (application.Name.as_str(), application.PlayerId),
+        ("Boris", 2)
+    );
+    alice
+        .send(C_PARTY_APPLICATION_DENIED {
+            PlayerId: 2,
+            ..Default::default()
+        })
+        .await;
+    assert_eq!(
+        boris.receive_next::<S_SYSTEM_MESSAGE>().await.Message,
+        format!(
+            "{}\x0bUserName\x0bAlice",
+            sysmsg("SMT_PARTYBOARD_CANT_APPLY_OPPONENT_IS_REFUSE")
+        )
+    );
+
+    // Joining Alice's party takes Boris's own listing down and grows hers.
+    boris
+        .send(C_REGISTER_PARTY_INFO {
+            Message: "Looking for anything".into(),
+            IsRaid: 0,
+        })
+        .await;
+    boris.receive_next::<S_MY_PARTY_MATCH_INFO>().await;
+    form_party(&mut alice, &mut boris).await;
+    boris.send(C_REQUEST_PARTY_MATCH_INFO::default()).await;
+    let page = boris.receive_next::<S_SHOW_PARTY_MATCH_INFO>().await;
+    assert_eq!(page.Listings.len(), 1);
+    assert_eq!(
+        (
+            page.Listings[0].LeaderPlayerId,
+            page.Listings[0].PlayerCount
+        ),
+        (1, 2)
+    );
+    // Only the leader posts for a party.
+    boris
+        .send(C_REGISTER_PARTY_INFO {
+            Message: "Again".into(),
+            IsRaid: 0,
+        })
+        .await;
+    assert_eq!(
+        boris.receive_next::<S_SYSTEM_MESSAGE>().await.Message,
+        sysmsg("SMT_PARTYBOARD_CANT_ORDER_YOUR_SOLO")
+    );
+
+    alice.send(C_UNREGISTER_PARTY_INFO::default()).await;
+    assert_eq!(
+        alice.receive_next::<S_SYSTEM_MESSAGE>().await.Message,
+        sysmsg("SMT_PARTYBOARD_DELETE_YOUR_LIST")
+    );
+    assert_eq!(
+        alice
+            .receive_next::<S_MY_PARTY_MATCH_INFO>()
+            .await
+            .Registered,
+        0
+    );
+    boris
+        .send(C_REQUEST_PARTY_MATCH_INFO_PAGE {
+            Page: 3,
+            ..Default::default()
+        })
+        .await;
+    let page = boris.receive_next::<S_SHOW_PARTY_MATCH_INFO>().await;
+    assert!(page.Listings.is_empty());
+    assert_eq!(page.PageCurrent, 0);
+    drop(alice);
+    drop(boris);
+    server.await.unwrap();
+}

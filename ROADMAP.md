@@ -77,6 +77,7 @@ Everything below passes headless or encrypted loopback tests but has not been co
 - [ ] The merchant basket, companion manager, crafting, equipment upgrades, vault and broker panels.
 - [ ] Bank gold, deposit, withdraw and money transfer with the corrected `S_VIEW_WARE_EX` layout; if requests still do not arrive, check the 8-byte prefix on `C_PUT_WARE_ITEM`, `C_GET_WARE_ITEM` and `C_VIEW_WARE`.
 - [ ] Warehouse sort order and paging.
+- [ ] The party board (LFG): posting with `/lfg`, search, paging (the page request is read as zero-based), the party window and applications.
 - [ ] Merchant goods from `VillagerMenu` -> `BuyList` (Aldrey `827:206` offers 12 items) and their prices.
 - [ ] Riding skillbooks and mounting through `C_START_SKILL`; gathering XP popups.
 - [ ] Native store item details, currency and purchase across the full 1,337-item catalog; Dressing Room activation and 3D preview (contract `77`).
@@ -111,7 +112,7 @@ Everything below passes headless or encrypted loopback tests but has not been co
 - [ ] Dismantling, pocket expansion, presets, binding, combining and repair through the client's own requests (no stand-in remains since the custom chat commands were removed).
 - [ ] The remaining GM commands by category (118 of 513 in scope, all historical; the NPC and inventory basics run), next character and quest tools, and the tutorial quest skip (`C_JUMP_QUEST`, no known layout).
 - [ ] Persistent equipment progression, storage, broker and guild flows; player trade (no `C_ADD_TRADE_BAG` layout) and duels (no `S_DUEL_START` layout) need GF captures.
-- [ ] Party rare-item rolls (`methodRare`, `methodBound`) and the party finder (`C_REGISTER_PARTY_INFO`).
+- [ ] Party rare-item rolls (`methodRare`, `methodBound`).
 - [ ] Party dungeons: weekly limits, clear counts (`S_DUNGEON_CLEAR_COUNT_LIST`) and completion; daily entry limits, level and item level checks run.
 - [ ] Restore the remaining gameplay tables stripped from the client DataCenter and register their paths in `crates/assets/src/tables.rs`.
 

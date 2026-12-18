@@ -1,0 +1,321 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+//! The party board (LFG): listings that solo players and party leaders post, searches by the
+//! poster's level and goal, the listed party's members and applications to join it.
+//!
+//! The reference world server only names these packets, so the board's rules are the
+//! emulator's: a page holds [`PAGE_SIZE`] listings, newest first; a goal is at most
+//! [`MESSAGE_LIMIT`] characters; a search matches the goal text without regard to case.
+//! Joining another party or leaving the world takes a player's listing down.
+
+use std::{collections::HashMap, io};
+
+use tera_protocol::{packets::*, wire::Packet};
+
+use super::{Directory, LIMIT, send};
+use crate::{online::Online, social::system_message};
+
+/// Listings on one page of `S_SHOW_PARTY_MATCH_INFO`.
+pub(crate) const PAGE_SIZE: usize = 10;
+/// The longest goal a listing keeps, in characters.
+pub(crate) const MESSAGE_LIMIT: usize = 64;
+
+struct Listing {
+    message: String,
+    raid: bool,
+    /// Posting order; newer listings come first.
+    posted: u64,
+}
+
+/// The last search a player ran, which later page requests continue.
+#[derive(Clone, Default)]
+struct Search {
+    min_level: i32,
+    max_level: i32,
+    purpose: String,
+}
+
+#[derive(Default)]
+pub(crate) struct Board {
+    /// Listings by the player who posted them.
+    listings: HashMap<i32, Listing>,
+    posted: u64,
+    searches: HashMap<i32, Search>,
+    /// Open applications: applicant to the listing's poster.
+    applications: HashMap<i32, i32>,
+}
+
+impl Board {
+    /// Takes `player`'s listing down and forgets their searches and applications.
+    pub(super) fn forget(&mut self, player: i32) {
+        self.listings.remove(&player);
+        self.searches.remove(&player);
+        self.applications
+            .retain(|&applicant, &mut owner| applicant != player && owner != player);
+    }
+
+    /// Takes down the listing of a player who joined another party.
+    pub(super) fn joined(&mut self, player: i32) {
+        self.listings.remove(&player);
+        self.applications.remove(&player);
+    }
+}
+
+impl Directory {
+    /// `C_REGISTER_PARTY_INFO`: posts or updates `player`'s listing. Party members other than
+    /// the leader cannot post.
+    pub fn post_listing(
+        &mut self,
+        player: i32,
+        message: &str,
+        raid: bool,
+    ) -> io::Result<Vec<Vec<u8>>> {
+        if self
+            .group(player)
+            .is_some_and(|id| self.groups[&id][0].id != player)
+        {
+            return system_message("SMT_PARTYBOARD_CANT_ORDER_YOUR_SOLO", &[]);
+        }
+        let message = message.trim();
+        if message.is_empty() {
+            return system_message("SMT_PARTYBOARD_FAIL_CHANGE_TITLE", &[]);
+        }
+        if message.chars().count() > MESSAGE_LIMIT {
+            return system_message("SMT_PARTYBOARD_FAIL_CHANGE_TITLE_IS_TEXT_LIMIT", &[]);
+        }
+        let board = &mut self.board;
+        board.posted += 1;
+        let listing = Listing {
+            message: message.to_owned(),
+            raid,
+            posted: board.posted,
+        };
+        let notice = match board.listings.insert(player, listing) {
+            None => "SMT_PARTYBOARD_RECORDED_YOUR_LIST",
+            Some(_) => "SMT_PARTYBOARD_CHANGE_TITLE",
+        };
+        let mut frames = system_message(notice, &[])?;
+        frames.extend(self.my_listing(player)?);
+        Ok(frames)
+    }
+
+    /// `C_UNREGISTER_PARTY_INFO`: takes `player`'s listing down.
+    pub fn remove_listing(&mut self, player: i32) -> io::Result<Vec<Vec<u8>>> {
+        if self.board.listings.remove(&player).is_none() {
+            return Ok(Vec::new());
+        }
+        self.board.applications.retain(|_, owner| *owner != player);
+        let mut frames = system_message("SMT_PARTYBOARD_DELETE_YOUR_LIST", &[])?;
+        frames.extend(self.my_listing(player)?);
+        Ok(frames)
+    }
+
+    /// `S_MY_PARTY_MATCH_INFO`: the listing `player` posted, or their party leader's.
+    pub fn my_listing(&self, player: i32) -> io::Result<Vec<Vec<u8>>> {
+        let poster = self
+            .group(player)
+            .map_or(player, |id| self.groups[&id][0].id);
+        let listing = self
+            .board
+            .listings
+            .get(&player)
+            .or_else(|| self.board.listings.get(&poster));
+        Ok(vec![
+            S_MY_PARTY_MATCH_INFO {
+                Message: listing.map(|l| l.message.clone()).unwrap_or_default(),
+                Registered: u8::from(listing.is_some()),
+            }
+            .encode()?,
+        ])
+    }
+
+    /// `C_REQUEST_PARTY_MATCH_INFO`: the first page of listings whose poster's level lies in
+    /// `min_level..=max_level` (a zero bound is open) and whose goal contains `purpose`.
+    pub fn search_listings(
+        &mut self,
+        online: &Online,
+        player: i32,
+        min_level: i32,
+        max_level: i32,
+        purpose: &str,
+    ) -> io::Result<Vec<Vec<u8>>> {
+        let search = Search {
+            min_level,
+            max_level,
+            purpose: purpose.trim().to_lowercase(),
+        };
+        self.board.searches.insert(player, search);
+        self.listing_page(online, player, 0)
+    }
+
+    /// `C_REQUEST_PARTY_MATCH_INFO_PAGE`: page `page` (from zero) of `player`'s last search.
+    pub fn listing_page(
+        &self,
+        online: &Online,
+        player: i32,
+        page: i32,
+    ) -> io::Result<Vec<Vec<u8>>> {
+        let search = self
+            .board
+            .searches
+            .get(&player)
+            .cloned()
+            .unwrap_or_default();
+        let mut found: Vec<(&i32, &Listing)> = self
+            .board
+            .listings
+            .iter()
+            .filter(|(poster, listing)| {
+                online.players.get(poster).is_some_and(|poster| {
+                    (search.min_level <= 0 || poster.level >= search.min_level)
+                        && (search.max_level <= 0 || poster.level <= search.max_level)
+                }) && (search.purpose.is_empty()
+                    || listing.message.to_lowercase().contains(&search.purpose))
+            })
+            .collect();
+        found.sort_by_key(|(_, listing)| std::cmp::Reverse(listing.posted));
+        let last = found.len().saturating_sub(1) / PAGE_SIZE;
+        let page = usize::try_from(page).unwrap_or(0).min(last);
+        let listings = found
+            .into_iter()
+            .skip(page * PAGE_SIZE)
+            .take(PAGE_SIZE)
+            .filter_map(|(&poster, listing)| {
+                let leader = online.players.get(&poster)?;
+                Some(PartyMatchListing {
+                    Message: listing.message.clone(),
+                    LeaderName: leader.name.clone(),
+                    LeaderPlayerId: poster as u32,
+                    Raid: listing.raid,
+                    PlayerCount: self.members(poster).len().max(1) as u16,
+                    ..Default::default()
+                })
+            })
+            .collect();
+        Ok(vec![
+            S_SHOW_PARTY_MATCH_INFO {
+                Listings: listings,
+                PageCurrent: page as i16,
+                PageCount: last as i16,
+            }
+            .encode()?,
+        ])
+    }
+
+    /// `C_PARTY_MATCH_WINDOW_CLOSED`: the board window closed; the search is done.
+    pub fn close_board(&mut self, player: i32) {
+        self.board.searches.remove(&player);
+    }
+
+    /// `C_REQUEST_PARTY_INFO`: the members of `player`'s party, or `player` alone when solo,
+    /// for the board's party window.
+    pub fn listing_members(&self, online: &Online, player: i32) -> io::Result<Vec<Vec<u8>>> {
+        if !online.players.contains_key(&player) {
+            return Ok(Vec::new());
+        }
+        let ids: Vec<i32> = match self.members(player) {
+            [] => vec![player],
+            members => members.iter().map(|member| member.id).collect(),
+        };
+        let raid = self
+            .board
+            .listings
+            .get(&ids[0])
+            .is_some_and(|listing| listing.raid);
+        let members = ids
+            .iter()
+            .enumerate()
+            .filter_map(|(index, id)| {
+                let member = online.players.get(id)?;
+                Some(PartyInfoMember {
+                    Name: member.name.clone(),
+                    PlayerId: member.id as u32,
+                    Class: member.class as u16,
+                    Race: member.race as u16,
+                    Gender: member.gender as u16,
+                    Level: member.level as u16,
+                    Leader: index == 0,
+                    ..Default::default()
+                })
+            })
+            .collect();
+        Ok(vec![
+            S_PARTY_MEMBER_INFO {
+                Members: members,
+                Raid: raid,
+                ..Default::default()
+            }
+            .encode()?,
+        ])
+    }
+
+    /// `C_APPLY_PARTY`: `applicant` asks to join the party behind `poster`'s listing. Its
+    /// leader sees `S_OTHER_USER_APPLY_PARTY` and answers with an invitation or a denial.
+    pub fn apply_to_listing(
+        &mut self,
+        online: &Online,
+        applicant: i32,
+        poster: i32,
+    ) -> io::Result<Vec<Vec<u8>>> {
+        let Some(raid) = self.board.listings.get(&poster).map(|listing| listing.raid) else {
+            return system_message("SMT_PARTYBOARD_CANT_APPLY_OPPONENT_IS_DELETE_LIST", &[]);
+        };
+        if applicant == poster {
+            return Ok(Vec::new());
+        }
+        if self.group(applicant).is_some() {
+            return system_message("SMT_PARTY_MATCHING_ALREADY_PARTY", &[]);
+        }
+        if self.members(poster).len() >= LIMIT {
+            return system_message("SMT_PARTYBOARD_CANT_APPLY_OPPONENT_IS_STOP", &[]);
+        }
+        let leader = self
+            .members(poster)
+            .first()
+            .map_or(poster, |member| member.id);
+        let (Some(leader), Some(player)) =
+            (online.players.get(&leader), online.players.get(&applicant))
+        else {
+            return system_message("SMT_PARTYBOARD_CANT_APPLY_OPPONENT_IS_OFFLINE", &[]);
+        };
+        let request = S_OTHER_USER_APPLY_PARTY {
+            Name: player.name.clone(),
+            Raid: raid,
+            PlayerId: player.id as u32,
+            Class: player.class as u16,
+            Race: player.race as u16,
+            Gender: player.gender as u16,
+            Level: player.level as u16,
+            ..Default::default()
+        }
+        .encode()?;
+        if !send(leader, request) {
+            return system_message("SMT_PARTYBOARD_CANT_APPLY_OPPONENT_IS_OFFLINE", &[]);
+        }
+        self.board.applications.insert(applicant, leader.id);
+        system_message("SMT_PARTYBOARD_APPLY", &[("UserName", &leader.name)])
+    }
+
+    /// `C_PARTY_APPLICATION_DENIED`: `leader` turns down `applicant`, who hears of it.
+    pub fn deny_application(
+        &mut self,
+        online: &Online,
+        leader: i32,
+        applicant: i32,
+    ) -> io::Result<()> {
+        if self.board.applications.get(&applicant) != Some(&leader) {
+            return Ok(());
+        }
+        self.board.applications.remove(&applicant);
+        if let (Some(leader), Some(applicant)) =
+            (online.players.get(&leader), online.players.get(&applicant))
+        {
+            for frame in system_message(
+                "SMT_PARTYBOARD_CANT_APPLY_OPPONENT_IS_REFUSE",
+                &[("UserName", &leader.name)],
+            )? {
+                send(applicant, frame);
+            }
+        }
+        Ok(())
+    }
+}

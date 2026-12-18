@@ -4,6 +4,10 @@ Pinned emu-reporting for playtest pagination and datasheet coverage. Summary out
 
 RealmRevival now hosts the project and shared libraries. Keep the old GitHub namespace unused so installed launchers can follow redirects.
 
+## Party board and later systems (2026-12-18)
+
+- The party board (LFG) posts, searches and pages listings and carries applications (`C_REGISTER_PARTY_INFO`, `C_REQUEST_PARTY_MATCH_INFO(_PAGE)`, `S_SHOW_PARTY_MATCH_INFO`, `C_REQUEST_PARTY_INFO`/`S_PARTY_MEMBER_INFO`, `C_APPLY_PARTY`/`S_OTHER_USER_APPLY_PARTY`, `C_PARTY_APPLICATION_DENIED`). Layouts come from tera-data; the reference world server only names these packets, so page size (10), goal limit (64 characters) and search rules are the emulator's. An encrypted two-client scenario covers posting, search, the party window, a denied application and listing removal on joining a party. Desktop rendering is unverified.
+
 ## Source organization and table checks
 - An encrypted loopback client recovers the saved village zone and coordinates after shutdown during travel.
 - Release checks run independently before packaging. Manual builds default to artifacts and version tag pushes still publish.

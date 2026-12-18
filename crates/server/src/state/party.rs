@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! Party membership, invitations, leader transfers, party chat, markers, and member state
 //! replication (`S_PARTY_MEMBER_LIST`, `S_PARTY_MEMBER_STAT_UPDATE`, `S_PARTY_MARKER`).
-//! Client requests enter through `handlers/party.rs`.
+//! Client requests enter through `handlers/party.rs`; the party board (LFG) lives in
+//! `party/board.rs`.
+
+mod board;
 
 use parking_lot::Mutex;
 
@@ -47,6 +50,7 @@ pub struct Directory {
     invites: HashMap<u32, Invitation>,
     next_id: u32,
     quest_shares: HashMap<i32, QuestShare>,
+    board: board::Board,
 }
 
 pub type Parties = Arc<Mutex<Directory>>;
@@ -257,6 +261,8 @@ impl Directory {
         .encode()?;
         send(&sender, accepted.clone());
         send(&recipient, accepted);
+        // A player who joins another party no longer looks for one.
+        self.board.joined(recipient.id);
         let group = self.group(sender.id).unwrap_or(u64::from(id));
         let members = self.groups.entry(group).or_insert_with(|| vec![sender]);
         members.push(recipient);
@@ -412,6 +418,7 @@ impl Directory {
                 continue;
             }
             self.leave(member.id)?;
+            self.board.joined(member.id);
             group.push(member);
         }
         let joined = group.len() - 1;
@@ -468,6 +475,7 @@ impl Directory {
 
     pub fn disconnect(&mut self, player: i32) {
         self.positions_sent.remove(&player);
+        self.board.forget(player);
         self.invites
             .retain(|_, invite| invite.sender.id != player && invite.recipient.id != player);
         if let Err(error) = self.leave(player) {

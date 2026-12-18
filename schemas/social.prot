@@ -274,3 +274,114 @@ packet C_CHANGE_PARTY_MANAGER {
     uint32 ServerId;
     uint32 PlayerId;
 }
+
+# Party board (LFG). Layouts from tera-data (major patch 108+); strings and arrays come first.
+packet C_REGISTER_PARTY_INFO {
+    string Message;
+    byte IsRaid;
+}
+
+packet C_UNREGISTER_PARTY_INFO {
+    int32 Unk1 = 0;
+    int16 MinLevel = 0;
+    int16 MaxLevel = 0;
+    int32 Unk3 = 0;
+    int32 Unk4 = 0;
+    byte Unk5 = 0;
+    byte Unk6 = 0;
+}
+
+packet C_REQUEST_PARTY_MATCH_INFO {
+    string Purpose;
+    int16 Unk1 = 0;
+    int16 MinLevel;
+    int16 MaxLevel;
+    int32 Unk2 = 3;
+    int32 Unk3 = 0;
+}
+
+packet C_REQUEST_PARTY_MATCH_INFO_PAGE {
+    int16 Page;
+    int32 Unk1 = 3;
+    int32 Unk2 = 0;
+}
+
+packet C_REQUEST_MY_PARTY_MATCH_INFO {
+}
+
+packet C_PARTY_MATCH_WINDOW_CLOSED {
+}
+
+struct PartyMatchListing {
+    string Message;
+    string LeaderName;
+    uint32 LeaderPlayerId;
+    uint32 LeaderServerId = 2800;
+    bool Raid = false;
+    uint16 PlayerCount = 1;
+}
+
+# One page of listings; both page numbers count from zero.
+packet S_SHOW_PARTY_MATCH_INFO {
+    array<PartyMatchListing> Listings;
+    int16 PageCurrent = 0;
+    int16 PageCount = 0;
+}
+
+packet S_MY_PARTY_MATCH_INFO {
+    string Message;
+    byte Registered = 0;
+}
+
+packet C_REQUEST_PARTY_INFO {
+    uint32 PlayerId;
+    uint32 ServerId = 2800;
+}
+
+struct PartyInfoMember {
+    string Name;
+    uint32 PlayerId;
+    uint32 ServerId = 2800;
+    uint16 Class = 0;
+    uint16 Race = 0;
+    uint16 Gender = 0;
+    uint16 Level = 1;
+    int32 WorldId = 0;
+    int32 GuardId = 0;
+    int32 SectionId = 0;
+    int32 GauntletDifficulty = 0;
+    bool Leader = false;
+    bool Online = true;
+    bool Enemy = false;
+    bool IsWorldEventTarget = false;
+}
+
+# The members of a listed party, for the board's party window.
+packet S_PARTY_MEMBER_INFO {
+    array<PartyInfoMember> Members;
+    bool Raid = false;
+    bool AdminInspectionUi = false;
+}
+
+packet C_APPLY_PARTY {
+    uint32 PlayerId;
+    uint32 ServerId = 2800;
+}
+
+# A player asks to join the listing's party; the leader answers with an invitation or a denial.
+packet S_OTHER_USER_APPLY_PARTY {
+    string Name;
+    bool Raid = false;
+    uint32 PlayerId;
+    uint32 ServerId = 2800;
+    uint16 Class = 0;
+    uint16 Race = 0;
+    uint16 Gender = 0;
+    uint16 Level = 1;
+    bool IsWorldEventTarget = false;
+}
+
+packet C_PARTY_APPLICATION_DENIED {
+    uint32 PlayerId;
+    uint32 ServerId = 2800;
+}

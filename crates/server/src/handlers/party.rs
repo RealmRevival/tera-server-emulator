@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-//! Party requests: invitations through the contract and arbiter packets, then member
-//! management, which the party directory (`state/party.rs`) carries out.
+//! Party requests: invitations through the contract and arbiter packets, member management
+//! and the party board (LFG), which the party directory (`state/party.rs`) carries out.
 
 use std::io;
 
@@ -27,6 +27,65 @@ fn arbiter_response(packet: &[u8]) -> Option<(u32, bool)> {
     })
 }
 
+/// Party board (LFG) requests; `None` for other packets.
+fn board(
+    players: &Players,
+    parties: &Parties,
+    player: i32,
+    code: u16,
+    packet: &[u8],
+) -> io::Result<Option<Vec<Vec<u8>>>> {
+    let frames = match code {
+        opcode::C_REGISTER_PARTY_INFO => {
+            let request = C_REGISTER_PARTY_INFO::decode(packet)?;
+            parties
+                .lock()
+                .post_listing(player, &request.Message, request.IsRaid != 0)?
+        }
+        opcode::C_UNREGISTER_PARTY_INFO => parties.lock().remove_listing(player)?,
+        opcode::C_REQUEST_MY_PARTY_MATCH_INFO => parties.lock().my_listing(player)?,
+        opcode::C_REQUEST_PARTY_MATCH_INFO => {
+            let request = C_REQUEST_PARTY_MATCH_INFO::decode(packet)?;
+            parties.lock().search_listings(
+                &players.lock(),
+                player,
+                request.MinLevel.into(),
+                request.MaxLevel.into(),
+                &request.Purpose,
+            )?
+        }
+        opcode::C_REQUEST_PARTY_MATCH_INFO_PAGE => {
+            let page = C_REQUEST_PARTY_MATCH_INFO_PAGE::decode(packet)?.Page;
+            parties
+                .lock()
+                .listing_page(&players.lock(), player, page.into())?
+        }
+        opcode::C_PARTY_MATCH_WINDOW_CLOSED => {
+            parties.lock().close_board(player);
+            Vec::new()
+        }
+        opcode::C_REQUEST_PARTY_INFO => {
+            let target = C_REQUEST_PARTY_INFO::decode(packet)?.PlayerId as i32;
+            parties.lock().listing_members(&players.lock(), target)?
+        }
+        opcode::C_APPLY_PARTY => {
+            let poster = C_APPLY_PARTY::decode(packet)?.PlayerId as i32;
+            parties
+                .lock()
+                .apply_to_listing(&players.lock(), player, poster)?
+        }
+        opcode::C_PARTY_APPLICATION_DENIED => {
+            let applicant = C_PARTY_APPLICATION_DENIED::decode(packet)?.PlayerId as i32;
+            parties
+                .lock()
+                .deny_application(&players.lock(), player, applicant)?;
+            Vec::new()
+        }
+        _ => return Ok(None),
+    };
+    Ok(Some(frames))
+}
+
 pub async fn dispatch(
     db: Database,
     players: &Players,
@@ -35,6 +94,9 @@ pub async fn dispatch(
     code: u16,
     packet: &[u8],
 ) -> io::Result<Vec<Vec<u8>>> {
+    if let Some(frames) = board(players, parties, player, code, packet)? {
+        return Ok(frames);
+    }
     if code == opcode::C_REQUEST_CONTRACT {
         if packet.len() < 34 {
             return Ok(Vec::new());
