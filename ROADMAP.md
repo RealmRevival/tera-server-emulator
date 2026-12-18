@@ -4,7 +4,7 @@ Open work for **tera-server-emulator** targeting **TERA Online PC (Gameforge EU 
 
 ## Release and sessions
 
-- [ ] Verify v0.2.0-alpha installer and portable upgrades on Windows with existing characters and both default and custom catalogs.
+- [ ] Verify v0.3.0-alpha installer and portable upgrades on Windows with existing characters and both default and custom catalogs.
 - [ ] Check shop, gathering and conversation windows during same-zone travel in the GF client.
 - [ ] Verify ordinary and interrupted party travel on two GF desktops, including reconnect during departure.
 - [ ] Verify concurrent casts and travel during flight with two desktop clients.
