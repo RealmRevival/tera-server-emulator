@@ -39,9 +39,10 @@ pub use combat_ai::{
 };
 pub use dungeon_events::{
     DungeonEvent, DungeonEventAction, DungeonEventTask, DungeonEventTrigger, DungeonEvents,
-    EventAbnormality, EventActionScript, EventFlag, EventKillCount, EventMessage, EventNpc,
-    EventNpcState, EventStateToggle, EventTerritory, EventTerritoryKill, EventTerritoryNpc,
-    EventTimer, EventTurnAi, NpcHpTrigger, QuestStep,
+    EventAbnormality, EventActionScript, EventFlag, EventGaugeChange, EventKillCount, EventMessage,
+    EventNpc, EventNpcState, EventStateToggle, EventTerritory, EventTerritoryKill,
+    EventTerritoryNpc, EventTimer, EventTurnAi, GaugeAction, GaugeCompare, NpcHpTrigger, QuestStep,
+    gauge_key,
 };
 use flate2::{Compression, read::ZlibDecoder, write::ZlibEncoder};
 pub use interactions::{

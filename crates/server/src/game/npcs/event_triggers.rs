@@ -20,6 +20,12 @@ pub(super) struct TriggerState {
     kill_counters: HashMap<(WorldSpace, String), KillCounter>,
     /// The last state an NPC reported, for `npcState`.
     npc_states: HashMap<u64, NpcStatus>,
+    /// Players per space, for `userCountInDungeon`.
+    space_counts: HashMap<WorldSpace, u32>,
+    /// Players per watched territory, for `userCountInTerritory`.
+    territory_counts: HashMap<(WorldSpace, u32), u32>,
+    /// Spaces whose players are all dead, for `annihilated`.
+    annihilated: HashSet<WorldSpace>,
 }
 
 struct KillCounter {
@@ -33,6 +39,9 @@ impl TriggerState {
         self.inside.retain(|(space, _), _| !gone(*space));
         self.quest_steps.retain(|(space, _), _| !gone(*space));
         self.kill_counters.retain(|(space, _), _| !gone(*space));
+        self.space_counts.retain(|space, _| !gone(*space));
+        self.territory_counts.retain(|(space, _), _| !gone(*space));
+        self.annihilated.retain(|space| !gone(*space));
     }
 
     /// Forgets a player who left the world or travelled, in every space.
@@ -188,6 +197,89 @@ impl NpcRegistry {
                     counter.active = false;
                 }
             }
+        }
+    }
+
+    /// A player finished using a work object of `template_id` in `space` (`workObject`).
+    pub fn work_object_used(&mut self, space: WorldSpace, template_id: u32) {
+        self.queue_matching(space, |trigger| {
+            *trigger == DungeonEventTrigger::WorkObject(template_id)
+        });
+    }
+
+    /// Starts the player-count groups: `userCountInDungeon` when a space's player count
+    /// becomes the value, `userCountInTerritory` when a territory's count enters the range,
+    /// and `annihilated` when every player of a space has died.
+    pub(super) fn check_player_counts(&mut self, online: &crate::online::Online) {
+        let Some(catalog) = self.catalog.clone() else {
+            return;
+        };
+        let events = catalog.combat.dungeon_events();
+        let mut players: HashMap<WorldSpace, (u32, u32)> = HashMap::new();
+        for player in online.players.values() {
+            let space = WorldSpace::for_player(online, player.zone, player.id);
+            if events.has_zone(space.zone_id()) {
+                let entry = players.entry(space).or_default();
+                entry.0 += 1;
+                entry.1 += u32::from(player.hp > 0);
+            }
+        }
+        let triggers = &mut self.events.triggers;
+        let mut starts: Vec<(WorldSpace, DungeonEventTrigger)> = Vec::new();
+        let mut changed_counts = Vec::new();
+        for (&space, &(count, alive)) in &players {
+            if triggers.space_counts.insert(space, count) != Some(count) {
+                changed_counts.push((space, count));
+            }
+            if alive == 0 {
+                if triggers.annihilated.insert(space) {
+                    starts.push((space, DungeonEventTrigger::Annihilated));
+                }
+            } else {
+                triggers.annihilated.remove(&space);
+            }
+        }
+        triggers
+            .space_counts
+            .retain(|space, _| players.contains_key(space));
+        triggers
+            .annihilated
+            .retain(|space| players.contains_key(space));
+        let mut inside: HashMap<(WorldSpace, u32), u32> = HashMap::new();
+        for ((space, _), territories) in &triggers.inside {
+            for &territory in territories {
+                *inside.entry((*space, territory)).or_default() += 1;
+            }
+        }
+        let mut territory_changes = Vec::new();
+        let watched: HashSet<(WorldSpace, u32)> = inside
+            .keys()
+            .copied()
+            .chain(triggers.territory_counts.keys().copied())
+            .collect();
+        for key in watched {
+            let now = inside.get(&key).copied().unwrap_or(0);
+            let before = triggers.territory_counts.insert(key, now).unwrap_or(0);
+            if now != before {
+                territory_changes.push((key, before, now));
+            }
+        }
+        triggers.territory_counts.retain(|_, count| *count > 0);
+        for (space, trigger) in starts {
+            self.queue_matching(space, |candidate| *candidate == trigger);
+        }
+        for (space, count) in changed_counts {
+            self.queue_matching(space, |trigger| {
+                *trigger == DungeonEventTrigger::UserCountInDungeon(count)
+            });
+        }
+        for ((space, territory), before, now) in territory_changes {
+            self.queue_matching(space, |trigger| {
+                matches!(trigger, DungeonEventTrigger::UserCountInTerritory { territory: watched, min, max }
+                    if *watched == territory
+                        && (*min..=*max).contains(&now)
+                        && !(*min..=*max).contains(&before))
+            });
         }
     }
 

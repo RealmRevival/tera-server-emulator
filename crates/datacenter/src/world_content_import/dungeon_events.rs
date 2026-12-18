@@ -15,9 +15,10 @@ use serde_json::{Value, json};
 use super::{children, files, integer, number, packed_heading, xml, xml_text};
 use crate::{
     DungeonEvent, DungeonEventAction, DungeonEventTask, DungeonEventTrigger, EventAbnormality,
-    EventActionScript, EventFlag, EventKillCount, EventMessage, EventNpc, EventNpcState,
-    EventStateToggle, EventTerritoryKill, EventTimer, EventTurnAi, NpcHpTrigger, QuestNpc,
-    QuestStep, RuntimeCatalog, runtime_extraction::read_position,
+    EventActionScript, EventFlag, EventGaugeChange, EventKillCount, EventMessage, EventNpc,
+    EventNpcState, EventStateToggle, EventTerritoryKill, EventTimer, EventTurnAi, GaugeAction,
+    GaugeCompare, NpcHpTrigger, QuestNpc, QuestStep, RuntimeCatalog,
+    runtime_extraction::read_position,
 };
 
 /// Most copies of one territory row an event spawns.
@@ -175,6 +176,75 @@ pub(super) fn import(
                 "initialize" => {
                     triggers.push(DungeonEventTrigger::Initialize);
                 }
+                "talknpc" => {
+                    if let Some(npc) = event_npc(group.attribute("uniqueId")) {
+                        triggers.push(DungeonEventTrigger::TalkNpc(npc));
+                    }
+                }
+                "workobject" => {
+                    if let Some(id) = trigger_territory(group.attribute("uniqueId")) {
+                        triggers.push(DungeonEventTrigger::WorkObject(id));
+                    }
+                }
+                "annihilated" => triggers.push(DungeonEventTrigger::Annihilated),
+                "usercountinterritory" => {
+                    if let Some(territory) = trigger_territory(group.attribute("uniqueId")) {
+                        let value = u32::try_from(integer(group, "value")).unwrap_or(0);
+                        let bound = |name| {
+                            group
+                                .attribute(name)
+                                .and_then(|text| text.trim().parse::<u32>().ok())
+                        };
+                        let (min, max) = match (bound("min"), bound("max")) {
+                            (Some(min), Some(max)) => (min, max),
+                            _ => (value, value),
+                        };
+                        if max > 0 && min <= max {
+                            fenced.insert(territory);
+                            triggers.push(DungeonEventTrigger::UserCountInTerritory {
+                                territory,
+                                min,
+                                max,
+                            });
+                        }
+                    }
+                }
+                "usercountindungeon" => {
+                    if let Ok(value) = u32::try_from(integer(group, "value"))
+                        && value > 0
+                    {
+                        triggers.push(DungeonEventTrigger::UserCountInDungeon(value));
+                    }
+                }
+                "eventgage" => {
+                    let compare = match group
+                        .attribute("comparison")
+                        .unwrap_or("none")
+                        .to_ascii_lowercase()
+                        .as_str()
+                    {
+                        "none" => Some(GaugeCompare::Equal),
+                        "gt" => Some(GaugeCompare::Greater),
+                        "lt" => Some(GaugeCompare::Less),
+                        // `ggt` and `glt` compare with a second gauge (`cName`).
+                        _ => None,
+                    };
+                    match (group.attribute("eventName"), compare) {
+                        (Some(name), Some(compare)) if !name.is_empty() => {
+                            triggers.push(DungeonEventTrigger::EventGauge {
+                                name: name.to_owned(),
+                                compare,
+                                value: integer(group, "value"),
+                            });
+                        }
+                        _ => {
+                            *report
+                                .unsupported_triggers
+                                .entry("eventgage(cName)".to_owned())
+                                .or_default() += 1;
+                        }
+                    }
+                }
                 "none" => {}
                 other => {
                     *report
@@ -321,6 +391,7 @@ fn read_tasks(
                 })
             }),
             "updatequest" => quest_step(Some(row)).map(DungeonEventAction::UpdateQuest),
+            "eventgage" => event_gauge(row),
             "playmovie" => u32::try_from(integer(row, "id"))
                 .ok()
                 .filter(|id| *id > 0)
@@ -396,6 +467,31 @@ fn abnormality(row: Node<'_, '_>, catalog: &RuntimeCatalog) -> Option<DungeonEve
         remove: row
             .attribute("turn")
             .is_some_and(|value| value.eq_ignore_ascii_case("off")),
+    }))
+}
+
+/// An `eventGage` task: start, change, plus or minus on a named gauge.
+fn event_gauge(row: Node<'_, '_>) -> Option<DungeonEventAction> {
+    let name = row.attribute("name").filter(|name| !name.is_empty())?;
+    let action = match row.attribute("action")?.to_ascii_lowercase().as_str() {
+        "start" => GaugeAction::Start,
+        "change" => GaugeAction::Change,
+        "plus" => GaugeAction::Plus,
+        "minus" => GaugeAction::Minus,
+        _ => return None,
+    };
+    Some(DungeonEventAction::EventGauge(EventGaugeChange {
+        name: name.to_owned(),
+        action,
+        value: integer(row, "value"),
+        max: row
+            .attribute("maxValue")
+            .and_then(|max| max.trim().parse::<i32>().ok())
+            .filter(|max| *max > 0),
+        ui: row
+            .attribute("uiOn")
+            .is_some_and(|on| on.eq_ignore_ascii_case("true")),
+        text: row.attribute("string").unwrap_or_default().to_owned(),
     }))
 }
 

@@ -163,6 +163,8 @@ pub(super) struct CombatAiState {
     last_skill_at: Option<Instant>,
     /// The `onChangeAngerMode` skill to cast next, set on entering anger mode.
     pub(super) anger_skill: Option<u32>,
+    /// The event gauges of the NPC's space (`GetEventGage`).
+    pub(super) gauges: HashMap<String, i32>,
 }
 
 /// What the AI sees beyond its own NPC: the online players and the other NPCs.
@@ -516,6 +518,7 @@ impl SpawnedNpc {
             category_asked_at: self.combat_ai.category_asked_at,
             party_member_died: self.combat_ai.party_member_died,
             last_skill_at: self.combat_ai.last_skill_at,
+            gauges: &self.combat_ai.gauges,
             last_attacker: self.last_player_attacker,
             category_asked: Cell::new(false),
             selected: Cell::new(None),
@@ -669,6 +672,7 @@ impl SpawnedNpc {
             category_asked_at: self.combat_ai.category_asked_at,
             party_member_died: self.combat_ai.party_member_died,
             last_skill_at: self.combat_ai.last_skill_at,
+            gauges: &self.combat_ai.gauges,
             last_attacker: self.last_player_attacker,
             category_asked: Cell::new(false),
             selected: Cell::new(None),
@@ -791,6 +795,7 @@ struct Situation<'a> {
     category_asked_at: Option<Instant>,
     party_member_died: bool,
     last_skill_at: Option<Instant>,
+    gauges: &'a HashMap<String, i32>,
     /// The player who last hit the NPC (`PcTargetByLastAttacker`).
     last_attacker: Option<i32>,
     /// Whether a recently-used skill category selector asked while checking.
@@ -1296,6 +1301,15 @@ fn evaluate(
             compare: op,
             value,
         } => compare(op, at.damaged.per_second(*seconds, at.now) as f64, *value),
+        NpcAiCondition::EventGauge {
+            name,
+            compare: op,
+            value,
+        } => compare(
+            op,
+            f64::from(at.gauges.get(name).copied().unwrap_or(0)),
+            *value,
+        ),
         NpcAiCondition::LastAttacker => at
             .last_attacker
             .and_then(|id| at.candidates.iter().find(|view| view.char_id == id))
@@ -1377,6 +1391,7 @@ mod tests {
         damaged: DamagedHits,
         work_counts: HashMap<u32, u32>,
         abnormalities: Vec<(u32, Instant)>,
+        gauges: HashMap<String, i32>,
         now: Instant,
     }
 
@@ -1387,6 +1402,7 @@ mod tests {
                 damaged: DamagedHits::default(),
                 work_counts: HashMap::new(),
                 abnormalities: Vec::new(),
+                gauges: HashMap::new(),
                 now: Instant::now(),
             }
         }
@@ -1427,6 +1443,7 @@ mod tests {
                 category_asked_at: None,
                 party_member_died: false,
                 last_skill_at: None,
+                gauges: &self.gauges,
                 last_attacker: None,
                 category_asked: Cell::new(false),
                 selected: Cell::new(None),

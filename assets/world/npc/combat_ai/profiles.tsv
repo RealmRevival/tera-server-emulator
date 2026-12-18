@@ -1024,7 +1024,7 @@ attacks	attacks[]	flee	flee.distance	flee.healthRatio	flee.probability	profile	s
 	2		1000.0	0.2	0.1	1023		
 	40	null				1024		9
 	27	null				1025		3
-	17	null				1026		3
+	20	null				1026		4
 	2		1000.0	0.2	0.1	1027		
 	2		1000.0	0.2	0.1	1028		
 	2		1000.0	0.2	0.1	1029		
@@ -2373,7 +2373,7 @@ attacks	attacks[]	flee	flee.distance	flee.healthRatio	flee.probability	profile	s
 	27	null				2372		4
 	20	null				2373		5
 	21	null				2374		3
-	9	null				2375		9
+	9	null				2375		10
 	12		1000.0	0.2	0.1	2376		4
 	5		1000.0	0.2	0.1	2377		
 	22	null				2378		2
@@ -2734,26 +2734,27 @@ attacks	attacks[]	flee	flee.distance	flee.healthRatio	flee.probability	profile	s
 	40		1000.0	0.2	0.1	2733		9
 	28	null				2734	1	4
 	22	null				2735		7
-	25	null				2736		5
-	9	null				2737		9
-	15		1000.0	0.2	0.1	2738		5
-	5		1000.0	0.2	0.1	2739		
-	17	null				2740		2
-	30	null				2741		
-	14	null				2742		3
-	24	null				2743		3
-	26	null				2744		2
-	33	null				2745		5
-	12	null				2746	1	
-	16	null				2747		
-	13	null				2748		3
-	27	null				2749		2
-	28	null				2750		2
-	52	null				2751		4
-	26	null				2752		3
-	19	null				2753		3
-	27	null				2754		1
-	5	null				2755		
-	10	null				2756		
-	20	null				2757		5
-	52	null				2758		3
+	26	null				2736		5
+	9	null				2737		10
+	16		1000.0	0.2	0.1	2738		6
+	2	null				2739		
+	7		1000.0	0.2	0.1	2740		
+	17	null				2741		2
+	30	null				2742		
+	14	null				2743		3
+	24	null				2744		3
+	26	null				2745		2
+	33	null				2746		5
+	12	null				2747	1	
+	16	null				2748		
+	13	null				2749		3
+	27	null				2750		2
+	28	null				2751		2
+	52	null				2752		4
+	26	null				2753		3
+	19	null				2754		3
+	27	null				2755		1
+	5	null				2756		
+	10	null				2757		
+	20	null				2758		5
+	52	null				2759		3

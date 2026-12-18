@@ -2780,6 +2780,7 @@ boss.huntingZoneId	boss.templateId	members[]	npc.huntingZoneId	npc.templateId
 970	2000	5	970	2001
 970	2000	5	970	2004
 		2	970	3000
+		2	970	9996
 		2	970	9997
 975	1000	4	975	6001
 975	1000	4	975	9999

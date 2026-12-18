@@ -56,6 +56,8 @@ pub async fn tick(
         frames.push(S_SOCIAL_CANCEL { Target: user }.encode()?);
     }
     if can_finish {
+        npcs.lock()
+            .work_object_used(visit.world_space(), template.template_id as u32);
         if template.end_script_id > 0 {
             frames.push(
                 S_START_ACTION_SCRIPT {

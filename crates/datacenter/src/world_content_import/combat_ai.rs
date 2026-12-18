@@ -692,6 +692,11 @@ fn numeric(name: &str, args: &[&str], compare: Compare, value: f64) -> Option<Np
             compare,
             value,
         },
+        ("GetEventGage", 1) => NpcAiCondition::EventGauge {
+            name: crate::gauge_key(args[0].trim_matches('"')),
+            compare,
+            value,
+        },
         ("GetNpcCountInRangeEx", 1) => NpcAiCondition::NpcsInRange {
             range: float(0)?,
             compare,
@@ -1235,7 +1240,11 @@ mod tests {
                 [{"health": {"compare": "equal", "value": 0.5}}],
             ]}])
         );
-        assert!(conditions("GetEventGage(\"x\")<20").is_none());
+        assert_eq!(
+            json("GetEventGage(\"내부_온도\")<20"),
+            serde_json::json!([{"eventGauge": {"name": "내부_온도", "compare": "less",
+                "value": 20.0}}])
+        );
     }
 
     #[test]

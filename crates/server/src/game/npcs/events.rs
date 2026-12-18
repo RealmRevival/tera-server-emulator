@@ -6,6 +6,7 @@
 
 mod abnormalities;
 mod death;
+mod gauges;
 mod tasks;
 mod territory;
 
@@ -49,6 +50,8 @@ pub(super) struct EventRuntime {
     pending: Vec<(WorldSpace, usize)>,
     /// Player-driven triggers and kill counters.
     pub(super) triggers: super::event_triggers::TriggerState,
+    /// Named event gauges (`eventGage`) by space and whitespace-free name.
+    gauges: HashMap<(WorldSpace, String), gauges::Gauge>,
 }
 
 #[derive(Clone, Copy)]
@@ -67,6 +70,7 @@ impl EventRuntime {
         self.timers.retain(|(space, _), _| !gone(*space));
         self.disabled_groups.retain(|(space, _)| !gone(*space));
         self.pending.retain(|(space, _)| !gone(*space));
+        self.gauges.retain(|(space, _), _| !gone(*space));
         self.triggers.forget_space(gone);
     }
 
@@ -155,6 +159,7 @@ impl NpcRegistry {
             return;
         };
         self.check_npc_states();
+        self.check_player_counts(online);
         let mut due_timers = Vec::new();
         self.events.timers.retain(|(space, name), &mut due| {
             if now >= due {

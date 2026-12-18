@@ -53,6 +53,81 @@ pub enum DungeonEventTrigger {
     NpcState { npc: EventNpc, state: EventNpcState },
     /// Started when a named kill counter (`killCount` task) reaches `value`.
     KillCount { name: String, value: u32 },
+    /// Started when a player opens a conversation with a matching NPC (`talkNpc`).
+    TalkNpc(EventNpc),
+    /// Started when a player finishes using a work object of this template (`workObject`).
+    WorkObject(u32),
+    /// Started when every player of the space is dead (`annihilated`).
+    Annihilated,
+    /// Started when the number of players inside the territory enters `min..=max`
+    /// (`userCountInTerritory`).
+    UserCountInTerritory { territory: u32, min: u32, max: u32 },
+    /// Started when the number of players in the space becomes `value`
+    /// (`userCountInDungeon`).
+    UserCountInDungeon(u32),
+    /// Started when a named event gauge comes to satisfy the comparison (`eventGage`).
+    EventGauge {
+        name: String,
+        compare: GaugeCompare,
+        value: i32,
+    },
+}
+
+/// The name an event gauge is kept under: AI expressions lose their whitespace, so gauges
+/// are matched without it.
+pub fn gauge_key(name: &str) -> String {
+    name.chars().filter(|ch| !ch.is_whitespace()).collect()
+}
+
+/// How an `eventGage` group compares its gauge with its value.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum GaugeCompare {
+    Equal,
+    Greater,
+    Less,
+}
+
+impl GaugeCompare {
+    pub fn holds(self, gauge: i32, value: i32) -> bool {
+        match self {
+            Self::Equal => gauge == value,
+            Self::Greater => gauge > value,
+            Self::Less => gauge < value,
+        }
+    }
+}
+
+/// What an `eventGage` task does to its gauge.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum GaugeAction {
+    /// Creates the gauge at zero with its maximum.
+    Start,
+    /// Sets the value.
+    Change,
+    /// Adds the value, up to the maximum.
+    Plus,
+    /// Subtracts the value, down to zero.
+    Minus,
+}
+
+/// An `eventGage` task. With `ui` the players of the space see the gauge
+/// (`S_DUNGEON_EVENT_GAGE`) under the authored text.
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EventGaugeChange {
+    pub name: String,
+    pub action: GaugeAction,
+    #[serde(default)]
+    pub value: i32,
+    /// `maxValue` of a start task (100 when absent).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max: Option<i32>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub ui: bool,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub text: String,
 }
 
 /// A quest and one of its tasks.
@@ -115,6 +190,8 @@ pub enum DungeonEventAction {
     /// Credits the dungeon-event task of a quest for every player of the space
     /// (`updateQuest`).
     UpdateQuest(QuestStep),
+    /// Changes a named event gauge (`eventGage`).
+    EventGauge(EventGaugeChange),
     /// Only waits (a leading `empty` task).
     Wait,
 }
@@ -349,7 +426,8 @@ impl DungeonEvents {
             .in_zone(zone_id)
             .filter_map(|(_, event)| match event.trigger {
                 DungeonEventTrigger::EnterTerritory { territory, .. }
-                | DungeonEventTrigger::LeaveTerritory(territory) => Some(territory),
+                | DungeonEventTrigger::LeaveTerritory(territory)
+                | DungeonEventTrigger::UserCountInTerritory { territory, .. } => Some(territory),
                 _ => None,
             })
             .collect();

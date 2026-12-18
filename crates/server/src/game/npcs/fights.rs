@@ -370,6 +370,19 @@ impl NpcRegistry {
         (kind, text_id, page): (i32, i32, i32),
         now: Instant,
     ) {
+        // Opening a conversation starts the NPC's `talkNpc` groups.
+        if kind == 0
+            && let Some((space, key)) = self
+                .npcs
+                .get(&npc)
+                .filter(|npc| npc.alive)
+                .map(|npc| (npc.space, npc.template.key))
+        {
+            self.queue_matching(space, |trigger| {
+                matches!(trigger, tera_datacenter::DungeonEventTrigger::TalkNpc(talk)
+                    if talk.key() == key)
+            });
+        }
         let Some(npc) = self.npcs.get_mut(&npc).filter(|npc| npc.alive) else {
             return;
         };

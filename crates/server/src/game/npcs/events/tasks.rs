@@ -18,6 +18,7 @@ impl NpcRegistry {
             }
             DungeonEventAction::Spawn(territory) => {
                 self.spawn_territory(online, catalog, space, *territory);
+                self.sync_gauges(space);
             }
             DungeonEventAction::Despawn(territory) => {
                 self.despawn_territory(online, catalog, space, *territory);
@@ -127,6 +128,7 @@ impl NpcRegistry {
                     broadcast_space(online, space, &frame);
                 }
             }
+            DungeonEventAction::EventGauge(change) => self.change_gauge(online, space, change),
             DungeonEventAction::Wait => {}
         }
     }

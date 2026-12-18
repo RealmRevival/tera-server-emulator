@@ -420,3 +420,74 @@ fn event_only_territory_suppresses_static_spawn_until_event_fires() {
         find(registry, BOSS).is_some()
     });
 }
+
+#[test]
+fn player_counts_gauges_conversations_work_objects_and_wipes_start_groups() {
+    let catalog = Arc::new(catalog_with(
+        r#"{"dungeonEvents": [
+            {"zoneId": 9088, "trigger": {"userCountInDungeon": 1}, "tasks": [
+                {"action": {"eventGauge": {"name": "Heat", "action": "start", "ui": true,
+                    "text": "@dungeon:1"}}},
+                {"action": {"eventGauge": {"name": "Heat", "action": "plus", "value": 3,
+                    "ui": true, "text": "@dungeon:1"}}}]},
+            {"zoneId": 9088, "trigger": {"eventGauge": {"name": "Heat", "compare": "equal",
+                "value": 3}}, "tasks": [{"action": {"message": {"text": "gauge", "style": 42}}}]},
+            {"zoneId": 9088, "trigger": {"talkNpc": {"huntingZoneId": 88, "templateId": 5000}},
+                "repeat": true, "tasks": [{"action": {"message": {"text": "talk", "style": 42}}}]},
+            {"zoneId": 9088, "trigger": {"workObject": 77}, "tasks": [
+                {"action": {"message": {"text": "work", "style": 42}}}]},
+            {"zoneId": 9088, "trigger": "annihilated", "tasks": [
+                {"action": {"message": {"text": "wipe", "style": 42}}}]}
+        ]}"#,
+    ));
+    let space = WorldSpace::Shared(ZONE);
+    let mut registry = NpcRegistry::default();
+    registry.attach_catalog(catalog.clone());
+    registry.ensure_space(space, &catalog);
+    let boss = find(&registry, BOSS).unwrap();
+    let (mailbox, mut inbox) = mpsc::channel(256);
+    let (work, _work_inbox) = mpsc::channel(64);
+    let players = Players::default();
+    players
+        .lock()
+        .players
+        .insert(1, player(&registry, mailbox, work));
+    let usage = crate::fallbacks::Usage::default();
+    let mut messages = |registry: &mut NpcRegistry| -> Vec<Vec<u8>> {
+        registry.tick(&players, &usage, None);
+        registry.tick(&players, &usage, None);
+        std::iter::from_fn(|| inbox.try_recv().ok()).collect()
+    };
+    let message = |text: &str| {
+        S_DUNGEON_EVENT_MESSAGE {
+            Message: text.into(),
+            Type: 42,
+            Chat: false,
+            Channel: 0,
+        }
+        .encode()
+        .unwrap()
+    };
+    // One player in the space starts the gauge, which reaches 3 and starts its group.
+    let frames = messages(&mut registry);
+    let shown = S_DUNGEON_EVENT_GAGE {
+        Type: 1,
+        Value: 0,
+        Name: "Heat".into(),
+        Message: "@dungeon:1".into(),
+    }
+    .encode()
+    .unwrap();
+    assert!(frames.contains(&shown), "the gauge bar was not shown");
+    assert!(frames.contains(&message("gauge")));
+    assert_eq!(registry.npcs[&boss].combat_ai.gauges.get("Heat"), Some(&3));
+
+    registry.dialog_event(&players.lock(), boss, 1, (0, 0, 0), Instant::now());
+    assert!(messages(&mut registry).contains(&message("talk")));
+
+    registry.work_object_used(space, 77);
+    assert!(messages(&mut registry).contains(&message("work")));
+
+    players.lock().players.get_mut(&1).unwrap().hp = 0;
+    assert!(messages(&mut registry).contains(&message("wipe")));
+}

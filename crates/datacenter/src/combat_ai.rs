@@ -437,6 +437,13 @@ pub enum NpcAiCondition {
     },
     /// `PcTargetByLastAttacker()`: aims at the player who last hit the NPC.
     LastAttacker,
+    /// `GetEventGage("name") <op> n`: a named event gauge of the NPC's space (0 before it
+    /// starts).
+    EventGauge {
+        name: String,
+        compare: Compare,
+        value: f64,
+    },
     /// `a OR b ...`: any of the alternatives, each a list of terms that all hold.
     Any(Vec<Vec<NpcAiCondition>>),
     /// `selector == 0`: no player satisfies the selector; the target stays.
