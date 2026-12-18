@@ -7,7 +7,11 @@ use super::*;
 impl SpawnedNpc {
     pub(in crate::game::npcs) fn start_attack(
         &mut self,
-        (online, npc_index): (&Online, &crate::npcs::fights::NpcIndex),
+        (online, npc_index, territories): (
+            &Online,
+            &crate::npcs::fights::NpcIndex,
+            Option<&tera_datacenter::DungeonEvents>,
+        ),
         now: Instant,
         target: (i32, Option<u64>, [f32; 3]),
         ranges: (f32, f32),
@@ -35,6 +39,7 @@ impl SpawnedNpc {
         let world = crate::npcs::combat_ai::AiWorld {
             online: Some(online),
             npcs: Some(npc_index),
+            territories,
         };
         if self.next_attack_at.is_some_and(|at| now < at)
             && !self.combat_ai.has_queued()

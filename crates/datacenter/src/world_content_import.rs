@@ -140,6 +140,7 @@ pub fn import(directory: &Path, catalog_dir: &Path, output: &Path) -> io::Result
         directory,
         &catalog,
         &authored_quests,
+        &ai_territories(&combat_ai),
         &mut report.dungeon_events,
     )?;
 
@@ -175,6 +176,32 @@ pub fn import(directory: &Path, catalog_dir: &Path, output: &Path) -> io::Result
     }
     temp.persist(output).map_err(|error| error.error)?;
     Ok(report)
+}
+
+/// The territories NPC AI asks about (`IsNpcInTerritory`); their fences go out with the event
+/// territories.
+fn ai_territories(profiles: &[Value]) -> BTreeSet<u32> {
+    fn walk(value: &Value, found: &mut BTreeSet<u32>) {
+        match value {
+            Value::Object(fields) => {
+                if let Some(id) = fields
+                    .get("npcInTerritory")
+                    .and_then(|condition| condition["territory"].as_u64())
+                    .and_then(|id| u32::try_from(id).ok())
+                {
+                    found.insert(id);
+                }
+                fields.values().for_each(|value| walk(value, found));
+            }
+            Value::Array(items) => items.iter().for_each(|value| walk(value, found)),
+            _ => {}
+        }
+    }
+    let mut found = BTreeSet::new();
+    profiles
+        .iter()
+        .for_each(|profile| walk(profile, &mut found));
+    found
 }
 
 fn index<K: Ord>(

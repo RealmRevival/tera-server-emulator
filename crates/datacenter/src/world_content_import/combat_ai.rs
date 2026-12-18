@@ -672,6 +672,14 @@ fn term_condition(term: &str) -> Option<Option<NpcAiCondition>> {
             distance: float(0)?,
             expected: flag?,
         })),
+        ("IsNpcInTerritory", 3) => Some(Some(NpcAiCondition::NpcInTerritory {
+            npc: crate::EventNpc {
+                hunting_zone_id: u16::try_from(int(0)?).ok()?,
+                template_id: id(2)?,
+            },
+            territory: id(1)?,
+            expected: flag?,
+        })),
         ("IsPartyNpcDead", 0) => Some(Some(NpcAiCondition::PartyMemberDead(flag?))),
         ("IsTargetInAnger", 0) => Some(Some(NpcAiCondition::TargetInAnger(flag?))),
         ("IsNpcPartyOnReaction", 2) => Some(Some(NpcAiCondition::PartyInReaction(flag?))),
@@ -1478,6 +1486,17 @@ mod tests {
             json("GetEventGage(\"내부_온도\")<20"),
             serde_json::json!([{"eventGauge": {"name": "내부_온도", "compare": "less",
                 "value": 20.0}}])
+        );
+        assert_eq!(
+            json(
+                "IsNpcInTerritory(981, 98100034, 970) == 0 AND IsNpcInTerritory(813, 81300001, 81307)"
+            ),
+            serde_json::json!([
+                {"npcInTerritory": {"npc": {"huntingZoneId": 981, "templateId": 970},
+                    "territory": 98100034, "expected": false}},
+                {"npcInTerritory": {"npc": {"huntingZoneId": 813, "templateId": 81307},
+                    "territory": 81300001, "expected": true}},
+            ])
         );
     }
 

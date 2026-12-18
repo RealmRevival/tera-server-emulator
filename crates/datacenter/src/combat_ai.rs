@@ -523,6 +523,13 @@ pub enum NpcAiCondition {
         compare: Compare,
         value: f64,
     },
+    /// `IsNpcInTerritory(zone, territory, template) == expected`: a living NPC of the template
+    /// stands inside the event territory's fence in the NPC's space.
+    NpcInTerritory {
+        npc: crate::EventNpc,
+        territory: u32,
+        expected: bool,
+    },
     /// `a OR b ...`: any of the alternatives, each a list of terms that all hold.
     Any(Vec<Vec<NpcAiCondition>>),
     /// `selector == 0`: no player satisfies the selector; the target stays.

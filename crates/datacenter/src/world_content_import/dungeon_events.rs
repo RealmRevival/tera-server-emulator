@@ -57,11 +57,13 @@ pub(super) fn import(
     directory: &Path,
     catalog: &RuntimeCatalog,
     authored_quests: &BTreeSet<i32>,
+    ai_fences: &BTreeSet<u32>,
     report: &mut EventReport,
 ) -> io::Result<(Vec<Value>, Vec<Value>)> {
     let mut events = Vec::new();
     let mut territory_ids = BTreeSet::new();
-    let mut fenced = BTreeSet::new();
+    // Fences NPC AI tests (`IsNpcInTerritory`) besides the ones triggers watch.
+    let mut fenced = ai_fences.clone();
     for (zone, path) in files(directory, "DungeonData_")? {
         let text = xml_text(&path)?;
         let doc = xml(&text, &path)?;

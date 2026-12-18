@@ -278,7 +278,12 @@ impl NpcRegistry {
                 };
                 npc.engage(
                     &online,
-                    &npc_index,
+                    (
+                        &npc_index,
+                        catalog
+                            .as_deref()
+                            .map(|catalog| catalog.combat.dungeon_events()),
+                    ),
                     now,
                     (0, Some(other), target_xyz),
                     (next_action_id, impact_deadlines),
@@ -334,7 +339,12 @@ impl NpcRegistry {
 
             npc.engage(
                 &online,
-                &npc_index,
+                (
+                    &npc_index,
+                    catalog
+                        .as_deref()
+                        .map(|catalog| catalog.combat.dungeon_events()),
+                ),
                 now,
                 (target_id, None, target_xyz),
                 (next_action_id, impact_deadlines),

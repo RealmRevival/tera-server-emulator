@@ -176,6 +176,8 @@ pub(super) struct CombatAiState {
 pub(super) struct AiWorld<'a> {
     pub(super) online: Option<&'a Online>,
     pub(super) npcs: Option<&'a NpcIndex>,
+    /// The fenced event territories (`IsNpcInTerritory`).
+    pub(super) territories: Option<&'a tera_datacenter::DungeonEvents>,
 }
 
 impl AiWorld<'_> {
@@ -1151,6 +1153,26 @@ fn evaluate(
             });
             compare(op, count as f64, f64::from(*value))
         }
+        NpcAiCondition::NpcInTerritory {
+            npc,
+            territory,
+            expected,
+        } => {
+            let fence = at
+                .world
+                .territories
+                .and_then(|events| events.territory(*territory));
+            let inside = fence.is_some_and(|fence| {
+                at.world.npcs.is_some_and(|npcs| {
+                    npcs.values().any(|other| {
+                        other.space == at.npc.space
+                            && other.key == npc.key()
+                            && fence.contains(other.xyz)
+                    })
+                })
+            });
+            check(inside == *expected)
+        }
         NpcAiCondition::OutOfCombatSpace { distance, expected } => {
             let away = super::dist_sq_2d(at.origin, at.npc.spawn_xyz).sqrt() > *distance;
             check(away == *expected)
@@ -1835,8 +1857,8 @@ mod tests {
         let target = TargetView::new([0.0; 3], [10.0, 0.0, 0.0], 10.0, None).of(7);
         let mut at = fixture.at(target, &[]);
         at.world = AiWorld {
-            online: None,
             npcs: Some(&index),
+            ..AiWorld::default()
         };
         at.npc.party = &party;
         at.npc.boss = Some(party[3]);
@@ -1932,6 +1954,91 @@ mod tests {
             !recent.matches(false, 1),
             "the eleventh push overwrote the first"
         );
+    }
+
+    #[test]
+    fn npc_in_territory_looks_for_the_template_inside_the_fence() {
+        use super::super::fights::NpcSnapshot;
+        use tera_datacenter::{DungeonEvents, EventNpc, EventTerritory, QuestNpc};
+        let snapshot = |template, xyz| NpcSnapshot {
+            space: WorldSpace::Shared(5),
+            xyz,
+            hostile: true,
+            ally_fighter: false,
+            returning: false,
+            key: QuestNpc {
+                hunting_zone_id: 10,
+                template_id: template,
+            },
+            health: 1.0,
+            abnormalities: Vec::new(),
+            in_reaction: false,
+            aggro_target: None,
+            enraged: false,
+        };
+        let mut events = DungeonEvents::default();
+        events.extend(
+            Vec::new(),
+            vec![EventTerritory {
+                id: 77,
+                npcs: Vec::new(),
+                fence: vec![[0.0, 0.0], [100.0, 0.0], [100.0, 100.0], [0.0, 100.0]],
+                min_z: -10.0,
+                max_z: 10.0,
+                event_only: false,
+                abnormality: None,
+                camera: None,
+            }],
+        );
+        let mut index: NpcIndex = [
+            (2, snapshot(20, [50.0, 50.0, 0.0])),
+            (3, snapshot(21, [500.0, 0.0, 0.0])),
+        ]
+        .into_iter()
+        .collect();
+        let fixture = Fixture::new();
+        let target = TargetView::new([0.0; 3], [10.0, 0.0, 0.0], 10.0, None).of(7);
+        let inside = |template, expected| NpcAiCondition::NpcInTerritory {
+            npc: EventNpc {
+                hunting_zone_id: 10,
+                template_id: template,
+            },
+            territory: 77,
+            expected,
+        };
+        {
+            let mut at = fixture.at(target, &[]);
+            at.world = AiWorld {
+                npcs: Some(&index),
+                territories: Some(&events),
+                ..AiWorld::default()
+            };
+            assert!(holds(&[inside(20, true)], &at).is_some());
+            assert!(holds(&[inside(20, false)], &at).is_none());
+            assert!(
+                holds(&[inside(21, true)], &at).is_none(),
+                "21 stands outside"
+            );
+            assert!(holds(&[inside(21, false)], &at).is_some());
+            let unknown = NpcAiCondition::NpcInTerritory {
+                npc: EventNpc {
+                    hunting_zone_id: 10,
+                    template_id: 20,
+                },
+                territory: 78,
+                expected: true,
+            };
+            assert!(holds(&[unknown], &at).is_none(), "no fence, nobody inside");
+        }
+        // Another space does not count.
+        index.get_mut(&2).unwrap().space = WorldSpace::Shared(6);
+        let mut at = fixture.at(target, &[]);
+        at.world = AiWorld {
+            npcs: Some(&index),
+            territories: Some(&events),
+            ..AiWorld::default()
+        };
+        assert!(holds(&[inside(20, true)], &at).is_none());
     }
 
     #[test]
