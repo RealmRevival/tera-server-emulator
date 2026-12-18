@@ -3,6 +3,7 @@
 
 use super::*;
 use std::sync::atomic::{AtomicI32, Ordering};
+use tera_database::MoveOutcome;
 
 const WAREHOUSE_CONTRACT: i32 = 26;
 /// Wire container of the personal bank (`S_VIEW_WARE_EX`, `C_VIEW_WARE`, `C_PUT_WARE_ITEM`).
@@ -15,6 +16,7 @@ fn personal(kind: i32) -> bool {
 
 struct Transfer {
     from: Container,
+    pocket: i32,
     slot: i32,
     destination: i32,
     template: u32,
@@ -67,11 +69,27 @@ impl Inventory<'_> {
 
     fn transfer(&mut self, request: Transfer) -> io::Result<Vec<Vec<u8>>> {
         let deposit = request.from == Container::Inventory;
-        if request.money < 0 || request.amount < 0 {
+        if request.money < 0 {
             return Ok(Vec::new());
         }
         let changed = if request.money > 0 {
-            if request.id != 0 || request.amount != 0 || request.template != 0 {
+            // GF uses different unused item fields for Deposit and Withdraw.
+            let currency = match request.from {
+                Container::Inventory => {
+                    request.pocket == -1
+                        && request.template == u32::MAX
+                        && request.id == 0
+                        && request.amount == 0
+                }
+                Container::Vault => {
+                    request.pocket == 0
+                        && request.template == 0
+                        && request.id == u64::MAX
+                        && request.amount == -1
+                }
+                _ => false,
+            };
+            if !currency || request.slot != -1 || request.destination != -1 {
                 return Ok(Vec::new());
             }
             let delta = if deposit {
@@ -83,7 +101,10 @@ impl Inventory<'_> {
                 .transfer_vault_money(self.owner, delta)
                 .map_err(io::Error::other)?
         } else {
-            if request.slot < 0
+            let auto_place = !deposit && request.pocket == -1 && request.destination == -1;
+            if (request.pocket != 0 && !auto_place)
+                || request.amount < 0
+                || request.slot < 0
                 || request.slot as u32 >= request.from.destination_capacity()
                 || request.destination < -1
                 || request.id > i64::MAX as u64
@@ -105,7 +126,8 @@ impl Inventory<'_> {
                 swap: true,
                 expected_id: (request.id != 0).then_some(request.id as i64),
             };
-            self.db
+            match self
+                .db
                 .move_quantity(
                     self.owner,
                     movement,
@@ -113,7 +135,16 @@ impl Inventory<'_> {
                     request.template,
                 )
                 .map_err(io::Error::other)?
-                .is_some()
+            {
+                MoveOutcome::Moved(_) => true,
+                MoveOutcome::Full if !deposit => {
+                    return crate::social::system_message("SMT_INVEN_FULL", &[]);
+                }
+                MoveOutcome::Full => {
+                    return crate::social::system_message("SMT_WAREHOUSE_FULL", &[]);
+                }
+                MoveOutcome::Rejected => false,
+            }
         };
         if !changed {
             return Ok(Vec::new());
@@ -135,11 +166,12 @@ impl Inventory<'_> {
             }
             opcode::C_PUT_WARE_ITEM => {
                 let r = C_PUT_WARE_ITEM::decode(packet)?;
-                if !self.is_self(r.GameId) || !personal(r.Container) || r.FromPocket != 0 {
+                if !self.is_self(r.GameId) || !personal(r.Container) {
                     return Ok(Vec::new());
                 }
                 self.transfer(Transfer {
                     from: Container::Inventory,
+                    pocket: r.FromPocket,
                     slot: r.FromSlot,
                     destination: r.ToSlot,
                     template: r.ItemId,
@@ -151,14 +183,15 @@ impl Inventory<'_> {
             }
             opcode::C_GET_WARE_ITEM => {
                 let r = C_GET_WARE_ITEM::decode(packet)?;
-                if !self.is_self(r.GameId) || !personal(r.Container) || r.ToPocket != 0 {
+                if !self.is_self(r.GameId) || !personal(r.Container) {
                     return Ok(Vec::new());
                 }
                 self.transfer(Transfer {
                     from: Container::Vault,
+                    pocket: r.ToPocket,
                     slot: r.FromSlot,
                     destination: r.ToSlot,
-                    template: 0,
+                    template: r.ItemId,
                     id: r.DbId,
                     amount: r.Amount,
                     money: r.Money,
@@ -169,8 +202,8 @@ impl Inventory<'_> {
                 let r = C_MOVE_WARE_POS::decode(packet)?;
                 if !self.is_self(r.GameId)
                     || !personal(r.Container)
-                    || r.Unk1 != 0
-                    || r.Unk2 != 0
+                    || r.DbId == 0
+                    || r.DbId > i64::MAX as u64
                     || r.Unk3 != 0
                     || r.FromSlot >= Container::Vault.destination_capacity()
                 {
@@ -184,7 +217,7 @@ impl Inventory<'_> {
                     to: Container::Vault,
                     destination: Some(r.ToSlot),
                     swap: true,
-                    expected_id: None,
+                    expected_id: Some(r.DbId as i64),
                 };
                 if self
                     .db
@@ -199,7 +232,10 @@ impl Inventory<'_> {
             opcode::C_WAREHOUSE_AUTO_SORT => {
                 let r = C_WAREHOUSE_AUTO_SORT::decode(packet)?;
                 // Only the default personal page is modeled.
-                if !personal(r.Container) || r.Unk1 != 0 || r.Unk2 != 0 {
+                if !personal(r.Container)
+                    || r.Unk1 != 0
+                    || r.PageSize != Container::Vault.destination_capacity() as i32
+                {
                     return Ok(Vec::new());
                 }
                 self.db.sort_vault(self.owner).map_err(io::Error::other)?;

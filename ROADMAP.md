@@ -1,5 +1,9 @@
 # Roadmap
 
+- [x] Verify full-bank rejection, merging into an existing stack at 72/72 and retrying after freeing a slot on GF 115.02 (#50).
+
+- [x] Verify Open Bank at Eddar and Open Shop at Aldrey in Shadetree on GF 115.02 (#45). Verify full and partial transfers across restart, slot moves, swaps, sorting and full-inventory recovery on the first bank page.
+
 - [x] Pinned emu-reporting for playtest pagination and datasheet coverage. Summary output matched all existing register pages on isolated copies. Game data and labels remain local.
 
 - [x] RealmRevival now hosts the project and shared libraries. Keep the old GitHub namespace unused so installed launchers can follow redirects.

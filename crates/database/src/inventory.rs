@@ -52,6 +52,13 @@ pub struct ItemSlot {
     pub slot: u32,
 }
 
+#[derive(Debug, PartialEq, Eq)]
+pub enum MoveOutcome {
+    Moved(i64),
+    Full,
+    Rejected,
+}
+
 pub struct MoveItem {
     pub from: ItemSlot,
     pub to: Container,
@@ -123,7 +130,10 @@ impl Store {
     }
 
     pub fn move_item(&mut self, owner: i32, movement: MoveItem) -> Result<Option<i64>> {
-        self.move_quantity(owner, movement, 0, 0)
+        Ok(match self.move_quantity(owner, movement, 0, 0)? {
+            MoveOutcome::Moved(id) => Some(id),
+            MoveOutcome::Full | MoveOutcome::Rejected => None,
+        })
     }
 
     /// A zero quantity requests the whole stack. An explicit partial transfer
@@ -134,7 +144,7 @@ impl Store {
         movement: MoveItem,
         amount: u32,
         template: u32,
-    ) -> Result<Option<i64>> {
+    ) -> Result<MoveOutcome> {
         let MoveItem {
             from,
             to,
@@ -145,13 +155,13 @@ impl Store {
         if (from.container == Container::Pocket || to == Container::Pocket)
             && self.pocket_filter(owner)?.is_none()
         {
-            return Ok(None);
+            return Ok(MoveOutcome::Rejected);
         }
         let capacity = to.destination_capacity();
         if from.slot >= from.container.capacity()
             || destination.is_some_and(|slot| slot >= capacity)
         {
-            return Ok(None);
+            return Ok(MoveOutcome::Rejected);
         }
         let tx = self
             .connection
@@ -164,7 +174,7 @@ impl Store {
             ).optional()
         };
         let Some(stack) = read_slot(from)? else {
-            return Ok(None);
+            return Ok(MoveOutcome::Rejected);
         };
         let source = stack.db_id;
         if expected_id.is_some_and(|expected| expected != source)
@@ -172,7 +182,7 @@ impl Store {
             || amount > stack.amount
             || (template != 0 && template != stack.template)
         {
-            return Ok(None);
+            return Ok(MoveOutcome::Rejected);
         }
         if (amount != 0 || template != 0)
             && !matches!(
@@ -180,28 +190,17 @@ impl Store {
                 (Container::Inventory, Container::Vault) | (Container::Vault, Container::Inventory)
             )
         {
-            return Ok(None);
+            return Ok(MoveOutcome::Rejected);
         }
-        let slot = if let Some(slot) = destination {
-            slot
-        } else {
-            let mut query = tx.prepare_cached(
-                "SELECT slot FROM inventory_items WHERE character_id=?1 AND container=?2",
-            )?;
-            let occupied = query
-                .query_map(params![owner, to as u32], |row| row.get(0))?
-                .collect::<Result<HashSet<u32>>>()?;
-            let Some(slot) = (0..capacity).find(|slot| !occupied.contains(slot)) else {
-                return Ok(None);
-            };
-            slot
+        let mut target = match destination {
+            Some(slot) => read_slot(ItemSlot {
+                container: to,
+                slot,
+            })?,
+            None => None,
         };
-        let target = read_slot(ItemSlot {
-            container: to,
-            slot,
-        })?;
         if target.as_ref().is_some_and(|item| item.db_id == source) {
-            return Ok(Some(source));
+            return Ok(MoveOutcome::Moved(source));
         }
         let partial = amount > 0 && amount < stack.amount;
         let merge = amount > 0
@@ -215,8 +214,32 @@ impl Store {
                     && !stack.soulbound
                     && (item.amount > 1 || stack.amount > 1)
             });
+        // GF right-click deposits request slot zero even when occupied.
+        // Keep compatible merges, but never withdraw an unrelated item implicitly.
+        let auto_deposit = from.container == Container::Inventory
+            && to == Container::Vault
+            && destination == Some(0)
+            && target.is_some()
+            && !merge;
+        if auto_deposit {
+            target = None;
+        }
+        let slot = if let Some(slot) = destination.filter(|_| !auto_deposit) {
+            slot
+        } else {
+            let mut query = tx.prepare_cached(
+                "SELECT slot FROM inventory_items WHERE character_id=?1 AND container=?2",
+            )?;
+            let occupied = query
+                .query_map(params![owner, to as u32], |row| row.get(0))?
+                .collect::<Result<HashSet<u32>>>()?;
+            let Some(slot) = (0..capacity).find(|slot| !occupied.contains(slot)) else {
+                return Ok(MoveOutcome::Full);
+            };
+            slot
+        };
         if target.is_some() && !merge && (partial || !swap) {
-            return Ok(None);
+            return Ok(MoveOutcome::Rejected);
         }
         if partial || merge {
             if !changes::remove_from_container(
@@ -227,11 +250,11 @@ impl Store {
                 stack.amount,
                 amount,
             )? {
-                return Ok(None);
+                return Ok(MoveOutcome::Rejected);
             }
             let id = if let Some(item) = target {
                 if item.amount > i32::MAX as u32 - amount {
-                    return Ok(None);
+                    return Ok(MoveOutcome::Rejected);
                 }
                 tx.execute(
                     "UPDATE inventory_items SET amount=amount+?1 WHERE db_id=?2 AND character_id=?3",
@@ -246,7 +269,7 @@ impl Store {
                 tx.last_insert_rowid()
             };
             tx.commit()?;
-            return Ok(Some(id));
+            return Ok(MoveOutcome::Moved(id));
         }
         let update = |id, container: Container, slot| {
             tx.execute(
@@ -259,7 +282,7 @@ impl Store {
             update(target.db_id, from.container, from.slot)?;
         }
         tx.commit()?;
-        Ok(Some(source))
+        Ok(MoveOutcome::Moved(source))
     }
 
     pub fn sort_inventory(&mut self, owner: i32, requested: &[(i64, u32)]) -> Result<bool> {
