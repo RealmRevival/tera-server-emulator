@@ -41,6 +41,40 @@ impl Store {
         )
     }
 
+    /// GM: sets an event counter to `value` (`set_achievement_cond_value`).
+    pub fn set_achievement_event(
+        &self,
+        owner: i32,
+        template: i32,
+        param: i64,
+        value: i64,
+    ) -> Result<()> {
+        self.connection.execute(
+            "INSERT INTO character_achievement_events(character_id,template_id,param,value)
+             VALUES(?1,?2,?3,?4)
+             ON CONFLICT(character_id,template_id,param) DO UPDATE SET value=excluded.value",
+            params![owner, template, param, value],
+        )?;
+        Ok(())
+    }
+
+    /// GM: forgets accomplished achievements (all when `ids` is `None`); returns how many.
+    pub fn clear_achievements(&self, owner: i32, ids: Option<&[i32]>) -> Result<usize> {
+        match ids {
+            None => self.connection.execute(
+                "DELETE FROM character_achievements WHERE character_id=?1",
+                [owner],
+            ),
+            Some(ids) => ids.iter().try_fold(0, |sum, id| {
+                Ok(sum
+                    + self.connection.execute(
+                        "DELETE FROM character_achievements WHERE character_id=?1 AND achievement_id=?2",
+                        params![owner, id],
+                    )?)
+            }),
+        }
+    }
+
     /// Raises an event record to `value` when it is higher (a best enchant level).
     pub fn raise_achievement_event(
         &self,

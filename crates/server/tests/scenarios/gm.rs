@@ -395,3 +395,46 @@ async fn gm_character_bank_npc_and_dungeon_commands() {
     drop(alice);
     server.await.unwrap();
 }
+
+#[tokio::test]
+async fn gm_achievement_commands_accomplish_reset_and_set_conditions() {
+    let temp = tempfile::tempdir().unwrap();
+    let db = test_store(&temp.path().join("test.db"));
+    std::fs::write(
+        temp.path().join("achievements.json"),
+        r#"[
+            {"Id":10,"Classes":"common","Active":true,"Points":10,
+             "Conditions":[{"Id":0,"Count":true,"Template":1009,"Value":5}]},
+            {"Id":11,"Classes":"common","Active":true,"Points":10,
+             "Conditions":[{"Id":0,"Count":true,"Template":1001,"Value":3}]},
+            {"Id":12,"Classes":"common","Active":true,"Points":10,
+             "Conditions":[{"Id":0,"Count":true,"Template":1002,"Value":3}]},
+            {"Id":13,"Classes":"common","Active":true,"Points":10,
+             "Conditions":[{"Id":0,"Count":true,"Template":1018,"Value":3}]}
+        ]"#,
+    )
+    .unwrap();
+    let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
+    let (address, server) = host_test_world(db, catalog, None, 1).await;
+    let mut alice = TestClient::connect(address, "first", 1).await;
+
+    let (seen, message) = run(&mut alice, "/@set_achievement_accomplished 11").await;
+    assert!(message.contains("Accomplished 1"), "{message}");
+    assert!(seen.contains(&opcode::S_ACCOMPLISH_ACHIEVEMENT));
+    let (_, message) = run(&mut alice, "/@set_achievement_accomplished 99").await;
+    assert!(message.contains("not available"), "{message}");
+    let (_, message) = run(&mut alice, "/@set_achievement_cond_value 1009 0 5").await;
+    assert!(message.contains("1009:0 = 5"), "{message}");
+    let (_, message) = run(&mut alice, "/@set_achievement_accomplished 10").await;
+    assert!(message.contains("Accomplished 0"), "{message}");
+    let (_, message) = run(&mut alice, "/@clear_achievement 10").await;
+    assert!(message.contains("Reset 1"), "{message}");
+    let (_, message) = run(&mut alice, "/@accomplish_achievement_rate 50").await;
+    assert!(message.contains("Accomplished 1"), "{message}");
+    let (_, message) = run(&mut alice, "/@set_all_achievement_accomplished").await;
+    assert!(message.contains("Accomplished 2"), "{message}");
+    let (_, message) = run(&mut alice, "/@clear_all_achievement").await;
+    assert!(message.contains("Reset 4"), "{message}");
+    drop(alice);
+    server.await.unwrap();
+}

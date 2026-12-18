@@ -82,11 +82,11 @@ Opcode coverage measures Rust source, not gameplay fidelity. Desktop verificatio
 | Money & economy | 3/9 (33%) | 6 | `██████░░░░░░░░░░░░░░` 33% |
 | Character & stats | 17/55 (30%) | 38 | `██████░░░░░░░░░░░░░░` 30% |
 | Quests | 8/27 (29%) | 19 | `█████░░░░░░░░░░░░░░░` 29% |
+| Achievements, factions & rankings | 6/21 (28%) | 15 | `█████░░░░░░░░░░░░░░░` 28% |
 | Items & inventory | 10/44 (22%) | 34 | `████░░░░░░░░░░░░░░░░` 22% |
 | Dungeons | 4/18 (22%) | 14 | `████░░░░░░░░░░░░░░░░` 22% |
 | Server & administration | 6/32 (18%) | 26 | `███░░░░░░░░░░░░░░░░░` 18% |
 | Combat | 1/11 (9%) | 10 | `█░░░░░░░░░░░░░░░░░░░` 9% |
-| Achievements, factions & rankings | 0/21 (0%) | 21 | `░░░░░░░░░░░░░░░░░░░░` 0% |
 | Battlegrounds & PvP | 0/37 (0%) | 37 | `░░░░░░░░░░░░░░░░░░░░` 0% |
 | Crafting, gathering & fishing | 0/16 (0%) | 16 | `░░░░░░░░░░░░░░░░░░░░` 0% |
 | Diagnostics | 0/7 (0%) | 7 | `░░░░░░░░░░░░░░░░░░░░` 0% |
@@ -96,7 +96,7 @@ Opcode coverage measures Rust source, not gameplay fidelity. Desktop verificatio
 | Progression systems | 0/27 (0%) | 27 | `░░░░░░░░░░░░░░░░░░░░` 0% |
 | Trade & stores | 0/12 (0%) | 12 | `░░░░░░░░░░░░░░░░░░░░` 0% |
 | World | 0/7 (0%) | 7 | `░░░░░░░░░░░░░░░░░░░░` 0% |
-| **Total** | 94/513 (18%) | 419 | `███░░░░░░░░░░░░░░░░░` 18% |
+| **Total** | 100/513 (19%) | 413 | `███░░░░░░░░░░░░░░░░░` 19% |
 
 ### Gameplay systems
 

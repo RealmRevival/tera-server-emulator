@@ -333,6 +333,109 @@ pub async fn record(
     Ok(frames)
 }
 
+/// GM: accomplishes `ids` regardless of their conditions, paying the rewards
+/// (`set_achievement_accomplished` and the bulk forms). Returns how many were new and the
+/// client updates.
+pub async fn gm_accomplish(
+    db: Database,
+    catalog: Arc<RuntimeCatalog>,
+    visit: &mut Visit,
+    ids: Vec<i32>,
+) -> io::Result<(usize, Vec<Vec<u8>>)> {
+    let owner = visit.character().Id;
+    let class = visit.character().Class;
+    let rules = catalog.clone();
+    let (accomplished, rewarded) = with_database(db.clone(), move |store| {
+        let now = unix_seconds();
+        let mut accomplished = Vec::new();
+        let mut rewarded = false;
+        for id in ids {
+            let Some(achievement) = rules.achievements(class).find(|a| a.id == id) else {
+                continue;
+            };
+            let items: Vec<_> = achievement
+                .reward_items
+                .iter()
+                .filter(|item| item.character_class.is_none_or(|only| only == class))
+                .map(|item| (item.item_id, item.amount))
+                .collect();
+            if let Some(direct) = store
+                .accomplish_achievement_with_rewards(
+                    owner,
+                    id,
+                    now,
+                    &items,
+                    u32::try_from(achievement.money).unwrap_or(0),
+                )
+                .map_err(io::Error::other)?
+            {
+                rewarded |= direct;
+                accomplished.push((id, now));
+            }
+        }
+        Ok::<_, io::Error>((accomplished, rewarded))
+    })
+    .await?;
+    let mut frames = Vec::new();
+    if !accomplished.is_empty() {
+        frames.push(
+            S_ACCOMPLISH_ACHIEVEMENT {
+                Achievements: accomplished
+                    .iter()
+                    .take(MAX_PROGRESS_ENTRIES)
+                    .map(|&(id, time)| AccomplishedAchievement {
+                        Id: id,
+                        CompletionTime: time.max(0) as u64,
+                        New: true,
+                    })
+                    .collect(),
+                ..Default::default()
+            }
+            .encode()?,
+        );
+    }
+    frames.push(list(db.clone(), &catalog, visit).await?);
+    if rewarded {
+        frames.extend(inventory::initial(db, catalog, visit).await?);
+    }
+    Ok((accomplished.len(), frames))
+}
+
+/// GM: forgets accomplished achievements (all when `ids` is `None`) and re-sends the list.
+pub async fn gm_clear(
+    db: Database,
+    catalog: Arc<RuntimeCatalog>,
+    visit: &Visit,
+    ids: Option<Vec<i32>>,
+) -> io::Result<(usize, Vec<u8>)> {
+    let owner = visit.character().Id;
+    let removed = with_database(db.clone(), move |store| {
+        store
+            .clear_achievements(owner, ids.as_deref())
+            .map_err(io::Error::other)
+    })
+    .await?;
+    Ok((removed, list(db, &catalog, visit).await?))
+}
+
+/// GM: sets the counter of a condition template (`set_achievement_cond_value`), then checks
+/// every achievement.
+pub async fn gm_set_counter(
+    db: Database,
+    catalog: Arc<RuntimeCatalog>,
+    visit: &mut Visit,
+    (template, param, value): (i32, i64, i64),
+) -> io::Result<Vec<Vec<u8>>> {
+    let owner = visit.character().Id;
+    with_database(db.clone(), move |store| {
+        store
+            .set_achievement_event(owner, template, param, value)
+            .map_err(io::Error::other)
+    })
+    .await?;
+    record(db, catalog, visit, &[]).await
+}
+
 /// Progress entries per packet: an entry with one requirement takes 32 bytes, and a frame
 /// holds at most 64 KiB.
 const MAX_PROGRESS_ENTRIES: usize = 1500;

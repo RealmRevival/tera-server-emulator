@@ -281,9 +281,9 @@ invite_guild	tw	guild	in			Invite a player to a guild.
 learn_guild_skill	tw	guild	in		<skill> <0 active|1 passive>	Learn a guild skill.
 remove_guildtower	tw	guild	in		<area>	Remove the outposts of an area.
 remove_target_guildtower	tw	guild	in			Remove the targeted outpost.
-accomplish_achievement_rate	tw	achievements	in		<percent> [category]	Complete a share of the achievements.
+accomplish_achievement_rate	tw	achievements	in	percent:int:0:100:50	<percent>	Complete a share of the achievements.
 add_npcguild	tw	achievements	in		<faction>	Show a reputation faction.
-clear_achievement	tw	achievements	in		<achievement>	Reset a completed achievement.
+clear_achievement	tw	achievements	in	achievement:int:1:2000000000:300001	<achievement>	Reset a completed achievement.
 clear_all_achievement	tw	achievements	in			Reset every completed achievement.
 give_achievement	tw	achievements	in			Grant an achievement to a character.
 rank_add_point	tw	achievements	in		<points>	Add party ranking points.
@@ -297,8 +297,8 @@ ranktimer_reset	tw	achievements	in			Reset the ranking timer.
 ranktimer_state	tw	achievements	in			Show the ranking timer state.
 reload_rank	tw	achievements	in			Reload rankings.
 reputation_time_init	tw	achievements	in		[faction]	Reset the reputation gain limit date.
-set_achievement_accomplished	tw	achievements	in		<achievement>	Complete an achievement.
-set_achievement_cond_value	tw	achievements	in		<condition> <value1> <value2> <value3>	Set an achievement condition.
+set_achievement_accomplished	tw	achievements	in	achievement:int:1:2000000000:300001	<achievement>	Complete an achievement.
+set_achievement_cond_value	tw	achievements	in	template:int:1:2000000000:1009;param?:int:0:2000000000:0;value?:int:0:2000000000:100	<condition> [value1] [value]	Set an achievement condition.
 set_all_achievement_accomplished	tw	achievements	in			Complete every achievement.
 set_npcguild_exp	tw	achievements	in		<faction> <level> <exp>	Set a faction's reputation level and experience.
 set_npcguild_point	tw	achievements	in		<faction> <points>	Set a faction's reputation points.
