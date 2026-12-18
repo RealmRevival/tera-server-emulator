@@ -400,6 +400,70 @@ impl Directory {
         }
     }
 
+    /// GM: forms a party of `leader` and `members` at once (`make_party`), leaving any
+    /// earlier party first. Returns how many joined besides the leader.
+    pub fn gm_make_party(&mut self, leader: Player, members: Vec<Player>) -> io::Result<usize> {
+        self.leave(leader.id)?;
+        let mut group = vec![leader];
+        for member in members {
+            if group.len() >= LIMIT || group.iter().any(|known| known.id == member.id) {
+                continue;
+            }
+            self.leave(member.id)?;
+            group.push(member);
+        }
+        let joined = group.len() - 1;
+        if joined == 0 {
+            return Ok(0);
+        }
+        self.next_id += 1;
+        let id = u64::from(self.next_id) | (1 << 40);
+        publish(id, &group)?;
+        self.groups.insert(id, group);
+        Ok(joined)
+    }
+
+    /// GM: `player` leaves their party (`leave_party`).
+    pub fn gm_leave(&mut self, player: i32) -> io::Result<bool> {
+        let member = self.group(player).is_some();
+        self.leave(player)?;
+        Ok(member)
+    }
+
+    /// GM: the leader kicks `target` (`kick_party`) or hands them the lead
+    /// (`change_party_manager`).
+    pub fn gm_manage(&mut self, leader: i32, target: i32, kick: bool) -> io::Result<bool> {
+        let Some(id) = self.group(leader) else {
+            return Ok(false);
+        };
+        if self.groups[&id][0].id != leader
+            || !self.groups[&id].iter().any(|member| member.id == target)
+        {
+            return Ok(false);
+        }
+        let (code, body) = if kick {
+            (
+                opcode::C_BAN_PARTY_MEMBER,
+                C_BAN_PARTY_MEMBER {
+                    PlayerId: target as u32,
+                    ..Default::default()
+                }
+                .encode()?,
+            )
+        } else {
+            (
+                opcode::C_CHANGE_PARTY_MANAGER,
+                C_CHANGE_PARTY_MANAGER {
+                    PlayerId: target as u32,
+                    ..Default::default()
+                }
+                .encode()?,
+            )
+        };
+        self.manage(code, leader, &body)?;
+        Ok(true)
+    }
+
     pub fn disconnect(&mut self, player: i32) {
         self.positions_sent.remove(&player);
         self.invites

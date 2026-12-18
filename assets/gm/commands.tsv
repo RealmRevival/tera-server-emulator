@@ -63,7 +63,7 @@ free_flight	tw	movement	in		on|off	Keep the flight gauge from draining.
 gopos	tw	movement	in	x:int:-1000000:1000000:0;y:int:-1000000:1000000:0;z:int:-1000000:1000000:0		Teleport to a position in your zone.
 goto	tw	movement	in		<character>	Teleport to another character.
 iwanttomove	tw	movement	in	zone:int:1:100000:5;x:int:-1000000:1000000:16260;y:int:-1000000:1000000:1253;z:int:-1000000:1000000:-4410		Teleport to a zone and position.
-jumpto	tw	movement	in		<hunting_zone> <npc_template>	Teleport to an NPC.
+jumpto	tw	movement	in	zone:int:1:65535:827;template:int:1:2000000000:5017	<hunting_zone> <npc_template>	Teleport to an NPC.
 move_to_village	tw	movement	in			Teleport to the nearest village.
 pegasus	tw	movement	in			Start a Pegasus flight.
 set_pc_loc	tw	movement	in			Set the saved location of a character.
@@ -259,13 +259,13 @@ set_dungeon_user_count	tw	dungeons	in			Set the dungeon user count.
 set_dungeonwork_value	tw	dungeons	in		hit|combo|timer <value>	Set a trial dungeon goal value.
 set_on_dungeon_event	tw	dungeons	in			Toggle a dungeon event.
 show_phaselevel_world	tw	dungeons	in			Show dungeon phase levels.
-change_party_manager	tw	party	in			Change the party leader.
+change_party_manager	tw	party	in	name:text:::Boris	<character>	Change the party leader.
 extend_party	tw	party	in			Convert the party to a raid.
 join_party	tw	party	in			Join a party.
-kick_party	tw	party	in			Kick a party member.
+kick_party	tw	party	in	name:text:::Boris	<character>	Kick a party member.
 leave_party	tw	party	in			Leave the party.
-make_party	tw	party	in		<character>...	Create a party or raid with characters.
-make_party2	tw	party	in			Create a raid with characters.
+make_party	tw	party	in	names:text:::Boris	<character>...	Create a party or raid with characters.
+make_party2	tw	party	in	names:text:::Boris	<character>...	Create a raid with characters.
 swap_party	tw	party	in			Swap raid party members.
 ban_guild	tw	guild	in			Ban a guild.
 change_guildchief	tw	guild	in			Change a guild master.

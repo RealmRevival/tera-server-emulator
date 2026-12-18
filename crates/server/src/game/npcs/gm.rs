@@ -114,6 +114,14 @@ impl NpcRegistry {
         ids.len()
     }
 
+    /// Where a living NPC of `key` stands (`jumpto`): its zone and position.
+    pub fn locate(&self, key: QuestNpc) -> Option<(i32, [f32; 3])> {
+        self.npcs
+            .values()
+            .find(|npc| npc.alive && npc.template.key == key)
+            .map(|npc| (npc.space.zone_id(), npc.xyz))
+    }
+
     /// Removes the NPC of `space` nearest to `origin` without loot; returns its template.
     pub fn gm_vaporize(
         &mut self,

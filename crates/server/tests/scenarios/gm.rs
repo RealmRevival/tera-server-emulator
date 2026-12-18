@@ -268,3 +268,46 @@ async fn gm_item_commands_list_delete_and_expand_the_inventory() {
     drop(boris);
     server.await.unwrap();
 }
+
+#[tokio::test]
+async fn gm_party_and_location_commands_form_parties_and_move_the_gm() {
+    let temp = tempfile::tempdir().unwrap();
+    let db = test_store(&temp.path().join("test.db"));
+    std::fs::write(
+        temp.path().join("npcs.tsv"),
+        "header\n9\t92\t31\t1\t1000\t1\t0\tTarget\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t[]\n",
+    )
+    .unwrap();
+    let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
+    let (address, server) = host_test_world(db, catalog, None, 2).await;
+    let mut alice = TestClient::connect(address, "first", 1).await;
+    let mut boris = TestClient::connect(address, "second", 2).await;
+
+    let (_, message) = run(&mut alice, "/@make_party Boris").await;
+    assert!(message.contains("1 member"), "{message}");
+    assert_eq!(
+        boris
+            .receive_next::<S_PARTY_MEMBER_LIST>()
+            .await
+            .Members
+            .len(),
+        2
+    );
+    let (_, message) = run(&mut alice, "/@change_party_manager Boris").await;
+    assert!(message.contains("done"), "{message}");
+    assert_eq!(
+        boris.receive_next::<S_CHANGE_PARTY_MANAGER>().await.Name,
+        "Boris"
+    );
+    let (_, message) = run(&mut alice, "/@leave_party").await;
+    assert!(message.contains("Left"), "{message}");
+
+    let (_, message) = run(&mut alice, "/@set_pc_loc").await;
+    assert!(message.contains("Saved location"), "{message}");
+    run(&mut alice, "/@spawnnpc 9:92").await;
+    let (seen, message) = run(&mut alice, "/@jumpto 9 92").await;
+    assert!(seen.contains(&opcode::S_LOAD_TOPO), "{message}");
+    drop(alice);
+    drop(boris);
+    server.await.unwrap();
+}

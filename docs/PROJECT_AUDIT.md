@@ -87,7 +87,7 @@ Done 2026-12-05: 177 probe, smoke, repeat, backup and duplicate-extraction entri
 
 - `C_ADMIN` has no schema or handler; the historical console's `/@` lines may arrive through it.
 - 278 quests need new task kinds (condition, branch, PC move, escort, dungeon event, Dark Rift).
-- GM commands: 64 of 513 implemented (historical console keywords only).
+- GM commands: 72 of 513 implemented (historical console keywords only).
 
 ## Suggested order
 

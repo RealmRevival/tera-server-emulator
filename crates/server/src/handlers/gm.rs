@@ -441,6 +441,88 @@ async fn run(
             };
             Ok(Outcome::done(message, Vec::new()))
         }
+        "jumpto" => {
+            let key = tera_datacenter::QuestNpc {
+                hunting_zone_id: int(args, 0) as u16,
+                template_id: int(args, 1) as u32,
+            };
+            let Some((zone, xyz)) = ctx.npcs.lock().locate(key) else {
+                return Ok(Outcome::fail(format!(
+                    "No living NPC {}:{}.",
+                    key.hunting_zone_id, key.template_id
+                )));
+            };
+            let frames =
+                crate::teleports::travel(ctx.db.clone(), visit, zone, xyz, visit.heading()).await?;
+            Ok(Outcome::done(
+                format!(
+                    "Teleporting to NPC {}:{}.",
+                    key.hunting_zone_id, key.template_id
+                ),
+                frames,
+            ))
+        }
+        "force_load_topo" => {
+            let (zone, xyz) = visit.location();
+            let frames = visit.teleport_to(zone, xyz, visit.heading())?;
+            Ok(Outcome::done("Reloading the zone.", frames))
+        }
+        "set_pc_loc" => {
+            let (zone, xyz) = visit.location();
+            let heading = visit.heading();
+            with_database(ctx.db.clone(), move |db| {
+                db.save_location(owner, zone, xyz, heading)
+                    .map_err(io::Error::other)
+            })
+            .await?;
+            Ok(Outcome::done(
+                format!(
+                    "Saved location: zone {zone} ({:.0}, {:.0}, {:.0}).",
+                    xyz[0], xyz[1], xyz[2]
+                ),
+                Vec::new(),
+            ))
+        }
+        "make_party" | "make_party2" => {
+            let names: Vec<String> = args.text(0).split_whitespace().map(str::to_owned).collect();
+            let leader = crate::online::find_player(&ctx.players, &visit.character().Name);
+            let members: Vec<_> = names
+                .iter()
+                .filter_map(|name| crate::online::find_player(&ctx.players, name))
+                .collect();
+            let Some(leader) = leader else {
+                return Ok(Outcome::fail("You are not online."));
+            };
+            let joined = ctx.parties.lock().gm_make_party(leader, members)?;
+            Ok(if joined == 0 {
+                Outcome::fail("None of those characters is online.")
+            } else {
+                Outcome::done(
+                    format!("Formed a party with {joined} member(s)."),
+                    Vec::new(),
+                )
+            })
+        }
+        "leave_party" => Ok(if ctx.parties.lock().gm_leave(owner)? {
+            Outcome::done("Left the party.", Vec::new())
+        } else {
+            Outcome::fail("You are not in a party.")
+        }),
+        "kick_party" | "change_party_manager" => {
+            let target_name = args.text(0);
+            let Some(target) = crate::online::find_player(&ctx.players, target_name) else {
+                return Ok(Outcome::fail(format!("{target_name} is not online.")));
+            };
+            let done = ctx
+                .parties
+                .lock()
+                .gm_manage(owner, target.id, name == "kick_party")?;
+            Ok(if done {
+                Outcome::done(format!("/@{name} {} done.", target.name), Vec::new())
+            } else {
+                Outcome::fail("You must lead a party that includes that character.")
+            })
+        }
         "summonParty" => {
             let asked = crate::teleports::summon_party(visit);
             Ok(if asked == 0 {

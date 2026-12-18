@@ -74,7 +74,8 @@ Opcode coverage measures Rust source, not gameplay fidelity. Desktop verificatio
 | Category | Commands | Missing | Coverage |
 | :--- | ---: | ---: | :--- |
 | Abnormalities | 6/8 (75%) | 2 | `███████████████░░░░░` 75% |
-| Movement & teleport | 8/19 (42%) | 11 | `████████░░░░░░░░░░░░` 42% |
+| Party | 5/8 (62%) | 3 | `████████████░░░░░░░░` 62% |
+| Movement & teleport | 11/19 (57%) | 8 | `███████████░░░░░░░░░` 57% |
 | Skills & glyphs | 5/14 (35%) | 9 | `███████░░░░░░░░░░░░░` 35% |
 | Money & economy | 3/9 (33%) | 6 | `██████░░░░░░░░░░░░░░` 33% |
 | NPCs & spawns | 10/31 (32%) | 21 | `██████░░░░░░░░░░░░░░` 32% |
@@ -91,12 +92,11 @@ Opcode coverage measures Rust source, not gameplay fidelity. Desktop verificatio
 | Events & Dark Rift | 0/70 (0%) | 70 | `░░░░░░░░░░░░░░░░░░░░` 0% |
 | Guild | 0/14 (0%) | 14 | `░░░░░░░░░░░░░░░░░░░░` 0% |
 | Mail | 0/5 (0%) | 5 | `░░░░░░░░░░░░░░░░░░░░` 0% |
-| Party | 0/8 (0%) | 8 | `░░░░░░░░░░░░░░░░░░░░` 0% |
 | Pets, partners & mounts | 0/21 (0%) | 21 | `░░░░░░░░░░░░░░░░░░░░` 0% |
 | Progression systems | 0/27 (0%) | 27 | `░░░░░░░░░░░░░░░░░░░░` 0% |
 | Trade & stores | 0/12 (0%) | 12 | `░░░░░░░░░░░░░░░░░░░░` 0% |
 | World | 0/7 (0%) | 7 | `░░░░░░░░░░░░░░░░░░░░` 0% |
-| **Total** | 64/513 (12%) | 449 | `██░░░░░░░░░░░░░░░░░░` 12% |
+| **Total** | 72/513 (14%) | 441 | `██░░░░░░░░░░░░░░░░░░` 14% |
 
 ### Gameplay systems
 
