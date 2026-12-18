@@ -112,7 +112,7 @@ Everything below passes headless or encrypted loopback tests but has not been co
 - [ ] The remaining GM commands by category (47 of 513 in scope), starting with NPC spawning, items and inventory, and the tutorial quest skip (`C_JUMP_QUEST`, no known layout).
 - [ ] Persistent equipment progression, storage, broker and guild flows; player trade (no `C_ADD_TRADE_BAG` layout) and duels (no `S_DUEL_START` layout) need GF captures.
 - [ ] Party rare-item rolls (`methodRare`, `methodBound`) and the party finder (`C_REGISTER_PARTY_INFO`).
-- [ ] Party dungeons: item level checks, weekly limits, clear counts (`S_DUNGEON_CLEAR_COUNT_LIST`) and completion; daily entry limits and level checks run.
+- [ ] Party dungeons: weekly limits, clear counts (`S_DUNGEON_CLEAR_COUNT_LIST`) and completion; daily entry limits, level and item level checks run.
 - [ ] Restore the remaining gameplay tables stripped from the client DataCenter and register their paths in `crates/assets/src/tables.rs`.
 
 ## World and movement

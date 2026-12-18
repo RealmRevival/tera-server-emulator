@@ -297,3 +297,30 @@ async fn dungeon_entries_count_per_day_and_turn_away_the_extra_entry() {
     drop(alice);
     server.await.unwrap();
 }
+
+#[tokio::test]
+async fn dungeons_turn_away_characters_below_their_level_or_item_level() {
+    let temp = tempfile::tempdir().unwrap();
+    let db = test_store(&temp.path().join("test.db"));
+    let (address, server) = host_test_world(db, Arc::new(RuntimeCatalog::default()), None, 1).await;
+    let mut alice = TestClient::connect(address, "first", 1).await;
+    // 3036 needs level 70 and item level 484.
+    let try_enter = async |client: &mut TestClient| -> String {
+        let (seen, _) = run(client, "!teleport 3036 0 0 0").await;
+        assert!(seen.contains(&opcode::S_LOAD_TOPO));
+        client
+            .write(frame(opcode::C_LOAD_TOPO_FIN, &[]).unwrap())
+            .await;
+        let refused = client.receive_next::<S_CHAT>().await.Message;
+        assert_eq!(client.receive_next::<S_LOAD_TOPO>().await.Zone, 5);
+        client
+            .write(frame(opcode::C_LOAD_TOPO_FIN, &[]).unwrap())
+            .await;
+        refused
+    };
+    assert!(try_enter(&mut alice).await.contains("level 70"));
+    run(&mut alice, "!level 70").await;
+    assert!(try_enter(&mut alice).await.contains("item level 484"));
+    drop(alice);
+    server.await.unwrap();
+}

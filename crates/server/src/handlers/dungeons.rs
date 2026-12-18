@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-//! Dungeon entry rules (`services/dungeons.tsv`): a character below the dungeon's level, or
-//! out of its daily entries, is sent back to the safe village; otherwise the entry counts and
+//! Dungeon entry rules (`services/dungeons.tsv`): a character below the dungeon's level or item
+//! level, or out of its daily entries, is sent back to the safe village; otherwise the entry counts and
 //! the client hears `S_ENTER_DUNGEON`. The dungeon window lists the entries left
 //! (`S_DUNGEON_COOL_TIME_LIST`). Entries start over each UTC day.
 
@@ -23,7 +23,11 @@ fn today() -> i64 {
 
 /// Checks and counts an arrival in a dungeon continent; travel only, so a reconnect inside
 /// the dungeon is not a new entry.
-pub async fn on_arrival(db: Database, visit: &mut Visit) -> io::Result<Vec<Vec<u8>>> {
+pub async fn on_arrival(
+    db: Database,
+    catalog: std::sync::Arc<tera_datacenter::RuntimeCatalog>,
+    visit: &mut Visit,
+) -> io::Result<Vec<Vec<u8>>> {
     let zone = visit.location().0;
     let Some(rule) = tera_assets::dungeon_rule(zone) else {
         return Ok(Vec::new());
@@ -38,6 +42,23 @@ pub async fn on_arrival(db: Database, visit: &mut Visit) -> io::Result<Vec<Vec<u
         .await;
     }
     let owner = visit.character().Id;
+    if rule.min_item_level > 0 {
+        let equipped = with_database(db.clone(), move |store| {
+            store
+                .items(owner, tera_database::Container::Equipment)
+                .map_err(io::Error::other)
+        })
+        .await?;
+        let item_level = crate::stats::item_level(&catalog, &equipped);
+        if item_level < rule.min_item_level as f32 {
+            return refuse(
+                db,
+                visit,
+                &format!("This dungeon needs item level {}.", rule.min_item_level),
+            )
+            .await;
+        }
+    }
     let day = today();
     let entered = with_database(db.clone(), move |store| {
         store
