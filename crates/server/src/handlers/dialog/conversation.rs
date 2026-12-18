@@ -22,7 +22,7 @@ pub async fn dispatch(
         // NPC conversation.
         let request = C_COMPLETE_QUEST::decode(packet)?;
         let quest_id = i32::try_from(request.QuestId).map_err(|_| tera_protocol::invalid())?;
-        let rows = quests::load_journal(db.clone(), visit.character().Id).await?;
+        let rows = quests::cached_journal(db.clone(), visit).await?;
         let completed = rows.iter().any(|row| row.id == quest_id && row.completed);
         return Ok(vec![
             S_COMPLETE_QUEST {
@@ -52,7 +52,7 @@ pub async fn dispatch(
         }
         // Quest conversations wait in the NPC's menu, as in the official flow: the player
         // picks the quest, and only then does its talk objective count.
-        let before = quests::load_journal(db.clone(), visit.character().Id).await?;
+        let before = quests::cached_journal(db.clone(), visit).await?;
         let stories: Vec<Choice> = before
             .iter()
             .filter(|row| !row.completed)
@@ -84,7 +84,7 @@ pub async fn dispatch(
             },
         )
         .await?;
-        let snapshot = quests::load_journal(db.clone(), visit.character().Id).await?;
+        let snapshot = quests::cached_journal(db.clone(), visit).await?;
         frames.extend(visit.dialogs.reconcile_markers(&catalog, &snapshot)?);
         let (offers, offer_buttons) = build_choices(&catalog, contact, &snapshot);
         let mut choices = Vec::new();
@@ -303,7 +303,7 @@ pub async fn dispatch(
                         )
                         .await?,
                     );
-                    let snapshot = quests::load_journal(db.clone(), visit.character().Id).await?;
+                    let snapshot = quests::cached_journal(db.clone(), visit).await?;
                     frames.extend(visit.dialogs.reconcile_markers(&catalog, &snapshot)?);
                     let row = snapshot
                         .iter()

@@ -78,7 +78,7 @@ pub(super) async fn turn_in(
         )
         .await?,
     );
-    let snapshot = quests::load_journal(db, visit.character().Id).await?;
+    let snapshot = quests::cached_journal(db, visit).await?;
     let (mut choices, mut buttons) = build_choices(&catalog, dialog.npc, &snapshot);
     push_source_entries(
         &catalog,
@@ -136,7 +136,7 @@ pub(super) async fn open_story(
     text_id: u32,
 ) -> io::Result<Vec<Vec<u8>>> {
     let mut frames = Vec::new();
-    let snapshot = quests::load_journal(db, visit.character().Id).await?;
+    let snapshot = quests::cached_journal(db, visit).await?;
     let row = snapshot
         .iter()
         .find(|row| row.id == quest_id && !row.completed);

@@ -12,7 +12,7 @@ pub async fn sync_world_npcs(
     if !has_world_npcs(&catalog, &npcs, visit) {
         return Ok(Vec::new());
     }
-    let rows = quests::load_journal(db, visit.character().Id).await?;
+    let rows = quests::cached_journal(db, visit).await?;
     sync_world_npcs_with(&catalog, &npcs, visit, &rows)
 }
 
@@ -128,7 +128,7 @@ pub async fn despawn_hidden_markers(
     if visit.visible_npcs.is_empty() {
         return Ok(Vec::new());
     }
-    let rows = quests::load_journal(db, visit.character().Id).await?;
+    let rows = quests::cached_journal(db, visit).await?;
     let known: HashMap<i32, &SavedQuest> = rows.iter().map(|row| (row.id, row)).collect();
     let despawned =
         npcs.lock()
@@ -161,7 +161,7 @@ pub async fn refresh_markers(
     catalog: Arc<RuntimeCatalog>,
     visit: &mut Visit,
 ) -> io::Result<Vec<Vec<u8>>> {
-    let rows = quests::load_journal(db, visit.character().Id).await?;
+    let rows = quests::cached_journal(db, visit).await?;
     visit.dialogs.reconcile_markers(&catalog, &rows)
 }
 

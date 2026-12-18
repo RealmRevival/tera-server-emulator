@@ -106,6 +106,8 @@ pub struct Visit {
     pub achievement_events: Vec<crate::achievements::Event>,
     /// Members of the last party roster this player received; 0 outside a party.
     pub party_size: usize,
+    /// The last quest journal read, reused until the store's journal version changes.
+    pub(crate) journal: crate::quests::JournalCache,
 }
 
 impl Drop for Visit {
@@ -232,6 +234,7 @@ impl Visit {
                 damage_guard: Default::default(),
                 achievement_events: Vec::new(),
                 party_size: 0,
+                journal: crate::quests::JournalCache::new(store.journal_version()),
             }))
         })
         .await

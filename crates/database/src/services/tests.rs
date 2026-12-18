@@ -302,3 +302,15 @@ fn companion_registration_and_gathering_are_atomic() {
     assert_eq!(db.gathering_cooldowns(1).unwrap(), [(5, 1200)]);
     assert_eq!(db.gathering_cooldowns(2).unwrap(), [(5, 1199)]);
 }
+
+#[test]
+fn journal_version_moves_on_quest_writes_only() {
+    use std::sync::atomic::Ordering;
+    let mut db = store();
+    let version = db.journal_version();
+    let start = version.load(Ordering::Acquire);
+    db.set_crest(1, 25002, true).unwrap();
+    assert_eq!(version.load(Ordering::Acquire), start);
+    assert!(db.gm_set_quest_step(1, 59901, 1, 0).unwrap());
+    assert!(version.load(Ordering::Acquire) > start);
+}

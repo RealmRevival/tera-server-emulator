@@ -41,13 +41,9 @@ pub async fn apply(
     let owner = visit.character().Id;
     let class = visit.character().Class;
     let escorted = crate::quests::escort::escorted_nearby(visit);
+    let journal = crate::quests::cached_journal(db.clone(), visit).await?;
     with_database(db, move |db| {
-        let rows: HashMap<_, _> = db
-            .quest_journal(owner)
-            .map_err(io::Error::other)?
-            .into_iter()
-            .map(|row| (row.id, row))
-            .collect();
+        let rows: HashMap<_, _> = journal.iter().map(|row| (row.id, row)).collect();
         let mut changes = Changes::default();
         for id in candidates {
             let quest = catalog.quest(id).unwrap();

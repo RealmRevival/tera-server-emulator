@@ -305,7 +305,7 @@ pub(crate) async fn publish(
         .filter(|id| !advanced.contains(id))
         .collect();
     frames.extend(journal::changed(db.clone(), catalog.clone(), visit, advanced, counted).await?);
-    let rows = super::load_journal(db.clone(), visit.character().Id).await?;
+    let rows = super::cached_journal(db.clone(), visit).await?;
     frames.extend(visit.dialogs.reconcile_markers(&catalog, &rows)?);
     frames.extend(gathering::sync_quest_collections(&catalog, visit, &rows)?);
     if bag_changed {

@@ -26,6 +26,7 @@ use tera_protocol::packets::{C_CREATE_USER, LobbyEntry, LobbySlot};
 pub struct Store {
     connection: Connection,
     selected_ids: HashSet<i32>,
+    journal_version: std::sync::Arc<std::sync::atomic::AtomicU64>,
 }
 
 pub struct Selected {
@@ -53,10 +54,27 @@ impl Store {
         db.busy_timeout(std::time::Duration::from_secs(5))?;
         db.execute_batch("PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;")?;
         db.execute_batch(include_str!("../schema.sql"))?;
+        // Any change to a quest journal table bumps the version, so callers holding a copy
+        // of a journal know when to read it again without taking the store lock.
+        let journal_version = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0));
+        let version = journal_version.clone();
+        db.update_hook(Some(
+            move |_: rusqlite::hooks::Action, _: &str, table: &str, _: i64| {
+                if matches!(table, "character_quests" | "quest_terminal_tasks") {
+                    version.fetch_add(1, std::sync::atomic::Ordering::Release);
+                }
+            },
+        ));
         Ok(Self {
             connection: db,
             selected_ids: HashSet::new(),
+            journal_version,
         })
+    }
+
+    /// The quest journal version: it changes whenever any journal row is written.
+    pub fn journal_version(&self) -> std::sync::Arc<std::sync::atomic::AtomicU64> {
+        self.journal_version.clone()
     }
 
     pub fn can_create(&self, account: &str) -> Result<bool> {

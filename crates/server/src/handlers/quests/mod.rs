@@ -20,6 +20,52 @@ use crate::{
 };
 
 /// Reads the player's quest journal through the blocking database pool.
+/// A copy of one character's quest journal. Movement and world refreshes read it often;
+/// the copy stays valid until a journal row changes (the store's version counter).
+pub struct JournalCache {
+    version: Arc<std::sync::atomic::AtomicU64>,
+    rows: parking_lot::Mutex<Option<(u64, Arc<Vec<SavedQuest>>)>>,
+}
+
+impl JournalCache {
+    pub fn new(version: Arc<std::sync::atomic::AtomicU64>) -> Self {
+        Self {
+            version,
+            rows: parking_lot::Mutex::new(None),
+        }
+    }
+
+    fn current(&self) -> u64 {
+        self.version.load(std::sync::atomic::Ordering::Acquire)
+    }
+
+    fn get(&self, version: u64) -> Option<Arc<Vec<SavedQuest>>> {
+        self.rows
+            .lock()
+            .as_ref()
+            .filter(|(cached, _)| *cached == version)
+            .map(|(_, rows)| rows.clone())
+    }
+
+    fn put(&self, version: u64, rows: Arc<Vec<SavedQuest>>) {
+        *self.rows.lock() = Some((version, rows));
+    }
+}
+
+/// The character's quest journal, from the visit's copy when no journal row changed since it
+/// was read, otherwise from the store.
+pub async fn cached_journal(db: Database, visit: &Visit) -> io::Result<Arc<Vec<SavedQuest>>> {
+    let cache = &visit.journal;
+    // The version is taken before reading, so a write during the read only costs a re-read.
+    let version = cache.current();
+    if let Some(rows) = cache.get(version) {
+        return Ok(rows);
+    }
+    let rows = Arc::new(load_journal(db, visit.character().Id).await?);
+    cache.put(version, rows.clone());
+    Ok(rows)
+}
+
 pub async fn load_journal(db: Database, owner: i32) -> io::Result<Vec<SavedQuest>> {
     with_database(db, move |store| {
         store.quest_journal(owner).map_err(io::Error::other)
@@ -36,7 +82,7 @@ pub async fn sync_world(
     visit: &mut Visit,
     markers: bool,
 ) -> io::Result<Vec<Vec<u8>>> {
-    let rows = load_journal(db, visit.character().Id).await?;
+    let rows = cached_journal(db, visit).await?;
     let steps: Vec<(i32, i32)> = rows
         .iter()
         .filter(|row| !row.completed)

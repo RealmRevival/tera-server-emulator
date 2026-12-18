@@ -11,7 +11,7 @@ pub async fn sync(
     let mut teleported = false;
 
     // 1. Handle automatic Teleport (kind == 10) tasks first.
-    let rows = quests::load_journal(db.clone(), owner).await?;
+    let rows = quests::cached_journal(db.clone(), visit).await?;
 
     for row in rows.iter().filter(|r| !r.completed && r.step > 0) {
         let Some(quest) = catalog.quest(row.id) else {

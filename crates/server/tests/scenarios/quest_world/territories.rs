@@ -185,19 +185,20 @@ async fn single_entry_territory_task_advances_when_already_inside() {
     let (address, server) = host_test_world(db, catalog, None, 1).await;
     // Character connects at (16250, 1250, -4400) before the territory task is active,
     // then becomes active on step 1 while already inside territory 59900659.
+    // The quest starts through the server (a GM start), which owns the store: writes of
+    // other connections would not reach its cached journal.
     let mut client = TestClient::connect(address, "first", 1).await;
-    {
-        let mut store = Store::open(&path).unwrap();
-        store
-            .accept_quest(
-                1,
-                tera_database::QuestStart {
-                    id: 59912,
-                    step: 1,
-                    target_count: 1,
-                },
-            )
-            .unwrap();
+    client
+        .send(C_CHAT {
+            Message: "/@start_quest 59912".into(),
+            Channel: 0,
+        })
+        .await;
+    loop {
+        let packet = client.read().await;
+        if field_u16(&packet, 2).ok() == Some(opcode::S_CHAT) {
+            break;
+        }
     }
     // Moving while already inside territory 59900659 advances step 1 -> 2 without leaving first.
     move_to(&mut client, 16270.0).await;

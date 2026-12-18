@@ -6,6 +6,6 @@ license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
-rusqlite = {version="0.37",features=["bundled"]}
+rusqlite = {version="0.37",features=["bundled","hooks"]}
 tera-assets = {path="../assets"}
 tera-protocol = {path="../protocol"}
