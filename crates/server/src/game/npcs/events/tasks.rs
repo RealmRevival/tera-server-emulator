@@ -129,6 +129,15 @@ impl NpcRegistry {
                 }
             }
             DungeonEventAction::EventGauge(change) => self.change_gauge(online, space, change),
+            DungeonEventAction::ChangePatternList(change) => {
+                for npc in self
+                    .npcs
+                    .values_mut()
+                    .filter(|npc| npc.matches(space, change.npc))
+                {
+                    npc.combat_ai.change_pattern_list(change.list);
+                }
+            }
             DungeonEventAction::Wait => {}
         }
     }

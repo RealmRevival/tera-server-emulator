@@ -34,15 +34,15 @@ pub use combat::{
 };
 pub use combat_ai::{
     CategoryUse, Compare, NpcAiAction, NpcAiAttack, NpcAiCondition, NpcAiMove, NpcAiNext,
-    NpcAiSpawn, NpcAiSpawnMember, NpcAiTrigger, NpcCombatAi, NpcFlee, NpcParty, PICK_FIRST,
-    PICK_RANDOM,
+    NpcAiPhase, NpcAiSpawn, NpcAiSpawnMember, NpcAiTrigger, NpcAiTriggerWeight, NpcAiWeight,
+    NpcCombatAi, NpcFlee, NpcParty, PICK_FIRST, PICK_RANDOM,
 };
 pub use dungeon_events::{
     DungeonEvent, DungeonEventAction, DungeonEventTask, DungeonEventTrigger, DungeonEvents,
     EventAbnormality, EventActionScript, EventFlag, EventGaugeChange, EventKillCount, EventMessage,
-    EventNpc, EventNpcState, EventStateToggle, EventTerritory, EventTerritoryKill,
-    EventTerritoryNpc, EventTimer, EventTurnAi, GaugeAction, GaugeCompare, NpcHpTrigger, QuestStep,
-    gauge_key,
+    EventNpc, EventNpcState, EventPatternList, EventStateToggle, EventTerritory,
+    EventTerritoryKill, EventTerritoryNpc, EventTimer, EventTurnAi, GaugeAction, GaugeCompare,
+    NpcHpTrigger, QuestStep, gauge_key,
 };
 use flate2::{Compression, read::ZlibDecoder, write::ZlibEncoder};
 pub use interactions::{

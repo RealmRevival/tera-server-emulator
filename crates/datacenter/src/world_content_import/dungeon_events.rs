@@ -392,6 +392,12 @@ fn read_tasks(
             }),
             "updatequest" => quest_step(Some(row)).map(DungeonEventAction::UpdateQuest),
             "eventgage" => event_gauge(row),
+            "changepatternlist" => event_npc(row.attribute("targetNpcId")).and_then(|npc| {
+                let list = u32::try_from(integer(row, "patternListId")).ok()?;
+                (list > 0).then_some(DungeonEventAction::ChangePatternList(
+                    crate::EventPatternList { npc, list },
+                ))
+            }),
             "playmovie" => u32::try_from(integer(row, "id"))
                 .ok()
                 .filter(|id| *id > 0)

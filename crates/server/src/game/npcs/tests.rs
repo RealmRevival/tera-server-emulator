@@ -233,6 +233,7 @@ fn authored_attack_checks_range_time_and_work_cooldown() {
         }],
         flee: None,
         spawns: Vec::new(),
+        phases: Vec::new(),
         triggers: Vec::new(),
     });
     let now = Instant::now();
@@ -307,6 +308,7 @@ fn combat_ai_uses_anger_skill_when_enraged_and_checks_angle_and_class() {
         ],
         flee: None,
         spawns: Vec::new(),
+        phases: Vec::new(),
         triggers: Vec::new(),
     });
     let now = Instant::now();
@@ -924,4 +926,58 @@ fn taunts_and_forced_top_follow_level_limit_and_duration() {
         Some(3),
         "forced top holds against more aggro"
     );
+}
+
+#[test]
+fn hp_patterns_and_pattern_list_changes_pick_the_work_weights() {
+    use super::combat_ai::Chosen;
+    use tera_datacenter::{NpcAiAction, NpcAiAttack, NpcAiPhase, NpcAiWeight, NpcCombatAi};
+    let mut registry = single_monster(1_000);
+    let id = *registry.npcs.keys().next().unwrap();
+    let npc = registry.npcs.get_mut(&id).unwrap();
+    let work = |id, skill, probability| NpcAiAttack {
+        id,
+        action: NpcAiAction::Skill(skill),
+        anger_action: None,
+        probability,
+        distance_rate: 1.0,
+        cooldown_ms: 0,
+        conditions: Vec::new(),
+        next: None,
+    };
+    let phase = |list, default, min_health, max_health, work| NpcAiPhase {
+        list,
+        default,
+        min_health,
+        max_health,
+        works: vec![NpcAiWeight {
+            work,
+            probability: 1.0,
+            distance_rate: 1.0,
+        }],
+        triggers: Vec::new(),
+    };
+    npc.template.behavior.combat_ai = Some(NpcCombatAi {
+        attacks: vec![work(1, 1101, 1.0), work(2, 1102, 0.0), work(3, 1103, 0.0)],
+        phases: vec![
+            phase(1, true, 0.0, 1.0, 1),
+            phase(1, false, 0.0, 0.5, 2),
+            phase(2, true, 0.0, 1.0, 3),
+        ],
+        ..Default::default()
+    });
+    let now = Instant::now();
+    let chosen = |npc: &mut super::SpawnedNpc| match npc.choose_work(10.0, now) {
+        Chosen::Act(NpcAiAction::Skill(skill)) => Some(skill),
+        _ => None,
+    };
+    assert_eq!(chosen(npc), Some(1101));
+    npc.hp = 400;
+    assert_eq!(
+        chosen(npc),
+        Some(1102),
+        "below half HP the second pattern applies"
+    );
+    npc.combat_ai.change_pattern_list(2);
+    assert_eq!(chosen(npc), Some(1103));
 }

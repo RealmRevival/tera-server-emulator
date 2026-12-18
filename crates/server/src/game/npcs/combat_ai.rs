@@ -165,6 +165,10 @@ pub(super) struct CombatAiState {
     pub(super) anger_skill: Option<u32>,
     /// The event gauges of the NPC's space (`GetEventGage`).
     pub(super) gauges: HashMap<String, i32>,
+    /// The pattern list a `changePatternList` event chose; the first list otherwise.
+    pattern_list: Option<u32>,
+    /// The pattern in use and when it started (`GetPatternTime`).
+    phase: Option<(usize, Instant)>,
 }
 
 /// What the AI sees beyond its own NPC: the online players and the other NPCs.
@@ -313,8 +317,11 @@ impl CombatAiState {
     pub(super) fn reset(&mut self) {
         if self.started.is_some() || self.queued.is_some() || self.moving.is_some() {
             let pending_event = self.pending_event.take();
+            let gauges = std::mem::take(&mut self.gauges);
             *self = Self {
                 pending_event,
+                gauges,
+                pattern_list: self.pattern_list,
                 ..Self::default()
             };
         }
@@ -328,6 +335,36 @@ impl CombatAiState {
     /// Counts a hit the NPC took, for `GetDamagedCount` and `GetDamagePerSec`.
     pub(super) fn record_damaged(&mut self, now: Instant, damage: i64) {
         self.damaged.record(now, damage);
+    }
+
+    /// Switches to another pattern list; its pattern starts at the next choice.
+    pub(super) fn change_pattern_list(&mut self, list: u32) {
+        if self.pattern_list != Some(list) {
+            self.pattern_list = Some(list);
+            self.phase = None;
+        }
+    }
+
+    /// The pattern of `profile` for the NPC's list and HP, noting when it changed. Returns its
+    /// index and how long it has run.
+    fn enter_phase(
+        &mut self,
+        profile: &tera_datacenter::NpcCombatAi,
+        health: f32,
+        now: Instant,
+    ) -> (Option<usize>, Option<Duration>) {
+        let Some(index) = profile.phase_index(self.pattern_list, health) else {
+            self.phase = None;
+            return (None, None);
+        };
+        let started = match self.phase {
+            Some((current, started)) if current == index => started,
+            _ => {
+                self.phase = Some((index, now));
+                now
+            }
+        };
+        (Some(index), Some(now.saturating_duration_since(started)))
     }
 
     /// Notes that a member of the NPC's party died, for `IsPartyNpcDead`. Like the historical
@@ -469,6 +506,8 @@ impl SpawnedNpc {
         };
         let elapsed = now.saturating_duration_since(self.combat_ai.started.unwrap_or(now));
         let health = self.hp as f32 / self.max_hp as f32;
+        let (phase, pattern_elapsed) = self.combat_ai.enter_phase(profile, health, now);
+        let phase = phase.and_then(|index| profile.phases.get(index));
         let fallback = behavior.attack_range.max(60.0);
         let roll = self.wander_rng.unit();
         let hostile = !self.template.is_villager && self.can_be_attacked();
@@ -519,6 +558,7 @@ impl SpawnedNpc {
             party_member_died: self.combat_ai.party_member_died,
             last_skill_at: self.combat_ai.last_skill_at,
             gauges: &self.combat_ai.gauges,
+            pattern_elapsed: pattern_elapsed.unwrap_or(elapsed),
             last_attacker: self.last_player_attacker,
             category_asked: Cell::new(false),
             selected: Cell::new(None),
@@ -540,8 +580,17 @@ impl SpawnedNpc {
                     | NpcAiAction::Social(_)
                     | NpcAiAction::Spawn(_) => f32::INFINITY,
                 };
-                work.probability > 0.0
-                    && distance <= scaled_range(range, work.distance_rate)
+                // The current pattern's weights replace the default pattern's.
+                let (probability, distance_rate) = match phase {
+                    Some(phase) => phase
+                        .work(work.id)
+                        .map_or((0.0, work.distance_rate), |weight| {
+                            (weight.probability, weight.distance_rate)
+                        }),
+                    None => (work.probability, work.distance_rate),
+                };
+                probability > 0.0
+                    && distance <= scaled_range(range, distance_rate)
                     && self
                         .combat_ai
                         .work_ready
@@ -555,7 +604,7 @@ impl SpawnedNpc {
                         aimed = Some(chosen);
                         true
                     })
-                    && self.wander_rng.unit() < f64::from(work.probability)
+                    && self.wander_rng.unit() < f64::from(probability)
             });
         }
         let selector_choice = at.selected.get();
@@ -622,6 +671,8 @@ impl SpawnedNpc {
         };
         let elapsed = now.saturating_duration_since(self.combat_ai.started.unwrap_or(now));
         let health = self.hp as f32 / self.max_hp as f32;
+        let (phase, pattern_elapsed) = self.combat_ai.enter_phase(profile, health, now);
+        let phase = phase.and_then(|index| profile.phases.get(index));
         let fallback = self.template.behavior.attack_range.max(60.0);
         let enraged = self.is_enraged(now);
         let roll = self.wander_rng.unit();
@@ -673,6 +724,7 @@ impl SpawnedNpc {
             party_member_died: self.combat_ai.party_member_died,
             last_skill_at: self.combat_ai.last_skill_at,
             gauges: &self.combat_ai.gauges,
+            pattern_elapsed: pattern_elapsed.unwrap_or(elapsed),
             last_attacker: self.last_player_attacker,
             category_asked: Cell::new(false),
             selected: Cell::new(None),
@@ -690,7 +742,10 @@ impl SpawnedNpc {
                     aimed = Some(chosen);
                     true
                 })
-                && self.wander_rng.unit() < f64::from(trigger.probability)
+                && self.wander_rng.unit()
+                    < f64::from(phase.map_or(trigger.probability, |phase| {
+                        phase.trigger(trigger.id).unwrap_or(0.0)
+                    }))
         });
         let selector_choice = at.selected.get();
         let category_asked = at.category_asked.get();
@@ -796,6 +851,9 @@ struct Situation<'a> {
     party_member_died: bool,
     last_skill_at: Option<Instant>,
     gauges: &'a HashMap<String, i32>,
+    /// How long the current pattern has run (`GetPatternTime`); the combat time without
+    /// patterns.
+    pattern_elapsed: Duration,
     /// The player who last hit the NPC (`PcTargetByLastAttacker`).
     last_attacker: Option<i32>,
     /// Whether a recently-used skill category selector asked while checking.
@@ -1096,7 +1154,7 @@ fn evaluate(
             check(away == *expected)
         }
         NpcAiCondition::PatternTime { compare: op, value } => {
-            compare(op, at.elapsed.as_millis() as f64, *value)
+            compare(op, at.pattern_elapsed.as_millis() as f64, *value)
         }
         NpcAiCondition::WorkCount {
             work,
@@ -1444,6 +1502,7 @@ mod tests {
                 party_member_died: false,
                 last_skill_at: None,
                 gauges: &self.gauges,
+                pattern_elapsed: Duration::ZERO,
                 last_attacker: None,
                 category_asked: Cell::new(false),
                 selected: Cell::new(None),
@@ -1649,7 +1708,7 @@ mod tests {
             }
         ));
         assert!(check(&at, NpcAiCondition::LastAttackHit(true)));
-        at.elapsed = Duration::from_secs(20);
+        at.pattern_elapsed = Duration::from_secs(20);
         assert!(check(
             &at,
             NpcAiCondition::PatternTime {

@@ -192,8 +192,17 @@ pub enum DungeonEventAction {
     UpdateQuest(QuestStep),
     /// Changes a named event gauge (`eventGage`).
     EventGauge(EventGaugeChange),
+    /// Switches the AI of matching NPCs to another pattern list (`changePatternList`).
+    ChangePatternList(EventPatternList),
     /// Only waits (a leading `empty` task).
     Wait,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EventPatternList {
+    pub npc: EventNpc,
+    pub list: u32,
 }
 
 /// `huntingZoneId,templateId` of the NPCs a task acts on.

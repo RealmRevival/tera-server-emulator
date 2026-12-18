@@ -7,7 +7,8 @@ use roxmltree::Node;
 use super::{children, integer, number};
 use crate::{
     CategoryUse, Compare, NpcAiAction, NpcAiAttack, NpcAiCondition, NpcAiMove, NpcAiNext,
-    NpcAiSpawn, NpcAiSpawnMember, NpcAiTrigger, NpcAttackSkill, NpcCombatAi, NpcFlee,
+    NpcAiPhase, NpcAiSpawn, NpcAiSpawnMember, NpcAiTrigger, NpcAiTriggerWeight, NpcAiWeight,
+    NpcAttackSkill, NpcCombatAi, NpcFlee,
 };
 
 /// `activeMove` behavior that runs the flee rule (`MonsterFlee`).
@@ -51,15 +52,24 @@ pub(super) fn read(ai: Node<'_, '_>, moves: &HashMap<i32, NpcAiMove>) -> Option<
             distance,
         })
     });
-    let normal_mode = children(state, "PatternList")
-        .flat_map(|list| children(list, "Pattern"))
-        .find(|row| row.attribute("default") == Some("true"))
-        .and_then(|row| children(row, "NormalMode").next());
-    let tension = |field: &str| {
-        normal_mode
-            .and_then(|row| children(row, "Tension").next())
-            .map_or(1, |row| integer(row, field))
-    };
+    let mut patterns = patterns(state);
+    // Without a pattern list the first tensions apply, as the historical default.
+    if patterns.is_empty() {
+        patterns.push(Pattern {
+            list: 1,
+            default: true,
+            min_health: 0.0,
+            max_health: 1.0,
+            attack: 1,
+            short_term: 1,
+            incline: 0.0,
+        });
+    }
+    // The default pattern of the first list keeps the works' and triggers' own probabilities.
+    let default = patterns
+        .iter()
+        .find(|pattern| pattern.default)
+        .or(patterns.first());
     let Some(attack) = children(state, "Attack").next() else {
         return flee.map(|flee| NpcCombatAi {
             flee: Some(flee),
@@ -70,23 +80,66 @@ pub(super) fn read(ai: Node<'_, '_>, moves: &HashMap<i32, NpcAiMove>) -> Option<
         .flat_map(|list| children(list, "Work"))
         .filter_map(|row| Some((u32::try_from(integer(row, "id")).ok()?, row)))
         .collect();
-    // Probability and distance rate of each work in the selected tension, in authored order.
-    let selected = tension("attackTension");
-    let listed: Vec<(u32, f32, Option<f32>)> = children(attack, "TensionList")
-        .flat_map(|list| children(list, "Tension"))
-        .filter(|row| integer(*row, "id") == selected)
-        .flat_map(|row| children(row, "Info"))
-        .filter_map(|info| {
-            let id = u32::try_from(integer(info, "workId")).ok()?;
-            let probability = number(info.attribute("prob")).unwrap_or(0.0).max(0.0);
-            Some((id, probability, number(info.attribute("distanceRate"))))
+    let tensions = attack_tensions(attack);
+    let listed: &[(u32, f32, Option<f32>)] = default
+        .and_then(|pattern| tensions.get(&pattern.attack))
+        .map_or(&[], Vec::as_slice);
+    let short_term = ShortTerm::read(state);
+    let trigger_weights = |pattern: &Pattern| -> Vec<(u32, f32)> {
+        if pattern.incline <= 0.0 {
+            return Vec::new();
+        }
+        short_term
+            .tensions
+            .get(&pattern.short_term)
+            .into_iter()
+            .flatten()
+            .filter_map(|&(id, probability)| {
+                short_term
+                    .works
+                    .contains_key(&id)
+                    .then_some((id, (probability * pattern.incline).min(1.0)))
+            })
+            .filter(|(_, probability)| *probability > 0.0)
+            .collect()
+    };
+    let default_triggers: HashMap<u32, f32> = default
+        .map(&trigger_weights)
+        .unwrap_or_default()
+        .into_iter()
+        .collect();
+    // Every trigger some pattern can fire, the default pattern's first and in authored order,
+    // with the default pattern's probability.
+    let mut trigger_ids: Vec<u32> = default
+        .into_iter()
+        .chain(&patterns)
+        .flat_map(&trigger_weights)
+        .map(|(id, _)| id)
+        .collect();
+    trigger_ids.retain({
+        let mut kept = HashSet::new();
+        move |id| kept.insert(*id)
+    });
+    let triggers: Vec<NpcAiTrigger> = trigger_ids
+        .iter()
+        .filter_map(|id| {
+            let work = short_term.works.get(id)?;
+            Some(NpcAiTrigger {
+                probability: default_triggers.get(id).copied().unwrap_or(0.0),
+                ..work.clone()
+            })
         })
         .collect();
-    let triggers = read_triggers(state, normal_mode, tension("shorttermTargetTension"));
 
-    // Works reachable from the tension list, the triggers and `nextAttackId` links.
+    // Works reachable from any pattern's tension, the triggers and `nextAttackId` links.
     let mut order: Vec<u32> = listed
         .iter()
+        .chain(
+            patterns
+                .iter()
+                .filter_map(|pattern| tensions.get(&pattern.attack))
+                .flatten(),
+        )
         .filter(|(_, probability, _)| *probability > 0.0)
         .map(|(id, ..)| *id)
         .chain(triggers.iter().map(|trigger| trigger.attack))
@@ -108,6 +161,7 @@ pub(super) fn read(ai: Node<'_, '_>, moves: &HashMap<i32, NpcAiMove>) -> Option<
         move |id| kept.insert(*id)
     });
     let mut attacks = Vec::new();
+    let mut readable = HashSet::new();
     for id in order {
         let Some(&work) = works.get(&id) else {
             continue;
@@ -129,41 +183,192 @@ pub(super) fn read(ai: Node<'_, '_>, moves: &HashMap<i32, NpcAiMove>) -> Option<
         .filter(|&anger| anger != action);
         let entry = listed.iter().find(|(work_id, ..)| *work_id == id);
         let parsed = conditions(work.attribute("preProcess").unwrap_or_default());
+        if parsed.is_some() {
+            readable.insert(id);
+        }
         // A work whose conditions the emulator cannot evaluate is never chosen on its own, but
         // a trigger or a previous work may still start it.
         let probability = match (&parsed, entry) {
             (Some(_), Some((_, probability, _))) => probability.min(1.0),
             _ => 0.0,
         };
-        let distance_rate = entry
-            .and_then(|(_, _, rate)| *rate)
-            .or_else(|| number(work.attribute("distanceRate")))
-            .unwrap_or(1.0)
-            .clamp(0.0, 4.0);
         attacks.push(NpcAiAttack {
             id,
             action,
             anger_action,
             probability,
-            distance_rate,
+            distance_rate: distance_rate(work, entry.and_then(|(_, _, rate)| *rate)),
             cooldown_ms: integer(work, "coolTime").max(0) as u32,
             conditions: parsed.unwrap_or_default(),
             next: next_work(work),
         });
     }
+    // Pattern weights, when the AI has more than its default pattern.
+    let phases: Vec<NpcAiPhase> = if patterns.len() > 1 {
+        patterns
+            .iter()
+            .map(|pattern| NpcAiPhase {
+                list: pattern.list,
+                default: pattern.default,
+                min_health: pattern.min_health,
+                max_health: pattern.max_health,
+                works: tensions
+                    .get(&pattern.attack)
+                    .into_iter()
+                    .flatten()
+                    .filter(|(id, probability, _)| *probability > 0.0 && readable.contains(id))
+                    .filter_map(|&(id, probability, rate)| {
+                        Some(NpcAiWeight {
+                            work: id,
+                            probability: probability.min(1.0),
+                            distance_rate: distance_rate(*works.get(&id)?, rate),
+                        })
+                    })
+                    .collect(),
+                triggers: trigger_weights(pattern)
+                    .into_iter()
+                    .map(|(trigger, probability)| NpcAiTriggerWeight {
+                        trigger,
+                        probability,
+                    })
+                    .collect(),
+            })
+            .collect()
+    } else {
+        Vec::new()
+    };
     let linked: HashSet<u32> = attacks
         .iter()
         .filter_map(|attack| attack.next.map(|next| next.attack))
         .chain(triggers.iter().map(|trigger| trigger.attack))
+        .chain(
+            phases
+                .iter()
+                .flat_map(|phase| phase.works.iter().map(|weight| weight.work)),
+        )
         .collect();
     attacks.retain(|attack| attack.probability > 0.0 || linked.contains(&attack.id));
     let profile = NpcCombatAi {
         attacks,
         flee,
         triggers,
+        phases,
         ..NpcCombatAi::default()
     };
     (!profile.attacks.is_empty() || profile.flee.is_some()).then_some(profile)
+}
+
+/// A work's distance rate: the tension's, else the work's own, within `0..=4`.
+fn distance_rate(work: Node<'_, '_>, tension: Option<f32>) -> f32 {
+    tension
+        .or_else(|| number(work.attribute("distanceRate")))
+        .unwrap_or(1.0)
+        .clamp(0.0, 4.0)
+}
+
+/// A `PatternList/Pattern` row: its list, HP range and normal-mode tensions.
+struct Pattern {
+    list: u32,
+    default: bool,
+    min_health: f32,
+    max_health: f32,
+    attack: i32,
+    short_term: i32,
+    incline: f32,
+}
+
+fn patterns(state: Node<'_, '_>) -> Vec<Pattern> {
+    children(state, "PatternList")
+        .flat_map(|list| {
+            let id = u32::try_from(integer(list, "id")).unwrap_or(1);
+            children(list, "Pattern").map(move |row| {
+                let normal = children(row, "NormalMode").next();
+                let tension = |field: &str| {
+                    normal
+                        .and_then(|mode| children(mode, "Tension").next())
+                        .map_or(1, |tension| integer(tension, field))
+                };
+                Pattern {
+                    list: id,
+                    default: row.attribute("default") == Some("true"),
+                    min_health: number(row.attribute("minHpRatio"))
+                        .unwrap_or(0.0)
+                        .clamp(0.0, 1.0),
+                    max_health: number(row.attribute("maxHpRatio"))
+                        .unwrap_or(1.0)
+                        .clamp(0.0, 1.0),
+                    attack: tension("attackTension"),
+                    short_term: tension("shorttermTargetTension"),
+                    incline: normal
+                        .and_then(|mode| children(mode, "Incline").next())
+                        .and_then(|incline| number(incline.attribute("shorttermTargetProb")))
+                        .unwrap_or(0.0),
+                }
+            })
+        })
+        .collect()
+}
+
+/// `(work, probability, distance rate)` of each attack tension, in authored order.
+fn attack_tensions(attack: Node<'_, '_>) -> HashMap<i32, Vec<(u32, f32, Option<f32>)>> {
+    let mut tensions: HashMap<i32, Vec<_>> = HashMap::new();
+    for tension in children(attack, "TensionList").flat_map(|list| children(list, "Tension")) {
+        let rows = tensions.entry(integer(tension, "id")).or_default();
+        rows.extend(children(tension, "Info").filter_map(|info| {
+            let id = u32::try_from(integer(info, "workId")).ok()?;
+            let probability = number(info.attribute("prob")).unwrap_or(0.0).max(0.0);
+            Some((id, probability, number(info.attribute("distanceRate"))))
+        }));
+    }
+    tensions
+}
+
+/// The `ShorttermTarget` works whose conditions the emulator can evaluate, and the
+/// `(work, probability)` rows of each short-term tension.
+struct ShortTerm {
+    works: HashMap<u32, NpcAiTrigger>,
+    tensions: HashMap<i32, Vec<(u32, f32)>>,
+}
+
+impl ShortTerm {
+    fn read(state: Node<'_, '_>) -> Self {
+        let Some(short_term) = children(state, "ShorttermTarget").next() else {
+            return Self {
+                works: HashMap::new(),
+                tensions: HashMap::new(),
+            };
+        };
+        let works = children(short_term, "StWorkList")
+            .flat_map(|list| children(list, "StWork"))
+            .filter_map(|work| {
+                let attack = u32::try_from(integer(work, "immediateAttackId"))
+                    .ok()
+                    .filter(|id| *id > 0)?;
+                let id = u32::try_from(integer(work, "id")).ok()?;
+                Some((
+                    id,
+                    NpcAiTrigger {
+                        id,
+                        attack,
+                        probability: 0.0,
+                        cooldown_ms: integer(work, "coolTime").max(0) as u32,
+                        conditions: conditions(work.attribute("preProcess").unwrap_or_default())?,
+                    },
+                ))
+            })
+            .collect();
+        let mut tensions: HashMap<i32, Vec<(u32, f32)>> = HashMap::new();
+        for tension in
+            children(short_term, "StTensionList").flat_map(|list| children(list, "StTension"))
+        {
+            let rows = tensions.entry(integer(tension, "id")).or_default();
+            rows.extend(children(tension, "Info").filter_map(|info| {
+                let probability = number(info.attribute("prob")).filter(|p| *p > 0.0)?;
+                Some((u32::try_from(integer(info, "stWorkId")).ok()?, probability))
+            }));
+        }
+        Self { works, tensions }
+    }
 }
 
 fn parse_behavior(
@@ -190,48 +395,6 @@ fn next_work(work: Node<'_, '_>) -> Option<NpcAiNext> {
         attack,
         probability: probability.min(1.0),
     })
-}
-
-/// `ShorttermTarget` works the default pattern's normal mode selects, whose conditions the
-/// emulator can evaluate. Target-selection expressions (aggro rank, skill used) are skipped.
-fn read_triggers(
-    state: Node<'_, '_>,
-    normal_mode: Option<Node<'_, '_>>,
-    tension_id: i32,
-) -> Vec<NpcAiTrigger> {
-    let incline = normal_mode
-        .and_then(|row| children(row, "Incline").next())
-        .and_then(|row| number(row.attribute("shorttermTargetProb")))
-        .unwrap_or(0.0);
-    if incline <= 0.0 {
-        return Vec::new();
-    }
-    let Some(short_term) = children(state, "ShorttermTarget").next() else {
-        return Vec::new();
-    };
-    let works: HashMap<i32, Node> = children(short_term, "StWorkList")
-        .flat_map(|list| children(list, "StWork"))
-        .map(|row| (integer(row, "id"), row))
-        .collect();
-    children(short_term, "StTensionList")
-        .flat_map(|list| children(list, "StTension"))
-        .filter(|row| integer(*row, "id") == tension_id)
-        .flat_map(|row| children(row, "Info"))
-        .filter_map(|info| {
-            let probability = number(info.attribute("prob")).filter(|p| *p > 0.0)?;
-            let work = works.get(&integer(info, "stWorkId"))?;
-            let attack = u32::try_from(integer(*work, "immediateAttackId"))
-                .ok()
-                .filter(|id| *id > 0)?;
-            Some(NpcAiTrigger {
-                id: u32::try_from(integer(*work, "id")).ok()?,
-                attack,
-                probability: (probability * incline).min(1.0),
-                cooldown_ms: integer(*work, "coolTime").max(0) as u32,
-                conditions: conditions(work.attribute("preProcess").unwrap_or_default())?,
-            })
-        })
-        .collect()
 }
 
 /// Parses a `preProcess` expression: terms joined by `AND` and `OR` (`AND` binds tighter),
@@ -951,6 +1114,16 @@ pub(super) fn compatible(ai: &NpcCombatAi, skills: &[NpcAttackSkill]) -> Option<
             true
         })
     });
+    let kept_works: HashSet<u32> = profile.attacks.iter().map(|attack| attack.id).collect();
+    let kept_triggers: HashSet<u32> = profile.triggers.iter().map(|trigger| trigger.id).collect();
+    for phase in &mut profile.phases {
+        phase
+            .works
+            .retain(|weight| kept_works.contains(&weight.work));
+        phase
+            .triggers
+            .retain(|weight| kept_triggers.contains(&weight.trigger));
+    }
     // Keep the existing attack selection if no compatible damage work survived import.
     let has_attack = profile.attacks.iter().any(|attack| {
         matches!(attack.action, NpcAiAction::Skill(id) if skills.iter().any(|s| s.skill_id == id && s.hits()))
@@ -958,6 +1131,7 @@ pub(super) fn compatible(ai: &NpcCombatAi, skills: &[NpcAttackSkill]) -> Option<
     if !has_attack {
         profile.attacks.clear();
         profile.triggers.clear();
+        profile.phases.clear();
     }
     (has_attack || profile.flee.is_some()).then_some(profile)
 }
@@ -1245,6 +1419,59 @@ mod tests {
             serde_json::json!([{"eventGauge": {"name": "내부_온도", "compare": "less",
                 "value": 20.0}}])
         );
+    }
+
+    #[test]
+    fn hp_patterns_and_pattern_lists_become_phases() {
+        let text = r#"<Ai id="1"><CombatState enable="true">
+            <Attack><WorkList>
+                <Work id="1" normalBehaviorId="1101" normalBehaviorType="skill" preProcess="1"/>
+                <Work id="2" normalBehaviorId="1102" normalBehaviorType="skill" preProcess="1"/>
+                <Work id="3" normalBehaviorId="1103" normalBehaviorType="skill" preProcess="1"/>
+            </WorkList><TensionList>
+                <Tension id="1"><Info workId="1" prob="1.0" distanceRate="1.0"/></Tension>
+                <Tension id="2"><Info workId="2" prob="0.5" distanceRate="2.0"/></Tension>
+                <Tension id="3"><Info workId="3" prob="1.0"/></Tension>
+            </TensionList></Attack>
+            <ShorttermTarget><StWorkList>
+                <StWork id="7" immediateAttackId="3" preProcess="GetHpRatio() &lt; 0.5" coolTime="0"/>
+            </StWorkList><StTensionList>
+                <StTension id="1"/><StTension id="2"><Info stWorkId="7" prob="1.0"/></StTension>
+            </StTensionList></ShorttermTarget>
+            <PatternList id="1">
+                <Pattern default="true"><NormalMode><Tension attackTension="1" shorttermTargetTension="1"/>
+                    <Incline shorttermTargetProb="0"/></NormalMode></Pattern>
+                <Pattern minHpRatio="0" maxHpRatio="0.5"><NormalMode>
+                    <Tension attackTension="2" shorttermTargetTension="2"/>
+                    <Incline shorttermTargetProb="0.5"/></NormalMode></Pattern>
+            </PatternList>
+            <PatternList id="2">
+                <Pattern default="true"><NormalMode><Tension attackTension="3" shorttermTargetTension="1"/>
+                    <Incline shorttermTargetProb="0"/></NormalMode></Pattern>
+            </PatternList>
+        </CombatState></Ai>"#;
+        let doc = roxmltree::Document::parse(text).unwrap();
+        let ai = read(doc.root_element(), &HashMap::new()).unwrap();
+        // The default pattern keeps the works' own probabilities; every reachable work stays.
+        let probability = |id| ai.attack(id).map(|attack| attack.probability);
+        assert_eq!(probability(1), Some(1.0));
+        assert_eq!(probability(2), Some(0.0));
+        assert_eq!(probability(3), Some(0.0));
+        assert_eq!(ai.triggers.len(), 1);
+        assert_eq!(
+            ai.triggers[0].probability, 0.0,
+            "the default pattern has no incline"
+        );
+        assert_eq!(ai.phases.len(), 3);
+        let low = ai.phase(None, 0.3).unwrap();
+        assert_eq!(
+            low.work(2).map(|w| (w.probability, w.distance_rate)),
+            Some((0.5, 2.0))
+        );
+        assert_eq!(low.trigger(7), Some(0.5));
+        assert!(ai.phase(None, 0.8).unwrap().default);
+        assert!(ai.phase(Some(2), 0.3).unwrap().work(3).is_some());
+        assert!(ai.phase(Some(9), 0.3).is_none());
     }
 
     #[test]

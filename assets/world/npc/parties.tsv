@@ -645,6 +645,7 @@ boss.huntingZoneId	boss.templateId	members[]	npc.huntingZoneId	npc.templateId
 3032	2000	9	3032	93933
 3032	2000	9	3032	2003
 3033	2000	9	3033	303320
+3033	2000	9	3033	303324
 3033	2000	9	3033	303328
 		6	3033	303302
 		6	3033	303303
@@ -731,6 +732,7 @@ boss.huntingZoneId	boss.templateId	members[]	npc.huntingZoneId	npc.templateId
 		3	32	99989
 		3	32	99979
 3201	2000	9	3201	320120
+3201	2000	9	3201	320124
 3201	2000	9	3201	320128
 		6	3201	320102
 		6	3201	320103
@@ -1667,6 +1669,7 @@ boss.huntingZoneId	boss.templateId	members[]	npc.huntingZoneId	npc.templateId
 		2	51	8011
 51	8011	2	51	8012
 		2	511	81101
+		7	511	81102
 511	81102	7	511	81103
 511	81102	7	511	81104
 511	81109	2	511	81108
@@ -2437,6 +2440,7 @@ boss.huntingZoneId	boss.templateId	members[]	npc.huntingZoneId	npc.templateId
 		5	794	3007
 		10	794	3015
 		10	794	3016
+		4	794	6002
 		4	794	6004
 		4	794	6005
 		4	794	6006
@@ -2517,6 +2521,7 @@ boss.huntingZoneId	boss.templateId	members[]	npc.huntingZoneId	npc.templateId
 		2	810	508
 810	103	3	810	1013
 		2	811	81101
+		7	811	81102
 811	81102	7	811	81103
 811	81102	7	811	81104
 811	81109	2	811	81108

@@ -658,8 +658,8 @@ fn scripted_boss_phase_imports_triggers_links_moves_and_zone_events() {
     let report: Value = serde_json::from_slice(&result.stdout).unwrap();
     assert_eq!(
         report["dungeon_events"],
-        serde_json::json!({"events": 3, "tasks": 6, "territories": 1,
-            "unsupported_tasks": {"changepatternlist": 1}, "unsupported_triggers": {},
+        serde_json::json!({"events": 3, "tasks": 7, "territories": 1,
+            "unsupported_tasks": {}, "unsupported_triggers": {},
             "authored_quest_events": 0})
     );
     let world: Value = serde_json::from_slice(&fs::read(&output).unwrap()).unwrap();
@@ -701,7 +701,9 @@ fn scripted_boss_phase_imports_triggers_links_moves_and_zone_events() {
             {"zoneId": 9088, "trigger": {"group": 9}, "repeat": true, "tasks": [
                 {"action": {"message": {"text": "@dungeon:9088008", "style": 42}}},
                 {"action": {"abnormality": {"id": 7000085,
-                    "npc": {"huntingZoneId": 88, "templateId": 5000}}}, "waitMs": 1000},
+                    "npc": {"huntingZoneId": 88, "templateId": 5000}}}},
+                {"action": {"changePatternList": {"npc": {"huntingZoneId": 88,
+                    "templateId": 5000}, "list": 2}}, "waitMs": 1000},
                 {"action": {"spawn": 8800109}}
             ]},
             {"zoneId": 9088, "trigger": {"npcHp": {"npc": {"huntingZoneId": 88, "templateId": 6000},

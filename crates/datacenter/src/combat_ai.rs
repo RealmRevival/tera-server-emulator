@@ -16,6 +16,51 @@ pub struct NpcCombatAi {
     /// The groups its `dynamicSpawn` works summon, with members resolved from the NPC's party.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub spawns: Vec<NpcAiSpawn>,
+    /// Historical `PatternList/Pattern` rows when the AI has more than the default one: each
+    /// gives the work and trigger weights of its HP range in its pattern list. Without phases,
+    /// the works' and triggers' own probabilities (the default pattern) apply.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub phases: Vec<NpcAiPhase>,
+}
+
+/// One historical pattern: the weights an NPC uses while its pattern list is `list` and its HP
+/// ratio lies in `min_health..max_health` (the default pattern covers whatever the others do
+/// not).
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NpcAiPhase {
+    pub list: u32,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub default: bool,
+    #[serde(default)]
+    pub min_health: f32,
+    #[serde(default = "full_health")]
+    pub max_health: f32,
+    /// `(work, probability, distance rate)` of the pattern's attack tension.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub works: Vec<NpcAiWeight>,
+    /// `(trigger, probability)` of the pattern's short-term tension, incline applied.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub triggers: Vec<NpcAiTriggerWeight>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NpcAiWeight {
+    pub work: u32,
+    pub probability: f32,
+    pub distance_rate: f32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NpcAiTriggerWeight {
+    pub trigger: u32,
+    pub probability: f32,
+}
+
+fn full_health() -> f32 {
+    1.0
 }
 
 /// An NPC's `TerritoryData` party: the group the `NpcTargetBy*` selectors and
@@ -525,5 +570,45 @@ impl NpcCombatAi {
 
     pub fn spawn(&self, id: u32) -> Option<&NpcAiSpawn> {
         self.spawns.iter().find(|spawn| spawn.id == id)
+    }
+
+    /// The pattern for pattern list `list` (the first list when `None`) at HP ratio `health`:
+    /// the first non-default pattern whose range holds it, else the list's default pattern.
+    /// `None` without phases, or when the list is unknown.
+    pub fn phase(&self, list: Option<u32>, health: f32) -> Option<&NpcAiPhase> {
+        self.phase_index(list, health)
+            .and_then(|index| self.phases.get(index))
+    }
+
+    /// The index in `phases` of [`Self::phase`].
+    pub fn phase_index(&self, list: Option<u32>, health: f32) -> Option<usize> {
+        let list = list.or_else(|| self.phases.first().map(|phase| phase.list))?;
+        let in_list = || {
+            self.phases
+                .iter()
+                .enumerate()
+                .filter(move |(_, phase)| phase.list == list)
+        };
+        in_list()
+            .find(|(_, phase)| {
+                !phase.default
+                    && health >= phase.min_health
+                    && (health < phase.max_health || (phase.max_health >= 1.0 && health >= 1.0))
+            })
+            .or_else(|| in_list().find(|(_, phase)| phase.default))
+            .map(|(index, _)| index)
+    }
+}
+
+impl NpcAiPhase {
+    pub fn work(&self, id: u32) -> Option<&NpcAiWeight> {
+        self.works.iter().find(|weight| weight.work == id)
+    }
+
+    pub fn trigger(&self, id: u32) -> Option<f32> {
+        self.triggers
+            .iter()
+            .find(|weight| weight.trigger == id)
+            .map(|weight| weight.probability)
     }
 }

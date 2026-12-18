@@ -50,6 +50,15 @@ const TABLES: &[(&str, &str)] = &[
         "npcCombatAi_profiles_attacks_conditions",
         "npc/combat_ai/attack_conditions.tsv",
     ),
+    ("npcCombatAi_profiles_phases", "npc/combat_ai/phases.tsv"),
+    (
+        "npcCombatAi_profiles_phases_triggers",
+        "npc/combat_ai/phase_triggers.tsv",
+    ),
+    (
+        "npcCombatAi_profiles_phases_works",
+        "npc/combat_ai/phase_works.tsv",
+    ),
     ("npcCombatAi_profiles_spawns", "npc/combat_ai/spawns.tsv"),
     (
         "npcCombatAi_profiles_spawns_members",
