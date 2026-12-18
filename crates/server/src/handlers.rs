@@ -279,6 +279,8 @@ impl Registry {
             C_WHISPER => C_WHISPER => Social,
             C_CHAT => C_CHAT => Chat,
             C_LIST_CHANNEL => C_LIST_CHANNEL => Channels,
+            C_ASK_INTERACTIVE => C_ASK_INTERACTIVE => Channels,
+            C_USER_AIM => C_USER_AIM => Channels,
             C_SELECT_CHANNEL => C_SELECT_CHANNEL => Channels,
             C_CANCEL_SELECT_CHANNEL => C_CANCEL_SELECT_CHANNEL => Channels,
             C_CREATE_PRIVATE_CHANNEL => C_CREATE_PRIVATE_CHANNEL => Channels,

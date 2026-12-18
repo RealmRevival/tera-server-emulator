@@ -179,6 +179,43 @@ packet S_BROADCAST_CLIMBING {
     float Z;
 }
 
+packet C_ASK_INTERACTIVE {
+    string Name;
+    int32 Type = 1;
+    uint32 ServerId;
+}
+
+packet S_ANSWER_INTERACTIVE {
+    string Name;
+    int32 Type;
+    uint32 PlayerId;
+    int32 TemplateId;
+    int32 Level;
+    bool HasParty;
+    bool HasGuild;
+    uint32 ServerId;
+}
+
+packet C_USER_AIM {
+    int16 Yaw;
+    int16 Pitch;
+    int16 ToYaw;
+    int16 ToPitch;
+    int32 Unk;
+    int32 Unk2;
+}
+
+packet S_USER_AIM {
+    uint64 GameId;
+    int32 Unk = 0;
+    int16 Yaw;
+    int16 Pitch;
+    int16 ToYaw;
+    int16 ToPitch;
+    int32 Unk2 = 0;
+    int32 Unk3 = 0;
+}
+
 packet C_LIST_CHANNEL {
     int32 Unk = 0;
     int32 Zone;

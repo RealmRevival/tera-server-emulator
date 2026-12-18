@@ -79,6 +79,46 @@ pub(super) async fn run(
                     );
                     Vec::new()
                 }
+                // A player's name card: class, level and whether a party or guild invite fits.
+                opcode::C_ASK_INTERACTIVE => {
+                    let request = C_ASK_INTERACTIVE::decode(packet)?;
+                    let Some(player) = crate::online::find_player(&ctx.players, &request.Name)
+                    else {
+                        return Ok(Handled);
+                    };
+                    let has_party = !ctx.parties.lock().members(player.id).is_empty();
+                    let template =
+                        10_000 + (player.race * 2 + player.gender + 1) * 100 + player.class + 1;
+                    vec![
+                        S_ANSWER_INTERACTIVE {
+                            Name: player.name.clone(),
+                            Type: request.Type,
+                            PlayerId: player.id as u32,
+                            TemplateId: template,
+                            Level: player.level,
+                            HasParty: has_party,
+                            HasGuild: false,
+                            ServerId: request.ServerId,
+                        }
+                        .encode()?,
+                    ]
+                }
+                // Aiming (gunners, archers): the others see the aim.
+                opcode::C_USER_AIM => {
+                    let request = C_USER_AIM::decode(packet)?;
+                    active.broadcast_space_except(
+                        &S_USER_AIM {
+                            GameId: active.game_id(),
+                            Yaw: request.Yaw,
+                            Pitch: request.Pitch,
+                            ToYaw: request.ToYaw,
+                            ToPitch: request.ToPitch,
+                            ..Default::default()
+                        }
+                        .encode()?,
+                    );
+                    Vec::new()
+                }
                 opcode::C_DESPAWN_BUILD_OBJECT => {
                     let id = C_DESPAWN_BUILD_OBJECT::decode(packet)?.GameId;
                     let mut npcs = ctx.npcs.lock();

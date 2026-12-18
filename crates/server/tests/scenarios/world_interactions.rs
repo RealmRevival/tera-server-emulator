@@ -494,3 +494,32 @@ async fn climbing_starts_relays_positions_and_ends_for_the_space() {
     drop(boris);
     server.await.unwrap();
 }
+
+#[tokio::test]
+async fn name_cards_answer_and_aims_reach_the_space() {
+    let (address, server) = start_test_world(None).await;
+    let mut alice = TestClient::connect(address, "first", 1).await;
+    let mut boris = TestClient::connect(address, "second", 2).await;
+    alice
+        .send(C_ASK_INTERACTIVE {
+            Name: "boris".into(),
+            Type: 1,
+            ServerId: 2800,
+        })
+        .await;
+    let card = alice.receive_next::<S_ANSWER_INTERACTIVE>().await;
+    assert_eq!((card.Name.as_str(), card.PlayerId), ("Boris", 2));
+    assert!(!card.HasParty);
+    alice
+        .send(C_USER_AIM {
+            Yaw: 100,
+            Pitch: 5,
+            ..Default::default()
+        })
+        .await;
+    let aim = boris.receive_next::<S_USER_AIM>().await;
+    assert_eq!((aim.Yaw, aim.Pitch), (100, 5));
+    drop(alice);
+    drop(boris);
+    server.await.unwrap();
+}
