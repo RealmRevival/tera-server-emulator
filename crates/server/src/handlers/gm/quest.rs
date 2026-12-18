@@ -223,3 +223,22 @@ pub(super) async fn get_quest(
     };
     Ok(Outcome::done(message, Vec::new()))
 }
+
+pub(super) async fn run(
+    ctx: &ServerContext,
+    visit: &mut Visit,
+    name: &str,
+    args: &Args,
+) -> io::Result<Outcome> {
+    match name {
+        "start_quest" | "jump_task" => start_quest(ctx, visit, args).await,
+        "next_task" => next_task(ctx, visit, args).await,
+        "clear_quest" if args.int(0).is_none() => clear_journal(ctx, visit).await,
+        "clear_quest" => clear_quest(ctx, visit, args).await,
+        "complete_all_quest" => complete_all_quest(ctx, visit).await,
+        "refresh_quest" => refresh_quest(ctx, visit).await,
+        "get_quest" => get_quest(ctx, visit, args).await,
+        "fail_quest" => fail_quest(ctx, visit, args).await,
+        _ => Ok(Outcome::unhandled()),
+    }
+}

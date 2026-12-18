@@ -1,0 +1,291 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+//! Inventory, money, bank, parcels and ground drops.
+
+use super::*;
+
+pub(super) async fn run(
+    ctx: &ServerContext,
+    visit: &mut Visit,
+    name: &str,
+    args: &Args,
+) -> io::Result<Outcome> {
+    let owner = visit.character().Id;
+    match name {
+        "item_add" | "insert_item" | "makeitem" => {
+            let item = int(args, 0) as u32;
+            let amount = args.int(1).unwrap_or(1) as u32;
+            let granted = with_database(ctx.db.clone(), move |db| {
+                db.grant_loot(owner, item, amount, GOLD_ITEM_ID)
+                    .map_err(io::Error::other)
+            })
+            .await?;
+            if granted.is_none() {
+                return Ok(Outcome::fail("The inventory has no room for that item."));
+            }
+            let frames = inventory::initial(ctx.db.clone(), ctx.catalog.clone(), visit).await?;
+            Ok(Outcome::done(
+                format!("Granted item #{item} x{amount}."),
+                frames,
+            ))
+        }
+        "item_list" | "showinven" => {
+            let target = match Some(args.text(0)).filter(|name| !name.is_empty()) {
+                Some(name) => match crate::online::find_player(&ctx.players, name) {
+                    Some(player) => player.id,
+                    None => return Ok(Outcome::fail(format!("{name} is not online."))),
+                },
+                None => owner,
+            };
+            let items = with_database(ctx.db.clone(), move |db| {
+                db.items(target, tera_database::Container::Inventory)
+                    .map_err(io::Error::other)
+            })
+            .await?;
+            let listed: Vec<String> = items
+                .iter()
+                .take(40)
+                .map(|item| format!("{}:#{}x{}", item.position.slot, item.template, item.amount))
+                .collect();
+            Ok(Outcome::done(
+                if listed.is_empty() {
+                    "The inventory is empty.".to_owned()
+                } else {
+                    format!("{} stack(s): {}", items.len(), listed.join(", "))
+                },
+                Vec::new(),
+            ))
+        }
+        "item_del" => {
+            let item = int(args, 0) as u32;
+            let mut left = args.int(1).unwrap_or(1).max(1) as u32;
+            let removed = with_database(ctx.db.clone(), move |db| {
+                let stacks = db
+                    .items(owner, tera_database::Container::Inventory)
+                    .map_err(io::Error::other)?;
+                let mut removed = 0;
+                for stack in stacks.iter().filter(|stack| stack.template == item) {
+                    if left == 0 {
+                        break;
+                    }
+                    let take = left.min(stack.amount);
+                    if db
+                        .remove_inventory_amount(owner, stack.position.slot, take)
+                        .map_err(io::Error::other)?
+                    {
+                        removed += take;
+                        left -= take;
+                    }
+                }
+                Ok::<_, io::Error>(removed)
+            })
+            .await?;
+            if removed == 0 {
+                return Ok(Outcome::fail(format!("No item #{item} in the inventory.")));
+            }
+            let frames = inventory::initial(ctx.db.clone(), ctx.catalog.clone(), visit).await?;
+            Ok(Outcome::done(
+                format!("Deleted item #{item} x{removed}."),
+                frames,
+            ))
+        }
+        "increaseinvensize" => {
+            let unlocked = with_database(ctx.db.clone(), move |db| {
+                db.unlock_pocket(owner, 0).map_err(io::Error::other)
+            })
+            .await?;
+            if !unlocked {
+                return Ok(Outcome::fail("The inventory is already expanded."));
+            }
+            let frames = inventory::initial(ctx.db.clone(), ctx.catalog.clone(), visit).await?;
+            Ok(Outcome::done("Inventory expanded.", frames))
+        }
+        "makemoney" | "setmoney" | "set_money" => {
+            let amount = int(args, 0);
+            let current = progression(ctx, owner).await?;
+            let money = if name == "makemoney" {
+                current.money.saturating_add(amount)
+            } else {
+                amount
+            };
+            save_progression(ctx, owner, CharacterProgression { money, ..current }).await?;
+            let frames = inventory::initial(ctx.db.clone(), ctx.catalog.clone(), visit).await?;
+            Ok(Outcome::done(
+                format!("Money is now {money} copper."),
+                frames,
+            ))
+        }
+        "parcel_send" => {
+            let target_name = args.text(0);
+            let Some(target) = crate::online::find_player(&ctx.players, target_name) else {
+                return Ok(Outcome::fail(format!("{target_name} is not online.")));
+            };
+            let item = args.int(1).unwrap_or(0) as u32;
+            let amount = args.int(2).unwrap_or(1) as u32;
+            let money = args.int(3).unwrap_or(0);
+            let sender = visit.character().Name.clone();
+            let id = with_database(ctx.db.clone(), move |db| {
+                db.create_parcel(target.id, &sender, "GM Delivery", "", money, item, amount)
+                    .map_err(io::Error::other)
+            })
+            .await?;
+            Ok(Outcome::done(
+                format!("Sent parcel #{id} to {target_name}."),
+                Vec::new(),
+            ))
+        }
+        "parcel_recv" | "recv_all_parcel" => {
+            let only = (name == "parcel_recv").then(|| int(args, 0) as u32);
+            let claimed = with_database(ctx.db.clone(), move |db| {
+                let parcels = db.list_parcels(owner).map_err(io::Error::other)?;
+                let mut claimed = 0;
+                for parcel in parcels
+                    .iter()
+                    .filter(|parcel| !parcel.claimed && only.is_none_or(|id| id == parcel.id))
+                {
+                    if db
+                        .claim_parcel(owner, parcel.id)
+                        .map_err(io::Error::other)?
+                    {
+                        claimed += 1;
+                    }
+                }
+                Ok::<_, io::Error>(claimed)
+            })
+            .await?;
+            if claimed == 0 {
+                return Ok(Outcome::fail("No parcel to receive."));
+            }
+            let frames = inventory::initial(ctx.db.clone(), ctx.catalog.clone(), visit).await?;
+            Ok(Outcome::done(
+                format!("Received {claimed} parcel(s)."),
+                frames,
+            ))
+        }
+        "show_items" | "ware_list" => {
+            let container = if name == "ware_list" {
+                tera_database::Container::Vault
+            } else {
+                tera_database::Container::Inventory
+            };
+            let (items, money) = with_database(ctx.db.clone(), move |db| {
+                let items = db.items(owner, container).map_err(io::Error::other)?;
+                let money = if container == tera_database::Container::Vault {
+                    db.vault_money(owner).map_err(io::Error::other)?
+                } else {
+                    0
+                };
+                Ok::<_, io::Error>((items, money))
+            })
+            .await?;
+            let listed: Vec<String> = items
+                .iter()
+                .take(40)
+                .map(|item| {
+                    format!(
+                        "{}:#{}x{} (db {})",
+                        item.position.slot, item.template, item.amount, item.db_id
+                    )
+                })
+                .collect();
+            let money = if name == "ware_list" {
+                format!(" Money {money}.")
+            } else {
+                String::new()
+            };
+            Ok(Outcome::done(
+                format!("{} stack(s): {}.{money}", items.len(), listed.join(", ")),
+                Vec::new(),
+            ))
+        }
+        "clearware" => {
+            let removed = with_database(ctx.db.clone(), move |db| {
+                db.clear_vault(owner).map_err(io::Error::other)
+            })
+            .await?;
+            Ok(Outcome::done(
+                format!("Emptied the bank ({removed} stack(s))."),
+                Vec::new(),
+            ))
+        }
+        "lootitem" => {
+            let range = int(args, 0).clamp(1, 10_000) as f32;
+            let (_, xyz) = visit.location();
+            let drops = ctx
+                .npcs
+                .lock()
+                .gm_take_drops(visit.world_space(), xyz, range);
+            let count = drops.len();
+            let mut frames = Vec::new();
+            for drop in drops {
+                frames.extend(
+                    crate::combat::take_drop(
+                        ctx.db.clone(),
+                        ctx.catalog.clone(),
+                        ctx.npcs.clone(),
+                        visit,
+                        drop,
+                    )
+                    .await?,
+                );
+            }
+            Ok(Outcome::done(format!("Looted {count} drop(s)."), frames))
+        }
+        "makeitem_range" | "makeitems" => {
+            let wanted: Vec<(u32, u32)> = if name == "makeitem_range" {
+                let first = int(args, 0) as u32;
+                let last = (args.int(1).unwrap_or(i64::from(first)) as u32)
+                    .clamp(first, first.saturating_add(199));
+                let amount = args.int(2).unwrap_or(1).max(1) as u32;
+                (first..=last).map(|item| (item, amount)).collect()
+            } else {
+                let numbers: Vec<u32> = args
+                    .text(0)
+                    .split_whitespace()
+                    .filter_map(|part| part.parse().ok())
+                    .collect();
+                numbers
+                    .chunks(2)
+                    .map(|pair| (pair[0], pair.get(1).copied().unwrap_or(1).max(1)))
+                    .take(200)
+                    .collect()
+            };
+            let granted = with_database(ctx.db.clone(), move |db| {
+                let mut granted = 0;
+                for (item, amount) in wanted {
+                    if db
+                        .grant_loot(owner, item, amount, GOLD_ITEM_ID)
+                        .map_err(io::Error::other)?
+                        .is_some()
+                    {
+                        granted += 1;
+                    }
+                }
+                Ok::<_, io::Error>(granted)
+            })
+            .await?;
+            let frames = inventory::initial(ctx.db.clone(), ctx.catalog.clone(), visit).await?;
+            Ok(Outcome::done(
+                format!("Created {granted} item stack(s)."),
+                frames,
+            ))
+        }
+        "dropitem" => {
+            let item = int(args, 0) as u32;
+            let amount = args.int(1).unwrap_or(1).clamp(1, i64::from(i32::MAX)) as i32;
+            let (_, xyz) = visit.location();
+            let name = visit.character().Name.clone();
+            let frame = ctx.npcs.lock().gm_drop(
+                visit.world_space(),
+                [xyz[0] + 30.0, xyz[1], xyz[2]],
+                (owner, &name),
+                (item, amount),
+            )?;
+            visit.broadcast_space_except(&frame);
+            Ok(Outcome::done(
+                format!("Dropped item #{item} x{amount}."),
+                vec![frame],
+            ))
+        }
+        _ => Ok(Outcome::unhandled()),
+    }
+}

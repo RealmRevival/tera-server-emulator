@@ -1,0 +1,422 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+//! Character state: level, experience, vitals, guards, skills, cooldowns, abnormalities, speed, stamina, passivities and glyphs.
+
+use super::*;
+
+pub(super) async fn run(
+    ctx: &ServerContext,
+    visit: &mut Visit,
+    name: &str,
+    args: &Args,
+) -> io::Result<Outcome> {
+    let owner = visit.character().Id;
+    match name {
+        "level" | "set_pc_level" | "perfect_level" => {
+            set_level(ctx, visit, int(args, 0) as i32).await
+        }
+        "set_exp" => {
+            let level = visit.character().Level;
+            let cap = tera_assets::exp_to_next(level).map_or(0, |next| next - 1);
+            let exp = int(args, 0).min(cap);
+            let progression = progression(ctx, owner).await?;
+            save_progression(ctx, owner, CharacterProgression { exp, ..progression }).await?;
+            let frames = visit.apply_progression(CharacterProgression { exp, ..progression }, 0)?;
+            Ok(Outcome::done(format!("Experience set to {exp}."), frames))
+        }
+        "add_exp" => {
+            let amount = int(args, 0);
+            let class = visit.character().Class;
+            let current = progression(ctx, owner).await?;
+            let updated = crate::progression::calculate_progression(current, amount, 0, class);
+            save_progression(ctx, owner, updated).await?;
+            let previous = visit.character().Level;
+            crate::progression::record(visit.character().Id, "gm", 0, 0, amount, updated);
+            let mut frames = visit.apply_progression(updated, amount)?;
+            if updated.level != previous {
+                frames.extend(journal::initial(ctx.db.clone(), ctx.catalog.clone(), visit).await?);
+            }
+            Ok(Outcome::done(
+                format!("Granted {amount} experience (level {}).", updated.level),
+                frames,
+            ))
+        }
+        "add_hp" | "add_mp" | "mpfull" => {
+            let mut vitals = visit.vitals();
+            if vitals.hp <= 0 {
+                return Ok(Outcome::fail("The character is dead; use /@resurrection."));
+            }
+            match name {
+                "add_hp" => vitals.hp = (vitals.hp + int(args, 0)).clamp(1, vitals.max_hp),
+                "add_mp" => {
+                    vitals.mp = (i64::from(vitals.mp) + int(args, 0))
+                        .clamp(0, i64::from(vitals.max_mp)) as i32
+                }
+                _ => vitals.mp = vitals.max_mp,
+            }
+            let (hp, mp) = (vitals.hp, vitals.mp);
+            save_vitals(ctx, owner, hp, mp).await?;
+            let frames = visit.apply_vitals(vitals)?;
+            Ok(Outcome::done(format!("HP {hp}, MP {mp}."), frames))
+        }
+        "invincible" | "itisagooddaytodie" | "nodie" => {
+            let guard = if name == "nodie" {
+                DamageGuard::Immortal
+            } else {
+                DamageGuard::Invincible
+            };
+            let enabled = match switch(args, visit.damage_guard() == guard) {
+                Ok(enabled) => enabled,
+                Err(message) => return Ok(Outcome::fail(message)),
+            };
+            let next = if enabled { guard } else { DamageGuard::None };
+            visit.set_damage_guard(next);
+            let state = match next {
+                DamageGuard::None => "off",
+                DamageGuard::Immortal => "on: HP stays above 0",
+                DamageGuard::Invincible => "on: no damage",
+            };
+            Ok(Outcome::done(format!("Damage guard {state}."), Vec::new()))
+        }
+        "killme" | "killme2" => {
+            let mut vitals = visit.vitals();
+            if vitals.hp <= 0 {
+                return Ok(Outcome::fail("The character is already dead."));
+            }
+            vitals.hp = 0;
+            save_vitals(ctx, owner, 0, vitals.mp).await?;
+            let mut frames = visit.apply_vitals(vitals)?;
+            frames.push(life(visit, false)?);
+            frames.push(S_SHOW_REVIVE_UI::default().encode()?);
+            Ok(Outcome::done("Killed.", frames))
+        }
+        "resurrection" => {
+            let vitals = visit.vitals();
+            let dead = vitals.hp <= 0;
+            let full = Vitals {
+                hp: vitals.max_hp,
+                mp: vitals.max_mp,
+                max_hp: vitals.max_hp,
+                max_mp: vitals.max_mp,
+            };
+            save_vitals(ctx, owner, full.hp, full.mp).await?;
+            visit.combat.clear_skill_connection();
+            let mut frames = visit.apply_vitals(full)?;
+            if dead {
+                frames.push(life(visit, true)?);
+            }
+            frames.push(visit.build_stat_update().encode()?);
+            Ok(Outcome::done("Resurrected with full HP and MP.", frames))
+        }
+        "show_user_status" => {
+            let character = visit.character();
+            let vitals = visit.vitals();
+            let progression = progression(ctx, owner).await?;
+            let (zone, [x, y, z]) = visit.location();
+            Ok(Outcome::done(
+                format!(
+                    "{} level {}, HP {}/{}, MP {}/{}, EXP {}, {} copper, zone {zone} ({x:.0}, {y:.0}, {z:.0}), damage guard {:?}.",
+                    character.Name,
+                    character.Level,
+                    vitals.hp,
+                    vitals.max_hp,
+                    vitals.mp,
+                    vitals.max_mp,
+                    progression.exp,
+                    progression.money,
+                    visit.damage_guard()
+                ),
+                Vec::new(),
+            ))
+        }
+        "learn_skill" | "forget_skill" | "clear_all_skill" => {
+            let skill = int(args, 0) as u64;
+            let changed = with_database(ctx.db.clone(), {
+                let name = name.to_owned();
+                move |db| {
+                    match name.as_str() {
+                        "learn_skill" => db.learn_skill(owner, skill).map(usize::from),
+                        "forget_skill" => db.gm_forget_skill(owner, skill).map(usize::from),
+                        _ => db.gm_forget_all_skills(owner),
+                    }
+                    .map_err(io::Error::other)
+                }
+            })
+            .await?;
+            let frames = journal::skills(ctx.db.clone(), ctx.catalog.clone(), visit).await?;
+            let message = match name {
+                "learn_skill" if changed > 0 => format!("Learned skill {skill}."),
+                "learn_skill" => format!("Skill {skill} was already learned."),
+                "forget_skill" if changed > 0 => format!("Forgot skill {skill}."),
+                "forget_skill" => format!("Skill {skill} was not learned."),
+                _ => format!("Forgot {changed} learned skills."),
+            };
+            Ok(Outcome::done(message, frames))
+        }
+        "clearcool" => {
+            let frames = visit
+                .combat
+                .reset_cooldowns()
+                .into_iter()
+                .map(|skill| {
+                    S_DECREASE_COOLTIME_SKILL {
+                        SkillId: skill,
+                        Cooldown: 0,
+                        ..Default::default()
+                    }
+                    .encode()
+                })
+                .collect::<io::Result<Vec<_>>>()?;
+            Ok(Outcome::done(
+                format!("Reset {} skill cooldowns.", frames.len()),
+                frames,
+            ))
+        }
+        "nocool" => {
+            visit.combat.no_cooldown = match switch(args, visit.combat.no_cooldown) {
+                Ok(enabled) => enabled,
+                Err(message) => return Ok(Outcome::fail(message)),
+            };
+            let state = if visit.combat.no_cooldown {
+                "off"
+            } else {
+                "on"
+            };
+            Ok(Outcome::done(
+                format!("Skill cooldowns {state}."),
+                Vec::new(),
+            ))
+        }
+        "abnormality" | "abnormality_time" => {
+            let id = int(args, 0) as u32;
+            let duration = args.int(1).unwrap_or(10_000) as u64;
+            if visit.vitals().hp <= 0 {
+                return Ok(Outcome::fail("The character is dead."));
+            }
+            let frames = visit.apply_abnormality(id, duration)?;
+            Ok(Outcome::done(
+                format!("Applied abnormality {id} for {duration} ms."),
+                frames,
+            ))
+        }
+        "abnormality_off" => {
+            let id = int(args, 0) as u32;
+            let frames = visit.end_abnormalities(|active| active == id)?;
+            if frames.is_empty() {
+                return Ok(Outcome::fail(format!("Abnormality {id} is not active.")));
+            }
+            Ok(Outcome::done(format!("Removed abnormality {id}."), frames))
+        }
+        "clearallabnormality" | "clearbuff" => {
+            let count = visit.active_abnormalities().len();
+            let frames = visit.end_abnormalities(|_| true)?;
+            Ok(Outcome::done(
+                format!("Removed {count} abnormalities."),
+                frames,
+            ))
+        }
+        "abnormality_show" => {
+            let list = visit.active_abnormalities();
+            let message = if list.is_empty() {
+                "No active abnormalities.".to_owned()
+            } else {
+                list.iter()
+                    .map(|(id, ms)| format!("{id} ({} s)", ms / 1000))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            };
+            Ok(Outcome::done(message, Vec::new()))
+        }
+        "crest" | "clear_all_crest" | "crest_all" => {
+            let class = visit.character().Class;
+            let crests: Vec<i32> = match name {
+                "crest" => vec![int(args, 0) as i32],
+                "crest_all" => ctx.catalog.class_crests(class),
+                _ => Vec::new(),
+            };
+            let replace = name != "crest";
+            let count = crests.len();
+            with_database(ctx.db.clone(), move |db| {
+                if replace {
+                    db.replace_crests(owner, &crests).map_err(io::Error::other)
+                } else {
+                    db.set_crest(owner, crests[0], true)
+                        .map_err(io::Error::other)
+                }
+            })
+            .await?;
+            visit.refresh_stat_inputs().await?;
+            let frames = vec![services::crest_info(ctx.db.clone(), owner).await?];
+            Ok(Outcome::done(
+                match name {
+                    "crest" => format!("Applied glyph {}.", int(args, 0)),
+                    "crest_all" => format!("Applied {count} glyphs."),
+                    _ => "Removed every glyph.".to_owned(),
+                },
+                frames,
+            ))
+        }
+        "social" => {
+            let animation = int(args, 0) as u32;
+            let frame = S_SOCIAL {
+                Target: visit.game_id(),
+                Animation: animation,
+                ..Default::default()
+            }
+            .encode()?;
+            visit.broadcast_space_except(&frame);
+            Ok(Outcome::done(
+                format!("Playing social {animation}."),
+                vec![frame],
+            ))
+        }
+        "recalc_stat" => {
+            visit.refresh_stat_inputs().await?;
+            let frames = inventory::initial(ctx.db.clone(), ctx.catalog.clone(), visit).await?;
+            Ok(Outcome::done("Stats recalculated.", frames))
+        }
+        "invisible" => {
+            let on = args.text(0) != "off";
+            crate::npcs::set_invisible(owner, on);
+            Ok(Outcome::done(
+                if on {
+                    "Monsters no longer notice you."
+                } else {
+                    "Monsters notice you again."
+                },
+                Vec::new(),
+            ))
+        }
+        "speed" | "iamtheflashman" | "atk_speed" => {
+            let multiplier = args
+                .text(0)
+                .parse::<f32>()
+                .ok()
+                .filter(|value| value.is_finite() && *value > 0.0)
+                .map(|value| value.clamp(0.1, 10.0));
+            let reset = multiplier.is_none_or(|value| value == 1.0);
+            let value = if reset { None } else { multiplier };
+            if name == "atk_speed" {
+                visit.combat.gm_attack_speed = value;
+            } else {
+                visit.combat.gm_run_speed = value;
+            }
+            let frame = visit.build_stat_update().encode()?;
+            let what = if name == "atk_speed" {
+                "Attack"
+            } else {
+                "Movement"
+            };
+            Ok(Outcome::done(
+                match value {
+                    Some(value) => format!("{what} speed x{value}."),
+                    None => format!("{what} speed back to normal."),
+                },
+                vec![frame],
+            ))
+        }
+        "add_st" => {
+            let frame = visit.change_stamina(int(args, 0) as i32)?;
+            let (current, max) = visit.stamina();
+            Ok(Outcome::done(
+                format!("Stamina {current}/{max}."),
+                frame.into_iter().collect(),
+            ))
+        }
+        "stfull" | "nonrecovery_st" => {
+            let current = if name == "stfull" {
+                visit.combat.stamina_full
+            } else {
+                visit.combat.no_stamina_recovery
+            };
+            let enabled = match switch(args, current) {
+                Ok(enabled) => enabled,
+                Err(message) => return Ok(Outcome::fail(message)),
+            };
+            let mut frames = Vec::new();
+            if name == "stfull" {
+                visit.combat.stamina_full = enabled;
+                if enabled {
+                    let (_, max) = visit.stamina();
+                    frames.extend(visit.change_stamina(max)?);
+                }
+            } else {
+                visit.combat.no_stamina_recovery = enabled;
+            }
+            let state = if enabled { "on" } else { "off" };
+            Ok(Outcome::done(format!("/@{name} {state}."), frames))
+        }
+        "nonrecovery_hp" | "nonrecovery_mp" => {
+            let on = args.text(0) != "off";
+            crate::npcs::set_no_recovery(owner, name == "nonrecovery_mp", on);
+            let what = if name == "nonrecovery_mp" { "MP" } else { "HP" };
+            Ok(Outcome::done(
+                format!("Natural {what} recovery {}.", if on { "off" } else { "on" }),
+                Vec::new(),
+            ))
+        }
+        "accept_revival" => {
+            if visit.vitals().hp > 0 {
+                return Ok(Outcome::fail("You are alive."));
+            }
+            let frames = crate::combat::dispatch(
+                ctx.db.clone(),
+                ctx.catalog.clone(),
+                ctx.npcs.clone(),
+                visit,
+                tera_protocol::opcode::C_REVIVE_NOW,
+                &C_REVIVE_NOW::default().encode()?,
+            )
+            .await?;
+            Ok(Outcome::done("Revived.", frames))
+        }
+        "cancelaction" => {
+            let Some(skill) = visit.combat.active_skill_id() else {
+                return Ok(Outcome::fail("No action is running."));
+            };
+            let frames = crate::combat::dispatch(
+                ctx.db.clone(),
+                ctx.catalog.clone(),
+                ctx.npcs.clone(),
+                visit,
+                tera_protocol::opcode::C_CANCEL_SKILL,
+                &C_CANCEL_SKILL {
+                    SkillId: skill,
+                    Type: 2,
+                    ..Default::default()
+                }
+                .encode()?,
+            )
+            .await?;
+            Ok(Outcome::done("Action cancelled.", frames))
+        }
+        "passive_on" | "passive_off" => {
+            let id = args.int(0).map(|id| id as i32);
+            if name == "passive_on" {
+                let Some(id) = id else {
+                    return Ok(Outcome::fail("Name a passivity."));
+                };
+                visit.combat.gm_passivities.push(id);
+            } else {
+                match id {
+                    Some(id) => visit.combat.gm_passivities.retain(|&known| known != id),
+                    None => visit.combat.gm_passivities.clear(),
+                }
+            }
+            visit.refresh_stat_inputs().await?;
+            let frame = visit.build_stat_update().encode()?;
+            Ok(Outcome::done(
+                format!("GM passivities: {:?}.", visit.combat.gm_passivities),
+                vec![frame],
+            ))
+        }
+        "passive_show" => {
+            let ids = visit.active_passivity_ids();
+            let listed: Vec<String> = ids.iter().take(80).map(i32::to_string).collect();
+            Ok(Outcome::done(
+                format!("{} passivities: {}.", ids.len(), listed.join(", ")),
+                Vec::new(),
+            ))
+        }
+        _ => Ok(Outcome::unhandled()),
+    }
+}
