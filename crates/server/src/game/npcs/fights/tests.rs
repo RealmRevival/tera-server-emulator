@@ -121,6 +121,9 @@ fn watcher(registry: &NpcRegistry) -> (Players, mpsc::Receiver<Vec<u8>>) {
             reaction: None,
             skill_hit_invincibility: None,
             block: Default::default(),
+            pve_damaged_at: None,
+            pve_cleared_at: None,
+            recent_skills: Default::default(),
         },
     );
     (players, inbox)
@@ -419,6 +422,9 @@ fn a_conversation_holds_the_npc_and_its_end_cancels_the_talking_pose() {
             reaction: None,
             skill_hit_invincibility: None,
             block: Default::default(),
+            pve_damaged_at: None,
+            pve_cleared_at: None,
+            recent_skills: Default::default(),
         },
     );
     let mut online = players.lock();

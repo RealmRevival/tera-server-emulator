@@ -68,7 +68,7 @@ async fn merchant_contact_binds_the_dialog_and_basket_to_the_selected_actor() {
     assert_eq!(client.receive::<S_DIALOG_CLOSE>().await.Id, fresh.Id);
     client
         .send(C_STORE_BUY_ADD_BASKET {
-            GameId: online::game_id(1),
+            GameId: player_game_id(1),
             ContractId: contract.Id,
             ItemId: 500,
             Amount: 2,
@@ -87,7 +87,7 @@ async fn merchant_contact_binds_the_dialog_and_basket_to_the_selected_actor() {
     assert_ne!(replacement.GameId, actor.GameId);
     client
         .send(C_STORE_COMMIT {
-            GameId: online::game_id(1),
+            GameId: player_game_id(1),
             ContractId: contract.Id,
         })
         .await;
@@ -127,7 +127,7 @@ async fn merchant_contact_binds_the_dialog_and_basket_to_the_selected_actor() {
     client.expect(opcode::S_DIALOG_CLOSE).await;
     client
         .send(C_STORE_BUY_ADD_BASKET {
-            GameId: online::game_id(1),
+            GameId: player_game_id(1),
             ContractId: current.Id,
             ItemId: 500,
             Amount: 1,
@@ -136,7 +136,7 @@ async fn merchant_contact_binds_the_dialog_and_basket_to_the_selected_actor() {
     assert_eq!(client.receive::<S_STORE_BASKET>().await.Cost, 250);
     client
         .send(C_STORE_COMMIT {
-            GameId: online::game_id(1),
+            GameId: player_game_id(1),
             ContractId: current.Id,
         })
         .await;
@@ -188,7 +188,7 @@ async fn configured_gathering_checks_attempt_ownership_and_restores_cooldown_on_
     };
     alice.send(start.clone()).await;
     let started = alice.receive::<S_COLLECTION_PICKSTART>().await;
-    assert_eq!((started.User, started.Duration), (online::game_id(1), 350));
+    assert_eq!((started.User, started.Duration), (player_game_id(1), 350));
     alice
         .send(C_COLLECTION_PICKEND {
             Type: 0,
@@ -274,7 +274,7 @@ async fn learned_companion_follows_and_leaves_with_its_owner() {
     let companion = alice.receive::<S_SPAWN_NPC>().await;
     assert_eq!(
         (companion.Owner, companion.TemplateId),
-        (online::game_id(1), 92)
+        (player_game_id(1), 92)
     );
     assert!(alice.receive::<S_CHAT>().await.Message.contains("Summoned"));
     let mut boris = TestClient::connect(address, "second", 2).await;

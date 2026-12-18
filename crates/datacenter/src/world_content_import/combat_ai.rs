@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use roxmltree::Node;
 
 use super::{children, integer, number};
 use crate::{
-    NpcAiAction, NpcAiAttack, NpcAiCondition, NpcAiMove, NpcAiNext, NpcAiTrigger, NpcAttackSkill,
-    NpcCombatAi, NpcFlee,
+    CategoryUse, Compare, NpcAiAction, NpcAiAttack, NpcAiCondition, NpcAiMove, NpcAiNext,
+    NpcAiSpawn, NpcAiSpawnMember, NpcAiTrigger, NpcAttackSkill, NpcCombatAi, NpcFlee,
 };
 
 /// `activeMove` behavior that runs the flee rule (`MonsterFlee`).
@@ -161,6 +161,7 @@ pub(super) fn read(ai: Node<'_, '_>, moves: &HashMap<i32, NpcAiMove>) -> Option<
         attacks,
         flee,
         triggers,
+        ..NpcCombatAi::default()
     };
     (!profile.attacks.is_empty() || profile.flee.is_some()).then_some(profile)
 }
@@ -177,6 +178,7 @@ fn parse_behavior(
         (Some("activeMove"), _) => moves.get(&behavior).copied().map(NpcAiAction::Move),
         (Some("dungeonEventGroup"), 1..) => Some(NpcAiAction::Event(behavior as u32)),
         (Some("social"), 1..) => Some(NpcAiAction::Social(behavior as u32)),
+        (Some("dynamicSpawn"), 1..) => Some(NpcAiAction::Spawn(behavior as u32)),
         _ => None,
     }
 }
@@ -232,105 +234,537 @@ fn read_triggers(
         .collect()
 }
 
+/// Parses a `preProcess` expression: terms joined by `AND` and `OR` (`AND` binds tighter),
+/// with parentheses. `None` when any term is unsupported, so the work is left out.
 fn conditions(raw: &str) -> Option<Vec<NpcAiCondition>> {
+    let text: String = raw.chars().filter(|ch| !ch.is_whitespace()).collect();
+    any_of(&text)
+}
+
+/// `a OR b OR ...`: one alternative is inlined, several become [`NpcAiCondition::Any`].
+fn any_of(text: &str) -> Option<Vec<NpcAiCondition>> {
+    let alternatives = split_top(text, "OR")?;
+    if alternatives.len() == 1 {
+        return all_of(alternatives[0]);
+    }
+    let parsed: Option<Vec<_>> = alternatives.into_iter().map(all_of).collect();
+    Some(vec![NpcAiCondition::Any(parsed?)])
+}
+
+/// `a AND b AND ...`; a parenthesized term is a nested expression.
+fn all_of(text: &str) -> Option<Vec<NpcAiCondition>> {
     let mut parsed = Vec::new();
-    for expression in raw.split(" AND ") {
-        let mut expression: String = expression
-            .chars()
-            .filter(|ch| !ch.is_whitespace())
-            .collect();
-        // A parenthesized group of `AND` terms splits into terms with unbalanced parentheses.
-        let depth = |text: &str| {
-            text.chars().fold(0i32, |depth, ch| match ch {
-                '(' => depth + 1,
-                ')' => depth - 1,
-                _ => depth,
-            })
-        };
-        while depth(&expression) > 0 && expression.starts_with('(') {
-            expression.remove(0);
+    for term in split_top(text, "AND")? {
+        let term = unwrap_parens(term);
+        if split_top(term, "OR")?.len() > 1 || split_top(term, "AND")?.len() > 1 {
+            parsed.extend(any_of(term)?);
+        } else if let Some(condition) = term_condition(term)? {
+            parsed.push(condition);
         }
-        while depth(&expression) < 0 && expression.ends_with(')') {
-            expression.pop();
-        }
-        // `PcTargetByAggro()` only selects the current target, which the NPC fights anyway.
-        if matches!(expression.as_str(), "" | "1" | "PcTargetByAggro()") {
-            continue;
-        }
-        let condition = if let Some(ms) = expression.strip_prefix("GetCombatTime()<") {
-            NpcAiCondition::CombatTimeBelow(ms.parse().ok()?)
-        } else if let Some(ms) = expression.strip_prefix("GetCombatTime()>") {
-            NpcAiCondition::CombatTimeAbove(ms.parse().ok()?)
-        } else if let Some(ratio) = expression.strip_prefix("GetHpRatio()<") {
-            NpcAiCondition::HealthBelow(number(Some(ratio))?)
-        } else if let Some(ratio) = expression.strip_prefix("GetHpRatio()>") {
-            NpcAiCondition::HealthAbove(number(Some(ratio))?)
-        } else if let Some(deg) = expression.strip_prefix("GetTargetDir()>") {
-            NpcAiCondition::TargetDirAbove(deg.parse().ok()?)
-        } else if let Some(deg) = expression.strip_prefix("GetTargetDir()<") {
-            NpcAiCondition::TargetDirBelow(deg.parse().ok()?)
-        } else if let Some(args) = expression
-            .strip_prefix("IsInSkillAttackRange(")
-            .and_then(|s| s.strip_suffix(')'))
-        {
-            let mut parts = args.split(',');
-            let skill_id = parts.next()?.parse::<u32>().ok()?;
-            let _ = parts.next()?;
-            let rate = parts.next().and_then(|r| number(Some(r))).unwrap_or(1.0);
-            NpcAiCondition::InSkillRange(skill_id, rate)
-        } else if let Some((call, expected)) = expression
-            .strip_prefix("IsPrevAttack(")
-            .and_then(|rest| rest.split_once(")=="))
-        {
-            let (mode, work) = call.split_once(',')?;
-            NpcAiCondition::PrevAttack {
-                last_only: mode.parse::<i32>().ok()? != 0,
-                work: work.parse().ok()?,
-                expected: expected.parse::<i32>().ok()? != 0,
-            }
-        } else if expression.contains("GetTargetClass()==") {
-            let classes: Option<Vec<i32>> = expression
-                .split("OR")
-                .map(|part| part.strip_prefix("GetTargetClass()==")?.parse::<i32>().ok())
-                .collect();
-            let classes = classes?;
-            if classes.is_empty() {
-                return None;
-            }
-            NpcAiCondition::TargetClassIn(classes)
-        } else if let Some(args) = expression
-            .strip_prefix("PcTargetByDirectionEx(")
-            .and_then(|s| s.strip_suffix(')'))
-        {
-            let mut parts = args.split(',');
-            let direction = parts.next()?.parse().ok()?;
-            let range = parts.next()?.parse().ok()?;
-            let skill_id = parts.next()?.parse().ok()?;
-            let _min_rate = parts.next()?;
-            let max_rate = number(parts.next())?;
-            NpcAiCondition::TargetInSector {
-                direction,
-                range,
-                skill_id,
-                max_rate,
-                pick: parts.next()?.parse().ok()?,
-            }
-        } else {
-            let args = expression
-                .strip_prefix("PcTargetByDirection(")?
-                .strip_suffix(')')?;
-            let mut parts = args.split(',');
-            NpcAiCondition::TargetInArea {
-                direction: parts.next()?.parse().ok()?,
-                range: parts.next()?.parse().ok()?,
-                min_distance: number(parts.next())?,
-                max_distance: number(parts.next())?,
-                pick: parts.next()?.parse().ok()?,
-            }
-        };
-        parsed.push(condition);
     }
     Some(parsed)
+}
+
+/// Splits `text` at `keyword` outside parentheses. `None` for unbalanced parentheses.
+fn split_top<'a>(text: &'a str, keyword: &str) -> Option<Vec<&'a str>> {
+    let bytes = text.as_bytes();
+    let (mut parts, mut depth, mut start, mut index) = (Vec::new(), 0i32, 0, 0);
+    while index < bytes.len() {
+        match bytes[index] {
+            b'(' => depth += 1,
+            b')' => depth -= 1,
+            _ if depth == 0 && text[index..].starts_with(keyword) => {
+                parts.push(&text[start..index]);
+                index += keyword.len();
+                start = index;
+                continue;
+            }
+            _ => {}
+        }
+        if depth < 0 {
+            return None;
+        }
+        index += 1;
+    }
+    (depth == 0).then(|| {
+        parts.push(&text[start..]);
+        parts
+    })
+}
+
+/// Removes parentheses that enclose the whole term.
+fn unwrap_parens(mut term: &str) -> &str {
+    while term.starts_with('(') && closing_paren(term) == Some(term.len() - 1) {
+        term = &term[1..term.len() - 1];
+    }
+    term
+}
+
+/// Index of the parenthesis that closes the one opening `term`.
+fn closing_paren(term: &str) -> Option<usize> {
+    let mut depth = 0;
+    for (index, byte) in term.bytes().enumerate() {
+        match byte {
+            b'(' => depth += 1,
+            b')' => {
+                depth -= 1;
+                if depth == 0 {
+                    return Some(index);
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+/// One term: `Some(None)` for a term that always holds, `None` for an unsupported term.
+fn term_condition(term: &str) -> Option<Option<NpcAiCondition>> {
+    if term.is_empty() || term == "1" {
+        return Some(None);
+    }
+    let (call, rest) = term.split_once(')')?;
+    let (name, args) = call.split_once('(')?;
+    let args: Vec<&str> = if args.is_empty() {
+        Vec::new()
+    } else {
+        args.split(',').collect()
+    };
+    let int = |index: usize| args.get(index)?.parse::<i32>().ok();
+    let id = |index: usize| u32::try_from(int(index)?).ok();
+    let float = |index: usize| number(args.get(index).copied());
+    // A boolean query or a selector: bare, `== 0/1` or `!= 0/1`. A selector holds when it
+    // found a player; `== 0` asks that none qualifies, which keeps the target.
+    let flag = match rest {
+        "" | "==1" | "!=0" => Some(true),
+        "==0" | "!=1" => Some(false),
+        _ => None,
+    };
+    let selector = |condition: Option<NpcAiCondition>| -> Option<Option<NpcAiCondition>> {
+        let condition = condition?;
+        Some(Some(if flag? {
+            condition
+        } else {
+            NpcAiCondition::NoTarget(Box::new(condition))
+        }))
+    };
+    let area = |pick: Option<u8>, health: Option<[f32; 2]>, abnormality: Option<u32>| {
+        Some(NpcAiCondition::TargetInArea {
+            direction: int(0)?,
+            range: int(1)?,
+            min_distance: float(2)?,
+            max_distance: float(3)?,
+            pick: pick?,
+            health,
+            abnormality,
+            skill_category: None,
+        })
+    };
+    let with_category =
+        |condition: Option<NpcAiCondition>, used: Option<CategoryUse>| match (condition?, used?) {
+            (
+                NpcAiCondition::TargetInArea {
+                    direction,
+                    range,
+                    min_distance,
+                    max_distance,
+                    pick,
+                    health,
+                    abnormality,
+                    ..
+                },
+                used,
+            ) => Some(NpcAiCondition::TargetInArea {
+                direction,
+                range,
+                min_distance,
+                max_distance,
+                pick,
+                health,
+                abnormality,
+                skill_category: Some(used),
+            }),
+            _ => None,
+        };
+    match (name, args.len()) {
+        // `PcTargetByAggro()` only selects the current target, which the NPC fights anyway.
+        ("PcTargetByAggro", 0) if flag == Some(true) => Some(None),
+        ("PcTargetByDirection", 5) => {
+            selector(area(int(4).and_then(|p| u8::try_from(p).ok()), None, None))
+        }
+        ("PcTargetByAreaRandom", 4) => selector(area(Some(crate::PICK_RANDOM), None, None)),
+        ("PcTargetByHp", 7) => {
+            let pick = int(6)
+                .and_then(|p| u8::try_from(p).ok())
+                .filter(|p| *p <= 4);
+            selector(area(pick, Some([float(4)?, float(5)?]), None))
+        }
+        ("PcTargetByAbnormal", 5) => selector(area(Some(crate::PICK_FIRST), None, Some(id(4)?))),
+        ("PcTargetByDirectionEx", 6) => selector(Some(NpcAiCondition::TargetInSector {
+            direction: int(0)?,
+            range: int(1)?,
+            skill_id: id(2)?,
+            max_rate: float(4)?,
+            pick: u8::try_from(int(5)?).ok()?,
+            skill_category: None,
+        })),
+        ("PcTargetBySkillCategoryUsing", 5) => selector(with_category(
+            area(Some(crate::PICK_FIRST), None, None),
+            int(4).map(|category| CategoryUse {
+                category,
+                within_seconds: None,
+            }),
+        )),
+        ("PcTargetBySkillCategoryUsed", 6) => selector(with_category(
+            area(Some(crate::PICK_FIRST), None, None),
+            int(4).zip(id(5)).map(|(category, seconds)| CategoryUse {
+                category,
+                within_seconds: Some(seconds),
+            }),
+        )),
+        ("PcTargetBySkillCategoryUsedEx", 7) => selector(Some(NpcAiCondition::TargetInSector {
+            direction: int(0)?,
+            range: int(1)?,
+            skill_id: id(2)?,
+            max_rate: float(4)?,
+            pick: crate::PICK_FIRST,
+            skill_category: Some(CategoryUse {
+                category: int(5)?,
+                within_seconds: Some(id(6)?),
+            }),
+        })),
+        ("PcTargetByLastTarget", 0) => selector(Some(NpcAiCondition::LastTarget)),
+        ("PcTargetByLastAggroTarget", 0) => selector(Some(NpcAiCondition::LastAggroTarget)),
+        ("NpcTargetHisBoss", 0) => selector(Some(NpcAiCondition::Boss)),
+        ("TargetMyOwner", 0) => selector(Some(NpcAiCondition::Owner)),
+        ("TargetMyOwnerTarget", 0) => selector(Some(NpcAiCondition::OwnerTarget)),
+        ("IsTargetInReaction", 1) => Some(Some(NpcAiCondition::TargetInReaction {
+            kind: u8::try_from(int(0)?).ok()?,
+            expected: flag?,
+        })),
+        ("PcTargetByReaction", 5) => selector(Some(NpcAiCondition::PlayerInReaction {
+            direction: int(0)?,
+            range: int(1)?,
+            min_distance: float(2)?,
+            max_distance: float(3)?,
+            kind: u8::try_from(int(4)?).ok()?,
+        })),
+        (
+            "NpcTargetByDirection"
+            | "NpcTargetByAreaRandom"
+            | "NpcTargetByAreaRandomAll"
+            | "NpcTargetByHp"
+            | "NpcTargetByAbnormal"
+            | "NpcTargetByAbnormalAll"
+            | "NpcTargetByReaction",
+            _,
+        ) => {
+            let byte = |index: usize| int(index).and_then(|value| u8::try_from(value).ok());
+            let template = |index: usize| id(index).filter(|template| *template > 0);
+            let (pick, all, template, health, abnormality, reaction) = match (name, args.len()) {
+                ("NpcTargetByDirection", 5) => (byte(4)?, false, None, None, None, None),
+                ("NpcTargetByAreaRandom", 5) => {
+                    (crate::PICK_RANDOM, false, template(4), None, None, None)
+                }
+                ("NpcTargetByAreaRandomAll", 5) => {
+                    (crate::PICK_RANDOM, true, template(4), None, None, None)
+                }
+                ("NpcTargetByHp", 7) => (
+                    byte(6).filter(|pick| *pick <= 4)?,
+                    false,
+                    None,
+                    Some([float(4)?, float(5)?]),
+                    None,
+                    None,
+                ),
+                ("NpcTargetByAbnormal", 5) => {
+                    (crate::PICK_FIRST, false, None, None, Some(id(4)?), None)
+                }
+                ("NpcTargetByAbnormalAll", 5) => {
+                    (crate::PICK_FIRST, true, None, None, Some(id(4)?), None)
+                }
+                ("NpcTargetByReaction", 5) => {
+                    (crate::PICK_FIRST, false, None, None, None, Some(byte(4)?))
+                }
+                _ => return None,
+            };
+            selector(Some(NpcAiCondition::NpcInArea {
+                direction: int(0)?,
+                range: int(1)?,
+                min_distance: float(2)?,
+                max_distance: float(3)?,
+                pick,
+                all,
+                template,
+                health,
+                abnormality,
+                reaction,
+            }))
+        }
+        ("IsInAbnormality", 1) => Some(Some(NpcAiCondition::InAbnormality {
+            id: id(0)?,
+            expected: flag?,
+        })),
+        ("IsTargetInAbnormality", 1) => Some(Some(NpcAiCondition::TargetInAbnormality {
+            id: id(0)?,
+            expected: flag?,
+        })),
+        ("IsOutCombatSpace", 1) => Some(Some(NpcAiCondition::OutOfCombatSpace {
+            distance: float(0)?,
+            expected: flag?,
+        })),
+        ("IsHit", 0) => Some(Some(NpcAiCondition::LastAttackHit(flag?))),
+        ("IsInAnger", 0) => Some(Some(NpcAiCondition::InAnger(flag?))),
+        ("IsInSkillAttackRange", 1..=3) if flag == Some(true) => Some(Some(
+            NpcAiCondition::InSkillRange(id(0)?, float(2).unwrap_or(1.0)),
+        )),
+        ("IsPrevAttack", 2) => Some(Some(NpcAiCondition::PrevAttack {
+            last_only: int(0)? != 0,
+            work: id(1)?,
+            expected: flag?,
+        })),
+        ("GetTargetClass", 0) => {
+            let value = rest.strip_prefix("==")?.parse().ok()?;
+            Some(Some(NpcAiCondition::TargetClassIn(vec![value])))
+        }
+        _ => {
+            let (compare, value) = Compare::split(rest)?;
+            let value = value.parse::<f64>().ok()?;
+            numeric(name, &args, compare, value).map(Some)
+        }
+    }
+}
+
+/// A numeric query compared with a value.
+fn numeric(name: &str, args: &[&str], compare: Compare, value: f64) -> Option<NpcAiCondition> {
+    let float = |index: usize| number(args.get(index).copied());
+    let int = |index: usize| args.get(index)?.parse::<i32>().ok();
+    let count = || (value >= 0.0 && value.fract() == 0.0).then_some(value as u32);
+    let ratio = value as f32;
+    Some(match (name, args.len()) {
+        ("GetCombatTime", 0) => {
+            let ms = value.max(0.0) as u64;
+            match compare {
+                Compare::Less => NpcAiCondition::CombatTimeBelow(ms),
+                Compare::LessOrEqual => NpcAiCondition::CombatTimeBelow(ms + 1),
+                Compare::Greater => NpcAiCondition::CombatTimeAbove(ms),
+                Compare::GreaterOrEqual => NpcAiCondition::CombatTimeAbove(ms.saturating_sub(1)),
+                _ => return None,
+            }
+        }
+        ("GetHpRatio", 0) => match compare {
+            Compare::Less => NpcAiCondition::HealthBelow(ratio),
+            Compare::LessOrEqual => NpcAiCondition::HealthBelow(next_up(ratio)),
+            Compare::Greater => NpcAiCondition::HealthAbove(ratio),
+            Compare::GreaterOrEqual => NpcAiCondition::HealthAbove(next_down(ratio)),
+            _ => return None,
+        },
+        ("GetTargetDir", 0) if value.fract() == 0.0 => match compare {
+            Compare::Greater => NpcAiCondition::TargetDirAbove(value as i32),
+            Compare::GreaterOrEqual => NpcAiCondition::TargetDirAbove(value as i32 - 1),
+            Compare::Less => NpcAiCondition::TargetDirBelow(value as i32),
+            Compare::LessOrEqual => NpcAiCondition::TargetDirBelow(value as i32 + 1),
+            _ => return None,
+        },
+        ("GetTargetDistance", 0) => NpcAiCondition::TargetDistance {
+            compare,
+            value: ratio,
+        },
+        ("GetTargetDistanceEx", 0) => NpcAiCondition::TargetDistanceScaled {
+            compare,
+            value: ratio,
+        },
+        ("GetTargetHpRatio", 0) => NpcAiCondition::TargetHealth {
+            compare,
+            value: ratio,
+        },
+        ("GetPatternTime", 0) => NpcAiCondition::PatternTime { compare, value },
+        ("GetBossDistance", 0) => NpcAiCondition::BossDistance {
+            compare,
+            value: value as f32,
+        },
+        ("GetDynamicSpawnCount", 0) => NpcAiCondition::DynamicSpawnCount {
+            compare,
+            value: count()?,
+        },
+        ("GetDamagedCount", 1) => NpcAiCondition::DamagedCount {
+            seconds: u32::try_from(int(0)?).ok()?.min(64),
+            compare,
+            value: count()?,
+        },
+        ("GetWorkIdExeCount", 1) => NpcAiCondition::WorkCount {
+            work: u32::try_from(int(0)?).ok()?,
+            compare,
+            value: count()?,
+        },
+        ("GetNpcCountInRange", 1) => NpcAiCondition::NpcsInRange {
+            range: float(0)?,
+            compare,
+            value: count()?,
+        },
+        ("GetRangePcNum", 6) => NpcAiCondition::PlayersInArea {
+            min_distance: float(0)?,
+            max_distance: float(1)?,
+            range: int(2)?,
+            offset: float(3)?,
+            direction: int(4)?,
+            target_only: match int(5)? {
+                0 => false,
+                1 => true,
+                _ => return None,
+            },
+            compare,
+            value: count()?,
+            scaled: None,
+        },
+        ("GetRangePcNumEx", 7) => NpcAiCondition::PlayersInArea {
+            min_distance: float(1)?,
+            max_distance: float(2)?,
+            range: int(3)?,
+            offset: float(4)?,
+            direction: int(5)?,
+            target_only: match int(6)? {
+                0 => false,
+                1 => true,
+                _ => return None,
+            },
+            compare,
+            value: count()?,
+            scaled: Some(u32::try_from(int(0)?).ok()?),
+        },
+        ("GetAbnormalPcCountInRange", 3) => NpcAiCondition::AbnormalPlayers {
+            abnormality: u32::try_from(int(0)?).ok()?,
+            min_distance: float(1)?,
+            max_distance: float(2)?,
+            compare,
+            value: count()?,
+        },
+        ("GetPcCountInAttackRange", 1) => NpcAiCondition::PlayersInWorkRange {
+            work: u32::try_from(int(0)?).ok()?,
+            min_rate: 0.0,
+            max_rate: 1.0,
+            compare,
+            value: count()?,
+        },
+        ("GetPcCountInAttackRangeEx", 3) => NpcAiCondition::PlayersInWorkRange {
+            work: u32::try_from(int(0)?).ok()?,
+            min_rate: float(1)?,
+            max_rate: float(2)?,
+            compare,
+            value: count()?,
+        },
+        _ => return None,
+    })
+}
+
+/// The smallest `f32` above `value`, so `x <= value` reads as `x < next_up(value)`.
+fn next_up(value: f32) -> f32 {
+    if value == 0.0 {
+        return f32::from_bits(1);
+    }
+    f32::from_bits(if value > 0.0 {
+        value.to_bits() + 1
+    } else {
+        value.to_bits() - 1
+    })
+}
+
+/// The largest `f32` below `value`, so `x >= value` reads as `x > next_down(value)`.
+fn next_down(value: f32) -> f32 {
+    -next_up(-value)
+}
+
+/// A `SpawnInfo` row of `DynamicSpawn_<zone>.xml`, before its member is resolved.
+#[derive(Clone, Copy)]
+pub(super) struct RawSpawnMember {
+    member: i32,
+    offset: [f32; 3],
+    delay_ms: u32,
+    at_target: bool,
+    despawn_with_owner: bool,
+    extra_aggro: f32,
+}
+
+/// The zone's `DynamicSpawn` groups. Rows that spawn a territory instead of a party member
+/// are left out.
+pub(super) fn dynamic_spawns(root: Node<'_, '_>) -> HashMap<u32, Vec<RawSpawnMember>> {
+    children(root, "DynamicSpawn")
+        .filter_map(|group| {
+            let id = u32::try_from(integer(group, "id"))
+                .ok()
+                .filter(|id| *id > 0)?;
+            let members: Vec<_> = children(group, "SpawnInfo")
+                .filter_map(|row| {
+                    let member = integer(row, "memberId");
+                    let mut offset = row.attribute("relativePos")?.split(',').map(|part| {
+                        part.trim()
+                            .parse::<f32>()
+                            .ok()
+                            .filter(|value| value.is_finite())
+                    });
+                    let offset = [offset.next()??, offset.next()??, offset.next()??];
+                    (member > 0).then(|| RawSpawnMember {
+                        member,
+                        offset,
+                        delay_ms: integer(row, "delay").max(0) as u32,
+                        at_target: matches!(integer(row, "standardPos"), 1 | 2),
+                        despawn_with_owner: row
+                            .attribute("despawnByOwnerDeath")
+                            .is_some_and(|value| value.eq_ignore_ascii_case("true")),
+                        extra_aggro: number(row.attribute("extraAggro")).unwrap_or(0.0),
+                    })
+                })
+                .collect();
+            (!members.is_empty()).then_some((id, members))
+        })
+        .collect()
+}
+
+/// Resolves the groups the profile's works summon against the NPC's party (`memberId` to
+/// template). A member outside the party or the GF catalog is left out, and so is an empty
+/// group, which makes its works unplayable.
+pub(super) fn resolve_spawns(
+    profile: &mut NpcCombatAi,
+    zone: u16,
+    groups: &HashMap<u32, Vec<RawSpawnMember>>,
+    party: Option<&HashMap<i32, u32>>,
+    known: impl Fn(crate::EventNpc) -> bool,
+) {
+    let used: BTreeSet<u32> = profile
+        .attacks
+        .iter()
+        .flat_map(|attack| [Some(attack.action), attack.anger_action])
+        .filter_map(|action| match action {
+            Some(NpcAiAction::Spawn(id)) => Some(id),
+            _ => None,
+        })
+        .collect();
+    profile.spawns = used
+        .into_iter()
+        .filter_map(|id| {
+            let members: Vec<_> = groups
+                .get(&id)?
+                .iter()
+                .filter_map(|raw| {
+                    let npc = crate::EventNpc {
+                        hunting_zone_id: zone,
+                        template_id: *party?.get(&raw.member)?,
+                    };
+                    known(npc).then_some(NpcAiSpawnMember {
+                        npc,
+                        x: raw.offset[0],
+                        y: raw.offset[1],
+                        z: raw.offset[2],
+                        delay_ms: raw.delay_ms,
+                        at_target: raw.at_target,
+                        despawn_with_owner: raw.despawn_with_owner,
+                        extra_aggro: raw.extra_aggro,
+                    })
+                })
+                .collect();
+            (!members.is_empty()).then_some(NpcAiSpawn { id, members })
+        })
+        .collect();
 }
 
 /// Keeps the works the NPC can play with its GF skills. A removed work is skipped over: links
@@ -342,6 +776,7 @@ pub(super) fn compatible(ai: &NpcCombatAi, skills: &[NpcAttackSkill]) -> Option<
         | NpcAiAction::Move(_)
         | NpcAiAction::Event(_)
         | NpcAiAction::Social(_) => true,
+        NpcAiAction::Spawn(id) => ai.spawn(id).is_some(),
     };
     let playable = |attack: &NpcAiAttack| action_playable(attack.action);
     let removed: HashMap<u32, Option<NpcAiNext>> = ai
@@ -418,5 +853,189 @@ mod tests {
                 "minDistance": 125.0, "maxDistance": 1000.0, "pick": 1}}])
         );
         assert!(conditions("GetUnknownThing() > 3").is_none());
+    }
+
+    #[test]
+    fn numeric_queries_and_random_selector_parse_with_any_operator() {
+        assert_eq!(
+            json("GetTargetDistance() >= 250 AND GetTargetHpRatio()<0.5 AND IsInAnger() == 0"),
+            serde_json::json!([
+                {"targetDistance": {"compare": "greaterOrEqual", "value": 250.0}},
+                {"targetHealth": {"compare": "less", "value": 0.5}},
+                {"inAnger": false},
+            ])
+        );
+        assert_eq!(
+            json("IsInAnger() AND GetDamagedCount(3) > 4"),
+            serde_json::json!([
+                {"inAnger": true},
+                {"damagedCount": {"seconds": 3, "compare": "greater", "value": 4}},
+            ])
+        );
+        assert_eq!(
+            json("PcTargetByAreaRandom(1, 360, 0, 2000)"),
+            serde_json::json!([{"targetInArea": {"direction": 1, "range": 360,
+                "minDistance": 0.0, "maxDistance": 2000.0, "pick": crate::PICK_RANDOM}}])
+        );
+        // `<=` and `>=` on the NPC's own HP keep the strict conditions, one float step out.
+        let [
+            NpcAiCondition::HealthBelow(below),
+            NpcAiCondition::HealthAbove(above),
+        ] = conditions("GetHpRatio() <= 0.2 AND GetHpRatio() >= 0.1").unwrap()[..]
+        else {
+            panic!("expected HP bounds");
+        };
+        assert!(0.2 < below && 0.1 > above);
+        assert!(conditions("IsInAnger() > 0").is_none());
+        assert!(conditions("GetDamagedCount(3) > 1.5").is_none());
+    }
+
+    #[test]
+    fn or_groups_negated_selectors_and_state_queries_parse() {
+        assert_eq!(
+            json("GetTargetHpRatio() < 0.5 OR GetCombatTime() > 10"),
+            serde_json::json!([{"any": [
+                [{"targetHealth": {"compare": "less", "value": 0.5}}],
+                [{"combatTimeAbove": 10}],
+            ]}])
+        );
+        assert_eq!(
+            json("IsInAbnormality(47066) == 1 AND (IsHit() == 0 OR GetWorkIdExeCount(2)<1)"),
+            serde_json::json!([
+                {"inAbnormality": {"id": 47066, "expected": true}},
+                {"any": [
+                    [{"lastAttackHit": false}],
+                    [{"workCount": {"work": 2, "compare": "less", "value": 1}}],
+                ]},
+            ])
+        );
+        assert_eq!(
+            json("PcTargetByHp(1, 360, 0, 20000, 0.5, 1, 4) == 0"),
+            serde_json::json!([{"noTarget": {"targetInArea": {"direction": 1, "range": 360,
+                "minDistance": 0.0, "maxDistance": 20000.0, "pick": 4,
+                "health": [0.5, 1.0]}}}])
+        );
+        assert_eq!(
+            json("PcTargetByAbnormal(1, 360, 1, 20000, 28871) == 1 AND PcTargetByLastTarget()"),
+            serde_json::json!([
+                {"targetInArea": {"direction": 1, "range": 360, "minDistance": 1.0,
+                    "maxDistance": 20000.0, "pick": crate::PICK_FIRST, "abnormality": 28871}},
+                "lastTarget",
+            ])
+        );
+        assert_eq!(
+            json("GetRangePcNum(0,200,180,0,180,0) > 0 AND GetNpcCountInRange(250) > 1"),
+            serde_json::json!([
+                {"playersInArea": {"minDistance": 0.0, "maxDistance": 200.0, "range": 180,
+                    "offset": 0.0, "direction": 180, "targetOnly": false,
+                    "compare": "greater", "value": 0}},
+                {"npcsInRange": {"range": 250.0, "compare": "greater", "value": 1}},
+            ])
+        );
+        assert_eq!(
+            json(
+                "IsOutCombatSpace(1200) == 1 AND GetPatternTime()>15000 AND IsTargetInAbnormality(5)"
+            ),
+            serde_json::json!([
+                {"outOfCombatSpace": {"distance": 1200.0, "expected": true}},
+                {"patternTime": {"compare": "greater", "value": 15000.0}},
+                {"targetInAbnormality": {"id": 5, "expected": true}},
+            ])
+        );
+        assert_eq!(
+            json(
+                "PcTargetBySkillCategoryUsing(1,360,0,500,13) OR PcTargetBySkillCategoryUsedEx(1, 360, 1102, 1, 0.5, 31, 2)"
+            ),
+            serde_json::json!([{"any": [
+                [{"targetInArea": {"direction": 1, "range": 360, "minDistance": 0.0,
+                    "maxDistance": 500.0, "pick": crate::PICK_FIRST,
+                    "skillCategory": {"category": 13}}}],
+                [{"targetInSector": {"direction": 1, "range": 360, "skillId": 1102,
+                    "maxRate": 0.5, "pick": crate::PICK_FIRST,
+                    "skillCategory": {"category": 31, "withinSeconds": 2}}}],
+            ]}])
+        );
+        assert_eq!(
+            json(
+                "GetRangePcNumEx(0, 0, 1, 90, 0, 180, 0) > 0 AND GetPcCountInAttackRangeEx(101, 0.5, 1) >= 2"
+            ),
+            serde_json::json!([
+                {"playersInArea": {"minDistance": 0.0, "maxDistance": 1.0, "range": 90,
+                    "offset": 0.0, "direction": 180, "targetOnly": false,
+                    "compare": "greater", "value": 0, "scaled": 0}},
+                {"playersInWorkRange": {"work": 101, "minRate": 0.5, "maxRate": 1.0,
+                    "compare": "greaterOrEqual", "value": 2}},
+            ])
+        );
+        assert_eq!(
+            json(
+                "NpcTargetByReaction(1,360,0,500,3) OR NpcTargetByAreaRandomAll(1, 360, 0, 2000, 202)"
+            ),
+            serde_json::json!([{"any": [
+                [{"npcInArea": {"direction": 1, "range": 360, "minDistance": 0.0,
+                    "maxDistance": 500.0, "pick": crate::PICK_FIRST, "reaction": 3}}],
+                [{"npcInArea": {"direction": 1, "range": 360, "minDistance": 0.0,
+                    "maxDistance": 2000.0, "pick": crate::PICK_RANDOM, "all": true,
+                    "template": 202}}],
+            ]}])
+        );
+        assert_eq!(
+            json(
+                "NpcTargetHisBoss() AND GetBossDistance() > 300 AND TargetMyOwner() AND IsTargetInReaction(3)==1 AND PcTargetByLastAggroTarget()"
+            ),
+            serde_json::json!([
+                "boss",
+                {"bossDistance": {"compare": "greater", "value": 300.0}},
+                "owner",
+                {"targetInReaction": {"kind": 3, "expected": true}},
+                "lastAggroTarget",
+            ])
+        );
+        // Unbalanced parentheses and unknown queries leave the work out.
+        assert!(conditions("(GetHpRatio() < 0.5").is_none());
+        assert!(conditions("IsPartyNpcDead()").is_none());
+    }
+
+    #[test]
+    fn dynamic_spawn_groups_resolve_members_through_the_party() {
+        let text = r#"<DynamicSpawnData huntingZoneId="10">
+            <DynamicSpawn id="1">
+                <SpawnInfo memberId="2" relativePos="0,50,0" delay="600" standardPos="1"
+                    despawnByOwnerDeath="true" extraAggro="30"/>
+                <SpawnInfo memberId="9" relativePos="50,0,0" delay="0"/>
+                <SpawnInfo territoryId="77" relativePos="0,0,0"/>
+            </DynamicSpawn>
+            <DynamicSpawn id="2"><SpawnInfo memberId="9" relativePos="1,1,0"/></DynamicSpawn>
+        </DynamicSpawnData>"#;
+        let doc = roxmltree::Document::parse(text).unwrap();
+        let groups = dynamic_spawns(doc.root_element());
+        assert_eq!(groups[&1].len(), 2, "the territory row is left out");
+        let work = |id, group| NpcAiAttack {
+            id,
+            action: NpcAiAction::Spawn(group),
+            anger_action: None,
+            probability: 1.0,
+            distance_rate: 1.0,
+            cooldown_ms: 0,
+            conditions: Vec::new(),
+            next: None,
+        };
+        let mut profile = NpcCombatAi {
+            attacks: vec![work(355, 1), work(356, 2)],
+            ..Default::default()
+        };
+        // Member 2 is template 20 in the party; member 9 is not in it.
+        let party = HashMap::from([(1, 10), (2, 20)]);
+        resolve_spawns(&mut profile, 10, &groups, Some(&party), |_| true);
+        assert_eq!(
+            serde_json::to_value(&profile.spawns).unwrap(),
+            serde_json::json!([{"id": 1, "members": [{"npc": {"huntingZoneId": 10,
+                "templateId": 20}, "x": 0.0, "y": 50.0, "z": 0.0, "delayMs": 600,
+                "atTarget": true, "despawnWithOwner": true, "extraAggro": 30.0}]}])
+        );
+        assert!(
+            profile.spawn(2).is_none(),
+            "a group without members is dropped"
+        );
     }
 }

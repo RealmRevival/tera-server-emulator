@@ -99,6 +99,10 @@ pub struct QuestWorkObject {
     pub end_script_id: u32,
     #[serde(default, deserialize_with = "null_to_default")]
     pub departure_script_id: u32,
+    /// `S1ActionScripts.Script@playingTime` of the departure script: how long the client plays
+    /// it before the server moves the player.
+    #[serde(default, deserialize_with = "null_to_default")]
+    pub departure_script_ms: u64,
     #[serde(default)]
     pub destination: Option<QuestPosition>,
     #[serde(default)]

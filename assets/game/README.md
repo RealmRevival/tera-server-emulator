@@ -21,6 +21,8 @@ cargo run -p tera-codegen -- datasheets --input <Datasheet directory>
 | `combat/resources/mana.tsv` | Class mana management mode, heartbeat cycle, recovery or decay amount, and decay delays |
 | `combat/target_count_adjust.tsv` | Damage share by number of targets hit |
 | `progression/class_levels.tsv` | Maximum HP and MP by class and level |
+| `progression/item_levels.tsv` | Equipment level of each item with an `itemLevelId` (`EquipmentItemLevelData` base level, per-enchant and per-step additions), which GF strips; the character item level weights these by slot |
+| `services/merchant_items.tsv` | Goods of each world merchant in shop order (`VillagerMenu` merchant menu -> `BuyMenuList` -> `BuyList`), with `buyPrice` x `priceRevision` and the `sellPrice` paid back |
 | `progression/levels.tsv` | Cumulative XP threshold to leave each level (`StatByLevel.expNeeded`) |
 | `progression/exp_level_gap.tsv` | Experience, gold and item penalties by level gap |
 | `quest/hunt_credit.tsv` | Quest item chance below 100 % per monster of hunt-and-deliver objectives |

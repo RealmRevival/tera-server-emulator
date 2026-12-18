@@ -7,7 +7,7 @@ use super::*;
 impl SpawnedNpc {
     pub(in crate::game::npcs) fn start_attack(
         &mut self,
-        online: &Online,
+        (online, npc_index): (&Online, &crate::npcs::fights::NpcIndex),
         now: Instant,
         target: (i32, Option<u64>, [f32; 3]),
         ranges: (f32, f32),
@@ -22,24 +22,30 @@ impl SpawnedNpc {
         let (next_action_id, impact_deadlines) = scheduler;
         // A linked work follows the previous one at once, like the historical next attack, and
         // a short-term trigger interrupts the pause between attacks.
+        let player = online.players.get(&target_id);
         let target = crate::npcs::combat_ai::TargetView::new(
             self.xyz,
             target_xyz,
             dist,
-            online.players.get(&target_id).map(|p| p.class),
+            player.map(|p| p.class),
         )
-        .of(target_id);
+        .of(target_id)
+        .with_health(player.map_or(0, |p| p.hp), player.map_or(0, |p| p.max_hp));
         let candidates = self.hate_list_views(online);
+        let world = crate::npcs::combat_ai::AiWorld {
+            online: Some(online),
+            npcs: Some(npc_index),
+        };
         if self.next_attack_at.is_some_and(|at| now < at)
             && !self.combat_ai.has_queued()
-            && !self.fire_trigger(target, &candidates, now)
+            && !self.fire_trigger(target, &candidates, world, now)
         {
             return true;
         }
-        let chosen = self.choose_work_for(target, &candidates, now);
+        let chosen = self.choose_work_for(target, &candidates, world, now);
         // A target selector aims this work at another player of the hate list.
         let (target_id, target_npc, target_xyz, dist) = match self.combat_ai.aimed.take() {
-            Some(aimed) => (aimed.char_id, None, aimed.xyz, aimed.distance),
+            Some(aimed) => (aimed.char_id, aimed.npc, aimed.xyz, aimed.distance),
             None => (target_id, target_npc, target_xyz, dist),
         };
         let (authored, chosen_skill) = match chosen {
@@ -59,7 +65,9 @@ impl SpawnedNpc {
                 }
                 return true;
             }
-            Chosen::Act(NpcAiAction::Move(_) | NpcAiAction::Event(_)) => return true,
+            Chosen::Act(NpcAiAction::Move(_) | NpcAiAction::Event(_) | NpcAiAction::Spawn(_)) => {
+                return true;
+            }
             Chosen::Act(NpcAiAction::Skill(id)) => (
                 true,
                 self.attack_skills.iter().find(|skill| skill.skill_id == id),

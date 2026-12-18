@@ -3,16 +3,18 @@
 //! linked follow-up works, flee rules, and anger-mode actions.
 
 use std::{
-    collections::HashMap,
+    cell::Cell,
+    collections::{HashMap, VecDeque},
     f32::consts::PI,
     time::{Duration, Instant},
 };
 
-use tera_datacenter::{NpcAiAction, NpcAiCondition, NpcAiMove, NpcAiNext};
+use tera_datacenter::{NpcAiAction, NpcAiCondition, NpcAiMove, NpcAiNext, PICK_FIRST, PICK_RANDOM};
 
 use crate::damage::Roll;
 
-use super::SpawnedNpc;
+use super::{SpawnedNpc, WorldSpace, fights::NpcIndex};
+use crate::online::Online;
 
 /// Radians to TERA angle units, as the historical server converts them (slightly below
 /// `32768 / PI`).
@@ -28,6 +30,10 @@ pub(super) struct TargetView {
     /// Direction from the NPC to the target in TERA angle units (65,536 per turn).
     pub(super) angle: i16,
     pub(super) class: Option<i32>,
+    /// HP over maximum HP (`GetTargetHpRatio`); zero when unknown, like a missing target.
+    pub(super) health: f32,
+    /// Set when an `NpcTargetBy*` selector aims the work at another NPC.
+    pub(super) npc: Option<u64>,
 }
 
 impl TargetView {
@@ -40,25 +46,51 @@ impl TargetView {
             // Truncated to an integer, then wrapped to 16 bits like the historical server.
             angle: (radians * UNITS_PER_RADIAN) as i32 as i16,
             class,
+            health: 0.0,
+            npc: None,
         }
+    }
+
+    pub(super) fn of_npc(mut self, game_id: u64) -> Self {
+        self.npc = Some(game_id);
+        self
     }
 
     pub(super) fn of(mut self, char_id: i32) -> Self {
         self.char_id = char_id;
         self
     }
+
+    pub(super) fn with_health(mut self, hp: i64, max_hp: i64) -> Self {
+        self.health = if max_hp > 0 {
+            hp as f32 / max_hp as f32
+        } else {
+            0.0
+        };
+        self
+    }
 }
 
 /// Historical target selection among the hate-list players a selector accepted: 0 the nearest
-/// on the ground, 1 the farthest, 2 the smallest absolute world direction from the NPC. Ties
-/// keep the earlier candidate.
-fn pick(origin: [f32; 3], mode: u8, candidates: &[TargetView]) -> Option<TargetView> {
+/// on the ground, 1 the farthest, 2 the smallest absolute world direction from the NPC, 3 the
+/// lowest and 4 the highest HP ratio, `PICK_FIRST` the first in aggro order and `PICK_RANDOM`
+/// one chosen by `roll` (`0..1`). Ties keep the earlier candidate.
+fn pick(origin: [f32; 3], mode: u8, roll: f64, candidates: &[TargetView]) -> Option<TargetView> {
+    if mode == PICK_RANDOM {
+        let index = (roll * candidates.len() as f64) as usize;
+        return candidates
+            .get(index.min(candidates.len().saturating_sub(1)))
+            .copied();
+    }
     let ground = |view: &TargetView| super::dist_sq_2d(origin, view.xyz);
     candidates.iter().copied().reduce(|best, next| {
         let better = match mode {
             0 => ground(&next) < ground(&best),
             1 => ground(&next) > ground(&best),
             2 => i32::from(next.angle).abs() < i32::from(best.angle).abs(),
+            3 => next.health < best.health,
+            4 => next.health > best.health,
+            PICK_FIRST => false,
             _ => false,
         };
         if better { next } else { best }
@@ -101,6 +133,10 @@ pub(super) struct CombatAiState {
     pub(super) moving: Option<[f32; 3]>,
     /// Event group an AI work started, for the registry to run.
     pub(super) pending_event: Option<u32>,
+    /// `dynamicSpawn` group an AI work started, for the registry to summon.
+    pub(super) pending_spawn: Option<u32>,
+    /// How many `dynamicSpawn` works started this fight (`GetDynamicSpawnCount`).
+    spawns_started: u32,
     /// The last ten works started (`IsPrevAttack`).
     recent: RecentWorks,
     /// The player a target selector chose for the queued trigger work.
@@ -108,6 +144,125 @@ pub(super) struct CombatAiState {
     /// The player the chosen work aims at, when a selector picked someone other than the
     /// aggro target.
     pub(super) aimed: Option<TargetView>,
+    /// When the NPC took its recent hits (`GetDamagedCount`).
+    damaged: DamagedHits,
+    /// How often each work started this fight (`GetWorkIdExeCount`).
+    work_counts: HashMap<u32, u32>,
+    /// Whether the last attack hit a player (`IsHit`).
+    last_hit: bool,
+    /// The player the last target selector chose (`PcTargetByLastTarget`).
+    last_target: Option<i32>,
+    /// The aggro target before the current one (`PcTargetByLastAggroTarget`).
+    last_aggro_target: Option<i32>,
+    /// When a skill category selector last asked (`PcTargetBySkillCategoryUsed`): only
+    /// skills started since then count.
+    category_asked_at: Option<Instant>,
+}
+
+/// What the AI sees beyond its own NPC: the online players and the other NPCs.
+#[derive(Default, Clone, Copy)]
+pub(super) struct AiWorld<'a> {
+    pub(super) online: Option<&'a Online>,
+    pub(super) npcs: Option<&'a NpcIndex>,
+}
+
+impl AiWorld<'_> {
+    /// Living players of `space` with their position, for counts around the NPC.
+    fn players_in(&self, space: WorldSpace) -> impl Iterator<Item = (i32, [f32; 3])> + '_ {
+        self.online.into_iter().flat_map(move |online| {
+            online
+                .players
+                .values()
+                .filter(move |player| {
+                    player.hp > 0 && space.contains_player(player.id, player.zone)
+                })
+                .map(|player| (player.id, [player.x, player.y, player.z]))
+        })
+    }
+
+    fn player_used(
+        &self,
+        char_id: i32,
+        used: tera_datacenter::CategoryUse,
+        since: Option<Instant>,
+        now: Instant,
+    ) -> bool {
+        self.online
+            .and_then(|online| online.players.get(&char_id))
+            .is_some_and(|player| {
+                player.used_skill_category(used.category, used.within_seconds, since, now)
+            })
+    }
+
+    /// Whether the player is in a hit reaction. Only push reactions are modelled, so every
+    /// requested kind matches one.
+    fn player_in_reaction(&self, char_id: i32) -> bool {
+        self.online
+            .and_then(|online| online.players.get(&char_id))
+            .is_some_and(|player| player.reaction.is_some())
+    }
+
+    fn player_view(&self, origin: [f32; 3], char_id: i32) -> Option<TargetView> {
+        let player = self.online?.players.get(&char_id)?;
+        let xyz = [player.x, player.y, player.z];
+        Some(
+            TargetView::new(
+                origin,
+                xyz,
+                super::dist_sq_3d(origin, xyz).sqrt(),
+                Some(player.class),
+            )
+            .of(char_id)
+            .with_health(player.hp, player.max_hp),
+        )
+    }
+
+    fn npc_view(&self, origin: [f32; 3], game_id: u64) -> Option<TargetView> {
+        let npc = self.npcs?.get(&game_id)?;
+        let mut view = TargetView::new(
+            origin,
+            npc.xyz,
+            super::dist_sq_3d(origin, npc.xyz).sqrt(),
+            None,
+        )
+        .of_npc(game_id);
+        view.health = npc.health;
+        Some(view)
+    }
+
+    fn player_has(&self, char_id: i32, abnormality: u32) -> bool {
+        self.online
+            .and_then(|online| online.players.get(&char_id))
+            .is_some_and(|player| player.abnormalities.contains_key(&abnormality))
+    }
+}
+
+/// The hits an NPC took in the last 64 seconds, the span of the historical per-second ring
+/// that `GetDamagedCount(seconds)` sums.
+#[derive(Default)]
+struct DamagedHits(VecDeque<Instant>);
+
+impl DamagedHits {
+    const SPAN: Duration = Duration::from_secs(64);
+
+    fn record(&mut self, now: Instant) {
+        while self
+            .0
+            .front()
+            .is_some_and(|&at| now.saturating_duration_since(at) >= Self::SPAN)
+        {
+            self.0.pop_front();
+        }
+        self.0.push_back(now);
+    }
+
+    fn within(&self, seconds: u32, now: Instant) -> u32 {
+        let span = Duration::from_secs(u64::from(seconds.min(64)));
+        self.0
+            .iter()
+            .filter(|&&at| now.saturating_duration_since(at) < span)
+            .count() as u32
+    }
 }
 
 /// The historical AI attack history: a ring of the last ten work IDs. The slot index starts
@@ -144,6 +299,16 @@ impl CombatAiState {
         }
     }
 
+    /// Notes whether an impact of the current attack hit a player, for `IsHit`.
+    pub(super) fn note_hit(&mut self, landed: bool) {
+        self.last_hit |= landed;
+    }
+
+    /// Counts a hit the NPC took, for `GetDamagedCount`.
+    pub(super) fn record_damaged(&mut self, now: Instant) {
+        self.damaged.record(now);
+    }
+
     /// Whether a chained or triggered work waits to run regardless of range and cooldown.
     pub(super) fn has_queued(&self) -> bool {
         self.queued.is_some()
@@ -169,6 +334,15 @@ pub(super) enum Chosen {
 }
 
 impl SpawnedNpc {
+    /// Remembers the aggro target the NPC leaves, for `PcTargetByLastAggroTarget`.
+    pub(super) fn note_aggro_change(&mut self, next: Option<i32>) {
+        if let Some(previous) = self.aggro_target
+            && next != Some(previous)
+        {
+            self.combat_ai.last_aggro_target = Some(previous);
+        }
+    }
+
     pub(super) fn combat_attack_range(&self) -> f32 {
         let fallback = self.template.behavior.attack_range.max(60.0);
         self.template
@@ -186,9 +360,10 @@ impl SpawnedNpc {
                             work.distance_rate,
                         )),
                         NpcAiAction::Flee(_) => Some(fallback),
-                        NpcAiAction::Move(_) | NpcAiAction::Event(_) | NpcAiAction::Social(_) => {
-                            None
-                        }
+                        NpcAiAction::Move(_)
+                        | NpcAiAction::Event(_)
+                        | NpcAiAction::Social(_)
+                        | NpcAiAction::Spawn(_) => None,
                     })
                     .reduce(f32::max)
                     .unwrap_or(fallback)
@@ -225,14 +400,17 @@ impl SpawnedNpc {
             distance,
             angle: self.heading,
             class: None,
+            health: 1.0,
+            npc: None,
         };
-        self.choose_work_for(ahead, &[], now)
+        self.choose_work_for(ahead, &[], AiWorld::default(), now)
     }
 
     pub(super) fn choose_work_for(
         &mut self,
         target: TargetView,
         candidates: &[TargetView],
+        world: AiWorld<'_>,
         now: Instant,
     ) -> Chosen {
         self.combat_ai.aimed = None;
@@ -248,7 +426,7 @@ impl SpawnedNpc {
             return Chosen::Rules;
         }
         if self.combat_ai.queued.is_none() {
-            self.fire_trigger(target, candidates, now);
+            self.fire_trigger(target, candidates, world, now);
         }
         let enraged = self.is_enraged(now);
         let behavior = &self.template.behavior;
@@ -258,7 +436,55 @@ impl SpawnedNpc {
         let elapsed = now.saturating_duration_since(self.combat_ai.started.unwrap_or(now));
         let health = self.hp as f32 / self.max_hp as f32;
         let fallback = behavior.attack_range.max(60.0);
+        let roll = self.wander_rng.unit();
+        let hostile = !self.template.is_villager && self.can_be_attacked();
         let mut aimed = self.combat_ai.queued_target.take();
+        let at = Situation {
+            elapsed,
+            health,
+            origin: self.xyz,
+            heading: self.heading,
+            target,
+            candidates,
+            skills: &self.attack_skills,
+            fallback_range: fallback,
+            recent: &self.combat_ai.recent,
+            enraged,
+            damaged: &self.combat_ai.damaged,
+            now,
+            roll,
+            world,
+            npc: NpcView {
+                game_id: self.game_id,
+                space: self.space,
+                hostile,
+                spawn_xyz: self.spawn_xyz,
+                scale: self.template.scale,
+                abnormalities: &self.abnormalities,
+                party: self
+                    .template
+                    .behavior
+                    .party
+                    .as_ref()
+                    .map_or(&[], |party| party.members.as_slice()),
+                boss: self
+                    .template
+                    .behavior
+                    .party
+                    .as_ref()
+                    .and_then(|party| party.boss),
+                summoner: self.summoner.map(|summoner| summoner.id),
+            },
+            work_counts: &self.combat_ai.work_counts,
+            spawns_started: self.combat_ai.spawns_started,
+            works: &profile.attacks,
+            last_hit: self.combat_ai.last_hit,
+            last_target: self.combat_ai.last_target,
+            last_aggro_target: self.combat_ai.last_aggro_target,
+            category_asked_at: self.combat_ai.category_asked_at,
+            category_asked: Cell::new(false),
+            selected: Cell::new(None),
+        };
         let mut selected = self
             .combat_ai
             .queued
@@ -271,9 +497,10 @@ impl SpawnedNpc {
                 let range = match action {
                     NpcAiAction::Skill(id) => skill_range(&self.attack_skills, id, fallback),
                     NpcAiAction::Flee(_) => fallback,
-                    NpcAiAction::Move(_) | NpcAiAction::Event(_) | NpcAiAction::Social(_) => {
-                        f32::INFINITY
-                    }
+                    NpcAiAction::Move(_)
+                    | NpcAiAction::Event(_)
+                    | NpcAiAction::Social(_)
+                    | NpcAiAction::Spawn(_) => f32::INFINITY,
                 };
                 work.probability > 0.0
                     && distance <= scaled_range(range, work.distance_rate)
@@ -282,32 +509,33 @@ impl SpawnedNpc {
                         .work_ready
                         .get(&work.id)
                         .is_none_or(|&ready| now >= ready)
-                    && holds(
-                        &work.conditions,
-                        &Situation {
-                            elapsed,
-                            health,
-                            origin: self.xyz,
-                            heading: self.heading,
-                            target,
-                            candidates,
-                            skills: &self.attack_skills,
-                            fallback_range: fallback,
-                            recent: self.combat_ai.recent,
-                        },
-                    )
-                    .is_some_and(|chosen| {
+                    && {
+                        at.selected.set(None);
+                        true
+                    }
+                    && holds(&work.conditions, &at).is_some_and(|chosen| {
                         aimed = Some(chosen);
                         true
                     })
                     && self.wander_rng.unit() < f64::from(work.probability)
             });
         }
-        self.combat_ai.aimed = aimed.filter(|chosen| chosen.char_id != target.char_id);
+        let selector_choice = at.selected.get();
+        let category_asked = at.category_asked.get();
+        self.combat_ai.aimed =
+            aimed.filter(|chosen| (chosen.char_id, chosen.npc) != (target.char_id, target.npc));
         let Some(work) = selected else {
             return Chosen::Wait;
         };
         let action = work.action_for(enraged);
+        if selector_choice.is_some() {
+            self.combat_ai.last_target = selector_choice;
+        }
+        if category_asked {
+            self.combat_ai.category_asked_at = Some(now);
+        }
+        *self.combat_ai.work_counts.entry(work.id).or_default() += 1;
+        self.combat_ai.last_hit = false;
         self.combat_ai.recent.push(work.id);
         self.combat_ai.work_ready.insert(
             work.id,
@@ -327,6 +555,12 @@ impl SpawnedNpc {
                 let roll = self.wander_rng.unit();
                 self.combat_ai.finish_work(roll);
             }
+            NpcAiAction::Spawn(group) => {
+                self.combat_ai.pending_spawn = Some(group);
+                self.combat_ai.spawns_started += 1;
+                let roll = self.wander_rng.unit();
+                self.combat_ai.finish_work(roll);
+            }
             NpcAiAction::Skill(_) | NpcAiAction::Flee(_) => {}
         }
         Chosen::Act(action)
@@ -339,6 +573,7 @@ impl SpawnedNpc {
         &mut self,
         target: TargetView,
         candidates: &[TargetView],
+        world: AiWorld<'_>,
         now: Instant,
     ) -> bool {
         let Some(profile) = self.template.behavior.combat_ai.as_ref() else {
@@ -347,35 +582,82 @@ impl SpawnedNpc {
         let elapsed = now.saturating_duration_since(self.combat_ai.started.unwrap_or(now));
         let health = self.hp as f32 / self.max_hp as f32;
         let fallback = self.template.behavior.attack_range.max(60.0);
+        let enraged = self.is_enraged(now);
+        let roll = self.wander_rng.unit();
+        let hostile = !self.template.is_villager && self.can_be_attacked();
         let mut aimed = None;
+        let at = Situation {
+            elapsed,
+            health,
+            origin: self.xyz,
+            heading: self.heading,
+            target,
+            candidates,
+            skills: &self.attack_skills,
+            fallback_range: fallback,
+            recent: &self.combat_ai.recent,
+            enraged,
+            damaged: &self.combat_ai.damaged,
+            now,
+            roll,
+            world,
+            npc: NpcView {
+                game_id: self.game_id,
+                space: self.space,
+                hostile,
+                spawn_xyz: self.spawn_xyz,
+                scale: self.template.scale,
+                abnormalities: &self.abnormalities,
+                party: self
+                    .template
+                    .behavior
+                    .party
+                    .as_ref()
+                    .map_or(&[], |party| party.members.as_slice()),
+                boss: self
+                    .template
+                    .behavior
+                    .party
+                    .as_ref()
+                    .and_then(|party| party.boss),
+                summoner: self.summoner.map(|summoner| summoner.id),
+            },
+            work_counts: &self.combat_ai.work_counts,
+            spawns_started: self.combat_ai.spawns_started,
+            works: &profile.attacks,
+            last_hit: self.combat_ai.last_hit,
+            last_target: self.combat_ai.last_target,
+            last_aggro_target: self.combat_ai.last_aggro_target,
+            category_asked_at: self.combat_ai.category_asked_at,
+            category_asked: Cell::new(false),
+            selected: Cell::new(None),
+        };
         let trigger = profile.triggers.iter().find(|trigger| {
             self.combat_ai
                 .trigger_ready
                 .get(&trigger.id)
                 .is_none_or(|&ready| now >= ready)
-                && holds(
-                    &trigger.conditions,
-                    &Situation {
-                        elapsed,
-                        health,
-                        origin: self.xyz,
-                        heading: self.heading,
-                        target,
-                        candidates,
-                        skills: &self.attack_skills,
-                        fallback_range: fallback,
-                        recent: self.combat_ai.recent,
-                    },
-                )
-                .is_some_and(|chosen| {
+                && {
+                    at.selected.set(None);
+                    true
+                }
+                && holds(&trigger.conditions, &at).is_some_and(|chosen| {
                     aimed = Some(chosen);
                     true
                 })
                 && self.wander_rng.unit() < f64::from(trigger.probability)
         });
+        let selector_choice = at.selected.get();
+        let category_asked = at.category_asked.get();
         let Some(trigger) = trigger else {
             return false;
         };
+        if selector_choice.is_some() {
+            self.combat_ai.last_target = selector_choice;
+        }
+        if category_asked {
+            self.combat_ai.category_asked_at = Some(now);
+        }
         self.combat_ai.trigger_ready.insert(
             trigger.id,
             now + Duration::from_millis(u64::from(trigger.cooldown_ms)),
@@ -412,6 +694,33 @@ fn scaled_range(range: f32, rate: f32) -> f32 {
     if rate > 0.0 { range * rate } else { range }
 }
 
+/// The deciding NPC, as the AI conditions see it.
+struct NpcView<'a> {
+    game_id: u64,
+    space: WorldSpace,
+    /// Monsters count monsters as their side, villagers villagers (`GetNpcCountInRange`).
+    hostile: bool,
+    spawn_xyz: [f32; 3],
+    scale: f32,
+    /// Its abnormalities with their end (`IsInAbnormality`).
+    abnormalities: &'a [(u32, Instant)],
+    /// Its `TerritoryData` party's templates and boss.
+    party: &'a [tera_datacenter::EventNpc],
+    boss: Option<tera_datacenter::EventNpc>,
+    summoner: Option<u64>,
+}
+
+impl NpcView<'_> {
+    /// Whether another NPC belongs to this one's group: its party, or its side without one.
+    fn groups_with(&self, other: &super::fights::NpcSnapshot) -> bool {
+        if self.party.is_empty() {
+            other.hostile == self.hostile
+        } else {
+            self.party.iter().any(|member| member.key() == other.key)
+        }
+    }
+}
+
 /// What the AI conditions are checked against.
 struct Situation<'a> {
     elapsed: Duration,
@@ -423,17 +732,75 @@ struct Situation<'a> {
     candidates: &'a [TargetView],
     skills: &'a [tera_datacenter::NpcAttackSkill],
     fallback_range: f32,
-    recent: RecentWorks,
+    recent: &'a RecentWorks,
+    enraged: bool,
+    damaged: &'a DamagedHits,
+    now: Instant,
+    /// A uniform roll in `0..1` for random target selectors.
+    roll: f64,
+    world: AiWorld<'a>,
+    npc: NpcView<'a>,
+    work_counts: &'a HashMap<u32, u32>,
+    spawns_started: u32,
+    /// The NPC's authored works, for queries about a work's skill.
+    works: &'a [tera_datacenter::NpcAiAttack],
+    last_hit: bool,
+    last_target: Option<i32>,
+    last_aggro_target: Option<i32>,
+    category_asked_at: Option<Instant>,
+    /// Whether a recently-used skill category selector asked while checking.
+    category_asked: Cell<bool>,
+    /// The player a target selector chose while checking the current work.
+    selected: Cell<Option<i32>>,
 }
 
 /// Checks `conditions` in order and returns the player the work aims at when they all hold.
-/// Like the historical AI, a target selector (`PcTargetByDirection`, `...Ex`) chooses a player
-/// of the hate list, and the conditions after it look at that player.
+/// Like the historical AI, a target selector (`PcTargetByDirection`, `...Ex`, `...Hp`, ...)
+/// chooses a player of the hate list, and the conditions after it look at that player.
 fn holds(conditions: &[NpcAiCondition], at: &Situation<'_>) -> Option<TargetView> {
+    holds_from(conditions, at, at.target)
+}
+
+fn holds_from(
+    conditions: &[NpcAiCondition],
+    at: &Situation<'_>,
+    mut target: TargetView,
+) -> Option<TargetView> {
+    for condition in conditions {
+        match evaluate(condition, at, target) {
+            Some(Some(chosen)) => {
+                if chosen.npc.is_none() {
+                    at.selected.set(Some(chosen.char_id));
+                }
+                target = chosen;
+            }
+            Some(None) => {}
+            None => return None,
+        }
+    }
+    Some(target)
+}
+
+/// One condition: `None` when it fails, `Some(Some(player))` when a selector chose a player.
+fn evaluate(
+    condition: &NpcAiCondition,
+    at: &Situation<'_>,
+    target: TargetView,
+) -> Option<Option<TargetView>> {
     let range = |skill_id: u32, rate: f32| {
         scaled_range(skill_range(at.skills, skill_id, at.fallback_range), rate)
     };
-    let select = |direction: i32, spread: i32, near: f32, far: f32, mode: u8| {
+    let select = |direction: i32,
+                  spread: i32,
+                  near: f32,
+                  far: f32,
+                  mode: u8,
+                  health: Option<[f32; 2]>,
+                  abnormality: Option<u32>,
+                  category: Option<tera_datacenter::CategoryUse>| {
+        if category.is_some_and(|used| used.within_seconds.is_some()) {
+            at.category_asked.set(true);
+        }
         let accepted: Vec<_> = at
             .candidates
             .iter()
@@ -442,65 +809,360 @@ fn holds(conditions: &[NpcAiCondition], at: &Situation<'_>) -> Option<TargetView
                 let ground = super::dist_sq_2d(at.origin, view.xyz).sqrt();
                 (near..=far).contains(&ground)
                     && in_sector(view.angle, at.heading, direction, spread)
+                    && health.is_none_or(|[low, high]| (low..=high).contains(&view.health))
+                    && abnormality.is_none_or(|id| at.world.player_has(view.char_id, id))
+                    && category.is_none_or(|used| {
+                        at.world
+                            .player_used(view.char_id, used, at.category_asked_at, at.now)
+                    })
             })
             .collect();
-        pick(at.origin, mode, &accepted)
+        pick(at.origin, mode, at.roll, &accepted)
     };
-    let mut target = at.target;
-    for condition in conditions {
-        let distance = target.distance;
-        let holds = match condition {
-            NpcAiCondition::CombatTimeBelow(ms) => at.elapsed < Duration::from_millis(*ms),
-            NpcAiCondition::CombatTimeAbove(ms) => at.elapsed > Duration::from_millis(*ms),
-            NpcAiCondition::HealthBelow(ratio) => at.health < *ratio,
-            NpcAiCondition::HealthAbove(ratio) => at.health > *ratio,
-            NpcAiCondition::TargetDirAbove(degrees) => {
-                target_dir(target.angle, at.heading) > *degrees
-            }
-            NpcAiCondition::TargetDirBelow(degrees) => {
-                target_dir(target.angle, at.heading) < *degrees
-            }
-            NpcAiCondition::TargetInArea {
-                direction,
-                range: spread,
-                min_distance,
-                max_distance,
-                pick: mode,
-            } => match select(*direction, *spread, *min_distance, *max_distance, *mode) {
-                Some(chosen) => {
-                    target = chosen;
-                    true
-                }
-                None => false,
-            },
-            NpcAiCondition::TargetInSector {
-                direction,
-                range: spread,
-                skill_id,
-                max_rate,
-                pick: mode,
-            } => match select(*direction, *spread, 0.0, range(*skill_id, *max_rate), *mode) {
-                Some(chosen) => {
-                    target = chosen;
-                    true
-                }
-                None => false,
-            },
-            NpcAiCondition::InSkillRange(skill_id, rate) => distance <= range(*skill_id, *rate),
-            NpcAiCondition::TargetClassIn(classes) => {
-                target.class.is_some_and(|class| classes.contains(&class))
-            }
-            NpcAiCondition::PrevAttack {
-                last_only,
-                work,
-                expected,
-            } => at.recent.matches(*last_only, *work) == *expected,
-        };
-        if !holds {
-            return None;
+    let check = |holds: bool| holds.then_some(None);
+    let compare = |compare: &tera_datacenter::Compare, left: f64, right: f64| {
+        check(compare.test(left, right))
+    };
+    match condition {
+        NpcAiCondition::CombatTimeBelow(ms) => check(at.elapsed < Duration::from_millis(*ms)),
+        NpcAiCondition::CombatTimeAbove(ms) => check(at.elapsed > Duration::from_millis(*ms)),
+        NpcAiCondition::HealthBelow(ratio) => check(at.health < *ratio),
+        NpcAiCondition::HealthAbove(ratio) => check(at.health > *ratio),
+        NpcAiCondition::TargetDirAbove(degrees) => {
+            check(target_dir(target.angle, at.heading) > *degrees)
+        }
+        NpcAiCondition::TargetDirBelow(degrees) => {
+            check(target_dir(target.angle, at.heading) < *degrees)
+        }
+        NpcAiCondition::TargetInArea {
+            direction,
+            range: spread,
+            min_distance,
+            max_distance,
+            pick: mode,
+            health,
+            abnormality,
+            skill_category,
+        } => select(
+            *direction,
+            *spread,
+            *min_distance,
+            *max_distance,
+            *mode,
+            *health,
+            *abnormality,
+            *skill_category,
+        )
+        .map(Some),
+        NpcAiCondition::TargetInSector {
+            direction,
+            range: spread,
+            skill_id,
+            max_rate,
+            pick: mode,
+            skill_category,
+        } => select(
+            *direction,
+            *spread,
+            0.0,
+            range(*skill_id, *max_rate),
+            *mode,
+            None,
+            None,
+            *skill_category,
+        )
+        .map(Some),
+        NpcAiCondition::InSkillRange(skill_id, rate) => {
+            check(target.distance <= range(*skill_id, *rate))
+        }
+        NpcAiCondition::TargetClassIn(classes) => {
+            check(target.class.is_some_and(|class| classes.contains(&class)))
+        }
+        NpcAiCondition::PrevAttack {
+            last_only,
+            work,
+            expected,
+        } => check(at.recent.matches(*last_only, *work) == *expected),
+        NpcAiCondition::TargetDistance { compare: op, value } => compare(
+            op,
+            f64::from(super::dist_sq_3d(at.origin, target.xyz).sqrt()),
+            f64::from(*value),
+        ),
+        NpcAiCondition::TargetDistanceScaled { compare: op, value } => {
+            let scale = if at.npc.scale > 0.0 {
+                at.npc.scale
+            } else {
+                1.0
+            };
+            compare(
+                op,
+                f64::from(super::dist_sq_3d(at.origin, target.xyz).sqrt() / scale),
+                f64::from(*value),
+            )
+        }
+        NpcAiCondition::TargetHealth { compare: op, value } => {
+            compare(op, f64::from(target.health), f64::from(*value))
+        }
+        NpcAiCondition::InAnger(expected) => check(at.enraged == *expected),
+        NpcAiCondition::DamagedCount {
+            seconds,
+            compare: op,
+            value,
+        } => compare(
+            op,
+            f64::from(at.damaged.within(*seconds, at.now)),
+            f64::from(*value),
+        ),
+        NpcAiCondition::InAbnormality { id, expected } => {
+            let carries = at
+                .npc
+                .abnormalities
+                .iter()
+                .any(|&(abnormality, until)| abnormality == *id && until > at.now);
+            check(carries == *expected)
+        }
+        NpcAiCondition::TargetInAbnormality { id, expected } => {
+            check(at.world.player_has(target.char_id, *id) == *expected)
+        }
+        NpcAiCondition::PlayersInArea {
+            min_distance,
+            max_distance,
+            range: spread,
+            offset,
+            direction,
+            target_only,
+            compare: op,
+            value,
+            scaled,
+        } => {
+            let scale = match scaled {
+                None => 1.0,
+                Some(0) => at.npc.scale,
+                Some(skill) => skill_range(at.skills, *skill, at.fallback_range),
+            };
+            let (min_distance, max_distance) = (min_distance * scale, max_distance * scale);
+            let facing = at
+                .heading
+                .wrapping_add(((direction * 65_536 / 360) & 0xffff) as u16 as i16);
+            let (sin, cos) = (f32::from(facing) * (PI / 32_768.0)).sin_cos();
+            let center = [
+                at.origin[0] + cos * offset,
+                at.origin[1] + sin * offset,
+                at.origin[2],
+            ];
+            let inside = |view: &TargetView| {
+                let ground = super::dist_sq_2d(center, view.xyz).sqrt();
+                let from_center = TargetView::new(center, view.xyz, ground, None);
+                (min_distance..=max_distance).contains(&ground)
+                    && in_sector(from_center.angle, at.heading, *direction, *spread)
+            };
+            let count = if *target_only {
+                u32::from(inside(&target))
+            } else {
+                at.candidates.iter().filter(|view| inside(view)).count() as u32
+            };
+            compare(op, f64::from(count), f64::from(*value))
+        }
+        NpcAiCondition::AbnormalPlayers {
+            abnormality,
+            min_distance,
+            max_distance,
+            compare: op,
+            value,
+        } => {
+            let count = at
+                .world
+                .players_in(at.npc.space)
+                .filter(|&(char_id, xyz)| {
+                    let ground = super::dist_sq_2d(at.origin, xyz).sqrt();
+                    (*min_distance..=*max_distance).contains(&ground)
+                        && at.world.player_has(char_id, *abnormality)
+                })
+                .count();
+            compare(op, count as f64, f64::from(*value))
+        }
+        NpcAiCondition::PlayersInWorkRange {
+            work,
+            min_rate,
+            max_rate,
+            compare: op,
+            value,
+        } => {
+            let reach =
+                at.works.iter().find(|attack| attack.id == *work).and_then(
+                    |attack| match attack.action {
+                        NpcAiAction::Skill(skill) => {
+                            Some(skill_range(at.skills, skill, at.fallback_range))
+                        }
+                        _ => None,
+                    },
+                )?;
+            let (near, far) = (reach * min_rate, reach * max_rate);
+            let count = at
+                .candidates
+                .iter()
+                .filter(|view| {
+                    (near..=far).contains(&super::dist_sq_3d(at.origin, view.xyz).sqrt())
+                })
+                .count();
+            compare(op, count as f64, f64::from(*value))
+        }
+        NpcAiCondition::NpcsInRange {
+            range: reach,
+            compare: op,
+            value,
+        } => {
+            let count = at.world.npcs.map_or(0, |npcs| {
+                npcs.iter()
+                    .filter(|&(&id, other)| {
+                        id != at.npc.game_id
+                            && other.space == at.npc.space
+                            && at.npc.groups_with(other)
+                            && super::dist_sq_2d(at.origin, other.xyz) <= reach * reach
+                    })
+                    .count()
+            });
+            compare(op, count as f64, f64::from(*value))
+        }
+        NpcAiCondition::OutOfCombatSpace { distance, expected } => {
+            let away = super::dist_sq_2d(at.origin, at.npc.spawn_xyz).sqrt() > *distance;
+            check(away == *expected)
+        }
+        NpcAiCondition::PatternTime { compare: op, value } => {
+            compare(op, at.elapsed.as_millis() as f64, *value)
+        }
+        NpcAiCondition::WorkCount {
+            work,
+            compare: op,
+            value,
+        } => compare(
+            op,
+            f64::from(at.work_counts.get(work).copied().unwrap_or(0)),
+            f64::from(*value),
+        ),
+        NpcAiCondition::LastAttackHit(expected) => check(at.last_hit == *expected),
+        NpcAiCondition::NpcInArea {
+            direction,
+            range: spread,
+            min_distance,
+            max_distance,
+            pick: mode,
+            all,
+            template,
+            health,
+            abnormality,
+            reaction,
+        } => {
+            let npcs = at.world.npcs?;
+            let accepted: Vec<TargetView> = npcs
+                .iter()
+                .filter(|&(&id, other)| {
+                    let ground = super::dist_sq_2d(at.origin, other.xyz).sqrt();
+                    let view = TargetView::new(at.origin, other.xyz, ground, None);
+                    id != at.npc.game_id
+                        && other.space == at.npc.space
+                        && !other.returning
+                        && (*all || at.npc.groups_with(other))
+                        && template.is_none_or(|template| other.key.template_id == template)
+                        && health.is_none_or(|[low, high]| (low..=high).contains(&other.health))
+                        && abnormality.is_none_or(|id| other.abnormalities.contains(&id))
+                        && reaction.is_none_or(|_| other.in_reaction)
+                        && (*min_distance..=*max_distance).contains(&ground)
+                        && in_sector(view.angle, at.heading, *direction, *spread)
+                })
+                .filter_map(|(&id, _)| at.world.npc_view(at.origin, id))
+                .collect();
+            // The index is a map: order by game ID so ties and random picks are stable.
+            let mut accepted = accepted;
+            accepted.sort_by_key(|view| view.npc);
+            pick(at.origin, *mode, at.roll, &accepted).map(Some)
+        }
+        NpcAiCondition::Boss => {
+            let boss = at.npc.boss?;
+            let npcs = at.world.npcs?;
+            let (&id, _) = npcs
+                .iter()
+                .filter(|(_, other)| other.space == at.npc.space && other.key == boss.key())
+                .min_by(|a, b| {
+                    super::dist_sq_2d(at.origin, a.1.xyz)
+                        .total_cmp(&super::dist_sq_2d(at.origin, b.1.xyz))
+                })?;
+            at.world.npc_view(at.origin, id).map(Some)
+        }
+        NpcAiCondition::BossDistance { compare: op, value } => {
+            let distance = at
+                .npc
+                .boss
+                .zip(at.world.npcs)
+                .and_then(|(boss, npcs)| {
+                    npcs.values()
+                        .filter(|other| other.space == at.npc.space && other.key == boss.key())
+                        .map(|other| super::dist_sq_2d(at.origin, other.xyz).sqrt())
+                        .min_by(f32::total_cmp)
+                })
+                .unwrap_or(0.0);
+            compare(op, f64::from(distance), f64::from(*value))
+        }
+        NpcAiCondition::Owner => at
+            .npc
+            .summoner
+            .and_then(|owner| at.world.npc_view(at.origin, owner))
+            .map(Some),
+        NpcAiCondition::OwnerTarget => at
+            .npc
+            .summoner
+            .and_then(|owner| at.world.npcs?.get(&owner)?.aggro_target)
+            .and_then(|player| at.world.player_view(at.origin, player))
+            .map(Some),
+        NpcAiCondition::PlayerInReaction {
+            direction,
+            range: spread,
+            min_distance,
+            max_distance,
+            kind: _,
+        } => at
+            .candidates
+            .iter()
+            .find(|view| {
+                let ground = super::dist_sq_2d(at.origin, view.xyz).sqrt();
+                (*min_distance..=*max_distance).contains(&ground)
+                    && in_sector(view.angle, at.heading, *direction, *spread)
+                    && at.world.player_in_reaction(view.char_id)
+            })
+            .map(|view| Some(*view)),
+        NpcAiCondition::TargetInReaction { kind: _, expected } => {
+            let reacting = match target.npc {
+                Some(id) => at
+                    .world
+                    .npcs
+                    .and_then(|npcs| npcs.get(&id))
+                    .is_some_and(|other| other.in_reaction),
+                None => at.world.player_in_reaction(target.char_id),
+            };
+            check(reacting == *expected)
+        }
+        NpcAiCondition::LastAggroTarget => at
+            .last_aggro_target
+            .and_then(|id| at.candidates.iter().find(|view| view.char_id == id))
+            .map(|view| Some(*view)),
+        NpcAiCondition::DynamicSpawnCount { compare: op, value } => {
+            compare(op, f64::from(at.spawns_started), f64::from(*value))
+        }
+        NpcAiCondition::LastTarget => at
+            .last_target
+            .and_then(|id| at.candidates.iter().find(|view| view.char_id == id))
+            .map(|view| Some(*view)),
+        NpcAiCondition::Any(alternatives) => alternatives
+            .iter()
+            .find_map(|alternative| holds_from(alternative, at, target))
+            .map(|chosen| (chosen.char_id != target.char_id).then_some(chosen)),
+        NpcAiCondition::NoTarget(selector) => {
+            let before = at.selected.get();
+            let found = evaluate(selector, at, target).is_some();
+            at.selected.set(before);
+            check(!found)
         }
     }
-    Some(target)
 }
 
 #[cfg(test)]
@@ -541,16 +1203,384 @@ mod tests {
             at(2, [100.0, 100.0, 0.0]),
             at(3, [0.0, -500.0, 0.0]),
         ];
-        assert_eq!(pick([0.0; 3], 0, &views).unwrap().char_id, 2);
-        assert_eq!(pick([0.0; 3], 1, &views).unwrap().char_id, 3);
+        assert_eq!(pick([0.0; 3], 0, 0.0, &views).unwrap().char_id, 2);
+        assert_eq!(pick([0.0; 3], 1, 0.0, &views).unwrap().char_id, 3);
         assert_eq!(
-            pick([0.0; 3], 2, &views).unwrap().char_id,
+            pick([0.0; 3], 2, 0.0, &views).unwrap().char_id,
             1,
             "angle 0 is smallest"
         );
-        assert!(pick([0.0; 3], 0, &[]).is_none());
+        assert!(pick([0.0; 3], 0, 0.0, &[]).is_none());
+        // `PcTargetByAreaRandom`: the roll indexes the accepted players.
+        let random = |roll| pick([0.0; 3], PICK_RANDOM, roll, &views).unwrap().char_id;
+        assert_eq!((random(0.0), random(0.5), random(0.999)), (1, 2, 3));
+        assert!(pick([0.0; 3], PICK_RANDOM, 0.5, &[]).is_none());
     }
 
+    /// The shared parts of a test situation; `at` borrows them.
+    struct Fixture {
+        recent: RecentWorks,
+        damaged: DamagedHits,
+        work_counts: HashMap<u32, u32>,
+        abnormalities: Vec<(u32, Instant)>,
+        now: Instant,
+    }
+
+    impl Fixture {
+        fn new() -> Self {
+            Self {
+                recent: RecentWorks::default(),
+                damaged: DamagedHits::default(),
+                work_counts: HashMap::new(),
+                abnormalities: Vec::new(),
+                now: Instant::now(),
+            }
+        }
+
+        fn at<'a>(&'a self, target: TargetView, candidates: &'a [TargetView]) -> Situation<'a> {
+            Situation {
+                elapsed: Duration::ZERO,
+                health: 1.0,
+                origin: [0.0; 3],
+                heading: 0,
+                target,
+                candidates,
+                skills: &[],
+                fallback_range: 60.0,
+                recent: &self.recent,
+                enraged: true,
+                damaged: &self.damaged,
+                now: self.now,
+                roll: 0.0,
+                world: AiWorld::default(),
+                npc: NpcView {
+                    game_id: 1,
+                    space: WorldSpace::Shared(5),
+                    hostile: true,
+                    spawn_xyz: [0.0; 3],
+                    scale: 2.0,
+                    abnormalities: &self.abnormalities,
+                    party: &[],
+                    boss: None,
+                    summoner: None,
+                },
+                work_counts: &self.work_counts,
+                spawns_started: 0,
+                works: &[],
+                last_hit: false,
+                last_target: None,
+                last_aggro_target: None,
+                category_asked_at: None,
+                category_asked: Cell::new(false),
+                selected: Cell::new(None),
+            }
+        }
+    }
+
+    #[test]
+    fn numeric_queries_compare_distance_target_health_anger_and_recent_hits() {
+        use tera_datacenter::Compare;
+        let mut fixture = Fixture::new();
+        let now = fixture.now;
+        for ago in [70, 8, 2, 1] {
+            fixture.damaged.record(now - Duration::from_secs(ago));
+        }
+        fixture.damaged.record(now);
+        // The 70 s old hit left the 64 s ring when the later ones arrived.
+        assert_eq!(fixture.damaged.within(64, now), 4);
+        assert_eq!(fixture.damaged.within(3, now), 3);
+        let target = TargetView::new([0.0; 3], [300.0, 0.0, 400.0], 300.0, None)
+            .of(7)
+            .with_health(30, 100);
+        let at = fixture.at(target, &[]);
+        let check = |condition| holds(&[condition], &at).is_some();
+        // 3D distance: 500 although the ground distance is 300; 250 over the NPC scale of 2.
+        assert!(check(NpcAiCondition::TargetDistance {
+            compare: Compare::Greater,
+            value: 450.0
+        }));
+        assert!(check(NpcAiCondition::TargetDistanceScaled {
+            compare: Compare::Equal,
+            value: 250.0
+        }));
+        assert!(check(NpcAiCondition::TargetHealth {
+            compare: Compare::Less,
+            value: 0.5
+        }));
+        assert!(!check(NpcAiCondition::InAnger(false)));
+        assert!(check(NpcAiCondition::DamagedCount {
+            seconds: 3,
+            compare: Compare::Equal,
+            value: 3
+        }));
+        assert!(!check(NpcAiCondition::DamagedCount {
+            seconds: 10,
+            compare: Compare::Less,
+            value: 2
+        }));
+    }
+
+    #[test]
+    fn own_state_queries_read_abnormalities_spawn_distance_work_counts_and_hits() {
+        use tera_datacenter::Compare;
+        let mut fixture = Fixture::new();
+        let now = fixture.now;
+        fixture.abnormalities = vec![(28803, now + Duration::from_secs(5)), (9, now)];
+        fixture.work_counts.insert(210, 2);
+        let target = TargetView::new([0.0; 3], [100.0, 0.0, 0.0], 100.0, None).of(7);
+        let mut at = fixture.at(target, &[]);
+        at.origin = [1300.0, 0.0, 0.0];
+        at.last_hit = true;
+        let check = |at: &Situation<'_>, condition| holds(&[condition], at).is_some();
+        assert!(check(
+            &at,
+            NpcAiCondition::InAbnormality {
+                id: 28803,
+                expected: true
+            }
+        ));
+        // An abnormality that ended this instant no longer counts.
+        assert!(check(
+            &at,
+            NpcAiCondition::InAbnormality {
+                id: 9,
+                expected: false
+            }
+        ));
+        assert!(check(
+            &at,
+            NpcAiCondition::OutOfCombatSpace {
+                distance: 1200.0,
+                expected: true
+            }
+        ));
+        assert!(!check(
+            &at,
+            NpcAiCondition::OutOfCombatSpace {
+                distance: 1500.0,
+                expected: true
+            }
+        ));
+        assert!(check(
+            &at,
+            NpcAiCondition::WorkCount {
+                work: 210,
+                compare: Compare::Greater,
+                value: 0
+            }
+        ));
+        assert!(check(
+            &at,
+            NpcAiCondition::WorkCount {
+                work: 903,
+                compare: Compare::Equal,
+                value: 0
+            }
+        ));
+        assert!(check(&at, NpcAiCondition::LastAttackHit(true)));
+        at.elapsed = Duration::from_secs(20);
+        assert!(check(
+            &at,
+            NpcAiCondition::PatternTime {
+                compare: Compare::Greater,
+                value: 15_000.0
+            }
+        ));
+    }
+
+    #[test]
+    fn hp_and_area_selectors_filter_and_order_the_hate_list() {
+        use tera_datacenter::Compare;
+        let fixture = Fixture::new();
+        let at_xyz = |char_id, xyz: [f32; 3], hp| {
+            TargetView::new([0.0; 3], xyz, 0.0, None)
+                .of(char_id)
+                .with_health(hp, 100)
+        };
+        let views = [
+            at_xyz(1, [100.0, 0.0, 0.0], 90),
+            at_xyz(2, [200.0, 0.0, 0.0], 15),
+            at_xyz(3, [-150.0, 0.0, 0.0], 5),
+        ];
+        let at = fixture.at(views[0], &views);
+        let by_hp = |pick, health| NpcAiCondition::TargetInArea {
+            direction: 0,
+            range: 360,
+            min_distance: 0.0,
+            max_distance: 300.0,
+            pick,
+            health,
+            abnormality: None,
+            skill_category: None,
+        };
+        // `PcTargetByHp(1,360,0,300,0,0.2,0)`: the nearest below 20 % HP.
+        assert_eq!(
+            holds(&[by_hp(0, Some([0.0, 0.2]))], &at).unwrap().char_id,
+            3
+        );
+        assert_eq!(holds(&[by_hp(3, None)], &at).unwrap().char_id, 3);
+        assert_eq!(holds(&[by_hp(4, None)], &at).unwrap().char_id, 1);
+        assert_eq!(holds(&[by_hp(PICK_FIRST, None)], &at).unwrap().char_id, 1);
+        assert!(holds(&[by_hp(0, Some([0.5, 0.6]))], &at).is_none());
+        // `== 0`: no player qualifies, so the target stays.
+        at.selected.set(None);
+        let none = NpcAiCondition::NoTarget(Box::new(by_hp(0, Some([0.5, 0.6]))));
+        assert_eq!(holds(&[none], &at).unwrap().char_id, 1);
+        assert!(at.selected.get().is_none());
+        // `GetRangePcNum(0, 200, 90, 0, 180, 0)`: one player within 200 behind the NPC.
+        let behind = |target_only, value| NpcAiCondition::PlayersInArea {
+            min_distance: 0.0,
+            max_distance: 200.0,
+            range: 90,
+            offset: 0.0,
+            direction: 180,
+            target_only,
+            compare: Compare::Equal,
+            value,
+            scaled: None,
+        };
+        assert!(holds(&[behind(false, 1)], &at).is_some());
+        assert!(holds(&[behind(true, 0)], &at).is_some());
+        // `OR`: the first alternative that holds decides the target.
+        let any = NpcAiCondition::Any(vec![vec![by_hp(0, Some([0.5, 0.6]))], vec![by_hp(1, None)]]);
+        assert_eq!(holds(&[any], &at).unwrap().char_id, 2);
+        at.selected.set(None);
+        assert_eq!(
+            holds(
+                &[
+                    by_hp(1, None),
+                    NpcAiCondition::TargetHealth {
+                        compare: Compare::Less,
+                        value: 0.2
+                    }
+                ],
+                &at
+            )
+            .unwrap()
+            .char_id,
+            2,
+            "later terms look at the selected player"
+        );
+        assert_eq!(at.selected.get(), Some(2));
+    }
+
+    #[test]
+    fn npc_selectors_aim_at_party_members_the_boss_and_the_owner() {
+        use super::super::fights::NpcSnapshot;
+        use tera_datacenter::{EventNpc, QuestNpc};
+        let snapshot = |template, xyz, health: f32, abnormalities: Vec<u32>| NpcSnapshot {
+            space: WorldSpace::Shared(5),
+            xyz,
+            hostile: true,
+            ally_fighter: false,
+            returning: false,
+            key: QuestNpc {
+                hunting_zone_id: 10,
+                template_id: template,
+            },
+            health,
+            abnormalities,
+            in_reaction: template == 22,
+            aggro_target: (template == 30).then_some(7),
+        };
+        let index: NpcIndex = [
+            (2, snapshot(20, [100.0, 0.0, 0.0], 0.3, vec![45603])),
+            (3, snapshot(21, [200.0, 0.0, 0.0], 0.9, vec![])),
+            (4, snapshot(22, [150.0, 0.0, 0.0], 1.0, vec![])),
+            (5, snapshot(30, [300.0, 0.0, 0.0], 1.0, vec![])),
+            (6, snapshot(99, [50.0, 0.0, 0.0], 0.1, vec![])),
+        ]
+        .into_iter()
+        .collect();
+        let party = [20, 21, 22, 30].map(|template_id| EventNpc {
+            hunting_zone_id: 10,
+            template_id,
+        });
+        let fixture = Fixture::new();
+        let target = TargetView::new([0.0; 3], [10.0, 0.0, 0.0], 10.0, None).of(7);
+        let mut at = fixture.at(target, &[]);
+        at.world = AiWorld {
+            online: None,
+            npcs: Some(&index),
+        };
+        at.npc.party = &party;
+        at.npc.boss = Some(party[3]);
+        at.npc.summoner = Some(5);
+        let area = |pick, all, health, abnormality, reaction| NpcAiCondition::NpcInArea {
+            direction: 0,
+            range: 360,
+            min_distance: 0.0,
+            max_distance: 1000.0,
+            pick,
+            all,
+            template: None,
+            health,
+            abnormality,
+            reaction,
+        };
+        let chosen = |condition| holds(&[condition], &at).and_then(|view| view.npc);
+        // The nearest party member; 99:99 is closer but outside the party.
+        assert_eq!(chosen(area(0, false, None, None, None)), Some(2));
+        assert_eq!(chosen(area(0, true, None, None, None)), Some(6));
+        assert_eq!(chosen(area(4, false, None, None, None)), Some(4));
+        assert_eq!(
+            chosen(area(0, false, Some([0.5, 1.0]), None, None)),
+            Some(4)
+        );
+        assert_eq!(
+            chosen(area(PICK_FIRST, false, None, Some(45603), None)),
+            Some(2)
+        );
+        assert_eq!(
+            chosen(area(PICK_FIRST, false, None, None, Some(0))),
+            Some(4)
+        );
+        assert_eq!(chosen(NpcAiCondition::Boss), Some(5));
+        assert!(
+            holds(
+                &[NpcAiCondition::BossDistance {
+                    compare: tera_datacenter::Compare::Equal,
+                    value: 300.0
+                }],
+                &at
+            )
+            .is_some()
+        );
+        assert_eq!(chosen(NpcAiCondition::Owner), Some(5));
+        // An NPC choice is not a player choice for `PcTargetByLastTarget`.
+        assert!(at.selected.get().is_none());
+        // Party members count toward `GetNpcCountInRange`, other NPCs do not.
+        assert!(
+            holds(
+                &[NpcAiCondition::NpcsInRange {
+                    range: 1000.0,
+                    compare: tera_datacenter::Compare::Equal,
+                    value: 4
+                }],
+                &at
+            )
+            .is_some()
+        );
+    }
+
+    #[test]
+    fn last_target_returns_to_the_player_a_selector_chose() {
+        let fixture = Fixture::new();
+        let views = [
+            TargetView::new([0.0; 3], [100.0, 0.0, 0.0], 100.0, None).of(1),
+            TargetView::new([0.0; 3], [200.0, 0.0, 0.0], 200.0, None).of(2),
+        ];
+        let mut at = fixture.at(views[0], &views);
+        assert!(holds(&[NpcAiCondition::LastTarget], &at).is_none());
+        at.last_target = Some(2);
+        assert_eq!(
+            holds(&[NpcAiCondition::LastTarget], &at).unwrap().char_id,
+            2
+        );
+        // A last target that left the hate list cannot be chosen.
+        at.last_target = Some(9);
+        assert!(holds(&[NpcAiCondition::LastTarget], &at).is_none());
+    }
     #[test]
     fn recent_works_hold_the_last_ten_and_start_in_slot_one() {
         let mut recent = RecentWorks::default();

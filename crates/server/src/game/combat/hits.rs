@@ -30,7 +30,7 @@ pub(super) async fn resolve_skill_hits(
     let space = visit.world_space();
     let char_id = visit.character().Id;
     let template_id = visit.template_id();
-    let raw_skill_id = (skill_id & SKILL_TEMPLATE_MASK) as u32;
+    let raw_skill_id = skill_template(skill_id);
     let air_rule =
         tera_assets::skill_air_reaction(template_id, raw_skill_id, spec.targeting_index as usize);
     let skill_info = catalog.combat.player_skill(template_id, raw_skill_id);
@@ -180,7 +180,7 @@ pub(super) async fn resolve_skill_hits(
         } else {
             visit.fallback_usage.record(Fallback::PlayerSkill {
                 template_id,
-                skill_id: (skill_id & SKILL_TEMPLATE_MASK) as u32,
+                skill_id: skill_template(skill_id),
                 reason: PlayerReason::EstimatedDamage,
             });
             // Deterministic-spread crit & variance roll seeded by hit_id.
@@ -212,10 +212,7 @@ pub(super) async fn resolve_skill_hits(
                     xyz,
                     skill_categories,
                     scale: threat_scale,
-                    effect: tera_assets::skill_aggro(
-                        template_id,
-                        (skill_id & SKILL_TEMPLATE_MASK) as u32,
-                    ),
+                    effect: tera_assets::skill_aggro(template_id, skill_template(skill_id)),
                 },
                 damage,
             ) else {
@@ -228,6 +225,7 @@ pub(super) async fn resolve_skill_hits(
             };
             (outcome, air, timing.map(|_| std::time::Instant::now()))
         };
+        visit.combat.pve_dealt_at = Some(tokio::time::Instant::now());
         if outcome.applied_damage > 0 {
             landed = true;
             hits_landed = hits_landed.saturating_add(1);

@@ -36,6 +36,8 @@ pub enum NpcReason {
 pub enum TravelReason {
     MissingDestination,
     RetainedHeading,
+    /// The departure script has no `playingTime`, so travel waits the default length.
+    MissingScriptLength,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]

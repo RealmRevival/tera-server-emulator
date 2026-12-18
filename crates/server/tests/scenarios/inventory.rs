@@ -23,7 +23,7 @@ async fn configured_companion_registration_consumes_the_selected_owned_stack_onc
     let (address, server) = host_test_world(db, Arc::new(catalog), None, 1).await;
     let mut alice = TestClient::connect(address, "first", 1).await;
     let request = |db_id| C_USE_ITEM {
-        OwnerId: online::game_id(1),
+        OwnerId: player_game_id(1),
         DbId: db_id,
         ItemId: 299020,
         ..Default::default()

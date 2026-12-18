@@ -117,6 +117,7 @@ impl SpawnedNpc {
                         Some(player.class),
                     )
                     .of(id)
+                    .with_health(player.hp, player.max_hp)
                 })
             })
             .collect()
@@ -135,6 +136,7 @@ impl SpawnedNpc {
         // A forced top target (`TopAggro`) keeps the NPC while it lasts.
         if let Some((forced, until)) = self.forced_top {
             if until > Instant::now() && self.threat.contains_key(&forced) {
+                self.note_aggro_change(Some(forced));
                 self.aggro_target = Some(forced);
                 return self.aggro_target;
             }
@@ -150,6 +152,7 @@ impl SpawnedNpc {
             })
             .map(|(&id, _)| id);
         if top.is_some() && top != current {
+            self.note_aggro_change(top);
             self.aggro_target = top;
             if let Some(entry) = top.and_then(|id| self.threat.get_mut(&id)) {
                 *entry += constant("aggro_new_target_bonus");

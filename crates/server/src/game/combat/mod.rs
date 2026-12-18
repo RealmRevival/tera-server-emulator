@@ -2,7 +2,7 @@
 mod flights;
 use flights::{Flight, Launch, next_projectile_id};
 mod lifecycle;
-pub use lifecycle::tick;
+pub use lifecycle::{tick, update_stance};
 mod dispatch;
 pub use dispatch::dispatch;
 pub use skills::play_item_skill;
@@ -49,7 +49,13 @@ use loot::*;
 use revive::*;
 use skills::*;
 
+/// Packed skill IDs carry the skill type in the high nibble above the template ID.
 const SKILL_TEMPLATE_MASK: u64 = 0x0FFF_FFFF;
+
+/// The skill template ID of a packed wire skill ID (`C_START_SKILL@SkillId` and kin).
+pub(crate) fn skill_template(packed: u64) -> u32 {
+    (packed & SKILL_TEMPLATE_MASK) as u32
+}
 
 #[derive(Default)]
 pub struct CombatState {
@@ -71,6 +77,8 @@ pub struct CombatState {
     boss_gauges: HashSet<u64>,
     in_combat: bool,
     last_combat_at: Option<tokio::time::Instant>,
+    /// When the player last hit an NPC (the historical PvE damage-dealt time).
+    pve_dealt_at: Option<tokio::time::Instant>,
     next_action_id: u32,
     next_hit_id: u32,
     /// Targets accepted by `C_CAN_LOCKON_TARGET` for the current lock-on skill.
@@ -286,7 +294,7 @@ impl CombatState {
         });
         let hit = self.pending_hits.iter().map(|h| h.due_at).min();
         let stance = if self.in_combat && self.active_skill.is_none() {
-            self.last_combat_at.map(|t| t + combat_peace_grace())
+            self.last_combat_at.map(|t| t + COMBAT_PEACE_GRACE)
         } else {
             None
         };
@@ -304,12 +312,18 @@ impl CombatState {
     }
 }
 
-/// Time without combat actions before the stance ends (`UserCombatStatus@timeoutOnPve`).
-/// Grace period before leaving combat once no living enemy holds aggro on the player.
-/// Matches the client's weapon-sheathe cadence (the historical server exits combat when no
-/// enemy holds aggro rather than waiting the full 15 s `timeoutOnPve`).
-fn combat_peace_grace() -> Duration {
-    Duration::from_secs(2)
+/// Pause after the last combat action before the stance is re-evaluated.
+///
+/// The historical server leaves PvE combat on its next status update once no living enemy
+/// holds the player in its aggro list; while one still does, it leaves once
+/// [`combat_timeout_pve`] passes without PvE damage dealt or taken. The 2 s pause stands in for
+/// that update cadence (an emulator choice, not a datasheet value).
+const COMBAT_PEACE_GRACE: Duration = Duration::from_secs(2);
+
+/// `UserCombatStatus@timeoutOnPve`: PvE damage dealt or taken within it starts the combat
+/// stance and keeps it while an enemy holds aggro.
+fn combat_timeout_pve() -> Duration {
+    Duration::from_millis(tera_assets::constant("combat_timeout_pve_ms") as u64)
 }
 
 fn stamina_frame(current: i32, max: i32) -> io::Result<Vec<u8>> {

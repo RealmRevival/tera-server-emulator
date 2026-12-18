@@ -94,14 +94,14 @@ async fn locking_onto_a_player_tells_that_player() {
     let skill = (1u64 << 28) | 10100;
     alice
         .send(C_CAN_LOCKON_TARGET {
-            Target: online::game_id(2),
+            Target: player_game_id(2),
             Unk: 3,
             SkillId: skill,
         })
         .await;
     assert!(alice.receive_next::<S_CAN_LOCKON_TARGET>().await.Success);
     let locked = boris.receive_next::<S_LOCKON_YOU>().await;
-    assert_eq!((locked.Source, locked.SkillId), (online::game_id(1), skill));
+    assert_eq!((locked.Source, locked.SkillId), (player_game_id(1), skill));
     drop((alice, boris));
     server.await.unwrap();
 }

@@ -33,6 +33,7 @@ mod movement;
 mod perception;
 mod presentation;
 mod spawn;
+mod summons;
 
 pub use aggro::AggroSource;
 use combat::ActiveNpcAttack;
@@ -240,6 +241,8 @@ pub struct SpawnedNpc {
     last_player_attacker: Option<i32>,
     /// Speed of the active walk/run movement if the client is currently moving this NPC.
     moving_speed: Option<i16>,
+    /// The NPC whose `dynamicSpawn` work summoned this one; a summon never respawns.
+    summoner: Option<summons::Summoner>,
 }
 
 impl SpawnedNpc {
@@ -389,6 +392,8 @@ pub struct NpcRegistry {
     catalog: Option<Arc<RuntimeCatalog>>,
     events: events::EventRuntime,
     npc_hits: Vec<fights::PendingNpcHit>,
+    /// Members of `dynamicSpawn` works waiting for their delay.
+    summons: Vec<summons::PendingSummon>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]

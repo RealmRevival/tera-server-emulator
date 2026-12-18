@@ -50,7 +50,7 @@ async fn rescue_flare(in_shrine: bool) {
     let (address, server) = host_test_world(db.clone(), Arc::new(catalog), None, 1).await;
     let mut client = TestClient::connect(address, "first", 1).await;
     let request = C_USE_ITEM {
-        OwnerId: online::game_id(1),
+        OwnerId: player_game_id(1),
         ItemId: 81258,
         DbId: 101,
         ..Default::default()

@@ -37,7 +37,7 @@ impl QuestObjects {
     ) -> io::Result<Self> {
         let teleports = teleports(doc)?;
         Ok(Self {
-            work_objects: work_objects(doc, quests, &teleports)?,
+            work_objects: work_objects(doc, quests, &teleports, &script_playing_times(doc)?)?,
             collections,
             teleports: teleports.into_values().collect(),
         })
@@ -103,6 +103,18 @@ pub(super) fn packed_heading(text: &str) -> Option<i16> {
         .map(|deg| (deg % 360.0 * (65536.0 / 360.0)) as i32 as i16)
 }
 
+/// `S1ActionScripts.Script@playingTime` by script ID, for scripts with an authored length.
+fn script_playing_times(doc: &Document) -> io::Result<HashMap<u32, u64>> {
+    let mut times = HashMap::new();
+    rows(doc, "S1ActionScripts", |row| {
+        let (id, ms) = (row.integer("id", 0), row.integer("playingTime", 0));
+        if id > 0 && ms > 0 {
+            times.insert(id as u32, ms as u64);
+        }
+    })?;
+    Ok(times)
+}
+
 fn teleports(doc: &Document) -> io::Result<BTreeMap<i32, Teleport>> {
     let mut teleports = BTreeMap::new();
     for sheet in sheets(doc, "TeleportData")? {
@@ -130,6 +142,7 @@ fn work_objects(
     doc: &Document,
     quests: &BTreeMap<i32, quests::Quest>,
     teleports: &BTreeMap<i32, Teleport>,
+    script_times: &HashMap<u32, u64>,
 ) -> io::Result<Vec<QuestWorkObject>> {
     let positions = object_positions(doc, "StrSheet_WorkObjectLoc")?;
     let task_scopes = quests::work_task_scopes(quests);
@@ -233,6 +246,10 @@ fn work_objects(
                     start_script_id: script.integer("start", 0).max(0) as u32,
                     end_script_id: script.integer("end", 0).max(0) as u32,
                     departure_script_id,
+                    departure_script_ms: script_times
+                        .get(&departure_script_id)
+                        .copied()
+                        .unwrap_or_default(),
                     destination,
                     teleport_heading: record.and_then(|teleport| teleport.heading),
                     grant_items,

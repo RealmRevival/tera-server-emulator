@@ -165,7 +165,7 @@ Coverage weighted by how often the historical datasheets author each kind: a com
 | `C_WAREHOUSE_AUTO_SORT` | items & inventory | `Unk1` |
 | `S_SHOW_ITEM_TOOLTIP` | items & inventory | `StatComparisonCurrentVersionDelta`, `StatComparisonCurrentEquippedEtchings`, `StatComparisonBaseVersionDelta`, `Unk3` |
 | `S_SYSTEM_MESSAGE_LOOT_ITEM` | items & inventory | `Unk2` |
-| `S_VIEW_WARE_EX` | items & inventory | `WareItemEntry.Unknown` |
+| `S_VIEW_WARE_EX` | items & inventory | `WareItemEntry.Unk` |
 | `S_GET_USER_LIST` | lobby | `LobbyEntry.CustomStrings`, `LobbyEntry.DungeonDifficulty`, `LobbyEntry.Deletion`, `LobbyEntry.AccountFlags`, `LobbyEntry.ModelsAndDyes`, `LobbyEntry.BodyDye`, `LobbyTransform.RotationAndTranslation`, `LobbyEntry.Reserved`, `LobbyEntry.GuildAwakeningSalesAndPet` |
 | `S_LOADING_SCREEN_CONTROL_INFO` | lobby | `Unk1` |
 | `S_LOGIN` | lobby | `Servants`, `AwakeningGatheringAndPvp`, `EpAndRest`, `PvpBanTitleModelsAndDyes`, `TargetAndInfamy` |

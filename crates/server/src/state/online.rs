@@ -45,6 +45,63 @@ pub struct Player {
     pub skill_hit_invincibility: Option<SkillHitWindow>,
     /// Held defence skill and the last block it made.
     pub block: Block,
+    /// When an NPC last damaged this player (the historical PvE damage-taken time); it
+    /// starts and holds the combat stance. Cleared when the stance ends.
+    pub pve_damaged_at: Option<std::time::Instant>,
+    /// When the player's combat stance last ended; older shared party damage cannot restart
+    /// it.
+    pub pve_cleared_at: Option<std::time::Instant>,
+    /// The skills the player started recently, newest last, for the NPC AI's skill category
+    /// selectors.
+    pub recent_skills: std::collections::VecDeque<SkillUse>,
+}
+
+/// A skill the player started: its categories, when, and when its action ends.
+#[derive(Clone)]
+pub struct SkillUse {
+    pub categories: Vec<i32>,
+    pub started: std::time::Instant,
+    pub ends: std::time::Instant,
+}
+
+impl Player {
+    /// The longest window the historical AI asks about (`PcTargetBySkillCategoryUsed`).
+    const SKILL_MEMORY: usize = 8;
+
+    pub fn record_skill(&mut self, categories: Vec<i32>, duration: std::time::Duration) {
+        let started = std::time::Instant::now();
+        if self.recent_skills.len() == Self::SKILL_MEMORY {
+            self.recent_skills.pop_front();
+        }
+        self.recent_skills.push_back(SkillUse {
+            categories,
+            started,
+            ends: started + duration,
+        });
+    }
+
+    /// Whether the player casts a skill of `category` now (`within: None`), or started one
+    /// after `since` and within the last `within` seconds.
+    pub fn used_skill_category(
+        &self,
+        category: i32,
+        within: Option<u32>,
+        since: Option<std::time::Instant>,
+        now: std::time::Instant,
+    ) -> bool {
+        match within {
+            None => self
+                .recent_skills
+                .back()
+                .is_some_and(|last| now < last.ends && last.categories.contains(&category)),
+            Some(seconds) => self.recent_skills.iter().any(|used| {
+                used.categories.contains(&category)
+                    && since.is_none_or(|since| used.started >= since)
+                    && now.saturating_duration_since(used.started)
+                        <= std::time::Duration::from_secs(u64::from(seconds))
+            }),
+        }
+    }
 }
 
 /// A short, server-issued push along the line away from the attacker.
@@ -197,6 +254,8 @@ pub struct GmReply {
 
 pub enum WorkEvent {
     RefreshNpcs,
+    /// An NPC hit this player while no PvE damage was on record: re-check the combat stance.
+    PveDamaged,
     Abnormality {
         origin: [f32; 3],
         radius: f32,

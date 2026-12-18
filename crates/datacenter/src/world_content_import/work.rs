@@ -37,6 +37,7 @@ pub(super) fn import_work_effects(
             .or_insert(Some(row));
     }
 
+    let script_times = script_playing_times(directory)?;
     let work_path = directory.join("WorkObjectData.xml");
     let work_text = xml_text(&work_path)?;
     let work_doc = xml(&work_text, &work_path)?;
@@ -70,12 +71,18 @@ pub(super) fn import_work_effects(
             }
             report.remapped_work_windows.insert(id);
         }
-        let Some((effect, teleport)) =
+        let Some((mut effect, teleport)) =
             read_effect(work, &groups, &abnormalities, territories, shapes, catalog)
         else {
             report.unsupported_work_effects.insert(id);
             continue;
         };
+        if let Some(ms) = effect["departureScriptId"]
+            .as_u64()
+            .and_then(|script| script_times.get(&script))
+        {
+            effect["departureScriptMs"] = json!(ms);
+        }
         if teleport > 0 && !teleports.contains_key(&teleport) {
             let Some(destination) = destinations
                 .get(&teleport)
@@ -195,6 +202,30 @@ fn matches_renumbering(
         && local_id.is_some_and(|id| {
             (first..=last).contains(&id) && id - first == target.id - work.first_task
         }))
+}
+
+/// `Script@playingTime` from every `S1ActionScripts*.xml` sheet, by script ID.
+fn script_playing_times(directory: &Path) -> io::Result<HashMap<u64, u64>> {
+    let mut times = HashMap::new();
+    for entry in std::fs::read_dir(directory)? {
+        let path = entry?.path();
+        let is_sheet = path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .is_some_and(|name| name.starts_with("S1ActionScripts") && name.ends_with(".xml"));
+        if !is_sheet {
+            continue;
+        }
+        let text = xml_text(&path)?;
+        let doc = xml(&text, &path)?;
+        for row in doc.descendants().filter(|row| row.has_tag_name("Script")) {
+            let (id, ms) = (integer(row, "id"), integer(row, "playingTime"));
+            if id > 0 && ms > 0 {
+                times.insert(id as u64, ms as u64);
+            }
+        }
+    }
+    Ok(times)
 }
 
 fn read_effect(

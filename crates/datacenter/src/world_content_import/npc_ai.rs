@@ -2,15 +2,28 @@
 
 use super::*;
 
+fn tera_datacenter_npc(hunting_zone_id: u16, template_id: u32) -> crate::EventNpc {
+    crate::EventNpc {
+        hunting_zone_id,
+        template_id,
+    }
+}
+
+/// The NPC AI sections the importer writes.
+pub(super) struct NpcAiRows {
+    pub(super) random_moves: Vec<Value>,
+    pub(super) balloons: Vec<Value>,
+    pub(super) combat_ai: Vec<Value>,
+    pub(super) parties: Vec<Value>,
+}
+
 /// Reads each template's peace-state `RandomMove` from its AI (`NpcData@aiid` into
 /// `AIData_<zone>`): wandering distance, radius, probabilities and social motions.
-pub(super) fn import_npc_ai(
-    directory: &Path,
-    catalog: &RuntimeCatalog,
-) -> io::Result<(Vec<Value>, Vec<Value>, Vec<Value>)> {
+pub(super) fn import_npc_ai(directory: &Path, catalog: &RuntimeCatalog) -> io::Result<NpcAiRows> {
     let mut moves = Vec::new();
     let mut balloons = Vec::new();
     let mut fights = Vec::new();
+    let mut party_rows = Vec::new();
     for (zone, path) in files(directory, "NpcData_")? {
         let ai_path = directory.join(format!("AIData_{zone}.xml"));
         if !ai_path.exists() {
@@ -22,6 +35,13 @@ pub(super) fn import_npc_ai(
         let active_moves = if moves_path.exists() {
             let text = xml_text(&moves_path)?;
             combat_ai::active_moves(xml(&text, &moves_path)?.root_element())
+        } else {
+            HashMap::new()
+        };
+        let spawns_path = directory.join(format!("DynamicSpawn_{zone}.xml"));
+        let dynamic_spawns = if spawns_path.exists() {
+            let text = xml_text(&spawns_path)?;
+            combat_ai::dynamic_spawns(xml(&text, &spawns_path)?.root_element())
         } else {
             HashMap::new()
         };
@@ -92,13 +112,36 @@ pub(super) fn import_npc_ai(
         }
         // Territory rows may override the template AI and pin the NPC in peace.
         let mut placed = HashMap::<i32, (HashSet<i32>, bool)>::new();
+        // The first party of each template: `memberId` to template, for `DynamicSpawn`, and
+        // its boss template, for `NpcTargetHisBoss`.
+        let mut parties = HashMap::<i32, HashMap<i32, u32>>::new();
+        let mut bosses = HashMap::<i32, u32>::new();
         let territory = directory.join(format!("TerritoryData_{zone}.xml"));
         if territory.exists() {
             let text = xml_text(&territory)?;
-            for row in xml(&text, &territory)?
-                .descendants()
-                .filter(|row| row.has_tag_name("Npc"))
-            {
+            let doc = xml(&text, &territory)?;
+            for party in doc.descendants().filter(|row| row.has_tag_name("Party")) {
+                let members: HashMap<i32, u32> = children(party, "Npc")
+                    .filter_map(|row| {
+                        let member = integer(row, "memberId");
+                        let template = u32::try_from(integer(row, "npcTemplateId")).ok()?;
+                        (member > 0).then_some((member, template))
+                    })
+                    .collect();
+                let boss = integer(party, "bossInstanceId");
+                let boss = children(party, "Npc")
+                    .find(|row| boss > 0 && integer(*row, "instanceId") == boss)
+                    .and_then(|row| u32::try_from(integer(row, "npcTemplateId")).ok());
+                for &template in members.values() {
+                    parties
+                        .entry(template as i32)
+                        .or_insert_with(|| members.clone());
+                    if let Some(boss) = boss {
+                        bosses.entry(template as i32).or_insert(boss);
+                    }
+                }
+            }
+            for row in doc.descendants().filter(|row| row.has_tag_name("Npc")) {
                 let entry = placed.entry(integer(row, "npcTemplateId")).or_default();
                 if let Some(ai) = row.attribute("ai").and_then(|id| id.trim().parse().ok()) {
                     entry.0.insert(ai);
@@ -142,8 +185,35 @@ pub(super) fn import_npc_ai(
                 balloons.push(entry);
             }
             if let Some(profile) = ai.and_then(|id| combat.get(&id))
-                && let Some(profile) =
-                    combat_ai::compatible(profile, catalog.combat.npc_attack_skills(template.key))
+                && let Ok(zone_id) = u16::try_from(zone)
+                && let Some(profile) = {
+                    let mut profile = profile.clone();
+                    combat_ai::resolve_spawns(
+                        &mut profile,
+                        zone_id,
+                        &dynamic_spawns,
+                        parties.get(&key.1),
+                        |npc| catalog.combat.npc(npc.key()).is_some(),
+                    );
+                    let event_npc = |template: u32| tera_datacenter_npc(zone_id, template);
+                    let mut members: Vec<_> = parties
+                        .get(&key.1)
+                        .map(|members| members.values().copied().map(event_npc).collect())
+                        .unwrap_or_default();
+                    members.sort_by_key(|npc| npc.template_id);
+                    members.dedup();
+                    let boss = bosses
+                        .get(&key.1)
+                        .copied()
+                        .filter(|&boss| boss as i32 != key.1)
+                        .map(event_npc);
+                    if members.len() > 1 || boss.is_some() {
+                        let mut entry = serde_json::to_value(crate::NpcParty { members, boss })?;
+                        entry["npc"] = npc_json(key);
+                        party_rows.push(entry);
+                    }
+                    combat_ai::compatible(&profile, catalog.combat.npc_attack_skills(template.key))
+                }
             {
                 let mut entry = serde_json::to_value(profile)?;
                 entry["npc"] = npc_json(key);
@@ -151,5 +221,10 @@ pub(super) fn import_npc_ai(
             }
         }
     }
-    Ok((moves, balloons, fights))
+    Ok(NpcAiRows {
+        random_moves: moves,
+        balloons,
+        combat_ai: fights,
+        parties: party_rows,
+    })
 }

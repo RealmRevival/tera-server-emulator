@@ -11,6 +11,7 @@ pub mod effects;
 pub mod gm;
 mod progression;
 mod quest;
+mod services;
 mod table;
 pub mod tables;
 #[cfg(test)]
@@ -20,3 +21,4 @@ pub use area::*;
 pub use combat::*;
 pub use progression::*;
 pub use quest::*;
+pub use services::*;

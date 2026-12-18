@@ -20,6 +20,10 @@ pub struct ServerConfig {
     pub fallback_path: Option<PathBuf>,
     pub timing_path: Option<PathBuf>,
     pub(crate) profile_path: Option<PathBuf>,
+    /// Scenario host: accept exactly this many game connections and finish once all of them
+    /// disconnect. Scenario hosts run the accelerated 80 ms simulation clock without passive
+    /// regeneration and treat unexpected session errors as failures.
+    pub scenario_connections: Option<usize>,
 }
 
 impl ServerConfig {
@@ -39,6 +43,7 @@ impl ServerConfig {
             fallback_path: None,
             timing_path: None,
             profile_path: None,
+            scenario_connections: None,
         })
     }
 
@@ -121,6 +126,7 @@ impl ServerConfig {
             timing_path,
             fallback_path: Some(fallback_path),
             catalog: Arc::new(catalog),
+            scenario_connections: None,
         })
     }
 }

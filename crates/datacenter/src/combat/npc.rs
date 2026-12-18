@@ -92,6 +92,9 @@ pub struct NpcBehaviorRule {
     pub balloon: Option<NpcBalloonRule>,
     #[serde(skip)]
     pub combat_ai: Option<crate::NpcCombatAi>,
+    /// The NPC's party, for the AI's group queries.
+    #[serde(skip)]
+    pub party: Option<crate::NpcParty>,
     /// Historical aggro weights and sharing (`NpcData/Aggro`, placement overrides).
     #[serde(skip)]
     pub aggro: Option<NpcAggroRule>,
@@ -204,6 +207,7 @@ impl Default for NpcBehaviorRule {
             random_move: None,
             balloon: None,
             combat_ai: None,
+            party: None,
             aggro: None,
         }
     }

@@ -124,7 +124,7 @@ pub async fn dispatch(
         }
         opcode::C_START_SKILL => {
             let req = C_START_SKILL::decode(packet)?;
-            let raw_skill_id = (req.SkillId & 0x0FFF_FFFF) as u32;
+            let raw_skill_id = skill_template(req.SkillId);
             if let Some(vehicle_id) = catalog.items.vehicle_for_skill(raw_skill_id) {
                 if visit.vitals().hp <= 0 || visit.combat.in_combat {
                     return Ok(Vec::new());

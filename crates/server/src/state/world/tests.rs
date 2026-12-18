@@ -1,0 +1,199 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+//! White-box visit lifecycle checks: they drive a `Visit` directly, without a client, to
+//! observe interaction and reservation state that never reaches the wire.
+
+use super::Visit;
+use crate::{gathering, online, party, persistence::Database};
+use parking_lot::Mutex;
+use std::{path::Path, sync::Arc};
+use tera_database::Store;
+use tera_datacenter::RuntimeCatalog;
+use tera_protocol::{frame, opcode, packets::*, wire::Packet};
+
+fn test_store(path: &Path) -> Database {
+    let db = Arc::new(Mutex::new(Store::open(path).unwrap()));
+    db.lock()
+        .create(
+            "first",
+            &C_CREATE_USER {
+                Name: "Alice".into(),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    db
+}
+
+// This character has already used or discarded the starter loadout.
+fn empty_inventory_fixture(path: &Path) -> Database {
+    let store = test_store(path);
+    rusqlite::Connection::open(path)
+        .unwrap()
+        .execute_batch(
+            "INSERT INTO equipment_seeded SELECT id FROM characters;
+         INSERT INTO inventory_seeded SELECT id FROM characters;",
+        )
+        .unwrap();
+    store
+}
+
+fn rules(temp: &tempfile::TempDir, json: &str) -> Arc<RuntimeCatalog> {
+    let path = temp.path().join("gameplay.json");
+    std::fs::write(&path, json).unwrap();
+    let mut catalog = RuntimeCatalog::default();
+    catalog.load_gameplay_rules(&path).unwrap();
+    Arc::new(catalog)
+}
+
+async fn select_first(db: &Database, players: online::Players) -> std::io::Result<Option<Visit>> {
+    Visit::select(
+        db.clone(),
+        players,
+        party::Parties::default(),
+        Arc::default(),
+        Arc::default(),
+        "first".into(),
+        &frame(opcode::C_SELECT_USER, &1i32.to_le_bytes()).unwrap(),
+    )
+    .await
+}
+
+#[tokio::test]
+async fn travel_clears_old_interactions_before_topology_acknowledgement() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = empty_inventory_fixture(&dir.path().join("test.db"));
+    let catalog = rules(
+        &dir,
+        r#"{"GatheringNodes":[{
+        "Id":4,"TemplateId":90,"Position":{"ZoneId":5,"X":16260,"Y":1253,"Z":-4410},
+        "Reward":{"ItemId":500,"Amount":2},"PrepareMs":350,"RespawnMs":1800
+    }]}"#,
+    );
+    let mut visit = select_first(&db, Default::default())
+        .await
+        .unwrap()
+        .unwrap();
+    visit.handle(opcode::C_LOAD_TOPO_FIN, &[]).unwrap();
+    visit.gathering = gathering::Gathering::load(db.clone(), &catalog, 1, 5)
+        .await
+        .unwrap();
+    let frames = visit
+        .gathering
+        .spawn_ready(tokio::time::Instant::now())
+        .unwrap();
+    let node = S_SPAWN_COLLECTION::decode(&frames[0]).unwrap();
+    let pick = C_COLLECTION_PICKSTART {
+        GameId: node.GameId,
+    }
+    .encode()
+    .unwrap();
+    let started = gathering::dispatch(&mut visit, opcode::C_COLLECTION_PICKSTART, &pick).unwrap();
+    assert_eq!(started.len(), 1);
+    assert!(visit.gathering.deadline().is_some());
+    visit.enchant_contract = Some((11, 42));
+    visit.companion_tick = Some(tokio::time::Instant::now());
+    let owner = visit.game_id();
+    let first = visit.dialogs.read_document(owner, 1, 2).unwrap();
+    let page = S_DIALOG::decode(&first[0]).unwrap();
+    // A document page has no speaker, uses the item dialog type (#29), and provides an explicit
+    // close button with `AutoClose` so clicking it closes the window and sends `C_DIALOG`.
+    assert_eq!(
+        (
+            page.GameId,
+            page.Type,
+            page.Key1,
+            page.TextId,
+            page.AutoClose
+        ),
+        (0, 4, 1, 2, true)
+    );
+    assert_eq!(page.Buttons.len(), 1);
+    assert_eq!((page.Buttons[0].Index, page.Buttons[0].Type), (1, 1));
+    let id = page.Id;
+    visit.teleport_to(5, [16260.0, 1253.0, -4410.0], 0).unwrap();
+    assert!(visit.gathering.deadline().is_none());
+    assert!(visit.enchant_contract.is_none());
+    assert!(visit.companion_tick.is_none());
+    visit.handle(opcode::C_LOAD_TOPO_FIN, &[]).unwrap();
+    let second = visit.dialogs.read_document(owner, 1, 2).unwrap();
+    assert_eq!(second.len(), 1, "no stale document close after reentry");
+    assert_ne!(S_DIALOG::decode(&second[0]).unwrap().Id, id);
+}
+
+#[tokio::test]
+async fn failed_character_setup_releases_only_its_own_reservation() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("test.db");
+    let db = test_store(&path);
+    let sql = rusqlite::Connection::open(&path).unwrap();
+    sql.execute_batch(
+        "CREATE TRIGGER reject_starter BEFORE INSERT ON inventory_items
+        BEGIN SELECT RAISE(ABORT, 'starter insertion failed'); END;",
+    )
+    .unwrap();
+    assert!(select_first(&db, Default::default()).await.is_err());
+    sql.execute_batch("DROP TRIGGER reject_starter").unwrap();
+    let visit = select_first(&db, Default::default())
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(!visit.entered());
+    assert!(
+        select_first(&db, Default::default())
+            .await
+            .unwrap()
+            .is_none()
+    );
+    assert!(
+        select_first(&db, Default::default())
+            .await
+            .unwrap()
+            .is_none()
+    );
+    // An unacknowledged initial selection has no live world snapshot to save.
+    db.lock().save_vitals(1, 21, 12).unwrap();
+    drop(visit);
+    let selected = db.lock().select("first", 1).unwrap().unwrap();
+    assert_eq!((selected.character.Hp, selected.character.Mp), (21, 12));
+    db.lock().release(1);
+}
+
+#[tokio::test]
+async fn disconnect_during_transfer_preserves_live_pools_and_destination() {
+    verify_departure(false).await;
+    verify_departure(true).await;
+}
+
+async fn verify_departure(during_script: bool) {
+    let db = test_store(Path::new(":memory:"));
+    let players = online::Players::default();
+    let mut visit = select_first(&db, players.clone()).await.unwrap().unwrap();
+    visit.handle(opcode::C_LOAD_TOPO_FIN, &[]).unwrap();
+    {
+        let mut online = players.lock();
+        let player = online.players.get_mut(&1).unwrap();
+        player.hp = 41;
+        player.mp = 17;
+    }
+    let destination = [111.0, 222.0, 333.0];
+    db.lock().save_location(1, 13, destination, 45).unwrap();
+    if during_script {
+        visit
+            .work_objects
+            .schedule_departure(1, 13, destination, 45);
+        assert!(visit.entered());
+    } else {
+        visit.teleport_to(13, destination, 45).unwrap();
+        assert!(!visit.entered());
+    }
+    drop(visit);
+    assert!(!players.lock().players.contains_key(&1));
+    let mut store = db.lock();
+    let selected = store.select("first", 1).unwrap().unwrap();
+    assert_eq!((selected.character.Hp, selected.character.Mp), (41, 17));
+    assert_eq!(
+        (selected.zone, selected.xyz, selected.heading),
+        (13, destination, 45)
+    );
+    store.release(1);
+}

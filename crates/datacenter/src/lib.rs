@@ -33,8 +33,9 @@ pub use combat::{
     TargetAbnormality,
 };
 pub use combat_ai::{
-    NpcAiAction, NpcAiAttack, NpcAiCondition, NpcAiMove, NpcAiNext, NpcAiTrigger, NpcCombatAi,
-    NpcFlee,
+    CategoryUse, Compare, NpcAiAction, NpcAiAttack, NpcAiCondition, NpcAiMove, NpcAiNext,
+    NpcAiSpawn, NpcAiSpawnMember, NpcAiTrigger, NpcCombatAi, NpcFlee, NpcParty, PICK_FIRST,
+    PICK_RANDOM,
 };
 pub use dungeon_events::{
     DungeonEvent, DungeonEventAction, DungeonEventTask, DungeonEventTrigger, DungeonEvents,

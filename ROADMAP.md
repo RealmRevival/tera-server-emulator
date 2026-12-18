@@ -1,5 +1,7 @@
 # Roadmap
 
+- [x] Verify full-bank rejection, merging into an existing stack at 72/72 and retrying after freeing a slot on GF 115.02 (#50).
+
 - [x] Verify Open Bank at Eddar and Open Shop at Aldrey in Shadetree on GF 115.02 (#45). Verify full and partial transfers across restart, slot moves, swaps, sorting and full-inventory recovery on the first bank page.
 
 - [x] Pinned emu-reporting for playtest pagination and datasheet coverage. Summary output matched all existing register pages on isolated copies. Game data and labels remain local.
@@ -83,7 +85,8 @@ Everything below passes headless or encrypted loopback tests but has not been co
 
 - [ ] Remaining historical aggro rules: aggro from heals (dispatched through a virtual call on the healed creature), NPC party sharing (`aggroSendToPartyDistance`), shared hate lists (`aggroShareGroupId`, split between owners), `aggroIgnoreClanName`, and terrain occlusion in the sight test.
 - [ ] Remaining anger rules: the abnormalities applied on entering and leaving anger mode, `onChangeAngerMode`, anger when a party member dies (`modeOnProbabilityWhenPartyMemberDead`) and on counter-flee.
-- [ ] The remaining target selectors (`PcTargetBySkillCategoryUsing`, `...AreaRandom`, `...Hp`, `...Abnormal`, `...SkillCategoryUsed(Ex)`, `...LastTarget`, the `NpcTargetBy*` family) and the skill's minimum range for `PcTargetByDirectionEx`.
+- [ ] The remaining target selectors (`NpcTargetByAbnormalCount`, `NpcTargetBySkillCategoryUsedEx`, `TargetPreemptiveStrike`, `PcTargetByTemplateId`) and the skill's minimum range for `PcTargetByDirectionEx`. Reaction selectors accept any reaction kind, since only push and air reactions are modelled.
+- [ ] Remaining AI queries: the boss, territory, reaction and party-NPC queries, and `dynamicSpawn` rows that spawn a whole territory (`territoryId`). A work with an unsupported term is still left out. `GetPatternTime` reads the combat time until pattern lists change, and `IsHit` is inferred as "the last attack landed".
 - [ ] Player-vs-player combat. The server has no PvP damage path; when it does, apply blocks between players and the `ignoreDefence` flag GF authors on 14,993 player skills.
 - [ ] The monster answer to repeated blocks. The historical server forces an authored attack after a number of blocks, but only two TW `100.02` AI entries use it and GF ships no AI data; implement it only with GF evidence.
 - [ ] Authoritative grounded and air reactions with validated position reports.

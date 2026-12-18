@@ -63,7 +63,7 @@ async fn skill_learning_mounts_and_timed_abnormalities_work_over_encrypted_trans
         })
         .await;
     let mounted = client.receive::<S_MOUNT_VEHICLE>().await;
-    assert_eq!((mounted.GameId, mounted.Id), (online::game_id(1), 214));
+    assert_eq!((mounted.GameId, mounted.Id), (player_game_id(1), 214));
     client.expect(opcode::S_CHAT).await;
     client
         .send(C_START_SKILL {
@@ -79,7 +79,7 @@ async fn skill_learning_mounts_and_timed_abnormalities_work_over_encrypted_trans
         .await;
     assert_eq!(
         client.receive::<S_UNMOUNT_VEHICLE>().await.GameId,
-        online::game_id(1)
+        player_game_id(1)
     );
     client.expect(opcode::S_USER_STATUS).await;
     client.expect(opcode::S_ACTION_STAGE).await;
@@ -96,7 +96,7 @@ async fn skill_learning_mounts_and_timed_abnormalities_work_over_encrypted_trans
     assert_eq!((begin.Id, begin.Duration), (98270001, 300));
     client.expect(opcode::S_CHAT).await;
     let tooltip_request = C_REQUEST_ABNORMALITY_TOOLTIP_VALUE {
-        Target: online::game_id(1),
+        Target: player_game_id(1),
         Id: begin.Id,
     };
     client.send(tooltip_request.clone()).await;
@@ -123,7 +123,7 @@ async fn skill_learning_mounts_and_timed_abnormalities_work_over_encrypted_trans
     assert_eq!(refresh.Id, 98270001);
     client.expect(opcode::S_CHAT).await;
     let ended = client.receive::<S_ABNORMALITY_END>().await;
-    assert_eq!((ended.Target, ended.Id), (online::game_id(1), 98270001));
+    assert_eq!((ended.Target, ended.Id), (player_game_id(1), 98270001));
     client.send(tooltip_request).await;
     client
         .write(frame(opcode::C_REQUEST_GAMESTAT_PING, &[]).unwrap())

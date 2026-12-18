@@ -35,16 +35,9 @@ impl RunningServer {
     }
 }
 
+/// Bind the game and status listeners and run the world until shutdown. A config with
+/// `scenario_connections` finishes on its own once its scenario clients disconnect.
 pub async fn spawn_server(config: ServerConfig) -> io::Result<RunningServer> {
-    start(config, None, Arc::default()).await
-}
-
-/// Scenario hosts accept a fixed number of connections and finish when all disconnect.
-pub(crate) async fn start(
-    config: ServerConfig,
-    limit: Option<usize>,
-    fallback_usage: Arc<fallbacks::Usage>,
-) -> io::Result<RunningServer> {
     handlers::Registry::validate()?;
     tracing::info!(
         "Registered {} packet handler routes",
@@ -59,14 +52,7 @@ pub(crate) async fn start(
     let game_addr = listener.local_addr()?;
     let status_addr = status_listener.local_addr()?;
     let (stop, shutdown) = tokio::sync::oneshot::channel();
-    let task = tokio::spawn(run(
-        config,
-        listener,
-        status_listener,
-        shutdown,
-        limit,
-        fallback_usage,
-    ));
+    let task = tokio::spawn(run(config, listener, status_listener, shutdown));
     Ok(RunningServer {
         game_addr,
         status_addr,
@@ -80,8 +66,6 @@ async fn run(
     listener: TcpListener,
     status_listener: TcpListener,
     mut shutdown: tokio::sync::oneshot::Receiver<()>,
-    limit: Option<usize>,
-    fallback_usage: Arc<fallbacks::Usage>,
 ) -> io::Result<()> {
     let ServerConfig {
         name,
@@ -94,8 +78,10 @@ async fn run(
         timing_path,
         fallback_path,
         profile_path,
+        scenario_connections: limit,
         ..
     } = config;
+    let fallback_usage = Arc::new(fallbacks::Usage::default());
     let players = online::Players::default();
     players.lock().solo_zones = solo_zones;
     players.lock().solo_zones.extend(catalog.encounter_zones());

@@ -127,6 +127,8 @@ impl RuntimeCatalog {
             teleport_id: i32,
             #[serde(default)]
             departure_script_id: u32,
+            #[serde(default)]
+            departure_script_ms: u64,
             #[serde(default, deserialize_with = "null_to_default")]
             grant_items: Vec<QuestItemAmount>,
             #[serde(default, deserialize_with = "null_to_default")]
@@ -236,6 +238,7 @@ impl RuntimeCatalog {
                 }
                 if effect.departure_script_id > 0 {
                     work.departure_script_id = effect.departure_script_id;
+                    work.departure_script_ms = effect.departure_script_ms;
                 }
                 if work.grant_items.is_empty() {
                     work.grant_items = effect.grant_items;

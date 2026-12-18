@@ -70,18 +70,9 @@ struct PendingWorkTeleport {
     heading: i16,
 }
 
-fn departure_script_delay(script_id: u32) -> Duration {
-    if cfg!(test) {
-        return Duration::from_millis(100);
-    }
-    let ms = match script_id {
-        5990001 => 5000,
-        40000 => 4200,
-        5990009 | 9507006 => 3000,
-        _ => 3000,
-    };
-    Duration::from_millis(ms)
-}
+/// Departure length when the catalog has no `S1ActionScripts@playingTime` for the script;
+/// the length shared by most authored travel scripts.
+const DEFAULT_DEPARTURE_SCRIPT: Duration = Duration::from_millis(3000);
 
 /// Movement tolerated during preparation before it counts as walking away (client jitter).
 const PREPARE_MOVE_TOLERANCE: f32 = 10.0;
@@ -98,15 +89,20 @@ pub struct WorkObjects {
 impl WorkObjects {
     /// The quest transaction has already stored the destination. Only the
     /// visual transition is delayed while the client plays the script.
+    /// `script_ms` is the script's authored playing time; zero uses the default length.
     pub(crate) fn schedule_departure(
         &mut self,
-        script: u32,
+        script_ms: u64,
         zone_id: i32,
         xyz: [f32; 3],
         heading: i16,
     ) {
+        let length = match script_ms {
+            0 => DEFAULT_DEPARTURE_SCRIPT,
+            ms => Duration::from_millis(ms),
+        };
         self.pending_teleport = Some(PendingWorkTeleport {
-            deadline: Instant::now() + departure_script_delay(script),
+            deadline: Instant::now() + length,
             zone_id,
             xyz,
             heading,

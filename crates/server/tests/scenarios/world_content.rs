@@ -208,7 +208,7 @@ async fn verify_needle_and_thread(native_contract: bool) {
 
     client
         .send(C_USE_ITEM {
-            OwnerId: online::game_id(1),
+            OwnerId: player_game_id(1),
             DbId: 99_999,
             ItemId: 81252,
             ..Default::default()
@@ -230,7 +230,7 @@ async fn verify_needle_and_thread(native_contract: bool) {
     } else {
         client
             .send(C_USE_ITEM {
-                OwnerId: online::game_id(1),
+                OwnerId: player_game_id(1),
                 ItemId: 81252,
                 ..Default::default()
             })
@@ -357,7 +357,7 @@ async fn repaired_doll_deduplicates_routes_to_work_object_teleport_and_charge_sk
                 {"templateId": 81813, "npc": {"huntingZoneId": 599, "templateId": 202}}
             ],
             "workEffects": [
-                {"templateId": 81813, "questId": 59902, "firstTask": 9, "lastTask": 9, "teleportId": 5990200, "departureScriptId": 5990001}
+                {"templateId": 81813, "questId": 59902, "firstTask": 9, "lastTask": 9, "teleportId": 5990200, "departureScriptId": 5990001, "departureScriptMs": 100}
             ],
             "teleports": [
                 {"id": 5990200, "zoneId": 9827, "destination": {"zoneId": 9827, "x": -12142, "y": -27790, "z": -4393}}

@@ -94,7 +94,37 @@ impl Storefront {
             .map(|offer| (offer.item_id, offer.buy_price))
     }
 
-    /// Builds a runtime storefront for a world merchant NPC backed by `shop_items.json`.
+    /// Builds the storefront of a world merchant from its historical goods
+    /// (`services/merchant_items.tsv`), or `None` when it has none.
+    pub fn for_merchant_goods(
+        name: String,
+        zone_id: i32,
+        position: [f32; 3],
+        goods: &[tera_assets::MerchantItem],
+    ) -> Option<Self> {
+        let mut seen = HashSet::new();
+        let offers: Vec<_> = goods
+            .iter()
+            .filter(|good| good.item_id != 0 && good.buy_price > 0 && seen.insert(good.item_id))
+            .map(|good| Offer {
+                item_id: good.item_id,
+                buy_price: good.buy_price,
+                sell_price: good.sell_price,
+            })
+            .collect();
+        (!offers.is_empty()).then_some(Self {
+            name,
+            zone_id,
+            position,
+            radius: 350.0,
+            offers,
+            npc: None,
+            dialogue_text_id: 1,
+        })
+    }
+
+    /// Builds a runtime storefront for a world merchant NPC without historical goods, backed by
+    /// `shop_items.json`.
     pub fn for_world_merchant(
         name: String,
         zone_id: i32,

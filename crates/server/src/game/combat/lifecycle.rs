@@ -224,32 +224,65 @@ pub async fn tick(
             frames.push(end);
         }
     }
-    if visit.combat.in_combat
-        && visit.combat.active_skill.is_none()
+    frames.extend(update_stance(&npcs, visit)?);
+    Ok(frames)
+}
+
+/// The historical user combat status update. In peace, PvE damage dealt or taken within
+/// `timeoutOnPve` starts the stance. In combat, once the stance has rested for the grace
+/// period, it ends when no living enemy holds aggro on the player, or when one does but no PvE
+/// damage was dealt or taken for `timeoutOnPve`; ending forgets the damage times.
+pub fn update_stance(npcs: &WorldNpcs, visit: &mut Visit) -> io::Result<Vec<Vec<u8>>> {
+    let now = tokio::time::Instant::now();
+    let timeout = combat_timeout_pve();
+    visit.share_pve_damage();
+    let damaged_at = visit
+        .take_pve_damaged_at(false)
+        .map(tokio::time::Instant::from_std);
+    let recent = visit
+        .combat
+        .pve_dealt_at
+        .max(damaged_at)
+        .is_some_and(|at| now < at + timeout);
+    if !visit.combat.in_combat {
+        if !recent || visit.vitals().hp <= 0 {
+            return Ok(Vec::new());
+        }
+        visit.combat.last_combat_at = Some(now);
+        return set_stance(visit, true);
+    }
+    let rested = visit.combat.active_skill.is_none()
         && visit
             .combat
             .last_combat_at
-            .is_some_and(|t| now >= t + combat_peace_grace())
-    {
-        if npcs.lock().has_aggro_on(visit.character().Id) {
-            visit.combat.last_combat_at = Some(now);
-        } else {
-            let speed_before = visit.run_speed_bonus();
-            visit.combat.in_combat = false;
-            visit.combat.last_combat_at = None;
-            let stance = S_USER_STATUS {
-                GameId: visit.game_id(),
-                Status: 0,
-                BySkill: false,
-            }
-            .encode()?;
-            visit.broadcast_space_except(&stance);
-            frames.push(stance);
-            // Leaving combat swaps the combat speed bonus for the peace bonus.
-            if visit.run_speed_bonus() != speed_before {
-                frames.push(visit.build_stat_update().encode()?);
-            }
-        }
+            .is_some_and(|t| now >= t + COMBAT_PEACE_GRACE);
+    if !rested {
+        return Ok(Vec::new());
+    }
+    if recent && npcs.lock().has_aggro_on(visit.character().Id) {
+        visit.combat.last_combat_at = Some(now);
+        return Ok(Vec::new());
+    }
+    visit.combat.last_combat_at = None;
+    visit.combat.pve_dealt_at = None;
+    visit.take_pve_damaged_at(true);
+    set_stance(visit, false)
+}
+
+/// Sends the stance change (`S_USER_STATUS`) and the run speed when its bonus changes.
+fn set_stance(visit: &mut Visit, combat: bool) -> io::Result<Vec<Vec<u8>>> {
+    let speed_before = visit.run_speed_bonus();
+    visit.combat.in_combat = combat;
+    let stance = S_USER_STATUS {
+        GameId: visit.game_id(),
+        Status: u32::from(combat),
+        BySkill: false,
+    }
+    .encode()?;
+    visit.broadcast_space_except(&stance);
+    let mut frames = vec![stance];
+    if visit.run_speed_bonus() != speed_before {
+        frames.push(visit.build_stat_update().encode()?);
     }
     Ok(frames)
 }

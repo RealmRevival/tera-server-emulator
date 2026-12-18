@@ -555,6 +555,12 @@ pub(in crate::game::combat) async fn play_skill(
         dest,
     );
 
+    visit.record_skill(
+        skill_info
+            .as_ref()
+            .map_or(&[], |skill| skill.categories.as_slice()),
+        std::time::Duration::from_millis(stage_durations.iter().map(|&ms| ms.max(0) as u64).sum()),
+    );
     visit.combat.next_action_id = visit.combat.next_action_id.wrapping_add(1).max(1);
     let action_id = visit.combat.next_action_id;
     let block = skill_info.as_ref().and_then(|skill| skill.defence);

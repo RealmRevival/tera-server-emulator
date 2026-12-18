@@ -27,6 +27,8 @@ struct WorldContentFile {
     #[serde(default)]
     npc_combat_ai: Vec<WorldNpcCombatAi>,
     #[serde(default)]
+    npc_parties: Vec<WorldNpcParty>,
+    #[serde(default)]
     dungeon_events: Vec<crate::DungeonEvent>,
     #[serde(default)]
     event_territories: Vec<crate::EventTerritory>,
@@ -61,6 +63,13 @@ struct WorldNpcBalloon {
     npc: WorldNpcKey,
     #[serde(flatten)]
     balloon: NpcBalloonRule,
+}
+
+#[derive(Deserialize)]
+struct WorldNpcParty {
+    npc: WorldNpcKey,
+    #[serde(flatten)]
+    party: crate::NpcParty,
 }
 
 #[derive(Deserialize)]
@@ -181,6 +190,15 @@ impl CombatCatalog {
             };
             if let Some(npc) = self.npcs.get_mut(&key) {
                 npc.behavior.combat_ai = Some(entry.profile);
+            }
+        }
+        for entry in content.npc_parties {
+            let key = QuestNpc {
+                hunting_zone_id: entry.npc.hunting_zone_id,
+                template_id: entry.npc.template_id,
+            };
+            if let Some(npc) = self.npcs.get_mut(&key) {
+                npc.behavior.party = Some(entry.party);
             }
         }
         for phase in content.npc_phases {

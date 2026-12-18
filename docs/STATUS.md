@@ -1,5 +1,7 @@
 # Research & Implementation Status
 
+On 2026-12-18, the GF 115.02 desktop retest of #50 used a full personal bank at Eddar. The client showed “You can't deposit any more.” for a cuirass. Depositing 20 matching potions increased the existing stack from 6 to 26 at 72/72. Withdrawing gloves freed a slot. After reopening the bank and moving the last cuirass into that slot, the original deposit succeeded. Swapping stacks of 9 and 26 between the first and last slots and sorting the full page placed them in the first two slots. SQLite retained all item IDs, instance IDs and counts across sorting.
+
 On GF 115.02 in Shadetree (2026-12-17, #45), Eddar opened Bank (0/72) and Inventory (4/72) together after the warehouse packet fix. Aldrey opened the shop with prices on page 1 of 15. A stack of 20 Minor Recovery Potables and 2 gold survived a server restart and client reconnect. Right-click withdrawal and Withdraw Max restored the original wallet, empty bank and all eight item records. GF also verified depositing 7 of 20 potions, withdrawing 2 separately, reconnecting and merging 1 into the original stack (14 + 2 carried, 4 banked). In an isolated full-bag test, moving 9 potions to the last bank slot, swapping with 6 other potions and sorting preserved quantities. At 72/72 the client displayed “Inventory is full.” and left the gloves in the bank. At 71/72 the same withdrawal succeeded.
 
 Pinned emu-reporting for playtest pagination and datasheet coverage. Summary output matched all existing register pages on isolated copies. Game data and labels remain local.

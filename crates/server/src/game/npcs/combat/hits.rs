@@ -12,10 +12,10 @@ pub(super) fn resolve_attack_hit(
     next_hit_id: &mut u32,
     catalog: Option<&tera_datacenter::RuntimeCatalog>,
     timing: Option<&crate::timing::Trace>,
-) -> bool {
+) -> PlayerHits {
     // Allied villagers never damage players.
     if npc.template.is_villager {
-        return false;
+        return PlayerHits::default();
     }
     let space = npc.space;
     let npc_gid = npc.game_id;
@@ -45,7 +45,7 @@ pub(super) fn resolve_attack_hit(
         })
         .collect();
     if victims.is_empty() {
-        return false;
+        return PlayerHits::default();
     }
     victims.sort_by(|a, b| {
         a.1.total_cmp(&b.1)
@@ -61,7 +61,7 @@ pub(super) fn resolve_attack_hit(
         victims.truncate(max_targets);
     }
 
-    let mut primary_target_died = false;
+    let mut outcome = PlayerHits::default();
     for (player_id, _) in victims {
         let Some(target) = online.players.get_mut(&player_id) else {
             continue;
@@ -167,6 +167,9 @@ pub(super) fn resolve_attack_hit(
         }
         let damage = target.damage_guard.limit(damage - absorbed, target.hp);
         target.hp = (target.hp - damage).max(0);
+        // The first hit since the stance ended wakes the session to start combat, after the
+        // hit frames below.
+        let first_pve_hit = target.pve_damaged_at.replace(Instant::now()).is_none();
         if let Some((trace, dispatch)) = timing.zip(dispatch) {
             trace.record(crate::timing::Sample {
                 event: "npc_hit",
@@ -199,6 +202,7 @@ pub(super) fn resolve_attack_hit(
         }
         // A fully absorbed hit still lands: the client shows the hit and the absorb text.
         if applied > 0 || absorbed > 0 {
+            outcome.landed = true;
             tracing::debug!(
                 target: "combat",
                 "NPC {}:{} (gid={:#x}) hit player {} for {} at npc=({:.0},{:.0},{:.0}) player=({:.0},{:.0},{:.0})",
@@ -296,11 +300,22 @@ pub(super) fn resolve_attack_hit(
                 let _ = target_mailbox.try_send(clear_aggro);
             }
             if player_id == attack.target_id {
-                primary_target_died = true;
+                outcome.target_died = true;
             }
+        } else if first_pve_hit {
+            let _ = target_work_mailbox.try_send(crate::online::WorkEvent::PveDamaged);
         }
     }
-    primary_target_died
+    outcome
+}
+
+/// What an NPC impact did to players.
+#[derive(Default)]
+pub(super) struct PlayerHits {
+    /// The attack's target died.
+    pub(super) target_died: bool,
+    /// The impact landed on a player (`IsHit`).
+    pub(super) landed: bool,
 }
 
 /// Every opposing NPC reached by this impact's area (up to `max_targets`), ordered nearest-first.

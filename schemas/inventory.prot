@@ -336,6 +336,8 @@ packet C_GET_WARE_ITEM {
     int32 ToSlot = -1;
 }
 
+# Same order as the historical `Warehouse::ShowWareItemList` writer: the game ID, five 32-bit
+# fields, the money and the unlocked slot count. Field roles follow tera-data `S_VIEW_WARE_EX.3`.
 struct WareItemEntry {
     array<ItemCrystalEntry> Crystals;
     int32 Id;
@@ -349,7 +351,7 @@ struct WareItemEntry {
     int32 Enchant = 0;
     int32 Durability = 0;
     bool Soulbound = false;
-    uint32 Unknown = 0;
+    uint32 Unk = 0;
     bool Masterwork = false;
     int32 Enigma = 0;
     int32 EnchantAdvantage = 0;
@@ -363,8 +365,11 @@ struct WareItemEntry {
 packet S_VIEW_WARE_EX {
     array<WareItemEntry> Items;
     uint64 GameId;
+    # 1 bank, 3 guild bank, 9 pet, 12 wardrobe.
     int32 Container = 1;
+    # 1 closes the window.
     int32 Action = 0;
+    # First slot of the selected tab.
     int32 Offset = 0;
     int32 MaxUsedSlot = 0;
     int32 NumUsedSlots = 0;

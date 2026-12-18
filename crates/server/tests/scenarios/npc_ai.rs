@@ -3,6 +3,126 @@
 use super::*;
 
 #[tokio::test]
+async fn a_monster_hit_puts_a_peaceful_player_into_combat_stance() {
+    let temp = tempfile::tempdir().unwrap();
+    let db = test_store(&temp.path().join("test.db"));
+    let rules_path = temp.path().join("gameplay.json");
+    std::fs::write(
+        &rules_path,
+        r#"{"Npcs":[{
+            "Npc": {"HuntingZoneId": 9, "TemplateId": 502},
+            "Name": "Wolf",
+            "Level": 5,
+            "MaxHp": 5000,
+            "Behavior": {"Aggressive": true, "AggroRadius": 300.0, "AttackRange": 250.0,
+                "AttackDamage": 1, "AttackCooldownMs": 500},
+            "Spawns": [{"ZoneId": 5, "X": 16280.0, "Y": 1253.0, "Z": -4410.0}]
+        }]}"#,
+    )
+    .unwrap();
+    std::fs::write(
+        temp.path().join("npc_skills.json"),
+        r#"[{"HuntingZoneId": 9, "TemplateId": 502, "Skills": [{"SkillId": 1106, "DurationMs": 1400, "AttackRange": 250.0}]}]"#,
+    )
+    .unwrap();
+    let mut catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
+    catalog.load_gameplay_rules(&rules_path).unwrap();
+    let (address, server) = host_test_world(db, Arc::new(catalog), None, 1).await;
+    let mut client = TestClient::connect(address, "first", 1).await;
+
+    // The player never casts: the historical status update starts the stance on PvE damage
+    // taken, and the stance follows the hit.
+    let hit = client.receive_next::<S_EACH_SKILL_RESULT>().await;
+    assert_eq!(hit.Target, player_game_id(1));
+    let stance = client.receive_next::<S_USER_STATUS>().await;
+    assert_eq!(
+        (stance.GameId, stance.Status, stance.BySkill),
+        (player_game_id(1), 1, false)
+    );
+    drop(client);
+    server.await.unwrap();
+}
+
+#[tokio::test]
+async fn a_hit_on_a_party_member_puts_the_whole_party_into_combat() {
+    let temp = tempfile::tempdir().unwrap();
+    let db = test_store(&temp.path().join("test.db"));
+    let rules_path = temp.path().join("gameplay.json");
+    std::fs::write(
+        &rules_path,
+        r#"{"Npcs":[{
+            "Npc": {"HuntingZoneId": 9, "TemplateId": 502},
+            "Name": "Wolf",
+            "Level": 5,
+            "MaxHp": 5000,
+            "Behavior": {"Aggressive": true, "AggroRadius": 300.0, "AttackRange": 250.0,
+                "AttackDamage": 1, "AttackCooldownMs": 500},
+            "Spawns": [{"ZoneId": 5, "X": 16280.0, "Y": 1253.0, "Z": -4410.0}]
+        }]}"#,
+    )
+    .unwrap();
+    std::fs::write(
+        temp.path().join("npc_skills.json"),
+        r#"[{"HuntingZoneId": 9, "TemplateId": 502, "Skills": [{"SkillId": 1106, "DurationMs": 1400, "AttackRange": 250.0}]}]"#,
+    )
+    .unwrap();
+    let mut catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
+    catalog.load_gameplay_rules(&rules_path).unwrap();
+    let (address, server) = host_test_world(db, Arc::new(catalog), None, 2).await;
+    let mut alice = TestClient::connect(address, "first", 1).await;
+    let mut boris = TestClient::connect(address, "second", 2).await;
+    // Boris walks far out of the wolf's sight; only Alice can be bitten.
+    boris
+        .send(C_PLAYER_LOCATION {
+            X: 19260.0,
+            Y: 1253.0,
+            Z: -4410.0,
+            DestX: 19260.0,
+            DestY: 1253.0,
+            DestZ: -4410.0,
+            ..Default::default()
+        })
+        .await;
+    alice
+        .send(C_REQUEST_CONTRACT {
+            Name: "Boris".into(),
+            Type: 4,
+            ..Default::default()
+        })
+        .await;
+    let invite = boris.receive_next::<S_REQUEST_CONTRACT>().await;
+    boris
+        .send(C_ACCEPT_CONTRACT {
+            Type: 4,
+            Id: invite.Id,
+        })
+        .await;
+    let hit = alice.receive_next::<S_EACH_SKILL_RESULT>().await;
+    assert_eq!(hit.Target, player_game_id(1));
+    // Boris enters combat from Alice's damage, without a bite of his own.
+    loop {
+        let frame = boris.read().await;
+        let code = field_u16(&frame, 2).unwrap();
+        if code == opcode::S_EACH_SKILL_RESULT {
+            assert_ne!(
+                S_EACH_SKILL_RESULT::decode(&frame).unwrap().Target,
+                player_game_id(2),
+                "Boris was bitten himself"
+            );
+        }
+        if code == opcode::S_USER_STATUS {
+            let stance = S_USER_STATUS::decode(&frame).unwrap();
+            if stance.GameId == player_game_id(2) {
+                assert_eq!(stance.Status, 1);
+                break;
+            }
+        }
+    }
+    drop((alice, boris));
+    server.await.unwrap();
+}
+
+#[tokio::test]
 async fn aggressive_npc_kills_player_and_revive_restores_vitals() {
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path().join("test.db");
@@ -64,9 +184,9 @@ async fn aggressive_npc_kills_player_and_revive_restores_vitals() {
     assert_eq!(mob_stage.SkillId & 0xFFFF, 1106);
     assert_eq!(mob_stage.Speed, 1.0);
     let hit = client.receive::<S_EACH_SKILL_RESULT>().await;
-    assert_eq!((hit.Source, hit.Target), (wolf.GameId, online::game_id(1)));
+    assert_eq!((hit.Source, hit.Target), (wolf.GameId, player_game_id(1)));
     let hp = client.receive::<S_CREATURE_CHANGE_HP>().await;
-    assert_eq!((hp.Target, hp.CurHp), (online::game_id(1), 0));
+    assert_eq!((hp.Target, hp.CurHp), (player_game_id(1), 0));
     let dead = client.receive::<S_CREATURE_LIFE>().await;
     assert!(!dead.Alive);
     client.expect(opcode::S_SHOW_REVIVE_UI).await;
@@ -321,7 +441,7 @@ async fn npc_perception_turns_to_watch_axe_block_deals_no_damage_and_melee_hits_
     let alert = client.receive::<S_NPC_STATUS>().await;
     assert_eq!(
         (alert.GameId, alert.Target, alert.Status),
-        (mob.GameId, online::game_id(1), 1)
+        (mob.GameId, player_game_id(1), 1)
     );
     let event = client.receive::<S_NPC_AI_EVENT>().await;
     assert_eq!((event.GameId, event.Event), (mob.GameId, 4));
@@ -384,11 +504,11 @@ async fn npc_perception_turns_to_watch_axe_block_deals_no_damage_and_melee_hits_
         match field_u16(&packet, 2).unwrap() {
             opcode::S_EACH_SKILL_RESULT => {
                 let r = S_EACH_SKILL_RESULT::decode(&packet).unwrap();
-                assert_ne!(r.Source, online::game_id(1), "melee swing hit twice!");
+                assert_ne!(r.Source, player_game_id(1), "melee swing hit twice!");
             }
             opcode::S_ACTION_END => {
                 let end = S_ACTION_END::decode(&packet).unwrap();
-                if end.GameId == online::game_id(1) {
+                if end.GameId == player_game_id(1) {
                     break;
                 }
             }
@@ -491,11 +611,11 @@ async fn shield_abnormality_absorbs_npc_damage_before_hp() {
     assert_eq!(client.receive_next::<S_ABNORMALITY_BEGIN>().await.Id, 2060);
 
     let absorbed = client.receive_next::<S_ABNORMALITY_DAMAGE_ABSORB>().await;
-    assert_eq!(absorbed.Target, online::game_id(1));
+    assert_eq!(absorbed.Target, player_game_id(1));
     assert!(absorbed.Damage > 0);
     // The bite lands for zero damage and HP stays full.
     let hit = client.receive::<S_EACH_SKILL_RESULT>().await;
-    assert_eq!((hit.Target, hit.Value), (online::game_id(1), 0));
+    assert_eq!((hit.Target, hit.Value), (player_game_id(1), 0));
     let hp = client.receive::<S_CREATURE_CHANGE_HP>().await;
     assert_eq!((hp.CurHp, hp.Diff), (hp.MaxHp, 0));
     drop(client);
@@ -582,7 +702,7 @@ async fn held_defence_skill_blocks_frontal_npc_attacks_only() {
     let temp = tempfile::tempdir().unwrap();
     let (address, server) = wolf_world(&temp, WOLF_BITE, PLAIN_BLOCK).await;
     let mut client = TestClient::connect(address, "first", 1).await;
-    let player = online::game_id(1);
+    let player = player_game_id(1);
 
     // Facing the wolf (heading 0 points along +X), its bites are blocked and deal no damage.
     client.send(press_block(true, 0)).await;
@@ -615,7 +735,7 @@ async fn ignore_defence_npc_attack_passes_through_a_block() {
     let mut client = TestClient::connect(address, "first", 1).await;
     client.send(press_block(true, 0)).await;
     assert!(
-        !next_bite_blocked(&mut client, online::game_id(1)).await,
+        !next_bite_blocked(&mut client, player_game_id(1)).await,
         "an unblockable bite was blocked"
     );
     drop(client);
@@ -672,7 +792,7 @@ async fn block_follow_up_needs_a_recent_block_and_spends_it() {
         "Riposte without a block"
     );
     client.send(press_block(true, 0)).await;
-    assert!(next_bite_blocked(&mut client, online::game_id(1)).await);
+    assert!(next_bite_blocked(&mut client, player_game_id(1)).await);
     client.send(cast()).await;
     assert!(
         skill_started(&mut client, riposte).await,
@@ -710,7 +830,7 @@ async fn held_block_spends_stamina_until_it_breaks() {
             }
             opcode::S_ACTION_END => {
                 let end = S_ACTION_END::decode(&packet).unwrap();
-                if end.GameId == online::game_id(1) {
+                if end.GameId == player_game_id(1) {
                     assert_eq!(end.SkillId, BLOCK);
                     break;
                 }

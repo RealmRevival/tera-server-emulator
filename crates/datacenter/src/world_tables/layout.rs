@@ -50,6 +50,11 @@ const TABLES: &[(&str, &str)] = &[
         "npcCombatAi_profiles_attacks_conditions",
         "npc/combat_ai/attack_conditions.tsv",
     ),
+    ("npcCombatAi_profiles_spawns", "npc/combat_ai/spawns.tsv"),
+    (
+        "npcCombatAi_profiles_spawns_members",
+        "npc/combat_ai/spawn_members.tsv",
+    ),
     (
         "npcCombatAi_profiles_triggers",
         "npc/combat_ai/triggers.tsv",
@@ -61,6 +66,8 @@ const TABLES: &[(&str, &str)] = &[
     ("npcLoot", "npc/loot/mappings.tsv"),
     ("npcLoot_profiles", "npc/loot/profiles.tsv"),
     ("npcLoot_profiles_bags", "npc/loot/bags.tsv"),
+    ("npcParties", "npc/parties.tsv"),
+    ("npcParties_members", "npc/party_members.tsv"),
     ("npcPatrols", "npc/patrols.tsv"),
     ("npcPerceptions", "npc/perception/mappings.tsv"),
     ("npcPerceptions_profiles", "npc/perception/profiles.tsv"),
