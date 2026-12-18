@@ -14,6 +14,7 @@ pub(crate) mod inventory;
 pub(crate) mod item_sections;
 pub(crate) mod lobby;
 pub(crate) mod merchant;
+pub(crate) mod party;
 pub(crate) mod peers;
 pub(crate) mod quests;
 pub(crate) mod services;

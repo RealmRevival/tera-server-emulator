@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! Party membership, invitations, leader transfers, party chat, markers, and member state
 //! replication (`S_PARTY_MEMBER_LIST`, `S_PARTY_MEMBER_STAT_UPDATE`, `S_PARTY_MARKER`).
+//! Client requests enter through `handlers/party.rs`.
 
 use parking_lot::Mutex;
 
@@ -11,19 +12,14 @@ use std::{
     time::{Duration, Instant},
 };
 
-use tera_protocol::{
-    opcode,
-    packets::*,
-    wire::{Packet, Record},
-};
+use tera_protocol::{opcode, packets::*, wire::Packet};
 
 use crate::{
-    online::{Online, Player, Players, find_player},
-    persistence::{Database, with_database},
-    social::{system_chat, system_chat_frame, system_message},
+    online::{Online, Player},
+    social::{system_chat, system_chat_frame},
 };
 
-const INVITE_TYPE: i32 = 4;
+pub(crate) const INVITE_TYPE: i32 = 4;
 /// How often a member's map position reaches the party.
 const POSITION_INTERVAL: Duration = Duration::from_secs(2);
 const LIMIT: usize = 5;
@@ -152,7 +148,7 @@ impl Directory {
                 .is_none_or(|id| self.groups[&id][0].id == leader && self.groups[&id].len() < LIMIT)
     }
 
-    fn invite(&mut self, sender: Player, recipient: Player) -> io::Result<Vec<Vec<u8>>> {
+    pub(crate) fn invite(&mut self, sender: Player, recipient: Player) -> io::Result<Vec<Vec<u8>>> {
         if sender.id == recipient.id
             || sender.mailbox.is_closed()
             || recipient.mailbox.is_closed()
@@ -211,7 +207,13 @@ impl Directory {
         }
     }
 
-    fn respond(&mut self, player: i32, id: u32, accept: bool, arbiter: bool) -> io::Result<()> {
+    pub(crate) fn respond(
+        &mut self,
+        player: i32,
+        id: u32,
+        accept: bool,
+        arbiter: bool,
+    ) -> io::Result<()> {
         if self
             .invites
             .get(&id)
@@ -505,7 +507,21 @@ impl Directory {
         Ok(())
     }
 
-    fn manage(&mut self, code: u16, player: i32, packet: &[u8]) -> io::Result<()> {
+    /// The sender withdraws invitation `id`.
+    pub(crate) fn cancel(&mut self, player: i32, id: u32) -> io::Result<()> {
+        if self
+            .invites
+            .get(&id)
+            .is_some_and(|invite| invite.sender.id == player)
+            && let Some(invite) = self.invites.remove(&id)
+        {
+            cancel_invite(&invite.sender, &invite.recipient, id)?;
+        }
+        Ok(())
+    }
+
+    /// Member management requests (leave, kick, leader change, looting, markers, chat).
+    pub(crate) fn manage(&mut self, code: u16, player: i32, packet: &[u8]) -> io::Result<()> {
         if code == opcode::C_LEAVE_PARTY {
             return self.leave(player);
         }
@@ -672,96 +688,6 @@ fn publish(id: u64, members: &[Player]) -> io::Result<()> {
         }
     }
     Ok(())
-}
-
-fn arbiter_response(packet: &[u8]) -> Option<(u32, bool)> {
-    [4, 12].into_iter().find_map(|mut position| {
-        let offset = usize::from(u16::read(packet, &mut position).ok()?);
-        let kind = i32::read(packet, &mut position).ok()?;
-        let id = u32::try_from(u64::read(packet, &mut position).ok()?).ok()?;
-        let accept = u32::read(packet, &mut position).ok()? != 0;
-        (kind == INVITE_TYPE && (position..=packet.len()).contains(&offset)).then_some((id, accept))
-    })
-}
-
-pub async fn dispatch(
-    db: Database,
-    players: &Players,
-    parties: &Parties,
-    player: i32,
-    code: u16,
-    packet: &[u8],
-) -> io::Result<Vec<Vec<u8>>> {
-    if code == opcode::C_REQUEST_CONTRACT {
-        if packet.len() < 34 {
-            return Ok(Vec::new());
-        }
-        let request = C_REQUEST_CONTRACT::decode(packet)?;
-        if request.Type != INVITE_TYPE {
-            return Ok(Vec::new());
-        }
-        let Some(sender) = players.lock().players.get(&player).cloned() else {
-            return Ok(Vec::new());
-        };
-        let Some(recipient) = find_player(players, request.Name.trim()) else {
-            return system_message("SMT_GENERAL_NOT_IN_THE_WORLD", &[]);
-        };
-        let sender_name = sender.name.clone();
-        let recipient_id = recipient.id;
-        if with_database(db, move |db| {
-            db.blocks(recipient_id, &sender_name)
-                .map_err(io::Error::other)
-        })
-        .await?
-        {
-            return system_message("SMT_FRIEND_BLOCKED_USER", &[]);
-        }
-        return parties.lock().invite(sender, recipient);
-    }
-
-    if matches!(
-        code,
-        opcode::C_ACCEPT_CONTRACT | opcode::C_REJECT_CONTRACT | opcode::C_CANCEL_CONTRACT
-    ) && packet.len() < 20
-    {
-        return Ok(Vec::new());
-    }
-
-    let mut directory = parties.lock();
-    match code {
-        opcode::C_REPLY_THROUGH_ARBITER_CONTRACT => {
-            if let Some((id, accept)) = arbiter_response(packet) {
-                directory.respond(player, id, accept, true)?;
-            }
-        }
-        opcode::C_ACCEPT_CONTRACT => {
-            let request = C_ACCEPT_CONTRACT::decode(packet)?;
-            if request.Type == INVITE_TYPE {
-                directory.respond(player, request.Id as u32, true, false)?;
-            }
-        }
-        opcode::C_REJECT_CONTRACT => {
-            let request = C_REJECT_CONTRACT::decode(packet)?;
-            if request.Type == INVITE_TYPE {
-                directory.respond(player, request.Id as u32, false, false)?;
-            }
-        }
-        opcode::C_CANCEL_CONTRACT => {
-            let request = C_CANCEL_CONTRACT::decode(packet)?;
-            let id = request.Id as u32;
-            if request.Type == INVITE_TYPE
-                && directory
-                    .invites
-                    .get(&id)
-                    .is_some_and(|invite| invite.sender.id == player)
-                && let Some(invite) = directory.invites.remove(&id)
-            {
-                cancel_invite(&invite.sender, &invite.recipient, id)?;
-            }
-        }
-        _ => directory.manage(code, player, packet)?,
-    }
-    Ok(Vec::new())
 }
 
 fn cancel_invite(sender: &Player, recipient: &Player, id: u32) -> io::Result<()> {

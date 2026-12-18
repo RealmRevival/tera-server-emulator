@@ -126,7 +126,7 @@ pub(super) async fn party(
     let Some(active) = session.visit.as_ref().filter(|v| v.entered()) else {
         return Ok(Handled);
     };
-    let frames = party::dispatch(
+    let frames = crate::handlers::party::dispatch(
         ctx.db.clone(),
         &ctx.players,
         &ctx.parties,

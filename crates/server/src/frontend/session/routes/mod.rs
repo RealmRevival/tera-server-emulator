@@ -11,7 +11,7 @@ use super::dispatch::{ServerContext, Session};
 use crate::{
     combat, consumables, dialog, enchanting, gathering, gm,
     handlers::Handler,
-    inventory, lobby, merchant, party, persistence,
+    inventory, lobby, merchant, persistence,
     quests::{self, journal},
     services, social, territory, work_objects, world,
 };
