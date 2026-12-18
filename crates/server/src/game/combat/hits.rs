@@ -536,6 +536,18 @@ pub(super) async fn resolve_skill_hits(
                 frames.extend(visit.apply_abnormality(id, duration)?);
             }
         }
+        // Like the historical `Targeting@mpBonusTypeB`, a landed targeting restores MP (Combo
+        // Attack), scaled by MP-on-hit passivities.
+        let mp_gain = (f64::from(tera_assets::skill_mp_on_hit(template_id, raw_skill_id))
+            * catalog.passive_mp_on_hit_scale(&active_passivities, skill_categories))
+        .round() as i32;
+        if mp_gain > 0 {
+            let mut vitals = visit.vitals();
+            if vitals.hp > 0 && vitals.mp < vitals.max_mp {
+                vitals.mp = vitals.mp.saturating_add(mp_gain).min(vitals.max_mp);
+                frames.extend(visit.apply_vitals(vitals)?);
+            }
+        }
         let stamina_per_hit = catalog.passive_stamina_on_hit(&active_passivities, skill_categories);
         if stamina_per_hit != 0
             && let Some(frame) =

@@ -20,6 +20,7 @@ macro_rules! tables {
 
 tables! {
     ITEM_SECTIONS => "area/item_sections.tsv",
+    ABNORMALITY_MAX_STACKS => "combat/abnormality_max_stacks.tsv",
     ABNORMALITY_STACK_TRIGGERS => "combat/abnormality_stack_triggers.tsv",
     BOSS_GAUGE_LAYERS => "combat/boss_gauge_layers.tsv",
     CLASS_SKILLS_CATALOG => "combat/classes/skills.tsv",
@@ -37,6 +38,7 @@ tables! {
     SKILL_CONNECTIONS => "combat/skills/connections.tsv",
     SKILL_EVADE_REDIRECTS => "combat/skills/evade_redirects.tsv",
     SKILL_HIT_INVINCIBILITY => "combat/skills/hit_invincibility.tsv",
+    SKILL_MP_ON_HIT => "combat/skills/mp_on_hit.tsv",
     STAMINA => "combat/resources/stamina.tsv",
     STAMINA_RECOVERY_DELAYS => "combat/resources/recovery_delays.tsv",
     TARGET_COUNT_ADJUST => "combat/target_count_adjust.tsv",

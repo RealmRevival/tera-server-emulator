@@ -103,15 +103,20 @@ impl Visit {
         let now = tokio::time::Instant::now();
         let base = self.base_stat_sheet();
         let mut sheet = base;
-        let resolved: Vec<tera_datacenter::StatEffect> = self
+        let resolved: Vec<(tera_datacenter::StatEffect, u32)> = self
             .abnormalities
             .active
             .iter()
             .filter(|(_, deadline)| **deadline > now)
-            .flat_map(|(&id, _)| self.catalog.abnormality_stat_effects(id))
-            .map(|&effect| base.resolve_effect(effect))
+            .flat_map(|(&id, _)| {
+                let stacks = self.abnormalities.levels.get(&id).copied().unwrap_or(1);
+                self.catalog
+                    .abnormality_stat_effects(id)
+                    .iter()
+                    .map(move |&effect| (base.resolve_effect(effect), stacks))
+            })
             .collect();
-        sheet.apply(resolved.iter().map(|effect| (effect, 1)));
+        sheet.apply(resolved.iter().map(|(effect, stacks)| (effect, *stacks)));
         sheet
     }
 

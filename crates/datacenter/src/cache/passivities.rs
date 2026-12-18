@@ -476,6 +476,24 @@ impl RuntimeCatalog {
         mul
     }
 
+    /// Multiplier on the MP a landed hit of matching skill categories restores (type 213).
+    pub fn passive_mp_on_hit_scale(&self, passivities: &[i32], categories: &[i32]) -> f64 {
+        passivities
+            .iter()
+            .filter_map(|id| self.passivities.get(id))
+            .filter(|effect| {
+                effect.r#type == 213
+                    && effect.method == 3
+                    && effect.value.is_finite()
+                    && effect.value > 0.0
+                    && effect
+                        .skill_category
+                        .is_some_and(|cat| cat == 9999 || categories.contains(&cat))
+            })
+            .map(|effect| f64::from(effect.value))
+            .product()
+    }
+
     /// Heal multiplier for matching skill categories (`SkillHealScale`, type 165).
     pub fn passive_skill_heal_scale(&self, passivities: &[i32], categories: &[i32]) -> f64 {
         let mut mul = 1.0_f64;

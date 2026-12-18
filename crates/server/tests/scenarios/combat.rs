@@ -185,6 +185,9 @@ async fn combat_skills_kill_quests_loot_respawn_and_cooldowns_work_end_to_end() 
     assert_eq!((show_hp.GameId, show_hp.CurHp), (mob.GameId, 0));
     let death = client.receive::<S_DESPAWN_NPC>().await;
     assert_eq!((death.GameId, death.Type), (mob.GameId, 5));
+    // The landed Combo Attack targeting restores its 19 MP (`combat/skills/mp_on_hit.tsv`).
+    let regen = client.receive::<S_PLAYER_CHANGE_MP>().await;
+    assert_eq!(regen.Diff, 19);
     let exp = client.receive::<S_PLAYER_CHANGE_EXP>().await;
     assert_eq!(exp.GainedTotalExp, 120);
     assert_eq!(exp.LevelExp, 120);
@@ -461,8 +464,9 @@ async fn historical_loot_bags_drop_motes_that_apply_periodic_recovery_on_pickup(
     // The mote never enters the bag: its abnormality begins and its tick refills MP.
     let begin = client.receive::<S_ABNORMALITY_BEGIN>().await;
     assert_eq!((begin.Id, begin.Duration), (2010, 200));
+    // The landed Combo Attack already restored 19 of the 50 MP it cost.
     let refill = client.receive_next::<S_PLAYER_CHANGE_MP>().await;
-    assert_eq!((refill.Diff, refill.Current), (50, refill.Max));
+    assert_eq!((refill.Diff, refill.Current), (31, refill.Max));
     let end = client.receive_next::<S_ABNORMALITY_END>().await;
     assert_eq!(end.Id, 2010);
 }

@@ -116,6 +116,9 @@ pub(super) struct Abnormalities {
     pub(super) active: HashMap<u32, tokio::time::Instant>,
     /// Stack count and expiry of stacking abnormalities.
     pub(super) stacks: HashMap<u32, (u32, tokio::time::Instant)>,
+    /// Stacks of running abnormalities that stack (`Abnormal@maxStackCount` above 1); each
+    /// stack applies the abnormality's stat effects once more.
+    pub(super) levels: HashMap<u32, u32>,
     /// Next due time of each periodic HP/MP effect, keyed by abnormality and effect index.
     pub(super) ticks: HashMap<(u32, usize), tokio::time::Instant>,
 }

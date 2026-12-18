@@ -40,6 +40,38 @@ pub fn skill_aggro(template_id: u32, skill_id: u32) -> Option<SkillAggro> {
         .copied()
 }
 
+/// MP a landed targeting of `skill_id` restores to the class of `template_id`. GF strips the
+/// historical `Targeting@mpBonusTypeB`; `combat/skills/mp_on_hit.tsv` restores it.
+pub fn skill_mp_on_hit(template_id: u32, skill_id: u32) -> i32 {
+    let class_id = (template_id % 100) as i32 - 1;
+    static TABLE: OnceLock<HashMap<(i32, u32), i32>> = OnceLock::new();
+    TABLE
+        .get_or_init(|| {
+            rows(crate::tables::SKILL_MP_ON_HIT)
+                .map(|row| ((row.get(0), row.get(1)), row.get(2)))
+                .collect()
+        })
+        .get(&(class_id, skill_id))
+        .copied()
+        .unwrap_or(0)
+}
+
+/// Most stacks abnormality `id` holds at once (at least 1). GF strips the historical
+/// `Abnormal@maxStackCount`; `combat/abnormality_max_stacks.tsv` restores it.
+pub fn abnormality_max_stacks(id: u32) -> u32 {
+    static TABLE: OnceLock<HashMap<u32, u32>> = OnceLock::new();
+    TABLE
+        .get_or_init(|| {
+            rows(crate::tables::ABNORMALITY_MAX_STACKS)
+                .map(|row| (row.get(0), row.get(1)))
+                .collect()
+        })
+        .get(&id)
+        .copied()
+        .unwrap_or(1)
+        .max(1)
+}
+
 /// Authored flying `userslug` projectile launched by a player skill (`combat/skills/projectiles.tsv`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct UserProjectile {
