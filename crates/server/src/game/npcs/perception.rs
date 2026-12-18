@@ -30,6 +30,7 @@ fn nearest_perceiving<'a>(
                 .filter(|p| {
                     npc.space.contains_player(p.id, p.zone)
                         && p.hp > 0
+                        && !super::is_invisible(p.id)
                         && p.visible_npcs.contains(&npc.game_id)
                 })
                 .map(|player| (player, distance))

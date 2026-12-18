@@ -91,6 +91,17 @@ impl NpcRegistry {
         self.catalog = Some(catalog);
     }
 
+    /// Sets a flag of `space`; a non-zero value starts the groups waiting for it.
+    pub(super) fn set_event_flag(&mut self, space: WorldSpace, name: &str, value: i32) {
+        self.events.flags.insert((space, name.to_owned()), value);
+        if value != 0 {
+            self.queue_matching(
+                space,
+                |trigger| matches!(trigger, DungeonEventTrigger::Flag(flag) if flag == name),
+            );
+        }
+    }
+
     /// Queues the event group an AI work names in the NPC's zone.
     pub(super) fn queue_group(&mut self, space: WorldSpace, group: u32) {
         self.queue_matching(space, |trigger| {

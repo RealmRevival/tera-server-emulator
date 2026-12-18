@@ -5,6 +5,23 @@ use super::{Container, Store, changes};
 use rusqlite::{Result, TransactionBehavior, params};
 
 impl Store {
+    /// Deletes every bank item and the bank's money (`clearware`); returns the items removed.
+    pub fn clear_vault(&mut self, owner: i32) -> Result<usize> {
+        let tx = self
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let removed = tx.execute(
+            "DELETE FROM inventory_items WHERE character_id=?1 AND container=100",
+            [owner],
+        )?;
+        tx.execute(
+            "UPDATE character_vaults SET money=0 WHERE character_id=?1",
+            [owner],
+        )?;
+        tx.commit()?;
+        Ok(removed)
+    }
+
     pub fn vault_money(&self, owner: i32) -> Result<i64> {
         self.connection.query_row(
             "SELECT COALESCE((SELECT money FROM character_vaults WHERE character_id=?1),0)",

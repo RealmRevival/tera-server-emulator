@@ -23,7 +23,7 @@ iamtheflashman	tw	character	in			Change your movement speed multiplier.
 icanseedeadpeople	tw	character	in			Toggle GM invisibility for yourself.
 idle_social_stop	tw	character	in			Stop the idle social animation.
 invincible	tw	character	in	state?:text:::	[on|off]	Monsters see you but cannot damage you.
-invisible	tw	character	in		on|off	Monsters do not notice you outside combat.
+invisible	tw	character	in	state?:text:::on	on|off	Monsters do not notice you outside combat.
 itisagooddaytodie	tw	character	in	state?:text:::		Toggle invincibility (no damage taken).
 killme	tw	character	in			Kill yourself.
 killme2	tw	character	in			Kill yourself without the death penalty.
@@ -49,7 +49,7 @@ show_condition	tw	character	in			Show your condition (fatigue) value.
 show_social_learn	tw	character	in			Show learnable social animations.
 show_user_status	tw	character	in			Print your status (level, HP, MP, experience, position).
 skip_hero_select	tw	character	in			Skip the hero selection.
-social	tw	character	in			Play a social animation.
+social	tw	character	in	social:int:1:2000000000:31	<social>	Play a social animation.
 speed	tw	character	in		<multiplier>	Set your movement speed multiplier (3 or more can disconnect the client).
 stfull	tw	character	in		[on|off]	Keep stamina full.
 use_exp_gain_data	tw	character	in			Use an experience gain table.
@@ -242,7 +242,7 @@ show_bonfire_info	tw	world	in			Print nearby campfire information.
 spawn_bonfire	tw	world	in			Spawn a campfire.
 visit_all_sections	tw	world	in			Reveal every map section of every region.
 clear_dungeonwork	tw	dungeons	in			Clear dungeon work progress.
-dungeon_flag	tw	dungeons	in		<flag>	Set a dungeon flag.
+dungeon_flag	tw	dungeons	in	flag:text:::mission;value?:int:-2000000000:2000000000:1	<flag> [value]	Set a dungeon flag.
 dungeon_timer	tw	dungeons	in		<seconds>	Set the dungeon timer.
 enter_dungeon	tw	dungeons	in		<dungeon_id>	Enter a dungeon.
 enter_dungeon_party	tw	dungeons	in			Enter a dungeon with your party.
@@ -485,7 +485,7 @@ exitclear_cool	tw	server	in		1|0	Remove the emergency escape cooldown (server-wi
 list	tw	server	in			List online characters.
 login	tw	server	in			Log a character in to the world by name.
 make_me_second	tw	server	in			Lower your GM priority.
-msg_dungeon	tw	server	in		<id>	Show a dungeon string.
+msg_dungeon	tw	server	in	id:int:1:2000000000:9828008	<id>	Show a dungeon string.
 msg_monsterbehavior	tw	server	in		<id>	Show a StrSheet_MonsterBehavior message.
 msg_system	tw	server	in	message:text:::Server restart in 5 minutes	<message>	Show a system message (historically a StrSheet_SystemMessage ID).
 notify	tw	server	in	message:text:::Server restart in 5 minutes	<server> <gm> <message>	Send a notice to a GM on another server.

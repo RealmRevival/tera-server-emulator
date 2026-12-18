@@ -349,3 +349,49 @@ async fn gm_damage_glyph_parcel_and_quest_failure_commands() {
     drop(boris);
     server.await.unwrap();
 }
+
+#[tokio::test]
+async fn gm_character_bank_npc_and_dungeon_commands() {
+    let temp = tempfile::tempdir().unwrap();
+    let db = test_store(&temp.path().join("test.db"));
+    std::fs::write(
+        temp.path().join("npcs.tsv"),
+        "header\n9\t92\t31\t1\t1000\t1\t0\tTarget\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t[]\n",
+    )
+    .unwrap();
+    let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
+    let (address, server) = host_test_world(db, catalog, None, 1).await;
+    let mut alice = TestClient::connect(address, "first", 1).await;
+
+    let (seen, _) = run(&mut alice, "/@social 31").await;
+    assert!(seen.contains(&opcode::S_SOCIAL));
+    let (_, message) = run(&mut alice, "/@invisible on").await;
+    assert!(message.contains("no longer notice"), "{message}");
+    let (_, message) = run(&mut alice, "/@invisible off").await;
+    assert!(message.contains("notice you again"), "{message}");
+    let (_, message) = run(&mut alice, "/@recalc_stat").await;
+    assert!(message.contains("recalculated"), "{message}");
+    let (seen, _) = run(&mut alice, "/@msg_dungeon 9828008").await;
+    assert!(seen.contains(&opcode::S_DUNGEON_EVENT_MESSAGE));
+    let (_, message) = run(&mut alice, "/@view_channel").await;
+    assert!(message.contains("channel 1: 1"), "{message}");
+
+    let (_, message) = run(&mut alice, "/@ware_list").await;
+    assert!(message.contains("0 stack(s)"), "{message}");
+    let (_, message) = run(&mut alice, "/@clearware").await;
+    assert!(message.contains("Emptied the bank"), "{message}");
+
+    run(&mut alice, "/@spawnnpc 9:92 2").await;
+    let (_, message) = run(&mut alice, "/@despawnallnpc").await;
+    assert!(message.contains("Removed"), "{message}");
+    let (_, message) = run(&mut alice, "/@spawnallnpc").await;
+    assert!(message.contains("Placed"), "{message}");
+    let (_, message) = run(&mut alice, "/@dungeon_flag mission 1").await;
+    assert!(message.contains("mission = 1"), "{message}");
+    let (_, message) = run(&mut alice, "/@reset_dungeon_enter_count").await;
+    assert!(message.contains("reset"), "{message}");
+    let (seen, _) = run(&mut alice, "/@leave_dungeon").await;
+    assert!(seen.contains(&opcode::S_LOAD_TOPO));
+    drop(alice);
+    server.await.unwrap();
+}

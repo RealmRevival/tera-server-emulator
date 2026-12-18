@@ -613,6 +613,137 @@ async fn run(
                 frames,
             ))
         }
+        "social" => {
+            let animation = int(args, 0) as u32;
+            let frame = S_SOCIAL {
+                Target: visit.game_id(),
+                Animation: animation,
+                ..Default::default()
+            }
+            .encode()?;
+            visit.broadcast_space_except(&frame);
+            Ok(Outcome::done(
+                format!("Playing social {animation}."),
+                vec![frame],
+            ))
+        }
+        "recalc_stat" => {
+            visit.refresh_stat_inputs().await?;
+            let frames = inventory::initial(ctx.db.clone(), ctx.catalog.clone(), visit).await?;
+            Ok(Outcome::done("Stats recalculated.", frames))
+        }
+        "invisible" => {
+            let on = args.text(0) != "off";
+            crate::npcs::set_invisible(owner, on);
+            Ok(Outcome::done(
+                if on {
+                    "Monsters no longer notice you."
+                } else {
+                    "Monsters notice you again."
+                },
+                Vec::new(),
+            ))
+        }
+        "msg_dungeon" => {
+            let frame = S_DUNGEON_EVENT_MESSAGE {
+                Message: format!("@dungeon:{}", int(args, 0)),
+                Type: 42,
+                Chat: false,
+                Channel: 0,
+            }
+            .encode()?;
+            Ok(Outcome::done(
+                format!("Shown dungeon string {}.", int(args, 0)),
+                vec![frame],
+            ))
+        }
+        "view_channel" => {
+            let mut zones: std::collections::BTreeMap<i32, usize> = Default::default();
+            for (_, zone, _) in visit.online_roster() {
+                *zones.entry(zone).or_default() += 1;
+            }
+            let listed: Vec<String> = zones
+                .iter()
+                .map(|(zone, count)| format!("zone {zone} channel 1: {count}"))
+                .collect();
+            Ok(Outcome::done(listed.join(", "), Vec::new()))
+        }
+        "show_items" | "ware_list" => {
+            let container = if name == "ware_list" {
+                tera_database::Container::Vault
+            } else {
+                tera_database::Container::Inventory
+            };
+            let (items, money) = with_database(ctx.db.clone(), move |db| {
+                let items = db.items(owner, container).map_err(io::Error::other)?;
+                let money = if container == tera_database::Container::Vault {
+                    db.vault_money(owner).map_err(io::Error::other)?
+                } else {
+                    0
+                };
+                Ok::<_, io::Error>((items, money))
+            })
+            .await?;
+            let listed: Vec<String> = items
+                .iter()
+                .take(40)
+                .map(|item| {
+                    format!(
+                        "{}:#{}x{} (db {})",
+                        item.position.slot, item.template, item.amount, item.db_id
+                    )
+                })
+                .collect();
+            let money = if name == "ware_list" {
+                format!(" Money {money}.")
+            } else {
+                String::new()
+            };
+            Ok(Outcome::done(
+                format!("{} stack(s): {}.{money}", items.len(), listed.join(", ")),
+                Vec::new(),
+            ))
+        }
+        "clearware" => {
+            let removed = with_database(ctx.db.clone(), move |db| {
+                db.clear_vault(owner).map_err(io::Error::other)
+            })
+            .await?;
+            Ok(Outcome::done(
+                format!("Emptied the bank ({removed} stack(s))."),
+                Vec::new(),
+            ))
+        }
+        "despawnallnpc" | "spawnallnpc" => {
+            let space = visit.world_space();
+            let mut npcs = ctx.npcs.lock();
+            let online = ctx.players.lock();
+            Ok(if name == "despawnallnpc" {
+                let removed = npcs.gm_despawn_all(&online, space);
+                Outcome::done(format!("Removed {removed} NPC(s)."), Vec::new())
+            } else {
+                npcs.gm_spawn_all(&online, &ctx.catalog, space);
+                Outcome::done("Placed the zone's NPCs.", Vec::new())
+            })
+        }
+        "dungeon_flag" => {
+            let flag = args.text(0).to_owned();
+            let value = args.int(1).unwrap_or(1) as i32;
+            ctx.npcs.lock().gm_flag(visit.world_space(), &flag, value);
+            Ok(Outcome::done(format!("Flag {flag} = {value}."), Vec::new()))
+        }
+        "leave_dungeon" => {
+            let (zone, xyz) = services::safe_village();
+            let frames = crate::teleports::travel(ctx.db.clone(), visit, zone, xyz, 0).await?;
+            Ok(Outcome::done("Leaving the dungeon.", frames))
+        }
+        "reset_dungeon_enter_count" | "reset_dungeonhistory" => {
+            with_database(ctx.db.clone(), move |db| {
+                db.reset_dungeon_entries(owner).map_err(io::Error::other)
+            })
+            .await?;
+            Ok(Outcome::done("Dungeon entries reset.", Vec::new()))
+        }
         "summonParty" => {
             let asked = crate::teleports::summon_party(visit);
             Ok(if asked == 0 {

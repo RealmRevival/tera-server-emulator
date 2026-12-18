@@ -29,3 +29,23 @@ pub(super) fn debug_passive(key: QuestNpc) -> bool {
         .lock()
         .contains(&(key.hunting_zone_id, key.template_id))
 }
+
+/// Characters monsters do not notice outside combat (`invisible`).
+fn invisible_set() -> &'static Mutex<HashSet<i32>> {
+    static INVISIBLE: std::sync::OnceLock<Mutex<HashSet<i32>>> = std::sync::OnceLock::new();
+    INVISIBLE.get_or_init(|| Mutex::new(HashSet::new()))
+}
+
+/// Turns a character's GM invisibility on or off.
+pub fn set_invisible(char_id: i32, on: bool) {
+    let mut set = invisible_set().lock();
+    if on {
+        set.insert(char_id);
+    } else {
+        set.remove(&char_id);
+    }
+}
+
+pub(super) fn is_invisible(char_id: i32) -> bool {
+    invisible_set().lock().contains(&char_id)
+}

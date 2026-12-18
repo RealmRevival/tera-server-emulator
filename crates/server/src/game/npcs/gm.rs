@@ -149,6 +149,46 @@ impl NpcRegistry {
             .count()
     }
 
+    /// Removes every NPC of `space` (`despawnallnpc`); `spawnallnpc` places the zone's spawns
+    /// again. Returns how many NPCs were removed.
+    pub fn gm_despawn_all(&mut self, online: &Online, space: WorldSpace) -> usize {
+        let ids: Vec<u64> = self
+            .npcs
+            .values()
+            .filter(|npc| npc.space == space)
+            .map(|npc| npc.game_id)
+            .collect();
+        for id in &ids {
+            if let Some(npc) = self.npcs.remove(id)
+                && let Ok(frame) = (S_DESPAWN_NPC {
+                    GameId: *id,
+                    X: npc.xyz[0],
+                    Y: npc.xyz[1],
+                    Z: npc.xyz[2],
+                    Type: 1,
+                    ..Default::default()
+                })
+                .encode()
+            {
+                npc.broadcast(online, &frame);
+            }
+        }
+        self.initialized_spaces.remove(&space);
+        ids.len()
+    }
+
+    /// Places the zone's spawns in `space` again (`spawnallnpc`).
+    pub fn gm_spawn_all(&mut self, online: &Online, catalog: &RuntimeCatalog, space: WorldSpace) {
+        self.ensure_space(space, catalog);
+        super::events::notify_space(online, space, || WorkEvent::RefreshNpcs);
+    }
+
+    /// Sets a dungeon event flag of `space` (`dungeon_flag`); a non-zero value starts the
+    /// flag's groups.
+    pub fn gm_flag(&mut self, space: WorldSpace, name: &str, value: i32) {
+        self.set_event_flag(space, name, value);
+    }
+
     /// Where a living NPC of `key` stands (`jumpto`): its zone and position.
     pub fn locate(&self, key: QuestNpc) -> Option<(i32, [f32; 3])> {
         self.npcs

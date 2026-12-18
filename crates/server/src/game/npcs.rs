@@ -42,7 +42,8 @@ pub use aggro::AggroSource;
 use combat::ActiveNpcAttack;
 #[cfg(test)]
 use combat::NpcImpact;
-use debug::debug_passive;
+pub use debug::set_invisible;
+use debug::{debug_passive, is_invisible};
 
 use tera_assets::constant;
 use tera_datacenter::RuntimeCatalog;
