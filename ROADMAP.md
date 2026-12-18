@@ -92,7 +92,7 @@ Everything below passes headless or encrypted loopback tests but has not been co
 - [ ] Authoritative grounded and air reactions with validated position reports.
 - [ ] Remaining per-skill abnormality conditions.
 - [ ] Remaining scripted-event triggers (`npcPartBreak`, `questFail`, `phaseInitialize`, two-gauge `ggt`/`glt` comparisons) and steps (guides, work-object spawns, console events, rank and timer UI, `npcAi`).
-- [ ] AI rotate works, and aggro-rank or skill-used target expressions in `ShorttermTarget` triggers (still skipped at import).
+- [ ] Aggro-rank or skill-used target expressions in `ShorttermTarget` triggers (still skipped at import).
 - [ ] NPC fights beyond allies against monsters: monsters that start fights with allies, party orders (`Cooperation`), and ally death and respawn rules (allies stop at 1 HP for now).
 - [ ] Navigation, map collision, vertical boundaries, action-specific hit cylinders and the projection geometry of other skill categories.
 - [ ] Validate damage formulas, direction quadrants, rounding, per-NPC critical stats, effect stacking, conditional passivities and further glyph and abnormality types against GF evidence. [Hardcoded value audit](docs/GENERALIZATION.md#hardcoded-value-audit-2026-12-03)

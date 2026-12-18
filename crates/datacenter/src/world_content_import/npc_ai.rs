@@ -38,6 +38,21 @@ pub(super) fn import_npc_ai(directory: &Path, catalog: &RuntimeCatalog) -> io::R
         } else {
             HashMap::new()
         };
+        let rotations = ["ActiveRotate", ""]
+            .iter()
+            .map(|folder| {
+                directory
+                    .join(folder)
+                    .join(format!("ActiveRotate_{zone}.xml"))
+            })
+            .find(|path| path.exists());
+        let active_rotations = match rotations {
+            Some(path) => {
+                let text = xml_text(&path)?;
+                combat_ai::active_rotations(xml(&text, &path)?.root_element())
+            }
+            None => HashMap::new(),
+        };
         let spawns_path = directory.join(format!("DynamicSpawn_{zone}.xml"));
         let dynamic_spawns = if spawns_path.exists() {
             let text = xml_text(&spawns_path)?;
@@ -50,7 +65,7 @@ pub(super) fn import_npc_ai(directory: &Path, catalog: &RuntimeCatalog) -> io::R
         let mut combat = HashMap::new();
         for ai in children(ai_doc.root_element(), "Ai") {
             let ai_id = integer(ai, "id");
-            if let Some(profile) = combat_ai::read(ai, &active_moves) {
+            if let Some(profile) = combat_ai::read_with(ai, &active_moves, &active_rotations) {
                 combat.insert(ai_id, profile);
             }
             let Some(state) = children(ai, "PeaceState").next() else {

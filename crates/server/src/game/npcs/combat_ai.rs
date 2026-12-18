@@ -429,7 +429,8 @@ impl SpawnedNpc {
                         NpcAiAction::Move(_)
                         | NpcAiAction::Event(_)
                         | NpcAiAction::Social(_)
-                        | NpcAiAction::Spawn(_) => None,
+                        | NpcAiAction::Spawn(_)
+                        | NpcAiAction::Rotate(_) => None,
                     })
                     .reduce(f32::max)
                     .unwrap_or(fallback)
@@ -578,7 +579,8 @@ impl SpawnedNpc {
                     NpcAiAction::Move(_)
                     | NpcAiAction::Event(_)
                     | NpcAiAction::Social(_)
-                    | NpcAiAction::Spawn(_) => f32::INFINITY,
+                    | NpcAiAction::Spawn(_)
+                    | NpcAiAction::Rotate(_) => f32::INFINITY,
                 };
                 // The current pattern's weights replace the default pattern's.
                 let (probability, distance_rate) = match phase {
@@ -641,7 +643,7 @@ impl SpawnedNpc {
                 let roll = self.wander_rng.unit();
                 self.combat_ai.finish_work(roll);
             }
-            NpcAiAction::Social(_) => {
+            NpcAiAction::Social(_) | NpcAiAction::Rotate(_) => {
                 let roll = self.wander_rng.unit();
                 self.combat_ai.finish_work(roll);
             }

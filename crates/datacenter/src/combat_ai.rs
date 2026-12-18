@@ -21,6 +21,38 @@ pub struct NpcCombatAi {
     /// the works' and triggers' own probabilities (the default pattern) apply.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub phases: Vec<NpcAiPhase>,
+    /// The `ActiveRotate` sets its `activeRotate` works play.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub rotations: Vec<NpcAiRotation>,
+}
+
+/// An `ActiveRotate` template: a work picks one of its turns.
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NpcAiRotation {
+    pub id: u32,
+    pub turns: Vec<NpcAiTurn>,
+}
+
+/// One `ActiveRotateElm`: turn left or right by `angle` degrees, or face the target or the
+/// spawn point, at `speed`.
+#[derive(Clone, Copy, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NpcAiTurn {
+    pub kind: TurnKind,
+    #[serde(default)]
+    pub angle: f32,
+    #[serde(default)]
+    pub speed: f32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum TurnKind {
+    Left,
+    Right,
+    ToTarget,
+    ToSpawn,
 }
 
 /// One historical pattern: the weights an NPC uses while its pattern list is `list` and its HP
@@ -158,6 +190,8 @@ pub enum NpcAiAction {
     Social(u32),
     /// `dynamicSpawn`: summon the [`NpcAiSpawn`] group with this ID.
     Spawn(u32),
+    /// `activeRotate`: turn with the [`NpcAiRotation`] with this ID.
+    Rotate(u32),
 }
 
 /// A scripted move. `relative` points are (forward, left, up) from the NPC's position and
@@ -570,6 +604,10 @@ impl NpcCombatAi {
 
     pub fn spawn(&self, id: u32) -> Option<&NpcAiSpawn> {
         self.spawns.iter().find(|spawn| spawn.id == id)
+    }
+
+    pub fn rotation(&self, id: u32) -> Option<&NpcAiRotation> {
+        self.rotations.iter().find(|rotation| rotation.id == id)
     }
 
     /// The pattern for pattern list `list` (the first list when `None`) at HP ratio `health`:

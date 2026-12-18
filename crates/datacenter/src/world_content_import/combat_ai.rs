@@ -37,7 +37,41 @@ pub(super) fn active_moves(root: Node<'_, '_>) -> HashMap<i32, NpcAiMove> {
         .collect()
 }
 
+/// Reads `ActiveRotate_<zone>.xml`: the turns of each rotate template.
+pub(super) fn active_rotations(root: Node<'_, '_>) -> HashMap<i32, Vec<crate::NpcAiTurn>> {
+    children(root, "ActiveRotate")
+        .filter_map(|template| {
+            let turns: Vec<_> = children(template, "ActiveRotateElm")
+                .filter_map(|row| {
+                    let kind = match row.attribute("type")?.trim() {
+                        "left" => crate::TurnKind::Left,
+                        "right" => crate::TurnKind::Right,
+                        "toTarget" => crate::TurnKind::ToTarget,
+                        "toSpawnPos" => crate::TurnKind::ToSpawn,
+                        _ => return None,
+                    };
+                    Some(crate::NpcAiTurn {
+                        kind,
+                        angle: number(row.attribute("rotateAngle")).unwrap_or(0.0),
+                        speed: number(row.attribute("rotateSpeed")).unwrap_or(1.0),
+                    })
+                })
+                .collect();
+            (!turns.is_empty()).then(|| (integer(template, "id"), turns))
+        })
+        .collect()
+}
+
+#[cfg(test)]
 pub(super) fn read(ai: Node<'_, '_>, moves: &HashMap<i32, NpcAiMove>) -> Option<NpcCombatAi> {
+    read_with(ai, moves, &HashMap::new())
+}
+
+pub(super) fn read_with(
+    ai: Node<'_, '_>,
+    moves: &HashMap<i32, NpcAiMove>,
+    rotations: &HashMap<i32, Vec<crate::NpcAiTurn>>,
+) -> Option<NpcCombatAi> {
     let state = children(ai, "CombatState").next()?;
     if state.attribute("enable") == Some("false") {
         return None;
@@ -171,6 +205,7 @@ pub(super) fn read(ai: Node<'_, '_>, moves: &HashMap<i32, NpcAiMove>) -> Option<
             integer(work, "normalBehaviorId"),
             flee,
             moves,
+            rotations,
         ) else {
             continue;
         };
@@ -179,6 +214,7 @@ pub(super) fn read(ai: Node<'_, '_>, moves: &HashMap<i32, NpcAiMove>) -> Option<
             integer(work, "angerBehaviorId"),
             flee,
             moves,
+            rotations,
         )
         .filter(|&anger| anger != action);
         let entry = listed.iter().find(|(work_id, ..)| *work_id == id);
@@ -248,11 +284,30 @@ pub(super) fn read(ai: Node<'_, '_>, moves: &HashMap<i32, NpcAiMove>) -> Option<
         )
         .collect();
     attacks.retain(|attack| attack.probability > 0.0 || linked.contains(&attack.id));
+    let mut used: Vec<u32> = attacks
+        .iter()
+        .flat_map(|attack| [Some(attack.action), attack.anger_action])
+        .filter_map(|action| match action {
+            Some(NpcAiAction::Rotate(id)) => Some(id),
+            _ => None,
+        })
+        .collect();
+    used.sort_unstable();
+    used.dedup();
     let profile = NpcCombatAi {
         attacks,
         flee,
         triggers,
         phases,
+        rotations: used
+            .into_iter()
+            .filter_map(|id| {
+                Some(crate::NpcAiRotation {
+                    id,
+                    turns: rotations.get(&(id as i32))?.clone(),
+                })
+            })
+            .collect(),
         ..NpcCombatAi::default()
     };
     (!profile.attacks.is_empty() || profile.flee.is_some()).then_some(profile)
@@ -376,8 +431,12 @@ fn parse_behavior(
     behavior: i32,
     flee: Option<NpcFlee>,
     moves: &HashMap<i32, NpcAiMove>,
+    rotations: &HashMap<i32, Vec<crate::NpcAiTurn>>,
 ) -> Option<NpcAiAction> {
     match (kind, behavior) {
+        (Some("activeRotate"), 1..) if rotations.contains_key(&behavior) => {
+            Some(NpcAiAction::Rotate(behavior as u32))
+        }
         (Some("skill"), 1..) => Some(NpcAiAction::Skill(behavior as u32)),
         (Some("activeMove"), FLEE_MOVE) => flee.map(|flee| NpcAiAction::Flee(flee.distance)),
         (Some("activeMove"), _) => moves.get(&behavior).copied().map(NpcAiAction::Move),
@@ -1075,6 +1134,7 @@ pub(super) fn compatible(ai: &NpcCombatAi, skills: &[NpcAttackSkill]) -> Option<
         NpcAiAction::Skill(id) => skills.iter().any(|skill| skill.skill_id == id),
         NpcAiAction::Flee(_)
         | NpcAiAction::Move(_)
+        | NpcAiAction::Rotate(_)
         | NpcAiAction::Event(_)
         | NpcAiAction::Social(_) => true,
         NpcAiAction::Spawn(id) => ai.spawn(id).is_some(),

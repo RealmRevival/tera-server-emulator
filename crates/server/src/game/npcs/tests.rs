@@ -234,6 +234,7 @@ fn authored_attack_checks_range_time_and_work_cooldown() {
         flee: None,
         spawns: Vec::new(),
         phases: Vec::new(),
+        rotations: Vec::new(),
         triggers: Vec::new(),
     });
     let now = Instant::now();
@@ -309,6 +310,7 @@ fn combat_ai_uses_anger_skill_when_enraged_and_checks_angle_and_class() {
         flee: None,
         spawns: Vec::new(),
         phases: Vec::new(),
+        rotations: Vec::new(),
         triggers: Vec::new(),
     });
     let now = Instant::now();
@@ -980,4 +982,47 @@ fn hp_patterns_and_pattern_list_changes_pick_the_work_weights() {
     );
     npc.combat_ai.change_pattern_list(2);
     assert_eq!(chosen(npc), Some(1103));
+}
+
+#[test]
+fn active_rotate_works_turn_the_npc_and_wait_for_the_turn() {
+    use super::combat_ai::Chosen;
+    use tera_datacenter::{
+        NpcAiAction, NpcAiAttack, NpcAiRotation, NpcAiTurn, NpcCombatAi, TurnKind,
+    };
+    let mut registry = single_monster(1_000);
+    let id = *registry.npcs.keys().next().unwrap();
+    let npc = registry.npcs.get_mut(&id).unwrap();
+    npc.heading = 0;
+    npc.template.behavior.combat_ai = Some(NpcCombatAi {
+        attacks: vec![NpcAiAttack {
+            id: 28,
+            action: NpcAiAction::Rotate(5),
+            anger_action: None,
+            probability: 1.0,
+            distance_rate: 1.0,
+            cooldown_ms: 0,
+            conditions: Vec::new(),
+            next: None,
+        }],
+        rotations: vec![NpcAiRotation {
+            id: 5,
+            turns: vec![NpcAiTurn {
+                kind: TurnKind::Left,
+                angle: 90.0,
+                speed: 90.0,
+            }],
+        }],
+        ..Default::default()
+    });
+    let now = Instant::now();
+    assert!(matches!(
+        npc.choose_work(10.0, now),
+        Chosen::Act(NpcAiAction::Rotate(5))
+    ));
+    let players = Players::default();
+    npc.play_rotation(&players.lock(), 5, [0.0; 3], now);
+    assert_eq!(npc.heading, 16_384, "a quarter turn to the left");
+    let waits = npc.next_attack_at.unwrap().duration_since(now);
+    assert!((Duration::from_millis(900)..=Duration::from_millis(1_100)).contains(&waits));
 }

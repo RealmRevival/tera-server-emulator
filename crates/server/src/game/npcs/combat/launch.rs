@@ -65,6 +65,10 @@ impl SpawnedNpc {
                 }
                 return true;
             }
+            Chosen::Act(NpcAiAction::Rotate(id)) => {
+                self.play_rotation(online, id, target_xyz, now);
+                return true;
+            }
             Chosen::Act(NpcAiAction::Move(_) | NpcAiAction::Event(_) | NpcAiAction::Spawn(_)) => {
                 return true;
             }
@@ -269,5 +273,64 @@ impl SpawnedNpc {
             self.broadcast(online, &stage);
         }
         true
+    }
+}
+
+/// Turn speed in degrees per second for a `rotateSpeed` of 1: authored speeds of 10 and more
+/// are read as degrees per second themselves.
+const BASE_TURN_SPEED: f32 = 180.0;
+
+impl SpawnedNpc {
+    /// Plays an `activeRotate` work: one of the template's turns, chosen at random, shown with
+    /// `S_CREATURE_ROTATE`; the NPC waits for the turn before its next attack.
+    pub(in crate::game::npcs) fn play_rotation(
+        &mut self,
+        online: &Online,
+        id: u32,
+        target: [f32; 3],
+        now: Instant,
+    ) {
+        let Some(turns) = self
+            .template
+            .behavior
+            .combat_ai
+            .as_ref()
+            .and_then(|profile| profile.rotation(id))
+            .map(|rotation| rotation.turns.clone())
+        else {
+            return;
+        };
+        let index = (crate::damage::Roll::unit(&mut self.wander_rng) * turns.len() as f64) as usize;
+        let turn = turns[index.min(turns.len() - 1)];
+        let units = |degrees: f32| (degrees * 65_536.0 / 360.0) as i32;
+        let face = |to: [f32; 3]| {
+            let radians = (to[1] - self.xyz[1]).atan2(to[0] - self.xyz[0]);
+            (radians * (32_768.0 / std::f32::consts::PI)) as i32
+        };
+        let target_heading = match turn.kind {
+            tera_datacenter::TurnKind::Left => i32::from(self.heading) + units(turn.angle),
+            tera_datacenter::TurnKind::Right => i32::from(self.heading) - units(turn.angle),
+            tera_datacenter::TurnKind::ToTarget => face(target),
+            tera_datacenter::TurnKind::ToSpawn => face(self.spawn_xyz),
+        } as i16;
+        let swept =
+            (i32::from(target_heading.wrapping_sub(self.heading)).abs() as f32) * 360.0 / 65_536.0;
+        let speed = if turn.speed >= 10.0 {
+            turn.speed
+        } else {
+            BASE_TURN_SPEED * turn.speed.max(0.1)
+        };
+        let time_ms = ((swept / speed) * 1000.0).round().clamp(0.0, 10_000.0) as u32;
+        self.heading = target_heading;
+        self.next_attack_at = Some(now + Duration::from_millis(u64::from(time_ms)));
+        if let Ok(frame) = (S_CREATURE_ROTATE {
+            GameId: self.game_id,
+            Heading: target_heading,
+            Time: time_ms,
+        })
+        .encode()
+        {
+            self.broadcast(online, &frame);
+        }
     }
 }
