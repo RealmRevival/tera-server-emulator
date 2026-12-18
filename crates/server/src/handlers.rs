@@ -9,6 +9,7 @@ pub(crate) mod enchanting;
 pub(crate) mod gathering;
 pub(crate) mod gm;
 pub(crate) mod ingame_store;
+pub(crate) mod interactions;
 pub(crate) mod inventory;
 pub(crate) mod item_sections;
 pub(crate) mod lobby;
@@ -102,6 +103,7 @@ pub enum Handler {
     Social,
     Chat,
     Channels,
+    Interactions,
     Party,
     System,
     Lobby,
@@ -134,6 +136,7 @@ impl Handler {
             Self::Social => "session.route.social",
             Self::Chat => "session.route.chat",
             Self::Channels => "session.route.channels",
+            Self::Interactions => "session.route.interactions",
             Self::Party => "session.route.party",
             Self::System => "session.route.system",
             Self::Lobby => "session.route.lobby",
@@ -260,8 +263,8 @@ impl Registry {
             C_DUNGEON_COOL_TIME_LIST => C_DUNGEON_COOL_TIME_LIST => Services,
             C_RESET_ALL_DUNGEON => C_RESET_ALL_DUNGEON => Services,
             C_GET_IN_SHUTTLE => C_GET_IN_SHUTTLE => Services,
-            C_SPAWN_BUILD_OBJECT => C_SPAWN_BUILD_OBJECT => Channels,
-            C_DESPAWN_BUILD_OBJECT => C_DESPAWN_BUILD_OBJECT => Channels,
+            C_SPAWN_BUILD_OBJECT => C_SPAWN_BUILD_OBJECT => Interactions,
+            C_DESPAWN_BUILD_OBJECT => C_DESPAWN_BUILD_OBJECT => Interactions,
             C_GET_OUT_SHUTTLE => C_GET_OUT_SHUTTLE => Services,
             C_REQUEST_RIGHT_ITEM_LIST => RightItemsPacket => Services,
             C_EVENT_GUIDE => EventGuidePacket => Services,
@@ -282,8 +285,8 @@ impl Registry {
             C_WHISPER => C_WHISPER => Social,
             C_CHAT => C_CHAT => Chat,
             C_LIST_CHANNEL => C_LIST_CHANNEL => Channels,
-            C_ASK_INTERACTIVE => C_ASK_INTERACTIVE => Channels,
-            C_USER_AIM => C_USER_AIM => Channels,
+            C_ASK_INTERACTIVE => C_ASK_INTERACTIVE => Interactions,
+            C_USER_AIM => C_USER_AIM => Interactions,
             C_SELECT_CHANNEL => C_SELECT_CHANNEL => Channels,
             C_CANCEL_SELECT_CHANNEL => C_CANCEL_SELECT_CHANNEL => Channels,
             C_CREATE_PRIVATE_CHANNEL => C_CREATE_PRIVATE_CHANNEL => Channels,
