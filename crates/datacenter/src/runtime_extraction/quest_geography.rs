@@ -144,10 +144,12 @@ impl<'a> Geography<'a> {
         })
     }
 
+    /// The goal territory of a task. `timed` accepts a time limit (escorts keep theirs).
     pub(super) fn resolve(
         &self,
         task: Node<'a>,
         tasks: &[Node<'a>],
+        timed: bool,
     ) -> io::Result<Result<(Area, ContinentSource), Unresolved>> {
         let body = task.child("Body")?;
         let header = task.child("Header")?;
@@ -158,7 +160,8 @@ impl<'a> Geography<'a> {
             return Ok(Err(Unresolved::InvalidReference));
         };
         let time_limit = body.text("제한시간")?;
-        if !time_limit.trim().is_empty() && pair::<i32, i32>(&time_limit) != Some((0, 0)) {
+        if !timed && !time_limit.trim().is_empty() && pair::<i32, i32>(&time_limit) != Some((0, 0))
+        {
             return Ok(Err(Unresolved::TimedObjective));
         }
         if progress_conditions(body, false)? {

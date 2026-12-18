@@ -205,6 +205,9 @@ pub struct JournalTask {
     /// Abnormality applied when this task completes (`완료시이상상태적용`).
     #[serde(default, deserialize_with = "null_to_default")]
     pub complete_abnormality_id: u32,
+    /// `제한시간` of an escort, in seconds; 0 without a limit.
+    #[serde(default)]
+    pub time_limit_s: u32,
 }
 
 /// One path of a branch task.
@@ -339,6 +342,9 @@ pub enum TaskKind {
     SkillHit = 20,
     /// Social (`소셜Task`): perform the listed social emote.
     Social = 21,
+    /// Escort (`호위Task`): bring the listed NPC, which follows the player, into the goal
+    /// territory within the time limit.
+    Escort = 22,
 }
 
 impl Serialize for TaskKind {
@@ -372,6 +378,7 @@ impl TaskKind {
             19 => Abnormality,
             20 => SkillHit,
             21 => Social,
+            22 => Escort,
             _ => Unsupported,
         }
     }

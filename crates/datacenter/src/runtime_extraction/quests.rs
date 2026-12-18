@@ -202,6 +202,8 @@ struct Task {
     granted_items: Vec<QuestItemAmount>,
     complete_abnormality_id: u32,
     #[serde(skip_serializing_if = "is_zero")]
+    time_limit_s: u32,
+    #[serde(skip_serializing_if = "is_zero")]
     item_use_duration_ms: u32,
     #[serde(skip_serializing_if = "is_zero")]
     item_use_social: u32,
@@ -572,13 +574,23 @@ impl<'a> Reader<'a> {
             None
         };
         let name = header.text("이름")?;
-        let area = if name == "PC이동Task" {
-            self.geography
-                .resolve(node, task_nodes)?
+        let area = match name.as_str() {
+            "PC이동Task" => self
+                .geography
+                .resolve(node, task_nodes, false)?
                 .ok()
-                .map(|(area, _)| area)
+                .map(|(area, _)| area),
+            "호위Task" => self
+                .geography
+                .resolve(node, task_nodes, true)?
+                .ok()
+                .map(|(area, _)| area),
+            _ => None,
+        };
+        let time_limit_s = if name == "호위Task" {
+            escort_time_limit(&body.text("제한시간")?)
         } else {
-            None
+            0
         };
         let (kind, objectives) = if name != "PC이동Task"
             && progress_conditions(body, matches!(name.as_str(), "사냥Task" | "그룹사냥Task"))?
@@ -642,6 +654,7 @@ impl<'a> Reader<'a> {
             },
             item_use_duration_ms: 0,
             item_use_social: 0,
+            time_limit_s,
             complete_abnormality_id: {
                 let from_gf = body.number_at("완료시이상상태적용")?.max(0) as u32;
                 if from_gf != 0 {
@@ -679,6 +692,14 @@ fn prerequisites(conditions: Node<'_>) -> io::Result<Vec<i32>> {
         required.insert(group * 100 + index);
     }
     Ok(required.into_iter().collect())
+}
+
+/// `제한시간` (`unused,minutes`) in seconds.
+fn escort_time_limit(text: &str) -> u32 {
+    text.split(',')
+        .nth(1)
+        .and_then(|minutes| minutes.trim().parse::<u32>().ok())
+        .map_or(0, |minutes| minutes.saturating_mul(60))
 }
 
 pub(super) fn progress_conditions(body: Node<'_>, kill: bool) -> io::Result<bool> {

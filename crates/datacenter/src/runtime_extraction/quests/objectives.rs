@@ -106,6 +106,20 @@ pub(super) fn task_objectives(
                 })
                 .collect(),
         ),
+        // GF keeps the NPC, the goal territory, the count and the time limit; the route and AI
+        // the historical server used are stripped, so the NPC follows the player instead.
+        "호위Task" => (
+            Kind::Escort,
+            match (body.npc("대상NPC지정")?, area) {
+                (Some(npc), Some(area)) => vec![Objective {
+                    targets: vec![npc],
+                    territory_id: area.territory_id,
+                    required_count: 1,
+                    ..Objective::default()
+                }],
+                _ => Vec::new(),
+            },
+        ),
         "사냥전달Task" => (Kind::HuntDeliver, hunt_delivery(body)?),
         "사냥수집Task" => match hunt_collect(body)? {
             objectives if objectives.is_empty() => (Kind::Unsupported, objectives),

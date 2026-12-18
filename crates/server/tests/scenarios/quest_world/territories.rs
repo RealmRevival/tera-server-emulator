@@ -206,3 +206,53 @@ async fn single_entry_territory_task_advances_when_already_inside() {
     drop(client);
     server.await.unwrap();
 }
+
+#[tokio::test]
+async fn an_escort_follows_the_player_and_ends_in_its_goal_territory() {
+    let temp = tempfile::tempdir().unwrap();
+    let db = empty_inventory_fixture(&temp.path().join("test.db"));
+    db.lock()
+        .accept_quest(
+            1,
+            tera_database::QuestStart {
+                id: 7001,
+                step: 1,
+                target_count: 1,
+            },
+        )
+        .unwrap();
+    std::fs::write(
+        temp.path().join("npcs.tsv"),
+        "header
+5	900	77	1	100	1	1	Serabi	0	0	0	0	0	0	0	0	0	0	0	0	[]
+",
+    )
+    .unwrap();
+    std::fs::write(temp.path().join("quests.json"), r#"[{
+        "QuestId":7001,"IsMission":true,"AutoComplete":true,
+        "Tasks":[{"Id":1,"Kind":22,"Objectives":[{"Targets":[{"HuntingZoneId":5,"TemplateId":900}],
+            "TerritoryId":8,"RequiredCount":1}],
+          "Area":{"ZoneId":5,"TerritoryId":8,"MinZ":-4500,"MaxZ":-4300,
+          "Fence":[{"X":16400,"Y":1200},{"X":16600,"Y":1200},{"X":16600,"Y":1300},{"X":16400,"Y":1300}]}}]
+    }]"#).unwrap();
+    let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
+    let (address, server) = host_test_world(db.clone(), catalog, None, 1).await;
+    let mut client = TestClient::connect(address, "first", 1).await;
+    move_to(&mut client, 16300.0).await;
+    let escort = client.receive_next::<S_SPAWN_NPC>().await;
+    assert_eq!(escort.TemplateId, 900);
+    // The escorted NPC catches up with the player.
+    loop {
+        let step = client.receive_next::<S_NPC_LOCATION>().await;
+        if step.GameId == escort.GameId && (step.DestX - 16300.0).abs() < 150.0 {
+            break;
+        }
+    }
+    move_to(&mut client, 16450.0).await;
+    // The mission completes, and the escort leaves with it.
+    assert_eq!(client.receive_next::<S_DELETE_QUEST>().await.Id, 7001);
+    let gone = client.receive_next::<S_DESPAWN_NPC>().await;
+    assert_eq!(gone.GameId, escort.GameId);
+    drop(client);
+    server.await.unwrap();
+}

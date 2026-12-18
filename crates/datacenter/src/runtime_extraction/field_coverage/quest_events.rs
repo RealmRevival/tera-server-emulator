@@ -114,7 +114,7 @@ pub(super) fn report(doc: &Document, directory: &Path) -> io::Result<Report> {
                     let target = pair::<i32, i32>(&value);
                     let valid = target.is_some_and(|(zone, territory)| zone > 0 && territory > 0);
                     movement.insert(key, [tracker, payload(body, "목표지역", valid)?], false);
-                    let result = match geography.resolve(task, &task_nodes)? {
+                    let result = match geography.resolve(task, &task_nodes, false)? {
                         Ok((area, via)) => MovementResolution::Resolved {
                             zone_id: area.zone_id,
                             territory_id: area.territory_id,

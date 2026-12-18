@@ -92,6 +92,8 @@ pub struct Visit {
     /// Next due time of each periodic HP/MP effect, keyed by abnormality and effect index.
     abnormality_ticks: HashMap<(u32, usize), tokio::time::Instant>,
     pub companion_tick: Option<tokio::time::Instant>,
+    /// The escort task the player is running (`호위Task`).
+    pub escort: Option<crate::quests::escort::Escort>,
     /// GM protection against incoming damage, kept across zone changes.
     damage_guard: crate::online::DamageGuard,
     /// Achievement events waiting for the session to count them after the current request.
@@ -217,6 +219,7 @@ impl Visit {
                 abnormality_stacks: HashMap::new(),
                 abnormality_ticks: HashMap::new(),
                 companion_tick: None,
+                escort: None,
                 damage_guard: Default::default(),
                 achievement_events: Vec::new(),
                 party_size: 0,

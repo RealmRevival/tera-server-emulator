@@ -148,6 +148,15 @@ impl Visit {
         Ok(frames)
     }
 
+    /// The player's companion actor, if one follows them.
+    pub fn companion(&self) -> Option<S_SPAWN_NPC> {
+        self.online
+            .lock()
+            .players
+            .get(&self.character().Id)
+            .and_then(|player| player.companion.clone())
+    }
+
     pub fn move_companion(&mut self) -> io::Result<Vec<Vec<u8>>> {
         let frame = companions::follow(&mut self.online.lock(), self.character().Id)?;
         self.companion_tick = frame.as_ref().map(|_| companions::next_tick());

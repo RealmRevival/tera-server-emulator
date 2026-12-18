@@ -40,6 +40,7 @@ pub async fn apply(
     }
     let owner = visit.character().Id;
     let class = visit.character().Class;
+    let escorted = crate::quests::escort::escorted_nearby(visit);
     with_database(db, move |db| {
         let rows: HashMap<_, _> = db
             .quest_journal(owner)
@@ -94,6 +95,12 @@ pub async fn apply(
             let Some(task) = quest.task(step) else {
                 continue;
             };
+            // An escort ends only with its NPC close by.
+            if let Some(target) = task.escort_target()
+                && escorted != Some(target)
+            {
+                continue;
+            }
             let Some(area) = task.reach_area().filter(|area| {
                 if require_crossing {
                     area.entered(before, location)

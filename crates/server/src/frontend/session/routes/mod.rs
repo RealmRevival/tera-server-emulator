@@ -180,6 +180,7 @@ async fn world_visit(
         }
         replies.extend(v.dialogs.on_movement(catalog, user, location)?);
         v.schedule_companion();
+        replies.extend(quests::escort::check_deadline(catalog, v)?);
         if v.entered() && before != location {
             replies.extend(crate::item_sections::sync(v)?);
             let changes = territory::apply(db.clone(), catalog.clone(), v, Some(before)).await?;
@@ -247,6 +248,7 @@ async fn world_visit(
         replies.extend(gathering::sync_quest_collections(catalog, v, &rows)?);
         replies.extend(v.dialogs.spawn_actors(catalog, v.location().0, &rows)?);
         replies.extend(dialog::sync_world_npcs_with(catalog, npcs, v, &rows)?);
+        replies.extend(quests::escort::sync(catalog, v, &rows)?);
         replies.extend(work_objects::sync(db.clone(), catalog.clone(), v).await?);
     }
     if code == opcode::C_RETURN_TO_LOBBY {

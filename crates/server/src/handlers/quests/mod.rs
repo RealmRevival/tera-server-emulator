@@ -3,6 +3,7 @@
 
 pub mod effects;
 pub(crate) mod engine;
+pub mod escort;
 pub mod journal;
 pub(crate) mod skills;
 
@@ -49,6 +50,7 @@ pub async fn sync_world(
     }
     frames.extend(gathering::sync_quest_collections(catalog, visit, &rows)?);
     frames.extend(dialog::sync_world_npcs_with(catalog, npcs, visit, &rows)?);
+    frames.extend(escort::sync(catalog, visit, &rows)?);
     Ok(frames)
 }
 

@@ -294,10 +294,18 @@ impl JournalTask {
         self.kind() == TaskKind::DeliverWorkSample
     }
 
+    /// The territory a move task or an escort ends in.
     pub fn reach_area(&self) -> Option<&QuestArea> {
         self.area
             .as_ref()
-            .filter(|_| self.kind() == TaskKind::ReachArea)
+            .filter(|_| matches!(self.kind(), TaskKind::ReachArea | TaskKind::Escort))
+    }
+
+    /// The NPC an escort task brings to its goal territory.
+    pub fn escort_target(&self) -> Option<QuestNpc> {
+        (self.kind() == TaskKind::Escort)
+            .then(|| self.objectives.first()?.targets.first().copied())
+            .flatten()
     }
 
     pub fn target_count(&self) -> Option<i32> {
