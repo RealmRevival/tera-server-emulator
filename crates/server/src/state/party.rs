@@ -24,12 +24,30 @@ use crate::{
 };
 
 const INVITE_TYPE: i32 = 4;
+/// How often a member's map position reaches the party.
+const POSITION_INTERVAL: Duration = Duration::from_secs(2);
 const LIMIT: usize = 5;
 const INVITE_DURATION: Duration = Duration::from_secs(30);
+
+/// How a party shares its drops (`C_PARTY_LOOTING_METHOD`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum LootRule {
+    /// No rule chosen: the killer owns the drops.
+    #[default]
+    Killer,
+    /// Free for all: every member in the space may loot at once.
+    FreeForAll,
+    /// Round robin: the drops go to the members in turn.
+    RoundRobin,
+}
 
 #[derive(Default)]
 pub struct Directory {
     groups: HashMap<u64, Vec<Player>>,
+    /// The looting settings of each party, as the leader last sent them.
+    looting: HashMap<u64, (C_PARTY_LOOTING_METHOD, usize)>,
+    /// When each member's position last reached the party.
+    positions_sent: HashMap<i32, Instant>,
     invites: HashMap<u32, Invitation>,
     next_id: u32,
     quest_shares: HashMap<i32, QuestShare>,
@@ -266,8 +284,41 @@ impl Directory {
             .iter_mut()
             .find(|member| member.id == player)
             .unwrap();
+        let (hp_changed, mp_changed) = (member.hp != vitals.hp, member.mp != vitals.mp);
         member.hp = vitals.hp;
         member.mp = vitals.mp;
+        let mut quick = Vec::new();
+        if hp_changed {
+            quick.push(
+                S_PARTY_MEMBER_CHANGE_HP {
+                    PlayerId: player as u32,
+                    CurrentHp: vitals.hp,
+                    MaxHp: vitals.max_hp,
+                    ..Default::default()
+                }
+                .encode()?,
+            );
+        }
+        if mp_changed {
+            quick.push(
+                S_PARTY_MEMBER_CHANGE_MP {
+                    PlayerId: player as u32,
+                    CurrentMp: vitals.mp,
+                    MaxMp: vitals.max_mp,
+                    ..Default::default()
+                }
+                .encode()?,
+            );
+        }
+        for member in members.iter().filter(|member| member.id != player) {
+            for frame in &quick {
+                send(member, frame.clone());
+            }
+        }
+        let member = members
+            .iter_mut()
+            .find(|member| member.id == player)
+            .unwrap();
         let frame = S_PARTY_MEMBER_STAT_UPDATE {
             PlayerId: player as u32,
             CurHp: vitals.hp,
@@ -309,7 +360,62 @@ impl Directory {
         Ok(())
     }
 
+    /// Sends `player`'s position to the other members, at most every two seconds.
+    pub fn update_position(&mut self, player: i32, zone: i32, xyz: [f32; 3]) -> io::Result<()> {
+        let Some(id) = self.group(player) else {
+            return Ok(());
+        };
+        let now = Instant::now();
+        if self
+            .positions_sent
+            .get(&player)
+            .is_some_and(|sent| now.duration_since(*sent) < POSITION_INTERVAL)
+        {
+            return Ok(());
+        }
+        self.positions_sent.insert(player, now);
+        let frame = S_PARTY_MEMBER_INTERVAL_POS_UPDATE {
+            PlayerId: player as u32,
+            X: xyz[0],
+            Y: xyz[1],
+            Z: xyz[2],
+            Zone: zone,
+            ..Default::default()
+        }
+        .encode()?;
+        for member in self.groups[&id].iter().filter(|member| member.id != player) {
+            send(member, frame.clone());
+        }
+        Ok(())
+    }
+
+    /// Who may pick up the drops of a kill by `killer` among `present` members of the space,
+    /// by the party's looting rule.
+    pub fn loot_owners(&mut self, killer: i32, present: &[i32]) -> Vec<i32> {
+        let Some(id) = self.group(killer) else {
+            return vec![killer];
+        };
+        let members: Vec<i32> = self.groups[&id]
+            .iter()
+            .map(|member| member.id)
+            .filter(|member| present.contains(member) || *member == killer)
+            .collect();
+        let Some((settings, turn)) = self.looting.get_mut(&id) else {
+            return vec![killer];
+        };
+        match rule_of(settings) {
+            LootRule::Killer => vec![killer],
+            LootRule::FreeForAll => members,
+            LootRule::RoundRobin => {
+                let owner = members[*turn % members.len()];
+                *turn = turn.wrapping_add(1);
+                vec![owner]
+            }
+        }
+    }
+
     pub fn disconnect(&mut self, player: i32) {
+        self.positions_sent.remove(&player);
         self.invites
             .retain(|_, invite| invite.sender.id != player && invite.recipient.id != player);
         if let Err(error) = self.leave(player) {
@@ -328,8 +434,18 @@ impl Directory {
             .position(|member| member.id == player)
             .unwrap();
         let removed = members.remove(position);
+        let left = S_LEAVE_PARTY_MEMBER {
+            Name: removed.name.clone(),
+            PlayerId: removed.id as u32,
+            ..Default::default()
+        }
+        .encode()?;
+        for member in members.iter() {
+            send(member, left.clone());
+        }
         publish_leave(&removed)?;
         if members.len() == 1 {
+            self.looting.remove(&id);
             for member in self.groups.remove(&id).unwrap() {
                 publish_leave(&member)?;
             }
@@ -353,13 +469,25 @@ impl Directory {
         match code {
             opcode::C_DISMISS_PARTY => {
                 self.quest_shares.retain(|_, share| share.group != id);
+                self.looting.remove(&id);
                 for member in self.groups.remove(&id).unwrap() {
                     publish_leave(&member)?;
                 }
             }
             opcode::C_BAN_PARTY_MEMBER => {
                 let target = C_BAN_PARTY_MEMBER::decode(packet)?.PlayerId as i32;
-                if target != player && members.iter().any(|member| member.id == target) {
+                if target != player
+                    && let Some(banned) = members.iter().find(|member| member.id == target)
+                {
+                    let frame = S_BAN_PARTY_MEMBER {
+                        Name: banned.name.clone(),
+                        PlayerId: target as u32,
+                        ..Default::default()
+                    }
+                    .encode()?;
+                    for member in members.iter() {
+                        send(member, frame.clone());
+                    }
                     self.leave(target)?;
                 }
             }
@@ -379,13 +507,48 @@ impl Directory {
                     && position != 0
                 {
                     let leader = members.remove(position);
+                    let frame = S_CHANGE_PARTY_MANAGER {
+                        Name: leader.name.clone(),
+                        PlayerId: leader.id as u32,
+                        ..Default::default()
+                    }
+                    .encode()?;
                     members.insert(0, leader);
+                    for member in members.iter() {
+                        send(member, frame.clone());
+                    }
                     publish(id, members)?;
                 }
+            }
+            opcode::C_PARTY_LOOTING_METHOD => {
+                let settings = C_PARTY_LOOTING_METHOD::decode(packet)?;
+                let frame = S_PARTY_LOOTING_METHOD {
+                    MethodLoot: settings.MethodLoot,
+                    RareGrade: settings.RareGrade,
+                    MethodRare: settings.MethodRare,
+                    RareEquipment: settings.RareEquipment,
+                    RareClass: settings.RareClass,
+                    MethodBound: settings.MethodBound,
+                    NoCombat: settings.NoCombat,
+                }
+                .encode()?;
+                for member in members.iter() {
+                    send(member, frame.clone());
+                }
+                self.looting.insert(id, (settings, 0));
             }
             _ => {}
         }
         Ok(())
+    }
+}
+
+/// The rule a `C_PARTY_LOOTING_METHOD` sets: 0 free for all, 1 round robin.
+fn rule_of(settings: &C_PARTY_LOOTING_METHOD) -> LootRule {
+    match settings.MethodLoot {
+        0 => LootRule::FreeForAll,
+        1 => LootRule::RoundRobin,
+        _ => LootRule::Killer,
     }
 }
 

@@ -7,10 +7,13 @@ impl NpcRegistry {
         space: WorldSpace,
         source_npc: u64,
         xyz: [f32; 3],
-        killer_char_id: i32,
+        owners: &[i32],
         killer_name: &str,
         template: &NpcTemplate,
     ) -> io::Result<Vec<Vec<u8>>> {
+        let Some(&killer_char_id) = owners.first() else {
+            return Ok(Vec::new());
+        };
         let mut to_spawn: Vec<(u32, i32, [f32; 3])> = Vec::new();
         if let Some(rules) = &template.loot {
             for rule in rules {
@@ -51,7 +54,7 @@ impl NpcRegistry {
                     item_id,
                     amount,
                     xyz: pos,
-                    owner_char_id: killer_char_id,
+                    owners: owners.to_vec(),
                     owner_game_id: owner_gid,
                     reserved_until: now + Duration::from_secs_f64(constant("loot_ownership_sec")),
                     expires_at: now + Duration::from_secs_f64(constant("loot_despawn_sec")),
@@ -59,9 +62,12 @@ impl NpcRegistry {
             );
             frames.push(
                 S_SPAWN_DROPITEM {
-                    Owners: vec![DropItemOwner {
-                        PlayerId: killer_char_id as u32,
-                    }],
+                    Owners: owners
+                        .iter()
+                        .map(|&owner| DropItemOwner {
+                            PlayerId: owner as u32,
+                        })
+                        .collect(),
                     OwnerName: killer_name.to_string(),
                     GameId: drop_id,
                     X: pos[0],
@@ -93,7 +99,7 @@ impl NpcRegistry {
         {
             return None;
         }
-        if drop.owner_char_id != looter_char_id && Instant::now() < drop.reserved_until {
+        if !drop.owners.contains(&looter_char_id) && Instant::now() < drop.reserved_until {
             return None;
         }
         self.drops.remove(&drop_id)

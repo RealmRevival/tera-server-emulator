@@ -76,6 +76,31 @@ impl Visit {
             .collect()
     }
 
+    /// Sends this player's position to their party (rate-limited by the party directory).
+    pub fn update_party_position(&self) -> io::Result<()> {
+        let (zone, xyz) = self.location();
+        self.parties
+            .lock()
+            .update_position(self.character().Id, zone, xyz)
+    }
+
+    /// Who may pick up the drops of this player's kill, by the party's looting rule: party
+    /// members in the same world space take part.
+    pub fn loot_owners(&self) -> Vec<i32> {
+        let me = self.character().Id;
+        let space = self.world_space();
+        let present: Vec<i32> = {
+            let online = self.online.lock();
+            online
+                .players
+                .values()
+                .filter(|player| space.contains_player(player.id, player.zone))
+                .map(|player| player.id)
+                .collect()
+        };
+        self.parties.lock().loot_owners(me, &present)
+    }
+
     /// Whether the living player with `target` game ID shares this player's world space.
     pub fn sees_player(&self, target: u64) -> bool {
         let online = self.online.lock();

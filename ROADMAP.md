@@ -110,7 +110,8 @@ Everything below passes headless or encrypted loopback tests but has not been co
 
 - [ ] Dismantling, pocket expansion, presets, binding, combining and repair through the client's own requests (the `!gear` commands stand in until they are captured).
 - [ ] The remaining GM commands by category (47 of 513 in scope), starting with NPC spawning, items and inventory, and the tutorial quest skip (`C_JUMP_QUEST`).
-- [ ] Persistent equipment progression, storage, trade, broker and guild flows.
+- [ ] Persistent equipment progression, storage, broker and guild flows; player trade (no `C_ADD_TRADE_BAG` layout) and duels (no `S_DUEL_START` layout) need GF captures.
+- [ ] Party rare-item rolls (`methodRare`, `methodBound`) and the party finder (`C_REGISTER_PARTY_INFO`).
 - [ ] Party dungeons with eligibility, completion and reset rules.
 - [ ] Restore the remaining gameplay tables stripped from the client DataCenter and register their paths in `crates/assets/src/tables.rs`.
 

@@ -183,11 +183,11 @@ pub(crate) async fn on_monster_killed(
 
     // 3. Spawn loot drops once for the killer's party.
     let space = visit.world_space();
-    let owner = visit.character().Id;
+    let owners = visit.loot_owners();
     let killer_name = visit.character().Name.clone();
-    let drop_frames = npcs
-        .lock()
-        .spawn_loot(space, npc_id, xyz, owner, &killer_name, template)?;
+    let drop_frames =
+        npcs.lock()
+            .spawn_loot(space, npc_id, xyz, &owners, &killer_name, template)?;
     for drop_frame in drop_frames {
         visit.broadcast_space_except(&drop_frame);
         frames.push(drop_frame);

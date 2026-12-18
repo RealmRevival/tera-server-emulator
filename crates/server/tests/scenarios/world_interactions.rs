@@ -523,3 +523,80 @@ async fn name_cards_answer_and_aims_reach_the_space() {
     drop(boris);
     server.await.unwrap();
 }
+
+/// Alice invites Boris and he accepts through the arbiter.
+async fn form_party(alice: &mut TestClient, boris: &mut TestClient) {
+    alice
+        .send(C_REQUEST_CONTRACT {
+            Name: "Boris".into(),
+            Type: 4,
+            ..Default::default()
+        })
+        .await;
+    let invite = alice.receive_next::<S_REQUEST_CONTRACT>().await;
+    boris.receive_next::<S_REQUEST_CONTRACT>().await;
+    let mut response = vec![0; 8];
+    response.extend(30u16.to_le_bytes());
+    response.extend(4u32.to_le_bytes());
+    response.extend((invite.Id as u64).to_le_bytes());
+    response.extend(1u32.to_le_bytes());
+    boris
+        .write(frame(opcode::C_REPLY_THROUGH_ARBITER_CONTRACT, &response).unwrap())
+        .await;
+    alice.receive_next::<S_PARTY_MEMBER_LIST>().await;
+    boris.receive_next::<S_PARTY_MEMBER_LIST>().await;
+}
+
+#[tokio::test]
+async fn party_looting_positions_leader_changes_and_bans_reach_the_members() {
+    let (address, server) = start_test_world(None).await;
+    let mut alice = TestClient::connect(address, "first", 1).await;
+    let mut boris = TestClient::connect(address, "second", 2).await;
+    form_party(&mut alice, &mut boris).await;
+
+    alice
+        .send(C_PARTY_LOOTING_METHOD {
+            MethodLoot: 1,
+            ..Default::default()
+        })
+        .await;
+    assert_eq!(
+        boris
+            .receive_next::<S_PARTY_LOOTING_METHOD>()
+            .await
+            .MethodLoot,
+        1
+    );
+
+    move_to(&mut boris, 16_300.0).await;
+    let position = alice
+        .receive_next::<S_PARTY_MEMBER_INTERVAL_POS_UPDATE>()
+        .await;
+    assert_eq!((position.PlayerId, position.X), (2, 16_300.0));
+
+    alice
+        .send(C_CHANGE_PARTY_MANAGER {
+            PlayerId: 2,
+            ..Default::default()
+        })
+        .await;
+    assert_eq!(
+        alice.receive_next::<S_CHANGE_PARTY_MANAGER>().await.Name,
+        "Boris"
+    );
+
+    boris
+        .send(C_BAN_PARTY_MEMBER {
+            PlayerId: 1,
+            ..Default::default()
+        })
+        .await;
+    assert_eq!(
+        alice.receive_next::<S_BAN_PARTY_MEMBER>().await.Name,
+        "Alice"
+    );
+    alice.receive_next::<S_LEAVE_PARTY>().await;
+    drop(alice);
+    drop(boris);
+    server.await.unwrap();
+}

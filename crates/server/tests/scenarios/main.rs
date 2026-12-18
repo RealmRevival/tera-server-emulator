@@ -267,6 +267,8 @@ async fn encrypted_clients_replicate_peers_and_exchange_social_packets() {
         alice.receive::<S_DESPAWN_USER>().await.GameId,
         boris_actor.GameId
     );
+    // The remaining member hears who left before the two-person party dissolves.
+    assert_eq!(alice.receive::<S_LEAVE_PARTY_MEMBER>().await.Name, "Boris");
     alice.expect(opcode::S_LEAVE_PARTY).await;
     assert_eq!(alice.receive::<S_PARTY_INFO>().await.PartyId, 0);
     drop(alice);

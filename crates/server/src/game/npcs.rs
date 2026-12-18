@@ -375,7 +375,9 @@ pub struct LootDrop {
     pub item_id: u32,
     pub amount: i32,
     pub xyz: [f32; 3],
-    pub owner_char_id: i32,
+    /// Players who may pick the drop up before its reservation ends (the party's looting
+    /// rule; the killer alone without one).
+    pub owners: Vec<i32>,
     pub owner_game_id: u64,
     pub reserved_until: Instant,
     pub expires_at: Instant,

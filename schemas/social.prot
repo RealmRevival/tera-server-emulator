@@ -33,6 +33,57 @@ packet S_WHISPER {
 }
 
 # Party packets (GF 115.02)
+# Party member updates; string offsets come first, as in tera-data.
+packet S_PARTY_MEMBER_INTERVAL_POS_UPDATE {
+    uint32 ServerId = 2800;
+    uint32 PlayerId;
+    float X;
+    float Y;
+    float Z;
+    int32 Zone;
+    int32 Channel = 1;
+    int32 GauntletDifficulty = 0;
+}
+
+packet S_LEAVE_PARTY_MEMBER {
+    string Name;
+    uint32 ServerId = 2800;
+    uint32 PlayerId;
+}
+
+packet S_BAN_PARTY_MEMBER {
+    string Name;
+    uint32 ServerId = 2800;
+    uint32 PlayerId;
+    int32 Unk = -1;
+}
+
+packet S_CHANGE_PARTY_MANAGER {
+    string Name;
+    uint32 ServerId = 2800;
+    uint32 PlayerId;
+}
+
+packet C_PARTY_LOOTING_METHOD {
+    int32 MethodLoot;
+    int32 RareGrade;
+    int32 MethodRare;
+    bool RareEquipment;
+    bool RareClass;
+    int32 MethodBound;
+    bool NoCombat;
+}
+
+packet S_PARTY_LOOTING_METHOD {
+    int32 MethodLoot;
+    int32 RareGrade;
+    int32 MethodRare;
+    bool RareEquipment;
+    bool RareClass;
+    int32 MethodBound;
+    bool NoCombat;
+}
+
 struct PartyMemberEntry {
     string Name;
     uint32 ServerId = 2800;

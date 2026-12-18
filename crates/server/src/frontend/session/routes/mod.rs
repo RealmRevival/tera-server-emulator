@@ -252,6 +252,7 @@ async fn world_visit(
         }
         replies.extend(v.dialogs.on_movement(catalog, user, location)?);
         v.schedule_companion();
+        v.update_party_position()?;
         if v.entered() && before != location {
             replies.extend(crate::item_sections::sync(v)?);
             let changes = territory::apply(db.clone(), catalog.clone(), v, Some(before)).await?;
