@@ -150,6 +150,7 @@ impl NpcRegistry {
                 }
             }
             DungeonEventAction::DynamicGeo(id) => self.open_door(online, space, *id),
+            DungeonEventAction::Shuttle(id) => self.call_shuttle(space, *id, now),
             DungeonEventAction::MovePlayers(step) => {
                 for player in online.players.values() {
                     if space.contains_player(player.id, player.zone)

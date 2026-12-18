@@ -606,3 +606,54 @@ fn doors_open_on_dynamic_geo_steps_and_shuttles_travel_between_stops() {
         "the shuttle leaves its first stop"
     );
 }
+
+#[test]
+fn called_shuttles_rest_until_a_shuttle_step_and_run_back_on_the_next_call() {
+    let catalog = Arc::new(catalog_with(
+        r#"{"dungeonEvents": [
+            {"zoneId": 9088, "trigger": {"userCountInDungeon": 1}, "tasks": [
+                {"action": {"shuttle": 4}}]}
+        ],
+        "geoShuttles": [
+            {"zoneId": 9088, "id": 3, "manual": true, "stops": [
+                {"x": 0.0, "y": 0.0, "z": 0.0, "moveMs": 10},
+                {"x": 0.0, "y": 0.0, "z": 500.0}]},
+            {"zoneId": 9088, "id": 4, "manual": true, "stops": [
+                {"x": 0.0, "y": 0.0, "z": 0.0, "moveMs": 10},
+                {"x": 0.0, "y": 0.0, "z": 800.0}]}]}"#,
+    ));
+    let space = WorldSpace::Shared(ZONE);
+    let mut registry = NpcRegistry::default();
+    registry.attach_catalog(catalog.clone());
+    registry.ensure_space(space, &catalog);
+    let (mailbox, mut inbox) = mpsc::channel(256);
+    let (work, _work_inbox) = mpsc::channel(64);
+    let players = Players::default();
+    players
+        .lock()
+        .players
+        .insert(1, player(&registry, mailbox, work));
+    let usage = crate::fallbacks::Usage::default();
+    let mut moves = |registry: &mut NpcRegistry| {
+        for _ in 0..3 {
+            registry.tick(&players, &usage, None);
+            std::thread::sleep(Duration::from_millis(15));
+        }
+        std::iter::from_fn(|| inbox.try_recv().ok())
+            .filter_map(|frame| S_MOVE_SHUTTLE::decode(&frame).ok())
+            .map(|step| (step.FromZ, step.ToZ))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        moves(&mut registry),
+        vec![(0.0, 800.0)],
+        "only the called shuttle runs, once"
+    );
+    assert!(moves(&mut registry).is_empty(), "it rests at the end");
+    registry.call_shuttle(space, 4, Instant::now());
+    assert_eq!(
+        moves(&mut registry),
+        vec![(800.0, 0.0)],
+        "the next call runs it back"
+    );
+}

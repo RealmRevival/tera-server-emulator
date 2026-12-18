@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 //! Dynamic geometry restored from the historical `DynamicGeo_<continent>.xml` sheets: doors
-//! that scripted events open and shuttles (lifts) that cycle through their stops.
+//! that scripted events open and shuttles (lifts) that cycle through their stops or wait to be
+//! called.
 
 use std::collections::HashMap;
 
@@ -27,6 +28,14 @@ pub struct GeoShuttle {
     #[serde(default)]
     pub heading: i16,
     pub stops: Vec<ShuttleStop>,
+    /// `auto="false"`: the shuttle rests until a dungeon event (`Shuttle`) or, with
+    /// `step_on`, a passenger calls it; it then runs its stops to the end and the next call
+    /// runs them back.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub manual: bool,
+    /// `moveWhenStepOn`: a passenger getting in calls it.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub step_on: bool,
 }
 
 /// A stop: where the shuttle waits `stop_ms`, then travels `move_ms` to the next stop.

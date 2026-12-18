@@ -399,6 +399,16 @@ fn read_tasks(
                 .ok()
                 .filter(|id| *id > 0)
                 .map(DungeonEventAction::DynamicGeo),
+            "shuttle"
+                if row
+                    .attribute("action")
+                    .is_some_and(|action| action.eq_ignore_ascii_case("move")) =>
+            {
+                u32::try_from(integer(row, "objectId"))
+                    .ok()
+                    .filter(|id| *id > 0)
+                    .map(DungeonEventAction::Shuttle)
+            }
             "turnabnormalityterritory" | "cameraset" => territory(row).map(|territory| {
                 fenced.insert(territory);
                 let toggle = crate::EventTerritoryToggle {

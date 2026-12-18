@@ -57,11 +57,20 @@ pub(super) fn import(directory: &Path) -> io::Result<(Vec<Value>, Vec<Value>)> {
             }
             let heading =
                 (number(shuttle.attribute("dir")).unwrap_or(0.0) * 65_536.0 / 360.0) as i32 as i16;
+            let flag = |name| {
+                shuttle
+                    .attribute(name)
+                    .is_some_and(|value| value.eq_ignore_ascii_case("true"))
+            };
             shuttles.push(serde_json::to_value(GeoShuttle {
                 zone_id: zone,
                 id,
                 heading,
                 stops,
+                manual: shuttle
+                    .attribute("auto")
+                    .is_some_and(|value| value.eq_ignore_ascii_case("false")),
+                step_on: flag("moveWhenStepOn"),
             })?);
         }
     }

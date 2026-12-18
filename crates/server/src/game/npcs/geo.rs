@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! Dynamic geometry of each world space: doors (`S_SPAWN_DOOR`) that `dynamicGeo` event steps
 //! open, and shuttles (lifts) that wait at each stop and travel to the next
-//! (`S_MOVE_SHUTTLE`). Layouts follow tera-data.
+//! (`S_MOVE_SHUTTLE`). Shuttles the historical data marks `auto="false"` rest until a
+//! `Shuttle` event step (or a passenger, for `moveWhenStepOn`) calls them; they then run their
+//! stops to the end, and the next call runs them back. Layouts follow tera-data.
 
 use std::{
     collections::{HashMap, HashSet},
@@ -42,7 +44,43 @@ struct Shuttle {
     /// The stop it waits at or travels from.
     stop: usize,
     moving: bool,
-    next_at: Instant,
+    /// When it arrives or leaves its stop; `None` while a called shuttle rests.
+    next_at: Option<Instant>,
+    /// A called shuttle runs back toward its first stop.
+    backward: bool,
+}
+
+impl Shuttle {
+    /// The stop after the current one: the next in its direction for a called shuttle, the
+    /// next in the cycle otherwise.
+    fn next_stop(&self, route: &tera_datacenter::GeoShuttle) -> usize {
+        if route.manual && self.backward {
+            self.stop.saturating_sub(1)
+        } else {
+            (self.stop + 1) % route.stops.len()
+        }
+    }
+
+    /// How long the leg from the current stop takes; running back reuses the time of the
+    /// same leg forward.
+    fn leg_ms(&self, route: &tera_datacenter::GeoShuttle) -> u32 {
+        let from = if route.manual && self.backward {
+            self.stop.saturating_sub(1)
+        } else {
+            self.stop
+        };
+        route.stops[from].move_ms.max(1)
+    }
+
+    /// Whether a called shuttle reached the end of its run.
+    fn at_end(&self, route: &tera_datacenter::GeoShuttle) -> bool {
+        route.manual
+            && if self.backward {
+                self.stop == 0
+            } else {
+                self.stop + 1 == route.stops.len()
+            }
+    }
 }
 
 impl GeoRuntime {
@@ -92,7 +130,10 @@ impl NpcRegistry {
                         heading: shuttle.heading,
                         stop: 0,
                         moving: false,
-                        next_at: now + Duration::from_millis(u64::from(shuttle.stops[0].stop_ms)),
+                        next_at: (!shuttle.manual).then(|| {
+                            now + Duration::from_millis(u64::from(shuttle.stops[0].stop_ms))
+                        }),
+                        backward: false,
                     },
                 );
             }
@@ -105,22 +146,26 @@ impl NpcRegistry {
             else {
                 continue;
             };
-            if now < state.next_at {
+            if state.next_at.is_none_or(|at| now < at) {
                 continue;
             }
-            let count = shuttle.stops.len();
             if state.moving {
                 state.moving = false;
-                state.stop = (state.stop + 1) % count;
-                state.next_at =
-                    now + Duration::from_millis(u64::from(shuttle.stops[state.stop].stop_ms));
+                state.stop = state.next_stop(shuttle);
+                state.next_at = if state.at_end(shuttle) {
+                    // A called shuttle rests at the end of its run; the next call turns it.
+                    state.backward = !state.backward;
+                    None
+                } else {
+                    Some(now + Duration::from_millis(u64::from(shuttle.stops[state.stop].stop_ms)))
+                };
                 continue;
             }
             let from = shuttle.stops[state.stop];
-            let to = shuttle.stops[(state.stop + 1) % count];
-            let time = from.move_ms.max(1);
+            let to = shuttle.stops[state.next_stop(shuttle)];
+            let time = state.leg_ms(shuttle);
             state.moving = true;
-            state.next_at = now + Duration::from_millis(u64::from(time));
+            state.next_at = Some(now + Duration::from_millis(u64::from(time)));
             if let Ok(frame) = (S_MOVE_SHUTTLE {
                 GameId: state.game_id,
                 FromX: from.x,
@@ -249,6 +294,52 @@ impl NpcRegistry {
             .collect();
         for id in ids {
             self.remove_sign(online, owner, id);
+        }
+    }
+
+    /// Calls a resting shuttle (a `Shuttle` event step, or a passenger of a `moveWhenStepOn`
+    /// shuttle): it leaves after its stop's wait. Cycling and travelling shuttles ignore it.
+    pub(super) fn call_shuttle(&mut self, space: WorldSpace, id: u32, now: Instant) {
+        let Some(catalog) = self.catalog.clone() else {
+            return;
+        };
+        let Some(route) = catalog
+            .combat
+            .dynamic_geo()
+            .shuttles(space.zone_id())
+            .iter()
+            .find(|shuttle| shuttle.id == id)
+        else {
+            return;
+        };
+        if let Some(state) = self.geo.shuttles.get_mut(&(space, id))
+            && state.next_at.is_none()
+        {
+            let wait = route.stops[state.stop].stop_ms;
+            state.next_at = Some(now + Duration::from_millis(u64::from(wait)));
+        }
+    }
+
+    /// A player boards shuttle `game_id`; a `moveWhenStepOn` shuttle answers the call.
+    pub fn board_shuttle(&mut self, space: WorldSpace, game_id: u64) {
+        let Some(catalog) = self.catalog.clone() else {
+            return;
+        };
+        let boarded = self
+            .geo
+            .shuttles
+            .iter()
+            .find(|((shuttle_space, _), state)| *shuttle_space == space && state.game_id == game_id)
+            .map(|((_, id), _)| *id);
+        if let Some(id) = boarded
+            && catalog
+                .combat
+                .dynamic_geo()
+                .shuttles(space.zone_id())
+                .iter()
+                .any(|shuttle| shuttle.id == id && shuttle.step_on)
+        {
+            self.call_shuttle(space, id, Instant::now());
         }
     }
 

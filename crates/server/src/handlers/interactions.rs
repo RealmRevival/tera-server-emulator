@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-//! Player-to-world interactions outside combat: placed signs (build objects), another
-//! player's name card and aiming.
+//! Player-to-world interactions outside combat: placed signs (build objects), shuttles,
+//! another player's name card and aiming.
 
 use std::io;
 
@@ -36,6 +36,37 @@ pub fn dispatch(
             let online = ctx.players.lock();
             npcs.remove_sign(&online, active.character().Id, id);
             Ok(Vec::new())
+        }
+        // The client moves its player on the shuttle; the others see it board and leave, and
+        // a `moveWhenStepOn` shuttle answers the call.
+        opcode::C_GET_IN_SHUTTLE => {
+            let request = C_GET_IN_SHUTTLE::decode(packet)?;
+            ctx.npcs
+                .lock()
+                .board_shuttle(active.world_space(), request.GameId);
+            let frame = S_GET_IN_SHUTTLE {
+                Shuttle: request.GameId,
+                GameId: active.game_id(),
+                ShuttleX: request.ShuttleX,
+                ShuttleY: request.ShuttleY,
+                ShuttleZ: request.ShuttleZ,
+            }
+            .encode()?;
+            active.broadcast_space_except(&frame);
+            Ok(vec![frame])
+        }
+        opcode::C_GET_OUT_SHUTTLE => {
+            let request = C_GET_OUT_SHUTTLE::decode(packet)?;
+            let frame = S_GET_OUT_SHUTTLE {
+                Shuttle: request.GameId,
+                GameId: active.game_id(),
+                X: request.X,
+                Y: request.Y,
+                Z: request.Z,
+            }
+            .encode()?;
+            active.broadcast_space_except(&frame);
+            Ok(vec![frame])
         }
         // A player's name card: class, level and whether a party or guild invite fits.
         opcode::C_ASK_INTERACTIVE => {

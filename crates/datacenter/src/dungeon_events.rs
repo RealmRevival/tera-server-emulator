@@ -203,6 +203,8 @@ pub enum DungeonEventAction {
     Sound(EventSound),
     /// Opens the door with this ID (`dynamicGeo`).
     DynamicGeo(u32),
+    /// Calls the shuttle with this ID (`Shuttle` with `action="move"`).
+    Shuttle(u32),
     /// Moves the players of the space (`setPos` with a position, same zone; `teleport` to
     /// another continent).
     MovePlayers(EventMove),
