@@ -62,7 +62,7 @@ impl NpcRegistry {
             let flat = source.effect.map_or(0.0, |effect| effect.aggro);
             npc.add_attack_aggro(source, applied_damage.max(1) as f64 + flat, now);
             npc.add_anger(applied_damage, now);
-            npc.combat_ai.record_damaged(now);
+            npc.combat_ai.record_damaged(now, applied_damage);
             if let Some(effect) = source.effect {
                 npc.apply_skill_aggro(attacker_char_id, effect, now);
             }

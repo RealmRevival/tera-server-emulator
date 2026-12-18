@@ -238,7 +238,7 @@ fn read_triggers(
 /// with parentheses. `None` when any term is unsupported, so the work is left out.
 fn conditions(raw: &str) -> Option<Vec<NpcAiCondition>> {
     let text: String = raw.chars().filter(|ch| !ch.is_whitespace()).collect();
-    any_of(&text)
+    any_of(&text.replace("&&", "AND").replace("||", "OR"))
 }
 
 /// `a OR b OR ...`: one alternative is inlined, several become [`NpcAiCondition::Any`].
@@ -320,7 +320,7 @@ fn closing_paren(term: &str) -> Option<usize> {
 
 /// One term: `Some(None)` for a term that always holds, `None` for an unsupported term.
 fn term_condition(term: &str) -> Option<Option<NpcAiCondition>> {
-    if term.is_empty() || term == "1" {
+    if term.is_empty() || term.parse::<f64>().is_ok_and(|value| value == 1.0) {
         return Some(None);
     }
     let (call, rest) = term.split_once(')')?;
@@ -336,7 +336,7 @@ fn term_condition(term: &str) -> Option<Option<NpcAiCondition>> {
     // A boolean query or a selector: bare, `== 0/1` or `!= 0/1`. A selector holds when it
     // found a player; `== 0` asks that none qualifies, which keeps the target.
     let flag = match rest {
-        "" | "==1" | "!=0" => Some(true),
+        "" | "==1" | "!=0" | ">0" | ">=1" => Some(true),
         "==0" | "!=1" => Some(false),
         _ => None,
     };
@@ -358,6 +358,8 @@ fn term_condition(term: &str) -> Option<Option<NpcAiCondition>> {
             health,
             abnormality,
             skill_category: None,
+            without_abnormality: None,
+            min_stacks: None,
         })
     };
     let with_category =
@@ -383,6 +385,8 @@ fn term_condition(term: &str) -> Option<Option<NpcAiCondition>> {
                 health,
                 abnormality,
                 skill_category: Some(used),
+                without_abnormality: None,
+                min_stacks: None,
             }),
             _ => None,
         };
@@ -399,7 +403,77 @@ fn term_condition(term: &str) -> Option<Option<NpcAiCondition>> {
                 .filter(|p| *p <= 4);
             selector(area(pick, Some([float(4)?, float(5)?]), None))
         }
-        ("PcTargetByAbnormal", 5) => selector(area(Some(crate::PICK_FIRST), None, Some(id(4)?))),
+        ("PcTargetByAbnormal", 5) | ("IsInAbnormalityRange", 5) => {
+            selector(area(Some(crate::PICK_FIRST), None, Some(id(4)?)))
+        }
+        ("PcTargetByExceptAbnormal", 5) => selector(Some(NpcAiCondition::TargetInArea {
+            direction: int(0)?,
+            range: int(1)?,
+            min_distance: float(2)?,
+            max_distance: float(3)?,
+            pick: crate::PICK_FIRST,
+            health: None,
+            abnormality: None,
+            skill_category: None,
+            without_abnormality: Some(id(4)?),
+            min_stacks: None,
+        })),
+        // The whole hate list, wherever the players stand.
+        ("PcTargetByAbnormalCount", 2) => selector(Some(NpcAiCondition::TargetInArea {
+            direction: 0,
+            range: 360,
+            min_distance: 0.0,
+            max_distance: f32::MAX,
+            pick: crate::PICK_FIRST,
+            health: None,
+            abnormality: Some(id(0)?),
+            skill_category: None,
+            without_abnormality: None,
+            min_stacks: Some(id(1)?),
+        })),
+        ("PcTargetByLastAttacker", 0) => selector(Some(NpcAiCondition::LastAttacker)),
+        // The historical selector looks for NPCs of the template among the creatures around.
+        ("PcTargetByTemplateId", 5) => selector(Some(NpcAiCondition::NpcInArea {
+            direction: int(0)?,
+            range: int(1)?,
+            min_distance: float(2)?,
+            max_distance: float(3)?,
+            pick: crate::PICK_RANDOM,
+            all: true,
+            template: Some(id(4)?),
+            health: None,
+            abnormality: None,
+            reaction: None,
+            min_stacks: None,
+        })),
+        ("IsTargetInNpcSpawnArea", 1) => Some(Some(NpcAiCondition::TargetNearSpawn {
+            distance: float(0)?,
+            expected: flag?,
+        })),
+        ("IsPartyNpcDead", 0) => Some(Some(NpcAiCondition::PartyMemberDead(flag?))),
+        ("IsTargetInAnger", 0) => Some(Some(NpcAiCondition::TargetInAnger(flag?))),
+        ("IsNpcPartyOnReaction", 2) => Some(Some(NpcAiCondition::PartyInReaction(flag?))),
+        ("IsTargetInDirRange", 2) => {
+            let range = NpcAiCondition::TargetInDirRange {
+                from: int(0)?,
+                to: int(1)?,
+            };
+            selector(Some(range))
+        }
+        ("IsTargetUsingSkillCategory", 1) => Some(Some(NpcAiCondition::TargetUsedCategory {
+            used: CategoryUse {
+                category: int(0)?,
+                within_seconds: None,
+            },
+            expected: flag?,
+        })),
+        ("IsTargetUsedSkillCategory", 2) => Some(Some(NpcAiCondition::TargetUsedCategory {
+            used: CategoryUse {
+                category: int(0)?,
+                within_seconds: Some(id(1)?),
+            },
+            expected: flag?,
+        })),
         ("PcTargetByDirectionEx", 6) => selector(Some(NpcAiCondition::TargetInSector {
             direction: int(0)?,
             range: int(1)?,
@@ -456,11 +530,14 @@ fn term_condition(term: &str) -> Option<Option<NpcAiCondition>> {
             | "NpcTargetByHp"
             | "NpcTargetByAbnormal"
             | "NpcTargetByAbnormalAll"
+            | "NpcTargetByAbnormalCount"
+            | "NpcTargetByAbnormalCountAll"
             | "NpcTargetByReaction",
             _,
         ) => {
             let byte = |index: usize| int(index).and_then(|value| u8::try_from(value).ok());
             let template = |index: usize| id(index).filter(|template| *template > 0);
+            let mut min_stacks = None;
             let (pick, all, template, health, abnormality, reaction) = match (name, args.len()) {
                 ("NpcTargetByDirection", 5) => (byte(4)?, false, None, None, None, None),
                 ("NpcTargetByAreaRandom", 5) => {
@@ -486,6 +563,11 @@ fn term_condition(term: &str) -> Option<Option<NpcAiCondition>> {
                 ("NpcTargetByReaction", 5) => {
                     (crate::PICK_FIRST, false, None, None, None, Some(byte(4)?))
                 }
+                ("NpcTargetByAbnormalCount" | "NpcTargetByAbnormalCountAll", 6) => {
+                    min_stacks = Some(id(5)?);
+                    let all = name.ends_with("All");
+                    (crate::PICK_FIRST, all, None, None, Some(id(4)?), None)
+                }
                 _ => return None,
             };
             selector(Some(NpcAiCondition::NpcInArea {
@@ -499,6 +581,7 @@ fn term_condition(term: &str) -> Option<Option<NpcAiCondition>> {
                 health,
                 abnormality,
                 reaction,
+                min_stacks,
             }))
         }
         ("IsInAbnormality", 1) => Some(Some(NpcAiCondition::InAbnormality {
@@ -515,20 +598,40 @@ fn term_condition(term: &str) -> Option<Option<NpcAiCondition>> {
         })),
         ("IsHit", 0) => Some(Some(NpcAiCondition::LastAttackHit(flag?))),
         ("IsInAnger", 0) => Some(Some(NpcAiCondition::InAnger(flag?))),
-        ("IsInSkillAttackRange", 1..=3) if flag == Some(true) => Some(Some(
-            NpcAiCondition::InSkillRange(id(0)?, float(2).unwrap_or(1.0)),
-        )),
+        ("IsInSkillAttackRange", 1..=3) => selector(Some(NpcAiCondition::InSkillRange(
+            id(0)?,
+            float(2).unwrap_or(1.0),
+        ))),
         ("IsPrevAttack", 2) => Some(Some(NpcAiCondition::PrevAttack {
             last_only: int(0)? != 0,
             work: id(1)?,
             expected: flag?,
         })),
-        ("GetTargetClass", 0) => {
+        ("GetTargetClass", 0) if rest.starts_with("==") => {
             let value = rest.strip_prefix("==")?.parse().ok()?;
             Some(Some(NpcAiCondition::TargetClassIn(vec![value])))
         }
         _ => {
-            let (compare, value) = Compare::split(rest)?;
+            // A bare count holds when it is not zero.
+            let Some((compare, value)) = Compare::split(rest) else {
+                let compare = if flag? {
+                    Compare::NotEqual
+                } else {
+                    Compare::Equal
+                };
+                return numeric(name, &args, compare, 0.0).map(Some);
+            };
+            if let Some(right) = value
+                .strip_prefix("GetWorkIdExeCount(")
+                .and_then(|right| right.strip_suffix(')'))
+                && name == "GetWorkIdExeCount"
+            {
+                return Some(Some(NpcAiCondition::WorkCountPair {
+                    left: id(0)?,
+                    right: right.parse().ok()?,
+                    compare,
+                }));
+            }
             let value = value.parse::<f64>().ok()?;
             numeric(name, &args, compare, value).map(Some)
         }
@@ -557,14 +660,43 @@ fn numeric(name: &str, args: &[&str], compare: Compare, value: f64) -> Option<Np
             Compare::LessOrEqual => NpcAiCondition::HealthBelow(next_up(ratio)),
             Compare::Greater => NpcAiCondition::HealthAbove(ratio),
             Compare::GreaterOrEqual => NpcAiCondition::HealthAbove(next_down(ratio)),
-            _ => return None,
+            Compare::Equal | Compare::NotEqual => NpcAiCondition::Health {
+                compare,
+                value: ratio,
+            },
         },
         ("GetTargetDir", 0) if value.fract() == 0.0 => match compare {
             Compare::Greater => NpcAiCondition::TargetDirAbove(value as i32),
             Compare::GreaterOrEqual => NpcAiCondition::TargetDirAbove(value as i32 - 1),
             Compare::Less => NpcAiCondition::TargetDirBelow(value as i32),
             Compare::LessOrEqual => NpcAiCondition::TargetDirBelow(value as i32 + 1),
-            _ => return None,
+            Compare::Equal | Compare::NotEqual => NpcAiCondition::TargetDir {
+                compare,
+                value: value as i32,
+            },
+        },
+        ("GetTargetClass", 0) if value.fract() == 0.0 => NpcAiCondition::TargetClass {
+            compare,
+            value: value as i32,
+        },
+        ("GetSecSinceLastSkill", 0) => NpcAiCondition::SecondsSinceSkill {
+            compare,
+            value: count()?,
+        },
+        ("GetMyOwnerHpRatio", 0) => NpcAiCondition::OwnerHealth {
+            compare,
+            value: ratio,
+        },
+        ("GetDamagePerSec", 1) => NpcAiCondition::DamagePerSecond {
+            seconds: u32::try_from(int(0)?).ok()?.min(64),
+            compare,
+            value,
+        },
+        ("GetNpcCountInRangeEx", 1) => NpcAiCondition::NpcsInRange {
+            range: float(0)?,
+            compare,
+            value: count()?,
+            scaled: true,
         },
         ("GetTargetDistance", 0) => NpcAiCondition::TargetDistance {
             compare,
@@ -601,6 +733,7 @@ fn numeric(name: &str, args: &[&str], compare: Compare, value: f64) -> Option<Np
             range: float(0)?,
             compare,
             value: count()?,
+            scaled: false,
         },
         ("GetRangePcNum", 6) => NpcAiCondition::PlayersInArea {
             min_distance: float(0)?,
@@ -886,7 +1019,7 @@ mod tests {
             panic!("expected HP bounds");
         };
         assert!(0.2 < below && 0.1 > above);
-        assert!(conditions("IsInAnger() > 0").is_none());
+        assert!(conditions("IsInAnger() > 2").is_none());
         assert!(conditions("GetDamagedCount(3) > 1.5").is_none());
     }
 
@@ -993,7 +1126,116 @@ mod tests {
         );
         // Unbalanced parentheses and unknown queries leave the work out.
         assert!(conditions("(GetHpRatio() < 0.5").is_none());
-        assert!(conditions("IsPartyNpcDead()").is_none());
+        assert!(conditions("GetReactionGageRatio() > 0.5").is_none());
+    }
+
+    /// Counts the `preProcess` terms the importer cannot read in the local historical
+    /// `AIData_*.xml` sheets (`TERA_DATASHEET_DIR`), most frequent first.
+    #[test]
+    #[ignore = "needs local historical datasheets"]
+    fn unsupported_ai_terms_report() {
+        let Ok(dir) = std::env::var("TERA_DATASHEET_DIR") else {
+            return;
+        };
+        let mut counts: BTreeMap<String, usize> = BTreeMap::new();
+        let (mut works, mut dropped) = (0usize, 0usize);
+        for entry in std::fs::read_dir(dir).unwrap().flatten() {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if !(name.starts_with("AIData_") && name.ends_with(".xml")) {
+                continue;
+            }
+            let text = std::fs::read_to_string(entry.path()).unwrap();
+            let Ok(doc) = roxmltree::Document::parse(&text) else {
+                continue;
+            };
+            for node in doc.descendants().filter(|node| node.has_tag_name("Work")) {
+                let Some(raw) = node.attribute("preProcess") else {
+                    continue;
+                };
+                works += 1;
+                if conditions(raw).is_some() {
+                    continue;
+                }
+                dropped += 1;
+                let text: String = raw.chars().filter(|ch| !ch.is_whitespace()).collect();
+                for alternative in text.split("OR").flat_map(|part| part.split("AND")) {
+                    let mut term = alternative;
+                    while term.starts_with('(')
+                        && term.matches('(').count() > term.matches(')').count()
+                    {
+                        term = &term[1..];
+                    }
+                    while term.ends_with(')')
+                        && term.matches(')').count() > term.matches('(').count()
+                    {
+                        term = &term[..term.len() - 1];
+                    }
+                    if !term.is_empty() && term_condition(term).is_none() {
+                        let head = term.split('(').next().unwrap_or(term).to_string();
+                        if std::env::var("AI_TERM_EXAMPLES").is_ok() {
+                            println!("  {head}: {term}");
+                        }
+                        *counts.entry(head).or_default() += 1;
+                    }
+                }
+            }
+        }
+        let mut sorted: Vec<_> = counts.into_iter().collect();
+        sorted.sort_by_key(|entry| std::cmp::Reverse(entry.1));
+        println!("{dropped} of {works} works left out");
+        for (term, count) in sorted.iter().take(60) {
+            println!("{count:6} {term}");
+        }
+    }
+
+    #[test]
+    fn party_spawn_area_history_and_paired_count_terms_parse() {
+        assert_eq!(
+            json(
+                "NpcTargetByAbnormalCount(360, 360, 0, 3000, 47014,10) && IsTargetInNpcSpawnArea(1150) == 0"
+            ),
+            serde_json::json!([
+                {"npcInArea": {"direction": 360, "range": 360, "minDistance": 0.0,
+                    "maxDistance": 3000.0, "pick": crate::PICK_FIRST, "abnormality": 47014,
+                    "minStacks": 10}},
+                {"targetNearSpawn": {"distance": 1150.0, "expected": false}},
+            ])
+        );
+        assert_eq!(
+            json(
+                "(GetWorkIdExeCount(320)==GetWorkIdExeCount(321)) AND GetTargetClass()<=8 AND IsPartyNpcDead()"
+            ),
+            serde_json::json!([
+                {"workCountPair": {"left": 320, "right": 321, "compare": "equal"}},
+                {"targetClass": {"compare": "lessOrEqual", "value": 8}},
+                {"partyMemberDead": true},
+            ])
+        );
+        assert_eq!(
+            json("IsTargetInDirRange(90,270) == 0 AND GetSecSinceLastSkill()>5 AND 1.0"),
+            serde_json::json!([
+                {"noTarget": {"targetInDirRange": {"from": 90, "to": 270}}},
+                {"secondsSinceSkill": {"compare": "greater", "value": 5}},
+            ])
+        );
+        assert_eq!(
+            json("PcTargetByExceptAbnormal(0,360,1,1500,28908) AND GetPcCountInAttackRange(1)"),
+            serde_json::json!([
+                {"targetInArea": {"direction": 0, "range": 360, "minDistance": 1.0,
+                    "maxDistance": 1500.0, "pick": crate::PICK_FIRST,
+                    "withoutAbnormality": 28908}},
+                {"playersInWorkRange": {"work": 1, "minRate": 0.0, "maxRate": 1.0,
+                    "compare": "notEqual", "value": 0}},
+            ])
+        );
+        assert_eq!(
+            json("IsInSkillAttackRange(1106,1,0.8) == 0 OR GetHpRatio()==0.5"),
+            serde_json::json!([{"any": [
+                [{"noTarget": {"inSkillRange": [1106, 0.800000011920929]}}],
+                [{"health": {"compare": "equal", "value": 0.5}}],
+            ]}])
+        );
+        assert!(conditions("GetEventGage(\"x\")<20").is_none());
     }
 
     #[test]

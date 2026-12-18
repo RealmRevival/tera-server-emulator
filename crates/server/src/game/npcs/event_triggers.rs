@@ -111,6 +111,24 @@ impl NpcRegistry {
     }
 
     /// The death of an NPC in `space`: elimination of its event territory and kill counters.
+    /// Tells the living members of a dead NPC's `TerritoryData` party in the same space, like
+    /// the historical party member death notice.
+    pub(super) fn notify_party_death(&mut self, space: WorldSpace, key: QuestNpc) {
+        for npc in self.npcs.values_mut() {
+            let member = npc.alive
+                && npc.space == space
+                && npc
+                    .template
+                    .behavior
+                    .party
+                    .as_ref()
+                    .is_some_and(|party| party.members.iter().any(|m| m.key() == key));
+            if member {
+                npc.combat_ai.note_party_death();
+            }
+        }
+    }
+
     pub(super) fn on_npc_death(
         &mut self,
         space: WorldSpace,
@@ -120,6 +138,7 @@ impl NpcRegistry {
         if let Some(territory) = event_territory {
             self.check_eliminate_trigger(space, territory);
         }
+        self.notify_party_death(space, key);
         let reached: Vec<(String, u32)> = self
             .events
             .triggers

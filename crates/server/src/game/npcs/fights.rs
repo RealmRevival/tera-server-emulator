@@ -31,6 +31,8 @@ pub(super) struct NpcSnapshot {
     /// In an air or standing hit reaction.
     pub(super) in_reaction: bool,
     pub(super) aggro_target: Option<i32>,
+    /// In anger mode (`IsTargetInAnger`).
+    pub(super) enraged: bool,
 }
 
 /// An NPC attack impact that reached another NPC, applied after the NPC pass.
@@ -106,6 +108,7 @@ impl NpcRegistry {
                             .collect(),
                         in_reaction: npc.air_reaction.is_some_and(|air| air.is_active(now)),
                         aggro_target: npc.aggro_target,
+                        enraged: npc.is_enraged(now),
                     },
                 )
             })
@@ -234,6 +237,7 @@ impl NpcRegistry {
         }
         target.die(now);
         target.set_state(online, NpcStatus::Dead, 0);
+        let (space, key) = (target.space, target.template.key);
         if let Ok(frame) = (S_DESPAWN_NPC {
             GameId: hit.target,
             X: target.xyz[0],
@@ -251,6 +255,7 @@ impl NpcRegistry {
                 npc.npc_target = None;
             }
         }
+        self.notify_party_death(space, key);
         self.check_hp_triggers(hit.target);
         self.forget_if_scripted(hit.target);
     }

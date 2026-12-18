@@ -170,6 +170,14 @@ pub enum NpcAiCondition {
         /// only players casting, or recently having cast, a skill of the category.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         skill_category: Option<CategoryUse>,
+        /// `PcTargetByExceptAbnormal(direction, range, min, max, id)`: the first player
+        /// without the abnormality.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        without_abnormality: Option<u32>,
+        /// `PcTargetByAbnormalCount(id, count)`: the abnormality with at least this many
+        /// stacks. Abnormalities do not stack yet, so a carried one counts once.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        min_stacks: Option<u32>,
     },
     /// `GetTargetDir() > n`. The historical value is the target direction minus the NPC heading,
     /// in degrees truncated toward zero and not wrapped, so it ranges over `-359..=359`.
@@ -273,6 +281,9 @@ pub enum NpcAiCondition {
         range: f32,
         compare: Compare,
         value: u32,
+        /// `GetNpcCountInRangeEx(rate)`: the range is `rate` times the NPC's scale.
+        #[serde(default, skip_serializing_if = "is_false")]
+        scaled: bool,
     },
     /// `IsOutCombatSpace(distance) == expected`: the NPC stands farther than `distance` from
     /// its spawn point on the ground.
@@ -319,6 +330,10 @@ pub enum NpcAiCondition {
         abnormality: Option<u32>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         reaction: Option<u8>,
+        /// `NpcTargetByAbnormalCount(All)(..., id, count)`: the abnormality with at least this
+        /// many stacks (a carried abnormality counts once until stacks are modelled).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        min_stacks: Option<u32>,
     },
     /// `NpcTargetHisBoss()`: aims at the party's living boss.
     Boss,
@@ -355,6 +370,73 @@ pub enum NpcAiCondition {
     },
     /// `PcTargetByLastTarget()`: aims at the player the last target selector chose.
     LastTarget,
+    /// `IsTargetInNpcSpawnArea(distance) == expected`: the target stands within `distance`
+    /// of the NPC's spawn point on the ground.
+    TargetNearSpawn {
+        distance: f32,
+        expected: bool,
+    },
+    /// `GetTargetClass() <op> n` with an operator other than `==`.
+    TargetClass {
+        compare: Compare,
+        value: i32,
+    },
+    /// `IsPartyNpcDead() == expected`: a member of the NPC's party died since the NPC
+    /// entered combat.
+    PartyMemberDead(bool),
+    /// `IsTargetInDirRange(from, to)`: the target stands in the sector between the two
+    /// directions, measured from the NPC's heading in degrees.
+    TargetInDirRange {
+        from: i32,
+        to: i32,
+    },
+    /// `GetSecSinceLastSkill() <op> n`: whole seconds since the NPC last started a skill,
+    /// at most 60.
+    SecondsSinceSkill {
+        compare: Compare,
+        value: u32,
+    },
+    /// `GetHpRatio() == n` or `!= n`.
+    Health {
+        compare: Compare,
+        value: f32,
+    },
+    /// `GetTargetDir() == n` or `!= n`.
+    TargetDir {
+        compare: Compare,
+        value: i32,
+    },
+    /// `GetWorkIdExeCount(left) <op> GetWorkIdExeCount(right)`.
+    WorkCountPair {
+        left: u32,
+        right: u32,
+        compare: Compare,
+    },
+    /// `IsTargetUsingSkillCategory(category)` and `IsTargetUsedSkillCategory(category, s)`
+    /// compared with `expected`.
+    TargetUsedCategory {
+        used: CategoryUse,
+        expected: bool,
+    },
+    /// `GetMyOwnerHpRatio() <op> n`: the summoner's HP ratio, 0 without one.
+    OwnerHealth {
+        compare: Compare,
+        value: f32,
+    },
+    /// `IsTargetInAnger() == expected`: an NPC target in anger mode (players never are).
+    TargetInAnger(bool),
+    /// `IsNpcPartyOnReaction(kind, _) == expected`: another member of the NPC's party is in a
+    /// hit reaction.
+    PartyInReaction(bool),
+    /// `GetDamagePerSec(seconds) <op> n`: damage the NPC took over the last `seconds` (at
+    /// most 64), divided by `seconds`.
+    DamagePerSecond {
+        seconds: u32,
+        compare: Compare,
+        value: f64,
+    },
+    /// `PcTargetByLastAttacker()`: aims at the player who last hit the NPC.
+    LastAttacker,
     /// `a OR b ...`: any of the alternatives, each a list of terms that all hold.
     Any(Vec<Vec<NpcAiCondition>>),
     /// `selector == 0`: no player satisfies the selector; the target stays.

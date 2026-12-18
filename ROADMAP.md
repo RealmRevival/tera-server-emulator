@@ -1,9 +1,5 @@
 # Roadmap
 
-- [x] Pinned emu-reporting for playtest pagination and datasheet coverage. Summary output matched all existing register pages on isolated copies. Game data and labels remain local.
-
-- [x] RealmRevival now hosts the project and shared libraries. Keep the old GitHub namespace unused so installed launchers can follow redirects.
-
 Open work for **tera-server-emulator** targeting **TERA Online PC (Gameforge EU `115.02` x64)**. Finished milestones are removed; [Status](docs/STATUS.md), the [session handoff](docs/SESSION_HANDOFF.md) and git history record them. The project is playable once a character can be controlled on the map with persistent state in the unmodified client.
 
 ## Release and sessions
@@ -26,6 +22,8 @@ Use the [manual regression checklist](docs/manual/Regressions/0001.md) to record
 - [ ] In-place collection updates and first bag appearance (#7, #20), reward popups (#18), departures and pose (#21, #30, #32), speech and combat (#24–27, #31), the localized letter (#29), rescue visuals (#33).
 - [ ] Issue #28: imported 10,220 historical base kill values predict 11,662 XP after Predator and 19,554 at Walgrey (levels 4 and 5). Capture the XP ledger and look for missing multipliers or reward sources before treating levels 5 and 7 as verified.
 - [ ] Issue #30: Bertell stays visible through the first objective of For Valorous Service in the GF client.
+- [ ] 2026-12-18 leads: the enemy target bar that stays after hovering an ambient mole (`599:124`); Emun's Encouragement (`98270001`) run speed (bonus 190 = class 60 + authored 130); camera jumps on the 170/110 peace/combat speed switch after short fights.
+- [ ] Quest NPCs gated by the `appearAfterTask` rule (640 NPCs) appear exactly when their task completes, not one task late.
 
 ## Behavior to verify in the GF desktop client
 
@@ -49,6 +47,9 @@ Everything below passes headless or encrypted loopback tests but has not been co
 - [ ] Damage and critical numbers: 26 (52 critical) for a level 3 Warrior's first combo hit on Varkas, 49 for Varkas's basic attack.
 - [ ] Fireball, Backstep and Anya's Doll rendering; launch and hit timing, NPC HP bars, cooldown sweeps and passive labels.
 - [ ] Reaction movement and its position reports, the death panel, revive and applied equipment.
+- [ ] Combat stance: weapons draw when hit while idle or when a party member in the zone is hit, and sheathe after 15 s without PvE damage while kiting.
+- [ ] NPC teleports before telegraphs (stage motion, `S_ACTION_STAGE.Dest`) and summoner adds (`dynamicSpawn`) that appear once and attack the summoner's target.
+- [ ] Item level from `EquipmentItemLevelData` (a new Brawler shows 1.9).
 - [ ] The cooldown reset banner (`S_CREST_MESSAGE`) and native system messages; a mote pickup and an MP-over-time tick.
 - [ ] Inventory tooltips, hotbar item use, the learned Ride tab, starter weapon effects, combat hitboxes, monster telegraphs, the guide facing and telegraph edges.
 - [ ] Skill learning prerequisites, class resources and effects, item eligibility and applied stats.
@@ -74,28 +75,31 @@ Everything below passes headless or encrypted loopback tests but has not been co
 - [ ] Dialog rendering, overhead markers, inventory capacity, calendar, achievements and the offline shop entry point. See [First Login and Client Panels](docs/CLIENT_UI.md).
 - [ ] Reward-choice UI, XP thresholds, per-template loot rules and party credit.
 - [ ] The merchant basket, companion manager, crafting, equipment upgrades, vault and broker panels.
-- [ ] Warehouse packet layouts and sort order; resolve paging.
-- [ ] Native store item details, currency and purchase; Dressing Room activation and preview.
+- [ ] Bank gold, deposit, withdraw and money transfer with the corrected `S_VIEW_WARE_EX` layout; if requests still do not arrive, check the 8-byte prefix on `C_PUT_WARE_ITEM`, `C_GET_WARE_ITEM` and `C_VIEW_WARE`.
+- [ ] Warehouse sort order and paging.
+- [ ] Merchant goods from `VillagerMenu` -> `BuyList` (Aldrey `827:206` offers 12 items) and their prices.
+- [ ] Riding skillbooks and mounting through `C_START_SKILL`; gathering XP popups.
+- [ ] Native store item details, currency and purchase across the full 1,337-item catalog; Dressing Room activation and 3D preview (contract `77`).
 
 ## Combat and NPC behavior
 
-- [ ] Remaining historical aggro rules: aggro from heals (dispatched through a virtual call on the healed creature), NPC party sharing (`aggroSendToPartyDistance`), shared hate lists (`aggroShareGroupId`, split between owners), `aggroIgnoreClanName`, and terrain occlusion in the sight test.
+- [ ] Remaining historical aggro rules: NPC party sharing (`aggroSendToPartyDistance`), shared hate lists (`aggroShareGroupId`, split between owners), `aggroIgnoreClanName`, and terrain occlusion in the sight test.
 - [ ] Remaining anger rules: the abnormalities applied on entering and leaving anger mode, `onChangeAngerMode`, anger when a party member dies (`modeOnProbabilityWhenPartyMemberDead`) and on counter-flee.
-- [ ] The remaining target selectors (`NpcTargetByAbnormalCount`, `NpcTargetBySkillCategoryUsedEx`, `TargetPreemptiveStrike`, `PcTargetByTemplateId`) and the skill's minimum range for `PcTargetByDirectionEx`. Reaction selectors accept any reaction kind, since only push and air reactions are modelled.
-- [ ] Remaining AI queries: the boss, territory, reaction and party-NPC queries, and `dynamicSpawn` rows that spawn a whole territory (`territoryId`). A work with an unsupported term is still left out. `GetPatternTime` reads the combat time until pattern lists change, and `IsHit` is inferred as "the last attack landed".
+- [ ] The remaining AI terms (119 of 90,005 historical works, see `unsupported_ai_terms_report`): `IsNpcInTerritory`, `GetEventGage`, `GetReactionGageRatio`, NPC skill-category selectors and reaction-gauge selectors; abnormality stacks for the `...AbnormalCount` selectors; the skill's minimum range for `PcTargetByDirectionEx`. Reaction selectors accept any reaction kind, since only push and air reactions are modelled.
+- [ ] Remaining AI queries: territory queries and `dynamicSpawn` rows that spawn a whole territory (`territoryId`; only party-member summons import). A work with an unsupported term is still left out. `GetPatternTime` reads the combat time until pattern lists change, and `IsHit` is inferred as "the last attack landed".
 - [ ] Player-vs-player combat. The server has no PvP damage path; when it does, apply blocks between players and the `ignoreDefence` flag GF authors on 14,993 player skills.
 - [ ] The monster answer to repeated blocks. The historical server forces an authored attack after a number of blocks, but only two TW `100.02` AI entries use it and GF ships no AI data; implement it only with GF evidence.
 - [ ] Authoritative grounded and air reactions with validated position reports.
 - [ ] Remaining per-skill abnormality conditions.
 - [ ] Remaining scripted-event triggers (`talkNpc`, `workObject`, `eventGage`, `npcPartBreak`, `annihilated`, `questFail`, user counts) and steps (`changePatternList`, `soundOn`, guides, `turnAbnormalityTerritory`, console events, dynamic geometry, work-object spawns, rank and gauge UI).
-- [ ] AI rotate works, dynamic spawns and aggro-rank/skill-used selectors.
+- [ ] AI rotate works, and aggro-rank or skill-used target expressions in `ShorttermTarget` triggers (still skipped at import).
 - [ ] NPC fights beyond allies against monsters: monsters that start fights with allies, party orders (`Cooperation`), and ally death and respawn rules (allies stop at 1 HP for now).
 - [ ] Navigation, map collision, vertical boundaries, action-specific hit cylinders and the projection geometry of other skill categories.
 - [ ] Validate damage formulas, direction quadrants, rounding, per-NPC critical stats, effect stacking, conditional passivities and further glyph and abnormality types against GF evidence. [Hardcoded value audit](docs/GENERALIZATION.md#hardcoded-value-audit-2026-12-03)
 
 ## Quests and world content
 
-- [ ] Remaining quest task kinds: escort (`호위Task`, 34 GF tasks), skill hit (`스킬타격Task`, 8), social (`소셜Task`), the other condition variants (battleground win, enchant and gamble attempts), Dark Rift (`검은틈Task`), guardian missions, minigames and fishing. 629 GF task flags in 433 quests remain.
+- [ ] Remaining quest task kinds: escort (`호위Task`, 34 GF tasks), the other condition variants (battleground win, enchant and gamble attempts), Dark Rift (`검은틈Task`), guardian missions, minigames and fishing. Skill hit and social tasks are supported; recount the remaining GF task flags after the next catalog rebuild.
 - [ ] Dispatch every supported quest task by type, keep unknown objectives for investigation, and persist quest transitions with their effects.
 - [ ] Missing quest data, territory-triggered acceptance, timed expiry and reset.
 - [ ] Remaining movement tracker conflicts, missing territories, absolute-height fences and timed objectives.
@@ -105,7 +109,6 @@ Everything below passes headless or encrypted loopback tests but has not been co
 ## Items, services and later systems
 
 - [ ] Dismantling, pocket expansion, presets, binding, combining and repair through the client's own requests (the `!gear` commands stand in until they are captured).
-- [ ] Validate the Tikat category and product fields with a small local catalog before streaming all 1,337 items.
 - [ ] The remaining GM commands by category (47 of 513 in scope), starting with NPC spawning, items and inventory, and the tutorial quest skip (`C_JUMP_QUEST`).
 - [ ] Persistent equipment progression, storage, trade, broker and guild flows.
 - [ ] Party dungeons with eligibility, completion and reset rules.
