@@ -205,7 +205,7 @@ pub struct JournalTask {
     /// Abnormality applied when this task completes (`완료시이상상태적용`).
     #[serde(default, deserialize_with = "null_to_default")]
     pub complete_abnormality_id: u32,
-    /// `제한시간` of an escort, in seconds; 0 without a limit.
+    /// `제한시간` of an escort or a defence, in seconds; 0 without a limit.
     #[serde(default)]
     pub time_limit_s: u32,
 }
@@ -347,6 +347,8 @@ pub enum TaskKind {
     Escort = 22,
     /// Condition task completed by enchanting equipment (`조건Task` with `강화시도`).
     ConditionEnchant = 23,
+    /// Defend (`수호Task`): keep the listed NPC alive until the time limit runs out.
+    Defend = 24,
 }
 
 impl Serialize for TaskKind {
@@ -382,6 +384,7 @@ impl TaskKind {
             21 => Social,
             22 => Escort,
             23 => ConditionEnchant,
+            24 => Defend,
             _ => Unsupported,
         }
     }

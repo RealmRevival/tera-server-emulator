@@ -159,6 +159,8 @@ pub(crate) async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Resu
             if let Some(active) = &mut session.visit {
                 loop {
                     let abnormality_deadline = active.abnormality_deadline();
+                    let quest_deadline =
+                        crate::quests::escort::next_check(active).filter(|_| active.entered());
                     tokio::select! {
                         packet = &mut frame => break packet?,
                         Some(message) = active.inbox.recv() => {
@@ -274,6 +276,14 @@ pub(crate) async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Resu
                         }
                         _ = wait_until(abnormality_deadline) => {
                             session.out.send_all(active.expire_abnormalities()?).await?;
+                        }
+                        _ = wait_until(quest_deadline) => {
+                            let frames = crate::quests::escort::tick(ctx.db.clone(), ctx.catalog.clone(), &ctx.npcs, active).await?;
+                            let changed = !frames.is_empty();
+                            session.out.send_all(frames).await?;
+                            if changed {
+                                after_world_change(&ctx, &mut session.out, active, Change::Quests).await?;
+                            }
                         }
                         _ = wait_until(active.companion_tick) => {
                             session.out.send_all(active.move_companion()?).await?;

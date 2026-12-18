@@ -480,6 +480,21 @@ impl JournalTask {
     }
 
     /// Objectives a social task (`소셜Task`) completes when the player performs `emote_id`.
+    /// The NPC a defence task keeps alive.
+    pub fn defended(&self) -> Option<QuestNpc> {
+        (self.kind() == TaskKind::Defend)
+            .then(|| self.objectives.first()?.targets.first().copied())
+            .flatten()
+    }
+
+    /// Credits of a defence that held until its time limit.
+    pub fn defend_credits(&self) -> Vec<(i32, i32)> {
+        if self.kind() != TaskKind::Defend {
+            return Vec::new();
+        }
+        vec![(0, 1)]
+    }
+
     /// Credits of an enchant attempt for a `강화시도` condition task.
     pub fn enchant_credits(&self) -> Vec<(i32, i32)> {
         if self.kind() != TaskKind::ConditionEnchant {

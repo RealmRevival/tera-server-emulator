@@ -235,6 +235,22 @@ impl NpcRegistry {
         }
     }
 
+    /// Whether a living NPC of `key` is in `space`, or `None` when the space has none at all.
+    pub fn living(&self, space: WorldSpace, key: QuestNpc) -> Option<bool> {
+        let mut found = false;
+        for npc in self
+            .npcs
+            .values()
+            .filter(|npc| npc.space == space && npc.template.key == key)
+        {
+            if npc.alive {
+                return Some(true);
+            }
+            found = true;
+        }
+        found.then_some(false)
+    }
+
     /// A player finished using a work object of `template_id` in `space` (`workObject`).
     pub fn work_object_used(&mut self, space: WorldSpace, template_id: u32) {
         self.queue_matching(space, |trigger| {

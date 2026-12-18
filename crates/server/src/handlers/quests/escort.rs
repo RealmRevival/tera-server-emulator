@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-//! Escort tasks (`호위Task`). GF strips the escort's route and AI, so the escorted NPC follows
-//! the player like a companion; the task completes when the player enters the goal territory
-//! with the NPC close by, and a missed time limit restarts the escort beside the player.
+//! Escort (`호위Task`) and defence (`수호Task`) tasks. GF strips the escort's route and AI, so
+//! the escorted NPC follows the player like a companion; the task completes when the player
+//! enters the goal territory with the NPC close by, and a missed time limit restarts the escort
+//! beside the player. GF strips a defence's attackers too: it completes when its time limit runs
+//! out with the defended NPC alive, and the NPC's death restarts the clock.
 
 use std::io;
 
@@ -10,7 +12,19 @@ use tera_datacenter::{ActorTemplate, QuestNpc, RuntimeCatalog};
 use tera_protocol::packets::S_SPAWN_NPC;
 use tokio::time::{Duration, Instant};
 
-use crate::{actors, social::system_chat, world::Visit};
+use crate::{actors, npcs::WorldNpcs, persistence::Database, social::system_chat, world::Visit};
+
+/// How often a running defence checks that its NPC lives.
+const DEFENCE_CHECK: Duration = Duration::from_secs(1);
+
+/// The defence the player is running.
+pub struct Defence {
+    quest: i32,
+    task: i32,
+    npc: QuestNpc,
+    time_limit_s: u32,
+    ends: Instant,
+}
 
 /// How close the escorted NPC must be when the player reaches the goal territory.
 pub const ESCORT_RANGE: f32 = 400.0;
@@ -29,8 +43,83 @@ pub struct Escort {
 }
 
 /// Starts the escort of the player's active escort task, or ends one that is no longer
-/// active.
+/// active, and does the same for a defence.
 pub fn sync(
+    catalog: &RuntimeCatalog,
+    visit: &mut Visit,
+    rows: &[SavedQuest],
+) -> io::Result<Vec<Vec<u8>>> {
+    sync_defence(catalog, visit, rows);
+    sync_escort(catalog, visit, rows)
+}
+
+fn sync_defence(catalog: &RuntimeCatalog, visit: &mut Visit, rows: &[SavedQuest]) {
+    let active = rows.iter().filter(|row| !row.completed).find_map(|row| {
+        let task = catalog.quest(row.id)?.task(row.step)?;
+        Some((row.id, row.step, task.defended()?, task.time_limit_s))
+    });
+    visit.defence = match (active, visit.defence.take()) {
+        (Some((quest, task, _, _)), Some(defence))
+            if defence.quest == quest && defence.task == task =>
+        {
+            Some(defence)
+        }
+        (Some((quest, task, npc, time_limit_s)), _) => Some(Defence {
+            quest,
+            task,
+            npc,
+            time_limit_s,
+            ends: Instant::now() + Duration::from_secs(u64::from(time_limit_s.max(1))),
+        }),
+        (None, _) => None,
+    };
+}
+
+/// When the escort or defence next needs attention.
+pub fn next_check(visit: &Visit) -> Option<Instant> {
+    let escort = visit.escort.as_ref().and_then(|escort| escort.deadline);
+    let defence = visit
+        .defence
+        .as_ref()
+        .map(|defence| defence.ends.min(Instant::now() + DEFENCE_CHECK));
+    escort.into_iter().chain(defence).min()
+}
+
+/// Restarts a late escort, restarts a defence whose NPC died, and completes a defence whose
+/// time ran out.
+pub async fn tick(
+    db: Database,
+    catalog: std::sync::Arc<RuntimeCatalog>,
+    npcs: &WorldNpcs,
+    visit: &mut Visit,
+) -> io::Result<Vec<Vec<u8>>> {
+    let mut frames = check_deadline(&catalog, visit)?;
+    let Some((npc, time_limit_s, ends)) = visit
+        .defence
+        .as_ref()
+        .map(|defence| (defence.npc, defence.time_limit_s, defence.ends))
+    else {
+        return Ok(frames);
+    };
+    if npcs.lock().living(visit.world_space(), npc) == Some(false) {
+        if let Some(defence) = visit.defence.as_mut() {
+            defence.ends = Instant::now() + Duration::from_secs(u64::from(time_limit_s.max(1)));
+        }
+        frames.extend(system_chat(
+            "The defended NPC fell; the defence starts again.",
+        )?);
+        return Ok(frames);
+    }
+    if Instant::now() >= ends {
+        visit.defence = None;
+        frames.extend(
+            super::credit_objectives(db, catalog, visit, |_, task| task.defend_credits()).await?,
+        );
+    }
+    Ok(frames)
+}
+
+fn sync_escort(
     catalog: &RuntimeCatalog,
     visit: &mut Visit,
     rows: &[SavedQuest],
@@ -59,7 +148,7 @@ pub fn sync(
                 task,
                 npc,
                 previous,
-                deadline: deadline(time_limit_s),
+                deadline: limit_end(time_limit_s),
                 time_limit_s,
             });
             Ok(frames)
@@ -87,7 +176,7 @@ pub fn check_deadline(catalog: &RuntimeCatalog, visit: &mut Visit) -> io::Result
     };
     let mut frames = visit.set_companion(Some(actor))?;
     if let Some(escort) = visit.escort.as_mut() {
-        escort.deadline = deadline(time_limit_s);
+        escort.deadline = limit_end(time_limit_s);
     }
     frames.extend(system_chat("The escort took too long and starts again.")?);
     Ok(frames)
@@ -102,7 +191,7 @@ pub fn escorted_nearby(visit: &Visit) -> Option<QuestNpc> {
     (actor.TemplateId == escort.npc.template_id && distance <= ESCORT_RANGE).then_some(escort.npc)
 }
 
-fn deadline(time_limit_s: u32) -> Option<Instant> {
+fn limit_end(time_limit_s: u32) -> Option<Instant> {
     (time_limit_s > 0).then(|| Instant::now() + Duration::from_secs(u64::from(time_limit_s)))
 }
 

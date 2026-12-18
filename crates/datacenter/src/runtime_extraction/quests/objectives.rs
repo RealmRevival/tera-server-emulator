@@ -120,6 +120,18 @@ pub(super) fn task_objectives(
                 _ => Vec::new(),
             },
         ),
+        // GF keeps only the NPC and the time limit; the attacking monsters are stripped.
+        "수호Task" => (
+            Kind::Defend,
+            body.npc("대상NPC지정")?
+                .into_iter()
+                .map(|npc| Objective {
+                    targets: vec![npc],
+                    required_count: 1,
+                    ..Objective::default()
+                })
+                .collect(),
+        ),
         "사냥전달Task" => (Kind::HuntDeliver, hunt_delivery(body)?),
         "사냥수집Task" => match hunt_collect(body)? {
             objectives if objectives.is_empty() => (Kind::Unsupported, objectives),

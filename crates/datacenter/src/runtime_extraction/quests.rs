@@ -587,7 +587,7 @@ impl<'a> Reader<'a> {
                 .map(|(area, _)| area),
             _ => None,
         };
-        let time_limit_s = if name == "호위Task" {
+        let time_limit_s = if matches!(name.as_str(), "호위Task" | "수호Task") {
             escort_time_limit(&body.text("제한시간")?)
         } else {
             0

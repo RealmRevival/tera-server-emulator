@@ -256,3 +256,34 @@ async fn an_escort_follows_the_player_and_ends_in_its_goal_territory() {
     drop(client);
     server.await.unwrap();
 }
+
+#[tokio::test]
+async fn a_defence_completes_when_its_time_runs_out() {
+    let temp = tempfile::tempdir().unwrap();
+    let db = empty_inventory_fixture(&temp.path().join("test.db"));
+    db.lock()
+        .accept_quest(
+            1,
+            tera_database::QuestStart {
+                id: 7002,
+                step: 1,
+                target_count: 1,
+            },
+        )
+        .unwrap();
+    std::fs::write(
+        temp.path().join("quests.json"),
+        r#"[{"QuestId":7002,"IsMission":true,"AutoComplete":true,
+        "Tasks":[{"Id":1,"Kind":24,"TimeLimitS":1,
+            "Objectives":[{"Targets":[{"HuntingZoneId":5,"TemplateId":901}],"RequiredCount":1}]}]}]"#,
+    )
+    .unwrap();
+    let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
+    let (address, server) = host_test_world(db.clone(), catalog, None, 1).await;
+    let mut client = TestClient::connect(address, "first", 1).await;
+    let started = std::time::Instant::now();
+    assert_eq!(client.receive_next::<S_DELETE_QUEST>().await.Id, 7002);
+    assert!(started.elapsed() >= std::time::Duration::from_millis(500));
+    drop(client);
+    server.await.unwrap();
+}

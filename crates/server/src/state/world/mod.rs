@@ -94,6 +94,8 @@ pub struct Visit {
     pub companion_tick: Option<tokio::time::Instant>,
     /// The escort task the player is running (`호위Task`).
     pub escort: Option<crate::quests::escort::Escort>,
+    /// The defence task the player is running (`수호Task`).
+    pub defence: Option<crate::quests::escort::Defence>,
     /// GM protection against incoming damage, kept across zone changes.
     damage_guard: crate::online::DamageGuard,
     /// Achievement events waiting for the session to count them after the current request.
@@ -220,6 +222,7 @@ impl Visit {
                 abnormality_ticks: HashMap::new(),
                 companion_tick: None,
                 escort: None,
+                defence: None,
                 damage_guard: Default::default(),
                 achievement_events: Vec::new(),
                 party_size: 0,
