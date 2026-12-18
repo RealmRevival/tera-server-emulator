@@ -176,8 +176,14 @@ pub struct PlayerSkill {
     pub is_connect: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub is_held: bool,
+    /// Authored `Cancel@rearCancelStartTime`: from this point another skill may interrupt the
+    /// cast.
     #[serde(default, skip_serializing_if = "zero_u32")]
     pub rear_cancel_ms: u32,
+    /// Authored `Cancel@moveCancelStartTime`: from this point moving may cancel the cast. `None`
+    /// (negative or missing) means movement never cancels it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub move_cancel_ms: Option<u32>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub connections: Vec<SkillConnection>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

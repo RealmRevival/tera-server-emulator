@@ -213,7 +213,10 @@ struct ActiveSkill {
     started_at: tokio::time::Instant,
     next_stage_at: tokio::time::Instant,
     stage_durations_ms: Vec<i32>,
-    invincible_ms: i32,
+    /// From here another skill may interrupt the cast (`Cancel@rearCancelStartTime`).
+    cancel_at: tokio::time::Instant,
+    /// From here moving may cancel the cast (`Cancel@moveCancelStartTime`); `None` never.
+    move_cancel_at: Option<tokio::time::Instant>,
     speed: f32,
     moving: bool,
     moves_caster: bool,

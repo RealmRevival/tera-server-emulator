@@ -52,6 +52,34 @@ pub(super) fn prepare_cast(
     let evasive = skill_info.as_ref().is_some_and(|skill| {
         skill.is_non_damaging && (skill.stamina_cost.is_some() || skill.moves_caster)
     });
+    // A new cast interrupts the playing skill only from its `rearCancelStartTime`. Before that
+    // only its chains, evasive moves and a lock-on skill firing at its targets may cut in;
+    // cancelling unconditionally let queued presses cut Blade Draw and other skills short.
+    let now = tokio::time::Instant::now();
+    let locked = visit.combat.active_skill.as_ref().is_some_and(|active| {
+        !active.pressed
+            && now < active.cancel_at
+            && !(!cast.targets.is_empty()
+                && skill_template(active.skill_id) == requested_template_skill)
+    });
+    if locked
+        && !evasive
+        && !chains_from_previous(
+            catalog,
+            visit,
+            requested_template_skill,
+            player_skill_id,
+            consumed_abnormality,
+        )
+    {
+        *frames = vec![
+            S_CANNOT_START_SKILL {
+                SkillId: requested_skill_id,
+            }
+            .encode()?,
+        ];
+        return Ok(None);
+    }
     // The requested skill keeps its own cooldown when it was redirected.
     let cooldown_info = catalog
         .combat

@@ -28,6 +28,29 @@ impl NpcRegistry {
         source: &AggroSource<'_>,
         damage: i64,
     ) -> Option<DamageResult> {
+        self.apply_attack(space, npc_id, source, Some(damage))
+    }
+
+    /// Applies a targeting without attack power (Battle Cry, Infuriate): only the skill's own
+    /// aggro, taunt and anger, with no damage and no minimum hit. `None` when the skill has no
+    /// aggro effect, so the targeting leaves the NPC alone.
+    pub fn apply_attack_threat(
+        &mut self,
+        space: WorldSpace,
+        npc_id: u64,
+        source: &AggroSource<'_>,
+    ) -> Option<DamageResult> {
+        source.effect?;
+        self.apply_attack(space, npc_id, source, None)
+    }
+
+    fn apply_attack(
+        &mut self,
+        space: WorldSpace,
+        npc_id: u64,
+        source: &AggroSource<'_>,
+        damage: Option<i64>,
+    ) -> Option<DamageResult> {
         let attacker_char_id = source.char_id;
         let npc = self.npcs.get_mut(&npc_id)?;
         if npc.space != space || !npc.alive || !npc.can_be_attacked() {
@@ -41,11 +64,14 @@ impl NpcRegistry {
             .as_deref()
             .is_some_and(|catalog| npc.immune(now, catalog));
         // Damage-taken abnormalities (vulnerability debuffs, `0` for invulnerability).
-        let damage = match self.catalog.as_deref() {
+        let damage = damage.map(|damage| match self.catalog.as_deref() {
             Some(catalog) => crate::stats::taken(&npc.stat_sheet(now, catalog), damage.max(1)),
             None => damage.max(1),
+        });
+        let applied_damage = match damage {
+            Some(damage) if !immune => damage.min(npc.hp),
+            _ => 0,
         };
-        let applied_damage = if immune { 0 } else { damage.min(npc.hp) };
         npc.last_player_attacker = Some(attacker_char_id);
         npc.hp -= applied_damage;
         let killed = npc.hp == 0;
@@ -60,9 +86,13 @@ impl NpcRegistry {
             // Like the historical periodic-damage path, the hit adds its damage both as aggro
             // and as anger.
             let flat = source.effect.map_or(0.0, |effect| effect.aggro);
-            npc.add_attack_aggro(source, applied_damage.max(1) as f64 + flat, now);
-            npc.add_anger(applied_damage, now);
-            npc.combat_ai.record_damaged(now, applied_damage);
+            if damage.is_some() {
+                npc.add_attack_aggro(source, applied_damage.max(1) as f64 + flat, now);
+                npc.add_anger(applied_damage, now);
+                npc.combat_ai.record_damaged(now, applied_damage);
+            } else if flat > 0.0 {
+                npc.add_attack_aggro(source, flat, now);
+            }
             if let Some(effect) = source.effect {
                 npc.apply_skill_aggro(attacker_char_id, effect, now);
             }

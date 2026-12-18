@@ -12,7 +12,6 @@ struct CastImpact {
 }
 
 struct StagePlan {
-    invincible_ms: i32,
     stage_durations: Vec<i32>,
     stage_anim_seqs: Vec<Vec<tera_datacenter::SkillAnimSeq>>,
     moves_caster: bool,
@@ -134,11 +133,10 @@ fn build_stage_plan(visit: &Visit, cast: Cast<'_>, aim: Aim) -> StagePlan {
         }
         _ => {}
     }
-    let invincible_ms = skill_info.map_or(0, |s| scale_ms(s.invincible_ms.max(0), speed));
     let stage_durations = skill_info
         .filter(|s| !s.stage_durations_ms.is_empty())
         .map_or_else(
-            || vec![invincible_ms.max(700)],
+            || vec![700],
             |s| {
                 s.stage_durations_ms
                     .iter()
@@ -177,7 +175,6 @@ fn build_stage_plan(visit: &Visit, cast: Cast<'_>, aim: Aim) -> StagePlan {
         dest
     };
     StagePlan {
-        invincible_ms,
         stage_durations,
         stage_anim_seqs,
         moves_caster,
@@ -565,7 +562,6 @@ pub(in crate::game::combat) async fn play_skill(
             .map_or(&[], |skill| skill.categories.as_slice()),
     );
     let StagePlan {
-        invincible_ms,
         stage_durations,
         stage_anim_seqs,
         moves_caster,
@@ -609,7 +605,7 @@ pub(in crate::game::combat) async fn play_skill(
                 scale_ms(ms as i32, speed).clamp(500, 30_000) as u64
             })
     } else {
-        stage_delay_ms(&stage_durations, 0, invincible_ms)
+        stage_delay_ms(&stage_durations, 0)
     };
     let stage = S_ACTION_STAGE {
         AnimSeq: to_wire_anim_seq(&stage_anim_seqs, 0),
@@ -661,13 +657,18 @@ pub(in crate::game::combat) async fn play_skill(
         .iter()
         .map(|&duration| duration.max(0) as u64)
         .sum();
-    visit.combat.last_cast = skill_info.as_ref().map(|skill| LastCast {
+    let cancel_point = |ms: u32| {
+        now_stage + Duration::from_millis(scale_ms(ms.saturating_sub(30) as i32, speed) as u64)
+    };
+    let cancel_at = cancel_point(skill_info.as_ref().map_or(0, |skill| skill.rear_cancel_ms));
+    let move_cancel_at = skill_info
+        .as_ref()
+        .map_or(Some(0), |skill| skill.move_cancel_ms)
+        .map(cancel_point);
+    visit.combat.last_cast = skill_info.as_ref().map(|_| LastCast {
         button_id,
         skill_id: player_skill_id,
-        ready_at: now_stage
-            + Duration::from_millis(
-                scale_ms(skill.rear_cancel_ms.saturating_sub(30) as i32, speed) as u64,
-            ),
+        ready_at: cancel_at,
         // Category connections need the previous skill to still be playing: once its action
         // ends, the button starts the chain from its first hit again.
         expires_at: now_stage + Duration::from_millis(action_length),
@@ -681,7 +682,8 @@ pub(in crate::game::combat) async fn play_skill(
         started_at: now_stage,
         next_stage_at: now_stage + Duration::from_millis(first_delay),
         stage_durations_ms: stage_durations,
-        invincible_ms,
+        cancel_at,
+        move_cancel_at,
         speed,
         moving: cast.moving,
         moves_caster,
@@ -884,7 +886,8 @@ pub fn play_item_skill(visit: &mut Visit, raw_skill_id: u32) -> io::Result<Vec<V
         started_at: now,
         next_stage_at: now + Duration::from_millis(1_000),
         stage_durations_ms: vec![1_000],
-        invincible_ms: 0,
+        cancel_at: now,
+        move_cancel_at: Some(now),
         speed: 1.0,
         moving: false,
         moves_caster: false,

@@ -31,13 +31,38 @@ pub(in crate::game::combat) fn connected_cast(
     visit: &Visit,
     requested: u32,
 ) -> Option<(u32, u32, Option<u32>)> {
-    let template = visit.template_id();
     let now = tokio::time::Instant::now();
     let previous = visit
         .combat
         .last_cast
         .as_ref()
         .filter(|cast| cast.expires_at > now);
+    connected_cast_after(catalog, visit, requested, previous)
+}
+
+/// Whether `skill_id`, resolved from the `requested` button, continues the playing skill: a
+/// category or `connectNextSkill` chain that would not resolve without it, or a chain marker
+/// abnormality.
+pub(super) fn chains_from_previous(
+    catalog: &RuntimeCatalog,
+    visit: &Visit,
+    requested: u32,
+    skill_id: u32,
+    consumed_abnormality: Option<u32>,
+) -> bool {
+    consumed_abnormality.is_some()
+        || connected_cast_after(catalog, visit, requested, None).map(|(id, ..)| id)
+            != Some(skill_id)
+}
+
+fn connected_cast_after(
+    catalog: &RuntimeCatalog,
+    visit: &Visit,
+    requested: u32,
+    previous: Option<&LastCast>,
+) -> Option<(u32, u32, Option<u32>)> {
+    let template = visit.template_id();
+    let now = tokio::time::Instant::now();
     let previous_skill =
         previous.and_then(|cast| catalog.combat.player_skill(template, cast.skill_id));
     let mut button = catalog

@@ -155,8 +155,7 @@ pub async fn tick(
         let next_index = (active.stage as usize) + 1;
         if next_index < active.stage_durations_ms.len() && !active.pressed && !out_of_stamina {
             active.stage = next_index as u32;
-            let delay =
-                stage_delay_ms(&active.stage_durations_ms, next_index, active.invincible_ms);
+            let delay = stage_delay_ms(&active.stage_durations_ms, next_index);
             active.next_stage_at = now + Duration::from_millis(delay);
             let anim_seq = to_wire_anim_seq(&active.stage_anim_seqs, next_index);
             let skill_id = active.skill_id;

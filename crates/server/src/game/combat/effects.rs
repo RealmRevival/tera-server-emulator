@@ -21,15 +21,11 @@ pub(super) fn to_wire_anim_seq(
         .collect()
 }
 
-pub(super) fn stage_delay_ms(
-    stage_durations: &[i32],
-    stage_index: usize,
-    invincible_ms: i32,
-) -> u64 {
+/// Length of one action stage. `MoveInvincible` is a collision window (Leaping Strike and
+/// Rising Fury author 5,000 ms), not part of the action, so it never extends a stage.
+pub(super) fn stage_delay_ms(stage_durations: &[i32], stage_index: usize) -> u64 {
     let raw = stage_durations.get(stage_index).copied().unwrap_or(700);
-    let is_last = stage_index + 1 >= stage_durations.len();
-    let effective = if is_last { raw.max(invincible_ms) } else { raw };
-    effective.clamp(150, 10_000) as u64
+    raw.clamp(150, 10_000) as u64
 }
 
 pub(super) fn encode_action_skill_id(skill_id: u32) -> u64 {

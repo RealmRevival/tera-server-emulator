@@ -188,6 +188,9 @@ pub(in crate::game::combat) fn handle_lockon(
     ])
 }
 
+/// `C_CANCEL_SKILL` reason sent when the player moves during a skill.
+const CANCEL_BY_MOVEMENT: u32 = 2;
+
 pub(in crate::game::combat) fn handle_cancel_skill(
     visit: &mut Visit,
     packet: &[u8],
@@ -200,6 +203,15 @@ pub(in crate::game::combat) fn handle_cancel_skill(
         return Ok(Vec::new());
     };
     if active.skill_id != req.SkillId && active.requested_skill_id != req.SkillId {
+        return Ok(Vec::new());
+    }
+    // Like the historical handler, movement (`Type` 2) cancels a skill only from its authored
+    // `moveCancelStartTime`; skills without one keep playing.
+    if req.Type == CANCEL_BY_MOVEMENT
+        && active
+            .move_cancel_at
+            .is_none_or(|at| tokio::time::Instant::now() < at)
+    {
         return Ok(Vec::new());
     }
     let active = visit.combat.active_skill.take().unwrap();

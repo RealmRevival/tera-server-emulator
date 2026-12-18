@@ -134,6 +134,9 @@ pub(super) fn player(
         is_connect: kind == "connect",
         is_held: matches!(kind, "press" | "pressHit" | "charge" | "movingCharge"),
         rear_cancel_ms: round_ms(cancel.number("rearCancelStartTime") as f32 / rate).max(0) as u32,
+        move_cancel_ms: Some(cancel.integer("moveCancelStartTime", -1))
+            .filter(|&ms| ms >= 0)
+            .map(|ms| round_ms(ms as f32 / rate).max(0) as u32),
         connections: {
             let mut rules = skill_connections(doc, connect, template_id, skill_id)?;
             if kind == "evade"
