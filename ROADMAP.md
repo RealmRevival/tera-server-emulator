@@ -99,7 +99,7 @@ Everything below passes headless or encrypted loopback tests but has not been co
 
 ## Quests and world content
 
-- [ ] Remaining quest task kinds: the other condition variants (battleground win, enchant and gamble attempts), Dark Rift (`검은틈Task`), guardian missions, minigames and fishing. Skill hit, social and escort tasks are supported (escorts follow the player, since GF strips their route); recount the remaining GF task flags after the next catalog rebuild.
+- [ ] Remaining quest task kinds: battleground wins (`전장승리`, 76 GF condition tasks, needs battlegrounds), Dark Rift (`검은틈Task`), guardian missions, minigames and fishing. Skill hit, social and escort tasks are supported (escorts follow the player, since GF strips their route); recount the remaining GF task flags after the next catalog rebuild.
 - [ ] Dispatch every supported quest task by type, keep unknown objectives for investigation, and persist quest transitions with their effects.
 - [ ] Missing quest data, territory-triggered acceptance, timed expiry and reset.
 - [ ] Remaining movement tracker conflicts, missing territories, absolute-height fences and timed objectives.

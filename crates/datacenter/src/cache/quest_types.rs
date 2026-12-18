@@ -345,6 +345,8 @@ pub enum TaskKind {
     /// Escort (`호위Task`): bring the listed NPC, which follows the player, into the goal
     /// territory within the time limit.
     Escort = 22,
+    /// Condition task completed by enchanting equipment (`조건Task` with `강화시도`).
+    ConditionEnchant = 23,
 }
 
 impl Serialize for TaskKind {
@@ -379,6 +381,7 @@ impl TaskKind {
             20 => SkillHit,
             21 => Social,
             22 => Escort,
+            23 => ConditionEnchant,
             _ => Unsupported,
         }
     }

@@ -134,7 +134,16 @@ pub async fn dispatch(
             visit
                 .achievement_events
                 .push(crate::achievements::Event::Enchanted(i64::from(level)));
-            let mut frames = inventory::refresh_after_upgrade(db, catalog, visit, equipped).await?;
+            let mut frames =
+                inventory::refresh_after_upgrade(db.clone(), catalog.clone(), visit, equipped)
+                    .await?;
+            // An enchant counts for `강화시도` condition tasks.
+            frames.extend(
+                crate::quests::credit_objectives(db, catalog, visit, |_, task| {
+                    task.enchant_credits()
+                })
+                .await?,
+            );
             frames.extend(system_chat(&format!(
                 "Enchanted item #{item} to +{level}!"
             ))?);

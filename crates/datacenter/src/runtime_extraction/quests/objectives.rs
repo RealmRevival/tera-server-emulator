@@ -250,6 +250,13 @@ fn condition(body: Node<'_>) -> io::Result<(Kind, Vec<Objective>)> {
                     .collect(),
             )
         }
+        "강화시도" => (
+            Kind::ConditionEnchant,
+            vec![Objective {
+                required_count: condition.number_at("강화횟수")?.max(1),
+                ..Objective::default()
+            }],
+        ),
         _ => (Kind::Unsupported, Vec::new()),
     })
 }

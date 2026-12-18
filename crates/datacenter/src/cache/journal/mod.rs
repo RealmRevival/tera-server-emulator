@@ -480,6 +480,19 @@ impl JournalTask {
     }
 
     /// Objectives a social task (`소셜Task`) completes when the player performs `emote_id`.
+    /// Credits of an enchant attempt for a `강화시도` condition task.
+    pub fn enchant_credits(&self) -> Vec<(i32, i32)> {
+        if self.kind() != TaskKind::ConditionEnchant {
+            return Vec::new();
+        }
+        self.objectives
+            .iter()
+            .enumerate()
+            .filter(|(_, goal)| goal.required_count > 0)
+            .map(|(index, goal)| (index as i32, goal.required_count))
+            .collect()
+    }
+
     pub fn social_credits(&self, emote_id: u32) -> Vec<(i32, i32)> {
         if self.kind() != TaskKind::Social || emote_id == 0 {
             return Vec::new();

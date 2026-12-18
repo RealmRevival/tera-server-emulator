@@ -244,3 +244,14 @@ fn item_and_skill_conditions_require_their_own_trigger() {
     assert!(skill.learned_skill_credits(501).is_empty());
     assert!(skill.condition_item_credits(500).is_empty());
 }
+
+#[test]
+fn enchant_conditions_credit_only_their_task_kind() {
+    let quest = quest(
+        r#"{"QuestId":2,"IsMission":false,"Tasks":[
+            {"Id":1,"Kind":23,"Objectives":[{"RequiredCount":2}]},
+            {"Id":2,"Kind":14,"Objectives":[{"ItemId":5,"RequiredCount":1}]}]}"#,
+    );
+    assert_eq!(quest.task(1).unwrap().enchant_credits(), [(0, 2)]);
+    assert!(quest.task(2).unwrap().enchant_credits().is_empty());
+}
