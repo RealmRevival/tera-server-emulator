@@ -479,3 +479,35 @@ async fn gm_speed_stamina_recovery_and_item_creation_commands() {
     drop(alice);
     server.await.unwrap();
 }
+
+#[tokio::test]
+async fn gm_revival_action_drop_and_passivity_commands() {
+    let temp = tempfile::tempdir().unwrap();
+    let db = test_store(&temp.path().join("test.db"));
+    let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
+    let (address, server) = host_test_world(db, catalog, None, 1).await;
+    let mut alice = TestClient::connect(address, "first", 1).await;
+
+    let (_, message) = run(&mut alice, "/@accept_revival").await;
+    assert!(message.contains("alive"), "{message}");
+    run(&mut alice, "/@killme").await;
+    let (_, message) = run(&mut alice, "/@accept_revival").await;
+    assert!(message.contains("Revived"), "{message}");
+    let (_, message) = run(&mut alice, "/@cancelaction").await;
+    assert!(message.contains("No action"), "{message}");
+
+    let (seen, message) = run(&mut alice, "/@dropitem 6552 3").await;
+    assert!(message.contains("#6552 x3"), "{message}");
+    assert!(seen.contains(&opcode::S_SPAWN_DROPITEM));
+    let (_, message) = run(&mut alice, "/@lootitem 500").await;
+    assert!(message.contains("Looted 1"), "{message}");
+
+    let (_, message) = run(&mut alice, "/@passive_on 100100").await;
+    assert!(message.contains("[100100]"), "{message}");
+    let (_, message) = run(&mut alice, "/@passive_show").await;
+    assert!(message.contains("100100"), "{message}");
+    let (_, message) = run(&mut alice, "/@passive_off").await;
+    assert!(message.contains("[]"), "{message}");
+    drop(alice);
+    server.await.unwrap();
+}

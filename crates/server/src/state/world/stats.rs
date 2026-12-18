@@ -90,6 +90,7 @@ impl Visit {
             .into_iter()
             .filter_map(|id| i32::try_from(id).ok())
             .chain(self.stat_inputs.passives.iter().copied())
+            .chain(self.combat.gm_passivities.iter().copied())
             .filter_map(|id| self.catalog.passive_stat_effect(id))
             .collect();
         sheet.apply_passives(&passives);
@@ -207,6 +208,7 @@ impl Visit {
             .filter_map(|id| i32::try_from(id).ok())
             .chain(self.stat_inputs.passives.iter().copied())
             .chain(crests)
+            .chain(self.combat.gm_passivities.iter().copied())
             .collect()
     }
 

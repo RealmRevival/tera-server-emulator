@@ -34,20 +34,20 @@ Opcode coverage measures Rust source, not gameplay fidelity. Desktop verificatio
 
 | Category | Commands | Missing | Coverage |
 | :--- | ---: | ---: | :--- |
+| Skills & glyphs | 11/14 (78%) | 3 | `███████████████░░░░░` 78% |
 | Abnormalities | 6/8 (75%) | 2 | `███████████████░░░░░` 75% |
 | Party | 5/8 (62%) | 3 | `████████████░░░░░░░░` 62% |
 | Mail | 3/5 (60%) | 2 | `████████████░░░░░░░░` 60% |
 | Movement & teleport | 11/19 (57%) | 8 | `███████████░░░░░░░░░` 57% |
-| Skills & glyphs | 8/14 (57%) | 6 | `███████████░░░░░░░░░` 57% |
-| Character & stats | 26/55 (47%) | 29 | `█████████░░░░░░░░░░░` 47% |
+| Character & stats | 27/55 (49%) | 28 | `█████████░░░░░░░░░░░` 49% |
 | NPCs & spawns | 12/31 (38%) | 19 | `███████░░░░░░░░░░░░░` 38% |
 | Money & economy | 3/9 (33%) | 6 | `██████░░░░░░░░░░░░░░` 33% |
+| Items & inventory | 14/44 (31%) | 30 | `██████░░░░░░░░░░░░░░` 31% |
 | Quests | 8/27 (29%) | 19 | `█████░░░░░░░░░░░░░░░` 29% |
-| Items & inventory | 13/44 (29%) | 31 | `█████░░░░░░░░░░░░░░░` 29% |
 | Achievements, factions & rankings | 6/21 (28%) | 15 | `█████░░░░░░░░░░░░░░░` 28% |
 | Dungeons | 4/18 (22%) | 14 | `████░░░░░░░░░░░░░░░░` 22% |
 | Server & administration | 6/32 (18%) | 26 | `███░░░░░░░░░░░░░░░░░` 18% |
-| Combat | 1/11 (9%) | 10 | `█░░░░░░░░░░░░░░░░░░░` 9% |
+| Combat | 2/11 (18%) | 9 | `███░░░░░░░░░░░░░░░░░` 18% |
 | Battlegrounds & PvP | 0/37 (0%) | 37 | `░░░░░░░░░░░░░░░░░░░░` 0% |
 | Crafting, gathering & fishing | 0/16 (0%) | 16 | `░░░░░░░░░░░░░░░░░░░░` 0% |
 | Diagnostics | 0/7 (0%) | 7 | `░░░░░░░░░░░░░░░░░░░░` 0% |
@@ -57,7 +57,7 @@ Opcode coverage measures Rust source, not gameplay fidelity. Desktop verificatio
 | Progression systems | 0/27 (0%) | 27 | `░░░░░░░░░░░░░░░░░░░░` 0% |
 | Trade & stores | 0/12 (0%) | 12 | `░░░░░░░░░░░░░░░░░░░░` 0% |
 | World | 0/7 (0%) | 7 | `░░░░░░░░░░░░░░░░░░░░` 0% |
-| **Total** | 112/513 (21%) | 401 | `████░░░░░░░░░░░░░░░░` 21% |
+| **Total** | 118/513 (23%) | 395 | `████░░░░░░░░░░░░░░░░` 23% |
 
 ### Gameplay systems
 

@@ -86,6 +86,49 @@ impl NpcRegistry {
         Ok(frames)
     }
 
+    /// Places `amount` of `item` on the ground at `xyz` for `owner` (`dropitem`); returns the
+    /// spawn frame for the space.
+    pub fn gm_drop(
+        &mut self,
+        space: WorldSpace,
+        xyz: [f32; 3],
+        (owner, owner_name): (i32, &str),
+        (item_id, amount): (u32, i32),
+    ) -> io::Result<Vec<u8>> {
+        let now = Instant::now();
+        let drop_id = NEXT_DROP_ID.fetch_add(1, Ordering::Relaxed);
+        self.drops.insert(
+            drop_id,
+            LootDrop {
+                game_id: drop_id,
+                space,
+                item_id,
+                amount,
+                xyz,
+                owners: vec![owner],
+                owner_game_id: game_id(owner),
+                reserved_until: now + Duration::from_secs_f64(constant("loot_ownership_sec")),
+                expires_at: now + Duration::from_secs_f64(constant("loot_despawn_sec")),
+            },
+        );
+        S_SPAWN_DROPITEM {
+            Owners: vec![DropItemOwner {
+                PlayerId: owner as u32,
+            }],
+            OwnerName: owner_name.to_string(),
+            GameId: drop_id,
+            X: xyz[0],
+            Y: xyz[1],
+            Z: xyz[2],
+            Item: item_id,
+            Amount: amount,
+            Expiry: 60_000,
+            Explode: true,
+            ..Default::default()
+        }
+        .encode()
+    }
+
     pub fn claim_drop(
         &mut self,
         space: WorldSpace,

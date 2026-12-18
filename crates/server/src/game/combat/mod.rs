@@ -95,9 +95,16 @@ pub struct CombatState {
     /// GM multipliers (`speed`, `atk_speed`) over the computed run and attack speeds.
     pub gm_run_speed: Option<f32>,
     pub gm_attack_speed: Option<f32>,
+    /// Passivities a GM applied to themselves (`passive_on`); a repeat stacks.
+    pub gm_passivities: Vec<i32>,
 }
 
 impl CombatState {
+    /// The skill of the running action, if any.
+    pub fn active_skill_id(&self) -> Option<u64> {
+        self.active_skill.as_ref().map(|active| active.skill_id)
+    }
+
     /// Forgets every running skill cooldown and returns the client skill IDs to reset.
     pub fn reset_cooldowns(&mut self) -> Vec<u64> {
         self.shared_cooldowns.clear();

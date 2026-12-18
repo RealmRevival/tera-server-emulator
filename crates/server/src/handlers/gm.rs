@@ -937,6 +937,86 @@ async fn run(
                 frames,
             ))
         }
+        "accept_revival" => {
+            if visit.vitals().hp > 0 {
+                return Ok(Outcome::fail("You are alive."));
+            }
+            let frames = crate::combat::dispatch(
+                ctx.db.clone(),
+                ctx.catalog.clone(),
+                ctx.npcs.clone(),
+                visit,
+                tera_protocol::opcode::C_REVIVE_NOW,
+                &C_REVIVE_NOW::default().encode()?,
+            )
+            .await?;
+            Ok(Outcome::done("Revived.", frames))
+        }
+        "cancelaction" => {
+            let Some(skill) = visit.combat.active_skill_id() else {
+                return Ok(Outcome::fail("No action is running."));
+            };
+            let frames = crate::combat::dispatch(
+                ctx.db.clone(),
+                ctx.catalog.clone(),
+                ctx.npcs.clone(),
+                visit,
+                tera_protocol::opcode::C_CANCEL_SKILL,
+                &C_CANCEL_SKILL {
+                    SkillId: skill,
+                    Type: 2,
+                    ..Default::default()
+                }
+                .encode()?,
+            )
+            .await?;
+            Ok(Outcome::done("Action cancelled.", frames))
+        }
+        "dropitem" => {
+            let item = int(args, 0) as u32;
+            let amount = args.int(1).unwrap_or(1).clamp(1, i64::from(i32::MAX)) as i32;
+            let (_, xyz) = visit.location();
+            let name = visit.character().Name.clone();
+            let frame = ctx.npcs.lock().gm_drop(
+                visit.world_space(),
+                [xyz[0] + 30.0, xyz[1], xyz[2]],
+                (owner, &name),
+                (item, amount),
+            )?;
+            visit.broadcast_space_except(&frame);
+            Ok(Outcome::done(
+                format!("Dropped item #{item} x{amount}."),
+                vec![frame],
+            ))
+        }
+        "passive_on" | "passive_off" => {
+            let id = args.int(0).map(|id| id as i32);
+            if name == "passive_on" {
+                let Some(id) = id else {
+                    return Ok(Outcome::fail("Name a passivity."));
+                };
+                visit.combat.gm_passivities.push(id);
+            } else {
+                match id {
+                    Some(id) => visit.combat.gm_passivities.retain(|&known| known != id),
+                    None => visit.combat.gm_passivities.clear(),
+                }
+            }
+            visit.refresh_stat_inputs().await?;
+            let frame = visit.build_stat_update().encode()?;
+            Ok(Outcome::done(
+                format!("GM passivities: {:?}.", visit.combat.gm_passivities),
+                vec![frame],
+            ))
+        }
+        "passive_show" => {
+            let ids = visit.active_passivity_ids();
+            let listed: Vec<String> = ids.iter().take(80).map(i32::to_string).collect();
+            Ok(Outcome::done(
+                format!("{} passivities: {}.", ids.len(), listed.join(", ")),
+                Vec::new(),
+            ))
+        }
         "summonParty" => {
             let asked = crate::teleports::summon_party(visit);
             Ok(if asked == 0 {

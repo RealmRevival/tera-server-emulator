@@ -79,7 +79,7 @@ box_prob	tw	items	in			Print box probabilities.
 clearware	tw	items	in			Delete every item and all money in your bank.
 cube_prob	tw	items	in			Print cube probabilities.
 drop_all_items	tw	items	in			Drop every inventory item.
-dropitem	tw	items	in		<item> [count]	Drop an item on the ground.
+dropitem	tw	items	in	item:int:1:2000000000:6552;count?:int:1:100000:1	<item> [count]	Drop an item on the ground.
 enchantitemsuccess	tw	items	in		-1|0|1	Force enchanting to fail, use its odds, or succeed (server-wide).
 fast_box	tw	items	in		on|off	Open boxes without the extra click.
 fast_cube	tw	items	in			Toggle instant cube results.
@@ -179,8 +179,8 @@ crest_window	tw	skills	in			Open the glyph window.
 forget_skill	tw	skills	in	skill_id:int:1:999999999:10100		Forget a learned skill.
 learn_skill	tw	skills	in	skill_id:int:1:999999999:10100		Learn a skill.
 nocool	tw	skills	in	state?:text:::	[on|off]	Skills and items ignore their cooldowns.
-passive_off	tw	skills	in			Disable a passivity on yourself.
-passive_on	tw	skills	in		<passivity>	Apply a passivity to yourself (repeat to stack).
+passive_off	tw	skills	in	passivity?:int:1:2000000000:100100	[passivity]	Disable a passivity on yourself.
+passive_on	tw	skills	in	passivity:int:1:2000000000:100100	<passivity>	Apply a passivity to yourself (repeat to stack).
 passive_see	tw	skills	in		on|off	Show the passivities applied to you.
 passive_show	tw	skills	in			Print your active passivities.
 show_skill_learn	tw	skills	in			Open the skill learning window.
