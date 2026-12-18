@@ -48,7 +48,7 @@ impl Outcome {
     }
 }
 
-/// Runs one command line (with or without its `!`) against `visit`.
+/// Runs one command line (`/@command` or `@command`, prefix optional) against `visit`.
 pub(crate) async fn execute(
     ctx: &ServerContext,
     visit: &mut Visit,

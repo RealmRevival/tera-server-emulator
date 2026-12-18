@@ -112,6 +112,11 @@ pub struct Visit {
     closed: bool,
 }
 
+/// The creature template of a player: `10000 + (race * 2 + gender + 1) * 100 + class + 1`.
+pub fn player_template_id(race: i32, gender: i32, class: i32) -> u32 {
+    (10_000 + (i64::from(race) * 2 + i64::from(gender) + 1) * 100 + i64::from(class) + 1) as u32
+}
+
 /// What a leaving character saves, taken from the visit so the write can run off the
 /// async workers.
 struct Farewell {
@@ -474,10 +479,7 @@ impl Visit {
 
     pub fn template_id(&self) -> u32 {
         let c = self.character();
-        (10000i64
-            + (i64::from(c.Race) * 2 + i64::from(c.Gender) + 1) * 100
-            + i64::from(c.Class)
-            + 1) as u32
+        player_template_id(c.Race, c.Gender, c.Class)
     }
 
     pub fn load(&self) -> io::Result<Vec<Vec<u8>>> {

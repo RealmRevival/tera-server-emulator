@@ -88,13 +88,13 @@ pub(super) async fn run(
                     };
                     let has_party = !ctx.parties.lock().members(player.id).is_empty();
                     let template =
-                        10_000 + (player.race * 2 + player.gender + 1) * 100 + player.class + 1;
+                        crate::world::player_template_id(player.race, player.gender, player.class);
                     vec![
                         S_ANSWER_INTERACTIVE {
                             Name: player.name.clone(),
                             Type: request.Type,
                             PlayerId: player.id as u32,
-                            TemplateId: template,
+                            TemplateId: template as i32,
                             Level: player.level,
                             HasParty: has_party,
                             HasGuild: false,

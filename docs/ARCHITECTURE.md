@@ -137,7 +137,7 @@ The export also includes villager dialogue keys and service classifications, ach
 
 ### Catalog validation
 
-`validate --catalog` checks the catalog and extraction format versions, requires all 28 data files, and checks their counts, selected record keys and relationships. The server requires catalog format 38. It retains branch choices and validates reachable endings on load and after world stage updates. Manifests include sizes and SHA-256 digests for every data file and a SHA-256 digest for the unpacked source image.
+`validate --catalog` checks the catalog and extraction format versions, requires all 28 data files, and checks their counts, selected record keys and relationships. The server requires catalog format 46. It retains branch choices and validates reachable endings on load and after world stage updates. Manifests include sizes and SHA-256 digests for every data file and a SHA-256 digest for the unpacked source image.
 
 `audit --input --catalog` additionally checks the full extraction against the manifest and reports unresolved references by source table, record and field. The checked relationships cover NPC placements, quest prerequisites and objectives, work-object destinations, skill redirects and grants, item references, villager records, achievements, recipes and crest passivities. Unresolved references remain visible for investigation, including references to targets outside the current projection. File corruption, missing files, incompatible formats and structural inconsistencies fail validation. Audits write JSON to standard output or to a new file selected by `--output`.
 
@@ -171,7 +171,7 @@ Set `TERA_TRACE_WORK_TRAVEL=1` before starting the Rust server to emit a `[WorkT
 tera-server-emulator/
 ├── assets/game/              # Curated gameplay tables (TSV) embedded by tera-assets
 ├── assets/protocol/          # GF 115.02 opcode map
-├── crates/                   # assets, codegen, crypto, database, datacenter, launcher, portal, profile, protocol, server
+├── crates/                   # assets, codegen, crypto, database, datacenter, launcher, portal, protocol, server
 ├── schemas/                  # Packet schemas compiled into tera-protocol
 ├── docs/                     # SESSION_HANDOFF, STATUS, PROTOCOL, ARCHITECTURE
 ├── AGENTS.md                 # Agent collaboration, evidence discipline, and semantic commit rules
@@ -295,7 +295,7 @@ The importer atomically replaces the requested JSON file and prints counts and s
 
 After an interaction credits its work objective, Rust selects at most one outcome in the declared order. Any remaining probability produces no effect. NPCs use the catalog template and appear at a sampled offset from the work object in its world instance. Living NPCs already created by the same object placement count toward the requested total. Defeated work NPCs are removed and can appear on a later successful interaction. Placement currently uses the work object's height, pending terrain and collision validation.
 
-An area abnormality applies to living characters within its horizontal radius in the same world instance. Recipients recheck their position before applying it, and topology changes discard queued effects from the previous visit. The current Rust abnormality lifecycle sends begin, refresh and end packets using the catalog duration. Stat modifiers and periodic effects remain separate runtime work.
+An area abnormality applies to living characters within its horizontal radius in the same world instance. Recipients recheck their position before applying it, and topology changes discard queued effects from the previous visit. The Rust abnormality lifecycle sends begin, refresh and end packets using the catalog duration, applies stat modifiers through the stat sheet and runs periodic HP, MP and stamina effects.
 
 In an original normalized catalog, `work_objects.json` can still declare `StartScriptId`, `EndScriptId`, and an explicit `Destination`. Authors can provide the visual actor's position in `spawns.tsv` and its phase independently in `npcs.tsv` or the server configuration.
 
