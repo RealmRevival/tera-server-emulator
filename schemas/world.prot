@@ -144,6 +144,41 @@ packet S_DESPAWN_BUILD_OBJECT {
     uint64 GameId;
 }
 
+packet C_START_CLIMBING {
+}
+
+packet S_START_CLIMBING {
+    int64 GameId;
+    float X;
+    float Y;
+    float Z;
+    int16 Heading;
+    float DestX;
+    float DestY;
+    float DestZ;
+    bool IsClimbing;
+}
+
+packet C_END_CLIMBING {
+    float X;
+    float Y;
+    float Z;
+    int16 Heading;
+}
+
+packet C_BROADCAST_CLIMBING {
+    float X;
+    float Y;
+    float Z;
+}
+
+packet S_BROADCAST_CLIMBING {
+    uint64 GameId;
+    float X;
+    float Y;
+    float Z;
+}
+
 packet C_LIST_CHANNEL {
     int32 Unk = 0;
     int32 Zone;

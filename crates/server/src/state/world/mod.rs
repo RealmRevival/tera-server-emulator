@@ -527,6 +527,72 @@ impl Visit {
                 }
                 Ok(vec![])
             }
+            // Climbing: the client finds the climbable wall; the server confirms the start and
+            // the end and relays the climber's position to the space.
+            opcode::C_START_CLIMBING if self.entered() => {
+                let (_, [x, y, z]) = self.location();
+                let frame = S_START_CLIMBING {
+                    GameId: self.game_id() as i64,
+                    X: x,
+                    Y: y,
+                    Z: z,
+                    Heading: self.heading(),
+                    DestX: x,
+                    DestY: y,
+                    DestZ: z,
+                    IsClimbing: true,
+                }
+                .encode()?;
+                self.broadcast_space_except(&frame);
+                Ok(vec![frame])
+            }
+            opcode::C_BROADCAST_CLIMBING if self.entered() => {
+                let request = C_BROADCAST_CLIMBING::decode(packet)?;
+                let xyz = [request.X, request.Y, request.Z];
+                if xyz
+                    .iter()
+                    .any(|value| !value.is_finite() || value.abs() > 1_000_000.0)
+                {
+                    return Ok(Vec::new());
+                }
+                let heading = self.heading();
+                self.set_action_position(xyz, heading);
+                self.broadcast_space_except(
+                    &S_BROADCAST_CLIMBING {
+                        GameId: self.game_id(),
+                        X: request.X,
+                        Y: request.Y,
+                        Z: request.Z,
+                    }
+                    .encode()?,
+                );
+                Ok(Vec::new())
+            }
+            opcode::C_END_CLIMBING if self.entered() => {
+                let request = C_END_CLIMBING::decode(packet)?;
+                let xyz = [request.X, request.Y, request.Z];
+                if xyz
+                    .iter()
+                    .any(|value| !value.is_finite() || value.abs() > 1_000_000.0)
+                {
+                    return Ok(Vec::new());
+                }
+                self.set_action_position(xyz, request.Heading);
+                let frame = S_START_CLIMBING {
+                    GameId: self.game_id() as i64,
+                    X: request.X,
+                    Y: request.Y,
+                    Z: request.Z,
+                    Heading: request.Heading,
+                    DestX: request.X,
+                    DestY: request.Y,
+                    DestZ: request.Z,
+                    IsClimbing: false,
+                }
+                .encode()?;
+                self.broadcast_space_except(&frame);
+                Ok(vec![frame])
+            }
             opcode::C_PLAYER_FLYING_LOCATION if self.entered() => {
                 let request = C_PLAYER_FLYING_LOCATION::decode(packet)?;
                 let xyz = [request.X, request.Y, request.Z];

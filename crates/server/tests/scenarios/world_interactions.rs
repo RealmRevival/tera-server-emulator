@@ -459,3 +459,38 @@ async fn placed_signs_show_to_the_space_and_only_their_owner_removes_them() {
     drop(boris);
     server.await.unwrap();
 }
+
+#[tokio::test]
+async fn climbing_starts_relays_positions_and_ends_for_the_space() {
+    let (address, server) = start_test_world(None).await;
+    let mut alice = TestClient::connect(address, "first", 1).await;
+    let mut boris = TestClient::connect(address, "second", 2).await;
+    alice.send(C_START_CLIMBING {}).await;
+    assert!(alice.receive_next::<S_START_CLIMBING>().await.IsClimbing);
+    assert!(boris.receive_next::<S_START_CLIMBING>().await.IsClimbing);
+    alice
+        .send(C_BROADCAST_CLIMBING {
+            X: 16260.0,
+            Y: 1253.0,
+            Z: -4300.0,
+        })
+        .await;
+    assert_eq!(
+        boris.receive_next::<S_BROADCAST_CLIMBING>().await.Z,
+        -4300.0
+    );
+    alice
+        .send(C_END_CLIMBING {
+            X: 16260.0,
+            Y: 1260.0,
+            Z: -4250.0,
+            Heading: 0,
+        })
+        .await;
+    let ended = boris.receive_next::<S_START_CLIMBING>().await;
+    assert!(!ended.IsClimbing);
+    assert_eq!(ended.Z, -4250.0);
+    drop(alice);
+    drop(boris);
+    server.await.unwrap();
+}
