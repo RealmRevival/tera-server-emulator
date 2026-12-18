@@ -43,8 +43,7 @@ $header = @(
     "1. Download ``$setup`` (per-user installer, no administrator rights) or extract ``$portable``.",
     '2. Start **TERA Emulator**, click the client badge and select `Client\Binaries\TERA.exe` (Gameforge EU `115.02` x64, SHA-256 `9fe1a5d6e53a89cca11cb9ea8eb2378e89984edd202cd4ea7e5be0fa71534b95`).',
     '3. Start the local server. The first start builds the game data from your client''s DataCenter (about 20 seconds).',
-    '4. Press **PLAY TERA**.',
-    '',
+    "4. Press **PLAY TERA**.`n",
     "**Upgrading** Back up ``data/`` before updating. The launcher rebuilds the default catalog automatically. If you use a custom catalog, rebuild it with the bundled ``tera-datacenter`` for format $format."
 )
 
