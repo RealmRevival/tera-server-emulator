@@ -74,7 +74,8 @@ Everything below passes headless or encrypted loopback tests but has not been co
 - [ ] Loot drops, pickup rights, the changed-slot highlight and the equip sound (issue #11).
 - [ ] Dialog rendering, overhead markers, inventory capacity, calendar, achievements and the offline shop entry point. See [First Login and Client Panels](docs/CLIENT_UI.md).
 - [ ] Reward-choice UI, XP thresholds, per-template loot rules and party credit.
-- [ ] The merchant basket, companion manager, crafting, equipment upgrades, vault and broker panels.
+- [x] Aldrey basket, sale cancellation and mixed purchase/sale settlement on GF 115.02.
+- [ ] Multi-slot merchant sales, companion manager, crafting, equipment upgrades, vault and broker panels.
 - [ ] Bank gold, deposit, withdraw and money transfer with the corrected `S_VIEW_WARE_EX` layout; if requests still do not arrive, check the 8-byte prefix on `C_PUT_WARE_ITEM`, `C_GET_WARE_ITEM` and `C_VIEW_WARE`.
 - [ ] Warehouse sort order and paging.
 - [ ] The party board (LFG): posting with `/lfg`, search, paging (the page request is read as zero-based), the party window and applications.

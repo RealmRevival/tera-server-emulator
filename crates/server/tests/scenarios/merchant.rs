@@ -58,10 +58,12 @@ async fn storefront_checks_range_and_settles_mixed_baskets_atomically() {
     let sale = C_STORE_SELL_ADD_BASKET {
         GameId: game_id,
         ContractId: contract.Id,
-        ItemId: 299011,
-        Amount: 2,
-        Pocket: 0,
-        Slot: 0,
+        Items: vec![StoreSaleRequest {
+            ItemId: 299011,
+            Amount: 2,
+            Pocket: 0,
+            Slot: 0,
+        }],
     };
     let commit = C_STORE_COMMIT {
         GameId: game_id,
@@ -74,7 +76,40 @@ async fn storefront_checks_range_and_settles_mixed_baskets_atomically() {
         })
         .await;
     ping(&mut alice).await;
+    let mut batch = sale.clone();
+    batch.Items.push(sale.Items[0].clone());
+    alice.send(batch.clone()).await;
+    ping(&mut alice).await;
+    batch.Items[1].Amount = 1;
+    alice.send(batch).await;
+    let quote = alice.receive::<S_STORE_BASKET>().await;
+    assert_eq!(
+        (quote.Profit, quote.SellItems.len(), quote.SellItems[0].DbId),
+        (120, 2, 100)
+    );
+    alice
+        .send(C_STORE_SELL_DEL_BASKET {
+            GameId: game_id,
+            ContractId: contract.Id,
+            ItemId: 299011,
+            Amount: 3,
+            Pocket: 0,
+            Slot: 0,
+        })
+        .await;
+    assert!(alice.receive::<S_STORE_BASKET>().await.SellItems.is_empty());
     alice.send(sale.clone()).await;
+    assert_eq!(alice.receive::<S_STORE_BASKET>().await.Profit, 80);
+    alice
+        .send(C_STORE_SELL_DEL_BASKET {
+            GameId: game_id,
+            ContractId: contract.Id,
+            ItemId: 299011,
+            Amount: 2,
+            Pocket: 0,
+            Slot: 6,
+        })
+        .await;
     assert_eq!(alice.receive::<S_STORE_BASKET>().await.Profit, 80);
     alice.send(buy.clone()).await;
     let basket = alice.receive::<S_STORE_BASKET>().await;
@@ -124,12 +159,26 @@ async fn storefront_checks_range_and_settles_mixed_baskets_atomically() {
             ContractId: contract.Id,
             ItemId: 299011,
             Amount: 2,
-            DbId: 100,
+            Pocket: 0,
+            Slot: 0,
         })
         .await;
     let basket = alice.receive::<S_STORE_BASKET>().await;
     assert!(basket.SellItems.is_empty() && basket.Profit == 0);
-    alice.send(sale.clone()).await;
+    let mut full = sale.clone();
+    full.Items[0].Amount = 3;
+    alice.send(full).await;
+    assert_eq!(alice.receive::<S_STORE_BASKET>().await.Profit, 120);
+    alice
+        .send(C_STORE_SELL_DEL_BASKET {
+            GameId: game_id,
+            ContractId: contract.Id,
+            ItemId: 299011,
+            Amount: 1,
+            Pocket: 0,
+            Slot: 0,
+        })
+        .await;
     assert_eq!(alice.receive::<S_STORE_BASKET>().await.Profit, 80);
 
     alice.send(commit.clone()).await;
@@ -150,9 +199,9 @@ async fn storefront_checks_range_and_settles_mixed_baskets_atomically() {
     alice.send(commit.clone()).await;
     assert_eq!(alice.receive::<S_STORE_BASKET>().await, empty);
 
-    alice
-        .send(C_STORE_SELL_ADD_BASKET { Amount: 1, ..sale })
-        .await;
+    let mut single = sale;
+    single.Items[0].Amount = 1;
+    alice.send(single).await;
     alice.expect(opcode::S_STORE_BASKET).await;
     alice.send(buy.clone()).await;
     alice.expect(opcode::S_STORE_BASKET).await;
@@ -231,4 +280,27 @@ async fn ping(client: &mut TestClient) {
         .write(frame(opcode::C_REQUEST_GAMESTAT_PING, &[]).unwrap())
         .await;
     client.expect(opcode::S_RESPONSE_GAMESTAT_PONG).await;
+}
+
+#[test]
+fn sale_request_uses_a_linked_selection_after_the_client_prefix() {
+    // Synthetic GF 115.02 request with a single selection at packet byte 28.
+    let mut packet = vec![48, 0];
+    packet.extend(opcode::C_STORE_SELL_ADD_BASKET.to_le_bytes());
+    packet.extend([0; 8]);
+    packet.extend([1, 0, 28, 0]);
+    packet.extend(7_u64.to_le_bytes());
+    packet.extend(11_i32.to_le_bytes());
+    packet.extend([28, 0, 0, 0]);
+    for value in [6551_u32, 3, 0, 6] {
+        packet.extend(value.to_le_bytes());
+    }
+    let request = C_STORE_SELL_ADD_BASKET::decode(&packet).unwrap();
+    assert_eq!((request.GameId, request.ContractId), (7, 11));
+    assert_eq!(request.Items.len(), 1);
+    let row = &request.Items[0];
+    assert_eq!(
+        (row.ItemId, row.Amount, row.Pocket, row.Slot),
+        (6551, 3, 0, 6)
+    );
 }

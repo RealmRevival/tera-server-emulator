@@ -1,5 +1,7 @@
 # Research & Implementation Status
 
+Aldrey (GF 115.02 desktop, 2026-12-18). An empty basket showed zero. Two Featherlight Potions quoted 10 silver on Sell. Removing the stack restored the original preview without changing inventory or money. Re-adding both and buying one Minor Replenishment Potable at 50 silver showed a net debit of 40 silver. SQLite confirmed 86,102 to 82,102 copper and one replacement item in the freed slot.
+
 Pinned emu-reporting for playtest pagination and datasheet coverage. Summary output matched all existing register pages on isolated copies. Game data and labels remain local.
 
 RealmRevival now hosts the project and shared libraries. Keep the old GitHub namespace unused so installed launchers can follow redirects.
