@@ -250,6 +250,77 @@ async fn run(
                 frames,
             ))
         }
+        "item_list" | "showinven" => {
+            let target = match Some(args.text(0)).filter(|name| !name.is_empty()) {
+                Some(name) => match crate::online::find_player(&ctx.players, name) {
+                    Some(player) => player.id,
+                    None => return Ok(Outcome::fail(format!("{name} is not online."))),
+                },
+                None => owner,
+            };
+            let items = with_database(ctx.db.clone(), move |db| {
+                db.items(target, tera_database::Container::Inventory)
+                    .map_err(io::Error::other)
+            })
+            .await?;
+            let listed: Vec<String> = items
+                .iter()
+                .take(40)
+                .map(|item| format!("{}:#{}x{}", item.position.slot, item.template, item.amount))
+                .collect();
+            Ok(Outcome::done(
+                if listed.is_empty() {
+                    "The inventory is empty.".to_owned()
+                } else {
+                    format!("{} stack(s): {}", items.len(), listed.join(", "))
+                },
+                Vec::new(),
+            ))
+        }
+        "item_del" => {
+            let item = int(args, 0) as u32;
+            let mut left = args.int(1).unwrap_or(1).max(1) as u32;
+            let removed = with_database(ctx.db.clone(), move |db| {
+                let stacks = db
+                    .items(owner, tera_database::Container::Inventory)
+                    .map_err(io::Error::other)?;
+                let mut removed = 0;
+                for stack in stacks.iter().filter(|stack| stack.template == item) {
+                    if left == 0 {
+                        break;
+                    }
+                    let take = left.min(stack.amount);
+                    if db
+                        .remove_inventory_amount(owner, stack.position.slot, take)
+                        .map_err(io::Error::other)?
+                    {
+                        removed += take;
+                        left -= take;
+                    }
+                }
+                Ok::<_, io::Error>(removed)
+            })
+            .await?;
+            if removed == 0 {
+                return Ok(Outcome::fail(format!("No item #{item} in the inventory.")));
+            }
+            let frames = inventory::initial(ctx.db.clone(), ctx.catalog.clone(), visit).await?;
+            Ok(Outcome::done(
+                format!("Deleted item #{item} x{removed}."),
+                frames,
+            ))
+        }
+        "increaseinvensize" => {
+            let unlocked = with_database(ctx.db.clone(), move |db| {
+                db.unlock_pocket(owner, 0).map_err(io::Error::other)
+            })
+            .await?;
+            if !unlocked {
+                return Ok(Outcome::fail("The inventory is already expanded."));
+            }
+            let frames = inventory::initial(ctx.db.clone(), ctx.catalog.clone(), visit).await?;
+            Ok(Outcome::done("Inventory expanded.", frames))
+        }
         "makemoney" | "gold" | "setmoney" | "set_money" => {
             let amount = int(args, 0);
             let current = progression(ctx, owner).await?;

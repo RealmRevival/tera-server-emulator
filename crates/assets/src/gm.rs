@@ -74,6 +74,10 @@ pub const IMPLEMENTED: &[&str] = &[
     "clearallabnormality",
     "clearbuff",
     "abnormality_show",
+    "item_list",
+    "showinven",
+    "item_del",
+    "increaseinvensize",
     // NPCs
     "spawnnpc",
     "kill",

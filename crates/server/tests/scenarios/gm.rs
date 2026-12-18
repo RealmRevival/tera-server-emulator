@@ -352,3 +352,29 @@ async fn gm_npc_commands_spawn_enrage_kill_and_remove_npcs() {
     drop(alice);
     server.await.unwrap();
 }
+
+#[tokio::test]
+async fn gm_item_commands_list_delete_and_expand_the_inventory() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("test.db");
+    let db = empty_inventory_fixture(&path);
+    let (address, server) = host_test_world(db, Arc::new(RuntimeCatalog::default()), None, 2).await;
+    let mut alice = TestClient::connect(address, "first", 1).await;
+    let boris = TestClient::connect(address, "second", 2).await;
+    run(&mut alice, "!item_add 6552 5").await;
+    let (_, message) = run(&mut alice, "!item_list").await;
+    assert!(message.contains("#6552x5"), "{message}");
+    let (_, message) = run(&mut alice, "!item_del 6552 3").await;
+    assert!(message.contains("x3"), "{message}");
+    let (_, message) = run(&mut alice, "!item_list").await;
+    assert!(message.contains("#6552x2"), "{message}");
+    let (_, message) = run(&mut alice, "!showinven Boris").await;
+    assert!(message.contains("empty"), "{message}");
+    let (_, message) = run(&mut alice, "!increaseinvensize").await;
+    assert!(message.contains("expanded"), "{message}");
+    let (_, message) = run(&mut alice, "!increaseinvensize").await;
+    assert!(message.contains("already"), "{message}");
+    drop(alice);
+    drop(boris);
+    server.await.unwrap();
+}

@@ -88,7 +88,7 @@ guild_ware_range	tw	items	in			Print a slot range of the guild bank.
 increaseinvensize	tw	items	in		<slots>	Expand the inventory.
 insert_item	tw	items	in	item_id:int:1:999999999:6552;count?:int:1:9999:1		Put an item in your inventory.
 item_add	tw	items	in	item_id:int:1:999999999:6552;count?:int:1:9999:1		Put an item in your inventory.
-item_del	tw	items	in			Delete an inventory item.
+item_del	tw	items	in	item:int:1:2000000000:6552;amount?:int:1:100000:1	<item> [amount]	Delete an inventory item.
 item_list	tw	items	in			Print your inventory.
 item_multidel	tw	items	in			Delete several inventory items.
 itemlevel	tw	items	in			Set your item level.
@@ -112,7 +112,7 @@ set_gamble_property	tw	items	in		probe <attempt> <hit> <success>	Set the Pandora
 set_temper_ratio	tw	items	in			Set item temper ratios.
 show_items	tw	items	in			Print your inventory with database IDs.
 show_temper_window	tw	items	in			Open the item temper window.
-showinven	tw	items	in			Print another character's inventory.
+showinven	tw	items	in	name?:text:::Boris	[character]	Print another character's inventory.
 style_ware_range	tw	items	in			Print a slot range of the style bank.
 temper_item	tw	items	in			Temper (reroll bonuses of) an equipped item.
 unidentifysuccess	tw	items	in			Force the next identification to succeed.
