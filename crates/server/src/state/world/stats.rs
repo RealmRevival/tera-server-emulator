@@ -29,6 +29,7 @@ impl Visit {
     fn category_attack_speed_bonus(&self, categories: &[i32]) -> i16 {
         let now = tokio::time::Instant::now();
         self.abnormalities
+            .active
             .iter()
             .filter(|(_, deadline)| **deadline > now)
             .fold(0_i32, |bonus, (&id, _)| {
@@ -104,6 +105,7 @@ impl Visit {
         let mut sheet = base;
         let resolved: Vec<tera_datacenter::StatEffect> = self
             .abnormalities
+            .active
             .iter()
             .filter(|(_, deadline)| **deadline > now)
             .flat_map(|(&id, _)| self.catalog.abnormality_stat_effects(id))
@@ -152,7 +154,7 @@ impl Visit {
     /// Whether a running abnormality forbids a skill with `categories` (silence, restraint).
     pub(crate) fn skill_blocked(&self, categories: &[i32]) -> bool {
         let now = tokio::time::Instant::now();
-        self.abnormalities.iter().any(|(&id, &deadline)| {
+        self.abnormalities.active.iter().any(|(&id, &deadline)| {
             deadline > now && self.catalog.abnormality_blocks_skill(id, categories)
         })
     }
@@ -161,6 +163,7 @@ impl Visit {
     pub(crate) fn abnormality_cooldown_scale(&self, categories: &[i32]) -> f64 {
         let now = tokio::time::Instant::now();
         self.abnormalities
+            .active
             .iter()
             .filter(|(_, deadline)| **deadline > now)
             .map(|(&id, _)| self.catalog.abnormality_cooldown_scale(id, categories))
@@ -234,6 +237,7 @@ impl Visit {
             base: self.base_stat_sheet(),
             effects: self
                 .abnormalities
+                .active
                 .iter()
                 .flat_map(|(&id, &until)| {
                     self.catalog

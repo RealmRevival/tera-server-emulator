@@ -15,7 +15,7 @@ impl Visit {
             let Some(until) = now.checked_add(Duration::from_millis(duration_ms)) else {
                 return Ok(Vec::new());
             };
-            let (count, expiry) = self.abnormality_stacks.entry(id).or_insert((0, until));
+            let (count, expiry) = self.abnormalities.stacks.entry(id).or_insert((0, until));
             if *expiry <= now {
                 *count = 0;
             }
@@ -43,7 +43,7 @@ impl Visit {
         let Some(deadline) = begin.checked_add(Duration::from_millis(duration_ms)) else {
             return Ok(Vec::new());
         };
-        let refreshed = self.abnormalities.insert(id, deadline).is_some();
+        let refreshed = self.abnormalities.active.insert(id, deadline).is_some();
         self.achievement_events
             .push(crate::achievements::Event::Abnormality(id));
         let shield = self.catalog.abnormality_stats(id).shield;
@@ -100,7 +100,7 @@ impl Visit {
             if tick.interval_ms == 0 {
                 immediate.push(*tick);
             } else {
-                self.abnormality_ticks.insert(
+                self.abnormalities.ticks.insert(
                     (id, index),
                     begin + Duration::from_millis(u64::from(tick.interval_ms)),
                 );
@@ -163,8 +163,8 @@ impl Visit {
         let now = tokio::time::Instant::now();
         let catalog = self.catalog.clone();
         let mut due = Vec::new();
-        let abnormalities = &self.abnormalities;
-        self.abnormality_ticks.retain(|&(id, index), next| {
+        let abnormalities = &self.abnormalities.active;
+        self.abnormalities.ticks.retain(|&(id, index), next| {
             let Some(&until) = abnormalities.get(&id) else {
                 return false;
             };
@@ -184,9 +184,10 @@ impl Visit {
     /// Ends the active abnormalities `which` selects, as if they expired now.
     pub fn end_abnormalities(&mut self, which: impl Fn(u32) -> bool) -> io::Result<Vec<Vec<u8>>> {
         let now = tokio::time::Instant::now();
-        self.abnormality_stacks.retain(|&id, _| !which(id));
+        self.abnormalities.stacks.retain(|&id, _| !which(id));
         let ids: Vec<u32> = self
             .abnormalities
+            .active
             .keys()
             .copied()
             .filter(|&id| which(id))
@@ -200,7 +201,7 @@ impl Visit {
             }
         }
         for &id in &ids {
-            self.abnormalities.insert(id, now);
+            self.abnormalities.active.insert(id, now);
         }
         self.finish_abnormalities(&ids)
     }
@@ -218,6 +219,7 @@ impl Visit {
         let now = tokio::time::Instant::now();
         let mut list: Vec<_> = self
             .abnormalities
+            .active
             .iter()
             .filter(|&(_, &until)| until > now)
             .map(|(&id, &until)| (id, until.duration_since(now).as_millis() as u64))
@@ -239,14 +241,16 @@ impl Visit {
 
     pub fn abnormality_deadline(&self) -> Option<tokio::time::Instant> {
         self.abnormalities
+            .active
             .values()
             .copied()
             .chain(
-                self.abnormality_stacks
+                self.abnormalities
+                    .stacks
                     .values()
                     .map(|&(_, deadline)| deadline),
             )
-            .chain(self.abnormality_ticks.values().copied())
+            .chain(self.abnormalities.ticks.values().copied())
             .min()
     }
 
@@ -255,6 +259,7 @@ impl Visit {
         if target == self.game_id() {
             return self
                 .abnormalities
+                .active
                 .get(&id)
                 .is_some_and(|&until| now < until);
         }
@@ -284,10 +289,12 @@ impl Visit {
     fn finish_abnormalities(&mut self, cancelled: &[u32]) -> io::Result<Vec<Vec<u8>>> {
         let mut frames = self.run_abnormality_ticks()?;
         let now = tokio::time::Instant::now();
-        self.abnormality_stacks
+        self.abnormalities
+            .stacks
             .retain(|_, (_, deadline)| *deadline > now);
         let expired: Vec<u32> = self
             .abnormalities
+            .active
             .iter()
             .filter(|&(_, &until)| until <= now)
             .map(|(&id, _)| id)
@@ -321,8 +328,9 @@ impl Visit {
             .filter_map(|&id| catalog.abnormality_hp_on_end(id))
             .collect();
         for id in expired {
-            self.abnormalities.remove(&id);
-            self.abnormality_ticks
+            self.abnormalities.active.remove(&id);
+            self.abnormalities
+                .ticks
                 .retain(|&(tick_id, _), _| tick_id != id);
             let frame = S_ABNORMALITY_END {
                 Target: self.game_id(),

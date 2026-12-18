@@ -35,7 +35,7 @@ pub async fn dispatch(
                 return Ok(None);
             }
             let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
-            visit.enchant_contract = Some((id, 0));
+            visit.contracts.enchant = Some((id, 0));
             let frame = S_REQUEST_CONTRACT {
                 SenderName: visit.character().Name.clone(),
                 SenderId: visit.game_id(),
@@ -52,10 +52,11 @@ pub async fn dispatch(
                 return Ok(None);
             }
             if visit
-                .enchant_contract
+                .contracts
+                .enchant
                 .is_some_and(|(id, _)| id == request.Id)
             {
-                visit.enchant_contract = None;
+                visit.contracts.enchant = None;
                 return Ok(Some(vec![
                     S_CANCEL_CONTRACT {
                         SenderId: visit.game_id(),
@@ -70,7 +71,7 @@ pub async fn dispatch(
         }
         opcode::C_REGISTER_ENCHANT_ITEM => {
             let request = C_REGISTER_ENCHANT_ITEM::decode(packet)?;
-            if let Some((id, target)) = &mut visit.enchant_contract
+            if let Some((id, target)) = &mut visit.contracts.enchant
                 && *id == request.ContractId
             {
                 *target = request.DbId;
@@ -79,7 +80,7 @@ pub async fn dispatch(
         }
         opcode::C_REQUEST_ENCHANT => {
             let request = C_REQUEST_ENCHANT::decode(packet)?;
-            let Some((id, registered)) = visit.enchant_contract else {
+            let Some((id, registered)) = visit.contracts.enchant else {
                 return Ok(Some(Vec::new()));
             };
             if request.ContractId != id

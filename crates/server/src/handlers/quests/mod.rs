@@ -55,7 +55,7 @@ impl JournalCache {
 /// The character's quest journal, from the visit's copy when no journal row changed since it
 /// was read, otherwise from the store.
 pub async fn cached_journal(db: Database, visit: &Visit) -> io::Result<Arc<Vec<SavedQuest>>> {
-    let cache = &visit.journal;
+    let cache = &visit.quest.journal;
     // The version is taken before reading, so a write during the read only costs a re-read.
     let version = cache.current();
     if let Some(rows) = cache.get(version) {

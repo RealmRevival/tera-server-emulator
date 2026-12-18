@@ -66,7 +66,7 @@ pub async fn dispatch(
         opcode::C_MERGE_ITEM => open_merge_contract(db, catalog, visit, packet).await,
         opcode::C_MERGE_ITEM_EXECUTE => {
             let id = C_MERGE_ITEM_EXECUTE::decode(packet)?.ContractId;
-            if let Some(recipe) = visit.pending_recipe.as_mut()
+            if let Some(recipe) = visit.contracts.pending_recipe.as_mut()
                 && recipe.contract == Some(id)
                 && tokio::time::Instant::now() < recipe.ready_at + MERGE_GRACE
             {
@@ -81,11 +81,12 @@ pub async fn dispatch(
                 return Ok(None);
             }
             if visit
+                .contracts
                 .pending_recipe
                 .as_ref()
                 .is_some_and(|recipe| recipe.contract == Some(request.Id))
             {
-                let recipe = visit.pending_recipe.take().unwrap();
+                let recipe = visit.contracts.pending_recipe.take().unwrap();
                 return finish_recipe_frames(visit, &recipe, false).map(Some);
             }
             Ok(Some(Vec::new()))
@@ -320,7 +321,7 @@ async fn try_use_quest_item(
     let owner = visit.character().Id;
     let class = visit.character().Class;
     let cat = catalog.clone();
-    let recipe_pending = visit.pending_recipe.is_some();
+    let recipe_pending = visit.contracts.pending_recipe.is_some();
     let alive = visit.vitals().hp > 0;
     let result = with_database(db.clone(), move |store| {
         let rows = store.quest_journal(owner).map_err(io::Error::other)?;
@@ -460,7 +461,7 @@ async fn try_use_quest_item(
                 visit.broadcast_space_except(&social);
                 frames.push(social);
             }
-            visit.pending_recipe = Some(PendingRecipe {
+            visit.contracts.pending_recipe = Some(PendingRecipe {
                 item: item_id,
                 item_instance,
                 task,
@@ -485,7 +486,7 @@ pub(crate) async fn finish_recipe(
     catalog: Arc<RuntimeCatalog>,
     visit: &mut Visit,
 ) -> io::Result<Vec<Vec<u8>>> {
-    let Some(recipe) = visit.pending_recipe.take() else {
+    let Some(recipe) = visit.contracts.pending_recipe.take() else {
         return Ok(Vec::new());
     };
     let result = if visit.location().0 == recipe.zone

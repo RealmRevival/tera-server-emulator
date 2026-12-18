@@ -69,14 +69,10 @@ impl Visit {
         self.has_moved = false;
         self.dialogs.leave_space();
         self.gathering = Gathering::default();
-        self.merchant = None;
-        self.warehouse_contract = None;
-        self.enchant_contract = None;
-        self.ingame_store_contract = None;
+        self.contracts.clear();
         self.companion_tick = None;
         self.item_sections.clear();
         self.work_objects.clear();
-        self.pending_recipe = None;
         self.visible_npcs.clear();
         self.encounter_deadline = None;
     }

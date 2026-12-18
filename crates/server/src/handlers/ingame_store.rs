@@ -279,7 +279,7 @@ pub fn catalog_frames(catalog: &RuntimeCatalog) -> io::Result<Vec<Vec<u8>>> {
 /// Opens the native TERA Store contract (type 63) and streams categories and products.
 pub fn open(catalog: &RuntimeCatalog, visit: &mut Visit) -> io::Result<Vec<Vec<u8>>> {
     let id = NEXT_CONTRACT_ID.fetch_add(1, Ordering::Relaxed);
-    visit.ingame_store_contract = Some(id);
+    visit.contracts.ingame_store = Some(id);
     let mut frames = vec![
         S_REQUEST_CONTRACT {
             SenderName: visit.character().Name.clone(),
@@ -377,8 +377,8 @@ pub async fn dispatch(
             if request.Type != CONTRACT_TYPE {
                 return Ok(None);
             }
-            if visit.ingame_store_contract == Some(request.Id) {
-                visit.ingame_store_contract = None;
+            if visit.contracts.ingame_store == Some(request.Id) {
+                visit.contracts.ingame_store = None;
                 return Ok(Some(vec![
                     S_CANCEL_CONTRACT {
                         SenderId: visit.game_id(),
@@ -409,7 +409,7 @@ pub async fn dispatch(
         }
         opcode::C_BUY_INGAMESTORE_TCATPRODUCT => {
             let req = C_BUY_INGAMESTORE_TCATPRODUCT::decode(packet)?;
-            if visit.ingame_store_contract != Some(req.ContractId) {
+            if visit.contracts.ingame_store != Some(req.ContractId) {
                 return Ok(Some(Vec::new()));
             }
             let Some(product) = find_by_item(&catalog, req.ProductId) else {
@@ -421,7 +421,7 @@ pub async fn dispatch(
         }
         opcode::C_BUY_INGAMESTORE_MONEYPRODUCT => {
             let req = C_BUY_INGAMESTORE_MONEYPRODUCT::decode(packet)?;
-            if visit.ingame_store_contract != Some(req.ContractId) {
+            if visit.contracts.ingame_store != Some(req.ContractId) {
                 return Ok(Some(Vec::new()));
             }
             let Some(product) = find_by_key(&catalog, &req.ProductId) else {

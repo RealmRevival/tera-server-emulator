@@ -58,7 +58,7 @@ fn sync_defence(catalog: &RuntimeCatalog, visit: &mut Visit, rows: &[SavedQuest]
         let task = catalog.quest(row.id)?.task(row.step)?;
         Some((row.id, row.step, task.defended()?, task.time_limit_s))
     });
-    visit.defence = match (active, visit.defence.take()) {
+    visit.quest.defence = match (active, visit.quest.defence.take()) {
         (Some((quest, task, _, _)), Some(defence))
             if defence.quest == quest && defence.task == task =>
         {
@@ -77,8 +77,13 @@ fn sync_defence(catalog: &RuntimeCatalog, visit: &mut Visit, rows: &[SavedQuest]
 
 /// When the escort or defence next needs attention.
 pub fn next_check(visit: &Visit) -> Option<Instant> {
-    let escort = visit.escort.as_ref().and_then(|escort| escort.deadline);
+    let escort = visit
+        .quest
+        .escort
+        .as_ref()
+        .and_then(|escort| escort.deadline);
     let defence = visit
+        .quest
         .defence
         .as_ref()
         .map(|defence| defence.ends.min(Instant::now() + DEFENCE_CHECK));
@@ -95,6 +100,7 @@ pub async fn tick(
 ) -> io::Result<Vec<Vec<u8>>> {
     let mut frames = check_deadline(&catalog, visit)?;
     let Some((npc, time_limit_s, ends)) = visit
+        .quest
         .defence
         .as_ref()
         .map(|defence| (defence.npc, defence.time_limit_s, defence.ends))
@@ -102,7 +108,7 @@ pub async fn tick(
         return Ok(frames);
     };
     if npcs.lock().living(visit.world_space(), npc) == Some(false) {
-        if let Some(defence) = visit.defence.as_mut() {
+        if let Some(defence) = visit.quest.defence.as_mut() {
             defence.ends = Instant::now() + Duration::from_secs(u64::from(time_limit_s.max(1)));
         }
         frames.extend(system_chat(
@@ -111,7 +117,7 @@ pub async fn tick(
         return Ok(frames);
     }
     if Instant::now() >= ends {
-        visit.defence = None;
+        visit.quest.defence = None;
         frames.extend(
             super::credit_objectives(db, catalog, visit, |_, task| task.defend_credits()).await?,
         );
@@ -128,14 +134,14 @@ fn sync_escort(
         let task = catalog.quest(row.id)?.task(row.step)?;
         Some((row.id, row.step, task.escort_target()?, task.time_limit_s))
     });
-    match (active, &visit.escort) {
+    match (active, &visit.quest.escort) {
         (Some((quest, task, _, _)), Some(escort))
             if escort.quest == quest && escort.task == task =>
         {
             Ok(Vec::new())
         }
         (Some((quest, task, npc, time_limit_s)), _) => {
-            let previous = match visit.escort.take() {
+            let previous = match visit.quest.escort.take() {
                 Some(escort) => escort.previous,
                 None => visit.companion(),
             };
@@ -143,7 +149,7 @@ fn sync_escort(
                 return Ok(Vec::new());
             };
             let frames = visit.set_companion(Some(actor))?;
-            visit.escort = Some(Escort {
+            visit.quest.escort = Some(Escort {
                 quest,
                 task,
                 npc,
@@ -154,7 +160,7 @@ fn sync_escort(
             Ok(frames)
         }
         (None, Some(_)) => {
-            let previous = visit.escort.take().and_then(|escort| escort.previous);
+            let previous = visit.quest.escort.take().and_then(|escort| escort.previous);
             visit.set_companion(previous)
         }
         (None, None) => Ok(Vec::new()),
@@ -164,6 +170,7 @@ fn sync_escort(
 /// A missed time limit restarts the escort: the NPC comes back beside the player.
 pub fn check_deadline(catalog: &RuntimeCatalog, visit: &mut Visit) -> io::Result<Vec<Vec<u8>>> {
     let Some((npc, time_limit_s)) = visit
+        .quest
         .escort
         .as_ref()
         .filter(|escort| escort.deadline.is_some_and(|due| Instant::now() >= due))
@@ -175,7 +182,7 @@ pub fn check_deadline(catalog: &RuntimeCatalog, visit: &mut Visit) -> io::Result
         return Ok(Vec::new());
     };
     let mut frames = visit.set_companion(Some(actor))?;
-    if let Some(escort) = visit.escort.as_mut() {
+    if let Some(escort) = visit.quest.escort.as_mut() {
         escort.deadline = limit_end(time_limit_s);
     }
     frames.extend(system_chat("The escort took too long and starts again.")?);
@@ -184,7 +191,7 @@ pub fn check_deadline(catalog: &RuntimeCatalog, visit: &mut Visit) -> io::Result
 
 /// The escorted NPC when it follows the player within [`ESCORT_RANGE`].
 pub fn escorted_nearby(visit: &Visit) -> Option<QuestNpc> {
-    let escort = visit.escort.as_ref()?;
+    let escort = visit.quest.escort.as_ref()?;
     let actor = visit.companion()?;
     let (_, [x, y, z]) = visit.location();
     let distance = ((actor.X - x).powi(2) + (actor.Y - y).powi(2) + (actor.Z - z).powi(2)).sqrt();

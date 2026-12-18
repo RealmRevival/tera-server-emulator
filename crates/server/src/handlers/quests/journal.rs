@@ -302,7 +302,7 @@ pub async fn changed(
     }
     let owner = visit.character().Id;
     let (zone, origin) = visit.location();
-    let hidden = visit.hidden_tracked_quests.clone();
+    let hidden = visit.quest.hidden_tracked.clone();
     with_database(db, move |db| {
         let rows = db.quest_journal(owner).map_err(io::Error::other)?;
         let view = JournalView {
@@ -326,7 +326,7 @@ pub async fn completed_missions(
 ) -> io::Result<Vec<u8>> {
     let owner = visit.character().Id;
     let (zone, origin) = visit.location();
-    let hidden = visit.hidden_tracked_quests.clone();
+    let hidden = visit.quest.hidden_tracked.clone();
     with_database(db, move |db| {
         let rows = db.quest_journal(owner).map_err(io::Error::other)?;
         let view = JournalView {
@@ -350,7 +350,7 @@ pub async fn initial(
     let mut frames = skills(db.clone(), catalog.clone(), visit).await?;
     let owner = visit.character().Id;
     let (zone, origin) = visit.location();
-    let hidden = visit.hidden_tracked_quests.clone();
+    let hidden = visit.quest.hidden_tracked.clone();
     frames.extend(
         with_database(db, move |db| {
             let mut frames = Vec::new();
@@ -508,9 +508,9 @@ pub async fn dispatch(
         let mut frames = Vec::new();
         for id in ids {
             if request.Show {
-                visit.hidden_tracked_quests.remove(&id);
+                visit.quest.hidden_tracked.remove(&id);
             } else {
-                visit.hidden_tracked_quests.insert(id);
+                visit.quest.hidden_tracked.insert(id);
             }
             frames.push(
                 S_TOGGLE_TASK_INFO_WINDOW {
@@ -533,7 +533,7 @@ pub async fn dispatch(
         .filter_map(|quest| i32::try_from(quest.QuestId).ok())
         .collect();
     let (zone, origin) = visit.location();
-    let hidden = visit.hidden_tracked_quests.clone();
+    let hidden = visit.quest.hidden_tracked.clone();
     let (abandoned, frames) = with_database(db, move |db| {
         let abandoned = db.abandon_quests(owner, &ids).map_err(io::Error::other)?;
         let frames = if abandoned.is_empty() {
@@ -546,7 +546,7 @@ pub async fn dispatch(
     .await?;
     let mut frames = frames;
     for id in abandoned {
-        visit.hidden_tracked_quests.remove(&id);
+        visit.quest.hidden_tracked.remove(&id);
         frames.push(
             S_DELETE_QUEST {
                 Id: id as u32,

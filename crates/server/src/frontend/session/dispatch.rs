@@ -263,7 +263,7 @@ pub(crate) async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Resu
                             session.out.send_all(frames).await?;
                             after_world_change(&ctx, &mut session.out, active, Change::Npcs).await?;
                         }
-                        _ = wait_until(active.pending_recipe.as_ref().map(|recipe| recipe.deadline())) => {
+                        _ = wait_until(active.contracts.pending_recipe.as_ref().map(|recipe| recipe.deadline())) => {
                             let frames = consumables::finish_recipe(ctx.db.clone(), ctx.catalog.clone(), active).await?;
                             session.out.send_all(frames).await?;
                             after_world_change(&ctx, &mut session.out, active, Change::Npcs).await?;

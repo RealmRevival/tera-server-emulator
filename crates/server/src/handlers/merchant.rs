@@ -259,7 +259,7 @@ fn sale_line(row: &mut (BasketLine, SaleStack)) -> &mut BasketLine {
 }
 
 fn cancel(visit: &mut Visit) -> io::Result<Vec<Vec<u8>>> {
-    let Some(merchant) = visit.merchant.take() else {
+    let Some(merchant) = visit.contracts.merchant.take() else {
         return Ok(Vec::new());
     };
     Ok(vec![
@@ -276,6 +276,7 @@ fn cancel(visit: &mut Visit) -> io::Result<Vec<Vec<u8>>> {
 pub fn close_if_outside(visit: &mut Visit) -> io::Result<Vec<Vec<u8>>> {
     let (zone, xyz) = visit.location();
     if visit
+        .contracts
         .merchant
         .as_ref()
         .is_some_and(|merchant| !merchant.storefront.in_range(zone, xyz))
@@ -315,7 +316,7 @@ pub fn open(storefront: &Storefront, visit: &mut Visit) -> io::Result<Vec<Vec<u8
         merchant.sell_list(game_id)?,
         merchant.basket(game_id)?,
     ]);
-    visit.merchant = Some(merchant);
+    visit.contracts.merchant = Some(merchant);
     Ok(frames)
 }
 
@@ -346,6 +347,7 @@ pub async fn dispatch(
             return Ok(None);
         }
         return if visit
+            .contracts
             .merchant
             .as_ref()
             .is_some_and(|merchant| request.Id == merchant.id)
@@ -358,7 +360,7 @@ pub async fn dispatch(
     let game_id = visit.game_id();
     let owner = visit.character().Id;
     let (zone, xyz) = visit.location();
-    let Some(merchant) = visit.merchant.as_mut() else {
+    let Some(merchant) = visit.contracts.merchant.as_mut() else {
         return Ok(Some(Vec::new()));
     };
     if !merchant.storefront.in_range(zone, xyz) {
@@ -412,7 +414,11 @@ async fn commit(
 ) -> io::Result<Vec<Vec<u8>>> {
     let game_id = visit.game_id();
     let owner = visit.character().Id;
-    let merchant = visit.merchant.as_mut().expect("checked open trade");
+    let merchant = visit
+        .contracts
+        .merchant
+        .as_mut()
+        .expect("checked open trade");
     let money_delta = std::mem::take(&mut merchant.profit) - std::mem::take(&mut merchant.cost);
     let purchases: Vec<_> = merchant
         .purchases

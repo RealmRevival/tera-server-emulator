@@ -228,10 +228,10 @@ pub(crate) async fn dispatch(
         if request.Type != WAREHOUSE_CONTRACT {
             return Ok(None);
         }
-        if visit.warehouse_contract != Some(request.Id) {
+        if visit.contracts.warehouse != Some(request.Id) {
             return Ok(Some(Vec::new()));
         }
-        visit.warehouse_contract = None;
+        visit.contracts.warehouse = None;
         return Ok(Some(vec![
             S_CANCEL_CONTRACT {
                 SenderId: visit.game_id(),
@@ -242,7 +242,7 @@ pub(crate) async fn dispatch(
             .encode()?,
         ]));
     }
-    if visit.warehouse_contract.is_none() {
+    if visit.contracts.warehouse.is_none() {
         return Ok(Some(Vec::new()));
     }
     let owner = visit.character().Id;
@@ -293,6 +293,6 @@ pub async fn open_warehouse_dialog(
         .warehouse_frame(0)
     })
     .await?;
-    visit.warehouse_contract = Some(id);
+    visit.contracts.warehouse = Some(id);
     Ok(vec![request, warehouse])
 }

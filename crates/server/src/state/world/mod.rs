@@ -70,16 +70,12 @@ pub struct Visit {
     pub inbox: mpsc::Receiver<Vec<u8>>,
     work_mailbox: mpsc::Sender<WorkEvent>,
     pub work_inbox: mpsc::Receiver<WorkEvent>,
-    pub hidden_tracked_quests: HashSet<i32>,
     /// Area sections with item rules the player is inside (`item_sections`).
     pub item_sections: Vec<crate::item_sections::ActiveSection>,
     item_cooldowns: HashMap<ItemCooldown, Instant>,
-    pub(crate) warehouse_contract: Option<i32>,
-    pub enchant_contract: Option<(i32, u64)>,
-    pub ingame_store_contract: Option<i32>,
-    pub merchant: Option<Merchant>,
+    /// Open contracts with NPC services; a map change ends them all.
+    pub contracts: Contracts,
     pub gathering: Gathering,
-    pub(crate) pending_recipe: Option<crate::consumables::PendingRecipe>,
     pub dialogs: Dialogs,
     pub combat: CombatState,
     pub work_objects: WorkObjects,
@@ -87,15 +83,11 @@ pub struct Visit {
     pub visible_npcs: HashSet<u64>,
     pub(crate) encounter_deadline: Option<tokio::time::Instant>,
     pub mount_id: u32,
-    abnormalities: HashMap<u32, tokio::time::Instant>,
-    abnormality_stacks: HashMap<u32, (u32, tokio::time::Instant)>,
-    /// Next due time of each periodic HP/MP effect, keyed by abnormality and effect index.
-    abnormality_ticks: HashMap<(u32, usize), tokio::time::Instant>,
+    abnormalities: Abnormalities,
     pub companion_tick: Option<tokio::time::Instant>,
-    /// The escort task the player is running (`호위Task`).
-    pub escort: Option<crate::quests::escort::Escort>,
-    /// The defence task the player is running (`수호Task`).
-    pub defence: Option<crate::quests::escort::Defence>,
+    /// Quest state that lives only for the session: escorts, defences, hidden trackers and
+    /// the cached journal.
+    pub quest: QuestSession,
     /// The last topology load ended a travel rather than the first entry.
     pub arrived_by_travel: bool,
     /// A teleport offer waiting for `C_REPLY_TELEPORT`.
@@ -106,8 +98,6 @@ pub struct Visit {
     pub achievement_events: Vec<crate::achievements::Event>,
     /// Members of the last party roster this player received; 0 outside a party.
     pub party_size: usize,
-    /// The last quest journal read, reused until the store's journal version changes.
-    pub(crate) journal: crate::quests::JournalCache,
     /// `close` already saved the character; `Drop` has nothing left to do.
     closed: bool,
 }
@@ -115,6 +105,46 @@ pub struct Visit {
 /// The creature template of a player: `10000 + (race * 2 + gender + 1) * 100 + class + 1`.
 pub fn player_template_id(race: i32, gender: i32, class: i32) -> u32 {
     (10_000 + (i64::from(race) * 2 + i64::from(gender) + 1) * 100 + i64::from(class) + 1) as u32
+}
+
+/// The running abnormalities of the character.
+#[derive(Default)]
+pub(super) struct Abnormalities {
+    /// Expiry of each running abnormality.
+    pub(super) active: HashMap<u32, tokio::time::Instant>,
+    /// Stack count and expiry of stacking abnormalities.
+    pub(super) stacks: HashMap<u32, (u32, tokio::time::Instant)>,
+    /// Next due time of each periodic HP/MP effect, keyed by abnormality and effect index.
+    pub(super) ticks: HashMap<(u32, usize), tokio::time::Instant>,
+}
+
+/// Contracts the character holds with NPC services.
+#[derive(Default)]
+pub struct Contracts {
+    pub(crate) warehouse: Option<i32>,
+    pub enchant: Option<(i32, u64)>,
+    pub ingame_store: Option<i32>,
+    pub merchant: Option<Merchant>,
+    pub(crate) pending_recipe: Option<crate::consumables::PendingRecipe>,
+}
+
+impl Contracts {
+    /// Ends every contract (map changes, leaving the NPC).
+    pub fn clear(&mut self) {
+        *self = Self::default();
+    }
+}
+
+/// Quest state kept for the session only.
+pub struct QuestSession {
+    /// The escort task the player is running (`호위Task`).
+    pub escort: Option<crate::quests::escort::Escort>,
+    /// The defence task the player is running (`수호Task`).
+    pub defence: Option<crate::quests::escort::Defence>,
+    /// Quests the player hid from the tracker.
+    pub hidden_tracked: HashSet<i32>,
+    /// The last quest journal read, reused until the store's journal version changes.
+    pub(crate) journal: crate::quests::JournalCache,
 }
 
 /// What a leaving character saves, taken from the visit so the write can run off the
@@ -262,15 +292,10 @@ impl Visit {
                 inbox,
                 work_mailbox,
                 work_inbox,
-                hidden_tracked_quests,
                 item_sections: Vec::new(),
                 item_cooldowns: HashMap::new(),
-                warehouse_contract: None,
-                enchant_contract: None,
-                ingame_store_contract: None,
-                merchant: None,
+                contracts: Contracts::default(),
                 gathering: Gathering::default(),
-                pending_recipe: None,
                 dialogs: Dialogs::default(),
                 combat: CombatState::default(),
                 work_objects: WorkObjects::default(),
@@ -278,18 +303,19 @@ impl Visit {
                 visible_npcs: HashSet::new(),
                 encounter_deadline: None,
                 mount_id: 0,
-                abnormalities: HashMap::new(),
-                abnormality_stacks: HashMap::new(),
-                abnormality_ticks: HashMap::new(),
+                abnormalities: Abnormalities::default(),
                 companion_tick: None,
-                escort: None,
-                defence: None,
+                quest: QuestSession {
+                    escort: None,
+                    defence: None,
+                    hidden_tracked: hidden_tracked_quests,
+                    journal: crate::quests::JournalCache::new(store.journal_version()),
+                },
                 teleport_offer: None,
                 arrived_by_travel: false,
                 damage_guard: Default::default(),
                 achievement_events: Vec::new(),
                 party_size: 0,
-                journal: crate::quests::JournalCache::new(store.journal_version()),
                 closed: false,
             }))
         })
@@ -363,7 +389,7 @@ impl Visit {
                 max_mp: vitals.max_mp,
                 mana: Default::default(),
                 incoming_stats: self.incoming_stats(),
-                abnormalities: self.abnormalities.clone(),
+                abnormalities: self.abnormalities.active.clone(),
                 mailbox: self.mailbox.clone(),
                 work_mailbox: self.work_mailbox.clone(),
                 avatar: Arc::new(avatar),
