@@ -38,6 +38,7 @@ pub const IMPLEMENTED: &[&str] = &[
     "iwanttomove",
     "teleport",
     "move_to_village",
+    "summon",
     "whereis",
     "showpos",
     // Items & money

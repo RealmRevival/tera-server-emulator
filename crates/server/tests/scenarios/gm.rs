@@ -202,3 +202,42 @@ async fn workshop_commands_use_owned_stacks_and_persistent_pockets() {
     let equipped = db.items(1, Container::Equipment).unwrap();
     assert_eq!((equipped[0].db_id, equipped[0].wear), (gear, 0));
 }
+
+#[tokio::test]
+async fn saved_positions_and_summons_teleport_players() {
+    let temp = tempfile::tempdir().unwrap();
+    let db = test_store(&temp.path().join("test.db"));
+    let catalog = Arc::new(RuntimeCatalog::default());
+    let (address, server) = host_test_world(db, catalog, None, 2).await;
+    let mut alice = TestClient::connect(address, "first", 1).await;
+    let mut boris = TestClient::connect(address, "second", 2).await;
+
+    for name in ["Home", "Camp"] {
+        alice
+            .send(C_ADD_TELEPORT_TO_POS_LIST { Name: name.into() })
+            .await;
+    }
+    alice.receive_next::<S_LOAD_TELEPORT_TO_POS_LIST>().await;
+    let list = alice.receive_next::<S_LOAD_TELEPORT_TO_POS_LIST>().await;
+    assert_eq!(list.Locations.len(), 2);
+    alice.send(C_DELETE_TELEPORT_TO_POS_LIST { Index: 0 }).await;
+    let list = alice.receive_next::<S_LOAD_TELEPORT_TO_POS_LIST>().await;
+    assert_eq!(list.Locations.len(), 1);
+    assert_eq!(list.Locations[0].Name, "Camp");
+
+    let (_, message) = run(&mut alice, "!summon Boris").await;
+    assert!(message.contains("Boris"), "{message}");
+    let ask = boris.receive_next::<S_ASK_TELEPORT>().await;
+    assert_eq!(ask.Name, "Alice");
+    boris.send(C_REPLY_TELEPORT { Accept: 1 }).await;
+    boris.receive_next::<S_LOAD_TOPO>().await;
+
+    alice.send(C_TELEPORT_TO_POS { Index: 0 }).await;
+    assert_eq!(
+        alice.receive_next::<S_LOAD_TOPO>().await.Zone,
+        list.Locations[0].Zone
+    );
+    drop(alice);
+    drop(boris);
+    server.await.unwrap();
+}

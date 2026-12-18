@@ -201,8 +201,28 @@ pub enum DungeonEventAction {
     CameraSet(EventTerritoryToggle),
     /// Starts or stops an event sound (`soundOn`, `soundOff`, `S_PLAY_EVENT_SOUND`).
     Sound(EventSound),
+    /// Moves the players of the space (`setPos` with a position, same zone; `teleport` to
+    /// another continent).
+    MovePlayers(EventMove),
     /// Only waits (a leading `empty` task).
     Wait,
+}
+
+/// Where a `setPos` or `teleport` step sends the players; `zone` is absent for the space's
+/// own zone.
+#[derive(Clone, Copy, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EventMove {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub zone: Option<i32>,
+    pub x: f32,
+    pub y: f32,
+    pub z: f32,
+    #[serde(default)]
+    pub heading: i16,
+    /// `aliveOnly`: dead players stay.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub alive_only: bool,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize)]

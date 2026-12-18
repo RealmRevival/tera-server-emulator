@@ -273,6 +273,10 @@ pub async fn dispatch(
             .await?;
             visit.teleport_to(SAFE_VILLAGE_ZONE, SAFE_VILLAGE_XYZ, 0)
         }
+        opcode::C_ADD_TELEPORT_TO_POS_LIST
+        | opcode::C_DELETE_TELEPORT_TO_POS_LIST
+        | opcode::C_TELEPORT_TO_POS
+        | opcode::C_REPLY_TELEPORT => crate::teleports::dispatch(db, visit, code, packet).await,
         _ => Ok(Vec::new()),
     }
 }

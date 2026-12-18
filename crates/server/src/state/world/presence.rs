@@ -138,6 +138,16 @@ impl Visit {
             .take_quest_share(&self.online.lock(), self.character().Id, id)
     }
 
+    /// Sends `event` to the online player called `name`; `false` when nobody has that name.
+    pub fn send_to_player_named(&self, name: &str, event: crate::online::WorkEvent) -> bool {
+        let online = self.online.lock();
+        online
+            .players
+            .values()
+            .find(|player| player.name.eq_ignore_ascii_case(name))
+            .is_some_and(|player| player.work_mailbox.try_send(event).is_ok())
+    }
+
     /// Names, zones and levels of every online player.
     pub fn online_roster(&self) -> Vec<(String, i32, i32)> {
         self.online

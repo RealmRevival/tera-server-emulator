@@ -96,6 +96,8 @@ pub struct Visit {
     pub escort: Option<crate::quests::escort::Escort>,
     /// The defence task the player is running (`수호Task`).
     pub defence: Option<crate::quests::escort::Defence>,
+    /// A teleport offer waiting for `C_REPLY_TELEPORT`.
+    pub teleport_offer: Option<crate::teleports::TeleportOffer>,
     /// GM protection against incoming damage, kept across zone changes.
     damage_guard: crate::online::DamageGuard,
     /// Achievement events waiting for the session to count them after the current request.
@@ -223,6 +225,7 @@ impl Visit {
                 companion_tick: None,
                 escort: None,
                 defence: None,
+                teleport_offer: None,
                 damage_guard: Default::default(),
                 achievement_events: Vec::new(),
                 party_size: 0,

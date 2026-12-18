@@ -379,6 +379,40 @@ packet S_EXIT {
 packet S_CANCEL_EXIT {
 }
 
+struct TeleportPosition {
+    int16 Unk = 0;
+    int32 Zone;
+    float X;
+    float Y;
+    float Z;
+    string Name;
+}
+
+packet S_LOAD_TELEPORT_TO_POS_LIST {
+    array<TeleportPosition> Locations;
+}
+
+packet C_ADD_TELEPORT_TO_POS_LIST {
+    string Name;
+}
+
+packet C_DELETE_TELEPORT_TO_POS_LIST {
+    int32 Index;
+}
+
+packet C_TELEPORT_TO_POS {
+    int32 Index;
+}
+
+packet S_ASK_TELEPORT {
+    uint32 Timeout;
+    string Name;
+}
+
+packet C_REPLY_TELEPORT {
+    byte Accept;
+}
+
 packet C_TELEPORT_TO_VILLAGE {
     pad<8> Prefix;
     uint32 Id = 0;

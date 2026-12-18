@@ -407,6 +407,39 @@ fn read_tasks(
                     DungeonEventAction::AbnormalityTerritory(toggle)
                 }
             }),
+            "setpos" => children(row, "Pos")
+                .next()
+                .and_then(|pos| read_position(&mut pos.attribute("value")?.split(',')))
+                .filter(|_| {
+                    row.attribute("target")
+                        .is_none_or(|target| target == "player")
+                })
+                .map(|[x, y, z]| {
+                    DungeonEventAction::MovePlayers(crate::EventMove {
+                        zone: None,
+                        x,
+                        y,
+                        z,
+                        heading: packed_heading(number(row.attribute("dir")).unwrap_or(0.0)),
+                        alive_only: row
+                            .attribute("aliveOnly")
+                            .is_some_and(|value| value.eq_ignore_ascii_case("true")),
+                    })
+                }),
+            "teleport" => row
+                .attribute("pos")
+                .and_then(|pos| read_position(&mut pos.split(',')))
+                .zip(Some(integer(row, "continentId")).filter(|id| *id > 0))
+                .map(|([x, y, z], zone)| {
+                    DungeonEventAction::MovePlayers(crate::EventMove {
+                        zone: Some(zone),
+                        x,
+                        y,
+                        z,
+                        heading: packed_heading(number(row.attribute("dir")).unwrap_or(0.0)),
+                        alive_only: false,
+                    })
+                }),
             "soundon" | "soundoff" => {
                 let kind_id = match row
                     .attribute("soundType")

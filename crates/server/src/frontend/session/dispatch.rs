@@ -189,6 +189,13 @@ pub(crate) async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Resu
                                 {
                                     active.apply_abnormality(id, duration_ms)?
                                 }
+                                online::WorkEvent::Teleport { zone, xyz, heading } => {
+                                    let zone = zone.unwrap_or(active.location().0);
+                                    crate::teleports::travel(ctx.db.clone(), active, zone, xyz, heading).await?
+                                }
+                                online::WorkEvent::TeleportOffer { from, zone, xyz, heading } => {
+                                    crate::teleports::offer_from_event(active, &from, zone, xyz, heading)?
+                                }
                                 online::WorkEvent::EndAbnormality(id) => {
                                     active.end_abnormalities(|carried| carried == id)?
                                 }

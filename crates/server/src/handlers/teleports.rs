@@ -1,0 +1,181 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+//! Player teleports: the saved position list (`C_ADD_TELEPORT_TO_POS_LIST`,
+//! `C_TELEPORT_TO_POS`) and teleport offers a player accepts or declines (`S_ASK_TELEPORT`,
+//! `C_REPLY_TELEPORT`), such as a GM summon. Layouts follow tera-data.
+
+use std::io;
+
+use tera_database::SavedPosition;
+use tera_protocol::{opcode, packets::*, wire::Packet};
+use tokio::time::{Duration, Instant};
+
+use crate::{
+    online::WorkEvent,
+    persistence::{Database, with_database},
+    social::system_chat,
+    world::Visit,
+};
+
+/// Saved positions a character keeps.
+const POSITION_LIMIT: usize = 20;
+/// How long a teleport offer waits for an answer.
+const OFFER_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// A teleport another player or a GM offered this player.
+pub struct TeleportOffer {
+    pub zone: i32,
+    pub xyz: [f32; 3],
+    pub heading: i16,
+    pub expires: Instant,
+}
+
+pub async fn dispatch(
+    db: Database,
+    visit: &mut Visit,
+    code: u16,
+    packet: &[u8],
+) -> io::Result<Vec<Vec<u8>>> {
+    let owner = visit.character().Id;
+    match code {
+        opcode::C_ADD_TELEPORT_TO_POS_LIST => {
+            let request = C_ADD_TELEPORT_TO_POS_LIST::decode(packet)?;
+            let (zone, xyz) = visit.location();
+            let name = request.Name.trim().chars().take(32).collect::<String>();
+            let position = SavedPosition { zone, xyz, name };
+            let added = with_database(db.clone(), move |store| {
+                store
+                    .add_teleport_position(owner, &position, POSITION_LIMIT)
+                    .map_err(io::Error::other)
+            })
+            .await?;
+            if !added {
+                return system_chat("The teleport list is full.");
+            }
+            Ok(vec![position_list(db, owner).await?])
+        }
+        opcode::C_DELETE_TELEPORT_TO_POS_LIST => {
+            let index = C_DELETE_TELEPORT_TO_POS_LIST::decode(packet)?.Index;
+            with_database(db.clone(), move |store| {
+                store
+                    .delete_teleport_position(owner, index)
+                    .map_err(io::Error::other)
+            })
+            .await?;
+            Ok(vec![position_list(db, owner).await?])
+        }
+        opcode::C_TELEPORT_TO_POS => {
+            let index = C_TELEPORT_TO_POS::decode(packet)?.Index;
+            let positions = with_database(db.clone(), move |store| {
+                store.teleport_positions(owner).map_err(io::Error::other)
+            })
+            .await?;
+            let Some(target) = usize::try_from(index)
+                .ok()
+                .and_then(|index| positions.get(index).cloned())
+            else {
+                return Ok(Vec::new());
+            };
+            if visit.vitals().hp <= 0 {
+                return Ok(Vec::new());
+            }
+            travel(db, visit, target.zone, target.xyz, visit.heading()).await
+        }
+        opcode::C_REPLY_TELEPORT => {
+            let accept = C_REPLY_TELEPORT::decode(packet)?.Accept != 0;
+            let Some(offer) = visit.teleport_offer.take() else {
+                return Ok(Vec::new());
+            };
+            if !accept || Instant::now() > offer.expires || visit.vitals().hp <= 0 {
+                return Ok(Vec::new());
+            }
+            travel(db, visit, offer.zone, offer.xyz, offer.heading).await
+        }
+        _ => Ok(Vec::new()),
+    }
+}
+
+/// The saved position list, sent after every change and on request.
+pub async fn position_list(db: Database, owner: i32) -> io::Result<Vec<u8>> {
+    let positions = with_database(db, move |store| {
+        store.teleport_positions(owner).map_err(io::Error::other)
+    })
+    .await?;
+    S_LOAD_TELEPORT_TO_POS_LIST {
+        Locations: positions
+            .into_iter()
+            .map(|position| TeleportPosition {
+                Zone: position.zone,
+                X: position.xyz[0],
+                Y: position.xyz[1],
+                Z: position.xyz[2],
+                Name: position.name,
+                ..Default::default()
+            })
+            .collect(),
+    }
+    .encode()
+}
+
+/// Offers this player a teleport and asks them (`S_ASK_TELEPORT`).
+pub fn offer(visit: &mut Visit, from: &str, offer: TeleportOffer) -> io::Result<Vec<Vec<u8>>> {
+    visit.teleport_offer = Some(offer);
+    Ok(vec![
+        S_ASK_TELEPORT {
+            Timeout: OFFER_TIMEOUT.as_secs() as u32,
+            Name: from.to_owned(),
+        }
+        .encode()?,
+    ])
+}
+
+/// Sends `WorkEvent::TeleportOffer` to the online player called `name`: a summon to `zone`
+/// and `xyz`. Returns whether the player is online.
+pub fn summon(visit: &Visit, name: &str) -> bool {
+    let (zone, xyz) = visit.location();
+    visit.send_to_player_named(
+        name,
+        WorkEvent::TeleportOffer {
+            from: visit.character().Name.clone(),
+            zone,
+            xyz,
+            heading: visit.heading(),
+        },
+    )
+}
+
+pub fn offer_from_event(
+    visit: &mut Visit,
+    from: &str,
+    zone: i32,
+    xyz: [f32; 3],
+    heading: i16,
+) -> io::Result<Vec<Vec<u8>>> {
+    offer(
+        visit,
+        from,
+        TeleportOffer {
+            zone,
+            xyz,
+            heading,
+            expires: Instant::now() + OFFER_TIMEOUT,
+        },
+    )
+}
+
+/// Saves and loads the destination.
+pub async fn travel(
+    db: Database,
+    visit: &mut Visit,
+    zone: i32,
+    xyz: [f32; 3],
+    heading: i16,
+) -> io::Result<Vec<Vec<u8>>> {
+    let owner = visit.character().Id;
+    with_database(db, move |store| {
+        store
+            .save_location(owner, zone, xyz, heading)
+            .map_err(io::Error::other)
+    })
+    .await?;
+    visit.teleport_to(zone, xyz, heading)
+}

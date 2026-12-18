@@ -294,6 +294,79 @@ impl Store {
         Ok(true)
     }
 
+    /// The positions a character saved for `C_TELEPORT_TO_POS`, in list order.
+    pub fn teleport_positions(&self, owner: i32) -> Result<Vec<SavedPosition>> {
+        let mut query = self.connection.prepare_cached(
+            "SELECT zone_id,x,y,z,name FROM character_teleport_positions
+             WHERE character_id=?1 ORDER BY slot",
+        )?;
+        query
+            .query_map([owner], |row| {
+                Ok(SavedPosition {
+                    zone: row.get(0)?,
+                    xyz: [row.get(1)?, row.get(2)?, row.get(3)?],
+                    name: row.get(4)?,
+                })
+            })?
+            .collect()
+    }
+
+    /// Appends a saved position; `false` when the list already holds `limit` entries.
+    pub fn add_teleport_position(
+        &mut self,
+        owner: i32,
+        position: &SavedPosition,
+        limit: usize,
+    ) -> Result<bool> {
+        let tx = self
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let count: i64 = tx.query_row(
+            "SELECT COUNT(*) FROM character_teleport_positions WHERE character_id=?1",
+            [owner],
+            |row| row.get(0),
+        )?;
+        if count as usize >= limit {
+            return Ok(false);
+        }
+        tx.execute(
+            "INSERT INTO character_teleport_positions (character_id,slot,zone_id,x,y,z,name)
+             VALUES (?1,?2,?3,?4,?5,?6,?7)",
+            params![
+                owner,
+                count,
+                position.zone,
+                position.xyz[0],
+                position.xyz[1],
+                position.xyz[2],
+                position.name
+            ],
+        )?;
+        tx.commit()?;
+        Ok(true)
+    }
+
+    /// Removes the saved position at `index` and closes the gap.
+    pub fn delete_teleport_position(&mut self, owner: i32, index: i32) -> Result<bool> {
+        let tx = self
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        if tx.execute(
+            "DELETE FROM character_teleport_positions WHERE character_id=?1 AND slot=?2",
+            params![owner, index],
+        )? != 1
+        {
+            return Ok(false);
+        }
+        tx.execute(
+            "UPDATE character_teleport_positions SET slot=slot-1
+             WHERE character_id=?1 AND slot>?2",
+            params![owner, index],
+        )?;
+        tx.commit()?;
+        Ok(true)
+    }
+
     pub fn companions(&self, owner: i32) -> Result<Vec<u32>> {
         let mut query = self.connection.prepare_cached(
             "SELECT item_id FROM character_companions WHERE character_id=?1 ORDER BY item_id",
@@ -365,3 +438,11 @@ impl Store {
 
 #[cfg(test)]
 mod tests;
+
+/// A position saved in the teleport list.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SavedPosition {
+    pub zone: i32,
+    pub xyz: [f32; 3],
+    pub name: String,
+}

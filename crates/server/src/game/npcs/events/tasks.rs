@@ -149,6 +149,19 @@ impl NpcRegistry {
                     broadcast_space(online, space, &frame);
                 }
             }
+            DungeonEventAction::MovePlayers(step) => {
+                for player in online.players.values() {
+                    if space.contains_player(player.id, player.zone)
+                        && (!step.alive_only || player.hp > 0)
+                    {
+                        let _ = player.work_mailbox.try_send(WorkEvent::Teleport {
+                            zone: step.zone,
+                            xyz: [step.x, step.y, step.z],
+                            heading: step.heading,
+                        });
+                    }
+                }
+            }
             DungeonEventAction::Sound(sound) => {
                 if let Ok(frame) = (S_PLAY_EVENT_SOUND {
                     Id: sound.id,

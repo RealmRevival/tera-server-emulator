@@ -18,7 +18,7 @@ pub use quest_progress::{
     QuestStart, QuestTransition, QuestTravel,
 };
 use rusqlite::{Connection, Result, params};
-pub use services::SaleStack;
+pub use services::{SaleStack, SavedPosition};
 pub use settings::SettingsOwner;
 use std::{collections::HashSet, path::Path};
 use tera_protocol::packets::{C_CREATE_USER, LobbyEntry, LobbySlot};

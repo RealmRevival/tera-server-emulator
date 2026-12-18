@@ -400,6 +400,15 @@ async fn run(
             };
             Ok(Outcome::done(message, frames))
         }
+        "summon" => {
+            let name = args.text(0);
+            let message = if crate::teleports::summon(visit, name) {
+                format!("Asked {name} to teleport here.")
+            } else {
+                format!("{name} is not online.")
+            };
+            Ok(Outcome::done(message, Vec::new()))
+        }
         "companion" => {
             let line = format!("!{}", line.trim_start_matches('!'));
             let frames = companions::command(ctx.db.clone(), &ctx.catalog, visit, &line)

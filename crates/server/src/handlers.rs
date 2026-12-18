@@ -15,6 +15,7 @@ pub(crate) mod peers;
 pub(crate) mod quests;
 pub(crate) mod services;
 pub(crate) mod social;
+pub(crate) mod teleports;
 pub(crate) mod work_objects;
 
 use std::io;
@@ -245,6 +246,10 @@ impl Registry {
             C_DELETE_PARCEL => C_DELETE_PARCEL => Services,
             C_REQUEST_COUPON_LIST => C_REQUEST_COUPON_LIST => Services,
             C_TELEPORT_TO_VILLAGE => C_TELEPORT_TO_VILLAGE => Services,
+            C_ADD_TELEPORT_TO_POS_LIST => C_ADD_TELEPORT_TO_POS_LIST => Services,
+            C_DELETE_TELEPORT_TO_POS_LIST => C_DELETE_TELEPORT_TO_POS_LIST => Services,
+            C_TELEPORT_TO_POS => C_TELEPORT_TO_POS => Services,
+            C_REPLY_TELEPORT => C_REPLY_TELEPORT => Services,
             C_REQUEST_RIGHT_ITEM_LIST => RightItemsPacket => Services,
             C_EVENT_GUIDE => EventGuidePacket => Services,
             C_REQUEST_ACHIEVEMENT_LIST => AchievementListPacket => Services,

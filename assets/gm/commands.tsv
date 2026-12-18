@@ -70,6 +70,7 @@ set_pc_loc	tw	movement	in			Set the saved location of a character.
 showpos	tw	movement	in			Show your position.
 shuttle	tw	movement	in			Board a shuttle.
 summonParty	tw	movement	in			Summon your whole party to you.
+summon	emu	movement	in	name:text:::Boris	<character>	Ask another character to teleport to you (S_ASK_TELEPORT).
 teleport	tw	movement	in	zone:int:1:100000:5;x:int:-1000000:1000000:16260;y:int:-1000000:1000000:1253;z:int:-1000000:1000000:-4410	<zone> <x> <y> <z>	Teleport to a zone and position.
 teleport_channel	tw	movement	in			Move to another channel of the current zone.
 whereis	tw	movement	in			Show the zone and position of a character.

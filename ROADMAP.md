@@ -91,7 +91,7 @@ Everything below passes headless or encrypted loopback tests but has not been co
 - [ ] The monster answer to repeated blocks. The historical server forces an authored attack after a number of blocks, but only two TW `100.02` AI entries use it and GF ships no AI data; implement it only with GF evidence.
 - [ ] Authoritative grounded and air reactions with validated position reports.
 - [ ] Remaining per-skill abnormality conditions.
-- [ ] Remaining scripted-event triggers (`npcPartBreak`, `questFail`, `phaseInitialize`, two-gauge `ggt`/`glt` comparisons) and steps (guides, `setPos` and `teleport`, work-object spawns, console events, dynamic geometry, rank and timer UI, `npcAi`).
+- [ ] Remaining scripted-event triggers (`npcPartBreak`, `questFail`, `phaseInitialize`, two-gauge `ggt`/`glt` comparisons) and steps (guides, work-object spawns, console events, dynamic geometry, rank and timer UI, `npcAi`).
 - [ ] AI rotate works, and aggro-rank or skill-used target expressions in `ShorttermTarget` triggers (still skipped at import).
 - [ ] NPC fights beyond allies against monsters: monsters that start fights with allies, party orders (`Cooperation`), and ally death and respawn rules (allies stop at 1 HP for now).
 - [ ] Navigation, map collision, vertical boundaries, action-specific hit cylinders and the projection geometry of other skill categories.
@@ -113,6 +113,11 @@ Everything below passes headless or encrypted loopback tests but has not been co
 - [ ] Persistent equipment progression, storage, trade, broker and guild flows.
 - [ ] Party dungeons with eligibility, completion and reset rules.
 - [ ] Restore the remaining gameplay tables stripped from the client DataCenter and register their paths in `crates/assets/src/tables.rs`.
+
+## World and movement
+
+- [ ] Teleport camps (`C_TEL_CAMP`, `S_TELEPORT_TO_CAMP`) and the village list (`S_VILLAGE_LIST_TO_TELEPORT`) once their GF destination data is found; desktop check of the saved position list and `!summon`.
+- [ ] Channels, world objects (doors, shuttles, jumpgears, statues, build objects), special movement (climbing, flight limits, fear moves, sticking, position swap, shield push, autopilot), NPC presentation (rotation, scale, mesh, part breaks, effects, sounds, territory steps, gauges), player interactions and aiming.
 
 ## Engineering
 

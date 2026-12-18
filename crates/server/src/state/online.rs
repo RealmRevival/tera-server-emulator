@@ -276,9 +276,22 @@ pub enum WorkEvent {
         template: Box<tera_datacenter::NpcTemplate>,
         exp: i64,
     },
-    /// A scripted event of the player's space finished a quest's dungeon-event task.
     /// Ends an abnormality the player carries (a territory abnormality left behind).
     EndAbnormality(u32),
+    /// A scripted event moves the player (`setPos`, `teleport`); `zone` absent keeps the zone.
+    Teleport {
+        zone: Option<i32>,
+        xyz: [f32; 3],
+        heading: i16,
+    },
+    /// Another player or a GM offers this player a teleport (`S_ASK_TELEPORT`).
+    TeleportOffer {
+        from: String,
+        zone: i32,
+        xyz: [f32; 3],
+        heading: i16,
+    },
+    /// A scripted event of the player's space finished a quest's dungeon-event task.
     QuestTask {
         quest: i32,
         task: i32,
