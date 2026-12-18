@@ -147,7 +147,9 @@ pub(super) async fn system(
 ) -> io::Result<Outcome> {
     let frames = match code {
         opcode::C_EXIT => {
-            session.visit = None;
+            if let Some(visit) = session.visit.take() {
+                visit.close().await;
+            }
             vec![
                 S_PREPARE_EXIT::default().encode()?,
                 S_EXIT::default().encode()?,

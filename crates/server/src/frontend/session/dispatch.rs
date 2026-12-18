@@ -145,6 +145,8 @@ pub(crate) async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Resu
         },
     };
     let mut packet = Vec::with_capacity(4096);
+    // The loop ends with the connection (an error); the visit is then saved off the workers.
+    let result: io::Result<()> = async {
     loop {
         // The simulation can target this player from newly visible NPCs after
         // the previous dispatch writes the spawn frames to this connection.
@@ -325,6 +327,13 @@ pub(crate) async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Resu
             flush_achievements(&ctx, &mut session.out, active).await?;
         }
     }
+    }
+    .await;
+    if let Some(visit) = session.visit.take() {
+        ctx.npcs.lock().cleanup_solo(visit.character().Id);
+        visit.close().await;
+    }
+    result
 }
 
 /// Counts the achievement events queued while handling a request or timer.

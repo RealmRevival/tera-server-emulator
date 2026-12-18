@@ -108,10 +108,62 @@ pub struct Visit {
     pub party_size: usize,
     /// The last quest journal read, reused until the store's journal version changes.
     pub(crate) journal: crate::quests::JournalCache,
+    /// `close` already saved the character; `Drop` has nothing left to do.
+    closed: bool,
 }
 
-impl Drop for Visit {
-    fn drop(&mut self) {
+/// What a leaving character saves, taken from the visit so the write can run off the
+/// async workers.
+struct Farewell {
+    id: i32,
+    phase: VisitPhase,
+    departing: bool,
+    zone: i32,
+    xyz: [f32; 3],
+    heading: i16,
+    hp: i64,
+    mp: i32,
+}
+
+impl Farewell {
+    fn save(&self, db: &mut tera_database::Store) {
+        // Travel has already committed the destination. During a departure
+        // script the visible coordinates still describe the previous map.
+        let saved = match self.phase {
+            VisitPhase::Selected => Ok(()),
+            VisitPhase::Present if !self.departing => {
+                db.save_world_state(self.id, self.zone, self.xyz, self.heading, self.hp, self.mp)
+            }
+            VisitPhase::Present | VisitPhase::Transferring => {
+                db.save_vitals(self.id, self.hp, self.mp)
+            }
+        };
+        if let Err(e) = saved {
+            tracing::error!("Failed to persist character state: {e}");
+        }
+        db.release(self.id);
+    }
+}
+
+impl Visit {
+    /// Leaves the world and saves the character on a blocking thread. Sessions end their
+    /// visit this way; `Drop` only covers a visit dropped without it (tests, panics).
+    pub async fn close(mut self) {
+        let farewell = self.leave();
+        self.closed = true;
+        let db = self.db.clone();
+        let saved = with_database(db, move |store| {
+            farewell.save(store);
+            Ok(())
+        })
+        .await;
+        if let Err(e) = saved {
+            tracing::error!("Failed to persist character state: {e}");
+        }
+    }
+
+    /// Takes the character out of presence and parties and returns what to save.
+    fn leave(&mut self) -> Farewell {
         let id = self.state.character.Id;
         if self.phase != VisitPhase::Selected {
             self.inbox.close();
@@ -120,28 +172,26 @@ impl Drop for Visit {
             }
             self.parties.lock().disconnect(id);
         }
-
-        // Travel has already committed the destination. During a departure
-        // script the visible coordinates still describe the previous map.
-        let mut db = self.db.lock();
-        let hp = self.state.character.Hp;
-        let mp = self.state.character.Mp;
-        let saved = match self.phase {
-            VisitPhase::Selected => Ok(()),
-            VisitPhase::Present if !self.work_objects.departing() => db.save_world_state(
-                id,
-                self.state.zone,
-                self.state.xyz,
-                self.state.heading,
-                hp,
-                mp,
-            ),
-            VisitPhase::Present | VisitPhase::Transferring => db.save_vitals(id, hp, mp),
-        };
-        if let Err(e) = saved {
-            tracing::error!("Failed to persist character state: {e}");
+        Farewell {
+            id,
+            phase: self.phase,
+            departing: self.work_objects.departing(),
+            zone: self.state.zone,
+            xyz: self.state.xyz,
+            heading: self.state.heading,
+            hp: self.state.character.Hp,
+            mp: self.state.character.Mp,
         }
-        db.release(id);
+    }
+}
+
+impl Drop for Visit {
+    fn drop(&mut self) {
+        if self.closed {
+            return;
+        }
+        let farewell = self.leave();
+        farewell.save(&mut self.db.lock());
     }
 }
 
@@ -235,6 +285,7 @@ impl Visit {
                 achievement_events: Vec::new(),
                 party_size: 0,
                 journal: crate::quests::JournalCache::new(store.journal_version()),
+                closed: false,
             }))
         })
         .await
