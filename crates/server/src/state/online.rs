@@ -296,6 +296,8 @@ pub enum WorkEvent {
         quest: i32,
         task: i32,
     },
+    /// The player won a party dice roll: the drop goes into their bag.
+    RollWon(Box<crate::npcs::LootDrop>),
     /// A GM command from the launcher bridge, run against this player's session.
     Gm {
         line: String,

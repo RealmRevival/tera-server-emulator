@@ -100,6 +100,9 @@ pub struct ItemCatalog {
     /// Passivities an equipped item grants (`ItemData@linkPassivityId`).
     #[serde(default, serialize_with = "serialize_ordered")]
     pub(crate) passivities: HashMap<u32, Vec<i32>>,
+    /// `ItemData@rareGrade` above zero (common items are left out), for party dice rolls.
+    #[serde(default, serialize_with = "serialize_ordered")]
+    pub(crate) rare_grades: HashMap<u32, u8>,
     #[serde(skip)]
     use_effects: HashMap<u32, ItemUseEffect>,
     /// Drops that take effect when picked up (`combatItemType="IMMEDIATE"`, such as motes).
@@ -187,6 +190,7 @@ impl ItemCatalog {
             cooldown_groups: HashMap::new(),
             mix_timing: HashMap::new(),
             passivities: HashMap::new(),
+            rare_grades: HashMap::new(),
             equipment: equipment
                 .into_iter()
                 .map(|row| (row.item_id, row.item_level))
@@ -212,6 +216,16 @@ impl ItemCatalog {
             .get(&template)
             .copied()
             .filter(|&level| level > 0)
+    }
+
+    /// `ItemData@rareGrade` of `template`: 0 for common items, higher for rarer ones.
+    pub fn rare_grade(&self, template: u32) -> u8 {
+        self.rare_grades.get(&template).copied().unwrap_or_default()
+    }
+
+    /// Gear: an item with an equipment level and no use cooldown (consumables have one).
+    pub fn is_gear(&self, template: u32) -> bool {
+        self.item_level(template).is_some() && self.cooldown_sec(template) == 0
     }
 
     pub fn cooldown_sec(&self, template: u32) -> i32 {

@@ -243,6 +243,16 @@ pub(crate) async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Resu
                                     after_world_change(&ctx, &mut session.out, active, Change::Quests).await?;
                                     Vec::new()
                                 }
+                                online::WorkEvent::RollWon(drop) => {
+                                    crate::combat::loot::take_drop(
+                                        ctx.db.clone(),
+                                        ctx.catalog.clone(),
+                                        ctx.npcs.clone(),
+                                        active,
+                                        *drop,
+                                    )
+                                    .await?
+                                }
                                 online::WorkEvent::Gm { line, reply } => {
                                     let outcome = gm::execute(&ctx, active, &line).await?;
                                     let mut frames = outcome.frames;

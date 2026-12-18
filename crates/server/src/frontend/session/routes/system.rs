@@ -128,8 +128,7 @@ pub(super) async fn party(
     };
     let frames = crate::handlers::party::dispatch(
         ctx.db.clone(),
-        &ctx.players,
-        &ctx.parties,
+        (&ctx.players, &ctx.parties, &ctx.npcs),
         active.character().Id,
         code,
         packet,

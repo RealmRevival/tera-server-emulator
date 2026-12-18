@@ -384,6 +384,8 @@ pub struct LootDrop {
     pub owner_game_id: u64,
     pub reserved_until: Instant,
     pub expires_at: Instant,
+    /// The party already rolled for it and everyone passed: the next pickup takes it.
+    pub rolled: bool,
 }
 
 #[derive(Default)]

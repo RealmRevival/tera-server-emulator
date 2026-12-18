@@ -5,6 +5,7 @@
 //! `party/board.rs`.
 
 mod board;
+mod rolls;
 
 use parking_lot::Mutex;
 
@@ -51,6 +52,7 @@ pub struct Directory {
     next_id: u32,
     quest_shares: HashMap<i32, QuestShare>,
     board: board::Board,
+    rolls: rolls::Rolls,
 }
 
 pub type Parties = Arc<Mutex<Directory>>;
@@ -408,6 +410,39 @@ impl Directory {
         }
     }
 
+    /// `/roll` (`C_REQUEST_DICE_THROW`): a number from `min` to `max` that `player`'s party
+    /// (or the player alone) sees as `SMT_CHAT_DICE_THROW`.
+    pub fn throw_dice(&self, online: &Online, player: i32, min: i32, max: i32) -> io::Result<()> {
+        let Some(thrower) = online.players.get(&player) else {
+            return Ok(());
+        };
+        let (min, max) = (min.clamp(0, 9_999), max.clamp(0, 9_999));
+        let (low, high) = (min.min(max), min.max(max));
+        let value = low + (getrandom::u32().unwrap_or(0) % (high - low + 1) as u32) as i32;
+        let frames = crate::social::system_message(
+            "SMT_CHAT_DICE_THROW",
+            &[
+                ("UserName", &thrower.name),
+                ("DiceValue", &value.to_string()),
+                ("MinValue", &low.to_string()),
+                ("MaxValue", &high.to_string()),
+            ],
+        )?;
+        let members: Vec<&Player> = match self.members(player) {
+            [] => vec![thrower],
+            members => members
+                .iter()
+                .filter_map(|member| online.players.get(&member.id))
+                .collect(),
+        };
+        for member in members {
+            for frame in &frames {
+                send(member, frame.clone());
+            }
+        }
+        Ok(())
+    }
+
     /// GM: forms a party of `leader` and `members` at once (`make_party`), leaving any
     /// earlier party first. Returns how many joined besides the leader.
     pub fn gm_make_party(&mut self, leader: Player, members: Vec<Player>) -> io::Result<usize> {
@@ -476,6 +511,7 @@ impl Directory {
     pub fn disconnect(&mut self, player: i32) {
         self.positions_sent.remove(&player);
         self.board.forget(player);
+        self.leave_rolls(player);
         self.invites
             .retain(|_, invite| invite.sender.id != player && invite.recipient.id != player);
         if let Err(error) = self.leave(player) {
@@ -488,6 +524,7 @@ impl Directory {
             return Ok(());
         };
         self.remove_quest_shares(player);
+        self.leave_rolls(player);
         let members = self.groups.get_mut(&id).unwrap();
         let position = members
             .iter()

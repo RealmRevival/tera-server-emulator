@@ -35,6 +35,10 @@ pub(super) async fn handle_loot(
     let Some(drop) = npcs.lock().claim_drop(space, req.GameId, owner, xyz) else {
         return Ok(Vec::new());
     };
+    // A rare drop of a party that rolls for them waits for the roll instead.
+    let Some(drop) = visit.start_party_roll(drop)? else {
+        return Ok(Vec::new());
+    };
     take_drop(db, catalog, npcs, visit, drop).await
 }
 

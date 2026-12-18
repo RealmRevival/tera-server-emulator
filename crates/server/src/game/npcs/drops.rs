@@ -58,6 +58,7 @@ impl NpcRegistry {
                     owner_game_id: owner_gid,
                     reserved_until: now + Duration::from_secs_f64(constant("loot_ownership_sec")),
                     expires_at: now + Duration::from_secs_f64(constant("loot_despawn_sec")),
+                    rolled: false,
                 },
             );
             frames.push(
@@ -109,6 +110,7 @@ impl NpcRegistry {
                 owner_game_id: game_id(owner),
                 reserved_until: now + Duration::from_secs_f64(constant("loot_ownership_sec")),
                 expires_at: now + Duration::from_secs_f64(constant("loot_despawn_sec")),
+                rolled: false,
             },
         );
         S_SPAWN_DROPITEM {
