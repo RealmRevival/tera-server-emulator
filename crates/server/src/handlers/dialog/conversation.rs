@@ -240,12 +240,24 @@ pub async fn dispatch(
                         .map(|npc| npc.name.clone())
                         .filter(|name| !name.trim().is_empty())
                         .unwrap_or_else(|| "Merchant".to_owned());
-                    let storefront = tera_datacenter::Storefront::for_world_merchant(
-                        name,
+                    let goods = tera_assets::merchant_items(
+                        dialog.npc.hunting_zone_id,
+                        dialog.npc.template_id,
+                    );
+                    let storefront = tera_datacenter::Storefront::for_merchant_goods(
+                        name.clone(),
                         shop_zone,
                         shop_xyz,
-                        catalog.shop_items(),
-                    );
+                        goods,
+                    )
+                    .unwrap_or_else(|| {
+                        tera_datacenter::Storefront::for_world_merchant(
+                            name,
+                            shop_zone,
+                            shop_xyz,
+                            catalog.shop_items(),
+                        )
+                    });
                     frames.extend(merchant::open(&storefront, visit)?);
                 }
                 Choice::Banker => {

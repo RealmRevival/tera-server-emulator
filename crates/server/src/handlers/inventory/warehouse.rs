@@ -5,10 +5,12 @@ use super::*;
 use std::sync::atomic::{AtomicI32, Ordering};
 
 const WAREHOUSE_CONTRACT: i32 = 26;
+/// Wire container of the personal bank (`S_VIEW_WARE_EX`, `C_VIEW_WARE`, `C_PUT_WARE_ITEM`).
+const BANK: i32 = 1;
 static NEXT_WAREHOUSE_ID: AtomicI32 = AtomicI32::new(1);
 
 fn personal(kind: i32) -> bool {
-    kind == 1 || kind == Container::Vault as i32
+    kind == BANK
 }
 
 struct Transfer {
@@ -24,27 +26,38 @@ struct Transfer {
 
 impl Inventory<'_> {
     fn warehouse_frame(&self, offset: i32) -> io::Result<Vec<u8>> {
-        let items = self
+        let items: Vec<_> = self
             .db
             .items(self.owner, Container::Vault)
-            .map_err(io::Error::other)?;
+            .map_err(io::Error::other)?
+            .into_iter()
+            .filter(|item| item.position.slot < Container::Vault.destination_capacity())
+            .collect();
         S_VIEW_WARE_EX {
             GameId: self.game_id,
-            Container: Container::Vault as i32,
+            Container: BANK,
             Offset: offset.max(0),
+            MaxUsedSlot: items
+                .iter()
+                .map(|item| item.position.slot as i32)
+                .max()
+                .unwrap_or(0),
+            NumUsedSlots: items.len() as i32,
             Slots: Container::Vault.destination_capacity() as i16,
             Money: self.db.vault_money(self.owner).map_err(io::Error::other)?,
             Items: items
                 .into_iter()
-                .filter(|item| item.position.slot < Container::Vault.destination_capacity())
                 .map(|item| WareItemEntry {
                     Id: item.template as i32,
                     DbId: item.db_id as u64,
                     OwnerId: self.owner as u64,
-                    Slot: item.position.slot as i32,
+                    Container: BANK,
+                    Slot: item.position.slot,
+                    AmountTotal: item.amount as i32,
                     Amount: item.amount as i32,
                     Enchant: item.enchant as i32,
-                    SoulboundStatus: i32::from(item.soulbound),
+                    Soulbound: item.soulbound,
+                    ..Default::default()
                 })
                 .collect(),
             ..Default::default()

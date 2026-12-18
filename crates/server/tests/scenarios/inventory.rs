@@ -235,7 +235,7 @@ async fn inventory_mutations_persist_and_publish_equipment_to_peers() {
     let vault = alice.receive::<S_VIEW_WARE_EX>().await;
     assert_eq!(
         (vault.Container, vault.Offset, vault.Items[0].DbId),
-        (100, 7, 100)
+        (1, 7, 100)
     );
 
     // Invalid amounts must leave the stack untouched and send no inventory refresh.

@@ -17,6 +17,7 @@ use roxmltree::{Document, Node};
 
 mod class;
 mod coverage;
+mod items;
 mod npc;
 mod quests;
 mod skills;
@@ -24,6 +25,7 @@ mod world;
 
 use class::*;
 use coverage::*;
+use items::*;
 use npc::*;
 use quests::*;
 use skills::*;
@@ -179,6 +181,8 @@ pub fn generate(directory: &Path) -> io::Result<Vec<Table>> {
     tables.push(task_abnormalities(directory)?);
     tables.push(abnormality_tasks(directory)?);
     tables.push(item_sections(directory)?);
+    tables.push(item_levels(directory)?);
+    tables.push(merchant_items(directory)?);
     tables.push(achievement_any_condition(directory)?);
     tables.push(boss_gauge_layers(directory)?);
     tables.extend(skill_links(directory)?);

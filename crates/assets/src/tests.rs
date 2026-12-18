@@ -68,6 +68,36 @@ fn tables_parse_and_cover_every_class_and_level() {
 }
 
 #[test]
+fn equipment_item_level_follows_level_table_and_enchant_steps() {
+    // Brawler starter gear: the weapon starts at 5, the armour at 1.
+    assert_eq!(equipment_item_level(82005, 0), Some(5.0));
+    assert_eq!(equipment_item_level(15001, 0), Some(1.0));
+    assert_eq!(equipment_item_level(u32::MAX, 0), None);
+    // Enchant steps 11 and up add more than the ordinary step.
+    let plus_12 = equipment_item_level(89157, 12).unwrap();
+    assert!((plus_12 - (448.0 + 10.0 * 0.9 + 2.0 * 1.1)).abs() < 1e-3);
+}
+
+#[test]
+fn world_merchants_sell_their_historical_lists() {
+    // Aldrey, Tiarania's general store: lists 1601 and 1602 of menu 59901.
+    let aldrey = merchant_items(827, 206);
+    assert_eq!(aldrey.len(), 12);
+    assert_eq!(
+        aldrey[0],
+        MerchantItem {
+            item_id: 200001,
+            buy_price: 5000,
+            sell_price: 500
+        }
+    );
+    assert!(
+        merchant_items(827, 209).is_empty(),
+        "the banker sells nothing"
+    );
+}
+
+#[test]
 fn class_resources_follow_level_and_class() {
     let warrior = class_resource(0, 1).unwrap();
     assert_eq!((warrior.max, warrior.initial()), (1500, 1500));

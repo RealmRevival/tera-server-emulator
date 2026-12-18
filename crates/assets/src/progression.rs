@@ -107,3 +107,54 @@ pub fn achievement_any_condition(id: i32) -> bool {
         })
         .contains(&id)
 }
+
+struct ItemLevel {
+    base: f32,
+    per_enchant: f32,
+    steps: Vec<(i32, f32)>,
+}
+
+/// Equipment level of `item` at `enchant` (`progression/item_levels.tsv`, the historical
+/// `EquipmentItemLevelData`): its base level plus what each enchant step up to `enchant` adds.
+/// `None` for items the table does not list.
+pub fn equipment_item_level(item: u32, enchant: i32) -> Option<f32> {
+    static TABLE: OnceLock<HashMap<u32, ItemLevel>> = OnceLock::new();
+    let table = TABLE.get_or_init(|| {
+        rows(crate::tables::ITEM_LEVELS)
+            .map(|row| {
+                let steps = match row.text(3) {
+                    "-" => Vec::new(),
+                    text => text
+                        .split(',')
+                        .map(|step| {
+                            let (step, value) = step.split_once(':').unwrap_or_else(|| {
+                                panic!("{}:{}: invalid enchant step", row.name, row.line)
+                            });
+                            (
+                                step.parse().expect("enchant step"),
+                                value.parse().expect("enchant step value"),
+                            )
+                        })
+                        .collect(),
+                };
+                let level = ItemLevel {
+                    base: row.get(1),
+                    per_enchant: row.get(2),
+                    steps,
+                };
+                (row.get(0), level)
+            })
+            .collect()
+    });
+    let level = table.get(&item)?;
+    let added: f32 = (1..=enchant.max(0))
+        .map(|step| {
+            level
+                .steps
+                .iter()
+                .find(|(at, _)| *at == step)
+                .map_or(level.per_enchant, |(_, value)| *value)
+        })
+        .sum();
+    Some(level.base + added)
+}

@@ -65,8 +65,15 @@ pub(crate) fn item_level(catalog: &RuntimeCatalog, equipped: &[Item]) -> f32 {
         if weight == 0.0 {
             continue;
         }
-        if let Some(level) = catalog.items.item_level(item.template) {
-            weighted += (level as f32 + item.enchant as f32 * 2.0) * weight;
+        let level =
+            tera_assets::equipment_item_level(item.template, item.enchant as i32).or_else(|| {
+                catalog
+                    .items
+                    .item_level(item.template)
+                    .map(|level| level as f32 + item.enchant as f32 * 2.0)
+            });
+        if let Some(level) = level {
+            weighted += level * weight;
             matched = true;
         }
     }
