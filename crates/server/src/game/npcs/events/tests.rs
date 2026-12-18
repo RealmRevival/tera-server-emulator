@@ -491,3 +491,65 @@ fn player_counts_gauges_conversations_work_objects_and_wipes_start_groups() {
     players.lock().players.get_mut(&1).unwrap().hp = 0;
     assert!(messages(&mut registry).contains(&message("wipe")));
 }
+
+#[test]
+fn sound_camera_and_territory_abnormality_steps_reach_the_players() {
+    let catalog = Arc::new(catalog_with(
+        r#"{"dungeonEvents": [
+            {"zoneId": 9088, "trigger": {"userCountInDungeon": 1}, "tasks": [
+                {"action": {"sound": {"id": 54003, "kind": 0, "on": true}}},
+                {"action": {"cameraSet": {"territory": 5, "on": true}}},
+                {"action": {"abnormalityTerritory": {"territory": 5, "on": true}}}]}
+        ],
+        "eventTerritories": [{"id": 5, "fence": [[0.0, -100.0], [200.0, -100.0],
+            [200.0, 100.0], [0.0, 100.0]], "minZ": -100.0, "maxZ": 100.0,
+            "abnormality": 7000085, "camera": [10, 20]}]}"#,
+    ));
+    let space = WorldSpace::Shared(ZONE);
+    let mut registry = NpcRegistry::default();
+    registry.attach_catalog(catalog.clone());
+    registry.ensure_space(space, &catalog);
+    let (mailbox, mut inbox) = mpsc::channel(256);
+    let (work, mut work_inbox) = mpsc::channel(64);
+    let players = Players::default();
+    players
+        .lock()
+        .players
+        .insert(1, player(&registry, mailbox, work));
+    registry.player_moved(space, 1, [60.0, 0.0, 0.0], true);
+    let usage = crate::fallbacks::Usage::default();
+    registry.tick(&players, &usage, None);
+    registry.tick(&players, &usage, None);
+    let frames: Vec<Vec<u8>> = std::iter::from_fn(|| inbox.try_recv().ok()).collect();
+    let sound = S_PLAY_EVENT_SOUND {
+        Id: 54003,
+        Type: 0,
+        Enabled: true,
+    }
+    .encode()
+    .unwrap();
+    let camera = S_DUNGEON_CAMERA_SET {
+        Enabled: true,
+        Default: 10,
+        Max: 20,
+    }
+    .encode()
+    .unwrap();
+    assert!(frames.contains(&sound));
+    assert!(frames.contains(&camera));
+    let events: Vec<WorkEvent> = std::iter::from_fn(|| work_inbox.try_recv().ok()).collect();
+    assert!(
+        events
+            .iter()
+            .any(|event| matches!(event, WorkEvent::Abnormality { id, .. } if *id == IMMUNITY))
+    );
+    // Leaving the territory takes the abnormality away.
+    registry.player_moved(space, 1, [500.0, 0.0, 0.0], true);
+    registry.tick(&players, &usage, None);
+    let events: Vec<WorkEvent> = std::iter::from_fn(|| work_inbox.try_recv().ok()).collect();
+    assert!(
+        events
+            .iter()
+            .any(|event| matches!(event, WorkEvent::EndAbnormality(id) if *id == IMMUNITY))
+    );
+}

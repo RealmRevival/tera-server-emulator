@@ -194,8 +194,31 @@ pub enum DungeonEventAction {
     EventGauge(EventGaugeChange),
     /// Switches the AI of matching NPCs to another pattern list (`changePatternList`).
     ChangePatternList(EventPatternList),
+    /// Turns a territory's abnormality on or off (`turnAbnormalityTerritory`): while on,
+    /// players inside it carry the territory's `Attribute@abnormality`.
+    AbnormalityTerritory(EventTerritoryToggle),
+    /// Sets or releases the territory's camera zoom (`cameraSet`, `S_DUNGEON_CAMERA_SET`).
+    CameraSet(EventTerritoryToggle),
+    /// Starts or stops an event sound (`soundOn`, `soundOff`, `S_PLAY_EVENT_SOUND`).
+    Sound(EventSound),
     /// Only waits (a leading `empty` task).
     Wait,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EventTerritoryToggle {
+    pub territory: u32,
+    pub on: bool,
+}
+
+/// An event sound: `kind` 0 is background music, 1 a sound effect and 2 additional music.
+#[derive(Clone, Copy, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EventSound {
+    pub id: u32,
+    pub kind: u32,
+    pub on: bool,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize)]
@@ -326,6 +349,12 @@ pub struct EventTerritory {
     /// pre-spawned statically when a zone space initializes.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub event_only: bool,
+    /// `Attribute@abnormality`: what a `turnAbnormalityTerritory` step gives players inside.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub abnormality: Option<u32>,
+    /// `DungeonTrigger@cameraCurrentZoom` and `cameraMaxZoom`, for `cameraSet`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub camera: Option<[u32; 2]>,
 }
 
 impl EventTerritory {
@@ -433,11 +462,20 @@ impl DungeonEvents {
     pub fn watched_territories(&self, zone_id: i32) -> impl Iterator<Item = &EventTerritory> {
         let mut ids: Vec<u32> = self
             .in_zone(zone_id)
-            .filter_map(|(_, event)| match event.trigger {
-                DungeonEventTrigger::EnterTerritory { territory, .. }
-                | DungeonEventTrigger::LeaveTerritory(territory)
-                | DungeonEventTrigger::UserCountInTerritory { territory, .. } => Some(territory),
-                _ => None,
+            .flat_map(|(_, event)| {
+                let trigger = match event.trigger {
+                    DungeonEventTrigger::EnterTerritory { territory, .. }
+                    | DungeonEventTrigger::LeaveTerritory(territory)
+                    | DungeonEventTrigger::UserCountInTerritory { territory, .. } => {
+                        Some(territory)
+                    }
+                    _ => None,
+                };
+                let steps = event.tasks.iter().filter_map(|task| match task.action {
+                    DungeonEventAction::AbnormalityTerritory(toggle) => Some(toggle.territory),
+                    _ => None,
+                });
+                trigger.into_iter().chain(steps)
             })
             .collect();
         ids.sort_unstable();

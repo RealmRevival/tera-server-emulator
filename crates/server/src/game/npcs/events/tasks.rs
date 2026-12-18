@@ -129,6 +129,37 @@ impl NpcRegistry {
                 }
             }
             DungeonEventAction::EventGauge(change) => self.change_gauge(online, space, change),
+            DungeonEventAction::AbnormalityTerritory(toggle) => {
+                self.toggle_abnormal_territory(online, catalog, space, *toggle);
+            }
+            DungeonEventAction::CameraSet(toggle) => {
+                let [current, max] = catalog
+                    .combat
+                    .dungeon_events()
+                    .territory(toggle.territory)
+                    .and_then(|row| row.camera)
+                    .unwrap_or_default();
+                if let Ok(frame) = (S_DUNGEON_CAMERA_SET {
+                    Enabled: toggle.on,
+                    Default: if toggle.on { current } else { 0 },
+                    Max: if toggle.on { max } else { 0 },
+                })
+                .encode()
+                {
+                    broadcast_space(online, space, &frame);
+                }
+            }
+            DungeonEventAction::Sound(sound) => {
+                if let Ok(frame) = (S_PLAY_EVENT_SOUND {
+                    Id: sound.id,
+                    Type: sound.kind,
+                    Enabled: sound.on,
+                })
+                .encode()
+                {
+                    broadcast_space(online, space, &frame);
+                }
+            }
             DungeonEventAction::ChangePatternList(change) => {
                 for npc in self
                     .npcs
@@ -139,6 +170,59 @@ impl NpcRegistry {
                 }
             }
             DungeonEventAction::Wait => {}
+        }
+    }
+
+    /// Turns a territory abnormality on or off and gives it to, or takes it from, the players
+    /// standing inside.
+    fn toggle_abnormal_territory(
+        &mut self,
+        online: &Online,
+        catalog: &RuntimeCatalog,
+        space: WorldSpace,
+        toggle: tera_datacenter::EventTerritoryToggle,
+    ) {
+        let key = (space, toggle.territory);
+        let changed = if toggle.on {
+            self.events.abnormal_territories.insert(key)
+        } else {
+            self.events.abnormal_territories.remove(&key)
+        };
+        let Some(id) = catalog
+            .combat
+            .dungeon_events()
+            .territory(toggle.territory)
+            .and_then(|row| row.abnormality)
+        else {
+            return;
+        };
+        if !changed {
+            return;
+        }
+        let duration_ms = catalog.abnormality_duration(id).unwrap_or(0);
+        for player in online.players.values() {
+            if !space.contains_player(player.id, player.zone)
+                || !self
+                    .events
+                    .triggers
+                    .is_inside(space, player.id, toggle.territory)
+            {
+                continue;
+            }
+            let event = if toggle.on {
+                if player.hp <= 0 || duration_ms == 0 {
+                    continue;
+                }
+                WorkEvent::Abnormality {
+                    origin: [player.x, player.y, player.z],
+                    radius: WHOLE_SPACE,
+                    id,
+                    duration_ms,
+                }
+            } else {
+                WorkEvent::EndAbnormality(id)
+            };
+            let _ = player.work_mailbox.try_send(event);
         }
     }
 

@@ -256,7 +256,7 @@ pub(super) fn import(
             if triggers.is_empty() {
                 continue;
             }
-            let tasks = read_tasks(group, catalog, &mut territory_ids, report);
+            let tasks = read_tasks(group, catalog, &mut territory_ids, &mut fenced, report);
             if !tasks
                 .iter()
                 .any(|task| !matches!(task.action, DungeonEventAction::Wait))
@@ -289,6 +289,7 @@ fn read_tasks(
     group: Node<'_, '_>,
     catalog: &RuntimeCatalog,
     territories: &mut BTreeSet<u32>,
+    fenced: &mut BTreeSet<u32>,
     report: &mut EventReport,
 ) -> Vec<DungeonEventTask> {
     let mut tasks: Vec<DungeonEventTask> = Vec::new();
@@ -392,6 +393,42 @@ fn read_tasks(
             }),
             "updatequest" => quest_step(Some(row)).map(DungeonEventAction::UpdateQuest),
             "eventgage" => event_gauge(row),
+            "turnabnormalityterritory" | "cameraset" => territory(row).map(|territory| {
+                fenced.insert(territory);
+                let toggle = crate::EventTerritoryToggle {
+                    territory,
+                    on: row
+                        .attribute("turn")
+                        .is_some_and(|turn| turn.eq_ignore_ascii_case("on")),
+                };
+                if kind == "cameraset" {
+                    DungeonEventAction::CameraSet(toggle)
+                } else {
+                    DungeonEventAction::AbnormalityTerritory(toggle)
+                }
+            }),
+            "soundon" | "soundoff" => {
+                let kind_id = match row
+                    .attribute("soundType")
+                    .unwrap_or("effectSound")
+                    .trim()
+                    .to_ascii_lowercase()
+                    .as_str()
+                {
+                    "bgm" => Some(0),
+                    "effectsound" => Some(1),
+                    "additionalbgm" => Some(2),
+                    _ => None,
+                };
+                let id = u32::try_from(integer(row, "soundId")).unwrap_or(0);
+                kind_id.map(|sound_kind| {
+                    DungeonEventAction::Sound(crate::EventSound {
+                        id,
+                        kind: sound_kind,
+                        on: kind == "soundon",
+                    })
+                })
+            }
             "changepatternlist" => event_npc(row.attribute("targetNpcId")).and_then(|npc| {
                 let list = u32::try_from(integer(row, "patternListId")).ok()?;
                 (list > 0).then_some(DungeonEventAction::ChangePatternList(
@@ -551,20 +588,35 @@ fn import_territories(
                 let points: Vec<[f32; 3]> = children(territory, "Fence")
                     .filter_map(|fence| read_position(&mut fence.attribute("pos")?.split(',')))
                     .collect();
+                let abnormality = children(territory, "Attribute")
+                    .next()
+                    .and_then(|row| u32::try_from(integer(row, "abnormality")).ok())
+                    .filter(|id| *id > 0 && catalog.abnormality_duration(*id).is_some());
+                let camera = children(territory, "DungeonTrigger")
+                    .next()
+                    .and_then(|row| {
+                        let zoom = |name| u32::try_from(integer(row, name)).ok();
+                        let (current, max) = (zoom("cameraCurrentZoom")?, zoom("cameraMaxZoom")?);
+                        (current > 0 || max > 0).then_some([current, max])
+                    });
                 if points.len() >= 3 {
                     let low = points.iter().map(|p| p[2]).fold(f32::INFINITY, f32::min);
                     let high = points
                         .iter()
                         .map(|p| p[2])
                         .fold(f32::NEG_INFINITY, f32::max);
-                    fences.insert(
-                        id,
-                        json!({
-                            "fence": points.iter().map(|p| [p[0], p[1]]).collect::<Vec<_>>(),
-                            "minZ": low - number(territory.attribute("subtractMinZ")).unwrap_or(0.0),
-                            "maxZ": high + number(territory.attribute("addMaxZ")).unwrap_or(0.0),
-                        }),
-                    );
+                    let mut fence = json!({
+                        "fence": points.iter().map(|p| [p[0], p[1]]).collect::<Vec<_>>(),
+                        "minZ": low - number(territory.attribute("subtractMinZ")).unwrap_or(0.0),
+                        "maxZ": high + number(territory.attribute("addMaxZ")).unwrap_or(0.0),
+                    });
+                    if let Some(abnormality) = abnormality {
+                        fence["abnormality"] = json!(abnormality);
+                    }
+                    if let Some(camera) = camera {
+                        fence["camera"] = json!(camera);
+                    }
+                    fences.insert(id, fence);
                 }
             }
             if !wanted.contains(&id) {

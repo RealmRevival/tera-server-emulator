@@ -44,6 +44,13 @@ impl TriggerState {
         self.annihilated.retain(|space| !gone(*space));
     }
 
+    /// Whether the player stands inside the watched territory.
+    pub(super) fn is_inside(&self, space: WorldSpace, char_id: i32, territory: u32) -> bool {
+        self.inside
+            .get(&(space, char_id))
+            .is_some_and(|inside| inside.contains(&territory))
+    }
+
     /// Forgets a player who left the world or travelled, in every space.
     pub(super) fn forget_player(&mut self, char_id: i32) {
         self.inside.retain(|(_, id), _| *id != char_id);
@@ -97,6 +104,34 @@ impl NpcRegistry {
             .get(&(space, char_id))
             .cloned()
             .unwrap_or_default();
+        // Territory abnormalities follow the player in and out.
+        for &territory in now_inside.symmetric_difference(&before) {
+            if !self
+                .events
+                .abnormal_territories
+                .contains(&(space, territory))
+            {
+                continue;
+            }
+            let Some(id) = events.territory(territory).and_then(|row| row.abnormality) else {
+                continue;
+            };
+            let event = if now_inside.contains(&territory) {
+                let duration_ms = catalog.abnormality_duration(id).unwrap_or(0);
+                if !alive || duration_ms == 0 {
+                    continue;
+                }
+                crate::online::WorkEvent::Abnormality {
+                    origin: xyz,
+                    radius: f32::MAX.sqrt(),
+                    id,
+                    duration_ms,
+                }
+            } else {
+                crate::online::WorkEvent::EndAbnormality(id)
+            };
+            self.events.player_events.push((char_id, event));
+        }
         for &territory in now_inside.difference(&before) {
             if !alive {
                 continue;

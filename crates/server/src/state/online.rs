@@ -277,6 +277,8 @@ pub enum WorkEvent {
         exp: i64,
     },
     /// A scripted event of the player's space finished a quest's dungeon-event task.
+    /// Ends an abnormality the player carries (a territory abnormality left behind).
+    EndAbnormality(u32),
     QuestTask {
         quest: i32,
         task: i32,

@@ -52,6 +52,10 @@ pub(super) struct EventRuntime {
     pub(super) triggers: super::event_triggers::TriggerState,
     /// Named event gauges (`eventGage`) by space and whitespace-free name.
     gauges: HashMap<(WorldSpace, String), gauges::Gauge>,
+    /// Territories whose abnormality a `turnAbnormalityTerritory` step turned on.
+    pub(super) abnormal_territories: HashSet<(WorldSpace, u32)>,
+    /// Player notices produced outside the tick (territory abnormalities), delivered by it.
+    pub(super) player_events: Vec<(i32, WorkEvent)>,
 }
 
 #[derive(Clone, Copy)]
@@ -71,6 +75,7 @@ impl EventRuntime {
         self.disabled_groups.retain(|(space, _)| !gone(*space));
         self.pending.retain(|(space, _)| !gone(*space));
         self.gauges.retain(|(space, _), _| !gone(*space));
+        self.abnormal_territories.retain(|(space, _)| !gone(*space));
         self.triggers.forget_space(gone);
     }
 
@@ -160,6 +165,11 @@ impl NpcRegistry {
         };
         self.check_npc_states();
         self.check_player_counts(online);
+        for (char_id, event) in std::mem::take(&mut self.events.player_events) {
+            if let Some(player) = online.players.get(&char_id) {
+                let _ = player.work_mailbox.try_send(event);
+            }
+        }
         let mut due_timers = Vec::new();
         self.events.timers.retain(|(space, name), &mut due| {
             if now >= due {

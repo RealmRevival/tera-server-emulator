@@ -187,6 +187,9 @@ pub(crate) async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Resu
                                 {
                                     active.apply_abnormality(id, duration_ms)?
                                 }
+                                online::WorkEvent::EndAbnormality(id) => {
+                                    active.end_abnormalities(|carried| carried == id)?
+                                }
                                 online::WorkEvent::NpcKilled { npc_id, xyz, template } => {
                                     crate::combat::loot::on_monster_killed(
                                         ctx.db.clone(),
