@@ -421,3 +421,41 @@ async fn channel_lists_and_private_channels_carry_chat() {
     drop(boris);
     server.await.unwrap();
 }
+
+#[tokio::test]
+async fn placed_signs_show_to_the_space_and_only_their_owner_removes_them() {
+    let (address, server) = start_test_world(None).await;
+    let mut alice = TestClient::connect(address, "first", 1).await;
+    let mut boris = TestClient::connect(address, "second", 2).await;
+    alice
+        .send(C_SPAWN_BUILD_OBJECT {
+            Message: "Raid at noon".into(),
+            ItemId: 1,
+            Heading: 0,
+        })
+        .await;
+    let sign = boris.receive_next::<S_SPAWN_BUILD_OBJECT>().await;
+    assert_eq!(
+        (sign.OwnerName.as_str(), sign.Message.as_str()),
+        ("Alice", "Raid at noon")
+    );
+    alice.receive_next::<S_SPAWN_BUILD_OBJECT>().await;
+    // Another player cannot take the sign down.
+    boris
+        .send(C_DESPAWN_BUILD_OBJECT {
+            GameId: sign.GameId,
+        })
+        .await;
+    alice
+        .send(C_DESPAWN_BUILD_OBJECT {
+            GameId: sign.GameId,
+        })
+        .await;
+    assert_eq!(
+        boris.receive_next::<S_DESPAWN_BUILD_OBJECT>().await.GameId,
+        sign.GameId
+    );
+    drop(alice);
+    drop(boris);
+    server.await.unwrap();
+}

@@ -461,6 +461,7 @@ impl NpcRegistry {
             .forget_spaces(|space| matches!(space, WorldSpace::Solo(_, owner) if owner == char_id));
         self.geo
             .forget_spaces(|space| matches!(space, WorldSpace::Solo(_, owner) if owner == char_id));
+        self.geo.forget_owner(char_id);
         self.events.triggers.forget_player(char_id);
     }
 }

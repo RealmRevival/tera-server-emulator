@@ -254,6 +254,8 @@ impl Registry {
             C_TELEPORT_TO_POS => C_TELEPORT_TO_POS => Services,
             C_REPLY_TELEPORT => C_REPLY_TELEPORT => Services,
             C_GET_IN_SHUTTLE => C_GET_IN_SHUTTLE => Services,
+            C_SPAWN_BUILD_OBJECT => C_SPAWN_BUILD_OBJECT => Channels,
+            C_DESPAWN_BUILD_OBJECT => C_DESPAWN_BUILD_OBJECT => Channels,
             C_GET_OUT_SHUTTLE => C_GET_OUT_SHUTTLE => Services,
             C_REQUEST_RIGHT_ITEM_LIST => RightItemsPacket => Services,
             C_EVENT_GUIDE => EventGuidePacket => Services,

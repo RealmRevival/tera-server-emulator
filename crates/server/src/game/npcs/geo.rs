@@ -21,6 +21,14 @@ pub(super) struct GeoRuntime {
     spaces: HashSet<WorldSpace>,
     doors: HashMap<(WorldSpace, u32), Door>,
     shuttles: HashMap<(WorldSpace, u32), Shuttle>,
+    /// Signs players placed (`C_SPAWN_BUILD_OBJECT`), by game ID.
+    signs: HashMap<u64, Sign>,
+}
+
+struct Sign {
+    space: WorldSpace,
+    owner: i32,
+    frame: Vec<u8>,
 }
 
 struct Door {
@@ -42,6 +50,12 @@ impl GeoRuntime {
         self.spaces.retain(|space| !gone(*space));
         self.doors.retain(|(space, _), _| !gone(*space));
         self.shuttles.retain(|(space, _), _| !gone(*space));
+        self.signs.retain(|_, sign| !gone(sign.space));
+    }
+
+    /// Drops the signs of a player who left the world.
+    pub(super) fn forget_owner(&mut self, owner: i32) {
+        self.signs.retain(|_, sign| sign.owner != owner);
     }
 }
 
@@ -166,7 +180,76 @@ impl NpcRegistry {
                 .encode()
                 .ok()
             });
-        doors.chain(shuttles).collect()
+        let signs = self
+            .geo
+            .signs
+            .values()
+            .filter(|sign| sign.space == space)
+            .map(|sign| sign.frame.clone());
+        doors.chain(shuttles).chain(signs).collect()
+    }
+
+    /// Places a player's sign; a player keeps one sign at a time.
+    pub fn place_sign(
+        &mut self,
+        online: &Online,
+        space: WorldSpace,
+        owner: (i32, &str),
+        (item_id, xyz, heading, message): (u32, [f32; 3], i16, String),
+    ) {
+        self.remove_signs_of(online, owner.0);
+        let game_id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
+        let Ok(frame) = (S_SPAWN_BUILD_OBJECT {
+            OwnerName: owner.1.to_owned(),
+            Message: message,
+            GameId: game_id,
+            ItemId: item_id,
+            X: xyz[0],
+            Y: xyz[1],
+            Z: xyz[2],
+            Heading: heading,
+            ..Default::default()
+        })
+        .encode() else {
+            return;
+        };
+        broadcast_space(online, space, &frame);
+        self.geo.signs.insert(
+            game_id,
+            Sign {
+                space,
+                owner: owner.0,
+                frame,
+            },
+        );
+    }
+
+    /// Removes the sign `game_id` if `owner` placed it.
+    pub fn remove_sign(&mut self, online: &Online, owner: i32, game_id: u64) {
+        if self
+            .geo
+            .signs
+            .get(&game_id)
+            .is_some_and(|sign| sign.owner == owner)
+            && let Some(sign) = self.geo.signs.remove(&game_id)
+            && let Ok(frame) = (S_DESPAWN_BUILD_OBJECT { GameId: game_id }).encode()
+        {
+            broadcast_space(online, sign.space, &frame);
+        }
+    }
+
+    /// Removes every sign `owner` placed, when they place another or leave the world.
+    pub fn remove_signs_of(&mut self, online: &Online, owner: i32) {
+        let ids: Vec<u64> = self
+            .geo
+            .signs
+            .iter()
+            .filter(|(_, sign)| sign.owner == owner)
+            .map(|(&id, _)| id)
+            .collect();
+        for id in ids {
+            self.remove_sign(online, owner, id);
+        }
     }
 
     /// Opens a door (`dynamicGeo`) and shows it open to the space.

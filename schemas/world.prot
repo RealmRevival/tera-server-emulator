@@ -118,6 +118,32 @@ packet S_GET_OUT_SHUTTLE {
     float Z;
 }
 
+packet C_SPAWN_BUILD_OBJECT {
+    string Message;
+    uint32 ItemId;
+    int16 Heading;
+}
+
+packet S_SPAWN_BUILD_OBJECT {
+    string OwnerName;
+    string Message;
+    uint64 GameId;
+    uint32 ItemId;
+    float X;
+    float Y;
+    float Z;
+    int16 Heading;
+    byte Unk = 0;
+}
+
+packet C_DESPAWN_BUILD_OBJECT {
+    uint64 GameId;
+}
+
+packet S_DESPAWN_BUILD_OBJECT {
+    uint64 GameId;
+}
+
 packet C_LIST_CHANNEL {
     int32 Unk = 0;
     int32 Zone;

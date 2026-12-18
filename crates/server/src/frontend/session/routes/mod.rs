@@ -63,7 +63,31 @@ pub(super) async fn run(
             let Some(active) = entered(&mut session.visit) else {
                 return Ok(Pass);
             };
-            let frames = crate::channels::dispatch(&ctx.players, active, code, packet)?;
+            let frames = match code {
+                opcode::C_SPAWN_BUILD_OBJECT => {
+                    let request = C_SPAWN_BUILD_OBJECT::decode(packet)?;
+                    let message: String = request.Message.chars().take(64).collect();
+                    let (space, (_, xyz)) = (active.world_space(), active.location());
+                    let owner = (active.character().Id, active.character().Name.clone());
+                    let mut npcs = ctx.npcs.lock();
+                    let online = ctx.players.lock();
+                    npcs.place_sign(
+                        &online,
+                        space,
+                        (owner.0, &owner.1),
+                        (request.ItemId, xyz, request.Heading, message),
+                    );
+                    Vec::new()
+                }
+                opcode::C_DESPAWN_BUILD_OBJECT => {
+                    let id = C_DESPAWN_BUILD_OBJECT::decode(packet)?.GameId;
+                    let mut npcs = ctx.npcs.lock();
+                    let online = ctx.players.lock();
+                    npcs.remove_sign(&online, active.character().Id, id);
+                    Vec::new()
+                }
+                _ => crate::channels::dispatch(&ctx.players, active, code, packet)?,
+            };
             session.out.send_all(frames).await?;
             Ok(Handled)
         }
