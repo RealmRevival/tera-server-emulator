@@ -59,6 +59,104 @@ packet S_SPAWN_ME {
     bool Alive = true;
     bool Lord;
 }
+packet C_LIST_CHANNEL {
+    int32 Unk = 0;
+    int32 Zone;
+}
+
+struct ChannelEntry {
+    int32 Channel;
+    int32 Density;
+}
+
+packet S_LIST_CHANNEL {
+    int32 Unk = 0;
+    int32 Zone;
+    array<ChannelEntry> Channels;
+}
+
+packet C_SELECT_CHANNEL {
+    int32 Unk = 0;
+    int32 Zone;
+    int32 Channel;
+}
+
+packet S_CANCEL_SELECT_CHANNEL {
+    byte Unk = 0;
+}
+
+packet C_CANCEL_SELECT_CHANNEL {
+}
+
+struct PrivateChannelMemberId {
+    uint32 PlayerId;
+}
+
+packet C_CREATE_PRIVATE_CHANNEL {
+    array<PrivateChannelMemberId> Members;
+    string Name;
+    uint16 Password;
+}
+
+packet C_EDIT_PRIVATE_CHANNEL {
+    array<PrivateChannelMemberId> Members;
+    string Name;
+    uint16 Password;
+}
+
+packet C_JOIN_PRIVATE_CHANNEL {
+    uint16 Password;
+    string Name;
+}
+
+packet C_LEAVE_PRIVATE_CHANNEL {
+    uint16 Index;
+}
+
+struct PrivateChannelUnk {
+    int32 Unk;
+}
+
+packet S_JOIN_PRIVATE_CHANNEL {
+    array<PrivateChannelUnk> Unk;
+    string Name;
+    int32 Index;
+    int32 ChannelId;
+}
+
+packet S_LEAVE_PRIVATE_CHANNEL {
+    int32 ChannelId;
+}
+
+packet S_PRIVATE_CHANNEL_NOTICE {
+    int32 ChannelId;
+    uint32 Event;
+    string Name;
+}
+
+packet C_REQUEST_PRIVATE_CHANNEL_INFO {
+    int32 ChannelId;
+}
+
+struct PrivateChannelMemberName {
+    string Name;
+}
+
+struct PrivateChannelFriend {
+    string Name;
+    uint32 PlayerId;
+    uint32 Class;
+    uint32 Level;
+    uint32 Group;
+}
+
+packet S_REQUEST_PRIVATE_CHANNEL_INFO {
+    array<PrivateChannelFriend> Friends;
+    array<PrivateChannelMemberName> Members;
+    bool Owner;
+    uint16 Password;
+}
+
 packet S_CURRENT_CHANNEL {
     int32 Zone;
     int32 Channel = 1;

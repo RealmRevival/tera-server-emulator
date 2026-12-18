@@ -165,6 +165,7 @@ impl Online {
     }
 
     pub fn remove(&mut self, actor: i32) {
+        crate::channels::leave_all(self, actor);
         self.players.remove(&actor);
         let viewers: Vec<_> = self
             .players

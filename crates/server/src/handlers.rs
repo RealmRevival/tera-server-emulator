@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
+pub(crate) mod channels;
 pub(crate) mod companions;
 pub(crate) mod consumables;
 pub(crate) mod dialog;
@@ -99,6 +100,7 @@ pub enum Handler {
     SectionVisit,
     Social,
     Chat,
+    Channels,
     Party,
     System,
     Lobby,
@@ -130,6 +132,7 @@ impl Handler {
             Self::SectionVisit => "session.route.section_visit",
             Self::Social => "session.route.social",
             Self::Chat => "session.route.chat",
+            Self::Channels => "session.route.channels",
             Self::Party => "session.route.party",
             Self::System => "session.route.system",
             Self::Lobby => "session.route.lobby",
@@ -268,6 +271,14 @@ impl Registry {
             C_REMOVE_BLOCKED_USER => C_REMOVE_BLOCKED_USER => Social,
             C_WHISPER => C_WHISPER => Social,
             C_CHAT => C_CHAT => Chat,
+            C_LIST_CHANNEL => C_LIST_CHANNEL => Channels,
+            C_SELECT_CHANNEL => C_SELECT_CHANNEL => Channels,
+            C_CANCEL_SELECT_CHANNEL => C_CANCEL_SELECT_CHANNEL => Channels,
+            C_CREATE_PRIVATE_CHANNEL => C_CREATE_PRIVATE_CHANNEL => Channels,
+            C_EDIT_PRIVATE_CHANNEL => C_EDIT_PRIVATE_CHANNEL => Channels,
+            C_JOIN_PRIVATE_CHANNEL => C_JOIN_PRIVATE_CHANNEL => Channels,
+            C_LEAVE_PRIVATE_CHANNEL => C_LEAVE_PRIVATE_CHANNEL => Channels,
+            C_REQUEST_PRIVATE_CHANNEL_INFO => C_REQUEST_PRIVATE_CHANNEL_INFO => Channels,
             C_REQUEST_CONTRACT => C_REQUEST_CONTRACT => Party,
             C_REPLY_THROUGH_ARBITER_CONTRACT => PartyArbiterReplyPacket => Party,
             C_ACCEPT_CONTRACT => C_ACCEPT_CONTRACT => Party,

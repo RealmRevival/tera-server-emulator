@@ -340,3 +340,84 @@ async fn learned_companion_follows_and_leaves_with_its_owner() {
     drop(boris);
     server.await.unwrap();
 }
+
+#[tokio::test]
+async fn channel_lists_and_private_channels_carry_chat() {
+    let (address, server) = start_test_world(None).await;
+    let mut alice = TestClient::connect(address, "first", 1).await;
+    let mut boris = TestClient::connect(address, "second", 2).await;
+
+    alice
+        .send(C_LIST_CHANNEL {
+            Zone: 5,
+            ..Default::default()
+        })
+        .await;
+    let list = alice.receive_next::<S_LIST_CHANNEL>().await;
+    assert_eq!(list.Channels.len(), 1);
+    assert_eq!((list.Channels[0].Channel, list.Channels[0].Density), (1, 0));
+    alice
+        .send(C_SELECT_CHANNEL {
+            Zone: 5,
+            Channel: 2,
+            ..Default::default()
+        })
+        .await;
+    alice.receive_next::<S_CANCEL_SELECT_CHANNEL>().await;
+
+    alice
+        .send(C_JOIN_PRIVATE_CHANNEL {
+            Password: 1234,
+            Name: "Raid".into(),
+        })
+        .await;
+    let joined = alice.receive_next::<S_JOIN_PRIVATE_CHANNEL>().await;
+    assert_eq!((joined.Index, joined.Name.as_str()), (0, "Raid"));
+    boris
+        .send(C_JOIN_PRIVATE_CHANNEL {
+            Password: 1,
+            Name: "raid".into(),
+        })
+        .await;
+    assert!(
+        boris
+            .receive_next::<S_CHAT>()
+            .await
+            .Message
+            .contains("password")
+    );
+    boris
+        .send(C_JOIN_PRIVATE_CHANNEL {
+            Password: 1234,
+            Name: "raid".into(),
+        })
+        .await;
+    assert_eq!(
+        boris
+            .receive_next::<S_JOIN_PRIVATE_CHANNEL>()
+            .await
+            .ChannelId,
+        joined.ChannelId
+    );
+    let notice = alice.receive_next::<S_PRIVATE_CHANNEL_NOTICE>().await;
+    assert_eq!(notice.Name, "Boris");
+    boris
+        .send(C_CHAT {
+            Message: "hello raid".into(),
+            Channel: 11,
+        })
+        .await;
+    let heard = alice.receive_next::<S_CHAT>().await;
+    assert_eq!((heard.Channel, heard.Message.as_str()), (11, "hello raid"));
+    boris.send(C_LEAVE_PRIVATE_CHANNEL { Index: 0 }).await;
+    assert_eq!(
+        boris
+            .receive_next::<S_LEAVE_PRIVATE_CHANNEL>()
+            .await
+            .ChannelId,
+        joined.ChannelId
+    );
+    drop(alice);
+    drop(boris);
+    server.await.unwrap();
+}

@@ -333,6 +333,8 @@ pub fn game_id(id: i32) -> u64 {
 pub struct Online {
     pub players: BTreeMap<i32, Player>,
     pub solo_zones: BTreeSet<i32>,
+    /// Password-protected chat rooms (`C_JOIN_PRIVATE_CHANNEL`).
+    pub private_channels: crate::channels::PrivateChannels,
 }
 
 impl Online {

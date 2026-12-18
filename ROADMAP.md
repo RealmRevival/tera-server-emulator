@@ -117,7 +117,8 @@ Everything below passes headless or encrypted loopback tests but has not been co
 ## World and movement
 
 - [ ] Teleport camps (`C_TEL_CAMP`, `S_TELEPORT_TO_CAMP`) and the village list (`S_VILLAGE_LIST_TO_TELEPORT`) once their GF destination data is found; desktop check of the saved position list and `!summon`.
-- [ ] Channels, world objects (doors, shuttles, jumpgears, statues, build objects), special movement (climbing, flight limits, fear moves, sticking, position swap, shield push, autopilot), NPC presentation (rotation, scale, mesh, part breaks, effects, sounds, territory steps, gauges), player interactions and aiming.
+- [ ] Several channels per zone (one runs now) and kicking private channel members (no `C_KICK_CHANNEL_MEMBER` layout).
+- [ ] World objects (doors, shuttles, jumpgears, statues, build objects), special movement (climbing, flight limits, fear moves, sticking, position swap, shield push, autopilot), NPC presentation (rotation, scale, mesh, part breaks, effects, sounds, territory steps, gauges), player interactions and aiming.
 
 ## Engineering
 

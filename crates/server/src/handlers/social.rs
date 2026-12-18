@@ -249,6 +249,19 @@ pub fn chat(
     .encode()?;
 
     match request.Channel {
+        channel @ crate::channels::FIRST_CHAT..=crate::channels::LAST_CHAT => {
+            let registry = players.lock();
+            let members = registry
+                .private_channels
+                .members_at(owner.Id, (channel - crate::channels::FIRST_CHAT) as usize);
+            for online in members
+                .iter()
+                .filter(|id| **id != owner.Id)
+                .filter_map(|id| registry.players.get(id))
+            {
+                let _ = online.mailbox.try_send(wire.clone());
+            }
+        }
         1 | 32 => {
             let parties = parties.lock();
             let members = parties.members(owner.Id);
