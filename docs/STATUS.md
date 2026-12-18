@@ -45,7 +45,7 @@ Catalog format 34 extracts `Passivity@prob`, NPC `Area/Reaction` motion IDs (`re
 
 ## Alpha 0.3.0 packaging (2026-12-18)
 
-Prepared `v0.3.0-alpha` (catalog format 46). Desktop installation and upgrades still need verification.
+Prepared `v0.3.0-alpha` (catalog format 46). Release workflow now runs Rust CI checks, protocol progress, and the Windows release build in parallel with a dedicated `release` cache before publishing. Desktop installation and upgrades still need verification.
 
 ## Alpha 0.2.0 packaging (2026-12-13)
 
