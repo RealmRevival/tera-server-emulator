@@ -431,45 +431,6 @@ pub async fn initial(
 
 pub use super::skills::skills;
 
-pub(crate) async fn reply_to_quest_share(
-    db: Database,
-    catalog: Arc<RuntimeCatalog>,
-    visit: &mut Visit,
-    chat: &str,
-) -> io::Result<Option<Vec<Vec<u8>>>> {
-    let mut args = chat.split_whitespace();
-    let command = match args.next() {
-        Some(command @ ("!questaccept" | "!questdecline")) => command,
-        _ => return Ok(None),
-    };
-    let Some(id) = args
-        .next()
-        .and_then(|id| id.parse::<u64>().ok())
-        .filter(|_| args.next().is_none())
-    else {
-        return system_chat(&format!("Usage: {command} <offer ID>.")).map(Some);
-    };
-    let Some((quest_id, sender)) = visit.take_quest_share(id) else {
-        return system_chat("That quest offer is no longer available.").map(Some);
-    };
-    if command == "!questdecline" {
-        return system_chat("Quest offer declined.").map(Some);
-    }
-    if let Some(mut frames) = crate::dialog::start_quest(
-        db,
-        catalog,
-        visit,
-        quest_id,
-        crate::dialog::QuestOrigin::PartyMember(sender),
-    )
-    .await?
-    {
-        frames.extend(system_chat("Quest accepted.")?);
-        return Ok(Some(frames));
-    }
-    system_chat("You cannot accept that quest offer.").map(Some)
-}
-
 pub async fn dispatch(
     db: Database,
     catalog: Arc<RuntimeCatalog>,
@@ -506,8 +467,23 @@ pub async fn dispatch(
         };
     }
     if code == opcode::C_ANS_QUEST_SHARE {
-        // Chat replies carry the offer ID. The native reply has no ID.
-        return Ok(Vec::new());
+        // The native answer names no offer: it answers this player's pending one.
+        let accept = C_ANS_QUEST_SHARE::decode(packet)?.Accept;
+        let Some((quest_id, sender)) = visit.take_quest_share() else {
+            return Ok(Vec::new());
+        };
+        if !accept {
+            return Ok(Vec::new());
+        }
+        return Ok(crate::dialog::start_quest(
+            db,
+            catalog,
+            visit,
+            quest_id,
+            crate::dialog::QuestOrigin::PartyMember(sender),
+        )
+        .await?
+        .unwrap_or_default());
     }
     if code == opcode::C_SKILL_LEARN_REQUEST {
         return super::skills::learn_skill(db, catalog, visit, packet).await;

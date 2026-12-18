@@ -157,10 +157,22 @@ impl Visit {
             .offer_quest(&self.online.lock(), self.character().Id, quest_id, title)
     }
 
-    pub fn take_quest_share(&self, id: u64) -> Option<(i32, i32)> {
+    pub fn take_quest_share(&self) -> Option<(i32, i32)> {
         self.parties
             .lock()
-            .take_quest_share(&self.online.lock(), self.character().Id, id)
+            .take_quest_share(&self.online.lock(), self.character().Id)
+    }
+
+    /// Names of the other members of this player's party.
+    pub fn party_member_names(&self) -> Vec<String> {
+        let me = self.character().Id;
+        self.parties
+            .lock()
+            .members(me)
+            .iter()
+            .filter(|member| member.id != me)
+            .map(|member| member.name.clone())
+            .collect()
     }
 
     /// Sends `event` to the online player called `name`; `false` when nobody has that name.

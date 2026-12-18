@@ -70,7 +70,6 @@ set_pc_loc	tw	movement	in			Set the saved location of a character.
 showpos	tw	movement	in			Show your position.
 shuttle	tw	movement	in			Board a shuttle.
 summonParty	tw	movement	in			Summon your whole party to you.
-summon	emu	movement	in	name:text:::Boris	<character>	Ask another character to teleport to you (S_ASK_TELEPORT).
 teleport	tw	movement	in	zone:int:1:100000:5;x:int:-1000000:1000000:16260;y:int:-1000000:1000000:1253;z:int:-1000000:1000000:-4410	<zone> <x> <y> <z>	Teleport to a zone and position.
 teleport_channel	tw	movement	in			Move to another channel of the current zone.
 whereis	tw	movement	in			Show the zone and position of a character.
@@ -118,7 +117,6 @@ temper_item	tw	items	in			Temper (reroll bonuses of) an equipped item.
 unidentifysuccess	tw	items	in			Force the next identification to succeed.
 ware_list	tw	items	in			Print the bank contents.
 ware_range	tw	items	in			Print a slot range of the bank.
-item	emu	items	in	item_id:int:1:999999999:6552;amount?:int:1:9999:5		Put an item in the inventory.
 limited_drop_reset_point	tw	economy	in		<gauge>	Reset limited drop gauge points.
 limited_drop_set_point	tw	economy	in		<gauge> <points>	Set limited drop gauge points.
 makemoney	tw	economy	in	amount:int:1:2000000000:100000	<amount>	Add money (copper).
@@ -128,7 +126,6 @@ set_money	tw	economy	in	amount:int:0:2000000000:100000	<amount>	Set your money (
 set_token_exchange_point	tw	economy	in		<gauge> <points>	Grant token exchange points.
 setmoney	tw	economy	in	amount:int:0:2000000000:100000	[character] <amount>	Set a character's money (copper).
 show_limited_drop_info	tw	economy	in		<gauge>	Show limited drop gauge points.
-gold	emu	economy	in	amount:int:1:2000000000:100000		Add copper to the inventory (1 gold = 10,000 copper).
 buy_styleshop_item	tw	commerce	in			Buy a style shop item.
 item_trade	tw	commerce	in			Toggle tradability of an item.
 store_changeinfo	tw	commerce	in			Change store information.
@@ -146,7 +143,6 @@ parcel_recv	tw	mail	in			Receive a parcel.
 parcel_return	tw	mail	in		<seconds>	Set the parcel return time.
 parcel_send	tw	mail	in			Send a parcel.
 recv_all_parcel	tw	mail	in			Receive every parcel.
-mail	emu	mail	in	item_id?:int:0:999999999:6552;amount?:int:1:9999:5;money?:int:0:2000000000:1000		Send a parcel with an optional item and copper.
 add_daily_clear_count	tw	quests	in			Add a daily clear.
 block_quest	tw	quests	in			Block a quest from starting.
 change_daily_quest_record_reset_hour	tw	quests	in		<0-24>	Set the daily quest count reset hour.
@@ -174,7 +170,6 @@ show_chapter	tw	quests	in			Show the story chapter screen.
 start_quest	tw	quests	in	quest_id:int:1:99999999:59901;task?:int:1:1000:1	<quest> [task]	Start a quest.
 start_seren_guide	tw	quests	in			Start the guide quest line.
 task_goal	tw	quests	in		<quest> 0 <count>	Credit the current task's goal.
-complete_quest	emu	quests	in	quest_id:int:1:99999999:59901		Complete a quest and pay its final reward.
 clear_all_crest	tw	skills	in			Forget every glyph.
 clear_all_skill	tw	skills	in			Forget every learned skill except the basic ones.
 clearcool	tw	skills	in			Reset every skill and item cooldown.
@@ -197,7 +192,6 @@ charm	tw	abnormalities	in		<charm_effect>	Apply a charm effect.
 clearallabnormality	tw	abnormalities	in			Remove every buff, including paid ones.
 clearbuff	tw	abnormalities	in			Remove every buff, potion and charm from yourself.
 holdabnormality_clear	tw	abnormalities	in			Clear held abnormalities.
-buff	emu	abnormalities	in	abnormality_id:int:1:999999999:98270001;duration_ms?:int:50:3600000:120000		Apply an abnormality to yourself (10 s when no duration is given).
 allabnormality	tw	combat	in			Toggle every abnormality landing.
 allhit	tw	combat	in			Toggle every attack hitting.
 allreaction	tw	combat	in			Toggle every reaction landing.
@@ -356,8 +350,6 @@ vehicle_clear_cooltime	tw	pets	in			Reset mount skill cooldowns.
 vehicle_dettach	tw	pets	in			Dismount.
 vehicle_killself	tw	pets	in			Destroy your mount.
 vehicle_nocool	tw	pets	in		on|off	Siege vehicle skills ignore cooldowns.
-companion	emu	pets	in	item_id?:int:0:999999999:		Summon a companion item, list them, or dismiss with 0.
-mount	emu	pets	in	mount_id:int:0:999999:214		Summon a mount by ID, or dismount with 0.
 changefatiguepoint	tw	crafting	in			Change crafting fatigue points.
 clear_recipe_world	tw	crafting	in			Forget every recipe.
 extractitemfail	tw	crafting	in		1|0	Make every dismantle fail (server-wide).
@@ -513,7 +505,6 @@ set_world_worldparam	tw	server	in			Set a world parameter.
 show_time	tw	server	in			Show the server time.
 sysconfig_world	tw	server	in			Print or set world system configuration.
 view_channel	tw	server	in			Print channel populations.
-announce	emu	server	in	message:text:::Welcome to TeraEmu!		Broadcast a [GM] system message to every online player.
 apm_add	tw	diagnostics	out			Add APM (anti-macro) points.
 apm_ask	tw	diagnostics	out			Send an APM (anti-macro) question.
 apm_reset	tw	diagnostics	out			Reset APM (anti-macro) state.
@@ -556,4 +547,3 @@ unRegisterParts	tw	diagnostics	out			Unregister parts store items.
 untrack_target	tw	diagnostics	in			Stop tracing a target.
 virtual_latency	tw	diagnostics	out			Simulate network latency.
 write_gcfunctions	tw	diagnostics	out			Write garbage collector function statistics.
-passive	emu	diagnostics	in	npc:text:::828:5000		Toggle combat for one NPC template (hunting zone:template).

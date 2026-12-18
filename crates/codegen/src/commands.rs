@@ -6,7 +6,7 @@ use super::*;
 pub(super) fn gm_summary() -> String {
     use tera_assets::gm::{self, Source};
     let mut out = String::from(
-        "### GM commands\n\n**Commands** counts the keywords of the historical server's GM console (`assets/gm/commands.tsv`) that the Rust server runs, through in-game chat (`!command`) or the launcher bridge. Out of scope (excluded): ",
+        "### GM commands\n\n**Commands** counts the keywords of the historical server's GM console (`assets/gm/commands.tsv`) that the Rust server runs, through in-game chat (`/@command`) or the launcher bridge. Out of scope (excluded): ",
     );
     let historical = || {
         gm::commands()
@@ -14,15 +14,10 @@ pub(super) fn gm_summary() -> String {
             .filter(|command| command.source == Source::Historical)
     };
     let excluded = historical().filter(|command| !command.in_scope).count();
-    let extras: Vec<String> = gm::commands()
-        .iter()
-        .filter(|command| command.source == Source::Emulator)
-        .map(|command| format!("`!{}`", command.name))
-        .collect();
     let _ = writeln!(
         out,
-        "{excluded} diagnostics, anti-cheat and billing commands. Emulator additions (not counted): {}.\n",
-        extras.join(", ")
+        "{excluded} diagnostics, anti-cheat and billing commands.
+"
     );
     out.push_str("| Category | Commands | Missing | Coverage |\n| :--- | ---: | ---: | :--- |\n");
     let mut rows: Vec<(&str, usize, usize)> = gm::categories()

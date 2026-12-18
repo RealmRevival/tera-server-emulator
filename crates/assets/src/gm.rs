@@ -38,25 +38,22 @@ pub const IMPLEMENTED: &[&str] = &[
     "iwanttomove",
     "teleport",
     "move_to_village",
-    "summon",
+    "summonParty",
+    "goto",
     "whereis",
     "showpos",
     // Items & money
     "item_add",
     "insert_item",
     "makeitem",
-    "item",
     "makemoney",
-    "gold",
     "setmoney",
     "set_money",
-    "mail",
     // Quests
     "start_quest",
     "next_task",
     "jump_task",
     "clear_quest",
-    "complete_quest",
     "complete_all_quest",
     "refresh_quest",
     "get_quest",
@@ -69,7 +66,6 @@ pub const IMPLEMENTED: &[&str] = &[
     // Abnormalities
     "abnormality",
     "abnormality_time",
-    "buff",
     "abnormality_off",
     "clearallabnormality",
     "clearbuff",
@@ -90,24 +86,18 @@ pub const IMPLEMENTED: &[&str] = &[
     "spawn_territory",
     "despawn_territory",
     // Pets & mounts
-    "mount",
-    "companion",
     // Server
     "notify",
     "msg_system",
-    "announce",
     "list",
     "show_time",
     // Diagnostics
-    "passive",
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Source {
-    /// A keyword of the historical server's GM console.
+    /// A keyword of the historical server's GM console; the catalog holds no others.
     Historical,
-    /// A command the emulator adds.
-    Emulator,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -143,13 +133,13 @@ pub struct Command {
 }
 
 impl Command {
-    /// Usage line such as `!jump_task <quest_id> <task>`. Commands without structured
+    /// Usage line such as `/@jump_task <quest_id> <task>`. Commands without structured
     /// parameters fall back to the documented syntax.
     pub fn usage(&self) -> String {
         if self.params.is_empty() && !self.documented_usage.is_empty() {
-            return format!("!{} {}", self.name, self.documented_usage);
+            return format!("/@{} {}", self.name, self.documented_usage);
         }
-        let mut usage = format!("!{}", self.name);
+        let mut usage = format!("/@{}", self.name);
         for param in &self.params {
             if param.optional {
                 usage.push_str(&format!(" [{}]", param.name));
@@ -239,7 +229,6 @@ pub fn commands() -> &'static [Command] {
                     name: cell(0),
                     source: match cell(1) {
                         "tw" => Source::Historical,
-                        "emu" => Source::Emulator,
                         other => panic!("gm/commands.tsv:{line}: unknown source `{other}`"),
                     },
                     category,
@@ -275,7 +264,11 @@ pub fn categories() -> &'static [Category] {
 
 /// The command named `name`, ignoring case and a leading `!`.
 pub fn command(name: &str) -> Option<&'static Command> {
-    let name = name.strip_prefix('!').unwrap_or(name);
+    // The historical console syntax: `/@command` or `@command`.
+    let name = name
+        .strip_prefix("/@")
+        .or_else(|| name.strip_prefix('@'))
+        .unwrap_or(name);
     commands()
         .iter()
         .find(|command| command.name.eq_ignore_ascii_case(name))
@@ -314,11 +307,11 @@ mod tests {
                 .count()
                 > 500
         );
-        let jump = command("!JUMP_TASK").unwrap();
-        assert_eq!(jump.usage(), "!jump_task <quest_id> <task>");
+        let jump = command("/@JUMP_TASK").unwrap();
+        assert_eq!(jump.usage(), "/@jump_task <quest_id> <task>");
         assert_eq!(jump.category, "quests");
-        let passive = command("passive").unwrap();
-        assert_eq!(passive.params[0].default, "828:5000");
+        let spawn = command("@spawnnpc").unwrap();
+        assert_eq!(spawn.params[0].default, "827:5017");
         assert_eq!(
             command("item_add").unwrap().params[1],
             Param {

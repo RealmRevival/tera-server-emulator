@@ -97,7 +97,7 @@ pub(super) async fn next_task(
         .and_then(|next| quest.task(next));
     let Some(next) = next else {
         return Ok(Outcome::fail(format!(
-            "Task {} is the last task of #{quest_id}; use !complete_quest {quest_id}.",
+            "Task {} is the last task of #{quest_id}; use /@complete_all_quest.",
             row.step
         )));
     };
@@ -140,26 +140,6 @@ pub(super) async fn clear_quest(
     let frames = quest_frames(ctx, visit).await?;
     Ok(Outcome::done(
         format!("Quest #{quest_id} forgotten."),
-        frames,
-    ))
-}
-
-pub(super) async fn complete_quest(
-    ctx: &ServerContext,
-    visit: &mut Visit,
-    args: &Args,
-) -> io::Result<Outcome> {
-    let quest_id = int(args, 0) as i32;
-    let Some((mut frames, exp, money)) =
-        dialog::force_complete_quest(ctx.db.clone(), ctx.catalog.clone(), visit, quest_id).await?
-    else {
-        return Ok(Outcome::fail(format!(
-            "Quest #{quest_id} is unknown or its reward does not fit in the inventory."
-        )));
-    };
-    frames.extend(quest_frames(ctx, visit).await?);
-    Ok(Outcome::done(
-        format!("Completed quest #{quest_id}: {exp} XP, {money} copper."),
         frames,
     ))
 }

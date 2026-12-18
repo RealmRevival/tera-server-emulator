@@ -51,7 +51,6 @@ pub struct Directory {
     invites: HashMap<u32, Invitation>,
     next_id: u32,
     quest_shares: HashMap<i32, QuestShare>,
-    next_quest_share: u64,
 }
 
 pub type Parties = Arc<Mutex<Directory>>;
@@ -63,7 +62,6 @@ struct Invitation {
 }
 
 struct QuestShare {
-    id: u64,
     group: u64,
     sender: i32,
     quest: i32,
@@ -96,8 +94,6 @@ impl Directory {
         };
         let now = Instant::now();
         self.quest_shares.retain(|_, share| share.expires > now);
-        self.next_quest_share += 1;
-        let id = self.next_quest_share;
         let escape = |text: &str| {
             text.replace('&', "&amp;")
                 .replace('<', "&lt;")
@@ -109,9 +105,7 @@ impl Directory {
         } else {
             escape(title)
         };
-        let frame = system_chat_frame(&format!(
-            "{name} wants to share {quest_name}. Type !questaccept {id} or !questdecline {id}."
-        ))?;
+        let frame = system_chat_frame(&format!("{name} wants to share {quest_name}."))?;
         let mut delivered = 0;
         for member in &self.groups[&group] {
             if member.id != sender
@@ -122,7 +116,6 @@ impl Directory {
                 && let Ok(permit) = peer.mailbox.try_reserve()
             {
                 slot.insert(QuestShare {
-                    id,
                     group,
                     sender,
                     quest,
@@ -135,15 +128,8 @@ impl Directory {
         Ok(delivered)
     }
 
-    pub fn take_quest_share(
-        &mut self,
-        online: &Online,
-        recipient: i32,
-        id: u64,
-    ) -> Option<(i32, i32)> {
-        if self.quest_shares.get(&recipient)?.id != id {
-            return None;
-        }
+    /// Takes `recipient`'s pending quest offer, if it is still valid.
+    pub fn take_quest_share(&mut self, online: &Online, recipient: i32) -> Option<(i32, i32)> {
         let share = self.quest_shares.remove(&recipient)?;
         let sender = online.players.get(&share.sender)?;
         let peer = online.players.get(&recipient)?;

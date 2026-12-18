@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
-//! GM commands. In-game chat lines starting with `!` and launcher bridge requests both run here,
+//! GM commands. In-game chat lines starting with `/@` (or `@`) and launcher bridge requests both
+//! run here,
 //! inside the target player's session, so a command can change live state (level, vitals,
 //! quests, cooldowns) and send the matching packets. `assets/gm/commands.tsv` catalogues every
 //! command of the historical server's console; `tera_assets::gm::IMPLEMENTED` lists the ones
@@ -11,9 +12,9 @@ mod quest;
 use args::{Args, int, switch};
 
 use crate::{
-    companions, dialog, inventory, npcs::GOLD_ITEM_ID, online::DamageGuard,
-    persistence::with_database, quests::journal, services, session::ServerContext,
-    social::system_chat, vitals::Vitals, world::Visit,
+    dialog, inventory, npcs::GOLD_ITEM_ID, online::DamageGuard, persistence::with_database,
+    quests::journal, services, session::ServerContext, social::system_chat, vitals::Vitals,
+    world::Visit,
 };
 use std::{
     io,
@@ -60,7 +61,7 @@ pub(crate) async fn execute(
     };
     if !IMPLEMENTED.contains(&command.name) {
         return Ok(Outcome::fail(format!(
-            "!{} ({}) is catalogued but not implemented yet.",
+            "/@{} ({}) is catalogued but not implemented yet.",
             command.name,
             catalog::category_title(command.category)
         )));
@@ -69,14 +70,13 @@ pub(crate) async fn execute(
         Ok(args) => args,
         Err(message) => return Ok(Outcome::fail(message)),
     };
-    run(ctx, visit, command.name, &args, line).await
+    run(ctx, visit, command.name, &args).await
 }
 async fn run(
     ctx: &ServerContext,
     visit: &mut Visit,
     name: &str,
     args: &Args,
-    line: &str,
 ) -> io::Result<Outcome> {
     let owner = visit.character().Id;
     match name {
@@ -233,7 +233,7 @@ async fn run(
                 Vec::new(),
             ))
         }
-        "item_add" | "insert_item" | "makeitem" | "item" => {
+        "item_add" | "insert_item" | "makeitem" => {
             let item = int(args, 0) as u32;
             let amount = args.int(1).unwrap_or(1) as u32;
             let granted = with_database(ctx.db.clone(), move |db| {
@@ -321,10 +321,10 @@ async fn run(
             let frames = inventory::initial(ctx.db.clone(), ctx.catalog.clone(), visit).await?;
             Ok(Outcome::done("Inventory expanded.", frames))
         }
-        "makemoney" | "gold" | "setmoney" | "set_money" => {
+        "makemoney" | "setmoney" | "set_money" => {
             let amount = int(args, 0);
             let current = progression(ctx, owner).await?;
-            let money = if matches!(name, "makemoney" | "gold") {
+            let money = if name == "makemoney" {
                 current.money.saturating_add(amount)
             } else {
                 amount
@@ -336,30 +336,10 @@ async fn run(
                 frames,
             ))
         }
-        "mail" => {
-            let item = args.int(0).unwrap_or(0) as u32;
-            let amount = args.int(1).unwrap_or(1) as u32;
-            let money = args.int(2).unwrap_or(0);
-            let id = with_database(ctx.db.clone(), move |db| {
-                db.create_parcel(
-                    owner,
-                    "GM",
-                    "GM Delivery",
-                    "Delivered from GM Console.",
-                    money,
-                    item,
-                    amount,
-                )
-                .map_err(io::Error::other)
-            })
-            .await?;
-            Ok(Outcome::done(format!("Sent parcel #{id}."), Vec::new()))
-        }
         "start_quest" | "jump_task" => quest::start_quest(ctx, visit, args).await,
         "next_task" => quest::next_task(ctx, visit, args).await,
         "clear_quest" if args.int(0).is_none() => quest::clear_journal(ctx, visit).await,
         "clear_quest" => quest::clear_quest(ctx, visit, args).await,
-        "complete_quest" => quest::complete_quest(ctx, visit, args).await,
         "complete_all_quest" => quest::complete_all_quest(ctx, visit).await,
         "refresh_quest" => quest::refresh_quest(ctx, visit).await,
         "get_quest" => quest::get_quest(ctx, visit, args).await,
@@ -421,7 +401,7 @@ async fn run(
                 Vec::new(),
             ))
         }
-        "abnormality" | "abnormality_time" | "buff" => {
+        "abnormality" | "abnormality_time" => {
             let id = int(args, 0) as u32;
             let duration = args.int(1).unwrap_or(10_000) as u64;
             if visit.vitals().hp <= 0 {
@@ -461,33 +441,36 @@ async fn run(
             };
             Ok(Outcome::done(message, Vec::new()))
         }
-        "mount" => {
-            let id = int(args, 0) as u32;
-            let frames = visit.set_mount(id, 0)?;
-            let message = if id == 0 {
-                "Dismounted.".to_owned()
+        "summonParty" => {
+            let asked = crate::teleports::summon_party(visit);
+            Ok(if asked == 0 {
+                Outcome::fail("No party member is online.")
             } else {
-                format!("Mounted {id}.")
-            };
-            Ok(Outcome::done(message, frames))
+                Outcome::done(
+                    format!("Asked {asked} party member(s) to teleport here."),
+                    Vec::new(),
+                )
+            })
         }
-        "summon" => {
+        "goto" => {
             let name = args.text(0);
-            let message = if crate::teleports::summon(visit, name) {
-                format!("Asked {name} to teleport here.")
-            } else {
-                format!("{name} is not online.")
+            let Some(target) = crate::online::find_player(&ctx.players, name) else {
+                return Ok(Outcome::fail(format!("{name} is not online.")));
             };
-            Ok(Outcome::done(message, Vec::new()))
+            let frames = crate::teleports::travel(
+                ctx.db.clone(),
+                visit,
+                target.zone,
+                [target.x, target.y, target.z],
+                target.heading,
+            )
+            .await?;
+            Ok(Outcome::done(
+                format!("Teleporting to {}.", target.name),
+                frames,
+            ))
         }
-        "companion" => {
-            let line = format!("!{}", line.trim_start_matches('!'));
-            let frames = companions::command(ctx.db.clone(), &ctx.catalog, visit, &line)
-                .await?
-                .unwrap_or_default();
-            Ok(Outcome::done("", frames))
-        }
-        "notify" | "msg_system" | "announce" => {
+        "notify" | "msg_system" => {
             let message = args.text(0);
             let frames = system_chat(&format!("[GM] {message}"))?;
             for frame in &frames {
@@ -562,7 +545,7 @@ async fn run(
                 npcs.gm_act(&online, space, xyz, range, action)
             };
             Ok(Outcome::done(
-                format!("!{name}: {touched} NPC(s) within {range:.0}."),
+                format!("/@{name}: {touched} NPC(s) within {range:.0}."),
                 Vec::new(),
             ))
         }
@@ -596,20 +579,12 @@ async fn run(
                 )
             };
             Ok(if found {
-                Outcome::done(format!("!{name} {territory} done."), Vec::new())
+                Outcome::done(format!("/@{name} {territory} done."), Vec::new())
             } else {
                 Outcome::fail(format!("Territory {territory} has no event spawns."))
             })
         }
-        "passive" => {
-            let npc = args.text(0);
-            Ok(match crate::npcs::toggle_debug_passive(npc) {
-                Some(true) => Outcome::done(format!("NPC {npc} is passive."), Vec::new()),
-                Some(false) => Outcome::done(format!("NPC {npc} fights again."), Vec::new()),
-                None => Outcome::fail("Use hunting zone:template, for example 828:5000."),
-            })
-        }
-        _ => Ok(Outcome::fail(format!("!{name} has no handler."))),
+        _ => Ok(Outcome::fail(format!("/@{name} has no handler."))),
     }
 }
 

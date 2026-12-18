@@ -65,7 +65,7 @@ Everything below passes headless or encrypted loopback tests but has not been co
 - [ ] Work-object positioning and area effects; launch and hit timing of work-object effects.
 - [ ] Branch choices, repeat turn-ins, counted gathers and condition feedback; the NPC menu reopening after a turn-in; completed story journal entries.
 - [ ] The Add to Quest Tracker toggle and tracker persistence after quest updates and reconnect.
-- [ ] The native quest share prompt and cancel layouts, then wire the desktop dialog.
+- [ ] The native quest share prompt and cancel layouts (the answer, `C_ANS_QUEST_SHARE`, is wired).
 - [ ] NPC movement packets and patrols; the injured Deplen model on repeated approaches, the shared phase rules with Bertell and the Zo-Zo departure.
 
 ### Players, items and services
@@ -108,8 +108,8 @@ Everything below passes headless or encrypted loopback tests but has not been co
 
 ## Items, services and later systems
 
-- [ ] Dismantling, pocket expansion, presets, binding, combining and repair through the client's own requests (the `!gear` commands stand in until they are captured).
-- [ ] The remaining GM commands by category (63 of 513 in scope; the NPC and inventory basics run), next character and quest tools, and the tutorial quest skip (`C_JUMP_QUEST`, no known layout).
+- [ ] Dismantling, pocket expansion, presets, binding, combining and repair through the client's own requests (no stand-in remains since the custom chat commands were removed).
+- [ ] The remaining GM commands by category (64 of 513 in scope, all historical; the NPC and inventory basics run), next character and quest tools, and the tutorial quest skip (`C_JUMP_QUEST`, no known layout).
 - [ ] Persistent equipment progression, storage, broker and guild flows; player trade (no `C_ADD_TRADE_BAG` layout) and duels (no `S_DUEL_START` layout) need GF captures.
 - [ ] Party rare-item rolls (`methodRare`, `methodBound`) and the party finder (`C_REGISTER_PARTY_INFO`).
 - [ ] Party dungeons: weekly limits, clear counts (`S_DUNGEON_CLEAR_COUNT_LIST`) and completion; daily entry limits, level and item level checks run.
@@ -117,7 +117,7 @@ Everything below passes headless or encrypted loopback tests but has not been co
 
 ## World and movement
 
-- [ ] Teleport camps (`C_TEL_CAMP`, `S_TELEPORT_TO_CAMP`) and the village list (`S_VILLAGE_LIST_TO_TELEPORT`) once their GF destination data is found; desktop check of the saved position list and `!summon`.
+- [ ] Teleport camps (`C_TEL_CAMP`, `S_TELEPORT_TO_CAMP`) and the village list (`S_VILLAGE_LIST_TO_TELEPORT`) once their GF destination data is found; desktop check of the saved position list and `/@summonParty`.
 - [ ] Several channels per zone (one runs now) and kicking private channel members (no `C_KICK_CHANNEL_MEMBER` layout).
 - [ ] World objects: jumpgears and statues (no layouts known; doors, shuttles and signs run), special movement (climbing walls from `ClimbingTerritory`, flight limits, fear moves, sticking, position swap, shield push, autopilot), NPC presentation (rotation, scale, mesh, part breaks, effects, sounds, territory steps, gauges), NPC interactions and the topology load progress (no layouts known for the last two).
 

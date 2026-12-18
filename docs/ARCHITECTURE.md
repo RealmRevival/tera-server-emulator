@@ -31,7 +31,7 @@ The Cargo workspace under `crates/` has separate crates for transport crypto, ge
 - `emu-launcher-core` has no GUI. It provides the JSON configuration store, Conventional Commit changelog parsing, TCP latency probes, the managed server process, option specs, the GM command catalog with `;` macros and pins, self-update from GitHub Releases, and the `Brand` and `ClientLauncher` contracts.
 - `emu-launcher-ui` provides the `Theme` color tokens, styled components, `TextInput`, the window shell, `OptionsPanel` and `GmConsole`.
 
-`tera-launcher` supplies the TERA theme, brand and emblem, implements `ClientLauncher` with the `WM_COPYDATA` broker, and lists the `TERA_*` switches and GM commands in `catalog.rs`. When the launcher starts the local server it sets each active switch and removes inactive ones from the child environment, so the options page is authoritative. Chat-only GM commands (`!mount`, `!buff`, `!companion`, `!passive`) are copied to the clipboard; the others go to `/api/gm/command` for the selected character. Pins are stored in `data/gm_pins.json`.
+`tera-launcher` supplies the TERA theme, brand and emblem, implements `ClientLauncher` with the `WM_COPYDATA` broker, and lists the `TERA_*` switches and GM commands in `catalog.rs`. When the launcher starts the local server it sets each active switch and removes inactive ones from the child environment, so the options page is authoritative. GM commands go to `/api/gm/command` for the selected character. Pins are stored in `data/gm_pins.json`.
 
 A visit reserves a character through selection, world presence and transfer. Failed setup releases the reservation. Closing before first entry leaves saved state untouched. Acknowledging topology publishes the character. On ordinary exit the server saves position and live HP and MP. After a travel commit, both the departure script and the destination load retain the committed position, so disconnect saves only HP and MP. A party survives the transfer and is cleaned up on disconnect. The launcher closes its child process's stdin pipe to request shutdown and polls the status endpoint independently of the visible window.
 
@@ -277,7 +277,7 @@ The GF server uses the world rules compiled from [assets/world](../assets/world/
 }
 ```
 
-An omitted or zero storefront price disables that direction; an `Npc` lets players open the storefront by talking to that actor. A gathering node's stable `Id` keys each character's cooldown. Using a configured companion item registers it; `!companion <item-id>` summons it, `!companion` lists registered items and `!companion 0` dismisses it, and an actor template may override `ShapeId`.
+An omitted or zero storefront price disables that direction; an `Npc` lets players open the storefront by talking to that actor. A gathering node's stable `Id` keys each character's cooldown. Using a configured companion item registers it, and an actor template may override `ShapeId`; summoning waits for the client's own request.
 
 ### World-content import
 
@@ -313,17 +313,9 @@ In an original normalized catalog, `work_objects.json` can still declare `StartS
 | `Recipes`, `Vendors`, `Upgrades` | Recipe inputs, outputs and level requirements. Vendors pair nearby NPCs with buy and sell prices. Upgrades specify an item, material, cost, and maximum level. |
 | `Companions`, `ReviveLocations` | Maps an inventory registration item to a friendly NPC template and a zone to a configured revive destination. |
 
-Configured quest actors open native quest dialogs, the banker opens the warehouse contract, and the skill trainer sends the character's current skill list. Other crafting, upgrade, companion and broker actions use chat commands. Balances, inventory, gathering cooldowns, quest state, rewards and seller proceeds persist in SQLite.
+Configured quest actors open native quest dialogs, the banker opens the warehouse contract, and the skill trainer sends the character's current skill list. Balances, inventory, gathering cooldowns, quest state, rewards and seller proceeds persist in SQLite.
 
 Ambient critters have no default drops. A per-template `Loot` rule can give them an explicit drop table.
-
-| Service | Commands |
-| :--- | :--- |
-| NPC merchant | `!buy <item id> <quantity>`, `!sell <bag slot> <quantity>` near a configured vendor. |
-| Crafting and upgrade | `!craft <recipe id>`, `!upgrade <bag slot>`. |
-| Personal vault | `!vault`, `!deposit <bag slot> <vault slot>`, `!withdraw <vault slot> <bag slot>`. |
-| Companion | Use the configured registration item, then `!companion`, `!companion <item id>`, or `!companion 0`. |
-| Broker | `!broker [item id]`, `!listitem <bag slot> <quantity> <total price>`, `!purchase <listing id>`, `!unlist <listing id>`, `!collectsales`. |
 
 ## Quest event persistence
 

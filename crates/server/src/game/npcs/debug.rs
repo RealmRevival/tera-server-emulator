@@ -5,8 +5,7 @@ use std::collections::HashSet;
 use tera_datacenter::QuestNpc;
 
 /// NPC templates that never acquire a target by perception, so a desktop session can observe
-/// them idle. Seeded from `TERA_DEBUG_PASSIVE_NPCS` (`zone:template,...`) and toggled with the
-/// `!passive zone:template` chat command.
+/// them idle. Set with `TERA_DEBUG_PASSIVE_NPCS` (`zone:template,...`).
 fn passive_set() -> &'static Mutex<HashSet<(u16, u32)>> {
     static PASSIVE: std::sync::OnceLock<Mutex<HashSet<(u16, u32)>>> = std::sync::OnceLock::new();
     PASSIVE.get_or_init(|| {
@@ -29,15 +28,4 @@ pub(super) fn debug_passive(key: QuestNpc) -> bool {
     passive_set()
         .lock()
         .contains(&(key.hunting_zone_id, key.template_id))
-}
-
-/// Toggles a `zone:template` entry; returns whether it is now passive.
-pub fn toggle_debug_passive(entry: &str) -> Option<bool> {
-    let key = parse_npc_key(entry)?;
-    let mut set = passive_set().lock();
-    Some(if set.remove(&key) {
-        false
-    } else {
-        set.insert(key)
-    })
 }

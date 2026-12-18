@@ -55,40 +55,10 @@ async fn skill_learning_mounts_and_timed_abnormalities_work_over_encrypted_trans
     let ready = client.receive::<S_QUEST_INFO>().await;
     assert_eq!((ready.Quests.len(), ready.Quests[0].Id), (1, 4015));
 
-    // Mount via !mount, then verify auto-dismount on skill cast.
-    client
-        .send(C_CHAT {
-            Message: "!mount 214".into(),
-            Channel: 0,
-        })
-        .await;
-    let mounted = client.receive::<S_MOUNT_VEHICLE>().await;
-    assert_eq!((mounted.GameId, mounted.Id), (player_game_id(1), 214));
-    client.expect(opcode::S_CHAT).await;
-    client
-        .send(C_START_SKILL {
-            SkillId: (1u64 << 28) | 10100,
-            X: 16260.0,
-            Y: 1253.0,
-            Z: -4410.0,
-            DestX: 16260.0,
-            DestY: 1253.0,
-            DestZ: -4410.0,
-            ..Default::default()
-        })
-        .await;
-    assert_eq!(
-        client.receive::<S_UNMOUNT_VEHICLE>().await.GameId,
-        player_game_id(1)
-    );
-    client.expect(opcode::S_USER_STATUS).await;
-    client.expect(opcode::S_ACTION_STAGE).await;
-    client.expect(opcode::S_ACTION_END).await;
-
     // Apply abnormality, refresh it, then observe timed expiration.
     client
         .send(C_CHAT {
-            Message: "!buff 98270001 300".into(),
+            Message: "/@abnormality 98270001 300".into(),
             Channel: 0,
         })
         .await;
@@ -115,7 +85,7 @@ async fn skill_learning_mounts_and_timed_abnormalities_work_over_encrypted_trans
     );
     client
         .send(C_CHAT {
-            Message: "!buff 98270001 300".into(),
+            Message: "/@abnormality 98270001 300".into(),
             Channel: 0,
         })
         .await;
@@ -264,7 +234,7 @@ async fn manual_skills_require_learning_and_deduct_cost() {
     assert_eq!(Store::open(&path).unwrap().money(1).unwrap(), 65);
     client
         .send(C_CHAT {
-            Message: "!level 3".into(),
+            Message: "/@level 3".into(),
             Channel: 0,
         })
         .await;
@@ -369,7 +339,7 @@ async fn level_up_announces_granted_skills_so_the_client_fills_the_hotbar() {
 
     client
         .send(C_CHAT {
-            Message: "!level 2".into(),
+            Message: "/@level 2".into(),
             Channel: 0,
         })
         .await;

@@ -27,8 +27,8 @@ The launcher offers updates when a new release is out and never touches `data/` 
 Working, with headless tests and desktop checks:
 
 - Encrypted login, lobby, character creation and world entry; several clients on one PC or a LAN.
-- Movement, chat, parties and other players; GM commands in chat (`!command`) and in the launcher.
-- The quest journal's Share action offers a quest to party members in the same world space. Recipients use the offer ID in the system chat message with `!questaccept <id>` or `!questdecline <id>`.
+- Movement, chat, parties and other players; GM commands in chat (`/@command`) and in the launcher.
+- The quest journal's Share action offers a quest to party members in the same world space; a recipient answers with the native `C_ANS_QUEST_SHARE` (the native prompt that sends it is not captured yet).
 - Class skills with chains, projectiles and cooldowns; NPC AI, loot, death and revive.
 - Quests with NPC menus, conversations, offers, turn-ins, branches, gathering, work objects, movies and teleports.
 - Inventory, equipment, potions, merchants, bank, parcels, crests, enchanting, achievements and titles.
@@ -69,15 +69,15 @@ Opcode coverage measures Rust source, not gameplay fidelity. Desktop verificatio
 
 ### GM commands
 
-**Commands** counts the keywords of the historical server's GM console (`assets/gm/commands.tsv`) that the Rust server runs, through in-game chat (`!command`) or the launcher bridge. Out of scope (excluded): 35 diagnostics, anti-cheat and billing commands. Emulator additions (not counted): `!summon`, `!item`, `!gold`, `!mail`, `!complete_quest`, `!buff`, `!companion`, `!mount`, `!announce`, `!passive`.
+**Commands** counts the keywords of the historical server's GM console (`assets/gm/commands.tsv`) that the Rust server runs, through in-game chat (`/@command`) or the launcher bridge. Out of scope (excluded): 35 diagnostics, anti-cheat and billing commands.
 
 | Category | Commands | Missing | Coverage |
 | :--- | ---: | ---: | :--- |
 | Abnormalities | 6/8 (75%) | 2 | `███████████████░░░░░` 75% |
+| Movement & teleport | 8/19 (42%) | 11 | `████████░░░░░░░░░░░░` 42% |
 | Skills & glyphs | 5/14 (35%) | 9 | `███████░░░░░░░░░░░░░` 35% |
 | Money & economy | 3/9 (33%) | 6 | `██████░░░░░░░░░░░░░░` 33% |
 | NPCs & spawns | 10/31 (32%) | 21 | `██████░░░░░░░░░░░░░░` 32% |
-| Movement & teleport | 6/19 (31%) | 13 | `██████░░░░░░░░░░░░░░` 31% |
 | Quests | 7/27 (25%) | 20 | `█████░░░░░░░░░░░░░░░` 25% |
 | Character & stats | 14/55 (25%) | 41 | `█████░░░░░░░░░░░░░░░` 25% |
 | Items & inventory | 7/44 (15%) | 37 | `███░░░░░░░░░░░░░░░░░` 15% |
@@ -96,7 +96,7 @@ Opcode coverage measures Rust source, not gameplay fidelity. Desktop verificatio
 | Progression systems | 0/27 (0%) | 27 | `░░░░░░░░░░░░░░░░░░░░` 0% |
 | Trade & stores | 0/12 (0%) | 12 | `░░░░░░░░░░░░░░░░░░░░` 0% |
 | World | 0/7 (0%) | 7 | `░░░░░░░░░░░░░░░░░░░░` 0% |
-| **Total** | 62/513 (12%) | 451 | `██░░░░░░░░░░░░░░░░░░` 12% |
+| **Total** | 64/513 (12%) | 449 | `██░░░░░░░░░░░░░░░░░░` 12% |
 
 ### Gameplay systems
 

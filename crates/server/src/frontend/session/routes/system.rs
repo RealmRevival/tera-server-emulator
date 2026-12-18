@@ -91,20 +91,9 @@ pub(super) async fn chat(
     };
     let request = C_CHAT::decode(packet)?;
     let plain = social::plain_chat(&request.Message);
-    // `!` is the emulator prefix; the historical console wrote `/@command`.
-    let command = plain
-        .strip_prefix("/@")
-        .or_else(|| plain.strip_prefix('@'))
-        .or_else(|| plain.strip_prefix('!'));
-    let frames = if let Some(frames) =
-        journal::reply_to_quest_share(ctx.db.clone(), ctx.catalog.clone(), active, plain).await?
-    {
-        frames
-    } else if let Some(args) = plain.strip_prefix("!gear ") {
-        inventory::workshop::handle(ctx.db.clone(), ctx.catalog.clone(), active, args).await?
-    } else if matches!(plain.trim(), "!shop" | "!store" | "!tikat") {
-        crate::ingame_store::open(&ctx.catalog, active)?
-    } else if let Some(command) = command {
+    // GM commands use the historical console syntax, `/@command` or `@command`.
+    let command = plain.strip_prefix("/@").or_else(|| plain.strip_prefix('@'));
+    let frames = if let Some(command) = command {
         let outcome = gm::execute(ctx, active, command).await?;
         let mut frames = outcome.frames;
         if !outcome.message.is_empty() {

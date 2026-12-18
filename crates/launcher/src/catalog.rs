@@ -76,7 +76,7 @@ pub fn gm_commands() -> Vec<GmCommand> {
         .map(|command| {
             command.params.iter().fold(
                 GmCommand::new(
-                    &format!("!{}", command.name),
+                    &format!("/@{}", command.name),
                     tera_assets::gm::category_title(command.category),
                     command.summary,
                     Delivery::Remote,
@@ -122,9 +122,9 @@ mod tests {
         assert_eq!(names.len(), gm_commands().len());
         let item = gm_commands()
             .into_iter()
-            .find(|command| command.name == "!item_add")
+            .find(|command| command.name == "/@item_add")
             .unwrap();
-        assert_eq!(item.compose(&[]), "!item_add 6552");
+        assert_eq!(item.compose(&[]), "/@item_add 6552");
         assert_eq!(item.category, "Items & inventory");
     }
 }

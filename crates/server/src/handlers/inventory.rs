@@ -3,7 +3,6 @@
 //! and sub-handlers for personal warehouse and gear workshop operations.
 
 pub(crate) mod warehouse;
-pub(crate) mod workshop;
 pub use warehouse::open_warehouse_dialog;
 
 use std::{io, sync::Arc};

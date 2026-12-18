@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! Player teleports: the saved position list (`C_ADD_TELEPORT_TO_POS_LIST`,
 //! `C_TELEPORT_TO_POS`) and teleport offers a player accepts or declines (`S_ASK_TELEPORT`,
-//! `C_REPLY_TELEPORT`), such as a GM summon. Layouts follow tera-data.
+//! `C_REPLY_TELEPORT`), such as the GM party summon (`summonParty`). Layouts follow tera-data.
 
 use std::io;
 
@@ -128,19 +128,25 @@ pub fn offer(visit: &mut Visit, from: &str, offer: TeleportOffer) -> io::Result<
     ])
 }
 
-/// Sends `WorkEvent::TeleportOffer` to the online player called `name`: a summon to `zone`
-/// and `xyz`. Returns whether the player is online.
-pub fn summon(visit: &Visit, name: &str) -> bool {
+/// Offers every other party member a teleport to this player (`summonParty`); returns how
+/// many were asked.
+pub fn summon_party(visit: &Visit) -> usize {
     let (zone, xyz) = visit.location();
-    visit.send_to_player_named(
-        name,
-        WorkEvent::TeleportOffer {
-            from: visit.character().Name.clone(),
-            zone,
-            xyz,
-            heading: visit.heading(),
-        },
-    )
+    visit
+        .party_member_names()
+        .iter()
+        .filter(|name| {
+            visit.send_to_player_named(
+                name,
+                WorkEvent::TeleportOffer {
+                    from: visit.character().Name.clone(),
+                    zone,
+                    xyz,
+                    heading: visit.heading(),
+                },
+            )
+        })
+        .count()
 }
 
 pub fn offer_from_event(

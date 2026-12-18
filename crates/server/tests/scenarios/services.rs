@@ -236,7 +236,7 @@ async fn achievements_count_events_check_states_and_pay_rewards() {
     };
     client
         .send(C_CHAT {
-            Message: "!level 2".into(),
+            Message: "/@level 2".into(),
             Channel: 0,
         })
         .await;
@@ -247,7 +247,7 @@ async fn achievements_count_events_check_states_and_pay_rewards() {
     // achievement that needs both.
     client
         .send(C_CHAT {
-            Message: "!killme".into(),
+            Message: "/@killme".into(),
             Channel: 0,
         })
         .await;
@@ -262,7 +262,7 @@ async fn achievements_count_events_check_states_and_pay_rewards() {
         Message: line.into(),
         Channel: 0,
     };
-    client.send(gm("!abnormality 429017 1000")).await;
+    client.send(gm("/@abnormality 429017 1000")).await;
     let progress = client.receive_next::<S_UPDATE_ACHIEVEMENT_PROGRESS>().await;
     let counted = &progress.Achievements[0];
     assert_eq!(
@@ -289,7 +289,7 @@ async fn achievements_count_events_check_states_and_pay_rewards() {
     client.send(C_APPLY_TITLE { Title: 77 }).await;
     let applied = client.receive_next::<S_APPLY_TITLE>().await;
     assert_eq!(applied.Title, 77);
-    client.send(gm("!abnormality 429017 1000")).await;
+    client.send(gm("/@abnormality 429017 1000")).await;
     let list = client.receive_next::<S_LOAD_ACHIEVEMENT_LIST>().await;
     assert_eq!(ids(&list), [1, 5, 6, 52, 1997]);
 

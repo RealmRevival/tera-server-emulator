@@ -34,7 +34,11 @@ pub(super) async fn gm_command(
     let Some(word) = text.split_whitespace().next() else {
         return reply(StatusCode::BAD_REQUEST, false, "Empty command.");
     };
-    let name = word.strip_prefix('!').unwrap_or(word).to_ascii_lowercase();
+    let name = word
+        .strip_prefix("/@")
+        .or_else(|| word.strip_prefix('@'))
+        .unwrap_or(word)
+        .to_ascii_lowercase();
 
     let target = if req.player.trim().is_empty() {
         state.players.lock().players.values().next().cloned()
@@ -43,7 +47,7 @@ pub(super) async fn gm_command(
     };
     let Some(target) = target else {
         // An announcement needs no session; with nobody online it simply reaches no one.
-        if matches!(name.as_str(), "announce" | "notify" | "msg_system") {
+        if matches!(name.as_str(), "notify" | "msg_system") {
             let message = text[word.len()..].trim();
             if message.is_empty() {
                 return reply(

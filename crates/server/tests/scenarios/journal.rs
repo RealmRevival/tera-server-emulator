@@ -66,7 +66,7 @@ async fn party_quest_offer_requires_a_matching_reply_from_a_current_member() {
     alice.receive_next::<S_PARTY_MEMBER_LIST>().await;
     boris.receive_next::<S_PARTY_MEMBER_LIST>().await;
 
-    async fn offer(alice: &mut TestClient, boris: &mut TestClient) -> u64 {
+    async fn offer(alice: &mut TestClient, boris: &mut TestClient) {
         alice.send(C_REQUEST_SHARE_QUEST { QuestId: QUEST }).await;
         assert!(
             alice
@@ -77,56 +77,30 @@ async fn party_quest_offer_requires_a_matching_reply_from_a_current_member() {
         );
         let prompt = boris.receive_next::<S_CHAT>().await.Message;
         assert!(prompt.contains("Alice wants to share Shared patrol"));
-        prompt
-            .split_once("!questaccept ")
-            .unwrap()
-            .1
-            .split_whitespace()
-            .next()
-            .unwrap()
-            .parse()
-            .unwrap()
     }
 
-    async fn reply(client: &mut TestClient, verb: &str, id: u64) {
+    async fn answer(client: &mut TestClient, accept: bool) {
+        client.send(C_ANS_QUEST_SHARE { Accept: accept }).await;
         client
-            .send(C_CHAT {
-                Message: format!("<FONT>!quest{verb} {id}</FONT>"),
-                ..Default::default()
-            })
+            .write(frame(opcode::C_REQUEST_GAMESTAT_PING, &[]).unwrap())
             .await;
+        client.receive_next::<S_RESPONSE_GAMESTAT_PONG>().await;
     }
 
-    let declined = offer(&mut alice, &mut boris).await;
-    reply(&mut chandra, "accept", declined).await;
-    assert!(
-        chandra
-            .receive_next::<S_CHAT>()
-            .await
-            .Message
-            .contains("no longer available")
-    );
-    reply(&mut boris, "decline", declined).await;
-    assert!(
-        boris
-            .receive_next::<S_CHAT>()
-            .await
-            .Message
-            .contains("declined")
-    );
+    // Only the recipient's native answer counts, and a declined offer is gone.
+    offer(&mut alice, &mut boris).await;
+    answer(&mut chandra, true).await;
+    answer(&mut boris, false).await;
+    answer(&mut boris, true).await;
     assert!(db.lock().quest_journal(2).unwrap().is_empty());
+    assert!(db.lock().quest_journal(3).unwrap().is_empty());
 
-    let revoked = offer(&mut alice, &mut boris).await;
+    // Leaving the party revokes the offer.
+    offer(&mut alice, &mut boris).await;
     alice.send(C_LEAVE_PARTY::default()).await;
     boris.receive_next::<S_LEAVE_PARTY>().await;
-    reply(&mut boris, "accept", revoked).await;
-    assert!(
-        boris
-            .receive_next::<S_CHAT>()
-            .await
-            .Message
-            .contains("no longer available")
-    );
+    answer(&mut boris, true).await;
+    assert!(db.lock().quest_journal(2).unwrap().is_empty());
 
     alice
         .send(C_REQUEST_CONTRACT {
@@ -145,42 +119,14 @@ async fn party_quest_offer_requires_a_matching_reply_from_a_current_member() {
     alice.receive_next::<S_PARTY_MEMBER_LIST>().await;
     boris.receive_next::<S_PARTY_MEMBER_LIST>().await;
 
-    let accepted = offer(&mut alice, &mut boris).await;
-    reply(&mut boris, "accept", revoked).await;
-    assert!(
-        boris
-            .receive_next::<S_CHAT>()
-            .await
-            .Message
-            .contains("no longer available")
-    );
+    offer(&mut alice, &mut boris).await;
     boris.send(C_ANS_QUEST_SHARE { Accept: true }).await;
-    boris
-        .write(frame(opcode::C_REQUEST_GAMESTAT_PING, &[]).unwrap())
-        .await;
-    boris.receive_next::<S_RESPONSE_GAMESTAT_PONG>().await;
-    assert!(db.lock().quest_journal(2).unwrap().is_empty());
-
-    reply(&mut boris, "accept", accepted).await;
     let journal = boris.receive_next::<S_QUEST_INFO>().await;
     assert_eq!((journal.Quests[0].Id, journal.Quests[0].Step), (QUEST, 1));
     let inventory = boris.receive_next::<S_ITEMLIST>().await;
     assert!(inventory.Items.iter().any(|item| item.Id == 81258));
-    assert!(
-        boris
-            .receive_next::<S_CHAT>()
-            .await
-            .Message
-            .contains("accepted")
-    );
-    reply(&mut boris, "accept", accepted).await;
-    assert!(
-        boris
-            .receive_next::<S_CHAT>()
-            .await
-            .Message
-            .contains("no longer available")
-    );
+    // The answered offer is gone.
+    answer(&mut boris, true).await;
     assert_eq!(db.lock().quest_journal(2).unwrap()[0].id, QUEST);
     assert!(db.lock().quest_journal(3).unwrap().is_empty());
 
@@ -578,7 +524,7 @@ async fn party_members_see_each_others_abnormalities() {
     alice
         .send(C_CHAT {
             Channel: 0,
-            Message: "!buff 98270001 300".into(),
+            Message: "/@abnormality 98270001 300".into(),
         })
         .await;
     let update = boris.receive_next::<S_PARTY_MEMBER_BUFF_UPDATE>().await;

@@ -51,4 +51,4 @@ The server writes one TSV line per frame: milliseconds since start, connection n
 
 ## Passive NPCs for rendering checks
 
-`TERA_DEBUG_PASSIVE_NPCS` lists NPC templates as `zone:template` pairs separated by commas, for example `828:5000`. Listed NPCs never acquire a target by perception, so they stay idle until attacked. The chat command `!passive 828:5000` toggles a template at run time, which also works when the launcher was started before the variable was set: a running launcher passes its own, older environment to every server it starts. Use it with the packet trace to separate spawn problems from combat problems: an NPC that vanishes while idle points at its spawn data, one that vanishes only when it engages points at the combat packets.
+`TERA_DEBUG_PASSIVE_NPCS` lists NPC templates as `zone:template` pairs separated by commas, for example `828:5000`. Listed NPCs never acquire a target by perception, so they stay idle until attacked. Set it before starting the launcher, since a running launcher passes its own environment to the server it starts.

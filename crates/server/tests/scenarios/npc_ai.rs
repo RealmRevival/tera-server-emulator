@@ -605,7 +605,7 @@ async fn shield_abnormality_absorbs_npc_damage_before_hp() {
     client
         .send(C_CHAT {
             Channel: 0,
-            Message: "!buff 2060 60000".into(),
+            Message: "/@abnormality 2060 60000".into(),
         })
         .await;
     assert_eq!(client.receive_next::<S_ABNORMALITY_BEGIN>().await.Id, 2060);

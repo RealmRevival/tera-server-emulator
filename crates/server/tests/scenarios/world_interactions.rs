@@ -247,101 +247,6 @@ async fn configured_gathering_checks_attempt_ownership_and_restores_cooldown_on_
 }
 
 #[tokio::test]
-async fn learned_companion_follows_and_leaves_with_its_owner() {
-    let temp = tempfile::tempdir().unwrap();
-    let path = temp.path().join("test.db");
-    let db = test_store(&path);
-    rusqlite::Connection::open(&path)
-        .unwrap()
-        .execute(
-            "INSERT INTO character_companions (character_id, item_id) VALUES (1, 500)",
-            [],
-        )
-        .unwrap();
-    let catalog = rules(
-        &temp,
-        r#"{"Companions":[{
-        "ItemId":500,"Template":{"HuntingZoneId":9,"TemplateId":92,"ShapeId":3}
-    }]}"#,
-    );
-    let (address, server) = host_test_world(db, catalog, None, 2).await;
-    let mut alice = TestClient::connect(address, "first", 1).await;
-    let summon = C_CHAT {
-        Message: "<FONT>!companion 500</FONT>".into(),
-        Channel: 0,
-    };
-    alice.send(summon.clone()).await;
-    let companion = alice.receive::<S_SPAWN_NPC>().await;
-    assert_eq!(
-        (companion.Owner, companion.TemplateId),
-        (player_game_id(1), 92)
-    );
-    assert!(alice.receive::<S_CHAT>().await.Message.contains("Summoned"));
-    let mut boris = TestClient::connect(address, "second", 2).await;
-    alice.expect(opcode::S_SPAWN_USER).await;
-    boris.expect(opcode::S_SPAWN_USER).await;
-    assert_eq!(boris.receive::<S_SPAWN_NPC>().await, companion);
-    boris.send(summon).await;
-    assert!(
-        boris
-            .receive::<S_CHAT>()
-            .await
-            .Message
-            .contains("unavailable")
-    );
-    move_to(&mut alice, 16290.0).await;
-    alice.expect(opcode::S_DESPAWN_USER).await;
-    alice.expect(opcode::S_SPAWN_USER).await;
-    boris.expect(opcode::S_USER_LOCATION).await;
-    let movement = boris.receive::<S_NPC_LOCATION>().await;
-    assert_eq!(movement.GameId, companion.GameId);
-    assert!(movement.DestX > movement.X);
-    assert_eq!(alice.receive::<S_NPC_LOCATION>().await, movement);
-    alice
-        .send(C_CHAT {
-            Message: "!companion 0".into(),
-            Channel: 0,
-        })
-        .await;
-    assert_eq!(
-        alice.receive::<S_DESPAWN_NPC>().await.GameId,
-        companion.GameId
-    );
-    assert!(
-        alice
-            .receive::<S_CHAT>()
-            .await
-            .Message
-            .contains("dismissed")
-    );
-    assert_eq!(
-        boris.receive::<S_DESPAWN_NPC>().await.GameId,
-        companion.GameId
-    );
-
-    alice
-        .send(C_CHAT {
-            Message: "!companion 500".into(),
-            Channel: 0,
-        })
-        .await;
-    let again = alice.receive::<S_SPAWN_NPC>().await;
-    assert_ne!(again.GameId, companion.GameId);
-    alice.expect(opcode::S_CHAT).await;
-    assert_eq!(boris.receive::<S_SPAWN_NPC>().await, again);
-    alice
-        .write(frame(opcode::C_RETURN_TO_LOBBY, &[]).unwrap())
-        .await;
-    alice.expect(opcode::S_PREPARE_RETURN_TO_LOBBY).await;
-    alice.expect(opcode::S_RETURN_TO_LOBBY).await;
-    assert_eq!(boris.receive::<S_DESPAWN_NPC>().await.GameId, again.GameId);
-    boris.expect(opcode::S_DESPAWN_USER).await;
-    drop(alice);
-    drop(boris);
-    server.await.unwrap();
-}
-
-#[tokio::test]
 async fn channel_lists_and_private_channels_carry_chat() {
     let (address, server) = start_test_world(None).await;
     let mut alice = TestClient::connect(address, "first", 1).await;
@@ -584,6 +489,16 @@ async fn party_looting_positions_leader_changes_and_bans_reach_the_members() {
         alice.receive_next::<S_CHANGE_PARTY_MANAGER>().await.Name,
         "Boris"
     );
+
+    // The GM party summon asks the other members to teleport to the leader.
+    boris
+        .send(C_CHAT {
+            Message: "/@summonParty".into(),
+            Channel: 0,
+        })
+        .await;
+    assert_eq!(alice.receive_next::<S_ASK_TELEPORT>().await.Name, "Boris");
+    alice.send(C_REPLY_TELEPORT { Accept: 0 }).await;
 
     boris
         .send(C_BAN_PARTY_MEMBER {

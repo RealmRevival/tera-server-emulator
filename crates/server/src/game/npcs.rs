@@ -43,7 +43,6 @@ use combat::ActiveNpcAttack;
 #[cfg(test)]
 use combat::NpcImpact;
 use debug::debug_passive;
-pub use debug::toggle_debug_passive;
 
 use tera_assets::constant;
 use tera_datacenter::RuntimeCatalog;
