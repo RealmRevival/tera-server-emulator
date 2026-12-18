@@ -1,5 +1,9 @@
 # TERA GF 115.02 Network & Launcher Protocol
 
+## Merchant basket (2026-12-18)
+
+GF 115.02 sends an eight-byte prefix and a linked list descriptor before the player and contract in `C_STORE_SELL_ADD_BASKET`. Each selection names a template, amount, pocket and slot. The 40-byte `C_STORE_SELL_DEL_BASKET` also names a pocket and slot. The server validates the batch against one inventory snapshot and rejects over-allocation across repeated slots. Partial removal reduces both the quoted amount and the quantity passed to settlement. The fixed section of `S_STORE_BASKET` is 48 bytes including the header. Buy rows start with template and quantity immediately after the links. Sale rows also carry the inventory position.
+
 ## Merchant contracts across map loads (2026-12-12)
 
 A basket expires when travel begins, including transfers within the same zone. After the new topology loads, `C_STORE_COMMIT` with the previous contract ID cannot settle the basket. Opening the replacement actor gives a fresh dialog ID, contract ID and empty basket. The regression checks the persisted balance and inventory after both the stale and fresh requests.

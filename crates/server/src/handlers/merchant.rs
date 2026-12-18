@@ -42,20 +42,24 @@ pub struct Merchant {
 
 impl Merchant {
     fn basket(&self, game_id: u64) -> io::Result<Vec<u8>> {
-        fn entries<'a>(lines: impl Iterator<Item = &'a BasketLine>) -> Vec<StoreBasketItem> {
-            lines
-                .enumerate()
-                .map(|(index, line)| StoreBasketItem {
-                    Index: index as u32,
+        let entry = |line: &BasketLine| StoreBasketItem {
+            ItemId: line.item,
+            Amount: line.amount,
+            DbId: 0,
+        };
+        S_STORE_BASKET {
+            BuyItems: self.purchases.iter().map(entry).collect(),
+            SellItems: self
+                .sales
+                .iter()
+                .map(|(line, stack)| StoreBasketSale {
                     ItemId: line.item,
                     Amount: line.amount,
-                    Price: line.price,
+                    Pocket: 0,
+                    Slot: stack.slot,
+                    DbId: stack.db_id as u64,
                 })
-                .collect()
-        }
-        S_STORE_BASKET {
-            BuyItems: entries(self.purchases.iter()),
-            SellItems: entries(self.sales.iter().map(|(line, _)| line)),
+                .collect(),
             GameId: game_id,
             ContractId: self.id,
             Cost: self.cost,
@@ -129,17 +133,20 @@ impl Merchant {
         &mut self,
         item: u32,
         amount: u32,
-        db_id: u64,
+        slot: u32,
         game_id: u64,
     ) -> io::Result<Vec<Vec<u8>>> {
         let removed = remove_lines(
             &mut self.sales,
             sale_line,
-            |(_, stack)| db_id == 0 || stack.db_id as u64 == db_id,
+            |(_, stack)| stack.slot == slot,
             item,
             amount,
         );
         self.profit -= removed;
+        for (line, stack) in &mut self.sales {
+            stack.amount = line.amount;
+        }
         Ok(vec![self.basket(game_id)?])
     }
 
@@ -150,59 +157,65 @@ impl Merchant {
         game_id: u64,
         request: C_STORE_SELL_ADD_BASKET,
     ) -> io::Result<Vec<Vec<u8>>> {
-        let Some(price) = self.storefront.price(request.ItemId, false) else {
-            return Ok(Vec::new());
-        };
-        if request.Amount == 0
-            || request.Amount > i32::MAX as u32
-            || request.Pocket != 0
-            || request.Slot >= Container::Inventory.capacity()
-            || self.sales.len() >= MAX_BASKET_LINES
-        {
+        if request.Items.is_empty() || request.Items.len() > MAX_BASKET_LINES - self.sales.len() {
             return Ok(Vec::new());
         }
-        let position = request.Slot;
-        let stock = with_database(db, move |db| {
-            Ok(db
-                .items(owner, Container::Inventory)
-                .map_err(io::Error::other)?
-                .into_iter()
-                .find(|item| item.position.slot == position))
+        let inventory = with_database(db, move |db| {
+            db.items(owner, Container::Inventory)
+                .map_err(io::Error::other)
         })
         .await?;
-        let Some(stock) = stock
-            .filter(|item| item.template == request.ItemId && item.enchant == 0 && !item.soulbound)
-        else {
-            return Ok(Vec::new());
-        };
-        let allocated: u64 = self
-            .sales
-            .iter()
-            .filter(|(_, row)| row.db_id == stock.db_id)
-            .map(|(_, row)| u64::from(row.amount))
-            .sum();
-        if allocated + u64::from(request.Amount) > u64::from(stock.amount) {
-            return Ok(Vec::new());
+        // Stage the entire selection before changing the quote, including repeated slots.
+        let mut pending = Vec::new();
+        let mut profit = self.profit;
+        for row in request.Items {
+            let Some(price) = self.storefront.price(row.ItemId, false) else {
+                return system_chat("This merchant cannot buy that item.");
+            };
+            if row.Amount == 0
+                || row.Amount > i32::MAX as u32
+                || row.Pocket != 0
+                || row.Slot >= Container::Inventory.capacity()
+            {
+                return Ok(Vec::new());
+            }
+            let Some(stock) = inventory.iter().find(|item| {
+                item.position.slot == row.Slot
+                    && item.template == row.ItemId
+                    && item.enchant == 0
+                    && !item.soulbound
+            }) else {
+                return Ok(Vec::new());
+            };
+            let allocated: u64 = self
+                .sales
+                .iter()
+                .chain(&pending)
+                .filter(|(_, stack)| stack.db_id == stock.db_id)
+                .map(|(line, _)| u64::from(line.amount))
+                .sum();
+            if allocated + u64::from(row.Amount) > u64::from(stock.amount) {
+                return Ok(Vec::new());
+            }
+            let Some(total) = profit.checked_add(i64::from(price) * i64::from(row.Amount)) else {
+                return Ok(Vec::new());
+            };
+            profit = total;
+            pending.push((
+                BasketLine {
+                    item: stock.template,
+                    amount: row.Amount,
+                    price,
+                },
+                SaleStack {
+                    db_id: stock.db_id,
+                    slot: row.Slot,
+                    item: stock.template,
+                    amount: row.Amount,
+                },
+            ));
         }
-
-        let line = BasketLine {
-            item: stock.template,
-            amount: request.Amount,
-            price,
-        };
-        let exact = SaleStack {
-            db_id: stock.db_id,
-            slot: position,
-            item: stock.template,
-            amount: request.Amount,
-        };
-        let Some(profit) = self
-            .profit
-            .checked_add(i64::from(price) * i64::from(line.amount))
-        else {
-            return Ok(Vec::new());
-        };
-        self.sales.push((line, exact));
+        self.sales.extend(pending);
         self.profit = profit;
         Ok(vec![self.basket(game_id)?])
     }
@@ -393,7 +406,10 @@ pub async fn dispatch(
             if !merchant.available(request.GameId, request.ContractId, game_id) {
                 return Ok(Some(Vec::new()));
             }
-            merchant.remove_sale(request.ItemId, request.Amount, request.DbId, game_id)?
+            if request.Pocket != 0 {
+                return Ok(Some(Vec::new()));
+            }
+            merchant.remove_sale(request.ItemId, request.Amount, request.Slot, game_id)?
         }
         opcode::C_STORE_COMMIT => {
             let request = C_STORE_COMMIT::decode(packet)?;

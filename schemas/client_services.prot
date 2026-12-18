@@ -286,8 +286,12 @@ packet C_STORE_BUY_ADD_BASKET {
 
 packet C_STORE_SELL_ADD_BASKET {
     pad<8> Prefix;
+    array<StoreSaleRequest> Items;
     uint64 GameId;
     int32 ContractId;
+}
+
+struct StoreSaleRequest {
     uint32 ItemId;
     uint32 Amount;
     uint32 Pocket;
@@ -301,10 +305,9 @@ packet C_STORE_COMMIT {
 }
 
 struct StoreBasketItem {
-    uint32 Index;
     uint32 ItemId;
     uint32 Amount;
-    uint32 Price = 0;
+    uint64 DbId = 0;
 }
 
 # Basket removal: the historical server removes `Amount` of `ItemId`, newest lines first.
@@ -315,21 +318,31 @@ packet C_STORE_BUY_DEL_BASKET {
     uint32 ItemId;
     uint32 Amount;
 }
-# 40-byte request; the trailing 64-bit value names the inventory item.
+# Removal names the inventory position, just like a sale selection.
 packet C_STORE_SELL_DEL_BASKET {
     pad<8> Prefix;
     uint64 GameId;
     int32 ContractId;
     uint32 ItemId;
     uint32 Amount;
+    uint32 Pocket;
+    uint32 Slot;
+}
+
+struct StoreBasketSale {
+    uint32 ItemId;
+    uint32 Amount;
+    uint32 Pocket;
+    uint32 Slot;
     uint64 DbId;
 }
 
 packet S_STORE_BASKET {
     array<StoreBasketItem> BuyItems;
-    array<StoreBasketItem> SellItems;
+    array<StoreBasketSale> SellItems;
     uint64 GameId;
     int32 ContractId;
+    pad<8> Reserved;
     int64 Cost = 0;
     int64 Profit = 0;
 }
