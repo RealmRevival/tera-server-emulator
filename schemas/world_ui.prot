@@ -379,13 +379,14 @@ packet S_EXIT {
 packet S_CANCEL_EXIT {
 }
 
+# String and array offsets come first, as in tera-data.
 struct TeleportPosition {
+    string Name;
     int16 Unk = 0;
     int32 Zone;
     float X;
     float Y;
     float Z;
-    string Name;
 }
 
 packet S_LOAD_TELEPORT_TO_POS_LIST {
@@ -405,8 +406,8 @@ packet C_TELEPORT_TO_POS {
 }
 
 packet S_ASK_TELEPORT {
-    uint32 Timeout;
     string Name;
+    uint32 Timeout;
 }
 
 packet C_REPLY_TELEPORT {

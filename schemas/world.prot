@@ -189,10 +189,11 @@ struct ChannelEntry {
     int32 Density;
 }
 
+# String and array offsets come first, as in tera-data.
 packet S_LIST_CHANNEL {
+    array<ChannelEntry> Channels;
     int32 Unk = 0;
     int32 Zone;
-    array<ChannelEntry> Channels;
 }
 
 packet C_SELECT_CHANNEL {
@@ -225,8 +226,8 @@ packet C_EDIT_PRIVATE_CHANNEL {
 }
 
 packet C_JOIN_PRIVATE_CHANNEL {
-    uint16 Password;
     string Name;
+    uint16 Password;
 }
 
 packet C_LEAVE_PRIVATE_CHANNEL {
@@ -249,9 +250,9 @@ packet S_LEAVE_PRIVATE_CHANNEL {
 }
 
 packet S_PRIVATE_CHANNEL_NOTICE {
+    string Name;
     int32 ChannelId;
     uint32 Event;
-    string Name;
 }
 
 packet C_REQUEST_PRIVATE_CHANNEL_INFO {

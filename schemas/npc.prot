@@ -71,11 +71,12 @@ packet S_PLAY_EVENT_SOUND {
     bool Enabled;
 }
 
+# String offsets come first, as in tera-data.
 packet S_DUNGEON_EVENT_GAGE {
-    int32 Type;
-    int32 Value;
     string Name;
     string Message;
+    int32 Type;
+    int32 Value;
 }
 
 packet S_DUNGEON_EVENT_MESSAGE {
