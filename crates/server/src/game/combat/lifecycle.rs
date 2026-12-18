@@ -22,7 +22,7 @@ pub async fn tick(
             .combat
             .stamina_recovers_at
             .filter(|&until| until > now);
-        let current = if held_until.is_some() {
+        let current = if held_until.is_some() || visit.combat.no_stamina_recovery {
             previous
         } else if visit.vitals().hp > 0 {
             (previous + per_tick).min(max)

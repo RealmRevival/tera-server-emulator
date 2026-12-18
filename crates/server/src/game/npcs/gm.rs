@@ -189,6 +189,22 @@ impl NpcRegistry {
         self.set_event_flag(space, name, value);
     }
 
+    /// Removes every drop of `space` within `range` of `origin` (`lootitem`), whoever owns it.
+    pub fn gm_take_drops(
+        &mut self,
+        space: WorldSpace,
+        origin: [f32; 3],
+        range: f32,
+    ) -> Vec<super::LootDrop> {
+        let ids: Vec<u64> = self
+            .drops
+            .values()
+            .filter(|drop| drop.space == space && dist_sq_2d(drop.xyz, origin) <= range * range)
+            .map(|drop| drop.game_id)
+            .collect();
+        ids.iter().filter_map(|id| self.drops.remove(id)).collect()
+    }
+
     /// Where a living NPC of `key` stands (`jumpto`): its zone and position.
     pub fn locate(&self, key: QuestNpc) -> Option<(i32, [f32; 3])> {
         self.npcs

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 use parking_lot::Mutex;
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use tera_datacenter::QuestNpc;
 
 /// NPC templates that never acquire a target by perception, so a desktop session can observe
@@ -48,4 +48,30 @@ pub fn set_invisible(char_id: i32, on: bool) {
 
 pub(super) fn is_invisible(char_id: i32) -> bool {
     invisible_set().lock().contains(&char_id)
+}
+
+/// Characters whose natural HP (`.0`) or MP (`.1`) recovery is off (`nonrecovery_hp`/`_mp`).
+fn no_recovery() -> &'static Mutex<HashMap<i32, (bool, bool)>> {
+    static OFF: std::sync::OnceLock<Mutex<HashMap<i32, (bool, bool)>>> = std::sync::OnceLock::new();
+    OFF.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+/// Turns a character's natural HP or MP recovery off (`on`) or back on.
+pub fn set_no_recovery(char_id: i32, mp: bool, on: bool) {
+    let mut map = no_recovery().lock();
+    let entry = map.entry(char_id).or_default();
+    if mp {
+        entry.1 = on;
+    } else {
+        entry.0 = on;
+    }
+}
+
+/// Whether natural HP and MP recovery is off for a character.
+pub(super) fn recovery_off(char_id: i32) -> (bool, bool) {
+    no_recovery()
+        .lock()
+        .get(&char_id)
+        .copied()
+        .unwrap_or_default()
 }

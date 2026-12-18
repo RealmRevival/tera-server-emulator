@@ -438,3 +438,44 @@ async fn gm_achievement_commands_accomplish_reset_and_set_conditions() {
     drop(alice);
     server.await.unwrap();
 }
+
+#[tokio::test]
+async fn gm_speed_stamina_recovery_and_item_creation_commands() {
+    let temp = tempfile::tempdir().unwrap();
+    let db = test_store(&temp.path().join("test.db"));
+    let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
+    let (address, server) = host_test_world(db, catalog, None, 1).await;
+    let mut alice = TestClient::connect(address, "first", 1).await;
+
+    let (seen, message) = run(&mut alice, "/@speed 2").await;
+    assert!(message.contains("Movement speed x2"), "{message}");
+    assert!(seen.contains(&opcode::S_PLAYER_STAT_UPDATE));
+    let (_, message) = run(&mut alice, "/@speed 1").await;
+    assert!(message.contains("back to normal"), "{message}");
+    let (_, message) = run(&mut alice, "/@atk_speed 1.5").await;
+    assert!(message.contains("Attack speed x1.5"), "{message}");
+    let (_, message) = run(&mut alice, "/@stfull on").await;
+    assert!(message.contains("stfull on"), "{message}");
+    let (_, message) = run(&mut alice, "/@nonrecovery_st on").await;
+    assert!(message.contains("nonrecovery_st on"), "{message}");
+    let (_, message) = run(&mut alice, "/@add_st -10").await;
+    assert!(message.contains("Stamina"), "{message}");
+    let (_, message) = run(&mut alice, "/@nonrecovery_hp on").await;
+    assert!(message.contains("HP recovery off"), "{message}");
+    let (_, message) = run(&mut alice, "/@nonrecovery_mp off").await;
+    assert!(message.contains("MP recovery on"), "{message}");
+
+    let (_, message) = run(&mut alice, "/@makeitem_range 6552 6554").await;
+    assert!(message.contains("Created 3"), "{message}");
+    let (_, message) = run(&mut alice, "/@makeitems 6560 2 6561 1").await;
+    assert!(message.contains("Created 2"), "{message}");
+    let (_, message) = run(&mut alice, "/@show_items").await;
+    assert!(
+        message.contains("#6554x1") && message.contains("#6561x1"),
+        "{message}"
+    );
+    let (_, message) = run(&mut alice, "/@lootitem 500").await;
+    assert!(message.contains("Looted 0"), "{message}");
+    drop(alice);
+    server.await.unwrap();
+}

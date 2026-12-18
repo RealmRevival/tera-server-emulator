@@ -35,6 +35,18 @@ pub(super) async fn handle_loot(
     let Some(drop) = npcs.lock().claim_drop(space, req.GameId, owner, xyz) else {
         return Ok(Vec::new());
     };
+    take_drop(db, catalog, npcs, visit, drop).await
+}
+
+/// Grants a drop already removed from the registry (pickup, or the GM `lootitem`).
+pub(crate) async fn take_drop(
+    db: Database,
+    catalog: Arc<RuntimeCatalog>,
+    npcs: WorldNpcs,
+    visit: &mut Visit,
+    drop: crate::npcs::LootDrop,
+) -> io::Result<Vec<Vec<u8>>> {
+    let owner = visit.character().Id;
     let amount = u32::try_from(drop.amount).unwrap_or(0);
     let item_id = drop.item_id;
     // Motes and other `IMMEDIATE` drops apply their linked skill's effect on pickup and never

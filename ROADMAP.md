@@ -109,7 +109,7 @@ Everything below passes headless or encrypted loopback tests but has not been co
 ## Items, services and later systems
 
 - [ ] Dismantling, pocket expansion, presets, binding, combining and repair through the client's own requests (no stand-in remains since the custom chat commands were removed).
-- [ ] The remaining GM commands by category (100 of 513 in scope, all historical; the NPC and inventory basics run), next character and quest tools, and the tutorial quest skip (`C_JUMP_QUEST`, no known layout).
+- [ ] The remaining GM commands by category (112 of 513 in scope, all historical; the NPC and inventory basics run), next character and quest tools, and the tutorial quest skip (`C_JUMP_QUEST`, no known layout).
 - [ ] Persistent equipment progression, storage, broker and guild flows; player trade (no `C_ADD_TRADE_BAG` layout) and duels (no `S_DUEL_START` layout) need GF captures.
 - [ ] Party rare-item rolls (`methodRare`, `methodBound`) and the party finder (`C_REGISTER_PARTY_INFO`).
 - [ ] Party dungeons: weekly limits, clear counts (`S_DUNGEON_CLEAR_COUNT_LIST`) and completion; daily entry limits, level and item level checks run.

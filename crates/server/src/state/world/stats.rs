@@ -7,6 +7,9 @@ impl Visit {
     /// Skill speed: the attack-speed stat's share of the class base, plus the percentages of
     /// abnormalities limited to `categories` (added, as the stat engine adds percentages).
     pub(crate) fn attack_speed_multiplier(&self, categories: &[i32]) -> f32 {
+        if let Some(multiplier) = self.combat.gm_attack_speed {
+            return multiplier;
+        }
         let base = self.base_stat_sheet().get(Stat::AttackSpeed).max(1.0);
         let stat = self.stat_sheet().get(Stat::AttackSpeed);
         let multiplier =
@@ -250,7 +253,10 @@ impl Visit {
         } else {
             Stat::PeaceSpeed
         };
-        let speed = sheet.get(Stat::RunSpeed) + sheet.get(status) - base;
+        let mut speed = sheet.get(Stat::RunSpeed) + sheet.get(status) - base;
+        if let Some(multiplier) = self.combat.gm_run_speed {
+            speed = (base + speed) * f64::from(multiplier) - base;
+        }
         (speed.round() as i32).saturating_add(if self.mount_id != 0 { 130 } else { 0 })
     }
 

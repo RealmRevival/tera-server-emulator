@@ -20,7 +20,8 @@ impl NpcRegistry {
                 continue;
             }
             let gid = player.game_id();
-            if hp && player.hp < player.max_hp && !aggroed_players.contains(&player.id) {
+            let (hp_off, mp_off) = recovery_off(player.id);
+            if hp && !hp_off && player.hp < player.max_hp && !aggroed_players.contains(&player.id) {
                 let gain = ((player.max_hp as f64) * constant("hp_recovery_rate"))
                     .round_ties_even()
                     .max(1.0) as i64;
@@ -40,7 +41,7 @@ impl NpcRegistry {
                     let _ = player.mailbox.try_send(frame);
                 }
             }
-            if mp {
+            if mp && !mp_off {
                 let before = player.mp;
                 let mp_bonus = player
                     .incoming_stats

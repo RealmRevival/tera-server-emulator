@@ -44,8 +44,8 @@ mod revive;
 mod skills;
 
 use hits::*;
-pub(crate) use loot::loot_item_popup;
 use loot::*;
+pub(crate) use loot::{loot_item_popup, take_drop};
 use revive::*;
 use skills::*;
 
@@ -88,6 +88,13 @@ pub struct CombatState {
     fired_locks: HashSet<u64>,
     /// GM switch: skills ignore their cooldowns.
     pub no_cooldown: bool,
+    /// GM switch (`stfull`): the class resource is never spent.
+    pub stamina_full: bool,
+    /// GM switch (`nonrecovery_st`): the class resource does not regenerate.
+    pub no_stamina_recovery: bool,
+    /// GM multipliers (`speed`, `atk_speed`) over the computed run and attack speeds.
+    pub gm_run_speed: Option<f32>,
+    pub gm_attack_speed: Option<f32>,
 }
 
 impl CombatState {
@@ -248,7 +255,11 @@ impl CombatState {
         recovery_delay_ms: u32,
     ) -> io::Result<Vec<u8>> {
         let (current, max) = self.stamina(pool);
-        let remaining = current - amount;
+        let remaining = if self.stamina_full {
+            current
+        } else {
+            current - amount
+        };
         self.stamina = Some(remaining);
         let now = tokio::time::Instant::now();
         if recovery_delay_ms > 0 {
@@ -275,6 +286,9 @@ impl CombatState {
             return Ok(None);
         };
         let (current, max) = self.stamina(Some(pool));
+        if self.stamina_full && delta < 0 {
+            return Ok(None);
+        }
         let next = current.saturating_add(delta).clamp(0, max);
         if next == current {
             return Ok(None);

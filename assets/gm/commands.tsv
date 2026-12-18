@@ -5,8 +5,8 @@ add_exp	tw	character	in	amount:int:1:2000000000:100000	<amount>	Grant experience
 add_hp	tw	character	in	amount:int:-2000000000:2000000000:1000	<amount>	Change HP by a positive or negative amount.
 add_maxactpoint	tw	character	in			Raise the action point maximum.
 add_mp	tw	character	in	amount:int:-2000000000:2000000000:1000	<amount>	Change MP by a positive or negative amount.
-add_st	tw	character	in			Add stamina.
-atk_speed	tw	character	in		<multiplier>	Set your attack speed multiplier.
+add_st	tw	character	in	amount:int:-100000:100000:100	<amount>	Add stamina.
+atk_speed	tw	character	in	multiplier:text:::2	<multiplier>	Set your attack speed multiplier.
 autorevivaltime	tw	character	in		<minutes>	Set the automatic revival time (server-wide).
 change_exp_gain_data	tw	character	in			Change the experience gain table.
 change_npc_to_user	tw	character	in			Return from an NPC transformation.
@@ -19,7 +19,7 @@ forever_hero_select	tw	character	in			Keep the hero selection open.
 forget_social	tw	character	in			Forget a social animation.
 freeze_condition	tw	character	in		on|off	Freeze your condition value.
 ghost	tw	character	in			Toggle ghost mode (walk through collisions).
-iamtheflashman	tw	character	in			Change your movement speed multiplier.
+iamtheflashman	tw	character	in	multiplier:text:::2	<multiplier>	Change your movement speed multiplier.
 icanseedeadpeople	tw	character	in			Toggle GM invisibility for yourself.
 idle_social_stop	tw	character	in			Stop the idle social animation.
 invincible	tw	character	in	state?:text:::	[on|off]	Monsters see you but cannot damage you.
@@ -32,10 +32,10 @@ level	tw	character	in	level:int:1:70:70	<level>	Set your level.
 mpfull	tw	character	in	state?:text:::	[on|off]	Keep MP full.
 nodie	tw	character	in	state?:text:::	[on|off]	Keep HP at 1 or more whatever hits you.
 nonrecovery_actpoint	tw	character	in			Toggle action point recovery off.
-nonrecovery_hp	tw	character	in		on|off	Turn natural HP recovery off or on.
-nonrecovery_mp	tw	character	in		on|off	Turn natural MP recovery off or on.
-nonrecovery_st	tw	character	in		on|off	Turn natural stamina recovery off or on.
-perfect_level	tw	character	in		<level>	Set your level and learn the matching skills.
+nonrecovery_hp	tw	character	in	state?:text:::on	on|off	Turn natural HP recovery off or on.
+nonrecovery_mp	tw	character	in	state?:text:::on	on|off	Turn natural MP recovery off or on.
+nonrecovery_st	tw	character	in	state?:text:::on	[on|off]	Turn natural stamina recovery off or on.
+perfect_level	tw	character	in	level:int:1:70:65	<level>	Set your level and learn the matching skills.
 prisoner	tw	character	in			Send a character to prison.
 recalc_stat	tw	character	in			Recalculate your stats.
 resurrection	tw	character	in			Resurrect in place.
@@ -50,8 +50,8 @@ show_social_learn	tw	character	in			Show learnable social animations.
 show_user_status	tw	character	in			Print your status (level, HP, MP, experience, position).
 skip_hero_select	tw	character	in			Skip the hero selection.
 social	tw	character	in	social:int:1:2000000000:31	<social>	Play a social animation.
-speed	tw	character	in		<multiplier>	Set your movement speed multiplier (3 or more can disconnect the client).
-stfull	tw	character	in		[on|off]	Keep stamina full.
+speed	tw	character	in	multiplier:text:::2	<multiplier>	Set your movement speed multiplier (3 or more can disconnect the client).
+stfull	tw	character	in	state?:text:::on	[on|off]	Keep stamina full.
 use_exp_gain_data	tw	character	in			Use an experience gain table.
 userawake	tw	character	in			Awaken your character.
 allow_teleport	tw	movement	in		on|off	Allow teleporting in restricted areas such as the tutorial.
@@ -91,12 +91,12 @@ item_del	tw	items	in	item:int:1:2000000000:6552;amount?:int:1:100000:1	<item> [a
 item_list	tw	items	in			Print your inventory.
 item_multidel	tw	items	in			Delete several inventory items.
 itemlevel	tw	items	in			Set your item level.
-lootitem	tw	items	in		<range>	Loot every drop in range.
+lootitem	tw	items	in	range:int:1:10000:500	<range>	Loot every drop in range.
 makeitem	tw	items	in	item_id:int:1:999999999:6552;count?:int:1:9999:1	<item> [count] [enchant] [masterwork]	Create an item, optionally enchanted or as a masterwork.
 makeitem_damage	tw	items	in			Create a damaged item.
 makeitem_op	tw	items	in			Create an item with bonus options.
-makeitem_range	tw	items	in		<first_item> <last_item> [count]	Create every item in an ID range.
-makeitems	tw	items	in			Create several items.
+makeitem_range	tw	items	in	first:int:1:2000000000:6552;last?:int:1:2000000000:6560;amount?:int:1:10000:1	<first_item> [last_item] [amount]	Create every item in an ID range.
+makeitems	tw	items	in	items:text:::6552 5 6560 1	<item> <amount>...	Create several items.
 makematerial	tw	items	in			Create crafting materials.
 makeplaytestitem	tw	items	in			Create a playtest item set.
 makeqbitem	tw	items	in			Create an item for quest testing.

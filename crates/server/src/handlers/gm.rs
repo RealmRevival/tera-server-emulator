@@ -80,7 +80,9 @@ async fn run(
 ) -> io::Result<Outcome> {
     let owner = visit.character().Id;
     match name {
-        "level" | "set_pc_level" => set_level(ctx, visit, int(args, 0) as i32).await,
+        "level" | "set_pc_level" | "perfect_level" => {
+            set_level(ctx, visit, int(args, 0) as i32).await
+        }
         "set_exp" => {
             let level = visit.character().Level;
             let cap = tera_assets::exp_to_next(level).map_or(0, |next| next - 1);
@@ -110,7 +112,7 @@ async fn run(
         "add_hp" | "add_mp" | "mpfull" => {
             let mut vitals = visit.vitals();
             if vitals.hp <= 0 {
-                return Ok(Outcome::fail("The character is dead; use !resurrection."));
+                return Ok(Outcome::fail("The character is dead; use /@resurrection."));
             }
             match name {
                 "add_hp" => vitals.hp = (vitals.hp + int(args, 0)).clamp(1, vitals.max_hp),
@@ -802,6 +804,136 @@ async fn run(
             .await?;
             Ok(Outcome::done(
                 format!("Condition {template}:{param} = {value}."),
+                frames,
+            ))
+        }
+        "speed" | "iamtheflashman" | "atk_speed" => {
+            let multiplier = args
+                .text(0)
+                .parse::<f32>()
+                .ok()
+                .filter(|value| value.is_finite() && *value > 0.0)
+                .map(|value| value.clamp(0.1, 10.0));
+            let reset = multiplier.is_none_or(|value| value == 1.0);
+            let value = if reset { None } else { multiplier };
+            if name == "atk_speed" {
+                visit.combat.gm_attack_speed = value;
+            } else {
+                visit.combat.gm_run_speed = value;
+            }
+            let frame = visit.build_stat_update().encode()?;
+            let what = if name == "atk_speed" {
+                "Attack"
+            } else {
+                "Movement"
+            };
+            Ok(Outcome::done(
+                match value {
+                    Some(value) => format!("{what} speed x{value}."),
+                    None => format!("{what} speed back to normal."),
+                },
+                vec![frame],
+            ))
+        }
+        "add_st" => {
+            let frame = visit.change_stamina(int(args, 0) as i32)?;
+            let (current, max) = visit.stamina();
+            Ok(Outcome::done(
+                format!("Stamina {current}/{max}."),
+                frame.into_iter().collect(),
+            ))
+        }
+        "stfull" | "nonrecovery_st" => {
+            let current = if name == "stfull" {
+                visit.combat.stamina_full
+            } else {
+                visit.combat.no_stamina_recovery
+            };
+            let enabled = match switch(args, current) {
+                Ok(enabled) => enabled,
+                Err(message) => return Ok(Outcome::fail(message)),
+            };
+            let mut frames = Vec::new();
+            if name == "stfull" {
+                visit.combat.stamina_full = enabled;
+                if enabled {
+                    let (_, max) = visit.stamina();
+                    frames.extend(visit.change_stamina(max)?);
+                }
+            } else {
+                visit.combat.no_stamina_recovery = enabled;
+            }
+            let state = if enabled { "on" } else { "off" };
+            Ok(Outcome::done(format!("/@{name} {state}."), frames))
+        }
+        "nonrecovery_hp" | "nonrecovery_mp" => {
+            let on = args.text(0) != "off";
+            crate::npcs::set_no_recovery(owner, name == "nonrecovery_mp", on);
+            let what = if name == "nonrecovery_mp" { "MP" } else { "HP" };
+            Ok(Outcome::done(
+                format!("Natural {what} recovery {}.", if on { "off" } else { "on" }),
+                Vec::new(),
+            ))
+        }
+        "lootitem" => {
+            let range = int(args, 0).clamp(1, 10_000) as f32;
+            let (_, xyz) = visit.location();
+            let drops = ctx
+                .npcs
+                .lock()
+                .gm_take_drops(visit.world_space(), xyz, range);
+            let count = drops.len();
+            let mut frames = Vec::new();
+            for drop in drops {
+                frames.extend(
+                    crate::combat::take_drop(
+                        ctx.db.clone(),
+                        ctx.catalog.clone(),
+                        ctx.npcs.clone(),
+                        visit,
+                        drop,
+                    )
+                    .await?,
+                );
+            }
+            Ok(Outcome::done(format!("Looted {count} drop(s)."), frames))
+        }
+        "makeitem_range" | "makeitems" => {
+            let wanted: Vec<(u32, u32)> = if name == "makeitem_range" {
+                let first = int(args, 0) as u32;
+                let last = (args.int(1).unwrap_or(i64::from(first)) as u32)
+                    .clamp(first, first.saturating_add(199));
+                let amount = args.int(2).unwrap_or(1).max(1) as u32;
+                (first..=last).map(|item| (item, amount)).collect()
+            } else {
+                let numbers: Vec<u32> = args
+                    .text(0)
+                    .split_whitespace()
+                    .filter_map(|part| part.parse().ok())
+                    .collect();
+                numbers
+                    .chunks(2)
+                    .map(|pair| (pair[0], pair.get(1).copied().unwrap_or(1).max(1)))
+                    .take(200)
+                    .collect()
+            };
+            let granted = with_database(ctx.db.clone(), move |db| {
+                let mut granted = 0;
+                for (item, amount) in wanted {
+                    if db
+                        .grant_loot(owner, item, amount, GOLD_ITEM_ID)
+                        .map_err(io::Error::other)?
+                        .is_some()
+                    {
+                        granted += 1;
+                    }
+                }
+                Ok::<_, io::Error>(granted)
+            })
+            .await?;
+            let frames = inventory::initial(ctx.db.clone(), ctx.catalog.clone(), visit).await?;
+            Ok(Outcome::done(
+                format!("Created {granted} item stack(s)."),
                 frames,
             ))
         }
