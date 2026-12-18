@@ -324,3 +324,16 @@ fn journal_version_moves_on_quest_writes_only() {
     assert!(db.gm_set_quest_step(1, 59901, 1, 0).unwrap());
     assert!(version.load(Ordering::Acquire) > start);
 }
+
+#[test]
+fn dungeon_clears_count_per_character_and_continent() {
+    let db = store();
+    assert!(db.dungeon_clears(1).unwrap().is_empty());
+    assert_eq!(db.record_dungeon_clear(1, 9781).unwrap(), 1);
+    assert_eq!(db.record_dungeon_clear(1, 9781).unwrap(), 2);
+    assert_eq!(db.record_dungeon_clear(1, 9827).unwrap(), 1);
+    assert_eq!(db.record_dungeon_clear(2, 9781).unwrap(), 1);
+    let mut clears = db.dungeon_clears(1).unwrap();
+    clears.sort_unstable();
+    assert_eq!(clears, [(9781, 2), (9827, 1)]);
+}

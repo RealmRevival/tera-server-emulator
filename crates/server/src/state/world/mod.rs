@@ -98,6 +98,8 @@ pub struct Visit {
     pub achievement_events: Vec<crate::achievements::Event>,
     /// Members of the last party roster this player received; 0 outside a party.
     pub party_size: usize,
+    /// Kills toward the clear of the dungeon this run is in.
+    pub dungeon_run: crate::dungeons::DungeonRun,
     /// `close` already saved the character; `Drop` has nothing left to do.
     closed: bool,
 }
@@ -316,6 +318,7 @@ impl Visit {
                 damage_guard: Default::default(),
                 achievement_events: Vec::new(),
                 party_size: 0,
+                dungeon_run: Default::default(),
                 closed: false,
             }))
         })
@@ -410,6 +413,11 @@ impl Visit {
             },
         );
         online.reconcile(character.Id, false)
+    }
+
+    /// The online players, for requests about another player.
+    pub(crate) fn online(&self) -> &Players {
+        &self.online
     }
 
     pub fn game_id(&self) -> u64 {

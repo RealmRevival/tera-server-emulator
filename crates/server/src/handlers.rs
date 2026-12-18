@@ -263,6 +263,7 @@ impl Registry {
             C_REPLY_TELEPORT => C_REPLY_TELEPORT => Services,
             C_DUNGEON_COOL_TIME_LIST => C_DUNGEON_COOL_TIME_LIST => Services,
             C_RESET_ALL_DUNGEON => C_RESET_ALL_DUNGEON => Services,
+            C_DUNGEON_CLEAR_COUNT_LIST => C_DUNGEON_CLEAR_COUNT_LIST => Services,
             C_GET_IN_SHUTTLE => C_GET_IN_SHUTTLE => Interactions,
             C_SPAWN_BUILD_OBJECT => C_SPAWN_BUILD_OBJECT => Interactions,
             C_DESPAWN_BUILD_OBJECT => C_DESPAWN_BUILD_OBJECT => Interactions,

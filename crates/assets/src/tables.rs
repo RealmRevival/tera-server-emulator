@@ -47,6 +47,7 @@ tables! {
     ITEM_LEVELS => "progression/item_levels.tsv",
     MERCHANT_ITEMS => "services/merchant_items.tsv",
     DUNGEONS => "services/dungeons.tsv",
+    DUNGEON_CLEARS => "services/dungeon_clears.tsv",
     ACHIEVEMENT_ANY_CONDITION => "progression/achievement_any_condition.tsv",
     ACHIEVEMENT_TARGETS => "progression/achievement_targets.tsv",
     CLASS_LEVELS => "progression/class_levels.tsv",

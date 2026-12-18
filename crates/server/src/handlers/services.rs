@@ -274,6 +274,10 @@ pub async fn dispatch(
             visit.teleport_to(SAFE_VILLAGE_ZONE, SAFE_VILLAGE_XYZ, 0)
         }
         opcode::C_DUNGEON_COOL_TIME_LIST => Ok(vec![crate::dungeons::cooldowns(db, visit).await?]),
+        opcode::C_DUNGEON_CLEAR_COUNT_LIST => {
+            let request = C_DUNGEON_CLEAR_COUNT_LIST::decode(packet)?;
+            crate::dungeons::clear_counts(db, visit, &request.Name).await
+        }
         opcode::C_RESET_ALL_DUNGEON => {
             with_database(db.clone(), move |store| {
                 store.reset_dungeon_entries(owner).map_err(io::Error::other)

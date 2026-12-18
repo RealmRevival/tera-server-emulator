@@ -65,6 +65,70 @@ pub(super) fn dungeons(directory: &Path) -> io::Result<Table> {
     })
 }
 
+/// Dungeon clear conditions: each `DungeonData_<continent>.xml` `ClearCondition` names an
+/// NPC whose kills (`killCount`, else `amount`, else one) clear the dungeon; any row of a
+/// dungeon clears it.
+pub(super) fn dungeon_clears(directory: &Path) -> io::Result<Table> {
+    let mut rows = std::collections::BTreeSet::new();
+    for sheet in sheet_paths(directory, "DungeonData_")? {
+        let Some(name) = sheet.file_name().and_then(|name| name.to_str()) else {
+            continue;
+        };
+        let text = read(directory, name)?;
+        let doc = parse(&text)?;
+        let root = doc.root_element();
+        let Some(continent) = root
+            .attribute("continentId")
+            .and_then(|id| id.trim().parse::<i32>().ok())
+            .or_else(|| {
+                name.strip_prefix("DungeonData_")?
+                    .strip_suffix(".xml")?
+                    .parse()
+                    .ok()
+            })
+        else {
+            continue;
+        };
+        for clear in root
+            .children()
+            .filter(|node| node.has_tag_name("ClearCondition"))
+        {
+            let int = |name: &str| {
+                clear
+                    .attribute(name)
+                    .and_then(|value| value.trim().parse::<u32>().ok())
+            };
+            let (Some(zone), Some(template)) = (int("huntingZoneId"), int("templateId")) else {
+                continue;
+            };
+            let count = int("killCount")
+                .or_else(|| int("amount"))
+                .unwrap_or(1)
+                .max(1);
+            rows.insert((continent, zone, template, count));
+        }
+    }
+    Ok(Table {
+        path: tera_assets::tables::DUNGEON_CLEARS.path,
+        content: tsv(
+            &[
+                "continent_id",
+                "hunting_zone_id",
+                "template_id",
+                "kill_count",
+            ],
+            rows.into_iter().map(|(continent, zone, template, count)| {
+                vec![
+                    continent.to_string(),
+                    zone.to_string(),
+                    template.to_string(),
+                    count.to_string(),
+                ]
+            }),
+        ),
+    })
+}
+
 pub(super) fn constants(root: Node<'_, '_>) -> io::Result<Table> {
     let mut rows = Vec::new();
     let mut add = |key: &str, element: &[&str], attribute: &str| -> io::Result<()> {

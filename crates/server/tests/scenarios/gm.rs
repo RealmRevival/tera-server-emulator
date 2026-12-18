@@ -145,8 +145,22 @@ async fn enter_dungeon(client: &mut TestClient) {
 async fn dungeon_entries_count_per_day_and_turn_away_the_extra_entry() {
     let temp = tempfile::tempdir().unwrap();
     let db = test_store(&temp.path().join("test.db"));
-    let (address, server) = host_test_world(db, Arc::new(RuntimeCatalog::default()), None, 1).await;
+    let (address, server) =
+        host_test_world(db.clone(), Arc::new(RuntimeCatalog::default()), None, 1).await;
     let mut alice = TestClient::connect(address, "first", 1).await;
+    // The profile window lists the clears of every dungeon with a clear condition.
+    db.lock().record_dungeon_clear(1, 9781).unwrap();
+    alice
+        .send(C_DUNGEON_CLEAR_COUNT_LIST {
+            Name: "alice".into(),
+        })
+        .await;
+    let clears = alice.receive_next::<S_DUNGEON_CLEAR_COUNT_LIST>().await;
+    assert_eq!(clears.PlayerId, 1);
+    let lok = clears.Dungeons.iter().find(|row| row.Id == 9781).unwrap();
+    assert_eq!((lok.Clears, lok.Rookie), (1, false));
+    let other = clears.Dungeons.iter().find(|row| row.Id == 2105).unwrap();
+    assert_eq!((other.Clears, other.Rookie), (0, true));
     // 9017 allows one entry a day.
     enter_dungeon(&mut alice).await;
     assert_eq!(alice.receive_next::<S_ENTER_DUNGEON>().await.Id, 9017);

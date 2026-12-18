@@ -291,6 +291,7 @@ async fn award_kill_credit(
         )
         .await?,
     );
+    frames.extend(crate::dungeons::on_kill(db, visit, template.key).await?);
 
     Ok(frames)
 }
