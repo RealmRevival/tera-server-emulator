@@ -3,6 +3,7 @@ mod damage;
 mod drops;
 mod simulation;
 mod targeting;
+pub use targeting::TargetQuery;
 #[cfg(test)]
 mod tests;
 

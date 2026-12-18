@@ -106,21 +106,23 @@ pub(in crate::game::combat) async fn handle_release_press_skill(
                 catalog.clone(),
                 npcs.clone(),
                 visit,
-                None,
-                finished.skill_id,
-                xyz,
-                heading,
-                Reach::area(range, info.attack_angle, 0),
-                HitSpec::new(
-                    Some(info),
-                    info.impacts
-                        .iter()
-                        .map(|impact| impact.power)
-                        .fold(0.0, f64::max),
-                    mult,
-                    info.hit_delay_ms.max(0) as u32,
-                ),
-                0,
+                Strike {
+                    action_id: None,
+                    skill_id: finished.skill_id,
+                    xyz,
+                    heading,
+                    reach: Reach::area(range, info.attack_angle, 0),
+                    spec: HitSpec::new(
+                        Some(info),
+                        info.impacts
+                            .iter()
+                            .map(|impact| impact.power)
+                            .fold(0.0, f64::max),
+                        mult,
+                        info.hit_delay_ms.max(0) as u32,
+                    ),
+                    target: 0,
+                },
                 None,
             )
             .await?,

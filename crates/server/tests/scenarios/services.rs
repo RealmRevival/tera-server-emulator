@@ -12,7 +12,17 @@ async fn crests_parcels_web_shop_and_unstuck_persist_and_roundtrip() {
     let db = empty_inventory_fixture(&path);
     let parcel_id = db
         .lock()
-        .create_parcel(1, "GM", "Welcome", "Starter gift", 500, 777, 2)
+        .create_parcel(
+            1,
+            &tera_database::NewParcel {
+                sender: "GM",
+                title: "Welcome",
+                body: "Starter gift",
+                money: 500,
+                item_id: 777,
+                item_amount: 2,
+            },
+        )
         .unwrap();
     // Start outside the village zone so the village teleport changes zones.
     assert!(

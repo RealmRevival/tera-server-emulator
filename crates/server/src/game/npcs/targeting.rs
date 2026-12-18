@@ -64,20 +64,22 @@ impl NpcRegistry {
         (npc.space == space && npc.alive).then_some(npc.xyz)
     }
 
-    #[allow(clippy::too_many_arguments)]
     pub fn find_targets(
         &self,
         space: WorldSpace,
         visible: &HashSet<u64>,
-        origin: [f32; 3],
-        heading: i16,
-        range: f32,
-        angle_deg: f32,
-        max_targets: usize,
-        explicit_target: u64,
-        explicit_locked: bool,
-        explicit_only: bool,
+        query: TargetQuery,
     ) -> Vec<u64> {
+        let TargetQuery {
+            origin,
+            heading,
+            range,
+            angle_deg,
+            max_targets,
+            explicit_target,
+            explicit_locked,
+            explicit_only,
+        } = query;
         let range = if range > 0.0 { range } else { 220.0 };
         let range_sq = range * range;
         if explicit_target != 0
@@ -164,22 +166,19 @@ impl NpcRegistry {
         length: f32,
         radius: f32,
     ) -> Option<(u64, f32)> {
-        self.projectile_targets(space, visible, origin, dir, length, radius, 1)
+        self.projectile_targets(space, visible, (origin, dir), (length, radius), 1)
             .into_iter()
             .next()
     }
 
     /// Attackable visible NPCs hit by a projectile travelling from `origin` along unit horizontal
-    /// direction `dir` over `length` units, ordered nearest first.
-    #[allow(clippy::too_many_arguments)]
+    /// direction `dir` over `length` units with a `radius` wide path, nearest first.
     pub fn projectile_targets(
         &self,
         space: WorldSpace,
         visible: &HashSet<u64>,
-        origin: [f32; 3],
-        dir: [f32; 2],
-        length: f32,
-        radius: f32,
+        (origin, dir): ([f32; 3], [f32; 2]),
+        (length, radius): (f32, f32),
         max_targets: usize,
     ) -> Vec<(u64, f32)> {
         let mut hits: Vec<(u64, f32)> = self
@@ -259,4 +258,18 @@ pub struct NpcAttackContext {
     pub enraged: bool,
     pub aggro_on_attacker: bool,
     pub in_reaction: bool,
+}
+
+/// What a player skill targeting looks for: its origin and facing, its area, how many
+/// targets it takes and the target the client chose (locked when a lock-on accepted it,
+/// exclusive when the skill strikes only that target).
+pub struct TargetQuery {
+    pub origin: [f32; 3],
+    pub heading: i16,
+    pub range: f32,
+    pub angle_deg: f32,
+    pub max_targets: usize,
+    pub explicit_target: u64,
+    pub explicit_locked: bool,
+    pub explicit_only: bool,
 }

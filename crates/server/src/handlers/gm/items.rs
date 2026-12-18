@@ -124,8 +124,18 @@ pub(super) async fn run(
             let money = args.int(3).unwrap_or(0);
             let sender = visit.character().Name.clone();
             let id = with_database(ctx.db.clone(), move |db| {
-                db.create_parcel(target.id, &sender, "GM Delivery", "", money, item, amount)
-                    .map_err(io::Error::other)
+                db.create_parcel(
+                    target.id,
+                    &tera_database::NewParcel {
+                        sender: &sender,
+                        title: "GM Delivery",
+                        body: "",
+                        money,
+                        item_id: item,
+                        item_amount: amount,
+                    },
+                )
+                .map_err(io::Error::other)
             })
             .await?;
             Ok(Outcome::done(

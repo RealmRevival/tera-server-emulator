@@ -4,25 +4,38 @@
 use super::*;
 use std::collections::BTreeSet;
 
-#[allow(clippy::too_many_arguments)]
+/// One targeting of a skill: its action, skill, origin, reach, hit rules and chosen target.
+pub(super) struct Strike {
+    pub(super) action_id: Option<u32>,
+    pub(super) skill_id: u64,
+    pub(super) xyz: [f32; 3],
+    pub(super) heading: i16,
+    pub(super) reach: Reach,
+    pub(super) spec: HitSpec,
+    pub(super) target: u64,
+}
+
 pub(super) async fn resolve_skill_hits(
     db: Database,
     catalog: Arc<RuntimeCatalog>,
     npcs: WorldNpcs,
     visit: &mut Visit,
-    action_id: Option<u32>,
-    skill_id: u64,
-    xyz: [f32; 3],
-    heading: i16,
-    reach: Reach,
-    spec: HitSpec,
-    explicit_target: u64,
+    strike: Strike,
     timing: Option<(
         &crate::timing::Trace,
         std::time::Instant,
         std::time::Instant,
     )>,
 ) -> io::Result<Vec<Vec<u8>>> {
+    let Strike {
+        action_id,
+        skill_id,
+        xyz,
+        heading,
+        reach,
+        spec,
+        target: explicit_target,
+    } = strike;
     let mut frames = Vec::new();
     let mut kills = Vec::new();
     // Abnormalities this hit put on monsters, for abnormality quest tasks.
@@ -56,14 +69,16 @@ pub(super) async fn resolve_skill_hits(
     let targets = npcs.lock().find_targets(
         space,
         &visit.visible_npcs,
-        xyz,
-        heading,
-        reach.range,
-        reach.angle,
-        reach.max_targets,
-        explicit_target,
-        visit.combat.fired_locks.contains(&explicit_target),
-        reach.explicit_only,
+        crate::npcs::TargetQuery {
+            origin: xyz,
+            heading,
+            range: reach.range,
+            angle_deg: reach.angle,
+            max_targets: reach.max_targets,
+            explicit_target,
+            explicit_locked: visit.combat.fired_locks.contains(&explicit_target),
+            explicit_only: reach.explicit_only,
+        },
     );
     // Like the historical targetings, slices sharing a positive `Targeting@id` strike each
     // target once per cast; `-1` hits are independent. Catalogs without IDs keep one hit per

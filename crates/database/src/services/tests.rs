@@ -63,7 +63,17 @@ fn parcel_claim_rolls_back_until_space_is_available_and_pays_once() {
         .collect();
     db.exchange(1, &stock, 0).unwrap().unwrap();
     let id = db
-        .create_parcel(1, "GM", "Gift", "Attached", 25, 99, 2)
+        .create_parcel(
+            1,
+            &crate::NewParcel {
+                sender: "GM",
+                title: "Gift",
+                body: "Attached",
+                money: 25,
+                item_id: 99,
+                item_amount: 2,
+            },
+        )
         .unwrap();
     let balance = db.money(1).unwrap();
     assert!(!db.claim_parcel(2, id).unwrap());

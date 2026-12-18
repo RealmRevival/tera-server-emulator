@@ -30,18 +30,27 @@ fn read_parcel(row: &Row<'_>) -> Result<Parcel> {
         claimed: row.get::<_, i64>(8)? != 0,
     })
 }
+/// A parcel to mail: who sends it, its text, money and one attached item stack.
+#[derive(Clone, Copy)]
+pub struct NewParcel<'a> {
+    pub sender: &'a str,
+    pub title: &'a str,
+    pub body: &'a str,
+    pub money: i64,
+    pub item_id: u32,
+    pub item_amount: u32,
+}
+
 impl Store {
-    #[allow(clippy::too_many_arguments)]
-    pub fn create_parcel(
-        &self,
-        owner: i32,
-        sender: &str,
-        title: &str,
-        body: &str,
-        money: i64,
-        item_id: u32,
-        item_amount: u32,
-    ) -> Result<u32> {
+    pub fn create_parcel(&self, owner: i32, parcel: &NewParcel<'_>) -> Result<u32> {
+        let NewParcel {
+            sender,
+            title,
+            body,
+            money,
+            item_id,
+            item_amount,
+        } = *parcel;
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |d| d.as_secs() as i64);

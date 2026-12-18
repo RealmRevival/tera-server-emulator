@@ -94,17 +94,32 @@ fn enter_combat_stance(visit: &mut Visit, frames: &mut Vec<Vec<u8>>) -> io::Resu
 }
 
 /// Computes speed-scaled stage durations, root-motion distance, and destination for a skill cast.
-#[allow(clippy::too_many_arguments)]
-fn build_stage_plan(
-    visit: &Visit,
+/// The facts of one cast that its planning and effect steps share.
+#[derive(Clone, Copy)]
+struct Cast<'a> {
     template_id: u32,
     player_skill_id: u32,
-    skill_info: Option<&tera_datacenter::PlayerSkill>,
+    skill_info: Option<&'a tera_datacenter::PlayerSkill>,
+    /// The attack speed multiplier of the skill's categories.
     speed: f32,
+}
+
+/// Where a cast starts and where it aims.
+#[derive(Clone, Copy)]
+struct Aim {
     xyz: [f32; 3],
     heading: i16,
     dest: [f32; 3],
-) -> StagePlan {
+}
+
+fn build_stage_plan(visit: &Visit, cast: Cast<'_>, aim: Aim) -> StagePlan {
+    let Cast {
+        template_id,
+        player_skill_id,
+        skill_info,
+        speed,
+    } = cast;
+    let Aim { xyz, heading, dest } = aim;
     let record_fallback = |reason| {
         visit.fallback_usage.record(Fallback::PlayerSkill {
             template_id,
@@ -173,18 +188,20 @@ fn build_stage_plan(
 
 /// Applies immediate abnormalities and schedules delayed self buffs, connection effects, and
 /// passivity triggers for a newly started skill cast.
-#[allow(clippy::too_many_arguments)]
 fn apply_cast_abnormalities(
     catalog: &RuntimeCatalog,
     visit: &mut Visit,
+    cast: Cast<'_>,
     action_id: u32,
-    player_skill_id: u32,
-    skill_info: Option<&tera_datacenter::PlayerSkill>,
-    speed: f32,
-    now_stage: tokio::time::Instant,
-    consumed_abnormality: Option<u32>,
+    (now_stage, consumed_abnormality): (tokio::time::Instant, Option<u32>),
     frames: &mut Vec<Vec<u8>>,
 ) -> io::Result<()> {
+    let Cast {
+        player_skill_id,
+        skill_info,
+        speed,
+        ..
+    } = cast;
     if let Some(consumed) = consumed_abnormality {
         frames.extend(visit.end_abnormalities(|active| active == consumed)?);
     }
@@ -368,23 +385,35 @@ fn build_cast_impacts(
 
 /// Schedules a server-spawned flying `userslug` projectile (`S_START_USER_PROJECTILE` /
 /// `S_END_USER_PROJECTILE`, e.g. Sorcerer Arcane Pulse) and its impacts along the flight path.
-#[allow(clippy::too_many_arguments)]
+/// One projectile launch of a cast: its action, damage multiplier, aim and start time.
+struct Shot {
+    action_id: u32,
+    base_mult: f32,
+    aim: Aim,
+    now: tokio::time::Instant,
+}
+
 fn schedule_user_slug(
     catalog: &RuntimeCatalog,
     npcs: &WorldNpcs,
     visit: &mut Visit,
     slug: tera_assets::UserProjectile,
-    template_id: u32,
-    action_id: u32,
-    skill_info: Option<&tera_datacenter::PlayerSkill>,
-    base_mult: f32,
-    speed: f32,
-    xyz: [f32; 3],
-    heading: i16,
-    dest: [f32; 3],
-    now_tokio: tokio::time::Instant,
+    cast: Cast<'_>,
+    shot: Shot,
     frames: &mut Vec<Vec<u8>>,
 ) -> io::Result<()> {
+    let Cast {
+        template_id,
+        skill_info,
+        speed,
+        ..
+    } = cast;
+    let Shot {
+        action_id,
+        base_mult,
+        aim: Aim { xyz, heading, dest },
+        now: now_tokio,
+    } = shot;
     let (dx, dy) = (dest[0] - xyz[0], dest[1] - xyz[1]);
     let aimed = (dx * dx + dy * dy).sqrt();
     let dir = if aimed > 1.0 {
@@ -439,10 +468,8 @@ fn schedule_user_slug(
     let targets = npcs.lock().projectile_targets(
         visit.world_space(),
         &visit.visible_npcs,
-        start,
-        dir,
-        slug.range,
-        slug.radius + PROJECTILE_BODY_ALLOWANCE,
+        (start, dir),
+        (slug.range, slug.radius + PROJECTILE_BODY_ALLOWANCE),
         max_targets,
     );
     let mut end_delay_ms = (slug.range / slug.speed.max(1.0) * 1000.0) as u64;
@@ -546,14 +573,20 @@ pub(in crate::game::combat) async fn play_skill(
         dest,
     } = build_stage_plan(
         visit,
+        Cast {
+            template_id,
+            player_skill_id,
+            skill_info: skill_info.as_ref(),
+            speed,
+        },
+        Aim { xyz, heading, dest },
+    );
+    let cast_facts = Cast {
         template_id,
         player_skill_id,
-        skill_info.as_ref(),
+        skill_info: skill_info.as_ref(),
         speed,
-        xyz,
-        heading,
-        dest,
-    );
+    };
 
     visit.record_skill(
         skill_info
@@ -674,12 +707,9 @@ pub(in crate::game::combat) async fn play_skill(
     apply_cast_abnormalities(
         &catalog,
         visit,
+        cast_facts,
         action_id,
-        player_skill_id,
-        skill_info.as_ref(),
-        speed,
-        now_stage,
-        consumed_abnormality,
+        (now_stage, consumed_abnormality),
         &mut frames,
     )?;
 
@@ -708,15 +738,13 @@ pub(in crate::game::combat) async fn play_skill(
                 &npcs,
                 visit,
                 slug,
-                template_id,
-                action_id,
-                skill_info.as_ref(),
-                base_mult,
-                speed,
-                xyz,
-                heading,
-                dest,
-                now_tokio,
+                cast_facts,
+                Shot {
+                    action_id,
+                    base_mult,
+                    aim: Aim { xyz, heading, dest },
+                    now: now_tokio,
+                },
                 &mut frames,
             )?;
             impacts.clear();
@@ -777,13 +805,15 @@ pub(in crate::game::combat) async fn play_skill(
                         catalog.clone(),
                         npcs.clone(),
                         visit,
-                        Some(action_id),
-                        cast.skill_id,
-                        xyz,
-                        heading,
-                        reach,
-                        spec,
-                        target,
+                        Strike {
+                            action_id: Some(action_id),
+                            skill_id: cast.skill_id,
+                            xyz,
+                            heading,
+                            reach,
+                            spec,
+                            target,
+                        },
                         None,
                     )
                     .await?,
