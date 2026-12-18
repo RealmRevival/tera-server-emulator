@@ -162,6 +162,18 @@ impl RuntimeCatalog {
 
     /// Passivities of the active crests the character can use: its class, its level, and
     /// within the crest points of that level, in activation order.
+    /// The glyphs of a class (zero-based class ID), in ID order.
+    pub fn class_crests(&self, character_class: i32) -> Vec<i32> {
+        let mut ids: Vec<i32> = self
+            .crests
+            .values()
+            .filter(|crest| crest.character_class == character_class)
+            .map(|crest| crest.id)
+            .collect();
+        ids.sort_unstable();
+        ids
+    }
+
     pub fn crest_passivities(&self, ids: &[i32], character_class: i32, level: i32) -> Vec<i32> {
         let mut available = self.crest_points.range(..=level).next_back().map_or_else(
             || if self.crest_points.is_empty() { 55 } else { 0 },

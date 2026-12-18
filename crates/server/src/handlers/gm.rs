@@ -523,6 +523,96 @@ async fn run(
                 Outcome::fail("You must lead a party that includes that character.")
             })
         }
+        "fail_quest" => quest::fail_quest(ctx, visit, args).await,
+        "damage" => {
+            let range = int(args, 0).clamp(1, 10_000) as f32;
+            let damage = int(args, 1).max(1);
+            let (space, (_, xyz)) = (visit.world_space(), visit.location());
+            let hit = ctx
+                .npcs
+                .lock()
+                .gm_damage(space, xyz, range, (owner, damage));
+            Ok(Outcome::done(
+                format!("Dealt {damage} damage to {hit} NPC(s)."),
+                Vec::new(),
+            ))
+        }
+        "crest" | "clear_all_crest" | "crest_all" => {
+            let class = visit.character().Class;
+            let crests: Vec<i32> = match name {
+                "crest" => vec![int(args, 0) as i32],
+                "crest_all" => ctx.catalog.class_crests(class),
+                _ => Vec::new(),
+            };
+            let replace = name != "crest";
+            let count = crests.len();
+            with_database(ctx.db.clone(), move |db| {
+                if replace {
+                    db.replace_crests(owner, &crests).map_err(io::Error::other)
+                } else {
+                    db.set_crest(owner, crests[0], true)
+                        .map_err(io::Error::other)
+                }
+            })
+            .await?;
+            visit.refresh_stat_inputs().await?;
+            let frames = vec![services::crest_info(ctx.db.clone(), owner).await?];
+            Ok(Outcome::done(
+                match name {
+                    "crest" => format!("Applied glyph {}.", int(args, 0)),
+                    "crest_all" => format!("Applied {count} glyphs."),
+                    _ => "Removed every glyph.".to_owned(),
+                },
+                frames,
+            ))
+        }
+        "parcel_send" => {
+            let target_name = args.text(0);
+            let Some(target) = crate::online::find_player(&ctx.players, target_name) else {
+                return Ok(Outcome::fail(format!("{target_name} is not online.")));
+            };
+            let item = args.int(1).unwrap_or(0) as u32;
+            let amount = args.int(2).unwrap_or(1) as u32;
+            let money = args.int(3).unwrap_or(0);
+            let sender = visit.character().Name.clone();
+            let id = with_database(ctx.db.clone(), move |db| {
+                db.create_parcel(target.id, &sender, "GM Delivery", "", money, item, amount)
+                    .map_err(io::Error::other)
+            })
+            .await?;
+            Ok(Outcome::done(
+                format!("Sent parcel #{id} to {target_name}."),
+                Vec::new(),
+            ))
+        }
+        "parcel_recv" | "recv_all_parcel" => {
+            let only = (name == "parcel_recv").then(|| int(args, 0) as u32);
+            let claimed = with_database(ctx.db.clone(), move |db| {
+                let parcels = db.list_parcels(owner).map_err(io::Error::other)?;
+                let mut claimed = 0;
+                for parcel in parcels
+                    .iter()
+                    .filter(|parcel| !parcel.claimed && only.is_none_or(|id| id == parcel.id))
+                {
+                    if db
+                        .claim_parcel(owner, parcel.id)
+                        .map_err(io::Error::other)?
+                    {
+                        claimed += 1;
+                    }
+                }
+                Ok::<_, io::Error>(claimed)
+            })
+            .await?;
+            if claimed == 0 {
+                return Ok(Outcome::fail("No parcel to receive."));
+            }
+            let frames = inventory::initial(ctx.db.clone(), ctx.catalog.clone(), visit).await?;
+            Ok(Outcome::done(
+                format!("Received {claimed} parcel(s)."),
+                frames,
+            ))
+        }
         "summonParty" => {
             let asked = crate::teleports::summon_party(visit);
             Ok(if asked == 0 {

@@ -114,6 +114,41 @@ impl NpcRegistry {
         ids.len()
     }
 
+    /// Deals `damage` to every attackable NPC of `space` within `range` (`damage`); returns
+    /// how many it hit.
+    pub fn gm_damage(
+        &mut self,
+        space: WorldSpace,
+        origin: [f32; 3],
+        range: f32,
+        (attacker, damage): (i32, i64),
+    ) -> usize {
+        let ids: Vec<u64> = self
+            .npcs
+            .values()
+            .filter(|npc| {
+                npc.space == space
+                    && npc.alive
+                    && npc.can_be_attacked()
+                    && dist_sq_2d(npc.xyz, origin) <= range * range
+            })
+            .map(|npc| npc.game_id)
+            .collect();
+        let source = super::aggro::AggroSource {
+            char_id: attacker,
+            xyz: origin,
+            skill_categories: &[],
+            scale: 1.0,
+            effect: None,
+        };
+        ids.iter()
+            .filter(|&&id| {
+                self.apply_attack_damage(space, id, &source, damage)
+                    .is_some()
+            })
+            .count()
+    }
+
     /// Where a living NPC of `key` stands (`jumpto`): its zone and position.
     pub fn locate(&self, key: QuestNpc) -> Option<(i32, [f32; 3])> {
         self.npcs

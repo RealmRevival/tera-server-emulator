@@ -139,9 +139,9 @@ vm_sell	tw	commerce	in			Sell to a vending machine.
 vm_show_buy	tw	commerce	in			Show a vending machine buy list.
 vm_show_sell	tw	commerce	in			Show a vending machine sell list.
 parcel_fee	tw	mail	in			Set the parcel postage fee.
-parcel_recv	tw	mail	in			Receive a parcel.
+parcel_recv	tw	mail	in	parcel:int:1:2000000000:1	<parcel>	Receive a parcel.
 parcel_return	tw	mail	in		<seconds>	Set the parcel return time.
-parcel_send	tw	mail	in			Send a parcel.
+parcel_send	tw	mail	in	name:text:::Boris;item?:int:0:2000000000:6552;amount?:int:1:100000:1;money?:int:0:2000000000:0	<character> [item] [amount] [money]	Send a parcel.
 recv_all_parcel	tw	mail	in			Receive every parcel.
 add_daily_clear_count	tw	quests	in			Add a daily clear.
 block_quest	tw	quests	in			Block a quest from starting.
@@ -151,7 +151,7 @@ clear_daily_quest_complete	tw	quests	in			Delete today's daily quest records.
 clear_quest	tw	quests	in	quest_id?:int:1:99999999:	[quest]	Reset one quest, or every quest without an ID.
 clear_seren_guide	tw	quests	in			Clear the guide quest line.
 complete_all_quest	tw	quests	in			Complete every quest in your journal.
-fail_quest	tw	quests	in		<quest>	Fail a quest.
+fail_quest	tw	quests	in	quest:int:1:2000000000:59901	<quest>	Fail a quest.
 finish_tutorial	tw	quests	in			Finish the tutorial.
 get_quest	tw	quests	in	quest_id:int:1:99999999:59901		Print a quest's state.
 is_tutorial_user	tw	quests	in			Show whether you are in the tutorial.
@@ -173,7 +173,7 @@ task_goal	tw	quests	in		<quest> 0 <count>	Credit the current task's goal.
 clear_all_crest	tw	skills	in			Forget every glyph.
 clear_all_skill	tw	skills	in			Forget every learned skill except the basic ones.
 clearcool	tw	skills	in			Reset every skill and item cooldown.
-crest	tw	skills	in			Learn a glyph.
+crest	tw	skills	in	crest:int:1:2000000000:25002	<glyph>	Learn a glyph.
 crest_all	tw	skills	in			Create every glyph of your class (expand the inventory first).
 crest_window	tw	skills	in			Open the glyph window.
 forget_skill	tw	skills	in	skill_id:int:1:999999999:10100		Forget a learned skill.
@@ -198,7 +198,7 @@ allreaction	tw	combat	in			Toggle every reaction landing.
 breakshield	tw	combat	in			Break the target's shield.
 cancelaction	tw	combat	in			Cancel the action you are playing.
 critical	tw	combat	in			Toggle forced critical hits.
-damage	tw	combat	in		<range> <damage>	Deal damage to the NPCs in range.
+damage	tw	combat	in	range:int:1:10000:500;damage:int:1:2000000000:1000	<range> <damage>	Deal damage to the NPCs in range.
 ignoreskilllos	tw	combat	in			Ignore line of sight for skills.
 nomod	tw	combat	in			Toggle damage modifiers off.
 reaction	tw	combat	in		<1-5>	Play a reaction on yourself: 1 flinch, 2-3 knockdown, 4-5 stun (5 repeats).

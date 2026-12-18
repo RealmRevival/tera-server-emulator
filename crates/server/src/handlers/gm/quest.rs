@@ -144,6 +144,26 @@ pub(super) async fn clear_quest(
     ))
 }
 
+/// Fails (abandons) an active quest (`fail_quest`).
+pub(super) async fn fail_quest(
+    ctx: &ServerContext,
+    visit: &mut Visit,
+    args: &Args,
+) -> io::Result<Outcome> {
+    let owner = visit.character().Id;
+    let quest_id = int(args, 0) as i32;
+    let failed = with_database(ctx.db.clone(), move |db| {
+        db.abandon_quests(owner, &[quest_id])
+            .map_err(io::Error::other)
+    })
+    .await?;
+    if failed.is_empty() {
+        return Ok(Outcome::fail(format!("Quest #{quest_id} is not active.")));
+    }
+    let frames = quest_frames(ctx, visit).await?;
+    Ok(Outcome::done(format!("Failed quest #{quest_id}."), frames))
+}
+
 pub(super) async fn complete_all_quest(
     ctx: &ServerContext,
     visit: &mut Visit,

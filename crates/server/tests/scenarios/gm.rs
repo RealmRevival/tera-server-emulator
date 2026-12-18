@@ -311,3 +311,41 @@ async fn gm_party_and_location_commands_form_parties_and_move_the_gm() {
     drop(boris);
     server.await.unwrap();
 }
+
+#[tokio::test]
+async fn gm_damage_glyph_parcel_and_quest_failure_commands() {
+    let temp = tempfile::tempdir().unwrap();
+    let db = test_store(&temp.path().join("test.db"));
+    std::fs::write(
+        temp.path().join("npcs.tsv"),
+        "header\n9\t92\t31\t1\t1000\t1\t0\tTarget\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t[]\n",
+    )
+    .unwrap();
+    let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
+    let (address, server) = host_test_world(db, catalog, None, 2).await;
+    let mut alice = TestClient::connect(address, "first", 1).await;
+    let mut boris = TestClient::connect(address, "second", 2).await;
+
+    run(&mut alice, "/@spawnnpc 9:92 2").await;
+    let (_, message) = run(&mut alice, "/@damage 500 10").await;
+    assert!(message.contains("to 2 NPC"), "{message}");
+
+    let (seen, message) = run(&mut alice, "/@crest 25002").await;
+    assert!(message.contains("25002"), "{message}");
+    assert!(seen.contains(&opcode::S_CREST_INFO));
+    let (_, message) = run(&mut alice, "/@clear_all_crest").await;
+    assert!(message.contains("every glyph"), "{message}");
+
+    let (_, message) = run(&mut alice, "/@parcel_send Boris 0 1 500").await;
+    assert!(message.contains("to Boris"), "{message}");
+    let (_, message) = run(&mut boris, "/@recv_all_parcel").await;
+    assert!(message.contains("Received 1"), "{message}");
+    let (_, message) = run(&mut boris, "/@recv_all_parcel").await;
+    assert!(message.contains("No parcel"), "{message}");
+
+    let (_, message) = run(&mut alice, "/@fail_quest 59901").await;
+    assert!(message.contains("not active"), "{message}");
+    drop(alice);
+    drop(boris);
+    server.await.unwrap();
+}
