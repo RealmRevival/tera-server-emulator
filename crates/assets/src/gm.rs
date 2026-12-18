@@ -74,6 +74,17 @@ pub const IMPLEMENTED: &[&str] = &[
     "clearallabnormality",
     "clearbuff",
     "abnormality_show",
+    // NPCs
+    "spawnnpc",
+    "kill",
+    "angry",
+    "calmdown",
+    "clear_aggro",
+    "pausenpc",
+    "resumenpc",
+    "vaporize",
+    "spawn_territory",
+    "despawn_territory",
     // Pets & mounts
     "mount",
     "companion",

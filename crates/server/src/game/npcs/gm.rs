@@ -1,0 +1,170 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+//! NPC changes for GM commands: spawning, killing, removing, enraging, calming, pausing and
+//! territory spawns around the GM.
+
+use std::time::Instant;
+
+use tera_datacenter::{NpcSpawn, QuestNpc, RuntimeCatalog};
+use tera_protocol::{packets::S_DESPAWN_NPC, wire::Packet};
+
+use super::{NpcRegistry, WorldSpace, dist_sq_2d};
+use crate::online::{Online, WorkEvent};
+
+/// The event territory GM spawns carry: they never respawn and no event waits for them.
+const GM_TERRITORY: u32 = u32::MAX;
+
+/// What a GM command does to the NPCs it selects.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GmNpcAction {
+    Kill,
+    Enrage,
+    Calm,
+    ClearAggro,
+    Pause,
+    Resume,
+}
+
+impl NpcRegistry {
+    /// Spawns `count` NPCs of `key` in a ring around `origin`; returns how many appeared.
+    pub fn gm_spawn(
+        &mut self,
+        online: &Online,
+        catalog: &RuntimeCatalog,
+        space: WorldSpace,
+        (key, count): (QuestNpc, u32),
+        (origin, heading): ([f32; 3], i16),
+    ) -> usize {
+        self.ensure_space(space, catalog);
+        let mut spawned = 0;
+        for index in 0..count {
+            let angle = index as f32 * std::f32::consts::TAU / count.max(1) as f32;
+            let radius = if count > 1 { 80.0 } else { 60.0 };
+            let spawn = NpcSpawn {
+                zone_id: space.zone_id(),
+                npc: key,
+                xyz: [
+                    origin[0] + radius * angle.cos(),
+                    origin[1] + radius * angle.sin(),
+                    origin[2],
+                ],
+                heading,
+                passive: false,
+                patrol_points: Vec::new(),
+            };
+            if let Some(npc) = self.insert_spawn(space, catalog, &spawn, None) {
+                npc.event_territory = Some(GM_TERRITORY);
+                spawned += 1;
+            }
+        }
+        if spawned > 0 {
+            super::events::notify_space(online, space, || WorkEvent::RefreshNpcs);
+        }
+        spawned
+    }
+
+    /// Applies `action` to the living NPCs of `space` within `range` of `origin`; returns how
+    /// many it touched.
+    pub fn gm_act(
+        &mut self,
+        online: &Online,
+        space: WorldSpace,
+        origin: [f32; 3],
+        range: f32,
+        action: GmNpcAction,
+    ) -> usize {
+        let now = Instant::now();
+        let ids: Vec<u64> = self
+            .npcs
+            .values()
+            .filter(|npc| {
+                npc.space == space
+                    && npc.alive
+                    && dist_sq_2d(npc.xyz, origin) <= range * range
+                    && (action != GmNpcAction::Kill || npc.can_be_attacked())
+            })
+            .map(|npc| npc.game_id)
+            .collect();
+        for &id in &ids {
+            if action == GmNpcAction::Kill {
+                self.kill_npc(online, id, now);
+                continue;
+            }
+            let Some(npc) = self.npcs.get_mut(&id) else {
+                continue;
+            };
+            match action {
+                GmNpcAction::Enrage => {
+                    npc.start_anger(now);
+                }
+                GmNpcAction::Calm => npc.end_anger(),
+                GmNpcAction::ClearAggro => {
+                    if npc.aggro_target.is_some() {
+                        npc.leave_combat(online);
+                    }
+                }
+                GmNpcAction::Pause => {
+                    npc.ai_off = true;
+                    npc.active_attack = None;
+                    npc.next_attack_at = None;
+                }
+                GmNpcAction::Resume => npc.ai_off = false,
+                GmNpcAction::Kill => {}
+            }
+        }
+        ids.len()
+    }
+
+    /// Removes the NPC of `space` nearest to `origin` without loot; returns its template.
+    pub fn gm_vaporize(
+        &mut self,
+        online: &Online,
+        space: WorldSpace,
+        origin: [f32; 3],
+    ) -> Option<QuestNpc> {
+        let id = self
+            .npcs
+            .values()
+            .filter(|npc| npc.space == space && npc.alive)
+            .min_by(|a, b| dist_sq_2d(a.xyz, origin).total_cmp(&dist_sq_2d(b.xyz, origin)))
+            .map(|npc| npc.game_id)?;
+        let npc = self.npcs.remove(&id)?;
+        if let Ok(frame) = (S_DESPAWN_NPC {
+            GameId: id,
+            X: npc.xyz[0],
+            Y: npc.xyz[1],
+            Z: npc.xyz[2],
+            Type: 1,
+            ..Default::default()
+        })
+        .encode()
+        {
+            npc.broadcast(online, &frame);
+        }
+        Some(npc.template.key)
+    }
+
+    /// Spawns (`spawn`) or removes the NPCs of an event territory, for a GM.
+    pub fn gm_territory(
+        &mut self,
+        online: &mut Online,
+        catalog: &RuntimeCatalog,
+        space: WorldSpace,
+        territory: u32,
+        spawn: bool,
+    ) -> bool {
+        if catalog
+            .combat
+            .dungeon_events()
+            .territory(territory)
+            .is_none()
+        {
+            return false;
+        }
+        if spawn {
+            self.spawn_territory(online, catalog, space, territory);
+        } else {
+            self.despawn_territory(online, catalog, space, territory);
+        }
+        true
+    }
+}

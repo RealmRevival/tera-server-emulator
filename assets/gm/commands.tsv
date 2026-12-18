@@ -211,30 +211,30 @@ reaction	tw	combat	in		<1-5>	Play a reaction on yourself: 1 flinch, 2-3 knockdow
 skill_miss_limit	tw	combat	in			Set the skill miss limit.
 aibehavior	tw	npcs	in		on|off [range]	Log the AI behaviour of nearby NPCs.
 aiskill	tw	npcs	in			Toggle NPC AI skill logging.
-angry	tw	npcs	in		<range>	Enrage the NPCs in range until they die.
-calmdown	tw	npcs	in		<range>	Calm the enraged NPCs in range.
+angry	tw	npcs	in	range?:int:1:10000:500	[range]	Enrage the NPCs in range until they die.
+calmdown	tw	npcs	in	range?:int:1:10000:500	[range]	Calm the enraged NPCs in range.
 change_npc_ai	tw	npcs	in		<range> <hunting_zone> <npc> <pattern>	Change the AI pattern of an NPC template in range.
 change_npc_stat	tw	npcs	in		<range> [ratio] [stat]	Multiply a stat (all by default) of NPCs in range; ratio 1 restores the template.
 change_worldspawn_lifetime	tw	npcs	in			Change the lifetime of world spawns.
 changenpc	tw	npcs	in		<range> <hunting_zone> <pattern>	Change the AI pattern of NPCs in range.
 changenpcangermode	tw	npcs	in			Set the targeted NPC's enrage state.
-clear_aggro	tw	npcs	in			Clear the aggro of nearby NPCs.
+clear_aggro	tw	npcs	in	range?:int:1:10000:500	[range]	Clear the aggro of nearby NPCs.
 combatwork	tw	npcs	in			Force an NPC combat pattern.
-despawn_territory	tw	npcs	in			Despawn every NPC of a territory.
+despawn_territory	tw	npcs	in	territory:int:1:2000000000:8800109	<territory>	Despawn every NPC of a territory.
 despawn_worldspawn	tw	npcs	in			Despawn a world spawn group.
 despawnallnpc	tw	npcs	in			Despawn every NPC (server-wide).
 end_npc_arena	tw	npcs	in		[1]	End the Arena fight.
 fight_npc_arena	tw	npcs	in		[1]	Start the Arena fight.
-kill	tw	npcs	in		<range>	Kill the monsters within range.
+kill	tw	npcs	in	range?:int:1:10000:500	[range]	Kill the monsters within range.
 kill_summonee	tw	npcs	in			Kill your summoned creatures.
-pausenpc	tw	npcs	in		<range>	Stop the NPCs in range.
+pausenpc	tw	npcs	in	range?:int:1:10000:500	[range]	Stop the NPCs in range.
 pullmonster	tw	npcs	in			Pull nearby monsters to you.
-resumenpc	tw	npcs	in		<range>	Resume the NPCs in range.
-spawn_territory	tw	npcs	in		<hunting_zone> <territory>	Spawn a territory of the current hunting zone.
+resumenpc	tw	npcs	in	range?:int:1:10000:500	[range]	Resume the NPCs in range.
+spawn_territory	tw	npcs	in	territory:int:1:2000000000:8800109	<territory>	Spawn a territory of the current hunting zone.
 spawn_worldspawn	tw	npcs	in			Spawn a world spawn group.
 spawnallnpc	tw	npcs	in			Spawn every NPC (server-wide).
 spawncollection	tw	npcs	in			Spawn a gatherable node.
-spawnnpc	tw	npcs	in		<hunting_zone> <template> [count] [radius] [abnormality] [stacks]	Spawn NPCs around you, optionally with an abnormality.
+spawnnpc	tw	npcs	in	npc:text:::827:5017;count?:int:1:20:1	<zone:template> [count]	Spawn NPCs around you, optionally with an abnormality.
 spawnworkobject	tw	npcs	in			Spawn a work object (gatherable or interactive).
 start_npc_arena	tw	npcs	in		[1]	Open Arena betting.
 startnpcskill	tw	npcs	in		<skill> <hunting_zone>	Make the NPC you fight use a skill once.

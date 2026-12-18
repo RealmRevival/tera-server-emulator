@@ -451,6 +451,85 @@ async fn run(
                 Vec::new(),
             ))
         }
+        "spawnnpc" => {
+            let Some(key) = parse_npc(args.text(0)) else {
+                return Ok(Outcome::fail(
+                    "Use hunting zone:template, for example 827:5017.",
+                ));
+            };
+            let count = int(args, 1).clamp(1, 20) as u32;
+            let (space, (_, xyz), heading) =
+                (visit.world_space(), visit.location(), visit.heading());
+            let spawned = {
+                let mut npcs = ctx.npcs.lock();
+                let online = ctx.players.lock();
+                npcs.gm_spawn(&online, &ctx.catalog, space, (key, count), (xyz, heading))
+            };
+            Ok(if spawned == 0 {
+                Outcome::fail(format!(
+                    "NPC {}:{} is not in the catalog.",
+                    key.hunting_zone_id, key.template_id
+                ))
+            } else {
+                Outcome::done(format!("Spawned {spawned} NPC(s)."), Vec::new())
+            })
+        }
+        "kill" | "angry" | "calmdown" | "clear_aggro" | "pausenpc" | "resumenpc" => {
+            let action = match name {
+                "kill" => crate::npcs::GmNpcAction::Kill,
+                "angry" => crate::npcs::GmNpcAction::Enrage,
+                "calmdown" => crate::npcs::GmNpcAction::Calm,
+                "clear_aggro" => crate::npcs::GmNpcAction::ClearAggro,
+                "pausenpc" => crate::npcs::GmNpcAction::Pause,
+                _ => crate::npcs::GmNpcAction::Resume,
+            };
+            let range = int(args, 0).clamp(1, 10_000) as f32;
+            let (space, (_, xyz)) = (visit.world_space(), visit.location());
+            let touched = {
+                let mut npcs = ctx.npcs.lock();
+                let online = ctx.players.lock();
+                npcs.gm_act(&online, space, xyz, range, action)
+            };
+            Ok(Outcome::done(
+                format!("!{name}: {touched} NPC(s) within {range:.0}."),
+                Vec::new(),
+            ))
+        }
+        "vaporize" => {
+            let (space, (_, xyz)) = (visit.world_space(), visit.location());
+            let removed = {
+                let mut npcs = ctx.npcs.lock();
+                let online = ctx.players.lock();
+                npcs.gm_vaporize(&online, space, xyz)
+            };
+            Ok(match removed {
+                Some(key) => Outcome::done(
+                    format!("Removed NPC {}:{}.", key.hunting_zone_id, key.template_id),
+                    Vec::new(),
+                ),
+                None => Outcome::fail("No NPC nearby."),
+            })
+        }
+        "spawn_territory" | "despawn_territory" => {
+            let territory = int(args, 0) as u32;
+            let space = visit.world_space();
+            let found = {
+                let mut npcs = ctx.npcs.lock();
+                let mut online = ctx.players.lock();
+                npcs.gm_territory(
+                    &mut online,
+                    &ctx.catalog,
+                    space,
+                    territory,
+                    name == "spawn_territory",
+                )
+            };
+            Ok(if found {
+                Outcome::done(format!("!{name} {territory} done."), Vec::new())
+            } else {
+                Outcome::fail(format!("Territory {territory} has no event spawns."))
+            })
+        }
         "passive" => {
             let npc = args.text(0);
             Ok(match crate::npcs::toggle_debug_passive(npc) {
@@ -461,6 +540,15 @@ async fn run(
         }
         _ => Ok(Outcome::fail(format!("!{name} has no handler."))),
     }
+}
+
+/// `hunting zone:template`.
+fn parse_npc(text: &str) -> Option<tera_datacenter::QuestNpc> {
+    let (zone, template) = text.trim().split_once(':')?;
+    Some(tera_datacenter::QuestNpc {
+        hunting_zone_id: zone.trim().parse().ok()?,
+        template_id: template.trim().parse().ok()?,
+    })
 }
 
 fn life(visit: &Visit, alive: bool) -> io::Result<Vec<u8>> {

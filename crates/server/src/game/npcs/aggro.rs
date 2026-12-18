@@ -283,7 +283,7 @@ impl SpawnedNpc {
 
     /// Enters anger mode for the authored time; templates without a gauge never do. The
     /// template's `onChangeAngerMode` skill, when the NPC has it, is cast next.
-    fn start_anger(&mut self, now: Instant) -> bool {
+    pub(super) fn start_anger(&mut self, now: Instant) -> bool {
         if self.template.is_villager || self.template.anger_gauge < 1 {
             return false;
         }

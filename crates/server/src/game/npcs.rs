@@ -28,6 +28,8 @@ mod event_triggers;
 mod events;
 mod fights;
 mod geo;
+mod gm;
+pub use gm::GmNpcAction;
 mod loot;
 pub(crate) use loot::roll_loot_bags;
 mod movement;
@@ -312,7 +314,7 @@ impl SpawnedNpc {
 
     /// Leaves combat once nothing is left to fight: back home through the return state, or
     /// straight to peace when already there.
-    fn leave_combat(&mut self, online: &Online) {
+    pub(super) fn leave_combat(&mut self, online: &Online) {
         self.clear_aggro();
         self.end_anger();
         if dist_sq_3d(self.xyz, self.spawn_xyz) > 4.0 {

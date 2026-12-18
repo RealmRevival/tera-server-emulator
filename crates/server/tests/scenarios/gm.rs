@@ -324,3 +324,31 @@ async fn dungeons_turn_away_characters_below_their_level_or_item_level() {
     drop(alice);
     server.await.unwrap();
 }
+
+#[tokio::test]
+async fn gm_npc_commands_spawn_enrage_kill_and_remove_npcs() {
+    let temp = tempfile::tempdir().unwrap();
+    let db = test_store(&temp.path().join("test.db"));
+    std::fs::write(
+        temp.path().join("npcs.tsv"),
+        "header\n9\t92\t31\t1\t1000\t1\t0\tTarget\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t[]\n",
+    )
+    .unwrap();
+    let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
+    let (address, server) = host_test_world(db, catalog, None, 1).await;
+    let mut alice = TestClient::connect(address, "first", 1).await;
+    let (_, message) = run(&mut alice, "!spawnnpc 9:92 3").await;
+    assert!(message.contains("Spawned 3 NPC(s)."), "{message}");
+    let (_, message) = run(&mut alice, "!spawnnpc 9:999").await;
+    assert!(message.contains("not in the catalog"), "{message}");
+    let (_, message) = run(&mut alice, "!pausenpc 500").await;
+    assert!(message.contains("3 NPC(s)"), "{message}");
+    let (_, message) = run(&mut alice, "!vaporize").await;
+    assert!(message.contains("Removed NPC 9:92."), "{message}");
+    let (_, message) = run(&mut alice, "!kill 500").await;
+    assert!(message.contains("2 NPC(s)"), "{message}");
+    let (_, message) = run(&mut alice, "!vaporize").await;
+    assert!(message.contains("No NPC nearby."), "{message}");
+    drop(alice);
+    server.await.unwrap();
+}

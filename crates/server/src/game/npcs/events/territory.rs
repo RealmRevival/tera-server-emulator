@@ -9,7 +9,7 @@ impl SpawnedNpc {
 }
 
 impl NpcRegistry {
-    pub(super) fn spawn_territory(
+    pub(in crate::game::npcs) fn spawn_territory(
         &mut self,
         online: &Online,
         catalog: &RuntimeCatalog,
@@ -68,7 +68,7 @@ impl NpcRegistry {
         notify_space(online, space, || WorkEvent::RefreshNpcs);
     }
 
-    pub(super) fn despawn_territory(
+    pub(in crate::game::npcs) fn despawn_territory(
         &mut self,
         online: &mut Online,
         catalog: &RuntimeCatalog,
