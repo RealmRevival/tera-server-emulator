@@ -130,6 +130,10 @@ pub struct NpcAggroRule {
     pub clan_name: String,
     /// Range of sharing with clan members (`aggroSendToClanDistance`).
     pub clan_distance: f32,
+    /// Range of sharing with the members of the NPC's `TerritoryData` party that clan sharing
+    /// did not reach (`aggroSendToPartyDistance`).
+    #[serde(default)]
+    pub party_distance: f32,
 }
 
 /// Peace-state ambient speech balloon emitted periodically via `S_QUEST_BALLOON` (`@npc:<id>`).

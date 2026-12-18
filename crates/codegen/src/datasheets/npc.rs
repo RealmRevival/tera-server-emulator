@@ -104,7 +104,9 @@ fn with_default_row<V: Ord + Clone>(
     Ok(rows)
 }
 
-/// NPC anger mode (`Anger@time`, `moveSpeedUpRate` and `clearAngerModeWhenDied`). GF keeps only
+/// NPC anger mode (`Anger@time`, `moveSpeedUpRate`, `clearAngerModeWhenDied` and
+/// `modeOnProbabilityWhenPartyMemberDead`, and the `NpcOnly@onChangeAngerMode` skill the NPC
+/// casts on entering it). GF keeps only
 /// `Anger@gaugeSize`, which the runtime catalog extracts. The historical server reads `time` as
 /// whole milliseconds. The first row (zone 0, template 0) is the most common value; other rows
 /// list only templates that differ from it.
@@ -123,19 +125,35 @@ pub(super) fn npc_anger(directory: &Path) -> io::Result<Table> {
         let clear = node
             .attribute("clearAngerModeWhenDied")
             .is_some_and(|flag| flag.trim().eq_ignore_ascii_case("true"));
+        let skill = child(template, "NpcOnly")
+            .and_then(|only| only.attribute("onChangeAngerMode"))
+            .and_then(|skill| skill.trim().parse::<u32>().ok())
+            .unwrap_or_default();
         anger.insert(
             (zone, id),
-            (time, number_or(node, "moveSpeedUpRate", 1.0)?, clear),
+            (
+                time,
+                number_or(node, "moveSpeedUpRate", 1.0)?,
+                clear,
+                number_or(node, "modeOnProbabilityWhenPartyMemberDead", 0.0)?,
+                skill,
+            ),
         );
         Ok(())
     })?;
-    let rows = with_default_row(&anger, "anger", |(time, speed, clear)| {
-        vec![
-            time.to_string(),
-            speed.clone(),
-            u8::from(*clear).to_string(),
-        ]
-    })?;
+    let rows = with_default_row(
+        &anger,
+        "anger",
+        |(time, speed, clear, party_death, skill)| {
+            vec![
+                time.to_string(),
+                speed.clone(),
+                u8::from(*clear).to_string(),
+                party_death.clone(),
+                skill.to_string(),
+            ]
+        },
+    )?;
     Ok(Table {
         path: tera_assets::tables::NPC_ANGER.path,
         content: tsv(
@@ -145,6 +163,8 @@ pub(super) fn npc_anger(directory: &Path) -> io::Result<Table> {
                 "time_ms",
                 "move_speed_up_rate",
                 "clear_when_died",
+                "party_death_probability",
+                "change_skill",
             ],
             rows,
         ),

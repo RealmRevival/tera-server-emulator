@@ -112,8 +112,9 @@ impl NpcRegistry {
 
     /// The death of an NPC in `space`: elimination of its event territory and kill counters.
     /// Tells the living members of a dead NPC's `TerritoryData` party in the same space, like
-    /// the historical party member death notice.
+    /// the historical party member death notice (see `on_party_member_death`).
     pub(super) fn notify_party_death(&mut self, space: WorldSpace, key: QuestNpc) {
+        let now = std::time::Instant::now();
         for npc in self.npcs.values_mut() {
             let member = npc.alive
                 && npc.space == space
@@ -124,7 +125,7 @@ impl NpcRegistry {
                     .as_ref()
                     .is_some_and(|party| party.members.iter().any(|m| m.key() == key));
             if member {
-                npc.combat_ai.note_party_death();
+                npc.on_party_member_death(now);
             }
         }
     }

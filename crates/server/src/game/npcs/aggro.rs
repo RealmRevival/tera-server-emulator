@@ -13,11 +13,15 @@
 //! like the hate list. Each second the five largest spread entries go to every NPC of the same
 //! clan (an empty clan name included) within `aggroSendToClanDistance`, which receives them
 //! times its `aggroReceiveRate`, and only for attackers it sees when `aggroReceiveOnlyInSight`.
+//! Members of the NPC's `TerritoryData` party that the clan did not reach receive them within
+//! `aggroSendToPartyDistance`. The historical server never reads `aggroIgnoreClanName`.
 //!
 //! Anger: damage taken outside anger mode fills the gauge. When the gauge reaches the template's
 //! `Anger@gaugeSize`, anger mode lasts for `Anger@time`, and leaving it empties the gauge.
 //! Templates whose gauge is below one, and villagers, never enter anger mode. While angry, the NPC
-//! runs at `moveSpeedUpRate` times its run speed.
+//! runs at `moveSpeedUpRate` times its run speed. Entering anger mode casts the template's
+//! `onChangeAngerMode` skill next, and the death of a party member during a fight starts anger
+//! mode with `modeOnProbabilityWhenPartyMemberDead`.
 
 use super::*;
 use tera_datacenter::NpcAggroRule;
@@ -46,6 +50,9 @@ pub(super) struct AggroShare {
     xyz: [f32; 3],
     clan: String,
     distance: f32,
+    /// The sender's party and its sharing range.
+    party: Vec<QuestNpc>,
+    party_distance: f32,
     entries: Vec<(i32, f64)>,
 }
 
@@ -206,7 +213,7 @@ impl SpawnedNpc {
         }
         // A returning NPC shares nothing.
         let rule = self.template.behavior.aggro.as_ref()?;
-        if self.returning || rule.clan_distance <= 0.0 {
+        if self.returning || (rule.clan_distance <= 0.0 && rule.party_distance <= 0.0) {
             return None;
         }
         let mut entries: Vec<_> = self
@@ -223,6 +230,14 @@ impl SpawnedNpc {
             xyz: self.xyz,
             clan: rule.clan_name.clone(),
             distance: rule.clan_distance,
+            party: self
+                .template
+                .behavior
+                .party
+                .as_ref()
+                .map(|party| party.members.iter().map(|member| member.key()).collect())
+                .unwrap_or_default(),
+            party_distance: rule.party_distance,
             entries,
         })
     }
@@ -266,14 +281,38 @@ impl SpawnedNpc {
         self.anger >= self.template.anger_gauge && self.start_anger(now)
     }
 
-    /// Enters anger mode for the authored time; templates without a gauge never do.
+    /// Enters anger mode for the authored time; templates without a gauge never do. The
+    /// template's `onChangeAngerMode` skill, when the NPC has it, is cast next.
     fn start_anger(&mut self, now: Instant) -> bool {
         if self.template.is_villager || self.template.anger_gauge < 1 {
             return false;
         }
-        let duration = Duration::from_millis(u64::from(self.anger_profile().time_ms));
+        let profile = self.anger_profile();
+        let duration = Duration::from_millis(u64::from(profile.time_ms));
         self.enraged_until = Some(now + duration);
+        let skill = profile.change_skill;
+        if skill != 0
+            && self
+                .attack_skills
+                .iter()
+                .any(|known| known.skill_id == skill)
+        {
+            self.combat_ai.anger_skill = Some(skill);
+        }
         true
+    }
+
+    /// The historical reaction to a party member's death: outside anger mode, the NPC enters
+    /// it with the template's `modeOnProbabilityWhenPartyMemberDead`.
+    pub(super) fn on_party_member_death(&mut self, now: Instant) {
+        self.combat_ai.note_party_death();
+        if self.combat_ai.started.is_none() || self.is_enraged(now) {
+            return;
+        }
+        let chance = self.anger_profile().party_death_probability;
+        if chance > 0.0 && crate::damage::Roll::unit(&mut self.wander_rng) < f64::from(chance) {
+            self.start_anger(now);
+        }
     }
 
     /// Applies a skill's own aggro effects after its hit: a taunt the NPC's level allows makes
@@ -331,7 +370,6 @@ pub(super) fn share_aggro(
     shares: Vec<AggroShare>,
 ) {
     for share in shares {
-        let range = share.distance.powi(2);
         for npc in npcs.values_mut() {
             if npc.game_id == share.from
                 || npc.space != share.space
@@ -339,17 +377,26 @@ pub(super) fn share_aggro(
                 || npc.returning
                 || npc.template.is_villager
                 || debug_passive(npc.template.key)
-                || npc
+            {
+                continue;
+            }
+            let distance_sq = dist_sq_2d(npc.xyz, share.xyz);
+            let clan = share.distance > 0.0
+                && distance_sq < share.distance.powi(2)
+                && npc
                     .template
                     .behavior
                     .aggro
                     .as_ref()
-                    .is_none_or(|rule| rule.clan_name != share.clan)
-                || dist_sq_2d(npc.xyz, share.xyz) >= range
-            {
-                continue;
+                    .is_some_and(|rule| rule.clan_name == share.clan);
+            // Party members the clan did not reach, like the historical second pass.
+            let party = !clan
+                && share.party_distance > 0.0
+                && distance_sq < share.party_distance.powi(2)
+                && share.party.contains(&npc.template.key);
+            if clan || party {
+                npc.receive_shared_aggro(online, &share.entries);
             }
-            npc.receive_shared_aggro(online, &share.entries);
         }
     }
 }

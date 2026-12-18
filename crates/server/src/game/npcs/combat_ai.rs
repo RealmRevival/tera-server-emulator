@@ -161,6 +161,8 @@ pub(super) struct CombatAiState {
     party_member_died: bool,
     /// When the NPC last started a skill work (`GetSecSinceLastSkill`).
     last_skill_at: Option<Instant>,
+    /// The `onChangeAngerMode` skill to cast next, set on entering anger mode.
+    pub(super) anger_skill: Option<u32>,
 }
 
 /// What the AI sees beyond its own NPC: the online players and the other NPCs.
@@ -449,6 +451,11 @@ impl SpawnedNpc {
                 .is_none_or(|profile| profile.attacks.is_empty())
         {
             return Chosen::Rules;
+        }
+        // Entering anger mode casts the template's `onChangeAngerMode` skill first.
+        if let Some(skill) = self.combat_ai.anger_skill.take() {
+            self.combat_ai.last_skill_at = Some(now);
+            return Chosen::Act(NpcAiAction::Skill(skill));
         }
         if self.combat_ai.queued.is_none() {
             self.fire_trigger(target, candidates, world, now);

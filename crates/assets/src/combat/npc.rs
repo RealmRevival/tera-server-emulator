@@ -63,6 +63,11 @@ pub struct NpcAnger {
     pub move_speed_up_rate: f32,
     /// Death ends anger mode (`clearAngerModeWhenDied`).
     pub clear_when_died: bool,
+    /// Chance to enter anger mode when a party member dies
+    /// (`modeOnProbabilityWhenPartyMemberDead`).
+    pub party_death_probability: f32,
+    /// Skill the NPC casts on entering anger mode (`NpcOnly@onChangeAngerMode`), 0 for none.
+    pub change_skill: u32,
 }
 
 /// Anger mode for an NPC template (`combat/npc/anger.tsv`), or the common default.
@@ -77,6 +82,8 @@ pub fn npc_anger(hunting_zone_id: u16, template_id: u32) -> NpcAnger {
                         time_ms: row.get(2),
                         move_speed_up_rate: row.get(3),
                         clear_when_died: row.get::<u8>(4) != 0,
+                        party_death_probability: row.get(5),
+                        change_skill: row.get(6),
                     },
                 )
             })

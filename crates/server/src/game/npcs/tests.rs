@@ -391,6 +391,7 @@ fn clan_members_in_range_receive_shared_spread_aggro_each_second() {
             receive_only_in_sight: false,
             clan_name: String::new(),
             clan_distance: 300.0,
+            party_distance: 0.0,
         });
     }
     registry.apply_damage(space, ids[0], 42, 10).unwrap();
@@ -412,6 +413,125 @@ fn clan_members_in_range_receive_shared_spread_aggro_each_second() {
         registry.npcs[&ids[2]].aggro_target, None,
         "800 units is out of range"
     );
+}
+
+#[test]
+fn party_members_outside_the_clan_receive_shared_aggro_within_the_party_distance() {
+    let directory = tempfile::tempdir().unwrap();
+    let rules = directory.path().join("rules.json");
+    std::fs::write(
+        &rules,
+        r#"{"Npcs":[{"Npc":{"HuntingZoneId":9,"TemplateId":501},
+                "Spawns":[{"ZoneId":5,"X":0,"Y":0,"Z":0},{"ZoneId":5,"X":150,"Y":0,"Z":0},{"ZoneId":5,"X":800,"Y":0,"Z":0}]}]}"#,
+    )
+    .unwrap();
+    let mut catalog = RuntimeCatalog::default();
+    catalog.load_gameplay_rules(&rules).unwrap();
+    let mut registry = NpcRegistry::default();
+    let space = WorldSpace::Shared(5);
+    registry.ensure_space(space, &catalog);
+    let ids: Vec<u64> = registry
+        .npcs
+        .values()
+        .map(|n| (n.xyz[0] as i32, n.game_id))
+        .collect::<std::collections::BTreeMap<_, _>>()
+        .into_values()
+        .collect();
+    let member = tera_datacenter::EventNpc {
+        hunting_zone_id: 9,
+        template_id: 501,
+    };
+    for (index, id) in ids.iter().enumerate() {
+        let npc = registry.npcs.get_mut(id).unwrap();
+        npc.template.behavior.aggro = Some(tera_datacenter::NpcAggroRule {
+            view_radius: 200.0,
+            view_angle: 360.0,
+            sight_weight: 1.0,
+            hate_skill_weight: 1.0,
+            hate_skill_categories: Vec::new(),
+            big_reaction_weight: 1.0,
+            send_stack_rate: 0.1,
+            send_stack_rate_first: 1.0,
+            receive_rate: 1.0,
+            receive_only_in_sight: false,
+            // A clan of its own: only the party can reach the others.
+            clan_name: format!("clan{index}"),
+            clan_distance: 1_000.0,
+            party_distance: 300.0,
+        });
+        npc.template.behavior.party = Some(tera_datacenter::NpcParty {
+            members: vec![member],
+            boss: None,
+        });
+    }
+    registry.apply_damage(space, ids[0], 42, 10).unwrap();
+    let now = Instant::now();
+    let sender = registry.npcs.get_mut(&ids[0]).unwrap();
+    assert!(sender.decay_aggro(now).is_none());
+    let share = sender.decay_aggro(now + Duration::from_secs(1)).unwrap();
+    let players = Players::default();
+    let online = players.lock();
+    super::aggro::share_aggro(&mut registry.npcs, &online, vec![share]);
+    assert_eq!(registry.npcs[&ids[1]].aggro_target, Some(42));
+    assert_eq!(
+        registry.npcs[&ids[2]].aggro_target, None,
+        "800 units is beyond the party distance"
+    );
+}
+
+#[test]
+fn a_party_death_can_start_anger_mode_and_anger_casts_the_change_skill_first() {
+    use super::combat_ai::Chosen;
+    use tera_datacenter::{NpcAiAction, NpcAiAttack, NpcCombatAi};
+    let mut registry = single_monster(100_000);
+    let space = WorldSpace::Shared(5);
+    let id = *registry.npcs.keys().next().unwrap();
+    let npc = registry.npcs.get_mut(&id).unwrap();
+    // 19:7106 casts skill 1204 on entering anger mode and rolls 0.2 on a party death.
+    npc.template.key = tera_datacenter::QuestNpc {
+        hunting_zone_id: 19,
+        template_id: 7106,
+    };
+    npc.template.anger_gauge = 1_000_000;
+    npc.attack_skills = vec![
+        serde_json::from_value(serde_json::json!({"SkillId": 1204, "DurationMs": 1000})).unwrap(),
+        serde_json::from_value(serde_json::json!({"SkillId": 1101, "DurationMs": 1000})).unwrap(),
+    ];
+    npc.template.behavior.combat_ai = Some(NpcCombatAi {
+        attacks: vec![NpcAiAttack {
+            id: 1,
+            action: NpcAiAction::Skill(1101),
+            anger_action: None,
+            probability: 1.0,
+            distance_rate: 1.0,
+            cooldown_ms: 0,
+            conditions: Vec::new(),
+            next: None,
+        }],
+        ..Default::default()
+    });
+    registry.apply_damage(space, id, 1, 10).unwrap();
+    let npc = registry.npcs.get_mut(&id).unwrap();
+    let now = Instant::now();
+    // Outside a fight a party death changes nothing.
+    npc.combat_ai.started = None;
+    npc.on_party_member_death(now);
+    assert!(!npc.is_enraged(now));
+    npc.combat_ai.started = Some(now);
+    let mut deaths = 0;
+    while !npc.is_enraged(now) && deaths < 200 {
+        npc.on_party_member_death(now);
+        deaths += 1;
+    }
+    assert!(npc.is_enraged(now), "a 20 % chance per death");
+    assert!(matches!(
+        npc.choose_work(10.0, now),
+        Chosen::Act(NpcAiAction::Skill(1204))
+    ));
+    assert!(matches!(
+        npc.choose_work(10.0, now),
+        Chosen::Act(NpcAiAction::Skill(1101))
+    ));
 }
 
 #[test]
@@ -716,6 +836,7 @@ fn attack_aggro_applies_sight_hate_skill_and_reaction_weights() {
         receive_only_in_sight: false,
         clan_name: String::new(),
         clan_distance: 0.0,
+        party_distance: 0.0,
     });
     let near = AggroSource {
         char_id: 1,

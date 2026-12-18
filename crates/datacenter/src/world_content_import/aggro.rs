@@ -4,7 +4,8 @@
 //! sight and sharing values of its `TerritoryData` placements.
 //!
 //! Like the historical server, a placed NPC uses its placement's `viewRadius`, `viewAngle`,
-//! `aggroSendToClanDistance` and `aggroReceiveOnlyInSight` instead of the template's. The
+//! `aggroSendToClanDistance`, `aggroSendToPartyDistance` and `aggroReceiveOnlyInSight` instead
+//! of the template's. The
 //! runtime has one rule per template, so the placement values apply only when every placement
 //! of the template agrees on them; otherwise the template values stay.
 
@@ -27,6 +28,7 @@ struct Placement {
     view_radius: i64,
     view_angle: i64,
     clan_distance: i64,
+    party_distance: i64,
     receive_only_in_sight: bool,
 }
 
@@ -65,6 +67,7 @@ fn template_rule(aggro: Node) -> NpcAggroRule {
             .trim()
             .to_owned(),
         clan_distance: float(aggro, "aggroSendToClanDistance", 0.0),
+        party_distance: float(aggro, "aggroSendToPartyDistance", 0.0),
     }
 }
 
@@ -101,6 +104,7 @@ pub(super) fn import(
                 view_radius: rounded("viewRadius"),
                 view_angle: rounded("viewAngle"),
                 clan_distance: rounded("aggroSendToClanDistance"),
+                party_distance: rounded("aggroSendToPartyDistance"),
                 receive_only_in_sight: flag(row, "aggroReceiveOnlyInSight"),
             });
         }
@@ -115,6 +119,7 @@ pub(super) fn import(
                 rule.view_radius = placement.view_radius as f32;
                 rule.view_angle = placement.view_angle as f32;
                 rule.clan_distance = placement.clan_distance as f32;
+                rule.party_distance = placement.party_distance as f32;
                 rule.receive_only_in_sight = placement.receive_only_in_sight;
             }
             let shape = shapes.get(&key).copied().unwrap_or_default();

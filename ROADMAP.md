@@ -83,8 +83,8 @@ Everything below passes headless or encrypted loopback tests but has not been co
 
 ## Combat and NPC behavior
 
-- [ ] Remaining historical aggro rules: NPC party sharing (`aggroSendToPartyDistance`), shared hate lists (`aggroShareGroupId`, split between owners), `aggroIgnoreClanName`, and terrain occlusion in the sight test.
-- [ ] Remaining anger rules: the abnormalities applied on entering and leaving anger mode, `onChangeAngerMode`, anger when a party member dies (`modeOnProbabilityWhenPartyMemberDead`) and on counter-flee.
+- [ ] Remaining historical aggro rules: shared hate lists (`aggroShareGroupId`, about 20 TW placements, semantics not yet traced), territory sharing (`aggroSendToTerritory`) and terrain occlusion in the sight test. Party sharing is in place; the historical server never reads `aggroIgnoreClanName`.
+- [ ] Remaining anger rules: the template abnormalities applied on entering and leaving anger mode (their datasheet source is not identified) and anger on counter-flee. `onChangeAngerMode` and party-death anger are in place.
 - [ ] The remaining AI terms (119 of 90,005 historical works, see `unsupported_ai_terms_report`): `IsNpcInTerritory`, `GetEventGage`, `GetReactionGageRatio`, NPC skill-category selectors and reaction-gauge selectors; abnormality stacks for the `...AbnormalCount` selectors; the skill's minimum range for `PcTargetByDirectionEx`. Reaction selectors accept any reaction kind, since only push and air reactions are modelled.
 - [ ] Remaining AI queries: territory queries and `dynamicSpawn` rows that spawn a whole territory (`territoryId`; only party-member summons import). A work with an unsupported term is still left out. `GetPatternTime` reads the combat time until pattern lists change, and `IsHit` is inferred as "the last attack landed".
 - [ ] Player-vs-player combat. The server has no PvP damage path; when it does, apply blocks between players and the `ignoreDefence` flag GF authors on 14,993 player skills.
