@@ -254,6 +254,11 @@ pub struct SpawnedNpc {
     /// A player's summon that drew this monster away from its owner; it fights the decoy
     /// while the decoy lives.
     decoy: Option<u64>,
+    /// Waypoints around walls toward a chased target, the target spot they lead to, and
+    /// when a blocked chase may search again.
+    path: Vec<[f32; 3]>,
+    path_goal: [f32; 3],
+    path_retry_at: Option<Instant>,
 }
 
 impl SpawnedNpc {

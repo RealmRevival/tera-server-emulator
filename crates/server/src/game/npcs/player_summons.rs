@@ -77,8 +77,9 @@ impl NpcRegistry {
         let spawn = NpcSpawn {
             zone_id: space.zone_id(),
             npc: key,
-            xyz: crate::game::terrain::settle(
+            xyz: crate::game::terrain::clip(
                 space.zone_id(),
+                anchor,
                 [
                     anchor[0] + rad.cos() * spec.distance,
                     anchor[1] + rad.sin() * spec.distance,

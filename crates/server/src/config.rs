@@ -101,12 +101,14 @@ impl ServerConfig {
         let cache_path =
             env::var_os("TERA_GAME_DATA_PATH").unwrap_or_else(|| "data/game_data".into());
         let mut catalog = RuntimeCatalog::load(std::path::Path::new(&cache_path))?;
-        let terrain =
-            tera_datacenter::terrain::WorldTerrain::load(std::path::Path::new(&cache_path))?;
-        if terrain.is_empty() {
-            tracing::info!("Terrain: none (run `tera-datacenter terrain` to extract it)");
+        match crate::game::terrain::install(std::path::Path::new(&cache_path))? {
+            (0, 0) => {
+                tracing::info!("Geometry: none (run `tera-datacenter terrain` to extract it)")
+            }
+            (terrain, collision) => tracing::info!(
+                "Geometry: terrain for {terrain} continents, collision for {collision}"
+            ),
         }
-        crate::game::terrain::install(terrain);
         if let Some(path) = env::var_os("TERA_WORLD_CONTENT_PATH") {
             catalog.load_world_content(std::path::Path::new(&path))?;
         } else {

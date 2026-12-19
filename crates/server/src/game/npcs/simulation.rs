@@ -164,7 +164,8 @@ impl NpcRegistry {
             }
             if let Some(mut air) = npc.air_reaction {
                 if !air.landed && now >= air.airborne_until {
-                    npc.xyz = crate::game::terrain::settle(npc.space.zone_id(), air.dest_xyz);
+                    npc.xyz =
+                        crate::game::terrain::clip(npc.space.zone_id(), npc.xyz, air.dest_xyz);
                     air.landed = true;
                 }
                 if now >= air.standing_until {

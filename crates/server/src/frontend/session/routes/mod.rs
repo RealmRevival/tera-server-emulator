@@ -233,6 +233,7 @@ async fn world_visit(
         && !replies.is_empty()
         && let Some(owner) = session.account.as_ref()
     {
+        crate::game::terrain::preload(v.location().0);
         replies.extend(v.initial_vitals_packets()?);
         replies.extend(crate::item_sections::reset(v)?);
         territory::apply(db.clone(), catalog.clone(), v, None).await?;

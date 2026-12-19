@@ -139,6 +139,9 @@ impl NpcRegistry {
                 summoner: None,
                 player_owner: None,
                 decoy: None,
+                path: Vec::new(),
+                path_goal: [0.0; 3],
+                path_retry_at: None,
             },
         );
         self.npcs.get_mut(&id)

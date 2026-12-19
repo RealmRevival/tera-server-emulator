@@ -225,8 +225,11 @@ fn build_terrain(args: &[std::ffi::OsString]) -> io::Result<()> {
                 .push(area.clone());
         }
     }
-    let (continents, tiles) = tera_datacenter::terrain::build(&continent_areas, &maps, &output)?;
-    println!("Wrote terrain for {continents} continents ({tiles} tiles)");
+    let (continents, tiles, placements) =
+        tera_datacenter::terrain::build(&continent_areas, &maps, &output)?;
+    println!(
+        "Wrote terrain for {continents} continents ({tiles} tiles) and {placements} collision placements"
+    );
     Ok(())
 }
 

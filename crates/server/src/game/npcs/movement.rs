@@ -10,6 +10,10 @@ use tera_protocol::{
 };
 
 const NPC_RUN_SPEED: i16 = 160;
+/// How far a chased target may move before the way around the walls is searched again, and
+/// how often a blocked chase searches (emulator choices).
+const PATH_GOAL_DRIFT: f32 = 150.0;
+const PATH_RETRY: Duration = Duration::from_secs(2);
 /// `S_NPC_LOCATION` movement types used by the historical server: every walk, chase or
 /// return step is 0 and a stop or turn in place is 7. Type 2 is never sent for NPCs.
 const NPC_MOVE_WALK: i32 = 0;
@@ -115,7 +119,7 @@ impl SpawnedNpc {
             let ratio = step / remaining;
             std::array::from_fn(|i| from[i] + (self.spawn_xyz[i] - from[i]) * ratio)
         };
-        self.xyz = crate::game::terrain::settle(self.space.zone_id(), self.xyz);
+        self.xyz = crate::game::terrain::walk(self.space.zone_id(), from, self.xyz);
         self.heading = if arrived {
             self.spawn_heading
         } else {
@@ -149,7 +153,7 @@ impl SpawnedNpc {
             let ratio = step / remaining;
             std::array::from_fn(|i| from[i] + (dest[i] - from[i]) * ratio)
         };
-        self.xyz = crate::game::terrain::settle(self.space.zone_id(), self.xyz);
+        self.xyz = crate::game::terrain::walk(self.space.zone_id(), from, self.xyz);
         let move_type = if arrived {
             NPC_MOVE_STOP
         } else {
@@ -226,7 +230,7 @@ impl SpawnedNpc {
                 let fraction = step / distance;
                 std::array::from_fn(|index| from[index] + (target[index] - from[index]) * fraction)
             };
-            self.xyz = crate::game::terrain::settle(self.space.zone_id(), self.xyz);
+            self.xyz = crate::game::terrain::walk(self.space.zone_id(), from, self.xyz);
             self.heading = heading_toward(from, target);
             self.send_move(online, from, target, speed, NPC_MOVE_WALK);
             return;
@@ -303,7 +307,7 @@ impl SpawnedNpc {
             let fraction = step / distance;
             std::array::from_fn(|index| from[index] + (target[index] - from[index]) * fraction)
         };
-        self.xyz = crate::game::terrain::settle(self.space.zone_id(), self.xyz);
+        self.xyz = crate::game::terrain::walk(self.space.zone_id(), from, self.xyz);
         self.heading = heading_toward(from, target);
         self.send_move(
             online,
@@ -334,10 +338,37 @@ impl SpawnedNpc {
                 from[2] + (target_xyz[2] - from[2]) * ratio,
             ]
         };
-        self.xyz = crate::game::terrain::settle(
-            self.space.zone_id(),
-            toward(distance_per_tick(speed).min(remaining)),
-        );
+        let zone = self.space.zone_id();
+        let step = distance_per_tick(speed);
+        let straight = toward(step.min(remaining));
+        // A target that moved far invalidates the way around the walls.
+        if dist_sq_2d(self.path_goal, target_xyz) > PATH_GOAL_DRIFT * PATH_GOAL_DRIFT {
+            self.path.clear();
+        }
+        if self.path.is_empty() && crate::game::terrain::blocked(zone, from, straight) {
+            let now = Instant::now();
+            if self.path_retry_at.is_none_or(|at| now >= at) {
+                self.path_retry_at = Some(now + PATH_RETRY);
+                self.path =
+                    crate::game::terrain::find_path(zone, from, target_xyz).unwrap_or_default();
+                self.path_goal = target_xyz;
+            }
+        }
+        if let Some(&waypoint) = self.path.first() {
+            let distance = dist_sq_2d(from, waypoint).sqrt();
+            let next = if distance <= step {
+                self.path.remove(0);
+                waypoint
+            } else {
+                let ratio = step / distance;
+                std::array::from_fn(|i| from[i] + (waypoint[i] - from[i]) * ratio)
+            };
+            self.xyz = crate::game::terrain::walk(zone, from, next);
+            self.heading = heading_toward(from, waypoint);
+            self.send_move(online, from, waypoint, speed, NPC_MOVE_WALK);
+            return;
+        }
+        self.xyz = crate::game::terrain::walk(zone, from, straight);
         self.send_move(online, from, toward(remaining), speed, NPC_MOVE_WALK);
     }
 

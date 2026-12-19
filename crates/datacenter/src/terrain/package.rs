@@ -7,6 +7,8 @@ use std::io;
 
 const TAG: u32 = 0x9E2A_83C1;
 const COMPRESS_LZO: u32 = 2;
+/// Largest decompressed package accepted (map packages stay well below it).
+const MAX_PACKAGE: usize = 1 << 30;
 
 fn bad(what: &str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, format!("map package: {what}"))
@@ -29,6 +31,10 @@ impl<'a> Reader<'a> {
             .ok_or_else(|| bad("truncated"))?;
         self.pos += count;
         Ok(bytes)
+    }
+
+    pub(super) fn u8(&mut self) -> io::Result<u8> {
+        Ok(self.take(1)?[0])
     }
 
     pub(super) fn u16(&mut self) -> io::Result<u16> {
@@ -78,6 +84,7 @@ impl<'a> Reader<'a> {
 
 pub(super) struct Export {
     pub(super) class: String,
+    pub(super) name: String,
     pub(super) offset: usize,
     pub(super) size: usize,
 }
@@ -115,11 +122,17 @@ impl Package {
         // Depends, import/export GUIDs, thumbnails and the package GUID.
         r.pos += 4 * 5 + 16;
         let generations = r.u32()? as usize;
+        if generations > 1_000 {
+            return Err(bad("generation count"));
+        }
         r.pos += 12 * generations;
         let _engine = r.u32()?;
         let _cooker = r.u32()?;
         let compression = r.u32()?;
         let chunk_count = r.u32()? as usize;
+        if chunk_count > 100_000 {
+            return Err(bad("chunk count"));
+        }
         let mut chunks = Vec::with_capacity(chunk_count);
         for _ in 0..chunk_count {
             chunks.push((
@@ -137,6 +150,13 @@ impl Package {
             }
             inflate(file, &chunks)?
         };
+        // Each table entry takes at least 8 bytes, so a count beyond that is corrupt.
+        if [name_count, import_count, export_count]
+            .iter()
+            .any(|&count| count > data.len() / 8)
+        {
+            return Err(bad("table size"));
+        }
         let mut names = Vec::with_capacity(name_count);
         let mut r = Reader::new(&data, name_offset);
         for _ in 0..name_count {
@@ -179,7 +199,8 @@ impl Package {
         }
         let exports = raw
             .iter()
-            .map(|(class, _, size, offset)| Export {
+            .map(|(class, name, size, offset)| Export {
+                name: name.clone(),
                 class: match *class {
                     0 => "Class".into(),
                     index if index < 0 => imports
@@ -215,7 +236,9 @@ impl Package {
     /// Actors carry a state frame before their net index; the properties start after it.
     pub(super) fn properties(&self, export: &Export) -> io::Result<(Vec<Property<'_>>, usize)> {
         let end = export.offset + export.size;
-        for prefix in [4, 0x1a] {
+        // Objects start with their net index (4 bytes), components with their template owner
+        // and net index (8), actors with a state frame first (0x1a).
+        for prefix in [4, 8, 0x1a] {
             if let Ok(found) = self.read_properties(export.offset + prefix, end) {
                 return Ok(found);
             }
@@ -254,6 +277,9 @@ fn inflate(file: &[u8], chunks: &[(usize, usize, usize, usize)]) -> io::Result<V
         .map(|&(offset, size, _, _)| offset + size)
         .max()
         .unwrap_or(0);
+    if total > MAX_PACKAGE || first > file.len() {
+        return Err(bad("chunk table"));
+    }
     let mut data = vec![0u8; total];
     data[..first].copy_from_slice(file.get(..first).ok_or_else(|| bad("truncated"))?);
     for &(offset, _, compressed_offset, _) in chunks {
@@ -264,6 +290,9 @@ fn inflate(file: &[u8], chunks: &[(usize, usize, usize, usize)]) -> io::Result<V
         let _block_size = r.u32()?;
         let _compressed = r.u32()?;
         let uncompressed = r.u32()? as usize;
+        if uncompressed > MAX_PACKAGE {
+            return Err(bad("chunk size"));
+        }
         let mut blocks = Vec::new();
         let mut covered = 0;
         while covered < uncompressed {

@@ -110,7 +110,7 @@ pub(super) fn plan_dash(
     } else {
         xyz
     };
-    let end = crate::game::terrain::settle(visit.location().0, end);
+    let end = crate::game::terrain::clip(visit.location().0, xyz, end);
     Rush {
         end,
         heading,
@@ -138,6 +138,6 @@ pub(super) fn plan_catch_back(
         at[1] + behind.sin() * gap,
         at[2],
     ];
-    let spot = crate::game::terrain::settle(visit.location().0, spot);
+    let spot = crate::game::terrain::clip(visit.location().0, at, spot);
     Some((spot, heading_to(spot, at)))
 }

@@ -5,6 +5,7 @@
 //! per continent (`<output>/terrain/<continent>.bin`); the server samples it for ground
 //! heights.
 
+pub mod collision;
 mod lzo;
 mod package;
 
@@ -16,12 +17,16 @@ use std::{
 
 use package::{Package, Reader};
 
-const MAGIC: &[u8; 4] = b"TRN1";
+const MAGIC: &[u8; 4] = b"TRN2";
+/// `InfoData` flag of a vertex whose quad is a hole (`TID_Visibility_Off`).
+const HOLE: u8 = 0x01;
 /// UE3 stores terrain heights around 32768, scaled by 1/128 of `DrawScale3D.Z × DrawScale`.
 const HEIGHT_ZERO: f32 = 32_768.0;
 const HEIGHT_UNIT: f32 = 1.0 / 128.0;
 /// `ATerrain`'s default `DrawScale3D`.
 const DEFAULT_SCALE_3D: [f32; 3] = [256.0, 256.0, 256.0];
+/// Placed meshes smaller than this across are left out of the collision (emulator choice).
+const MIN_COLLISION_EXTENT: f32 = 50.0;
 
 /// One map tile's terrain: its corner, vertex spacing and height grid.
 #[derive(Clone, Debug, PartialEq)]
@@ -34,6 +39,8 @@ pub struct TerrainTile {
     /// World units per height unit.
     pub z_scale: f32,
     pub heights: Vec<u16>,
+    /// Quads cut out of the terrain (cave entrances), by their lower corner vertex.
+    pub holes: Vec<bool>,
 }
 
 impl TerrainTile {
@@ -56,6 +63,9 @@ impl TerrainTile {
         let (ix, iy) = (fx as usize, fy as usize);
         let (ax, ay) = (fx - ix as f32, fy - iy as f32);
         let side = usize::from(self.size);
+        if self.holes.get(iy * side + ix).copied().unwrap_or(false) {
+            return None;
+        }
         let at = |cx: usize, cy: usize| {
             f32::from(self.heights[cy.min(side - 1) * side + cx.min(side - 1)])
         };
@@ -98,6 +108,7 @@ impl ContinentTerrain {
             for height in &tile.heights {
                 out.extend_from_slice(&height.to_le_bytes());
             }
+            out.extend(tile.holes.iter().map(|&hole| u8::from(hole)));
         }
         fs::write(path, out)
     }
@@ -110,6 +121,9 @@ impl ContinentTerrain {
         }
         let mut r = Reader::new(&data, 4);
         let count = r.u32()? as usize;
+        if count > data.len() / 16 {
+            return Err(bad());
+        }
         let mut tiles = Vec::with_capacity(count);
         for _ in 0..count {
             let origin = [r.f32()?, r.f32()?, r.f32()?];
@@ -121,6 +135,10 @@ impl ContinentTerrain {
             for _ in 0..cells {
                 heights.push(r.u16()?);
             }
+            let mut holes = Vec::with_capacity(cells);
+            for _ in 0..cells {
+                holes.push(r.u8()? != 0);
+            }
             if size < 2 || spacing <= 0.0 {
                 return Err(bad());
             }
@@ -130,6 +148,7 @@ impl ContinentTerrain {
                 spacing,
                 z_scale,
                 heights,
+                holes,
             });
         }
         Ok(Self { tiles })
@@ -173,6 +192,10 @@ impl WorldTerrain {
 
     pub fn is_empty(&self) -> bool {
         self.continents.is_empty()
+    }
+
+    pub fn continents(&self) -> usize {
+        self.continents.len()
     }
 }
 
@@ -228,12 +251,21 @@ pub fn read_tile(file: &[u8]) -> io::Result<Option<TerrainTile>> {
     for _ in 0..count {
         heights.push(r.u16()?);
     }
+    // `InfoData`: one flag byte per vertex.
+    let flags = r.i32()?;
+    let mut holes = vec![false; count as usize];
+    if flags == count {
+        for hole in &mut holes {
+            *hole = r.u8()? & HOLE != 0;
+        }
+    }
     Ok(Some(TerrainTile {
         origin,
         size: side,
         spacing: scale_3d[0] * scale,
         z_scale: scale_3d[2] * scale * HEIGHT_UNIT,
         heights,
+        holes,
     }))
 }
 
@@ -267,13 +299,112 @@ pub fn tile_files(maps: &Path) -> io::Result<BTreeMap<String, Vec<PathBuf>>> {
     Ok(areas)
 }
 
+/// Every map package under `maps`, assigned to the longest area name it starts with
+/// (`<area>.gmp` or `<area>_*.gmp`), so a dungeon's packages stay out of its field.
+fn area_packages(maps: &Path, areas: &[String]) -> io::Result<HashMap<String, Vec<PathBuf>>> {
+    let mut out: HashMap<String, Vec<PathBuf>> = HashMap::new();
+    let mut pending = vec![maps.to_path_buf()];
+    while let Some(directory) = pending.pop() {
+        for entry in fs::read_dir(&directory)? {
+            let path = entry?.path();
+            if path.is_dir() {
+                pending.push(path);
+                continue;
+            }
+            let Some(stem) = path
+                .extension()
+                .filter(|ext| ext.eq_ignore_ascii_case("gmp"))
+                .and_then(|_| path.file_stem())
+                .and_then(|stem| stem.to_str())
+            else {
+                continue;
+            };
+            let owner = areas
+                .iter()
+                .filter(|area| {
+                    stem == area.as_str()
+                        || stem
+                            .strip_prefix(area.as_str())
+                            .is_some_and(|rest| rest.starts_with('_'))
+                })
+                .max_by_key(|area| area.len());
+            if let Some(owner) = owner {
+                out.entry(owner.clone()).or_default().push(path);
+            }
+        }
+    }
+    Ok(out)
+}
+
 /// Builds each continent's terrain from the tiles of its areas (`Area@areaName` without
-/// `_P`) and writes `<output>/terrain/<continent>.bin`. Returns (continents, tiles).
+/// `_P`) and writes `<output>/terrain/<continent>.bin`, and its static-mesh collision from
+/// all of their packages to `<output>/collision/<continent>.bin`. Returns (continents,
+/// tiles, placements).
 pub fn build(
     continent_areas: &BTreeMap<i32, Vec<String>>,
     maps: &Path,
     output: &Path,
-) -> io::Result<(usize, usize)> {
+) -> io::Result<(usize, usize, usize)> {
+    let bases: Vec<String> = continent_areas
+        .values()
+        .flatten()
+        .map(|area| area.strip_suffix("_P").unwrap_or(area).to_string())
+        .collect();
+    let packages = area_packages(maps, &bases)?;
+    let collision_directory = output.join("collision");
+    fs::create_dir_all(&collision_directory)?;
+    let mut read_packages: HashMap<
+        PathBuf,
+        Vec<(String, collision::CollisionMesh, collision::Placement)>,
+    > = HashMap::new();
+    let mut placements_total = 0;
+    for (continent, areas) in continent_areas {
+        let mut mesh_ids: HashMap<String, u32> = HashMap::new();
+        let mut meshes = Vec::new();
+        let mut placements: Vec<collision::Placement> = Vec::new();
+        let mut seen = std::collections::HashSet::new();
+        for area in areas {
+            let base = area.strip_suffix("_P").unwrap_or(area);
+            for path in packages.get(base).into_iter().flatten() {
+                if !read_packages.contains_key(path) {
+                    let placed = collision::read_package(&fs::read(path)?).unwrap_or_default();
+                    read_packages.insert(path.clone(), placed);
+                }
+                for (key, mesh, placement) in &read_packages[path] {
+                    // Pebbles and flowers block nothing worth modelling.
+                    if collision::placed_extent(mesh, placement) < MIN_COLLISION_EXTENT {
+                        continue;
+                    }
+                    let id = *mesh_ids.entry(key.clone()).or_insert_with(|| {
+                        meshes.push(mesh.clone());
+                        meshes.len() as u32 - 1
+                    });
+                    let placement = collision::Placement {
+                        mesh: id,
+                        ..*placement
+                    };
+                    let identity: Vec<u32> = std::iter::once(id)
+                        .chain(
+                            placement
+                                .matrix
+                                .iter()
+                                .flatten()
+                                .map(|value| value.to_bits()),
+                        )
+                        .chain(placement.translation.iter().map(|value| value.to_bits()))
+                        .collect();
+                    if seen.insert(identity) {
+                        placements.push(placement);
+                    }
+                }
+            }
+        }
+        if !placements.is_empty() {
+            placements_total += placements.len();
+            collision::ContinentCollision::new(meshes, placements)
+                .write(&collision_directory.join(format!("{continent}.bin")))?;
+        }
+    }
     let files = tile_files(maps)?;
     let directory = output.join("terrain");
     fs::create_dir_all(&directory)?;
@@ -310,7 +441,7 @@ pub fn build(
         continents += 1;
         ContinentTerrain { tiles }.write(&directory.join(format!("{continent}.bin")))?;
     }
-    Ok((continents, total))
+    Ok((continents, total, placements_total))
 }
 
 #[cfg(test)]
@@ -324,6 +455,7 @@ mod tests {
             spacing: 64.0,
             z_scale: 0.5,
             heights: vec![raw; 9],
+            holes: vec![false; 9],
         }
     }
 
@@ -336,6 +468,10 @@ mod tests {
         assert_eq!(terrain.ground_z(1_064.0, 2_064.0), Some(200.0));
         assert_eq!(terrain.ground_z(1_032.0, 2_064.0), Some(150.0));
         assert_eq!(terrain.ground_z(900.0, 2_000.0), None);
+        let mut holed = terrain.clone();
+        holed.tiles[0].holes[4] = true; // the quad from the centre vertex up and right
+        assert_eq!(holed.ground_z(1_100.0, 2_100.0), None);
+        assert_eq!(holed.ground_z(1_000.0, 2_000.0), Some(100.0));
         let path = tempfile::tempdir().unwrap().keep().join("5.bin");
         terrain.write(&path).unwrap();
         assert_eq!(ContinentTerrain::read(&path).unwrap(), terrain);
