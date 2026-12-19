@@ -377,6 +377,7 @@ impl NpcRegistry {
             self.queue_summons(&online, summoner, group, now);
         }
         self.update_summons(&mut online, now);
+        self.update_player_summons(&mut online, now);
         for (space, key) in resets {
             self.queue_npc_reset(space, key);
         }

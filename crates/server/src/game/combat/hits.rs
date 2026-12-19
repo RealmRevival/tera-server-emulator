@@ -299,6 +299,8 @@ pub(super) async fn resolve_skill_hits(
             (outcome, air, timing.map(|_| std::time::Instant::now()))
         };
         visit.combat.pve_dealt_at = Some(tokio::time::Instant::now());
+        // The caster's summons go after what the caster strikes.
+        npcs.lock().note_owner_target(char_id, outcome.npc_id);
         if outcome.applied_damage > 0 {
             landed = true;
             hits_landed = hits_landed.saturating_add(1);

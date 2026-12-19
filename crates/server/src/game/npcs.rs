@@ -31,10 +31,12 @@ mod fights;
 mod geo;
 mod gm;
 pub use gm::GmNpcAction;
+pub use player_summons::SummonRequest;
 mod loot;
 pub(crate) use loot::roll_loot_bags;
 mod movement;
 mod perception;
+mod player_summons;
 mod presentation;
 mod spawn;
 mod summons;
@@ -247,6 +249,8 @@ pub struct SpawnedNpc {
     moving_speed: Option<i16>,
     /// The NPC whose `dynamicSpawn` work summoned this one; a summon never respawns.
     summoner: Option<summons::Summoner>,
+    /// The player whose skill summoned this one (Warrior shadows, Mystic thralls).
+    player_owner: Option<player_summons::PlayerOwner>,
 }
 
 impl SpawnedNpc {

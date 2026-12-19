@@ -550,6 +550,10 @@ impl SpawnedNpc {
                     .as_ref()
                     .and_then(|party| party.boss),
                 summoner: self.summoner.map(|summoner| summoner.id),
+                owner: self
+                    .player_owner
+                    .as_ref()
+                    .map(|owner| (owner.char_id, owner.target)),
             },
             work_counts: &self.combat_ai.work_counts,
             spawns_started: self.combat_ai.spawns_started,
@@ -717,6 +721,10 @@ impl SpawnedNpc {
                     .as_ref()
                     .and_then(|party| party.boss),
                 summoner: self.summoner.map(|summoner| summoner.id),
+                owner: self
+                    .player_owner
+                    .as_ref()
+                    .map(|owner| (owner.char_id, owner.target)),
             },
             work_counts: &self.combat_ai.work_counts,
             spawns_started: self.combat_ai.spawns_started,
@@ -812,6 +820,8 @@ struct NpcView<'a> {
     party: &'a [tera_datacenter::EventNpc],
     boss: Option<tera_datacenter::EventNpc>,
     summoner: Option<u64>,
+    /// The player who summoned it, with the NPC that player last struck.
+    owner: Option<(i32, Option<u64>)>,
 }
 
 impl NpcView<'_> {
@@ -1255,17 +1265,26 @@ fn evaluate(
                 .unwrap_or(0.0);
             compare(op, f64::from(distance), f64::from(*value))
         }
-        NpcAiCondition::Owner => at
-            .npc
-            .summoner
-            .and_then(|owner| at.world.npc_view(at.origin, owner))
-            .map(Some),
-        NpcAiCondition::OwnerTarget => at
-            .npc
-            .summoner
-            .and_then(|owner| at.world.npcs?.get(&owner)?.aggro_target)
-            .and_then(|player| at.world.player_view(at.origin, player))
-            .map(Some),
+        NpcAiCondition::Owner => match at.npc.owner {
+            Some((owner, _)) => at.world.player_view(at.origin, owner).map(Some),
+            None => at
+                .npc
+                .summoner
+                .and_then(|owner| at.world.npc_view(at.origin, owner))
+                .map(Some),
+        },
+        // A player's summon aims at the monster its owner last struck.
+        NpcAiCondition::OwnerTarget => match at.npc.owner {
+            Some((_, target)) => target
+                .and_then(|npc| at.world.npc_view(at.origin, npc))
+                .map(Some),
+            None => at
+                .npc
+                .summoner
+                .and_then(|owner| at.world.npcs?.get(&owner)?.aggro_target)
+                .and_then(|player| at.world.player_view(at.origin, player))
+                .map(Some),
+        },
         NpcAiCondition::PlayerInReaction {
             direction,
             range: spread,
@@ -1515,6 +1534,7 @@ mod tests {
                     party: &[],
                     boss: None,
                     summoner: None,
+                    owner: None,
                 },
                 work_counts: &self.work_counts,
                 spawns_started: 0,

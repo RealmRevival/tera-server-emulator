@@ -767,6 +767,19 @@ pub(in crate::game::combat) async fn play_skill(
         (now_stage, consumed_abnormality),
         &mut frames,
     )?;
+    // `SummonNpc` targetings call their NPC at the targeting time (speed-scaled).
+    if let Some(summon) = tera_assets::player_summon(template_id, player_skill_id) {
+        if summon.delay_ms == 0 {
+            frames.extend(summon_for_skill(&catalog, &npcs, visit, player_skill_id)?);
+        } else {
+            let delay = scale_ms(summon.delay_ms as i32, speed).max(0) as u64;
+            visit.combat.pending_summons.push((
+                action_id,
+                player_skill_id,
+                now_stage + Duration::from_millis(delay),
+            ));
+        }
+    }
 
     // Held press inputs (block stances and charge-ups) never deal damage on press.
     let non_damaging =

@@ -65,6 +65,31 @@ pub async fn tick(
         }
     }
 
+    if visit
+        .combat
+        .pending_summons
+        .iter()
+        .any(|&(_, _, due)| due <= now)
+    {
+        let (due, pending): (Vec<_>, Vec<_>) = visit
+            .combat
+            .pending_summons
+            .drain(..)
+            .partition(|&(_, _, due)| due <= now);
+        visit.combat.pending_summons = pending;
+        for (action_id, skill_id, _) in due {
+            // A cancelled action does not reach its summoning time.
+            if visit
+                .combat
+                .active_skill
+                .as_ref()
+                .is_some_and(|action| action.action_id == action_id)
+            {
+                frames.extend(summon_for_skill(&catalog, &npcs, visit, skill_id)?);
+            }
+        }
+    }
+
     if !visit.combat.flights.is_empty() {
         let active = visit
             .combat
@@ -312,4 +337,48 @@ fn set_stance(visit: &mut Visit, combat: bool) -> io::Result<Vec<Vec<u8>>> {
         frames.push(visit.build_stat_update().encode()?);
     }
     Ok(frames)
+}
+
+/// Summons the NPC `skill_id` calls for the caster (`combat/skills/player_summons.tsv`) and
+/// starts the caster's summon abnormality.
+pub(super) fn summon_for_skill(
+    catalog: &RuntimeCatalog,
+    npcs: &WorldNpcs,
+    visit: &mut Visit,
+    skill_id: u32,
+) -> io::Result<Vec<Vec<u8>>> {
+    let Some(spec) = tera_assets::player_summon(visit.template_id(), skill_id) else {
+        return Ok(Vec::new());
+    };
+    let vitals = visit.vitals();
+    if vitals.hp <= 0 {
+        return Ok(Vec::new());
+    }
+    let (_, anchor) = visit.location();
+    let request = crate::npcs::SummonRequest {
+        owner: visit.character().Id,
+        owner_max_hp: vitals.max_hp,
+        anchor,
+        heading: visit.heading(),
+        spec,
+    };
+    let space = visit.world_space();
+    let spawned = {
+        let mut registry = npcs.lock();
+        let mut online = visit.online().lock();
+        registry.spawn_player_summon(
+            &mut online,
+            catalog,
+            space,
+            request,
+            std::time::Instant::now(),
+        )
+    };
+    if spawned.is_none() || spec.owner_abnormality_id == 0 {
+        return Ok(Vec::new());
+    }
+    match catalog.abnormality_duration(spec.owner_abnormality_id) {
+        Some(_) => visit.apply_abnormality(spec.owner_abnormality_id, u64::from(spec.lifetime_ms)),
+        None => Ok(Vec::new()),
+    }
 }

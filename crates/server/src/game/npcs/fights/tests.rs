@@ -597,3 +597,68 @@ fn monster_aoe_ignores_non_fighter_villagers_like_teleportals() {
     assert!(portal.npc_target.is_none());
     assert!(portal.active_attack.is_none());
 }
+
+#[test]
+fn a_player_summon_follows_its_owner_fights_the_owner_target_and_expires() {
+    let catalog = Arc::new(guard_catalog());
+    let space = WorldSpace::Shared(ZONE);
+    let mut registry = NpcRegistry::default();
+    registry.attach_catalog(catalog.clone());
+    registry.ensure_space(space, &catalog);
+    let raider = find(&registry, RAIDER);
+    let (players, _inbox) = watcher(&registry);
+    let now = Instant::now();
+    let spec = tera_assets::PlayerSummon {
+        delay_ms: 0,
+        hunting_zone_id: GUARD.hunting_zone_id,
+        template_id: GUARD.template_id,
+        distance: 25.0,
+        hp_ratio: 1.0,
+        atk_ratio: 1.0,
+        def_ratio: 1.0,
+        aggro_rate: 0.0,
+        lifetime_ms: 1_000,
+        owner_abnormality_id: 0,
+    };
+    let request = |anchor| super::super::SummonRequest {
+        owner: 1,
+        owner_max_hp: 100,
+        anchor,
+        heading: 0,
+        spec,
+    };
+    let summon = {
+        let mut online = players.lock();
+        registry
+            .spawn_player_summon(
+                &mut online,
+                &catalog,
+                space,
+                request([3_000.0, 0.0, 0.0]),
+                now,
+            )
+            .unwrap()
+    };
+    assert_eq!(registry.npcs[&summon].xyz, [3_025.0, 0.0, 0.0]);
+
+    // Its home follows the owner, and it goes after what the owner strikes.
+    registry.note_owner_target(1, raider);
+    registry.update_player_summons(&mut players.lock(), now);
+    let npc = &registry.npcs[&summon];
+    assert_eq!(npc.spawn_xyz, [3_000.0, 0.0, 0.0]);
+    assert_eq!(npc.npc_target, Some(raider));
+
+    // A recast replaces it; once its life time ends it leaves.
+    let replacement = registry
+        .spawn_player_summon(
+            &mut players.lock(),
+            &catalog,
+            space,
+            request([3_000.0, 0.0, 0.0]),
+            now,
+        )
+        .unwrap();
+    assert!(!registry.npcs.contains_key(&summon));
+    registry.update_player_summons(&mut players.lock(), now + Duration::from_millis(1_100));
+    assert!(!registry.npcs.contains_key(&replacement));
+}

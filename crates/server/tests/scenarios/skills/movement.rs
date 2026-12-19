@@ -42,6 +42,16 @@ async fn world_with_mob(
     (temp, client, server, mob)
 }
 
+/// Collects the frames that arrive within `window`.
+async fn frames_within(client: &mut TestClient, window: Duration) -> Vec<Vec<u8>> {
+    let mut frames = Vec::new();
+    let deadline = tokio::time::Instant::now() + window;
+    while let Ok(frame) = tokio::time::timeout_at(deadline, client.read()).await {
+        frames.push(frame);
+    }
+    frames
+}
+
 fn cast(id: u32, target: u64) -> C_START_SKILL {
     C_START_SKILL {
         SkillId: action(id),
@@ -103,6 +113,69 @@ async fn catch_back_moves_the_caster_behind_its_target() {
     assert_eq!(moved.Heading, 0);
     let stage = client.receive_next::<S_ACTION_STAGE>().await;
     assert!((stage.X - moved.X).abs() < 1.0);
+
+    drop(client);
+    server.await.unwrap();
+}
+
+#[tokio::test]
+async fn summon_skills_call_an_owned_npc_and_replace_it_on_recast() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("test.db");
+    let db = empty_inventory_fixture(&path);
+    // Smoke Aggressor 240100 calls shadow 1023:1010100 (`combat/skills/player_summons.tsv`)
+    // and gives its owner abnormality 102600 for the shadow's 20 s.
+    std::fs::write(
+        temp.path().join("npcs.tsv"),
+        "huntingZoneId\ttemplateId\tshapeId\tlevel\tmaxHp\tscale\tvillager\tname\n\
+         1023\t1010100\t701000\t18\t1\t1.0\t1\tShadow\n",
+    )
+    .unwrap();
+    std::fs::write(
+        temp.path().join("player_skills.json"),
+        r#"[{"TemplateId":10101,"SkillId":240100,"IsNonDamaging":true,"StageDurationsMs":[300]}]"#,
+    )
+    .unwrap();
+    std::fs::write(
+        temp.path().join("abnormalities.json"),
+        r#"[{"Id":102600,"DurationMs":20000,"IsBuff":true}]"#,
+    )
+    .unwrap();
+    let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
+    let (address, server) = host_test_world(db, catalog, None, 1).await;
+    let mut client = TestClient::connect(address, "first", 1).await;
+
+    client.send(cast(240_100, 0)).await;
+    let frames = frames_within(&mut client, Duration::from_millis(600)).await;
+    let shadow = frames
+        .iter()
+        .find(|frame| field_u16(frame, 2).unwrap() == opcode::S_SPAWN_NPC)
+        .map(|frame| S_SPAWN_NPC::decode(frame).unwrap())
+        .expect("the shadow spawns");
+    assert_eq!(
+        (shadow.HuntingZoneId, shadow.TemplateId, shadow.Owner),
+        (1023, 1010100, player_game_id(1))
+    );
+    // The token 1 HP pool scales the owner's maximum (`hpRatio` 15).
+    assert!(shadow.MaxHp > 1_000, "shadow HP {}", shadow.MaxHp);
+    assert!(
+        ((shadow.X - X) - 25.0).abs() < 1.0,
+        "placed at {}",
+        shadow.X
+    );
+    let buff = frames
+        .iter()
+        .find(|frame| field_u16(frame, 2).unwrap() == opcode::S_ABNORMALITY_BEGIN)
+        .map(|frame| S_ABNORMALITY_BEGIN::decode(frame).unwrap())
+        .expect("the owner buff begins");
+    assert_eq!((buff.Id, buff.Duration), (102600, 20000));
+
+    // A second cast replaces the first shadow.
+    client.send(cast(240_100, 0)).await;
+    let gone = client.receive_next::<S_DESPAWN_NPC>().await;
+    assert_eq!(gone.GameId, shadow.GameId);
+    let next = client.receive_next::<S_SPAWN_NPC>().await;
+    assert_ne!(next.GameId, shadow.GameId);
 
     drop(client);
     server.await.unwrap();

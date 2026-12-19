@@ -2,6 +2,7 @@
 mod flights;
 use flights::{Flight, Launch, next_projectile_id};
 mod lifecycle;
+use lifecycle::summon_for_skill;
 pub use lifecycle::{tick, update_stance};
 mod dispatch;
 pub use dispatch::dispatch;
@@ -67,6 +68,8 @@ pub struct CombatState {
     flights: Vec<Flight>,
     /// Caster abnormalities of the active skill: (action, abnormality, due time).
     pending_self_buffs: Vec<(u32, u32, tokio::time::Instant)>,
+    /// Summons of the active skill waiting for their targeting time: (action, skill, due).
+    pending_summons: Vec<(u32, u32, tokio::time::Instant)>,
     /// Current class resource; `None` until first spent, so a fresh pool uses its initial value.
     stamina: Option<i32>,
     stamina_due: Option<tokio::time::Instant>,
