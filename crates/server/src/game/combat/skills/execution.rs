@@ -767,6 +767,15 @@ pub(in crate::game::combat) async fn play_skill(
         (now_stage, consumed_abnormality),
         &mut frames,
     )?;
+    // Edge spenders (Scythe) use up the Edge built so far.
+    if visit.combat.edge > 0
+        && skill_info
+            .as_ref()
+            .is_some_and(|skill| skill.categories.contains(&EDGE_SPENDER_CATEGORY))
+    {
+        visit.combat.edge = 0;
+        frames.push(visit.build_stat_update().encode()?);
+    }
     // Command skills (`spiritAttack`, `spiritFollow`, ...) order the caster's summons.
     if let Some((command, radius)) = skill_info.as_ref().and_then(|skill| {
         skill

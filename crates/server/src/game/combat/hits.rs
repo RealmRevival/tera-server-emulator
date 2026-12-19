@@ -538,6 +538,18 @@ pub(super) async fn resolve_skill_hits(
                 frames.extend(visit.apply_abnormality(id, duration)?);
             }
         }
+        // Each struck target adds the skill's Edge (`StackAccum`, plus type 171 passivities).
+        let edge_per_hit = tera_assets::skill_edge_gain(template_id, raw_skill_id) as i32
+            + catalog.passive_edge_bonus(&active_passivities, skill_categories);
+        if edge_per_hit > 0 && hits_landed > 0 {
+            let before = visit.combat.edge;
+            visit.combat.edge = before
+                .saturating_add((edge_per_hit * hits_landed) as u32)
+                .min(EDGE_MAX);
+            if visit.combat.edge != before {
+                frames.push(visit.build_stat_update().encode()?);
+            }
+        }
         // Like the historical `Targeting@mpBonusTypeB`, a landed targeting restores MP (Combo
         // Attack), scaled by MP-on-hit passivities.
         let mp_gain = (f64::from(tera_assets::skill_mp_on_hit(template_id, raw_skill_id))

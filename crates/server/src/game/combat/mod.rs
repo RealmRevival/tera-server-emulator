@@ -58,6 +58,12 @@ pub(crate) fn skill_template(packed: u64) -> u32 {
     (packed & SKILL_TEMPLATE_MASK) as u32
 }
 
+/// Most Edge a Warrior holds (the GF Edge gauge; emulator constant).
+pub const EDGE_MAX: u32 = 10;
+/// Skill category of the Edge spenders (Scythe): passivity type 172 scales their damage by
+/// Edge, and they spend it all.
+const EDGE_SPENDER_CATEGORY: i32 = 161;
+
 #[derive(Default)]
 pub struct CombatState {
     skill_cooldowns: HashMap<u32, VecDeque<Instant>>,
@@ -79,6 +85,8 @@ pub struct CombatState {
     /// NPCs whose boss gauge the client requested; damage updates keep the gauge current.
     boss_gauges: HashSet<u64>,
     in_combat: bool,
+    /// Warrior Edge built by landed hits (`StackAccum`), up to [`EDGE_MAX`].
+    edge: u32,
     last_combat_at: Option<tokio::time::Instant>,
     /// When the player last hit an NPC (the historical PvE damage-dealt time).
     pve_dealt_at: Option<tokio::time::Instant>,
@@ -261,6 +269,10 @@ impl CombatState {
 
     pub fn in_combat(&self) -> bool {
         self.in_combat
+    }
+
+    pub fn edge(&self) -> u32 {
+        self.edge
     }
 
     /// Spends `amount` of the class resource and holds regeneration for `recovery_delay_ms`.

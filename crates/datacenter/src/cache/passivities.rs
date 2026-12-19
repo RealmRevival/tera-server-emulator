@@ -476,6 +476,23 @@ impl RuntimeCatalog {
         mul
     }
 
+    /// Extra Edge a landed hit of matching skill categories adds (type 171, method 2).
+    pub fn passive_edge_bonus(&self, passivities: &[i32], categories: &[i32]) -> i32 {
+        passivities
+            .iter()
+            .filter_map(|id| self.passivities.get(id))
+            .filter(|effect| {
+                effect.r#type == 171
+                    && effect.method == 2
+                    && effect.value.is_finite()
+                    && effect
+                        .skill_category
+                        .is_some_and(|cat| cat == 9999 || categories.contains(&cat))
+            })
+            .map(|effect| effect.value as i32)
+            .sum()
+    }
+
     /// Multiplier on the MP a landed hit of matching skill categories restores (type 213).
     pub fn passive_mp_on_hit_scale(&self, passivities: &[i32], categories: &[i32]) -> f64 {
         passivities

@@ -101,6 +101,22 @@ pub fn player_summon(template_id: u32, skill_id: u32) -> Option<PlayerSummon> {
         .copied()
 }
 
+/// Edge a target struck by `skill_id` gives the class of `template_id` (Warrior). GF strips
+/// the historical `Effect/StackAccum`; `combat/skills/edge_gain.tsv` restores it.
+pub fn skill_edge_gain(template_id: u32, skill_id: u32) -> u32 {
+    let class_id = (template_id % 100) as i32 - 1;
+    static TABLE: OnceLock<HashMap<(i32, u32), u32>> = OnceLock::new();
+    TABLE
+        .get_or_init(|| {
+            rows(crate::tables::SKILL_EDGE_GAIN)
+                .map(|row| ((row.get(0), row.get(1)), row.get(2)))
+                .collect()
+        })
+        .get(&(class_id, skill_id))
+        .copied()
+        .unwrap_or(0)
+}
+
 /// Most stacks abnormality `id` holds at once (at least 1). GF strips the historical
 /// `Abnormal@maxStackCount`; `combat/abnormality_max_stacks.tsv` restores it.
 pub fn abnormality_max_stacks(id: u32) -> u32 {

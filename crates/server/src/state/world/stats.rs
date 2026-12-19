@@ -358,6 +358,8 @@ impl Visit {
             Alive: vitals.hp > 0,
             Condition: 120,
             ConditionMax: 120,
+            Edge: self.combat.edge() as i32,
+            EdgePercentage: self.combat.edge() as f32 / crate::combat::EDGE_MAX as f32,
             Stamina: self.stamina().0,
             StaminaMax: self.stamina().1,
             ItemLevel: self.stat_inputs.item_level,

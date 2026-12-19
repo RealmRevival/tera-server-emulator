@@ -325,6 +325,8 @@ pub fn update_stance(npcs: &WorldNpcs, visit: &mut Visit) -> io::Result<Vec<Vec<
 fn set_stance(visit: &mut Visit, combat: bool) -> io::Result<Vec<Vec<u8>>> {
     let speed_before = visit.run_speed_bonus();
     visit.combat.in_combat = combat;
+    // Edge fades when the fight ends.
+    let edge_lost = !combat && std::mem::take(&mut visit.combat.edge) > 0;
     let stance = S_USER_STATUS {
         GameId: visit.game_id(),
         Status: u32::from(combat),
@@ -333,7 +335,7 @@ fn set_stance(visit: &mut Visit, combat: bool) -> io::Result<Vec<Vec<u8>>> {
     .encode()?;
     visit.broadcast_space_except(&stance);
     let mut frames = vec![stance];
-    if visit.run_speed_bonus() != speed_before {
+    if edge_lost || visit.run_speed_bonus() != speed_before {
         frames.push(visit.build_stat_update().encode()?);
     }
     Ok(frames)
