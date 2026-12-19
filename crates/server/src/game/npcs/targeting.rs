@@ -59,6 +59,20 @@ impl NpcRegistry {
             .map_or(0, game_id)
     }
 
+    /// Position, heading and widest hit-cylinder radius of a living NPC in `space`.
+    pub fn npc_body(&self, space: WorldSpace, npc_id: u64) -> Option<([f32; 3], i16, f32)> {
+        let npc = self.npcs.get(&npc_id)?;
+        (npc.space == space && npc.alive).then(|| {
+            let radius = npc
+                .template
+                .hit_cylinders
+                .iter()
+                .map(|body| body.radius)
+                .fold(0.0, f32::max);
+            (npc.xyz, npc.heading, radius)
+        })
+    }
+
     pub fn npc_position(&self, space: WorldSpace, npc_id: u64) -> Option<[f32; 3]> {
         let npc = self.npcs.get(&npc_id)?;
         (npc.space == space && npc.alive).then_some(npc.xyz)

@@ -223,6 +223,32 @@ pub async fn tick(
             .encode()?;
             visit.broadcast_space_except(&end);
             frames.push(end);
+            // A dash that reached its target strikes with `Dash@dashRedirectSkill`.
+            if let Some((follow_up, target)) = finished.follow_up
+                && visit.vitals().hp > 0
+            {
+                let (_, xyz) = visit.location();
+                let heading = visit.heading();
+                frames.extend(
+                    play_skill(
+                        db.clone(),
+                        catalog.clone(),
+                        npcs.clone(),
+                        visit,
+                        SkillCast {
+                            skill_id: encode_action_skill_id(follow_up),
+                            xyz,
+                            heading,
+                            moving: false,
+                            dest: xyz,
+                            target,
+                            held_input: false,
+                            targets: Vec::new(),
+                        },
+                    )
+                    .await?,
+                );
+            }
         }
     }
     frames.extend(update_stance(&npcs, visit)?);

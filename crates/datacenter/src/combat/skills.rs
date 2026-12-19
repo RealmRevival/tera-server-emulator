@@ -184,6 +184,12 @@ pub struct PlayerSkill {
     /// (negative or missing) means movement never cancels it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub move_cancel_ms: Option<u32>,
+    /// Authored `Dash` of a `dash` skill (Charging Slash): it rushes to its target.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dash: Option<SkillDash>,
+    /// A `catchBack` skill (Backstab): the caster appears behind its target first.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub catch_back: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub connections: Vec<SkillConnection>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -198,6 +204,16 @@ pub struct PlayerSkill {
     /// of type `enemy` or `enemyOrPvp`), at that targeting's time.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub target_abnormalities: Vec<TargetAbnormality>,
+}
+
+/// `Dash@speed` (units per second) and `Dash@dashRedirectSkill`, the strike that follows
+/// once the dash reaches its target.
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq)]
+#[serde(rename_all = "PascalCase")]
+pub struct SkillDash {
+    pub speed: f32,
+    #[serde(default, skip_serializing_if = "zero_u32")]
+    pub redirect_skill_id: u32,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]

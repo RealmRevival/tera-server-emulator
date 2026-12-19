@@ -134,6 +134,17 @@ pub(super) fn player(
         is_connect: kind == "connect",
         is_held: matches!(kind, "press" | "pressHit" | "charge" | "movingCharge"),
         rear_cancel_ms: round_ms(cancel.number("rearCancelStartTime") as f32 / rate).max(0) as u32,
+        catch_back: kind == "catchBack",
+        dash: if kind == "dash" {
+            let dash = fields(doc, first_child(doc, Some(skill), "Dash")?)?;
+            let speed = finite(dash.float("speed", 0.0), 0.0);
+            (speed > 0.0).then(|| crate::combat::SkillDash {
+                speed,
+                redirect_skill_id: dash.number("dashRedirectSkill"),
+            })
+        } else {
+            None
+        },
         move_cancel_ms: Some(cancel.integer("moveCancelStartTime", -1))
             .filter(|&ms| ms >= 0)
             .map(|ms| round_ms(ms as f32 / rate).max(0) as u32),

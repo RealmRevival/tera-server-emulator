@@ -30,7 +30,7 @@ pub use combat::{
     CombatCatalog, ConfiguredNpcRule, ConfiguredSpawn, DamageType, LootRule, NpcAggroRule,
     NpcAttackFallbacks, NpcAttackPhase, NpcAttackSkill, NpcBehaviorRule, NpcLootBag, NpcLootItem,
     NpcRandomMove, NpcSize, NpcSpawn, NpcTemplate, PlayerSkill, ProjectileSpec, SelfAbnormality,
-    SkillAnimSeq, SkillArea, SkillConnection, SkillDefence, SkillImpact, StaminaDrain,
+    SkillAnimSeq, SkillArea, SkillConnection, SkillDash, SkillDefence, SkillImpact, StaminaDrain,
     TargetAbnormality,
 };
 pub use combat_ai::{

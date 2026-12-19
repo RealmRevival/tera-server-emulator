@@ -14,6 +14,7 @@ pub(super) use connections::connected_cast;
 mod execution;
 pub use execution::play_item_skill;
 pub(super) use execution::play_skill;
+mod movement;
 mod projectile;
 use projectile::{PROJECTILE_BODY_ALLOWANCE, aim_projectile};
 

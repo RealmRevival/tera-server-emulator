@@ -543,8 +543,40 @@ pub(in crate::game::combat) async fn play_skill(
         return Ok(frames);
     };
     let template_id = visit.template_id();
-    let (xyz, heading, dest) = resolve_cast_origin(visit, &cast);
+    let (mut xyz, mut heading, mut dest) = resolve_cast_origin(visit, &cast);
     cancel_previous_skill(visit, template_id, &mut frames)?;
+    // Backstab appears behind its target before the action starts (`S_INSTANT_MOVE`).
+    if let Some((spot, facing)) = skill_info
+        .as_ref()
+        .filter(|skill| skill.catch_back)
+        .and_then(|skill| {
+            movement::plan_catch_back(&npcs, visit, skill, (xyz, heading), cast.target)
+        })
+    {
+        (xyz, heading, dest) = (spot, facing, spot);
+        let moved = S_INSTANT_MOVE {
+            GameId: visit.game_id(),
+            X: spot[0],
+            Y: spot[1],
+            Z: spot[2],
+            Heading: facing,
+        }
+        .encode()?;
+        visit.broadcast_space_except(&moved);
+        frames.push(moved);
+    }
+    // A dash rushes toward its target for its distance over `Dash@speed`.
+    let rush = skill_info.as_ref().and_then(|skill| {
+        skill.dash.map(|dash| {
+            (
+                movement::plan_dash(&npcs, visit, skill, dash, (xyz, heading, dest), cast.target),
+                dash.redirect_skill_id,
+            )
+        })
+    });
+    if let Some((rush, _)) = rush.as_ref() {
+        heading = rush.heading;
+    }
     visit.set_action_position(xyz, heading);
 
     // Skills without attack power that only affect their caster (self buffs) keep the stance.
@@ -604,6 +636,8 @@ pub(in crate::game::combat) async fn play_skill(
             .map_or(HELD_SKILL_LIMIT_MS, |ms| {
                 scale_ms(ms as i32, speed).clamp(500, 30_000) as u64
             })
+    } else if let Some((rush, _)) = rush.as_ref() {
+        rush.duration_ms.clamp(150, 10_000)
     } else {
         stage_delay_ms(&stage_durations, 0)
     };
@@ -703,9 +737,28 @@ pub(in crate::game::combat) async fn play_skill(
                 )
             }),
         stamina_recovery_delay_ms,
+        follow_up: rush
+            .as_ref()
+            .filter(|(rush, redirect)| rush.target != 0 && *redirect != 0)
+            .map(|(rush, redirect)| (*redirect, rush.target)),
     });
     visit.broadcast_space_except(&stage);
     frames.push(stage);
+    if let Some((rush, _)) = rush.as_ref() {
+        let dash = S_INSTANT_DASH {
+            GameId: visit.game_id(),
+            Target: rush.target,
+            Unk: 0,
+            X: rush.end[0],
+            Y: rush.end[1],
+            Z: rush.end[2],
+            Heading: rush.heading,
+        }
+        .encode()?;
+        visit.broadcast_space_except(&dash);
+        frames.push(dash);
+        visit.set_action_position(rush.end, rush.heading);
+    }
     apply_cast_abnormalities(
         &catalog,
         visit,
@@ -899,6 +952,7 @@ pub fn play_item_skill(visit: &mut Visit, raw_skill_id: u32) -> io::Result<Vec<V
         hit_targets: HashSet::new(),
         stamina_drain: None,
         stamina_recovery_delay_ms: 0,
+        follow_up: None,
     });
     visit.broadcast_space_except(&stage);
     frames.push(stage);

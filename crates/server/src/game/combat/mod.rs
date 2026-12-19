@@ -231,6 +231,9 @@ struct ActiveSkill {
     stamina_drain: Option<(tera_datacenter::StaminaDrain, tokio::time::Instant)>,
     /// `stRecoveryDelay` of the skill, applied after each drain charge.
     stamina_recovery_delay_ms: u32,
+    /// Skill that follows when this action ends: the strike of a dash that reached its
+    /// target (`Dash@dashRedirectSkill`), with that target.
+    follow_up: Option<(u32, u64)>,
 }
 
 struct LastCast {

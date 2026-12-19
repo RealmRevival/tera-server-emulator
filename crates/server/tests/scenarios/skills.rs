@@ -8,5 +8,6 @@ mod cancels;
 mod connections;
 mod impacts;
 mod learning;
+mod movement;
 mod resources;
 mod targeting;
