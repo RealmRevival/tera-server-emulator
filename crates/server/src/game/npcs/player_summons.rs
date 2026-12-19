@@ -18,7 +18,14 @@ pub(crate) struct PlayerOwner {
     pub(crate) expires_at: Instant,
     /// The monster the owner last struck; the summon's `TargetMyOwnerTarget()`.
     pub(crate) target: Option<u64>,
+    /// `getAggroFromPc`/`aggroRate`: monsters fighting the owner turn to the summon.
+    pub(crate) draws_aggro: bool,
+    /// Ordered to stand by (`spiritStandBy`): it holds its place instead of following.
+    pub(crate) standing: bool,
 }
+
+/// How far from a decoy a monster fighting its owner is drawn to it (emulator choice).
+const DECOY_RADIUS: f32 = 1_000.0;
 
 /// Who summons what, from where.
 pub struct SummonRequest {
@@ -95,10 +102,75 @@ impl NpcRegistry {
             char_id: owner,
             expires_at: now + Duration::from_millis(u64::from(spec.lifetime_ms.max(1_000))),
             target: None,
+            draws_aggro: spec.aggro_rate > 0.0,
+            standing: false,
         });
         let id = npc.game_id;
         super::events::notify_space(online, space, || WorkEvent::RefreshNpcs);
         Some(id)
+    }
+
+    /// Gives `owner`'s summons an order (`Targeting@method` `spirit*`). Attack orders go at
+    /// `target` when it is a living monster, otherwise at the nearest one within `radius` of
+    /// `origin`.
+    pub fn command_player_summons(
+        &mut self,
+        owner: i32,
+        command: tera_datacenter::SummonCommand,
+        (target, origin, radius): (u64, [f32; 3], f32),
+    ) {
+        use tera_datacenter::SummonCommand;
+        let space = self
+            .npcs
+            .values()
+            .find(|npc| {
+                npc.player_owner
+                    .is_some_and(|summon| summon.char_id == owner)
+            })
+            .map(|npc| npc.space);
+        let Some(space) = space else {
+            return;
+        };
+        let hostile = |npc: &SpawnedNpc| {
+            npc.alive && npc.space == space && !npc.template.is_villager && npc.can_be_attacked()
+        };
+        let victim = match command {
+            SummonCommand::Attack | SummonCommand::UseSkill => self
+                .npcs
+                .get(&target)
+                .filter(|npc| hostile(npc))
+                .map(|npc| npc.game_id)
+                .or_else(|| {
+                    self.npcs
+                        .values()
+                        .filter(|npc| hostile(npc))
+                        .map(|npc| (npc.game_id, dist_sq_2d(npc.xyz, origin)))
+                        .filter(|&(_, d2)| d2 <= radius * radius)
+                        .min_by(|a, b| a.1.total_cmp(&b.1))
+                        .map(|(id, _)| id)
+                }),
+            SummonCommand::Follow | SummonCommand::StandBy => None,
+        };
+        for npc in self.npcs.values_mut() {
+            let Some(summon) = npc.player_owner.as_mut() else {
+                continue;
+            };
+            if summon.char_id != owner {
+                continue;
+            }
+            summon.standing = command == SummonCommand::StandBy;
+            summon.target = victim;
+            if victim.is_none() {
+                npc.npc_target = None;
+                npc.active_attack = None;
+                npc.combat_ai.reset();
+                if summon.standing {
+                    npc.spawn_xyz = npc.xyz;
+                } else {
+                    npc.returning = true;
+                }
+            }
+        }
     }
 
     /// Records the monster `owner` struck, for that owner's summons.
@@ -116,6 +188,7 @@ impl NpcRegistry {
     /// despawns it once its time is up or its owner is gone.
     pub(super) fn update_player_summons(&mut self, online: &mut Online, now: Instant) {
         let mut gone = Vec::new();
+        let mut decoys = Vec::new();
         let hostile: HashSet<u64> = self
             .npcs
             .values()
@@ -137,7 +210,12 @@ impl NpcRegistry {
                 continue;
             };
             // The owner is the summon's home: it follows them and leashes around them.
-            npc.spawn_xyz = [owner.x, owner.y, owner.z];
+            if !summon.standing {
+                npc.spawn_xyz = [owner.x, owner.y, owner.z];
+            }
+            if summon.draws_aggro {
+                decoys.push((npc.game_id, summon.char_id, npc.space, npc.xyz));
+            }
             summon.target = summon.target.filter(|target| hostile.contains(target));
             if let Some(target) = summon.target
                 && npc.npc_target != Some(target)
@@ -150,6 +228,36 @@ impl NpcRegistry {
         }
         for id in gone {
             self.despawn_player_summon(online, id);
+        }
+        // A monster whose decoy fell or left goes back to its player.
+        let live: HashSet<u64> = self
+            .npcs
+            .values()
+            .filter(|npc| npc.alive && npc.player_owner.is_some())
+            .map(|npc| npc.game_id)
+            .collect();
+        for npc in self.npcs.values_mut() {
+            if let Some(decoy) = npc.decoy
+                && !live.contains(&decoy)
+            {
+                npc.decoy = None;
+                if npc.npc_target == Some(decoy) {
+                    npc.npc_target = None;
+                }
+            }
+        }
+        // Like `getAggroFromPc`, monsters fighting the owner near a decoy turn to it.
+        for (decoy, owner, space, at) in decoys {
+            for npc in self.npcs.values_mut() {
+                if npc.alive
+                    && npc.space == space
+                    && npc.aggro_target == Some(owner)
+                    && npc.decoy.is_none()
+                    && dist_sq_2d(npc.xyz, at) <= DECOY_RADIUS * DECOY_RADIUS
+                {
+                    npc.decoy = Some(decoy);
+                }
+            }
         }
     }
 

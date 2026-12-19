@@ -662,3 +662,70 @@ fn a_player_summon_follows_its_owner_fights_the_owner_target_and_expires() {
     registry.update_player_summons(&mut players.lock(), now + Duration::from_millis(1_100));
     assert!(!registry.npcs.contains_key(&replacement));
 }
+
+#[test]
+fn summon_commands_and_decoys_steer_player_summons() {
+    use tera_datacenter::SummonCommand;
+    let catalog = Arc::new(guard_catalog());
+    let space = WorldSpace::Shared(ZONE);
+    let mut registry = NpcRegistry::default();
+    registry.attach_catalog(catalog.clone());
+    registry.ensure_space(space, &catalog);
+    let raider = find(&registry, RAIDER);
+    let (players, _inbox) = watcher(&registry);
+    let now = Instant::now();
+    let spec = tera_assets::PlayerSummon {
+        delay_ms: 0,
+        hunting_zone_id: GUARD.hunting_zone_id,
+        template_id: GUARD.template_id,
+        distance: 0.0,
+        hp_ratio: 1.0,
+        atk_ratio: 1.0,
+        def_ratio: 1.0,
+        aggro_rate: 2.0,
+        lifetime_ms: 60_000,
+        owner_abnormality_id: 0,
+    };
+    let summon = registry
+        .spawn_player_summon(
+            &mut players.lock(),
+            &catalog,
+            space,
+            super::super::SummonRequest {
+                owner: 1,
+                owner_max_hp: 100,
+                anchor: [100.0, 0.0, 0.0],
+                heading: 0,
+                spec,
+            },
+            now,
+        )
+        .unwrap();
+
+    // Command: Attack picks the nearest monster around the caster.
+    registry.command_player_summons(1, SummonCommand::Attack, (0, [100.0, 0.0, 0.0], 600.0));
+    registry.update_player_summons(&mut players.lock(), now);
+    assert_eq!(registry.npcs[&summon].npc_target, Some(raider));
+
+    // Command: Stand by drops the fight and holds the summon where it is.
+    registry.command_player_summons(1, SummonCommand::StandBy, (0, [100.0, 0.0, 0.0], 600.0));
+    registry.update_player_summons(&mut players.lock(), now);
+    let npc = &registry.npcs[&summon];
+    assert_eq!((npc.npc_target, npc.spawn_xyz), (None, npc.xyz));
+
+    // Command: Follow sends it back to its owner.
+    registry.command_player_summons(1, SummonCommand::Follow, (0, [100.0, 0.0, 0.0], 600.0));
+    registry.update_player_summons(&mut players.lock(), now);
+    assert_eq!(registry.npcs[&summon].spawn_xyz, [3_000.0, 0.0, 0.0]);
+
+    // A monster fighting the owner near the decoy turns to it, and back once it is gone.
+    registry.npcs.get_mut(&raider).unwrap().aggro_target = Some(1);
+    registry.update_player_summons(&mut players.lock(), now);
+    assert_eq!(registry.npcs[&raider].decoy, Some(summon));
+    let usage = crate::fallbacks::Usage::default();
+    registry.tick(&players, &usage, None);
+    assert_eq!(registry.npcs[&raider].npc_target, Some(summon));
+    registry.npcs.get_mut(&summon).unwrap().alive = false;
+    registry.tick(&players, &usage, None);
+    assert_eq!(registry.npcs[&raider].decoy, None);
+}

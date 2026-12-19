@@ -135,6 +135,7 @@ pub(super) fn player(
         is_held: matches!(kind, "press" | "pressHit" | "charge" | "movingCharge"),
         rear_cancel_ms: round_ms(cancel.number("rearCancelStartTime") as f32 / rate).max(0) as u32,
         catch_back: kind == "catchBack",
+        summon_command: summon_command(doc, skill)?,
         dash: if kind == "dash" {
             let dash = fields(doc, first_child(doc, Some(skill), "Dash")?)?;
             let speed = finite(dash.float("speed", 0.0), 0.0);
@@ -311,6 +312,25 @@ fn projectile(
             launch_delay_ms: round_ms(bullet.float("detachTime", 0.0) / rate).max(0),
             visual_skill_id: visual_skill_id as u32,
         }));
+    }
+    Ok(None)
+}
+
+/// The summon order of the first `spirit*` targeting.
+fn summon_command(
+    doc: &Document,
+    skill: Element<'_>,
+) -> io::Result<Option<crate::combat::SummonCommand>> {
+    let Some(targetings) = first_child(doc, Some(skill), "TargetingList")? else {
+        return Ok(None);
+    };
+    for targeting in doc.children(targetings)? {
+        if doc.name(targeting)? == "Targeting"
+            && let Some(command) =
+                crate::combat::SummonCommand::parse(fields(doc, Some(targeting))?.text("method"))
+        {
+            return Ok(Some(command));
+        }
     }
     Ok(None)
 }

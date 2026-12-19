@@ -171,7 +171,8 @@ impl NpcRegistry {
             .is_some_and(|catalog| target.immune(now, catalog));
         // Guards and companions are not meant to fall: their HP stops at 1 (an emulator
         // choice; the historical data gives them no death handling of their own).
-        let floor = i64::from(target.template.is_villager);
+        // A player's summon falls like any fighter.
+        let floor = i64::from(target.template.is_villager && target.player_owner.is_none());
         let applied = if immune {
             0
         } else {

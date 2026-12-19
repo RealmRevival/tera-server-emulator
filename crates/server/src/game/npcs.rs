@@ -251,6 +251,9 @@ pub struct SpawnedNpc {
     summoner: Option<summons::Summoner>,
     /// The player whose skill summoned this one (Warrior shadows, Mystic thralls).
     player_owner: Option<player_summons::PlayerOwner>,
+    /// A player's summon that drew this monster away from its owner; it fights the decoy
+    /// while the decoy lives.
+    decoy: Option<u64>,
 }
 
 impl SpawnedNpc {

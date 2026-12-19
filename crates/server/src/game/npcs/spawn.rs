@@ -138,6 +138,7 @@ impl NpcRegistry {
                 moving_speed: None,
                 summoner: None,
                 player_owner: None,
+                decoy: None,
             },
         );
         self.npcs.get_mut(&id)

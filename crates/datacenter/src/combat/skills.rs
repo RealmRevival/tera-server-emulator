@@ -187,6 +187,9 @@ pub struct PlayerSkill {
     /// Authored `Dash` of a `dash` skill (Charging Slash): it rushes to its target.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dash: Option<SkillDash>,
+    /// The order a `spirit*` targeting gives the caster's summons (Command: Attack/Follow).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub summon_command: Option<SummonCommand>,
     /// A `catchBack` skill (Backstab): the caster appears behind its target first.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub catch_back: bool,
@@ -204,6 +207,31 @@ pub struct PlayerSkill {
     /// of type `enemy` or `enemyOrPvp`), at that targeting's time.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub target_abnormalities: Vec<TargetAbnormality>,
+}
+
+/// `Targeting@method` of a summon order.
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
+pub enum SummonCommand {
+    /// `spiritAttack`: the summons attack the nearest enemy in the area.
+    Attack,
+    /// `spiritFollow`: the summons stop fighting and follow the caster.
+    Follow,
+    /// `spiritStandBy`: the summons hold where they are.
+    StandBy,
+    /// `spiritUseSkill`: the summons strike the caster's target.
+    UseSkill,
+}
+
+impl SummonCommand {
+    pub fn parse(method: &str) -> Option<Self> {
+        Some(match method {
+            "spiritAttack" => Self::Attack,
+            "spiritFollow" => Self::Follow,
+            "spiritStandBy" => Self::StandBy,
+            "spiritUseSkill" => Self::UseSkill,
+            _ => return None,
+        })
+    }
 }
 
 /// `Dash@speed` (units per second) and `Dash@dashRedirectSkill`, the strike that follows

@@ -253,7 +253,20 @@ impl NpcRegistry {
             }
 
             let leash_sq = npc.leash_sq();
-            let Some(target_id) = npc.aggro_target else {
+            // A decoy holds the monster while it lives; then the monster returns to its player.
+            if let Some(decoy) = npc.decoy {
+                if npc_index
+                    .get(&decoy)
+                    .is_some_and(|target| target.space == npc.space)
+                {
+                    npc.npc_target = Some(decoy);
+                } else {
+                    npc.decoy = None;
+                    npc.npc_target = None;
+                }
+            }
+            let player_target = npc.aggro_target.filter(|_| npc.decoy.is_none());
+            let Some(target_id) = player_target else {
                 // No player to fight: an NPC opponent, if any.
                 let Some(other) = npc.npc_target else {
                     npc.combat_ai.reset();
@@ -267,7 +280,11 @@ impl NpcRegistry {
                 let within_leash = dist_sq_3d(npc.spawn_xyz, npc.xyz) <= leash_sq;
                 let Some(target_xyz) = npc_index
                     .get(&other)
-                    .filter(|target| target.space == npc.space && !target.returning && within_leash)
+                    .filter(|target| {
+                        target.space == npc.space
+                            && (!target.returning || npc.decoy == Some(other))
+                            && within_leash
+                    })
                     .map(|target| target.xyz)
                 else {
                     npc.npc_target = None;

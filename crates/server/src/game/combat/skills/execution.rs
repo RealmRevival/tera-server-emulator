@@ -767,6 +767,18 @@ pub(in crate::game::combat) async fn play_skill(
         (now_stage, consumed_abnormality),
         &mut frames,
     )?;
+    // Command skills (`spiritAttack`, `spiritFollow`, ...) order the caster's summons.
+    if let Some((command, radius)) = skill_info.as_ref().and_then(|skill| {
+        skill
+            .summon_command
+            .map(|command| (command, skill.attack_range))
+    }) {
+        npcs.lock().command_player_summons(
+            visit.character().Id,
+            command,
+            (cast.target, xyz, radius),
+        );
+    }
     // `SummonNpc` targetings call their NPC at the targeting time (speed-scaled).
     if let Some(summon) = tera_assets::player_summon(template_id, player_skill_id) {
         if summon.delay_ms == 0 {
