@@ -142,6 +142,7 @@ impl NpcRegistry {
                 path: Vec::new(),
                 path_goal: [0.0; 3],
                 path_retry_at: None,
+                path_failures: 0,
             },
         );
         self.npcs.get_mut(&id)

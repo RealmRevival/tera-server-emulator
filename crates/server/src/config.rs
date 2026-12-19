@@ -17,8 +17,8 @@ pub struct ServerConfig {
     pub solo_zones: BTreeSet<i32>,
     pub impact_deadlines: bool,
     pub trace_work_travel: bool,
-    /// Refuse movement reports faster than any runner or falling through the terrain
-    /// (`TERA_MOVEMENT_CHECKS=0` turns it off).
+    /// Run the historical movement speed check and position-gap logging
+    /// (`TERA_MOVEMENT_CHECKS=0` turns them off).
     pub movement_checks: bool,
     pub fallback_path: Option<PathBuf>,
     pub timing_path: Option<PathBuf>,

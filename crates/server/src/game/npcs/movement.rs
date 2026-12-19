@@ -14,6 +14,8 @@ const NPC_RUN_SPEED: i16 = 160;
 /// how often a blocked chase searches (emulator choices).
 const PATH_GOAL_DRIFT: f32 = 150.0;
 const PATH_RETRY: Duration = Duration::from_secs(2);
+/// Failed searches in a row after which a chasing NPC gives up (the historical combat state).
+const PATH_FAILURES_TO_RETURN: u8 = 3;
 /// `S_NPC_LOCATION` movement types used by the historical server: every walk, chase or
 /// return step is 0 and a stop or turn in place is 7. Type 2 is never sent for NPCs.
 const NPC_MOVE_WALK: i32 = 0;
@@ -119,7 +121,8 @@ impl SpawnedNpc {
             let ratio = step / remaining;
             std::array::from_fn(|i| from[i] + (self.spawn_xyz[i] - from[i]) * ratio)
         };
-        self.xyz = crate::game::terrain::walk(self.space.zone_id(), from, self.xyz);
+        self.xyz =
+            crate::game::terrain::walk_reachable(self.space.zone_id(), from, self.xyz, true).end;
         self.heading = if arrived {
             self.spawn_heading
         } else {
@@ -153,7 +156,8 @@ impl SpawnedNpc {
             let ratio = step / remaining;
             std::array::from_fn(|i| from[i] + (dest[i] - from[i]) * ratio)
         };
-        self.xyz = crate::game::terrain::walk(self.space.zone_id(), from, self.xyz);
+        self.xyz =
+            crate::game::terrain::walk_reachable(self.space.zone_id(), from, self.xyz, true).end;
         let move_type = if arrived {
             NPC_MOVE_STOP
         } else {
@@ -230,7 +234,9 @@ impl SpawnedNpc {
                 let fraction = step / distance;
                 std::array::from_fn(|index| from[index] + (target[index] - from[index]) * fraction)
             };
-            self.xyz = crate::game::terrain::walk(self.space.zone_id(), from, self.xyz);
+            self.xyz =
+                crate::game::terrain::walk_reachable(self.space.zone_id(), from, self.xyz, true)
+                    .end;
             self.heading = heading_toward(from, target);
             self.send_move(online, from, target, speed, NPC_MOVE_WALK);
             return;
@@ -307,7 +313,8 @@ impl SpawnedNpc {
             let fraction = step / distance;
             std::array::from_fn(|index| from[index] + (target[index] - from[index]) * fraction)
         };
-        self.xyz = crate::game::terrain::walk(self.space.zone_id(), from, self.xyz);
+        self.xyz =
+            crate::game::terrain::walk_reachable(self.space.zone_id(), from, self.xyz, true).end;
         self.heading = heading_toward(from, target);
         self.send_move(
             online,
@@ -345,13 +352,29 @@ impl SpawnedNpc {
         if dist_sq_2d(self.path_goal, target_xyz) > PATH_GOAL_DRIFT * PATH_GOAL_DRIFT {
             self.path.clear();
         }
-        if self.path.is_empty() && crate::game::terrain::blocked(zone, from, straight) {
+        if self.path.is_empty()
+            && !crate::game::terrain::walk_reachable(zone, from, straight, true).reached
+        {
             let now = Instant::now();
             if self.path_retry_at.is_none_or(|at| now >= at) {
                 self.path_retry_at = Some(now + PATH_RETRY);
-                self.path =
-                    crate::game::terrain::find_path(zone, from, target_xyz).unwrap_or_default();
                 self.path_goal = target_xyz;
+                match crate::game::terrain::find_path(zone, from, target_xyz) {
+                    Some(path) => {
+                        self.path = path;
+                        self.path_failures = 0;
+                    }
+                    None => {
+                        // Like the historical combat state, the third failed search in a row
+                        // gives the fight up and sends the NPC home.
+                        self.path_failures += 1;
+                        if self.path_failures >= PATH_FAILURES_TO_RETURN {
+                            self.path_failures = 0;
+                            self.leave_combat(online);
+                            return;
+                        }
+                    }
+                }
             }
         }
         if let Some(&waypoint) = self.path.first() {
@@ -363,12 +386,12 @@ impl SpawnedNpc {
                 let ratio = step / distance;
                 std::array::from_fn(|i| from[i] + (waypoint[i] - from[i]) * ratio)
             };
-            self.xyz = crate::game::terrain::walk(zone, from, next);
+            self.xyz = crate::game::terrain::walk_reachable(zone, from, next, true).end;
             self.heading = heading_toward(from, waypoint);
             self.send_move(online, from, waypoint, speed, NPC_MOVE_WALK);
             return;
         }
-        self.xyz = crate::game::terrain::walk(zone, from, straight);
+        self.xyz = crate::game::terrain::walk_reachable(zone, from, straight, true).end;
         self.send_move(online, from, toward(remaining), speed, NPC_MOVE_WALK);
     }
 

@@ -542,6 +542,9 @@ pub(in crate::game::combat) async fn play_skill(
     else {
         return Ok(frames);
     };
+    // Like the historical skill start, the speed check measures its window first, so the
+    // skill's own movement never counts.
+    visit.flush_speed_check()?;
     let template_id = visit.template_id();
     let (mut xyz, mut heading, mut dest) = resolve_cast_origin(visit, &cast);
     cancel_previous_skill(visit, template_id, &mut frames)?;

@@ -90,6 +90,11 @@ impl ContinentTerrain {
         self.tiles.iter().find_map(|tile| tile.height(x, y))
     }
 
+    /// Whether a tile covers `(x, y)`, holes included.
+    pub fn covers(&self, x: f32, y: f32) -> bool {
+        self.tiles.iter().any(|tile| tile.contains(x, y))
+    }
+
     pub fn tiles(&self) -> &[TerrainTile] {
         &self.tiles
     }
@@ -188,6 +193,13 @@ impl WorldTerrain {
 
     pub fn ground_z(&self, continent: i32, x: f32, y: f32) -> Option<f32> {
         self.continents.get(&continent)?.ground_z(x, y)
+    }
+
+    /// Whether `continent` has a terrain tile over `(x, y)`.
+    pub fn covers(&self, continent: i32, x: f32, y: f32) -> bool {
+        self.continents
+            .get(&continent)
+            .is_some_and(|terrain| terrain.covers(x, y))
     }
 
     pub fn is_empty(&self) -> bool {

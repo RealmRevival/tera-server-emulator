@@ -31,6 +31,8 @@ impl Visit {
         {
             return Ok(None);
         }
+        self.reaction_report
+            .store(true, std::sync::atomic::Ordering::Relaxed);
         let [x, y, z] = xyz;
         Ok(Some(C_PLAYER_LOCATION {
             X: x,
@@ -67,7 +69,6 @@ impl Visit {
     fn clear_interactions(&mut self) {
         (self.work_mailbox, self.work_inbox) = mpsc::channel(64);
         self.has_moved = false;
-        self.last_report_at = None;
         self.dialogs.leave_space();
         self.gathering = Gathering::default();
         self.contracts.clear();
@@ -84,6 +85,12 @@ impl Visit {
         xyz: [f32; 3],
         heading: i16,
     ) -> io::Result<Vec<Vec<u8>>> {
+        // Like the historical teleport, the speed check measures its window first; the
+        // teleport's own jump never counts.
+        if self.movement_checks {
+            let run_speed = f64::from(self.run_speed());
+            let _ = self.speed_check.flush(|| run_speed);
+        }
         self.unpublish();
         self.phase = VisitPhase::Transferring;
         self.clear_interactions();
@@ -106,6 +113,8 @@ impl Visit {
         if self.mount_id == vehicle_id {
             return Ok(Vec::new());
         }
+        // A run-speed change: the speed check measures the window at the old speed first.
+        self.flush_speed_check()?;
         self.mount_id = vehicle_id;
         let frame = if vehicle_id == 0 {
             S_UNMOUNT_VEHICLE {
@@ -174,52 +183,155 @@ impl Visit {
     }
 }
 
-/// Horizontal speed a movement report may imply on foot and mounted, in units per second,
-/// with a flat allowance for report jitter. Generous on purpose: they only catch teleports
-/// and speed hacks (emulator choices).
-const MAX_FOOT_SPEED: f32 = 600.0;
-const MAX_MOUNTED_SPEED: f32 = 1_500.0;
-const MOVE_SLACK: f32 = 300.0;
-/// A report this far under the terrain, from a position on it, fell through the world.
-const FALL_THROUGH: f32 = 1_000.0;
+/// The historical client–server gap: a report farther than this times the larger of the run
+/// speed and 200 from the server's position is logged; the historical server does not refuse
+/// it.
+const POSITION_GAP: f32 = 1.5;
+const POSITION_GAP_MIN_SPEED: f32 = 200.0;
+/// A destination more than twice that gap from the reported position is logged too.
+const DESTINATION_GAP: f32 = 2.0;
+/// How far below the falling-out baseline a position must be to be recalled.
+const FALL_BASELINE_MARGIN: f32 = 1.0;
+/// Move types whose destination keeps its height (the historical server skips them).
+const UNSNAPPED_MOVE_TYPES: [i32; 2] = [8, 9];
+
+fn horizontal(a: [f32; 3], b: [f32; 3]) -> f32 {
+    (a[0] - b[0]).hypot(a[1] - b[1])
+}
 
 impl Visit {
     pub(crate) fn set_movement_checks(&mut self, on: bool) {
         self.movement_checks = on;
     }
 
-    /// The correction for a movement report the server refuses: one faster than any
-    /// legitimate movement, or one that drops from the terrain through it. The client is put
-    /// back where the server last had it (`S_INSTANT_MOVE`).
-    pub(super) fn implausible_move(
-        &self,
-        xyz: [f32; 3],
+    /// Current run speed: the class base plus the stat, stance and mount bonuses.
+    pub(crate) fn run_speed(&self) -> f32 {
+        let (_, base) = crate::stat_sheet::class_base_speeds(self.character().Class);
+        (i32::from(base) + self.run_speed_bonus()) as f32
+    }
+
+    /// Checks a movement report like the historical handler and returns the position to
+    /// keep. Distances beyond the client–server gap are only logged; the height snaps to the
+    /// floor within reach; the speed check samples the position and disconnects a speed hack
+    /// (an error that closes the session), putting the player back first. Positions inside a
+    /// reaction (`reaction`) are not sampled, like the historical reaction moves.
+    pub(super) fn check_movement(
+        &mut self,
+        mut xyz: [f32; 3],
+        destination: [f32; 3],
+        move_type: i32,
         in_shuttle: bool,
-    ) -> Option<S_INSTANT_MOVE> {
-        let last = self.last_report_at?;
-        if !self.movement_checks || !self.has_moved || in_shuttle {
-            return None;
-        }
-        let from = self.state.xyz;
-        let elapsed = last.elapsed().as_secs_f32().min(10.0);
-        let speed = if self.mount_id != 0 {
-            MAX_MOUNTED_SPEED
-        } else {
-            MAX_FOOT_SPEED
-        };
-        let horizontal = (xyz[0] - from[0]).hypot(xyz[1] - from[1]);
-        let too_fast = horizontal > speed * elapsed + MOVE_SLACK;
+        reaction: bool,
+    ) -> io::Result<[f32; 3]> {
         let zone = self.state.zone;
-        let fell_through = crate::game::terrain::ground_z(zone, from[0], from[1])
-            .is_some_and(|ground| (from[2] - ground).abs() <= crate::game::terrain::STICK)
-            && crate::game::terrain::ground_z(zone, xyz[0], xyz[1])
-                .is_some_and(|ground| xyz[2] < ground - FALL_THROUGH);
-        (too_fast || fell_through).then(|| S_INSTANT_MOVE {
+        if self.movement_checks && !in_shuttle && !reaction && self.has_moved {
+            let moved = horizontal(self.state.xyz, xyz);
+            let ahead = horizontal(xyz, destination);
+            let least = POSITION_GAP_MIN_SPEED * POSITION_GAP;
+            if moved > least || ahead > least * DESTINATION_GAP {
+                let gap = self.run_speed().max(POSITION_GAP_MIN_SPEED) * POSITION_GAP;
+                if moved > gap {
+                    tracing::info!(
+                        character = self.character().Id,
+                        moved,
+                        gap,
+                        "Movement report far from the server position"
+                    );
+                }
+                if ahead > gap * DESTINATION_GAP {
+                    tracing::info!(
+                        character = self.character().Id,
+                        ahead,
+                        "Movement destination far from the reported position"
+                    );
+                }
+            }
+        }
+        if !in_shuttle
+            && !UNSNAPPED_MOVE_TYPES.contains(&move_type)
+            && let Some(floor) = crate::game::terrain::snap_z(zone, xyz)
+        {
+            xyz[2] = floor;
+        }
+        if in_shuttle || reaction {
+            // Boarding and reactions measure the window; their positions are not sampled.
+            self.flush_speed_check()?;
+        } else if self.movement_checks {
+            // The run speed is only worked out when a window is measured.
+            let mut check = std::mem::take(&mut self.speed_check);
+            let verdict = check.sample(xyz, std::time::Instant::now(), || {
+                f64::from(self.run_speed())
+            });
+            self.speed_check = check;
+            self.speed_verdict(verdict)?;
+        }
+        Ok(xyz)
+    }
+
+    /// Measures the speed check's window, as skill starts, reactions and mount changes do.
+    pub(crate) fn flush_speed_check(&mut self) -> io::Result<()> {
+        if !self.movement_checks {
+            return Ok(());
+        }
+        let run_speed = f64::from(self.run_speed());
+        let verdict = self.speed_check.flush(|| run_speed);
+        self.speed_verdict(verdict)
+    }
+
+    fn speed_verdict(&mut self, verdict: speed_check::Verdict) -> io::Result<()> {
+        match verdict {
+            speed_check::Verdict::Fine => Ok(()),
+            speed_check::Verdict::Suspicious {
+                window_speed,
+                average,
+            } => {
+                tracing::info!(
+                    character = self.character().Id,
+                    window_speed,
+                    average,
+                    "Movement faster than the run speed"
+                );
+                Ok(())
+            }
+            speed_check::Verdict::Punish { back_to, average } => {
+                tracing::warn!(
+                    character = self.character().Id,
+                    average,
+                    "Disconnecting a speed hack"
+                );
+                self.set_action_position(back_to, self.state.heading);
+                Err(io::Error::new(
+                    io::ErrorKind::ConnectionAborted,
+                    "disconnected by the speed check",
+                ))
+            }
+        }
+    }
+
+    /// Recalls a player who fell below a floating island (`area/fall_teleport.tsv`): like the
+    /// historical falling-out check, a position more than a unit below the baseline teleports
+    /// them at once, without damage.
+    pub(super) fn fall_recall(&mut self, xyz: [f32; 3]) -> io::Result<Vec<Vec<u8>>> {
+        let Some(fall) = tera_assets::fall_teleport(self.state.zone) else {
+            return Ok(Vec::new());
+        };
+        if fall.check_height - xyz[2] <= FALL_BASELINE_MARGIN || self.vitals().hp <= 0 {
+            return Ok(Vec::new());
+        }
+        if fall.recall_continent != self.state.zone {
+            return self.teleport_to(fall.recall_continent, fall.recall, self.state.heading);
+        }
+        let _ = self.speed_check.flush(|| 0.0);
+        self.set_action_position(fall.recall, self.state.heading);
+        let moved = S_INSTANT_MOVE {
             GameId: self.game_id(),
-            X: from[0],
-            Y: from[1],
-            Z: from[2],
+            X: fall.recall[0],
+            Y: fall.recall[1],
+            Z: fall.recall[2],
             Heading: self.state.heading,
-        })
+        }
+        .encode()?;
+        self.broadcast_space_except(&moved);
+        Ok(vec![moved])
     }
 }

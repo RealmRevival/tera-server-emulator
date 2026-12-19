@@ -38,6 +38,7 @@ mod movement;
 mod presence;
 mod progression;
 mod settings;
+mod speed_check;
 mod stats;
 #[cfg(test)]
 mod tests;
@@ -66,8 +67,10 @@ pub struct Visit {
     stat_inputs: Inputs,
     phase: VisitPhase,
     has_moved: bool,
-    /// When the last accepted movement report arrived, for the speed check.
-    last_report_at: Option<std::time::Instant>,
+    /// The historical movement speed check.
+    speed_check: speed_check::SpeedCheck,
+    /// The location report being handled comes from a reaction (knockback, stagger).
+    reaction_report: std::sync::atomic::AtomicBool,
     /// Whether movement reports are checked (`ServerConfig::movement_checks`).
     movement_checks: bool,
     mailbox: mpsc::Sender<Vec<u8>>,
@@ -297,7 +300,8 @@ impl Visit {
                 stat_inputs,
                 phase: VisitPhase::Selected,
                 has_moved: false,
-                last_report_at: None,
+                speed_check: Default::default(),
+                reaction_report: Default::default(),
                 movement_checks: true,
                 mailbox,
                 inbox,
@@ -607,17 +611,24 @@ impl Visit {
                     .chain(destination)
                     .all(|value| value.is_finite() && value.abs() <= 1_000_000.0)
                 {
-                    if let Some(correction) = self.implausible_move(xyz, request.InShuttle != 0) {
-                        return Ok(vec![correction.encode()?]);
-                    }
-                    self.last_report_at = Some(std::time::Instant::now());
+                    let in_shuttle = request.InShuttle != 0;
+                    let reaction = self
+                        .reaction_report
+                        .swap(false, std::sync::atomic::Ordering::Relaxed);
+                    let xyz = self.check_movement(
+                        xyz,
+                        destination,
+                        request.MoveType,
+                        in_shuttle,
+                        reaction,
+                    )?;
                     self.state.xyz = xyz;
                     self.state.heading = request.Heading;
                     let motion = S_USER_LOCATION {
                         GameId: self.game_id(),
-                        X: request.X,
-                        Y: request.Y,
-                        Z: request.Z,
+                        X: xyz[0],
+                        Y: xyz[1],
+                        Z: xyz[2],
                         Heading: request.Heading,
                         LookDirection: request.LookDirection,
                         DestX: request.DestX,
@@ -631,6 +642,7 @@ impl Visit {
                         .lock()
                         .movement(self.character().Id, motion, !self.has_moved)?;
                     self.has_moved = true;
+                    return self.fall_recall(xyz);
                 }
                 Ok(vec![])
             }

@@ -7,6 +7,8 @@ use super::*;
 /// How close a rush or catch stops to the target's hit cylinder (emulator choice; the
 /// historical server adds the caster's own radius).
 const BODY_GAP: f32 = 25.0;
+/// How much closer each catch-back retry tries (emulator choice).
+const CATCH_BACK_RETRY: f32 = 10.0;
 
 /// A dash toward a target, like the historical server's dash: it stops at the target and lasts
 /// its distance over `Dash@speed`.
@@ -110,17 +112,22 @@ pub(super) fn plan_dash(
     } else {
         xyz
     };
-    let end = crate::game::terrain::clip(visit.location().0, xyz, end);
+    // Like the historical dash, the rush walks without the falling check and ends at the last
+    // walkable point; it lasts the distance it actually covers.
+    let end = crate::game::terrain::walk_reachable(visit.location().0, xyz, end, false).end;
+    let covered = (end[0] - xyz[0]).hypot(end[1] - xyz[1]);
     Rush {
         end,
         heading,
         target,
-        duration_ms: (f64::from(travel) * 1000.0 / f64::from(dash.speed.max(1.0))) as u64,
+        duration_ms: (f64::from(covered) * 1000.0 / f64::from(dash.speed.max(1.0))) as u64,
     }
 }
 
 /// Where a `catchBack` skill puts its caster: behind the target, facing it, like the
-/// historical server's catch-back move. `None` without a target in reach.
+/// historical server's catch-back move. The spot must be walkable from the target and from
+/// the caster; like the historical retries the gap shrinks toward the target's body until it
+/// is. `None` without a target in reach or a walkable spot.
 pub(super) fn plan_catch_back(
     npcs: &WorldNpcs,
     visit: &Visit,
@@ -132,12 +139,24 @@ pub(super) fn plan_catch_back(
     let target = aimed_target(npcs, visit, xyz, heading, skill.attack_range, explicit)?;
     let (at, facing, radius) = npcs.lock().npc_body(visit.world_space(), target)?;
     let behind = f32::from(facing) * (std::f32::consts::PI / 32_768.0) + std::f32::consts::PI;
-    let gap = radius + BODY_GAP;
-    let spot = [
-        at[0] + behind.cos() * gap,
-        at[1] + behind.sin() * gap,
-        at[2],
-    ];
-    let spot = crate::game::terrain::clip(visit.location().0, at, spot);
-    Some((spot, heading_to(spot, at)))
+    let zone = visit.location().0;
+    let mut gap = radius + BODY_GAP;
+    loop {
+        let spot = [
+            at[0] + behind.cos() * gap,
+            at[1] + behind.sin() * gap,
+            at[2],
+        ];
+        let from_target = crate::game::terrain::walk_reachable(zone, at, spot, true);
+        if from_target.reached {
+            let spot = from_target.end;
+            if crate::game::terrain::walk_reachable(zone, xyz, spot, true).reached {
+                return Some((spot, heading_to(spot, at)));
+            }
+        }
+        if gap <= radius {
+            return None;
+        }
+        gap = (gap - CATCH_BACK_RETRY).max(radius);
+    }
 }

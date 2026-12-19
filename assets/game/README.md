@@ -8,6 +8,7 @@ cargo run -p tera-codegen -- datasheets --input <Datasheet directory>
 
 | Table | Contents |
 | --- | --- |
+| `area/fall_teleport.tsv` | Continents that recall players who fall below them (the floating islands 2000 and 2050): baseline height and landing, from the historical falling-out teleport data, which GF strips. |
 | `area/item_sections.tsv` | Area sections with item rules: fence, height bounds and the enabled, disabled and sellable item lists. The server sends them on entering and leaving a section; GF strips the enabled lists, without which territory-only items (Stepstone's Flare Gun) cannot be used. |
 | `quest/fixed_poses.tsv` | Hand-checked scene overrides. Keep the model pose by suppressing ambient movement and social animations for the matching template and shape. |
 | `progression/monster_exp.tsv` | Historical kill XP rounded to whole points. Used only for matching zone, template, shape and level when GF has no positive XP. |

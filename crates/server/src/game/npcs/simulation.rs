@@ -164,8 +164,14 @@ impl NpcRegistry {
             }
             if let Some(mut air) = npc.air_reaction {
                 if !air.landed && now >= air.airborne_until {
-                    npc.xyz =
-                        crate::game::terrain::clip(npc.space.zone_id(), npc.xyz, air.dest_xyz);
+                    // A knockback walks without the falling check: it may throw over a ledge.
+                    npc.xyz = crate::game::terrain::walk_reachable(
+                        npc.space.zone_id(),
+                        npc.xyz,
+                        air.dest_xyz,
+                        false,
+                    )
+                    .end;
                     air.landed = true;
                 }
                 if now >= air.standing_until {

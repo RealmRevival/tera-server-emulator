@@ -259,6 +259,8 @@ pub struct SpawnedNpc {
     path: Vec<[f32; 3]>,
     path_goal: [f32; 3],
     path_retry_at: Option<Instant>,
+    /// Failed path searches in a row.
+    path_failures: u8,
 }
 
 impl SpawnedNpc {

@@ -182,7 +182,7 @@ async fn summon_skills_call_an_owned_npc_and_replace_it_on_recast() {
 }
 
 #[tokio::test]
-async fn movement_reports_faster_than_any_runner_are_refused() {
+async fn a_single_far_movement_report_is_only_logged() {
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path().join("test.db");
     let db = empty_inventory_fixture(&path);
@@ -218,14 +218,12 @@ async fn movement_reports_faster_than_any_runner_are_refused() {
     assert!(
         instant_moves(&frames_within(&mut client, Duration::from_millis(300)).await).is_empty()
     );
-    // 5,000 units in an instant: the server puts the client back.
+    // 5,000 units in an instant: like the historical server, the gap is only logged; the
+    // speed check disconnects only over a sustained window (see its unit tests).
     client.send(step(X + 5_040.0)).await;
-    let back = instant_moves(&frames_within(&mut client, Duration::from_millis(300)).await);
-    assert_eq!(back.len(), 1);
+    client.send(step(X + 5_080.0)).await;
     assert!(
-        (back[0].X - (X + 40.0)).abs() < 1.0,
-        "put back at {}",
-        back[0].X
+        instant_moves(&frames_within(&mut client, Duration::from_millis(300)).await).is_empty()
     );
 
     drop(client);

@@ -317,6 +317,19 @@ impl ContinentCollision {
         }
     }
 
+    /// Whether a placed mesh's bounds cover `(x, y)`.
+    pub fn covers(&self, x: f32, y: f32) -> bool {
+        let cell = |value: f32| (value / CELL).floor() as i32;
+        self.grid
+            .get(&(cell(x), cell(y)))
+            .into_iter()
+            .flatten()
+            .any(|&index| {
+                let (min, max) = self.bounds[index as usize];
+                (min[0]..=max[0]).contains(&x) && (min[1]..=max[1]).contains(&y)
+            })
+    }
+
     pub fn placements(&self) -> &[Placement] {
         &self.placements
     }

@@ -460,7 +460,14 @@ impl SpawnedNpc {
             }
             let end_xyz = if finished { attack.end_xyz } else { npc_xyz };
             if finished {
-                self.xyz = crate::game::terrain::clip(self.space.zone_id(), self.xyz, end_xyz);
+                // Like the historical skill stage, the move ends at the last walkable point.
+                self.xyz = crate::game::terrain::walk_reachable(
+                    self.space.zone_id(),
+                    self.xyz,
+                    end_xyz,
+                    true,
+                )
+                .end;
                 let roll = crate::damage::Roll::unit(&mut self.wander_rng);
                 self.combat_ai.finish_work(roll);
             }
