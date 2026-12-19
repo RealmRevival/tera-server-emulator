@@ -2,6 +2,27 @@
 
 All notable changes to the TERA emulator. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow [Semantic Versioning](https://semver.org/). Releases stay alpha (`0.x.y-alpha`) until the roadmap's playable milestone; alpha releases are published as full GitHub releases, not pre-releases.
 
+## [0.3.1-alpha] - 2026-12-19
+
+Combat follow-up for Gameforge EU `115.02` x64 fixing the major desktop playtest regressions reported on `0.3.0-alpha`, adding Warrior Edge, abnormality stacking, on-hit MP recovery, dash/backstab movement, player combat summons, dungeon clear counts and party loot dice rolls. The launcher rebuilds the default game catalog (format 50) on first start after the update.
+
+### Added
+- Warrior Edge accumulation (`StackAccum`) and consumption (`StackExplode`) on Scythe and Edge-generating skills (issue #57).
+- Stackable abnormalities with `maxStackCount` tracking, `Stacks` updates on `S_ABNORMALITY_BEGIN`/`S_ABNORMALITY_REFRESH`, and per-stack stat scaling (e.g. Traverse Cut; issue #58).
+- On-hit MP and stamina recovery from `Targeting@mpBonusTypeB` / `stBonusTypeB` for auto-attacks and resource-building skills (issue #59).
+- Dash skills (`type="dash"`, e.g. Charging Slash) that rush toward the target and chain into their follow-up slash, and `type="catchBack"` skills (e.g. Backstab) that teleport behind the target (issues #54, #60).
+- Player-owned combat summons (`SummonNpc`, e.g. Shadow Aggressor / Smoke Flanker) with `spiritAttack` commands and aggro drawing (issue #61).
+- Dungeon clear count tracking and clear-count list responses.
+- Party dice rolling for rare loot drops and the `/roll` command.
+
+### Fixed
+- Skills now honour authored cancel windows (`moveCancelStartTime`, `rearCancelStartTime`, `frontCancelEndTime`): ordinary movement no longer cancels active skills and skills such as Blade Draw no longer self-cancel mid-cast (issues #52, #56, #62).
+- Zero-power targetings on non-damaging skills (Infuriate, Battle Cry, Charging Slash dash stage) no longer fall back to estimated weapon damage and kill mobs (issue #53).
+- `MoveInvincible` windows no longer stretch stage durations to 5 seconds, fixing character locks on Leaping Strike and Rising Fury stage 1 (issue #55).
+
+### Changed
+- Parallelized the GitHub Actions release workflow with a dedicated `release` build cache for faster packaging.
+
 ## [0.3.0-alpha] - 2026-12-18
 
 The third alpha for Gameforge EU `115.02` x64 expands combat AI, dungeon events, quest task coverage, party and social systems, native TERA Store, historical GM commands and launcher catalog startup. The launcher rebuilds the default game catalog (format 46) on first start after the update.
@@ -89,6 +110,7 @@ First packaged alpha for the Gameforge EU `115.02` x64 client. It needs your own
 - Adventure coins do not regenerate; nothing spends them yet.
 - The launcher's News tab shows the Git history only in a source checkout.
 
+[0.3.1-alpha]: https://github.com/RealmRevival/tera-server-emulator/releases/tag/v0.3.1-alpha
 [0.3.0-alpha]: https://github.com/RealmRevival/tera-server-emulator/releases/tag/v0.3.0-alpha
 [0.2.0-alpha]: https://github.com/RealmRevival/tera-server-emulator/releases/tag/v0.2.0-alpha
 [0.1.0-alpha.1]: https://github.com/RealmRevival/tera-server-emulator/releases/tag/v0.1.0-alpha.1
