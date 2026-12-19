@@ -115,6 +115,7 @@ impl SpawnedNpc {
             let ratio = step / remaining;
             std::array::from_fn(|i| from[i] + (self.spawn_xyz[i] - from[i]) * ratio)
         };
+        self.xyz = crate::game::terrain::settle(self.space.zone_id(), self.xyz);
         self.heading = if arrived {
             self.spawn_heading
         } else {
@@ -148,6 +149,7 @@ impl SpawnedNpc {
             let ratio = step / remaining;
             std::array::from_fn(|i| from[i] + (dest[i] - from[i]) * ratio)
         };
+        self.xyz = crate::game::terrain::settle(self.space.zone_id(), self.xyz);
         let move_type = if arrived {
             NPC_MOVE_STOP
         } else {
@@ -224,6 +226,7 @@ impl SpawnedNpc {
                 let fraction = step / distance;
                 std::array::from_fn(|index| from[index] + (target[index] - from[index]) * fraction)
             };
+            self.xyz = crate::game::terrain::settle(self.space.zone_id(), self.xyz);
             self.heading = heading_toward(from, target);
             self.send_move(online, from, target, speed, NPC_MOVE_WALK);
             return;
@@ -300,6 +303,7 @@ impl SpawnedNpc {
             let fraction = step / distance;
             std::array::from_fn(|index| from[index] + (target[index] - from[index]) * fraction)
         };
+        self.xyz = crate::game::terrain::settle(self.space.zone_id(), self.xyz);
         self.heading = heading_toward(from, target);
         self.send_move(
             online,
@@ -330,7 +334,10 @@ impl SpawnedNpc {
                 from[2] + (target_xyz[2] - from[2]) * ratio,
             ]
         };
-        self.xyz = toward(distance_per_tick(speed).min(remaining));
+        self.xyz = crate::game::terrain::settle(
+            self.space.zone_id(),
+            toward(distance_per_tick(speed).min(remaining)),
+        );
         self.send_move(online, from, toward(remaining), speed, NPC_MOVE_WALK);
     }
 

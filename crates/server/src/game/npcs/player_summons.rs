@@ -77,11 +77,14 @@ impl NpcRegistry {
         let spawn = NpcSpawn {
             zone_id: space.zone_id(),
             npc: key,
-            xyz: [
-                anchor[0] + rad.cos() * spec.distance,
-                anchor[1] + rad.sin() * spec.distance,
-                anchor[2],
-            ],
+            xyz: crate::game::terrain::settle(
+                space.zone_id(),
+                [
+                    anchor[0] + rad.cos() * spec.distance,
+                    anchor[1] + rad.sin() * spec.distance,
+                    anchor[2],
+                ],
+            ),
             heading,
             passive: true,
             patrol_points: Vec::new(),

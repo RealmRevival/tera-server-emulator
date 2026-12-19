@@ -180,3 +180,54 @@ async fn summon_skills_call_an_owned_npc_and_replace_it_on_recast() {
     drop(client);
     server.await.unwrap();
 }
+
+#[tokio::test]
+async fn movement_reports_faster_than_any_runner_are_refused() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("test.db");
+    let db = empty_inventory_fixture(&path);
+    std::fs::write(temp.path().join("player_skills.json"), "[]").unwrap();
+    let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
+    let mut config = ServerConfig::new(db, catalog).unwrap();
+    config.name = "Test".into();
+    config.scenario_connections = Some(1);
+    let running = spawn_server(config).await.unwrap();
+    let address = running.game_addr;
+    let server =
+        tokio::spawn(async move { running.run_until(std::future::pending()).await.unwrap() });
+    let mut client = TestClient::connect(address, "first", 1).await;
+    let step = |x: f32| C_PLAYER_LOCATION {
+        X: x,
+        Y,
+        Z,
+        DestX: x,
+        DestY: Y,
+        DestZ: Z,
+        ..Default::default()
+    };
+    let instant_moves = |frames: &[Vec<u8>]| {
+        frames
+            .iter()
+            .filter(|frame| field_u16(frame, 2).unwrap() == opcode::S_INSTANT_MOVE)
+            .map(|frame| S_INSTANT_MOVE::decode(frame).unwrap())
+            .collect::<Vec<_>>()
+    };
+
+    client.send(step(X)).await;
+    client.send(step(X + 40.0)).await;
+    assert!(
+        instant_moves(&frames_within(&mut client, Duration::from_millis(300)).await).is_empty()
+    );
+    // 5,000 units in an instant: the server puts the client back.
+    client.send(step(X + 5_040.0)).await;
+    let back = instant_moves(&frames_within(&mut client, Duration::from_millis(300)).await);
+    assert_eq!(back.len(), 1);
+    assert!(
+        (back[0].X - (X + 40.0)).abs() < 1.0,
+        "put back at {}",
+        back[0].X
+    );
+
+    drop(client);
+    server.await.unwrap();
+}

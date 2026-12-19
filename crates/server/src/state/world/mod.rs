@@ -66,6 +66,10 @@ pub struct Visit {
     stat_inputs: Inputs,
     phase: VisitPhase,
     has_moved: bool,
+    /// When the last accepted movement report arrived, for the speed check.
+    last_report_at: Option<std::time::Instant>,
+    /// Whether movement reports are checked (`ServerConfig::movement_checks`).
+    movement_checks: bool,
     mailbox: mpsc::Sender<Vec<u8>>,
     pub inbox: mpsc::Receiver<Vec<u8>>,
     work_mailbox: mpsc::Sender<WorkEvent>,
@@ -293,6 +297,8 @@ impl Visit {
                 stat_inputs,
                 phase: VisitPhase::Selected,
                 has_moved: false,
+                last_report_at: None,
+                movement_checks: true,
                 mailbox,
                 inbox,
                 work_mailbox,
@@ -599,8 +605,12 @@ impl Visit {
                 if xyz
                     .into_iter()
                     .chain(destination)
-                    .all(|value| value.abs() <= 1_000_000.0)
+                    .all(|value| value.is_finite() && value.abs() <= 1_000_000.0)
                 {
+                    if let Some(correction) = self.implausible_move(xyz, request.InShuttle != 0) {
+                        return Ok(vec![correction.encode()?]);
+                    }
+                    self.last_report_at = Some(std::time::Instant::now());
                     self.state.xyz = xyz;
                     self.state.heading = request.Heading;
                     let motion = S_USER_LOCATION {

@@ -11,6 +11,7 @@ mod items;
 pub mod patcher;
 mod runtime_extraction;
 mod storefront;
+pub mod terrain;
 mod territory;
 pub mod world_content_import;
 pub mod world_tables;

@@ -32,6 +32,7 @@ pub(crate) struct ServerContext {
     pub(crate) catalog: Arc<RuntimeCatalog>,
     pub(crate) fallback_usage: Arc<crate::fallbacks::Usage>,
     pub(crate) trace_work_travel: bool,
+    pub(crate) movement_checks: bool,
     pub(crate) timing: Option<Arc<crate::timing::Trace>>,
 }
 

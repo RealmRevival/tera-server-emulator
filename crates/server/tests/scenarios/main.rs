@@ -100,6 +100,8 @@ async fn host_test_world_reporting(
     config.solo_zones.extend(solo_zone);
     config.scenario_connections = Some(connections);
     config.fallback_path = fallback_report;
+    // Scenarios place their player with jumps no runner could make.
+    config.movement_checks = false;
     let server = spawn_server(config).await.unwrap();
     let address = server.game_addr;
     let task = tokio::spawn(async move { server.run_until(std::future::pending()).await.unwrap() });

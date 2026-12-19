@@ -188,6 +188,8 @@ cargo test --workspace --locked
 
 # Game data from your client, then the server (127.0.0.1:7801)
 cargo run --release -p tera-datacenter -- build-catalog --input "<tera>\Client\S1Game\S1Data\DataCenter_Final_EUR.dat" --output data/game_data
+# Optional: ground heights from the client's map tiles (data/game_data/terrain)
+cargo run --release -p tera-datacenter -- terrain --input "<tera>\Client\S1Game\S1Data\DataCenter_Final_EUR.dat" --output data/game_data
 cargo run --release -p tera-server
 
 # The launcher, from a desktop PowerShell window

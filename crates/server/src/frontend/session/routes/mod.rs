@@ -129,7 +129,8 @@ async fn select_user(
         packet,
     )
     .await?;
-    if let Some(v) = &session.visit {
+    if let Some(v) = &mut session.visit {
+        v.set_movement_checks(ctx.movement_checks);
         session.last_character_id = Some(v.character().Id);
         session.out.send_all(v.load()?).await?;
     }

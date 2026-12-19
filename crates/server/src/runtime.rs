@@ -75,6 +75,7 @@ async fn run(
         solo_zones,
         impact_deadlines,
         trace_work_travel,
+        movement_checks,
         timing_path,
         fallback_path,
         profile_path,
@@ -224,6 +225,7 @@ async fn run(
             catalog: catalog.clone(),
             fallback_usage: fallback_usage.clone(),
             trace_work_travel,
+            movement_checks,
             timing: timing.clone(),
         };
         let mut signal = closing.subscribe();

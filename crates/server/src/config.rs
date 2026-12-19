@@ -17,6 +17,9 @@ pub struct ServerConfig {
     pub solo_zones: BTreeSet<i32>,
     pub impact_deadlines: bool,
     pub trace_work_travel: bool,
+    /// Refuse movement reports faster than any runner or falling through the terrain
+    /// (`TERA_MOVEMENT_CHECKS=0` turns it off).
+    pub movement_checks: bool,
     pub fallback_path: Option<PathBuf>,
     pub timing_path: Option<PathBuf>,
     pub(crate) profile_path: Option<PathBuf>,
@@ -40,6 +43,7 @@ impl ServerConfig {
             solo_zones: BTreeSet::new(),
             impact_deadlines: false,
             trace_work_travel: false,
+            movement_checks: true,
             fallback_path: None,
             timing_path: None,
             profile_path: None,
@@ -83,6 +87,7 @@ impl ServerConfig {
         let impact_deadlines =
             env::var("TERA_NPC_IMPACT_DEADLINES").is_ok_and(|value| value == "1");
         let trace_work_travel = env::var("TERA_TRACE_WORK_TRAVEL").is_ok_and(|value| value == "1");
+        let movement_checks = env::var("TERA_MOVEMENT_CHECKS").map_or(true, |value| value != "0");
         let profile_path = emu_telemetry::enable_from_env("TERA_PROFILE_PATH");
         if let Some(path) = packet_trace::enable_from_env("TERA_PACKET_TRACE_PATH")? {
             tracing::info!("Packet trace: {}", path.display());
@@ -96,6 +101,12 @@ impl ServerConfig {
         let cache_path =
             env::var_os("TERA_GAME_DATA_PATH").unwrap_or_else(|| "data/game_data".into());
         let mut catalog = RuntimeCatalog::load(std::path::Path::new(&cache_path))?;
+        let terrain =
+            tera_datacenter::terrain::WorldTerrain::load(std::path::Path::new(&cache_path))?;
+        if terrain.is_empty() {
+            tracing::info!("Terrain: none (run `tera-datacenter terrain` to extract it)");
+        }
+        crate::game::terrain::install(terrain);
         if let Some(path) = env::var_os("TERA_WORLD_CONTENT_PATH") {
             catalog.load_world_content(std::path::Path::new(&path))?;
         } else {
@@ -122,6 +133,7 @@ impl ServerConfig {
             solo_zones,
             impact_deadlines,
             trace_work_travel,
+            movement_checks,
             profile_path,
             timing_path,
             fallback_path: Some(fallback_path),

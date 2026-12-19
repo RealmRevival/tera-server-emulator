@@ -67,6 +67,7 @@ impl Visit {
     fn clear_interactions(&mut self) {
         (self.work_mailbox, self.work_inbox) = mpsc::channel(64);
         self.has_moved = false;
+        self.last_report_at = None;
         self.dialogs.leave_space();
         self.gathering = Gathering::default();
         self.contracts.clear();
@@ -170,5 +171,55 @@ impl Visit {
         {
             self.companion_tick = Some(companions::next_tick());
         }
+    }
+}
+
+/// Horizontal speed a movement report may imply on foot and mounted, in units per second,
+/// with a flat allowance for report jitter. Generous on purpose: they only catch teleports
+/// and speed hacks (emulator choices).
+const MAX_FOOT_SPEED: f32 = 600.0;
+const MAX_MOUNTED_SPEED: f32 = 1_500.0;
+const MOVE_SLACK: f32 = 300.0;
+/// A report this far under the terrain, from a position on it, fell through the world.
+const FALL_THROUGH: f32 = 1_000.0;
+
+impl Visit {
+    pub(crate) fn set_movement_checks(&mut self, on: bool) {
+        self.movement_checks = on;
+    }
+
+    /// The correction for a movement report the server refuses: one faster than any
+    /// legitimate movement, or one that drops from the terrain through it. The client is put
+    /// back where the server last had it (`S_INSTANT_MOVE`).
+    pub(super) fn implausible_move(
+        &self,
+        xyz: [f32; 3],
+        in_shuttle: bool,
+    ) -> Option<S_INSTANT_MOVE> {
+        let last = self.last_report_at?;
+        if !self.movement_checks || !self.has_moved || in_shuttle {
+            return None;
+        }
+        let from = self.state.xyz;
+        let elapsed = last.elapsed().as_secs_f32().min(10.0);
+        let speed = if self.mount_id != 0 {
+            MAX_MOUNTED_SPEED
+        } else {
+            MAX_FOOT_SPEED
+        };
+        let horizontal = (xyz[0] - from[0]).hypot(xyz[1] - from[1]);
+        let too_fast = horizontal > speed * elapsed + MOVE_SLACK;
+        let zone = self.state.zone;
+        let fell_through = crate::game::terrain::ground_z(zone, from[0], from[1])
+            .is_some_and(|ground| (from[2] - ground).abs() <= crate::game::terrain::STICK)
+            && crate::game::terrain::ground_z(zone, xyz[0], xyz[1])
+                .is_some_and(|ground| xyz[2] < ground - FALL_THROUGH);
+        (too_fast || fell_through).then(|| S_INSTANT_MOVE {
+            GameId: self.game_id(),
+            X: from[0],
+            Y: from[1],
+            Z: from[2],
+            Heading: self.state.heading,
+        })
     }
 }
