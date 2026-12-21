@@ -18,14 +18,14 @@ Write and maintain all project documentation in English, as explicitly requested
 
 ## Public repository layout
 
-`main` is the clean source-only publication branch under **GNU AGPL-3.0**. Keep game binaries, raw extracted client assets, `DataCenter` dumps, packet captures, SQLite databases, local filesystem paths, and any third-party proprietary server references out of Git. Store machine-specific paths and local-only notes exclusively in gitignored files (e.g., `docs/LOCAL_NOTES.md`).
+`main` is the clean source-only publication branch under **GNU AGPL-3.0**. Keep game binaries, raw extracted client assets, `DataCenter` dumps, packet captures, SQLite databases, and local filesystem paths out of Git. Store machine-specific paths and local-only notes exclusively in gitignored files (e.g., `docs/LOCAL_NOTES.md`).
 
 Goal: make the final official **TERA Online PC** client (**Gameforge EU `115.02` x64**) playable with an open-source local/LAN server emulator written in **Rust**, with **GPUI** for the Windows launcher. The C# solution was retired after the Rust port; Rust is the only implementation.
 
 ## Environment and configuration
 
 - Configure the local GF `115.02` client path via `--client` or `TERA_CLIENT_EXE`, and the client DataCenter path via `TERA_DATACENTER_PATH` (default relative fallback: `client/S1Game/S1Data/DataCenter_Final_EUR.dat`).
-- Keep machine-specific paths and local-only research notes in the gitignored `docs/LOCAL_NOTES.md`; never commit absolute local paths or proprietary server references to tracked files.
+- Keep machine-specific paths and local-only research notes in the gitignored `docs/LOCAL_NOTES.md`; never commit absolute local paths to tracked files.
 - Rust toolchain: follow workspace.package.rust-version in Cargo.toml (`rustc --version`).
 
 Use the `reverse-engineer-anything` skill for shipped binary analysis when needed. Do not spawn agents unless the user or an applicable skill explicitly asks for delegation.
@@ -39,7 +39,7 @@ Use ServerConfig and spawn_server for in-process tests with isolated stores and 
 - Check the client SHA-256 in `docs/STATUS.md` before relying on build-specific opcodes or structures.
 - The on-disk `TERA.exe` is packed (Themida). Do not assume static plaintext strings exist in the on-disk PE.
 - Distinguish observed behavior, static reconstruction, and hypotheses. A completed crypto handshake is not login or gameplay; a server list entry is not character select.
-- Write all code as original work under **AGPL-3.0**. Curated, compact gameplay tables in `assets/game` and `assets/world` (TSV) may carry balance and world rules the client DataCenter strips, taken from publicly available TERA datasheets; never commit raw datasheet dumps, binaries, decompiled code or binary addresses. Tracked files must not contain memory or file addresses (VA/RVA/offsets into binaries), decompiled function or class names from proprietary server binaries, or paths into decompiled exports; describe the behavior instead ("the historical server ...") and keep the anchors only in the gitignored `docs/LOCAL_NOTES.md`. Community projects (`tera-arise/arise`, `tera-toolbox/tera-data`, `almetica`, `tera-launcher-for-linux`) may be consulted as protocol documentation only.
+- Write all code as original work under **AGPL-3.0**. Curated, compact gameplay and world tables in `assets/game` and `assets/world` (TSV) carry balance and world rules; never commit raw client dumps, binaries, decompiled code or binary addresses. Keep local-only research anchors in the gitignored `docs/LOCAL_NOTES.md`. Community projects (`tera-arise/arise`, `tera-toolbox/tera-data`, `almetica`, `tera-launcher-for-linux`) may be consulted as protocol documentation only.
 
 ## Implementation route
 

@@ -12,7 +12,6 @@ struct CastImpact {
 }
 
 struct StagePlan {
-    invincible_ms: i32,
     stage_durations: Vec<i32>,
     stage_anim_seqs: Vec<Vec<tera_datacenter::SkillAnimSeq>>,
     moves_caster: bool,
@@ -134,11 +133,10 @@ fn build_stage_plan(visit: &Visit, cast: Cast<'_>, aim: Aim) -> StagePlan {
         }
         _ => {}
     }
-    let invincible_ms = skill_info.map_or(0, |s| scale_ms(s.invincible_ms.max(0), speed));
     let stage_durations = skill_info
         .filter(|s| !s.stage_durations_ms.is_empty())
         .map_or_else(
-            || vec![invincible_ms.max(700)],
+            || vec![700],
             |s| {
                 s.stage_durations_ms
                     .iter()
@@ -164,7 +162,7 @@ fn build_stage_plan(visit: &Visit, cast: Cast<'_>, aim: Aim) -> StagePlan {
     // Slows and rush buffs scale how far a moving stage carries the caster (type 28).
     root_motion_distance *= visit.stat_sheet().skill_move_rate() as f32;
     let dest = if moves_caster && root_motion_distance.abs() >= 10.0 && dist_sq(dest, xyz) < 1.0 {
-        // With the full path free, the historical server sends no anim sequence: the client
+        // With the full path free, send no anim sequence: the client
         // plays the animation's own root motion.
         stage_anim_seqs.clear();
         let rad = f32::from(heading) * (std::f32::consts::PI / 32_768.0);
@@ -177,7 +175,6 @@ fn build_stage_plan(visit: &Visit, cast: Cast<'_>, aim: Aim) -> StagePlan {
         dest
     };
     StagePlan {
-        invincible_ms,
         stage_durations,
         stage_anim_seqs,
         moves_caster,
@@ -365,7 +362,7 @@ fn build_cast_impacts(
         )],
         None => vec![impact(0, 1.0, 0.0, Reach::area(range, angle, 0), (0, 0))],
     };
-    // The reference server deals no damage from areas without power, such as the t=0 lock-on
+    // Deal no damage from areas without power, such as the t=0 lock-on
     // entries. Keep zero-power targetings only when they author an air reaction.
     if impacts.iter().any(|impact| impact.spec.power > 0.0) {
         impacts.retain(|impact| {
@@ -545,9 +542,44 @@ pub(in crate::game::combat) async fn play_skill(
     else {
         return Ok(frames);
     };
+    // Measure the speed check window first, so the
+    // skill's own movement never counts.
+    visit.flush_speed_check()?;
     let template_id = visit.template_id();
-    let (xyz, heading, dest) = resolve_cast_origin(visit, &cast);
+    let (mut xyz, mut heading, mut dest) = resolve_cast_origin(visit, &cast);
     cancel_previous_skill(visit, template_id, &mut frames)?;
+    // Backstab appears behind its target before the action starts (`S_INSTANT_MOVE`).
+    if let Some((spot, facing)) = skill_info
+        .as_ref()
+        .filter(|skill| skill.catch_back)
+        .and_then(|skill| {
+            movement::plan_catch_back(&npcs, visit, skill, (xyz, heading), cast.target)
+        })
+    {
+        (xyz, heading, dest) = (spot, facing, spot);
+        let moved = S_INSTANT_MOVE {
+            GameId: visit.game_id(),
+            X: spot[0],
+            Y: spot[1],
+            Z: spot[2],
+            Heading: facing,
+        }
+        .encode()?;
+        visit.broadcast_space_except(&moved);
+        frames.push(moved);
+    }
+    // A dash rushes toward its target for its distance over `Dash@speed`.
+    let rush = skill_info.as_ref().and_then(|skill| {
+        skill.dash.map(|dash| {
+            (
+                movement::plan_dash(&npcs, visit, skill, dash, (xyz, heading, dest), cast.target),
+                dash.redirect_skill_id,
+            )
+        })
+    });
+    if let Some((rush, _)) = rush.as_ref() {
+        heading = rush.heading;
+    }
     visit.set_action_position(xyz, heading);
 
     // Skills without attack power that only affect their caster (self buffs) keep the stance.
@@ -565,7 +597,6 @@ pub(in crate::game::combat) async fn play_skill(
             .map_or(&[], |skill| skill.categories.as_slice()),
     );
     let StagePlan {
-        invincible_ms,
         stage_durations,
         stage_anim_seqs,
         moves_caster,
@@ -608,8 +639,10 @@ pub(in crate::game::combat) async fn play_skill(
             .map_or(HELD_SKILL_LIMIT_MS, |ms| {
                 scale_ms(ms as i32, speed).clamp(500, 30_000) as u64
             })
+    } else if let Some((rush, _)) = rush.as_ref() {
+        rush.duration_ms.clamp(150, 10_000)
     } else {
-        stage_delay_ms(&stage_durations, 0, invincible_ms)
+        stage_delay_ms(&stage_durations, 0)
     };
     let stage = S_ACTION_STAGE {
         AnimSeq: to_wire_anim_seq(&stage_anim_seqs, 0),
@@ -661,13 +694,18 @@ pub(in crate::game::combat) async fn play_skill(
         .iter()
         .map(|&duration| duration.max(0) as u64)
         .sum();
-    visit.combat.last_cast = skill_info.as_ref().map(|skill| LastCast {
+    let cancel_point = |ms: u32| {
+        now_stage + Duration::from_millis(scale_ms(ms.saturating_sub(30) as i32, speed) as u64)
+    };
+    let cancel_at = cancel_point(skill_info.as_ref().map_or(0, |skill| skill.rear_cancel_ms));
+    let move_cancel_at = skill_info
+        .as_ref()
+        .map_or(Some(0), |skill| skill.move_cancel_ms)
+        .map(cancel_point);
+    visit.combat.last_cast = skill_info.as_ref().map(|_| LastCast {
         button_id,
         skill_id: player_skill_id,
-        ready_at: now_stage
-            + Duration::from_millis(
-                scale_ms(skill.rear_cancel_ms.saturating_sub(30) as i32, speed) as u64,
-            ),
+        ready_at: cancel_at,
         // Category connections need the previous skill to still be playing: once its action
         // ends, the button starts the chain from its first hit again.
         expires_at: now_stage + Duration::from_millis(action_length),
@@ -681,7 +719,8 @@ pub(in crate::game::combat) async fn play_skill(
         started_at: now_stage,
         next_stage_at: now_stage + Duration::from_millis(first_delay),
         stage_durations_ms: stage_durations,
-        invincible_ms,
+        cancel_at,
+        move_cancel_at,
         speed,
         moving: cast.moving,
         moves_caster,
@@ -701,9 +740,28 @@ pub(in crate::game::combat) async fn play_skill(
                 )
             }),
         stamina_recovery_delay_ms,
+        follow_up: rush
+            .as_ref()
+            .filter(|(rush, redirect)| rush.target != 0 && *redirect != 0)
+            .map(|(rush, redirect)| (*redirect, rush.target)),
     });
     visit.broadcast_space_except(&stage);
     frames.push(stage);
+    if let Some((rush, _)) = rush.as_ref() {
+        let dash = S_INSTANT_DASH {
+            GameId: visit.game_id(),
+            Target: rush.target,
+            Unk: 0,
+            X: rush.end[0],
+            Y: rush.end[1],
+            Z: rush.end[2],
+            Heading: rush.heading,
+        }
+        .encode()?;
+        visit.broadcast_space_except(&dash);
+        frames.push(dash);
+        visit.set_action_position(rush.end, rush.heading);
+    }
     apply_cast_abnormalities(
         &catalog,
         visit,
@@ -712,6 +770,40 @@ pub(in crate::game::combat) async fn play_skill(
         (now_stage, consumed_abnormality),
         &mut frames,
     )?;
+    // Edge spenders (Scythe) use up the Edge built so far.
+    if visit.combat.edge > 0
+        && skill_info
+            .as_ref()
+            .is_some_and(|skill| skill.categories.contains(&EDGE_SPENDER_CATEGORY))
+    {
+        visit.combat.edge = 0;
+        frames.push(visit.build_stat_update().encode()?);
+    }
+    // Command skills (`spiritAttack`, `spiritFollow`, ...) order the caster's summons.
+    if let Some((command, radius)) = skill_info.as_ref().and_then(|skill| {
+        skill
+            .summon_command
+            .map(|command| (command, skill.attack_range))
+    }) {
+        npcs.lock().command_player_summons(
+            visit.character().Id,
+            command,
+            (cast.target, xyz, radius),
+        );
+    }
+    // `SummonNpc` targetings call their NPC at the targeting time (speed-scaled).
+    if let Some(summon) = tera_assets::player_summon(template_id, player_skill_id) {
+        if summon.delay_ms == 0 {
+            frames.extend(summon_for_skill(&catalog, &npcs, visit, player_skill_id)?);
+        } else {
+            let delay = scale_ms(summon.delay_ms as i32, speed).max(0) as u64;
+            visit.combat.pending_summons.push((
+                action_id,
+                player_skill_id,
+                now_stage + Duration::from_millis(delay),
+            ));
+        }
+    }
 
     // Held press inputs (block stances and charge-ups) never deal damage on press.
     let non_damaging =
@@ -884,7 +976,8 @@ pub fn play_item_skill(visit: &mut Visit, raw_skill_id: u32) -> io::Result<Vec<V
         started_at: now,
         next_stage_at: now + Duration::from_millis(1_000),
         stage_durations_ms: vec![1_000],
-        invincible_ms: 0,
+        cancel_at: now,
+        move_cancel_at: Some(now),
         speed: 1.0,
         moving: false,
         moves_caster: false,
@@ -896,6 +989,7 @@ pub fn play_item_skill(visit: &mut Visit, raw_skill_id: u32) -> io::Result<Vec<V
         hit_targets: HashSet::new(),
         stamina_drain: None,
         stamina_recovery_delay_ms: 0,
+        follow_up: None,
     });
     visit.broadcast_space_except(&stage);
     frames.push(stage);

@@ -30,7 +30,7 @@ async fn a_monster_hit_puts_a_peaceful_player_into_combat_stance() {
     let (address, server) = host_test_world(db, Arc::new(catalog), None, 1).await;
     let mut client = TestClient::connect(address, "first", 1).await;
 
-    // The player never casts: the historical status update starts the stance on PvE damage
+    // The player never casts: the status update starts the stance on PvE damage
     // taken, and the stance follows the hit.
     let hit = client.receive_next::<S_EACH_SKILL_RESULT>().await;
     assert_eq!(hit.Target, player_game_id(1));

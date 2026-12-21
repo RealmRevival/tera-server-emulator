@@ -32,8 +32,7 @@ fn main() -> io::Result<()> {
         "cargo:rustc-env=TERA_CATALOG_GENERATOR={:x}",
         digest.finalize()
     );
-    embed_world_tables("world", "world_tables.rs")?;
-    embed_world_tables("world_corrections", "world_corrections.rs")
+    embed_world_tables("world", "world_tables.rs")
 }
 
 #[path = "src/world_tables/layout.rs"]

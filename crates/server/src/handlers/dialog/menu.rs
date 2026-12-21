@@ -116,7 +116,7 @@ pub(super) const MENU_DIALOG: u32 = 1;
 pub(super) const ITEM_DIALOG: u32 = 4;
 /// Button type of a branch option or service entry.
 pub(super) const OPTION_BUTTON: u32 = 1;
-/// Button type of the historical task completion button (`완료버튼Text`); the GF client draws
+/// Button type of the task completion button (`완료버튼Text`); the GF client draws
 /// it as the bar at the bottom of the conversation with the interaction key.
 pub(super) const COMPLETE_BUTTON: u32 = 5;
 
@@ -127,7 +127,7 @@ pub(super) enum QuestButton {
     TurnIn,
 }
 
-/// Historical NPC menu button types of a quest entry: they choose the quest icon. Guild,
+/// NPC menu button types of a quest entry: they choose the quest icon. Guild,
 /// daily and the other quest types (and the repeatable variants, one higher) are not
 /// modelled yet.
 pub(super) fn quest_button(quest: &JournalQuest, state: QuestButton) -> u32 {

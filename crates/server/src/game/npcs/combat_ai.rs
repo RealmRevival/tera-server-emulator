@@ -16,7 +16,7 @@ use crate::damage::Roll;
 use super::{SpawnedNpc, WorldSpace, fights::NpcIndex};
 use crate::online::Online;
 
-/// Radians to TERA angle units, as the historical server converts them (slightly below
+/// Radians to TERA angle units (slightly below
 /// `32768 / PI`).
 const UNITS_PER_RADIAN: f32 = 10_430.219;
 
@@ -43,7 +43,7 @@ impl TargetView {
             char_id: 0,
             xyz: to,
             distance,
-            // Truncated to an integer, then wrapped to 16 bits like the historical server.
+            // Truncated to an integer, then wrapped to 16 bits.
             angle: (radians * UNITS_PER_RADIAN) as i32 as i16,
             class,
             health: 0.0,
@@ -71,7 +71,7 @@ impl TargetView {
     }
 }
 
-/// Historical target selection among the hate-list players a selector accepted: 0 the nearest
+/// Target selection among the hate-list players a selector accepted: 0 the nearest
 /// on the ground, 1 the farthest, 2 the smallest absolute world direction from the NPC, 3 the
 /// lowest and 4 the highest HP ratio, `PICK_FIRST` the first in aggro order and `PICK_RANDOM`
 /// one chosen by `roll` (`0..1`). Ties keep the earlier candidate.
@@ -97,14 +97,14 @@ fn pick(origin: [f32; 3], mode: u8, roll: f64, candidates: &[TargetView]) -> Opt
     })
 }
 
-/// Historical `GetTargetDir()`: the target direction minus the NPC heading, converted to
+/// `GetTargetDir()`: the target direction minus the NPC heading, converted to
 /// degrees with truncation toward zero. The difference is not wrapped, so a target just across
 /// the rear seam reads close to `-360` or `360`.
 fn target_dir(angle: i16, heading: i16) -> i32 {
     (i32::from(angle) - i32::from(heading)) * 360 / 65_536
 }
 
-/// Historical sector test of `PcTargetByDirectionEx`: the sector center is the heading plus the
+/// Sector test of `PcTargetByDirectionEx`: the sector center is the heading plus the
 /// authored direction, wrapped to 16 bits, and spans half the authored range on each side. The
 /// target angle may match directly or one full turn up or down.
 pub(super) fn in_sector(angle: i16, heading: i16, direction: i32, range: i32) -> bool {
@@ -251,7 +251,7 @@ impl AiWorld<'_> {
     }
 }
 
-/// The hits an NPC took in the last 64 seconds with their damage, the span of the historical
+/// The hits an NPC took in the last 64 seconds with their damage, the span of the
 /// per-second rings that `GetDamagedCount(seconds)` and `GetDamagePerSec(seconds)` sum.
 #[derive(Default)]
 struct DamagedHits(VecDeque<(Instant, i64)>);
@@ -282,7 +282,7 @@ impl DamagedHits {
         self.recent(seconds, now).count() as u32
     }
 
-    /// Damage over the last `seconds` divided by `seconds`, truncated like the historical
+    /// Damage over the last `seconds` divided by `seconds`, truncated with
     /// integer division; 0 for zero seconds.
     fn per_second(&self, seconds: u32, now: Instant) -> i64 {
         if seconds == 0 {
@@ -292,7 +292,7 @@ impl DamagedHits {
     }
 }
 
-/// The historical AI attack history: a ring of the last ten work IDs. The slot index starts
+/// AI attack history: a ring of the last ten work IDs. The slot index starts
 /// at zero and advances before each write, so the first work lands in slot one.
 #[derive(Default, Clone, Copy)]
 struct RecentWorks {
@@ -369,8 +369,8 @@ impl CombatAiState {
         (Some(index), Some(now.saturating_duration_since(started)))
     }
 
-    /// Notes that a member of the NPC's party died, for `IsPartyNpcDead`. Like the historical
-    /// flag, which entering combat clears, only a death during the NPC's fight counts.
+    /// Notes that a member of the NPC's party died, for `IsPartyNpcDead`. Entering
+    /// combat clears the flag, so only a death during the NPC's fight counts.
     pub(super) fn note_party_death(&mut self) {
         if self.started.is_some() {
             self.party_member_died = true;
@@ -550,6 +550,10 @@ impl SpawnedNpc {
                     .as_ref()
                     .and_then(|party| party.boss),
                 summoner: self.summoner.map(|summoner| summoner.id),
+                owner: self
+                    .player_owner
+                    .as_ref()
+                    .map(|owner| (owner.char_id, owner.target)),
             },
             work_counts: &self.combat_ai.work_counts,
             spawns_started: self.combat_ai.spawns_started,
@@ -660,8 +664,8 @@ impl SpawnedNpc {
         Chosen::Act(action)
     }
 
-    /// Checks the short-term triggers and queues the work of the first that fires. Like the
-    /// historical `ShorttermTarget`, this runs whenever the NPC is free to act, before the
+    /// Checks the short-term triggers and queues the work of the first that fires.
+    /// `ShorttermTarget` runs whenever the NPC is free to act, before the
     /// pause between ordinary attacks.
     pub(super) fn fire_trigger(
         &mut self,
@@ -717,6 +721,10 @@ impl SpawnedNpc {
                     .as_ref()
                     .and_then(|party| party.boss),
                 summoner: self.summoner.map(|summoner| summoner.id),
+                owner: self
+                    .player_owner
+                    .as_ref()
+                    .map(|owner| (owner.char_id, owner.target)),
             },
             work_counts: &self.combat_ai.work_counts,
             spawns_started: self.combat_ai.spawns_started,
@@ -812,6 +820,8 @@ struct NpcView<'a> {
     party: &'a [tera_datacenter::EventNpc],
     boss: Option<tera_datacenter::EventNpc>,
     summoner: Option<u64>,
+    /// The player who summoned it, with the NPC that player last struck.
+    owner: Option<(i32, Option<u64>)>,
 }
 
 impl NpcView<'_> {
@@ -867,7 +877,7 @@ struct Situation<'a> {
 }
 
 /// Checks `conditions` in order and returns the player the work aims at when they all hold.
-/// Like the historical AI, a target selector (`PcTargetByDirection`, `...Ex`, `...Hp`, ...)
+/// A target selector (`PcTargetByDirection`, `...Ex`, `...Hp`, ...)
 /// chooses a player of the hate list, and the conditions after it look at that player.
 fn holds(conditions: &[NpcAiCondition], at: &Situation<'_>) -> Option<TargetView> {
     holds_from(conditions, at, at.target)
@@ -1255,17 +1265,26 @@ fn evaluate(
                 .unwrap_or(0.0);
             compare(op, f64::from(distance), f64::from(*value))
         }
-        NpcAiCondition::Owner => at
-            .npc
-            .summoner
-            .and_then(|owner| at.world.npc_view(at.origin, owner))
-            .map(Some),
-        NpcAiCondition::OwnerTarget => at
-            .npc
-            .summoner
-            .and_then(|owner| at.world.npcs?.get(&owner)?.aggro_target)
-            .and_then(|player| at.world.player_view(at.origin, player))
-            .map(Some),
+        NpcAiCondition::Owner => match at.npc.owner {
+            Some((owner, _)) => at.world.player_view(at.origin, owner).map(Some),
+            None => at
+                .npc
+                .summoner
+                .and_then(|owner| at.world.npc_view(at.origin, owner))
+                .map(Some),
+        },
+        // A player's summon aims at the monster its owner last struck.
+        NpcAiCondition::OwnerTarget => match at.npc.owner {
+            Some((_, target)) => target
+                .and_then(|npc| at.world.npc_view(at.origin, npc))
+                .map(Some),
+            None => at
+                .npc
+                .summoner
+                .and_then(|owner| at.world.npcs?.get(&owner)?.aggro_target)
+                .and_then(|player| at.world.player_view(at.origin, player))
+                .map(Some),
+        },
         NpcAiCondition::PlayerInReaction {
             direction,
             range: spread,
@@ -1515,6 +1534,7 @@ mod tests {
                     party: &[],
                     boss: None,
                     summoner: None,
+                    owner: None,
                 },
                 work_counts: &self.work_counts,
                 spawns_started: 0,
@@ -1595,7 +1615,7 @@ mod tests {
                 compare: Compare::Equal
             }
         ));
-        // Without a skill yet the historical value is capped at 60 seconds.
+        // Without a skill yet the value is capped at 60 seconds.
         assert!(check(
             &at,
             NpcAiCondition::SecondsSinceSkill {
@@ -2042,7 +2062,7 @@ mod tests {
     }
 
     #[test]
-    fn target_view_uses_the_historical_angle_conversion() {
+    fn target_view_uses_the_tera_angle_conversion() {
         let view = TargetView::new([0.0; 3], [0.0, 100.0, 0.0], 100.0, None);
         assert_eq!(
             view.angle,

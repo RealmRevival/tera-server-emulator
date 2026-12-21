@@ -8,5 +8,6 @@ pub(crate) mod passive_conditions;
 pub(crate) mod progression;
 pub(crate) mod stat_sheet;
 pub(crate) mod stats;
+pub(crate) mod terrain;
 pub(crate) mod territory;
 pub(crate) mod vitals;

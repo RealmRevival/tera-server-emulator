@@ -4,7 +4,7 @@
 //! run here,
 //! inside the target player's session, so a command can change live state (level, vitals,
 //! quests, cooldowns) and send the matching packets. `assets/gm/commands.tsv` catalogues every
-//! command of the historical server's console; `tera_assets::gm::IMPLEMENTED` lists the ones
+//! GM console command; `tera_assets::gm::IMPLEMENTED` lists the ones
 //! this server runs, and one of the category modules (`character`, `world`, `items`, `npc`,
 //! `dungeon`, `achievements`, `quest`) must handle each of them.
 

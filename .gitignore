@@ -27,3 +27,4 @@ docs/LOCAL_NOTES.md
 *.local.md
 /target/
 .cargo/config.toml
+local/

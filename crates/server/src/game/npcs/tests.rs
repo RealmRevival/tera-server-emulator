@@ -759,7 +759,7 @@ fn hate_list_targets_the_highest_entry_with_the_new_target_bonus() {
     // The first target also receives `newTargetAggroBonus` (100).
     assert_eq!(npc.threat[&1], 400.0);
 
-    // 350 < 400: no switch, the historical server has no other hysteresis.
+    // 350 < 400: no switch without further hysteresis.
     registry.apply_damage(space, id, 2, 350).unwrap();
     assert_eq!(registry.npcs[&id].aggro_target, Some(1));
     let result = registry.apply_damage(space, id, 2, 100).unwrap();

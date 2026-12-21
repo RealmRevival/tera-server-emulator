@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! The single path from a gameplay event to a committed quest step.
 //!
-//! As on the historical server, an event source (a kill, a gathered node, a used item, a learned
+//! An event source (a kill, a gathered node, a used item, a learned
 //! skill, a reached area) only reports what the event credits on the player's current tasks.
 //! This module picks the transition every source shares, commits it together with its effects in
 //! one transaction, and then refreshes the client in one fixed order:
@@ -244,8 +244,8 @@ pub(crate) fn run(
     Ok(progress)
 }
 
-/// A finished goal's final count, sent before the journal moves on (like the historical
-/// `Task::SetTaskGoal` before `GoNextTask`), while the client still associates it with its
+/// A finished goal's final count, sent before the journal moves on,
+/// while the client still associates it with its
 /// mobs or nodes.
 fn closing_frame(
     store: &Store,

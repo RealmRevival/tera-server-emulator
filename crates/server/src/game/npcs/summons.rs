@@ -148,7 +148,7 @@ impl NpcRegistry {
     }
 }
 
-/// Like the historical placement, the offset's length is laid out at the anchor's heading
+/// The offset's length is laid out at the anchor's heading
 /// minus the offset's own angle.
 fn summon_position(anchor: [f32; 3], heading: i16, member: &NpcAiSpawnMember) -> [f32; 3] {
     let distance = member.x.hypot(member.y);

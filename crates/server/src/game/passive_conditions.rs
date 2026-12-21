@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! Passivities that scale damage only under a condition (`Passive@condition`).
 //!
-//! The historical server resolves the passivities whose condition holds and adds their shares
+//! Resolves the passivities whose condition holds and adds their shares
 //! (`value − 1`) per kind: damage dealt (152) and skill power (161) on attack, damage taken
 //! (102) when hit. Each kind then scales the damage once. Conditions the emulator cannot
 //! judge yet (reaction states, enraged or aggro-holding monsters) never hold.

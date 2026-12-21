@@ -4822,26 +4822,25 @@ dependencies = [
 
 [[package]]
 name = "tera-assets"
-version = "0.3.0-alpha"
+version = "0.3.1-alpha"
 dependencies = [
  "emu-assets",
 ]
 
 [[package]]
 name = "tera-codegen"
-version = "0.3.0-alpha"
+version = "0.3.1-alpha"
 dependencies = [
- "roxmltree",
  "tera-assets",
 ]
 
 [[package]]
 name = "tera-crypto"
-version = "0.3.0-alpha"
+version = "0.3.1-alpha"
 
 [[package]]
 name = "tera-database"
-version = "0.3.0-alpha"
+version = "0.3.1-alpha"
 dependencies = [
  "rusqlite",
  "tera-assets",
@@ -4850,7 +4849,7 @@ dependencies = [
 
 [[package]]
 name = "tera-datacenter"
-version = "0.3.0-alpha"
+version = "0.3.1-alpha"
 dependencies = [
  "aes",
  "emu-reporting",
@@ -4868,7 +4867,7 @@ dependencies = [
 
 [[package]]
 name = "tera-launcher"
-version = "0.3.0-alpha"
+version = "0.3.1-alpha"
 dependencies = [
  "emu-launcher-core",
  "emu-launcher-ui",
@@ -4884,7 +4883,7 @@ dependencies = [
 
 [[package]]
 name = "tera-portal"
-version = "0.3.0-alpha"
+version = "0.3.1-alpha"
 dependencies = [
  "axum",
  "serde_json",
@@ -4893,11 +4892,11 @@ dependencies = [
 
 [[package]]
 name = "tera-protocol"
-version = "0.3.0-alpha"
+version = "0.3.1-alpha"
 
 [[package]]
 name = "tera-server"
-version = "0.3.0-alpha"
+version = "0.3.1-alpha"
 dependencies = [
  "axum",
  "emu-gm-bridge",

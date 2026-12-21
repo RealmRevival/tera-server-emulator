@@ -198,7 +198,7 @@ pub(super) fn compute_markers(
                 );
             }
         } else if let Some(task) = quest.task(row.step) {
-            // The historical server shows the turn-in marker on a task's NPC whenever that task
+            // Show the turn-in marker on a task's NPC whenever that task
             // pays a reward (59901's bark sample delivery to Glennock), not only once the
             // quest waits for its final turn-in.
             let marker = match (quest.is_mission, task.reward_group != 0) {

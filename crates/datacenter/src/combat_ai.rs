@@ -9,14 +9,14 @@ use serde::{Deserialize, Serialize};
 pub struct NpcCombatAi {
     pub attacks: Vec<NpcAiAttack>,
     pub flee: Option<NpcFlee>,
-    /// Historical `ShorttermTarget` works: when their conditions hold the NPC starts their
+    /// `ShorttermTarget` works: when their conditions hold the NPC starts their
     /// attack at once (the Argon Predator starts its argon spike phase below 80% HP).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub triggers: Vec<NpcAiTrigger>,
     /// The groups its `dynamicSpawn` works summon, with members resolved from the NPC's party.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub spawns: Vec<NpcAiSpawn>,
-    /// Historical `PatternList/Pattern` rows when the AI has more than the default one: each
+    /// `PatternList/Pattern` rows when the AI has more than the default one: each
     /// gives the work and trigger weights of its HP range in its pattern list. Without phases,
     /// the works' and triggers' own probabilities (the default pattern) apply.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -55,7 +55,7 @@ pub enum TurnKind {
     ToSpawn,
 }
 
-/// One historical pattern: the weights an NPC uses while its pattern list is `list` and its HP
+/// One AI pattern: the weights an NPC uses while its pattern list is `list` and its HP
 /// ratio lies in `min_health..max_health` (the default pattern covers whatever the others do
 /// not).
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -106,7 +106,7 @@ pub struct NpcParty {
     pub boss: Option<crate::EventNpc>,
 }
 
-/// A historical `DynamicSpawn` group: NPCs a work summons around the NPC or its target.
+/// A `DynamicSpawn` group: NPCs a work summons around the NPC or its target.
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct NpcAiSpawn {
@@ -114,8 +114,8 @@ pub struct NpcAiSpawn {
     pub members: Vec<NpcAiSpawnMember>,
 }
 
-/// One summoned NPC. `x, y, z` are (forward, side, up) from the anchor: the historical
-/// placement turns the offset by the anchor's heading minus the offset's own angle.
+/// One summoned NPC. `x, y, z` are (forward, side, up) from the anchor: placement
+/// turns the offset by the anchor's heading minus the offset's own angle.
 #[derive(Clone, Copy, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct NpcAiSpawnMember {
@@ -206,7 +206,7 @@ pub struct NpcAiMove {
     pub relative: bool,
 }
 
-/// Historical `StWork`: a condition checked before every attack choice.
+/// `StWork`: a condition checked before every attack choice.
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct NpcAiTrigger {
@@ -258,7 +258,7 @@ pub enum NpcAiCondition {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         min_stacks: Option<u32>,
     },
-    /// `GetTargetDir() > n`. The historical value is the target direction minus the NPC heading,
+    /// `GetTargetDir() > n`: the target direction minus the NPC heading,
     /// in degrees truncated toward zero and not wrapped, so it ranges over `-359..=359`.
     TargetDirAbove(i32),
     /// `GetTargetDir() < n`.
@@ -301,7 +301,7 @@ pub enum NpcAiCondition {
     /// `IsInAnger() == expected`: whether the NPC is in anger mode.
     InAnger(bool),
     /// `GetDamagedCount(seconds) <op> n`: hits the NPC took in the last `seconds` seconds
-    /// (at most 64, the length of the historical per-second ring).
+    /// (at most 64, the length of the per-second ring).
     DamagedCount {
         seconds: u32,
         compare: Compare,
@@ -355,7 +355,7 @@ pub enum NpcAiCondition {
         value: u32,
     },
     /// `GetNpcCountInRange(range) <op> n`: other living NPCs of the NPC's side within
-    /// `range` (the historical list is the NPC's group).
+    /// `range` (among the NPC's group).
     NpcsInRange {
         range: f32,
         compare: Compare,
@@ -542,8 +542,7 @@ pub enum NpcAiCondition {
 pub struct CategoryUse {
     pub category: i32,
     /// `None`: the player is casting such a skill now. `Some(s)`: the player started one
-    /// within the last `s` seconds and after the NPC last asked, like the historical recent
-    /// skill check.
+    /// within the last `s` seconds and after the NPC last asked.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub within_seconds: Option<u32>,
 }

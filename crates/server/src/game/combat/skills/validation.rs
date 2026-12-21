@@ -52,6 +52,34 @@ pub(super) fn prepare_cast(
     let evasive = skill_info.as_ref().is_some_and(|skill| {
         skill.is_non_damaging && (skill.stamina_cost.is_some() || skill.moves_caster)
     });
+    // A new cast interrupts the playing skill only from its `rearCancelStartTime`. Before that
+    // only its chains, evasive moves and a lock-on skill firing at its targets may cut in;
+    // cancelling unconditionally let queued presses cut Blade Draw and other skills short.
+    let now = tokio::time::Instant::now();
+    let locked = visit.combat.active_skill.as_ref().is_some_and(|active| {
+        !active.pressed
+            && now < active.cancel_at
+            && !(!cast.targets.is_empty()
+                && skill_template(active.skill_id) == requested_template_skill)
+    });
+    if locked
+        && !evasive
+        && !chains_from_previous(
+            catalog,
+            visit,
+            requested_template_skill,
+            player_skill_id,
+            consumed_abnormality,
+        )
+    {
+        *frames = vec![
+            S_CANNOT_START_SKILL {
+                SkillId: requested_skill_id,
+            }
+            .encode()?,
+        ];
+        return Ok(None);
+    }
     // The requested skill keeps its own cooldown when it was redirected.
     let cooldown_info = catalog
         .combat
@@ -119,7 +147,7 @@ pub(super) fn prepare_cast(
             ];
             return Ok(None);
         }
-        // `showCoolTime` is display-only on the client; the historical server only starts
+        // `showCoolTime` is display-only on the client; only start
         // cooldowns from `coolTime`. Chain openers (e.g. Quick Dash 400100 -> 400130) leave
         // the first cast free and only trigger the cooldown on the follow-up cast, while
         // still refusing a new opener while that follow-up cooldown is running.
@@ -193,8 +221,8 @@ pub(super) fn prepare_cast(
                 .encode()?,
             );
             // When a zero-cooldown opener redirects into a terminal follow-up (e.g. Quick Dash
-            // 400100 -> 400130), mirror the follow-up cooldown onto the opener like the historical
-            // global category cooldown so the hotbar button shows and enforces the cooldown.
+            // 400100 -> 400130), mirror the follow-up cooldown onto the opener
+            // so the hotbar button shows and enforces the cooldown.
             if requested_template_skill != info.skill_id
                 && info.connect_next_skill_id == 0
                 && info.connections.is_empty()

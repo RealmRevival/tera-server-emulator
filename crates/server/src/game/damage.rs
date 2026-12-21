@@ -394,7 +394,7 @@ fn combined_power(
 
 /// The defender's physical or magical defence after the attacker's flat reduction and piercing.
 ///
-/// The historical server subtracts the flat reduction first and keeps the result between
+/// Subtracts the flat reduction first and keeps the result between
 /// `-max_ignore_defence` and the raw defence. Piercing then scales only a non-negative result
 /// by `1 - min(piercing / (piercing + damage_penetration_const), max_damage_penetration)`.
 fn type_defence(raw: f64, ignore: f64, piercing: f64) -> f64 {

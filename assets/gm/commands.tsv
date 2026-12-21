@@ -1,549 +1,549 @@
 command	source	category	scope	params	usage	summary
-accept_revival	tw	character	in			Accept a pending resurrection.
-add_actpoint	tw	character	in			Add action points.
-add_exp	tw	character	in	amount:int:1:2000000000:100000	<amount>	Grant experience (up to 1,000,000,000).
-add_hp	tw	character	in	amount:int:-2000000000:2000000000:1000	<amount>	Change HP by a positive or negative amount.
-add_maxactpoint	tw	character	in			Raise the action point maximum.
-add_mp	tw	character	in	amount:int:-2000000000:2000000000:1000	<amount>	Change MP by a positive or negative amount.
-add_st	tw	character	in	amount:int:-100000:100000:100	<amount>	Add stamina.
-atk_speed	tw	character	in	multiplier:text:::2	<multiplier>	Set your attack speed multiplier.
-autorevivaltime	tw	character	in		<minutes>	Set the automatic revival time (server-wide).
-change_exp_gain_data	tw	character	in			Change the experience gain table.
-change_npc_to_user	tw	character	in			Return from an NPC transformation.
-change_user_status	tw	character	in			Change your combat status.
-change_user_to_npc	tw	character	in			Transform into an NPC.
-clear_all_social	tw	character	in			Forget every social animation.
-expdiv	tw	character	in			Set the experience divider for monster kills.
-force_change_user_status	tw	character	in			Force a combat status change.
-forever_hero_select	tw	character	in			Keep the hero selection open.
-forget_social	tw	character	in			Forget a social animation.
-freeze_condition	tw	character	in		on|off	Freeze your condition value.
-ghost	tw	character	in			Toggle ghost mode (walk through collisions).
-iamtheflashman	tw	character	in	multiplier:text:::2	<multiplier>	Change your movement speed multiplier.
-icanseedeadpeople	tw	character	in			Toggle GM invisibility for yourself.
-idle_social_stop	tw	character	in			Stop the idle social animation.
-invincible	tw	character	in	state?:text:::	[on|off]	Monsters see you but cannot damage you.
-invisible	tw	character	in	state?:text:::on	on|off	Monsters do not notice you outside combat.
-itisagooddaytodie	tw	character	in	state?:text:::		Toggle invincibility (no damage taken).
-killme	tw	character	in			Kill yourself.
-killme2	tw	character	in			Kill yourself without the death penalty.
-learn_social	tw	character	in			Learn a social animation.
-level	tw	character	in	level:int:1:70:70	<level>	Set your level.
-mpfull	tw	character	in	state?:text:::	[on|off]	Keep MP full.
-nodie	tw	character	in	state?:text:::	[on|off]	Keep HP at 1 or more whatever hits you.
-nonrecovery_actpoint	tw	character	in			Toggle action point recovery off.
-nonrecovery_hp	tw	character	in	state?:text:::on	on|off	Turn natural HP recovery off or on.
-nonrecovery_mp	tw	character	in	state?:text:::on	on|off	Turn natural MP recovery off or on.
-nonrecovery_st	tw	character	in	state?:text:::on	[on|off]	Turn natural stamina recovery off or on.
-perfect_level	tw	character	in	level:int:1:70:65	<level>	Set your level and learn the matching skills.
-prisoner	tw	character	in			Send a character to prison.
-recalc_stat	tw	character	in			Recalculate your stats.
-resurrection	tw	character	in			Resurrect in place.
-set_condition	tw	character	in		<value>	Set your condition value.
-set_custom_string	tw	character	in			Set a custom character string.
-set_exp	tw	character	in	exp:int:0:2000000000:0		Set your experience in the current level.
-set_pc_level	tw	character	in	level:int:1:70:70		Set the level of a character.
-set_walk_speed	tw	character	in			Set your walking speed.
-setrestbonus	tw	character	in		<amount>	Set rested experience.
-show_condition	tw	character	in			Show your condition (fatigue) value.
-show_social_learn	tw	character	in			Show learnable social animations.
-show_user_status	tw	character	in			Print your status (level, HP, MP, experience, position).
-skip_hero_select	tw	character	in			Skip the hero selection.
-social	tw	character	in	social:int:1:2000000000:31	<social>	Play a social animation.
-speed	tw	character	in	multiplier:text:::2	<multiplier>	Set your movement speed multiplier (3 or more can disconnect the client).
-stfull	tw	character	in	state?:text:::on	[on|off]	Keep stamina full.
-use_exp_gain_data	tw	character	in			Use an experience gain table.
-userawake	tw	character	in			Awaken your character.
-allow_teleport	tw	movement	in		on|off	Allow teleporting in restricted areas such as the tutorial.
-block_load_topo_progress	tw	movement	in			Block zone loading progress.
-bookmark	tw	movement	in		<bookmark_id>	Teleport to a GM bookmark.
-flyspeed	tw	movement	in		<multiplier>	Set the flight speed multiplier.
-force_load_topo	tw	movement	in			Reload the current zone.
-free_flight	tw	movement	in		on|off	Keep the flight gauge from draining.
-gopos	tw	movement	in	x:int:-1000000:1000000:0;y:int:-1000000:1000000:0;z:int:-1000000:1000000:0		Teleport to a position in your zone.
-goto	tw	movement	in		<character>	Teleport to another character.
-iwanttomove	tw	movement	in	zone:int:1:100000:5;x:int:-1000000:1000000:16260;y:int:-1000000:1000000:1253;z:int:-1000000:1000000:-4410		Teleport to a zone and position.
-jumpto	tw	movement	in	zone:int:1:65535:827;template:int:1:2000000000:5017	<hunting_zone> <npc_template>	Teleport to an NPC.
-move_to_village	tw	movement	in			Teleport to the nearest village.
-pegasus	tw	movement	in			Start a Pegasus flight.
-set_pc_loc	tw	movement	in			Set the saved location of a character.
-showpos	tw	movement	in			Show your position.
-shuttle	tw	movement	in			Board a shuttle.
-summonParty	tw	movement	in			Summon your whole party to you.
-teleport	tw	movement	in	zone:int:1:100000:5;x:int:-1000000:1000000:16260;y:int:-1000000:1000000:1253;z:int:-1000000:1000000:-4410	<zone> <x> <y> <z>	Teleport to a zone and position.
-teleport_channel	tw	movement	in			Move to another channel of the current zone.
-whereis	tw	movement	in			Show the zone and position of a character.
-add_mat_enchant	tw	items	in		<item> <stage> [multiplier]	Grant the enchant materials of an item stage.
-add_mat_upgrade	tw	items	in		<item> <stage> <masterwork 0|1>	Grant the upgrade materials of an item.
-box_prob	tw	items	in			Print box probabilities.
-clearware	tw	items	in			Delete every item and all money in your bank.
-cube_prob	tw	items	in			Print cube probabilities.
-drop_all_items	tw	items	in			Drop every inventory item.
-dropitem	tw	items	in	item:int:1:2000000000:6552;count?:int:1:100000:1	<item> [count]	Drop an item on the ground.
-enchantitemsuccess	tw	items	in		-1|0|1	Force enchanting to fail, use its odds, or succeed (server-wide).
-fast_box	tw	items	in		on|off	Open boxes without the extra click.
-fast_cube	tw	items	in			Toggle instant cube results.
-guild_ware_range	tw	items	in			Print a slot range of the guild bank.
-increaseinvensize	tw	items	in		<slots>	Expand the inventory.
-insert_item	tw	items	in	item_id:int:1:999999999:6552;count?:int:1:9999:1		Put an item in your inventory.
-item_add	tw	items	in	item_id:int:1:999999999:6552;count?:int:1:9999:1		Put an item in your inventory.
-item_del	tw	items	in	item:int:1:2000000000:6552;amount?:int:1:100000:1	<item> [amount]	Delete an inventory item.
-item_list	tw	items	in			Print your inventory.
-item_multidel	tw	items	in			Delete several inventory items.
-itemlevel	tw	items	in			Set your item level.
-lootitem	tw	items	in	range:int:1:10000:500	<range>	Loot every drop in range.
-makeitem	tw	items	in	item_id:int:1:999999999:6552;count?:int:1:9999:1	<item> [count] [enchant] [masterwork]	Create an item, optionally enchanted or as a masterwork.
-makeitem_damage	tw	items	in			Create a damaged item.
-makeitem_op	tw	items	in			Create an item with bonus options.
-makeitem_range	tw	items	in	first:int:1:2000000000:6552;last?:int:1:2000000000:6560;amount?:int:1:10000:1	<first_item> [last_item] [amount]	Create every item in an ID range.
-makeitems	tw	items	in	items:text:::6552 5 6560 1	<item> <amount>...	Create several items.
-makematerial	tw	items	in			Create crafting materials.
-makeplaytestitem	tw	items	in			Create a playtest item set.
-makeqbitem	tw	items	in			Create an item for quest testing.
-maketestitem	tw	items	in		[enchant]	Create level-appropriate test equipment.
-merge_item	tw	items	in			Merge item stacks.
-open_all_box	tw	items	in			Open every box in your inventory.
-rightbaseitem	tw	items	in			Create the base equipment for your class and level.
-sealitemnow	tw	items	in		1|0	Bind items without their time limit (server-wide).
-set_equipexp	tw	items	in		<value>	Set the experience of worn equipment.
-set_gamble_master	tw	items	in		on|off	Enable fixed Pandora's box results.
-set_gamble_property	tw	items	in		probe <attempt> <hit> <success>	Set the Pandora's box result per attempt.
-set_temper_ratio	tw	items	in			Set item temper ratios.
-show_items	tw	items	in			Print your inventory with database IDs.
-show_temper_window	tw	items	in			Open the item temper window.
-showinven	tw	items	in	name?:text:::Boris	[character]	Print another character's inventory.
-style_ware_range	tw	items	in			Print a slot range of the style bank.
-temper_item	tw	items	in			Temper (reroll bonuses of) an equipped item.
-unidentifysuccess	tw	items	in			Force the next identification to succeed.
-ware_list	tw	items	in			Print the bank contents.
-ware_range	tw	items	in			Print a slot range of the bank.
-limited_drop_reset_point	tw	economy	in		<gauge>	Reset limited drop gauge points.
-limited_drop_set_point	tw	economy	in		<gauge> <points>	Set limited drop gauge points.
-makemoney	tw	economy	in	amount:int:1:2000000000:100000	<amount>	Add money (copper).
-reset_all_user_vip_store	tw	economy	in			Reset every VIP store.
-reset_masstige_status	tw	economy	in			Reset prestige gauges and tokens.
-set_money	tw	economy	in	amount:int:0:2000000000:100000	<amount>	Set your money (copper).
-set_token_exchange_point	tw	economy	in		<gauge> <points>	Grant token exchange points.
-setmoney	tw	economy	in	amount:int:0:2000000000:100000	[character] <amount>	Set a character's money (copper).
-show_limited_drop_info	tw	economy	in		<gauge>	Show limited drop gauge points.
-buy_styleshop_item	tw	commerce	in			Buy a style shop item.
-item_trade	tw	commerce	in			Toggle tradability of an item.
-store_changeinfo	tw	commerce	in			Change store information.
-trade_accept	tw	commerce	in			Accept a pending trade request.
-trade_additem	tw	commerce	in			Add an item to the open trade window.
-trade_request	tw	commerce	in			Send a trade request on behalf of a character.
-vm_buy	tw	commerce	in			Buy from a vending machine.
-vm_edit_buy	tw	commerce	in			Edit a vending machine buy list.
-vm_edit_sell	tw	commerce	in			Edit a vending machine sell list.
-vm_sell	tw	commerce	in			Sell to a vending machine.
-vm_show_buy	tw	commerce	in			Show a vending machine buy list.
-vm_show_sell	tw	commerce	in			Show a vending machine sell list.
-parcel_fee	tw	mail	in			Set the parcel postage fee.
-parcel_recv	tw	mail	in	parcel:int:1:2000000000:1	<parcel>	Receive a parcel.
-parcel_return	tw	mail	in		<seconds>	Set the parcel return time.
-parcel_send	tw	mail	in	name:text:::Boris;item?:int:0:2000000000:6552;amount?:int:1:100000:1;money?:int:0:2000000000:0	<character> [item] [amount] [money]	Send a parcel.
-recv_all_parcel	tw	mail	in			Receive every parcel.
-add_daily_clear_count	tw	quests	in			Add a daily clear.
-block_quest	tw	quests	in			Block a quest from starting.
-change_daily_quest_record_reset_hour	tw	quests	in		<0-24>	Set the daily quest count reset hour.
-change_daily_quest_seed_reset_hour	tw	quests	in		<group> <0-24>	Set the daily quest regeneration hour.
-clear_daily_quest_complete	tw	quests	in			Delete today's daily quest records.
-clear_quest	tw	quests	in	quest_id?:int:1:99999999:	[quest]	Reset one quest, or every quest without an ID.
-clear_seren_guide	tw	quests	in			Clear the guide quest line.
-complete_all_quest	tw	quests	in			Complete every quest in your journal.
-fail_quest	tw	quests	in	quest:int:1:2000000000:59901	<quest>	Fail a quest.
-finish_tutorial	tw	quests	in			Finish the tutorial.
-get_quest	tw	quests	in	quest_id:int:1:99999999:59901		Print a quest's state.
-is_tutorial_user	tw	quests	in			Show whether you are in the tutorial.
-jump_task	tw	quests	in	quest_id:int:1:99999999:59901;task:int:1:1000:2		Move a quest to a given task.
-next_task	tw	quests	in	quest_id:int:1:99999999:59901	<quest>	Advance a quest to its next task.
-recv_daily_bonus	tw	quests	in			Receive the daily bonus.
-recv_weekly_bonus	tw	quests	in			Receive the weekly bonus.
-refresh_quest	tw	quests	in			Resend your quest journal.
-reset_add_compensation_count	tw	quests	in			Reset additional reward counts.
-reset_daily_event_quest	tw	quests	in			Reset daily play guide quests.
-reset_daily_quest	tw	quests	in			Regenerate daily quests.
-reset_delivery_list	tw	quests	in			Reset delivery quests.
-set_add_compensation_count	tw	quests	in			Set additional reward counts.
-set_tutorial_user	tw	quests	in			Set the tutorial state.
-show_chapter	tw	quests	in			Show the story chapter screen.
-start_quest	tw	quests	in	quest_id:int:1:99999999:59901;task?:int:1:1000:1	<quest> [task]	Start a quest.
-start_seren_guide	tw	quests	in			Start the guide quest line.
-task_goal	tw	quests	in		<quest> 0 <count>	Credit the current task's goal.
-clear_all_crest	tw	skills	in			Forget every glyph.
-clear_all_skill	tw	skills	in			Forget every learned skill except the basic ones.
-clearcool	tw	skills	in			Reset every skill and item cooldown.
-crest	tw	skills	in	crest:int:1:2000000000:25002	<glyph>	Learn a glyph.
-crest_all	tw	skills	in			Create every glyph of your class (expand the inventory first).
-crest_window	tw	skills	in			Open the glyph window.
-forget_skill	tw	skills	in	skill_id:int:1:999999999:10100		Forget a learned skill.
-learn_skill	tw	skills	in	skill_id:int:1:999999999:10100		Learn a skill.
-nocool	tw	skills	in	state?:text:::	[on|off]	Skills and items ignore their cooldowns.
-passive_off	tw	skills	in	passivity?:int:1:2000000000:100100	[passivity]	Disable a passivity on yourself.
-passive_on	tw	skills	in	passivity:int:1:2000000000:100100	<passivity>	Apply a passivity to yourself (repeat to stack).
-passive_see	tw	skills	in		on|off	Show the passivities applied to you.
-passive_show	tw	skills	in			Print your active passivities.
-show_skill_learn	tw	skills	in			Open the skill learning window.
-abnormality	tw	abnormalities	in	abnormality_id:int:1:999999999:98270001;duration_ms?:int:50:3600000:10000	<abnormality> [duration_ms]	Apply an abnormality to yourself.
-abnormality_off	tw	abnormalities	in	abnormality_id:int:1:999999999:98270001	<abnormality>	Remove an abnormality from yourself.
-abnormality_show	tw	abnormalities	in			List your abnormalities.
-abnormality_time	tw	abnormalities	in	abnormality_id:int:1:999999999:98270001;duration_ms:int:50:3600000:60000		Apply an abnormality for a given time.
-charm	tw	abnormalities	in		<charm_effect>	Apply a charm effect.
-clearallabnormality	tw	abnormalities	in			Remove every buff, including paid ones.
-clearbuff	tw	abnormalities	in			Remove every buff, potion and charm from yourself.
-holdabnormality_clear	tw	abnormalities	in			Clear held abnormalities.
-allabnormality	tw	combat	in			Toggle every abnormality landing.
-allhit	tw	combat	in			Toggle every attack hitting.
-allreaction	tw	combat	in			Toggle every reaction landing.
-breakshield	tw	combat	in			Break the target's shield.
-cancelaction	tw	combat	in			Cancel the action you are playing.
-critical	tw	combat	in			Toggle forced critical hits.
-damage	tw	combat	in	range:int:1:10000:500;damage:int:1:2000000000:1000	<range> <damage>	Deal damage to the NPCs in range.
-ignoreskilllos	tw	combat	in			Ignore line of sight for skills.
-nomod	tw	combat	in			Toggle damage modifiers off.
-reaction	tw	combat	in		<1-5>	Play a reaction on yourself: 1 flinch, 2-3 knockdown, 4-5 stun (5 repeats).
-skill_miss_limit	tw	combat	in			Set the skill miss limit.
-aibehavior	tw	npcs	in		on|off [range]	Log the AI behaviour of nearby NPCs.
-aiskill	tw	npcs	in			Toggle NPC AI skill logging.
-angry	tw	npcs	in	range?:int:1:10000:500	[range]	Enrage the NPCs in range until they die.
-calmdown	tw	npcs	in	range?:int:1:10000:500	[range]	Calm the enraged NPCs in range.
-change_npc_ai	tw	npcs	in		<range> <hunting_zone> <npc> <pattern>	Change the AI pattern of an NPC template in range.
-change_npc_stat	tw	npcs	in		<range> [ratio] [stat]	Multiply a stat (all by default) of NPCs in range; ratio 1 restores the template.
-change_worldspawn_lifetime	tw	npcs	in			Change the lifetime of world spawns.
-changenpc	tw	npcs	in		<range> <hunting_zone> <pattern>	Change the AI pattern of NPCs in range.
-changenpcangermode	tw	npcs	in			Set the targeted NPC's enrage state.
-clear_aggro	tw	npcs	in	range?:int:1:10000:500	[range]	Clear the aggro of nearby NPCs.
-combatwork	tw	npcs	in			Force an NPC combat pattern.
-despawn_territory	tw	npcs	in	territory:int:1:2000000000:8800109	<territory>	Despawn every NPC of a territory.
-despawn_worldspawn	tw	npcs	in			Despawn a world spawn group.
-despawnallnpc	tw	npcs	in			Despawn every NPC (server-wide).
-end_npc_arena	tw	npcs	in		[1]	End the Arena fight.
-fight_npc_arena	tw	npcs	in		[1]	Start the Arena fight.
-kill	tw	npcs	in	range?:int:1:10000:500	[range]	Kill the monsters within range.
-kill_summonee	tw	npcs	in			Kill your summoned creatures.
-pausenpc	tw	npcs	in	range?:int:1:10000:500	[range]	Stop the NPCs in range.
-pullmonster	tw	npcs	in			Pull nearby monsters to you.
-resumenpc	tw	npcs	in	range?:int:1:10000:500	[range]	Resume the NPCs in range.
-spawn_territory	tw	npcs	in	territory:int:1:2000000000:8800109	<territory>	Spawn a territory of the current hunting zone.
-spawn_worldspawn	tw	npcs	in			Spawn a world spawn group.
-spawnallnpc	tw	npcs	in			Spawn every NPC (server-wide).
-spawncollection	tw	npcs	in			Spawn a gatherable node.
-spawnnpc	tw	npcs	in	npc:text:::827:5017;count?:int:1:20:1	<zone:template> [count]	Spawn NPCs around you, optionally with an abnormality.
-spawnworkobject	tw	npcs	in			Spawn a work object (gatherable or interactive).
-start_npc_arena	tw	npcs	in		[1]	Open Arena betting.
-startnpcskill	tw	npcs	in		<skill> <hunting_zone>	Make the NPC you fight use a skill once.
-stwork	tw	npcs	in			Force an NPC state pattern.
-vaporize	tw	npcs	in			Remove the targeted NPC without loot.
-adjust_bonfire	tw	world	in		<seconds>	Change the duration of placed campfires.
-clear_bonfire	tw	world	in		<range>	Remove campfires in range.
-clear_build_object	tw	world	in			Remove built objects.
-get_region_info	tw	world	in			Print the region at your position.
-show_bonfire_info	tw	world	in			Print nearby campfire information.
-spawn_bonfire	tw	world	in			Spawn a campfire.
-visit_all_sections	tw	world	in			Reveal every map section of every region.
-clear_dungeonwork	tw	dungeons	in			Clear dungeon work progress.
-dungeon_flag	tw	dungeons	in	flag:text:::mission;value?:int:-2000000000:2000000000:1	<flag> [value]	Set a dungeon flag.
-dungeon_timer	tw	dungeons	in		<seconds>	Set the dungeon timer.
-enter_dungeon	tw	dungeons	in		<dungeon_id>	Enter a dungeon.
-enter_dungeon_party	tw	dungeons	in			Enter a dungeon with your party.
-enter_dungeonwork	tw	dungeons	in			Enter a dungeon work.
-leave_dungeon	tw	dungeons	in			Leave the current dungeon.
-leave_dungeon_party	tw	dungeons	in			Make your party leave the dungeon.
-reset_all_phaselevel_world	tw	dungeons	in			Reset every dungeon phase level.
-reset_dungeon_clearcount	tw	dungeons	in			Reset dungeon clear counts.
-reset_dungeon_enter_count	tw	dungeons	in			Reset dungeon entry counts.
-reset_dungeonhistory	tw	dungeons	in			Reset every dungeon re-entry cooldown.
-set_dungeon_clear	tw	dungeons	in			Clear the trial dungeon.
-set_dungeon_reset_time	tw	dungeons	in		<hour> <minute>	Set your daily dungeon reset time.
-set_dungeon_user_count	tw	dungeons	in			Set the dungeon user count.
-set_dungeonwork_value	tw	dungeons	in		hit|combo|timer <value>	Set a trial dungeon goal value.
-set_on_dungeon_event	tw	dungeons	in			Toggle a dungeon event.
-show_phaselevel_world	tw	dungeons	in			Show dungeon phase levels.
-change_party_manager	tw	party	in	name:text:::Boris	<character>	Change the party leader.
-extend_party	tw	party	in			Convert the party to a raid.
-join_party	tw	party	in			Join a party.
-kick_party	tw	party	in	name:text:::Boris	<character>	Kick a party member.
-leave_party	tw	party	in			Leave the party.
-make_party	tw	party	in	names:text:::Boris	<character>...	Create a party or raid with characters.
-make_party2	tw	party	in	names:text:::Boris	<character>...	Create a raid with characters.
-swap_party	tw	party	in			Swap raid party members.
-ban_guild	tw	guild	in			Ban a guild.
-change_guildchief	tw	guild	in			Change a guild master.
-check_guildname	tw	guild	in			Check whether a guild name is available.
-clear_guild_skill	tw	guild	in			Forget every guild skill.
-destroy_guild	tw	guild	in			Disband a guild.
-forget_guild_skill	tw	guild	in			Forget a guild skill.
-guildwar_accept	tw	guild	in			Accept a guild war.
-guildwar_giveup	tw	guild	in			Give up a guild war.
-guildwar_raise	tw	guild	in			Raise a guild war.
-guildwar_start	tw	guild	in			Start a guild war.
-invite_guild	tw	guild	in			Invite a player to a guild.
-learn_guild_skill	tw	guild	in		<skill> <0 active|1 passive>	Learn a guild skill.
-remove_guildtower	tw	guild	in		<area>	Remove the outposts of an area.
-remove_target_guildtower	tw	guild	in			Remove the targeted outpost.
-accomplish_achievement_rate	tw	achievements	in	percent:int:0:100:50	<percent>	Complete a share of the achievements.
-add_npcguild	tw	achievements	in		<faction>	Show a reputation faction.
-clear_achievement	tw	achievements	in	achievement:int:1:2000000000:300001	<achievement>	Reset a completed achievement.
-clear_all_achievement	tw	achievements	in			Reset every completed achievement.
-give_achievement	tw	achievements	in			Grant an achievement to a character.
-rank_add_point	tw	achievements	in		<points>	Add party ranking points.
-rank_add_private_point	tw	achievements	in		<points>	Add personal ranking points.
-rank_add_record	tw	achievements	in			Add a ranking record.
-rank_clear	tw	achievements	in			End the ranking record and pay its rewards.
-rank_log	tw	achievements	in		on|off	Log ranking point gains.
-rank_start	tw	achievements	in			Start counting a ranking record.
-ranktimer	tw	achievements	in			Start the ranking timer.
-ranktimer_reset	tw	achievements	in			Reset the ranking timer.
-ranktimer_state	tw	achievements	in			Show the ranking timer state.
-reload_rank	tw	achievements	in			Reload rankings.
-reputation_time_init	tw	achievements	in		[faction]	Reset the reputation gain limit date.
-set_achievement_accomplished	tw	achievements	in	achievement:int:1:2000000000:300001	<achievement>	Complete an achievement.
-set_achievement_cond_value	tw	achievements	in	template:int:1:2000000000:1009;param?:int:0:2000000000:0;value?:int:0:2000000000:100	<condition> [value1] [value]	Set an achievement condition.
-set_all_achievement_accomplished	tw	achievements	in			Complete every achievement.
-set_npcguild_exp	tw	achievements	in		<faction> <level> <exp>	Set a faction's reputation level and experience.
-set_npcguild_point	tw	achievements	in		<faction> <points>	Set a faction's reputation points.
-add_battlepass_exp	tw	progression	in			Add battle pass experience.
-add_battlepass_token	tw	progression	in			Add battle pass tokens.
-add_ep	tw	progression	in			Add EP points.
-add_epexp	tw	progression	in		<exp>	Add EP experience.
-add_route_epexp	tw	progression	in			Add route EP experience.
-add_skill_polishing_exp	tw	progression	in			Add skill advancement experience.
-card_collection_max_cost	tw	progression	in			Set the card collection maximum cost.
-change_battlepass_level	tw	progression	in			Set the battle pass level.
-change_epresettime	tw	progression	in		<day>	Change the EP daily limit reset day.
-epexp_allrev	tw	progression	in			Set every EP experience bonus.
-epexp_defaultrev	tw	progression	in			Toggle the default EP experience bonus.
-epexp_extrabonus	tw	progression	in			Set the extra EP experience bonus.
-epexp_tsrev	tw	progression	in			Toggle the time-based EP experience bonus.
-force_do_ep_passive	tw	progression	in			Force EP passives.
-get_rune	tw	progression	in			Receive a rune.
-learn_all_epperk	tw	progression	in			Learn every EP perk.
-learn_epperk	tw	progression	in			Learn an EP perk.
-learn_recommended_ep	tw	progression	in			Learn the recommended EP perks.
-perfect_skillPolishing	tw	progression	in			Max out skill advancement.
-register_card	tw	progression	in			Register a card.
-reset_daily_epexp	tw	progression	in			Reset daily EP experience.
-reset_ep	tw	progression	in			Reset EP.
-reset_epperk	tw	progression	in			Reset EP perks.
-tba_account_level	tw	progression	in			Set the account level.
-tba_add_account_exp	tw	progression	in			Add account experience.
-toggle_epInfo	tw	progression	in			Show EP information.
-update_battlepass_mission_count	tw	progression	in			Update a battle pass mission count.
-add_partner	tw	pets	in			Add a partner.
-add_partner_grade	tw	pets	in			Add partner grades.
-add_partner_level	tw	pets	in			Add partner levels.
-add_pet_exp	tw	pets	in			Add pet experience.
-add_pet_level	tw	pets	in			Add pet levels.
-add_servant_ad_time	tw	pets	in			Add partner adventure time.
-add_servant_energy	tw	pets	in		<value>	Add pet energy.
-enable_ride_vehicle	tw	pets	in			Allow mounting.
-kill_mypet	tw	pets	in			Kill your pet.
-make_vehicle_skill_book	tw	pets	in			Create a mount skill book.
-petevolution_success	tw	pets	in			Force the next pet evolution to succeed.
-petmix_success	tw	pets	in			Force the next pet fusion to succeed.
-set_petdur	tw	pets	in		<durability>	Set the summoned pet's durability.
-set_petprof	tw	pets	in			Set pet proficiency.
-show_incubator	tw	pets	in			Open the pet incubator window.
-show_petmanager	tw	pets	in			Open the pet manager window.
-vehicle_avatar	tw	pets	in			Change the mount appearance.
-vehicle_clear_cooltime	tw	pets	in			Reset mount skill cooldowns.
-vehicle_dettach	tw	pets	in			Dismount.
-vehicle_killself	tw	pets	in			Destroy your mount.
-vehicle_nocool	tw	pets	in		on|off	Siege vehicle skills ignore cooldowns.
-changefatiguepoint	tw	crafting	in			Change crafting fatigue points.
-clear_recipe_world	tw	crafting	in			Forget every recipe.
-extractitemfail	tw	crafting	in		1|0	Make every dismantle fail (server-wide).
-extractitemsuccess	tw	crafting	in		1|0	Make every dismantle succeed (server-wide).
-minigame_skip	tw	crafting	in			Skip the fishing minigame.
-producefatiguepoint	tw	crafting	in		<value>	Set crafting fatigue points.
-produceitemfail	tw	crafting	in			Force the next craft to fail.
-prof_bug	tw	crafting	in			Set bug gathering proficiency.
-prof_energy	tw	crafting	in		<proficiency>	Set essence gathering proficiency (max 300).
-prof_herb	tw	crafting	in		<proficiency>	Set plant gathering proficiency (max 300).
-prof_mineral	tw	crafting	in		<proficiency>	Set mining proficiency (max 300).
-set_autowatingtime	tw	crafting	in			Set the fishing auto wait time.
-set_bitetime	tw	crafting	in			Set the fishing bite time.
-set_fishing_reward_table	tw	crafting	in			Set the fishing reward table.
-set_minigamelevel	tw	crafting	in			Set the fishing minigame level.
-set_skill_prof	tw	crafting	in		<craft> <proficiency>	Set a crafting proficiency.
-add_battlecoin	tw	pvp	in			Add battle coins.
-add_bf_score	tw	pvp	in			Add battleground score.
-bf_chat	tw	pvp	in		<message>	Notify both battleground teams.
-bf_end	tw	pvp	in			Dissolve the battleground.
-bf_goto	tw	pvp	in		<character>	Enter the matched battleground.
-bf_Invite	tw	pvp	in		<gm> <server> <character>	Invite a character to the battleground team.
-bf_kick	tw	pvp	in		<character>	Remove a character from the battleground.
-bf_leave	tw	pvp	in			Leave the matched battleground.
-bf_match	tw	pvp	in			Force battleground matchmaking.
-calc_battle_field_ranking_next_time	tw	pvp	in			Recalculate battleground rankings.
-calc_battle_field_Season_next_time	tw	pvp	in			Start the next battleground season.
-change_tba_time_attack	tw	pvp	in			Change the time attack mode.
-clear_withdrawer	tw	pvp	in			Remove the deserter debuff of cross-server party matching.
-despawn_tbagroup	tw	pvp	in			Despawn a time attack group.
-disable_citywar_enter_limit	tw	pvp	in			Remove the city war entry limit.
-dont_ban_battle_field	tw	pvp	in			Disable battleground desertion bans.
-enable_citywar_enter_limit	tw	pvp	in			Restore the city war entry limit.
-end_citywar	tw	pvp	in			End the guild war.
-finish_battle_field	tw	pvp	in			Finish the current battleground.
-finish_battle_field_round	tw	pvp	in			End the current round.
-goto_battle_field_round	tw	pvp	in		<round>	Jump to a round.
-match_battle_field	tw	pvp	in		[battleground] [party]	Enter a battleground.
-nonpk_list	tw	pvp	in			List characters protected from PvP.
-open_bfstore	tw	pvp	in			Open the battleground store.
-pkmodeoff	tw	pvp	in			Remove PK infamy.
-pkmodeOn	tw	pvp	in			Turn PvP mode on.
-set_pkpoint	tw	pvp	in		<points>	Set PK infamy.
-set_round_pve_kill_point	tw	pvp	in		<points>	Set round PvE kill points.
-set_round_pve_skill_point	tw	pvp	in		<points>	Set round PvE skill points.
-show_vs	tw	pvp	in			Show the duel screen.
-start_battle	tw	pvp	in			Start a battle.
-start_citywar	tw	pvp	in		<war> <minutes>	Start a guild war.
-start_tbagroup	tw	pvp	in			Start a time attack group.
-tba_change_kda	tw	pvp	in			Change the KDA score.
-tba_grade_reward	tw	pvp	in			Receive a grade reward.
-tba_update_battlefield_daily_reward_count	tw	pvp	in			Update the daily battleground reward count.
-win_battle_field	tw	pvp	in			Win the current battleground.
-addpoint_gmevent	tw	events	in			Add GM event points.
-attendance	tw	events	in			Show the attendance calendar.
-change_eventgage	tw	events	in			Change the event gauge.
-change_interval_event_system_playtime	tw	events	in			Change the interval event playtime.
-clear_drevent	tw	events	in			Clear Dark Rift events.
-clearfieldpoint	tw	events	in			Clear field event points.
-clearfp	tw	events	in			Clear field event points (short form).
-despawnalleventnpc	tw	events	in			Despawn every event NPC.
-dr_available_count	tw	events	in			Set the Dark Rift available quest count.
-dr_balancing_usercount	tw	events	in		<players>	Set the Dark Rift balancing count.
-dr_close	tw	events	in		<hunting_zone> <instance>	Close a Dark Rift.
-dr_expand	tw	events	in			Expand the Dark Rift area.
-dr_fold	tw	events	in			Shrink the Dark Rift area.
-dr_goto	tw	events	in		<hunting_zone> <instance>	Teleport to a Dark Rift.
-dr_here	tw	events	in			Open a Dark Rift where you stand.
-dr_inspect	tw	events	in			Show Dark Rift information.
-dr_list_reserve	tw	events	in			List Dark Rift reservations.
-dr_open	tw	events	in		<hunting_zone> <instance>	Open a Dark Rift.
-dr_open_group	tw	events	in			Open a Dark Rift group.
-dr_report	tw	events	in			Print the Dark Rift report.
-dr_rereserve_group	tw	events	in			Reserve a Dark Rift group again.
-dr_rightnow	tw	events	in			Start Dark Rift events and objects now.
-dr_set_abnormality	tw	events	in		[abnormality]	Fix the Dark Rift abnormality, or release it.
-dr_set_npcgroup	tw	events	in		[off]	Fix the Dark Rift NPC group, or release it.
-dr_set_questtemplate	tw	events	in		<id1> <id2> <id3>	Fix the Dark Rift quests.
-dr_spawnreport	tw	events	in			List Dark Rift events.
-dr_start_quest	tw	events	in			Start the Dark Rift quest.
-dr_step	tw	events	in			Advance the Dark Rift phase.
-dr_time	tw	events	in		<seconds>	Set the Dark Rift defence time.
-dr_user_count	tw	events	in			Set the Dark Rift quest user count.
-end_gmevent	tw	events	in			End the GM event.
-endfe	tw	events	in			End a field event (short form).
-endfieldevent	tw	events	in			End a field event.
-enter_gmevent	tw	events	in			Enter the GM event.
-ferotation	tw	events	in			Rotate field events.
-festival_end	tw	events	in		<festival>	Close a festival.
-festival_start	tw	events	in		<festival>	Open a festival out of season.
-get_return_user_reward	tw	events	in			Receive the returning player reward.
-giveup_promotion	tw	events	in			Give up a promotion.
-goto_least_entered_fe	tw	events	in			Teleport to the least populated field event.
-gotofe	tw	events	in			Teleport to a field event.
-load_drevent	tw	events	in			Load Dark Rift events.
-next_quiz	tw	events	in			Show the next quiz question.
-next_repequiz	tw	events	in			Show the next repeat quiz question.
-playtimereward	tw	events	in			Receive the playtime reward.
-randomfe	tw	events	in			Start a random field event.
-reload_dr	tw	events	in			Reload Dark Rift data.
-reset_attendance	tw	events	in			Reset attendance.
-rightnow_gmevent	tw	events	in			Start the GM event now.
-set_dr_clear_each	tw	events	in			Mark each Dark Rift cleared.
-set_dr_clear_fail	tw	events	in			Mark the Dark Rift failed.
-set_dr_clear_general	tw	events	in			Mark the general Dark Rift cleared.
-set_dr_clear_personal	tw	events	in			Mark the personal Dark Rift cleared.
-set_dr_hp	tw	events	in			Set Dark Rift HP.
-set_hurryup_gmevent	tw	events	in			Set the GM event hurry-up.
-set_login_day	tw	events	in		<period> <days>	Set the login day count for a period.
-set_on_field_event	tw	events	in			Toggle a field event.
-set_promotion	tw	events	in		artisan <craft> <grade>	Set a crafting grade.
-setfeprogress	tw	events	in			Set field event progress (short form).
-setfieldeventprogress	tw	events	in			Set field event progress.
-showfei	tw	events	in			Show field event information (short form).
-showfeinfo	tw	events	in			Show field event information.
-showfep	tw	events	in			Show field event progress (short form).
-showfeprogress	tw	events	in			Show field event progress.
-spawnalleventnpc	tw	events	in			Spawn every event NPC.
-start_eventgroup	tw	events	in			Start an event group.
-start_gmevent	tw	events	in			Start a GM event.
-start_promotion	tw	events	in			Start a promotion.
-startfe	tw	events	in			Start a field event (short form).
-startfieldevent	tw	events	in			Start a field event.
-change_user	tw	server	in		<class> <race> <gender>	Change your class, race and gender.
-charin	tw	server	in			Bring a character into the world.
-charout	tw	server	in			Kick a character out of the world.
-clear_cont	tw	server	in			Clear a continent instance.
-create_channel	tw	server	in			Create a channel.
-destroy_channel	tw	server	in			Destroy a zone channel.
-disable_license	tw	server	in			Disable a content license flag.
-enable_license	tw	server	in			Enable a content license flag.
-exitclear_cool	tw	server	in		1|0	Remove the emergency escape cooldown (server-wide).
-list	tw	server	in			List online characters.
-login	tw	server	in			Log a character in to the world by name.
-make_me_second	tw	server	in			Lower your GM priority.
-msg_dungeon	tw	server	in	id:int:1:2000000000:9828008	<id>	Show a dungeon string.
-msg_monsterbehavior	tw	server	in		<id>	Show a StrSheet_MonsterBehavior message.
-msg_system	tw	server	in	message:text:::Server restart in 5 minutes	<message>	Show a system message (historically a StrSheet_SystemMessage ID).
-notify	tw	server	in	message:text:::Server restart in 5 minutes	<server> <gm> <message>	Send a notice to a GM on another server.
-reload_critical_adjust_datasheet	tw	server	in			Reload the critical adjustment datasheet.
-reload_datasheet_world	tw	server	in			Reload every world datasheet.
-reload_dungeon	tw	server	in			Reload a dungeon datasheet.
-reload_flying	tw	server	in			Reload flight data.
-reload_herodata	tw	server	in			Reload hero data.
-reload_huntingzone	tw	server	in			Reload the NPC data of a hunting zone.
-reload_item	tw	server	in			Reload item datasheets.
-reload_limited_drop_datasheet	tw	server	in			Reload the limited drop datasheet.
-reload_masstige_datasheet	tw	server	in			Reload the prestige datasheet.
-reload_quest	tw	server	in			Reload quest datasheets.
-reload_token_exchange_datasheet	tw	server	in			Reload the token exchange datasheet.
-reload_userskill	tw	server	in			Reload player skill data.
-set_world_worldparam	tw	server	in			Set a world parameter.
-show_time	tw	server	in			Show the server time.
-sysconfig_world	tw	server	in			Print or set world system configuration.
-view_channel	tw	server	in			Print channel populations.
-apm_add	tw	diagnostics	out			Add APM (anti-macro) points.
-apm_ask	tw	diagnostics	out			Send an APM (anti-macro) question.
-apm_reset	tw	diagnostics	out			Reset APM (anti-macro) state.
-apm_use	tw	diagnostics	out			Use an APM (anti-macro) point.
-assert	tw	diagnostics	out			Trigger a server assertion (crash test).
-checkcell	tw	diagnostics	out			Print the navigation cell at your position.
-cl_reset	tw	diagnostics	out			Reset the client log.
-combatlog	tw	diagnostics	in			Toggle the combat log.
-crash	tw	diagnostics	out			Crash the server process on purpose.
-debugsend	tw	diagnostics	out			Send a debug packet.
-delete_Tcat_Product_Sale	tw	diagnostics	out			Delete a billing product sale.
-disconn_all_arbiter	tw	diagnostics	out			Disconnect every arbiter connection.
-dump_performance_data	tw	diagnostics	out			Dump performance data.
-fulldump	tw	diagnostics	out			Write a full memory dump of the server process.
-gamble_test	tw	diagnostics	out			Simulate enchanting odds.
-insert_Tcat_Product_Sale	tw	diagnostics	out			Insert a billing product sale.
-interest	tw	diagnostics	in		on|off|me [1]	Show information about every target in sight, or about yourself.
-memstat	tw	diagnostics	out			Print server memory statistics.
-packettest	tw	diagnostics	out			Send a test packet.
-profile_world	tw	diagnostics	out			Start the world profiler.
-proxy_test	tw	diagnostics	out			Test the proxy connection.
-qatest_world	tw	diagnostics	out			Run a world QA test.
-rank_test	tw	diagnostics	out			Run a ranking test.
-registerParts	tw	diagnostics	out			Register parts store items.
-reset_profile_world	tw	diagnostics	out			Reset the world profiler.
-send_ask_code_hash	tw	diagnostics	out			Request the client code hash.
-set_dlm_delay	tw	diagnostics	out			Set the delayed message delay.
-show_FinalConditionalSkillProb	tw	diagnostics	in			Show conditional skill probabilities.
-skill_cheater_world	tw	diagnostics	out			Toggle the skill cheat detector.
-skillLog	tw	diagnostics	in			Toggle skill logging.
-speed_hack_check	tw	diagnostics	out			Toggle the speed hack check.
-stopFloatingCastleUserCheck	tw	diagnostics	out			Stop the floating castle user check.
-test_parts_store	tw	diagnostics	out			Test the parts store.
-testoff	tw	diagnostics	out			Disable a server test flag.
-teston	tw	diagnostics	out			Enable a server test flag.
-this	tw	diagnostics	out			Print information about the selected object.
-track_dynamic	tw	diagnostics	in			Trace dynamically spawned objects.
-track_target	tw	diagnostics	in			Trace packets of a target.
-unRegisterParts	tw	diagnostics	out			Unregister parts store items.
-untrack_target	tw	diagnostics	in			Stop tracing a target.
-virtual_latency	tw	diagnostics	out			Simulate network latency.
-write_gcfunctions	tw	diagnostics	out			Write garbage collector function statistics.
+accept_revival	std	character	in			Accept a pending resurrection.
+add_actpoint	std	character	in			Add action points.
+add_exp	std	character	in	amount:int:1:2000000000:100000	<amount>	Grant experience (up to 1,000,000,000).
+add_hp	std	character	in	amount:int:-2000000000:2000000000:1000	<amount>	Change HP by a positive or negative amount.
+add_maxactpoint	std	character	in			Raise the action point maximum.
+add_mp	std	character	in	amount:int:-2000000000:2000000000:1000	<amount>	Change MP by a positive or negative amount.
+add_st	std	character	in	amount:int:-100000:100000:100	<amount>	Add stamina.
+atk_speed	std	character	in	multiplier:text:::2	<multiplier>	Set your attack speed multiplier.
+autorevivaltime	std	character	in		<minutes>	Set the automatic revival time (server-wide).
+change_exp_gain_data	std	character	in			Change the experience gain table.
+change_npc_to_user	std	character	in			Return from an NPC transformation.
+change_user_status	std	character	in			Change your combat status.
+change_user_to_npc	std	character	in			Transform into an NPC.
+clear_all_social	std	character	in			Forget every social animation.
+expdiv	std	character	in			Set the experience divider for monster kills.
+force_change_user_status	std	character	in			Force a combat status change.
+forever_hero_select	std	character	in			Keep the hero selection open.
+forget_social	std	character	in			Forget a social animation.
+freeze_condition	std	character	in		on|off	Freeze your condition value.
+ghost	std	character	in			Toggle ghost mode (walk through collisions).
+iamtheflashman	std	character	in	multiplier:text:::2	<multiplier>	Change your movement speed multiplier.
+icanseedeadpeople	std	character	in			Toggle GM invisibility for yourself.
+idle_social_stop	std	character	in			Stop the idle social animation.
+invincible	std	character	in	state?:text:::	[on|off]	Monsters see you but cannot damage you.
+invisible	std	character	in	state?:text:::on	on|off	Monsters do not notice you outside combat.
+itisagooddaytodie	std	character	in	state?:text:::		Toggle invincibility (no damage taken).
+killme	std	character	in			Kill yourself.
+killme2	std	character	in			Kill yourself without the death penalty.
+learn_social	std	character	in			Learn a social animation.
+level	std	character	in	level:int:1:70:70	<level>	Set your level.
+mpfull	std	character	in	state?:text:::	[on|off]	Keep MP full.
+nodie	std	character	in	state?:text:::	[on|off]	Keep HP at 1 or more whatever hits you.
+nonrecovery_actpoint	std	character	in			Toggle action point recovery off.
+nonrecovery_hp	std	character	in	state?:text:::on	on|off	Turn natural HP recovery off or on.
+nonrecovery_mp	std	character	in	state?:text:::on	on|off	Turn natural MP recovery off or on.
+nonrecovery_st	std	character	in	state?:text:::on	[on|off]	Turn natural stamina recovery off or on.
+perfect_level	std	character	in	level:int:1:70:65	<level>	Set your level and learn the matching skills.
+prisoner	std	character	in			Send a character to prison.
+recalc_stat	std	character	in			Recalculate your stats.
+resurrection	std	character	in			Resurrect in place.
+set_condition	std	character	in		<value>	Set your condition value.
+set_custom_string	std	character	in			Set a custom character string.
+set_exp	std	character	in	exp:int:0:2000000000:0		Set your experience in the current level.
+set_pc_level	std	character	in	level:int:1:70:70		Set the level of a character.
+set_walk_speed	std	character	in			Set your walking speed.
+setrestbonus	std	character	in		<amount>	Set rested experience.
+show_condition	std	character	in			Show your condition (fatigue) value.
+show_social_learn	std	character	in			Show learnable social animations.
+show_user_status	std	character	in			Print your status (level, HP, MP, experience, position).
+skip_hero_select	std	character	in			Skip the hero selection.
+social	std	character	in	social:int:1:2000000000:31	<social>	Play a social animation.
+speed	std	character	in	multiplier:text:::2	<multiplier>	Set your movement speed multiplier (3 or more can disconnect the client).
+stfull	std	character	in	state?:text:::on	[on|off]	Keep stamina full.
+use_exp_gain_data	std	character	in			Use an experience gain table.
+userawake	std	character	in			Awaken your character.
+allow_teleport	std	movement	in		on|off	Allow teleporting in restricted areas such as the tutorial.
+block_load_topo_progress	std	movement	in			Block zone loading progress.
+bookmark	std	movement	in		<bookmark_id>	Teleport to a GM bookmark.
+flyspeed	std	movement	in		<multiplier>	Set the flight speed multiplier.
+force_load_topo	std	movement	in			Reload the current zone.
+free_flight	std	movement	in		on|off	Keep the flight gauge from draining.
+gopos	std	movement	in	x:int:-1000000:1000000:0;y:int:-1000000:1000000:0;z:int:-1000000:1000000:0		Teleport to a position in your zone.
+goto	std	movement	in		<character>	Teleport to another character.
+iwanttomove	std	movement	in	zone:int:1:100000:5;x:int:-1000000:1000000:16260;y:int:-1000000:1000000:1253;z:int:-1000000:1000000:-4410		Teleport to a zone and position.
+jumpto	std	movement	in	zone:int:1:65535:827;template:int:1:2000000000:5017	<hunting_zone> <npc_template>	Teleport to an NPC.
+move_to_village	std	movement	in			Teleport to the nearest village.
+pegasus	std	movement	in			Start a Pegasus flight.
+set_pc_loc	std	movement	in			Set the saved location of a character.
+showpos	std	movement	in			Show your position.
+shuttle	std	movement	in			Board a shuttle.
+summonParty	std	movement	in			Summon your whole party to you.
+teleport	std	movement	in	zone:int:1:100000:5;x:int:-1000000:1000000:16260;y:int:-1000000:1000000:1253;z:int:-1000000:1000000:-4410	<zone> <x> <y> <z>	Teleport to a zone and position.
+teleport_channel	std	movement	in			Move to another channel of the current zone.
+whereis	std	movement	in			Show the zone and position of a character.
+add_mat_enchant	std	items	in		<item> <stage> [multiplier]	Grant the enchant materials of an item stage.
+add_mat_upgrade	std	items	in		<item> <stage> <masterwork 0|1>	Grant the upgrade materials of an item.
+box_prob	std	items	in			Print box probabilities.
+clearware	std	items	in			Delete every item and all money in your bank.
+cube_prob	std	items	in			Print cube probabilities.
+drop_all_items	std	items	in			Drop every inventory item.
+dropitem	std	items	in	item:int:1:2000000000:6552;count?:int:1:100000:1	<item> [count]	Drop an item on the ground.
+enchantitemsuccess	std	items	in		-1|0|1	Force enchanting to fail, use its odds, or succeed (server-wide).
+fast_box	std	items	in		on|off	Open boxes without the extra click.
+fast_cube	std	items	in			Toggle instant cube results.
+guild_ware_range	std	items	in			Print a slot range of the guild bank.
+increaseinvensize	std	items	in		<slots>	Expand the inventory.
+insert_item	std	items	in	item_id:int:1:999999999:6552;count?:int:1:9999:1		Put an item in your inventory.
+item_add	std	items	in	item_id:int:1:999999999:6552;count?:int:1:9999:1		Put an item in your inventory.
+item_del	std	items	in	item:int:1:2000000000:6552;amount?:int:1:100000:1	<item> [amount]	Delete an inventory item.
+item_list	std	items	in			Print your inventory.
+item_multidel	std	items	in			Delete several inventory items.
+itemlevel	std	items	in			Set your item level.
+lootitem	std	items	in	range:int:1:10000:500	<range>	Loot every drop in range.
+makeitem	std	items	in	item_id:int:1:999999999:6552;count?:int:1:9999:1	<item> [count] [enchant] [masterwork]	Create an item, optionally enchanted or as a masterwork.
+makeitem_damage	std	items	in			Create a damaged item.
+makeitem_op	std	items	in			Create an item with bonus options.
+makeitem_range	std	items	in	first:int:1:2000000000:6552;last?:int:1:2000000000:6560;amount?:int:1:10000:1	<first_item> [last_item] [amount]	Create every item in an ID range.
+makeitems	std	items	in	items:text:::6552 5 6560 1	<item> <amount>...	Create several items.
+makematerial	std	items	in			Create crafting materials.
+makeplaytestitem	std	items	in			Create a playtest item set.
+makeqbitem	std	items	in			Create an item for quest testing.
+maketestitem	std	items	in		[enchant]	Create level-appropriate test equipment.
+merge_item	std	items	in			Merge item stacks.
+open_all_box	std	items	in			Open every box in your inventory.
+rightbaseitem	std	items	in			Create the base equipment for your class and level.
+sealitemnow	std	items	in		1|0	Bind items without their time limit (server-wide).
+set_equipexp	std	items	in		<value>	Set the experience of worn equipment.
+set_gamble_master	std	items	in		on|off	Enable fixed Pandora's box results.
+set_gamble_property	std	items	in		probe <attempt> <hit> <success>	Set the Pandora's box result per attempt.
+set_temper_ratio	std	items	in			Set item temper ratios.
+show_items	std	items	in			Print your inventory with database IDs.
+show_temper_window	std	items	in			Open the item temper window.
+showinven	std	items	in	name?:text:::Boris	[character]	Print another character's inventory.
+style_ware_range	std	items	in			Print a slot range of the style bank.
+temper_item	std	items	in			Temper (reroll bonuses of) an equipped item.
+unidentifysuccess	std	items	in			Force the next identification to succeed.
+ware_list	std	items	in			Print the bank contents.
+ware_range	std	items	in			Print a slot range of the bank.
+limited_drop_reset_point	std	economy	in		<gauge>	Reset limited drop gauge points.
+limited_drop_set_point	std	economy	in		<gauge> <points>	Set limited drop gauge points.
+makemoney	std	economy	in	amount:int:1:2000000000:100000	<amount>	Add money (copper).
+reset_all_user_vip_store	std	economy	in			Reset every VIP store.
+reset_masstige_status	std	economy	in			Reset prestige gauges and tokens.
+set_money	std	economy	in	amount:int:0:2000000000:100000	<amount>	Set your money (copper).
+set_token_exchange_point	std	economy	in		<gauge> <points>	Grant token exchange points.
+setmoney	std	economy	in	amount:int:0:2000000000:100000	[character] <amount>	Set a character's money (copper).
+show_limited_drop_info	std	economy	in		<gauge>	Show limited drop gauge points.
+buy_styleshop_item	std	commerce	in			Buy a style shop item.
+item_trade	std	commerce	in			Toggle tradability of an item.
+store_changeinfo	std	commerce	in			Change store information.
+trade_accept	std	commerce	in			Accept a pending trade request.
+trade_additem	std	commerce	in			Add an item to the open trade window.
+trade_request	std	commerce	in			Send a trade request on behalf of a character.
+vm_buy	std	commerce	in			Buy from a vending machine.
+vm_edit_buy	std	commerce	in			Edit a vending machine buy list.
+vm_edit_sell	std	commerce	in			Edit a vending machine sell list.
+vm_sell	std	commerce	in			Sell to a vending machine.
+vm_show_buy	std	commerce	in			Show a vending machine buy list.
+vm_show_sell	std	commerce	in			Show a vending machine sell list.
+parcel_fee	std	mail	in			Set the parcel postage fee.
+parcel_recv	std	mail	in	parcel:int:1:2000000000:1	<parcel>	Receive a parcel.
+parcel_return	std	mail	in		<seconds>	Set the parcel return time.
+parcel_send	std	mail	in	name:text:::Boris;item?:int:0:2000000000:6552;amount?:int:1:100000:1;money?:int:0:2000000000:0	<character> [item] [amount] [money]	Send a parcel.
+recv_all_parcel	std	mail	in			Receive every parcel.
+add_daily_clear_count	std	quests	in			Add a daily clear.
+block_quest	std	quests	in			Block a quest from starting.
+change_daily_quest_record_reset_hour	std	quests	in		<0-24>	Set the daily quest count reset hour.
+change_daily_quest_seed_reset_hour	std	quests	in		<group> <0-24>	Set the daily quest regeneration hour.
+clear_daily_quest_complete	std	quests	in			Delete today's daily quest records.
+clear_quest	std	quests	in	quest_id?:int:1:99999999:	[quest]	Reset one quest, or every quest without an ID.
+clear_seren_guide	std	quests	in			Clear the guide quest line.
+complete_all_quest	std	quests	in			Complete every quest in your journal.
+fail_quest	std	quests	in	quest:int:1:2000000000:59901	<quest>	Fail a quest.
+finish_tutorial	std	quests	in			Finish the tutorial.
+get_quest	std	quests	in	quest_id:int:1:99999999:59901		Print a quest's state.
+is_tutorial_user	std	quests	in			Show whether you are in the tutorial.
+jump_task	std	quests	in	quest_id:int:1:99999999:59901;task:int:1:1000:2		Move a quest to a given task.
+next_task	std	quests	in	quest_id:int:1:99999999:59901	<quest>	Advance a quest to its next task.
+recv_daily_bonus	std	quests	in			Receive the daily bonus.
+recv_weekly_bonus	std	quests	in			Receive the weekly bonus.
+refresh_quest	std	quests	in			Resend your quest journal.
+reset_add_compensation_count	std	quests	in			Reset additional reward counts.
+reset_daily_event_quest	std	quests	in			Reset daily play guide quests.
+reset_daily_quest	std	quests	in			Regenerate daily quests.
+reset_delivery_list	std	quests	in			Reset delivery quests.
+set_add_compensation_count	std	quests	in			Set additional reward counts.
+set_tutorial_user	std	quests	in			Set the tutorial state.
+show_chapter	std	quests	in			Show the story chapter screen.
+start_quest	std	quests	in	quest_id:int:1:99999999:59901;task?:int:1:1000:1	<quest> [task]	Start a quest.
+start_seren_guide	std	quests	in			Start the guide quest line.
+task_goal	std	quests	in		<quest> 0 <count>	Credit the current task's goal.
+clear_all_crest	std	skills	in			Forget every glyph.
+clear_all_skill	std	skills	in			Forget every learned skill except the basic ones.
+clearcool	std	skills	in			Reset every skill and item cooldown.
+crest	std	skills	in	crest:int:1:2000000000:25002	<glyph>	Learn a glyph.
+crest_all	std	skills	in			Create every glyph of your class (expand the inventory first).
+crest_window	std	skills	in			Open the glyph window.
+forget_skill	std	skills	in	skill_id:int:1:999999999:10100		Forget a learned skill.
+learn_skill	std	skills	in	skill_id:int:1:999999999:10100		Learn a skill.
+nocool	std	skills	in	state?:text:::	[on|off]	Skills and items ignore their cooldowns.
+passive_off	std	skills	in	passivity?:int:1:2000000000:100100	[passivity]	Disable a passivity on yourself.
+passive_on	std	skills	in	passivity:int:1:2000000000:100100	<passivity>	Apply a passivity to yourself (repeat to stack).
+passive_see	std	skills	in		on|off	Show the passivities applied to you.
+passive_show	std	skills	in			Print your active passivities.
+show_skill_learn	std	skills	in			Open the skill learning window.
+abnormality	std	abnormalities	in	abnormality_id:int:1:999999999:98270001;duration_ms?:int:50:3600000:10000	<abnormality> [duration_ms]	Apply an abnormality to yourself.
+abnormality_off	std	abnormalities	in	abnormality_id:int:1:999999999:98270001	<abnormality>	Remove an abnormality from yourself.
+abnormality_show	std	abnormalities	in			List your abnormalities.
+abnormality_time	std	abnormalities	in	abnormality_id:int:1:999999999:98270001;duration_ms:int:50:3600000:60000		Apply an abnormality for a given time.
+charm	std	abnormalities	in		<charm_effect>	Apply a charm effect.
+clearallabnormality	std	abnormalities	in			Remove every buff, including paid ones.
+clearbuff	std	abnormalities	in			Remove every buff, potion and charm from yourself.
+holdabnormality_clear	std	abnormalities	in			Clear held abnormalities.
+allabnormality	std	combat	in			Toggle every abnormality landing.
+allhit	std	combat	in			Toggle every attack hitting.
+allreaction	std	combat	in			Toggle every reaction landing.
+breakshield	std	combat	in			Break the target's shield.
+cancelaction	std	combat	in			Cancel the action you are playing.
+critical	std	combat	in			Toggle forced critical hits.
+damage	std	combat	in	range:int:1:10000:500;damage:int:1:2000000000:1000	<range> <damage>	Deal damage to the NPCs in range.
+ignoreskilllos	std	combat	in			Ignore line of sight for skills.
+nomod	std	combat	in			Toggle damage modifiers off.
+reaction	std	combat	in		<1-5>	Play a reaction on yourself: 1 flinch, 2-3 knockdown, 4-5 stun (5 repeats).
+skill_miss_limit	std	combat	in			Set the skill miss limit.
+aibehavior	std	npcs	in		on|off [range]	Log the AI behaviour of nearby NPCs.
+aiskill	std	npcs	in			Toggle NPC AI skill logging.
+angry	std	npcs	in	range?:int:1:10000:500	[range]	Enrage the NPCs in range until they die.
+calmdown	std	npcs	in	range?:int:1:10000:500	[range]	Calm the enraged NPCs in range.
+change_npc_ai	std	npcs	in		<range> <hunting_zone> <npc> <pattern>	Change the AI pattern of an NPC template in range.
+change_npc_stat	std	npcs	in		<range> [ratio] [stat]	Multiply a stat (all by default) of NPCs in range; ratio 1 restores the template.
+change_worldspawn_lifetime	std	npcs	in			Change the lifetime of world spawns.
+changenpc	std	npcs	in		<range> <hunting_zone> <pattern>	Change the AI pattern of NPCs in range.
+changenpcangermode	std	npcs	in			Set the targeted NPC's enrage state.
+clear_aggro	std	npcs	in	range?:int:1:10000:500	[range]	Clear the aggro of nearby NPCs.
+combatwork	std	npcs	in			Force an NPC combat pattern.
+despawn_territory	std	npcs	in	territory:int:1:2000000000:8800109	<territory>	Despawn every NPC of a territory.
+despawn_worldspawn	std	npcs	in			Despawn a world spawn group.
+despawnallnpc	std	npcs	in			Despawn every NPC (server-wide).
+end_npc_arena	std	npcs	in		[1]	End the Arena fight.
+fight_npc_arena	std	npcs	in		[1]	Start the Arena fight.
+kill	std	npcs	in	range?:int:1:10000:500	[range]	Kill the monsters within range.
+kill_summonee	std	npcs	in			Kill your summoned creatures.
+pausenpc	std	npcs	in	range?:int:1:10000:500	[range]	Stop the NPCs in range.
+pullmonster	std	npcs	in			Pull nearby monsters to you.
+resumenpc	std	npcs	in	range?:int:1:10000:500	[range]	Resume the NPCs in range.
+spawn_territory	std	npcs	in	territory:int:1:2000000000:8800109	<territory>	Spawn a territory of the current hunting zone.
+spawn_worldspawn	std	npcs	in			Spawn a world spawn group.
+spawnallnpc	std	npcs	in			Spawn every NPC (server-wide).
+spawncollection	std	npcs	in			Spawn a gatherable node.
+spawnnpc	std	npcs	in	npc:text:::827:5017;count?:int:1:20:1	<zone:template> [count]	Spawn NPCs around you, optionally with an abnormality.
+spawnworkobject	std	npcs	in			Spawn a work object (gatherable or interactive).
+start_npc_arena	std	npcs	in		[1]	Open Arena betting.
+startnpcskill	std	npcs	in		<skill> <hunting_zone>	Make the NPC you fight use a skill once.
+stwork	std	npcs	in			Force an NPC state pattern.
+vaporize	std	npcs	in			Remove the targeted NPC without loot.
+adjust_bonfire	std	world	in		<seconds>	Change the duration of placed campfires.
+clear_bonfire	std	world	in		<range>	Remove campfires in range.
+clear_build_object	std	world	in			Remove built objects.
+get_region_info	std	world	in			Print the region at your position.
+show_bonfire_info	std	world	in			Print nearby campfire information.
+spawn_bonfire	std	world	in			Spawn a campfire.
+visit_all_sections	std	world	in			Reveal every map section of every region.
+clear_dungeonwork	std	dungeons	in			Clear dungeon work progress.
+dungeon_flag	std	dungeons	in	flag:text:::mission;value?:int:-2000000000:2000000000:1	<flag> [value]	Set a dungeon flag.
+dungeon_timer	std	dungeons	in		<seconds>	Set the dungeon timer.
+enter_dungeon	std	dungeons	in		<dungeon_id>	Enter a dungeon.
+enter_dungeon_party	std	dungeons	in			Enter a dungeon with your party.
+enter_dungeonwork	std	dungeons	in			Enter a dungeon work.
+leave_dungeon	std	dungeons	in			Leave the current dungeon.
+leave_dungeon_party	std	dungeons	in			Make your party leave the dungeon.
+reset_all_phaselevel_world	std	dungeons	in			Reset every dungeon phase level.
+reset_dungeon_clearcount	std	dungeons	in			Reset dungeon clear counts.
+reset_dungeon_enter_count	std	dungeons	in			Reset dungeon entry counts.
+reset_dungeonhistory	std	dungeons	in			Reset every dungeon re-entry cooldown.
+set_dungeon_clear	std	dungeons	in			Clear the trial dungeon.
+set_dungeon_reset_time	std	dungeons	in		<hour> <minute>	Set your daily dungeon reset time.
+set_dungeon_user_count	std	dungeons	in			Set the dungeon user count.
+set_dungeonwork_value	std	dungeons	in		hit|combo|timer <value>	Set a trial dungeon goal value.
+set_on_dungeon_event	std	dungeons	in			Toggle a dungeon event.
+show_phaselevel_world	std	dungeons	in			Show dungeon phase levels.
+change_party_manager	std	party	in	name:text:::Boris	<character>	Change the party leader.
+extend_party	std	party	in			Convert the party to a raid.
+join_party	std	party	in			Join a party.
+kick_party	std	party	in	name:text:::Boris	<character>	Kick a party member.
+leave_party	std	party	in			Leave the party.
+make_party	std	party	in	names:text:::Boris	<character>...	Create a party or raid with characters.
+make_party2	std	party	in	names:text:::Boris	<character>...	Create a raid with characters.
+swap_party	std	party	in			Swap raid party members.
+ban_guild	std	guild	in			Ban a guild.
+change_guildchief	std	guild	in			Change a guild master.
+check_guildname	std	guild	in			Check whether a guild name is available.
+clear_guild_skill	std	guild	in			Forget every guild skill.
+destroy_guild	std	guild	in			Disband a guild.
+forget_guild_skill	std	guild	in			Forget a guild skill.
+guildwar_accept	std	guild	in			Accept a guild war.
+guildwar_giveup	std	guild	in			Give up a guild war.
+guildwar_raise	std	guild	in			Raise a guild war.
+guildwar_start	std	guild	in			Start a guild war.
+invite_guild	std	guild	in			Invite a player to a guild.
+learn_guild_skill	std	guild	in		<skill> <0 active|1 passive>	Learn a guild skill.
+remove_guildtower	std	guild	in		<area>	Remove the outposts of an area.
+remove_target_guildtower	std	guild	in			Remove the targeted outpost.
+accomplish_achievement_rate	std	achievements	in	percent:int:0:100:50	<percent>	Complete a share of the achievements.
+add_npcguild	std	achievements	in		<faction>	Show a reputation faction.
+clear_achievement	std	achievements	in	achievement:int:1:2000000000:300001	<achievement>	Reset a completed achievement.
+clear_all_achievement	std	achievements	in			Reset every completed achievement.
+give_achievement	std	achievements	in			Grant an achievement to a character.
+rank_add_point	std	achievements	in		<points>	Add party ranking points.
+rank_add_private_point	std	achievements	in		<points>	Add personal ranking points.
+rank_add_record	std	achievements	in			Add a ranking record.
+rank_clear	std	achievements	in			End the ranking record and pay its rewards.
+rank_log	std	achievements	in		on|off	Log ranking point gains.
+rank_start	std	achievements	in			Start counting a ranking record.
+ranktimer	std	achievements	in			Start the ranking timer.
+ranktimer_reset	std	achievements	in			Reset the ranking timer.
+ranktimer_state	std	achievements	in			Show the ranking timer state.
+reload_rank	std	achievements	in			Reload rankings.
+reputation_time_init	std	achievements	in		[faction]	Reset the reputation gain limit date.
+set_achievement_accomplished	std	achievements	in	achievement:int:1:2000000000:300001	<achievement>	Complete an achievement.
+set_achievement_cond_value	std	achievements	in	template:int:1:2000000000:1009;param?:int:0:2000000000:0;value?:int:0:2000000000:100	<condition> [value1] [value]	Set an achievement condition.
+set_all_achievement_accomplished	std	achievements	in			Complete every achievement.
+set_npcguild_exp	std	achievements	in		<faction> <level> <exp>	Set a faction's reputation level and experience.
+set_npcguild_point	std	achievements	in		<faction> <points>	Set a faction's reputation points.
+add_battlepass_exp	std	progression	in			Add battle pass experience.
+add_battlepass_token	std	progression	in			Add battle pass tokens.
+add_ep	std	progression	in			Add EP points.
+add_epexp	std	progression	in		<exp>	Add EP experience.
+add_route_epexp	std	progression	in			Add route EP experience.
+add_skill_polishing_exp	std	progression	in			Add skill advancement experience.
+card_collection_max_cost	std	progression	in			Set the card collection maximum cost.
+change_battlepass_level	std	progression	in			Set the battle pass level.
+change_epresettime	std	progression	in		<day>	Change the EP daily limit reset day.
+epexp_allrev	std	progression	in			Set every EP experience bonus.
+epexp_defaultrev	std	progression	in			Toggle the default EP experience bonus.
+epexp_extrabonus	std	progression	in			Set the extra EP experience bonus.
+epexp_tsrev	std	progression	in			Toggle the time-based EP experience bonus.
+force_do_ep_passive	std	progression	in			Force EP passives.
+get_rune	std	progression	in			Receive a rune.
+learn_all_epperk	std	progression	in			Learn every EP perk.
+learn_epperk	std	progression	in			Learn an EP perk.
+learn_recommended_ep	std	progression	in			Learn the recommended EP perks.
+perfect_skillPolishing	std	progression	in			Max out skill advancement.
+register_card	std	progression	in			Register a card.
+reset_daily_epexp	std	progression	in			Reset daily EP experience.
+reset_ep	std	progression	in			Reset EP.
+reset_epperk	std	progression	in			Reset EP perks.
+tba_account_level	std	progression	in			Set the account level.
+tba_add_account_exp	std	progression	in			Add account experience.
+toggle_epInfo	std	progression	in			Show EP information.
+update_battlepass_mission_count	std	progression	in			Update a battle pass mission count.
+add_partner	std	pets	in			Add a partner.
+add_partner_grade	std	pets	in			Add partner grades.
+add_partner_level	std	pets	in			Add partner levels.
+add_pet_exp	std	pets	in			Add pet experience.
+add_pet_level	std	pets	in			Add pet levels.
+add_servant_ad_time	std	pets	in			Add partner adventure time.
+add_servant_energy	std	pets	in		<value>	Add pet energy.
+enable_ride_vehicle	std	pets	in			Allow mounting.
+kill_mypet	std	pets	in			Kill your pet.
+make_vehicle_skill_book	std	pets	in			Create a mount skill book.
+petevolution_success	std	pets	in			Force the next pet evolution to succeed.
+petmix_success	std	pets	in			Force the next pet fusion to succeed.
+set_petdur	std	pets	in		<durability>	Set the summoned pet's durability.
+set_petprof	std	pets	in			Set pet proficiency.
+show_incubator	std	pets	in			Open the pet incubator window.
+show_petmanager	std	pets	in			Open the pet manager window.
+vehicle_avatar	std	pets	in			Change the mount appearance.
+vehicle_clear_cooltime	std	pets	in			Reset mount skill cooldowns.
+vehicle_dettach	std	pets	in			Dismount.
+vehicle_killself	std	pets	in			Destroy your mount.
+vehicle_nocool	std	pets	in		on|off	Siege vehicle skills ignore cooldowns.
+changefatiguepoint	std	crafting	in			Change crafting fatigue points.
+clear_recipe_world	std	crafting	in			Forget every recipe.
+extractitemfail	std	crafting	in		1|0	Make every dismantle fail (server-wide).
+extractitemsuccess	std	crafting	in		1|0	Make every dismantle succeed (server-wide).
+minigame_skip	std	crafting	in			Skip the fishing minigame.
+producefatiguepoint	std	crafting	in		<value>	Set crafting fatigue points.
+produceitemfail	std	crafting	in			Force the next craft to fail.
+prof_bug	std	crafting	in			Set bug gathering proficiency.
+prof_energy	std	crafting	in		<proficiency>	Set essence gathering proficiency (max 300).
+prof_herb	std	crafting	in		<proficiency>	Set plant gathering proficiency (max 300).
+prof_mineral	std	crafting	in		<proficiency>	Set mining proficiency (max 300).
+set_autowatingtime	std	crafting	in			Set the fishing auto wait time.
+set_bitetime	std	crafting	in			Set the fishing bite time.
+set_fishing_reward_table	std	crafting	in			Set the fishing reward table.
+set_minigamelevel	std	crafting	in			Set the fishing minigame level.
+set_skill_prof	std	crafting	in		<craft> <proficiency>	Set a crafting proficiency.
+add_battlecoin	std	pvp	in			Add battle coins.
+add_bf_score	std	pvp	in			Add battleground score.
+bf_chat	std	pvp	in		<message>	Notify both battleground teams.
+bf_end	std	pvp	in			Dissolve the battleground.
+bf_goto	std	pvp	in		<character>	Enter the matched battleground.
+bf_Invite	std	pvp	in		<gm> <server> <character>	Invite a character to the battleground team.
+bf_kick	std	pvp	in		<character>	Remove a character from the battleground.
+bf_leave	std	pvp	in			Leave the matched battleground.
+bf_match	std	pvp	in			Force battleground matchmaking.
+calc_battle_field_ranking_next_time	std	pvp	in			Recalculate battleground rankings.
+calc_battle_field_Season_next_time	std	pvp	in			Start the next battleground season.
+change_tba_time_attack	std	pvp	in			Change the time attack mode.
+clear_withdrawer	std	pvp	in			Remove the deserter debuff of cross-server party matching.
+despawn_tbagroup	std	pvp	in			Despawn a time attack group.
+disable_citywar_enter_limit	std	pvp	in			Remove the city war entry limit.
+dont_ban_battle_field	std	pvp	in			Disable battleground desertion bans.
+enable_citywar_enter_limit	std	pvp	in			Restore the city war entry limit.
+end_citywar	std	pvp	in			End the guild war.
+finish_battle_field	std	pvp	in			Finish the current battleground.
+finish_battle_field_round	std	pvp	in			End the current round.
+goto_battle_field_round	std	pvp	in		<round>	Jump to a round.
+match_battle_field	std	pvp	in		[battleground] [party]	Enter a battleground.
+nonpk_list	std	pvp	in			List characters protected from PvP.
+open_bfstore	std	pvp	in			Open the battleground store.
+pkmodeoff	std	pvp	in			Remove PK infamy.
+pkmodeOn	std	pvp	in			Turn PvP mode on.
+set_pkpoint	std	pvp	in		<points>	Set PK infamy.
+set_round_pve_kill_point	std	pvp	in		<points>	Set round PvE kill points.
+set_round_pve_skill_point	std	pvp	in		<points>	Set round PvE skill points.
+show_vs	std	pvp	in			Show the duel screen.
+start_battle	std	pvp	in			Start a battle.
+start_citywar	std	pvp	in		<war> <minutes>	Start a guild war.
+start_tbagroup	std	pvp	in			Start a time attack group.
+tba_change_kda	std	pvp	in			Change the KDA score.
+tba_grade_reward	std	pvp	in			Receive a grade reward.
+tba_update_battlefield_daily_reward_count	std	pvp	in			Update the daily battleground reward count.
+win_battle_field	std	pvp	in			Win the current battleground.
+addpoint_gmevent	std	events	in			Add GM event points.
+attendance	std	events	in			Show the attendance calendar.
+change_eventgage	std	events	in			Change the event gauge.
+change_interval_event_system_playtime	std	events	in			Change the interval event playtime.
+clear_drevent	std	events	in			Clear Dark Rift events.
+clearfieldpoint	std	events	in			Clear field event points.
+clearfp	std	events	in			Clear field event points (short form).
+despawnalleventnpc	std	events	in			Despawn every event NPC.
+dr_available_count	std	events	in			Set the Dark Rift available quest count.
+dr_balancing_usercount	std	events	in		<players>	Set the Dark Rift balancing count.
+dr_close	std	events	in		<hunting_zone> <instance>	Close a Dark Rift.
+dr_expand	std	events	in			Expand the Dark Rift area.
+dr_fold	std	events	in			Shrink the Dark Rift area.
+dr_goto	std	events	in		<hunting_zone> <instance>	Teleport to a Dark Rift.
+dr_here	std	events	in			Open a Dark Rift where you stand.
+dr_inspect	std	events	in			Show Dark Rift information.
+dr_list_reserve	std	events	in			List Dark Rift reservations.
+dr_open	std	events	in		<hunting_zone> <instance>	Open a Dark Rift.
+dr_open_group	std	events	in			Open a Dark Rift group.
+dr_report	std	events	in			Print the Dark Rift report.
+dr_rereserve_group	std	events	in			Reserve a Dark Rift group again.
+dr_rightnow	std	events	in			Start Dark Rift events and objects now.
+dr_set_abnormality	std	events	in		[abnormality]	Fix the Dark Rift abnormality, or release it.
+dr_set_npcgroup	std	events	in		[off]	Fix the Dark Rift NPC group, or release it.
+dr_set_questtemplate	std	events	in		<id1> <id2> <id3>	Fix the Dark Rift quests.
+dr_spawnreport	std	events	in			List Dark Rift events.
+dr_start_quest	std	events	in			Start the Dark Rift quest.
+dr_step	std	events	in			Advance the Dark Rift phase.
+dr_time	std	events	in		<seconds>	Set the Dark Rift defence time.
+dr_user_count	std	events	in			Set the Dark Rift quest user count.
+end_gmevent	std	events	in			End the GM event.
+endfe	std	events	in			End a field event (short form).
+endfieldevent	std	events	in			End a field event.
+enter_gmevent	std	events	in			Enter the GM event.
+ferotation	std	events	in			Rotate field events.
+festival_end	std	events	in		<festival>	Close a festival.
+festival_start	std	events	in		<festival>	Open a festival out of season.
+get_return_user_reward	std	events	in			Receive the returning player reward.
+giveup_promotion	std	events	in			Give up a promotion.
+goto_least_entered_fe	std	events	in			Teleport to the least populated field event.
+gotofe	std	events	in			Teleport to a field event.
+load_drevent	std	events	in			Load Dark Rift events.
+next_quiz	std	events	in			Show the next quiz question.
+next_repequiz	std	events	in			Show the next repeat quiz question.
+playtimereward	std	events	in			Receive the playtime reward.
+randomfe	std	events	in			Start a random field event.
+reload_dr	std	events	in			Reload Dark Rift data.
+reset_attendance	std	events	in			Reset attendance.
+rightnow_gmevent	std	events	in			Start the GM event now.
+set_dr_clear_each	std	events	in			Mark each Dark Rift cleared.
+set_dr_clear_fail	std	events	in			Mark the Dark Rift failed.
+set_dr_clear_general	std	events	in			Mark the general Dark Rift cleared.
+set_dr_clear_personal	std	events	in			Mark the personal Dark Rift cleared.
+set_dr_hp	std	events	in			Set Dark Rift HP.
+set_hurryup_gmevent	std	events	in			Set the GM event hurry-up.
+set_login_day	std	events	in		<period> <days>	Set the login day count for a period.
+set_on_field_event	std	events	in			Toggle a field event.
+set_promotion	std	events	in		artisan <craft> <grade>	Set a crafting grade.
+setfeprogress	std	events	in			Set field event progress (short form).
+setfieldeventprogress	std	events	in			Set field event progress.
+showfei	std	events	in			Show field event information (short form).
+showfeinfo	std	events	in			Show field event information.
+showfep	std	events	in			Show field event progress (short form).
+showfeprogress	std	events	in			Show field event progress.
+spawnalleventnpc	std	events	in			Spawn every event NPC.
+start_eventgroup	std	events	in			Start an event group.
+start_gmevent	std	events	in			Start a GM event.
+start_promotion	std	events	in			Start a promotion.
+startfe	std	events	in			Start a field event (short form).
+startfieldevent	std	events	in			Start a field event.
+change_user	std	server	in		<class> <race> <gender>	Change your class, race and gender.
+charin	std	server	in			Bring a character into the world.
+charout	std	server	in			Kick a character out of the world.
+clear_cont	std	server	in			Clear a continent instance.
+create_channel	std	server	in			Create a channel.
+destroy_channel	std	server	in			Destroy a zone channel.
+disable_license	std	server	in			Disable a content license flag.
+enable_license	std	server	in			Enable a content license flag.
+exitclear_cool	std	server	in		1|0	Remove the emergency escape cooldown (server-wide).
+list	std	server	in			List online characters.
+login	std	server	in			Log a character in to the world by name.
+make_me_second	std	server	in			Lower your GM priority.
+msg_dungeon	std	server	in	id:int:1:2000000000:9828008	<id>	Show a dungeon string.
+msg_monsterbehavior	std	server	in		<id>	Show a StrSheet_MonsterBehavior message.
+msg_system	std	server	in	message:text:::Server restart in 5 minutes	<message>	Show a system message (a StrSheet_SystemMessage ID).
+notify	std	server	in	message:text:::Server restart in 5 minutes	<server> <gm> <message>	Send a notice to a GM on another server.
+reload_critical_adjust_datasheet	std	server	in			Reload the critical adjustment datasheet.
+reload_datasheet_world	std	server	in			Reload every world datasheet.
+reload_dungeon	std	server	in			Reload a dungeon datasheet.
+reload_flying	std	server	in			Reload flight data.
+reload_herodata	std	server	in			Reload hero data.
+reload_huntingzone	std	server	in			Reload the NPC data of a hunting zone.
+reload_item	std	server	in			Reload item datasheets.
+reload_limited_drop_datasheet	std	server	in			Reload the limited drop datasheet.
+reload_masstige_datasheet	std	server	in			Reload the prestige datasheet.
+reload_quest	std	server	in			Reload quest datasheets.
+reload_token_exchange_datasheet	std	server	in			Reload the token exchange datasheet.
+reload_userskill	std	server	in			Reload player skill data.
+set_world_worldparam	std	server	in			Set a world parameter.
+show_time	std	server	in			Show the server time.
+sysconfig_world	std	server	in			Print or set world system configuration.
+view_channel	std	server	in			Print channel populations.
+apm_add	std	diagnostics	out			Add APM (anti-macro) points.
+apm_ask	std	diagnostics	out			Send an APM (anti-macro) question.
+apm_reset	std	diagnostics	out			Reset APM (anti-macro) state.
+apm_use	std	diagnostics	out			Use an APM (anti-macro) point.
+assert	std	diagnostics	out			Trigger a server assertion (crash test).
+checkcell	std	diagnostics	out			Print the navigation cell at your position.
+cl_reset	std	diagnostics	out			Reset the client log.
+combatlog	std	diagnostics	in			Toggle the combat log.
+crash	std	diagnostics	out			Crash the server process on purpose.
+debugsend	std	diagnostics	out			Send a debug packet.
+delete_Tcat_Product_Sale	std	diagnostics	out			Delete a billing product sale.
+disconn_all_arbiter	std	diagnostics	out			Disconnect every arbiter connection.
+dump_performance_data	std	diagnostics	out			Dump performance data.
+fulldump	std	diagnostics	out			Write a full memory dump of the server process.
+gamble_test	std	diagnostics	out			Simulate enchanting odds.
+insert_Tcat_Product_Sale	std	diagnostics	out			Insert a billing product sale.
+interest	std	diagnostics	in		on|off|me [1]	Show information about every target in sight, or about yourself.
+memstat	std	diagnostics	out			Print server memory statistics.
+packettest	std	diagnostics	out			Send a test packet.
+profile_world	std	diagnostics	out			Start the world profiler.
+proxy_test	std	diagnostics	out			Test the proxy connection.
+qatest_world	std	diagnostics	out			Run a world QA test.
+rank_test	std	diagnostics	out			Run a ranking test.
+registerParts	std	diagnostics	out			Register parts store items.
+reset_profile_world	std	diagnostics	out			Reset the world profiler.
+send_ask_code_hash	std	diagnostics	out			Request the client code hash.
+set_dlm_delay	std	diagnostics	out			Set the delayed message delay.
+show_FinalConditionalSkillProb	std	diagnostics	in			Show conditional skill probabilities.
+skill_cheater_world	std	diagnostics	out			Toggle the skill cheat detector.
+skillLog	std	diagnostics	in			Toggle skill logging.
+speed_hack_check	std	diagnostics	out			Toggle the speed hack check.
+stopFloatingCastleUserCheck	std	diagnostics	out			Stop the floating castle user check.
+test_parts_store	std	diagnostics	out			Test the parts store.
+testoff	std	diagnostics	out			Disable a server test flag.
+teston	std	diagnostics	out			Enable a server test flag.
+this	std	diagnostics	out			Print information about the selected object.
+track_dynamic	std	diagnostics	in			Trace dynamically spawned objects.
+track_target	std	diagnostics	in			Trace packets of a target.
+unRegisterParts	std	diagnostics	out			Unregister parts store items.
+untrack_target	std	diagnostics	in			Stop tracing a target.
+virtual_latency	std	diagnostics	out			Simulate network latency.
+write_gcfunctions	std	diagnostics	out			Write garbage collector function statistics.

@@ -258,7 +258,7 @@ async fn quest_dialogs_reconcile_markers_offer_visit_turn_in_and_chain_follow_up
         (turnin.Type, turnin.QuestTaskId, turnin.TextId),
         (3, 2, 200103)
     );
-    // One completion bar, as the historical conversations send it.
+    // One completion bar for the turn-in conversation.
     assert_eq!(turnin.Buttons.len(), 1);
     assert_eq!(
         (turnin.Buttons[0].Text.as_str(), turnin.Buttons[0].Type),

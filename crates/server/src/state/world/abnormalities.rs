@@ -43,7 +43,24 @@ impl Visit {
         let Some(deadline) = begin.checked_add(Duration::from_millis(duration_ms)) else {
             return Ok(Vec::new());
         };
-        let refreshed = self.abnormalities.active.insert(id, deadline).is_some();
+        let refreshed = self
+            .abnormalities
+            .active
+            .insert(id, deadline)
+            .is_some_and(|previous| previous > begin);
+        // Reapplying a stacking abnormality adds a stack up to its maximum.
+        let max_stacks = tera_assets::abnormality_max_stacks(id);
+        let stacks = if max_stacks > 1 {
+            let level = self.abnormalities.levels.entry(id).or_insert(0);
+            *level = if refreshed {
+                level.saturating_add(1).min(max_stacks)
+            } else {
+                1
+            };
+            *level as i32
+        } else {
+            0
+        };
         self.achievement_events
             .push(crate::achievements::Event::Abnormality(id));
         let shield = self.catalog.abnormality_stats(id).shield;
@@ -54,12 +71,13 @@ impl Visit {
                 player.shields.insert(id, shield);
             }
         }
+        let changes_stats = refreshed && stacks > 1;
         let frame = if refreshed {
             S_ABNORMALITY_REFRESH {
                 Target: self.game_id(),
                 Id: id,
                 Duration: duration_ms as i64,
-                ..Default::default()
+                Stacks: stacks,
             }
             .encode()?
         } else {
@@ -68,6 +86,7 @@ impl Visit {
                 Source: self.game_id(),
                 Id: id,
                 Duration: duration_ms as i64,
+                Stacks: stacks,
                 ..Default::default()
             }
             .encode()?
@@ -76,7 +95,7 @@ impl Visit {
         self.publish_party_buffs()?;
         let mut frames = vec![frame];
         frames.extend(self.schedule_abnormality_ticks(id, begin, refreshed)?);
-        if self.abnormality_changes_stats(id) {
+        if (!refreshed || changes_stats) && self.abnormality_changes_stats(id) {
             frames.extend(self.refresh_stats()?);
         }
         Ok(frames)
@@ -283,7 +302,7 @@ impl Visit {
         self.finish_abnormalities(&[])
     }
 
-    /// Ends the abnormalities whose time is up. Like the historical finish, each ended one also
+    /// Ends the abnormalities whose time is up. Each ended one also
     /// ends the abnormalities it is linked to (effect 264), and one that ran its course, rather
     /// than being `cancelled`, applies its follow-up (effect 223).
     fn finish_abnormalities(&mut self, cancelled: &[u32]) -> io::Result<Vec<Vec<u8>>> {
@@ -329,6 +348,7 @@ impl Visit {
             .collect();
         for id in expired {
             self.abnormalities.active.remove(&id);
+            self.abnormalities.levels.remove(&id);
             self.abnormalities
                 .ticks
                 .retain(|&(tick_id, _), _| tick_id != id);

@@ -2,18 +2,18 @@
 
 use super::*;
 
-/// GM command coverage against the historical server's console, by category.
+/// GM command coverage against the GM console catalog, by category.
 pub(super) fn gm_summary() -> String {
     use tera_assets::gm::{self, Source};
     let mut out = String::from(
-        "### GM commands\n\n**Commands** counts the keywords of the historical server's GM console (`assets/gm/commands.tsv`) that the Rust server runs, through in-game chat (`/@command`) or the launcher bridge. Out of scope (excluded): ",
+        "### GM commands\n\n**Commands** counts the GM console keywords (`assets/gm/commands.tsv`) that the Rust server runs, through in-game chat (`/@command`) or the launcher bridge. Out of scope (excluded): ",
     );
-    let historical = || {
+    let standard = || {
         gm::commands()
             .iter()
-            .filter(|command| command.source == Source::Historical)
+            .filter(|command| command.source == Source::Standard)
     };
-    let excluded = historical().filter(|command| !command.in_scope).count();
+    let excluded = standard().filter(|command| !command.in_scope).count();
     let _ = writeln!(
         out,
         "{excluded} diagnostics, anti-cheat and billing commands.
@@ -23,7 +23,7 @@ pub(super) fn gm_summary() -> String {
     let mut rows: Vec<(&str, usize, usize)> = gm::categories()
         .iter()
         .map(|category| {
-            let commands: Vec<_> = historical()
+            let commands: Vec<_> = standard()
                 .filter(|command| command.in_scope && command.category == category.id)
                 .collect();
             let done = commands

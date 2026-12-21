@@ -31,10 +31,12 @@ mod fights;
 mod geo;
 mod gm;
 pub use gm::GmNpcAction;
+pub use player_summons::SummonRequest;
 mod loot;
 pub(crate) use loot::roll_loot_bags;
 mod movement;
 mod perception;
+mod player_summons;
 mod presentation;
 mod spawn;
 mod summons;
@@ -147,7 +149,7 @@ impl Default for NpcEffects {
     }
 }
 
-/// Two-stage air reaction matching the historical `AirReaction` lifecycle:
+/// Two-stage air reaction lifecycle:
 /// - Stage 0 (`now < airborne_until`): airborne / juggleable (`DoingAirReaction`).
 /// - Stage 1 (`airborne_until <= now < standing_until`): landing + `DownEnd` stand-up
 ///   (`DoingAirReactionStanding`); the NPC holds position without sending `S_AIR_REACTION_END`.
@@ -238,8 +240,8 @@ pub struct SpawnedNpc {
     hp_events_fired: Vec<usize>,
     /// The NPC this one fights (guards and companions against monsters, and back).
     npc_target: Option<u64>,
-    /// Players in conversation with this NPC and when they last reported it. Like the
-    /// historical peace state, the NPC stands still while it has any.
+    /// Players in conversation with this NPC and when they last reported it.
+    /// The NPC stands still while it has any.
     dialog_partners: HashMap<i32, fights::DialogPartner>,
     /// The last player who hit the NPC, credited when another NPC lands the killing blow.
     last_player_attacker: Option<i32>,
@@ -247,6 +249,18 @@ pub struct SpawnedNpc {
     moving_speed: Option<i16>,
     /// The NPC whose `dynamicSpawn` work summoned this one; a summon never respawns.
     summoner: Option<summons::Summoner>,
+    /// The player whose skill summoned this one (Warrior shadows, Mystic thralls).
+    player_owner: Option<player_summons::PlayerOwner>,
+    /// A player's summon that drew this monster away from its owner; it fights the decoy
+    /// while the decoy lives.
+    decoy: Option<u64>,
+    /// Waypoints around walls toward a chased target, the target spot they lead to, and
+    /// when a blocked chase may search again.
+    path: Vec<[f32; 3]>,
+    path_goal: [f32; 3],
+    path_retry_at: Option<Instant>,
+    /// Failed path searches in a row.
+    path_failures: u8,
 }
 
 impl SpawnedNpc {
@@ -279,8 +293,7 @@ impl SpawnedNpc {
         broadcast_npc_viewers(online, self.space, self.game_id, None, frame);
     }
 
-    /// Moves the NPC to `status` and tells its viewers. Like the historical
-    /// `Npc::SetNpcState`, an unchanged state sends nothing.
+    /// Moves the NPC to `status` and tells its viewers; an unchanged state sends nothing.
     fn set_state(&mut self, online: &Online, status: NpcStatus, target: u64) {
         if self.state == status {
             return;
@@ -384,6 +397,8 @@ pub struct LootDrop {
     pub owner_game_id: u64,
     pub reserved_until: Instant,
     pub expires_at: Instant,
+    /// The party already rolled for it and everyone passed: the next pickup takes it.
+    pub rolled: bool,
 }
 
 #[derive(Default)]

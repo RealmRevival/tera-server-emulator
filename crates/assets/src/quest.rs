@@ -67,7 +67,7 @@ pub fn quest_branches(
 }
 
 /// `StrSheet_Quest` string of the button that completes a quest task in its conversation
-/// (`quest/complete_buttons.tsv`, the historical `완료버튼Text`).
+/// (`quest/complete_buttons.tsv`, `완료버튼Text`).
 pub fn quest_complete_button(quest: i32, task: i32) -> Option<i32> {
     static TABLE: OnceLock<HashMap<(i32, i32), i32>> = OnceLock::new();
     TABLE
@@ -80,8 +80,7 @@ pub fn quest_complete_button(quest: i32, task: i32) -> Option<i32> {
         .copied()
 }
 
-/// Items a quest task inserts into or deletes from the bag on completion (`quest/task_items.tsv`,
-/// the historical `완료시삽입아이템` and `완료시삭제아이템`), which GF strips from its quest data.
+/// Items a quest task inserts into or deletes from the bag on completion (`quest/task_items.tsv`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct QuestTaskItems {
     pub task: i32,
@@ -89,8 +88,7 @@ pub struct QuestTaskItems {
     pub consumed: Vec<(u32, i32)>,
 }
 
-/// Abnormality applied to the player when a quest task completes (`quest/task_abnormalities.tsv`,
-/// the historical `완료시이상상태적용`), which GF strips from its quest data.
+/// Abnormality applied to the player when a quest task completes (`quest/task_abnormalities.tsv`).
 pub fn quest_task_complete_abnormality(quest: i32, task: i32) -> Option<u32> {
     static TABLE: OnceLock<HashMap<(i32, i32), u32>> = OnceLock::new();
     TABLE

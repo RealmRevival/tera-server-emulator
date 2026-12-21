@@ -1,8 +1,8 @@
-# GF EU 115.02 vs Historical 100.02 Reference — Patch Notes & Differences
+# GF EU 115.02 Patch Notes & Client Differences
 
-This document records the gameplay, combat, protocol and DataCenter differences between the
-historical `100.02` server baseline and our target client, **TERA Online PC — Gameforge EU
-`115.02` x64** (DataCenter revision `387463`, final official PC release, June 2022).
+This document records the gameplay, combat, protocol and DataCenter changes leading up to our
+target client, **TERA Online PC — Gameforge EU `115.02` x64** (DataCenter revision `387463`,
+final official PC release, June 2022).
 
 ---
 
@@ -69,7 +69,7 @@ historical `100.02` server baseline and our target client, **TERA Online PC — 
   challenges requiring `Resonance Stones` from level 65+ dungeons).
 - **Piercing order (unverified):** an earlier version of this note said piercing (`1007`/`1008`)
   now applies before flat resistance reduction (`1009`/`1010`). No public patch note or GF
-  evidence was found for it, so the emulator keeps the historical order (see section 2).
+  evidence was found for it, so the emulator keeps flat reduction first (see section 2).
 - **Tank & Healer Resistance Debuff Rework (`StatLink`):** Target resistance debuffs were
   streamlined to scale dynamically off the caster's own stats via `<StatLink type="..." ratio="..."/>`
   (e.g. Lancer *Debilitate* reducing both physical and magical resistance by a share of the
@@ -98,11 +98,11 @@ historical `100.02` server baseline and our target client, **TERA Online PC — 
 
 ---
 
-## 2. Combat, AI & Stat Deltas (`100.02` → `115.02`)
+## 2. Combat, AI & Stat Deltas (Patch 101 – `115.02`)
 
-| Area | Historical `100.02` | GF EU `115.02` | Emulator Status |
+| Area | Earlier Patch | GF EU `115.02` | Emulator Status |
 | :--- | :--- | :--- | :--- |
-| **Piercing vs Ignore Defence** | Flat reduction (`1009`/`1010`) first, clamped to `[-maxIgnoreDefence, defence]`; piercing (`1007`/`1008`) then scales a non-negative result by `1 - min(p / (p + 10000), 0.8)` | No GF evidence of a change | **Historical order** in `crates/server/src/game/damage.rs` |
+| **Piercing vs Ignore Defence** | Flat reduction (`1009`/`1010`) first, clamped to `[-maxIgnoreDefence, defence]`; piercing (`1007`/`1008`) then scales a non-negative result by `1 - min(p / (p + 10000), 0.8)` | No GF evidence of a change | **Implemented** in `crates/server/src/game/damage.rs` |
 | **Dynamic `StatLink` Debuffs** | Static/class-specific resistance cuts | **Patch 110:** `<StatLink type="..." ratio="..."/>` scales target `1003`/`1004` (and other stats) from the caster's live stat | **Implemented** in `runtime_extraction/abnormalities.rs`, `npcs/damage.rs`, `npcs/events.rs` |
 | **Boss Gauge Layers** | `BossGage.xml` authors `layer` (segmented `X10` bars) | `BossGage` drops `layer`; client renders one bar and uses `S_BOSS_GAGE_STACK_INFO` for infinity/stack mode | **Implemented** in `combat/hits.rs` |
 | **DPS Meter** | Absent | **Patch 105–109:** Native client DPS meter driven by `S_EACH_SKILL_RESULT` & `S_BOSS_GAGE_INFO` | **Compatible** (wire fields match) |
@@ -113,18 +113,16 @@ historical `100.02` server baseline and our target client, **TERA Online PC — 
 
 ---
 
-## 3. DataCenter Stripping in GF `115.02` (`rev 387463`)
+## 3. Server-Side Tables in `assets/game` and `assets/world`
 
-Compared to server-side datasheets, the shipped GF `115.02` client `DataCenter_Final_EUR.dat`
-strips server-only combat and world data. The emulator restores these through curated tables in
-`assets/game` and `assets/world`:
+The shipped GF `115.02` client `DataCenter_Final_EUR.dat` only ships client-facing data.
+Server-side combat and world rules live in curated TSV tables in `assets/game` and `assets/world`:
 
-- **Combat constants & base stats:** `WorldData` combat constants, `UserData` base stats,
-  `Critical`, `LevelAdjust`, `ManaPoint` and `Stamina` pools (`assets/game/combat/`).
-- **NPC combat & movement:** `AIData`, `DungeonData`, `NpcData` walk/run speeds, perception
-  radii/aggression, and `ECompensation` loot bags (`assets/world/` + `assets/game/combat/`).
-- **Player skill metadata:** `MoveInvincible` hit-immunity windows, `stRecoveryDelay`,
-  `DefaultSkillSet` starting passives, and `ProjectileSkill` geometry (`assets/game/combat/`).
-- **Quest & world tasks:** Stripped quest movie/teleport/item-use bodies, `WorkGroup` effects,
-  `TeleportData` coordinates, and `NpcData` quest phase windows (`assets/world/` +
-  `assets/world_corrections/`).
+- **Combat constants & base stats:** combat constants, base class stats,
+  critical, level adjust, mana and stamina pools (`assets/game/combat/`).
+- **NPC combat & movement:** AI profiles, dungeon events, NPC walk/run speeds, perception
+  radii/aggression, and loot bags (`assets/world/` + `assets/game/combat/`).
+- **Player skill metadata:** hit-immunity windows, stamina recovery delays,
+  starting passives, and projectile geometry (`assets/game/combat/`).
+- **Quest & world tasks:** quest movie/teleport/item-use stages, work-object effects,
+  teleport coordinates, and NPC quest phase windows (`assets/world/`).

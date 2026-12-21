@@ -57,8 +57,7 @@ pub(super) struct NpcImpact {
     pub(super) areas: Vec<SkillArea>,
 }
 
-/// Resolves one NPC skill stage's root motion, wire `AnimSeq`, and `S_ACTION_STAGE` `Dest`,
-/// matching the historical `Skill::StageProcessOnTick`:
+/// Resolves one NPC skill stage's root motion, wire `AnimSeq`, and `S_ACTION_STAGE` `Dest`:
 /// - `AnimSeq.Distance` on the wire is always non-negative (`AnimationData@moveDir` gives the
 ///   direction on the client, while the server advances along `heading + move_dir`).
 /// - Forward-only stages (`move_dir == 0`) stop short of a target in the front ±90° sector.
@@ -460,7 +459,14 @@ impl SpawnedNpc {
             }
             let end_xyz = if finished { attack.end_xyz } else { npc_xyz };
             if finished {
-                self.xyz = end_xyz;
+                // The move ends at the last walkable point.
+                self.xyz = crate::game::terrain::walk_reachable(
+                    self.space.zone_id(),
+                    self.xyz,
+                    end_xyz,
+                    true,
+                )
+                .end;
                 let roll = crate::damage::Roll::unit(&mut self.wander_rng);
                 self.combat_ai.finish_work(roll);
             }

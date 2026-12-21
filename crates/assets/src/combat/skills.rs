@@ -40,6 +40,98 @@ pub fn skill_aggro(template_id: u32, skill_id: u32) -> Option<SkillAggro> {
         .copied()
 }
 
+/// MP a landed targeting of `skill_id` restores to the class of `template_id`
+/// (`combat/skills/mp_on_hit.tsv`).
+pub fn skill_mp_on_hit(template_id: u32, skill_id: u32) -> i32 {
+    let class_id = (template_id % 100) as i32 - 1;
+    static TABLE: OnceLock<HashMap<(i32, u32), i32>> = OnceLock::new();
+    TABLE
+        .get_or_init(|| {
+            rows(crate::tables::SKILL_MP_ON_HIT)
+                .map(|row| ((row.get(0), row.get(1)), row.get(2)))
+                .collect()
+        })
+        .get(&(class_id, skill_id))
+        .copied()
+        .unwrap_or(0)
+}
+
+/// An NPC a player skill summons (`combat/skills/player_summons.tsv`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PlayerSummon {
+    pub delay_ms: u32,
+    pub hunting_zone_id: u16,
+    pub template_id: u32,
+    pub distance: f32,
+    pub hp_ratio: f32,
+    pub atk_ratio: f32,
+    pub def_ratio: f32,
+    pub aggro_rate: f32,
+    pub lifetime_ms: u32,
+    pub owner_abnormality_id: u32,
+}
+
+/// The NPC `skill_id` summons for the player template `template_id`.
+pub fn player_summon(template_id: u32, skill_id: u32) -> Option<PlayerSummon> {
+    static TABLE: OnceLock<HashMap<(u32, u32), PlayerSummon>> = OnceLock::new();
+    TABLE
+        .get_or_init(|| {
+            rows(crate::tables::PLAYER_SUMMONS)
+                .map(|row| {
+                    (
+                        (row.get(0), row.get(1)),
+                        PlayerSummon {
+                            delay_ms: row.get(2),
+                            hunting_zone_id: row.get(3),
+                            template_id: row.get(4),
+                            distance: row.get(5),
+                            hp_ratio: row.get(6),
+                            atk_ratio: row.get(7),
+                            def_ratio: row.get(8),
+                            aggro_rate: row.get(9),
+                            lifetime_ms: row.get(10),
+                            owner_abnormality_id: row.get(11),
+                        },
+                    )
+                })
+                .collect()
+        })
+        .get(&(template_id, skill_id))
+        .copied()
+}
+
+/// Edge a target struck by `skill_id` gives the class of `template_id` (Warrior,
+/// `combat/skills/edge_gain.tsv`).
+pub fn skill_edge_gain(template_id: u32, skill_id: u32) -> u32 {
+    let class_id = (template_id % 100) as i32 - 1;
+    static TABLE: OnceLock<HashMap<(i32, u32), u32>> = OnceLock::new();
+    TABLE
+        .get_or_init(|| {
+            rows(crate::tables::SKILL_EDGE_GAIN)
+                .map(|row| ((row.get(0), row.get(1)), row.get(2)))
+                .collect()
+        })
+        .get(&(class_id, skill_id))
+        .copied()
+        .unwrap_or(0)
+}
+
+/// Most stacks abnormality `id` holds at once (at least 1,
+/// `combat/abnormality_max_stacks.tsv`).
+pub fn abnormality_max_stacks(id: u32) -> u32 {
+    static TABLE: OnceLock<HashMap<u32, u32>> = OnceLock::new();
+    TABLE
+        .get_or_init(|| {
+            rows(crate::tables::ABNORMALITY_MAX_STACKS)
+                .map(|row| (row.get(0), row.get(1)))
+                .collect()
+        })
+        .get(&id)
+        .copied()
+        .unwrap_or(1)
+        .max(1)
+}
+
 /// Authored flying `userslug` projectile launched by a player skill (`combat/skills/projectiles.tsv`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct UserProjectile {

@@ -409,7 +409,7 @@ packet S_SKILL_CATEGORY {
     float Unk = 0.0f;
 }
 
-# Lock-on targeting (GF 115.02; historical server reads target at +4, a 32-bit value at
+# Lock-on targeting (GF 115.02: target at +4, a 32-bit value at
 # +12 and the skill at +16 of the 24-byte request). The reply repeats them with a result.
 packet C_CAN_LOCKON_TARGET {
     uint64 Target;
@@ -422,7 +422,7 @@ packet S_CAN_LOCKON_TARGET {
     uint64 SkillId;
     bool Success;
 }
-# Tells a player that `Source` locked onto them with `SkillId` (historical writer: two u64).
+# Tells a player that `Source` locked onto them with `SkillId` (two u64).
 packet S_LOCKON_YOU {
     uint64 Source;
     uint64 SkillId;
@@ -433,8 +433,8 @@ packet C_CANCEL_LOCKON_TARGET {
     uint64 SkillId;
 }
 
-# Skill advancement (GF 115.02). The historical writer and the GF reader agree on both arrays:
-# option entries are 13 bytes with their links, level entries 12 bytes.
+# Skill advancement (GF 115.02): option entries are 13 bytes with their links,
+# level entries 12 bytes.
 struct SkillPolishingOption {
     int32 Skill;
     int32 Option;
@@ -452,7 +452,7 @@ packet S_RP_SKILL_POLISHING_LIST {
 }
 
 # Three 32-bit values, then the experience and the thresholds of the previous and current level.
-# The historical writer puts the advancement level third; the first two values are unnamed.
+# The advancement level is third; the first two values are unnamed.
 packet S_RP_SKILL_POLISHING_EXP_INFO {
     int32 Unk1 = 0;
     int32 Unk2 = 0;

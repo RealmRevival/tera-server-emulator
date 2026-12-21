@@ -150,7 +150,7 @@ pub(super) async fn open_story(
         task: task_id,
     };
     // The task's own completion label (`완료버튼Text`, such as "Right. Okay.") closes the
-    // conversation, as in the historical dialogs.
+    // conversation.
     let label = catalog
         .quest(quest_id)
         .and_then(|quest| quest.task(task_id))

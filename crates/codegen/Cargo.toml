@@ -7,7 +7,6 @@ rust-version.workspace = true
 publish = false
 
 [dependencies]
-roxmltree = { workspace = true }
 tera-assets = { workspace = true }
 
 [[bin]]

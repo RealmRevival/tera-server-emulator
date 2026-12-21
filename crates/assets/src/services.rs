@@ -4,8 +4,7 @@ use crate::table::rows;
 use std::collections::HashMap;
 use std::sync::OnceLock;
 
-/// Entry rules of a dungeon continent (`services/dungeons.tsv`, from the historical
-/// `DungeonConstraint` and `DungeonMatching`).
+/// Entry rules of a dungeon continent (`services/dungeons.tsv`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DungeonRule {
     pub continent_id: i32,
@@ -38,6 +37,46 @@ pub fn dungeon_rule(continent_id: i32) -> Option<DungeonRule> {
         .copied()
 }
 
+/// A kill that clears a dungeon (`services/dungeon_clears.tsv`): any of a dungeon's rows clears it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DungeonClear {
+    pub continent_id: i32,
+    pub hunting_zone_id: u16,
+    pub template_id: u32,
+    pub kill_count: u32,
+}
+
+/// Every dungeon clear condition.
+pub fn dungeon_clears() -> &'static [DungeonClear] {
+    static TABLE: OnceLock<Vec<DungeonClear>> = OnceLock::new();
+    TABLE.get_or_init(|| {
+        rows(crate::tables::DUNGEON_CLEARS)
+            .map(|row| DungeonClear {
+                continent_id: row.get(0),
+                hunting_zone_id: row.get(1),
+                template_id: row.get(2),
+                kill_count: row.get(3),
+            })
+            .collect()
+    })
+}
+
+/// The clear condition of `continent_id` that kills of the NPC meet, if any.
+pub fn dungeon_clear(
+    continent_id: i32,
+    hunting_zone_id: u16,
+    template_id: u32,
+) -> Option<DungeonClear> {
+    dungeon_clears()
+        .iter()
+        .find(|clear| {
+            clear.continent_id == continent_id
+                && clear.hunting_zone_id == hunting_zone_id
+                && clear.template_id == template_id
+        })
+        .copied()
+}
+
 /// One item a world merchant sells (`services/merchant_items.tsv`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct MerchantItem {
@@ -48,7 +87,7 @@ pub struct MerchantItem {
 }
 
 /// Goods of the world merchant `hunting_zone_id:template_id`, in shop order. Empty for NPCs
-/// without a historical merchant menu.
+/// without a configured merchant menu.
 pub fn merchant_items(hunting_zone_id: u16, template_id: u32) -> &'static [MerchantItem] {
     static TABLE: OnceLock<HashMap<(u16, u32), Vec<MerchantItem>>> = OnceLock::new();
     TABLE

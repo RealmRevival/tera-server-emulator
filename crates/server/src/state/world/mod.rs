@@ -38,6 +38,7 @@ mod movement;
 mod presence;
 mod progression;
 mod settings;
+mod speed_check;
 mod stats;
 #[cfg(test)]
 mod tests;
@@ -66,6 +67,12 @@ pub struct Visit {
     stat_inputs: Inputs,
     phase: VisitPhase,
     has_moved: bool,
+    /// Movement speed check.
+    speed_check: speed_check::SpeedCheck,
+    /// The location report being handled comes from a reaction (knockback, stagger).
+    reaction_report: std::sync::atomic::AtomicBool,
+    /// Whether movement reports are checked (`ServerConfig::movement_checks`).
+    movement_checks: bool,
     mailbox: mpsc::Sender<Vec<u8>>,
     pub inbox: mpsc::Receiver<Vec<u8>>,
     work_mailbox: mpsc::Sender<WorkEvent>,
@@ -98,6 +105,8 @@ pub struct Visit {
     pub achievement_events: Vec<crate::achievements::Event>,
     /// Members of the last party roster this player received; 0 outside a party.
     pub party_size: usize,
+    /// Kills toward the clear of the dungeon this run is in.
+    pub dungeon_run: crate::dungeons::DungeonRun,
     /// `close` already saved the character; `Drop` has nothing left to do.
     closed: bool,
 }
@@ -114,6 +123,9 @@ pub(super) struct Abnormalities {
     pub(super) active: HashMap<u32, tokio::time::Instant>,
     /// Stack count and expiry of stacking abnormalities.
     pub(super) stacks: HashMap<u32, (u32, tokio::time::Instant)>,
+    /// Stacks of running abnormalities that stack (`Abnormal@maxStackCount` above 1); each
+    /// stack applies the abnormality's stat effects once more.
+    pub(super) levels: HashMap<u32, u32>,
     /// Next due time of each periodic HP/MP effect, keyed by abnormality and effect index.
     pub(super) ticks: HashMap<(u32, usize), tokio::time::Instant>,
 }
@@ -288,6 +300,9 @@ impl Visit {
                 stat_inputs,
                 phase: VisitPhase::Selected,
                 has_moved: false,
+                speed_check: Default::default(),
+                reaction_report: Default::default(),
+                movement_checks: true,
                 mailbox,
                 inbox,
                 work_mailbox,
@@ -316,6 +331,7 @@ impl Visit {
                 damage_guard: Default::default(),
                 achievement_events: Vec::new(),
                 party_size: 0,
+                dungeon_run: Default::default(),
                 closed: false,
             }))
         })
@@ -412,6 +428,11 @@ impl Visit {
         online.reconcile(character.Id, false)
     }
 
+    /// The online players, for requests about another player.
+    pub(crate) fn online(&self) -> &Players {
+        &self.online
+    }
+
     pub fn game_id(&self) -> u64 {
         game_id(self.state.character.Id)
     }
@@ -435,8 +456,7 @@ impl Visit {
         }
     }
 
-    /// Like the historical damaged time, which the server also writes into the victim's
-    /// party, shares this player's latest PvE damage with party members in the same zone.
+    /// Shares this player's latest PvE damage time with party members in the same zone.
     /// A member whose stance ended after that damage keeps its peace; a member at peace is
     /// woken to start its stance.
     pub(crate) fn share_pve_damage(&self) {
@@ -588,15 +608,26 @@ impl Visit {
                 if xyz
                     .into_iter()
                     .chain(destination)
-                    .all(|value| value.abs() <= 1_000_000.0)
+                    .all(|value| value.is_finite() && value.abs() <= 1_000_000.0)
                 {
+                    let in_shuttle = request.InShuttle != 0;
+                    let reaction = self
+                        .reaction_report
+                        .swap(false, std::sync::atomic::Ordering::Relaxed);
+                    let xyz = self.check_movement(
+                        xyz,
+                        destination,
+                        request.MoveType,
+                        in_shuttle,
+                        reaction,
+                    )?;
                     self.state.xyz = xyz;
                     self.state.heading = request.Heading;
                     let motion = S_USER_LOCATION {
                         GameId: self.game_id(),
-                        X: request.X,
-                        Y: request.Y,
-                        Z: request.Z,
+                        X: xyz[0],
+                        Y: xyz[1],
+                        Z: xyz[2],
                         Heading: request.Heading,
                         LookDirection: request.LookDirection,
                         DestX: request.DestX,
@@ -610,6 +641,7 @@ impl Visit {
                         .lock()
                         .movement(self.character().Id, motion, !self.has_moved)?;
                     self.has_moved = true;
+                    return self.fall_recall(xyz);
                 }
                 Ok(vec![])
             }

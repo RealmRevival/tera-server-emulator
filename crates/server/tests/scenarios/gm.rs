@@ -142,11 +142,57 @@ async fn enter_dungeon(client: &mut TestClient) {
 }
 
 #[tokio::test]
-async fn dungeon_entries_count_per_day_and_turn_away_the_extra_entry() {
+async fn falling_below_a_floating_island_recalls_to_its_landing() {
     let temp = tempfile::tempdir().unwrap();
     let db = test_store(&temp.path().join("test.db"));
     let (address, server) = host_test_world(db, Arc::new(RuntimeCatalog::default()), None, 1).await;
     let mut alice = TestClient::connect(address, "first", 1).await;
+    let (seen, _) = run(&mut alice, "/@teleport 2000 93000 -105000 13400").await;
+    assert!(seen.contains(&opcode::S_LOAD_TOPO));
+    alice
+        .write(frame(opcode::C_LOAD_TOPO_FIN, &[]).unwrap())
+        .await;
+    let report = |z: f32| C_PLAYER_LOCATION {
+        X: 93_000.0,
+        Y: -105_000.0,
+        Z: z,
+        DestX: 93_000.0,
+        DestY: -105_000.0,
+        DestZ: z,
+        ..Default::default()
+    };
+    // Just above the baseline (4000) nothing happens; past it the island takes the player
+    // back to its landing (area/fall_teleport.tsv).
+    alice.send(report(4_000.5)).await;
+    let (seen, _) = run(&mut alice, "/@set_pc_loc").await;
+    assert!(!seen.contains(&opcode::S_INSTANT_MOVE));
+    alice.send(report(3_500.0)).await;
+    let back = alice.receive_next::<S_INSTANT_MOVE>().await;
+    assert_eq!([back.X, back.Y, back.Z], [93_020.0, -105_168.0, 13_381.0]);
+    drop(alice);
+    server.await.unwrap();
+}
+
+#[tokio::test]
+async fn dungeon_entries_count_per_day_and_turn_away_the_extra_entry() {
+    let temp = tempfile::tempdir().unwrap();
+    let db = test_store(&temp.path().join("test.db"));
+    let (address, server) =
+        host_test_world(db.clone(), Arc::new(RuntimeCatalog::default()), None, 1).await;
+    let mut alice = TestClient::connect(address, "first", 1).await;
+    // The profile window lists the clears of every dungeon with a clear condition.
+    db.lock().record_dungeon_clear(1, 9781).unwrap();
+    alice
+        .send(C_DUNGEON_CLEAR_COUNT_LIST {
+            Name: "alice".into(),
+        })
+        .await;
+    let clears = alice.receive_next::<S_DUNGEON_CLEAR_COUNT_LIST>().await;
+    assert_eq!(clears.PlayerId, 1);
+    let lok = clears.Dungeons.iter().find(|row| row.Id == 9781).unwrap();
+    assert_eq!((lok.Clears, lok.Rookie), (1, false));
+    let other = clears.Dungeons.iter().find(|row| row.Id == 2105).unwrap();
+    assert_eq!((other.Clears, other.Rookie), (0, true));
     // 9017 allows one entry a day.
     enter_dungeon(&mut alice).await;
     assert_eq!(alice.receive_next::<S_ENTER_DUNGEON>().await.Id, 9017);

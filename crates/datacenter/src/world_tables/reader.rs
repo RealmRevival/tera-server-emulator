@@ -184,14 +184,3 @@ pub fn embedded() -> io::Result<Value> {
             .map(|(_, text)| (*text).to_owned()))
     })
 }
-
-/// Curated inputs for regeneration only. The server uses the complete world tables.
-pub(crate) fn corrections() -> io::Result<Value> {
-    const TABLES: &[(&str, &str)] = include!(concat!(env!("OUT_DIR"), "/world_corrections.rs"));
-    read_checked(TABLES.iter().map(|(name, _)| *name), |name| {
-        Ok(TABLES
-            .iter()
-            .find(|(table, _)| *table == name)
-            .map(|(_, text)| (*text).to_owned()))
-    })
-}

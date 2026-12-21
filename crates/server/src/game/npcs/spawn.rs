@@ -39,6 +39,10 @@ impl SpawnedNpc {
             RunSpeed: self.run_speed(),
             NpcName: self.template.name.clone(),
             SpawnScript: self.template.spawn_script_id,
+            Owner: self
+                .player_owner
+                .as_ref()
+                .map_or(0, |owner| game_id(owner.char_id)),
             ..Default::default()
         }
     }
@@ -133,6 +137,12 @@ impl NpcRegistry {
                 last_player_attacker: None,
                 moving_speed: None,
                 summoner: None,
+                player_owner: None,
+                decoy: None,
+                path: Vec::new(),
+                path_goal: [0.0; 3],
+                path_retry_at: None,
+                path_failures: 0,
             },
         );
         self.npcs.get_mut(&id)
@@ -195,9 +205,9 @@ impl NpcRegistry {
     }
 
     pub fn has_work_npcs(&self, space: WorldSpace) -> bool {
-        self.npcs
-            .values()
-            .any(|npc| npc.space == space && npc.work_origin.is_some())
+        self.npcs.values().any(|npc| {
+            npc.space == space && (npc.work_origin.is_some() || npc.player_owner.is_some())
+        })
     }
 
     pub fn spawn_near(

@@ -11,8 +11,8 @@ mod items;
 pub mod patcher;
 mod runtime_extraction;
 mod storefront;
+pub mod terrain;
 mod territory;
-pub mod world_content_import;
 pub mod world_tables;
 use aes::{
     Aes128,
@@ -30,8 +30,8 @@ pub use combat::{
     CombatCatalog, ConfiguredNpcRule, ConfiguredSpawn, DamageType, LootRule, NpcAggroRule,
     NpcAttackFallbacks, NpcAttackPhase, NpcAttackSkill, NpcBehaviorRule, NpcLootBag, NpcLootItem,
     NpcRandomMove, NpcSize, NpcSpawn, NpcTemplate, PlayerSkill, ProjectileSpec, SelfAbnormality,
-    SkillAnimSeq, SkillArea, SkillConnection, SkillDefence, SkillImpact, StaminaDrain,
-    TargetAbnormality,
+    SkillAnimSeq, SkillArea, SkillConnection, SkillDash, SkillDefence, SkillImpact, StaminaDrain,
+    SummonCommand, TargetAbnormality,
 };
 pub use combat_ai::{
     CategoryUse, Compare, NpcAiAction, NpcAiAttack, NpcAiCondition, NpcAiMove, NpcAiNext,

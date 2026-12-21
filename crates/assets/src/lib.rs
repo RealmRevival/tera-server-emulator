@@ -2,7 +2,7 @@
 
 //! Curated gameplay tables from `assets/game`, embedded at compile time.
 //!
-//! `tera-codegen datasheets` regenerates the balance tables. Each table is parsed once on first use;
+//! Each table is parsed once on first use;
 //! a malformed table is a build defect, so parsing panics with the file and line.
 
 mod area;

@@ -52,7 +52,7 @@ impl SpawnedNpc {
             && !self.returning
             && self.engage_after.is_none_or(|at| now >= at)
             && !debug_passive(self.template.key)
-            // Ambient spawns never start a fight, but like the historical caution state
+            // Ambient spawns never start a fight, but in caution state
             // they still turn toward and watch a player inside their alert radius.
             && (self.can_be_attacked() || self.template.behavior.passive_caution)
         {
@@ -76,7 +76,7 @@ impl SpawnedNpc {
                     nearest_perceiving(online, candidates, self, aggro_sq.max(alert_sq))
                 })
                 .flatten();
-            // Like the historical peace state, an NPC that notices a player first enters
+            // In peace state, an NPC that notices a player first enters
             // caution (the `!` over its head) and only acquires a combat target on a later
             // tick, once it is already watching that player.
             match nearest {
@@ -109,7 +109,7 @@ impl SpawnedNpc {
                         self.alert_target = Some(spot.id);
                         self.turn(online, heading);
                         self.set_state(online, NpcStatus::Caution, spot.game_id());
-                        // The historical caution state announces itself with AI event 4,
+                        // Caution state announces itself with AI event 4,
                         // which the client draws as the `!` over the NPC.
                         if entered
                             && let Ok(frame) = (S_NPC_AI_EVENT {

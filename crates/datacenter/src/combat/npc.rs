@@ -84,10 +84,10 @@ pub struct NpcBehaviorRule {
     pub attack_priority: Vec<u32>,
     #[serde(alias = "attackPhases", default)]
     pub attack_phases: Vec<NpcAttackPhase>,
-    /// Historical peace-state `RandomMove` from the NPC's AI.
+    /// Peace-state `RandomMove` from the NPC's AI.
     #[serde(skip)]
     pub random_move: Option<NpcRandomMove>,
-    /// Historical peace-state ambient speech balloons (`popupMsg`/`msgProb`/`msgInterval`).
+    /// Peace-state ambient speech balloons (`popupMsg`/`msgProb`/`msgInterval`).
     #[serde(skip)]
     pub balloon: Option<NpcBalloonRule>,
     #[serde(skip)]
@@ -95,7 +95,7 @@ pub struct NpcBehaviorRule {
     /// The NPC's party, for the AI's group queries.
     #[serde(skip)]
     pub party: Option<crate::NpcParty>,
-    /// Historical aggro weights and sharing (`NpcData/Aggro`, placement overrides).
+    /// Aggro weights and sharing (`NpcData/Aggro`, placement overrides).
     #[serde(skip)]
     pub aggro: Option<NpcAggroRule>,
 }

@@ -110,7 +110,7 @@ enum Choice {
 }
 
 impl Choice {
-    /// The quest a menu entry stands for. The historical server gives such a button the quest
+    /// The quest a menu entry stands for. Such a button carries the quest
     /// ID as its button ID; the GF client drops quest-icon buttons without it.
     fn quest(&self) -> Option<i32> {
         match *self {
@@ -143,7 +143,7 @@ impl Dialogs {
     }
 
     /// The NPC a dialog event concerns: `(actor, is_world_npc, text_id)`.
-    /// Like the historical `C_DIALOG_EVENT` handler, only events matching the active dialog ID
+    /// Only `C_DIALOG_EVENT` events matching the active dialog ID
     /// (or the just-closed partner dialog ID) are accepted, and closing clears the dialog state
     /// before reporting `text_id = 0`.
     pub fn dialog_partner(&mut self, dialog_id: i32, closing: bool) -> Option<(u64, bool, i32)> {
@@ -388,7 +388,7 @@ impl Dialogs {
         let mut frames = self.close(user)?;
         self.next_id = self.next_id.wrapping_add(1).max(1);
         self.document = Some(self.next_id);
-        // Like the historical item dialog, the page has no speaker (`GameId` 0) and uses the
+        // Item dialogs have no speaker (`GameId` 0) and use the
         // item dialog type, so the client shows the document panel with the item's name and its
         // book icon (#29). Include an explicit close button (`Index = 1`, `AutoClose = true`):
         // when `Buttons` is empty on GF 115.02, the fallback `CLOSEPAGEBUTTON` uses id `-3`,

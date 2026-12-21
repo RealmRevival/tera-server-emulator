@@ -1,2 +1,0 @@
-# A final tab represents a required empty field in a fixed-width row.
-*.tsv whitespace=-blank-at-eol

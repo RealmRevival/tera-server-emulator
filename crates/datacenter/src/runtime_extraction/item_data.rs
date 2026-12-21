@@ -82,6 +82,11 @@ fn read_items(
         if !passivities.is_empty() {
             items.passivities.entry(id).or_insert(passivities);
         }
+        if let Ok(grade) = u8::try_from(row.integer("rareGrade", 0))
+            && grade > 0
+        {
+            items.rare_grades.entry(id).or_insert(grade);
+        }
         let template = templates
             .get(&row.number("linkEquipmentId"))
             .or_else(|| templates.get(&id));

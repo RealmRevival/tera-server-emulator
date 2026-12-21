@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 use tera_datacenter::NpcLootBag;
-/// Rolls the historical monster loot: each bag drops on its own chance (basis points) and then
+/// Rolls monster loot: each bag drops on its own chance (basis points) and then
 /// yields one item picked by weight, with an amount uniform in its range.
 pub(crate) fn roll_loot_bags(
     bags: &[NpcLootBag],
@@ -79,7 +79,7 @@ mod tests {
     }
 
     #[test]
-    fn historical_loot_tables_resolve_every_bag() {
+    fn loot_tables_resolve_every_bag() {
         let world = tera_datacenter::world_tables::embedded().unwrap();
         let lists: HashSet<u64> = world["lootBags"]
             .as_array()

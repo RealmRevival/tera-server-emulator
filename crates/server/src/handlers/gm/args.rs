@@ -62,8 +62,7 @@ impl Args {
         }
     }
 }
-/// `on`, `off`, or nothing to toggle `current`; the historical console takes `on`/`off` and
-/// `1`/`0`.
+/// `on`, `off`, `1`, `0`, or nothing to toggle `current`.
 pub(super) fn switch(args: &Args, current: bool) -> Result<bool, String> {
     match args.text(0).to_ascii_lowercase().as_str() {
         "" => Ok(!current),

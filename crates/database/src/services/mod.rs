@@ -348,6 +348,28 @@ impl Store {
         Ok(())
     }
 
+    /// How often a character cleared each dungeon, by continent.
+    pub fn dungeon_clears(&self, owner: i32) -> Result<Vec<(i32, u32)>> {
+        let mut query = self.connection.prepare_cached(
+            "SELECT continent_id,clears FROM character_dungeon_clears WHERE character_id=?1",
+        )?;
+        query
+            .query_map([owner], |row| Ok((row.get(0)?, row.get(1)?)))?
+            .collect()
+    }
+
+    /// Counts a clear of `continent`; returns the character's clears of it.
+    pub fn record_dungeon_clear(&self, owner: i32, continent: i32) -> Result<u32> {
+        self.connection.query_row(
+            "INSERT INTO character_dungeon_clears (character_id,continent_id,clears)
+             VALUES (?1,?2,1)
+             ON CONFLICT(character_id,continent_id) DO UPDATE SET clears=clears+1
+             RETURNING clears",
+            params![owner, continent],
+            |row| row.get(0),
+        )
+    }
+
     /// The positions a character saved for `C_TELEPORT_TO_POS`, in list order.
     pub fn teleport_positions(&self, owner: i32) -> Result<Vec<SavedPosition>> {
         let mut query = self.connection.prepare_cached(

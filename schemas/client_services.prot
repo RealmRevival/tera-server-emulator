@@ -34,7 +34,7 @@ struct AchievementHistoryEntry {
     uint64 CompletionTime;
 }
 
-# Achievement progress and accomplishment (layouts from the historical server writers).
+# Achievement progress and accomplishment.
 struct AchievementRequirement {
     int32 Id;
     # 1 counted event, 2 state check.
@@ -275,7 +275,7 @@ packet S_REQUEST_STYLE_SHOP_MARK_PRODUCTLIST {
     array<StyleShopMarkProduct> Products;
 }
 
-# Native NPC Merchant store basket (contract type 9, historical server and GF 115.02)
+# Native NPC Merchant store basket (contract type 9, GF 115.02)
 packet C_STORE_BUY_ADD_BASKET {
     pad<8> Prefix;
     uint64 GameId;
@@ -310,7 +310,7 @@ struct StoreBasketItem {
     uint64 DbId = 0;
 }
 
-# Basket removal: the historical server removes `Amount` of `ItemId`, newest lines first.
+# Basket removal: removes `Amount` of `ItemId`, newest lines first.
 packet C_STORE_BUY_DEL_BASKET {
     pad<8> Prefix;
     uint64 GameId;
@@ -370,7 +370,7 @@ packet S_STORE_SELL_LIST {
     bool CanBuy = true;
 }
 
-# Native Mail / Parcel UI (historical server layout)
+# Native Mail / Parcel UI
 packet C_LIST_PARCEL {
     int32 Type = 0;
     int32 Page = 0;

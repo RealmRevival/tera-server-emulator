@@ -2,6 +2,7 @@
 mod flights;
 use flights::{Flight, Launch, next_projectile_id};
 mod lifecycle;
+use lifecycle::summon_for_skill;
 pub use lifecycle::{tick, update_stance};
 mod dispatch;
 pub use dispatch::dispatch;
@@ -57,6 +58,12 @@ pub(crate) fn skill_template(packed: u64) -> u32 {
     (packed & SKILL_TEMPLATE_MASK) as u32
 }
 
+/// Most Edge a Warrior holds (the GF Edge gauge; emulator constant).
+pub const EDGE_MAX: u32 = 10;
+/// Skill category of the Edge spenders (Scythe): passivity type 172 scales their damage by
+/// Edge, and they spend it all.
+const EDGE_SPENDER_CATEGORY: i32 = 161;
+
 #[derive(Default)]
 pub struct CombatState {
     skill_cooldowns: HashMap<u32, VecDeque<Instant>>,
@@ -67,6 +74,8 @@ pub struct CombatState {
     flights: Vec<Flight>,
     /// Caster abnormalities of the active skill: (action, abnormality, due time).
     pending_self_buffs: Vec<(u32, u32, tokio::time::Instant)>,
+    /// Summons of the active skill waiting for their targeting time: (action, skill, due).
+    pending_summons: Vec<(u32, u32, tokio::time::Instant)>,
     /// Current class resource; `None` until first spent, so a fresh pool uses its initial value.
     stamina: Option<i32>,
     stamina_due: Option<tokio::time::Instant>,
@@ -76,8 +85,10 @@ pub struct CombatState {
     /// NPCs whose boss gauge the client requested; damage updates keep the gauge current.
     boss_gauges: HashSet<u64>,
     in_combat: bool,
+    /// Warrior Edge built by landed hits (`StackAccum`), up to [`EDGE_MAX`].
+    edge: u32,
     last_combat_at: Option<tokio::time::Instant>,
-    /// When the player last hit an NPC (the historical PvE damage-dealt time).
+    /// When the player last hit an NPC (PvE damage-dealt time).
     pve_dealt_at: Option<tokio::time::Instant>,
     next_action_id: u32,
     next_hit_id: u32,
@@ -213,7 +224,10 @@ struct ActiveSkill {
     started_at: tokio::time::Instant,
     next_stage_at: tokio::time::Instant,
     stage_durations_ms: Vec<i32>,
-    invincible_ms: i32,
+    /// From here another skill may interrupt the cast (`Cancel@rearCancelStartTime`).
+    cancel_at: tokio::time::Instant,
+    /// From here moving may cancel the cast (`Cancel@moveCancelStartTime`); `None` never.
+    move_cancel_at: Option<tokio::time::Instant>,
     speed: f32,
     moving: bool,
     moves_caster: bool,
@@ -228,6 +242,9 @@ struct ActiveSkill {
     stamina_drain: Option<(tera_datacenter::StaminaDrain, tokio::time::Instant)>,
     /// `stRecoveryDelay` of the skill, applied after each drain charge.
     stamina_recovery_delay_ms: u32,
+    /// Skill that follows when this action ends: the strike of a dash that reached its
+    /// target (`Dash@dashRedirectSkill`), with that target.
+    follow_up: Option<(u32, u64)>,
 }
 
 struct LastCast {
@@ -252,6 +269,10 @@ impl CombatState {
 
     pub fn in_combat(&self) -> bool {
         self.in_combat
+    }
+
+    pub fn edge(&self) -> u32 {
+        self.edge
     }
 
     /// Spends `amount` of the class resource and holds regeneration for `recovery_delay_ms`.
@@ -335,10 +356,10 @@ impl CombatState {
 
 /// Pause after the last combat action before the stance is re-evaluated.
 ///
-/// The historical server leaves PvE combat on its next status update once no living enemy
+/// Leaves PvE combat on the next status update once no living enemy
 /// holds the player in its aggro list; while one still does, it leaves once
 /// [`combat_timeout_pve`] passes without PvE damage dealt or taken. The 2 s pause stands in for
-/// that update cadence (an emulator choice, not a datasheet value).
+/// that update cadence.
 const COMBAT_PEACE_GRACE: Duration = Duration::from_secs(2);
 
 /// `UserCombatStatus@timeoutOnPve`: PvE damage dealt or taken within it starts the combat

@@ -85,7 +85,7 @@ pub struct StatLink {
 
 /// One authored stat change (`AbnormalityEffect` or passivity `type`, `method`, `value`).
 ///
-/// Methods, in the order the historical server applies them: `1` sets the stat, `2` adds to
+/// Methods, in application order: `1` sets the stat, `2` adds to
 /// it, `3` adds a share of the stat as it stands after methods 1 and 2 (so percentages add up
 /// rather than compound), `4` multiplies the result.
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq)]

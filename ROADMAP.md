@@ -4,7 +4,7 @@ Open work for **tera-server-emulator** targeting **TERA Online PC (Gameforge EU 
 
 ## Release and sessions
 
-- [ ] Verify v0.3.0-alpha installer and portable upgrades on Windows with existing characters and both default and custom catalogs.
+- [ ] Verify v0.3.1-alpha installer and portable upgrades on Windows with existing characters and both default and custom catalogs.
 - [ ] Check shop, gathering and conversation windows during same-zone travel in the GF client.
 - [ ] Verify ordinary and interrupted party travel on two GF desktops, including reconnect during departure.
 - [ ] Verify concurrent casts and travel during flight with two desktop clients.
@@ -20,7 +20,7 @@ Use the [manual regression checklist](docs/manual/Regressions/0001.md) to record
 - [ ] The manual Learn button with a free shortcut slot and a rank upgrade; custom bindings survive relogging.
 - [ ] **To Soothe a Crying Child** from the damaged doll through repair: one item notification per contact, only Sticky Grass at harvest.
 - [ ] In-place collection updates and first bag appearance (#7, #20), reward popups (#18), departures and pose (#21, #30, #32), speech and combat (#24–27, #31), the localized letter (#29), rescue visuals (#33).
-- [ ] Issue #28: imported 10,220 historical base kill values predict 11,662 XP after Predator and 19,554 at Walgrey (levels 4 and 5). Capture the XP ledger and look for missing multipliers or reward sources before treating levels 5 and 7 as verified.
+- [ ] Issue #28: configured base kill values (`progression/monster_exp.tsv`) predict 11,662 XP after Predator and 19,554 at Walgrey (levels 4 and 5). Capture the XP ledger and look for missing multipliers or reward sources before treating levels 5 and 7 as verified.
 - [ ] Issue #30: Bertell stays visible through the first objective of For Valorous Service in the GF client.
 - [ ] 2026-12-18 leads: the enemy target bar that stays after hovering an ambient mole (`599:124`); Emun's Encouragement (`98270001`) run speed (bonus 190 = class 60 + authored 130); camera jumps on the 170/110 peace/combat speed switch after short fights.
 - [ ] Quest NPCs gated by the `appearAfterTask` rule (640 NPCs) appear exactly when their task completes, not one task late.
@@ -74,10 +74,12 @@ Everything below passes headless or encrypted loopback tests but has not been co
 - [ ] Loot drops, pickup rights, the changed-slot highlight and the equip sound (issue #11).
 - [ ] Dialog rendering, overhead markers, inventory capacity, calendar, achievements and the offline shop entry point. See [First Login and Client Panels](docs/CLIENT_UI.md).
 - [ ] Reward-choice UI, XP thresholds, per-template loot rules and party credit.
-- [x] Aldrey basket, sale cancellation and mixed purchase/sale settlement on GF 115.02.
-- [ ] Multi-slot merchant sales, companion manager, crafting, equipment upgrades, vault and broker panels.
+- [x] Aldrey multi-slot sale, middle-stack removal and re-addition, sale cancellation and mixed purchase/sale settlement on GF 115.02.
+- [ ] Companion manager, crafting, equipment upgrades, vault and broker panels.
 - [ ] Bank gold, deposit, withdraw and money transfer with the corrected `S_VIEW_WARE_EX` layout; if requests still do not arrive, check the 8-byte prefix on `C_PUT_WARE_ITEM`, `C_GET_WARE_ITEM` and `C_VIEW_WARE`.
 - [ ] Warehouse sort order and paging.
+- [ ] The dungeon clear counts in the profile window (`S_DUNGEON_CLEAR_COUNT_LIST`) after clearing a dungeon.
+- [ ] The rare-drop dice window (`S_ASK_BIDDING_RARE_ITEM`): roll, pass, timeout and the winner's loot; `/roll` in party chat.
 - [ ] The party board (LFG): posting with `/lfg`, search, paging (the page request is read as zero-based), the party window and applications.
 - [ ] Merchant goods from `VillagerMenu` -> `BuyList` (Aldrey `827:206` offers 12 items) and their prices.
 - [ ] Riding skillbooks and mounting through `C_START_SKILL`; gathering XP popups.
@@ -85,23 +87,23 @@ Everything below passes headless or encrypted loopback tests but has not been co
 
 ## Combat and NPC behavior
 
-- [ ] Remaining historical aggro rules: shared hate lists (`aggroShareGroupId`, about 20 TW placements, semantics not yet traced), territory sharing (`aggroSendToTerritory`) and terrain occlusion in the sight test. Party sharing is in place; the historical server never reads `aggroIgnoreClanName`.
-- [ ] Remaining anger rules: the template abnormalities applied on entering and leaving anger mode (their datasheet source is not identified) and anger on counter-flee. `onChangeAngerMode` and party-death anger are in place.
-- [ ] The remaining AI terms (63 of 90,005 historical works, 26 of them disabled with a bare `0`; see `unsupported_ai_terms_report`): `GetReactionGageRatio`, NPC skill-category selectors and reaction-gauge selectors; abnormality stacks for the `...AbnormalCount` selectors; the skill's minimum range for `PcTargetByDirectionEx`. Reaction selectors accept any reaction kind, since only push and air reactions are modelled.
-- [ ] Remaining AI queries: territory queries and `dynamicSpawn` rows that spawn a whole territory (`territoryId`; only party-member summons import). A work with an unsupported term is still left out. `IsHit` is inferred as "the last attack landed".
+- [ ] Remaining aggro rules: shared hate lists (`aggroShareGroupId`, semantics not yet traced), territory sharing (`aggroSendToTerritory`) and terrain occlusion in the sight test. Party sharing is in place; `aggroIgnoreClanName` is unused.
+- [ ] Remaining anger rules: the template abnormalities applied on entering and leaving anger mode and anger on counter-flee. `onChangeAngerMode` and party-death anger are in place.
+- [ ] The remaining AI terms (63 of 90,005 works, 26 of them disabled with a bare `0`): `GetReactionGageRatio`, NPC skill-category selectors and reaction-gauge selectors; abnormality stacks for the `...AbnormalCount` selectors; the skill's minimum range for `PcTargetByDirectionEx`. Reaction selectors accept any reaction kind, since only push and air reactions are modelled.
+- [ ] Remaining AI queries: territory queries and `dynamicSpawn` rows that spawn a whole territory (`territoryId`; only party-member summons are configured). `IsHit` is inferred as "the last attack landed".
 - [ ] Player-vs-player combat. The server has no PvP damage path; when it does, apply blocks between players and the `ignoreDefence` flag GF authors on 14,993 player skills.
-- [ ] The monster answer to repeated blocks. The historical server forces an authored attack after a number of blocks, but only two TW `100.02` AI entries use it and GF ships no AI data; implement it only with GF evidence.
+- [ ] The monster answer to repeated blocks (forcing an attack after repeated blocks); implement it with GF evidence.
 - [ ] Authoritative grounded and air reactions with validated position reports.
 - [ ] Remaining per-skill abnormality conditions.
 - [ ] Remaining scripted-event triggers (`npcPartBreak`, `questFail`, `phaseInitialize`, two-gauge `ggt`/`glt` comparisons) and steps (guides, work-object spawns, console events, rank and timer UI, `npcAi`).
-- [ ] Aggro-rank or skill-used target expressions in `ShorttermTarget` triggers (still skipped at import).
+- [ ] Aggro-rank or skill-used target expressions in `ShorttermTarget` triggers.
 - [ ] NPC fights beyond allies against monsters: monsters that start fights with allies, party orders (`Cooperation`), and ally death and respawn rules (allies stop at 1 HP for now).
-- [ ] Navigation, map collision, vertical boundaries, action-specific hit cylinders and the projection geometry of other skill categories.
+- [ ] Creature body collision on displacements, action-specific hit cylinders and the projection geometry of other skill categories (walk reachability, paths, height snapping, the speed check and fall recall are in place).
 - [ ] Validate damage formulas, direction quadrants, rounding, per-NPC critical stats, effect stacking, conditional passivities and further glyph and abnormality types against GF evidence. [Hardcoded value audit](docs/GENERALIZATION.md#hardcoded-value-audit-2026-12-03)
 
 ## Quests and world content
 
-- [ ] Remaining quest task kinds: battleground wins (`전장승리`, 76 GF condition tasks, needs battlegrounds), Dark Rift (`검은틈Task`), guardian missions, minigames and fishing. Skill hit, social, escort, enchant-attempt and defence tasks are supported (escorts follow the player, since GF strips their route); recount the remaining GF task flags after the next catalog rebuild.
+- [ ] Remaining quest task kinds: battleground wins (`전장승리`, 76 GF condition tasks, needs battlegrounds), Dark Rift (`검은틈Task`), guardian missions, minigames and fishing. Skill hit, social, escort, enchant-attempt and defence tasks are supported (escorts follow the player); recount the remaining GF task flags after the next catalog rebuild.
 - [ ] Dispatch every supported quest task by type, keep unknown objectives for investigation, and persist quest transitions with their effects.
 - [ ] Missing quest data, territory-triggered acceptance, timed expiry and reset.
 - [ ] Remaining movement tracker conflicts, missing territories, absolute-height fences and timed objectives.
@@ -111,10 +113,10 @@ Everything below passes headless or encrypted loopback tests but has not been co
 ## Items, services and later systems
 
 - [ ] Dismantling, pocket expansion, presets, binding, combining and repair through the client's own requests (no stand-in remains since the custom chat commands were removed).
-- [ ] The remaining GM commands by category (118 of 513 in scope, all historical; the NPC and inventory basics run), next character and quest tools, and the tutorial quest skip (`C_JUMP_QUEST`, no known layout).
+- [ ] The remaining GM commands by category (118 of 513 in scope; the NPC and inventory basics run), next character and quest tools, and the tutorial quest skip (`C_JUMP_QUEST`, no known layout).
 - [ ] Persistent equipment progression, storage, broker and guild flows; player trade (no `C_ADD_TRADE_BAG` layout) and duels (no `S_DUEL_START` layout) need GF captures.
-- [ ] Party rare-item rolls (`methodRare`, `methodBound`).
-- [ ] Party dungeons: weekly limits, clear counts (`S_DUNGEON_CLEAR_COUNT_LIST`) and completion; daily entry limits, level and item level checks run.
+- [ ] Party rolls for class-restricted (`rareClass`) and bind-on-pickup (`methodBound`) items and gold bidding; dice rolls for rare drops run.
+- [ ] Party dungeons: weekly limits, clear rewards (`DungeonClearCompensation`) and the native clear notice (`S_DUNGEON_CLEAR`, no known layout); daily entry limits, level and item level checks and clear counts run.
 - [ ] Restore the remaining gameplay tables stripped from the client DataCenter and register their paths in `crates/assets/src/tables.rs`.
 
 ## World and movement

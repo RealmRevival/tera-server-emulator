@@ -9,10 +9,12 @@ pub(super) use lifecycle::{
     handle_action_location, handle_cancel_skill, handle_lockon, handle_release_press_skill,
 };
 mod connections;
+use connections::chains_from_previous;
 pub(super) use connections::connected_cast;
 mod execution;
 pub use execution::play_item_skill;
 pub(super) use execution::play_skill;
+mod movement;
 mod projectile;
 use projectile::{PROJECTILE_BODY_ALLOWANCE, aim_projectile};
 

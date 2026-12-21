@@ -53,8 +53,8 @@ impl RuntimeCatalog {
     /// category, on a creature stat (types 1-9, 17-19, 168 and 1001-1010) with method 1, 2 or 3.
     ///
     /// The returned `kind` is in abnormality numbering, which the stat engine reads: passive
-    /// run speed (5) stays 5, combat speed (17) becomes 25 and peace speed (18) becomes 27, as
-    /// the historical server writes them to the same stats. Heal power (168) is authored with
+    /// run speed (5) stays 5, combat speed (17) becomes 25 and peace speed (18) becomes 27,
+    /// mapping to the same stats. Heal power (168) is authored with
     /// condition 25 (on cast) and always feeds the character's heal stat.
     pub fn passive_stat_effect(&self, id: i32) -> Option<crate::StatEffect> {
         let effect = self.passivities.get(&id)?;
@@ -474,6 +474,41 @@ impl RuntimeCatalog {
             }
         }
         mul
+    }
+
+    /// Extra Edge a landed hit of matching skill categories adds (type 171, method 2).
+    pub fn passive_edge_bonus(&self, passivities: &[i32], categories: &[i32]) -> i32 {
+        passivities
+            .iter()
+            .filter_map(|id| self.passivities.get(id))
+            .filter(|effect| {
+                effect.r#type == 171
+                    && effect.method == 2
+                    && effect.value.is_finite()
+                    && effect
+                        .skill_category
+                        .is_some_and(|cat| cat == 9999 || categories.contains(&cat))
+            })
+            .map(|effect| effect.value as i32)
+            .sum()
+    }
+
+    /// Multiplier on the MP a landed hit of matching skill categories restores (type 213).
+    pub fn passive_mp_on_hit_scale(&self, passivities: &[i32], categories: &[i32]) -> f64 {
+        passivities
+            .iter()
+            .filter_map(|id| self.passivities.get(id))
+            .filter(|effect| {
+                effect.r#type == 213
+                    && effect.method == 3
+                    && effect.value.is_finite()
+                    && effect.value > 0.0
+                    && effect
+                        .skill_category
+                        .is_some_and(|cat| cat == 9999 || categories.contains(&cat))
+            })
+            .map(|effect| f64::from(effect.value))
+            .product()
     }
 
     /// Heal multiplier for matching skill categories (`SkillHealScale`, type 165).

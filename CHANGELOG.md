@@ -2,32 +2,53 @@
 
 All notable changes to the TERA emulator. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow [Semantic Versioning](https://semver.org/). Releases stay alpha (`0.x.y-alpha`) until the roadmap's playable milestone; alpha releases are published as full GitHub releases, not pre-releases.
 
-## [0.3.0-alpha] - 2026-12-18
+## [0.3.1-alpha] - 2026-12-19
 
-The third alpha for Gameforge EU `115.02` x64 expands combat AI, dungeon events, quest task coverage, party and social systems, native TERA Store, historical GM commands and launcher catalog startup. The launcher rebuilds the default game catalog (format 46) on first start after the update.
+Combat follow-up for Gameforge EU `115.02` x64 fixing the major desktop playtest regressions reported on `0.3.0-alpha`, adding Warrior Edge, abnormality stacking, on-hit MP recovery, dash/backstab movement, player combat summons, dungeon clear counts and party loot dice rolls. The launcher rebuilds the default game catalog (format 50) on first start after the update.
 
 ### Added
-- Historical NPC aggro, anger mode and combat AI: weighted hate lists with clan and party aggro sharing, skill taunts and forced top aggro, `AngerMode` gauges and opening skills, multi-pattern HP phase switching, `activeRotate` turns, `dynamicSpawn` summons, direction and skill-category selectors and nearly complete historical AI condition coverage.
+- Warrior Edge accumulation (`StackAccum`) and consumption (`StackExplode`) on Scythe and Edge-generating skills (issue #57).
+- Stackable abnormalities with `maxStackCount` tracking, `Stacks` updates on `S_ABNORMALITY_BEGIN`/`S_ABNORMALITY_REFRESH`, and per-stack stat scaling (e.g. Traverse Cut; issue #58).
+- On-hit MP and stamina recovery from `Targeting@mpBonusTypeB` / `stBonusTypeB` for auto-attacks and resource-building skills (issue #59).
+- Dash skills (`type="dash"`, e.g. Charging Slash) that rush toward the target and chain into their follow-up slash, and `type="catchBack"` skills (e.g. Backstab) that teleport behind the target (issues #54, #60).
+- Player-owned combat summons (`SummonNpc`, e.g. Shadow Aggressor / Smoke Flanker) with `spiritAttack` commands and aggro drawing (issue #61).
+- Dungeon clear count tracking and clear-count list responses.
+- Party dice rolling for rare loot drops and the `/roll` command.
+
+### Fixed
+- Skills now honour authored cancel windows (`moveCancelStartTime`, `rearCancelStartTime`, `frontCancelEndTime`): ordinary movement no longer cancels active skills and skills such as Blade Draw no longer self-cancel mid-cast (issues #52, #56, #62).
+- Zero-power targetings on non-damaging skills (Infuriate, Battle Cry, Charging Slash dash stage) no longer fall back to estimated weapon damage and kill mobs (issue #53).
+- `MoveInvincible` windows no longer stretch stage durations to 5 seconds, fixing character locks on Leaping Strike and Rising Fury stage 1 (issue #55).
+
+### Changed
+- Parallelized the GitHub Actions release workflow with a dedicated `release` build cache for faster packaging.
+
+## [0.3.0-alpha] - 2026-12-18
+
+The third alpha for Gameforge EU `115.02` x64 expands combat AI, dungeon events, quest task coverage, party and social systems, native TERA Store, GM commands and launcher catalog startup. The launcher rebuilds the default game catalog (format 46) on first start after the update.
+
+### Added
+- NPC aggro, anger mode and combat AI: weighted hate lists with clan and party aggro sharing, skill taunts and forced top aggro, `AngerMode` gauges and opening skills, multi-pattern HP phase switching, `activeRotate` turns, `dynamicSpawn` summons, direction and skill-category selectors and broad AI condition coverage.
 - Expanded dungeon events: quest-progress, territory entry/exit, NPC state, kill-count, talk, work-object, wipe, player-count and event-gauge triggers (`S_DUNGEON_EVENT_GAGE`), plus event sounds, camera zones, territory abnormalities, dynamic doors and shuttles, `killInTerritory`, `turnAi`, `playMovie`, `setPos`/`teleport` and `updateQuest` steps.
 - Dungeon entry checks for minimum character level, minimum item level and daily entry limits (`C_DUNGEON_COOL_TIME_LIST`, `C_RESET_ALL_DUNGEON`).
 - Additional quest task kinds: escort (`호위Task`) with a following NPC, defence timers (`수호Task`), enchant-attempt conditions (`조건Task`), hunt-collect (`사냥수집Task`), dungeon-event (`던전이벤트Task`), abnormality (`이상상태Task`), skill-hit and social quests, plus task-completion abnormalities and achievement conditions (kill, item, section visit).
 - Native TERA Store with full DataCenter product catalog, categories, 3D Dressing Room preview and purchases.
-- Riding skillbook learning and mounting via `C_START_SKILL`, plus world NPC merchant, banker and trainer services with historical `VillagerMenu` and `BuyList` goods.
+- Riding skillbook learning and mounting via `C_START_SKILL`, plus world NPC merchant, banker and trainer services with `VillagerMenu` and `BuyList` goods.
 - Party member notices (leave, kick, leader change), live HP/MP and position updates, party looting rules (free-for-all and round-robin) and party kill sharing.
 - Social and world interactions: private password chat channels, zone channel list, saved teleport position list, teleport offers (`/@summonParty`, `/@goto`), player signs, climbing, name cards and aiming relay.
-- Combat parity: GF 110+ `StatLink` debuff scaling, authored charge limits, Valkyrie runemarks (`S_WEAK_POINT`), NPC debuffs on players, heal aggro, combo prompts, physical/magical amplification and resistance stats, conditional crystals and passivities, reaction pushes and historical peace/combat run speed and stance rules.
-- 118 historical GM commands (`/@command` or `@command`) across character, world, items, NPC, dungeon, achievement and quest categories.
+- Combat parity: GF 110+ `StatLink` debuff scaling, authored charge limits, Valkyrie runemarks (`S_WEAK_POINT`), NPC debuffs on players, heal aggro, combo prompts, physical/magical amplification and resistance stats, conditional crystals and passivities, reaction pushes and peace/combat run speed and stance rules.
+- 118 GM commands (`/@command` or `@command`) across character, world, items, NPC, dungeon, achievement and quest categories.
 - In-process catalog builder in `tera-launcher` with a live stage and percentage progress bar during catalog build and server startup.
 - Gathering XP awards from `CollectionCommonData`.
 
 ### Changed
-- Removed custom `!gear`, `!shop`/`!store`/`!tikat`, `!companion` and non-historical GM chat commands in favour of native client packets and historical `/@command` syntax.
+- Removed custom `!gear`, `!shop`/`!store`/`!tikat`, `!companion` and custom GM chat commands in favour of native client packets and `/@command` syntax.
 - Migrated repository and shared libraries (`emu-kit`, `emu-launcher`) to the `RealmRevival` organization.
 - Cached per-visit quest journals and moved character disconnect saves off async workers.
 
 ### Fixed
 - XP bars now derive from cumulative `StatByLevel.expNeeded` thresholds (issue #28).
-- Item levels now follow historical `EquipmentItemLevelData` slot weights.
+- Item levels now follow `EquipmentItemLevelData` slot weights.
 - Fixed `S_VIEW_WARE_EX` bank wire layout and container ID, and placed string and array headers first in tera-data packet layouts.
 - Restored double-evade skill redirects and opener cooldowns for Quick Dash and similar skills (issue #38).
 - Fixed NPC skill root motion, chase stop, air-reaction landing lifecycle, wandering ally combat engagement and non-fighter villager exclusion from monster AoEs.
@@ -47,10 +68,10 @@ The second alpha for Gameforge EU `115.02` x64 adds blocking, scripted boss phas
 - Gear presets, repair and crafting operations through the experimental `!gear` chat commands.
 - Passive skills and equipment bonuses affect combat stats. Debuffs can change skill movement, cooldowns and available skills.
 - Blocking with held defence skills: frontal NPC hits are stopped, blocks drain stamina while held and unlock their follow-up skills (Lancer, Warrior, Berserker, Brawler).
-- Scripted boss phases from the historical AI and dungeon events: HP thresholds, warnings, summons, immunity buffs and linked attacks (for example the Argon Predator).
+- Scripted boss phases from AI and dungeon events: HP thresholds, warnings, summons, immunity buffs and linked attacks (for example the Argon Predator).
 - Guards and quest companions fight nearby monsters.
-- Historical monster loot tables, loot motes, periodic abnormality ticks, shield absorption and party buff updates.
-- Monster XP restored from historical base values for templates the GF data leaves at zero.
+- Monster loot tables, loot motes, periodic abnormality ticks, shield absorption and party buff updates.
+- Monster XP tables for templates where the client data leaves base XP at zero.
 - Quest sharing with party members, quest reward popups (money and XP) and the NPC menu reopening after a turn-in.
 - Native system messages, ambient NPC speech balloons and server-driven projectiles for projectile skills.
 - A project banner in chat on the first world entry (required attribution, see `NOTICE.md`).
@@ -68,7 +89,7 @@ The second alpha for Gameforge EU `115.02` x64 adds blocking, scripted boss phas
 
 ### Known limitations
 - Many quest task kinds the client data strips (escort, conditions, timers) are not modelled; some quests outside Stepstone Isle stall.
-- Monster XP on the Stepstone route still falls short of the historical levels (issue #28).
+- Monster XP on the Stepstone route still falls short of expected levels (issue #28).
 - PvP damage and blocks against players are not implemented.
 
 ## [0.1.0-alpha.1] - 2026-12-05
@@ -89,6 +110,7 @@ First packaged alpha for the Gameforge EU `115.02` x64 client. It needs your own
 - Adventure coins do not regenerate; nothing spends them yet.
 - The launcher's News tab shows the Git history only in a source checkout.
 
+[0.3.1-alpha]: https://github.com/RealmRevival/tera-server-emulator/releases/tag/v0.3.1-alpha
 [0.3.0-alpha]: https://github.com/RealmRevival/tera-server-emulator/releases/tag/v0.3.0-alpha
 [0.2.0-alpha]: https://github.com/RealmRevival/tera-server-emulator/releases/tag/v0.2.0-alpha
 [0.1.0-alpha.1]: https://github.com/RealmRevival/tera-server-emulator/releases/tag/v0.1.0-alpha.1

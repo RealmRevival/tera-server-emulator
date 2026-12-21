@@ -254,8 +254,7 @@ packet C_REMOVE_BLOCKED_USER {
     uint32 ServerId;
 }
 
-# A party marker: its colour and the marked creature. Layout from the historical server's
-# request parser (14-byte array entries).
+# A party marker: its colour and the marked creature (14-byte array entries).
 struct PartyMarker {
     uint16 Color;
     uint64 Target;
@@ -384,4 +383,52 @@ packet S_OTHER_USER_APPLY_PARTY {
 packet C_PARTY_APPLICATION_DENIED {
     uint32 PlayerId;
     uint32 ServerId = 2800;
+}
+
+# Party dice rolls for rare drops. Layouts from tera-data (major patch 108+);
+# arrays first. `Method` 1 is the dice; `Duration` is in seconds.
+struct BiddingItemOption {
+    uint32 Value;
+}
+
+packet S_ASK_BIDDING_RARE_ITEM {
+    array<BiddingItemOption> Options;
+    int32 Index;
+    int32 Method = 1;
+    uint32 Item;
+    int32 Amount = 1;
+    int32 Enchant = 0;
+    byte Masterpiece = 0;
+    int32 Duration;
+    byte CanBid = 1;
+    int32 Remaining = 0;
+}
+
+# Reads the roll index, whether the member rolls and a gold bid (13 bytes).
+packet C_TRY_ITEM_BIDDING {
+    uint32 Index;
+    byte Bid;
+    int32 Gold = 0;
+}
+
+packet C_END_ITEM_BIDDING {
+    uint32 Index;
+}
+
+packet S_RESULT_BIDDING_DICE_THROW {
+    uint32 ServerId = 2800;
+    uint32 PlayerId;
+    int32 Roll;
+}
+
+packet S_RESULT_ITEM_BIDDING {
+    uint32 WinnerServerId = 2800;
+    uint32 WinnerPlayerId;
+}
+
+# `/roll`: a dice throw shown to the party (`SMT_CHAT_DICE_THROW`).
+packet C_REQUEST_DICE_THROW {
+    int32 Channel = 1;
+    int32 MinRoll = 1;
+    int32 MaxRoll = 100;
 }

@@ -101,8 +101,8 @@ pub struct PlayerSkill {
     pub hp_cost: i32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stamina_cost: Option<i32>,
-    /// Time after this skill spends stamina before the pool regenerates again. GF strips the
-    /// historical `stRecoveryDelay`; `combat/resources/recovery_delays.tsv` restores it.
+    /// Time after this skill spends stamina before the pool regenerates again
+    /// (`combat/resources/recovery_delays.tsv`).
     #[serde(default, skip_serializing_if = "zero_u32")]
     pub stamina_recovery_delay_ms: u32,
     /// Authored `Property@afterDefenceSuccess="onlyAfter"`: the skill (Riposte, Shield
@@ -176,8 +176,23 @@ pub struct PlayerSkill {
     pub is_connect: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub is_held: bool,
+    /// Authored `Cancel@rearCancelStartTime`: from this point another skill may interrupt the
+    /// cast.
     #[serde(default, skip_serializing_if = "zero_u32")]
     pub rear_cancel_ms: u32,
+    /// Authored `Cancel@moveCancelStartTime`: from this point moving may cancel the cast. `None`
+    /// (negative or missing) means movement never cancels it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub move_cancel_ms: Option<u32>,
+    /// Authored `Dash` of a `dash` skill (Charging Slash): it rushes to its target.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dash: Option<SkillDash>,
+    /// The order a `spirit*` targeting gives the caster's summons (Command: Attack/Follow).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub summon_command: Option<SummonCommand>,
+    /// A `catchBack` skill (Backstab): the caster appears behind its target first.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub catch_back: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub connections: Vec<SkillConnection>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -192,6 +207,41 @@ pub struct PlayerSkill {
     /// of type `enemy` or `enemyOrPvp`), at that targeting's time.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub target_abnormalities: Vec<TargetAbnormality>,
+}
+
+/// `Targeting@method` of a summon order.
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
+pub enum SummonCommand {
+    /// `spiritAttack`: the summons attack the nearest enemy in the area.
+    Attack,
+    /// `spiritFollow`: the summons stop fighting and follow the caster.
+    Follow,
+    /// `spiritStandBy`: the summons hold where they are.
+    StandBy,
+    /// `spiritUseSkill`: the summons strike the caster's target.
+    UseSkill,
+}
+
+impl SummonCommand {
+    pub fn parse(method: &str) -> Option<Self> {
+        Some(match method {
+            "spiritAttack" => Self::Attack,
+            "spiritFollow" => Self::Follow,
+            "spiritStandBy" => Self::StandBy,
+            "spiritUseSkill" => Self::UseSkill,
+            _ => return None,
+        })
+    }
+}
+
+/// `Dash@speed` (units per second) and `Dash@dashRedirectSkill`, the strike that follows
+/// once the dash reaches its target.
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq)]
+#[serde(rename_all = "PascalCase")]
+pub struct SkillDash {
+    pub speed: f32,
+    #[serde(default, skip_serializing_if = "zero_u32")]
+    pub redirect_skill_id: u32,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]

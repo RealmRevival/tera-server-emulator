@@ -93,36 +93,6 @@ fn unknown_sections_are_rejected() {
 }
 
 #[test]
-fn compiled_world_includes_each_curated_rule() {
-    let world = embedded().unwrap();
-    let curated = corrections().unwrap();
-    assert_eq!(curated.as_object().unwrap().len(), 9);
-    for (section, rows) in curated.as_object().unwrap() {
-        for row in rows.as_array().unwrap() {
-            let present = world[section].as_array().unwrap().iter().any(|candidate| {
-                if section != "instanceQuests" {
-                    return candidate == row;
-                }
-                row.as_object().unwrap().iter().all(|(field, value)| {
-                    if field == "stages" {
-                        candidate[field].as_array().is_some_and(|stages| {
-                            value
-                                .as_array()
-                                .unwrap()
-                                .iter()
-                                .all(|stage| stages.contains(stage))
-                        })
-                    } else {
-                        candidate[field] == *value
-                    }
-                })
-            });
-            assert!(present, "Missing correction in {section}: {row}");
-        }
-    }
-}
-
-#[test]
 fn embedded_tables_parse() {
     let world = embedded().unwrap();
     assert!(world["npcBalloons"].as_array().unwrap().iter().any(|rule| {

@@ -171,7 +171,7 @@ pub async fn sync(
             );
         }
     }
-    // The historical server places these objects permanently in their territory, so every
+    // These objects are placed permanently in their territory, so every
     // player sees them; only the quest decides whether they can be used. Objects that despawn
     // after their work keep following the task window.
     for work in catalog

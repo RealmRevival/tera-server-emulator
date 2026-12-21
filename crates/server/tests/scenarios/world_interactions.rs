@@ -682,3 +682,109 @@ async fn party_board_lists_searches_and_carries_applications() {
     drop(boris);
     server.await.unwrap();
 }
+
+#[tokio::test]
+async fn party_dice_rolls_give_a_rare_drop_to_the_highest_roll() {
+    let temp = tempfile::tempdir().unwrap();
+    let db = test_store(&temp.path().join("test.db"));
+    std::fs::write(
+        temp.path().join("item_metadata.json"),
+        r#"{"equipment":{},"categories":{},"cooldowns":{},"rare_grades":{"5000":3}}"#,
+    )
+    .unwrap();
+    let catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
+    let (address, server) = host_test_world(db, Arc::new(catalog), None, 2).await;
+    let mut alice = TestClient::connect(address, "first", 1).await;
+    let mut boris = TestClient::connect(address, "second", 2).await;
+    form_party(&mut alice, &mut boris).await;
+    alice
+        .send(C_PARTY_LOOTING_METHOD {
+            MethodLoot: 0,
+            RareGrade: 2,
+            MethodRare: 1,
+            ..Default::default()
+        })
+        .await;
+    boris.receive_next::<S_PARTY_LOOTING_METHOD>().await;
+
+    alice
+        .send(C_CHAT {
+            Message: "/@dropitem 5000 1".into(),
+            Channel: 0,
+        })
+        .await;
+    let dropped = alice.receive_next::<S_SPAWN_DROPITEM>().await;
+    alice
+        .send(C_TRY_LOOT_DROPITEM {
+            GameId: dropped.GameId,
+        })
+        .await;
+    let ask = alice.receive_next::<S_ASK_BIDDING_RARE_ITEM>().await;
+    assert_eq!((ask.Item, ask.Method, ask.CanBid), (5000, 1, 1));
+    assert_eq!(
+        boris.receive_next::<S_ASK_BIDDING_RARE_ITEM>().await.Index,
+        ask.Index
+    );
+
+    alice
+        .send(C_TRY_ITEM_BIDDING {
+            Index: ask.Index as u32,
+            Bid: 1,
+            Gold: 0,
+        })
+        .await;
+    let thrown = boris.receive_next::<S_RESULT_BIDDING_DICE_THROW>().await;
+    assert_eq!(thrown.PlayerId, 1);
+    assert!((1..=100).contains(&thrown.Roll));
+    boris
+        .send(C_TRY_ITEM_BIDDING {
+            Index: ask.Index as u32,
+            Bid: 0,
+            Gold: 0,
+        })
+        .await;
+    assert_eq!(
+        boris
+            .receive_next::<S_RESULT_ITEM_BIDDING>()
+            .await
+            .WinnerPlayerId,
+        1
+    );
+    // The winner's session takes the drop into the bag; the result and the loot popup travel
+    // separately, so either may come first.
+    let (mut winner, mut looted) = (None, None);
+    while winner.is_none() || looted.is_none() {
+        let frame = alice.read().await;
+        let code = field_u16(&frame, 2).unwrap();
+        if code == S_RESULT_ITEM_BIDDING::OPCODE {
+            winner = Some(
+                S_RESULT_ITEM_BIDDING::decode(&frame)
+                    .unwrap()
+                    .WinnerPlayerId,
+            );
+        } else if code == S_SYSTEM_MESSAGE_LOOT_ITEM::OPCODE {
+            looted = Some(S_SYSTEM_MESSAGE_LOOT_ITEM::decode(&frame).unwrap().Item);
+        }
+    }
+    assert_eq!((winner, looted), (Some(1), Some(5000)));
+
+    // `/roll` reaches the party.
+    boris
+        .send(C_REQUEST_DICE_THROW {
+            Channel: 1,
+            MinRoll: 1,
+            MaxRoll: 100,
+        })
+        .await;
+    let rolled = alice.receive_next::<S_SYSTEM_MESSAGE>().await.Message;
+    assert!(
+        rolled.starts_with(&format!(
+            "{}\x0bUserName\x0bBoris",
+            sysmsg("SMT_CHAT_DICE_THROW")
+        )),
+        "{rolled:?}"
+    );
+    drop(alice);
+    drop(boris);
+    server.await.unwrap();
+}

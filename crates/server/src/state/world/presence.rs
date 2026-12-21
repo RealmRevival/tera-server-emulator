@@ -157,6 +157,21 @@ impl Visit {
             .offer_quest(&self.online.lock(), self.character().Id, quest_id, title)
     }
 
+    /// Hands a picked-up drop to the party's dice roll when it rolls for it; gives the drop
+    /// back otherwise.
+    pub fn start_party_roll(
+        &self,
+        drop: crate::npcs::LootDrop,
+    ) -> io::Result<Option<crate::npcs::LootDrop>> {
+        let rarity = (
+            self.catalog.items.rare_grade(drop.item_id),
+            self.catalog.items.is_gear(drop.item_id),
+        );
+        self.parties
+            .lock()
+            .start_roll(&self.online.lock(), self.character().Id, drop, rarity)
+    }
+
     pub fn take_quest_share(&self) -> Option<(i32, i32)> {
         self.parties
             .lock()

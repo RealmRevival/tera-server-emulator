@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! Event triggers that follow players and NPCs rather than an AI work: quest progress,
-//! territory entry and exit, NPC states, deaths and kill counters, like the historical dungeon
-//! instance (`DungeonData` event groups).
+//! territory entry and exit, NPC states, deaths and kill counters (`DungeonData` event groups).
 
 use std::collections::{HashMap, HashSet};
 
@@ -80,7 +79,7 @@ impl NpcRegistry {
     }
 
     /// Starts the territory groups a player's move enters or leaves. A dead player (`alive`
-    /// false) enters nothing, like the historical check.
+    /// false) enters nothing.
     pub fn player_moved(&mut self, space: WorldSpace, char_id: i32, xyz: [f32; 3], alive: bool) {
         let Some(catalog) = self.catalog.clone() else {
             return;
@@ -155,8 +154,8 @@ impl NpcRegistry {
     }
 
     /// The death of an NPC in `space`: elimination of its event territory and kill counters.
-    /// Tells the living members of a dead NPC's `TerritoryData` party in the same space, like
-    /// the historical party member death notice (see `on_party_member_death`).
+    /// Tells the living members of a dead NPC's `TerritoryData` party in the same space
+    /// (see `on_party_member_death`).
     pub(super) fn notify_party_death(&mut self, space: WorldSpace, key: QuestNpc) {
         let now = std::time::Instant::now();
         for npc in self.npcs.values_mut() {

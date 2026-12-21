@@ -131,7 +131,7 @@ impl JournalView<'_> {
                 ..Default::default()
             });
         }
-        // Work object tasks carry no dialog entry: the historical server lists only the
+        // Work object tasks carry no dialog entry: only the
         // task's NPC targets, and the client marks the task's objects from its own quest data.
         // A hunt-and-deliver task tracks its collections; the delivery is not a client goal.
         counts.truncate(task.tracked_objectives());
@@ -199,7 +199,7 @@ impl JournalView<'_> {
         .encode()
     }
 
-    /// Outside world entry, like the historical server: `S_QUEST_INFO` with only the quests
+    /// Outside world entry: `S_QUEST_INFO` with only the quests
     /// whose task changed or that were accepted (`advanced`), then `S_UPDATE_QUEST` for quests
     /// whose counters changed (`counted`).
     fn changed(
@@ -285,8 +285,8 @@ fn snapshot(
     view.snapshot(rows, updates)
 }
 
-/// Reports journal changes outside world entry. Like the historical server, which clears and
-/// resends the whole journal only on entering the world (`QuestManager::SendAllQuestInfo`), a
+/// Reports journal changes outside world entry. Full journal resends happen
+/// only on entering the world; in play, a
 /// changed task or an accepted quest resends only that quest (`advanced`) and a counter change
 /// only updates it (`counted`). A full replacement makes the client greet every quest again as
 /// newly accepted, with its notification sound.

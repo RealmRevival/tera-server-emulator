@@ -17,7 +17,7 @@ pub async fn dispatch(
     }
     let (zone, xyz) = visit.location();
     if code == opcode::C_COMPLETE_QUEST {
-        // Like the historical server, the client only asks whether the quest is completed
+        // The client only asks whether the quest is completed
         // (a repeatable quest that is active again is not); turn-ins go through the
         // NPC conversation.
         let request = C_COMPLETE_QUEST::decode(packet)?;

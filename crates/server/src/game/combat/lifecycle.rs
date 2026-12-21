@@ -65,6 +65,31 @@ pub async fn tick(
         }
     }
 
+    if visit
+        .combat
+        .pending_summons
+        .iter()
+        .any(|&(_, _, due)| due <= now)
+    {
+        let (due, pending): (Vec<_>, Vec<_>) = visit
+            .combat
+            .pending_summons
+            .drain(..)
+            .partition(|&(_, _, due)| due <= now);
+        visit.combat.pending_summons = pending;
+        for (action_id, skill_id, _) in due {
+            // A cancelled action does not reach its summoning time.
+            if visit
+                .combat
+                .active_skill
+                .as_ref()
+                .is_some_and(|action| action.action_id == action_id)
+            {
+                frames.extend(summon_for_skill(&catalog, &npcs, visit, skill_id)?);
+            }
+        }
+    }
+
     if !visit.combat.flights.is_empty() {
         let active = visit
             .combat
@@ -155,8 +180,7 @@ pub async fn tick(
         let next_index = (active.stage as usize) + 1;
         if next_index < active.stage_durations_ms.len() && !active.pressed && !out_of_stamina {
             active.stage = next_index as u32;
-            let delay =
-                stage_delay_ms(&active.stage_durations_ms, next_index, active.invincible_ms);
+            let delay = stage_delay_ms(&active.stage_durations_ms, next_index);
             active.next_stage_at = now + Duration::from_millis(delay);
             let anim_seq = to_wire_anim_seq(&active.stage_anim_seqs, next_index);
             let skill_id = active.skill_id;
@@ -224,13 +248,39 @@ pub async fn tick(
             .encode()?;
             visit.broadcast_space_except(&end);
             frames.push(end);
+            // A dash that reached its target strikes with `Dash@dashRedirectSkill`.
+            if let Some((follow_up, target)) = finished.follow_up
+                && visit.vitals().hp > 0
+            {
+                let (_, xyz) = visit.location();
+                let heading = visit.heading();
+                frames.extend(
+                    play_skill(
+                        db.clone(),
+                        catalog.clone(),
+                        npcs.clone(),
+                        visit,
+                        SkillCast {
+                            skill_id: encode_action_skill_id(follow_up),
+                            xyz,
+                            heading,
+                            moving: false,
+                            dest: xyz,
+                            target,
+                            held_input: false,
+                            targets: Vec::new(),
+                        },
+                    )
+                    .await?,
+                );
+            }
         }
     }
     frames.extend(update_stance(&npcs, visit)?);
     Ok(frames)
 }
 
-/// The historical user combat status update. In peace, PvE damage dealt or taken within
+/// User combat status update. In peace, PvE damage dealt or taken within
 /// `timeoutOnPve` starts the stance. In combat, once the stance has rested for the grace
 /// period, it ends when no living enemy holds aggro on the player, or when one does but no PvE
 /// damage was dealt or taken for `timeoutOnPve`; ending forgets the damage times.
@@ -275,6 +325,8 @@ pub fn update_stance(npcs: &WorldNpcs, visit: &mut Visit) -> io::Result<Vec<Vec<
 fn set_stance(visit: &mut Visit, combat: bool) -> io::Result<Vec<Vec<u8>>> {
     let speed_before = visit.run_speed_bonus();
     visit.combat.in_combat = combat;
+    // Edge fades when the fight ends.
+    let edge_lost = !combat && std::mem::take(&mut visit.combat.edge) > 0;
     let stance = S_USER_STATUS {
         GameId: visit.game_id(),
         Status: u32::from(combat),
@@ -283,8 +335,52 @@ fn set_stance(visit: &mut Visit, combat: bool) -> io::Result<Vec<Vec<u8>>> {
     .encode()?;
     visit.broadcast_space_except(&stance);
     let mut frames = vec![stance];
-    if visit.run_speed_bonus() != speed_before {
+    if edge_lost || visit.run_speed_bonus() != speed_before {
         frames.push(visit.build_stat_update().encode()?);
     }
     Ok(frames)
+}
+
+/// Summons the NPC `skill_id` calls for the caster (`combat/skills/player_summons.tsv`) and
+/// starts the caster's summon abnormality.
+pub(super) fn summon_for_skill(
+    catalog: &RuntimeCatalog,
+    npcs: &WorldNpcs,
+    visit: &mut Visit,
+    skill_id: u32,
+) -> io::Result<Vec<Vec<u8>>> {
+    let Some(spec) = tera_assets::player_summon(visit.template_id(), skill_id) else {
+        return Ok(Vec::new());
+    };
+    let vitals = visit.vitals();
+    if vitals.hp <= 0 {
+        return Ok(Vec::new());
+    }
+    let (_, anchor) = visit.location();
+    let request = crate::npcs::SummonRequest {
+        owner: visit.character().Id,
+        owner_max_hp: vitals.max_hp,
+        anchor,
+        heading: visit.heading(),
+        spec,
+    };
+    let space = visit.world_space();
+    let spawned = {
+        let mut registry = npcs.lock();
+        let mut online = visit.online().lock();
+        registry.spawn_player_summon(
+            &mut online,
+            catalog,
+            space,
+            request,
+            std::time::Instant::now(),
+        )
+    };
+    if spawned.is_none() || spec.owner_abnormality_id == 0 {
+        return Ok(Vec::new());
+    }
+    match catalog.abnormality_duration(spec.owner_abnormality_id) {
+        Some(_) => visit.apply_abnormality(spec.owner_abnormality_id, u64::from(spec.lifetime_ms)),
+        None => Ok(Vec::new()),
+    }
 }

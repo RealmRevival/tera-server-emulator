@@ -3,7 +3,7 @@
 use crate::table::{Row, rows};
 use std::collections::HashMap;
 use std::sync::OnceLock;
-/// An area section with item rules (`area/item_sections.tsv`, from the historical area data).
+/// An area section with item rules (`area/item_sections.tsv`).
 #[derive(Clone, Debug, PartialEq)]
 pub struct ItemSection {
     pub area: i32,
@@ -107,4 +107,36 @@ pub fn territory_item(item: u32) -> bool {
                 .collect()
         })
         .contains(&item)
+}
+
+/// Where a continent recalls players who fall below it (`area/fall_teleport.tsv`):
+/// the floating islands.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct FallTeleport {
+    /// Players more than a unit below this height are recalled.
+    pub check_height: f32,
+    pub recall_continent: i32,
+    pub recall: [f32; 3],
+}
+
+/// The fall recall of `continent`, if it has one.
+pub fn fall_teleport(continent: i32) -> Option<FallTeleport> {
+    static TABLE: OnceLock<HashMap<i32, FallTeleport>> = OnceLock::new();
+    TABLE
+        .get_or_init(|| {
+            rows(crate::tables::FALL_TELEPORTS)
+                .map(|row: Row| {
+                    (
+                        row.get(0),
+                        FallTeleport {
+                            check_height: row.get(1),
+                            recall_continent: row.get(2),
+                            recall: [row.get(3), row.get(4), row.get(5)],
+                        },
+                    )
+                })
+                .collect()
+        })
+        .get(&continent)
+        .copied()
 }

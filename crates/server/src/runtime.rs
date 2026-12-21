@@ -75,6 +75,7 @@ async fn run(
         solo_zones,
         impact_deadlines,
         trace_work_travel,
+        movement_checks,
         timing_path,
         fallback_path,
         profile_path,
@@ -106,6 +107,7 @@ async fn run(
     let sim_players = players.clone();
     let sim_fallbacks = fallback_usage.clone();
     let sim_timing = timing.clone();
+    let sim_parties = parties.clone();
     let mut sim_close = closing.subscribe();
     let sim_task = tokio::spawn(async move {
         // The accelerated scenario clock omits automatic regeneration.
@@ -149,6 +151,19 @@ async fn run(
                     }
                     let applied = dispatch.map(|_| std::time::Instant::now());
                     drop(npcs);
+                    // Party dice rolls whose window closed; drops nobody won go back down.
+                    if ticks.is_multiple_of((1000 / tick_ms).max(1)) {
+                        let unclaimed = sim_parties
+                            .lock()
+                            .expire_rolls(&sim_players.lock(), std::time::Instant::now())
+                            .unwrap_or_default();
+                        if !unclaimed.is_empty() {
+                            let mut npcs = sim_npcs.lock();
+                            for drop in unclaimed {
+                                npcs.restore_drop(drop);
+                            }
+                        }
+                    }
                     if let Some(((trace, dispatch), applied)) = sim_timing.as_ref().zip(dispatch).zip(applied) {
                         trace.record(timing::Sample { event: "npc_tick", space: None, due: due.into_std(), dispatch, applied });
                     }
@@ -210,6 +225,7 @@ async fn run(
             catalog: catalog.clone(),
             fallback_usage: fallback_usage.clone(),
             trace_work_travel,
+            movement_checks,
             timing: timing.clone(),
         };
         let mut signal = closing.subscribe();

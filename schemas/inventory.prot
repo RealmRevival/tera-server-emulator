@@ -284,7 +284,7 @@ packet S_USER_ITEMLEVEL_INFO {
     float ItemLevel = 0.0f;
 }
 
-# Native Bank / Warehouse UI (contract type 26 / 0x1a, aligned with the historical server)
+# Native Bank / Warehouse UI (contract type 26 / 0x1a)
 packet C_WAREHOUSE_AUTO_SORT {
     int32 Container = 1;
     int32 Unk1 = 0;
@@ -336,7 +336,7 @@ packet C_GET_WARE_ITEM {
     int32 ToSlot = -1;
 }
 
-# Same order as the historical `Warehouse::ShowWareItemList` writer: the game ID, five 32-bit
+# Wire order: the game ID, five 32-bit
 # fields, the money and the unlocked slot count. Field roles follow tera-data `S_VIEW_WARE_EX.3`.
 struct WareItemEntry {
     array<ItemCrystalEntry> Crystals;
@@ -377,7 +377,7 @@ packet S_VIEW_WARE_EX {
     int16 Slots = 72;
 }
 
-# Native Enchanting UI (contract type 88 / 0x58, historical server layout)
+# Native Enchanting UI (contract type 88 / 0x58)
 packet C_REGISTER_ENCHANT_ITEM {
     pad<8> Prefix;
     int32 ContractId;
@@ -391,7 +391,7 @@ packet C_REQUEST_ENCHANT {
     int32 ItemId;
 }
 
-# Loot / item-acquisition system popup (historical server layout)
+# Loot / item-acquisition system popup
 # One linked array entry per slot, the same wire shape as tera-data's `array<int32>`.
 struct ChangedSlot {
     int32 Slot;
@@ -402,9 +402,9 @@ packet S_INVEN_CHANGEDSLOT {
     int32 Pocket;
 }
 
-# Field roles follow the historical sender, which builds the `ItemName` link from the same
-# values: enchant count, masterpiece, unidentified grade and awakened. The client prefixes the
-# item name with "Awakened" when the last flag is set. Every historical caller passes `Show` true.
+# Field roles match the `ItemName` link format:
+# enchant count, masterpiece, unidentified grade and awakened. The client prefixes the
+# item name with "Awakened" when the last flag is set. `Show` is normally true.
 packet S_SYSTEM_MESSAGE_LOOT_ITEM {
     string SysMessage;
     int32 Item;
@@ -422,9 +422,8 @@ struct SectionItemEntry {
 }
 
 # Item rules of an area section, sent when the player enters (`Apply*` true) or leaves (false)
-# it. Layout follows the historical server's writer: enabled, disabled and sellable item lists,
-# then one flag per list. GF strips `enableItemId` from its client area data, so a
-# territory-only item (`useOnlyTerritory`) is usable only after this packet enables it.
+# it: enabled, disabled and sellable item lists, then one flag per list.
+# A territory-only item (`useOnlyTerritory`) is usable only after this packet enables it.
 packet S_ENABLE_DISABLE_SELLABLE_ITEM_LIST {
     array<SectionItemEntry> Enabled;
     array<SectionItemEntry> Disabled;

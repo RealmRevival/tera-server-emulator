@@ -65,6 +65,10 @@ pub(super) async fn resolve_skill_hits(
     let active_passivities = visit.active_passivity_ids();
     let passives = visit.conditional_passives();
     let skill_categories = skill_info.map_or(&[][..], |skill| skill.categories.as_slice());
+    // Extracted targetings carry their areas and `Effect@atk`, so a zero power is authored, not
+    // missing data.
+    let authored_power =
+        skill_info.is_some_and(|skill| skill.impacts.iter().any(|impact| !impact.areas.is_empty()));
     let level = i64::from(visit.character().Level.max(1));
     let targets = npcs.lock().find_targets(
         space,
@@ -80,7 +84,7 @@ pub(super) async fn resolve_skill_hits(
             explicit_only: reach.explicit_only,
         },
     );
-    // Like the historical targetings, slices sharing a positive `Targeting@id` strike each
+    // Slices sharing a positive `Targeting@id` strike each
     // target once per cast; `-1` hits are independent. Catalogs without IDs keep one hit per
     // cast unless the skill authors on-hit effects or air reactions.
     let once_per = match spec.targeting_id {
@@ -133,6 +137,60 @@ pub(super) async fn resolve_skill_hits(
             .encode()?;
             visit.broadcast_npc_viewers(target_id, &hit_pkt);
             frames.push(hit_pkt);
+            continue;
+        }
+        // Authored targetings without attack power (Battle Cry, Infuriate, Charging Slash)
+        // deal no damage; estimating one turned them into full hits. They only carry the
+        // skill's aggro, taunt and debuffs.
+        if spec.power <= 0.0 && authored_power {
+            let threat_scale = visit
+                .stat_sheet()
+                .get(crate::stat_sheet::Stat::Threat)
+                .max(0.0)
+                * catalog.passive_skill_threat_scale(&active_passivities, skill_categories);
+            let Some(outcome) = npcs.lock().apply_attack_threat(
+                space,
+                target_id,
+                &crate::npcs::AggroSource {
+                    char_id,
+                    xyz,
+                    skill_categories,
+                    scale: threat_scale,
+                    effect: tera_assets::skill_aggro(template_id, raw_skill_id),
+                },
+            ) else {
+                continue;
+            };
+            struck_npcs.push(outcome.template.key);
+            let status = if outcome.aggro_target_game_id != 0 {
+                NpcStatus::Combat
+            } else {
+                NpcStatus::Peace
+            };
+            let status_pkt = status.encode_with_enrage(
+                outcome.npc_id,
+                compute_hp_level(outcome.hp, outcome.max_hp),
+                outcome.aggro_target_game_id,
+                outcome.enraged,
+                outcome.remaining_enrage_ms,
+            )?;
+            visit.broadcast_npc_viewers(outcome.npc_id, &status_pkt);
+            frames.push(status_pkt);
+            for &id in &debuffs {
+                let sheet = visit.stat_sheet();
+                let begin = npcs.lock().apply_skill_abnormality(
+                    space,
+                    outcome.npc_id,
+                    id,
+                    visit.game_id(),
+                    Some(&sheet),
+                );
+                if let Some(frame) = begin {
+                    visit.broadcast_npc_viewers(outcome.npc_id, &frame);
+                    frames.push(frame);
+                    afflicted.push((outcome.template.key, id));
+                }
+            }
             continue;
         }
         let stats = visit.combat_stats();
@@ -241,6 +299,8 @@ pub(super) async fn resolve_skill_hits(
             (outcome, air, timing.map(|_| std::time::Instant::now()))
         };
         visit.combat.pve_dealt_at = Some(tokio::time::Instant::now());
+        // The caster's summons go after what the caster strikes.
+        npcs.lock().note_owner_target(char_id, outcome.npc_id);
         if outcome.applied_damage > 0 {
             landed = true;
             hits_landed = hits_landed.saturating_add(1);
@@ -407,7 +467,7 @@ pub(super) async fn resolve_skill_hits(
                 HuntingZoneId: u32::from(outcome.template.key.hunting_zone_id),
                 TemplateId: outcome.template.key.template_id,
                 Target: visit.game_id(),
-                // The historical server passes the HP change here and always sets the final byte.
+                // Pass the HP change here and always set the final byte.
                 Unk1: i32::try_from(-outcome.applied_damage).unwrap_or(i32::MIN),
                 CurHp: outcome.hp,
                 MaxHp: outcome.max_hp,
@@ -478,6 +538,30 @@ pub(super) async fn resolve_skill_hits(
                 frames.extend(visit.apply_abnormality(id, duration)?);
             }
         }
+        // Each struck target adds the skill's Edge (`StackAccum`, plus type 171 passivities).
+        let edge_per_hit = tera_assets::skill_edge_gain(template_id, raw_skill_id) as i32
+            + catalog.passive_edge_bonus(&active_passivities, skill_categories);
+        if edge_per_hit > 0 && hits_landed > 0 {
+            let before = visit.combat.edge;
+            visit.combat.edge = before
+                .saturating_add((edge_per_hit * hits_landed) as u32)
+                .min(EDGE_MAX);
+            if visit.combat.edge != before {
+                frames.push(visit.build_stat_update().encode()?);
+            }
+        }
+        // A landed targeting with `mp_on_hit` restores MP (Combo
+        // Attack), scaled by MP-on-hit passivities.
+        let mp_gain = (f64::from(tera_assets::skill_mp_on_hit(template_id, raw_skill_id))
+            * catalog.passive_mp_on_hit_scale(&active_passivities, skill_categories))
+        .round() as i32;
+        if mp_gain > 0 {
+            let mut vitals = visit.vitals();
+            if vitals.hp > 0 && vitals.mp < vitals.max_mp {
+                vitals.mp = vitals.mp.saturating_add(mp_gain).min(vitals.max_mp);
+                frames.extend(visit.apply_vitals(vitals)?);
+            }
+        }
         let stamina_per_hit = catalog.passive_stamina_on_hit(&active_passivities, skill_categories);
         if stamina_per_hit != 0
             && let Some(frame) =
@@ -540,7 +624,7 @@ pub(super) async fn resolve_skill_hits(
 }
 
 /// The GF boss gauge shows its HP bar count (`X10`) through the stack marker, since the client
-/// no longer carries the historical `BossGage@layer`. The stack is the number of bars left.
+/// no longer carries `BossGage@layer`. The stack is the number of bars left.
 pub(super) fn boss_gauge_stack(
     game_id: u64,
     key: QuestNpc,

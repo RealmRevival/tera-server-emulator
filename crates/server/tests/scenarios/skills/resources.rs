@@ -258,7 +258,7 @@ async fn equipped_stats_passive_and_eligible_glyphs_apply_to_combat() {
     );
     assert_eq!(client.receive::<S_PLAYER_CHANGE_MP>().await.Diff, -30);
     client.expect(opcode::S_USER_STATUS).await;
-    // Like the historical server, the class speed passive is a peace bonus: combat drops it.
+    // The class speed passive is a peace bonus: combat drops it.
     assert_eq!(
         client.receive::<S_PLAYER_STAT_UPDATE>().await.RunSpeedBonus,
         0

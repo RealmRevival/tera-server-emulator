@@ -7,7 +7,7 @@ use tera_datacenter::{JournalTask, QuestReward, RuntimeCatalog};
 
 pub(crate) fn task_item_changes(task: &JournalTask) -> Vec<QuestItemChange> {
     // A delivery requires its items. Other tasks only clean up what the player still holds on
-    // completion, like the historical quest trash bag (#46: a read letter is already gone when
+    // completion (#46: a read letter is already gone when
     // the next visit lists it again).
     let discard = if task.kind() == tera_datacenter::TaskKind::DeliverItem {
         QuestItemMode::Exact

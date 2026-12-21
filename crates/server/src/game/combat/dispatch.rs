@@ -249,7 +249,7 @@ pub async fn dispatch(
         }
         opcode::C_START_TARGETED_SKILL => {
             let req = C_START_TARGETED_SKILL::decode(packet)?;
-            // The historical server fires a lock-on skill at the targets it accepted.
+            // Fire a lock-on skill at the targets accepted during lock-on.
             let locked = std::mem::take(&mut visit.combat.locked_targets);
             let mut targets: Vec<u64> = req
                 .Targets

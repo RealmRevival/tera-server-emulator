@@ -129,7 +129,8 @@ async fn select_user(
         packet,
     )
     .await?;
-    if let Some(v) = &session.visit {
+    if let Some(v) = &mut session.visit {
+        v.set_movement_checks(ctx.movement_checks);
         session.last_character_id = Some(v.character().Id);
         session.out.send_all(v.load()?).await?;
     }
@@ -232,13 +233,14 @@ async fn world_visit(
         && !replies.is_empty()
         && let Some(owner) = session.account.as_ref()
     {
+        crate::game::terrain::preload(v.location().0);
         replies.extend(v.initial_vitals_packets()?);
         replies.extend(crate::item_sections::reset(v)?);
         territory::apply(db.clone(), catalog.clone(), v, None).await?;
         replies.extend(inventory::initial(db.clone(), catalog.clone(), v).await?);
         replies.extend(journal::initial(db.clone(), catalog.clone(), v).await?);
         replies.push(services::crest_info(db.clone(), v.character().Id).await?);
-        // The historical server pushes the achievement list on every spawn; the GF window
+        // Push the achievement list on every spawn; the GF window
         // shows nothing without it and does not request it on open.
         replies.extend(crate::achievements::record(db.clone(), catalog.clone(), v, &[]).await?);
         replies.push(crate::achievements::list(db.clone(), catalog, v).await?);

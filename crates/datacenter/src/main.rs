@@ -173,6 +173,66 @@ fn inspect(out: &mut impl io::Write, doc: &Document, options: &Options) -> io::R
     Ok(())
 }
 
+/// `terrain`: writes each continent's ground heights from the client's map tiles.
+fn build_terrain(args: &[std::ffi::OsString]) -> io::Result<()> {
+    let (mut input, mut maps, mut output) = (None, None, None);
+    let mut args = args.iter();
+    while let Some(flag) = args.next() {
+        let value = args
+            .next()
+            .map(PathBuf::from)
+            .ok_or_else(|| invalid("Missing value"))?;
+        match flag.to_str() {
+            Some("--input") => input = Some(value),
+            Some("--maps") => maps = Some(value),
+            Some("--output") => output = Some(value),
+            _ => {
+                return Err(invalid(
+                    "Usage: terrain [--input FILE] [--maps DIR] --output DIR",
+                ));
+            }
+        }
+    }
+    let input = input.unwrap_or_else(default_datacenter);
+    let output = output.ok_or_else(|| invalid("Missing --output directory"))?;
+    // `S1Game/S1Data/DataCenter.dat` -> `S1Game/CookedPC/Art_Data/Maps`.
+    let maps = maps.unwrap_or_else(|| {
+        input
+            .parent()
+            .and_then(|data| data.parent())
+            .map(|game| game.join("CookedPC").join("Art_Data").join("Maps"))
+            .unwrap_or_default()
+    });
+    let document = load_document(&input)?;
+    let mut continent_areas: std::collections::BTreeMap<i32, Vec<String>> = Default::default();
+    for sheet in document.children(document.root()?)? {
+        if document.name(sheet)? != "Area" {
+            continue;
+        }
+        let attributes = document.attributes(sheet)?;
+        let value = |key: &str| {
+            attributes
+                .iter()
+                .find(|(name, _)| name == key)
+                .map(|(_, v)| v)
+        };
+        if let (Some(Value::Integer(continent)), Some(Value::Text(area))) =
+            (value("continentId"), value("areaName"))
+        {
+            continent_areas
+                .entry(*continent as i32)
+                .or_default()
+                .push(area.clone());
+        }
+    }
+    let (continents, tiles, placements) =
+        tera_datacenter::terrain::build(&continent_areas, &maps, &output)?;
+    println!(
+        "Wrote terrain for {continents} continents ({tiles} tiles) and {placements} collision placements"
+    );
+    Ok(())
+}
+
 fn default_datacenter() -> PathBuf {
     env::var_os("TERA_DATACENTER_PATH")
         .map(PathBuf::from)
@@ -345,7 +405,6 @@ fn main() -> io::Result<()> {
              tera-datacenter build-catalog [--input FILE] --output NEW_DIRECTORY [--format json|binary]
              tera-datacenter check-catalog --catalog CATALOG_DIRECTORY
              tera-datacenter pack --input CATALOG_DIRECTORY --output NEW_DIRECTORY [--reuse PREVIOUS_BINARY_CATALOG]\n\
-             tera-datacenter import-world-content --input DATASHEET_DIRECTORY --catalog CATALOG_DIRECTORY --output CONFIG_JSON [--tables TABLE_DIRECTORY]\n\
              tera-datacenter world-tables --input WORLD_JSON --output TABLE_DIRECTORY [--check]\n\
              tera-datacenter validate --catalog CATALOG_DIRECTORY\n\
              tera-datacenter audit --input EXTRACTED_DIRECTORY --catalog CATALOG_DIRECTORY [--output REPORT_JSON]\n\
@@ -353,7 +412,8 @@ fn main() -> io::Result<()> {
              tera-datacenter diff --old EXTRACTED_DIRECTORY --new EXTRACTED_DIRECTORY [--sheet NAME]...\n\
              tera-datacenter find-string <NEEDLE> [DATACENTER_FILE]\n\
              tera-datacenter patch-datacenter <PATCH_JSON> [DATACENTER_FILE]\n\
-             tera-datacenter restore-datacenter [DATACENTER_FILE]"
+             tera-datacenter restore-datacenter [DATACENTER_FILE]
+             tera-datacenter terrain [--input FILE] [--maps CLIENT_MAPS_DIRECTORY] --output CATALOG_DIRECTORY"
         );
         return Ok(());
     }
@@ -417,6 +477,7 @@ fn main() -> io::Result<()> {
                 return Ok(());
             }
             "build-catalog" => return build_catalog(&args[1..]),
+            "terrain" => return build_terrain(&args[1..]),
             "check-catalog" => {
                 return match args.get(1..3) {
                     Some([flag, path]) if flag == "--catalog" => {
@@ -425,7 +486,6 @@ fn main() -> io::Result<()> {
                     _ => Err(invalid("Usage: check-catalog --catalog CATALOG_DIRECTORY")),
                 };
             }
-            "import-world-content" => return import_world_content(&args[1..]),
             "world-tables" => return world_tables(&args[1..]),
             "validate" => return check_catalog(&args[1..], CatalogCheck::Validate),
             "audit" => return check_catalog(&args[1..], CatalogCheck::Audit),
@@ -481,42 +541,6 @@ fn main() -> io::Result<()> {
     inspect(&mut io::stdout().lock(), &document, &options)
 }
 
-fn import_world_content(args: &[OsString]) -> io::Result<()> {
-    let mut args = args.iter();
-    let (mut input, mut catalog, mut output, mut tables) = (None, None, None, None);
-    while let Some(flag) = args.next() {
-        let slot = match flag.to_str() {
-            Some("--input") if input.is_none() => &mut input,
-            Some("--catalog") if catalog.is_none() => &mut catalog,
-            Some("--output") if output.is_none() => &mut output,
-            Some("--tables") if tables.is_none() => &mut tables,
-            _ => {
-                return Err(invalid(format!(
-                    "Unexpected option {}",
-                    flag.to_string_lossy()
-                )));
-            }
-        };
-        let value = args
-            .next()
-            .ok_or_else(|| invalid(format!("Missing value for {}", flag.to_string_lossy())))?;
-        *slot = Some(PathBuf::from(value));
-    }
-    let input = input.ok_or_else(|| invalid("Missing --input datasheet directory"))?;
-    let catalog = catalog.ok_or_else(|| invalid("Missing --catalog directory"))?;
-    let output = output.ok_or_else(|| invalid("Missing --output JSON path"))?;
-    let report = tera_datacenter::world_content_import::import(&input, &catalog, &output)?;
-    if let Some(tables) = tables {
-        let document: serde_json::Value = serde_json::from_slice(&std::fs::read(&output)?)?;
-        tera_datacenter::world_tables::write(&document, &tables)?;
-    }
-    let mut stdout = io::stdout().lock();
-    serde_json::to_writer_pretty(&mut stdout, &report)?;
-    std::io::Write::write_all(&mut stdout, b"\n")
-}
-
-/// `world-tables --input WORLD_JSON --output DIRECTORY [--check]`: writes the world-content
-/// tables, or checks that the tables in DIRECTORY rebuild the same document.
 /// Builds the server's runtime catalog straight from a client DataCenter: an image-only
 /// extraction into a staging directory next to the output (no element dump), the catalog,
 /// then the staging directory is removed. This is what the launcher runs on first start.

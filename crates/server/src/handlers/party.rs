@@ -86,16 +86,54 @@ fn board(
     Ok(Some(frames))
 }
 
+/// Dice rolls for rare drops and `/roll`; `false` for other packets. A drop nobody won goes
+/// back on the ground.
+fn rolls(
+    (players, parties, npcs): (&Players, &Parties, &crate::npcs::WorldNpcs),
+    player: i32,
+    code: u16,
+    packet: &[u8],
+) -> io::Result<bool> {
+    let unclaimed = match code {
+        opcode::C_TRY_ITEM_BIDDING => {
+            let request = C_TRY_ITEM_BIDDING::decode(packet)?;
+            parties
+                .lock()
+                .answer_roll(&players.lock(), player, request.Index, request.Bid != 0)?
+        }
+        opcode::C_END_ITEM_BIDDING => {
+            let index = C_END_ITEM_BIDDING::decode(packet)?.Index;
+            parties
+                .lock()
+                .answer_roll(&players.lock(), player, index, false)?
+        }
+        opcode::C_REQUEST_DICE_THROW => {
+            let request = C_REQUEST_DICE_THROW::decode(packet)?;
+            parties
+                .lock()
+                .throw_dice(&players.lock(), player, request.MinRoll, request.MaxRoll)?;
+            None
+        }
+        _ => return Ok(false),
+    };
+    if let Some(drop) = unclaimed {
+        npcs.lock().restore_drop(drop);
+    }
+    Ok(true)
+}
+
 pub async fn dispatch(
     db: Database,
-    players: &Players,
-    parties: &Parties,
+    (players, parties, npcs): (&Players, &Parties, &crate::npcs::WorldNpcs),
     player: i32,
     code: u16,
     packet: &[u8],
 ) -> io::Result<Vec<Vec<u8>>> {
     if let Some(frames) = board(players, parties, player, code, packet)? {
         return Ok(frames);
+    }
+    if rolls((players, parties, npcs), player, code, packet)? {
+        return Ok(Vec::new());
     }
     if code == opcode::C_REQUEST_CONTRACT {
         if packet.len() < 34 {

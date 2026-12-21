@@ -192,8 +192,8 @@ struct Task {
     position: Option<QuestPosition>,
     sample_name: Option<String>,
     dialog_text_id: i32,
-    /// `완료버튼Text`: the label of the conversation button that completes the task. GF strips
-    /// the reference; `quest/complete_buttons.tsv` restores its string ID.
+    /// `완료버튼Text`: the label of the conversation button that completes the task
+    /// (`quest/complete_buttons.tsv`).
     #[serde(skip_serializing_if = "Option::is_none")]
     complete_button: Option<String>,
     area: Option<Area>,
@@ -606,8 +606,8 @@ impl<'a> Reader<'a> {
                 || self.direct_documents.contains(&objectives[0].item_id)
                     && direct_document_body(body)?)
         {
-            // Reading a document, or using a crafting tool, which crafts like the historical
-            // server's item use. Other item uses stay unsupported until a client sends them.
+            // Reading a document, or using a crafting tool to craft its recipe.
+            // Other item uses stay unsupported until a client sends them.
             Kind::UseItem
         } else {
             kind

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
-//! GM command catalog (`assets/gm`): every command keyword of the historical server's QA and
+//! GM command catalog (`assets/gm`): command keywords for the in-game GM console and
 //! operator console, plus the emulator's own commands, grouped into categories.
 
 use std::sync::OnceLock;
@@ -150,8 +150,8 @@ pub const IMPLEMENTED: &[&str] = &[
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Source {
-    /// A keyword of the historical server's GM console; the catalog holds no others.
-    Historical,
+    /// A standard GM console command keyword.
+    Standard,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -181,7 +181,7 @@ pub struct Command {
     /// False for diagnostics, anti-cheat and billing commands the emulator will not implement.
     pub in_scope: bool,
     pub params: Vec<Param>,
-    /// Argument syntax from the historical GM command reference, when documented.
+    /// Documented argument syntax for the GM command, when available.
     pub documented_usage: &'static str,
     pub summary: &'static str,
 }
@@ -282,7 +282,7 @@ pub fn commands() -> &'static [Command] {
                 Command {
                     name: cell(0),
                     source: match cell(1) {
-                        "tw" => Source::Historical,
+                        "std" => Source::Standard,
                         other => panic!("gm/commands.tsv:{line}: unknown source `{other}`"),
                     },
                     category,
@@ -318,7 +318,7 @@ pub fn categories() -> &'static [Category] {
 
 /// The command named `name`, ignoring case and a leading `!`.
 pub fn command(name: &str) -> Option<&'static Command> {
-    // The historical console syntax: `/@command` or `@command`.
+    // Standard GM console syntax: `/@command` or `@command`.
     let name = name
         .strip_prefix("/@")
         .or_else(|| name.strip_prefix('@'))
@@ -357,7 +357,7 @@ mod tests {
         assert!(
             commands()
                 .iter()
-                .filter(|command| command.source == Source::Historical)
+                .filter(|command| command.source == Source::Standard)
                 .count()
                 > 500
         );

@@ -5,10 +5,10 @@
 //! Replaces raw numeric effect IDs in the catalog extractor and runtime with named enum variants,
 //! and exposes the canonical catalog for `tera-codegen progress` (`docs/COMBAT_REGISTRY.md`).
 
-/// Total distinct `AbnormalityEffect@type` IDs authored in the historical `Abnormality.xml` sheet.
+/// Total distinct `AbnormalityEffect@type` IDs tracked in `assets/game/coverage`.
 pub const ABNORMALITY_EFFECT_TYPES_TOTAL: usize = 213;
 
-/// Total distinct `Passive@type` IDs authored across the historical `Passivity_*.xml` sheets.
+/// Total distinct `Passive@type` IDs tracked in `assets/game/coverage`.
 pub const PASSIVITY_EFFECT_TYPES_TOTAL: usize = 154;
 
 /// Known `AbnormalityEffect@type` values used by the emulator or tracked for implementation.

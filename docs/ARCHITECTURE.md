@@ -279,19 +279,11 @@ The GF server uses the world rules compiled from [assets/world](../assets/world/
 
 An omitted or zero storefront price disables that direction; an `Npc` lets players open the storefront by talking to that actor. A gathering node's stable `Id` keys each character's cooldown. Using a configured companion item registers it, and an actor template may override `ShapeId`; summoning waits for the client's own request.
 
-### World-content import
+### World-content tables
 
-`openingQuests` binds a zone to its fresh-character quest and optional intro movie. `workHeadings` binds a work-object template and exact catalog position to its wire heading. The importer adds a heading only after a unique positional match and discards conflicting orientations at the same location.
+`openingQuests` binds a zone to its fresh-character quest and optional intro movie. `workHeadings` binds a work-object template and exact catalog position to its wire heading.
 
-The Rust importer extends the checked-in defaults with compatible entries from a local XML datasheet directory. Pass the normalized Rust catalog used by the server to check NPC shapes and quest references, work template ownership and task windows, teleport zones, perception profiles and area abnormality IDs.
-
-```powershell
-cargo run -p tera-datacenter --release --locked -- import-world-content --input "<local-datasheet-directory>" --catalog data/game_data --output data/world_content.generated.json --tables assets/world
-```
-
-`--tables` writes the result as the compact tables in [`assets/world`](../assets/world/README.md): one table per section and a child table per list of objects, with the per-NPC perception, wandering and combat AI sections split into shared profiles and an NPC-to-profile map (645 KB instead of 10.9 MB of JSON). `world-tables --check` proves the tables rebuild the same document. The importer folds hand-checked rules from [assets/world_corrections](../assets/world_corrections) into the result. The server reads one complete world.
-
-The importer atomically replaces the requested JSON file and prints counts and sorted IDs for incompatible work templates, remapped task windows and unsupported work effects. It also restores movie, teleport and item-use tasks that GF ships without a kind from `QuestData/*.quest`. The output is fully generated: put hand-checked corrections (phase windows, patrols, task stages) in `assets/world_corrections`, never in the output, so a regeneration reproduces them. The generated camel-case overlay loads in the Rust server, including teleports, fixed item grants and weighted outcomes.
+[`assets/world`](../assets/world/README.md) stores the world-content rules as compact TSV tables compiled into `tera-datacenter`: one table per section and a child table per list of objects, with the per-NPC perception, wandering and combat AI sections split into shared profiles and an NPC-to-profile map (645 KB instead of 10.9 MB of JSON). `tera-datacenter world-tables --check` proves the tables rebuild the same document. A local `data/world_content.local.json` file, when present, overrides the embedded tables at startup for experiments.
 
 After an interaction credits its work objective, Rust selects at most one outcome in the declared order. Any remaining probability produces no effect. NPCs use the catalog template and appear at a sampled offset from the work object in its world instance. Living NPCs already created by the same object placement count toward the requested total. Defeated work NPCs are removed and can appear on a later successful interaction. Placement currently uses the work object's height, pending terrain and collision validation.
 

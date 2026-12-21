@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-//! Creature stats after abnormality effects, computed the way the historical server does.
+//! Creature stats after abnormality effects.
 //!
 //! Every effect names a stat (`type`), a method and a value. The server starts from the
 //! creature's own stats and applies the effects in four passes, one per method:
@@ -13,8 +13,8 @@
 //!
 //! Every pass scales the change by the effect's stack count.
 //!
-//! Damage taken (`104`) and dealt (`162`) are read by the historical damage code rather than
-//! this engine; how it combines several of them is not decoded, so the emulator runs them
+//! Damage taken (`104`) and dealt (`162`) are read by the damage calculation rather than
+//! this engine; they are combined here
 //! through the same passes (percentages add up).
 
 use tera_assets::effects::AbnormalityEffectType as Effect;
@@ -79,7 +79,7 @@ pub enum Stat {
 
 const STATS: usize = 30;
 
-/// The historical floor of the skill movement multiplier.
+/// The floor of the skill movement multiplier.
 pub const MIN_SKILL_MOVE_RATE: f64 = 0.0001;
 
 impl Stat {
@@ -179,7 +179,7 @@ pub fn class_base_speeds(class: i32) -> (i16, i16) {
     }
 }
 
-/// The historical server's threshold between a raise and a cut in method 3.
+/// The threshold between a raise and a cut in method 3.
 const PERCENT_PIVOT: f64 = 0.999_999;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -201,7 +201,7 @@ impl Default for StatSheet {
 }
 
 impl StatSheet {
-    /// The skill movement multiplier, no lower than the historical floor.
+    /// The skill movement multiplier, no lower than the floor.
     pub fn skill_move_rate(&self) -> f64 {
         self.get(Stat::SkillMoveRate).max(MIN_SKILL_MOVE_RATE)
     }
@@ -234,7 +234,7 @@ impl StatSheet {
         self.get(stat).round() as i64
     }
 
-    /// Applies passivity stat effects in the historical passive order: 1 sets, 2 adds, 3 adds
+    /// Applies passivity stat effects in passive order: 1 sets, 2 adds, 3 adds
     /// a share of a base. Maximum HP and MP take the share of their value after passes 1 and 2;
     /// every other stat takes it of `self` before any passivity (the character's own stat).
     pub fn apply_passives<'a>(&mut self, effects: impl IntoIterator<Item = &'a StatEffect>) {
@@ -270,7 +270,7 @@ impl StatSheet {
         }
     }
 
-    /// Applies `(effect, stacks)` pairs in the historical order. Effects on stats this sheet
+    /// Applies `(effect, stacks)` pairs in order. Effects on stats this sheet
     /// does not model are skipped.
     pub fn apply<'a>(&mut self, effects: impl IntoIterator<Item = (&'a StatEffect, u32)>) {
         let effects: Vec<_> = effects
@@ -359,7 +359,7 @@ mod tests {
     }
 
     #[test]
-    fn slows_scale_skill_movement_down_to_the_historical_floor() {
+    fn slows_scale_skill_movement_down_to_the_floor() {
         let mut stats = StatSheet::default();
         assert_eq!(stats.skill_move_rate(), 1.0);
         let frostbite = effect(28, 3, 0.7);

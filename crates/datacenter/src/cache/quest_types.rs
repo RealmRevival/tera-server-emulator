@@ -286,8 +286,8 @@ pub struct QuestItemAmount {
     pub amount: i32,
 }
 
-/// Kind of a quest task. The catalog stores the number; the names follow the historical
-/// datasheet task types (`방문Task`, `사냥Task`, ...).
+/// Kind of a quest task. The catalog stores the number; the names follow the
+/// quest task types (`방문Task`, `사냥Task`, ...).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 #[repr(u8)]
 pub enum TaskKind {

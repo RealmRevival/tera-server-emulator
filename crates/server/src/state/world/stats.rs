@@ -98,20 +98,25 @@ impl Visit {
         sheet
     }
 
-    /// Stats after the running abnormalities, in the historical order.
+    /// Stats after the running abnormalities.
     pub(crate) fn stat_sheet(&self) -> StatSheet {
         let now = tokio::time::Instant::now();
         let base = self.base_stat_sheet();
         let mut sheet = base;
-        let resolved: Vec<tera_datacenter::StatEffect> = self
+        let resolved: Vec<(tera_datacenter::StatEffect, u32)> = self
             .abnormalities
             .active
             .iter()
             .filter(|(_, deadline)| **deadline > now)
-            .flat_map(|(&id, _)| self.catalog.abnormality_stat_effects(id))
-            .map(|&effect| base.resolve_effect(effect))
+            .flat_map(|(&id, _)| {
+                let stacks = self.abnormalities.levels.get(&id).copied().unwrap_or(1);
+                self.catalog
+                    .abnormality_stat_effects(id)
+                    .iter()
+                    .map(move |&effect| (base.resolve_effect(effect), stacks))
+            })
             .collect();
-        sheet.apply(resolved.iter().map(|effect| (effect, 1)));
+        sheet.apply(resolved.iter().map(|(effect, stacks)| (effect, *stacks)));
         sheet
     }
 
@@ -249,7 +254,7 @@ impl Visit {
         }
     }
 
-    /// Run speed above the class base, as the historical server works it out: the run-speed
+    /// Run speed above the class base: the run-speed
     /// stat plus the combat bonus in combat or the peace bonus out of it, and the mount.
     pub(crate) fn run_speed_bonus(&self) -> i32 {
         let base = self.class_stat_sheet().get(Stat::RunSpeed);
@@ -313,7 +318,7 @@ impl Visit {
                 - base.get(Stat::PhysicalCritPower)) as f32,
             CritPowerMagicalBonus: (sheet.get(Stat::MagicalCritPower)
                 - base.get(Stat::MagicalCritPower)) as f32,
-            // Like the historical server, HpBonus and MpBonus carry only abnormality changes
+            // HpBonus and MpBonus carry only abnormality changes
             // above the post-equipment/post-passive maximum, so permanent gear raises MaxHp/MaxMp
             // directly instead of splitting into `base + gear` on the HUD (#47).
             HpBonus: abn_bonus(Stat::MaxHp),
@@ -353,6 +358,8 @@ impl Visit {
             Alive: vitals.hp > 0,
             Condition: 120,
             ConditionMax: 120,
+            Edge: self.combat.edge() as i32,
+            EdgePercentage: self.combat.edge() as f32 / crate::combat::EDGE_MAX as f32,
             Stamina: self.stamina().0,
             StaminaMax: self.stamina().1,
             ItemLevel: self.stat_inputs.item_level,

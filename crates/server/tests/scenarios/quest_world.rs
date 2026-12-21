@@ -4,7 +4,7 @@ use super::*;
 use tera_database::Container;
 
 /// The next journal update. Outside world entry it carries only the quests whose task
-/// changed, as on the historical server.
+/// changed.
 async fn next_quest_snapshot(client: &mut TestClient) -> S_QUEST_INFO {
     client.receive_next().await
 }
