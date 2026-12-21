@@ -94,7 +94,7 @@ impl Storefront {
             .map(|offer| (offer.item_id, offer.buy_price))
     }
 
-    /// Builds the storefront of a world merchant from its historical goods
+    /// Builds the storefront of a world merchant from its configured goods
     /// (`services/merchant_items.tsv`), or `None` when it has none.
     pub fn for_merchant_goods(
         name: String,
@@ -123,7 +123,7 @@ impl Storefront {
         })
     }
 
-    /// Builds a runtime storefront for a world merchant NPC without historical goods, backed by
+    /// Builds a runtime storefront for a world merchant NPC without configured goods, backed by
     /// `shop_items.json`.
     pub fn for_world_merchant(
         name: String,

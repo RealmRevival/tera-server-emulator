@@ -17,7 +17,7 @@ pub struct ServerConfig {
     pub solo_zones: BTreeSet<i32>,
     pub impact_deadlines: bool,
     pub trace_work_travel: bool,
-    /// Run the historical movement speed check and position-gap logging
+    /// Run the movement speed check and position-gap logging
     /// (`TERA_MOVEMENT_CHECKS=0` turns them off).
     pub movement_checks: bool,
     pub fallback_path: Option<PathBuf>,

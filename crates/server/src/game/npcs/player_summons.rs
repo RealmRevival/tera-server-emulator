@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-//! NPCs a player's skill summons (`SummonNpc`): Warrior shadows, Mystic thralls. Like the
-//! historical summons they follow their owner, fight the monster the owner strikes and
+//! NPCs a player's skill summons (`SummonNpc`): Warrior shadows, Mystic thralls.
+//! They follow their owner, fight the monster the owner strikes and
 //! disappear when their life time ends or the owner leaves.
 
 use super::*;
@@ -93,13 +93,13 @@ impl NpcRegistry {
             patrol_points: Vec::new(),
         };
         let npc = self.insert_spawn(space, catalog, &spawn, None)?;
-        // GF strips the summon's own `isAggressiveMonster` placement; a summon fights for its
+        // A summon fights for its
         // owner within its alert radius and follows the owner as its home.
         let behavior = &mut npc.template.behavior;
         behavior.aggressive = true;
         behavior.aggro_radius = behavior.aggro_radius.max(behavior.alert_radius).max(500.0);
         behavior.leash_range = behavior.leash_range.max(FOLLOW_LEASH);
-        // Like the historical `hpRatio`, a summon authored with a token pool scales its owner's.
+        // A summon authored with a token HP pool scales from its owner's (`hp_ratio`).
         if npc.max_hp <= 1 && spec.hp_ratio > 0.0 {
             npc.max_hp = ((owner_max_hp as f64) * f64::from(spec.hp_ratio)).round() as i64;
             npc.hp = npc.max_hp;

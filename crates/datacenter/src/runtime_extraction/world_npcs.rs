@@ -299,8 +299,8 @@ fn read_templates(doc: &Document) -> io::Result<BTreeMap<NpcKey, Template>> {
                     scale,
                     villager: matches!(attrs.value("villager"), Some(Value::Bool(true))),
                     level: stat.integer("level", 1).max(1),
-                    // Some templates author fractional HP (weak critters have 0.83), which
-                    // the historical server rounds up to a single hit point.
+                    // Some templates author fractional HP (weak critters have 0.83),
+                    // which rounds up to a single hit point.
                     max_hp: stat
                         .decimal("maxHp")
                         .map_or(1000, |hp| hp.ceil().clamp(1.0, f64::from(i32::MAX)) as i32),

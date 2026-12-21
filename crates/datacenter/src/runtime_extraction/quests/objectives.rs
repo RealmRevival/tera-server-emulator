@@ -106,8 +106,8 @@ pub(super) fn task_objectives(
                 })
                 .collect(),
         ),
-        // GF keeps the NPC, the goal territory, the count and the time limit; the route and AI
-        // the historical server used are stripped, so the NPC follows the player instead.
+        // The client data keeps the NPC, goal territory, count and time limit without a route,
+        // so the NPC follows the player instead.
         "호위Task" => (
             Kind::Escort,
             match (body.npc("대상NPC지정")?, area) {

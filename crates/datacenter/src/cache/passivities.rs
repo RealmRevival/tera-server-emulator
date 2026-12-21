@@ -53,8 +53,8 @@ impl RuntimeCatalog {
     /// category, on a creature stat (types 1-9, 17-19, 168 and 1001-1010) with method 1, 2 or 3.
     ///
     /// The returned `kind` is in abnormality numbering, which the stat engine reads: passive
-    /// run speed (5) stays 5, combat speed (17) becomes 25 and peace speed (18) becomes 27, as
-    /// the historical server writes them to the same stats. Heal power (168) is authored with
+    /// run speed (5) stays 5, combat speed (17) becomes 25 and peace speed (18) becomes 27,
+    /// mapping to the same stats. Heal power (168) is authored with
     /// condition 25 (on cast) and always feeds the character's heal stat.
     pub fn passive_stat_effect(&self, id: i32) -> Option<crate::StatEffect> {
         let effect = self.passivities.get(&id)?;

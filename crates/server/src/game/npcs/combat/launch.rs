@@ -24,7 +24,7 @@ impl SpawnedNpc {
         let (target_id, target_npc, target_xyz) = target;
         let (dist, attack_range) = ranges;
         let (next_action_id, impact_deadlines) = scheduler;
-        // A linked work follows the previous one at once, like the historical next attack, and
+        // A linked work follows the previous one at once, and
         // a short-term trigger interrupts the pause between attacks.
         let player = online.players.get(&target_id);
         let target = crate::npcs::combat_ai::TargetView::new(
@@ -247,8 +247,7 @@ impl SpawnedNpc {
             }
         }
 
-        // Cancel any active chase movement with MoveType = 7 (STOP) before starting the skill,
-        // matching the historical `NpcMove::OnEnd`.
+        // Cancel any active chase movement with MoveType = 7 (STOP) before starting the skill.
         self.stop_moving(online);
         let (_, first_dest, first_seq) =
             stages

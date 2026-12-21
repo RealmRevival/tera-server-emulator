@@ -218,7 +218,7 @@ async fn a_single_far_movement_report_is_only_logged() {
     assert!(
         instant_moves(&frames_within(&mut client, Duration::from_millis(300)).await).is_empty()
     );
-    // 5,000 units in an instant: like the historical server, the gap is only logged; the
+    // 5,000 units in an instant: the gap is only logged; the
     // speed check disconnects only over a sustained window (see its unit tests).
     client.send(step(X + 5_040.0)).await;
     client.send(step(X + 5_080.0)).await;

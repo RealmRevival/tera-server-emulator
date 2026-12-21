@@ -147,7 +147,7 @@ pub(super) fn prepare_cast(
             ];
             return Ok(None);
         }
-        // `showCoolTime` is display-only on the client; the historical server only starts
+        // `showCoolTime` is display-only on the client; only start
         // cooldowns from `coolTime`. Chain openers (e.g. Quick Dash 400100 -> 400130) leave
         // the first cast free and only trigger the cooldown on the follow-up cast, while
         // still refusing a new opener while that follow-up cooldown is running.
@@ -221,8 +221,8 @@ pub(super) fn prepare_cast(
                 .encode()?,
             );
             // When a zero-cooldown opener redirects into a terminal follow-up (e.g. Quick Dash
-            // 400100 -> 400130), mirror the follow-up cooldown onto the opener like the historical
-            // global category cooldown so the hotbar button shows and enforces the cooldown.
+            // 400100 -> 400130), mirror the follow-up cooldown onto the opener
+            // so the hotbar button shows and enforces the cooldown.
             if requested_template_skill != info.skill_id
                 && info.connect_next_skill_id == 0
                 && info.connections.is_empty()

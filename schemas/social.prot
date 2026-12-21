@@ -254,8 +254,7 @@ packet C_REMOVE_BLOCKED_USER {
     uint32 ServerId;
 }
 
-# A party marker: its colour and the marked creature. Layout from the historical server's
-# request parser (14-byte array entries).
+# A party marker: its colour and the marked creature (14-byte array entries).
 struct PartyMarker {
     uint16 Color;
     uint64 Target;
@@ -386,8 +385,8 @@ packet C_PARTY_APPLICATION_DENIED {
     uint32 ServerId = 2800;
 }
 
-# Party dice rolls for rare drops. Layouts from tera-data (major patch 108+) and the historical
-# writer; arrays first. `Method` 1 is the dice; `Duration` is in seconds.
+# Party dice rolls for rare drops. Layouts from tera-data (major patch 108+);
+# arrays first. `Method` 1 is the dice; `Duration` is in seconds.
 struct BiddingItemOption {
     uint32 Value;
 }
@@ -405,7 +404,7 @@ packet S_ASK_BIDDING_RARE_ITEM {
     int32 Remaining = 0;
 }
 
-# The historical parser reads the roll index, whether the member rolls and a gold bid (13 bytes).
+# Reads the roll index, whether the member rolls and a gold bid (13 bytes).
 packet C_TRY_ITEM_BIDDING {
     uint32 Index;
     byte Bid;

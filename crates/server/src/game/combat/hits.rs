@@ -84,7 +84,7 @@ pub(super) async fn resolve_skill_hits(
             explicit_only: reach.explicit_only,
         },
     );
-    // Like the historical targetings, slices sharing a positive `Targeting@id` strike each
+    // Slices sharing a positive `Targeting@id` strike each
     // target once per cast; `-1` hits are independent. Catalogs without IDs keep one hit per
     // cast unless the skill authors on-hit effects or air reactions.
     let once_per = match spec.targeting_id {
@@ -467,7 +467,7 @@ pub(super) async fn resolve_skill_hits(
                 HuntingZoneId: u32::from(outcome.template.key.hunting_zone_id),
                 TemplateId: outcome.template.key.template_id,
                 Target: visit.game_id(),
-                // The historical server passes the HP change here and always sets the final byte.
+                // Pass the HP change here and always set the final byte.
                 Unk1: i32::try_from(-outcome.applied_damage).unwrap_or(i32::MIN),
                 CurHp: outcome.hp,
                 MaxHp: outcome.max_hp,
@@ -550,7 +550,7 @@ pub(super) async fn resolve_skill_hits(
                 frames.push(visit.build_stat_update().encode()?);
             }
         }
-        // Like the historical `Targeting@mpBonusTypeB`, a landed targeting restores MP (Combo
+        // A landed targeting with `mp_on_hit` restores MP (Combo
         // Attack), scaled by MP-on-hit passivities.
         let mp_gain = (f64::from(tera_assets::skill_mp_on_hit(template_id, raw_skill_id))
             * catalog.passive_mp_on_hit_scale(&active_passivities, skill_categories))
@@ -624,7 +624,7 @@ pub(super) async fn resolve_skill_hits(
 }
 
 /// The GF boss gauge shows its HP bar count (`X10`) through the stack marker, since the client
-/// no longer carries the historical `BossGage@layer`. The stack is the number of bars left.
+/// no longer carries `BossGage@layer`. The stack is the number of bars left.
 pub(super) fn boss_gauge_stack(
     game_id: u64,
     key: QuestNpc,

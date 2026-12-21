@@ -35,7 +35,7 @@ impl Visit {
         }
         let level = progression.level.clamp(1, tera_assets::max_level());
         let mut frames = Vec::with_capacity(3);
-        // Send `S_USER_LEVELUP` before `S_PLAYER_CHANGE_EXP` (matching the historical server):
+        // Send `S_USER_LEVELUP` before `S_PLAYER_CHANGE_EXP`:
         // the client resets the XP bar on level-up, so sending the new level's XP afterwards
         // preserves the overflow progress.
         if progression.level > previous_level {
@@ -75,8 +75,8 @@ impl Visit {
         Ok(frames)
     }
 
-    /// One successful `S_SKILL_LEARN_RESULT` per active skill rank the new level grants, as the
-    /// historical server sends for each learned skill. The client puts `NewSkill` on the hotbar
+    /// One successful `S_SKILL_LEARN_RESULT` per active skill rank the new level grants.
+    /// The client puts `NewSkill` on the hotbar
     /// itself: it replaces `OldSkill` (the previous rank) where that sits, or takes the skill's
     /// default column or a free slot. `S_SKILL_LIST` alone never touches the hotbar.
     fn granted_skill_results(&self, previous: i32, level: i32) -> io::Result<Vec<Vec<u8>>> {

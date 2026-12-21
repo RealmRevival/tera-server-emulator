@@ -162,7 +162,7 @@ fn build_stage_plan(visit: &Visit, cast: Cast<'_>, aim: Aim) -> StagePlan {
     // Slows and rush buffs scale how far a moving stage carries the caster (type 28).
     root_motion_distance *= visit.stat_sheet().skill_move_rate() as f32;
     let dest = if moves_caster && root_motion_distance.abs() >= 10.0 && dist_sq(dest, xyz) < 1.0 {
-        // With the full path free, the historical server sends no anim sequence: the client
+        // With the full path free, send no anim sequence: the client
         // plays the animation's own root motion.
         stage_anim_seqs.clear();
         let rad = f32::from(heading) * (std::f32::consts::PI / 32_768.0);
@@ -362,7 +362,7 @@ fn build_cast_impacts(
         )],
         None => vec![impact(0, 1.0, 0.0, Reach::area(range, angle, 0), (0, 0))],
     };
-    // The reference server deals no damage from areas without power, such as the t=0 lock-on
+    // Deal no damage from areas without power, such as the t=0 lock-on
     // entries. Keep zero-power targetings only when they author an air reaction.
     if impacts.iter().any(|impact| impact.spec.power > 0.0) {
         impacts.retain(|impact| {
@@ -542,7 +542,7 @@ pub(in crate::game::combat) async fn play_skill(
     else {
         return Ok(frames);
     };
-    // Like the historical skill start, the speed check measures its window first, so the
+    // Measure the speed check window first, so the
     // skill's own movement never counts.
     visit.flush_speed_check()?;
     let template_id = visit.template_id();

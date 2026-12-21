@@ -137,7 +137,7 @@ packet C_REVIVE_NOW {
 packet C_CANCEL_REVIVE {
 }
 
-# Historical death panel layout. The default opens the regular respawn panel.
+# Death panel layout. The default opens the regular respawn panel.
 packet S_SHOW_DEAD_UI {
     int32 SecondsRemaining = 0;
     int32 Destination = 0;

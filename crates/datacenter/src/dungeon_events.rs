@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
-//! Scripted zone events restored from the historical `DungeonData_<zone>.xml` sheets: the
+//! Scripted zone events (`assets/world/events/dungeon`): the
 //! message, invincibility, spawn and kill steps that NPC AI and NPC health thresholds start.
 
 use std::collections::HashMap;
@@ -411,8 +411,7 @@ pub struct DungeonEvents {
 
 impl DungeonEvents {
     /// Adds events and territories. An event replaces one of the same zone and trigger that an
-    /// earlier call added, once; events of one call that share a trigger all stay, like the
-    /// historical groups.
+    /// earlier call added, once; events of one call that share a trigger all stay grouped.
     pub fn extend(&mut self, events: Vec<DungeonEvent>, territories: Vec<EventTerritory>) {
         let earlier = self.events.len();
         let mut replaced = std::collections::HashSet::new();

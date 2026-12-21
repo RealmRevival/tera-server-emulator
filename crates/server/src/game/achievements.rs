@@ -3,7 +3,7 @@
 //!
 //! GF `AchievementList` conditions are either a state `check` or an event `count` of a
 //! condition template. Event counters are kept per character and template, so every
-//! achievement counting monster kills shares one counter, as the historical server does.
+//! achievement counting monster kills shares one counter.
 
 use std::{
     collections::{HashMap, HashSet},
@@ -53,7 +53,7 @@ const ABNORMALITY_SUFFERED: i32 = 4032;
 const QUEST_COMPLETED: i32 = 4037;
 /// A visited section (from `achievement_targets`).
 const SECTION_VISITED: i32 = 4209;
-/// The parameter of a condition whose historical target is unknown: no counter reaches it.
+/// The parameter of a condition whose target is unknown: no counter reaches it.
 const UNKNOWN_TARGET: i64 = -1;
 
 /// Something the character did that achievements count.
@@ -139,7 +139,7 @@ fn npc_key(zone: i64, template: i64) -> i64 {
     (zone << 32) | template
 }
 
-/// The conditions of an achievement, with the targets GF strips put back into `param`:
+/// The conditions of an achievement, with configured targets populated into `param`:
 /// a kill count's NPC, an acquire or use count's item, a visit's section.
 fn conditions(
     achievement: &tera_datacenter::Achievement,
@@ -184,7 +184,7 @@ fn counter_key(condition: &AchievementCondition) -> Option<(i32, i64)> {
 
 impl State {
     /// `S_UPDATE_ACHIEVEMENT_PROGRESS` entry: counted conditions carry the count so far,
-    /// checks carry 1 once they hold (the historical requirement types 1 and 2).
+    /// checks carry 1 once they hold (requirement types 1 and 2).
     fn progress(&self, achievement: &tera_datacenter::Achievement) -> AchievementProgress {
         AchievementProgress {
             Requirements: conditions(achievement)
@@ -377,7 +377,7 @@ pub async fn record(
     if accomplished.is_empty() {
         return Ok(frames);
     }
-    // The historical server announces new achievements with `S_ACCOMPLISH_ACHIEVEMENT`
+    // Announce new achievements with `S_ACCOMPLISH_ACHIEVEMENT`
     // (the popup); the list is re-sent as well so the window stays in step.
     frames.push(
         S_ACCOMPLISH_ACHIEVEMENT {
@@ -702,7 +702,7 @@ mod tests {
     }
 
     #[test]
-    fn stripped_targets_come_back_from_the_historical_rows() {
+    fn configured_targets_populate_achievement_conditions() {
         // 209: kill NPC 3:300811 once; 50: use item 8007; 523: visit section 21900097.
         let kill = achievement(209, NPC_KILLS, true, 1);
         let used = achievement(50, ITEM_USED_COUNT, true, 100);
@@ -727,7 +727,7 @@ mod tests {
         state.sections.insert(21_900_097);
         assert!(met(&state, &visit));
 
-        // A condition without a historical row is never met by an unrelated counter.
+        // A condition without a configured target row is never met by an unrelated counter.
         let unknown = achievement(999_999_999, NPC_KILLS, true, 1);
         state.events.insert((NPC_KILLS, 0), 5);
         assert!(!met(&state, &unknown));

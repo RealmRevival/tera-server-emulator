@@ -1,10 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-//! Movement speed check, like the historical server's: accepted positions are sampled into a
+//! Movement speed check: accepted positions are sampled into a
 //! window of up to 32; a full window, or one idle for 2 seconds, is measured and added to
 //! running totals. Once the totals cover more than 10 seconds, an average above 450 units per
 //! second, or one above 1.1 times the run speed over at least 10,000 units, puts the player
-//! back at the window's first position and disconnects them (the historical configuration's
-//! values).
+//! back at the window's first position and disconnects them.
 //! Teleports and skill starts measure and clear the window first, so their jumps never count.
 
 use std::time::{Duration, Instant};
@@ -13,12 +12,12 @@ use std::time::{Duration, Instant};
 const WINDOW: usize = 32;
 /// A window idle this long is measured (or dropped when too short).
 const IDLE: Duration = Duration::from_secs(2);
-/// Window speed over run speed that the historical server logs.
+/// Window speed over run speed that triggers a log entry.
 const WINDOW_RATIO: f64 = 1.1;
 /// Running time after which the totals are judged, and the logged average ratio.
 const JUDGED_AFTER_MS: f64 = 10_000.0;
 const AVERAGE_RATIO: f64 = 1.05;
-/// The disconnect thresholds of the historical configuration.
+/// Disconnect thresholds for sustained speed violations.
 const DISCONNECT_AVERAGE: f64 = 450.0;
 const DISCONNECT_RATIO: f64 = 1.1;
 const DISCONNECT_DISTANCE: f64 = 10_000.0;
@@ -36,7 +35,7 @@ pub(crate) struct SpeedCheck {
 #[derive(Debug, PartialEq)]
 pub(crate) enum Verdict {
     Fine,
-    /// Faster than the window or average ratios; the historical server only logs it.
+    /// Faster than the window or average ratios; logged only.
     Suspicious {
         window_speed: f64,
         average: f64,

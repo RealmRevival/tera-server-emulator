@@ -31,7 +31,7 @@ This plan replaces per-ID branches in the Rust server with rules driven by the G
 
 ## Hardcoded value audit (2026-12-03)
 
-A search of `crates/server` for numeric constants, inline clamps and ID comparisons, checked against the TW 100.02 `WorldData`, `UserData` and `NpcData` datasheets and the GF `115.02` DataCenter.
+A search of `crates/server` for numeric constants, inline clamps and ID comparisons, checked against the gameplay tables and the GF `115.02` DataCenter.
 
 Replaced with `assets/game/combat/constants.tsv` values:
 
@@ -49,11 +49,11 @@ Open, with the data that can replace them:
 | Value | Location | Source | Status |
 |---|---|---|---|
 | Class mana recovery and decay | `vitals.rs` | `UserData/Template/ManaPoint` projected to `combat/resources/mana.tsv` | The runtime uses the inherited one-second heartbeat. `tickCycle` gives the number of heartbeats and `effectValue` is signed. Type A recovers in and out of combat. Type B uses `decayStartTime` or `decayStartTimeMpFull` after a gain. GF timing and state-specific decay exceptions still need a desktop check. |
-| NPC walk 60, run 160, step 36 and 12 | `npcs.rs` | `NpcData/Template/Stat@walkSpeed`, `@runSpeed` | GF strips both. Across 22,508 TW templates, 60/110 is the most common pair, with 1,046 distinct pairs. A curated table would need the non-default rows. |
+| NPC walk 60, run 160, step 36 and 12 | `npcs.rs` | `NpcData/Template/Stat@walkSpeed`, `@runSpeed` | `combat/npc/speeds.tsv` supplies non-default walk/run pairs with `60`/`110` as the default. |
 | NPC attack fallbacks: damage `level × 18 + 25`, duration 600–10,000 ms, hit delay at least 150 ms | `npcs.rs` | Authored NPC skills | Fallback usage is already recorded. Remove the fallbacks once the catalog covers the observed NPCs. |
 | Player stage duration clamp 150–10,000 ms | `combat/` | Authored stage durations | Same approach as the NPC clamps above. |
 | Companion stop range 95 and speed 220 | `companions.rs` | `WorldData/FollowConfig` (60, 110 and 500) is a candidate | Not yet established that it applies to companions. |
-| Visibility radius 1,200 and despawn 1,500 | `npcs.rs` | No datasheet source found | Keep until a client or server source is found. |
+| Visibility radius 1,200 and despawn 1,500 | `npcs.rs` | No catalog source found | Keep until a client or catalog source is found. |
 | Party size 5, invitation timeout 30 s, 55 glyph points, 72 warehouse slots, return-to-village point | `party.rs`, `services.rs`, `inventory.rs` | No `WorldData` or `CrestData` field found. `WorldData/VillagePos` and `GlobalSysReturn` hold other return points. | Open. |
 
 ### Second pass (2026-12-04)

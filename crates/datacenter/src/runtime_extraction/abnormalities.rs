@@ -300,7 +300,7 @@ impl Abnormality {
             Some(Effect::SkillAttackSpeed) if method == 3 => {
                 self.attack_speed_bonus = self.attack_speed_bonus.saturating_add(bonus(100.0));
             }
-            // Flat absorb pools (`method` 0 or 2); the historical sheets author no percentages.
+            // Flat absorb pools (`method` 0 or 2).
             Some(Effect::Shield) if value > 0.0 && matches!(method, 0 | 2) => {
                 self.shield = self.shield.saturating_add(value.round() as i64);
             }

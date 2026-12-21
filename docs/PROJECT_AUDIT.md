@@ -9,7 +9,7 @@ A review of code structure, data layout, tooling and documentation, with propose
 | `server` | 22,221 | 58 | `combat.rs` (2,017) |
 | `datacenter` | 15,557 | 37 | `cache.rs` (1,892) |
 | `database` | 2,686 | 9 | `services.rs` (701) |
-| `codegen` | 2,135 | 4 | `datasheets.rs` (984) |
+| `codegen` | 2,135 | 4 | `protocol_report.rs` |
 | `launcher` | 1,724 | 8 | `main.rs` (527) |
 | `assets` | 803 | 2 | `lib.rs` |
 | `protocol` | 660 | 5 | |
@@ -19,10 +19,10 @@ A review of code structure, data layout, tooling and documentation, with propose
 
 ## 1. World content as compact tracked tables (high value) — done 2026-12-05
 
-Implemented as [`assets/world`](../assets/world/README.md): 645 KB of normalized tables compiled into the server, regenerated with `import-world-content --tables`.
+Implemented as [`assets/world`](../assets/world/README.md): 645 KB of normalized tables compiled into the server.
 
 
-`data/world_content.local.json` is 10.9 MB of generated JSON that only exists on the machine that ran `import-world-content` with the historical datasheets. A fresh clone runs without NPC skills, aggro, wandering, quest phases or the restored quest tasks, so the public repository cannot reproduce the world the README describes.
+Previously, `data/world_content.local.json` was 10.9 MB of local-only JSON. A fresh clone ran without NPC skills, aggro, wandering, quest phases or extra quest tasks, so the public repository could not reproduce the world the README describes.
 
 The bulk is heavily duplicated per NPC:
 
@@ -35,9 +35,9 @@ The bulk is heavily duplicated per NPC:
 | `npcPlacements` | 764 | | 0.10 MB |
 | others | 404 | | 0.05 MB |
 
-Implemented in [assets/world](../assets/world/README.md). The importer merges curated TSV inputs during regeneration. The server also accepts a complete local JSON replacement.
+Implemented in [assets/world](../assets/world/README.md). The server also accepts a complete local JSON replacement (`data/world_content.local.json`).
 
-Repository policy allows curated, compact gameplay tables taken from publicly available datasheets and forbids raw dumps. Normalized per-NPC tables fit the first; the 10.9 MB JSON is closer to the second. This is the owner's call before anything is committed.
+Repository policy keeps compact, normalized gameplay tables in `assets/` and forbids raw dumps. Normalized per-NPC tables fit that cleanly.
 
 ## 2. Server structure (high value)
 
@@ -53,7 +53,7 @@ Repository policy allows curated, compact gameplay tables taken from publicly av
 ## 3. Catalog structure (medium value)
 
 - **`RuntimeCatalog` (`cache.rs`, 1,892 lines, 77 public functions)** loads every table, applies world content and answers queries. Split loading (`cache/load.rs`), world-content application (`cache/world_content.rs`, today about 300 lines inside `load_world_content`) and per-domain query impls (`quests`, `items`, `npcs`).
-- `runtime_extraction/quests.rs` (1,333 lines) and `world_content_import.rs` (1,066 lines) are next in line for the same treatment.
+- `runtime_extraction/quests.rs` (1,333 lines) is next in line for the same treatment.
 
 ## 4. Robustness and observability (medium value)
 
@@ -85,9 +85,9 @@ Done 2026-12-05: 177 probe, smoke, repeat, backup and duplicate-extraction entri
 
 ## 8. Protocol and features (tracked elsewhere)
 
-- `C_ADMIN` has no schema or handler; the historical console's `/@` lines may arrive through it.
+- `C_ADMIN` has no schema or handler; `/@` console lines may arrive through it.
 - 278 quests need new task kinds (condition, branch, PC move, escort, dungeon event, Dark Rift).
-- GM commands: 118 of 513 implemented (historical console keywords only).
+- GM commands: 118 of 513 implemented (`assets/gm/commands.tsv`).
 
 ## Suggested order
 

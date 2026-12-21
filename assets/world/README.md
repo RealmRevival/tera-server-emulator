@@ -1,6 +1,6 @@
 # World content tables
 
-Normalized tables of the server-side world rules the GF client DataCenter does not ship: NPC combat AI, perception and aggro, monster loot, wandering, quest-driven NPC visibility, extra placements, work-object headings and effects, and quest tasks restored from the historical datasheets. The build script of `tera-datacenter` compiles every `*.tsv` here into the server. The importer applies the [curated corrections](../world_corrections) during regeneration.
+Normalized tables of server-side world rules: NPC combat AI, perception and aggro, monster loot, wandering, quest-driven NPC visibility, extra placements, work-object headings and effects, and quest tasks. The build script of `tera-datacenter` compiles every `*.tsv` here into the server.
 
 The [layout registry](../../crates/datacenter/src/world_tables/layout.rs) maps the logical names below to paths under npc, events, quests, work and loot in both trees. Teleports stay at the root.
 
@@ -27,15 +27,12 @@ The [layout registry](../../crates/datacenter/src/world_tables/layout.rs) maps t
 - Each cell holds the field's JSON value; an empty cell is an absent field. Lists of plain values (`socials`, patrol points) and empty lists stay as JSON cells.
 - The per-NPC perception, wandering, loot and combat AI rows share profiles: `mappings.tsv` maps each NPC to a `profile` row of `profiles.tsv`.
 
-The tables convert back to exactly the document `import-world-content` writes.
+The tables convert back to the world-content JSON document.
 
-## Regenerating
-
-From a local datasheet directory:
+## Validation
 
 ```powershell
-cargo run -p tera-datacenter --release -- import-world-content --input <Datasheet directory> --catalog data/game_data --output data/world_content.generated.json --tables assets/world
-cargo run -p tera-datacenter --release -- world-tables --input data/world_content.generated.json --output assets/world --check
+cargo run -p tera-datacenter --release -- world-tables --input data/world_content.local.json --output assets/world --check
 ```
 
-The writer stages and reads back the full document before publishing changes. It skips unchanged tables, removes obsolete registered tables and rolls back failed replacements. Unknown TSV files stop regeneration. Keep other exports outside this directory. Put corrections in `assets/world_corrections`, never in these tables, so a regeneration reproduces them. A `data/world_content.local.json` file, when present, replaces these tables at startup for experiments.
+The writer stages and reads back the full document before publishing changes. It skips unchanged tables, removes obsolete registered tables and rolls back failed replacements. Unknown TSV files stop writing. Keep other exports outside this directory. A `data/world_content.local.json` file, when present, replaces these tables at startup for experiments.

@@ -2,9 +2,9 @@
 //! Area sections with item rules: territory-only items usable inside, items disabled inside and
 //! items sellable inside (`area/item_sections.tsv`).
 //!
-//! As on the historical server, the server works out which sections contain the player from
+//! Works out which sections contain the player from
 //! their fences and sends each section's lists on entering (`Apply*` true) and leaving (false).
-//! GF strips the enabled lists from its client area data, so without this packet the client
+//! Without this packet the client
 //! never lets the player use a territory-only item such as Stepstone's Flare Gun.
 
 use std::io;

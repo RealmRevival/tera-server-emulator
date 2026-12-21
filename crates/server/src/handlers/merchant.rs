@@ -112,8 +112,7 @@ impl Merchant {
         Ok(vec![self.basket(game_id)?])
     }
 
-    /// Removes `amount` of `item` from the purchases, newest lines first, like the historical
-    /// server's removal by template.
+    /// Removes `amount` of `item` from the purchases, newest lines first.
     fn remove_purchase(
         &mut self,
         item: u32,

@@ -54,8 +54,7 @@ packet C_DIALOG {
     int32 Unk;
 }
 
-# The client reports opening (types 0 and 1) and closing (type 2) the conversation `DialogId`;
-# the historical server reads the fields in this order.
+# The client reports opening (types 0 and 1) and closing (type 2) the conversation `DialogId`.
 packet C_DIALOG_EVENT {
     int32 DialogId;
     int32 Type;
@@ -196,7 +195,7 @@ packet S_CLEAR_QUEST_INFO {
 packet S_CLEAR_WORLD_QUEST_VILLAGER_INFO {
 }
 
-# C_TOGGLE_TASK_INFO_WINDOW (historical server layout, 18 bytes)
+# C_TOGGLE_TASK_INFO_WINDOW (18 bytes)
 packet C_TOGGLE_TASK_INFO_WINDOW {
     uint32 Id;
     bool IsGroup;
@@ -205,7 +204,7 @@ packet C_TOGGLE_TASK_INFO_WINDOW {
     uint32 QuestType = 0;
 }
 
-# S_TOGGLE_TASK_INFO_WINDOW.1 (historical server layout and tera-data, 13 bytes)
+# S_TOGGLE_TASK_INFO_WINDOW.1 (tera-data, 13 bytes)
 packet S_TOGGLE_TASK_INFO_WINDOW {
     uint32 QuestId;
     uint32 DbId;
@@ -225,7 +224,7 @@ packet C_COMPLETE_QUEST {
     uint32 QuestId;
 }
 
-# Reply to C_COMPLETE_QUEST: whether the quest is completed. The historical server answers the
+# Reply to C_COMPLETE_QUEST: whether the quest is completed. Answers the
 # query only; turn-ins go through the NPC conversation.
 packet S_COMPLETE_QUEST {
     bool Completed;
@@ -293,11 +292,10 @@ packet S_DESPAWN_WORKOBJECT {
     byte Unknown = 0;
 }
 
-# Removes a quest from the journal. The historical server sends it when a quest is completed
+# Removes a quest from the journal. Sent when a quest is completed
 # (not cancelled) with the gold and reputation boosts and the compensation type (normal 1): the
 # client shows the quest's money and XP reward popups from its own compensation data. An
-# abandon sends it cancelled with no boost. Layout from the historical writer; the GF decoder
-# is not yet confirmed.
+# abandon sends it cancelled with no boost.
 # Linked reward entries consumed by the native HUD. Amount is in copper or XP.
 struct SystemRewardEntry {
     uint32 Type;

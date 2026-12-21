@@ -45,7 +45,7 @@ pub struct Player {
     pub skill_hit_invincibility: Option<SkillHitWindow>,
     /// Held defence skill and the last block it made.
     pub block: Block,
-    /// When an NPC last damaged this player (the historical PvE damage-taken time); it
+    /// When an NPC last damaged this player (PvE damage-taken time); it
     /// starts and holds the combat stance. Cleared when the stance ends.
     pub pve_damaged_at: Option<std::time::Instant>,
     /// When the player's combat stance last ended; older shared party damage cannot restart
@@ -65,7 +65,7 @@ pub struct SkillUse {
 }
 
 impl Player {
-    /// The longest window the historical AI asks about (`PcTargetBySkillCategoryUsed`).
+    /// The longest window AI conditions ask about (`PcTargetBySkillCategoryUsed`).
     const SKILL_MEMORY: usize = 8;
 
     pub fn record_skill(&mut self, categories: Vec<i32>, duration: std::time::Duration) {

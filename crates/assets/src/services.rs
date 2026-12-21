@@ -4,8 +4,7 @@ use crate::table::rows;
 use std::collections::HashMap;
 use std::sync::OnceLock;
 
-/// Entry rules of a dungeon continent (`services/dungeons.tsv`, from the historical
-/// `DungeonConstraint` and `DungeonMatching`).
+/// Entry rules of a dungeon continent (`services/dungeons.tsv`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DungeonRule {
     pub continent_id: i32,
@@ -38,8 +37,7 @@ pub fn dungeon_rule(continent_id: i32) -> Option<DungeonRule> {
         .copied()
 }
 
-/// A kill that clears a dungeon (`services/dungeon_clears.tsv`, from the historical
-/// `DungeonData@ClearCondition`): any of a dungeon's rows clears it.
+/// A kill that clears a dungeon (`services/dungeon_clears.tsv`): any of a dungeon's rows clears it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DungeonClear {
     pub continent_id: i32,
@@ -89,7 +87,7 @@ pub struct MerchantItem {
 }
 
 /// Goods of the world merchant `hunting_zone_id:template_id`, in shop order. Empty for NPCs
-/// without a historical merchant menu.
+/// without a configured merchant menu.
 pub fn merchant_items(hunting_zone_id: u16, template_id: u32) -> &'static [MerchantItem] {
     static TABLE: OnceLock<HashMap<(u16, u32), Vec<MerchantItem>>> = OnceLock::new();
     TABLE

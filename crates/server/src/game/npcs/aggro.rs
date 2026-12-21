@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-//! The NPC hate list and anger mode, following the historical server.
+//! The NPC hate list and anger mode.
 //!
 //! Aggro: damage adds its amount to the attacker's entry and the NPC targets the highest entry.
 //! A newly chosen target receives `newTargetAggroBonus` (`WorldData/Aggro`). Once per second,
@@ -14,7 +14,7 @@
 //! clan (an empty clan name included) within `aggroSendToClanDistance`, which receives them
 //! times its `aggroReceiveRate`, and only for attackers it sees when `aggroReceiveOnlyInSight`.
 //! Members of the NPC's `TerritoryData` party that the clan did not reach receive them within
-//! `aggroSendToPartyDistance`. The historical server never reads `aggroIgnoreClanName`.
+//! `aggroSendToPartyDistance`. `aggroIgnoreClanName` is ignored.
 //!
 //! Anger: damage taken outside anger mode fills the gauge. When the gauge reaches the template's
 //! `Anger@gaugeSize`, anger mode lasts for `Anger@time`, and leaving it empties the gauge.
@@ -56,7 +56,7 @@ pub(super) struct AggroShare {
     entries: Vec<(i32, f64)>,
 }
 
-/// The historical sight test: within `view_radius` on the ground, within the smaller of the
+/// Sight test: within `view_radius` on the ground, within the smaller of the
 /// radius and 500 in height, and inside `heading ± view_angle / 2`. Terrain occlusion is not
 /// modelled.
 fn sees(npc: &SpawnedNpc, rule: &NpcAggroRule, xyz: [f32; 3]) -> bool {
@@ -207,7 +207,7 @@ impl SpawnedNpc {
         let target = self.aggro_target;
         for (&id, value) in self.threat.iter_mut().chain(self.spread.iter_mut()) {
             if Some(id) != target {
-                // The historical server truncates the decrement to a whole amount.
+                // Truncate the decrement to a whole amount.
                 *value = (*value - (*value * rate + amount).trunc()).max(0.0);
             }
         }
@@ -302,7 +302,7 @@ impl SpawnedNpc {
         true
     }
 
-    /// The historical reaction to a party member's death: outside anger mode, the NPC enters
+    /// Reaction to a party member's death: outside anger mode, the NPC enters
     /// it with the template's `modeOnProbabilityWhenPartyMemberDead`.
     pub(super) fn on_party_member_death(&mut self, now: Instant) {
         self.combat_ai.note_party_death();
@@ -389,7 +389,7 @@ pub(super) fn share_aggro(
                     .aggro
                     .as_ref()
                     .is_some_and(|rule| rule.clan_name == share.clan);
-            // Party members the clan did not reach, like the historical second pass.
+            // Party members the clan did not reach (second pass).
             let party = !clan
                 && share.party_distance > 0.0
                 && distance_sq < share.party_distance.powi(2)

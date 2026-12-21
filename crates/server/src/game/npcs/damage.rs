@@ -83,7 +83,7 @@ impl NpcRegistry {
         if killed {
             cancelled_attack = npc.die(now);
         } else if engages {
-            // Like the historical periodic-damage path, the hit adds its damage both as aggro
+            // Periodic damage adds its damage both as aggro
             // and as anger.
             let flat = source.effect.map_or(0.0, |effect| effect.aggro);
             if damage.is_some() {

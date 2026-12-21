@@ -14,9 +14,9 @@ const NPC_RUN_SPEED: i16 = 160;
 /// how often a blocked chase searches (emulator choices).
 const PATH_GOAL_DRIFT: f32 = 150.0;
 const PATH_RETRY: Duration = Duration::from_secs(2);
-/// Failed searches in a row after which a chasing NPC gives up (the historical combat state).
+/// Failed searches in a row after which a chasing NPC gives up.
 const PATH_FAILURES_TO_RETURN: u8 = 3;
-/// `S_NPC_LOCATION` movement types used by the historical server: every walk, chase or
+/// `S_NPC_LOCATION` movement types: every walk, chase or
 /// return step is 0 and a stop or turn in place is 7. Type 2 is never sent for NPCs.
 const NPC_MOVE_WALK: i32 = 0;
 const NPC_MOVE_STOP: i32 = 7;
@@ -84,8 +84,8 @@ impl SpawnedNpc {
         }
     }
 
-    /// Cancels an active walk/run movement with `MoveType = 7` (STOP) at the current position,
-    /// matching the historical `NpcMove::OnEnd` when a dialog or skill interrupts movement.
+    /// Cancels an active walk/run movement with `MoveType = 7` (STOP) at the current position
+    /// when a dialog or skill interrupts movement.
     pub(super) fn stop_moving(&mut self, online: &Online) {
         if let Some(speed) = self.moving_speed.take() {
             let pos = self.xyz;
@@ -167,7 +167,7 @@ impl SpawnedNpc {
         arrived
     }
 
-    /// Peace-state behaviour: periodic ambient speech balloons, plus the historical `RandomMove`
+    /// Peace-state behaviour: periodic ambient speech balloons, plus `RandomMove`
     /// when the AI defines one, otherwise the authored patrol route.
     pub(super) fn idle(&mut self, online: &Online, now: Instant) {
         self.maybe_balloon(online, now);
@@ -365,7 +365,7 @@ impl SpawnedNpc {
                         self.path_failures = 0;
                     }
                     None => {
-                        // Like the historical combat state, the third failed search in a row
+                        // The third failed search in a row
                         // gives the fight up and sends the NPC home.
                         self.path_failures += 1;
                         if self.path_failures >= PATH_FAILURES_TO_RETURN {

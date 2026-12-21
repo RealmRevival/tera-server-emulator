@@ -14,7 +14,7 @@ pub fn class_vitals(class: i32, level: i32) -> Option<(i64, i32)> {
     table.get(&(class, level)).copied()
 }
 
-/// `StatByLevel.expNeeded` is cumulative (verified against the historical `User::GetThisLevelExp`).
+/// `StatByLevel.expNeeded` is cumulative.
 /// Index zero is the starting XP at level one.
 fn xp_thresholds() -> &'static [i64] {
     static TABLE: OnceLock<Vec<i64>> = OnceLock::new();
@@ -61,7 +61,7 @@ pub fn max_level() -> i32 {
     })
 }
 
-/// Historical gathering XP (`CollectionCommonData` `ExpTable` + `ExpLimitTable`).
+/// Gathering XP (`CollectionCommonData` `ExpTable` + `ExpLimitTable`).
 /// Grade 1 collections (such as Stepstone quest plants) cap at user level 1 (`196` XP);
 /// grade 2+ collections scale with user level up to 70.
 pub fn collection_exp(grade: i32, user_level: i32) -> i64 {
@@ -81,7 +81,7 @@ pub fn collection_exp(grade: i32, user_level: i32) -> i64 {
     EXP_TABLE[effective - 1]
 }
 
-/// Historical base kill XP. Both level and shape must still match the GF template.
+/// Base kill XP. Both level and shape must still match the GF template.
 /// A recorded zero is distinct from an absent reward.
 pub fn monster_exp(zone: u16, template: u32, shape: u32, level: i32) -> Option<i64> {
     type Key = (u16, u32, u32, i32);
@@ -108,9 +108,9 @@ pub fn achievement_any_condition(id: i32) -> bool {
         .contains(&id)
 }
 
-/// The target of an achievement condition GF strips (`value2`/`value3` of
-/// `progression/achievement_targets.tsv`): the hunting zone and template of a kill count, the
-/// item of an acquire or use count, the section of a visit check. `None` when no historical
+/// The target of an achievement condition (`progression/achievement_targets.tsv`):
+/// the hunting zone and template of a kill count, the
+/// item of an acquire or use count, the section of a visit check. `None` when no
 /// row names it.
 pub fn achievement_target(achievement: i32, condition: i32, template: i32) -> Option<(i64, i64)> {
     type Targets = HashMap<(i32, i32, i32), (i64, i64)>;
@@ -136,8 +136,8 @@ struct ItemLevel {
     steps: Vec<(i32, f32)>,
 }
 
-/// Equipment level of `item` at `enchant` (`progression/item_levels.tsv`, the historical
-/// `EquipmentItemLevelData`): its base level plus what each enchant step up to `enchant` adds.
+/// Equipment level of `item` at `enchant` (`progression/item_levels.tsv`):
+/// its base level plus what each enchant step up to `enchant` adds.
 /// `None` for items the table does not list.
 pub fn equipment_item_level(item: u32, enchant: i32) -> Option<f32> {
     static TABLE: OnceLock<HashMap<u32, ItemLevel>> = OnceLock::new();

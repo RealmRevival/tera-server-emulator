@@ -88,7 +88,7 @@ pub struct CombatState {
     /// Warrior Edge built by landed hits (`StackAccum`), up to [`EDGE_MAX`].
     edge: u32,
     last_combat_at: Option<tokio::time::Instant>,
-    /// When the player last hit an NPC (the historical PvE damage-dealt time).
+    /// When the player last hit an NPC (PvE damage-dealt time).
     pve_dealt_at: Option<tokio::time::Instant>,
     next_action_id: u32,
     next_hit_id: u32,
@@ -356,10 +356,10 @@ impl CombatState {
 
 /// Pause after the last combat action before the stance is re-evaluated.
 ///
-/// The historical server leaves PvE combat on its next status update once no living enemy
+/// Leaves PvE combat on the next status update once no living enemy
 /// holds the player in its aggro list; while one still does, it leaves once
 /// [`combat_timeout_pve`] passes without PvE damage dealt or taken. The 2 s pause stands in for
-/// that update cadence (an emulator choice, not a datasheet value).
+/// that update cadence.
 const COMBAT_PEACE_GRACE: Duration = Duration::from_secs(2);
 
 /// `UserCombatStatus@timeoutOnPve`: PvE damage dealt or taken within it starts the combat

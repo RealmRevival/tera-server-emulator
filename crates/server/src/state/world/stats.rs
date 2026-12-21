@@ -98,7 +98,7 @@ impl Visit {
         sheet
     }
 
-    /// Stats after the running abnormalities, in the historical order.
+    /// Stats after the running abnormalities.
     pub(crate) fn stat_sheet(&self) -> StatSheet {
         let now = tokio::time::Instant::now();
         let base = self.base_stat_sheet();
@@ -254,7 +254,7 @@ impl Visit {
         }
     }
 
-    /// Run speed above the class base, as the historical server works it out: the run-speed
+    /// Run speed above the class base: the run-speed
     /// stat plus the combat bonus in combat or the peace bonus out of it, and the mount.
     pub(crate) fn run_speed_bonus(&self) -> i32 {
         let base = self.class_stat_sheet().get(Stat::RunSpeed);
@@ -318,7 +318,7 @@ impl Visit {
                 - base.get(Stat::PhysicalCritPower)) as f32,
             CritPowerMagicalBonus: (sheet.get(Stat::MagicalCritPower)
                 - base.get(Stat::MagicalCritPower)) as f32,
-            // Like the historical server, HpBonus and MpBonus carry only abnormality changes
+            // HpBonus and MpBonus carry only abnormality changes
             // above the post-equipment/post-passive maximum, so permanent gear raises MaxHp/MaxMp
             // directly instead of splitting into `base + gear` on the HUD (#47).
             HpBonus: abn_bonus(Stat::MaxHp),

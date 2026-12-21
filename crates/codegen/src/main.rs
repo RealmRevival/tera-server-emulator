@@ -6,7 +6,6 @@
 //! `docs/OPCODE_REGISTRY.md`. `--check` exits with an error when either file is stale.
 
 mod commands;
-mod datasheets;
 mod gameplay;
 mod protocol_report;
 mod routes;
@@ -102,29 +101,8 @@ fn main() -> ExitCode {
         .unwrap_or_else(|| PathBuf::from("."));
     let result = match args.first().map(String::as_str) {
         Some("progress") => progress(&root, args.iter().any(|arg| arg == "--check")),
-        Some("datasheets") => {
-            let input = args
-                .iter()
-                .position(|arg| arg == "--input")
-                .and_then(|index| args.get(index + 1))
-                .map(PathBuf::from)
-                .or_else(|| std::env::var_os("TERA_DATASHEETS_PATH").map(PathBuf::from));
-            match input {
-                Some(input) => {
-                    datasheets::run(&root, &input, args.iter().any(|arg| arg == "--check"))
-                }
-                None => {
-                    eprintln!(
-                        "usage: tera-codegen datasheets --input <Datasheet directory> [--check]"
-                    );
-                    return ExitCode::from(2);
-                }
-            }
-        }
         _ => {
-            eprintln!(
-                "usage: tera-codegen progress [--check] | datasheets --input <dir> [--check]"
-            );
+            eprintln!("usage: tera-codegen progress [--check]");
             return ExitCode::from(2);
         }
     };

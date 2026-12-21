@@ -85,7 +85,7 @@ impl Visit {
         xyz: [f32; 3],
         heading: i16,
     ) -> io::Result<Vec<Vec<u8>>> {
-        // Like the historical teleport, the speed check measures its window first; the
+        // Measure the speed check window before teleporting; the
         // teleport's own jump never counts.
         if self.movement_checks {
             let run_speed = f64::from(self.run_speed());
@@ -183,16 +183,15 @@ impl Visit {
     }
 }
 
-/// The historical client–server gap: a report farther than this times the larger of the run
-/// speed and 200 from the server's position is logged; the historical server does not refuse
-/// it.
+/// Allowed client–server gap: a report farther than this times the larger of the run
+/// speed and 200 from the server's position is logged without refusing it.
 const POSITION_GAP: f32 = 1.5;
 const POSITION_GAP_MIN_SPEED: f32 = 200.0;
 /// A destination more than twice that gap from the reported position is logged too.
 const DESTINATION_GAP: f32 = 2.0;
 /// How far below the falling-out baseline a position must be to be recalled.
 const FALL_BASELINE_MARGIN: f32 = 1.0;
-/// Move types whose destination keeps its height (the historical server skips them).
+/// Move types whose destination keeps its height (skipping ground snapping).
 const UNSNAPPED_MOVE_TYPES: [i32; 2] = [8, 9];
 
 fn horizontal(a: [f32; 3], b: [f32; 3]) -> f32 {
@@ -210,11 +209,11 @@ impl Visit {
         (i32::from(base) + self.run_speed_bonus()) as f32
     }
 
-    /// Checks a movement report like the historical handler and returns the position to
+    /// Checks a movement report and returns the position to
     /// keep. Distances beyond the client–server gap are only logged; the height snaps to the
     /// floor within reach; the speed check samples the position and disconnects a speed hack
     /// (an error that closes the session), putting the player back first. Positions inside a
-    /// reaction (`reaction`) are not sampled, like the historical reaction moves.
+    /// reaction (`reaction`) are not sampled.
     pub(super) fn check_movement(
         &mut self,
         mut xyz: [f32; 3],
@@ -308,8 +307,8 @@ impl Visit {
         }
     }
 
-    /// Recalls a player who fell below a floating island (`area/fall_teleport.tsv`): like the
-    /// historical falling-out check, a position more than a unit below the baseline teleports
+    /// Recalls a player who fell below a floating island (`area/fall_teleport.tsv`):
+    /// a position more than a unit below the baseline teleports
     /// them at once, without damage.
     pub(super) fn fall_recall(&mut self, xyz: [f32; 3]) -> io::Result<Vec<Vec<u8>>> {
         let Some(fall) = tera_assets::fall_teleport(self.state.zone) else {

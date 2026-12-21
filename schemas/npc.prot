@@ -55,7 +55,7 @@ packet S_SPAWN_NPC {
     uint32 FlightInteractionType = 0;
 }
 
-# Center-screen zone event message. The historical server maps the event message style to
+# Center-screen zone event message. Maps the event message style to
 # `Type` (default 31, alert 32, countdown 41, combat 42, speech bubble 43); `Chat` also
 # prints it in chat on `Channel`. Field order follows the community protocol notes; the GF
 # 115.02 decoder is not yet confirmed.
@@ -95,7 +95,7 @@ packet S_DESPAWN_NPC {
     uint32 DespawnScript = 0;
 }
 
-# Historical serializer: NPC id and the AI event (4 entering caution, the `!` over its head;
+# NPC id and the AI event (4 entering caution, the `!` over its head;
 # 2 combat aggro target change; 5 taunt or forced aggro).
 packet S_NPC_AI_EVENT {
     uint64 GameId;
@@ -131,7 +131,7 @@ packet S_NPC_LOCATION {
     int32 MoveType;
 }
 
-# S_BOSS_GAGE_INFO (historical serializer: no HP difference field)
+# S_BOSS_GAGE_INFO (no HP difference field)
 packet S_BOSS_GAGE_INFO {
     uint64 GameId;
     uint32 HuntingZoneId;

@@ -2,8 +2,7 @@
 
 //! World content as normalized TSV tables (`assets/world`).
 //!
-//! `import-world-content` produces one JSON document with a section per kind of rule. Each
-//! section becomes a table with one column per field:
+//! Each section of the world-content document becomes a table with one column per field:
 //!
 //! - nested objects spread into dotted columns (`npc.huntingZoneId`, `flee.distance`);
 //! - a list of objects becomes a child table with logical ID `<table>_<field>`, whose `@parent` column
@@ -19,7 +18,6 @@ mod profiles;
 mod reader;
 mod writer;
 
-pub(crate) use reader::corrections;
 pub use reader::{embedded, read, read_dir};
 pub use writer::write;
 

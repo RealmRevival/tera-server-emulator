@@ -376,7 +376,7 @@ async fn combat_skills_kill_quests_loot_respawn_and_cooldowns_work_end_to_end() 
 }
 
 #[tokio::test]
-async fn historical_loot_bags_drop_motes_that_apply_periodic_recovery_on_pickup() {
+async fn loot_bags_drop_motes_that_apply_periodic_recovery_on_pickup() {
     let temp = tempfile::tempdir().unwrap();
     let db = empty_inventory_fixture(&temp.path().join("test.db"));
     std::fs::write(
@@ -423,7 +423,7 @@ async fn historical_loot_bags_drop_motes_that_apply_periodic_recovery_on_pickup(
     .unwrap();
     let mut catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
     catalog.load_gameplay_rules(&rules_path).unwrap();
-    // The historical bag always drops and always picks the mote.
+    // The configured bag always drops and always picks the mote.
     catalog
         .apply_world_content(
             r#"{"lootBags": [{"id": 1, "items": [

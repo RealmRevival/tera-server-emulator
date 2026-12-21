@@ -67,7 +67,7 @@ pub struct Visit {
     stat_inputs: Inputs,
     phase: VisitPhase,
     has_moved: bool,
-    /// The historical movement speed check.
+    /// Movement speed check.
     speed_check: speed_check::SpeedCheck,
     /// The location report being handled comes from a reaction (knockback, stagger).
     reaction_report: std::sync::atomic::AtomicBool,
@@ -456,8 +456,7 @@ impl Visit {
         }
     }
 
-    /// Like the historical damaged time, which the server also writes into the victim's
-    /// party, shares this player's latest PvE damage with party members in the same zone.
+    /// Shares this player's latest PvE damage time with party members in the same zone.
     /// A member whose stance ended after that damage keeps its peace; a member at peace is
     /// woken to start its stance.
     pub(crate) fn share_pve_damage(&self) {

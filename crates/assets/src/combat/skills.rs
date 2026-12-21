@@ -40,8 +40,8 @@ pub fn skill_aggro(template_id: u32, skill_id: u32) -> Option<SkillAggro> {
         .copied()
 }
 
-/// MP a landed targeting of `skill_id` restores to the class of `template_id`. GF strips the
-/// historical `Targeting@mpBonusTypeB`; `combat/skills/mp_on_hit.tsv` restores it.
+/// MP a landed targeting of `skill_id` restores to the class of `template_id`
+/// (`combat/skills/mp_on_hit.tsv`).
 pub fn skill_mp_on_hit(template_id: u32, skill_id: u32) -> i32 {
     let class_id = (template_id % 100) as i32 - 1;
     static TABLE: OnceLock<HashMap<(i32, u32), i32>> = OnceLock::new();
@@ -56,8 +56,7 @@ pub fn skill_mp_on_hit(template_id: u32, skill_id: u32) -> i32 {
         .unwrap_or(0)
 }
 
-/// An NPC a player skill summons (`combat/skills/player_summons.tsv`, from the historical
-/// `SummonNpc` targeting effect and the summon's `NpcData@lifeTime`, which GF strips).
+/// An NPC a player skill summons (`combat/skills/player_summons.tsv`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PlayerSummon {
     pub delay_ms: u32,
@@ -101,8 +100,8 @@ pub fn player_summon(template_id: u32, skill_id: u32) -> Option<PlayerSummon> {
         .copied()
 }
 
-/// Edge a target struck by `skill_id` gives the class of `template_id` (Warrior). GF strips
-/// the historical `Effect/StackAccum`; `combat/skills/edge_gain.tsv` restores it.
+/// Edge a target struck by `skill_id` gives the class of `template_id` (Warrior,
+/// `combat/skills/edge_gain.tsv`).
 pub fn skill_edge_gain(template_id: u32, skill_id: u32) -> u32 {
     let class_id = (template_id % 100) as i32 - 1;
     static TABLE: OnceLock<HashMap<(i32, u32), u32>> = OnceLock::new();
@@ -117,8 +116,8 @@ pub fn skill_edge_gain(template_id: u32, skill_id: u32) -> u32 {
         .unwrap_or(0)
 }
 
-/// Most stacks abnormality `id` holds at once (at least 1). GF strips the historical
-/// `Abnormal@maxStackCount`; `combat/abnormality_max_stacks.tsv` restores it.
+/// Most stacks abnormality `id` holds at once (at least 1,
+/// `combat/abnormality_max_stacks.tsv`).
 pub fn abnormality_max_stacks(id: u32) -> u32 {
     static TABLE: OnceLock<HashMap<u32, u32>> = OnceLock::new();
     TABLE

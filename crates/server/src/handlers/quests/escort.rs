@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-//! Escort (`호위Task`) and defence (`수호Task`) tasks. GF strips the escort's route and AI, so
+//! Escort (`호위Task`) and defence (`수호Task`) tasks. Without a fixed route,
 //! the escorted NPC follows the player like a companion; the task completes when the player
 //! enters the goal territory with the NPC close by, and a missed time limit restarts the escort
-//! beside the player. GF strips a defence's attackers too: it completes when its time limit runs
+//! beside the player. A defence task completes when its time limit runs
 //! out with the defended NPC alive, and the NPC's death restarts the clock.
 
 use std::io;

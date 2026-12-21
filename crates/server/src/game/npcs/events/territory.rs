@@ -19,7 +19,7 @@ impl NpcRegistry {
         let Some(territory) = catalog.combat.dungeon_events().territory(territory_id) else {
             return;
         };
-        // Like the historical spawn step, which only tops each spawn template of the territory
+        // Each spawn step only tops each spawn template of the territory
         // up to its count, a row whose NPC is already alive spawns nothing (#43). The world's
         // initial placement and the event step share one territory there: the catalog's static
         // copy of a row is the territory's NPC, so it is taken over instead of doubled, and a

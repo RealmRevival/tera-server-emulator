@@ -4,13 +4,12 @@
 
 use super::*;
 
-/// How close a rush or catch stops to the target's hit cylinder (emulator choice; the
-/// historical server adds the caster's own radius).
+/// How close a rush or catch stops to the target's hit cylinder.
 const BODY_GAP: f32 = 25.0;
 /// How much closer each catch-back retry tries (emulator choice).
 const CATCH_BACK_RETRY: f32 = 10.0;
 
-/// A dash toward a target, like the historical server's dash: it stops at the target and lasts
+/// A dash toward a target: it stops at the target and lasts
 /// its distance over `Dash@speed`.
 pub(super) struct Rush {
     pub(super) end: [f32; 3],
@@ -112,7 +111,7 @@ pub(super) fn plan_dash(
     } else {
         xyz
     };
-    // Like the historical dash, the rush walks without the falling check and ends at the last
+    // The rush walks without the falling check and ends at the last
     // walkable point; it lasts the distance it actually covers.
     let end = crate::game::terrain::walk_reachable(visit.location().0, xyz, end, false).end;
     let covered = (end[0] - xyz[0]).hypot(end[1] - xyz[1]);
@@ -124,9 +123,9 @@ pub(super) fn plan_dash(
     }
 }
 
-/// Where a `catchBack` skill puts its caster: behind the target, facing it, like the
-/// historical server's catch-back move. The spot must be walkable from the target and from
-/// the caster; like the historical retries the gap shrinks toward the target's body until it
+/// Where a `catchBack` skill puts its caster: behind the target, facing it.
+/// The spot must be walkable from the target and from
+/// the caster; retries shrink the gap toward the target's body until it
 /// is. `None` without a target in reach or a walkable spot.
 pub(super) fn plan_catch_back(
     npcs: &WorldNpcs,

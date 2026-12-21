@@ -1,11 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! Party dice rolls for rare drops (`methodRare` 1). When a member picks up a drop of the
 //! leader's rare grade or above (or any gear with `rareEquipment`), the members in the space
-//! roll for it (`S_ASK_BIDDING_RARE_ITEM`, `C_TRY_ITEM_BIDDING`). Like the historical
-//! distribution, each roll is a distinct number from 1 to 100, a party rolls for one drop at a
+//! roll for it (`S_ASK_BIDDING_RARE_ITEM`, `C_TRY_ITEM_BIDDING`).
+//! Each roll is a distinct number from 1 to 100, a party rolls for one drop at a
 //! time and the highest roll takes it. When everyone passes the drop goes back on the ground
-//! for the next pickup. The window's length ([`ROLL_TIME`]) is the emulator's: the historical
-//! server reads it from a world parameter that is not in the datasheets.
+//! for the next pickup. The roll window lasts [`ROLL_TIME`].
 
 use std::{
     collections::{HashMap, VecDeque},

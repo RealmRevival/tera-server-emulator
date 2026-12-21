@@ -31,8 +31,7 @@ impl Default for Gauge {
 }
 
 impl Gauge {
-    /// Applies a task: plus stops at the maximum and minus at zero, like the historical
-    /// update.
+    /// Applies a task: plus stops at the maximum and minus at zero.
     fn apply(&mut self, change: &EventGaugeChange) {
         match change.action {
             GaugeAction::Start => {

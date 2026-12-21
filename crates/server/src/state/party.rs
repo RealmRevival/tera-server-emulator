@@ -603,7 +603,7 @@ impl Directory {
                 }
             }
             opcode::C_PARTY_MARKER => {
-                // Like the historical party view, the leader's markers reach every member.
+                // The leader's markers reach every member.
                 let frame = S_PARTY_MARKER {
                     Markers: C_PARTY_MARKER::decode(packet)?.Markers,
                 }

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 //! Fights between NPCs. Guards and quest companions are villagers placed with
-//! `isAggressiveMonster`: like the historical server, they attack hostile NPCs inside their
+//! `isAggressiveMonster`: they attack hostile NPCs inside their
 //! view radius, and a monster they strike fights back. Players keep precedence: a monster a
 //! player engages turns to that player.
 
@@ -20,7 +20,7 @@ pub(super) struct NpcSnapshot {
     pub(super) xyz: [f32; 3],
     pub(super) hostile: bool,
     pub(super) ally_fighter: bool,
-    /// Walking home after a fight: like the historical return state, out of reach of new
+    /// Walking home after a fight: out of reach of new
     /// fights until it arrives.
     pub(super) returning: bool,
     pub(super) key: tera_datacenter::QuestNpc,
@@ -64,8 +64,7 @@ impl SpawnedNpc {
         self.template.behavior.leash_range.max(300.0).powi(2)
     }
 
-    /// The nearest living hostile NPC inside the ally's view radius. Like the historical
-    /// combat state, which drops an aggro target beyond its return distance, the ally only
+    /// The nearest living hostile NPC inside the ally's view radius. The ally only
     /// takes targets inside its leash around its spawn; otherwise it would chase past the
     /// leash, walk home, see the same monster and start over.
     pub(super) fn find_npc_target(&self, index: &NpcIndex) -> Option<u64> {
@@ -169,8 +168,7 @@ impl NpcRegistry {
         let immune = immune
             .as_deref()
             .is_some_and(|catalog| target.immune(now, catalog));
-        // Guards and companions are not meant to fall: their HP stops at 1 (an emulator
-        // choice; the historical data gives them no death handling of their own).
+        // Guards and companions are not meant to fall: their HP stops at 1.
         // A player's summon falls like any fighter.
         let floor = i64::from(target.template.is_villager && target.player_owner.is_none());
         let applied = if immune {
@@ -321,7 +319,7 @@ pub(super) struct DialogPartner {
 }
 
 /// A conversation partner who stopped reporting is dropped after this long, so a lost
-/// connection cannot freeze an NPC (an emulator choice; the historical server keeps the time).
+/// connection cannot freeze an NPC.
 const DIALOG_PARTNER_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(120);
 
 impl SpawnedNpc {
@@ -359,8 +357,8 @@ impl SpawnedNpc {
 }
 
 impl NpcRegistry {
-    /// A player opened (types 0 and 1) or closed (type 2) a conversation with `npc`. As in the
-    /// historical `Npc::OnDialogEvent`, active movement is stopped first (`MoveType = 7`), the
+    /// A player opened (types 0 and 1) or closed (type 2) a conversation with `npc`.
+    /// Active movement is stopped first (`MoveType = 7`), the
     /// partner set is updated, `S_SOCIAL_CANCEL` is broadcast before `S_DIALOG_EVENT` when the
     /// last partner leaves, and nearby players receive `S_DIALOG_EVENT` with `TextId` and `Page`.
     pub fn dialog_event(

@@ -280,7 +280,7 @@ pub async fn tick(
     Ok(frames)
 }
 
-/// The historical user combat status update. In peace, PvE damage dealt or taken within
+/// User combat status update. In peace, PvE damage dealt or taken within
 /// `timeoutOnPve` starts the stance. In combat, once the stance has rested for the grace
 /// period, it ends when no living enemy holds aggro on the player, or when one does but no PvE
 /// damage was dealt or taken for `timeoutOnPve`; ending forgets the damage times.

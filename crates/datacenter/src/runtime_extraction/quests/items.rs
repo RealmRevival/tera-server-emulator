@@ -66,8 +66,8 @@ pub(super) fn is_zero(value: &u32) -> bool {
 }
 
 /// Recipes started by using an item, keyed by that item: `ItemData@itemMixId` pointing at a
-/// certain (`successRate` 1) `ItemMixData` recipe with a result. As on the historical server,
-/// using such an item crafts; a use-item task only counts the use.
+/// certain (`successRate` 1) `ItemMixData` recipe with a result. Using such an item
+/// crafts; a use-item task only counts the use.
 pub(super) fn tool_recipes(doc: &Document) -> io::Result<HashMap<u32, QuestItemRecipe>> {
     let mut recipes = HashMap::new();
     for sheet in sheets(doc, "ItemMixData")? {
@@ -110,9 +110,9 @@ pub(super) fn tool_recipes(doc: &Document) -> io::Result<HashMap<u32, QuestItemR
     Ok(tools)
 }
 
-/// Item effects GF strips from its quest data. A use-item task of a crafting tool spends the
+/// Item effects applied on quest task completion. A use-item task of a crafting tool spends the
 /// recipe's ingredients and yields its result. Every task applies the items it inserts and
-/// deletes on completion (`quest/task_items.tsv`, generated from the historical datasheets).
+/// deletes on completion (`quest/task_items.tsv`).
 pub(super) fn apply_item_effects(
     quest_id: i32,
     tasks: &mut [Task],

@@ -28,7 +28,7 @@ impl SpawnedNpc {
             || is_npc_visible(&self.template, known)
     }
 }
-/// Area-of-interest cell edge. The historical server shares objects across the 3×3 block of
+/// Area-of-interest cell edge. Objects are shared across the 3×3 block of
 /// cells around a player, or 5×5 for `isWideBroadcaster` templates, so one cell is the distance
 /// at which an NPC is always visible.
 const AOI_CELL: f32 = 2_048.0;

@@ -328,7 +328,7 @@ impl Store {
         Ok(true)
     }
 
-    /// Seeds a new character's bag with the historical creation items: 20 minor HP and 20
+    /// Seeds a new character's bag with the starting creation items: 20 minor HP and 20
     /// minor MP potions; Reapers start with their own potions and three extra items.
     pub fn ensure_starter_items(&mut self, owner: i32, class: i32) -> Result<()> {
         const DEFAULT: &[(u32, u32)] = &[(6550, 20), (6560, 20)];

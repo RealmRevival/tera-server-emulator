@@ -4831,7 +4831,6 @@ dependencies = [
 name = "tera-codegen"
 version = "0.3.1-alpha"
 dependencies = [
- "roxmltree",
  "tera-assets",
 ]
 

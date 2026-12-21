@@ -21,7 +21,7 @@ packet S_REMAIN_PLAY_TIME {
 packet S_RESPONSE_GAMESTAT_PONG {
 }
 
-# Whether to show a tutorial tip: as on the historical server, `Hide` is set for a tip the
+# Whether to show a tutorial tip: `Hide` is set for a tip the
 # character asked not to see again.
 packet S_SIMPLE_TIP_REPEAT_CHECK {
     uint32 Tip;
@@ -143,7 +143,7 @@ packet S_SPAWN_USER {
     uint32 HeroSkin = 0;
 }
 
-# S_USER_EXTERNAL_CHANGE.7 (GF 115.02 and historical server)
+# S_USER_EXTERNAL_CHANGE.7 (GF 115.02)
 packet S_USER_EXTERNAL_CHANGE {
     uint64 GameId;
     uint32 Weapon = 0;

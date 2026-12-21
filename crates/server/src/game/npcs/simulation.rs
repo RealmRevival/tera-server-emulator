@@ -325,7 +325,7 @@ impl NpcRegistry {
                         && p.visible_npcs.contains(&npc.game_id)
                 })
                 .map(|p| [p.x, p.y, p.z]);
-            // Like the historical `returnDistance`, the leash limits how far the NPC itself
+            // `returnDistance` / leash limits how far the NPC itself
             // strays from its spawn; measuring the target instead made an NPC at home drop a
             // player standing at the edge of its view radius in the same tick it engaged.
             let within_leash = dist_sq_3d(npc.spawn_xyz, npc.xyz) <= leash_sq;

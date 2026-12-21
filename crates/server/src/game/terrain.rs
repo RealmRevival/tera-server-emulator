@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! World geometry extracted from the client's map packages (`tera-datacenter terrain`): the
-//! terrain's ground heights and the static meshes' collision, queried the way the historical
-//! server queries its topography.
+//! terrain's ground heights and the static meshes' collision.
 //!
-//! The historical topography is a grid of 16-unit cells, each holding floor layers. A walk
+//! Topography is a grid of 16-unit cells, each holding floor layers. A walk
 //! advances 15 units at a time; the next floor may be at most 15 above the current height
 //! (the highest layer at or below it), at most 50 below unless the move ignores falling, and
 //! must leave 50 units of headroom; the walk stops at the last point that passes, and it
@@ -43,7 +42,7 @@ const HEADROOM: f32 = 50.0;
 /// A walk reached its goal when its final floor is closer than this to the goal's height,
 /// and a snap keeps the reported height when the floor is farther.
 const ARRIVE: f32 = 16.0;
-/// The historical walk gives up after this many steps.
+/// The walk gives up after this many steps.
 const MAX_STEPS: usize = 1_000;
 /// Height above the floor where walls are tested: just above the highest climb, so any face
 /// taller than a step blocks, as the topography's climb limit does.
@@ -52,8 +51,7 @@ const KNEE: f32 = CLIMB + 5.0;
 const SEARCH_DEPTH: f32 = 20_000.0;
 /// A surface steeper than this (normal z below it) is no floor.
 const FLOOR_NORMAL_Z: f32 = 0.6;
-/// Grid cell and node budget of the path search (emulator choices; the historical server
-/// searches its prebuilt path-node graph, which the client does not ship).
+/// Grid cell and node budget of the path search.
 const PATH_CELL: f32 = 60.0;
 const PATH_NODES: usize = 4_000;
 
@@ -107,7 +105,7 @@ pub fn preload(continent: i32) {
     }
 }
 
-/// Walks `from → to` like the historical topography (see the module notes). `falling`
+/// Walks `from → to` across the topography (see the module notes). `falling`
 /// stops the walk at drops deeper than 50; knockbacks and dashes walk without it.
 pub fn walk_reachable(continent: i32, from: [f32; 3], to: [f32; 3], falling: bool) -> Reach {
     GEO.get().map_or(
@@ -128,7 +126,7 @@ pub fn snap_z(continent: i32, xyz: [f32; 3]) -> Option<f32> {
 }
 
 /// Waypoints from `from` to `to` around walls (excluding `from`), or `None` when the
-/// bounded search finds no way. Like the historical path finder it first tries the
+/// bounded search finds no way. It first tries the
 /// straight walk.
 pub fn find_path(continent: i32, from: [f32; 3], to: [f32; 3]) -> Option<Vec<[f32; 3]>> {
     GEO.get()?.find_path(continent, from, to)

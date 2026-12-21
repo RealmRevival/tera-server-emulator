@@ -60,7 +60,7 @@ pub(super) async fn section_visit(
 ) -> io::Result<Outcome> {
     if let Some(v) = session.visit.as_mut().filter(|v| v.entered()) {
         let reply = v.visit_section(packet).await?;
-        // Section visits satisfy the historical visit achievements (template 4209).
+        // Section visits satisfy visit achievements (template 4209).
         let updates =
             crate::achievements::record(ctx.db.clone(), ctx.catalog.clone(), v, &[]).await?;
         session.out.send(reply).await?;
@@ -101,7 +101,7 @@ pub(super) async fn chat(
     };
     let request = C_CHAT::decode(packet)?;
     let plain = social::plain_chat(&request.Message);
-    // GM commands use the historical console syntax, `/@command` or `@command`.
+    // GM commands use the `/@command` or `@command` console syntax.
     let command = plain.strip_prefix("/@").or_else(|| plain.strip_prefix('@'));
     let frames = if let Some(command) = command {
         let outcome = gm::execute(ctx, active, command).await?;

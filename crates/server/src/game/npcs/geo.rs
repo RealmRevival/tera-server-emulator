@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! Dynamic geometry of each world space: doors (`S_SPAWN_DOOR`) that `dynamicGeo` event steps
 //! open, and shuttles (lifts) that wait at each stop and travel to the next
-//! (`S_MOVE_SHUTTLE`). Shuttles the historical data marks `auto="false"` rest until a
+//! (`S_MOVE_SHUTTLE`). Shuttles marked `auto="false"` rest until a
 //! `Shuttle` event step (or a passenger, for `moveWhenStepOn`) calls them; they then run their
 //! stops to the end, and the next call runs them back. Layouts follow tera-data.
 

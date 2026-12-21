@@ -302,7 +302,7 @@ impl Visit {
         self.finish_abnormalities(&[])
     }
 
-    /// Ends the abnormalities whose time is up. Like the historical finish, each ended one also
+    /// Ends the abnormalities whose time is up. Each ended one also
     /// ends the abnormalities it is linked to (effect 264), and one that ran its course, rather
     /// than being `cancelled`, applies its follow-up (effect 223).
     fn finish_abnormalities(&mut self, cancelled: &[u32]) -> io::Result<Vec<Vec<u8>>> {

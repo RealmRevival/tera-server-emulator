@@ -79,7 +79,7 @@ fn equipment_item_level_follows_level_table_and_enchant_steps() {
 }
 
 #[test]
-fn world_merchants_sell_their_historical_lists() {
+fn world_merchants_sell_their_configured_lists() {
     // Aldrey, Tiarania's general store: lists 1601 and 1602 of menu 59901.
     let aldrey = merchant_items(827, 206);
     assert_eq!(aldrey.len(), 12);

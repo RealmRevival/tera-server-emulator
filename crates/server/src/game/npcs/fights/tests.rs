@@ -168,7 +168,7 @@ fn a_guard_attacks_a_nearby_monster_which_fights_back_without_killing_it() {
         std::thread::sleep(Duration::from_millis(10));
     }
 
-    // Like the historical `SetNpcState`, each NPC enters combat once and stays there while
+    // Each NPC enters combat once and stays there while
     // it fights: no peace in between, which the client drew as idle between attacks.
     let mut states: std::collections::HashMap<u64, Vec<i32>> = Default::default();
     while let Ok(frame) = inbox.try_recv() {
@@ -465,7 +465,7 @@ fn a_conversation_holds_the_npc_and_its_end_cancels_the_talking_pose() {
             .unwrap()
             .in_conversation(&online, now)
     );
-    // Like the historical Npc::OnDialogEvent, S_SOCIAL_CANCEL precedes S_DIALOG_EVENT(type=2).
+    // S_SOCIAL_CANCEL precedes S_DIALOG_EVENT(type=2).
     let cancel = S_SOCIAL_CANCEL::decode(&inbox.try_recv().unwrap()).unwrap();
     assert_eq!(cancel.Target, guard);
     let closed = S_DIALOG_EVENT::decode(&inbox.try_recv().unwrap()).unwrap();

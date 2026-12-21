@@ -405,7 +405,6 @@ fn main() -> io::Result<()> {
              tera-datacenter build-catalog [--input FILE] --output NEW_DIRECTORY [--format json|binary]
              tera-datacenter check-catalog --catalog CATALOG_DIRECTORY
              tera-datacenter pack --input CATALOG_DIRECTORY --output NEW_DIRECTORY [--reuse PREVIOUS_BINARY_CATALOG]\n\
-             tera-datacenter import-world-content --input DATASHEET_DIRECTORY --catalog CATALOG_DIRECTORY --output CONFIG_JSON [--tables TABLE_DIRECTORY]\n\
              tera-datacenter world-tables --input WORLD_JSON --output TABLE_DIRECTORY [--check]\n\
              tera-datacenter validate --catalog CATALOG_DIRECTORY\n\
              tera-datacenter audit --input EXTRACTED_DIRECTORY --catalog CATALOG_DIRECTORY [--output REPORT_JSON]\n\
@@ -487,7 +486,6 @@ fn main() -> io::Result<()> {
                     _ => Err(invalid("Usage: check-catalog --catalog CATALOG_DIRECTORY")),
                 };
             }
-            "import-world-content" => return import_world_content(&args[1..]),
             "world-tables" => return world_tables(&args[1..]),
             "validate" => return check_catalog(&args[1..], CatalogCheck::Validate),
             "audit" => return check_catalog(&args[1..], CatalogCheck::Audit),
@@ -543,42 +541,6 @@ fn main() -> io::Result<()> {
     inspect(&mut io::stdout().lock(), &document, &options)
 }
 
-fn import_world_content(args: &[OsString]) -> io::Result<()> {
-    let mut args = args.iter();
-    let (mut input, mut catalog, mut output, mut tables) = (None, None, None, None);
-    while let Some(flag) = args.next() {
-        let slot = match flag.to_str() {
-            Some("--input") if input.is_none() => &mut input,
-            Some("--catalog") if catalog.is_none() => &mut catalog,
-            Some("--output") if output.is_none() => &mut output,
-            Some("--tables") if tables.is_none() => &mut tables,
-            _ => {
-                return Err(invalid(format!(
-                    "Unexpected option {}",
-                    flag.to_string_lossy()
-                )));
-            }
-        };
-        let value = args
-            .next()
-            .ok_or_else(|| invalid(format!("Missing value for {}", flag.to_string_lossy())))?;
-        *slot = Some(PathBuf::from(value));
-    }
-    let input = input.ok_or_else(|| invalid("Missing --input datasheet directory"))?;
-    let catalog = catalog.ok_or_else(|| invalid("Missing --catalog directory"))?;
-    let output = output.ok_or_else(|| invalid("Missing --output JSON path"))?;
-    let report = tera_datacenter::world_content_import::import(&input, &catalog, &output)?;
-    if let Some(tables) = tables {
-        let document: serde_json::Value = serde_json::from_slice(&std::fs::read(&output)?)?;
-        tera_datacenter::world_tables::write(&document, &tables)?;
-    }
-    let mut stdout = io::stdout().lock();
-    serde_json::to_writer_pretty(&mut stdout, &report)?;
-    std::io::Write::write_all(&mut stdout, b"\n")
-}
-
-/// `world-tables --input WORLD_JSON --output DIRECTORY [--check]`: writes the world-content
-/// tables, or checks that the tables in DIRECTORY rebuild the same document.
 /// Builds the server's runtime catalog straight from a client DataCenter: an image-only
 /// extraction into a staging directory next to the output (no element dump), the catalog,
 /// then the staging directory is removed. This is what the launcher runs on first start.

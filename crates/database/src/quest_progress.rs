@@ -46,7 +46,7 @@ pub enum QuestItemMode {
     Exact,
     /// Fills the deficit up to `amount`, counting stored and equipped copies.
     RestoreMissing,
-    /// Removes up to `amount` from the bag. Like the historical quest trash bag, an item the
+    /// Removes up to `amount` from the bag. An item the
     /// player no longer holds is skipped instead of failing the task.
     DiscardOwned,
 }

@@ -149,7 +149,7 @@ impl Default for NpcEffects {
     }
 }
 
-/// Two-stage air reaction matching the historical `AirReaction` lifecycle:
+/// Two-stage air reaction lifecycle:
 /// - Stage 0 (`now < airborne_until`): airborne / juggleable (`DoingAirReaction`).
 /// - Stage 1 (`airborne_until <= now < standing_until`): landing + `DownEnd` stand-up
 ///   (`DoingAirReactionStanding`); the NPC holds position without sending `S_AIR_REACTION_END`.
@@ -240,8 +240,8 @@ pub struct SpawnedNpc {
     hp_events_fired: Vec<usize>,
     /// The NPC this one fights (guards and companions against monsters, and back).
     npc_target: Option<u64>,
-    /// Players in conversation with this NPC and when they last reported it. Like the
-    /// historical peace state, the NPC stands still while it has any.
+    /// Players in conversation with this NPC and when they last reported it.
+    /// The NPC stands still while it has any.
     dialog_partners: HashMap<i32, fights::DialogPartner>,
     /// The last player who hit the NPC, credited when another NPC lands the killing blow.
     last_player_attacker: Option<i32>,
@@ -293,8 +293,7 @@ impl SpawnedNpc {
         broadcast_npc_viewers(online, self.space, self.game_id, None, frame);
     }
 
-    /// Moves the NPC to `status` and tells its viewers. Like the historical
-    /// `Npc::SetNpcState`, an unchanged state sends nothing.
+    /// Moves the NPC to `status` and tells its viewers; an unchanged state sends nothing.
     fn set_state(&mut self, online: &Online, status: NpcStatus, target: u64) {
         if self.state == status {
             return;

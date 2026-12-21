@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
-//! Dynamic geometry restored from the historical `DynamicGeo_<continent>.xml` sheets: doors
+//! Dynamic geometry (`assets/world/geo`): doors
 //! that scripted events open and shuttles (lifts) that cycle through their stops or wait to be
 //! called.
 
