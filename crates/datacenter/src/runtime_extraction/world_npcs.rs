@@ -38,6 +38,9 @@ struct Template {
     anger_gauge: i64,
     spawn_script_id: u32,
     despawn_script_id: u32,
+    /// An object NPC that displacements cannot pass (`isObjectNpc` with `cannotPassThrough`,
+    /// which defaults to true).
+    obstacle: bool,
 }
 
 impl Template {
@@ -139,7 +142,7 @@ impl WorldNpcs {
             let name = npc.name.replace(['\t', '\r', '\n'], " ");
             writeln!(
                 npcs,
-                "{zone}\t{template_id}\t{}\t{}\t{}\t{:.3}\t{}\t{name}\t{}\t{}\t{}\t{}\t{}\t0\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
+                "{zone}\t{template_id}\t{}\t{}\t{}\t{:.3}\t{}\t{name}\t{}\t{}\t{}\t{}\t{}\t0\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
                 npc.shape_id,
                 npc.level,
                 npc.max_hp,
@@ -160,6 +163,7 @@ impl WorldNpcs {
                 npc.anger_gauge,
                 npc.spawn_script_id,
                 npc.despawn_script_id,
+                u8::from(npc.obstacle),
             )?;
         }
         npcs.flush()?;
@@ -333,6 +337,8 @@ fn read_templates(doc: &Document) -> io::Result<BTreeMap<NpcKey, Template>> {
                         .map_or(0, |gauge| gauge.clamp(0.0, i64::MAX as f64) as i64),
                     spawn_script_id: attrs.integer("spawnScriptId", 0).max(0) as u32,
                     despawn_script_id: attrs.integer("despawnScriptId", 0).max(0) as u32,
+                    obstacle: matches!(attrs.value("isObjectNpc"), Some(Value::Bool(true)))
+                        && !matches!(attrs.value("cannotPassThrough"), Some(Value::Bool(false))),
                 },
             );
         }

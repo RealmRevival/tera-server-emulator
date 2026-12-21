@@ -6,8 +6,10 @@
 //! heights.
 
 pub mod collision;
+pub mod ground;
 mod lzo;
 mod package;
+pub mod paths;
 
 use std::{
     collections::{BTreeMap, HashMap},
@@ -97,6 +99,14 @@ impl ContinentTerrain {
 
     pub fn tiles(&self) -> &[TerrainTile] {
         &self.tiles
+    }
+
+    /// Each tile's lowest and highest corner.
+    pub fn tile_bounds(&self) -> impl Iterator<Item = ([f32; 2], [f32; 2])> + '_ {
+        self.tiles.iter().map(|tile| {
+            let (extent, [x, y, _]) = (tile.extent(), tile.origin);
+            ([x, y], [x + extent, y + extent])
+        })
     }
 
     pub fn write(&self, path: &Path) -> io::Result<()> {
@@ -193,6 +203,10 @@ impl WorldTerrain {
 
     pub fn ground_z(&self, continent: i32, x: f32, y: f32) -> Option<f32> {
         self.continents.get(&continent)?.ground_z(x, y)
+    }
+
+    pub fn continent(&self, continent: i32) -> Option<&ContinentTerrain> {
+        self.continents.get(&continent)
     }
 
     /// Whether `continent` has a terrain tile over `(x, y)`.

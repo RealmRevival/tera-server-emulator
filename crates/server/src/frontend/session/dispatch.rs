@@ -308,6 +308,9 @@ pub(crate) async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Resu
                         _ = wait_until(active.companion_tick) => {
                             session.out.send_all(active.move_companion()?).await?;
                         }
+                        _ = wait_until(active.fall_recall_at) => {
+                            session.out.send_all(active.reserved_fall_recall()?).await?;
+                        }
                     }
                 }
             } else {

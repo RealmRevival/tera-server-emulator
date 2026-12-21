@@ -1026,3 +1026,40 @@ fn active_rotate_works_turn_the_npc_and_wait_for_the_turn() {
     let waits = npc.next_attack_at.unwrap().duration_since(now);
     assert!((Duration::from_millis(900)..=Duration::from_millis(1_100)).contains(&waits));
 }
+
+#[test]
+fn displacements_stop_at_object_npc_bodies() {
+    let mut registry = single_monster(1_000);
+    let id = *registry.npcs.keys().next().unwrap();
+    let npc = registry.npcs.get_mut(&id).unwrap();
+    npc.template.hit_cylinders = vec![tera_datacenter::HitCylinder {
+        radius: 50.0,
+        angle: 0.0,
+        distance: 0.0,
+        z: 0.0,
+        height: 100.0,
+    }];
+    npc.template.obstacle = true;
+    npc.xyz = [0.0, 0.0, 0.0];
+    let space = npc.space;
+    let stop = |registry: &NpcRegistry, from: [f32; 3], to: [f32; 3]| {
+        registry.stop_at_obstacles(space, None, PLAYER_BODY, from, to)
+    };
+    // A dash through the body stops at contact: its 50 plus the player's 10.
+    let end = stop(&registry, [-200.0, 0.0, 0.0], [200.0, 0.0, 0.0]);
+    assert!((end[0] + 60.0).abs() < 0.01 && end[1] == 0.0, "{end:?}");
+    // Beside or above the body nothing stops the move.
+    let beside = [200.0, 100.0, 0.0];
+    assert_eq!(stop(&registry, [-200.0, 100.0, 0.0], beside), beside);
+    let above = [200.0, 0.0, 200.0];
+    assert_eq!(stop(&registry, [-200.0, 0.0, 200.0], above), above);
+    // Inside the body there is no move at all; the NPC itself is never in its own way.
+    let inside = [-30.0, 0.0, 0.0];
+    assert_eq!(stop(&registry, inside, [200.0, 0.0, 0.0]), inside);
+    let own = registry.stop_at_obstacles(space, Some(id), PLAYER_BODY, inside, beside);
+    assert_eq!(own, beside);
+    // Monsters that are not object NPCs never block.
+    registry.npcs.get_mut(&id).unwrap().template.obstacle = false;
+    let through = [200.0, 0.0, 0.0];
+    assert_eq!(stop(&registry, [-200.0, 0.0, 0.0], through), through);
+}

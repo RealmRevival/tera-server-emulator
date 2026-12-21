@@ -111,8 +111,15 @@ pub(super) fn plan_dash(
     } else {
         xyz
     };
-    // The rush walks without the falling check and ends at the last
-    // walkable point; it lasts the distance it actually covers.
+    // The rush stops at object NPCs, walks without the falling check
+    // and ends at the last walkable point; it lasts the distance it actually covers.
+    let end = npcs.lock().stop_at_obstacles(
+        visit.world_space(),
+        None,
+        crate::game::npcs::PLAYER_BODY,
+        xyz,
+        end,
+    );
     let end = crate::game::terrain::walk_reachable(visit.location().0, xyz, end, false).end;
     let covered = (end[0] - xyz[0]).hypot(end[1] - xyz[1]);
     Rush {
@@ -146,8 +153,15 @@ pub(super) fn plan_catch_back(
             at[1] + behind.sin() * gap,
             at[2],
         ];
+        let clear = npcs.lock().stop_at_obstacles(
+            visit.world_space(),
+            Some(target),
+            crate::game::npcs::PLAYER_BODY,
+            at,
+            spot,
+        ) == spot;
         let from_target = crate::game::terrain::walk_reachable(zone, at, spot, true);
-        if from_target.reached {
+        if clear && from_target.reached {
             let spot = from_target.end;
             if crate::game::terrain::walk_reachable(zone, xyz, spot, true).reached {
                 return Some((spot, heading_to(spot, at)));

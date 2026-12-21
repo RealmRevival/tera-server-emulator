@@ -97,7 +97,7 @@ Everything below passes headless or encrypted loopback tests but has not been co
 - [ ] Remaining scripted-event triggers (`npcPartBreak`, `questFail`, `phaseInitialize`, two-gauge `ggt`/`glt` comparisons) and steps (guides, work-object spawns, console events, rank and timer UI, `npcAi`).
 - [ ] Aggro-rank or skill-used target expressions in `ShorttermTarget` triggers.
 - [ ] NPC fights beyond allies against monsters: monsters that start fights with allies, party orders (`Cooperation`), and ally death and respawn rules (allies stop at 1 HP for now).
-- [ ] Creature body collision on displacements, action-specific hit cylinders and the projection geometry of other skill categories (walk reachability, paths, height snapping, the speed check and fall recall are in place).
+- [ ] Action-specific hit cylinders and the projection geometry of other skill categories (walk reachability, path graphs, object-NPC body collision, height snapping, the speed check and fall recall are in place).
 - [ ] Validate damage formulas, direction quadrants, rounding, per-NPC critical stats, effect stacking, conditional passivities and further glyph and abnormality types against GF evidence. [Hardcoded value audit](docs/GENERALIZATION.md#hardcoded-value-audit-2026-12-03)
 
 ## Quests and world content

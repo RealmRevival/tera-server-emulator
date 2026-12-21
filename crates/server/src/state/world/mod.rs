@@ -69,6 +69,10 @@ pub struct Visit {
     has_moved: bool,
     /// Movement speed check.
     speed_check: speed_check::SpeedCheck,
+    /// When a player falling below a floating island is recalled if no report comes first.
+    pub fall_recall_at: Option<tokio::time::Instant>,
+    /// When and at what height the previous location report was.
+    fall_last: Option<(tokio::time::Instant, f32)>,
     /// The location report being handled comes from a reaction (knockback, stagger).
     reaction_report: std::sync::atomic::AtomicBool,
     /// Whether movement reports are checked (`ServerConfig::movement_checks`).
@@ -302,6 +306,8 @@ impl Visit {
                 has_moved: false,
                 speed_check: Default::default(),
                 reaction_report: Default::default(),
+                fall_recall_at: None,
+                fall_last: None,
                 movement_checks: true,
                 mailbox,
                 inbox,

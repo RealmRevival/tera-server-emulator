@@ -262,11 +262,27 @@ impl NpcRegistry {
             landed: false,
         });
         npc.heading = reaction_heading;
+        let (from, body, zone) = (
+            npc.xyz,
+            Self::npc_displacement_body(npc),
+            npc.space.zone_id(),
+        );
+        // The landing is settled at once: the throw stops
+        // at object NPCs and walks without the falling check, so it may go over a ledge.
+        let stopped = self.stop_at_obstacles(space, Some(npc_id), body, from, dest_xyz);
+        let landing = crate::game::terrain::walk_reachable(zone, from, stopped, false).end;
+        if let Some(air) = self
+            .npcs
+            .get_mut(&npc_id)
+            .and_then(|npc| npc.air_reaction.as_mut())
+        {
+            air.dest_xyz = landing;
+        }
         self.next_hit_id = self.next_hit_id.wrapping_add(1).max(1);
         Some(AppliedAirReaction {
             reaction_skill_id: (1u64 << 32) | (2u64 << 28) | u64::from(air_info.reaction_id),
             reaction_id: self.next_hit_id,
-            reaction_xyz: npc.xyz,
+            reaction_xyz: from,
             reaction_heading,
             chain: was_airborne,
         })

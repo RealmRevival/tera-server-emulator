@@ -274,6 +274,11 @@ pub(in crate::game::combat) fn handle_action_location(
     if !is_valid_coord([x, y, z]) || dx * dx + dy * dy + dz * dz > 800.0 * 800.0 {
         return Ok(Vec::new());
     }
+    // A position with no floor in reach is not
+    // taken; the reported height itself is kept.
+    if !crate::game::terrain::floor_in_reach(visit.location().0, [x, y, z]) {
+        return Ok(Vec::new());
+    }
     visit.set_action_position([x, y, z], heading);
     let update = S_USER_LOCATION_IN_ACTION {
         GameId: visit.game_id(),

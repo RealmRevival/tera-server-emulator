@@ -69,6 +69,8 @@ impl Visit {
     fn clear_interactions(&mut self) {
         (self.work_mailbox, self.work_inbox) = mpsc::channel(64);
         self.has_moved = false;
+        self.fall_recall_at = None;
+        self.fall_last = None;
         self.dialogs.leave_space();
         self.gathering = Gathering::default();
         self.contracts.clear();
@@ -189,8 +191,11 @@ const POSITION_GAP: f32 = 1.5;
 const POSITION_GAP_MIN_SPEED: f32 = 200.0;
 /// A destination more than twice that gap from the reported position is logged too.
 const DESTINATION_GAP: f32 = 2.0;
-/// How far below the falling-out baseline a position must be to be recalled.
+/// How far below the falling-out baseline a position must be to be recalled, and how much
+/// lower than the previous report it must be to count as falling.
 const FALL_BASELINE_MARGIN: f32 = 1.0;
+/// Maximum fall speed (units per second).
+const FALL_SPEED: f32 = 600.0;
 /// Move types whose destination keeps its height (skipping ground snapping).
 const UNSNAPPED_MOVE_TYPES: [i32; 2] = [8, 9];
 
@@ -309,14 +314,57 @@ impl Visit {
 
     /// Recalls a player who fell below a floating island (`area/fall_teleport.tsv`):
     /// a position more than a unit below the baseline teleports
-    /// them at once, without damage.
+    /// them at once, without damage. A player falling above it (lower than the previous
+    /// report) is expected to cross at the maximum fall speed; when that is at least the
+    /// minimum delay away, a recall is reserved at the crossing, within the delay bounds, so it
+    /// comes even if the client stops reporting. Landing cancels the reservation.
     pub(super) fn fall_recall(&mut self, xyz: [f32; 3]) -> io::Result<Vec<Vec<u8>>> {
+        let now = tokio::time::Instant::now();
+        let previous = self.fall_last.replace((now, xyz[2]));
         let Some(fall) = tera_assets::fall_teleport(self.state.zone) else {
+            self.fall_recall_at = None;
             return Ok(Vec::new());
         };
-        if fall.check_height - xyz[2] <= FALL_BASELINE_MARGIN || self.vitals().hp <= 0 {
+        if self.vitals().hp <= 0 {
             return Ok(Vec::new());
         }
+        if fall.check_height - xyz[2] > FALL_BASELINE_MARGIN {
+            return self.recall_fallen(fall);
+        }
+        match previous {
+            Some((then, before)) if before - xyz[2] > FALL_BASELINE_MARGIN => {
+                if self.fall_recall_at.is_none() {
+                    let above = (before - fall.check_height).max(0.0);
+                    let crossing = Duration::from_secs_f32(above / FALL_SPEED);
+                    let (least, most) = (
+                        Duration::from_millis(u64::from(fall.delay_min_ms)),
+                        Duration::from_millis(u64::from(fall.delay_max_ms)),
+                    );
+                    if then + crossing <= now {
+                        return self.recall_fallen(fall);
+                    }
+                    if crossing >= least {
+                        self.fall_recall_at = Some(then + crossing.clamp(least, most));
+                    }
+                }
+            }
+            _ => self.fall_recall_at = None,
+        }
+        Ok(Vec::new())
+    }
+
+    /// The reserved recall of a player still falling when it comes due.
+    pub(crate) fn reserved_fall_recall(&mut self) -> io::Result<Vec<Vec<u8>>> {
+        self.fall_recall_at = None;
+        match tera_assets::fall_teleport(self.state.zone) {
+            Some(fall) if self.vitals().hp > 0 => self.recall_fallen(fall),
+            _ => Ok(Vec::new()),
+        }
+    }
+
+    fn recall_fallen(&mut self, fall: tera_assets::FallTeleport) -> io::Result<Vec<Vec<u8>>> {
+        self.fall_recall_at = None;
+        self.fall_last = None;
         if fall.recall_continent != self.state.zone {
             return self.teleport_to(fall.recall_continent, fall.recall, self.state.heading);
         }

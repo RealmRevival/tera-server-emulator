@@ -240,12 +240,41 @@ impl MeshTree {
         self.split(mesh, first + 1, middle, end);
     }
 
-    /// The nearest crossing of the segment with the mesh: fraction and local normal.
+    /// Every crossing of the segment with the mesh: fraction and local outward normal.
+    fn each(
+        &self,
+        mesh: &CollisionMesh,
+        origin: [f32; 3],
+        direction: [f32; 3],
+        mut found: impl FnMut(f32, [f32; 3]),
+    ) {
+        let mut pending = vec![0usize];
+        while let Some(node) = pending.pop().and_then(|index| self.nodes.get(index)) {
+            if !segment_box(origin, direction, node.min, node.max) {
+                continue;
+            }
+            if node.count == 0 {
+                pending.push(node.first as usize);
+                pending.push(node.first as usize + 1);
+                continue;
+            }
+            for &triangle in &self.order[node.first as usize..(node.first + node.count) as usize] {
+                let [a, b, c] = Self::corners(mesh, triangle);
+                if let Some(t) = ray_triangle(origin, direction, a, b, c) {
+                    found(t, cross(sub(c, a), sub(b, a)));
+                }
+            }
+        }
+    }
+
+    /// The nearest crossing of the segment with the mesh whose local outward normal `keep`
+    /// accepts: fraction and that normal.
     fn cast(
         &self,
         mesh: &CollisionMesh,
         origin: [f32; 3],
         direction: [f32; 3],
+        keep: &dyn Fn([f32; 3]) -> bool,
     ) -> Option<(f32, [f32; 3])> {
         let mut best: Option<(f32, [f32; 3])> = None;
         let mut pending = vec![0usize];
@@ -266,7 +295,11 @@ impl MeshTree {
                 if let Some(t) = ray_triangle(origin, direction, a, b, c)
                     && best.is_none_or(|(known, _)| t < known)
                 {
-                    best = Some((t, cross(sub(b, a), sub(c, a))));
+                    // UE3 winds front faces clockwise: this order points the normal outward.
+                    let normal = cross(sub(c, a), sub(b, a));
+                    if keep(normal) {
+                        best = Some((t, normal));
+                    }
                 }
             }
         }
@@ -334,12 +367,58 @@ impl ContinentCollision {
         &self.placements
     }
 
+    /// Each placement's world bounds (lowest and highest corner).
+    pub fn bounds(&self) -> &[([f32; 3], [f32; 3])] {
+        &self.bounds
+    }
+
     pub fn meshes(&self) -> &[CollisionMesh] {
         &self.meshes
     }
 
+    /// Every surface the vertical line through `(x, y)` crosses: height and the outward
+    /// normal's z, in no particular order.
+    pub fn column(&self, x: f32, y: f32) -> Vec<(f32, f32)> {
+        let cell = |value: f32| (value / CELL).floor() as i32;
+        let mut out = Vec::new();
+        for &index in self.grid.get(&(cell(x), cell(y))).into_iter().flatten() {
+            let (min, max) = self.bounds[index as usize];
+            if !(min[0]..=max[0]).contains(&x) || !(min[1]..=max[1]).contains(&y) {
+                continue;
+            }
+            let placement = &self.placements[index as usize];
+            let inverse = &self.inverses[index as usize];
+            let (from, length) = ([x, y, max[2] + 1.0], max[2] - min[2] + 2.0);
+            let origin = apply(inverse, sub(from, placement.translation));
+            let local = apply(inverse, [0.0, 0.0, -length]);
+            let mesh = &self.meshes[placement.mesh as usize];
+            self.trees[placement.mesh as usize].each(mesh, origin, local, |t, normal| {
+                let world: [f32; 3] = std::array::from_fn(|axis| {
+                    dot(
+                        [inverse[0][axis], inverse[1][axis], inverse[2][axis]],
+                        normal,
+                    )
+                });
+                let size = dot(world, world).sqrt().max(1e-9);
+                out.push((from[2] - length * t, world[2] / size));
+            });
+        }
+        out
+    }
+
     /// The first surface the segment `from → to` crosses.
     pub fn cast(&self, from: [f32; 3], to: [f32; 3]) -> Option<Hit> {
+        self.cast_where(from, to, |_| true)
+    }
+
+    /// The first surface the segment `from → to` crosses whose outward world normal (unit
+    /// length) `keep` accepts.
+    pub fn cast_where(
+        &self,
+        from: [f32; 3],
+        to: [f32; 3],
+        keep: impl Fn([f32; 3]) -> bool,
+    ) -> Option<Hit> {
         let direction = sub(to, from);
         let cell = |value: f32| (value / CELL).floor() as i32;
         let (x0, x1) = (cell(from[0].min(to[0])), cell(from[0].max(to[0])));
@@ -361,20 +440,25 @@ impl ContinentCollision {
                     let origin = apply(inverse, sub(from, placement.translation));
                     let local = apply(inverse, direction);
                     let mesh = &self.meshes[placement.mesh as usize];
-                    if let Some((fraction, normal)) =
-                        self.trees[placement.mesh as usize].cast(mesh, origin, local)
-                        && best.is_none_or(|known| fraction < known.fraction)
-                    {
-                        // Normals transform with the inverse transpose.
+                    // Normals transform with the inverse transpose, which keeps them outward
+                    // for mirrored placements too.
+                    let world = |normal: [f32; 3]| {
                         let world = [
                             dot([inverse[0][0], inverse[1][0], inverse[2][0]], normal),
                             dot([inverse[0][1], inverse[1][1], inverse[2][1]], normal),
                             dot([inverse[0][2], inverse[1][2], inverse[2][2]], normal),
                         ];
                         let length = dot(world, world).sqrt().max(1e-9);
+                        world.map(|value| value / length)
+                    };
+                    let accept = |normal: [f32; 3]| keep(world(normal));
+                    if let Some((fraction, normal)) =
+                        self.trees[placement.mesh as usize].cast(mesh, origin, local, &accept)
+                        && best.is_none_or(|known| fraction < known.fraction)
+                    {
                         best = Some(Hit {
                             fraction,
-                            normal: world.map(|value| value / length),
+                            normal: world(normal),
                         });
                     }
                 }
@@ -565,8 +649,208 @@ fn frame(
     frame
 }
 
-/// A mesh's collision: the kDOP triangles over the LOD0 vertex positions.
+/// Adds a convex solid, its faces turned to wind like UE3 front faces (outward normals).
+fn add_convex(mesh: &mut CollisionMesh, vertices: &[[f32; 3]], triangles: &[[usize; 3]]) {
+    if vertices.is_empty() || mesh.vertices.len() + vertices.len() > usize::from(u16::MAX) {
+        return;
+    }
+    let base = mesh.vertices.len();
+    let middle: [f32; 3] = std::array::from_fn(|axis| {
+        vertices.iter().map(|v| v[axis]).sum::<f32>() / vertices.len() as f32
+    });
+    mesh.vertices.extend_from_slice(vertices);
+    for &[a, b, c] in triangles {
+        let (Some(&va), Some(&vb), Some(&vc)) = (vertices.get(a), vertices.get(b), vertices.get(c))
+        else {
+            continue;
+        };
+        let outward = dot(cross(sub(vc, va), sub(vb, va)), sub(va, middle)) >= 0.0;
+        let (b, c) = if outward { (b, c) } else { (c, b) };
+        mesh.triangles
+            .push([a, b, c].map(|index| (base + index) as u16));
+    }
+}
+
+/// A solid of stacked rings of `sides` points between two tips.
+fn add_rings(
+    mesh: &mut CollisionMesh,
+    sides: usize,
+    tips: [f32; 2],
+    rings: &[(f32, f32)],
+    place: impl Fn([f32; 3]) -> [f32; 3],
+) {
+    let mut vertices = vec![place([0.0, 0.0, tips[0]]), place([0.0, 0.0, tips[1]])];
+    for &(radius, z) in rings {
+        for side in 0..sides {
+            let (sin, cos) = (std::f32::consts::TAU * side as f32 / sides as f32).sin_cos();
+            vertices.push(place([radius * cos, radius * sin, z]));
+        }
+    }
+    let at = |ring: usize, side: usize| 2 + ring * sides + side % sides;
+    let mut triangles = Vec::new();
+    for side in 0..sides {
+        triangles.push([0, at(0, side), at(0, side + 1)]);
+        triangles.push([1, at(rings.len() - 1, side), at(rings.len() - 1, side + 1)]);
+        for ring in 1..rings.len() {
+            let (a, b) = (at(ring - 1, side), at(ring - 1, side + 1));
+            let (c, d) = (at(ring, side), at(ring, side + 1));
+            triangles.extend([[a, b, c], [b, d, c]]);
+        }
+    }
+    add_convex(mesh, &vertices, &triangles);
+}
+
+/// The simplified collision body of a mesh (`BodySetup`), which is what moving bodies collide
+/// with: convex hulls, boxes, spheres and capsules. A palm's body is its trunk.
+fn read_body(package: &Package, index: usize) -> io::Result<Option<CollisionMesh>> {
+    let Some(export) = package.exports.get(index) else {
+        return Ok(None);
+    };
+    let (properties, _) = package.properties(export)?;
+    let Some(geometry) = properties
+        .iter()
+        .find(|property| property.name == "AggGeom")
+        .map(|property| property.value)
+    else {
+        return Ok(None);
+    };
+    let nested = |value: &[u8]| {
+        let start = value.as_ptr() as usize - package.data.as_ptr() as usize;
+        (start, start + value.len())
+    };
+    let floats = |value: &[u8]| -> Vec<f32> {
+        value
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|bytes| f32::from_le_bytes(*bytes))
+            .collect()
+    };
+    let mut mesh = CollisionMesh {
+        vertices: Vec::new(),
+        triangles: Vec::new(),
+    };
+    let (start, end) = nested(geometry);
+    let (groups, _) = package.read_properties(start, end)?;
+    for group in &groups {
+        let Some(count) = group.value.get(..4) else {
+            continue;
+        };
+        let count = u32::from_le_bytes(count.try_into().unwrap()) as usize;
+        let (mut at, end) = nested(group.value);
+        at += 4;
+        for _ in 0..count.min(4_096) {
+            let (element, next) = package.read_properties(at, end)?;
+            at = next;
+            let value = |name: &str| {
+                element
+                    .iter()
+                    .find(|property| property.name == name)
+                    .map(|property| property.value)
+            };
+            let number = |name: &str| {
+                value(name)
+                    .and_then(|v| floats(v).first().copied())
+                    .unwrap_or(0.0)
+            };
+            if group.name == "ConvexElems" {
+                let (Some(points), Some(faces)) = (value("VertexData"), value("FaceTriData"))
+                else {
+                    continue;
+                };
+                let (points, faces) = (
+                    points.get(4..).unwrap_or(&[]),
+                    faces.get(4..).unwrap_or(&[]),
+                );
+                let vertices: Vec<[f32; 3]> = floats(points).as_chunks::<3>().0.to_vec();
+                let faces: Vec<usize> = faces
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
+                    .map(|bytes| u32::from_le_bytes(*bytes) as usize)
+                    .collect();
+                add_convex(&mut mesh, &vertices, faces.as_chunks::<3>().0);
+                continue;
+            }
+            // The other elements are placed by a row-vector matrix.
+            let matrix = value("TM").map(floats).filter(|m| m.len() == 16);
+            let place = |v: [f32; 3]| match &matrix {
+                Some(m) => std::array::from_fn(|axis| {
+                    v[0] * m[axis] + v[1] * m[4 + axis] + v[2] * m[8 + axis] + m[12 + axis]
+                }),
+                None => v,
+            };
+            match group.name {
+                "BoxElems" => {
+                    let half = [number("X") / 2.0, number("Y") / 2.0, number("Z") / 2.0];
+                    let corners: Vec<[f32; 3]> = (0..8)
+                        .map(|corner| {
+                            place(std::array::from_fn(|axis| {
+                                if corner >> axis & 1 == 1 {
+                                    half[axis]
+                                } else {
+                                    -half[axis]
+                                }
+                            }))
+                        })
+                        .collect();
+                    let faces = [
+                        [0, 1, 3],
+                        [0, 3, 2],
+                        [4, 5, 7],
+                        [4, 7, 6],
+                        [0, 1, 5],
+                        [0, 5, 4],
+                        [2, 3, 7],
+                        [2, 7, 6],
+                        [0, 2, 6],
+                        [0, 6, 4],
+                        [1, 3, 7],
+                        [1, 7, 5],
+                    ];
+                    add_convex(&mut mesh, &corners, &faces);
+                }
+                "SphereElems" | "SphylElems" => {
+                    let radius = number("Radius");
+                    let half = number("Length") / 2.0;
+                    let (belt, lift) = (
+                        radius * std::f32::consts::FRAC_1_SQRT_2,
+                        radius * std::f32::consts::FRAC_1_SQRT_2,
+                    );
+                    let mut rings = vec![(belt, -half - lift), (radius, -half)];
+                    if half > 0.0 {
+                        rings.push((radius, half));
+                    }
+                    rings.push((belt, half + lift));
+                    add_rings(&mut mesh, 8, [-half - radius, half + radius], &rings, place);
+                }
+                _ => {}
+            }
+        }
+    }
+    Ok((!mesh.triangles.is_empty()).then_some(mesh))
+}
+
+/// What a mesh stops moving bodies with. Like UE3, that is its simplified body (a mesh without
+/// one, such as grass or a waterfall, stops nothing) unless the mesh turns
+/// `UseSimpleBoxCollision` off, then its own triangles (see [`read_triangles`]).
 fn read_mesh(package: &Package, index: usize) -> io::Result<Option<CollisionMesh>> {
+    let (properties, _) = package.properties(&package.exports[index])?;
+    let simple = !properties.iter().any(|property| {
+        property.name == "UseSimpleBoxCollision" && property.value.first() == Some(&0)
+    });
+    let body = properties
+        .iter()
+        .find(|property| property.name == "BodySetup")
+        .and_then(|property| usize::try_from(object(property) - 1).ok());
+    if !simple {
+        return read_triangles(package, index);
+    }
+    body.map_or(Ok(None), |body| read_body(package, body))
+}
+
+/// A mesh's own triangles: the kDOP triangles over the LOD0 vertex positions.
+fn read_triangles(package: &Package, index: usize) -> io::Result<Option<CollisionMesh>> {
     let export = &package.exports[index];
     let (_, native) = package.properties(export)?;
     let end = export.offset + export.size;
@@ -650,6 +934,23 @@ pub fn read_package(file: &[u8]) -> io::Result<Vec<(String, CollisionMesh, Place
         let Ok((actor, _)) = package.properties(export) else {
             continue;
         };
+        // Actors without collision, and the coarse far-view doubles of the real meshes.
+        let flag = |name: &str, set: bool| {
+            actor.iter().any(|property| {
+                property.name == name
+                    && property.kind == "BoolProperty"
+                    && property
+                        .value
+                        .first()
+                        .is_some_and(|&value| (value != 0) == set)
+            })
+        };
+        if flag("bCollideActors", false)
+            || flag("bBlockActors", false)
+            || flag("bIsSuperLowStaticMesh", true)
+        {
+            continue;
+        }
         let Some(component) = actor
             .iter()
             .find(|property| property.name == "StaticMeshComponent")
@@ -731,6 +1032,55 @@ mod tests {
             ],
             triangles: vec![[0, 1, 2], [0, 2, 3]],
         }
+    }
+
+    #[test]
+    fn solids_face_outward_and_leave_no_room_inside() {
+        // A capsule 40 across and 200 tall standing on the origin.
+        let mut capsule = CollisionMesh {
+            vertices: Vec::new(),
+            triangles: Vec::new(),
+        };
+        add_rings(
+            &mut capsule,
+            8,
+            [0.0, 200.0],
+            &[(14.0, 6.0), (20.0, 20.0), (20.0, 180.0), (14.0, 194.0)],
+            |v| v,
+        );
+        // A floor well under it.
+        let floor = CollisionMesh {
+            vertices: vec![
+                [-500.0, 500.0, -100.0],
+                [500.0, 500.0, -100.0],
+                [500.0, -500.0, -100.0],
+                [-500.0, -500.0, -100.0],
+            ],
+            triangles: vec![[0, 1, 2], [0, 2, 3]],
+        };
+        let place = |mesh| Placement {
+            mesh,
+            matrix: rotation([0, 0, 0]),
+            translation: [0.0; 3],
+        };
+        let collision = ContinentCollision::new(vec![capsule, floor], vec![place(0), place(1)]);
+        let side = collision
+            .cast([100.0, 3.0, 100.0], [0.0, 3.0, 100.0])
+            .unwrap();
+        assert!(side.normal[0] > 0.8, "{side:?}");
+        let mut column = collision.column(3.0, 1.0);
+        column.sort_by(|a, b| b.0.total_cmp(&a.0));
+        assert_eq!(column.len(), 3, "{column:?}");
+        assert!(column[0].1 > 0.0 && column[1].1 < 0.0 && column[2].1 > 0.0);
+        // The top stands under open sky, the floor below under the capsule's underside.
+        let ground = super::super::ground::Ground {
+            terrain: None,
+            collision: Some(&collision),
+        };
+        let layers = ground.layers(3.0, 1.0);
+        assert_eq!(layers.len(), 2, "{layers:?}");
+        assert!(layers[0].0 > 190.0 && layers[0].1 == f32::INFINITY);
+        assert!(layers[1].0 == -100.0 && layers[1].1 < 10.0);
     }
 
     #[test]

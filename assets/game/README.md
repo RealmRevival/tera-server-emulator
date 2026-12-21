@@ -4,7 +4,7 @@ Compact TSV tables for server gameplay balance and rules. The `tera-assets` crat
 
 | Table | Contents |
 | --- | --- |
-| `area/fall_teleport.tsv` | Continents that recall players who fall below them (the floating islands 2000 and 2050): baseline height and landing. |
+| `area/fall_teleport.tsv` | Continents that recall players who fall below them (the floating islands 2000 and 2050): baseline height, landing and the bounds of the wait for a predicted fall. |
 | `area/item_sections.tsv` | Area sections with item rules: fence, height bounds and the enabled, disabled and sellable item lists. The server sends them on entering and leaving a section so territory-only items (such as Stepstone's Flare Gun) can be used. |
 | `quest/fixed_poses.tsv` | Hand-checked scene overrides. Keep the model pose by suppressing ambient movement and social animations for the matching template and shape. |
 | `progression/monster_exp.tsv` | Base kill XP rounded to whole points. Used for matching zone, template, shape and level when the client catalog has no positive XP. |

@@ -246,7 +246,11 @@ impl Package {
         Err(bad("unreadable properties"))
     }
 
-    fn read_properties(&self, start: usize, end: usize) -> io::Result<(Vec<Property<'_>>, usize)> {
+    pub(super) fn read_properties(
+        &self,
+        start: usize,
+        end: usize,
+    ) -> io::Result<(Vec<Property<'_>>, usize)> {
         let mut r = Reader::new(&self.data[..end.min(self.data.len())], start);
         let mut out = Vec::new();
         loop {

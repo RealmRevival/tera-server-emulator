@@ -322,6 +322,9 @@ pub struct NpcTemplate {
     pub spawn_script_id: u32,
     /// Authored `NpcData/Template@despawnScriptId`: action script played on scripted/phase despawn.
     pub despawn_script_id: u32,
+    /// An object NPC whose body stops knockbacks and dashes (`isObjectNpc` with
+    /// `cannotPassThrough`).
+    pub obstacle: bool,
 }
 
 #[derive(Clone, Copy, Deserialize, Serialize)]

@@ -27,11 +27,11 @@ pub use cache::{
     current_ranks, skill_rank_key,
 };
 pub use combat::{
-    CombatCatalog, ConfiguredNpcRule, ConfiguredSpawn, DamageType, LootRule, NpcAggroRule,
-    NpcAttackFallbacks, NpcAttackPhase, NpcAttackSkill, NpcBehaviorRule, NpcLootBag, NpcLootItem,
-    NpcRandomMove, NpcSize, NpcSpawn, NpcTemplate, PlayerSkill, ProjectileSpec, SelfAbnormality,
-    SkillAnimSeq, SkillArea, SkillConnection, SkillDash, SkillDefence, SkillImpact, StaminaDrain,
-    SummonCommand, TargetAbnormality,
+    CombatCatalog, ConfiguredNpcRule, ConfiguredSpawn, DamageType, HitCylinder, LootRule,
+    NpcAggroRule, NpcAttackFallbacks, NpcAttackPhase, NpcAttackSkill, NpcBehaviorRule, NpcLootBag,
+    NpcLootItem, NpcRandomMove, NpcSize, NpcSpawn, NpcTemplate, PlayerSkill, ProjectileSpec,
+    SelfAbnormality, SkillAnimSeq, SkillArea, SkillConnection, SkillDash, SkillDefence,
+    SkillImpact, StaminaDrain, SummonCommand, TargetAbnormality,
 };
 pub use combat_ai::{
     CategoryUse, Compare, NpcAiAction, NpcAiAttack, NpcAiCondition, NpcAiMove, NpcAiNext,

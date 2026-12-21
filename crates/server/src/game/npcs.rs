@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 mod damage;
 mod drops;
+mod obstacles;
 mod simulation;
 mod targeting;
+pub use obstacles::PLAYER_BODY;
 pub use targeting::TargetQuery;
 #[cfg(test)]
 mod tests;

@@ -457,19 +457,22 @@ impl SpawnedNpc {
                 self.drop_aggro(attack.target_id);
                 self.combat_ai.reset();
             }
-            let end_xyz = if finished { attack.end_xyz } else { npc_xyz };
-            if finished {
-                // The move ends at the last walkable point.
+            let end_xyz = if finished {
+                // The move ends at the last walkable point,
+                // and the action end reports where the NPC actually stands.
                 self.xyz = crate::game::terrain::walk_reachable(
                     self.space.zone_id(),
                     self.xyz,
-                    end_xyz,
+                    attack.end_xyz,
                     true,
                 )
                 .end;
                 let roll = crate::damage::Roll::unit(&mut self.wander_rng);
                 self.combat_ai.finish_work(roll);
-            }
+                self.xyz
+            } else {
+                npc_xyz
+            };
             let (skill_id, action_id) = (attack.skill_id, attack.action_id);
             self.active_attack = if finished { None } else { Some(attack) };
             if finished

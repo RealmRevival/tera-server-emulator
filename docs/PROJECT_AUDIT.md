@@ -73,7 +73,7 @@ Repository policy keeps compact, normalized gameplay tables in `assets/` and for
 ## 6. Documentation (medium value)
 
 - Done 2026-12-05: `docs/SESSION_HANDOFF.md` (was 932 lines) is capped at 200 lines; older sessions stay in git history and the gitignored `docs/SESSION_HISTORY.local.md`.
-- Done 2026-12-05: the C#-era verification logs left `STATUS.md`; remaining mentions are marked as historical.
+- Done 2026-12-05: the C#-era verification logs left `STATUS.md`; remaining mentions are marked as past.
 - `ARCHITECTURE.md` and `STATUS.md` still describe the retired C# baseline in several paragraphs (20 references). Rewrite them as Rust-only and move the parity history to `docs/history/`.
 - `docs/OPCODE_REGISTRY.md` (2,446 lines) is generated and fine.
 

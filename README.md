@@ -190,6 +190,8 @@ cargo test --workspace --locked
 cargo run --release -p tera-datacenter -- build-catalog --input "<tera>\Client\S1Game\S1Data\DataCenter_Final_EUR.dat" --output data/game_data
 # Optional: terrain and collision from the client's map packages (data/game_data/terrain, collision)
 cargo run --release -p tera-datacenter -- terrain --input "<tera>\Client\S1Game\S1Data\DataCenter_Final_EUR.dat" --output data/game_data
+# Then the NPC path graphs built from them (data/game_data/paths)
+cargo run --release -p tera-datacenter -- paths --catalog data/game_data
 cargo run --release -p tera-server
 
 # The launcher, from a desktop PowerShell window

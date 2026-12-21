@@ -117,6 +117,9 @@ pub struct FallTeleport {
     pub check_height: f32,
     pub recall_continent: i32,
     pub recall: [f32; 3],
+    /// Bounds of the wait before a predicted crossing recalls a falling player.
+    pub delay_min_ms: u32,
+    pub delay_max_ms: u32,
 }
 
 /// The fall recall of `continent`, if it has one.
@@ -132,6 +135,8 @@ pub fn fall_teleport(continent: i32) -> Option<FallTeleport> {
                             check_height: row.get(1),
                             recall_continent: row.get(2),
                             recall: [row.get(3), row.get(4), row.get(5)],
+                            delay_min_ms: row.get(6),
+                            delay_max_ms: row.get(7),
                         },
                     )
                 })

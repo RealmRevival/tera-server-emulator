@@ -176,6 +176,7 @@ fn inspect(out: &mut impl io::Write, doc: &Document, options: &Options) -> io::R
 /// `terrain`: writes each continent's ground heights from the client's map tiles.
 fn build_terrain(args: &[std::ffi::OsString]) -> io::Result<()> {
     let (mut input, mut maps, mut output) = (None, None, None);
+    let mut only = Vec::new();
     let mut args = args.iter();
     while let Some(flag) = args.next() {
         let value = args
@@ -186,9 +187,15 @@ fn build_terrain(args: &[std::ffi::OsString]) -> io::Result<()> {
             Some("--input") => input = Some(value),
             Some("--maps") => maps = Some(value),
             Some("--output") => output = Some(value),
+            Some("--continent") => only.push(
+                value
+                    .to_str()
+                    .and_then(|id| id.parse::<i32>().ok())
+                    .ok_or_else(|| invalid("--continent takes a number"))?,
+            ),
             _ => {
                 return Err(invalid(
-                    "Usage: terrain [--input FILE] [--maps DIR] --output DIR",
+                    "Usage: terrain [--input FILE] [--maps DIR] [--continent ID]... --output DIR",
                 ));
             }
         }
@@ -225,10 +232,104 @@ fn build_terrain(args: &[std::ffi::OsString]) -> io::Result<()> {
                 .push(area.clone());
         }
     }
+    if !only.is_empty() {
+        continent_areas.retain(|id, _| only.contains(id));
+    }
     let (continents, tiles, placements) =
         tera_datacenter::terrain::build(&continent_areas, &maps, &output)?;
     println!(
         "Wrote terrain for {continents} continents ({tiles} tiles) and {placements} collision placements"
+    );
+    Ok(())
+}
+
+/// Builds each continent's path graph from `<catalog>/terrain` and `<catalog>/collision`
+/// into `<catalog>/paths/<continent>.bin`.
+fn build_paths(args: &[std::ffi::OsString]) -> io::Result<()> {
+    use tera_datacenter::terrain::{
+        WorldTerrain, collision::ContinentCollision, ground::Ground, paths::PathGraph,
+    };
+    let usage = || invalid("Usage: paths --catalog DIR [--continent ID]... [--jobs N]");
+    let (mut catalog, mut only, mut jobs) = (None, Vec::new(), None);
+    let mut args = args.iter();
+    while let Some(flag) = args.next() {
+        let value = args.next().ok_or_else(usage)?;
+        match flag.to_str() {
+            Some("--catalog") => catalog = Some(PathBuf::from(value)),
+            Some("--continent") => only.push(
+                value
+                    .to_str()
+                    .and_then(|v| v.parse::<i32>().ok())
+                    .ok_or_else(usage)?,
+            ),
+            Some("--jobs") => {
+                jobs = Some(
+                    value
+                        .to_str()
+                        .and_then(|v| v.parse::<usize>().ok())
+                        .ok_or_else(usage)?,
+                )
+            }
+            _ => return Err(usage()),
+        }
+    }
+    let catalog = catalog.ok_or_else(usage)?;
+    let jobs = jobs.unwrap_or_else(|| {
+        std::thread::available_parallelism().map_or(4, std::num::NonZeroUsize::get)
+    });
+    let terrain = WorldTerrain::load(&catalog)?;
+    let mut continents = std::collections::BTreeSet::new();
+    for directory in ["terrain", "collision"] {
+        let Ok(entries) = fs::read_dir(catalog.join(directory)) else {
+            continue;
+        };
+        for entry in entries {
+            if let Some(id) = entry?
+                .path()
+                .file_stem()
+                .and_then(|stem| stem.to_str())
+                .and_then(|stem| stem.parse::<i32>().ok())
+            {
+                continents.insert(id);
+            }
+        }
+    }
+    let output = catalog.join("paths");
+    fs::create_dir_all(&output)?;
+    let (mut total_nodes, mut total_bytes) = (0usize, 0u64);
+    for continent in continents
+        .into_iter()
+        .filter(|id| only.is_empty() || only.contains(id))
+    {
+        let started = std::time::Instant::now();
+        let file = catalog.join("collision").join(format!("{continent}.bin"));
+        let collision = file
+            .exists()
+            .then(|| ContinentCollision::read(&file))
+            .transpose()?;
+        let ground = Ground {
+            terrain: terrain.continent(continent),
+            collision: collision.as_ref(),
+        };
+        let graph = PathGraph::build(ground, jobs);
+        if graph.is_empty() {
+            continue;
+        }
+        let path = output.join(format!("{continent}.bin"));
+        graph.write(&path)?;
+        let bytes = fs::metadata(&path)?.len();
+        total_nodes += graph.nodes().len();
+        total_bytes += bytes;
+        println!(
+            "{continent}: {} nodes, {:.1} MB in {:.1} s",
+            graph.nodes().len(),
+            bytes as f64 / 1e6,
+            started.elapsed().as_secs_f64()
+        );
+    }
+    println!(
+        "Wrote {total_nodes} path nodes ({:.1} MB)",
+        total_bytes as f64 / 1e6
     );
     Ok(())
 }
@@ -413,7 +514,8 @@ fn main() -> io::Result<()> {
              tera-datacenter find-string <NEEDLE> [DATACENTER_FILE]\n\
              tera-datacenter patch-datacenter <PATCH_JSON> [DATACENTER_FILE]\n\
              tera-datacenter restore-datacenter [DATACENTER_FILE]
-             tera-datacenter terrain [--input FILE] [--maps CLIENT_MAPS_DIRECTORY] --output CATALOG_DIRECTORY"
+             tera-datacenter terrain [--input FILE] [--maps CLIENT_MAPS_DIRECTORY] [--continent ID]... --output CATALOG_DIRECTORY
+             tera-datacenter paths --catalog CATALOG_DIRECTORY [--continent ID]... [--jobs N]"
         );
         return Ok(());
     }
@@ -478,6 +580,7 @@ fn main() -> io::Result<()> {
             }
             "build-catalog" => return build_catalog(&args[1..]),
             "terrain" => return build_terrain(&args[1..]),
+            "paths" => return build_paths(&args[1..]),
             "check-catalog" => {
                 return match args.get(1..3) {
                     Some([flag, path]) if flag == "--catalog" => {
