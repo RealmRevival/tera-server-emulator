@@ -383,6 +383,7 @@ pub(super) async fn resolve_skill_hits(
         frames.push(hp_pkt);
         frames.push(status_pkt);
         frames.push(show_hp_pkt);
+        visit.combat.target_bars.show(outcome.npc_id);
         if outcome.applied_damage > 0 && !outcome.killed {
             for &id in &debuffs {
                 let begin = npcs.lock().apply_skill_abnormality(

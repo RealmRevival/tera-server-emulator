@@ -360,9 +360,11 @@ async fn gm_item_commands_list_delete_and_expand_the_inventory() {
     let (_, message) = run(&mut alice, "/@showinven Boris").await;
     assert!(message.contains("empty"), "{message}");
     let (_, message) = run(&mut alice, "/@increaseinvensize").await;
-    assert!(message.contains("expanded"), "{message}");
-    let (_, message) = run(&mut alice, "/@increaseinvensize").await;
-    assert!(message.contains("already"), "{message}");
+    assert!(message.contains("48 slots"), "{message}");
+    let (_, message) = run(&mut alice, "/@increaseinvensize 72").await;
+    assert!(message.contains("120 slots"), "{message}");
+    let (_, message) = run(&mut alice, "/@increaseinvensize 8").await;
+    assert!(message.contains("largest"), "{message}");
     drop(alice);
     drop(boris);
     server.await.unwrap();

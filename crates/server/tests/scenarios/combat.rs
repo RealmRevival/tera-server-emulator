@@ -141,12 +141,6 @@ async fn combat_skills_kill_quests_loot_respawn_and_cooldowns_work_end_to_end() 
     let target_info = client.receive::<S_TARGET_INFO>().await;
     assert_eq!((target_info.GameId, target_info.Level), (mob.GameId, 2));
     assert!((target_info.HpRatio - 1.0).abs() < 1e-4);
-    let hp_info = client.receive::<S_SHOW_HP>().await;
-    assert_eq!(
-        (hp_info.GameId, hp_info.CurHp, hp_info.MaxHp),
-        (mob.GameId, 100, 100)
-    );
-    assert!(hp_info.Enemy);
 
     // Cast skill 10100: consumes 50 MP, starts 4000ms cooldown, kills mob (100 HP),
     // awards 120 XP, advances kill quest 3001 to turn-in, and drops item 777 x3.
@@ -215,9 +209,11 @@ async fn combat_skills_kill_quests_loot_respawn_and_cooldowns_work_end_to_end() 
     client.expect(opcode::S_CANNOT_START_SKILL).await;
 
     // With a full bag the pickup fails and the drop stays on the ground.
-    let stock: Vec<_> = (0..Container::Inventory.capacity())
-        .map(|slot| (100 + slot, 1))
-        .collect();
+    let slots = store
+        .lock()
+        .container_slots(1, Container::Inventory)
+        .unwrap();
+    let stock: Vec<_> = (0..slots).map(|slot| (100 + slot, 1)).collect();
     store.lock().exchange(1, &stock, 0).unwrap().unwrap();
     let loot = C_TRY_LOOT_DROPITEM {
         GameId: drop_pkt.GameId,
@@ -549,8 +545,8 @@ async fn kill_closes_the_old_hunt_before_switching_to_talk_and_keeps_other_hunts
             Target: mobs[1].GameId,
         })
         .await;
-    let hp = client.receive_next::<S_SHOW_HP>().await;
-    assert_eq!((hp.GameId, hp.CurHp), (mobs[1].GameId, 100));
+    let info = client.receive_next::<S_TARGET_INFO>().await;
+    assert_eq!((info.GameId, info.HpRatio), (mobs[1].GameId, 1.0));
     drop(client);
     server.await.unwrap();
 }

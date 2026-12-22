@@ -67,8 +67,17 @@ pub struct WorkshopRecipe {
     pub cost: i64,
 }
 
+/// Prices of more bag and pocket slots, each list by expansion step.
+#[derive(Clone, Default)]
+pub struct InventoryExpansion {
+    pub bag_gold: Vec<i64>,
+    pub bag_tickets: Vec<u32>,
+    pub pocket_tickets: Vec<u32>,
+}
+
 #[derive(Default)]
 pub struct RuntimeCatalog {
+    pub inventory_expansion: InventoryExpansion,
     pub workshop: Workshop,
     pub items: ItemCatalog,
     pub combat: CombatCatalog,
@@ -118,6 +127,9 @@ pub struct Achievement {
     /// The title the achievement unlocks.
     #[serde(default)]
     pub title: i32,
+    /// The achievement adds bag slots.
+    #[serde(default)]
+    pub extra_slots: bool,
     /// Accomplished by any one condition instead of all of them.
     #[serde(default)]
     pub any_condition: bool,

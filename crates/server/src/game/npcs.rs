@@ -5,6 +5,7 @@ mod obstacles;
 mod simulation;
 mod targeting;
 pub use obstacles::PLAYER_BODY;
+pub use targeting::NpcTargetInfo;
 pub use targeting::TargetQuery;
 #[cfg(test)]
 mod tests;

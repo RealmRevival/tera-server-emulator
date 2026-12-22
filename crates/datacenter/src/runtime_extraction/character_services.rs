@@ -296,45 +296,52 @@ fn enchant_profiles(doc: &Document) -> io::Result<Vec<EnchantProfile>> {
     Ok(profiles.into_values().collect())
 }
 
+/// One price of `InventoryExpansionCost`: `Container` 0 is the bag, 1 an extra pocket;
+/// `Tickets` tells ticket amounts from money.
 #[derive(Serialize)]
 #[serde(rename_all = "PascalCase")]
-struct InventoryTier {
-    step: i32,
-    gold_cost: i64,
+struct ExpansionPrice {
+    id: i32,
+    container: i32,
+    tickets: bool,
+    cost: i64,
 }
 
-fn inventory_expansion(doc: &Document) -> io::Result<Vec<InventoryTier>> {
-    let mut tiers = Vec::new();
+fn inventory_expansion(doc: &Document) -> io::Result<Vec<ExpansionPrice>> {
+    let mut prices = Vec::new();
     for sheet in sheets(doc, "InventoryExpansionCost")? {
         for list in doc.children(sheet)? {
-            if !fields(doc, Some(list))?
-                .text("expansionItemType")
-                .eq_ignore_ascii_case("INC_INVEN_SLOT")
-            {
-                continue;
-            }
-            let mut step = 0;
+            let container = match fields(doc, Some(list))?.text("expansionItemType") {
+                "INC_INVEN_SLOT" => 0,
+                "INC_POCKET_SLOT" => 1,
+                _ => continue,
+            };
             for child in doc.children(list)? {
-                if doc.name(child)? != "GoldCostList" {
-                    continue;
-                }
-                for cost in doc.children(child)? {
-                    let attrs = fields(doc, Some(cost))?;
-                    let gold = attrs.integer("cost", 0);
-                    let gold_cost = if gold > 0 {
-                        i64::from(gold)
-                    } else {
-                        attrs.text("cost").trim().parse().unwrap_or(0)
+                let tickets = match doc.name(child)?.as_str() {
+                    "GoldCostList" => false,
+                    "TicketCostList" => true,
+                    _ => continue,
+                };
+                for row in doc.children(child)? {
+                    let attrs = fields(doc, Some(row))?;
+                    // Money is authored as text, tickets as a number.
+                    let cost = match attrs.integer("cost", 0) {
+                        0 => attrs.text("cost").trim().parse().unwrap_or(0),
+                        cost => i64::from(cost),
                     };
-                    if gold_cost > 0 {
-                        step += 1;
-                        tiers.push(InventoryTier { step, gold_cost });
+                    if cost > 0 {
+                        prices.push(ExpansionPrice {
+                            id: prices.len() as i32 + 1,
+                            container,
+                            tickets,
+                            cost,
+                        });
                     }
                 }
             }
         }
     }
-    Ok(tiers)
+    Ok(prices)
 }
 
 #[derive(Serialize)]

@@ -63,7 +63,10 @@ impl Inventory<'_> {
             Container: if bag { 0 } else { container as i32 },
             Pocket: i32::from(container == Container::Pocket),
             NumPockets: 1 + i32::from(expanded),
-            Size: container.capacity() as i32,
+            Size: self
+                .db
+                .container_slots(self.owner, container)
+                .map_err(io::Error::other)? as i32,
             Money: money,
             ..Default::default()
         })
@@ -104,10 +107,15 @@ impl Inventory<'_> {
     }
 
     fn userdata(&self, item_level: f32) -> io::Result<Vec<u8>> {
+        let bought = self
+            .db
+            .gold_expansions(self.owner)
+            .map_err(io::Error::other)?;
         S_INVEN_USERDATA {
             GameId: self.game_id,
             InventoryItemLevel: item_level,
             ItemLevel: item_level,
+            BoughtInventoryExpansions: bought as i32,
             ..Default::default()
         }
         .encode()
@@ -244,8 +252,11 @@ impl Inventory<'_> {
         if request.Pocket != 0 || !self.is_self(request.GameId) {
             return Ok(Update::default());
         }
-        let destination =
-            (request.InvenSlot < Container::Inventory.capacity()).then_some(request.InvenSlot);
+        let slots = self
+            .db
+            .container_slots(self.owner, Container::Inventory)
+            .map_err(io::Error::other)?;
+        let destination = (request.InvenSlot < slots).then_some(request.InvenSlot);
         let result = self
             .db
             .move_item(

@@ -38,6 +38,7 @@ pub async fn tick(
             frames.push(stamina_frame(current, max)?);
         }
     }
+    frames.extend(target_bars::tick(&npcs, visit, now)?);
     if visit
         .combat
         .pending_self_buffs

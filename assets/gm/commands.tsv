@@ -84,7 +84,7 @@ enchantitemsuccess	std	items	in		-1|0|1	Force enchanting to fail, use its odds, 
 fast_box	std	items	in		on|off	Open boxes without the extra click.
 fast_cube	std	items	in			Toggle instant cube results.
 guild_ware_range	std	items	in			Print a slot range of the guild bank.
-increaseinvensize	std	items	in		<slots>	Expand the inventory.
+increaseinvensize	std	items	in	slots?:int:8:80:8	[slots]	Add inventory slots, eight at a time.
 insert_item	std	items	in	item_id:int:1:999999999:6552;count?:int:1:9999:1		Put an item in your inventory.
 item_add	std	items	in	item_id:int:1:999999999:6552;count?:int:1:9999:1		Put an item in your inventory.
 item_del	std	items	in	item:int:1:2000000000:6552;amount?:int:1:100000:1	<item> [amount]	Delete an inventory item.

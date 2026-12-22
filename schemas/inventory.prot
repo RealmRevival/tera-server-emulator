@@ -399,6 +399,14 @@ packet C_UNREGISTER_EVOLUTION_ITEM {
     int32 ItemId;
 }
 
+# Confirms the expansion contract (type 37).
+packet C_EXPAND_INVEN_POCKET {
+    pad<8> Prefix;
+    int32 ContractId;
+    int32 Pocket;
+    int32 CostType;
+}
+
 packet C_START_EVOLUTION {
     pad<8> Prefix;
     int32 ContractId;

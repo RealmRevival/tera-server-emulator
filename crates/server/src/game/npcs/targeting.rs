@@ -1,11 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 use super::*;
 
-/// Snapshot for `S_TARGET_INFO` + `S_SHOW_HP`.
+/// Snapshot for `S_TARGET_INFO`.
 pub struct NpcTargetInfo {
     pub hp: i64,
     pub max_hp: i64,
-    pub enemy: bool,
     pub level: i32,
     pub abnormalities: Vec<(u32, i64)>,
 }
@@ -15,6 +14,15 @@ impl NpcRegistry {
         self.npcs
             .values()
             .any(|npc| npc.alive && npc.aggro_target == Some(char_id))
+    }
+
+    /// Whether a living NPC has the player on its hate list.
+    pub fn is_fighting(&self, space: WorldSpace, npc_id: u64, char_id: i32) -> bool {
+        self.npcs.get(&npc_id).is_some_and(|npc| {
+            npc.space == space
+                && npc.alive
+                && (npc.aggro_target == Some(char_id) || npc.threat.contains_key(&char_id))
+        })
     }
 
     pub fn npc_hp(&self, space: WorldSpace, npc_id: u64) -> Option<(i64, i64, bool)> {
@@ -39,7 +47,6 @@ impl NpcRegistry {
         Some(NpcTargetInfo {
             hp: npc.hp,
             max_hp: npc.max_hp,
-            enemy: npc.can_be_attacked(),
             level: npc.template.level,
             abnormalities,
         })

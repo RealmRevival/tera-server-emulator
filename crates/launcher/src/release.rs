@@ -18,6 +18,9 @@ use crate::{catalog::RUNTIME_CATALOG_ENV, settings::Settings};
 /// Folders an update never writes.
 pub const PROTECTED: &[&str] = &["data"];
 const CATALOG: &str = "data/game_data";
+/// Geometry inside a catalog that `tera-datacenter terrain` and `paths` made separately. A
+/// catalog build does not make it, and it does not depend on the catalog format.
+const GEOMETRY: &[&str] = &["terrain", "collision", "paths"];
 
 pub fn update_source() -> UpdateSource {
     UpdateSource {
@@ -114,6 +117,12 @@ fn install_catalog(fresh: &Path, target: &Path, previous: &Path) -> io::Result<(
         })?;
         return Err(install_error);
     }
+    for name in GEOMETRY {
+        let (kept, installed) = (previous.join(name), target.join(name));
+        if kept.is_dir() && !installed.exists() {
+            fs::rename(kept, installed)?;
+        }
+    }
     Ok(())
 }
 
@@ -155,11 +164,15 @@ mod tests {
         fs::create_dir(&fresh)?;
         fs::write(target.join("manifest"), "current")?;
         fs::write(fresh.join("manifest"), "new")?;
+        fs::create_dir(target.join("paths"))?;
+        fs::write(target.join("paths/1.bin"), "graph")?;
 
         install_catalog(&fresh, &target, &previous)?;
 
         assert_eq!(fs::read_to_string(target.join("manifest"))?, "new");
         assert_eq!(fs::read_to_string(previous.join("manifest"))?, "current");
+        // Extracted geometry moves on to the new catalog.
+        assert_eq!(fs::read_to_string(target.join("paths/1.bin"))?, "graph");
         Ok(())
     }
 

@@ -166,8 +166,13 @@ impl HeadlessClient {
         }
     }
 
+    /// The next frame, which must have this opcode. A timer hides the HP bars of finished
+    /// fights, so that frame may come in between.
     pub async fn expect(&mut self, opcode: u16) -> Vec<u8> {
-        let packet = self.read().await;
+        let mut packet = self.read().await;
+        while opcode != S_HIDE_HP::OPCODE && field_u16(&packet, 2).unwrap() == S_HIDE_HP::OPCODE {
+            packet = self.read().await;
+        }
         assert_eq!(field_u16(&packet, 2).unwrap(), opcode);
         packet
     }

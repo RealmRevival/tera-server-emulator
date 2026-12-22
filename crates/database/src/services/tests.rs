@@ -24,14 +24,14 @@ fn store() -> Store {
 #[test]
 fn achievement_rewards_are_stored_with_completion_and_mailed_when_the_bag_is_full() {
     let mut db = store();
-    let stock: Vec<_> = (0..Container::Inventory.capacity())
+    let stock: Vec<_> = (0..db.container_slots(1, Container::Inventory).unwrap())
         .map(|slot| (100 + slot, 1))
         .collect();
     db.exchange(1, &stock, 0).unwrap().unwrap();
     let money = db.money(1).unwrap();
     // The money fits the purse; both items go to parcels instead of being lost.
     assert_eq!(
-        db.accomplish_achievement_with_rewards(1, 19, 100, &[(99, 2), (98, 1)], 40)
+        db.accomplish_achievement_with_rewards(1, 19, 100, &[(99, 2), (98, 1)], 40, false)
             .unwrap(),
         Some(true)
     );
@@ -46,7 +46,7 @@ fn achievement_rewards_are_stored_with_completion_and_mailed_when_the_bag_is_ful
     assert_eq!(parcels, [(98, 1, 0), (99, 2, 0)]);
     // A second evaluation neither completes it again nor pays twice.
     assert_eq!(
-        db.accomplish_achievement_with_rewards(1, 19, 200, &[(99, 2)], 40)
+        db.accomplish_achievement_with_rewards(1, 19, 200, &[(99, 2)], 40, false)
             .unwrap(),
         None
     );
@@ -58,7 +58,7 @@ fn achievement_rewards_are_stored_with_completion_and_mailed_when_the_bag_is_ful
 #[test]
 fn parcel_claim_rolls_back_until_space_is_available_and_pays_once() {
     let mut db = store();
-    let stock: Vec<_> = (0..Container::Inventory.capacity())
+    let stock: Vec<_> = (0..db.container_slots(1, Container::Inventory).unwrap())
         .map(|slot| (100 + slot, 1))
         .collect();
     db.exchange(1, &stock, 0).unwrap().unwrap();
@@ -235,7 +235,7 @@ fn exchange_and_sale_rollback_and_isolate_owners() {
 #[test]
 fn storefront_rolls_back_if_purchases_cannot_fit_after_sales() {
     let mut db = store();
-    let stock: Vec<_> = (0..Container::Inventory.capacity())
+    let stock: Vec<_> = (0..db.container_slots(1, Container::Inventory).unwrap())
         .map(|slot| (100 + slot, 2))
         .collect();
     db.exchange(1, &stock, 0).unwrap().unwrap();
@@ -256,7 +256,10 @@ fn storefront_rolls_back_if_purchases_cannot_fit_after_sales() {
     sale.amount = 2;
     assert!(db.commit_storefront(1, &[(900, 1)], &[sale], -50).unwrap());
     let inventory = db.items(1, Container::Inventory).unwrap();
-    assert_eq!(inventory.len() as u32, Container::Inventory.capacity());
+    assert_eq!(
+        inventory.len() as u32,
+        db.container_slots(1, Container::Inventory).unwrap()
+    );
     let purchase = inventory.last().unwrap();
     assert_eq!(
         (purchase.position.slot, purchase.template),
@@ -336,4 +339,45 @@ fn dungeon_clears_count_per_character_and_continent() {
     let mut clears = db.dungeon_clears(1).unwrap();
     clears.sort_unstable();
     assert_eq!(clears, [(9781, 2), (9827, 1)]);
+}
+
+#[test]
+fn bag_slots_grow_by_eight_to_the_limit_and_failed_payments_change_nothing() {
+    use crate::{ExpandOutcome::*, ExpansionCost};
+    let mut db = store();
+    let bag = Container::Inventory;
+    let prices = [15_000, 30_000, 800_000];
+    let mut buy = |cost: ExpansionCost<'_>| db.expand_container(1, bag, cost).unwrap();
+    assert_eq!(buy(ExpansionCost::Gold(&prices)), Expanded(48));
+    assert_eq!(buy(ExpansionCost::Gold(&prices)), Expanded(56));
+    assert_eq!(buy(ExpansionCost::Gold(&prices)), CannotPay);
+    assert_eq!(buy(ExpansionCost::Gold(&prices[..2])), Limit);
+    let tickets = ExpansionCost::Tickets {
+        items: &[99202, 99203],
+        amounts: &[1; 10],
+    };
+    assert_eq!(buy(tickets), CannotPay);
+    for slots in (64..=120).step_by(8) {
+        assert_eq!(buy(ExpansionCost::Free), Expanded(slots));
+    }
+    assert_eq!(buy(ExpansionCost::Free), Limit);
+    assert_eq!(db.gold_expansions(1).unwrap(), 2);
+    assert_eq!(db.money(1).unwrap(), 55_000);
+    assert_eq!(db.container_slots(2, bag).unwrap(), 40);
+
+    // Every slot of the larger bag can be used, and an extra pocket pays in tickets.
+    let stock: Vec<_> = (0..120).map(|slot| (100 + slot, 1)).collect();
+    assert!(db.exchange(1, &stock, 0).unwrap().is_some());
+    assert!(db.exchange(1, &[(99, 1)], 0).unwrap().is_none());
+    db.exchange(2, &[(99205, 12)], 0).unwrap().unwrap();
+    let tickets = ExpansionCost::Tickets {
+        items: &[99205],
+        amounts: &[4, 7, 10],
+    };
+    let mut buy = || db.expand_container(2, Container::Pocket, tickets).unwrap();
+    assert_eq!(
+        (buy(), buy(), buy()),
+        (Expanded(24), Expanded(32), CannotPay)
+    );
+    assert_eq!(db.items(2, bag).unwrap()[0].amount, 1);
 }

@@ -28,7 +28,7 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 use tera_assets::gm::{self as catalog, IMPLEMENTED, ParamKind};
-use tera_database::CharacterProgression;
+use tera_database::{CharacterProgression, Container, ExpandOutcome, ExpansionCost};
 use tera_protocol::{packets::*, wire::Packet};
 
 pub(crate) struct Outcome {

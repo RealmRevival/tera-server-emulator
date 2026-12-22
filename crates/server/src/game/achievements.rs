@@ -336,6 +336,7 @@ pub async fn record(
                         now,
                         &items,
                         u32::try_from(achievement.money).unwrap_or(0),
+                        achievement.extra_slots,
                     )
                     .map_err(io::Error::other)?
                 else {
@@ -433,6 +434,7 @@ pub async fn gm_accomplish(
                     now,
                     &items,
                     u32::try_from(achievement.money).unwrap_or(0),
+                    achievement.extra_slots,
                 )
                 .map_err(io::Error::other)?
             {

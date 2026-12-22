@@ -89,15 +89,30 @@ pub(super) async fn run(
             ))
         }
         "increaseinvensize" => {
-            let unlocked = with_database(ctx.db.clone(), move |db| {
-                db.unlock_pocket(owner, 0).map_err(io::Error::other)
+            // Whole steps of eight slots, one when no amount is given.
+            let steps = (args.int(0).unwrap_or(8) + 7) / 8;
+            let slots = with_database(ctx.db.clone(), move |db| {
+                let mut reached = None;
+                for _ in 0..steps {
+                    match db
+                        .expand_container(owner, Container::Inventory, ExpansionCost::Free)
+                        .map_err(io::Error::other)?
+                    {
+                        ExpandOutcome::Expanded(slots) => reached = Some(slots),
+                        _ => break,
+                    }
+                }
+                Ok::<_, io::Error>(reached)
             })
             .await?;
-            if !unlocked {
-                return Ok(Outcome::fail("The inventory is already expanded."));
-            }
+            let Some(slots) = slots else {
+                return Ok(Outcome::fail("The inventory is already at its largest."));
+            };
             let frames = inventory::initial(ctx.db.clone(), ctx.catalog.clone(), visit).await?;
-            Ok(Outcome::done("Inventory expanded.", frames))
+            Ok(Outcome::done(
+                format!("Inventory expanded to {slots} slots."),
+                frames,
+            ))
         }
         "makemoney" | "setmoney" | "set_money" => {
             let amount = int(args, 0);

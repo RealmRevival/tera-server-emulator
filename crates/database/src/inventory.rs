@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 pub(crate) mod changes;
+pub(crate) mod expansion;
 mod vault;
 mod workshop;
 
@@ -9,6 +10,7 @@ use std::collections::{HashMap, HashSet};
 use rusqlite::{OptionalExtension, Result, Row, TransactionBehavior, params};
 
 use crate::Store;
+pub use expansion::{ExpandOutcome, ExpansionCost};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 #[repr(u32)]
@@ -29,9 +31,12 @@ impl Container {
         }
     }
 
+    /// The most slots this container can ever have; [`Store::container_slots`] gives what a
+    /// character has now.
     pub fn capacity(self) -> u32 {
         match self {
-            Self::Inventory | Self::Pocket => 72,
+            Self::Inventory => 120,
+            Self::Pocket => 80,
             Self::Equipment => 24,
             Self::Vault => 100,
         }
@@ -147,7 +152,10 @@ impl Store {
         {
             return Ok(None);
         }
-        let capacity = to.destination_capacity();
+        let capacity = match to {
+            Container::Inventory | Container::Pocket => self.container_slots(owner, to)?,
+            _ => to.destination_capacity(),
+        };
         if from.slot >= from.container.capacity()
             || destination.is_some_and(|slot| slot >= capacity)
         {
@@ -263,14 +271,13 @@ impl Store {
     }
 
     pub fn sort_inventory(&mut self, owner: i32, requested: &[(i64, u32)]) -> Result<bool> {
+        let capacity = self.container_slots(owner, Container::Inventory)?;
         let targets: HashMap<_, _> = requested.iter().copied().collect();
         let slots: HashSet<_> = targets.values().copied().collect();
         if requested.is_empty()
             || requested.len() != targets.len()
             || slots.len() != targets.len()
-            || slots
-                .iter()
-                .any(|&slot| slot >= Container::Inventory.capacity())
+            || slots.iter().any(|&slot| slot >= capacity)
         {
             return Ok(false);
         }

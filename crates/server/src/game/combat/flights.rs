@@ -65,6 +65,7 @@ impl CombatState {
         self.locked_targets.clear();
         self.fired_locks.clear();
         self.boss_gauges.clear();
+        self.target_bars = Default::default();
         self.flights
             .drain(..)
             .filter(|flight| flight.launch.is_none())

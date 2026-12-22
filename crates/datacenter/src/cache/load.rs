@@ -119,7 +119,24 @@ impl RuntimeCatalog {
                     )
                 })
                 .collect();
+        #[derive(Deserialize)]
+        #[serde(rename_all = "PascalCase")]
+        struct ExpansionRow {
+            container: i32,
+            tickets: bool,
+            cost: i64,
+        }
+        let mut inventory_expansion = InventoryExpansion::default();
+        for row in read_json::<Vec<ExpansionRow>>(&directory.join("inventory_expansion.json"))? {
+            match (row.container, row.tickets) {
+                (0, false) => inventory_expansion.bag_gold.push(row.cost),
+                (0, true) => inventory_expansion.bag_tickets.push(row.cost as u32),
+                (1, true) => inventory_expansion.pocket_tickets.push(row.cost as u32),
+                _ => {}
+            }
+        }
         Ok(Self {
+            inventory_expansion,
             workshop: Default::default(),
             document_texts,
             villager_services,

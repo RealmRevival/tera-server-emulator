@@ -382,7 +382,11 @@ To reproduce the raw inspection, run `tera-datacenter extract` against the verif
 
 ### Health and damage feedback
 
-- `S_CREATURE_CHANGE_HP.6` is 53 bytes with a trailing `AbnormalityId`. `S_SHOW_HP.3` supplies current and maximum HP for the selected or struck NPC. `S_EACH_SKILL_RESULT.15` uses a zero owner for a direct attack and sets the owner when the source is a projectile. Encrypted tests cover the target response and direct-hit attribution. [HP delta layout](https://github.com/tera-toolbox/tera-data/blob/51fa2a45b57156c4a6d88d4215f9babe6b3e95c4/definitions/S_CREATURE_CHANGE_HP.6.def) · [HP display layout](https://github.com/tera-toolbox/tera-data/blob/51fa2a45b57156c4a6d88d4215f9babe6b3e95c4/definitions/S_SHOW_HP.3.def) · [Skill result layout](https://github.com/tera-toolbox/tera-data/blob/51fa2a45b57156c4a6d88d4215f9babe6b3e95c4/definitions/S_EACH_SKILL_RESULT.15.def)
+- `S_CREATURE_CHANGE_HP.6` is 53 bytes with a trailing `AbnormalityId`. `S_SHOW_HP.3` supplies current and maximum HP for the struck NPC, and its bar stays until `S_HIDE_HP`; a selected NPC gets `S_TARGET_INFO`. `S_EACH_SKILL_RESULT.15` uses a zero owner for a direct attack and sets the owner when the source is a projectile. Encrypted tests cover the target response and direct-hit attribution. [HP delta layout](https://github.com/tera-toolbox/tera-data/blob/51fa2a45b57156c4a6d88d4215f9babe6b3e95c4/definitions/S_CREATURE_CHANGE_HP.6.def) · [HP display layout](https://github.com/tera-toolbox/tera-data/blob/51fa2a45b57156c4a6d88d4215f9babe6b3e95c4/definitions/S_SHOW_HP.3.def) · [Skill result layout](https://github.com/tera-toolbox/tera-data/blob/51fa2a45b57156c4a6d88d4215f9babe6b3e95c4/definitions/S_EACH_SKILL_RESULT.15.def)
+
+### Inventory expansion (2026-12-22)
+
+- "Add slot" sends `C_REQUEST_CONTRACT` type 37 (desktop trace); the server answers `S_REQUEST_CONTRACT`. The client's writer builds `C_EXPAND_INVEN_POCKET` as the 8-byte prefix, contract ID, pocket index (0 is the bag) and cost type (0 tickets, 1 money). The answer is `SMT_INVEN_EXTENSION_SUCCESS` with the new `SlotCount`, `S_INVEN_USERDATA` (`BoughtInventoryExpansions` counts the money purchases), the item lists with the new `Size`, and `S_CANCEL_CONTRACT`. That the confirmation window opens on `S_REQUEST_CONTRACT` is not checked on desktop yet.
 
 ### Shadetree entry and NPC perception
 

@@ -8,6 +8,7 @@ pub(crate) mod duel;
 pub(crate) mod dungeons;
 pub(crate) mod enchanting;
 pub(crate) mod evolution;
+pub(crate) mod expansion;
 pub(crate) mod gathering;
 pub(crate) mod gm;
 pub(crate) mod ingame_store;
@@ -222,6 +223,7 @@ impl Registry {
             C_UNREGISTER_EVOLUTION_ITEM => C_UNREGISTER_EVOLUTION_ITEM => Enchanting,
             C_START_EVOLUTION => C_START_EVOLUTION => Enchanting,
             C_REQUEST_EVOLUTION => C_REQUEST_EVOLUTION => Enchanting,
+            C_EXPAND_INVEN_POCKET => C_EXPAND_INVEN_POCKET => Enchanting,
             C_REQUEST_CONTRACT => C_REQUEST_CONTRACT => Mail,
             C_CANCEL_CONTRACT => C_CANCEL_CONTRACT => Mail,
             C_SET_SEND_PARCEL_ITEM => C_SET_SEND_PARCEL_ITEM => Mail,

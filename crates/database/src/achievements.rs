@@ -7,7 +7,11 @@ use rusqlite::{Result, TransactionBehavior, params};
 
 use crate::{
     ContactList, Store,
-    inventory::changes::{add_item, change_balance},
+    inventory::{
+        Container,
+        changes::{add_item, change_balance},
+        expansion::grow,
+    },
 };
 
 impl Store {
@@ -142,7 +146,7 @@ impl Store {
 
     /// Records an accomplished achievement together with its rewards, in one transaction.
     /// Items that do not fit the bag, and money past the purse limit, go out as a parcel so
-    /// nothing is lost. `None` when the achievement was already accomplished; otherwise
+    /// nothing is lost. `extra_slots` adds one step of bag slots. `None` when the achievement was already accomplished; otherwise
     /// whether anything reached the bag or purse directly.
     pub fn accomplish_achievement_with_rewards(
         &mut self,
@@ -151,6 +155,7 @@ impl Store {
         time: i64,
         items: &[(u32, u32)],
         money: u32,
+        extra_slots: bool,
     ) -> Result<Option<bool>> {
         let tx = self
             .connection
@@ -164,6 +169,10 @@ impl Store {
             return Ok(None);
         }
         let mut direct = false;
+        // A bag that is already at its largest gets nothing instead.
+        if extra_slots && grow(&tx, owner, Container::Inventory, false)?.is_some() {
+            direct = true;
+        }
         let mut mailed_money = 0i64;
         if money > 0 {
             if change_balance(&tx, owner, i64::from(money))?.is_some() {

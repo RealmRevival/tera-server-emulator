@@ -12,42 +12,7 @@ pub async fn dispatch(
     match code {
         opcode::C_SET_TARGET_INFO => {
             let req = C_SET_TARGET_INFO::decode(packet)?;
-            let space = visit.world_space();
-            let Some(info) = npcs.lock().npc_target_info(space, req.Target) else {
-                return Ok(Vec::new());
-            };
-            let hp_ratio = if info.max_hp > 0 {
-                (info.hp as f32 / info.max_hp as f32).clamp(0.0, 1.0)
-            } else {
-                0.0
-            };
-            let abnormalities = info
-                .abnormalities
-                .into_iter()
-                .map(|(id, duration)| TargetAbnormalityEntry {
-                    Id: id,
-                    Duration: duration,
-                    Stacks: 1,
-                })
-                .collect();
-            Ok(vec![
-                S_TARGET_INFO {
-                    Abnormalities: abnormalities,
-                    GameId: req.Target,
-                    HpRatio: hp_ratio,
-                    Level: info.level,
-                    ..Default::default()
-                }
-                .encode()?,
-                S_SHOW_HP {
-                    GameId: req.Target,
-                    CurHp: info.hp,
-                    MaxHp: info.max_hp,
-                    Enemy: info.enemy,
-                    ..Default::default()
-                }
-                .encode()?,
-            ])
+            target_bars::select(&npcs, visit, req.Target)
         }
         opcode::C_REQUEST_BOSS_GAGE_INFO => {
             let req = C_REQUEST_BOSS_GAGE_INFO::decode(packet)?;

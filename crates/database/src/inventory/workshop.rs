@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! Character-local inventory services. A rejected operation rolls back its fee.
-use super::{Container, Item, Store, changes};
+use super::{Container, Item, Store, changes, expansion};
 use rusqlite::{OptionalExtension, Result, Transaction, TransactionBehavior, params};
 use std::collections::{BTreeMap, HashSet};
 
@@ -84,7 +84,7 @@ impl Store {
             let sources=slots("SELECT slot FROM inventory_items WHERE character_id=?1 AND container=0 AND item_id=
                 (SELECT filter FROM inventory_pockets WHERE owner=?1 AND filter>0) ORDER BY slot")?;
             if sources.is_empty(){return Ok(false);}
-            let mut free=(0..Container::Pocket.capacity()).filter(|slot|!used.contains(slot));
+            let mut free=(0..expansion::slots(tx,owner,Container::Pocket)?).filter(|slot|!used.contains(slot));
             for source in sources {
                 let Some(slot)=free.next() else {return Ok(false);};
                 if tx.execute("UPDATE inventory_items SET container=101,slot=?3 WHERE character_id=?1 AND container=0 AND slot=?2",params![owner,source,slot])?!=1 {return Ok(false);}
@@ -159,7 +159,7 @@ impl Store {
                 }else if container==0 {occupied.insert(slot);}else{outgoing.push(id);}
             }
             if found!=desired.len(){return Ok(false);}
-            let mut free=(0..Container::Inventory.capacity()).filter(|slot|!occupied.contains(slot));
+            let mut free=(0..expansion::slots(tx,owner,Container::Inventory)?).filter(|slot|!occupied.contains(slot));
             for id in outgoing {
                 let Some(slot)=free.next() else {return Ok(false);};
                 tx.execute("UPDATE inventory_items SET container=0,slot=?2 WHERE db_id=?1 AND character_id=?3",params![id,slot,owner])?;

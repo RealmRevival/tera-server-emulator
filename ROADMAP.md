@@ -22,7 +22,7 @@ Use the [manual regression checklist](docs/manual/Regressions/0001.md) to record
 - [ ] In-place collection updates and first bag appearance (#7, #20), reward popups (#18), departures and pose (#21, #30, #32), speech and combat (#24–27, #31), the localized letter (#29), rescue visuals (#33).
 - [ ] Issue #28: configured base kill values (`progression/monster_exp.tsv`) predict 11,662 XP after Predator and 19,554 at Walgrey (levels 4 and 5). Capture the XP ledger and look for missing multipliers or reward sources before treating levels 5 and 7 as verified.
 - [ ] Issue #30: Bertell stays visible through the first objective of For Valorous Service in the GF client.
-- [ ] 2026-12-18 leads: the enemy target bar that stays after hovering an ambient mole (`599:124`); Emun's Encouragement (`98270001`) run speed (bonus 190 = class 60 + authored 130); camera jumps on the 170/110 peace/combat speed switch after short fights.
+- [ ] 2026-12-18 leads: Emun's Encouragement (`98270001`) run speed (bonus 190 = class 60 + authored 130); camera jumps on the 170/110 peace/combat speed switch after short fights.
 - [ ] Quest NPCs gated by the `appearAfterTask` rule (640 NPCs) appear exactly when their task completes, not one task late.
 
 ## Behavior to verify in the GF desktop client
@@ -111,7 +111,7 @@ Everything below passes headless or encrypted loopback tests but has not been co
 
 ## Items, services and later systems
 
-- [ ] Dismantling, pocket expansion, presets, binding, combining and repair through the client's own requests (no stand-in remains since the custom chat commands were removed).
+- [ ] Dismantling, unlocking the extra pocket (its expansion runs), presets, binding, combining and repair through the client's own requests (no stand-in remains since the custom chat commands were removed).
 - [ ] The remaining GM commands by category (118 of 513 in scope; the NPC and inventory basics run), next character and quest tools, and the tutorial quest skip (`C_JUMP_QUEST`, no known layout).
 - [ ] Persistent equipment progression, storage, broker and guild flows; player trade (no `C_ADD_TRADE_BAG` layout) needs GF captures.
 - [ ] Party rolls for class-restricted (`rareClass`) and bind-on-pickup (`methodBound`) items and gold bidding; dice rolls for rare drops run.

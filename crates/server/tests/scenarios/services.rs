@@ -492,3 +492,109 @@ async fn bound_gear_evolves_for_its_price_and_materials() {
     drop(alice);
     server.await.unwrap();
 }
+
+#[tokio::test]
+async fn inventory_slots_are_bought_with_gold_or_tickets_and_earned_by_level() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("test.db");
+    let db = empty_inventory_fixture(&path);
+    let file = |name: &str, text: &str| std::fs::write(temp.path().join(name), text).unwrap();
+    file(
+        "inventory_expansion.json",
+        r#"[{"Id":1,"Container":0,"Tickets":false,"Cost":15000},
+            {"Id":2,"Container":0,"Tickets":false,"Cost":30000},
+            {"Id":3,"Container":0,"Tickets":true,"Cost":1},
+            {"Id":4,"Container":0,"Tickets":true,"Cost":1},
+            {"Id":5,"Container":0,"Tickets":true,"Cost":1},
+            {"Id":6,"Container":0,"Tickets":true,"Cost":1}]"#,
+    );
+    file(
+        "item_use.json",
+        r#"[{"TemplateId":99202,"Category":"service","CombatItemType":"INC_INVEN_SLOT"}]"#,
+    );
+    file(
+        "achievements.json",
+        r#"[{"Id":56,"Classes":"common","Active":true,"ExtraSlots":true,
+             "Conditions":[{"Id":0,"Template":4002,"Param":2,"Value":2}]}]"#,
+    );
+    let sql = rusqlite::Connection::open(&path).unwrap();
+    sql.execute_batch(
+        "INSERT INTO inventory_items(character_id,item_id,container,slot,amount)
+         VALUES (1,99202,0,0,1);
+         UPDATE characters SET money = 20000 WHERE id = 1;",
+    )
+    .unwrap();
+    let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
+    let (address, server) = host_test_world(db.clone(), catalog, None, 1).await;
+    let mut alice = TestClient::connect(address, "first", 1).await;
+    // Reaching the level of the achievement adds eight slots to the forty of a new bag.
+    alice
+        .send(C_CHAT {
+            Message: "/@level 2".into(),
+            Channel: 0,
+        })
+        .await;
+    alice.receive_next::<S_ACCOMPLISH_ACHIEVEMENT>().await;
+    assert_eq!(alice.receive_next::<S_ITEMLIST>().await.Size, 48);
+
+    // One confirmed contract: its messages, then the bag when it grew.
+    async fn confirm(client: &mut TestClient, cost: i32) -> i32 {
+        client
+            .send(C_REQUEST_CONTRACT {
+                Type: 37,
+                ..Default::default()
+            })
+            .await;
+        let contract = client.receive_next::<S_REQUEST_CONTRACT>().await;
+        assert_eq!(contract.Type, 37);
+        client
+            .send(C_EXPAND_INVEN_POCKET {
+                ContractId: contract.Id,
+                Pocket: 0,
+                CostType: cost,
+            })
+            .await;
+        contract.Id
+    }
+    let message = |name: &str, values: &[(&str, &str)]| tera_protocol::sysmsg::format(name, values);
+    let (tickets, gold) = (0, 1);
+
+    let contract = confirm(&mut alice, gold).await;
+    let done = alice.receive_next::<S_SYSTEM_MESSAGE>().await;
+    let grown = message("SMT_INVEN_EXTENSION_SUCCESS", &[("SlotCount", "56")]);
+    assert_eq!(done.Message, grown);
+    let bought = alice.receive_next::<S_INVEN_USERDATA>().await;
+    assert_eq!(bought.BoughtInventoryExpansions, 1);
+    let bag = alice.receive_next::<S_ITEMLIST>().await;
+    assert_eq!((bag.Size, bag.Money), (56, 5_000));
+    let closed = alice.receive_next::<S_CANCEL_CONTRACT>().await;
+    assert_eq!((closed.Type, closed.Id), (37, contract));
+
+    // The second money step costs more than is left; a ticket still works.
+    confirm(&mut alice, gold).await;
+    let refused = alice.receive_next::<S_SYSTEM_MESSAGE>().await;
+    assert_eq!(refused.Message, message("SMT_INVEN_NOT_ENOUGH_MONEY", &[]));
+    alice.receive_next::<S_CANCEL_CONTRACT>().await;
+    confirm(&mut alice, tickets).await;
+    let bag = alice.receive_next::<S_ITEMLIST>().await;
+    assert_eq!((bag.Size, bag.Money, bag.Items.len()), (64, 5_000, 0));
+    confirm(&mut alice, tickets).await;
+    let refused = alice.receive_next::<S_SYSTEM_MESSAGE>().await;
+    let unpaid = message("SMT_INVEN_EXTENSION_FAILED_MONEY", &[]);
+    assert_eq!(refused.Message, unpaid);
+    alice.receive_next::<S_CANCEL_CONTRACT>().await;
+    // A closed contract buys nothing.
+    alice
+        .send(C_EXPAND_INVEN_POCKET {
+            ContractId: contract,
+            Pocket: 0,
+            CostType: gold,
+        })
+        .await;
+    drop(alice);
+    server.await.unwrap();
+    let slots = db
+        .lock()
+        .container_slots(1, tera_database::Container::Inventory);
+    assert_eq!(slots.unwrap(), 64);
+}

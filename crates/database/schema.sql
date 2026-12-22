@@ -13,6 +13,13 @@ CREATE TABLE IF NOT EXISTS inventory_pockets (
     owner INTEGER PRIMARY KEY REFERENCES characters(id) ON DELETE CASCADE,
     filter INTEGER NOT NULL DEFAULT 0
 );
+CREATE TABLE IF NOT EXISTS inventory_sizes (
+    owner INTEGER NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+    container INTEGER NOT NULL,
+    slots INTEGER NOT NULL,
+    gold_expansions INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY(owner,container)
+);
 CREATE TABLE IF NOT EXISTS equipment_presets (
     owner INTEGER NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
     preset INTEGER NOT NULL,

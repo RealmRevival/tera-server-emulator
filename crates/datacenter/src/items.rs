@@ -117,6 +117,11 @@ pub struct ItemCatalog {
     /// Skillbook items (`combatItemType="SKILLBOOK"` / `category="skillbook"`) -> learned skill ID.
     #[serde(skip)]
     skillbooks: HashMap<u32, u32>,
+    /// Items that pay for more bag slots, and for more slots of an extra pocket.
+    #[serde(skip)]
+    pub bag_slot_tickets: Vec<u32>,
+    #[serde(skip)]
+    pub pocket_slot_tickets: Vec<u32>,
     /// Riding skill ID -> `VehicleId` from `item_use.json`.
     #[serde(skip)]
     vehicle_skills: HashMap<u32, u32>,
@@ -164,6 +169,14 @@ impl ItemCatalog {
             })
             .map(|row| (row.template_id, row.link_skill_id as u32))
             .collect();
+        let of_type = |kind: &str| -> Vec<u32> {
+            uses.iter()
+                .filter(|row| row.combat_item_type.eq_ignore_ascii_case(kind))
+                .map(|row| row.template_id)
+                .collect()
+        };
+        let bag_slot_tickets = of_type("INC_INVEN_SLOT");
+        let pocket_slot_tickets = of_type("INC_POCKET_SLOT");
         let vehicle_skills: HashMap<u32, u32> = uses
             .iter()
             .filter(|row| row.link_skill_id > 0 && row.vehicle_id > 0)
@@ -176,6 +189,8 @@ impl ItemCatalog {
             items.link_skills = link_skills;
             items.skillbooks = skillbooks;
             items.vehicle_skills = vehicle_skills;
+            items.bag_slot_tickets = bag_slot_tickets;
+            items.pocket_slot_tickets = pocket_slot_tickets;
             return Ok(items);
         }
         Ok(Self {
@@ -184,6 +199,8 @@ impl ItemCatalog {
             link_skills,
             skillbooks,
             vehicle_skills,
+            bag_slot_tickets,
+            pocket_slot_tickets,
             combat_stats,
             cooldowns: equipment
                 .iter()

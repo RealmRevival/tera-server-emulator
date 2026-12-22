@@ -140,7 +140,12 @@ pub(super) async fn enchanting(
     let mut answer =
         enchanting::dispatch(db.clone(), catalog.clone(), active, code, packet).await?;
     if answer.is_none() {
-        answer = crate::handlers::evolution::dispatch(db, catalog, active, code, packet).await?;
+        answer =
+            crate::handlers::evolution::dispatch(db.clone(), catalog.clone(), active, code, packet)
+                .await?;
+    }
+    if answer.is_none() {
+        answer = crate::handlers::expansion::dispatch(db, catalog, active, code, packet).await?;
     }
     match answer {
         Some(frames) => {

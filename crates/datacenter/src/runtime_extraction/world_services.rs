@@ -241,6 +241,9 @@ struct Achievement {
     /// The title this achievement unlocks (`TitleReward`), keyed by the achievement ID.
     #[serde(skip_serializing_if = "is_zero_i32")]
     title: i32,
+    /// Adds bag slots (`SpecialReward@type="extendInven"`).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    extra_slots: bool,
     /// Accomplished by any one condition instead of all of them.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     any_condition: bool,
@@ -289,6 +292,7 @@ fn achievements(doc: &Document) -> io::Result<Vec<Achievement>> {
             let mut reward_items = Vec::new();
             let mut money = 0i64;
             let mut title = 0;
+            let mut extra_slots = false;
             for child in doc.children(node)? {
                 match doc.name(child)?.as_str() {
                     "Condition" => conditions.push(child),
@@ -299,6 +303,10 @@ fn achievements(doc: &Document) -> io::Result<Vec<Achievement>> {
                             // by the achievement that unlocks them.
                             if doc.name(reward)? == "TitleReward" {
                                 title = id;
+                            }
+                            if doc.name(reward)? == "SpecialReward" {
+                                extra_slots |=
+                                    fields(doc, Some(reward))?.text("type") == "extendInven";
                             }
                             if doc.name(reward)? == "MoneyReward" {
                                 money += i64::from(
@@ -344,6 +352,7 @@ fn achievements(doc: &Document) -> io::Result<Vec<Achievement>> {
                 points: attrs.integer("point", 0),
                 money,
                 title,
+                extra_slots,
                 any_condition: tera_assets::achievement_any_condition(id),
                 conditions: parsed,
             });

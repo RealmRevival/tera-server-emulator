@@ -2,7 +2,7 @@
 //! Inventory and wallet mutations inside a caller-owned transaction.
 //! A rejected batch must roll back its scope, including any earlier stack changes.
 
-use super::Container;
+use super::{Container, expansion::slots};
 use rusqlite::{Connection, OptionalExtension, Result, Savepoint, Transaction, params};
 use std::{collections::HashSet, ops::Deref};
 
@@ -54,8 +54,8 @@ pub(crate) fn add_item(tx: &impl WriteScope, owner: i32, item: u32, amount: u32)
             .query_map([owner], |row| row.get(0))?
             .collect::<Result<HashSet<u32>>>()?
     };
-    let Some(slot) = (0..Container::Inventory.capacity()).find(|slot| !occupied.contains(slot))
-    else {
+    let capacity = slots(tx, owner, Container::Inventory)?;
+    let Some(slot) = (0..capacity).find(|slot| !occupied.contains(slot)) else {
         return Ok(false);
     };
     tx.execute(

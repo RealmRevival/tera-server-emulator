@@ -29,7 +29,7 @@ pub(super) fn check(
     for (name, file, field) in [
         ("enchant_profiles", "enchant_profiles.json", "Id"),
         ("skill_polishing", "skill_polishing.json", "Id"),
-        ("inventory_expansion", "inventory_expansion.json", "Step"),
+        ("inventory_expansion", "inventory_expansion.json", "Id"),
     ] {
         service(directory, manifest, name, file)?.ids(field)?;
     }

@@ -4,6 +4,8 @@ use flights::{Flight, Launch, next_projectile_id};
 mod lifecycle;
 use lifecycle::summon_for_skill;
 pub use lifecycle::{tick, update_stance};
+mod target_bars;
+use target_bars::TargetBars;
 mod dispatch;
 pub use dispatch::dispatch;
 pub use skills::play_item_skill;
@@ -85,6 +87,7 @@ pub struct CombatState {
     stamina_recovers_at: Option<tokio::time::Instant>,
     /// NPCs whose boss gauge the client requested; damage updates keep the gauge current.
     boss_gauges: HashSet<u64>,
+    target_bars: TargetBars,
     in_combat: bool,
     /// Warrior Edge built by landed hits (`StackAccum`), up to [`EDGE_MAX`].
     edge: u32,
@@ -348,6 +351,7 @@ impl CombatState {
             stance,
             self.pending_self_buffs.iter().map(|&(_, _, due)| due).min(),
             self.stamina_due,
+            self.target_bars.deadline(),
         ]
         .into_iter()
         .flatten()
