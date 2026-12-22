@@ -23,8 +23,6 @@ pub struct AbnormalityStats {
     pub infinite: bool,
     /// It survives the death of its holder.
     pub kept_on_death: bool,
-    /// Its immunity (type 245) covers reactions and control only, not damage.
-    pub reaction_immunity: bool,
 }
 
 /// An abnormality that begins once enough stacks of another have gathered (type 248).
@@ -90,7 +88,13 @@ pub(crate) struct AbnormalityEntry {
     #[serde(flatten)]
     pub(crate) stats: AbnormalityStats,
     #[serde(default)]
+    is_buff: bool,
+    #[serde(default)]
+    immunity: u32,
+    #[serde(default)]
     stat_effects: Vec<StatEffect>,
+    #[serde(default)]
+    skill_effects: Vec<SkillEffect>,
     #[serde(default)]
     ticks: Vec<AbnormalityTick>,
     #[serde(default)]
@@ -150,8 +154,8 @@ pub struct StatLink {
 /// One authored stat change (`AbnormalityEffect` or passivity `type`, `method`, `value`).
 ///
 /// Methods, in application order: `1` sets the stat, `2` adds to
-/// it, `3` adds a share of the stat as it stands after methods 1 and 2 (so percentages add up
-/// rather than compound), `4` multiplies the result.
+/// it, `3` adds a share of a base (so percentages add up rather than compound), `4` multiplies
+/// the result.
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq)]
 #[serde(rename_all = "PascalCase")]
 pub struct StatEffect {
@@ -161,6 +165,26 @@ pub struct StatEffect {
     pub value: f32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stat_link: Option<StatLink>,
+}
+
+/// An abnormality effect read when its holder uses a skill, deals a hit or is hit, instead of
+/// changing a stat: damage taken (`AbnormalityEffect` type 104), healing received (105),
+/// damage dealt (162), critical chance (167) and MP cost (230).
+///
+/// It works only for skills that carry every category of its abnormality.
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq)]
+#[serde(rename_all = "PascalCase")]
+pub struct SkillEffect {
+    #[serde(rename = "Type")]
+    pub kind: u16,
+    pub method: u8,
+    pub value: f32,
+    /// Creatures on the other side of the hit it is limited to; `None` for everyone.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target: Option<crate::PassiveTarget>,
+    /// Bounds of the healing received so far (105), or of the factor rolled per hit (162).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub range: Option<[f32; 2]>,
 }
 
 /// Resource a periodic abnormality effect changes (`AbnormalityEffect` types 51, 52 and 53).
@@ -262,6 +286,41 @@ impl RuntimeCatalog {
         self.abnormalities
             .get(&id)
             .map_or(&[], |entry| entry.stat_effects.as_slice())
+    }
+
+    /// What abnormality `id` does to skills and hits (see [`crate::SkillEffect`]).
+    pub fn abnormality_skill_effects(&self, id: u32) -> &[crate::SkillEffect] {
+        self.abnormalities
+            .get(&id)
+            .map_or(&[], |entry| entry.skill_effects.as_slice())
+    }
+
+    /// The skill categories abnormality `id` names.
+    pub fn abnormality_categories(&self, id: u32) -> &[i32] {
+        self.abnormalities
+            .get(&id)
+            .map_or(&[], |entry| entry.by_skill_category.as_slice())
+    }
+
+    /// Bit mask of the immunities abnormality `id` gives (effect 245, `method`).
+    pub fn abnormality_immunity(&self, id: u32) -> u32 {
+        self.abnormalities
+            .get(&id)
+            .map_or(0, |entry| entry.immunity)
+    }
+
+    pub fn abnormality_is_buff(&self, id: u32) -> bool {
+        self.abnormalities
+            .get(&id)
+            .is_some_and(|entry| entry.is_buff)
+    }
+
+    /// Whether abnormality `id` takes control of its holder: a stun (effect 211) or one of the
+    /// effects 212, 246 (forced reaction) and 340.
+    pub fn abnormality_takes_control(&self, id: u32) -> bool {
+        self.abnormality_tooltip_values(id)
+            .iter()
+            .any(|value| matches!(value.effect_type, 211 | 212 | 246 | 340))
     }
 
     /// Abnormalities that begin when `id` ends (effect 223).

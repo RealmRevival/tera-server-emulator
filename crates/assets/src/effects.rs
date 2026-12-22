@@ -24,6 +24,14 @@ pub enum AbnormalityEffectType {
     CritResist = 7,
     ImpactFactor = 8,
     BalanceFactor = 9,
+    /// Resistance to weakening effects.
+    WeakeningResist = 14,
+    /// Resistance to periodic damage.
+    PeriodicResist = 15,
+    /// Resistance to stuns and other loss of control.
+    StunResist = 16,
+    /// All three resistances (14, 15 and 16) at once.
+    DebuffResist = 18,
     CritPower = 19,
     /// Threat the holder's attacks generate.
     Threat = 20,
@@ -53,8 +61,12 @@ pub enum AbnormalityEffectType {
     HealReceived = 105,
     /// Multiplies the damage the holder deals (`method` 3), e.g. potions of power and glyphs.
     DamageDealtMultiplier = 162,
+    /// Critical chance of the holder's hits: `method` 2 adds, 3 is a share.
+    CritChance = 167,
     /// Multiplies the cooldown of the skills in the abnormality's `bySkillCategory`.
     SkillCooldown = 208,
+    /// Unlocks the locked skill categories the abnormality names.
+    SkillUnlock = 209,
     /// Forbids the skills of the abnormality's `bySkillCategory`, or every skill (silence).
     Restraint = 210,
     Stun = 211,
@@ -64,12 +76,14 @@ pub enum AbnormalityEffectType {
     ApplyAbnormality = 223,
     /// Absorbs incoming damage up to a flat pool before HP drops.
     Shield = 227,
+    /// MP cost of the skills in the abnormality's `bySkillCategory`; the newest one counts.
+    SkillMpCost = 230,
     /// Attack speed of the skill categories the abnormality names (chained and basic attacks).
     SkillAttackSpeed = 235,
     /// An abnormality without effect of its own: shown, held and checked by conditions.
     Marker = 241,
-    /// Immunity to damage, reactions or abnormalities (`method` selects which). NPCs holding
-    /// it take no damage, as the Argon Predator during its argon spike phase (`99000085`).
+    /// Immunities, one per bit of `method`: 1 attacks, 2 damage, 4 abnormalities, 8 debuffs,
+    /// 16 reactions and loss of control, 64 damage of hits.
     Immunity = 245,
     /// Applies the abnormality named by its value at a stack count of this one.
     StackTrigger = 248,
@@ -110,6 +124,10 @@ impl AbnormalityEffectType {
         Self::CritResist,
         Self::ImpactFactor,
         Self::BalanceFactor,
+        Self::WeakeningResist,
+        Self::PeriodicResist,
+        Self::StunResist,
+        Self::DebuffResist,
         Self::CritPower,
         Self::Threat,
         Self::AttackSpeed,
@@ -127,12 +145,15 @@ impl AbnormalityEffectType {
         Self::DamageTaken,
         Self::HealReceived,
         Self::DamageDealtMultiplier,
+        Self::CritChance,
         Self::SkillCooldown,
+        Self::SkillUnlock,
         Self::Restraint,
         Self::Stun,
         Self::HpChange,
         Self::ApplyAbnormality,
         Self::Shield,
+        Self::SkillMpCost,
         Self::SkillAttackSpeed,
         Self::Marker,
         Self::Immunity,
@@ -162,6 +183,10 @@ impl AbnormalityEffectType {
             7 => Some(Self::CritResist),
             8 => Some(Self::ImpactFactor),
             9 => Some(Self::BalanceFactor),
+            14 => Some(Self::WeakeningResist),
+            15 => Some(Self::PeriodicResist),
+            16 => Some(Self::StunResist),
+            18 => Some(Self::DebuffResist),
             19 => Some(Self::CritPower),
             20 => Some(Self::Threat),
             24 => Some(Self::AttackSpeed),
@@ -179,12 +204,15 @@ impl AbnormalityEffectType {
             104 => Some(Self::DamageTaken),
             105 => Some(Self::HealReceived),
             162 => Some(Self::DamageDealtMultiplier),
+            167 => Some(Self::CritChance),
             208 => Some(Self::SkillCooldown),
+            209 => Some(Self::SkillUnlock),
             210 => Some(Self::Restraint),
             211 => Some(Self::Stun),
             221 => Some(Self::HpChange),
             223 => Some(Self::ApplyAbnormality),
             227 => Some(Self::Shield),
+            230 => Some(Self::SkillMpCost),
             235 => Some(Self::SkillAttackSpeed),
             241 => Some(Self::Marker),
             245 => Some(Self::Immunity),
@@ -220,6 +248,10 @@ impl AbnormalityEffectType {
             Self::CritResist => "CritResist",
             Self::ImpactFactor => "ImpactFactor",
             Self::BalanceFactor => "BalanceFactor",
+            Self::WeakeningResist => "WeakeningResist",
+            Self::PeriodicResist => "PeriodicResist",
+            Self::StunResist => "StunResist",
+            Self::DebuffResist => "DebuffResist",
             Self::CritPower => "CritPower",
             Self::Threat => "Threat",
             Self::AttackSpeed => "AttackSpeed",
@@ -237,12 +269,15 @@ impl AbnormalityEffectType {
             Self::DamageTaken => "DamageTaken",
             Self::HealReceived => "HealReceived",
             Self::DamageDealtMultiplier => "DamageDealtMultiplier",
+            Self::CritChance => "CritChance",
             Self::SkillCooldown => "SkillCooldown",
+            Self::SkillUnlock => "SkillUnlock",
             Self::Restraint => "Restraint",
             Self::Stun => "Stun",
             Self::HpChange => "HpChange",
             Self::ApplyAbnormality => "ApplyAbnormality",
             Self::Shield => "Shield",
+            Self::SkillMpCost => "SkillMpCost",
             Self::SkillAttackSpeed => "SkillAttackSpeed",
             Self::Marker => "Marker",
             Self::Immunity => "Immunity",
@@ -274,6 +309,10 @@ impl AbnormalityEffectType {
                 | Self::CritResist
                 | Self::ImpactFactor
                 | Self::BalanceFactor
+                | Self::WeakeningResist
+                | Self::PeriodicResist
+                | Self::StunResist
+                | Self::DebuffResist
                 | Self::CritPower
                 | Self::Threat
                 | Self::AttackSpeed
@@ -281,12 +320,14 @@ impl AbnormalityEffectType {
                 | Self::DamageTaken
                 | Self::HealReceived
                 | Self::DamageDealtMultiplier
+                | Self::CritChance
                 | Self::Stun
                 | Self::ApplyAbnormality
                 | Self::Companion
                 | Self::HpChange
                 | Self::Marker
                 | Self::SkillCooldown
+                | Self::SkillUnlock
                 | Self::SkillMoveRate
                 | Self::Restraint
                 | Self::MoveSpeed
@@ -297,6 +338,7 @@ impl AbnormalityEffectType {
                 | Self::PeriodicStaminaChange
                 | Self::StaminaRecovery
                 | Self::Shield
+                | Self::SkillMpCost
                 | Self::SkillAttackSpeed
                 | Self::StackTrigger
                 | Self::Immunity

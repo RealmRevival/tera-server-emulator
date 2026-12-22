@@ -43,7 +43,7 @@ fn catalog_with(world: &str) -> RuntimeCatalog {
         "abnormalities.json",
         &format!(
             r#"[{{"Id":{IMMUNITY},"DurationMs":15000,"IsBuff":true,
-                "TooltipValues":[{{"EffectType":245,"Value":0.0}}]}}]"#
+                "Immunity":10}}]"#
         ),
     );
     write(

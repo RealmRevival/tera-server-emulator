@@ -151,6 +151,11 @@ pub(super) fn strike_opponent(
     let sheet = visit.stat_sheet();
     let vitals = visit.vitals();
     let passives = visit.conditional_passives();
+    let skill_effects = visit.skill_effects();
+    let contact = crate::skill_effects::Contact {
+        categories,
+        other: None,
+    };
     let active_passivities = visit.active_passivity_ids();
     let fallback = visit.fallback_usage.clone();
 
@@ -164,6 +169,11 @@ pub(super) fn strike_opponent(
     let all_around = blow
         .skill
         .is_some_and(|skill| tera_assets::blockable_all_around(template_id, skill.skill_id));
+    let hurts = blow.spec.power > 0.0 || !blow.authored_power;
+    let immunity = target.incoming_stats.immunity();
+    if hurts && immunity.ignores_attacks() {
+        return Ok(false);
+    }
     let block = target
         .block
         .as_mut()
@@ -172,7 +182,6 @@ pub(super) fn strike_opponent(
         stance.succeeded = true;
         *stance
     });
-    let hurts = blow.spec.power > 0.0 || !blow.authored_power;
 
     let (mut damage, critical) = if !hurts {
         (0, false)
@@ -218,7 +227,9 @@ pub(super) fn strike_opponent(
             damage_type: blow.spec.damage_type,
             ignore_defence_rate: 0.0,
             critical_rate: 1.0,
-            critical_passives: crate::passive_conditions::critical_chance(&passives, &attack),
+            critical_passives: crate::passive_conditions::critical_chance(&passives, &attack).plus(
+                crate::skill_effects::critical_chance(&skill_effects, contact),
+            ),
             direction,
         };
         let seed = (u64::from(hit_id) << 32) ^ u64::from(own_id as u32) ^ blow.skill_id;
@@ -239,11 +250,14 @@ pub(super) fn strike_opponent(
                 self_in_reaction: attack.target_in_reaction,
             },
         );
-        let dealt = crate::stats::dealt(&sheet, outcome.amount) as f64
+        let mut roll = crate::damage::SplitMix(seed.rotate_left(17));
+        let dealt = crate::skill_effects::damage_dealt(&skill_effects, contact, &mut roll)
             * crate::passive_conditions::outgoing(&passives, &attack, taken);
-        let amount = (dealt.round() as i64).max(i64::from(outcome.amount > 0));
         (
-            crate::stats::taken(&target.incoming_stats.sheet(), amount),
+            crate::stats::scaled(
+                crate::stats::scaled(outcome.amount, dealt),
+                target.incoming_stats.damage_taken(contact),
+            ),
             outcome.critical,
         )
     } else {
@@ -253,7 +267,10 @@ pub(super) fn strike_opponent(
             reason: PlayerReason::EstimatedDamage,
         });
         let amount = stats.outgoing_damage(level, 0, blow.spec.legacy_multiplier, false);
-        (target.incoming_stats.damage(target.level, amount), false)
+        (
+            target.incoming_stats.damage(target.level, amount, contact),
+            false,
+        )
     };
 
     let mut seen_by_all = Vec::new();
@@ -280,12 +297,15 @@ pub(super) fn strike_opponent(
         let _ = target.mailbox.try_send(frame);
     }
     let before = target.hp;
-    let damage = target.damage_guard.limit(damage - absorbed, before);
+    // Such a hit still lands and drains shields.
+    let unharmed = damage > 0 && immunity.blocks_hit_damage();
+    let damage = if unharmed { 0 } else { damage - absorbed };
+    let damage = target.damage_guard.limit(damage, before);
     // A duel never kills: the beaten player keeps one HP.
     let beaten = damage >= before;
     target.hp = (before - damage).max(1);
     let applied = before - target.hp;
-    if applied > 0 || absorbed > 0 {
+    if applied > 0 || absorbed > 0 || unharmed {
         seen_by_all.push(
             S_EACH_SKILL_RESULT {
                 Source: own_gid,
@@ -320,7 +340,11 @@ pub(super) fn strike_opponent(
     let debuffs: Vec<u32> = if block.is_some() || beaten {
         Vec::new()
     } else {
-        blow.debuffs.iter().copied().collect()
+        blow.debuffs
+            .iter()
+            .copied()
+            .filter(|&id| !immunity.refuses(catalog, id))
+            .collect()
     };
     for &id in &debuffs {
         if let Some(duration_ms) = catalog.abnormality_duration(id) {

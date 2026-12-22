@@ -35,6 +35,8 @@ pub struct HeadlessClient {
     pub crypto: Session,
     pub entry: S_LOAD_TOPO,
     pub skills: S_SKILL_LIST,
+    /// Skill categories the server locked along with a skill list.
+    pub locked: Vec<u32>,
     pub completed: S_COMPLETED_MISSION_INFO,
     pub journal: S_QUEST_INFO,
     /// The achievement list pushed at world entry.
@@ -67,6 +69,7 @@ impl HeadlessClient {
             crypto,
             entry: S_LOAD_TOPO::default(),
             skills: S_SKILL_LIST::default(),
+            locked: Vec::new(),
             completed: S_COMPLETED_MISSION_INFO::default(),
             journal: S_QUEST_INFO::default(),
             achievements: S_LOAD_ACHIEVEMENT_LIST::default(),
@@ -183,10 +186,21 @@ impl HeadlessClient {
     }
 
     /// The next frame, which must have this opcode. A timer hides the HP bars of finished
-    /// fights, so that frame may come in between.
+    /// fights, so that frame may come in between. The notices of locked skill categories that
+    /// follow every skill list are kept in `locked`.
     pub async fn expect(&mut self, opcode: u16) -> Vec<u8> {
         let mut packet = self.read().await;
-        while opcode != S_HIDE_HP::OPCODE && field_u16(&packet, 2).unwrap() == S_HIDE_HP::OPCODE {
+        loop {
+            let read = field_u16(&packet, 2).unwrap();
+            if read == opcode {
+                break;
+            } else if read == S_SKILL_CATEGORY::OPCODE {
+                let notice = S_SKILL_CATEGORY::decode(&packet).unwrap();
+                assert!(!notice.Enabled);
+                self.locked.push(notice.Category);
+            } else if read != S_HIDE_HP::OPCODE {
+                break;
+            }
             packet = self.read().await;
         }
         assert_eq!(field_u16(&packet, 2).unwrap(), opcode);

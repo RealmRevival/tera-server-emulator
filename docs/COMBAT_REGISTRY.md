@@ -8,13 +8,13 @@ Coverage weighted by how often each kind appears in the game data: a common abno
 
 | System | Kinds | Authored | Coverage |
 | :--- | ---: | ---: | :--- |
-| Abnormality effects | 42/213 | 11697/15151 effect rows | `███████████████░░░░░` 77% |
+| Abnormality effects | 49/213 | 11895/15151 effect rows | `███████████████░░░░░` 78% |
 | Passivity effects | 45/154 | 21620/24263 passivities | `█████████████████░░░` 89% |
 | Quest tasks | 24/38 | 6768/6919 tasks | `███████████████████░` 97% |
 
 ## Abnormality effect types
 
-Implemented: **44** / 213 total authored types (48 catalogued in `AbnormalityEffectType`).
+Implemented: **51** / 213 total authored types (55 catalogued in `AbnormalityEffectType`).
 
 | ID | Variant | Status |
 | ---: | :--- | :--- |
@@ -27,6 +27,10 @@ Implemented: **44** / 213 total authored types (48 catalogued in `AbnormalityEff
 | `7` | `CritResist` | Implemented |
 | `8` | `ImpactFactor` | Implemented |
 | `9` | `BalanceFactor` | Implemented |
+| `14` | `WeakeningResist` | Implemented |
+| `15` | `PeriodicResist` | Implemented |
+| `16` | `StunResist` | Implemented |
+| `18` | `DebuffResist` | Implemented |
 | `19` | `CritPower` | Implemented |
 | `20` | `Threat` | Implemented |
 | `24` | `AttackSpeed` | Implemented |
@@ -44,12 +48,15 @@ Implemented: **44** / 213 total authored types (48 catalogued in `AbnormalityEff
 | `104` | `DamageTaken` | Implemented |
 | `105` | `HealReceived` | Implemented |
 | `162` | `DamageDealtMultiplier` | Implemented |
+| `167` | `CritChance` | Implemented |
 | `208` | `SkillCooldown` | Implemented |
+| `209` | `SkillUnlock` | Implemented |
 | `210` | `Restraint` | Implemented |
 | `211` | `Stun` | Implemented |
 | `221` | `HpChange` | Implemented |
 | `223` | `ApplyAbnormality` | Implemented |
 | `227` | `Shield` | Implemented |
+| `230` | `SkillMpCost` | Implemented |
 | `235` | `SkillAttackSpeed` | Implemented |
 | `241` | `Marker` | Implemented |
 | `245` | `Immunity` | Implemented |

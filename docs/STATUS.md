@@ -128,6 +128,10 @@ Issue #30. Bertell remains visible through the first objective of For Valorous S
 
 Only desktop testers mark checkboxes. Source keys stay in Markdown comments. Unresolved labels are omitted from the totals. Full generation reads the GF image and runtime catalog. Summary refresh works without local client data.
 
+## Abnormality stats and immunities (2026-12-22)
+
+- Catalog format 65 separates effects on hits and skills (`SkillEffects`: 104, 105, 162, 167, 230, with target kind and bounds) from stats and keeps the immunity mask of type 245. Percent buffs use the character's own stat as their base. Unit tests cover the formulas; encrypted scenarios cover the stat packet with a percent buff on top of a passivity, MP costs, a locked skill, and immunities to control, damage and attacks. Desktop values are unverified. Landing chances, 338, 103 and 287 are open.
+
 ## Abnormality lifecycle (2026-12-22)
 
 - Catalog format 62 keeps `kind`, `level`, `priority`, `infinity` and whether an abnormality survives death. Server-only rules come from `combat/abnormality_rules.tsv` (4,592 abnormalities) and `combat/abnormality_effect_rules.tsv`; both list only IDs the GF client has, and unlisted ones follow the defaults.

@@ -86,7 +86,8 @@ The steps for **To Soothe a Crying Child** grant the damaged doll and sewing kit
 ## Scripted encounter phases (2026-12-11)
 
 - `S_DUNGEON_EVENT_MESSAGE` (`53331`) carries `string Message`, `uint32 Type`, `bool Chat` and `uint32 Channel`; the layout follows the community notes. Event message styles map to `Type`: default 31, alert 32, countdown 41, combat 42, speech bubble 43. A message aimed at an NPC is that NPC's `S_QUEST_BALLOON`. The GF decoder is not yet confirmed; the Argon Predator warning (`@dungeon:9828008`, "The Argon Predator is up to something...") is the desktop check.
-- Event abnormalities on NPCs use `S_ABNORMALITY_BEGIN` and `S_ABNORMALITY_END` with the NPC as target and source. Effect type 245 is an immunity (the Predator's `99000085`: 15 s, method 10); an NPC holding it takes no damage.
+- Event abnormalities on NPCs use `S_ABNORMALITY_BEGIN` and `S_ABNORMALITY_END` with the NPC as target and source. Effect type 245 is an immunity whose method is a bit mask (the Predator's `99000085`: 15 s, method 10 = no damage and no debuffs).
+- `S_SKILL_CATEGORY` with `Enabled` false follows `S_SKILL_LIST` for every locked skill category. An abnormality of effect type 209 unlocks the categories it names: the packet reports them enabled when it begins and locked again when it ends. The client's reaction is unverified on desktop.
 - An event `killNpc` sends `S_NPC_STATUS` dead and `S_DESPAWN_NPC` type 5 like a player kill, after `S_ACTION_END` type 23 for a cancelled attack.
 - [Dungeon event message definition](https://github.com/tera-toolbox/tera-data/blob/HEAD/definitions/S_DUNGEON_EVENT_MESSAGE.2.def)
 

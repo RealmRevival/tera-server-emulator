@@ -285,6 +285,7 @@ impl NpcRegistry {
                     attacker: npc.game_id,
                     target,
                     skill_id: attack.skill_id,
+                    categories: attack.categories.clone(),
                     damage: impact.damage,
                     power: impact.power,
                     stats: attack.attacker,

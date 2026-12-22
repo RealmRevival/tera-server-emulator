@@ -68,6 +68,20 @@ fn tables_parse_and_cover_every_class_and_level() {
 }
 
 #[test]
+fn abnormality_rules_the_client_data_lacks() {
+    // Assault Stance: "+10% damage to monsters".
+    assert_eq!(abnormality_target(100_150), Some("any"));
+    assert_eq!(abnormality_target(1_350), Some("player"));
+    assert_eq!(abnormality_target(100_800), None);
+    assert_eq!(abnormality_range(920, 162), Some([1.04, 1.12]));
+    assert_eq!(abnormality_range(2_094, 105), Some([0.6, 1.0]));
+    assert_eq!(abnormality_range(2_094, 162), None);
+    // "Reduces healing effects by 10%", which bounds of zero would forbid altogether.
+    assert_eq!(abnormality_range(75_000_021, 105), None);
+    assert_eq!(locked_skill_categories(), [143, 2023]);
+}
+
+#[test]
 fn equipment_item_level_follows_level_table_and_enchant_steps() {
     // Brawler starter gear: the weapon starts at 5, the armour at 1.
     assert_eq!(equipment_item_level(82005, 0), Some(5.0));

@@ -141,6 +141,9 @@ pub(super) struct Abnormalities {
     follow_ups: Vec<tera_datacenter::FollowUp>,
     /// Abnormalities a finished skill ends a second later.
     ending: Vec<(tokio::time::Instant, u32)>,
+    /// The newest abnormality that changes MP costs (effect 230); older ones do nothing, and
+    /// the end of any of them clears it.
+    pub(super) mp_cost: Option<u32>,
 }
 
 /// Contracts the character holds with NPC services.

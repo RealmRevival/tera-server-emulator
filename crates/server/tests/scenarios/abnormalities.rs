@@ -149,7 +149,7 @@ async fn skill_debuffs_land_on_the_enemies_they_strike() {
     .unwrap();
     std::fs::write(
         temp.path().join("abnormalities.json"),
-        r#"[{"Id":62000,"DurationMs":10000,"StatEffects":[{"Type":104,"Method":3,"Value":1.5}]}]"#,
+        r#"[{"Id":62000,"DurationMs":10000,"SkillEffects":[{"Type":104,"Method":3,"Value":1.5}]}]"#,
     )
     .unwrap();
     std::fs::write(
@@ -405,7 +405,7 @@ async fn npc_enrages_when_its_anger_gauge_fills_and_linked_passivity_debuffs_tar
     .unwrap();
     std::fs::write(
         temp.path().join("abnormalities.json"),
-        r#"[{"Id":21120,"DurationMs":5000,"StatEffects":[{"Type":104,"Method":3,"Value":1.2}]}]"#,
+        r#"[{"Id":21120,"DurationMs":5000,"SkillEffects":[{"Type":104,"Method":3,"Value":1.2}]}]"#,
     )
     .unwrap();
     std::fs::write(

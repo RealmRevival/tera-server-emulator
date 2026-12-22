@@ -881,6 +881,63 @@ fn single_monster(hp: i64) -> NpcRegistry {
 }
 
 #[test]
+fn an_immune_npc_ignores_attacks_or_only_their_damage() {
+    let space = WorldSpace::Shared(5);
+    let directory = tempfile::tempdir().unwrap();
+    std::fs::write(
+        directory.path().join("abnormalities.json"),
+        r#"[
+            {"Id":1,"DurationMs":60000,"IsBuff":true,"Immunity":17},
+            {"Id":2,"DurationMs":60000,"IsBuff":true,"Immunity":10},
+            {"Id":3,"DurationMs":60000,"IsBuff":true,"Immunity":16},
+            {"Id":4,"DurationMs":60000,"BySkillCategory":[9012],
+             "SkillEffects":[{"Type":104,"Method":3,"Value":0.5}]},
+            {"Id":5,"DurationMs":60000,
+             "SkillEffects":[{"Type":104,"Method":3,"Value":0.5,"Target":"Monster"}]},
+            {"Id":9,"DurationMs":60000,"TooltipValues":[{"EffectType":211,"Value":0.0}]}
+        ]"#,
+    )
+    .unwrap();
+    let catalog = Arc::new(RuntimeCatalog::from_cache(directory.path()).unwrap());
+    // Damage of a ranged hit of 100 and whether a stun lands, on a monster carrying `held`.
+    let strike = |held: &[u32]| {
+        let mut registry = single_monster(1_000);
+        registry.catalog = Some(catalog.clone());
+        let id = *registry.npcs.keys().next().unwrap();
+        for &abnormality in held {
+            let by = super::events::Applied {
+                catalog: &catalog,
+                now: Instant::now(),
+                source: id,
+                caster: None,
+            };
+            let npc = registry.npcs.get_mut(&id).unwrap();
+            assert!(!npc.apply_abnormality(abnormality, 60_000, by).is_empty());
+        }
+        let source = AggroSource {
+            char_id: 1,
+            xyz: [0.0; 3],
+            skill_categories: &[9012],
+            scale: 1.0,
+            effect: None,
+        };
+        let damage = registry
+            .apply_attack_damage(space, id, &source, 100)
+            .map(|hit| hit.applied_damage);
+        let stunned = !registry
+            .apply_skill_abnormality(space, id, 9, 1, None)
+            .is_empty();
+        (damage, stunned)
+    };
+    assert_eq!(strike(&[]), (Some(100), true));
+    assert_eq!(strike(&[1]), (None, false));
+    assert_eq!(strike(&[2]), (Some(0), false));
+    assert_eq!(strike(&[3]), (Some(100), false));
+    // One halves ranged hits, the other only hits of monsters.
+    assert_eq!(strike(&[4, 5]), (Some(50), true));
+}
+
+#[test]
 fn hate_list_targets_the_highest_entry_with_the_new_target_bonus() {
     let mut registry = single_monster(100_000);
     let space = WorldSpace::Shared(5);

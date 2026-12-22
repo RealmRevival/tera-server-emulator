@@ -2,15 +2,20 @@
 //! Combat stats, vitals, progression and the class resource.
 
 use super::*;
+use crate::{
+    game::immunity::Immunity,
+    skill_effects::{Contact, RunningEffect},
+};
 
 impl Visit {
     /// Skill speed: the attack-speed stat's share of the class base, plus the percentages of
     /// abnormalities limited to `categories` (added, as the stat engine adds percentages).
+    /// Passivities and buffs take their shares of the class base too.
     pub(crate) fn attack_speed_multiplier(&self, categories: &[i32]) -> f32 {
         if let Some(multiplier) = self.combat.gm_attack_speed {
             return multiplier;
         }
-        let base = self.base_stat_sheet().get(Stat::AttackSpeed).max(1.0);
+        let base = self.class_stat_sheet().get(Stat::AttackSpeed).max(1.0);
         let stat = self.stat_sheet().get(Stat::AttackSpeed);
         let multiplier =
             stat / base + f64::from(self.category_attack_speed_bonus(categories)) / 100.0;
@@ -19,7 +24,7 @@ impl Visit {
 
     /// Attack-speed bonus the stat update shows: the class base times the global multiplier.
     fn attack_speed_bonus(&self) -> i16 {
-        let base = self.base_stat_sheet().get(Stat::AttackSpeed);
+        let base = self.class_stat_sheet().get(Stat::AttackSpeed);
         let bonus = base * (f64::from(self.attack_speed_multiplier(&[])) - 1.0);
         bonus
             .round()
@@ -101,30 +106,85 @@ impl Visit {
 
     /// Stats after the running abnormalities.
     pub(crate) fn stat_sheet(&self) -> StatSheet {
-        let now = tokio::time::Instant::now();
         let base = self.base_stat_sheet();
         let mut sheet = base;
         let resolved: Vec<(tera_datacenter::StatEffect, u32)> = self
-            .abnormalities
-            .active
-            .iter()
-            .filter(|(_, deadline)| **deadline > now)
-            .flat_map(|(&id, _)| {
-                let stacks = self.abnormalities.levels.get(&id).copied().unwrap_or(1);
+            .running_abnormalities()
+            .flat_map(|(id, _, stacks)| {
                 self.catalog
                     .abnormality_stat_effects(id)
                     .iter()
                     .map(move |&effect| (base.resolve_effect(effect), stacks))
             })
             .collect();
-        sheet.apply(resolved.iter().map(|(effect, stacks)| (effect, *stacks)));
+        sheet.apply(
+            &self.class_stat_sheet(),
+            resolved.iter().map(|(effect, stacks)| (effect, *stacks)),
+        );
         sheet
     }
 
-    /// Whether abnormality `id` changes anything the stat update shows.
+    /// Running abnormalities with their end and stacks, in ID order.
+    fn running_abnormalities(
+        &self,
+    ) -> impl Iterator<Item = (u32, tokio::time::Instant, u32)> + use<> {
+        let now = tokio::time::Instant::now();
+        let mut running: Vec<_> = self
+            .abnormalities
+            .active
+            .iter()
+            .filter(|(_, deadline)| **deadline > now)
+            .map(|(&id, &until)| {
+                let stacks = self.abnormalities.levels.get(&id).copied().unwrap_or(1);
+                (id, until, stacks)
+            })
+            .collect();
+        running.sort_unstable_by_key(|&(id, ..)| id);
+        running.into_iter()
+    }
+
+    /// What the running abnormalities do to the character's skills and hits.
+    pub(crate) fn skill_effects(&self) -> Vec<RunningEffect> {
+        self.running_abnormalities()
+            .flat_map(|(id, _, stacks)| crate::skill_effects::running(&self.catalog, id, stacks))
+            .collect()
+    }
+
+    /// Multiplier of healing from periodic effects and potions.
+    pub(crate) fn healing_received(&self) -> f64 {
+        crate::skill_effects::healing_received(&self.skill_effects(), Contact::HEALING)
+    }
+
+    /// What the running abnormalities protect the character from.
+    pub(crate) fn immunity(&self) -> Immunity {
+        Immunity::of(
+            &self.catalog,
+            self.running_abnormalities().map(|(id, ..)| id),
+        )
+    }
+
+    /// The MP a skill with `categories` costs under the newest MP cost abnormality.
+    pub(crate) fn abnormality_mp_cost(&self, categories: &[i32], cost: i32) -> i32 {
+        self.abnormalities
+            .mp_cost
+            .and_then(|newest| {
+                self.running_abnormalities()
+                    .find(|&(id, ..)| id == newest)
+                    .map(|(id, _, stacks)| (id, stacks))
+            })
+            .into_iter()
+            .flat_map(|(id, stacks)| crate::skill_effects::running(&self.catalog, id, stacks))
+            .fold(cost, |cost, running| running.mp_cost(categories, cost))
+    }
+
+    /// Whether abnormality `id` changes anything the stat update shows or other actors' hits
+    /// read.
     pub(crate) fn abnormality_changes_stats(&self, id: u32) -> bool {
         let effect = self.catalog.abnormality_stats(id);
-        effect.attack_speed_bonus != 0 || !self.catalog.abnormality_stat_effects(id).is_empty()
+        effect.attack_speed_bonus != 0
+            || !self.catalog.abnormality_stat_effects(id).is_empty()
+            || !self.catalog.abnormality_skill_effects(id).is_empty()
+            || self.catalog.abnormality_immunity(id) != 0
     }
 
     /// Republishes stats after abnormalities changed: maximum HP and MP follow the stat sheet
@@ -243,6 +303,7 @@ impl Visit {
 
     pub(super) fn incoming_stats(&self) -> IncomingStats {
         let passivities = self.active_passivity_ids();
+        let base = self.base_stat_sheet();
         IncomingStats {
             guards: passivities
                 .iter()
@@ -251,17 +312,28 @@ impl Visit {
                 .collect(),
             block_damage_reduction: self.catalog.passive_block_damage_reduction(&passivities),
             gear_defense: self.stat_inputs.gear.defense,
-            base: self.base_stat_sheet(),
+            own: self.class_stat_sheet(),
+            base,
             effects: self
-                .abnormalities
-                .active
-                .iter()
-                .flat_map(|(&id, &until)| {
+                .running_abnormalities()
+                .flat_map(|(id, until, stacks)| {
                     self.catalog
                         .abnormality_stat_effects(id)
                         .iter()
-                        .map(move |&effect| (until, effect))
+                        .map(move |&effect| (until, base.resolve_effect(effect), stacks))
                 })
+                .collect(),
+            skill_effects: self
+                .running_abnormalities()
+                .flat_map(|(id, until, stacks)| {
+                    crate::skill_effects::running(&self.catalog, id, stacks)
+                        .map(move |running| (until, running))
+                })
+                .collect(),
+            immunities: self
+                .running_abnormalities()
+                .filter(|&(id, ..)| self.catalog.abnormality_immunity(id) != 0)
+                .map(|(id, until, _)| (until, Immunity::of(&self.catalog, [id])))
                 .collect(),
         }
     }
@@ -326,6 +398,14 @@ impl Visit {
             CritRateBonus: (sheet.get(Stat::CritFactor) - base.get(Stat::CritFactor)) as f32,
             CritResistBonus: (sheet.get(Stat::CritResist) - base.get(Stat::CritResist)) as f32,
             CritPowerBonus: (sheet.get(Stat::CritPower) - base.get(Stat::CritPower)) as f32,
+            ResistWeakening: base.get(Stat::WeakeningResist) as f32,
+            ResistPeriodic: base.get(Stat::PeriodicResist) as f32,
+            ResistStun: base.get(Stat::StunResist) as f32,
+            ResistWeakeningBonus: (sheet.get(Stat::WeakeningResist)
+                - base.get(Stat::WeakeningResist)) as f32,
+            ResistPeriodicBonus: (sheet.get(Stat::PeriodicResist) - base.get(Stat::PeriodicResist))
+                as f32,
+            ResistStunBonus: (sheet.get(Stat::StunResist) - base.get(Stat::StunResist)) as f32,
             CritPowerPhysicalBonus: (sheet.get(Stat::PhysicalCritPower)
                 - base.get(Stat::PhysicalCritPower)) as f32,
             CritPowerMagicalBonus: (sheet.get(Stat::MagicalCritPower)
