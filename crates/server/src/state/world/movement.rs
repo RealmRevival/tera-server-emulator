@@ -78,6 +78,7 @@ impl Visit {
         self.gathering = Gathering::default();
         self.contracts.clear();
         self.follower_tick = None;
+        self.companion_leaves_at = None;
         self.item_sections.clear();
         self.work_objects.clear();
         self.visible_npcs.clear();

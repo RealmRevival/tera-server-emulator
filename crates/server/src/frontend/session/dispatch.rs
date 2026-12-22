@@ -316,6 +316,9 @@ pub(crate) async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Resu
                         _ = wait_until(active.follower_tick) => {
                             session.out.send_all(active.move_followers()?).await?;
                         }
+                        _ = wait_until(active.companion_leaves_at) => {
+                            session.out.send_all(crate::companions::hide(active)?).await?;
+                        }
                         _ = wait_until(active.fall_recall_at) => {
                             session.out.send_all(active.reserved_fall_recall()?).await?;
                         }

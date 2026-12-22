@@ -3,11 +3,12 @@
 //! The companion that is out when its owner leaves a map comes back on the next one.
 //! Energy never drops: what the historical server does once it is used up is not known.
 
-use std::{f32::consts::PI, io, sync::Arc};
+use std::{f32::consts::PI, io, sync::Arc, time::Duration};
 
 use tera_database::{AdoptOutcome, Companion, NewCompanion};
 use tera_datacenter::{CompanionItem, CompanionTemplate, RuntimeCatalog};
 use tera_protocol::{opcode, packets::*, wire::Packet};
+use tokio::time::Instant;
 
 use crate::{
     achievements::unix_seconds,
@@ -41,11 +42,11 @@ pub async fn dispatch(
             let request = C_REQUEST_SERVANT_INFO_LIST::decode(packet)?;
             Ok(vec![list(db, &catalog, visit, request.Mode).await?])
         }
-        opcode::C_REQUEST_SPAWN_SERVANT => {
+        opcode::C_REQUEST_SPAWN_SERVANT if visit.entered() => {
             let request = C_REQUEST_SPAWN_SERVANT::decode(packet)?;
             toggle(db, &catalog, visit, request).await
         }
-        opcode::C_REQUEST_DESPAWN_SERVANT => {
+        opcode::C_REQUEST_DESPAWN_SERVANT if visit.entered() => {
             C_REQUEST_DESPAWN_SERVANT::decode(packet)?;
             dismiss(db, visit).await
         }
@@ -151,8 +152,7 @@ pub async fn adopt(
             CompanionId: id as u64,
             Type: wire_type(template),
             ServantId: template.id,
-            Success: true,
-            ItemId: item,
+            ..Default::default()
         }
         .encode()?,
     ];
@@ -188,13 +188,28 @@ async fn toggle(
     }) else {
         return Ok(Vec::new());
     };
-    let frames = visit.set_follower(FollowerKind::Companion, Some(actor))?;
+    let frames = show(visit, &companion, actor)?;
     remember(db, owner, Some(companion.id)).await?;
     Ok(frames)
 }
 
+/// Puts `companion` beside its owner until it is dismissed or its time is over.
+fn show(visit: &mut Visit, companion: &Companion, actor: Follower) -> io::Result<Vec<Vec<u8>>> {
+    visit.companion_leaves_at = (companion.expires_at > 0).then(|| {
+        let left = (companion.expires_at - unix_seconds()).max(0) as u64;
+        Instant::now() + Duration::from_secs(left)
+    });
+    visit.set_follower(FollowerKind::Companion, Some(actor))
+}
+
+/// Takes the companion from its owner's side, also when its time is over.
+pub fn hide(visit: &mut Visit) -> io::Result<Vec<Vec<u8>>> {
+    visit.companion_leaves_at = None;
+    visit.set_follower(FollowerKind::Companion, None)
+}
+
 async fn dismiss(db: Database, visit: &mut Visit) -> io::Result<Vec<Vec<u8>>> {
-    let frames = visit.set_follower(FollowerKind::Companion, None)?;
+    let frames = hide(visit)?;
     remember(db, visit.character().Id, None).await?;
     Ok(frames)
 }
@@ -224,8 +239,11 @@ pub async fn enter(
             .map_err(io::Error::other)
     })
     .await?;
-    match active.and_then(|companion| actor(catalog, visit, &companion)) {
-        Some(actor) => visit.set_follower(FollowerKind::Companion, Some(actor)),
+    let Some(companion) = active else {
+        return Ok(Vec::new());
+    };
+    match actor(catalog, visit, &companion) {
+        Some(actor) => show(visit, &companion, actor),
         None => Ok(Vec::new()),
     }
 }

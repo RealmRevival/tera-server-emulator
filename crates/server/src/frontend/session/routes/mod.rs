@@ -77,7 +77,8 @@ pub(super) async fn run(
             Ok(Handled)
         }
         Handler::Companions => {
-            let Some(active) = entered(&mut session.visit) else {
+            // The client asks for the list while it still loads its first map.
+            let Some(active) = &mut session.visit else {
                 return Ok(Pass);
             };
             let (db, catalog) = (ctx.db.clone(), ctx.catalog.clone());

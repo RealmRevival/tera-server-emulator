@@ -37,8 +37,8 @@ pub struct Player {
     pub displayed: BTreeSet<i32>,
     /// The escorted NPC and the companion that walk behind this player.
     pub followers: Vec<Follower>,
-    /// Other players' followers on this player's screen, by game ID, with their owner.
-    pub displayed_followers: BTreeMap<u64, (i32, FollowerKind)>,
+    /// Game IDs of the other players' followers on this player's screen, by owner and kind.
+    pub displayed_followers: BTreeMap<(i32, FollowerKind), u64>,
     /// Despawns that did not fit this player's full mailbox. They are retried before any
     /// other peer frame, so a departed avatar or follower never lingers on screen.
     pub pending_despawns: Vec<Vec<u8>>,

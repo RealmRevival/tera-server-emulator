@@ -73,6 +73,13 @@ impl HeadlessClient {
         }
     }
     pub async fn connect(address: std::net::SocketAddr, account: &str, id: i32) -> Self {
+        let mut client = Self::select(address, account, id).await;
+        client.enter().await;
+        client
+    }
+
+    /// Logs in and selects a character, up to the first map to load.
+    pub async fn select(address: std::net::SocketAddr, account: &str, id: i32) -> Self {
         let mut client = Self::handshake(address).await;
         let mut login = vec![10, 0, 0, 0, 0, 0]; // name offset, empty ticket
         login.extend(account.encode_utf16().chain([0]).flat_map(u16::to_le_bytes));
@@ -98,6 +105,12 @@ impl HeadlessClient {
         client.expect(opcode::S_SELECT_USER).await;
         client.expect(opcode::S_LOGIN).await;
         client.entry = client.receive().await;
+        client
+    }
+
+    /// Reports the first map as loaded and reads what the server sends on entry.
+    pub async fn enter(&mut self) {
+        let client = self;
         client
             .write(frame(opcode::C_LOAD_TOPO_FIN, &[]).unwrap())
             .await;
@@ -127,7 +140,6 @@ impl HeadlessClient {
         client.expect(opcode::S_USER_BLOCK_LIST).await;
         // The first world entry of a connection announces the server in the system chat.
         client.expect(opcode::S_CHAT).await;
-        client
     }
 
     pub async fn send(&mut self, packet: impl Packet) {

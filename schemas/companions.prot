@@ -97,5 +97,6 @@ packet S_REGISTER_SERVANT_RESULT {
     int32 Type;
     int32 ServantId;
     bool Success = true;
-    uint32 ItemId;
+    # 1 came from fusion, 2 from evolution; the client ignores every other value.
+    int32 Origin = 0;
 }

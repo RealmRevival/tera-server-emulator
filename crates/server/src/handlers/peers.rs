@@ -8,7 +8,7 @@ use tera_protocol::{
 };
 
 use crate::{
-    followers,
+    followers::{self, Follower, FollowerKind},
     online::{Online, Player},
 };
 
@@ -81,7 +81,7 @@ impl Online {
         for peer in peers {
             if rebuild_receiver {
                 self.despawn(player, peer)?;
-                self.despawn_followers(player, peer, followers::SIGHT, &[])?;
+                self.hide_followers(player, peer, followers::SIGHT)?;
             }
             self.spawn(player, peer)?;
             self.spawn(peer, player)?;
@@ -108,42 +108,40 @@ impl Online {
         Ok(())
     }
 
-    /// Removes the followers of `owner` from the viewer's screen, except the IDs in `keep`.
-    fn despawn_followers(
-        &mut self,
-        viewer: i32,
-        owner: i32,
-        reason: i32,
-        keep: &[u64],
-    ) -> io::Result<()> {
+    /// Removes the followers of `owner` from the viewer's screen.
+    fn hide_followers(&mut self, viewer: i32, owner: i32, reason: i32) -> io::Result<()> {
         let viewer = self.players.get_mut(&viewer).unwrap();
-        let gone: Vec<_> = viewer
-            .displayed_followers
-            .iter()
-            .filter(|&(id, &(of, _))| of == owner && !keep.contains(id))
-            .map(|(&id, &(_, kind))| (id, kind))
-            .collect();
-        for (id, kind) in gone {
-            send_despawn(viewer, kind.despawn(id, reason)?);
-            viewer.displayed_followers.remove(&id);
+        for kind in FollowerKind::ALL {
+            if let Some(id) = viewer.displayed_followers.remove(&(owner, kind)) {
+                send_despawn(viewer, kind.despawn(id, reason)?);
+            }
         }
         Ok(())
     }
 
-    fn sync_followers(&mut self, viewer: i32, owner: i32, reason: i32) -> io::Result<()> {
-        let followers = &self.players[&owner].followers;
-        let shown = &self.players[&viewer].displayed_followers;
-        let current: Vec<_> = followers.iter().map(|follower| follower.id()).collect();
-        let new = followers
-            .iter()
-            .filter(|follower| !shown.contains_key(&follower.id()))
-            .map(|follower| Ok((follower.id(), follower.kind(), follower.spawn(reason)?)))
-            .collect::<io::Result<Vec<_>>>()?;
-        self.despawn_followers(viewer, owner, reason, &current)?;
-        let viewer = self.players.get_mut(&viewer).unwrap();
-        for (id, kind, frame) in new {
-            if viewer.displayed.contains(&owner) && viewer.mailbox.try_send(frame).is_ok() {
-                viewer.displayed_followers.insert(id, (owner, kind));
+    /// Brings the viewer's screen in line with the followers `owner` has.
+    pub fn sync_followers(&mut self, viewer: i32, owner: i32, reason: i32) -> io::Result<()> {
+        for kind in FollowerKind::ALL {
+            let source = &self.players[&owner];
+            let current = source.followers.iter().find(|actor| actor.kind() == kind);
+            let target = &self.players[&viewer];
+            let shown = target.displayed_followers.get(&(owner, kind)).copied();
+            if shown == current.map(Follower::id) {
+                continue;
+            }
+            let spawn = current
+                .filter(|_| target.displayed.contains(&owner))
+                .map(|actor| Ok::<_, io::Error>((actor.id(), actor.spawn(reason)?)))
+                .transpose()?;
+            let viewer = self.players.get_mut(&viewer).unwrap();
+            if let Some(id) = shown {
+                viewer.displayed_followers.remove(&(owner, kind));
+                send_despawn(viewer, kind.despawn(id, reason)?);
+            }
+            if let Some((id, frame)) = spawn
+                && viewer.mailbox.try_send(frame).is_ok()
+            {
+                viewer.displayed_followers.insert((owner, kind), id);
             }
         }
         Ok(())
@@ -183,7 +181,7 @@ impl Online {
         self.players.remove(&actor);
         let viewers: Vec<_> = self.players.values().map(|viewer| viewer.id).collect();
         for viewer in viewers {
-            let _ = self.despawn_followers(viewer, actor, followers::SUMMON, &[]);
+            let _ = self.hide_followers(viewer, actor, followers::SUMMON);
         }
         for viewer in self.players.values_mut() {
             if viewer.displayed.remove(&actor) {
@@ -265,6 +263,34 @@ mod tests {
             recent_skills: Default::default(),
             duel: None,
         }
+    }
+
+    #[test]
+    fn a_follower_that_meets_a_full_mailbox_is_shown_on_a_later_step() {
+        use tera_protocol::{opcode, packets::S_REQUEST_SPAWN_SERVANT};
+        let (viewer_mailbox, mut viewer_inbox) = mpsc::channel(1);
+        let (owner_mailbox, _owner_inbox) = mpsc::channel(8);
+        let mut online = Online::default();
+        let mut owner = player(2, owner_mailbox);
+        owner.x = 500.0;
+        owner.followers = vec![Follower::Companion(S_REQUEST_SPAWN_SERVANT {
+            GameId: 77,
+            ..Default::default()
+        })];
+        online.players.insert(1, player(1, viewer_mailbox));
+        online.players.insert(2, owner);
+        // The owner's own spawn fills the viewer's one-frame mailbox.
+        online.reconcile(1, false).unwrap();
+        let mut next = || {
+            let frame = viewer_inbox.try_recv().unwrap();
+            u16::from_le_bytes([frame[2], frame[3]])
+        };
+        assert_eq!(next(), opcode::S_SPAWN_USER);
+        assert!(online.players[&1].displayed_followers.is_empty());
+        followers::follow(&mut online, 2).unwrap();
+        assert_eq!(next(), opcode::S_REQUEST_SPAWN_SERVANT);
+        followers::follow(&mut online, 2).unwrap();
+        assert_eq!(next(), opcode::S_NPC_LOCATION);
     }
 
     #[test]

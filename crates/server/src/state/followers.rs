@@ -17,13 +17,15 @@ pub const SUMMON: i32 = 0;
 /// It comes into or goes out of a viewer's sight.
 pub const SIGHT: i32 = 1;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum FollowerKind {
     Escort,
     Companion,
 }
 
 impl FollowerKind {
+    pub const ALL: [Self; 2] = [Self::Escort, Self::Companion];
+
     pub fn despawn(self, id: u64, reason: i32) -> io::Result<Vec<u8>> {
         match self {
             Self::Escort => S_DESPAWN_NPC {
@@ -125,26 +127,31 @@ impl Follower {
 /// Moves the followers of `owner` one tick and tells the players who see them; returns the
 /// frames for the owner, none when every follower is close enough.
 pub fn follow(online: &mut Online, owner: i32) -> io::Result<Vec<Vec<u8>>> {
-    online.reconcile_followers(owner)?;
     let Some(player) = online.players.get_mut(&owner) else {
         return Ok(Vec::new());
     };
     let position = [player.x, player.y, player.z];
     let mut frames = Vec::new();
     for follower in &mut player.followers {
-        let id = follower.id();
         if let Some(frame) = follower.step(position)? {
-            frames.push((id, frame));
+            frames.push((follower.kind(), follower.id(), frame));
         }
     }
-    for (id, frame) in &frames {
+    // Viewers whose full mailbox refused the follower get another try.
+    let mut missing = Vec::new();
+    for (kind, id, frame) in &frames {
         for peer in online.players.values() {
-            if peer.displayed_followers.contains_key(id) {
+            if peer.displayed_followers.get(&(owner, *kind)) == Some(id) {
                 let _ = peer.mailbox.try_send(frame.clone());
+            } else if peer.displayed.contains(&owner) {
+                missing.push(peer.id);
             }
         }
     }
-    Ok(frames.into_iter().map(|(_, frame)| frame).collect())
+    for viewer in missing {
+        online.sync_followers(viewer, owner, SUMMON)?;
+    }
+    Ok(frames.into_iter().map(|(_, _, frame)| frame).collect())
 }
 
 pub fn next_tick() -> Instant {

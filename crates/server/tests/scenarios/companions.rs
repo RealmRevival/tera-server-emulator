@@ -58,8 +58,7 @@ async fn use_item(client: &mut TestClient, item: u32) {
 async fn adopt(client: &mut TestClient, item: u32) -> ServantInfo {
     use_item(client, item).await;
     let registered = client.receive_next::<S_REGISTER_SERVANT_RESULT>().await;
-    assert!(registered.Success);
-    assert_eq!(registered.ItemId, item);
+    assert_eq!((registered.Success, registered.Origin), (true, 0));
     client.expect(opcode::S_INVEN_USERDATA).await;
     let list = client.receive_next::<S_REQUEST_SERVANT_INFO_LIST>().await;
     assert_eq!(list.Mode, 0);
@@ -278,12 +277,72 @@ async fn the_active_companion_returns_after_a_map_change_and_a_relog() {
     server.await.unwrap();
 }
 
-/// Connects once the previous session has let go of the character.
-async fn relog(db: &Database, address: std::net::SocketAddr, account: &str, id: i32) -> TestClient {
+/// The client asks for its companions between the map to load and the loaded map.
+#[tokio::test]
+async fn the_list_is_answered_while_the_first_map_loads() {
+    let temp = tempfile::tempdir().unwrap();
+    let (db, catalog) = companion_world(&temp, 10);
+    let (address, server) = host_test_world(db.clone(), catalog, None, 2).await;
+    let mut alice = TestClient::connect(address, "first", 1).await;
+    let pet = adopt(&mut alice, PET_ITEM).await;
+    summon(&mut alice, &pet).await;
+    alice.receive_next::<S_REQUEST_SPAWN_SERVANT>().await;
+    drop(alice);
+
+    left_world(&db, "first", 1).await;
+    let mut alice = TestClient::select(address, "first", 1).await;
+    // Only the list is ready this early; a summon waits for the world.
+    summon(&mut alice, &pet).await;
+    let early = list(&mut alice, 1).await;
+    assert_eq!((early.Mode, early.Storage), (1, 10));
+    assert_eq!(early.Servants, std::slice::from_ref(&pet));
+    alice.enter().await;
+    let back = alice.receive_next::<S_REQUEST_SPAWN_SERVANT>().await;
+    assert_eq!(back.CompanionId, pet.CompanionId);
+    drop(alice);
+    server.await.unwrap();
+}
+
+#[tokio::test]
+async fn a_timed_companion_leaves_everyones_sight_when_its_time_is_over() {
+    let temp = tempfile::tempdir().unwrap();
+    let (db, catalog) = companion_world(&temp, 10);
+    let (address, server) = host_test_world(db, catalog, None, 2).await;
+    let mut alice = TestClient::connect(address, "first", 1).await;
+    let mut boris = TestClient::connect(address, "second", 2).await;
+    let timed = adopt(&mut alice, TIMED_ITEM).await;
+    rusqlite::Connection::open(temp.path().join("test.db"))
+        .unwrap()
+        .execute("UPDATE owned_companions SET expires_at=unixepoch()+2", [])
+        .unwrap();
+    summon(&mut alice, &timed).await;
+    let mut out = Vec::new();
+    for client in [&mut alice, &mut boris] {
+        out.push(client.receive_next::<S_REQUEST_SPAWN_SERVANT>().await);
+    }
+    for (client, out) in [&mut alice, &mut boris].into_iter().zip(out) {
+        let gone = client.receive_next::<S_REQUEST_DESPAWN_SERVANT>().await;
+        assert_eq!((gone.GameId, gone.Reason), (out.GameId, 0));
+    }
+    // Neither the list nor a summon knows it any more.
+    assert!(list(&mut alice, 0).await.Servants.is_empty());
+    summon(&mut alice, &timed).await;
+    ping_only(&mut alice).await;
+    drop((alice, boris));
+    server.await.unwrap();
+}
+
+/// Waits until the previous session has let go of the character.
+async fn left_world(db: &Database, account: &str, id: i32) {
     while db.lock().select(account, id).unwrap().is_none() {
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
     db.lock().release(id);
+}
+
+/// Connects once the previous session has let go of the character.
+async fn relog(db: &Database, address: std::net::SocketAddr, account: &str, id: i32) -> TestClient {
+    left_world(db, account, id).await;
     TestClient::connect(address, account, id).await
 }
 

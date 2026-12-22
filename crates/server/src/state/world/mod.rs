@@ -96,6 +96,8 @@ pub struct Visit {
     pub mount_id: u32,
     abnormalities: Abnormalities,
     pub follower_tick: Option<tokio::time::Instant>,
+    /// When the time of the companion that is out is over.
+    pub companion_leaves_at: Option<tokio::time::Instant>,
     /// Quest state that lives only for the session: escorts, defences, hidden trackers and
     /// the cached journal.
     pub quest: QuestSession,
@@ -330,6 +332,7 @@ impl Visit {
                 mount_id: 0,
                 abnormalities: Abnormalities::default(),
                 follower_tick: None,
+                companion_leaves_at: None,
                 quest: QuestSession {
                     escort: None,
                     defence: None,
