@@ -295,7 +295,8 @@ pub fn strong_gear(temp: &tempfile::TempDir, duration_ms: u32) -> tera_server::D
             r#"{"equipment":{"299001":50,"299002":50},"cooldowns":{},
                 "categories":{"299001":"dual","299002":"bodyLeather"}}"#,
         ),
-        // Debilitate: both resistances fall by a fifth of the caster's physical one.
+        // Debilitate: both resistances fall by a fifth of the caster's physical one. At rate 1
+        // one in twenty would be resisted.
         (
             "abnormalities.json",
             r#"[{"Id":200302,"DurationMs":DEBUFF_MS,"StatEffects":[
@@ -306,10 +307,10 @@ pub fn strong_gear(temp: &tempfile::TempDir, duration_ms: u32) -> tera_server::D
             "player_skills.json",
             r#"[{"TemplateId":10101,"SkillId":10100,"AttackRange":300.0,"AttackAngle":360.0,
                  "PhysicalFactor":1.0,"MagicalFactor":1.0,"DamageType":"Physical","StageDurationsMs":[100],
-                 "TargetAbnormalities":[{"AbnormalityId":200302,"DelayMs":0}],
+                 "TargetAbnormalities":[{"AbnormalityId":200302,"DelayMs":0,"Landing":{"Rate":10.0}}],
                  "Impacts":[{"DelayMs":0,"Power":10.0,"Areas":[{"Radius":300.0,"Angle":360.0,"Atk":1.0}]}]},
                 {"TemplateId":10101,"SkillId":10200,"AttackRange":300.0,"AttackAngle":360.0,"StageDurationsMs":[100],
-                 "TargetAbnormalities":[{"AbnormalityId":200302,"DelayMs":0}],
+                 "TargetAbnormalities":[{"AbnormalityId":200302,"DelayMs":0,"Landing":{"Rate":10.0}}],
                  "Impacts":[{"DelayMs":0,"Power":0.001,"Areas":[{"Radius":300.0,"Angle":360.0,"Atk":1.0}]}]}]"#,
         ),
     ] {
