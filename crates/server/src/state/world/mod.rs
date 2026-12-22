@@ -144,6 +144,7 @@ pub struct Contracts {
     pub(crate) evolution: Option<i32>,
     pub(crate) expansion: Option<i32>,
     pub(crate) parcel: Option<crate::handlers::mail::Draft>,
+    pub(crate) travel: Option<crate::handlers::travel::TravelContract>,
     pub ingame_store: Option<i32>,
     pub merchant: Option<Merchant>,
     pub(crate) pending_recipe: Option<crate::consumables::PendingRecipe>,

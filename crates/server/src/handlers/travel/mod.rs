@@ -1,0 +1,129 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+//! Journeys a player chooses: teleport scrolls, the Village Atlas and "Unstuck" of the system
+//! menu. They all end in [`crate::teleports`].
+
+pub(crate) mod scrolls;
+mod unstuck;
+mod villages;
+
+use std::{
+    io,
+    sync::{
+        Arc,
+        atomic::{AtomicI32, Ordering},
+    },
+};
+
+use tera_datacenter::RuntimeCatalog;
+use tera_protocol::{opcode, packets::*, wire::Packet};
+
+use crate::{persistence::Database, world::Visit};
+
+/// The contract of the journey being chosen. A player has one at a time.
+#[derive(Clone, Copy)]
+pub(crate) struct TravelContract {
+    id: i32,
+    offer: Offer,
+}
+
+#[derive(Clone, Copy)]
+enum Offer {
+    /// The countdown of "Unstuck".
+    Unstuck,
+    /// The village list of an atlas: the item and its instance.
+    Villages { item: u32, db_id: Option<i64> },
+}
+
+impl Offer {
+    /// The client's contract type.
+    fn kind(self) -> i32 {
+        match self {
+            Self::Unstuck => 16,
+            Self::Villages { .. } => 54,
+        }
+    }
+}
+
+/// Answers the requests of a journey; `None` leaves the packet to another handler.
+pub async fn dispatch(
+    db: Database,
+    catalog: Arc<RuntimeCatalog>,
+    visit: &mut Visit,
+    code: u16,
+    packet: &[u8],
+) -> io::Result<Option<Vec<Vec<u8>>>> {
+    match code {
+        opcode::C_REQUEST_RET_VILLAGE_INFO => scrolls::describe(db, &catalog, visit, packet)
+            .await
+            .map(Some),
+        opcode::C_TELEPORT_TO_VILLAGE => villages::choose(&catalog, visit, packet).map(Some),
+        opcode::C_MAIN_MENU_COMMAND_EXEC => unstuck::command(db, visit, packet).await.map(Some),
+        opcode::C_REQUEST_CONTRACT => {
+            if C_REQUEST_CONTRACT::decode(packet)?.Type == Offer::Unstuck.kind() {
+                return unstuck::count_down(visit).map(Some);
+            }
+            Ok(None)
+        }
+        opcode::C_CANCEL_CONTRACT => {
+            let request = C_CANCEL_CONTRACT::decode(packet)?;
+            match visit.contracts.travel {
+                Some(open) if open.offer.kind() == request.Type && open.id == request.Id => {
+                    close(visit).map(Some)
+                }
+                _ => Ok(None),
+            }
+        }
+        _ => Ok(None),
+    }
+}
+
+/// Uses a travel item; `None` when `item` is none.
+pub async fn use_item(
+    db: Database,
+    catalog: Arc<RuntimeCatalog>,
+    visit: &mut Visit,
+    item: u32,
+    db_id: Option<i64>,
+) -> io::Result<Option<Vec<Vec<u8>>>> {
+    if catalog.items.is_village_atlas(item) {
+        return villages::open(db, &catalog, visit, item, db_id)
+            .await
+            .map(Some);
+    }
+    scrolls::read(db, &catalog, visit, item, db_id).await
+}
+
+/// Opens the contract of `offer` in place of the one before.
+fn open(visit: &mut Visit, offer: Offer) -> io::Result<Vec<Vec<u8>>> {
+    static NEXT_ID: AtomicI32 = AtomicI32::new(70_000);
+    let mut frames = close(visit)?;
+    let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
+    visit.contracts.travel = Some(TravelContract { id, offer });
+    frames.push(
+        S_REQUEST_CONTRACT {
+            SenderName: visit.character().Name.clone(),
+            SenderId: visit.game_id(),
+            Type: offer.kind(),
+            Id: id,
+            ..Default::default()
+        }
+        .encode()?,
+    );
+    Ok(frames)
+}
+
+/// Ends the open contract, if any.
+fn close(visit: &mut Visit) -> io::Result<Vec<Vec<u8>>> {
+    let Some(open) = visit.contracts.travel.take() else {
+        return Ok(Vec::new());
+    };
+    Ok(vec![
+        S_CANCEL_CONTRACT {
+            SenderId: visit.game_id(),
+            Type: open.offer.kind(),
+            Id: open.id,
+            ..Default::default()
+        }
+        .encode()?,
+    ])
+}

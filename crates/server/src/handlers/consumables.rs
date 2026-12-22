@@ -176,7 +176,8 @@ async fn use_configured_item(
     {
         return Ok(Some(frames));
     }
-    if let Some(frames) = super::scrolls::read(db.clone(), catalog.clone(), visit, item, id).await?
+    if let Some(frames) =
+        super::travel::use_item(db.clone(), catalog.clone(), visit, item, id).await?
     {
         return Ok(Some(frames));
     }

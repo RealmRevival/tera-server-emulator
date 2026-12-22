@@ -77,6 +77,42 @@ pub fn dungeon_clear(
         .copied()
 }
 
+/// A flight a Pegasus NPC offers (`services/pegasus_routes.tsv`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PegasusRoute {
+    /// The list of routes this one belongs to; an NPC offers one list.
+    pub menu: i32,
+    pub route: i32,
+    /// `PegasusPaths` path of the client.
+    pub path: i32,
+    pub fee: i64,
+    pub min_level: i32,
+    /// `StrSheet_Region` names of both ends.
+    pub start_region: i32,
+    pub destination_region: i32,
+    /// The flight starts without the client's map.
+    pub direct: bool,
+}
+
+/// Every Pegasus route, menu by menu.
+pub fn pegasus_routes() -> &'static [PegasusRoute] {
+    static TABLE: OnceLock<Vec<PegasusRoute>> = OnceLock::new();
+    TABLE.get_or_init(|| {
+        rows(crate::tables::PEGASUS_ROUTES)
+            .map(|row| PegasusRoute {
+                menu: row.get(0),
+                route: row.get(1),
+                path: row.get(2),
+                fee: row.get(3),
+                min_level: row.get(4),
+                start_region: row.get(5),
+                destination_region: row.get(6),
+                direct: row.get::<u8>(7) != 0,
+            })
+            .collect()
+    })
+}
+
 /// Whether a travel item stays in the bag when it is used
 /// (`services/reusable_travel_items.tsv`), like the timed Village Atlas.
 pub fn is_reusable_travel_item(item: u32) -> bool {

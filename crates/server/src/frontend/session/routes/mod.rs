@@ -55,6 +55,7 @@ pub(super) async fn run(
         Handler::Inventory => inventory(session, ctx, code, packet).await,
         Handler::Journal => journal(session, ctx, code, packet).await,
         Handler::Services => services(session, ctx, code, packet).await,
+        Handler::Travel => travel(session, ctx, code, packet).await,
         Handler::AccountSettings => account_settings(session, ctx, packet).await,
         Handler::UserSettings => user_settings(session, ctx, packet).await,
         Handler::SectionVisit => section_visit(session, ctx, packet).await,

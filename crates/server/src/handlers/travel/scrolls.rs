@@ -4,7 +4,7 @@
 //! scroll is used up together with the teleport at its end, so a cast that is broken off costs
 //! nothing. The destination always comes from the item, never from the request.
 
-use std::{io, sync::Arc, time::Duration};
+use std::{io, time::Duration};
 
 use tera_database::{Container, Fare};
 use tera_datacenter::{RecallTarget, RuntimeCatalog};
@@ -56,7 +56,12 @@ fn destination(visit: &Visit, target: RecallTarget) -> Option<Destination> {
     }
 }
 
-async fn holds(db: Database, visit: &Visit, item: u32, db_id: Option<i64>) -> io::Result<bool> {
+pub(super) async fn holds(
+    db: Database,
+    visit: &Visit,
+    item: u32,
+    db_id: Option<i64>,
+) -> io::Result<bool> {
     let owner = visit.character().Id;
     with_database(db, move |store| {
         Ok(store
@@ -69,7 +74,7 @@ async fn holds(db: Database, visit: &Visit, item: u32, db_id: Option<i64>) -> io
 }
 
 /// `C_REQUEST_RET_VILLAGE_INFO`: names the region a scroll in the player's bag leads to.
-pub async fn describe(
+pub(super) async fn describe(
     db: Database,
     catalog: &RuntimeCatalog,
     visit: &Visit,
@@ -95,26 +100,27 @@ pub async fn describe(
     ])
 }
 
+/// Whether the living player may use `item` again.
+pub(super) fn ready(catalog: &RuntimeCatalog, visit: &Visit, item: u32) -> bool {
+    visit.vitals().hp > 0 && visit.item_ready(cooldown_key(catalog, item))
+}
+
 /// Starts reading `item`; `None` when it is no scroll.
-pub async fn read(
+pub(super) async fn read(
     db: Database,
-    catalog: Arc<RuntimeCatalog>,
+    catalog: &RuntimeCatalog,
     visit: &mut Visit,
     item: u32,
     db_id: Option<i64>,
 ) -> io::Result<Option<Vec<Vec<u8>>>> {
-    let Some(recall) = catalog.items.recall(item) else {
-        return Ok(None);
-    };
-    let Some(skill) = catalog
+    let Some(recall) = catalog
         .items
-        .link_skill(item)
-        .and_then(|skill| u32::try_from(skill).ok())
-        .filter(|_| recall.target != RecallTarget::Chosen)
+        .recall(item)
+        .filter(|recall| recall.target != RecallTarget::Chosen)
     else {
         return Ok(None);
     };
-    if visit.vitals().hp <= 0 || !visit.item_ready(cooldown_key(&catalog, item)) {
+    if !ready(catalog, visit, item) {
         return Ok(Some(Vec::new()));
     }
     if !holds(db, visit, item, db_id).await? {
@@ -123,12 +129,32 @@ pub async fn read(
     if destination(visit, recall.target).is_none() {
         return system_message("SMT_TOWN_TELEPORT_CANT_USE", &[]).map(Some);
     }
+    cast(catalog, visit, item, db_id, recall.target).map(Some)
+}
+
+/// Casts the skill of `item`, which leads to `target` at its end.
+pub(super) fn cast(
+    catalog: &RuntimeCatalog,
+    visit: &mut Visit,
+    item: u32,
+    db_id: Option<i64>,
+    target: RecallTarget,
+) -> io::Result<Vec<Vec<u8>>> {
+    let (Some(recall), Some(skill)) = (
+        catalog.items.recall(item),
+        catalog
+            .items
+            .link_skill(item)
+            .and_then(|skill| u32::try_from(skill).ok()),
+    ) else {
+        return Ok(Vec::new());
+    };
     let reading = Reading {
         item,
         db_id,
-        target: recall.target,
+        target,
     };
-    crate::combat::read_scroll(visit, skill, recall.cast_ms, reading).map(Some)
+    crate::combat::read_scroll(visit, skill, recall.cast_ms, reading)
 }
 
 fn cooldown_key(catalog: &RuntimeCatalog, item: u32) -> ItemCooldown {

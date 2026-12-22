@@ -302,3 +302,22 @@ pub(super) async fn services(
     }
     Ok(Handled)
 }
+
+pub(super) async fn travel(
+    session: &mut Session,
+    ctx: &ServerContext,
+    code: u16,
+    packet: &[u8],
+) -> io::Result<Outcome> {
+    let Some(active) = entered(&mut session.visit) else {
+        return Ok(Pass);
+    };
+    let (db, catalog) = (ctx.db.clone(), ctx.catalog.clone());
+    match crate::handlers::travel::dispatch(db, catalog, active, code, packet).await? {
+        Some(frames) => {
+            session.out.send_all(frames).await?;
+            Ok(Handled)
+        }
+        None => Ok(Pass),
+    }
+}

@@ -480,7 +480,7 @@ async fn connect_party(address: std::net::SocketAddr) -> (TestClient, TestClient
 async fn acknowledged_transfer_preserves_party_membership() {
     let (address, server) = start_test_world(None).await;
     let (mut alice, mut boris) = connect_party(address).await;
-    alice.send(C_TELEPORT_TO_VILLAGE::default()).await;
+    alice.unstuck().await;
     alice.receive_next::<S_LOAD_TOPO>().await;
     alice
         .write(frame(opcode::C_LOAD_TOPO_FIN, &[]).unwrap())
@@ -507,7 +507,7 @@ async fn acknowledged_transfer_preserves_party_membership() {
 async fn disconnect_during_transfer_releases_the_party() {
     let (address, server) = start_test_world(None).await;
     let (mut alice, mut boris) = connect_party(address).await;
-    alice.send(C_TELEPORT_TO_VILLAGE::default()).await;
+    alice.unstuck().await;
     alice.receive_next::<S_LOAD_TOPO>().await;
     // The old presence has gone, but the party still owns this session until disconnect.
     drop(alice);

@@ -30,6 +30,7 @@ Compact TSV tables for server gameplay balance and rules. The `tera-assets` crat
 | `progression/class_levels.tsv` | Maximum HP and MP by class and level |
 | `progression/item_levels.tsv` | Equipment level of each item with an `itemLevelId` (base level, per-enchant and per-step additions); the character item level weights these by slot |
 | `progression/equipment_evolution.tsv` | Gear that evolves into another item: required enchant, result, whether it must be bound, price and materials (`item:amount`). Holds the certain evolutions of items without masterwork or awakening whose result matches the client's `EquipmentEvolutionData`; chance-based ones are left out |
+| `services/pegasus_routes.tsv` | Pegasus routes per menu: flight path, fee, least level, region names of both ends, and whether the flight starts without the map. The Village Atlas lists their destinations |
 | `services/reusable_travel_items.tsv` | Teleport scrolls and Village Atlases that stay in the bag when used |
 | `services/merchant_items.tsv` | Goods of each world merchant in shop order, with `buyPrice` x `priceRevision` and the `sellPrice` paid back |
 | `progression/levels.tsv` | Cumulative XP threshold to leave each level (`StatByLevel.expNeeded`) |

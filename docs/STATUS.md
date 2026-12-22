@@ -3,6 +3,7 @@
 ## Travel (2026-12-22)
 
 - Teleport scrolls (catalog format 75 adds the `Teleport` effect of item skills): the region question, the 10 s cast and the teleport run headless; the scroll is taken together with the arrival. Encrypted scenarios cover a broken-off cast, a forged destination, the cooldown and the Safe Haven rules. No desktop run yet.
+- The Village Atlas lists the destinations of the Pegasus routes and leads to one choice per opening. "Unstuck" of the system menu runs through its own request and contract 16. Both headless only.
 
 Pinned emu-reporting for playtest pagination and DataCenter coverage. Summary output matched all existing register pages on isolated copies. Game data and labels remain local.
 
@@ -280,7 +281,7 @@ The Rust storefront handler verified native type 9 contracts, mixed purchase and
 
 Quest progression and enchanting persistence pass transactional regression tests. Configured enchanting, catalog-driven health/mana potions, and companion registration through item use pass encrypted-client tests.
 
-Encrypted Rust tests now also cover glyphs/crests (`C_CREST_APPLY`, `C_CREST_APPLY_LIST`, `C_CREST_DISAPPLY_ALL`), native mail/parcel UI (`C_LIST_PARCEL`, `C_SHOW_PARCEL_MESSAGE`, `C_RECV_PARCEL`, `C_DELETE_PARCEL`, `C_SET_SEND_PARCEL_ITEM`, `C_SEND_PARCEL`), web shop link (`C_SHOW_AWESOMIUMWEB_SHOP`), and unstuck (`C_TELEPORT_TO_VILLAGE`). `crates/server/src/status.rs` serves `/shop`, `/api/shop/catalog`, `/api/shop/buy`, and `/api/gm/command`. `crates/launcher` compiles on Windows with 1–4 client multiboxing, online player roster, GM Console, and log viewer. `crates/datacenter` provides `find-string`, `patch-datacenter`, and `restore-datacenter`. All 34 Rust workspace tests pass with zero Clippy warnings.
+Encrypted Rust tests now also cover glyphs/crests (`C_CREST_APPLY`, `C_CREST_APPLY_LIST`, `C_CREST_DISAPPLY_ALL`), native mail/parcel UI (`C_LIST_PARCEL`, `C_SHOW_PARCEL_MESSAGE`, `C_RECV_PARCEL`, `C_DELETE_PARCEL`, `C_SET_SEND_PARCEL_ITEM`, `C_SEND_PARCEL`), web shop link (`C_SHOW_AWESOMIUMWEB_SHOP`), and "Unstuck" (`C_MAIN_MENU_COMMAND_EXEC`). `crates/server/src/status.rs` serves `/shop`, `/api/shop/catalog`, `/api/shop/buy`, and `/api/gm/command`. `crates/launcher` compiles on Windows with 1–4 client multiboxing, online player roster, GM Console, and log viewer. `crates/datacenter` provides `find-string`, `patch-datacenter`, and `restore-datacenter`. All 34 Rust workspace tests pass with zero Clippy warnings.
 
 Encrypted Rust tests now also verify the full quest dialog and marker reconciliation lifecycle (available/active/turn-in markers via `S_SPAWN_NPC`, `S_QUEST_VILLAGER_INFO`, and `S_WORLD_QUEST_VILLAGER_INFO`, offer/visit/turn-in, class-filtered rewards, level-up, and auto-chained follow-ups), action combat and NPC simulation (skill cooldowns, MP cost, `C_SET_TARGET_INFO` -> `S_SHOW_HP`, damage, kill-quest progression, loot drop spawning and pickup, NPC respawn, aggressive NPC retaliation, player death and `C_REVIVE_NOW`), work objects -> movies (`C_END_MOVIE`) -> atomic quest teleports (`S_LOAD_TOPO`), and skill learning, mounts with combat auto-dismount, and timed abnormalities (`S_ABNORMALITY_BEGIN`/`REFRESH`/`END`). All 32 Rust workspace tests pass with zero Clippy warnings.
 

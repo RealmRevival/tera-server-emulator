@@ -22,10 +22,10 @@ pub(crate) mod paperdoll;
 pub(crate) mod party;
 pub(crate) mod peers;
 pub(crate) mod quests;
-pub(crate) mod scrolls;
 pub(crate) mod services;
 pub(crate) mod social;
 pub(crate) mod teleports;
+pub(crate) mod travel;
 pub(crate) mod work_objects;
 
 use std::io;
@@ -104,6 +104,7 @@ pub enum Handler {
     Inventory,
     Journal,
     Services,
+    Travel,
     AccountSettings,
     UserSettings,
     SectionVisit,
@@ -138,6 +139,7 @@ impl Handler {
             Self::Inventory => "session.route.inventory",
             Self::Journal => "session.route.journal",
             Self::Services => "session.route.services",
+            Self::Travel => "session.route.travel",
             Self::AccountSettings => "session.route.account_settings",
             Self::UserSettings => "session.route.user_settings",
             Self::SectionVisit => "session.route.section_visit",
@@ -273,12 +275,15 @@ impl Registry {
             C_RECV_PARCEL => C_RECV_PARCEL => Services,
             C_DELETE_PARCEL => C_DELETE_PARCEL => Services,
             C_REQUEST_COUPON_LIST => C_REQUEST_COUPON_LIST => Services,
-            C_TELEPORT_TO_VILLAGE => C_TELEPORT_TO_VILLAGE => Services,
+            C_REQUEST_CONTRACT => C_REQUEST_CONTRACT => Travel,
+            C_CANCEL_CONTRACT => C_CANCEL_CONTRACT => Travel,
+            C_REQUEST_RET_VILLAGE_INFO => C_REQUEST_RET_VILLAGE_INFO => Travel,
+            C_TELEPORT_TO_VILLAGE => C_TELEPORT_TO_VILLAGE => Travel,
+            C_MAIN_MENU_COMMAND_EXEC => C_MAIN_MENU_COMMAND_EXEC => Travel,
             C_ADD_TELEPORT_TO_POS_LIST => C_ADD_TELEPORT_TO_POS_LIST => Services,
             C_DELETE_TELEPORT_TO_POS_LIST => C_DELETE_TELEPORT_TO_POS_LIST => Services,
             C_TELEPORT_TO_POS => C_TELEPORT_TO_POS => Services,
             C_REPLY_TELEPORT => C_REPLY_TELEPORT => Services,
-            C_REQUEST_RET_VILLAGE_INFO => C_REQUEST_RET_VILLAGE_INFO => Services,
             C_DUNGEON_COOL_TIME_LIST => C_DUNGEON_COOL_TIME_LIST => Services,
             C_RESET_ALL_DUNGEON => C_RESET_ALL_DUNGEON => Services,
             C_DUNGEON_CLEAR_COUNT_LIST => C_DUNGEON_CLEAR_COUNT_LIST => Services,

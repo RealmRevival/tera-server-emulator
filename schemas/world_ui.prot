@@ -487,7 +487,36 @@ packet S_REPLY_RET_VILLAGE_INFO {
     int32 Reason = 0;
 }
 
+# The Village Atlas: contract 54 with the list, and the region the player chose from it.
+struct VillageEntry {
+    int32 Region;
+    int32 Continent;
+    float X;
+    float Y;
+    float Z;
+}
+
+packet S_VILLAGE_LIST_TO_TELEPORT {
+    array<VillageEntry> Villages;
+}
+
 packet C_TELEPORT_TO_VILLAGE {
     stamp Stamp;
-    uint32 Id = 0;
+    int32 Region;
+}
+
+# "Unstuck" of the system menu is Menu 1. Action 0 asks where it leads, a yes requests contract
+# 16, Action 1 of the server starts the client's countdown and Action 2 of the client ends it.
+packet C_MAIN_MENU_COMMAND_EXEC {
+    int32 Menu;
+    int32 Action;
+}
+
+# DelaySec: how long the player still has to wait before the next use. Region: a StrSheet_Region
+# name.
+packet S_MAIN_MENU_COMMAND {
+    int32 Menu;
+    int32 Action;
+    int32 DelaySec = 0;
+    int32 Region = 0;
 }

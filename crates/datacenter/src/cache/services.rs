@@ -7,7 +7,76 @@ pub const VILLAGER_SERVICE_MERCHANT: u16 = 1 << 0;
 pub const VILLAGER_SERVICE_BANKER: u16 = 1 << 1;
 pub const VILLAGER_SERVICE_SKILL_TRAINER: u16 = 1 << 6;
 
+/// A Pegasus flight path of the client (`PegasusPaths`), thinned out to a step per second.
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct FlightPath {
+    pub id: i32,
+    /// One stage, or two when the flight changes continents on the way.
+    pub stages: Vec<FlightStage>,
+}
+
+/// The part of a flight on one continent. Its times start at zero.
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct FlightStage {
+    /// The field continent at the end of the stage, not the larger one it is a part of.
+    pub continent: i32,
+    /// Heading at its end.
+    pub heading: i16,
+    pub steps: Vec<FlightStep>,
+}
+
+/// Where a flight is at a time after its start.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct FlightStep {
+    pub time_ms: u32,
+    pub xyz: [f32; 3],
+}
+
+impl FlightPath {
+    /// Continent, position and heading of the landing.
+    pub fn landing(&self) -> Option<(i32, [f32; 3], i16)> {
+        let stage = self.stages.last()?;
+        Some((stage.continent, stage.steps.last()?.xyz, stage.heading))
+    }
+}
+
+/// A town the Village Atlas leads to.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct VillageArrival {
+    /// `StrSheet_Region` name, which the client sends back as its choice.
+    pub region: i32,
+    pub continent: i32,
+    pub xyz: [f32; 3],
+}
+
 impl RuntimeCatalog {
+    pub fn flight_path(&self, id: i32) -> Option<&FlightPath> {
+        self.flight_paths.get(&id)
+    }
+
+    /// The towns of the Village Atlas by region: every destination of a Pegasus, at the landing
+    /// of the first route that leads there.
+    pub fn villages(&self) -> Vec<VillageArrival> {
+        let mut villages = BTreeMap::new();
+        for route in tera_assets::pegasus_routes() {
+            if let Some((continent, xyz, _)) =
+                self.flight_path(route.path).and_then(FlightPath::landing)
+            {
+                villages
+                    .entry(route.destination_region)
+                    .or_insert(VillageArrival {
+                        region: route.destination_region,
+                        continent,
+                        xyz,
+                    });
+            }
+        }
+        villages.into_values().collect()
+    }
+
     /// Service bitmask for a world NPC from `villager_services.json` (`0` if none).
     pub fn villager_services(&self, npc: QuestNpc) -> u16 {
         self.villager_services.get(&npc).copied().unwrap_or(0)

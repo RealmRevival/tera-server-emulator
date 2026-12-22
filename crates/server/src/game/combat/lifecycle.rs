@@ -133,8 +133,9 @@ pub async fn tick(
             .is_some_and(|action| action.action_id == action_id)
     {
         frames.extend(end_cast(visit)?);
-        frames
-            .extend(crate::handlers::scrolls::arrive(db.clone(), &catalog, visit, reading).await?);
+        frames.extend(
+            crate::handlers::travel::scrolls::arrive(db.clone(), &catalog, visit, reading).await?,
+        );
         if !visit.entered() {
             return Ok(frames);
         }

@@ -58,6 +58,7 @@ tables! {
     PASSIVITY_EFFECTS => "coverage/passivity_effects.tsv",
     QUEST_TASKS => "coverage/quest_tasks.tsv",
     ITEM_LEVELS => "progression/item_levels.tsv",
+    PEGASUS_ROUTES => "services/pegasus_routes.tsv",
     REUSABLE_TRAVEL_ITEMS => "services/reusable_travel_items.tsv",
     MERCHANT_ITEMS => "services/merchant_items.tsv",
     DUNGEONS => "services/dungeons.tsv",

@@ -75,9 +75,7 @@ async fn encrypted_client_reconnects_after_shutdown_during_travel() {
             .unwrap();
         let server = spawn_server(cfg).await.unwrap();
         let mut first = common::HeadlessClient::connect(server.game_addr, "first", 1).await;
-        first
-            .send(tera_protocol::packets::C_TELEPORT_TO_VILLAGE::default())
-            .await;
+        first.unstuck().await;
         let target = first
             .receive_next::<tera_protocol::packets::S_LOAD_TOPO>()
             .await;

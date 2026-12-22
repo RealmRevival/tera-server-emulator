@@ -132,6 +132,9 @@ pub struct ItemCatalog {
     pub(crate) untradable: BTreeSet<u32>,
     #[serde(skip)]
     use_effects: HashMap<u32, ItemUseEffect>,
+    /// Items that open the village list (`combatItemType="TELEPORT_TO_VILLAGE"`).
+    #[serde(skip)]
+    village_atlases: Vec<u32>,
     /// Scrolls that teleport their reader.
     #[serde(skip)]
     recalls: HashMap<u32, Recall>,
@@ -208,6 +211,7 @@ impl ItemCatalog {
         };
         let bag_slot_tickets = of_type("INC_INVEN_SLOT");
         let pocket_slot_tickets = of_type("INC_POCKET_SLOT");
+        let village_atlases = of_type("TELEPORT_TO_VILLAGE");
         let vehicle_skills: HashMap<u32, u32> = uses
             .iter()
             .filter(|row| row.link_skill_id > 0 && row.vehicle_id > 0)
@@ -218,6 +222,7 @@ impl ItemCatalog {
             items.use_effects = use_effects;
             items.pickup_effects = pickup_effects;
             items.recalls = recalls;
+            items.village_atlases = village_atlases;
             items.link_skills = link_skills;
             items.skillbooks = skillbooks;
             items.vehicle_skills = vehicle_skills;
@@ -229,6 +234,7 @@ impl ItemCatalog {
             use_effects,
             pickup_effects,
             recalls,
+            village_atlases,
             link_skills,
             skillbooks,
             vehicle_skills,
@@ -302,6 +308,11 @@ impl ItemCatalog {
     /// HP, MP and abnormality effect of using `template`, from its linked skill.
     pub fn use_effect(&self, template: u32) -> Option<&ItemUseEffect> {
         self.use_effects.get(&template)
+    }
+
+    /// Whether `template` opens the list of villages (Village Atlas).
+    pub fn is_village_atlas(&self, template: u32) -> bool {
+        self.village_atlases.contains(&template)
     }
 
     /// The teleport of `template`, if it is a scroll.

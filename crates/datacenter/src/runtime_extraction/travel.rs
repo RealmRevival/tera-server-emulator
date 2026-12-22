@@ -1,11 +1,28 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-//! Travel data the client ships: region names by position.
+//! Travel data the client ships: region names by position and Pegasus flight paths.
 
-use std::{collections::HashMap, io};
+use std::{
+    collections::{BTreeMap, HashMap},
+    io,
+    path::Path,
+};
 
-use crate::{Document, Element, QuestArea};
+use crate::{
+    Document, Element, FlightPath, FlightStage, FlightStep, QuestArea, export::write_json,
+};
 
-use super::{fields, read_position, sheets};
+use super::{fields, read_position, rows, sheets};
+
+pub(crate) fn write(
+    doc: &Document,
+    directory: &Path,
+    counts: &mut BTreeMap<&'static str, usize>,
+) -> io::Result<()> {
+    let paths = flight_paths(doc)?;
+    write_json(&directory.join("flight_paths.json"), &paths)?;
+    counts.extend([("flight_paths", paths.len())]);
+    Ok(())
+}
 
 /// An area or one of its nested sections.
 struct Section {
@@ -13,6 +30,19 @@ struct Section {
     priority: i32,
     fence: Option<QuestArea>,
     children: Vec<Section>,
+}
+
+impl Section {
+    /// Whether one of its sections contains a place.
+    fn covers(&self, place: (i32, [f32; 3])) -> bool {
+        self.children.iter().any(|child| {
+            child
+                .fence
+                .as_ref()
+                .is_some_and(|fence| fence.contains(place))
+                || child.covers(place)
+        })
+    }
 }
 
 /// The names of the areas and sections of every continent (`Area@nameId`, `Section@nameId`).
@@ -68,6 +98,48 @@ impl Regions {
     }
 }
 
+/// The field continents of a continent they make up (`Continent@inChannelingContinent`). They
+/// share its map and its coordinates, but NPCs stand on the field continents.
+struct Fields {
+    regions: Regions,
+    parts: HashMap<i32, Vec<i32>>,
+}
+
+impl Fields {
+    fn read(doc: &Document) -> io::Result<Self> {
+        let mut parts = HashMap::new();
+        rows(doc, "ContinentData", |row| {
+            let ids: Vec<i32> = row
+                .text("inChannelingContinent")
+                .split(',')
+                .filter_map(|id| id.trim().parse().ok())
+                .collect();
+            if !ids.is_empty() {
+                parts.insert(row.integer("id", 0), ids);
+            }
+        })?;
+        Ok(Self {
+            regions: Regions::read(doc)?,
+            parts,
+        })
+    }
+
+    /// The field continent at a place of `continent`, which is itself outside all of them.
+    fn at(&self, continent: i32, xyz: [f32; 3]) -> i32 {
+        let covers = |id: &&i32| {
+            self.regions
+                .0
+                .get(*id)
+                .is_some_and(|areas| areas.iter().any(|area| area.covers((**id, xyz))))
+        };
+        self.parts
+            .get(&continent)
+            .and_then(|parts| parts.iter().find(covers))
+            .copied()
+            .unwrap_or(continent)
+    }
+}
+
 fn section(doc: &Document, node: Element<'_>, continent: i32) -> io::Result<Section> {
     let attrs = fields(doc, Some(node))?;
     let mut fence = Vec::new();
@@ -98,6 +170,88 @@ fn section(doc: &Document, node: Element<'_>, continent: i32) -> io::Result<Sect
         fence: area,
         children,
     })
+}
+
+/// The client's paths have a step every 100 ms; the server keeps one per second and the last.
+const STEP_MS: u32 = 1_000;
+
+fn flight_paths(doc: &Document) -> io::Result<Vec<FlightPath>> {
+    let continents = Fields::read(doc)?;
+    let mut paths = BTreeMap::<i32, FlightPath>::new();
+    // A flight to another continent has two entries with the same index: the way out of the
+    // first continent (`normal`) and the arrival in the second (`high_after`).
+    for sheet in sheets(doc, "PegasusPaths")? {
+        for path in doc.children(sheet)? {
+            let id = fields(doc, Some(path))?.integer("index", 0);
+            for stage in doc.children(path)? {
+                let arrival = match fields(doc, Some(stage))?.text("type") {
+                    "normal" => false,
+                    "high_after" => true,
+                    kind => {
+                        return Err(io::Error::new(
+                            io::ErrorKind::InvalidData,
+                            format!("flight path {id}: unknown stage {kind}"),
+                        ));
+                    }
+                };
+                if let Some(stage) = flight_stage(doc, stage, &continents)? {
+                    let path = paths.entry(id).or_insert(FlightPath {
+                        id,
+                        stages: Vec::new(),
+                    });
+                    let place = if arrival { path.stages.len() } else { 0 };
+                    path.stages.insert(place, stage);
+                }
+            }
+        }
+    }
+    Ok(paths.into_values().collect())
+}
+
+fn flight_stage(
+    doc: &Document,
+    stage: Element<'_>,
+    continents: &Fields,
+) -> io::Result<Option<FlightStage>> {
+    let mut steps: Vec<FlightStep> = Vec::new();
+    let mut last = None;
+    let mut heading = 0;
+    for step in doc.children(stage)? {
+        let attrs = fields(doc, Some(step))?;
+        let Some(xyz) = read_position(&mut attrs.text("loc").split(',')) else {
+            continue;
+        };
+        let step = FlightStep {
+            time_ms: attrs.number("time"),
+            xyz,
+        };
+        // `rot` is pitch, yaw, roll in 1/65,536 of a turn.
+        heading = attrs
+            .text("rot")
+            .split(',')
+            .nth(1)
+            .and_then(|yaw| yaw.trim().parse::<i32>().ok())
+            .map_or(heading, |yaw| yaw as i16);
+        if steps
+            .last()
+            .is_none_or(|known| step.time_ms >= known.time_ms + STEP_MS)
+        {
+            steps.push(step);
+        }
+        last = Some(step);
+    }
+    let Some(last) = last else {
+        return Ok(None);
+    };
+    if steps.last() != Some(&last) {
+        steps.push(last);
+    }
+    let continent = fields(doc, Some(stage))?.integer("continentId", 0);
+    Ok(Some(FlightStage {
+        continent: continents.at(continent, last.xyz),
+        heading,
+        steps,
+    }))
 }
 
 #[cfg(test)]
@@ -132,5 +286,14 @@ mod tests {
         // Above every section only the area is left; an unknown continent has no name.
         assert_eq!(regions.name(13, [0.0, 0.0, 500.0]), 202);
         assert_eq!(regions.name(14, [0.0; 3]), 0);
+
+        // The fields of a larger continent take the places inside their sections.
+        let continents = Fields {
+            regions,
+            parts: HashMap::from([(1, vec![12, 13])]),
+        };
+        assert_eq!(continents.at(1, [80.0, 0.0, 0.0]), 13);
+        assert_eq!(continents.at(1, [800.0, 0.0, 0.0]), 1);
+        assert_eq!(continents.at(5, [80.0, 0.0, 0.0]), 5);
     }
 }

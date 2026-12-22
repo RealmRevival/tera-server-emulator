@@ -5,6 +5,9 @@
 Static reading of the GF `115.02` client's writers and handlers; no desktop run has confirmed it yet.
 
 - `C_REQUEST_RET_VILLAGE_INFO` (36 bytes, no stamp): item template, item instance, kind, continent and position. Kind 1 is the nearest town, 2 a fixed place, 3 a teleport ward, 0 anything else. The client sends it when a teleport scroll is used and waits for `S_REPLY_RET_VILLAGE_INFO` (29 bytes): item, instance, kind, allowed, region name (`StrSheet_Region`), reason. Allowed opens a question with the region's name, and a yes uses the item. A refusal shows `SMT_TOWN_TELEPORT_CANT_USE`; for a ward, reason 0 shows its own message.
+- `S_VILLAGE_LIST_TO_TELEPORT`: an array of 24-byte entries with region name, continent and position. The client's only writer of `C_TELEPORT_TO_VILLAGE` (16 bytes, stamped: region) belongs to this list. The list goes with contract 54.
+- "Unstuck" of the system menu: `C_MAIN_MENU_COMMAND_EXEC` (12 bytes, no stamp: menu, action) with menu 1. Action 0 asks; `S_MAIN_MENU_COMMAND` (20 bytes: menu, action, waiting time in seconds, region) with action 0 opens the question, or tells the waiting time when it is above zero. A yes requests contract 16. Action 1 from the server starts the countdown (`WorldData/NearTown@countDownSec`), and the client sends action 2 at its end.
+- `PegasusPaths` has 500 entries for 287 paths: 213 paths have a second entry with the same index and the stage type `high_after`, which lies on the continent of the destination.
 
 ## Send counter and checksum of client requests (2026-12-22)
 

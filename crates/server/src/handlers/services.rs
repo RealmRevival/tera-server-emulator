@@ -263,16 +263,6 @@ pub async fn dispatch(
         opcode::C_CLASS_ENHANCE_SKILL_LIST => {
             Ok(vec![S_CLASS_ENHANCE_SKILL_LIST::default().encode()?])
         }
-        opcode::C_TELEPORT_TO_VILLAGE => {
-            let owner = visit.character().Id;
-            with_database(db, move |store| {
-                store
-                    .save_location(owner, SAFE_VILLAGE_ZONE, SAFE_VILLAGE_XYZ, 0)
-                    .map_err(io::Error::other)
-            })
-            .await?;
-            visit.teleport_to(SAFE_VILLAGE_ZONE, SAFE_VILLAGE_XYZ, 0)
-        }
         opcode::C_DUNGEON_COOL_TIME_LIST => Ok(vec![crate::dungeons::cooldowns(db, visit).await?]),
         opcode::C_DUNGEON_CLEAR_COUNT_LIST => {
             let request = C_DUNGEON_CLEAR_COUNT_LIST::decode(packet)?;
@@ -284,9 +274,6 @@ pub async fn dispatch(
             })
             .await?;
             Ok(vec![crate::dungeons::cooldowns(db, visit).await?])
-        }
-        opcode::C_REQUEST_RET_VILLAGE_INFO => {
-            crate::handlers::scrolls::describe(db, &catalog, visit, packet).await
         }
         opcode::C_ADD_TELEPORT_TO_POS_LIST
         | opcode::C_DELETE_TELEPORT_TO_POS_LIST

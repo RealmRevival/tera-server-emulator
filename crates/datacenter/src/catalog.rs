@@ -375,6 +375,7 @@ fn project_with_progress(
     let mut service_tables = BTreeMap::new();
     runtime_extraction::world_services::write(document, &world_npcs, output, &mut service_tables)?;
     runtime_extraction::character_services::write(document, output, &mut service_tables)?;
+    runtime_extraction::travel::write(document, output, &mut service_tables)?;
     export::write_json(
         &output.join(GM_NAMES_FILE),
         &runtime_extraction::gm_names::names(document, &items, &world_npcs, &quests)?,

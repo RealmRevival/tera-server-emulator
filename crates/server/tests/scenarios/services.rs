@@ -24,10 +24,10 @@ async fn crests_parcels_web_shop_and_unstuck_persist_and_roundtrip() {
             },
         )
         .unwrap();
-    // Start outside the village zone so the village teleport changes zones.
+    // Start in the Stepstone instance, whose town lies in another zone.
     assert!(
         db.lock()
-            .save_location(1, 13, [100.0, 200.0, 300.0], 0)
+            .save_location(1, 9827, [100.0, 200.0, 300.0], 0)
             .unwrap()
     );
 
@@ -173,7 +173,7 @@ async fn crests_parcels_web_shop_and_unstuck_persist_and_roundtrip() {
     let closed = client.receive::<S_CANCEL_CONTRACT>().await;
     assert_eq!((closed.Type, closed.Id), (TERA_STORE_CONTRACT, contract.Id));
 
-    client.send(C_TELEPORT_TO_VILLAGE::default()).await;
+    client.unstuck().await;
     let topo = client.receive::<S_LOAD_TOPO>().await;
     assert_eq!(topo.Zone, 5);
 
@@ -191,7 +191,7 @@ async fn crests_parcels_web_shop_and_unstuck_persist_and_roundtrip() {
     assert_eq!(store.active_crests(1).unwrap(), [25002, 25003]);
     assert!(store.list_parcels(1).unwrap().is_empty());
     assert_eq!(store.money(1).unwrap(), 100_500);
-    // The village teleport stored the village zone with its coordinates.
+    // The journey stored the village zone with its coordinates.
     let zone: i32 = rusqlite::Connection::open(&path)
         .unwrap()
         .query_row("SELECT zone_id FROM characters WHERE id=1", [], |row| {
