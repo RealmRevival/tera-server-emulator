@@ -156,7 +156,11 @@ Only desktop testers mark checkboxes. Source keys stay in Markdown comments. Unr
 
 ## Gear values (2026-12-22)
 
-- Catalog format 73 holds the enchant rates per stat and step (`BasicStat`), the physical and magical values of equipment and the values of the 234 items that link a `RandomEquipmentTemplate` group. Unit tests use GF items from level 22 to the last tier at several enchant levels; encrypted scenarios cover the stat window before and after an enchant, the damage of a hit, the accessory slots and the correction of swapped belts and brooches, also with a preset whose brooch was sold. The rules come from the historical server and the GF client's own tooltip formula agrees. Desktop stat window, tooltips and slots are unverified. Masterwork bonuses and the physical and magical stats of monsters are missing.
+- Catalog format 73 holds the enchant rates per stat and step (`BasicStat`), the physical and magical values of equipment and the values of the 234 items that link a `RandomEquipmentTemplate` group. Unit tests use GF items from level 22 to the last tier at several enchant levels; encrypted scenarios cover the stat window before and after an enchant, the damage of a hit, the accessory slots and the correction of swapped belts and brooches, also with a preset whose brooch was sold. The rules come from the historical server and the GF client's own tooltip formula agrees. Desktop stat window, tooltips and slots are unverified. Masterwork bonuses are missing.
+
+## Physical and magical stats of monsters (2026-12-22)
+
+- `combat/npc/type_stats.tsv` holds the physical and magical attack and defence of 521 templates; catalog format 76 adds the type factors and damage type of NPC skills. Both enter the damage formula in both directions and between NPCs, with the changes abnormalities make. Unit tests cover the numbers, the table, the extraction and a debuffed monster; an encrypted scenario takes a magical hit with and without magical defence. The rules come from the historical server. 3,471 GF-only templates have no source and count as having none. Unverified on desktop.
 
 ## Enchanting and repair (2026-12-22)
 

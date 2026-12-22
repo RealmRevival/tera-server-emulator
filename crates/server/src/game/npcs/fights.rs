@@ -46,6 +46,7 @@ pub(super) struct PendingNpcHit {
     pub(super) damage: i64,
     pub(super) power: f64,
     pub(super) stats: crate::damage::Attacker,
+    pub(super) type_factors: tera_datacenter::TypeFactors,
     pub(super) from: [f32; 3],
 }
 
@@ -146,6 +147,10 @@ impl NpcRegistry {
                 .map_or_else(Vec::new, |catalog| attacker.skill_effects(now, catalog)),
             attacker.template.size,
         );
+        let stats = catalog.as_deref().map_or(hit.stats, |catalog| {
+            hit.stats
+                .with_type_stats(&attacker.stat_sheet(now, catalog))
+        });
         let Some(target) = self
             .npcs
             .get_mut(&hit.target)
@@ -169,9 +174,9 @@ impl NpcRegistry {
             Some((defender, direction)) => {
                 let roll = crate::damage::Hit {
                     power: hit.power,
-                    physical_factor: 1.0,
-                    magical_factor: 1.0,
-                    damage_type: tera_datacenter::DamageType::None,
+                    physical_factor: f64::from(hit.type_factors.physical),
+                    magical_factor: f64::from(hit.type_factors.magical),
+                    damage_type: hit.type_factors.damage_type,
                     ignore_defence_rate: 0.0,
                     critical_rate: 1.0,
                     critical_passives: crate::skill_effects::critical_chance(
@@ -181,7 +186,7 @@ impl NpcRegistry {
                     direction,
                 };
                 let amount = crate::damage::resolve(
-                    &hit.stats,
+                    &stats,
                     &defender,
                     &roll,
                     &mut crate::damage::SplitMix(seed),

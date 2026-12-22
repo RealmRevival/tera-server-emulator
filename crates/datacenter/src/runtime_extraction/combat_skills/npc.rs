@@ -63,6 +63,7 @@ pub(super) fn npc(
         attack_range: range.clamp(1.0, 10_000.0),
         damage_multiplier: 1.0,
         total_atk,
+        type_factors: type_factors(attrs),
         impacts,
         root_motion_distance: stages.root_motion(),
         stage_durations_ms: stages.durations_ms.clone(),

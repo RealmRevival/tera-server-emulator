@@ -614,6 +614,34 @@ pub struct SelfAbnormality {
     pub on_hit: bool,
 }
 
+/// How a skill uses the physical and magical attack of its caster, and which of the target's two
+/// defences stands against it.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "PascalCase", default)]
+pub struct TypeFactors {
+    /// `physicalFactor`, 1 when absent.
+    pub physical: f32,
+    /// `magicalFactor`, 1 when absent.
+    pub magical: f32,
+    pub damage_type: DamageType,
+}
+
+impl Default for TypeFactors {
+    fn default() -> Self {
+        Self {
+            physical: 1.0,
+            magical: 1.0,
+            damage_type: DamageType::None,
+        }
+    }
+}
+
+impl TypeFactors {
+    pub(crate) fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
 /// `skillDamageType` of a skill.
 #[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 pub enum DamageType {

@@ -3,7 +3,7 @@
 //! Skill damage.
 //!
 //! Skill coefficients and NPC attack and defence come from the GF `115.02` DataCenter. Class
-//! stats, NPC critical stats, level adjustments and combat constants come from the curated
+//! stats, NPC critical, physical and magical stats, level adjustments and combat constants come from the curated
 //! tables in `assets/game` (see `tera-assets`). The engine has no packet or world access;
 //! callers supply the stats and a random source.
 //!
@@ -19,7 +19,7 @@
 //! 5. Defence = max(1, raw defence ^ exponent × (1 − ignore-defence rate)).
 //! 6. Damage = basic × critical power × (1 + combined) / defence.
 
-use tera_assets::{class_stats, constant, level_adjust, npc_critical};
+use tera_assets::{class_stats, constant, level_adjust, npc_critical, npc_type_stats};
 use tera_datacenter::{DamageType, NpcSize};
 
 /// Constant term added to the endurance part of player defence.
@@ -151,6 +151,7 @@ impl Attacker {
 
     pub fn npc(hunting_zone_id: u16, template_id: u32, level: i32, attack: f32) -> Self {
         let critical = npc_critical(hunting_zone_id, template_id);
+        let types = npc_type_stats(hunting_zone_id, template_id);
         Self {
             kind: AttackerKind::Npc,
             level,
@@ -159,8 +160,8 @@ impl Attacker {
             critical_power: critical.critical_power,
             physical_critical_power: 1.0,
             magical_critical_power: 1.0,
-            physical_attack: 0.0,
-            magical_attack: 0.0,
+            physical_attack: types.physical_attack,
+            magical_attack: types.magical_attack,
             physical_piercing: 0.0,
             magical_piercing: 0.0,
             physical_ignore_defence: 0.0,
@@ -174,6 +175,12 @@ impl Attacker {
         self.attack = stats.get(Stat::Power);
         self.critical_factor = stats.get(Stat::CritFactor);
         self.critical_power = stats.get(Stat::CritPower);
+        self.with_type_stats(stats)
+    }
+
+    /// Takes the physical and magical stats alone (types 1001, 1002 and 1005 to 1010).
+    pub fn with_type_stats(mut self, stats: &crate::stat_sheet::StatSheet) -> Self {
+        use crate::stat_sheet::Stat;
         self.physical_critical_power = stats.get(Stat::PhysicalCritPower);
         self.magical_critical_power = stats.get(Stat::MagicalCritPower);
         self.physical_attack = stats.get(Stat::PhysicalAttack);
@@ -230,6 +237,7 @@ impl Defender {
         size: NpcSize,
     ) -> Self {
         let critical = npc_critical(hunting_zone_id, template_id);
+        let types = npc_type_stats(hunting_zone_id, template_id);
         Self {
             kind: DefenderKind::Npc {
                 defence: f64::from(defence),
@@ -238,8 +246,8 @@ impl Defender {
             level,
             critical_resist: critical.critical_resist,
             direction_adjust: critical.direction_adjust,
-            physical_defence: 0.0,
-            magical_defence: 0.0,
+            physical_defence: types.physical_defence,
+            magical_defence: types.magical_defence,
         }
     }
 
@@ -250,6 +258,12 @@ impl Defender {
             *endurance = stats.get(Stat::Endurance);
         }
         self.critical_resist = stats.get(Stat::CritResist);
+        self.with_type_stats(stats)
+    }
+
+    /// Takes the physical and magical defence alone (types 1003 and 1004).
+    pub fn with_type_stats(mut self, stats: &crate::stat_sheet::StatSheet) -> Self {
+        use crate::stat_sheet::Stat;
         self.physical_defence = stats.get(Stat::PhysicalDefence);
         self.magical_defence = stats.get(Stat::MagicalDefence);
         self
@@ -567,6 +581,51 @@ mod tests {
         let ratio = 52.0 / 180.0 * CRITICAL_CHANCE;
         assert!((front - (ratio + 0.015)).abs() < 1e-9);
         assert!((back - (1.6 * ratio + 0.015)).abs() < 1e-9);
+    }
+
+    #[test]
+    fn npc_type_stats_enter_both_directions() {
+        // Nightmare Undying Warlord: 1,200,000 physical attack, 90,000 of either defence.
+        let strike = |physical, magical, damage_type| Hit {
+            physical_factor: physical,
+            magical_factor: magical,
+            damage_type,
+            ..hit(1_000.0, Direction::Front)
+        };
+        let never = || Fixed(vec![0.99]);
+        let warlord = Attacker::npc(3203, 1000, 73, 0.0);
+        let mut armour = crate::stat_sheet::StatSheet::default();
+        armour.set(crate::stat_sheet::Stat::PhysicalDefence, 100_000.0);
+        let bare = Defender::player(0, 70, 0, 0);
+        let armoured = bare.with_type_stats(&armour);
+        let taken = |defender: &Defender, strike| {
+            let outcome = resolve(&warlord, defender, &strike, &mut never());
+            outcome.amount as f64 * defence(defender, 0.0) / 1_000.0
+        };
+        let near = |value: f64, expected: f64| {
+            assert!((value - expected).abs() < 2e-3, "{value} for {expected}");
+        };
+        // 1 + 12 x factor, halved by as much defence as the constant, of the skill's own type.
+        near(taken(&bare, strike(1.0, 1.0, DamageType::Physical)), 13.0);
+        near(
+            taken(&armoured, strike(1.0, 1.0, DamageType::Physical)),
+            7.0,
+        );
+        near(taken(&armoured, strike(0.5, 1.0, DamageType::Magical)), 7.0);
+        near(taken(&armoured, strike(1.0, 1.0, DamageType::None)), 13.0);
+
+        // A player's 100,000 x 1.35 counts for 1.35 without resistance, for 1.35 / 1.9 with it.
+        let mut weapon = crate::stat_sheet::StatSheet::default();
+        weapon.set(crate::stat_sheet::Stat::PhysicalAttack, 100_000.0);
+        let warrior = Attacker::player(0, 70, 1_000, 1_000, 0).with_type_stats(&weapon);
+        let dealt = |zone, template| {
+            let monster = Defender::npc(zone, template, 73, 1.0, NpcSize::Large);
+            let blow = strike(1.35, 1.0, DamageType::Physical);
+            resolve(&warrior, &monster, &blow, &mut never()).amount as f64
+                / (1_000.0 * 3.0 * 1_000.0 * 1.58)
+        };
+        near(dealt(1, 1), 2.35);
+        near(dealt(3203, 1000), 1.0 + 1.35 / 1.9);
     }
 
     #[test]

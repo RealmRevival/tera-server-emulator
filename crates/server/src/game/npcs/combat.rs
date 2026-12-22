@@ -35,6 +35,7 @@ pub struct ActiveNpcAttack {
     pub started_at: Instant,
     /// NPC `Stat@atk` and level.
     pub attacker: crate::damage::Attacker,
+    pub type_factors: tera_datacenter::TypeFactors,
     /// Latest first so the next impact can be removed before it is resolved.
     pub(super) impacts: Vec<NpcImpact>,
     pub ends_at: Instant,
@@ -307,6 +308,7 @@ impl NpcRegistry {
                     damage: impact.damage,
                     power: impact.power,
                     stats: attack.attacker,
+                    type_factors: attack.type_factors,
                     from: npc_xyz,
                 });
             }

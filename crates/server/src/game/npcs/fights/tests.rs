@@ -198,6 +198,7 @@ fn a_guard_attacks_a_nearby_monster_which_fights_back_without_killing_it() {
         power: 0.0,
         categories: Vec::new(),
         stats: crate::damage::Attacker::npc(99, 5022, 5, 0.0),
+        type_factors: Default::default(),
         from: [150.0, 0.0, 0.0],
     };
     registry.npc_hits.push(hit);

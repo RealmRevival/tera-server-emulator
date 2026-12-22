@@ -74,6 +74,11 @@ pub(super) fn resolve_attack_hit(
     let own_effects = catalog.map_or_else(Vec::new, |catalog| {
         npc.skill_effects(Instant::now(), catalog)
     });
+    let attacker = catalog.map_or(attack.attacker, |catalog| {
+        attack
+            .attacker
+            .with_type_stats(&npc.stat_sheet(Instant::now(), catalog))
+    });
     let own_stats = tera_assets::npc_reaction_stats(npc_hz_u16, npc_template_id);
     // The hit as the struck player sees it, and as the attacker does.
     let attacked = crate::skill_effects::Contact {
@@ -137,9 +142,9 @@ pub(super) fn resolve_attack_hit(
             .with_stats(&sheet);
             let hit = crate::damage::Hit {
                 power: impact.power,
-                physical_factor: 1.0,
-                magical_factor: 1.0,
-                damage_type: tera_datacenter::DamageType::None,
+                physical_factor: f64::from(attack.type_factors.physical),
+                magical_factor: f64::from(attack.type_factors.magical),
+                damage_type: attack.type_factors.damage_type,
                 ignore_defence_rate: 0.0,
                 critical_rate: 1.0,
                 critical_passives: crate::skill_effects::critical_chance(&own_effects, attacking),
@@ -147,7 +152,7 @@ pub(super) fn resolve_attack_hit(
             };
             let seed = (u64::from(hit_id) << 32) ^ npc_gid ^ attack.skill_id;
             let resolved = crate::damage::resolve(
-                &attack.attacker,
+                &attacker,
                 &defender,
                 &hit,
                 &mut crate::damage::SplitMix(seed),
@@ -490,6 +495,7 @@ pub(super) fn npc_hits(
             damage: impact.damage,
             power: impact.power,
             stats: attack.attacker,
+            type_factors: attack.type_factors,
             from: npc_xyz,
         })
         .collect()

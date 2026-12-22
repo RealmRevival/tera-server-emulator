@@ -37,6 +37,39 @@ pub fn npc_critical(hunting_zone_id: u16, template_id: u32) -> NpcCritical {
         .unwrap_or_else(|| panic!("combat/npc/critical.tsv lacks the default row"))
 }
 
+/// Physical and magical attack and defence of an NPC (`combat/npc/type_stats.tsv`).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct NpcTypeStats {
+    pub physical_attack: f64,
+    pub magical_attack: f64,
+    pub physical_defence: f64,
+    pub magical_defence: f64,
+}
+
+/// The physical and magical stats of an NPC template; an unlisted one has none.
+pub fn npc_type_stats(hunting_zone_id: u16, template_id: u32) -> NpcTypeStats {
+    static TABLE: OnceLock<HashMap<(u16, u32), NpcTypeStats>> = OnceLock::new();
+    TABLE
+        .get_or_init(|| {
+            rows(crate::tables::NPC_TYPE_STATS)
+                .flat_map(|row| {
+                    let stats = NpcTypeStats {
+                        physical_attack: row.get(0),
+                        magical_attack: row.get(1),
+                        physical_defence: row.get(2),
+                        magical_defence: row.get(3),
+                    };
+                    super::landing::npcs(&row, 4)
+                        .into_iter()
+                        .map(move |npc| (npc, stats))
+                })
+                .collect()
+        })
+        .get(&(hunting_zone_id, template_id))
+        .copied()
+        .unwrap_or_default()
+}
+
 /// Authored `(walk_speed, run_speed)` for an NPC template (`combat/npc/speeds.tsv`), or the
 /// common default when the template shares it or is absent.
 pub fn npc_speeds(hunting_zone_id: u16, template_id: u32) -> (i16, i16) {

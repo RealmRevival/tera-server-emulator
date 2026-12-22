@@ -34,6 +34,7 @@ mod inventory;
 mod journal;
 mod landing;
 mod merchant;
+mod monster_stats;
 mod npc_ai;
 mod quest_world;
 mod reactions;

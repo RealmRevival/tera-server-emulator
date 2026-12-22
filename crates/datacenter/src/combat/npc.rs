@@ -404,6 +404,9 @@ pub struct NpcAttackSkill {
     /// Authored `totalAtk`.
     #[serde(default)]
     pub total_atk: f64,
+    /// Authored `physicalFactor`, `magicalFactor` and `skillDamageType`.
+    #[serde(default, skip_serializing_if = "super::TypeFactors::is_default")]
+    pub type_factors: super::TypeFactors,
     #[serde(default, deserialize_with = "null_to_default")]
     pub impacts: Vec<SkillImpact>,
     /// Duration of each authored stage in milliseconds.
