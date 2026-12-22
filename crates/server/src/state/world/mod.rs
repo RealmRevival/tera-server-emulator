@@ -221,6 +221,8 @@ pub struct QuestSession {
     pub escort: Option<crate::quests::escort::Escort>,
     /// The defence task the player is running (`수호Task`).
     pub defence: Option<crate::quests::escort::Defence>,
+    /// The time limits of the player's other tasks.
+    pub timed: Vec<crate::quests::timed::TimedTask>,
     /// Quests the player hid from the tracker.
     pub hidden_tracked: HashSet<i32>,
     /// The last quest journal read, reused until the store's journal version changes.
@@ -459,6 +461,7 @@ impl Visit {
                 quest: QuestSession {
                     escort: None,
                     defence: None,
+                    timed: Vec::new(),
                     hidden_tracked: hidden_tracked_quests,
                     journal: crate::quests::JournalCache::new(store.journal_version()),
                 },

@@ -41,3 +41,9 @@ fn work_destination_requires_the_declared_zone_and_a_forward_task_link() {
     quest.tasks[1].next_id = Some(1);
     assert!(quest.work_destination(23, 1..=1, 7).is_none());
 }
+
+#[test]
+fn time_limits_ignore_the_unit_after_the_minutes() {
+    let texts = ["", "0,0", "0,0분", "0,5", "0,10 분", ",5", ","];
+    assert_eq!(texts.map(time_limit), [0, 0, 0, 300, 600, 300, 0]);
+}

@@ -89,6 +89,8 @@ tables! {
     CAMPS => "area/camps.tsv",
     CAMP_MENUS => "services/camp_menus.tsv",
     TRAVEL_MENUS => "services/travel_menus.tsv",
+    QUEST_JOURNEYS => "services/quest_journeys.tsv",
+    DOORS => "services/doors.tsv",
     TELEPORT_LISTS => "services/teleport_lists.tsv",
     PEGASUS_ROUTES => "services/pegasus_routes.tsv",
     REUSABLE_TRAVEL_ITEMS => "services/reusable_travel_items.tsv",
@@ -118,5 +120,6 @@ tables! {
     JUMP_GROUPS => "quest/jump_groups.tsv",
     RECOVERY_ITEMS => "quest/recovery_items.tsv",
     TASK_ABNORMALITIES => "quest/task_abnormalities.tsv",
+    SOCIAL_TASKS => "quest/social_tasks.tsv",
     TASK_ITEMS => "quest/task_items.tsv",
 }

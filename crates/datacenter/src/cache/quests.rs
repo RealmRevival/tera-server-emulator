@@ -31,10 +31,45 @@ impl RuntimeCatalog {
     }
 
     pub fn work_object_heading(&self, template_id: i32, pos: QuestPosition) -> Option<i16> {
+        if let Some(door) = tera_assets::doors()
+            .iter()
+            .find(|door| door.template_id == template_id)
+        {
+            return Some(door.heading);
+        }
         self.work_headings
             .get(&template_id)?
             .iter()
             .find_map(|&(position, heading)| (position == pos).then_some(heading))
+    }
+
+    /// The doors of `zone` as work objects.
+    pub fn doors(&self, zone: i32) -> impl Iterator<Item = QuestWorkObject> {
+        let place = |zone_id, [x, y, z]: [f32; 3]| QuestPosition { zone_id, x, y, z };
+        tera_assets::doors()
+            .iter()
+            .filter(move |door| door.zone == zone)
+            .map(move |door| QuestWorkObject {
+                template_id: door.template_id,
+                quest_id: door.quest,
+                first_task: 0,
+                last_task: 0,
+                despawn_after_work: Some(false),
+                prepare_ms: door.prepare_ms,
+                interaction_distance: 0.0,
+                locations: vec![place(door.zone, door.xyz)],
+                social_motion_id: door.social,
+                visual_npc: None,
+                start_script_id: 0,
+                end_script_id: 0,
+                departure_script_id: door.script,
+                departure_script_ms: door.script_ms,
+                destination: Some(place(door.to_zone, door.to_xyz)),
+                teleport_heading: None,
+                grant_items: Vec::new(),
+                teleport_id: 0,
+                outcomes: Vec::new(),
+            })
     }
 
     pub fn opening_quest(&self, zone: i32) -> Option<OpeningQuest> {

@@ -28,8 +28,8 @@ use crate::{
     world::Visit,
 };
 
-/// The task that follows `task` when it finishes along `next_id`. Only a forward link to a task
-/// that exists continues the quest. A missing or backward link ends the task list: the quest
+/// The task that follows `task` when it finishes along `next_id`. Only a link to a task that
+/// exists continues the quest. A missing link or a loop ends the task list: the quest
 /// then waits for its turn-in, or completes at once when it is `auto_complete`.
 pub(crate) fn following<'a>(
     quest: &'a JournalQuest,
@@ -37,7 +37,7 @@ pub(crate) fn following<'a>(
     next_id: Option<i32>,
 ) -> Option<&'a JournalTask> {
     next_id
-        .filter(|&id| id > task.id)
+        .filter(|&id| quest.leads_to(task.id, id))
         .and_then(|id| quest.task(id))
 }
 

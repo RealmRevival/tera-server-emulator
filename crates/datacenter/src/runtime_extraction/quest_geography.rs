@@ -19,7 +19,6 @@ use super::{
 #[serde(rename_all = "snake_case")]
 pub(super) enum Unresolved {
     InvalidReference,
-    TimedObjective,
     ProgressCondition,
     MissingTerritory,
     DuplicateTerritory,
@@ -38,6 +37,7 @@ pub(super) enum ContinentSource {
     UniqueHuntingZone,
     ChannelingContinent,
     PegasusArrival,
+    QuestDungeon,
 }
 
 pub(super) struct Geography<'a> {
@@ -46,17 +46,22 @@ pub(super) struct Geography<'a> {
     channeling: HashMap<i32, BTreeSet<i32>>,
     territories: HashMap<(i32, i32), Option<Element<'a>>>,
     pegasus_markers: HashMap<i32, Vec<QuestPosition>>,
+    dungeons: BTreeSet<i32>,
 }
 
 impl<'a> Geography<'a> {
     pub(super) fn read(doc: &'a Document) -> io::Result<Self> {
         let mut continents = HashMap::<_, BTreeSet<_>>::new();
         let mut channeling = HashMap::<_, BTreeSet<_>>::new();
+        let mut dungeons = BTreeSet::new();
         for sheet in sheets(doc, "ContinentData")? {
             for continent in Node::new(doc, sheet).named_children("Continent")? {
                 let Some(zone) = continent.number::<i32>("id")?.filter(|&id| id > 0) else {
                     continue;
                 };
+                if continent.value("channelType")? == "dungeon" {
+                    dungeons.insert(zone);
+                }
                 let aliases = continent.value("inChannelingContinent")?;
                 let aliases: Option<BTreeSet<_>> = aliases
                     .split(',')
@@ -141,15 +146,15 @@ impl<'a> Geography<'a> {
             channeling,
             territories,
             pegasus_markers,
+            dungeons,
         })
     }
 
-    /// The goal territory of a task. `timed` accepts a time limit (escorts keep theirs).
+    /// The goal territory of a task.
     pub(super) fn resolve(
         &self,
         task: Node<'a>,
         tasks: &[Node<'a>],
-        timed: bool,
     ) -> io::Result<Result<(Area, ContinentSource), Unresolved>> {
         let body = task.child("Body")?;
         let header = task.child("Header")?;
@@ -159,12 +164,7 @@ impl<'a> Geography<'a> {
         else {
             return Ok(Err(Unresolved::InvalidReference));
         };
-        let time_limit = body.text("제한시간")?;
-        if !timed && !time_limit.trim().is_empty() && pair::<i32, i32>(&time_limit) != Some((0, 0))
-        {
-            return Ok(Err(Unresolved::TimedObjective));
-        }
-        if progress_conditions(body, false)? {
+        if progress_conditions(body)? {
             return Ok(Err(Unresolved::ProgressCondition));
         }
         let territory = match self.territories.get(&(hunting_zone, territory_id)) {
@@ -191,12 +191,16 @@ impl<'a> Geography<'a> {
                 else {
                     return Ok(Err(Unresolved::TrackerContinentMismatch));
                 };
-                if !self.pegasus_markers.contains_key(&zone)
-                    || !self.arrival_delivery(task, tasks, hunting_zone, zone)?
+                if self.dungeons.contains(&zone) {
+                    // The tracker leads to the entrance of the dungeon the territory is in.
+                    (zone, ContinentSource::QuestDungeon)
+                } else if self.pegasus_markers.contains_key(&zone)
+                    && self.arrival_delivery(task, tasks, hunting_zone, zone)?
                 {
+                    (zone, ContinentSource::PegasusArrival)
+                } else {
                     return Ok(Err(Unresolved::TrackerContinentMismatch));
                 }
-                (zone, ContinentSource::PegasusArrival)
             }
             Err(reason) => return Ok(Err(reason)),
         };

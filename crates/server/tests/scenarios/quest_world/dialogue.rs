@@ -390,3 +390,70 @@ async fn quest_dialogs_reconcile_markers_offer_visit_turn_in_and_chain_follow_up
         (2002, 1, false)
     );
 }
+
+#[tokio::test]
+async fn a_round_of_visits_ends_the_quest_at_the_last_npc() {
+    let temp = tempfile::tempdir().unwrap();
+    let db = empty_inventory_fixture(&temp.path().join("test.db"));
+    db.lock()
+        .accept_quest(
+            1,
+            tera_database::QuestStart {
+                id: 2030,
+                step: 1,
+                target_count: 2,
+            },
+        )
+        .unwrap();
+    std::fs::write(
+        temp.path().join("quests.json"),
+        r#"[{"QuestId":2030,"IsMission":false,"Rewards":[{"Exp":0,"Money":70}],
+        "Tasks":[{"Id":1,"Kind":1,"RewardGroup":1,"DialogTextId":2,"Objectives":[
+        {"Targets":[{"HuntingZoneId":9,"TemplateId":93}],"RequiredCount":1,"DialogTextId":3},
+        {"Targets":[{"HuntingZoneId":9,"TemplateId":94}],"RequiredCount":1,"DialogTextId":4}]}]}]"#,
+    )
+    .unwrap();
+    let rules = temp.path().join("gameplay.json");
+    std::fs::write(
+        &rules,
+        r#"{"QuestActors":[{"Name":"First","Template":{"HuntingZoneId":9,"TemplateId":93},
+        "Position":{"ZoneId":5,"X":16260,"Y":1253,"Z":-4410},"Radius":350},
+        {"Name":"Second","Template":{"HuntingZoneId":9,"TemplateId":94},
+        "Position":{"ZoneId":5,"X":16300,"Y":1253,"Z":-4410},"Radius":350}]}"#,
+    )
+    .unwrap();
+    let mut catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
+    catalog.load_gameplay_rules(&rules).unwrap();
+    let (address, server) = host_test_world(db.clone(), Arc::new(catalog), None, 1).await;
+    let mut client = TestClient::connect(address, "first", 1).await;
+    let first = client.receive_next::<S_SPAWN_NPC>().await;
+    let second = client.receive_next::<S_SPAWN_NPC>().await;
+    let before = db.lock().money(1).unwrap();
+    for (npc, text, rewards) in [(first, 3, 0), (second, 4, 1)] {
+        client.send(C_NPC_CONTACT { GameId: npc.GameId }).await;
+        let menu = client.receive_next::<S_DIALOG>().await;
+        client
+            .send(C_DIALOG {
+                Id: menu.Id,
+                Index: 1,
+                ..Default::default()
+            })
+            .await;
+        let story = client.receive_next::<S_DIALOG>().await;
+        // Each NPC speaks for itself, and only the last one shows the reward.
+        assert_eq!((story.TextId, story.QuestRewards.len()), (text, rewards));
+        assert_eq!(db.lock().money(1).unwrap(), before);
+        client
+            .send(C_DIALOG {
+                Id: story.Id,
+                Index: 1,
+                ..Default::default()
+            })
+            .await;
+        client.receive_next::<S_DIALOG_CLOSE>().await;
+    }
+    assert!(db.lock().quest_journal(1).unwrap()[0].completed);
+    assert_eq!(db.lock().money(1).unwrap(), before + 70);
+    drop(client);
+    server.await.unwrap();
+}

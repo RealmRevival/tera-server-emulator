@@ -96,7 +96,8 @@ pub struct QuestTransition {
 impl QuestTransition {
     fn valid(&self, step: i32) -> bool {
         step > 0
-            && (self.next_step == 0 || self.next_step > step && !self.complete)
+            && (self.next_step == 0
+                || self.next_step > 0 && self.next_step != step && !self.complete)
             && self.next_target_count >= 0
     }
 }

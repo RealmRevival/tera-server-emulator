@@ -170,6 +170,9 @@ struct Objective {
     abnormality_id: u32,
     #[serde(skip_serializing_if = "is_zero")]
     social_id: u32,
+    /// What this NPC says when a task visits several.
+    #[serde(skip_serializing_if = "is_zero")]
+    dialog_text_id: u32,
 }
 
 #[derive(Serialize)]
@@ -533,6 +536,26 @@ impl<'a> Reader<'a> {
                     .map_or(0, |row| row.id);
                 used.insert(task.dialog_text_id);
             }
+            // Each NPC of a round of visits speaks its own lines.
+            if task.kind == Kind::VisitNpc && task.objectives.len() > 1 {
+                for goal in &mut task.objectives {
+                    goal.dialog_text_id = dialogue
+                        .iter()
+                        .filter(|row| {
+                            row.id > 1
+                                && row
+                                    .speaker
+                                    .is_some_and(|speaker| goal.targets.contains(&speaker))
+                        })
+                        .min_by_key(|row| (used.contains(&row.id), !row.has_previous, row.id))
+                        .map_or(0, |row| row.id as u32);
+                }
+                used.extend(
+                    task.objectives
+                        .iter()
+                        .map(|goal| goal.dialog_text_id as i32),
+                );
+            }
         }
         let mut rewards = Vec::new();
         for &reward in self.compensation.get(&quest_id).into_iter().flatten() {
@@ -585,24 +608,18 @@ impl<'a> Reader<'a> {
         let area = match name.as_str() {
             "PC이동Task" => self
                 .geography
-                .resolve(node, task_nodes, false)?
+                .resolve(node, task_nodes)?
                 .ok()
                 .map(|(area, _)| area),
             "호위Task" => self
                 .geography
-                .resolve(node, task_nodes, true)?
+                .resolve(node, task_nodes)?
                 .ok()
                 .map(|(area, _)| area),
             _ => None,
         };
-        let time_limit_s = if matches!(name.as_str(), "호위Task" | "수호Task") {
-            escort_time_limit(&body.text("제한시간")?)
-        } else {
-            0
-        };
-        let (kind, objectives) = if name != "PC이동Task"
-            && progress_conditions(body, matches!(name.as_str(), "사냥Task" | "그룹사냥Task"))?
-        {
+        let time_limit_s = task_time_limit(body)?;
+        let (kind, objectives) = if name != "PC이동Task" && progress_conditions(body)? {
             (Kind::Unsupported, Vec::new())
         } else {
             task_objectives(body, &name, area.as_ref(), (quest_id, id))?
@@ -655,7 +672,7 @@ impl<'a> Reader<'a> {
             granted_items: if kind == Kind::Gather {
                 vec![QuestItemAmount {
                     item_id: objectives[0].item_id,
-                    amount: 1,
+                    amount: objectives[0].required_count,
                 }]
             } else {
                 Vec::new()
@@ -702,22 +719,37 @@ fn prerequisites(conditions: Node<'_>) -> io::Result<Vec<i32>> {
     Ok(required.into_iter().collect())
 }
 
-/// `제한시간` (`unused,minutes`) in seconds.
-fn escort_time_limit(text: &str) -> u32 {
-    text.split(',')
-        .nth(1)
-        .and_then(|minutes| minutes.trim().parse::<u32>().ok())
-        .map_or(0, |minutes| minutes.saturating_mul(60))
+/// The time limit of a task in seconds, 0 without one. Its place depends on the task kind.
+fn task_time_limit(body: Node<'_>) -> io::Result<u32> {
+    Ok([
+        body.text("제한시간")?,
+        body.child("진행조건")?.text("제한시간")?,
+        body.child("제한시간설정")?.text("제한시간")?,
+    ]
+    .iter()
+    .map(|text| time_limit(text))
+    .max()
+    .unwrap_or(0))
 }
 
-pub(super) fn progress_conditions(body: Node<'_>, kill: bool) -> io::Result<bool> {
+/// `제한시간` (`unused,minutes`) in seconds. Some rows carry a unit after the minutes (`0,0분`).
+fn time_limit(text: &str) -> u32 {
+    let minutes = text.split(',').nth(1).unwrap_or_default().trim();
+    let digits = minutes
+        .find(|c: char| !c.is_ascii_digit())
+        .map_or(minutes, |end| &minutes[..end]);
+    digits.parse::<u32>().unwrap_or(0).saturating_mul(60)
+}
+
+/// Whether the task has a progress condition the server does not run. Time limits and hunting
+/// alone are fine.
+pub(super) fn progress_conditions(body: Node<'_>) -> io::Result<bool> {
     for node in body.child("진행조건")?.children()? {
         if node.children()?.next().is_some() {
             return Ok(true);
         }
         match (node.name()?.as_str(), node.value("__value__")?.as_str()) {
-            (_, "") | ("제한시간", "0,0") => {}
-            ("사냥인원", "혼자") if kill => {}
+            (_, "") | ("제한시간", _) | ("사냥인원", "혼자") => {}
             _ => return Ok(true),
         }
     }

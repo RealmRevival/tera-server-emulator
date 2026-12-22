@@ -209,7 +209,7 @@ pub struct JournalTask {
     /// Abnormality applied when this task completes (`완료시이상상태적용`).
     #[serde(default, deserialize_with = "null_to_default")]
     pub complete_abnormality_id: u32,
-    /// `제한시간` of an escort or a defence, in seconds; 0 without a limit.
+    /// `제한시간` in seconds; 0 without a limit.
     #[serde(default)]
     pub time_limit_s: u32,
 }
@@ -262,6 +262,9 @@ pub(super) struct JournalObjective {
     /// Emote animation ID a social task (`소셜Task`) waits for.
     #[serde(default, deserialize_with = "null_to_default")]
     pub(super) social_id: u32,
+    /// What this NPC says when a task visits several.
+    #[serde(default, deserialize_with = "null_to_default")]
+    pub(super) dialog_text_id: u32,
 }
 
 #[derive(Deserialize, Serialize)]

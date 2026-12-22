@@ -167,6 +167,12 @@ pub async fn sync(
         }
     }
 
+    for door in catalog.doors(zone) {
+        let open = door.quest_id == 0 || rows.iter().any(|row| row.id == door.quest_id);
+        let position = door.locations[0];
+        desired.push((door, position, open));
+    }
+
     reconcile_visibility(visit, &catalog, desired, &mut frames)?;
     Ok(frames)
 }

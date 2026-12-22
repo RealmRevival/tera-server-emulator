@@ -141,9 +141,8 @@ pub(super) fn repeat_limit(body: Node<'_>) -> io::Result<Option<u32>> {
 }
 
 /// `채집Task`: gather `채집물지정/콜렉션Id` until `전달아이템지정/전달수량` items are held, then
-/// deliver them to `대상NPC지정`. Timed gathers are not supported.
+/// deliver them to `대상NPC지정`.
 pub(super) fn gather_delivery(body: Node<'_>) -> io::Result<Vec<Objective>> {
-    let timer = body.child("제한시간설정")?.text("제한시간")?;
     let mut nodes = body.child("채집물지정")?.children()?;
     let mut items = body.child("전달아이템지정")?.children()?;
     let (Some(node), None, Some(item), None, Some(delivery)) = (
@@ -158,7 +157,7 @@ pub(super) fn gather_delivery(body: Node<'_>) -> io::Result<Vec<Objective>> {
     let collection_id = node.number_at("콜렉션Id")?;
     let item_id = item.number_at("아이템Id")?;
     let count = item.number_at("전달수량")?;
-    if !matches!(timer.trim(), "" | "0,0") || collection_id <= 0 || item_id <= 0 || count <= 0 {
+    if collection_id <= 0 || item_id <= 0 || count <= 0 {
         return Ok(Vec::new());
     }
     Ok(vec![

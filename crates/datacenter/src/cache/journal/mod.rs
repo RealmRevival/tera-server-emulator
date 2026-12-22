@@ -23,7 +23,7 @@ impl JournalQuest {
             .next_id
             .or_else(|| current.branches.first().map(|branch| branch.next_id))
         {
-            if next <= current.id {
+            if !self.leads_to(current.id, next) {
                 return None;
             }
             current = self.tasks.iter().find(|task| task.id == next)?;
@@ -44,6 +44,15 @@ impl JournalQuest {
             TaskKind::WorkObject | TaskKind::Movie | TaskKind::Teleport => None,
             _ => self.start_npc,
         }
+    }
+
+    /// Whether the quest is turned in to `npc` at `ending`. A round of visits ends with whichever
+    /// NPC came last.
+    pub fn turns_in_at(&self, ending: i32, npc: QuestNpc) -> bool {
+        self.turn_in_npc_at(ending) == Some(npc)
+            || self
+                .task(ending)
+                .is_some_and(|task| task.kind() == TaskKind::VisitNpc && task.supports_dialog(npc))
     }
 
     pub fn terminal_delivery(&self, ending: i32) -> Option<&JournalTask> {
@@ -75,7 +84,7 @@ impl JournalQuest {
         } else {
             self.task(step)?
         };
-        (task.dialog_text_id > 0 && task.supports_dialog(npc)).then_some(task)
+        (task.dialog_text_for(npc) > 0 && task.supports_dialog(npc)).then_some(task)
     }
 
     pub fn crosses_area(&self, before: Option<(i32, [f32; 3])>, now: (i32, [f32; 3])) -> bool {
@@ -96,7 +105,28 @@ impl JournalQuest {
         !self.unavailable && !self.blocked_routes && self.tasks.iter().any(|task| task.kind != 0)
     }
 
-    /// Check only reachable tasks. Every branch must lead forward to a supported ending.
+    /// Whether the link from task `from` to `to` carries the quest on: forward, or back to a task
+    /// that never returns to `from`. A loop does not.
+    pub fn leads_to(&self, from: i32, to: i32) -> bool {
+        if to > from {
+            return true;
+        }
+        let mut pending = vec![to];
+        let mut seen = HashSet::new();
+        while let Some(id) = pending.pop() {
+            if id == from {
+                return false;
+            }
+            let task = self.tasks.iter().find(|task| task.id == id);
+            if let Some(task) = task.filter(|_| seen.insert(id)) {
+                pending.extend(task.next_id);
+                pending.extend(task.branches.iter().map(|branch| branch.next_id));
+            }
+        }
+        to > 0
+    }
+
+    /// Check only reachable tasks. Every branch must lead to a supported ending without a loop.
     /// The original options remain intact so a later world overlay can repair a route.
     pub(super) fn validate_routes(&mut self) {
         if !self.tasks.iter().any(|t| t.kind() == TaskKind::Branch) {
@@ -114,14 +144,16 @@ impl JournalQuest {
             match task.kind() {
                 TaskKind::Unsupported => return,
                 TaskKind::Branch => {
-                    if task.branches.is_empty() || task.branches.iter().any(|b| b.next_id <= id) {
+                    if task.branches.is_empty()
+                        || task.branches.iter().any(|b| !self.leads_to(id, b.next_id))
+                    {
                         return;
                     }
                     pending.extend(task.branches.iter().map(|b| b.next_id));
                 }
                 _ => {
                     if let Some(next) = task.next_id {
-                        if next <= id {
+                        if !self.leads_to(id, next) {
                             return;
                         }
                         pending.push(next);
@@ -150,7 +182,7 @@ impl JournalQuest {
             .next_id
             .or_else(|| current.branches.first().map(|branch| branch.next_id))
         {
-            if next <= current.id {
+            if !self.leads_to(current.id, next) {
                 return None;
             }
             current = self.tasks.iter().find(|task| task.id == next)?;
@@ -235,8 +267,12 @@ impl JournalTask {
             .map_or(100, |&percent| u32::from(percent).min(100))
     }
 
-    pub fn dialog_text_id(&self) -> u32 {
-        self.dialog_text_id
+    /// What `npc` says about this task: its own lines when the task visits several NPCs.
+    pub fn dialog_text_for(&self, npc: QuestNpc) -> u32 {
+        self.objectives
+            .iter()
+            .find(|goal| goal.dialog_text_id > 0 && goal.targets.contains(&npc))
+            .map_or(self.dialog_text_id, |goal| goal.dialog_text_id)
     }
 
     pub fn supports_dialog(&self, npc: QuestNpc) -> bool {
@@ -274,6 +310,7 @@ impl JournalTask {
                     | TaskKind::HuntDeliver
                     | TaskKind::RepeatHunt
                     | TaskKind::HuntCollect
+                    | TaskKind::VisitNpc
             ) && counts.get(index).copied().unwrap_or(0) >= objective.required_count
             {
                 continue;

@@ -322,6 +322,7 @@ async fn world_visit(
         replies.extend(v.dialogs.spawn_actors(catalog, v.location().0, &rows)?);
         replies.extend(dialog::sync_world_npcs_with(catalog, npcs, v, &rows)?);
         replies.extend(quests::escort::sync(catalog, v, &rows)?);
+        replies.extend(quests::timed::sync(catalog, v, &rows)?);
         replies.extend(crate::companions::enter(db.clone(), catalog, v).await?);
         if v.arrived_by_travel {
             replies.extend(crate::dungeons::on_arrival(db.clone(), catalog.clone(), v).await?);

@@ -144,7 +144,10 @@ pub(super) async fn complete_quest(
     let expected_step = expected.step;
     let expected_terminal = expected.terminal_task;
     let ending = expected_terminal.unwrap_or(expected_step);
-    if quest.turn_in_npc_at(ending) != contact {
+    if !contact.map_or_else(
+        || quest.turn_in_npc_at(ending).is_none(),
+        |npc| quest.turns_in_at(ending, npc),
+    ) {
         return Ok(Vec::new());
     }
     let reward = final_reward(quest, ending);
@@ -465,7 +468,9 @@ pub(super) async fn credit_contact_objectives(
                     }
                     _ => None,
                 };
-                let Some(next) = next.filter(|&id| id > task.id && quest.task(id).is_some()) else {
+                let Some(next) =
+                    next.filter(|&id| quest.leads_to(task.id, id) && quest.task(id).is_some())
+                else {
                     return Ok(None);
                 };
                 let credits = task.contact_credits(contact);

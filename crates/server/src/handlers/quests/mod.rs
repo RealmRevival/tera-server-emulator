@@ -8,6 +8,7 @@ pub mod journal;
 pub(crate) mod recovery;
 pub(crate) mod skills;
 pub(crate) mod skip;
+pub mod timed;
 
 use std::{io, sync::Arc};
 
@@ -99,6 +100,7 @@ pub async fn sync_world(
     frames.extend(gathering::sync_quest_collections(catalog, visit, &rows)?);
     frames.extend(dialog::sync_world_npcs_with(catalog, npcs, visit, &rows)?);
     frames.extend(escort::sync(catalog, visit, &rows)?);
+    frames.extend(timed::sync(catalog, visit, &rows)?);
     Ok(frames)
 }
 

@@ -179,6 +179,7 @@ hunting_zone	template	kind	menu
 182	400	camp	1823
 182	500	camp	1824
 182	900	camp	1828
+182	2029	teleport	1822029
 182	2064	teleport	1822064
 182	3022	teleport	808002
 182	6075	pegasus	2000

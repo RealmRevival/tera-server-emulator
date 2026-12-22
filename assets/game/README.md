@@ -56,6 +56,8 @@ Compact TSV tables for server gameplay balance and rules. The `tera-assets` crat
 | `progression/equipment_evolution.tsv` | Gear that evolves into another item: required enchant, result, whether it must be bound, price and materials (`item:amount`). Holds the certain evolutions of items without masterwork or awakening whose result matches the client's `EquipmentEvolutionData`; chance-based ones are left out |
 | `progression/dismantle_random.tsv` | Random outputs of dismantling per `DecompositionData` row and enchant: chance and amount range (both ends included). The client data names the same items but not their chances or amounts; fixed outputs come from the client data |
 | `services/merchant_items.tsv` | Goods of each world merchant in shop order, with `buyPrice` x `priceRevision` and the `sellPrice` paid back |
+| `services/doors.tsv` | Work objects that only teleport: place, direction, the quest that opens them (0 for everyone), destination and departure script |
+| `services/quest_journeys.tsv` | NPCs that offer their journey only during a quest |
 | `services/guild_joining.tsv` | The most accounts and characters in a guild, and the hours a character waits after leaving one |
 | `services/guild_managers.tsv` | World NPCs whose menu founds a guild |
 | `progression/levels.tsv` | Cumulative XP threshold to leave each level (`StatByLevel.expNeeded`) |
@@ -63,6 +65,7 @@ Compact TSV tables for server gameplay balance and rules. The `tera-assets` crat
 | `quest/hunt_credit.tsv` | Quest item chance below 100 % per monster of hunt-and-deliver objectives |
 | `quest/collections.tsv` | How long quest collection nodes take to gather and to return, for those that differ from the default row `0` (6 s and 30 s) |
 | `quest/task_items.tsv` | Items each quest task inserts (`완료시삽입아이템`) and deletes (`완료시삭제아이템`) on completion. The extractor merges them into every supported task. |
+| `quest/social_tasks.tsv` | The emote of the social tasks whose `소셜ID` the client data leaves out |
 | `quest/recovery_items.tsv` | Items the quest journal hands out again while their task is active, and how many the task needs. The client marks them (`QuestTaskItemIcon@backupItem`); the amounts are curated or, where the task differs, what the client's own task asks for. Marked entries without a known amount, or whose task the catalog does not have, are left out |
 | `quest/jump_groups.tsv` | Quests that "Skip this for now" finishes together (`QuestJumpGroup`), in the order they follow each other |
 | `quest/complete_buttons.tsv` | `StrSheet_Quest` string of the conversation button that completes each task (`완료버튼Text`) |

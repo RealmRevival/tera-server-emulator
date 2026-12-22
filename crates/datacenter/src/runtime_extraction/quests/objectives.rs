@@ -59,21 +59,16 @@ pub(super) fn task_objectives(
             })?,
         ),
         "방문Task" => {
-            let mut groups = body.child("방문그룹")?.children()?;
-            let target = match (groups.next(), groups.next()) {
-                (Some(group), None) if group.children()?.count() == 1 => group.npc("NPCId")?,
-                _ => None,
-            };
+            // Every NPC of the group has to be visited, in any order.
             (
                 Kind::VisitNpc,
-                target
-                    .into_iter()
-                    .map(|npc| Objective {
+                read_objectives(body.child("방문그룹")?, |group| {
+                    Ok(group.npc("NPCId")?.map(|npc| Objective {
                         targets: vec![npc],
                         required_count: 1,
                         ..Objective::default()
-                    })
-                    .collect(),
+                    }))
+                })?,
             )
         }
         "오브젝트동작Task" => (
@@ -180,7 +175,10 @@ pub(super) fn task_objectives(
             })?,
         ),
         "소셜Task" => {
-            let social_id = body.number_at("소셜ID")?.max(0) as u32;
+            let social_id = match body.number_at("소셜ID")?.max(0) as u32 {
+                0 => tera_assets::quest_task_social(quest_id, task_id).unwrap_or(0),
+                authored => authored,
+            };
             (
                 Kind::Social,
                 if social_id > 0 {
@@ -274,7 +272,6 @@ fn condition(body: Node<'_>) -> io::Result<(Kind, Vec<Objective>)> {
 }
 
 fn gather(body: Node<'_>) -> io::Result<Option<Objective>> {
-    let timer = body.child("제한시간설정")?.text("제한시간")?;
     let mut nodes = body.child("채집물지정")?.children()?;
     let mut rewards = body.child("수집아이템지정")?.children()?;
     let (Some(node), None, Some(reward), None) =
@@ -284,16 +281,15 @@ fn gather(body: Node<'_>) -> io::Result<Option<Objective>> {
     };
     let collection_id = node.number_at("콜렉션Id")?;
     let item = reward.number_at("획득아이템Id")?;
-    Ok((matches!(timer.as_str(), "" | "0,0")
-        && collection_id > 0
-        && item > 0
-        && reward.number_at("목표수량")? == 1)
-        .then_some(Objective {
+    let required_count = reward.number_at("목표수량")?;
+    Ok(
+        (collection_id > 0 && item > 0 && required_count > 0).then_some(Objective {
             collection_id,
             item_id: item as u32,
-            required_count: 1,
+            required_count,
             ..Objective::default()
-        }))
+        }),
+    )
 }
 
 fn item_use_objective(body: Node<'_>) -> io::Result<Option<Objective>> {

@@ -188,8 +188,11 @@ pub(crate) async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Resu
                     let abnormality_deadline = active.abnormality_deadline();
                     let revival_deadline = active.revival_deadline();
                     let flight_deadline = active.flight_deadline();
-                    let quest_deadline =
-                        crate::quests::escort::next_check(active).filter(|_| active.entered());
+                    let quest_deadline = crate::quests::escort::next_check(active)
+                        .into_iter()
+                        .chain(crate::quests::timed::next_check(active))
+                        .min()
+                        .filter(|_| active.entered());
                     tokio::select! {
                         packet = &mut frame => break packet?,
                         Some(message) = active.inbox.recv() => {
@@ -371,7 +374,8 @@ pub(crate) async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Resu
                             session.out.send_all(active.expire_abnormalities()?).await?;
                         }
                         _ = wait_until(quest_deadline) => {
-                            let frames = crate::quests::escort::tick(ctx.db.clone(), ctx.catalog.clone(), &ctx.npcs, active).await?;
+                            let mut frames = crate::quests::escort::tick(ctx.db.clone(), ctx.catalog.clone(), &ctx.npcs, active).await?;
+                            frames.extend(crate::quests::timed::tick(ctx.db.clone(), ctx.catalog.clone(), active).await?);
                             let changed = !frames.is_empty();
                             session.out.send_all(frames).await?;
                             if changed {

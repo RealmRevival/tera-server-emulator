@@ -68,6 +68,29 @@ pub async fn tick(
                 .encode()?,
             );
         }
+        // A door serves no task: it only takes the player through.
+        if tera_assets::doors()
+            .iter()
+            .any(|door| door.template_id == template.template_id)
+            && let Some(dest) = template.destination
+        {
+            frames.push(
+                S_START_ACTION_SCRIPT {
+                    GameId: visit.game_id(),
+                    ScriptId: template.departure_script_id,
+                    ..Default::default()
+                }
+                .encode()?,
+            );
+            let heading = visit.heading();
+            visit.work_objects.schedule_departure(
+                template.departure_script_ms,
+                dest.zone_id,
+                [dest.x, dest.y, dest.z],
+                heading,
+            );
+            return Ok(frames);
+        }
         let owner = visit.character().Id;
         let rules = catalog.clone();
         let work_id = template.template_id;

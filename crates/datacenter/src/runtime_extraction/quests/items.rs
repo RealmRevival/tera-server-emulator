@@ -14,11 +14,21 @@ pub(super) fn direct_document_body(body: Node<'_>) -> io::Result<bool> {
     Ok(true)
 }
 
+/// A delivery whose task names no item is a visit: the flag item it speaks of is only cleaned up.
 pub(super) fn delivery_task(body: Node<'_>) -> io::Result<(Kind, Vec<Objective>)> {
     let Some(recipient) = body.npc("대상NPC지정")? else {
         return Ok((Kind::Unsupported, Vec::new()));
     };
-    let objectives = read_objectives(body.child("아이템지정")?, |row| {
+    let items = body.child("아이템지정")?;
+    if items.children()?.next().is_none() {
+        let visit = Objective {
+            targets: vec![recipient],
+            required_count: 1,
+            ..Objective::default()
+        };
+        return Ok((Kind::VisitNpc, vec![visit]));
+    }
+    let objectives = read_objectives(items, |row| {
         let item_id = row.number_at("아이템Id")?;
         let required_count = row.number_at("전달수량")?;
         Ok((item_id > 0 && required_count > 0).then_some(Objective {
@@ -28,16 +38,7 @@ pub(super) fn delivery_task(body: Node<'_>) -> io::Result<(Kind, Vec<Objective>)
             ..Objective::default()
         }))
     })?;
-    let timer = body.child("제한시간설정")?;
-    let timed = [timer.value("__value__")?, timer.text("제한시간")?]
-        .iter()
-        .any(|value| !matches!(value.trim(), "" | "0,0"));
-    let kind = if timed {
-        Kind::Unsupported
-    } else {
-        Kind::DeliverItem
-    };
-    Ok((kind, objectives))
+    Ok((Kind::DeliverItem, objectives))
 }
 
 pub(super) fn item_amount(

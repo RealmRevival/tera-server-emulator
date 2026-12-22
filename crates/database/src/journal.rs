@@ -106,6 +106,27 @@ impl Store {
         Ok(())
     }
 
+    /// Clears the progress of an active task. False when the quest has moved on.
+    pub fn restart_quest_task(&mut self, owner: i32, quest: i32, step: i32) -> Result<bool> {
+        let tx = self
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let restarted = tx.execute(
+            "UPDATE character_quests SET progress=0
+             WHERE character_id=?1 AND quest_id=?2 AND step=?3 AND completed=0",
+            params![owner, quest, step],
+        )? != 0;
+        if restarted {
+            tx.execute(
+                "DELETE FROM quest_objective_progress
+                 WHERE character_id=?1 AND quest_id=?2 AND task_id=?3",
+                params![owner, quest, step],
+            )?;
+        }
+        tx.commit()?;
+        Ok(restarted)
+    }
+
     pub fn abandon_quests(&mut self, owner: i32, quests: &[i32]) -> Result<Vec<i32>> {
         let tx = self
             .connection

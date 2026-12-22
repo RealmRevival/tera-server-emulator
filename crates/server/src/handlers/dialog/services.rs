@@ -23,6 +23,7 @@ pub(super) fn push_source_entries(
     catalog: &RuntimeCatalog,
     contact: QuestNpc,
     source: ActorSource,
+    rows: &[SavedQuest],
     choices: &mut Vec<Choice>,
     buttons: &mut Vec<DialogButtonEntry>,
 ) {
@@ -68,7 +69,11 @@ pub(super) fn push_source_entries(
         choices.push(choice);
         buttons.push(button(label, choices.len() as u32, OPTION_BUTTON));
     }
-    push_journey(contact, choices, buttons);
+    let offered = tera_assets::journey_quest(contact.hunting_zone_id, contact.template_id)
+        .is_none_or(|quest| rows.iter().any(|row| row.id == quest && !row.completed));
+    if offered {
+        push_journey(contact, choices, buttons);
+    }
 }
 
 /// Appends the journey of an NPC, within the same limit.
@@ -123,6 +128,7 @@ mod tests {
                 template_id: 158,
             },
             source,
+            &[],
             &mut choices,
             &mut buttons,
         );
@@ -139,6 +145,7 @@ mod tests {
                 template_id: 159,
             },
             source,
+            &[],
             &mut choices,
             &mut buttons,
         );

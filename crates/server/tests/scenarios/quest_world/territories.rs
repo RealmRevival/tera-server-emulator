@@ -345,3 +345,48 @@ async fn a_defence_completes_when_its_time_runs_out() {
     drop(client);
     server.await.unwrap();
 }
+
+#[tokio::test]
+async fn a_timed_task_loses_its_progress_when_the_time_runs_out() {
+    let temp = tempfile::tempdir().unwrap();
+    let db = empty_inventory_fixture(&temp.path().join("test.db"));
+    let hunt = tera_database::QuestStart {
+        id: 7001,
+        step: 1,
+        target_count: 5,
+    };
+    let transition = tera_database::QuestTransition {
+        next_step: 0,
+        next_target_count: 0,
+        complete: false,
+        effects: tera_database::QuestEffects::default(),
+    };
+    {
+        let mut store = db.lock();
+        store.accept_quest(1, hunt).unwrap();
+        store
+            .record_objectives(1, 7001, 1, &[(0, 5)], &transition)
+            .unwrap()
+            .unwrap();
+    }
+    std::fs::write(
+        temp.path().join("quests.json"),
+        r#"[{"QuestId":7001,"IsMission":true,"Tasks":[{"Id":1,"Kind":2,"TimeLimitS":2,
+            "Objectives":[{"Targets":[{"HuntingZoneId":5,"TemplateId":900}],"RequiredCount":5}]}]}]"#,
+    )
+    .unwrap();
+    let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
+    let (address, server) = host_test_world(db.clone(), catalog, None, 1).await;
+    let mut client = TestClient::connect(address, "first", 1).await;
+    let started = client.receive_next::<S_CHAT>().await;
+    assert!(started.Message.contains("1 minutes"), "{}", started.Message);
+    assert_eq!(db.lock().quest_journal(1).unwrap()[0].progress, 1);
+
+    let late = client.receive_next::<S_CHAT>().await;
+    assert!(late.Message.contains("Time ran out"), "{}", late.Message);
+    let row = next_quest_snapshot(&mut client).await.Quests.remove(0);
+    assert_eq!((row.Id, row.Step, row.Goals[0].Count), (7001, 1, 0));
+    assert_eq!(db.lock().quest_journal(1).unwrap()[0].progress, 0);
+    drop(client);
+    server.await.unwrap();
+}

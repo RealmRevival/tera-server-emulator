@@ -438,3 +438,52 @@ async fn interactions_start_only_within_their_authored_distance() {
     );
     server.abort();
 }
+
+/// The way up in the Imperial fortress serves no task; it opens for players on its mission.
+#[tokio::test]
+async fn a_door_opens_on_its_quest_and_leads_into_the_dungeon() {
+    let temp = tempfile::tempdir().unwrap();
+    let door = tera_assets::doors()
+        .iter()
+        .find(|door| door.template_id == 19106)
+        .unwrap();
+    std::fs::write(
+        temp.path().join("quests.json"),
+        r#"[{"QuestId":19110,"IsMission":true,"Tasks":[{"Id":1,"Kind":2,"Objectives":[
+            {"Targets":[{"HuntingZoneId":5,"TemplateId":900}],"RequiredCount":1}]}]}]"#,
+    )
+    .unwrap();
+    let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
+    for on_quest in [false, true] {
+        let db = empty_inventory_fixture(&temp.path().join(format!("{on_quest}.db")));
+        db.lock().save_location(1, door.zone, door.xyz, 0).unwrap();
+        if on_quest {
+            let quest = tera_database::QuestStart {
+                id: door.quest,
+                step: 1,
+                target_count: 1,
+            };
+            db.lock().accept_quest(1, quest).unwrap();
+        }
+        let (address, server) = host_test_world(db, catalog.clone(), None, 1).await;
+        let mut client = TestClient::connect(address, "first", 1).await;
+        let work = client.receive_next::<S_SPAWN_WORKOBJECT>().await;
+        assert_eq!(
+            (work.TemplateId, work.Status),
+            (19106, if on_quest { 2 } else { 0 })
+        );
+        if on_quest {
+            client
+                .send(C_PREPARE_WORKOBJECT {
+                    GameId: work.GameId,
+                })
+                .await;
+            let script = client.receive_next::<S_START_ACTION_SCRIPT>().await;
+            assert_eq!(script.ScriptId, 40_000);
+            // The player leaves when the script ends, longer than the client waits for a frame.
+            tokio::time::sleep(Duration::from_millis(door.script_ms - 1_000)).await;
+            assert_eq!(client.receive_next::<S_LOAD_TOPO>().await.Zone, 9821);
+        }
+        server.abort();
+    }
+}

@@ -110,6 +110,62 @@ pub fn travel_menu(hunting_zone_id: u16, template_id: u32) -> Option<TravelMenu>
         .copied()
 }
 
+/// The quest a player must be on for the NPC to offer its journey
+/// (`services/quest_journeys.tsv`).
+pub fn journey_quest(hunting_zone_id: u16, template_id: u32) -> Option<i32> {
+    static TABLE: OnceLock<HashMap<(u16, u32), i32>> = OnceLock::new();
+    TABLE
+        .get_or_init(|| {
+            rows(crate::tables::QUEST_JOURNEYS)
+                .map(|row| ((row.get(0), row.get(1)), row.get(2)))
+                .collect()
+        })
+        .get(&(hunting_zone_id, template_id))
+        .copied()
+}
+
+/// A work object that is a door: using it teleports the player and serves no task
+/// (`services/doors.tsv`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Door {
+    pub template_id: i32,
+    pub prepare_ms: u64,
+    pub social: i32,
+    pub zone: i32,
+    pub xyz: [f32; 3],
+    pub heading: i16,
+    /// It opens for players on this quest or past it; zero opens for everyone.
+    pub quest: i32,
+    pub to_zone: i32,
+    pub to_xyz: [f32; 3],
+    pub script: u32,
+    pub script_ms: u64,
+}
+
+pub fn doors() -> &'static [Door] {
+    static TABLE: OnceLock<Vec<Door>> = OnceLock::new();
+    TABLE.get_or_init(|| {
+        rows(crate::tables::DOORS)
+            .map(|row| {
+                let degrees: f32 = row.get(7);
+                Door {
+                    template_id: row.get(0),
+                    prepare_ms: row.get(1),
+                    social: row.get(2),
+                    zone: row.get(3),
+                    xyz: [row.get(4), row.get(5), row.get(6)],
+                    heading: (degrees * 65_536.0 / 360.0) as i32 as i16,
+                    quest: row.get(8),
+                    to_zone: row.get(9),
+                    to_xyz: [row.get(10), row.get(11), row.get(12)],
+                    script: row.get(13),
+                    script_ms: row.get(14),
+                }
+            })
+            .collect()
+    })
+}
+
 /// An entry of an NPC's teleport list (`services/teleport_lists.tsv`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TeleportEntry {

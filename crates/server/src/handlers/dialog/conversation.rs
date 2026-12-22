@@ -72,7 +72,7 @@ pub async fn dispatch(
                 Some(Choice::Story {
                     quest: quest.quest_id,
                     task: task.id,
-                    text: task.dialog_text_id(),
+                    text: task.dialog_text_for(contact),
                 })
             })
             .take(5)
@@ -141,7 +141,14 @@ pub async fn dispatch(
             entry.Index = entry.Id;
             buttons.push(entry);
         }
-        push_source_entries(&catalog, contact, source, &mut choices, &mut buttons);
+        push_source_entries(
+            &catalog,
+            contact,
+            source,
+            &snapshot,
+            &mut choices,
+            &mut buttons,
+        );
         let reward_quest = choices.iter().find_map(|choice| match choice {
             Choice::TurnIn(id) => catalog
                 .quest(*id)
@@ -341,7 +348,7 @@ pub async fn dispatch(
                             .filter(|next| row.step > 0 && next.id != task)
                     }) {
                         // The next step continues the conversation with the same NPC.
-                        let (next, text) = (next.id, next.dialog_text_id());
+                        let (next, text) = (next.id, next.dialog_text_for(dialog.npc));
                         frames.extend(
                             open_story(db, catalog, visit, dialog, quest, next, text).await?,
                         );

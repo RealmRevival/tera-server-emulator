@@ -255,3 +255,120 @@ fn enchant_conditions_credit_only_their_task_kind() {
     assert_eq!(quest.task(1).unwrap().enchant_credits(), [(0, 2)]);
     assert!(quest.task(2).unwrap().enchant_credits().is_empty());
 }
+
+#[test]
+fn a_round_of_visits_asks_for_every_npc_and_ends_with_any() {
+    let quest = quest(
+        r#"{"QuestId":1,"IsMission":true,"Tasks":[{"Id":1,"Kind":1,"DialogTextId":2,"Objectives":[
+            {"Targets":[{"HuntingZoneId":61,"TemplateId":1}],"RequiredCount":1,"DialogTextId":3},
+            {"Targets":[{"HuntingZoneId":61,"TemplateId":2}],"RequiredCount":1}]}]}"#,
+    );
+    let [first, second, other] = [1, 2, 3].map(|template_id| QuestNpc {
+        hunting_zone_id: 61,
+        template_id,
+    });
+    let task = quest.task(1).unwrap();
+    assert_eq!(task.target_count(), Some(2));
+    assert_eq!(task.contact_credits(second), [(1, 1)]);
+    assert_eq!(
+        [first, second].map(|npc| task.dialog_text_for(npc)),
+        [3, 2],
+        "an NPC without lines of its own speaks the task's"
+    );
+    assert!(task.incomplete_target_npcs(&[1, 0]) == [second]);
+    assert!(quest.turns_in_at(1, first) && quest.turns_in_at(1, second));
+    assert!(!quest.turns_in_at(1, other));
+}
+
+#[test]
+fn a_detour_may_lead_back_to_an_earlier_task_but_a_loop_may_not() {
+    let mut quest = quest(
+        r#"{"QuestId":1,"IsMission":true,"Tasks":[
+            {"Id":1,"Kind":16,"Branches":[{"NextId":3},{"NextId":2}],"Objectives":[]},
+            {"Id":2,"Kind":1,"NextId":4,"Objectives":[]},
+            {"Id":3,"Kind":1,"NextId":2,"Objectives":[]},
+            {"Id":4,"Kind":1,"Objectives":[]}]}"#,
+    );
+    assert!(quest.leads_to(3, 2) && !quest.leads_to(2, 2));
+    assert_eq!(quest.final_task().unwrap().id, 4);
+    quest.validate_routes();
+    assert!(quest.has_supported_task());
+    quest.tasks[1].next_id = Some(3);
+    assert!(!quest.leads_to(3, 2));
+    quest.validate_routes();
+    assert!(!quest.has_supported_task());
+}
+
+/// The main story from **Confident Support** to its last mission: every task runs, and every NPC
+/// it names stands somewhere.
+#[test]
+#[ignore = "requires a local GF catalog"]
+fn gf_main_story_can_be_finished() {
+    let dir = std::env::var_os("TERA_TEST_CATALOG")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| {
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/game_data")
+        });
+    let mut catalog = RuntimeCatalog::load(&dir).unwrap();
+    catalog.load_embedded_world_content().unwrap();
+    let mut placed = HashSet::new();
+    for zone in 1..10_000 {
+        placed.extend(catalog.combat.spawns(zone).iter().map(|spawn| spawn.npc));
+    }
+    let problem = |quest: &JournalQuest| -> Option<String> {
+        if !quest.has_supported_task() {
+            return Some("no route".into());
+        }
+        if quest.start_npc.is_some_and(|npc| !placed.contains(&npc)) {
+            return Some("no giver".into());
+        }
+        let mut pending = vec![quest.first_task()?.id];
+        let mut seen = HashSet::new();
+        while let Some(id) = pending.pop() {
+            if !seen.insert(id) {
+                continue;
+            }
+            let Some(task) = quest.tasks.iter().find(|task| task.id == id) else {
+                return Some(format!("task {id} missing"));
+            };
+            let lost = task.objectives.iter().any(|goal| {
+                !goal.targets.is_empty() && !goal.targets.iter().any(|npc| placed.contains(npc))
+            });
+            if task.kind() == TaskKind::Unsupported || lost {
+                return Some(format!("task {id}"));
+            }
+            pending.extend(task.next_id);
+            pending.extend(task.branches.iter().map(|branch| branch.next_id));
+        }
+        None
+    };
+    let chain = |last: i32| {
+        std::iter::successors(catalog.quest(last), |quest| {
+            catalog.quest(quest.required_quest_id)
+        })
+        .take(200)
+    };
+    let missions: Vec<_> = catalog.quests.values().filter(|q| q.is_mission).collect();
+    let reachable = missions
+        .iter()
+        .filter(|quest| chain(quest.quest_id).all(|quest| problem(quest).is_none()))
+        .count();
+    let side = catalog.quests.values().filter(|q| !q.is_mission);
+    let side_ok = side.filter(|quest| problem(quest).is_none()).count();
+    let mut alone: Vec<_> = missions
+        .iter()
+        .filter_map(|quest| Some((quest.quest_id, problem(quest)?)))
+        .collect();
+    alone.sort();
+    eprintln!(
+        "{reachable} of {} missions with all they require, {side_ok} side quests; stopped: {alone:?}",
+        missions.len()
+    );
+    let story: Vec<_> = chain(5002).collect();
+    assert!(story.len() >= 64, "{}", story.len());
+    let stopped: Vec<_> = story
+        .iter()
+        .filter_map(|quest| Some((quest.quest_id, problem(quest)?)))
+        .collect();
+    assert!(stopped.is_empty(), "{stopped:?}");
+}

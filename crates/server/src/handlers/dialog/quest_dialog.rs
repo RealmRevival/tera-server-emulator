@@ -39,7 +39,7 @@ pub(super) fn open_offer(
 
 /// Whether the quest is ready to be turned in to `npc` now.
 pub(super) fn ends_here(quest: &JournalQuest, row: &SavedQuest, npc: QuestNpc) -> bool {
-    quest.turn_in_npc_at(row.terminal_task.unwrap_or(row.step)) == Some(npc)
+    quest.turns_in_at(row.terminal_task.unwrap_or(row.step), npc)
         && (row.step == 0 || quest.terminal_delivery(row.step).is_some())
 }
 
@@ -53,8 +53,10 @@ fn talk_ends_here(quest: &JournalQuest, row: &SavedQuest, npc: QuestNpc) -> bool
             ) && task.next_id.is_none()
                 && task.branches.is_empty()
                 && !task.contact_credits(npc).is_empty()
+                // Only the last of several visits ends the quest.
+                && row.progress + 1 >= row.target_count
         })
-        && quest.turn_in_npc_at(row.step) == Some(npc)
+        && quest.turns_in_at(row.step, npc)
 }
 
 /// Turns the quest in and reopens the NPC menu when the NPC still has quests or services, so
@@ -84,6 +86,7 @@ pub(super) async fn turn_in(
         &catalog,
         dialog.npc,
         dialog.source,
+        &snapshot,
         &mut choices,
         &mut buttons,
     );

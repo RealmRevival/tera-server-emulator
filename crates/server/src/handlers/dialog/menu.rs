@@ -41,7 +41,7 @@ pub(super) fn build_choices(
     }
     for row in rows.iter().filter(|row| !row.completed) {
         if catalog.quest(row.id).is_some_and(|quest| {
-            quest.turn_in_npc_at(row.terminal_task.unwrap_or(row.step)) == Some(contact)
+            quest.turns_in_at(row.terminal_task.unwrap_or(row.step), contact)
                 && (row.step == 0 || quest.terminal_delivery(row.step).is_some())
         }) && choices.len() < 5
         {

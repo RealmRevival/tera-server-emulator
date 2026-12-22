@@ -2,9 +2,57 @@
 
 Open work for **tera-server-emulator** targeting **TERA Online PC (Gameforge EU `115.02` x64)**. Finished milestones are removed; [Status](docs/STATUS.md), the [session handoff](docs/SESSION_HANDOFF.md) and git history record them. The project is playable once a character can be controlled on the map with persistent state in the unmodified client.
 
+## Priorities (audit of 2026-12-23)
+
+Measured on a catalog built from the GF client (format 95) with the server's own rules applied. "Can be finished" means that the giver and every target are placed and every task has a kind the server runs; it does not replace a playthrough.
+
+| Area | Measured | Gap |
+| --- | --- | --- |
+| Story missions | 152 of 269 can be finished with everything they require | 47 missions stop on their own, below |
+| Side quests | 1,643 of 2,322 can be finished taken alone | Mostly givers and targets without a place in the world |
+| Quest tasks | 6,700 of 7,094 have a kind before the world stages restore more | 394, most of them movies, conditions and teleports that GF ships without their data |
+| Placed monsters | 1,895 templates: 1,852 with XP, 1,521 with combat AI, 1,305 with loot | AI is thinnest at level 71 and up (38 of 107) |
+| Client requests | 216 routed | 575 missing, most in commerce (91), PvP and matching (71), guilds (68) and items (67) |
+| Desktop checks | 0 of 98,798 marked in the [playtest register](docs/manual/README.md) | Apart from a few confirmed flows in [Status](docs/STATUS.md), such as Aldrey's shop, the results are headless |
+
+### 1. Play the main story through
+
+Since 2026-12-23 every task of the 64 missions from 17216 to 5002 runs in the real catalog, and their NPCs are placed (`gf_main_story_can_be_finished`). That is a check of the data, not a playthrough.
+
+- [ ] Walk the chain on the desktop, first of all the mission dungeons 9823, 9822, 9818, 9821 and 9826: their entrances, the escorts and the timed hunts (17206, 17207, 18115, 4801).
+- [ ] The client shows no remaining time for a timed task; the server only says so in chat. The field that carries it is unknown. A missed limit restarts the task instead of going back to an earlier one, because GF does not name that task.
+- [ ] Markers stay above NPCs already visited in a round of visits; the quest tracker drops them.
+- [ ] The missions still stopped: class trainings and introductions without a giver (1301 to 1384), 401, 1509, 6367 to 6369 and 50540, then the event and fishing missions.
+
+### 2. Prove it on the desktop
+
+- [ ] Play one character from creation through Stepstone to Velika and mark the register. Nothing else tells whether the headless layouts are right: mail passed its tests while the client showed an empty mailbox.
+- [ ] Then one session with two clients: party, looting, ready check, friends, trade, guild, duel and mail.
+- [ ] Reproduce the ten open issues on the current build (#20, #24 to #27, #29, #30, #32, #33, #47) and close those that no longer occur.
+
+### 3. Make group fights fair
+
+- [ ] Player damage: the author of #96 estimates 1.4 to 2.7 million per second for a level 70 Warrior, where about 21 million is expected; the skills' own critical rates, the Edge bonus, party buffs and further debuffs are missing. Monsters already hit with their full stats, so high-level fights are one-sided until this is in.
+- [ ] Then the three drafts that wait for it, in this order: #96 (full boss HP, class debuffs), #94 (room-wide attacks) and #95 (debuffs on monster stats and speed).
+- [ ] Shields and other buffs that monsters give themselves; some boss mechanics depend on them.
+
+### 4. Close the economy loophole
+
+- [ ] The native store is free, and merchants without goods of their own buy its items for gold. Give the store prices, or stop merchants from buying what it gives away.
+
+### 5. Largest missing systems
+
+- [ ] The trade broker: no request is handled.
+- [ ] Crystals, item options and masterwork: the state per item exists, but nothing fills, sends or grants it.
+- [ ] Item lifetimes, which also hold back 166 token shop offers.
+- [ ] Battlegrounds and dungeon matching (over 70 quest tasks need battleground wins), then raids.
+- [ ] Mounts and companions beyond summoning, fishing, and the rest of guilds.
+
 ## Release and sessions
 
-- [ ] Verify v0.4.0-alpha installer and portable upgrades on Windows with existing characters and both default and custom catalogs.
+- [ ] Before the next release: it cannot open databases of v0.4.0-alpha and earlier, because the mail tables changed. Say so in the release notes and check that the launcher shows the server's message instead of only a stopped server.
+- [ ] Verify the installer and portable upgrades on Windows with both default and custom catalogs.
+- [ ] Accounts have no password: whoever reaches the server can log in under any account name. Fine on one PC and a trusted LAN; needed before anything wider.
 - [ ] Check shop, gathering and conversation windows during same-zone travel in the GF client.
 - [ ] Verify ordinary and interrupted party travel on two GF desktops, including reconnect during departure.
 - [ ] Verify concurrent casts and travel during flight with two desktop clients.
@@ -63,7 +111,6 @@ Everything below passes headless or encrypted loopback tests but has not been co
 - [ ] The continuous route through the later Stepstone quests to Velika, including the `59911` movie and Pegasus travel.
 - [ ] Argon Predator (`828:5000`) appears before dealing damage after relogging during quest `59906`, task 5.
 - [ ] Stepstone NPC and work-object icons, patrols, the recipe bar, the RE display and the Varkas HP bar; Zo-Zo, critter ground height and the saved toy delivery.
-- [x] Verify that the arrow clears before loading at 81813 with Anya and Zo-Zo still present (#21, #42). Route F on the arrow to its matching work object.
 - [ ] Check arrow timing on desktop at 81818 and 81812 (#42).
 - [ ] The private encounter spawn, announcement and despawn; the boss stack counter, the item-mix contract and the native type-33 opening payload; kill-marker removal.
 - [ ] The Shadetree objective, NPC alert and aggro indicator, and the boss scene; the optional encounter device event.
@@ -80,18 +127,14 @@ Everything below passes headless or encrypted loopback tests but has not been co
 - [ ] The mailbox: received and sent mails, a mail with text, money and items, taking the selected and all, the draft with its fee, the unread notice, and times and expiry as the client shows them; then `C_FINDNAME`.
 - [ ] Lost quest items requested in the journal, with a free slot and with a full bag; then the 24 entries without a known amount or task and the offer to repeat a failed task (`C_ROLLBACK_QUEST`).
 - [ ] Token shops: use an XX token and a class glyph token, buy twice in a row, and check the titles, the token count and the refusals (too few tokens, full bag). Then item lifetimes (`ItemData@periodInMinute`), which bring back 166 offers and 18 shops, binding goods that bind on pickup, and token and point shops at NPCs (`services/token_merchants.tsv`).
-- [ ] Prices in the native store. Until then its items are free, and merchants without their own goods buy them for gold and sell Legacy Essence for 695 gold.
 - [ ] Items that do not stack take one slot each, and stacks end at the client's size; then the same for merging stacks in the bank, and `ItemData@slotLimit`.
 - [ ] Dialog rendering, overhead markers, inventory capacity, calendar, achievements and the offline shop entry point. See [First Login and Client Panels](docs/CLIENT_UI.md).
 - [ ] Reward-choice UI, XP thresholds, per-template loot rules and party credit.
 - [ ] The companion window: adopting a store pet, the list, summoning, swapping and dismissing, its return after a map change and login, and the view from a second client.
 - [ ] Companions beyond that: energy loss and what happens at 0, feeding, abilities, partner skills, gifts, fusion, adventures, names, sorting and more storage.
 - [ ] Changing the bank page (`C_VIEW_WARE` has no send counter, unlike `C_PUT_WARE_ITEM` and `C_GET_WARE_ITEM`).
-- [x] Aldrey on GF 115.02 (#51): selling several stacks, removing and re-adding the middle one, cancelling a sale, and settling a purchase and a sale together.
-- [ ] The merchant basket, crafting, equipment upgrades, vault and broker panels.
-- [x] Personal bank at Eddar on GF 115.02 (#45, #50): item and gold transfers across a restart, partial stacks, slot moves, swaps, sorting, a full bank and a full bag, all on the first page.
+- [ ] The merchant basket, crafting, equipment upgrade and vault panels.
 - [ ] The exact sort order of the bank.
-- [ ] Warehouse sort order and paging.
 - [ ] The dungeon clear counts in the profile window (`S_DUNGEON_CLEAR_COUNT_LIST`) after clearing a dungeon.
 - [ ] The looting window of a new party and after a change (does GF start with other values?), server rolls, and the rare-drop dice window (`S_ASK_BIDDING_RARE_ITEM`): roll, pass, timeout, waiting count and the winner's loot; `/roll` in party chat.
 - [ ] The ready check with two clients: question, answers beside the members, result and timeout.
@@ -100,7 +143,6 @@ Everything below passes headless or encrypted loopback tests but has not been co
 - [ ] The death window names the region of the revive point, and reviving loads that place, in the open world and in dungeons.
 - [ ] Quest plants and work objects answer from everywhere the client offers the action (70 and 100 units), also on slopes, and the gathering bar matches the 2 s to 15 s of the node.
 - [ ] An unanswered party invitation closes on both clients after 20 s.
-- [ ] The rare-drop dice window (`S_ASK_BIDDING_RARE_ITEM`, 60 s): roll, pass, timeout and the winner's loot; `/roll` in party chat.
 - [ ] The party board (LFG): posting with `/lfg`, search, paging (the page request is read as zero-based), the party window and applications.
 - [ ] Merchant goods from `VillagerMenu` -> `BuyList` (Aldrey `827:206` offers 12 items) and their prices.
 - [ ] Riding skillbooks and mounting through `C_START_SKILL`; gathering XP popups.
@@ -116,7 +158,6 @@ Everything below passes headless or encrypted loopback tests but has not been co
 - [ ] The monster answer to repeated blocks (forcing an attack after repeated blocks); implement it with GF evidence.
 - [ ] Distance and length of knockdowns by grade (targets of level 6 to 25), motion 7 of NPC areas, slides on staggers (`MiniReactionPush`), a roll for air reactions, and glyphs that add a knockdown (passivity 190).
 - [ ] Remaining per-skill abnormality conditions.
-- [ ] Areas wider than 10,000 units, which the extractor drops: 805 areas in 349 monster skills, among them room-wide debuffs. Areas about 54,000 units out are straight beams with their offset and belong back too.
 - [ ] PvP landing rates and `AbnormalityOnPvp` rows, once the PvP settings are modelled; shove immunity (287) and the equipment lock (338).
 - [ ] Cancel conditions of abnormalities the server does not raise yet: struck by a skill, a reaction starts, an own skill lands, HP shares, damage taken, party changes.
 - [ ] `canHold` buffs that wait behind a stronger one of their kind, critical periodic damage, party auras (226).
@@ -127,20 +168,19 @@ Everything below passes headless or encrypted loopback tests but has not been co
 - [ ] NPC fights beyond allies against monsters: monsters that start fights with allies, party orders (`Cooperation`), and ally death and respawn rules (allies stop at 1 HP for now).
 - [ ] Action-specific hit cylinders and the projection geometry of other skill categories (walk reachability, path graphs, object-NPC body collision, height snapping, the speed check and fall recall are in place).
 - [ ] Perfect blocks with their counter-hit, attack skills that block while they run (`Defence@superArmor`), effects triggered by a block (passivities 210 and 252, abnormality effects 181-184), and the animations of a broken guard and Shield Wall.
-- [ ] Grant the passivities of crystals, item options, randomly drawn enchant effects and masterwork gear; the state per item exists, but nothing fills, sends or grants it. Crystals also need the rule that only the first passivity of a kind works.
-- [x] Physical and magical attack and defence of 521 end-game monsters, with the type factors of NPC skills and the abnormalities that change them.
-- [x] Level gap, class ratios and low-level balance of finished hits.
+- [ ] The passivities of crystals, item options, randomly drawn enchant effects and masterwork gear, once items carry them. Crystals also need the rule that only the first passivity of a kind works.
 - [ ] The level gap of the critical chance for attacking monsters and between players, and the level compensation of some dungeons.
-- [ ] Such stats for the bosses only GF has (no source), monster HP above 2,147,483,647 (cut by the extractor), the resistance cut of Debilitate and four other class debuffs (GF ships 0), and abnormalities on the power, endurance and critical stats of monsters.
+- [ ] Physical and magical attack and defence of the bosses only GF has (no source).
+- [ ] After #96: the 22 of 40 abnormalities that scale with a stat of the caster and are not in yet (periodic damage, healing, shields, damage multipliers). After #94: attacks with several possible successors (454, the tables hold one).
 - [ ] Masterwork stat bonuses (need state per item), and the base value record the client reads for Mahtnan and Frost Flower gear.
 - [ ] Passivity conditions on the kind of reaction (stagger, knockdown), abnormalities of the target and critical hits taken; internal cooldowns. The strength of applied and received abnormalities (162, 228), damage reflection (203), HP and MP over time from gear (51, 52), critical resistance (105, 111), healing received (110, 169) and summon bonuses (227).
 - [ ] Validate damage formulas, rounding, per-NPC critical stats, effect stacking and further glyph and abnormality types against GF evidence. [Hardcoded value audit](docs/GENERALIZATION.md#hardcoded-value-audit-2026-12-03)
 
 ## Quests and world content
 
-- [ ] Remaining quest task kinds: battleground wins (`전장승리`, 76 GF condition tasks, needs battlegrounds), Dark Rift (`검은틈Task`), guardian missions, minigames and fishing. Skill hit, social, escort, enchant-attempt and defence tasks are supported (escorts follow the player); recount the remaining GF task flags after the next catalog rebuild.
-- [ ] Dispatch every supported quest task by type, keep unknown objectives for investigation, and persist quest transitions with their effects.
-- [ ] Missing quest data, territory-triggered acceptance, timed expiry and reset.
+- [ ] Remaining quest task kinds: battleground wins (`전장승리`, 76 GF condition tasks, needs battlegrounds), Dark Rift (`검은틈Task`), guardian missions, minigames and fishing. The other kinds run; what is left of them misses its data (see [Priorities](#1-play-the-main-story-through)).
+- [ ] Quest givers and targets without a place in the world (679 side quests cannot be finished, most for this reason). Sort out first which belong to retired content.
+- [ ] Territory-triggered acceptance, timed expiry and reset.
 - [ ] Remaining movement tracker conflicts, missing territories, absolute-height fences and timed objectives.
 - [ ] NPC phase records with missing or incompatible GF quest references, as their quests gain support.
 - [ ] Source and projection gaps: shared work-object scopes, out-of-range player skill templates and unavailable combat parameters.
@@ -154,8 +194,8 @@ Everything below passes headless or encrypted loopback tests but has not been co
 - [ ] Raids (extending, places, the right to invite, merging) and party votes (kick, dismiss, looting rule, dungeon reset); the leader still decides alone.
 - [ ] Party gold bidding for rare drops and the longer life of bind-on-pickup drops; every other looting option runs.
 - [ ] The rest of guilds: applications and the recruitment board, the introduction, perks, levels and funds, emblems, wars and the guild bank. Founding, members, ranks, the announcement and chat run.
-- [ ] Persistent equipment progression, storage and broker flows. Player trade runs headless; confirm it on desktop.
-- [ ] Player trade: history (`C_SHOW_TRADE_LOG`, `C_SHOW_TRADE_ITEM`), locking offered items, time-limited items, refusing outlaws (the server has no outlaw state) and a desktop check; trading items and money runs. Known race: a confirmation sent just before the other side's change arrives confirms the changed offer, because `C_TRADE_BAG_DONE` names no version of the offer.
+- [ ] Trade broker: registering, searching, buying, price offers, settlement and history.
+- [ ] Player trade: history (`C_SHOW_TRADE_LOG`, `C_SHOW_TRADE_ITEM`), locking offered items, time-limited items, refusing outlaws (the server has no outlaw state) and a desktop check of the whole window; trading items and money runs. Known race: a confirmation sent just before the other side's change arrives confirms the changed offer, because `C_TRADE_BAG_DONE` names no version of the offer.
 - [ ] Party dungeons: weekly limits, clear rewards (`DungeonClearCompensation`) and the native clear notice (`S_DUNGEON_CLEAR`, no known layout); daily entry limits, level and item level checks and clear counts run.
 - [ ] Restore the remaining gameplay tables stripped from the client DataCenter and register their paths in `crates/assets/src/tables.rs`.
 
@@ -171,6 +211,8 @@ Everything below passes headless or encrypted loopback tests but has not been co
 
 ## Engineering
 
+- [ ] `ItemData@requiredClass` is stored twice in the catalog (`wearers` for gear, `class_masks` for looting); keep one.
+- [ ] Some scenarios (`abnormality_stats`) are reported to fail now and then on a loaded machine. Make timing-bound ones wait for events instead of elapsed time.
 - [ ] Port the encrypted combat-deadline benchmark client to Rust.
 - [ ] Replace the remaining per-ID special cases following the [generalization plan](docs/GENERALIZATION.md).
 - [ ] Measure GF desktop presentation and denser production workloads, compare simulation ownership and entity storage, and record the architecture decision. [Architecture gate](docs/SIMULATION_RESEARCH.md#timing-fixtures-for-the-architecture-decision)
