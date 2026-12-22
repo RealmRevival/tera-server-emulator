@@ -1,6 +1,43 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 use super::*;
 
+/// Only a unique, ready object for the arrow's own objective can consume the contact.
+pub fn prepare_arrow(
+    visit: &mut Visit,
+    catalog: &RuntimeCatalog,
+    arrow: &tera_datacenter::NpcTemplate,
+    marker: [f32; 3],
+) -> io::Result<Vec<Vec<u8>>> {
+    if visit.vitals().hp <= 0 || visit.work_objects.active.is_some() {
+        return Ok(Vec::new());
+    }
+    let Some(task) = catalog
+        .quest(arrow.hide_quest_id)
+        .and_then(|quest| quest.task(arrow.hide_quest_task_id))
+        .filter(|task| task.kind() == tera_datacenter::TaskKind::WorkObject)
+    else {
+        return Ok(Vec::new());
+    };
+    let (zone, xyz) = visit.location();
+    let mut candidates = visit.work_objects.visible.iter().filter(|w| {
+        w.available
+            && !w.in_use
+            && w.template.quest_id == arrow.hide_quest_id
+            && task
+                .work_object_ids()
+                .any(|id| id == w.template.template_id)
+            && in_range(zone, marker, w.position)
+            && in_range(zone, xyz, w.position)
+    });
+    let Some(target) = candidates.next() else {
+        return Ok(Vec::new());
+    };
+    if candidates.next().is_some() {
+        return Ok(Vec::new());
+    }
+    start_prepare(visit, target.game_id)
+}
+
 pub fn prepare_visual_npc(visit: &mut Visit, npc: QuestNpc) -> io::Result<Option<Vec<Vec<u8>>>> {
     if visit.vitals().hp <= 0 || visit.work_objects.active.is_some() {
         return Ok(None);

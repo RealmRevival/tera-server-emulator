@@ -1,5 +1,9 @@
 # TERA GF 115.02 Network & Launcher Protocol
 
+## Objective arrow contact
+
+On GF, F at Zo-Zo can send `C_NPC_CONTACT` for arrow `599:197` instead of doll `599:202`. The server resolves the arrow's hide quest and task against the player's visible, ready work objects and requires one matching objective in range of both player and arrow. Ambiguous, unavailable and repeated contacts are ignored without opening a dialog. The selected object uses the normal preparation and completion flow.
+
 ## Patrol after dialog closure (2026-12-16)
 
 The encrypted scenario for #39 opens a quest menu during a walk and sends `C_DIALOG_EVENT` type 0. The villager stops with `S_NPC_LOCATION` type 7. Selecting the close button sends `C_DIALOG` and receives `S_DIALOG_CLOSE`. Without a type 2 event from the client, the next idle tick drops the closed conversation. Once the last partner leaves, the server sends `S_SOCIAL_CANCEL` and resumes the interrupted walk with movement type 0. Pages in one conversation share its lifetime. A delayed page event cannot reopen a closed dialog.
@@ -376,9 +380,11 @@ The selective extraction of the verified GF `115.02` DataCenter, revision `38746
 
 These script definitions establish client presentation and duration. The inspected work records leave the server's departure-script assignments, teleport links and scheduling unverified. For quest `59906`, `MovieData` maps group `3002` to the Shadetree cutscene. The task 6 movie body and task 7 teleport body are empty, and task 8 supplies the configured exit coordinates in zone 5. The assignment of movie group `3002` to task 6 and the arrival heading for task 7 remain separate configuration values.
 
-Rust queues `S_START_ACTION_SCRIPT` and `S_LOAD_TOPO` in the same response sequence for work-object travel. The GF client data gives the presentation duration. A desktop trace still needs to establish how much of the departure sequence plays before the topology changes.
+For #42 the encrypted doll fixture advances 59902 from task 9 to 10. The server sends `S_SET_WORKOBJECT` state 0 for permanent object 81813 and `S_DESPAWN_NPC` for arrow 599:197 before `S_START_ACTION_SCRIPT` 5990001. Anya and the repaired doll remain present. Production schedules `S_LOAD_TOPO` after 5 seconds for this script. Tests shorten the delay to 100 ms. Desktop rendering remains unverified.
 
-Three encrypted loopback trials with the GF catalog and a disposable task-9 save measured 8–10 µs between the server writes and 10–14 µs between receives for script `5990001` and the load of zone `9827`. The server persisted task 10 and the client acknowledged the topology. These measurements describe the emulator's socket handling and the probe's packet reads.
+The format 43 catalog test also covers 81812 and 81818. In 59905 the task 2 event spawns arrow 827:241 at task start. The marker follows the viewer's quest phase even though the event owns its placement. Ending the task hides the arrow for that viewer without removing the actor from the shared registry.
+
+Before the scheduled delay, three encrypted loopback trials with the GF catalog and a disposable task-9 save measured 8–10 µs between the server writes and 10–14 µs between receives for script `5990001` and the load of zone `9827`. The server persisted task 10 and the client acknowledged the topology. These measurements describe the emulator's socket handling and the probe's packet reads.
 
 All 24 configured NPC phases refer to existing templates, and every explicit shape guard matches. The four appearance and hide fields are absent from those template rows. Quest `59902` task 8 identifies NPC `599:116` as its delivery target. That use establishes its relevance to the task. The phase boundaries still require separate evidence. The repaired doll `599:202` has a template and no entry in either standard NPC placement sheet. The five configured perception templates each contain an empty `Aggro` child, and the inspected records give no radii or leash values.
 

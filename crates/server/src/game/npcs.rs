@@ -41,6 +41,7 @@ mod movement;
 mod perception;
 mod player_summons;
 mod presentation;
+pub(crate) use presentation::is_objective_arrow;
 mod spawn;
 mod summons;
 
