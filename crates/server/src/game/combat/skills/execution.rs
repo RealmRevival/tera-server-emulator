@@ -550,6 +550,7 @@ fn schedule_user_slug(
             target,
             origin: Some(start),
             heading: None,
+            launched_at: Some(launch_at),
         });
     }
     let end_frame = S_END_USER_PROJECTILE {
@@ -696,9 +697,12 @@ pub(in crate::game::combat) async fn play_skill(
         Aim { xyz, heading, dest },
         cast.target,
     );
-    if rush.is_some() {
+    if let Some((rush, _)) = rush.as_ref() {
         // A dash already names its end; the clip adds nothing to it.
-        motion = Motion::default();
+        motion = Motion::dash(xyz, rush.end, rush.duration_ms);
+    }
+    if cast.held_input {
+        motion.wait_at(stage_durations.first().copied().unwrap_or(0).max(0) as f32);
     }
     let first_move = stage_moves.first().cloned().unwrap_or_default();
     let dest = first_move.dest.unwrap_or(dest);
@@ -823,7 +827,7 @@ pub(in crate::game::combat) async fn play_skill(
         move_cancel_at,
         speed,
         moving: cast.moving,
-        motion,
+        motion: Arc::new(motion),
         stage_moves,
         dest,
         target: cast.target,
@@ -950,7 +954,7 @@ pub(in crate::game::combat) async fn play_skill(
         if hit_targets.is_empty() {
             hit_targets.push(cast.target);
         }
-        let mut origin = None;
+        let (mut origin, mut launched_at) = (None, None);
         let now_tokio = tokio::time::Instant::now();
         if let Some(slug) = tera_assets::user_projectile(visit.character().Class, player_skill_id) {
             schedule_user_slug(
@@ -992,6 +996,8 @@ pub(in crate::game::combat) async fn play_skill(
                     }
                     hit_targets = vec![target];
                     origin = Some(xyz);
+                    let launch_delay = projectile.launch_delay_ms.max(0) as u64;
+                    launched_at = Some(now_tokio + Duration::from_millis(launch_delay));
                 }
                 None => impacts.clear(),
             }
@@ -1023,6 +1029,7 @@ pub(in crate::game::combat) async fn play_skill(
                     target,
                     origin,
                     heading: None,
+                    launched_at,
                 });
             } else {
                 frames.extend(
@@ -1116,7 +1123,7 @@ pub fn play_item_skill(visit: &mut Visit, raw_skill_id: u32) -> io::Result<Vec<V
         move_cancel_at: Some(now),
         speed: 1.0,
         moving: false,
-        motion: Motion::default(),
+        motion: Arc::default(),
         stage_moves: Vec::new(),
         dest: [0.0; 3],
         target: 0,

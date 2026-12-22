@@ -39,7 +39,7 @@ pub(super) struct Blow<'a> {
 }
 
 fn position(player: &Player) -> [f32; 3] {
-    [player.x, player.y, player.z]
+    player.place(Instant::now())
 }
 
 impl Blow<'_> {
@@ -116,10 +116,11 @@ pub(super) fn opponent_in_path(
 ) -> Option<(u64, f32)> {
     let online = visit.online().lock();
     let opponent = online.duel_opponent(visit.character().Id)?;
-    let (dx, dy) = (opponent.x - origin[0], opponent.y - origin[1]);
+    let [x, y, z] = position(opponent);
+    let (dx, dy) = (x - origin[0], y - origin[1]);
     let along = dx * dir[0] + dy * dir[1];
     let side = dx * dir[1] - dy * dir[0];
-    ((opponent.z - origin[2]).abs() <= crate::npcs::PROJECTILE_HEIGHT_TOLERANCE
+    ((z - origin[2]).abs() <= crate::npcs::PROJECTILE_HEIGHT_TOLERANCE
         && (-radius..=length + radius).contains(&along)
         && side.abs() <= radius)
         .then_some((opponent.game_id(), along.max(0.0)))
@@ -185,7 +186,8 @@ pub(super) fn strike_opponent(
     let Some(target) = online.players.get_mut(&opponent_id) else {
         return Ok(false);
     };
-    let at = position(target);
+    target.follow_action(now);
+    let at = [target.x, target.y, target.z];
     let direction = crate::damage::Direction::from_positions(at, target.heading, blow.xyz);
     let ignores_block = blow.skill.is_some_and(|skill| skill.ignore_defence);
     let all_around = blow
@@ -335,7 +337,7 @@ pub(super) fn strike_opponent(
     // A blocked skill neither pushes nor leaves a debuff, as for monster attacks.
     let mut landed = Vec::new();
     let mut reaction = None;
-    let interrupted = target.action;
+    let interrupted = target.action.clone();
     let mut notices = Vec::new();
     if !blocks && !beaten {
         let mut roll = crate::damage::SplitMix(

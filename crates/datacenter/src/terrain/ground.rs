@@ -189,6 +189,12 @@ impl Ground<'_> {
         !self.known(x, y) || self.floor_below(x, y, z + CLIMB).is_some()
     }
 
+    /// Whether a creature thrown away can be at `to` next: no wall stands between, and there is
+    /// a floor below it, however deep.
+    pub fn thrown_reaches(&self, from: [f32; 3], to: [f32; 3]) -> bool {
+        !self.wall(from, to) && self.floor_in_reach(to)
+    }
+
     /// Walks `from → to` by the rules in the module notes. `falling`
     /// stops the walk at drops deeper than 50; knockbacks and dashes walk without it.
     pub fn walk(&self, from: [f32; 3], to: [f32; 3], falling: bool) -> Reach {
@@ -461,6 +467,26 @@ pub(crate) mod tests {
                 .walk([9_000.0, 0.0, 0.0], [9_500.0, 0.0, 0.0], true)
                 .reached
         );
+    }
+
+    #[test]
+    fn a_thrown_creature_falls_over_edges_but_not_through_walls_or_floors() {
+        let collision = fixture();
+        let ground = Ground {
+            terrain: None,
+            collision: Some(&collision),
+        };
+        assert!(ground.thrown_reaches([900.0, 0.0, 0.0], [980.0, 0.0, 0.0]));
+        assert!(!ground.thrown_reaches([980.0, 0.0, 0.0], [1_020.0, 0.0, 0.0]));
+        // Past the edge, on the way down and at the bottom; not below it.
+        for z in [0.0, -60.0, -100.0] {
+            assert!(
+                ground.thrown_reaches([2_950.0, 0.0, 0.0], [3_050.0, 0.0, z]),
+                "{z}"
+            );
+        }
+        assert!(!ground.thrown_reaches([2_950.0, 0.0, 0.0], [3_050.0, 0.0, -200.0]));
+        assert!(!ground.thrown_reaches([900.0, 0.0, 0.0], [920.0, 0.0, -150.0]));
     }
 
     #[test]

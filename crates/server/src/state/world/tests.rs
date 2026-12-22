@@ -59,6 +59,91 @@ async fn select_first(db: &Database, players: online::Players) -> std::io::Resul
 }
 
 #[tokio::test]
+async fn a_reaction_that_found_the_mailbox_full_still_ends_the_skill() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = empty_inventory_fixture(&dir.path().join("test.db"));
+    let mut visit = select_first(&db, Default::default())
+        .await
+        .unwrap()
+        .unwrap();
+    visit.handle(opcode::C_LOAD_TOPO_FIN, &[]).unwrap();
+    crate::combat::play_item_skill(&mut visit, 60_401_100).unwrap();
+    assert!(visit.combat.active_skill_id().is_some());
+    let id = visit.character().Id;
+    let body = tera_datacenter::BodyReaction {
+        npc: false,
+        body: 10101,
+        motion: 2,
+        reaction_id: 1_010_102,
+        duration_ms: 200,
+        front_ms: 100,
+        distance: 0.0,
+    };
+    {
+        let mut online = visit.online().lock();
+        let player = online.players.get_mut(&id).unwrap();
+        while player
+            .work_mailbox
+            .try_send(online::WorkEvent::RefreshNpcs)
+            .is_ok()
+        {}
+        let cause = crate::game::reactions::Cause {
+            id: 7,
+            knockdown: true,
+            at: [player.x, player.y, player.z],
+            heading: player.heading,
+            from: [0.0; 3],
+            attacker_heading: 0,
+            direction: 1,
+        };
+        let now = std::time::Instant::now();
+        player.reaction = Some(crate::game::reactions::Reaction::new(&body, &cause, now));
+        player.interrupt();
+        assert!(
+            player
+                .work_mailbox
+                .try_send(online::WorkEvent::Reacted)
+                .is_err()
+        );
+    }
+    // Its event could still be among the waiting ones.
+    assert!(!visit.missed_reaction());
+    while visit.work_inbox.try_recv().is_ok() {}
+    assert!(visit.missed_reaction());
+    let npcs = crate::npcs::WorldNpcs::default();
+    let mut frames = Vec::new();
+    while visit
+        .last_reaction(false)
+        .unwrap()
+        .is_running(std::time::Instant::now())
+    {
+        let catalog = Arc::new(RuntimeCatalog::default());
+        frames.extend(
+            crate::combat::tick(db.clone(), catalog, npcs.clone(), &mut visit, None)
+                .await
+                .unwrap(),
+        );
+        assert!(visit.combat.active_skill_id().is_none());
+        assert!(!visit.missed_reaction());
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    let catalog = Arc::new(RuntimeCatalog::default());
+    frames.extend(
+        crate::combat::tick(db, catalog, npcs, &mut visit, None)
+            .await
+            .unwrap(),
+    );
+    // The hit has told of the skill's end; what is left is the end of the reaction, once.
+    let ends: Vec<_> = frames
+        .iter()
+        .filter(|frame| tera_protocol::field_u16(frame, 2).unwrap() == opcode::S_ACTION_END)
+        .map(|frame| S_ACTION_END::decode(frame).unwrap())
+        .map(|end| (end.ActionId, end.Type))
+        .collect();
+    assert_eq!(ends, [(7, 0)]);
+}
+
+#[tokio::test]
 async fn travel_clears_old_interactions_before_topology_acknowledgement() {
     let dir = tempfile::tempdir().unwrap();
     let db = empty_inventory_fixture(&dir.path().join("test.db"));

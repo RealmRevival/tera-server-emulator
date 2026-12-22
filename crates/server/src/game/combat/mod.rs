@@ -13,6 +13,7 @@ mod effects;
 mod reactions;
 use effects::{compute_hp_level, dist_sq, encode_action_skill_id, is_valid_coord, stage_delay_ms};
 pub use reactions::reacted;
+pub(crate) use skills::Motion;
 
 use std::{
     collections::{HashMap, HashSet, VecDeque},
@@ -163,6 +164,9 @@ struct PendingHit {
     /// Facing of the hit when it is not the caster's: a second hit faces like the target it
     /// starts from.
     heading: Option<i16>,
+    /// When its projectile leaves the caster. From then on it lands even when the action is
+    /// cut.
+    launched_at: Option<tokio::time::Instant>,
 }
 
 /// The area one impact reaches.
@@ -286,8 +290,8 @@ struct ActiveSkill {
     move_cancel_at: Option<tokio::time::Instant>,
     speed: f32,
     moving: bool,
-    /// Where the skill's root motion carries the caster.
-    motion: Motion,
+    /// Where the skill's root motion carries the caster; hits on the caster read it too.
+    motion: Arc<Motion>,
     stage_moves: Vec<StageMove>,
     dest: [f32; 3],
     target: u64,
@@ -321,6 +325,14 @@ impl CombatState {
             let current = self.stamina.unwrap_or_else(|| pool.initial());
             (current.clamp(0, pool.max), pool.max)
         })
+    }
+
+    /// Drops what the cut action `action_id` would still have struck. Projectiles that have
+    /// left the caster fly on.
+    fn cut_hits(&mut self, action_id: u32, now: tokio::time::Instant) {
+        self.pending_hits.retain(|hit| {
+            hit.action_id != action_id || hit.launched_at.is_some_and(|launched| launched <= now)
+        });
     }
 
     pub fn in_combat(&self) -> bool {

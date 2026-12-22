@@ -135,7 +135,7 @@ Only desktop testers mark checkboxes. Source keys stay in Markdown comments. Unr
 
 ## Landing of debuffs (2026-12-22)
 
-- Catalog format 72 keeps the `property` of abnormalities and merges what GF strips from the skills: landing rate, force and time per target size (`combat/skills/abnormality_landing.tsv`, `combat/npc/abnormality_landing.tsv`). NPC skills keep the time of each abnormality. Strength, resistance, immune categories and forgetting time of 22,508 of 25,979 NPC templates come from `combat/npc/reaction_stats.tsv`; the others use its first row (the most common monster). The formula, the growing resistance and the factor for several targets come from the historical server.
+- Catalog format 72 keeps the `property` of abnormalities and merges what GF strips from the skills: landing rate, force and time per target size (`combat/skills/abnormality_landing.tsv`, `combat/npc/abnormality_landing.tsv`). NPC skills keep the time of each abnormality. Strength, resistance, immune categories and forgetting time of 22,508 of 25,979 NPC templates come from `combat/npc/reaction_stats.tsv`. Of the others, 79 bosses (a `BossGage` entry, or `elite`, `showAggroTarget` and at least a billion HP) have the values its bosses share, and the rest use its first row (the most common monster). The formula, the growing resistance and the factor for several targets come from the historical server.
 - Unit tests use worked numbers of that server's formula. Encrypted scenarios cover a landed, a resisted and a refused debuff on a monster and a boss, and a player who resists. The messages in the client are unverified on desktop.
 
 ## Reactions of players (2026-12-22)
@@ -143,7 +143,8 @@ Only desktop testers mark checkboxes. Source keys stay in Markdown comments. Unr
 - Catalog format 72 joins the client's `basicRate`, `miniRate` and `ignoreSkill` of every area with curated motions (`combat/npc/area_reactions.tsv`, `combat/skills/area_reactions.tsv`) and adds `reactions.json`: stagger and knockdown of 99 player bodies and about 590 NPC bodies with time and distance. An NPC area without a row (5,885 areas of skills the older data lacks) uses the common motions, knockdown 2 and stagger 1.
 - Resistances and windows without reactions of running skills come from `combat/skills/reaction_guards.tsv`; an unlisted skill has the ordinary values. The chance, the order inside a hit and the rules for getting up come from the historical server.
 - Monsters and duellists react to players by the same rules (`npcs/reactions.rs`, `combat/duels.rs`), with sizes, PvP rates and the wear of repeated reactions.
-- Unit tests use worked numbers. Encrypted scenarios cover a monster that breaks off its attack, a boss that does not, a duellist on the ground, a knocked down player who cannot act until it ends, getting up by a skill and by moving, a stun of the same hit, position reports, and a block that prevents it. Unverified on desktop.
+- A hit measures a player from where its running skill has carried it, and a reaction begins there. The first position report sets the client's own start; the rest must follow the way within 25 units, fall no faster than 600 units a second and cross no wall. A reaction takes a rider off its mount, and projectiles that have left fly on.
+- Unit tests use worked numbers. Encrypted scenarios cover a lunge, a dash and a duellist's lunge cut on their way, a rider, a monster that breaks off its attack, a boss that does not, a duellist on the ground, a knocked down player who cannot act until it ends, getting up by a skill and by moving, a stun of the same hit, position reports, and a block that prevents it. Unverified on desktop.
 
 ## Passivity conditions (2026-12-22)
 
@@ -155,7 +156,7 @@ Only desktop testers mark checkboxes. Source keys stay in Markdown comments. Unr
 
 ## Gear values (2026-12-22)
 
-- Catalog format 73 holds the enchant rates per stat and step (`BasicStat`), the physical and magical values of equipment and the values of the 234 items that link a `RandomEquipmentTemplate` group. Unit tests use GF items from level 22 to the last tier at several enchant levels; encrypted scenarios cover the stat window before and after an enchant, the damage of a hit, the accessory slots and the correction of swapped belts and brooches. The rules come from the historical server and the GF client's own tooltip formula agrees. Desktop stat window, tooltips and slots are unverified. Masterwork bonuses and the physical and magical stats of monsters are missing.
+- Catalog format 73 holds the enchant rates per stat and step (`BasicStat`), the physical and magical values of equipment and the values of the 234 items that link a `RandomEquipmentTemplate` group. Unit tests use GF items from level 22 to the last tier at several enchant levels; encrypted scenarios cover the stat window before and after an enchant, the damage of a hit, the accessory slots and the correction of swapped belts and brooches, also with a preset whose brooch was sold. The rules come from the historical server and the GF client's own tooltip formula agrees. Desktop stat window, tooltips and slots are unverified. Masterwork bonuses and the physical and magical stats of monsters are missing.
 
 ## Glyph effects and PvP points (2026-12-22)
 
@@ -217,7 +218,7 @@ The regenerated GF `387463` catalog contains 84 branch tasks across 79 quests. N
 
 The encrypted tests cover branch selection, counted gather delivery, item and skill conditions and the return to the death panel after declining revival. The repeat hunt limit is covered in storage tests. Desktop presentation remains open. [Protocol evidence](PROTOCOL.md#quest-branches-and-combat-follow-up)
 
-The unpacked GF client confirms the air and periodic reaction position packet layouts and the grounded action stage built from a skill result. Accepting reaction positions still requires a server-issued reaction. The local catalog now includes 18,670 buff tooltip values, and the encrypted fixture verifies replies while the buff is active and silence after it expires. GF desktop rendering remains pending. [Protocol evidence](PROTOCOL.md#quest-branches-and-combat-follow-up)
+The unpacked GF client confirms the air and periodic reaction position packet layouts and the grounded action stage built from a skill result. Accepting reaction positions still requires a server-issued reaction (see [Reactions of players](#reactions-of-players-2026-12-22) for the limits). The local catalog now includes 18,670 buff tooltip values, and the encrypted fixture verifies replies while the buff is active and silence after it expires. GF desktop rendering remains pending. [Protocol evidence](PROTOCOL.md#quest-branches-and-combat-follow-up)
 
 ## Combat AI, mana and objective updates
 

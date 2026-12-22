@@ -25,6 +25,7 @@ impl Visit {
             started: active.started_at.into_std(),
             speed: active.speed,
             gets_up,
+            motion: active.motion.clone(),
         };
         self.combat.active_skill = Some(active);
         self.publish_action(Some(action));
@@ -41,6 +42,28 @@ impl Visit {
         if let Some(player) = self.online().lock().players.get_mut(&self.character().Id) {
             player.action = action;
         }
+    }
+
+    /// Tells other actors of a change to the way of the running action.
+    pub(super) fn publish_motion(&self) {
+        let Some(active) = self.combat.active_skill.as_ref() else {
+            return;
+        };
+        if let Some(player) = self.online().lock().players.get_mut(&self.character().Id)
+            && let Some(action) = player.action.as_mut()
+            && action.action_id == active.action_id
+        {
+            action.motion = active.motion.clone();
+        }
+    }
+
+    /// A reaction whose [`WorkEvent::Reacted`](crate::online::WorkEvent::Reacted) found the
+    /// mailbox full. The hit sends the event before anyone else can see the reaction, so an
+    /// empty mailbox means that it was lost.
+    pub(crate) fn missed_reaction(&self) -> bool {
+        self.reacting()
+            .is_some_and(|it| self.combat.reaction_ends != Some(it.ends.into()))
+            && !self.has_work()
     }
 
     /// The stagger or knockdown under way.
@@ -65,25 +88,36 @@ impl Visit {
     }
 }
 
-/// A hit staggered the player or threw it down: what it was doing is over.
+/// A hit staggered the player or threw it down: what it was doing is over. Does nothing for a
+/// reaction the session knows already.
 pub fn reacted(visit: &mut Visit) -> io::Result<Vec<Vec<u8>>> {
     let Some(reaction) = visit.reacting() else {
         return Ok(Vec::new());
     };
-    visit.combat.reaction_ends = Some(reaction.ends.into());
-    visit.turn(reaction.heading);
+    let ends = Some(reaction.ends.into());
+    if visit.combat.reaction_ends == ends {
+        return Ok(Vec::new());
+    }
+    visit.combat.reaction_ends = ends;
     let now = tokio::time::Instant::now();
     visit.combat.last_combat_at = Some(now);
     let mut frames = Vec::new();
     // The hit has ended the action it saw; one that began meanwhile ends here.
     let seen = visit.published_action().is_none();
+    if !seen {
+        follow(visit, now);
+    }
+    // The hit found the player on the way of its skill, and reports of the reaction may have
+    // moved it since.
+    let place = visit.published_place();
+    visit.set_action_position(place, reaction.heading);
+    if visit.mount_id != 0 {
+        frames.extend(visit.set_mount(0, 0)?);
+    }
     if let Some(active) = visit.take_action() {
         visit.set_skill_hit_invincibility(None);
         visit.set_block_stance(None);
-        visit
-            .combat
-            .pending_hits
-            .retain(|hit| hit.action_id != active.action_id);
+        visit.combat.cut_hits(active.action_id, now);
         if !seen {
             frames.push(action_end(
                 visit,
@@ -107,16 +141,18 @@ fn end_reaction(visit: &mut Visit, end_type: u32) -> io::Result<Vec<Vec<u8>>> {
     Ok(vec![frame])
 }
 
-/// Ends a reaction that has run out.
+/// Ends a reaction that has run out, and catches up on one the session was not told of.
 pub(super) fn tick(visit: &mut Visit) -> io::Result<Vec<Vec<u8>>> {
+    if visit.missed_reaction() {
+        return reacted(visit);
+    }
     let now = tokio::time::Instant::now();
     if visit.combat.reaction_ends.is_none_or(|ends| now < ends) {
         return Ok(Vec::new());
     }
     // A newer reaction may have taken its place.
-    if let Some(running) = visit.reacting() {
-        visit.combat.reaction_ends = Some(running.ends.into());
-        return Ok(Vec::new());
+    if visit.reacting().is_some() {
+        return reacted(visit);
     }
     end_reaction(visit, ENDED)
 }

@@ -114,7 +114,7 @@ impl Player {
 }
 
 /// The skill a player's action plays.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub struct PlayerAction {
     pub skill_id: u64,
     pub action_id: u32,
@@ -122,6 +122,8 @@ pub struct PlayerAction {
     pub speed: f32,
     /// It gets the player up from a knockdown.
     pub gets_up: bool,
+    /// Where it carries the player.
+    pub(crate) motion: Arc<crate::combat::Motion>,
 }
 
 /// Points hits add until a full gauge knocks the player down without a roll.
@@ -372,6 +374,23 @@ impl Player {
     /// The reaction under way.
     pub fn reacting(&self, now: std::time::Instant) -> Option<&Reaction> {
         self.reaction.as_ref().filter(|it| it.is_running(now))
+    }
+
+    /// Where the player is at `now`. Its session stores the way a skill carries it only when it
+    /// needs it, so `x`, `y` and `z` may still be where the skill began.
+    pub(crate) fn place(&self, now: std::time::Instant) -> [f32; 3] {
+        self.action
+            .as_ref()
+            .and_then(|action| {
+                let elapsed = now.saturating_duration_since(action.started);
+                action.motion.place(elapsed)
+            })
+            .unwrap_or([self.x, self.y, self.z])
+    }
+
+    /// Puts the player at its [`place`](Self::place), where a hit finds it.
+    pub(crate) fn follow_action(&mut self, now: std::time::Instant) {
+        [self.x, self.y, self.z] = self.place(now);
     }
 
     /// Whether a knockdown holds the player.

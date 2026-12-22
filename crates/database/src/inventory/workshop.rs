@@ -130,7 +130,8 @@ impl Store {
 
     /// Moves belts and brooches that were stored in each other's slot, worn or in a preset, to
     /// the slot `slot_of` gives their template. An item whose slot is taken by one that belongs
-    /// there stays where it is.
+    /// there stays where it is. A preset forgets a belt or brooch that no longer exists, which
+    /// would hold the slot of another.
     pub fn correct_worn_slots(
         &mut self,
         owner: i32,
@@ -141,6 +142,11 @@ impl Store {
         let tx = self
             .connection
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        tx.execute(
+            "DELETE FROM equipment_presets WHERE owner=?1 AND slot IN (?2,?3)
+             AND instance NOT IN (SELECT db_id FROM inventory_items)",
+            params![owner, BELT, BROOCH],
+        )?;
         // Worn items count as preset 0, which no saved preset uses.
         let stored = tx
             .prepare(
@@ -269,5 +275,50 @@ mod tests {
         assert_eq!(corrected(&[(1, 19), (2, 20)]), [(1, 19), (2, 20)]);
         // The right slot already holds a belt: nothing is lost.
         assert_eq!(corrected(&[(1, 19), (1, 20)]), [(1, 19), (1, 20)]);
+    }
+
+    #[test]
+    fn a_preset_forgets_a_sold_brooch_whose_slot_the_belt_takes() {
+        // Template 1 is a belt, 2 a brooch.
+        let slot_of = |template| Some([19, 20][template as usize - 1]);
+        let mut store = Store::open(std::path::Path::new(":memory:")).unwrap();
+        store
+            .create("first", &tera_protocol::packets::C_CREATE_USER::default())
+            .unwrap();
+        store
+            .connection
+            .execute_batch(
+                "INSERT INTO inventory_items (db_id,character_id,item_id,container,slot)
+                 VALUES (11,1,1,14,20),(12,1,2,14,19);",
+            )
+            .unwrap();
+        assert!(store.save_preset(1, 1).unwrap());
+        store
+            .connection
+            .execute("DELETE FROM inventory_items WHERE db_id=12", [])
+            .unwrap();
+        let preset = |store: &Store| -> Vec<(u32, i64)> {
+            store
+                .connection
+                .prepare("SELECT slot,instance FROM equipment_presets WHERE owner=1")
+                .unwrap()
+                .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+                .unwrap()
+                .collect::<Result<_>>()
+                .unwrap()
+        };
+        assert_eq!(preset(&store).len(), 2);
+        // Every login corrects, not only the first.
+        for _ in 0..2 {
+            store.correct_worn_slots(1, slot_of).unwrap();
+            assert_eq!(preset(&store), [(19, 11)]);
+        }
+        assert_eq!(
+            store.items(1, Container::Equipment).unwrap()[0]
+                .position
+                .slot,
+            19
+        );
+        assert!(store.apply_preset(1, 1).unwrap());
     }
 }

@@ -188,10 +188,7 @@ pub(crate) async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Resu
                                 | online::WorkEvent::Died) => {
                                     // The hit frames were queued before this event: send them
                                     // first so what the hit causes follows it.
-                                    while let Ok(message) = active.inbox.try_recv() {
-                                        note_party_roster(active, &message);
-                                        session.out.send(message).await?;
-                                    }
+                                    send_queued(&mut session.out, active).await?;
                                     match hit {
                                         online::WorkEvent::ShieldBroken => active.shield_broken()?,
                                         online::WorkEvent::Died => {
@@ -206,7 +203,7 @@ pub(crate) async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Resu
                                 }
                                 online::WorkEvent::Abnormality { origin, radius, id, duration_ms }
                                     if active.vitals().hp > 0
-                                        && npcs::dist_sq_2d(active.location().1, origin) <= radius * radius =>
+                                        && npcs::dist_sq_2d(active.published_place(), origin) <= radius * radius =>
                                 {
                                     active.apply_abnormality(id, duration_ms)?
                                 }
@@ -293,6 +290,11 @@ pub(crate) async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Resu
                                 _ => Vec::new(),
                             };
                             session.out.send_all(frames).await?;
+                            // A reaction whose event found the mailbox full comes after the rest.
+                            if active.missed_reaction() {
+                                send_queued(&mut session.out, active).await?;
+                                session.out.send_all(combat::reacted(active)?).await?;
+                            }
                             flush_achievements(&ctx, &mut session.out, active).await?;
                             active.sync_online_visible_npcs();
                         }
@@ -313,6 +315,9 @@ pub(crate) async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Resu
                         }
                         _ = wait_until(active.combat.deadline()) => {
                             let _combat = emu_telemetry::scope!("session.combat_tick");
+                            if active.missed_reaction() {
+                                send_queued(&mut session.out, active).await?;
+                            }
                             let frames = combat::tick(ctx.db.clone(), ctx.catalog.clone(), ctx.npcs.clone(), active, ctx.timing.as_deref()).await?;
                             session.out.send_all(frames).await?;
                             flush_achievements(&ctx, &mut session.out, active).await?;
@@ -399,6 +404,15 @@ async fn flush_achievements(
     let frames =
         crate::achievements::record(ctx.db.clone(), ctx.catalog.clone(), active, &events).await?;
     out.send_all(frames).await
+}
+
+/// Sends what other actors queued for the player so far.
+async fn send_queued(out: &mut Outbound, active: &mut world::Visit) -> io::Result<()> {
+    while let Ok(message) = active.inbox.try_recv() {
+        note_party_roster(active, &message);
+        out.send(message).await?;
+    }
+    Ok(())
 }
 
 /// Party rosters reach the members through their mailboxes. The first roster after being

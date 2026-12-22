@@ -21,9 +21,6 @@ pub(super) fn prepare_cast(
         return Ok(None);
     }
 
-    if visit.mount_id != 0 {
-        frames.extend(visit.set_mount(0, 0)?);
-    }
     let template_id = visit.template_id();
     let requested_skill_id = cast.skill_id;
     let requested_template_skill = (cast.skill_id & SKILL_TEMPLATE_MASK) as u32;
@@ -240,6 +237,12 @@ pub(super) fn prepare_cast(
         } else {
             start_cooldown(catalog, visit, requested_template_skill, info, frames)?;
         }
+    }
+
+    // Nothing refuses the cast any more: a rider gets off. A refusal before would have left the
+    // client on a mount the server had taken away.
+    if visit.mount_id != 0 {
+        frames.splice(0..0, visit.set_mount(0, 0)?);
     }
 
     // Apply passive skill cooldown resets (passivity type 76, e.g. Valkyrie Slash 4th hit

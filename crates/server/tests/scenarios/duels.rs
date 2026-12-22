@@ -6,6 +6,8 @@ const JAB: u32 = 10100;
 const FINISHER: u32 = 10200;
 const BLOCK: u32 = 20100;
 const THROW: u32 = 10300;
+/// Carries its caster 200 units ahead within two seconds.
+const LUNGE: u32 = 10400;
 
 /// Two characters who stand together, with a weak and a deadly skill.
 async fn duelists() -> (
@@ -26,6 +28,8 @@ async fn duelists() -> (
         temp.path().join("player_skills.json"),
         format!(
             r#"[{}, {}, {{"TemplateId": 10101, "SkillId": {BLOCK}, "Defence": {{}}}},
+                {{"TemplateId": 10101, "SkillId": {LUNGE}, "IsNonDamaging": true,
+                  "RootMotionDistance": 200.0, "StageDurationsMs": [2000]}},
                 {{"TemplateId": 10101, "SkillId": {THROW}, "StageDurationsMs": [100], "TotalAtk": 1.0,
                   "Impacts": [{{"DelayMs": 0, "Power": 1.0, "TargetingId": -1, "Areas": [{{"Radius": 300.0,
                     "Atk": 1.0, "Reaction": {{"PvpBasicRate": 1000000.0, "BasicMotion": 2}}}}]}}]}}]"#,
@@ -126,9 +130,15 @@ async fn a_duel_lets_two_players_fight_until_one_is_beaten() {
 async fn a_duelist_is_thrown_down_and_cannot_strike_back_from_the_ground() {
     let (mut alice, mut boris, server, _temp) = duelists().await;
     begin(&mut alice, &mut boris).await;
+    boris.send(swing(LUNGE)).await;
+    boris.receive_next::<S_ACTION_STAGE>().await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
     alice.send(swing(THROW)).await;
     let hit = boris.receive_next::<S_EACH_SKILL_RESULT>().await;
     assert!(hit.ReactionEnable);
+    // The throw finds him on the way of his lunge.
+    let covered = hit.ReactionX - 16260.0;
+    assert!((20.0..195.0).contains(&covered), "covered {covered}");
     assert_eq!(hit.ReactionSkillId, (1 << 32) | (2 << 28) | 1_010_102);
     boris.send(swing(JAB)).await;
     boris.receive_next::<S_CANNOT_START_SKILL>().await;
@@ -137,6 +147,11 @@ async fn a_duelist_is_thrown_down_and_cannot_strike_back_from_the_ground() {
         loop {
             let end = client.receive_next::<S_ACTION_END>().await;
             if end.GameId == hit.Target {
+                assert_eq!(end.X, hit.ReactionX);
+                // His own lunge ends first.
+                if end.Type == 9 {
+                    continue;
+                }
                 assert_eq!(
                     (end.SkillId, end.ActionId),
                     (hit.ReactionSkillId, hit.ReactionId)
