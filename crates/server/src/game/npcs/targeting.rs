@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 use super::*;
+use crate::game::hit_area;
 
 /// Snapshot for `S_TARGET_INFO`.
 pub struct NpcTargetInfo {
@@ -89,11 +90,12 @@ impl NpcRegistry {
         &self,
         space: WorldSpace,
         visible: &HashSet<u64>,
-        query: TargetQuery,
+        query: TargetQuery<'_>,
     ) -> Vec<u64> {
         let TargetQuery {
             origin,
             heading,
+            areas,
             range,
             angle_deg,
             max_targets,
@@ -101,6 +103,9 @@ impl NpcRegistry {
             explicit_locked,
             explicit_only,
         } = query;
+        if !areas.is_empty() && !explicit_only && !explicit_locked {
+            return self.targets_in_areas(space, visible, areas, origin, heading);
+        }
         let range = if range > 0.0 { range } else { 220.0 };
         let range_sq = range * range;
         if explicit_target != 0
@@ -172,6 +177,69 @@ impl NpcRegistry {
         hits.into_iter()
             .map(|(_, id)| id)
             .take(max_targets.max(1))
+            .collect()
+    }
+
+    /// NPCs touched by any of `areas`, nearest first. Each area takes at most its own number
+    /// of targets, and a wall between the caster and a target it cannot touch saves it.
+    fn targets_in_areas(
+        &self,
+        space: WorldSpace,
+        visible: &HashSet<u64>,
+        areas: &[tera_datacenter::SkillArea],
+        origin: [f32; 3],
+        heading: i16,
+    ) -> Vec<u64> {
+        let facing = hit_area::facing(heading);
+        let mut found: Vec<(f32, u64)> = Vec::new();
+        for area in areas.iter().filter(|area| !area.players_only) {
+            let mut struck: Vec<(f32, u64)> = self
+                .npcs
+                .values()
+                .filter(|npc| {
+                    npc.space == space
+                        && npc.alive
+                        && npc.can_be_attacked()
+                        && visible.contains(&npc.game_id)
+                })
+                .filter_map(|npc| {
+                    npc.hit_bodies()
+                        .map(|(center, radius, height)| hit_area::Body {
+                            center,
+                            radius,
+                            height,
+                        })
+                        .filter(|&body| hit_area::touches(area, facing, origin, body))
+                        .map(|body| (dist_sq_2d(body.center, origin), body))
+                        .min_by(|a, b| a.0.total_cmp(&b.0))
+                        .filter(|&(distance, body)| {
+                            let middle = area.height.map_or(0.0, |(low, high)| (low + high) * 0.5);
+                            distance.sqrt() <= body.radius + hit_area::RADIUS_TOLERANCE
+                                || crate::game::terrain::sees(
+                                    space.zone_id(),
+                                    [origin[0], origin[1], origin[2] + middle],
+                                    [
+                                        body.center[0],
+                                        body.center[1],
+                                        body.center[2] + body.height * 0.5,
+                                    ],
+                                )
+                        })
+                        .map(|(distance, _)| (distance, npc.game_id))
+                })
+                .collect();
+            struck.sort_by(|a, b| a.0.total_cmp(&b.0));
+            if area.max_targets > 0 {
+                struck.truncate(area.max_targets as usize);
+            }
+            found.extend(struck);
+        }
+        found.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let mut seen = HashSet::new();
+        found
+            .into_iter()
+            .map(|(_, id)| id)
+            .filter(|&id| seen.insert(id))
             .collect()
     }
 
@@ -284,9 +352,12 @@ pub struct NpcAttackContext {
 /// What a player skill targeting looks for: its origin and facing, its area, how many
 /// targets it takes and the target the client chose (locked when a lock-on accepted it,
 /// exclusive when the skill strikes only that target).
-pub struct TargetQuery {
+pub struct TargetQuery<'a> {
     pub origin: [f32; 3],
     pub heading: i16,
+    /// Authored areas of the targeting. Without any, `range` and `angle_deg` are a sector
+    /// around the origin.
+    pub areas: &'a [tera_datacenter::SkillArea],
     pub range: f32,
     pub angle_deg: f32,
     pub max_targets: usize,

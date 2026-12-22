@@ -10,10 +10,7 @@ mod dispatch;
 pub use dispatch::dispatch;
 pub use skills::play_item_skill;
 mod effects;
-use effects::{
-    compute_hp_level, dist_sq, encode_action_skill_id, is_valid_coord, stage_delay_ms,
-    to_wire_anim_seq,
-};
+use effects::{compute_hp_level, dist_sq, encode_action_skill_id, is_valid_coord, stage_delay_ms};
 
 use std::{
     collections::{HashMap, HashSet, VecDeque},
@@ -130,7 +127,7 @@ impl CombatState {
     }
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 struct PendingHit {
     due_at: tokio::time::Instant,
     action_id: u32,
@@ -141,11 +138,16 @@ struct PendingHit {
     /// Where the hit is measured from. A projectile keeps its launch point while the caster
     /// moves on; other impacts follow the caster.
     origin: Option<[f32; 3]>,
+    /// Facing of the hit when it is not the caster's: a second hit faces like the target it
+    /// starts from.
+    heading: Option<i16>,
 }
 
 /// The area one impact reaches.
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 struct Reach {
+    /// Authored areas; when there are none, `range` and `angle` describe a sector ahead.
+    areas: Arc<[tera_datacenter::SkillArea]>,
     range: f32,
     angle: f32,
     /// `MaxTargets` of the impact's widest area.
@@ -160,6 +162,7 @@ impl Reach {
 
     fn area(range: f32, angle: f32, max_targets: i32) -> Self {
         Self {
+            areas: Arc::default(),
             range,
             angle,
             max_targets: usize::try_from(max_targets)
@@ -167,6 +170,27 @@ impl Reach {
                 .filter(|&n| n > 0)
                 .unwrap_or(Self::DEFAULT_MAX_TARGETS),
             explicit_only: false,
+        }
+    }
+
+    /// The authored areas, their outer radius grown by `range_scale`.
+    fn authored(areas: &[tera_datacenter::SkillArea], range_scale: f32) -> Self {
+        let areas: Vec<_> = areas
+            .iter()
+            .map(|&area| tera_datacenter::SkillArea {
+                radius: area.radius * range_scale,
+                ..area
+            })
+            .collect();
+        let widest = areas
+            .iter()
+            .max_by(|a, b| a.radius.total_cmp(&b.radius))
+            .map_or(Self::area(0.0, 360.0, 0), |area| {
+                Self::area(area.radius, area.angle, area.max_targets)
+            });
+        Self {
+            areas: areas.into(),
+            ..widest
         }
     }
 }
@@ -189,6 +213,8 @@ struct HitSpec {
     /// `Targeting@id` (see `SkillImpact::targeting_id`): a positive ID strikes each target once
     /// per cast.
     targeting_id: i32,
+    /// Set for a `second_hit` around a struck target; it starts no further one.
+    second_hit: bool,
 }
 
 impl HitSpec {
@@ -208,6 +234,7 @@ impl HitSpec {
             targeting_ms,
             targeting_index: 0,
             targeting_id: 0,
+            second_hit: false,
         }
     }
 
@@ -234,9 +261,9 @@ struct ActiveSkill {
     move_cancel_at: Option<tokio::time::Instant>,
     speed: f32,
     moving: bool,
-    moves_caster: bool,
-    root_motion_distance: f32,
-    stage_anim_seqs: Vec<Vec<SkillAnimSeq>>,
+    /// Where the skill's root motion carries the caster.
+    motion: Motion,
+    stage_moves: Vec<StageMove>,
     dest: [f32; 3],
     target: u64,
     pressed: bool,

@@ -90,6 +90,7 @@ mod tests {
             spec: HitSpec::new(None, 1.0, 1.0, 0),
             target: 9,
             origin: Some([0.0; 3]),
+            heading: None,
         };
         CombatState {
             flights: vec![Flight {

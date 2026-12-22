@@ -7,7 +7,7 @@ mod player;
 
 use effects::{charge_limit_ms, skill_abnormalities, stamina_drain};
 
-use impacts::read_impacts;
+use impacts::{Impacts, read_impacts};
 
 use player::player;
 
@@ -39,8 +39,8 @@ pub(crate) struct CombatSkills {
 /// Root motion of an animation clip (`AnimationData/AnimSet/Animation`).
 #[derive(Clone, Copy)]
 pub(super) struct Clip {
-    /// Non-negative distance at the end of the clip (`moveDistance7`).
-    distance: f32,
+    /// Distance covered after each seventh of the clip (`moveDistance1..7`).
+    distances: [f32; 7],
     /// Authored `moveDir` heading offset in 16-bit turn units (`0` = forward).
     move_dir: i16,
     duration_ms: i32,
@@ -60,16 +60,18 @@ impl AnimationDistances {
                 let set_name = fields(doc, Some(set))?.text("name").to_ascii_lowercase();
                 for animation in doc.children(set)? {
                     let attrs = fields(doc, Some(animation))?;
-                    let distance = if attrs.flag("rootMotion") {
-                        finite(attrs.float("moveDistance7", 0.0), 0.0).abs()
-                    } else {
-                        0.0
-                    };
+                    let mut curve = [0.0; 7];
+                    if attrs.flag("rootMotion") {
+                        for (index, distance) in curve.iter_mut().enumerate() {
+                            let name = format!("moveDistance{}", index + 1);
+                            *distance = finite(attrs.float(&name, 0.0), 0.0).abs();
+                        }
+                    }
                     let move_dir = attrs.integer("moveDir", 0) as i16;
                     distances.insert(
                         (set_name.clone(), attrs.text("name").to_ascii_lowercase()),
                         Clip {
-                            distance,
+                            distances: curve,
                             move_dir,
                             duration_ms: attrs.integer("animDuration", 0).max(0),
                         },
@@ -226,8 +228,9 @@ impl Stages {
     }
 }
 
-/// Reads the stage list. With `clips`, an animation sequence without an authored distance
-/// takes the root-motion distance of its clip.
+/// Reads the stage list. A sequence moves its clip's root motion times `rootMotionXYRate`. It
+/// lasts the clip at `animRate`, or the authored time when it loops; an authored time on a
+/// sequence that plays once only counts when `clips` does not have the clip.
 pub(super) fn read_stages(
     doc: &Document,
     action: Option<Element<'_>>,
@@ -253,10 +256,17 @@ pub(super) fn read_stages(
             let clip =
                 clips.and_then(|index| index.get(attrs.text("animSet"), attrs.text("animName")));
             let anim_rate = finite(attrs.float("animRate", 1.0), 1.0).max(0.01);
-            // Sequences without an authored length play the whole clip at `animRate`.
-            let duration = match attrs.integer("duration", 0) {
-                0 => clip.map_or(0, |clip| round_ms(clip.duration_ms as f32 / anim_rate)),
-                authored => authored,
+            let authored = attrs.integer("duration", 0);
+            let duration = match clip.filter(|clip| clip.duration_ms > 0) {
+                Some(clip) if !attrs.authored_flag("bAnimLooping") => {
+                    if authored < 0 {
+                        authored
+                    } else {
+                        (clip.duration_ms as f32 / anim_rate) as i32
+                    }
+                }
+                Some(clip) if authored == 0 => clip.duration_ms,
+                _ => authored,
             };
             let read_only = attrs.float_or_text("readOnlyDuration");
             result.has_duration_fields |=
@@ -276,28 +286,22 @@ pub(super) fn read_stages(
                 attrs.float("rootMotionZRate", f32::NAN),
                 attrs.float("zRate", 1.0),
             );
-            let authored = finite(
-                attrs.float("movingDistance", f32::NAN),
-                attrs.float("distance", 0.0),
-            );
-            let (distance, move_dir) = if authored.abs() > 0.01 {
-                let dir = if authored < 0.0 {
-                    i16::MIN
-                } else {
-                    clip.map_or(0, |clip| clip.move_dir)
-                };
-                (authored.abs(), dir)
-            } else {
-                clip.map_or((0.0, 0), |clip| (clip.distance, clip.move_dir))
-            };
+            let xy_rate = finite(xy_rate, 1.0);
+            let clip_distance = clip.map_or(0.0, |clip| clip.distances[6]);
+            let distance = clip_distance * xy_rate;
+            // A loop repeats its clip's pace; it is taken as even.
+            let pace = clip
+                .filter(|_| distance > 0.0 && !attrs.authored_flag("bAnimLooping"))
+                .map(|clip| std::array::from_fn(|index| clip.distances[index] / clip_distance));
             // Keep one entry per authored sequence: the client pairs the `S_ACTION_STAGE`
             // sequences with its own, and a shorter list crashed it on the Brawler's 20110.
             animations.push(SkillAnimSeq {
-                duration_ms: round_ms(seq_ms as f32 / rate).clamp(0, 10_000) as u32,
-                xy_rate: finite(xy_rate, 1.0),
+                duration_ms: round_ms(seq_ms as f32 / rate).clamp(0, 60_000) as u32,
+                xy_rate,
                 z_rate: finite(z_rate, 1.0),
-                distance: finite(distance, 0.0).clamp(0.0, 1000.0),
-                move_dir,
+                distance: finite(distance, 0.0).max(0.0),
+                move_dir: clip.map_or(0, |clip| clip.move_dir),
+                pace,
             });
         }
         let raw_ms = if sum_explicit > 0 {
@@ -307,7 +311,7 @@ pub(super) fn read_stages(
         };
         let duration = if raw_ms > 0 {
             result.authored_durations += 1;
-            round_ms(raw_ms as f32 / rate).clamp(250, 10_000)
+            round_ms(raw_ms as f32 / rate).clamp(1, 60_000)
         } else {
             650
         };

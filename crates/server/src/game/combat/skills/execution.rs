@@ -4,7 +4,7 @@
 
 use super::*;
 
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 struct CastImpact {
     delay_ms: i32,
     reach: Reach,
@@ -13,13 +13,11 @@ struct CastImpact {
 
 struct StagePlan {
     stage_durations: Vec<i32>,
-    stage_anim_seqs: Vec<Vec<tera_datacenter::SkillAnimSeq>>,
-    moves_caster: bool,
-    root_motion_distance: f32,
-    dest: [f32; 3],
+    motion: Motion,
+    stage_moves: Vec<StageMove>,
 }
 
-fn scale_ms(ms: i32, speed: f32) -> i32 {
+pub(in crate::game::combat) fn scale_ms(ms: i32, speed: f32) -> i32 {
     (ms as f32 / speed).round() as i32
 }
 
@@ -48,6 +46,7 @@ fn cancel_previous_skill(
     template_id: u32,
     frames: &mut Vec<Vec<u8>>,
 ) -> io::Result<()> {
+    follow(visit, tokio::time::Instant::now());
     let Some(previous) = visit.combat.active_skill.take() else {
         return Ok(());
     };
@@ -111,14 +110,20 @@ struct Aim {
     dest: [f32; 3],
 }
 
-fn build_stage_plan(visit: &Visit, cast: Cast<'_>, aim: Aim) -> StagePlan {
+fn build_stage_plan(
+    npcs: &WorldNpcs,
+    visit: &Visit,
+    cast: Cast<'_>,
+    aim: Aim,
+    target: u64,
+) -> StagePlan {
     let Cast {
         template_id,
         player_skill_id,
         skill_info,
         speed,
     } = cast;
-    let Aim { xyz, heading, dest } = aim;
+    let Aim { xyz, heading, .. } = aim;
     let record_fallback = |reason| {
         visit.fallback_usage.record(Fallback::PlayerSkill {
             template_id,
@@ -144,42 +149,55 @@ fn build_stage_plan(visit: &Visit, cast: Cast<'_>, aim: Aim) -> StagePlan {
                     .collect()
             },
         );
-    let mut stage_anim_seqs = skill_info.map_or_else(Vec::new, |s| s.stage_anim_seqs.clone());
-    let moves_caster = skill_info.is_some_and(|s| s.moves_caster);
-    let mut root_motion_distance = skill_info.map_or(0.0, |s| s.root_motion_distance);
-    if moves_caster && root_motion_distance.abs() < 10.0 {
-        record_fallback(PlayerReason::EstimatedEvadeDistance);
-        let evade_dist = skill_info
-            .filter(|s| s.attack_range > 0.0)
-            .map_or(250.0, |s| s.attack_range.clamp(150.0, 300.0));
-        let is_backward_evade = matches!(player_skill_id, 70100 | 60100 | 260100);
-        root_motion_distance = if is_backward_evade {
-            -evade_dist
-        } else {
-            evade_dist
-        };
-    }
-    // Slows and rush buffs scale how far a moving stage carries the caster (type 28).
-    root_motion_distance *= visit.stat_sheet().skill_move_rate() as f32;
-    let dest = if moves_caster && root_motion_distance.abs() >= 10.0 && dist_sq(dest, xyz) < 1.0 {
-        // With the full path free, send no anim sequence: the client
-        // plays the animation's own root motion.
-        stage_anim_seqs.clear();
-        let rad = f32::from(heading) * (std::f32::consts::PI / 32_768.0);
-        [
-            xyz[0] + rad.cos() * root_motion_distance,
-            xyz[1] + rad.sin() * root_motion_distance,
-            xyz[2],
-        ]
-    } else {
-        dest
+    // A skill without clip data covers its distance evenly over its first stage.
+    let plain = |skill: &tera_datacenter::PlayerSkill| {
+        vec![vec![tera_datacenter::SkillAnimSeq {
+            duration_ms: 1_000,
+            xy_rate: 1.0,
+            z_rate: 1.0,
+            distance: skill.root_motion_distance.abs(),
+            move_dir: if skill.root_motion_distance < 0.0 {
+                i16::MIN
+            } else {
+                0
+            },
+            pace: None,
+        }]]
     };
+    let stages = match skill_info {
+        Some(skill) if skill.stage_anim_seqs.is_empty() && skill.root_motion_distance != 0.0 => {
+            plain(skill)
+        }
+        Some(skill) => skill.stage_anim_seqs.clone(),
+        None => Vec::new(),
+    };
+    let space = visit.world_space();
+    let stop_at = skill_info
+        .filter(|skill| skill.stops_at_target && target != 0)
+        .and_then(|_| npcs.lock().npc_body(space, target))
+        .map(|(center, _, radius)| crate::game::hit_area::Body {
+            center,
+            radius,
+            height: 0.0,
+        });
+    let start = motion::Start {
+        xyz,
+        heading,
+        // Slows and rush buffs scale how far a moving stage carries the caster (type 28).
+        rate: visit.stat_sheet().skill_move_rate() as f32,
+        stop_at,
+    };
+    let zone = visit.location().0;
+    let (motion, stage_moves) = Motion::plan(&stages, &stage_durations, &start, |from, to| {
+        let clear =
+            npcs.lock()
+                .stop_at_obstacles(space, None, crate::game::npcs::PLAYER_BODY, from, to);
+        crate::game::terrain::walk_reachable(zone, from, clear, false).end
+    });
     StagePlan {
         stage_durations,
-        stage_anim_seqs,
-        moves_caster,
-        root_motion_distance,
-        dest,
+        motion,
+        stage_moves,
     }
 }
 
@@ -279,6 +297,7 @@ fn build_cast_impacts(
     skill_info: Option<&tera_datacenter::PlayerSkill>,
     speed: f32,
 ) -> (f32, Vec<CastImpact>) {
+    // Only the outer radius grows; offsets, inner radii and heights stay.
     let range_scale = skill_info
         .filter(|s| !s.categories.is_empty())
         .map_or(1.0, |s| {
@@ -328,22 +347,21 @@ fn build_cast_impacts(
             .impacts
             .iter()
             .enumerate()
-            // A super-armor reflection reacts to a blocked strike; it is no hit of its own.
-            .filter(|(_, i)| !i.super_armor_reflect)
-            .map(|(targeting_index, i)| {
+            // A super-armor reflection reacts to a blocked strike, and a second hit to the
+            // landed one; they are no hits of their own.
+            .filter(|(_, i)| !i.super_armor_reflect && !i.second_hit)
+            .map(|(place, i)| {
+                let targeting_index = i.targeting_index.map_or(place, |index| index as usize);
                 let m = if i.damage_multiplier > 0.0 {
                     i.damage_multiplier
                 } else {
                     1.0
                 };
-                let reach = i
-                    .areas
-                    .iter()
-                    .filter(|area| area.radius > 0.0)
-                    .max_by(|a, b| a.radius.total_cmp(&b.radius))
-                    .map_or(Reach::area(range, angle, 0), |area| {
-                        Reach::area(area.radius, area.angle, area.max_targets)
-                    });
+                let reach = if i.areas.is_empty() {
+                    Reach::area(range, angle, 0)
+                } else {
+                    Reach::authored(&i.areas, range_scale)
+                };
                 impact(
                     i.delay_ms,
                     m,
@@ -353,6 +371,7 @@ fn build_cast_impacts(
                 )
             })
             .collect(),
+        Some(s) if s.spares_enemies => Vec::new(),
         Some(s) => vec![impact(
             s.hit_delay_ms,
             1.0,
@@ -487,6 +506,7 @@ fn schedule_user_slug(
             action_id,
             skill_id: encode_action_skill_id(slug.slug_skill_id),
             reach: Reach {
+                areas: Arc::default(),
                 range: flight + slug.radius + PROJECTILE_BODY_ALLOWANCE,
                 angle: 360.0,
                 max_targets: 1,
@@ -495,6 +515,7 @@ fn schedule_user_slug(
             spec: hit_spec,
             target,
             origin: Some(start),
+            heading: None,
         });
     }
     let end_frame = S_END_USER_PROJECTILE {
@@ -602,11 +623,10 @@ pub(in crate::game::combat) async fn play_skill(
     );
     let StagePlan {
         stage_durations,
-        stage_anim_seqs,
-        moves_caster,
-        root_motion_distance,
-        dest,
+        mut motion,
+        stage_moves,
     } = build_stage_plan(
+        &npcs,
         visit,
         Cast {
             template_id,
@@ -615,7 +635,15 @@ pub(in crate::game::combat) async fn play_skill(
             speed,
         },
         Aim { xyz, heading, dest },
+        cast.target,
     );
+    if rush.is_some() {
+        // A dash already names its end; the clip adds nothing to it.
+        motion = Motion::default();
+    }
+    motion.begin(xyz);
+    let first_move = stage_moves.first().cloned().unwrap_or_default();
+    let dest = first_move.dest.unwrap_or(dest);
     let cast_facts = Cast {
         template_id,
         player_skill_id,
@@ -649,7 +677,7 @@ pub(in crate::game::combat) async fn play_skill(
         stage_delay_ms(&stage_durations, 0)
     };
     let stage = S_ACTION_STAGE {
-        AnimSeq: to_wire_anim_seq(&stage_anim_seqs, 0),
+        AnimSeq: first_move.sequences,
         GameId: visit.game_id(),
         X: xyz[0],
         Y: xyz[1],
@@ -709,10 +737,15 @@ pub(in crate::game::combat) async fn play_skill(
     visit.combat.last_cast = skill_info.as_ref().map(|_| LastCast {
         button_id,
         skill_id: player_skill_id,
-        ready_at: cancel_at,
+        // The next skill of a chain may start from `Pending@startTime`, which can come well
+        // before other skills may interrupt this one.
+        ready_at: skill_info
+            .as_ref()
+            .and_then(|skill| skill.chain_from_ms)
+            .map_or(cancel_at, cancel_point),
         // Category connections need the previous skill to still be playing: once its action
         // ends, the button starts the chain from its first hit again.
-        expires_at: now_stage + Duration::from_millis(action_length),
+        expires_at: now_stage + Duration::from_millis(action_length) + CHAIN_LATENCY,
     });
     visit.combat.active_skill = Some(ActiveSkill {
         action_id,
@@ -727,9 +760,8 @@ pub(in crate::game::combat) async fn play_skill(
         move_cancel_at,
         speed,
         moving: cast.moving,
-        moves_caster,
-        root_motion_distance,
-        stage_anim_seqs,
+        motion,
+        stage_moves,
         dest,
         target: cast.target,
         pressed: cast.held_input,
@@ -821,11 +853,12 @@ pub(in crate::game::combat) async fn play_skill(
             skill_info.as_ref(),
             speed,
         );
-        let mut hit_targets = if cast.targets.is_empty() {
-            vec![cast.target]
-        } else {
-            cast.targets.clone()
-        };
+        // Only locked targets are struck one by one; an area strikes whoever it touches.
+        let mut hit_targets = cast.targets.clone();
+        hit_targets.retain(|target| visit.combat.fired_locks.contains(target));
+        if hit_targets.is_empty() {
+            hit_targets.push(cast.target);
+        }
         let mut origin = None;
         let now_tokio = tokio::time::Instant::now();
         if let Some(slug) = tera_assets::user_projectile(visit.character().Class, player_skill_id) {
@@ -859,6 +892,7 @@ pub(in crate::game::combat) async fn play_skill(
                     for impact in &mut impacts {
                         impact.delay_ms = arrival + (impact.delay_ms - first_delay);
                         impact.reach = Reach {
+                            areas: Arc::default(),
                             range: flight + projectile.radius + PROJECTILE_BODY_ALLOWANCE,
                             angle: 360.0,
                             max_targets: 1,
@@ -873,7 +907,11 @@ pub(in crate::game::combat) async fn play_skill(
         }
         let impact_hits: Vec<_> = impacts
             .into_iter()
-            .flat_map(|impact| hit_targets.iter().map(move |&target| (impact, target)))
+            .flat_map(|impact| {
+                hit_targets
+                    .iter()
+                    .map(move |&target| (impact.clone(), target))
+            })
             .collect();
         for (
             CastImpact {
@@ -893,6 +931,7 @@ pub(in crate::game::combat) async fn play_skill(
                     spec,
                     target,
                     origin,
+                    heading: None,
                 });
             } else {
                 frames.extend(
@@ -925,6 +964,7 @@ pub(in crate::game::combat) async fn play_skill(
 /// Flare `81258` -> `60401100`) and schedules `S_ACTION_END` via `combat::tick`.
 pub fn play_item_skill(visit: &mut Visit, raw_skill_id: u32) -> io::Result<Vec<Vec<u8>>> {
     let mut frames = Vec::new();
+    follow(visit, tokio::time::Instant::now());
     let (_, xyz) = visit.location();
     let heading = visit.heading();
     let template_id = visit.template_id();
@@ -984,9 +1024,8 @@ pub fn play_item_skill(visit: &mut Visit, raw_skill_id: u32) -> io::Result<Vec<V
         move_cancel_at: Some(now),
         speed: 1.0,
         moving: false,
-        moves_caster: false,
-        root_motion_distance: 0.0,
-        stage_anim_seqs: Vec::new(),
+        motion: Motion::default(),
+        stage_moves: Vec::new(),
         dest: [0.0; 3],
         target: 0,
         pressed: false,

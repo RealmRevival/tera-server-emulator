@@ -37,7 +37,7 @@ pub(super) fn resolve_attack_hit(
                     .skill_hit_invincibility
                     .as_ref()
                     .is_some_and(|window| window.blocks(impact.at, &attack.categories))
-                && attack.reaches(impact, [target.x, target.y, target.z])
+                && attack.reaches(impact, player_body([target.x, target.y, target.z]))
         })
         .map(|target| {
             let d2 = dist_sq_3d(npc_xyz, [target.x, target.y, target.z]);
@@ -70,7 +70,7 @@ pub(super) fn resolve_attack_hit(
         let target_xyz = [target.x, target.y, target.z];
         let blocked = target.block.stance.filter(|stance| {
             stance.covers(target_xyz, target.heading, npc_xyz)
-                && !attack.ignores_block(impact, target_xyz)
+                && !attack.ignores_block(impact, player_body(target_xyz))
         });
         let block_cap = target.incoming_stats.block_damage_reduction;
         let defend_frame = blocked.and_then(|stance| {
@@ -337,7 +337,7 @@ pub(super) fn npc_hits(
                 } else {
                     other.ally_fighter
                 }
-                && attack.reaches(impact, other.xyz)
+                && attack.reaches(impact, other.body)
         })
         .map(|(&id, other)| (id, other.xyz, dist_sq_3d(npc_xyz, other.xyz)))
         .collect();

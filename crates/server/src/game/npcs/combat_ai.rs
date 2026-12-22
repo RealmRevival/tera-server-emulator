@@ -1847,6 +1847,11 @@ mod tests {
         let snapshot = |template, xyz, health: f32, abnormalities: Vec<u32>| NpcSnapshot {
             space: WorldSpace::Shared(5),
             xyz,
+            body: crate::game::hit_area::Body {
+                center: xyz,
+                radius: 0.0,
+                height: 0.0,
+            },
             hostile: true,
             ally_fighter: false,
             returning: false,
@@ -1983,6 +1988,11 @@ mod tests {
         let snapshot = |template, xyz| NpcSnapshot {
             space: WorldSpace::Shared(5),
             xyz,
+            body: crate::game::hit_area::Body {
+                center: xyz,
+                radius: 0.0,
+                height: 0.0,
+            },
             hostile: true,
             ally_fighter: false,
             returning: false,

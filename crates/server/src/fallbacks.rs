@@ -18,7 +18,6 @@ pub enum PlayerReason {
     MissingDefinition,
     MissingStageDurations,
     MissingAttackRange,
-    EstimatedEvadeDistance,
     EstimatedDamage,
 }
 

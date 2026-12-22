@@ -292,6 +292,18 @@ impl SpawnedNpc {
             )
     }
 
+    /// The widest hit cylinder, or the bare position without one.
+    fn body(&self) -> crate::game::hit_area::Body {
+        self.hit_bodies()
+            .max_by(|a, b| a.1.total_cmp(&b.1))
+            .map(|(center, radius, height)| crate::game::hit_area::Body {
+                center,
+                radius,
+                height,
+            })
+            .expect("hit_bodies never is empty")
+    }
+
     fn broadcast(&self, online: &Online, frame: &[u8]) {
         broadcast_npc_viewers(online, self.space, self.game_id, None, frame);
     }

@@ -55,6 +55,7 @@ fn aimed_target(
             crate::npcs::TargetQuery {
                 origin: xyz,
                 heading,
+                areas: &[],
                 range,
                 angle_deg: 30.0,
                 max_targets: 1,

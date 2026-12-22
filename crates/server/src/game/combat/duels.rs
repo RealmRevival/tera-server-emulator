@@ -6,7 +6,10 @@
 use std::collections::BTreeSet;
 
 use super::*;
-use crate::online::{Player, WorkEvent};
+use crate::{
+    game::hit_area::{self, Body},
+    online::{Player, WorkEvent},
+};
 
 /// How far an aimed target may have moved out of a skill's reach, as for monsters.
 const MOVEMENT_ALLOWANCE: f32 = 80.0;
@@ -36,6 +39,19 @@ fn position(player: &Player) -> [f32; 3] {
 impl Blow<'_> {
     fn reaches(&self, opponent: &Player) -> bool {
         let at = position(opponent);
+        if !self.reach.areas.is_empty() && !self.reach.explicit_only {
+            let body = Body {
+                center: at,
+                radius: crate::npcs::PLAYER_BODY.0,
+                height: crate::npcs::PLAYER_BODY.1,
+            };
+            let facing = hit_area::facing(self.heading);
+            return self
+                .reach
+                .areas
+                .iter()
+                .any(|area| hit_area::touches(area, facing, self.xyz, body));
+        }
         let distance = dist_sq(self.xyz, at).sqrt();
         let range = if self.reach.range > 0.0 {
             self.reach.range

@@ -57,8 +57,8 @@ pub(super) fn npc(
     let duration = stages.durations_ms.iter().sum::<i32>().clamp(700, 10_000);
     let total_atk = total_atk(attrs);
     // NPC attacks run their own impact pipeline; a super-armor reflection is no hit there.
-    let mut impacts = read_impacts(doc, skill, rate, total_atk)?;
-    impacts.retain(|impact| !impact.super_armor_reflect);
+    let mut impacts = read_impacts(doc, skill, rate, total_atk)?.strikes;
+    impacts.retain(|impact| !impact.super_armor_reflect && !impact.second_hit);
     let hit = impacts.first().map_or(0, |impact| impact.delay_ms);
     let hit_delay_ms = if hit > 0 {
         hit.clamp(250, 300.max(duration - 100))

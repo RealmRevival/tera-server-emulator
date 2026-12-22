@@ -41,6 +41,7 @@ tables! {
     SKILL_EVADE_REDIRECTS => "combat/skills/evade_redirects.tsv",
     SKILL_HIT_INVINCIBILITY => "combat/skills/hit_invincibility.tsv",
     SKILL_MP_ON_HIT => "combat/skills/mp_on_hit.tsv",
+    SECOND_HIT_REACTIONS => "combat/skills/second_hit_reactions.tsv",
     PLAYER_SUMMONS => "combat/skills/player_summons.tsv",
     SKILL_EDGE_GAIN => "combat/skills/edge_gain.tsv",
     STAMINA => "combat/resources/stamina.tsv",

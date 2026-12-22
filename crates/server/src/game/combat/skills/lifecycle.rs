@@ -18,6 +18,7 @@ pub(in crate::game::combat) async fn handle_release_press_skill(
     {
         return Ok(Vec::new());
     }
+    follow(visit, tokio::time::Instant::now());
     let finished = visit.combat.active_skill.take().unwrap();
     visit.set_skill_hit_invincibility(None);
     visit.set_block_stance(None);
@@ -111,7 +112,15 @@ pub(in crate::game::combat) async fn handle_release_press_skill(
                     skill_id: finished.skill_id,
                     xyz,
                     heading,
-                    reach: Reach::area(range, info.attack_angle, 0),
+                    reach: info
+                        .impacts
+                        .iter()
+                        .filter(|impact| !impact.second_hit && !impact.areas.is_empty())
+                        .max_by(|a, b| a.power.total_cmp(&b.power))
+                        .map_or_else(
+                            || Reach::area(range, info.attack_angle, 0),
+                            |impact| Reach::authored(&impact.areas, 1.0),
+                        ),
                     spec: HitSpec::new(
                         Some(info),
                         info.impacts
@@ -214,6 +223,7 @@ pub(in crate::game::combat) fn handle_cancel_skill(
     {
         return Ok(Vec::new());
     }
+    follow(visit, tokio::time::Instant::now());
     let active = visit.combat.active_skill.take().unwrap();
     visit.set_skill_hit_invincibility(None);
     visit.set_block_stance(None);
@@ -280,6 +290,8 @@ pub(in crate::game::combat) fn handle_action_location(
         return Ok(Vec::new());
     }
     visit.set_action_position([x, y, z], heading);
+    // Measures the report against the plan now, so the rest of the way still counts.
+    follow(visit, tokio::time::Instant::now());
     let update = S_USER_LOCATION_IN_ACTION {
         GameId: visit.game_id(),
         X: x,

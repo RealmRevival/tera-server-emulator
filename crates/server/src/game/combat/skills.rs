@@ -13,13 +13,18 @@ use connections::chains_from_previous;
 pub(super) use connections::connected_cast;
 mod execution;
 pub use execution::play_item_skill;
-pub(super) use execution::play_skill;
+pub(super) use execution::{play_skill, scale_ms};
+mod motion;
+pub(super) use motion::{Motion, StageMove, follow};
 mod movement;
 mod projectile;
 use projectile::{PROJECTILE_BODY_ALLOWANCE, aim_projectile};
 
 use super::*;
 
+/// How long after its end an action still opens the next skill of its chain (emulator choice):
+/// the client plays the action later than the server by the way of the packets.
+const CHAIN_LATENCY: Duration = Duration::from_millis(250);
 /// How long a held charge or press skill lasts without a release.
 const HELD_SKILL_LIMIT_MS: u64 = 8_000;
 /// Safety cap on a held block; release or an empty stamina pool ends it first.

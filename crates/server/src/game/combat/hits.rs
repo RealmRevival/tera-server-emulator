@@ -15,6 +15,55 @@ pub(super) struct Strike {
     pub(super) target: u64,
 }
 
+/// Queues the skill's `second_hit` targetings around each target that a targeting with the same
+/// `Targeting@id` just struck: they start where the target stands and face as it does.
+fn schedule_second_hits(
+    visit: &mut Visit,
+    skill: &tera_datacenter::PlayerSkill,
+    (action_id, skill_id): (u32, u64),
+    first: &HitSpec,
+    struck_at: &[([f32; 3], i16)],
+) {
+    // Skills whose second hit needs a target in a certain hit reaction (Hard Slash) get none:
+    // those reactions are not modelled.
+    if first.second_hit
+        || struck_at.is_empty()
+        || tera_assets::second_hit_needs_reaction(visit.template_id(), skill_template(skill_id))
+    {
+        return;
+    }
+    let speed = visit.attack_speed_multiplier(&skill.categories);
+    let now = tokio::time::Instant::now();
+    for (place, impact) in skill.impacts.iter().enumerate() {
+        if !impact.second_hit || impact.power <= 0.0 || impact.targeting_id != first.targeting_id {
+            continue;
+        }
+        let mut spec = HitSpec {
+            power: impact.power,
+            targeting_ms: impact.delay_ms.max(0) as u32,
+            targeting_id: impact.targeting_id,
+            second_hit: true,
+            ..*first
+        }
+        .with_targeting(impact.targeting_index.map_or(place, |index| index as usize));
+        spec.legacy_multiplier *= impact.damage_multiplier;
+        let due_at = now + Duration::from_millis(scale_ms(impact.delay_ms.max(0), speed) as u64);
+        visit
+            .combat
+            .pending_hits
+            .extend(struck_at.iter().map(|&(at, facing)| PendingHit {
+                due_at,
+                action_id,
+                skill_id,
+                reach: Reach::authored(&impact.areas, 1.0),
+                spec,
+                target: 0,
+                origin: Some(at),
+                heading: Some(facing),
+            }));
+    }
+}
+
 pub(super) async fn resolve_skill_hits(
     db: Database,
     catalog: Arc<RuntimeCatalog>,
@@ -62,6 +111,8 @@ pub(super) async fn resolve_skill_hits(
     let mut landed = false;
     let mut hits_landed = 0_i32;
     let mut struck_npcs: Vec<QuestNpc> = Vec::new();
+    // Where the struck targets stand and face, for second hits.
+    let mut struck_at: Vec<([f32; 3], i16)> = Vec::new();
     let active_passivities = visit.active_passivity_ids();
     let passives = visit.conditional_passives();
     let skill_categories = skill_info.map_or(&[][..], |skill| skill.categories.as_slice());
@@ -76,6 +127,7 @@ pub(super) async fn resolve_skill_hits(
         crate::npcs::TargetQuery {
             origin: xyz,
             heading,
+            areas: &reach.areas,
             range: reach.range,
             angle_deg: reach.angle,
             max_targets: reach.max_targets,
@@ -194,6 +246,7 @@ pub(super) async fn resolve_skill_hits(
             }
             continue;
         }
+        let stood = npcs.lock().npc_body(space, target_id);
         let stats = visit.combat_stats();
         let sheet = visit.stat_sheet();
         let vitals = visit.vitals();
@@ -305,6 +358,7 @@ pub(super) async fn resolve_skill_hits(
         if outcome.applied_damage > 0 {
             landed = true;
             hits_landed = hits_landed.saturating_add(1);
+            struck_at.extend(stood.map(|(at, facing, _)| (at, facing)));
         }
         struck_npcs.push(outcome.template.key);
         if let Some(((trace, due, dispatch), applied)) = timing.zip(applied) {
@@ -529,6 +583,9 @@ pub(super) async fn resolve_skill_hits(
             kills.push(outcome);
         }
     }
+    if let (Some(action_id), Some(skill)) = (action_id, skill_info) {
+        schedule_second_hits(visit, skill, (action_id, skill_id), &spec, &struck_at);
+    }
     let opponent_hit = duels::strike_opponent(
         &catalog,
         visit,
@@ -555,7 +612,9 @@ pub(super) async fn resolve_skill_hits(
     if landed {
         let on_hit: BTreeSet<_> = effects
             .iter()
-            .filter(|effect| effect.on_hit && effect.delay_ms == spec.targeting_ms)
+            .filter(|effect| {
+                effect.on_hit && !spec.second_hit && effect.delay_ms == spec.targeting_ms
+            })
             .map(|effect| effect.abnormality_id)
             .collect();
         for id in on_hit {

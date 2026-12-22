@@ -237,3 +237,110 @@ async fn a_single_far_movement_report_is_only_logged() {
     drop(client);
     server.await.unwrap();
 }
+
+#[tokio::test]
+async fn a_leap_carries_its_caster_to_the_target_before_it_strikes() {
+    // Leaping Strike: the landing strikes a small circle at the caster's feet, far out of
+    // reach from where the leap began.
+    let (_temp, mut client, server, mob) = world_with_mob(
+        r#"[{"TemplateId":10101,"SkillId":12010,"StageDurationsMs":[600],"AttackRange":25.0,
+             "StageAnimSeqs":[[{"DurationMs":600,"XyRate":5.0,"ZRate":1.0,"Distance":100.0,
+                                "Pace":[0.15,0.66,1.0,1.0,1.0,1.0]}]],
+             "Impacts":[{"DelayMs":400,"Power":10.0,
+                         "Areas":[{"Radius":25.0,"Angle":360.0,"Offset":10.0,"MaxTargets":15,
+                                   "Atk":1.0,"Height":[-15.0,50.0]}]}]}]"#,
+    )
+    .await;
+    client.send(cast(12_010, 0)).await;
+    let stage = client.receive_next::<S_ACTION_STAGE>().await;
+    // The client plays the clip's own distance; only a shortened one is sent.
+    assert!(stage.AnimSeq.is_empty());
+    assert!((stage.DestX - (X + 100.0)).abs() < 1.0);
+    let hit = client.receive_next::<S_EACH_SKILL_RESULT>().await;
+    assert_eq!(hit.Target, mob);
+    let end = client.receive_next::<S_ACTION_END>().await;
+    assert!((end.X - (X + 100.0)).abs() < 1.0, "ended at {}", end.X);
+    drop(client);
+    server.await.unwrap();
+}
+
+#[tokio::test]
+async fn every_lunge_of_a_chained_flurry_stacks_its_buff() {
+    // Poison Blade opens Traverse Cut's chain; each lunge that lands adds a stack.
+    let temp = tempfile::tempdir().unwrap();
+    std::fs::write(
+        temp.path().join("abnormalities.json"),
+        r#"[{"Id":101300,"DurationMs":27000,"IsBuff":true}]"#,
+    )
+    .unwrap();
+    let lunge = |id: i32, ms: i32| {
+        format!(
+            r#"{{"DelayMs":{ms},"Power":5.0,"TargetingId":{id},"Areas":[
+                {{"Radius":250.0,"MinRadius":125.0,"Angle":10.0,"Offset":-140.0,
+                  "MaxTargets":15,"Atk":0.09,"Height":[-15.0,65.0]}}]}}"#
+        )
+    };
+    let on_hit = |ms: i32| format!(r#"{{"DelayMs":{ms},"AbnormalityId":101300,"OnHit":true}}"#);
+    let skills = format!(
+        r#"[{{"TemplateId":10101,"SkillId":11010,"IsNonDamaging":true,"StageDurationsMs":[300],
+              "Categories":[110],"ChainFromMs":100,"RearCancelMs":300}},
+            {{"TemplateId":10101,"SkillId":28010,"IsNonDamaging":true,"IsConnect":true,
+              "StageDurationsMs":[300],
+              "Connections":[{{"SkillId":28013,"RequiredCategories":[110]}}]}},
+            {{"TemplateId":10101,"SkillId":28013,"StageDurationsMs":[700],"AttackRange":250.0,
+              "StageAnimSeqs":[[{{"DurationMs":700,"XyRate":1.0,"ZRate":1.0,"Distance":100.0}}]],
+              "Impacts":[{},{},{}],"SelfAbnormalities":[{},{},{}]}}]"#,
+        lunge(1, 100),
+        lunge(2, 300),
+        lunge(3, 500),
+        on_hit(100),
+        on_hit(300),
+        on_hit(500),
+    );
+    let (mut client, server) = {
+        std::fs::write(
+            temp.path().join("npcs.tsv"),
+            "huntingZoneId\ttemplateId\tshapeId\tlevel\tmaxHp\tscale\tvillager\tname\n\
+             827\t5017\t300930\t2\t500000\t1.0\t0\tGhilliedhu\n",
+        )
+        .unwrap();
+        std::fs::write(
+            temp.path().join("spawns.tsv"),
+            "continent_id\thunting_zone_id\ttemplate_id\tx\ty\tz\n\
+             5\t827\t5017\t16360.0\t1253.0\t-4410.0\n",
+        )
+        .unwrap();
+        std::fs::write(temp.path().join("player_skills.json"), skills).unwrap();
+        let db = empty_inventory_fixture(&temp.path().join("test.db"));
+        let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
+        let (address, server) = host_test_world(db, catalog, None, 1).await;
+        let mut client = TestClient::connect(address, "first", 1).await;
+        client.receive_next::<S_SPAWN_NPC>().await;
+        (client, server)
+    };
+    client.send(cast(11_010, 0)).await;
+    client.receive_next::<S_ACTION_STAGE>().await;
+    client.receive_next::<S_ACTION_END>().await;
+    // The second press comes right after the opener's end, as seen in play.
+    tokio::time::sleep(Duration::from_millis(45)).await;
+    client.send(cast(28_010, 0)).await;
+    assert_eq!(
+        client.receive_next::<S_ACTION_STAGE>().await.SkillId,
+        action(28_013)
+    );
+    let mut stacks = Vec::new();
+    for frame in frames_within(&mut client, Duration::from_millis(900)).await {
+        match field_u16(&frame, 2).unwrap() {
+            opcode::S_ABNORMALITY_BEGIN => {
+                stacks.push(S_ABNORMALITY_BEGIN::decode(&frame).unwrap().Stacks)
+            }
+            opcode::S_ABNORMALITY_REFRESH => {
+                stacks.push(S_ABNORMALITY_REFRESH::decode(&frame).unwrap().Stacks)
+            }
+            _ => {}
+        }
+    }
+    assert_eq!(stacks, [1, 2, 3]);
+    drop(client);
+    server.await.unwrap();
+}

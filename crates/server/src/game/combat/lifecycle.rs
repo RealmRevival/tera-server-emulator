@@ -123,9 +123,12 @@ pub async fn tick(
             {
                 continue;
             }
+            if active_id == Some(hit.action_id) {
+                follow(visit, hit.due_at);
+            }
             let (_, location) = visit.location();
             let xyz = hit.origin.unwrap_or(location);
-            let heading = visit.heading();
+            let heading = hit.heading.unwrap_or(visit.heading());
             frames.extend(
                 resolve_skill_hits(
                     db.clone(),
@@ -183,17 +186,22 @@ pub async fn tick(
             active.stage = next_index as u32;
             let delay = stage_delay_ms(&active.stage_durations_ms, next_index);
             active.next_stage_at = now + Duration::from_millis(delay);
-            let anim_seq = to_wire_anim_seq(&active.stage_anim_seqs, next_index);
+            let stage_move = active
+                .stage_moves
+                .get(next_index)
+                .cloned()
+                .unwrap_or_default();
             let skill_id = active.skill_id;
             let stage = active.stage;
             let action_id = active.action_id;
             let moving = active.moving;
-            let dest = active.dest;
+            let dest = stage_move.dest.unwrap_or(active.dest);
             let target = active.target;
             let speed = active.speed;
+            follow(visit, now);
             let (_, [x, y, z]) = visit.location();
             let stage_pkt = S_ACTION_STAGE {
-                AnimSeq: anim_seq,
+                AnimSeq: stage_move.sequences,
                 GameId: visit.game_id(),
                 X: x,
                 Y: y,
@@ -216,24 +224,10 @@ pub async fn tick(
             visit.broadcast_space_except(&stage_pkt);
             frames.push(stage_pkt);
         } else {
+            let end_at = visit.combat.active_skill.as_ref().unwrap().next_stage_at;
+            follow(visit, end_at.min(now));
             let finished = visit.combat.active_skill.take().unwrap();
             visit.set_block_stance(None);
-            let (_, current_xyz) = visit.location();
-            if finished.moves_caster && dist_sq(finished.origin, current_xyz) < 25.0 {
-                let dest_dist_sq = dist_sq(finished.origin, finished.dest);
-                if (100.0..=800.0 * 800.0).contains(&dest_dist_sq) && is_valid_coord(finished.dest)
-                {
-                    visit.set_action_position(finished.dest, visit.heading());
-                } else if (10.0..=800.0).contains(&finished.root_motion_distance.abs()) {
-                    let rad = f32::from(visit.heading()) * (std::f32::consts::PI / 32768.0);
-                    let end_xyz = [
-                        current_xyz[0] + rad.cos() * finished.root_motion_distance,
-                        current_xyz[1] + rad.sin() * finished.root_motion_distance,
-                        current_xyz[2],
-                    ];
-                    visit.set_action_position(end_xyz, visit.heading());
-                }
-            }
             let (_, [x, y, z]) = visit.location();
             let end = S_ACTION_END {
                 GameId: visit.game_id(),

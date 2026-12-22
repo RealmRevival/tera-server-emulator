@@ -18,6 +18,8 @@ use crate::online::{Online, WorkEvent};
 pub(super) struct NpcSnapshot {
     pub(super) space: WorldSpace,
     pub(super) xyz: [f32; 3],
+    /// Its widest hit cylinder.
+    pub(super) body: crate::game::hit_area::Body,
     pub(super) hostile: bool,
     pub(super) ally_fighter: bool,
     /// Walking home after a fight: out of reach of new
@@ -94,6 +96,7 @@ impl NpcRegistry {
                     NpcSnapshot {
                         space: npc.space,
                         xyz: npc.xyz,
+                        body: npc.body(),
                         hostile: !npc.template.is_villager && npc.can_be_attacked(),
                         ally_fighter: npc.is_ally_fighter(),
                         returning: npc.returning,

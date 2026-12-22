@@ -12,6 +12,7 @@ use super::{
     broadcast_space, dist_sq_3d, game_id,
 };
 use crate::fallbacks::{Fallback, NpcReason, Usage};
+use crate::game::hit_area::{self, Body};
 use std::{
     cmp::Reverse,
     collections::BinaryHeap,
@@ -160,49 +161,43 @@ impl ActiveNpcAttack {
         pos
     }
 
-    /// Whether `target` stands inside any authored area at the impact time.
-    fn reaches(&self, impact: &NpcImpact, target: [f32; 3]) -> bool {
+    /// Whether `target` touches any authored area at the impact time.
+    fn reaches(&self, impact: &NpcImpact, target: Body) -> bool {
         let origin = self.position_at(impact.at);
         if impact.areas.is_empty() {
-            return dist_sq_3d(origin, target) <= self.hit_range * self.hit_range;
+            return dist_sq_3d(origin, target.center) <= self.hit_range * self.hit_range;
         }
-        let facing = f32::from(self.heading) * (PI / 32_768.0);
+        let facing = hit_area::facing(self.heading);
         impact
             .areas
             .iter()
-            .any(|area| reaches_area(area, facing, origin, target))
+            .any(|area| hit_area::touches(area, facing, origin, target))
     }
 }
 
 impl ActiveNpcAttack {
     /// Whether `impact` passes through a block: the skill ignores defence, or an area that
     /// reaches `target` carries `subIgnoreDefence`.
-    fn ignores_block(&self, impact: &NpcImpact, target: [f32; 3]) -> bool {
+    fn ignores_block(&self, impact: &NpcImpact, target: Body) -> bool {
         if self.ignore_defence {
             return true;
         }
         let origin = self.position_at(impact.at);
-        let facing = f32::from(self.heading) * (PI / 32_768.0);
+        let facing = hit_area::facing(self.heading);
         impact
             .areas
             .iter()
-            .any(|area| area.ignore_defence && reaches_area(area, facing, origin, target))
+            .any(|area| area.ignore_defence && hit_area::touches(area, facing, origin, target))
     }
 }
 
-fn reaches_area(area: &SkillArea, facing: f32, origin: [f32; 3], target: [f32; 3]) -> bool {
-    let (offset_y, offset_x) = (facing + area.offset_angle.to_radians()).sin_cos();
-    let dx = target[0] - (origin[0] + offset_x * area.offset);
-    let dy = target[1] - (origin[1] + offset_y * area.offset);
-    let distance = dx.hypot(dy);
-    if distance < area.min_radius || distance > area.radius {
-        return false;
+/// The hit cylinder of a player standing at `xyz`.
+fn player_body(xyz: [f32; 3]) -> Body {
+    Body {
+        center: xyz,
+        radius: super::PLAYER_BODY.0,
+        height: super::PLAYER_BODY.1,
     }
-    if area.angle >= 359.0 || distance <= f32::EPSILON {
-        return true;
-    }
-    let (fy, fx) = (facing + area.rotate_angle.to_radians()).sin_cos();
-    (dx * fx + dy * fy) / distance >= (area.angle.to_radians() * 0.5).cos()
 }
 
 impl NpcRegistry {
@@ -248,7 +243,7 @@ impl NpcRegistry {
             else {
                 continue;
             };
-            let opposing: Vec<(u64, [f32; 3])> = self
+            let opposing: Vec<(u64, Body)> = self
                 .npcs
                 .values()
                 .filter(|other| {
@@ -258,7 +253,7 @@ impl NpcRegistry {
                         && !other.returning
                         && (!other.template.is_villager && other.can_be_attacked()) == is_villager
                 })
-                .map(|other| (other.game_id, other.xyz))
+                .map(|other| (other.game_id, other.body()))
                 .collect();
             let Some(npc) = self.npcs.get_mut(&deadline.npc_id) else {
                 continue;
@@ -268,8 +263,8 @@ impl NpcRegistry {
             let npc_xyz = attack.position_at(impact.at);
             let mut npc_victims: Vec<(u64, f32)> = opposing
                 .into_iter()
-                .filter(|&(_, xyz)| attack.reaches(&impact, xyz))
-                .map(|(id, xyz)| (id, dist_sq_3d(npc_xyz, xyz)))
+                .filter(|&(_, body)| attack.reaches(&impact, body))
+                .map(|(id, body)| (id, dist_sq_3d(npc_xyz, body.center)))
                 .collect();
             npc_victims.sort_by(|a, b| {
                 a.1.total_cmp(&b.1).then_with(|| {
@@ -523,12 +518,22 @@ mod tests {
             angle: 40.0,
             offset: 100.0,
             offset_angle: 90.0,
-            rotate_angle: 180.0,
+            rotate_angle: 90.0,
             max_targets: 1,
             atk: 1.0,
+            height: None,
+            players_only: false,
+            exact: true,
             ignore_defence: false,
         };
-        let hits = |x, y| reaches_area(&area, 0.0, [0.0; 3], [x, y, 0.0]);
+        let hits = |x, y| {
+            let body = Body {
+                center: [x, y, 0.0],
+                radius: 0.0,
+                height: 0.0,
+            };
+            hit_area::touches(&area, 0.0, [0.0; 3], body)
+        };
         assert!(hits(-50.0, 100.0));
         assert!(!hits(-20.0, 100.0)); // Inner radius.
         assert!(!hits(-90.0, 100.0)); // Just outside the outer radius.
@@ -544,6 +549,7 @@ mod tests {
             z_rate: 1.0,
             distance: 300.0,
             move_dir: 0,
+            pace: None,
         }];
         let (end, dest, wire) =
             resolve_stage_motion([100.0, 0.0, 0.0], 0, [130.0, 0.0, 0.0], 1.0, 1.0, &seqs);
@@ -562,6 +568,7 @@ mod tests {
                 z_rate: 1.0,
                 distance: 100.0,
                 move_dir: 0,
+                pace: None,
             },
             tera_datacenter::SkillAnimSeq {
                 duration_ms: 400,
@@ -569,6 +576,7 @@ mod tests {
                 z_rate: 1.0,
                 distance: 200.0,
                 move_dir: 0,
+                pace: None,
             },
         ];
         // Target at x = 200 -> stop short at 200 - ROOT_MOTION_STOP_SHORT (40) = 160 units forward.
@@ -589,6 +597,7 @@ mod tests {
             z_rate: 1.0,
             distance: 200.0,
             move_dir: i16::MIN,
+            pace: None,
         }];
         // Unshortened back-jump with npc_scale = 1.5 -> moves -300 along X, empty wire AnimSeq, Dest = 0.
         let (end, dest, wire) =

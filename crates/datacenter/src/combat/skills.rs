@@ -24,6 +24,14 @@ pub struct SkillImpact {
     /// A `super_armor_reflect` targeting: a reaction to striking super armor, not a hit.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub super_armor_reflect: bool,
+    /// Position of the strongest area's `<Targeting>` in `<TargetingList>`; `None` when it
+    /// equals the position in the impact list.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub targeting_index: Option<u32>,
+    /// A `second_hit` targeting: it strikes around each target that the targeting with the
+    /// same ID hit, `delay_ms` after that hit.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub second_hit: bool,
 }
 
 pub(crate) fn is_zero_i32(value: &i32) -> bool {
@@ -49,6 +57,15 @@ pub struct SkillArea {
     /// Authored `Effect@atk`: the share of the skill's `totalAtk` dealt by this area.
     #[serde(default)]
     pub atk: f32,
+    /// Lowest and highest point of the area over its center (`minHeight`, `maxHeight`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub height: Option<(f32, f32)>,
+    /// `Area@type="pvp"`: only players are struck.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub players_only: bool,
+    /// Authored `Area@ignoreAdjustment`: the radius gets no tolerance.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub exact: bool,
     /// Authored `Area@subIgnoreDefence`: a block does not stop a hit from this area.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub ignore_defence: bool,
@@ -80,6 +97,53 @@ pub struct SkillAnimSeq {
     /// Authored `AnimationData@moveDir` heading offset in 16-bit turn units (`0` = forward).
     #[serde(default, skip_serializing_if = "is_zero_i16")]
     pub move_dir: i16,
+    /// Shares of `distance` covered after each seventh of the duration (`moveDistance1..6`);
+    /// `None` for an even pace.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pace: Option<[f32; 6]>,
+}
+
+impl SkillAnimSeq {
+    /// How a stage of `duration` milliseconds moves along: `(time, share of the whole way)`
+    /// at every bend of its sequences' paces, without the start and the end.
+    pub fn pacing(seqs: &[Self], duration: f32) -> Vec<(f32, f32)> {
+        let total: f32 = seqs.iter().map(|seq| seq.distance).sum();
+        let time: f32 = seqs.iter().map(|seq| seq.duration_ms as f32).sum();
+        if total <= 0.0 || time <= 0.0 {
+            return Vec::new();
+        }
+        let mut points = Vec::with_capacity(seqs.len() * 7);
+        let (mut before, mut elapsed) = (0.0, 0.0);
+        for seq in seqs {
+            for step in 1..=7 {
+                let part = step as f32 / 7.0;
+                points.push((
+                    (elapsed + seq.duration_ms as f32 * part) / time * duration,
+                    (before + seq.distance * seq.covered(part)) / total,
+                ));
+            }
+            before += seq.distance;
+            elapsed += seq.duration_ms as f32;
+        }
+        points.pop();
+        points
+    }
+
+    /// Share of the distance covered after the share `time` of the duration.
+    pub fn covered(&self, time: f32) -> f32 {
+        let time = time.clamp(0.0, 1.0);
+        let Some(pace) = self.pace else {
+            return time;
+        };
+        let at = time * 7.0;
+        let index = (at as usize).min(6);
+        let point = |index: usize| match index {
+            0 => 0.0,
+            7 => 1.0,
+            _ => pace[index - 1],
+        };
+        point(index) + (point(index + 1) - point(index)) * (at - index as f32)
+    }
 }
 
 #[derive(Clone, Deserialize, Serialize)]
@@ -167,6 +231,9 @@ pub struct PlayerSkill {
     pub damage_type: DamageType,
     #[serde(default, deserialize_with = "null_to_default")]
     pub impacts: Vec<SkillImpact>,
+    /// The skill has areas, but none for enemies: it strikes nobody.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub spares_enemies: bool,
     #[serde(default, deserialize_with = "null_to_default")]
     pub stage_durations_ms: Vec<i32>,
     #[serde(default, deserialize_with = "null_to_default")]
@@ -183,6 +250,12 @@ pub struct PlayerSkill {
     /// cast.
     #[serde(default, skip_serializing_if = "zero_u32")]
     pub rear_cancel_ms: u32,
+    /// Authored `Pending@startTime`: from this point the next skill of a chain may start.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chain_from_ms: Option<u32>,
+    /// Authored `pushtarget="stop"`: the caster's own movement stops at its target's body.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub stops_at_target: bool,
     /// Authored `Cancel@moveCancelStartTime`: from this point moving may cancel the cast. `None`
     /// (negative or missing) means movement never cancels it.
     #[serde(default, skip_serializing_if = "Option::is_none")]

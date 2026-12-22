@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 use crate::table::rows;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::OnceLock;
 /// Aggro effects of a player skill's hit areas (`Area/Effect`).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -54,6 +54,20 @@ pub fn skill_mp_on_hit(template_id: u32, skill_id: u32) -> i32 {
         .get(&(class_id, skill_id))
         .copied()
         .unwrap_or(0)
+}
+
+/// Whether the second hit of `skill_id` needs its target in a certain hit reaction
+/// (`combat/skills/second_hit_reactions.tsv`).
+pub fn second_hit_needs_reaction(template_id: u32, skill_id: u32) -> bool {
+    let class_id = (template_id % 100) as i32 - 1;
+    static TABLE: OnceLock<HashSet<(i32, u32)>> = OnceLock::new();
+    TABLE
+        .get_or_init(|| {
+            rows(crate::tables::SECOND_HIT_REACTIONS)
+                .map(|row| (row.get(0), row.get(1)))
+                .collect()
+        })
+        .contains(&(class_id, skill_id))
 }
 
 /// An NPC a player skill summons (`combat/skills/player_summons.tsv`).

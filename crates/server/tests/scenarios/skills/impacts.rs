@@ -163,7 +163,7 @@ async fn skill_without_destination_starts_where_the_client_stands() {
             "MovesCaster": true,
             "RootMotionDistance": -200.0,
             "StageDurationsMs": [757],
-            "StageAnimSeqs": [[{"DurationMs": 757, "XyRate": 2.0, "ZRate": 1.0, "Distance": -100.0}]]
+            "StageAnimSeqs": [[{"DurationMs": 757, "XyRate": 2.0, "ZRate": 1.0, "Distance": 200.0, "MoveDir": 32767}]]
         }]"#,
     )
     .unwrap();
@@ -209,6 +209,18 @@ async fn skill_without_destination_starts_where_the_client_stands() {
 /// Hits one mob with two slices of the same punch, whose `Targeting@id`s are `ids`, and
 /// counts the hit results of the cast.
 async fn punch_hits(ids: [i32; 2]) -> usize {
+    hits_of(&format!(
+        r#"{{"DelayMs": 150, "Power": 10.0, "TargetingId": {},
+             "Areas": [{{"Radius": 120.0, "Angle": 160.0, "MaxTargets": 10, "Atk": 1.0}}]}},
+           {{"DelayMs": 200, "Power": 10.0, "TargetingId": {},
+             "Areas": [{{"Radius": 120.0, "Angle": 160.0, "MaxTargets": 10, "Atk": 1.0}}]}}"#,
+        ids[0], ids[1]
+    ))
+    .await
+}
+
+/// Hits one mob 70 units ahead with a skill of these impacts and counts the hit results.
+async fn hits_of(impacts: &str) -> usize {
     let temp = tempfile::tempdir().unwrap();
     let db = test_store(&temp.path().join("test.db"));
     std::fs::write(
@@ -234,13 +246,9 @@ async fn punch_hits(ids: [i32; 2]) -> usize {
             "Impacts": [
                 {{"DelayMs": 0, "Power": 4.0, "SuperArmorReflect": true,
                   "Areas": [{{"Radius": 200.0, "Angle": 360.0, "MaxTargets": 20, "Atk": 0.4}}]}},
-                {{"DelayMs": 150, "Power": 10.0, "TargetingId": {},
-                  "Areas": [{{"Radius": 120.0, "Angle": 160.0, "MaxTargets": 10, "Atk": 1.0}}]}},
-                {{"DelayMs": 200, "Power": 10.0, "TargetingId": {},
-                  "Areas": [{{"Radius": 120.0, "Angle": 160.0, "MaxTargets": 10, "Atk": 1.0}}]}}
+                {impacts}
             ]
-        }}]"#,
-            ids[0], ids[1]
+        }}]"#
         ),
     )
     .unwrap();
@@ -288,4 +296,22 @@ async fn slices_sharing_a_targeting_id_strike_a_target_once() {
 async fn independent_targetings_each_strike() {
     assert_eq!(punch_hits([-1, -1]).await, 2);
     assert_eq!(punch_hits([1, 2]).await, 2);
+}
+
+#[tokio::test]
+async fn a_second_hit_starts_from_the_struck_target() {
+    // The follow-up circle is far too small to reach the mob from the caster. An independent
+    // one strikes the mob again; one that shares a positive ID spares it.
+    let slices = |id: i32, first_radius: f32| {
+        format!(
+            r#"{{"DelayMs": 100, "Power": 10.0, "TargetingId": {id},
+                 "Areas": [{{"Radius": {first_radius}, "MaxTargets": 10, "Atk": 1.0}}]}},
+               {{"DelayMs": 0, "Power": 5.0, "TargetingId": {id}, "SecondHit": true,
+                 "Areas": [{{"Radius": 10.0, "MaxTargets": 10, "Atk": 0.5}}]}}"#
+        )
+    };
+    assert_eq!(hits_of(&slices(-1, 120.0)).await, 2);
+    assert_eq!(hits_of(&slices(1, 120.0)).await, 1);
+    // Without a landed first hit there is no second one.
+    assert_eq!(hits_of(&slices(-1, 5.0)).await, 0);
 }

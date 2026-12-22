@@ -1,31 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 use super::*;
 
-pub(super) fn to_wire_anim_seq(
-    stages: &[Vec<SkillAnimSeq>],
-    stage_index: usize,
-) -> Vec<ActionStageAnimSeq> {
-    let Some(seqs) = stages.get(stage_index) else {
-        return Vec::new();
-    };
-    if !seqs.iter().any(|s| s.distance.abs() > 0.01) {
-        return Vec::new();
-    }
-    seqs.iter()
-        .map(|s| ActionStageAnimSeq {
-            Duration: s.duration_ms,
-            XyRate: s.xy_rate,
-            ZRate: s.z_rate,
-            Distance: s.distance,
-        })
-        .collect()
-}
-
 /// Length of one action stage. `MoveInvincible` is a collision window (Leaping Strike and
 /// Rising Fury author 5,000 ms), not part of the action, so it never extends a stage.
 pub(super) fn stage_delay_ms(stage_durations: &[i32], stage_index: usize) -> u64 {
     let raw = stage_durations.get(stage_index).copied().unwrap_or(700);
-    raw.clamp(150, 10_000) as u64
+    raw.clamp(1, 60_000) as u64
 }
 
 pub(super) fn encode_action_skill_id(skill_id: u32) -> u64 {

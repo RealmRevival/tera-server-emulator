@@ -2,22 +2,36 @@
 
 use super::*;
 
+/// What the targetings of a skill reach.
+#[derive(Default)]
+pub(super) struct Impacts {
+    /// Strikes against enemies, in time order; `second_hit` follow-ups come last.
+    pub(super) strikes: Vec<SkillImpact>,
+    /// Every authored area as `(radius, angle, offset)`, those for allies too.
+    pub(super) areas: Vec<(f32, f32, f32)>,
+}
+
 pub(super) fn read_impacts(
     doc: &Document,
     skill: Element<'_>,
     rate: f32,
     total_atk: f64,
-) -> io::Result<Vec<SkillImpact>> {
+) -> io::Result<Impacts> {
+    let mut result = Impacts::default();
     let Some(targetings) = first_child(doc, Some(skill), "TargetingList")? else {
-        return Ok(Vec::new());
+        return Ok(result);
     };
-    // Areas are grouped by time, as the targeting index of later impacts depends on it; each
-    // keeps its `Targeting@id` and whether it is a super-armor reflection.
-    let mut timings = BTreeMap::<_, Vec<(i32, bool, _)>>::new();
+    // Areas are grouped by time; each keeps its place in the list, its `Targeting@id` and
+    // whether it is a super-armor reflection.
+    let mut timings = BTreeMap::<i32, Vec<(u32, i32, bool, SkillArea)>>::new();
+    let mut follow_ups = BTreeMap::<(i32, i32), (u32, Vec<SkillArea>)>::new();
+    let mut listed = 0;
     for targeting in doc.children(targetings)? {
         if doc.name(targeting)? != "Targeting" {
             continue;
         }
+        let index = listed;
+        listed += 1;
         let Some(areas) = first_child(doc, Some(targeting), "AreaList")? else {
             continue;
         };
@@ -25,6 +39,7 @@ pub(super) fn read_impacts(
         let time = timing.integer("time", 0);
         let delay = round_ms(time as f32 / rate).clamp(0, 30_000);
         let reflect = timing.text("type") == "super_armor_reflect";
+        let follow_up = timing.text("type") == "second_hit";
         let id = match timing.integer("id", 0) {
             id if id > 0 => id,
             _ => -1,
@@ -38,58 +53,106 @@ pub(super) fn read_impacts(
             if !valid_radius(radius) {
                 continue;
             }
-            let angle = attrs.float("rangeAngle", 360.0);
+            let angle = finite(attrs.float("rangeAngle", 360.0), 360.0).abs();
+            let offset = finite(attrs.float("offsetDistance", 0.0), 0.0).clamp(-10_000.0, 10_000.0);
+            result.areas.push((radius, angle.min(360.0), offset));
+            // Areas for the caster, allies and parties heal and buff; they strike nobody.
+            let kind = attrs.text("type");
+            if !matches!(
+                kind,
+                "" | "enemy" | "enemyOrPvp" | "pvp" | "all" | "exceptAll"
+            ) {
+                continue;
+            }
+            // The sign only tells which way a sweep turns; a zero angle reaches nothing.
+            if angle == 0.0 {
+                continue;
+            }
             let effect = fields(doc, first_child(doc, Some(area), "Effect")?)?;
             let area = SkillArea {
                 radius,
                 min_radius: finite(attrs.float("minRadius", 0.0), 0.0).clamp(0.0, radius),
-                angle: if angle > 0.0 && angle <= 360.0 {
-                    angle
-                } else {
-                    360.0
-                },
-                offset: finite(attrs.float("offsetDistance", 0.0), 0.0).clamp(-10_000.0, 10_000.0),
+                angle: angle.min(360.0),
+                offset,
                 offset_angle: finite(attrs.float("offsetAngle", 0.0), 0.0),
                 rotate_angle: finite(attrs.float("rotateAngle", 0.0), 0.0),
                 max_targets: attrs.integer("maxCount", 0).clamp(0, 64),
                 atk: finite(effect.float("atk", 0.0), 0.0).max(0.0),
+                height: (attrs.value("minHeight").is_some() || attrs.value("maxHeight").is_some())
+                    .then(|| {
+                        (
+                            finite(attrs.float("minHeight", 0.0), 0.0),
+                            finite(attrs.float("maxHeight", 0.0), 0.0),
+                        )
+                    }),
+                players_only: kind == "pvp",
+                exact: attrs.authored_flag("ignoreAdjustment"),
                 ignore_defence: attrs.authored_flag("subIgnoreDefence"),
             };
+            if follow_up {
+                follow_ups
+                    .entry((id, delay))
+                    .or_insert_with(|| (index, Vec::new()))
+                    .1
+                    .push(area);
+                continue;
+            }
             let areas = timings.entry(delay).or_default();
             if !areas
                 .iter()
-                .any(|(_, known_reflect, known)| *known == area && *known_reflect == reflect)
+                .any(|(_, _, known_reflect, known)| *known == area && *known_reflect == reflect)
             {
-                areas.push((id, reflect, area));
+                areas.push((index, id, reflect, area));
             }
         }
     }
-    Ok(timings
+    let power = |areas: &[SkillArea]| {
+        areas
+            .iter()
+            .map(|area| hit_power(total_atk, area.atk))
+            .fold(0.0, f64::max)
+    };
+    result.strikes = timings
         .into_iter()
         .map(|(delay_ms, mut areas)| {
             // A reflection sharing its time with real hits is dropped; alone it stays as a
-            // flagged impact so the following targeting indices do not shift.
-            let super_armor_reflect = areas.iter().all(|(_, reflect, _)| *reflect);
+            // flagged impact.
+            let super_armor_reflect = areas.iter().all(|(_, _, reflect, _)| *reflect);
             if !super_armor_reflect {
-                areas.retain(|(_, reflect, _)| !reflect);
+                areas.retain(|(_, _, reflect, _)| !reflect);
             }
-            let strongest = areas
+            // The first of the strongest areas names the hit.
+            let (targeting_index, targeting_id) = areas
                 .iter()
+                .rev()
                 .max_by(|a, b| {
-                    hit_power(total_atk, a.2.atk).total_cmp(&hit_power(total_atk, b.2.atk))
+                    hit_power(total_atk, a.3.atk).total_cmp(&hit_power(total_atk, b.3.atk))
                 })
-                .map_or(-1, |(id, _, _)| *id);
+                .map_or((None, -1), |&(index, id, _, _)| (Some(index), id));
+            let areas: Vec<_> = areas.into_iter().map(|(_, _, _, area)| area).collect();
             SkillImpact {
                 delay_ms,
-                power: areas
-                    .iter()
-                    .map(|(_, _, area)| hit_power(total_atk, area.atk))
-                    .fold(0.0, f64::max),
-                areas: areas.into_iter().map(|(_, _, area)| area).collect(),
+                power: power(&areas),
+                areas,
                 damage_multiplier: 1.0,
-                targeting_id: strongest,
+                targeting_id,
                 super_armor_reflect,
+                targeting_index,
+                second_hit: false,
             }
         })
-        .collect())
+        .collect();
+    result.strikes.extend(follow_ups.into_iter().map(
+        |((targeting_id, delay_ms), (index, areas))| SkillImpact {
+            delay_ms,
+            damage_multiplier: 1.0,
+            power: power(&areas),
+            areas,
+            targeting_id,
+            super_armor_reflect: false,
+            targeting_index: Some(index),
+            second_hit: true,
+        },
+    ));
+    Ok(result)
 }

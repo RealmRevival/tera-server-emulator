@@ -71,8 +71,19 @@ async fn connected_skills_follow_category_and_abnormality_rules() {
         stage(11_230)
     );
 
-    // Once the opener's action has ended, the chain starts over even though the opener's
-    // connection abnormality still lasts.
+    // A press that arrives just after the opener's end still continues the chain.
+    client.send(cast(11_200)).await;
+    client.receive_next::<S_ACTION_STAGE>().await;
+    client.receive_next::<S_ACTION_END>().await;
+    client.send(cast(11_100)).await;
+    assert_eq!(
+        client.receive_next::<S_ACTION_STAGE>().await.SkillId,
+        stage(11_230)
+    );
+    client.receive_next::<S_ACTION_END>().await;
+
+    // Later the chain starts over even though the opener's connection abnormality still
+    // lasts.
     client.send(cast(11_200)).await;
     assert_eq!(
         client.receive_next::<S_ACTION_STAGE>().await.SkillId,
@@ -82,6 +93,7 @@ async fn connected_skills_follow_category_and_abnormality_rules() {
         client.receive_next::<S_ACTION_END>().await.SkillId,
         stage(11_200)
     );
+    tokio::time::sleep(Duration::from_millis(400)).await;
     client.send(cast(11_100)).await;
     assert_eq!(
         client.receive_next::<S_ACTION_STAGE>().await.SkillId,

@@ -68,13 +68,12 @@ pub(super) fn player(
     };
     let stages = read_stages(doc, action, rate, Some(animations))?;
     let total_atk = total_atk(attrs);
-    let impacts = read_impacts(doc, skill, rate, total_atk)?;
+    let Impacts {
+        strikes: impacts,
+        areas,
+    } = read_impacts(doc, skill, rate, total_atk)?;
     // Keep the first authored area if multiple areas have the same maximum radius.
-    let largest_area = impacts
-        .iter()
-        .flat_map(|impact| &impact.areas)
-        .rev()
-        .max_by(|a, b| a.radius.total_cmp(&b.radius));
+    let largest_area = areas.iter().rev().max_by(|a, b| a.0.total_cmp(&b.0));
     let factor = |field| {
         let value = finite(attrs.float(field, 1.0), 1.0);
         if value < 0.0 { 1.0 } else { value.min(20.0) }
@@ -108,13 +107,16 @@ pub(super) fn player(
         },
         hit_invincibility,
         defence,
-        hit_delay_ms: impacts.first().map_or(0, |impact| impact.delay_ms),
+        hit_delay_ms: impacts
+            .iter()
+            .find(|impact| !impact.second_hit)
+            .map_or(0, |impact| impact.delay_ms),
         attack_range: largest_area.map_or_else(
             || finite(attrs.float_or_text("attackRange"), 0.0),
-            |area| area.radius,
+            |area| area.0,
         ),
-        attack_angle: largest_area.map_or(360.0, |area| area.angle),
-        offset_distance: largest_area.map_or(0.0, |area| area.offset),
+        attack_angle: largest_area.map_or(360.0, |area| area.1),
+        offset_distance: largest_area.map_or(0.0, |area| area.2),
         is_non_damaging: matches!(kind, "counter" | "evade")
             && attrs.text("totalAtk").trim().parse::<f32>() == Ok(0.0),
         hit_on_release: matches!(kind, "charge" | "movingCharge"),
@@ -127,6 +129,7 @@ pub(super) fn player(
         critical_chance_basis_points: 2500,
         total_atk,
         damage_type: DamageType::parse(attrs.text("skillDamageType")),
+        spares_enemies: impacts.is_empty() && !areas.is_empty(),
         impacts,
         stage_durations_ms: stages.durations_ms,
         stage_anim_seqs: stages.animations,
@@ -135,6 +138,13 @@ pub(super) fn player(
         is_connect: kind == "connect",
         is_held: matches!(kind, "press" | "pressHit" | "charge" | "movingCharge"),
         rear_cancel_ms: round_ms(cancel.number("rearCancelStartTime") as f32 / rate).max(0) as u32,
+        chain_from_ms: first_child(doc, action, "Pending")?
+            .map(|pending| fields(doc, Some(pending)))
+            .transpose()?
+            .map(|pending| {
+                round_ms(pending.integer("startTime", 0).max(0) as f32 / rate).max(0) as u32
+            }),
+        stops_at_target: attrs.text("pushtarget") == "stop",
         catch_back: kind == "catchBack",
         summon_command: summon_command(doc, skill)?,
         dash: if kind == "dash" {

@@ -167,7 +167,17 @@ impl SpawnedNpc {
                 );
                 stages.push((stage_offset, dest, wire_seqs));
                 let stage_ms = skill.stage_durations_ms.get(index).copied().unwrap_or(0);
-                stage_offset += Duration::from_millis(stage_ms.clamp(0, 10_000) as u64);
+                let stage_ms = stage_ms.clamp(0, 60_000) as u64;
+                // The clips' own pace, along the straight way to the stage's end.
+                for (time, share) in tera_datacenter::SkillAnimSeq::pacing(seqs, stage_ms as f32) {
+                    motion.push((
+                        now + stage_offset + Duration::from_millis(time as u64),
+                        std::array::from_fn(|axis| {
+                            stage_xyz[axis] + (next_xyz[axis] - stage_xyz[axis]) * share
+                        }),
+                    ));
+                }
+                stage_offset += Duration::from_millis(stage_ms);
                 stage_xyz = next_xyz;
                 motion.push((now + stage_offset, stage_xyz));
             }
@@ -184,7 +194,11 @@ impl SpawnedNpc {
                 at: now + Duration::from_millis(impact.delay_ms.max(0) as u64),
                 damage: (damage as f32 * impact.damage_multiplier.clamp(0.25, 4.0)).round() as i64,
                 power: impact.power,
-                areas: impact.areas.clone(),
+                areas: impact
+                    .areas
+                    .iter()
+                    .map(|&area| crate::game::hit_area::scaled(area, self.template.scale))
+                    .collect(),
             })
             .collect();
         let authored_non_damage = authored
