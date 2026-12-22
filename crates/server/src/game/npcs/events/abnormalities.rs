@@ -135,6 +135,8 @@ impl SpawnedNpc {
             (Stat::MagicalAttack, types.magical_attack),
             (Stat::PhysicalDefence, types.physical_defence),
             (Stat::MagicalDefence, types.magical_defence),
+            (Stat::PhysicalCritPower, types.critical_power),
+            (Stat::MagicalCritPower, types.critical_power),
         ] {
             sheet.set(stat, value);
         }

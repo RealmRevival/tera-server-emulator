@@ -158,8 +158,8 @@ impl Attacker {
             attack: f64::from(attack),
             critical_factor: critical.critical_factor,
             critical_power: critical.critical_power,
-            physical_critical_power: 1.0,
-            magical_critical_power: 1.0,
+            physical_critical_power: types.critical_power,
+            magical_critical_power: types.critical_power,
             physical_attack: types.physical_attack,
             magical_attack: types.magical_attack,
             physical_piercing: 0.0,
@@ -613,6 +613,18 @@ mod tests {
         );
         near(taken(&armoured, strike(0.5, 1.0, DamageType::Magical)), 7.0);
         near(taken(&armoured, strike(1.0, 1.0, DamageType::None)), 13.0);
+
+        // Ventarun's 900,000 count 1.2 times in a critical hit, whose own power does not raise
+        // them: 1.2 + 9 x 1.2.
+        let ventarun = Attacker::npc(3034, 1000, 73, 0.0);
+        for (roll, expected) in [(0.99, 10.0), (0.0, ventarun.critical_power + 9.0 * 1.2)] {
+            let blow = strike(1.0, 1.0, DamageType::Physical);
+            let outcome = resolve(&ventarun, &bare, &blow, &mut Fixed(vec![roll]));
+            near(
+                outcome.amount as f64 * defence(&bare, 0.0) / 1_000.0,
+                expected,
+            );
+        }
 
         // A player's 100,000 x 1.35 counts for 1.35 without resistance, for 1.35 / 1.9 with it.
         let mut weapon = crate::stat_sheet::StatSheet::default();

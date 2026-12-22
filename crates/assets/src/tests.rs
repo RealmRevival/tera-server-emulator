@@ -38,6 +38,9 @@ fn tables_parse_and_cover_every_class_and_level() {
         (warlord.physical_defence, warlord.magical_defence),
         (90_000.0, 90_000.0)
     );
+    assert_eq!(warlord.critical_power, 1.0);
+    // Ventarun of RK-9 Kennel (Hard).
+    assert_eq!(npc_type_stats(3034, 1000).critical_power, 1.2);
     assert_eq!(npc_type_stats(116, 3000).physical_attack, 0.0);
     assert_eq!(npc_type_stats(827, 5019), NpcTypeStats::default());
     assert_eq!(npc_speeds(0, 0), (60, 110));
