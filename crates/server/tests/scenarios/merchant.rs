@@ -55,14 +55,17 @@ async fn storefront_checks_range_and_settles_mixed_baskets_atomically() {
         ItemId: 299010,
         Amount: 2,
     };
-    let sale = C_STORE_SELL_ADD_BASKET {
+    let selling = |amount: u32| C_STORE_SELL_ADD_BASKET {
+        Items: vec![SellBasketItem {
+            ItemId: 299011,
+            Amount: amount,
+            Pocket: 0,
+            Slot: 0,
+        }],
         GameId: game_id,
         ContractId: contract.Id,
-        ItemId: 299011,
-        Amount: 2,
-        Pocket: 0,
-        Slot: 0,
     };
+    let sale = selling(2);
     let commit = C_STORE_COMMIT {
         GameId: game_id,
         ContractId: contract.Id,
@@ -150,9 +153,7 @@ async fn storefront_checks_range_and_settles_mixed_baskets_atomically() {
     alice.send(commit.clone()).await;
     assert_eq!(alice.receive::<S_STORE_BASKET>().await, empty);
 
-    alice
-        .send(C_STORE_SELL_ADD_BASKET { Amount: 1, ..sale })
-        .await;
+    alice.send(selling(1)).await;
     alice.expect(opcode::S_STORE_BASKET).await;
     alice.send(buy.clone()).await;
     alice.expect(opcode::S_STORE_BASKET).await;

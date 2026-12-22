@@ -13,6 +13,7 @@ pub(crate) mod interactions;
 pub(crate) mod inventory;
 pub(crate) mod item_sections;
 pub(crate) mod lobby;
+pub(crate) mod mail;
 pub(crate) mod merchant;
 pub(crate) mod party;
 pub(crate) mod peers;
@@ -92,6 +93,7 @@ pub enum Handler {
     Gathering,
     Consumable,
     Enchanting,
+    Mail,
     InGameStore,
     Merchant,
     Warehouse,
@@ -125,6 +127,7 @@ impl Handler {
             Self::Gathering => "session.route.gathering",
             Self::Consumable => "session.route.consumable",
             Self::Enchanting => "session.route.enchanting",
+            Self::Mail => "session.route.mail",
             Self::InGameStore => "session.route.ingame_store",
             Self::Warehouse => "session.route.warehouse",
             Self::Merchant => "session.route.merchant",
@@ -212,6 +215,10 @@ impl Registry {
             C_CANCEL_CONTRACT => C_CANCEL_CONTRACT => Consumable,
             C_REQUEST_CONTRACT => C_REQUEST_CONTRACT => Enchanting,
             C_CANCEL_CONTRACT => C_CANCEL_CONTRACT => Enchanting,
+            C_REQUEST_CONTRACT => C_REQUEST_CONTRACT => Mail,
+            C_CANCEL_CONTRACT => C_CANCEL_CONTRACT => Mail,
+            C_SET_SEND_PARCEL_ITEM => C_SET_SEND_PARCEL_ITEM => Mail,
+            C_SEND_PARCEL => C_SEND_PARCEL => Mail,
             C_REGISTER_ENCHANT_ITEM => C_REGISTER_ENCHANT_ITEM => Enchanting,
             C_REQUEST_ENCHANT => C_REQUEST_ENCHANT => Enchanting,
             C_REQUEST_CONTRACT => C_REQUEST_CONTRACT => InGameStore,

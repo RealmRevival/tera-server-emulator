@@ -413,6 +413,7 @@ packet C_RESET_ALL_DUNGEON {
 # A player's dungeon clears (the profile window). Layouts from tera-data; arrays first.
 packet C_DUNGEON_CLEAR_COUNT_LIST {
     string Name;
+    uint32 ServerId = 0;
 }
 
 struct DungeonClearCount {
@@ -458,6 +459,7 @@ packet S_ASK_TELEPORT {
 }
 
 packet C_REPLY_TELEPORT {
+    pad<8> Prefix;
     byte Accept;
 }
 

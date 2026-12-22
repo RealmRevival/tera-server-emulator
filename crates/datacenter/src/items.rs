@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 use std::{
-    collections::{BTreeMap, HashMap},
+    collections::{BTreeMap, BTreeSet, HashMap},
     io,
     path::Path,
 };
@@ -103,6 +103,9 @@ pub struct ItemCatalog {
     /// `ItemData@rareGrade` above zero (common items are left out), for party dice rolls.
     #[serde(default, serialize_with = "serialize_ordered")]
     pub(crate) rare_grades: HashMap<u32, u8>,
+    /// Items players cannot pass on (`ItemData@tradable="false"`).
+    #[serde(default)]
+    pub(crate) untradable: BTreeSet<u32>,
     #[serde(skip)]
     use_effects: HashMap<u32, ItemUseEffect>,
     /// Drops that take effect when picked up (`combatItemType="IMMEDIATE"`, such as motes).
@@ -191,6 +194,7 @@ impl ItemCatalog {
             mix_timing: HashMap::new(),
             passivities: HashMap::new(),
             rare_grades: HashMap::new(),
+            untradable: BTreeSet::new(),
             equipment: equipment
                 .into_iter()
                 .map(|row| (row.item_id, row.item_level))
@@ -221,6 +225,11 @@ impl ItemCatalog {
     /// `ItemData@rareGrade` of `template`: 0 for common items, higher for rarer ones.
     pub fn rare_grade(&self, template: u32) -> u8 {
         self.rare_grades.get(&template).copied().unwrap_or_default()
+    }
+
+    /// Whether players may pass `template` on to each other (`ItemData@tradable`).
+    pub fn is_tradable(&self, template: u32) -> bool {
+        !self.untradable.contains(&template)
     }
 
     /// Gear: an item with an equipment level and no use cooldown (consumables have one).

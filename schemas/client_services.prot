@@ -284,14 +284,18 @@ packet C_STORE_BUY_ADD_BASKET {
     uint32 Amount;
 }
 
-packet C_STORE_SELL_ADD_BASKET {
-    pad<8> Prefix;
-    uint64 GameId;
-    int32 ContractId;
+struct SellBasketItem {
     uint32 ItemId;
     uint32 Amount;
     uint32 Pocket;
     uint32 Slot;
+}
+
+packet C_STORE_SELL_ADD_BASKET {
+    pad<8> Prefix;
+    array<SellBasketItem> Items;
+    uint64 GameId;
+    int32 ContractId;
 }
 
 packet C_STORE_COMMIT {
@@ -399,6 +403,27 @@ packet S_SHOW_PARCEL_MESSAGE {
     uint32 Id;
     int32 Type = 0;
     int64 Money = 0;
+}
+
+packet S_PARCEL_READ_RECV_STATUS {
+    uint32 Unread;
+    uint32 ReadUnclaimed;
+}
+
+packet C_SEND_PARCEL {
+    pad<8> Prefix;
+    string Recipient;
+    string Title;
+    string Body;
+    int32 ContractId;
+}
+
+packet C_SET_SEND_PARCEL_ITEM {
+    pad<8> Prefix;
+    int32 ContractId;
+    uint64 DbId;
+    uint32 ItemId;
+    uint32 Amount;
 }
 
 packet C_RECV_PARCEL {

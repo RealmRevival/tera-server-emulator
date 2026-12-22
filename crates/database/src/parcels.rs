@@ -41,33 +41,89 @@ pub struct NewParcel<'a> {
     pub item_amount: u32,
 }
 
+/// What became of a parcel a character sent.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SendParcel {
+    /// Delivered to this character.
+    Sent(i32),
+    NoRecipient,
+    Myself,
+    /// The recipient's mailbox holds no more.
+    Full,
+    /// The attached stack is gone, too small, bound or enchanted.
+    BadItem,
+}
+
 impl Store {
     pub fn create_parcel(&self, owner: i32, parcel: &NewParcel<'_>) -> Result<u32> {
-        let NewParcel {
-            sender,
-            title,
-            body,
-            money,
-            item_id,
-            item_amount,
-        } = *parcel;
-        let now = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0, |d| d.as_secs() as i64);
-        self.connection.execute(
-            "INSERT INTO character_parcels (character_id,sender,title,body,money,item_id,item_amount,status,claimed,created_at) VALUES (?1,?2,?3,?4,?5,?6,?7,0,0,?8)",
-            params![
-                owner,
-                sender,
-                title,
-                body,
-                money.max(0),
-                i64::from(item_id),
-                i64::from(item_amount),
-                now
-            ],
+        insert_parcel(&self.connection, owner, parcel)
+    }
+
+    /// Mails `parcel` from `sender` to the character named `recipient`, taking the attached
+    /// amount out of the sender's stack `stack` (its instance). Nothing changes on a refusal.
+    pub fn send_parcel(
+        &mut self,
+        sender: i32,
+        recipient: &str,
+        parcel: &NewParcel<'_>,
+        stack: Option<i64>,
+        most: u32,
+    ) -> Result<SendParcel> {
+        let target: Option<i32> = self
+            .connection
+            .query_row(
+                "SELECT id FROM characters WHERE name = ?1 COLLATE NOCASE",
+                [recipient],
+                |row| row.get(0),
+            )
+            .optional()?;
+        let Some(target) = target else {
+            return Ok(SendParcel::NoRecipient);
+        };
+        if target == sender {
+            return Ok(SendParcel::Myself);
+        }
+        let tx = self
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let waiting: u32 = tx.query_row(
+            "SELECT COUNT(*) FROM character_parcels WHERE character_id = ?1",
+            [target],
+            |row| row.get(0),
         )?;
-        Ok(self.connection.last_insert_rowid() as u32)
+        if waiting >= most {
+            return Ok(SendParcel::Full);
+        }
+        if let Some(stack) = stack {
+            // A parcel keeps an item's kind and amount, so only plain items travel.
+            let taken = tx.execute(
+                "UPDATE inventory_items SET amount = amount - ?4
+                 WHERE db_id = ?1 AND character_id = ?2 AND item_id = ?3 AND container = 0
+                   AND amount >= ?4 AND ?4 > 0 AND enchant = 0 AND soulbound = 0",
+                params![stack, sender, parcel.item_id, parcel.item_amount],
+            )?;
+            if taken == 0 {
+                return Ok(SendParcel::BadItem);
+            }
+            tx.execute(
+                "DELETE FROM inventory_items WHERE db_id = ?1 AND amount = 0",
+                [stack],
+            )?;
+        }
+        insert_parcel(&tx, target, parcel)?;
+        tx.commit()?;
+        Ok(SendParcel::Sent(target))
+    }
+
+    /// Parcels `owner` has not opened, and opened ones whose contents are still inside.
+    pub fn waiting_parcels(&self, owner: i32) -> Result<(u32, u32)> {
+        self.connection.query_row(
+            "SELECT COALESCE(SUM(status = 0), 0),
+                    COALESCE(SUM(status <> 0 AND claimed = 0 AND (money > 0 OR item_id > 0)), 0)
+             FROM character_parcels WHERE character_id = ?1",
+            [owner],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
     }
 
     pub fn list_parcels(&self, owner: i32) -> Result<Vec<Parcel>> {
@@ -150,4 +206,36 @@ impl Store {
         tx.commit()?;
         Ok(deleted)
     }
+}
+
+fn insert_parcel(
+    connection: &rusqlite::Connection,
+    owner: i32,
+    parcel: &NewParcel<'_>,
+) -> Result<u32> {
+    let NewParcel {
+        sender,
+        title,
+        body,
+        money,
+        item_id,
+        item_amount,
+    } = *parcel;
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs() as i64);
+    connection.execute(
+        "INSERT INTO character_parcels (character_id,sender,title,body,money,item_id,item_amount,status,claimed,created_at) VALUES (?1,?2,?3,?4,?5,?6,?7,0,0,?8)",
+        params![
+            owner,
+            sender,
+            title,
+            body,
+            money.max(0),
+            i64::from(item_id),
+            i64::from(item_amount),
+            now
+        ],
+    )?;
+    Ok(connection.last_insert_rowid() as u32)
 }

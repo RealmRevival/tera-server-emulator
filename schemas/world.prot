@@ -119,6 +119,7 @@ packet S_GET_OUT_SHUTTLE {
 }
 
 packet C_SPAWN_BUILD_OBJECT {
+    pad<8> Prefix;
     string Message;
     uint32 ItemId;
     int16 Heading;

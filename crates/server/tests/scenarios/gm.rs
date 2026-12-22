@@ -237,6 +237,7 @@ async fn dungeon_entries_count_per_day_and_turn_away_the_extra_entry() {
     alice
         .send(C_DUNGEON_CLEAR_COUNT_LIST {
             Name: "alice".into(),
+            ..Default::default()
         })
         .await;
     let clears = alice.receive_next::<S_DUNGEON_CLEAR_COUNT_LIST>().await;

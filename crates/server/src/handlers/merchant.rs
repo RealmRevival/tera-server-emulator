@@ -142,12 +142,13 @@ impl Merchant {
         Ok(vec![self.basket(game_id)?])
     }
 
+    /// Puts one stack in the sell basket and answers with the basket; nothing when refused.
     async fn add_sale(
         &mut self,
         db: Database,
         owner: i32,
         game_id: u64,
-        request: C_STORE_SELL_ADD_BASKET,
+        request: &SellBasketItem,
     ) -> io::Result<Vec<Vec<u8>>> {
         let Some(price) = self.storefront.price(request.ItemId, false) else {
             return Ok(Vec::new());
@@ -378,7 +379,14 @@ pub async fn dispatch(
             if !merchant.available(request.GameId, request.ContractId, game_id) {
                 return Ok(Some(Vec::new()));
             }
-            merchant.add_sale(db, owner, game_id, request).await?
+            let mut frames = Vec::new();
+            for item in &request.Items {
+                let basket = merchant.add_sale(db.clone(), owner, game_id, item).await?;
+                if !basket.is_empty() {
+                    frames = basket;
+                }
+            }
+            frames
         }
         opcode::C_STORE_BUY_DEL_BASKET => {
             let request = C_STORE_BUY_DEL_BASKET::decode(packet)?;

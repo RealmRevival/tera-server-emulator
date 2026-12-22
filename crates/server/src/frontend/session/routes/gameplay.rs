@@ -145,6 +145,25 @@ pub(super) async fn enchanting(
     }
 }
 
+pub(super) async fn mail(
+    session: &mut Session,
+    ctx: &ServerContext,
+    code: u16,
+    packet: &[u8],
+) -> io::Result<Outcome> {
+    let Some(active) = entered(&mut session.visit) else {
+        return Ok(Pass);
+    };
+    let (db, catalog) = (ctx.db.clone(), ctx.catalog.clone());
+    match crate::handlers::mail::dispatch(db, catalog, &ctx.players, active, code, packet).await? {
+        Some(frames) => {
+            session.out.send_all(frames).await?;
+            Ok(Handled)
+        }
+        None => Ok(Pass),
+    }
+}
+
 pub(super) async fn ingame_store(
     session: &mut Session,
     ctx: &ServerContext,

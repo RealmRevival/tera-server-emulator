@@ -87,6 +87,9 @@ fn read_items(
         {
             items.rare_grades.entry(id).or_insert(grade);
         }
+        if row.value("tradable").is_some() && !row.flag("tradable") {
+            items.untradable.insert(id);
+        }
         let template = templates
             .get(&row.number("linkEquipmentId"))
             .or_else(|| templates.get(&id));

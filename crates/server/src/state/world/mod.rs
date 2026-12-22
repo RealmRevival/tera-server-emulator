@@ -141,6 +141,7 @@ pub(super) struct Abnormalities {
 pub struct Contracts {
     pub(crate) warehouse: Option<i32>,
     pub enchant: Option<(i32, u64)>,
+    pub(crate) parcel: Option<crate::handlers::mail::Draft>,
     pub ingame_store: Option<i32>,
     pub merchant: Option<Merchant>,
     pub(crate) pending_recipe: Option<crate::consumables::PendingRecipe>,
