@@ -197,3 +197,36 @@ async fn verify_departure(during_script: bool) {
     );
     store.release(1);
 }
+
+#[tokio::test]
+async fn a_dead_player_revives_alone_after_thirty_minutes() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = empty_inventory_fixture(&dir.path().join("test.db"));
+    let mut visit = select_first(&db, Default::default())
+        .await
+        .unwrap()
+        .unwrap();
+    visit.handle(opcode::C_LOAD_TOPO_FIN, &[]).unwrap();
+    assert_eq!(visit.revival_deadline(), None);
+
+    let mut vitals = visit.vitals();
+    (vitals.hp, vitals.mp) = (0, 7);
+    visit.apply_vitals(vitals).unwrap();
+    let before = tokio::time::Instant::now();
+    let deadline = visit.revival_deadline().unwrap();
+    let half_an_hour = std::time::Duration::from_secs(1_800);
+    assert!(deadline >= before + half_an_hour);
+    assert!(deadline <= tokio::time::Instant::now() + half_an_hour);
+    // Looking again, or closing a resurrection offer, does not start the time anew.
+    assert_eq!(visit.revival_deadline(), Some(deadline));
+    assert_eq!(visit.death_window().MinutesRemaining, 30);
+    visit.revives_at = Some(before + std::time::Duration::from_secs(150));
+    assert_eq!(visit.death_window().MinutesRemaining, 2);
+
+    crate::combat::return_and_revive(db.clone(), Default::default(), &mut visit)
+        .await
+        .unwrap();
+    let vitals = visit.vitals();
+    assert_eq!((vitals.hp, vitals.mp), (vitals.max_hp * 3 / 10, 7));
+    assert_eq!(visit.revival_deadline(), None);
+}

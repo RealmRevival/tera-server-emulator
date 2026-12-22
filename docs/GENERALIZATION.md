@@ -83,12 +83,14 @@ Each value was looked up in the historical server's data and rules and, where th
 | Gathering range | 350, in space | 70 over the ground, 150 up or down | GF `WorldData/ActionKey` `Collect@interactionDist` (40) plus the 30 the historical server adds; `interact_*` |
 | Work object range | 350, checked at the start and the end | 100 over the ground (`WorkObject@interactionDist` 70 plus 30), or the object's own `volumeInteractionDist`; 150 up or down; checked at the start | GF `WorldData/ActionKey` and `WorkObjectData` (catalog format 69) |
 | Quest gathering time and respawn | 2 s and 15 s for all | Per node, usually 6 s and 30 s; Sticky Grass 2 s and 3 s | `quest/collections.tsv`: `neededPickTimePoint` over the skill's `gatherPoint` in seconds, at least 2 s, and the territory's `respawnTime` |
+| Revival | In place, at full MP, never on its own | At the revive point of the section where the player died, with the MP it had, and on its own after 30 min; 30 % HP is cut to a whole number | `area/revive_points.tsv` (`Section@recallRevivePos` within the GF sections; a missing continent or position comes from the section or area around it); `Revival@autoRevivalTime` |
 | Default item cooldown of 10 s | Already gone | Items without `coolTime` have none | GF `ItemData` |
 | Party size, private channels per player, warehouse page, mailbox | 5, 8, 72 slots, 100 parcels | Unchanged, now confirmed | Rules of the party, chat and warehouse; `Parcel@maxRecvListCnt` |
 
 Checked without a change:
 
 - A raid holds 30 members and a warehouse grows by pages of 72 slots up to eight; neither raids nor warehouse pages are modelled. Applications from the party board also lapse after 20 s; here they wait for an answer.
+- Revival: 25 continents with monsters name no point anywhere, 23 of them only GF has; there the player revives in place, as before. In each other place where GF spawns monsters the table gives the point the historical rule gives. The other choices of the death window (dungeon retry, revival items, battlefields, guild wars) and the buff `Revival@abnormalityId` (`999996`) are not modelled. `Section@recallScrollPos` holds the return point of village scrolls and could replace the fixed village in `services.rs`.
 - NPC conversations: the historical server allows 180 units over the ground (`NpcTalk@interactionDist` 150 plus 30) and 150 up or down, or the villager's own `villagerVolumeInteractionDist` and `villagerVolumeHalfHeight`. The emulator still allows 350, also for NPCs that stand in for a work object, because the catalog lacks the villager volumes.
 - Gathering tools, skills and buffs shorten a pick in the historical server, and ore and plants return after a random extra time. Neither is modelled. Four quest nodes (`561`, `917`-`919`) are authored without a respawn time and use the default.
 - A duel request has no time limit of its own in the historical server. The 30 s here stay, because no other rule was found.

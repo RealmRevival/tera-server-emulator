@@ -20,6 +20,7 @@ macro_rules! tables {
 
 tables! {
     ITEM_SECTIONS => "area/item_sections.tsv",
+    REVIVE_POINTS => "area/revive_points.tsv",
     FALL_TELEPORTS => "area/fall_teleport.tsv",
     ABNORMALITY_MAX_STACKS => "combat/abnormality_max_stacks.tsv",
     ABNORMALITY_STACK_TRIGGERS => "combat/abnormality_stack_triggers.tsv",

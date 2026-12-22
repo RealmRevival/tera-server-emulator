@@ -400,7 +400,7 @@ impl Visit {
     }
 
     /// Shows the character's death to the space and opens the revive panel.
-    pub(super) fn show_death(&self) -> io::Result<[Vec<u8>; 2]> {
+    pub(super) fn show_death(&mut self) -> io::Result<[Vec<u8>; 2]> {
         let (_, [x, y, z]) = self.location();
         let life = S_CREATURE_LIFE {
             GameId: self.game_id(),
@@ -412,6 +412,6 @@ impl Visit {
         }
         .encode()?;
         self.broadcast_space_except(&life);
-        Ok([life, crate::combat::death_window().encode()?])
+        Ok([life, self.death_window().encode()?])
     }
 }

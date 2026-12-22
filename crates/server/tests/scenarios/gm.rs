@@ -245,6 +245,60 @@ async fn falling_below_a_floating_island_recalls_to_its_landing() {
     server.await.unwrap();
 }
 
+/// 9830 allows two entries a day. Dying there leads back to its start without using one up.
+#[tokio::test]
+async fn revivals_inside_a_dungeon_are_not_new_entries() {
+    let temp = tempfile::tempdir().unwrap();
+    let db = test_store(&temp.path().join("test.db"));
+    let (address, server) = host_test_world(db, Arc::new(RuntimeCatalog::default()), None, 1).await;
+    let mut alice = TestClient::connect(address, "first", 1).await;
+    run(&mut alice, "/@teleport 9830 22984 -130320 12251").await;
+    alice
+        .write(frame(opcode::C_LOAD_TOPO_FIN, &[]).unwrap())
+        .await;
+    assert_eq!(alice.receive_next::<S_ENTER_DUNGEON>().await.Id, 9830);
+
+    for _ in 0..3 {
+        run(&mut alice, "/@killme").await;
+        alice.send(C_REVIVE_NOW::default()).await;
+        let start = alice.receive_next::<S_LOAD_TOPO>().await;
+        assert_eq!((start.Zone, start.X), (9830, 22_860.0));
+        alice
+            .write(frame(opcode::C_LOAD_TOPO_FIN, &[]).unwrap())
+            .await;
+        alice.send(C_DUNGEON_COOL_TIME_LIST {}).await;
+        let list = loop {
+            let frame = alice.read().await;
+            match field_u16(&frame, 2).unwrap() {
+                opcode::S_ENTER_DUNGEON => panic!("the revival counted as an entry"),
+                opcode::S_LOAD_TOPO => panic!("thrown out of the dungeon"),
+                opcode::S_DUNGEON_COOL_TIME_LIST => {
+                    break S_DUNGEON_COOL_TIME_LIST::decode(&frame).unwrap();
+                }
+                _ => {}
+            }
+        };
+        let entry = list.Dungeons.iter().find(|row| row.Id == 9830).unwrap();
+        assert_eq!(entry.EntriesDay, 1);
+    }
+
+    // Leaving and coming back is the second entry.
+    for (zone, place) in [
+        (5, "5 16260 1253 -4410"),
+        (9830, "9830 22984 -130320 12251"),
+    ] {
+        run(&mut alice, &format!("/@teleport {place}")).await;
+        alice
+            .write(frame(opcode::C_LOAD_TOPO_FIN, &[]).unwrap())
+            .await;
+        if zone == 9830 {
+            assert_eq!(alice.receive_next::<S_ENTER_DUNGEON>().await.Id, 9830);
+        }
+    }
+    drop(alice);
+    server.await.unwrap();
+}
+
 #[tokio::test]
 async fn dungeon_entries_count_per_day_and_turn_away_the_extra_entry() {
     let temp = tempfile::tempdir().unwrap();
@@ -636,6 +690,10 @@ async fn gm_revival_action_drop_and_passivity_commands() {
     run(&mut alice, "/@killme").await;
     let (_, message) = run(&mut alice, "/@accept_revival").await;
     assert!(message.contains("Revived"), "{message}");
+    // The village is loaded anew.
+    alice
+        .write(frame(opcode::C_LOAD_TOPO_FIN, &[]).unwrap())
+        .await;
     let (_, message) = run(&mut alice, "/@cancelaction").await;
     assert!(message.contains("No action"), "{message}");
 

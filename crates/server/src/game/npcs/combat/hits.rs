@@ -293,7 +293,12 @@ pub(super) fn resolve_attack_hit(
             {
                 broadcast_space(online, space, &life);
             }
-            if let Ok(window) = crate::combat::death_window().encode() {
+            if let Ok(window) = crate::combat::death_window(
+                (space.zone_id(), target_xyz),
+                crate::combat::revival_time(),
+            )
+            .encode()
+            {
                 let _ = target_mailbox.try_send(window);
             }
             if let Ok(clear_aggro) = (S_NPC_TARGET_USER {

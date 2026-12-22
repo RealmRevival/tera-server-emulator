@@ -169,3 +169,46 @@ fn gameplay_registry_covers_every_tsv() {
         tables::ALL.iter().map(|t| root.join(t.path)).collect()
     );
 }
+
+#[test]
+fn the_dead_return_to_the_point_of_their_section() {
+    let village = RevivePoint {
+        continent: 5,
+        xyz: [16260.0, 1253.0, -4410.0],
+        region: 599_002,
+    };
+    // Stepstone Isle returns to its village, also from its instance on another continent.
+    assert_eq!(revive_point(5, village.xyz), Some(village));
+    assert_eq!(revive_point(9827, [0.0; 3]), Some(village));
+    // Two deaths whose own section names only a part of the point: the rest comes from the
+    // section around it. The second lies in a subsection with a priority of its own.
+    let at =
+        |continent, xyz| revive_point(continent, xyz).map(|point| (point.continent, point.xyz));
+    assert_eq!(
+        at(7003, [-27_678.0, -42_927.0, -624.0]),
+        Some((7003, [-33_156.9, -20_328.9, 333.1]))
+    );
+    assert_eq!(
+        at(2000, [94_424.0, -105_116.0, 13_420.0]),
+        Some((2000, [93_020.0, -105_168.0, 13_381.0]))
+    );
+    // Outside every section the area of the map block counts, then any area of the continent.
+    assert!(at(7012, [0.0, 0.0, 1.0e6]).is_some());
+    // A battleground names no point at all, and unknown continents have no sections.
+    assert_eq!(revive_point(102, [2_000.0, -110_000.0, 2_540.0]), None);
+    assert_eq!(revive_point(999_999, [0.0; 3]), None);
+}
+
+#[test]
+fn revive_sections_keep_their_own_fences_and_heights() {
+    let mut points = Vec::new();
+    for row in crate::table::rows(tables::REVIVE_POINTS).filter(|row| row.get::<i32>(2) != 0) {
+        let fence = row.text(11).split(',').count();
+        let (low, high): (f32, f32) = (row.get(4), row.get(5));
+        assert!(fence >= 3 && low < high, "line {}", row.line);
+        points.push((row.get::<i32>(0), high, fence));
+    }
+    // The bridge of Stepstone Isle.
+    assert!(points.contains(&(5, 557.0, 4)));
+    assert_eq!(points.iter().map(|&(_, _, fence)| fence).max(), Some(91));
+}

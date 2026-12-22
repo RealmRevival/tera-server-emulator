@@ -266,6 +266,10 @@ async fn achievements_count_events_check_states_and_pay_rewards() {
     let list = client.receive_next::<S_LOAD_ACHIEVEMENT_LIST>().await;
     assert_eq!(ids(&list), [1, 52, 1997]);
     assert_eq!((list.Accomplished, list.LaurelPoints), (3, 70));
+    client.receive_next::<S_LOAD_TOPO>().await;
+    client
+        .write(frame(opcode::C_LOAD_TOPO_FIN, &[]).unwrap())
+        .await;
 
     // An abnormality counts per abnormality ID: the check needs it once, the counter twice.
     let gm = |line: &str| C_CHAT {

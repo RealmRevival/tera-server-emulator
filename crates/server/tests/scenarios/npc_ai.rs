@@ -190,8 +190,9 @@ async fn aggressive_npc_kills_player_and_revive_restores_vitals() {
     let dead = client.receive::<S_CREATURE_LIFE>().await;
     assert!(!dead.Alive);
     // The revive choice, not another player's resurrection offer (`S_SHOW_REVIVE_UI`).
+    // It names the village as the place to return to.
     let panel = client.receive::<S_SHOW_DEAD_UI>().await;
-    assert_eq!(panel.SecondsRemaining, 30);
+    assert_eq!((panel.MinutesRemaining, panel.Destination), (30, 599_002));
     let clear = client.receive::<S_NPC_TARGET_USER>().await;
     assert_eq!((clear.Target, clear.Status), (wolf.GameId, 0));
     client.expect(opcode::S_ACTION_END).await;
@@ -200,11 +201,10 @@ async fn aggressive_npc_kills_player_and_revive_restores_vitals() {
     let panel = client.receive::<S_SHOW_DEAD_UI>().await;
     assert!(!panel.AlternateRevive);
 
-    // Revival restores `Revival@recoveryRateHp` of maximum HP and full MP.
+    // Revival restores `Revival@recoveryRateHp` of maximum HP and leaves MP alone.
     client.send(C_REVIVE_NOW { Type: 0, Id: 0 }).await;
     let revived_hp = client.receive::<S_CREATURE_CHANGE_HP>().await;
-    let expected = (revived_hp.MaxHp as f64 * tera_assets::constant("revival_hp_rate"))
-        .round_ties_even() as i64;
+    let expected = revived_hp.MaxHp * 3 / 10;
     assert_eq!(revived_hp.CurHp, expected);
     client.expect(opcode::S_PLAYER_CHANGE_MP).await;
     let alive = client.receive::<S_CREATURE_LIFE>().await;
@@ -212,6 +212,11 @@ async fn aggressive_npc_kills_player_and_revive_restores_vitals() {
     assert!(!alive.RelativePosition && !alive.RevivedByItem && !alive.RevivedByPassive);
     let stats = client.receive::<S_PLAYER_STAT_UPDATE>().await;
     assert_eq!(stats.Hp, expected);
+    let village = client.receive::<S_LOAD_TOPO>().await;
+    assert_eq!(
+        (village.Zone, village.X, village.Y, village.Z),
+        (5, 16260.0, 1253.0, -4410.0)
+    );
 
     drop(client);
     server.await.unwrap();
@@ -904,4 +909,32 @@ async fn configured_push_accepts_only_the_active_path_and_sequence() {
         .unwrap()
         .unwrap();
     assert_eq!(saved.xyz, [16240.0, 1253.0, -4410.0]);
+}
+
+/// A death in the shrine instance leads back to the village on the island, on another continent.
+#[tokio::test]
+async fn reviving_returns_the_player_to_the_point_of_the_section() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("test.db");
+    let db = test_store(&path);
+    db.lock()
+        .save_location(1, 9827, [30_000.0, 2_000.0, -4_000.0], 0)
+        .unwrap();
+    let catalog = Arc::new(RuntimeCatalog::default());
+    let (address, server) = host_test_world(db, catalog, None, 1).await;
+    let mut client = TestClient::connect(address, "first", 1).await;
+    client
+        .send(C_CHAT {
+            Message: "/@killme".into(),
+            Channel: 0,
+        })
+        .await;
+    let panel = client.receive_next::<S_SHOW_DEAD_UI>().await;
+    assert_eq!((panel.MinutesRemaining, panel.Destination), (30, 599_002));
+    client.send(C_REVIVE_NOW { Type: 0, Id: 0 }).await;
+    assert!(client.receive_next::<S_CREATURE_LIFE>().await.Alive);
+    let village = client.receive_next::<S_LOAD_TOPO>().await;
+    assert_eq!((village.Zone, village.X), (5, 16260.0));
+    drop(client);
+    server.await.unwrap();
 }

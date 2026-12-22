@@ -94,7 +94,7 @@ pub(super) async fn run(
             save_vitals(ctx, owner, 0, vitals.mp).await?;
             let mut frames = visit.apply_vitals(vitals)?;
             frames.push(life(visit, false)?);
-            frames.push(crate::combat::death_window().encode()?);
+            frames.push(visit.death_window().encode()?);
             Ok(Outcome::done("Killed.", frames))
         }
         "resurrection" => {

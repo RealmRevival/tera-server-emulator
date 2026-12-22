@@ -26,6 +26,29 @@ impl Visit {
         online.remove(id);
     }
 
+    /// When this player revives on its own: 30 minutes after its death, `None` while it lives.
+    pub fn revival_deadline(&mut self) -> Option<tokio::time::Instant> {
+        self.revives_at = if self.vitals().hp > 0 {
+            None
+        } else {
+            self.revives_at
+                .or_else(|| Some(tokio::time::Instant::now() + crate::combat::revival_time()))
+        };
+        self.revives_at
+    }
+
+    /// The death window with the time that is left until the player revives on its own.
+    pub(crate) fn death_window(&mut self) -> S_SHOW_DEAD_UI {
+        let left = self
+            .revival_deadline()
+            .map_or(std::time::Duration::ZERO, |at| {
+                // The countdown shows a started second in full.
+                at.duration_since(tokio::time::Instant::now())
+                    + std::time::Duration::from_millis(999)
+            });
+        crate::combat::death_window(self.location(), left)
+    }
+
     pub fn sync_online_visible_npcs(&self) {
         if let Some(player) = self.online.lock().players.get_mut(&self.state.character.Id)
             && player.visible_npcs != self.visible_npcs
