@@ -35,6 +35,7 @@ pub async fn dispatch(
         let actor_id = C_NPC_CONTACT::decode(packet)?.GameId;
         visit.dialogs.document = None;
         visit.dialogs.active = None;
+        visit.dialogs.partner = None;
         let Some((source, contact)) = visit
             .dialogs
             .actors
@@ -157,6 +158,7 @@ pub async fn dispatch(
         }
         let text_id = source_dialog_text_id(&catalog, source);
         visit.dialogs.active = Some(Dialog {
+            conversation: Arc::new(()),
             actor: actor_id,
             npc: contact,
             source,

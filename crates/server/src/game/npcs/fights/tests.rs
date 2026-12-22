@@ -584,9 +584,17 @@ fn a_conversation_holds_the_npc_and_its_end_cancels_the_talking_pose() {
     );
     let mut online = players.lock();
     let now = Instant::now();
+    let conversation = Arc::new(());
     // An actively walking NPC broadcasts MoveType = 7 (STOP) before S_DIALOG_EVENT.
     registry.npcs.get_mut(&guard).unwrap().moving_speed = Some(60);
-    registry.dialog_event(&online, guard, 1, (0, 59902001, 0), now);
+    registry.dialog_event(
+        &online,
+        guard,
+        1,
+        (0, 59902001, 0),
+        Arc::downgrade(&conversation),
+        now,
+    );
     let npc = registry.npcs.get_mut(&guard).unwrap();
     assert!(npc.in_conversation(&online, now));
     let stop = S_NPC_LOCATION::decode(&inbox.try_recv().unwrap()).unwrap();
@@ -606,13 +614,27 @@ fn a_conversation_holds_the_npc_and_its_end_cancels_the_talking_pose() {
     assert!(!npc.in_conversation(&online, now + Duration::from_secs(121)));
     let timed_out = S_SOCIAL_CANCEL::decode(&inbox.try_recv().unwrap()).unwrap();
     assert_eq!(timed_out.Target, guard);
-    registry.dialog_event(&online, guard, 1, (0, 59902001, 1), now);
+    registry.dialog_event(
+        &online,
+        guard,
+        1,
+        (0, 59902001, 1),
+        Arc::downgrade(&conversation),
+        now,
+    );
     let reopened = S_DIALOG_EVENT::decode(&inbox.try_recv().unwrap()).unwrap();
     assert_eq!(
         (reopened.Type, reopened.TextId, reopened.Page),
         (0, 59902001, 1)
     );
-    registry.dialog_event(&online, guard, 1, (2, 0, 0), now);
+    registry.dialog_event(
+        &online,
+        guard,
+        1,
+        (2, 0, 0),
+        Arc::downgrade(&conversation),
+        now,
+    );
     assert!(
         !registry
             .npcs
@@ -626,8 +648,22 @@ fn a_conversation_holds_the_npc_and_its_end_cancels_the_talking_pose() {
     let closed = S_DIALOG_EVENT::decode(&inbox.try_recv().unwrap()).unwrap();
     assert_eq!((closed.Type, closed.TextId, closed.Page), (2, 0, 0));
 
+    // A duplicate close must not stop the next walk or cancel the pose twice.
+    registry.npcs.get_mut(&guard).unwrap().moving_speed = Some(60);
+    registry.dialog_event(&online, guard, 1, (2, 0, 0), Default::default(), now);
+    assert_eq!(registry.npcs[&guard].moving_speed, Some(60));
+    assert!(inbox.try_recv().is_err());
+    registry.npcs.get_mut(&guard).unwrap().moving_speed = None;
+
     // Travel and re-entry can both finish between simulation ticks.
-    registry.dialog_event(&online, guard, 1, (0, 59902001, 0), now);
+    registry.dialog_event(
+        &online,
+        guard,
+        1,
+        (0, 59902001, 0),
+        Arc::downgrade(&conversation),
+        now,
+    );
     inbox.try_recv().unwrap();
     let (fresh, _events) = mpsc::channel(8);
     // A queued job can still own the old sender. Its identity must no longer match.

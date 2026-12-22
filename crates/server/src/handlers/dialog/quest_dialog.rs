@@ -100,6 +100,7 @@ pub(super) async fn turn_in(
     let (npc, actor, source) = (dialog.npc, dialog.actor, dialog.source);
     let text_id = source_dialog_text_id(&catalog, source);
     visit.dialogs.active = Some(Dialog {
+        conversation: dialog.conversation.clone(),
         actor,
         npc,
         source,

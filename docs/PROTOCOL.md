@@ -1,5 +1,9 @@
 # TERA GF 115.02 Network & Launcher Protocol
 
+## Patrol after dialog closure (2026-12-16)
+
+The encrypted scenario for #39 opens a quest menu during a walk and sends `C_DIALOG_EVENT` type 0. The villager stops with `S_NPC_LOCATION` type 7. Selecting the close button sends `C_DIALOG` and receives `S_DIALOG_CLOSE`. Without a type 2 event from the client, the next idle tick drops the closed conversation. Once the last partner leaves, the server sends `S_SOCIAL_CANCEL` and resumes the interrupted walk with movement type 0. Pages in one conversation share its lifetime. A delayed page event cannot reopen a closed dialog.
+
 ## Merchant contracts across map loads (2026-12-12)
 
 A basket expires when travel begins, including transfers within the same zone. After the new topology loads, `C_STORE_COMMIT` with the previous contract ID cannot settle the basket. Opening the replacement actor gives a fresh dialog ID, contract ID and empty basket. The regression checks the persisted balance and inventory after both the stale and fresh requests.

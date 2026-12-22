@@ -483,7 +483,14 @@ fn player_counts_gauges_conversations_work_objects_and_wipes_start_groups() {
     assert!(frames.contains(&message("gauge")));
     assert_eq!(registry.npcs[&boss].combat_ai.gauges.get("Heat"), Some(&3));
 
-    registry.dialog_event(&players.lock(), boss, 1, (0, 0, 0), Instant::now());
+    registry.dialog_event(
+        &players.lock(),
+        boss,
+        1,
+        (0, 0, 0),
+        Default::default(),
+        Instant::now(),
+    );
     assert!(messages(&mut registry).contains(&message("talk")));
 
     registry.work_object_used(space, 77);
