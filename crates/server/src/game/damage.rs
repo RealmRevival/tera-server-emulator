@@ -18,8 +18,17 @@
 //!    reduced by `typeDef / (typeDef + type defence constant)`.
 //! 5. Defence = max(1, raw defence ^ exponent × (1 − ignore-defence rate)).
 //! 6. Damage = basic × critical power × (1 + combined) / defence.
+//! 7. Unless both are players, the level gap changes it by a share per level. Between a player
+//!    and an NPC, the class ratio for this kind of monster and the balance of the class at this
+//!    level multiply it.
+//!
+//! Step 7 belongs to hits alone: periodic damage of abnormalities knows neither levels nor
+//! ratios. The historical server spares item skills the ratios; no class skill is one.
 
-use tera_assets::{class_stats, constant, level_adjust, npc_critical, npc_type_stats};
+use tera_assets::{
+    EnemyTier, class_stats, constant, damage_ratio, enemy_tier, level_adjust, level_balance,
+    npc_critical, npc_type_stats,
+};
 use tera_datacenter::{DamageType, NpcSize};
 
 /// Constant term added to the endurance part of player defence.
@@ -102,10 +111,13 @@ pub fn angle_from_facing(defender: [f32; 3], heading: i16, attacker: [f32; 3]) -
 pub enum AttackerKind {
     /// Attack range of all worn gear, which starts at 1.
     Player {
+        class: i32,
         min_attack: i32,
         max_attack: i32,
     },
-    Npc,
+    Npc {
+        tier: EnemyTier,
+    },
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -131,6 +143,7 @@ impl Attacker {
         let base = class_stats(class);
         Self {
             kind: AttackerKind::Player {
+                class,
                 min_attack: min_attack.max(0),
                 max_attack: max_attack.max(min_attack).max(0),
             },
@@ -149,11 +162,19 @@ impl Attacker {
         }
     }
 
-    pub fn npc(hunting_zone_id: u16, template_id: u32, level: i32, attack: f32) -> Self {
+    pub fn npc(
+        hunting_zone_id: u16,
+        template_id: u32,
+        level: i32,
+        attack: f32,
+        elite: bool,
+    ) -> Self {
         let critical = npc_critical(hunting_zone_id, template_id);
         let types = npc_type_stats(hunting_zone_id, template_id);
         Self {
-            kind: AttackerKind::Npc,
+            kind: AttackerKind::Npc {
+                tier: enemy_tier(hunting_zone_id, template_id, elite),
+            },
             level,
             attack: f64::from(attack),
             critical_factor: critical.critical_factor,
@@ -199,8 +220,16 @@ impl Attacker {
 
 #[derive(Clone, Copy, Debug)]
 pub enum DefenderKind {
-    Player { endurance: f64, gear_defence: i32 },
-    Npc { defence: f64, size: NpcSize },
+    Player {
+        class: i32,
+        endurance: f64,
+        gear_defence: i32,
+    },
+    Npc {
+        defence: f64,
+        size: NpcSize,
+        tier: EnemyTier,
+    },
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -218,6 +247,7 @@ impl Defender {
         let base = class_stats(class);
         Self {
             kind: DefenderKind::Player {
+                class,
                 endurance: base.endurance + f64::from(endurance_bonus),
                 gear_defence: gear_defence.max(0),
             },
@@ -235,6 +265,7 @@ impl Defender {
         level: i32,
         defence: f32,
         size: NpcSize,
+        elite: bool,
     ) -> Self {
         let critical = npc_critical(hunting_zone_id, template_id);
         let types = npc_type_stats(hunting_zone_id, template_id);
@@ -242,6 +273,7 @@ impl Defender {
             kind: DefenderKind::Npc {
                 defence: f64::from(defence),
                 size,
+                tier: enemy_tier(hunting_zone_id, template_id, elite),
             },
             level,
             critical_resist: critical.critical_resist,
@@ -405,8 +437,9 @@ fn basic_power(attacker: &Attacker, hit: &Hit, roll: &mut impl Roll) -> f64 {
         AttackerKind::Player {
             min_attack,
             max_attack,
+            ..
         } => f64::from(roll.between(min_attack, max_attack)) * constant("weapon_attack_rate"),
-        AttackerKind::Npc => 1.0,
+        AttackerKind::Npc { .. } => 1.0,
     };
     weapon * hit.power * (1.0 + attacker.attack * constant("attack_stat_rate"))
 }
@@ -481,11 +514,49 @@ pub fn defence(defender: &Defender, ignore_defence_rate: f64) -> f64 {
         DefenderKind::Player {
             endurance,
             gear_defence,
+            ..
         } => player_defence(gear_defence, endurance),
         DefenderKind::Npc { defence, .. } => defence,
     };
     let basic = raw.max(0.0).powf(constant("defence_exponent")).max(1.0);
     (basic * (1.0 - ignore_defence_rate.clamp(0.0, 1.0))).max(1.0)
+}
+
+/// Share the level gap adds to a hit or takes from it: attackers above their target gain damage,
+/// those below lose it. Levels do not count between players.
+fn level_gap(attacker: &Attacker, defender: &Defender) -> f64 {
+    let strong = match (&attacker.kind, &defender.kind) {
+        (AttackerKind::Player { .. }, DefenderKind::Player { .. }) => return 0.0,
+        (AttackerKind::Player { .. }, DefenderKind::Npc { tier, .. }) => match tier {
+            EnemyTier::Solo => "strong_solo",
+            EnemyTier::LightParty => "strong_light_party",
+            EnemyTier::Elite => "strong",
+        },
+        (AttackerKind::Npc { .. }, _) => "strong",
+    };
+    let gap = f64::from(attacker.level - defender.level);
+    let share = |enemy| {
+        let adjust = level_adjust("damage", enemy);
+        (gap.abs() * adjust.pve).min(adjust.pve_max)
+    };
+    if gap > 0.0 {
+        share("weak")
+    } else {
+        -share(strong)
+    }
+}
+
+/// Multiplier of the classes in a hit between a player and an NPC.
+fn class_ratio(attacker: &Attacker, defender: &Defender) -> f64 {
+    match (&attacker.kind, &defender.kind) {
+        (&AttackerKind::Player { class, .. }, &DefenderKind::Npc { tier, .. }) => {
+            damage_ratio(class, tier).dealt * level_balance(class, attacker.level).dealt
+        }
+        (&AttackerKind::Npc { tier }, &DefenderKind::Player { class, .. }) => {
+            damage_ratio(class, tier).taken * level_balance(class, defender.level).taken
+        }
+        _ => 1.0,
+    }
 }
 
 /// Damage of one hit. A hit without power deals no damage.
@@ -506,7 +577,10 @@ pub fn resolve(
     let basic = basic_power(attacker, hit, roll);
     let combined = combined_power(attacker, defender, hit, critical_rate, critical);
     let total = basic * critical_rate * (1.0 + combined);
-    let amount = (total / defence(defender, hit.ignore_defence_rate)).floor();
+    let amount = (total / defence(defender, hit.ignore_defence_rate)
+        * (1.0 + level_gap(attacker, defender))
+        * class_ratio(attacker, defender))
+    .floor();
     Outcome {
         amount: if amount.is_finite() {
             (amount as i64).max(1)
@@ -547,7 +621,7 @@ mod tests {
     }
 
     fn varkas() -> Defender {
-        Defender::npc(827, 5019, 2, 30.24, NpcSize::Medium)
+        Defender::npc(827, 5019, 2, 30.24, NpcSize::Medium, false)
     }
 
     #[test]
@@ -556,18 +630,19 @@ mod tests {
         // (`totalAtk` 8.7556 × `Effect@atk` 0.5) against Varkas (def 30.24, level 2).
         let warrior = Attacker::player(0, 3, 38, 38, 0);
         let combo = hit(8.7556 * 0.5, Direction::Front);
-        // 38 × 3 × (8.7556 × 0.5) × 1.58 / 30.24 = 26.07
+        // 38 × 3 × (8.7556 × 0.5) × 1.58 / 30.24 = 26.07; one level above it 3% more, times 1.2
+        // against a monster for one player and 1.44 up to level 22: 46.4.
         assert_eq!(
             resolve(&warrior, &varkas(), &combo, &mut Fixed(vec![0.99])),
             Outcome {
-                amount: 26,
+                amount: 46,
                 critical: false
             }
         );
         assert_eq!(
             resolve(&warrior, &varkas(), &combo, &mut Fixed(vec![0.0])),
             Outcome {
-                amount: 52,
+                amount: 92,
                 critical: true
             }
         );
@@ -585,7 +660,8 @@ mod tests {
 
     #[test]
     fn npc_type_stats_enter_both_directions() {
-        // Nightmare Undying Warlord: 1,200,000 physical attack, 90,000 of either defence.
+        // Nightmare Undying Warlord: 1,200,000 physical attack, 90,000 of either defence. A
+        // Warrior takes 1.34 times the damage of elite monsters.
         let strike = |physical, magical, damage_type| Hit {
             physical_factor: physical,
             magical_factor: magical,
@@ -593,14 +669,14 @@ mod tests {
             ..hit(1_000.0, Direction::Front)
         };
         let never = || Fixed(vec![0.99]);
-        let warlord = Attacker::npc(3203, 1000, 73, 0.0);
+        let warlord = Attacker::npc(3203, 1000, 70, 0.0, true);
         let mut armour = crate::stat_sheet::StatSheet::default();
         armour.set(crate::stat_sheet::Stat::PhysicalDefence, 100_000.0);
         let bare = Defender::player(0, 70, 0, 0);
         let armoured = bare.with_type_stats(&armour);
         let taken = |defender: &Defender, strike| {
             let outcome = resolve(&warlord, defender, &strike, &mut never());
-            outcome.amount as f64 * defence(defender, 0.0) / 1_000.0
+            outcome.amount as f64 * defence(defender, 0.0) / 1_340.0
         };
         let near = |value: f64, expected: f64| {
             assert!((value - expected).abs() < 2e-3, "{value} for {expected}");
@@ -616,12 +692,12 @@ mod tests {
 
         // Ventarun's 900,000 count 1.2 times in a critical hit, whose own power does not raise
         // them: 1.2 + 9 x 1.2.
-        let ventarun = Attacker::npc(3034, 1000, 73, 0.0);
+        let ventarun = Attacker::npc(3034, 1000, 70, 0.0, true);
         for (roll, expected) in [(0.99, 10.0), (0.0, ventarun.critical_power + 9.0 * 1.2)] {
             let blow = strike(1.0, 1.0, DamageType::Physical);
             let outcome = resolve(&ventarun, &bare, &blow, &mut Fixed(vec![roll]));
             near(
-                outcome.amount as f64 * defence(&bare, 0.0) / 1_000.0,
+                outcome.amount as f64 * defence(&bare, 0.0) / 1_340.0,
                 expected,
             );
         }
@@ -631,7 +707,7 @@ mod tests {
         weapon.set(crate::stat_sheet::Stat::PhysicalAttack, 100_000.0);
         let warrior = Attacker::player(0, 70, 1_000, 1_000, 0).with_type_stats(&weapon);
         let dealt = |zone, template| {
-            let monster = Defender::npc(zone, template, 73, 1.0, NpcSize::Large);
+            let monster = Defender::npc(zone, template, 70, 1.0, NpcSize::Large, true);
             let blow = strike(1.35, 1.0, DamageType::Physical);
             resolve(&warrior, &monster, &blow, &mut never()).amount as f64
                 / (1_000.0 * 3.0 * 1_000.0 * 1.58)
@@ -643,7 +719,7 @@ mod tests {
     #[test]
     fn npc_hits_use_npc_attack_and_player_endurance_defence() {
         // Varkas `Stat@atk` 70 with a `totalAtk` 3393.57 hit against a Warrior wearing 88 defence.
-        let attacker = Attacker::npc(827, 5019, 2, 70.0);
+        let attacker = Attacker::npc(827, 5019, 2, 70.0, false);
         let warrior = Defender::player(0, 3, 88, 0);
         assert!((defence(&warrior, 0.0) - 1.3 * 89.0).abs() < 1e-9);
         let outcome = resolve(
@@ -652,20 +728,67 @@ mod tests {
             &hit(3393.57, Direction::Front),
             &mut Fixed(vec![0.99]),
         );
-        // 3393.57 × 1.7 / 115.7 = 49.86
+        // 3393.57 × 1.7 / 115.7 = 49.86, less 3% from one level below, times 1.22 = 59.006
         assert_eq!(
             outcome,
             Outcome {
-                amount: 49,
+                amount: 59,
                 critical: false
             }
         );
     }
 
     #[test]
+    fn levels_and_classes_adjust_a_finished_hit() {
+        const WARRIOR: i32 = 0;
+        const PRIEST: i32 = 6;
+        let player = |class, level| {
+            (
+                Attacker::player(class, level, 1, 1, 0),
+                Defender::player(class, level, 0, 0),
+            )
+        };
+        // An elite boss, a light party monster and one for a single player.
+        let npc = |(zone, template, elite), level| {
+            (
+                Attacker::npc(zone, template, level, 0.0, elite),
+                Defender::npc(zone, template, level, 1.0, NpcSize::Large, elite),
+            )
+        };
+        let (boss, party, lone) = ((444, 2000, true), (3, 10, true), (444, 2000, false));
+        let ratio = |(attacker, _): (Attacker, Defender), (_, defender): (Attacker, Defender)| {
+            (1.0 + level_gap(&attacker, &defender)) * class_ratio(&attacker, &defender)
+        };
+        let warrior = player(WARRIOR, 70);
+        for (value, expected) in [
+            // A boss three levels above hits 9% harder and takes 9% less.
+            (ratio(npc(boss, 73), warrior), 1.34 * 1.09),
+            (ratio(warrior, npc(boss, 73)), 0.91),
+            (ratio(warrior, npc(lone, 70)), 1.2),
+            (ratio(player(PRIEST, 70), npc(boss, 70)), 1.8),
+            (ratio(player(PRIEST, 70), npc(party, 70)), 6.0),
+            (ratio(player(PRIEST, 70), npc(lone, 70)), 4.5),
+            // Low levels: a Warrior deals 1.44 times as much until 22.
+            (ratio(player(WARRIOR, 20), npc(lone, 20)), 1.2 * 1.44),
+            // A Berserker of level 20 takes 1.3 times as much.
+            (ratio(npc(lone, 20), player(3, 20)), 1.27 * 1.3),
+            // The gap counts for at most 80%.
+            (ratio(warrior, npc(lone, 1)), 1.2 * 1.8),
+            (ratio(npc(lone, 1), warrior), 1.22 * 0.2),
+            // NPCs among themselves know only levels, players neither.
+            (ratio(npc(lone, 30), npc(boss, 40)), 0.7),
+            (ratio(npc(boss, 40), npc(lone, 30)), 1.3),
+            (ratio(warrior, player(PRIEST, 20)), 1.0),
+            (ratio(player(PRIEST, 20), warrior), 1.0),
+        ] {
+            assert!((value - expected).abs() < 1e-9, "{value} for {expected}");
+        }
+    }
+
+    #[test]
     fn powerless_hits_and_directions() {
         let warrior = Attacker::player(0, 1, 10, 20, 0);
-        let npc = Defender::npc(0, 0, 1, 10.0, NpcSize::Small);
+        let npc = Defender::npc(0, 0, 1, 10.0, NpcSize::Small, false);
         assert_eq!(
             resolve(
                 &warrior,

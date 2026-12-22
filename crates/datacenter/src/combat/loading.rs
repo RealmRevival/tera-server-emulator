@@ -123,6 +123,7 @@ pub(crate) fn load_npcs_tsv(path: &Path) -> io::Result<HashMap<QuestNpc, NpcTemp
                     .get(25)
                     .and_then(|s| s.parse::<u32>().ok())
                     .unwrap_or(0),
+                elite: parts.get(26).is_some_and(|&s| s == "1"),
             },
         );
     }

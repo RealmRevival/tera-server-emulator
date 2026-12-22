@@ -646,7 +646,7 @@ fn queued_impacts_revalidate_action_and_scope_and_only_apply_once() {
             target_id: 1,
             skill_id: 1101,
             action_id: if cancelled { 2 } else { 1 },
-            attacker: crate::damage::Attacker::npc(0, 0, 1, 0.0),
+            attacker: crate::damage::Attacker::npc(0, 0, 1, 0.0, false),
             type_factors: Default::default(),
             impacts,
             ends_at: future,
@@ -787,7 +787,7 @@ fn abnormalities_change_the_type_stats_of_an_npc() {
         caster: None,
     };
     assert!(!npc.apply_abnormality(1, 60_000, by).is_empty());
-    let attacker = crate::damage::Attacker::npc(3203, 1000, 73, 0.0)
+    let attacker = crate::damage::Attacker::npc(3203, 1000, 73, 0.0, true)
         .with_type_stats(&npc.stat_sheet(Instant::now(), &catalog));
     assert_eq!(
         (attacker.physical_attack, attacker.magical_attack),

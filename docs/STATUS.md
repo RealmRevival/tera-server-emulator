@@ -162,6 +162,10 @@ Only desktop testers mark checkboxes. Source keys stay in Markdown comments. Unr
 
 - `combat/npc/type_stats.tsv` holds the physical and magical attack and defence of 521 templates; catalog format 76 adds the type factors and damage type of NPC skills. Both enter the damage formula in both directions and between NPCs, with the changes abnormalities make. Unit tests cover the numbers, the table, the extraction and a debuffed monster; an encrypted scenario takes a magical hit with and without magical defence. The rules come from the historical server. 3,471 GF-only templates have no source and count as having none. Unverified on desktop.
 
+## Levels and class ratios in damage (2026-12-22)
+
+- The level gap, the class ratios against solo, light party and elite monsters, and the balance of low-level classes end the damage formula, as on the historical server. Catalog format 82 adds the `elite` flag of NPC templates. Unit tests cover the tables, both directions, the 80% limit, NPCs among themselves and players among themselves; an encrypted scenario fights an elite monster three levels above both ways. 515 elite templates only GF has may belong to a smaller group. Unverified on desktop.
+
 ## Enchanting and repair (2026-12-22)
 
 - Contract 88 registers, unregisters, starts and attempts an enchant; contract 95 repairs damaged gear. Catalog format 74 links items to their enchant row, its highest level and their repair row; chances and costs come from `progression/enchanting.tsv` (1,590 steps) and `progression/repair.tsv` (316). Of 9,724 items with an enchant row, 8,942 can reach their maximum, 366 stop at +10 and 416 cannot be enchanted. Unit tests cover the draws, their distribution and the transaction; encrypted scenarios cover every refusal, opening while running or dead, cancelling, success, lost levels, damage, repair and a disconnect. Packet layouts are read from the client; the windows are unverified on desktop. Additives, item experience and enchant scrolls are missing.
