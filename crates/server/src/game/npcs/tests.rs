@@ -800,7 +800,7 @@ fn an_immune_npc_ignores_attacks_or_only_their_damage() {
             .apply_attack_damage(space, id, &source, 100)
             .map(|hit| hit.applied_damage);
         let stunned = !registry
-            .apply_skill_abnormality(space, id, 9, 1, None)
+            .apply_skill_abnormality(space, id, 9, 1, None, 1.0)
             .is_empty();
         (damage, stunned)
     };

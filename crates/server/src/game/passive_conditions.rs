@@ -6,6 +6,7 @@
 //! chance (155, 179) and critical power (167) go into the critical roll. Conditions the
 //! emulator cannot judge yet (such as abnormalities on the target) never hold.
 
+use tera_assets::constant;
 use tera_datacenter::{ConditionalPassive, NpcSize};
 
 use crate::damage::Direction;
@@ -96,6 +97,36 @@ pub fn taken_share(passives: &[ConditionalPassive], defence: &Defence) -> f64 {
             .iter()
             .filter(|p| p.kind == 102 && defence_holds(p, defence)),
     )
+}
+
+/// Damage multiplier between players from their PvP attack (176) and defence (113) points.
+///
+/// Attack points gain less the more there are, up to eight times the damage; defence points
+/// follow an S-curve around 1 that ends at 0 and 5 times.
+pub fn pvp(
+    attacker: &[ConditionalPassive],
+    attack: &Attack,
+    defender: &[ConditionalPassive],
+    defence: &Defence,
+) -> f64 {
+    let points = attacker
+        .iter()
+        .filter(|p| p.kind == 176 && attack_holds(p, attack))
+        .map(|p| f64::from(p.value))
+        .sum::<f64>()
+        .max(0.0);
+    let guard = defender
+        .iter()
+        .filter(|p| p.kind == 113 && defence_holds(p, defence))
+        .map(|p| f64::from(p.value))
+        .sum::<f64>()
+        .trunc();
+    let bound = constant("pvp_defence_bound");
+    let guard = guard.clamp(-bound, bound);
+    let share = points / constant("pvp_attack_points");
+    let limit = constant("pvp_defence_limit");
+    let gain = 1.0 + constant("pvp_attack_gain") * share / (1.0 + share);
+    gain * limit / (1.0 + (limit - 1.0) * (constant("pvp_defence_slope") * guard).exp())
 }
 
 /// Multiplier of the damage a player takes from a monster.
@@ -291,6 +322,37 @@ mod tests {
         // Critical power 1.2 reads "by 0.4".
         let power = [passive(167, 1.2, 25, 3.0)];
         assert!((crit_power_bonus(&power, &ATTACK, 2.0) - 0.4).abs() < 1e-6);
+    }
+
+    #[test]
+    fn pvp_points_scale_damage_between_players() {
+        let points = |kind, value| {
+            let mut points = passive(kind, value, if kind == 176 { 25 } else { 15 }, 3.0);
+            points.method = 2;
+            points.mob_size = Some(PassiveTarget::Player);
+            points
+        };
+        let attack = Attack {
+            target_size: None,
+            ..ATTACK
+        };
+        let defence = Defence {
+            direction: Direction::Front,
+            attacker_size: None,
+            own_hp: 1.0,
+            attacker_enraged: false,
+            attacker_has_aggro_on_self: false,
+            self_in_reaction: false,
+        };
+        let scale = |a: f32, d: f32| {
+            10_000.0 * pvp(&[points(176, a)], &attack, &[points(113, d)], &defence)
+        };
+        assert!((scale(50.0, 10.0) - 12_295.67).abs() < 0.05);
+        assert!((scale(5.0, 0.0) - 10_290.46).abs() < 0.05);
+        assert!((scale(0.0, 6.0) - 9_762.16).abs() < 0.05);
+        assert!((scale(0.0, 0.0) - 10_000.0).abs() < 1e-6);
+        // Monsters are not players: the points do nothing against them.
+        assert_eq!(pvp(&[points(176, 50.0)], &ATTACK, &[], &defence), 1.0);
     }
 
     #[test]

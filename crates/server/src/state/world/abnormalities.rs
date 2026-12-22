@@ -35,12 +35,19 @@ impl Visit {
         Ok(frames)
     }
 
+    /// What the character's passivities make of the time abnormality `id` runs.
+    fn received_duration(&self, id: u32) -> f64 {
+        self.catalog
+            .passive_received_duration(&self.active_passivity_ids(), id)
+    }
+
     fn start_abnormality(
         &mut self,
         id: u32,
         duration_ms: u64,
         depth: usize,
     ) -> io::Result<Vec<Vec<u8>>> {
+        let duration_ms = rules::stretched(duration_ms, self.received_duration(id));
         let begin = tokio::time::Instant::now();
         let Some(deadline) = begin.checked_add(Duration::from_millis(duration_ms)) else {
             return Ok(Vec::new());

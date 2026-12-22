@@ -157,6 +157,7 @@ impl NpcRegistry {
         id: u32,
         source: u64,
         caster_stats: Option<&crate::stat_sheet::StatSheet>,
+        duration_scale: f64,
     ) -> Vec<Vec<u8>> {
         let Some(catalog) = self.catalog.clone() else {
             return Vec::new();
@@ -179,7 +180,11 @@ impl NpcRegistry {
             source,
             caster: caster_stats,
         };
-        npc.apply_abnormality(id, duration_ms, by)
+        npc.apply_abnormality(
+            id,
+            crate::abnormality_rules::stretched(duration_ms, duration_scale),
+            by,
+        )
     }
 
     /// Whether a stun holds the NPC.

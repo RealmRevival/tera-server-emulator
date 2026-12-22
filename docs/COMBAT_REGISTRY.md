@@ -9,7 +9,7 @@ Coverage weighted by how often each kind appears in the game data: a common abno
 | System | Kinds | Authored | Coverage |
 | :--- | ---: | ---: | :--- |
 | Abnormality effects | 50/213 | 11906/15151 effect rows | `███████████████░░░░░` 78% |
-| Passivity effects | 45/154 | 21620/24263 passivities | `█████████████████░░░` 89% |
+| Passivity effects | 56/154 | 22598/24263 passivities | `██████████████████░░` 93% |
 | Quest tasks | 24/38 | 6768/6919 tasks | `███████████████████░` 97% |
 
 ## Abnormality effect types
@@ -77,7 +77,7 @@ Implemented: **52** / 213 total authored types (56 catalogued in `AbnormalityEff
 
 ## Passivity effect types
 
-Implemented: **45** / 154 total authored types (47 catalogued in `PassivityEffectType`).
+Implemented: **56** / 154 total authored types (57 catalogued in `PassivityEffectType`).
 
 | ID | Variant | Status |
 | ---: | :--- | :--- |
@@ -98,25 +98,35 @@ Implemented: **45** / 154 total authored types (47 catalogued in `PassivityEffec
 | `25` | `AttackSpeed` | Implemented |
 | `71` | `SkillCooldownScale` | Implemented |
 | `72` | `SkillMpCostDelta` | Implemented |
+| `73` | `SkillHpCostScale` | Implemented |
 | `76` | `SkillCooldownReset` | Implemented |
 | `77` | `SkillRangeScale` | Implemented |
+| `82` | `SkillStaminaCostDelta` | Implemented |
 | `102` | `IncomingDamageRate` | Implemented |
 | `109` | `DamageReduction` | Implemented |
-| `113` | `PvpDamage` | Missing |
+| `113` | `PvpDamage` | Implemented |
 | `152` | `DamageBonus` | Implemented |
 | `155` | `SkillCritRateMultiplier` | Implemented |
 | `156` | `LinkedEffect` | Implemented |
 | `157` | `ApplyAbnormalityOnHit` | Implemented |
+| `158` | `HpOnHit` | Implemented |
+| `159` | `MpOnHit` | Implemented |
 | `161` | `SkillPower` | Implemented |
+| `163` | `AppliedDuration` | Implemented |
 | `164` | `SkillThreatScale` | Implemented |
 | `165` | `SkillHealScale` | Implemented |
 | `167` | `ConditionalCritPower` | Implemented |
 | `168` | `HealPower` | Implemented |
+| `176` | `PvpAttack` | Implemented |
 | `179` | `AirTargetCritMultiplier` | Implemented |
 | `183` | `StaminaRecoveryOnHit` | Implemented |
 | `193` | `RunemarkOrEdgeStack` | Implemented |
 | `194` | `CritPowerScale` | Implemented |
 | `209` | `SkillAbnormalityTrigger` | Implemented |
+| `211` | `FreeMpChance` | Implemented |
+| `212` | `NoCooldownChance` | Implemented |
+| `218` | `SkillSpeedScale` | Implemented |
+| `228` | `ReceivedAbnormality` | Implemented |
 | `247` | `ComboHotkeyTrigger` | Missing |
 | `1001` | `PhysicalAttack` | Implemented |
 | `1002` | `MagicalAttack` | Implemented |

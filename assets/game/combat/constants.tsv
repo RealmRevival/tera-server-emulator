@@ -30,6 +30,11 @@ loot_ownership_sec	45
 max_damage_penetration	0.8
 max_ignore_defence	33333
 max_skill_attack_advantage_level	65
+pvp_attack_gain	7
+pvp_attack_points	1200
+pvp_defence_bound	1000
+pvp_defence_limit	5
+pvp_defence_slope	0.005
 revival_auto_min	30
 revival_hp_rate	0.3
 type_attack_const	100000

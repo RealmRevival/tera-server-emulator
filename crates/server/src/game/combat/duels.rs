@@ -238,20 +238,21 @@ pub(super) fn strike_opponent(
             &hit,
             &mut crate::damage::SplitMix(seed),
         );
-        let taken = crate::passive_conditions::taken_share(
-            &target.incoming_stats.guards,
-            &crate::passive_conditions::Defence {
-                direction,
-                attacker_size: None,
-                own_hp: attack.target_hp,
-                attacker_enraged: false,
-                attacker_has_aggro_on_self: false,
-                self_in_reaction: attack.target_in_reaction,
-            },
-        );
+        let defence = crate::passive_conditions::Defence {
+            direction,
+            attacker_size: None,
+            own_hp: attack.target_hp,
+            attacker_enraged: false,
+            attacker_has_aggro_on_self: false,
+            self_in_reaction: attack.target_in_reaction,
+        };
+        let guards = &target.incoming_stats.guards;
+        let taken = crate::passive_conditions::taken_share(guards, &defence);
+        let pvp = crate::passive_conditions::pvp(&passives, &attack, guards, &defence);
         let mut roll = crate::damage::SplitMix(seed.rotate_left(17));
         let dealt = crate::skill_effects::damage_dealt(&skill_effects, contact, &mut roll)
-            * crate::passive_conditions::outgoing(&passives, &attack, taken);
+            * crate::passive_conditions::outgoing(&passives, &attack, taken)
+            * pvp;
         (
             crate::stats::scaled(
                 crate::stats::scaled(outcome.amount, dealt),
@@ -354,6 +355,8 @@ pub(super) fn strike_opponent(
     };
     for &id in &debuffs {
         if let Some(duration_ms) = catalog.abnormality_duration(id) {
+            let scale = catalog.passive_applied_duration(&active_passivities, categories, id);
+            let duration_ms = crate::abnormality_rules::stretched(duration_ms, scale);
             let _ = target.work_mailbox.try_send(WorkEvent::Abnormality {
                 origin: at,
                 radius: 500.0,

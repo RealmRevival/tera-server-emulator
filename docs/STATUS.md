@@ -141,6 +141,10 @@ Only desktop testers mark checkboxes. Source keys stay in Markdown comments. Unr
 
 - Catalog format 68 adds the fixed enchant effects (`EquipmentEnchantData`, categories of one passivity) and equipment sets (`EquipmentSetData`). A worn item grants its effects from their enchant level on, a set those of every piece count reached; all of them add up. Steps that draw from several passivities are left out, because the drawn one belongs to the item instance. Unit tests cover thresholds, piece counts, equal passivities and the fixed/random split; an encrypted scenario enchants, equips and unequips and checks `S_PLAYER_STAT_UPDATE`. Unverified on desktop, including how the client's tooltips mark active effects. Many PvP and proc types among these passivities have no effect yet.
 
+## Glyph effects and PvP points (2026-12-22)
+
+- Catalog format 71 adds the abnormality kind and category of a passivity and its per-target flags. Types 73, 82, 158, 159, 163, 211, 212, 218 and 228 (durations) run; 113 and 176 scale duel damage. Unit tests use the numbers of the client's texts and the historical PvP curve; an encrypted scenario covers free casts, a skipped cooldown, stamina, speed, healing per hit and a stretched debuff. PvP points have no two-client scenario. Desktop banners are unverified.
+
 ## Blocking (2026-12-11)
 
 - Holding a GF defence skill blocks NPC attacks from up to 60° to each side of the front, or from every side when the skill authors `allDirection` or the attack is listed in `blockable_all_around.tsv`. A block that holds broadcasts `S_DEFEND_SUCCESS`.

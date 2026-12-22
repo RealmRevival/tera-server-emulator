@@ -269,6 +269,100 @@ async fn equipped_stats_passive_and_eligible_glyphs_apply_to_combat() {
     server.await.unwrap();
 }
 
+#[tokio::test]
+async fn glyphs_waive_costs_speed_up_a_skill_and_stretch_its_debuff() {
+    let temp = tempfile::tempdir().unwrap();
+    let db = test_store(&temp.path().join("test.db"));
+    let write = |name: &str, text: &str| std::fs::write(temp.path().join(name), text).unwrap();
+    write(
+        "player_skills.json",
+        r#"[
+            {"TemplateId":10101,"SkillId":180100,"IsNonDamaging":true,"HpCost":500,"StageDurationsMs":[100]},
+            {"TemplateId":10101,"SkillId":10100,"Categories":[1013],"MpCost":100,"StaminaCost":500,
+             "CooldownMs":60000,"StageDurationsMs":[150],"AttackRange":150,"AttackAngle":90,
+             "TargetAbnormalities":[{"AbnormalityId":900,"DelayMs":0}]}
+        ]"#,
+    );
+    let grants: Vec<String> = (1..=6)
+        .map(|id| {
+            format!(
+                r#"{{"SkillId":{id},"RequiredLevel":1,"Race":-1,"Gender":-1,"IsActive":false,"AutoLearn":true}}"#
+            )
+        })
+        .collect();
+    write(
+        "class_skills.json",
+        &format!(r#"{{"0":[{}]}}"#, grants.join(",")),
+    );
+    write(
+        "passivities.json",
+        r#"[
+            {"Id":1,"Type":211,"Method":0,"Value":0.0,"Condition":0,"SkillCategory":1013},
+            {"Id":2,"Type":212,"Method":0,"Value":0.0,"Condition":0,"SkillCategory":1013},
+            {"Id":3,"Type":82,"Method":2,"Value":-100.0,"Condition":0,"SkillCategory":1013},
+            {"Id":4,"Type":218,"Method":3,"Value":1.5,"Condition":0,"SkillCategory":1013},
+            {"Id":5,"Type":158,"Method":2,"Value":40.0,"Condition":25,"SkillCategory":1013},
+            {"Id":6,"Type":163,"Method":3,"Value":1.5,"Condition":25,"SkillCategory":1013,"AbnormalityKind":7}
+        ]"#,
+    );
+    write(
+        "abnormalities.json",
+        r#"[{"Id":900,"DurationMs":10000,"Kind":7,"StatEffects":[]}]"#,
+    );
+    write(
+        "npcs.tsv",
+        concat!(
+            "header\n9\t92\t31\t1\t100000000\t1\t0\tTarget\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t",
+            r#"[{"radius":60,"angle":0,"distance":0,"z":0,"height":120}]"#,
+            "\n"
+        ),
+    );
+    write("spawns.tsv", "header\n5\t9\t92\t16300\t1253\t-4410\n");
+    let catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
+    let (address, server) = host_test_world(db, Arc::new(catalog), None, 1).await;
+    let mut client = TestClient::connect(address, "first", 1).await;
+    let target = client.receive_next::<S_SPAWN_NPC>().await.GameId;
+    let cast = |id| C_START_SKILL {
+        SkillId: (1u64 << 28) | id,
+        X: 16260.0,
+        Y: 1253.0,
+        Z: -4410.0,
+        ..Default::default()
+    };
+    client.send(cast(180100)).await;
+    assert_eq!(
+        client.receive_next::<S_CREATURE_CHANGE_HP>().await.Diff,
+        -500
+    );
+    client.receive_next::<S_ACTION_END>().await;
+
+    client.send(cast(10100)).await;
+    // The banners for "no cooldown" and "no MP cost".
+    for kind in [6, 7] {
+        let banner = client.receive_next::<S_CREST_MESSAGE>().await;
+        assert_eq!((banner.Type, banner.SkillId), (kind, 10100));
+    }
+    let stamina = client.receive_next::<S_PLAYER_CHANGE_STAMINA>().await;
+    assert_eq!(stamina.Current, 1_100, "500 RE less 100");
+    assert_eq!(client.receive_next::<S_ACTION_STAGE>().await.Speed, 1.5);
+    let debuff = client.receive_next::<S_ABNORMALITY_BEGIN>().await;
+    assert_eq!((debuff.Target, debuff.Duration), (target, 15_000));
+    let healed = loop {
+        let hp = client.receive_next::<S_CREATURE_CHANGE_HP>().await;
+        if hp.Target == player_game_id(1) {
+            break hp;
+        }
+    };
+    assert_eq!(healed.Diff, 40);
+    client.receive_next::<S_ACTION_END>().await;
+    // Without its cooldown the skill is ready again.
+    client.send(cast(10100)).await;
+    assert_eq!(client.receive_next::<S_CREST_MESSAGE>().await.Type, 6);
+    client.receive_next::<S_ACTION_STAGE>().await;
+    drop(client);
+    server.await.unwrap();
+}
+
 #[test]
 fn shield_barrage_speed_is_local_to_its_skill_category() {
     let temp = tempfile::tempdir().unwrap();

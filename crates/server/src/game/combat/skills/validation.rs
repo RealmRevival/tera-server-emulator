@@ -92,14 +92,30 @@ pub(super) fn prepare_cast(
         .or_else(|| catalog.combat.skill_cooldown(template_id, player_skill_id))
         .cloned();
 
-    let mp_cost = skill_info.as_ref().map_or(0, |s| {
-        let cost = s
-            .mp_cost
-            .saturating_add(visit.crest_skill_modifiers(&s.categories).1);
-        visit.abnormality_mp_cost(&s.categories, cost).max(0)
+    let costs = visit.skill_costs(skill_info.as_ref().map_or(&[], |s| &s.categories));
+    // Glyphs may let a cast go without its MP or its cooldown.
+    let mut roll = crate::damage::SplitMix(
+        (u64::from(visit.combat.next_action_id) << 32)
+            ^ u64::from(player_skill_id)
+            ^ visit.game_id(),
+    );
+    let mut lucky = |chances: &[f32]| {
+        chances.iter().fold(false, |lucky, &chance| {
+            lucky | (crate::damage::Roll::unit(&mut roll) < f64::from(chance))
+        })
+    };
+    let full_mp_cost = skill_info.as_ref().map_or(0, |s| {
+        visit
+            .abnormality_mp_cost(&s.categories, s.mp_cost.saturating_add(costs.mp))
+            .max(0)
     });
+    let free_mp = full_mp_cost > 0 && lucky(&costs.free_mp);
+    let no_cooldown = lucky(&costs.no_cooldown);
+    let mp_cost = if free_mp { 0 } else { full_mp_cost };
     // A share of maximum HP never kills: it leaves at least 1 HP.
-    let hp_rate = skill_info.as_ref().map_or(0.0, |s| s.hp_cost_rate);
+    let hp_rate = skill_info
+        .as_ref()
+        .map_or(0.0, |s| s.hp_cost_rate * costs.hp as f32);
     let sacrifice = (vitals.max_hp as f32 * hp_rate) as i64;
     let hp_cost = if hp_rate > 0.0 {
         sacrifice.min(vitals.hp - 1)
@@ -109,8 +125,8 @@ pub(super) fn prepare_cast(
     let stamina_cost = skill_info
         .as_ref()
         .and_then(|skill| skill.stamina_cost)
-        .unwrap_or(0)
-        .max(0);
+        .filter(|&cost| cost > 0)
+        .map_or(0, |cost| cost.saturating_add(costs.stamina).max(0));
     let (stamina, stamina_max) = visit.stamina();
     // Riposte and Smoke Flanker (`afterDefenceSuccess="onlyAfter"`) answer a block that is
     // still held; starting them ends it, so one block opens one follow-up.
@@ -202,7 +218,14 @@ pub(super) fn prepare_cast(
                 return Ok(None);
             }
         }
-        if tera_assets::cooldown_starts_on_hit(template_id, player_skill_id) {
+        if no_cooldown {
+            if info.cooldown_ms > 0 {
+                frames.push(crest_message(
+                    CREST_MESSAGE_COOLDOWN_RESET,
+                    player_skill_id,
+                )?);
+            }
+        } else if tera_assets::cooldown_starts_on_hit(template_id, player_skill_id) {
             visit.combat.cooldown_on_hit =
                 Some((player_skill_id, requested_template_skill, info.skill_id));
         } else {
@@ -245,18 +268,14 @@ pub(super) fn prepare_cast(
                     .encode()?,
                 );
                 // The native "cooldown reset" banner and sound (`S_CREST_MESSAGE` type 6).
-                frames.push(
-                    S_CREST_MESSAGE {
-                        Type: CREST_MESSAGE_COOLDOWN_RESET,
-                        SkillId: cd_skill_id,
-                        ..Default::default()
-                    }
-                    .encode()?,
-                );
+                frames.push(crest_message(CREST_MESSAGE_COOLDOWN_RESET, cd_skill_id)?);
             }
         }
     }
 
+    if free_mp {
+        frames.push(crest_message(CREST_MESSAGE_FREE_MP, player_skill_id)?);
+    }
     if hp_rate > 0.0 {
         visit.combat.sacrificed_hp = sacrifice;
     }
@@ -290,6 +309,16 @@ pub(super) fn prepare_cast(
     }))
 }
 
+/// The client's banner for a glyph or passive that worked on `skill_id`.
+fn crest_message(kind: u32, skill_id: u32) -> io::Result<Vec<u8>> {
+    S_CREST_MESSAGE {
+        Type: kind,
+        SkillId: skill_id,
+        ..Default::default()
+    }
+    .encode()
+}
+
 /// Starts the cooldown `info` holds, for a cast that came from the skill `requested`.
 pub(in crate::game::combat) fn start_cooldown(
     catalog: &RuntimeCatalog,
@@ -304,7 +333,7 @@ pub(in crate::game::combat) fn start_cooldown(
     let base_cooldown_ms = info.cooldown_ms;
     if base_cooldown_ms > 0 {
         let cooldown_ms = (f64::from(base_cooldown_ms)
-            * visit.crest_skill_modifiers(&info.categories).0
+            * visit.skill_costs(&info.categories).cooldown
             * visit.abnormality_cooldown_scale(&info.categories))
         .round_ties_even()
         .max(1.0) as i32;

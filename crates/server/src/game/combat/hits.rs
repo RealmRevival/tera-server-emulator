@@ -138,6 +138,11 @@ pub(super) async fn resolve_skill_hits(
     let passives = visit.conditional_passives();
     let skill_effects = visit.skill_effects();
     let skill_categories = skill_info.map_or(&[][..], |skill| skill.categories.as_slice());
+    let applied_duration =
+        |id: u32| catalog.passive_applied_duration(&active_passivities, skill_categories, id);
+    let restores = catalog.passive_hit_restores(&active_passivities, skill_categories);
+    // Who was struck, for passivities that count each target once per skill use.
+    let mut struck_ids: Vec<u64> = Vec::new();
     // Extracted targetings carry their areas and `Effect@atk`, so a zero power is authored, not
     // missing data.
     let authored_power =
@@ -259,6 +264,7 @@ pub(super) async fn resolve_skill_hits(
                     id,
                     visit.game_id(),
                     Some(&sheet),
+                    applied_duration(id),
                 );
                 if !begin.is_empty() {
                     afflicted.push((outcome.template.key, id));
@@ -402,6 +408,7 @@ pub(super) async fn resolve_skill_hits(
         if outcome.landed {
             landed = true;
             hits_landed = hits_landed.saturating_add(1);
+            struck_ids.push(outcome.npc_id);
             gain_weight += match outcome.template.size {
                 tera_datacenter::NpcSize::Small => SMALL_TARGET_GAIN,
                 _ => 1.0,
@@ -498,6 +505,7 @@ pub(super) async fn resolve_skill_hits(
                     id,
                     visit.game_id(),
                     Some(&sheet),
+                    applied_duration(id),
                 );
                 if !begin.is_empty() {
                     afflicted.push((outcome.template.key, id));
@@ -522,6 +530,7 @@ pub(super) async fn resolve_skill_hits(
                         abn_id,
                         visit.game_id(),
                         Some(&sheet),
+                        applied_duration(abn_id),
                     );
                     if !begin.is_empty() {
                         afflicted.push((outcome.template.key, abn_id));
@@ -667,8 +676,10 @@ pub(super) async fn resolve_skill_hits(
         landed = true;
         hits_landed = hits_landed.saturating_add(1);
         gain_weight += 1.0;
+        struck_ids.push(explicit_target);
     }
     if landed {
+        frames.extend(visit.restore_on_hit(&restores, &struck_ids, action_id)?);
         if visit
             .combat
             .cooldown_on_hit
@@ -839,6 +850,50 @@ pub(super) fn boss_gauge_stack(
     }
     .encode()
     .map(Some)
+}
+
+impl Visit {
+    /// Gives back the HP and MP `restores` promise for the `struck` targets of a landed hit.
+    fn restore_on_hit(
+        &mut self,
+        restores: &[tera_datacenter::HitRestore],
+        struck: &[u64],
+        action: Option<u32>,
+    ) -> io::Result<Vec<Vec<u8>>> {
+        let mut vitals = self.vitals();
+        if restores.is_empty() || vitals.hp <= 0 {
+            return Ok(Vec::new());
+        }
+        if action.is_none() || self.combat.restored.0 != action {
+            self.combat.restored = (action, HashSet::new());
+        }
+        let before = (vitals.hp, vitals.mp);
+        for restore in restores {
+            for &target in struck {
+                if restore.once && !self.combat.restored.1.insert((restore.passivity, target)) {
+                    continue;
+                }
+                let targets = struck.len() as u32;
+                if restore.hp {
+                    let gain = restore.amount(vitals.max_hp, targets);
+                    vitals.hp = vitals
+                        .hp
+                        .saturating_add(gain)
+                        .min(vitals.max_hp.max(vitals.hp));
+                } else {
+                    let gain = restore.amount(i64::from(vitals.max_mp), targets) as i32;
+                    vitals.mp = vitals
+                        .mp
+                        .saturating_add(gain)
+                        .min(vitals.max_mp.max(vitals.mp));
+                }
+            }
+        }
+        if (vitals.hp, vitals.mp) == before {
+            return Ok(Vec::new());
+        }
+        self.apply_vitals(vitals)
+    }
 }
 
 #[cfg(test)]
