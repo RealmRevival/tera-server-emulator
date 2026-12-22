@@ -203,6 +203,7 @@ packet S_UNMOUNT_VEHICLE {
 }
 
 packet C_UNMOUNT_VEHICLE {
+    stamp Stamp;
 }
 
 # Campfires / Bonfires (GF 115.02)
@@ -450,6 +451,7 @@ packet C_DELETE_TELEPORT_TO_POS_LIST {
 }
 
 packet C_TELEPORT_TO_POS {
+    stamp Stamp;
     int32 Index;
 }
 
@@ -459,11 +461,11 @@ packet S_ASK_TELEPORT {
 }
 
 packet C_REPLY_TELEPORT {
-    pad<8> Prefix;
+    stamp Stamp;
     byte Accept;
 }
 
 packet C_TELEPORT_TO_VILLAGE {
-    pad<8> Prefix;
+    stamp Stamp;
     uint32 Id = 0;
 }

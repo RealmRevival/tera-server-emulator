@@ -1,5 +1,13 @@
 # TERA GF 115.02 Network & Launcher Protocol
 
+## Send counter and checksum of client requests (2026-12-22)
+
+- Static reading of the GF `115.02` client: many request writers store a 32-bit counter, raised once per request, right after the header, and a 32-bit checksum of the finished packet behind it. The schemas call the pair `stamp`. The server skips both values and does not verify the checksum.
+- All 40 requests that had an unknown 8-byte gap and keep it were matched to a writer that fills it this way, as were `C_DIALOG`, `C_CANCEL_CONTRACT` and `C_CANCEL_SKILL`.
+- `C_VIEW_WARE` (20 bytes: actor, container, offset) and `C_UNREGISTER_EVOLUTION_ITEM` (20 bytes: contract, item instance, template) are written without a stamp.
+- `C_REQUEST_DICE_THROW` (24 bytes), `C_TELEPORT_TO_POS` (16), `C_DESPAWN_BUILD_OBJECT` (20), `C_START_CLIMBING` (12), `C_BROADCAST_CLIMBING` (24), `C_END_CLIMBING` (26) and `C_UNMOUNT_VEHICLE` (12) are written with one.
+- Byte fixtures and encrypted loopback cover the layouts. No desktop run has confirmed them yet.
+
 ## Merchant basket
 
 GF 115.02 sends an eight-byte prefix and a linked list descriptor before the player and contract in `C_STORE_SELL_ADD_BASKET`. Each selection names a template, amount, pocket and slot. The 40-byte `C_STORE_SELL_DEL_BASKET` also names a pocket and slot. The server validates the batch against one inventory snapshot and rejects over-allocation across repeated slots. A partial removal reduces both the quoted amount and the quantity passed to settlement. The fixed section of `S_STORE_BASKET` is 48 bytes including the header. Buy rows start with template and quantity right after the links; sale rows also carry the inventory position.

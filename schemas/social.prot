@@ -501,6 +501,7 @@ packet S_RESULT_ITEM_BIDDING {
 
 # `/roll`: a dice throw shown to the party (`SMT_CHAT_DICE_THROW`).
 packet C_REQUEST_DICE_THROW {
+    stamp Stamp;
     int32 Channel = 1;
     int32 MinRoll = 1;
     int32 MaxRoll = 100;

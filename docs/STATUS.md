@@ -25,6 +25,7 @@ RealmRevival now hosts the project and shared libraries. Keep the old GitHub nam
 - Party dice rolls (catalog format 47 adds `ItemData@rareGrade`): with `methodRare` 1, picking up a drop of the leader's rare grade or above (or gear with `rareEquipment`) starts a roll for the members in the space (`S_ASK_BIDDING_RARE_ITEM`, `C_TRY_ITEM_BIDDING`, `C_END_ITEM_BIDDING` as a pass). Rolls are distinct numbers from 1 to 100, one drop rolls at a time and the highest roll wins (`S_RESULT_BIDDING_DICE_THROW`, `S_RESULT_ITEM_BIDDING`); the winner's session takes the drop. Everyone passing puts it back for the next pickup. The 30 s window is the emulator's; class restrictions (`rareClass`), bind-on-pickup rolls (`methodBound`) and gold bidding are not modelled. `/roll` (`C_REQUEST_DICE_THROW`) shows `SMT_CHAT_DICE_THROW` to the party. An encrypted two-client scenario covers a roll, a pass and the delivery.
 
 ## Source organization and table checks
+
 - An encrypted loopback client recovers the saved village zone and coordinates after shutdown during travel.
 - Release checks run independently before packaging. Manual builds default to artifacts and version tag pushes still publish.
 - The release notes generator handles both published tags, including the first tag on Windows PowerShell.

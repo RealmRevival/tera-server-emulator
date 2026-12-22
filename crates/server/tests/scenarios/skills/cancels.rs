@@ -62,7 +62,6 @@ async fn cancel_windows_gate_movement_and_new_casts() {
     let cancel = |id, kind| C_CANCEL_SKILL {
         SkillId: action(id),
         Type: kind,
-        ..Default::default()
     };
 
     // Moving does not cancel a skill without `moveCancelStartTime`.

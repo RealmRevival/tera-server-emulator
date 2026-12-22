@@ -245,6 +245,14 @@ async fn inventory_mutations_persist_and_publish_equipment_to_peers() {
         (vault.Container, vault.Offset, vault.Items[0].DbId),
         (1, 7, 100)
     );
+    alice
+        .send(C_VIEW_WARE {
+            GameId: actor.GameId,
+            Type: 1,
+            Offset: 72,
+        })
+        .await;
+    assert_eq!(alice.receive::<S_VIEW_WARE_EX>().await.Offset, 72);
 
     // Invalid amounts must leave the stack untouched and send no inventory refresh.
     for amount in [0, 5] {
@@ -546,7 +554,6 @@ async fn enchant_contract_enforces_rules_and_persists_equipment() {
         .send(C_CANCEL_CONTRACT {
             Type: 88,
             Id: contract.Id,
-            ..Default::default()
         })
         .await;
     alice.expect(opcode::S_CANCEL_CONTRACT).await;
@@ -807,7 +814,6 @@ async fn warehouse_contract_transfers_sort_and_reject_stale_requests() {
         .send(C_CANCEL_CONTRACT {
             Type: 26,
             Id: contract.Id,
-            ..Default::default()
         })
         .await;
     alice.expect(opcode::S_CANCEL_CONTRACT).await;
