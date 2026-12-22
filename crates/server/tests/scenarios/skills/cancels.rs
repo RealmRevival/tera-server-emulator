@@ -44,13 +44,15 @@ async fn cancel_windows_gate_movement_and_new_casts() {
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path().join("test.db");
     let db = empty_inventory_fixture(&path);
-    // 21000 never yields to movement and locks other skills for 600 ms; 22000 yields to
-    // movement at once. 23000 is an evasive roll and 24000 an ordinary skill.
+    // 21000 and 21100 never yield to movement; the one locks other skills all the time, the
+    // other for 600 ms. 22000 yields to movement at once. 23000 is an evasive roll and 24000 an
+    // ordinary skill.
     std::fs::write(
         temp.path().join("player_skills.json"),
         r#"[
-            {"TemplateId":10101,"SkillId":21000,"IsNonDamaging":true,"StageDurationsMs":[1500],"RearCancelMs":600},
-            {"TemplateId":10101,"SkillId":22000,"IsNonDamaging":true,"StageDurationsMs":[1500],"MoveCancelMs":0},
+            {"TemplateId":10101,"SkillId":21000,"IsNonDamaging":true,"StageDurationsMs":[30000],"RearCancelMs":30000},
+            {"TemplateId":10101,"SkillId":21100,"IsNonDamaging":true,"StageDurationsMs":[30000],"RearCancelMs":600},
+            {"TemplateId":10101,"SkillId":22000,"IsNonDamaging":true,"StageDurationsMs":[30000],"MoveCancelMs":0},
             {"TemplateId":10101,"SkillId":23000,"IsNonDamaging":true,"MovesCaster":true,"RootMotionDistance":150.0,"StageDurationsMs":[300]},
             {"TemplateId":10101,"SkillId":24000,"IsNonDamaging":true,"StageDurationsMs":[300]}
         ]"#,
@@ -85,12 +87,12 @@ async fn cancel_windows_gate_movement_and_new_casts() {
     client.receive_next::<S_ACTION_END>().await;
 
     // After the lock another skill interrupts normally.
-    client.send(cast(21_000)).await;
+    client.send(cast(21_100)).await;
     client.receive_next::<S_ACTION_STAGE>().await;
     tokio::time::sleep(Duration::from_millis(650)).await;
     client.send(cast(24_000)).await;
     let end = client.receive_next::<S_ACTION_END>().await;
-    assert_eq!((end.SkillId, end.Type), (action(21_000), 4));
+    assert_eq!((end.SkillId, end.Type), (action(21_100), 4));
     client.receive_next::<S_ACTION_END>().await;
 
     // A skill with `moveCancelStartTime` 0 yields to movement at once.
@@ -109,10 +111,10 @@ async fn move_invincibility_does_not_lengthen_the_action() {
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path().join("test.db");
     let db = empty_inventory_fixture(&path);
-    // Leaping Strike and Rising Fury author a 5,000 ms `MoveInvincible` collision window.
+    // Leaping Strike and Rising Fury author a long `MoveInvincible` collision window.
     std::fs::write(
         temp.path().join("player_skills.json"),
-        r#"[{"TemplateId":10101,"SkillId":25000,"IsNonDamaging":true,"StageDurationsMs":[400],"InvincibleMs":5000}]"#,
+        r#"[{"TemplateId":10101,"SkillId":25000,"IsNonDamaging":true,"StageDurationsMs":[400],"InvincibleMs":25000}]"#,
     )
     .unwrap();
     let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
@@ -122,7 +124,7 @@ async fn move_invincibility_does_not_lengthen_the_action() {
     client.send(cast(25_000)).await;
     client.receive_next::<S_ACTION_STAGE>().await;
     let end = tokio::time::timeout(
-        Duration::from_millis(1_500),
+        Duration::from_secs(20),
         client.receive_next::<S_ACTION_END>(),
     )
     .await
@@ -164,8 +166,7 @@ async fn authored_zero_power_targetings_deal_no_damage() {
 
     client.send(cast(26_000)).await;
     client.receive_next::<S_ACTION_STAGE>().await;
-    let frames = frames_within(&mut client, Duration::from_millis(600)).await;
-    assert!(has(&frames, opcode::S_ACTION_END));
+    let frames = frames_until_end(&mut client).await;
     assert!(!has(&frames, opcode::S_EACH_SKILL_RESULT));
     assert!(!has(&frames, opcode::S_CREATURE_CHANGE_HP));
 
@@ -214,7 +215,7 @@ async fn landed_combo_hits_restore_mp_and_stack_their_buff() {
     let mut stacks = Vec::new();
     for _ in 0..2 {
         client.send(cast(10_100)).await;
-        for frame in frames_within(&mut client, Duration::from_millis(500)).await {
+        for frame in frames_until_end(&mut client).await {
             match field_u16(&frame, 2).unwrap() {
                 opcode::S_PLAYER_CHANGE_MP => {
                     gains.push(S_PLAYER_CHANGE_MP::decode(&frame).unwrap().Diff)
@@ -278,13 +279,11 @@ async fn edge_builds_on_hits_and_scythe_spends_it() {
     let mut seen = Vec::new();
     for _ in 0..2 {
         client.send(cast(30_100)).await;
-        seen.extend(edges(
-            &frames_within(&mut client, Duration::from_millis(500)).await,
-        ));
+        seen.extend(edges(&frames_until_end(&mut client).await));
     }
     assert_eq!(seen.last(), Some(&2), "Edge updates: {seen:?}");
     client.send(cast(300_100)).await;
-    let spent = edges(&frames_within(&mut client, Duration::from_millis(400)).await);
+    let spent = edges(&frames_until_end(&mut client).await);
     assert_eq!(spent.last(), Some(&0), "Edge updates: {spent:?}");
 
     drop(client);
@@ -331,7 +330,7 @@ async fn brawler_punches_build_rage_that_decays_once_hits_stop() {
         ),
         (
             "abnormalities.json",
-            r#"[{"Id":10153052,"DurationMs":1500,"TooltipValues":[{"EffectType":33,"Value":0}]}]"#,
+            r#"[{"Id":10153052,"DurationMs":3000,"TooltipValues":[{"EffectType":33,"Value":0}]}]"#,
         ),
     ] {
         std::fs::write(temp.path().join(name), data).unwrap();
@@ -341,16 +340,17 @@ async fn brawler_punches_build_rage_that_decays_once_hits_stop() {
     let mut client = TestClient::connect(address, "first", 1).await;
     client.receive_next::<S_SPAWN_NPC>().await;
     let mut rage = Vec::new();
+    let mut asked = tokio::time::Instant::now();
     for _ in 0..2 {
+        asked = tokio::time::Instant::now();
         client.send(cast(10_100)).await;
-        for frame in frames_within(&mut client, Duration::from_millis(500)).await {
+        for frame in frames_until_end(&mut client).await {
             if field_u16(&frame, 2).unwrap() == opcode::S_PLAYER_CHANGE_STAMINA {
                 rage.push(S_PLAYER_CHANGE_STAMINA::decode(&frame).unwrap().Current);
             }
         }
     }
     assert_eq!(rage, [30, 60]);
-    let held = tokio::time::Instant::now();
     // 10 % of the 3,000 maximum per second empties the pool at the first tick after it.
     assert_eq!(
         client
@@ -359,7 +359,7 @@ async fn brawler_punches_build_rage_that_decays_once_hits_stop() {
             .Current,
         0
     );
-    assert!(held.elapsed() > Duration::from_millis(900));
+    assert!(asked.elapsed() >= Duration::from_millis(3_000));
     drop(client);
     server.await.unwrap();
 }

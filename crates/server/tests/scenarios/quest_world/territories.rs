@@ -260,7 +260,9 @@ async fn an_escort_follows_the_player_and_ends_in_its_goal_territory() {
 
 #[tokio::test]
 async fn an_escort_returns_after_a_map_change_without_getting_its_time_back() {
-    const LIMIT: Duration = Duration::from_secs(4);
+    const LIMIT: Duration = Duration::from_secs(12);
+    /// How long the player walks before the map change.
+    const WALK: Duration = Duration::from_secs(4);
     let temp = tempfile::tempdir().unwrap();
     let db = empty_inventory_fixture(&temp.path().join("test.db"));
     let quest = tera_database::QuestStart {
@@ -276,7 +278,7 @@ async fn an_escort_returns_after_a_map_change_without_getting_its_time_back() {
     .unwrap();
     std::fs::write(
         temp.path().join("quests.json"),
-        r#"[{"QuestId":7001,"IsMission":true,"Tasks":[{"Id":1,"Kind":22,"TimeLimitS":4,
+        r#"[{"QuestId":7001,"IsMission":true,"Tasks":[{"Id":1,"Kind":22,"TimeLimitS":12,
             "Objectives":[{"Targets":[{"HuntingZoneId":5,"TemplateId":900}],
             "TerritoryId":8,"RequiredCount":1}]}]}]"#,
     )
@@ -288,7 +290,7 @@ async fn an_escort_returns_after_a_map_change_without_getting_its_time_back() {
     let escort = client.receive_next::<S_SPAWN_NPC>().await;
     assert_eq!(escort.TemplateId, 900);
 
-    tokio::time::sleep(LIMIT / 2).await;
+    tokio::time::sleep(WALK).await;
     client
         .send(C_ADD_TELEPORT_TO_POS_LIST {
             Name: "Here".into(),
@@ -310,7 +312,7 @@ async fn an_escort_returns_after_a_map_change_without_getting_its_time_back() {
     let late = client.receive_next::<S_CHAT>().await;
     assert!(late.Message.contains("took too long"), "{}", late.Message);
     let elapsed = started.elapsed();
-    assert!(elapsed < LIMIT + Duration::from_secs(1), "{elapsed:?}");
+    assert!(elapsed < LIMIT + WALK, "{elapsed:?}");
     drop(client);
     server.await.unwrap();
 }
@@ -338,10 +340,10 @@ async fn a_defence_completes_when_its_time_runs_out() {
     .unwrap();
     let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
     let (address, server) = host_test_world(db.clone(), catalog, None, 1).await;
-    let mut client = TestClient::connect(address, "first", 1).await;
     let started = std::time::Instant::now();
+    let mut client = TestClient::connect(address, "first", 1).await;
     assert_eq!(client.receive_next::<S_DELETE_QUEST>().await.Id, 7002);
-    assert!(started.elapsed() >= std::time::Duration::from_millis(500));
+    assert!(started.elapsed() >= Duration::from_secs(1));
     drop(client);
     server.await.unwrap();
 }

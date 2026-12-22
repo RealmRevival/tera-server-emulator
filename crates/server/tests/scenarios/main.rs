@@ -15,7 +15,7 @@ use tera_protocol::{packets::*, wire::Packet};
 
 #[path = "../common/mod.rs"]
 mod common;
-use common::{HeadlessClient as TestClient, read_frame};
+use common::HeadlessClient as TestClient;
 use tera_datacenter::RuntimeCatalog;
 use tera_protocol::{field_u16, frame, opcode};
 use tera_server::{Database, ServerConfig, spawn_server};
@@ -450,4 +450,18 @@ async fn move_to(client: &mut TestClient, x: f32) {
             ..Default::default()
         })
         .await;
+}
+
+/// Reads until the character's action ends; the last frame is its end.
+async fn frames_until_end(client: &mut TestClient) -> Vec<Vec<u8>> {
+    let mut frames = Vec::new();
+    loop {
+        let frame = client.read().await;
+        let ended = field_u16(&frame, 2).unwrap() == opcode::S_ACTION_END
+            && S_ACTION_END::decode(&frame).unwrap().GameId == player_game_id(1);
+        frames.push(frame);
+        if ended {
+            return frames;
+        }
+    }
 }

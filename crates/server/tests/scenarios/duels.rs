@@ -40,7 +40,7 @@ async fn duelists() -> (
     .unwrap();
     std::fs::write(
         temp.path().join("reactions.json"),
-        r#"[{"Body":10101,"Motion":2,"ReactionId":1010102,"DurationMs":500,"FrontMs":200}]"#,
+        r#"[{"Body":10101,"Motion":2,"ReactionId":1010102,"DurationMs":2000,"FrontMs":200}]"#,
     )
     .unwrap();
     blocks::grant_block_value(&temp, 1000);
@@ -75,7 +75,7 @@ pub(super) async fn begin(alice: &mut TestClient, boris: &mut TestClient) {
         assert_eq!(client.receive_next::<S_DUEL_START>().await.Countdown, 5000);
     }
     // The countdown outlasts the read deadline of the test client.
-    tokio::time::sleep(Duration::from_secs(5)).await;
+    // The countdown runs.
     for client in [alice, boris] {
         assert_eq!(client.receive_next::<S_CHANGE_RELATION>().await.Relation, 5);
         assert!(client.receive_next::<S_SHOW_HP>().await.Enemy);

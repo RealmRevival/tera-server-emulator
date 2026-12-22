@@ -67,8 +67,15 @@ async fn magical_defence_softens_the_magical_attack_of_a_monster() {
         .await;
     let stats = client.receive_next::<S_PLAYER_STAT_UPDATE>().await;
     assert_eq!(stats.DefenseMagical, 300_000);
-    // 300,000 magical defence leaves a quarter of the 18; physical defence is no help.
-    assert_eq!(plain_hit(&mut client, player).await, 67);
+    // 300,000 magical defence leaves a quarter of the 18; physical defence is no help. Hits from
+    // before may still be queued.
+    let softened = loop {
+        let hit = plain_hit(&mut client, player).await;
+        if hit != 231 {
+            break hit;
+        }
+    };
+    assert_eq!(softened, 67);
     drop(client);
     server.await.unwrap();
 }

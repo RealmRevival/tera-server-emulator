@@ -12,6 +12,10 @@ use tokio::{
     net::TcpStream,
 };
 
+/// How long the client waits for the next frame. Only a server that stays silent runs into
+/// it, so it leaves room for busy machines.
+const RESPONSE_DEADLINE: Duration = Duration::from_secs(30);
+
 pub async fn read_frame(
     stream: &mut TcpStream,
     cipher: &mut tera_crypto::Pike,
@@ -228,7 +232,7 @@ impl HeadlessClient {
     pub async fn read(&mut self) -> Vec<u8> {
         loop {
             let frame = tokio::time::timeout(
-                Duration::from_secs(3),
+                RESPONSE_DEADLINE,
                 read_frame(&mut self.stream, &mut self.crypto.inbound),
             )
             .await

@@ -146,7 +146,7 @@ async fn summon_skills_call_an_owned_npc_and_replace_it_on_recast() {
     let mut client = TestClient::connect(address, "first", 1).await;
 
     client.send(cast(240_100, 0)).await;
-    let frames = frames_within(&mut client, Duration::from_millis(600)).await;
+    let frames = frames_until_end(&mut client).await;
     let shadow = frames
         .iter()
         .find(|frame| field_u16(frame, 2).unwrap() == opcode::S_SPAWN_NPC)
@@ -293,9 +293,9 @@ async fn a_body_in_the_way_stops_the_caster_where_the_client_says() {
         .await;
     // The rest of the first stage is lost; the second goes on from there.
     let next = client.receive_next::<S_ACTION_STAGE>().await;
-    // The timer may run late, a few units into the second stage.
+    // The timer may run late: the caster is somewhere on the 20 units of the second stage then.
     let start = next.X - X;
-    assert!((29.0..50.0).contains(&start), "next from {start}");
+    assert!((29.0..50.5).contains(&start), "next from {start}");
     let end = client.receive_next::<S_ACTION_END>().await;
     assert!((end.X - (X + 50.0)).abs() < 1.0, "ended at {}", end.X);
     drop(client);
@@ -320,8 +320,8 @@ async fn every_lunge_of_a_chained_flurry_stacks_its_buff() {
     };
     let on_hit = |ms: i32| format!(r#"{{"DelayMs":{ms},"AbnormalityId":101300,"OnHit":true}}"#);
     let skills = format!(
-        r#"[{{"TemplateId":10101,"SkillId":11010,"IsNonDamaging":true,"StageDurationsMs":[300],
-              "Categories":[110],"ChainFromMs":100,"RearCancelMs":300}},
+        r#"[{{"TemplateId":10101,"SkillId":11010,"IsNonDamaging":true,"StageDurationsMs":[30000],
+              "Categories":[110],"ChainFromMs":0,"RearCancelMs":30000}},
             {{"TemplateId":10101,"SkillId":28010,"IsNonDamaging":true,"IsConnect":true,
               "StageDurationsMs":[300],
               "Connections":[{{"SkillId":28013,"RequiredCategories":[110]}}]}},
@@ -358,16 +358,15 @@ async fn every_lunge_of_a_chained_flurry_stacks_its_buff() {
     };
     client.send(cast(11_010, 0)).await;
     client.receive_next::<S_ACTION_STAGE>().await;
-    client.receive_next::<S_ACTION_END>().await;
-    // The second press comes right after the opener's end, as seen in play.
-    tokio::time::sleep(Duration::from_millis(45)).await;
+    // The second press comes while the opener still locks other skills.
     client.send(cast(28_010, 0)).await;
+    assert_eq!(client.receive_next::<S_ACTION_END>().await.Type, 4);
     assert_eq!(
         client.receive_next::<S_ACTION_STAGE>().await.SkillId,
         action(28_013)
     );
     let mut stacks = Vec::new();
-    for frame in frames_within(&mut client, Duration::from_millis(900)).await {
+    for frame in frames_until_end(&mut client).await {
         match field_u16(&frame, 2).unwrap() {
             opcode::S_ABNORMALITY_BEGIN => {
                 stacks.push(S_ABNORMALITY_BEGIN::decode(&frame).unwrap().Stacks)

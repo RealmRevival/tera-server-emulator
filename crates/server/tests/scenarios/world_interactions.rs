@@ -166,10 +166,10 @@ async fn configured_gathering_checks_attempt_ownership_and_restores_cooldown_on_
         &temp,
         r#"{"GatheringNodes":[{
         "Id":4,"TemplateId":90,"Position":{"ZoneId":5,"X":16260,"Y":1253,"Z":-4410},
-        "Reward":{"ItemId":500,"Amount":2},"PrepareMs":350,"RespawnMs":1800
+        "Reward":{"ItemId":500,"Amount":2},"PrepareMs":1500,"RespawnMs":60000
     }]}"#,
     );
-    let (address, server) = host_test_world(db, catalog, Some(5), 3).await;
+    let (address, server) = host_test_world(db, catalog, Some(5), 4).await;
     let mut alice = TestClient::connect(address, "first", 1).await;
     let mut boris = TestClient::connect(address, "second", 2).await;
     let owned = alice.receive::<S_SPAWN_COLLECTION>().await;
@@ -187,7 +187,7 @@ async fn configured_gathering_checks_attempt_ownership_and_restores_cooldown_on_
     };
     alice.send(start.clone()).await;
     let started = alice.receive::<S_COLLECTION_PICKSTART>().await;
-    assert_eq!((started.User, started.Duration), (player_game_id(1), 350));
+    assert_eq!((started.User, started.Duration), (player_game_id(1), 1500));
     // No gear changes meanwhile.
     alice
         .send(C_UNEQUIP_ITEM {
@@ -243,9 +243,24 @@ async fn configured_gathering_checks_attempt_ownership_and_restores_cooldown_on_
     drop(alice);
     let mut alice = TestClient::connect(address, "first", 1).await;
     alice.send(start).await;
+    // The node stays away, or its frame would come before the answer.
     ping(&mut alice).await;
     ping(&mut boris).await;
+    drop(alice);
+    // Most of the minute passes.
+    let left = Duration::from_millis(500);
+    let ready = std::time::SystemTime::now() + left;
+    let ready_ms = ready.duration_since(std::time::UNIX_EPOCH).unwrap();
+    rusqlite::Connection::open(&path)
+        .unwrap()
+        .execute(
+            "UPDATE character_gathering SET ready_at = ?1 WHERE character_id = 1",
+            [ready_ms.as_millis() as i64],
+        )
+        .unwrap();
+    let mut alice = TestClient::connect(address, "first", 1).await;
     let respawn = alice.receive::<S_SPAWN_COLLECTION>().await;
+    assert!(std::time::SystemTime::now() >= ready);
     assert_ne!(respawn.GameId, owned.GameId);
     drop(alice);
     drop(boris);

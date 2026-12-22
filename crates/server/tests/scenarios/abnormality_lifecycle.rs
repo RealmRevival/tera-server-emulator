@@ -47,6 +47,22 @@ async fn apply(client: &mut TestClient, id: u32, ms: u32) {
     console(client, &format!("/@abnormality {id} {ms}")).await;
 }
 
+/// Waits until the logout of a dropped client has saved `count` abnormalities.
+async fn saved(temp: &tempfile::TempDir, count: i32) {
+    let store = rusqlite::Connection::open(temp.path().join("test.db")).unwrap();
+    let rows = || {
+        store.query_row("SELECT COUNT(*) FROM character_abnormalities", [], |row| {
+            row.get::<_, i32>(0)
+        })
+    };
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
+    // The server may hold the database at that moment.
+    while rows().ok() != Some(count) {
+        assert!(tokio::time::Instant::now() < deadline, "nothing was saved");
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+}
+
 /// A world with these abnormalities (JSON) for `connections` logins of one character.
 async fn world(
     temp: &tempfile::TempDir,
@@ -217,7 +233,7 @@ async fn timed_abnormalities_survive_a_logout_with_their_stacks() {
     }
     assert_eq!(changes(&mut client, 5).await.last(), Some(&Begin(6, 1)));
     drop(client);
-    tokio::time::sleep(Duration::from_millis(300)).await;
+    saved(&temp, 2).await;
     let client = TestClient::connect(address, "first", 1).await;
     let kept: Vec<_> = client
         .abnormalities
@@ -310,9 +326,12 @@ async fn skills_end_the_abnormalities_that_wait_for_them() {
     server.await.unwrap();
 }
 
-/// Travels to `zone` with a client that needs `loading` for it, and expects no frame meanwhile.
-async fn travel_slowly(client: &mut TestClient, zone: i32, loading: Duration) {
+/// Applies `id` and travels to `zone` right after it with a client that needs `loading` for
+/// the zone, and expects no frame meanwhile.
+async fn travel_slowly(client: &mut TestClient, id: u32, zone: i32, loading: Duration) {
+    apply(client, id, 60000).await;
     console(client, &format!("/@teleport {zone} 0 0 0")).await;
+    while changes(client, 1).await != [Begin(id, 1)] {}
     client.receive_next::<S_LOAD_TOPO>().await;
     client.expect(opcode::S_CHAT).await;
     let early = tokio::time::timeout(loading, client.read()).await;
@@ -345,9 +364,7 @@ async fn a_lethal_poison_waits_until_the_zone_is_loaded() {
     )
     .await;
     let mut client = TestClient::connect(address, "first", 1).await;
-    apply(&mut client, 45000027, 60000).await;
-    changes(&mut client, 1).await;
-    travel_slowly(&mut client, 9017, Duration::from_millis(1600)).await;
+    travel_slowly(&mut client, 45000027, 9017, Duration::from_millis(1600)).await;
     assert_eq!(changes(&mut client, 1).await, [Begin(45000027, 1)]);
     dies_and_revives(&mut client).await;
 
@@ -355,7 +372,7 @@ async fn a_lethal_poison_waits_until_the_zone_is_loaded() {
     apply(&mut client, 45000027, 60000).await;
     changes(&mut client, 1).await;
     drop(client);
-    tokio::time::sleep(Duration::from_millis(300)).await;
+    saved(&temp, 1).await;
     let mut client =
         TestClient::connect_slowly(address, "first", 1, Duration::from_millis(1600)).await;
     assert_eq!(client.abnormalities.len(), 1);
@@ -394,8 +411,7 @@ async fn loading_a_zone_keeps_mp_above_the_class_maximum() {
     let full = client.receive_next::<S_PLAYER_CHANGE_MP>().await;
     assert_eq!(full.Current, full.Max);
     assert!(full.Max > class_mp);
-    apply(&mut client, 7, 60000).await;
-    travel_slowly(&mut client, 9017, Duration::from_millis(1300)).await;
+    travel_slowly(&mut client, 7, 9017, Duration::from_millis(1300)).await;
     let entered = client.receive_next::<S_PLAYER_CHANGE_MP>().await;
     assert_eq!((entered.Current, entered.Max), (full.Max, full.Max));
     drop(client);

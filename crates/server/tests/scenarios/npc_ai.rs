@@ -193,17 +193,29 @@ async fn aggressive_npc_kills_player_and_revive_restores_vitals() {
     // It names the village as the place to return to.
     let panel = client.receive::<S_SHOW_DEAD_UI>().await;
     assert_eq!((panel.MinutesRemaining, panel.Destination), (30, 599_002));
-    let clear = client.receive::<S_NPC_TARGET_USER>().await;
+    let clear = client.receive_next::<S_NPC_TARGET_USER>().await;
     assert_eq!((clear.Target, clear.Status), (wolf.GameId, 0));
-    client.expect(opcode::S_ACTION_END).await;
+    let over = client.receive_next::<S_ACTION_END>().await;
+    assert_eq!(over.GameId, wolf.GameId);
 
+    // The wolf goes home meanwhile.
     client.send(C_CANCEL_REVIVE {}).await;
-    let panel = client.receive::<S_SHOW_DEAD_UI>().await;
+    let panel = client.receive_next::<S_SHOW_DEAD_UI>().await;
     assert!(!panel.AlternateRevive);
+
+    // The wolf is still there: without this it bites again before the client is gone, and the
+    // character is saved dead.
+    client
+        .send(C_CHAT {
+            Channel: 0,
+            Message: "/@invincible on".into(),
+        })
+        .await;
+    client.receive_next::<S_CHAT>().await;
 
     // Revival restores `Revival@recoveryRateHp` of maximum HP and leaves MP alone.
     client.send(C_REVIVE_NOW { Type: 0, Id: 0 }).await;
-    let revived_hp = client.receive::<S_CREATURE_CHANGE_HP>().await;
+    let revived_hp = client.receive_next::<S_CREATURE_CHANGE_HP>().await;
     let expected = revived_hp.MaxHp * 3 / 10;
     assert_eq!(revived_hp.CurHp, expected);
     client.expect(opcode::S_PLAYER_CHANGE_MP).await;
@@ -285,13 +297,7 @@ async fn ambient_critters_world_npc_dialogs_held_skills_and_logout_ui_settings_w
     let mut saw_villager_marker = false;
     let mut saw_world_marker = false;
     for _ in 0..4 {
-        let packet = tokio::time::timeout(
-            Duration::from_secs(2),
-            read_frame(&mut client.stream, &mut client.crypto.inbound),
-        )
-        .await
-        .unwrap()
-        .unwrap();
+        let packet = client.read().await;
         match field_u16(&packet, 2).unwrap() {
             opcode::S_SPAWN_NPC => {
                 let npc = S_SPAWN_NPC::decode(&packet).unwrap();
@@ -358,7 +364,8 @@ async fn ambient_critters_world_npc_dialogs_held_skills_and_logout_ui_settings_w
     client
         .write(frame(opcode::C_RETURN_TO_LOBBY, &[]).unwrap())
         .await;
-    client.expect(opcode::S_PREPARE_RETURN_TO_LOBBY).await;
+    // The combat stance ends on its own clock.
+    client.receive_next::<S_PREPARE_RETURN_TO_LOBBY>().await;
     client.expect(opcode::S_RETURN_TO_LOBBY).await;
     client
         .send(C_SAVE_CLIENT_USER_SETTING {
@@ -503,13 +510,7 @@ async fn npc_perception_turns_to_watch_axe_block_deals_no_damage_and_melee_hits_
     client.expect(opcode::S_NPC_TARGET_USER).await;
     // Wait for player's S_ACTION_END and verify no second hit from the player occurred.
     loop {
-        let packet = tokio::time::timeout(
-            Duration::from_secs(2),
-            read_frame(&mut client.stream, &mut client.crypto.inbound),
-        )
-        .await
-        .unwrap()
-        .unwrap();
+        let packet = client.read().await;
         match field_u16(&packet, 2).unwrap() {
             opcode::S_EACH_SKILL_RESULT => {
                 let r = S_EACH_SKILL_RESULT::decode(&packet).unwrap();
@@ -1015,7 +1016,7 @@ async fn server_dialog_close_resumes_patrol_without_a_client_close_event() {
         Value: 0,
     };
     client.send(open.clone()).await;
-    let stop = tokio::time::timeout(Duration::from_secs(3), async {
+    let stop = tokio::time::timeout(Duration::from_secs(30), async {
         loop {
             let movement = client.receive_next::<S_NPC_LOCATION>().await;
             if movement.MoveType == 7 {
@@ -1041,7 +1042,7 @@ async fn server_dialog_close_resumes_patrol_without_a_client_close_event() {
     let mut cancelled = false;
     let mut acknowledged = false;
     let mut resumed = None;
-    tokio::time::timeout(Duration::from_secs(3), async {
+    tokio::time::timeout(Duration::from_secs(30), async {
         while !acknowledged || !closed || !cancelled || resumed.is_none() {
             let bytes = client.read().await;
             match field_u16(&bytes, 2).unwrap() {

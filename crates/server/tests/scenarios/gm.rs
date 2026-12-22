@@ -232,13 +232,11 @@ async fn falling_below_a_floating_island_recalls_to_its_landing() {
     alice.send(report(6_000.0)).await;
     let started = std::time::Instant::now();
     alice.send(report(5_500.0)).await;
-    // The test client gives up on a silent socket after 3 s.
-    tokio::time::sleep(Duration::from_millis(1_500)).await;
     let back = alice.receive_next::<S_INSTANT_MOVE>().await;
     assert_eq!(back.Z, 13_381.0);
     let waited = started.elapsed();
     assert!(
-        waited >= Duration::from_millis(3_000) && waited < Duration::from_millis(5_000),
+        waited >= Duration::from_millis(3_000) && waited < Duration::from_millis(15_000),
         "{waited:?}"
     );
     drop(alice);

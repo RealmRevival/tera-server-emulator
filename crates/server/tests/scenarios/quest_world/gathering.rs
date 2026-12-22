@@ -2,6 +2,18 @@
 
 use super::*;
 
+/// The next frame, which must be a `P`. The node picked first may grow again before it.
+async fn beside_growth<P: Packet>(client: &mut TestClient) -> P {
+    loop {
+        let frame = client.read().await;
+        let read = field_u16(&frame, 2).unwrap();
+        if read != opcode::S_SPAWN_COLLECTION {
+            assert_eq!(read, P::OPCODE);
+            return P::decode(&frame).unwrap();
+        }
+    }
+}
+
 #[tokio::test]
 async fn counted_gather_requires_two_collections_before_delivery() {
     let temp = tempfile::tempdir().unwrap();
@@ -55,34 +67,53 @@ async fn counted_gather_requires_two_collections_before_delivery() {
                 GameId: node.GameId,
             })
             .await;
-        client.expect(opcode::S_COLLECTION_PICKSTART).await;
-        assert_eq!(client.receive::<S_COLLECTION_PICKEND>().await.Type, 3);
+        beside_growth::<S_COLLECTION_PICKSTART>(&mut client).await;
         assert_eq!(
-            client.receive::<S_DESPAWN_COLLECTION>().await.GameId,
+            beside_growth::<S_COLLECTION_PICKEND>(&mut client)
+                .await
+                .Type,
+            3
+        );
+        assert_eq!(
+            beside_growth::<S_DESPAWN_COLLECTION>(&mut client)
+                .await
+                .GameId,
             node.GameId
         );
         assert_eq!(
-            client.receive::<S_PLAYER_CHANGE_EXP>().await.GainedTotalExp,
+            beside_growth::<S_PLAYER_CHANGE_EXP>(&mut client)
+                .await
+                .GainedTotalExp,
             196
         );
         // A collection only counts: the quest's task stays, so it is updated, not resent.
-        let update = client.receive::<S_UPDATE_QUEST>().await;
+        let update = beside_growth::<S_UPDATE_QUEST>(&mut client).await;
         assert_eq!((update.Id, update.DbId), (4013, 4013));
         let store = Store::open(&path).unwrap();
         assert_eq!(store.quest_journal(1).unwrap()[0].progress, progress);
         if progress == 1 {
             client.send(contact.clone()).await;
             // Nothing to deliver yet: the menu has no quest entry (and no Goodbye button).
-            let menu = client.receive::<S_DIALOG>().await;
+            let menu = beside_growth::<S_DIALOG>(&mut client).await;
             assert!(menu.Buttons.is_empty());
         }
     }
-    assert_eq!(client.receive::<S_QUEST_VILLAGER_INFO>().await.Marker, 19);
+    assert_eq!(
+        beside_growth::<S_QUEST_VILLAGER_INFO>(&mut client)
+            .await
+            .Marker,
+        19
+    );
     client.send(contact).await;
     next_quest_snapshot(&mut client).await;
-    assert_eq!(client.receive::<S_QUEST_VILLAGER_INFO>().await.Marker, 4);
+    assert_eq!(
+        beside_growth::<S_QUEST_VILLAGER_INFO>(&mut client)
+            .await
+            .Marker,
+        4
+    );
     assert!(
-        client.receive::<S_DIALOG>().await.Buttons[0]
+        beside_growth::<S_DIALOG>(&mut client).await.Buttons[0]
             .Text
             .starts_with("Complete ")
     );

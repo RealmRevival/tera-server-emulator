@@ -149,7 +149,8 @@ async fn a_locked_skill_works_only_while_an_abnormality_unlocks_its_category() {
         (1u64 << 28) | 10100
     );
 
-    afflict(&mut client, 201_000, 1_000).await;
+    // The skill it unlocks ends it.
+    afflict(&mut client, 201_000, 60_000).await;
     let notice = client.receive_next::<S_SKILL_CATEGORY>().await;
     assert_eq!((notice.Category, notice.Enabled), (LOCKED, true));
     client.send(cast(10100)).await;
@@ -171,7 +172,7 @@ const STUN: u32 = 900;
 const SLOW: u32 = 901;
 const WARD: u32 = 500;
 
-/// What the wolf's first bites did to a player with an immunity.
+/// What three bites of a wolf did to a player with an immunity.
 #[derive(Debug, Default)]
 struct Bitten {
     attacks: usize,
@@ -181,7 +182,7 @@ struct Bitten {
 }
 
 /// Lets an aggressive wolf, whose bite stuns and slows, bite a player who carries an immunity
-/// with the bit mask `mask`.
+/// with the bit mask `mask`. The wolf waits out of reach until the immunity has begun.
 async fn bitten(mask: u32) -> Bitten {
     let temp = tempfile::tempdir().unwrap();
     let db = test_store(&temp.path().join("test.db"));
@@ -193,7 +194,7 @@ async fn bitten(mask: u32) -> Bitten {
             "Name": "Fierce Wolf", "Level": 5, "MaxHp": 5000,
             "Behavior": {"Aggressive": true, "AggroRadius": 300.0, "AttackRange": 250.0,
                 "AttackDamage": 60, "AttackCooldownMs": 200},
-            "Spawns": [{"ZoneId": 5, "X": 16280.0, "Y": 1253.0, "Z": -4410.0}]
+            "Spawns": [{"ZoneId": 5, "X": 17260.0, "Y": 1253.0, "Z": -4410.0}]
         }]}"#,
     );
     write(
@@ -219,8 +220,9 @@ async fn bitten(mask: u32) -> Bitten {
     let mut client = TestClient::connect(address, "first", 1).await;
     let player = player_game_id(1);
     afflict(&mut client, WARD, 60_000).await;
+    move_to(&mut client, 17_240.0).await;
     let mut seen = Bitten::default();
-    // The fourth bite begins after the first three have landed.
+    // The fourth attack begins when the third is over.
     while seen.attacks < 4 {
         let packet = client.read().await;
         match field_u16(&packet, 2).unwrap() {
@@ -233,6 +235,9 @@ async fn bitten(mask: u32) -> Bitten {
             opcode::S_ABNORMALITY_BEGIN => {
                 let begin = S_ABNORMALITY_BEGIN::decode(&packet).unwrap();
                 seen.begun.insert(begin.Id);
+            }
+            opcode::S_ABNORMALITY_END => {
+                assert_ne!(S_ABNORMALITY_END::decode(&packet).unwrap().Id, WARD);
             }
             _ => {}
         }
@@ -262,7 +267,6 @@ async fn immunity_to_damage_takes_the_hit_and_its_debuffs_but_no_harm() {
 async fn immunity_to_attacks_lets_them_pass() {
     // Stone Skin: attacks (1) and debuffs (8).
     let seen = bitten(9).await;
-    assert!(seen.attacks > 0);
     assert!(seen.changes.is_empty(), "{seen:?}");
     assert!(seen.begun.is_empty(), "{seen:?}");
 }

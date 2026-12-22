@@ -15,7 +15,9 @@ const RIDE: u32 = 111_100;
 const KNOCKDOWN: u64 = (1 << 32) | (2 << 28) | 1_010_102;
 /// A boss of the client that nothing throws down.
 const BOSS: (u16, u32) = (126, 5000);
-const START: [f32; 3] = [16260.0, 1253.0, -4410.0];
+const START: [f32; 3] = [17260.0, 1253.0, -4410.0];
+/// Where characters enter the world, out of the monster's sight.
+const ENTRY_X: f32 = 16260.0;
 
 fn skill(id: u32) -> C_START_SKILL {
     C_START_SKILL {
@@ -27,7 +29,8 @@ fn skill(id: u32) -> C_START_SKILL {
     }
 }
 
-/// A Warrior beside a wolf that bites once, 400 ms after it began, with an area that has this
+/// A Warrior and a wolf 1,000 units away. Its first skill at `START` or a step there brings the
+/// Warrior beside the wolf, which then bites once, 400 ms after it began, with an area that has this
 /// `reaction`. A knockdown takes `lasts` ms, of which 200 to fall.
 async fn beside_a_wolf(
     temp: &tempfile::TempDir,
@@ -41,7 +44,7 @@ async fn beside_a_wolf(
         r#"{"Npcs":[{"Npc":{"HuntingZoneId":9,"TemplateId":502},"Name":"Wolf","Level":1,"MaxHp":5000,
             "Behavior":{"Aggressive":true,"AggroRadius":300.0,"AttackRange":250.0,"AttackDamage":10,
             "AttackCooldownMs":60000},
-            "Spawns":[{"ZoneId":5,"X":16280.0,"Y":1253.0,"Z":-4410.0}]}]}"#,
+            "Spawns":[{"ZoneId":5,"X":17280.0,"Y":1253.0,"Z":-4410.0}]}]}"#,
     );
     write(
         "npc_skills.json",
@@ -129,7 +132,7 @@ const CERTAIN: &str =
 #[tokio::test]
 async fn a_player_thrown_down_cannot_act_until_the_reaction_ends() {
     let temp = tempfile::tempdir().unwrap();
-    let (mut client, server) = beside_a_wolf(&temp, CERTAIN, 700).await;
+    let (mut client, server) = beside_a_wolf(&temp, CERTAIN, 2_000).await;
     client.send(skill(SWING)).await;
     let (hit, before) = bitten(&mut client).await;
     // The swing ends first, for the reason of a reaction.
@@ -196,10 +199,14 @@ async fn a_rider_gets_off_by_a_skill_or_a_knockdown_but_not_by_a_refused_skill()
     for by_skill in [true, false] {
         let temp = tempfile::tempdir().unwrap();
         let (mut client, server) = beside_a_wolf(&temp, CERTAIN, 700).await;
-        client.send(skill(RIDE)).await;
+        let far = |id| C_START_SKILL {
+            X: ENTRY_X,
+            ..skill(id)
+        };
+        client.send(far(RIDE)).await;
         assert_eq!(client.receive_next::<S_MOUNT_VEHICLE>().await.Id, 261);
         // Nobody can get up who stands: the rider stays on.
-        client.send(skill(RETALIATE)).await;
+        client.send(far(RETALIATE)).await;
         loop {
             let packet = client.read().await;
             match field_u16(&packet, 2).unwrap() {
@@ -210,6 +217,8 @@ async fn a_rider_gets_off_by_a_skill_or_a_knockdown_but_not_by_a_refused_skill()
         }
         if by_skill {
             client.send(skill(SWING)).await;
+        } else {
+            move_to(&mut client, START[0]).await;
         }
         // The client learns of it before the skill, or after the hit, and of its speed.
         let (mut hit, mut off) = (false, false);
@@ -242,6 +251,7 @@ async fn a_player_gets_up_with_a_skill_or_by_moving() {
         // Nobody can get up who does not lie on the ground.
         client.send(skill(RETALIATE)).await;
         client.receive_next::<S_CANNOT_START_SKILL>().await;
+        move_to(&mut client, START[0]).await;
         let (hit, _) = bitten(&mut client).await;
         assert_eq!(hit.ReactionSkillId, KNOCKDOWN);
         let end = if by_skill {
@@ -275,6 +285,7 @@ async fn a_knockdown_keeps_the_stun_of_its_hit_away_and_a_stun_the_stagger() {
     for (reaction, down, stunned) in [(CERTAIN, true, false), (stagger, false, true)] {
         let temp = tempfile::tempdir().unwrap();
         let (mut client, server) = beside_a_wolf(&temp, reaction, 700).await;
+        move_to(&mut client, START[0]).await;
         let (hit, before) = bitten(&mut client).await;
         assert_eq!(hit.ReactionEnable, down);
         // Whatever the hit causes follows it.
@@ -358,7 +369,7 @@ async fn beside_a_monster(
     );
     write(
         "spawns.tsv",
-        &format!("header\n5\t{hunting_zone}\t{template}\t16300\t1253\t-4410\n"),
+        &format!("header\n5\t{hunting_zone}\t{template}\t17300\t1253\t-4410\n"),
     );
     write(
         "npc_skills.json",

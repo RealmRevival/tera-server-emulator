@@ -167,13 +167,7 @@ async fn run_work_outcome(solo: bool) {
 }
 
 async fn read_packet(client: &mut TestClient) -> Vec<u8> {
-    tokio::time::timeout(
-        Duration::from_secs(3),
-        read_frame(&mut client.stream, &mut client.crypto.inbound),
-    )
-    .await
-    .expect("response deadline")
-    .unwrap()
+    client.read().await
 }
 
 async fn receive_matching<P: Packet>(client: &mut TestClient, matches: impl Fn(&P) -> bool) -> P {

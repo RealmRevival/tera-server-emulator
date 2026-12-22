@@ -100,19 +100,20 @@ const SLOW: &str = r#"[{"Id":600400,"DurationMs":7000,"IsBuff":false}]"#;
 
 #[tokio::test]
 async fn a_trap_outlives_the_cast_and_bursts_once_under_a_monster() {
-    let skills = trap(5_000);
+    let skills = trap(60_000);
     with_mob(5, 40.0, (&skills, SLOW), |mut client, mob| async move {
+        let asked = Instant::now();
         client.send(cast(90_100)).await;
         let spawned = until::<S_SPAWN_PROJECTILE>(&mut client).await;
         assert!(decoded::<S_EACH_SKILL_RESULT>(&spawned).is_empty());
-        let laid = Instant::now();
         let projectile = S_SPAWN_PROJECTILE::decode(spawned.last().unwrap()).unwrap();
         assert_eq!(projectile.SkillId, (1 << 28) | 90_120);
         assert!((projectile.X - 16_278.0).abs() < 1.0, "{}", projectile.X);
 
         let frames = until::<S_DESPAWN_PROJECTILE>(&mut client).await;
-        assert!(laid.elapsed() >= Duration::from_millis(450));
-        assert!(laid.elapsed() < Duration::from_millis(3_000));
+        // Laid after 100 ms, it bursts 500 ms later, long before its 60 s are over.
+        assert!(asked.elapsed() >= Duration::from_millis(600));
+        assert!(asked.elapsed() < Duration::from_secs(30));
         let hits = decoded::<S_EACH_SKILL_RESULT>(&frames);
         assert_eq!(hits.len(), 1);
         assert_eq!((hits[0].Target, hits[0].SkillId), (mob, (1 << 28) | 90_120));

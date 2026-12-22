@@ -95,7 +95,7 @@ async fn castanic_running_buff_and_warrior_roll_use_separate_resources() {
         temp.path().join("player_skills.json"),
         r#"[
             {"TemplateId":10701,"SkillId":9020100,"CooldownMs":1800000,"StageDurationsMs":[500],"IsNonDamaging":true,"SelfAbnormalities":[{"DelayMs":300,"AbnormalityId":90300}]},
-            {"TemplateId":10701,"SkillId":20100,"StaminaCost":500,"IsNonDamaging":true,"StageDurationsMs":[150]},
+            {"TemplateId":10701,"SkillId":20100,"StaminaCost":500,"IsNonDamaging":true,"StageDurationsMs":[20]},
             {"TemplateId":10701,"SkillId":10100,"IsNonDamaging":true,"StageDurationsMs":[150]}
         ]"#,
     )
@@ -155,8 +155,8 @@ async fn castanic_running_buff_and_warrior_roll_use_separate_resources() {
     let stats = client.receive::<S_PLAYER_STAT_UPDATE>().await;
     assert_eq!((stats.RunSpeedBonus, stats.Stamina), (30, 0));
     client.expect(opcode::S_ACTION_STAGE).await;
-    client.expect(opcode::S_ACTION_END).await;
-    let recovery = client.receive::<S_PLAYER_CHANGE_STAMINA>().await;
+    // The recovery runs on its own clock, not on that of the skill.
+    let recovery = client.receive_next::<S_PLAYER_CHANGE_STAMINA>().await;
     assert_eq!((recovery.Current, recovery.MaxBonus), (150, 0));
     drop(client);
     server.await.unwrap();
