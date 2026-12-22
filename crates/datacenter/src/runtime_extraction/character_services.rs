@@ -8,7 +8,10 @@ use std::{
 
 use serde::Serialize;
 
-use crate::{Decomposition, Document, FixedOutput, cache::QuestItemAmount, export::write_json};
+use crate::{
+    CompanionTemplate, Companions, Decomposition, Document, FixedOutput, QuestNpc,
+    cache::QuestItemAmount, export::write_json,
+};
 
 use super::{class_index, fields, first_child, gear::GearTables, rows, sheets};
 
@@ -39,6 +42,9 @@ pub(crate) fn write(
         &inventory_expansion(doc)?,
     )?;
     write_table(directory, counts, "decompositions", &decompositions(doc)?)?;
+    let companions = companions(doc)?;
+    write_json(&directory.join("companions.json"), &companions)?;
+    counts.insert("companions", companions.templates.len());
     write_table(directory, counts, "skill_polishing", &skill_polishing(doc)?)?;
     write_table(
         directory,
@@ -304,6 +310,39 @@ fn decompositions(doc: &Document) -> io::Result<Vec<Decomposition>> {
         }
     }
     Ok(found)
+}
+
+fn companions(doc: &Document) -> io::Result<Companions> {
+    let mut templates = BTreeMap::new();
+    rows(doc, "ServantData", |row| {
+        let id = row.integer("id", 0);
+        let template_id = row.number("npcTemplateId");
+        if id > 0
+            && template_id > 0
+            && let Ok(hunting_zone_id) = u16::try_from(row.integer("huntingZoneId", 0))
+        {
+            let template = CompanionTemplate {
+                id,
+                partner: row.text("type").eq_ignore_ascii_case("Partner"),
+                npc: QuestNpc {
+                    hunting_zone_id,
+                    template_id,
+                },
+                max_energy: row.integer("maxEnergy", 0).max(0),
+                name: row.text("defaultName").to_owned(),
+            };
+            templates.insert(id, template);
+        }
+    })?;
+    let mut storage = 0;
+    for sheet in sheets(doc, "ServantConfig")? {
+        let size = fields(doc, first_child(doc, Some(sheet), "Storage")?)?;
+        storage = storage.max(size.number("initSize"));
+    }
+    Ok(Companions {
+        storage,
+        templates: templates.into_values().collect(),
+    })
 }
 
 /// One price of `InventoryExpansionCost`: `Container` 0 is the bag, 1 an extra pocket;

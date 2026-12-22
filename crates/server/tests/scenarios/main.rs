@@ -26,6 +26,7 @@ mod abnormality_lifecycle;
 mod abnormality_stats;
 mod blocks;
 mod combat;
+mod companions;
 mod dismantling;
 mod duels;
 mod fallback_usage;

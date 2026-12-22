@@ -19,8 +19,7 @@ where
 }
 
 use crate::{
-    ActorTemplate, CombatCatalog, ConfiguredNpcRule, GatheringNode, ItemCatalog, QuestActor,
-    QuestArea, Storefront,
+    CombatCatalog, ConfiguredNpcRule, GatheringNode, ItemCatalog, QuestActor, QuestArea, Storefront,
 };
 
 mod abnormalities;
@@ -71,6 +70,33 @@ pub struct WorkshopRecipe {
     pub cost: i64,
 }
 
+/// The pets and partners players can own (`ServantData`) and the room for them.
+#[derive(Clone, Default, Deserialize, Serialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct Companions {
+    /// Companions a character can keep at first (`ServantConfig/Storage@initSize`).
+    pub storage: u32,
+    pub templates: Vec<CompanionTemplate>,
+}
+
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct CompanionTemplate {
+    pub id: i32,
+    /// A partner; otherwise a pet.
+    pub partner: bool,
+    pub npc: QuestNpc,
+    pub max_energy: i32,
+    /// `defaultName`, a reference the client resolves (`@servant:1`).
+    pub name: String,
+}
+
+impl Companions {
+    pub fn get(&self, id: i32) -> Option<&CompanionTemplate> {
+        self.templates.iter().find(|template| template.id == id)
+    }
+}
+
 /// Prices of more bag and pocket slots, each list by expansion step.
 #[derive(Clone, Default)]
 pub struct InventoryExpansion {
@@ -109,6 +135,7 @@ pub struct FixedOutput {
 pub struct RuntimeCatalog {
     decompositions: HashMap<u32, Decomposition>,
     pub inventory_expansion: InventoryExpansion,
+    pub companions: Companions,
     pub workshop: Workshop,
     pub items: ItemCatalog,
     pub combat: CombatCatalog,
@@ -123,7 +150,6 @@ pub struct RuntimeCatalog {
     template_skills: HashMap<u32, Vec<u64>>,
     upgrades: HashMap<u32, UpgradeRule>,
     storefronts: Vec<Storefront>,
-    companion_items: HashMap<u32, Option<ActorTemplate>>,
     gathering_nodes: HashMap<i32, Vec<GatheringNode>>,
     quest_actors: Vec<QuestActor>,
     document_texts: HashMap<u32, u32>,
@@ -256,22 +282,12 @@ struct GameplayRules {
     upgrades: Vec<UpgradeRule>,
     #[serde(rename = "Storefronts", alias = "storefronts", default)]
     storefronts: Vec<Storefront>,
-    #[serde(rename = "Companions", alias = "companions", default)]
-    companions: Vec<CompanionRegistration>,
     #[serde(rename = "GatheringNodes", alias = "gatheringNodes", default)]
     gathering_nodes: Vec<GatheringNode>,
     #[serde(rename = "QuestActors", alias = "questActors", default)]
     quest_actors: Vec<QuestActor>,
     #[serde(rename = "Npcs", alias = "npcs", default)]
     npcs: Vec<ConfiguredNpcRule>,
-}
-
-#[derive(Deserialize)]
-struct CompanionRegistration {
-    #[serde(rename = "ItemId", alias = "itemId")]
-    item_id: u32,
-    #[serde(rename = "Template", alias = "template", default)]
-    template: Option<ActorTemplate>,
 }
 
 impl RuntimeCatalog {

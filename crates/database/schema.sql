@@ -34,11 +34,20 @@ CREATE TABLE IF NOT EXISTS equipment_wear (
 CREATE INDEX IF NOT EXISTS idx_inventory_char ON inventory_items(character_id, container, slot);
 CREATE TABLE IF NOT EXISTS inventory_seeded (character_id INTEGER PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS equipment_seeded (character_id INTEGER PRIMARY KEY);
-CREATE TABLE IF NOT EXISTS character_companions (
+CREATE TABLE IF NOT EXISTS owned_companions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
     character_id INTEGER NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
-    item_id INTEGER NOT NULL,
-    PRIMARY KEY (character_id, item_id)
+    template INTEGER NOT NULL,
+    name TEXT NOT NULL DEFAULT '',
+    level INTEGER NOT NULL DEFAULT 1,
+    exp INTEGER NOT NULL DEFAULT 0,
+    energy INTEGER NOT NULL,
+    fellowship INTEGER NOT NULL DEFAULT 1,
+    expires_at INTEGER NOT NULL DEFAULT 0,
+    slot_order INTEGER NOT NULL DEFAULT -1,
+    active INTEGER NOT NULL DEFAULT 0
 );
+CREATE INDEX IF NOT EXISTS idx_companions_char ON owned_companions(character_id);
 CREATE TABLE IF NOT EXISTS character_dungeon_entries (
     character_id INTEGER NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
     continent_id INTEGER NOT NULL,

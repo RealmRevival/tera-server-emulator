@@ -2,6 +2,7 @@
 pub use rusqlite::Result as StoreResult;
 mod abnormalities;
 mod achievements;
+mod companions;
 mod contacts;
 mod gm;
 mod inventory;
@@ -11,6 +12,7 @@ mod quest_progress;
 mod services;
 mod settings;
 pub use abnormalities::SavedAbnormality;
+pub use companions::{AdoptOutcome, Companion, NewCompanion};
 pub use contacts::{Contact, ContactList};
 pub use inventory::{
     Container, DismantleInput, DismantleOutcome, DismantleOutput, ExpandOutcome, ExpansionCost,

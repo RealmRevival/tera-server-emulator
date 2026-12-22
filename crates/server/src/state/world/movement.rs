@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-//! Position changes, teleports, mounts and the companion.
+//! Position changes, teleports, mounts and followers.
 
 use super::*;
+use crate::followers::{self, Follower, FollowerKind};
 
 impl Visit {
     pub(crate) fn reaction_motion(
@@ -113,7 +114,8 @@ impl Visit {
         self.dialogs.leave_space();
         self.gathering = Gathering::default();
         self.contracts.clear();
-        self.companion_tick = None;
+        self.follower_tick = None;
+        self.companion_leaves_at = None;
         self.item_sections.clear();
         self.work_objects.clear();
         self.visible_npcs.clear();
@@ -187,50 +189,75 @@ impl Visit {
         Ok(vec![frame, self.build_stat_update().encode()?])
     }
 
-    pub fn set_companion(&mut self, companion: Option<S_SPAWN_NPC>) -> io::Result<Vec<Vec<u8>>> {
+    /// Replaces the follower of one kind; the frames are for its owner.
+    pub fn set_follower(
+        &mut self,
+        kind: FollowerKind,
+        follower: Option<Follower>,
+    ) -> io::Result<Vec<Vec<u8>>> {
         let owner = self.character().Id;
         let mut online = self.online.lock();
         let Some(player) = online.players.get_mut(&owner) else {
             return Ok(Vec::new());
         };
         let mut frames = Vec::new();
-        if let Some(previous) = &player.companion {
-            frames.push(actors::despawn(previous).encode()?);
+        if let Some(index) = player.followers.iter().position(|old| old.kind() == kind) {
+            let old = player.followers.remove(index);
+            frames.push(old.dismiss()?);
         }
-        if let Some(actor) = &companion {
-            frames.push(actor.encode()?);
+        if let Some(new) = follower {
+            frames.push(new.spawn(followers::SUMMON)?);
+            player.followers.push(new);
         }
-        player.companion = companion;
-        self.companion_tick = None;
-        online.reconcile_companions(owner)?;
+        online.reconcile_followers(owner)?;
         Ok(frames)
     }
 
-    /// The player's companion actor, if one follows them.
-    pub fn companion(&self) -> Option<S_SPAWN_NPC> {
-        self.online
-            .lock()
-            .players
-            .get(&self.character().Id)
-            .and_then(|player| player.companion.clone())
+    /// Everyone who follows the player now.
+    pub(crate) fn followers(&self) -> Vec<Follower> {
+        let online = self.online.lock();
+        let player = online.players.get(&self.character().Id);
+        player.map_or_else(Vec::new, |player| player.followers.clone())
     }
 
-    pub fn move_companion(&mut self) -> io::Result<Vec<Vec<u8>>> {
-        let frame = companions::follow(&mut self.online.lock(), self.character().Id)?;
-        self.companion_tick = frame.as_ref().map(|_| companions::next_tick());
-        Ok(frame.into_iter().collect())
+    fn follower<T>(&self, read: impl Fn(&Follower) -> Option<T>) -> Option<T> {
+        let online = self.online.lock();
+        let player = online.players.get(&self.character().Id)?;
+        player.followers.iter().find_map(read)
     }
 
-    pub fn schedule_companion(&mut self) {
-        if self.companion_tick.is_none()
+    /// The NPC the player escorts.
+    pub fn escorted(&self) -> Option<S_SPAWN_NPC> {
+        self.follower(|follower| match follower {
+            Follower::Escort(actor) => Some(actor.clone()),
+            Follower::Companion(_) => None,
+        })
+    }
+
+    /// The companion that is out, by its own ID.
+    pub fn companion_id(&self) -> Option<u64> {
+        self.follower(|follower| match follower {
+            Follower::Companion(actor) => Some(actor.CompanionId),
+            Follower::Escort(_) => None,
+        })
+    }
+
+    pub fn move_followers(&mut self) -> io::Result<Vec<Vec<u8>>> {
+        let frames = followers::follow(&mut self.online.lock(), self.character().Id)?;
+        self.follower_tick = (!frames.is_empty()).then(followers::next_tick);
+        Ok(frames)
+    }
+
+    pub fn schedule_followers(&mut self) {
+        if self.follower_tick.is_none()
             && self
                 .online
                 .lock()
                 .players
                 .get(&self.character().Id)
-                .is_some_and(|player| player.companion.is_some())
+                .is_some_and(|player| !player.followers.is_empty())
         {
-            self.companion_tick = Some(companions::next_tick());
+            self.follower_tick = Some(followers::next_tick());
         }
     }
 }

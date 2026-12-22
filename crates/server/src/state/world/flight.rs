@@ -64,16 +64,17 @@ impl Visit {
         self.landed = true;
     }
 
-    /// Brings the companion to the landing: it cannot follow a flight on foot.
-    pub(crate) fn fetch_companion(&mut self) -> io::Result<Vec<Vec<u8>>> {
-        let Some(mut companion) = self.companion() else {
-            return Ok(Vec::new());
-        };
-        let (_, [x, y, z]) = self.location();
-        (companion.X, companion.Y, companion.Z) = (x, y, z);
-        // Leaving and coming back shows it at the new place to everyone.
-        let mut frames = self.set_companion(None)?;
-        frames.extend(self.set_companion(Some(companion))?);
+    /// Brings the companion and an escorted NPC to the landing: they cannot follow a flight on
+    /// foot.
+    pub(crate) fn fetch_followers(&mut self) -> io::Result<Vec<Vec<u8>>> {
+        let (_, xyz) = self.location();
+        let mut frames = Vec::new();
+        for mut follower in self.followers() {
+            follower.put(xyz);
+            // Leaving and coming back shows it at the new place to everyone.
+            frames.extend(self.set_follower(follower.kind(), None)?);
+            frames.extend(self.set_follower(follower.kind(), Some(follower))?);
+        }
         Ok(frames)
     }
 

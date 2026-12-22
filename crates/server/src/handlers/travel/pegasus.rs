@@ -296,7 +296,7 @@ pub(crate) fn tick(catalog: &RuntimeCatalog, visit: &mut Visit) -> io::Result<Pr
     progress.frames.extend(dismount(visit)?);
     let (zone, xyz, heading) = flight.landing;
     if zone == visit.location().0 {
-        progress.frames.extend(visit.fetch_companion()?);
+        progress.frames.extend(visit.fetch_followers()?);
         progress.landed = true;
     } else {
         progress

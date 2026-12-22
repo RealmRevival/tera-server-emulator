@@ -4,9 +4,7 @@
 
 use crate::merchant::Merchant;
 use crate::{
-    actors,
     combat::CombatState,
-    companions,
     dialog::Dialogs,
     gathering::Gathering,
     npcs::{WorldSpace, broadcast_npc_viewers, broadcast_space_except},
@@ -104,7 +102,9 @@ pub struct Visit {
     pub(crate) encounter_deadline: Option<tokio::time::Instant>,
     pub mount_id: u32,
     abnormalities: Abnormalities,
-    pub companion_tick: Option<tokio::time::Instant>,
+    pub follower_tick: Option<tokio::time::Instant>,
+    /// When the time of the companion that is out is over.
+    pub companion_leaves_at: Option<tokio::time::Instant>,
     /// Quest state that lives only for the session: escorts, defences, hidden trackers and
     /// the cached journal.
     pub quest: QuestSession,
@@ -417,7 +417,8 @@ impl Visit {
                 encounter_deadline: None,
                 mount_id: 0,
                 abnormalities: Abnormalities::default(),
-                companion_tick: None,
+                follower_tick: None,
+                companion_leaves_at: None,
                 quest: QuestSession {
                     escort: None,
                     defence: None,
@@ -514,8 +515,8 @@ impl Visit {
                 avatar: Arc::new(avatar),
                 heading: self.state.heading,
                 displayed: Default::default(),
-                companion: None,
-                displayed_companions: Default::default(),
+                followers: Vec::new(),
+                displayed_followers: Default::default(),
                 pending_despawns: Vec::new(),
                 visible_npcs: Default::default(),
                 shield: 0,

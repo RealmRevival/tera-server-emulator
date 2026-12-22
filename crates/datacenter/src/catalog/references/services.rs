@@ -26,7 +26,7 @@ pub(super) fn check(
     index: &Index,
     findings: &mut Vec<MissingReference>,
 ) -> io::Result<()> {
-    count("service tables", 16, manifest.service_tables.len())?;
+    count("service tables", 17, manifest.service_tables.len())?;
     for (name, file, field) in [
         ("skill_polishing", "skill_polishing.json", "Id"),
         ("inventory_expansion", "inventory_expansion.json", "Id"),
@@ -34,6 +34,19 @@ pub(super) fn check(
         ("teleport_destinations", "teleport_destinations.json", "Id"),
     ] {
         service(directory, manifest, name, file)?.ids(field)?;
+    }
+    let companions = service(directory, manifest, "companions", "companions.json")?;
+    let known: crate::Companions = read_json(directory, companions.name)?;
+    companions.count(known.templates.len())?;
+    let mut keys = Keys::new();
+    for template in known.templates {
+        let key = id(template.id);
+        companions.unique(&mut keys, key)?;
+        reference(
+            findings,
+            (companions.name, key, "Npc"),
+            ("npcs.tsv", npc_key(template.npc), &index.npcs),
+        );
     }
     let crest_points = service(
         directory,

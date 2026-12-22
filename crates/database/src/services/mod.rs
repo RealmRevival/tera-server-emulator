@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! Transactional SQLite persistence for gameplay services: merchant settlements, enchanting,
-//! gathering, companions, crests, parcels, and item recovery.
+//! gathering, crests, parcels, and item recovery.
 
 use rusqlite::{OptionalExtension, Result, TransactionBehavior, params};
 
@@ -550,35 +550,6 @@ impl Store {
              WHERE character_id=?1 AND slot>?2",
             params![owner, index],
         )?;
-        tx.commit()?;
-        Ok(true)
-    }
-
-    pub fn companions(&self, owner: i32) -> Result<Vec<u32>> {
-        let mut query = self.connection.prepare_cached(
-            "SELECT item_id FROM character_companions WHERE character_id=?1 ORDER BY item_id",
-        )?;
-        query.query_map([owner], |row| row.get(0))?.collect()
-    }
-
-    /// Learn a companion only if the corresponding inventory item can be consumed.
-    pub fn register_companion(
-        &mut self,
-        owner: i32,
-        item: u32,
-        db_id: Option<i64>,
-    ) -> Result<bool> {
-        let tx = self
-            .connection
-            .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        if tx.execute(
-            "INSERT OR IGNORE INTO character_companions (character_id,item_id) VALUES (?1,?2)",
-            params![owner, item],
-        )? != 1
-            || !consume_inventory_item(&tx, owner, item, db_id)?
-        {
-            return Ok(false);
-        }
         tx.commit()?;
         Ok(true)
     }

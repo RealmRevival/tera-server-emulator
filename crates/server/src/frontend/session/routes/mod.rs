@@ -82,6 +82,16 @@ pub(super) async fn run(
             Ok(Handled)
         }
         Handler::Trade => trade(session, ctx, code, packet).await,
+        Handler::Companions => {
+            // The client asks for the list while it still loads its first map.
+            let Some(active) = &mut session.visit else {
+                return Ok(Pass);
+            };
+            let (db, catalog) = (ctx.db.clone(), ctx.catalog.clone());
+            let frames = crate::companions::dispatch(db, catalog, active, code, packet).await?;
+            session.out.send_all(frames).await?;
+            Ok(Handled)
+        }
         Handler::Party => party(session, ctx, code, packet).await,
         Handler::System => system(session, ctx, code, packet).await,
         Handler::Lobby => lobby(session, ctx, code, packet).await,
@@ -229,7 +239,7 @@ async fn world_visit(
             );
         }
         replies.extend(v.dialogs.on_movement(catalog, user, location)?);
-        v.schedule_companion();
+        v.schedule_followers();
         v.update_party_position()?;
         if v.entered() && before != Some(location) {
             replies.extend(crate::item_sections::sync(v)?);
@@ -310,6 +320,7 @@ async fn world_visit(
         replies.extend(v.dialogs.spawn_actors(catalog, v.location().0, &rows)?);
         replies.extend(dialog::sync_world_npcs_with(catalog, npcs, v, &rows)?);
         replies.extend(quests::escort::sync(catalog, v, &rows)?);
+        replies.extend(crate::companions::enter(db.clone(), catalog, v).await?);
         if v.arrived_by_travel {
             replies.extend(crate::dungeons::on_arrival(db.clone(), catalog.clone(), v).await?);
         }

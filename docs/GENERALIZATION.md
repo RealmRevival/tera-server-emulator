@@ -52,6 +52,7 @@ Open, with the data that can replace them:
 | NPC walk 60, run 160, step 36 and 12 | `npcs.rs` | `NpcData/Template/Stat@walkSpeed`, `@runSpeed` | `combat/npc/speeds.tsv` supplies non-default walk/run pairs with `60`/`110` as the default. |
 | NPC attack fallbacks: damage `level × 18 + 25`, duration 600–10,000 ms, hit delay at least 150 ms | `npcs.rs` | Authored NPC skills | Fallback usage is already recorded. Remove the fallbacks once the catalog covers the observed NPCs. |
 | Player stage duration clamp 150–10,000 ms | `combat/` | Authored stage durations | Same approach as the NPC clamps above. |
+| Companion stop range 95 and speed 220 | `followers.rs` | `WorldData/FollowConfig` (60, 110 and 500) is a candidate | Not yet established that it applies to companions. |
 | Companion stop range 95 and speed 220 | `companions.rs` | `ServantConfig/ServantAi@distMarginFromOwner` (60), not in GF. `WorldData/FollowConfig` is not it: only the client reads it, for following another player | The rule is known (third pass, below) but needs the body radius of the companion, which a configured companion does not have. |
 | NPC visibility 2,048 (4,096 for wide broadcasters) and despawn 512 later; players see everyone in the zone | `npcs/presentation.rs`, `peers.rs` | A grid of 2,048-unit cells, 3×3 around the viewer, 5×5 for wide broadcasters | Kept, see the third pass below. |
 | 55 glyph points, return-to-village point | `services.rs` | No `WorldData` or `CrestData` field found. `WorldData/VillagePos` and `GlobalSysReturn` hold other return points. | Open. |

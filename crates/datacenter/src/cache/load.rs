@@ -149,6 +149,7 @@ impl RuntimeCatalog {
         Ok(Self {
             decompositions,
             inventory_expansion,
+            companions: read_json(&directory.join("companions.json"))?,
             workshop: Default::default(),
             document_texts,
             villager_services,
@@ -166,7 +167,6 @@ impl RuntimeCatalog {
             template_skills,
             upgrades: HashMap::new(),
             storefronts: Vec::new(),
-            companion_items: HashMap::new(),
             gathering_nodes: HashMap::new(),
             quest_actors: Vec::new(),
             shop_items,
@@ -232,20 +232,6 @@ impl RuntimeCatalog {
         for storefront in &rules.storefronts {
             storefront.validate()?;
         }
-        let mut companion_items = HashMap::new();
-        for companion in rules.companions {
-            if companion.item_id == 0
-                || companion.template.is_some_and(|template| !template.valid())
-                || companion_items
-                    .insert(companion.item_id, companion.template)
-                    .is_some()
-            {
-                return Err(io::Error::new(
-                    io::ErrorKind::InvalidData,
-                    "invalid or duplicate companion item",
-                ));
-            }
-        }
         let mut node_ids = HashSet::new();
         let mut gathering_nodes = HashMap::<_, Vec<_>>::new();
         for node in rules.gathering_nodes {
@@ -276,7 +262,6 @@ impl RuntimeCatalog {
         }
         self.upgrades = upgrades;
         self.storefronts = rules.storefronts;
-        self.companion_items = companion_items;
         self.gathering_nodes = gathering_nodes;
         self.quest_actors = rules.quest_actors;
         self.combat.apply_npc_rules(rules.npcs);

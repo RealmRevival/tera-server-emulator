@@ -176,7 +176,7 @@ async fn travel_clears_old_interactions_before_topology_acknowledgement() {
     assert_eq!(started.len(), 1);
     assert!(visit.gathering.deadline().is_some());
     visit.contracts.enchant = Some((11, 42));
-    visit.companion_tick = Some(tokio::time::Instant::now());
+    visit.follower_tick = Some(tokio::time::Instant::now());
     let owner = visit.game_id();
     let first = visit.dialogs.read_document(owner, 1, 2).unwrap();
     let page = S_DIALOG::decode(&first[0]).unwrap();
@@ -198,7 +198,7 @@ async fn travel_clears_old_interactions_before_topology_acknowledgement() {
     visit.teleport_to(5, [16260.0, 1253.0, -4410.0], 0).unwrap();
     assert!(visit.gathering.deadline().is_none());
     assert!(visit.contracts.enchant.is_none());
-    assert!(visit.companion_tick.is_none());
+    assert!(visit.follower_tick.is_none());
     visit.handle(opcode::C_LOAD_TOPO_FIN, &[]).unwrap();
     let second = visit.dialogs.read_document(owner, 1, 2).unwrap();
     assert_eq!(second.len(), 1, "no stale document close after reentry");
@@ -496,7 +496,7 @@ async fn periodic_damage_drains_the_shield_of_an_immune_player() {
 }
 
 #[tokio::test]
-async fn a_companion_waits_at_the_landing_of_a_flight() {
+async fn a_follower_waits_at_the_landing_of_a_flight() {
     let dir = tempfile::tempdir().unwrap();
     let db = empty_inventory_fixture(&dir.path().join("test.db"));
     let mut visit = select_first(&db, Default::default())
@@ -504,16 +504,19 @@ async fn a_companion_waits_at_the_landing_of_a_flight() {
         .unwrap()
         .unwrap();
     visit.handle(opcode::C_LOAD_TOPO_FIN, &[]).unwrap();
-    assert!(visit.fetch_companion().unwrap().is_empty());
+    assert!(visit.fetch_followers().unwrap().is_empty());
     let companion = S_SPAWN_NPC {
         GameId: 77,
         ..Default::default()
     };
-    visit.set_companion(Some(companion)).unwrap();
+    let kind = crate::followers::FollowerKind::Escort;
+    visit
+        .set_follower(kind, Some(crate::followers::Follower::Escort(companion)))
+        .unwrap();
     visit.fly_to([900.0, 800.0, 700.0], 0).unwrap();
-    let frames = visit.fetch_companion().unwrap();
+    let frames = visit.fetch_followers().unwrap();
     assert_eq!(S_DESPAWN_NPC::decode(&frames[0]).unwrap().GameId, 77);
     let shown = S_SPAWN_NPC::decode(&frames[1]).unwrap();
     assert_eq!((shown.GameId, shown.X, shown.Y), (77, 900.0, 800.0));
-    assert_eq!(visit.companion(), Some(shown));
+    assert_eq!(visit.escorted(), Some(shown));
 }

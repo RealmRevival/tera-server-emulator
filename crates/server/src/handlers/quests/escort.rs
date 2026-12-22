@@ -9,10 +9,16 @@ use std::io;
 
 use tera_database::SavedQuest;
 use tera_datacenter::{ActorTemplate, QuestNpc, RuntimeCatalog};
-use tera_protocol::packets::S_SPAWN_NPC;
 use tokio::time::{Duration, Instant};
 
-use crate::{actors, npcs::WorldNpcs, persistence::Database, social::system_chat, world::Visit};
+use crate::{
+    actors,
+    followers::{Follower, FollowerKind},
+    npcs::WorldNpcs,
+    persistence::Database,
+    social::system_chat,
+    world::Visit,
+};
 
 /// How often a running defence checks that its NPC lives.
 const DEFENCE_CHECK: Duration = Duration::from_secs(1);
@@ -36,8 +42,6 @@ pub struct Escort {
     pub quest: i32,
     pub task: i32,
     pub npc: QuestNpc,
-    /// The companion the escort replaced, restored when it ends.
-    previous: Option<S_SPAWN_NPC>,
     deadline: Option<Instant>,
     time_limit_s: u32,
 }
@@ -135,33 +139,36 @@ fn sync_escort(
         Some((row.id, row.step, task.escort_target()?, task.time_limit_s))
     });
     match (active, &visit.quest.escort) {
-        (Some((quest, task, _, _)), Some(escort))
+        (Some((quest, task, npc, _)), Some(escort))
             if escort.quest == quest && escort.task == task =>
         {
-            Ok(Vec::new())
+            // A map change leaves the NPC behind; it comes back beside the player, and a
+            // time limit keeps running.
+            if visit.escorted().is_some() {
+                return Ok(Vec::new());
+            }
+            match escort_actor(catalog, visit, npc) {
+                Some(actor) => visit.set_follower(FollowerKind::Escort, Some(actor)),
+                None => Ok(Vec::new()),
+            }
         }
         (Some((quest, task, npc, time_limit_s)), _) => {
-            let previous = match visit.quest.escort.take() {
-                Some(escort) => escort.previous,
-                None => visit.companion(),
-            };
             let Some(actor) = escort_actor(catalog, visit, npc) else {
                 return Ok(Vec::new());
             };
-            let frames = visit.set_companion(Some(actor))?;
+            let frames = visit.set_follower(FollowerKind::Escort, Some(actor))?;
             visit.quest.escort = Some(Escort {
                 quest,
                 task,
                 npc,
-                previous,
                 deadline: limit_end(time_limit_s),
                 time_limit_s,
             });
             Ok(frames)
         }
         (None, Some(_)) => {
-            let previous = visit.quest.escort.take().and_then(|escort| escort.previous);
-            visit.set_companion(previous)
+            visit.quest.escort = None;
+            visit.set_follower(FollowerKind::Escort, None)
         }
         (None, None) => Ok(Vec::new()),
     }
@@ -181,7 +188,7 @@ pub fn check_deadline(catalog: &RuntimeCatalog, visit: &mut Visit) -> io::Result
     let Some(actor) = escort_actor(catalog, visit, npc) else {
         return Ok(Vec::new());
     };
-    let mut frames = visit.set_companion(Some(actor))?;
+    let mut frames = visit.set_follower(FollowerKind::Escort, Some(actor))?;
     if let Some(escort) = visit.quest.escort.as_mut() {
         escort.deadline = limit_end(time_limit_s);
     }
@@ -192,7 +199,7 @@ pub fn check_deadline(catalog: &RuntimeCatalog, visit: &mut Visit) -> io::Result
 /// The escorted NPC when it follows the player within [`ESCORT_RANGE`].
 pub fn escorted_nearby(visit: &Visit) -> Option<QuestNpc> {
     let escort = visit.quest.escort.as_ref()?;
-    let actor = visit.companion()?;
+    let actor = visit.escorted()?;
     let (_, [x, y, z]) = visit.location();
     let distance = ((actor.X - x).powi(2) + (actor.Y - y).powi(2) + (actor.Z - z).powi(2)).sqrt();
     (actor.TemplateId == escort.npc.template_id && distance <= ESCORT_RANGE).then_some(escort.npc)
@@ -202,7 +209,7 @@ fn limit_end(time_limit_s: u32) -> Option<Instant> {
     (time_limit_s > 0).then(|| Instant::now() + Duration::from_secs(u64::from(time_limit_s)))
 }
 
-fn escort_actor(catalog: &RuntimeCatalog, visit: &Visit, npc: QuestNpc) -> Option<S_SPAWN_NPC> {
+fn escort_actor(catalog: &RuntimeCatalog, visit: &Visit, npc: QuestNpc) -> Option<Follower> {
     let template = catalog.combat.npc(npc)?;
     let (_, [x, y, z]) = visit.location();
     let mut actor = actors::spawn(
@@ -216,5 +223,5 @@ fn escort_actor(catalog: &RuntimeCatalog, visit: &Visit, npc: QuestNpc) -> Optio
     actor.Owner = visit.game_id();
     actor.Heading = visit.heading();
     actor.RunSpeed = SPEED;
-    Some(actor)
+    Some(Follower::Escort(actor))
 }
