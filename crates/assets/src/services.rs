@@ -77,6 +77,46 @@ pub fn dungeon_clear(
         .copied()
 }
 
+/// An item that evolves into another (`progression/equipment_evolution.tsv`), always with success.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Evolution {
+    pub result_id: u32,
+    pub result_enchant: u32,
+    /// Only items bound to their owner evolve.
+    pub bound_only: bool,
+    pub price: i64,
+    /// Items consumed, with their amounts.
+    pub materials: Vec<(u32, u32)>,
+}
+
+/// What `item_id` at `enchant` evolves into, if anything.
+pub fn evolution(item_id: u32, enchant: u32) -> Option<&'static Evolution> {
+    static TABLE: OnceLock<HashMap<(u32, u32), Evolution>> = OnceLock::new();
+    TABLE
+        .get_or_init(|| {
+            rows(crate::tables::EQUIPMENT_EVOLUTION)
+                .map(|row| {
+                    let materials: String = row.get(6);
+                    let evolution = Evolution {
+                        result_id: row.get(2),
+                        result_enchant: row.get(3),
+                        bound_only: row.get::<u8>(4) != 0,
+                        price: row.get(5),
+                        materials: materials
+                            .split(',')
+                            .filter_map(|entry| {
+                                let (item, amount) = entry.split_once(':')?;
+                                Some((item.parse().ok()?, amount.parse().ok()?))
+                            })
+                            .collect(),
+                    };
+                    ((row.get(0), row.get(1)), evolution)
+                })
+                .collect()
+        })
+        .get(&(item_id, enchant))
+}
+
 /// One item a world merchant sells (`services/merchant_items.tsv`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct MerchantItem {

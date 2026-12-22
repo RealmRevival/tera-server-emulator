@@ -385,6 +385,84 @@ packet C_REGISTER_ENCHANT_ITEM {
     int32 ItemId;
 }
 
+packet C_REGISTER_EVOLUTION_ITEM {
+    pad<8> Prefix;
+    int32 ContractId;
+    uint64 DbId;
+    int32 ItemId;
+}
+
+packet C_UNREGISTER_EVOLUTION_ITEM {
+    pad<8> Prefix;
+    int32 ContractId;
+    uint64 DbId;
+    int32 ItemId;
+}
+
+packet C_START_EVOLUTION {
+    pad<8> Prefix;
+    int32 ContractId;
+}
+
+packet C_REQUEST_EVOLUTION {
+    pad<8> Prefix;
+    int32 ContractId;
+    uint64 DbId;
+    int32 ItemId;
+}
+
+struct EvolutionMaterial {
+    uint32 Id;
+    uint32 Amount;
+}
+
+# Type 0 is the base chance and 6 the final one, both from 0 to 1.
+struct EvolutionChance {
+    uint32 Type;
+    float Chance;
+}
+
+packet S_REGISTER_EVOLUTION_ITEM {
+    array<EvolutionMaterial> Materials;
+    array<EvolutionChance> Chances;
+    int32 ContractId;
+    uint64 DbId;
+    uint32 ItemId;
+    uint32 ResultItemId;
+    uint32 ResultEnchant;
+    bool Damaged = false;
+    bool Masterwork = false;
+    int32 MasterworkBonus = 0;
+    uint32 Enchant;
+    uint64 Exp = 0;
+    uint64 ExpMax = 0;
+    float ItemLevel;
+    float ItemLevelMax;
+    float ResultItemLevel;
+    float ResultItemLevelMax;
+    uint64 Price;
+    bool HideChance = false;
+    float DestroyChance = 0.0f;
+    float DamageChance = 0.0f;
+}
+
+packet S_UNREGISTER_EVOLUTION_ITEM {
+    int32 ContractId;
+    uint64 DbId;
+    uint32 ItemId;
+}
+
+# Result 1 is a success.
+packet S_RESULT_EVOLUTION {
+    int32 ContractId;
+    int32 Result;
+    uint64 DbId;
+    uint32 ItemId;
+    uint32 ResultItemId;
+    int64 ResultAmount = 1;
+    uint32 ResultEnchant;
+}
+
 packet C_REQUEST_ENCHANT {
     int32 ContractId;
     uint64 DbId;

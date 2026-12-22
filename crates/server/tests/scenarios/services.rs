@@ -415,3 +415,80 @@ async fn a_parcel_reaches_the_other_character_with_the_attached_items() {
     drop(boris);
     server.await.unwrap();
 }
+
+#[tokio::test]
+async fn bound_gear_evolves_for_its_price_and_materials() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("test.db");
+    let db = empty_inventory_fixture(&path);
+    let sql = rusqlite::Connection::open(&path).unwrap();
+    sql.execute_batch(
+        "INSERT INTO inventory_items(character_id,item_id,container,slot,amount,soulbound)
+         VALUES (1,19698,0,0,1,0),(1,98523,0,1,2,0);
+         UPDATE characters SET money = 15000 WHERE id = 1;",
+    )
+    .unwrap();
+    let (address, server) = host_test_world(db.clone(), Arc::default(), None, 1).await;
+    let mut alice = TestClient::connect(address, "first", 1).await;
+    let bag = |db: &Database| {
+        let items = db.lock().items(1, tera_database::Container::Inventory);
+        items
+            .unwrap()
+            .into_iter()
+            .map(|item| (item.template, item.amount))
+            .collect::<Vec<_>>()
+    };
+    let gear = db
+        .lock()
+        .items(1, tera_database::Container::Inventory)
+        .unwrap()[0]
+        .db_id as u64;
+    alice
+        .send(C_REQUEST_CONTRACT {
+            Type: 89,
+            ..Default::default()
+        })
+        .await;
+    let contract = alice.receive_next::<S_REQUEST_CONTRACT>().await;
+    assert_eq!(contract.Type, 89);
+    let register = C_REGISTER_EVOLUTION_ITEM {
+        ContractId: contract.Id,
+        DbId: gear,
+        ItemId: 19698,
+    };
+    let request = |item: i32| C_REQUEST_EVOLUTION {
+        ContractId: contract.Id,
+        DbId: gear,
+        ItemId: item,
+    };
+    let message = |name: &str| tera_protocol::sysmsg::format(name, &[]);
+
+    // This evolution takes only gear bound to its owner.
+    alice.send(register.clone()).await;
+    let refused = alice.receive_next::<S_SYSTEM_MESSAGE>().await;
+    assert_eq!(refused.Message, message("SMT_INVALID_ENCHANT_ITEM"));
+    sql.execute_batch("UPDATE inventory_items SET soulbound = 1 WHERE item_id = 19698")
+        .unwrap();
+    alice.send(register).await;
+    let shown = alice.receive_next::<S_REGISTER_EVOLUTION_ITEM>().await;
+    assert_eq!((shown.ResultItemId, shown.Price), (19699, 10_000));
+    assert_eq!(
+        (shown.Materials[0].Id, shown.Materials[0].Amount),
+        (98523, 1)
+    );
+
+    alice.send(request(19698)).await;
+    let result = alice.receive_next::<S_RESULT_EVOLUTION>().await;
+    assert_eq!((result.Result, result.ResultItemId), (1, 19699));
+    alice.receive_next::<S_ITEMLIST>().await;
+    assert_eq!(bag(&db), [(19699, 1), (98523, 1)]);
+    assert_eq!(db.lock().money(1).unwrap(), 5_000);
+
+    // The next step costs more than is left: nothing changes.
+    alice.send(request(19699)).await;
+    let refused = alice.receive_next::<S_SYSTEM_MESSAGE>().await;
+    assert_eq!(refused.Message, message("SMT_NOT_ENOUGH_MONEY"));
+    assert_eq!(bag(&db), [(19699, 1), (98523, 1)]);
+    drop(alice);
+    server.await.unwrap();
+}

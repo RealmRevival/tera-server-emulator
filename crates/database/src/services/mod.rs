@@ -19,6 +19,24 @@ pub struct SaleStack {
     pub amount: u32,
 }
 
+/// An item changing into another: the exact item and enchant it must have, and the cost.
+pub struct ItemEvolution<'a> {
+    pub item: u32,
+    pub enchant: u32,
+    pub result: u32,
+    pub result_enchant: u32,
+    pub price: i64,
+    pub materials: &'a [(u32, u32)],
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EvolveOutcome {
+    Evolved,
+    BadItem,
+    NoMoney,
+    NoMaterial,
+}
+
 impl Store {
     pub fn progression(&self, owner: i32) -> Result<Option<CharacterProgression>> {
         self.connection
@@ -265,6 +283,46 @@ impl Store {
         )?;
         tx.commit()?;
         Ok(Some(balance))
+    }
+
+    /// Turns the item `db_id` into the result of `change` for its price and materials, all in
+    /// one transaction. The item keeps its slot, binding and wear.
+    pub fn evolve_item(
+        &mut self,
+        owner: i32,
+        db_id: i64,
+        change: &ItemEvolution<'_>,
+    ) -> Result<EvolveOutcome> {
+        let tx = self
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        // The item changes first, so a material of the same kind never consumes it.
+        let changed = tx.execute(
+            "UPDATE inventory_items SET item_id=?5, enchant=?6
+             WHERE character_id=?1 AND db_id=?2 AND item_id=?3 AND enchant=?4
+               AND container IN (0,14) AND amount=1",
+            params![
+                owner,
+                db_id,
+                change.item,
+                change.enchant,
+                change.result,
+                change.result_enchant
+            ],
+        )?;
+        if changed == 0 {
+            return Ok(EvolveOutcome::BadItem);
+        }
+        if change.price < 0 || change_balance(&tx, owner, -change.price)?.is_none() {
+            return Ok(EvolveOutcome::NoMoney);
+        }
+        for &(material, amount) in change.materials {
+            if amount == 0 || !remove_items(&tx, owner, material, amount)? {
+                return Ok(EvolveOutcome::NoMaterial);
+            }
+        }
+        tx.commit()?;
+        Ok(EvolveOutcome::Evolved)
     }
 
     /// Consume an exact potion stack and persist both pools atomically.

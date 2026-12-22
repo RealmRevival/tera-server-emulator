@@ -136,7 +136,13 @@ pub(super) async fn enchanting(
     let Some(active) = entered(&mut session.visit) else {
         return Ok(Pass);
     };
-    match enchanting::dispatch(ctx.db.clone(), ctx.catalog.clone(), active, code, packet).await? {
+    let (db, catalog) = (ctx.db.clone(), ctx.catalog.clone());
+    let mut answer =
+        enchanting::dispatch(db.clone(), catalog.clone(), active, code, packet).await?;
+    if answer.is_none() {
+        answer = crate::handlers::evolution::dispatch(db, catalog, active, code, packet).await?;
+    }
+    match answer {
         Some(frames) => {
             session.out.send_all(frames).await?;
             Ok(Handled)
