@@ -255,7 +255,14 @@ fn enchant_steps_keep_chances_costs_and_the_gaps_without_a_source() {
     assert_eq!(enchant_step(1117, 15), None, "the highest level");
     // Kaia's Fury needs one material from +10 on, and the known cost has two.
     assert!(enchant_step(1103, 9).is_some());
-    for (row, enchant) in [(1103, 10), (1106, 10), (1109, 14), (1112, 12), (1125, 0)] {
+    for (row, enchant) in [
+        (1103, 10),
+        (1106, 10),
+        (1109, 14),
+        (1112, 12),
+        (1125, 0),
+        (11207, 0),
+    ] {
         assert_eq!(enchant_step(row, enchant), None, "{row} +{enchant}");
     }
     assert_eq!(

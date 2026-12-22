@@ -436,7 +436,8 @@ packet S_REGISTER_ENCHANT_ITEM {
     int32 ContractId;
     uint64 DbId;
     uint32 ItemId;
-    byte Unk = 0;
+    # The item can evolve at its present level.
+    bool CanEvolve = false;
     bool Damaged = false;
     bool Masterwork = false;
     # Below 0: none.
@@ -459,7 +460,8 @@ packet S_UNREGISTER_ENCHANT_ITEM {
     uint32 ItemId;
 }
 
-# Result: 1 success, 2 failed, 3 lost a level, 4 damaged, 5 both, 6 to 10 a prevented loss.
+# Result: 1 success, 2 failed, 3 lost a level, 4 damaged, 5 both. With additives: 6 lost level
+# prevented, 7 damage prevented; of both, 8 the lost level, 9 the damage and 10 both prevented.
 packet S_RESULT_ENCHANT {
     int32 ContractId;
     int32 Result;

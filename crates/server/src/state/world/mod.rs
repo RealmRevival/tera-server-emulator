@@ -69,6 +69,8 @@ pub struct Visit {
     stat_inputs: Inputs,
     phase: VisitPhase,
     has_moved: bool,
+    /// When the client last reported to be moving, unless it reported a stop since.
+    moving_at: Option<Instant>,
     /// Movement speed check.
     speed_check: speed_check::SpeedCheck,
     /// When a player falling below a floating island is recalled if no report comes first.
@@ -347,6 +349,7 @@ impl Visit {
                 stat_inputs,
                 phase: VisitPhase::Selected,
                 has_moved: false,
+                moving_at: None,
                 speed_check: Default::default(),
                 reaction_report: Default::default(),
                 fall_recall_at: None,
@@ -684,6 +687,8 @@ impl Visit {
                         in_shuttle,
                         reaction,
                     )?;
+                    self.moving_at =
+                        (request.MoveType != movement::MOVE_STOP && !reaction).then(Instant::now);
                     self.state.xyz = xyz;
                     self.state.heading = request.Heading;
                     let motion = S_USER_LOCATION {

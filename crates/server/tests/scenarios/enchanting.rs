@@ -6,9 +6,9 @@ use tera_protocol::sysmsg;
 /// Weapons of rows with a certain, a costly, an unknown and a partly known enchant, one
 /// without a row, and a ring.
 const ITEMS: &str = r#"{"equipment":{},"cooldowns":{},
-    "categories":{"299011":"dual","299012":"dual","299013":"dual","299014":"dual","299015":"dual","299016":"ring"},
-    "enchant_rows":{"299011":10100,"299012":1117,"299013":1125,"299014":1103,"299016":10100},
-    "enchant_limits":{"10100":12,"1117":15,"1125":9,"1103":15},
+    "categories":{"299011":"dual","299012":"dual","299013":"dual","299014":"dual","299015":"dual","299016":"ring","299017":"dual"},
+    "enchant_rows":{"299011":10100,"299012":1117,"299013":1125,"299014":1103,"299016":10100,"299017":11207},
+    "enchant_limits":{"10100":12,"1117":15,"1125":9,"1103":15,"11207":0},
     "repair_rows":{"299012":1117}}"#;
 
 fn catalog(temp: &tempfile::TempDir) -> Arc<RuntimeCatalog> {
@@ -100,7 +100,7 @@ async fn enchanting_refuses_unfit_items_and_takes_its_costs() {
              VALUES (100,1,299011,0,0,1,0),(101,1,299011,14,1,1,0),(102,1,299016,0,1,1,0),(103,1,299011,0,2,1,12),
                     (104,1,299011,0,3,1,3),(105,1,299013,0,4,1,0),(106,1,299014,0,5,1,10),(107,1,299015,0,6,1,0),
                     (108,1,299011,0,7,1,4),(109,1,299012,0,8,1,0),(110,1,94101,0,9,12,0),
-                    (111,1,89768,0,10,4,0),(200,2,299011,0,0,1,0);
+                    (111,1,89768,0,10,4,0),(112,1,299017,0,11,1,0),(113,1,21353,0,12,2,0),(200,2,299011,0,0,1,0);
              INSERT INTO item_upgrades (instance,damaged) VALUES (104,1);",
         )
         .unwrap();
@@ -118,6 +118,8 @@ async fn enchanting_refuses_unfit_items_and_takes_its_costs() {
         (105, 299013, "SMT_INVALID_MATERIAL_ENCHANT"),
         (106, 299014, "SMT_INVALID_MATERIAL_ENCHANT"),
         (107, 299015, "SMT_INVALID_MATERIAL_ENCHANT"),
+        // A row that allows no level, although it has a certain first step.
+        (112, 299017, "SMT_INVALID_MATERIAL_ENCHANT"),
     ] {
         register(&mut alice, id, db_id, item).await;
         assert_eq!(message(&mut alice).await, text(refusal), "item {db_id}");
@@ -353,6 +355,125 @@ async fn failed_attempts_cost_levels_and_damage_items_until_a_repair() {
     assert_eq!(store.money(1).unwrap(), money - 2_000_000);
     let left = 100 - u64::from(needed);
     assert_eq!(store.amount_in_bag(1, 98502).unwrap(), left);
+}
+
+#[tokio::test]
+async fn windows_close_on_request_and_on_death_and_need_a_standing_player() {
+    let temp = tempfile::tempdir().unwrap();
+    let database = temp.path().join("test.db");
+    let db = empty_inventory_fixture(&database);
+    rusqlite::Connection::open(&database)
+        .unwrap()
+        .execute_batch(
+            "INSERT INTO inventory_items (db_id,character_id,item_id,container,slot,amount,enchant)
+             VALUES (100,1,299011,0,0,1,0),(101,1,94101,0,1,12,0),(102,1,299012,0,2,1,12),
+                    (103,1,98502,0,3,100,0);
+             INSERT INTO item_upgrades (instance,damaged) VALUES (102,1);
+             UPDATE characters SET money=1000000000 WHERE id=1;",
+        )
+        .unwrap();
+    let (address, server) = host_test_world(db.clone(), catalog(&temp), None, 1).await;
+    let mut alice = TestClient::connect(address, "first", 1).await;
+    let repair = |id| C_REQUEST_REPAIR_ITEM {
+        ContractId: id,
+        DbId: 102,
+        ItemId: 299012,
+    };
+    for kind in [88, 95] {
+        // A running player is refused; one who has stopped is not.
+        move_to(&mut alice, 16260.0).await;
+        alice
+            .send(C_REQUEST_CONTRACT {
+                Type: kind,
+                ..Default::default()
+            })
+            .await;
+        assert_eq!(
+            message(&mut alice).await,
+            text("SMT_CANNOT_CONTINUE_CONTRACT")
+        );
+        alice
+            .send(C_PLAYER_LOCATION {
+                X: 16260.0,
+                Y: 1253.0,
+                Z: -4410.0,
+                DestX: 16260.0,
+                DestY: 1253.0,
+                DestZ: -4410.0,
+                MoveType: 7,
+                ..Default::default()
+            })
+            .await;
+        let id = open(&mut alice, kind).await.Id;
+        if kind == 88 {
+            register(&mut alice, id, 100, 299011).await;
+            alice.receive_next::<S_REGISTER_ENCHANT_ITEM>().await;
+        } else {
+            alice
+                .send(C_REGISTER_REPAIR_ITEM {
+                    ContractId: id,
+                    DbId: 102,
+                    ItemId: 299012,
+                })
+                .await;
+            alice.receive_next::<S_REGISTER_REPAIR_ITEM>().await;
+        }
+        // Another contract's number closes nothing.
+        for (number, closes) in [(id + 1, false), (id, true)] {
+            alice
+                .send(C_CANCEL_CONTRACT {
+                    Type: kind,
+                    Id: number,
+                    ..Default::default()
+                })
+                .await;
+            if closes {
+                let closed = alice.receive_next::<S_CANCEL_CONTRACT>().await;
+                assert_eq!((closed.Type, closed.Id), (kind, id));
+            } else {
+                ping(&mut alice).await;
+            }
+        }
+        if kind == 88 {
+            attempt(&mut alice, id, 100, 299011).await;
+        } else {
+            alice.send(repair(id)).await;
+        }
+        ping(&mut alice).await;
+    }
+
+    // Death closes both windows, and none opens for the dead.
+    let enchant_id = open(&mut alice, 88).await.Id;
+    let repair_id = open(&mut alice, 95).await.Id;
+    alice
+        .send(C_CHAT {
+            Channel: 0,
+            Message: "/@killme".into(),
+        })
+        .await;
+    let closed = alice.receive_next::<S_CANCEL_CONTRACT>().await;
+    assert_eq!((closed.Type, closed.Id), (88, enchant_id));
+    let closed = alice.receive_next::<S_CANCEL_CONTRACT>().await;
+    assert_eq!((closed.Type, closed.Id), (95, repair_id));
+    for kind in [88, 95] {
+        alice
+            .send(C_REQUEST_CONTRACT {
+                Type: kind,
+                ..Default::default()
+            })
+            .await;
+        assert_eq!(
+            message(&mut alice).await,
+            text("SMT_CANNOT_CONTINUE_CONTRACT")
+        );
+    }
+    drop(alice);
+    server.await.unwrap();
+    let store = db.lock();
+    assert_eq!(store.item(1, 100).unwrap().unwrap().enchant, 0);
+    assert!(store.item(1, 102).unwrap().unwrap().damaged);
+    assert_eq!(store.amount_in_bag(1, 94101).unwrap(), 12);
+    assert_eq!(store.amount_in_bag(1, 98502).unwrap(), 100);
 }
 
 #[tokio::test]

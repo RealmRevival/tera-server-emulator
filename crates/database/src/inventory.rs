@@ -224,11 +224,9 @@ impl Store {
             && target.as_ref().is_some_and(|item| {
                 item.wear == 0
                     && stack.wear == 0
-                    && item.failure_bonus == 0
-                    && stack.failure_bonus == 0
                     && item.template == stack.template
-                    && item.enchant == 0
-                    && stack.enchant == 0
+                    && item.condition() == ItemCondition::default()
+                    && stack.condition() == ItemCondition::default()
                     && !item.soulbound
                     && !stack.soulbound
                     && (item.amount > 1 || stack.amount > 1)

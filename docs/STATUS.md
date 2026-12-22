@@ -160,7 +160,7 @@ Only desktop testers mark checkboxes. Source keys stay in Markdown comments. Unr
 
 ## Enchanting and repair (2026-12-22)
 
-- Contract 88 registers, unregisters, starts and attempts an enchant; contract 95 repairs damaged gear. Catalog format 74 links items to their enchant row, its highest level and their repair row; chances and costs come from `progression/enchanting.tsv` (1,591 steps) and `progression/repair.tsv` (316). Of 9,724 items with an enchant row, 8,955 can reach their maximum, 366 stop at +10 and 403 cannot be enchanted. Unit tests cover the draws, their distribution and the transaction; encrypted scenarios cover every refusal, success, lost levels, damage, repair and a disconnect. Packet layouts are read from the client; the windows are unverified on desktop. Additives, item experience and enchant scrolls are missing.
+- Contract 88 registers, unregisters, starts and attempts an enchant; contract 95 repairs damaged gear. Catalog format 74 links items to their enchant row, its highest level and their repair row; chances and costs come from `progression/enchanting.tsv` (1,590 steps) and `progression/repair.tsv` (316). Of 9,724 items with an enchant row, 8,942 can reach their maximum, 366 stop at +10 and 416 cannot be enchanted. Unit tests cover the draws, their distribution and the transaction; encrypted scenarios cover every refusal, opening while running or dead, cancelling, success, lost levels, damage, repair and a disconnect. Packet layouts are read from the client; the windows are unverified on desktop. Additives, item experience and enchant scrolls are missing.
 
 ## Glyph effects and PvP points (2026-12-22)
 

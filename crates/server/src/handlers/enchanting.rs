@@ -56,6 +56,9 @@ pub async fn dispatch(
             if C_REQUEST_CONTRACT::decode(packet)?.Type != CONTRACT {
                 return Ok(None);
             }
+            if !may_open(visit) {
+                return system_message("SMT_CANNOT_CONTINUE_CONTRACT", &[]).map(Some);
+            }
             let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
             visit.contracts.enchant = Some(ItemContract { id, item: None });
             opened(visit, CONTRACT, id).map(Some)
@@ -111,6 +114,36 @@ pub async fn dispatch(
         }
         _ => Ok(None),
     }
+}
+
+/// Whether the player can open a window that works on items: alive, standing still, on foot,
+/// and neither acting, reacting nor gathering. Moving later does not close the window.
+pub(crate) fn may_open(visit: &Visit) -> bool {
+    may_work(visit)
+        && !visit.moving()
+        && visit.reacting().is_none()
+        && !visit.gathering.in_progress()
+        && visit.mount_id == 0
+}
+
+/// Whether the player can work on an item in an open window: alive and not using a skill.
+pub(super) fn may_work(visit: &Visit) -> bool {
+    visit.vitals().hp > 0 && visit.combat.active_skill_id().is_none()
+}
+
+/// Death closes the windows of a player that work on items; being hit does not.
+pub(crate) fn end_on_death(visit: &mut Visit) -> io::Result<Vec<Vec<u8>>> {
+    let contracts = &visit.contracts;
+    if (contracts.enchant.is_none() && contracts.repair.is_none()) || visit.vitals().hp > 0 {
+        return Ok(Vec::new());
+    }
+    let enchant = visit.contracts.enchant.take().map(|open| (CONTRACT, open));
+    let repair = visit.contracts.repair.take();
+    enchant
+        .into_iter()
+        .chain(repair.map(|open| (super::repair::CONTRACT, open)))
+        .map(|(kind, open)| cancelled(visit, kind, open.id))
+        .collect()
 }
 
 pub(super) fn opened(visit: &Visit, kind: i32, id: i32) -> io::Result<Vec<Vec<u8>>> {
@@ -230,12 +263,21 @@ fn next_step(
     let (row, limit) = catalog
         .items
         .enchant_row(item.template)
+        // Some weapons link a row that allows no level at all.
+        .filter(|&(_, limit)| limit > 0)
         .ok_or("SMT_INVALID_MATERIAL_ENCHANT")?;
-    match tera_assets::enchant_step(row, item.enchant) {
-        Some(step) if item.enchant <= limit => Ok((limit, step)),
-        _ if item.enchant >= limit => Err("SMT_CANT_ENCHANT_BECAUSE_ENCAHNT_LIMIT"),
-        _ => Err("SMT_INVALID_MATERIAL_ENCHANT"),
+    if item.enchant >= limit {
+        return Err("SMT_CANT_ENCHANT_BECAUSE_ENCAHNT_LIMIT");
     }
+    tera_assets::enchant_step(row, item.enchant)
+        .map(|step| (limit, step))
+        .ok_or("SMT_INVALID_MATERIAL_ENCHANT")
+}
+
+/// Whether `item` can evolve as it is, apart from damage and costs.
+pub(super) fn can_evolve(item: &Item) -> bool {
+    tera_assets::evolution(item.template, item.enchant)
+        .is_some_and(|evolution| item.soulbound || !evolution.bound_only)
 }
 
 async fn register(
@@ -310,6 +352,7 @@ fn registered(
         ContractId: id,
         DbId: item.db_id as u64,
         ItemId: item.template,
+        CanEvolve: can_evolve(item),
         Damaged: item.damaged,
         Enchant: item.enchant,
         EnchantMax: limit,
@@ -351,8 +394,8 @@ impl Outcome {
         let lost = matches!(self, Self::LevelLost | Self::LevelLostAndDamaged);
         ItemCondition {
             // A failure never takes the first level.
-            enchant: if lost {
-                before.enchant.saturating_sub(1).max(1)
+            enchant: if lost && before.enchant > 1 {
+                before.enchant - 1
             } else {
                 before.enchant
             },
@@ -445,6 +488,12 @@ async fn enchant(
     if contract.item != Some((request.DbId, request.ItemId as u32)) {
         visit.contracts.enchant = None;
         return Ok(vec![cancelled(visit, CONTRACT, contract.id)?]);
+    }
+    if !may_work(visit) {
+        visit.contracts.enchant = None;
+        let mut frames = system_message("SMT_CANNOT_CONTINUE_CONTRACT", &[])?;
+        frames.push(cancelled(visit, CONTRACT, contract.id)?);
+        return Ok(frames);
     }
     // The attempt runs to its end on the store's thread and is stored before anything is sent,
     // so a player who leaves in between neither undoes nor repeats it.
@@ -563,6 +612,8 @@ mod tests {
         assert_eq!((both.enchant, both.damaged), (12, true));
         let first = Outcome::LevelLost.applied(at(1), &risky);
         assert_eq!((first.enchant, first.damaged), (1, false));
+        let none = Outcome::LevelLost.applied(at(0), &risky);
+        assert_eq!(none.enchant, 0, "no level to lose, and none to gain");
     }
 
     #[test]

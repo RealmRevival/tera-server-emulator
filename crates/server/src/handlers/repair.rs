@@ -17,8 +17,8 @@ use tera_datacenter::RuntimeCatalog;
 use tera_protocol::{opcode, packets::*, sysmsg, wire::Packet};
 
 use super::enchanting::{
-    ItemContract, SUCCESS_MOTION, cancelled, item_level, item_link, missing_cost, opened, owned,
-    play, show,
+    ItemContract, SUCCESS_MOTION, can_evolve, cancelled, item_level, item_link, may_open, may_work,
+    missing_cost, opened, owned, play, show,
 };
 use crate::{
     inventory,
@@ -27,7 +27,7 @@ use crate::{
     world::Visit,
 };
 
-const CONTRACT: i32 = 95;
+pub(super) const CONTRACT: i32 = 95;
 static NEXT_ID: AtomicI32 = AtomicI32::new(90_000);
 
 pub async fn dispatch(
@@ -43,6 +43,9 @@ pub async fn dispatch(
         opcode::C_REQUEST_CONTRACT => {
             if C_REQUEST_CONTRACT::decode(packet)?.Type != CONTRACT {
                 return Ok(None);
+            }
+            if !may_open(visit) {
+                return system_message("SMT_CANNOT_CONTINUE_CONTRACT", &[]).map(Some);
             }
             let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
             visit.contracts.repair = Some(ItemContract { id, item: None });
@@ -213,6 +216,10 @@ async fn repair(
     id: i32,
     request: &C_REQUEST_REPAIR_ITEM,
 ) -> io::Result<Vec<Vec<u8>>> {
+    // Unlike a refused enchant, a refused repair leaves the window and its item as they are.
+    if !may_work(visit) {
+        return system_message("SMT_CANNOT_CONTINUE_CONTRACT", &[]);
+    }
     let owner = visit.character().Id;
     let (rules, named) = (catalog.clone(), (request.DbId, request.ItemId));
     let result = with_database(db.clone(), move |store| mend(store, &rules, owner, named)).await?;
@@ -235,12 +242,11 @@ async fn repair(
         ItemId: item.template,
     };
     frames.push(repaired.encode()?);
-    let evolution = tera_assets::evolution(item.template, item.enchant);
     let left = S_UNREGISTER_REPAIR_ITEM {
         ContractId: id,
         DbId: request.DbId,
         ItemId: item.template,
-        CanEvolve: evolution.is_some_and(|evolution| item.soulbound || !evolution.bound_only),
+        CanEvolve: can_evolve(&item),
         CanEnchant: catalog
             .items
             .enchant_row(item.template)

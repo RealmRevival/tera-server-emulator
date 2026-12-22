@@ -165,6 +165,9 @@ pub(crate) async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Resu
             tokio::pin!(frame);
             if let Some(active) = &mut session.visit {
                 loop {
+                    // Every way to die, by a request, a timer or a monster, comes past here.
+                    let closed = handlers::enchanting::end_on_death(active)?;
+                    session.out.send_all(closed).await?;
                     let abnormality_deadline = active.abnormality_deadline();
                     let quest_deadline =
                         crate::quests::escort::next_check(active).filter(|_| active.entered());

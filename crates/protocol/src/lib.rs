@@ -96,6 +96,7 @@ pub mod packets {
             Additives: vec![EnchantAdditive::default()],
             BaseValues: vec![EnchantBaseValues::default()],
             ContractId: 0x11,
+            CanEvolve: true,
             Damaged: true,
             Enchant: 0x12,
             EnchantMax: 0x13,
@@ -114,8 +115,11 @@ pub mod packets {
             [6, 10, 14, 18].map(|at| crate::field_u16(&shown, at).unwrap()),
             [92, 132, 144, 156]
         );
-        assert_eq!((shown[20], shown[37], shown[43]), (0x11, 1, 0x12));
-        assert_eq!((shown[63], shown[75], shown[83]), (0x13, 0x14, 1));
+        assert_eq!(
+            (shown[20], shown[36], shown[37], shown[38]),
+            (0x11, 1, 1, 0)
+        );
+        assert_eq!([43, 63, 75, 83].map(|at| shown[at]), [0x12, 0x13, 0x14, 1]);
         for (at, value) in [(67, 1.0_f32), (84, 0.25), (88, 0.5)] {
             assert_eq!(shown[at..at + 4], value.to_le_bytes());
         }

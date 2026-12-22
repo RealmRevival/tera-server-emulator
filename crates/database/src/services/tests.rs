@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 use super::*;
-use crate::{Container, ItemCondition};
+use crate::{Container, ItemCondition, ItemSlot, MoveItem};
 use std::path::Path;
 use tera_protocol::packets::C_CREATE_USER;
 
@@ -353,6 +353,34 @@ fn failed_attempts_keep_an_item_apart_from_plain_ones() {
         .map(|item| (item.amount, item.failure_bonus))
         .collect();
     assert_eq!(bonuses, [(1, 125), (1, 0)]);
+    // Nor does a stack moved onto it from the bank join it while it is damaged.
+    let moved = |db: &mut Store, stack| {
+        let movement = MoveItem {
+            from: stack,
+            to: Container::Inventory,
+            destination: Some(item.position.slot),
+            swap: false,
+            expected_id: None,
+        };
+        db.move_quantity(1, movement, 2, 10).unwrap()
+    };
+    let stack = ItemSlot {
+        container: Container::Vault,
+        slot: 0,
+    };
+    db.connection
+        .execute_batch(
+            "INSERT INTO inventory_items(character_id,item_id,container,slot,amount)
+             VALUES (1,10,100,0,2);
+             UPDATE item_upgrades SET failure_bonus=0,damaged=1;",
+        )
+        .unwrap();
+    assert_eq!(moved(&mut db, stack), None);
+    db.connection
+        .execute_batch("UPDATE item_upgrades SET failure_bonus=125,damaged=0;")
+        .unwrap();
+    assert_eq!(moved(&mut db, stack), None);
+
     let evolution = ItemEvolution {
         item: 10,
         enchant: 0,
