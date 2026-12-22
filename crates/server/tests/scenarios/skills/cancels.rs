@@ -192,7 +192,7 @@ async fn landed_combo_hits_restore_mp_and_stack_their_buff() {
     )
     .unwrap();
     // Warrior Combo Attack 10100 restores 19 MP per landed targeting
-    // (`combat/skills/mp_on_hit.tsv`); Traverse Cut's buff 101300 stacks up to 13
+    // (`combat/skills/on_hit_gains.tsv`); Traverse Cut's buff 101300 stacks up to 13
     // (`combat/abnormality_max_stacks.tsv`).
     std::fs::write(
         temp.path().join("player_skills.json"),
@@ -288,6 +288,52 @@ async fn edge_builds_on_hits_and_scythe_spends_it() {
     let spent = edges(&frames_within(&mut client, Duration::from_millis(400)).await);
     assert_eq!(spent.last(), Some(&0), "Edge updates: {spent:?}");
 
+    drop(client);
+    server.await.unwrap();
+}
+
+#[tokio::test]
+async fn brawler_punches_build_rage() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("test.db");
+    let db = empty_inventory_fixture(&path);
+    rusqlite::Connection::open(&path)
+        .unwrap()
+        .execute("UPDATE characters SET class=10, level=20", [])
+        .unwrap();
+    std::fs::write(
+        temp.path().join("npcs.tsv"),
+        "huntingZoneId\ttemplateId\tshapeId\tlevel\tmaxHp\tscale\tvillager\tname\n\
+         827\t5017\t300930\t2\t500000\t1.0\t0\tGhilliedhu\n",
+    )
+    .unwrap();
+    std::fs::write(
+        temp.path().join("spawns.tsv"),
+        "continent_id\thunting_zone_id\ttemplate_id\tx\ty\tz\n\
+         5\t827\t5017\t16360.0\t1253.0\t-4410.0\n",
+    )
+    .unwrap();
+    // Punch 10100 gives 30 rage per landed targeting (`combat/skills/on_hit_gains.tsv`).
+    std::fs::write(
+        temp.path().join("player_skills.json"),
+        r#"[{"TemplateId":10111,"SkillId":10100,"StageDurationsMs":[300],"AttackRange":300.0,
+             "Impacts":[{"DelayMs":50,"Power":1.0,"Areas":[{"Radius":300.0,"Atk":1.0}]}]}]"#,
+    )
+    .unwrap();
+    let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
+    let (address, server) = host_test_world(db, catalog, None, 1).await;
+    let mut client = TestClient::connect(address, "first", 1).await;
+    client.receive_next::<S_SPAWN_NPC>().await;
+    let mut rage = Vec::new();
+    for _ in 0..2 {
+        client.send(cast(10_100)).await;
+        for frame in frames_within(&mut client, Duration::from_millis(500)).await {
+            if field_u16(&frame, 2).unwrap() == opcode::S_PLAYER_CHANGE_STAMINA {
+                rage.push(S_PLAYER_CHANGE_STAMINA::decode(&frame).unwrap().Current);
+            }
+        }
+    }
+    assert_eq!(rage, [30, 60]);
     drop(client);
     server.await.unwrap();
 }

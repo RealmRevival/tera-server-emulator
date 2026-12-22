@@ -40,20 +40,89 @@ pub fn skill_aggro(template_id: u32, skill_id: u32) -> Option<SkillAggro> {
         .copied()
 }
 
-/// MP a landed targeting of `skill_id` restores to the class of `template_id`
-/// (`combat/skills/mp_on_hit.tsv`).
-pub fn skill_mp_on_hit(template_id: u32, skill_id: u32) -> i32 {
-    let class_id = (template_id % 100) as i32 - 1;
-    static TABLE: OnceLock<HashMap<(i32, u32), i32>> = OnceLock::new();
-    TABLE
-        .get_or_init(|| {
-            rows(crate::tables::SKILL_MP_ON_HIT)
-                .map(|row| ((row.get(0), row.get(1)), row.get(2)))
-                .collect()
+/// What a landed targeting gives its caster (`combat/skills/on_hit_gains.tsv`).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct OnHitGain {
+    pub hp: f64,
+    pub mp: f64,
+    /// Class resource (stamina, rage, chi, ragnarok, willpower).
+    pub stamina: f64,
+    /// Fractions of the maximum, added to `hp` and `mp`.
+    pub hp_rate: f64,
+    pub mp_rate: f64,
+    /// The gain counts once however many targets were struck (`...OnlyOne`).
+    pub flat_hp: bool,
+    pub flat_mp: bool,
+    pub flat_stamina: bool,
+    /// Abnormality the caster gets with this chance; zero for none.
+    pub abnormality: u32,
+    pub chance: f64,
+}
+
+/// Key of a per-targeting table: class, skill and place in `TargetingList`.
+type TargetingKey = (i32, u32, u32);
+
+fn by_targeting<T: Clone>(
+    table: crate::tables::Table,
+    read: impl Fn(&crate::table::Row) -> T,
+) -> HashMap<TargetingKey, Vec<T>> {
+    let mut found = HashMap::<_, Vec<T>>::new();
+    for row in rows(table) {
+        let value = read(&row);
+        for place in row.text(2).split(',') {
+            let place = place
+                .parse()
+                .unwrap_or_else(|_| panic!("{}:{}: invalid targeting", row.name, row.line));
+            found
+                .entry((row.get(0), row.get(1), place))
+                .or_default()
+                .push(value.clone());
+        }
+    }
+    found
+}
+
+fn targeting_key(template_id: u32, skill_id: u32, targeting: i32) -> Option<TargetingKey> {
+    Some((
+        (template_id % 100) as i32 - 1,
+        skill_id,
+        u32::try_from(targeting).ok()?,
+    ))
+}
+
+/// The gains of one targeting of `skill_id` for the class of `template_id`.
+pub fn on_hit_gains(template_id: u32, skill_id: u32, targeting: i32) -> &'static [OnHitGain] {
+    static TABLE: OnceLock<HashMap<TargetingKey, Vec<OnHitGain>>> = OnceLock::new();
+    let table = TABLE.get_or_init(|| {
+        by_targeting(crate::tables::SKILL_ON_HIT_GAINS, |row| {
+            let flat = row.text(8);
+            OnHitGain {
+                hp: row.get(3),
+                mp: row.get(4),
+                stamina: row.get(5),
+                hp_rate: row.get(6),
+                mp_rate: row.get(7),
+                flat_hp: flat.contains('h'),
+                flat_mp: flat.contains('m'),
+                flat_stamina: flat.contains('s'),
+                abnormality: row.get(9),
+                chance: row.get(10),
+            }
         })
-        .get(&(class_id, skill_id))
-        .copied()
-        .unwrap_or(0)
+    });
+    targeting_key(template_id, skill_id, targeting)
+        .and_then(|key| table.get(&key))
+        .map_or(&[], Vec::as_slice)
+}
+
+/// Factor on the critical chance of one targeting (`combat/skills/critical_rates.tsv`).
+pub fn targeting_critical_rate(template_id: u32, skill_id: u32, targeting: i32) -> f64 {
+    static TABLE: OnceLock<HashMap<TargetingKey, Vec<f64>>> = OnceLock::new();
+    let table =
+        TABLE.get_or_init(|| by_targeting(crate::tables::SKILL_CRITICAL_RATES, |row| row.get(3)));
+    targeting_key(template_id, skill_id, targeting)
+        .and_then(|key| table.get(&key))
+        .map_or(1.0, |rates| rates.iter().product())
 }
 
 /// Whether the second hit of `skill_id` needs its target in a certain hit reaction

@@ -15,6 +15,10 @@ pub(super) struct Strike {
     pub(super) target: u64,
 }
 
+/// Share of a per-target gain a small monster gives (`WorldData` `MpBonusAdjust`,
+/// `HpBonusAdjust` and `StBonusAdjust`); larger ones and players give all of it.
+const SMALL_TARGET_GAIN: f64 = 0.34;
+
 /// Queues the skill's `second_hit` targetings around each target that a targeting with the same
 /// `Targeting@id` just struck: they start where the target stands and face as it does.
 fn schedule_second_hits(
@@ -110,6 +114,8 @@ pub(super) async fn resolve_skill_hits(
             && tera_assets::skill_air_reaction(template_id, raw_skill_id, 0).is_some());
     let mut landed = false;
     let mut hits_landed = 0_i32;
+    // Struck targets weighed by their size, for gains per target.
+    let mut gain_weight = 0.0_f64;
     let mut struck_npcs: Vec<QuestNpc> = Vec::new();
     // Where the struck targets stand and face, for second hits.
     let mut struck_at: Vec<([f32; 3], i16)> = Vec::new();
@@ -281,8 +287,13 @@ pub(super) async fn resolve_skill_hits(
             }
             attacker.critical_power *=
                 catalog.passive_crit_power_scale(&active_passivities, skill_categories);
-            let mut critical_rate =
-                catalog.passive_crit_rate_multiplier(&visit.granted_passives(), skill_categories);
+            let mut critical_rate = catalog
+                .passive_crit_rate_multiplier(&visit.granted_passives(), skill_categories)
+                * tera_assets::targeting_critical_rate(
+                    template_id,
+                    raw_skill_id,
+                    spec.targeting_index,
+                );
             if npcs.lock().is_airborne(space, target_id) {
                 critical_rate *=
                     catalog.passive_air_crit_multiplier(&active_passivities, skill_categories);
@@ -358,6 +369,10 @@ pub(super) async fn resolve_skill_hits(
         if outcome.applied_damage > 0 {
             landed = true;
             hits_landed = hits_landed.saturating_add(1);
+            gain_weight += match outcome.template.size {
+                tera_datacenter::NpcSize::Small => SMALL_TARGET_GAIN,
+                _ => 1.0,
+            };
             struck_at.extend(stood.map(|(at, facing, _)| (at, facing)));
         }
         struck_npcs.push(outcome.template.key);
@@ -608,6 +623,7 @@ pub(super) async fn resolve_skill_hits(
     if opponent_hit {
         landed = true;
         hits_landed = hits_landed.saturating_add(1);
+        gain_weight += 1.0;
     }
     if landed {
         let on_hit: BTreeSet<_> = effects
@@ -634,16 +650,54 @@ pub(super) async fn resolve_skill_hits(
                 frames.push(visit.build_stat_update().encode()?);
             }
         }
-        // A landed targeting with `mp_on_hit` restores MP (Combo
-        // Attack), scaled by MP-on-hit passivities.
-        let mp_gain = (f64::from(tera_assets::skill_mp_on_hit(template_id, raw_skill_id))
-            * catalog.passive_mp_on_hit_scale(&active_passivities, skill_categories))
-        .round() as i32;
-        if mp_gain > 0 {
+        // HP, MP, class resource and abnormalities of the landed targeting; MP is scaled by
+        // MP-on-hit passivities.
+        for (place, gain) in
+            tera_assets::on_hit_gains(template_id, raw_skill_id, spec.targeting_index)
+                .iter()
+                .enumerate()
+        {
+            let weight = |flat: bool| if flat { 1.0 } else { gain_weight };
             let mut vitals = visit.vitals();
-            if vitals.hp > 0 && vitals.mp < vitals.max_mp {
-                vitals.mp = vitals.mp.saturating_add(mp_gain).min(vitals.max_mp);
-                frames.extend(visit.apply_vitals(vitals)?);
+            if vitals.hp > 0 {
+                let hp = gain.hp + (vitals.max_hp as f64 * gain.hp_rate).trunc();
+                let mp = gain.mp + (f64::from(vitals.max_mp) * gain.mp_rate).trunc();
+                let hp = (hp * weight(gain.flat_hp)).round() as i64;
+                let mp = (mp
+                    * weight(gain.flat_mp)
+                    * catalog.passive_mp_on_hit_scale(&active_passivities, skill_categories))
+                .round() as i32;
+                let healed = vitals
+                    .hp
+                    .saturating_add(hp)
+                    .min(vitals.max_hp.max(vitals.hp));
+                let restored = vitals
+                    .mp
+                    .saturating_add(mp)
+                    .min(vitals.max_mp.max(vitals.mp));
+                if (healed, restored) != (vitals.hp, vitals.mp) {
+                    (vitals.hp, vitals.mp) = (healed, restored);
+                    frames.extend(visit.apply_vitals(vitals)?);
+                }
+            }
+            let stamina = (gain.stamina * weight(gain.flat_stamina)).round() as i32;
+            if stamina != 0
+                && let Some(frame) = visit.change_stamina(stamina)?
+            {
+                frames.push(frame);
+            }
+            if gain.abnormality != 0 {
+                let mut roll = crate::damage::SplitMix(
+                    (u64::from(visit.combat.next_hit_id) << 32)
+                        ^ u64::from(gain.abnormality)
+                        ^ skill_id
+                        ^ place as u64,
+                );
+                if (gain.chance >= 1.0 || crate::damage::Roll::unit(&mut roll) < gain.chance)
+                    && let Some(duration) = catalog.abnormality_duration(gain.abnormality)
+                {
+                    frames.extend(visit.apply_abnormality(gain.abnormality, duration)?);
+                }
             }
         }
         let stamina_per_hit = catalog.passive_stamina_on_hit(&active_passivities, skill_categories);
