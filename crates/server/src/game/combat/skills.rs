@@ -34,6 +34,8 @@ const HELD_BLOCK_LIMIT_MS: u64 = 3_600_000;
 
 /// `S_CREST_MESSAGE` type for a skill whose cooldown a passive or glyph reset.
 const CREST_MESSAGE_COOLDOWN_RESET: u32 = 6;
+/// `S_CREST_MESSAGE` type for a cast that a glyph made free of MP.
+const CREST_MESSAGE_FREE_MP: u32 = 7;
 
 /// Most targets one lock-on skill can hold; the client enforces each skill's own limit.
 pub(super) const MAX_LOCKED_TARGETS: usize = 16;

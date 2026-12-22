@@ -107,6 +107,9 @@ pub struct CombatState {
     /// When the player last hit an NPC (PvE damage-dealt time).
     pve_dealt_at: Option<tokio::time::Instant>,
     next_action_id: u32,
+    /// Passivities that already worked on a target of an action, for those that count each
+    /// target once per skill use.
+    restored: (Option<u32>, HashSet<(i32, u64)>),
     next_hit_id: u32,
     /// Targets accepted by `C_CAN_LOCKON_TARGET` for the current lock-on skill.
     locked_targets: Vec<u64>,

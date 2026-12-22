@@ -86,10 +86,25 @@ struct Passivity {
     /// `needHaveAbnormalId`: works only while its owner carries this abnormality.
     #[serde(skip_serializing_if = "Option::is_none")]
     needed_abnormality: Option<u32>,
+    /// `abnormalityKind` and `abnormalityCategory`: the abnormalities the passivity changes.
+    #[serde(skip_serializing_if = "is_zero_i32")]
+    abnormality_kind: i32,
+    #[serde(skip_serializing_if = "is_zero_i32")]
+    abnormality_category: i32,
+    /// `balancedByTargetCount`: the struck targets share the gain.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    balanced: bool,
+    /// `judgmentOnce`: works once per struck target and skill use.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    once: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     skill_category: Option<i32>,
     #[serde(skip_serializing_if = "is_one_f32")]
     prob: f32,
+}
+
+fn is_zero_i32(value: &i32) -> bool {
+    *value == 0
 }
 
 fn is_one_f32(value: &f32) -> bool {
@@ -164,6 +179,10 @@ fn crests_and_passivities(
                     needed_abnormality: u32::try_from(row.integer("needHaveAbnormalId", 0))
                         .ok()
                         .filter(|&id| id > 0),
+                    abnormality_kind: row.integer("abnormalityKind", 0),
+                    abnormality_category: row.integer("abnormalityCategory", 0),
+                    balanced: row.authored_flag("balancedByTargetCount"),
+                    once: row.authored_flag("judgmentOnce"),
                     skill_category: row
                         .text("conditionCategory")
                         .trim()

@@ -19,7 +19,13 @@ impl Visit {
         let stat = self.stat_sheet().get(Stat::AttackSpeed);
         let multiplier =
             stat / base + f64::from(self.category_attack_speed_bonus(categories)) / 100.0;
-        multiplier.max(0.25) as f32
+        let skill = if categories.is_empty() {
+            1.0
+        } else {
+            self.catalog
+                .passive_skill_speed(&self.active_passivity_ids(), categories)
+        };
+        (multiplier * skill).max(0.25) as f32
     }
 
     /// Attack-speed bonus the stat update shows: the class base times the global multiplier.
@@ -265,13 +271,10 @@ impl Visit {
         self.stat_inputs.crests.contains(&id)
     }
 
-    pub(crate) fn crest_skill_modifiers(&self, categories: &[i32]) -> (f64, i32) {
-        self.catalog.crest_skill_modifiers(
-            &self.stat_inputs.crests,
-            self.character().Class,
-            self.character().Level,
-            categories,
-        )
+    /// What the character's passivities make of the costs of a skill with `categories`.
+    pub(crate) fn skill_costs(&self, categories: &[i32]) -> tera_datacenter::SkillCosts {
+        self.catalog
+            .passive_skill_costs(&self.active_passivity_ids(), categories)
     }
 
     pub(crate) async fn refresh_stat_inputs(&mut self) -> io::Result<()> {
@@ -332,7 +335,7 @@ impl Visit {
             guards: passivities
                 .iter()
                 .filter_map(|&id| self.catalog.conditional_passive(id))
-                .filter(|passive| passive.kind == 102)
+                .filter(|passive| matches!(passive.kind, 102 | 113))
                 .collect(),
             block_damage_reduction: self.catalog.passive_block_damage_reduction(&passivities),
             block_scales: self

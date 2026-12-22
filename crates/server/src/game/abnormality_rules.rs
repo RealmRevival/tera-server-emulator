@@ -35,6 +35,14 @@ pub(crate) enum Admission {
     },
 }
 
+/// `duration_ms` times `scale`; one without a time limit stays so.
+pub(crate) fn stretched(duration_ms: u64, scale: f64) -> u64 {
+    if scale == 1.0 || duration_ms >= i32::MAX as u64 {
+        return duration_ms;
+    }
+    (duration_ms as f64 * scale).round() as u64
+}
+
 /// Whether a creature of `level` that carries `running` takes abnormality `id`.
 ///
 /// A creature carries one abnormality of each kind: a lower level never replaces a higher one,
@@ -196,6 +204,13 @@ mod tests {
         assert_eq!(ids(EndReason::Expired), [2, 4]);
         assert_eq!(ids(EndReason::Cancelled), [3, 4]);
         assert_eq!(ids(EndReason::Removed), [4]);
+    }
+
+    #[test]
+    fn durations_stretch_unless_they_are_unlimited() {
+        assert_eq!(stretched(20_000, 1.4), 28_000);
+        assert_eq!(stretched(10_000, 0.7), 7_000);
+        assert_eq!(stretched(i32::MAX as u64, 1.5), i32::MAX as u64);
     }
 
     #[test]

@@ -21,9 +21,9 @@ use aes::{
 pub use cache::{
     AbnormalityStackTrigger, AbnormalityTick, Achievement, AchievementCondition, BranchOption,
     Companion, ConditionalPassive, Decomposition, EncounterSpawn, FixedOutput, FollowUp,
-    FollowUpTime, HpChange, JournalQuest, JournalTask, LearnableSkill, QuestNpc, QuestPosition,
-    QuestReward, QuestRewardItem, QuestWorkObject, RuntimeCatalog, ShopCatalogItem, SkillEffect,
-    StatEffect, StatLink, TaskKind, TickResource, VILLAGER_SERVICE_BANKER,
+    FollowUpTime, HitRestore, HpChange, JournalQuest, JournalTask, LearnableSkill, QuestNpc,
+    QuestPosition, QuestReward, QuestRewardItem, QuestWorkObject, RuntimeCatalog, ShopCatalogItem,
+    SkillCosts, SkillEffect, StatEffect, StatLink, TaskKind, TickResource, VILLAGER_SERVICE_BANKER,
     VILLAGER_SERVICE_MERCHANT, VILLAGER_SERVICE_SKILL_TRAINER, WorkNpcSpawn, WorkOutcome,
     current_ranks, skill_rank_key,
 };
