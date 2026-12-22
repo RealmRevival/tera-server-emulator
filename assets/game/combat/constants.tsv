@@ -6,6 +6,8 @@ aggro_first_by_view	20
 aggro_new_target_bonus	100
 aggro_return_distance	2500
 aggro_target_change_gap	50
+anger_high_hp	0.6
+anger_low_hp	0.3
 attack_stat_rate	0.01
 combat_timeout_pve_ms	15000
 combat_timeout_pvp_ms	20000

@@ -16,8 +16,8 @@
 //! Members of the NPC's `TerritoryData` party that the clan did not reach receive them within
 //! `aggroSendToPartyDistance`. `aggroIgnoreClanName` is ignored.
 //!
-//! Anger: damage taken outside anger mode fills the gauge, at the template's rate for its HP
-//! (low, medium or high; the bands are even thirds, an emulator choice). When the gauge reaches the template's
+//! Anger: damage taken outside anger mode fills the gauge, at the template's rate for its HP: low
+//! below 30%, medium below 60%, high from there on. When the gauge reaches the template's
 //! `Anger@gaugeSize`, anger mode lasts for `Anger@time`, and leaving it empties the gauge.
 //! Templates whose gauge is below one, and villagers, never enter anger mode. While angry, the NPC
 //! runs at `moveSpeedUpRate` times its run speed. Entering anger mode casts the template's
@@ -36,6 +36,17 @@ const AGGRO_DECAY_INTERVAL: Duration = Duration::from_secs(1);
 
 /// How many spread entries an NPC shares per second.
 const SHARED_ENTRIES: usize = 5;
+
+/// Which of a template's three anger rates (low, medium, high HP) counts at an HP share.
+fn anger_band(share: f64) -> usize {
+    if share < constant("anger_low_hp") {
+        0
+    } else if share < constant("anger_high_hp") {
+        1
+    } else {
+        2
+    }
+}
 
 /// The player behind an attack, for the aggro weights.
 pub struct AggroSource<'a> {
@@ -303,11 +314,8 @@ impl SpawnedNpc {
             self.template.key.hunting_zone_id,
             self.template.key.template_id,
         );
-        let share = self.hp as f64 / self.max_hp.max(1) as f64;
-        let band = ((share * 3.0) as usize).min(2);
-        self.anger = self
-            .anger
-            .saturating_add((amount as f64 * rates[band]) as i64);
+        let rate = rates[anger_band(self.hp as f64 / self.max_hp.max(1) as f64)];
+        self.anger = self.anger.saturating_add((amount as f64 * rate) as i64);
         self.anger >= self.template.anger_gauge && self.start_anger(now)
     }
 
@@ -455,5 +463,16 @@ impl super::NpcRegistry {
                 npc.add_aggro(healer_id, threat);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::anger_band;
+
+    #[test]
+    fn anger_rates_change_at_thirty_and_sixty_percent_hp() {
+        let bands = [0.0, 0.299, 0.3, 0.599, 0.6, 1.0].map(anger_band);
+        assert_eq!(bands, [0, 0, 1, 1, 2, 2]);
     }
 }
