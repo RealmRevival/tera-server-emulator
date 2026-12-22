@@ -26,6 +26,19 @@ impl Row {
             .unwrap_or_else(|| panic!("{}:{}: invalid column {column}", self.name, self.line))
     }
 
+    /// Items with their amounts (`item:amount`, separated by commas).
+    pub(crate) fn items(&self, column: usize) -> Vec<(u32, u32)> {
+        self.text(column)
+            .split(',')
+            .map(|entry| {
+                entry
+                    .split_once(':')
+                    .and_then(|(item, amount)| Some((item.parse().ok()?, amount.parse().ok()?)))
+                    .unwrap_or_else(|| panic!("{}:{}: invalid items", self.name, self.line))
+            })
+            .collect()
+    }
+
     pub(crate) fn text(&self, column: usize) -> &'static str {
         self.cells
             .get(column)

@@ -53,7 +53,7 @@ impl Inventory<'_> {
                     Amount: item.amount as i32,
                     Enchant: item.enchant as i32,
                     Durability: self.durability(&item),
-                    Damaged: item.wear == 100,
+                    Damaged: item.damaged,
                     SoulboundStatus: i32::from(item.soulbound),
                     BoundToPlayer: if item.soulbound { self.owner as u64 } else { 0 },
                     ..Default::default()
@@ -178,6 +178,7 @@ impl Inventory<'_> {
             AmountTotal: item.amount as i32,
             Amount: item.amount as i32,
             Enchant: item.enchant as i32,
+            Damaged: item.damaged,
             Soulbound: item.soulbound,
             SoulboundName: if item.soulbound {
                 self.owner_name.clone()

@@ -141,6 +141,11 @@ pub(super) async fn enchanting(
         enchanting::dispatch(db.clone(), catalog.clone(), active, code, packet).await?;
     if answer.is_none() {
         answer =
+            crate::handlers::repair::dispatch(db.clone(), catalog.clone(), active, code, packet)
+                .await?;
+    }
+    if answer.is_none() {
+        answer =
             crate::handlers::evolution::dispatch(db.clone(), catalog.clone(), active, code, packet)
                 .await?;
     }

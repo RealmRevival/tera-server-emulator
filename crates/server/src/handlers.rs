@@ -22,6 +22,7 @@ pub(crate) mod paperdoll;
 pub(crate) mod party;
 pub(crate) mod peers;
 pub(crate) mod quests;
+pub(crate) mod repair;
 pub(crate) mod services;
 pub(crate) mod social;
 pub(crate) mod teleports;
@@ -229,7 +230,13 @@ impl Registry {
             C_SET_SEND_PARCEL_ITEM => C_SET_SEND_PARCEL_ITEM => Mail,
             C_SEND_PARCEL => C_SEND_PARCEL => Mail,
             C_REGISTER_ENCHANT_ITEM => C_REGISTER_ENCHANT_ITEM => Enchanting,
+            C_UNREGISTER_ENCHANT_ITEM => C_UNREGISTER_ENCHANT_ITEM => Enchanting,
+            C_START_ENCHANT => C_START_ENCHANT => Enchanting,
             C_REQUEST_ENCHANT => C_REQUEST_ENCHANT => Enchanting,
+            C_REGISTER_REPAIR_ITEM => C_REGISTER_REPAIR_ITEM => Enchanting,
+            C_UNREGISTER_REPAIR_ITEM => C_UNREGISTER_REPAIR_ITEM => Enchanting,
+            C_START_REPAIR_ITEM => C_START_REPAIR_ITEM => Enchanting,
+            C_REQUEST_REPAIR_ITEM => C_REQUEST_REPAIR_ITEM => Enchanting,
             C_REQUEST_CONTRACT => C_REQUEST_CONTRACT => InGameStore,
             C_CANCEL_CONTRACT => C_CANCEL_CONTRACT => InGameStore,
             C_SHOW_AWESOMIUMWEB_SHOP => WebShopPacket => InGameStore,

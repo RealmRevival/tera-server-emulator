@@ -148,7 +148,8 @@ pub(super) struct Abnormalities {
 #[derive(Default)]
 pub struct Contracts {
     pub(crate) warehouse: Option<i32>,
-    pub enchant: Option<(i32, u64)>,
+    pub(crate) enchant: Option<crate::enchanting::ItemContract>,
+    pub(crate) repair: Option<crate::enchanting::ItemContract>,
     pub(crate) evolution: Option<i32>,
     pub(crate) expansion: Option<i32>,
     pub(crate) parcel: Option<crate::handlers::mail::Draft>,

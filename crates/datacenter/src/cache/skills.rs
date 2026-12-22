@@ -1,13 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-//! Skills, abnormalities, crests and equipment upgrades.
+//! Skills, abnormalities, and crests.
 
 use super::*;
 
 impl RuntimeCatalog {
-    pub fn upgrade(&self, item: u32) -> Option<UpgradeRule> {
-        self.upgrades.get(&item).copied()
-    }
-
     pub fn has_class_skills(&self) -> bool {
         !self.class_skills.is_empty()
     }

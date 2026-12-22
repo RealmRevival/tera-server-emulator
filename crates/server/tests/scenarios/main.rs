@@ -27,6 +27,7 @@ mod abnormality_stats;
 mod blocks;
 mod combat;
 mod duels;
+mod enchanting;
 mod fallback_usage;
 mod gm;
 mod inventory;

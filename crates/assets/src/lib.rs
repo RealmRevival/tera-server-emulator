@@ -8,6 +8,7 @@
 mod area;
 mod combat;
 pub mod effects;
+mod enchanting;
 pub mod gm;
 mod progression;
 mod quest;
@@ -19,6 +20,7 @@ mod tests;
 
 pub use area::*;
 pub use combat::*;
+pub use enchanting::*;
 pub use progression::*;
 pub use quest::*;
 pub use services::*;

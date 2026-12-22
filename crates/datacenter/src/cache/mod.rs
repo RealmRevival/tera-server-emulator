@@ -92,7 +92,6 @@ pub struct RuntimeCatalog {
     quests_by_territory: HashMap<i32, Vec<i32>>,
     class_skills: HashMap<i32, Vec<SkillGrant>>,
     template_skills: HashMap<u32, Vec<u64>>,
-    upgrades: HashMap<u32, UpgradeRule>,
     storefronts: Vec<Storefront>,
     companion_items: HashMap<u32, Option<ActorTemplate>>,
     gathering_nodes: HashMap<i32, Vec<GatheringNode>>,
@@ -202,25 +201,8 @@ fn default_shop_amount() -> u32 {
     1
 }
 
-#[derive(Clone, Copy, Deserialize)]
-#[serde(rename_all = "PascalCase")]
-pub struct UpgradeRule {
-    #[serde(alias = "itemId")]
-    pub item_id: u32,
-    #[serde(alias = "materialId")]
-    pub material_id: u32,
-    #[serde(alias = "materialAmount")]
-    pub material_amount: u32,
-    #[serde(alias = "cost")]
-    pub cost: i64,
-    #[serde(alias = "maximumLevel")]
-    pub maximum_level: u32,
-}
-
 #[derive(Deserialize)]
 struct GameplayRules {
-    #[serde(rename = "Upgrades", alias = "upgrades", default)]
-    upgrades: Vec<UpgradeRule>,
     #[serde(rename = "Storefronts", alias = "storefronts", default)]
     storefronts: Vec<Storefront>,
     #[serde(rename = "Companions", alias = "companions", default)]

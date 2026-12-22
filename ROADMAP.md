@@ -122,7 +122,8 @@ Everything below passes headless or encrypted loopback tests but has not been co
 
 ## Items, services and later systems
 
-- [ ] Dismantling, unlocking the extra pocket (its expansion runs), presets, binding, combining and repair through the client's own requests (no stand-in remains since the custom chat commands were removed).
+- [ ] Dismantling, unlocking the extra pocket (its expansion runs), presets, binding and combining through the client's own requests (no stand-in remains since the custom chat commands were removed).
+- [ ] Enchanting and repair (contracts 88 and 95) run headless; confirm the windows on desktop. Missing: costs and chances of enchant rows 1125 to 1144 and of 1103, 1106, 1109 and 1112 from +10 (no source), item experience, additives and protection items, enchant scrolls, the announcement of high enchants.
 - [ ] The remaining GM commands by category (118 of 513 in scope; the NPC and inventory basics run), next character and quest tools.
 - [ ] Persistent equipment progression, storage, broker and guild flows; player trade (no `C_ADD_TRADE_BAG` layout) needs GF captures.
 - [ ] Party rolls for class-restricted (`rareClass`) and bind-on-pickup (`methodBound`) items and gold bidding; dice rolls for rare drops run.

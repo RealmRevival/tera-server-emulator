@@ -238,3 +238,32 @@ fn abnormality_rules_and_effect_parameters() {
     assert_eq!(venom.limits, [-100_000.0, 0.0]);
     assert_eq!(abnormality_stack_trigger(101_700, 101_750), Some(14));
 }
+
+#[test]
+fn enchant_steps_keep_chances_costs_and_the_gaps_without_a_source() {
+    // Oath gear is raised by experience and failures more than by its chance.
+    let oath = enchant_step(404, 0).unwrap();
+    assert_eq!((oath.chance, oath.failure_bonus), (0.05, 200));
+    let scout = enchant_step(1117, 13).unwrap();
+    assert_eq!(
+        (scout.chance, scout.level_loss, scout.damage),
+        (0.25, 0.15, 0.3)
+    );
+    assert_eq!((scout.failure_bonus, scout.price), (100, 20_000_000));
+    assert_eq!(scout.materials, [(89769, 18), (89770, 2)]);
+    assert!(scout.hide_chance);
+    assert_eq!(enchant_step(1117, 15), None, "the highest level");
+    // Kaia's Fury needs one material from +10 on, and the known cost has two.
+    assert!(enchant_step(1103, 9).is_some());
+    for (row, enchant) in [(1103, 10), (1106, 10), (1109, 14), (1112, 12), (1125, 0)] {
+        assert_eq!(enchant_step(row, enchant), None, "{row} +{enchant}");
+    }
+    assert_eq!(
+        repair_cost(1103, 0),
+        Some(&RepairCost {
+            price: 42_500_000,
+            materials: vec![(98681, 16)]
+        })
+    );
+    assert_eq!(repair_cost(1125, 3), None);
+}

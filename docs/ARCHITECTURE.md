@@ -302,7 +302,7 @@ In an original normalized catalog, `work_objects.json` can still declare `StartS
 | `NavigationBlockers` | Top-down rectangular obstacles with `ZoneId`, `MinX`, `MinY`, `MaxX`, and `MaxY`. NPC movement can route around these rectangles. |
 | `GatheringNodes` | Unique node `Id`, collection `TemplateId`, `Position`, material `Reward` (`ItemId` and `Amount`), and `RespawnMs`. The cooldown is per character. |
 | `QuestActors` | NPC `Name`, `Template`, `Position`, interaction `Radius`, optional `DialogueTextId`, and optional `Services` (`Banker`, `SkillTrainer`). Quest offers, task contacts and reward groups come from normalized `quests.json`. |
-| `Recipes`, `Vendors`, `Upgrades` | Recipe inputs, outputs and level requirements. Vendors pair nearby NPCs with buy and sell prices. Upgrades specify an item, material, cost, and maximum level. |
+| `Recipes`, `Vendors` | Recipe inputs, outputs and level requirements. Vendors pair nearby NPCs with buy and sell prices. |
 | `Companions`, `ReviveLocations` | Maps an inventory registration item to a friendly NPC template and a zone to a configured revive destination. |
 
 Configured quest actors open native quest dialogs, the banker opens the warehouse contract, and the skill trainer sends the character's current skill list. Balances, inventory, gathering cooldowns, quest state, rewards and seller proceeds persist in SQLite.

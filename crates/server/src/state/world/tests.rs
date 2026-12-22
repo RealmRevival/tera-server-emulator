@@ -175,7 +175,7 @@ async fn travel_clears_old_interactions_before_topology_acknowledgement() {
     let started = gathering::dispatch(&mut visit, opcode::C_COLLECTION_PICKSTART, &pick).unwrap();
     assert_eq!(started.len(), 1);
     assert!(visit.gathering.deadline().is_some());
-    visit.contracts.enchant = Some((11, 42));
+    visit.contracts.enchant = Some(crate::enchanting::ItemContract { id: 11, item: None });
     visit.companion_tick = Some(tokio::time::Instant::now());
     let owner = visit.game_id();
     let first = visit.dialogs.read_document(owner, 1, 2).unwrap();

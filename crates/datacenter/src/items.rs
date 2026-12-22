@@ -117,6 +117,15 @@ pub struct ItemCatalog {
     /// Enchant data of an item (`ItemData@linkEnchantId`).
     #[serde(default, serialize_with = "serialize_ordered")]
     pub(crate) enchant_profiles: HashMap<u32, i32>,
+    /// Enchant row of an item (`ItemData@linkMaterialEnchantId`).
+    #[serde(default, serialize_with = "serialize_ordered")]
+    pub(crate) enchant_rows: HashMap<u32, i32>,
+    /// Highest level of each enchant row (`ItemEnchant@maxEnchantCount`).
+    #[serde(default)]
+    pub(crate) enchant_limits: BTreeMap<i32, u32>,
+    /// Repair row of an item (`ItemData@linkMaterialRepairId`).
+    #[serde(default, serialize_with = "serialize_ordered")]
+    pub(crate) repair_rows: HashMap<u32, i32>,
     /// The set an item is a piece of (`ItemData@equipmentSetId`).
     #[serde(default, serialize_with = "serialize_ordered")]
     pub(crate) equipment_sets: HashMap<u32, i32>,
@@ -231,6 +240,9 @@ impl ItemCatalog {
             mix_timing: HashMap::new(),
             passivities: HashMap::new(),
             enchant_profiles: HashMap::new(),
+            enchant_rows: HashMap::new(),
+            enchant_limits: BTreeMap::new(),
+            repair_rows: HashMap::new(),
             equipment_sets: HashMap::new(),
             rare_grades: HashMap::new(),
             untradable: BTreeSet::new(),
@@ -253,6 +265,18 @@ impl ItemCatalog {
     /// Passivities item `template` itself grants while equipped, at any enchant level.
     pub fn passivities(&self, template: u32) -> &[i32] {
         self.passivities.get(&template).map_or(&[], Vec::as_slice)
+    }
+
+    /// The enchant row of `template` and the highest level it allows, if the item can be
+    /// enchanted.
+    pub fn enchant_row(&self, template: u32) -> Option<(i32, u32)> {
+        let row = *self.enchant_rows.get(&template)?;
+        Some((row, *self.enchant_limits.get(&row)?))
+    }
+
+    /// The repair row of `template`.
+    pub fn repair_row(&self, template: u32) -> Option<i32> {
+        self.repair_rows.get(&template).copied()
     }
 
     pub(crate) fn enchant_profile(&self, template: u32) -> Option<i32> {

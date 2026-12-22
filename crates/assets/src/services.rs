@@ -96,19 +96,12 @@ pub fn evolution(item_id: u32, enchant: u32) -> Option<&'static Evolution> {
         .get_or_init(|| {
             rows(crate::tables::EQUIPMENT_EVOLUTION)
                 .map(|row| {
-                    let materials: String = row.get(6);
                     let evolution = Evolution {
                         result_id: row.get(2),
                         result_enchant: row.get(3),
                         bound_only: row.get::<u8>(4) != 0,
                         price: row.get(5),
-                        materials: materials
-                            .split(',')
-                            .filter_map(|entry| {
-                                let (item, amount) = entry.split_once(':')?;
-                                Some((item.parse().ok()?, amount.parse().ok()?))
-                            })
-                            .collect(),
+                        materials: row.items(6),
                     };
                     ((row.get(0), row.get(1)), evolution)
                 })

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 use super::*;
-use crate::Container;
+use crate::{Container, ItemCondition};
 use std::path::Path;
 use tera_protocol::packets::C_CREATE_USER;
 
@@ -269,31 +269,114 @@ fn storefront_rolls_back_if_purchases_cannot_fit_after_sales() {
 }
 
 #[test]
-fn enchantment_rejects_stale_items_and_rolls_back_materials_and_gold() {
+fn work_on_an_item_takes_its_costs_and_changes_it_together() {
     let mut db = store();
-    assert!(db.exchange(1, &[(10, 1), (20, 2)], 0).unwrap().is_some());
+    db.exchange(1, &[(10, 1), (20, 2), (30, 1)], 0)
+        .unwrap()
+        .unwrap();
     let id = db.items(1, Container::Inventory).unwrap()[0].db_id;
-    assert_eq!(
-        db.upgrade_inventory(2, id, 0, 3, Some((20, 1)), 100)
-            .unwrap(),
-        None
+    let read = |db: &Store| db.item(1, id).unwrap().unwrap();
+    let amounts = |db: &Store| {
+        (
+            db.money(1).unwrap(),
+            db.amount_in_bag(1, 20).unwrap(),
+            db.amount_in_bag(1, 30).unwrap(),
+        )
+    };
+    let fresh = read(&db);
+    assert_eq!(fresh.condition(), ItemCondition::default());
+    let damaged = ItemCondition {
+        enchant: 3,
+        failure_bonus: 250,
+        damaged: true,
+    };
+    // Someone else's item, a missing material, too little money: nothing changes.
+    for (owner, price, materials) in [
+        (2, 0, &[][..]),
+        (1, 100, &[(30, 1), (20, 3)]),
+        (1, 100_001, &[(20, 1)]),
+        (1, -1, &[(20, 1)]),
+        (1, 100, &[(20, 0)]),
+    ] {
+        let done = db.work_on_item(owner, &fresh, damaged, price, materials);
+        assert!(!done.unwrap(), "{owner} {price} {materials:?}");
+        assert_eq!(read(&db).condition(), ItemCondition::default());
+        assert_eq!(amounts(&db), (100_000, 2, 1));
+    }
+    let materials = [(20, 1), (30, 1)];
+    assert!(
+        db.work_on_item(1, &fresh, damaged, 100, &materials)
+            .unwrap()
     );
-    assert_eq!(
-        db.upgrade_inventory(1, id, 0, 3, Some((20, 3)), 100)
-            .unwrap(),
-        None
+    assert_eq!(read(&db).condition(), damaged);
+    assert_eq!(amounts(&db), (99_900, 1, 0));
+    // The same attempt sent twice finds a changed item.
+    assert!(!db.work_on_item(1, &fresh, damaged, 0, &[]).unwrap());
+
+    let broken = read(&db);
+    let whole = ItemCondition {
+        enchant: 3,
+        ..Default::default()
+    };
+    db.connection
+        .execute(
+            "UPDATE inventory_items SET container=14 WHERE db_id=?1",
+            [id],
+        )
+        .unwrap();
+    assert!(!db.work_on_item(1, &broken, whole, 0, &[]).unwrap(), "worn");
+    db.connection
+        .execute(
+            "UPDATE inventory_items SET container=0 WHERE db_id=?1",
+            [id],
+        )
+        .unwrap();
+    assert!(db.work_on_item(1, &broken, whole, 0, &[]).unwrap());
+    assert_eq!(read(&db).condition(), whole);
+}
+
+#[test]
+fn failed_attempts_keep_an_item_apart_from_plain_ones() {
+    let mut db = store();
+    db.exchange(1, &[(10, 1)], 0).unwrap().unwrap();
+    let item = db.items(1, Container::Inventory).unwrap().remove(0);
+    let tried = ItemCondition {
+        failure_bonus: 125,
+        ..Default::default()
+    };
+    assert!(db.work_on_item(1, &item, tried, 0, &[]).unwrap());
+    db.exchange(1, &[(10, 1)], 0).unwrap().unwrap();
+    let bonuses: Vec<_> = db
+        .items(1, Container::Inventory)
+        .unwrap()
+        .iter()
+        .map(|item| (item.amount, item.failure_bonus))
+        .collect();
+    assert_eq!(bonuses, [(1, 125), (1, 0)]);
+    let evolution = ItemEvolution {
+        item: 10,
+        enchant: 0,
+        result: 11,
+        result_enchant: 0,
+        price: 0,
+        materials: &[],
+    };
+    let tried = db.item(1, item.db_id).unwrap().unwrap();
+    let damaged = ItemCondition {
+        damaged: true,
+        ..tried.condition()
+    };
+    assert!(db.work_on_item(1, &tried, damaged, 0, &[]).unwrap());
+    let evolve = |db: &mut Store| db.evolve_item(1, item.db_id, &evolution).unwrap();
+    assert_eq!(evolve(&mut db), EvolveOutcome::BadItem, "damaged");
+    let broken = db.item(1, item.db_id).unwrap().unwrap();
+    assert!(
+        db.work_on_item(1, &broken, tried.condition(), 0, &[])
+            .unwrap()
     );
-    assert_eq!(db.money(1).unwrap(), 100000);
-    assert_eq!(db.items(1, Container::Inventory).unwrap()[1].amount, 2);
-    assert_eq!(
-        db.upgrade_inventory(1, id, 0, 3, Some((20, 1)), 100)
-            .unwrap(),
-        Some(99900)
-    );
-    assert_eq!(db.item(1, id).unwrap().unwrap().enchant, 1);
-    assert_eq!(db.upgrade_inventory(1, id, 0, 3, None, 100).unwrap(), None);
-    assert_eq!(db.upgrade_inventory(1, id, 1, 1, None, 100).unwrap(), None);
-    assert_eq!(db.money(1).unwrap(), 99900);
+    assert_eq!(evolve(&mut db), EvolveOutcome::Evolved);
+    let evolved = db.item(1, item.db_id).unwrap().unwrap();
+    assert_eq!((evolved.template, evolved.failure_bonus), (11, 0));
 }
 
 #[test]
