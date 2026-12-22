@@ -156,9 +156,29 @@ pub(in crate::game::combat) async fn handle_release_press_skill(
     Ok(frames)
 }
 
-/// Accepts a lock-on target the caster can see: a living enemy NPC, or a player in the same
-/// space for supportive lock-ons. A target is locked once.
+impl Visit {
+    /// Whether the character picks targets with a lock-on skill now, and for `shot` if one is
+    /// named.
+    pub(in crate::game::combat) fn locks_on_for(
+        &self,
+        catalog: &RuntimeCatalog,
+        shot: Option<u32>,
+    ) -> bool {
+        let running = self.combat.active_skill.as_ref().and_then(|active| {
+            catalog
+                .combat
+                .player_skill(self.template_id(), skill_template(active.skill_id))
+        });
+        running.is_some_and(|skill| {
+            skill.locks_on && shot.is_none_or(|shot| skill.next_skill_id == shot)
+        })
+    }
+}
+
+/// Accepts a lock-on target the caster can see while its lock-on skill runs: a living enemy NPC,
+/// or a player in the same space for supportive lock-ons. A target is locked once.
 pub(in crate::game::combat) fn handle_lockon(
+    catalog: &RuntimeCatalog,
     npcs: WorldNpcs,
     visit: &mut Visit,
     packet: &[u8],
@@ -172,7 +192,8 @@ pub(in crate::game::combat) fn handle_lockon(
             .npc_hp(space, target)
             .is_some_and(|(hp, _, enemy)| hp > 0 && enemy);
     let valid_player = target == visit.game_id() || visit.sees_player(target);
-    let success = visit.vitals().hp > 0
+    let success = visit.locks_on_for(catalog, None)
+        && visit.vitals().hp > 0
         && (valid_npc || valid_player)
         && !visit.combat.locked_targets.contains(&target)
         && visit.combat.locked_targets.len() < MAX_LOCKED_TARGETS;

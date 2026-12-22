@@ -13,7 +13,9 @@ block_ally_damage_share	0.3
 combat_timeout_pve_ms	15000
 combat_timeout_pvp_ms	20000
 critical_damage_rate	1
+critical_heal_chance	0.1
 critical_heal_power	1.5
+critical_heal_resist	50
 critical_size_large	0.9
 critical_size_medium	1
 critical_size_other	1

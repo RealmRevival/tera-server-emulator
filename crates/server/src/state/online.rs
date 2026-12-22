@@ -390,6 +390,17 @@ impl Player {
         game_id(self.id)
     }
 
+    /// Gives a living player HP and MP up to its maxima; returns what it really gained.
+    pub fn restore(&mut self, hp: i64, mp: i32) -> (i64, i32) {
+        let gained_hp = hp.min(self.max_hp - self.hp).max(0);
+        let gained_mp = mp.min(self.max_mp - self.mp).max(0);
+        self.mana
+            .record_gain(self.class, self.mp, self.mp + gained_mp, self.max_mp);
+        self.hp += gained_hp;
+        self.mp += gained_mp;
+        (gained_hp, gained_mp)
+    }
+
     /// The reaction under way.
     pub fn reacting(&self, now: std::time::Instant) -> Option<&Reaction> {
         self.reaction.as_ref().filter(|it| it.is_running(now))

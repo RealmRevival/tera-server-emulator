@@ -545,8 +545,7 @@ mod tests {
             height: None,
             players_only: false,
             exact: true,
-            ignore_defence: false,
-            reaction: None,
+            ..Default::default()
         };
         let hits = |x, y| {
             let body = Body {

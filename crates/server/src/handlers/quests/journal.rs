@@ -345,7 +345,7 @@ pub async fn completed_missions(
 pub async fn initial(
     db: Database,
     catalog: Arc<RuntimeCatalog>,
-    visit: &Visit,
+    visit: &mut Visit,
 ) -> io::Result<Vec<Vec<u8>>> {
     let mut frames = skills(db.clone(), catalog.clone(), visit).await?;
     let owner = visit.character().Id;

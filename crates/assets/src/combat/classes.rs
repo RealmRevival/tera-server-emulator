@@ -56,3 +56,23 @@ pub fn class_stats(class: i32) -> ClassStats {
         .copied()
         .unwrap_or(classes[0])
 }
+
+/// How much of its heal power and of its magical attack a GF class puts into heals
+/// (`combat/classes/healing.tsv`); nothing for unknown classes.
+pub fn heal_shares(class: i32) -> (f64, f64) {
+    static TABLE: OnceLock<Vec<(f64, f64)>> = OnceLock::new();
+    let shares = TABLE.get_or_init(|| {
+        rows(crate::tables::CLASS_HEALING)
+            .enumerate()
+            .map(|(index, row)| {
+                assert_eq!(row.get::<usize>(0), index, "classes/healing.tsv order");
+                (row.get(2), row.get(3))
+            })
+            .collect()
+    });
+    usize::try_from(class)
+        .ok()
+        .and_then(|class| shares.get(class))
+        .copied()
+        .unwrap_or_default()
+}

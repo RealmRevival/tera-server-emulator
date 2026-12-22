@@ -79,6 +79,17 @@ impl Attributes {
         .filter(|value: &f64| value.is_finite())
     }
 
+    /// A number with all its digits, however it is stored; 0 when it is none.
+    fn precise(&self, name: &str) -> f64 {
+        let value = match self.value(name) {
+            Some(Value::Text(text)) => text.trim().parse().unwrap_or(0.0),
+            Some(Value::Integer(value)) => f64::from(*value as i32),
+            Some(Value::Float(value)) => f64::from(*value),
+            _ => 0.0,
+        };
+        if value.is_finite() { value } else { 0.0 }
+    }
+
     fn float(&self, name: &str, fallback: f32) -> f32 {
         match self.value(name) {
             Some(Value::Float(value)) => *value,

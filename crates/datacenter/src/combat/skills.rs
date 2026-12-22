@@ -69,6 +69,51 @@ pub struct SkillPlacement {
     pub at_end: bool,
 }
 
+/// Whom of the caster's side an area reaches (`Area@type`). A raid counts as a party: there are
+/// no larger groups.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+pub enum FriendlySide {
+    /// `me`.
+    #[default]
+    Caster,
+    /// `ally`: every player who is no opponent.
+    Allies,
+    /// `party` and `raid`.
+    Party,
+}
+
+/// An area of a player skill that restores HP or MP, or gives abnormalities, to its caster's
+/// side.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "PascalCase", default)]
+pub struct FriendlyArea {
+    #[serde(skip_serializing_if = "is_zero_i32")]
+    pub delay_ms: i32,
+    /// It works again each time this many milliseconds pass, until `until_ms`.
+    #[serde(skip_serializing_if = "is_zero_i32")]
+    pub interval_ms: i32,
+    #[serde(skip_serializing_if = "is_zero_i32")]
+    pub until_ms: i32,
+    pub side: FriendlySide,
+    /// The caster is left out (`allyExceptMe` and the like).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub others_only: bool,
+    /// Its HP are in [`SkillArea::hp_change`].
+    pub area: SkillArea,
+    #[serde(skip_serializing_if = "is_zero_i32")]
+    pub mp: i32,
+    /// For others than the caster of a `Caster` area, which has them in
+    /// [`PlayerSkill::self_abnormalities`].
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub abnormalities: Vec<u32>,
+    /// `Targeting@method="useCollected"`: only the targets the caster locked on.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub locked: bool,
+    /// It works around each target that the targeting with this ID struck.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub after_hit: Option<i32>,
+}
+
 /// An abnormality a projectile gives to the players of its owner's side around it.
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq)]
 #[serde(rename_all = "PascalCase")]
@@ -120,9 +165,36 @@ pub struct SkillArea {
     /// Authored `Area@subIgnoreDefence`: a block does not stop a hit from this area.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub ignore_defence: bool,
+    /// Walls and hills shelter from it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub needs_sight: bool,
+    /// `height` counts from the ground under each target, not from the caster.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub on_ground: bool,
+    /// The fixed change of HP it causes besides its attack.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hp_change: Option<AreaHpChange>,
     /// How it staggers and knocks down whom it strikes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reaction: Option<AreaReaction>,
+}
+
+/// `Effect/HpDiff`: what an area adds to the HP of whom it strikes, or takes when negative.
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "PascalCase", default)]
+pub struct AreaHpChange {
+    #[serde(skip_serializing_if = "super::is_zero_f64")]
+    pub points: f64,
+    /// Share of the target's maximum HP.
+    #[serde(skip_serializing_if = "super::is_zero_f64")]
+    pub share: f64,
+    /// The targets of the strike divide a loss among themselves.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub split: bool,
+    /// Place of the `Targeting` in its list. Of the areas of one targeting only the first that
+    /// reaches a target counts.
+    #[serde(skip_serializing_if = "super::is_zero_u32")]
+    pub targeting: u32,
 }
 
 /// The reactions an area causes: the client's rates with the curated motions
@@ -471,6 +543,18 @@ pub struct PlayerSkill {
     /// What a projectile skill gives to its owner's side.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub ally_abnormalities: Vec<AllyAbnormality>,
+    /// What the skill does for its caster's side.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub friendly: Vec<FriendlyArea>,
+    /// Skills it opens: all its connections, also those whose condition the client data lacks,
+    /// the shots of a charge, the way back of a drain, and what its keys, a missed dash or its
+    /// continuation start.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub opens: Vec<u32>,
+    /// `Targeting@method="lockOn"`: while it runs its caster picks the targets of the skill in
+    /// `next_skill_id`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub locks_on: bool,
 }
 
 /// `Targeting@method` of a summon order.

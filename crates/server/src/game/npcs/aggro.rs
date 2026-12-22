@@ -441,6 +441,25 @@ pub(super) fn share_aggro(
     }
 }
 
+#[cfg(test)]
+impl super::NpcRegistry {
+    /// Lets every NPC hate player `char_id`.
+    pub(crate) fn provoke_all(&mut self, char_id: i32, amount: f64) {
+        for npc in self.npcs.values_mut() {
+            npc.add_aggro(char_id, amount);
+        }
+    }
+
+    /// What all NPCs together feel for player `char_id`.
+    pub(crate) fn hatred(&self, char_id: i32) -> f64 {
+        let hates = self
+            .npcs
+            .values()
+            .filter_map(|npc| npc.threat.get(&char_id));
+        hates.sum()
+    }
+}
+
 impl super::NpcRegistry {
     /// Records aggro from healing `healed_id` in `space`: every living engaged monster whose hate
     /// list already includes `healed_id` adds `0.5 * amount` threat for `healer_id`.

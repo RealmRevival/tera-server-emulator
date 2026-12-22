@@ -240,6 +240,15 @@ pub fn reaction_grade_chance(difference: i32) -> f64 {
         .map_or(0.0, |&(_, _, chance)| chance)
 }
 
+/// What GF does not say about a fixed change of HP (`Effect/HpDiff`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct HpRule {
+    /// The value counts points although it is as small as a share.
+    pub points: bool,
+    /// The targets divide a loss among themselves.
+    pub split: bool,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

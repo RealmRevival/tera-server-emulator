@@ -81,6 +81,18 @@ impl Visit {
         WorldSpace::for_player(&self.online.lock(), self.state.zone, self.character().Id)
     }
 
+    /// The members of the character's party, itself included; empty without a party.
+    pub(crate) fn party_members(&self) -> HashSet<i32> {
+        let parties = self.parties.lock();
+        let members = parties.members(self.character().Id).iter();
+        members.map(|member| member.id).collect()
+    }
+
+    /// Shows the party of player `id` its changed HP and MP.
+    pub(crate) fn show_party_vitals(&self, id: i32, vitals: &Vitals) -> io::Result<()> {
+        self.parties.lock().update_vitals(id, vitals)
+    }
+
     /// Other living party members currently in the same world space, returning their
     /// `work_mailbox` senders for shared party rewards (kill XP, quest credit).
     pub fn party_teammates_in_space(

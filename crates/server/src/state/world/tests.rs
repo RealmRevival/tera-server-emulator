@@ -638,3 +638,237 @@ async fn a_player_who_flies_out_of_a_fight_is_at_peace_for_the_others() {
     assert!(!players.lock().players[&1].in_combat);
     assert!(carried(&visit).is_empty());
 }
+
+/// Casts Healing Circle (30730) of a Priest, which heals the five allies with the fewest HP by 100 within
+/// 125 units, among copies of the caster changed by `prepare`, who have 100 HP and IDs from 2.
+/// Returns the HP they gained, and what a monster that hates player 2 feels for the caster.
+async fn heal_among(
+    count: i32,
+    prepare: impl Fn(&mut online::Player),
+) -> (std::collections::BTreeMap<i32, i64>, f64) {
+    let dir = tempfile::tempdir().unwrap();
+    let db = Arc::new(Mutex::new(
+        Store::open(&dir.path().join("test.db")).unwrap(),
+    ));
+    db.lock()
+        .create(
+            "first",
+            &C_CREATE_USER {
+                Name: "Alice".into(),
+                Class: 6,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    std::fs::write(
+        dir.path().join("player_skills.json"),
+        r#"[{"TemplateId":10107,"SkillId":30730,"SparesEnemies":true,"StageDurationsMs":[300],
+             "Friendly":[{"Side":"Allies","OthersOnly":true,"Area":{"Radius":125.0,"MaxTargets":5,
+                "HpChange":{"Points":100.0}}}]}]"#,
+    )
+    .unwrap();
+    std::fs::write(
+        dir.path().join("rules.json"),
+        r#"{"Npcs":[{"Npc":{"HuntingZoneId":9,"TemplateId":501},"MaxHp":1000,"Spawns":[
+            {"ZoneId":5,"X":16260,"Y":1253,"Z":-4410}]}]}"#,
+    )
+    .unwrap();
+    let mut catalog = RuntimeCatalog::from_cache(dir.path()).unwrap();
+    catalog
+        .load_gameplay_rules(&dir.path().join("rules.json"))
+        .unwrap();
+    let catalog = Arc::new(catalog);
+    let mut visit = select_first(&db, Default::default())
+        .await
+        .unwrap()
+        .unwrap();
+    visit.handle(opcode::C_LOAD_TOPO_FIN, &[]).unwrap();
+    let npcs = crate::npcs::WorldNpcs::default();
+    npcs.lock().ensure_space(visit.world_space(), &catalog);
+    npcs.lock().provoke_all(2, 1.0);
+    let own_id = visit.character().Id;
+    {
+        let mut online = visit.online().lock();
+        let own = online.players[&own_id].clone();
+        for id in 2..2 + count {
+            let mut other = own.clone();
+            (other.id, other.hp) = (id, 100);
+            prepare(&mut other);
+            online.players.insert(id, other);
+        }
+        if online.players[&2].duel.is_some() {
+            let opponent = crate::duel::Duel::under_way(2);
+            online.players.get_mut(&own_id).unwrap().duel = Some(opponent);
+        }
+    }
+    let (_, [x, y, z]) = visit.location();
+    let cast = C_START_SKILL {
+        SkillId: (1 << 28) | 30_730,
+        X: x,
+        Y: y,
+        Z: z,
+        ..Default::default()
+    };
+    crate::combat::dispatch(
+        db.clone(),
+        catalog.clone(),
+        npcs.clone(),
+        &mut visit,
+        opcode::C_START_SKILL,
+        &cast.encode().unwrap(),
+    )
+    .await
+    .unwrap();
+    crate::combat::tick(db, catalog, npcs.clone(), &mut visit, None)
+        .await
+        .unwrap();
+    let online = visit.online().lock();
+    let gained = online
+        .players
+        .values()
+        .filter(|player| player.id != own_id)
+        .map(|player| (player.id, player.hp - 100))
+        .filter(|&(_, gained)| gained != 0)
+        .collect();
+    let hatred = npcs.lock().hatred(own_id);
+    (gained, hatred)
+}
+
+#[tokio::test]
+async fn a_heal_reaches_only_living_allies_in_the_same_place() {
+    let (gained, hatred) = heal_among(7, |player| match player.id {
+        3 => player.zone = 6,
+        4 => player.x += 200.0,
+        // On a Pegasus.
+        8 => player.flying = true,
+        6 => (player.x, player.y) = (player.x + 90.0, player.y + 90.0),
+        // Two near one another, one of them close to full HP.
+        7 => player.hp = player.max_hp - 10,
+        _ => {}
+    })
+    .await;
+    let healed: Vec<i32> = gained.keys().copied().filter(|&id| id != 7).collect();
+    // 6 stands on the edge.
+    assert_eq!(healed, [2, 5, 6]);
+    assert!(
+        gained
+            .values()
+            .take(1)
+            .all(|&gained| [100, 150].contains(&gained))
+    );
+    // Half of what the one it hates gained.
+    assert!([50.0, 75.0].contains(&hatred), "{hatred}");
+}
+
+#[tokio::test]
+async fn the_dead_stay_dead_and_a_duel_opponent_is_no_ally() {
+    let (gained, _) = heal_among(2, |player| {
+        if player.id == 2 {
+            player.duel = Some(crate::duel::Duel::under_way(1));
+        }
+    })
+    .await;
+    assert_eq!(gained.keys().copied().collect::<Vec<_>>(), [3]);
+    let (gained, hatred) = heal_among(1, |player| player.hp = 0).await;
+    assert_eq!((gained.get(&2), hatred), (Some(&-100), 0.0));
+}
+
+#[tokio::test]
+async fn those_with_the_fewest_hp_are_healed_first() {
+    let (gained, _) = heal_among(7, |player| player.hp = 109 - i64::from(player.id)).await;
+    let healed: Vec<i32> = gained
+        .iter()
+        .filter(|&(&id, &gained)| gained > 9 - i64::from(id))
+        .map(|(&id, _)| id)
+        .collect();
+    assert_eq!(healed, [4, 5, 6, 7, 8]);
+}
+
+/// Every class with everything it can learn: the server lets it start each skill of its list and
+/// whatever one of these leads to, and none of the skills nobody learns.
+#[tokio::test]
+#[ignore = "requires a local GF catalog"]
+async fn every_class_may_start_all_its_skills() {
+    let path = std::env::var_os("TERA_TEST_CATALOG").map(std::path::PathBuf::from);
+    let path = path.unwrap_or_else(|| {
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/game_data")
+    });
+    let catalog = Arc::new(RuntimeCatalog::load(&path).unwrap());
+    let free = [
+        (4, 150_200),
+        (1, 140_200),
+        (2, 110_200),
+        (7, 190_200),
+        (5, 130_100),
+        (6, 240_200),
+        (7, 423_120),
+    ];
+    for class in 0..13 {
+        let dir = tempfile::tempdir().unwrap();
+        let db = Arc::new(Mutex::new(
+            Store::open(&dir.path().join("test.db")).unwrap(),
+        ));
+        let (race, gender) = match class {
+            8 | 11 => (4, 1),
+            9 => (2, 1),
+            _ => (0, i32::from(class == 12)),
+        };
+        db.lock()
+            .create(
+                "first",
+                &C_CREATE_USER {
+                    Name: "Alice".into(),
+                    Class: class,
+                    Race: race,
+                    Gender: gender,
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        let mut visit = select_first(&db, Default::default())
+            .await
+            .unwrap()
+            .unwrap();
+        visit.state.character.Level = 70;
+        let mut learned = catalog.granted_skills(class, 70, visit.template_id(), race, gender);
+        for skill in catalog.learnable_skills(class, race, gender) {
+            db.lock().learn_skill(1, skill.skill_id).unwrap();
+            learned.push((skill.skill_id, skill.is_active));
+        }
+        let mut checked = 0;
+        for (id, active) in tera_datacenter::current_ranks(learned) {
+            if !active {
+                continue;
+            }
+            let id = id as u32;
+            let mut wanted = vec![id];
+            if let Some(skill) = catalog.combat.player_skill(visit.template_id(), id) {
+                wanted.extend(skill.connections.iter().map(|rule| rule.skill_id));
+                wanted.extend([skill.next_skill_id, skill.redirect_skill_id]);
+                wanted.extend(&skill.opens);
+            }
+            for id in wanted.into_iter().filter(|&id| id != 0) {
+                let may =
+                    crate::quests::skills::may_start(db.clone(), &catalog, &mut visit, id).await;
+                assert!(may.unwrap(), "class {class}, skill {id}");
+                checked += 1;
+            }
+        }
+        println!("class {class}: {checked} skills");
+        assert!(checked > 20, "class {class}: {checked}");
+        for (_, id) in free.iter().filter(|(owner, _)| *owner == class) {
+            let may = crate::quests::skills::may_start(db.clone(), &catalog, &mut visit, *id).await;
+            assert!(!may.unwrap(), "class {class}, skill {id}");
+        }
+    }
+}
+
+#[test]
+fn two_heals_at_once_add_up_and_stop_at_the_maximum() {
+    let mut player = crate::npcs::bench_player(1, 5);
+    (player.hp, player.max_hp) = (10, 100);
+    (player.mp, player.max_mp) = (95, 100);
+    assert_eq!(player.restore(40, 0), (40, 0));
+    assert_eq!(player.restore(70, 10), (50, 5));
+    assert_eq!((player.hp, player.mp), (100, 100));
+}

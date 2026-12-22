@@ -107,6 +107,8 @@ pub struct Visit {
     pub follower_tick: Option<tokio::time::Instant>,
     /// When the time of the companion that is out is over.
     pub companion_leaves_at: Option<tokio::time::Instant>,
+    /// The skills the character may start, once its skill list went out.
+    pub(crate) startable: Option<crate::quests::skills::Startable>,
     /// Quest state that lives only for the session: escorts, defences, hidden trackers and
     /// the cached journal.
     pub quest: QuestSession,
@@ -460,6 +462,7 @@ impl Visit {
                 abnormalities: Abnormalities::default(),
                 follower_tick: None,
                 companion_leaves_at: None,
+                startable: None,
                 quest: QuestSession {
                     escort: None,
                     defence: None,

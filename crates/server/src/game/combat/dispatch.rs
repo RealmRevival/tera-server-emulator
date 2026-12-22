@@ -1,6 +1,28 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 use super::*;
 
+/// Starts a skill the client asked for, if the character has it. A skill that fires at locked
+/// targets starts from its lock-on skill, which paid for it.
+async fn start_requested(
+    db: Database,
+    catalog: Arc<RuntimeCatalog>,
+    npcs: WorldNpcs,
+    visit: &mut Visit,
+    cast: SkillCast,
+) -> io::Result<Vec<Vec<u8>>> {
+    let skill = skill_template(cast.skill_id);
+    let is_shot = catalog.combat.is_lock_on_shot(visit.template_id(), skill);
+    if is_shot && !visit.locks_on_for(&catalog, Some(skill))
+        || !crate::quests::skills::may_start(db.clone(), &catalog, visit, skill).await?
+    {
+        let refused = S_CANNOT_START_SKILL {
+            SkillId: cast.skill_id,
+        };
+        return Ok(vec![refused.encode()?]);
+    }
+    play_skill(db, catalog, npcs, visit, cast).await
+}
+
 pub async fn dispatch(
     db: Database,
     catalog: Arc<RuntimeCatalog>,
@@ -46,7 +68,7 @@ pub async fn dispatch(
             }
             Ok(frames)
         }
-        opcode::C_CAN_LOCKON_TARGET => handle_lockon(npcs, visit, packet),
+        opcode::C_CAN_LOCKON_TARGET => handle_lockon(&catalog, npcs, visit, packet),
         opcode::C_CANCEL_LOCKON_TARGET => {
             let req = C_CANCEL_LOCKON_TARGET::decode(packet)?;
             visit.combat.locked_targets.retain(|&id| id != req.Target);
@@ -112,7 +134,7 @@ pub async fn dispatch(
                 };
                 return visit.set_mount(target_mount, raw_skill_id);
             }
-            play_skill(
+            start_requested(
                 db,
                 catalog,
                 npcs,
@@ -142,7 +164,7 @@ pub async fn dispatch(
                 .iter()
                 .find(|p| is_valid_coord([p.X, p.Y, p.Z]))
                 .map_or([req.X, req.Y, req.Z], |p| [p.X, p.Y, p.Z]);
-            play_skill(
+            start_requested(
                 db,
                 catalog,
                 npcs,
@@ -162,7 +184,7 @@ pub async fn dispatch(
         }
         opcode::C_START_INSTANCE_SKILL_EX => {
             let req = C_START_INSTANCE_SKILL_EX::decode(packet)?;
-            play_skill(
+            start_requested(
                 db,
                 catalog,
                 npcs,
@@ -192,7 +214,7 @@ pub async fn dispatch(
                 .iter()
                 .find(|p| is_valid_coord([p.X, p.Y, p.Z]))
                 .map_or([req.X, req.Y, req.Z], |p| [p.X, p.Y, p.Z]);
-            play_skill(
+            start_requested(
                 db,
                 catalog,
                 npcs,
@@ -212,8 +234,12 @@ pub async fn dispatch(
         }
         opcode::C_START_TARGETED_SKILL => {
             let req = C_START_TARGETED_SKILL::decode(packet)?;
-            // Fire a lock-on skill at the targets accepted during lock-on.
-            let locked = std::mem::take(&mut visit.combat.locked_targets);
+            // Fire a lock-on skill at the targets accepted during lock-on. The locks belong to
+            // the skill that collects targets for this one, and only while it runs.
+            let mut locked = std::mem::take(&mut visit.combat.locked_targets);
+            if !visit.locks_on_for(&catalog, Some(skill_template(req.SkillId))) {
+                locked.clear();
+            }
             let mut targets: Vec<u64> = req
                 .Targets
                 .iter()
@@ -221,13 +247,13 @@ pub async fn dispatch(
                 .filter(|id| *id != 0 && (locked.is_empty() || locked.contains(id)))
                 .collect();
             targets.dedup();
-            visit.combat.fired_locks = if locked.is_empty() {
-                HashSet::new()
-            } else {
-                targets.iter().copied().collect()
+            let fired = targets.iter().filter(|target| locked.contains(target));
+            visit.combat.fired_locks = FiredLocks {
+                action_id: 0,
+                targets: fired.copied().collect(),
             };
             let target = targets.first().copied().unwrap_or(0);
-            play_skill(
+            start_requested(
                 db,
                 catalog,
                 npcs,
@@ -253,7 +279,7 @@ pub async fn dispatch(
             if !req.Press {
                 return handle_release_press_skill(db, catalog, npcs, visit, &req).await;
             }
-            play_skill(
+            start_requested(
                 db,
                 catalog,
                 npcs,
@@ -279,7 +305,7 @@ pub async fn dispatch(
             };
             let (_, xyz) = visit.location();
             let heading = visit.heading();
-            play_skill(
+            start_requested(
                 db,
                 catalog,
                 npcs,

@@ -81,25 +81,12 @@ pub(super) fn read_impacts(
             let reaction = motions(here)
                 .and_then(|motions| crate::combat::AreaReaction::authored(rates, motions));
             let area = SkillArea {
-                radius,
-                min_radius: finite(attrs.float("minRadius", 0.0), 0.0).clamp(0.0, radius),
-                angle: angle.min(360.0),
-                offset,
-                offset_angle: finite(attrs.float("offsetAngle", 0.0), 0.0),
-                rotate_angle: finite(attrs.float("rotateAngle", 0.0), 0.0),
-                max_targets: attrs.integer("maxCount", 0).clamp(0, 64),
                 atk: finite(effect.float("atk", 0.0), 0.0).max(0.0),
-                height: (attrs.value("minHeight").is_some() || attrs.value("maxHeight").is_some())
-                    .then(|| {
-                        (
-                            finite(attrs.float("minHeight", 0.0), 0.0),
-                            finite(attrs.float("maxHeight", 0.0), 0.0),
-                        )
-                    }),
                 players_only: kind == "pvp",
                 exact: attrs.authored_flag("ignoreAdjustment"),
                 ignore_defence: attrs.authored_flag("subIgnoreDefence"),
                 reaction,
+                ..shape(&attrs, radius)
             };
             if follow_up {
                 follow_ups
@@ -171,6 +158,30 @@ pub(super) fn read_impacts(
         },
     ));
     Ok(result)
+}
+
+/// Where an area of `radius` lies, and how many it reaches.
+pub(super) fn shape(attrs: &Attributes, radius: f32) -> SkillArea {
+    SkillArea {
+        radius,
+        min_radius: finite(attrs.float("minRadius", 0.0), 0.0).clamp(0.0, radius),
+        angle: finite(attrs.float("rangeAngle", 360.0), 360.0)
+            .abs()
+            .min(360.0),
+        offset: finite(attrs.float("offsetDistance", 0.0), 0.0).clamp(-10_000.0, 10_000.0),
+        offset_angle: finite(attrs.float("offsetAngle", 0.0), 0.0),
+        rotate_angle: finite(attrs.float("rotateAngle", 0.0), 0.0),
+        max_targets: attrs.integer("maxCount", 0).clamp(0, 64),
+        height: (attrs.value("minHeight").is_some() || attrs.value("maxHeight").is_some()).then(
+            || {
+                (
+                    finite(attrs.float("minHeight", 0.0), 0.0),
+                    finite(attrs.float("maxHeight", 0.0), 0.0),
+                )
+            },
+        ),
+        ..Default::default()
+    }
 }
 
 /// Target kinds (`Area@type`) that include the caster's enemies: those of friends, parties and

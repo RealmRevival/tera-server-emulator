@@ -209,6 +209,7 @@ pub async fn tick(
         }
     }
 
+    frames.extend(support::tick(&catalog, &npcs, visit, now)?);
     frames.extend(placed::tick(&db, &catalog, &npcs, visit, now).await?);
 
     // A held block spends stamina at each authored interval and breaks when the pool cannot

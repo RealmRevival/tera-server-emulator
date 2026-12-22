@@ -165,6 +165,10 @@ The steps for **To Soothe a Crying Child** grant the damaged doll and sewing kit
 - `S_ABNORMALITY_RESIST` (`54567`) tells a player what it resisted: `uint64 Attacker`, `uint32 Id`.
 - Both layouts were read from the GF client's handlers.
 
+## Healing by skills (2026-12-22)
+
+- `S_EACH_SKILL_RESULT` with `Type` 2 shows the whole heal to healer, healed and viewers, with `Crit`; `Type` 3 shows MP. `S_CREATURE_CHANGE_HP` with `Type` 8 follows when the target gained HP, and only the target gets `S_PLAYER_CHANGE_MP`. The GF client draws a floating number from `S_CREATURE_CHANGE_HP` only for types 1 to 4, so the number of a heal comes from `S_EACH_SKILL_RESULT` alone. GF does not name type 8, which stands for heals by skills.
+
 ## Reactions (2026-12-22)
 
 - `S_EACH_SKILL_RESULT` starts a reaction: `ReactionEnable`, the target's position and new facing, `ReactionSkillId` (type 2, flag `1 << 32`, the reaction ID of the struck body) and `ReactionId`, its action ID. The client builds a local `S_ACTION_STAGE` from them. `ReactionPush` makes it slide the creature to the position first; an ordinary knockdown carries itself with its animation and leaves it false.

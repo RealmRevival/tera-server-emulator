@@ -34,6 +34,7 @@ mod fallback_usage;
 mod friends;
 mod gm;
 mod guilds;
+mod healing;
 mod inventory;
 mod journal;
 mod landing;

@@ -177,6 +177,11 @@ Only desktop testers mark checkboxes. Source keys stay in Markdown comments. Unr
 
 - Catalog format 68 adds the fixed enchant effects (`EquipmentEnchantData`, categories of one passivity) and equipment sets (`EquipmentSetData`). A worn item grants its effects from their enchant level on, a set those of every piece count reached; all of them add up. Steps that draw from several passivities are left out, because the drawn one belongs to the item instance. Unit tests cover thresholds, piece counts, equal passivities and the fixed/random split; an encrypted scenario enchants, equips and unequips and checks `S_PLAYER_STAT_UPDATE`. Unverified on desktop, including how the client's tooltips mark active effects. Many PvP and proc types among these passivities have no effect yet.
 
+## Healing by player skills (2026-12-22)
+
+- Catalog format 96 holds the areas of player skills for the caster, allies and the party (`Friendly`), with HP, MP and abnormalities. Normal and lock-on skills restore HP and MP; the class factors come from the client; GF does not ship the rest of the formula or the order of targets.
+- Unit tests check the formula by hand, critical heals and other classes. White-box tests cover range, the dead, another zone, a duel opponent, the order by HP, the hatred of monsters and heals that add up. Encrypted scenarios with two clients cover a Priest who heals a stranger, full HP, a party heal with and without a party, a Mystic with and without a lock-on, MP, and skills that are not learned, not held or without their lock-on skill. An ignored test lets every class start all its skills with a real catalog. Unverified on desktop.
+
 ## Gear values (2026-12-22)
 
 - Catalog format 73 holds the enchant rates per stat and step (`BasicStat`), the physical and magical values of equipment and the values of the 234 items that link a `RandomEquipmentTemplate` group. Unit tests use GF items from level 22 to the last tier at several enchant levels; encrypted scenarios cover the stat window before and after an enchant, the damage of a hit, the accessory slots and the correction of swapped belts and brooches, also with a preset whose brooch was sold. The GF client's own tooltip formula agrees with the rules. Desktop stat window, tooltips and slots are unverified. Masterwork bonuses are missing.

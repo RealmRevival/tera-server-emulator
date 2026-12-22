@@ -196,6 +196,19 @@ impl Visit {
         crate::skill_effects::healing_received(&self.skill_effects(), Contact::HEALING)
     }
 
+    /// Share added to the heals of skills with `categories` (passivity 165).
+    pub(crate) fn healing_bonus(&self, categories: &[i32]) -> f64 {
+        self.catalog
+            .passive_skill_heal_scale(&self.active_passivity_ids(), categories)
+            - 1.0
+    }
+
+    /// Multiplier of the MP that skills with `categories` give (passivity 166).
+    pub(crate) fn given_mp_scale(&self, categories: &[i32]) -> f64 {
+        self.catalog
+            .passive_skill_mp_scale(&self.active_passivity_ids(), categories)
+    }
+
     /// What the running abnormalities protect the character from.
     pub(crate) fn immunity(&self) -> Immunity {
         Immunity::of(

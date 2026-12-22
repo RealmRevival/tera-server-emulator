@@ -18,13 +18,78 @@ use crate::{
 pub async fn skills(
     db: Database,
     catalog: Arc<RuntimeCatalog>,
-    visit: &Visit,
+    visit: &mut Visit,
 ) -> io::Result<Vec<Vec<u8>>> {
+    let current = current_skills(db, &catalog, visit).await?;
+    let list = |&(id, active): &(u64, bool)| SkillListEntry {
+        Id: id,
+        Active: active,
+    };
+    let list = S_SKILL_LIST {
+        Skills: current.iter().map(list).collect(),
+    };
+    let mut frames = vec![list.encode()?];
+    frames.extend(visit.locked_category_notices()?);
+    visit.startable = Some(Startable::of(&catalog, visit, &current));
+    Ok(frames)
+}
+
+/// The skills a character may start, kept from the last skill list.
+pub struct Startable {
+    /// The level they belong to: a new one may grant more.
+    level: i32,
+    /// `None` when the catalog does not know what the class learns.
+    skills: Option<HashSet<u32>>,
+}
+
+impl Startable {
+    fn of(catalog: &RuntimeCatalog, visit: &Visit, current: &[(u64, bool)]) -> Self {
+        let character = visit.character();
+        let active = current.iter().filter(|(_, active)| *active);
+        let learned = active.filter_map(|&(id, _)| u32::try_from(id).ok());
+        Self {
+            level: character.Level,
+            skills: catalog.knows_active_skills(character.Class).then(|| {
+                catalog
+                    .combat
+                    .startable_skills(visit.template_id(), learned)
+            }),
+        }
+    }
+}
+
+/// Whether the character may start `skill`: one it learned at its current rank, or one that
+/// such a skill leads to.
+pub(crate) async fn may_start(
+    db: Database,
+    catalog: &Arc<RuntimeCatalog>,
+    visit: &mut Visit,
+    skill: u32,
+) -> io::Result<bool> {
+    let level = visit.character().Level;
+    if visit
+        .startable
+        .as_ref()
+        .is_none_or(|known| known.level != level)
+    {
+        let current = current_skills(db, catalog, visit).await?;
+        visit.startable = Some(Startable::of(catalog, visit, &current));
+    }
+    let known = visit.startable.as_ref().and_then(|it| it.skills.as_ref());
+    Ok(known.is_none_or(|skills| skills.contains(&skill)))
+}
+
+/// Granted and learned skills, each active one at its highest rank, and whether it is active.
+async fn current_skills(
+    db: Database,
+    catalog: &Arc<RuntimeCatalog>,
+    visit: &Visit,
+) -> io::Result<Vec<(u64, bool)>> {
     let character = visit.character();
     let owner = character.Id;
     let (class, race, gender) = (character.Class, character.Race, character.Gender);
-    let locked = visit.locked_category_notices()?;
     let skills = catalog.granted_skills(class, character.Level, visit.template_id(), race, gender);
+    let catalog = catalog.clone();
     with_database(db, move |db| {
         let mut present: HashSet<_> = skills.iter().map(|&(id, _)| id).collect();
         let learned = db.learned_skills(owner).map_err(io::Error::other)?;
@@ -37,16 +102,7 @@ pub async fn skills(
                     .map(|id| (id, catalog.skill_is_active(class, race, gender, id))),
             )
             .collect();
-        let skills = tera_datacenter::current_ranks(combined)
-            .into_iter()
-            .map(|(id, active)| SkillListEntry {
-                Id: id,
-                Active: active,
-            })
-            .collect();
-        let mut frames = vec![S_SKILL_LIST { Skills: skills }.encode()?];
-        frames.extend(locked);
-        Ok(frames)
+        Ok(tera_datacenter::current_ranks(combined))
     })
     .await
 }

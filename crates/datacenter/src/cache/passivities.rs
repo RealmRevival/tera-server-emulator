@@ -644,6 +644,11 @@ impl RuntimeCatalog {
         self.summed_shares(213, None, passivities, categories)
     }
 
+    /// Multiplier of the MP that skills give (type 166).
+    pub fn passive_skill_mp_scale(&self, passivities: &[i32], categories: &[i32]) -> f64 {
+        self.summed_shares(166, Some(25), passivities, categories)
+    }
+
     /// Heal multiplier for matching skill categories (`SkillHealScale`, type 165).
     pub fn passive_skill_heal_scale(&self, passivities: &[i32], categories: &[i32]) -> f64 {
         self.summed_shares(165, Some(25), passivities, categories)
@@ -753,6 +758,12 @@ mod tests {
         assert!((catalog.passive_skill_threat_scale(&more, &[1017]) - 2.0).abs() < 1e-6);
         assert!((catalog.passive_skill_heal_scale(&more, &[7018]) - 1.2).abs() < 1e-6);
         assert_eq!(catalog.conditional_passive(12).map(|p| p.kind), Some(167));
+        // 25009 gives a tenth more MP.
+        catalog
+            .passivities
+            .insert(14, passive(14, 166, 3, 1.1, 25, Some(5005)));
+        assert!((catalog.passive_skill_mp_scale(&[14], &[5005]) - 1.1).abs() < 1e-6);
+        assert!((catalog.passive_skill_mp_scale(&[14], &[7018]) - 1.0).abs() < 1e-6);
         // Two shares of the same effect add up: 1 + 1.0 + 0.5.
         catalog
             .passivities

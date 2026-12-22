@@ -190,6 +190,20 @@ pub fn crest_connection(template_id: u32, skill_id: u32) -> Option<(i32, u32)> {
         .copied()
 }
 
+/// The skill that turns off what the common skill `skill_id` turned on: the catalog holds no
+/// common skills, and a skill book teaches only the first of the two.
+pub fn common_switch(skill_id: u32) -> Option<u32> {
+    static TABLE: OnceLock<HashMap<u32, u32>> = OnceLock::new();
+    TABLE
+        .get_or_init(|| {
+            rows(crate::tables::COMMON_SWITCHES)
+                .map(|row| (row.get(0), row.get(1)))
+                .collect()
+        })
+        .get(&skill_id)
+        .copied()
+}
+
 fn class_of(template_id: u32) -> i32 {
     (template_id % 100) as i32 - 1
 }
@@ -197,6 +211,56 @@ fn class_of(template_id: u32) -> i32 {
 /// The `(class_id, skill_id)` pairs a table starts with.
 fn class_skills(table: crate::tables::Table) -> HashSet<(i32, u32)> {
     rows(table).map(|row| (row.get(0), row.get(1))).collect()
+}
+
+/// Whom an area for the caster's side takes first when more stand in it than it may reach.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum FriendlyOrder {
+    /// The nearest.
+    #[default]
+    Distance,
+    /// Those straight ahead of the caster.
+    Direction,
+    /// Those with the fewest HP.
+    LowestHp,
+}
+
+/// How the areas of a player skill for its caster's side find their targets.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct FriendlyRule {
+    pub order: FriendlyOrder,
+    pub through_walls: bool,
+    /// The height counts from the ground under each target.
+    pub on_ground: bool,
+}
+
+/// The rule of `skill_id` for the class of `template_id` (`combat/skills/friendly_areas.tsv`).
+pub fn friendly_rule(template_id: u32, skill_id: u32) -> FriendlyRule {
+    static TABLE: OnceLock<HashMap<(i32, u32), FriendlyRule>> = OnceLock::new();
+    let table = TABLE.get_or_init(|| {
+        let mut table = HashMap::new();
+        for row in rows(crate::tables::SKILL_FRIENDLY_AREAS) {
+            let rule = FriendlyRule {
+                order: match row.text(1) {
+                    "distance" => FriendlyOrder::Distance,
+                    "direction" => FriendlyOrder::Direction,
+                    "lowest_hp" => FriendlyOrder::LowestHp,
+                    other => panic!("{}:{}: unknown order {other}", row.name, row.line),
+                },
+                through_walls: row.get::<u8>(2) != 0,
+                on_ground: row.get::<u8>(3) != 0,
+            };
+            for skill in row.text(4).split(',') {
+                let skill = skill
+                    .parse()
+                    .unwrap_or_else(|_| panic!("{}:{}: invalid skill", row.name, row.line));
+                table.insert((row.get(0), skill), rule);
+            }
+        }
+        table
+    });
+    let class = (template_id % 100) as i32 - 1;
+    table.get(&(class, skill_id)).copied().unwrap_or_default()
 }
 
 /// An NPC a player skill summons (`combat/skills/player_summons.tsv`).

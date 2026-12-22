@@ -145,6 +145,18 @@ pub(crate) struct BlockScale {
 }
 
 impl IncomingStats {
+    /// Multiplier of the healing the player receives.
+    pub fn healing_received(&self) -> f64 {
+        let now = tokio::time::Instant::now();
+        skill_effects::healing_received(
+            self.skill_effects
+                .iter()
+                .filter(|(until, _)| *until > now)
+                .map(|(_, running)| running),
+            Contact::HEALING,
+        )
+    }
+
     /// The player's stats with the abnormalities still running.
     pub fn sheet(&self) -> StatSheet {
         let now = tokio::time::Instant::now();

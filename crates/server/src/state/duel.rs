@@ -53,6 +53,21 @@ pub struct Duel {
     debuffs: BTreeSet<u32>,
 }
 
+#[cfg(test)]
+impl Duel {
+    /// A duel with player `opponent` that is under way.
+    pub(crate) fn under_way(opponent: i32) -> Self {
+        Self {
+            opponent,
+            accepted: Instant::now(),
+            begun: true,
+            alerted: false,
+            relation_after: 0,
+            debuffs: BTreeSet::new(),
+        }
+    }
+}
+
 /// Open duel requests by contract ID.
 #[derive(Default)]
 pub struct Requests {

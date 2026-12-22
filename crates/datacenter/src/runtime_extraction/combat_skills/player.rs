@@ -84,7 +84,7 @@ pub(super) fn player(
             tera_assets::skill_abnormality_landing(template_id, skill_id, id)
         })?;
     let max_charge_ms = charge_limit_ms(doc, skill, rate)?;
-    let is_projectile = matches!(kind, "projectile" | "userslug");
+    let is_projectile = matches!(kind, "projectile" | "userslug" | "chainProjectile");
     Ok(PlayerSkill {
         template_id,
         skill_id,
@@ -206,12 +206,64 @@ pub(super) fn player(
         life_ms: is_projectile
             .then(|| projectile_life(doc, skill, rate))
             .transpose()?,
+        friendly: friendly_areas(doc, skill, rate, (template_id, skill_id))?,
         ally_abnormalities: if is_projectile {
             ally_abnormalities(doc, skill, rate)?
         } else {
             Vec::new()
         },
+        opens: opened_skills(doc, skill)?,
+        locks_on: locks_on(doc, skill)?,
     })
+}
+
+/// The skills of [`PlayerSkill::opens`].
+fn opened_skills(doc: &Document, skill: Element<'_>) -> io::Result<Vec<u32>> {
+    let mut opened = Vec::new();
+    for part in doc.children(skill)? {
+        let named = fields(doc, Some(part))?;
+        match doc.name(part)?.as_str() {
+            "ChargingStageList" => {
+                for stage in doc.children(part)? {
+                    let stage = fields(doc, Some(stage))?;
+                    opened.extend([stage.number("shotSkillId"), stage.number("redirectSkill")]);
+                }
+            }
+            // Among them those whose condition the client data lacks.
+            "ConnectSkill" => {
+                for rule in doc.children(part)? {
+                    opened.push(fields(doc, Some(rule))?.number("redirectSkill"));
+                }
+            }
+            "KeyState" => {
+                for state in doc.children(part)? {
+                    opened.push(fields(doc, Some(state))?.number("skillId"));
+                }
+            }
+            "Drain" => opened.push(named.number("backSkillId")),
+            "Dash" => opened.push(named.number("dashFailSkill")),
+            "AutoContinue" => opened.push(named.number("skillId")),
+            "InverseCapture" => opened.push(named.number("shotSkill")),
+            _ => {}
+        }
+    }
+    opened.retain(|&id| id != 0);
+    opened.sort_unstable();
+    opened.dedup();
+    Ok(opened)
+}
+
+/// Whether a targeting of the skill collects targets for the next one.
+fn locks_on(doc: &Document, skill: Element<'_>) -> io::Result<bool> {
+    let Some(targetings) = targeting_list(doc, skill)? else {
+        return Ok(false);
+    };
+    for targeting in doc.children(targetings)? {
+        if fields(doc, Some(targeting))?.text("method") == "lockOn" {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 fn skill_connections(

@@ -7,8 +7,8 @@ mod player;
 mod reactions;
 
 use effects::{
-    ally_abnormalities, ally_zone, charge_limit_ms, skill_abnormalities, skill_placements,
-    stamina_drain,
+    ally_abnormalities, ally_zone, charge_limit_ms, friendly_areas, skill_abnormalities,
+    skill_placements, stamina_drain,
 };
 
 use impacts::{Impacts, read_impacts, repetition, strikes_enemies, targeting_list};
@@ -28,7 +28,10 @@ use std::{
 use crate::{
     DamageType, Document, Element, NpcAttackSkill, PlayerSkill, ProjectileSpec, SelfAbnormality,
     SkillAnimSeq, SkillArea, SkillImpact, TypeFactors,
-    combat::{AllyAbnormality, NpcAttackFallbacks, NpcSkillGroup, SkillConnection, SkillPlacement},
+    combat::{
+        AllyAbnormality, FriendlyArea, FriendlySide, NpcAttackFallbacks, NpcSkillGroup,
+        SkillConnection, SkillPlacement,
+    },
 };
 
 use std::f32::consts::PI;
@@ -348,6 +351,42 @@ pub(super) fn read_stages(
 
 pub(super) fn valid_radius(radius: f32) -> bool {
     radius.is_finite() && radius > 0.0 && radius <= 10_000.0
+}
+
+/// Skills of items and other common ones belong to this template.
+const COMMON_TEMPLATE: u32 = 9_999;
+
+/// Largest `HpDiff` that means a share of the maximum HP. GF ships only the value; in the older
+/// data, which names the method, shares go up to 5 and points begin at 10.
+const MOST_SHARE: f64 = 5.0;
+
+/// `Effect/HpDiff` of an area. `rule` knows the exceptions.
+fn hp_change(
+    doc: &Document,
+    effect: Option<Element<'_>>,
+    targeting: u32,
+    rule: tera_assets::HpRule,
+) -> io::Result<Option<crate::combat::AreaHpChange>> {
+    let Some(effect) = effect else {
+        return Ok(None);
+    };
+    let mut change = crate::combat::AreaHpChange {
+        split: rule.split,
+        targeting,
+        ..Default::default()
+    };
+    for node in doc.children(effect)? {
+        if doc.name(node)? != "HpDiff" {
+            continue;
+        }
+        let value = fields(doc, Some(node))?.precise("value");
+        if value.abs() <= MOST_SHARE && !rule.points {
+            change.share += value;
+        } else {
+            change.points += value;
+        }
+    }
+    Ok((change.points != 0.0 || change.share != 0.0).then_some(change))
 }
 
 /// NPC actions the AI can play. Skills without `totalAtk` (roars, back jumps, groggy and summon

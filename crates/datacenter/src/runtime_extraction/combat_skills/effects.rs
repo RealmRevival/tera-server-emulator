@@ -134,6 +134,91 @@ pub(super) fn skill_placements(
     Ok(placements)
 }
 
+/// The areas of a player skill for its caster's side that do something for it.
+pub(super) fn friendly_areas(
+    doc: &Document,
+    skill: Element<'_>,
+    rate: f32,
+    (template_id, skill_id): (u32, u32),
+) -> io::Result<Vec<FriendlyArea>> {
+    let mut found = Vec::new();
+    let Some(targetings) = targeting_list(doc, skill)? else {
+        return Ok(found);
+    };
+    let rule = tera_assets::friendly_rule(template_id, skill_id);
+    // The skills of a class name points, however few; common skills may name a share.
+    let points = tera_assets::HpRule {
+        points: template_id > COMMON_TEMPLATE,
+        split: false,
+    };
+    let mut index = 0;
+    for targeting in doc.children(targetings)? {
+        if doc.name(targeting)? != "Targeting" {
+            continue;
+        }
+        let here = index;
+        index += 1;
+        let timing = fields(doc, Some(targeting))?;
+        let Some(areas) = first_child(doc, Some(targeting), "AreaList")? else {
+            continue;
+        };
+        let (interval_ms, until_ms) = repetition(&timing, rate);
+        for area in doc.children(areas)? {
+            let attrs = fields(doc, Some(area))?;
+            let kind = attrs.text("type").to_ascii_lowercase();
+            let (side, others_only) = match kind.as_str() {
+                "me" => (FriendlySide::Caster, false),
+                "ally" => (FriendlySide::Allies, false),
+                "allyexceptme" => (FriendlySide::Allies, true),
+                "party" | "raid" => (FriendlySide::Party, false),
+                "partyexceptme" | "raidexceptme" => (FriendlySide::Party, true),
+                _ => continue,
+            };
+            let radius = attrs.float("maxRadius", 0.0);
+            if !valid_radius(radius) {
+                continue;
+            }
+            let effect = first_child(doc, Some(area), "Effect")?;
+            let gains = hp_change(doc, effect, here, points)?
+                .filter(|change| change.points > 0.0 || change.share > 0.0);
+            let (mut mp, mut abnormalities) = (0.0, Vec::new());
+            if let Some(effect) = effect {
+                for node in doc.children(effect)? {
+                    let value = fields(doc, Some(node))?;
+                    match doc.name(node)?.as_str() {
+                        "MpDiff" => mp += value.precise("value"),
+                        "AbnormalityOnCommon" if side != FriendlySide::Caster => {
+                            abnormalities.extend(Some(value.number("id")).filter(|&id| id != 0));
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            if gains.is_none() && mp <= 0.0 && abnormalities.is_empty() {
+                continue;
+            }
+            found.push(FriendlyArea {
+                delay_ms: round_ms(timing.integer("time", 0) as f32 / rate).clamp(0, 30_000),
+                interval_ms,
+                until_ms,
+                side,
+                others_only,
+                area: crate::combat::SkillArea {
+                    hp_change: gains,
+                    needs_sight: !rule.through_walls,
+                    on_ground: rule.on_ground,
+                    ..super::impacts::shape(&attrs, radius)
+                },
+                mp: mp.max(0.0) as i32,
+                abnormalities,
+                locked: timing.text("method") == "useCollected",
+                after_hit: (timing.text("type") == "second_hit").then(|| timing.integer("id", 0)),
+            });
+        }
+    }
+    Ok(found)
+}
+
 /// The abnormalities a projectile gives to its owner's side.
 pub(super) fn ally_abnormalities(
     doc: &Document,
@@ -249,6 +334,9 @@ pub(super) fn ally_zone(
         players_only: false,
         exact: true,
         ignore_defence: false,
+        needs_sight: false,
+        on_ground: false,
+        hp_change: None,
         reaction: None,
     }))
 }

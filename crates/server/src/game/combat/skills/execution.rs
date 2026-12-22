@@ -723,6 +723,11 @@ pub(in crate::game::combat) async fn play_skill(
     );
     visit.combat.next_action_id = visit.combat.next_action_id.wrapping_add(1).max(1);
     let action_id = visit.combat.next_action_id;
+    // Locks belong to the cast that fires at them.
+    if !cast.targets.is_empty() {
+        visit.combat.fired_locks.action_id = action_id;
+    }
+    visit.combat.locked_targets.clear();
     let block = skill_info.as_ref().and_then(|skill| skill.defence);
     let first_delay = if cast.held_input && block.is_some() {
         // A block lasts until it is released or its stamina runs out; the hour is only a cap.
@@ -935,6 +940,12 @@ pub(in crate::game::combat) async fn play_skill(
         );
     }
 
+    if !cast.held_input
+        && let Some(skill) = skill_info.as_ref()
+    {
+        support::schedule(visit, skill, (action_id, cast.skill_id), now_stage, speed);
+    }
+
     // Held press inputs (block stances and charge-ups) never deal damage on press.
     let non_damaging =
         self_buff_only || cast.held_input || skill_info.as_ref().is_some_and(|s| s.is_non_damaging);
@@ -952,7 +963,7 @@ pub(in crate::game::combat) async fn play_skill(
         }
         // Only locked targets are struck one by one; an area strikes whoever it touches.
         let mut hit_targets = cast.targets.clone();
-        hit_targets.retain(|target| visit.combat.fired_locks.contains(target));
+        hit_targets.retain(|target| visit.combat.fired_locks.holds(Some(action_id), *target));
         if hit_targets.is_empty() {
             hit_targets.push(cast.target);
         }

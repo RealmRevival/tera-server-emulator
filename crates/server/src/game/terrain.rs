@@ -142,6 +142,14 @@ pub fn floor_in_reach(continent: i32, xyz: [f32; 3]) -> bool {
         .is_none_or(|geo| geo.with(continent, |ground| ground.floor_in_reach(xyz)))
 }
 
+/// The ground under `xyz`: the highest floor at most 15 above it, however deep. `None` where
+/// there is no floor or no data.
+pub fn ground_below(continent: i32, [x, y, z]: [f32; 3]) -> Option<f32> {
+    GEO.get()?.with(continent, |ground| {
+        ground.floor_below(x, y, z + tera_datacenter::terrain::ground::CLIMB)
+    })
+}
+
 /// Whether nothing drawn and no hill stands between two points.
 pub fn sees(continent: i32, from: [f32; 3], to: [f32; 3]) -> bool {
     GEO.get()

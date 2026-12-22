@@ -48,6 +48,7 @@ pub(crate) mod loot;
 mod placed;
 mod revive;
 mod skills;
+mod support;
 
 use hits::*;
 use loot::*;
@@ -78,6 +79,7 @@ pub struct CombatState {
     active_skill: Option<ActiveSkill>,
     last_cast: Option<LastCast>,
     pending_hits: Vec<PendingHit>,
+    pending_support: Vec<support::PendingSupport>,
     flights: Vec<Flight>,
     /// Projectiles waiting to be put down, and those lying in the world.
     placements: Vec<Placement>,
@@ -121,9 +123,7 @@ pub struct CombatState {
     next_hit_id: u32,
     /// Targets accepted by `C_CAN_LOCKON_TARGET` for the current lock-on skill.
     locked_targets: Vec<u64>,
-    /// Lock-on targets of the last targeted cast. Their distance was accepted at lock time, so
-    /// impacts reach them wherever they stand.
-    fired_locks: HashSet<u64>,
+    fired_locks: FiredLocks,
     /// GM switch: skills ignore their cooldowns.
     pub no_cooldown: bool,
     /// GM switch (`stfull`): the class resource is never spent.
@@ -413,6 +413,7 @@ impl CombatState {
                 .map_or(a.next_stage_at, |(_, due)| due.min(a.next_stage_at))
         });
         let hit = self.pending_hits.iter().map(|h| h.due_at).min();
+        let support = self.pending_support.iter().map(|it| it.due_at).min();
         let stance = if self.in_combat && self.active_skill.is_none() {
             self.last_combat_at.map(|t| t + COMBAT_PEACE_GRACE)
         } else {
@@ -421,6 +422,7 @@ impl CombatState {
         [
             action,
             hit,
+            support,
             self.flights.iter().map(Flight::deadline).min(),
             stance,
             self.placed_deadline(),
@@ -459,6 +461,20 @@ fn stamina_frame(current: i32, max: i32) -> io::Result<Vec<u8>> {
         ..Default::default()
     }
     .encode()
+}
+
+/// Lock-on targets of the last targeted cast. Their distance was accepted at lock time, so its
+/// impacts reach them wherever they stand; no other cast has any use of them.
+#[derive(Default)]
+struct FiredLocks {
+    action_id: u32,
+    targets: HashSet<u64>,
+}
+
+impl FiredLocks {
+    fn holds(&self, action_id: Option<u32>, target: u64) -> bool {
+        action_id == Some(self.action_id) && self.targets.contains(&target)
+    }
 }
 
 struct SkillCast {

@@ -1,6 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
-use std::{collections::HashMap, fs, io, path::Path, sync::Arc};
+use std::{
+    collections::{HashMap, HashSet},
+    fs, io,
+    path::Path,
+    sync::Arc,
+};
 
 use serde::{Deserialize, Serialize};
 
@@ -37,6 +42,14 @@ pub(crate) fn is_zero_f32(value: &f32) -> bool {
     *value == 0.0
 }
 
+pub(crate) fn is_zero_f64(value: &f64) -> bool {
+    *value == 0.0
+}
+
+pub(crate) fn is_zero_u32(value: &u32) -> bool {
+    *value == 0
+}
+
 pub(crate) fn is_zero_u8(value: &u8) -> bool {
     *value == 0
 }
@@ -58,6 +71,8 @@ pub struct CombatCatalog {
     player_skills: HashMap<(u32, u32), PlayerSkill>,
     cooldown_redirects: HashMap<(u32, u32), PlayerSkill>,
     change_skill_buttons: HashMap<(u32, u32), u32>,
+    /// Skills that fire at the targets of a lock-on skill.
+    lock_on_shots: HashSet<(u32, u32)>,
     npc_attack_skills: HashMap<QuestNpc, Vec<NpcAttackSkill>>,
     reactions: HashMap<(bool, u32, u8), BodyReaction>,
     npcs: HashMap<QuestNpc, NpcTemplate>,
@@ -117,6 +132,11 @@ impl CombatCatalog {
             }
         }
         change_skills.retain(|_, id| *id != 0);
+        let lock_on_shots = player_skills
+            .values()
+            .filter(|skill| skill.locks_on && skill.next_skill_id != 0)
+            .map(|skill| (skill.template_id, skill.next_skill_id))
+            .collect();
         let npc_attack_skills: HashMap<QuestNpc, Vec<NpcAttackSkill>> =
             read_json::<Vec<NpcSkillGroup>>(&directory.join("npc_skills.json"))?
                 .into_iter()
@@ -142,6 +162,7 @@ impl CombatCatalog {
             player_skills,
             cooldown_redirects,
             change_skill_buttons: change_skills,
+            lock_on_shots,
             npc_attack_skills,
             reactions,
             npcs,
@@ -239,6 +260,47 @@ impl CombatCatalog {
             .copied()
     }
 
+    /// Whether `skill_id` fires at the targets of a lock-on skill, which must run until then.
+    pub fn is_lock_on_shot(&self, template_id: u32, skill_id: u32) -> bool {
+        self.lock_on_shots.contains(&(template_id, skill_id))
+    }
+
+    /// The skills somebody who learned `learned` may start: these and, from each to the next,
+    /// all that they chain into, turn into or open. What a projectile does is none of them.
+    pub fn startable_skills(
+        &self,
+        template_id: u32,
+        learned: impl IntoIterator<Item = u32>,
+    ) -> HashSet<u32> {
+        let mut open: Vec<u32> = learned.into_iter().collect();
+        let mut startable: HashSet<u32> = open.iter().copied().collect();
+        while let Some(id) = open.pop() {
+            let Some(skill) = self.player_skill(template_id, id) else {
+                startable.extend(tera_assets::common_switch(id));
+                continue;
+            };
+            let follow = [
+                skill.next_skill_id,
+                skill.connect_next_skill_id,
+                skill.redirect_skill_id,
+                skill.dash.map_or(0, |dash| dash.redirect_skill_id),
+            ];
+            let follow = follow
+                .into_iter()
+                .chain(skill.connections.iter().map(|rule| rule.skill_id))
+                .chain(skill.opens.iter().copied());
+            for id in follow.filter(|&id| id != 0) {
+                let flies = self
+                    .player_skill(template_id, id)
+                    .is_some_and(|skill| skill.life_ms.is_some());
+                if !flies && startable.insert(id) {
+                    open.push(id);
+                }
+            }
+        }
+        startable
+    }
+
     pub fn npc(&self, key: QuestNpc) -> Option<&NpcTemplate> {
         self.npcs.get(&key)
     }
@@ -268,5 +330,39 @@ impl CombatCatalog {
         self.spawns_by_zone
             .iter()
             .flat_map(|(&zone, spawns)| spawns.iter().map(move |spawn| (zone, spawn)))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_learned_skill_opens_all_it_leads_to_but_no_projectile() {
+        let skills: Vec<PlayerSkill> = serde_json::from_str(
+            r#"[{"TemplateId":10101,"SkillId":10100,"NextSkillId":10101,"Opens":[10110,10120]},
+                {"TemplateId":10101,"SkillId":10101,"Connections":[{"SkillId":10130}]},
+                {"TemplateId":10101,"SkillId":10120,"LifeMs":500,"NextSkillId":10121},
+                {"TemplateId":10101,"SkillId":10130,"RedirectSkillId":10100},
+                {"TemplateId":10101,"SkillId":10200}]"#,
+        )
+        .unwrap();
+        let catalog = CombatCatalog {
+            player_skills: skills
+                .into_iter()
+                .map(|skill| ((skill.template_id, skill.skill_id), skill))
+                .collect(),
+            ..Default::default()
+        };
+        let mut startable: Vec<_> = catalog
+            .startable_skills(10_101, [10_100, 60_401_315])
+            .into_iter()
+            .collect();
+        startable.sort_unstable();
+        // The wings of a skill book can be taken off again.
+        assert_eq!(
+            startable,
+            [10_100, 10_101, 10_110, 10_130, 60_401_314, 60_401_315]
+        );
     }
 }

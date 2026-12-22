@@ -68,6 +68,37 @@ pub fn touches(area: &SkillArea, facing: f32, origin: [f32; 3], body: Body) -> b
     off_axis.abs() <= half
 }
 
+/// Farthest the ground under a target may lie above or below the center of an area that follows
+/// it.
+const GROUND_SPAN: f32 = 1_000.0;
+/// Farthest a sight test looks: a thousand steps of 15 units.
+const SIGHT_LIMIT: f32 = 15_000.0;
+/// How far above the middle of the area, and above the feet of the target, the sight line runs.
+const SIGHT_RAISE: f32 = 25.0;
+
+/// Whether `target` stands within the height of `area` over the `ground` under it.
+pub fn follows_ground(area: &SkillArea, origin: [f32; 3], ground: f32, target: Body) -> bool {
+    let feet = target.center[2];
+    (ground - origin[2]).abs() <= GROUND_SPAN
+        && area.height.is_none_or(|(lowest, highest)| {
+            feet + target.height >= ground + lowest && feet <= ground + highest
+        })
+}
+
+/// Whether nothing stands between the caster at `origin` and `target`; a target right beside it
+/// needs no sight.
+pub fn in_sight(zone: i32, area: &SkillArea, origin: [f32; 3], target: Body) -> bool {
+    let [x, y, z] = target.center;
+    let across = (x - origin[0]).hypot(y - origin[1]);
+    if across <= target.radius + RADIUS_TOLERANCE {
+        return true;
+    }
+    let middle = area.height.map_or(0.0, |(low, high)| (low + high) * 0.5);
+    let from = [origin[0], origin[1], origin[2] + middle + SIGHT_RAISE];
+    let to = [x, y, z + SIGHT_RAISE];
+    across.hypot(to[2] - from[2]) <= SIGHT_LIMIT && crate::game::terrain::sees(zone, from, to)
+}
+
 /// `area` enlarged by `scale` in every direction.
 pub fn scaled(mut area: SkillArea, scale: f32) -> SkillArea {
     area.radius *= scale;

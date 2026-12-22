@@ -62,10 +62,11 @@ impl CombatState {
         self.active_skill = None;
         self.reaction_ends = None;
         self.pending_hits.clear();
+        self.pending_support.clear();
         self.pending_self_buffs.clear();
         self.reading = None;
         self.locked_targets.clear();
-        self.fired_locks.clear();
+        self.fired_locks = Default::default();
         self.boss_gauges.clear();
         self.target_bars = Default::default();
         let mut frames = self.clear_placed();

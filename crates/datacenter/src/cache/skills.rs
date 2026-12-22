@@ -8,6 +8,14 @@ impl RuntimeCatalog {
         !self.class_skills.is_empty()
     }
 
+    /// Whether the catalog knows which active skills `class` learns. Without them nothing can
+    /// tell a learned skill from another one.
+    pub fn knows_active_skills(&self, class: i32) -> bool {
+        self.class_skills
+            .get(&class)
+            .is_some_and(|skills| skills.iter().any(|skill| skill.is_active))
+    }
+
     /// Manually learnable class skills for the race and gender, in catalog order.
     pub fn learnable_skills(&self, class: i32, race: i32, gender: i32) -> Vec<LearnableSkill> {
         let mut seen = std::collections::HashSet::new();

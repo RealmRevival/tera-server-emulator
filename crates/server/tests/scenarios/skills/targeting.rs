@@ -2,6 +2,16 @@
 
 use super::*;
 
+fn lock_on_skill(id: u64) -> C_START_SKILL {
+    C_START_SKILL {
+        SkillId: (1 << 28) | id,
+        X: 16260.0,
+        Y: 1253.0,
+        Z: -4410.0,
+        ..Default::default()
+    }
+}
+
 #[tokio::test]
 async fn lock_on_accepts_visible_enemies_once_and_targeted_skills_hit_each_lock() {
     let temp = tempfile::tempdir().unwrap();
@@ -9,10 +19,10 @@ async fn lock_on_accepts_visible_enemies_once_and_targeted_skills_hit_each_lock(
     let db = test_store(&path);
     std::fs::write(
         temp.path().join("player_skills.json"),
-        r#"[{
-            "TemplateId": 10101, "SkillId": 10100, "AttackRange": 100.0, "AttackAngle": 360.0,
-            "StageDurationsMs": [150]
-        }]"#,
+        r#"[{"TemplateId": 10101, "SkillId": 10100, "SparesEnemies": true, "LocksOn": true,
+             "NextSkillId": 10110, "StageDurationsMs": [5000]},
+            {"TemplateId": 10101, "SkillId": 10110, "AttackRange": 100.0, "AttackAngle": 360.0,
+             "StageDurationsMs": [150]}]"#,
     )
     .unwrap();
     let rules_path = temp.path().join("gameplay.json");
@@ -36,6 +46,9 @@ async fn lock_on_accepts_visible_enemies_once_and_targeted_skills_hit_each_lock(
         Unk: 3,
         SkillId: (1u64 << 28) | 10100,
     };
+    client.send(lock.clone()).await;
+    assert!(!client.receive_next::<S_CAN_LOCKON_TARGET>().await.Success);
+    client.send(lock_on_skill(10100)).await;
     client.send(lock.clone()).await;
     let accepted = client.receive_next::<S_CAN_LOCKON_TARGET>().await;
     assert_eq!(
@@ -64,7 +77,7 @@ async fn lock_on_accepts_visible_enemies_once_and_targeted_skills_hit_each_lock(
                 GameId: mob.GameId,
                 HitCylinderId: 0,
             }],
-            SkillId: lock.SkillId,
+            SkillId: (1u64 << 28) | 10110,
             X: 16260.0,
             Y: 1253.0,
             Z: -4410.0,
@@ -86,12 +99,19 @@ async fn lock_on_accepts_visible_enemies_once_and_targeted_skills_hit_each_lock(
 async fn locking_onto_a_player_tells_that_player() {
     let temp = tempfile::tempdir().unwrap();
     let db = test_store(&temp.path().join("test.db"));
+    std::fs::write(
+        temp.path().join("player_skills.json"),
+        r#"[{"TemplateId": 10101, "SkillId": 10100, "SparesEnemies": true, "LocksOn": true,
+             "NextSkillId": 10110, "StageDurationsMs": [5000]}]"#,
+    )
+    .unwrap();
     let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
     let (address, server) = host_test_world(db, catalog, None, 2).await;
     let mut alice = TestClient::connect(address, "first", 1).await;
     let mut boris = TestClient::connect(address, "second", 2).await;
     alice.receive_next::<S_SPAWN_USER>().await;
     let skill = (1u64 << 28) | 10100;
+    alice.send(lock_on_skill(10100)).await;
     alice
         .send(C_CAN_LOCKON_TARGET {
             Target: player_game_id(2),

@@ -164,7 +164,7 @@ pub(super) async fn resolve_skill_hits(
             angle_deg: reach.angle,
             max_targets: reach.max_targets,
             explicit_target,
-            explicit_locked: visit.combat.fired_locks.contains(&explicit_target),
+            explicit_locked: visit.combat.fired_locks.holds(action_id, explicit_target),
             explicit_only: reach.explicit_only,
         },
     );
