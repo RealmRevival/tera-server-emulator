@@ -208,6 +208,8 @@ async fn storefront_checks_range_and_settles_mixed_baskets_atomically() {
     assert_eq!(alice.receive::<S_CANCEL_CONTRACT>().await.Id, contract.Id);
     alice.send(commit).await;
     alice.send(open).await;
+    // Refused, but answered: the client waits for the reply before it asks again.
+    alice.expect(opcode::S_REPLY_REQUEST_CONTRACT).await;
     ping(&mut alice).await;
     drop(alice);
     server.await.unwrap();

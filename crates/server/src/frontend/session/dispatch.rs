@@ -9,7 +9,11 @@ use crate::{
 };
 use std::{io, sync::Arc, time::Duration};
 use tera_datacenter::RuntimeCatalog;
-use tera_protocol::{OpcodeMap, field_u16, opcode, packets::S_PARTY_MEMBER_LIST, wire::Packet};
+use tera_protocol::{
+    OpcodeMap, field_u16, opcode,
+    packets::{C_REQUEST_CONTRACT, S_PARTY_MEMBER_LIST, S_REPLY_REQUEST_CONTRACT},
+    wire::Packet,
+};
 use tokio::{
     net::{TcpStream, tcp::OwnedWriteHalf},
     time::Instant,
@@ -327,6 +331,15 @@ pub(crate) async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Resu
         packet[2..4].copy_from_slice(&code.to_le_bytes());
         crate::packet_trace::record(session.out.connection, false, &packet);
         let _request = emu_telemetry::scope!("session.request");
+        // The client holds back every later contract request until this reply arrives, so each
+        // one is answered here whatever its type and outcome.
+        if code == opcode::C_REQUEST_CONTRACT
+            && session.visit.as_ref().is_some_and(world::Visit::entered)
+            && let Ok(request) = C_REQUEST_CONTRACT::decode(&packet)
+        {
+            let reply = S_REPLY_REQUEST_CONTRACT { Type: request.Type };
+            session.out.send_all(vec![reply.encode()?]).await?;
+        }
         for handler in handlers::Registry::routes(code) {
             let _route = emu_telemetry::span(handler.scope());
             if routes::run(handler, &mut session, &ctx, code, &mut packet).await?

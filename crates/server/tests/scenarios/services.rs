@@ -545,6 +545,9 @@ async fn inventory_slots_are_bought_with_gold_or_tickets_and_earned_by_level() {
                 ..Default::default()
             })
             .await;
+        // Without this reply the client never asks for a second contract.
+        let reply = client.receive_next::<S_REPLY_REQUEST_CONTRACT>().await;
+        assert_eq!(reply.Type, 37);
         let contract = client.receive_next::<S_REQUEST_CONTRACT>().await;
         assert_eq!(contract.Type, 37);
         client

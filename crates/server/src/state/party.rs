@@ -204,10 +204,7 @@ impl Directory {
                     expires: now + INVITE_DURATION,
                 },
             );
-            Ok(vec![
-                S_REPLY_REQUEST_CONTRACT { Type: INVITE_TYPE }.encode()?,
-                request,
-            ])
+            Ok(vec![request])
         } else {
             system_chat("The party invitation could not be delivered.")
         }

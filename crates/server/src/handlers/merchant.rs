@@ -299,10 +299,6 @@ pub fn open(storefront: &Storefront, visit: &mut Visit) -> io::Result<Vec<Vec<u8
     let game_id = visit.game_id();
     let mut frames = cancel(visit)?;
     frames.extend([
-        S_REPLY_REQUEST_CONTRACT {
-            Type: CONTRACT_TYPE,
-        }
-        .encode()?,
         S_REQUEST_CONTRACT {
             SenderName: visit.character().Name.clone(),
             RecipientName: storefront.name.clone(),

@@ -345,10 +345,6 @@ pub async fn dispatch(
             if contract_type == STYLE_SHOP_CONTRACT_TYPE {
                 let id = NEXT_CONTRACT_ID.fetch_add(1, Ordering::Relaxed);
                 return Ok(Some(vec![
-                    S_REPLY_REQUEST_CONTRACT {
-                        Type: STYLE_SHOP_CONTRACT_TYPE,
-                    }
-                    .encode()?,
                     S_REQUEST_CONTRACT {
                         SenderName: visit.character().Name.clone(),
                         SenderId: visit.game_id(),

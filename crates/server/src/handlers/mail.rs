@@ -54,7 +54,6 @@ pub async fn dispatch(
             let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
             visit.contracts.parcel = Some(Draft { id, item: None });
             Ok(Some(vec![
-                S_REPLY_REQUEST_CONTRACT { Type: CONTRACT }.encode()?,
                 S_REQUEST_CONTRACT {
                     SenderName: visit.character().Name.clone(),
                     SenderId: visit.game_id(),

@@ -57,7 +57,6 @@ async fn merchant_contact_binds_the_dialog_and_basket_to_the_selected_actor() {
             ..choice
         })
         .await;
-    client.expect(opcode::S_REPLY_REQUEST_CONTRACT).await;
     let contract = client.receive::<S_REQUEST_CONTRACT>().await;
     assert_eq!(contract.RecipientName, "Garden Shop");
     let sell_list = client.receive::<S_STORE_SELL_LIST>().await;

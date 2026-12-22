@@ -220,6 +220,7 @@ async fn inventory_mutations_persist_and_publish_equipment_to_peers() {
             ..Default::default()
         })
         .await;
+    alice.expect(opcode::S_REPLY_REQUEST_CONTRACT).await;
     assert_eq!(alice.receive::<S_REQUEST_CONTRACT>().await.Type, 26);
     assert!(alice.receive::<S_VIEW_WARE_EX>().await.Items.is_empty());
     alice
@@ -274,6 +275,7 @@ async fn inventory_mutations_persist_and_publish_equipment_to_peers() {
             ..Default::default()
         })
         .await;
+    alice.expect(opcode::S_REPLY_REQUEST_CONTRACT).await;
     alice.expect(opcode::S_REQUEST_CONTRACT).await;
     alice.expect(opcode::S_VIEW_WARE_EX).await;
     alice
@@ -494,6 +496,7 @@ async fn enchant_contract_enforces_rules_and_persists_equipment() {
             ..Default::default()
         })
         .await;
+    alice.expect(opcode::S_REPLY_REQUEST_CONTRACT).await;
     let contract = alice.receive::<S_REQUEST_CONTRACT>().await;
     assert_eq!(contract.Type, 88);
     let request = |id| C_REQUEST_ENCHANT {
@@ -579,6 +582,7 @@ async fn warehouse_contract_transfers_sort_and_reject_stale_requests() {
             ..Default::default()
         })
         .await;
+    alice.expect(opcode::S_REPLY_REQUEST_CONTRACT).await;
     let contract = alice.receive::<S_REQUEST_CONTRACT>().await;
     assert_eq!(alice.receive::<S_VIEW_WARE_EX>().await.Money, 0);
     alice.send(deposit(-1)).await;
