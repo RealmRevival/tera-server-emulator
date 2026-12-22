@@ -9,6 +9,10 @@ const BORIS: i32 = 2;
 /// Ten to a stack.
 const POTION: u32 = 10;
 const SWORD: u32 = 20;
+const LIMITS: MailLimits = MailLimits {
+    mailbox: 100,
+    account: 20,
+};
 
 fn store() -> Store {
     let db = Store::open(Path::new(":memory:")).unwrap();
@@ -183,14 +187,14 @@ fn a_letter_takes_plain_copies_and_exact_instances_out_of_the_bag() {
         vec![copies(POTION, 0)],
         vec![sword(4), sword(4)],
     ] {
-        let sent = db.send_parcel(ALICE, &letter(0, 0, &refused), 100);
+        let sent = db.send_parcel(ALICE, &letter(0, 0, &refused), LIMITS);
         assert_eq!(sent.unwrap(), SendParcel::BadItem, "{refused:?}");
     }
     assert_eq!(bag(&db, ALICE), before);
     assert_eq!(db.list_parcels(BORIS).unwrap().len(), 0);
 
     let both = [copies(POTION, 12), sword(4)];
-    let sent = db.send_parcel(ALICE, &letter(0, 0, &both), 100).unwrap();
+    let sent = db.send_parcel(ALICE, &letter(0, 0, &both), LIMITS).unwrap();
     assert_eq!(sent, SendParcel::Sent(BORIS));
     let left = [(POTION, 2), (POTION, 9), (SWORD, 1)];
     assert_eq!(bag(&db, ALICE), left);
@@ -228,7 +232,10 @@ fn refused_letters_cost_nothing() {
     db.exchange(ALICE, &[(POTION, 5)], 0).unwrap().unwrap();
     let money = db.money(ALICE).unwrap();
     let items = [copies(POTION, 5)];
-    let mut send = |letter: Letter<'_>, most| db.send_parcel(ALICE, &letter, most).unwrap();
+    let mut send = |letter: Letter<'_>, mailbox| {
+        let limits = MailLimits { mailbox, ..LIMITS };
+        db.send_parcel(ALICE, &letter, limits).unwrap()
+    };
     let to = |recipient| Letter {
         recipient,
         ..letter(10, 50, &items)
@@ -253,10 +260,11 @@ fn boxes_have_pages_filters_and_their_own_deletion() {
     let mut db = store();
     db.exchange(ALICE, &[(POTION, 5)], 0).unwrap().unwrap();
     for _ in 0..10 {
-        db.send_parcel(ALICE, &letter(0, 0, &[]), 100).unwrap();
+        db.send_parcel(ALICE, &letter(0, 0, &[]), LIMITS).unwrap();
     }
     let present = [copies(POTION, 5)];
-    db.send_parcel(ALICE, &letter(0, 0, &present), 100).unwrap();
+    db.send_parcel(ALICE, &letter(0, 0, &present), LIMITS)
+        .unwrap();
     let page = |db: &Store, owner, mailbox, page, unfinished| {
         let page = db.mail_page(owner, mailbox, page, unfinished).unwrap();
         let ids: Vec<_> = page.parcels.iter().map(|parcel| parcel.id).collect();
@@ -308,15 +316,19 @@ fn boxes_have_pages_filters_and_their_own_deletion() {
 #[test]
 fn system_mail_does_not_fill_the_mailbox() {
     let mut db = store();
+    let one = MailLimits {
+        mailbox: 1,
+        ..LIMITS
+    };
     for _ in 0..3 {
         db.create_parcel(BORIS, &system(0, 0, 5)).unwrap().unwrap();
     }
     assert_eq!(
-        db.send_parcel(ALICE, &letter(0, 0, &[]), 1).unwrap(),
+        db.send_parcel(ALICE, &letter(0, 0, &[]), one).unwrap(),
         SendParcel::Sent(BORIS)
     );
     assert_eq!(
-        db.send_parcel(ALICE, &letter(0, 0, &[]), 1).unwrap(),
+        db.send_parcel(ALICE, &letter(0, 0, &[]), one).unwrap(),
         SendParcel::Full
     );
 }
@@ -383,7 +395,7 @@ fn expiry_spares_only_items_that_were_not_taken() {
             db.create_parcel(ALICE, &parcel).unwrap().unwrap()
         })
         .collect();
-    assert_eq!(db.full_parcels(ALICE).unwrap(), [ids[3], ids[2], ids[1]]);
+    assert_eq!(db.full_parcels(ALICE, 9).unwrap(), [ids[3], ids[2], ids[1]]);
     assert!(is_taken(db.claim_parcel(ALICE, ids[3]).unwrap()));
     db.connection
         .execute("UPDATE character_parcels SET sent_at=1000", [])
@@ -398,4 +410,223 @@ fn expiry_spares_only_items_that_were_not_taken() {
     assert_eq!(bag(&db, ALICE), [(SWORD, 1), (SWORD, 1)]);
     assert_eq!(db.expire_parcels(1001, 50).unwrap(), [ALICE]);
     assert_eq!(bag(&db, ALICE).len(), 2);
+}
+
+#[test]
+fn several_mails_are_one_commit_and_a_failed_one_leaves_no_trace() {
+    let mut db = store();
+    let slots = db.container_slots(ALICE, Container::Inventory).unwrap();
+    // Three free slots.
+    let stock: Vec<_> = (3..slots).map(|slot| (100 + slot, 1)).collect();
+    db.exchange(ALICE, &stock, 0).unwrap().unwrap();
+    let money = db.money(ALICE).unwrap();
+    let ids: Vec<u32> = [
+        (0, 0, 40),
+        (0, 0, 0),
+        (SWORD, 2, 5),
+        (SWORD, 2, 7),
+        (0, 0, 9),
+    ]
+    .iter()
+    .map(|&(item, amount, copper)| {
+        let parcel = system(item, amount, copper);
+        db.create_parcel(ALICE, &parcel).unwrap().unwrap()
+    })
+    .collect();
+    let commits = std::sync::Arc::new(std::sync::atomic::AtomicU32::new(0));
+    let counted = commits.clone();
+    db.connection.commit_hook(Some(move || {
+        counted.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        false
+    }));
+    let result = db.claim_parcels(ALICE, &ids).unwrap();
+    assert_eq!(commits.load(std::sync::atomic::Ordering::Relaxed), 1);
+    // The letter is passed over. The second pair of swords finds one slot: its sword, its money
+    // and its status are all back.
+    let taken: Vec<_> = result.taken.iter().map(|parcel| parcel.id).collect();
+    assert_eq!(taken, [ids[0], ids[2]]);
+    assert_eq!(result.stopped, Some(TakeParcel::BagFull));
+    assert_eq!(db.money(ALICE).unwrap(), money + 45);
+    let swords = bag(&db, ALICE).into_iter().filter(|row| row.0 == SWORD);
+    assert_eq!(swords.count(), 2);
+    assert_eq!(db.items(ALICE, Container::Mail).unwrap().len(), 2);
+    assert_eq!(db.full_parcels(ALICE, 9).unwrap(), [ids[4], ids[3]]);
+    assert_eq!(db.full_parcels(ALICE, 1).unwrap(), [ids[4]]);
+    // The same mail named twice pays once.
+    let result = db.claim_parcels(ALICE, &[ids[4], ids[4]]).unwrap();
+    assert_eq!(result.taken.len(), 1);
+    assert_eq!(result.stopped, Some(TakeParcel::AlreadyTaken));
+    assert_eq!(db.money(ALICE).unwrap(), money + 54);
+}
+
+#[test]
+fn mail_statements_use_an_index() {
+    let db = store();
+    let plan = |sql: &str, count: usize| -> Vec<String> {
+        let mut query = db
+            .connection
+            .prepare(&format!("EXPLAIN QUERY PLAN {sql}"))
+            .unwrap();
+        let values = vec![1_i64; count];
+        query
+            .query_map(rusqlite::params_from_iter(values), |row| row.get(3))
+            .unwrap()
+            .collect::<Result<_>>()
+            .unwrap()
+    };
+    let steps = plan(EXPIRE, 2);
+    assert!(
+        steps.iter().any(|step| step.contains("idx_parcels_sent")),
+        "{steps:?}"
+    );
+    for (sql, count) in [
+        (EXPIRE, 2),
+        (ACCEPTS, 4),
+        (FORGET[0], 1),
+        (FORGET[1], 1),
+        (FORGET[2], 1),
+    ] {
+        for step in plan(sql, count) {
+            let whole = ["SCAN character_parcels", "SCAN p", "SCAN c"];
+            assert!(!whole.contains(&step.as_str()), "{sql}: {step}");
+        }
+    }
+}
+
+#[test]
+fn deleting_touches_only_the_named_mails() {
+    let mut db = store();
+    for _ in 0..3 {
+        db.send_parcel(ALICE, &letter(0, 0, &[]), LIMITS).unwrap();
+    }
+    // A leftover nobody lists; only the sweep may look for such rows.
+    db.connection
+        .execute(
+            "UPDATE character_parcels SET status=4,sender_lists=0 WHERE id=3",
+            [],
+        )
+        .unwrap();
+    let rows = |db: &Store| -> Vec<u32> {
+        let mut query = db
+            .connection
+            .prepare("SELECT id FROM character_parcels")
+            .unwrap();
+        let ids = query.query_map([], |row| row.get(0)).unwrap();
+        ids.collect::<Result<_>>().unwrap()
+    };
+    assert!(db.delete_parcels(BORIS, Mailbox::Received, &[]).unwrap());
+    assert!(db.delete_parcels(BORIS, Mailbox::Received, &[1]).unwrap());
+    assert_eq!(rows(&db), [1, 2, 3]);
+    assert!(db.delete_parcels(ALICE, Mailbox::Sent, &[1]).unwrap());
+    assert_eq!(rows(&db), [2, 3]);
+}
+
+#[test]
+fn a_blocked_sender_hears_only_that_the_mailbox_is_full() {
+    let mut db = store();
+    db.exchange(ALICE, &[(POTION, 5)], 0).unwrap().unwrap();
+    let money = db.money(ALICE).unwrap();
+    let block = db
+        .add_contact(BORIS, crate::ContactList::Blocked, "alice")
+        .unwrap();
+    let items = [copies(POTION, 5)];
+    let present = letter(10, 50, &items);
+    let mut send = || db.send_parcel(ALICE, &present, LIMITS).unwrap();
+    assert_eq!(send(), SendParcel::Full);
+    assert_eq!(
+        (db.money(ALICE).unwrap(), bag(&db, ALICE)),
+        (money, vec![(POTION, 5)])
+    );
+    // The one who blocks can still write, and mail works again afterwards.
+    let answer = Letter {
+        recipient: "Alice",
+        ..letter(0, 0, &[])
+    };
+    assert_eq!(
+        db.send_parcel(BORIS, &answer, LIMITS).unwrap(),
+        SendParcel::Sent(ALICE)
+    );
+    db.remove_contact(BORIS, crate::ContactList::Blocked, block)
+        .unwrap();
+    assert_eq!(
+        db.send_parcel(ALICE, &present, LIMITS).unwrap(),
+        SendParcel::Sent(BORIS)
+    );
+}
+
+#[test]
+fn one_account_cannot_fill_a_mailbox() {
+    let mut db = store();
+    for (account, name) in [("one", "Anna"), ("three", "Carl"), ("two", "Berta")] {
+        let hero = C_CREATE_USER {
+            Name: name.into(),
+            ..Default::default()
+        };
+        assert!(db.create(account, &hero).unwrap());
+    }
+    let (anna, carl, berta) = (3, 4, 5);
+    let mut send = |sender| db.send_parcel(sender, &letter(0, 0, &[]), LIMITS).unwrap();
+    // Alice and Anna share an account.
+    for sender in [ALICE, anna].repeat(10) {
+        assert_eq!(send(sender), SendParcel::Sent(BORIS));
+    }
+    assert_eq!(send(ALICE), SendParcel::Full);
+    assert_eq!(send(anna), SendParcel::Full);
+    assert_eq!(send(carl), SendParcel::Sent(BORIS));
+    // Mail to a character of the own account is nobody's nuisance.
+    for _ in 0..21 {
+        assert_eq!(send(berta), SendParcel::Sent(BORIS));
+    }
+    // Reading makes no room, deleting does.
+    db.open_parcel(BORIS, 1).unwrap().unwrap();
+    let again = letter(0, 0, &[]);
+    assert_eq!(
+        db.send_parcel(ALICE, &again, LIMITS).unwrap(),
+        SendParcel::Full
+    );
+    assert!(db.delete_parcels(BORIS, Mailbox::Received, &[1]).unwrap());
+    assert_eq!(
+        db.send_parcel(ALICE, &again, LIMITS).unwrap(),
+        SendParcel::Sent(BORIS)
+    );
+}
+
+#[test]
+fn a_deleted_character_leaves_no_mail_behind() {
+    let mut db = store();
+    db.exchange(ALICE, &[(POTION, 5)], 0).unwrap().unwrap();
+    db.exchange(BORIS, &[(SWORD, 1)], 0).unwrap().unwrap();
+    let present = [copies(POTION, 5)];
+    db.send_parcel(ALICE, &letter(0, 0, &present), LIMITS)
+        .unwrap();
+    db.create_parcel(BORIS, &system(SWORD, 1, 5))
+        .unwrap()
+        .unwrap();
+    let answer = Letter {
+        recipient: "Alice",
+        ..letter(0, 0, &[])
+    };
+    db.send_parcel(BORIS, &answer, LIMITS).unwrap();
+    assert!(!db.delete("one", BORIS).unwrap());
+    assert_eq!(db.waiting_parcels(BORIS).unwrap(), (2, 0));
+    assert!(db.delete("two", BORIS).unwrap());
+    let count = |db: &Store, sql: &str| -> i64 {
+        db.connection.query_row(sql, [], |row| row.get(0)).unwrap()
+    };
+    let items = "SELECT COUNT(*) FROM inventory_items WHERE character_id=2";
+    assert_eq!(count(&db, items), 0);
+    // Alice sees that her mail is gone, and keeps the one she got.
+    let sent = db.mail_page(ALICE, Mailbox::Sent, 0, false).unwrap();
+    assert_eq!(sent.parcels.len(), 1);
+    assert_eq!(sent.parcels[0].status, ParcelStatus::Deleted);
+    assert_eq!(db.list_parcels(ALICE).unwrap().len(), 1);
+    assert_eq!(count(&db, "SELECT COUNT(*) FROM character_parcels"), 2);
+    // When Alice deletes both, nothing is left.
+    let received = db.list_parcels(ALICE).unwrap()[0].id;
+    db.delete_parcels(ALICE, Mailbox::Sent, &[sent.parcels[0].id])
+        .unwrap();
+    db.delete_parcels(ALICE, Mailbox::Received, &[received])
+        .unwrap();
+    assert_eq!(count(&db, "SELECT COUNT(*) FROM character_parcels"), 0);
+    assert_eq!(count(&db, "SELECT COUNT(*) FROM parcel_items"), 0);
 }

@@ -251,6 +251,7 @@ CREATE TABLE IF NOT EXISTS parcel_items (
 );
 CREATE INDEX IF NOT EXISTS idx_parcels_char ON character_parcels(character_id);
 CREATE INDEX IF NOT EXISTS idx_parcels_sender ON character_parcels(sender_id);
+CREATE INDEX IF NOT EXISTS idx_parcels_sent ON character_parcels(sent_at);
 CREATE TABLE IF NOT EXISTS character_achievement_events (
     character_id INTEGER NOT NULL,
     template_id INTEGER NOT NULL,

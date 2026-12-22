@@ -9,7 +9,9 @@ use crate::{
     Store,
     inventory::{
         Container,
-        changes::{add_copies, change_balance, free_slots, max_stack, plain_copies, take_plain},
+        changes::{
+            WriteScope, add_copies, change_balance, free_slots, max_stack, plain_copies, take_plain,
+        },
     },
 };
 use rusqlite::{
@@ -130,6 +132,14 @@ pub struct Letter<'a> {
     pub attachments: &'a [Attachment],
 }
 
+/// How many mails from players a mailbox takes. Mail counts until its recipient deletes it.
+#[derive(Clone, Copy)]
+pub struct MailLimits {
+    pub mailbox: u32,
+    /// From all characters of one other account together.
+    pub account: u32,
+}
+
 /// What became of a parcel a character sent. Everything but [`SendParcel::Sent`] changed nothing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SendParcel {
@@ -137,7 +147,8 @@ pub enum SendParcel {
     Sent(i32),
     NoRecipient,
     Myself,
-    /// The recipient's mailbox holds no more.
+    /// The recipient's mailbox takes no more, or nothing from this sender. A blocked sender is
+    /// not told which.
     Full,
     /// The purse does not hold the money and the fee.
     NoMoney,
@@ -159,6 +170,22 @@ pub enum TakeParcel {
     Empty,
     /// It is not in this character's mailbox, or the purse cannot hold its money.
     Refused,
+}
+
+/// The contents of one emptied mail.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TakenParcel {
+    pub id: u32,
+    pub money: i64,
+    pub items: Vec<ParcelItem>,
+}
+
+/// What became of several mails, emptied one after the other.
+#[derive(Clone, Debug, Default)]
+pub struct TakenParcels {
+    pub taken: Vec<TakenParcel>,
+    /// Why the next one was not taken; it and those after it are as they were.
+    pub stopped: Option<TakeParcel>,
 }
 
 /// The most copies of `item` one parcel holds: a full stack in every slot. An empty bag always
@@ -238,13 +265,12 @@ impl Store {
     }
 
     /// Mails `letter` from `sender`: the money, the fee and the attachments leave the sender in
-    /// the transaction that delivers them. The recipient may have at most `most` mails from
-    /// players.
+    /// the transaction that delivers them.
     pub fn send_parcel(
         &mut self,
         sender: i32,
         letter: &Letter<'_>,
-        most: u32,
+        limits: MailLimits,
     ) -> Result<SendParcel> {
         let tx = self
             .connection
@@ -262,13 +288,7 @@ impl Store {
         if target == sender {
             return Ok(SendParcel::Myself);
         }
-        let waiting: u32 = tx.query_row(
-            "SELECT COUNT(*) FROM character_parcels
-             WHERE character_id=?1 AND status<4 AND sender_id<>0",
-            [target],
-            |row| row.get(0),
-        )?;
-        if waiting >= most {
+        if !accepts_mail(&tx, target, sender, limits)? {
             return Ok(SendParcel::Full);
         }
         let cost = letter
@@ -460,15 +480,15 @@ impl Store {
             .optional()
     }
 
-    /// Mails of `owner` whose contents are still inside, newest first.
-    pub fn full_parcels(&self, owner: i32) -> Result<Vec<u32>> {
+    /// At most `most` mails of `owner` whose contents are still inside, newest first.
+    pub fn full_parcels(&self, owner: i32, most: u32) -> Result<Vec<u32>> {
         self.connection
             .prepare_cached(
                 "SELECT id FROM character_parcels WHERE character_id=?1 AND status<2
                  AND (money>0 OR EXISTS (SELECT 1 FROM parcel_items WHERE parcel=id))
-                 ORDER BY id DESC",
+                 ORDER BY id DESC LIMIT ?2",
             )?
-            .query_map([owner], |row| row.get(0))?
+            .query_map([i64::from(owner), i64::from(most)], |row| row.get(0))?
             .collect()
     }
 
@@ -477,62 +497,45 @@ impl Store {
     /// with only text or money goes, and its money with it.
     pub fn expire_parcels(&mut self, limit: i64, most: u32) -> Result<Vec<i32>> {
         self.connection
-            .prepare_cached(
-                "DELETE FROM character_parcels WHERE id IN (
-                     SELECT id FROM character_parcels WHERE sent_at<?1
-                     AND NOT (status<2 AND EXISTS (SELECT 1 FROM parcel_items WHERE parcel=id))
-                     ORDER BY id LIMIT ?2)
-                 RETURNING character_id",
-            )?
+            .prepare_cached(EXPIRE)?
             .query_map(params![limit, most], |row| row.get(0))?
             .collect()
     }
 
     /// Moves all contents of a mail into the bag and the purse, or nothing.
     pub fn claim_parcel(&mut self, owner: i32, id: u32) -> Result<TakeParcel> {
-        let tx = self
+        let TakenParcels { mut taken, stopped } = self.claim_parcels(owner, &[id])?;
+        Ok(match taken.pop() {
+            Some(TakenParcel { money, items, .. }) => TakeParcel::Taken { money, items },
+            None => stopped.unwrap_or(TakeParcel::Refused),
+        })
+    }
+
+    /// Empties one mail after the other, each entirely or not at all, up to the first that cannot
+    /// be. All of it is one commit, because everybody waits while the disk confirms one. Letters
+    /// among several mails are passed over.
+    pub fn claim_parcels(&mut self, owner: i32, ids: &[u32]) -> Result<TakenParcels> {
+        let mut tx = self
             .connection
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let parcel = tx
-            .query_row(
-                &format!(
-                    "SELECT {COLUMNS} FROM character_parcels WHERE id=?2 AND {}",
-                    { Mailbox::Received.filter() }
-                ),
-                params![owner, id],
-                read_parcel,
-            )
-            .optional()?;
-        let Some(parcel) = parcel else {
-            return Ok(TakeParcel::Refused);
-        };
-        if parcel.kind == ParcelKind::Letter {
-            return Ok(TakeParcel::Empty);
-        }
-        // Whoever finishes the mail takes its contents, and that happens once.
-        if tx.execute(
-            "UPDATE character_parcels SET status=2,was_read=1 WHERE id=?1 AND status<2",
-            [id],
-        )? != 1
-        {
-            return Ok(TakeParcel::AlreadyTaken);
-        }
-        if parcel.money > 0 && change_balance(&tx, owner, parcel.money)?.is_none() {
-            return Ok(TakeParcel::Refused);
-        }
-        let items = items_of(&tx, id)?;
-        for item in &items {
-            match unpack(&tx, owner, item)? {
-                Some(true) => {}
-                Some(false) => return Ok(TakeParcel::BagFull),
-                None => return Ok(TakeParcel::Refused),
+        let mut result = TakenParcels::default();
+        for &id in ids {
+            // Rolls back unless it is committed.
+            let step = tx.savepoint()?;
+            match empty_parcel(&step, owner, id)? {
+                TakeParcel::Taken { money, items } => {
+                    step.commit()?;
+                    result.taken.push(TakenParcel { id, money, items });
+                }
+                TakeParcel::Empty if ids.len() > 1 => {}
+                refused => {
+                    result.stopped = Some(refused);
+                    break;
+                }
             }
         }
         tx.commit()?;
-        Ok(TakeParcel::Taken {
-            money: parcel.money,
-            items,
-        })
+        Ok(result)
     }
 
     /// Deletes mails from one mailbox. A received mail with contents stays, and so does any mail
@@ -554,20 +557,111 @@ impl Store {
         };
         let mut all = true;
         for &id in ids {
-            all &= tx.execute(hide, params![owner, id])? == 1;
+            let hidden = tx.execute(hide, params![owner, id])? == 1;
+            if hidden {
+                tx.execute(
+                    "DELETE FROM character_parcels WHERE id=?1 AND status=4 AND sender_lists=0",
+                    [id],
+                )?;
+            }
+            all &= hidden;
         }
-        tx.execute(
-            "DELETE FROM character_parcels WHERE status=4 AND sender_lists=0",
-            [],
-        )?;
         tx.commit()?;
         Ok(all)
     }
 }
 
+const EXPIRE: &str = "DELETE FROM character_parcels WHERE id IN (
+         SELECT id FROM character_parcels WHERE sent_at<?1
+         AND NOT (status<2 AND EXISTS (SELECT 1 FROM parcel_items WHERE parcel=id))
+         ORDER BY sent_at LIMIT ?2)
+     RETURNING character_id";
+
+const ACCEPTS: &str = "WITH sender AS (SELECT name,account_name FROM characters WHERE id=?2)
+         SELECT NOT EXISTS (SELECT 1 FROM character_blocked_users
+                            WHERE character_id=?1 AND blocked_name=(SELECT name FROM sender))
+            AND (SELECT COUNT(*) FROM character_parcels
+                 WHERE character_id=?1 AND status<4 AND sender_id<>0) < ?3
+            AND (SELECT COUNT(*) FROM character_parcels p JOIN characters c ON c.id=p.sender_id
+                 WHERE p.character_id=?1 AND p.status<4
+                   AND c.account_name=(SELECT account_name FROM sender)
+                   AND c.account_name<>(SELECT account_name FROM characters WHERE id=?1)) < ?4";
+
+const FORGET: [&str; 3] = [
+    "UPDATE character_parcels SET status=4 WHERE character_id=?1",
+    "UPDATE character_parcels SET sender_lists=0 WHERE sender_id=?1",
+    "DELETE FROM character_parcels WHERE status=4 AND sender_lists=0
+     AND (character_id=?1 OR sender_id=?1)",
+];
+
+/// Whether the mailbox of `target` takes a mail from `sender`. The historical server checks only
+/// its size; the block list and the limit per account are rules of this server.
+fn accepts_mail(
+    tx: &Transaction<'_>,
+    target: i32,
+    sender: i32,
+    limits: MailLimits,
+) -> Result<bool> {
+    tx.query_row(
+        ACCEPTS,
+        params![target, sender, limits.mailbox, limits.account],
+        |row| row.get(0),
+    )
+}
+
+/// Takes a deleted character out of all mail. What it had not taken is lost with its items; who
+/// sent it still sees it among the sent mails, as deleted.
+pub(crate) fn forget_character(tx: &Transaction<'_>, character: i32) -> Result<()> {
+    for sql in FORGET {
+        tx.execute(sql, [character])?;
+    }
+    Ok(())
+}
+
+/// Moves all contents of a mail into the bag and the purse. Unless the answer is
+/// [`TakeParcel::Taken`], the caller rolls back.
+fn empty_parcel(tx: &impl WriteScope, owner: i32, id: u32) -> Result<TakeParcel> {
+    let parcel = tx
+        .prepare_cached(&format!(
+            "SELECT {COLUMNS} FROM character_parcels WHERE id=?2 AND {}",
+            Mailbox::Received.filter()
+        ))?
+        .query_row(params![owner, id], read_parcel)
+        .optional()?;
+    let Some(parcel) = parcel else {
+        return Ok(TakeParcel::Refused);
+    };
+    if parcel.kind == ParcelKind::Letter {
+        return Ok(TakeParcel::Empty);
+    }
+    // Whoever finishes the mail takes its contents, and that happens once.
+    if tx.execute(
+        "UPDATE character_parcels SET status=2,was_read=1 WHERE id=?1 AND status<2",
+        [id],
+    )? != 1
+    {
+        return Ok(TakeParcel::AlreadyTaken);
+    }
+    if parcel.money > 0 && change_balance(tx, owner, parcel.money)?.is_none() {
+        return Ok(TakeParcel::Refused);
+    }
+    let items = items_of(tx, id)?;
+    for item in &items {
+        match unpack(tx, owner, item)? {
+            Some(true) => {}
+            Some(false) => return Ok(TakeParcel::BagFull),
+            None => return Ok(TakeParcel::Refused),
+        }
+    }
+    Ok(TakeParcel::Taken {
+        money: parcel.money,
+        items,
+    })
+}
+
 /// Puts one attachment into the bag. Copies of a stackable item join its stacks; anything else
 /// keeps its row. `false` without room, `None` without the item.
-fn unpack(tx: &Transaction<'_>, owner: i32, item: &ParcelItem) -> Result<Option<bool>> {
+fn unpack(tx: &impl WriteScope, owner: i32, item: &ParcelItem) -> Result<Option<bool>> {
     let bound: Option<bool> = tx
         .query_row(
             "SELECT soulbound FROM inventory_items

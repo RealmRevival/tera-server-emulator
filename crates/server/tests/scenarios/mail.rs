@@ -3,7 +3,12 @@
 //! writes, since decoding with our own schemas would accept a wrong layout.
 
 use super::*;
-use tera_database::{Attachment, Letter, NewParcel, SendParcel};
+use tera_database::{Attachment, Letter, MailLimits, NewParcel, SendParcel};
+
+const LIMITS: MailLimits = MailLimits {
+    mailbox: 100,
+    account: 20,
+};
 
 fn u16_at(frame: &[u8], at: usize) -> usize {
     usize::from(u16::from_le_bytes(frame[at..at + 2].try_into().unwrap()))
@@ -111,7 +116,7 @@ async fn mail_frames_have_the_layout_of_the_client() {
             fee: 0,
             attachments,
         };
-        let sent = db.lock().send_parcel(2, &letter, 100).unwrap();
+        let sent = db.lock().send_parcel(2, &letter, LIMITS).unwrap();
         assert_eq!(sent, SendParcel::Sent(1));
     };
     let copies = |amount| Attachment {
@@ -240,6 +245,77 @@ async fn mail_frames_have_the_layout_of_the_client() {
     let left = db.lock().list_parcels(1).unwrap();
     let ids: Vec<_> = left.iter().map(|parcel| parcel.id).collect();
     assert_eq!(ids, [3, 1]);
+
+    // The other box, with values that differ in every field: 13 mails sent, 11 of them read.
+    for _ in 0..13 {
+        let letter = Letter {
+            recipient: "Boris",
+            title: "Hello",
+            body: "",
+            money: 0,
+            fee: 0,
+            attachments: &[],
+        };
+        let sent = db.lock().send_parcel(1, &letter, LIMITS).unwrap();
+        assert_eq!(sent, SendParcel::Sent(2));
+    }
+    for id in 4..15 {
+        db.lock().open_parcel(2, id).unwrap().unwrap();
+    }
+    let list = |only: u8| [&body(&[1, 1])[..], &[only]].concat();
+    send_raw(&mut client, opcode::C_LIST_PARCEL, &list(0)).await;
+    let all = client.expect(opcode::S_LIST_PARCEL_EX).await;
+    assert_eq!([8, 12, 16, 20].map(|at| i32_at(&all, at)), [1, 1, 2, 13]);
+    let mails = entries_at(&all, 4);
+    let last = mails[2];
+    assert_eq!(text_at(&all, last + 8), "Boris");
+    assert_eq!([12, 20].map(|at| i32_at(&all, last + at)), [4, 2]);
+    assert_eq!(all[last + 56], 1);
+    // Only unfinished ones: two on one page, so page 1 does not exist.
+    send_raw(&mut client, opcode::C_LIST_PARCEL, &list(1)).await;
+    let open = client.expect(opcode::S_LIST_PARCEL_EX).await;
+    assert_eq!([8, 12, 16, 20].map(|at| i32_at(&open, at)), [1, 0, 1, 13]);
+    assert_eq!(entries_at(&open, 4).len(), 2);
+
+    // Deleting there fails for a mail of the other box (box 1, success 0) and works for a sent
+    // one; received mail answers box 0, success 1.
+    for (sent_box, id, success) in [(1, 1, 0), (1, 4, 1), (0, 1, 1)] {
+        let mut delete = vec![1, 0, 13, 0];
+        delete.extend(contract.to_le_bytes());
+        delete.push(sent_box);
+        delete.extend([13, 0, 0, 0]);
+        delete.extend(i32::to_le_bytes(id));
+        if (sent_box, id) == (0, 1) {
+            db.lock().open_parcel(1, 1).unwrap().unwrap();
+        }
+        send_raw(&mut client, opcode::C_DELETE_PARCEL, &delete).await;
+        let deleted = client.expect(opcode::S_DELETE_PARCEL).await;
+        assert_eq!((deleted[4], deleted[5]), (sent_box, success), "mail {id}");
+        client.expect(opcode::S_SYSTEM_MESSAGE).await;
+        client.expect(opcode::S_PARCEL_READ_RECV_STATUS).await;
+    }
+
+    // C_SEND_PARCEL: stamp, three text offsets, contract, then the texts.
+    let mut send = body(&[1, 99]);
+    let texts = ["Boris", "Title", "And the text"].map(|text| {
+        let units = text.encode_utf16().chain([0]);
+        units.flat_map(u16::to_le_bytes).collect::<Vec<u8>>()
+    });
+    let mut at = 22_u16;
+    for text in &texts {
+        send.extend(at.to_le_bytes());
+        at += text.len() as u16;
+    }
+    send.extend(contract.to_le_bytes());
+    texts.iter().for_each(|text| send.extend(text));
+    send_raw(&mut client, opcode::C_SEND_PARCEL, &send).await;
+    let sent = client.expect(opcode::S_SEND_PARCEL).await;
+    assert_eq!((sent.len(), sent[4], i32_at(&sent, 5)), (9, 1, 0));
+    let arrived = db.lock().list_parcels(2).unwrap().remove(0);
+    assert_eq!(
+        (arrived.title.as_str(), arrived.body.as_str()),
+        ("Title", "And the text")
+    );
 
     drop(client);
     server.await.unwrap();
@@ -607,6 +683,33 @@ async fn a_parcel_carries_items_and_money_for_a_fee() {
 }
 
 #[tokio::test]
+async fn a_blocked_player_sees_a_full_mailbox() {
+    let temp = tempfile::tempdir().unwrap();
+    let (db, address, server) = draft_world(temp.path()).await;
+    let mut alice = TestClient::connect(address, "first", 1).await;
+    let mut boris = TestClient::connect(address, "second", 2).await;
+    alice.expect(opcode::S_SPAWN_USER).await;
+    let block = C_BLOCK_USER {
+        Name: "Alice".into(),
+        ServerId: 2800,
+    };
+    boris.send(block).await;
+    boris.receive_next::<S_USER_BLOCK_LIST>().await;
+    let contract = start_parcel(&mut alice).await;
+    alice.send(attach(contract, 903, 888, 1)).await;
+    alice.expect(opcode::S_SET_SEND_PARCEL_ITEM).await;
+    fee(&mut alice).await;
+    let before = (purse(&db, 1), bag(&db, 1));
+    alice.send(letter(contract, "Boris")).await;
+    let text = message("SMT_CANNOT_SENDPARCEL_LIST_FULL");
+    assert_eq!(answer(&mut alice).await, (false, 2, text));
+    assert_eq!((purse(&db, 1), bag(&db, 1)), before);
+    assert!(db.lock().list_parcels(2).unwrap().is_empty());
+    drop((alice, boris));
+    server.await.unwrap();
+}
+
+#[tokio::test]
 async fn an_attachment_that_left_the_bag_stops_the_letter() {
     let temp = tempfile::tempdir().unwrap();
     let (db, address, server) = draft_world(temp.path()).await;
@@ -738,7 +841,7 @@ async fn taking_several_mails_stops_at_the_first_that_does_not_fit() {
     };
     boris.send(all.clone()).await;
     assert!(!boris.receive_next::<S_RECV_PARCEL_ALL>().await.Success);
-    assert_eq!(db.lock().full_parcels(2).unwrap(), [ids[1], ids[0]]);
+    assert_eq!(db.lock().full_parcels(2, 9).unwrap(), [ids[1], ids[0]]);
     db.lock()
         .exchange(
             2,
@@ -749,7 +852,7 @@ async fn taking_several_mails_stops_at_the_first_that_does_not_fit() {
         .unwrap();
     boris.send(all).await;
     assert!(boris.receive_next::<S_RECV_PARCEL_ALL>().await.Success);
-    assert!(db.lock().full_parcels(2).unwrap().is_empty());
+    assert!(db.lock().full_parcels(2, 9).unwrap().is_empty());
     assert_eq!(purse(&db, 2), 100_049);
     let swords = bag(&db, 2).into_iter().filter(|row| row.0 == 888);
     assert_eq!(swords.count(), 6);

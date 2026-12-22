@@ -7,20 +7,22 @@ mod inventory;
 mod journal;
 mod parcels;
 mod quest_progress;
+mod schema;
 mod services;
 mod settings;
 pub use contacts::{Contact, ContactList};
 pub use inventory::{Container, ExpandOutcome, ExpansionCost, Item, ItemSlot, MoveItem};
 pub use journal::SavedQuest;
 pub use parcels::{
-    Attach, Attachment, Letter, MailPage, Mailbox, NewParcel, PARCEL_SLOTS, Parcel, ParcelItem,
-    ParcelKind, ParcelStatus, SendParcel, TakeParcel,
+    Attach, Attachment, Letter, MailLimits, MailPage, Mailbox, NewParcel, PARCEL_SLOTS, Parcel,
+    ParcelItem, ParcelKind, ParcelStatus, SendParcel, TakeParcel, TakenParcel, TakenParcels,
 };
 pub use quest_progress::{
     CharacterProgression, QuestEffects, QuestEvent, QuestItemChange, QuestItemMode, QuestRecovery,
     QuestRestore, QuestStart, QuestTransition, QuestTravel,
 };
 use rusqlite::{Connection, Result, functions::FunctionFlags, params};
+pub use schema::OpenError;
 pub use services::{EvolveOutcome, ItemEvolution, SaleStack, SavedPosition};
 pub use settings::SettingsOwner;
 use std::{collections::HashSet, path::Path};
@@ -52,11 +54,12 @@ pub fn class_max_vitals(class: i32, level: i32) -> (i64, i32) {
 }
 
 impl Store {
-    pub fn open(path: &Path) -> Result<Self> {
+    pub fn open(path: &Path) -> Result<Self, OpenError> {
         let db = Connection::open(path)?;
         db.busy_timeout(std::time::Duration::from_secs(5))?;
+        schema::check(&db, path)?;
         db.execute_batch("PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;")?;
-        db.execute_batch(include_str!("../schema.sql"))?;
+        db.execute_batch(schema::SCHEMA)?;
         // Any change to a quest journal table bumps the version, so callers holding a copy
         // of a journal know when to read it again without taking the store lock.
         let journal_version = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0));
@@ -144,14 +147,22 @@ impl Store {
         Ok((changed == 1).then(|| self.connection.last_insert_rowid() as i32))
     }
 
-    pub fn delete(&self, account: &str, id: i32) -> Result<bool> {
+    /// Deletes a character that is not in the game, with its items and all that is on them.
+    pub fn delete(&mut self, account: &str, id: i32) -> Result<bool> {
         if self.selected_ids.contains(&id) {
             return Ok(false);
         }
-        Ok(self.connection.execute(
+        let tx = self.connection.transaction()?;
+        let deleted = tx.execute(
             "DELETE FROM characters WHERE account_name=?1 AND id=?2",
             params![account, id],
-        )? == 1)
+        )? == 1;
+        if deleted {
+            tx.execute("DELETE FROM inventory_items WHERE character_id=?1", [id])?;
+            parcels::forget_character(&tx, id)?;
+        }
+        tx.commit()?;
+        Ok(deleted)
     }
 
     pub fn slots(&mut self, account: &str, positions: &[LobbySlot]) -> Result<()> {

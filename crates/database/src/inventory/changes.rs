@@ -6,12 +6,12 @@ use super::{Container, expansion::slots};
 use rusqlite::{Connection, OptionalExtension, Result, Savepoint, Transaction, params};
 use std::{collections::HashSet, ops::Deref};
 
-/// Limit writes to an explicit transaction or a quest event's savepoint.
+/// Limit writes to an explicit transaction or a savepoint in one.
 pub(crate) trait WriteScope: Deref<Target = Connection> {}
 impl WriteScope for Transaction<'_> {}
 impl WriteScope for Savepoint<'_> {}
 
-pub(crate) fn change_balance(tx: &Transaction<'_>, owner: i32, delta: i64) -> Result<Option<i64>> {
+pub(crate) fn change_balance(tx: &impl WriteScope, owner: i32, delta: i64) -> Result<Option<i64>> {
     let Some(minimum) = delta.min(0).checked_neg() else {
         return Ok(None);
     };

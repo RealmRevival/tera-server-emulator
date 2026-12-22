@@ -11,7 +11,9 @@ use std::{
     },
 };
 
-use tera_database::{Attach, Attachment, Letter, MailPage, Mailbox, SendParcel, TakeParcel};
+use tera_database::{
+    Attach, Attachment, Letter, MailLimits, MailPage, Mailbox, SendParcel, TakeParcel, TakenParcels,
+};
 use tera_datacenter::RuntimeCatalog;
 use tera_protocol::{opcode, packets::*, wire::Packet};
 
@@ -26,8 +28,12 @@ use crate::{
 /// The contract type of the client's mailbox window.
 const CONTRACT: i32 = 8;
 // The historical server's limits and prices. The GF client data has none of them.
-/// Mails from players a mailbox holds.
-const MOST_MAILS: u32 = 100;
+/// Mails from players a mailbox holds. The limit per account is this server's own: a mail costs
+/// 50 copper, so without it one player could fill a mailbox for 5,000.
+const LIMITS: MailLimits = MailLimits {
+    mailbox: 100,
+    account: 20,
+};
 const MOST_MONEY: i64 = 99_900_000_000;
 /// What any mail costs. Money and items add one percent of their worth.
 const BASE_FEE: i64 = 50;
@@ -40,7 +46,8 @@ const TITLE: usize = 64;
 const BODY: usize = 500;
 static NEXT_ID: AtomicI32 = AtomicI32::new(30_000);
 
-/// Mails one request may name.
+/// Mails one request may name, and mails "take all" empties at once: everybody waits for the
+/// database meanwhile. The client asks for the list again and shows what is left.
 const MOST_NAMED: usize = 100;
 
 /// The open mailbox window and the mail being written in it.
@@ -210,14 +217,15 @@ pub async fn dispatch(
                 return Ok(Some(Vec::new()));
             }
             let ids = with_database(db.clone(), move |store| {
-                store.full_parcels(owner).map_err(io::Error::other)
+                store
+                    .full_parcels(owner, MOST_NAMED as u32)
+                    .map_err(io::Error::other)
             })
             .await?;
-            let all = ids.len();
             let taken = take(db, catalog, visit, ids).await?;
             let mut frames = vec![
                 S_RECV_PARCEL_ALL {
-                    Success: taken.ids.len() == all,
+                    Success: taken.complete,
                 }
                 .encode()?,
             ];
@@ -454,7 +462,7 @@ async fn send(
             attachments: &items,
         };
         store
-            .send_parcel(owner, &letter, MOST_MAILS)
+            .send_parcel(owner, &letter, LIMITS)
             .map_err(io::Error::other)
     })
     .await?;
@@ -558,12 +566,13 @@ async fn list(db: Database, owner: i32, request: C_LIST_PARCEL) -> io::Result<Ve
 struct Taken {
     /// The emptied mails, in the order they were asked for.
     ids: Vec<u32>,
+    /// Nothing stopped it.
+    complete: bool,
     /// The bag, what the player got, why it stopped, and the counters.
     frames: Vec<Vec<u8>>,
 }
 
-/// Takes the contents of one mail after the other. It stops at the first that fails and keeps
-/// what it has.
+/// Takes the contents of one mail after the other, up to the first that fails.
 async fn take(
     db: Database,
     catalog: Arc<RuntimeCatalog>,
@@ -571,37 +580,21 @@ async fn take(
     ids: Vec<u32>,
 ) -> io::Result<Taken> {
     let owner = visit.character().Id;
-    let (taken, failure, slots) = with_database(db.clone(), move |store| {
+    let (result, slots) = with_database(db.clone(), move |store| {
         let before = inventory::bag_snapshot(store, owner)?;
-        let mut taken = Vec::new();
-        let mut failure = None;
-        let several = ids.len() > 1;
-        for id in ids {
-            match store.claim_parcel(owner, id).map_err(io::Error::other)? {
-                TakeParcel::Taken { money, items } => taken.push((id, money, items)),
-                TakeParcel::AlreadyTaken => failure = Some("SMT_PARCEL_PE_PAID"),
-                TakeParcel::BagFull => failure = Some("SMT_INVEN_FULL"),
-                // A letter among the selected mails is no reason to stop.
-                TakeParcel::Empty if several => {}
-                TakeParcel::Empty | TakeParcel::Refused => {
-                    failure = Some("SMT_CANNOT_RECEIVE_ITEM")
-                }
-            }
-            if failure.is_some() {
-                break;
-            }
-        }
+        let result = store.claim_parcels(owner, &ids).map_err(io::Error::other)?;
         let after = inventory::bag_snapshot(store, owner)?;
-        Ok((taken, failure, inventory::changed_slots(&before, &after)))
+        Ok((result, inventory::changed_slots(&before, &after)))
     })
     .await?;
+    let TakenParcels { taken, stopped } = result;
     let mut frames = Vec::new();
     if !taken.is_empty() {
         frames.extend(inventory::initial(db.clone(), catalog, visit).await?);
         frames.extend(inventory::changed_slot_frame(slots)?);
     }
-    for (_, money, items) in &taken {
-        for item in items {
+    for parcel in &taken {
+        for item in &parcel.items {
             frames.push(crate::combat::loot::enchanted_item_popup(
                 &visit.character().Name,
                 item.item,
@@ -609,17 +602,24 @@ async fn take(
                 item.enchant,
             )?);
         }
-        if *money > 0 {
-            let money = money.to_string();
+        if parcel.money > 0 {
+            let money = parcel.money.to_string();
             frames.extend(system_message("SMT_LOOTED_MONEY", &[("Money", &money)])?);
         }
     }
-    if let Some(failure) = failure {
-        frames.extend(system_message(failure, &[])?);
+    let complete = stopped.is_none();
+    if let Some(reason) = stopped {
+        let message = match reason {
+            TakeParcel::AlreadyTaken => "SMT_PARCEL_PE_PAID",
+            TakeParcel::BagFull => "SMT_INVEN_FULL",
+            _ => "SMT_CANNOT_RECEIVE_ITEM",
+        };
+        frames.extend(system_message(message, &[])?);
     }
     frames.push(counters(db, owner).await?);
     Ok(Taken {
-        ids: taken.into_iter().map(|(id, _, _)| id).collect(),
+        ids: taken.into_iter().map(|parcel| parcel.id).collect(),
+        complete,
         frames,
     })
 }
