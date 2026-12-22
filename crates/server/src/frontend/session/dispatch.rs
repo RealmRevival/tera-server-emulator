@@ -157,6 +157,7 @@ pub(crate) async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Resu
         // the previous dispatch writes the spawn frames to this connection.
         if let Some(active) = &session.visit {
             active.sync_online_visible_npcs();
+            active.sync_engaged();
         }
         // Keep the frame read alive while sending peer messages. Dropping a partial
         // read here would misalign both TCP framing and the inbound cipher.
@@ -184,10 +185,7 @@ pub(crate) async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Resu
                                 online::WorkEvent::PveDamaged => {
                                     // The hit frames were queued before this event: send them
                                     // first so the stance change follows the hit.
-                                    while let Ok(message) = active.inbox.try_recv() {
-                                        note_party_roster(active, &message);
-                                        session.out.send(message).await?;
-                                    }
+                                    send_queued(&mut session.out, active).await?;
                                     combat::update_stance(&ctx.npcs, active)?
                                 }
                                 online::WorkEvent::Abnormality { origin, radius, id, duration_ms }
@@ -206,6 +204,11 @@ pub(crate) async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Resu
                                 online::WorkEvent::Inspect { viewer, zoom } => {
                                     crate::handlers::paperdoll::show(&ctx, active, viewer, zoom).await?;
                                     Vec::new()
+                                }
+                                online::WorkEvent::InventoryChanged => {
+                                    // The trade's result was queued first.
+                                    send_queued(&mut session.out, active).await?;
+                                    crate::inventory::initial(ctx.db.clone(), ctx.catalog.clone(), active).await?
                                 }
                                 online::WorkEvent::EndAbnormality(id) => {
                                     active.end_abnormalities(|carried| carried == id)?
@@ -365,6 +368,15 @@ pub(crate) async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Resu
         visit.close().await;
     }
     result
+}
+
+/// Sends the peer messages already waiting, so what follows cannot overtake them.
+async fn send_queued(out: &mut Outbound, active: &mut world::Visit) -> io::Result<()> {
+    while let Ok(message) = active.inbox.try_recv() {
+        note_party_roster(active, &message);
+        out.send(message).await?;
+    }
+    Ok(())
 }
 
 /// Counts the achievement events queued while handling a request or timer.

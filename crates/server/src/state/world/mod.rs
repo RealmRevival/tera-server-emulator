@@ -150,6 +150,28 @@ pub struct Contracts {
 }
 
 impl Contracts {
+    /// Whether the player's one contract is taken. A running recipe is not a contract.
+    pub(crate) fn any_open(&self) -> bool {
+        self.warehouse.is_some()
+            || self.enchant.is_some()
+            || self.evolution.is_some()
+            || self.expansion.is_some()
+            || self.parcel.is_some()
+            || self.ingame_store.is_some()
+            || self.merchant.is_some()
+    }
+
+    /// Whether an open contract already uses this stack.
+    pub(crate) fn holds(&self, stack: i64) -> bool {
+        self.enchant
+            .is_some_and(|(_, target)| target == stack as u64)
+            || self.parcel.is_some_and(|draft| draft.holds(stack))
+            || self
+                .merchant
+                .as_ref()
+                .is_some_and(|merchant| merchant.sells(stack))
+    }
+
     /// Ends every contract (map changes, leaving the NPC).
     pub fn clear(&mut self) {
         *self = Self::default();

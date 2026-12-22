@@ -25,6 +25,7 @@ pub(crate) mod quests;
 pub(crate) mod services;
 pub(crate) mod social;
 pub(crate) mod teleports;
+pub(crate) mod trade;
 pub(crate) mod work_objects;
 
 use std::io;
@@ -111,6 +112,7 @@ pub enum Handler {
     Chat,
     Channels,
     Interactions,
+    Trade,
     Party,
     System,
     Lobby,
@@ -145,6 +147,7 @@ impl Handler {
             Self::Chat => "session.route.chat",
             Self::Channels => "session.route.channels",
             Self::Interactions => "session.route.interactions",
+            Self::Trade => "session.route.trade",
             Self::Party => "session.route.party",
             Self::System => "session.route.system",
             Self::Lobby => "session.route.lobby",
@@ -319,6 +322,13 @@ impl Registry {
             C_JOIN_PRIVATE_CHANNEL => C_JOIN_PRIVATE_CHANNEL => Channels,
             C_LEAVE_PRIVATE_CHANNEL => C_LEAVE_PRIVATE_CHANNEL => Channels,
             C_REQUEST_PRIVATE_CHANNEL_INFO => C_REQUEST_PRIVATE_CHANNEL_INFO => Channels,
+            C_REQUEST_CONTRACT => C_REQUEST_CONTRACT => Trade,
+            C_ACCEPT_CONTRACT => C_ACCEPT_CONTRACT => Trade,
+            C_REJECT_CONTRACT => C_REJECT_CONTRACT => Trade,
+            C_CANCEL_CONTRACT => C_CANCEL_CONTRACT => Trade,
+            C_ADD_TRADE_BAG => C_ADD_TRADE_BAG => Trade,
+            C_TRADE_BAG_DONE => C_TRADE_BAG_DONE => Trade,
+            C_TRADE_BAG_CLOSE => C_TRADE_BAG_CLOSE => Trade,
             C_REQUEST_CONTRACT => C_REQUEST_CONTRACT => Party,
             C_REPLY_THROUGH_ARBITER_CONTRACT => PartyArbiterReplyPacket => Party,
             C_ACCEPT_CONTRACT => C_ACCEPT_CONTRACT => Party,

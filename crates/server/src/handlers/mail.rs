@@ -38,6 +38,12 @@ pub struct Draft {
     item: Option<(i64, u32, u32)>,
 }
 
+impl Draft {
+    pub(crate) fn holds(&self, stack: i64) -> bool {
+        self.item.is_some_and(|(attached, _, _)| attached == stack)
+    }
+}
+
 pub async fn dispatch(
     db: Database,
     catalog: Arc<RuntimeCatalog>,

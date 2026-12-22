@@ -445,7 +445,7 @@ impl Inventory<'_> {
     }
 }
 
-fn equipment_slot(category: &str) -> Option<u32> {
+pub(crate) fn equipment_slot(category: &str) -> Option<u32> {
     let category = category.to_ascii_lowercase();
     Some(match category.as_str() {
         "dual" | "lance" | "twohand" | "axe" | "circle" | "bow" | "staff" | "rod" | "chain"

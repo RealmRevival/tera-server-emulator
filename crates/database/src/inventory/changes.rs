@@ -46,16 +46,7 @@ pub(crate) fn add_item(tx: &impl WriteScope, owner: i32, item: u32, amount: u32)
         )?;
         return Ok(true);
     }
-    let occupied = {
-        let mut query = tx.prepare_cached(
-            "SELECT slot FROM inventory_items WHERE character_id=?1 AND container=0",
-        )?;
-        query
-            .query_map([owner], |row| row.get(0))?
-            .collect::<Result<HashSet<u32>>>()?
-    };
-    let capacity = slots(tx, owner, Container::Inventory)?;
-    let Some(slot) = (0..capacity).find(|slot| !occupied.contains(slot)) else {
+    let Some(slot) = free_slot(tx, owner)? else {
         return Ok(false);
     };
     tx.execute(
@@ -64,6 +55,16 @@ pub(crate) fn add_item(tx: &impl WriteScope, owner: i32, item: u32, amount: u32)
         params![owner, item, slot, amount],
     )?;
     Ok(true)
+}
+
+/// The first empty slot of the bag.
+pub(super) fn free_slot(tx: &impl WriteScope, owner: i32) -> Result<Option<u32>> {
+    let occupied = tx
+        .prepare_cached("SELECT slot FROM inventory_items WHERE character_id=?1 AND container=0")?
+        .query_map([owner], |row| row.get(0))?
+        .collect::<Result<HashSet<u32>>>()?;
+    let capacity = slots(tx, owner, Container::Inventory)?;
+    Ok((0..capacity).find(|slot| !occupied.contains(slot)))
 }
 
 /// The stack must still belong to this character and have the observed quantity.

@@ -1,0 +1,496 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+use tera_database::Container;
+use tera_protocol::sysmsg;
+
+use super::*;
+
+const TRADE: i32 = 3;
+const HERBS: u32 = 777;
+const KEEPSAKE: u32 = 888;
+const SWORD: u32 = 10001;
+const ORE: u32 = 555;
+
+/// Alice and Boris stand together. Alice has 10 herbs (slot 0), an untradable keepsake (1), a
+/// bound sword (2) and a free +3 sword (3); Boris has 5 ore and 2 herbs. Both own 1000 money.
+struct Market {
+    alice: TestClient,
+    boris: TestClient,
+    db: Database,
+    server: tokio::task::JoinHandle<()>,
+    temp: tempfile::TempDir,
+}
+
+impl Market {
+    async fn open(extra: &str) -> Self {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("test.db");
+        let db = empty_inventory_fixture(&path);
+        rusqlite::Connection::open(&path)
+            .unwrap()
+            .execute_batch(&format!(
+                "INSERT INTO inventory_items(character_id,item_id,container,slot,amount,enchant,soulbound)
+                 VALUES (1,{HERBS},0,0,10,0,0),(1,{KEEPSAKE},0,1,1,0,0),(1,{SWORD},0,2,1,0,1),
+                        (1,{SWORD},0,3,1,3,0),(2,{ORE},0,0,5,0,0),(2,{HERBS},0,1,2,0,0);
+                 UPDATE characters SET money=1000;
+                 {extra}"
+            ))
+            .unwrap();
+        std::fs::write(
+            temp.path().join("item_metadata.json"),
+            format!(
+                r#"{{"equipment":{{}},"categories":{{"{SWORD}":"dual"}},"cooldowns":{{}},
+                    "untradable":[{KEEPSAKE}]}}"#
+            ),
+        )
+        .unwrap();
+        let catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
+        let (address, server) = host_test_world(db.clone(), Arc::new(catalog), None, 2).await;
+        Self {
+            alice: TestClient::connect(address, "first", 1).await,
+            boris: TestClient::connect(address, "second", 2).await,
+            db,
+            server,
+            temp,
+        }
+    }
+
+    async fn invite(&mut self) -> i32 {
+        self.alice.send(ask("boris")).await;
+        let shown = self.alice.receive_next::<S_REQUEST_CONTRACT>().await;
+        let invitation = self.boris.receive_next::<S_REQUEST_CONTRACT>().await;
+        assert_eq!(shown, invitation);
+        assert_eq!((shown.Type, shown.Time), (TRADE, 30_000));
+        assert_eq!(
+            (shown.SenderId, shown.RecipientId),
+            (player_game_id(1), player_game_id(2))
+        );
+        says(
+            &mut self.boris,
+            "SMT_REQUEST_TRADE",
+            &[("UserName", "Alice")],
+        )
+        .await;
+        shown.Id
+    }
+
+    async fn begin(&mut self) -> i32 {
+        let id = self.invite().await;
+        self.boris
+            .send(C_ACCEPT_CONTRACT {
+                Type: TRADE,
+                Id: id,
+            })
+            .await;
+        for client in [&mut self.alice, &mut self.boris] {
+            assert_eq!(client.receive_next::<S_ACCEPT_CONTRACT>().await.Id, id);
+            let empty = client.receive_next::<S_TRADE_BOX>().await;
+            assert!(empty.RequesterItems.is_empty() && empty.TargetItems.is_empty());
+            says(client, "SMT_BEGINNING_TRADE", &[]).await;
+        }
+        id
+    }
+
+    /// The same box in both windows.
+    async fn boxes(&mut self) -> S_TRADE_BOX {
+        let shown = self.alice.receive_next::<S_TRADE_BOX>().await;
+        assert_eq!(self.boris.receive_next::<S_TRADE_BOX>().await, shown);
+        shown
+    }
+
+    /// Bag rows (template, amount, enchant) and money of a character.
+    fn owned(&self, owner: i32) -> (Vec<(u32, u32, u32)>, i64) {
+        let store = self.db.lock();
+        let items = store.items(owner, Container::Inventory).unwrap();
+        (
+            items
+                .iter()
+                .map(|item| (item.template, item.amount, item.enchant))
+                .collect(),
+            store.money(owner).unwrap(),
+        )
+    }
+
+    /// Everything both characters own together: amounts by template, and money.
+    fn total(&self) -> (std::collections::BTreeMap<u32, u32>, i64) {
+        let mut items = std::collections::BTreeMap::new();
+        let mut purse = 0;
+        for owner in [1, 2] {
+            let (owned, money) = self.owned(owner);
+            for (template, amount, _) in owned {
+                *items.entry(template).or_default() += amount;
+            }
+            purse += money;
+        }
+        (items, purse)
+    }
+
+    async fn close(self) {
+        drop((self.alice, self.boris));
+        self.server.await.unwrap();
+        drop(self.temp);
+    }
+}
+
+fn ask(name: &str) -> C_REQUEST_CONTRACT {
+    C_REQUEST_CONTRACT {
+        Name: name.into(),
+        Type: TRADE,
+        ..Default::default()
+    }
+}
+
+fn add(id: i32, slot: i32, amount: i32) -> C_ADD_TRADE_BAG {
+    C_ADD_TRADE_BAG {
+        Requester: player_game_id(1),
+        Target: player_game_id(2),
+        Contract: id,
+        Pocket: 0,
+        Slot: slot,
+        Amount: amount,
+        Money: 0,
+    }
+}
+
+fn pay(id: i32, money: i64) -> C_ADD_TRADE_BAG {
+    C_ADD_TRADE_BAG {
+        Money: money,
+        ..add(id, -1, 0)
+    }
+}
+
+fn done(id: i32, own: i32) -> C_TRADE_BAG_DONE {
+    C_TRADE_BAG_DONE {
+        Requester: player_game_id(1),
+        Target: player_game_id(2),
+        Contract: id,
+        GameId: player_game_id(own),
+    }
+}
+
+async fn says(client: &mut TestClient, name: &str, params: &[(&str, &str)]) {
+    let line = client.receive_next::<S_TRADE_MESSAGE>().await;
+    assert_eq!(line.Message, sysmsg::format(name, params));
+}
+
+async fn told(client: &mut TestClient, name: &str, params: &[(&str, &str)]) {
+    let line = client.receive_next::<S_SYSTEM_MESSAGE>().await;
+    assert_eq!(line.Message, sysmsg::format(name, params));
+}
+
+/// Template and amount of each 30-byte record.
+fn records(block: &[u8]) -> Vec<(u32, u32)> {
+    assert_eq!(block.len() % 30, 0);
+    let number = |bytes: &[u8]| u32::from_le_bytes(bytes.try_into().unwrap());
+    block
+        .chunks(30)
+        .map(|record| (number(&record[4..8]), number(&record[8..12])))
+        .collect()
+}
+
+#[tokio::test]
+async fn a_trade_swaps_items_and_money_once_both_confirm() {
+    let mut market = Market::open("").await;
+    let before = market.total();
+    let id = market.begin().await;
+
+    // What cannot be passed on is refused when offered.
+    market.alice.send(add(id, 1, 1)).await;
+    let link = format!("@item:{KEEPSAKE}");
+    let refused = [("ItemName", link.as_str())];
+    told(&mut market.alice, "SMT_CANNOT_TRADE_THISITEM", &refused).await;
+    market.alice.send(add(id, 2, 1)).await;
+    let owner = [("UserName", "Alice")];
+    told(&mut market.alice, "SMT_BOUND_ITEM", &owner).await;
+    market.alice.send(add(id, 9, 1)).await;
+    told(&mut market.alice, "SMT_NO_ITEM", &[]).await;
+
+    // An offer beyond the stack changes nothing; both windows see every accepted one.
+    market.alice.send(add(id, 0, 11)).await;
+    assert!(market.boxes().await.RequesterItems.is_empty());
+    market.alice.send(add(id, 0, 4)).await;
+    let link = format!("@item:{HERBS}");
+    let herbs = [("ItemAmount", "4"), ("ItemName", link.as_str())];
+    says(&mut market.alice, "SMT_TRADE_ADD_ITEM", &herbs).await;
+    let herbs = [("Opponent", "Alice"), herbs[0], herbs[1]];
+    says(&mut market.boris, "SMT_TRADE_ADD_ITEM_OPPONENT", &herbs).await;
+    assert_eq!(records(&market.boxes().await.RequesterItems), [(HERBS, 4)]);
+    market.alice.send(add(id, 3, 1)).await;
+    market.boxes().await;
+    // The sword is in the box already.
+    market.alice.send(add(id, 3, 1)).await;
+    let shown = market.boxes().await;
+    assert_eq!(records(&shown.RequesterItems), [(HERBS, 4), (SWORD, 1)]);
+    assert_eq!(shown.RequesterItems[56..60], [3, 0, 0, 0]);
+
+    // Money replaces the earlier amount and never exceeds the purse.
+    market.boris.send(pay(id, 1001)).await;
+    says(&mut market.boris, "SMT_INVALID_MONEY", &[]).await;
+    market.boris.send(pay(id, 700)).await;
+    assert_eq!(market.boxes().await.TargetMoney, 700);
+    market.boris.send(pay(id, 250)).await;
+    assert_eq!(market.boxes().await.TargetMoney, 250);
+    assert_eq!(market.total(), before);
+
+    // A confirmed side cannot change its offer. A change by the other side voids the
+    // confirmation.
+    market.alice.send(done(id, 1)).await;
+    let shown = market.boxes().await;
+    assert_eq!((shown.RequesterReady, shown.TargetReady), (1, 0));
+    market.alice.send(pay(id, 5)).await;
+    market.alice.send(done(id, 1)).await;
+    ping_later(&mut market.alice).await;
+    market.boris.send(add(id, 0, 5)).await;
+    let shown = market.boxes().await;
+    assert_eq!((shown.RequesterReady, shown.RequesterMoney), (0, 0));
+    assert_eq!(records(&market.boxes().await.TargetItems), [(ORE, 5)]);
+
+    market.boris.send(done(id, 2)).await;
+    let shown = market.boxes().await;
+    assert_eq!((shown.RequesterReady, shown.TargetReady), (0, 1));
+    // A player confirms only for itself.
+    market.alice.send(done(id, 2)).await;
+    market.alice.send(done(id, 1)).await;
+    market.alice.send(done(id, 1)).await;
+    market.boris.send(done(id, 2)).await;
+    for client in [&mut market.alice, &mut market.boris] {
+        let result = client.receive_next::<S_TRADE_ACCEPT>().await;
+        assert_eq!((result.Contract, result.Result), (id, 1));
+    }
+    let bag = market.alice.receive_next::<S_ITEMLIST>().await;
+    assert_eq!(bag.Money, 1250);
+    assert!(bag.Items.iter().any(|item| item.Id == ORE as i32));
+    assert_eq!(market.boris.receive_next::<S_ITEMLIST>().await.Money, 750);
+    let (mut alice, money) = market.owned(1);
+    alice.sort_unstable();
+    assert_eq!(money, 1250);
+    assert_eq!(
+        alice,
+        [(ORE, 5, 0), (HERBS, 6, 0), (KEEPSAKE, 1, 0), (SWORD, 1, 0)]
+    );
+    // The herbs joined Boris's own; the ore left its slot free for the sword.
+    assert_eq!(market.owned(2), (vec![(SWORD, 1, 3), (HERBS, 6, 0)], 750));
+    assert_eq!(market.total(), before);
+
+    // Both are free again.
+    market.invite().await;
+    market.close().await;
+}
+
+#[tokio::test]
+async fn trades_can_be_refused_withdrawn_and_closed() {
+    let mut market = Market::open("").await;
+    let before = (market.owned(1), market.owned(2));
+
+    for (name, answer) in [
+        ("Nobody", "SMT_OPPONENT_NO_EXIST"),
+        ("Alice", "SMT_CHOOSE_DIF_CHAR"),
+    ] {
+        market.alice.send(ask(name)).await;
+        told(&mut market.alice, answer, &[]).await;
+    }
+    let id = market.invite().await;
+    market.alice.send(ask("Boris")).await;
+    told(&mut market.alice, "SMT_YOU_ARE_BUSY", &[]).await;
+    // Only the target may accept.
+    market
+        .alice
+        .send(C_ACCEPT_CONTRACT {
+            Type: TRADE,
+            Id: id,
+        })
+        .await;
+    market
+        .boris
+        .send(C_REJECT_CONTRACT {
+            Type: TRADE,
+            Id: id,
+        })
+        .await;
+    says(&mut market.boris, "SMT_TRADE_CANCEL", &[]).await;
+    let opponent = [("Opponent", "Boris")];
+    says(&mut market.alice, "SMT_REJECT_TRADE_OPPONENT", &opponent).await;
+    for client in [&mut market.alice, &mut market.boris] {
+        assert_eq!(client.receive_next::<S_REJECT_CONTRACT>().await.Id, id);
+    }
+
+    let id = market.invite().await;
+    market
+        .alice
+        .send(C_CANCEL_CONTRACT {
+            Type: TRADE,
+            Id: id,
+        })
+        .await;
+    for client in [&mut market.alice, &mut market.boris] {
+        assert_eq!(client.receive_next::<S_CANCEL_CONTRACT>().await.Id, id);
+    }
+
+    let id = market.begin().await;
+    market.alice.send(add(id, 0, 10)).await;
+    market.boris.send(pay(id, 1000)).await;
+    market.boxes().await;
+    market.boxes().await;
+    market.alice.send(done(id, 1)).await;
+    market.boxes().await;
+    market
+        .boris
+        .send(C_TRADE_BAG_CLOSE {
+            Requester: player_game_id(1),
+            Target: player_game_id(2),
+            Contract: id,
+        })
+        .await;
+    told(&mut market.boris, "SMT_TRADE_CANCEL", &[]).await;
+    told(&mut market.alice, "SMT_TRADE_CANCEL_OPPONENT", &opponent).await;
+    for client in [&mut market.alice, &mut market.boris] {
+        assert_eq!(client.receive_next::<S_CANCEL_CONTRACT>().await.Id, id);
+    }
+    // A confirmation that comes too late settles nothing.
+    market.boris.send(done(id, 2)).await;
+    ping_later(&mut market.boris).await;
+    assert_eq!((market.owned(1), market.owned(2)), before);
+
+    // Someone at a service window is busy.
+    market
+        .boris
+        .send(C_REQUEST_CONTRACT {
+            Type: 8,
+            ..Default::default()
+        })
+        .await;
+    market.boris.receive_next::<S_REQUEST_CONTRACT>().await;
+    ping_later(&mut market.boris).await;
+    market.alice.send(ask("Boris")).await;
+    told(&mut market.alice, "SMT_OPPONENT_IS_BUSY", &[]).await;
+    market.close().await;
+}
+
+/// Waits until the server has handled everything `client` sent.
+async fn ping_later(client: &mut TestClient) {
+    client
+        .write(frame(opcode::C_REQUEST_GAMESTAT_PING, &[]).unwrap())
+        .await;
+    while field_u16(&client.read().await, 2).unwrap() != opcode::S_RESPONSE_GAMESTAT_PONG {}
+}
+
+#[tokio::test]
+async fn a_full_bag_or_a_changed_stack_opens_the_trade_again() {
+    // Boris has no free slot.
+    let mut market = Market::open(
+        "INSERT INTO inventory_sizes(owner,container,slots) VALUES (2,0,8);
+         WITH RECURSIVE n(slot) AS (SELECT 2 UNION ALL SELECT slot+1 FROM n WHERE slot<7)
+         INSERT INTO inventory_items(character_id,item_id,container,slot,amount)
+         SELECT 2,900+slot,0,slot,1 FROM n;",
+    )
+    .await;
+    let before = (market.owned(1), market.owned(2));
+    let id = market.begin().await;
+    market.alice.send(add(id, 3, 1)).await;
+    market.boxes().await;
+    market.boris.send(pay(id, 100)).await;
+    market.boxes().await;
+    market.alice.send(done(id, 1)).await;
+    market.boxes().await;
+    market.boris.send(done(id, 2)).await;
+    for client in [&mut market.alice, &mut market.boris] {
+        assert_eq!(client.receive_next::<S_TRADE_ACCEPT>().await.Result, 0);
+    }
+    let shown = market.boxes().await;
+    assert_eq!((shown.RequesterReady, shown.TargetReady), (0, 0));
+    assert_eq!(records(&shown.RequesterItems), [(SWORD, 1)]);
+    assert_eq!((market.owned(1), market.owned(2)), before);
+
+    // Giving something away makes room, but by then Alice has thrown most herbs away.
+    market.boris.send(add(id, 7, 1)).await;
+    market.boxes().await;
+    market.alice.send(add(id, 0, 10)).await;
+    market.boxes().await;
+    market
+        .alice
+        .send(C_DEL_ITEM {
+            GameId: player_game_id(1),
+            Slot: 0,
+            Amount: 9,
+            ..Default::default()
+        })
+        .await;
+    market.alice.receive_next::<S_ITEMLIST>().await;
+    let before = (market.owned(1), market.owned(2), market.total());
+    market.boris.send(done(id, 2)).await;
+    says_until(&mut market.boris, "SMT_TRADE_CONFIRM").await;
+    market.alice.send(done(id, 1)).await;
+    for client in [&mut market.alice, &mut market.boris] {
+        says_until(client, "SMT_NO_ITEM").await;
+        assert_eq!(client.receive_next::<S_TRADE_ACCEPT>().await.Result, 0);
+    }
+    assert_eq!((market.owned(1), market.owned(2), market.total()), before);
+    market.close().await;
+}
+
+/// Reads trade lines until the parameterless `name`.
+async fn says_until(client: &mut TestClient, name: &str) {
+    let expected = sysmsg::format(name, &[]);
+    while client.receive_next::<S_TRADE_MESSAGE>().await.Message != expected {}
+}
+
+#[tokio::test]
+async fn leaving_before_the_exchange_ends_the_trade() {
+    let mut market = Market::open("").await;
+    let before = (market.owned(1), market.owned(2));
+
+    // A trip to the village leaves the place even inside the same zone.
+    let id = market.begin().await;
+    market.alice.send(add(id, 0, 10)).await;
+    market.boxes().await;
+    market.boris.send(done(id, 2)).await;
+    market.boxes().await;
+    market.alice.send(C_TELEPORT_TO_VILLAGE::default()).await;
+    assert_eq!(
+        market.boris.receive_next::<S_CANCEL_CONTRACT>().await.Id,
+        id
+    );
+    market.alice.receive_next::<S_LOAD_TOPO>().await;
+    market
+        .alice
+        .write(frame(opcode::C_LOAD_TOPO_FIN, &[]).unwrap())
+        .await;
+    ping_later(&mut market.alice).await;
+    market.alice.send(done(id, 1)).await;
+    ping_later(&mut market.alice).await;
+    assert_eq!((market.owned(1), market.owned(2)), before);
+    market.close().await;
+
+    let mut market = Market::open("").await;
+    let id = market.begin().await;
+    market.alice.send(add(id, 0, 10)).await;
+    market.boxes().await;
+    market.boris.send(pay(id, 1000)).await;
+    market.boxes().await;
+    market.alice.send(done(id, 1)).await;
+    market.boxes().await;
+    let Market {
+        mut alice,
+        boris,
+        db,
+        server,
+        temp,
+    } = market;
+    drop(boris);
+    assert_eq!(alice.receive_next::<S_CANCEL_CONTRACT>().await.Id, id);
+    alice.send(done(id, 1)).await;
+    ping_later(&mut alice).await;
+    let holdings = |owner| {
+        let store = db.lock();
+        let items = store.items(owner, Container::Inventory).unwrap();
+        let rows = items.iter();
+        (
+            rows.map(|item| (item.template, item.amount, item.enchant))
+                .collect::<Vec<_>>(),
+            store.money(owner).unwrap(),
+        )
+    };
+    assert_eq!((holdings(1), holdings(2)), before);
+    drop(alice);
+    server.await.unwrap();
+    drop(temp);
+}

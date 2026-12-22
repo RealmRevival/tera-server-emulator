@@ -1,0 +1,77 @@
+# Trade between two players (contract 3). The client draws the whole window from
+# S_TRADE_BOX and ignores S_ADD_TRADE_BAG, S_DEL_TRADE_BAG and S_TRADE_BAG_DONE.
+
+# Offers an item, or money: then Pocket and Amount are 0, Slot is -1 and Money is the new
+# total. No request takes an item back.
+packet C_ADD_TRADE_BAG {
+    stamp Stamp;
+    uint64 Requester;
+    uint64 Target;
+    int32 Contract;
+    int32 Pocket = 0;
+    int32 Slot = -1;
+    int32 Amount = 0;
+    int64 Money = 0;
+}
+
+packet C_TRADE_BAG_DONE {
+    stamp Stamp;
+    uint64 Requester;
+    uint64 Target;
+    int32 Contract;
+    uint64 GameId;
+}
+
+packet C_TRADE_BAG_CLOSE {
+    stamp Stamp;
+    uint64 Requester;
+    uint64 Target;
+    int32 Contract;
+}
+
+# One 30-byte record of the item blocks in S_TRADE_BOX.
+struct TradeBoxItem {
+    int32 Index;
+    uint32 Item;
+    uint32 Amount;
+    uint64 DbId;
+    bool Masterwork = false;
+    bool Awakened = false;
+    int32 Unidentified = 0;
+    uint32 Enchant = 0;
+}
+
+# Items are packed TradeBoxItem records; the client shows none when the length is not a
+# multiple of 30.
+packet S_TRADE_BOX {
+    bytes RequesterItems;
+    bytes TargetItems;
+    uint64 Requester;
+    uint64 Target;
+    int32 Contract;
+    int32 RequesterReady = 0;
+    int64 RequesterMoney = 0;
+    int32 TargetReady = 0;
+    int64 TargetMoney = 0;
+}
+
+# A line in the trade window, in system message format.
+packet S_TRADE_MESSAGE {
+    string Message;
+}
+
+# 1 closes the trade window.
+packet S_TRADE_ACCEPT {
+    uint64 Requester;
+    uint64 Target;
+    int32 Contract;
+    int32 Result;
+}
+
+# The client words the message itself (SMT_GENERAL_TIMEOUT_CONTRACT).
+packet S_TIMEOVER_CONTRACT {
+    uint64 SenderId;
+    uint64 RecipientId;
+    int32 Type;
+    int32 Id;
+}

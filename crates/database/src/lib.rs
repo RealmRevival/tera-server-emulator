@@ -10,7 +10,10 @@ mod quest_progress;
 mod services;
 mod settings;
 pub use contacts::{Contact, ContactList};
-pub use inventory::{Container, ExpandOutcome, ExpansionCost, Item, ItemSlot, MoveItem};
+pub use inventory::{
+    Container, ExpandOutcome, ExpansionCost, Item, ItemSlot, MoveItem, TradeItem, TradeOffer,
+    TradeOutcome,
+};
 pub use journal::SavedQuest;
 pub use parcels::{NewParcel, Parcel, SendParcel};
 pub use quest_progress::{

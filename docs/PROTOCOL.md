@@ -8,6 +8,17 @@
 - `C_REQUEST_DICE_THROW` (24 bytes), `C_TELEPORT_TO_POS` (16), `C_DESPAWN_BUILD_OBJECT` (20), `C_START_CLIMBING` (12), `C_BROADCAST_CLIMBING` (24), `C_END_CLIMBING` (26) and `C_UNMOUNT_VEHICLE` (12) are written with one.
 - Byte fixtures and encrypted loopback cover the layouts. No desktop run has confirmed them yet.
 
+## Player trade (2026-12-22)
+
+Read statically from the GF `115.02` client's writers and handlers; no desktop run has confirmed it yet.
+
+- `C_REQUEST_CONTRACT` type 3 names the target. `S_REQUEST_CONTRACT` goes to both players; the trade window takes the contract ID, both game IDs and both names from it. `C_ACCEPT_CONTRACT`, `C_REJECT_CONTRACT` and `C_CANCEL_CONTRACT` answer it, and `S_TIMEOVER_CONTRACT` (laid out like `S_CANCEL_CONTRACT`) ends an invitation nobody answered. The limit of 30 seconds (also the time in `S_REQUEST_CONTRACT`) and the use of `S_TIMEOVER_CONTRACT` for it are confirmed on the historical server; the GF client only shows how it reads the packet.
+- `C_ADD_TRADE_BAG` (52 bytes with its stamp: requester, target, contract, pocket, slot, amount, 64-bit money) offers an item. Pocket 0, slot -1 and amount 0 set the offered money instead. The client has no request to take an item back.
+- `C_TRADE_BAG_DONE` (40 bytes, ends with the sender's game ID) confirms and `C_TRADE_BAG_CLOSE` (32 bytes) closes the window. The confirmation carries no version of the offer.
+- `S_TRADE_BOX` draws the whole window: two blocks of packed 30-byte item records, both game IDs, the contract, and for each side a 32-bit confirmation flag and 64-bit money. The client ignores a block whose length is not a multiple of 30. Bytes 20 to 25 of a record (probably masterwork, awakened and the unidentified state) are sent as 0.
+- `S_TRADE_MESSAGE` prints a line in the window, in system message format. The client reads only the result of `S_TRADE_ACCEPT`; 1 closes the window.
+- The client ignores `S_ADD_TRADE_BAG`, `S_DEL_TRADE_BAG` and `S_TRADE_BAG_DONE`. The meaning of the fields in `S_SHOW_TRADE_LOG` and `S_SHOW_TRADE_ITEM` is unknown.
+
 ## Merchant contracts across map loads (2026-12-12)
 
 A basket expires when travel begins, including transfers within the same zone. After the new topology loads, `C_STORE_COMMIT` with the previous contract ID cannot settle the basket. Opening the replacement actor gives a fresh dialog ID, contract ID and empty basket. The regression checks the persisted balance and inventory after both the stale and fresh requests.

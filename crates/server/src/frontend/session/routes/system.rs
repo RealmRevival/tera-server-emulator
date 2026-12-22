@@ -117,6 +117,27 @@ pub(super) async fn chat(
     Ok(Handled)
 }
 
+pub(super) async fn trade(
+    session: &mut Session,
+    ctx: &ServerContext,
+    code: u16,
+    packet: &[u8],
+) -> io::Result<Outcome> {
+    let Some(active) = entered(&mut session.visit) else {
+        return Ok(Pass);
+    };
+    let db = ctx.db.clone();
+    match crate::handlers::trade::dispatch(db, &ctx.catalog, &ctx.players, active, code, packet)
+        .await?
+    {
+        Some(frames) => {
+            session.out.send_all(frames).await?;
+            Ok(Handled)
+        }
+        None => Ok(Pass),
+    }
+}
+
 pub(super) async fn party(
     session: &mut Session,
     ctx: &ServerContext,

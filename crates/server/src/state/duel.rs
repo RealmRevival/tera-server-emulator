@@ -108,12 +108,7 @@ impl Online {
             return Ok(Some(refusal));
         }
         self.expire_duel_requests(now)?;
-        let busy = |id: i32| {
-            self.duels
-                .open
-                .values()
-                .any(|request| request.sender == id || request.recipient == id)
-        };
+        let busy = |id: i32| self.has_duel_request(id) || self.is_trading(id);
         if busy(sender) || busy(recipient) {
             return Ok(Some("SMT_CANNOT_CONTINUE_CONTRACT"));
         }
@@ -333,6 +328,14 @@ impl Online {
         Ok(())
     }
 
+    /// Whether `id` has asked for a duel or been asked for one.
+    pub(crate) fn has_duel_request(&self, id: i32) -> bool {
+        self.duels
+            .open
+            .values()
+            .any(|request| request.sender == id || request.recipient == id)
+    }
+
     /// Who asked for the duel of an open request.
     pub(crate) fn duel_sender(&self, id: i32) -> Option<i32> {
         Some(self.duels.open.get(&id)?.sender)
@@ -447,7 +450,7 @@ impl Online {
         Ok(())
     }
 
-    fn tell(&self, id: i32, frame: &[u8]) {
+    pub(crate) fn tell(&self, id: i32, frame: &[u8]) {
         if let Some(player) = self.players.get(&id) {
             let _ = player.mailbox.try_send(frame.to_vec());
         }

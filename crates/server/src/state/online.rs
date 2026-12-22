@@ -299,6 +299,8 @@ pub enum WorkEvent {
     },
     /// The player won a party dice roll: the drop goes into their bag.
     RollWon(Box<crate::npcs::LootDrop>),
+    /// A trade changed the player's bag and purse: show them again.
+    InventoryChanged,
     /// Another player (character ID) inspects this one: send them the paperdoll.
     Inspect {
         viewer: i32,
@@ -344,6 +346,7 @@ pub struct Online {
     /// Password-protected chat rooms (`C_JOIN_PRIVATE_CHANNEL`).
     pub private_channels: crate::channels::PrivateChannels,
     pub duels: crate::duel::Requests,
+    pub trades: crate::trade::Trades,
 }
 
 impl Online {

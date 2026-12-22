@@ -37,6 +37,15 @@ impl Visit {
         }
     }
 
+    /// Tells other players' requests whether this player has a contract open.
+    pub(crate) fn sync_engaged(&self) {
+        if self.entered() {
+            self.online
+                .lock()
+                .set_engaged(self.state.character.Id, self.contracts.any_open());
+        }
+    }
+
     pub fn revoke_hidden_npcs(&self) {
         if let Some(player) = self.online.lock().players.get_mut(&self.state.character.Id) {
             player

@@ -2,6 +2,7 @@
 
 pub(crate) mod changes;
 pub(crate) mod expansion;
+mod trade;
 mod vault;
 mod workshop;
 
@@ -11,6 +12,7 @@ use rusqlite::{OptionalExtension, Result, Row, TransactionBehavior, params};
 
 use crate::Store;
 pub use expansion::{ExpandOutcome, ExpansionCost};
+pub use trade::{TradeItem, TradeOffer, TradeOutcome};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 #[repr(u32)]

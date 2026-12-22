@@ -41,6 +41,11 @@ pub struct Merchant {
 }
 
 impl Merchant {
+    /// Whether the sell basket holds this stack.
+    pub(crate) fn sells(&self, stack: i64) -> bool {
+        self.sales.iter().any(|(_, sale)| sale.db_id == stack)
+    }
+
     fn basket(&self, game_id: u64) -> io::Result<Vec<u8>> {
         fn entries<'a>(lines: impl Iterator<Item = &'a BasketLine>) -> Vec<StoreBasketItem> {
             lines

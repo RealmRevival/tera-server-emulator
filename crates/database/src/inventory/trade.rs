@@ -1,0 +1,364 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+//! The exchange that ends a trade between two players: one transaction over both characters.
+
+use rusqlite::{OptionalExtension, Result, Transaction, TransactionBehavior, params};
+
+use super::{
+    Container,
+    changes::{add_item, change_balance, free_slot, remove_from_container},
+};
+use crate::Store;
+
+/// Container of a row that has left one bag and not reached the other. It never outlives the
+/// transaction.
+const IN_TRANSIT: i32 = -1;
+
+/// An offered stack, as its owner saw it when offering.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TradeItem {
+    pub db_id: i64,
+    pub template: u32,
+    pub amount: u32,
+    pub enchant: u32,
+    /// Copies may join a stack; gear keeps its own row.
+    pub stackable: bool,
+}
+
+/// What one side gives.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TradeOffer {
+    pub owner: i32,
+    pub money: i64,
+    pub items: Vec<TradeItem>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TradeOutcome {
+    Done,
+    /// This character has no room for what the other side gives.
+    BagFull(i32),
+    /// An offered item left the bag, shrank, was bound or was enchanted since.
+    ItemChanged,
+    /// A purse holds less than it offers, or cannot hold what it would receive.
+    MoneyChanged,
+}
+
+/// How an offered stack travels.
+enum Parcel {
+    /// Counted copies without an identity.
+    Copies,
+    /// The row itself.
+    Row,
+    /// Part of a row that must not join a stack.
+    Split,
+}
+
+impl Store {
+    /// Swaps both offers, or changes nothing. Every offered item is checked again: it must
+    /// still be the owner's, in the bag, unbound and in the offered state. What a side gives
+    /// frees its slots before it receives.
+    pub fn settle_trade(&mut self, offers: &[TradeOffer; 2]) -> Result<TradeOutcome> {
+        let [first, second] = offers;
+        if first.owner == second.owner {
+            return Ok(TradeOutcome::ItemChanged);
+        }
+        let tx = self
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        for offer in offers {
+            if offer.money < 0 || change_balance(&tx, offer.owner, -offer.money)?.is_none() {
+                return Ok(TradeOutcome::MoneyChanged);
+            }
+        }
+        let mut taken = Vec::with_capacity(first.items.len() + second.items.len());
+        for (offer, recipient) in [(first, second.owner), (second, first.owner)] {
+            if change_balance(&tx, recipient, offer.money)?.is_none() {
+                return Ok(TradeOutcome::MoneyChanged);
+            }
+            for item in &offer.items {
+                let Some(parcel) = take(&tx, offer.owner, item)? else {
+                    return Ok(TradeOutcome::ItemChanged);
+                };
+                taken.push((recipient, item, parcel));
+            }
+        }
+        for (recipient, item, parcel) in taken {
+            if !give(&tx, recipient, item, &parcel)? {
+                return Ok(TradeOutcome::BagFull(recipient));
+            }
+        }
+        tx.commit()?;
+        Ok(TradeOutcome::Done)
+    }
+}
+
+/// Takes the offered amount out of the owner's bag; `None` when the stack is not what was
+/// offered.
+fn take(tx: &Transaction<'_>, owner: i32, item: &TradeItem) -> Result<Option<Parcel>> {
+    let row: Option<(u32, u32, bool)> = tx
+        .query_row(
+            "SELECT container, amount, EXISTS (SELECT 1 FROM equipment_wear WHERE instance=db_id)
+             FROM inventory_items
+             WHERE db_id=?1 AND character_id=?2 AND item_id=?3 AND enchant=?4 AND soulbound=0
+               AND container IN (?5, ?6)",
+            params![
+                item.db_id,
+                owner,
+                item.template,
+                item.enchant,
+                Container::Inventory as u32,
+                Container::Pocket as u32
+            ],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )
+        .optional()?;
+    let Some((container, held, worn)) = row else {
+        return Ok(None);
+    };
+    if item.amount == 0 || item.amount > held {
+        return Ok(None);
+    }
+    let plain = item.stackable && item.enchant == 0 && !worn;
+    if !plain && item.amount == held {
+        tx.execute(
+            "UPDATE inventory_items SET container=?2 WHERE db_id=?1",
+            params![item.db_id, IN_TRANSIT],
+        )?;
+        return Ok(Some(Parcel::Row));
+    }
+    if worn {
+        return Ok(None);
+    }
+    let container = if container == Container::Pocket as u32 {
+        Container::Pocket
+    } else {
+        Container::Inventory
+    };
+    if !remove_from_container(tx, owner, container, item.db_id, held, item.amount)? {
+        return Ok(None);
+    }
+    Ok(Some(if plain { Parcel::Copies } else { Parcel::Split }))
+}
+
+/// Puts a taken stack into the recipient's bag; `false` when it is full.
+fn give(tx: &Transaction<'_>, recipient: i32, item: &TradeItem, parcel: &Parcel) -> Result<bool> {
+    if matches!(parcel, Parcel::Copies) {
+        return add_item(tx, recipient, item.template, item.amount);
+    }
+    let Some(slot) = free_slot(tx, recipient)? else {
+        return Ok(false);
+    };
+    if matches!(parcel, Parcel::Row) {
+        tx.execute(
+            "UPDATE inventory_items SET character_id=?2, container=0, slot=?3 WHERE db_id=?1",
+            params![item.db_id, recipient, slot],
+        )?;
+    } else {
+        tx.execute(
+            "INSERT INTO inventory_items (character_id,item_id,container,slot,amount,enchant)
+             VALUES (?1,?2,0,?3,?4,?5)",
+            params![recipient, item.template, slot, item.amount, item.enchant],
+        )?;
+    }
+    Ok(true)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    use tera_protocol::packets::C_CREATE_USER;
+
+    use super::*;
+
+    const POTION: u32 = 6550;
+    const SWORD: u32 = 10001;
+
+    /// Two characters without starter items and 1000 money each.
+    fn pair() -> (Store, i32, i32) {
+        let store = Store::open(Path::new(":memory:")).unwrap();
+        let create = |name: &str| {
+            let request = C_CREATE_USER {
+                Name: name.into(),
+                ..Default::default()
+            };
+            store.create_with_id("account", &request).unwrap().unwrap()
+        };
+        let (alice, boris) = (create("Alice"), create("Boris"));
+        store
+            .connection
+            .execute("UPDATE characters SET money=1000", [])
+            .unwrap();
+        (store, alice, boris)
+    }
+
+    fn put(store: &Store, owner: i32, template: u32, slot: u32, amount: u32) -> TradeItem {
+        store
+            .connection
+            .execute(
+                "INSERT INTO inventory_items (character_id,item_id,container,slot,amount)
+                 VALUES (?1,?2,0,?3,?4)",
+                params![owner, template, slot, amount],
+            )
+            .unwrap();
+        TradeItem {
+            db_id: store.connection.last_insert_rowid(),
+            template,
+            amount,
+            enchant: 0,
+            stackable: template != SWORD,
+        }
+    }
+
+    fn offer(owner: i32, money: i64, items: &[&TradeItem]) -> TradeOffer {
+        TradeOffer {
+            owner,
+            money,
+            items: items.iter().map(|&item| item.clone()).collect(),
+        }
+    }
+
+    /// Slot, template and amount of every bag row, and the money.
+    fn state(store: &Store, owner: i32) -> (Vec<(u32, u32, u32)>, i64) {
+        let items = store.items(owner, Container::Inventory).unwrap();
+        (
+            items
+                .iter()
+                .map(|item| (item.position.slot, item.template, item.amount))
+                .collect(),
+            store.money(owner).unwrap(),
+        )
+    }
+
+    /// The exchange must fail this way and leave every row and both purses as they were.
+    fn refuse(store: &mut Store, offers: [TradeOffer; 2], expected: TradeOutcome) {
+        let dump = |store: &Store| -> Vec<String> {
+            let rows = store
+                .connection
+                .prepare(
+                    "SELECT db_id||':'||character_id||':'||item_id||':'||container||':'||slot
+                            ||':'||amount||':'||enchant||':'||soulbound FROM inventory_items
+                     UNION ALL SELECT 'money:'||id||':'||money FROM characters ORDER BY 1",
+                )
+                .unwrap()
+                .query_map([], |row| row.get(0))
+                .unwrap()
+                .collect::<Result<_>>();
+            rows.unwrap()
+        };
+        let before = dump(store);
+        assert_eq!(store.settle_trade(&offers).unwrap(), expected);
+        assert_eq!(dump(store), before);
+    }
+
+    #[test]
+    fn both_sides_receive_what_the_other_gave() {
+        let (mut store, alice, boris) = pair();
+        let mut potions = put(&store, alice, POTION, 0, 10);
+        potions.amount = 4;
+        let sword = put(&store, boris, SWORD, 3, 1);
+        put(&store, alice, SWORD, 1, 1);
+        put(&store, boris, POTION, 0, 2);
+        store
+            .connection
+            .execute(
+                "INSERT INTO equipment_wear(instance,wear) VALUES (?1,7)",
+                [sword.db_id],
+            )
+            .unwrap();
+        let offers = [offer(alice, 300, &[&potions]), offer(boris, 50, &[&sword])];
+        assert_eq!(store.settle_trade(&offers).unwrap(), TradeOutcome::Done);
+        assert_eq!(
+            state(&store, alice),
+            (vec![(0, POTION, 6), (1, SWORD, 1), (2, SWORD, 1)], 750)
+        );
+        assert_eq!(state(&store, boris), (vec![(0, POTION, 6)], 1250));
+        // Gear keeps its identity and wear.
+        let sword = store.item(alice, sword.db_id).unwrap().unwrap();
+        assert_eq!((sword.position.slot, sword.wear), (2, 7));
+        // The same offers cannot be settled twice.
+        refuse(&mut store, offers, TradeOutcome::ItemChanged);
+    }
+
+    #[test]
+    fn a_changed_item_leaves_everything_untouched() {
+        for change in [
+            "UPDATE inventory_items SET amount=4",
+            "UPDATE inventory_items SET soulbound=1",
+            "UPDATE inventory_items SET enchant=1",
+            "UPDATE inventory_items SET container=14",
+            "UPDATE inventory_items SET container=100",
+            "UPDATE inventory_items SET item_id=1",
+            "UPDATE inventory_items SET character_id=99",
+            "DELETE FROM inventory_items",
+        ] {
+            let (mut store, alice, boris) = pair();
+            let potions = put(&store, alice, POTION, 0, 5);
+            store.connection.execute(change, []).unwrap();
+            refuse(
+                &mut store,
+                [offer(alice, 10, &[&potions]), offer(boris, 20, &[])],
+                TradeOutcome::ItemChanged,
+            );
+        }
+    }
+
+    #[test]
+    fn money_must_still_be_there_and_fit() {
+        let (mut store, alice, boris) = pair();
+        let none = offer(boris, 0, &[]);
+        for money in [1001, -1] {
+            refuse(
+                &mut store,
+                [offer(alice, money, &[]), none.clone()],
+                TradeOutcome::MoneyChanged,
+            );
+        }
+        store
+            .connection
+            .execute(
+                "UPDATE characters SET money=?1 WHERE id=?2",
+                params![i64::MAX, boris],
+            )
+            .unwrap();
+        refuse(
+            &mut store,
+            [offer(alice, 1, &[]), none],
+            TradeOutcome::MoneyChanged,
+        );
+        // A character deleted in the meantime receives nothing.
+        let potions = put(&store, alice, POTION, 0, 5);
+        refuse(
+            &mut store,
+            [offer(alice, 0, &[&potions]), offer(999, 0, &[])],
+            TradeOutcome::MoneyChanged,
+        );
+    }
+
+    #[test]
+    fn a_full_bag_refuses_unless_the_trade_frees_a_slot() {
+        let (mut store, alice, boris) = pair();
+        let sword = put(&store, alice, SWORD, 0, 1);
+        let slots = store.container_slots(boris, Container::Inventory).unwrap();
+        let filler: Vec<_> = (0..slots)
+            .map(|slot| put(&store, boris, SWORD, slot, 1))
+            .collect();
+        refuse(
+            &mut store,
+            [offer(alice, 5, &[&sword]), offer(boris, 5, &[])],
+            TradeOutcome::BagFull(boris),
+        );
+        let swap = [offer(alice, 5, &[&sword]), offer(boris, 0, &[&filler[7]])];
+        assert_eq!(store.settle_trade(&swap).unwrap(), TradeOutcome::Done);
+        assert_eq!(
+            store
+                .item(boris, sword.db_id)
+                .unwrap()
+                .unwrap()
+                .position
+                .slot,
+            7
+        );
+        assert_eq!(state(&store, alice), (vec![(0, SWORD, 1)], 995));
+    }
+}

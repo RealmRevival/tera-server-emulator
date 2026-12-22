@@ -33,6 +33,7 @@ mod npc_ai;
 mod quest_world;
 mod services;
 mod skills;
+mod trades;
 mod work_outcomes;
 mod world_content;
 mod world_interactions;
