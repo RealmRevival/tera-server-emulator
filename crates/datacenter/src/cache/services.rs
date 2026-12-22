@@ -43,6 +43,29 @@ impl FlightPath {
     }
 }
 
+/// A destination of an NPC teleport (`TeleportData`). The client has no position for it.
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct TeleportDestination {
+    pub id: i32,
+    pub continent: i32,
+    /// Text the client resolves itself, such as `@rgn:8000042`.
+    pub name: String,
+    /// Dungeons take their fare at their own entrance, not here.
+    pub dungeon: bool,
+    /// Any one of them is enough; without conditions the teleport is free.
+    pub conditions: Vec<TeleportCondition>,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub enum TeleportCondition {
+    Gold(u32),
+    /// One piece of the item.
+    Item(u32),
+    /// Only while the festival runs.
+    Festival(u32),
+}
+
 /// A town the Village Atlas leads to.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct VillageArrival {
@@ -53,6 +76,10 @@ pub struct VillageArrival {
 }
 
 impl RuntimeCatalog {
+    pub fn teleport_destination(&self, id: i32) -> Option<&TeleportDestination> {
+        self.teleport_destinations.get(&id)
+    }
+
     pub fn flight_path(&self, id: i32) -> Option<&FlightPath> {
         self.flight_paths.get(&id)
     }

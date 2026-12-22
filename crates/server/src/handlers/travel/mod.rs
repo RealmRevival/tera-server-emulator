@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-//! Journeys a player chooses: teleport scrolls, the Village Atlas and "Unstuck" of the system
-//! menu. They all end in [`crate::teleports`].
+//! Journeys a player chooses: teleport scrolls, the Village Atlas, "Unstuck" of the system menu
+//! and the camps of an NPC. They all end in [`crate::teleports`].
 
+pub(crate) mod camps;
 pub(crate) mod scrolls;
 mod unstuck;
 mod villages;
@@ -24,6 +25,8 @@ use crate::{persistence::Database, world::Visit};
 pub(crate) struct TravelContract {
     id: i32,
     offer: Offer,
+    /// Where the player stood when it was opened.
+    opened_at: [f32; 3],
 }
 
 #[derive(Clone, Copy)]
@@ -32,6 +35,8 @@ enum Offer {
     Unstuck,
     /// The village list of an atlas: the item and its instance.
     Villages { item: u32, db_id: Option<i64> },
+    /// The camp list of an NPC.
+    Camps { menu: i32 },
 }
 
 impl Offer {
@@ -39,6 +44,7 @@ impl Offer {
     fn kind(self) -> i32 {
         match self {
             Self::Unstuck => 16,
+            Self::Camps { .. } => 17,
             Self::Villages { .. } => 54,
         }
     }
@@ -57,6 +63,7 @@ pub async fn dispatch(
             .await
             .map(Some),
         opcode::C_TELEPORT_TO_VILLAGE => villages::choose(&catalog, visit, packet).map(Some),
+        opcode::C_TELEPORT_TO_CAMP => camps::choose(db, visit, packet).await.map(Some),
         opcode::C_MAIN_MENU_COMMAND_EXEC => unstuck::command(db, visit, packet).await.map(Some),
         opcode::C_REQUEST_CONTRACT => {
             if C_REQUEST_CONTRACT::decode(packet)?.Type == Offer::Unstuck.kind() {
@@ -98,7 +105,11 @@ fn open(visit: &mut Visit, offer: Offer) -> io::Result<Vec<Vec<u8>>> {
     static NEXT_ID: AtomicI32 = AtomicI32::new(70_000);
     let mut frames = close(visit)?;
     let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
-    visit.contracts.travel = Some(TravelContract { id, offer });
+    visit.contracts.travel = Some(TravelContract {
+        id,
+        offer,
+        opened_at: visit.location().1,
+    });
     frames.push(
         S_REQUEST_CONTRACT {
             SenderName: visit.character().Name.clone(),
@@ -112,12 +123,16 @@ fn open(visit: &mut Visit, offer: Offer) -> io::Result<Vec<Vec<u8>>> {
     Ok(frames)
 }
 
-/// Ends the open contract, if any.
+/// Ends the open contract, if any, and the window that goes with it.
 fn close(visit: &mut Visit) -> io::Result<Vec<Vec<u8>>> {
     let Some(open) = visit.contracts.travel.take() else {
         return Ok(Vec::new());
     };
-    Ok(vec![
+    let mut frames = Vec::new();
+    if matches!(open.offer, Offer::Camps { .. }) {
+        frames.push(S_DONE_TEL_CAMP::default().encode()?);
+    }
+    frames.push(
         S_CANCEL_CONTRACT {
             SenderId: visit.game_id(),
             Type: open.offer.kind(),
@@ -125,5 +140,21 @@ fn close(visit: &mut Visit) -> io::Result<Vec<Vec<u8>>> {
             ..Default::default()
         }
         .encode()?,
-    ])
+    );
+    Ok(frames)
+}
+
+/// Ends the contract with an NPC once the player walks away, as far as from a conversation.
+pub(crate) fn close_if_away(visit: &mut Visit) -> io::Result<Vec<Vec<u8>>> {
+    const REACH: f32 = 350.0;
+    let (_, xyz) = visit.location();
+    match visit.contracts.travel {
+        Some(open)
+            if matches!(open.offer, Offer::Camps { .. })
+                && tera_datacenter::distance_squared(open.opened_at, xyz) > REACH * REACH =>
+        {
+            close(visit)
+        }
+        _ => Ok(Vec::new()),
+    }
 }

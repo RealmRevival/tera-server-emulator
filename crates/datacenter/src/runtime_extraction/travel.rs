@@ -1,14 +1,16 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-//! Travel data the client ships: region names by position and Pegasus flight paths.
+//! Travel data the client ships: region names by position, Pegasus flight paths and the
+//! destinations of NPC teleports. Where the destinations lie is a curated table.
 
 use std::{
-    collections::{BTreeMap, HashMap},
+    collections::{BTreeMap, HashMap, HashSet},
     io,
     path::Path,
 };
 
 use crate::{
-    Document, Element, FlightPath, FlightStage, FlightStep, QuestArea, export::write_json,
+    Document, Element, FlightPath, FlightStage, FlightStep, QuestArea, TeleportCondition,
+    TeleportDestination, export::write_json,
 };
 
 use super::{fields, read_position, rows, sheets};
@@ -19,8 +21,13 @@ pub(crate) fn write(
     counts: &mut BTreeMap<&'static str, usize>,
 ) -> io::Result<()> {
     let paths = flight_paths(doc)?;
+    let destinations = destinations(doc)?;
     write_json(&directory.join("flight_paths.json"), &paths)?;
-    counts.extend([("flight_paths", paths.len())]);
+    write_json(&directory.join("teleport_destinations.json"), &destinations)?;
+    counts.extend([
+        ("flight_paths", paths.len()),
+        ("teleport_destinations", destinations.len()),
+    ]);
     Ok(())
 }
 
@@ -252,6 +259,55 @@ fn flight_stage(
         heading,
         steps,
     }))
+}
+
+fn destinations(doc: &Document) -> io::Result<Vec<TeleportDestination>> {
+    let mut dungeons = HashSet::new();
+    rows(doc, "ContinentData", |row| {
+        if row.text("channelType") == "dungeon" {
+            dungeons.insert(row.integer("id", 0));
+        }
+    })?;
+    let mut destinations = BTreeMap::new();
+    for sheet in sheets(doc, "TeleportData")? {
+        for list in doc.children(sheet)? {
+            for teleport in doc.children(list)? {
+                let attrs = fields(doc, Some(teleport))?;
+                let id = attrs.integer("uniqueId", 0);
+                if id <= 0 || destinations.contains_key(&id) {
+                    continue;
+                }
+                let mut conditions = Vec::new();
+                for condition in doc.children(teleport)? {
+                    let attrs = fields(doc, Some(condition))?;
+                    let value = attrs.number("value");
+                    match attrs.text("type").to_ascii_lowercase().as_str() {
+                        "gold" => conditions.push(TeleportCondition::Gold(value)),
+                        "item" => conditions.push(TeleportCondition::Item(value)),
+                        "festival" => conditions.push(TeleportCondition::Festival(value)),
+                        kind => {
+                            return Err(io::Error::new(
+                                io::ErrorKind::InvalidData,
+                                format!("teleport {id}: unknown condition {kind}"),
+                            ));
+                        }
+                    }
+                }
+                let continent = attrs.integer("continentId", 0);
+                destinations.insert(
+                    id,
+                    TeleportDestination {
+                        id,
+                        continent,
+                        name: attrs.text("stringId").to_owned(),
+                        dungeon: dungeons.contains(&continent),
+                        conditions,
+                    },
+                );
+            }
+        }
+    }
+    Ok(destinations.into_values().collect())
 }
 
 #[cfg(test)]

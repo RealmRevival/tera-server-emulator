@@ -23,9 +23,9 @@ pub use cache::{
     ConditionalPassive, EncounterSpawn, FlightPath, FlightStage, FlightStep, HpChange,
     JournalQuest, JournalTask, LearnableSkill, QuestNpc, QuestPosition, QuestReward,
     QuestRewardItem, QuestWorkObject, RuntimeCatalog, ShopCatalogItem, StatEffect, StatLink,
-    TaskKind, TickResource, VILLAGER_SERVICE_BANKER, VILLAGER_SERVICE_MERCHANT,
-    VILLAGER_SERVICE_SKILL_TRAINER, VillageArrival, WorkNpcSpawn, WorkOutcome, current_ranks,
-    skill_rank_key,
+    TaskKind, TeleportCondition, TeleportDestination, TickResource, VILLAGER_SERVICE_BANKER,
+    VILLAGER_SERVICE_MERCHANT, VILLAGER_SERVICE_SKILL_TRAINER, VillageArrival, WorkNpcSpawn,
+    WorkOutcome, current_ranks, skill_rank_key,
 };
 pub use combat::{
     CombatCatalog, ConfiguredNpcRule, ConfiguredSpawn, DamageType, HitCylinder, LootRule,

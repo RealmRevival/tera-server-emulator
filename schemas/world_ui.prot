@@ -505,6 +505,46 @@ packet C_TELEPORT_TO_VILLAGE {
     int32 Region;
 }
 
+# The camps of an NPC: contract 17 with the list, and the camp the player chose from it. An
+# Other of zero opens the camp window; anything else fills another list.
+struct CampEntry {
+    int32 Id;
+    float X;
+    float Y;
+    float Z;
+    int64 Fee;
+    bool Usable = true;
+}
+
+packet S_TELEPORT_TO_CAMP {
+    array<CampEntry> Camps;
+    float X;
+    float Y;
+    float Z;
+    int32 Unknown = 0;
+    bool Other = false;
+}
+
+packet C_TELEPORT_TO_CAMP {
+    stamp Stamp;
+    int32 Camp;
+}
+
+# Closes the camp window.
+packet S_DONE_TEL_CAMP {
+}
+
+# Sent when the player walks into a camp area.
+packet C_TEL_CAMP {
+    stamp Stamp;
+    int32 Camp;
+}
+
+# The entry the player chose in an NPC's menu: 12 Pegasus, 19 teleport, 23 camp.
+packet S_NPC_MENU_SELECT {
+    int32 Type;
+}
+
 # "Unstuck" of the system menu is Menu 1. Action 0 asks where it leads, a yes requests contract
 # 16, Action 1 of the server starts the client's countdown and Action 2 of the client ends it.
 packet C_MAIN_MENU_COMMAND_EXEC {

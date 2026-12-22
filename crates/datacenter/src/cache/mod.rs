@@ -42,8 +42,9 @@ pub use abnormalities::{
 pub use passivities::ConditionalPassive;
 pub(crate) use passivities::{Crest, Passivity};
 pub use services::{
-    FlightPath, FlightStage, FlightStep, VILLAGER_SERVICE_BANKER, VILLAGER_SERVICE_MERCHANT,
-    VILLAGER_SERVICE_SKILL_TRAINER, VillageArrival,
+    FlightPath, FlightStage, FlightStep, TeleportCondition, TeleportDestination,
+    VILLAGER_SERVICE_BANKER, VILLAGER_SERVICE_MERCHANT, VILLAGER_SERVICE_SKILL_TRAINER,
+    VillageArrival,
 };
 mod world_content;
 
@@ -106,6 +107,7 @@ pub struct RuntimeCatalog {
     crest_points: std::collections::BTreeMap<i32, i32>,
     achievements: Vec<Achievement>,
     flight_paths: HashMap<i32, FlightPath>,
+    teleport_destinations: HashMap<i32, TeleportDestination>,
 }
 
 /// An achievement with its conditions and rewards (`AchievementList`).

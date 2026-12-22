@@ -181,6 +181,7 @@ async fn world_visit(
     }
     if code == opcode::C_PLAYER_LOCATION {
         replies.extend(merchant::close_if_outside(v)?);
+        replies.extend(crate::handlers::travel::close_if_away(v)?);
         let (user, location) = (v.game_id(), v.location());
         replies.extend(v.gathering.on_movement(user, location)?);
         let report = C_PLAYER_LOCATION::decode(packet)?;

@@ -4,6 +4,7 @@
 
 - Teleport scrolls (catalog format 75 adds the `Teleport` effect of item skills): the region question, the 10 s cast and the teleport run headless; the scroll is taken together with the arrival. Encrypted scenarios cover a broken-off cast, a forged destination, the cooldown and the Safe Haven rules. No desktop run yet.
 - The Village Atlas lists the destinations of the Pegasus routes and leads to one choice per opening. "Unstuck" of the system menu runs through its own request and contract 16. Both headless only.
+- NPC teleport lists (688 NPCs) and camps (58 NPCs) take their fare together with the arrival. Encrypted scenarios cover too little money, an unknown place, the list closing behind the player and both arrivals. Headless only.
 
 Pinned emu-reporting for playtest pagination and DataCenter coverage. Summary output matched all existing register pages on isolated copies. Game data and labels remain local.
 

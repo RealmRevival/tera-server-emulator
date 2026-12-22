@@ -39,6 +39,7 @@ pub(super) const TABLE_FILES: &[&str] = &[
     "skill_polishing.json",
     "skills.tsv",
     "spawns.tsv",
+    "teleport_destinations.json",
     "teleports.json",
     "unsupported_quests.json",
     "villager_dialogues.json",
@@ -244,6 +245,7 @@ mod tests {
             "passivities",
             "pegasus_routes",
             "skill_polishing",
+            "teleport_destinations",
             "villager_dialogues",
             "villager_services",
         ]

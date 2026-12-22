@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-//! Teleport scrolls, the Village Atlas and "Unstuck".
+//! Teleport scrolls, the Village Atlas, "Unstuck" and the journeys of NPCs.
 
 use super::*;
 use tera_database::Container;
@@ -260,4 +260,169 @@ async fn unstuck_needs_its_countdown() {
     assert_eq!((topo.Zone, topo.X), (5, 16_260.0));
     drop(alice);
     server.abort();
+}
+
+/// A world whose villagers stand beside the new character, with the client's names and
+/// conditions for the destinations `destinations`.
+fn villagers(
+    temp: &tempfile::TempDir,
+    npcs: &[(u16, u32)],
+    destinations: &str,
+) -> Arc<RuntimeCatalog> {
+    let mut templates =
+        "huntingZoneId\ttemplateId\tshapeId\tlevel\tmaxHp\tscale\tvillager\tname\n".to_owned();
+    let mut spawns = "continent_id\thunting_zone_id\ttemplate_id\tx\ty\tz\n".to_owned();
+    for (zone, template) in npcs {
+        templates += &format!("{zone}\t{template}\t100\t1\t5000\t1.0\t1\tGuide\n");
+        spawns += &format!("5\t{zone}\t{template}\t16290.0\t1253.0\t-4410.0\n");
+    }
+    std::fs::write(temp.path().join("npcs.tsv"), templates).unwrap();
+    std::fs::write(temp.path().join("spawns.tsv"), spawns).unwrap();
+    std::fs::write(temp.path().join("teleport_destinations.json"), destinations).unwrap();
+    scrolls(temp)
+}
+
+/// Contacts the villager and picks the first entry of its menu, which `label` names.
+async fn pick(client: &mut TestClient, actor: u64, label: &str) -> S_DIALOG {
+    client.send(C_NPC_CONTACT { GameId: actor }).await;
+    let menu = client.receive_next::<S_DIALOG>().await;
+    assert_eq!(menu.Buttons[0].Text, label);
+    client
+        .send(C_DIALOG {
+            Id: menu.Id,
+            Index: 1,
+            ..Default::default()
+        })
+        .await;
+    menu
+}
+
+#[tokio::test]
+async fn an_npc_teleports_for_a_fare_and_refuses_what_it_cannot() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("test.db");
+    let db = bag(&path);
+    // 469:5000 offers two destinations; nothing tells where the second lies.
+    let catalog = villagers(
+        &temp,
+        &[(469, 5000)],
+        r#"[{"Id":46990001,"Continent":7001,"Name":"@rgn:1","Dungeon":false,
+             "Conditions":[{"Item":77},{"Gold":60000}]},
+            {"Id":46990002,"Continent":7001,"Name":"@rgn:2","Dungeon":true,"Conditions":[]}]"#,
+    );
+    let (address, server) = host_test_world(db.clone(), catalog, None, 1).await;
+    let mut alice = TestClient::connect(address, "first", 1).await;
+    let actor = alice.receive_next::<S_SPAWN_NPC>().await.GameId;
+    let money = db.lock().money(1).unwrap();
+    let destination = |page: &S_DIALOG, index: usize| C_DIALOG {
+        Id: page.Id,
+        Index: page.Buttons[index].Index,
+        ..Default::default()
+    };
+
+    pick(&mut alice, actor, "Teleport").await;
+    assert_eq!(alice.receive::<S_NPC_MENU_SELECT>().await.Type, 19);
+    let page = alice.receive::<S_DIALOG>().await;
+    assert_eq!((page.Type, page.GameId, page.Key1), (5, actor, 5000));
+    let buttons: Vec<_> = page
+        .Buttons
+        .iter()
+        .map(|button| (button.Text.as_str(), button.Id, button.Type))
+        .collect();
+    assert_eq!(
+        buttons,
+        [("@rgn:1", 46_990_001, 1), ("@rgn:2", 46_990_002, 2)]
+    );
+
+    // The unknown place is refused with a line of chat.
+    alice.send(destination(&page, 1)).await;
+    alice.receive::<S_DIALOG_CLOSE>().await;
+    assert!(
+        alice
+            .receive::<S_CHAT>()
+            .await
+            .Message
+            .contains("not known")
+    );
+
+    // Neither the item nor enough money: nothing is taken, and the player stays.
+    db.lock().exchange(1, &[], 50_000 - money).unwrap();
+    pick(&mut alice, actor, "Teleport").await;
+    let page = alice.receive_next::<S_DIALOG>().await;
+    alice.send(destination(&page, 0)).await;
+    alice.receive::<S_DIALOG_CLOSE>().await;
+    let refusal = alice.receive::<S_SYSTEM_MESSAGE>().await.Message;
+    assert_eq!(refusal, message("SMT_INVEN_NOT_ENOUGH_MONEY"));
+    assert_eq!(db.lock().money(1).unwrap(), 50_000);
+
+    db.lock().exchange(1, &[], 20_000).unwrap();
+    pick(&mut alice, actor, "Teleport").await;
+    let page = alice.receive_next::<S_DIALOG>().await;
+    // The client may also answer with the button's ID.
+    alice
+        .send(C_DIALOG {
+            Id: page.Id,
+            Index: page.Buttons[0].Id,
+            ..Default::default()
+        })
+        .await;
+    alice.receive::<S_DIALOG_CLOSE>().await;
+    let topo = alice.receive::<S_LOAD_TOPO>().await;
+    assert_eq!(
+        (topo.Zone, [topo.X, topo.Y, topo.Z]),
+        (7001, [22_598.0, 10_206.0, 6_638.0])
+    );
+    assert_eq!(db.lock().money(1).unwrap(), 10_000);
+    drop(alice);
+    server.await.unwrap();
+}
+
+#[tokio::test]
+async fn a_camp_is_paid_on_departure_and_its_list_closes_behind_the_player() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("test.db");
+    let db = bag(&path);
+    let catalog = villagers(&temp, &[(13, 5012)], "[]");
+    let (address, server) = host_test_world(db.clone(), catalog, None, 1).await;
+    let mut alice = TestClient::connect(address, "first", 1).await;
+    let actor = alice.receive_next::<S_SPAWN_NPC>().await.GameId;
+    let money = db.lock().money(1).unwrap();
+    let choice = |camp| C_TELEPORT_TO_CAMP { Camp: camp };
+
+    // Walking away closes the list.
+    pick(&mut alice, actor, "Travel to a Camp").await;
+    assert_eq!(alice.receive::<S_NPC_MENU_SELECT>().await.Type, 23);
+    let contract = alice.receive::<S_REQUEST_CONTRACT>().await;
+    assert_eq!(contract.Type, 17);
+    let list = alice.receive::<S_TELEPORT_TO_CAMP>().await;
+    let camps: Vec<_> = list.Camps.iter().map(|camp| (camp.Id, camp.Fee)).collect();
+    assert_eq!(
+        camps,
+        [(13_032, 24_000), (13_033, 24_000), (13_034, 24_000)]
+    );
+    assert!(!list.Other && list.Camps.iter().all(|camp| camp.Usable));
+    alice.receive::<S_DIALOG_CLOSE>().await;
+    move_to(&mut alice, 16_700.0).await;
+    alice.receive_next::<S_DONE_TEL_CAMP>().await;
+    assert_eq!(alice.receive::<S_CANCEL_CONTRACT>().await.Id, contract.Id);
+    alice.send(choice(13_032)).await;
+    move_to(&mut alice, 16_260.0).await;
+
+    // Too little money leaves the list open for another try.
+    db.lock().exchange(1, &[], 1_000 - money).unwrap();
+    pick(&mut alice, actor, "Travel to a Camp").await;
+    alice.receive_next::<S_TELEPORT_TO_CAMP>().await;
+    alice.receive::<S_DIALOG_CLOSE>().await;
+    alice.send(choice(13_032)).await;
+    let refusal = alice.receive::<S_SYSTEM_MESSAGE>().await.Message;
+    assert_eq!(refusal, message("SMT_INVEN_NOT_ENOUGH_MONEY"));
+    db.lock().exchange(1, &[], 30_000).unwrap();
+    alice.send(choice(13_032)).await;
+    alice.receive::<S_DONE_TEL_CAMP>().await;
+    alice.receive::<S_CANCEL_CONTRACT>().await;
+    let topo = alice.receive::<S_LOAD_TOPO>().await;
+    assert_eq!((topo.Zone, topo.X, topo.Y), (13, 81_472.0, -80_507.0));
+    assert_eq!(db.lock().money(1).unwrap(), 7_000);
+    drop(alice);
+    server.await.unwrap();
 }

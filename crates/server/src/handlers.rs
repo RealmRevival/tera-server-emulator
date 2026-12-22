@@ -279,6 +279,7 @@ impl Registry {
             C_CANCEL_CONTRACT => C_CANCEL_CONTRACT => Travel,
             C_REQUEST_RET_VILLAGE_INFO => C_REQUEST_RET_VILLAGE_INFO => Travel,
             C_TELEPORT_TO_VILLAGE => C_TELEPORT_TO_VILLAGE => Travel,
+            C_TELEPORT_TO_CAMP => C_TELEPORT_TO_CAMP => Travel,
             C_MAIN_MENU_COMMAND_EXEC => C_MAIN_MENU_COMMAND_EXEC => Travel,
             C_ADD_TELEPORT_TO_POS_LIST => C_ADD_TELEPORT_TO_POS_LIST => Services,
             C_DELETE_TELEPORT_TO_POS_LIST => C_DELETE_TELEPORT_TO_POS_LIST => Services,
@@ -373,6 +374,8 @@ impl Registry {
             C_FACIAL_ATTACHMENT => FacialPacket => Ignore,
             C_REQUEST_SEREN_GUIDE => SerenGuidePacket => Ignore,
             C_MEET_BOSS_INFO => MeetBossPacket => Ignore,
+            // Walking into a camp: no camp has to be discovered.
+            C_TEL_CAMP => C_TEL_CAMP => Ignore,
             C_HIT_USER_PROJECTILE => ProjectileHitPacket => Ignore,
             // These client reports have no local consumer or response.
             C_CLIENT_LOG => ClientLogPacket => Ignore,

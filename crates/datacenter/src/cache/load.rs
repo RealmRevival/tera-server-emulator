@@ -169,6 +169,12 @@ impl RuntimeCatalog {
                 .collect(),
             crest_points: read_json(&directory.join("crest_max_points.json"))?,
             achievements: read_json(&directory.join("achievements.json"))?,
+            teleport_destinations: read_json::<Vec<TeleportDestination>>(
+                &directory.join("teleport_destinations.json"),
+            )?
+            .into_iter()
+            .map(|destination| (destination.id, destination))
+            .collect(),
             flight_paths: read_json::<Vec<FlightPath>>(&directory.join("flight_paths.json"))?
                 .into_iter()
                 .filter(|path| path.landing().is_some())

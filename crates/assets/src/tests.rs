@@ -198,3 +198,18 @@ fn timed_travel_items_are_kept_and_scrolls_are_not() {
     assert!(is_reusable_travel_item(5250));
     assert!(!is_reusable_travel_item(143));
 }
+
+#[test]
+fn every_travel_menu_leads_somewhere() {
+    for row in crate::table::rows(tables::TRAVEL_MENUS) {
+        let menu = travel_menu(row.get(0), row.get(1)).unwrap();
+        let entries = match menu {
+            TravelMenu::Teleport(list) => teleport_list(list).len(),
+            TravelMenu::Camp(menu) => camp_menu(menu).len(),
+        };
+        assert!(entries > 0, "line {}", row.line);
+    }
+    // Directions are degrees in the table and 1/65,536 of a turn in the game.
+    let (xyz, heading) = teleport_list(8307003)[0].place.unwrap();
+    assert_eq!((xyz, heading), ([21_441.0, 4_811.0, 6_190.0], i16::MIN));
+}
