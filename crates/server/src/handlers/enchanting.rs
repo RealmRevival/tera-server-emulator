@@ -25,7 +25,7 @@ use crate::{
     inventory,
     persistence::{Database, with_database},
     social::system_message,
-    world::Visit,
+    world::{StackRef, Visit},
 };
 
 pub(super) const CONTRACT: i32 = 88;
@@ -199,9 +199,7 @@ pub(super) fn owned(
 ) -> io::Result<Option<Item>> {
     let item = store.item(owner, db_id as i64).map_err(io::Error::other)?;
     Ok(item.filter(|item| {
-        item.template as i32 == template
-            && item.amount == 1
-            && item.position.container != Container::Vault
+        item.template as i32 == template && item.amount == 1 && item.position.container.is_carried()
     }))
 }
 
@@ -292,6 +290,12 @@ async fn register(
     else {
         return system_message("SMT_INVALID_ENCHANT_ITEM", &[]);
     };
+    if visit
+        .contracts
+        .attached(StackRef::new(item.db_id, item.template))
+    {
+        return system_message("SMT_CANNOT_USE_ITEM_WHILE_CONTRACT", &[]);
+    }
     let (limit, step) = match next_step(&catalog, &item) {
         Ok(_) if item.position.container == Container::Equipment => {
             return system_message("SMT_CANT_ENCHANTER_EQUIPPED_ITEM", &[]);

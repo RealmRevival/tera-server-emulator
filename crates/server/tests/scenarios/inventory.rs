@@ -852,6 +852,35 @@ async fn an_item_keeps_its_state_and_refuses_ways_that_would_lose_it() {
         })
         .await;
     ping(&mut alice).await;
+    // Mail takes it as this instance, but not the bound one.
+    alice.send(open(8)).await;
+    let contract = alice.receive_next::<S_REQUEST_CONTRACT>().await;
+    alice
+        .send(C_SET_SEND_PARCEL_TYPE {
+            ContractId: contract.Id,
+            Type: 1,
+        })
+        .await;
+    alice.receive_next::<S_SET_SEND_PARCEL_ITEM>().await;
+    for (id, item, taken) in [(100, 299001, true), (101, 19698, false)] {
+        alice
+            .send(C_SET_SEND_PARCEL_ITEM {
+                ContractId: contract.Id,
+                DbId: id,
+                ItemId: item,
+                Amount: 1,
+            })
+            .await;
+        let answer = alice.receive_next::<S_SET_SEND_PARCEL_ITEM>().await;
+        assert_eq!((answer.Success, answer.DbId), (taken, id as i64));
+    }
+    alice
+        .send(C_CANCEL_CONTRACT {
+            Type: 8,
+            Id: contract.Id,
+        })
+        .await;
+    alice.receive_next::<S_CANCEL_CONTRACT>().await;
     // Gear evolves only without crystals.
     alice.send(open(89)).await;
     let contract = alice.receive_next::<S_REQUEST_CONTRACT>().await;

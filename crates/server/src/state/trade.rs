@@ -21,7 +21,10 @@ use tera_protocol::{
 
 use tokio::sync::mpsc::{Sender, error::TrySendError};
 
-use crate::online::{Online, WorkEvent, game_id};
+use crate::{
+    online::{Online, WorkEvent, game_id},
+    world::StackRef,
+};
 
 pub(crate) const CONTRACT: i32 = 3;
 /// How far apart two players may stand when one invites the other.
@@ -161,6 +164,15 @@ impl Online {
             .open
             .values()
             .any(|trade| trade.side(player).is_some())
+    }
+
+    /// Whether `player` offers this stack in a trade.
+    pub(crate) fn offers(&self, player: i32, stack: StackRef) -> bool {
+        let sides = self.trades.open.values().flat_map(|trade| &trade.sides);
+        sides
+            .filter(|side| side.player == player)
+            .flat_map(|side| &side.items)
+            .any(|item| stack.overlaps(StackRef::new(item.db_id, item.template)))
     }
 
     /// Whether `requester` may invite `target` now.

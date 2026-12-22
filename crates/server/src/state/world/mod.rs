@@ -180,6 +180,29 @@ pub struct Contracts {
     pub(crate) pending_recipe: Option<crate::consumables::PendingRecipe>,
 }
 
+/// A stack as contracts name it: one instance, or copies of an item from any of its stacks
+/// (instance 0), as mail attaches them.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct StackRef {
+    instance: i64,
+    item: u32,
+}
+
+impl StackRef {
+    pub(crate) fn new(instance: i64, item: u32) -> Self {
+        Self { instance, item }
+    }
+
+    /// Whether both could take from the same stack.
+    pub(crate) fn overlaps(self, other: Self) -> bool {
+        if self.instance == 0 || other.instance == 0 {
+            self.item == other.item
+        } else {
+            self.instance == other.instance
+        }
+    }
+}
+
 impl Contracts {
     /// Whether the player's one contract is taken. A running recipe is not a contract.
     pub(crate) fn any_open(&self) -> bool {
@@ -197,12 +220,22 @@ impl Contracts {
     }
 
     /// Whether an open contract already uses this stack.
-    pub(crate) fn holds(&self, stack: i64) -> bool {
+    pub(crate) fn holds(&self, stack: StackRef) -> bool {
+        self.attached(stack) || self.works_on(stack)
+    }
+
+    /// Whether the mail being written has this stack attached.
+    pub(crate) fn attached(&self, stack: StackRef) -> bool {
+        self.parcel.as_ref().is_some_and(|draft| draft.holds(stack))
+    }
+
+    /// Whether an open contract other than the mailbox uses this stack.
+    pub(crate) fn works_on(&self, stack: StackRef) -> bool {
         [self.enchant, self.repair]
             .into_iter()
             .flatten()
-            .any(|contract| contract.item.is_some_and(|(id, _)| id == stack as u64))
-            || self.parcel.as_ref().is_some_and(|draft| draft.holds(stack))
+            .filter_map(|contract| contract.item)
+            .any(|(id, item)| stack.overlaps(StackRef::new(id as i64, item)))
             || self
                 .dismantling
                 .as_ref()

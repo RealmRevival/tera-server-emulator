@@ -12,7 +12,7 @@ use crate::{
         changes::{
             WriteScope, add_copies, change_balance, free_slots, max_stack, plain_copies, take_plain,
         },
-        state::STATEFUL,
+        state::{STATEFUL, plain},
     },
 };
 use rusqlite::{
@@ -102,8 +102,9 @@ pub struct NewParcel<'a> {
     pub item_amount: u32,
 }
 
-/// An item to attach. Copies of a stackable item count without an instance (0); an item that
-/// does not stack is named by its instance.
+/// An item to attach. Plain copies of a stackable item count without an instance (0). Everything
+/// else is named by its instance and keeps what is on it: enchant, wear, damage, crystals and
+/// options.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Attachment {
     pub instance: i64,
@@ -349,47 +350,46 @@ impl Store {
             item,
             amount,
         } = wanted;
-        let enchant: Option<u32> = self
+        let row: Option<(u32, bool)> = self
             .connection
             .query_row(
-                "SELECT enchant FROM inventory_items
-                 WHERE character_id=?1 AND db_id=?2 AND item_id=?3 AND container=0
-                   AND soulbound=0",
+                &format!(
+                    "SELECT enchant,{} FROM inventory_items
+                     WHERE character_id=?1 AND db_id=?2 AND item_id=?3 AND container=0
+                       AND soulbound=0",
+                    plain()
+                ),
                 params![owner, instance, item],
-                |row| row.get(0),
+                |row| Ok((row.get(0)?, row.get(1)?)),
             )
             .optional()?;
-        let Some(enchant) = enchant.filter(|_| amount > 0) else {
+        let Some((enchant, plain)) = row.filter(|_| amount > 0) else {
             return Ok(Attach::Missing);
         };
         let most = max_stack(&self.connection, item)?;
-        let attachment = if most > 1 {
-            let already = letter.iter().find(|entry| entry.item == item);
-            let total = u64::from(already.map_or(0, |entry| entry.amount)) + u64::from(amount);
-            if total > plain_copies(&self.connection, owner, item)? {
-                return Ok(Attach::Missing);
-            }
-            Attachment {
-                instance: 0,
-                ..wanted
-            }
-        } else {
-            if amount != 1 || letter.iter().any(|entry| entry.instance == instance) {
-                return Ok(Attach::Missing);
-            }
-            wanted
+        let copies = plain && most > 1;
+        let attachment = Attachment {
+            instance: if copies { 0 } else { instance },
+            ..wanted
         };
-        let mut slots = 0;
-        for entry in letter
+        let (same, others): (Vec<&Attachment>, Vec<_>) = letter
             .iter()
-            .filter(|entry| entry.item != item || most == 1)
-        {
-            slots += entry
-                .amount
-                .div_ceil(max_stack(&self.connection, entry.item)?);
+            .partition(|entry| (entry.instance, entry.item) == (attachment.instance, item));
+        let already: u32 = same.iter().map(|entry| entry.amount).sum();
+        let available = if copies {
+            plain_copies(&self.connection, owner, item)?
+        } else {
+            1
+        };
+        let total = u64::from(already) + u64::from(amount);
+        if total > available {
+            return Ok(Attach::Missing);
         }
-        let same = letter.iter().filter(|entry| entry.item == item && most > 1);
-        slots += (same.map(|entry| entry.amount).sum::<u32>() + amount).div_ceil(most);
+        let mut slots = total.div_ceil(u64::from(most));
+        for entry in others {
+            let most = max_stack(&self.connection, entry.item)?;
+            slots += u64::from(entry.amount.div_ceil(most));
+        }
         Ok(if slots as usize > PARCEL_SLOTS {
             Attach::NoRoom
         } else {

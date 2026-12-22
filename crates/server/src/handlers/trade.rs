@@ -13,7 +13,7 @@ use crate::{
     persistence::{Database, with_database},
     social::system_message,
     trade::CONTRACT,
-    world::Visit,
+    world::{StackRef, Visit},
 };
 
 /// `None` for packets that are not about trades.
@@ -156,7 +156,10 @@ async fn offer(
         let owner = visit.character().Name.as_str();
         return system_message("SMT_BOUND_ITEM", &[("UserName", owner)]);
     }
-    if visit.contracts.holds(stack.db_id) {
+    if visit
+        .contracts
+        .holds(StackRef::new(stack.db_id, stack.template))
+    {
         return system_message("SMT_CANNOT_USE_ITEM_WHILE_CONTRACT", &[]);
     }
     if !catalog.items.is_tradable(stack.template) {

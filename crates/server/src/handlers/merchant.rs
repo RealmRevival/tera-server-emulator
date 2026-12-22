@@ -15,11 +15,11 @@ use tera_datacenter::{RuntimeCatalog, Storefront};
 use tera_protocol::{opcode, packets::*, wire::Packet};
 
 use crate::{
-    handlers::token_shop,
+    handlers::{mail::Draft, token_shop},
     inventory,
     persistence::{Database, with_database},
-    social::system_chat,
-    world::Visit,
+    social::{system_chat, system_message},
+    world::{Contracts, StackRef, Visit},
 };
 
 const CONTRACT_TYPE: i32 = 9;
@@ -43,8 +43,10 @@ pub struct Merchant {
 
 impl Merchant {
     /// Whether the sell basket holds this stack.
-    pub(crate) fn sells(&self, stack: i64) -> bool {
-        self.sales.iter().any(|(_, sale)| sale.db_id == stack)
+    pub(crate) fn sells(&self, stack: StackRef) -> bool {
+        self.sales
+            .iter()
+            .any(|(_, sale)| stack.overlaps(StackRef::new(sale.db_id, sale.item)))
     }
 
     fn basket(&self, game_id: u64) -> io::Result<Vec<u8>> {
@@ -163,6 +165,7 @@ impl Merchant {
         owner: i32,
         game_id: u64,
         items: &[SellBasketItem],
+        mail: Option<&Draft>,
     ) -> io::Result<Vec<Vec<u8>>> {
         if items.is_empty() || items.len() > MAX_BASKET_LINES - self.sales.len() {
             return Ok(Vec::new());
@@ -196,6 +199,10 @@ impl Merchant {
             }) else {
                 return Ok(Vec::new());
             };
+            let stack = StackRef::new(stock.db_id, stock.template);
+            if mail.is_some_and(|draft| draft.holds(stack)) {
+                return system_message("SMT_CANNOT_USE_ITEM_WHILE_CONTRACT", &[]);
+            }
             let allocated: u64 = self
                 .sales
                 .iter()
@@ -386,7 +393,10 @@ pub async fn dispatch(
     let game_id = visit.game_id();
     let owner = visit.character().Id;
     let (zone, xyz) = visit.location();
-    let Some(merchant) = visit.contracts.merchant.as_mut() else {
+    let Contracts {
+        merchant, parcel, ..
+    } = &mut visit.contracts;
+    let Some(merchant) = merchant else {
         return Ok(Some(Vec::new()));
     };
     if !merchant.storefront.in_range(zone, xyz) {
@@ -406,7 +416,7 @@ pub async fn dispatch(
                 return Ok(Some(Vec::new()));
             }
             merchant
-                .add_sale(db, owner, game_id, &request.Items)
+                .add_sale(db, owner, game_id, &request.Items, parcel.as_ref())
                 .await?
         }
         opcode::C_STORE_BUY_DEL_BASKET => {

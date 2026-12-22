@@ -895,3 +895,317 @@ async fn expired_mail_disappears_unless_items_wait_in_it() {
     drop(client);
     server.await.unwrap();
 }
+
+async fn attached(client: &mut TestClient) -> bool {
+    client
+        .receive_next::<S_SET_SEND_PARCEL_ITEM>()
+        .await
+        .Success
+}
+
+async fn open_window(client: &mut TestClient, kind: i32) -> i32 {
+    let request = C_REQUEST_CONTRACT {
+        Type: kind,
+        ..Default::default()
+    };
+    client.send(request).await;
+    let contract = client.receive_next::<S_REQUEST_CONTRACT>().await;
+    assert_eq!(contract.Type, kind);
+    contract.Id
+}
+
+/// Reads on until the refusal of an item that another window uses.
+async fn in_use(client: &mut TestClient) {
+    let text = client.receive_next::<S_SYSTEM_MESSAGE>().await.Message;
+    assert_eq!(text, message("SMT_CANNOT_USE_ITEM_WHILE_CONTRACT"));
+}
+
+const WEAPON: u32 = 299012;
+const TWIN: u32 = 299011;
+const CLOTH: u32 = 700;
+/// Evolves at +1, bound or not.
+const EVOLVING: u32 = 117865;
+/// Its shop sells [`GEAR`] for five.
+const TOKEN: u32 = 98309;
+const GEAR: u32 = 19740;
+
+/// Alice with a damaged weapon (100), two equal ones (101, 102), two stacks of cloth (103, 104),
+/// tokens (105) and gear that can evolve (106), next to a merchant who buys TWIN.
+async fn windows_world(
+    temp: &Path,
+) -> (Database, std::net::SocketAddr, tokio::task::JoinHandle<()>) {
+    let path = temp.join("test.db");
+    let db = empty_inventory_fixture(&path);
+    let file = |name: &str, text: &str| std::fs::write(temp.join(name), text).unwrap();
+    file(
+        "item_metadata.json",
+        r#"{"equipment":{},"cooldowns":{},"categories":{"299011":"dual","299012":"dual"},
+            "enchant_rows":{"299011":10100,"299012":1117},"enchant_limits":{"10100":12,"1117":15},
+            "repair_rows":{"299012":1117},"decompositions":{"299011":900,"700":900},
+            "max_stacks":{"700":100,"98309":10,"800":100}}"#,
+    );
+    file(
+        "decompositions.json",
+        r#"[{"Id":900,"Fixed":[{"Enchant":0,"ItemId":800,"Amount":2}]}]"#,
+    );
+    file(
+        "item_use.json",
+        r#"[{"TemplateId":98309,"Name":"","Category":"etc","CombatItemType":"MEDAL_USEABLE",
+             "LinkSkillId":0,"VehicleId":0}]"#,
+    );
+    rusqlite::Connection::open(&path)
+        .unwrap()
+        .execute_batch(
+            "INSERT INTO inventory_items(db_id,character_id,item_id,container,slot,amount)
+             VALUES (100,1,299012,0,0,1),(101,1,299011,0,1,1),(102,1,299011,0,2,1),
+                    (103,1,700,0,3,5),(104,1,700,0,4,5),(105,1,98309,0,5,8);
+             INSERT INTO inventory_items(db_id,character_id,item_id,container,slot,amount,enchant)
+             VALUES (106,1,117865,0,6,1,1);
+             INSERT INTO item_upgrades(instance,damaged) VALUES (100,1);",
+        )
+        .unwrap();
+    let rules = temp.join("rules.json");
+    file(
+        "rules.json",
+        r#"{"Storefronts": [{"Name": "Supplies", "ZoneId": 5,
+            "Position": [16260.0, 1253.0, -4410.0], "Radius": 250.0,
+            "Offers": [{"ItemId": 299011, "SellPrice": 500}]}]}"#,
+    );
+    let mut catalog = RuntimeCatalog::from_cache(temp).unwrap();
+    catalog.load_gameplay_rules(&rules).unwrap();
+    let (address, server) = host_test_world(db.clone(), Arc::new(catalog), None, 2).await;
+    (db, address, server)
+}
+
+fn dismantle(contract: i32, items: &[(u64, u32)]) -> C_RQ_ADD_ITEM_TO_DECOMPOSITION_CONTRACT {
+    let entry = |&(db_id, item): &(u64, u32)| DismantleItem {
+        DbId: db_id,
+        ItemId: item as i32,
+        Amount: 1,
+    };
+    C_RQ_ADD_ITEM_TO_DECOMPOSITION_CONTRACT {
+        Items: items.iter().map(entry).collect(),
+        ContractId: contract,
+    }
+}
+
+/// Puts the TWIN in this slot of the bag into the merchant's basket.
+fn sale(store: i32, slot: u32) -> C_STORE_SELL_ADD_BASKET {
+    C_STORE_SELL_ADD_BASKET {
+        GameId: player_game_id(1),
+        ContractId: store,
+        Items: vec![SellBasketItem {
+            ItemId: TWIN,
+            Amount: 1,
+            Pocket: 0,
+            Slot: slot,
+        }],
+    }
+}
+
+async fn listed(client: &mut TestClient) -> Vec<u64> {
+    let answer = client
+        .receive_next::<S_RP_ADD_ITEM_TO_DECOMPOSITION_CONTRACT>()
+        .await;
+    answer.Items.iter().map(|item| item.DbId).collect()
+}
+
+#[tokio::test]
+async fn no_window_works_on_an_attached_item() {
+    let temp = tempfile::tempdir().unwrap();
+    let (db, address, server) = windows_world(temp.path()).await;
+    let mut alice = TestClient::connect(address, "first", 1).await;
+    let boris = TestClient::connect(address, "second", 2).await;
+    alice.expect(opcode::S_SPAWN_USER).await;
+    let mailbox = start_parcel(&mut alice).await;
+    let attachments = [
+        (100, WEAPON, 1),
+        (101, TWIN, 1),
+        (103, CLOTH, 2),
+        (105, TOKEN, 1),
+        (106, EVOLVING, 1),
+    ];
+    for (instance, item, amount) in attachments {
+        alice.send(attach(mailbox, instance, item, amount)).await;
+        assert!(attached(&mut alice).await, "{instance}");
+        fee(&mut alice).await;
+    }
+
+    let enchanting = open_window(&mut alice, 88).await;
+    let enchant = |db_id, item: u32| C_REGISTER_ENCHANT_ITEM {
+        ContractId: enchanting,
+        DbId: db_id,
+        ItemId: item as i32,
+    };
+    alice.send(enchant(101, TWIN)).await;
+    in_use(&mut alice).await;
+    let repairing = open_window(&mut alice, 95).await;
+    let repair = C_REGISTER_REPAIR_ITEM {
+        ContractId: repairing,
+        DbId: 100,
+        ItemId: WEAPON as i32,
+    };
+    alice.send(repair).await;
+    in_use(&mut alice).await;
+    // Mailed cloth comes from any stack, so neither is dismantled.
+    let dismantling = open_window(&mut alice, 90).await;
+    let items = [(101, TWIN), (103, CLOTH), (104, CLOTH), (102, TWIN)];
+    alice.send(dismantle(dismantling, &items)).await;
+    in_use(&mut alice).await;
+    assert_eq!(listed(&mut alice).await, [102]);
+    // An equal item that is not attached is free.
+    alice.send(enchant(102, TWIN)).await;
+    alice.receive_next::<S_REGISTER_ENCHANT_ITEM>().await;
+
+    let evolving = open_window(&mut alice, 89).await;
+    let register = C_REGISTER_EVOLUTION_ITEM {
+        ContractId: evolving,
+        DbId: 106,
+        ItemId: EVOLVING as i32,
+    };
+    alice.send(register).await;
+    in_use(&mut alice).await;
+    let evolve = C_REQUEST_EVOLUTION {
+        ContractId: evolving,
+        DbId: 106,
+        ItemId: EVOLVING as i32,
+    };
+    alice.send(evolve).await;
+    in_use(&mut alice).await;
+    let store = open_window(&mut alice, 9).await;
+    alice.receive_next::<S_STORE_BASKET>().await;
+    alice.send(sale(store, 1)).await;
+    in_use(&mut alice).await;
+
+    // The shop does not take tokens that are in the mail.
+    let use_token = C_USE_ITEM {
+        OwnerId: player_game_id(1),
+        ItemId: TOKEN,
+        ..Default::default()
+    };
+    alice.send(use_token).await;
+    let shop = alice.receive_next::<S_REQUEST_CONTRACT>().await.Id;
+    let basket = C_MEDAL_STORE_BUY_ADD_BASKET {
+        GameId: player_game_id(1),
+        ContractId: shop,
+        ItemId: GEAR,
+        Amount: 1,
+    };
+    alice.send(basket).await;
+    let pay = C_MEDAL_STORE_COMMIT {
+        GameId: player_game_id(1),
+        ContractId: shop,
+    };
+    alice.send(pay).await;
+    in_use(&mut alice).await;
+
+    // All of it is still there for the letter.
+    alice.send(letter(mailbox, "Boris")).await;
+    assert!(answer(&mut alice).await.0);
+    let rest = [(TWIN, 1, 0), (CLOTH, 3, 0), (CLOTH, 5, 0), (TOKEN, 7, 0)];
+    assert_eq!(bag(&db, 1), rest);
+    let parcel = db.lock().list_parcels(2).unwrap()[0].id;
+    db.lock().claim_parcel(2, parcel).unwrap();
+    let weapon = db.lock().item(2, 100).unwrap().unwrap();
+    assert!(weapon.damaged, "damage travels with the item");
+    drop((alice, boris));
+    server.await.unwrap();
+}
+
+#[tokio::test]
+async fn an_item_in_another_window_is_not_attached() {
+    let temp = tempfile::tempdir().unwrap();
+    let (_db, address, server) = windows_world(temp.path()).await;
+    let mut alice = TestClient::connect(address, "first", 1).await;
+    let boris = TestClient::connect(address, "second", 2).await;
+    alice.expect(opcode::S_SPAWN_USER).await;
+    let enchanting = open_window(&mut alice, 88).await;
+    let enchant = C_REGISTER_ENCHANT_ITEM {
+        ContractId: enchanting,
+        DbId: 101,
+        ItemId: TWIN as i32,
+    };
+    alice.send(enchant).await;
+    alice.receive_next::<S_REGISTER_ENCHANT_ITEM>().await;
+    let dismantling = open_window(&mut alice, 90).await;
+    alice.send(dismantle(dismantling, &[(103, CLOTH)])).await;
+    assert_eq!(listed(&mut alice).await, [103]);
+
+    let mailbox = start_parcel(&mut alice).await;
+    for (instance, item) in [(101, TWIN), (103, CLOTH), (104, CLOTH)] {
+        alice.send(attach(mailbox, instance, item, 1)).await;
+        in_use(&mut alice).await;
+        assert!(!attached(&mut alice).await, "{instance}");
+        fee(&mut alice).await;
+    }
+    let store = open_window(&mut alice, 9).await;
+    alice.receive_next::<S_STORE_BASKET>().await;
+    alice.send(sale(store, 2)).await;
+    assert_eq!(alice.receive::<S_STORE_BASKET>().await.Profit, 500);
+    alice.send(attach(mailbox, 102, TWIN, 1)).await;
+    in_use(&mut alice).await;
+    assert!(!attached(&mut alice).await);
+    fee(&mut alice).await;
+    alice.send(attach(mailbox, 100, WEAPON, 1)).await;
+    assert!(attached(&mut alice).await);
+    fee(&mut alice).await;
+    // Closing the window frees its items.
+    let close = C_CANCEL_CONTRACT {
+        Type: 90,
+        Id: dismantling,
+    };
+    alice.send(close).await;
+    alice.expect(opcode::S_CANCEL_CONTRACT).await;
+    alice.send(attach(mailbox, 104, CLOTH, 10)).await;
+    assert!(attached(&mut alice).await);
+    drop((alice, boris));
+    server.await.unwrap();
+}
+
+#[tokio::test]
+async fn an_item_is_either_traded_or_mailed() {
+    let temp = tempfile::tempdir().unwrap();
+    let (_db, address, server) = windows_world(temp.path()).await;
+    let mut alice = TestClient::connect(address, "first", 1).await;
+    let mut boris = TestClient::connect(address, "second", 2).await;
+    alice.expect(opcode::S_SPAWN_USER).await;
+    let invite = C_REQUEST_CONTRACT {
+        Name: "Boris".into(),
+        Type: 3,
+        ..Default::default()
+    };
+    alice.send(invite).await;
+    let trade = boris.receive_next::<S_REQUEST_CONTRACT>().await.Id;
+    let accept = C_ACCEPT_CONTRACT { Type: 3, Id: trade };
+    boris.send(accept).await;
+    alice.receive_next::<S_TRADE_BOX>().await;
+    let offer = |slot| C_ADD_TRADE_BAG {
+        Contract: trade,
+        Slot: slot,
+        Amount: 1,
+        ..Default::default()
+    };
+    for slot in [1, 3] {
+        alice.send(offer(slot)).await;
+        alice.receive_next::<S_TRADE_BOX>().await;
+    }
+    // The mailbox opens beside a trade.
+    let mailbox = start_parcel(&mut alice).await;
+    for (instance, item) in [(101, TWIN), (104, CLOTH)] {
+        alice.send(attach(mailbox, instance, item, 1)).await;
+        in_use(&mut alice).await;
+        assert!(!attached(&mut alice).await, "{instance}");
+        fee(&mut alice).await;
+    }
+    for (instance, item) in [(102, TWIN), (105, TOKEN)] {
+        alice.send(attach(mailbox, instance, item, 1)).await;
+        assert!(attached(&mut alice).await, "{instance}");
+        fee(&mut alice).await;
+    }
+    for slot in [2, 5] {
+        alice.send(offer(slot)).await;
+        in_use(&mut alice).await;
+    }
+    drop((alice, boris));
+    server.await.unwrap();
+}

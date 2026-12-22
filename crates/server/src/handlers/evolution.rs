@@ -20,7 +20,7 @@ use crate::{
     inventory,
     persistence::{Database, with_database},
     social::system_message,
-    world::Visit,
+    world::{StackRef, Visit},
 };
 
 pub(super) const CONTRACT: i32 = 89;
@@ -78,7 +78,7 @@ pub async fn dispatch(
             let Some((item, evolution)) = found else {
                 return system_message("SMT_INVALID_ENCHANT_ITEM", &[]).map(Some);
             };
-            if let Some(refusal) = refusal(&item) {
+            if let Some(refusal) = refusal(visit, &item) {
                 return system_message(refusal, &[]).map(Some);
             }
             let level = |template| catalog.items.item_level(template).unwrap_or(0) as f32;
@@ -149,7 +149,7 @@ async fn evolve(
     let Some((item, evolution)) = found else {
         return system_message("SMT_INVALID_ENCHANT_ITEM", &[]);
     };
-    if let Some(refusal) = refusal(&item) {
+    if let Some(refusal) = refusal(visit, &item) {
         return system_message(refusal, &[]);
     }
     let (db_id, source, enchant) = (item.db_id, item.template, item.enchant);
@@ -194,9 +194,13 @@ async fn evolve(
     Ok(frames)
 }
 
-/// What keeps an item with an evolution from it for now: crystals in its sockets, then damage.
-fn refusal(item: &Item) -> Option<&'static str> {
-    if !item.state.crystals.is_empty() {
+/// What keeps an item with an evolution from it for now: a mail it is attached to, crystals in
+/// its sockets, then damage.
+fn refusal(visit: &Visit, item: &Item) -> Option<&'static str> {
+    let stack = StackRef::new(item.db_id, item.template);
+    if visit.contracts.attached(stack) {
+        Some("SMT_CANNOT_USE_ITEM_WHILE_CONTRACT")
+    } else if !item.state.crystals.is_empty() {
         Some("SMT_YOU_MUST_DETACH_CRYSTAL")
     } else if item.damaged {
         Some("SMT_DAMAGE_CANT_UPGRADE")
@@ -217,7 +221,7 @@ async fn target(
     })
     .await?;
     Ok(item
-        .filter(|item| item.template == template as u32)
+        .filter(|item| item.template == template as u32 && item.position.container.is_carried())
         .and_then(|item| {
             tera_assets::evolution(item.template, item.enchant)
                 .filter(|evolution| item.soulbound || !evolution.bound_only)

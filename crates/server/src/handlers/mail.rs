@@ -22,7 +22,7 @@ use crate::{
     online::Players,
     persistence::{Database, with_database},
     social::system_message,
-    world::Visit,
+    world::{StackRef, Visit},
 };
 
 /// The contract type of the client's mailbox window.
@@ -109,12 +109,12 @@ impl Draft {
             self.fee_frame(catalog)?,
         ])
     }
-}
 
-impl Draft {
-    /// Whether this instance is attached. Copies of a stackable item have none.
-    pub(crate) fn holds(&self, stack: i64) -> bool {
-        self.items.iter().any(|entry| entry.instance == stack)
+    /// Whether this stack is attached.
+    pub(crate) fn holds(&self, stack: StackRef) -> bool {
+        self.items
+            .iter()
+            .any(|entry| stack.overlaps(StackRef::new(entry.instance, entry.item)))
     }
 }
 
@@ -340,7 +340,9 @@ pub async fn dispatch(
         }
         opcode::C_SET_SEND_PARCEL_ITEM => {
             let request = C_SET_SEND_PARCEL_ITEM::decode(packet)?;
-            attach(db, &catalog, visit, request).await.map(Some)
+            attach(db, &catalog, players, visit, request)
+                .await
+                .map(Some)
         }
         opcode::C_SEND_PARCEL => {
             let request = C_SEND_PARCEL::decode(packet)?;
@@ -366,14 +368,19 @@ fn draft(visit: &mut Visit, contract: i32) -> Option<&mut Draft> {
 async fn attach(
     db: Database,
     catalog: &RuntimeCatalog,
+    players: &Players,
     visit: &mut Visit,
     request: C_SET_SEND_PARCEL_ITEM,
 ) -> io::Result<Vec<Vec<u8>>> {
     let owner = visit.character().Id;
+    let instance = request.DbId as i64;
+    // Copies come from any stack of the item, so none of its stacks may be in use elsewhere.
+    let stackable = catalog.items.max_stack(request.ItemId) > 1;
+    let stack = StackRef::new(if stackable { 0 } else { instance }, request.ItemId);
+    let in_use = visit.contracts.works_on(stack) || players.lock().offers(owner, stack);
     let Some(draft) = draft(visit, request.ContractId).filter(|draft| draft.parcel) else {
         return Ok(Vec::new());
     };
-    let instance = request.DbId as i64;
     let mut answer = S_SET_SEND_PARCEL_ITEM {
         ContractId: draft.id,
         DbId: instance,
@@ -385,18 +392,23 @@ async fn attach(
     if request.Amount < 0 {
         // The client names copies of a stackable item by instance 0, as they were answered.
         let removed = request.Amount.unsigned_abs();
-        let entry = draft.items.iter_mut().find(|entry| {
-            entry.item == request.ItemId
-                && (entry.instance == 0 || entry.instance == instance)
-                && entry.amount >= removed
-        });
-        if let Some(entry) = entry {
+        let named = |instance| {
+            draft.items.iter().position(|entry| {
+                (entry.instance, entry.item) == (instance, request.ItemId)
+                    && entry.amount >= removed
+            })
+        };
+        let entry = named(instance).or_else(|| named(0));
+        if let Some(entry) = entry.map(|index| &mut draft.items[index]) {
             entry.amount -= removed;
             answer.DbId = entry.instance;
         } else {
             answer.Success = false;
         }
         draft.items.retain(|entry| entry.amount > 0);
+    } else if in_use {
+        answer.Success = false;
+        frames.extend(system_message("SMT_CANNOT_USE_ITEM_WHILE_CONTRACT", &[])?);
     } else {
         let wanted = Attachment {
             instance,

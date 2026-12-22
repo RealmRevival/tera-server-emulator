@@ -182,7 +182,7 @@ pub(super) fn read(connection: &Connection, id: i64) -> Result<ItemState> {
 mod tests {
     use super::*;
     use crate::{
-        Attachment, Container, EvolveOutcome, ItemEvolution, ItemSlot, Letter, MailLimits,
+        Attach, Attachment, Container, EvolveOutcome, ItemEvolution, ItemSlot, Letter, MailLimits,
         MoveItem, SaleStack, SendParcel, TakeParcel,
     };
     use tera_protocol::packets::C_CREATE_USER;
@@ -335,40 +335,85 @@ mod tests {
                 (Container::Inventory, 0),
                 1
             ));
-            // It is not mailed as one of several copies.
-            let swords = db.items(1, Container::Inventory).unwrap();
-            let mut copies = Attachment {
-                instance: 0,
-                item: SWORD,
-                amount: swords.iter().map(|item| item.amount).sum(),
-            };
-            let limits = MailLimits {
-                mailbox: 10,
-                account: 10,
-            };
-            let send = |db: &mut Store, copies| {
-                let letter = Letter {
-                    recipient: "Boris",
-                    title: "",
-                    body: "",
-                    money: 0,
-                    fee: 0,
-                    attachments: &[copies],
-                };
-                db.send_parcel(1, &letter, limits).unwrap()
-            };
-            assert_eq!(send(&mut db, copies), SendParcel::BadItem);
-            // A recipe would only see its kind.
+            // Mail does not count it among the copies of a stackable item.
+            assert_eq!(mail(&mut db, 0), SendParcel::BadItem);
+            // A recipe would only carry its kind.
             let item = db.item(1, id).unwrap().unwrap();
             assert!(!db.convert_stack(1, &item, 1, 30, 1, 0).unwrap());
             assert_eq!(db.item(1, id).unwrap().unwrap().state, state);
-            // Mailed by itself it keeps everything.
-            (copies.instance, copies.amount) = (id, 1);
-            assert_eq!(send(&mut db, copies), SendParcel::Sent(2));
+        }
+    }
+
+    /// Alice mails one sword to Boris: `instance`, or a plain copy for 0.
+    fn mail(db: &mut Store, instance: i64) -> SendParcel {
+        let sword = Attachment {
+            instance,
+            item: SWORD,
+            amount: 1,
+        };
+        let letter = Letter {
+            recipient: "Boris",
+            title: "",
+            body: "",
+            money: 0,
+            fee: 0,
+            attachments: &[sword],
+        };
+        let limits = MailLimits {
+            mailbox: 10,
+            account: 10,
+        };
+        db.send_parcel(1, &letter, limits).unwrap()
+    }
+
+    #[test]
+    fn mail_carries_an_item_with_everything_on_it() {
+        for state in [rolled(), socketed()] {
+            let (mut db, id) = store(&state);
+            db.connection
+                .execute_batch(&format!(
+                    "INSERT INTO item_upgrades(instance,failure_bonus,damaged) VALUES ({id},40,1);
+                     INSERT INTO equipment_wear VALUES ({id},30);"
+                ))
+                .unwrap();
+            db.grant_loot(2, SWORD, 1, 0).unwrap().unwrap();
+            let wanted = |instance| Attachment {
+                instance,
+                item: SWORD,
+                amount: 1,
+            };
+            // The item stacks here, so a plain one is mailed as a copy and this one is not.
+            let other = db.items(1, Container::Inventory).unwrap()[1].db_id;
+            for (letter, instance, answer) in [
+                (vec![], id, Attach::Yes(wanted(id), 0)),
+                (vec![], other, Attach::Yes(wanted(0), 0)),
+                (vec![wanted(id)], id, Attach::Missing),
+                (vec![wanted(id)], other, Attach::Yes(wanted(0), 0)),
+                (vec![wanted(0)], other, Attach::Missing),
+            ] {
+                let asked = wanted(instance);
+                assert_eq!(db.may_attach(1, &letter, asked).unwrap(), answer);
+            }
+
+            let sent = db.item(1, id).unwrap().unwrap();
+            assert_eq!(mail(&mut db, id), SendParcel::Sent(2));
+            assert!(db.item(1, id).unwrap().is_none());
             let parcel = db.list_parcels(2).unwrap()[0].id;
             let taken = db.claim_parcel(2, parcel).unwrap();
             assert!(matches!(taken, TakeParcel::Taken { .. }));
-            assert_eq!(db.item(2, id).unwrap().unwrap().state, state);
+            // It lies beside the plain sword of Boris instead of joining it.
+            let bag = db.items(2, Container::Inventory).unwrap();
+            assert_eq!(bag.len(), 2);
+            assert!(bag[0].is_plain() && bag[0].amount == 1);
+            assert_eq!(bag[1].db_id, id);
+            assert_eq!(bag[1].state, state);
+            assert_eq!(bag[1].condition(), sent.condition());
+            assert!(bag[1].damaged && bag[1].failure_bonus == 40);
+            let wear: i64 = db
+                .connection
+                .query_row("SELECT wear FROM equipment_wear", [], |row| row.get(0))
+                .unwrap();
+            assert_eq!(wear, 30);
         }
     }
 

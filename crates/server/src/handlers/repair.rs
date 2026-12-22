@@ -24,7 +24,7 @@ use crate::{
     inventory,
     persistence::{Database, with_database},
     social::system_message,
-    world::Visit,
+    world::{StackRef, Visit},
 };
 
 pub(super) const CONTRACT: i32 = 95;
@@ -130,6 +130,12 @@ async fn register(
     else {
         return system_message("SMT_INVALID_ENCHANT_ITEM", &[]);
     };
+    if visit
+        .contracts
+        .attached(StackRef::new(item.db_id, item.template))
+    {
+        return system_message("SMT_CANNOT_USE_ITEM_WHILE_CONTRACT", &[]);
+    }
     if item.position.container == Container::Equipment {
         return system_message("SMT_CANT_ENCHANTER_EQUIPPED_ITEM", &[]);
     }

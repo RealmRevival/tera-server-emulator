@@ -22,7 +22,7 @@ use crate::{
     inventory,
     persistence::{Database, with_database},
     social::system_message,
-    world::Visit,
+    world::{StackRef, Visit},
 };
 
 pub(super) const CONTRACT: i32 = 90;
@@ -40,8 +40,10 @@ pub(crate) struct Dismantling {
 
 impl Dismantling {
     /// Whether the window lists this stack.
-    pub(crate) fn lists(&self, stack: i64) -> bool {
-        self.items.contains_key(&stack)
+    pub(crate) fn lists(&self, stack: StackRef) -> bool {
+        self.items
+            .values()
+            .any(|input| stack.overlaps(StackRef::new(input.db_id, input.item)))
     }
 }
 
@@ -230,8 +232,15 @@ async fn add(
     requested: Vec<DismantleItem>,
 ) -> io::Result<Vec<Vec<u8>>> {
     let owner = visit.character().Id;
+    let (attached, requested): (Vec<_>, Vec<_>) = requested.into_iter().partition(|request| {
+        let stack = StackRef::new(request.DbId as i64, request.ItemId as u32);
+        visit.contracts.attached(stack)
+    });
     let (items, accepted, refusals) = with_database(db, move |store| {
         let (mut accepted, mut refusals) = (Vec::new(), Refusal::new());
+        if !attached.is_empty() {
+            refusals.push(message("SMT_CANNOT_USE_ITEM_WHILE_CONTRACT"));
+        }
         for request in requested {
             match add_one(store, &catalog, owner, &mut items, &request)? {
                 Ok(()) => accepted.push(request),
@@ -364,9 +373,11 @@ fn raise(
 /// The item `db_id` the character carries or wears, if it is the `template` the client names.
 fn owned(store: &Store, owner: i32, db_id: i64, template: i32) -> io::Result<Option<Item>> {
     let item = store.item(owner, db_id).map_err(io::Error::other)?;
-    Ok(item.filter(|item| {
-        item.template as i32 == template && item.position.container != Container::Vault
-    }))
+    Ok(
+        item.filter(|item| {
+            item.template as i32 == template && item.position.container.is_carried()
+        }),
+    )
 }
 
 /// Whether `amount` of `item` can be dismantled as it is now.

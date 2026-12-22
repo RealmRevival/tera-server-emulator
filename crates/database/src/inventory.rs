@@ -41,6 +41,11 @@ impl Container {
         }
     }
 
+    /// Whether the character has what lies here with it, worn or in a bag.
+    pub fn is_carried(self) -> bool {
+        matches!(self, Self::Inventory | Self::Pocket | Self::Equipment)
+    }
+
     /// The most slots this container can ever have; [`Store::container_slots`] gives what a
     /// character has now.
     pub fn capacity(self) -> u32 {

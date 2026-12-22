@@ -18,7 +18,7 @@ use crate::{
     achievements, inventory, merchant,
     persistence::{Database, with_database},
     social::{system_chat, system_message},
-    world::Visit,
+    world::{StackRef, Visit},
 };
 
 const CONTRACT_TYPE: i32 = 20;
@@ -418,6 +418,9 @@ async fn commit(
     let bought = shop.basket.0.clone();
     if bought.is_empty() {
         return Ok(Vec::new());
+    }
+    if visit.contracts.attached(StackRef::new(0, token)) {
+        return system_message("SMT_CANNOT_USE_ITEM_WHILE_CONTRACT", &[]);
     }
     let (owner, goods) = (visit.character().Id, bought.clone());
     let outcome = with_database(db.clone(), move |store| {
