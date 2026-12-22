@@ -288,7 +288,7 @@ async fn encrypted_clients_replicate_peers_and_exchange_social_packets() {
     alice.expect(opcode::S_REPLY_REQUEST_CONTRACT).await;
     let invite = alice.receive::<S_REQUEST_CONTRACT>().await;
     assert_eq!(boris.receive::<S_REQUEST_CONTRACT>().await, invite);
-    boris.expect(opcode::S_BEGIN_THROUGH_ARBITER_CONTRACT).await;
+    let question = boris.receive::<S_BEGIN_THROUGH_ARBITER_CONTRACT>().await;
     let response = C_ACCEPT_CONTRACT {
         Type: 4,
         Id: invite.Id,
@@ -298,14 +298,7 @@ async fn encrypted_clients_replicate_peers_and_exchange_social_packets() {
         .write(frame(opcode::C_REQUEST_GAMESTAT_PING, &[]).unwrap())
         .await;
     alice.expect(opcode::S_RESPONSE_GAMESTAT_PONG).await;
-    let mut arbiter_response = vec![0; 8];
-    arbiter_response.extend(30u16.to_le_bytes());
-    arbiter_response.extend(4u32.to_le_bytes());
-    arbiter_response.extend((invite.Id as u64).to_le_bytes());
-    arbiter_response.extend(1u32.to_le_bytes());
-    boris
-        .write(frame(opcode::C_REPLY_THROUGH_ARBITER_CONTRACT, &arbiter_response).unwrap())
-        .await;
+    boris.send(arbiter_reply("Alice", &question, true)).await;
     assert!(
         boris
             .receive::<S_END_THROUGH_ARBITER_CONTRACT>()
@@ -386,6 +379,39 @@ fn rules(temp: &tempfile::TempDir, json: &str) -> Arc<RuntimeCatalog> {
     let mut catalog = RuntimeCatalog::default();
     catalog.load_gameplay_rules(&path).unwrap();
     Arc::new(catalog)
+}
+
+/// The client's answer to `question`, with both IDs it was asked with.
+fn arbiter_reply(
+    sender: &str,
+    question: &S_BEGIN_THROUGH_ARBITER_CONTRACT,
+    accept: bool,
+) -> C_REPLY_THROUGH_ARBITER_CONTRACT {
+    C_REPLY_THROUGH_ARBITER_CONTRACT {
+        SenderName: sender.into(),
+        Type: question.Type as i32,
+        Id: question.Id as i32,
+        ArbiterId: question.ArbiterId as i32,
+        Answer: if accept { 1 } else { 2 },
+        ..Default::default()
+    }
+}
+
+/// `alice`, who is called Alice, invites `guest` to her party, and the guest accepts.
+async fn form_party(alice: &mut TestClient, guest: &mut TestClient, name: &str) {
+    alice
+        .send(C_REQUEST_CONTRACT {
+            Name: name.into(),
+            Type: 4,
+            ..Default::default()
+        })
+        .await;
+    let question = guest
+        .receive_next::<S_BEGIN_THROUGH_ARBITER_CONTRACT>()
+        .await;
+    guest.send(arbiter_reply("Alice", &question, true)).await;
+    alice.receive_next::<S_PARTY_MEMBER_LIST>().await;
+    guest.receive_next::<S_PARTY_MEMBER_LIST>().await;
 }
 
 async fn ping(client: &mut TestClient) {

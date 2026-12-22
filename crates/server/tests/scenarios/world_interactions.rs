@@ -428,36 +428,12 @@ async fn name_cards_answer_and_aims_reach_the_space() {
     server.await.unwrap();
 }
 
-/// Alice invites Boris and he accepts through the arbiter.
-async fn form_party(alice: &mut TestClient, boris: &mut TestClient) {
-    alice
-        .send(C_REQUEST_CONTRACT {
-            Name: "Boris".into(),
-            Type: 4,
-            ..Default::default()
-        })
-        .await;
-    let invite = alice.receive_next::<S_REQUEST_CONTRACT>().await;
-    assert_eq!(invite.Time, 20);
-    boris.receive_next::<S_REQUEST_CONTRACT>().await;
-    let mut response = vec![0; 8];
-    response.extend(30u16.to_le_bytes());
-    response.extend(4u32.to_le_bytes());
-    response.extend((invite.Id as u64).to_le_bytes());
-    response.extend(1u32.to_le_bytes());
-    boris
-        .write(frame(opcode::C_REPLY_THROUGH_ARBITER_CONTRACT, &response).unwrap())
-        .await;
-    alice.receive_next::<S_PARTY_MEMBER_LIST>().await;
-    boris.receive_next::<S_PARTY_MEMBER_LIST>().await;
-}
-
 #[tokio::test]
 async fn party_looting_positions_leader_changes_and_bans_reach_the_members() {
     let (address, server) = start_test_world(None).await;
     let mut alice = TestClient::connect(address, "first", 1).await;
     let mut boris = TestClient::connect(address, "second", 2).await;
-    form_party(&mut alice, &mut boris).await;
+    form_party(&mut alice, &mut boris, "Boris").await;
 
     alice
         .send(C_PARTY_LOOTING_METHOD {
@@ -634,7 +610,7 @@ async fn party_board_lists_searches_and_carries_applications() {
         })
         .await;
     boris.receive_next::<S_MY_PARTY_MATCH_INFO>().await;
-    form_party(&mut alice, &mut boris).await;
+    form_party(&mut alice, &mut boris, "Boris").await;
     boris.send(C_REQUEST_PARTY_MATCH_INFO::default()).await;
     let page = boris.receive_next::<S_SHOW_PARTY_MATCH_INFO>().await;
     assert_eq!(page.Listings.len(), 1);
@@ -696,7 +672,7 @@ async fn party_dice_rolls_give_a_rare_drop_to_the_highest_roll() {
     let (address, server) = host_test_world(db, Arc::new(catalog), None, 2).await;
     let mut alice = TestClient::connect(address, "first", 1).await;
     let mut boris = TestClient::connect(address, "second", 2).await;
-    form_party(&mut alice, &mut boris).await;
+    form_party(&mut alice, &mut boris, "Boris").await;
     alice
         .send(C_PARTY_LOOTING_METHOD {
             MethodLoot: 0,

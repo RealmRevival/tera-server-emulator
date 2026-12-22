@@ -2,6 +2,7 @@
 
 ## Latest changes
 
+- **2026-12-22 answers to party invitations (`handlers/party.rs`, `C_REPLY_THROUGH_ARBITER_CONTRACT`; no catalog rebuild)**: The client answers the invitation window with the type and both contract IDs it was asked with, and with 1 for yes and 2 for no. The server read both IDs as one number, so it dropped every such answer, and it took any answer but 0 for a yes. The old tests sent a packet the client never builds; they now send the client's own. On desktop, accept one party invitation and decline another.
 - **2026-12-22 review of enchanting and repair (`handlers/enchanting.rs`, `handlers/repair.rs`, `state/world/movement.rs`)**: Both windows open only for a living player on foot who neither moves, acts nor gathers, and death closes them. A dead player could enchant before. An attempt while a skill runs is refused.
   - 13 weapons (148413 to 148425) whose row allows no level went to +1 for free; they are refused now.
   - The enchant window learns whether the item can evolve at its level (byte 36 of `S_REGISTER_ENCHANT_ITEM`). The client's own names confirm the result codes 0 to 10.

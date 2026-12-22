@@ -59,7 +59,6 @@ type SelectUserPacket = RawPacket<{ opcode::C_SELECT_USER }>;
 type LoadTopologyPacket = RawPacket<{ opcode::C_LOAD_TOPO_FIN }>;
 type ReturnLobbyPacket = RawPacket<{ opcode::C_RETURN_TO_LOBBY }>;
 type UpdateFriendPacket = RawPacket<{ opcode::C_UPDATE_FRIEND_INFO }>;
-type PartyArbiterReplyPacket = RawPacket<{ opcode::C_REPLY_THROUGH_ARBITER_CONTRACT }>;
 type ExitPacket = RawPacket<{ opcode::C_EXIT }>;
 type CancelExitPacket = RawPacket<{ opcode::C_CANCEL_EXIT }>;
 type CancelLobbyPacket = RawPacket<{ opcode::C_CANCEL_RETURN_TO_LOBBY }>;
@@ -356,7 +355,7 @@ impl Registry {
             C_REQUEST_SPAWN_SERVANT => C_REQUEST_SPAWN_SERVANT => Companions,
             C_REQUEST_DESPAWN_SERVANT => C_REQUEST_DESPAWN_SERVANT => Companions,
             C_REQUEST_CONTRACT => C_REQUEST_CONTRACT => Party,
-            C_REPLY_THROUGH_ARBITER_CONTRACT => PartyArbiterReplyPacket => Party,
+            C_REPLY_THROUGH_ARBITER_CONTRACT => C_REPLY_THROUGH_ARBITER_CONTRACT => Party,
             C_ACCEPT_CONTRACT => C_ACCEPT_CONTRACT => Party,
             C_REJECT_CONTRACT => C_REJECT_CONTRACT => Party,
             C_CANCEL_CONTRACT => C_CANCEL_CONTRACT => Party,
