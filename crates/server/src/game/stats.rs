@@ -24,23 +24,12 @@ impl Inputs {
         let equipment = store
             .items(owner, Container::Equipment)
             .map_err(io::Error::other)?;
-        let mut gear = EquipmentCombatStats::default();
-        for item in &equipment {
-            let stats = catalog.items.combat_stats(item.template);
-            let scale = 1.0 + item.enchant as f32 * 0.03;
-            let scaled = |value: i32| (value.max(0) as f32 * scale).round_ties_even() as i32;
-            gear.min_atk = gear.min_atk.saturating_add(scaled(stats.min_atk));
-            gear.max_atk = gear.max_atk.saturating_add(scaled(stats.max_atk));
-            gear.defense = gear.defense.saturating_add(scaled(stats.defense));
-            gear.impact = gear.impact.saturating_add(stats.impact.max(0));
-            gear.balance = gear.balance.saturating_add(stats.balance.max(0));
-        }
         let worn: Vec<_> = equipment
             .iter()
             .map(|item| (item.template, item.enchant))
             .collect();
         Ok(Self {
-            gear,
+            gear: catalog.gear_stats(&worn),
             item_level: item_level(catalog, &equipment),
             crests: store.active_crests(owner).map_err(io::Error::other)?,
             passives: catalog.gear_passivities(&worn),

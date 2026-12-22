@@ -1,18 +1,65 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-//! Passivities of worn gear: the items' own, their enchant effects and equipment sets.
+//! What worn gear is worth and grants.
 //!
-//! Every source adds: an enchant effect stays when the next step is reached, a set keeps the
+//! Enchanting raises each stat of an item by its own authored rate. The gains of the steps add
+//! up and never compound, a rate authored for one step replaces the ordinary rate at that step,
+//! and a stat without a rate does not grow.
+//!
+//! Passivities come from the items themselves, their enchant effects and equipment sets. Every
+//! source adds: an enchant effect stays when the next step is reached, a set keeps the
 //! effects of its smaller piece counts, and the same passivity counts once per item granting it.
 
 use super::*;
+use crate::EquipmentCombatStats;
 
 /// Enchant data an item links to (`EquipmentEnchantData`).
-#[derive(Deserialize)]
+#[derive(Deserialize, Serialize)]
 #[serde(rename_all = "PascalCase")]
 pub(crate) struct EnchantProfile {
     pub(crate) id: i32,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) rates: Vec<StatRate>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) effects: Vec<EnchantEffect>,
+}
+
+/// A stat of an item that enchanting raises (`BasicStat@kind`).
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
+pub(crate) enum GearStat {
+    Attack,
+    Defence,
+    Impact,
+    Balance,
+    PhysicalAttack,
+    MagicalAttack,
+    PhysicalDefence,
+    MagicalDefence,
+}
+
+/// How much a stat gains per enchant step: at every step, or at `step` only.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "PascalCase")]
+pub(crate) struct StatRate {
+    pub(crate) stat: GearStat,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) step: Option<u32>,
+    pub(crate) rate: f32,
+}
+
+impl EnchantProfile {
+    /// Multiplier of `stat` at an enchant level.
+    fn factor(&self, stat: GearStat, enchant: u32) -> f32 {
+        let rate = |step| {
+            self.rates
+                .iter()
+                .find(|rate| rate.stat == stat && rate.step == step)
+                .map(|rate| rate.rate)
+        };
+        let ordinary = rate(None).unwrap_or(1.0);
+        (1..=enchant).fold(1.0, |factor, step| {
+            factor + (rate(Some(step)).unwrap_or(ordinary).max(1.0) - 1.0)
+        })
+    }
 }
 
 /// A passivity an item has from enchant level `step` on, the same for every copy of the item.
@@ -39,6 +86,60 @@ pub(crate) struct SetEffect {
 }
 
 impl RuntimeCatalog {
+    /// What item `template` is worth at an enchant level. Impact and balance keep their
+    /// fraction; the other values are truncated.
+    pub fn item_stats(&self, template: u32, enchant: u32) -> EquipmentCombatStats {
+        let base = self.items.combat_stats(template);
+        let Some(profile) = self
+            .items
+            .enchant_profile(template)
+            .filter(|_| enchant > 0)
+            .and_then(|id| self.enchant_profiles.get(&id))
+        else {
+            return base;
+        };
+        let factor = |stat| profile.factor(stat, enchant);
+        let grown = |value: i32, stat| (value as f32 * factor(stat)) as i32;
+        EquipmentCombatStats {
+            min_atk: grown(base.min_atk, GearStat::Attack),
+            max_atk: grown(base.max_atk, GearStat::Attack),
+            defense: grown(base.defense, GearStat::Defence),
+            impact: base.impact * factor(GearStat::Impact),
+            balance: base.balance * factor(GearStat::Balance),
+            physical_attack: grown(base.physical_attack, GearStat::PhysicalAttack),
+            magical_attack: grown(base.magical_attack, GearStat::MagicalAttack),
+            physical_defence: grown(base.physical_defence, GearStat::PhysicalDefence),
+            magical_defence: grown(base.magical_defence, GearStat::MagicalDefence),
+        }
+    }
+
+    /// What worn `gear` (item template and enchant level) is worth together. Attack, defence,
+    /// impact and balance start at 1, also without any gear.
+    pub fn gear_stats(&self, gear: &[(u32, u32)]) -> EquipmentCombatStats {
+        let bare = EquipmentCombatStats {
+            min_atk: 1,
+            max_atk: 1,
+            defense: 1,
+            impact: 1.0,
+            balance: 1.0,
+            ..EquipmentCombatStats::default()
+        };
+        gear.iter().fold(bare, |total, &(template, enchant)| {
+            let item = self.item_stats(template, enchant);
+            EquipmentCombatStats {
+                min_atk: total.min_atk.saturating_add(item.min_atk),
+                max_atk: total.max_atk.saturating_add(item.max_atk),
+                defense: total.defense.saturating_add(item.defense),
+                impact: total.impact + item.impact,
+                balance: total.balance + item.balance,
+                physical_attack: total.physical_attack.saturating_add(item.physical_attack),
+                magical_attack: total.magical_attack.saturating_add(item.magical_attack),
+                physical_defence: total.physical_defence.saturating_add(item.physical_defence),
+                magical_defence: total.magical_defence.saturating_add(item.magical_defence),
+            }
+        })
+    }
+
     /// Passivities of worn `gear` (item template and enchant level): each item's own, its
     /// enchant effects up to that level, then the sets. Every worn item of a set is a piece,
     /// so two equal rings are two pieces.
@@ -50,9 +151,9 @@ impl RuntimeCatalog {
             passivities.extend(
                 self.items
                     .enchant_profile(template)
-                    .and_then(|id| self.enchant_effects.get(&id))
+                    .and_then(|id| self.enchant_profiles.get(&id))
                     .into_iter()
-                    .flatten()
+                    .flat_map(|profile| &profile.effects)
                     .filter(|effect| effect.step <= enchant)
                     .map(|effect| effect.passivity_id),
             );
@@ -102,6 +203,150 @@ mod tests {
             std::fs::write(temp.path().join(file), text).unwrap();
         }
         RuntimeCatalog::from_cache(temp.path()).unwrap()
+    }
+
+    /// GF gear: 13549 Flawless Blood & Gore (level 22), 17943 Chitinous Hauberk (level 50),
+    /// Kaia's Fury Twin Swords 90747 and Hauberk 90851, Kaia's Soul Twin Swords 98880, and
+    /// 9441 Keen Frost Flower Hauberk.
+    fn gear() -> RuntimeCatalog {
+        let temp = tempfile::tempdir().unwrap();
+        let rate = |stat: &str, rate: f32| format!(r#"{{"Stat":"{stat}","Rate":{rate}}}"#);
+        let steps = |stat: &str, steps: std::ops::RangeInclusive<u32>, rate: f32| {
+            steps
+                .map(|step| format!(r#"{{"Stat":"{stat}","Step":{step},"Rate":{rate}}}"#))
+                .collect::<Vec<_>>()
+                .join(",")
+        };
+        let profiles = [
+            (1, vec![rate("Attack", 1.03), rate("Impact", 1.07)]),
+            (2, vec![rate("Defence", 1.045), rate("Balance", 1.07)]),
+            (
+                3,
+                vec![
+                    rate("PhysicalAttack", 1.084),
+                    steps("PhysicalAttack", 11..=15, 1.11),
+                    rate("PhysicalDefence", 1.084),
+                    steps("PhysicalDefence", 11..=15, 1.11),
+                    rate("MagicalDefence", 1.084),
+                    steps("MagicalDefence", 11..=15, 1.11),
+                ],
+            ),
+            (
+                4,
+                vec![
+                    rate("PhysicalAttack", 1.062),
+                    steps("PhysicalAttack", 7..=9, 1.0),
+                ],
+            ),
+            (
+                5,
+                vec![rate("Defence", 1.01), rate("PhysicalDefence", 1.02)],
+            ),
+        ]
+        .map(|(id, rates)| format!(r#"{{"Id":{id},"Rates":[{}]}}"#, rates.join(",")))
+        .join(",");
+        for (file, text) in [
+            (
+                "equipment_stats.json",
+                r#"[{"ItemId":13549,"MinAtk":209,"MaxAtk":209,"Impact":170,"ItemLevel":22},
+                    {"ItemId":17943,"Defense":1486,"Balance":1648,"ItemLevel":50},
+                    {"ItemId":90747,"MinAtk":46119,"MaxAtk":50973,"Impact":54722,
+                     "PhysicalAttack":21277,"ItemLevel":110},
+                    {"ItemId":90851,"PhysicalDefence":11370,"MagicalDefence":7580,"ItemLevel":106},
+                    {"ItemId":98880,"PhysicalAttack":56435,"ItemLevel":1},
+                    {"ItemId":9441,"Defense":99215,"PhysicalDefence":73806,"ItemLevel":65}]"#
+                    .to_owned(),
+            ),
+            (
+                "item_metadata.json",
+                r#"{"equipment":{},"categories":{},"cooldowns":{},"enchant_profiles":
+                    {"13549":1,"17943":2,"90747":3,"90851":3,"98880":4,"9441":5}}"#
+                    .to_owned(),
+            ),
+            ("enchant_profiles.json", format!("[{profiles}]")),
+        ] {
+            std::fs::write(temp.path().join(file), text).unwrap();
+        }
+        RuntimeCatalog::from_cache(temp.path()).unwrap()
+    }
+
+    #[test]
+    fn enchanting_adds_the_authored_rate_of_every_step() {
+        let catalog = gear();
+        let of = |item, value: fn(EquipmentCombatStats) -> i32, levels: &[u32]| {
+            levels
+                .iter()
+                .map(|&enchant| value(catalog.item_stats(item, enchant)))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            of(13549, |item| item.max_atk, &[0, 1, 3, 6, 10, 12]),
+            [209, 215, 227, 246, 271, 284]
+        );
+        assert_eq!(
+            of(17943, |item| item.defense, &[1, 3, 6, 10, 12]),
+            [1552, 1686, 1887, 2154, 2288]
+        );
+        assert_eq!(
+            of(9441, |item| item.defense, &[1, 6, 12]),
+            [100_207, 105_167, 111_120]
+        );
+        assert_eq!(
+            of(9441, |item| item.physical_defence, &[1, 6, 12]),
+            [75_282, 82_662, 91_519]
+        );
+        // Impact and balance are not rounded.
+        for (item, enchant, impact, balance) in [
+            (13549, 1, 181.9, 0.0),
+            (13549, 6, 241.4, 0.0),
+            (13549, 12, 312.8, 0.0),
+            (17943, 1, 0.0, 1763.36),
+            (17943, 6, 0.0, 2340.16),
+            (17943, 12, 0.0, 3032.32),
+        ] {
+            let stats = catalog.item_stats(item, enchant);
+            assert!((stats.impact - impact).abs() < 0.01, "{item} +{enchant}");
+            assert!((stats.balance - balance).abs() < 0.01, "{item} +{enchant}");
+        }
+    }
+
+    #[test]
+    fn a_step_rate_replaces_the_ordinary_one_and_stats_without_a_rate_stay() {
+        let catalog = gear();
+        let swords = |enchant| catalog.item_stats(90747, enchant);
+        assert_eq!(
+            [1, 3, 10, 11, 15].map(|enchant| swords(enchant).physical_attack),
+            [23_064, 26_638, 39_149, 41_490, 50_852]
+        );
+        assert_eq!((swords(15).min_atk, swords(15).max_atk), (46_119, 50_973));
+        assert_eq!(swords(15).impact, 54_722.0);
+        let hauberk = |enchant| catalog.item_stats(90851, enchant);
+        assert_eq!(
+            [1, 10, 11, 15].map(|enchant| hauberk(enchant).physical_defence),
+            [12_325, 20_920, 22_171, 27_174]
+        );
+        assert_eq!(
+            [10, 11, 15].map(|enchant| hauberk(enchant).magical_defence),
+            [13_947, 14_780, 18_116]
+        );
+        // Steps with a rate of 1 add nothing.
+        assert_eq!(
+            [1, 4, 6, 7, 9].map(|enchant| catalog.item_stats(98880, enchant).physical_attack),
+            [59_933, 70_430, 77_428, 77_428, 77_428]
+        );
+    }
+
+    #[test]
+    fn worn_gear_adds_up_from_one() {
+        let catalog = gear();
+        let bare = catalog.gear_stats(&[]);
+        assert_eq!((bare.min_atk, bare.max_atk, bare.defense), (1, 1, 1));
+        assert_eq!((bare.impact, bare.balance), (1.0, 1.0));
+        assert_eq!((bare.physical_attack, bare.magical_defence), (0, 0));
+        // Each item is truncated before it is added.
+        let worn = catalog.gear_stats(&[(13549, 1), (13549, 1), (90851, 1)]);
+        assert_eq!(worn.max_atk, 1 + 2 * 215);
+        assert_eq!(worn.physical_defence, 12_325);
     }
 
     #[test]

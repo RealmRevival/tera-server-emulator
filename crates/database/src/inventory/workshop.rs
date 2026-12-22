@@ -128,6 +128,68 @@ impl Store {
             params![owner,item.db_id,item.wear,item.position.slot])?==1))
     }
 
+    /// Moves belts and brooches that were stored in each other's slot, worn or in a preset, to
+    /// the slot `slot_of` gives their template. An item whose slot is taken by one that belongs
+    /// there stays where it is.
+    pub fn correct_worn_slots(
+        &mut self,
+        owner: i32,
+        slot_of: impl Fn(u32) -> Option<u32>,
+    ) -> Result<()> {
+        const BELT: u32 = 19;
+        const BROOCH: u32 = 20;
+        let tx = self
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        // Worn items count as preset 0, which no saved preset uses.
+        let stored = tx
+            .prepare(
+                "SELECT 0,db_id,item_id,slot FROM inventory_items
+                 WHERE character_id=?1 AND container=14 AND slot IN (?2,?3)
+                 UNION ALL
+                 SELECT preset,instance,item_id,equipment_presets.slot FROM equipment_presets
+                 JOIN inventory_items ON db_id=instance
+                 WHERE owner=?1 AND equipment_presets.slot IN (?2,?3)",
+            )?
+            .query_map(params![owner, BELT, BROOCH], |row| {
+                Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+            })?
+            .collect::<Result<Vec<(u32, i64, u32, u32)>>>()?;
+        let mut moves = Vec::new();
+        for &(preset, instance, template, slot) in &stored {
+            let Some(target) = slot_of(template).filter(|&target| {
+                matches!(target, BELT | BROOCH)
+                    && target != slot
+                    && !stored.iter().any(|&(other, _, template, taken)| {
+                        other == preset && taken == target && slot_of(template) != Some(slot)
+                    })
+            }) else {
+                continue;
+            };
+            moves.push((preset, instance, target));
+        }
+        for &(preset, instance, _) in moves.iter().filter(|(preset, ..)| *preset > 0) {
+            tx.execute(
+                "DELETE FROM equipment_presets WHERE owner=?1 AND preset=?2 AND instance=?3",
+                params![owner, preset, instance],
+            )?;
+        }
+        for (preset, instance, slot) in moves {
+            if preset == 0 {
+                tx.execute(
+                    "UPDATE inventory_items SET slot=?3 WHERE character_id=?1 AND db_id=?2",
+                    params![owner, instance, slot],
+                )?;
+            } else {
+                tx.execute(
+                    "INSERT INTO equipment_presets(owner,preset,slot,instance) VALUES (?1,?2,?3,?4)",
+                    params![owner, preset, slot, instance],
+                )?;
+            }
+        }
+        tx.commit()
+    }
+
     pub fn save_preset(&mut self, owner: i32, preset: u32) -> Result<bool> {
         if !(1..=5).contains(&preset) {
             return Ok(false);
@@ -169,5 +231,43 @@ impl Store {
             }
             Ok(true)
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_belts_and_brooches_in_the_wrong_slot_move() {
+        // Templates 1 are belts, 2 brooches and 3 rings.
+        let slot_of = |template| Some([19, 20, 8][template as usize - 1]);
+        let corrected = |worn: &[(u32, u32)]| {
+            let mut store = Store::open(std::path::Path::new(":memory:")).unwrap();
+            for (index, &(template, slot)) in worn.iter().enumerate() {
+                store
+                    .connection
+                    .execute(
+                        "INSERT INTO inventory_items (db_id,character_id,item_id,container,slot)
+                         VALUES (?1,1,?2,14,?3)",
+                        params![index as i64, template, slot],
+                    )
+                    .unwrap();
+            }
+            store.correct_worn_slots(1, slot_of).unwrap();
+            let mut items: Vec<_> = store
+                .items(1, Container::Equipment)
+                .unwrap()
+                .iter()
+                .map(|item| (item.template, item.position.slot))
+                .collect();
+            items.sort_unstable();
+            items
+        };
+        assert_eq!(corrected(&[(1, 20), (2, 19)]), [(1, 19), (2, 20)]);
+        assert_eq!(corrected(&[(1, 20), (3, 9)]), [(1, 19), (3, 9)]);
+        assert_eq!(corrected(&[(1, 19), (2, 20)]), [(1, 19), (2, 20)]);
+        // The right slot already holds a belt: nothing is lost.
+        assert_eq!(corrected(&[(1, 19), (1, 20)]), [(1, 19), (1, 20)]);
     }
 }

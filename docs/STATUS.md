@@ -153,6 +153,10 @@ Only desktop testers mark checkboxes. Source keys stay in Markdown comments. Unr
 
 - Catalog format 68 adds the fixed enchant effects (`EquipmentEnchantData`, categories of one passivity) and equipment sets (`EquipmentSetData`). A worn item grants its effects from their enchant level on, a set those of every piece count reached; all of them add up. Steps that draw from several passivities are left out, because the drawn one belongs to the item instance. Unit tests cover thresholds, piece counts, equal passivities and the fixed/random split; an encrypted scenario enchants, equips and unequips and checks `S_PLAYER_STAT_UPDATE`. Unverified on desktop, including how the client's tooltips mark active effects. Many PvP and proc types among these passivities have no effect yet.
 
+## Gear values (2026-12-22)
+
+- Catalog format 73 holds the enchant rates per stat and step (`BasicStat`), the physical and magical values of equipment and the values of the 234 items that link a `RandomEquipmentTemplate` group. Unit tests use GF items from level 22 to the last tier at several enchant levels; encrypted scenarios cover the stat window before and after an enchant, the damage of a hit, the accessory slots and the correction of swapped belts and brooches. The rules come from the historical server and the GF client's own tooltip formula agrees. Desktop stat window, tooltips and slots are unverified. Masterwork bonuses and the physical and magical stats of monsters are missing.
+
 ## Glyph effects and PvP points (2026-12-22)
 
 - Catalog format 71 adds the abnormality kind and category of a passivity and its per-target flags. Types 73, 82, 158, 159, 163, 211, 212, 218 and 228 (durations) run; 113 and 176 scale duel damage. Unit tests use the numbers of the client's texts and the historical PvP curve; an encrypted scenario covers free casts, a skipped cooldown, stamina, speed, healing per hit and a stretched debuff. PvP points have no two-client scenario. Desktop banners are unverified.

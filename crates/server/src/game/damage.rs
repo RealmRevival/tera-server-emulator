@@ -11,7 +11,7 @@
 //! 1. Critical chance = (direction adjust × (critical factor / critical resist) × skill
 //!    critical rate × [`CRITICAL_CHANCE`] + passive bonus) × passive scale + level-gap adjust,
 //!    rolled against `[0, 1)`.
-//! 2. Basic power = attack roll × weapon rate (players only) × hit power × (1 + attack × rate).
+//! 2. Basic power = gear attack roll × weapon rate (players only) × hit power × (1 + attack × rate).
 //!    Hit power is `totalAtk × Effect@atk`.
 //! 3. Critical power = attacker critical power, times the target-size rate for players.
 //! 4. Combined power = physical and magical attack × skill factors / type attack constant,
@@ -100,7 +100,7 @@ pub fn angle_from_facing(defender: [f32; 3], heading: i16, attacker: [f32; 3]) -
 
 #[derive(Clone, Copy, Debug)]
 pub enum AttackerKind {
-    /// Summed weapon attack range from equipment.
+    /// Attack range of all worn gear, which starts at 1.
     Player {
         min_attack: i32,
         max_attack: i32,
@@ -449,15 +449,25 @@ fn type_defence(raw: f64, ignore: f64, piercing: f64) -> f64 {
     defence * (1.0 - rate)
 }
 
+/// Attack of a player as the client shows it: the gear's attack raised by Power.
+pub fn player_attack(gear_attack: i32, power: f64) -> f32 {
+    let rate = |name| constant(name) as f32;
+    (power as f32 * rate("attack_stat_rate") + 1.0)
+        * (gear_attack as f32 * rate("weapon_attack_rate"))
+}
+
+/// Defence of a player: the gear's defence, which itself starts at 1, raised by Endurance.
+pub fn player_defence(gear_defence: i32, endurance: f64) -> f64 {
+    (endurance * constant("endurance_defence_rate") + ENDURANCE_DEFENCE_BASE)
+        * (f64::from(gear_defence) + 1.0)
+}
+
 pub fn defence(defender: &Defender, ignore_defence_rate: f64) -> f64 {
     let raw = match defender.kind {
         DefenderKind::Player {
             endurance,
             gear_defence,
-        } => {
-            (endurance * constant("endurance_defence_rate") + ENDURANCE_DEFENCE_BASE)
-                * (f64::from(gear_defence) + 1.0)
-        }
+        } => player_defence(gear_defence, endurance),
         DefenderKind::Npc { defence, .. } => defence,
     };
     let basic = raw.max(0.0).powf(constant("defence_exponent")).max(1.0);
