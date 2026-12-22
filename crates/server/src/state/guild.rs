@@ -5,7 +5,12 @@
 
 mod founding;
 
-use std::{collections::HashMap, io, sync::Arc};
+use std::{
+    collections::{HashMap, VecDeque},
+    io,
+    sync::Arc,
+    time::Instant,
+};
 
 use tera_database::{GuildMember, GuildTag};
 use tera_protocol::{packets::*, wire::Packet};
@@ -16,11 +21,13 @@ use crate::{
     social::system_message,
 };
 
-pub(crate) use founding::{Answered, CONTRACT, Outcome, Proposal};
+pub(crate) use founding::{Answered, CONTRACT, NAME_UNITS, Outcome, Proposal};
 
 /// `S_GUILD_MEMBER_LIST` status of a member.
 pub(crate) const ONLINE: i32 = 0;
 pub(crate) const OFFLINE: i32 = 2;
+/// Frames kept for a player whose mailbox is full.
+const WAITING_LIMIT: usize = 1_024;
 
 /// A logged-in character. It stays through travel, when the player is in no zone.
 struct Session {
@@ -28,6 +35,34 @@ struct Session {
     mailbox: mpsc::Sender<Vec<u8>>,
     /// The character has entered the world; before, its client cannot take guild frames.
     entered: bool,
+    /// Frames that did not fit the mailbox, oldest first. They go out before any later guild
+    /// frame, so a crowd arriving at once costs nobody the end of a guild or a name.
+    waiting: VecDeque<Vec<u8>>,
+    /// When the character last asked its party to found a guild.
+    proposed: Option<Instant>,
+}
+
+impl Session {
+    fn send(&mut self, frame: Vec<u8>) {
+        self.flush();
+        if self.waiting.len() < WAITING_LIMIT {
+            self.waiting.push_back(frame);
+        }
+        self.flush();
+    }
+
+    fn flush(&mut self) {
+        while let Some(frame) = self.waiting.pop_front() {
+            match self.mailbox.try_send(frame) {
+                Ok(()) => {}
+                Err(mpsc::error::TrySendError::Full(frame)) => {
+                    self.waiting.push_front(frame);
+                    return;
+                }
+                Err(mpsc::error::TrySendError::Closed(_)) => self.waiting.clear(),
+            }
+        }
+    }
 }
 
 #[derive(Default)]
@@ -45,6 +80,8 @@ impl Guilds {
                 tag,
                 mailbox,
                 entered: false,
+                waiting: VecDeque::new(),
+                proposed: None,
             },
         );
     }
@@ -66,20 +103,32 @@ impl Guilds {
             .is_some_and(|session| session.entered)
     }
 
-    pub(crate) fn tell(&self, id: i32, frames: &[Vec<u8>]) {
-        if let Some(session) = self.sessions.get(&id).filter(|session| session.entered) {
+    pub(crate) fn tell(&mut self, id: i32, frames: &[Vec<u8>]) {
+        if let Some(session) = self.sessions.get_mut(&id).filter(|session| session.entered) {
             for frame in frames {
-                let _ = session.mailbox.try_send(frame.clone());
+                session.send(frame.clone());
             }
         }
     }
 
+    /// Sends what waits for room in a mailbox; the simulation calls this every tick.
+    pub(crate) fn retry(&mut self) {
+        for session in self.sessions.values_mut() {
+            session.flush();
+        }
+    }
+
     /// Sends `frames` to the members of `guild` who are online, except `except`.
-    pub(crate) fn tell_guild(&self, guild: i32, frames: &[Vec<u8>], except: Option<i32>) {
-        for (&id, session) in &self.sessions {
-            if Some(id) != except && session.tag.as_ref().is_some_and(|tag| tag.guild == guild) {
-                self.tell(id, frames);
-            }
+    pub(crate) fn tell_guild(&mut self, guild: i32, frames: &[Vec<u8>], except: Option<i32>) {
+        let members: Vec<i32> = self
+            .sessions
+            .iter()
+            .filter(|(_, session)| session.tag.as_ref().is_some_and(|tag| tag.guild == guild))
+            .map(|(&id, _)| id)
+            .filter(|&id| Some(id) != except)
+            .collect();
+        for member in members {
+            self.tell(member, frames);
         }
     }
 }
@@ -104,7 +153,9 @@ impl Online {
             .values()
             .filter(|viewer| viewer.displayed.contains(&id))
         {
-            let _ = viewer.mailbox.try_send(frame.clone());
+            if let Some(session) = self.guilds.sessions.get_mut(&viewer.id) {
+                session.send(frame.clone());
+            }
         }
         Ok(())
     }
@@ -174,4 +225,33 @@ pub(crate) fn member_update(member: &GuildMember, status: i32) -> io::Result<Vec
         ..Default::default()
     }
     .encode()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn frames_wait_for_room_in_a_full_mailbox_and_keep_their_order() {
+        let mut guilds = Guilds::default();
+        let (mailbox, mut inbox) = mpsc::channel(2);
+        guilds.admit(1, None, mailbox.clone());
+        guilds.tell(1, &[vec![9]]);
+        assert!(inbox.try_recv().is_err(), "not in the world yet");
+        guilds.enter(1);
+        // Arriving neighbours fill the mailbox first.
+        mailbox.try_send(vec![0]).unwrap();
+        guilds.tell(1, &[vec![1], vec![2], vec![3]]);
+        guilds.retry();
+        let mut read = Vec::new();
+        while let Ok(frame) = inbox.try_recv() {
+            read.push(frame[0]);
+            guilds.retry();
+        }
+        assert_eq!(read, [0, 1, 2, 3]);
+        // A closed connection keeps nothing.
+        drop(inbox);
+        guilds.tell(1, &[vec![4]]);
+        assert!(guilds.sessions[&1].waiting.is_empty());
+    }
 }

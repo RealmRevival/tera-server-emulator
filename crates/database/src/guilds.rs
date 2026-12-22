@@ -34,6 +34,8 @@ pub enum GuildRefusal {
     Full,
     /// Left a guild too recently; this Unix time ends the wait.
     TooSoon(i64),
+    /// The same for the other character.
+    OtherTooSoon(i64),
     /// Something the client offers no button for.
     NotAllowed,
 }
@@ -122,6 +124,8 @@ pub struct NewGuild<'a> {
     pub member_rank: &'a str,
     pub min_level: i32,
     pub cost: i64,
+    /// How long founders wait after leaving another guild.
+    pub rejoin_seconds: i64,
 }
 
 /// How many may join a guild, and how long a character waits after leaving one.
@@ -181,6 +185,25 @@ fn led_guild(db: &Connection, character: i32) -> Result<Option<i32>> {
         .map(|seat| seat.guild))
 }
 
+/// Guild names that differ only in case are the same name.
+fn name_key(name: &str) -> String {
+    name.to_lowercase()
+}
+
+/// When `character` may be in a guild again, if it left one too recently.
+fn wait(db: &Connection, character: i32, rejoin_seconds: i64, now: i64) -> Result<Option<i64>> {
+    let left: Option<i64> = db
+        .query_row(
+            "SELECT left_at FROM guild_departures WHERE character_id = ?1",
+            [character],
+            |row| row.get(0),
+        )
+        .optional()?;
+    Ok(left
+        .map(|left| left + rejoin_seconds)
+        .filter(|&until| now < until))
+}
+
 fn guild_name(db: &Connection, guild: i32) -> Result<Option<String>> {
     db.query_row("SELECT name FROM guilds WHERE id = ?1", [guild], |row| {
         row.get(0)
@@ -218,12 +241,17 @@ pub(crate) fn settle(db: &Connection, guild: i32) -> Result<(Vec<i32>, bool)> {
     Ok((members, disbanded))
 }
 
-/// Takes `character` out of `guild`, starts its wait and ends a guild left with its leader.
+/// Takes `character` and the invitations it sent out of `guild`, starts its wait and ends a
+/// guild left with its leader.
 fn depart(db: &Connection, character: i32, guild: i32, now: i64) -> Result<Departure> {
     let name = guild_name(db, guild)?.unwrap_or_default();
     db.execute(
         "DELETE FROM guild_members WHERE character_id = ?1 AND guild_id = ?2",
         params![character, guild],
+    )?;
+    db.execute(
+        "DELETE FROM guild_invitations WHERE inviter_id = ?1",
+        [character],
     )?;
     db.execute(
         "INSERT INTO guild_departures(character_id, left_at) VALUES (?1, ?2)
@@ -269,11 +297,19 @@ impl Store {
         Ok(seat(&self.connection, character)?.is_some_and(|seat| seat.may(AUTHORITY_INVITE)))
     }
 
+    /// When `character` may found or join a guild again, if it left one too recently.
+    pub fn guild_wait(&self, character: i32, rejoin_seconds: i64, now: i64) -> Result<Option<i64>> {
+        wait(&self.connection, character, rejoin_seconds, now)
+    }
+
+    /// The guild called `name` in any case.
     pub fn guild_named(&self, name: &str) -> Result<Option<i32>> {
         self.connection
-            .query_row("SELECT id FROM guilds WHERE name = ?1", [name], |row| {
-                row.get(0)
-            })
+            .query_row(
+                "SELECT id FROM guilds WHERE name_key = ?1",
+                [name_key(name)],
+                |row| row.get(0),
+            )
             .optional()
     }
 
@@ -370,11 +406,17 @@ impl Store {
         if level.is_none_or(|level| level < new.min_level) {
             return Ok(Err(GuildRefusal::NotAllowed));
         }
+        if let Some(until) = wait(&tx, founder, new.rejoin_seconds, now)? {
+            return Ok(Err(GuildRefusal::TooSoon(until)));
+        }
+        if let Some(until) = wait(&tx, other, new.rejoin_seconds, now)? {
+            return Ok(Err(GuildRefusal::OtherTooSoon(until)));
+        }
         let guild: Option<i32> = tx
             .query_row(
-                "INSERT INTO guilds(name, leader_id, founded) VALUES (?1, ?2, ?3)
-                 ON CONFLICT(name) DO NOTHING RETURNING id",
-                params![new.name, founder, now],
+                "INSERT INTO guilds(name, name_key, leader_id, founded) VALUES (?1, ?2, ?3, ?4)
+                 ON CONFLICT(name_key) DO NOTHING RETURNING id",
+                params![new.name, name_key(new.name), founder, now],
                 |row| row.get(0),
             )
             .optional()?;
@@ -399,8 +441,8 @@ impl Store {
         Ok(Ok(guild))
     }
 
-    /// Makes `character` a member. `invited` asks for an invitation whose sender still is in
-    /// the guild; the other founders of a new guild need none.
+    /// Makes `character` a member. `invited` asks for an invitation; the other founders of a
+    /// new guild need none.
     pub fn join_guild(
         &mut self,
         character: i32,
@@ -420,10 +462,8 @@ impl Store {
         }
         if invited
             && !tx.query_row(
-                "SELECT EXISTS(SELECT 1 FROM guild_invitations i
-                               JOIN guild_members m
-                                 ON m.character_id = i.inviter_id AND m.guild_id = i.guild_id
-                               WHERE i.character_id = ?1 AND i.guild_id = ?2)",
+                "SELECT EXISTS(SELECT 1 FROM guild_invitations
+                               WHERE character_id = ?1 AND guild_id = ?2)",
                 [character, guild],
                 |row| row.get::<_, bool>(0),
             )?
@@ -443,16 +483,7 @@ impl Store {
         if characters >= limits.characters || (accounts >= limits.accounts && !known) {
             return Ok(Err(GuildRefusal::Full));
         }
-        let left: Option<i64> = tx
-            .query_row(
-                "SELECT left_at FROM guild_departures WHERE character_id = ?1",
-                [character],
-                |row| row.get(0),
-            )
-            .optional()?;
-        if let Some(until) = left.map(|left| left + limits.rejoin_seconds)
-            && now < until
-        {
+        if let Some(until) = wait(&tx, character, limits.rejoin_seconds, now)? {
             return Ok(Err(GuildRefusal::TooSoon(until)));
         }
         enroll(&tx, character, guild, MEMBER_RANK)?;
@@ -767,6 +798,7 @@ mod tests {
             member_rank: "Recruit",
             min_level: 8,
             cost: 1_000,
+            rejoin_seconds: LIMITS.rejoin_seconds,
         }
     }
 
@@ -847,7 +879,8 @@ mod tests {
             db.invite_to_guild(1, 5).unwrap(),
             Err(GuildRefusal::OtherInGuild)
         );
-        // An invitation ends with its sender's membership, and can be turned down.
+        // Nobody joins without an invitation. One ends with its sender's membership, so that
+        // somebody else can invite again, and can be turned down.
         assert_eq!(
             db.join_guild(6, wolves, true, LIMITS, NOW).unwrap(),
             Err(GuildRefusal::NotInvited)
@@ -864,10 +897,12 @@ mod tests {
         .unwrap();
         db.invite_to_guild(4, 6).unwrap().unwrap();
         db.leave_guild(4, NOW).unwrap().unwrap();
+        assert!(db.guild_invitations(6).unwrap().is_empty());
         assert_eq!(
             db.join_guild(6, bears, true, LIMITS, NOW).unwrap(),
             Err(GuildRefusal::NotInvited)
         );
+        assert_eq!(db.invite_to_guild(3, 6).unwrap(), Ok("Bears".into()));
         assert!(db.decline_guild(6, bears).unwrap());
         assert!(!db.decline_guild(6, bears).unwrap());
     }
@@ -903,6 +938,43 @@ mod tests {
         assert_eq!(
             db.join_guild(6, 99, false, LIMITS, NOW).unwrap(),
             Err(GuildRefusal::NoSuchGuild)
+        );
+    }
+
+    #[test]
+    fn founders_wait_after_leaving_a_guild() {
+        let mut db = store();
+        let guild = founded(&mut db);
+        for member in [3, 5] {
+            db.join_guild(member, guild, false, LIMITS, NOW)
+                .unwrap()
+                .unwrap();
+        }
+        db.leave_guild(3, NOW).unwrap().unwrap();
+        assert_eq!(db.guild_wait(3, 100, NOW + 99).unwrap(), Some(NOW + 100));
+        assert_eq!(db.guild_wait(3, 100, NOW + 100).unwrap(), None);
+        assert_eq!(
+            db.found_guild(3, 4, &new("Bears"), NOW + 99).unwrap(),
+            Err(GuildRefusal::TooSoon(NOW + 100))
+        );
+        assert_eq!(
+            db.found_guild(4, 3, &new("Bears"), NOW + 99).unwrap(),
+            Err(GuildRefusal::OtherTooSoon(NOW + 100))
+        );
+        assert_eq!(db.money(3).unwrap() + db.money(4).unwrap(), 3_000);
+        db.found_guild(3, 4, &new("Bears"), NOW + 100)
+            .unwrap()
+            .unwrap();
+    }
+
+    #[test]
+    fn names_that_differ_only_in_case_are_one_name() {
+        let mut db = store();
+        let guild = db.found_guild(1, 2, &new("Wölfe"), NOW).unwrap().unwrap();
+        assert_eq!(db.guild_named("WÖLFE").unwrap(), Some(guild));
+        assert_eq!(
+            db.found_guild(3, 4, &new("WÖLFE"), NOW).unwrap(),
+            Err(GuildRefusal::NameTaken)
         );
     }
 

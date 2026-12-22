@@ -12,9 +12,10 @@ use std::{io, sync::Arc, time::Instant};
 use tera_database::{Departure, Guild, GuildLimits, GuildRefusal, NewGuild, Store};
 use tera_datacenter::{GuildRules, RuntimeCatalog};
 use tera_protocol::{opcode, packets::*, wire::Packet};
+use unicode_script::{Script, UnicodeScript};
 
 use crate::{
-    guild::{Answered, CONTRACT, ONLINE, Outcome, Proposal, member_update},
+    guild::{Answered, CONTRACT, NAME_UNITS, ONLINE, Outcome, Proposal, member_update},
     handlers::party::ARBITER_YES,
     online::{Players, WorkEvent, find_player},
     persistence::with_database,
@@ -93,8 +94,9 @@ pub async fn contract(
     }
 }
 
-/// Asks the founder's party whether to found the guild. A founder without the level or the
-/// money gets no answer: the client checks both before it asks.
+/// Asks the founder's party whether to found the guild: everyone who may be in a guild now. A
+/// founder without the level or the money gets no answer, because the client checks both
+/// before it asks.
 async fn propose(ctx: &ServerContext, founder: i32, data: Vec<u8>) -> io::Result<Frames> {
     if ctx.players.lock().guilds.tag(founder).is_some() {
         return system_message("SMT_GC_SYSMSG_ALREADY_IN_GUILD", &[]);
@@ -121,57 +123,99 @@ async fn propose(ctx: &ServerContext, founder: i32, data: Vec<u8>) -> io::Result
             return Ok(Vec::new());
         };
         let money = hall.store.money(founder).map_err(io::Error::other)?;
-        let mut online = hall.players.lock();
-        let founder_name = online
+        let founder_name = hall
+            .players
+            .lock()
             .players
             .get(&founder)
-            .filter(|player| player.level >= level)
+            .filter(|player| player.level >= level && money >= cost)
             .map(|player| player.name.clone());
-        if let Some(founder_name) = founder_name
-            && money >= cost
-        {
-            let proposal = Proposal {
-                founder,
-                founder_name,
-                name,
-                leader_rank,
-                member_rank,
-                data,
-            };
-            online.propose_guild(proposal, &party, Instant::now())?;
+        let Some(founder_name) = founder_name else {
+            return Ok(Vec::new());
+        };
+        if let Some(until) = hall.wait(founder)? {
+            return founding_refusal(GuildRefusal::TooSoon(until), &name, "");
         }
-        Ok(Vec::new())
+        let taken = hall.store.guild_named(&name).map_err(io::Error::other)?;
+        if taken.is_some() {
+            return founding_refusal(GuildRefusal::NameTaken, &name, "");
+        }
+        let (members, mut frames) = hall.possible_founders(&party)?;
+        if members.is_empty() {
+            return Ok(frames);
+        }
+        let proposal = Proposal {
+            founder,
+            founder_name,
+            name,
+            leader_rank,
+            member_rank,
+        };
+        let asked = hall
+            .players
+            .lock()
+            .propose_guild(proposal, &members, Instant::now())?;
+        if asked {
+            frames.extend(system_message("SMT_GUILD_MAKE_MESSAGE_SEND_TO_PARTY", &[])?);
+        }
+        Ok(frames)
     })
     .await
 }
 
-/// The guild name and the names of its two first ranks in the data of contract 10: fixed
-/// fields of 37, 16 and 16 UTF-16 units.
+/// The guild name and the names of its two first ranks in the data of contract 10. The ranks
+/// need two different names.
 fn founding_names(data: &[u8]) -> Option<[String; 3]> {
-    let field = |units: std::ops::Range<usize>| {
-        let units: Vec<u16> = data
-            .get(units.start * 2..units.end * 2)?
-            .as_chunks::<2>()
-            .0
+    let (units, []) = data.as_chunks::<2>() else {
+        return None;
+    };
+    if units.len() != NAME_UNITS.iter().sum::<usize>() {
+        return None;
+    }
+    let mut rest = units;
+    let mut field = |length: usize| {
+        let (field, others) = rest.split_at(length);
+        rest = others;
+        let text: Vec<u16> = field
             .iter()
             .map(|&unit| u16::from_le_bytes(unit))
             .take_while(|&unit| unit != 0)
             .collect();
-        String::from_utf16(&units).ok()
+        String::from_utf16(&text).ok()
     };
-    let names = [field(0..37)?, field(37..53)?, field(53..69)?];
-    (fits(&names[0], GUILD_NAME) && names[1..].iter().all(|name| rank_name(name))).then_some(names)
+    let [guild, leader, member] = NAME_UNITS;
+    let guild = field(guild)?;
+    let (leader, member) = (field(leader)?, field(member)?);
+    let (leader, member) = (leader.trim(), member.trim());
+    (fits(&guild, GUILD_NAME) && rank_name(leader) && rank_name(member) && leader != member)
+        .then(|| [guild, leader.into(), member.into()])
 }
 
-/// Why nobody may found a guild called `name`. The client's own messages name both rules.
+/// Why nobody may found a guild called `name`. The client's own messages name spaces and
+/// special letters. Letters of several scripts are refused too, because names could look the
+/// same (an emulator choice).
 fn name_refusal(name: &str) -> Option<&'static str> {
     if name.contains(char::is_whitespace) {
         Some("SMT_GUILD_NAME_WHITESPACE")
-    } else if !name.chars().all(char::is_alphanumeric) {
+    } else if !name.chars().all(char::is_alphanumeric) || mixes_scripts(name) {
         Some("SMT_GUILD_NAME_SPECIAL_LETTER")
     } else {
         None
     }
+}
+
+/// Whether `name` has letters of more than one script. The East Asian ones are written
+/// together and count as one.
+fn mixes_scripts(name: &str) -> bool {
+    let mut scripts = name.chars().filter_map(|letter| match letter.script() {
+        Script::Common | Script::Inherited => None,
+        Script::Hiragana | Script::Katakana | Script::Hangul | Script::Bopomofo => {
+            Some(Script::Han)
+        }
+        script => Some(script),
+    });
+    let first = scripts.next();
+    scripts.any(|script| Some(script) != first)
 }
 
 fn fits(text: &str, most: usize) -> bool {
@@ -183,22 +227,23 @@ fn rank_name(name: &str) -> bool {
     fits(name, RANK_NAME) && !name.contains(|c: char| c.is_control() || "<>&".contains(c))
 }
 
-/// The character enters the world after its login: it sees its guild and open invitations,
-/// and the guild hears of it.
-pub async fn login(ctx: &ServerContext, player: i32) -> io::Result<()> {
+/// The character enters the world after its login, and its guild hears of it. Returns what
+/// the player sees of its guild and open invitations.
+pub async fn login(ctx: &ServerContext, player: i32) -> io::Result<Frames> {
     in_hall(ctx, move |hall| {
         let guild = hall.players.lock().guilds.enter(player);
+        let mut own = Vec::new();
         let invitations = hall.invitations(player)?;
         if invitations != 0 {
-            hall.tell(player, &[frames::invitation_count(invitations)?]);
+            own.push(frames::invitation_count(invitations)?);
         }
         let Some(guild) = guild else {
-            return Ok(());
+            return Ok(own);
         };
         let Some(guild) = hall.guild(guild)? else {
-            return Ok(());
+            return Ok(own);
         };
-        let mut own = vec![hall.info(&guild, player, CHANGED)?];
+        own.push(hall.info(&guild, player, CHANGED)?);
         if !guild.announcement.is_empty() {
             own.push(
                 S_GUILD_ANNOUNCE {
@@ -207,7 +252,6 @@ pub async fn login(ctx: &ServerContext, player: i32) -> io::Result<()> {
                 .encode()?,
             );
         }
-        hall.tell(player, &own);
         if let Some(member) = guild.member(player) {
             let mut news = vec![member_update(member, ONLINE)?];
             news.extend(system_message(
@@ -216,7 +260,7 @@ pub async fn login(ctx: &ServerContext, player: i32) -> io::Result<()> {
             )?);
             hall.tell_guild(guild.id, &news, Some(player));
         }
-        Ok(())
+        Ok(own)
     })
     .await
 }
@@ -339,6 +383,44 @@ impl Hall<'_> {
         Ok(guilds.map_err(io::Error::other)?.len())
     }
 
+    /// When `character` may be in a guild again, if it left one too recently.
+    fn wait(&self, character: i32) -> io::Result<Option<i64>> {
+        self.store
+            .guild_wait(character, limits().rejoin_seconds, unix_now())
+            .map_err(io::Error::other)
+    }
+
+    /// Who of a founder's `party` can found a guild with it, and what the founder reads about
+    /// the others.
+    fn possible_founders(&self, party: &[i32]) -> io::Result<(Vec<i32>, Frames)> {
+        let (mut free, mut frames, mut taken) = (Vec::new(), Vec::new(), false);
+        for &member in party {
+            let name = {
+                let online = self.players.lock();
+                if online.guilds.tag(member).is_some() {
+                    taken = true;
+                    continue;
+                }
+                match online.players.get(&member) {
+                    Some(player) => player.name.clone(),
+                    None => continue,
+                }
+            };
+            match self.wait(member)? {
+                Some(until) => frames.extend(founding_refusal(
+                    GuildRefusal::OtherTooSoon(until),
+                    "",
+                    &name,
+                )?),
+                None => free.push(member),
+            }
+        }
+        if free.is_empty() && taken {
+            frames.extend(system_message("SMT_GC_MSGBOX_CREATERESULT_4", &[])?);
+        }
+        Ok((free, frames))
+    }
+
     fn info(&self, guild: &Guild, viewer: i32, kind: i32) -> io::Result<Vec<u8>> {
         let online = self.players.lock();
         frames::info(guild, self.rules(), &online.guilds, viewer, kind)
@@ -354,6 +436,11 @@ impl Hall<'_> {
 
     fn tell_guild(&self, guild: i32, frames: &[Vec<u8>], except: Option<i32>) {
         self.players.lock().guilds.tell_guild(guild, frames, except);
+    }
+
+    fn name(&self, character: i32) -> io::Result<String> {
+        let name = self.store.character_name(character);
+        Ok(name.map_err(io::Error::other)?.unwrap_or_default())
     }
 
     /// Shows a character's stored guild and rank over it.
@@ -406,15 +493,14 @@ impl Hall<'_> {
             }
             (true, Outcome::Failed) => {}
             (false, _) => {
-                let online = self.players.lock();
-                let name = |id| {
-                    let player = online.players.get(&id);
-                    player.map_or("", |player| player.name.as_str())
-                };
                 let news = system_message(
                     "SMT_GC_MSGBOX_APPLYRESULT_2",
-                    &[("Name1", name(member)), ("Name2", name(founder))],
+                    &[
+                        ("Name1", &self.name(member)?),
+                        ("Name2", &self.name(founder)?),
+                    ],
                 )?;
+                let mut online = self.players.lock();
                 online.guilds.tell(founder, &news);
                 online.guilds.tell(member, &news);
             }
@@ -438,6 +524,7 @@ impl Hall<'_> {
             member_rank,
             min_level,
             cost,
+            rejoin_seconds: limits().rejoin_seconds,
         };
         let founded = self
             .store
@@ -449,7 +536,8 @@ impl Hall<'_> {
                 self.players
                     .lock()
                     .set_founding_outcome(id, Outcome::Failed);
-                self.tell(founder, &refusal_message(refusal, name)?);
+                let other = self.name(member)?;
+                self.tell(founder, &founding_refusal(refusal, name, &other)?);
                 return Ok(());
             }
         };
@@ -490,7 +578,7 @@ impl Hall<'_> {
             return system_message("SMT_INVITE_GUILD_FAIL_MSG", &[]);
         }
         if !self.store.may_invite(inviter).map_err(io::Error::other)? {
-            return refusal_message(GuildRefusal::NoAuthority, "");
+            return refusal_message(GuildRefusal::NoAuthority);
         }
         let target = if target == 0 {
             find_player(self.players, name)
@@ -500,6 +588,13 @@ impl Hall<'_> {
         let Some(target) = target else {
             return system_message("SMT_INVITE_GUILD_FAIL_MSG", &[]);
         };
+        let blocked = self
+            .store
+            .blocks(target.id, &self.name(inviter)?)
+            .map_err(io::Error::other)?;
+        if blocked {
+            return system_message("SMT_FRIEND_BLOCKED_USER", &[]);
+        }
         let user = [("userName", target.name.as_str())];
         let invited = self
             .store
@@ -510,7 +605,7 @@ impl Hall<'_> {
             Err(GuildRefusal::OtherInGuild) => {
                 return system_message("SMT_GUILD_CANNOT_INVITE_BECAUSE_ALREADY_GUILD_JOIN", &user);
             }
-            Err(refusal) => return refusal_message(refusal, ""),
+            Err(refusal) => return refusal_message(refusal),
         };
         let mut news = vec![frames::invitation_count(self.invitations(target.id)?)?];
         news.extend(system_message(
@@ -544,7 +639,7 @@ impl Hall<'_> {
             .join_guild(player, guild, true, limits(), unix_now())
             .map_err(io::Error::other)?;
         if let Err(refusal) = joined {
-            return refusal_message(refusal, "");
+            return refusal_message(refusal);
         }
         self.joined(guild, player)?;
         Ok(Vec::new())
@@ -582,18 +677,31 @@ fn limits() -> GuildLimits {
     }
 }
 
-/// What a player reads when founding, inviting or joining was refused; nothing where the
-/// client already prevents it.
-fn refusal_message(refusal: GuildRefusal, guild: &str) -> io::Result<Frames> {
+/// What a founder reads when the guild called `guild` was not founded with `other`.
+fn founding_refusal(refusal: GuildRefusal, guild: &str, other: &str) -> io::Result<Frames> {
+    match refusal {
+        GuildRefusal::NameTaken => system_message(
+            "SMT_GUILD_CANT_MAKE_GUILD_ALREADY_NAME",
+            &[("GuildName", guild)],
+        ),
+        GuildRefusal::NotEnoughMoney => system_message("SMT_INVEN_NOT_ENOUGH_MONEY", &[]),
+        GuildRefusal::TooSoon(until) => system_message(
+            "SMT_CANNOT_GUILD_CREATE_COOLTIME",
+            &[("dateTime", &until.to_string())],
+        ),
+        GuildRefusal::OtherTooSoon(until) => system_message(
+            "SMT_CANNOT_GUILD_CREATE_JOIN_COOLTIME",
+            &[("USERNAME", other), ("dateTime", &until.to_string())],
+        ),
+        _ => refusal_message(refusal),
+    }
+}
+
+/// What a player reads when inviting or joining was refused; nothing where the client already
+/// prevents it.
+fn refusal_message(refusal: GuildRefusal) -> io::Result<Frames> {
     let name = match refusal {
         GuildRefusal::InGuild => "SMT_GC_SYSMSG_ALREADY_IN_GUILD",
-        GuildRefusal::NameTaken => {
-            return system_message(
-                "SMT_GUILD_CANT_MAKE_GUILD_ALREADY_NAME",
-                &[("GuildName", guild)],
-            );
-        }
-        GuildRefusal::NotEnoughMoney => "SMT_INVEN_NOT_ENOUGH_MONEY",
         GuildRefusal::NoSuchGuild => "SMT_GUILD_NOT_EXIST",
         GuildRefusal::NotInvited => "SMT_GUILD_CANNOT_APPLY",
         GuildRefusal::AlreadyInvited => "SMT_INVITE_GUILD_FAIL_BECAUSE_ALREADY",
@@ -605,7 +713,11 @@ fn refusal_message(refusal: GuildRefusal, guild: &str) -> io::Result<Frames> {
                 &[("dateTime", &until.to_string())],
             );
         }
-        GuildRefusal::OtherInGuild | GuildRefusal::NotAllowed => return Ok(Vec::new()),
+        GuildRefusal::OtherInGuild
+        | GuildRefusal::NameTaken
+        | GuildRefusal::NotEnoughMoney
+        | GuildRefusal::OtherTooSoon(_)
+        | GuildRefusal::NotAllowed => return Ok(Vec::new()),
     };
     system_message(name, &[])
 }
@@ -632,7 +744,16 @@ mod tests {
             founding_names(&sent),
             Some(["Wolves", "Master", "Recruit"].map(String::from))
         );
+        // Exactly this size, and two ranks that can be told apart.
         assert_eq!(founding_names(&sent[..137]), None);
+        assert_eq!(founding_names(&sent[..136]), None);
+        assert_eq!(founding_names(&[sent.as_slice(), &[0, 0]].concat()), None);
+        assert_eq!(
+            founding_names(&data("Wolves", " Master ", "Recruit")),
+            founding_names(&sent)
+        );
+        assert_eq!(founding_names(&data("Wolves", " ", "Recruit")), None);
+        assert_eq!(founding_names(&data("Wolves", "Same", "Same ")), None);
         assert_eq!(founding_names(&data("", "Master", "Recruit")), None);
         assert_eq!(founding_names(&data(&"x".repeat(37), "a", "b")), None);
         assert_eq!(founding_names(&data("Wolves", "<b>", "Recruit")), None);
@@ -643,5 +764,12 @@ mod tests {
         assert_eq!(name_refusal("Wölfe7"), None);
         assert_eq!(name_refusal("Two Words"), Some("SMT_GUILD_NAME_WHITESPACE"));
         assert_eq!(name_refusal("<b>"), Some("SMT_GUILD_NAME_SPECIAL_LETTER"));
+        // One script per name: the second letter is a Cyrillic o.
+        assert_eq!(
+            name_refusal("W\u{43e}lves"),
+            Some("SMT_GUILD_NAME_SPECIAL_LETTER")
+        );
+        assert_eq!(name_refusal("Волки7"), None);
+        assert_eq!(name_refusal("狼のギルド"), None);
     }
 }

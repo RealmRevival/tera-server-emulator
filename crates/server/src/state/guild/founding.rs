@@ -14,15 +14,35 @@ use crate::online::{Online, game_id};
 
 pub(crate) const CONTRACT: i32 = 10;
 const DURATION: Duration = Duration::from_secs(20);
+/// How soon the same founder may ask its party again (an emulator choice).
+const PAUSE: Duration = Duration::from_secs(2);
+/// The UTF-16 units of the guild name and of the two rank names in the contract's data, each
+/// with a closing zero.
+pub(crate) const NAME_UNITS: [usize; 3] = [37, 16, 16];
 
-/// The guild a founder wants, with the request's own data for the others' question.
+/// The guild a founder wants.
 pub(crate) struct Proposal {
     pub founder: i32,
     pub founder_name: String,
     pub name: String,
     pub leader_rank: String,
     pub member_rank: String,
-    pub data: Vec<u8>,
+}
+
+impl Proposal {
+    /// The contract's data for the others' question.
+    fn data(&self) -> Vec<u8> {
+        [&self.name, &self.leader_rank, &self.member_rank]
+            .into_iter()
+            .zip(NAME_UNITS)
+            .flat_map(|(name, units)| {
+                name.encode_utf16()
+                    .chain(std::iter::repeat(0))
+                    .take(units)
+                    .flat_map(u16::to_le_bytes)
+            })
+            .collect()
+    }
 }
 
 /// What came of a proposal so far.
@@ -55,22 +75,28 @@ pub(crate) struct Answered<'a> {
 }
 
 impl Online {
-    /// Asks `members` whether to found the guild. A founder has one open proposal at a time.
+    /// Asks `members` whether to found the guild. A founder has one open proposal at a time
+    /// and pauses between two; `false` when nobody was asked.
     pub(crate) fn propose_guild(
         &mut self,
         proposal: Proposal,
         members: &[i32],
         now: Instant,
-    ) -> io::Result<()> {
+    ) -> io::Result<bool> {
         let founder = proposal.founder;
         let foundings = &mut self.guilds.foundings;
-        if foundings
-            .open
-            .values()
-            .any(|open| open.proposal.founder == founder)
+        let Some(session) = self.guilds.sessions.get_mut(&founder) else {
+            return Ok(false);
+        };
+        if session.proposed.is_some_and(|last| now < last + PAUSE)
+            || foundings
+                .open
+                .values()
+                .any(|open| open.proposal.founder == founder)
         {
-            return Ok(());
+            return Ok(false);
         }
+        session.proposed = Some(now);
         foundings.next_id += 1;
         let id = foundings.next_id;
         let question = S_BEGIN_THROUGH_ARBITER_CONTRACT {
@@ -78,7 +104,7 @@ impl Online {
             Type: CONTRACT as u32,
             Id: id as u32,
             ArbiterId: id as u32,
-            Data: proposal.data.clone(),
+            Data: proposal.data(),
             ..Default::default()
         }
         .encode()?;
@@ -94,7 +120,7 @@ impl Online {
         for &member in members {
             self.guilds.tell(member, std::slice::from_ref(&question));
         }
-        Ok(())
+        Ok(true)
     }
 
     /// Records the first answer of `member`. One who is in a guild by now has no say.
@@ -122,8 +148,8 @@ impl Online {
             Some(answer @ None) => *answer = Some(accept),
             _ => return Ok(None),
         }
-        if let Some(session) = guilds.sessions.get(&member) {
-            let _ = session.mailbox.try_send(end);
+        if let Some(session) = guilds.sessions.get_mut(&member) {
+            session.send(end);
         }
         Ok(Some(Answered {
             proposal: &founding.proposal,
@@ -274,16 +300,18 @@ mod tests {
             online.guilds.enter(id);
             inbox
         });
-        let proposal = Proposal {
+        assert!(online.propose_guild(wolves(), &[2, 3], now).unwrap());
+        (online, inboxes)
+    }
+
+    fn wolves() -> Proposal {
+        Proposal {
             founder: 1,
             founder_name: "Alice".into(),
             name: "Wolves".into(),
             leader_rank: "Master".into(),
             member_rank: "Recruit".into(),
-            data: vec![7; 138],
-        };
-        online.propose_guild(proposal, &[2, 3], now).unwrap();
-        (online, inboxes)
+        }
     }
 
     fn opcodes(inbox: &mut Inbox) -> Vec<u16> {
@@ -299,7 +327,10 @@ mod tests {
         let question = boris.try_recv().unwrap();
         let question = S_BEGIN_THROUGH_ARBITER_CONTRACT::decode(&question).unwrap();
         assert_eq!((question.SenderName.as_str(), question.Type), ("Alice", 10));
-        assert_eq!(question.Data, [7; 138]);
+        assert_eq!(question.Data.len(), 138);
+        assert_eq!(question.Data[..4], [b'W', 0, b'o', 0]);
+        assert_eq!(question.Data[74..78], [b'M', 0, b'a', 0]);
+        assert_eq!(question.Data[106..110], [b'R', 0, b'e', 0]);
         online
             .answer_founding(1, 2, false, now + DURATION / 2)
             .unwrap()
@@ -321,6 +352,19 @@ mod tests {
                 .unwrap()
                 .is_none()
         );
+    }
+
+    #[test]
+    fn a_founder_pauses_between_two_proposals() {
+        let now = Instant::now();
+        let (mut online, [mut alice, ..]) = proposal(now);
+        let later = now + PAUSE;
+        assert!(!online.propose_guild(wolves(), &[2, 3], later).unwrap());
+        online.cancel_founding(1).unwrap();
+        assert_eq!(opcodes(&mut alice), [opcode::S_CANCEL_CONTRACT]);
+        let early = later - Duration::from_millis(1);
+        assert!(!online.propose_guild(wolves(), &[2, 3], early).unwrap());
+        assert!(online.propose_guild(wolves(), &[2, 3], later).unwrap());
     }
 
     #[test]

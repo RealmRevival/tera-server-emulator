@@ -22,12 +22,13 @@ use super::{
 /// The longest announcement, in UTF-16 units.
 const ANNOUNCEMENT: usize = 200;
 
-/// An announcement as it is stored and shown: one line, without markup of its own, cut to
-/// the longest length.
+/// An announcement as it is stored and shown: with plain line feeds, without markup of its
+/// own, cut to the longest length.
 fn announcement(text: &str) -> String {
     let mut shown = String::new();
     let mut length = 0;
-    for letter in text.chars().filter(|letter| !letter.is_control()) {
+    let letters = text.chars();
+    for letter in letters.filter(|&letter| letter == '\n' || !letter.is_control()) {
         let mut own = [0; 4];
         let part = match letter {
             '<' => "&lt;",
@@ -185,9 +186,7 @@ impl Hall<'_> {
         own.push(S_LEAVE_GUILD {}.encode()?);
         self.tell(player, &own);
         self.players.lock().set_guild(player, None)?;
-        let name = self.store.character_name(player);
-        let name = name.map_err(io::Error::other)?.unwrap_or_default();
-        let news = system_message(news, &[("UserName", &name)])?;
+        let news = system_message(news, &[("UserName", &self.name(player)?)])?;
         self.tell_guild(departure.guild, &news, None);
         self.after_departure(departure)
     }
@@ -198,6 +197,8 @@ impl Hall<'_> {
             let end = [S_DESTROY_GUILD {}.encode()?];
             for &member in &departure.members {
                 self.tell(member, &end);
+            }
+            for &member in &departure.members {
                 self.players.lock().set_guild(member, None)?;
             }
             return Ok(());
@@ -219,8 +220,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn announcements_lose_markup_and_line_breaks_and_end_at_the_limit() {
-        assert_eq!(announcement("a\r\n<b> & c"), "a&lt;b&gt; & c");
+    fn announcements_keep_lines_lose_markup_and_end_at_the_limit() {
+        assert_eq!(announcement("a\r\n<b>\t & c\n"), "a\n&lt;b&gt; & c\n");
         assert_eq!(announcement(&"x".repeat(300)).len(), ANNOUNCEMENT);
         // An escaped letter is kept whole or not at all.
         let text = format!("{}<", "x".repeat(198));

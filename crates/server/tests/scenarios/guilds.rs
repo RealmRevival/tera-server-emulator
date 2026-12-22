@@ -131,6 +131,18 @@ async fn read_message(client: &mut TestClient, name: &str, params: &[(&str, &str
     while client.receive_next::<S_SYSTEM_MESSAGE>().await.Message != expected {}
 }
 
+/// Reads until the system message `name` arrives, with `params` before the end of the wait.
+async fn read_cooldown(client: &mut TestClient, name: &str, params: &str) {
+    let id = tera_protocol::sysmsg::id(name).unwrap();
+    let expected = format!("@{id}{params}\x0bdateTime\x0b");
+    loop {
+        let message = client.receive_next::<S_SYSTEM_MESSAGE>().await.Message;
+        if message.starts_with(&expected) {
+            return;
+        }
+    }
+}
+
 /// Asserts that the server sends nothing more about guilds before it answers a ping.
 async fn hears_nothing(client: &mut TestClient) {
     client
@@ -217,6 +229,7 @@ async fn a_party_founds_a_guild_with_the_first_yes() {
     form_party(&mut alice, &mut clara, "Clara").await;
 
     alice.send(founding("Wolves")).await;
+    read_message(&mut alice, "SMT_GUILD_MAKE_MESSAGE_SEND_TO_PARTY", &[]).await;
     let question = asked(&mut boris).await;
     assert_eq!(question.SenderName, "Alice");
     assert_eq!(question.Data, founding("Wolves").Data);
@@ -232,7 +245,21 @@ async fn a_party_founds_a_guild_with_the_first_yes() {
         (&mut alice, "Clara", "Master"),
         (&mut clara, "Alice", "Recruit"),
     ] {
-        let result = client.receive_next::<S_CREATE_GUILD_RESULT>().await;
+        // The founder's purse is shown too, before or after the rest.
+        let (mut result, mut info, mut purse) = (None, None, None);
+        while result.is_none() || info.is_none() || (other == "Clara" && purse.is_none()) {
+            let bytes = client.read().await;
+            match field_u16(&bytes, 2).unwrap() {
+                opcode::S_CREATE_GUILD_RESULT => {
+                    result = Some(S_CREATE_GUILD_RESULT::decode(&bytes).unwrap());
+                }
+                opcode::S_GUILD_INFO => info = Some(S_GUILD_INFO::decode(&bytes).unwrap()),
+                opcode::S_ITEMLIST => purse = Some(S_ITEMLIST::decode(&bytes).unwrap().Money),
+                _ => {}
+            }
+        }
+        assert_eq!(purse, (other == "Clara").then_some(PURSE - PRICE));
+        let (result, info) = (result.unwrap(), info.unwrap());
         assert_eq!(
             (
                 result.Founded,
@@ -241,7 +268,6 @@ async fn a_party_founds_a_guild_with_the_first_yes() {
             ),
             (true, "Wolves", other)
         );
-        let info = client.receive_next::<S_GUILD_INFO>().await;
         assert_eq!((info.Kind, info.RankName.as_str()), (0, rank));
         assert_eq!((info.LeaderId, info.LeaderName.as_str()), (1, "Alice"));
         assert_eq!((info.Characters, info.Accounts, info.Online), (2, 2, 2));
@@ -249,9 +275,7 @@ async fn a_party_founds_a_guild_with_the_first_yes() {
         let ranks: Vec<_> = info.Ranks.iter().map(|rank| rank.Name.as_str()).collect();
         assert_eq!(ranks, ["Master", "Recruit"]);
     }
-    // The founder's purse is shown at once, and Boris sees both guild names.
-    let purse = alice.receive_next::<S_ITEMLIST>().await;
-    assert_eq!(purse.Money, PURSE - PRICE);
+    // Boris sees both guild names.
     assert_eq!(name_over(&mut boris, 1).await, named("Wolves", "Master"));
     assert_eq!(name_over(&mut boris, 3).await, named("Wolves", "Recruit"));
     // Boris may answer once only.
@@ -276,7 +300,8 @@ async fn founding_fails_for_a_bad_or_taken_name_or_an_empty_purse() {
     let mut boris = world.boris().await;
     form_party(&mut alice, &mut boris, "Boris").await;
     world.sql(
-        "INSERT INTO guilds(id, name, leader_id, founded) VALUES (9, 'Wolves', 3, 1);
+        "INSERT INTO guilds(id, name, name_key, leader_id, founded)
+             VALUES (9, 'Wolves', 'wolves', 3, 1);
          INSERT INTO guild_ranks(guild_id, id, name) VALUES (9, 1, 'Master'), (9, 2, 'Recruit');
          INSERT INTO guild_members(character_id, guild_id, rank_id) VALUES (3, 9, 1);",
     );
@@ -285,6 +310,11 @@ async fn founding_fails_for_a_bad_or_taken_name_or_an_empty_purse() {
     read_message(&mut alice, "SMT_GUILD_NAME_WHITESPACE", &[]).await;
     alice.send(founding("<b>")).await;
     read_message(&mut alice, "SMT_GUILD_NAME_SPECIAL_LETTER", &[]).await;
+
+    let taken = [("GuildName", "wolves")];
+    alice.send(founding("wolves")).await;
+    read_message(&mut alice, "SMT_GUILD_CANT_MAKE_GUILD_ALREADY_NAME", &taken).await;
+    hears_nothing(&mut boris).await;
 
     // Everyone says no.
     alice.send(founding("Bears")).await;
@@ -296,11 +326,13 @@ async fn founding_fails_for_a_bad_or_taken_name_or_an_empty_purse() {
     );
     assert!(!alice.receive_next::<S_CREATE_GUILD_RESULT>().await.Founded);
 
-    alice.send(founding("wolves")).await;
-    let question = asked(&mut boris).await;
-    boris.send(arbiter_reply("Alice", &question, true)).await;
-    let taken = [("GuildName", "wolves")];
-    read_message(&mut alice, "SMT_GUILD_CANT_MAKE_GUILD_ALREADY_NAME", &taken).await;
+    // Asked again at once, the party is left in peace.
+    alice.send(founding("Bears")).await;
+    ping_past(&mut alice).await;
+    let refused = [("Name1", "Boris"), ("Name2", "Alice")];
+    read_message(&mut boris, "SMT_GC_MSGBOX_APPLYRESULT_2", &refused).await;
+    hears_nothing(&mut boris).await;
+    tokio::time::sleep(Duration::from_secs(2)).await;
 
     // The money is gone by the time Boris agrees.
     alice.send(founding("Bears")).await;
@@ -360,6 +392,20 @@ async fn an_invited_player_joins_chats_and_leaves() {
     alice.send(invite("Boris")).await;
     let already = "SMT_GUILD_CANNOT_INVITE_BECAUSE_ALREADY_GUILD_JOIN";
     read_message(&mut alice, already, &target).await;
+    let block = C_BLOCK_USER {
+        Name: "Alice".into(),
+        ServerId: 2800,
+    };
+    clara.send(block).await;
+    let blocked = clara.receive_next::<S_USER_BLOCK_LIST>().await.BlockList;
+    alice.send(invite("Clara")).await;
+    read_message(&mut alice, "SMT_FRIEND_BLOCKED_USER", &[]).await;
+    let unblock = C_REMOVE_BLOCKED_USER {
+        PlayerId: blocked[0].Id,
+        ServerId: 2800,
+    };
+    clara.send(unblock).await;
+    clara.receive_next::<S_USER_BLOCK_LIST>().await;
     let target = [("userName", "Clara")];
     alice.send(invite("Clara")).await;
     read_message(
@@ -450,7 +496,8 @@ async fn an_invited_player_joins_chats_and_leaves() {
     assert_eq!(member_list(&mut alice, guild).await[2].2, 2);
     drop(clara);
     let mut clara = world.clara().await;
-    let info = clara.receive_next::<S_GUILD_INFO>().await;
+    // The guild is part of the world entry, ahead of everyone who stands around.
+    let info = clara.receive::<S_GUILD_INFO>().await;
     assert_eq!((info.GuildId, info.Online), (guild, 3));
     let member = boris.receive_next::<S_UPDATE_GUILD_MEMBER>().await;
     assert_eq!((member.PlayerId, member.Status), (3, 0));
@@ -458,6 +505,27 @@ async fn an_invited_player_joins_chats_and_leaves() {
     let returned = boris.receive_next::<S_CHAT>();
     clara.send(chat("Back")).await;
     assert_eq!(returned.await.Message, "Back");
+
+    // The member list knows where Clara went.
+    clara
+        .send(C_VISIT_NEW_SECTION {
+            MapId: 1,
+            GuardId: 24,
+            SectionId: 183_001,
+        })
+        .await;
+    clara.receive_next::<S_VISIT_NEW_SECTION>().await;
+    let request = C_REQUEST_GUILD_INFO {
+        GuildId: guild,
+        Kind: 5,
+    };
+    alice.send(request).await;
+    let list = alice.receive_next::<S_GUILD_MEMBER_LIST>().await;
+    let entry = &list.Members[2];
+    assert_eq!(
+        (entry.WorldId, entry.GuardId, entry.SectionId),
+        (1, 24, 183_001)
+    );
 
     // Boris leaves, loses the name and has to wait before he joins again.
     send_empty(&mut boris, opcode::C_LEAVE_GUILD).await;
@@ -482,13 +550,7 @@ async fn an_invited_player_joins_chats_and_leaves() {
             ..Default::default()
         })
         .await;
-    let wait = tera_protocol::sysmsg::id("SMT_CANNOT_GUILD_JOIN_COOLTIME").unwrap();
-    loop {
-        let message = boris.receive_next::<S_SYSTEM_MESSAGE>().await.Message;
-        if message.starts_with(&format!("@{wait}\x0bdateTime\x0b")) {
-            break;
-        }
-    }
+    read_cooldown(&mut boris, "SMT_CANNOT_GUILD_JOIN_COOLTIME", "").await;
     world.end(vec![alice, boris, clara]).await;
 }
 
@@ -528,10 +590,10 @@ async fn the_leader_manages_ranks_the_announcement_and_the_members() {
     let member = clara.receive_next::<S_UPDATE_GUILD_MEMBER>().await;
     assert_eq!((member.PlayerId, member.RankId), (2, 3));
     assert_eq!(name_over(&mut clara, 2).await, named("Wolves", "Herald"));
-    boris.send(announcement("Raid <today>")).await;
+    boris.send(announcement("Raid <today>\r\nBe there")).await;
     for client in [&mut alice, &mut clara] {
         let shown = client.receive_next::<S_UPDATE_GUILD_ANNOUNCE>().await;
-        assert_eq!(shown.Text, "Raid &lt;today&gt;");
+        assert_eq!(shown.Text, "Raid &lt;today&gt;\nBe there");
     }
 
     // The new leader removes the old one and the rank; Boris becomes an ordinary member.
@@ -559,10 +621,28 @@ async fn the_leader_manages_ranks_the_announcement_and_the_members() {
         .map(|(name, rank, status)| (name.to_owned(), rank, status));
     assert_eq!(member_list(&mut boris, guild).await, left);
 
-    // Disbanding takes the names away and the window is empty again.
+    // Alice has to wait before she founds another guild, and then still needs somebody.
+    world.sql(&format!("UPDATE characters SET money = {PURSE}"));
+    alice.send(founding("Bears")).await;
+    read_cooldown(&mut alice, "SMT_CANNOT_GUILD_CREATE_COOLTIME", "").await;
+    world.sql("DELETE FROM guild_departures;");
+    alice.send(founding("Bears")).await;
+    read_message(&mut alice, "SMT_GC_MSGBOX_CREATERESULT_4", &[]).await;
+    world.sql("INSERT INTO guild_departures(character_id, left_at) VALUES (1, unixepoch());");
+
+    // Disbanding takes the names away and the window is empty again. Everyone hears of the
+    // end before any name goes.
+    ping_past(&mut clara).await;
     send_empty(&mut clara, opcode::C_DESTROY_GUILD).await;
+    loop {
+        let code = field_u16(&clara.read().await, 2).unwrap();
+        assert_ne!(code, opcode::S_GUILD_NAME);
+        if code == opcode::S_DESTROY_GUILD {
+            break;
+        }
+    }
+    boris.receive_next::<S_DESTROY_GUILD>().await;
     for (client, id) in [(&mut boris, 2), (&mut clara, 3)] {
-        client.receive_next::<S_DESTROY_GUILD>().await;
         assert_eq!(name_over(client, id).await, named("", ""));
     }
     boris
@@ -573,6 +653,13 @@ async fn the_leader_manages_ranks_the_announcement_and_the_members() {
         .await;
     boris.receive_next::<S_EMPTY_GUILD_WINDOW>().await;
     read_message(&mut boris, "SMT_GUILD_NOT_EXIST", &[]).await;
+
+    // Boris may found one now, but not with Alice, who is not even asked.
+    ping_past(&mut alice).await;
+    boris.send(founding("Bears")).await;
+    let alone = "SMT_CANNOT_GUILD_CREATE_JOIN_COOLTIME";
+    read_cooldown(&mut boris, alone, "\x0bUSERNAME\x0bAlice").await;
+    hears_nothing(&mut alice).await;
     world.end(vec![alice, boris, clara]).await;
 }
 

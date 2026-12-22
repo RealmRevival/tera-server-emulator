@@ -340,7 +340,7 @@ pub fn chat(
             }
         }
         2 => {
-            let registry = players.lock();
+            let mut registry = players.lock();
             let Some(guild) = registry.guilds.tag(owner.Id).map(|tag| tag.guild) else {
                 return system_message("SMT_CHAT_CANT_INPUT_GUILD", &[]);
             };

@@ -257,7 +257,9 @@ CREATE TABLE IF NOT EXISTS character_titles (
 -- A guild keeps its leader: the leader's character cannot be deleted.
 CREATE TABLE IF NOT EXISTS guilds (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
-    name TEXT NOT NULL COLLATE NOCASE UNIQUE,
+    name TEXT NOT NULL,
+    -- The name in lower case of any script; SQLite folds ASCII letters only.
+    name_key TEXT NOT NULL UNIQUE,
     leader_id INTEGER NOT NULL UNIQUE REFERENCES characters(id),
     level INTEGER NOT NULL DEFAULT 1,
     exp INTEGER NOT NULL DEFAULT 0,

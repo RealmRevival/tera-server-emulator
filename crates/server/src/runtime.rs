@@ -156,6 +156,7 @@ async fn run(
                         let now = std::time::Instant::now();
                         let _ = online.tick_duels(now);
                         let _ = online.expire_foundings(now);
+                        online.guilds.retry();
                     }
                     // Party dice rolls whose window closed; drops nobody won go back down.
                     if ticks.is_multiple_of((1000 / tick_ms).max(1)) {

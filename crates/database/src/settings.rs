@@ -65,7 +65,17 @@ impl Store {
             .map(|row| row.is_some())
     }
 
+    /// Records the section a character is in now; `true` on its first visit.
     pub fn visit_section(&self, id: i32, section: &VisitedSectionEntry) -> Result<bool> {
+        self.connection.execute(
+            "UPDATE characters SET world_id=?2, guard_id=?3, section_id=?4 WHERE id=?1",
+            params![
+                id,
+                section.MapId as i32,
+                section.GuardId as i32,
+                section.SectionId as i32
+            ],
+        )?;
         let changed = self.connection.execute(
             "INSERT INTO character_visited_sections(character_id,map_id,guard_id,section_id)
              VALUES (?1,?2,?3,?4) ON CONFLICT(character_id,map_id,guard_id,section_id) DO NOTHING",
