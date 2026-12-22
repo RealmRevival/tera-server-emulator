@@ -84,6 +84,19 @@ impl Rolls {
     pub(super) fn running(&self, group: u64) -> bool {
         self.queues.contains_key(&group)
     }
+
+    /// Whether `player` can still win the roll shown to `group`. Who passed or only watches
+    /// cannot.
+    pub(super) fn takes_part(&self, group: u64, player: i32) -> bool {
+        self.queues
+            .get(&group)
+            .and_then(VecDeque::front)
+            .is_some_and(|roll| {
+                roll.members.iter().any(|&(member, answer)| {
+                    member == player && matches!(answer, Answer::Waiting | Answer::Rolled(_))
+                })
+            })
+    }
 }
 
 /// Sends a system message to a member.
@@ -297,7 +310,8 @@ impl Directory {
     }
 
     /// Closes the first roll of `group`: the highest roll wins and receives the drop in its
-    /// session; then the next queued roll shows. Returns the drop when nobody won it.
+    /// session. Then the kicks that waited for it happen and the next queued roll shows.
+    /// Returns the drop when nobody won it.
     fn finish_roll(&mut self, online: &Online, group: u64) -> io::Result<Option<LootDrop>> {
         let Some(queue) = self.rolls.queues.get_mut(&group) else {
             return Ok(None);
@@ -305,11 +319,6 @@ impl Directory {
         let Some(mut roll) = queue.pop_front() else {
             return Ok(None);
         };
-        if queue.is_empty() {
-            self.rolls.queues.remove(&group);
-        } else {
-            self.show_roll(online, group)?;
-        }
         let winner = roll
             .members
             .iter()
@@ -329,13 +338,26 @@ impl Directory {
                 send(player, result.clone());
             }
         }
-        let Some(winner) = winner else {
+        let unclaimed = if let Some(winner) = winner {
+            roll.drop.hold_for(vec![winner]);
+            award(online, winner, roll.drop)
+        } else {
             let members = roll.members.iter().map(|&(member, _)| member).collect();
             roll.drop.hold_for(members);
-            return Ok(Some(roll.drop));
+            Some(roll.drop)
         };
-        roll.drop.hold_for(vec![winner]);
-        Ok(award(online, winner, roll.drop))
+        self.carry_out_kicks(group)?;
+        if self
+            .rolls
+            .queues
+            .get(&group)
+            .is_some_and(VecDeque::is_empty)
+        {
+            self.rolls.queues.remove(&group);
+        } else {
+            self.show_roll(online, group)?;
+        }
+        Ok(unclaimed)
     }
 
     /// Ends every roll of a party that no longer exists; the numbers thrown so far count.
@@ -352,5 +374,133 @@ impl Directory {
             roll.pass_for(Some(player));
             roll.members.retain(|&(member, _)| member != player);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use tera_protocol::{field_u16, opcode};
+
+    use super::*;
+    use crate::{
+        npcs::WorldSpace,
+        online::WorkEvent,
+        party::{DropOwners, testing::player},
+    };
+
+    fn drop_of(id: u64) -> LootDrop {
+        let now = Instant::now();
+        LootDrop {
+            game_id: id,
+            space: WorldSpace::Shared(5),
+            item_id: 5000,
+            amount: 1,
+            xyz: [0.0; 3],
+            owners: DropOwners {
+                players: vec![1, 2, 3],
+                party: None,
+            },
+            owner_game_id: 1,
+            reserved_until: now,
+            expires_at: now,
+        }
+    }
+
+    fn request(packet: &impl Packet) -> Vec<u8> {
+        packet.encode().unwrap()
+    }
+
+    /// The rolls `inbox` holds a question for.
+    fn asked(inbox: &mut tokio::sync::mpsc::Receiver<Vec<u8>>) -> Vec<i32> {
+        std::iter::from_fn(|| inbox.try_recv().ok())
+            .filter(|frame| field_u16(frame, 2).unwrap() == opcode::S_ASK_BIDDING_RARE_ITEM)
+            .map(|frame| S_ASK_BIDDING_RARE_ITEM::decode(&frame).unwrap().Index)
+            .collect()
+    }
+
+    #[test]
+    fn a_silent_member_delays_a_kick_for_one_roll_only() {
+        let (alice, mut alice_inbox, mut alice_work) = player(1);
+        let (boris, mut boris_inbox, mut boris_work) = player(2);
+        let (clara, _clara_inbox, _clara_work) = player(3);
+        let mut online = Online::default();
+        for member in [&alice, &boris, &clara] {
+            online.players.insert(member.id, member.clone());
+        }
+        let mut parties = Directory::default();
+        parties.gm_make_party(alice, vec![boris, clara]).unwrap();
+        let group = parties.group(1).unwrap();
+        for id in 1..=3 {
+            let everybody = (vec![1, 2, 3], vec![1, 2, 3]);
+            parties
+                .start_roll(&online, group, drop_of(id), everybody)
+                .unwrap();
+        }
+        let now = Instant::now();
+        let kick = request(&C_BAN_PARTY_MEMBER {
+            PlayerId: 2,
+            ..Default::default()
+        });
+        parties
+            .manage(opcode::C_BAN_PARTY_MEMBER, 1, &kick)
+            .unwrap();
+        // Neither a kick nor a dismissal decides a roll.
+        parties.answer_roll(&online, 1, 1, true).unwrap();
+        let dismiss = request(&C_DISMISS_PARTY {});
+        parties
+            .manage(opcode::C_DISMISS_PARTY, 1, &dismiss)
+            .unwrap();
+        assert_eq!(parties.members(2).len(), 3);
+        assert!(alice_work.try_recv().is_err());
+
+        // Boris stays silent: the first roll times out, and the others go on without him.
+        parties
+            .expire_rolls(&online, now + 2 * roll_time())
+            .unwrap();
+        assert!(matches!(alice_work.try_recv(), Ok(WorkEvent::Loot(drop)) if drop.game_id == 1));
+        assert!(parties.members(2).is_empty());
+        assert_eq!(asked(&mut alice_inbox), [1, 2]);
+        assert_eq!(asked(&mut boris_inbox), [1]);
+        parties.answer_roll(&online, 1, 2, false).unwrap();
+        parties.answer_roll(&online, 3, 2, false).unwrap();
+        assert_eq!(asked(&mut alice_inbox), [3]);
+        assert!(asked(&mut boris_inbox).is_empty());
+
+        // Who passed can be kicked at once; the party of two ends with the next one.
+        parties.answer_roll(&online, 3, 3, false).unwrap();
+        let kick = request(&C_BAN_PARTY_MEMBER {
+            PlayerId: 3,
+            ..Default::default()
+        });
+        parties
+            .manage(opcode::C_BAN_PARTY_MEMBER, 1, &kick)
+            .unwrap();
+        assert!(parties.members(1).is_empty());
+        let left = parties.expire_rolls(&online, Instant::now()).unwrap();
+        assert_eq!((left.len(), &left[0].owners.players), (1, &vec![1]));
+        assert!(parties.rolls.queues.is_empty() && boris_work.try_recv().is_err());
+    }
+
+    #[test]
+    fn the_last_member_of_a_party_keeps_the_roll() {
+        let (alice, _alice_inbox, mut alice_work) = player(1);
+        let (boris, _boris_inbox, _boris_work) = player(2);
+        let mut online = Online::default();
+        for member in [&alice, &boris] {
+            online.players.insert(member.id, member.clone());
+        }
+        let mut parties = Directory::default();
+        parties.gm_make_party(alice, vec![boris]).unwrap();
+        let group = parties.group(1).unwrap();
+        parties
+            .start_roll(&online, group, drop_of(1), (vec![1, 2], vec![1, 2]))
+            .unwrap();
+        // Alice rolls and leaves as the second-last member: Boris, who has not answered, does
+        // not lose the drop to her.
+        parties.answer_roll(&online, 1, 1, true).unwrap();
+        parties.manage(opcode::C_LEAVE_PARTY, 1, &[]).unwrap();
+        let left = parties.expire_rolls(&online, Instant::now()).unwrap();
+        assert_eq!((left.len(), &left[0].owners.players), (1, &vec![2]));
+        assert!(alice_work.try_recv().is_err());
     }
 }

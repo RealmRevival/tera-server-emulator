@@ -40,7 +40,8 @@ fn today() -> i64 {
         .map_or(0, |elapsed| (elapsed.as_secs() / 86_400) as i64)
 }
 
-/// The friend panel: the groups, the friends in them and who is online.
+/// The friend panel: the groups, the friends in them and who is online. Open requests tell
+/// nothing about the other player but the name.
 fn friend_list(db: &Store, players: &Players, owner: i32) -> io::Result<[Vec<u8>; 3]> {
     let rows = db.friends(owner).map_err(io::Error::other)?;
     let groups = db.friend_groups(owner).map_err(io::Error::other)?;
@@ -64,7 +65,9 @@ fn friend_list(db: &Store, players: &Players, owner: i32) -> io::Result<[Vec<u8>
             Id: row.id,
             ..Default::default()
         };
-        if let Some(player) = find_player(players, &entry.Name) {
+        if row.shown
+            && let Some(player) = find_player(players, &entry.Name)
+        {
             let shown = (player.level, player.race, player.class, player.gender);
             (entry.Level, entry.Race, entry.Class, entry.Gender) = shown;
             (state.Level, state.Race, state.Class, state.Gender) = shown;
@@ -171,7 +174,10 @@ fn friend_ended(
         let removed = S_DELETE_FRIEND { Id: *id }.encode()?;
         tell_friend(db, players, peer, vec![removed])?;
     }
-    let mut replies = vec![S_DELETE_FRIEND { Id: ended.id }.encode()?];
+    let Some(id) = ended.id else {
+        return Ok(Vec::new());
+    };
+    let mut replies = vec![S_DELETE_FRIEND { Id: id }.encode()?];
     replies.extend(friend_list(db, players, owner)?);
     Ok(replies)
 }

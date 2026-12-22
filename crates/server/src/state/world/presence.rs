@@ -167,6 +167,33 @@ impl Visit {
         )
     }
 
+    /// Shows the space of `drop` that this player took it and that it is gone. Returns the
+    /// frames for the player, who may have travelled on before a roll ended.
+    pub(crate) fn show_pickup(&self, drop: &crate::npcs::LootDrop) -> io::Result<Vec<Vec<u8>>> {
+        let me = self.character().Id;
+        let mut frames = vec![
+            S_LOOT_DROPITEM {
+                DropId: drop.game_id,
+                LooterId: self.game_id(),
+                OwnerId: drop.owner_game_id,
+                Success: true,
+            }
+            .encode()?,
+            S_DESPAWN_DROPITEM {
+                GameId: drop.game_id,
+            }
+            .encode()?,
+        ];
+        let online = self.online.lock();
+        for frame in &frames {
+            broadcast_space_except(&online, drop.space, me, frame);
+        }
+        if !drop.space.contains_player(me, self.state.zone) {
+            frames.clear();
+        }
+        Ok(frames)
+    }
+
     /// Shows the party whether this player is in combat.
     pub(crate) fn publish_combat(&self, in_combat: bool) {
         if let Some(player) = self.online.lock().players.get_mut(&self.character().Id) {

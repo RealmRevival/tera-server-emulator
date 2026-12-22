@@ -39,6 +39,7 @@ pub(super) async fn handle_loot(
     match visit.pick_up(drop)? {
         Pickup::Take(drop) => take_drop(db, catalog, npcs, visit, drop).await,
         Pickup::Settled => Ok(Vec::new()),
+        Pickup::Gone(drop) => visit.show_pickup(&drop),
         Pickup::Stays(drop, reason) => {
             npcs.lock().restore_drop(drop);
             reason.map_or_else(|| Ok(Vec::new()), |name| system_message(name, &[]))
@@ -81,23 +82,7 @@ pub(crate) async fn take_drop(
     // Motes and other `IMMEDIATE` drops apply their linked skill's effect on pickup and never
     // enter the inventory.
     if let Some(effect) = catalog.items.pickup_effect(item_id).cloned() {
-        let mut frames = Vec::new();
-        for packet in [
-            S_LOOT_DROPITEM {
-                DropId: drop.game_id,
-                LooterId: visit.game_id(),
-                OwnerId: drop.owner_game_id,
-                Success: true,
-            }
-            .encode()?,
-            S_DESPAWN_DROPITEM {
-                GameId: drop.game_id,
-            }
-            .encode()?,
-        ] {
-            visit.broadcast_space_except(&packet);
-            frames.push(packet);
-        }
+        let mut frames = visit.show_pickup(&drop)?;
         let mp_diff = effect.mp_for(visit.character().Class);
         if effect.hp_diff != 0 || mp_diff != 0 {
             let mut vitals = visit.vitals();
@@ -147,20 +132,7 @@ pub(crate) async fn take_drop(
             return Err(error);
         }
     };
-    let loot_pkt = S_LOOT_DROPITEM {
-        DropId: drop.game_id,
-        LooterId: visit.game_id(),
-        OwnerId: drop.owner_game_id,
-        Success: true,
-    }
-    .encode()?;
-    let despawn_pkt = S_DESPAWN_DROPITEM {
-        GameId: drop.game_id,
-    }
-    .encode()?;
-    visit.broadcast_space_except(&loot_pkt);
-    visit.broadcast_space_except(&despawn_pkt);
-    let mut frames = vec![loot_pkt, despawn_pkt];
+    let mut frames = visit.show_pickup(&drop)?;
     if item_id == GOLD_ITEM_ID {
         frames.extend(system_message(
             "SMT_LOOTED_MONEY",

@@ -190,7 +190,8 @@ async fn encrypted_clients_replicate_peers_and_exchange_social_packets() {
     assert_eq!((request.Name.as_str(), request.Type), ("Boris", 2));
     alice.expect(opcode::S_UPDATE_FRIEND_INFO).await;
     let states = boris.receive::<S_UPDATE_FRIEND_INFO>().await;
-    assert_eq!(states.Friends[0].Status, 0);
+    // An unanswered request does not tell that Alice is online.
+    assert_eq!(states.Friends[0].Status, 2);
 
     // A group with the friend in it, renamed, then deleted: the friend stays.
     boris

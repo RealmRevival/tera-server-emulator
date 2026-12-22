@@ -158,56 +158,11 @@ impl Directory {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::Arc;
-
     use tera_protocol::field_u16;
     use tokio::sync::mpsc;
 
     use super::*;
-    use crate::online::Player;
-
-    fn player(id: i32) -> (Player, mpsc::Receiver<Vec<u8>>) {
-        let (mailbox, inbox) = mpsc::channel(64);
-        let player = Player {
-            id,
-            name: format!("Member{id}"),
-            zone: 5,
-            level: 1,
-            x: 0.0,
-            y: 0.0,
-            z: 0.0,
-            class: 0,
-            race: 0,
-            gender: 0,
-            hp: 100,
-            mp: 100,
-            max_hp: 100,
-            max_mp: 100,
-            mana: Default::default(),
-            incoming_stats: Default::default(),
-            abnormalities: Default::default(),
-            shields: Default::default(),
-            mailbox,
-            work_mailbox: mpsc::channel(1).0,
-            avatar: Arc::default(),
-            heading: 0,
-            displayed: Default::default(),
-            companion: None,
-            displayed_companions: Default::default(),
-            pending_despawns: Vec::new(),
-            visible_npcs: Default::default(),
-            damage_guard: Default::default(),
-            reaction: None,
-            skill_hit_invincibility: None,
-            block: Default::default(),
-            in_combat: false,
-            pve_damaged_at: None,
-            pve_cleared_at: None,
-            recent_skills: Default::default(),
-            duel: None,
-        };
-        (player, inbox)
-    }
+    use crate::party::testing::player;
 
     /// The ends of ready checks `inbox` holds: number and result.
     fn ends(inbox: &mut mpsc::Receiver<Vec<u8>>) -> Vec<(i32, bool)> {
@@ -221,7 +176,8 @@ mod tests {
     #[test]
     fn a_check_ends_after_a_minute_without_the_missing_answers() {
         let mut parties = Directory::default();
-        let ((alice, mut inbox), (boris, _boris)) = (player(1), player(2));
+        let (alice, mut inbox, _) = player(1);
+        let (boris, _boris, _) = player(2);
         parties.gm_make_party(alice, vec![boris]).unwrap();
         let id = parties.group(1).unwrap();
         parties.start_check(id).unwrap();

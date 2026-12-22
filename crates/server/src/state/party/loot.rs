@@ -47,6 +47,8 @@ pub enum Pickup {
     Take(LootDrop),
     /// Another member receives it, or the party rolls for it.
     Settled,
+    /// The other members received all of it: it disappears.
+    Gone(LootDrop),
     /// The drop stays on the ground; the message says why.
     Stays(LootDrop, Option<&'static str>),
 }
@@ -202,7 +204,11 @@ impl Directory {
         }
         if drop.item_id == GOLD_ITEM_ID {
             share_gold(&near, looter, &mut drop);
-            return Ok(Pickup::Take(drop));
+            return Ok(if drop.amount > 0 {
+                Pickup::Take(drop)
+            } else {
+                Pickup::Gone(drop)
+            });
         }
         if items.pickup_effect(drop.item_id).is_some() {
             return Ok(Pickup::Take(drop));

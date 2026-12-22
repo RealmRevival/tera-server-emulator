@@ -33,6 +33,9 @@ pub struct Friend {
     pub kind: FriendKind,
     /// The owner's note about the friend.
     pub memo: String,
+    /// Whether the owner sees who the friend is and whether they are online: not before the
+    /// request is accepted, and not when the friend blocks the owner.
+    pub shown: bool,
 }
 
 /// The other side of a friendship.
@@ -69,7 +72,8 @@ pub enum AskFriend {
 /// A friendship or request that ended.
 #[derive(Debug, PartialEq, Eq)]
 pub struct EndedFriend {
-    pub id: u32,
+    /// The entry its owner lost; `None` when only the other side had one.
+    pub id: Option<u32>,
     pub name: String,
     pub kind: FriendKind,
     /// The other player and the entry they lost, when they had one.
@@ -80,16 +84,22 @@ impl Store {
     pub fn friends(&self, owner: i32) -> Result<Vec<Friend>> {
         self.connection
             .prepare_cached(
-                "SELECT f.id, f.friend_name, COALESCE(d.kind, 0), COALESCE(d.memo, '')
+                "SELECT f.id, f.friend_name, COALESCE(d.kind, 0), COALESCE(d.memo, ''),
+                        NOT EXISTS(SELECT 1 FROM character_blocked_users b
+                                   JOIN characters friend ON friend.id = b.character_id
+                                   JOIN characters me ON me.name = b.blocked_name
+                                   WHERE friend.name = f.friend_name AND me.id = f.character_id)
                  FROM character_friends f LEFT JOIN character_friend_details d ON d.friend_id = f.id
                  WHERE f.character_id = ?1 ORDER BY f.id",
             )?
             .query_map([owner], |row| {
+                let kind = FriendKind::from_column(row.get(2)?);
                 Ok(Friend {
                     id: row.get(0)?,
                     name: row.get(1)?,
-                    kind: FriendKind::from_column(row.get(2)?),
+                    kind,
                     memo: row.get(3)?,
+                    shown: kind == FriendKind::Friends && row.get(4)?,
                 })
             })?
             .collect()
@@ -191,7 +201,8 @@ impl Store {
         Ok(ended)
     }
 
-    /// Blocks `name` and ends any friendship or request between the two.
+    /// Blocks `name` and ends any friendship or request between the two, also one that only
+    /// the other side has.
     pub fn block_user(&mut self, owner: i32, name: &str) -> Result<Option<EndedFriend>> {
         let tx = self.connection.transaction()?;
         let name = name.trim();
@@ -202,7 +213,12 @@ impl Store {
         )?;
         let ended = match entry(&tx, owner, name)? {
             Some((id, _)) => end(&tx, owner, id)?,
-            None => None,
+            None => take_peer_entry(&tx, owner, name)?.map(|(peer, id, kind)| EndedFriend {
+                id: None,
+                name: peer.name.clone(),
+                kind,
+                peer: Some((peer, id)),
+            }),
         };
         tx.commit()?;
         Ok(ended)
@@ -312,22 +328,31 @@ fn end(connection: &Connection, owner: i32, id: u32) -> Result<Option<EndedFrien
     else {
         return Ok(None);
     };
-    let mut peer = None;
-    if let (Some((me, _)), Some((other, _))) = (
-        character(connection, "id = ?1", owner)?,
-        character(connection, "name = ?1 COLLATE NOCASE", &name)?,
-    ) && let Some((theirs, _)) = entry(connection, other.character, &me.name)?
-    {
-        connection.execute("DELETE FROM character_friends WHERE id = ?1", [theirs])?;
-        peer = Some((other, theirs));
-    }
+    let peer = take_peer_entry(connection, owner, &name)?.map(|(peer, id, _)| (peer, id));
     connection.execute("DELETE FROM character_friends WHERE id = ?1", [id])?;
     Ok(Some(EndedFriend {
-        id,
+        id: Some(id),
         name,
         kind,
         peer,
     }))
+}
+
+/// Deletes the entry the character called `name` has for `owner`.
+fn take_peer_entry(
+    connection: &Connection,
+    owner: i32,
+    name: &str,
+) -> Result<Option<(Peer, u32, FriendKind)>> {
+    if let (Some((me, _)), Some((peer, _))) = (
+        character(connection, "id = ?1", owner)?,
+        character(connection, "name = ?1 COLLATE NOCASE", name)?,
+    ) && let Some((id, kind)) = entry(connection, peer.character, &me.name)?
+    {
+        connection.execute("DELETE FROM character_friends WHERE id = ?1", [id])?;
+        return Ok(Some((peer, id, kind)));
+    }
+    Ok(None)
 }
 
 #[cfg(test)]
@@ -458,6 +483,22 @@ mod tests {
             db.ask_friend(2, "Alice", "", &LIMITS, 0).unwrap(),
             AskFriend::BlockedByYou("Alice".into())
         );
+    }
+
+    #[test]
+    fn a_block_ends_a_friendship_only_the_other_side_has() {
+        let mut db = store();
+        let legacy = "INSERT INTO character_friends(character_id, friend_name) VALUES (1, 'Boris')";
+        db.connection.execute(legacy, []).unwrap();
+        assert!(db.friends(1).unwrap()[0].shown);
+        let id = db.friends(1).unwrap()[0].id;
+        let ended = db.block_user(2, "alice").unwrap().unwrap();
+        assert_eq!((ended.id, ended.name.as_str()), (None, "Alice"));
+        assert_eq!(ended.peer, Some((peer(1, "Alice"), id)));
+        assert!(kinds(&db, 1).is_empty());
+        // One saved next to an older block tells nothing about the friend.
+        db.connection.execute(legacy, []).unwrap();
+        assert!(!db.friends(1).unwrap()[0].shown);
     }
 
     #[test]

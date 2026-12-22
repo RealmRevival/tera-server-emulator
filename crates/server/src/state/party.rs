@@ -49,6 +49,8 @@ pub struct Directory {
     quest_shares: HashMap<i32, QuestShare>,
     board: board::Board,
     rolls: rolls::Rolls,
+    /// Kicks of each party that wait for the end of the roll shown to it.
+    kicks: HashMap<u64, Vec<i32>>,
     /// The ready checks of each party that ever started one.
     checks: HashMap<u64, ready::ReadyCheck>,
 }
@@ -453,7 +455,7 @@ impl Directory {
             return Ok(false);
         };
         if self.groups[&id][0].id != leader
-            || (kick && self.rolls.running(id))
+            || (kick && self.rolls.takes_part(id, target))
             || !self.groups[&id].iter().any(|member| member.id == target)
         {
             return Ok(false);
@@ -499,6 +501,9 @@ impl Directory {
         };
         self.remove_quest_shares(player);
         self.leave_rolls(player);
+        if let Some(kicks) = self.kicks.get_mut(&id) {
+            kicks.retain(|&target| target != player);
+        }
         let members = self.groups.get_mut(&id).unwrap();
         let position = members
             .iter()
@@ -523,11 +528,42 @@ impl Directory {
         }
     }
 
+    /// Removes `target` from party `id` on behalf of its leader.
+    fn kick(&mut self, id: u64, target: i32) -> io::Result<()> {
+        let members = &self.groups[&id];
+        let Some(banned) = members.iter().find(|member| member.id == target) else {
+            return Ok(());
+        };
+        let frame = S_BAN_PARTY_MEMBER {
+            Name: banned.name.clone(),
+            PlayerId: target as u32,
+            ..Default::default()
+        }
+        .encode()?;
+        for member in members {
+            send(member, frame.clone());
+        }
+        self.leave(target)
+    }
+
+    /// Carries out the kicks that waited for the end of a roll. The kicked members take no
+    /// part in the rolls that follow.
+    fn carry_out_kicks(&mut self, id: u64) -> io::Result<()> {
+        for target in self.kicks.remove(&id).unwrap_or_default() {
+            // The party may have ended with the kick before.
+            if self.groups.contains_key(&id) {
+                self.kick(id, target)?;
+            }
+        }
+        Ok(())
+    }
+
     /// Ends party `id` for the members still in it.
     fn dissolve(&mut self, id: u64) -> io::Result<()> {
         self.quest_shares.retain(|_, share| share.group != id);
         self.looting.remove(&id);
         self.turns.remove(&id);
+        self.kicks.remove(&id);
         self.close_rolls(id);
         self.settle_check(id, None, false)?;
         self.checks.remove(&id);
@@ -568,31 +604,28 @@ impl Directory {
             return Ok(());
         }
         match code {
+            // Ending the party would count missing answers as passes, for the good of whoever
+            // has rolled already.
+            opcode::C_DISMISS_PARTY if self.rolls.running(id) => refuse_division(&members[0])?,
             opcode::C_DISMISS_PARTY => self.dissolve(id)?,
             opcode::C_CHECK_TO_READY_PARTY => self.start_check(id)?,
             opcode::C_BAN_PARTY_MEMBER => {
-                // Nobody loses a drop the party is rolling for by being kicked.
-                if self.rolls.running(id) {
-                    for frame in system_message("SMT_CANT_PARTYPLAYER_BAN_ON_ITEM_DIVISION", &[])? {
-                        send(&members[0], frame);
+                let target = C_BAN_PARTY_MEMBER::decode(packet)?.PlayerId as i32;
+                if target == player || !members.iter().any(|member| member.id == target) {
+                    return Ok(());
+                }
+                if self.rolls.takes_part(id, target) {
+                    // Nobody loses a roll by being kicked: the kick waits for its end. The
+                    // historical server refuses kicks while any drop waits for a roll, which
+                    // lets a silent member hold one off for minutes.
+                    refuse_division(&members[0])?;
+                    let kicks = self.kicks.entry(id).or_default();
+                    if !kicks.contains(&target) {
+                        kicks.push(target);
                     }
                     return Ok(());
                 }
-                let target = C_BAN_PARTY_MEMBER::decode(packet)?.PlayerId as i32;
-                if target != player
-                    && let Some(banned) = members.iter().find(|member| member.id == target)
-                {
-                    let frame = S_BAN_PARTY_MEMBER {
-                        Name: banned.name.clone(),
-                        PlayerId: target as u32,
-                        ..Default::default()
-                    }
-                    .encode()?;
-                    for member in members.iter() {
-                        send(member, frame.clone());
-                    }
-                    self.leave(target)?;
-                }
+                self.kick(id, target)?;
             }
             opcode::C_PARTY_MARKER => {
                 // The leader's markers reach every member.
@@ -617,6 +650,8 @@ impl Directory {
                     }
                     .encode()?;
                     members.insert(0, leader);
+                    // The new leader decides about kicks that still wait.
+                    self.kicks.remove(&id);
                     for member in members.iter() {
                         send(member, frame.clone());
                     }
@@ -714,6 +749,11 @@ impl Directory {
     }
 }
 
+/// Tells the leader that a drop is being rolled for.
+fn refuse_division(leader: &Player) -> io::Result<()> {
+    rolls::notice(leader, "SMT_CANT_PARTYPLAYER_BAN_ON_ITEM_DIVISION", &[])
+}
+
 fn send(player: &Player, frame: Vec<u8>) -> bool {
     player.mailbox.try_send(frame).is_ok()
 }
@@ -742,4 +782,57 @@ fn cancel_invite(sender: &Player, recipient: &Player, id: u32) -> io::Result<()>
     send(sender, frame.clone());
     send(recipient, frame);
     Ok(())
+}
+
+#[cfg(test)]
+mod testing {
+    use tokio::sync::mpsc;
+
+    use super::*;
+    use crate::online::WorkEvent;
+
+    /// A player in zone 5 with what reads their mailboxes.
+    pub fn player(id: i32) -> (Player, mpsc::Receiver<Vec<u8>>, mpsc::Receiver<WorkEvent>) {
+        let (work_mailbox, work_inbox) = mpsc::channel(64);
+        let (mailbox, inbox) = mpsc::channel(64);
+        let player = Player {
+            id,
+            name: format!("Member{id}"),
+            zone: 5,
+            level: 1,
+            x: 0.0,
+            y: 0.0,
+            z: 0.0,
+            class: 0,
+            race: 0,
+            gender: 0,
+            hp: 100,
+            mp: 100,
+            max_hp: 100,
+            max_mp: 100,
+            mana: Default::default(),
+            incoming_stats: Default::default(),
+            abnormalities: Default::default(),
+            shields: Default::default(),
+            mailbox,
+            work_mailbox,
+            avatar: Arc::default(),
+            heading: 0,
+            displayed: Default::default(),
+            companion: None,
+            displayed_companions: Default::default(),
+            pending_despawns: Vec::new(),
+            visible_npcs: Default::default(),
+            damage_guard: Default::default(),
+            reaction: None,
+            skill_hit_invincibility: None,
+            block: Default::default(),
+            in_combat: false,
+            pve_damaged_at: None,
+            pve_cleared_at: None,
+            recent_skills: Default::default(),
+            duel: None,
+        };
+        (player, inbox, work_inbox)
+    }
 }

@@ -302,6 +302,127 @@ async fn a_party_can_forbid_looting_while_somebody_fights() {
     party.finish().await;
 }
 
+fn answer(index: i32, bid: u8) -> C_TRY_ITEM_BIDDING {
+    C_TRY_ITEM_BIDDING {
+        Index: index as u32,
+        Bid: bid,
+        Gold: 0,
+    }
+}
+
+#[tokio::test]
+async fn a_coin_that_does_not_divide_leaves_the_ground() {
+    let mut party = trio().await;
+    let full = tera_protocol::sysmsg::id("SMT_INVEN_FULL").unwrap();
+    // One coin goes to a random member; the picker gets nothing most of the time.
+    for _ in 0..10 {
+        let id = party.drop_and_take(GOLD, 1).await;
+        loop {
+            let frame = party.alice.read().await;
+            match field_u16(&frame, 2).unwrap() {
+                S_DESPAWN_DROPITEM::OPCODE => {
+                    assert_eq!(S_DESPAWN_DROPITEM::decode(&frame).unwrap().GameId, id);
+                    break;
+                }
+                S_SYSTEM_MESSAGE::OPCODE => {
+                    let text = S_SYSTEM_MESSAGE::decode(&frame).unwrap().Message;
+                    assert_ne!(text, format!("@{full}"));
+                }
+                _ => {}
+            }
+        }
+        let gone = party.boris.receive_next::<S_DESPAWN_DROPITEM>().await;
+        assert_eq!(gone.GameId, id);
+    }
+    party.finish().await;
+}
+
+#[tokio::test]
+async fn a_roll_outlasts_dismissals_and_kicks() {
+    let mut party = trio().await;
+    party.drop_and_take(BOUND, 1).await;
+    let mut index = 0;
+    for client in party.all() {
+        index = client.receive_next::<S_ASK_BIDDING_RARE_ITEM>().await.Index;
+    }
+    party.drop_and_take(BOUND, 1).await;
+    for client in party.all() {
+        client.receive_next::<S_UPDATE_BIDDING_COUNT>().await;
+    }
+    // While Boris can still win, the leader neither ends the party nor kicks him.
+    party.alice.send(answer(index, 0)).await;
+    party.clara.send(answer(index, 0)).await;
+    for _ in 0..2 {
+        let passed = "SMT_ABANDON_DIVIDE_DICE_PARTYPLAYER";
+        message(&mut party.boris, passed).await;
+    }
+    party.alice.send(C_DISMISS_PARTY {}).await;
+    let refusal = "SMT_CANT_PARTYPLAYER_BAN_ON_ITEM_DIVISION";
+    message(&mut party.alice, refusal).await;
+    party
+        .alice
+        .send(C_BAN_PARTY_MEMBER {
+            PlayerId: 2,
+            ..Default::default()
+        })
+        .await;
+    message(&mut party.alice, refusal).await;
+
+    // Boris wins the roll; then the kick happens and the next roll is for the others.
+    party.boris.send(answer(index, 1)).await;
+    let result = party.alice.receive_next::<S_RESULT_ITEM_BIDDING>().await;
+    assert_eq!(result.WinnerPlayerId, 2);
+    let banned = party.alice.receive_next::<S_BAN_PARTY_MEMBER>().await;
+    assert_eq!(banned.Name, "Boris");
+    assert_eq!(looted(&mut party.boris).await, BOUND as i32);
+    let next = party.alice.receive_next::<S_ASK_BIDDING_RARE_ITEM>().await;
+    party.boris.send(answer(next.Index, 1)).await;
+    party.clara.send(answer(next.Index, 1)).await;
+    party.alice.send(answer(next.Index, 0)).await;
+    let result = party.alice.receive_next::<S_RESULT_ITEM_BIDDING>().await;
+    assert_eq!(result.WinnerPlayerId, 3);
+
+    // Without a roll the party ends.
+    party.alice.send(C_DISMISS_PARTY {}).await;
+    party.clara.receive_next::<S_LEAVE_PARTY>().await;
+    party.finish().await;
+}
+
+#[tokio::test]
+async fn a_drop_won_from_another_zone_leaves_its_own() {
+    let mut party = trio().await;
+    let id = party.drop_and_take(BOUND, 1).await;
+    let mut index = 0;
+    for client in party.all() {
+        index = client.receive_next::<S_ASK_BIDDING_RARE_ITEM>().await.Index;
+    }
+    let zone = party.clara.entry.Zone;
+    party
+        .clara
+        .send(C_CHAT {
+            Message: format!("/@teleport {} 0 0 0", zone + 1),
+            Channel: 0,
+        })
+        .await;
+    assert_ne!(party.clara.receive_next::<S_LOAD_TOPO>().await.Zone, zone);
+    party
+        .clara
+        .write(frame(opcode::C_LOAD_TOPO_FIN, &[]).unwrap())
+        .await;
+    party.clara.receive_next::<S_SPAWN_ME>().await;
+    party.clara.send(answer(index, 1)).await;
+    party.alice.send(answer(index, 0)).await;
+    party.boris.send(answer(index, 0)).await;
+    assert_eq!(looted(&mut party.clara).await, BOUND as i32);
+    for client in [&mut party.alice, &mut party.boris] {
+        let taken = client.receive_next::<S_LOOT_DROPITEM>().await;
+        assert_eq!((taken.DropId, taken.LooterId), (id, player_game_id(3)));
+        let gone = client.receive_next::<S_DESPAWN_DROPITEM>().await;
+        assert_eq!(gone.GameId, id);
+    }
+    party.finish().await;
+}
+
 #[tokio::test]
 async fn a_member_who_leaves_ends_their_part_in_the_roll() {
     let mut party = trio().await;
@@ -319,7 +440,7 @@ async fn a_member_who_leaves_ends_their_part_in_the_roll() {
         let waiting = client.receive_next::<S_UPDATE_BIDDING_COUNT>().await;
         assert_eq!(waiting.encode().unwrap()[4..], 1_i32.to_le_bytes());
     }
-    // Nobody is kicked out of a roll.
+    // Nobody is kicked out of a roll; the new leader below does not kick Boris either.
     party
         .alice
         .send(C_BAN_PARTY_MEMBER {
@@ -333,11 +454,6 @@ async fn a_member_who_leaves_ends_their_part_in_the_roll() {
     )
     .await;
 
-    let answer = |index: i32, bid: u8| C_TRY_ITEM_BIDDING {
-        Index: index as u32,
-        Bid: bid,
-        Gold: 0,
-    };
     // Clara rolls and leaves, Alice passes, a new leader changes nothing: Boris wins.
     party.clara.send(answer(index, 1)).await;
     party

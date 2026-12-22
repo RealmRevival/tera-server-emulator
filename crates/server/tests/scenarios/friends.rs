@@ -53,6 +53,8 @@ async fn a_friend_request_is_accepted_and_noted_on_both_sides() {
 
     // Only the asked player can accept. Boris's own request crosses hers and changes nothing.
     let accept = |name: &str| C_ACCEPT_FRIEND { Name: name.into() };
+    let states = boris.receive_next::<S_UPDATE_FRIEND_INFO>().await;
+    assert_eq!(states.Friends[0].Status, 2);
     alice.send(accept("Boris")).await;
     boris.send(ask("Alice", "")).await;
     assert_eq!(message(&mut boris).await, named("SMT_FRIEND_ALREADY_EXIST"));
@@ -67,6 +69,9 @@ async fn a_friend_request_is_accepted_and_noted_on_both_sides() {
         format!("{} UserName Alice", named("SMT_FRIEND_ADD_SUCCESS"))
     );
     assert_eq!(friends(&mut boris).await[0].Type, FRIENDS);
+    // Friends see each other online; before the answer neither did.
+    let states = boris.receive_next::<S_UPDATE_FRIEND_INFO>().await;
+    assert_eq!(states.Friends[0].Status, 0);
     assert_eq!(
         message(&mut alice).await,
         format!("{} UserName Boris", named("SMT_FRIEND_SOMEONE_ADDED_ME"))
