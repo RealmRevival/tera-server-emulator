@@ -315,6 +315,28 @@ async fn dungeons_turn_away_characters_below_their_level_or_item_level() {
 }
 
 #[tokio::test]
+async fn perfect_level_learns_the_skills_of_the_level_with_one_list() {
+    let temp = tempfile::tempdir().unwrap();
+    let db = test_store(&temp.path().join("test.db"));
+    std::fs::write(
+        temp.path().join("class_skills.json"),
+        r#"{"0":[
+            {"SkillId":40100,"IsActive":true,"RequiredLevel":10,"Race":-1,"Gender":-1,"AutoLearn":false},
+            {"SkillId":40200,"IsActive":true,"RequiredLevel":20,"Race":-1,"Gender":-1,"AutoLearn":false,"PrevSkillId":40100},
+            {"SkillId":50100,"IsActive":true,"RequiredLevel":60,"Race":-1,"Gender":-1,"AutoLearn":false}]}"#,
+    )
+    .unwrap();
+    let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
+    let (address, server) = host_test_world(db.clone(), catalog, None, 1).await;
+    let mut client = TestClient::connect(address, "first", 1).await;
+    let (_, message) = run(&mut client, "/@perfect_level 30").await;
+    assert!(message.contains("-> 30. Learned 2 skills."), "{message}");
+    assert_eq!(db.lock().learned_skills(1).unwrap(), [40100, 40200]);
+    drop(client);
+    server.await.unwrap();
+}
+
+#[tokio::test]
 async fn gm_npc_commands_spawn_enrage_kill_and_remove_npcs() {
     let temp = tempfile::tempdir().unwrap();
     let db = test_store(&temp.path().join("test.db"));

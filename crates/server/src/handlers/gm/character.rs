@@ -11,8 +11,16 @@ pub(super) async fn run(
 ) -> io::Result<Outcome> {
     let owner = visit.character().Id;
     match name {
-        "level" | "set_pc_level" | "perfect_level" => {
-            set_level(ctx, visit, int(args, 0) as i32).await
+        "level" | "set_pc_level" => set_level(ctx, visit, int(args, 0) as i32).await,
+        "perfect_level" => {
+            let mut outcome = set_level(ctx, visit, int(args, 0) as i32).await?;
+            let learned = learn_level_skills(ctx, visit).await?;
+            // One list for all of them: a list per skill froze the client's skill window.
+            outcome
+                .frames
+                .extend(journal::skills(ctx.db.clone(), ctx.catalog.clone(), visit).await?);
+            outcome.message = format!("{} Learned {learned} skills.", outcome.message);
+            Ok(outcome)
         }
         "set_exp" => {
             let level = visit.character().Level;
@@ -419,4 +427,24 @@ pub(super) async fn run(
         }
         _ => Ok(Outcome::unhandled()),
     }
+}
+
+/// Learns every rank a trainer would teach up to the character's level; returns how many were new.
+async fn learn_level_skills(ctx: &ServerContext, visit: &Visit) -> io::Result<usize> {
+    let character = visit.character();
+    let (owner, level) = (character.Id, character.Level);
+    let skills = ctx
+        .catalog
+        .learnable_skills(character.Class, character.Race, character.Gender);
+    with_database(ctx.db.clone(), move |db| {
+        let mut learned = 0;
+        for skill in skills.iter().filter(|skill| skill.required_level <= level) {
+            learned += usize::from(
+                db.learn_skill(owner, skill.skill_id)
+                    .map_err(io::Error::other)?,
+            );
+        }
+        Ok(learned)
+    })
+    .await
 }
