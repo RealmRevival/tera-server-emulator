@@ -31,6 +31,7 @@ use tokio::time::Instant;
 use crate::{
     dialog,
     fallbacks::{Fallback, TravelReason},
+    handlers::interactions::within_reach,
     inventory,
     npcs::{WorldNpcs, dist_sq_2d},
     online::WorkEvent,
@@ -39,7 +40,8 @@ use crate::{
     world::Visit,
 };
 
-const WORK_RANGE_SQ: f32 = 350.0 * 350.0;
+/// How far from the NPC that stands in for a work object its work may start: the talk range.
+const VISUAL_NPC_RANGE: f32 = 350.0;
 // Work object states: preparation starts only from 2 and moves to 1; a finished work leaves
 // the object in 0, and a failed start or a reset returns it to 2. The client draws the
 // interaction arrow and sends `C_PREPARE_WORKOBJECT` only for state 2.
@@ -132,14 +134,20 @@ impl WorkObjects {
     }
 }
 
-fn in_range(zone: i32, xyz: [f32; 3], pos: QuestPosition) -> bool {
-    if zone != pos.zone_id {
-        return false;
+impl VisibleWork {
+    /// Whether a player in `zone` at `xyz` may start this work. Only the start asks: walking away
+    /// afterwards cancels the preparation on its own.
+    fn in_range(&self, zone: i32, xyz: [f32; 3]) -> bool {
+        let distance = if self.template.visual_npc.is_some() {
+            VISUAL_NPC_RANGE
+        } else if self.template.interaction_distance > 0.0 {
+            self.template.interaction_distance
+        } else {
+            tera_assets::constant("interact_work_object_distance") as f32
+        };
+        let QuestPosition { zone_id, x, y, z } = self.position;
+        zone == zone_id && within_reach(xyz, [x, y, z], distance)
     }
-    let dx = xyz[0] - pos.x;
-    let dy = xyz[1] - pos.y;
-    let dz = xyz[2] - pos.z;
-    dx * dx + dy * dy + dz * dz <= WORK_RANGE_SQ
 }
 
 #[cfg(test)]

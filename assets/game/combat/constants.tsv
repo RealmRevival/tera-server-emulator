@@ -23,6 +23,9 @@ hit_count_damage_a	0.2
 hit_count_damage_b	1.25
 hp_recovery_interval_ms	3000
 hp_recovery_rate	0.005
+interact_collect_distance	70
+interact_height	150
+interact_work_object_distance	100
 loot_despawn_sec	60
 loot_distance	90
 loot_ownership_sec	45

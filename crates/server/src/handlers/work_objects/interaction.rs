@@ -11,10 +11,7 @@ pub fn prepare_visual_npc(visit: &mut Visit, npc: QuestNpc) -> io::Result<Option
         .visible
         .iter()
         .find(|w| {
-            w.available
-                && !w.in_use
-                && w.template.visual_npc == Some(npc)
-                && in_range(zone, xyz, w.position)
+            w.available && !w.in_use && w.template.visual_npc == Some(npc) && w.in_range(zone, xyz)
         })
         .map(|w| w.game_id)
     else {
@@ -34,7 +31,7 @@ fn start_prepare(visit: &mut Visit, target_game_id: u64) -> io::Result<Vec<Vec<u
     else {
         return Ok(Vec::new());
     };
-    if !in_range(zone, xyz, work.position) {
+    if !work.in_range(zone, xyz) {
         return Ok(Vec::new());
     }
     work.in_use = true;

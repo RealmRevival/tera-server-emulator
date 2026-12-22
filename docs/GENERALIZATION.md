@@ -9,7 +9,7 @@
 | Consumable cooldown | `ItemData@coolTime` and `@coolTimeGroup` | An accepted use begins the declared duration. Positive groups share lockout within the visit. The client gets the used item ID, and items without a timer skip the cooldown packet. GF item `6552` has 10 seconds and group 66. |
 | Quest item mixing | `ItemData@itemMixId` to `ItemMixData@progressTime` and `@progressSocial` | Needle and Thread resolves recipe `801` to 5,000 ms and social 37. Explicit quest task overrides retain priority. The GF contract start and execute exchange still need wire evidence. |
 
-Gathering and work-object interaction radii, synthesized quest gathering timers, area-of-interest margins, NPC spawn grace, root-motion stop distance and service limits remain emulator defaults pending independent evidence. The GF shape speeds provide a movement baseline. Terrain navigation and the territory-specific area-of-interest origin still need reconstruction.
+Area-of-interest margins, NPC spawn grace, root-motion stop distance and the remaining service limits listed below stay emulator defaults pending independent evidence. The GF shape speeds provide a movement baseline. Terrain navigation and the territory-specific area-of-interest origin still need reconstruction.
 
 This plan replaces per-ID branches in the Rust server with rules driven by the GF DataCenter catalog and the curated tables in [`assets/game`](../assets/game/README.md). Each entry names the current special case, the data that describes the behavior for every case, and the replacement.
 
@@ -67,7 +67,7 @@ Replaced with GF DataCenter data:
 | Skirmish Running `9020100` applies `90300` after 300 ms to Castanic characters | `Targeting` areas of type `me` apply their `AbnormalityOnCommon` to the caster at the targeting time, and `abnormalityOnShot` applies at its invoke time. 7,827 player skills carry such buffs. The Aman Archer variant applies `90400`, not `90300`. |
 | NPC skill duration 4.5 s and stage 4 s caps, root motion 0 | `AnimationData` clip lengths and distances (catalog format 10). |
 
-Still open: the Needle and Thread recipe special case `(59902, 7, 81252)`, gathering range 350 and 2 s and 15 s timers, work object range 350, the 10 s default item cooldown, the visibility radii, NPC walk and run speeds, MP regeneration and the glyph limit.
+Still open: the Needle and Thread recipe special case `(59902, 7, 81252)`, the visibility radii, NPC walk and run speeds, MP regeneration and the glyph limit.
 
 ### Third pass: values checked against the historical server (2026-12-22)
 
@@ -80,11 +80,17 @@ Each value was looked up in the historical server's data and rules and, where th
 | Party board | 10 listings per page, 64 characters, whole search text | 16 per page, 60 characters, any word of the search, own listing first | Rules of the board |
 | Private channel members | No limit | 100 | Rule of the chat channels |
 | Saved teleport positions | 20 | 15 | GF `WorldData/BookmarkTeleport@maxTeleportPosCount` |
+| Gathering range | 350, in space | 70 over the ground, 150 up or down | GF `WorldData/ActionKey` `Collect@interactionDist` (40) plus the 30 the historical server adds; `interact_*` |
+| Work object range | 350, checked at the start and the end | 100 over the ground (`WorkObject@interactionDist` 70 plus 30), or the object's own `volumeInteractionDist`; 150 up or down; checked at the start | GF `WorldData/ActionKey` and `WorkObjectData` (catalog format 69) |
+| Quest gathering time and respawn | 2 s and 15 s for all | Per node, usually 6 s and 30 s; Sticky Grass 2 s and 3 s | `quest/collections.tsv`: `neededPickTimePoint` over the skill's `gatherPoint` in seconds, at least 2 s, and the territory's `respawnTime` |
+| Default item cooldown of 10 s | Already gone | Items without `coolTime` have none | GF `ItemData` |
 | Party size, private channels per player, warehouse page, mailbox | 5, 8, 72 slots, 100 parcels | Unchanged, now confirmed | Rules of the party, chat and warehouse; `Parcel@maxRecvListCnt` |
 
 Checked without a change:
 
 - A raid holds 30 members and a warehouse grows by pages of 72 slots up to eight; neither raids nor warehouse pages are modelled. Applications from the party board also lapse after 20 s; here they wait for an answer.
+- NPC conversations: the historical server allows 180 units over the ground (`NpcTalk@interactionDist` 150 plus 30) and 150 up or down, or the villager's own `villagerVolumeInteractionDist` and `villagerVolumeHalfHeight`. The emulator still allows 350, also for NPCs that stand in for a work object, because the catalog lacks the villager volumes.
+- Gathering tools, skills and buffs shorten a pick in the historical server, and ore and plants return after a random extra time. Neither is modelled. Four quest nodes (`561`, `917`-`919`) are authored without a respawn time and use the default.
 - A duel request has no time limit of its own in the historical server. The 30 s here stay, because no other rule was found.
 - The longest parcel title and body (64 and 1,000 characters) are the emulator's; only the client's input box was found to limit them.
 

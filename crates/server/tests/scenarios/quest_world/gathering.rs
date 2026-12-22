@@ -20,14 +20,14 @@ async fn counted_gather_requires_two_collections_before_delivery() {
     std::fs::write(
         temp.path().join("quests.json"),
         r#"[{"QuestId":4013,"IsMission":false,"Tasks":[
-            {"Id":1,"Kind":13,"Objectives":[{"CollectionId":42,"RequiredCount":2},
+            {"Id":1,"Kind":13,"Objectives":[{"CollectionId":402,"RequiredCount":2},
               {"Targets":[{"HuntingZoneId":9,"TemplateId":93}],"RequiredCount":1}]}
         ]}]"#,
     )
     .unwrap();
     std::fs::write(
         temp.path().join("quest_collections.json"),
-        r#"[{"TemplateId":42,"Locations":[
+        r#"[{"TemplateId":402,"Locations":[
             {"ZoneId":5,"X":16270,"Y":1253,"Z":-4410},
             {"ZoneId":5,"X":16280,"Y":1253,"Z":-4410}]}]"#,
     )
@@ -184,7 +184,7 @@ async fn quest_collections_keep_remaining_nodes_after_gathering() {
     std::fs::write(
         temp.path().join("quests.json"),
         r#"[{"QuestId":4014,"IsMission":false,"Tasks":[
-            {"Id":1,"Kind":5,"NextId":2,"Objectives":[{"CollectionId":43,"RequiredCount":1,"ItemId":81251}],"GrantedItems":[{"ItemId":81251,"Amount":1}],
+            {"Id":1,"Kind":5,"NextId":2,"Objectives":[{"CollectionId":402,"RequiredCount":1,"ItemId":81251}],"GrantedItems":[{"ItemId":81251,"Amount":1}],
              "RestoredItems":[{"ItemId":81252,"Amount":1},{"ItemId":81255,"Amount":1}]},
             {"Id":2,"Kind":1,"Objectives":[{"Targets":[{"HuntingZoneId":9,"TemplateId":93}],"RequiredCount":1}]}
         ]}]"#,
@@ -192,7 +192,7 @@ async fn quest_collections_keep_remaining_nodes_after_gathering() {
     .unwrap();
     std::fs::write(
         temp.path().join("quest_collections.json"),
-        r#"[{"TemplateId":43,"Locations":[
+        r#"[{"TemplateId":402,"Locations":[
             {"ZoneId":5,"X":16270,"Y":1253,"Z":-4410},
             {"ZoneId":5,"X":16280,"Y":1253,"Z":-4410}]}]"#,
     )
@@ -319,6 +319,122 @@ async fn persistent_work_objects_are_visible_before_their_quest() {
         )
         .await
         .is_err()
+    );
+    server.abort();
+}
+
+/// Gathering reaches 70 units and a work object 100, unless the object names its own distance.
+#[tokio::test]
+async fn interactions_start_only_within_their_authored_distance() {
+    let temp = tempfile::tempdir().unwrap();
+    let db = empty_inventory_fixture(&temp.path().join("test.db"));
+    db.lock()
+        .accept_quest(
+            1,
+            tera_database::QuestStart {
+                id: 4015,
+                step: 1,
+                target_count: 1,
+            },
+        )
+        .unwrap();
+    std::fs::write(
+        temp.path().join("quests.json"),
+        r#"[{"QuestId":4015,"IsMission":false,"Tasks":[
+            {"Id":1,"Kind":13,"Objectives":[{"CollectionId":42,"RequiredCount":1},
+              {"Targets":[{"HuntingZoneId":9,"TemplateId":93}],"RequiredCount":1}]}]},
+            {"QuestId":4016,"IsMission":false,"Tasks":[
+            {"Id":1,"Kind":3,"Objectives":[{"WorkObjectId":8101,"RequiredCount":1}]}]},
+            {"QuestId":4017,"IsMission":false,"Tasks":[
+            {"Id":1,"Kind":3,"Objectives":[{"WorkObjectId":8102,"RequiredCount":1}]}]}]"#,
+    )
+    .unwrap();
+    for id in [4016, 4017] {
+        db.lock()
+            .accept_quest(
+                1,
+                tera_database::QuestStart {
+                    id,
+                    step: 1,
+                    target_count: 1,
+                },
+            )
+            .unwrap();
+    }
+    std::fs::write(
+        temp.path().join("quest_collections.json"),
+        r#"[{"TemplateId":42,"Locations":[{"ZoneId":5,"X":16331,"Y":1253,"Z":-4410}]}]"#,
+    )
+    .unwrap();
+    std::fs::write(
+        temp.path().join("work_objects.json"),
+        r#"[{"TemplateId":8101,"QuestId":4016,"FirstTask":1,"LastTask":1,"PrepareMs":60000,
+             "Locations":[{"ZoneId":5,"X":16361,"Y":1253,"Z":-4410}]},
+            {"TemplateId":8102,"QuestId":4017,"FirstTask":1,"LastTask":1,"PrepareMs":60000,
+             "InteractionDistance":200.0,
+             "Locations":[{"ZoneId":5,"X":16459,"Y":1253,"Z":-4410}]}]"#,
+    )
+    .unwrap();
+    let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
+    let (address, server) = host_test_world(db, catalog, None, 1).await;
+    let mut client = TestClient::connect(address, "first", 1).await;
+    let (mut node, mut works) = (None, std::collections::HashMap::new());
+    while node.is_none() || works.len() < 2 {
+        let frame = client.read().await;
+        match field_u16(&frame, 2).unwrap() {
+            opcode::S_SPAWN_COLLECTION => {
+                node = Some(S_SPAWN_COLLECTION::decode(&frame).unwrap().GameId);
+            }
+            opcode::S_SPAWN_WORKOBJECT => {
+                let work = S_SPAWN_WORKOBJECT::decode(&frame).unwrap();
+                works.insert(work.TemplateId, work.GameId);
+            }
+            _ => {}
+        }
+    }
+    let pick = C_COLLECTION_PICKSTART {
+        GameId: node.unwrap(),
+    };
+    let work = |template| C_PREPARE_WORKOBJECT {
+        GameId: works[&template],
+    };
+
+    // 71 units from the node and 101 from the plain object, 199 from the one that allows 200.
+    client.send(pick.clone()).await;
+    client.send(work(8101)).await;
+    client.send(work(8102)).await;
+    loop {
+        let frame = client.read().await;
+        match field_u16(&frame, 2).unwrap() {
+            opcode::S_COLLECTION_PICKSTART => panic!("gathered from 71 units away"),
+            opcode::S_PREPARE_WORKOBJECT => {
+                let started = S_PREPARE_WORKOBJECT::decode(&frame).unwrap();
+                assert_eq!(started.WorkObject, works[&8102]);
+                break;
+            }
+            _ => {}
+        }
+    }
+
+    // Walking ends the first work. One unit closer than before the others are in reach, and an
+    // ordinary quest node takes six seconds.
+    move_to(&mut client, 16300.0).await;
+    move_to(&mut client, 16261.0).await;
+    client.send(work(8101)).await;
+    assert_eq!(
+        client
+            .receive_next::<S_PREPARE_WORKOBJECT>()
+            .await
+            .WorkObject,
+        works[&8101]
+    );
+    client.send(pick).await;
+    assert_eq!(
+        client
+            .receive_next::<S_COLLECTION_PICKSTART>()
+            .await
+            .Duration,
+        6_000
     );
     server.abort();
 }
