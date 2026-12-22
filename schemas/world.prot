@@ -340,6 +340,8 @@ packet S_SYSTEM_MESSAGE {
     string Message;
 }
 packet S_ACCEPT_CONTRACT {
+    uint64 SenderId;
+    uint64 RecipientId;
     int32 Type;
     int32 Id;
 }

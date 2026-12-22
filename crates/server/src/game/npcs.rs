@@ -95,7 +95,7 @@ impl NpcStatus {
 const ROOT_MOTION_STOP_SHORT: f32 = 40.0;
 /// Height difference a projectile still treats as the same level: the aim point sits on the
 /// target's body while NPC positions are at its feet.
-const PROJECTILE_HEIGHT_TOLERANCE: f32 = 200.0;
+pub const PROJECTILE_HEIGHT_TOLERANCE: f32 = 200.0;
 static NEXT_WORLD_NPC_ID: AtomicU64 = AtomicU64::new(0x0000_A000_0000_0001);
 static NEXT_DROP_ID: AtomicU64 = AtomicU64::new(0x0000_D000_0000_0001);
 

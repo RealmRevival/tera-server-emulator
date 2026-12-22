@@ -84,6 +84,7 @@ pub(super) async fn resolve_skill_hits(
             explicit_only: reach.explicit_only,
         },
     );
+    let taken = explicit_target != 0 && targets.contains(&explicit_target);
     // Slices sharing a positive `Targeting@id` strike each
     // target once per cast; `-1` hits are independent. Catalogs without IDs keep one hit per
     // cast unless the skill authors on-hit effects or air reactions.
@@ -526,6 +527,29 @@ pub(super) async fn resolve_skill_hits(
             frames.push(despawn);
             kills.push(outcome);
         }
+    }
+    let opponent_hit = duels::strike_opponent(
+        &catalog,
+        visit,
+        &duels::Blow {
+            action_id,
+            skill_id,
+            xyz,
+            heading,
+            reach: &reach,
+            spec: &spec,
+            explicit_target,
+            taken,
+            once_per,
+            skill: skill_info,
+            debuffs: &debuffs,
+            authored_power,
+        },
+        &mut frames,
+    )?;
+    if opponent_hit {
+        landed = true;
+        hits_landed = hits_landed.saturating_add(1);
     }
     if landed {
         let on_hit: BTreeSet<_> = effects

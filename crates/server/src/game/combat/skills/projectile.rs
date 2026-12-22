@@ -17,8 +17,9 @@ pub(super) fn aim_projectile(
     target: u64,
 ) -> Option<(u64, f32)> {
     let space = visit.world_space();
-    let registry = npcs.lock();
     let reach = projectile.range + projectile.radius + PROJECTILE_BODY_ALLOWANCE;
+    let radius = projectile.radius + PROJECTILE_BODY_ALLOWANCE;
+    let registry = npcs.lock();
     if target != 0
         && visit.visible_npcs.contains(&target)
         && let Some(xyz) = registry.npc_position(space, target)
@@ -36,12 +37,10 @@ pub(super) fn aim_projectile(
         let rad = f32::from(heading) * (std::f32::consts::PI / 32_768.0);
         ([rad.cos(), rad.sin()], projectile.range)
     };
-    registry.projectile_target(
-        space,
-        &visit.visible_npcs,
-        origin,
-        dir,
-        length,
-        projectile.radius + PROJECTILE_BODY_ALLOWANCE,
-    )
+    let npc = registry.projectile_target(space, &visit.visible_npcs, origin, dir, length, radius);
+    drop(registry);
+    let opponent = duels::opponent_in_path(visit, (origin, dir), (length, radius));
+    npc.into_iter()
+        .chain(opponent)
+        .min_by(|(_, a), (_, b)| a.total_cmp(b))
 }

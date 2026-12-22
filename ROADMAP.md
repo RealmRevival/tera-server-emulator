@@ -90,7 +90,7 @@ Everything below passes headless or encrypted loopback tests but has not been co
 - [ ] Remaining anger rules: the template abnormalities applied on entering and leaving anger mode and anger on counter-flee. `onChangeAngerMode` and party-death anger are in place.
 - [ ] The remaining AI terms (63 of 90,005 works, 26 of them disabled with a bare `0`): `GetReactionGageRatio`, NPC skill-category selectors and reaction-gauge selectors; abnormality stacks for the `...AbnormalCount` selectors; the skill's minimum range for `PcTargetByDirectionEx`. Reaction selectors accept any reaction kind, since only push and air reactions are modelled.
 - [ ] Remaining AI queries: territory queries and `dynamicSpawn` rows that spawn a whole territory (`territoryId`; only party-member summons are configured). `IsHit` is inferred as "the last attack landed".
-- [ ] Player-vs-player combat. The server has no PvP damage path; when it does, apply blocks between players and the `ignoreDefence` flag GF authors on 14,993 player skills.
+- [ ] Player-vs-player combat. Duels deal damage, with blocks and the `ignoreDefence` flag (3,604 catalog skills). Open-world PK, group duels and staggers between players are missing.
 - [ ] The monster answer to repeated blocks (forcing an attack after repeated blocks); implement it with GF evidence.
 - [ ] Authoritative grounded and air reactions with validated position reports.
 - [ ] Remaining per-skill abnormality conditions.
@@ -113,7 +113,7 @@ Everything below passes headless or encrypted loopback tests but has not been co
 
 - [ ] Dismantling, pocket expansion, presets, binding, combining and repair through the client's own requests (no stand-in remains since the custom chat commands were removed).
 - [ ] The remaining GM commands by category (118 of 513 in scope; the NPC and inventory basics run), next character and quest tools, and the tutorial quest skip (`C_JUMP_QUEST`, no known layout).
-- [ ] Persistent equipment progression, storage, broker and guild flows; player trade (no `C_ADD_TRADE_BAG` layout) and duels (no `S_DUEL_START` layout) need GF captures.
+- [ ] Persistent equipment progression, storage, broker and guild flows; player trade (no `C_ADD_TRADE_BAG` layout) needs GF captures.
 - [ ] Party rolls for class-restricted (`rareClass`) and bind-on-pickup (`methodBound`) items and gold bidding; dice rolls for rare drops run.
 - [ ] Party dungeons: weekly limits, clear rewards (`DungeonClearCompensation`) and the native clear notice (`S_DUNGEON_CLEAR`, no known layout); daily entry limits, level and item level checks and clear counts run.
 - [ ] Restore the remaining gameplay tables stripped from the client DataCenter and register their paths in `crates/assets/src/tables.rs`.

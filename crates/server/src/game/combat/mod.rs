@@ -39,6 +39,7 @@ use crate::{
     world::Visit,
 };
 
+mod duels;
 mod hits;
 pub(crate) mod loot;
 mod revive;

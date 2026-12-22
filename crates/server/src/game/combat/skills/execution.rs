@@ -462,13 +462,17 @@ fn schedule_user_slug(
         launch_delay_ms as u32,
     );
     let max_targets = if slug.piercing { 20 } else { 1 };
-    let targets = npcs.lock().projectile_targets(
+    let path = (slug.range, slug.radius + PROJECTILE_BODY_ALLOWANCE);
+    let mut targets = npcs.lock().projectile_targets(
         visit.world_space(),
         &visit.visible_npcs,
         (start, dir),
-        (slug.range, slug.radius + PROJECTILE_BODY_ALLOWANCE),
+        path,
         max_targets,
     );
+    targets.extend(duels::opponent_in_path(visit, (start, dir), path));
+    targets.sort_by(|(_, a), (_, b)| a.total_cmp(b));
+    targets.truncate(max_targets);
     let mut end_delay_ms = (slug.range / slug.speed.max(1.0) * 1000.0) as u64;
     let mut end_target = 0;
     let mut scheduled = Vec::with_capacity(targets.len());

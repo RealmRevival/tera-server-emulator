@@ -23,6 +23,6 @@ use handlers::{
     channels, companions, consumables, dialog, dungeons, enchanting, gathering, gm, ingame_store,
     inventory, item_sections, lobby, merchant, quests, services, social, teleports, work_objects,
 };
-use state::{actors, online, party, world};
+use state::{actors, duel, online, party, world};
 
 const NPC_TICK_MS: u64 = 200;

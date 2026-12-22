@@ -1,0 +1,129 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+use super::*;
+
+const DUEL: i32 = 11;
+const JAB: u32 = 10100;
+const FINISHER: u32 = 10200;
+
+/// Two characters who stand together, with a weak and a deadly skill.
+async fn duelists() -> (
+    TestClient,
+    TestClient,
+    tokio::task::JoinHandle<()>,
+    tempfile::TempDir,
+) {
+    let temp = tempfile::tempdir().unwrap();
+    let db = empty_inventory_fixture(&temp.path().join("test.db"));
+    let skill = |id: u32, multiplier: f32| {
+        format!(
+            r#"{{"TemplateId": 10101, "SkillId": {id}, "AttackRange": 300.0, "AttackAngle": 360.0,
+                "DamageMultiplier": {multiplier:.1}, "StageDurationsMs": [100]}}"#
+        )
+    };
+    std::fs::write(
+        temp.path().join("player_skills.json"),
+        format!("[{}, {}]", skill(JAB, 0.1), skill(FINISHER, 1000.0)),
+    )
+    .unwrap();
+    let catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
+    let (address, server) = host_test_world(db, Arc::new(catalog), None, 2).await;
+    let alice = TestClient::connect(address, "first", 1).await;
+    let boris = TestClient::connect(address, "second", 2).await;
+    (alice, boris, server, temp)
+}
+
+async fn ask(alice: &mut TestClient, boris: &mut TestClient) -> i32 {
+    alice
+        .send(C_REQUEST_CONTRACT {
+            Name: "Boris".into(),
+            Type: DUEL,
+            ..Default::default()
+        })
+        .await;
+    let shown = alice.receive_next::<S_REQUEST_CONTRACT>().await;
+    let request = boris.receive_next::<S_REQUEST_CONTRACT>().await;
+    assert_eq!(shown, request);
+    assert_eq!((request.Type, request.Time), (DUEL, 30_000));
+    request.Id
+}
+
+async fn begin(alice: &mut TestClient, boris: &mut TestClient) {
+    let id = ask(alice, boris).await;
+    boris.send(C_ACCEPT_CONTRACT { Type: DUEL, Id: id }).await;
+    for client in [&mut *alice, &mut *boris] {
+        let accepted = client.receive_next::<S_ACCEPT_CONTRACT>().await;
+        assert_ne!(accepted.SenderId, accepted.RecipientId);
+        assert_eq!(client.receive_next::<S_DUEL_START>().await.Countdown, 5000);
+    }
+    // The countdown outlasts the read deadline of the test client.
+    tokio::time::sleep(Duration::from_secs(5)).await;
+    for client in [alice, boris] {
+        assert_eq!(client.receive_next::<S_CHANGE_RELATION>().await.Relation, 5);
+        assert!(client.receive_next::<S_SHOW_HP>().await.Enemy);
+    }
+}
+
+fn swing(skill: u32) -> C_START_SKILL {
+    C_START_SKILL {
+        SkillId: (1u64 << 28) | u64::from(skill),
+        X: 16260.0,
+        Y: 1253.0,
+        Z: -4410.0,
+        DestX: 16280.0,
+        DestY: 1253.0,
+        DestZ: -4410.0,
+        ..Default::default()
+    }
+}
+
+#[tokio::test]
+async fn a_duel_lets_two_players_fight_until_one_is_beaten() {
+    let (mut alice, mut boris, server, _temp) = duelists().await;
+
+    // Outside a duel a swing does not hurt the player next to it.
+    alice.send(swing(FINISHER)).await;
+    let action = boris.receive_next::<S_ACTION_END>().await;
+    begin(&mut alice, &mut boris).await;
+
+    alice.send(swing(JAB)).await;
+    let hit = boris.receive_next::<S_EACH_SKILL_RESULT>().await;
+    assert_eq!(hit.Source, action.GameId);
+    let hp = boris.receive_next::<S_CREATURE_CHANGE_HP>().await;
+    assert_eq!(hp.Target, hit.Target);
+    assert_eq!(hp.CurHp, hp.MaxHp - hit.Value, "the first swing did hurt");
+    alice.receive_next::<S_ACTION_END>().await;
+
+    // A deadly blow leaves the beaten player one HP and ends the duel.
+    alice.send(swing(FINISHER)).await;
+    boris.receive_next::<S_EACH_SKILL_RESULT>().await;
+    assert_eq!(boris.receive_next::<S_CREATURE_CHANGE_HP>().await.CurHp, 1);
+    let tag = alice.receive_next::<S_DUEL_TAG>().await;
+    assert_eq!((tag.Winner, tag.Loser), (hit.Source, hit.Target));
+    for (client, result) in [(&mut alice, 0), (&mut boris, 1)] {
+        assert_eq!(client.receive_next::<S_CHANGE_RELATION>().await.Relation, 1);
+        assert_eq!(client.receive_next::<S_DUEL_END>().await.Result, result);
+    }
+    drop((alice, boris));
+    server.await.unwrap();
+}
+
+#[tokio::test]
+async fn duels_can_be_refused_given_up_and_abandoned() {
+    let (mut alice, mut boris, server, _temp) = duelists().await;
+
+    let id = ask(&mut alice, &mut boris).await;
+    alice.send(C_ACCEPT_CONTRACT { Type: DUEL, Id: id }).await; // Only the recipient may answer.
+    boris.send(C_REJECT_CONTRACT { Type: DUEL, Id: id }).await;
+    assert_eq!(alice.receive_next::<S_REJECT_CONTRACT>().await.Id, id);
+
+    begin(&mut alice, &mut boris).await;
+    boris.send(C_DUEL_CANCEL {}).await;
+    assert_eq!(boris.receive_next::<S_DUEL_END>().await.Result, 2);
+    assert_eq!(alice.receive_next::<S_DUEL_END>().await.Result, 0);
+
+    begin(&mut alice, &mut boris).await;
+    drop(boris);
+    assert_eq!(alice.receive_next::<S_DUEL_END>().await.Result, 0);
+    drop(alice);
+    server.await.unwrap();
+}

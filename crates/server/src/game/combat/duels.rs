@@ -1,0 +1,321 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+//! Hits between duelists. A player can only hurt the opponent of its running duel
+//! (`state/duel.rs`); the blow follows the rules of a hit on a monster and of a monster's
+//! hit on a player. Knockbacks and staggers between players are not modelled.
+
+use std::collections::BTreeSet;
+
+use super::*;
+use crate::online::{Player, WorkEvent};
+
+/// How far an aimed target may have moved out of a skill's reach, as for monsters.
+const MOVEMENT_ALLOWANCE: f32 = 80.0;
+
+/// One targeting of a player skill, as the duel opponent meets it.
+pub(super) struct Blow<'a> {
+    pub(super) action_id: Option<u32>,
+    pub(super) skill_id: u64,
+    pub(super) xyz: [f32; 3],
+    pub(super) heading: i16,
+    pub(super) reach: &'a Reach,
+    pub(super) spec: &'a HitSpec,
+    pub(super) explicit_target: u64,
+    /// The aimed monster takes this targeting alone.
+    pub(super) taken: bool,
+    /// `Targeting@id` group that strikes each target once per cast.
+    pub(super) once_per: Option<i32>,
+    pub(super) skill: Option<&'a tera_datacenter::PlayerSkill>,
+    pub(super) debuffs: &'a BTreeSet<u32>,
+    pub(super) authored_power: bool,
+}
+
+fn position(player: &Player) -> [f32; 3] {
+    [player.x, player.y, player.z]
+}
+
+impl Blow<'_> {
+    fn reaches(&self, opponent: &Player) -> bool {
+        let at = position(opponent);
+        let distance = dist_sq(self.xyz, at).sqrt();
+        let range = if self.reach.range > 0.0 {
+            self.reach.range
+        } else {
+            220.0
+        };
+        if self.explicit_target == opponent.game_id() {
+            return distance <= range + range.min(MOVEMENT_ALLOWANCE);
+        }
+        !self.taken
+            && !self.reach.explicit_only
+            && distance <= range
+            && (self.reach.angle <= 0.0
+                || self.reach.angle >= 359.0
+                || crate::damage::angle_from_facing(self.xyz, self.heading, at)
+                    <= self.reach.angle.to_radians() * 0.5)
+    }
+}
+
+/// The duel opponent when it stands on a projectile's path, and how far the projectile flies.
+pub(super) fn opponent_in_path(
+    visit: &Visit,
+    (origin, dir): ([f32; 3], [f32; 2]),
+    (length, radius): (f32, f32),
+) -> Option<(u64, f32)> {
+    let online = visit.online().lock();
+    let opponent = online.duel_opponent(visit.character().Id)?;
+    let (dx, dy) = (opponent.x - origin[0], opponent.y - origin[1]);
+    let along = dx * dir[0] + dy * dir[1];
+    let side = dx * dir[1] - dy * dir[0];
+    ((opponent.z - origin[2]).abs() <= crate::npcs::PROJECTILE_HEIGHT_TOLERANCE
+        && (-radius..=length + radius).contains(&along)
+        && side.abs() <= radius)
+        .then_some((opponent.game_id(), along.max(0.0)))
+}
+
+/// Strikes the duel opponent when this targeting reaches it; `true` when it was hurt.
+pub(super) fn strike_opponent(
+    catalog: &RuntimeCatalog,
+    visit: &mut Visit,
+    blow: &Blow<'_>,
+    frames: &mut Vec<Vec<u8>>,
+) -> io::Result<bool> {
+    let own_id = visit.character().Id;
+    let now = Instant::now();
+    let categories = blow
+        .skill
+        .map_or(&[][..], |skill| skill.categories.as_slice());
+    let Some(opponent_id) = visit
+        .online()
+        .lock()
+        .duel_opponent(own_id)
+        .filter(|opponent| {
+            opponent.hp > 0
+                && blow.reaches(opponent)
+                && !opponent
+                    .skill_hit_invincibility
+                    .as_ref()
+                    .is_some_and(|window| window.blocks(now, categories))
+        })
+        .map(|opponent| opponent.id)
+    else {
+        return Ok(false);
+    };
+    let target_gid = crate::online::game_id(opponent_id);
+    if let Some(group) = blow.once_per
+        && let Some(action) = blow.action_id
+        && let Some(active) = visit.combat.active_skill.as_mut()
+        && active.action_id == action
+        && !active.hit_targets.insert((group, target_gid))
+    {
+        return Ok(false);
+    }
+    visit.combat.next_hit_id = visit.combat.next_hit_id.wrapping_add(1).max(1);
+    let hit_id = visit.combat.next_hit_id;
+    let level = visit.character().Level.max(1);
+    let class = visit.character().Class;
+    let template_id = visit.template_id();
+    let own_gid = visit.game_id();
+    let stats = visit.combat_stats();
+    let sheet = visit.stat_sheet();
+    let vitals = visit.vitals();
+    let passives = visit.conditional_passives();
+    let active_passivities = visit.active_passivity_ids();
+    let granted = visit.granted_passives();
+    let fallback = visit.fallback_usage.clone();
+
+    let mut online = visit.online().lock();
+    let Some(target) = online.players.get_mut(&opponent_id) else {
+        return Ok(false);
+    };
+    let at = position(target);
+    let direction = crate::damage::Direction::from_positions(at, target.heading, blow.xyz);
+    let ignores_block = blow.skill.is_some_and(|skill| skill.ignore_defence);
+    let block = target
+        .block
+        .stance
+        .filter(|stance| !ignores_block && stance.covers(at, target.heading, blow.xyz));
+    let hurts = blow.spec.power > 0.0 || !blow.authored_power;
+
+    let (mut damage, critical) = if !hurts {
+        (0, false)
+    } else if blow.spec.power > 0.0 {
+        let attack = crate::passive_conditions::Attack {
+            categories,
+            direction,
+            target_size: None,
+            target_hp: target.hp as f64 / target.max_hp.max(1) as f64,
+            own_hp: vitals.hp as f64 / vitals.max_hp.max(1) as f64,
+            target_enraged: false,
+            target_has_aggro_on_self: false,
+            target_in_reaction: target.reaction.is_some(),
+        };
+        let mut attacker = crate::damage::Attacker::player(
+            class,
+            level,
+            stats.gear.min_atk,
+            stats.gear.max_atk,
+            stats.power_bonus,
+        )
+        .with_stats(&sheet);
+        attacker.critical_power += crate::passive_conditions::crit_power_bonus(&passives, &attack);
+        attacker.critical_power *=
+            catalog.passive_crit_power_scale(&active_passivities, categories);
+        let defender = crate::damage::Defender::player(
+            target.class,
+            target.level,
+            target.incoming_stats.gear_defense,
+            target.incoming_stats.endurance_bonus(),
+        )
+        .with_stats(&target.incoming_stats.sheet());
+        let hit = crate::damage::Hit {
+            power: blow.spec.power,
+            physical_factor: f64::from(blow.spec.physical_factor),
+            magical_factor: f64::from(blow.spec.magical_factor),
+            damage_type: blow.spec.damage_type,
+            ignore_defence_rate: 0.0,
+            critical_rate: catalog.passive_crit_rate_multiplier(&granted, categories),
+            direction,
+        };
+        let seed = (u64::from(hit_id) << 32) ^ u64::from(own_id as u32) ^ blow.skill_id;
+        let outcome = crate::damage::resolve(
+            &attacker,
+            &defender,
+            &hit,
+            &mut crate::damage::SplitMix(seed),
+        );
+        let guards = crate::passive_conditions::incoming(
+            &target.incoming_stats.guards,
+            &crate::passive_conditions::Defence {
+                direction,
+                attacker_size: None,
+                own_hp: attack.target_hp,
+                attacker_enraged: false,
+                attacker_has_aggro_on_self: false,
+                self_in_reaction: attack.target_in_reaction,
+            },
+        );
+        let dealt = crate::stats::dealt(&sheet, outcome.amount) as f64
+            * crate::passive_conditions::outgoing(&passives, &attack)
+            * guards;
+        let amount = (dealt.round() as i64).max(i64::from(outcome.amount > 0));
+        (
+            crate::stats::taken(&target.incoming_stats.sheet(), amount),
+            outcome.critical,
+        )
+    } else {
+        fallback.record(Fallback::PlayerSkill {
+            template_id,
+            skill_id: skill_template(blow.skill_id),
+            reason: PlayerReason::EstimatedDamage,
+        });
+        let amount = stats.outgoing_damage(level, 0, blow.spec.legacy_multiplier, false);
+        (target.incoming_stats.damage(target.level, amount), false)
+    };
+
+    let mut seen_by_all = Vec::new();
+    if let Some(stance) = block {
+        target.block.succeeded_at = Some(now);
+        seen_by_all.push(
+            S_DEFEND_SUCCESS {
+                GameId: target_gid,
+                SkillId: stance.skill_id,
+                ..Default::default()
+            }
+            .encode()?,
+        );
+        // Without an authored block cap, a held block absorbs the entire hit.
+        let cap = target.incoming_stats.block_damage_reduction;
+        damage = if cap > 0 { (damage - cap).max(0) } else { 0 };
+    }
+    let absorbed = target.absorb(damage);
+    if absorbed > 0 {
+        let frame = S_ABNORMALITY_DAMAGE_ABSORB {
+            Target: target_gid,
+            Damage: u32::try_from(absorbed).unwrap_or(u32::MAX),
+        }
+        .encode()?;
+        let _ = target.mailbox.try_send(frame);
+    }
+    let before = target.hp;
+    let damage = target.damage_guard.limit(damage - absorbed, before);
+    // A duel never kills: the beaten player keeps one HP.
+    let beaten = damage >= before;
+    target.hp = (before - damage).max(1);
+    let applied = before - target.hp;
+    if applied > 0 || absorbed > 0 {
+        seen_by_all.push(
+            S_EACH_SKILL_RESULT {
+                Source: own_gid,
+                Target: target_gid,
+                TemplateId: template_id,
+                SkillId: blow.skill_id,
+                OriginSkill: blow.skill_id,
+                Targeting: blow.spec.targeting_index,
+                Id: hit_id,
+                Value: applied,
+                Type: 1,
+                Crit: critical,
+                ..Default::default()
+            }
+            .encode()?,
+        );
+        seen_by_all.push(
+            S_CREATURE_CHANGE_HP {
+                CurHp: target.hp,
+                MaxHp: target.max_hp,
+                Diff: -applied,
+                Type: 0,
+                Target: target_gid,
+                Source: own_gid,
+                Crit: critical,
+                ..Default::default()
+            }
+            .encode()?,
+        );
+    }
+    // A blocked skill leaves no debuff, as for monster attacks.
+    let debuffs: Vec<u32> = if block.is_some() || beaten {
+        Vec::new()
+    } else {
+        blow.debuffs.iter().copied().collect()
+    };
+    for &id in &debuffs {
+        if let Some(duration_ms) = catalog.abnormality_duration(id) {
+            let _ = target.work_mailbox.try_send(WorkEvent::Abnormality {
+                origin: at,
+                radius: 500.0,
+                id,
+                duration_ms,
+            });
+        }
+    }
+    for id in debuffs {
+        online.note_duel_debuff(opponent_id, id);
+    }
+    for frame in &seen_by_all {
+        for viewer in online.players.values().filter(|viewer| {
+            viewer.id != own_id
+                && (viewer.id == opponent_id || viewer.displayed.contains(&opponent_id))
+        }) {
+            let _ = viewer.mailbox.try_send(frame.clone());
+        }
+    }
+    let hit = !seen_by_all.is_empty();
+    frames.extend(seen_by_all);
+    if hit {
+        frames.push(
+            S_SHOW_HP {
+                GameId: target_gid,
+                CurHp: before - applied,
+                MaxHp: online.players[&opponent_id].max_hp,
+                Enemy: true,
+                ..Default::default()
+            }
+            .encode()?,
+        );
+    }
+    if beaten {
+        online.lose_duel(opponent_id)?;
+    }
+    Ok(applied > 0)
+}

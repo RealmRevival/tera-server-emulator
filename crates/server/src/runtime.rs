@@ -151,6 +151,7 @@ async fn run(
                     }
                     let applied = dispatch.map(|_| std::time::Instant::now());
                     drop(npcs);
+                    let _ = sim_players.lock().tick_duels(std::time::Instant::now());
                     // Party dice rolls whose window closed; drops nobody won go back down.
                     if ticks.is_multiple_of((1000 / tick_ms).max(1)) {
                         let unclaimed = sim_parties

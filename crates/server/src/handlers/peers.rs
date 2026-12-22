@@ -166,6 +166,7 @@ impl Online {
 
     pub fn remove(&mut self, actor: i32) {
         crate::channels::leave_all(self, actor);
+        let _ = self.leave_duel(actor);
         self.players.remove(&actor);
         let viewers: Vec<_> = self
             .players
@@ -254,6 +255,7 @@ mod tests {
             pve_damaged_at: None,
             pve_cleared_at: None,
             recent_skills: Default::default(),
+            duel: None,
         }
     }
 

@@ -121,6 +121,7 @@ pub(super) fn player(
         moves_caster: kind == "evade",
         root_motion_distance: stages.root_motion(),
         damage_multiplier: 1.0,
+        ignore_defence: attrs.authored_flag("ignoreDefence"),
         physical_factor: factor("physicalFactor"),
         magical_factor: factor("magicalFactor"),
         critical_chance_basis_points: 2500,

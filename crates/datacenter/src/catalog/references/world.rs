@@ -47,6 +47,7 @@ pub(super) fn check(
             anger_gauge,
             spawn_script_id,
             despawn_script_id,
+            obstacle,
         ]| {
             let zone = number::<u16>("hunting zone", zone)?;
             let template = number::<u32>("NPC template", template)?;
@@ -61,6 +62,7 @@ pub(super) fn check(
             }
             if !number::<f32>("scale", scale)?.is_finite()
                 || !matches!(villager, "0" | "1")
+                || !matches!(obstacle, "0" | "1")
                 || !matches!(hide_at_start, "0" | "1")
                 || !matches!(wide_broadcaster, "0" | "1")
             {

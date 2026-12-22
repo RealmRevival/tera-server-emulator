@@ -181,6 +181,11 @@ packet S_SHOW_HP {
     int32 Unknown = 0;
 }
 
+# S_HIDE_HP.1
+packet S_HIDE_HP {
+    uint64 GameId;
+}
+
 # S_PLAYER_CHANGE_EXP.2 (majorPatchVersion >= 86; verified against GF 115.02 / tera-data)
 packet S_PLAYER_CHANGE_EXP {
     int64 GainedTotalExp;

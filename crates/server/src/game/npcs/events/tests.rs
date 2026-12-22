@@ -138,6 +138,7 @@ fn player(
         pve_damaged_at: None,
         pve_cleared_at: None,
         recent_skills: Default::default(),
+        duel: None,
     }
 }
 

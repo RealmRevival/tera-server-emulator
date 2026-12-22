@@ -670,3 +670,32 @@ packet S_USER_PAPERDOLL_INFO {
     float FlightSpeedMultiplier = 0.0f;
     bool Zoom = false;
 }
+
+# Relation of a creature to the viewer: 1 neutral, 2 party, 5 duel opponent, 6 guild.
+packet S_CHANGE_RELATION {
+    uint64 Target;
+    int32 Relation;
+}
+
+packet C_DUEL_CANCEL {
+}
+
+# Countdown in milliseconds.
+packet S_DUEL_START {
+    int16 Countdown;
+}
+
+# Seconds left before a duel ends without a winner.
+packet S_DUEL_TIME {
+    int16 Seconds;
+}
+
+# 0 won, 1 lost, 2 withdrew, 3 PK, 4 time up, 5 changed.
+packet S_DUEL_END {
+    int16 Result;
+}
+
+packet S_DUEL_TAG {
+    uint64 Winner;
+    uint64 Loser;
+}

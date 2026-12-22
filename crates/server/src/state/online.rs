@@ -54,6 +54,7 @@ pub struct Player {
     /// The skills the player started recently, newest last, for the NPC AI's skill category
     /// selectors.
     pub recent_skills: std::collections::VecDeque<SkillUse>,
+    pub duel: Option<crate::duel::Duel>,
 }
 
 /// A skill the player started: its categories, when, and when its action ends.
@@ -342,6 +343,7 @@ pub struct Online {
     pub solo_zones: BTreeSet<i32>,
     /// Password-protected chat rooms (`C_JOIN_PRIVATE_CHANNEL`).
     pub private_channels: crate::channels::PrivateChannels,
+    pub duels: crate::duel::Requests,
 }
 
 impl Online {

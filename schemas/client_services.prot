@@ -254,6 +254,13 @@ packet S_CANCEL_CONTRACT {
     int32 Id;
 }
 
+packet S_REJECT_CONTRACT {
+    uint64 SenderId;
+    uint64 RecipientId;
+    int32 Type;
+    int32 Id;
+}
+
 packet C_ACCEPT_CONTRACT {
     pad<8> Prefix;
     int32 Type;

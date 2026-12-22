@@ -68,6 +68,7 @@ fn player(id: i32, zone: i32, visible: HashSet<u64>) -> Player {
         pve_damaged_at: None,
         pve_cleared_at: None,
         recent_skills: Default::default(),
+        duel: None,
     }
 }
 

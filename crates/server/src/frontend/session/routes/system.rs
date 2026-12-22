@@ -126,10 +126,24 @@ pub(super) async fn party(
     let Some(active) = session.visit.as_ref().filter(|v| v.entered()) else {
         return Ok(Handled);
     };
+    let player = active.character().Id;
+    if let Some(frames) = crate::handlers::duel::dispatch(
+        ctx.db.clone(),
+        &ctx.players,
+        &ctx.parties,
+        player,
+        code,
+        packet,
+    )
+    .await?
+    {
+        session.out.send_all(frames).await?;
+        return Ok(Handled);
+    }
     let frames = crate::handlers::party::dispatch(
         ctx.db.clone(),
         (&ctx.players, &ctx.parties, &ctx.npcs),
-        active.character().Id,
+        player,
         code,
         packet,
     )

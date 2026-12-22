@@ -597,6 +597,7 @@ fn queued_impacts_revalidate_action_and_scope_and_only_apply_once() {
             pve_damaged_at: None,
             pve_cleared_at: None,
             recent_skills: Default::default(),
+            duel: None,
         },
     );
     let now = Instant::now();

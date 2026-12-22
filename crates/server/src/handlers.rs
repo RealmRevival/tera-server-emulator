@@ -4,6 +4,7 @@ pub(crate) mod channels;
 pub(crate) mod companions;
 pub(crate) mod consumables;
 pub(crate) mod dialog;
+pub(crate) mod duel;
 pub(crate) mod dungeons;
 pub(crate) mod enchanting;
 pub(crate) mod evolution;
@@ -320,6 +321,7 @@ impl Registry {
             C_ACCEPT_CONTRACT => C_ACCEPT_CONTRACT => Party,
             C_REJECT_CONTRACT => C_REJECT_CONTRACT => Party,
             C_CANCEL_CONTRACT => C_CANCEL_CONTRACT => Party,
+            C_DUEL_CANCEL => C_DUEL_CANCEL => Party,
             C_LEAVE_PARTY => C_LEAVE_PARTY => Party,
             C_DISMISS_PARTY => C_DISMISS_PARTY => Party,
             C_BAN_PARTY_MEMBER => C_BAN_PARTY_MEMBER => Party,

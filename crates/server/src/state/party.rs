@@ -257,6 +257,8 @@ impl Directory {
         }
 
         let accepted = S_ACCEPT_CONTRACT {
+            SenderId: sender.game_id(),
+            RecipientId: recipient.game_id(),
             Type: INVITE_TYPE,
             Id: id as i32,
         }

@@ -150,6 +150,9 @@ pub struct PlayerSkill {
     pub root_motion_distance: f32,
     #[serde(default = "default_one_f32")]
     pub damage_multiplier: f32,
+    /// Authored `Skill@ignoreDefence`: no block stops this skill.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub ignore_defence: bool,
     #[serde(default = "default_one_f32")]
     pub physical_factor: f32,
     #[serde(default = "default_one_f32")]
