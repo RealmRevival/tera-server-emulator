@@ -122,6 +122,26 @@ async fn saved_positions_teleport_players() {
     assert_eq!(list.Locations.len(), 1);
     assert_eq!(list.Locations[0].Name, "Camp");
 
+    // The list holds 15 positions; the sixteenth is refused.
+    for name in 2..=15 {
+        alice
+            .send(C_ADD_TELEPORT_TO_POS_LIST {
+                Name: format!("Spot {name}"),
+            })
+            .await;
+        let list = alice.receive_next::<S_LOAD_TELEPORT_TO_POS_LIST>().await;
+        assert_eq!(list.Locations.len(), name);
+    }
+    alice
+        .send(C_ADD_TELEPORT_TO_POS_LIST {
+            Name: "One too many".into(),
+        })
+        .await;
+    assert_eq!(
+        alice.receive_next::<S_CHAT>().await.Message,
+        "<FONT>The teleport list is full.</FONT>"
+    );
+
     alice.send(C_TELEPORT_TO_POS { Index: 0 }).await;
     assert_eq!(
         alice.receive_next::<S_LOAD_TOPO>().await.Zone,

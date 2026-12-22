@@ -2,7 +2,7 @@
 //! World channels and private chat channels. The emulator runs one channel per zone, so the
 //! channel list shows it with a density from the zone's population and switching to it is
 //! cancelled. Private channels are password-protected chat rooms: a player holds up to eight,
-//! which chat on channels 11 to 18. Layouts follow tera-data.
+//! which chat on channels 11 to 18, and a channel holds up to 100 members. Layouts follow tera-data.
 
 use std::{collections::HashMap, io};
 
@@ -18,6 +18,8 @@ use crate::{
 pub const FIRST_CHAT: u32 = 11;
 pub const LAST_CHAT: u32 = 18;
 const SLOTS: usize = 8;
+/// Members a private channel holds.
+const MEMBERS: usize = 100;
 /// `S_PRIVATE_CHANNEL_NOTICE` events: the system message IDs of opening, entering, leaving
 /// and a new chief.
 const NOTICE_ENTER: u32 = 3593;
@@ -221,6 +223,13 @@ fn enter(online: &mut Online, player: i32, id: i32) -> io::Result<Vec<Vec<u8>>> 
     if channels.slot_of(player, id).is_some() {
         return Ok(Vec::new());
     }
+    if channels
+        .channels
+        .get(&id)
+        .is_none_or(|channel| channel.members.len() >= MEMBERS)
+    {
+        return system_chat("The private channel is full.");
+    }
     let slots = channels.slots.entry(player).or_default();
     let Some(index) = slots.iter().position(Option::is_none) else {
         return system_chat("You are in too many private channels.");
@@ -323,4 +332,31 @@ pub fn leave_all(online: &mut Online, player: i32) {
         leave(online, player, id);
     }
     online.private_channels.slots.remove(&player);
+}
+
+#[cfg(test)]
+mod tests {
+    use tokio::sync::mpsc;
+
+    use super::*;
+    use crate::handlers::peers::tests::player;
+
+    #[test]
+    fn a_private_channel_holds_a_hundred_members() {
+        let (mailbox, _keep) = mpsc::channel(1);
+        let mut online = Online::default();
+        for id in 1..=101 {
+            online.players.insert(id, player(id, mailbox.clone()));
+            join(&mut online, id, "raid", 1234).unwrap();
+        }
+        let members = |online: &Online| online.private_channels.channels[&1].members.len();
+        assert_eq!(members(&online), 100);
+        assert_eq!(online.private_channels.slot_of(101, 1), None);
+
+        // A free place lets the next one in.
+        leave(&mut online, 50, 1);
+        join(&mut online, 101, "raid", 1234).unwrap();
+        assert_eq!(members(&online), 100);
+        assert_eq!(online.private_channels.slot_of(101, 1), Some(0));
+    }
 }

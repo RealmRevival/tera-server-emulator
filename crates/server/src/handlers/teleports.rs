@@ -16,8 +16,8 @@ use crate::{
     world::Visit,
 };
 
-/// Saved positions a character keeps.
-const POSITION_LIMIT: usize = 20;
+/// Saved positions a character keeps (`WorldData/BookmarkTeleport@maxTeleportPosCount`).
+const POSITION_LIMIT: usize = 15;
 /// How long a teleport offer waits for an answer.
 const OFFER_TIMEOUT: Duration = Duration::from_secs(30);
 

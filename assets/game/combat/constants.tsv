@@ -29,6 +29,8 @@ loot_ownership_sec	45
 max_damage_penetration	0.8
 max_ignore_defence	33333
 max_skill_attack_advantage_level	65
+party_invite_sec	20
+party_roll_sec	60
 revival_auto_min	30
 revival_hp_rate	0.3
 type_attack_const	100000

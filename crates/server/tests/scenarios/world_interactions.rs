@@ -438,6 +438,7 @@ async fn form_party(alice: &mut TestClient, boris: &mut TestClient) {
         })
         .await;
     let invite = alice.receive_next::<S_REQUEST_CONTRACT>().await;
+    assert_eq!(invite.Time, 20);
     boris.receive_next::<S_REQUEST_CONTRACT>().await;
     let mut response = vec![0; 8];
     response.extend(30u16.to_le_bytes());
@@ -720,6 +721,7 @@ async fn party_dice_rolls_give_a_rare_drop_to_the_highest_roll() {
         .await;
     let ask = alice.receive_next::<S_ASK_BIDDING_RARE_ITEM>().await;
     assert_eq!((ask.Item, ask.Method, ask.CanBid), (5000, 1, 1));
+    assert_eq!(ask.Duration, 60);
     assert_eq!(
         boris.receive_next::<S_ASK_BIDDING_RARE_ITEM>().await.Index,
         ask.Index

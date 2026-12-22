@@ -26,8 +26,15 @@ use crate::{
 pub(crate) const INVITE_TYPE: i32 = 4;
 /// How often a member's map position reaches the party.
 const POSITION_INTERVAL: Duration = Duration::from_secs(2);
+/// How long a shared quest waits for its answer.
+const QUEST_SHARE_DURATION: Duration = Duration::from_secs(30);
+/// Members a party holds. The historical server lets a raid hold 30, which is not modelled.
 const LIMIT: usize = 5;
-const INVITE_DURATION: Duration = Duration::from_secs(30);
+
+/// How long an invitation waits for its answer.
+fn invite_duration() -> Duration {
+    Duration::from_secs_f64(tera_assets::constant("party_invite_sec"))
+}
 
 /// How a party shares its drops (`C_PARTY_LOOTING_METHOD`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -121,7 +128,7 @@ impl Directory {
                     group,
                     sender,
                     quest,
-                    expires: now + INVITE_DURATION,
+                    expires: now + QUEST_SHARE_DURATION,
                 });
                 permit.send(frame.clone());
                 delivered += 1;
@@ -163,9 +170,10 @@ impl Directory {
             return system_chat("The party invitation could not be sent.");
         }
         let now = Instant::now();
+        // Lapsed ones first, so that their windows close.
+        self.expire_invites(now)?;
         self.invites.retain(|_, invite| {
-            invite.expires > now
-                && (invite.sender.id != sender.id || invite.recipient.id != recipient.id)
+            invite.sender.id != sender.id || invite.recipient.id != recipient.id
         });
         self.next_id += 1;
         let id = self.next_id;
@@ -178,7 +186,7 @@ impl Directory {
             SenderName: sender.name.clone(),
             RecipientName: recipient.name.clone(),
             Data: vec![0; 4],
-            Time: INVITE_DURATION.as_secs() as i32,
+            Time: invite_duration().as_secs() as i32,
             ..Default::default()
         }
         .encode()?;
@@ -201,13 +209,35 @@ impl Directory {
                 Invitation {
                     sender,
                     recipient,
-                    expires: now + INVITE_DURATION,
+                    expires: now + invite_duration(),
                 },
             );
             Ok(vec![request])
         } else {
             system_chat("The party invitation could not be delivered.")
         }
+    }
+
+    /// Withdraws the invitations nobody answered in time, on both sides.
+    pub fn expire_invites(&mut self, now: Instant) -> io::Result<()> {
+        let expired: Vec<u32> = self
+            .invites
+            .iter()
+            .filter(|(_, invite)| invite.expires <= now)
+            .map(|(&id, _)| id)
+            .collect();
+        for id in expired {
+            if let Some(invite) = self.invites.remove(&id) {
+                let end = S_END_THROUGH_ARBITER_CONTRACT {
+                    Type: INVITE_TYPE as u32,
+                    Id: id,
+                    Success: false,
+                };
+                send(&invite.recipient, end.encode()?);
+                cancel_invite(&invite.sender, &invite.recipient, id)?;
+            }
+        }
+        Ok(())
     }
 
     pub(crate) fn respond(
@@ -745,4 +775,110 @@ fn cancel_invite(sender: &Player, recipient: &Player, id: u32) -> io::Result<()>
     send(sender, frame.clone());
     send(recipient, frame);
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use tera_protocol::field_u16;
+    use tokio::sync::mpsc;
+
+    use super::*;
+    use crate::handlers::peers::tests::player;
+
+    fn codes(mailbox: &mut mpsc::Receiver<Vec<u8>>) -> Vec<u16> {
+        std::iter::from_fn(|| mailbox.try_recv().ok())
+            .map(|frame| field_u16(&frame, 2).unwrap())
+            .collect()
+    }
+
+    #[test]
+    fn an_unanswered_invitation_is_withdrawn_after_twenty_seconds() {
+        let (alice, mut to_alice) = mpsc::channel(8);
+        let (boris, mut to_boris) = mpsc::channel(8);
+        let mut parties = Directory::default();
+        let before = Instant::now();
+        parties.invite(player(1, alice), player(2, boris)).unwrap();
+        let after = Instant::now();
+        codes(&mut to_boris);
+
+        parties
+            .expire_invites(before + Duration::from_millis(19_999))
+            .unwrap();
+        assert!(codes(&mut to_alice).is_empty() && codes(&mut to_boris).is_empty());
+
+        parties
+            .expire_invites(after + Duration::from_secs(20))
+            .unwrap();
+        assert_eq!(codes(&mut to_alice), [opcode::S_CANCEL_CONTRACT]);
+        assert_eq!(
+            codes(&mut to_boris),
+            [
+                opcode::S_END_THROUGH_ARBITER_CONTRACT,
+                opcode::S_CANCEL_CONTRACT
+            ]
+        );
+        // A new invitation between two checks closes a lapsed one as well.
+        let (alice, _to_alice) = mpsc::channel(8);
+        let (boris, mut to_boris) = mpsc::channel(8);
+        let (clara, _to_clara) = mpsc::channel(8);
+        parties.invite(player(1, alice), player(2, boris)).unwrap();
+        codes(&mut to_boris);
+        for invite in parties.invites.values_mut() {
+            invite.expires = Instant::now();
+        }
+        let (dora, _to_dora) = mpsc::channel(8);
+        parties.invite(player(4, dora), player(3, clara)).unwrap();
+        assert_eq!(
+            codes(&mut to_boris),
+            [
+                opcode::S_END_THROUGH_ARBITER_CONTRACT,
+                opcode::S_CANCEL_CONTRACT
+            ]
+        );
+        // A late answer finds no invitation.
+        parties.respond(2, 1, true, true).unwrap();
+        assert!(parties.members(2).is_empty());
+    }
+
+    /// The page `reader` gets for `purpose`: the poster IDs and the last page's index.
+    fn search(parties: &mut Directory, online: &Online, reader: i32, purpose: &str) -> Vec<u32> {
+        let frames = parties
+            .search_listings(online, reader, 0, 0, purpose)
+            .unwrap();
+        let page = S_SHOW_PARTY_MATCH_INFO::decode(&frames[0]).unwrap();
+        page.Listings
+            .iter()
+            .map(|listing| listing.LeaderPlayerId)
+            .collect()
+    }
+
+    #[test]
+    fn the_board_shows_sixteen_goals_of_sixty_characters_per_page() {
+        let (mailbox, _keep) = mpsc::channel(1);
+        let mut online = Online::default();
+        let mut parties = Directory::default();
+        for id in 1..=17 {
+            online.players.insert(id, player(id, mailbox.clone()));
+            parties
+                .post_listing(id, &format!("Goal {id}"), false)
+                .unwrap();
+        }
+        // The reader's own listing opens the first page, the rest follow newest first.
+        let first = search(&mut parties, &online, 3, "");
+        assert_eq!(first.len(), 16);
+        assert_eq!(first[..3], [3, 17, 16]);
+        let frames = parties.listing_page(&online, 3, 1).unwrap();
+        let second = S_SHOW_PARTY_MATCH_INFO::decode(&frames[0]).unwrap();
+        assert_eq!((second.PageCurrent, second.PageCount), (1, 1));
+        assert_eq!(second.Listings.len(), 1);
+
+        // Any word of the search is enough.
+        parties.post_listing(5, "Velik's Hold hard", false).unwrap();
+        assert_eq!(search(&mut parties, &online, 9, "bastion HARD"), [5]);
+
+        parties.post_listing(6, &"a".repeat(60), false).unwrap();
+        assert_eq!(search(&mut parties, &online, 9, "aaa"), [6]);
+        parties.post_listing(7, &"b".repeat(61), false).unwrap();
+        assert!(search(&mut parties, &online, 9, "bbb").is_empty());
+    }
 }

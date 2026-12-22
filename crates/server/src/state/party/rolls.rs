@@ -4,7 +4,7 @@
 //! roll for it (`S_ASK_BIDDING_RARE_ITEM`, `C_TRY_ITEM_BIDDING`).
 //! Each roll is a distinct number from 1 to 100, a party rolls for one drop at a
 //! time and the highest roll takes it. When everyone passes the drop goes back on the ground
-//! for the next pickup. The roll window lasts [`ROLL_TIME`].
+//! for the next pickup.
 
 use std::{
     collections::{HashMap, VecDeque},
@@ -21,8 +21,12 @@ use crate::{
     social::system_message,
 };
 
-/// How long members have to roll or pass.
-pub(crate) const ROLL_TIME: Duration = Duration::from_secs(30);
+/// How long members have to roll or pass (`DroppedItem@divideSec`).
+fn roll_time() -> Duration {
+    Duration::from_secs_f64(tera_assets::constant("party_roll_sec"))
+}
+/// The roll stays open this much longer than the window the client shows.
+const ROLL_GRACE: Duration = Duration::from_millis(500);
 /// `C_PARTY_LOOTING_METHOD.MethodRare` for dice rolls.
 const DICE: i32 = 1;
 
@@ -111,14 +115,14 @@ impl Directory {
         let Some(roll) = queue.front_mut() else {
             return Ok(());
         };
-        roll.deadline = Some(Instant::now() + ROLL_TIME);
+        roll.deadline = Some(Instant::now() + roll_time() + ROLL_GRACE);
         let frame = S_ASK_BIDDING_RARE_ITEM {
             Options: Vec::new(),
             Index: roll.index as i32,
             Method: DICE,
             Item: roll.drop.item_id,
             Amount: roll.drop.amount,
-            Duration: ROLL_TIME.as_secs() as i32,
+            Duration: roll_time().as_secs() as i32,
             CanBid: 1,
             Remaining: remaining,
             ..Default::default()

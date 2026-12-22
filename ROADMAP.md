@@ -78,7 +78,8 @@ Everything below passes headless or encrypted loopback tests but has not been co
 - [ ] Bank gold, deposit, withdraw and money transfer with the corrected `S_VIEW_WARE_EX` layout; if requests still do not arrive, check the 8-byte prefix on `C_PUT_WARE_ITEM`, `C_GET_WARE_ITEM` and `C_VIEW_WARE`.
 - [ ] Warehouse sort order and paging.
 - [ ] The dungeon clear counts in the profile window (`S_DUNGEON_CLEAR_COUNT_LIST`) after clearing a dungeon.
-- [ ] The rare-drop dice window (`S_ASK_BIDDING_RARE_ITEM`): roll, pass, timeout and the winner's loot; `/roll` in party chat.
+- [ ] An unanswered party invitation closes on both clients after 20 s.
+- [ ] The rare-drop dice window (`S_ASK_BIDDING_RARE_ITEM`, 60 s): roll, pass, timeout and the winner's loot; `/roll` in party chat.
 - [ ] The party board (LFG): posting with `/lfg`, search, paging (the page request is read as zero-based), the party window and applications.
 - [ ] Merchant goods from `VillagerMenu` -> `BuyList` (Aldrey `827:206` offers 12 items) and their prices.
 - [ ] Riding skillbooks and mounting through `C_START_SKILL`; gathering XP popups.

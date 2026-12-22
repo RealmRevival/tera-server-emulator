@@ -210,7 +210,7 @@ impl Online {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::sync::Arc;
 
     use tera_protocol::packets::S_SPAWN_USER;
@@ -218,7 +218,7 @@ mod tests {
 
     use super::*;
 
-    fn player(id: i32, mailbox: mpsc::Sender<Vec<u8>>) -> Player {
+    pub(crate) fn player(id: i32, mailbox: mpsc::Sender<Vec<u8>>) -> Player {
         let (work_mailbox, _) = mpsc::channel(1);
         Player {
             id,
