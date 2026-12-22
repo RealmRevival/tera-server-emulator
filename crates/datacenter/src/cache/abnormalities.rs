@@ -144,8 +144,8 @@ impl HpChange {
     }
 }
 
-/// The strength of an effect that is a share of a stat of the caster. The client data leaves it
-/// out and ships 0 (`combat/abnormality_stat_links.tsv`).
+/// The share of a stat of the caster that an effect adds to its value. The client data leaves
+/// it out (`combat/abnormality_stat_links.tsv`).
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq)]
 #[serde(rename_all = "PascalCase")]
 pub struct StatLink {

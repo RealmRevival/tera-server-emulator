@@ -113,7 +113,7 @@ Everything below passes headless or encrypted loopback tests but has not been co
 - [ ] The monster answer to repeated blocks (forcing an attack after repeated blocks); implement it with GF evidence.
 - [ ] Distance and length of knockdowns by grade (targets of level 6 to 25), motion 7 of NPC areas, slides on staggers (`MiniReactionPush`), a roll for air reactions, and glyphs that add a knockdown (passivity 190).
 - [ ] Remaining per-skill abnormality conditions.
-- [ ] Linked abnormalities the GF texts leave open: Hammered, Punishing Thrust and 33 others (list in `docs/GF_115_DIFFERENCES.md`).
+- [ ] Links of 22 abnormalities to a stat of the caster in periodic damage and healing, shields (227, 228) and damage multipliers (162); list in `docs/GF_115_DIFFERENCES.md`. The stats of a caster still around should count at every change of the holder's stats.
 - [ ] Areas wider than 10,000 units, which the extractor drops: 805 areas in 349 monster skills, among them room-wide debuffs. Areas about 54,000 units out are straight beams with their offset and belong back too.
 - [ ] PvP landing rates and `AbnormalityOnPvp` rows, once the PvP settings are modelled; shove immunity (287) and the equipment lock (338).
 - [ ] Cancel conditions of abnormalities the server does not raise yet: struck by a skill, a reaction starts, an own skill lands, HP shares, damage taken, party changes.

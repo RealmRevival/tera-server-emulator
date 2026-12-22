@@ -239,7 +239,7 @@ async fn a_duelist_pays_for_a_block_with_stamina_until_the_guard_breaks() {
 #[tokio::test]
 async fn a_duelists_linked_debuff_takes_a_share_of_the_attackers_resistance() {
     let temp = tempfile::tempdir().unwrap();
-    let db = abnormality_stats::strong_gear(&temp);
+    let db = abnormality_stats::strong_gear(&temp, 1_500);
     let catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
     let (address, server) = host_test_world(db, Arc::new(catalog), None, 2).await;
     let mut alice = TestClient::connect(address, "first", 1).await;

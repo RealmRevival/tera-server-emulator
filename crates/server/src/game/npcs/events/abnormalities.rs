@@ -332,10 +332,10 @@ impl SpawnedNpc {
 
     /// Notes what abnormality `id` draws from the stats of its caster.
     fn link_stats(&mut self, id: u32, by: Applied<'_>) {
-        if let Some(&caster) = by.caster {
-            let effects = by.catalog.abnormality_stat_effects(id);
-            self.stat_links.set(id, linked_stats(effects, || caster));
-        }
+        let links = by.caster.map_or_else(Vec::new, |&caster| {
+            linked_stats(by.catalog.abnormality_stat_effects(id), || caster)
+        });
+        self.stat_links.set(id, links);
     }
 
     /// A shield abnormality fills the NPC's one pool, whatever was left in it.

@@ -260,34 +260,45 @@ pub fn linked_stats(effects: &[StatEffect], caster: impl FnOnce() -> StatSheet) 
         .collect()
 }
 
-/// The linked stats of a creature's abnormalities, in the order these began.
+/// The places a creature's abnormalities take, with their linked stats. Each takes the first
+/// free place, so one that begins later can come before older ones.
 #[derive(Clone, Debug, Default)]
-pub struct StatLinks(Vec<(u32, Vec<LinkedStat>)>);
+pub struct StatLinks(Vec<Option<(u32, Vec<LinkedStat>)>>);
 
 impl StatLinks {
-    /// Abnormality `id` begins, or a refresh takes the stats of its caster anew. Nothing changes
-    /// without a caster.
+    /// Abnormality `id` begins, linked or not, or a refresh takes the stats of its caster anew;
+    /// one without a caster keeps what it had. The stats are those of this moment, where the
+    /// historical server reads those of a caster still around at every change of the holder.
     pub fn set(&mut self, id: u32, links: Vec<LinkedStat>) {
-        if links.is_empty() {
+        if let Some((_, held)) = self.0.iter_mut().flatten().find(|(held, _)| *held == id) {
+            if !links.is_empty() {
+                *held = links;
+            }
             return;
         }
-        match self.0.iter_mut().find(|(held, _)| *held == id) {
-            Some((_, held)) => *held = links,
-            None => self.0.push((id, links)),
+        match self.0.iter_mut().find(|place| place.is_none()) {
+            Some(place) => *place = Some((id, links)),
+            None => self.0.push(Some((id, links))),
         }
     }
 
     pub fn remove(&mut self, id: u32) {
-        self.0.retain(|&(held, _)| held != id);
+        for place in &mut self.0 {
+            if place.as_ref().is_some_and(|(held, _)| *held == id) {
+                *place = None;
+            }
+        }
     }
 
     pub fn clear(&mut self) {
         self.0.clear();
     }
 
+    /// Abnormalities and their linked stats, by place.
     pub fn iter(&self) -> impl Iterator<Item = (u32, LinkedStat)> + '_ {
         self.0
             .iter()
+            .flatten()
             .flat_map(|(id, links)| links.iter().map(move |&link| (*id, link)))
     }
 }
@@ -654,15 +665,32 @@ mod tests {
         let mut links = StatLinks::default();
         links.set(200_302, lancer.clone());
         assert_eq!(suffer(&links), [10_000.0, 40_000.0]);
-        // Both ratios count on the stat of whoever came first: 20,000 - 0.4 x 50,000.
+        // Both ratios count on the stat of whoever holds the first place: 20,000 - 0.4 x 50,000.
         links.set(203, priest.clone());
         assert_eq!(suffer(&links), [0.0, 34_000.0]);
         // A refresh keeps the place.
         links.set(200_302, lancer.clone());
         assert_eq!(suffer(&links), [0.0, 34_000.0]);
+        // The next debuff takes the place it leaves, here one without links.
         links.remove(200_302);
+        assert_eq!(suffer(&links), [14_000.0, 34_000.0]);
+        links.set(200_302, lancer.clone());
+        assert_eq!(suffer(&links), [0.0, 34_000.0]);
+        links.remove(200_302);
+        links.set(100, Vec::new());
         links.set(200_302, lancer);
         assert_eq!(suffer(&links), [8_000.0, 34_000.0]);
+
+        // Thrall of Vengeance: 15 power and a trace of the caster's magical resistance.
+        let vengeance = StatEffect {
+            value: 15.0,
+            ..link(3, 1004, 0.0001)
+        };
+        let mut mystic = caster(1.0, 100_000.0);
+        let drawn = linked_stats(&[vengeance], || mystic);
+        mystic.apply(&own, [(&vengeance, 1)]);
+        mystic.apply_links(drawn.into_iter().map(|link| (link, 1)));
+        assert!((mystic.get(Stat::Power) - 25.0).abs() < 1e-3);
 
         let unused = linked_stats(&[effect(3, 2, 5.0)], || unreachable!());
         assert!(unused.is_empty());

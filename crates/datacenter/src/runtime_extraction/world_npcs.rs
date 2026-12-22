@@ -250,7 +250,7 @@ fn read_hit_cylinders(doc: &Document) -> io::Result<HashMap<i32, Vec<HitCylinder
     Ok(bodies)
 }
 
-/// `Stat@maxHp`, up to ten trillion for some bosses. Weak critters author fractions (0.83),
+/// `Stat@maxHp`: 81 billion for the strongest boss, ten trillion for some barriers. Weak critters author fractions (0.83),
 /// which round up to a single hit point.
 fn max_hp(stat: &Attributes) -> i64 {
     stat.decimal("maxHp")

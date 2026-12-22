@@ -606,6 +606,7 @@ impl Visit {
             self.abnormalities
                 .levels
                 .insert(saved.id, saved.stacks.max(1));
+            self.abnormalities.links.set(saved.id, Vec::new());
             self.schedule_abnormality_ticks(saved.id, now, until);
             self.note_mp_cost(saved.id);
         }

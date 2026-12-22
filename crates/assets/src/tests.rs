@@ -98,8 +98,10 @@ fn abnormality_rules_the_client_data_lacks() {
     assert_eq!(abnormality_stat_link(200_302, 1003), Some((1003, -0.2)));
     assert_eq!(abnormality_stat_link(200_302, 1004), Some((1003, -0.2)));
     assert_eq!(abnormality_stat_link(200_302, 4), None);
-    // The client text of Hammered names another stat than the older data.
-    assert_eq!(abnormality_stat_link(10_153_142, 1003), None);
+    // Hammered cuts them by a share of the physical attack.
+    assert_eq!(abnormality_stat_link(10_153_142, 1004), Some((1001, -0.1)));
+    // Periodic damage does not read links yet.
+    assert_eq!(abnormality_stat_link(100_510, 51), None);
     assert_eq!(locked_skill_categories(), [143, 2023]);
 }
 

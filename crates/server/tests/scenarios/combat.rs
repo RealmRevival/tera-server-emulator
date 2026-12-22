@@ -554,7 +554,8 @@ async fn kill_closes_the_old_hunt_before_switching_to_talk_and_keeps_other_hunts
     server.await.unwrap();
 }
 
-/// Bosses have up to ten trillion HP: every packet and the bar keep the whole number.
+/// The most HP the data has, ten trillion for barriers and 81 billion for a boss, reaches every
+/// packet and the bar whole.
 #[tokio::test]
 async fn a_boss_with_hp_above_32_bits_shows_and_loses_all_of_it() {
     const MAX: i64 = 9_999_999_827_968;

@@ -269,8 +269,8 @@ async fn immunity_to_attacks_lets_them_pass() {
 
 /// For the first character: a strong hit (10100) and a weak one (10200) that put Debilitate on
 /// their target, a weapon with 100,000 physical attack and armour with 100,000 physical
-/// resistance.
-pub fn strong_gear(temp: &tempfile::TempDir) -> tera_server::Database {
+/// resistance. The debuff lasts `duration_ms`.
+pub fn strong_gear(temp: &tempfile::TempDir, duration_ms: u32) -> tera_server::Database {
     let path = temp.path().join("test.db");
     let db = empty_inventory_fixture(&path);
     rusqlite::Connection::open(&path)
@@ -294,7 +294,7 @@ pub fn strong_gear(temp: &tempfile::TempDir) -> tera_server::Database {
         // Debilitate: both resistances fall by a fifth of the caster's physical one.
         (
             "abnormalities.json",
-            r#"[{"Id":200302,"DurationMs":1500,"StatEffects":[
+            r#"[{"Id":200302,"DurationMs":DEBUFF_MS,"StatEffects":[
                 {"Type":1003,"Method":2,"Value":0.0,"StatLink":{"SourceType":1003,"Ratio":-0.2}},
                 {"Type":1004,"Method":2,"Value":0.0,"StatLink":{"SourceType":1003,"Ratio":-0.2}}]}]"#,
         ),
@@ -309,6 +309,7 @@ pub fn strong_gear(temp: &tempfile::TempDir) -> tera_server::Database {
                  "Impacts":[{"DelayMs":0,"Power":0.001,"Areas":[{"Radius":300.0,"Angle":360.0,"Atk":1.0}]}]}]"#,
         ),
     ] {
+        let text = text.replace("DEBUFF_MS", &duration_ms.to_string());
         std::fs::write(temp.path().join(name), text).unwrap();
     }
     db
@@ -317,7 +318,7 @@ pub fn strong_gear(temp: &tempfile::TempDir) -> tera_server::Database {
 #[tokio::test]
 async fn a_linked_debuff_lowers_a_monsters_resistance_by_a_share_of_the_casters() {
     let temp = tempfile::tempdir().unwrap();
-    let db = strong_gear(&temp);
+    let db = strong_gear(&temp, 60_000);
     for (name, text) in [
         (
             "npcs.tsv",
