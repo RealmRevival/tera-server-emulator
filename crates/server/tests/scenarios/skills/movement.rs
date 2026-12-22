@@ -170,12 +170,20 @@ async fn summon_skills_call_an_owned_npc_and_replace_it_on_recast() {
         .expect("the owner buff begins");
     assert_eq!((buff.Id, buff.Duration), (102600, 20000));
 
-    // A second cast replaces the first shadow.
+    // A second cast replaces the first shadow. The two frames come from separate queues, so
+    // either can arrive first.
     client.send(cast(240_100, 0)).await;
-    let gone = client.receive_next::<S_DESPAWN_NPC>().await;
-    assert_eq!(gone.GameId, shadow.GameId);
-    let next = client.receive_next::<S_SPAWN_NPC>().await;
-    assert_ne!(next.GameId, shadow.GameId);
+    let (mut gone, mut next) = (None, None);
+    while gone.is_none() || next.is_none() {
+        let frame = client.read().await;
+        match field_u16(&frame, 2).unwrap() {
+            opcode::S_DESPAWN_NPC => gone = Some(S_DESPAWN_NPC::decode(&frame).unwrap().GameId),
+            opcode::S_SPAWN_NPC => next = Some(S_SPAWN_NPC::decode(&frame).unwrap().GameId),
+            _ => {}
+        }
+    }
+    assert_eq!(gone, Some(shadow.GameId));
+    assert_ne!(next, Some(shadow.GameId));
 
     drop(client);
     server.await.unwrap();
