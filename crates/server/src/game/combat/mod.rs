@@ -79,6 +79,10 @@ pub struct CombatState {
     /// Current class resource; `None` until first spent, so a fresh pool uses its initial value.
     stamina: Option<i32>,
     stamina_due: Option<tokio::time::Instant>,
+    /// The pool changed since its full-pool abnormality was last checked.
+    stamina_changed: bool,
+    /// The pool was full at that check.
+    stamina_was_full: bool,
     /// The pool does not regenerate before this time (the spending skill's
     /// `stRecoveryDelay`).
     stamina_recovers_at: Option<tokio::time::Instant>,
@@ -320,6 +324,7 @@ impl CombatState {
             current - amount
         };
         self.stamina = Some(remaining);
+        self.stamina_changed = true;
         let now = tokio::time::Instant::now();
         if recovery_delay_ms > 0 {
             let until = now + Duration::from_millis(u64::from(recovery_delay_ms));
@@ -328,9 +333,9 @@ impl CombatState {
         }
         if self.stamina_due.is_none()
             && let Some(pool) = pool
-            && pool.recovery_per_tick() > 0
+            && pool.ticks_at(remaining)
         {
-            self.stamina_due = Some(now + Duration::from_millis(pool.tick_ms.max(1)));
+            self.stamina_due = Some(now + Duration::from_millis(pool.interval_ms()));
         }
         stamina_frame(remaining, max)
     }
@@ -353,9 +358,10 @@ impl CombatState {
             return Ok(None);
         }
         self.stamina = Some(next);
-        if next < max && self.stamina_due.is_none() && pool.recovery_per_tick() > 0 {
+        self.stamina_changed = true;
+        if self.stamina_due.is_none() && pool.ticks_at(next) {
             self.stamina_due =
-                Some(tokio::time::Instant::now() + Duration::from_millis(pool.tick_ms.max(1)));
+                Some(tokio::time::Instant::now() + Duration::from_millis(pool.interval_ms()));
         }
         Ok(Some(stamina_frame(next, max)?))
     }
@@ -378,6 +384,7 @@ impl CombatState {
             stance,
             self.pending_self_buffs.iter().map(|&(_, _, due)| due).min(),
             self.stamina_due,
+            self.stamina_changed.then(tokio::time::Instant::now),
             self.target_bars.deadline(),
         ]
         .into_iter()

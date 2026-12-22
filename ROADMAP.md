@@ -112,7 +112,7 @@ Everything below passes headless or encrypted loopback tests but has not been co
 ## Items, services and later systems
 
 - [ ] Dismantling, unlocking the extra pocket (its expansion runs), presets, binding, combining and repair through the client's own requests (no stand-in remains since the custom chat commands were removed).
-- [ ] The remaining GM commands by category (118 of 513 in scope; the NPC and inventory basics run), next character and quest tools, and the tutorial quest skip (`C_JUMP_QUEST`, no known layout).
+- [ ] The remaining GM commands by category (118 of 513 in scope; the NPC and inventory basics run), next character and quest tools.
 - [ ] Persistent equipment progression, storage, broker and guild flows; player trade (no `C_ADD_TRADE_BAG` layout) needs GF captures.
 - [ ] Party rolls for class-restricted (`rareClass`) and bind-on-pickup (`methodBound`) items and gold bidding; dice rolls for rare drops run.
 - [ ] Party dungeons: weekly limits, clear rewards (`DungeonClearCompensation`) and the native clear notice (`S_DUNGEON_CLEAR`, no known layout); daily entry limits, level and item level checks and clear counts run.

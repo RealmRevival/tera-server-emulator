@@ -8,13 +8,13 @@ Coverage weighted by how often each kind appears in the game data: a common abno
 
 | System | Kinds | Authored | Coverage |
 | :--- | ---: | ---: | :--- |
-| Abnormality effects | 41/213 | 11688/15151 effect rows | `███████████████░░░░░` 77% |
+| Abnormality effects | 42/213 | 11697/15151 effect rows | `███████████████░░░░░` 77% |
 | Passivity effects | 45/154 | 21620/24263 passivities | `█████████████████░░░` 89% |
 | Quest tasks | 24/38 | 6768/6919 tasks | `███████████████████░` 97% |
 
 ## Abnormality effect types
 
-Implemented: **43** / 213 total authored types (47 catalogued in `AbnormalityEffectType`).
+Implemented: **44** / 213 total authored types (48 catalogued in `AbnormalityEffectType`).
 
 | ID | Variant | Status |
 | ---: | :--- | :--- |
@@ -36,6 +36,7 @@ Implemented: **43** / 213 total authored types (47 catalogued in `AbnormalityEff
 | `29` | `ChargeBoost` | Missing |
 | `30` | `Condition` | Missing |
 | `31` | `GatheringSkill` | Missing |
+| `33` | `StaminaRecovery` | Implemented |
 | `45` | `AttackSpeedCut` | Implemented |
 | `51` | `PeriodicHpChange` | Implemented |
 | `52` | `PeriodicMpChange` | Implemented |

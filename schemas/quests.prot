@@ -219,6 +219,11 @@ packet C_CANCEL_QUEST {
     array<QuestCancelEntry> Quests;
 }
 
+# C_JUMP_QUEST (8 bytes): "Skip this for now"; the quest whose group is skipped
+packet C_JUMP_QUEST {
+    int32 QuestId;
+}
+
 packet C_COMPLETE_QUEST {
     pad<8> Prefix;
     uint32 QuestId;

@@ -6,6 +6,7 @@ use crate::quests::{
     effects::reward_item_changes,
     engine::{self, Finish, Scope},
 };
+use tera_database::{QuestItemChange, QuestItemMode};
 
 pub(crate) enum QuestOrigin {
     Npc(QuestNpc),
@@ -301,7 +302,8 @@ pub(super) async fn complete_quest(
     Ok(frames)
 }
 
-/// GM completion: completes `quest_id` whatever its state and pays its final reward. Returns
+/// Completes `quest_id` whatever its state, takes back the quest items an active one left in the
+/// bag and pays its final reward (GM completion and "Skip this for now"). Returns
 /// the frames and the experience and copper paid, or `None` when the quest is unknown or the
 /// reward does not fit in the inventory. The caller refreshes the journal.
 pub(crate) async fn force_complete_quest(
@@ -318,6 +320,17 @@ pub(crate) async fn force_complete_quest(
     let ending = quest.task(0).map_or(0, |task| task.id);
     let reward = final_reward(quest, ending);
     let items = reward_item_changes(reward, class);
+    let leftovers: Vec<_> = quest
+        .tasks()
+        .iter()
+        .flat_map(|task| &task.consumed_items)
+        .filter(|item| item.item_id != 0 && item.amount > 0)
+        .map(|item| QuestItemChange {
+            item: item.item_id,
+            amount: -item.amount,
+            mode: QuestItemMode::DiscardOwned,
+        })
+        .collect();
     let gained_exp = reward.exp.max(0);
     let money = reward.money.max(0);
     let progression = with_database(db.clone(), move |db| {
@@ -328,6 +341,14 @@ pub(crate) async fn force_complete_quest(
                 io::Error::new(io::ErrorKind::NotFound, "character progression missing")
             })?;
         let progression = calculate_progression(current, gained_exp, money, class);
+        let active = db
+            .quest_journal(owner)
+            .map_err(io::Error::other)?
+            .iter()
+            .any(|row| row.id == quest_id && !row.completed);
+        let mut changes = if active { leftovers } else { Vec::new() };
+        changes.extend(items);
+        let items = changes;
         let effects = QuestEffects {
             items,
             progression: Some(progression),

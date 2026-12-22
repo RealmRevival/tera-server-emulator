@@ -293,7 +293,7 @@ async fn edge_builds_on_hits_and_scythe_spends_it() {
 }
 
 #[tokio::test]
-async fn brawler_punches_build_rage() {
+async fn brawler_punches_build_rage_that_decays_once_hits_stop() {
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path().join("test.db");
     let db = empty_inventory_fixture(&path);
@@ -320,6 +320,23 @@ async fn brawler_punches_build_rage() {
              "Impacts":[{"DelayMs":50,"Power":1.0,"Areas":[{"Radius":300.0,"Atk":1.0}]}]}]"#,
     )
     .unwrap();
+    // Every landed hit applies the passive's abnormality, which stops the decay while it lasts.
+    for (name, data) in [
+        (
+            "class_skills.json",
+            r#"{"10":[{"SkillId":92003,"IsActive":false,"RequiredLevel":1,"Race":-1,"Gender":-1}]}"#,
+        ),
+        (
+            "passivities.json",
+            r#"[{"Id":92003,"Type":157,"Method":4,"Value":10153052,"Condition":25}]"#,
+        ),
+        (
+            "abnormalities.json",
+            r#"[{"Id":10153052,"DurationMs":1500,"TooltipValues":[{"EffectType":33,"Value":0}]}]"#,
+        ),
+    ] {
+        std::fs::write(temp.path().join(name), data).unwrap();
+    }
     let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
     let (address, server) = host_test_world(db, catalog, None, 1).await;
     let mut client = TestClient::connect(address, "first", 1).await;
@@ -334,6 +351,16 @@ async fn brawler_punches_build_rage() {
         }
     }
     assert_eq!(rage, [30, 60]);
+    let held = tokio::time::Instant::now();
+    // 10 % of the 3,000 maximum per second empties the pool at the first tick after it.
+    assert_eq!(
+        client
+            .receive_next::<S_PLAYER_CHANGE_STAMINA>()
+            .await
+            .Current,
+        0
+    );
+    assert!(held.elapsed() > Duration::from_millis(900));
     drop(client);
     server.await.unwrap();
 }

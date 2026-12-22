@@ -267,6 +267,19 @@ pub(super) async fn journal(
     let Some(active) = entered(&mut session.visit) else {
         return Ok(Handled);
     };
+    if code == opcode::C_JUMP_QUEST {
+        let Some(account) = session.account.clone() else {
+            return Ok(Handled);
+        };
+        let quest = C_JUMP_QUEST::decode(packet)?.QuestId;
+        let frames =
+            quests::skip::skip_group(ctx.db.clone(), ctx.catalog.clone(), &account, active, quest)
+                .await?;
+        session.out.send_all(frames).await?;
+        return sync_quest_world(session, ctx, false)
+            .await
+            .map(|()| Handled);
+    }
     let mut frames =
         journal::dispatch(ctx.db.clone(), ctx.catalog.clone(), active, code, packet).await?;
     if code == opcode::C_CANCEL_QUEST {

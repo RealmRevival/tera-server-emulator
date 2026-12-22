@@ -662,3 +662,78 @@ async fn tutorial_tips_stay_hidden_once_the_character_declines_them() {
     drop(client);
     server.await.unwrap();
 }
+
+/// "Skip this for now" finishes the rest of the quest's jump group with its rewards, but only on
+/// an account that already has a level 70 character.
+#[tokio::test]
+async fn skipping_the_opening_quests_completes_their_group_and_pays_the_rewards() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("test.db");
+    let db = empty_inventory_fixture(&path);
+    for (id, done) in [(59901, true), (59902, false)] {
+        db.lock()
+            .accept_quest(
+                1,
+                tera_database::QuestStart {
+                    id,
+                    step: 1,
+                    target_count: 1,
+                },
+            )
+            .unwrap();
+        if done {
+            assert!(
+                db.lock()
+                    .complete_quest_at_step(1, id, 1, &Default::default(), &[])
+                    .unwrap()
+            );
+        }
+    }
+    std::fs::write(
+        temp.path().join("quests.json"),
+        r#"[{"QuestId":59901,"IsMission":false,"Tasks":[{"Id":1,"Kind":1}],
+             "Rewards":[{"Exp":0,"Money":1000,"Items":[]}]},
+            {"QuestId":59902,"IsMission":false,"Tasks":[{"Id":1,"Kind":1}],
+             "Rewards":[{"Exp":0,"Money":20,"Items":[]}]},
+            {"QuestId":59911,"IsMission":false,"RequiredQuestId":59902,
+             "Tasks":[{"Id":1,"Kind":1}],
+             "Rewards":[{"Exp":0,"Money":3,"Items":[{"ItemId":143,"Amount":1}]}]},
+            {"QuestId":59999,"IsMission":false,"RequiredQuestId":59911,
+             "Tasks":[{"Id":1,"Kind":1,"Objectives":[{}]}]}]"#,
+    )
+    .unwrap();
+    let completed = |db: &Database| {
+        db.lock()
+            .quest_journal(1)
+            .unwrap()
+            .into_iter()
+            .map(|row| (row.id, row.completed))
+            .collect::<Vec<_>>()
+    };
+    let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
+    let (address, server) = host_test_world(db.clone(), catalog, None, 1).await;
+    let mut client = TestClient::connect(address, "first", 1).await;
+    let money = |db: &Database| db.lock().progression(1).unwrap().unwrap().money;
+    let before = money(&db);
+
+    // No veteran character on the account: nothing happens.
+    client.send(C_JUMP_QUEST { QuestId: 59902 }).await;
+    client.send(C_COMPLETE_QUEST { QuestId: 59902 }).await;
+    assert!(!client.receive_next::<S_COMPLETE_QUEST>().await.Completed);
+
+    rusqlite::Connection::open(&path)
+        .unwrap()
+        .execute("UPDATE characters SET level=70 WHERE id=1", [])
+        .unwrap();
+    client.send(C_JUMP_QUEST { QuestId: 59902 }).await;
+    client.send(C_COMPLETE_QUEST { QuestId: 59911 }).await;
+    assert_eq!(client.receive_next::<S_DELETE_QUEST>().await.Id, 59902);
+    assert!(client.receive_next::<S_COMPLETE_QUEST>().await.Completed);
+    assert_eq!(money(&db) - before, 23);
+    assert_eq!(
+        completed(&db),
+        [(59901, true), (59902, true), (59911, true), (59999, false)]
+    );
+    drop(client);
+    server.await.unwrap();
+}

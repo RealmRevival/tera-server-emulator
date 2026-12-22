@@ -132,6 +132,10 @@ impl JournalQuest {
         self.blocked_routes = false;
     }
 
+    pub fn tasks(&self) -> &[JournalTask] {
+        &self.tasks
+    }
+
     pub fn first_task(&self) -> Option<&JournalTask> {
         self.tasks.first()
     }

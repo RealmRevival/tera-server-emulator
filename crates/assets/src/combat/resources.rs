@@ -28,17 +28,36 @@ pub struct ClassResource {
     pub tick_ms: u64,
     /// Fraction of `max` recovered per tick; negative rates decay a resource built by skills.
     pub recovery_normal: f64,
+    /// Rate while a recent spend still holds recovery back.
     pub recovery_low: f64,
+    /// Abnormality held while the pool is full; 0 without one.
+    pub full_abnormality: u32,
+    /// Dying empties the pool.
+    pub lost_on_death: bool,
 }
 
 impl ClassResource {
-    /// Amount restored per tick; zero for resources that skills generate.
-    pub fn recovery_per_tick(&self) -> i32 {
-        if self.recovery_normal > 0.0 {
-            (f64::from(self.max) * self.recovery_normal).round_ties_even() as i32
+    /// Amount one tick restores, negative for resources that decay. `held` selects the rate
+    /// while a recent spend holds recovery back.
+    pub fn change_per_tick(&self, held: bool) -> i32 {
+        let rate = if held {
+            self.recovery_low
         } else {
-            0
-        }
+            self.recovery_normal
+        };
+        (f64::from(self.max) * rate).round_ties_even() as i32
+    }
+
+    /// Whether ticks still change a pool holding `current`.
+    pub fn ticks_at(&self, current: i32) -> bool {
+        (self.recovery_normal > 0.0 && current < self.max)
+            || (self.recovery_normal < 0.0 && current > 0)
+    }
+
+    /// Time between two changes: pools tick on the one-second character heartbeat, and
+    /// `tick_ms` only sets a longer minimum.
+    pub fn interval_ms(&self) -> u64 {
+        self.tick_ms.max(1000)
     }
 
     /// Value of a fresh pool: full for regenerating resources, empty for generated ones.
@@ -65,6 +84,8 @@ pub fn class_resource(class: i32, level: i32) -> Option<ClassResource> {
                     tick_ms: row.get(4),
                     recovery_normal: row.get(5),
                     recovery_low: row.get(6),
+                    full_abnormality: row.get(7),
+                    lost_on_death: row.get::<i32>(8) != 0,
                 },
             ));
         }

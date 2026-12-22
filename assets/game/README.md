@@ -19,7 +19,7 @@ Compact TSV tables for server gameplay balance and rules. The `tera-assets` crat
 | `combat/skills/edge_gain.tsv` | Warrior Edge each struck target gives per skill |
 | `combat/abnormality_max_stacks.tsv` | Most stacks a stacking abnormality holds |
 | `combat/skills/projectiles.tsv` | Flying `ProjectileSkill` launches (`slug_skill_id`, launch delay, speed, range, radius, detach offset, piercing) for server-spawned `userslug` projectiles |
-| `combat/resources/stamina.tsv` | Class resource maximum, tick and recovery rates, with level-dependent maximums |
+| `combat/resources/stamina.tsv` | Class resource maximum, tick and recovery rates (negative: decay), with level-dependent maximums, the abnormality held while full and whether death empties it |
 | `combat/resources/mana.tsv` | Class mana management mode, heartbeat cycle, recovery or decay amount, and decay delays |
 | `combat/target_count_adjust.tsv` | Damage share by number of targets hit |
 | `progression/class_levels.tsv` | Maximum HP and MP by class and level |
@@ -30,6 +30,7 @@ Compact TSV tables for server gameplay balance and rules. The `tera-assets` crat
 | `progression/exp_level_gap.tsv` | Experience, gold and item penalties by level gap |
 | `quest/hunt_credit.tsv` | Quest item chance below 100 % per monster of hunt-and-deliver objectives |
 | `quest/task_items.tsv` | Items each quest task inserts (`완료시삽입아이템`) and deletes (`완료시삭제아이템`) on completion. The extractor merges them into every supported task. |
+| `quest/jump_groups.tsv` | Quests that "Skip this for now" finishes together (`QuestJumpGroup`), in the order they follow each other |
 | `quest/complete_buttons.tsv` | `StrSheet_Quest` string of the conversation button that completes each task (`완료버튼Text`) |
 | `coverage/abnormality_effects.tsv`, `coverage/passivity_effects.tsv` | How many abnormalities, effect rows and passivities author each effect type; weights for the `tera-codegen progress` coverage bars |
 | `coverage/quest_tasks.tsv` | Authored quest tasks per task kind, with condition tasks split by condition; weights for the quest coverage bar |

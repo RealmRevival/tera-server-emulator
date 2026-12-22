@@ -1,6 +1,65 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 use super::*;
 
+/// Recovers or decays the class resource, and holds the abnormality of a full pool.
+fn tick_stamina(
+    catalog: &RuntimeCatalog,
+    visit: &mut Visit,
+    now: tokio::time::Instant,
+) -> io::Result<Vec<Vec<u8>>> {
+    let mut frames = Vec::new();
+    let Some(pool) = visit.class_resource() else {
+        visit.combat.stamina_due = None;
+        visit.combat.stamina_changed = false;
+        return Ok(frames);
+    };
+    if visit.combat.stamina_due.is_some_and(|due| due <= now) {
+        let (previous, max) = visit.stamina();
+        // A recent spend holds recovery back; the pool ticks again once the delay ends.
+        let held_until = visit
+            .combat
+            .stamina_recovers_at
+            .filter(|&until| until > now);
+        let change =
+            f64::from(pool.change_per_tick(held_until.is_some())) * visit.stamina_recovery_scale();
+        let current = if visit.vitals().hp <= 0 {
+            if pool.lost_on_death { 0 } else { previous }
+        } else if visit.combat.no_stamina_recovery || (visit.combat.stamina_full && change < 0.0) {
+            previous
+        } else {
+            previous
+                .saturating_add(change.round_ties_even() as i32)
+                .clamp(0, max)
+        };
+        visit.combat.stamina = Some(current);
+        visit.combat.stamina_due = pool.ticks_at(current).then(|| {
+            let next = now + Duration::from_millis(pool.interval_ms());
+            held_until
+                .filter(|_| pool.recovery_low == 0.0)
+                .map_or(next, |until| until.max(next))
+        });
+        if current != previous {
+            visit.combat.stamina_changed = true;
+            frames.push(stamina_frame(current, max)?);
+        }
+    }
+    if std::mem::take(&mut visit.combat.stamina_changed) && pool.full_abnormality != 0 {
+        let (current, max) = visit.stamina();
+        let full = current == max;
+        let was_full = std::mem::replace(&mut visit.combat.stamina_was_full, full);
+        if was_full && !full {
+            frames.extend(visit.end_abnormalities(|id| id == pool.full_abnormality)?);
+        } else if full
+            && !was_full
+            && visit.vitals().hp > 0
+            && let Some(duration) = catalog.abnormality_duration(pool.full_abnormality)
+        {
+            frames.extend(visit.apply_abnormality(pool.full_abnormality, duration)?);
+        }
+    }
+    Ok(frames)
+}
+
 pub async fn tick(
     db: Database,
     catalog: Arc<RuntimeCatalog>,
@@ -11,33 +70,7 @@ pub async fn tick(
     let now = tokio::time::Instant::now();
     let mut frames = Vec::new();
 
-    if let Some(due) = visit.combat.stamina_due
-        && due <= now
-    {
-        let pool = visit.class_resource();
-        let (previous, max) = visit.stamina();
-        let per_tick = pool.map_or(0, |pool| pool.recovery_per_tick());
-        // A recent spend holds regeneration back; the pool ticks again once the delay ends.
-        let held_until = visit
-            .combat
-            .stamina_recovers_at
-            .filter(|&until| until > now);
-        let current = if held_until.is_some() || visit.combat.no_stamina_recovery {
-            previous
-        } else if visit.vitals().hp > 0 {
-            (previous + per_tick).min(max)
-        } else {
-            previous
-        };
-        visit.combat.stamina = Some(current);
-        visit.combat.stamina_due = pool.filter(|_| current < max && per_tick > 0).map(|pool| {
-            let next = now + Duration::from_millis(pool.tick_ms.max(1));
-            held_until.map_or(next, |until| until.max(next))
-        });
-        if current != previous {
-            frames.push(stamina_frame(current, max)?);
-        }
-    }
+    frames.extend(tick_stamina(&catalog, visit, now)?);
     frames.extend(target_bars::tick(&npcs, visit, now)?);
     if visit
         .combat

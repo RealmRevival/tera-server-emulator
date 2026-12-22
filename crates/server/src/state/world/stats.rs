@@ -496,6 +496,17 @@ impl Visit {
         self.combat.stamina(self.class_resource())
     }
 
+    /// What active abnormalities multiply the class resource's recovery or decay by: skills that
+    /// land stop the decay of built-up resources for a while.
+    pub(crate) fn stamina_recovery_scale(&self) -> f64 {
+        let effect = tera_assets::effects::AbnormalityEffectType::StaminaRecovery.id() as u32;
+        self.active_abnormalities()
+            .iter()
+            .flat_map(|&(id, _)| self.catalog.abnormality_tooltip_values(id))
+            .filter(|value| value.effect_type == effect)
+            .fold(1.0, |_, value| f64::from(value.value))
+    }
+
     /// Applies a signed `delta` to the character's class resource and returns the update frame.
     pub(crate) fn change_stamina(&mut self, delta: i32) -> io::Result<Option<Vec<u8>>> {
         let pool = self.class_resource();

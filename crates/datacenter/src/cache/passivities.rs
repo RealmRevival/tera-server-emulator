@@ -279,6 +279,7 @@ impl RuntimeCatalog {
     }
 
     /// Self-abnormalities triggered when landing a hit (`ApplyAbnormalityOnHit`, type 157).
+    /// Without a skill category every landed hit triggers them.
     pub fn passive_on_hit_abnormalities(
         &self,
         passivities: &[i32],
@@ -308,9 +309,9 @@ impl RuntimeCatalog {
                 && effect.condition == condition
                 && effect.value.is_finite()
                 && effect.value > 0.0
-                && effect
-                    .skill_category
-                    .is_some_and(|cat| cat == 9999 || categories.contains(&cat))
+                && effect.skill_category.map_or(condition == 25, |cat| {
+                    cat == 9999 || categories.contains(&cat)
+                })
             {
                 let abn_id = effect.value.round_ties_even() as u32;
                 if abn_id > 0 {
@@ -594,6 +595,14 @@ mod tests {
         assert_eq!(
             catalog.passive_on_hit_abnormalities(&ids, &[1010]),
             vec![(21160, 1.0)]
+        );
+        catalog
+            .passivities
+            .insert(8, passive(8, 157, 4, 10_153_052.0, 25, None));
+        assert_eq!(
+            catalog.passive_on_hit_abnormalities(&[8], &[1010]),
+            vec![(10_153_052, 1.0)],
+            "no category: every landed hit"
         );
         assert_eq!(catalog.passive_stamina_on_hit(&ids, &[13013]), 5);
         assert!((catalog.passive_air_crit_multiplier(&ids, &[3099]) - 101.0).abs() < 1e-6);

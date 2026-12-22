@@ -101,7 +101,16 @@ fn world_merchants_sell_their_configured_lists() {
 fn class_resources_follow_level_and_class() {
     let warrior = class_resource(0, 1).unwrap();
     assert_eq!((warrior.max, warrior.initial()), (1500, 1500));
-    assert_eq!(warrior.recovery_per_tick(), 150);
+    assert_eq!(warrior.change_per_tick(false), 150);
+    assert_eq!(warrior.change_per_tick(true), 0);
+    let brawler = class_resource(10, 11).unwrap();
+    assert_eq!(brawler.change_per_tick(true), -300);
+    assert_eq!(
+        (brawler.interval_ms(), brawler.full_abnormality),
+        (1000, 10_153_053)
+    );
+    assert!(brawler.ticks_at(1) && !brawler.ticks_at(0));
+    assert!(warrior.ticks_at(0) && !warrior.ticks_at(1500));
     assert!(class_resource(4, 65).is_none(), "sorcerer has no pool");
     assert!(class_resource(9, 9).is_none(), "gunner unlocks at level 10");
     let gunner = class_resource(9, 20).unwrap();

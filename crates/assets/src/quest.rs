@@ -80,6 +80,26 @@ pub fn quest_complete_button(quest: i32, task: i32) -> Option<i32> {
         .copied()
 }
 
+/// Quests that "Skip this for now" finishes together with `quest`, in the order they follow each
+/// other (`quest/jump_groups.tsv`).
+pub fn quest_jump_group(quest: i32) -> Option<&'static [i32]> {
+    static TABLE: OnceLock<Vec<Vec<i32>>> = OnceLock::new();
+    TABLE
+        .get_or_init(|| {
+            rows(crate::tables::JUMP_GROUPS)
+                .map(|row| {
+                    row.text(1)
+                        .split(',')
+                        .map(|id| id.parse().unwrap())
+                        .collect()
+                })
+                .collect()
+        })
+        .iter()
+        .find(|group| group.contains(&quest))
+        .map(Vec::as_slice)
+}
+
 /// Items a quest task inserts into or deletes from the bag on completion (`quest/task_items.tsv`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct QuestTaskItems {

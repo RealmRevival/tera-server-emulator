@@ -6,6 +6,7 @@ pub(crate) mod engine;
 pub mod escort;
 pub mod journal;
 pub(crate) mod skills;
+pub(crate) mod skip;
 
 use std::{io, sync::Arc};
 
