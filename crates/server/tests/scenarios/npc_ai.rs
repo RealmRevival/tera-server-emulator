@@ -633,6 +633,16 @@ async fn wolf_world(
     npc_skill: &str,
     player_skills: &str,
 ) -> (std::net::SocketAddr, tokio::task::JoinHandle<()>) {
+    wolf_world_as(temp, 502, npc_skill, player_skills).await
+}
+
+/// [`wolf_world`] with a wolf of the given NPC template.
+async fn wolf_world_as(
+    temp: &tempfile::TempDir,
+    template: u32,
+    npc_skill: &str,
+    player_skills: &str,
+) -> (std::net::SocketAddr, tokio::task::JoinHandle<()>) {
     let db = test_store(&temp.path().join("test.db"));
     let rules_path = temp.path().join("gameplay.json");
     std::fs::write(
@@ -650,12 +660,13 @@ async fn wolf_world(
                 "AttackCooldownMs": 500
             },
             "Spawns": [{"ZoneId": 5, "X": 16280.0, "Y": 1253.0, "Z": -4410.0}]
-        }]}"#,
+        }]}"#
+            .replace("502", &template.to_string()),
     )
     .unwrap();
     std::fs::write(
         temp.path().join("npc_skills.json"),
-        format!(r#"[{{"HuntingZoneId": 9, "TemplateId": 502, "Skills": [{npc_skill}]}}]"#),
+        format!(r#"[{{"HuntingZoneId": 9, "TemplateId": {template}, "Skills": [{npc_skill}]}}]"#),
     )
     .unwrap();
     std::fs::write(temp.path().join("player_skills.json"), player_skills).unwrap();
@@ -714,14 +725,30 @@ async fn held_defence_skill_blocks_frontal_npc_attacks_only() {
         next_bite_blocked(&mut client, player).await,
         "a blocked bite hurt"
     );
-    client.send(press_block(false, 0)).await;
-    client.receive_next::<S_ACTION_END>().await;
+    // The arc ends 60° to each side: the wolf at 75° and the one behind are not covered.
+    for heading in [0x3555, i16::MIN] {
+        client.send(press_block(false, 0)).await;
+        client.receive_next::<S_ACTION_END>().await;
+        client.send(press_block(true, heading)).await;
+        assert!(
+            !next_bite_blocked(&mut client, player).await,
+            "a bite from outside the front arc was blocked"
+        );
+    }
+    drop(client);
+    server.await.unwrap();
+}
 
-    // Turned away from the wolf, the same stance no longer covers the bite.
+#[tokio::test]
+async fn some_npc_attacks_can_be_blocked_from_behind() {
+    let temp = tempfile::tempdir().unwrap();
+    // Skill 1106 of 9:5006 is listed in `combat/npc/blockable_all_around.tsv`.
+    let (address, server) = wolf_world_as(&temp, 5006, WOLF_BITE, PLAIN_BLOCK).await;
+    let mut client = TestClient::connect(address, "first", 1).await;
     client.send(press_block(true, i16::MIN)).await;
     assert!(
-        !next_bite_blocked(&mut client, player).await,
-        "a bite from behind was blocked"
+        next_bite_blocked(&mut client, player_game_id(1)).await,
+        "the bite passed a block that covers every side"
     );
     drop(client);
     server.await.unwrap();
@@ -767,7 +794,7 @@ async fn skill_started(client: &mut TestClient, skill: u64) -> bool {
 }
 
 #[tokio::test]
-async fn block_follow_up_needs_a_recent_block_and_spends_it() {
+async fn block_follow_up_needs_the_successful_block_still_held() {
     let temp = tempfile::tempdir().unwrap();
     // Riposte (`afterDefenceSuccess="onlyAfter"`) answers a block.
     let (address, server) = wolf_world(
@@ -795,12 +822,28 @@ async fn block_follow_up_needs_a_recent_block_and_spends_it() {
         !skill_started(&mut client, riposte).await,
         "Riposte without a block"
     );
+    // Letting go of the block closes the follow-up, however recent the blocked bite is.
     client.send(press_block(true, 0)).await;
+    assert!(next_bite_blocked(&mut client, player_game_id(1)).await);
+    client.send(press_block(false, 0)).await;
+    client.receive_next::<S_ACTION_END>().await;
+    client.send(cast()).await;
+    assert!(
+        !skill_started(&mut client, riposte).await,
+        "Riposte after releasing the block"
+    );
+    // A new block has to stop an attack of its own.
+    client.send(press_block(true, 0)).await;
+    client.send(cast()).await;
+    assert!(
+        !skill_started(&mut client, riposte).await,
+        "Riposte from a block that stopped nothing"
+    );
     assert!(next_bite_blocked(&mut client, player_game_id(1)).await);
     client.send(cast()).await;
     assert!(
         skill_started(&mut client, riposte).await,
-        "Riposte after a block"
+        "Riposte during a successful block"
     );
     client.send(cast()).await;
     assert!(

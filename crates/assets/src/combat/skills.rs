@@ -143,6 +143,15 @@ pub fn cooldown_starts_on_hit(template_id: u32, skill_id: u32) -> bool {
         .contains(&(class_of(template_id), skill_id))
 }
 
+/// Whether a block stops the player skill `skill_id` from every side, not only from the front
+/// (`combat/skills/blockable_all_around.tsv`).
+pub fn blockable_all_around(template_id: u32, skill_id: u32) -> bool {
+    static TABLE: OnceLock<HashSet<(i32, u32)>> = OnceLock::new();
+    TABLE
+        .get_or_init(|| class_skills(crate::tables::SKILL_BLOCKABLE_ALL_AROUND))
+        .contains(&(class_of(template_id), skill_id))
+}
+
 /// Whether the projectile `skill_id` ends with its first hit
 /// (`combat/skills/vanishing_projectiles.tsv`).
 pub fn projectile_vanishes(template_id: u32, skill_id: u32) -> bool {

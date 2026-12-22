@@ -763,6 +763,7 @@ fn queued_impacts_revalidate_action_and_scope_and_only_apply_once() {
             target_npc: None,
             categories: Vec::new(),
             ignore_defence: false,
+            blockable_all_around: false,
             target_id: 1,
             skill_id: 1101,
             action_id: if cancelled { 2 } else { 1 },

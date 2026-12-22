@@ -13,7 +13,9 @@ Compact TSV tables for server gameplay balance and rules. The `tera-assets` crat
 | `combat/level_adjust.tsv` | Damage and critical adjustment per level gap |
 | `combat/npc/critical.tsv` | NPC critical stats; the `0 0` row is the default for unlisted templates |
 | `combat/npc/anger_rates.tsv` | How fast NPC templates gather anger with low, medium and high HP, for those that differ from 1 (0 never enrages) |
+| `combat/npc/blockable_all_around.tsv` | NPC attacks a block stops from every side (`allDirectionDefence`), per template |
 | `combat/npc/speeds.tsv` | NPC walk and run speeds (`Stat@walkSpeed`/`runSpeed`); the `0 0` row is the default (`60`/`110`) |
+| `combat/skills/blockable_all_around.tsv` | Player skills a block stops from every side (`allDirectionDefence`), used in duels |
 | `combat/skills/crest_connections.tsv` | Skills a glyph turns into another one when cast |
 | `combat/skills/cooldown_on_hit.tsv` | Skills whose cooldown starts with the first landed hit |
 | `combat/skills/vanishing_projectiles.tsv` | Projectiles lying in the world that burst once and disappear when a target sets them off |

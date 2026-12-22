@@ -111,9 +111,10 @@ pub(super) fn prepare_cast(
         .unwrap_or(0)
         .max(0);
     let (stamina, stamina_max) = visit.stamina();
-    // Riposte and Shield Counter (`afterDefenceSuccess="onlyAfter"`) answer a block.
+    // Riposte and Smoke Flanker (`afterDefenceSuccess="onlyAfter"`) answer a block that is
+    // still held; starting them ends it, so one block opens one follow-up.
     let follows_block = skill_info.as_ref().is_some_and(|s| s.only_after_defence);
-    if follows_block && !visit.block_follow_up(false) {
+    if follows_block && !visit.block_succeeded() {
         *frames = vec![
             S_CANNOT_START_SKILL {
                 SkillId: encode_action_skill_id(player_skill_id),
@@ -254,9 +255,6 @@ pub(super) fn prepare_cast(
         }
     }
 
-    if follows_block {
-        visit.block_follow_up(true);
-    }
     if hp_rate > 0.0 {
         visit.combat.sacrificed_hp = sacrifice;
     }

@@ -760,6 +760,7 @@ pub(in crate::game::combat) async fn play_skill(
             .map(|defence| crate::online::BlockStance {
                 skill_id: cast.skill_id,
                 all_direction: defence.all_direction,
+                succeeded: false,
             }),
     );
     let action_length: u64 = stage_durations

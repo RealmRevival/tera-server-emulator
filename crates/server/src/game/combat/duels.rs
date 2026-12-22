@@ -162,10 +162,17 @@ pub(super) fn strike_opponent(
     let at = position(target);
     let direction = crate::damage::Direction::from_positions(at, target.heading, blow.xyz);
     let ignores_block = blow.skill.is_some_and(|skill| skill.ignore_defence);
+    let all_around = blow
+        .skill
+        .is_some_and(|skill| tera_assets::blockable_all_around(template_id, skill.skill_id));
     let block = target
         .block
-        .stance
-        .filter(|stance| !ignores_block && stance.covers(at, target.heading, blow.xyz));
+        .as_mut()
+        .filter(|stance| !ignores_block && stance.covers(at, target.heading, blow.xyz, all_around));
+    let block = block.map(|stance| {
+        stance.succeeded = true;
+        *stance
+    });
     let hurts = blow.spec.power > 0.0 || !blow.authored_power;
 
     let (mut damage, critical) = if !hurts {
@@ -246,7 +253,6 @@ pub(super) fn strike_opponent(
 
     let mut seen_by_all = Vec::new();
     if let Some(stance) = block {
-        target.block.succeeded_at = Some(now);
         seen_by_all.push(
             S_DEFEND_SUCCESS {
                 GameId: target_gid,

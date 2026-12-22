@@ -30,6 +30,8 @@ pub struct ActiveNpcAttack {
     pub categories: Vec<i32>,
     /// Authored `Skill@ignoreDefence`: blocks do not stop this attack.
     pub ignore_defence: bool,
+    /// A block stops this attack from every side, not only from the front.
+    pub blockable_all_around: bool,
     pub action_id: u32,
     /// NPC `Stat@atk` and level.
     pub attacker: crate::damage::Attacker,

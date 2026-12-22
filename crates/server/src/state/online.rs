@@ -43,8 +43,8 @@ pub struct Player {
     pub damage_guard: DamageGuard,
     pub reaction: Option<Reaction>,
     pub skill_hit_invincibility: Option<SkillHitWindow>,
-    /// Held defence skill and the last block it made.
-    pub block: Block,
+    /// Stance of the defence skill the player holds.
+    pub block: Option<BlockStance>,
     /// When an NPC last damaged this player (PvE damage-taken time); it
     /// starts and holds the combat stance. Cleared when the stance ends.
     pub pve_damaged_at: Option<std::time::Instant>,
@@ -160,33 +160,6 @@ impl Reaction {
     }
 }
 
-/// Block state of a player.
-#[derive(Clone, Copy, Debug, Default)]
-pub struct Block {
-    /// Stance of the defence skill the player holds.
-    pub stance: Option<BlockStance>,
-    /// Last attack a stance blocked; a follow-up (`afterDefenceSuccess="onlyAfter"`, such as
-    /// Riposte) spends it.
-    pub succeeded_at: Option<std::time::Instant>,
-}
-
-impl Block {
-    /// How long after a block its follow-up stays available. GF authors no window; this is an
-    /// emulator assumption, long enough to release the block and press the follow-up.
-    pub const FOLLOW_UP_WINDOW: std::time::Duration = std::time::Duration::from_millis(2_000);
-
-    /// Whether a block is recent enough for a follow-up skill; `spend` uses it up.
-    pub fn follow_up(&mut self, now: std::time::Instant, spend: bool) -> bool {
-        let ready = self
-            .succeeded_at
-            .is_some_and(|at| now.saturating_duration_since(at) <= Self::FOLLOW_UP_WINDOW);
-        if spend {
-            self.succeeded_at = None;
-        }
-        ready
-    }
-}
-
 /// Block stance of a held defence skill (`Property@defence` in the GF skill data).
 #[derive(Clone, Copy, Debug)]
 pub struct BlockStance {
@@ -194,19 +167,28 @@ pub struct BlockStance {
     pub skill_id: u64,
     /// Authored `Defence@allDirection`.
     pub all_direction: bool,
+    /// The stance has stopped an attack. Only then, and only while it is still held, does it
+    /// open a follow-up (`afterDefenceSuccess="onlyAfter"`, such as Riposte).
+    pub succeeded: bool,
 }
 
 impl BlockStance {
-    /// Half-angle of the front arc a stance without `allDirection` covers. The GF data
-    /// carries no angle; the front half is an emulator assumption.
-    const FRONT_HALF_ANGLE: f32 = std::f32::consts::FRAC_PI_2;
+    /// Half of the front arc a stance without `allDirection` covers: 60° in TERA units.
+    const FRONT_HALF_ARC: u16 = 0x2aaa;
 
-    /// Whether this stance blocks an attack from `attacker` against a defender at `defender`
-    /// facing `heading`.
-    pub fn covers(&self, defender: [f32; 3], heading: i16, attacker: [f32; 3]) -> bool {
+    /// Whether this stance stops an attack from `attacker` against a defender at `defender`
+    /// facing `heading`. Some attacks can be blocked `all_around`.
+    pub fn covers(
+        &self,
+        defender: [f32; 3],
+        heading: i16,
+        attacker: [f32; 3],
+        all_around: bool,
+    ) -> bool {
         self.all_direction
-            || crate::damage::angle_from_facing(defender, heading, attacker)
-                <= Self::FRONT_HALF_ANGLE
+            || all_around
+            || crate::damage::turn_to(defender, heading, attacker).unsigned_abs()
+                <= Self::FRONT_HALF_ARC
     }
 }
 
