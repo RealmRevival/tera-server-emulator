@@ -15,7 +15,7 @@ pub(crate) struct Inputs {
     pub gear: EquipmentCombatStats,
     pub item_level: f32,
     pub crests: Vec<i32>,
-    /// Passivities of the equipped items.
+    /// Passivities of the equipped items, their enchant effects and equipment sets.
     pub passives: Vec<i32>,
 }
 
@@ -35,15 +35,15 @@ impl Inputs {
             gear.impact = gear.impact.saturating_add(stats.impact.max(0));
             gear.balance = gear.balance.saturating_add(stats.balance.max(0));
         }
+        let worn: Vec<_> = equipment
+            .iter()
+            .map(|item| (item.template, item.enchant))
+            .collect();
         Ok(Self {
             gear,
             item_level: item_level(catalog, &equipment),
             crests: store.active_crests(owner).map_err(io::Error::other)?,
-            passives: equipment
-                .iter()
-                .flat_map(|item| catalog.items.passivities(item.template))
-                .copied()
-                .collect(),
+            passives: catalog.gear_passivities(&worn),
         })
     }
 }

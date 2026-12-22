@@ -167,6 +167,16 @@ impl RuntimeCatalog {
                 .into_iter()
                 .map(|effect| (effect.id, effect))
                 .collect(),
+            enchant_effects: read_json::<Vec<EnchantProfile>>(
+                &directory.join("enchant_profiles.json"),
+            )?
+            .into_iter()
+            .map(|profile| (profile.id, profile.effects))
+            .collect(),
+            equipment_sets: read_json::<Vec<EquipmentSet>>(&directory.join("equipment_sets.json"))?
+                .into_iter()
+                .map(|set| (set.id, set.effects))
+                .collect(),
             crest_points: read_json(&directory.join("crest_max_points.json"))?,
             achievements: read_json(&directory.join("achievements.json"))?,
         })

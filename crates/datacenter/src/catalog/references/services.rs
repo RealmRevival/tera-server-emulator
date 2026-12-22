@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 use super::*;
+use crate::cache::{EnchantProfile, EquipmentSet};
 
 #[derive(Deserialize)]
 #[serde(rename_all = "PascalCase")]
@@ -25,9 +26,8 @@ pub(super) fn check(
     index: &Index,
     findings: &mut Vec<MissingReference>,
 ) -> io::Result<()> {
-    count("service tables", 12, manifest.service_tables.len())?;
+    count("service tables", 13, manifest.service_tables.len())?;
     for (name, file, field) in [
-        ("enchant_profiles", "enchant_profiles.json", "Id"),
         ("skill_polishing", "skill_polishing.json", "Id"),
         ("inventory_expansion", "inventory_expansion.json", "Id"),
     ] {
@@ -70,6 +70,34 @@ pub(super) fn check(
     }
     let passivities = service(directory, manifest, "passivities", "passivities.json")?;
     let passivity_ids = passivities.ids("Id")?;
+    let mut granted = |table: &Table<'_>, key, field, passivity: i32| {
+        reference(
+            findings,
+            (table.name, key, field),
+            (passivities.name, id(passivity), &passivity_ids),
+        );
+    };
+    let profiles = service(
+        directory,
+        manifest,
+        "enchant_profiles",
+        "enchant_profiles.json",
+    )?;
+    let mut keys = Keys::new();
+    for row in profiles.json::<EnchantProfile>()? {
+        profiles.unique(&mut keys, id(row.id))?;
+        for effect in row.effects {
+            granted(&profiles, id(row.id), "Effects", effect.passivity_id);
+        }
+    }
+    let sets = service(directory, manifest, "equipment_sets", "equipment_sets.json")?;
+    let mut keys = Keys::new();
+    for row in sets.json::<EquipmentSet>()? {
+        sets.unique(&mut keys, id(row.id))?;
+        for passivity in row.effects.iter().flat_map(|effect| &effect.passivities) {
+            granted(&sets, id(row.id), "Effects", *passivity);
+        }
+    }
     let crests = service(directory, manifest, "crests", "crests.json")?;
     let mut keys = Keys::new();
     for row in crests.json::<Value>()? {

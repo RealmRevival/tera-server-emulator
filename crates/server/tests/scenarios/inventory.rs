@@ -560,6 +560,101 @@ async fn enchant_contract_enforces_rules_and_persists_equipment() {
 }
 
 #[tokio::test]
+async fn enchanting_and_wearing_sets_change_the_stat_update() {
+    let temp = tempfile::tempdir().unwrap();
+    let database = temp.path().join("test.db");
+    let db = empty_inventory_fixture(&database);
+    rusqlite::Connection::open(&database)
+        .unwrap()
+        .execute_batch(
+            "INSERT INTO inventory_items (db_id,character_id,item_id,container,slot,amount,enchant)
+             VALUES (100,1,299001,14,1,1,2),(101,1,299002,0,0,1,0),(102,1,7000,0,1,2,0);",
+        )
+        .unwrap();
+    let write = |name: &str, text: &str| std::fs::write(temp.path().join(name), text).unwrap();
+    // The staff has 3 power of its own, 20 more from +3 and 40 from +4; staff and ring are
+    // two pieces of a set that adds 5 endurance, and 50 for a third piece.
+    write(
+        "item_metadata.json",
+        r#"{"equipment":{"299001":50,"299002":50},"cooldowns":{},
+            "categories":{"299001":"staff","299002":"ring"},"passivities":{"299001":[1]},
+            "enchant_profiles":{"299001":70000},"equipment_sets":{"299001":7,"299002":7}}"#,
+    );
+    write(
+        "enchant_profiles.json",
+        r#"[{"Id":70000,"Effects":[{"Step":3,"PassivityId":2},{"Step":4,"PassivityId":3}]}]"#,
+    );
+    write(
+        "equipment_sets.json",
+        r#"[{"Id":7,"Effects":[{"Pieces":2,"Passivities":[4]},{"Pieces":3,"Passivities":[5]}]}]"#,
+    );
+    write(
+        "passivities.json",
+        r#"[{"Id":1,"Type":3,"Method":2,"Value":3,"Condition":0},
+            {"Id":2,"Type":3,"Method":2,"Value":20,"Condition":0},
+            {"Id":3,"Type":3,"Method":2,"Value":40,"Condition":0},
+            {"Id":4,"Type":4,"Method":2,"Value":5,"Condition":0},
+            {"Id":5,"Type":4,"Method":2,"Value":50,"Condition":0}]"#,
+    );
+    write(
+        "gameplay.json",
+        r#"{"Upgrades":[{"ItemId":299001,"MaterialId":7000,"MaterialAmount":1,"Cost":1,"MaximumLevel":9}]}"#,
+    );
+    let mut catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
+    catalog
+        .load_gameplay_rules(&temp.path().join("gameplay.json"))
+        .unwrap();
+    let (address, server) = host_test_world(db, Arc::new(catalog), None, 1).await;
+    let mut alice = TestClient::connect(address, "first", 1).await;
+    let bonuses = |stats: &S_PLAYER_STAT_UPDATE| (stats.PowerBonus, stats.EnduranceBonus);
+    assert_eq!(bonuses(&alice.stats), (3, 0));
+
+    alice
+        .send(C_REQUEST_CONTRACT {
+            Type: 88,
+            ..Default::default()
+        })
+        .await;
+    let contract = alice.receive_next::<S_REQUEST_CONTRACT>().await;
+    // +3 adds its effect; +4 adds another and keeps the first.
+    for expected in [(23, 0), (63, 0)] {
+        alice
+            .send(C_REQUEST_ENCHANT {
+                ContractId: contract.Id,
+                DbId: 100,
+                ItemId: 299001,
+            })
+            .await;
+        let stats = alice.receive_next::<S_PLAYER_STAT_UPDATE>().await;
+        assert_eq!(bonuses(&stats), expected);
+    }
+
+    // The second piece completes the pair, and taking the staff off ends everything.
+    alice
+        .send(C_USE_ITEM {
+            OwnerId: contract.SenderId,
+            ItemId: 299002,
+            DbId: 101,
+            ..Default::default()
+        })
+        .await;
+    let stats = alice.receive_next::<S_PLAYER_STAT_UPDATE>().await;
+    assert_eq!(bonuses(&stats), (63, 5));
+    alice
+        .send(C_UNEQUIP_ITEM {
+            GameId: contract.SenderId,
+            ProfileSlot: 1,
+            InvenSlot: u32::MAX,
+            ..Default::default()
+        })
+        .await;
+    let stats = alice.receive_next::<S_PLAYER_STAT_UPDATE>().await;
+    assert_eq!(bonuses(&stats), (0, 0));
+    drop(alice);
+    server.await.unwrap();
+}
+
+#[tokio::test]
 async fn warehouse_contract_transfers_sort_and_reject_stale_requests() {
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path().join("vault.db");

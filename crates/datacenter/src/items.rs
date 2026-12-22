@@ -100,6 +100,12 @@ pub struct ItemCatalog {
     /// Passivities an equipped item grants (`ItemData@linkPassivityId`).
     #[serde(default, serialize_with = "serialize_ordered")]
     pub(crate) passivities: HashMap<u32, Vec<i32>>,
+    /// Enchant data of an item (`ItemData@linkEnchantId`).
+    #[serde(default, serialize_with = "serialize_ordered")]
+    pub(crate) enchant_profiles: HashMap<u32, i32>,
+    /// The set an item is a piece of (`ItemData@equipmentSetId`).
+    #[serde(default, serialize_with = "serialize_ordered")]
+    pub(crate) equipment_sets: HashMap<u32, i32>,
     /// `ItemData@rareGrade` above zero (common items are left out), for party dice rolls.
     #[serde(default, serialize_with = "serialize_ordered")]
     pub(crate) rare_grades: HashMap<u32, u8>,
@@ -210,6 +216,8 @@ impl ItemCatalog {
             cooldown_groups: HashMap::new(),
             mix_timing: HashMap::new(),
             passivities: HashMap::new(),
+            enchant_profiles: HashMap::new(),
+            equipment_sets: HashMap::new(),
             rare_grades: HashMap::new(),
             untradable: BTreeSet::new(),
             equipment: equipment
@@ -227,9 +235,17 @@ impl ItemCatalog {
         self.combat_stats.get(&item_id).copied().unwrap_or_default()
     }
 
-    /// Passivities item `template` grants while equipped.
+    /// Passivities item `template` itself grants while equipped, at any enchant level.
     pub fn passivities(&self, template: u32) -> &[i32] {
         self.passivities.get(&template).map_or(&[], Vec::as_slice)
+    }
+
+    pub(crate) fn enchant_profile(&self, template: u32) -> Option<i32> {
+        self.enchant_profiles.get(&template).copied()
+    }
+
+    pub(crate) fn equipment_set(&self, template: u32) -> Option<i32> {
+        self.equipment_sets.get(&template).copied()
     }
 
     pub fn item_level(&self, template: u32) -> Option<i32> {

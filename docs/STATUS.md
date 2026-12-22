@@ -136,6 +136,10 @@ Only desktop testers mark checkboxes. Source keys stay in Markdown comments. Unr
 
 - Catalog format 59 keeps the target kind of a passivity (`mobSize`: any monster, players, small, medium, large) and the abnormality it needs (`needHaveAbnormalId`). Critical chance (155, 179) and critical power (167) follow the values the client's texts give. Unit tests cover the texts, sizes, directions and negated conditions; an encrypted scenario covers a player-only passivity, a large monster and a stance. Desktop damage numbers are unverified.
 
+## Enchant and set passivities (2026-12-22)
+
+- Catalog format 68 adds the fixed enchant effects (`EquipmentEnchantData`, categories of one passivity) and equipment sets (`EquipmentSetData`). A worn item grants its effects from their enchant level on, a set those of every piece count reached; all of them add up. Steps that draw from several passivities are left out, because the drawn one belongs to the item instance. Unit tests cover thresholds, piece counts, equal passivities and the fixed/random split; an encrypted scenario enchants, equips and unequips and checks `S_PLAYER_STAT_UPDATE`. Unverified on desktop, including how the client's tooltips mark active effects. Many PvP and proc types among these passivities have no effect yet.
+
 ## Blocking (2026-12-11)
 
 - Holding a GF defence skill blocks NPC attacks from up to 60° to each side of the front, or from every side when the skill authors `allDirection` or the attack is listed in `blockable_all_around.tsv`. A block that holds broadcasts `S_DEFEND_SUCCESS`.
