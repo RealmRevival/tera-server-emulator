@@ -241,6 +241,17 @@ The original GF `115.02` client completed version check, login, topology loading
 
 Work-object template `81809` is linked to quest `59901`, task 2, by the client DataCenter's `WorkObjectData`. Achievement `5991` has a single active check condition pointing to that quest. An isolated TCP test using the real catalog completed the visit, work-object interaction, delivery, and turn-in. The server reported the corresponding achievement and timestamp. The work-object interaction and updated panel rendering remain to be observed in the desktop client.
 
+### Guild flows
+
+| Flow | Packets |
+| :--- | :--- |
+| Founding | The NPC menu sends `S_NPC_MENU_SELECT` 5. The client asks with contract 10, whose 138 data bytes hold the guild name (37 UTF-16 units) and the names of the leader's and the members' rank (16 each). Every other party member gets `S_BEGIN_THROUGH_ARBITER_CONTRACT` with the same data and answers with `C_REPLY_THROUGH_ARBITER_CONTRACT`. `S_CREATE_GUILD_RESULT` closes the founder's window; `S_ACCEPT_CONTRACT`, `S_REJECT_CONTRACT` or `S_TIMEOVER_CONTRACT` (20 s) end the contract. |
+| Window | `C_REQUEST_GUILD_INFO` kind 1 without a guild: `S_EMPTY_GUILD_WINDOW`; kind 2 (own guild) and 3 (another): `S_GUILD_INFO` with that kind; kind 5: `S_GUILD_MEMBER_LIST` in pages of 31. Status 0 is online, 2 offline, and the last-online field counts seconds. `C_REQUEST_GUILD_PERK_LIST` gets an empty perk list. |
+| Joining | An invitation raises `S_REQUEST_INVITE_GUILD_TAG`; the list has 8 guilds per page. Accepting sends `C_REQUEST_GUILD_INFO_BEFORE_APPLY_GUILD`, not `C_APPLY_GUILD`. The new member gets `S_GUILD_INFO` kind 0, the others `S_ADD_GUILD_MEMBER`. |
+| Changes | `S_GUILD_INFO` kind 0 at login and to everyone after somebody left; `S_UPDATE_GUILD_MEMBER` for ranks, login and logout; `S_GUILD_NAME` for the name over a character, empty to take it away. |
+
+`S_GUILD_INFO` fields without a known meaning are named `Unk` in `schemas/guild.prot`; three of them are -1 when there is nothing.
+
 ### Native store wire layouts
 
 Each packet uses the standard 4-byte framing header (`uint16 length`, `uint16 opcode`), two-byte string offsets, and null-terminated UTF-16LE strings. The offsets below are decimal and relative to each packet's header.

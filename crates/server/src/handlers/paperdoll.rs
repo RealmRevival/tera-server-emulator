@@ -105,6 +105,13 @@ async fn describe(db: Database, visit: &Visit, zoom: bool) -> io::Result<S_USER_
             .find(|item| item.position.slot == slot)
             .map_or(0, |item| item.template)
     };
+    let (guild, guild_rank) = visit
+        .online()
+        .lock()
+        .guilds
+        .tag(owner)
+        .map(|tag| (tag.name.clone(), tag.rank.clone()))
+        .unwrap_or_default();
     let stats = visit.build_stat_update();
     let level = character.Level.clamp(1, tera_assets::max_level());
     let level_xp = visit.level_exp();
@@ -134,6 +141,8 @@ async fn describe(db: Database, visit: &Visit, zoom: bool) -> io::Result<S_USER_
             .collect(),
         Name: character.Name.clone(),
         Status: status,
+        Guild: guild,
+        GuildRank: guild_rank,
         TemplateId: visit.template_id(),
         ServerId: S_LOGIN::default().ServerId as u32,
         GameId: visit.game_id(),

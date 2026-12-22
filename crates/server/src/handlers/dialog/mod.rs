@@ -8,8 +8,8 @@ mod quest_dialog;
 use quest_dialog::{dialog_reward, ends_here, open_offer, open_story, turn_in};
 mod menu;
 use menu::{
-    COMPLETE_BUTTON, ITEM_DIALOG, MENU_DIALOG, OPTION_BUTTON, QuestButton, build_choices, button,
-    can_offer, quest_button, safe_title,
+    COMPLETE_BUTTON, FOUND_GUILD_MENU, ITEM_DIALOG, MENU_DIALOG, OPTION_BUTTON, QuestButton,
+    build_choices, button, can_offer, quest_button, safe_title,
 };
 mod services;
 use services::{push_source_entries, source_dialog_text_id};
@@ -87,6 +87,7 @@ enum Choice {
     WorldShop,
     Banker,
     SkillTrainer,
+    FoundGuild,
     ViewOffer(i32),
     Accept(i32),
     TurnIn(i32),

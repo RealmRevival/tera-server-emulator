@@ -254,8 +254,8 @@ packet S_CANCEL_CONTRACT {
     int32 Id;
 }
 
-# A member's answer to `S_BEGIN_THROUGH_ARBITER_CONTRACT` (type 4 is a party invitation):
-# the sender's name, the type and both IDs come back. Answer 1 is yes, 2 no.
+# A member's answer to `S_BEGIN_THROUGH_ARBITER_CONTRACT` (party invitation 4, founding a guild
+# 10): the sender's name, type and both IDs come back. Answer 1 is yes, 2 no.
 packet C_REPLY_THROUGH_ARBITER_CONTRACT {
     stamp Stamp;
     string SenderName;
@@ -264,6 +264,13 @@ packet C_REPLY_THROUGH_ARBITER_CONTRACT {
     int32 ArbiterId;
     int32 Answer;
     int32 Unk1 = -1;
+}
+
+packet S_TIMEOVER_CONTRACT {
+    uint64 SenderId;
+    uint64 RecipientId;
+    int32 Type;
+    int32 Id;
 }
 
 packet S_REJECT_CONTRACT {

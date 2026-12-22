@@ -1,0 +1,639 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+use super::*;
+
+const FOUNDING: i32 = 10;
+const PRICE: i64 = 1_000_000;
+const PURSE: i64 = 1_500_000;
+const GUILD_CHAT: u32 = 2;
+
+/// A hosted world with Alice, Boris and Clara (1, 2 and 3), old and rich enough to found a
+/// guild.
+struct GuildWorld {
+    address: std::net::SocketAddr,
+    server: tokio::task::JoinHandle<()>,
+    db: Database,
+    temp: tempfile::TempDir,
+}
+
+impl GuildWorld {
+    async fn host(connections: usize) -> Self {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("test.db");
+        let db = empty_inventory_fixture(&path);
+        db.lock()
+            .create(
+                "third",
+                &C_CREATE_USER {
+                    Name: "Clara".into(),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        std::fs::write(
+            temp.path().join("guild_rules.json"),
+            format!(
+                r#"[{{"Id":1,"Rule":"FounderLevel","Step":0,"Value":8}},
+                    {{"Id":2,"Rule":"FounderMoney","Step":0,"Value":{PRICE}}},
+                    {{"Id":3,"Rule":"LevelExp","Step":2,"Value":100}}]"#
+            ),
+        )
+        .unwrap();
+        let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
+        let world = Self::with(db, catalog, connections, temp).await;
+        world.sql(&format!("UPDATE characters SET level = 8, money = {PURSE}"));
+        world
+    }
+
+    async fn with(
+        db: Database,
+        catalog: Arc<RuntimeCatalog>,
+        connections: usize,
+        temp: tempfile::TempDir,
+    ) -> Self {
+        let (address, server) = host_test_world(db.clone(), catalog, None, connections).await;
+        Self {
+            address,
+            server,
+            db,
+            temp,
+        }
+    }
+
+    fn sql(&self, statement: &str) {
+        rusqlite::Connection::open(self.temp.path().join("test.db"))
+            .unwrap()
+            .execute_batch(statement)
+            .unwrap();
+    }
+
+    async fn alice(&self) -> TestClient {
+        TestClient::connect(self.address, "first", 1).await
+    }
+
+    async fn boris(&self) -> TestClient {
+        TestClient::connect(self.address, "second", 2).await
+    }
+
+    async fn clara(&self) -> TestClient {
+        TestClient::connect(self.address, "third", 3).await
+    }
+
+    /// Alice and Boris, who founded the guild Wolves.
+    async fn wolves(&self) -> (TestClient, TestClient) {
+        let mut alice = self.alice().await;
+        let mut boris = self.boris().await;
+        form_party(&mut alice, &mut boris, "Boris").await;
+        alice.send(founding("Wolves")).await;
+        let question = asked(&mut boris).await;
+        boris.send(arbiter_reply("Alice", &question, true)).await;
+        for client in [&mut alice, &mut boris] {
+            assert!(client.receive_next::<S_CREATE_GUILD_RESULT>().await.Founded);
+            assert_eq!(client.receive_next::<S_GUILD_INFO>().await.Name, "Wolves");
+        }
+        (alice, boris)
+    }
+
+    async fn end(self, clients: Vec<TestClient>) {
+        drop(clients);
+        self.server.await.unwrap();
+    }
+}
+
+fn founding(name: &str) -> C_REQUEST_CONTRACT {
+    let mut data = Vec::new();
+    for (text, units) in [(name, 37), ("Master", 16), ("Recruit", 16)] {
+        let mut field: Vec<u16> = text.encode_utf16().collect();
+        field.resize(units, 0);
+        data.extend(field.into_iter().flat_map(u16::to_le_bytes));
+    }
+    C_REQUEST_CONTRACT {
+        Type: FOUNDING,
+        Data: data,
+        ..Default::default()
+    }
+}
+
+/// The founding question on a party member's screen.
+async fn asked(client: &mut TestClient) -> S_BEGIN_THROUGH_ARBITER_CONTRACT {
+    loop {
+        let question = client
+            .receive_next::<S_BEGIN_THROUGH_ARBITER_CONTRACT>()
+            .await;
+        if question.Type == FOUNDING as u32 {
+            return question;
+        }
+    }
+}
+
+/// Reads until the system message `name` arrives with these values.
+async fn read_message(client: &mut TestClient, name: &str, params: &[(&str, &str)]) {
+    let expected = tera_protocol::sysmsg::format(name, params);
+    while client.receive_next::<S_SYSTEM_MESSAGE>().await.Message != expected {}
+}
+
+/// Asserts that the server sends nothing more about guilds before it answers a ping.
+async fn hears_nothing(client: &mut TestClient) {
+    client
+        .write(frame(opcode::C_REQUEST_GAMESTAT_PING, &[]).unwrap())
+        .await;
+    loop {
+        let code = field_u16(&client.read().await, 2).unwrap();
+        if code == opcode::S_RESPONSE_GAMESTAT_PONG {
+            return;
+        }
+        let name = opcode::name(code).unwrap();
+        assert!(
+            !name.contains("GUILD") && name != "S_SYSTEM_MESSAGE",
+            "{name}"
+        );
+    }
+}
+
+async fn send_empty(client: &mut TestClient, code: u16) {
+    client.write(frame(code, &[]).unwrap()).await;
+}
+
+/// The guild name shown over the character `id`.
+async fn name_over(client: &mut TestClient, id: i32) -> (String, String) {
+    loop {
+        let shown = client.receive_next::<S_GUILD_NAME>().await;
+        if shown.GameId == player_game_id(id) {
+            return (shown.Guild, shown.Rank);
+        }
+    }
+}
+
+fn named(guild: &str, rank: &str) -> (String, String) {
+    (guild.into(), rank.into())
+}
+
+async fn member_list(client: &mut TestClient, guild: i32) -> Vec<(String, i32, i32)> {
+    client
+        .send(C_REQUEST_GUILD_INFO {
+            GuildId: guild,
+            Kind: 5,
+        })
+        .await;
+    loop {
+        let page = client.receive_next::<S_GUILD_MEMBER_LIST>().await;
+        if page.OpenWindow {
+            let members = page.Members.into_iter();
+            return members
+                .map(|member| (member.Name, member.RankId, member.Status))
+                .collect();
+        }
+    }
+}
+
+/// Alice's guild invites Clara, who accepts.
+async fn clara_joins(alice: &mut TestClient, clara: &mut TestClient) -> i32 {
+    alice
+        .send(C_INVITE_USER_TO_GUILD {
+            Name: "Clara".into(),
+            ..Default::default()
+        })
+        .await;
+    clara.receive_next::<S_REQUEST_INVITE_GUILD_TAG>().await;
+    send_empty(clara, opcode::C_REQUEST_INVITE_GUILD_LIST).await;
+    let list = clara.receive_next::<S_REPLY_INVITE_GUILD_LIST>().await;
+    let guild = list.Guilds[0].GuildId;
+    clara
+        .send(C_REQUEST_GUILD_INFO_BEFORE_APPLY_GUILD {
+            GuildId: guild,
+            ..Default::default()
+        })
+        .await;
+    assert_eq!(clara.receive_next::<S_GUILD_INFO>().await.GuildId, guild);
+    guild
+}
+
+#[tokio::test]
+async fn a_party_founds_a_guild_with_the_first_yes() {
+    let world = GuildWorld::host(3).await;
+    let mut alice = world.alice().await;
+    let mut boris = world.boris().await;
+    let mut clara = world.clara().await;
+    form_party(&mut alice, &mut boris, "Boris").await;
+    form_party(&mut alice, &mut clara, "Clara").await;
+
+    alice.send(founding("Wolves")).await;
+    let question = asked(&mut boris).await;
+    assert_eq!(question.SenderName, "Alice");
+    assert_eq!(question.Data, founding("Wolves").Data);
+    assert_eq!(asked(&mut clara).await, question);
+
+    boris.send(arbiter_reply("Alice", &question, false)).await;
+    let refused = [("Name1", "Boris"), ("Name2", "Alice")];
+    for client in [&mut alice, &mut boris] {
+        read_message(client, "SMT_GC_MSGBOX_APPLYRESULT_2", &refused).await;
+    }
+    clara.send(arbiter_reply("Alice", &question, true)).await;
+    for (client, other, rank) in [
+        (&mut alice, "Clara", "Master"),
+        (&mut clara, "Alice", "Recruit"),
+    ] {
+        let result = client.receive_next::<S_CREATE_GUILD_RESULT>().await;
+        assert_eq!(
+            (
+                result.Founded,
+                result.Guild.as_str(),
+                result.Member.as_str()
+            ),
+            (true, "Wolves", other)
+        );
+        let info = client.receive_next::<S_GUILD_INFO>().await;
+        assert_eq!((info.Kind, info.RankName.as_str()), (0, rank));
+        assert_eq!((info.LeaderId, info.LeaderName.as_str()), (1, "Alice"));
+        assert_eq!((info.Characters, info.Accounts, info.Online), (2, 2, 2));
+        assert_eq!((info.Level, info.NextLevelExp), (1, 100));
+        let ranks: Vec<_> = info.Ranks.iter().map(|rank| rank.Name.as_str()).collect();
+        assert_eq!(ranks, ["Master", "Recruit"]);
+    }
+    // The founder's purse is shown at once, and Boris sees both guild names.
+    let purse = alice.receive_next::<S_ITEMLIST>().await;
+    assert_eq!(purse.Money, PURSE - PRICE);
+    assert_eq!(name_over(&mut boris, 1).await, named("Wolves", "Master"));
+    assert_eq!(name_over(&mut boris, 3).await, named("Wolves", "Recruit"));
+    // Boris may answer once only.
+    boris.send(arbiter_reply("Alice", &question, true)).await;
+    hears_nothing(&mut boris).await;
+
+    // The name is taken for the next founder, whose money stays.
+    send_empty(&mut boris, opcode::C_LEAVE_PARTY).await;
+    boris.receive_next::<S_LEAVE_PARTY>().await;
+    boris.send(founding("Bears")).await;
+    read_message(&mut boris, "SMT_GUILD_CREATE_PARTY", &[]).await;
+    alice.send(founding("Bears")).await;
+    read_message(&mut alice, "SMT_GC_SYSMSG_ALREADY_IN_GUILD", &[]).await;
+    assert_eq!(world.db.lock().money(2).unwrap(), PURSE);
+    world.end(vec![alice, boris, clara]).await;
+}
+
+#[tokio::test]
+async fn founding_fails_for_a_bad_or_taken_name_or_an_empty_purse() {
+    let world = GuildWorld::host(2).await;
+    let mut alice = world.alice().await;
+    let mut boris = world.boris().await;
+    form_party(&mut alice, &mut boris, "Boris").await;
+    world.sql(
+        "INSERT INTO guilds(id, name, leader_id, founded) VALUES (9, 'Wolves', 3, 1);
+         INSERT INTO guild_ranks(guild_id, id, name) VALUES (9, 1, 'Master'), (9, 2, 'Recruit');
+         INSERT INTO guild_members(character_id, guild_id, rank_id) VALUES (3, 9, 1);",
+    );
+
+    alice.send(founding("Two Words")).await;
+    read_message(&mut alice, "SMT_GUILD_NAME_WHITESPACE", &[]).await;
+    alice.send(founding("<b>")).await;
+    read_message(&mut alice, "SMT_GUILD_NAME_SPECIAL_LETTER", &[]).await;
+
+    // Everyone says no.
+    alice.send(founding("Bears")).await;
+    let question = asked(&mut boris).await;
+    boris.send(arbiter_reply("Alice", &question, false)).await;
+    assert_eq!(
+        alice.receive_next::<S_REJECT_CONTRACT>().await.Id,
+        question.Id as i32
+    );
+    assert!(!alice.receive_next::<S_CREATE_GUILD_RESULT>().await.Founded);
+
+    alice.send(founding("wolves")).await;
+    let question = asked(&mut boris).await;
+    boris.send(arbiter_reply("Alice", &question, true)).await;
+    let taken = [("GuildName", "wolves")];
+    read_message(&mut alice, "SMT_GUILD_CANT_MAKE_GUILD_ALREADY_NAME", &taken).await;
+
+    // The money is gone by the time Boris agrees.
+    alice.send(founding("Bears")).await;
+    let question = asked(&mut boris).await;
+    world.sql("UPDATE characters SET money = 5 WHERE id = 1");
+    boris.send(arbiter_reply("Alice", &question, true)).await;
+    read_message(&mut alice, "SMT_INVEN_NOT_ENOUGH_MONEY", &[]).await;
+    assert_eq!(world.db.lock().guild_named("Bears").unwrap(), None);
+    assert_eq!(world.db.lock().money(1).unwrap(), 5);
+
+    // Without the money nobody is even asked.
+    alice.send(founding("Bears")).await;
+    ping_past(&mut alice).await;
+    hears_nothing(&mut boris).await;
+    world.end(vec![alice, boris]).await;
+}
+
+/// Waits until the server has handled everything `client` sent.
+async fn ping_past(client: &mut TestClient) {
+    send_empty(client, opcode::C_REQUEST_GAMESTAT_PING).await;
+    client.receive_next::<S_RESPONSE_GAMESTAT_PONG>().await;
+}
+
+#[tokio::test]
+async fn an_invited_player_joins_chats_and_leaves() {
+    let world = GuildWorld::host(4).await;
+    let (mut alice, mut boris) = world.wolves().await;
+    let mut clara = world.clara().await;
+    let seen = clara.receive_next::<S_SPAWN_USER>().await;
+    assert_eq!((seen.GuildName, seen.GuildRank), named("Wolves", "Master"));
+
+    // The guild window of someone without a guild, and guild chat.
+    clara
+        .send(C_REQUEST_GUILD_INFO {
+            GuildId: 0,
+            Kind: 1,
+        })
+        .await;
+    clara.receive_next::<S_EMPTY_GUILD_WINDOW>().await;
+    let chat = |text: &str| C_CHAT {
+        Channel: GUILD_CHAT,
+        Message: text.into(),
+    };
+    clara.send(chat("Anyone?")).await;
+    read_message(&mut clara, "SMT_CHAT_CANT_INPUT_GUILD", &[]).await;
+
+    // Boris's rank may not invite; Alice may, but only once and only someone online.
+    let invite = |name: &str| C_INVITE_USER_TO_GUILD {
+        Name: name.into(),
+        ..Default::default()
+    };
+    boris.send(invite("Clara")).await;
+    read_message(&mut boris, "SMT_INVITE_GUILD_FAIL_HAVENOT_POWER", &[]).await;
+    alice.send(invite("Nobody")).await;
+    read_message(&mut alice, "SMT_INVITE_GUILD_FAIL_MSG", &[]).await;
+    let target = [("userName", "Boris")];
+    alice.send(invite("Boris")).await;
+    let already = "SMT_GUILD_CANNOT_INVITE_BECAUSE_ALREADY_GUILD_JOIN";
+    read_message(&mut alice, already, &target).await;
+    let target = [("userName", "Clara")];
+    alice.send(invite("Clara")).await;
+    read_message(
+        &mut alice,
+        "SMT_INVITE_GUILD_SUCCESS_MSG_FOR_INVITOR",
+        &target,
+    )
+    .await;
+    let tag = clara.receive_next::<S_REQUEST_INVITE_GUILD_TAG>().await;
+    assert_eq!(tag.Invitations, 1);
+    let sender = [("guildName", "Wolves")];
+    read_message(
+        &mut clara,
+        "SMT_INVITE_GUILD_SUCCESS_MSG_FOR_INVITEE",
+        &sender,
+    )
+    .await;
+    alice.send(invite("Clara")).await;
+    read_message(&mut alice, "SMT_INVITE_GUILD_FAIL_BECAUSE_ALREADY", &[]).await;
+
+    // Turned down, the invitation is gone; a guild cannot be joined without one.
+    send_empty(&mut clara, opcode::C_REQUEST_INVITE_GUILD_LIST).await;
+    let list = clara.receive_next::<S_REPLY_INVITE_GUILD_LIST>().await;
+    assert_eq!((list.Page, list.Pages, list.Guilds.len()), (1, 1, 1));
+    assert_eq!(list.Guilds[0].Name, "Wolves");
+    let guild = list.Guilds[0].GuildId;
+    clara
+        .send(C_REJECT_INVITE_USER_TO_GUILD { GuildId: guild })
+        .await;
+    let tag = clara.receive_next::<S_REQUEST_INVITE_GUILD_TAG>().await;
+    assert_eq!(tag.Invitations, 0);
+    clara
+        .send(C_REQUEST_GUILD_INFO_BEFORE_APPLY_GUILD {
+            Name: "Wolves".into(),
+            GuildId: 0,
+        })
+        .await;
+    read_message(&mut clara, "SMT_GUILD_CANNOT_APPLY", &[]).await;
+    clara
+        .send(C_REQUEST_GUILD_INFO {
+            GuildId: guild,
+            Kind: 3,
+        })
+        .await;
+    let info = clara.receive_next::<S_GUILD_INFO>().await;
+    assert_eq!((info.Kind, info.RankName.as_str()), (3, ""));
+
+    clara_joins(&mut alice, &mut clara).await;
+    let joined = [("Name", "Clara")];
+    for client in [&mut alice, &mut boris] {
+        assert_eq!(name_over(client, 3).await, named("Wolves", "Recruit"));
+        let member = client.receive_next::<S_ADD_GUILD_MEMBER>().await;
+        assert_eq!((member.PlayerId, member.RankId, member.Status), (3, 2, 0));
+        read_message(client, "SMT_GC_MSGBOX_APPLYLIST_1", &joined).await;
+    }
+    clara.send(chat("Hello")).await;
+    for client in [&mut alice, &mut boris, &mut clara] {
+        let heard = client.receive_next::<S_CHAT>().await;
+        assert_eq!(
+            (
+                heard.Channel,
+                heard.AuthorName.as_str(),
+                heard.Message.as_str()
+            ),
+            (GUILD_CHAT, "Clara", "Hello")
+        );
+    }
+
+    // A member can neither remove another nor end the guild, and the leader cannot leave.
+    boris.send(C_BANISH_GUILD_MEMBER { PlayerId: 3 }).await;
+    send_empty(&mut boris, opcode::C_DESTROY_GUILD).await;
+    ping_past(&mut boris).await;
+    send_empty(&mut alice, opcode::C_LEAVE_GUILD).await;
+    ping_past(&mut alice).await;
+    let everyone = [("Alice", 1, 0), ("Boris", 2, 0), ("Clara", 2, 0)]
+        .map(|(name, rank, status)| (name.to_owned(), rank, status));
+    assert_eq!(member_list(&mut alice, guild).await, everyone);
+
+    // Clara logs out and in again.
+    send_empty(&mut clara, opcode::C_RETURN_TO_LOBBY).await;
+    let user = [("UserName", "Clara")];
+    for client in [&mut alice, &mut boris] {
+        let member = client.receive_next::<S_UPDATE_GUILD_MEMBER>().await;
+        assert_eq!((member.PlayerId, member.Status), (3, 2));
+        read_message(client, "SMT_GUILD_MEMBER_LOGOUT", &user).await;
+    }
+    while field_u16(&clara.read().await, 2).unwrap() != opcode::S_RETURN_TO_LOBBY {}
+    assert_eq!(member_list(&mut alice, guild).await[2].2, 2);
+    drop(clara);
+    let mut clara = world.clara().await;
+    let info = clara.receive_next::<S_GUILD_INFO>().await;
+    assert_eq!((info.GuildId, info.Online), (guild, 3));
+    let member = boris.receive_next::<S_UPDATE_GUILD_MEMBER>().await;
+    assert_eq!((member.PlayerId, member.Status), (3, 0));
+    read_message(&mut boris, "SMT_GUILD_MEMBER_LOGON_NO_MESSAGE", &user).await;
+    let returned = boris.receive_next::<S_CHAT>();
+    clara.send(chat("Back")).await;
+    assert_eq!(returned.await.Message, "Back");
+
+    // Boris leaves, loses the name and has to wait before he joins again.
+    send_empty(&mut boris, opcode::C_LEAVE_GUILD).await;
+    let name = [("GuildName", "Wolves")];
+    read_message(&mut boris, "SMT_GC_SYSMSG_LEAVE_GUILD", &name).await;
+    boris.receive_next::<S_LEAVE_GUILD>().await;
+    assert_eq!(name_over(&mut boris, 2).await, named("", ""));
+    let user = [("UserName", "Boris")];
+    for client in [&mut alice, &mut clara] {
+        read_message(client, "SMT_GUILD_LOG_LEAVE", &user).await;
+        assert_eq!(client.receive_next::<S_GUILD_INFO>().await.Characters, 2);
+        let list = client.receive_next::<S_GUILD_MEMBER_LIST>().await;
+        assert_eq!((list.Members.len(), list.OpenWindow), (2, false));
+    }
+    boris.send(chat("Still here?")).await;
+    read_message(&mut boris, "SMT_CHAT_CANT_INPUT_GUILD", &[]).await;
+    alice.send(invite("Boris")).await;
+    boris.receive_next::<S_REQUEST_INVITE_GUILD_TAG>().await;
+    boris
+        .send(C_REQUEST_GUILD_INFO_BEFORE_APPLY_GUILD {
+            GuildId: guild,
+            ..Default::default()
+        })
+        .await;
+    let wait = tera_protocol::sysmsg::id("SMT_CANNOT_GUILD_JOIN_COOLTIME").unwrap();
+    loop {
+        let message = boris.receive_next::<S_SYSTEM_MESSAGE>().await.Message;
+        if message.starts_with(&format!("@{wait}\x0bdateTime\x0b")) {
+            break;
+        }
+    }
+    world.end(vec![alice, boris, clara]).await;
+}
+
+#[tokio::test]
+async fn the_leader_manages_ranks_the_announcement_and_the_members() {
+    let world = GuildWorld::host(3).await;
+    let (mut alice, mut boris) = world.wolves().await;
+    let mut clara = world.clara().await;
+    let guild = clara_joins(&mut alice, &mut clara).await;
+
+    // A rank that may write the announcement, given to Boris.
+    alice
+        .send(C_CREATE_GUILDGROUP {
+            Name: "Officer".into(),
+        })
+        .await;
+    let rank = boris.receive_next::<S_ADD_GUILD_GROUP>().await;
+    assert_eq!((rank.Id, rank.Authority), (3, 0));
+    let announcement = |text: &str| C_REQUEST_UPDATE_ANNOUNCE { Text: text.into() };
+    boris.send(announcement("Not allowed")).await;
+    ping_past(&mut boris).await;
+    alice
+        .send(C_SET_GUILDGROUP_AUTHORITY {
+            Name: "Herald".into(),
+            Id: 3,
+            Authority: 4,
+        })
+        .await;
+    let rank = boris.receive_next::<S_UPDATE_GUILD_GROUP>().await;
+    assert_eq!((rank.Name.as_str(), rank.Authority), ("Herald", 4));
+    alice
+        .send(C_CHANGE_GUILDGROUP {
+            PlayerId: 2,
+            RankId: 3,
+        })
+        .await;
+    let member = clara.receive_next::<S_UPDATE_GUILD_MEMBER>().await;
+    assert_eq!((member.PlayerId, member.RankId), (2, 3));
+    assert_eq!(name_over(&mut clara, 2).await, named("Wolves", "Herald"));
+    boris.send(announcement("Raid <today>")).await;
+    for client in [&mut alice, &mut clara] {
+        let shown = client.receive_next::<S_UPDATE_GUILD_ANNOUNCE>().await;
+        assert_eq!(shown.Text, "Raid &lt;today&gt;");
+    }
+
+    // The new leader removes the old one and the rank; Boris becomes an ordinary member.
+    alice
+        .send(C_CHANGE_GUILD_CHIEF {
+            Name: "Clara".into(),
+        })
+        .await;
+    for client in [&mut alice, &mut boris, &mut clara] {
+        assert_eq!(
+            client.receive_next::<S_CHANGE_GUILD_CHIEF>().await.PlayerId,
+            3
+        );
+    }
+    alice.send(C_BANISH_GUILD_MEMBER { PlayerId: 2 }).await;
+    ping_past(&mut alice).await;
+    clara.send(C_REMOVE_GUILDGROUP { Id: 3 }).await;
+    assert_eq!(boris.receive_next::<S_REMOVE_GUILD_GROUP>().await.Id, 3);
+    assert_eq!(name_over(&mut boris, 2).await, named("Wolves", "Recruit"));
+    clara.send(C_BANISH_GUILD_MEMBER { PlayerId: 1 }).await;
+    alice.receive_next::<S_LEAVE_GUILD>().await;
+    let removed = [("UserName", "Alice")];
+    read_message(&mut boris, "SMT_GUILD_LOG_BAN", &removed).await;
+    let left = [("Boris", 2, 0), ("Clara", 1, 0)]
+        .map(|(name, rank, status)| (name.to_owned(), rank, status));
+    assert_eq!(member_list(&mut boris, guild).await, left);
+
+    // Disbanding takes the names away and the window is empty again.
+    send_empty(&mut clara, opcode::C_DESTROY_GUILD).await;
+    for (client, id) in [(&mut boris, 2), (&mut clara, 3)] {
+        client.receive_next::<S_DESTROY_GUILD>().await;
+        assert_eq!(name_over(client, id).await, named("", ""));
+    }
+    boris
+        .send(C_REQUEST_GUILD_INFO {
+            GuildId: guild,
+            Kind: 2,
+        })
+        .await;
+    boris.receive_next::<S_EMPTY_GUILD_WINDOW>().await;
+    read_message(&mut boris, "SMT_GUILD_NOT_EXIST", &[]).await;
+    world.end(vec![alice, boris, clara]).await;
+}
+
+#[tokio::test]
+async fn a_guild_ends_when_its_last_member_deletes_the_character() {
+    let world = GuildWorld::host(2).await;
+    let (mut alice, mut boris) = world.wolves().await;
+    send_empty(&mut boris, opcode::C_RETURN_TO_LOBBY).await;
+    while field_u16(&boris.read().await, 2).unwrap() != opcode::S_RETURN_TO_LOBBY {}
+    send_empty(&mut boris, opcode::C_GET_USER_LIST).await;
+    let list = boris.receive_next::<S_GET_USER_LIST>().await;
+    assert_eq!(list.Characters[0].Guild, "Wolves");
+    boris
+        .write(frame(opcode::C_DELETE_USER, &2i32.to_le_bytes()).unwrap())
+        .await;
+    assert_eq!(boris.expect(opcode::S_DELETE_USER).await[4], 1);
+    read_message(&mut alice, "SMT_GUILD_LOG_LEAVE", &[("UserName", "Boris")]).await;
+    alice.receive_next::<S_DESTROY_GUILD>().await;
+    assert_eq!(world.db.lock().guild_named("Wolves").unwrap(), None);
+    world.end(vec![alice, boris]).await;
+}
+
+#[tokio::test]
+async fn a_guild_manager_opens_the_founding_window() {
+    let temp = tempfile::tempdir().unwrap();
+    let db = test_store(&temp.path().join("test.db"));
+    std::fs::write(
+        temp.path().join("npcs.tsv"),
+        "huntingZoneId\ttemplateId\tshapeId\tlevel\tmaxHp\tscale\tvillager\tname\n\
+         63\t1058\t100\t1\t5000\t1.0\t1\tManager\n",
+    )
+    .unwrap();
+    std::fs::write(
+        temp.path().join("spawns.tsv"),
+        "continent_id\thunting_zone_id\ttemplate_id\tx\ty\tz\n\
+         5\t63\t1058\t16290.0\t1253.0\t-4410.0\n",
+    )
+    .unwrap();
+    let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
+    let world = GuildWorld::with(db, catalog, 1, temp).await;
+    let mut alice = world.alice().await;
+    let manager = alice.receive_next::<S_SPAWN_NPC>().await;
+    alice
+        .send(C_NPC_CONTACT {
+            GameId: manager.GameId,
+        })
+        .await;
+    let menu = alice.receive_next::<S_DIALOG>().await;
+    let entry = menu
+        .Buttons
+        .iter()
+        .find(|button| button.Text == "Create Guild")
+        .unwrap();
+    alice
+        .send(C_DIALOG {
+            Id: menu.Id,
+            Index: entry.Index,
+            ..Default::default()
+        })
+        .await;
+    assert_eq!(alice.receive_next::<S_NPC_MENU_SELECT>().await.Type, 5);
+    alice.receive_next::<S_DIALOG_CLOSE>().await;
+    world.end(vec![alice]).await;
+}

@@ -254,3 +254,40 @@ CREATE TABLE IF NOT EXISTS character_titles (
     character_id INTEGER PRIMARY KEY,
     title INTEGER NOT NULL
 );
+-- A guild keeps its leader: the leader's character cannot be deleted.
+CREATE TABLE IF NOT EXISTS guilds (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL COLLATE NOCASE UNIQUE,
+    leader_id INTEGER NOT NULL UNIQUE REFERENCES characters(id),
+    level INTEGER NOT NULL DEFAULT 1,
+    exp INTEGER NOT NULL DEFAULT 0,
+    funds INTEGER NOT NULL DEFAULT 0,
+    announcement TEXT NOT NULL DEFAULT '',
+    founded INTEGER NOT NULL
+);
+-- Rank 1 is the leader's, rank 2 the one new members get.
+CREATE TABLE IF NOT EXISTS guild_ranks (
+    guild_id INTEGER NOT NULL REFERENCES guilds(id) ON DELETE CASCADE,
+    id INTEGER NOT NULL,
+    name TEXT NOT NULL,
+    authority INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (guild_id, id)
+);
+CREATE TABLE IF NOT EXISTS guild_members (
+    character_id INTEGER PRIMARY KEY REFERENCES characters(id) ON DELETE CASCADE,
+    guild_id INTEGER NOT NULL REFERENCES guilds(id) ON DELETE CASCADE,
+    rank_id INTEGER NOT NULL,
+    FOREIGN KEY (guild_id, rank_id) REFERENCES guild_ranks(guild_id, id)
+);
+CREATE INDEX IF NOT EXISTS idx_guild_members ON guild_members(guild_id);
+CREATE TABLE IF NOT EXISTS guild_invitations (
+    character_id INTEGER NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+    guild_id INTEGER NOT NULL REFERENCES guilds(id) ON DELETE CASCADE,
+    inviter_id INTEGER NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+    PRIMARY KEY (character_id, guild_id)
+);
+-- When a character last left a guild or was removed from one.
+CREATE TABLE IF NOT EXISTS guild_departures (
+    character_id INTEGER PRIMARY KEY REFERENCES characters(id) ON DELETE CASCADE,
+    left_at INTEGER NOT NULL
+);

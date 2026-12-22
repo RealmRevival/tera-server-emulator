@@ -26,6 +26,7 @@ mod combat;
 mod duels;
 mod fallback_usage;
 mod gm;
+mod guilds;
 mod inventory;
 mod journal;
 mod merchant;

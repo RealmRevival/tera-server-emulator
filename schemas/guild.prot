@@ -1,0 +1,281 @@
+# Guild packets (GF 115.02). Offsets were read in the client's own packet handlers and writers.
+# Requests carry no send counter.
+
+struct GuildRankEntry {
+    string Name;
+    int32 Id;
+    int32 Authority;
+}
+
+# Kind 0: login, joining and every change; 2 and 3: the kind of the request it answers.
+packet S_GUILD_INFO {
+    array<GuildRankEntry> Ranks;
+    string Name;
+    string LeaderName;
+    string Announcement;
+    string RankName;
+    string Introduction;
+    string Emblem;
+    int32 GuildId;
+    int64 Unk1 = 0;
+    int32 LeaderId;
+    int64 Founded;
+    int32 Level;
+    int64 Exp;
+    int64 NextLevelExp;
+    int64 Funds;
+    int32 Unk2 = 0;
+    int32 Unk3 = -1;
+    bool Unk4 = false;
+    int32 Unk5 = 0;
+    int32 Size;
+    int32 Online;
+    int32 Characters;
+    int32 Accounts;
+    int32 AccountLimit;
+    int32 Unk6 = 0;
+    bool Unk7 = false;
+    int64 Unk8 = 0;
+    int32 Unk9 = -1;
+    int32 Unk10 = -1;
+    bool Unk11 = false;
+    int32 Unk12 = 0;
+    int32 PlayStyle;
+    int32 MinLevel;
+    int32 MaxLevel;
+    int32 JoinMethod;
+    int32 Kind;
+    bool Unk13 = false;
+}
+
+# Status 0 is online, 2 offline. LastOnline counts seconds since then.
+struct GuildMemberEntry {
+    string Name;
+    string Note;
+    int32 PlayerId;
+    int32 Unk1 = 0;
+    int32 WorldId;
+    int32 GuardId;
+    int32 SectionId;
+    int32 GauntletDifficulty = 0;
+    int32 RankId;
+    int32 Level;
+    int32 Race;
+    int32 Class;
+    int32 Gender;
+    int32 Status;
+    int32 Contribution = 0;
+    int64 TotalContribution = 0;
+    int64 LastOnline;
+    bool Unk2 = false;
+}
+
+packet S_GUILD_MEMBER_LIST {
+    array<GuildMemberEntry> Members;
+    string Guild;
+    string LeaderName;
+    int32 GuildId;
+    int32 LeaderId;
+    int32 Level;
+    int64 Exp;
+    int64 NextLevelExp;
+    int64 Funds;
+    int32 Characters;
+    int32 Accounts;
+    int32 Size;
+    int64 Founded;
+    bool LastPage;
+    bool FirstPage;
+    bool OpenWindow;
+}
+
+packet S_ADD_GUILD_MEMBER {
+    string Name;
+    int32 PlayerId;
+    int32 WorldId;
+    int32 GuardId;
+    int32 SectionId;
+    int32 GauntletDifficulty = 0;
+    int32 RankId;
+    int32 Level;
+    int32 Race;
+    int32 Class;
+    int32 Status;
+    int32 Gender;
+    int64 LastOnline;
+    bool Unk1 = false;
+    bool Unk2 = false;
+}
+
+packet S_UPDATE_GUILD_MEMBER {
+    string Name;
+    int32 PlayerId;
+    int32 WorldId;
+    int32 GuardId;
+    int32 SectionId;
+    int32 GauntletDifficulty = 0;
+    int32 RankId;
+    int32 Level;
+    int32 Race;
+    int32 Class;
+    int32 Status;
+    int32 Gender;
+    int64 LastOnline;
+    bool Unk1 = false;
+    bool Unk2 = false;
+    bool Unk3 = false;
+}
+
+packet S_ADD_GUILD_GROUP {
+    string Name;
+    int32 Id;
+    int32 Authority;
+}
+
+packet S_UPDATE_GUILD_GROUP {
+    string Name;
+    int32 Id;
+    int32 Authority;
+}
+
+packet S_REMOVE_GUILD_GROUP {
+    int32 Id;
+}
+
+packet S_CHANGE_GUILD_CHIEF {
+    int32 PlayerId;
+}
+
+# The announcement at login, and a changed one.
+packet S_GUILD_ANNOUNCE {
+    string Text;
+}
+
+packet S_UPDATE_GUILD_ANNOUNCE {
+    string Text;
+}
+
+packet S_LEAVE_GUILD {
+}
+
+packet S_DESTROY_GUILD {
+}
+
+packet S_EMPTY_GUILD_WINDOW {
+}
+
+# The outcome of contract 10; Member is the other founder.
+packet S_CREATE_GUILD_RESULT {
+    string Guild;
+    string Member;
+    bool Founded;
+}
+
+# The guild and rank over a character. An empty guild takes the name away.
+packet S_GUILD_NAME {
+    string Guild;
+    string Rank;
+    string Title;
+    string Emblem;
+    uint64 GameId;
+}
+
+packet S_REQUEST_INVITE_GUILD_TAG {
+    int32 Invitations;
+}
+
+struct GuildInvitationEntry {
+    string Name;
+    string Introduction;
+    int32 GuildId;
+    int32 Characters;
+    int32 PlayStyle;
+    int32 MinLevel;
+    int32 MaxLevel;
+}
+
+packet S_REPLY_INVITE_GUILD_LIST {
+    array<GuildInvitationEntry> Guilds;
+    int32 Page;
+    int32 Pages;
+}
+
+struct GuildPerkEntry {
+    int32 SkillId;
+    bool Unk1 = false;
+    bool Unk2 = false;
+}
+
+packet S_GUILD_PERK_LIST {
+    array<GuildPerkEntry> Perks;
+    string Guild;
+    string LeaderName;
+    int32 GuildId;
+    int32 LeaderId;
+    int32 Level;
+    int64 Points;
+    int64 Exp;
+    int64 NextLevelExp;
+    int64 Funds;
+    int32 Characters;
+    int32 Accounts;
+    int32 Size;
+    int64 Founded;
+}
+
+# Kind 1: the window without a guild, 2: the own guild, 3: another guild, 5: the member list.
+packet C_REQUEST_GUILD_INFO {
+    int32 GuildId;
+    int32 Kind;
+}
+
+packet C_INVITE_USER_TO_GUILD {
+    string Name;
+    int32 PlayerId;
+    byte Unk1 = 0;
+}
+
+packet C_REQUEST_INVITE_GUILD_LIST_PAGE {
+    int32 Page;
+}
+
+# Accepts an invitation; GuildId 0 means the guild of that name.
+packet C_REQUEST_GUILD_INFO_BEFORE_APPLY_GUILD {
+    string Name;
+    int32 GuildId;
+}
+
+packet C_REJECT_INVITE_USER_TO_GUILD {
+    int32 GuildId;
+}
+
+packet C_BANISH_GUILD_MEMBER {
+    int32 PlayerId;
+}
+
+packet C_CHANGE_GUILD_CHIEF {
+    string Name;
+}
+
+packet C_CREATE_GUILDGROUP {
+    string Name;
+}
+
+packet C_REMOVE_GUILDGROUP {
+    int32 Id;
+}
+
+packet C_SET_GUILDGROUP_AUTHORITY {
+    string Name;
+    int32 Id;
+    int32 Authority;
+}
+
+packet C_CHANGE_GUILDGROUP {
+    int32 PlayerId;
+    int32 RankId;
+}
+
+packet C_REQUEST_UPDATE_ANNOUNCE {
+    string Text;
+}

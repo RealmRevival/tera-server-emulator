@@ -127,6 +127,10 @@ pub(super) async fn party(
         return Ok(Handled);
     };
     let player = active.character().Id;
+    if let Some(frames) = crate::handlers::guild::contract(ctx, player, code, packet).await? {
+        session.out.send_all(frames).await?;
+        return Ok(Handled);
+    }
     if let Some(frames) = crate::handlers::duel::dispatch(
         ctx.db.clone(),
         &ctx.players,
@@ -148,6 +152,21 @@ pub(super) async fn party(
         packet,
     )
     .await?;
+    session.out.send_all(frames).await?;
+    Ok(Handled)
+}
+
+pub(super) async fn guild(
+    session: &mut Session,
+    ctx: &ServerContext,
+    code: u16,
+    packet: &[u8],
+) -> io::Result<Outcome> {
+    let Some(active) = session.visit.as_ref().filter(|v| v.entered()) else {
+        return Ok(Handled);
+    };
+    let player = active.character().Id;
+    let frames = crate::handlers::guild::dispatch(ctx, player, code, packet).await?;
     session.out.send_all(frames).await?;
     Ok(Handled)
 }
@@ -220,6 +239,7 @@ pub(super) async fn lobby(
     if let Some(owner) = session.account.clone()
         && let Some(reply) = lobby::dispatch(
             ctx.db.clone(),
+            ctx.players.clone(),
             ctx.catalog.clone(),
             owner,
             code,

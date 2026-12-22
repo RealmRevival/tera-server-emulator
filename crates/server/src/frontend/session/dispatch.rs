@@ -252,6 +252,9 @@ pub(crate) async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Resu
                                     after_world_change(&ctx, &mut session.out, active, Change::Quests).await?;
                                     Vec::new()
                                 }
+                                online::WorkEvent::RefreshInventory => {
+                                    crate::inventory::initial(ctx.db.clone(), ctx.catalog.clone(), active).await?
+                                }
                                 online::WorkEvent::RollWon(drop) => {
                                     crate::combat::loot::take_drop(
                                         ctx.db.clone(),

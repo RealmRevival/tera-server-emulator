@@ -339,6 +339,15 @@ pub fn chat(
                 let _ = online.mailbox.try_send(wire.clone());
             }
         }
+        2 => {
+            let registry = players.lock();
+            let Some(guild) = registry.guilds.tag(owner.Id).map(|tag| tag.guild) else {
+                return system_message("SMT_CHAT_CANT_INPUT_GUILD", &[]);
+            };
+            registry
+                .guilds
+                .tell_guild(guild, std::slice::from_ref(&wire), Some(owner.Id));
+        }
         channel => {
             let registry = players.lock();
             let Some(sender) = registry.players.get(&owner.Id) else {

@@ -11,6 +11,7 @@ pub(crate) mod evolution;
 pub(crate) mod expansion;
 pub(crate) mod gathering;
 pub(crate) mod gm;
+pub(crate) mod guild;
 pub(crate) mod ingame_store;
 pub(crate) mod interactions;
 pub(crate) mod inventory;
@@ -55,6 +56,10 @@ type SelectUserPacket = RawPacket<{ opcode::C_SELECT_USER }>;
 type LoadTopologyPacket = RawPacket<{ opcode::C_LOAD_TOPO_FIN }>;
 type ReturnLobbyPacket = RawPacket<{ opcode::C_RETURN_TO_LOBBY }>;
 type UpdateFriendPacket = RawPacket<{ opcode::C_UPDATE_FRIEND_INFO }>;
+type InviteGuildListPacket = RawPacket<{ opcode::C_REQUEST_INVITE_GUILD_LIST }>;
+type GuildPerkListPacket = RawPacket<{ opcode::C_REQUEST_GUILD_PERK_LIST }>;
+type LeaveGuildPacket = RawPacket<{ opcode::C_LEAVE_GUILD }>;
+type DestroyGuildPacket = RawPacket<{ opcode::C_DESTROY_GUILD }>;
 type ExitPacket = RawPacket<{ opcode::C_EXIT }>;
 type CancelExitPacket = RawPacket<{ opcode::C_CANCEL_EXIT }>;
 type CancelLobbyPacket = RawPacket<{ opcode::C_CANCEL_RETURN_TO_LOBBY }>;
@@ -111,6 +116,7 @@ pub enum Handler {
     Channels,
     Interactions,
     Party,
+    Guild,
     System,
     Lobby,
     Handshake,
@@ -145,6 +151,7 @@ impl Handler {
             Self::Channels => "session.route.channels",
             Self::Interactions => "session.route.interactions",
             Self::Party => "session.route.party",
+            Self::Guild => "session.route.guild",
             Self::System => "session.route.system",
             Self::Lobby => "session.route.lobby",
             Self::Handshake => "session.route.handshake",
@@ -342,6 +349,22 @@ impl Registry {
             C_TRY_ITEM_BIDDING => C_TRY_ITEM_BIDDING => Party,
             C_END_ITEM_BIDDING => C_END_ITEM_BIDDING => Party,
             C_REQUEST_DICE_THROW => C_REQUEST_DICE_THROW => Party,
+            C_REQUEST_GUILD_INFO => C_REQUEST_GUILD_INFO => Guild, // coverage: partial
+            C_REQUEST_GUILD_PERK_LIST => GuildPerkListPacket => Guild, // coverage: empty
+            C_INVITE_USER_TO_GUILD => C_INVITE_USER_TO_GUILD => Guild,
+            C_REQUEST_INVITE_GUILD_LIST => InviteGuildListPacket => Guild,
+            C_REQUEST_INVITE_GUILD_LIST_PAGE => C_REQUEST_INVITE_GUILD_LIST_PAGE => Guild,
+            C_REQUEST_GUILD_INFO_BEFORE_APPLY_GUILD => C_REQUEST_GUILD_INFO_BEFORE_APPLY_GUILD => Guild, // coverage: partial
+            C_REJECT_INVITE_USER_TO_GUILD => C_REJECT_INVITE_USER_TO_GUILD => Guild,
+            C_LEAVE_GUILD => LeaveGuildPacket => Guild,
+            C_DESTROY_GUILD => DestroyGuildPacket => Guild,
+            C_BANISH_GUILD_MEMBER => C_BANISH_GUILD_MEMBER => Guild,
+            C_CHANGE_GUILD_CHIEF => C_CHANGE_GUILD_CHIEF => Guild,
+            C_CREATE_GUILDGROUP => C_CREATE_GUILDGROUP => Guild,
+            C_REMOVE_GUILDGROUP => C_REMOVE_GUILDGROUP => Guild,
+            C_SET_GUILDGROUP_AUTHORITY => C_SET_GUILDGROUP_AUTHORITY => Guild,
+            C_CHANGE_GUILDGROUP => C_CHANGE_GUILDGROUP => Guild,
+            C_REQUEST_UPDATE_ANNOUNCE => C_REQUEST_UPDATE_ANNOUNCE => Guild,
             C_EXIT => ExitPacket => System,
             C_CANCEL_EXIT => CancelExitPacket => System,
             C_CANCEL_RETURN_TO_LOBBY => CancelLobbyPacket => System,

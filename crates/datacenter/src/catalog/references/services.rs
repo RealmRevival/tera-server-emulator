@@ -25,11 +25,12 @@ pub(super) fn check(
     index: &Index,
     findings: &mut Vec<MissingReference>,
 ) -> io::Result<()> {
-    count("service tables", 12, manifest.service_tables.len())?;
+    count("service tables", 13, manifest.service_tables.len())?;
     for (name, file, field) in [
         ("enchant_profiles", "enchant_profiles.json", "Id"),
         ("skill_polishing", "skill_polishing.json", "Id"),
         ("inventory_expansion", "inventory_expansion.json", "Id"),
+        ("guild_rules", "guild_rules.json", "Id"),
     ] {
         service(directory, manifest, name, file)?.ids(field)?;
     }

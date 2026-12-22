@@ -3,6 +3,7 @@ pub use rusqlite::Result as StoreResult;
 mod achievements;
 mod contacts;
 mod gm;
+mod guilds;
 mod inventory;
 mod journal;
 mod parcels;
@@ -10,6 +11,10 @@ mod quest_progress;
 mod services;
 mod settings;
 pub use contacts::{Contact, ContactList};
+pub use guilds::{
+    Departure, Guild, GuildAnswer, GuildLimits, GuildMember, GuildRank, GuildRefusal, GuildTag,
+    NewGuild,
+};
 pub use inventory::{Container, ExpandOutcome, ExpansionCost, Item, ItemSlot, MoveItem};
 pub use journal::SavedQuest;
 pub use parcels::{NewParcel, Parcel, SendParcel};
@@ -17,7 +22,7 @@ pub use quest_progress::{
     CharacterProgression, QuestEffects, QuestEvent, QuestItemChange, QuestItemMode, QuestRecovery,
     QuestStart, QuestTransition, QuestTravel,
 };
-use rusqlite::{Connection, Result, params};
+use rusqlite::{Connection, OptionalExtension, Result, params};
 pub use services::{EvolveOutcome, ItemEvolution, SaleStack, SavedPosition};
 pub use settings::SettingsOwner;
 use std::{collections::HashSet, path::Path};
@@ -93,6 +98,14 @@ impl Store {
         )
     }
 
+    pub fn character_name(&self, id: i32) -> Result<Option<String>> {
+        self.connection
+            .query_row("SELECT name FROM characters WHERE id=?1", [id], |r| {
+                r.get(0)
+            })
+            .optional()
+    }
+
     pub fn create(&self, account: &str, c: &C_CREATE_USER) -> Result<bool> {
         Ok(self.create_with_id(account, c)?.is_some())
     }
@@ -127,14 +140,24 @@ impl Store {
         Ok((changed == 1).then(|| self.connection.last_insert_rowid() as i32))
     }
 
-    pub fn delete(&self, account: &str, id: i32) -> Result<bool> {
+    /// Deletes a character that is not in the world and does not lead a guild. A guild left
+    /// with nobody but its leader ends.
+    pub fn delete(&mut self, account: &str, id: i32) -> Result<bool> {
         if self.selected_ids.contains(&id) {
             return Ok(false);
         }
-        Ok(self.connection.execute(
-            "DELETE FROM characters WHERE account_name=?1 AND id=?2",
+        let guild = self.guild_of(id)?;
+        let tx = self.connection.transaction()?;
+        let deleted = tx.execute(
+            "DELETE FROM characters WHERE account_name=?1 AND id=?2
+               AND NOT EXISTS (SELECT 1 FROM guilds WHERE leader_id=?2)",
             params![account, id],
-        )? == 1)
+        )? == 1;
+        if deleted && let Some(guild) = guild {
+            guilds::settle(&tx, guild)?;
+        }
+        tx.commit()?;
+        Ok(deleted)
     }
 
     pub fn slots(&mut self, account: &str, positions: &[LobbySlot]) -> Result<()> {
@@ -214,7 +237,9 @@ impl Store {
                     COALESCE(NULLIF(last_logout_time, 0), created_at_unix),
                     appearance, details, shape, appearance2, lobby_slot,
                     (SELECT COUNT(*) * 15 FROM character_quests q
-                     WHERE q.character_id = c.id AND q.completed != 0)
+                     WHERE q.character_id = c.id AND q.completed != 0),
+                    COALESCE((SELECT g.name FROM guild_members m JOIN guilds g ON g.id = m.guild_id
+                              WHERE m.character_id = c.id), '')
              FROM characters c WHERE account_name = ?1 ORDER BY lobby_slot, id",
         )?;
         let mut entries = stmt
@@ -246,6 +271,7 @@ impl Store {
                     Slot: r.get(16)?,
                     AchievementPoints: points,
                     Laurel: if points > 0 { 0 } else { -1 },
+                    Guild: r.get(18)?,
                     ..Default::default()
                 })
             })?

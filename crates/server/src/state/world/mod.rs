@@ -228,6 +228,9 @@ impl Visit {
             }
             self.parties.lock().disconnect(id);
         }
+        if let Err(error) = self.online.lock().guild_logout(&self.state.character) {
+            tracing::warn!("Could not tell a guild of a logout: {error}");
+        }
         Farewell {
             id,
             phase: self.phase,
@@ -300,6 +303,11 @@ impl Visit {
                     .inspect_err(|_| store.release(id))?;
             let (mailbox, inbox) = mpsc::channel(64);
             let (work_mailbox, work_inbox) = mpsc::channel(64);
+            let tag = store
+                .guild_tag(id)
+                .inspect_err(|_| store.release(id))
+                .map_err(io::Error::other)?;
+            online.lock().guilds.admit(id, tag, mailbox.clone());
             Ok(Some(Self {
                 db,
                 online,
@@ -370,8 +378,15 @@ impl Visit {
                     .unwrap(),
             )
         };
+        let (guild_name, guild_rank) = online
+            .guilds
+            .tag(character.Id)
+            .map(|tag| (tag.name.clone(), tag.rank.clone()))
+            .unwrap_or_default();
         let avatar = S_SPAWN_USER {
             Name: character.Name.clone(),
+            GuildName: guild_name,
+            GuildRank: guild_rank,
             Details: character.Details.clone(),
             Shape: character.Shape.clone(),
             PlayerId: character.Id as u32,

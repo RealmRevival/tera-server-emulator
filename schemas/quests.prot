@@ -110,6 +110,12 @@ struct DialogRewardEntry {
     uint32 SkillAdvancementExp = 0;
 }
 
+# The chosen entry of an NPC menu. The client opens a window by itself for some types: 5 founds a
+# guild.
+packet S_NPC_MENU_SELECT {
+    int32 Type;
+}
+
 # S_DIALOG.5 (patch 110+)
 packet S_DIALOG {
     array<DialogButtonEntry> Buttons;

@@ -297,6 +297,8 @@ pub enum WorkEvent {
         quest: i32,
         task: i32,
     },
+    /// Something outside the session changed the player's bag or money: show it.
+    RefreshInventory,
     /// The player won a party dice roll: the drop goes into their bag.
     RollWon(Box<crate::npcs::LootDrop>),
     /// Another player (character ID) inspects this one: send them the paperdoll.
@@ -344,6 +346,7 @@ pub struct Online {
     /// Password-protected chat rooms (`C_JOIN_PRIVATE_CHANNEL`).
     pub private_channels: crate::channels::PrivateChannels,
     pub duels: crate::duel::Requests,
+    pub guilds: crate::guild::Guilds,
 }
 
 impl Online {
