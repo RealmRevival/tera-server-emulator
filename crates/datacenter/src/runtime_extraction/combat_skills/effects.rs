@@ -211,6 +211,44 @@ pub(super) fn charge_limit_ms(doc: &Document, skill: Element<'_>, rate: f32) -> 
     Ok(round_ms(total_ms / rate).clamp(500, 30_000) as u32)
 }
 
+/// The zone in which a block shelters allies: the first area of its first `Targeting`, unless
+/// it is for the blocker alone. A target counts by its center, whatever its height.
+pub(super) fn ally_zone(
+    doc: &Document,
+    skill: Element<'_>,
+) -> io::Result<Option<crate::combat::SkillArea>> {
+    let targetings = first_child(doc, Some(skill), "TargetingList")?;
+    let targeting = first_child(doc, targetings, "Targeting")?;
+    let areas = first_child(doc, targeting, "AreaList")?;
+    let Some(area) = first_child(doc, areas, "Area")? else {
+        return Ok(None);
+    };
+    let attrs = fields(doc, Some(area))?;
+    let for_allies = ["ally", "allyExceptMe"]
+        .iter()
+        .any(|kind| kind.eq_ignore_ascii_case(attrs.text("type")));
+    let radius = attrs.float("maxRadius", 0.0);
+    if !for_allies || !valid_radius(radius) {
+        return Ok(None);
+    }
+    Ok(Some(crate::combat::SkillArea {
+        radius,
+        min_radius: finite(attrs.float("minRadius", 0.0), 0.0).clamp(0.0, radius),
+        angle: finite(attrs.float("rangeAngle", 360.0), 360.0)
+            .abs()
+            .min(360.0),
+        offset: finite(attrs.float("offsetDistance", 0.0), 0.0).clamp(-10_000.0, 10_000.0),
+        offset_angle: 0.0,
+        rotate_angle: finite(attrs.float("rotateAngle", 0.0), 0.0),
+        max_targets: 0,
+        atk: 0.0,
+        height: None,
+        players_only: false,
+        exact: true,
+        ignore_defence: false,
+    }))
+}
+
 /// Stamina spent by a repeating `Targeting` (`interval > 0`, `until = -1`) with a `Cost@st`,
 /// as GF authors the Lancer and Warrior blocks. The times stay as authored: `timeRate`
 /// paces the animation, not the cost.

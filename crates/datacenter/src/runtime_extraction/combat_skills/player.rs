@@ -56,6 +56,7 @@ pub(super) fn player(
             Ok(crate::combat::SkillDefence {
                 all_direction: block.authored_flag("allDirection"),
                 stamina_drain: stamina_drain(doc, skill)?,
+                ally_zone: ally_zone(doc, skill)?,
             })
         })
         .transpose()?;

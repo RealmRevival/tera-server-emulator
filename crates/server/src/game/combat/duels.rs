@@ -7,7 +7,10 @@ use std::collections::BTreeSet;
 
 use super::*;
 use crate::{
-    game::hit_area::{self, Body},
+    game::{
+        block,
+        hit_area::{self, Body},
+    },
     online::{Player, WorkEvent},
 };
 
@@ -174,13 +177,9 @@ pub(super) fn strike_opponent(
     if hurts && immunity.ignores_attacks() {
         return Ok(false);
     }
-    let block = target
-        .block
-        .as_mut()
-        .filter(|stance| !ignores_block && stance.covers(at, target.heading, blow.xyz, all_around));
-    let block = block.map(|stance| {
-        stance.succeeded = true;
-        *stance
+    let blocks = target.block.as_ref().is_some_and(|stance| {
+        (stance.wall.is_some() || !ignores_block)
+            && stance.covers(at, target.heading, blow.xyz, all_around)
     });
 
     let (mut damage, critical) = if !hurts {
@@ -274,18 +273,25 @@ pub(super) fn strike_opponent(
     };
 
     let mut seen_by_all = Vec::new();
-    if let Some(stance) = block {
-        seen_by_all.push(
-            S_DEFEND_SUCCESS {
-                GameId: target_gid,
-                SkillId: stance.skill_id,
-                ..Default::default()
-            }
-            .encode()?,
-        );
-        // Without an authored block cap, a held block absorbs the entire hit.
-        let cap = target.incoming_stats.block_damage_reduction;
-        damage = if cap > 0 { (damage - cap).max(0) } else { 0 };
+    if blocks {
+        let blocked = target.block_hit(block::Hit {
+            damage,
+            from_player: true,
+            categories,
+            ignores_blocks: ignores_block,
+        });
+        if let Some(stamina) = blocked.reported {
+            seen_by_all.push(
+                S_DEFEND_SUCCESS {
+                    GameId: target_gid,
+                    SkillId: blow.skill_id,
+                    Stamina: stamina,
+                    ..Default::default()
+                }
+                .encode()?,
+            );
+        }
+        damage = blocked.damage;
     }
     let absorbed = target.absorb(damage);
     if absorbed > 0 {
@@ -337,7 +343,7 @@ pub(super) fn strike_opponent(
         );
     }
     // A blocked skill leaves no debuff, as for monster attacks.
-    let debuffs: Vec<u32> = if block.is_some() || beaten {
+    let debuffs: Vec<u32> = if blocks || beaten {
         Vec::new()
     } else {
         blow.debuffs

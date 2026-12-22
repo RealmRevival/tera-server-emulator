@@ -1,0 +1,325 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+//! What a held block does to a hit, for monster and player attackers alike.
+//!
+//! The block value comes from the weapon (`DamageReduction` passivities) and is scaled by
+//! abnormalities. A block costs stamina for each hit; a hit it cannot pay for breaks the guard.
+//! Allies struck by the same attack inside the zone of the block share its protection.
+
+use std::collections::BTreeMap;
+
+use tera_datacenter::SkillArea;
+
+use crate::{
+    game::hit_area::{self, Body},
+    online::{BlockEnd, BlockStance, Online, Player, WorkEvent},
+};
+
+/// `S_ACTION_END` type of a block whose guard broke. The action just ends: how the reaction to a
+/// broken guard looks is unknown.
+const GUARD_BROKEN: u32 = 0;
+/// `S_ACTION_END` type of a Shield Wall ended by an attack that ignores blocks.
+const SHIELD_WALL_BROKEN: u32 = 55;
+
+/// A hit on a blocking player, with the damage it would do without the block.
+#[derive(Clone, Copy, Debug)]
+pub struct Hit<'a> {
+    pub damage: i64,
+    pub from_player: bool,
+    /// Categories of the attacking skill.
+    pub categories: &'a [i32],
+    /// The attack ignores blocks; only a Shield Wall stops it.
+    pub ignores_blocks: bool,
+}
+
+/// What is left of a hit after the block.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Blocked {
+    pub damage: i64,
+    /// Stamina that `S_DEFEND_SUCCESS` reports. `None` sends no such packet: the guard broke, or
+    /// the hit had no damage to block.
+    pub reported: Option<u32>,
+}
+
+/// The stamina side of a block.
+#[derive(Clone, Copy, Debug)]
+struct Guard {
+    /// Damage the block absorbs.
+    value: f64,
+    /// Share of the maximum that a hit as large as `value` costs.
+    rate: f64,
+    stamina: f64,
+    max: f64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Outcome {
+    damage: i64,
+    cost: f64,
+    broken: bool,
+}
+
+impl Guard {
+    /// The cost grows with the damage per block value; without a block value it is the damage
+    /// itself. A block that can pay lets through what exceeds its value, or nothing at all when
+    /// the attacker's rate costs stamina. One that cannot pay breaks, and the damage is the
+    /// smaller of that excess and the unpaid part of the maximum.
+    fn take(self, damage: i64) -> Outcome {
+        let full = damage as f64;
+        let excess = (full - self.value).max(0.0);
+        let cost = if self.value > 0.0 {
+            self.max * (full / self.value) * self.rate
+        } else {
+            full
+        };
+        let unpaid = cost - self.stamina;
+        let damage = if unpaid > 0.0 && self.max > 0.0 {
+            excess.min(unpaid / self.max * full)
+        } else if unpaid <= 0.0 && self.rate != 0.0 {
+            0.0
+        } else {
+            excess
+        };
+        Outcome {
+            damage: damage as i64,
+            cost,
+            broken: unpaid > 0.0,
+        }
+    }
+}
+
+impl Player {
+    /// Runs a hit that the held block stops. The session of the player books the stamina and
+    /// ends a broken block (`combat::settle_block`); later hits already see both.
+    pub fn block_hit(&mut self, hit: Hit) -> Blocked {
+        let Some(stance) = self.block.as_mut() else {
+            return Blocked {
+                damage: hit.damage,
+                reported: None,
+            };
+        };
+        stance.succeeded = true;
+        if hit.damage <= 0 {
+            return Blocked {
+                damage: 0,
+                reported: None,
+            };
+        }
+        let rate = tera_assets::block_cost_rate(self.class, hit.from_player);
+        let outcome = Guard {
+            value: self.incoming_stats.block_value(hit.categories),
+            rate,
+            stamina: f64::from(stance.stamina),
+            max: f64::from(stance.max_stamina),
+        }
+        .take(hit.damage);
+        // The pool holds whole points: a started point is spent.
+        let spent = outcome.cost.ceil().min(f64::from(stance.stamina)) as i32;
+        stance.stamina -= spent;
+        self.block_toll.stamina += spent;
+        let end = |end_type, abnormality| BlockEnd {
+            action_id: stance.action_id,
+            end_type,
+            abnormality,
+        };
+        let ended = match stance.wall {
+            Some(abnormality) if hit.ignores_blocks => {
+                Some(end(SHIELD_WALL_BROKEN, Some(abnormality)))
+            }
+            None if outcome.broken => Some(end(GUARD_BROKEN, None)),
+            _ => None,
+        };
+        let is_wall = stance.wall.is_some();
+        if ended.is_some() {
+            self.block_toll.ended = ended;
+            self.block = None;
+        }
+        if spent > 0 || ended.is_some() {
+            let _ = self.work_mailbox.try_send(WorkEvent::BlockedHit);
+        }
+        Blocked {
+            damage: if is_wall { 0 } else { outcome.damage },
+            reported: (is_wall || !outcome.broken).then_some(if outcome.broken || rate == 0.0 {
+                0
+            } else {
+                outcome.cost as u32
+            }),
+        }
+    }
+}
+
+/// How another player's block shelters an ally from the same attack.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Shelter {
+    /// The ally takes a share of its own damage.
+    Share,
+    /// A Shield Wall keeps the hit off.
+    Wall,
+}
+
+/// Damage an ally in [`Shelter::Share`] takes from a hit of `damage`.
+pub fn sheltered_share(damage: i64) -> i64 {
+    (damage as f64 * tera_assets::constant("block_ally_damage_share")) as i64
+}
+
+/// Whether `stance`, held at `xyz` facing `heading`, shelters an ally whose center is at `ally`.
+fn shelters(stance: &BlockStance, xyz: [f32; 3], heading: i16, ally: [f32; 3]) -> bool {
+    let center = Body {
+        center: ally,
+        radius: 0.0,
+        height: 0.0,
+    };
+    let zone: Option<SkillArea> = stance.zone;
+    zone.is_some_and(|zone| hit_area::touches(&zone, hit_area::facing(heading), xyz, center))
+}
+
+/// Allies among the `struck` players whom another one shelters. `blocks` tells whether a struck
+/// player stops this attack with its block. Every player is an ally but the opponent of a duel.
+pub fn sheltered(
+    online: &Online,
+    struck: &[i32],
+    blocks: impl Fn(&Player) -> bool,
+) -> BTreeMap<i32, Shelter> {
+    let mut found = BTreeMap::new();
+    if struck.len() < 2 {
+        return found;
+    }
+    for blocker in struck.iter().filter_map(|id| online.players.get(id)) {
+        let Some(stance) = blocker.block.filter(|_| blocks(blocker)) else {
+            continue;
+        };
+        let shelter = if stance.wall.is_some() {
+            Shelter::Wall
+        } else {
+            Shelter::Share
+        };
+        let opponent = online.duel_opponent(blocker.id).map(|player| player.id);
+        for ally in struck.iter().filter_map(|id| online.players.get(id)) {
+            if ally.id != blocker.id
+                && Some(ally.id) != opponent
+                && shelters(
+                    &stance,
+                    [blocker.x, blocker.y, blocker.z],
+                    blocker.heading,
+                    [ally.x, ally.y, ally.z],
+                )
+            {
+                found
+                    .entry(ally.id)
+                    .and_modify(|known: &mut Shelter| *known = (*known).max(shelter))
+                    .or_insert(shelter);
+            }
+        }
+    }
+    found
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const LANCER: Guard = Guard {
+        value: 97_630.0,
+        rate: 0.0,
+        stamina: 1500.0,
+        max: 1500.0,
+    };
+    const WARRIOR: Guard = Guard {
+        value: 84_776.0,
+        ..LANCER
+    };
+
+    fn held(damage: i64, cost: f64) -> Outcome {
+        Outcome {
+            damage,
+            cost,
+            broken: false,
+        }
+    }
+
+    #[test]
+    fn a_monster_only_gets_the_excess_over_the_block_value_through() {
+        assert_eq!(LANCER.take(100_000), held(2_370, 0.0));
+        assert_eq!(LANCER.take(80_000), held(0, 0.0));
+        let scaled = Guard {
+            value: 84_776.0 * 1.6,
+            ..WARRIOR
+        };
+        assert_eq!(scaled.take(200_000), held(64_358, 0.0));
+    }
+
+    #[test]
+    fn a_player_costs_stamina_instead_of_health() {
+        let guard = Guard {
+            rate: tera_assets::block_cost_rate(1, true),
+            ..LANCER
+        };
+        let outcome = guard.take(50_000);
+        assert_eq!((outcome.damage, outcome.broken), (0, false));
+        assert!((outcome.cost - 76.82).abs() < 0.01, "{}", outcome.cost);
+    }
+
+    #[test]
+    fn a_hit_the_stamina_cannot_pay_breaks_the_guard() {
+        let guard = Guard {
+            rate: tera_assets::block_cost_rate(0, true),
+            stamina: 100.0,
+            ..WARRIOR
+        };
+        let outcome = guard.take(100_000);
+        assert_eq!((outcome.damage, outcome.broken), (15_224, true));
+        assert!((outcome.cost - 619.28).abs() < 0.01, "{}", outcome.cost);
+        // With little left to pay, the unpaid part limits the damage.
+        let nearly = Guard {
+            stamina: 600.0,
+            ..guard
+        };
+        assert_eq!(nearly.take(100_000).damage, 1_285);
+    }
+
+    #[test]
+    fn without_a_block_value_the_whole_hit_goes_through_and_costs_its_damage() {
+        let bare = Guard {
+            value: 0.0,
+            ..LANCER
+        };
+        assert_eq!(bare.take(1_000), held(1_000, 1_000.0));
+        let broken = bare.take(3_000);
+        assert_eq!((broken.damage, broken.broken), (3_000, true));
+        // A class without stamina has nothing to pay with.
+        let berserker = Guard {
+            stamina: 0.0,
+            max: 0.0,
+            ..bare
+        };
+        assert_eq!(berserker.take(1_000).damage, 1_000);
+    }
+
+    fn stance(zone: &str) -> BlockStance {
+        BlockStance {
+            action_id: 1,
+            all_direction: false,
+            succeeded: false,
+            zone: Some(serde_json::from_str(zone).unwrap()),
+            wall: None,
+            stamina: 0,
+            max_stamina: 0,
+        }
+    }
+
+    #[test]
+    fn a_block_shelters_a_circle_and_a_shield_wall_a_strip() {
+        let block = stance(r#"{"Radius":125.0,"Angle":360.0,"RotateAngle":180.0,"Exact":true}"#);
+        let covers = |stance: &BlockStance, x: f32, y: f32| {
+            shelters(stance, [10.0, 20.0, 0.0], 0, [10.0 + x, 20.0 + y, 90.0])
+        };
+        assert!(covers(&block, -124.0, 0.0) && covers(&block, 124.0, 0.0));
+        assert!(!covers(&block, 0.0, 126.0));
+
+        let wall = stance(
+            r#"{"Radius":1550.0,"MinRadius":1200.0,"Angle":9.0,"Offset":-1450.0,"Exact":true}"#,
+        );
+        assert!(covers(&wall, -249.0, 0.0) && covers(&wall, 99.0, 0.0));
+        assert!(!covers(&wall, -251.0, 0.0) && !covers(&wall, 101.0, 0.0));
+        assert!(covers(&wall, 0.0, 100.0) && !covers(&wall, 0.0, 130.0));
+    }
+}

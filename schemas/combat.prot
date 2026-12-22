@@ -423,8 +423,13 @@ packet C_CREST_DISAPPLY_ALL {
 packet S_DEFEND_SUCCESS {
     uint64 GameId;
     uint64 SkillId;
-    uint32 Unk4 = 0;
+    uint32 Stamina = 0;
     bool Perfect = false;
+}
+
+# A Shield Wall kept a hit from this player
+packet S_PROTECT {
+    uint64 GameId;
 }
 
 packet S_DECREASE_COOLTIME_SKILL {

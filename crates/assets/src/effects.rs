@@ -59,6 +59,8 @@ pub enum AbnormalityEffectType {
     DamageTaken = 104,
     /// Multiplies the healing the holder receives.
     HealReceived = 105,
+    /// Multiplies the damage a block of the holder absorbs (`method` 3).
+    BlockValue = 113,
     /// Multiplies the damage the holder deals (`method` 3), e.g. potions of power and glyphs.
     DamageDealtMultiplier = 162,
     /// Critical chance of the holder's hits: `method` 2 adds, 3 is a share.
@@ -144,6 +146,7 @@ impl AbnormalityEffectType {
         Self::PeriodicStaminaChange,
         Self::DamageTaken,
         Self::HealReceived,
+        Self::BlockValue,
         Self::DamageDealtMultiplier,
         Self::CritChance,
         Self::SkillCooldown,
@@ -203,6 +206,7 @@ impl AbnormalityEffectType {
             53 => Some(Self::PeriodicStaminaChange),
             104 => Some(Self::DamageTaken),
             105 => Some(Self::HealReceived),
+            113 => Some(Self::BlockValue),
             162 => Some(Self::DamageDealtMultiplier),
             167 => Some(Self::CritChance),
             208 => Some(Self::SkillCooldown),
@@ -268,6 +272,7 @@ impl AbnormalityEffectType {
             Self::PeriodicStaminaChange => "PeriodicStaminaChange",
             Self::DamageTaken => "DamageTaken",
             Self::HealReceived => "HealReceived",
+            Self::BlockValue => "BlockValue",
             Self::DamageDealtMultiplier => "DamageDealtMultiplier",
             Self::CritChance => "CritChance",
             Self::SkillCooldown => "SkillCooldown",
@@ -319,6 +324,7 @@ impl AbnormalityEffectType {
                 | Self::AttackSpeedCut
                 | Self::DamageTaken
                 | Self::HealReceived
+                | Self::BlockValue
                 | Self::DamageDealtMultiplier
                 | Self::CritChance
                 | Self::Stun

@@ -56,6 +56,29 @@ impl Visit {
         if let Some(player) = self.online.lock().players.get_mut(&self.character().Id) {
             player.block = stance;
         }
+        self.publish_block_stamina();
+    }
+
+    /// Tells a held block how much stamina it can spend: the session's pool less what blocked
+    /// hits have cost since it was last booked.
+    pub(crate) fn publish_block_stamina(&self) {
+        let (current, max) = self.stamina();
+        if let Some(player) = self.online.lock().players.get_mut(&self.character().Id)
+            && let Some(stance) = player.block.as_mut()
+        {
+            stance.stamina = (current - player.block_toll.stamina).max(0);
+            stance.max_stamina = max;
+        }
+    }
+
+    /// Takes over what blocked hits have cost.
+    pub(crate) fn take_block_toll(&self) -> crate::online::BlockToll {
+        self.online
+            .lock()
+            .players
+            .get_mut(&self.character().Id)
+            .map(|player| std::mem::take(&mut player.block_toll))
+            .unwrap_or_default()
     }
 
     /// Whether the block the player holds has stopped an attack, which opens its follow-ups.
@@ -185,6 +208,7 @@ impl Visit {
             || !self.catalog.abnormality_stat_effects(id).is_empty()
             || !self.catalog.abnormality_skill_effects(id).is_empty()
             || self.catalog.abnormality_immunity(id) != 0
+            || self.catalog.abnormality_block_scale(id).is_some()
     }
 
     /// Republishes stats after abnormalities changed: maximum HP and MP follow the stat sheet
@@ -311,6 +335,20 @@ impl Visit {
                 .filter(|passive| passive.kind == 102)
                 .collect(),
             block_damage_reduction: self.catalog.passive_block_damage_reduction(&passivities),
+            block_scales: self
+                .abnormalities
+                .active
+                .iter()
+                .filter_map(|(&id, &until)| {
+                    let (scale, categories) = self.catalog.abnormality_block_scale(id)?;
+                    let stacks = self.abnormalities.levels.get(&id).copied().unwrap_or(1);
+                    Some(crate::stats::BlockScale {
+                        until,
+                        share: (f64::from(scale) - 1.0) * f64::from(stacks),
+                        categories: categories.to_vec(),
+                    })
+                })
+                .collect(),
             gear_defense: self.stat_inputs.gear.defense,
             own: self.class_stat_sheet(),
             base,

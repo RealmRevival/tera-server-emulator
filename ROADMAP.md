@@ -39,7 +39,8 @@ Everything below passes headless or encrypted loopback tests but has not been co
 
 ### Combat
 
-- [ ] **Blocking** (Lancer Shield Defence first): a frontal hit plays the block reaction (`S_DEFEND_SUCCESS`) and deals no damage; a hit from more than 60° to the side or from behind lands; the RE bar drops about 100 per second while blocking, the block breaks at 0 RE after about 15 s, and RE regenerates again 3 s after release.
+- [ ] **Blocking** (Lancer Shield Defence first): a frontal hit plays the block reaction (`S_DEFEND_SUCCESS`) and only what exceeds the block value of the weapon gets through, without a push or debuff; a hit from more than 60° to the side or from behind lands; the RE bar drops about 100 per second while blocking, the block breaks at 0 RE after about 15 s, and RE regenerates again 3 s after release.
+- [ ] **Blocks that protect others and break**: a player beside a blocking Lancer takes about a third of the same attack, one behind a Shield Wall takes nothing; in a duel a Warrior's or Lancer's block costs RE and breaks when it runs out.
 - [ ] **Unblockable attacks**: monster skills flagged `ignoreDefence` (and areas with `subIgnoreDefence`) hurt through a held block.
 - [ ] **Block follow-ups**: Riposte and the Warrior follow-ups are refused without a block and after letting go of it, and work once while the block that stopped a hit is still held. Berserker and Warrior blocks (no stamina cost) still hold.
 - [ ] **Anger mode and aggro**: Stepstone monsters never show the enrage icon; a monster with an authored gauge enrages, runs faster and plays its anger works; boss side and rear works fire; a second player takes aggro only by out-damaging the bonus.
@@ -113,7 +114,7 @@ Everything below passes headless or encrypted loopback tests but has not been co
 - [ ] Logging out while dead: the character comes back alive with full HP where it died, which avoids the revival at the safe place. The death and the time left until the automatic revival are not saved.
 - [ ] NPC fights beyond allies against monsters: monsters that start fights with allies, party orders (`Cooperation`), and ally death and respawn rules (allies stop at 1 HP for now).
 - [ ] Action-specific hit cylinders and the projection geometry of other skill categories (walk reachability, path graphs, object-NPC body collision, height snapping, the speed check and fall recall are in place).
-- [ ] The damage, stamina cost and ally protection of blocked hits (a block now absorbs the whole hit unless a cap is set).
+- [ ] Perfect blocks with their counter-hit, attack skills that block while they run (`Defence@superArmor`), effects triggered by a block (passivities 210 and 252, abnormality effects 181-184), and the animations of a broken guard and Shield Wall.
 - [ ] Grant the passivities of crystals, item options, enchant levels and equipment sets; none of them reach the character yet.
 - [ ] Passivity conditions on the kind of reaction (stagger, knockdown), abnormalities of the target and critical hits taken; PvP attack and defence (176, 113); internal cooldowns.
 - [ ] Validate damage formulas, rounding, per-NPC critical stats, effect stacking and further glyph and abnormality types against GF evidence. [Hardcoded value audit](docs/GENERALIZATION.md#hardcoded-value-audit-2026-12-03)

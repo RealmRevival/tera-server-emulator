@@ -690,6 +690,7 @@ async fn wolf_world_as(
     )
     .unwrap();
     std::fs::write(temp.path().join("player_skills.json"), player_skills).unwrap();
+    blocks::grant_block_value(temp, 1_000_000);
     let mut catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
     catalog.load_gameplay_rules(&rules_path).unwrap();
     host_test_world(db, Arc::new(catalog), None, 1).await
@@ -718,7 +719,9 @@ async fn next_bite_blocked(client: &mut TestClient, player: u64) -> bool {
         match field_u16(&packet, 2).unwrap() {
             opcode::S_DEFEND_SUCCESS => {
                 let defended = S_DEFEND_SUCCESS::decode(&packet).unwrap();
-                assert_eq!((defended.GameId, defended.SkillId), (player, BLOCK));
+                assert_eq!(defended.GameId, player);
+                // The packet names the attacking skill, not the block.
+                assert_eq!(defended.SkillId & 0xffff, 1106);
                 return true;
             }
             opcode::S_CREATURE_CHANGE_HP => {

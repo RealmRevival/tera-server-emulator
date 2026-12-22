@@ -111,6 +111,8 @@ pub(crate) struct AbnormalityEntry {
     cooldown_scale: Option<f32>,
     #[serde(default)]
     blocks_skills: bool,
+    #[serde(default)]
+    block_scale: Option<f32>,
 }
 
 /// An HP change an abnormality makes when it runs out (`AbnormalityEffect` type 221): method
@@ -365,6 +367,13 @@ impl RuntimeCatalog {
                         .iter()
                         .any(|category| *category == 9999 || categories.contains(category)))
         })
+    }
+
+    /// Multiplier abnormality `id` puts on its carrier's block value (effect 113), and the
+    /// categories of the attacks it counts against; none mean every attack.
+    pub fn abnormality_block_scale(&self, id: u32) -> Option<(f32, &[i32])> {
+        let entry = self.abnormalities.get(&id)?;
+        Some((entry.block_scale?, &entry.by_skill_category))
     }
 
     /// HP change abnormality `id` makes when it finishes (effect 221).

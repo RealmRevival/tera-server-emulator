@@ -203,6 +203,19 @@ fn random_dismantling_outputs_form_whole_groups() {
 }
 
 #[test]
+fn blocks_cost_stamina_by_class_and_shield_wall_is_the_lancers() {
+    assert_eq!(block_cost_rate(1, true), 0.1);
+    assert_eq!(block_cost_rate(0, true), 0.35);
+    assert_eq!(block_cost_rate(3, true), 0.0, "Berserkers have no stamina");
+    for class in 0..13 {
+        assert_eq!(block_cost_rate(class, false), 0.0);
+    }
+    assert_eq!(shield_wall(10102, 290_100), Some(201_811));
+    assert_eq!(shield_wall(10102, 20_200), None);
+    assert_eq!(shield_wall(10101, 290_100), None);
+}
+
+#[test]
 fn gameplay_registry_covers_every_tsv() {
     use std::{
         collections::BTreeSet,

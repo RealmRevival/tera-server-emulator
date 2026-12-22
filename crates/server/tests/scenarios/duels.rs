@@ -4,6 +4,7 @@ use super::*;
 const DUEL: i32 = 11;
 const JAB: u32 = 10100;
 const FINISHER: u32 = 10200;
+const BLOCK: u32 = 20100;
 
 /// Two characters who stand together, with a weak and a deadly skill.
 async fn duelists() -> (
@@ -22,9 +23,14 @@ async fn duelists() -> (
     };
     std::fs::write(
         temp.path().join("player_skills.json"),
-        format!("[{}, {}]", skill(JAB, 0.1), skill(FINISHER, 1000.0)),
+        format!(
+            r#"[{}, {}, {{"TemplateId": 10101, "SkillId": {BLOCK}, "Defence": {{}}}}]"#,
+            skill(JAB, 0.1),
+            skill(FINISHER, 1000.0)
+        ),
     )
     .unwrap();
+    blocks::grant_block_value(&temp, 1000);
     let catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
     let (address, server) = host_test_world(db, Arc::new(catalog), None, 2).await;
     let alice = TestClient::connect(address, "first", 1).await;
@@ -125,5 +131,56 @@ async fn duels_can_be_refused_given_up_and_abandoned() {
     drop(boris);
     assert_eq!(alice.receive_next::<S_DUEL_END>().await.Result, 0);
     drop(alice);
+    server.await.unwrap();
+}
+
+#[tokio::test]
+async fn a_duelist_pays_for_a_block_with_stamina_until_the_guard_breaks() {
+    let (mut alice, mut boris, server, _temp) = duelists().await;
+    begin(&mut alice, &mut boris).await;
+    let block = (1u64 << 28) | u64::from(BLOCK);
+    boris
+        .send(C_PRESS_SKILL {
+            SkillId: block,
+            Press: true,
+            X: 16270.0,
+            Y: 1253.0,
+            Z: -4410.0,
+            // Toward Alice.
+            Heading: i16::MIN,
+        })
+        .await;
+    alice.receive_next::<S_ACTION_STAGE>().await;
+
+    // The block holds: no damage, a Warrior pays 0.35 of the maximum per block value.
+    alice.send(swing(JAB)).await;
+    let defended = boris.receive_next::<S_DEFEND_SUCCESS>().await;
+    assert_eq!(defended.SkillId & 0xffff_ffff, swing(JAB).SkillId);
+    assert!((1..1500).contains(&defended.Stamina), "{defended:?}");
+    let paid = boris.receive_next::<S_PLAYER_CHANGE_STAMINA>().await;
+    assert_eq!(1500 - paid.Current, defended.Stamina as i32 + 1);
+    alice.receive_next::<S_ACTION_END>().await;
+
+    // A blow the stamina cannot pay for breaks the guard, and still leaves one HP.
+    alice.send(swing(FINISHER)).await;
+    loop {
+        let packet = boris.read().await;
+        match field_u16(&packet, 2).unwrap() {
+            opcode::S_DEFEND_SUCCESS => panic!("a broken guard reported a success"),
+            opcode::S_CREATURE_CHANGE_HP => {
+                assert_eq!(S_CREATURE_CHANGE_HP::decode(&packet).unwrap().CurHp, 1);
+                break;
+            }
+            _ => {}
+        }
+    }
+    let end = loop {
+        let end = boris.receive_next::<S_ACTION_END>().await;
+        if end.SkillId == block {
+            break end;
+        }
+    };
+    assert_eq!(end.Type, 0);
+    drop((alice, boris));
     server.await.unwrap();
 }

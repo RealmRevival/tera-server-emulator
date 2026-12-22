@@ -135,6 +135,7 @@ fn player(
         reaction: None,
         skill_hit_invincibility: None,
         block: Default::default(),
+        block_toll: Default::default(),
         pve_damaged_at: None,
         pve_cleared_at: None,
         recent_skills: Default::default(),

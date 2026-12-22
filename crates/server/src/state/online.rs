@@ -45,6 +45,8 @@ pub struct Player {
     pub skill_hit_invincibility: Option<SkillHitWindow>,
     /// Stance of the defence skill the player holds.
     pub block: Option<BlockStance>,
+    /// What blocked hits cost, until the player's session books it.
+    pub block_toll: BlockToll,
     /// When an NPC last damaged this player (PvE damage-taken time); it
     /// starts and holds the combat stance. Cleared when the stance ends.
     pub pve_damaged_at: Option<std::time::Instant>,
@@ -163,13 +165,38 @@ impl Reaction {
 /// Block stance of a held defence skill (`Property@defence` in the GF skill data).
 #[derive(Clone, Copy, Debug)]
 pub struct BlockStance {
-    /// The skill as the client cast it; `S_DEFEND_SUCCESS` echoes it.
-    pub skill_id: u64,
+    /// The action that holds the block.
+    pub action_id: u32,
     /// Authored `Defence@allDirection`.
     pub all_direction: bool,
     /// The stance has stopped an attack. Only then, and only while it is still held, does it
     /// open a follow-up (`afterDefenceSuccess="onlyAfter"`, such as Riposte).
     pub succeeded: bool,
+    /// Where the block also shelters allies.
+    pub zone: Option<tera_datacenter::SkillArea>,
+    /// Set for a Shield Wall, which lets no damage through: the abnormality an attack that
+    /// ignores blocks leaves when it ends the wall.
+    pub wall: Option<u32>,
+    /// Stamina left for the next blocked hit, and its maximum.
+    pub stamina: i32,
+    pub max_stamina: i32,
+}
+
+/// What blocked hits cost a player: stamina, and the block they ended.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct BlockToll {
+    pub stamina: i32,
+    pub ended: Option<BlockEnd>,
+}
+
+/// A block that a hit ended.
+#[derive(Clone, Copy, Debug)]
+pub struct BlockEnd {
+    pub action_id: u32,
+    /// `S_ACTION_END` type.
+    pub end_type: u32,
+    /// Abnormality the blocker gets.
+    pub abnormality: Option<u32>,
 }
 
 impl BlockStance {
@@ -243,6 +270,8 @@ pub enum WorkEvent {
     Died,
     /// An NPC hit this player while no PvE damage was on record: re-check the combat stance.
     PveDamaged,
+    /// A blocked hit cost stamina or ended the block: book [`Player::block_toll`].
+    BlockedHit,
     Abnormality {
         origin: [f32; 3],
         radius: f32,

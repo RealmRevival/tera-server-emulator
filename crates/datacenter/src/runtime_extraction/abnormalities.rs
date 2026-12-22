@@ -64,6 +64,10 @@ pub(super) struct Abnormality {
     /// Forbids the skills in `by_skill_category`, or every skill without one (type 210).
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     blocks_skills: bool,
+    /// Multiplier of the carrier's block value (type 113, method 3) against skills in
+    /// `by_skill_category`, or against every attack without one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    block_scale: Option<f32>,
     /// A marker without effect of its own (type 241), still shown and held.
     #[serde(skip)]
     marker: bool,
@@ -143,6 +147,16 @@ pub(super) fn abnormalities(doc: &Document) -> io::Result<Vec<Abnormality>> {
                     {
                         abnormality.cooldown_scale =
                             Some(abnormality.cooldown_scale.unwrap_or(1.0) * value);
+                    }
+                    if kind == Effect::BlockValue.id()
+                        && attrs.integer("method", 0) == 3
+                        && value.is_finite()
+                    {
+                        abnormality.block_scale = Some(
+                            abnormality
+                                .block_scale
+                                .map_or(value, |scale| scale + value - 1.0),
+                        );
                     }
                     if kind == Effect::HpChange.id()
                         && let method @ 1..=3 = attrs.integer("method", 0)
@@ -258,6 +272,7 @@ pub(super) fn abnormalities(doc: &Document) -> io::Result<Vec<Abnormality>> {
                 || abnormality.hp_on_end.is_some()
                 || abnormality.cooldown_scale.is_some()
                 || abnormality.blocks_skills
+                || abnormality.block_scale.is_some()
                 || abnormality.marker
                 || abnormality.shield > 0;
             durations.insert(id as u32, abnormality.duration_ms);
