@@ -32,6 +32,57 @@ pub struct SkillImpact {
     /// same ID hit, `delay_ms` after that hit.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub second_hit: bool,
+    /// `Targeting@interval`: the targeting strikes again each time this many milliseconds pass.
+    #[serde(default, skip_serializing_if = "is_zero_i32")]
+    pub interval_ms: i32,
+    /// `Targeting@until`, on the clock of `delay_ms`: the last moment a repeat may fall on.
+    #[serde(default, skip_serializing_if = "is_zero_i32")]
+    pub until_ms: i32,
+}
+
+impl SkillImpact {
+    /// The times a cast strikes with this targeting: once, or at every interval up to and
+    /// including `until_ms`.
+    pub fn strike_times(&self) -> impl Iterator<Item = i32> + use<> {
+        let repeats = if self.interval_ms > 0 && self.until_ms > self.delay_ms {
+            (self.until_ms - self.delay_ms) / self.interval_ms
+        } else {
+            0
+        };
+        let (delay, interval) = (self.delay_ms, self.interval_ms);
+        (0..=repeats).map(move |repeat| delay + repeat * interval)
+    }
+}
+
+/// A `ProjectileSkill` without flying speed: a skill of its own that stays where it is put.
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq)]
+#[serde(rename_all = "PascalCase")]
+pub struct SkillPlacement {
+    pub skill_id: u32,
+    #[serde(default, skip_serializing_if = "is_zero_i32")]
+    pub delay_ms: i32,
+    /// `detachDistance`: how far ahead of the caster it is put.
+    #[serde(default)]
+    pub distance: f32,
+    /// It comes from a `second_hit` targeting of a projectile: it is put where that one ends.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub at_end: bool,
+}
+
+/// An abnormality a projectile gives to the players of its owner's side around it.
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq)]
+#[serde(rename_all = "PascalCase")]
+pub struct AllyAbnormality {
+    pub abnormality_id: u32,
+    #[serde(default, skip_serializing_if = "is_zero_i32")]
+    pub delay_ms: i32,
+    #[serde(default, skip_serializing_if = "is_zero_i32")]
+    pub interval_ms: i32,
+    #[serde(default, skip_serializing_if = "is_zero_i32")]
+    pub until_ms: i32,
+    pub radius: f32,
+    #[serde(default)]
+    pub min_radius: f32,
 }
 
 pub(crate) fn is_zero_i32(value: &i32) -> bool {
@@ -283,6 +334,15 @@ pub struct PlayerSkill {
     /// of type `enemy` or `enemyOrPvp`), at that targeting's time.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub target_abnormalities: Vec<TargetAbnormality>,
+    /// Projectiles the skill puts down.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub placements: Vec<SkillPlacement>,
+    /// `Projectile@lifeTime` of a projectile skill; zero ends it after its last targeting.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub life_ms: Option<u32>,
+    /// What a projectile skill gives to its owner's side.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ally_abnormalities: Vec<AllyAbnormality>,
 }
 
 /// `Targeting@method` of a summon order.
@@ -325,6 +385,9 @@ pub struct SkillDash {
 pub struct TargetAbnormality {
     pub delay_ms: u32,
     pub abnormality_id: u32,
+    /// It comes with the `second_hit` around the struck target, not with the first strike.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub second_hit: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, Serialize)]
@@ -364,6 +427,9 @@ pub struct SkillConnection {
     pub skill_id: u32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub required_abnormality: Option<u32>,
+    /// `AddCrestConnectSkill@crestId`: the caster has this glyph applied.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub required_crest: Option<i32>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub required_categories: Vec<i32>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

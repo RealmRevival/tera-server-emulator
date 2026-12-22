@@ -41,12 +41,14 @@ use crate::{
 mod duels;
 mod hits;
 pub(crate) mod loot;
+mod placed;
 mod revive;
 mod skills;
 
 use hits::*;
 use loot::*;
 pub(crate) use loot::{loot_item_popup, take_drop};
+use placed::{Place, Placed, Placement};
 use revive::*;
 use skills::*;
 
@@ -72,6 +74,12 @@ pub struct CombatState {
     last_cast: Option<LastCast>,
     pending_hits: Vec<PendingHit>,
     flights: Vec<Flight>,
+    /// Projectiles waiting to be put down, and those lying in the world.
+    placements: Vec<Placement>,
+    placed: Vec<Placed>,
+    /// A cooldown that starts when the running cast first lands: (cast skill, requested skill,
+    /// skill that holds it).
+    cooldown_on_hit: Option<(u32, u32, u32)>,
     /// Caster abnormalities of the active skill: (action, abnormality, due time).
     pending_self_buffs: Vec<(u32, u32, tokio::time::Instant)>,
     /// Summons of the active skill waiting for their targeting time: (action, skill, due).
@@ -382,7 +390,9 @@ impl CombatState {
             hit,
             self.flights.iter().map(Flight::deadline).min(),
             stance,
+            self.placed_deadline(),
             self.pending_self_buffs.iter().map(|&(_, _, due)| due).min(),
+            self.pending_summons.iter().map(|&(_, _, due)| due).min(),
             self.stamina_due,
             self.stamina_changed.then(tokio::time::Instant::now),
             self.target_bars.deadline(),

@@ -66,7 +66,8 @@ pub(super) fn player(
     } else {
         0
     };
-    let stages = read_stages(doc, action, rate, Some(animations))?;
+    let mut stages = read_stages(doc, action, rate, Some(animations))?;
+    stages.last_until(last_targeting(doc, skill, rate)?);
     let total_atk = total_atk(attrs);
     let Impacts {
         strikes: impacts,
@@ -80,6 +81,7 @@ pub(super) fn player(
     };
     let (self_abnormalities, target_abnormalities) = skill_abnormalities(doc, skill, attrs, rate)?;
     let max_charge_ms = charge_limit_ms(doc, skill, rate)?;
+    let is_projectile = matches!(kind, "projectile" | "userslug");
     Ok(PlayerSkill {
         template_id,
         skill_id,
@@ -173,6 +175,7 @@ pub(super) fn player(
                 rules.push(SkillConnection {
                     skill_id: redirect_skill_id,
                     required_abnormality: Some(abnormality_id),
+                    required_crest: None,
                     required_categories: Vec::new(),
                     excluded_categories: Vec::new(),
                 });
@@ -193,6 +196,15 @@ pub(super) fn player(
         projectile: projectile(doc, skill, attrs, skill_id, rate)?,
         self_abnormalities,
         target_abnormalities,
+        placements: skill_placements(doc, skill, rate)?,
+        life_ms: is_projectile
+            .then(|| projectile_life(doc, skill, rate))
+            .transpose()?,
+        ally_abnormalities: if is_projectile {
+            ally_abnormalities(doc, skill, rate)?
+        } else {
+            Vec::new()
+        },
     })
 }
 
@@ -202,7 +214,17 @@ fn skill_connections(
     template: u32,
     skill: u32,
 ) -> io::Result<Vec<SkillConnection>> {
-    let mut rules = Vec::new();
+    // `AddCrestConnectSkill` is not in the client data.
+    let mut rules: Vec<_> = tera_assets::crest_connection(template, skill)
+        .map(|(crest, skill_id)| SkillConnection {
+            skill_id,
+            required_abnormality: None,
+            required_crest: Some(crest),
+            required_categories: Vec::new(),
+            excluded_categories: Vec::new(),
+        })
+        .into_iter()
+        .collect();
     let Some(connection) = connection else {
         return Ok(rules);
     };
@@ -235,6 +257,7 @@ fn skill_connections(
                     rules.push(SkillConnection {
                         skill_id: redirect,
                         required_abnormality: None,
+                        required_crest: None,
                         required_categories: categories,
                         excluded_categories: Vec::new(),
                     });
@@ -264,6 +287,7 @@ fn skill_connections(
                     rules.push(SkillConnection {
                         skill_id: redirect,
                         required_abnormality: Some(abnormality),
+                        required_crest: None,
                         required_categories: Vec::new(),
                         excluded_categories: excluded,
                     });
@@ -325,6 +349,36 @@ fn projectile(
         }));
     }
     Ok(None)
+}
+
+/// `Projectile@lifeTime`; without one the projectile ends with its last targeting.
+fn projectile_life(doc: &Document, skill: Element<'_>, rate: f32) -> io::Result<u32> {
+    let authored = fields(doc, first_child(doc, Some(skill), "Projectile")?)?.number("lifeTime");
+    if authored > 0 {
+        return Ok(authored);
+    }
+    Ok(last_targeting(doc, skill, rate)? as u32)
+}
+
+/// When the last targeting of a skill strikes. `second_hit`s follow a hit and do not count.
+fn last_targeting(doc: &Document, skill: Element<'_>, rate: f32) -> io::Result<i32> {
+    let mut last = 0;
+    if let Some(targetings) = targeting_list(doc, skill)? {
+        for targeting in doc.children(targetings)? {
+            let timing = fields(doc, Some(targeting))?;
+            if doc.name(targeting)? == "Targeting" && timing.text("type") != "second_hit" {
+                let start = round_ms(timing.integer("time", 0) as f32 / rate).clamp(0, 30_000);
+                let (interval, until) = repetition(&timing, rate);
+                let repeats = if interval > 0 {
+                    (until - start).max(0) / interval
+                } else {
+                    0
+                };
+                last = last.max(start + repeats * interval);
+            }
+        }
+    }
+    Ok(last)
 }
 
 /// The summon order of the first `spirit*` targeting.

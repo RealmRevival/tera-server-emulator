@@ -184,6 +184,8 @@ pub async fn tick(
         }
     }
 
+    frames.extend(placed::tick(&db, &catalog, &npcs, visit, now).await?);
+
     // A held block spends stamina at each authored interval and breaks when the pool cannot
     // pay the next charge.
     let mut out_of_stamina = false;

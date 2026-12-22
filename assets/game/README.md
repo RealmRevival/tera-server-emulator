@@ -14,7 +14,10 @@ Compact TSV tables for server gameplay balance and rules. The `tera-assets` crat
 | `combat/npc/critical.tsv` | NPC critical stats; the `0 0` row is the default for unlisted templates |
 | `combat/npc/anger_rates.tsv` | How fast NPC templates gather anger with low, medium and high HP, for those that differ from 1 (0 never enrages) |
 | `combat/npc/speeds.tsv` | NPC walk and run speeds (`Stat@walkSpeed`/`runSpeed`); the `0 0` row is the default (`60`/`110`) |
-| `combat/skills/mp_on_hit.tsv` | MP a landed targeting restores per class and skill |
+| `combat/skills/crest_connections.tsv` | Skills a glyph turns into another one when cast |
+| `combat/skills/cooldown_on_hit.tsv` | Skills whose cooldown starts with the first landed hit |
+| `combat/skills/vanishing_projectiles.tsv` | Projectiles lying in the world that burst once and disappear when a target sets them off |
+| `combat/skills/second_hit_reactions.tsv` | Skills whose second hit needs a target in a certain reaction (`abnormal`: held by a stun) |
 | `combat/skills/player_summons.tsv` | NPCs player skills summon per player template (delay, NPC, distance, HP/attack/defence ratios, aggro rate, lifetime, owner abnormality) |
 | `combat/skills/edge_gain.tsv` | Warrior Edge each struck target gives per skill |
 | `combat/abnormality_max_stacks.tsv` | Most stacks a stacking abnormality holds |

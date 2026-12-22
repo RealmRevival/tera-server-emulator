@@ -1,0 +1,489 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+//! Projectiles a skill puts down (`ProjectileSkill` without flying speed): traps, a rain of
+//! arrows, smoke and late blasts. They stay where they are put, run their own targetings and
+//! outlive the action that made them.
+
+use super::*;
+use crate::game::npcs::TargetQuery;
+
+/// Pause between two gifts to an owner standing in a projectile's area (emulator choice): the
+/// data asks for one every 50 ms, far more often than the effects run out.
+const GIFT_PERIOD_MS: i32 = 500;
+
+/// A projectile waiting for its targeting time.
+pub(super) struct Placement {
+    skill_id: u32,
+    at: tokio::time::Instant,
+    /// How far ahead of the caster it goes, or its fixed place and facing.
+    place: Place,
+    /// The action that must still run at the given time, or it is never put down.
+    action: Option<(u32, tokio::time::Instant)>,
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum Place {
+    Ahead(f32),
+    Fixed([f32; 3], i16),
+}
+
+impl Placement {
+    pub(super) fn new(
+        skill_id: u32,
+        at: tokio::time::Instant,
+        place: Place,
+        action: Option<(u32, tokio::time::Instant)>,
+    ) -> Self {
+        Self {
+            skill_id,
+            at,
+            place,
+            action,
+        }
+    }
+}
+
+/// A projectile lying in the world.
+pub(super) struct Placed {
+    id: u64,
+    skill_id: u32,
+    xyz: [f32; 3],
+    heading: i16,
+    /// Its remaining targetings, by time.
+    beats: VecDeque<(tokio::time::Instant, Beat)>,
+    ends_at: tokio::time::Instant,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Beat {
+    /// Index into the skill's impacts.
+    Strike(usize),
+    /// Index into the skill's ally abnormalities.
+    Gift(usize),
+}
+
+/// When a targeting that starts at `delay` strikes: once, or at each interval until the next
+/// targeting begins, its own end or the end of the projectile.
+fn times(delay: i32, interval: i32, until: i32, next: Option<i32>, life: i32) -> Vec<i32> {
+    if interval <= 0 {
+        return if delay <= life {
+            vec![delay]
+        } else {
+            Vec::new()
+        };
+    }
+    std::iter::successors(Some(delay), |time| time.checked_add(interval))
+        .take_while(|&time| {
+            time < life && next.is_none_or(|next| time < next) && (until <= 0 || time <= until)
+        })
+        .collect()
+}
+
+fn timeline(skill: &tera_datacenter::PlayerSkill) -> Vec<(i32, Beat)> {
+    let life = skill.life_ms.unwrap_or(0) as i32;
+    let strikes = || {
+        skill
+            .impacts
+            .iter()
+            .enumerate()
+            .filter(|(_, impact)| !impact.second_hit && !impact.super_armor_reflect)
+    };
+    let mut beats = Vec::new();
+    for (index, impact) in strikes() {
+        let next = strikes()
+            .map(|(_, other)| other.delay_ms)
+            .filter(|&delay| delay > impact.delay_ms)
+            .min();
+        beats.extend(
+            times(
+                impact.delay_ms,
+                impact.interval_ms,
+                impact.until_ms,
+                next,
+                life,
+            )
+            .into_iter()
+            .map(|time| (time, Beat::Strike(index))),
+        );
+    }
+    for (index, gift) in skill.ally_abnormalities.iter().enumerate() {
+        let interval = if gift.interval_ms > 0 {
+            gift.interval_ms.max(GIFT_PERIOD_MS)
+        } else {
+            0
+        };
+        beats.extend(
+            times(gift.delay_ms, interval, gift.until_ms, None, life)
+                .into_iter()
+                .map(|time| (time, Beat::Gift(index))),
+        );
+    }
+    beats.sort_by_key(|&(time, _)| time);
+    beats
+}
+
+impl CombatState {
+    /// The next moment a projectile on the ground, or one still to be put there, acts.
+    pub(super) fn placed_deadline(&self) -> Option<tokio::time::Instant> {
+        let waiting = self.placements.iter().map(|placement| {
+            placement
+                .action
+                .map_or(placement.at, |(_, until)| until.min(placement.at))
+        });
+        let lying = self.placed.iter().map(|placed| {
+            placed
+                .beats
+                .front()
+                .map_or(placed.ends_at, |&(due, _)| due.min(placed.ends_at))
+        });
+        waiting.chain(lying).min()
+    }
+
+    /// Forgets every projectile; returns the frames that remove the visible ones.
+    pub(super) fn clear_placed(&mut self) -> Vec<Vec<u8>> {
+        self.placements.clear();
+        self.placed
+            .drain(..)
+            .filter_map(|placed| despawn(placed.id, false, false).ok())
+            .collect()
+    }
+}
+
+fn despawn(id: u64, hit: bool, followed: bool) -> io::Result<Vec<u8>> {
+    S_DESPAWN_PROJECTILE {
+        Id: id,
+        Hit: hit,
+        Followed: followed,
+    }
+    .encode()
+}
+
+/// Puts the projectile `skill_id` down; its targetings count from `at`.
+fn put_down(
+    catalog: &RuntimeCatalog,
+    visit: &mut Visit,
+    skill_id: u32,
+    (xyz, heading): ([f32; 3], i16),
+    at: tokio::time::Instant,
+    frames: &mut Vec<Vec<u8>>,
+) -> io::Result<()> {
+    let template_id = visit.template_id();
+    let Some(skill) = catalog.combat.player_skill(template_id, skill_id) else {
+        return Ok(());
+    };
+    let Some(life_ms) = skill.life_ms else {
+        return Ok(());
+    };
+    let id = next_projectile_id();
+    let frame = S_SPAWN_PROJECTILE {
+        Id: id,
+        HuntingZone: 0,
+        SkillId: encode_action_skill_id(skill_id),
+        X: xyz[0],
+        Y: xyz[1],
+        Z: xyz[2],
+        DestX: xyz[0],
+        DestY: xyz[1],
+        DestZ: xyz[2],
+        Moving: false,
+        Speed: 0.0,
+        Owner: visit.game_id(),
+        TemplateId: template_id as i32,
+        VelocityType: 0,
+        Acceleration: 0.0,
+        Heading: heading,
+        ProjectileSpeed: 1.0,
+        FlyingDistance: 0.0,
+        EffectScale: 1.0,
+    }
+    .encode()?;
+    visit.broadcast_space_except(&frame);
+    frames.push(frame);
+    let after = |ms: i32| at + Duration::from_millis(ms.max(0) as u64);
+    // What it puts down itself follows on its own clock.
+    visit
+        .combat
+        .placements
+        .extend(
+            skill
+                .placements
+                .iter()
+                .filter(|child| !child.at_end)
+                .map(|child| {
+                    Placement::new(
+                        child.skill_id,
+                        after(child.delay_ms),
+                        Place::Fixed(ahead(xyz, heading, child.distance), heading),
+                        None,
+                    )
+                }),
+        );
+    visit.combat.placed.push(Placed {
+        id,
+        skill_id,
+        xyz,
+        heading,
+        beats: timeline(skill)
+            .into_iter()
+            .map(|(time, beat)| (after(time), beat))
+            .collect(),
+        ends_at: after(life_ms as i32),
+    });
+    Ok(())
+}
+
+fn ahead(xyz: [f32; 3], heading: i16, distance: f32) -> [f32; 3] {
+    let angle = f32::from(heading) * (std::f32::consts::PI / 32_768.0);
+    [
+        xyz[0] + angle.cos() * distance,
+        xyz[1] + angle.sin() * distance,
+        xyz[2],
+    ]
+}
+
+/// A place `distance` ahead of the caster, on the ground and short of walls.
+fn ahead_on_ground(npcs: &WorldNpcs, visit: &Visit, distance: f32) -> ([f32; 3], i16) {
+    let (zone, xyz) = visit.location();
+    let heading = visit.heading();
+    if distance == 0.0 {
+        return (xyz, heading);
+    }
+    let clear = npcs.lock().stop_at_obstacles(
+        visit.world_space(),
+        None,
+        crate::game::npcs::PLAYER_BODY,
+        xyz,
+        ahead(xyz, heading, distance),
+    );
+    let end = crate::game::terrain::walk_reachable(zone, xyz, clear, false).end;
+    (end, heading)
+}
+
+/// Puts down what is due and runs the targetings of the projectiles on the ground.
+pub(super) async fn tick(
+    db: &Database,
+    catalog: &Arc<RuntimeCatalog>,
+    npcs: &WorldNpcs,
+    visit: &mut Visit,
+    now: tokio::time::Instant,
+) -> io::Result<Vec<Vec<u8>>> {
+    let mut frames = Vec::new();
+    if visit.combat.placed_deadline().is_none_or(|due| due > now) {
+        return Ok(frames);
+    }
+    let running = visit
+        .combat
+        .active_skill
+        .as_ref()
+        .map(|active| active.action_id);
+    let mut due = Vec::new();
+    visit.combat.placements.retain_mut(|placement| {
+        if let Some((action, until)) = placement.action {
+            if running != Some(action) {
+                return false;
+            }
+            if until <= now {
+                placement.action = None;
+            }
+        }
+        if placement.at > now {
+            return true;
+        }
+        due.push((placement.skill_id, placement.at, placement.place));
+        false
+    });
+    for (skill_id, at, place) in due {
+        let place = match place {
+            Place::Ahead(distance) => {
+                follow(visit, at);
+                ahead_on_ground(npcs, visit, distance)
+            }
+            Place::Fixed(xyz, heading) => (xyz, heading),
+        };
+        put_down(catalog, visit, skill_id, place, at, &mut frames)?;
+    }
+
+    let mut kept = Vec::new();
+    for mut placed in std::mem::take(&mut visit.combat.placed) {
+        let Some(skill) = catalog
+            .combat
+            .player_skill(visit.template_id(), placed.skill_id)
+        else {
+            continue;
+        };
+        let vanishes = tera_assets::projectile_vanishes(visit.template_id(), placed.skill_id);
+        let (mut hit, mut spent) = (false, false);
+        while let Some((_, beat)) = placed.beats.pop_front_if(|(due, _)| *due <= now) {
+            match beat {
+                Beat::Strike(index) => {
+                    if strike(
+                        db,
+                        catalog,
+                        npcs,
+                        visit,
+                        (&placed, skill, index),
+                        &mut frames,
+                    )
+                    .await?
+                    {
+                        hit = true;
+                        spent = vanishes;
+                    }
+                }
+                Beat::Gift(index) => {
+                    let gift = skill.ally_abnormalities[index];
+                    let away = dist_sq(visit.location().1, placed.xyz).sqrt();
+                    if visit.vitals().hp > 0
+                        && (gift.min_radius..=gift.radius).contains(&away)
+                        && let Some(duration) = catalog.abnormality_duration(gift.abnormality_id)
+                    {
+                        frames.extend(visit.apply_abnormality(gift.abnormality_id, duration)?);
+                    }
+                }
+            }
+            if spent {
+                break;
+            }
+        }
+        if !spent && placed.ends_at > now {
+            kept.push(placed);
+            continue;
+        }
+        let at = if spent { now } else { placed.ends_at };
+        let followers: Vec<_> = skill
+            .placements
+            .iter()
+            .filter(|child| child.at_end)
+            .map(|child| {
+                Placement::new(
+                    child.skill_id,
+                    at,
+                    Place::Fixed(
+                        ahead(placed.xyz, placed.heading, child.distance),
+                        placed.heading,
+                    ),
+                    None,
+                )
+            })
+            .collect();
+        let frame = despawn(placed.id, hit, !followers.is_empty())?;
+        visit.combat.placements.extend(followers);
+        visit.broadcast_space_except(&frame);
+        frames.push(frame);
+    }
+    kept.append(&mut visit.combat.placed);
+    visit.combat.placed = kept;
+    Ok(frames)
+}
+
+/// One targeting of a projectile; `true` when it touched an enemy. The `second_hit`s follow
+/// around each touched enemy.
+async fn strike(
+    db: &Database,
+    catalog: &Arc<RuntimeCatalog>,
+    npcs: &WorldNpcs,
+    visit: &mut Visit,
+    (placed, skill, index): (&Placed, &tera_datacenter::PlayerSkill, usize),
+    frames: &mut Vec<Vec<u8>>,
+) -> io::Result<bool> {
+    let first = &skill.impacts[index];
+    let scale = catalog.passive_skill_range_scale(&visit.active_passivity_ids(), &skill.categories);
+    let reach = Reach::authored(&first.areas, scale);
+    let mut touched: Vec<([f32; 3], i16)> = {
+        let space = visit.world_space();
+        let registry = npcs.lock();
+        registry
+            .find_targets(
+                space,
+                &visit.visible_npcs,
+                TargetQuery {
+                    origin: placed.xyz,
+                    heading: placed.heading,
+                    areas: &reach.areas,
+                    range: reach.range,
+                    angle_deg: reach.angle,
+                    max_targets: reach.max_targets,
+                    explicit_target: 0,
+                    explicit_locked: false,
+                    explicit_only: false,
+                },
+            )
+            .into_iter()
+            .filter_map(|id| registry.npc_body(space, id))
+            .map(|(at, facing, _)| (at, facing))
+            .collect()
+    };
+    touched.extend(duels::opponent_in_areas(
+        visit,
+        &reach,
+        placed.xyz,
+        placed.heading,
+    ));
+    if touched.is_empty() {
+        return Ok(false);
+    }
+    let seconds: Vec<_> = skill
+        .impacts
+        .iter()
+        .enumerate()
+        .filter(|(_, impact)| impact.second_hit && impact.targeting_id == first.targeting_id)
+        .collect();
+    let mut hits = Vec::new();
+    // A trigger without power only sets off its second hits.
+    if first.power > 0.0 || seconds.is_empty() {
+        hits.push((index, first, placed.xyz, placed.heading));
+    }
+    for &(at, facing) in &touched {
+        hits.extend(
+            seconds
+                .iter()
+                .map(|&(place, impact)| (place, impact, at, facing)),
+        );
+    }
+    for (place, impact, xyz, heading) in hits {
+        let mut spec = HitSpec::new(
+            Some(skill),
+            impact.power,
+            impact.damage_multiplier,
+            impact.delay_ms.max(0) as u32,
+        )
+        .with_targeting(impact.targeting_index.map_or(place, |index| index as usize));
+        spec.targeting_id = impact.targeting_id;
+        spec.second_hit = impact.second_hit;
+        frames.extend(
+            resolve_skill_hits(
+                db.clone(),
+                catalog.clone(),
+                npcs.clone(),
+                visit,
+                Strike {
+                    action_id: None,
+                    skill_id: encode_action_skill_id(placed.skill_id),
+                    xyz,
+                    heading,
+                    reach: Reach::authored(&impact.areas, scale),
+                    spec,
+                    target: 0,
+                },
+                None,
+            )
+            .await?,
+        );
+    }
+    Ok(true)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn repeats_run_until_the_next_targeting_their_end_or_the_projectile_s() {
+        // A trap arms after 1 s and looks for a target until it is gone.
+        assert_eq!(times(1_000, 350, 0, None, 2_000), [1_000, 1_350, 1_700]);
+        // Arrow Fall strikes seven times.
+        assert_eq!(times(0, 500, 3_000, None, 3_500).len(), 7);
+        assert_eq!(times(0, 400, 11_500, Some(1_000), 12_000), [0, 400, 800]);
+        assert_eq!(times(2_200, 0, 0, None, 2_200), [2_200]);
+        assert!(times(300, 0, 0, None, 0).is_empty());
+    }
+}

@@ -128,15 +128,51 @@ pub fn targeting_critical_rate(template_id: u32, skill_id: u32, targeting: i32) 
 /// Whether the second hit of `skill_id` needs its target in a certain hit reaction
 /// (`combat/skills/second_hit_reactions.tsv`).
 pub fn second_hit_needs_reaction(template_id: u32, skill_id: u32) -> bool {
-    let class_id = (template_id % 100) as i32 - 1;
     static TABLE: OnceLock<HashSet<(i32, u32)>> = OnceLock::new();
     TABLE
+        .get_or_init(|| class_skills(crate::tables::SECOND_HIT_REACTIONS))
+        .contains(&(class_of(template_id), skill_id))
+}
+
+/// Whether the cooldown of `skill_id` starts with its first landed hit instead of the cast
+/// (`combat/skills/cooldown_on_hit.tsv`).
+pub fn cooldown_starts_on_hit(template_id: u32, skill_id: u32) -> bool {
+    static TABLE: OnceLock<HashSet<(i32, u32)>> = OnceLock::new();
+    TABLE
+        .get_or_init(|| class_skills(crate::tables::SKILL_COOLDOWN_ON_HIT))
+        .contains(&(class_of(template_id), skill_id))
+}
+
+/// Whether the projectile `skill_id` ends with its first hit
+/// (`combat/skills/vanishing_projectiles.tsv`).
+pub fn projectile_vanishes(template_id: u32, skill_id: u32) -> bool {
+    static TABLE: OnceLock<HashSet<(i32, u32)>> = OnceLock::new();
+    TABLE
+        .get_or_init(|| class_skills(crate::tables::VANISHING_PROJECTILES))
+        .contains(&(class_of(template_id), skill_id))
+}
+
+/// The glyph that turns `skill_id` into another skill, and that skill
+/// (`combat/skills/crest_connections.tsv`).
+pub fn crest_connection(template_id: u32, skill_id: u32) -> Option<(i32, u32)> {
+    static TABLE: OnceLock<HashMap<(i32, u32), (i32, u32)>> = OnceLock::new();
+    TABLE
         .get_or_init(|| {
-            rows(crate::tables::SECOND_HIT_REACTIONS)
-                .map(|row| (row.get(0), row.get(1)))
+            rows(crate::tables::SKILL_CREST_CONNECTIONS)
+                .map(|row| ((row.get(0), row.get(1)), (row.get(2), row.get(3))))
                 .collect()
         })
-        .contains(&(class_id, skill_id))
+        .get(&(class_of(template_id), skill_id))
+        .copied()
+}
+
+fn class_of(template_id: u32) -> i32 {
+    (template_id % 100) as i32 - 1
+}
+
+/// The `(class_id, skill_id)` pairs a table starts with.
+fn class_skills(table: crate::tables::Table) -> HashSet<(i32, u32)> {
+    rows(table).map(|row| (row.get(0), row.get(1))).collect()
 }
 
 /// An NPC a player skill summons (`combat/skills/player_summons.tsv`).

@@ -79,7 +79,9 @@ fn connected_cast_after(
                 .any(|category| prior.categories.contains(category))
         });
         !excluded
-            && if let Some(abnormality) = rule.required_abnormality {
+            && if let Some(crest) = rule.required_crest {
+                visit.has_crest(crest)
+            } else if let Some(abnormality) = rule.required_abnormality {
                 visit.can_inspect_abnormality(visit.game_id(), abnormality)
             } else {
                 !rule.required_categories.is_empty()

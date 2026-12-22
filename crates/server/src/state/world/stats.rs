@@ -175,6 +175,11 @@ impl Visit {
             .product()
     }
 
+    /// The glyph `id` is applied.
+    pub(crate) fn has_crest(&self, id: i32) -> bool {
+        self.stat_inputs.crests.contains(&id)
+    }
+
     pub(crate) fn crest_skill_modifiers(&self, categories: &[i32]) -> (f64, i32) {
         self.catalog.crest_skill_modifiers(
             &self.stat_inputs.crests,

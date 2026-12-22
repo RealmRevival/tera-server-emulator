@@ -350,7 +350,8 @@ fn build_cast_impacts(
             // A super-armor reflection reacts to a blocked strike, and a second hit to the
             // landed one; they are no hits of their own.
             .filter(|(_, i)| !i.super_armor_reflect && !i.second_hit)
-            .map(|(place, i)| {
+            .flat_map(|(place, i)| i.strike_times().map(move |delay_ms| (place, i, delay_ms)))
+            .map(|(place, i, delay_ms)| {
                 let targeting_index = i.targeting_index.map_or(place, |index| index as usize);
                 let m = if i.damage_multiplier > 0.0 {
                     i.damage_multiplier
@@ -362,13 +363,16 @@ fn build_cast_impacts(
                 } else {
                     Reach::authored(&i.areas, range_scale)
                 };
-                impact(
-                    i.delay_ms,
+                let mut impact = impact(
+                    delay_ms,
                     m,
                     i.power,
                     reach,
                     (targeting_index, i.targeting_id),
-                )
+                );
+                // Repeats carry the abnormalities of their targeting.
+                impact.spec.targeting_ms = i.delay_ms.max(0) as u32;
+                impact
             })
             .collect(),
         Some(s) if s.spares_enemies => Vec::new(),
@@ -407,6 +411,14 @@ struct Shot {
     base_mult: f32,
     aim: Aim,
     now: tokio::time::Instant,
+}
+
+fn ahead_of(start: [f32; 3], dir: [f32; 2], distance: f32) -> [f32; 3] {
+    [
+        start[0] + dir[0] * distance,
+        start[1] + dir[1] * distance,
+        start[2],
+    ]
 }
 
 fn schedule_user_slug(
@@ -495,11 +507,19 @@ fn schedule_user_slug(
     let mut end_delay_ms = (slug.range / slug.speed.max(1.0) * 1000.0) as u64;
     let mut end_target = 0;
     let mut scheduled = Vec::with_capacity(targets.len());
+    // Where the projectile leaves another one: at each target it passes through and at its end.
+    let mut landings = Vec::new();
     for (target, flight) in targets {
         let travel_ms = (flight / slug.speed.max(1.0) * 1000.0) as u64;
         if !slug.piercing {
             end_delay_ms = travel_ms;
             end_target = target;
+        } else {
+            let body = npcs.lock().npc_body(visit.world_space(), target);
+            landings.push((
+                body.map_or_else(|| ahead_of(start, dir, flight), |(at, ..)| at),
+                travel_ms,
+            ));
         }
         scheduled.push(PendingHit {
             due_at: launch_at + Duration::from_millis(travel_ms),
@@ -539,6 +559,27 @@ fn schedule_user_slug(
             impacts: scheduled,
         })
     };
+    // An arrow that turns into a trap where it lands (Snare).
+    landings.push((
+        ahead_of(start, dir, end_delay_ms as f32 / 1000.0 * slug.speed),
+        end_delay_ms,
+    ));
+    let children = slug_info.iter().flat_map(|skill| &skill.placements);
+    visit.combat.placements.extend(
+        children
+            .filter(|child| {
+                child.at_end && tera_assets::projectile_vanishes(template_id, child.skill_id)
+            })
+            .flat_map(|child| landings.iter().map(move |landing| (child, landing)))
+            .map(|(child, &(at, travel_ms))| {
+                Placement::new(
+                    child.skill_id,
+                    launch_at + Duration::from_millis(travel_ms),
+                    Place::Fixed(at, heading),
+                    (launch_delay_ms > 0).then_some((action_id, launch_at)),
+                )
+            }),
+    );
     visit.combat.flights.push(Flight {
         launch,
         end_at: launch_at + Duration::from_millis(end_delay_ms),
@@ -841,6 +882,29 @@ pub(in crate::game::combat) async fn play_skill(
         }
     }
 
+    // Traps, rains and other projectiles the skill puts down strike on their own.
+    let puts_down = skill_info.as_ref().is_some_and(|skill| {
+        !cast.held_input && skill.placements.iter().any(|placement| !placement.at_end)
+    });
+    if puts_down && let Some(skill) = skill_info.as_ref() {
+        visit.combat.placements.extend(
+            skill
+                .placements
+                .iter()
+                .filter(|placement| !placement.at_end)
+                .map(|placement| {
+                    let at = now_stage
+                        + Duration::from_millis(scale_ms(placement.delay_ms, speed).max(0) as u64);
+                    Placement::new(
+                        placement.skill_id,
+                        at,
+                        Place::Ahead(placement.distance),
+                        Some((action_id, at)),
+                    )
+                }),
+        );
+    }
+
     // Held press inputs (block stances and charge-ups) never deal damage on press.
     let non_damaging =
         self_buff_only || cast.held_input || skill_info.as_ref().is_some_and(|s| s.is_non_damaging);
@@ -853,6 +917,9 @@ pub(in crate::game::combat) async fn play_skill(
             skill_info.as_ref(),
             speed,
         );
+        if puts_down {
+            impacts.retain(|impact| impact.spec.power > 0.0);
+        }
         // Only locked targets are struck one by one; an area strikes whoever it touches.
         let mut hit_targets = cast.targets.clone();
         hit_targets.retain(|target| visit.combat.fired_locks.contains(target));

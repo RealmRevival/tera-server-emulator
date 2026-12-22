@@ -19,6 +19,13 @@ pub(super) struct Strike {
 /// `HpBonusAdjust` and `StBonusAdjust`); larger ones and players give all of it.
 const SMALL_TARGET_GAIN: f64 = 0.34;
 
+/// A struck target: where it stands and faces, and whether a stun held it before the hit.
+struct Struck {
+    xyz: [f32; 3],
+    heading: i16,
+    stunned: bool,
+}
+
 /// Queues the skill's `second_hit` targetings around each target that a targeting with the same
 /// `Targeting@id` just struck: they start where the target stands and face as it does.
 fn schedule_second_hits(
@@ -26,20 +33,26 @@ fn schedule_second_hits(
     skill: &tera_datacenter::PlayerSkill,
     (action_id, skill_id): (u32, u64),
     first: &HitSpec,
-    struck_at: &[([f32; 3], i16)],
+    struck_at: &[Struck],
 ) {
-    // Skills whose second hit needs a target in a certain hit reaction (Hard Slash) get none:
-    // those reactions are not modelled.
-    if first.second_hit
-        || struck_at.is_empty()
-        || tera_assets::second_hit_needs_reaction(visit.template_id(), skill_template(skill_id))
-    {
+    // Cascade of Stuns and its kin only follow up on a target that a stun already held.
+    let needs_stun =
+        tera_assets::second_hit_needs_reaction(visit.template_id(), skill_template(skill_id));
+    let starts: Vec<_> = struck_at
+        .iter()
+        .filter(|struck| !needs_stun || struck.stunned)
+        .collect();
+    if first.second_hit || starts.is_empty() {
         return;
     }
     let speed = visit.attack_speed_multiplier(&skill.categories);
     let now = tokio::time::Instant::now();
     for (place, impact) in skill.impacts.iter().enumerate() {
-        if !impact.second_hit || impact.power <= 0.0 || impact.targeting_id != first.targeting_id {
+        let harmless = impact.power <= 0.0
+            && !skill.target_abnormalities.iter().any(|effect| {
+                effect.second_hit && effect.delay_ms == impact.delay_ms.max(0) as u32
+            });
+        if !impact.second_hit || harmless || impact.targeting_id != first.targeting_id {
             continue;
         }
         let mut spec = HitSpec {
@@ -55,15 +68,15 @@ fn schedule_second_hits(
         visit
             .combat
             .pending_hits
-            .extend(struck_at.iter().map(|&(at, facing)| PendingHit {
+            .extend(starts.iter().map(|struck| PendingHit {
                 due_at,
                 action_id,
                 skill_id,
                 reach: Reach::authored(&impact.areas, 1.0),
                 spec,
                 target: 0,
-                origin: Some(at),
-                heading: Some(facing),
+                origin: Some(struck.xyz),
+                heading: Some(struck.heading),
             }));
     }
 }
@@ -105,7 +118,9 @@ pub(super) async fn resolve_skill_hits(
     let debuffs: BTreeSet<u32> = skill_info
         .map_or(&[][..], |skill| skill.target_abnormalities.as_slice())
         .iter()
-        .filter(|effect| effect.delay_ms == spec.targeting_ms)
+        .filter(|effect| {
+            effect.delay_ms == spec.targeting_ms && effect.second_hit == spec.second_hit
+        })
         .map(|effect| effect.abnormality_id)
         .collect();
     let multi_hit = effects.iter().any(|effect| effect.on_hit)
@@ -118,7 +133,7 @@ pub(super) async fn resolve_skill_hits(
     let mut gain_weight = 0.0_f64;
     let mut struck_npcs: Vec<QuestNpc> = Vec::new();
     // Where the struck targets stand and face, for second hits.
-    let mut struck_at: Vec<([f32; 3], i16)> = Vec::new();
+    let mut struck_at: Vec<Struck> = Vec::new();
     let active_passivities = visit.active_passivity_ids();
     let passives = visit.conditional_passives();
     let skill_categories = skill_info.map_or(&[][..], |skill| skill.categories.as_slice());
@@ -252,7 +267,13 @@ pub(super) async fn resolve_skill_hits(
             }
             continue;
         }
-        let stood = npcs.lock().npc_body(space, target_id);
+        let (stood, stunned) = {
+            let registry = npcs.lock();
+            (
+                registry.npc_body(space, target_id),
+                registry.is_stunned(space, target_id, &catalog),
+            )
+        };
         let stats = visit.combat_stats();
         let sheet = visit.stat_sheet();
         let vitals = visit.vitals();
@@ -373,7 +394,11 @@ pub(super) async fn resolve_skill_hits(
                 tera_datacenter::NpcSize::Small => SMALL_TARGET_GAIN,
                 _ => 1.0,
             };
-            struck_at.extend(stood.map(|(at, facing, _)| (at, facing)));
+            struck_at.extend(stood.map(|(xyz, heading, _)| Struck {
+                xyz,
+                heading,
+                stunned,
+            }));
         }
         struck_npcs.push(outcome.template.key);
         if let Some(((trace, due, dispatch), applied)) = timing.zip(applied) {
@@ -626,6 +651,15 @@ pub(super) async fn resolve_skill_hits(
         gain_weight += 1.0;
     }
     if landed {
+        if visit
+            .combat
+            .cooldown_on_hit
+            .is_some_and(|(skill, ..)| skill == raw_skill_id)
+            && let Some((_, requested, holder)) = visit.combat.cooldown_on_hit.take()
+            && let Some(info) = catalog.combat.player_skill(template_id, holder)
+        {
+            start_cooldown(&catalog, visit, requested, info, &mut frames)?;
+        }
         let on_hit: BTreeSet<_> = effects
             .iter()
             .filter(|effect| {

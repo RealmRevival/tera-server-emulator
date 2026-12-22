@@ -9,5 +9,6 @@ mod connections;
 mod impacts;
 mod learning;
 mod movement;
+mod placed;
 mod resources;
 mod targeting;

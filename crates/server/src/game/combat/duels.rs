@@ -40,17 +40,7 @@ impl Blow<'_> {
     fn reaches(&self, opponent: &Player) -> bool {
         let at = position(opponent);
         if !self.reach.areas.is_empty() && !self.reach.explicit_only {
-            let body = Body {
-                center: at,
-                radius: crate::npcs::PLAYER_BODY.0,
-                height: crate::npcs::PLAYER_BODY.1,
-            };
-            let facing = hit_area::facing(self.heading);
-            return self
-                .reach
-                .areas
-                .iter()
-                .any(|area| hit_area::touches(area, facing, self.xyz, body));
+            return in_areas(self.reach, self.xyz, self.heading, at);
         }
         let distance = dist_sq(self.xyz, at).sqrt();
         let range = if self.reach.range > 0.0 {
@@ -69,6 +59,32 @@ impl Blow<'_> {
                 || crate::damage::angle_from_facing(self.xyz, self.heading, at)
                     <= self.reach.angle.to_radians() * 0.5)
     }
+}
+
+fn in_areas(reach: &Reach, xyz: [f32; 3], heading: i16, at: [f32; 3]) -> bool {
+    let body = Body {
+        center: at,
+        radius: crate::npcs::PLAYER_BODY.0,
+        height: crate::npcs::PLAYER_BODY.1,
+    };
+    let facing = hit_area::facing(heading);
+    reach
+        .areas
+        .iter()
+        .any(|area| hit_area::touches(area, facing, xyz, body))
+}
+
+/// Place and facing of the duel opponent when one of the areas touches it.
+pub(super) fn opponent_in_areas(
+    visit: &Visit,
+    reach: &Reach,
+    xyz: [f32; 3],
+    heading: i16,
+) -> Option<([f32; 3], i16)> {
+    let online = visit.online().lock();
+    let opponent = online.duel_opponent(visit.character().Id)?;
+    (opponent.hp > 0 && in_areas(reach, xyz, heading, position(opponent)))
+        .then(|| (position(opponent), opponent.heading))
 }
 
 /// The duel opponent when it stands on a projectile's path, and how far the projectile flies.

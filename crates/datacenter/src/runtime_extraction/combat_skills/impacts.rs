@@ -18,12 +18,12 @@ pub(super) fn read_impacts(
     total_atk: f64,
 ) -> io::Result<Impacts> {
     let mut result = Impacts::default();
-    let Some(targetings) = first_child(doc, Some(skill), "TargetingList")? else {
+    let Some(targetings) = targeting_list(doc, skill)? else {
         return Ok(result);
     };
-    // Areas are grouped by time; each keeps its place in the list, its `Targeting@id` and
-    // whether it is a super-armor reflection.
-    let mut timings = BTreeMap::<i32, Vec<(u32, i32, bool, SkillArea)>>::new();
+    // Areas are grouped by time and repetition; each keeps its place in the list, its
+    // `Targeting@id` and whether it is a super-armor reflection.
+    let mut timings = BTreeMap::<(i32, i32, i32), Vec<(u32, i32, bool, SkillArea)>>::new();
     let mut follow_ups = BTreeMap::<(i32, i32), (u32, Vec<SkillArea>)>::new();
     let mut listed = 0;
     for targeting in doc.children(targetings)? {
@@ -38,6 +38,7 @@ pub(super) fn read_impacts(
         let timing = fields(doc, Some(targeting))?;
         let time = timing.integer("time", 0);
         let delay = round_ms(time as f32 / rate).clamp(0, 30_000);
+        let (interval, until) = repetition(&timing, rate);
         let reflect = timing.text("type") == "super_armor_reflect";
         let follow_up = timing.text("type") == "second_hit";
         let id = match timing.integer("id", 0) {
@@ -97,7 +98,7 @@ pub(super) fn read_impacts(
                     .push(area);
                 continue;
             }
-            let areas = timings.entry(delay).or_default();
+            let areas = timings.entry((delay, interval, until)).or_default();
             if !areas
                 .iter()
                 .any(|(_, _, known_reflect, known)| *known == area && *known_reflect == reflect)
@@ -114,7 +115,7 @@ pub(super) fn read_impacts(
     };
     result.strikes = timings
         .into_iter()
-        .map(|(delay_ms, mut areas)| {
+        .map(|((delay_ms, interval_ms, until_ms), mut areas)| {
             // A reflection sharing its time with real hits is dropped; alone it stays as a
             // flagged impact.
             let super_armor_reflect = areas.iter().all(|(_, _, reflect, _)| *reflect);
@@ -139,6 +140,8 @@ pub(super) fn read_impacts(
                 super_armor_reflect,
                 targeting_index,
                 second_hit: false,
+                interval_ms,
+                until_ms,
             }
         })
         .collect();
@@ -152,7 +155,33 @@ pub(super) fn read_impacts(
             super_armor_reflect: false,
             targeting_index: Some(index),
             second_hit: true,
+            interval_ms: 0,
+            until_ms: 0,
         },
     ));
     Ok(result)
+}
+
+/// The targetings of a skill. A `userslug` projectile keeps its own under `Projectile`.
+pub(super) fn targeting_list<'a>(
+    doc: &'a Document,
+    skill: Element<'a>,
+) -> io::Result<Option<Element<'a>>> {
+    let list = first_child(doc, Some(skill), "TargetingList")?;
+    if fields(doc, Some(skill))?.text("type") != "userslug" {
+        return Ok(list);
+    }
+    let projectile = first_child(doc, Some(skill), "Projectile")?;
+    Ok(first_child(doc, projectile, "TargetingList")?.or(list))
+}
+
+/// `Targeting@interval` and `until` at the skill's rate; zeros for a single strike. A
+/// projectile may repeat without an end of its own (`until="0"`).
+pub(super) fn repetition(timing: &Attributes, rate: f32) -> (i32, i32) {
+    let interval = round_ms(timing.integer("interval", 0) as f32 / rate).clamp(0, 30_000);
+    if interval == 0 {
+        return (0, 0);
+    }
+    let until = round_ms(timing.integer("until", 0).max(0) as f32 / rate).clamp(0, 60_000);
+    (interval, until)
 }

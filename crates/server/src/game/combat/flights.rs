@@ -66,11 +66,14 @@ impl CombatState {
         self.fired_locks.clear();
         self.boss_gauges.clear();
         self.target_bars = Default::default();
-        self.flights
-            .drain(..)
-            .filter(|flight| flight.launch.is_none())
-            .map(|flight| flight.end_frame)
-            .collect()
+        let mut frames = self.clear_placed();
+        frames.extend(
+            self.flights
+                .drain(..)
+                .filter(|flight| flight.launch.is_none())
+                .map(|flight| flight.end_frame),
+        );
+        frames
     }
 }
 

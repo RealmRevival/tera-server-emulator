@@ -20,7 +20,7 @@ pub(super) fn skill_abnormalities(
             on_hit: false,
         });
     }
-    let Some(targetings) = first_child(doc, Some(skill), "TargetingList")? else {
+    let Some(targetings) = targeting_list(doc, skill)? else {
         return Ok((out, targets));
     };
     let mut primary_times = HashMap::new();
@@ -44,7 +44,8 @@ pub(super) fn skill_abnormalities(
         } else {
             timing.integer("time", 0)
         };
-        let delay = round_ms(time as f32 / rate).clamp(0, 30_000) as u32;
+        let scaled = |time: i32| round_ms(time as f32 / rate).clamp(0, 30_000) as u32;
+        let (delay, own_delay) = (scaled(time), scaled(timing.integer("time", 0)));
         let Some(areas) = first_child(doc, Some(targeting), "AreaList")? else {
             continue;
         };
@@ -77,9 +78,11 @@ pub(super) fn skill_abnormalities(
                         on_hit,
                     });
                 } else {
+                    // A second hit runs on its own clock, from the strike it follows.
                     let effect = crate::combat::TargetAbnormality {
-                        delay_ms: delay,
+                        delay_ms: if on_hit { own_delay } else { delay },
                         abnormality_id: id as u32,
+                        second_hit: on_hit,
                     };
                     if !targets.contains(&effect) {
                         targets.push(effect);
@@ -89,6 +92,93 @@ pub(super) fn skill_abnormalities(
         }
     }
     Ok((out, targets))
+}
+
+/// The projectiles a skill puts down, in list order.
+pub(super) fn skill_placements(
+    doc: &Document,
+    skill: Element<'_>,
+    rate: f32,
+) -> io::Result<Vec<SkillPlacement>> {
+    let mut placements = Vec::new();
+    let Some(targetings) = targeting_list(doc, skill)? else {
+        return Ok(placements);
+    };
+    for targeting in doc.children(targetings)? {
+        let timing = fields(doc, Some(targeting))?;
+        // `delayed` targetings mark enemies first; what they put down is not modelled.
+        if doc.name(targeting)? != "Targeting" || timing.text("type") == "delayed" {
+            continue;
+        }
+        let Some(list) = first_child(doc, Some(targeting), "ProjectileSkillList")? else {
+            continue;
+        };
+        for node in doc.children(list)? {
+            let node = fields(doc, Some(node))?;
+            let skill_id = node.number("id");
+            if skill_id == 0 || finite(node.float_or_text("flyingSpeed"), 0.0) > 0.0 {
+                continue;
+            }
+            placements.push(SkillPlacement {
+                skill_id,
+                delay_ms: round_ms(timing.integer("time", 0) as f32 / rate).clamp(0, 30_000),
+                distance: finite(node.float_or_text("detachDistance"), 0.0)
+                    .clamp(-2_000.0, 2_000.0),
+                at_end: timing.text("type") == "second_hit",
+            });
+        }
+    }
+    Ok(placements)
+}
+
+/// The abnormalities a projectile gives to its owner's side.
+pub(super) fn ally_abnormalities(
+    doc: &Document,
+    skill: Element<'_>,
+    rate: f32,
+) -> io::Result<Vec<AllyAbnormality>> {
+    let mut gifts = Vec::new();
+    let Some(targetings) = targeting_list(doc, skill)? else {
+        return Ok(gifts);
+    };
+    for targeting in doc.children(targetings)? {
+        let timing = fields(doc, Some(targeting))?;
+        let Some(areas) = first_child(doc, Some(targeting), "AreaList")? else {
+            continue;
+        };
+        let (interval_ms, until_ms) = repetition(&timing, rate);
+        for area in doc.children(areas)? {
+            let attrs = fields(doc, Some(area))?;
+            let radius = attrs.float("maxRadius", 0.0);
+            if !matches!(attrs.text("type"), "me" | "ally" | "party" | "raid")
+                || !valid_radius(radius)
+            {
+                continue;
+            }
+            let Some(effect) = first_child(doc, Some(area), "Effect")? else {
+                continue;
+            };
+            for node in doc.children(effect)? {
+                if doc.name(node)? != "AbnormalityOnCommon" {
+                    continue;
+                }
+                let node = fields(doc, Some(node))?;
+                let abnormality_id = node.number("id");
+                if abnormality_id == 0 || finite(node.float("abnormalityRate", 1.0), 1.0) <= 0.0 {
+                    continue;
+                }
+                gifts.push(AllyAbnormality {
+                    abnormality_id,
+                    delay_ms: round_ms(timing.integer("time", 0) as f32 / rate).clamp(0, 30_000),
+                    interval_ms,
+                    until_ms,
+                    radius,
+                    min_radius: finite(attrs.float("minRadius", 0.0), 0.0).clamp(0.0, radius),
+                });
+            }
+        }
+    }
+    Ok(gifts)
 }
 
 /// Total authored charge duration from `<ChargingStageList>` (sum of `ChargeStage@duration`

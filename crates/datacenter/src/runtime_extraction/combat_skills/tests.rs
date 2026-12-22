@@ -105,3 +105,22 @@ fn extracts_all_eligible_npc_attacks_in_order_without_repeating_ids() {
     assert_eq!(group.skills[8].duration_ms, 720);
     assert_eq!(group.skills[8].stage_anim_seqs[0][0].duration_ms, 720);
 }
+
+#[test]
+fn an_action_outlasts_its_animations_until_the_last_targeting() {
+    let lasts = |durations: &[i32], endless, targeting| {
+        let mut stages = Stages {
+            durations_ms: durations.to_vec(),
+            endless,
+            ..Default::default()
+        };
+        stages.last_until(targeting);
+        stages.durations_ms
+    };
+    // Poison Trap is laid 334 ms after its animation.
+    assert_eq!(lasts(&[2_666], false, 3_000), [3_000]);
+    assert_eq!(lasts(&[1_000, 1_533], false, 2_800), [1_000, 1_800]);
+    assert_eq!(lasts(&[1_000], false, 400), [1_000]);
+    assert_eq!(lasts(&[1_000], true, 3_000), [1_000]);
+    assert!(lasts(&[], false, 3_000).is_empty());
+}

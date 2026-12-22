@@ -343,6 +343,37 @@ packet S_START_USER_PROJECTILE {
     float ProjectileSpeed = 1.0f;
 }
 
+# A projectile that is a creature-like object of its own: traps, rains and late blasts.
+packet S_SPAWN_PROJECTILE {
+    uint64 Id;
+    uint32 HuntingZone = 0;
+    uint64 SkillId;
+    float X;
+    float Y;
+    float Z;
+    float DestX;
+    float DestY;
+    float DestZ;
+    bool Moving = false;
+    float Speed = 0;
+    uint64 Owner;
+    int32 TemplateId;
+    int32 VelocityType = 0;
+    float Acceleration = 0;
+    int16 Heading;
+    float ProjectileSpeed = 1.0f;
+    float FlyingDistance = 0;
+    float EffectScale = 1.0f;
+}
+
+packet S_DESPAWN_PROJECTILE {
+    uint64 Id;
+    # It struck something.
+    bool Hit = false;
+    # Another projectile takes its place.
+    bool Followed = false;
+}
+
 packet S_END_USER_PROJECTILE {
     uint64 Id;
     bool Unk1 = false;

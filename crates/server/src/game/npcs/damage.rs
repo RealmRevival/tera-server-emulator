@@ -168,6 +168,13 @@ impl NpcRegistry {
         })
     }
 
+    /// Whether a stun holds the NPC.
+    pub fn is_stunned(&self, space: WorldSpace, npc_id: u64, catalog: &RuntimeCatalog) -> bool {
+        self.npcs.get(&npc_id).is_some_and(|npc| {
+            npc.space == space && npc.alive && npc.current_effects(Instant::now(), catalog).stunned
+        })
+    }
+
     /// Adds `amount` weak-point (runemark) stacks for `attacker_char_id`, capped at 7.
     /// Returns `(previous_stacks, current_stacks)` when the NPC is alive in `space`.
     pub fn add_weak_points(

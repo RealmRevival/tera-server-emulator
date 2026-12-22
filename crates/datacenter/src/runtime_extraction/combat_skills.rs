@@ -5,9 +5,11 @@ mod impacts;
 mod npc;
 mod player;
 
-use effects::{charge_limit_ms, skill_abnormalities, stamina_drain};
+use effects::{
+    ally_abnormalities, charge_limit_ms, skill_abnormalities, skill_placements, stamina_drain,
+};
 
-use impacts::{Impacts, read_impacts};
+use impacts::{Impacts, read_impacts, repetition, targeting_list};
 
 use player::player;
 
@@ -24,7 +26,7 @@ use std::{
 use crate::{
     DamageType, Document, Element, NpcAttackSkill, PlayerSkill, ProjectileSpec, SelfAbnormality,
     SkillAnimSeq, SkillArea, SkillImpact,
-    combat::{NpcAttackFallbacks, NpcSkillGroup, SkillConnection},
+    combat::{AllyAbnormality, NpcAttackFallbacks, NpcSkillGroup, SkillConnection, SkillPlacement},
 };
 
 use std::f32::consts::PI;
@@ -211,9 +213,21 @@ pub(super) struct Stages {
     animations: Vec<Vec<SkillAnimSeq>>,
     pub(super) authored_durations: usize,
     pub(super) has_duration_fields: bool,
+    /// A sequence plays until something ends it (`duration="-1"`).
+    pub(super) endless: bool,
 }
 
 impl Stages {
+    /// An action lasts until its last targeting, even when its animations are over before.
+    pub(super) fn last_until(&mut self, last_targeting_ms: i32) {
+        let total: i32 = self.durations_ms.iter().sum();
+        if !self.endless
+            && let Some(last) = self.durations_ms.last_mut()
+        {
+            *last += (last_targeting_ms - total).max(0);
+        }
+    }
+
     fn root_motion(&self) -> f32 {
         let distance = self
             .animations
@@ -257,6 +271,7 @@ pub(super) fn read_stages(
                 clips.and_then(|index| index.get(attrs.text("animSet"), attrs.text("animName")));
             let anim_rate = finite(attrs.float("animRate", 1.0), 1.0).max(0.01);
             let authored = attrs.integer("duration", 0);
+            result.endless |= authored < 0;
             let duration = match clip.filter(|clip| clip.duration_ms > 0) {
                 Some(clip) if !attrs.authored_flag("bAnimLooping") => {
                     if authored < 0 {
