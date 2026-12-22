@@ -64,6 +64,7 @@ tables! {
     ACHIEVEMENT_ANY_CONDITION => "progression/achievement_any_condition.tsv",
     ACHIEVEMENT_TARGETS => "progression/achievement_targets.tsv",
     CLASS_LEVELS => "progression/class_levels.tsv",
+    DISMANTLE_RANDOM => "progression/dismantle_random.tsv",
     EQUIPMENT_EVOLUTION => "progression/equipment_evolution.tsv",
     EXP_LEVEL_GAP => "progression/exp_level_gap.tsv",
     LEVELS => "progression/levels.tsv",

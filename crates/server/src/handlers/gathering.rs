@@ -135,6 +135,11 @@ impl Gathering {
         Ok(frames)
     }
 
+    /// Whether the player is picking a node.
+    pub fn in_progress(&self) -> bool {
+        self.attempt.is_some()
+    }
+
     pub fn deadline(&self) -> Option<Instant> {
         self.nodes
             .iter()

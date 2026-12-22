@@ -11,8 +11,8 @@ mod services;
 mod settings;
 pub use contacts::{Contact, ContactList};
 pub use inventory::{
-    Container, ExpandOutcome, ExpansionCost, Item, ItemSlot, MoveItem, MoveOutcome, TradeItem,
-    TradeOffer, TradeOutcome,
+    Container, DismantleInput, DismantleOutcome, DismantleOutput, ExpandOutcome, ExpansionCost,
+    Item, ItemSlot, MoveItem, MoveOutcome, TradeItem, TradeOffer, TradeOutcome,
 };
 pub use journal::SavedQuest;
 pub use parcels::{NewParcel, Parcel, SendParcel};

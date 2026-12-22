@@ -90,6 +90,19 @@ fn read_items(
         if row.value("tradable").is_some() && !row.flag("tradable") {
             items.untradable.insert(id);
         }
+        if row.value("destroyable").is_some() && !row.flag("destroyable") {
+            items.indestructible.insert(id);
+        }
+        for (field, least, values) in [
+            ("maxStack", 2, &mut items.max_stacks),
+            ("slotLimit", 1, &mut items.stack_limits),
+            ("decompositionId", 1, &mut items.decompositions),
+        ] {
+            let value = row.number(field);
+            if value >= least {
+                values.entry(id).or_insert(value);
+            }
+        }
         let template = templates
             .get(&row.number("linkEquipmentId"))
             .or_else(|| templates.get(&id));

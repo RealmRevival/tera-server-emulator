@@ -135,7 +135,13 @@ impl RuntimeCatalog {
                 _ => {}
             }
         }
+        let decompositions =
+            read_json::<Vec<Decomposition>>(&directory.join("decompositions.json"))?
+                .into_iter()
+                .map(|row| (row.id, row))
+                .collect();
         Ok(Self {
+            decompositions,
             inventory_expansion,
             workshop: Default::default(),
             document_texts,

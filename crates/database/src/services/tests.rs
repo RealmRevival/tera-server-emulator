@@ -381,3 +381,145 @@ fn bag_slots_grow_by_eight_to_the_limit_and_failed_payments_change_nothing() {
     );
     assert_eq!(db.items(2, bag).unwrap()[0].amount, 1);
 }
+
+#[test]
+fn dismantling_replaces_its_items_at_once_or_changes_nothing() {
+    use crate::{DismantleInput, DismantleOutcome::*, DismantleOutput};
+    let mut db = store();
+    let slots = db.container_slots(1, Container::Inventory).unwrap();
+    let stock: Vec<_> = (0..slots).map(|slot| (100 + slot, 3)).collect();
+    db.exchange(1, &stock, 0).unwrap().unwrap();
+    let bag = |db: &Store| {
+        let items = db.items(1, Container::Inventory).unwrap();
+        items
+            .iter()
+            .map(|item| (item.db_id, item.template, item.amount))
+            .collect::<Vec<_>>()
+    };
+    let before = bag(&db);
+    let input = |index: usize, amount| DismantleInput {
+        db_id: before[index].0,
+        item: before[index].1,
+        enchant: 0,
+        amount,
+    };
+    // Part of a stack frees no slot, so a new item has no room in a full bag. The first
+    // output would have joined its stack and must be taken back as well.
+    let outputs = [(139, 5), (900, 2)].map(|(item, amount)| DismantleOutput {
+        item,
+        amount,
+        max_stack: 100,
+    });
+    let full = db.dismantle(1, &[input(0, 2)], &outputs).unwrap();
+    assert_eq!((full, bag(&db)), (Full, before.clone()));
+    // A stack that is smaller, enchanted, another item or somebody else's stops everything.
+    let other = |change: fn(&mut DismantleInput)| {
+        let mut input = input(1, 1);
+        change(&mut input);
+        input
+    };
+    for wrong in [
+        other(|input| input.amount = 4),
+        other(|input| input.enchant = 1),
+        other(|input| input.item = 100),
+        other(|input| input.db_id = 9_999),
+    ] {
+        let changed = db.dismantle(1, &[input(0, 3), wrong], &outputs).unwrap();
+        assert_eq!((changed, bag(&db)), (Changed, before.clone()));
+    }
+    let stolen = db.dismantle(2, &[input(0, 3)], &outputs).unwrap();
+    assert_eq!((stolen, bag(&db)), (Changed, before.clone()));
+
+    // The whole stack makes room for the new item in its slot.
+    let inputs = [input(0, 3), input(1, 1)];
+    assert_eq!(db.dismantle(1, &inputs, &outputs).unwrap(), Dismantled);
+    let after = bag(&db);
+    assert_eq!(after.len(), before.len());
+    assert_eq!((after[0].1, after[0].2), (900, 2));
+    assert_eq!(after[1], (before[1].0, 101, 2));
+    assert_eq!(after[39], (before[39].0, 139, 8));
+}
+
+#[test]
+fn dismantling_takes_items_from_the_pocket_but_not_from_the_bank_or_the_body() {
+    use crate::{DismantleInput, DismantleOutcome::*, DismantleOutput};
+    let mut db = store();
+    db.exchange(1, &[(100, 2)], 0).unwrap().unwrap();
+    let id = db.items(1, Container::Inventory).unwrap()[0].db_id;
+    let input = [DismantleInput {
+        db_id: id,
+        item: 100,
+        enchant: 0,
+        amount: 1,
+    }];
+    for (container, outcome) in [
+        (Container::Vault, Changed),
+        (Container::Equipment, Changed),
+        (Container::Pocket, Dismantled),
+    ] {
+        let place = "UPDATE inventory_items SET container=?2 WHERE db_id=?1";
+        db.connection
+            .execute(place, params![id, container as u32])
+            .unwrap();
+        let output = DismantleOutput {
+            item: 900,
+            amount: 1,
+            max_stack: 1,
+        };
+        assert_eq!(db.dismantle(1, &input, &[output]).unwrap(), outcome);
+    }
+    assert_eq!(db.items(1, Container::Pocket).unwrap()[0].amount, 1);
+    assert_eq!(db.items(1, Container::Inventory).unwrap()[0].template, 900);
+}
+
+#[test]
+fn dismantling_keeps_outputs_within_their_stack_size() {
+    use crate::{DismantleInput, DismantleOutcome::*, DismantleOutput};
+    let mut db = store();
+    let slots = db.container_slots(1, Container::Inventory).unwrap();
+    // All but one slot are taken: seven of the item, two inputs and other things.
+    let stock: Vec<_> = [(900, 7), (100, 2)]
+        .into_iter()
+        .chain((2..slots - 1).map(|slot| (1_000 + slot, 1)))
+        .collect();
+    db.exchange(1, &stock, 0).unwrap().unwrap();
+    let amounts = |db: &Store, item| {
+        let bag = db.items(1, Container::Inventory).unwrap();
+        bag.iter()
+            .filter(|held| held.template == item)
+            .map(|held| held.amount)
+            .collect::<Vec<_>>()
+    };
+    let id = db.items(1, Container::Inventory).unwrap()[1].db_id;
+    let input = |amount| {
+        [DismantleInput {
+            db_id: id,
+            item: 100,
+            enchant: 0,
+            amount,
+        }]
+    };
+    let output = |item, amount, max_stack| {
+        [DismantleOutput {
+            item,
+            amount,
+            max_stack,
+        }]
+    };
+    // Two items that do not stack need two slots, and only one is free.
+    let single = output(206_858, 2, 1);
+    assert_eq!(db.dismantle(1, &input(1), &single).unwrap(), Full);
+    assert_eq!(
+        (amounts(&db, 100), amounts(&db, 206_858)),
+        (vec![2], vec![])
+    );
+    // Three of eight top up the old stack, the rest starts a new one.
+    let some = output(900, 8, 10);
+    assert_eq!(db.dismantle(1, &input(1), &some).unwrap(), Dismantled);
+    assert_eq!(amounts(&db, 900), [10, 5]);
+    // The last input frees one slot, still one too few; without another item it is enough.
+    assert_eq!(db.dismantle(1, &input(1), &single).unwrap(), Full);
+    db.exchange(1, &[(1_002, -1)], 0).unwrap().unwrap();
+    assert_eq!(db.dismantle(1, &input(1), &single).unwrap(), Dismantled);
+    assert_eq!(amounts(&db, 206_858), [1, 1]);
+}

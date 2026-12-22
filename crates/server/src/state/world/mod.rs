@@ -142,6 +142,7 @@ pub struct Contracts {
     pub(crate) warehouse: Option<i32>,
     pub enchant: Option<(i32, u64)>,
     pub(crate) evolution: Option<i32>,
+    pub(crate) dismantling: Option<crate::handlers::dismantling::Dismantling>,
     pub(crate) expansion: Option<i32>,
     pub(crate) parcel: Option<crate::handlers::mail::Draft>,
     pub ingame_store: Option<i32>,
@@ -155,6 +156,7 @@ impl Contracts {
         self.warehouse.is_some()
             || self.enchant.is_some()
             || self.evolution.is_some()
+            || self.dismantling.is_some()
             || self.expansion.is_some()
             || self.parcel.is_some()
             || self.ingame_store.is_some()
@@ -166,6 +168,10 @@ impl Contracts {
         self.enchant
             .is_some_and(|(_, target)| target == stack as u64)
             || self.parcel.is_some_and(|draft| draft.holds(stack))
+            || self
+                .dismantling
+                .as_ref()
+                .is_some_and(|contract| contract.lists(stack))
             || self
                 .merchant
                 .as_ref()
