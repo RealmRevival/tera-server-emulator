@@ -276,21 +276,31 @@ async fn a_knockdown_keeps_the_stun_of_its_hit_away_and_a_stun_the_stagger() {
     for (reaction, down, stunned) in [(CERTAIN, true, false), (stagger, false, true)] {
         let temp = tempfile::tempdir().unwrap();
         let (mut client, server) = beside_a_wolf(&temp, reaction, 700).await;
-        let (hit, _) = bitten(&mut client).await;
+        let (hit, before) = bitten(&mut client).await;
         assert_eq!(hit.ReactionEnable, down);
-        client
-            .write(frame(opcode::C_REQUEST_GAMESTAT_PING, &[]).unwrap())
-            .await;
-        let mut begun = false;
-        loop {
-            let packet = client.read().await;
-            match field_u16(&packet, 2).unwrap() {
-                opcode::S_ABNORMALITY_BEGIN => begun = true,
-                opcode::S_RESPONSE_GAMESTAT_PONG => break,
-                _ => {}
+        // Whatever the hit causes follows it.
+        assert!(
+            before
+                .iter()
+                .all(|packet| field_u16(packet, 2).unwrap() != opcode::S_ABNORMALITY_BEGIN)
+        );
+        if stunned {
+            client.receive_next::<S_ABNORMALITY_BEGIN>().await;
+        } else {
+            // The knockdown is over long after a stun would have begun.
+            loop {
+                let packet = client.read().await;
+                match field_u16(&packet, 2).unwrap() {
+                    opcode::S_ABNORMALITY_BEGIN => panic!("a stun on top of the knockdown"),
+                    opcode::S_ACTION_END
+                        if S_ACTION_END::decode(&packet).unwrap().SkillId == KNOCKDOWN =>
+                    {
+                        break;
+                    }
+                    _ => {}
+                }
             }
         }
-        assert_eq!(begun, stunned, "{reaction}");
         drop(client);
         server.await.unwrap();
     }

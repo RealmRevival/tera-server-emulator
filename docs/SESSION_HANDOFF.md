@@ -9,7 +9,7 @@
   - A hit finds a player on the way of its lunge or dash, not where the skill began: the published action carries its way, and range, knockdown, `S_ACTION_END` and the later position use it.
   - The first position report of a reaction sets where it begins (up to 50 units from the server's place). Later ones may stray 25 units, and fall at up to 600 units a second. Walls, missing floors and jumps are still refused.
   - A refused skill leaves a rider on the mount. A skill that starts, or a reaction, takes it away and sends the new run speed; nobody mounts during a reaction.
-  - Cutting a skill keeps the hits of projectiles that have already left. A reaction whose event found the session's mailbox full is caught up with.
+  - Cutting a skill keeps the hits of projectiles that have already left. A reaction whose event found the session's mailbox full is caught up with. A debuff follows the hit that caused it; it could reach the client first before.
   - No change for monster debuffs whose time matches no strike (such as 3040:1000 skill 1107, 725:8005 skill 1311): their areas have radius or angle 0, or are rings about 54,000 units away, and reach nobody. The area that does reach players applies the debuff at its own time.
   - Open, needs an extraction: areas wider than 10,000 units are dropped, and with them the room-wide debuffs of about 15 boss skills (such as 1023:885200 skill 1308 and 3055:1000 skill 3308).
   - On desktop, get knocked down in the middle of a dash, at a ledge and on a mount.
