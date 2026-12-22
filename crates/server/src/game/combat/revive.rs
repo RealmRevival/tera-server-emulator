@@ -3,35 +3,56 @@
 
 use super::*;
 
-/// The window a dead character chooses its revival in. The number is the minutes until the
-/// character revives on its own; `S_SHOW_REVIVE_UI` instead offers another player's
-/// resurrection.
-pub(crate) fn death_window() -> S_SHOW_DEAD_UI {
+/// The window a dead character chooses its revival in: the minutes until it revives on its own
+/// and the region it returns to. `S_SHOW_REVIVE_UI` instead offers another player's resurrection.
+pub(crate) fn death_window(
+    (zone, xyz): (i32, [f32; 3]),
+    left: std::time::Duration,
+) -> S_SHOW_DEAD_UI {
     S_SHOW_DEAD_UI {
-        SecondsRemaining: tera_assets::constant("revival_auto_min") as _,
+        MinutesRemaining: (left.as_secs() / 60) as i32,
+        Destination: tera_assets::revive_point(zone, xyz).map_or(0, |point| point.region),
         ..Default::default()
     }
 }
 
+/// Time from a death until the character revives on its own (`Revival@autoRevivalTime`).
+pub(crate) fn revival_time() -> std::time::Duration {
+    std::time::Duration::from_secs_f64(tera_assets::constant("revival_auto_min") * 60.0)
+}
+
+/// `C_REVIVE_NOW`. Type 0 returns the player to the revive point of the section. The other types
+/// (dungeon retry, battlefield, revival items, guild wars) belong to systems that are not
+/// modelled, so they count as the ordinary one.
 pub(super) async fn handle_revive(
     db: Database,
     catalog: Arc<RuntimeCatalog>,
     visit: &mut Visit,
     packet: &[u8],
 ) -> io::Result<Vec<Vec<u8>>> {
-    let _req = C_REVIVE_NOW::decode(packet)?;
+    C_REVIVE_NOW::decode(packet)?;
+    return_and_revive(db, catalog, visit).await
+}
+
+/// Revives a dead player at the revive point of the section it died in, or where it lies when
+/// neither the section nor anything around it names one.
+pub(crate) async fn return_and_revive(
+    db: Database,
+    catalog: Arc<RuntimeCatalog>,
+    visit: &mut Visit,
+) -> io::Result<Vec<Vec<u8>>> {
     let current = visit.vitals();
     if current.hp > 0 {
         return Ok(Vec::new());
     }
     visit.combat.clear_skill_connection();
     // `Revival@recoveryRateHp`: revival restores a fraction of maximum HP.
-    let revived_hp = ((current.max_hp as f64) * tera_assets::constant("revival_hp_rate"))
-        .round_ties_even()
-        .max(1.0) as i64;
+    // MP stays as it was at the death.
+    let revived_hp =
+        ((current.max_hp as f32 * tera_assets::constant("revival_hp_rate") as f32) as i64).max(1);
     let (hp, mp, max_hp, max_mp) = (
         revived_hp.min(current.max_hp),
-        current.max_mp,
+        current.mp,
         current.max_hp,
         current.max_mp,
     );
@@ -68,8 +89,22 @@ pub(super) async fn handle_revive(
     }
     // Every revive follows a death; counting it here keeps the counter in the session.
     frames.extend(
-        crate::achievements::record(db, catalog, visit, &[crate::achievements::Event::Death])
-            .await?,
+        crate::achievements::record(
+            db.clone(),
+            catalog,
+            visit,
+            &[crate::achievements::Event::Death],
+        )
+        .await?,
     );
+    let (zone, xyz) = visit.location();
+    if let Some(point) = tera_assets::revive_point(zone, xyz) {
+        let heading = visit.heading();
+        frames.extend(
+            crate::teleports::travel(db, visit, point.continent, point.xyz, heading).await?,
+        );
+        // The dungeon run goes on: no new entry, and its kills still count.
+        visit.reviving_here = point.continent == zone;
+    }
     Ok(frames)
 }

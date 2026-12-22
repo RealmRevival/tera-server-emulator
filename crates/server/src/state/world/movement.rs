@@ -97,6 +97,7 @@ impl Visit {
         }
         self.unpublish();
         self.phase = VisitPhase::Transferring;
+        self.reviving_here = false;
         self.clear_interactions();
         self.state.zone = zone;
         self.state.xyz = xyz;

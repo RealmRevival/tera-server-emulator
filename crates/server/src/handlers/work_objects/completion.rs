@@ -28,7 +28,7 @@ pub async fn tick(
     let Some(active) = visit.work_objects.active.take() else {
         return Ok(Vec::new());
     };
-    let (zone, xyz) = visit.location();
+    let (zone, _) = visit.location();
     let user = visit.game_id();
     let Some(index) = visit
         .work_objects
@@ -43,7 +43,7 @@ pub async fn tick(
         work.in_use = false;
         (work.template.clone(), work.position)
     };
-    let can_finish = visit.vitals().hp > 0 && in_range(zone, xyz, position);
+    let can_finish = visit.vitals().hp > 0 && zone == position.zone_id;
     let mut frames = vec![
         S_PREPARE_DONE_WORKOBJECT {
             User: user,

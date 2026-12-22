@@ -137,9 +137,10 @@ packet C_REVIVE_NOW {
 packet C_CANCEL_REVIVE {
 }
 
-# Death panel layout. The default opens the regular respawn panel.
+# Death panel: minutes until the player revives alone, and the region (`StrSheet_Region`) of the
+# place where. The default opens the regular respawn panel.
 packet S_SHOW_DEAD_UI {
-    int32 SecondsRemaining = 0;
+    int32 MinutesRemaining = 0;
     int32 Destination = 0;
     bool AlternateRevive = false;
     int32 ProceedType = 0;

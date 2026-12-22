@@ -2,9 +2,10 @@
 //! The party board (LFG): listings that solo players and party leaders post, searches by the
 //! poster's level and goal, the listed party's members and applications to join it.
 //!
-//! The reference world server only names these packets, so the board's rules are the
-//! emulator's: a page holds [`PAGE_SIZE`] listings, newest first; a goal is at most
-//! [`MESSAGE_LIMIT`] characters; a search matches the goal text without regard to case.
+//! A page holds [`PAGE_SIZE`] listings, a goal is at most
+//! [`MESSAGE_LIMIT`] characters, a search finds the goals that contain any of its words, and the
+//! first page opens with the reader's own listing. Newest first and ignoring case are the
+//! emulator's; the sort columns of the search request are not read yet.
 //! Joining another party or leaving the world takes a player's listing down.
 
 use std::{collections::HashMap, io};
@@ -15,9 +16,9 @@ use super::{Directory, LIMIT, send};
 use crate::{online::Online, social::system_message};
 
 /// Listings on one page of `S_SHOW_PARTY_MATCH_INFO`.
-pub(crate) const PAGE_SIZE: usize = 10;
+pub(crate) const PAGE_SIZE: usize = 16;
 /// The longest goal a listing keeps, in characters.
-pub(crate) const MESSAGE_LIMIT: usize = 64;
+pub(crate) const MESSAGE_LIMIT: usize = 60;
 
 struct Listing {
     message: String,
@@ -129,7 +130,8 @@ impl Directory {
     }
 
     /// `C_REQUEST_PARTY_MATCH_INFO`: the first page of listings whose poster's level lies in
-    /// `min_level..=max_level` (a zero bound is open) and whose goal contains `purpose`.
+    /// `min_level..=max_level` (a zero bound is open) and whose goal contains a
+    /// word of `purpose`.
     pub fn search_listings(
         &mut self,
         online: &Online,
@@ -168,11 +170,20 @@ impl Directory {
                 online.players.get(poster).is_some_and(|poster| {
                     (search.min_level <= 0 || poster.level >= search.min_level)
                         && (search.max_level <= 0 || poster.level <= search.max_level)
-                }) && (search.purpose.is_empty()
-                    || listing.message.to_lowercase().contains(&search.purpose))
+                }) && (search.purpose.is_empty() || {
+                    let goal = listing.message.to_lowercase();
+                    search
+                        .purpose
+                        .split_whitespace()
+                        .any(|word| goal.contains(word))
+                })
             })
             .collect();
-        found.sort_by_key(|(_, listing)| std::cmp::Reverse(listing.posted));
+        let own = self
+            .members(player)
+            .first()
+            .map_or(player, |leader| leader.id);
+        found.sort_by_key(|(poster, listing)| (**poster != own, std::cmp::Reverse(listing.posted)));
         let last = found.len().saturating_sub(1) / PAGE_SIZE;
         let page = usize::try_from(page).unwrap_or(0).min(last);
         let listings = found

@@ -26,8 +26,8 @@ pub fn prepare_arrow(
             && task
                 .work_object_ids()
                 .any(|id| id == w.template.template_id)
-            && in_range(zone, marker, w.position)
-            && in_range(zone, xyz, w.position)
+            && w.near(zone, marker, VISUAL_NPC_RANGE)
+            && w.near(zone, xyz, VISUAL_NPC_RANGE)
     });
     let Some(target) = candidates.next() else {
         return Ok(Vec::new());
@@ -48,10 +48,7 @@ pub fn prepare_visual_npc(visit: &mut Visit, npc: QuestNpc) -> io::Result<Option
         .visible
         .iter()
         .find(|w| {
-            w.available
-                && !w.in_use
-                && w.template.visual_npc == Some(npc)
-                && in_range(zone, xyz, w.position)
+            w.available && !w.in_use && w.template.visual_npc == Some(npc) && w.in_range(zone, xyz)
         })
         .map(|w| w.game_id)
     else {
@@ -60,8 +57,9 @@ pub fn prepare_visual_npc(visit: &mut Visit, npc: QuestNpc) -> io::Result<Option
     start_prepare(visit, game_id).map(Some)
 }
 
+/// Starts the work; the callers check how far away the player may stand.
 fn start_prepare(visit: &mut Visit, target_game_id: u64) -> io::Result<Vec<Vec<u8>>> {
-    let (zone, xyz) = visit.location();
+    let (_, xyz) = visit.location();
     let user = visit.game_id();
     let Some(work) = visit
         .work_objects
@@ -71,9 +69,6 @@ fn start_prepare(visit: &mut Visit, target_game_id: u64) -> io::Result<Vec<Vec<u
     else {
         return Ok(Vec::new());
     };
-    if !in_range(zone, xyz, work.position) {
-        return Ok(Vec::new());
-    }
     work.in_use = true;
     let prepare_ms = work.template.prepare_ms.min(30_000);
     let start_script = work.template.start_script_id;
@@ -181,6 +176,15 @@ pub async fn dispatch(
             return Ok(Vec::new());
         }
         let req = C_PREPARE_WORKOBJECT::decode(packet)?;
+        let (zone, xyz) = visit.location();
+        let reached = visit
+            .work_objects
+            .visible
+            .iter()
+            .any(|w| w.game_id == req.GameId && w.in_range(zone, xyz));
+        if !reached {
+            return Ok(Vec::new());
+        }
         return start_prepare(visit, req.GameId);
     }
 

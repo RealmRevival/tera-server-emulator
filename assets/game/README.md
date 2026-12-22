@@ -6,10 +6,11 @@ Compact TSV tables for server gameplay balance and rules. The `tera-assets` crat
 | --- | --- |
 | `area/fall_teleport.tsv` | Continents that recall players who fall below them (the floating islands 2000 and 2050): baseline height, landing and the bounds of the wait for a predicted fall. |
 | `area/item_sections.tsv` | Area sections with item rules: fence, height bounds and the enabled, disabled and sellable item lists. The server sends them on entering and leaving a section so territory-only items (such as Stepstone's Flare Gun) can be used. |
+| `area/revive_points.tsv` | Where the dead return per area section: a tree of nodes per continent (parent `0` is an area, whose fence column lists its map blocks of 15,360 units) with priority, fence, height bounds, the revive point and its region name (`StrSheet_Region`). A point missing in part is already filled in from around it. Subsections with the point and priority of their parent are left out |
 | `quest/fixed_poses.tsv` | Hand-checked scene overrides. Keep the model pose by suppressing ambient movement and social animations for the matching template and shape. |
 | `progression/monster_exp.tsv` | Base kill XP rounded to whole points. Used for matching zone, template, shape and level when the client catalog has no positive XP. |
 | `combat/classes/stats.tsv` | Class power, endurance, attack speed, critical factor, resist and power, and directional critical adjustment |
-| `combat/constants.tsv` | Named combat, recovery, loot and aggro constants |
+| `combat/constants.tsv` | Named combat, recovery, loot, aggro, party and interaction constants |
 | `combat/level_adjust.tsv` | Damage and critical adjustment per level gap |
 | `combat/npc/critical.tsv` | NPC critical stats; the `0 0` row is the default for unlisted templates |
 | `combat/npc/anger_rates.tsv` | How fast NPC templates gather anger with low, medium and high HP, for those that differ from 1 (0 never enrages) |
@@ -35,6 +36,7 @@ Compact TSV tables for server gameplay balance and rules. The `tera-assets` crat
 | `progression/levels.tsv` | Cumulative XP threshold to leave each level (`StatByLevel.expNeeded`) |
 | `progression/exp_level_gap.tsv` | Experience, gold and item penalties by level gap |
 | `quest/hunt_credit.tsv` | Quest item chance below 100 % per monster of hunt-and-deliver objectives |
+| `quest/collections.tsv` | How long quest collection nodes take to gather and to return, for those that differ from the default row `0` (6 s and 30 s) |
 | `quest/task_items.tsv` | Items each quest task inserts (`완료시삽입아이템`) and deletes (`완료시삭제아이템`) on completion. The extractor merges them into every supported task. |
 | `quest/jump_groups.tsv` | Quests that "Skip this for now" finishes together (`QuestJumpGroup`), in the order they follow each other |
 | `quest/complete_buttons.tsv` | `StrSheet_Quest` string of the conversation button that completes each task (`완료버튼Text`) |

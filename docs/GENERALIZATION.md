@@ -9,7 +9,7 @@
 | Consumable cooldown | `ItemData@coolTime` and `@coolTimeGroup` | An accepted use begins the declared duration. Positive groups share lockout within the visit. The client gets the used item ID, and items without a timer skip the cooldown packet. GF item `6552` has 10 seconds and group 66. |
 | Quest item mixing | `ItemData@itemMixId` to `ItemMixData@progressTime` and `@progressSocial` | Needle and Thread resolves recipe `801` to 5,000 ms and social 37. Explicit quest task overrides retain priority. The GF contract start and execute exchange still need wire evidence. |
 
-Gathering and work-object interaction radii, synthesized quest gathering timers, area-of-interest margins, NPC spawn grace, root-motion stop distance and service limits remain emulator defaults pending independent evidence. The GF shape speeds provide a movement baseline. Terrain navigation and the territory-specific area-of-interest origin still need reconstruction.
+Area-of-interest margins, NPC spawn grace, root-motion stop distance and the remaining service limits listed below stay emulator defaults pending independent evidence. The GF shape speeds provide a movement baseline. Terrain navigation and the territory-specific area-of-interest origin still need reconstruction.
 
 This plan replaces per-ID branches in the Rust server with rules driven by the GF DataCenter catalog and the curated tables in [`assets/game`](../assets/game/README.md). Each entry names the current special case, the data that describes the behavior for every case, and the replacement.
 
@@ -52,9 +52,9 @@ Open, with the data that can replace them:
 | NPC walk 60, run 160, step 36 and 12 | `npcs.rs` | `NpcData/Template/Stat@walkSpeed`, `@runSpeed` | `combat/npc/speeds.tsv` supplies non-default walk/run pairs with `60`/`110` as the default. |
 | NPC attack fallbacks: damage `level × 18 + 25`, duration 600–10,000 ms, hit delay at least 150 ms | `npcs.rs` | Authored NPC skills | Fallback usage is already recorded. Remove the fallbacks once the catalog covers the observed NPCs. |
 | Player stage duration clamp 150–10,000 ms | `combat/` | Authored stage durations | Same approach as the NPC clamps above. |
-| Companion stop range 95 and speed 220 | `companions.rs` | `WorldData/FollowConfig` (60, 110 and 500) is a candidate | Not yet established that it applies to companions. |
-| Visibility radius 1,200 and despawn 1,500 | `npcs.rs` | No catalog source found | Keep until a client or catalog source is found. |
-| Party size 5, invitation timeout 30 s, 55 glyph points, 72 warehouse slots, return-to-village point | `party.rs`, `services.rs`, `inventory.rs` | No `WorldData` or `CrestData` field found. `WorldData/VillagePos` and `GlobalSysReturn` hold other return points. | Open. |
+| Companion stop range 95 and speed 220 | `companions.rs` | `ServantConfig/ServantAi@distMarginFromOwner` (60), not in GF. `WorldData/FollowConfig` is not it: only the client reads it, for following another player | The rule is known (third pass, below) but needs the body radius of the companion, which a configured companion does not have. |
+| NPC visibility 2,048 (4,096 for wide broadcasters) and despawn 512 later; players see everyone in the zone | `npcs/presentation.rs`, `peers.rs` | A grid of 2,048-unit cells, 3×3 around the viewer, 5×5 for wide broadcasters | Kept, see the third pass below. |
+| 55 glyph points, return-to-village point | `services.rs` | No `WorldData` or `CrestData` field found. `WorldData/VillagePos` and `GlobalSysReturn` hold other return points. | Open. |
 
 ### Second pass (2026-12-04)
 
@@ -67,7 +67,43 @@ Replaced with GF DataCenter data:
 | Skirmish Running `9020100` applies `90300` after 300 ms to Castanic characters | `Targeting` areas of type `me` apply their `AbnormalityOnCommon` to the caster at the targeting time, and `abnormalityOnShot` applies at its invoke time. 7,827 player skills carry such buffs. The Aman Archer variant applies `90400`, not `90300`. |
 | NPC skill duration 4.5 s and stage 4 s caps, root motion 0 | `AnimationData` clip lengths and distances (catalog format 10). |
 
-Still open: the Needle and Thread recipe special case `(59902, 7, 81252)`, gathering range 350 and 2 s and 15 s timers, work object range 350, the 10 s default item cooldown, the visibility radii, NPC walk and run speeds, MP regeneration and the party, glyph and warehouse limits.
+Still open: the Needle and Thread recipe special case `(59902, 7, 81252)`, NPC walk and run speeds, MP regeneration and the glyph limit.
+
+### Third pass: checked values (2026-12-22)
+
+Where the GF client ships a value, the GF DataCenter wins; the rest are curated.
+
+| Value | Before | Now | Source |
+|---|---|---|---|
+| Party invitation | 30 s, noticed only when answered | 20 s, then withdrawn on both sides | Rule of the party contract; `party_invite_sec` |
+| Dice roll for a rare drop | 30 s | 60 s, plus half a second for late answers | `DroppedItem@divideSec`; `party_roll_sec` |
+| Party board | 10 listings per page, 64 characters, whole search text | 16 per page, 60 characters, any word of the search, own listing first | Rules of the board |
+| Private channel members | No limit | 100 | Rule of the chat channels |
+| Saved teleport positions | 20 | 15 | GF `WorldData/BookmarkTeleport@maxTeleportPosCount` |
+| Gathering range | 350, in space | 70 over the ground, 150 up or down | GF `WorldData/ActionKey` `Collect@interactionDist` (40) plus 30; `interact_*` |
+| Work object range | 350, checked at the start and the end | 100 over the ground (`WorkObject@interactionDist` 70 plus 30), or the object's own `volumeInteractionDist`; 150 up or down; checked at the start | GF `WorldData/ActionKey` and `WorkObjectData` (catalog format 61) |
+| Quest gathering time and respawn | 2 s and 15 s for all | Per node, usually 6 s and 30 s; Sticky Grass 2 s and 3 s | `quest/collections.tsv`: `neededPickTimePoint` over the skill's `gatherPoint` in seconds, at least 2 s, and the territory's `respawnTime` |
+| Revival | In place, at full MP, never on its own | At the revive point of the section where the player died, with the MP it had, and on its own after 30 min; 30 % HP is cut to a whole number | `area/revive_points.tsv` (`Section@recallRevivePos` within the GF sections; a missing continent or position comes from the section or area around it); `Revival@autoRevivalTime` |
+| Anger rate bands | Even thirds of the HP | Low below 30 %, medium below 60 %, high above | Rule of the anger gauge; `anger_low_hp`, `anger_high_hp` |
+| Aggro decay of 9 % plus 3 each second | As now | Unchanged, now confirmed | `Aggro@aggroDecreaseRate`, `@basicAggroDecreaseAmount` |
+| Default item cooldown of 10 s | Already gone | Items without `coolTime` have none | GF `ItemData` |
+| Party size, private channels per player, warehouse page, mailbox | 5, 8, 72 slots, 100 parcels | Unchanged, now confirmed | Rules of the party, chat and warehouse; `Parcel@maxRecvListCnt` |
+
+Checked without a change:
+
+- NPC visibility. A grid of cells would show an NPC from 2,048 to 4,096 units away, depending on where the cell borders lie; the emulator shows it from 2,048 and keeps it 512 longer. The real grid would send 2.1 times as many NPCs (84 instead of 39 on average around the 42,002 standard spawns, 243 instead of 113 at the 95th percentile), while the client draws characters up to 2,500 units at most. The origin of the cells follows from server map data that are not at hand.
+- Player visibility. The same grid hides players outside the 3×3 block. The emulator shows everyone in the zone. Hiding them needs a spawn that carries mount, buffs, death and running actions, because a player coming back into view would lose them; until then the wider view is the smaller error.
+- Companions. A companion should start to walk when it is farther from its owner than 1.5 times both body radii plus 60, stops at 1.5 times both radii, and jumps to the owner after 5 s without arriving. Its speed comes from its template.
+- Player summons (leash 600, decoy radius 1,000). They follow and draw aggro through their AI scripts (`TargetMyOwner()`, `TargetMyOwnerTarget()`) and `SummonNpc@getAggroFromPc`. The scripts name no leash; what the server does with `getAggroFromPc` was not traced.
+- Eye heights for the line of sight (90 % of the body, at most 200). No authored value is known. Its view also ends at 500 units of height, or at the view range where that is shorter.
+- The 250 ms in which a chain skill still opens after the action's end is a deliberate allowance for latency.
+- Not looked up yet: NPC spawn grace (1.5 s), patrol dwell (3 s), root-motion stop distance (40), body gap (25), catch-back retry (10) and the 500 ms between gifts of a placed projectile.
+- A raid holds 30 members and a warehouse grows by pages of 72 slots up to eight; neither raids nor warehouse pages are modelled. Applications from the party board also lapse after 20 s; here they wait for an answer.
+- Revival: 25 continents with monsters name no point anywhere, 23 of them only GF has; there the player revives in place, as before. In each other place where GF spawns monsters the table gives the point the section rule gives. The other choices of the death window (dungeon retry, revival items, battlefields, guild wars) and the buff `Revival@abnormalityId` (`999996`) are not modelled. `Section@recallScrollPos` holds the return point of village scrolls and could replace the fixed village in `services.rs`.
+- NPC conversations: the authored range is 180 units over the ground (`NpcTalk@interactionDist` 150 plus 30) and 150 up or down, or the villager's own `villagerVolumeInteractionDist` and `villagerVolumeHalfHeight`. The emulator still allows 350, also for NPCs that stand in for a work object, because the catalog lacks the villager volumes.
+- Gathering tools, skills and buffs should shorten a pick, and ore and plants return after a random extra time. Neither is modelled. Four quest nodes (`561`, `917`-`919`) are authored without a respawn time and use the default.
+- A duel request has no authored time limit. The 30 s here stay, because no other rule was found.
+- The longest parcel title and body (64 and 1,000 characters) are the emulator's; only the client's input box was found to limit them.
 
 Quest marker icons, contract types and work-object states are protocol enumerations, not gameplay data, and stay as named constants.
 

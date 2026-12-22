@@ -30,6 +30,34 @@ pub fn hunt_credit_percent(
         .unwrap_or(100)
 }
 
+/// How a collection node is gathered (`quest/collections.tsv`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CollectionTiming {
+    /// Time a pick takes, before tools and bonuses.
+    pub gather_ms: u32,
+    /// Time until a gathered node returns.
+    pub respawn_ms: u32,
+}
+
+/// Timing of the collection template; unlisted ones use the default row `0`.
+pub fn collection_timing(template_id: i32) -> CollectionTiming {
+    static TABLE: OnceLock<HashMap<i32, CollectionTiming>> = OnceLock::new();
+    let table = TABLE.get_or_init(|| {
+        rows(crate::tables::COLLECTIONS)
+            .map(|row| {
+                (
+                    row.get(0),
+                    CollectionTiming {
+                        gather_ms: row.get(1),
+                        respawn_ms: row.get(2),
+                    },
+                )
+            })
+            .collect()
+    });
+    *table.get(&template_id).unwrap_or_else(|| &table[&0])
+}
+
 pub struct QuestBranchOption {
     pub automatic: bool,
     pub next_task: i32,

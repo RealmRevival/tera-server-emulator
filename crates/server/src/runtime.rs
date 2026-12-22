@@ -157,12 +157,17 @@ async fn run(
                         let _ = online.tick_duels(now);
                         let _ = online.tick_trades(now);
                     }
-                    // Party dice rolls whose window closed; drops nobody won go back down.
+                    // Party invitations nobody answered, and dice rolls whose window closed;
+                    // drops nobody won go back down.
                     if ticks.is_multiple_of((1000 / tick_ms).max(1)) {
-                        let unclaimed = sim_parties
-                            .lock()
-                            .expire_rolls(&sim_players.lock(), std::time::Instant::now())
-                            .unwrap_or_default();
+                        let unclaimed = {
+                            let mut parties = sim_parties.lock();
+                            let now = std::time::Instant::now();
+                            let _ = parties.expire_invites(now);
+                            parties
+                                .expire_rolls(&sim_players.lock(), now)
+                                .unwrap_or_default()
+                        };
                         if !unclaimed.is_empty() {
                             let mut npcs = sim_npcs.lock();
                             for drop in unclaimed {

@@ -6,6 +6,8 @@ aggro_first_by_view	20
 aggro_new_target_bonus	100
 aggro_return_distance	2500
 aggro_target_change_gap	50
+anger_high_hp	0.6
+anger_low_hp	0.3
 attack_stat_rate	0.01
 combat_timeout_pve_ms	15000
 combat_timeout_pvp_ms	20000
@@ -23,12 +25,17 @@ hit_count_damage_a	0.2
 hit_count_damage_b	1.25
 hp_recovery_interval_ms	3000
 hp_recovery_rate	0.005
+interact_collect_distance	70
+interact_height	150
+interact_work_object_distance	100
 loot_despawn_sec	60
 loot_distance	90
 loot_ownership_sec	45
 max_damage_penetration	0.8
 max_ignore_defence	33333
 max_skill_attack_advantage_level	65
+party_invite_sec	20
+party_roll_sec	60
 revival_auto_min	30
 revival_hp_rate	0.3
 type_attack_const	100000

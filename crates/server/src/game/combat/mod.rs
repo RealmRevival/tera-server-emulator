@@ -49,8 +49,8 @@ use hits::*;
 use loot::*;
 pub(crate) use loot::{loot_item_popup, take_drop};
 use placed::{Place, Placed, Placement};
-pub(crate) use revive::death_window;
 use revive::*;
+pub(crate) use revive::{death_window, return_and_revive, revival_time};
 use skills::*;
 
 /// Packed skill IDs carry the skill type in the high nibble above the template ID.

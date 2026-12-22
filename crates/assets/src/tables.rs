@@ -20,6 +20,7 @@ macro_rules! tables {
 
 tables! {
     ITEM_SECTIONS => "area/item_sections.tsv",
+    REVIVE_POINTS => "area/revive_points.tsv",
     FALL_TELEPORTS => "area/fall_teleport.tsv",
     ABNORMALITY_MAX_STACKS => "combat/abnormality_max_stacks.tsv",
     ABNORMALITY_STACK_TRIGGERS => "combat/abnormality_stack_triggers.tsv",
@@ -71,6 +72,7 @@ tables! {
     MONSTER_EXP => "progression/monster_exp.tsv",
     ABNORMALITY_TASKS => "quest/abnormality_tasks.tsv",
     BRANCHES => "quest/branches.tsv",
+    COLLECTIONS => "quest/collections.tsv",
     COMPLETE_BUTTONS => "quest/complete_buttons.tsv",
     FIXED_POSES => "quest/fixed_poses.tsv",
     HUNT_CREDIT => "quest/hunt_credit.tsv",

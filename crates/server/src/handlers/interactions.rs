@@ -8,6 +8,13 @@ use tera_protocol::{opcode, packets::*, wire::Packet};
 
 use crate::{session::ServerContext, world::Visit};
 
+/// Whether a player at `xyz` reaches `target`: within `distance` over the ground and 150 units up
+/// or down. Whole units count for the height.
+pub(crate) fn within_reach(xyz: [f32; 3], target: [f32; 3], distance: f32) -> bool {
+    let [dx, dy, dz] = std::array::from_fn(|axis| target[axis] - xyz[axis]);
+    dx.hypot(dy) <= distance && dz.trunc().abs() <= tera_assets::constant("interact_height") as f32
+}
+
 pub fn dispatch(
     ctx: &ServerContext,
     active: &mut Visit,
@@ -112,5 +119,22 @@ pub fn dispatch(
             Ok(Vec::new())
         }
         _ => Ok(Vec::new()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::within_reach;
+
+    #[test]
+    fn reach_is_measured_over_the_ground_and_in_height_apart() {
+        let node = [100.0, 200.0, 50.0];
+        assert!(within_reach([170.0, 200.0, 50.0], node, 70.0));
+        assert!(!within_reach([170.1, 200.0, 50.0], node, 70.0));
+        // Height does not add to the distance; parts of a unit are dropped.
+        assert!(within_reach([170.0, 200.0, 200.9], node, 70.0));
+        assert!(!within_reach([170.0, 200.0, 201.0], node, 70.0));
+        assert!(within_reach([170.0, 200.0, -100.9], node, 70.0));
+        assert!(!within_reach([170.0, 200.0, -101.0], node, 70.0));
     }
 }

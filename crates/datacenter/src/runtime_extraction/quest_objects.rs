@@ -240,6 +240,7 @@ fn work_objects(
                         .value("despawnAfterWork")
                         .map(|_| attrs.flag("despawnAfterWork")),
                     prepare_ms: attrs.integer("prepareDuration", 0).max(0) as u64,
+                    interaction_distance: attrs.float("volumeInteractionDist", 0.0).max(0.0),
                     locations: locations.clone(),
                     social_motion_id: attrs.integer("socialMotionId", 0),
                     visual_npc: None,

@@ -87,6 +87,10 @@ pub struct QuestWorkObject {
     pub despawn_after_work: Option<bool>,
     #[serde(default, deserialize_with = "null_to_default")]
     pub prepare_ms: u64,
+    /// `WorkObjectData@volumeInteractionDist`: how close a player must stand to start the work;
+    /// zero uses the common distance.
+    #[serde(default, deserialize_with = "null_to_default")]
+    pub interaction_distance: f32,
     #[serde(default, deserialize_with = "null_to_default")]
     pub locations: Vec<QuestPosition>,
     #[serde(default, deserialize_with = "null_to_default")]

@@ -71,6 +71,8 @@ pub struct Visit {
     speed_check: speed_check::SpeedCheck,
     /// When a player falling below a floating island is recalled if no report comes first.
     pub fall_recall_at: Option<tokio::time::Instant>,
+    /// When a dead player revives on its own.
+    revives_at: Option<tokio::time::Instant>,
     /// When and at what height the previous location report was.
     fall_last: Option<(tokio::time::Instant, f32)>,
     /// The highest point of the fall under way.
@@ -101,8 +103,11 @@ pub struct Visit {
     /// Quest state that lives only for the session: escorts, defences, hidden trackers and
     /// the cached journal.
     pub quest: QuestSession,
-    /// The last topology load ended a travel rather than the first entry.
+    /// The last topology load ended a travel rather than the first entry or a revival within
+    /// the continent.
     pub arrived_by_travel: bool,
+    /// The topology being loaded belongs to a revival within the continent.
+    pub(crate) reviving_here: bool,
     /// A teleport offer waiting for `C_REPLY_TELEPORT`.
     pub teleport_offer: Option<crate::teleports::TeleportOffer>,
     /// GM protection against incoming damage, kept across zone changes.
@@ -340,6 +345,7 @@ impl Visit {
                 speed_check: Default::default(),
                 reaction_report: Default::default(),
                 fall_recall_at: None,
+                revives_at: None,
                 fall_last: None,
                 falling_from: None,
                 movement_checks: true,
@@ -368,6 +374,7 @@ impl Visit {
                 },
                 teleport_offer: None,
                 arrived_by_travel: false,
+                reviving_here: false,
                 damage_guard: Default::default(),
                 achievement_events: Vec::new(),
                 party_size: 0,
@@ -626,7 +633,8 @@ impl Visit {
     pub fn handle(&mut self, code: u16, packet: &[u8]) -> io::Result<Vec<Vec<u8>>> {
         match code {
             opcode::C_LOAD_TOPO_FIN if !self.entered() => {
-                self.arrived_by_travel = self.phase == VisitPhase::Transferring;
+                self.arrived_by_travel = self.phase == VisitPhase::Transferring
+                    && !std::mem::take(&mut self.reviving_here);
                 self.phase = VisitPhase::Present;
                 self.publish()?;
                 let [x, y, z] = self.state.xyz;

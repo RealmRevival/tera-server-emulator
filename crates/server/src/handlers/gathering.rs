@@ -10,20 +10,18 @@ use std::{
 };
 
 use tera_database::SavedQuest;
-use tera_datacenter::{GatheringNode, QuestPosition, RuntimeCatalog, distance_squared};
+use tera_datacenter::{GatheringNode, QuestPosition, RuntimeCatalog};
 use tera_protocol::{opcode, packets::*, wire::Packet};
 use tokio::time::Instant;
 
 use crate::{
+    handlers::interactions::within_reach,
     inventory,
     persistence::{Database, with_database},
     quests,
     world::Visit,
 };
 
-const RANGE: f32 = 350.0;
-const QUEST_GATHER_MS: u64 = 2_000;
-const QUEST_RESPAWN_MS: u64 = 15_000;
 static NEXT_ID: AtomicU64 = AtomicU64::new(0x0000_D000_0000_0000);
 
 struct Node {
@@ -187,6 +185,12 @@ impl Gathering {
     }
 }
 
+/// Whether a player at `xyz` stands close enough to a node to gather it.
+fn in_pick_range(xyz: [f32; 3], node: [f32; 3]) -> bool {
+    let distance = tera_assets::constant("interact_collect_distance") as f32;
+    within_reach(xyz, node, distance)
+}
+
 impl QuestNode {
     fn spawn(&mut self) -> io::Result<Vec<u8>> {
         let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
@@ -205,8 +209,7 @@ impl QuestNode {
 
     fn in_range(&self, (zone, xyz): (i32, [f32; 3])) -> bool {
         self.position.zone_id == zone
-            && distance_squared([self.position.x, self.position.y, self.position.z], xyz)
-                <= RANGE * RANGE
+            && in_pick_range(xyz, [self.position.x, self.position.y, self.position.z])
     }
 }
 
@@ -278,7 +281,7 @@ pub fn sync_quest_collections(
 
 impl Node {
     fn in_range(&self, (zone, xyz): (i32, [f32; 3])) -> bool {
-        self.rule.zone_id() == zone && distance_squared(self.rule.xyz(), xyz) <= RANGE * RANGE
+        self.rule.zone_id() == zone && in_pick_range(xyz, self.rule.xyz())
     }
 }
 
@@ -330,14 +333,16 @@ pub fn dispatch(visit: &mut Visit, code: u16, packet: &[u8]) -> io::Result<Vec<V
             .encode()?,
         ]);
     }
-    if let Some((slot, _)) = visit
+    if let Some((slot, node)) = visit
         .gathering
         .quest_nodes
         .iter()
         .enumerate()
         .find(|(_, node)| node.needed && node.visible_id == Some(id) && node.in_range(location))
     {
-        let duration = Duration::from_millis(QUEST_GATHER_MS);
+        let duration = Duration::from_millis(u64::from(
+            tera_assets::collection_timing(node.template_id).gather_ms,
+        ));
         visit.gathering.attempt = Some(Attempt {
             target: AttemptTarget::Quest(slot),
             finishes: Instant::now() + duration,
@@ -458,7 +463,10 @@ pub async fn tick(
             let template_id = node.template_id;
             let zone_id = node.position.zone_id as u16;
             node.visible_id = None;
-            node.respawn = now + Duration::from_millis(QUEST_RESPAWN_MS);
+            node.respawn = now
+                + Duration::from_millis(u64::from(
+                    tera_assets::collection_timing(template_id).respawn_ms,
+                ));
             frames.push(finish_packet(user, visible_id, 3)?);
             frames.push(
                 S_DESPAWN_COLLECTION {
