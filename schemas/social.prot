@@ -347,6 +347,33 @@ packet C_REMOVE_BLOCKED_USER {
     uint32 ServerId;
 }
 
+# Ready check. The answer carries the number of the check it belongs to.
+packet C_CHECK_TO_READY_PARTY {
+}
+
+packet C_CHECK_TO_READY_PARTY_ANSWER {
+    int32 Check;
+    bool Ready;
+}
+
+struct ReadyMember {
+    uint32 ServerId = 2800;
+    uint32 PlayerId;
+    bool Ready;
+}
+
+# The answers known so far; `Start` asks the receiver.
+packet S_CHECK_TO_READY_PARTY {
+    array<ReadyMember> Members;
+    int32 Check;
+    bool Start;
+}
+
+packet S_CHECK_TO_READY_PARTY_FIN {
+    int32 Check;
+    bool Ready;
+}
+
 # A party marker: its colour and the marked creature (14-byte array entries).
 struct PartyMarker {
     uint16 Color;

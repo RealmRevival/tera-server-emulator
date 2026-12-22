@@ -330,6 +330,8 @@ impl Registry {
             C_DISMISS_PARTY => C_DISMISS_PARTY => Party,
             C_BAN_PARTY_MEMBER => C_BAN_PARTY_MEMBER => Party,
             C_CHANGE_PARTY_MANAGER => C_CHANGE_PARTY_MANAGER => Party,
+            C_CHECK_TO_READY_PARTY => C_CHECK_TO_READY_PARTY => Party,
+            C_CHECK_TO_READY_PARTY_ANSWER => C_CHECK_TO_READY_PARTY_ANSWER => Party,
             C_PARTY_MARKER => C_PARTY_MARKER => Party,
             C_PARTY_LOOTING_METHOD => C_PARTY_LOOTING_METHOD => Party,
             C_REGISTER_PARTY_INFO => C_REGISTER_PARTY_INFO => Party,

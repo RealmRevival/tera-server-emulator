@@ -1,5 +1,10 @@
 # TERA GF 115.02 Network & Launcher Protocol
 
+## Ready check (2026-12-22)
+
+- Static reading of the GF `115.02` client: `S_CHECK_TO_READY_PARTY` is an array of 13-byte entries (server, player, ready), the number of the check and a byte that opens the question. The client first clears every member's state, so members without an answer are left out of the array. `S_CHECK_TO_READY_PARTY_FIN` is a number the client does not read and the result.
+- `C_CHECK_TO_READY_PARTY` is empty. `C_CHECK_TO_READY_PARTY_ANSWER` echoes the number of the check before the answer. Neither carries a stamp.
+
 ## Friend requests (2026-12-22)
 
 - Static reading of the GF `115.02` client: `S_FRIEND_LIST` entries hold the kind at byte 0x3b (0 friend, 1 asked, 2 was asked), and the client opens the request question for kind 2. `S_ADD_FRIEND` has 40 bytes before the name (the schema had 26). The historical server does not send it for requests, and neither does this one.

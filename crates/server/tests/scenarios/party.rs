@@ -400,3 +400,101 @@ async fn who_leaves_the_party_loses_its_drops() {
     assert_eq!(looted(&mut party.clara).await, PLAIN as i32);
     party.finish().await;
 }
+
+fn ready(check: i32, ready: bool) -> C_CHECK_TO_READY_PARTY_ANSWER {
+    C_CHECK_TO_READY_PARTY_ANSWER {
+        Check: check,
+        Ready: ready,
+    }
+}
+
+/// The members with an answer in `state`.
+fn answers(state: &S_CHECK_TO_READY_PARTY) -> Vec<(u32, bool)> {
+    let members = state.Members.iter();
+    members
+        .map(|member| (member.PlayerId, member.Ready))
+        .collect()
+}
+
+#[tokio::test]
+async fn a_ready_check_collects_one_answer_per_member() {
+    let mut party = trio().await;
+    // Only the leader starts one.
+    party.boris.send(C_CHECK_TO_READY_PARTY {}).await;
+    party.alice.send(C_CHECK_TO_READY_PARTY {}).await;
+    let mut starts = Vec::new();
+    for client in party.all() {
+        let state = client.receive_next::<S_CHECK_TO_READY_PARTY>().await;
+        // The bytes the client reads: one entry of 13 bytes behind the header, with the server,
+        // the player and the answer.
+        let bytes = state.encode().unwrap();
+        assert_eq!((bytes.len(), &bytes[4..8]), (26, &[1, 0, 13, 0][..]));
+        assert_eq!(bytes[17..26], [0xf0, 0x0a, 0, 0, 1, 0, 0, 0, 1]);
+        assert_eq!(state.Check, 0);
+        starts.push(bytes[12]);
+    }
+    // The leader counts as ready and is not asked.
+    assert_eq!(starts, [0, 1, 1]);
+
+    // A second start, an answer to another check and a second answer are ignored.
+    party.alice.send(C_CHECK_TO_READY_PARTY {}).await;
+    party.boris.send(ready(7, false)).await;
+    party.boris.send(ready(0, true)).await;
+    party.boris.send(ready(0, false)).await;
+    for client in party.all() {
+        let state = client.receive_next::<S_CHECK_TO_READY_PARTY>().await;
+        assert_eq!(
+            (answers(&state), state.Start),
+            (vec![(1, true), (2, true)], false)
+        );
+    }
+    party.clara.send(ready(0, true)).await;
+    for client in party.all() {
+        let state = client.receive_next::<S_CHECK_TO_READY_PARTY>().await;
+        assert_eq!(answers(&state), [(1, true), (2, true), (3, true)]);
+        let end = client.receive_next::<S_CHECK_TO_READY_PARTY_FIN>().await;
+        assert_eq!(end.encode().unwrap()[4..], [1, 0, 0, 0, 1]);
+    }
+    party.finish().await;
+}
+
+#[tokio::test]
+async fn leaving_or_disconnecting_counts_as_not_ready() {
+    let mut party = trio().await;
+    party.alice.send(C_CHECK_TO_READY_PARTY {}).await;
+    for client in party.all() {
+        client.receive_next::<S_CHECK_TO_READY_PARTY>().await;
+    }
+    // Clara is ready but goes; the lead changes; the check goes on for Boris.
+    party.clara.send(ready(0, true)).await;
+    party.alice.receive_next::<S_CHECK_TO_READY_PARTY>().await;
+    party.clara.send(C_LEAVE_PARTY {}).await;
+    let state = party.alice.receive_next::<S_CHECK_TO_READY_PARTY>().await;
+    assert_eq!(answers(&state), [(1, true), (3, false)]);
+    party
+        .alice
+        .send(C_CHANGE_PARTY_MANAGER {
+            PlayerId: 2,
+            ..Default::default()
+        })
+        .await;
+    party.alice.receive_next::<S_CHANGE_PARTY_MANAGER>().await;
+    party.boris.send(ready(0, true)).await;
+    for client in [&mut party.alice, &mut party.boris] {
+        let end = client.receive_next::<S_CHECK_TO_READY_PARTY_FIN>().await;
+        assert!(!end.Ready);
+    }
+
+    // The new leader starts the next check, and Alice's connection breaks.
+    party.boris.send(C_CHECK_TO_READY_PARTY {}).await;
+    let state = party.boris.receive_next::<S_CHECK_TO_READY_PARTY>().await;
+    assert_eq!((state.Check, answers(&state)), (1, vec![(2, true)]));
+    drop(party.alice);
+    let end = party
+        .boris
+        .receive_next::<S_CHECK_TO_READY_PARTY_FIN>()
+        .await;
+    assert!(!end.Ready);
+    drop((party.boris, party.clara));
+    party.server.await.unwrap();
+}

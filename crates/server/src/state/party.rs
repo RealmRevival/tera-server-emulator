@@ -6,6 +6,7 @@
 
 mod board;
 mod loot;
+mod ready;
 mod rolls;
 
 pub use loot::{DropOwners, Pickup};
@@ -48,6 +49,8 @@ pub struct Directory {
     quest_shares: HashMap<i32, QuestShare>,
     board: board::Board,
     rolls: rolls::Rolls,
+    /// The ready checks of each party that ever started one.
+    checks: HashMap<u64, ready::ReadyCheck>,
 }
 
 pub type Parties = Arc<Mutex<Directory>>;
@@ -512,7 +515,8 @@ impl Directory {
             send(member, left.clone());
         }
         publish_leave(&removed)?;
-        if members.len() == 1 {
+        self.leave_check(id, player)?;
+        if self.groups[&id].len() == 1 {
             self.dissolve(id)
         } else {
             self.publish(id)
@@ -525,6 +529,8 @@ impl Directory {
         self.looting.remove(&id);
         self.turns.remove(&id);
         self.close_rolls(id);
+        self.settle_check(id, None, false)?;
+        self.checks.remove(&id);
         for member in self.groups.remove(&id).unwrap_or_default() {
             self.heirs.insert(member.id, id);
             publish_leave(&member)?;
@@ -545,10 +551,14 @@ impl Directory {
         Ok(())
     }
 
-    /// Member management requests (leave, kick, leader change, looting, markers, chat).
+    /// Member management requests (leave, kick, leader change, looting, ready checks,
+    /// markers).
     pub(crate) fn manage(&mut self, code: u16, player: i32, packet: &[u8]) -> io::Result<()> {
         if code == opcode::C_LEAVE_PARTY {
             return self.leave(player);
+        }
+        if code == opcode::C_CHECK_TO_READY_PARTY_ANSWER {
+            return self.answer_check(player, packet);
         }
         let Some(id) = self.group(player) else {
             return Ok(());
@@ -559,6 +569,7 @@ impl Directory {
         }
         match code {
             opcode::C_DISMISS_PARTY => self.dissolve(id)?,
+            opcode::C_CHECK_TO_READY_PARTY => self.start_check(id)?,
             opcode::C_BAN_PARTY_MEMBER => {
                 // Nobody loses a drop the party is rolling for by being kicked.
                 if self.rolls.running(id) {
