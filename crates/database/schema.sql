@@ -226,17 +226,31 @@ CREATE TABLE IF NOT EXISTS quest_repeat_counts (
 CREATE TABLE IF NOT EXISTS character_parcels (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     character_id INTEGER NOT NULL,
+    recipient TEXT NOT NULL,
+    -- 0 for mail from the system.
+    sender_id INTEGER NOT NULL DEFAULT 0,
     sender TEXT NOT NULL,
+    -- The sender still has it among the sent mails.
+    sender_lists INTEGER NOT NULL DEFAULT 0,
     title TEXT NOT NULL,
     body TEXT NOT NULL,
     money INTEGER NOT NULL DEFAULT 0,
-    item_id INTEGER NOT NULL DEFAULT 0,
-    item_amount INTEGER NOT NULL DEFAULT 0,
     status INTEGER NOT NULL DEFAULT 0,
-    claimed INTEGER NOT NULL DEFAULT 0,
-    created_at INTEGER NOT NULL DEFAULT 0
+    was_read INTEGER NOT NULL DEFAULT 0,
+    sent_at INTEGER NOT NULL
+);
+-- What was attached. While the contents wait, the instances lie in the recipient's mail container.
+CREATE TABLE IF NOT EXISTS parcel_items (
+    parcel INTEGER NOT NULL REFERENCES character_parcels(id) ON DELETE CASCADE,
+    slot INTEGER NOT NULL,
+    instance INTEGER NOT NULL,
+    item_id INTEGER NOT NULL,
+    amount INTEGER NOT NULL,
+    enchant INTEGER NOT NULL,
+    PRIMARY KEY (parcel, slot)
 );
 CREATE INDEX IF NOT EXISTS idx_parcels_char ON character_parcels(character_id);
+CREATE INDEX IF NOT EXISTS idx_parcels_sender ON character_parcels(sender_id);
 CREATE TABLE IF NOT EXISTS character_achievement_events (
     character_id INTEGER NOT NULL,
     template_id INTEGER NOT NULL,

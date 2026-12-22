@@ -12,7 +12,10 @@ mod settings;
 pub use contacts::{Contact, ContactList};
 pub use inventory::{Container, ExpandOutcome, ExpansionCost, Item, ItemSlot, MoveItem};
 pub use journal::SavedQuest;
-pub use parcels::{NewParcel, Parcel, SendParcel};
+pub use parcels::{
+    Attachment, Letter, MailPage, Mailbox, NewParcel, PARCEL_SLOTS, Parcel, ParcelItem, ParcelKind,
+    ParcelStatus, SendParcel, TakeParcel,
+};
 pub use quest_progress::{
     CharacterProgression, QuestEffects, QuestEvent, QuestItemChange, QuestItemMode, QuestRecovery,
     QuestRestore, QuestStart, QuestTransition, QuestTravel,

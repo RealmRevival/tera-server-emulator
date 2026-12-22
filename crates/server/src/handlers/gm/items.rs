@@ -153,9 +153,12 @@ pub(super) async fn run(
                 .map_err(io::Error::other)
             })
             .await?;
+            if id.is_some() {
+                crate::handlers::mail::notify(ctx.db.clone(), &ctx.players, target.id).await?;
+            }
             let Some(id) = id else {
                 return Ok(Outcome::fail(format!(
-                    "{amount} of item #{item} do not fit {target_name}'s inventory. Send at least one and at most a bag full."
+                    "{amount} of item #{item} do not fit a parcel. It holds up to five full stacks."
                 )));
             };
             Ok(Outcome::done(
@@ -170,9 +173,9 @@ pub(super) async fn run(
                 let mut claimed = 0;
                 for parcel in parcels
                     .iter()
-                    .filter(|parcel| !parcel.claimed && only.is_none_or(|id| id == parcel.id))
+                    .filter(|parcel| only.is_none_or(|id| id == parcel.id))
                 {
-                    if db
+                    if let tera_database::TakeParcel::Taken { .. } = db
                         .claim_parcel(owner, parcel.id)
                         .map_err(io::Error::other)?
                     {

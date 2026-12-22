@@ -61,25 +61,34 @@ async fn crests_parcels_web_shop_and_unstuck_persist_and_roundtrip() {
     );
 
     // 2. Native Mail / Parcel UI: list, open, claim money + item, delete.
+    assert_eq!((client.mail.Unread, client.mail.ReadUnclaimed), (1, 0));
+    client
+        .send(C_REQUEST_CONTRACT {
+            Type: 8,
+            ..Default::default()
+        })
+        .await;
+    let mailbox = client.receive_next::<S_REQUEST_CONTRACT>().await.Id;
     client.send(C_LIST_PARCEL::default()).await;
-    let list = client.receive::<S_LIST_PARCEL>().await;
-    assert_eq!(list.TotalCount, 1);
+    let list = client.receive::<S_LIST_PARCEL_EX>().await;
+    assert_eq!((list.Total, list.Pages), (1, 1));
+    let entry = &list.Parcels[0];
     assert_eq!(
-        (list.Messages[0].Id, list.Messages[0].Money),
-        (parcel_id, 500)
+        (entry.Id, entry.Title.as_str(), entry.Money),
+        (parcel_id, "Welcome", 500)
     );
+    assert_eq!((entry.Items[0].Item, entry.Items[0].Amount), (777, 2));
 
     client.send(C_SHOW_PARCEL_MESSAGE { Id: parcel_id }).await;
     let msg = client.receive::<S_SHOW_PARCEL_MESSAGE>().await;
-    assert_eq!(
-        (msg.Id, msg.Title.as_str(), msg.Items[0].Id),
-        (parcel_id, "Welcome", 777)
-    );
+    assert_eq!((msg.Id, msg.Body.as_str()), (parcel_id, "Starter gift"));
+    let counters = client.receive::<S_PARCEL_READ_RECV_STATUS>().await;
+    assert_eq!((counters.Unread, counters.ReadUnclaimed), (0, 1));
 
     client
         .send(C_RECV_PARCEL {
+            ContractId: mailbox,
             Id: parcel_id,
-            ..Default::default()
         })
         .await;
     let recvd = client.receive::<S_RECV_PARCEL>().await;
@@ -87,17 +96,17 @@ async fn crests_parcels_web_shop_and_unstuck_persist_and_roundtrip() {
     client.expect(opcode::S_INVEN_USERDATA).await;
     let bag = client.receive::<S_ITEMLIST>().await;
     assert_eq!((bag.Items[0].Id, bag.Items[0].Amount), (777, 2));
-    client.expect(opcode::S_ITEMLIST).await;
-    client.expect(opcode::S_USER_ITEMLEVEL_INFO).await;
+    client.receive_next::<S_PARCEL_READ_RECV_STATUS>().await;
 
     client
         .send(C_DELETE_PARCEL {
             Ids: vec![ParcelIdEntry { Id: parcel_id }],
+            ContractId: mailbox,
+            SentBox: false,
         })
         .await;
-    let deleted = client.receive::<S_DELETE_PARCEL>().await;
-    assert_eq!(deleted.Ids.len(), 1);
-    assert_eq!(deleted.Ids[0].Id, parcel_id);
+    assert!(client.receive::<S_DELETE_PARCEL>().await.Success);
+    client.receive_next::<S_PARCEL_READ_RECV_STATUS>().await;
 
     // 3. Native TERA Store (contract 63, categories, 3D-preview item IDs, detail, purchase, close).
     client
@@ -316,104 +325,6 @@ async fn achievements_count_events_check_states_and_pay_rewards() {
     );
     assert_eq!(store.achievement_events(1).unwrap()[&(1001, 0)], 1);
     assert_eq!(store.title(1).unwrap(), 77);
-}
-
-#[tokio::test]
-async fn a_parcel_reaches_the_other_character_with_the_attached_items() {
-    let temp = tempfile::tempdir().unwrap();
-    let path = temp.path().join("test.db");
-    let db = empty_inventory_fixture(&path);
-    rusqlite::Connection::open(&path)
-        .unwrap()
-        .execute_batch(
-            "INSERT INTO inventory_items(character_id,item_id,container,slot,amount)
-             VALUES (1,777,0,0,5),(1,888,0,1,1);",
-        )
-        .unwrap();
-    std::fs::write(
-        temp.path().join("item_metadata.json"),
-        r#"{"equipment":{},"categories":{},"cooldowns":{},"untradable":[888]}"#,
-    )
-    .unwrap();
-    let catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
-    let (address, server) = host_test_world(db.clone(), Arc::new(catalog), None, 2).await;
-    let mut alice = TestClient::connect(address, "first", 1).await;
-    let mut boris = TestClient::connect(address, "second", 2).await;
-    let stacks = |db: &Database| {
-        let items = db.lock().items(1, tera_database::Container::Inventory);
-        items
-            .unwrap()
-            .into_iter()
-            .map(|item| (item.db_id as u64, item.template, item.amount))
-            .collect::<Vec<_>>()
-    };
-    let (plain, bound) = (stacks(&db)[0].0, stacks(&db)[1].0);
-
-    alice
-        .send(C_REQUEST_CONTRACT {
-            Type: 8,
-            ..Default::default()
-        })
-        .await;
-    let contract = alice.receive_next::<S_REQUEST_CONTRACT>().await;
-    assert_eq!(contract.Type, 8);
-    let attach = |stack: u64, item: u32, amount: u32| C_SET_SEND_PARCEL_ITEM {
-        ContractId: contract.Id,
-        DbId: stack,
-        ItemId: item,
-        Amount: amount,
-    };
-    let letter = |to: &str| C_SEND_PARCEL {
-        Recipient: to.into(),
-        Title: "Supplies".into(),
-        Body: "For the road".into(),
-        ContractId: contract.Id,
-    };
-    let message = |name: &str| tera_protocol::sysmsg::format(name, &[]);
-
-    // An item that cannot be passed on is refused when attached.
-    alice.send(attach(bound, 888, 1)).await;
-    let refused = alice.receive_next::<S_SYSTEM_MESSAGE>().await;
-    assert_eq!(refused.Message, message("SMT_CANNOT_PARCEL_THISITEM"));
-    // So is more than the stack holds, and nothing leaves the bag.
-    alice.send(attach(plain, 777, 6)).await;
-    alice.send(letter("Boris")).await;
-    let refused = alice.receive_next::<S_SYSTEM_MESSAGE>().await;
-    assert_eq!(refused.Message, message("SMT_CANNOT_PARCEL_THISITEM"));
-    alice.send(attach(plain, 777, 2)).await;
-    for (to, answer) in [
-        ("Nobody", "SMT_CANNOT_SENDPARCEL_NO_RECEIVER"),
-        ("Alice", "SMT_CANNOT_SENDPARCEL_MYSELF"),
-    ] {
-        alice.send(letter(to)).await;
-        let refused = alice.receive_next::<S_SYSTEM_MESSAGE>().await;
-        assert_eq!(refused.Message, message(answer));
-    }
-    assert_eq!(stacks(&db), [(plain, 777, 5), (bound, 888, 1)]);
-
-    alice.send(letter("boris")).await;
-    let sent = alice.receive_next::<S_SYSTEM_MESSAGE>().await;
-    assert_eq!(sent.Message, message("SMT_SENDPARCEL_SUCCESS"));
-    let closed = alice.receive_next::<S_CANCEL_CONTRACT>().await;
-    assert_eq!((closed.Type, closed.Id), (8, contract.Id));
-    assert_eq!(stacks(&db), [(plain, 777, 3), (bound, 888, 1)]);
-
-    let waiting = boris.receive_next::<S_PARCEL_READ_RECV_STATUS>().await;
-    assert_eq!((waiting.Unread, waiting.ReadUnclaimed), (1, 0));
-    let parcel = db.lock().list_parcels(2).unwrap().remove(0);
-    assert_eq!(
-        (parcel.sender.as_str(), parcel.title.as_str()),
-        ("Alice", "Supplies")
-    );
-    assert_eq!((parcel.item_id, parcel.item_amount), (777, 2));
-    // The contract ended with the parcel, so a repeated send does nothing.
-    alice.send(letter("Boris")).await;
-    alice.send(C_LIST_PARCEL::default()).await;
-    alice.receive_next::<S_LIST_PARCEL>().await;
-    assert_eq!(db.lock().list_parcels(2).unwrap().len(), 1);
-    drop(alice);
-    drop(boris);
-    server.await.unwrap();
 }
 
 #[tokio::test]

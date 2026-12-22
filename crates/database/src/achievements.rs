@@ -9,10 +9,10 @@ use crate::{
     ContactList, Store,
     inventory::{
         Container,
-        changes::{add_item, bag_holds, change_balance},
+        changes::{add_item, change_balance},
         expansion::grow,
     },
-    parcels::{NewParcel, insert_parcel},
+    parcels::{NewParcel, insert_parcel, parcel_holds},
 };
 
 impl Store {
@@ -193,13 +193,13 @@ impl Store {
                 mailed.push((item, amount));
             }
         }
-        // One parcel per bagful; the first also carries money that did not fit.
+        // As many parcels as the items need; the first also carries money that did not fit.
         if mailed.is_empty() && mailed_money > 0 {
             mailed.push((0, 0));
         }
         let body = format!("Reward for achievement #{achievement}; your inventory was full.");
         for (item, mut left) in mailed {
-            let most = bag_holds(&tx, owner, item)?;
+            let most = parcel_holds(&tx, item)?;
             loop {
                 let parcel = NewParcel {
                     sender: "Achievements",

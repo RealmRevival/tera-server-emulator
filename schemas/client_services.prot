@@ -368,53 +368,64 @@ packet S_STORE_SELL_LIST {
     bool CanBuy = true;
 }
 
-# Native Mail / Parcel UI
+# Native Mail / Parcel UI. The handler of S_LIST_PARCEL is empty in the GF client.
 packet C_LIST_PARCEL {
-    int32 Type = 0;
+    # 0 received, 1 sent
+    int32 Box = 0;
     int32 Page = 0;
-    bool Unk = false;
+    bool OnlyUnfinished = false;
+}
+
+struct ParcelItemEntry {
+    int64 DbId = 0;
+    int32 Item;
+    int32 Amount = 1;
+    bool Masterpiece = false;
+    int32 UnidentifiedGrade = 0;
+    int32 EnchantCount = 0;
+    bool Awakened = false;
 }
 
 struct ParcelListEntry {
-    string Sender = "";
+    array<ParcelItemEntry> Items;
+    # The sender in the box of received mails, the recipient in the box of sent ones
+    string Other = "";
     string Title = "";
     uint32 Id;
+    # 0 letter, 1 with items or money
     int32 Type = 0;
+    # 0 unread, 1 read with contents inside, 2 finished, 4 deleted by the recipient
     int32 Status = 0;
-    int32 ExpireTime = 0;
+    int64 SentAt = 0;
     int64 Money = 0;
+    int64 AskedMoney = 0;
+    int64 ExpiresAt = 0;
+    bool WasRead = false;
 }
 
-packet S_LIST_PARCEL {
-    array<ParcelListEntry> Messages;
-    int32 Type = 0;
-    int32 TotalCount = 0;
+packet S_LIST_PARCEL_EX {
+    array<ParcelListEntry> Parcels;
+    int32 Box = 0;
     int32 Page = 0;
+    int32 Pages = 1;
+    int32 Total = 0;
 }
 
 packet C_SHOW_PARCEL_MESSAGE {
     uint32 Id;
 }
 
-struct ParcelItemEntry {
-    int32 Id;
-    int32 Amount = 1;
-    int32 Enchant = 0;
-}
-
+# Sender, title and contents come from the list.
 packet S_SHOW_PARCEL_MESSAGE {
-    array<ParcelItemEntry> Items;
-    string Sender = "";
-    string Title = "";
     string Body = "";
     uint32 Id;
-    int32 Type = 0;
-    int64 Money = 0;
 }
 
+# The client announces new mail itself when Unread rises, unless Silent.
 packet S_PARCEL_READ_RECV_STATUS {
-    uint32 Unread;
-    uint32 ReadUnclaimed;
+    int32 Unread;
+    int32 ReadUnclaimed;
+    bool Silent = false;
 }
 
 packet C_SEND_PARCEL {
@@ -435,13 +446,13 @@ packet C_SET_SEND_PARCEL_ITEM {
 
 packet C_RECV_PARCEL {
     stamp Stamp;
-    uint32 ContractId = 0;
+    int32 ContractId = 0;
     uint32 Id;
 }
 
 packet S_RECV_PARCEL {
-    uint32 Id;
     bool Success = true;
+    uint32 Id;
 }
 
 struct ParcelIdEntry {
@@ -450,8 +461,12 @@ struct ParcelIdEntry {
 
 packet C_DELETE_PARCEL {
     array<ParcelIdEntry> Ids;
+    int32 ContractId = 0;
+    bool SentBox = false;
 }
 
+# The client asks for the list again, whatever Success says.
 packet S_DELETE_PARCEL {
-    array<ParcelIdEntry> Ids;
+    bool SentBox = false;
+    bool Success = true;
 }
