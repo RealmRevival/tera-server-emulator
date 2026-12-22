@@ -402,7 +402,10 @@ pub fn critical_chance(attacker: &Attacker, defender: &Defender, hit: &Hit) -> f
 /// Players gain critical chance against lower-level NPCs and lose it against higher-level ones.
 /// The penalty sign for higher-level targets is inferred from the table names.
 fn critical_level_adjust(attacker: &Attacker, defender: &Defender) -> f64 {
-    if !attacker.is_player() || matches!(defender.kind, DefenderKind::Player { .. }) {
+    let DefenderKind::Npc { tier, .. } = defender.kind else {
+        return 0.0;
+    };
+    if !attacker.is_player() {
         return 0.0;
     }
     let gap = f64::from(attacker.level - defender.level);
@@ -410,7 +413,7 @@ fn critical_level_adjust(attacker: &Attacker, defender: &Defender) -> f64 {
         let weak = level_adjust("critical", "weak");
         (gap * weak.pve).min(weak.pve_max)
     } else if gap < 0.0 {
-        let strong = level_adjust("critical", "strong");
+        let strong = level_adjust("critical", strong_row(tier));
         -(-gap * strong.pve).min(strong.pve_max)
     } else {
         0.0
@@ -522,16 +525,21 @@ pub fn defence(defender: &Defender, ignore_defence_rate: f64) -> f64 {
     (basic * (1.0 - ignore_defence_rate.clamp(0.0, 1.0))).max(1.0)
 }
 
+/// Row of `combat/level_adjust.tsv` for monsters of `tier` above the player's level.
+fn strong_row(tier: EnemyTier) -> &'static str {
+    match tier {
+        EnemyTier::Solo => "strong_solo",
+        EnemyTier::LightParty => "strong_light_party",
+        EnemyTier::Elite => "strong",
+    }
+}
+
 /// Share the level gap adds to a hit or takes from it: attackers above their target gain damage,
 /// those below lose it. Levels do not count between players.
 fn level_gap(attacker: &Attacker, defender: &Defender) -> f64 {
     let strong = match (&attacker.kind, &defender.kind) {
         (AttackerKind::Player { .. }, DefenderKind::Player { .. }) => return 0.0,
-        (AttackerKind::Player { .. }, DefenderKind::Npc { tier, .. }) => match tier {
-            EnemyTier::Solo => "strong_solo",
-            EnemyTier::LightParty => "strong_light_party",
-            EnemyTier::Elite => "strong",
-        },
+        (AttackerKind::Player { .. }, DefenderKind::Npc { tier, .. }) => strong_row(*tier),
         (AttackerKind::Npc { .. }, _) => "strong",
     };
     let gap = f64::from(attacker.level - defender.level);
@@ -656,6 +664,29 @@ mod tests {
         let ratio = 52.0 / 180.0 * CRITICAL_CHANCE;
         assert!((front - (ratio + 0.015)).abs() < 1e-9);
         assert!((back - (1.6 * ratio + 0.015)).abs() < 1e-9);
+    }
+
+    #[test]
+    fn stronger_monsters_lower_the_critical_chance_by_their_tier() {
+        let warrior = Attacker::player(0, 60, 38, 38, 0);
+        // The same monster, ten levels above the player and on its level.
+        let lost = |zone, template, elite| {
+            let chance = |level| {
+                let monster = Defender::npc(zone, template, level, 1.0, NpcSize::Medium, elite);
+                critical_chance(&warrior, &monster, &hit(1.0, Direction::Front))
+            };
+            chance(60) - chance(70)
+        };
+        // Bahaar is elite, the second one is for a light party, the third for one player.
+        for (zone, template, elite, share) in [
+            (444, 2000, true, 0.05),
+            (3, 10, true, 0.025),
+            (7, 1000, true, 0.025),
+            (827, 5019, false, 0.025),
+        ] {
+            let lost = lost(zone, template, elite);
+            assert!((lost - share).abs() < 1e-9, "{zone}:{template} {lost}");
+        }
     }
 
     #[test]
