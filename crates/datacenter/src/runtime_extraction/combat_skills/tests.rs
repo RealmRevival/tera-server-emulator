@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 use super::*;
-use crate::StringTable;
+use crate::{StringTable, Value};
 
 fn element(name: u32, attrs: u32, count: u32, children: u32, child_count: u32) -> [u32; 6] {
     [
@@ -123,4 +123,29 @@ fn an_action_outlasts_its_animations_until_the_last_targeting() {
     assert_eq!(lasts(&[1_000], false, 400), [1_000]);
     assert_eq!(lasts(&[1_000], true, 3_000), [1_000]);
     assert!(lasts(&[], false, 3_000).is_empty());
+}
+
+#[test]
+fn skills_without_type_factors_count_both_attacks_once() {
+    let factors = |attributes: Vec<(&str, Value)>| {
+        type_factors(&Attributes(
+            attributes
+                .into_iter()
+                .map(|(name, value)| (name.to_string(), value))
+                .collect(),
+        ))
+    };
+    assert!(factors(Vec::new()).is_default());
+    assert_eq!(
+        factors(vec![
+            ("physicalFactor", Value::Float(0.8)),
+            ("magicalFactor", Value::Integer(0)),
+            ("skillDamageType", Value::Text("magical".into())),
+        ]),
+        TypeFactors {
+            physical: 0.8,
+            magical: 0.0,
+            damage_type: DamageType::Magical,
+        }
+    );
 }

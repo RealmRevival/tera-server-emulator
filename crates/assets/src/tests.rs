@@ -28,6 +28,21 @@ fn tables_parse_and_cover_every_class_and_level() {
     assert_eq!(cumulative_exp(3, 15), l1 + l2 + 15);
     assert_eq!(constant("type_attack_const"), 100_000.0);
     assert_eq!(npc_critical(0, 0).critical_resist, 180.0);
+    // Nightmare Undying Warlord; a siege gate only resists; Varkas has no such stats.
+    let warlord = npc_type_stats(3203, 1000);
+    assert_eq!(
+        (warlord.physical_attack, warlord.magical_attack),
+        (1_200_000.0, 0.0)
+    );
+    assert_eq!(
+        (warlord.physical_defence, warlord.magical_defence),
+        (90_000.0, 90_000.0)
+    );
+    assert_eq!(warlord.critical_power, 1.0);
+    // Ventarun of RK-9 Kennel (Hard).
+    assert_eq!(npc_type_stats(3034, 1000).critical_power, 1.2);
+    assert_eq!(npc_type_stats(116, 3000).physical_attack, 0.0);
+    assert_eq!(npc_type_stats(827, 5019), NpcTypeStats::default());
     assert_eq!(npc_speeds(0, 0), (60, 110));
     let leap = skill_air_reaction(10813, 60100, 0).expect("Valkyrie Leaping Slash knockup");
     assert!(leap.can_start);

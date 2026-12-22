@@ -27,7 +27,7 @@ use std::{
 
 use crate::{
     DamageType, Document, Element, NpcAttackSkill, PlayerSkill, ProjectileSpec, SelfAbnormality,
-    SkillAnimSeq, SkillArea, SkillImpact,
+    SkillAnimSeq, SkillArea, SkillImpact, TypeFactors,
     combat::{AllyAbnormality, NpcAttackFallbacks, NpcSkillGroup, SkillConnection, SkillPlacement},
 };
 
@@ -368,6 +368,18 @@ fn total_atk(attrs: &Attributes) -> f64 {
         .ok()
         .filter(|value| value.is_finite() && *value > 0.0)
         .unwrap_or(0.0)
+}
+
+fn type_factors(attrs: &Attributes) -> TypeFactors {
+    let factor = |field| {
+        let value = finite(attrs.float(field, 1.0), 1.0);
+        if value < 0.0 { 1.0 } else { value.min(20.0) }
+    };
+    TypeFactors {
+        physical: factor("physicalFactor"),
+        magical: factor("magicalFactor"),
+        damage_type: DamageType::parse(attrs.text("skillDamageType")),
+    }
 }
 
 /// Area power: a share of `totalAtk` when the authored

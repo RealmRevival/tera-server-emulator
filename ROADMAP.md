@@ -121,7 +121,9 @@ Everything below passes headless or encrypted loopback tests but has not been co
 - [ ] Action-specific hit cylinders and the projection geometry of other skill categories (walk reachability, path graphs, object-NPC body collision, height snapping, the speed check and fall recall are in place).
 - [ ] Perfect blocks with their counter-hit, attack skills that block while they run (`Defence@superArmor`), effects triggered by a block (passivities 210 and 252, abnormality effects 181-184), and the animations of a broken guard and Shield Wall.
 - [ ] Grant the passivities of crystals, item options, randomly drawn enchant effects and masterwork gear; each needs state saved per item. Crystals also need the rule that only the first passivity of a kind works.
-- [ ] Physical and magical attack and defence of end-game monsters (521 templates; stripped from GF, so a curated table), masterwork stat bonuses (need state per item), and the base value record the client reads for Mahtnan and Frost Flower gear.
+- [x] Physical and magical attack and defence of 521 end-game monsters, with the type factors of NPC skills and the abnormalities that change them.
+- [ ] Such stats for the bosses only GF has (no source), monster HP above 2,147,483,647 (cut by the extractor), the resistance cut of Debilitate and four other class debuffs (GF ships 0), and abnormalities on the power, endurance and critical stats of monsters.
+- [ ] Masterwork stat bonuses (need state per item), and the base value record the client reads for Mahtnan and Frost Flower gear.
 - [ ] Passivity conditions on the kind of reaction (stagger, knockdown), abnormalities of the target and critical hits taken; internal cooldowns. The strength of applied and received abnormalities (162, 228), damage reflection (203), HP and MP over time from gear (51, 52), critical resistance (105, 111), healing received (110, 169) and summon bonuses (227).
 - [ ] Validate damage formulas, rounding, per-NPC critical stats, effect stacking and further glyph and abnormality types against GF evidence. [Hardcoded value audit](docs/GENERALIZATION.md#hardcoded-value-audit-2026-12-03)
 

@@ -774,6 +774,7 @@ fn queued_impacts_revalidate_action_and_scope_and_only_apply_once() {
             skill_id: 1101,
             action_id: if cancelled { 2 } else { 1 },
             attacker: crate::damage::Attacker::npc(0, 0, 1, 0.0),
+            type_factors: Default::default(),
             impacts,
             ends_at: future,
             end_xyz: npc.xyz,
@@ -913,6 +914,50 @@ fn single_monster(hp: i64) -> NpcRegistry {
     let mut registry = NpcRegistry::default();
     registry.ensure_space(WorldSpace::Shared(5), &catalog);
     registry
+}
+
+#[test]
+fn abnormalities_change_the_type_stats_of_an_npc() {
+    let directory = tempfile::tempdir().unwrap();
+    std::fs::write(
+        directory.path().join("abnormalities.json"),
+        r#"[{"Id":1,"DurationMs":60000,"StatEffects":[
+              {"Type":1003,"Method":2,"Value":-20000.0},{"Type":1002,"Method":2,"Value":5000.0},
+              {"Type":1001,"Method":3,"Value":0.5}]}]"#,
+    )
+    .unwrap();
+    let catalog = Arc::new(RuntimeCatalog::from_cache(directory.path()).unwrap());
+    let mut registry = single_monster(1_000);
+    let id = *registry.npcs.keys().next().unwrap();
+    let npc = registry.npcs.get_mut(&id).unwrap();
+    // Nightmare Undying Warlord.
+    npc.template.key = tera_datacenter::QuestNpc {
+        hunting_zone_id: 3203,
+        template_id: 1000,
+    };
+    npc.template.defence = 8_960.0;
+    let by = super::events::Applied {
+        catalog: &catalog,
+        now: Instant::now(),
+        source: id,
+        caster: None,
+    };
+    assert!(!npc.apply_abnormality(1, 60_000, by).is_empty());
+    let attacker = crate::damage::Attacker::npc(3203, 1000, 73, 0.0)
+        .with_type_stats(&npc.stat_sheet(Instant::now(), &catalog));
+    assert_eq!(
+        (attacker.physical_attack, attacker.magical_attack),
+        (600_000.0, 5_000.0)
+    );
+    let defences = |registry: &NpcRegistry| {
+        let (defender, _) = registry
+            .defender(WorldSpace::Shared(5), id, [0.0; 3])
+            .unwrap();
+        (defender.physical_defence, defender.magical_defence)
+    };
+    assert_eq!(defences(&registry), (90_000.0, 90_000.0));
+    registry.catalog = Some(catalog);
+    assert_eq!(defences(&registry), (70_000.0, 90_000.0));
 }
 
 #[test]

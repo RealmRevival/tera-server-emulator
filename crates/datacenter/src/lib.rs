@@ -35,7 +35,7 @@ pub use combat::{
     NpcAttackPhase, NpcAttackSkill, NpcBehaviorRule, NpcLootBag, NpcLootItem, NpcRandomMove,
     NpcSize, NpcSpawn, NpcTemplate, PassiveTarget, PlayerSkill, ProjectileSpec, SelfAbnormality,
     SkillAnimSeq, SkillArea, SkillConnection, SkillDash, SkillDefence, SkillImpact, SkillPlacement,
-    StaminaDrain, SummonCommand, TargetAbnormality,
+    StaminaDrain, SummonCommand, TargetAbnormality, TypeFactors,
 };
 pub use combat_ai::{
     CategoryUse, Compare, NpcAiAction, NpcAiAttack, NpcAiCondition, NpcAiMove, NpcAiNext,

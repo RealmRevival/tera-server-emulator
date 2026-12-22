@@ -50,7 +50,7 @@ fn list<T: std::str::FromStr>(row: &Row, text: &str) -> Vec<T> {
 }
 
 /// NPC templates as `zone:template,template;zone:...`.
-fn npcs(row: &Row, column: usize) -> Vec<(u16, u32)> {
+pub(super) fn npcs(row: &Row, column: usize) -> Vec<(u16, u32)> {
     let mut keys = Vec::new();
     for entry in row.text(column).split(';') {
         let (zone, templates) = entry

@@ -308,14 +308,17 @@ impl NpcRegistry {
         if npc.space != space || !npc.alive || npc.template.defence <= 0.0 {
             return None;
         }
+        let defender = crate::damage::Defender::npc(
+            npc.template.key.hunting_zone_id,
+            npc.template.key.template_id,
+            npc.template.level,
+            npc.template.defence,
+            npc.template.size,
+        );
         Some((
-            crate::damage::Defender::npc(
-                npc.template.key.hunting_zone_id,
-                npc.template.key.template_id,
-                npc.template.level,
-                npc.template.defence,
-                npc.template.size,
-            ),
+            self.catalog.as_deref().map_or(defender, |catalog| {
+                defender.with_type_stats(&npc.stat_sheet(Instant::now(), catalog))
+            }),
             crate::damage::Direction::from_positions(npc.xyz, npc.heading, attacker),
         ))
     }

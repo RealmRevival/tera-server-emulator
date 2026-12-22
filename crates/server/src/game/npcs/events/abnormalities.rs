@@ -129,6 +129,17 @@ impl SpawnedNpc {
         }
         sheet.set(Stat::Impact, own.strength);
         sheet.set(Stat::Balance, own.resistance);
+        let types = tera_assets::npc_type_stats(key.hunting_zone_id, key.template_id);
+        for (stat, value) in [
+            (Stat::PhysicalAttack, types.physical_attack),
+            (Stat::MagicalAttack, types.magical_attack),
+            (Stat::PhysicalDefence, types.physical_defence),
+            (Stat::MagicalDefence, types.magical_defence),
+            (Stat::PhysicalCritPower, types.critical_power),
+            (Stat::MagicalCritPower, types.critical_power),
+        ] {
+            sheet.set(stat, value);
+        }
         let resolved: Vec<(tera_datacenter::StatEffect, u32)> = self
             .running(now)
             .flat_map(|id| {

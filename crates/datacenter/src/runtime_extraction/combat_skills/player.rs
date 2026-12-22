@@ -78,10 +78,7 @@ pub(super) fn player(
     })?;
     // Keep the first authored area if multiple areas have the same maximum radius.
     let largest_area = areas.iter().rev().max_by(|a, b| a.0.total_cmp(&b.0));
-    let factor = |field| {
-        let value = finite(attrs.float(field, 1.0), 1.0);
-        if value < 0.0 { 1.0 } else { value.min(20.0) }
-    };
+    let type_factors = type_factors(attrs);
     let (self_abnormalities, target_abnormalities) =
         skill_abnormalities(doc, skill, attrs, rate, &|id| {
             tera_assets::skill_abnormality_landing(template_id, skill_id, id)
@@ -135,11 +132,11 @@ pub(super) fn player(
         root_motion_distance: stages.root_motion(),
         damage_multiplier: 1.0,
         ignore_defence: attrs.authored_flag("ignoreDefence"),
-        physical_factor: factor("physicalFactor"),
-        magical_factor: factor("magicalFactor"),
+        physical_factor: type_factors.physical,
+        magical_factor: type_factors.magical,
         critical_chance_basis_points: 2500,
         total_atk,
-        damage_type: DamageType::parse(attrs.text("skillDamageType")),
+        damage_type: type_factors.damage_type,
         spares_enemies: impacts.is_empty() && !areas.is_empty(),
         impacts,
         stage_durations_ms: stages.durations_ms,

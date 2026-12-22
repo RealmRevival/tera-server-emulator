@@ -216,6 +216,7 @@ impl SpawnedNpc {
         impacts.reverse();
         let categories = skill.categories.clone();
         let ignore_defence = skill.ignore_defence;
+        let type_factors = skill.type_factors;
         let blockable_all_around = tera_assets::npc_blockable_all_around(
             self.template.key.hunting_zone_id,
             self.template.key.template_id,
@@ -235,6 +236,7 @@ impl SpawnedNpc {
                 action_id,
                 started_at: now,
                 attacker,
+                type_factors,
                 impacts,
                 ends_at,
                 end_xyz,
