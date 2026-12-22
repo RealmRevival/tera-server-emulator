@@ -10,7 +10,7 @@ use serde::Serialize;
 use crate::{
     Document, Element, ItemCatalog,
     cache::ShopCatalogItem,
-    items::{EquipmentCombatStats, EquipmentStats, ItemMixTiming},
+    items::{EquipmentCombatStats, EquipmentStats, ItemMixTiming, Wearers},
 };
 
 use super::{Attributes, fields, first_child, rows, sheets};
@@ -100,6 +100,12 @@ fn read_items(
         {
             items.rare_grades.entry(id).or_insert(grade);
         }
+        if row.text("combatItemType").starts_with("EQUIP_") {
+            let wearers = wearers(&row);
+            if wearers != Wearers::default() {
+                items.wearers.entry(id).or_insert(wearers);
+            }
+        }
         if row.value("tradable").is_some() && !row.flag("tradable") {
             items.untradable.insert(id);
         }
@@ -172,6 +178,24 @@ fn equipment_groups(doc: &Document) -> io::Result<HashMap<u32, EquipmentTemplate
             Some((group, EquipmentTemplate { combat, level: 0 }))
         })
         .collect())
+}
+
+/// Lists are separated by `;`. A requirement of level 1 is none.
+fn wearers(row: &Attributes) -> Wearers {
+    let set = |field, index: fn(&str) -> Option<i32>| {
+        row.text(field)
+            .split(';')
+            .filter_map(|name| index(name.trim()))
+            .fold(0, |set, index| set | 1 << index)
+    };
+    Wearers {
+        classes: set("requiredClass", super::class_index),
+        races: set("requiredRace", super::race_index),
+        genders: set("requiredGender", super::gender_index),
+        level: Some(row.number("requiredLevel"))
+            .filter(|&level| level > 1)
+            .unwrap_or(0),
+    }
 }
 
 /// `ItemData@linkPassivityId`: passivity IDs separated by `;`.

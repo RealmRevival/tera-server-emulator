@@ -2,6 +2,11 @@
 
 ## Latest changes
 
+- **2026-12-22 only fitting items are worn (`handlers/inventory.rs`, `items.rs`, `runtime_extraction/item_data.rs`; catalog format 84: the launcher rebuilds it on the next start, or run `build-catalog`; terrain, collision and paths stay valid)**: Anything dropped on a paperdoll slot was worn there. A crystal dropped on the weapon slot took the weapon off, and a worn item dropped on a bag item put that one on.
+  - An item goes only to its own slot, whatever slot the request names. Earrings and rings take the named one of their two slots, else a free one, else the one with the weaker item.
+  - `ItemData@requiredRace`, `requiredClass`, `requiredLevel` and `requiredGender` are checked in this order, each with the client's message. Reapers count as level 50, because they start with level 50 gear.
+  - A worn item dropped on a used bag slot goes to the first free one. Companion costumes (`style_partner`) no longer fit the weapon costume slot.
+  - Items worn in a wrong slot before stay there until they are taken off. On desktop, drag a potion, a crystal and a ring onto the paperdoll, and a weapon onto a used bag slot.
 - **2026-12-22 review of enchanting and repair (`handlers/enchanting.rs`, `handlers/repair.rs`, `state/world/movement.rs`)**: Both windows open only for a living player on foot who neither moves, acts nor gathers, and death closes them. A dead player could enchant before. An attempt while a skill runs is refused.
   - 13 weapons (148413 to 148425) whose row allows no level went to +1 for free; they are refused now.
   - The enchant window learns whether the item can evolve at its level (byte 36 of `S_REGISTER_ENCHANT_ITEM`). The client's own names confirm the result codes 0 to 10.

@@ -89,6 +89,34 @@ impl ItemUseEffect {
     }
 }
 
+/// Who may wear an item (`ItemData@requiredClass`, `requiredRace`, `requiredGender` and
+/// `requiredLevel`). The first three are bit sets; an empty one lets everyone wear it.
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Serialize)]
+#[serde(from = "[u32; 4]", into = "[u32; 4]")]
+pub struct Wearers {
+    pub classes: u32,
+    pub races: u32,
+    pub genders: u32,
+    pub level: u32,
+}
+
+impl From<[u32; 4]> for Wearers {
+    fn from([classes, races, genders, level]: [u32; 4]) -> Self {
+        Self {
+            classes,
+            races,
+            genders,
+            level,
+        }
+    }
+}
+
+impl From<Wearers> for [u32; 4] {
+    fn from(item: Wearers) -> Self {
+        [item.classes, item.races, item.genders, item.level]
+    }
+}
+
 pub(crate) const ITEM_METADATA_FILE: &str = "item_metadata.json";
 
 #[derive(Clone, Copy, Deserialize, Serialize)]
@@ -132,6 +160,9 @@ pub struct ItemCatalog {
     /// `ItemData@rareGrade` above zero (common items are left out), for party dice rolls.
     #[serde(default, serialize_with = "serialize_ordered")]
     pub(crate) rare_grades: HashMap<u32, u8>,
+    /// Who may wear an item; everyone may wear one that is left out.
+    #[serde(default, serialize_with = "serialize_ordered")]
+    pub(crate) wearers: HashMap<u32, Wearers>,
     /// Items players cannot pass on (`ItemData@tradable="false"`).
     #[serde(default)]
     pub(crate) untradable: BTreeSet<u32>,
@@ -245,6 +276,7 @@ impl ItemCatalog {
             repair_rows: HashMap::new(),
             equipment_sets: HashMap::new(),
             rare_grades: HashMap::new(),
+            wearers: HashMap::new(),
             untradable: BTreeSet::new(),
             equipment: equipment
                 .into_iter()
@@ -260,6 +292,11 @@ impl ItemCatalog {
     /// The authored values of an item, before enchanting.
     pub fn combat_stats(&self, item_id: u32) -> EquipmentCombatStats {
         self.combat_stats.get(&item_id).copied().unwrap_or_default()
+    }
+
+    /// Who may wear item `template`.
+    pub fn wearers(&self, template: u32) -> Wearers {
+        self.wearers.get(&template).copied().unwrap_or_default()
     }
 
     /// Passivities item `template` itself grants while equipped, at any enchant level.

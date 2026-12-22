@@ -636,6 +636,102 @@ async fn gear_reaches_the_stat_update_and_damage_by_its_authored_rates() {
 }
 
 #[tokio::test]
+async fn only_fitting_items_come_onto_the_paperdoll() {
+    let temp = tempfile::tempdir().unwrap();
+    let database = temp.path().join("test.db");
+    let db = empty_inventory_fixture(&database);
+    // Alice is a human male warrior of level 1.
+    rusqlite::Connection::open(&database)
+        .unwrap()
+        .execute_batch(
+            "INSERT INTO inventory_items (db_id,character_id,item_id,container,slot,amount)
+             VALUES (100,1,299001,14,1,1),(101,1,299002,0,0,1),(102,1,299003,0,1,5),
+                    (103,1,299004,0,2,1),(104,1,299005,0,3,1),(105,1,299006,0,4,1),
+                    (106,1,299007,0,5,1),(107,1,299008,0,6,1),(108,1,299008,0,7,1),
+                    (109,1,299009,0,8,1),(110,1,299010,0,9,2);",
+        )
+        .unwrap();
+    std::fs::write(
+        temp.path().join("item_metadata.json"),
+        r#"{"equipment":{},"cooldowns":{},
+            "categories":{"299001":"dual","299002":"custom","299003":"combat","299004":"lance",
+                "299005":"bodyLeather","299006":"style_body","299007":"dual","299008":"ring",
+                "299009":"dual","299010":"dual"},
+            "wearers":{"299001":[1,0,0,0],"299004":[2,0,0,0],"299005":[1,2,0,0],
+                "299006":[0,1,2,0],"299007":[1,0,0,2],"299009":[1,1,1,1]}}"#,
+    )
+    .unwrap();
+    let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
+    let (address, server) = host_test_world(db.clone(), catalog, None, 1).await;
+    let mut alice = TestClient::connect(address, "first", 1).await;
+    let place = |id: i64| {
+        let item = db.lock().item(1, id).unwrap().unwrap();
+        (item.position.container as u32, item.position.slot)
+    };
+    let drag = |from: (u32, u32), to: (u32, u32)| C_MOVE_ITEM {
+        GameId: player_game_id(1),
+        FromContainer: from.0,
+        FromSlot: from.1,
+        ToContainer: to.0,
+        ToSlot: to.1,
+        ..Default::default()
+    };
+    // A crystal, a potion and a stack of weapons change nothing, whatever slot they name.
+    for slot in [0, 1, 9] {
+        for to in [0, 1, 3, 8] {
+            alice.send(drag((0, slot), (14, to))).await;
+        }
+    }
+    ping(&mut alice).await;
+    assert_eq!(
+        [100, 101, 102, 110].map(place),
+        [(14, 1), (0, 0), (0, 1), (0, 9)]
+    );
+    // Other classes, races, levels and genders, by dragging and by using.
+    for (slot, db_id, item, refusal) in [
+        (2, 103, 299004, "SMT_BATTLE_USE_ITEM_DISABLE_CLASS"),
+        (3, 104, 299005, "SMT_BATTLE_USE_ITEM_DISABLE_RACE"),
+        (4, 105, 299006, "SMT_CANNOT_USE_CHANGE_GENDER_ITEM"),
+        (5, 106, 299007, "SMT_BATTLE_WEAR_ITEM_DISABLE_LEVEL"),
+    ] {
+        let name = format!("@item:{item}");
+        let refusal = tera_protocol::sysmsg::format(refusal, &[("ItemName", &name)]);
+        alice.send(drag((0, slot), (14, 1))).await;
+        let message = alice.receive_next::<S_SYSTEM_MESSAGE>().await.Message;
+        assert_eq!(message, refusal);
+        alice
+            .send(C_USE_ITEM {
+                ItemId: item,
+                DbId: db_id,
+                ..Default::default()
+            })
+            .await;
+        let message = alice.receive_next::<S_SYSTEM_MESSAGE>().await.Message;
+        assert_eq!(message, refusal);
+        assert_eq!(place(db_id as i64), (0, slot));
+    }
+    // A weapon goes to its own slot, also when it is dropped on another one.
+    alice.send(drag((0, 8), (14, 3))).await;
+    alice.receive_next::<S_EQUIP_ITEM>().await;
+    assert_eq!([109, 100].map(place), [(14, 1), (0, 8)]);
+    // Rings: the slot the player names, then the free one, and back between the two.
+    alice.send(drag((0, 6), (14, 9))).await;
+    alice.receive_next::<S_EQUIP_ITEM>().await;
+    alice.send(drag((0, 7), (14, 0))).await;
+    alice.receive_next::<S_EQUIP_ITEM>().await;
+    assert_eq!([107, 108].map(place), [(14, 9), (14, 8)]);
+    alice.send(drag((14, 9), (14, 8))).await;
+    alice.receive_next::<S_EQUIP_ITEM>().await;
+    assert_eq!([107, 108].map(place), [(14, 8), (14, 9)]);
+    // A weapon dropped on a potion comes off; the potion does not take its place.
+    alice.send(drag((14, 1), (0, 1))).await;
+    alice.receive_next::<S_UNEQUIP_ITEM>().await;
+    assert_eq!([109, 102].map(place), [(0, 6), (0, 1)]);
+    drop(alice);
+    server.await.unwrap();
+}
+
+#[tokio::test]
 async fn accessories_have_the_client_slots_and_swapped_belts_are_corrected() {
     let temp = tempfile::tempdir().unwrap();
     let database = temp.path().join("test.db");

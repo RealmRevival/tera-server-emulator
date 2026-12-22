@@ -255,6 +255,7 @@ pub(crate) async fn dispatch(
             owner,
             game_id,
             owner_name: String::new(),
+            wearer: Default::default(),
         }
         .warehouse_request(code, &packet)
     })
@@ -289,6 +290,7 @@ pub async fn open_warehouse_dialog(
             owner,
             game_id,
             owner_name,
+            wearer: Default::default(),
         }
         .warehouse_frame(0)
     })
