@@ -155,6 +155,9 @@ async fn combat_skills_kill_quests_loot_respawn_and_cooldowns_work_end_to_end() 
         Target: mob.GameId,
         ..Default::default()
     };
+    // On a slow machine the fight may end and the mob respawn while the frames below are read.
+    client.fight_may_lapse();
+    client.may_come_early(S_SPAWN_NPC::OPCODE);
     client.send(cast.clone()).await;
 
     let cd = client.receive::<S_START_COOLTIME_SKILL>().await;
@@ -271,7 +274,7 @@ async fn combat_skills_kill_quests_loot_respawn_and_cooldowns_work_end_to_end() 
         [bag.Items[0].Slot as i32]
     );
 
-    // Wait for mob respawn (1500ms, long enough that it never races the cooldown rejection above).
+    // Wait for mob respawn (1500ms).
     let respawned = client.receive::<S_SPAWN_NPC>().await;
     assert_eq!((respawned.GameId, respawned.MaxHp), (mob.GameId, 100));
 

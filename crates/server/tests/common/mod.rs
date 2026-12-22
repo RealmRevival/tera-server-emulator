@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 //! Encrypted loopback client for integration and in-crate scenario tests.
-use std::{io, time::Duration};
+use std::{
+    io,
+    time::{Duration, Instant},
+};
 use tera_crypto::Session;
 use tera_protocol::{field_u16, frame, opcode, packets::*, wire::Packet};
 use tokio::{
@@ -30,6 +33,18 @@ pub async fn read_frame(
     Ok(frame)
 }
 
+/// The shortest time a player stays in combat after a skill (the server's `COMBAT_PEACE_GRACE`).
+const PEACE_GRACE: Duration = Duration::from_secs(2);
+
+/// What a scenario knows about its player's fight.
+#[derive(Clone, Copy)]
+enum Fight {
+    /// It began at this time or later.
+    Since(Instant),
+    /// It began at this time or later and has ended.
+    Over(Instant),
+}
+
 pub struct HeadlessClient {
     pub stream: TcpStream,
     pub crypto: Session,
@@ -42,6 +57,9 @@ pub struct HeadlessClient {
     pub stats: S_PLAYER_STAT_UPDATE,
     /// Area section item rules, collected aside: the client keeps them as background state.
     pub item_rules: Vec<S_ENABLE_DISABLE_SELLABLE_ITEM_LIST>,
+    fight: Option<Fight>,
+    /// Opcode a timer sends once, and its frame if it came before the scenario asked for it.
+    timed: Option<(u16, Option<Vec<u8>>)>,
 }
 
 impl HeadlessClient {
@@ -70,6 +88,8 @@ impl HeadlessClient {
             achievements: S_LOAD_ACHIEVEMENT_LIST::default(),
             stats: S_PLAYER_STAT_UPDATE::default(),
             item_rules: Vec::new(),
+            fight: None,
+            timed: None,
         }
     }
     pub async fn connect(address: std::net::SocketAddr, account: &str, id: i32) -> Self {
@@ -163,14 +183,66 @@ impl HeadlessClient {
             if field_u16(&bytes, 2).unwrap() == P::OPCODE {
                 return P::decode(&bytes).unwrap();
             }
+            self.by_timer(&bytes);
         }
     }
 
-    /// The next frame, which must have this opcode. A timer hides the HP bars of finished
-    /// fights, so that frame may come in between.
+    /// Keeps the next frame of this opcode for the `expect` that asks for it, should its timer
+    /// run out while the scenario still waits for other frames.
+    pub fn may_come_early(&mut self, opcode: u16) {
+        self.timed = Some((opcode, None));
+    }
+
+    /// Lets [`Self::expect`] pass over the end of a fight that begins now or later. On a slow
+    /// machine a scenario may outlast the fight it started.
+    pub fn fight_may_lapse(&mut self) {
+        self.fight = Some(Fight::Since(Instant::now()));
+    }
+
+    /// Whether `packet` ends a fight that has lasted its time, or is the stance of the first
+    /// skill after such an end. A stance change at any other moment is not excused.
+    fn fight_lapsed(&mut self, packet: &[u8]) -> bool {
+        if field_u16(packet, 2).unwrap() != S_USER_STATUS::OPCODE {
+            return false;
+        }
+        let stance = S_USER_STATUS::decode(packet).unwrap();
+        let next = match (self.fight, stance.Status, stance.BySkill) {
+            (Some(Fight::Since(start)), 0, false) if start.elapsed() >= PEACE_GRACE => {
+                Fight::Over(start)
+            }
+            (Some(Fight::Over(start)), 1, true) => Fight::Since(start + PEACE_GRACE),
+            _ => return false,
+        };
+        self.fight = Some(next);
+        true
+    }
+
+    /// Whether a timer sent `packet`, so that it may come between any two other frames: the HP
+    /// bar of a finished fight goes, and what [`Self::fight_may_lapse`] and
+    /// [`Self::may_come_early`] announce.
+    fn by_timer(&mut self, packet: &[u8]) -> bool {
+        let opcode = field_u16(packet, 2).unwrap();
+        if let Some((timed, early @ None)) = &mut self.timed
+            && *timed == opcode
+        {
+            *early = Some(packet.to_vec());
+            return true;
+        }
+        opcode == S_HIDE_HP::OPCODE || self.fight_lapsed(packet)
+    }
+
+    /// The next frame, which must have this opcode. Frames that timers send may come in between.
     pub async fn expect(&mut self, opcode: u16) -> Vec<u8> {
+        if self
+            .timed
+            .as_ref()
+            .is_some_and(|(timed, _)| *timed == opcode)
+            && let Some((_, Some(early))) = self.timed.take()
+        {
+            return early;
+        }
         let mut packet = self.read().await;
-        while opcode != S_HIDE_HP::OPCODE && field_u16(&packet, 2).unwrap() == S_HIDE_HP::OPCODE {
+        while field_u16(&packet, 2).unwrap() != opcode && self.by_timer(&packet) {
             packet = self.read().await;
         }
         assert_eq!(field_u16(&packet, 2).unwrap(), opcode);
