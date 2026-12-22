@@ -3,6 +3,42 @@
 
 use super::*;
 
+/// Creatures a passivity is limited to (`Passive@mobSize`).
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize, Serialize)]
+pub enum PassiveTarget {
+    /// Monsters of every size, but no players.
+    Monster,
+    Player,
+    Small,
+    Medium,
+    Large,
+}
+
+impl PassiveTarget {
+    /// `None` when the passivity works on everyone (`all` or absent).
+    pub fn parse(text: &str) -> Option<Self> {
+        match text.trim().to_ascii_lowercase().as_str() {
+            "any" => Some(Self::Monster),
+            "player" => Some(Self::Player),
+            "small" => Some(Self::Small),
+            "medium" => Some(Self::Medium),
+            "large" => Some(Self::Large),
+            _ => None,
+        }
+    }
+
+    /// Whether a creature of `size` is meant; a player has no size.
+    pub fn includes(self, size: Option<NpcSize>) -> bool {
+        match self {
+            Self::Monster => size.is_some(),
+            Self::Player => size.is_none(),
+            Self::Small => size == Some(NpcSize::Small),
+            Self::Medium => size == Some(NpcSize::Medium),
+            Self::Large => size == Some(NpcSize::Large),
+        }
+    }
+}
+
 /// NPC `size` used by the critical power multiplier.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Deserialize, Serialize)]
 pub enum NpcSize {

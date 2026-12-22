@@ -113,6 +113,7 @@ pub(super) fn resolve_attack_hit(
                 damage_type: tera_datacenter::DamageType::None,
                 ignore_defence_rate: 0.0,
                 critical_rate: 1.0,
+                critical_passives: Default::default(),
                 direction: crate::damage::Direction::from_positions(
                     target_xyz,
                     target.heading,

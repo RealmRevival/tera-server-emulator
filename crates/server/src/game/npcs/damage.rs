@@ -159,15 +159,6 @@ impl NpcRegistry {
         )
     }
 
-    pub fn is_airborne(&self, space: WorldSpace, npc_id: u64) -> bool {
-        let now = Instant::now();
-        self.npcs.get(&npc_id).is_some_and(|npc| {
-            npc.space == space
-                && npc.alive
-                && npc.air_reaction.is_some_and(|air| air.is_airborne(now))
-        })
-    }
-
     /// Whether a stun holds the NPC.
     pub fn is_stunned(&self, space: WorldSpace, npc_id: u64, catalog: &RuntimeCatalog) -> bool {
         self.npcs.get(&npc_id).is_some_and(|npc| {

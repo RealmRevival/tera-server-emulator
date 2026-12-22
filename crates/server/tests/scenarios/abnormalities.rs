@@ -315,6 +315,76 @@ async fn weak_point_stacks_accumulate_and_detonate_on_npc() {
 }
 
 #[tokio::test]
+async fn passivities_heed_their_target_kind_and_the_stance_they_need() {
+    let temp = tempfile::tempdir().unwrap();
+    let db = test_store(&temp.path().join("test.db"));
+    let write = |name: &str, text: &str| std::fs::write(temp.path().join(name), text).unwrap();
+    write(
+        "player_skills.json",
+        r#"[
+            {"TemplateId":10101,"SkillId":10100,"Categories":[761],"AttackRange":150,"AttackAngle":90},
+            {"TemplateId":10101,"SkillId":10200,"Categories":[1002],"AttackRange":150,"AttackAngle":90}
+        ]"#,
+    );
+    let grant = |id: u32| {
+        format!(
+            r#"{{"SkillId":{id},"RequiredLevel":1,"Race":-1,"Gender":-1,"IsActive":false,"AutoLearn":true}}"#
+        )
+    };
+    write(
+        "class_skills.json",
+        &format!(r#"{{"0":[{}]}}"#, [1, 2, 3, 4].map(grant).join(",")),
+    );
+    // The packet carries the runemarks before and after the hit.
+    // One runemark against any monster, four against players, two more in stance 500, which the
+    // second skill grants.
+    write(
+        "passivities.json",
+        r#"[
+            {"Id":1,"Type":193,"Method":1,"Value":1.0,"Condition":33,"SkillCategory":761,"MobSize":"Monster"},
+            {"Id":2,"Type":193,"Method":1,"Value":4.0,"Condition":33,"SkillCategory":761,"MobSize":"Player"},
+            {"Id":3,"Type":193,"Method":1,"Value":2.0,"Condition":33,"SkillCategory":761,"NeededAbnormality":500},
+            {"Id":4,"Type":209,"Method":4,"Value":500.0,"Condition":0,"SkillCategory":1002}
+        ]"#,
+    );
+    write(
+        "abnormalities.json",
+        r#"[{"Id":500,"DurationMs":60000,"StatEffects":[]}]"#,
+    );
+    // A large monster: "any monster" used to mean medium ones only.
+    write(
+        "npcs.tsv",
+        concat!(
+            "header\n9\t92\t31\t1\t100000000\t1\t0\tTarget\t0\t0\t0\t0\t0\t0\t0\t0\t2\t0\t0\t0\t",
+            r#"[{"radius":60,"angle":0,"distance":0,"z":0,"height":120}]"#,
+            "\n"
+        ),
+    );
+    write("spawns.tsv", "header\n5\t9\t92\t16300\t1253\t-4410\n");
+    let catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
+    let (address, server) = host_test_world(db, Arc::new(catalog), None, 1).await;
+    let mut client = TestClient::connect(address, "first", 1).await;
+    client.receive_next::<S_SPAWN_NPC>().await;
+    let cast = |skill: u64| C_START_SKILL {
+        SkillId: (1u64 << 28) | skill,
+        X: 16260.0,
+        Y: 1253.0,
+        Z: -4410.0,
+        ..Default::default()
+    };
+    client.send(cast(10100)).await;
+    let marks = client.receive_next::<S_WEAK_POINT>().await;
+    assert_eq!((marks.RunemarksRemoved, marks.RunemarksAdded), (0, 1));
+    client.send(cast(10200)).await;
+    assert_eq!(client.receive_next::<S_ABNORMALITY_BEGIN>().await.Id, 500);
+    client.send(cast(10100)).await;
+    let marks = client.receive_next::<S_WEAK_POINT>().await;
+    assert_eq!((marks.RunemarksRemoved, marks.RunemarksAdded), (1, 4));
+    drop(client);
+    server.await.unwrap();
+}
+
+#[tokio::test]
 async fn npc_enrages_when_its_anger_gauge_fills_and_linked_passivity_debuffs_target() {
     let temp = tempfile::tempdir().unwrap();
     let db = test_store(&temp.path().join("test.db"));

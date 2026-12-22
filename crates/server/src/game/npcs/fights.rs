@@ -155,6 +155,7 @@ impl NpcRegistry {
                     damage_type: tera_datacenter::DamageType::None,
                     ignore_defence_rate: 0.0,
                     critical_rate: 1.0,
+                    critical_passives: Default::default(),
                     direction,
                 };
                 let seed = (u64::from(hit_id) << 32) ^ hit.attacker ^ hit.skill_id;

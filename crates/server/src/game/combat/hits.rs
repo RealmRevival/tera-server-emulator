@@ -289,6 +289,7 @@ pub(super) async fn resolve_skill_hits(
                 target_enraged: ctx.enraged,
                 target_has_aggro_on_self: ctx.aggro_on_attacker,
                 target_in_reaction: ctx.in_reaction,
+                target_airborne: ctx.airborne,
             });
         let defender = (spec.power > 0.0)
             .then(|| npcs.lock().defender(space, target_id, xyz))
@@ -303,29 +304,28 @@ pub(super) async fn resolve_skill_hits(
             )
             .with_stats(&sheet);
             if let Some(ref attack) = attack_ctx {
-                attacker.critical_power +=
-                    crate::passive_conditions::crit_power_bonus(&passives, attack);
+                attacker.critical_power += crate::passive_conditions::crit_power_bonus(
+                    &passives,
+                    attack,
+                    tera_assets::class_stats(visit.character().Class).critical_power,
+                );
             }
             attacker.critical_power *=
                 catalog.passive_crit_power_scale(&active_passivities, skill_categories);
-            let mut critical_rate = catalog
-                .passive_crit_rate_multiplier(&visit.granted_passives(), skill_categories)
-                * tera_assets::targeting_critical_rate(
-                    template_id,
-                    raw_skill_id,
-                    spec.targeting_index,
-                );
-            if npcs.lock().is_airborne(space, target_id) {
-                critical_rate *=
-                    catalog.passive_air_crit_multiplier(&active_passivities, skill_categories);
-            }
             let hit = crate::damage::Hit {
                 power: spec.power,
                 physical_factor: f64::from(spec.physical_factor),
                 magical_factor: f64::from(spec.magical_factor),
                 damage_type: spec.damage_type,
                 ignore_defence_rate: 0.0,
-                critical_rate,
+                critical_rate: tera_assets::targeting_critical_rate(
+                    template_id,
+                    raw_skill_id,
+                    spec.targeting_index,
+                ),
+                critical_passives: attack_ctx.as_ref().map_or_else(Default::default, |attack| {
+                    crate::passive_conditions::critical_chance(&passives, attack)
+                }),
                 direction,
             };
             let seed = (u64::from(hit_id) << 32) ^ u64::from(char_id as u32) ^ skill_id;
@@ -354,7 +354,7 @@ pub(super) async fn resolve_skill_hits(
         let damage = crate::stats::dealt(&sheet, damage);
         let damage = match attack_ctx {
             Some(ref attack) => {
-                let scale = crate::passive_conditions::outgoing(&passives, attack);
+                let scale = crate::passive_conditions::outgoing(&passives, attack, 0.0);
                 ((damage as f64 * scale).round() as i64).max(i64::from(damage > 0))
             }
             None => damage,
