@@ -55,15 +55,16 @@ async fn skill_learning_mounts_and_timed_abnormalities_work_over_encrypted_trans
     let ready = client.receive::<S_QUEST_INFO>().await;
     assert_eq!((ready.Quests.len(), ready.Quests[0].Id), (1, 4015));
 
-    // Apply abnormality, refresh it, then observe timed expiration.
+    // Apply the abnormality for longer than a slow machine needs for the questions, refresh it
+    // with a short time, then observe timed expiration.
     client
         .send(C_CHAT {
-            Message: "/@abnormality 98270001 300".into(),
+            Message: "/@abnormality 98270001 60000".into(),
             Channel: 0,
         })
         .await;
     let begin = client.receive::<S_ABNORMALITY_BEGIN>().await;
-    assert_eq!((begin.Id, begin.Duration), (98270001, 300));
+    assert_eq!((begin.Id, begin.Duration), (98270001, 60_000));
     client.expect(opcode::S_CHAT).await;
     let tooltip_request = C_REQUEST_ABNORMALITY_TOOLTIP_VALUE {
         Target: player_game_id(1),
