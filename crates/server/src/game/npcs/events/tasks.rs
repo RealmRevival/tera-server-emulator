@@ -301,26 +301,18 @@ impl NpcRegistry {
             .values_mut()
             .filter(|npc| npc.matches(space, target))
         {
-            let had = npc
-                .abnormalities
-                .iter()
-                .any(|&(id, _)| id == abnormality.id);
-            npc.abnormalities.retain(|&(id, _)| id != abnormality.id);
-            if abnormality.remove {
-                if had {
-                    npc.send_abnormality_end(online, abnormality.id);
-                }
-                continue;
-            }
-            let source = npc.game_id;
-            if let Some(frame) = npc.begin_abnormality(
-                abnormality.id,
-                duration_ms,
-                source,
+            let by = Applied {
+                catalog,
                 now,
-                Some(catalog),
-                None,
-            ) {
+                source: npc.game_id,
+                caster: None,
+            };
+            let frames = if abnormality.remove {
+                npc.remove_abnormality(abnormality.id, by)
+            } else {
+                npc.apply_abnormality(abnormality.id, duration_ms, by)
+            };
+            for frame in frames {
                 npc.broadcast(online, &frame);
             }
         }

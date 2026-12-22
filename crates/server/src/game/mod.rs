@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
+pub(crate) mod abnormality_rules;
 pub(crate) mod achievements;
 pub(crate) mod combat;
 pub(crate) mod damage;

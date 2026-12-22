@@ -1,0 +1,200 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+//! What the client data leaves out about abnormalities: how they stack, refresh and end, and
+//! the parameter of some effects. Unlisted abnormalities follow the defaults.
+
+use crate::table::rows;
+use std::collections::HashMap;
+use std::ops::RangeInclusive;
+use std::sync::OnceLock;
+
+/// An event that ends the abnormalities listing it (`cancelCondition`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+pub enum CancelCondition {
+    /// The holder starts a skill of the listed category.
+    SkillStarted = 3,
+    /// The holder enters combat.
+    CombatStarted = 4,
+    /// The holder has no MP left.
+    MpEmpty = 6,
+    /// The holder's shield (effect 227) is used up.
+    ShieldEmpty = 9,
+    /// The holder is teleported, to another zone or within one.
+    Teleported = 10,
+    /// A skill of the listed category ends.
+    SkillEnded = 13,
+    /// The holder takes periodic damage.
+    PeriodicDamage = 14,
+    /// Like [`Self::CombatStarted`], but it always ends the abnormality whole.
+    CombatStartedForced = 20,
+    /// The holder has no class resource left.
+    ResourceEmpty = 22,
+    /// Like [`Self::SkillEnded`], one second later.
+    SkillEndedLater = 27,
+    /// The holder leaves combat.
+    CombatEnded = 28,
+    /// The character enters the game.
+    LoggedIn = 32,
+}
+
+/// How an abnormality stacks, refreshes and ends (`combat/abnormality_rules.tsv`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct AbnormalityRule {
+    /// Most stacks it holds at once (at least 1).
+    pub max_stacks: u32,
+    /// Stacks it begins with.
+    pub start_stacks: u32,
+    /// Levels of the holders it works on.
+    pub levels: RangeInclusive<i32>,
+    /// Another abnormality the holder must carry.
+    pub needs: Option<u32>,
+    /// Applying it again while it runs does nothing.
+    pub no_refresh: bool,
+    /// No abnormality of its kind replaces or refreshes it.
+    pub no_overwrite: bool,
+    /// A refresh keeps the time that is left.
+    pub maintain_time: bool,
+    /// A cancel takes one stack instead of ending it.
+    pub clear_stack: bool,
+    /// It can be refreshed although it has no time limit.
+    pub infinity_stack: bool,
+    /// Its time runs while the character is offline.
+    pub real_time: bool,
+    /// It does not begin in combat.
+    pub peace_only: bool,
+    /// Condition and skill category; a zero category stands for any.
+    cancelled_by: Vec<(u8, i32)>,
+}
+
+impl CancelCondition {
+    /// It ends abnormalities whole that otherwise lose a stack.
+    pub fn is_forced(self) -> bool {
+        matches!(self, Self::CombatStartedForced | Self::CombatEnded)
+    }
+}
+
+impl Default for AbnormalityRule {
+    fn default() -> Self {
+        Self {
+            max_stacks: 1,
+            start_stacks: 1,
+            levels: 1..=127,
+            needs: None,
+            no_refresh: false,
+            no_overwrite: false,
+            maintain_time: false,
+            clear_stack: false,
+            infinity_stack: false,
+            real_time: false,
+            peace_only: false,
+            cancelled_by: Vec::new(),
+        }
+    }
+}
+
+impl AbnormalityRule {
+    /// Whether `condition` ends the abnormality; `categories` are those of the skill that
+    /// caused it, if any.
+    pub fn cancelled_by(&self, condition: CancelCondition, categories: &[i32]) -> bool {
+        self.cancelled_by.iter().any(|&(code, category)| {
+            code == condition as u8 && (category == 0 || categories.contains(&category))
+        })
+    }
+}
+
+/// The rule of abnormality `id`.
+pub fn abnormality_rule(id: u32) -> &'static AbnormalityRule {
+    static TABLE: OnceLock<HashMap<u32, AbnormalityRule>> = OnceLock::new();
+    static UNLISTED: OnceLock<AbnormalityRule> = OnceLock::new();
+    TABLE
+        .get_or_init(|| {
+            rows(crate::tables::ABNORMALITY_RULES)
+                .map(|row| {
+                    let flags = row.text(6);
+                    let has = |name| flags.split(',').any(|flag| flag == name);
+                    let rule = AbnormalityRule {
+                        max_stacks: row.get::<u32>(1).max(1),
+                        start_stacks: row.get(2),
+                        levels: row.get(3)..=row.get(4),
+                        needs: Some(row.get(5)).filter(|&id| id != 0),
+                        no_refresh: has("no_refresh"),
+                        no_overwrite: has("no_overwrite"),
+                        maintain_time: has("maintain_time"),
+                        clear_stack: has("clear_stack"),
+                        infinity_stack: has("infinity_stack"),
+                        real_time: has("real_time"),
+                        peace_only: has("peace_only"),
+                        // Fractional values belong to conditions that are not modelled.
+                        cancelled_by: row
+                            .text(7)
+                            .split(',')
+                            .filter_map(|condition| {
+                                let (code, category) =
+                                    condition.split_once(':').unwrap_or((condition, "0"));
+                                Some((code.parse().ok()?, category.parse().ok()?))
+                            })
+                            .collect(),
+                    };
+                    (row.get(0), rule)
+                })
+                .collect()
+        })
+        .get(&id)
+        .unwrap_or_else(|| UNLISTED.get_or_init(AbnormalityRule::default))
+}
+
+/// Most stacks abnormality `id` holds at once.
+pub fn abnormality_max_stacks(id: u32) -> u32 {
+    abnormality_rule(id).max_stacks
+}
+
+/// Parameters of one abnormality effect (`combat/abnormality_effect_rules.tsv`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct AbnormalityEffectRule {
+    /// What it selects depends on the effect: when a follow-up begins (223), whether a companion
+    /// ends with its owner (264), what a final HP share refers to (221).
+    pub variation: f64,
+    /// Bounds of one periodic change per stack (51, 52, 53).
+    pub limits: [f64; 2],
+}
+
+/// Parameters of the effect of type `effect` with `value` on abnormality `id`; `None` when they
+/// are unknown because only the current client data has the effect.
+pub fn abnormality_effect_rule(id: u32, effect: i32, value: f64) -> Option<AbnormalityEffectRule> {
+    type Rules = HashMap<(u32, i32), Vec<(f64, AbnormalityEffectRule)>>;
+    static TABLE: OnceLock<Rules> = OnceLock::new();
+    TABLE
+        .get_or_init(|| {
+            let mut rules = Rules::new();
+            for row in rows(crate::tables::ABNORMALITY_EFFECT_RULES) {
+                rules.entry((row.get(0), row.get(1))).or_default().push((
+                    row.get(2),
+                    AbnormalityEffectRule {
+                        variation: row.get(3),
+                        limits: [row.get(4), row.get(5)],
+                    },
+                ));
+            }
+            rules
+        })
+        .get(&(id, effect))?
+        .iter()
+        // Shares reach this as single precision; IDs are whole and must match exactly.
+        .find(|(known, _)| {
+            *known == value || (value.fract() != 0.0 && *known as f32 == value as f32)
+        })
+        .map(|&(_, rule)| rule)
+}
+
+/// Stacks abnormality `id` needs before its effect 248 puts `target` on the holder.
+pub fn abnormality_stack_trigger(id: u32, target: u32) -> Option<u32> {
+    static TABLE: OnceLock<HashMap<(u32, u32), u32>> = OnceLock::new();
+    TABLE
+        .get_or_init(|| {
+            rows(crate::tables::ABNORMALITY_STACK_TRIGGERS)
+                .map(|row| ((row.get(0), row.get(1)), row.get(2)))
+                .collect()
+        })
+        .get(&(id, target))
+        .copied()
+}

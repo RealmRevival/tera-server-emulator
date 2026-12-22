@@ -26,8 +26,18 @@ pub(super) struct Abnormality {
     attack_speed_bonus: i32,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     by_skill_category: Vec<i32>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    stack_trigger: Option<crate::AbnormalityStackTrigger>,
+    kind: i32,
+    level: i32,
+    priority: i32,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    infinite: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    kept_on_death: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    reaction_immunity: bool,
+    /// Abnormalities that begin at a stack count (type 248).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    stack_triggers: Vec<crate::AbnormalityStackTrigger>,
     #[serde(skip_serializing_if = "is_zero_i64")]
     shield: i64,
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -36,12 +46,12 @@ pub(super) struct Abnormality {
     ticks: Vec<AbnormalityTick>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     tooltip_values: Vec<AbnormalityTooltipValue>,
-    /// Abnormalities applied when this one expires (`AbnormalityEffect` type 223, method 0).
+    /// Abnormalities that begin when this one ends (type 223).
     #[serde(skip_serializing_if = "Vec::is_empty")]
-    then_apply: Vec<u32>,
-    /// Abnormalities ended with this one (type 264, method 0).
+    follow_ups: Vec<crate::FollowUp>,
+    /// Abnormalities that come with this one (type 264).
     #[serde(skip_serializing_if = "Vec::is_empty")]
-    ends_with: Vec<u32>,
+    companions: Vec<crate::Companion>,
     /// HP change when the abnormality finishes (type 221).
     #[serde(skip_serializing_if = "Option::is_none")]
     hp_on_end: Option<crate::HpChange>,
@@ -56,10 +66,21 @@ pub(super) struct Abnormality {
     marker: bool,
 }
 
+/// Duration sent for an abnormality without a time limit.
+const UNLIMITED_MS: i64 = i32::MAX as i64;
+
+/// The abnormality an effect value names, unless it is `own` or none.
+fn linked(value: &str, own: i32) -> Option<u32> {
+    let target = value.trim().parse::<u32>().ok()?;
+    (target > 0 && target != own as u32).then_some(target)
+}
+
 pub(super) fn abnormalities(doc: &Document) -> io::Result<Vec<Abnormality>> {
     let mut effects = BTreeMap::new();
     let mut durations = BTreeMap::new();
     let mut chained = HashSet::new();
+    let mut unlimited = HashSet::new();
+    let mut unknown_companions = Vec::new();
     for sheet in sheets(doc, "Abnormality")? {
         for entry in doc.children(sheet)? {
             let attrs = fields(doc, Some(entry))?;
@@ -68,17 +89,27 @@ pub(super) fn abnormalities(doc: &Document) -> io::Result<Vec<Abnormality>> {
                 continue;
             }
             let duration = attrs.integer("time", 0);
-            let duration_ms = if duration > 0 {
+            let infinite = attrs.authored_flag("infinity");
+            let duration_ms = if infinite {
+                UNLIMITED_MS
+            } else if duration > 0 {
                 i64::from(duration)
-            } else if attrs.authored_flag("infinity") {
-                600_000
             } else {
                 60_000
             };
+            if infinite {
+                unlimited.insert(id as u32);
+            }
             let mut abnormality = Abnormality {
                 id,
                 duration_ms,
                 is_buff: attrs.authored_flag("isBuff"),
+                kind: attrs.integer("kind", 0),
+                level: attrs.integer("level", 0),
+                priority: attrs.integer("priority", 0),
+                infinite,
+                kept_on_death: attrs.authored_flag("notCareDeath")
+                    || attrs.authored_flag("canHold"),
                 by_skill_category: attrs
                     .text("bySkillCategory")
                     .split(',')
@@ -94,6 +125,9 @@ pub(super) fn abnormalities(doc: &Document) -> io::Result<Vec<Abnormality>> {
                     let value = attrs.float_or_text("value");
                     if kind == Effect::Marker.id() {
                         abnormality.marker = true;
+                    }
+                    if kind == Effect::Immunity.id() {
+                        abnormality.reaction_immunity = attrs.integer("method", 0) == 16;
                     }
                     if kind == Effect::Restraint.id() {
                         abnormality.blocks_skills = true;
@@ -114,21 +148,53 @@ pub(super) fn abnormalities(doc: &Document) -> io::Result<Vec<Abnormality>> {
                         abnormality.hp_on_end = Some(crate::HpChange {
                             method: method as u8,
                             value,
+                            of_maximum: variation(id, kind, value) == Some(1.0),
                         });
                     }
-                    if [Effect::ApplyAbnormality.id(), Effect::EndAbnormality.id()].contains(&kind)
-                        && attrs.integer("method", 0) == 0
-                        && let Ok(target) = attrs.text("value").trim().parse::<u32>()
-                        && target > 0
-                        && target != id as u32
-                    {
-                        let list = if kind == Effect::ApplyAbnormality.id() {
-                            &mut abnormality.then_apply
-                        } else {
-                            &mut abnormality.ends_with
+                    if let Some(target) = linked(attrs.text("value"), id) {
+                        let variation = variation(id, kind, f64::from(target));
+                        let method = attrs.integer("method", 0);
+                        let known = match Effect::from_id(kind) {
+                            // Variation 2 waits for a signal no known event gives.
+                            Some(Effect::ApplyAbnormality) if variation != Some(2.0) => {
+                                abnormality.follow_ups.push(crate::FollowUp {
+                                    abnormality_id: target,
+                                    after: match variation {
+                                        None | Some(0.0) => crate::FollowUpTime::Expiry,
+                                        Some(3.0) => crate::FollowUpTime::Cancel,
+                                        Some(_) => crate::FollowUpTime::AnyEnd,
+                                    },
+                                    always: method == 1,
+                                });
+                                true
+                            }
+                            Some(Effect::Companion) => {
+                                if variation.is_none() {
+                                    unknown_companions.push((id, target));
+                                }
+                                abnormality.companions.push(crate::Companion {
+                                    abnormality_id: target,
+                                    ends_with_owner: variation == Some(1.0),
+                                });
+                                true
+                            }
+                            Some(Effect::StackTrigger) => {
+                                let threshold =
+                                    tera_assets::abnormality_stack_trigger(id as u32, target);
+                                abnormality
+                                    .stack_triggers
+                                    .extend(threshold.map(|threshold| {
+                                        crate::AbnormalityStackTrigger {
+                                            abnormality_id: target,
+                                            threshold,
+                                            method: method.clamp(0, 2) as u8,
+                                        }
+                                    }));
+                                threshold.is_some()
+                            }
+                            _ => false,
                         };
-                        if !list.contains(&target) {
-                            list.push(target);
+                        if known {
                             chained.insert(target);
                         }
                     }
@@ -158,23 +224,6 @@ pub(super) fn abnormalities(doc: &Document) -> io::Result<Vec<Abnormality>> {
                             attrs.integer("tickInterval", 0),
                             stat_link,
                         );
-                        if kind == Effect::StackTrigger.id()
-                            && let Ok(target) = attrs.text("value").parse::<u32>()
-                            && target != id as u32
-                            && let Some((threshold, no_refresh)) =
-                                tera_assets::abnormality_stack_trigger(id as u32, target)
-                        {
-                            abnormality.stack_trigger = Some(crate::AbnormalityStackTrigger {
-                                abnormality_id: target,
-                                threshold,
-                                no_refresh,
-                                remaining_stacks: match attrs.integer("method", 0) {
-                                    1 => threshold.saturating_sub(1),
-                                    2 => 1.min(threshold.saturating_sub(1)),
-                                    _ => 0,
-                                },
-                            });
-                        }
                     }
                     let tooltip_value = attrs.decimal("value").or_else(|| {
                         let (first, _) = attrs.text("value").split_once(',')?;
@@ -197,8 +246,9 @@ pub(super) fn abnormalities(doc: &Document) -> io::Result<Vec<Abnormality>> {
                     .any(|&value| value != 0)
                 || !abnormality.stat_effects.is_empty()
                 || !abnormality.ticks.is_empty()
-                || !abnormality.then_apply.is_empty()
-                || !abnormality.ends_with.is_empty()
+                || !abnormality.follow_ups.is_empty()
+                || !abnormality.companions.is_empty()
+                || !abnormality.stack_triggers.is_empty()
                 || abnormality.hp_on_end.is_some()
                 || abnormality.cooldown_scale.is_some()
                 || abnormality.blocks_skills
@@ -210,6 +260,18 @@ pub(super) fn abnormalities(doc: &Document) -> io::Result<Vec<Abnormality>> {
                     abnormality.duration_ms = 0;
                 }
                 effects.insert(id, abnormality);
+            }
+        }
+    }
+    // Whether a companion only the current client data has ends with its owner is unknown. It
+    // runs out on its own, like one without the attribute; one without a time limit would stay
+    // for good, so it ends with its owner.
+    for (owner, target) in unknown_companions {
+        if unlimited.contains(&target)
+            && let Some(entry) = effects.get_mut(&owner)
+        {
+            for companion in &mut entry.companions {
+                companion.ends_with_owner |= companion.abnormality_id == target;
             }
         }
     }
@@ -227,6 +289,11 @@ pub(super) fn abnormalities(doc: &Document) -> io::Result<Vec<Abnormality>> {
         }
     }
     Ok(effects.into_values().collect())
+}
+
+/// The curated parameter of an effect, `None` where it is unknown.
+fn variation(id: i32, effect: i32, value: f64) -> Option<f64> {
+    tera_assets::abnormality_effect_rule(id as u32, effect, value).map(|rule| rule.variation)
 }
 
 fn is_zero_i64(value: &i64) -> bool {
@@ -308,22 +375,24 @@ impl Abnormality {
                 kind @ (Effect::PeriodicHpChange
                 | Effect::PeriodicMpChange
                 | Effect::PeriodicStaminaChange),
-            ) if value != 0.0 && matches!(method, 2 | 3) => {
-                // `method="3"` is a fraction of the maximum, `method="2"` a flat amount;
-                // `tickInterval` is in seconds and zero applies once when the effect begins.
+            ) if value != 0.0 => {
+                // `method="3"` is a fraction of the maximum, others a flat amount.
+                // `tickInterval` is in seconds; zero ticks every second like one.
                 self.ticks.push(AbnormalityTick {
                     resource: match kind {
                         Effect::PeriodicHpChange => TickResource::Hp,
                         Effect::PeriodicMpChange => TickResource::Mp,
                         _ => TickResource::Stamina,
                     },
-                    interval_ms: interval.clamp(0, 3_600).unsigned_abs() * 1000,
-                    value: if method == 3 {
-                        value
-                    } else {
-                        value.clamp(-1_000_000.0, 1_000_000.0)
-                    },
+                    interval_ms: interval.clamp(1, 3_600).unsigned_abs() * 1000,
+                    value,
                     percent: method == 3,
+                    limits: tera_assets::abnormality_effect_rule(
+                        self.id as u32,
+                        kind.id(),
+                        f64::from(value),
+                    )
+                    .map(|rule| rule.limits),
                 });
             }
             _ => {}

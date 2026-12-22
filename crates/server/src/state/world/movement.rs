@@ -95,6 +95,7 @@ impl Visit {
             let run_speed = f64::from(self.run_speed());
             let _ = self.speed_check.flush(|| run_speed);
         }
+        let mut frames = self.cancel_abnormalities(CancelCondition::Teleported)?;
         self.unpublish();
         self.phase = VisitPhase::Transferring;
         self.reviving_here = false;
@@ -102,7 +103,7 @@ impl Visit {
         self.state.zone = zone;
         self.state.xyz = xyz;
         self.state.heading = heading;
-        Ok(vec![
+        frames.push(
             S_LOAD_TOPO {
                 Zone: zone,
                 X: xyz[0],
@@ -111,7 +112,8 @@ impl Visit {
                 ..Default::default()
             }
             .encode()?,
-        ])
+        );
+        Ok(frames)
     }
 
     pub fn set_mount(&mut self, vehicle_id: u32, skill_id: u32) -> io::Result<Vec<Vec<u8>>> {

@@ -175,6 +175,17 @@ impl AirReactionState {
     }
 }
 
+/// The one shield a creature has, whichever abnormality gave it.
+#[derive(Default)]
+struct NpcShield {
+    /// Damage it still absorbs.
+    pool: i64,
+    /// Absorbed damage the viewers have not been told about.
+    absorbed: i64,
+    /// It was used up; its abnormality ends with the next tick.
+    broken: bool,
+}
+
 pub struct SpawnedNpc {
     pub game_id: u64,
     pub space: WorldSpace,
@@ -218,6 +229,11 @@ pub struct SpawnedNpc {
     work_origin: Option<(i32, [f32; 3])>,
     /// Abnormalities a scripted event or skill put on the NPC, with their end.
     abnormalities: Vec<(u32, Instant)>,
+    /// Stacks of the running abnormalities.
+    abnormality_levels: HashMap<u32, u32>,
+    /// What ended abnormalities leave behind, started once the current change is complete.
+    abnormality_follow_ups: Vec<tera_datacenter::FollowUp>,
+    shield: NpcShield,
     /// Next periodic HP tick per `(abnormality_id, tick_index)`.
     abnormality_ticks: HashMap<(u32, usize), Instant>,
     /// Resolved `StatLink` stat effects per abnormality ID (scaled from caster's live stats).

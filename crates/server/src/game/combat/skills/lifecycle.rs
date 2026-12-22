@@ -66,6 +66,7 @@ pub(in crate::game::combat) async fn handle_release_press_skill(
             .encode()?;
             visit.broadcast_space_except(&cancel_charge);
             frames.push(cancel_charge);
+            frames.extend(visit.skill_ended(player_skill_id)?);
             frames.extend(
                 play_skill(
                     db,
@@ -151,6 +152,7 @@ pub(in crate::game::combat) async fn handle_release_press_skill(
     .encode()?;
     visit.broadcast_space_except(&end);
     frames.push(end);
+    frames.extend(visit.skill_ended(player_skill_id)?);
     Ok(frames)
 }
 
@@ -245,7 +247,9 @@ pub(in crate::game::combat) fn handle_cancel_skill(
     }
     .encode()?;
     visit.broadcast_space_except(&end);
-    Ok(vec![end])
+    let mut frames = vec![end];
+    frames.extend(visit.skill_ended(skill_template(active.skill_id))?);
+    Ok(frames)
 }
 
 pub(in crate::game::combat) fn handle_action_location(

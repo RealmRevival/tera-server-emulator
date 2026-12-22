@@ -178,7 +178,7 @@ impl NpcRegistry {
         let applied = if immune {
             0
         } else {
-            amount.max(1).min((target.hp - floor).max(0))
+            target.absorb(amount.max(1)).min((target.hp - floor).max(0))
         };
         target.hp -= applied;
         if let Ok(frame) = (S_EACH_SKILL_RESULT {

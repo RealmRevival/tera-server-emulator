@@ -26,8 +26,8 @@ pub struct Player {
     pub mana: crate::vitals::ManaState,
     pub incoming_stats: crate::stats::IncomingStats,
     pub abnormalities: HashMap<u32, tokio::time::Instant>,
-    /// Remaining absorb pool of each active shield abnormality.
-    pub shields: std::collections::BTreeMap<u32, i64>,
+    /// Damage the running shield abnormality still absorbs; a newer one overwrites it.
+    pub shield: i64,
     pub mailbox: mpsc::Sender<Vec<u8>>,
     pub work_mailbox: mpsc::Sender<WorkEvent>,
     pub avatar: Arc<S_SPAWN_USER>,
@@ -237,6 +237,10 @@ pub struct GmReply {
 
 pub enum WorkEvent {
     RefreshNpcs,
+    /// Damage used up the player's shield: end its abnormality.
+    ShieldBroken,
+    /// Another actor's hit killed the player: end what does not survive death.
+    Died,
     /// An NPC hit this player while no PvE damage was on record: re-check the combat stance.
     PveDamaged,
     Abnormality {
@@ -296,20 +300,14 @@ pub enum WorkEvent {
 }
 
 impl Player {
-    /// Takes `damage` from the shield pools first, oldest abnormality ID first; returns the
-    /// absorbed amount. A depleted pool stops absorbing; its abnormality ends on its timer.
+    /// Takes `damage` from the shield first; returns the absorbed amount. The player's session
+    /// ends the abnormality of a shield that is used up.
     pub fn absorb(&mut self, damage: i64) -> i64 {
-        let mut left = damage.max(0);
-        for pool in self.shields.values_mut() {
-            let taken = left.min(*pool);
-            *pool -= taken;
-            left -= taken;
-            if left == 0 {
-                break;
-            }
+        let (absorbed, broken) = crate::abnormality_rules::absorb(&mut self.shield, damage);
+        if broken {
+            let _ = self.work_mailbox.try_send(WorkEvent::ShieldBroken);
         }
-        self.shields.retain(|_, pool| *pool > 0);
-        damage.max(0) - left
+        absorbed
     }
 
     pub fn game_id(&self) -> u64 {

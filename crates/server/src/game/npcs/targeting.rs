@@ -7,7 +7,8 @@ pub struct NpcTargetInfo {
     pub hp: i64,
     pub max_hp: i64,
     pub level: i32,
-    pub abnormalities: Vec<(u32, i64)>,
+    /// ID, remaining milliseconds and stacks.
+    pub abnormalities: Vec<(u32, i64, u32)>,
 }
 
 impl NpcRegistry {
@@ -42,7 +43,8 @@ impl NpcRegistry {
             .iter()
             .filter_map(|&(id, expires)| {
                 let remaining = expires.checked_duration_since(now)?;
-                Some((id, remaining.as_millis().min(i64::MAX as u128) as i64))
+                let remaining = remaining.as_millis().min(i64::MAX as u128) as i64;
+                Some((id, remaining, npc.abnormality_stacks(id)))
             })
             .collect();
         Some(NpcTargetInfo {

@@ -187,11 +187,19 @@ pub(crate) async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Resu
                                     after_world_change(&ctx, &mut session.out, active, Change::Npcs).await?;
                                     Vec::new()
                                 }
-                                online::WorkEvent::PveDamaged => {
+                                hit @ (online::WorkEvent::PveDamaged
+                                | online::WorkEvent::ShieldBroken
+                                | online::WorkEvent::Died) => {
                                     // The hit frames were queued before this event: send them
-                                    // first so the stance change follows the hit.
+                                    // first so what the hit causes follows it.
                                     send_queued(&mut session.out, active).await?;
-                                    combat::update_stance(&ctx.npcs, active)?
+                                    match hit {
+                                        online::WorkEvent::ShieldBroken => active.shield_broken()?,
+                                        online::WorkEvent::Died => {
+                                            active.end_abnormalities_on_death()?
+                                        }
+                                        _ => combat::update_stance(&ctx.npcs, active)?,
+                                    }
                                 }
                                 online::WorkEvent::Abnormality { origin, radius, id, duration_ms }
                                     if active.vitals().hp > 0

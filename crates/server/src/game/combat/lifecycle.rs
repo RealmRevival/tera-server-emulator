@@ -43,8 +43,14 @@ fn tick_stamina(
             frames.push(stamina_frame(current, max)?);
         }
     }
-    if std::mem::take(&mut visit.combat.stamina_changed) && pool.full_abnormality != 0 {
+    if std::mem::take(&mut visit.combat.stamina_changed) {
         let (current, max) = visit.stamina();
+        if current == 0 {
+            frames.extend(visit.cancel_abnormalities(tera_assets::CancelCondition::ResourceEmpty)?);
+        }
+        if pool.full_abnormality == 0 {
+            return Ok(frames);
+        }
         let full = current == max;
         let was_full = std::mem::replace(&mut visit.combat.stamina_was_full, full);
         if was_full && !full {
@@ -280,6 +286,7 @@ pub async fn tick(
             .encode()?;
             visit.broadcast_space_except(&end);
             frames.push(end);
+            frames.extend(visit.skill_ended(skill_template(finished.skill_id))?);
             // A dash that reached its target strikes with `Dash@dashRedirectSkill`.
             if let Some((follow_up, target)) = finished.follow_up
                 && visit.vitals().hp > 0
@@ -370,6 +377,7 @@ fn set_stance(visit: &mut Visit, combat: bool) -> io::Result<Vec<Vec<u8>>> {
     if edge_lost || visit.run_speed_bonus() != speed_before {
         frames.push(visit.build_stat_update().encode()?);
     }
+    frames.extend(visit.stance_changed(combat)?);
     Ok(frames)
 }
 

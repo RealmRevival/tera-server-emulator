@@ -54,7 +54,7 @@ Implemented: **44** / 213 total authored types (48 catalogued in `AbnormalityEff
 | `241` | `Marker` | Implemented |
 | `245` | `Immunity` | Implemented |
 | `248` | `StackTrigger` | Implemented |
-| `264` | `EndAbnormality` | Implemented |
+| `264` | `Companion` | Implemented |
 | `335` | `AwakeningStat` | Missing |
 | `1001` | `PhysicalAttack` | Implemented |
 | `1002` | `MagicalAttack` | Implemented |

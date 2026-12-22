@@ -94,10 +94,10 @@ fn frame(target: u64, info: crate::npcs::NpcTargetInfo) -> io::Result<Vec<u8>> {
         Abnormalities: info
             .abnormalities
             .into_iter()
-            .map(|(id, duration)| TargetAbnormalityEntry {
+            .map(|(id, duration, stacks)| TargetAbnormalityEntry {
                 Id: id,
                 Duration: duration,
-                Stacks: 1,
+                Stacks: stacks as _,
             })
             .collect(),
         GameId: target,

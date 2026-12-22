@@ -601,10 +601,11 @@ async fn shield_abnormality_absorbs_npc_damage_before_hp() {
         r#"[{"HuntingZoneId": 9, "TemplateId": 502, "Skills": [{"SkillId": 1106, "DurationMs": 1400, "AttackRange": 250.0}]}]"#,
     )
     .unwrap();
-    // A shield (`AbnormalityEffect` type 227) with a pool far above one bite.
+    // Shields (`AbnormalityEffect` type 227): one far above a bite, one below it.
     std::fs::write(
         temp.path().join("abnormalities.json"),
-        r#"[{"Id": 2060, "DurationMs": 60000, "IsBuff": true, "Shield": 1000000}]"#,
+        r#"[{"Id": 2060, "DurationMs": 60000, "Kind": 1, "IsBuff": true, "Shield": 1000000},
+            {"Id": 2081, "DurationMs": 60000, "Kind": 1, "IsBuff": true, "Shield": 1}]"#,
     )
     .unwrap();
     let mut catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
@@ -627,6 +628,20 @@ async fn shield_abnormality_absorbs_npc_damage_before_hp() {
     assert_eq!((hit.Target, hit.Value), (player_game_id(1), 0));
     let hp = client.receive::<S_CREATURE_CHANGE_HP>().await;
     assert_eq!((hp.CurHp, hp.Diff), (hp.MaxHp, 0));
+
+    // A new shield takes the place of the old pool; used up, it ends at once.
+    client
+        .send(C_CHAT {
+            Channel: 0,
+            Message: "/@abnormality 2081 60000".into(),
+        })
+        .await;
+    assert_eq!(client.receive_next::<S_ABNORMALITY_END>().await.Id, 2060);
+    assert_eq!(client.receive_next::<S_ABNORMALITY_BEGIN>().await.Id, 2081);
+    let absorbed = client.receive_next::<S_ABNORMALITY_DAMAGE_ABSORB>().await;
+    assert_eq!(absorbed.Damage, 1);
+    assert!(client.receive_next::<S_CREATURE_CHANGE_HP>().await.Diff < 0);
+    assert_eq!(client.receive_next::<S_ABNORMALITY_END>().await.Id, 2081);
     drop(client);
     server.await.unwrap();
 }

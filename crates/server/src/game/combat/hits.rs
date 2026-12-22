@@ -259,10 +259,12 @@ pub(super) async fn resolve_skill_hits(
                     visit.game_id(),
                     Some(&sheet),
                 );
-                if let Some(frame) = begin {
+                if !begin.is_empty() {
+                    afflicted.push((outcome.template.key, id));
+                }
+                for frame in begin {
                     visit.broadcast_npc_viewers(outcome.npc_id, &frame);
                     frames.push(frame);
-                    afflicted.push((outcome.template.key, id));
                 }
             }
             continue;
@@ -487,10 +489,12 @@ pub(super) async fn resolve_skill_hits(
                     visit.game_id(),
                     Some(&sheet),
                 );
-                if let Some(frame) = begin {
+                if !begin.is_empty() {
+                    afflicted.push((outcome.template.key, id));
+                }
+                for frame in begin {
                     visit.broadcast_npc_viewers(outcome.npc_id, &frame);
                     frames.push(frame);
-                    afflicted.push((outcome.template.key, id));
                 }
             }
             let target_triggers =
@@ -499,18 +503,22 @@ pub(super) async fn resolve_skill_hits(
                 let mut roll =
                     crate::damage::SplitMix((u64::from(hit_id) << 32) ^ outcome.npc_id ^ skill_id);
                 for (abn_id, prob) in target_triggers {
-                    if (prob >= 1.0 || crate::damage::Roll::unit(&mut roll) < f64::from(prob))
-                        && let Some(frame) = npcs.lock().apply_skill_abnormality(
-                            space,
-                            outcome.npc_id,
-                            abn_id,
-                            visit.game_id(),
-                            Some(&sheet),
-                        )
-                    {
+                    if prob < 1.0 && crate::damage::Roll::unit(&mut roll) >= f64::from(prob) {
+                        continue;
+                    }
+                    let begin = npcs.lock().apply_skill_abnormality(
+                        space,
+                        outcome.npc_id,
+                        abn_id,
+                        visit.game_id(),
+                        Some(&sheet),
+                    );
+                    if !begin.is_empty() {
+                        afflicted.push((outcome.template.key, abn_id));
+                    }
+                    for frame in begin {
                         visit.broadcast_npc_viewers(outcome.npc_id, &frame);
                         frames.push(frame);
-                        afflicted.push((outcome.template.key, abn_id));
                     }
                 }
             }

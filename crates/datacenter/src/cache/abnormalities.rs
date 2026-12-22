@@ -2,6 +2,7 @@
 //! Abnormalities: their catalog entries, effects and lookups.
 
 use super::*;
+use std::time::Duration;
 
 #[derive(Clone, Copy, Default, Deserialize)]
 #[serde(rename_all = "PascalCase")]
@@ -10,19 +11,75 @@ pub struct AbnormalityStats {
     pub(crate) id: u32,
     duration_ms: i64,
     pub attack_speed_bonus: i32,
-    pub stack_trigger: Option<AbnormalityStackTrigger>,
     /// Damage the abnormality absorbs before HP drops (`AbnormalityEffect` type 227).
     pub shield: i64,
+    /// A creature carries one abnormality of each kind; zero stands for a kind of its own.
+    pub kind: i32,
+    /// Decides between abnormalities of the same kind.
+    pub level: i32,
+    /// The highest number is dropped first when a creature carries too many.
+    pub priority: i32,
+    /// It has no time limit.
+    pub infinite: bool,
+    /// It survives the death of its holder.
+    pub kept_on_death: bool,
+    /// Its immunity (type 245) covers reactions and control only, not damage.
+    pub reaction_immunity: bool,
 }
 
-#[derive(Clone, Copy, Deserialize, Serialize)]
+/// An abnormality that begins once enough stacks of another have gathered (type 248).
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "PascalCase")]
 pub struct AbnormalityStackTrigger {
     pub abnormality_id: u32,
     pub threshold: u32,
-    pub no_refresh: bool,
+    /// 1 takes all stacks but one, 2 takes one, others leave them.
     #[serde(default)]
-    pub remaining_stacks: u32,
+    pub method: u8,
+}
+
+impl AbnormalityStackTrigger {
+    /// Stacks of the counter after it triggered with `stacks`, on beginning or on a refresh.
+    pub fn stacks_left(&self, stacks: u32, begins: bool) -> u32 {
+        match self.method {
+            1 => stacks.min(1),
+            2 if !begins && stacks > 1 => stacks - 1,
+            _ => stacks,
+        }
+    }
+}
+
+/// An abnormality that comes with another one and is renewed with it (type 264).
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "PascalCase")]
+pub struct Companion {
+    pub abnormality_id: u32,
+    /// It ends with its owner instead of running out on its own.
+    #[serde(default)]
+    pub ends_with_owner: bool,
+}
+
+/// Which end of an abnormality starts its follow-up.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
+pub enum FollowUpTime {
+    /// It ran out by itself.
+    #[default]
+    Expiry,
+    /// A condition cancelled it.
+    Cancel,
+    AnyEnd,
+}
+
+/// An abnormality that begins when another one ends (type 223).
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "PascalCase")]
+pub struct FollowUp {
+    pub abnormality_id: u32,
+    #[serde(default)]
+    pub after: FollowUpTime,
+    /// It also begins on a dead holder (method 1).
+    #[serde(default)]
+    pub always: bool,
 }
 
 #[derive(Deserialize)]
@@ -39,9 +96,11 @@ pub(crate) struct AbnormalityEntry {
     #[serde(default)]
     tooltip_values: Vec<AbnormalityTooltipValue>,
     #[serde(default)]
-    then_apply: Vec<u32>,
+    follow_ups: Vec<FollowUp>,
     #[serde(default)]
-    ends_with: Vec<u32>,
+    companions: Vec<Companion>,
+    #[serde(default)]
+    stack_triggers: Vec<AbnormalityStackTrigger>,
     #[serde(default)]
     hp_on_end: Option<HpChange>,
     #[serde(default)]
@@ -50,24 +109,29 @@ pub(crate) struct AbnormalityEntry {
     blocks_skills: bool,
 }
 
-/// An HP change an abnormality makes when it finishes (`AbnormalityEffect` type 221): method
-/// 1 sets HP, 2 adds `value`, 3 adds `value − 1` times the maximum.
+/// An HP change an abnormality makes when it runs out (`AbnormalityEffect` type 221): method
+/// 1 sets HP, 2 adds `value`, 3 adds `value − 1` times the current HP or the maximum.
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq)]
 #[serde(rename_all = "PascalCase")]
 pub struct HpChange {
     pub method: u8,
     pub value: f64,
+    /// Method 3 takes its share of the maximum, once per stack, instead of the current HP.
+    #[serde(default)]
+    pub of_maximum: bool,
 }
 
 impl HpChange {
-    /// HP after the change, between zero and `max`.
-    pub fn apply(&self, hp: i64, max: i64) -> i64 {
-        let next = match self.method {
-            1 => self.value,
-            2 => hp as f64 + self.value,
-            _ => hp as f64 + max as f64 * (self.value - 1.0),
+    /// The signed change at `hp` of `max` with `stacks` stacks. HP is never set to zero.
+    pub fn amount(&self, hp: i64, max: i64, stacks: u32) -> i64 {
+        let change = match self.method {
+            1 if self.value > 0.0 => self.value.min(max as f64) - hp as f64,
+            1 => 0.0,
+            2 => self.value,
+            _ if self.of_maximum => max as f64 * (self.value - 1.0) * f64::from(stacks),
+            _ => hp as f64 * (self.value - 1.0),
         };
-        (next.round() as i64).clamp(0, max)
+        change.round() as i64
     }
 }
 
@@ -112,21 +176,46 @@ pub enum TickResource {
 #[serde(rename_all = "PascalCase")]
 pub struct AbnormalityTick {
     pub resource: TickResource,
-    /// Milliseconds between changes; zero changes once when the abnormality begins.
+    /// Milliseconds between changes, at least one second.
     pub interval_ms: u32,
     /// Fraction of the maximum when `percent`, otherwise a flat amount. Negative drains.
     pub value: f32,
     pub percent: bool,
+    /// Bounds of the change of one stack, where they are known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limits: Option<[f64; 2]>,
 }
 
 impl AbnormalityTick {
-    /// The signed change this tick applies to a resource with maximum `max`.
-    pub fn amount(&self, max: i64) -> i64 {
-        if self.percent {
-            (max as f64 * f64::from(self.value)).round() as i64
+    /// Time between two changes; creatures without an authored one change once a second.
+    pub fn interval(&self) -> Duration {
+        Duration::from_millis(match self.interval_ms {
+            0 => 1_000,
+            interval => u64::from(interval),
+        })
+    }
+
+    /// Time from the beginning of an abnormality that lasts `lasts` to its first change. One
+    /// shorter than the one-second beat still changes once, when it ends.
+    pub fn first_after(&self, lasts: Duration) -> Duration {
+        let interval = self.interval();
+        if interval <= Duration::from_secs(1) {
+            interval.min(lasts)
         } else {
-            f64::from(self.value).round() as i64
+            interval
         }
+    }
+
+    /// The signed change this tick applies to a resource with maximum `max`.
+    pub fn amount(&self, max: i64, stacks: u32) -> i64 {
+        let mut change = f64::from(self.value);
+        if self.percent {
+            change *= max as f64;
+        }
+        if let Some([least, most]) = self.limits {
+            change = change.max(least).min(most);
+        }
+        (change * f64::from(stacks)).round() as i64
     }
 }
 
@@ -175,11 +264,18 @@ impl RuntimeCatalog {
             .map_or(&[], |entry| entry.stat_effects.as_slice())
     }
 
-    /// Abnormalities applied when `id` expires (effect 223).
-    pub fn abnormality_then_apply(&self, id: u32) -> &[u32] {
+    /// Abnormalities that begin when `id` ends (effect 223).
+    pub fn abnormality_follow_ups(&self, id: u32) -> &[FollowUp] {
         self.abnormalities
             .get(&id)
-            .map_or(&[], |entry| entry.then_apply.as_slice())
+            .map_or(&[], |entry| entry.follow_ups.as_slice())
+    }
+
+    /// Abnormalities that begin once `id` has gathered enough stacks (effect 248).
+    pub fn abnormality_stack_triggers(&self, id: u32) -> &[AbnormalityStackTrigger] {
+        self.abnormalities
+            .get(&id)
+            .map_or(&[], |entry| entry.stack_triggers.as_slice())
     }
 
     /// Cooldown multiplier abnormality `id` applies to a skill with `categories` (effect 208);
@@ -219,11 +315,11 @@ impl RuntimeCatalog {
             .and_then(|entry| entry.hp_on_end)
     }
 
-    /// Abnormalities that end together with `id` (effect 264).
-    pub fn abnormality_ends_with(&self, id: u32) -> &[u32] {
+    /// Abnormalities that come with `id` (effect 264).
+    pub fn abnormality_companions(&self, id: u32) -> &[Companion] {
         self.abnormalities
             .get(&id)
-            .map_or(&[], |entry| entry.ends_with.as_slice())
+            .map_or(&[], |entry| entry.companions.as_slice())
     }
 
     /// Periodic HP and MP changes of abnormality `id`.
@@ -248,5 +344,45 @@ impl RuntimeCatalog {
         self.abnormality_tooltip_values(id)
             .iter()
             .any(|value| value.effect_type == effect.id() as u32)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_final_hp_share_refers_to_the_maximum_or_the_current_hp() {
+        let heal = |of_maximum| HpChange {
+            method: 3,
+            value: 1.15,
+            of_maximum,
+        };
+        assert_eq!(heal(true).amount(40_000, 100_000, 1), 15_000);
+        assert_eq!(heal(true).amount(40_000, 100_000, 2), 30_000);
+        assert_eq!(heal(false).amount(40_000, 100_000, 2), 6_000);
+        let set = |value| HpChange {
+            method: 1,
+            value,
+            of_maximum: false,
+        };
+        assert_eq!(set(100.0).amount(40_000, 100_000, 1), -39_900);
+        assert_eq!(set(0.0).amount(40_000, 100_000, 1), 0);
+    }
+
+    #[test]
+    fn periodic_changes_are_bounded_per_stack() {
+        let tick = |percent, value, limits| AbnormalityTick {
+            resource: TickResource::Hp,
+            interval_ms: 1_000,
+            value,
+            percent,
+            limits,
+        };
+        assert_eq!(tick(true, -0.016, None).amount(100_000, 1), -1_600);
+        let bounded = tick(true, -0.016, Some([-1_000_000.0, 0.0]));
+        assert_eq!(bounded.amount(100_000, 3), -4_800);
+        assert_eq!(bounded.amount(1_000_000_000, 3), -3_000_000);
+        assert_eq!(tick(false, 500.0, Some([0.0, 0.0])).amount(100, 1), 0);
     }
 }

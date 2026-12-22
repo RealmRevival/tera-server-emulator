@@ -96,8 +96,7 @@ pub(super) async fn run(
             vitals.hp = 0;
             save_vitals(ctx, owner, 0, vitals.mp).await?;
             let mut frames = visit.apply_vitals(vitals)?;
-            frames.push(life(visit, false)?);
-            frames.push(visit.death_window().encode()?);
+            frames.extend(visit.show_death()?);
             Ok(Outcome::done("Killed.", frames))
         }
         "resurrection" => {
@@ -113,7 +112,7 @@ pub(super) async fn run(
             visit.combat.clear_skill_connection();
             let mut frames = visit.apply_vitals(full)?;
             if dead {
-                frames.push(life(visit, true)?);
+                frames.push(alive_again(visit)?);
             }
             frames.push(visit.build_stat_update().encode()?);
             Ok(Outcome::done("Resurrected with full HP and MP.", frames))
@@ -204,6 +203,11 @@ pub(super) async fn run(
                 return Ok(Outcome::fail("The character is dead."));
             }
             let frames = visit.apply_abnormality(id, duration)?;
+            if frames.is_empty() {
+                return Ok(Outcome::fail(format!(
+                    "Abnormality {id} is refused: one of its kind runs, or a rule forbids it."
+                )));
+            }
             Ok(Outcome::done(
                 format!("Applied abnormality {id} for {duration} ms."),
                 frames,

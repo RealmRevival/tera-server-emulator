@@ -302,6 +302,8 @@ async fn achievements_count_events_check_states_and_pay_rewards() {
     client.send(C_APPLY_TITLE { Title: 77 }).await;
     let applied = client.receive_next::<S_APPLY_TITLE>().await;
     assert_eq!(applied.Title, 77);
+    // It cannot be refreshed, so it has to end first.
+    client.send(gm("/@abnormality_off 429017")).await;
     client.send(gm("/@abnormality 429017 1000")).await;
     let list = client.receive_next::<S_LOAD_ACHIEVEMENT_LIST>().await;
     assert_eq!(ids(&list), [1, 5, 6, 52, 1997]);

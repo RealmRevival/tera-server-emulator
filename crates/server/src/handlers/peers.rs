@@ -249,7 +249,7 @@ pub(crate) mod tests {
             displayed_companions: Default::default(),
             pending_despawns: Vec::new(),
             visible_npcs: Default::default(),
-            shields: Default::default(),
+            shield: 0,
             damage_guard: Default::default(),
             reaction: None,
             skill_hit_invincibility: None,

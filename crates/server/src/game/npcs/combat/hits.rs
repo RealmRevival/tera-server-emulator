@@ -298,6 +298,7 @@ pub(super) fn resolve_attack_hit(
             {
                 broadcast_space(online, space, &life);
             }
+            let _ = target_work_mailbox.try_send(crate::online::WorkEvent::Died);
             if let Ok(window) = crate::combat::death_window(
                 (space.zone_id(), target_xyz),
                 crate::combat::revival_time(),

@@ -44,7 +44,8 @@ Everything below passes headless or encrypted loopback tests but has not been co
 - [ ] **Block follow-ups**: Riposte and the Warrior follow-ups are refused without a block and after letting go of it, and work once while the block that stopped a hit is still held. Berserker and Warrior blocks (no stamina cost) still hold.
 - [ ] **Anger mode and aggro**: Stepstone monsters never show the enrage icon; a monster with an authored gauge enrages, runs faster and plays its anger works; boss side and rear works fire; a second player takes aggro only by out-damaging the bonus.
 - [ ] Held charge limits and the 60° block arc; Valkyrie runemarks (`S_WEAK_POINT`) and their detonation.
-- [ ] Shield abnormalities show the absorb text; party members see each other's buffs.
+- [ ] Shield abnormalities show the absorb text and disappear when used up; party members see each other's buffs.
+- [ ] **Abnormality lifecycle**: a stance change swaps both of its icons; a potion keeps its remaining time over a teleport and a relog; death removes ordinary buffs and keeps Adoration; stack counters show their number.
 - [ ] Class combo chains, starting with the Warrior Scythe and the Brawler Quick Dash follow-ups. [Skill connections](docs/PROTOCOL.md#skill-connections-and-combo-chains-2026-12-04)
 - [ ] Damage and critical numbers: 26 (52 critical) for a level 3 Warrior's first combo hit on Varkas, 49 for Varkas's basic attack.
 - [ ] Fireball, Backstep and Anya's Doll rendering; launch and hit timing, NPC HP bars, cooldown sweeps and passive labels.
@@ -103,6 +104,8 @@ Everything below passes headless or encrypted loopback tests but has not been co
 - [ ] The monster answer to repeated blocks (forcing an attack after repeated blocks); implement it with GF evidence.
 - [ ] Authoritative grounded and air reactions with validated position reports.
 - [ ] Remaining per-skill abnormality conditions.
+- [ ] Landing chance of debuffs (resist stats, NPC immunities and repeated stuns), and the cancel conditions of abnormalities the server does not raise yet: struck by a skill, a reaction starts, an own skill lands, HP shares, damage taken, party changes.
+- [ ] `canHold` buffs that wait behind a stronger one of their kind, critical periodic damage, party auras (226).
 - [ ] Remaining scripted-event triggers (`npcPartBreak`, `questFail`, `phaseInitialize`, two-gauge `ggt`/`glt` comparisons) and steps (guides, work-object spawns, console events, rank and timer UI, `npcAi`).
 - [ ] Aggro-rank or skill-used target expressions in `ShorttermTarget` triggers.
 - [ ] Logging out while dead: the character comes back alive with full HP where it died, which avoids the revival at the safe place. The death and the time left until the automatic revival are not saved.

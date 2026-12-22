@@ -22,6 +22,7 @@ use tera_server::{Database, ServerConfig, spawn_server};
 use tokio::io::AsyncWriteExt;
 
 mod abnormalities;
+mod abnormality_lifecycle;
 mod combat;
 mod dismantling;
 mod duels;

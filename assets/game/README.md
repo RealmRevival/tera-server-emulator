@@ -23,7 +23,9 @@ Compact TSV tables for server gameplay balance and rules. The `tera-assets` crat
 | `combat/skills/second_hit_reactions.tsv` | Skills whose second hit needs a target in a certain reaction (`abnormal`: held by a stun) |
 | `combat/skills/player_summons.tsv` | NPCs player skills summon per player template (delay, NPC, distance, HP/attack/defence ratios, aggro rate, lifetime, owner abnormality) |
 | `combat/skills/edge_gain.tsv` | Warrior Edge each struck target gives per skill |
-| `combat/abnormality_max_stacks.tsv` | Most stacks a stacking abnormality holds |
+| `combat/abnormality_rules.tsv` | What the client data leaves out about abnormalities: most and first stacks, holder levels, a needed abnormality, refresh and overwrite flags, and the conditions that cancel them (`code` or `code:value`). Holds only client abnormalities that differ from the defaults; an unlisted one follows the defaults |
+| `combat/abnormality_effect_rules.tsv` | The server-side parameter (`variation`) of follow-ups (223), final HP changes (221) and companions (264), and the bounds of periodic changes (51, 52, 53), per abnormality, effect and value |
+| `combat/abnormality_stack_triggers.tsv` | Stacks at which an abnormality brings another one (248) |
 | `combat/skills/projectiles.tsv` | Flying `ProjectileSkill` launches (`slug_skill_id`, launch delay, speed, range, radius, detach offset, piercing) for server-spawned `userslug` projectiles |
 | `combat/resources/stamina.tsv` | Class resource maximum, tick and recovery rates (negative: decay), with level-dependent maximums, the abnormality held while full and whether death empties it |
 | `combat/resources/mana.tsv` | Class mana management mode, heartbeat cycle, recovery or decay amount, and decay delays |

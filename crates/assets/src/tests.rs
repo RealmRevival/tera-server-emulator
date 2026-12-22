@@ -257,3 +257,30 @@ fn revive_sections_keep_their_own_fences_and_heights() {
     assert!(points.contains(&(5, 557.0, 4)));
     assert_eq!(points.iter().map(|&(_, _, fence)| fence).max(), Some(91));
 }
+
+#[test]
+fn abnormality_rules_and_effect_parameters() {
+    // Traverse Cut stacks to 13 and ends with a login.
+    let traverse = abnormality_rule(101_300);
+    assert_eq!((traverse.max_stacks, traverse.start_stacks), (13, 1));
+    assert!(traverse.cancelled_by(CancelCondition::LoggedIn, &[]));
+    assert!(!traverse.cancelled_by(CancelCondition::Teleported, &[]));
+    // Glyph of Keenness waits for the end of a skill of its category.
+    let keenness = abnormality_rule(23_160);
+    assert!(keenness.cancelled_by(CancelCondition::SkillEnded, &[1, 3003]));
+    assert!(!keenness.cancelled_by(CancelCondition::SkillEnded, &[1]));
+    assert_eq!(
+        abnormality_rule(u32::MAX),
+        &AbnormalityRule::default(),
+        "unlisted"
+    );
+    let variation =
+        |id, effect, value| abnormality_effect_rule(id, effect, value).map(|rule| rule.variation);
+    assert_eq!(variation(10_155_130, 223, 10_155_131.0), Some(1.0));
+    assert_eq!(variation(801_900, 264, 801_901.0), Some(0.0));
+    assert_eq!(variation(100_100, 264, 100_150.0), Some(1.0));
+    assert_eq!(variation(100_201, 264, 100_302.0), None, "new in GF");
+    let venom = abnormality_effect_rule(45_000_027, 51, f64::from(-0.016_f32)).unwrap();
+    assert_eq!(venom.limits, [-100_000.0, 0.0]);
+    assert_eq!(abnormality_stack_trigger(101_700, 101_750), Some(14));
+}
