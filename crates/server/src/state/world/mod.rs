@@ -330,6 +330,14 @@ fn prepare_character(
                 io::Error::new(io::ErrorKind::NotFound, "selected character disappeared")
             })?;
     }
+    store
+        .correct_worn_slots(id, |template| {
+            catalog
+                .items
+                .category(template)
+                .and_then(crate::inventory::equipment_slot)
+        })
+        .map_err(io::Error::other)?;
     let hidden = store.hidden_tracked_quests(id).map_err(io::Error::other)?;
     Ok((Inputs::load(store, catalog, id)?, hidden))
 }

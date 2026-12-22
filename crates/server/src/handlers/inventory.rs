@@ -445,6 +445,7 @@ impl Inventory<'_> {
     }
 }
 
+/// Profile slot an item category is worn in. Earrings and rings have a second slot, 7 and 9.
 pub(crate) fn equipment_slot(category: &str) -> Option<u32> {
     let category = category.to_ascii_lowercase();
     Some(match category.as_str() {
@@ -457,15 +458,17 @@ pub(crate) fn equipment_slot(category: &str) -> Option<u32> {
         "ring" => 8,
         "necklace" => 10,
         "underwear" => 11,
-        "circlet" | "head" => 12,
-        "mask" | "face" => 13,
+        "accessoryhair" => 12,
+        "accessoryface" => 13,
         "style_hair" => 14,
         "style_face" => 15,
         "style_body" => 17,
         "style_back" => 18,
-        "brooch" => 19,
-        "belt" => 20,
+        "belt" => 19,
+        "brooch" => 20,
         "style_foot_print" => 21,
+        "holything" => 22,
+        "relic" => 23,
         _ if category.starts_with("style_") => 16,
         _ => return None,
     })

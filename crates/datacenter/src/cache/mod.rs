@@ -40,7 +40,7 @@ pub use abnormalities::{
     AbnormalityStackTrigger, AbnormalityTick, AbnormalityTooltipValue, Companion, FollowUp,
     FollowUpTime, HpChange, SkillEffect, StatEffect, StatLink, TickResource,
 };
-pub(crate) use gear::{EnchantEffect, EnchantProfile, EquipmentSet, SetEffect};
+pub(crate) use gear::{EnchantEffect, EnchantProfile, EquipmentSet, GearStat, SetEffect, StatRate};
 pub use passivities::{ConditionalPassive, HitRestore, ReceivedAbnormality, SkillCosts};
 pub(crate) use passivities::{Crest, Passivity};
 pub use services::{
@@ -131,7 +131,7 @@ pub struct RuntimeCatalog {
     abnormalities: HashMap<u32, AbnormalityEntry>,
     crests: HashMap<i32, Crest>,
     passivities: HashMap<i32, Passivity>,
-    enchant_effects: HashMap<i32, Vec<EnchantEffect>>,
+    enchant_profiles: HashMap<i32, EnchantProfile>,
     equipment_sets: HashMap<i32, Vec<SetEffect>>,
     crest_points: std::collections::BTreeMap<i32, i32>,
     achievements: Vec<Achievement>,

@@ -231,7 +231,8 @@ async fn equipped_stats_passive_and_eligible_glyphs_apply_to_combat() {
             client.stats.Defense,
             client.stats.RunSpeedBonus
         ),
-        (1155, 255, 50)
+        // 1,001 x 3 x 1.58 and (161 + 1) x 1.3: gear starts at 1, and no level part is added.
+        (4744, 210, 50)
     );
     // The weapon's passivity adds 20 power on top of the warrior's 58.
     assert_eq!((client.stats.Power, client.stats.PowerBonus), (58, 20));

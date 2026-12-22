@@ -6,27 +6,12 @@ use std::{
     io,
 };
 
-use serde::Serialize;
-
 use crate::{
     Document,
-    cache::{EnchantEffect, EquipmentSet, SetEffect},
+    cache::{EnchantEffect, EnchantProfile, EquipmentSet, GearStat, SetEffect, StatRate},
 };
 
 use super::{fields, sheets};
-
-/// `EnchantData/Enchant`: the basic stat rate of an ordinary step and the fixed effects.
-#[derive(Serialize)]
-#[serde(rename_all = "PascalCase")]
-pub(super) struct EnchantProfile {
-    id: i32,
-    attack_rate: f32,
-    defense_rate: f32,
-    impact_rate: f32,
-    balance_rate: f32,
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    effects: Vec<EnchantEffect>,
-}
 
 pub(super) struct GearTables {
     pub(super) profiles: Vec<EnchantProfile>,
@@ -92,17 +77,14 @@ fn enchant_profiles(doc: &Document) -> io::Result<Vec<EnchantProfile>> {
                     "Enchant" => {
                         let mut profile = EnchantProfile {
                             id,
-                            attack_rate: 1.03,
-                            defense_rate: 1.03,
-                            impact_rate: 1.03,
-                            balance_rate: 1.03,
+                            rates: Vec::new(),
                             effects: Vec::new(),
                         };
                         let mut effects = Vec::new();
                         for child in doc.children(entry)? {
                             let attrs = fields(doc, Some(child))?;
                             match doc.name(child)?.as_str() {
-                                "BasicStat" => profile.read_rate(&attrs),
+                                "BasicStat" => profile.rates.extend(stat_rate(&attrs)),
                                 "Effect" => effects.push((
                                     attrs.number("step"),
                                     attrs.integer("passivityCategoryId", 0),
@@ -126,21 +108,25 @@ fn enchant_profiles(doc: &Document) -> io::Result<Vec<EnchantProfile>> {
     Ok(profiles.into_values().collect())
 }
 
-impl EnchantProfile {
-    /// Rates with an `enchantStep` replace the ordinary one at that step only: not kept.
-    fn read_rate(&mut self, attrs: &super::Attributes) {
-        let rate = attrs.float("rate", 1.03);
-        if !rate.is_finite() || rate <= 0.0 || attrs.integer("enchantStep", 0) > 0 {
-            return;
-        }
-        match attrs.text("kind").to_ascii_lowercase().as_str() {
-            "attack" => self.attack_rate = rate,
-            "defence" => self.defense_rate = rate,
-            "impact" => self.impact_rate = rate,
-            "balance" => self.balance_rate = rate,
-            _ => {}
-        }
-    }
+/// `BasicStat`: the rate of one kind, for the step `enchantStep` names or for every other step.
+fn stat_rate(attrs: &super::Attributes) -> Option<StatRate> {
+    let stat = match attrs.text("kind") {
+        "attack" => GearStat::Attack,
+        "defence" => GearStat::Defence,
+        "impact" => GearStat::Impact,
+        "balance" => GearStat::Balance,
+        "physicalAttack" => GearStat::PhysicalAttack,
+        "magicalAttack" => GearStat::MagicalAttack,
+        "physicalDefence" => GearStat::PhysicalDefence,
+        "magicalDefence" => GearStat::MagicalDefence,
+        _ => return None,
+    };
+    let rate = attrs.float("rate", f32::NAN);
+    rate.is_finite().then(|| StatRate {
+        stat,
+        step: Some(attrs.number("enchantStep")).filter(|&step| step > 0),
+        rate,
+    })
 }
 
 /// Sets by ID. Items name their set themselves (`ItemData@equipmentSetId`); the item lists of
@@ -176,7 +162,31 @@ fn equipment_sets(doc: &Document) -> io::Result<Vec<EquipmentSet>> {
 
 #[cfg(test)]
 mod tests {
+    use super::super::Attributes;
     use super::*;
+    use crate::Value;
+
+    #[test]
+    fn basic_stats_keep_their_kind_and_step() {
+        let row = |kind: &str, rate: f32, step: Option<u32>| {
+            let mut row = vec![
+                ("kind".to_owned(), Value::Text(kind.into())),
+                ("rate".to_owned(), Value::Float(rate)),
+            ];
+            row.extend(step.map(|step| ("enchantStep".to_owned(), Value::Integer(step))));
+            stat_rate(&Attributes(row))
+        };
+        let rate = |stat, step, rate| Some(StatRate { stat, step, rate });
+        assert_eq!(
+            row("defence", 1.045, None),
+            rate(GearStat::Defence, None, 1.045)
+        );
+        assert_eq!(
+            row("physicalAttack", 1.11, Some(11)),
+            rate(GearStat::PhysicalAttack, Some(11), 1.11)
+        );
+        assert_eq!(row("defense", 1.045, None), None);
+    }
 
     #[test]
     fn only_categories_of_one_passivity_become_fixed_effects() {

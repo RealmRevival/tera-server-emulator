@@ -13,7 +13,7 @@ use crate::{
     items::{EquipmentCombatStats, EquipmentStats, ItemMixTiming},
 };
 
-use super::{Attributes, fields, rows, sheets};
+use super::{Attributes, fields, first_child, rows, sheets};
 
 #[derive(Clone, Copy, Default)]
 struct EquipmentTemplate {
@@ -43,18 +43,13 @@ fn read_items(
             templates.insert(
                 id,
                 EquipmentTemplate {
-                    combat: EquipmentCombatStats {
-                        min_atk: row.integer("minAtk", 0).max(0),
-                        max_atk: row.integer("maxAtk", 0).max(0),
-                        defense: row.integer("def", 0).max(0),
-                        impact: row.integer("impact", 0).max(0),
-                        balance: row.integer("balance", 0).max(0),
-                    },
+                    combat: base_values(&row),
                     level: row.number("level") as i32,
                 },
             );
         }
     })?;
+    let groups = equipment_groups(doc)?;
     rows(doc, "ItemData", |row| {
         let id = row.number("id");
         if id == 0 {
@@ -114,6 +109,7 @@ fn read_items(
         }
         let template = templates
             .get(&row.number("linkEquipmentId"))
+            .or_else(|| groups.get(&row.number("linkEquipmentGroupId")))
             .or_else(|| templates.get(&id));
         let equipment = (template.is_some() || cooldown > 0).then(|| {
             let template = template.copied().unwrap_or_default();
@@ -133,6 +129,53 @@ fn read_items(
         });
         visit(id, &row, equipment);
     })
+}
+
+/// The values of an `Equipment` row before enchanting. Attributes a row leaves out are 0.
+fn base_values(row: &Attributes) -> EquipmentCombatStats {
+    let value = |name| row.integer(name, 0).max(0);
+    EquipmentCombatStats {
+        min_atk: value("minAtk"),
+        max_atk: value("maxAtk"),
+        defense: value("def"),
+        impact: value("impact") as f32,
+        balance: value("balance") as f32,
+        physical_attack: value("physicalAttackMax"),
+        magical_attack: value("magicalAttackMax"),
+        physical_defence: value("physicalDefence"),
+        magical_defence: value("magicalDefence"),
+    }
+}
+
+/// `RandomEquipmentTemplate`: the newest gear names a `Group` (`ItemData@linkEquipmentGroupId`)
+/// whose one `Equipment` holds its values. Those rows author no impact, balance or item level.
+fn equipment_groups(doc: &Document) -> io::Result<HashMap<u32, EquipmentTemplate>> {
+    let mut links = Vec::new();
+    let mut values = HashMap::new();
+    for sheet in sheets(doc, "RandomEquipmentTemplate")? {
+        for entry in doc.children(sheet)? {
+            let row = fields(doc, Some(entry))?;
+            match doc.name(entry)?.as_str() {
+                "Group" => {
+                    if let Some(link) = first_child(doc, Some(entry), "Equipment")? {
+                        links.push((row.number("id"), fields(doc, Some(link))?.number("id")));
+                    }
+                }
+                "Equipment" => {
+                    values.insert(row.number("id"), base_values(&row));
+                }
+                _ => {}
+            }
+        }
+    }
+    Ok(links
+        .into_iter()
+        .filter(|&(group, _)| group > 0)
+        .filter_map(|(group, equipment)| {
+            let combat = *values.get(&equipment)?;
+            Some((group, EquipmentTemplate { combat, level: 0 }))
+        })
+        .collect())
 }
 
 /// `ItemData@linkPassivityId`: passivity IDs separated by `;`.

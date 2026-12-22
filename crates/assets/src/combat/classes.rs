@@ -17,6 +17,9 @@ pub struct ClassStats {
     pub direction_adjust: [f64; 3],
     /// Resistance to weakening effects, periodic damage and stuns alike.
     pub abnormality_resist: f64,
+    /// Impact and balance factor. Equipment does not change them.
+    pub impact_factor: f64,
+    pub balance_factor: f64,
 }
 
 pub(crate) fn classes() -> &'static [ClassStats] {
@@ -36,6 +39,8 @@ pub(crate) fn classes() -> &'static [ClassStats] {
                 magical_critical_power: row.get(9),
                 direction_adjust: [row.get(10), row.get(11), row.get(12)],
                 abnormality_resist: row.get(13),
+                impact_factor: row.get(14),
+                balance_factor: row.get(15),
             });
         }
         classes

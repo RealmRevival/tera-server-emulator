@@ -422,12 +422,19 @@ impl Visit {
         let whole = |sheet: &StatSheet, stat| sheet.whole(stat) as i32;
         let bonus = |stat| whole(&sheet, stat) - whole(&base, stat);
         let abn_bonus = |stat| whole(&sheet, stat) - whole(&post_passives, stat);
-        let stats = self.combat_stats();
-        let atk_min = (80 + level * 25).saturating_add(stats.gear.min_atk);
-        let atk_max = (120 + level * 35)
-            .saturating_add(stats.gear.max_atk)
-            .max(atk_min);
-        let def = (80 + level * 15).saturating_add(stats.gear.defense);
+        let gear = self.stat_inputs.gear;
+        // Attack and defence at the class's own Power and Endurance, and what bonuses to those
+        // two add.
+        let attack = |gear_attack| {
+            let [own, all] = [&base, &sheet]
+                .map(|sheet| crate::damage::player_attack(gear_attack, sheet.get(Stat::Power)));
+            (own as i32, (all - own) as i32)
+        };
+        let (attack_min, attack_min_bonus) = attack(gear.min_atk);
+        let (attack_max, attack_max_bonus) = attack(gear.max_atk);
+        let [own_defence, defence] = [&base, &sheet].map(|sheet| {
+            crate::damage::player_defence(gear.defense, sheet.get(Stat::Endurance)) as f32
+        });
         let character = self.character();
         let speed = self.run_speed_bonus();
         let (base_walk_speed, base_run_speed) =
@@ -473,21 +480,24 @@ impl Visit {
             // directly instead of splitting into `base + gear` on the HUD (#47).
             HpBonus: abn_bonus(Stat::MaxHp),
             MpBonus: abn_bonus(Stat::MaxMp),
-            TotalAttack: atk_max,
-            TotalDefense: def,
-            AttackMin: atk_min,
-            AttackMax: atk_max,
-            AttackPhysicalMin: atk_min,
-            AttackPhysicalMax: atk_max,
-            AttackMagicalMin: atk_min,
-            AttackMagicalMax: atk_max,
+            TotalAttack: attack_max,
+            TotalDefense: own_defence as i32,
+            AttackMin: attack_min,
+            AttackMax: attack_max,
+            AttackMinBonus: attack_min_bonus,
+            AttackMaxBonus: attack_max_bonus,
+            AttackPhysicalMin: whole(&base, Stat::PhysicalAttack),
+            AttackPhysicalMax: whole(&base, Stat::PhysicalAttack),
+            AttackMagicalMin: whole(&base, Stat::MagicalAttack),
+            AttackMagicalMax: whole(&base, Stat::MagicalAttack),
             AttackPhysicalMinBonus: bonus(Stat::PhysicalAttack),
             AttackPhysicalMaxBonus: bonus(Stat::PhysicalAttack),
             AttackMagicalMinBonus: bonus(Stat::MagicalAttack),
             AttackMagicalMaxBonus: bonus(Stat::MagicalAttack),
-            Defense: def,
-            DefensePhysical: def,
-            DefenseMagical: def,
+            Defense: own_defence as i32,
+            DefenseBonus: (defence - own_defence) as i32,
+            DefensePhysical: whole(&base, Stat::PhysicalDefence),
+            DefenseMagical: whole(&base, Stat::MagicalDefence),
             DefensePhysicalBonus: bonus(Stat::PhysicalDefence),
             DefenseMagicalBonus: bonus(Stat::MagicalDefence),
             DefenseReductionPhysical: whole(&base, Stat::PhysicalIgnoreDefence),

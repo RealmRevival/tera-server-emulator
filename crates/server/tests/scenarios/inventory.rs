@@ -672,6 +672,188 @@ async fn enchanting_and_wearing_sets_change_the_stat_update() {
 }
 
 #[tokio::test]
+async fn gear_reaches_the_stat_update_and_damage_by_its_authored_rates() {
+    let temp = tempfile::tempdir().unwrap();
+    let database = temp.path().join("test.db");
+    let db = empty_inventory_fixture(&database);
+    rusqlite::Connection::open(&database)
+        .unwrap()
+        .execute_batch(
+            "INSERT INTO inventory_items (db_id,character_id,item_id,container,slot,amount,enchant)
+             VALUES (100,1,299001,14,1,1,2),(101,1,299002,14,3,1,0),(102,1,7000,0,1,2,0);",
+        )
+        .unwrap();
+    let write = |name: &str, text: &str| std::fs::write(temp.path().join(name), text).unwrap();
+    write(
+        "equipment_stats.json",
+        r#"[{"ItemId":299001,"MinAtk":899,"MaxAtk":999,"Impact":500,"PhysicalAttack":20003,"ItemLevel":50},
+            {"ItemId":299002,"Defense":100,"PhysicalDefence":500,"MagicalDefence":300,"ItemLevel":50}]"#,
+    );
+    write(
+        "item_metadata.json",
+        r#"{"equipment":{"299001":50,"299002":50},"cooldowns":{},
+            "categories":{"299001":"dual","299002":"bodyLeather"},
+            "enchant_profiles":{"299001":70000}}"#,
+    );
+    write(
+        "enchant_profiles.json",
+        r#"[{"Id":70000,"Rates":[{"Stat":"Attack","Rate":1.03},{"Stat":"PhysicalAttack","Rate":1.05},
+            {"Stat":"PhysicalAttack","Step":3,"Rate":1.1}]}]"#,
+    );
+    write(
+        "gameplay.json",
+        r#"{"Upgrades":[{"ItemId":299001,"MaterialId":7000,"MaterialAmount":1,"Cost":1,"MaximumLevel":9}]}"#,
+    );
+    write(
+        "player_skills.json",
+        r#"[{"TemplateId":10101,"SkillId":10100,"AttackRange":300.0,"AttackAngle":360.0,
+             "PhysicalFactor":1.0,"MagicalFactor":1.0,"StageDurationsMs":[100],
+             "Impacts":[{"DelayMs":0,"Power":10.0,"Areas":[{"Radius":300.0,"Angle":360.0,"Atk":1.0}]}]}]"#,
+    );
+    write(
+        "npcs.tsv",
+        "header\n9\t92\t31\t1\t100000000\t1\t0\tTarget\t0\t0\t0\t0\t0\t0\t0\t100\t1\n",
+    );
+    write("spawns.tsv", "header\n5\t9\t92\t16300\t1253\t-4410\n");
+    let mut catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
+    catalog
+        .load_gameplay_rules(&temp.path().join("gameplay.json"))
+        .unwrap();
+    let (address, server) = host_test_world(db, Arc::new(catalog), None, 1).await;
+    let mut alice = TestClient::connect(address, "first", 1).await;
+    let attack = |stats: &S_PLAYER_STAT_UPDATE| {
+        (
+            [stats.AttackMin, stats.AttackMax],
+            [stats.AttackPhysicalMin, stats.AttackPhysicalMax],
+            stats.AttackMagicalMax,
+        )
+    };
+    // +2: (1 + 952) and (1 + 1,058) x 3 x 1.58; 20,003 x 1.1.
+    assert_eq!(attack(&alice.stats), ([4517, 5019], [22_003, 22_003], 0));
+    // (1 + 100 + 1) x 1.3.
+    assert_eq!(
+        [
+            alice.stats.Defense,
+            alice.stats.DefensePhysical,
+            alice.stats.DefenseMagical
+        ],
+        [132, 500, 300]
+    );
+    // The factors belong to the class, whatever the gear's impact.
+    assert_eq!(
+        (alice.stats.ImpactFactor, alice.stats.BalanceFactor),
+        (40, 60)
+    );
+
+    let target = alice.receive_next::<S_SPAWN_NPC>().await.GameId;
+    alice
+        .send(C_REQUEST_CONTRACT {
+            Type: 88,
+            ..Default::default()
+        })
+        .await;
+    let contract = alice.receive_next::<S_REQUEST_CONTRACT>().await;
+    alice
+        .send(C_REQUEST_ENCHANT {
+            ContractId: contract.Id,
+            DbId: 100,
+            ItemId: 299001,
+        })
+        .await;
+    // +3: attack gains another 3%, physical attack the 10% authored for this step.
+    let stats = alice.receive_next::<S_PLAYER_STAT_UPDATE>().await;
+    assert_eq!(attack(&stats), ([4645, 5161], [24_003, 24_003], 0));
+
+    alice
+        .send(C_START_SKILL {
+            SkillId: (1 << 28) | 10100,
+            X: 16260.0,
+            Y: 1253.0,
+            Z: -4410.0,
+            DestX: 16300.0,
+            DestY: 1253.0,
+            DestZ: -4410.0,
+            Target: target,
+            ..Default::default()
+        })
+        .await;
+    // Attack 980 to 1,089 x 3 x 1.58 x 10 / 100 defence, raised by 24,003 / 100,000.
+    let hit = alice.receive_next::<S_EACH_SKILL_RESULT>().await;
+    let (low, high) = if hit.Crit { (1_040, 1_156) } else { (576, 640) };
+    assert!((low..=high).contains(&hit.Value), "{}", hit.Value);
+    drop(alice);
+    server.await.unwrap();
+}
+
+#[tokio::test]
+async fn accessories_have_the_client_slots_and_swapped_belts_are_corrected() {
+    let temp = tempfile::tempdir().unwrap();
+    let database = temp.path().join("test.db");
+    let db = empty_inventory_fixture(&database);
+    // Belt 1 and brooch 2 were stored in each other's slot, and so was the saved preset.
+    rusqlite::Connection::open(&database)
+        .unwrap()
+        .execute_batch(
+            "INSERT INTO inventory_items (db_id,character_id,item_id,container,slot,amount)
+             VALUES (101,1,1,14,20,1),(102,1,2,14,19,1),(103,1,3,0,0,1),(104,1,4,0,1,1),
+                    (105,1,5,0,2,1),(106,1,6,0,3,1);
+             INSERT INTO equipment_presets (owner,preset,slot,instance)
+             VALUES (1,1,20,101),(1,1,19,102);",
+        )
+        .unwrap();
+    std::fs::write(
+        temp.path().join("item_metadata.json"),
+        r#"{"equipment":{"1":50,"2":50,"3":50,"4":50,"5":50,"6":50},"cooldowns":{},
+            "categories":{"1":"belt","2":"brooch","3":"accessoryHair","4":"accessoryFace",
+                          "5":"holyThing","6":"relic"}}"#,
+    )
+    .unwrap();
+    let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
+    let (address, server) = host_test_world(db, catalog, None, 1).await;
+    let mut alice = TestClient::connect(address, "first", 1).await;
+    for (item, db_id) in [(3, 103), (4, 104), (5, 105), (6, 106)] {
+        alice
+            .send(C_USE_ITEM {
+                ItemId: item,
+                DbId: db_id,
+                ..Default::default()
+            })
+            .await;
+        alice.receive_next::<S_EQUIP_ITEM>().await;
+    }
+    alice
+        .send(C_SHOW_ITEMLIST {
+            Container: 14,
+            ..Default::default()
+        })
+        .await;
+    let worn = loop {
+        let list = alice.receive_next::<S_ITEMLIST>().await;
+        if list.Open {
+            break list;
+        }
+    };
+    assert_eq!(
+        worn.Items
+            .iter()
+            .map(|item| (item.Id, item.Slot))
+            .collect::<Vec<_>>(),
+        [(3, 12), (4, 13), (1, 19), (2, 20), (5, 22), (6, 23)]
+    );
+    drop(alice);
+    server.await.unwrap();
+    let preset: Vec<(i64, u32)> = rusqlite::Connection::open(&database)
+        .unwrap()
+        .prepare("SELECT instance,slot FROM equipment_presets ORDER BY slot")
+        .unwrap()
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    assert_eq!(preset, [(101, 19), (102, 20)]);
+}
+
+#[tokio::test]
 async fn warehouse_contract_transfers_sort_and_reject_stale_requests() {
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path().join("vault.db");

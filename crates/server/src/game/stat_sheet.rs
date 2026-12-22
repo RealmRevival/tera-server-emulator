@@ -12,8 +12,8 @@
 //!
 //! The base of pass 3 is the creature's own stat (class, level and equipment, without
 //! passivities or passes 1 and 2). Maximum HP and MP and the physical and magical stats (types
-//! 1001-1010) take the stat after passes 1 and 2 instead, and so do the peace and combat run
-//! speed, which start at zero.
+//! 1001-1010) take the stat after passes 1 and 2 instead, for passivities too; so do the peace
+//! and combat run speed for abnormalities, which start at zero.
 //!
 //! Every pass scales the change by the effect's stack count. Effects on hits and skills, such
 //! as damage taken, are no stats: see `skill_effects.rs`.
@@ -147,13 +147,20 @@ impl Stat {
         )
     }
 
+    /// The same for the percentages of passivities, which leave the speed bonuses out.
+    fn passive_shares_follow_flat_changes(self) -> bool {
+        !matches!(self, Self::PeaceSpeed | Self::CombatSpeed) && self.shares_follow_flat_changes()
+    }
+
     fn index(self) -> usize {
         self as usize
     }
 }
 
 /// A player's own stats before abnormalities: class stats from the curated `UserData`
-/// table, maximum HP and MP by level, and impact and balance from equipment.
+/// table, maximum HP and MP by level, and physical and magical attack and defence from
+/// equipment, which enter one to one. Attack and defence of equipment are no stats: Power and
+/// Endurance multiply them. Its impact and balance leave the factors of the class alone.
 pub fn player_base(
     class: i32,
     level: i32,
@@ -168,11 +175,16 @@ pub fn player_base(
     sheet.set(Stat::Endurance, class_stats.endurance);
     sheet.set(Stat::CritFactor, class_stats.critical_factor);
     sheet.set(Stat::CritResist, class_stats.critical_resist);
-    sheet.set(Stat::Impact, f64::from(50_i32.saturating_add(gear.impact)));
-    sheet.set(
-        Stat::Balance,
-        f64::from(50_i32.saturating_add(gear.balance)),
-    );
+    sheet.set(Stat::Impact, class_stats.impact_factor);
+    sheet.set(Stat::Balance, class_stats.balance_factor);
+    for (stat, value) in [
+        (Stat::PhysicalAttack, gear.physical_attack),
+        (Stat::MagicalAttack, gear.magical_attack),
+        (Stat::PhysicalDefence, gear.physical_defence),
+        (Stat::MagicalDefence, gear.magical_defence),
+    ] {
+        sheet.set(stat, f64::from(value));
+    }
     sheet.set(Stat::AttackSpeed, class_stats.attack_speed);
     sheet.set(Stat::RunSpeed, f64::from(class_base_speeds(class).1));
     sheet.set(Stat::CritPower, class_stats.critical_power);
@@ -262,8 +274,9 @@ impl StatSheet {
     }
 
     /// Applies passivity stat effects in passive order: 1 sets, 2 adds, 3 adds
-    /// a share of a base. Maximum HP and MP take the share of their value after passes 1 and 2;
-    /// every other stat takes it of `self` before any passivity (the character's own stat).
+    /// a share of a base. Maximum HP and MP and the physical and magical stats take the share of
+    /// their value after passes 1 and 2, gear included; every other stat takes it of `self`
+    /// before any passivity (the character's own stat).
     pub fn apply_passives<'a>(&mut self, effects: impl IntoIterator<Item = &'a StatEffect>) {
         let effects: Vec<_> = effects
             .into_iter()
@@ -284,9 +297,10 @@ impl StatSheet {
         }
         let flat = *self;
         for (stat, value) in pass(3) {
-            let base = match stat {
-                Stat::MaxHp | Stat::MaxMp => flat.get(stat),
-                _ => own.get(stat),
+            let base = if stat.passive_shares_follow_flat_changes() {
+                flat.get(stat)
+            } else {
+                own.get(stat)
             };
             let change = if value >= 1.0 {
                 base * (value - PERCENT_PIVOT)
@@ -435,6 +449,32 @@ mod tests {
         // Power: 100 + 20 + 10% of the own 100; HP: 1200 + 10% of 1200.
         assert!((stats.get(Stat::Power) - 130.0001).abs() < 1e-3);
         assert!((stats.get(Stat::MaxHp) - 1320.0012).abs() < 1e-2);
+    }
+
+    #[test]
+    fn gear_enters_the_physical_and_magical_stats_one_to_one() {
+        // Kaia's Fury Twin Swords +15 and Hauberk +15.
+        let gear = tera_datacenter::EquipmentCombatStats {
+            impact: 54_722.0,
+            physical_attack: 50_852 + 6_443,
+            physical_defence: 27_174,
+            magical_defence: 18_116,
+            ..Default::default()
+        };
+        let own = player_base(0, 65, &gear);
+        assert_eq!(own.get(Stat::PhysicalAttack), 57_295.0);
+        assert_eq!(own.get(Stat::MagicalAttack), 0.0);
+        assert_eq!(own.get(Stat::PhysicalDefence), 27_174.0);
+        assert_eq!(own.get(Stat::MagicalDefence), 18_116.0);
+        // The factors of a Warrior, whatever the gear.
+        assert_eq!(
+            (own.get(Stat::Impact), own.get(Stat::Balance)),
+            (40.0, 60.0)
+        );
+        // Shares count gear and flat passivities: (57,295 + 2,705) x 1.1.
+        let mut stats = own;
+        stats.apply_passives(&[effect(1001, 2, 2_705.0), effect(1001, 3, 1.1)]);
+        assert!((stats.get(Stat::PhysicalAttack) - 66_000.0).abs() < 0.1);
     }
 
     #[test]

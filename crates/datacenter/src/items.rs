@@ -10,15 +10,29 @@ use serde::{Deserialize, Serialize, Serializer};
 
 use crate::cache::read_json;
 
-#[derive(Clone, Copy, Default, Deserialize, Serialize)]
+/// What one item, or all worn gear together, is worth (`EquipmentData`).
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "PascalCase")]
 #[serde(default)]
 pub struct EquipmentCombatStats {
     pub min_atk: i32,
     pub max_atk: i32,
     pub defense: i32,
-    pub impact: i32,
-    pub balance: i32,
+    pub impact: f32,
+    pub balance: f32,
+    /// GF authors equal minimum and maximum physical and magical attack on every item.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub physical_attack: i32,
+    #[serde(skip_serializing_if = "is_zero")]
+    pub magical_attack: i32,
+    #[serde(skip_serializing_if = "is_zero")]
+    pub physical_defence: i32,
+    #[serde(skip_serializing_if = "is_zero")]
+    pub magical_defence: i32,
+}
+
+fn is_zero(value: &i32) -> bool {
+    *value == 0
 }
 
 #[derive(Clone, Copy, Deserialize, Serialize)]
@@ -248,6 +262,7 @@ impl ItemCatalog {
         })
     }
 
+    /// The authored values of an item, before enchanting.
     pub fn combat_stats(&self, item_id: u32) -> EquipmentCombatStats {
         self.combat_stats.get(&item_id).copied().unwrap_or_default()
     }

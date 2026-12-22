@@ -173,11 +173,11 @@ impl RuntimeCatalog {
                 .into_iter()
                 .map(|effect| (effect.id, effect))
                 .collect(),
-            enchant_effects: read_json::<Vec<EnchantProfile>>(
+            enchant_profiles: read_json::<Vec<EnchantProfile>>(
                 &directory.join("enchant_profiles.json"),
             )?
             .into_iter()
-            .map(|profile| (profile.id, profile.effects))
+            .map(|profile| (profile.id, profile))
             .collect(),
             equipment_sets: read_json::<Vec<EquipmentSet>>(&directory.join("equipment_sets.json"))?
                 .into_iter()
