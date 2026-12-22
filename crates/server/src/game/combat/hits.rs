@@ -79,6 +79,7 @@ fn schedule_second_hits(
                 target: 0,
                 origin: Some(struck.xyz),
                 heading: Some(struck.heading),
+                launched_at: None,
             }));
     }
 }

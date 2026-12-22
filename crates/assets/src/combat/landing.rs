@@ -240,7 +240,8 @@ pub struct NpcReactionStats {
     pub forget_ms: u32,
 }
 
-/// The stats of an NPC template, or those of the most common monster.
+/// The stats of an NPC template, or those of the most common monster. The last row holds the
+/// client's bosses that the older data does not know, with the values its bosses share.
 pub fn npc_reaction_stats(hunting_zone_id: u16, template_id: u32) -> &'static NpcReactionStats {
     type Table = (Vec<NpcReactionStats>, HashMap<(u16, u32), usize>);
     static TABLE: OnceLock<Table> = OnceLock::new();
@@ -486,6 +487,34 @@ mod tests {
         assert_eq!(repeat_resistance(2, 3, 22411), (0.3, 0.3));
         assert_eq!(repeat_resistance(425, 1000, 22401), (0.3, 100.0));
         assert_eq!(repeat_resistance(2, 3, 1), (0.0, 0.0));
+    }
+
+    #[test]
+    fn bosses_the_older_data_lacks_resist_like_its_bosses() {
+        // A boss of the older data.
+        let listed = npc_reaction_stats(720, 3002);
+        for (zone, template) in [
+            (3041, 2000),
+            (3044, 2000),
+            (3047, 1000),
+            (3104, 1000),
+            (3105, 1000),
+            (3106, 1000),
+            (3107, 1000),
+            (3109, 2000),
+        ] {
+            let boss = npc_reaction_stats(zone, template);
+            assert_eq!(
+                (boss.strength, boss.resistance, boss.basic_resistance),
+                (80.0, 74_999_248.0, 9_999_900.0),
+                "{zone}:{template}"
+            );
+            assert_eq!(boss.abnormality_resistance, listed.abnormality_resistance);
+            assert_eq!(boss.immune_categories, listed.immune_categories);
+        }
+        assert_eq!(listed.abnormality_resistance, [50.0, 50.0, 99_999.0, 50.0]);
+        // An unlisted monster that is no boss.
+        assert_eq!(npc_reaction_stats(3041, 1001).resistance, 150.0);
     }
 
     #[test]

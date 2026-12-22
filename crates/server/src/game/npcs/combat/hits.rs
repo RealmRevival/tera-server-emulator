@@ -25,6 +25,13 @@ pub(super) fn resolve_attack_hit(
     let npc_template_id = npc.template.key.template_id;
     let dispatch = timing.map(|_| Instant::now());
 
+    // A skill that moves its caster has carried it somewhere else by now.
+    for target in online.players.values_mut() {
+        if target.hp > 0 && space.contains_player(target.id, target.zone) {
+            target.follow_action(impact.at);
+        }
+    }
+
     // Collect every living player standing inside the impact area (including bystanders when a
     // monster is fighting an allied NPC or another party member), ordered nearest-first.
     let mut victims: Vec<(i32, f32)> = online
@@ -241,7 +248,7 @@ pub(super) fn resolve_attack_hit(
         let lands = applied > 0 || absorbed > 0 || unharmed || impact.power <= 0.0;
         let (mut afflictions, mut notices) = (Vec::new(), Vec::new());
         let mut reaction = None;
-        let interrupted = target.action;
+        let interrupted = target.action.clone();
         if let Some(catalog) = catalog.filter(|_| lands && !died && !blocks) {
             let mut roll = crate::damage::SplitMix(
                 ((u64::from(hit_id) << 32) ^ npc_gid ^ attack.skill_id).rotate_left(29),

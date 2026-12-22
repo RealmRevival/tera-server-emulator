@@ -6,6 +6,11 @@ use super::*;
 const SWING: u32 = 10_100;
 const RETALIATE: u32 = 130_100;
 const BLOCK: u32 = 20_100;
+/// Skills that carry the caster 200 units ahead within five seconds: by its clip, and as a dash.
+const LUNGE: u32 = 30_100;
+const DASH: u32 = 27_000;
+/// Calls a mount.
+const RIDE: u32 = 111_100;
 /// The knockdown of a male human Warrior.
 const KNOCKDOWN: u64 = (1 << 32) | (2 << 28) | 1_010_102;
 /// A boss of the client that nothing throws down.
@@ -56,9 +61,26 @@ async fn beside_a_wolf(
         &format!(
             r#"[{{"TemplateId":10101,"SkillId":{SWING},"StageDurationsMs":[5000]}},
                 {{"TemplateId":10101,"SkillId":{RETALIATE},"GetsUp":true,"StageDurationsMs":[300]}},
-                {{"TemplateId":10101,"SkillId":{BLOCK},"Defence":{{}}}}]"#
+                {{"TemplateId":10101,"SkillId":{BLOCK},"Defence":{{}}}},
+                {{"TemplateId":10101,"SkillId":{LUNGE},"RootMotionDistance":200.0,
+                  "StageDurationsMs":[5000]}},
+                {{"TemplateId":10101,"SkillId":{DASH},"AttackRange":200.0,
+                  "Dash":{{"Speed":40.0}},"StageDurationsMs":[5000]}}]"#
         ),
     );
+    write(
+        "item_use.json",
+        &format!(
+            r#"[{{"TemplateId":77,"Category":"skillbook","LinkSkillId":{RIDE},"VehicleId":261}}]"#
+        ),
+    );
+    rusqlite::Connection::open(temp.path().join("test.db"))
+        .unwrap()
+        .execute(
+            "INSERT INTO character_learned_skills VALUES (1, ?1)",
+            [RIDE],
+        )
+        .unwrap();
     write(
         "reactions.json",
         &format!(
@@ -140,6 +162,78 @@ async fn a_player_thrown_down_cannot_act_until_the_reaction_ends() {
 }
 
 #[tokio::test]
+async fn a_hit_finds_the_player_on_the_way_of_its_skill() {
+    for way in [LUNGE, DASH] {
+        let temp = tempfile::tempdir().unwrap();
+        let (mut client, server) = beside_a_wolf(&temp, CERTAIN, 300).await;
+        // Away from the wolf, which would stop a dash.
+        let away = C_START_SKILL {
+            Heading: i16::MIN,
+            ..skill(way)
+        };
+        client.send(away).await;
+        let (hit, before) = bitten(&mut client).await;
+        let cut = before
+            .iter()
+            .filter(|packet| field_u16(packet, 2).unwrap() == opcode::S_ACTION_END)
+            .map(|packet| S_ACTION_END::decode(packet).unwrap())
+            .next_back()
+            .expect("the skill goes on");
+        assert_eq!((cut.SkillId, cut.Type), (skill(way).SkillId, 9));
+        // Neither back at the start nor at the end already.
+        let covered = START[0] - cut.X;
+        assert!((5.0..195.0).contains(&covered), "{way} covered {covered}");
+        assert_eq!(hit.ReactionX, cut.X);
+        let up = own_end(&mut client).await;
+        assert_eq!((up.SkillId, up.X), (KNOCKDOWN, cut.X));
+        drop(client);
+        server.await.unwrap();
+    }
+}
+
+#[tokio::test]
+async fn a_rider_gets_off_by_a_skill_or_a_knockdown_but_not_by_a_refused_skill() {
+    for by_skill in [true, false] {
+        let temp = tempfile::tempdir().unwrap();
+        let (mut client, server) = beside_a_wolf(&temp, CERTAIN, 700).await;
+        client.send(skill(RIDE)).await;
+        assert_eq!(client.receive_next::<S_MOUNT_VEHICLE>().await.Id, 261);
+        // Nobody can get up who stands: the rider stays on.
+        client.send(skill(RETALIATE)).await;
+        loop {
+            let packet = client.read().await;
+            match field_u16(&packet, 2).unwrap() {
+                opcode::S_UNMOUNT_VEHICLE => panic!("a refused skill took the mount away"),
+                opcode::S_CANNOT_START_SKILL => break,
+                _ => {}
+            }
+        }
+        if by_skill {
+            client.send(skill(SWING)).await;
+        }
+        // The client learns of it before the skill, or after the hit, and of its speed.
+        let (mut hit, mut off) = (false, false);
+        loop {
+            let packet = client.read().await;
+            match field_u16(&packet, 2).unwrap() {
+                opcode::S_EACH_SKILL_RESULT => hit = true,
+                opcode::S_ACTION_STAGE
+                    if S_ACTION_STAGE::decode(&packet).unwrap().GameId == player_game_id(1) =>
+                {
+                    panic!("the skill begins on the mount")
+                }
+                opcode::S_UNMOUNT_VEHICLE => off = true,
+                opcode::S_PLAYER_STAT_UPDATE if off => break,
+                _ => {}
+            }
+        }
+        assert_eq!(hit, !by_skill);
+        drop(client);
+        server.await.unwrap();
+    }
+}
+
+#[tokio::test]
 async fn a_player_gets_up_with_a_skill_or_by_moving() {
     // Retaliate gets up at once; moving does once it has lain there for half a second.
     for by_skill in [true, false] {
@@ -181,21 +275,31 @@ async fn a_knockdown_keeps_the_stun_of_its_hit_away_and_a_stun_the_stagger() {
     for (reaction, down, stunned) in [(CERTAIN, true, false), (stagger, false, true)] {
         let temp = tempfile::tempdir().unwrap();
         let (mut client, server) = beside_a_wolf(&temp, reaction, 700).await;
-        let (hit, _) = bitten(&mut client).await;
+        let (hit, before) = bitten(&mut client).await;
         assert_eq!(hit.ReactionEnable, down);
-        client
-            .write(frame(opcode::C_REQUEST_GAMESTAT_PING, &[]).unwrap())
-            .await;
-        let mut begun = false;
-        loop {
-            let packet = client.read().await;
-            match field_u16(&packet, 2).unwrap() {
-                opcode::S_ABNORMALITY_BEGIN => begun = true,
-                opcode::S_RESPONSE_GAMESTAT_PONG => break,
-                _ => {}
+        // Whatever the hit causes follows it.
+        assert!(
+            before
+                .iter()
+                .all(|packet| field_u16(packet, 2).unwrap() != opcode::S_ABNORMALITY_BEGIN)
+        );
+        if stunned {
+            client.receive_next::<S_ABNORMALITY_BEGIN>().await;
+        } else {
+            // The knockdown is over long after a stun would have begun.
+            loop {
+                let packet = client.read().await;
+                match field_u16(&packet, 2).unwrap() {
+                    opcode::S_ABNORMALITY_BEGIN => panic!("a stun on top of the knockdown"),
+                    opcode::S_ACTION_END
+                        if S_ACTION_END::decode(&packet).unwrap().SkillId == KNOCKDOWN =>
+                    {
+                        break;
+                    }
+                    _ => {}
+                }
             }
         }
-        assert_eq!(begun, stunned, "{reaction}");
         drop(client);
         server.await.unwrap();
     }

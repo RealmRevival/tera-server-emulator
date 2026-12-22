@@ -147,8 +147,12 @@ pub struct Reaction {
     /// Direction and length of the way it goes.
     axis: [f32; 2],
     distance: f32,
+    /// How far along the way the last accepted report was, and where.
     progress: f32,
+    last: [f32; 3],
+    reported: bool,
     sequence: Option<u32>,
+    began: Instant,
 }
 
 /// Where a reaction begins and who caused it.
@@ -173,6 +177,15 @@ fn toward(at: [f32; 3], to: [f32; 3]) -> Option<i16> {
 impl Reaction {
     /// Time a client's last position reports may take after the reaction.
     const REPORT_DELAY: Duration = Duration::from_millis(500);
+    /// How far the client may begin from where the server saw the creature: about what it runs
+    /// or jumps while the packets are on their way (emulator choice).
+    const START_GAP: f32 = 50.0;
+    /// How far off its line the way may lead, past walls and other bodies (emulator choice).
+    const SIDE_GAP: f32 = 25.0;
+    /// How exact reports are along the way, which never leads back.
+    const JITTER: f32 = 1.0;
+    /// How much the ground may rise at once, besides as much as the way is long.
+    const RISE: f32 = 8.0;
 
     pub fn new(body: &BodyReaction, cause: &Cause, now: Instant) -> Self {
         let traits = tera_assets::reaction_traits(body.npc, body.reaction_id);
@@ -207,7 +220,10 @@ impl Reaction {
             axis: [way.cos() * sign, way.sin() * sign],
             distance: body.distance.abs(),
             progress: 0.0,
+            last: cause.at,
+            reported: false,
             sequence: None,
+            began: now,
         }
     }
 
@@ -239,10 +255,20 @@ impl Reaction {
         ]
     }
 
-    /// Takes a position the client reports, if it lies on the way of the reaction.
-    pub fn accept(&mut self, skill_id: u64, sequence: Option<u32>, xyz: [f32; 3]) -> bool {
+    /// Takes a position the client reports at `now`, if it lies on the way of the reaction. The
+    /// first one that is plausible sets where the way begins. A creature thrown over an edge
+    /// falls, no faster than anything does. `free` tells whether the way from the last position
+    /// to this one is open.
+    pub fn accept(
+        &mut self,
+        skill_id: u64,
+        sequence: Option<u32>,
+        xyz: [f32; 3],
+        now: Instant,
+        free: impl FnOnce([f32; 3], [f32; 3]) -> bool,
+    ) -> bool {
         if skill_id != self.skill_id
-            || Instant::now() >= self.ends + Self::REPORT_DELAY
+            || now >= self.ends + Self::REPORT_DELAY
             || xyz.iter().any(|v| !v.is_finite() || v.abs() > 1_000_000.0)
             || sequence
                 .zip(self.sequence)
@@ -250,18 +276,39 @@ impl Reaction {
         {
             return false;
         }
-        let dx = xyz[0] - self.start[0];
-        let dy = xyz[1] - self.start[1];
         let [x, y] = self.axis;
-        let progress = dx * x + dy * y;
-        if !(self.progress..=self.distance + 1.0).contains(&progress)
-            || (dx * y - dy * x).abs() > 4.0
-            // The ground may rise and fall on the way.
-            || (xyz[2] - self.start[2]).abs() > 8.0 + progress
+        let (dx, dy) = (xyz[0] - self.start[0], xyz[1] - self.start[1]);
+        let (mut progress, side) = (dx * x + dy * y, dx * y - dy * x);
+        let mut start = self.start;
+        if self.reported {
+            if side.abs() > Self::SIDE_GAP {
+                return false;
+            }
+        } else {
+            // What lies outside the way is the distance between the two beginnings.
+            let along = progress - progress.clamp(0.0, self.distance);
+            if side.hypot(along) > Self::START_GAP {
+                return false;
+            }
+            start[0] += along * x + side * y;
+            start[1] += along * y - side * x;
+            start[2] = xyz[2].clamp(start[2], start[2] + Self::START_GAP);
+            progress -= along;
+        }
+        let climb = xyz[2] - start[2];
+        let elapsed = now.saturating_duration_since(self.began).as_secs_f32();
+        if progress < self.progress - Self::JITTER
+            || progress > self.distance + Self::JITTER
+            || climb > Self::RISE + progress
+            || -climb > Self::RISE + progress + crate::world::FALL_SPEED * elapsed
+            || !free(self.last, xyz)
         {
             return false;
         }
-        self.progress = progress;
+        self.start = start;
+        self.reported = true;
+        self.progress = self.progress.max(progress);
+        self.last = xyz;
         self.sequence = sequence.or(self.sequence);
         true
     }
@@ -428,6 +475,86 @@ mod tests {
         );
     }
 
+    /// A knockdown at the origin that carries 100 units along x within three seconds.
+    fn thrown(now: Instant) -> Reaction {
+        let body = BodyReaction {
+            npc: false,
+            body: 10101,
+            motion: 2,
+            reaction_id: 1_010_102,
+            duration_ms: 3_000,
+            front_ms: 1_800,
+            distance: 100.0,
+        };
+        let cause = Cause {
+            id: 7,
+            knockdown: true,
+            at: [0.0; 3],
+            heading: 0,
+            from: [0.0; 3],
+            attacker_heading: 0,
+            direction: 0,
+        };
+        Reaction::new(&body, &cause, now)
+    }
+
+    #[test]
+    fn the_first_report_sets_the_start_and_later_ones_may_stray_a_little() {
+        let now = Instant::now();
+        let begin = |first| {
+            let mut down = thrown(now);
+            let taken = down.accept(down.skill_id, None, first, now, |_, _| true);
+            (down, taken)
+        };
+        // The client stood five units beside, then further along and behind.
+        for (first, end) in [
+            ([0.0, 5.0, 0.0], [100.0, 5.0, 0.0]),
+            ([20.0, -40.0, 3.0], [100.0, -60.0, 0.0]),
+            ([-30.0, 10.0, 0.0], [70.0, 10.0, 0.0]),
+        ] {
+            let (mut down, taken) = begin(first);
+            assert!(taken, "{first:?}");
+            let skill = down.skill_id;
+            let mut report = |xyz| down.accept(skill, None, xyz, now, |_, _| true);
+            assert!(!report([end[0], end[1] + 80.0, 0.0]), "far off the way");
+            assert!(!report([end[0] + 30.0, end[1], 0.0]), "past the end");
+            assert!(report(end), "{first:?}");
+        }
+        for far in [[0.0, 51.0, 0.0], [-51.0, 0.0, 0.0], [160.0, 0.0, 0.0]] {
+            assert!(!begin(far).1, "{far:?}");
+        }
+        // A refused first report leaves the start to the next one.
+        let (mut down, _) = begin([0.0, 300.0, 0.0]);
+        assert!(down.accept(down.skill_id, None, [10.0, 5.0, 0.0], now, |_, _| true));
+    }
+
+    #[test]
+    fn it_falls_over_an_edge_in_time_and_stops_at_walls() {
+        let now = Instant::now();
+        let mut down = thrown(now);
+        let skill = down.skill_id;
+        let at = |ms| now + Duration::from_millis(ms);
+        assert!(down.accept(skill, None, [40.0, 0.0, 0.0], at(200), |_, _| true));
+        let ledge = [60.0, 0.0, -150.0];
+        assert!(
+            !down.accept(skill, None, ledge, at(50), |_, _| true),
+            "too fast"
+        );
+        assert!(down.accept(skill, None, ledge, at(500), |_, _| true));
+        // It drops straight down, give or take a hair.
+        let below = [59.9, 0.0, -150.0];
+        assert!(down.accept(skill, None, below, at(550), |_, _| true));
+        assert!(down.accept(skill, None, ledge, at(550), |_, _| true));
+        // Reports go on below the edge, but not back up, and not through what is solid.
+        assert!(!down.accept(skill, None, [70.0, 0.0, 200.0], at(600), |_, _| true));
+        let wall = |from: [f32; 3], to: [f32; 3]| {
+            assert_eq!(from, ledge, "the way begins at the last place");
+            to[0] < 80.0
+        };
+        assert!(!down.accept(skill, None, [90.0, 0.0, -150.0], at(600), wall));
+        assert!(down.accept(skill, None, [75.0, 0.0, -160.0], at(600), wall));
+    }
+
     #[test]
     fn a_knockdown_protects_turns_and_carries_away() {
         let body = BodyReaction {
@@ -459,10 +586,13 @@ mod tests {
         assert!(down.is_running(at(3_191)) && !down.is_running(at(3_192)));
         assert_eq!(down.up_at, at(2_304));
         let skill = down.skill_id;
-        assert!(down.accept(skill, Some(1), [150.0, 0.0, 0.0]));
-        assert!(!down.accept(skill, Some(2), [140.0, 0.0, 0.0]), "backward");
-        assert!(!down.accept(skill, Some(2), [250.0, 0.0, 0.0]), "too far");
-        assert!(!down.accept(7, Some(2), [160.0, 0.0, 0.0]), "another one");
+        let mut report = |skill, xyz| down.accept(skill, Some(1), xyz, now, |_, _| true);
+        assert!(report(skill, [150.0, 0.0, 0.0]));
+        assert!(!report(skill, [160.0, 0.0, 0.0]), "an old sequence");
+        let mut report = |skill, xyz| down.accept(skill, Some(2), xyz, now, |_, _| true);
+        assert!(!report(skill, [140.0, 0.0, 0.0]), "backward");
+        assert!(!report(skill, [250.0, 0.0, 0.0]), "too far");
+        assert!(!report(7, [160.0, 0.0, 0.0]), "another one");
         // A stagger keeps the facing and the place.
         let stagger = Reaction::new(
             &BodyReaction {

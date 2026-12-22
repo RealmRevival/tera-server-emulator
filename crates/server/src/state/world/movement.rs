@@ -19,17 +19,27 @@ impl Visit {
             let r = C_NOTIFY_LOCATION_IN_REACTION::decode(packet)?;
             (r.BehaviorId, None, [r.X, r.Y, r.Z])
         };
-        let mut online = self.online.lock();
-        let Some(player) = online.players.get_mut(&self.character().Id) else {
+        let Some(mut reaction) = self.last_reaction(false) else {
             return Ok(None);
         };
-        if player.hp <= 0
-            || !player
-                .reaction
-                .as_mut()
-                .is_some_and(|state| state.accept(id, seq, xyz))
-        {
+        let zone = self.state.zone;
+        let now = std::time::Instant::now();
+        let free = |from, to| crate::game::terrain::thrown_reaches(zone, from, to);
+        if !reaction.accept(id, seq, xyz, now, free) {
             return Ok(None);
+        }
+        {
+            let mut online = self.online.lock();
+            let player = online.players.get_mut(&self.character().Id);
+            // Another hit may have started a new one meanwhile.
+            let Some(running) = player
+                .filter(|player| player.hp > 0)
+                .and_then(|player| player.reaction.as_mut())
+                .filter(|running| (running.id, running.ends) == (reaction.id, reaction.ends))
+            else {
+                return Ok(None);
+            };
+            *running = reaction;
         }
         // A stagger or knockback breaks off the reading of a scroll.
         self.combat.stop_reading();
@@ -62,15 +72,22 @@ impl Visit {
     /// The action other actors see the character play.
     pub(crate) fn published_action(&self) -> Option<crate::online::PlayerAction> {
         let online = self.online.lock();
-        online.players.get(&self.character().Id)?.action
+        online.players.get(&self.character().Id)?.action.clone()
     }
 
-    /// Turns the character where it stands.
-    pub(crate) fn turn(&mut self, heading: i16) {
-        self.state.heading = heading;
-        if let Some(player) = self.online.lock().players.get_mut(&self.character().Id) {
-            player.heading = heading;
-        }
+    /// Whether other actors left work the session has not taken up yet.
+    pub(crate) fn has_work(&self) -> bool {
+        !self.work_inbox.is_empty()
+    }
+
+    /// Where other actors see the character: a hit puts it on the way of its skill before the
+    /// session knows.
+    pub(crate) fn published_place(&self) -> [f32; 3] {
+        let online = self.online.lock();
+        online
+            .players
+            .get(&self.character().Id)
+            .map_or(self.state.xyz, |player| [player.x, player.y, player.z])
     }
 
     pub fn set_action_position(&mut self, xyz: [f32; 3], heading: i16) {
@@ -142,6 +159,7 @@ impl Visit {
         Ok(frames)
     }
 
+    /// Mounts `vehicle_id`, or gets off with 0.
     pub fn set_mount(&mut self, vehicle_id: u32, skill_id: u32) -> io::Result<Vec<Vec<u8>>> {
         if self.mount_id == vehicle_id {
             return Ok(Vec::new());
@@ -165,7 +183,8 @@ impl Visit {
             .encode()?
         };
         self.broadcast_space_except(&frame);
-        Ok(vec![frame])
+        // The client runs at the speed of its stats.
+        Ok(vec![frame, self.build_stat_update().encode()?])
     }
 
     pub fn set_companion(&mut self, companion: Option<S_SPAWN_NPC>) -> io::Result<Vec<Vec<u8>>> {
@@ -226,7 +245,7 @@ const DESTINATION_GAP: f32 = 2.0;
 /// lower than the previous report it must be to count as falling.
 const FALL_BASELINE_MARGIN: f32 = 1.0;
 /// Maximum fall speed (units per second).
-const FALL_SPEED: f32 = 600.0;
+pub(crate) const FALL_SPEED: f32 = 600.0;
 /// Falling, and falling after a jump.
 const FALL_MOVE_TYPES: [i32; 2] = [2, 10];
 /// Swimming, and leaving the water.

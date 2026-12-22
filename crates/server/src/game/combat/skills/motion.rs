@@ -16,13 +16,15 @@ type Stage = Vec<SkillAnimSeq>;
 
 /// The caster's planned way through one action.
 #[derive(Clone, Debug, Default)]
-pub(in crate::game::combat) struct Motion {
+pub(crate) struct Motion {
     /// `(time since the start in ms, position)`, in time order; empty when it stands still.
     points: Vec<(f32, [f32; 3])>,
     /// How far the caster is off the plan since the client's last report.
     drift: [f32; 3],
     /// Where the client reported the caster, and the end of that stage in ms.
     held: Option<(f32, [f32; 3])>,
+    /// A held skill stays in its first stage until the release: the end of that stage in ms.
+    limit: Option<f32>,
 }
 
 /// What one stage tells the client.
@@ -138,9 +140,23 @@ impl Motion {
         (motion, moves)
     }
 
+    /// The straight way of a dash that lasts `duration_ms`.
+    pub(super) fn dash(from: [f32; 3], to: [f32; 3], duration_ms: u64) -> Self {
+        Self {
+            points: vec![(0.0, from), (duration_ms as f32, to)],
+            ..Self::default()
+        }
+    }
+
+    /// Goes no further than `limit_ms`, the end of the stage a held skill waits in.
+    pub(super) fn wait_at(&mut self, limit_ms: f32) {
+        self.limit = Some(limit_ms);
+    }
+
     /// The caster's place `elapsed` after the start, when the skill moves it.
-    fn place(&self, elapsed: Duration) -> Option<[f32; 3]> {
+    pub(crate) fn place(&self, elapsed: Duration) -> Option<[f32; 3]> {
         let time = elapsed.as_secs_f32() * 1_000.0;
+        let time = self.limit.map_or(time, |limit| time.min(limit));
         let planned = self.planned(time)?;
         if let Some((until, at)) = self.held
             && time < until
@@ -185,19 +201,12 @@ impl Motion {
 /// Moves the caster to where its running action has carried it at `now`. Ordinary movement
 /// packets sent around the start of the action do not count.
 pub(in crate::game::combat) fn follow(visit: &mut Visit, now: tokio::time::Instant) {
-    let (_, current) = visit.location();
     let Some(active) = visit.combat.active_skill.as_ref() else {
         return;
     };
-    let mut elapsed = now.saturating_duration_since(active.started_at);
-    if active.pressed {
-        // A held skill stays in its first stage until the release.
-        let first = active.stage_durations_ms.first().copied().unwrap_or(0);
-        elapsed = elapsed.min(Duration::from_millis(first.max(0) as u64));
-    }
-    if let Some(place) = active.motion.place(elapsed)
-        && place != current
-    {
+    let elapsed = now.saturating_duration_since(active.started_at);
+    // A hit may have put the published place elsewhere on the way: set both.
+    if let Some(place) = active.motion.place(elapsed) {
         visit.set_action_position(place, visit.heading());
     }
 }
@@ -234,6 +243,18 @@ mod tests {
         assert_eq!(moves[0].dest, Some([250.0, 0.0, 0.0]));
         let after_two = motion.place(Duration::from_millis(200)).unwrap()[0];
         assert!((after_two - 150.0).abs() < 0.5);
+    }
+
+    #[test]
+    fn a_dash_covers_its_way_evenly_and_a_held_skill_waits() {
+        let mut dash = Motion::dash([10.0, 0.0, 0.0], [110.0, 0.0, 0.0], 500);
+        let at = |motion: &Motion, ms| motion.place(Duration::from_millis(ms)).unwrap()[0];
+        assert_eq!(
+            [0, 250, 500, 900].map(|ms| at(&dash, ms)),
+            [10.0, 60.0, 110.0, 110.0]
+        );
+        dash.wait_at(250.0);
+        assert_eq!(at(&dash, 900), 60.0);
     }
 
     #[test]

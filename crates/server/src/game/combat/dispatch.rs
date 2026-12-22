@@ -91,7 +91,7 @@ pub async fn dispatch(
             let req = C_START_SKILL::decode(packet)?;
             let raw_skill_id = skill_template(req.SkillId);
             if let Some(vehicle_id) = catalog.items.vehicle_for_skill(raw_skill_id) {
-                if visit.vitals().hp <= 0 || visit.combat.in_combat {
+                if visit.vitals().hp <= 0 || visit.combat.in_combat || visit.reacting().is_some() {
                     return Ok(Vec::new());
                 }
                 let owner = visit.character().Id;
@@ -110,9 +110,7 @@ pub async fn dispatch(
                 } else {
                     vehicle_id
                 };
-                let mut frames = visit.set_mount(target_mount, raw_skill_id)?;
-                frames.push(visit.build_stat_update().encode()?);
-                return Ok(frames);
+                return visit.set_mount(target_mount, raw_skill_id);
             }
             play_skill(
                 db,

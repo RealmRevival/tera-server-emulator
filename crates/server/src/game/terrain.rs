@@ -122,6 +122,12 @@ pub fn walk_reachable(continent: i32, from: [f32; 3], to: [f32; 3], falling: boo
     )
 }
 
+/// Whether a creature thrown away can be at `to` next ([`Ground::thrown_reaches`]).
+pub fn thrown_reaches(continent: i32, from: [f32; 3], to: [f32; 3]) -> bool {
+    GEO.get()
+        .is_none_or(|geo| geo.with(continent, |ground| ground.thrown_reaches(from, to)))
+}
+
 /// The floor height a reported position stands on: the highest floor at most 15 above it,
 /// kept only when it is within 16 of the report. `None` where there is no floor or no data.
 pub fn snap_z(continent: i32, xyz: [f32; 3]) -> Option<f32> {

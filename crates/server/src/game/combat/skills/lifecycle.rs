@@ -269,8 +269,7 @@ fn stop_action(visit: &mut Visit, end_type: u32) -> io::Result<Vec<Vec<u8>>> {
     visit.set_block_stance(None);
     visit
         .combat
-        .pending_hits
-        .retain(|h| h.action_id != active.action_id);
+        .cut_hits(active.action_id, tokio::time::Instant::now());
     let (_, [x, y, z]) = visit.location();
     let end = S_ACTION_END {
         GameId: visit.game_id(),
@@ -339,7 +338,8 @@ pub(in crate::game::combat) fn handle_action_location(
             .take(active_stage as usize + 1)
             .map(|&ms| ms.max(0))
             .sum();
-        active.motion.report(stage_end_ms as f32, [x, y, z]);
+        Arc::make_mut(&mut active.motion).report(stage_end_ms as f32, [x, y, z]);
+        visit.publish_motion();
     }
     let update = S_USER_LOCATION_IN_ACTION {
         GameId: visit.game_id(),

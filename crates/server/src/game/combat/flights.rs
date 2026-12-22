@@ -96,6 +96,7 @@ mod tests {
             target: 9,
             origin: Some([0.0; 3]),
             heading: None,
+            launched_at: Some(now),
         };
         CombatState {
             flights: vec![Flight {
@@ -121,6 +122,32 @@ mod tests {
             assert!(state.pending_hits.is_empty());
             assert!(state.deadline().is_none());
         }
+    }
+
+    #[test]
+    fn a_cut_action_keeps_only_the_projectiles_that_have_left() {
+        let now = Instant::now();
+        let mut state = queued(now);
+        let mut hits = state.flights[0].launch.take().unwrap().impacts;
+        for launched_at in [None, Some(now + Duration::from_millis(1))] {
+            hits.push(PendingHit {
+                launched_at,
+                ..hits[0].clone()
+            });
+        }
+        let other = PendingHit {
+            action_id: 8,
+            ..hits[1].clone()
+        };
+        hits.push(other);
+        state.pending_hits = hits;
+        state.cut_hits(7, now);
+        let left: Vec<_> = state
+            .pending_hits
+            .iter()
+            .map(|hit| (hit.action_id, hit.launched_at))
+            .collect();
+        assert_eq!(left, [(7, Some(now)), (8, None)]);
     }
 
     #[test]
