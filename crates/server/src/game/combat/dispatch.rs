@@ -59,7 +59,7 @@ pub async fn dispatch(
             if visit.vitals().hp > 0 {
                 return Ok(Vec::new());
             }
-            Ok(vec![S_SHOW_DEAD_UI::default().encode()?])
+            Ok(vec![super::revive::death_window().encode()?])
         }
         opcode::C_REQUEST_ABNORMALITY_TOOLTIP_VALUE => {
             let request = C_REQUEST_ABNORMALITY_TOOLTIP_VALUE::decode(packet)?;

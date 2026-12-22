@@ -189,7 +189,9 @@ async fn aggressive_npc_kills_player_and_revive_restores_vitals() {
     assert_eq!((hp.Target, hp.CurHp), (player_game_id(1), 0));
     let dead = client.receive::<S_CREATURE_LIFE>().await;
     assert!(!dead.Alive);
-    client.expect(opcode::S_SHOW_REVIVE_UI).await;
+    // The revive choice, not another player's resurrection offer (`S_SHOW_REVIVE_UI`).
+    let panel = client.receive::<S_SHOW_DEAD_UI>().await;
+    assert_eq!(panel.SecondsRemaining, 30);
     let clear = client.receive::<S_NPC_TARGET_USER>().await;
     assert_eq!((clear.Target, clear.Status), (wolf.GameId, 0));
     client.expect(opcode::S_ACTION_END).await;

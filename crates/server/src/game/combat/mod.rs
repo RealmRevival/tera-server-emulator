@@ -49,6 +49,7 @@ use hits::*;
 use loot::*;
 pub(crate) use loot::{loot_item_popup, take_drop};
 use placed::{Place, Placed, Placement};
+pub(crate) use revive::death_window;
 use revive::*;
 use skills::*;
 
@@ -84,6 +85,8 @@ pub struct CombatState {
     pending_self_buffs: Vec<(u32, u32, tokio::time::Instant)>,
     /// Summons of the active skill waiting for their targeting time: (action, skill, due).
     pending_summons: Vec<(u32, u32, tokio::time::Instant)>,
+    /// HP paid by the last cast that costs a share of it; its summon takes it over.
+    sacrificed_hp: i64,
     /// Current class resource; `None` until first spent, so a fresh pool uses its initial value.
     stamina: Option<i32>,
     stamina_due: Option<tokio::time::Instant>,

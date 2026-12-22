@@ -56,7 +56,7 @@ pub(super) fn skill_abnormalities(
             let area_fields = fields(doc, Some(area))?;
             let kind = area_fields.text("type");
             let caster = kind == "me";
-            if !caster && !matches!(kind, "enemy" | "enemyOrPvp") {
+            if !caster && (kind == "pvp" || !strikes_enemies(kind)) {
                 continue;
             }
             let Some(effect) = first_child(doc, Some(area), "Effect")? else {

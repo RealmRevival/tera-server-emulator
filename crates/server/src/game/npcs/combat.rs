@@ -31,7 +31,6 @@ pub struct ActiveNpcAttack {
     /// Authored `Skill@ignoreDefence`: blocks do not stop this attack.
     pub ignore_defence: bool,
     pub action_id: u32,
-    pub hit_range: f32,
     /// NPC `Stat@atk` and level.
     pub attacker: crate::damage::Attacker,
     /// Latest first so the next impact can be removed before it is resolved.
@@ -53,7 +52,9 @@ pub struct ActiveNpcAttack {
 
 pub(super) struct NpcImpact {
     pub(super) at: Instant,
+    /// Damage set by the gameplay rules, used without a power.
     pub(super) damage: i64,
+    /// `totalAtk × Effect@atk`; zero for areas that only apply effects.
     pub(super) power: f64,
     pub(super) areas: Vec<SkillArea>,
 }
@@ -164,9 +165,6 @@ impl ActiveNpcAttack {
     /// Whether `target` touches any authored area at the impact time.
     fn reaches(&self, impact: &NpcImpact, target: Body) -> bool {
         let origin = self.position_at(impact.at);
-        if impact.areas.is_empty() {
-            return dist_sq_3d(origin, target.center) <= self.hit_range * self.hit_range;
-        }
         let facing = hit_area::facing(self.heading);
         impact
             .areas

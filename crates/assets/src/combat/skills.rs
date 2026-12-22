@@ -182,8 +182,13 @@ pub struct PlayerSummon {
     pub hunting_zone_id: u16,
     pub template_id: u32,
     pub distance: f32,
+    /// HP per HP the owner sacrificed for the cast.
     pub hp_ratio: f32,
+    /// HP per maximum HP of the owner.
+    pub bonus_hp_rate: f32,
+    /// Attack per weapon attack of the owner.
     pub atk_ratio: f32,
+    /// Defence per gear defence of the owner.
     pub def_ratio: f32,
     pub aggro_rate: f32,
     pub lifetime_ms: u32,
@@ -210,6 +215,7 @@ pub fn player_summon(template_id: u32, skill_id: u32) -> Option<PlayerSummon> {
                             aggro_rate: row.get(9),
                             lifetime_ms: row.get(10),
                             owner_abnormality_id: row.get(11),
+                            bonus_hp_rate: row.get(12),
                         },
                     )
                 })

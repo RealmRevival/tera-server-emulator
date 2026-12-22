@@ -59,10 +59,7 @@ pub(super) fn read_impacts(
             result.areas.push((radius, angle.min(360.0), offset));
             // Areas for the caster, allies and parties heal and buff; they strike nobody.
             let kind = attrs.text("type");
-            if !matches!(
-                kind,
-                "" | "enemy" | "enemyOrPvp" | "pvp" | "all" | "exceptAll"
-            ) {
+            if !kind.is_empty() && !strikes_enemies(kind) {
                 continue;
             }
             // The sign only tells which way a sweep turns; a zero angle reaches nothing.
@@ -160,6 +157,24 @@ pub(super) fn read_impacts(
         },
     ));
     Ok(result)
+}
+
+/// Target kinds (`Area@type`) that include the caster's enemies: those of friends, parties and
+/// the caster itself strike nobody. The client data varies the case of some names.
+pub(super) fn strikes_enemies(kind: &str) -> bool {
+    [
+        "enemy",
+        "enemyOrPvp",
+        "pvp",
+        "all",
+        "exceptAll",
+        "allExceptMe",
+        "allPcExceptMe",
+        "allPcIgnoreSpirit",
+        "ignoreSpirit",
+    ]
+    .iter()
+    .any(|known| known.eq_ignore_ascii_case(kind))
 }
 
 /// The targetings of a skill. A `userslug` projectile keeps its own under `Projectile`.

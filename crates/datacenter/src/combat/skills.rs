@@ -89,7 +89,7 @@ pub(crate) fn is_zero_i32(value: &i32) -> bool {
     *value == 0
 }
 
-#[derive(Clone, Copy, Deserialize, PartialEq, Serialize)]
+#[derive(Clone, Copy, Default, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "PascalCase")]
 pub struct SkillArea {
     pub radius: f32,
@@ -214,6 +214,9 @@ pub struct PlayerSkill {
     pub mp_cost: i32,
     #[serde(default, skip_serializing_if = "is_zero")]
     pub hp_cost: i32,
+    /// Share of maximum HP the cast costs (`Cost@hpRate`), in place of `hp_cost`.
+    #[serde(default, skip_serializing_if = "is_zero_f32")]
+    pub hp_cost_rate: f32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stamina_cost: Option<i32>,
     /// Time after this skill spends stamina before the pool regenerates again

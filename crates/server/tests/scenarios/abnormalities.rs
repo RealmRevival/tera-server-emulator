@@ -227,7 +227,7 @@ async fn periodic_stamina_tick_and_player_hp_on_end_kill_work() {
     assert!(stamina.Current < stamina.Max);
     let life = client.receive_next::<S_CREATURE_LIFE>().await;
     assert!(!life.Alive);
-    client.expect(opcode::S_SHOW_REVIVE_UI).await;
+    client.expect(opcode::S_SHOW_DEAD_UI).await;
     drop(client);
     server.await.unwrap();
 }

@@ -23,11 +23,11 @@ pub enum PlayerReason {
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
 #[serde(rename_all = "snake_case")]
+#[expect(clippy::enum_variant_names, reason = "the names appear in the report")]
 pub enum NpcReason {
     MissingAttackDefinition,
     MissingHitDelay,
     MissingAttackRange,
-    EstimatedDamage,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]

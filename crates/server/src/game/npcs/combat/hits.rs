@@ -140,8 +140,11 @@ pub(super) fn resolve_attack_hit(
             );
             let amount = (amount as f64 * guards).round() as i64;
             crate::stats::taken(&sheet, amount.max(i64::from(amount > 0)))
-        } else {
+        } else if impact.damage > 0 {
             target.incoming_stats.damage(target.level, impact.damage)
+        } else {
+            // The area only applies effects.
+            0
         };
         let damage = if blocked.is_some() {
             let bleed = damage.saturating_sub(block_cap);
@@ -202,7 +205,6 @@ pub(super) fn resolve_attack_hit(
         }
         // A fully absorbed hit still lands: the client shows the hit and the absorb text.
         if applied > 0 || absorbed > 0 {
-            outcome.landed = true;
             tracing::debug!(
                 target: "combat",
                 "NPC {}:{} (gid={:#x}) hit player {} for {} at npc=({:.0},{:.0},{:.0}) player=({:.0},{:.0},{:.0})",
@@ -261,6 +263,9 @@ pub(super) fn resolve_attack_hit(
             {
                 npc.broadcast(online, &hp_pkt);
             }
+        }
+        if applied > 0 || absorbed > 0 || impact.power <= 0.0 {
+            outcome.landed = true;
             if !died && !attack.target_abnormalities.is_empty() {
                 for &abn_id in &attack.target_abnormalities {
                     let duration_ms = catalog
@@ -288,8 +293,8 @@ pub(super) fn resolve_attack_hit(
             {
                 broadcast_space(online, space, &life);
             }
-            if let Ok(revive_ui) = S_SHOW_REVIVE_UI::default().encode() {
-                let _ = target_mailbox.try_send(revive_ui);
+            if let Ok(window) = crate::combat::death_window().encode() {
+                let _ = target_mailbox.try_send(window);
             }
             if let Ok(clear_aggro) = (S_NPC_TARGET_USER {
                 Target: npc_gid,

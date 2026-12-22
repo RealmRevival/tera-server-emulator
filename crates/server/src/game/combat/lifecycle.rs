@@ -230,7 +230,9 @@ pub async fn tick(
             let stage = active.stage;
             let action_id = active.action_id;
             let moving = active.moving;
-            let dest = stage_move.dest.unwrap_or(active.dest);
+            let dest = stage_move
+                .dest
+                .map_or(active.dest, |dest| active.motion.shifted(dest));
             let target = active.target;
             let speed = active.speed;
             follow(visit, now);
@@ -387,9 +389,13 @@ pub(super) fn summon_for_skill(
         return Ok(Vec::new());
     }
     let (_, anchor) = visit.location();
+    let gear = visit.combat_stats().gear;
     let request = crate::npcs::SummonRequest {
         owner: visit.character().Id,
         owner_max_hp: vitals.max_hp,
+        sacrificed_hp: std::mem::take(&mut visit.combat.sacrificed_hp),
+        owner_attack: gear.max_atk,
+        owner_defence: gear.defense,
         anchor,
         heading: visit.heading(),
         spec,

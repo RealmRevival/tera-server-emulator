@@ -97,7 +97,14 @@ pub(super) fn prepare_cast(
             .saturating_add(visit.crest_skill_modifiers(&s.categories).1)
             .max(0)
     });
-    let hp_cost = skill_info.as_ref().map_or(0, |s| i64::from(s.hp_cost));
+    // A share of maximum HP never kills: it leaves at least 1 HP.
+    let hp_rate = skill_info.as_ref().map_or(0.0, |s| s.hp_cost_rate);
+    let sacrifice = (vitals.max_hp as f32 * hp_rate) as i64;
+    let hp_cost = if hp_rate > 0.0 {
+        sacrifice.min(vitals.hp - 1)
+    } else {
+        skill_info.as_ref().map_or(0, |s| i64::from(s.hp_cost))
+    };
     let stamina_cost = skill_info
         .as_ref()
         .and_then(|skill| skill.stamina_cost)
@@ -249,6 +256,9 @@ pub(super) fn prepare_cast(
 
     if follows_block {
         visit.block_follow_up(true);
+    }
+    if hp_rate > 0.0 {
+        visit.combat.sacrificed_hp = sacrifice;
     }
     if hp_cost > 0 || mp_cost > 0 {
         let updated = Vitals {

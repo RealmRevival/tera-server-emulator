@@ -69,7 +69,7 @@ async fn gm_commands_change_level_quests_vitals_and_guards_over_encrypted_transp
     assert!(message.contains("on or off"), "{message}");
     let (seen, _) = run(&mut client, "/@killme").await;
     assert!(seen.contains(&opcode::S_CREATURE_LIFE));
-    assert!(seen.contains(&opcode::S_SHOW_REVIVE_UI));
+    assert!(seen.contains(&opcode::S_SHOW_DEAD_UI));
     let (seen, message) = run(&mut client, "/@resurrection").await;
     assert!(seen.contains(&opcode::S_CREATURE_LIFE), "{message}");
 

@@ -133,7 +133,7 @@ async fn summon_skills_call_an_owned_npc_and_replace_it_on_recast() {
     .unwrap();
     std::fs::write(
         temp.path().join("player_skills.json"),
-        r#"[{"TemplateId":10101,"SkillId":240100,"IsNonDamaging":true,"StageDurationsMs":[300]}]"#,
+        r#"[{"TemplateId":10101,"SkillId":240100,"IsNonDamaging":true,"HpCostRate":0.2,"StageDurationsMs":[300]}]"#,
     )
     .unwrap();
     std::fs::write(
@@ -156,8 +156,15 @@ async fn summon_skills_call_an_owned_npc_and_replace_it_on_recast() {
         (shadow.HuntingZoneId, shadow.TemplateId, shadow.Owner),
         (1023, 1010100, player_game_id(1))
     );
-    // The token 1 HP pool scales the owner's maximum (`hpRatio` 15).
-    assert!(shadow.MaxHp > 1_000, "shadow HP {}", shadow.MaxHp);
+    // The cast costs 20% of maximum HP; the shadow adds 15 HP per HP paid to its own 1.
+    let paid = frames
+        .iter()
+        .find(|frame| field_u16(frame, 2).unwrap() == opcode::S_CREATURE_CHANGE_HP)
+        .map(|frame| S_CREATURE_CHANGE_HP::decode(frame).unwrap())
+        .expect("the cast costs HP");
+    let price = (paid.MaxHp as f32 * 0.2) as i64;
+    assert_eq!(paid.CurHp, paid.MaxHp - price);
+    assert_eq!(shadow.MaxHp, 1 + price * 15);
     assert!(
         ((shadow.X - X) - 25.0).abs() < 1.0,
         "placed at {}",
@@ -260,6 +267,37 @@ async fn a_leap_carries_its_caster_to_the_target_before_it_strikes() {
     assert_eq!(hit.Target, mob);
     let end = client.receive_next::<S_ACTION_END>().await;
     assert!((end.X - (X + 100.0)).abs() < 1.0, "ended at {}", end.X);
+    drop(client);
+    server.await.unwrap();
+}
+
+#[tokio::test]
+async fn a_body_in_the_way_stops_the_caster_where_the_client_says() {
+    let (_temp, mut client, server, _mob) = world_with_mob(
+        r#"[{"TemplateId":10101,"SkillId":12010,"StageDurationsMs":[300,300],"AttackRange":25.0,
+             "StageAnimSeqs":[[{"DurationMs":300,"XyRate":1.0,"ZRate":1.0,"Distance":100.0}],
+                              [{"DurationMs":300,"XyRate":1.0,"ZRate":1.0,"Distance":20.0}]]}]"#,
+    )
+    .await;
+    client.send(cast(12_010, 0)).await;
+    let stage = client.receive_next::<S_ACTION_STAGE>().await;
+    client
+        .send(C_NOTIFY_LOCATION_IN_ACTION {
+            SkillId: stage.SkillId,
+            Stage: 0,
+            X: X + 30.0,
+            Y,
+            Z,
+            ..Default::default()
+        })
+        .await;
+    // The rest of the first stage is lost; the second goes on from there.
+    let next = client.receive_next::<S_ACTION_STAGE>().await;
+    // The timer may run late, a few units into the second stage.
+    let start = next.X - X;
+    assert!((29.0..50.0).contains(&start), "next from {start}");
+    let end = client.receive_next::<S_ACTION_END>().await;
+    assert!((end.X - (X + 50.0)).abs() < 1.0, "ended at {}", end.X);
     drop(client);
     server.await.unwrap();
 }

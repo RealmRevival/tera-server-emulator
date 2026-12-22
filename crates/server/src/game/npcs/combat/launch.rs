@@ -57,7 +57,7 @@ impl SpawnedNpc {
             Chosen::Act(NpcAiAction::Skill(id)) => Some(*id),
             _ => None,
         };
-        let (authored, chosen_skill) = match chosen {
+        let chosen_skill = match chosen {
             Chosen::Act(NpcAiAction::Flee(distance)) => {
                 self.combat_ai.flee_remaining = distance;
                 return true;
@@ -81,12 +81,11 @@ impl SpawnedNpc {
             Chosen::Act(NpcAiAction::Move(_) | NpcAiAction::Event(_) | NpcAiAction::Spawn(_)) => {
                 return true;
             }
-            Chosen::Act(NpcAiAction::Skill(id)) => (
-                true,
-                self.attack_skills.iter().find(|skill| skill.skill_id == id),
-            ),
+            Chosen::Act(NpcAiAction::Skill(id)) => {
+                self.attack_skills.iter().find(|skill| skill.skill_id == id)
+            }
             Chosen::Wait => return false,
-            Chosen::Rules => (false, self.select_attack(dist, attack_range)),
+            Chosen::Rules => self.select_attack(dist, attack_range),
         };
         // The client knows no other attacks than the authored ones, and one it does not know
         // crashes it: an NPC without any (a training dummy) stands still.
@@ -123,22 +122,6 @@ impl SpawnedNpc {
             record_fallback(NpcReason::MissingAttackRange);
         }
         let duration_ms = skill.duration_ms.clamp(600, 10_000);
-        let hit_delay_ms = if skill.hit_delay_ms > 0 {
-            skill.hit_delay_ms
-        } else {
-            400
-        }
-        .clamp(150, duration_ms.saturating_sub(100).max(150));
-        let skill_range = skill.attack_range.max(attack_range);
-        let hit_range = (skill_range + 90.0).max(180.0);
-        let mult = skill.damage_multiplier.clamp(0.25, 4.0);
-        let base_damage = if self.template.behavior.attack_damage > 0 {
-            self.template.behavior.attack_damage
-        } else {
-            record_fallback(NpcReason::EstimatedDamage);
-            (i64::from(self.template.level) * 18 + 25).max(15)
-        };
-        let damage = ((base_damage as f32) * mult).round().max(10.0) as i64;
         let attacker = crate::damage::Attacker::npc(
             self.template.key.hunting_zone_id,
             self.template.key.template_id,
@@ -192,12 +175,15 @@ impl SpawnedNpc {
         }
         let duration_ms = duration_ms.max(stage_offset.as_millis() as u64);
         let end_xyz = stage_xyz;
+        // Damage the gameplay rules set for this NPC, for hits without an authored power.
+        let damage = self.template.behavior.attack_damage.max(0);
+        // A skill without an area for enemies (a step, a buff, help for allies) strikes nobody.
         let mut impacts: Vec<_> = skill
             .impacts
             .iter()
             .map(|impact| NpcImpact {
                 at: now + Duration::from_millis(impact.delay_ms.max(0) as u64),
-                damage: (damage as f32 * impact.damage_multiplier.clamp(0.25, 4.0)).round() as i64,
+                damage,
                 power: impact.power,
                 areas: impact
                     .areas
@@ -206,13 +192,16 @@ impl SpawnedNpc {
                     .collect(),
             })
             .collect();
-        let authored_non_damage = authored && skill.total_atk <= 0.0 && impacts.is_empty();
-        if impacts.is_empty() && !authored_non_damage {
+        if impacts.is_empty() && damage > 0 {
             impacts.push(NpcImpact {
-                at: now + Duration::from_millis(hit_delay_ms),
+                at: now + Duration::from_millis(skill.hit_delay_ms),
                 damage,
                 power: 0.0,
-                areas: Vec::new(),
+                areas: vec![SkillArea {
+                    radius: skill.attack_range.max(attack_range),
+                    angle: 360.0,
+                    ..Default::default()
+                }],
             });
         }
         impacts.sort_by_key(|impact| impact.at);
@@ -236,7 +225,6 @@ impl SpawnedNpc {
                 categories,
                 ignore_defence,
                 action_id,
-                hit_range,
                 attacker,
                 impacts,
                 ends_at,

@@ -9,7 +9,7 @@ use effects::{
     ally_abnormalities, charge_limit_ms, skill_abnormalities, skill_placements, stamina_drain,
 };
 
-use impacts::{Impacts, read_impacts, repetition, targeting_list};
+use impacts::{Impacts, read_impacts, repetition, strikes_enemies, targeting_list};
 
 use player::player;
 

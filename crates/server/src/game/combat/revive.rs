@@ -3,6 +3,16 @@
 
 use super::*;
 
+/// The window a dead character chooses its revival in. The number is the minutes until the
+/// character revives on its own; `S_SHOW_REVIVE_UI` instead offers another player's
+/// resurrection.
+pub(crate) fn death_window() -> S_SHOW_DEAD_UI {
+    S_SHOW_DEAD_UI {
+        SecondsRemaining: tera_assets::constant("revival_auto_min") as _,
+        ..Default::default()
+    }
+}
+
 pub(super) async fn handle_revive(
     db: Database,
     catalog: Arc<RuntimeCatalog>,

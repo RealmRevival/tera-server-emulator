@@ -654,13 +654,21 @@ fn a_player_summon_follows_its_owner_fights_the_owner_target_and_expires() {
         aggro_rate: 0.0,
         lifetime_ms: 1_000,
         owner_abnormality_id: 0,
+        bonus_hp_rate: 0.5,
     };
     let request = |anchor| super::super::SummonRequest {
         owner: 1,
         owner_max_hp: 100,
+        sacrificed_hp: 20,
+        owner_attack: 30,
+        owner_defence: 40,
         anchor,
         heading: 0,
         spec,
+    };
+    let (own_hp, own_attack, own_defence) = {
+        let guard = &registry.npcs[&find(&registry, GUARD)];
+        (guard.max_hp, guard.template.attack, guard.template.defence)
     };
     let summon = {
         let mut online = players.lock();
@@ -675,6 +683,11 @@ fn a_player_summon_follows_its_owner_fights_the_owner_target_and_expires() {
             .unwrap()
     };
     assert_eq!(registry.npcs[&summon].xyz, [3_025.0, 0.0, 0.0]);
+    // Its owner's sacrifice, health, weapon and armour add to the template's values.
+    let npc = &registry.npcs[&summon];
+    assert_eq!((npc.max_hp, npc.hp), (own_hp + 70, own_hp + 70));
+    assert_eq!(npc.template.attack, own_attack + 30.0);
+    assert_eq!(npc.template.defence, own_defence + 40.0);
 
     // Its home follows the owner, and it goes after what the owner strikes.
     registry.note_owner_target(1, raider);
@@ -720,6 +733,7 @@ fn summon_commands_and_decoys_steer_player_summons() {
         aggro_rate: 2.0,
         lifetime_ms: 60_000,
         owner_abnormality_id: 0,
+        bonus_hp_rate: 0.5,
     };
     let summon = registry
         .spawn_player_summon(
@@ -729,6 +743,9 @@ fn summon_commands_and_decoys_steer_player_summons() {
             super::super::SummonRequest {
                 owner: 1,
                 owner_max_hp: 100,
+                sacrificed_hp: 0,
+                owner_attack: 0,
+                owner_defence: 0,
                 anchor: [100.0, 0.0, 0.0],
                 heading: 0,
                 spec,

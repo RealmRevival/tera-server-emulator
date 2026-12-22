@@ -412,6 +412,6 @@ impl Visit {
         }
         .encode()?;
         self.broadcast_space_except(&life);
-        Ok([life, S_SHOW_REVIVE_UI::default().encode()?])
+        Ok([life, crate::combat::death_window().encode()?])
     }
 }

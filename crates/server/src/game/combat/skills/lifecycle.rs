@@ -290,8 +290,15 @@ pub(in crate::game::combat) fn handle_action_location(
         return Ok(Vec::new());
     }
     visit.set_action_position([x, y, z], heading);
-    // Measures the report against the plan now, so the rest of the way still counts.
-    follow(visit, tokio::time::Instant::now());
+    if let Some(active) = visit.combat.active_skill.as_mut() {
+        let stage_end_ms: i32 = active
+            .stage_durations_ms
+            .iter()
+            .take(active_stage as usize + 1)
+            .map(|&ms| ms.max(0))
+            .sum();
+        active.motion.report(stage_end_ms as f32, [x, y, z]);
+    }
     let update = S_USER_LOCATION_IN_ACTION {
         GameId: visit.game_id(),
         X: x,

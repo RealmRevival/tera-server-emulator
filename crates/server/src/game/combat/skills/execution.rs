@@ -682,7 +682,6 @@ pub(in crate::game::combat) async fn play_skill(
         // A dash already names its end; the clip adds nothing to it.
         motion = Motion::default();
     }
-    motion.begin(xyz);
     let first_move = stage_moves.first().cloned().unwrap_or_default();
     let dest = first_move.dest.unwrap_or(dest);
     let cast_facts = Cast {

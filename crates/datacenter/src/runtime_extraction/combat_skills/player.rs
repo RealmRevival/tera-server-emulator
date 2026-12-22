@@ -93,6 +93,7 @@ pub(super) fn player(
         redirect_skill_id,
         mp_cost: cost.integer("mp", 0).max(0),
         hp_cost: cost.integer("hp", 0).max(0),
+        hp_cost_rate: finite(cost.float("hpRate", 0.0), 0.0).clamp(0.0, 1.0),
         stamina_cost: Some(cost.integer("st", 0).max(0)).filter(|&cost| cost != 0),
         stamina_recovery_delay_ms: tera_assets::stamina_recovery_delay(template_id, skill_id),
         only_after_defence: property.text("afterDefenceSuccess") == "onlyAfter",

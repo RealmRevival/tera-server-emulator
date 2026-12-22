@@ -31,6 +31,10 @@ const DECOY_RADIUS: f32 = 1_000.0;
 pub struct SummonRequest {
     pub owner: i32,
     pub owner_max_hp: i64,
+    /// HP the cast cost the owner (`Cost@hpRate`).
+    pub sacrificed_hp: i64,
+    pub owner_attack: i32,
+    pub owner_defence: i32,
     pub anchor: [f32; 3],
     pub heading: i16,
     pub spec: tera_assets::PlayerSummon,
@@ -50,6 +54,9 @@ impl NpcRegistry {
         let SummonRequest {
             owner,
             owner_max_hp,
+            sacrificed_hp,
+            owner_attack,
+            owner_defence,
             anchor,
             heading,
             spec,
@@ -99,11 +106,12 @@ impl NpcRegistry {
         behavior.aggressive = true;
         behavior.aggro_radius = behavior.aggro_radius.max(behavior.alert_radius).max(500.0);
         behavior.leash_range = behavior.leash_range.max(FOLLOW_LEASH);
-        // A summon authored with a token HP pool scales from its owner's (`hp_ratio`).
-        if npc.max_hp <= 1 && spec.hp_ratio > 0.0 {
-            npc.max_hp = ((owner_max_hp as f64) * f64::from(spec.hp_ratio)).round() as i64;
-            npc.hp = npc.max_hp;
-        }
+        // The owner's sacrifice, health and gear add to the template's own values.
+        npc.max_hp += (sacrificed_hp as f32 * spec.hp_ratio) as i64
+            + (owner_max_hp as f32 * spec.bonus_hp_rate) as i64;
+        npc.hp = npc.max_hp;
+        npc.template.attack += (owner_attack as f32 * spec.atk_ratio).trunc();
+        npc.template.defence += (owner_defence as f32 * spec.def_ratio).trunc();
         npc.player_owner = Some(PlayerOwner {
             char_id: owner,
             expires_at: now + Duration::from_millis(u64::from(spec.lifetime_ms.max(1_000))),

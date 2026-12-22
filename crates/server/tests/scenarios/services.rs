@@ -261,7 +261,7 @@ async fn achievements_count_events_check_states_and_pay_rewards() {
             Channel: 0,
         })
         .await;
-    client.receive_next::<S_SHOW_REVIVE_UI>().await;
+    client.receive_next::<S_SHOW_DEAD_UI>().await;
     client.send(C_REVIVE_NOW::default()).await;
     let list = client.receive_next::<S_LOAD_ACHIEVEMENT_LIST>().await;
     assert_eq!(ids(&list), [1, 52, 1997]);

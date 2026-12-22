@@ -607,24 +607,29 @@ fn queued_impacts_revalidate_action_and_scope_and_only_apply_once() {
     let queue = registry.impact_deadlines.as_mut().unwrap();
     for npc in registry.npcs.values_mut() {
         let cancelled = npc.space == WorldSpace::Solo(5, 3);
+        let areas = vec![tera_datacenter::SkillArea {
+            radius: 100.0,
+            angle: 360.0,
+            ..Default::default()
+        }];
         let mut impacts = vec![NpcImpact {
             at: if cancelled { future } else { now },
             damage: 15,
             power: 0.0,
-            areas: Vec::new(),
+            areas: areas.clone(),
         }];
         if !cancelled {
             impacts.push(NpcImpact {
                 at: first,
                 damage: 10,
                 power: 0.0,
-                areas: Vec::new(),
+                areas: areas.clone(),
             });
             impacts.push(NpcImpact {
                 at: protected,
                 damage: 50,
                 power: 0.0,
-                areas: Vec::new(),
+                areas: areas.clone(),
             });
         }
         npc.active_attack = Some(ActiveNpcAttack {
@@ -635,7 +640,6 @@ fn queued_impacts_revalidate_action_and_scope_and_only_apply_once() {
             target_id: 1,
             skill_id: 1101,
             action_id: if cancelled { 2 } else { 1 },
-            hit_range: 100.0,
             attacker: crate::damage::Attacker::npc(0, 0, 1, 0.0),
             impacts,
             ends_at: future,
