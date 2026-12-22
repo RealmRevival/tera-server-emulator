@@ -53,6 +53,10 @@ impl SpawnedNpc {
             Some(aimed) => (aimed.char_id, aimed.npc, aimed.xyz, aimed.distance),
             None => (target_id, target_npc, target_xyz, dist),
         };
+        let missing_skill = match &chosen {
+            Chosen::Act(NpcAiAction::Skill(id)) => Some(*id),
+            _ => None,
+        };
         let (authored, chosen_skill) = match chosen {
             Chosen::Act(NpcAiAction::Flee(distance)) => {
                 self.combat_ai.flee_remaining = distance;
@@ -84,13 +88,26 @@ impl SpawnedNpc {
             Chosen::Wait => return false,
             Chosen::Rules => (false, self.select_attack(dist, attack_range)),
         };
-        let reaction_skill_id = chosen_skill
-            .and_then(|s| s.reaction_skill_id)
+        // The client knows no other attacks than the authored ones, and one it does not know
+        // crashes it: an NPC without any (a training dummy) stands still.
+        let Some(skill) = chosen_skill else {
+            if let Some(skill_id) = missing_skill {
+                fallback_usage.record(Fallback::NpcAttack {
+                    hunting_zone_id: self.template.key.hunting_zone_id,
+                    template_id: self.template.key.template_id,
+                    skill_id,
+                    reason: NpcReason::MissingAttackDefinition,
+                });
+                let roll = crate::damage::Roll::unit(&mut self.wander_rng);
+                self.combat_ai.finish_work(roll);
+            }
+            return true;
+        };
+        let reaction_skill_id = skill
+            .reaction_skill_id
             .filter(|id| (1..1 << 28).contains(id));
-        let target_abnormalities = chosen_skill
-            .map(|skill| skill.target_abnormalities.clone())
-            .unwrap_or_default();
-        let raw_skill_id = chosen_skill.map_or(1101u32, |s| s.skill_id);
+        let target_abnormalities = skill.target_abnormalities.clone();
+        let raw_skill_id = skill.skill_id;
         let record_fallback = |reason| {
             fallback_usage.record(Fallback::NpcAttack {
                 hunting_zone_id: self.template.key.hunting_zone_id,
@@ -99,32 +116,22 @@ impl SpawnedNpc {
                 reason,
             })
         };
-        match chosen_skill {
-            None => record_fallback(NpcReason::MissingAttackDefinition),
-            Some(skill) => {
-                if skill.hit_delay_ms == 0 || skill.fallbacks.hit_delay {
-                    record_fallback(NpcReason::MissingHitDelay);
-                }
-                if skill.attack_range <= 0.0 || skill.fallbacks.range {
-                    record_fallback(NpcReason::MissingAttackRange);
-                }
-            }
+        if skill.hit_delay_ms == 0 || skill.fallbacks.hit_delay {
+            record_fallback(NpcReason::MissingHitDelay);
         }
-        let duration_ms = chosen_skill
-            .map_or(1_400, |s| s.duration_ms)
-            .clamp(600, 10_000);
-        let hit_delay_ms = chosen_skill
-            .map_or(500, |s| {
-                if s.hit_delay_ms > 0 {
-                    s.hit_delay_ms
-                } else {
-                    400
-                }
-            })
-            .clamp(150, duration_ms.saturating_sub(100).max(150));
-        let skill_range = chosen_skill.map_or(attack_range, |s| s.attack_range.max(attack_range));
+        if skill.attack_range <= 0.0 || skill.fallbacks.range {
+            record_fallback(NpcReason::MissingAttackRange);
+        }
+        let duration_ms = skill.duration_ms.clamp(600, 10_000);
+        let hit_delay_ms = if skill.hit_delay_ms > 0 {
+            skill.hit_delay_ms
+        } else {
+            400
+        }
+        .clamp(150, duration_ms.saturating_sub(100).max(150));
+        let skill_range = skill.attack_range.max(attack_range);
         let hit_range = (skill_range + 90.0).max(180.0);
-        let mult = chosen_skill.map_or(1.0, |s| s.damage_multiplier.clamp(0.25, 4.0));
+        let mult = skill.damage_multiplier.clamp(0.25, 4.0);
         let base_damage = if self.template.behavior.attack_damage > 0 {
             self.template.behavior.attack_damage
         } else {
@@ -155,41 +162,39 @@ impl SpawnedNpc {
         let mut motion = vec![(now, npc_xyz)];
         let mut stage_offset = Duration::ZERO;
         let mut stage_xyz = npc_xyz;
-        if let Some(skill) = chosen_skill {
-            for (index, seqs) in skill.stage_anim_seqs.iter().enumerate() {
-                let (next_xyz, dest, wire_seqs) = resolve_stage_motion(
-                    stage_xyz,
-                    npc_heading,
-                    target_xyz,
-                    self.template.scale,
-                    self.effects.skill_move_rate,
-                    seqs,
-                );
-                stages.push((stage_offset, dest, wire_seqs));
-                let stage_ms = skill.stage_durations_ms.get(index).copied().unwrap_or(0);
-                let stage_ms = stage_ms.clamp(0, 60_000) as u64;
-                // The clips' own pace, along the straight way to the stage's end.
-                for (time, share) in tera_datacenter::SkillAnimSeq::pacing(seqs, stage_ms as f32) {
-                    motion.push((
-                        now + stage_offset + Duration::from_millis(time as u64),
-                        std::array::from_fn(|axis| {
-                            stage_xyz[axis] + (next_xyz[axis] - stage_xyz[axis]) * share
-                        }),
-                    ));
-                }
-                stage_offset += Duration::from_millis(stage_ms);
-                stage_xyz = next_xyz;
-                motion.push((now + stage_offset, stage_xyz));
+        for (index, seqs) in skill.stage_anim_seqs.iter().enumerate() {
+            let (next_xyz, dest, wire_seqs) = resolve_stage_motion(
+                stage_xyz,
+                npc_heading,
+                target_xyz,
+                self.template.scale,
+                self.effects.skill_move_rate,
+                seqs,
+            );
+            stages.push((stage_offset, dest, wire_seqs));
+            let stage_ms = skill.stage_durations_ms.get(index).copied().unwrap_or(0);
+            let stage_ms = stage_ms.clamp(0, 60_000) as u64;
+            // The clips' own pace, along the straight way to the stage's end.
+            for (time, share) in tera_datacenter::SkillAnimSeq::pacing(seqs, stage_ms as f32) {
+                motion.push((
+                    now + stage_offset + Duration::from_millis(time as u64),
+                    std::array::from_fn(|axis| {
+                        stage_xyz[axis] + (next_xyz[axis] - stage_xyz[axis]) * share
+                    }),
+                ));
             }
+            stage_offset += Duration::from_millis(stage_ms);
+            stage_xyz = next_xyz;
+            motion.push((now + stage_offset, stage_xyz));
         }
         if stages.is_empty() {
             stages.push((Duration::ZERO, [0.0; 3], Vec::new()));
         }
         let duration_ms = duration_ms.max(stage_offset.as_millis() as u64);
         let end_xyz = stage_xyz;
-        let mut impacts: Vec<_> = chosen_skill
-            .into_iter()
-            .flat_map(|skill| &skill.impacts)
+        let mut impacts: Vec<_> = skill
+            .impacts
+            .iter()
             .map(|impact| NpcImpact {
                 at: now + Duration::from_millis(impact.delay_ms.max(0) as u64),
                 damage: (damage as f32 * impact.damage_multiplier.clamp(0.25, 4.0)).round() as i64,
@@ -201,9 +206,7 @@ impl SpawnedNpc {
                     .collect(),
             })
             .collect();
-        let authored_non_damage = authored
-            && chosen_skill.is_some_and(|skill| skill.total_atk <= 0.0)
-            && impacts.is_empty();
+        let authored_non_damage = authored && skill.total_atk <= 0.0 && impacts.is_empty();
         if impacts.is_empty() && !authored_non_damage {
             impacts.push(NpcImpact {
                 at: now + Duration::from_millis(hit_delay_ms),
@@ -219,8 +222,8 @@ impl SpawnedNpc {
         let cooldown =
             Duration::from_millis(self.template.behavior.attack_cooldown_ms).max(ends_at - now);
         impacts.reverse();
-        let categories = chosen_skill.map_or_else(Vec::new, |skill| skill.categories.clone());
-        let ignore_defence = chosen_skill.is_some_and(|skill| skill.ignore_defence);
+        let categories = skill.categories.clone();
+        let ignore_defence = skill.ignore_defence;
         self.next_attack_at = Some(now + cooldown);
         self.attacks_started = self.attacks_started.wrapping_add(1);
         *next_action_id = next_action_id.wrapping_add(1).max(1);

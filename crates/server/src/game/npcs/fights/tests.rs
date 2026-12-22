@@ -7,7 +7,9 @@ use std::{
 
 use tera_datacenter::{QuestNpc, RuntimeCatalog};
 use tera_protocol::{
-    packets::{S_DIALOG_EVENT, S_NPC_LOCATION, S_NPC_STATUS, S_SOCIAL_CANCEL, S_SPAWN_USER},
+    packets::{
+        S_ACTION_STAGE, S_DIALOG_EVENT, S_NPC_LOCATION, S_NPC_STATUS, S_SOCIAL_CANCEL, S_SPAWN_USER,
+    },
     wire::Packet,
 };
 use tokio::sync::mpsc;
@@ -196,6 +198,37 @@ fn a_guard_attacks_a_nearby_monster_which_fights_back_without_killing_it() {
     registry.apply_npc_hits(&online, Instant::now());
     assert!(registry.npcs[&guard].alive);
     assert_eq!(registry.npcs[&guard].hp, 1);
+}
+
+/// The client crashes on an attack its data does not have.
+#[test]
+fn a_monster_without_attack_skills_takes_hits_but_never_attacks() {
+    let catalog = Arc::new(guard_catalog());
+    let space = WorldSpace::Shared(ZONE);
+    let mut registry = NpcRegistry::default();
+    registry.attach_catalog(catalog.clone());
+    registry.ensure_space(space, &catalog);
+    let raider = find(&registry, RAIDER);
+    registry
+        .npcs
+        .get_mut(&raider)
+        .unwrap()
+        .attack_skills
+        .clear();
+    let (players, mut inbox) = watcher(&registry);
+    let usage = crate::fallbacks::Usage::default();
+    let start = Instant::now();
+    while start.elapsed() < Duration::from_millis(2_000) {
+        registry.tick(&players, &usage, None);
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let npc = &registry.npcs[&raider];
+    assert!(npc.hp < npc.max_hp && npc.npc_target.is_some());
+    while let Ok(frame) = inbox.try_recv() {
+        if u16::from_le_bytes([frame[2], frame[3]]) == S_ACTION_STAGE::OPCODE {
+            assert_ne!(S_ACTION_STAGE::decode(&frame).unwrap().GameId, raider);
+        }
+    }
 }
 
 #[test]
