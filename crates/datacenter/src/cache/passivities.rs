@@ -24,7 +24,9 @@ pub(crate) struct Passivity {
     #[serde(default)]
     pub(crate) condition_value: f32,
     #[serde(default)]
-    pub(crate) mob_size: Option<crate::NpcSize>,
+    pub(crate) mob_size: Option<crate::PassiveTarget>,
+    #[serde(default)]
+    pub(crate) needed_abnormality: Option<u32>,
     #[serde(default)]
     pub(crate) skill_category: Option<i32>,
     #[serde(default = "default_prob")]
@@ -35,15 +37,19 @@ fn default_prob() -> f32 {
     1.0
 }
 
-/// A passivity that changes damage only when its condition holds (`Passive@condition`).
+/// A passivity that changes damage or critical hits only when its condition holds
+/// (`Passive@condition`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ConditionalPassive {
-    /// `102` damage taken, `152` damage dealt, `161` skill power.
+    /// `102` damage taken, `152` damage dealt, `161` skill power, `155` critical chance, `179`
+    /// critical chance against airborne targets, `167` critical power.
     pub kind: u16,
+    /// `2` adds the value, `3` is a share (`value − 1`).
+    pub method: u8,
     pub value: f32,
     pub condition: i32,
     pub condition_value: f32,
-    pub mob_size: Option<crate::NpcSize>,
+    pub mob_size: Option<crate::PassiveTarget>,
     /// The skill category the effect is limited to, when any (`9999` and `0` mean any).
     pub skill_category: Option<i32>,
 }
@@ -79,19 +85,27 @@ impl RuntimeCatalog {
         })
     }
 
-    /// Passivity `id` when it scales damage or crit power under a condition: damage taken
-    /// (102), damage dealt (152) or skill power (161) as a share (method 3), or conditional
-    /// critical power (167, e.g. Focused/Bitter/Savage crystals) as a flat add (method 2).
+    /// The abnormality the owner of passivity `id` has to carry for it to work, such as a
+    /// Warrior stance.
+    pub fn passivity_needs(&self, id: i32) -> Option<u32> {
+        self.passivities.get(&id)?.needed_abnormality
+    }
+
+    /// Passivity `id` when it changes damage or critical hits under a condition: damage taken
+    /// (102), damage dealt (152) or skill power (161) as a share (method 3), critical chance
+    /// (155, 179) added (method 2) or as a share, or critical power (167, method 2).
     pub fn conditional_passive(&self, id: i32) -> Option<crate::ConditionalPassive> {
         let effect = self.passivities.get(&id)?;
         let valid = match effect.r#type {
             102 | 152 | 161 => effect.method == 3,
+            155 | 179 => matches!(effect.method, 2 | 3),
             167 => effect.method == 2,
             _ => false,
         };
         (valid && effect.value.is_finite() && effect.value > 0.0).then_some(
             crate::ConditionalPassive {
                 kind: effect.r#type as u16,
+                method: effect.method as u8,
                 value: effect.value,
                 condition: effect.condition,
                 condition_value: effect.condition_value,
@@ -99,35 +113,6 @@ impl RuntimeCatalog {
                 skill_category: effect.skill_category.filter(|&c| c != 9999),
             },
         )
-    }
-
-    /// Crit-rate multiplier from granted passive skills (`SkillCritRateMultiplier`, `method == 3`),
-    /// e.g. Valkyrie Slash 4th hit (`94009`, category `755`, `value = 4.0` -> `5.0x` crit chance).
-    pub fn passive_crit_rate_multiplier(
-        &self,
-        granted_passives: &[u64],
-        categories: &[i32],
-    ) -> f64 {
-        let mut multiplier = 1.0;
-        for &skill_id in granted_passives {
-            let Ok(id) = i32::try_from(skill_id) else {
-                continue;
-            };
-            let Some(effect) = self.passivities.get(&id) else {
-                continue;
-            };
-            if tera_assets::effects::PassivityEffectType::from_id(effect.r#type)
-                == Some(tera_assets::effects::PassivityEffectType::SkillCritRateMultiplier)
-                && effect.method == 3
-                && effect.value > 0.0
-                && effect
-                    .skill_category
-                    .is_some_and(|category| categories.contains(&category))
-            {
-                multiplier *= 1.0 + f64::from(effect.value);
-            }
-        }
-        multiplier
     }
 
     /// Skill categories whose cooldown should be reset when casting a skill with `categories`
@@ -219,7 +204,7 @@ impl RuntimeCatalog {
                 (Some(tera_assets::effects::PassivityEffectType::SkillCooldownScale), 3)
                     if effect.value > 0.0 && effect.value <= 1.0 =>
                 {
-                    cooldown *= f64::from(effect.value)
+                    cooldown += f64::from(effect.value) - 1.0
                 }
                 (Some(tera_assets::effects::PassivityEffectType::SkillMpCostDelta), 2) => {
                     mp_delta = mp_delta.saturating_add(effect.value.round_ties_even() as i32)
@@ -227,7 +212,7 @@ impl RuntimeCatalog {
                 _ => {}
             }
         }
-        (cooldown, mp_delta)
+        (cooldown.max(0.0), mp_delta)
     }
 
     /// Flat damage reduction while blocking (`DamageReduction`, type 109, condition 16).
@@ -344,28 +329,6 @@ impl RuntimeCatalog {
         total
     }
 
-    /// Critical chance multiplier against airborne targets (`AirTargetCritMultiplier`, type 179).
-    pub fn passive_air_crit_multiplier(&self, passivities: &[i32], categories: &[i32]) -> f64 {
-        let mut mul = 1.0;
-        for &id in passivities {
-            let Some(effect) = self.passivities.get(&id) else {
-                continue;
-            };
-            if tera_assets::effects::PassivityEffectType::from_id(effect.r#type)
-                == Some(tera_assets::effects::PassivityEffectType::AirTargetCritMultiplier)
-                && effect.method == 3
-                && effect.value.is_finite()
-                && effect.value > 0.0
-                && effect
-                    .skill_category
-                    .is_some_and(|cat| cat == 9999 || categories.contains(&cat))
-            {
-                mul *= 1.0 + f64::from(effect.value);
-            }
-        }
-        mul
-    }
-
     /// Critical power multiplier for specific skill categories (`CritPowerScale`, type 194).
     pub fn passive_crit_power_scale(&self, passivities: &[i32], categories: &[i32]) -> f64 {
         let mut mul = 1.0;
@@ -406,7 +369,7 @@ impl RuntimeCatalog {
                 && effect.value > 0.0
                 && effect
                     .mob_size
-                    .is_none_or(|wanted| target_size == Some(wanted))
+                    .is_none_or(|wanted| wanted.includes(target_size))
                 && effect
                     .skill_category
                     .is_some_and(|cat| cat == 9999 || categories.contains(&cat))
@@ -456,25 +419,34 @@ impl RuntimeCatalog {
 
     /// Threat multiplier for matching skill categories (`SkillThreatScale`, type 164).
     pub fn passive_skill_threat_scale(&self, passivities: &[i32], categories: &[i32]) -> f64 {
-        let mut mul = 1.0_f64;
-        for &id in passivities {
-            let Some(effect) = self.passivities.get(&id) else {
-                continue;
-            };
-            if tera_assets::effects::PassivityEffectType::from_id(effect.r#type)
-                == Some(tera_assets::effects::PassivityEffectType::SkillThreatScale)
-                && effect.method == 3
-                && effect.condition == 25
-                && effect.value.is_finite()
-                && effect.value > 0.0
-                && effect
-                    .skill_category
-                    .is_some_and(|cat| cat == 9999 || categories.contains(&cat))
-            {
-                mul *= f64::from(effect.value);
-            }
-        }
-        mul
+        self.summed_shares(164, Some(25), passivities, categories)
+    }
+
+    /// `1 + Σ (value − 1)` of the method 3 passivities of one type for a skill: shares of the
+    /// same effect add up instead of multiplying.
+    fn summed_shares(
+        &self,
+        kind: i32,
+        condition: Option<i32>,
+        passivities: &[i32],
+        categories: &[i32],
+    ) -> f64 {
+        let sum: f64 = passivities
+            .iter()
+            .filter_map(|id| self.passivities.get(id))
+            .filter(|effect| {
+                effect.r#type == kind
+                    && effect.method == 3
+                    && condition.is_none_or(|wanted| effect.condition == wanted)
+                    && effect.value.is_finite()
+                    && effect.value > 0.0
+                    && effect
+                        .skill_category
+                        .is_some_and(|cat| cat == 9999 || categories.contains(&cat))
+            })
+            .map(|effect| f64::from(effect.value) - 1.0)
+            .sum();
+        (1.0 + sum).max(0.0)
     }
 
     /// Extra Edge a landed hit of matching skill categories adds (type 171, method 2).
@@ -496,43 +468,12 @@ impl RuntimeCatalog {
 
     /// Multiplier on the MP a landed hit of matching skill categories restores (type 213).
     pub fn passive_mp_on_hit_scale(&self, passivities: &[i32], categories: &[i32]) -> f64 {
-        passivities
-            .iter()
-            .filter_map(|id| self.passivities.get(id))
-            .filter(|effect| {
-                effect.r#type == 213
-                    && effect.method == 3
-                    && effect.value.is_finite()
-                    && effect.value > 0.0
-                    && effect
-                        .skill_category
-                        .is_some_and(|cat| cat == 9999 || categories.contains(&cat))
-            })
-            .map(|effect| f64::from(effect.value))
-            .product()
+        self.summed_shares(213, None, passivities, categories)
     }
 
     /// Heal multiplier for matching skill categories (`SkillHealScale`, type 165).
     pub fn passive_skill_heal_scale(&self, passivities: &[i32], categories: &[i32]) -> f64 {
-        let mut mul = 1.0_f64;
-        for &id in passivities {
-            let Some(effect) = self.passivities.get(&id) else {
-                continue;
-            };
-            if tera_assets::effects::PassivityEffectType::from_id(effect.r#type)
-                == Some(tera_assets::effects::PassivityEffectType::SkillHealScale)
-                && effect.method == 3
-                && effect.condition == 25
-                && effect.value.is_finite()
-                && effect.value > 0.0
-                && effect
-                    .skill_category
-                    .is_some_and(|cat| cat == 9999 || categories.contains(&cat))
-            {
-                mul *= f64::from(effect.value);
-            }
-        }
-        mul
+        self.summed_shares(165, Some(25), passivities, categories)
     }
 }
 
@@ -556,6 +497,7 @@ mod tests {
             condition,
             condition_value: 0.0,
             mob_size: None,
+            needed_abnormality: None,
             skill_category,
             prob: 1.0,
         }
@@ -605,7 +547,10 @@ mod tests {
             "no category: every landed hit"
         );
         assert_eq!(catalog.passive_stamina_on_hit(&ids, &[13013]), 5);
-        assert!((catalog.passive_air_crit_multiplier(&ids, &[3099]) - 101.0).abs() < 1e-6);
+        assert_eq!(
+            catalog.conditional_passive(5).map(|p| (p.kind, p.method)),
+            Some((179, 3))
+        );
         assert!((catalog.passive_crit_power_scale(&ids, &[13011]) - 0.9).abs() < 1e-6);
         assert_eq!(
             catalog.passive_weak_point_gain(&ids, &[761], Some(crate::NpcSize::Medium)),
@@ -636,5 +581,10 @@ mod tests {
         assert!((catalog.passive_skill_threat_scale(&more, &[1017]) - 2.0).abs() < 1e-6);
         assert!((catalog.passive_skill_heal_scale(&more, &[7018]) - 1.2).abs() < 1e-6);
         assert_eq!(catalog.conditional_passive(12).map(|p| p.kind), Some(167));
+        // Two shares of the same effect add up: 1 + 1.0 + 0.5.
+        catalog
+            .passivities
+            .insert(13, passive(13, 164, 3, 1.5, 25, Some(1017)));
+        assert!((catalog.passive_skill_threat_scale(&[10, 13], &[1017]) - 2.5).abs() < 1e-6);
     }
 }

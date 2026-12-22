@@ -209,7 +209,8 @@ impl Visit {
         }
     }
 
-    /// All active passivity IDs: learned passive skills, equipped items and usable crests.
+    /// All active passivity IDs: learned passive skills, equipped items and usable crests, less
+    /// those whose stance or buff the character does not carry.
     pub(crate) fn active_passivity_ids(&self) -> Vec<i32> {
         let character = self.character();
         let crests = self.catalog.crest_passivities(
@@ -223,6 +224,11 @@ impl Visit {
             .chain(self.stat_inputs.passives.iter().copied())
             .chain(crests)
             .chain(self.combat.gm_passivities.iter().copied())
+            .filter(|&id| {
+                self.catalog
+                    .passivity_needs(id)
+                    .is_none_or(|needed| self.abnormalities.active.contains_key(&needed))
+            })
             .collect()
     }
 

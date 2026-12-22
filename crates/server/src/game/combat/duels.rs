@@ -152,7 +152,6 @@ pub(super) fn strike_opponent(
     let vitals = visit.vitals();
     let passives = visit.conditional_passives();
     let active_passivities = visit.active_passivity_ids();
-    let granted = visit.granted_passives();
     let fallback = visit.fallback_usage.clone();
 
     let mut online = visit.online().lock();
@@ -187,6 +186,8 @@ pub(super) fn strike_opponent(
             target_enraged: false,
             target_has_aggro_on_self: false,
             target_in_reaction: target.reaction.is_some(),
+            // Air reactions between players are not modelled.
+            target_airborne: false,
         };
         let mut attacker = crate::damage::Attacker::player(
             class,
@@ -196,7 +197,11 @@ pub(super) fn strike_opponent(
             stats.power_bonus,
         )
         .with_stats(&sheet);
-        attacker.critical_power += crate::passive_conditions::crit_power_bonus(&passives, &attack);
+        attacker.critical_power += crate::passive_conditions::crit_power_bonus(
+            &passives,
+            &attack,
+            tera_assets::class_stats(class).critical_power,
+        );
         attacker.critical_power *=
             catalog.passive_crit_power_scale(&active_passivities, categories);
         let defender = crate::damage::Defender::player(
@@ -212,7 +217,8 @@ pub(super) fn strike_opponent(
             magical_factor: f64::from(blow.spec.magical_factor),
             damage_type: blow.spec.damage_type,
             ignore_defence_rate: 0.0,
-            critical_rate: catalog.passive_crit_rate_multiplier(&granted, categories),
+            critical_rate: 1.0,
+            critical_passives: crate::passive_conditions::critical_chance(&passives, &attack),
             direction,
         };
         let seed = (u64::from(hit_id) << 32) ^ u64::from(own_id as u32) ^ blow.skill_id;
@@ -222,7 +228,7 @@ pub(super) fn strike_opponent(
             &hit,
             &mut crate::damage::SplitMix(seed),
         );
-        let guards = crate::passive_conditions::incoming(
+        let taken = crate::passive_conditions::taken_share(
             &target.incoming_stats.guards,
             &crate::passive_conditions::Defence {
                 direction,
@@ -234,8 +240,7 @@ pub(super) fn strike_opponent(
             },
         );
         let dealt = crate::stats::dealt(&sheet, outcome.amount) as f64
-            * crate::passive_conditions::outgoing(&passives, &attack)
-            * guards;
+            * crate::passive_conditions::outgoing(&passives, &attack, taken);
         let amount = (dealt.round() as i64).max(i64::from(outcome.amount > 0));
         (
             crate::stats::taken(&target.incoming_stats.sheet(), amount),

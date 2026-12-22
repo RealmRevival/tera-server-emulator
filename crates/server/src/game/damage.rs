@@ -8,8 +8,9 @@
 //! callers supply the stats and a random source.
 //!
 //! One hit:
-//! 1. Critical chance = direction adjust × (critical factor / critical resist) × skill
-//!    critical rate × [`CRITICAL_CHANCE`] + level-gap adjust, rolled against `[0, 1)`.
+//! 1. Critical chance = (direction adjust × (critical factor / critical resist) × skill
+//!    critical rate × [`CRITICAL_CHANCE`] + passive bonus) × passive scale + level-gap adjust,
+//!    rolled against `[0, 1)`.
 //! 2. Basic power = attack roll × weapon rate (players only) × hit power × (1 + attack × rate).
 //!    Hit power is `totalAtk × Effect@atk`.
 //! 3. Critical power = attacker critical power, times the target-size rate for players.
@@ -272,7 +273,25 @@ pub struct Hit {
     pub ignore_defence_rate: f64,
     /// `Property@criticalRate` (1 when absent).
     pub critical_rate: f64,
+    /// What the attacker's passivities do to the critical chance.
+    pub critical_passives: CriticalPassives,
     pub direction: Direction,
+}
+
+/// Critical chance from passivities: the bonus is added, then the scale applies to the sum.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CriticalPassives {
+    pub bonus: f64,
+    pub scale: f64,
+}
+
+impl Default for CriticalPassives {
+    fn default() -> Self {
+        Self {
+            bonus: 0.0,
+            scale: 1.0,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -319,7 +338,8 @@ pub fn critical_chance(attacker: &Attacker, defender: &Defender, hit: &Hit) -> f
         * ratio
         * hit.critical_rate
         * CRITICAL_CHANCE;
-    base + critical_level_adjust(attacker, defender)
+    let passives = hit.critical_passives;
+    (base + passives.bonus) * passives.scale + critical_level_adjust(attacker, defender)
 }
 
 /// Players gain critical chance against lower-level NPCs and lose it against higher-level ones.
@@ -486,6 +506,7 @@ mod tests {
             damage_type: DamageType::Physical,
             ignore_defence_rate: 0.0,
             critical_rate: 1.0,
+            critical_passives: CriticalPassives::default(),
             direction,
         }
     }

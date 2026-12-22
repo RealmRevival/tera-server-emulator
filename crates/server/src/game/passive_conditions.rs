@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! Passivities that scale damage only under a condition (`Passive@condition`).
 //!
-//! Resolves the passivities whose condition holds and adds their shares
-//! (`value − 1`) per kind: damage dealt (152) and skill power (161) on attack, damage taken
-//! (102) when hit. Each kind then scales the damage once. Conditions the emulator cannot
-//! judge yet (reaction states, enraged or aggro-holding monsters) never hold.
+//! Resolves the passivities whose condition holds and adds up their shares (`value − 1`).
+//! Damage dealt (152) and damage taken (102) form one sum, skill power (161) another; critical
+//! chance (155, 179) and critical power (167) go into the critical roll. Conditions the
+//! emulator cannot judge yet (such as abnormalities on the target) never hold.
 
 use tera_datacenter::{ConditionalPassive, NpcSize};
 
@@ -23,6 +23,7 @@ pub struct Attack<'a> {
     pub target_enraged: bool,
     pub target_has_aggro_on_self: bool,
     pub target_in_reaction: bool,
+    pub target_airborne: bool,
 }
 
 /// What a hit on a player knows.
@@ -38,52 +39,89 @@ pub struct Defence {
     pub self_in_reaction: bool,
 }
 
-/// Multiplier of the attacker's damage: `(1 + Σ damage dealt) × (1 + Σ skill power)`.
-pub fn outgoing(passives: &[ConditionalPassive], attack: &Attack) -> f64 {
+fn shares<'a>(held: impl Iterator<Item = &'a ConditionalPassive>) -> f64 {
+    held.map(|p| f64::from(p.value) - 1.0).sum()
+}
+
+/// Multiplier of the attacker's damage: `(1 + Σ damage dealt + taken) × (1 + Σ skill power)`.
+/// `taken` is the struck player's [`taken_share`]; both sides feed one sum.
+pub fn outgoing(passives: &[ConditionalPassive], attack: &Attack, taken: f64) -> f64 {
     let share = |kind| {
+        shares(
+            passives
+                .iter()
+                .filter(|p| p.kind == kind && attack_holds(p, attack)),
+        )
+    };
+    (1.0 + share(152) + taken).max(0.0) * (1.0 + share(161)).max(0.0)
+}
+
+/// Critical power added by passivities (type 167): a value of 1.2 adds 0.2 of the attacker's
+/// class critical power, which reads "+0.4" in the client.
+pub fn crit_power_bonus(
+    passives: &[ConditionalPassive],
+    attack: &Attack,
+    class_critical_power: f64,
+) -> f64 {
+    let share = shares(
         passives
             .iter()
-            .filter(|p| p.kind == kind && attack_holds(p, attack))
-            .map(|p| f64::from(p.value) - 1.0)
-            .sum::<f64>()
+            .filter(|p| p.kind == 167 && attack_holds(p, attack)),
+    );
+    class_critical_power * share
+}
+
+/// Critical chance from passivities (types 155 and 179, the latter against airborne targets).
+pub fn critical_chance(
+    passives: &[ConditionalPassive],
+    attack: &Attack,
+) -> crate::damage::CriticalPassives {
+    let held = |method| {
+        passives.iter().filter(move |p| {
+            p.method == method
+                && (p.kind == 155 || (p.kind == 179 && attack.target_airborne))
+                && attack_holds(p, attack)
+        })
     };
-    ((1.0 + share(152)) * (1.0 + share(161))).max(0.0)
+    crate::damage::CriticalPassives {
+        bonus: held(2).map(|p| f64::from(p.value)).sum(),
+        scale: (1.0 + shares(held(3))).max(0.0),
+    }
 }
 
-/// Flat critical power added by conditional passivities (type 167, e.g. Focused/Bitter/Savage).
-pub fn crit_power_bonus(passives: &[ConditionalPassive], attack: &Attack) -> f64 {
-    passives
-        .iter()
-        .filter(|p| p.kind == 167 && attack_holds(p, attack))
-        .map(|p| f64::from(p.value))
-        .sum()
+/// Sum of the shares passivities add to the damage a player takes (type 102).
+pub fn taken_share(passives: &[ConditionalPassive], defence: &Defence) -> f64 {
+    shares(
+        passives
+            .iter()
+            .filter(|p| p.kind == 102 && defence_holds(p, defence)),
+    )
 }
 
-/// Multiplier of the damage a player takes: `1 + Σ damage taken`.
+/// Multiplier of the damage a player takes from a monster.
 pub fn incoming(passives: &[ConditionalPassive], defence: &Defence) -> f64 {
-    let share: f64 = passives
-        .iter()
-        .filter(|p| p.kind == 102 && defence_holds(p, defence))
-        .map(|p| f64::from(p.value) - 1.0)
-        .sum();
-    (1.0 + share).max(0.0)
+    (1.0 + taken_share(passives, defence)).max(0.0)
 }
 
+/// Direction conditions: `1` holds for every hit that is not from behind, `2` for hits from
+/// behind and `10` for those from behind or the side.
 fn side(value: f32, direction: Direction) -> bool {
     match value as i32 {
-        1 => direction == Direction::Front,
+        1 => direction != Direction::Back,
         2 => direction == Direction::Back,
-        3 => direction == Direction::Side,
+        10 => direction != Direction::Front,
         _ => false,
     }
 }
 
 fn size_matches(passive: &ConditionalPassive, size: Option<NpcSize>) -> bool {
-    passive.mob_size.is_none_or(|wanted| size == Some(wanted))
+    passive.mob_size.is_none_or(|wanted| wanted.includes(size))
 }
 
 fn attack_holds(passive: &ConditionalPassive, attack: &Attack) -> bool {
     let value = f64::from(passive.condition_value);
+    // 4: enraged, 5: not enraged.
+    let wants_enraged = value != 5.0;
     passive
         .skill_category
         .is_none_or(|category| category == 0 || attack.categories.contains(&category))
@@ -92,10 +130,11 @@ fn attack_holds(passive: &ConditionalPassive, attack: &Attack) -> bool {
             21 => attack.target_in_reaction,
             24 => side(passive.condition_value, attack.direction),
             25 => true,
-            26 => attack.target_enraged,
-            27 => attack.target_hp < value,
+            26 => attack.target_enraged == wants_enraged,
+            27 => attack.target_hp <= value,
             28 => attack.own_hp <= value,
-            29 => attack.target_has_aggro_on_self,
+            // 6: the target is after the attacker, 7: it is not.
+            29 => attack.target_has_aggro_on_self == (value != 7.0),
             34 => attack.target_hp >= value,
             35 => attack.own_hp >= value,
             _ => false,
@@ -104,10 +143,11 @@ fn attack_holds(passive: &ConditionalPassive, attack: &Attack) -> bool {
 
 fn defence_holds(passive: &ConditionalPassive, defence: &Defence) -> bool {
     let value = f64::from(passive.condition_value);
+    let wants_enraged = value != 5.0;
     passive.skill_category.is_none_or(|category| category == 0)
         && size_matches(passive, defence.attacker_size)
         && match passive.condition {
-            9 => defence.attacker_enraged,
+            9 => defence.attacker_enraged == wants_enraged,
             10 => defence.attacker_has_aggro_on_self,
             11 => defence.self_in_reaction,
             14 => side(passive.condition_value, defence.direction),
@@ -121,10 +161,12 @@ fn defence_holds(passive: &ConditionalPassive, defence: &Defence) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use tera_datacenter::PassiveTarget;
 
     fn passive(kind: u16, value: f32, condition: i32, condition_value: f32) -> ConditionalPassive {
         ConditionalPassive {
             kind,
+            method: 3,
             value,
             condition,
             condition_value,
@@ -142,6 +184,7 @@ mod tests {
         target_enraged: false,
         target_has_aggro_on_self: false,
         target_in_reaction: false,
+        target_airborne: false,
     };
 
     #[test]
@@ -154,7 +197,7 @@ mod tests {
             passive(152, 1.5, 24, 1.0),
             passive(152, 1.5, 28, 0.5),
         ];
-        let multiplier = outgoing(&passives, &ATTACK);
+        let multiplier = outgoing(&passives, &ATTACK, 0.0);
         assert!((multiplier - 1.1 * 1.2).abs() < 1e-6);
     }
 
@@ -163,9 +206,9 @@ mod tests {
         let mut skill = passive(161, 1.3, 25, 0.0);
         skill.skill_category = Some(2001);
         let mut large = passive(152, 1.3, 25, 3.0);
-        large.mob_size = Some(NpcSize::Large);
+        large.mob_size = Some(PassiveTarget::Large);
         let execute = passive(152, 1.1, 27, 0.3);
-        let multiplier = outgoing(&[skill, large, execute], &ATTACK);
+        let multiplier = outgoing(&[skill, large, execute], &ATTACK, 0.0);
         assert!((multiplier - 1.1).abs() < 1e-6);
     }
 
@@ -203,15 +246,15 @@ mod tests {
             passive(102, 0.95, 10, 0.0),
             passive(102, 0.85, 11, 2.0),
         ];
-        assert!((crit_power_bonus(&passives, &ATTACK)).abs() < 1e-6);
+        assert!((crit_power_bonus(&passives, &ATTACK, 2.0)).abs() < 1e-6);
         let active = Attack {
             target_enraged: true,
             target_has_aggro_on_self: true,
             target_in_reaction: true,
             ..ATTACK
         };
-        assert!((crit_power_bonus(&passives, &active) - 1.35).abs() < 1e-6);
-        assert!((outgoing(&passives, &active) - 1.17).abs() < 1e-6);
+        assert!((crit_power_bonus(&passives, &active, 2.0) - 0.7).abs() < 1e-6);
+        assert!((outgoing(&passives, &active, 0.0) - 1.17).abs() < 1e-6);
 
         let def = Defence {
             direction: Direction::Front,
@@ -222,5 +265,75 @@ mod tests {
             self_in_reaction: true,
         };
         assert!((incoming(&passives, &def) - 0.7).abs() < 1e-6);
+    }
+
+    #[test]
+    fn critical_chance_follows_the_client_texts() {
+        // "Quadruples the chance to crit" (4) and "doubles" it (2) add up to five times.
+        let four = passive(155, 4.0, 25, 3.0);
+        let both = [four, passive(155, 2.0, 25, 0.0)];
+        assert!((critical_chance(&[four], &ATTACK).scale - 4.0).abs() < 1e-6);
+        assert!((critical_chance(&both, &ATTACK).scale - 5.0).abs() < 1e-6);
+        // "Increases the chance to crit by 1% when attacking from behind."
+        let flat = ConditionalPassive {
+            method: 2,
+            ..passive(155, 0.01, 24, 2.0)
+        };
+        assert!((critical_chance(&[flat], &ATTACK).bonus - 0.01).abs() < 1e-6);
+        // Type 179 needs an airborne target.
+        let air = [passive(179, 3.0, 25, 0.0)];
+        assert!((critical_chance(&air, &ATTACK).scale - 1.0).abs() < 1e-6);
+        let airborne = Attack {
+            target_airborne: true,
+            ..ATTACK
+        };
+        assert!((critical_chance(&air, &airborne).scale - 3.0).abs() < 1e-6);
+        // Critical power 1.2 reads "by 0.4".
+        let power = [passive(167, 1.2, 25, 3.0)];
+        assert!((crit_power_bonus(&power, &ATTACK, 2.0) - 0.4).abs() < 1e-6);
+    }
+
+    #[test]
+    fn damage_dealt_and_taken_share_one_sum() {
+        let dealt = [passive(152, 1.1, 25, 0.0)];
+        assert!((outgoing(&dealt, &ATTACK, -0.1) - 1.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn targets_directions_and_negated_conditions() {
+        let on = |target| {
+            let mut limited = passive(152, 1.5, 25, 0.0);
+            limited.mob_size = Some(target);
+            limited
+        };
+        let player = Attack {
+            target_size: None,
+            ..ATTACK
+        };
+        for size in [NpcSize::Small, NpcSize::Medium, NpcSize::Large] {
+            let monster = Attack {
+                target_size: Some(size),
+                ..ATTACK
+            };
+            assert!(attack_holds(&on(PassiveTarget::Monster), &monster));
+            assert!(!attack_holds(&on(PassiveTarget::Player), &monster));
+        }
+        assert!(!attack_holds(&on(PassiveTarget::Monster), &player));
+        assert!(attack_holds(&on(PassiveTarget::Player), &player));
+
+        for (value, front, flank, back) in [
+            (1.0, true, true, false),
+            (2.0, false, false, true),
+            (10.0, false, true, true),
+        ] {
+            assert_eq!(side(value, Direction::Front), front);
+            assert_eq!(side(value, Direction::Side), flank);
+            assert_eq!(side(value, Direction::Back), back);
+        }
+        // Neither enraged nor after the attacker: the negated conditions hold.
+        assert!(attack_holds(&passive(152, 1.1, 26, 5.0), &ATTACK));
+        assert!(!attack_holds(&passive(152, 1.1, 26, 4.0), &ATTACK));
+        assert!(attack_holds(&passive(152, 1.1, 29, 7.0), &ATTACK));
+        assert!(!attack_holds(&passive(152, 1.1, 29, 6.0), &ATTACK));
     }
 }

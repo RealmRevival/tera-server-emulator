@@ -126,6 +126,10 @@ Issue #30. Bertell remains visible through the first objective of For Valorous S
 
 Only desktop testers mark checkboxes. Source keys stay in Markdown comments. Unresolved labels are omitted from the totals. Full generation reads the GF image and runtime catalog. Summary refresh works without local client data.
 
+## Passivity conditions (2026-12-22)
+
+- Catalog format 59 keeps the target kind of a passivity (`mobSize`: any monster, players, small, medium, large) and the abnormality it needs (`needHaveAbnormalId`). Critical chance (155, 179) and critical power (167) follow the values the client's texts give. Unit tests cover the texts, sizes, directions and negated conditions; an encrypted scenario covers a player-only passivity, a large monster and a stance. Desktop damage numbers are unverified.
+
 ## Blocking (2026-12-11)
 
 - Holding a GF defence skill blocks NPC attacks from up to 60° to each side of the front, or from every side when the skill authors `allDirection` or the attack is listed in `blockable_all_around.tsv`. A blocked hit deals no damage and broadcasts `S_DEFEND_SUCCESS`.

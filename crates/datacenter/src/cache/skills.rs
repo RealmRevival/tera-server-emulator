@@ -256,6 +256,7 @@ mod tests {
                 condition: 0,
                 condition_value: 0.0,
                 mob_size: None,
+                needed_abnormality: None,
                 skill_category: None,
                 prob: 1.0,
             },
@@ -302,6 +303,7 @@ mod tests {
                 condition: 0,
                 condition_value: 0.0,
                 mob_size: None,
+                needed_abnormality: None,
                 skill_category: Some(754),
                 prob: 1.0,
             },
@@ -316,18 +318,17 @@ mod tests {
                 condition: 25,
                 condition_value: 0.0,
                 mob_size: None,
+                needed_abnormality: None,
                 skill_category: Some(755),
                 prob: 1.0,
             },
         );
         let passives = [94002, 94009];
         assert_eq!(
-            catalog.passive_crit_rate_multiplier(&passives, &[13001, 754, 755]),
-            5.0
-        );
-        assert_eq!(
-            catalog.passive_crit_rate_multiplier(&passives, &[13001]),
-            1.0
+            catalog
+                .conditional_passive(94009)
+                .map(|p| (p.kind, p.value, p.skill_category)),
+            Some((155, 4.0, Some(755)))
         );
         assert_eq!(
             catalog.passive_cooldown_reset_categories(&passives, &[13001, 754, 755]),

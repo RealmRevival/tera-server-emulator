@@ -82,9 +82,12 @@ struct Passivity {
     condition: i32,
     #[serde(skip_serializing_if = "crate::combat::is_zero_f32")]
     condition_value: f32,
-    /// `mobSize`: the target size the passivity is limited to, when not `all`.
+    /// `mobSize`: the creatures the passivity is limited to, when not `all`.
     #[serde(skip_serializing_if = "Option::is_none")]
-    mob_size: Option<crate::NpcSize>,
+    mob_size: Option<crate::PassiveTarget>,
+    /// `needHaveAbnormalId`: works only while its owner carries this abnormality.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    needed_abnormality: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     skill_category: Option<i32>,
     #[serde(skip_serializing_if = "is_one_f32")]
@@ -155,10 +158,10 @@ fn crests_and_passivities(doc: &Document) -> io::Result<(Vec<Crest>, Vec<Passivi
                     condition_value: Some(row.float_or_text("conditionValue"))
                         .filter(|value| value.is_finite())
                         .unwrap_or(0.0),
-                    mob_size: match row.text("mobSize").trim() {
-                        "" | "all" => None,
-                        size => Some(crate::NpcSize::parse(size)),
-                    },
+                    mob_size: crate::PassiveTarget::parse(row.text("mobSize")),
+                    needed_abnormality: u32::try_from(row.integer("needHaveAbnormalId", 0))
+                        .ok()
+                        .filter(|&id| id > 0),
                     skill_category: row
                         .text("conditionCategory")
                         .trim()

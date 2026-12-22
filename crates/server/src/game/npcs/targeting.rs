@@ -335,6 +335,7 @@ impl NpcRegistry {
             enraged: npc.is_enraged(now),
             aggro_on_attacker: npc.aggro_target == Some(attacker_char_id),
             in_reaction: npc.air_reaction.is_some_and(|air| air.is_active(now)),
+            airborne: npc.air_reaction.is_some_and(|air| air.is_airborne(now)),
         })
     }
 }
@@ -347,6 +348,7 @@ pub struct NpcAttackContext {
     pub enraged: bool,
     pub aggro_on_attacker: bool,
     pub in_reaction: bool,
+    pub airborne: bool,
 }
 
 /// What a player skill targeting looks for: its origin and facing, its area, how many
