@@ -75,7 +75,7 @@ pub async fn dispatch(
             else {
                 return Ok(Vec::new());
             };
-            if visit.vitals().hp <= 0 {
+            if visit.vitals().hp <= 0 || visit.flying() {
                 return Ok(Vec::new());
             }
             travel(db, visit, target.zone, target.xyz, visit.heading()).await
@@ -85,7 +85,8 @@ pub async fn dispatch(
             let Some(offer) = visit.teleport_offer.take() else {
                 return Ok(Vec::new());
             };
-            if !accept || Instant::now() > offer.expires || visit.vitals().hp <= 0 {
+            if !accept || Instant::now() > offer.expires || visit.vitals().hp <= 0 || visit.flying()
+            {
                 return Ok(Vec::new());
             }
             travel(db, visit, offer.zone, offer.xyz, offer.heading).await

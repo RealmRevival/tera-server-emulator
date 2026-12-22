@@ -34,6 +34,7 @@ use tera_protocol::{
 use tokio::sync::mpsc;
 
 mod abnormalities;
+mod flight;
 mod movement;
 mod presence;
 mod progression;
@@ -42,6 +43,8 @@ mod speed_check;
 mod stats;
 #[cfg(test)]
 mod tests;
+
+pub(crate) use flight::Flight;
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) enum ItemCooldown {
@@ -105,6 +108,9 @@ pub struct Visit {
     pub arrived_by_travel: bool,
     /// A teleport offer waiting for `C_REPLY_TELEPORT`.
     pub teleport_offer: Option<crate::teleports::TeleportOffer>,
+    pub(crate) flight: Option<Flight>,
+    /// The player got off a Pegasus and has not moved since.
+    landed: bool,
     /// GM protection against incoming damage, kept across zone changes.
     damage_guard: crate::online::DamageGuard,
     /// Achievement events waiting for the session to count them after the current request.
@@ -145,6 +151,8 @@ pub struct Contracts {
     pub(crate) expansion: Option<i32>,
     pub(crate) parcel: Option<crate::handlers::mail::Draft>,
     pub(crate) travel: Option<crate::handlers::travel::TravelContract>,
+    /// The Pegasus menu whose map the client is opening.
+    pub(crate) pegasus_map: Option<i32>,
     pub ingame_store: Option<i32>,
     pub merchant: Option<Merchant>,
     pub(crate) pending_recipe: Option<crate::consumables::PendingRecipe>,
@@ -229,13 +237,18 @@ impl Visit {
             }
             self.parties.lock().disconnect(id);
         }
+        // Who leaves in flight is saved at its landing.
+        let (zone, xyz, heading) = self.flight.map_or(
+            (self.state.zone, self.state.xyz, self.state.heading),
+            |flight| flight.landing,
+        );
         Farewell {
             id,
             phase: self.phase,
             departing: self.work_objects.departing(),
-            zone: self.state.zone,
-            xyz: self.state.xyz,
-            heading: self.state.heading,
+            zone,
+            xyz,
+            heading,
             hp: self.state.character.Hp,
             mp: self.state.character.Mp,
         }
@@ -340,6 +353,8 @@ impl Visit {
                     journal: crate::quests::JournalCache::new(store.journal_version()),
                 },
                 teleport_offer: None,
+                flight: None,
+                landed: false,
                 arrived_by_travel: false,
                 damage_guard: Default::default(),
                 achievement_events: Vec::new(),

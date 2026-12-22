@@ -122,6 +122,7 @@ Everything below passes headless or encrypted loopback tests but has not been co
 
 - [ ] Desktop check of teleport scrolls (region question, cast, arrival); teleport wards, party and guild recalls and the Travel Journal are not modelled.
 - [ ] Desktop check of the Village Atlas list and of "Unstuck" (question, countdown, the message in combat); the waiting time between two uses of "Unstuck" is unknown.
+- [ ] Desktop check of Pegasus flights with a watching client (camera, map change, landing), then NPCs below the flight path and monsters that fight a rider at takeoff.
 - [ ] Desktop check of NPC teleport lists and the camp window, including closing it without a choice (request unknown). Not modelled: menu entries that depend on a quest, festival destinations, "teleport and dungeon reset" and the near-town question.
 - [ ] Desktop check of the saved position list and `/@summonParty`.
 - [ ] Several channels per zone (one runs now) and kicking private channel members (no `C_KICK_CHANNEL_MEMBER` layout).

@@ -9,7 +9,7 @@ pub(super) async fn combat(
     code: u16,
     packet: &[u8],
 ) -> io::Result<Outcome> {
-    if let Some(active) = entered(&mut session.visit) {
+    if let Some(active) = entered(&mut session.visit).filter(|active| !active.flying()) {
         let frames = combat::dispatch(
             ctx.db.clone(),
             ctx.catalog.clone(),

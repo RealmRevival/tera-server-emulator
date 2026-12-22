@@ -206,6 +206,10 @@ fn every_travel_menu_leads_somewhere() {
         let entries = match menu {
             TravelMenu::Teleport(list) => teleport_list(list).len(),
             TravelMenu::Camp(menu) => camp_menu(menu).len(),
+            TravelMenu::Pegasus(menu) => {
+                let routes = pegasus_routes().iter().filter(|route| route.menu == menu);
+                routes.count()
+            }
         };
         assert!(entries > 0, "line {}", row.line);
     }

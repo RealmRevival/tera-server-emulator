@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-//! Journeys a player chooses: teleport scrolls, the Village Atlas, "Unstuck" of the system menu
-//! and the camps of an NPC. They all end in [`crate::teleports`].
+//! Journeys a player chooses: teleport scrolls, the Village Atlas, "Unstuck" of the system menu,
+//! and the camps and Pegasus flights of an NPC. They all end in [`crate::teleports`].
 
 pub(crate) mod camps;
+pub(crate) mod pegasus;
 pub(crate) mod scrolls;
 mod unstuck;
 mod villages;
@@ -37,12 +38,15 @@ enum Offer {
     Villages { item: u32, db_id: Option<i64> },
     /// The camp list of an NPC.
     Camps { menu: i32 },
+    /// The routes of an NPC's Pegasus.
+    Pegasus { menu: i32 },
 }
 
 impl Offer {
     /// The client's contract type.
     fn kind(self) -> i32 {
         match self {
+            Self::Pegasus { .. } => 14,
             Self::Unstuck => 16,
             Self::Camps { .. } => 17,
             Self::Villages { .. } => 54,
@@ -63,13 +67,18 @@ pub async fn dispatch(
             .await
             .map(Some),
         opcode::C_TELEPORT_TO_VILLAGE => villages::choose(&catalog, visit, packet).map(Some),
+        opcode::C_RIDE_PEGASUS => pegasus::choose(db, catalog, visit, packet).await.map(Some),
         opcode::C_TELEPORT_TO_CAMP => camps::choose(db, visit, packet).await.map(Some),
         opcode::C_MAIN_MENU_COMMAND_EXEC => unstuck::command(db, visit, packet).await.map(Some),
         opcode::C_REQUEST_CONTRACT => {
-            if C_REQUEST_CONTRACT::decode(packet)?.Type == Offer::Unstuck.kind() {
-                return unstuck::count_down(visit).map(Some);
+            let kind = C_REQUEST_CONTRACT::decode(packet)?.Type;
+            if kind == Offer::Unstuck.kind() {
+                unstuck::count_down(visit).map(Some)
+            } else if kind == (Offer::Pegasus { menu: 0 }).kind() {
+                pegasus::show_map(visit)
+            } else {
+                Ok(None)
             }
-            Ok(None)
         }
         opcode::C_CANCEL_CONTRACT => {
             let request = C_CANCEL_CONTRACT::decode(packet)?;
@@ -98,6 +107,11 @@ pub async fn use_item(
             .map(Some);
     }
     scrolls::read(db, &catalog, visit, item, db_id).await
+}
+
+/// Whether the player is dead, casting or already flying, and so cannot leave.
+fn occupied(visit: &Visit) -> bool {
+    visit.vitals().hp <= 0 || visit.flying() || visit.combat.active_skill_id().is_some()
 }
 
 /// Opens the contract of `offer` in place of the one before.
@@ -150,7 +164,7 @@ pub(crate) fn close_if_away(visit: &mut Visit) -> io::Result<Vec<Vec<u8>>> {
     let (_, xyz) = visit.location();
     match visit.contracts.travel {
         Some(open)
-            if matches!(open.offer, Offer::Camps { .. })
+            if matches!(open.offer, Offer::Camps { .. } | Offer::Pegasus { .. })
                 && tera_datacenter::distance_squared(open.opened_at, xyz) > REACH * REACH =>
         {
             close(visit)

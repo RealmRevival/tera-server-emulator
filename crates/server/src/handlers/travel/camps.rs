@@ -55,7 +55,7 @@ pub(super) async fn choose(
     else {
         return close(visit);
     };
-    if visit.vitals().hp <= 0 || visit.combat.active_skill_id().is_some() {
+    if super::occupied(visit) {
         return Ok(Vec::new());
     }
     // The contract ends with the journey; its frames go out before the map loads.

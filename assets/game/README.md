@@ -31,7 +31,7 @@ Compact TSV tables for server gameplay balance and rules. The `tera-assets` crat
 | `progression/item_levels.tsv` | Equipment level of each item with an `itemLevelId` (base level, per-enchant and per-step additions); the character item level weights these by slot |
 | `progression/equipment_evolution.tsv` | Gear that evolves into another item: required enchant, result, whether it must be bound, price and materials (`item:amount`). Holds the certain evolutions of items without masterwork or awakening whose result matches the client's `EquipmentEvolutionData`; chance-based ones are left out |
 | `area/camps.tsv`, `services/camp_menus.tsv` | Where the camps lie that NPCs send players to, and the camps and fees of each menu |
-| `services/travel_menus.tsv` | NPCs that offer a teleport or camp list, and which one. NPCs whose list has no source are left out |
+| `services/travel_menus.tsv` | NPCs that offer a teleport list, a camp list or Pegasus flights, and which one. NPCs whose list has no source are left out |
 | `services/teleport_lists.tsv` | Destinations of the NPC teleport lists with position and direction in degrees (`-`: no source, refused with a message). Names and conditions come from the client |
 | `services/pegasus_routes.tsv` | Pegasus routes per menu: flight path, fee, least level, region names of both ends, and whether the flight starts without the map. The Village Atlas lists their destinations |
 | `services/reusable_travel_items.tsv` | Teleport scrolls and Village Atlases that stay in the bag when used |

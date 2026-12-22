@@ -14,7 +14,7 @@ pub async fn dispatch(
     packet: &[u8],
 ) -> io::Result<Vec<Vec<u8>>> {
     let user = visit.game_id();
-    if visit.vitals().hp <= 0 {
+    if visit.vitals().hp <= 0 || visit.flying() {
         return visit.dialogs.close(user);
     }
     let (zone, xyz) = visit.location();
@@ -356,6 +356,13 @@ pub async fn dispatch(
                         }
                         TravelMenu::Camp(menu) => {
                             frames.extend(crate::handlers::travel::camps::open(visit, menu)?);
+                        }
+                        TravelMenu::Pegasus(menu) => {
+                            let (db, catalog) = (db.clone(), catalog.clone());
+                            frames.extend(
+                                crate::handlers::travel::pegasus::open(db, catalog, visit, menu)
+                                    .await?,
+                            );
                         }
                     }
                 }

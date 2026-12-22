@@ -102,7 +102,7 @@ pub(super) async fn describe(
 
 /// Whether the living player may use `item` again.
 pub(super) fn ready(catalog: &RuntimeCatalog, visit: &Visit, item: u32) -> bool {
-    visit.vitals().hp > 0 && visit.item_ready(cooldown_key(catalog, item))
+    visit.vitals().hp > 0 && !visit.flying() && visit.item_ready(cooldown_key(catalog, item))
 }
 
 /// Starts reading `item`; `None` when it is no scroll.

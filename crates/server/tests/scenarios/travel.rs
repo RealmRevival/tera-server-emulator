@@ -39,6 +39,12 @@ fn scrolls(temp: &tempfile::TempDir) -> Arc<RuntimeCatalog> {
     )
     .unwrap();
     std::fs::write(
+        temp.path().join("pegasus_routes.json"),
+        r#"[{"DestinationRegionId":63001,"PegasusId":1,"PathId":9,"ContinentId":7005},
+            {"DestinationRegionId":105,"PegasusId":2000,"PathId":2000,"ContinentId":5}]"#,
+    )
+    .unwrap();
+    std::fs::write(
         temp.path().join("item_metadata.json"),
         r#"{"equipment":{},"categories":{},"cooldowns":{"143":30}}"#,
     )
@@ -55,7 +61,16 @@ fn scrolls(temp: &tempfile::TempDir) -> Arc<RuntimeCatalog> {
               {"TimeMs":400,"Xyz":[17260.0,1253.0,-3400.0]}]},
              {"Continent":7001,"Heading":-4008,"Steps":[
               {"TimeMs":0,"Xyz":[85461.0,-12920.0,2977.0]},
-              {"TimeMs":400,"Xyz":[88029.0,-5677.0,1072.0]}]}]}]"#,
+              {"TimeMs":400,"Xyz":[88029.0,-5677.0,1072.0]}]}]},
+            {"Id":9,"Stages":[{"Continent":5,"Heading":0,"Steps":[
+              {"TimeMs":0,"Xyz":[16290.0,1253.0,-4400.0]},
+              {"TimeMs":400,"Xyz":[16490.0,1253.0,-4200.0]}]},
+             {"Continent":7005,"Heading":22448,"Steps":[
+              {"TimeMs":0,"Xyz":[-8000.0,3000.0,3000.0]},
+              {"TimeMs":300,"Xyz":[1603.0,3044.0,1746.0]}]}]},
+            {"Id":2000,"Stages":[{"Continent":5,"Heading":-5,"Steps":[
+              {"TimeMs":0,"Xyz":[16290.0,1253.0,-4400.0]},
+              {"TimeMs":3300,"Xyz":[17290.0,1253.0,-4400.0]}]}]}]"#,
     )
     .unwrap();
     Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap())
@@ -205,10 +220,18 @@ async fn the_village_atlas_leads_to_one_choice_per_opening_and_stays_in_the_bag(
         .iter()
         .map(|village| (village.Region, village.Continent, village.X))
         .collect();
-    assert_eq!(villages, [(13_001, 13, 93_957.0), (60_001, 7001, 88_029.0)]);
+    assert_eq!(
+        villages,
+        [
+            (105, 5, 17_290.0),
+            (13_001, 13, 93_957.0),
+            (60_001, 7001, 88_029.0),
+            (63_001, 7005, 1_603.0)
+        ]
+    );
 
     // A place that is not on the list closes it for nothing.
-    alice.send(choice(63_001)).await;
+    alice.send(choice(65_001)).await;
     assert_eq!(alice.receive::<S_CANCEL_CONTRACT>().await.Id, contract.Id);
     alice.send(choice(60_001)).await;
     ping(&mut alice).await;
@@ -425,4 +448,156 @@ async fn a_camp_is_paid_on_departure_and_its_list_closes_behind_the_player() {
     assert_eq!(db.lock().money(1).unwrap(), 7_000);
     drop(alice);
     server.await.unwrap();
+}
+
+async fn load_map(client: &mut TestClient) {
+    client
+        .write(frame(opcode::C_LOAD_TOPO_FIN, &[]).unwrap())
+        .await;
+    client.receive_next::<S_SPAWN_ME>().await;
+}
+
+#[tokio::test]
+async fn a_pegasus_flies_over_two_maps_and_lands_in_another_town() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("test.db");
+    let db = bag(&path);
+    let catalog = villagers(&temp, &[(60, 1015)], "[]");
+    let (address, server) = host_test_world(db.clone(), catalog, None, 2).await;
+    let mut alice = TestClient::connect(address, "first", 1).await;
+    let actor = alice.receive_next::<S_SPAWN_NPC>().await.GameId;
+    let mut boris = TestClient::connect(address, "second", 2).await;
+    alice.receive_next::<S_SPAWN_USER>().await;
+    let rider = player_game_id(1);
+    let money = db.lock().money(1).unwrap();
+    db.lock().exchange(1, &[], 1_500 - money).unwrap();
+    let ride = C_RIDE_PEGASUS { Route: 9 };
+
+    // Without the map a ride is ignored.
+    alice.send(ride.clone()).await;
+    ping(&mut alice).await;
+    pick(&mut alice, actor, "Fly by Pegasus").await;
+    assert_eq!(alice.receive_next::<S_NPC_MENU_SELECT>().await.Type, 12);
+    let map = alice.receive::<S_SHOW_PEGASUS_MAP>().await;
+    let route = map.Routes.iter().find(|route| route.Route == 9).unwrap();
+    assert_eq!(
+        (route.Fee, route.StartRegion, route.DestinationRegion),
+        (1_000, 60_001, 63_001)
+    );
+    alice.receive::<S_DIALOG_CLOSE>().await;
+    alice
+        .send(C_REQUEST_CONTRACT {
+            Type: 14,
+            ..Default::default()
+        })
+        .await;
+    alice.expect(opcode::S_REPLY_REQUEST_CONTRACT).await;
+    let contract = alice.receive::<S_REQUEST_CONTRACT>().await;
+    assert_eq!(contract.Type, 14);
+    alice.send(ride).await;
+    assert_eq!(alice.receive::<S_CANCEL_CONTRACT>().await.Id, contract.Id);
+
+    // The rider and those who see it hear of the start and of the time.
+    let start = alice.receive_next::<S_START_PEGASUS>().await;
+    assert_eq!((start.GameId, start.Pegasus), (rider, 1));
+    let times = |sync: S_SYNC_PEGASUS_TIME| (sync.Path, sync.Stage, sync.ElapsedMs);
+    assert_eq!(times(alice.receive().await), (9, 0, 0));
+    assert_eq!(boris.receive_next::<S_START_PEGASUS>().await, start);
+    assert_eq!(times(boris.receive().await), (9, 0, 0));
+    assert_eq!(db.lock().money(1).unwrap(), 500);
+    // A location report of the way to the NPC comes too late to stop the flight.
+    move_to(&mut alice, 16_260.0).await;
+
+    assert_eq!(times(alice.receive().await), (9, 0, 400));
+    assert_eq!(times(alice.receive().await), (9, 2, 0));
+    let topo = alice.receive::<S_LOAD_TOPO>().await;
+    assert_eq!((topo.Zone, topo.X), (7005, -8_000.0));
+    assert_eq!(boris.receive_next::<S_DESPAWN_USER>().await.GameId, rider);
+    load_map(&mut alice).await;
+    assert_eq!(alice.receive_next::<S_START_PEGASUS>().await, start);
+    assert_eq!(times(alice.receive().await), (9, 1, 0));
+    assert_eq!(times(alice.receive().await), (9, 1, 300));
+    assert_eq!(alice.receive::<S_END_PEGASUS>().await.GameId, rider);
+    drop((alice, boris));
+    server.await.unwrap();
+
+    let place: (i32, f32, i16) = rusqlite::Connection::open(&path)
+        .unwrap()
+        .query_row(
+            "SELECT zone_id,x,heading FROM characters WHERE id=1",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )
+        .unwrap();
+    assert_eq!(place, (7005, 1_603.0, 22_448));
+}
+
+#[tokio::test]
+async fn a_single_route_starts_at_once_and_a_rider_who_leaves_is_saved_at_the_landing() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("test.db");
+    let db = bag(&path);
+    let catalog = villagers(&temp, &[(182, 6075)], "[]");
+    let (address, server) = host_test_world(db.clone(), catalog, None, 2).await;
+    let mut alice = TestClient::connect(address, "first", 1).await;
+    let actor = alice.receive_next::<S_SPAWN_NPC>().await.GameId;
+
+    pick(&mut alice, actor, "Fly by Pegasus").await;
+    assert_eq!(alice.receive_next::<S_START_PEGASUS>().await.Pegasus, 2_000);
+    alice.receive::<S_SYNC_PEGASUS_TIME>().await;
+    // The rider cannot do anything else on the way.
+    alice.send(use_item(SCROLL)).await;
+    alice.send(C_NPC_CONTACT { GameId: actor }).await;
+    ping_quietly(&mut alice).await;
+    drop(alice);
+
+    let mut entry = None;
+    for _ in 0..20 {
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        let place = db.lock().select("first", 1).unwrap();
+        if let Some(selected) = place {
+            entry = Some((selected.zone, selected.xyz[0], selected.heading));
+            db.lock().release(1);
+            break;
+        }
+    }
+    assert_eq!(entry, Some((5, 17_290.0, -5)));
+
+    // The whole flight: the time is told after three seconds and at the end.
+    let mut alice = TestClient::connect(address, "first", 1).await;
+    move_to(&mut alice, 16_260.0).await;
+    let actor = alice.receive_next::<S_SPAWN_NPC>().await.GameId;
+    pick(&mut alice, actor, "Fly by Pegasus").await;
+    alice.receive_next::<S_START_PEGASUS>().await;
+    let mut elapsed = vec![alice.receive::<S_SYNC_PEGASUS_TIME>().await.ElapsedMs];
+    // The next report takes as long as the test client waits for a frame.
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    for _ in 0..2 {
+        elapsed.push(alice.receive_next::<S_SYNC_PEGASUS_TIME>().await.ElapsedMs);
+    }
+    assert!(elapsed[0] == 0 && (3_000..3_300).contains(&elapsed[1]) && elapsed[2] == 3_300);
+    alice.receive::<S_END_PEGASUS>().await;
+    drop(alice);
+    server.await.unwrap();
+}
+
+/// A ping whose answer nothing but the NPCs' presence precedes.
+async fn ping_quietly(client: &mut TestClient) {
+    client
+        .write(frame(opcode::C_REQUEST_GAMESTAT_PING, &[]).unwrap())
+        .await;
+    loop {
+        let code = field_u16(&client.read().await, 2).unwrap();
+        assert!(
+            ![
+                opcode::S_ACTION_STAGE,
+                opcode::S_DIALOG,
+                opcode::S_LOAD_TOPO
+            ]
+            .contains(&code)
+        );
+        if code == opcode::S_RESPONSE_GAMESTAT_PONG {
+            break;
+        }
+    }
 }

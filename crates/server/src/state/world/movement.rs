@@ -100,6 +100,8 @@ impl Visit {
         self.unpublish();
         self.phase = VisitPhase::Transferring;
         self.clear_interactions();
+        self.flight = None;
+        self.landed = false;
         self.state.zone = zone;
         self.state.xyz = xyz;
         self.state.heading = heading;

@@ -149,7 +149,23 @@ async fn world_visit(
         return Ok(Handled);
     };
     let (db, catalog, npcs) = (&ctx.db, &ctx.catalog, &ctx.npcs);
-    let before = v.location();
+    // The client moves its own rider; reports made before it learned of the flight are late.
+    if v.flying()
+        && matches!(
+            code,
+            opcode::C_PLAYER_LOCATION
+                | opcode::C_PLAYER_FLYING_LOCATION
+                | opcode::C_NOTIFY_LOCATION_IN_REACTION
+                | opcode::C_UPDATE_REACTION_POS
+        )
+    {
+        return Ok(Handled);
+    }
+    let before = if code == opcode::C_PLAYER_LOCATION {
+        v.previous_location()
+    } else {
+        Some(v.location())
+    };
     let motion;
     let (code, packet) = if matches!(
         code,
@@ -201,9 +217,9 @@ async fn world_visit(
         replies.extend(v.dialogs.on_movement(catalog, user, location)?);
         v.schedule_companion();
         v.update_party_position()?;
-        if v.entered() && before != location {
+        if v.entered() && before != Some(location) {
             replies.extend(crate::item_sections::sync(v)?);
-            let changes = territory::apply(db.clone(), catalog.clone(), v, Some(before)).await?;
+            let changes = territory::apply(db.clone(), catalog.clone(), v, before).await?;
             if changes.journal {
                 replies.extend(
                     journal::changed(
@@ -272,6 +288,9 @@ async fn world_visit(
         replies.extend(quests::escort::sync(catalog, v, &rows)?);
         if v.arrived_by_travel {
             replies.extend(crate::dungeons::on_arrival(db.clone(), catalog.clone(), v).await?);
+        }
+        if v.entered() {
+            replies.extend(crate::handlers::travel::pegasus::begin_stage(catalog, v)?);
         }
         replies.extend(npcs.lock().geo_spawns(v.world_space()));
         replies.extend(work_objects::sync(db.clone(), catalog.clone(), v).await?);

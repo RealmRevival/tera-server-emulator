@@ -108,7 +108,7 @@ enum Choice {
         quest: i32,
         task: i32,
     },
-    /// A teleport or camp list.
+    /// A teleport list, a camp list or the routes of a Pegasus.
     Journey(tera_assets::TravelMenu),
     /// A destination of a teleport list.
     Destination(tera_assets::TeleportEntry),

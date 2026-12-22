@@ -58,7 +58,7 @@ pub(super) fn choose(
     else {
         return Ok(Vec::new());
     };
-    if visit.vitals().hp <= 0 || visit.combat.active_skill_id().is_some() {
+    if super::occupied(visit) {
         return system_message("SMT_CANNOT_USE_ITEM_WHILE_CONTRACT", &[]);
     }
     let mut frames = close(visit)?;

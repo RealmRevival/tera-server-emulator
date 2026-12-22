@@ -84,6 +84,8 @@ pub enum TravelMenu {
     Teleport(i32),
     /// A list of [`camp_menu`].
     Camp(i32),
+    /// A menu of [`pegasus_routes`].
+    Pegasus(i32),
 }
 
 /// The journey the NPC `hunting_zone_id:template_id` offers; no NPC offers two.
@@ -97,6 +99,7 @@ pub fn travel_menu(hunting_zone_id: u16, template_id: u32) -> Option<TravelMenu>
                     let menu = match row.text(2) {
                         "teleport" => TravelMenu::Teleport(menu),
                         "camp" => TravelMenu::Camp(menu),
+                        "pegasus" => TravelMenu::Pegasus(menu),
                         kind => panic!("{}:{}: unknown kind {kind}", row.name, row.line),
                     };
                     ((row.get(0), row.get(1)), menu)

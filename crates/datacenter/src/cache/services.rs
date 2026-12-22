@@ -35,6 +35,32 @@ pub struct FlightStep {
     pub xyz: [f32; 3],
 }
 
+impl FlightStage {
+    pub fn duration_ms(&self) -> u32 {
+        self.steps.last().map_or(0, |step| step.time_ms)
+    }
+
+    /// Position and direction of flight at a time after the start of the stage.
+    pub fn at(&self, elapsed_ms: u32) -> Option<([f32; 3], i16)> {
+        let next = self
+            .steps
+            .iter()
+            .position(|step| step.time_ms > elapsed_ms)
+            .unwrap_or(self.steps.len().saturating_sub(1))
+            .max(1);
+        let from = self.steps.get(next - 1)?;
+        let Some(to) = self.steps.get(next) else {
+            return Some((from.xyz, self.heading));
+        };
+        let span = to.time_ms.saturating_sub(from.time_ms).max(1);
+        let share = (elapsed_ms.saturating_sub(from.time_ms) as f32 / span as f32).min(1.0);
+        let xyz =
+            std::array::from_fn(|axis| from.xyz[axis] + (to.xyz[axis] - from.xyz[axis]) * share);
+        let turn = (to.xyz[1] - from.xyz[1]).atan2(to.xyz[0] - from.xyz[0]);
+        Some((xyz, (turn * 32_768.0 / std::f32::consts::PI) as i32 as i16))
+    }
+}
+
 impl FlightPath {
     /// Continent, position and heading of the landing.
     pub fn landing(&self) -> Option<(i32, [f32; 3], i16)> {
@@ -78,6 +104,11 @@ pub struct VillageArrival {
 impl RuntimeCatalog {
     pub fn teleport_destination(&self, id: i32) -> Option<&TeleportDestination> {
         self.teleport_destinations.get(&id)
+    }
+
+    /// The Pegasus that flies the path `path` (`PegasusRiderData`).
+    pub fn pegasus(&self, path: i32) -> Option<i32> {
+        self.pegasi.get(&path).copied()
     }
 
     pub fn flight_path(&self, id: i32) -> Option<&FlightPath> {
@@ -156,5 +187,109 @@ impl RuntimeCatalog {
         self.achievements
             .iter()
             .filter(move |achievement| achievement.eligible(class))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_flight_moves_evenly_between_the_steps_of_its_path() {
+        let step = |time_ms, x, y| FlightStep {
+            time_ms,
+            xyz: [x, y, 100.0],
+        };
+        let stage = FlightStage {
+            continent: 7005,
+            heading: 77,
+            steps: vec![
+                step(0, 0.0, 0.0),
+                step(1_000, 100.0, 0.0),
+                step(1_500, 100.0, 200.0),
+            ],
+        };
+        assert_eq!(stage.duration_ms(), 1_500);
+        assert_eq!(stage.at(0), Some(([0.0, 0.0, 100.0], 0)));
+        assert_eq!(stage.at(250), Some(([25.0, 0.0, 100.0], 0)));
+        // North is a quarter of 65,536.
+        assert_eq!(stage.at(1_250), Some(([100.0, 100.0, 100.0], 16_384)));
+        assert_eq!(stage.at(9_999).unwrap().0, [100.0, 200.0, 100.0]);
+        let empty = FlightStage {
+            steps: Vec::new(),
+            ..stage
+        };
+        assert_eq!((empty.duration_ms(), empty.at(0)), (0, None));
+    }
+
+    /// Stepstone Isle and Velika are where new characters set out.
+    #[test]
+    #[ignore = "requires a local GF catalog"]
+    fn gf_journeys_from_stepstone_and_velika_reach_every_kind_of_destination() {
+        use std::collections::BTreeSet;
+        use tera_assets::TravelMenu;
+
+        let dir = std::env::var_os("TERA_TEST_CATALOG")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/game_data"));
+        let catalog = RuntimeCatalog::load(&dir).unwrap();
+        for route in tera_assets::pegasus_routes() {
+            let path = catalog.flight_path(route.path).unwrap();
+            assert!(path.landing().is_some() && path.stages.iter().all(|s| s.at(0).is_some()));
+            assert!(catalog.pegasus(route.path).is_some());
+        }
+        assert_eq!(catalog.villages().len(), 36);
+
+        // Zones to look at, and the kinds of journeys the NPCs standing there offer.
+        let mut open = vec![5, 7005];
+        let mut seen = BTreeSet::new();
+        let (mut flights, mut teleports, mut camps) = (0, 0, 0);
+        while let Some(zone) = open.pop() {
+            if !seen.insert(zone) {
+                continue;
+            }
+            for spawn in catalog.combat.spawns(zone) {
+                let npc = spawn.npc;
+                match tera_assets::travel_menu(npc.hunting_zone_id, npc.template_id) {
+                    Some(TravelMenu::Pegasus(menu)) => {
+                        let routes = tera_assets::pegasus_routes().iter();
+                        for route in routes.filter(|route| route.menu == menu) {
+                            flights += 1;
+                            open.push(
+                                catalog
+                                    .flight_path(route.path)
+                                    .unwrap()
+                                    .landing()
+                                    .unwrap()
+                                    .0,
+                            );
+                        }
+                    }
+                    Some(TravelMenu::Teleport(list)) => {
+                        for entry in tera_assets::teleport_list(list) {
+                            let target = catalog.teleport_destination(entry.destination).unwrap();
+                            assert!(target.name.starts_with('@') && target.continent > 0);
+                            teleports += usize::from(entry.place.is_some());
+                            if entry.place.is_some() {
+                                open.push(target.continent);
+                            }
+                        }
+                    }
+                    Some(TravelMenu::Camp(menu)) => {
+                        camps += tera_assets::camp_menu(menu).len();
+                        open.extend(tera_assets::camp_menu(menu).iter().map(|c| c.continent));
+                    }
+                    None => {}
+                }
+            }
+        }
+        eprintln!(
+            "{} zones: {flights} flights, {teleports} teleports, {camps} camps",
+            seen.len()
+        );
+        assert!(flights > 0 && teleports > 0 && camps > 0);
+        for town in [5, 13, 7001, 7003, 7004, 7005, 7011, 7013, 7015, 7022, 8001] {
+            assert!(seen.contains(&town), "zone {town} cannot be reached");
+        }
     }
 }

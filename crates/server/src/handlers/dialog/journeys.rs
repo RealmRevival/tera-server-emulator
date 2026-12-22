@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-//! Journeys in an NPC's menu: teleport lists, which open as a second dialogue page, and camps.
+//! Journeys in an NPC's menu: teleport lists, which open as a second dialogue page, camps and
+//! Pegasus flights.
 
 use tera_assets::{TeleportEntry, TravelMenu};
 use tera_database::Fare;
@@ -20,6 +21,7 @@ pub(super) fn entry(contact: QuestNpc) -> Option<(Choice, &'static str)> {
     let label = match menu {
         TravelMenu::Teleport(_) => "Teleport",
         TravelMenu::Camp(_) => "Travel to a Camp",
+        TravelMenu::Pegasus(_) => "Fly by Pegasus",
     };
     Some((Choice::Journey(menu), label))
 }
@@ -30,6 +32,7 @@ pub(super) fn selected(menu: TravelMenu) -> io::Result<Vec<u8>> {
         Type: match menu {
             TravelMenu::Teleport(_) => 19,
             TravelMenu::Camp(_) => 23,
+            TravelMenu::Pegasus(_) => 12,
         },
     }
     .encode()

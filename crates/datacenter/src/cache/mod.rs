@@ -107,6 +107,8 @@ pub struct RuntimeCatalog {
     crest_points: std::collections::BTreeMap<i32, i32>,
     achievements: Vec<Achievement>,
     flight_paths: HashMap<i32, FlightPath>,
+    /// The Pegasus of each flight path.
+    pegasi: HashMap<i32, i32>,
     teleport_destinations: HashMap<i32, TeleportDestination>,
 }
 

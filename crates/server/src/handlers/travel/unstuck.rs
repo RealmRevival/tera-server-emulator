@@ -70,10 +70,7 @@ pub(super) async fn command(
 /// The contract request after the player's yes: starts the countdown. A fighting, dead or
 /// casting player is too busy.
 pub(super) fn count_down(visit: &mut Visit) -> io::Result<Vec<Vec<u8>>> {
-    if visit.vitals().hp <= 0
-        || visit.combat.in_combat()
-        || visit.combat.active_skill_id().is_some()
-    {
+    if super::occupied(visit) || visit.combat.in_combat() {
         return system_message("SMT_ESCAPE_FAILED_BUSY", &[]);
     }
     if town(visit).is_none() {

@@ -166,6 +166,7 @@ pub(crate) async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Resu
             if let Some(active) = &mut session.visit {
                 loop {
                     let abnormality_deadline = active.abnormality_deadline();
+                    let flight_deadline = active.flight_deadline();
                     let quest_deadline =
                         crate::quests::escort::next_check(active).filter(|_| active.entered());
                     tokio::select! {
@@ -311,6 +312,13 @@ pub(crate) async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Resu
                             session.out.send_all(frames).await?;
                             if changed {
                                 after_world_change(&ctx, &mut session.out, active, Change::Quests).await?;
+                            }
+                        }
+                        _ = wait_until(flight_deadline), if active.entered() => {
+                            let progress = crate::handlers::travel::pegasus::tick(&ctx.catalog, active)?;
+                            session.out.send_all(progress.frames).await?;
+                            if progress.landed {
+                                after_world_change(&ctx, &mut session.out, active, Change::Npcs).await?;
                             }
                         }
                         _ = wait_until(active.companion_tick) => {
