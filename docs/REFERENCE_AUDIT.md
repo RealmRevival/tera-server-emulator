@@ -41,7 +41,7 @@ Remaining task families include timed or multi-node gathering, unsupported condi
 
 ### Inventory
 
-- Warehouse sorting and moves (`C_WAREHOUSE_AUTO_SORT`, `C_MOVE_WARE_POS`) support one personal page in encrypted tests. GF page selectors and ordering remain open.
+- Warehouse sorting and moves (`C_WAREHOUSE_AUTO_SORT`, `C_MOVE_WARE_POS`) were verified on the first 72-slot GF personal page. Exact ordering and other pages remain unverified.
 - `C_EXPAND_INVEN_POCKET` and `C_SET_INVEN_POCKET_GET_FILTER` are not routed.
 - Dismantling (`C_RQ_ADD_ITEM_TO_DECOMPOSITION_CONTRACT` and its update and delete requests) is not routed.
 - Equipment presets, binding and unbinding, item combining and repair are not routed.
@@ -50,4 +50,4 @@ Remaining task families include timed or multi-node gathering, unsupported condi
 
 1. Verify the newly supported quest tasks and revive cancellation on the GF desktop.
 2. Implement server-issued reactions and bounded position updates. Verify abnormality tooltip rendering and dynamic values.
-3. Verify GF warehouse requests and sort order. Implement dismantling, pocket expansion, presets, binding, combining and repair.
+3. Verify the warehouse sort order. Implement dismantling, pocket expansion, presets, binding, combining and repair.

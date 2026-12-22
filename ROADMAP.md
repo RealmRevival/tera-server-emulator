@@ -78,7 +78,8 @@ Everything below passes headless or encrypted loopback tests but has not been co
 - [ ] Dialog rendering, overhead markers, inventory capacity, calendar, achievements and the offline shop entry point. See [First Login and Client Panels](docs/CLIENT_UI.md).
 - [ ] Reward-choice UI, XP thresholds, per-template loot rules and party credit.
 - [ ] The merchant basket, companion manager, crafting, equipment upgrades, vault and broker panels.
-- [ ] Bank gold, deposit, withdraw and money transfer with the corrected `S_VIEW_WARE_EX` layout; if requests still do not arrive, check the 8-byte prefix on `C_PUT_WARE_ITEM`, `C_GET_WARE_ITEM` and `C_VIEW_WARE`.
+- [x] Personal bank at Eddar on GF 115.02 (#45, #50): item and gold transfers across a restart, partial stacks, slot moves, swaps, sorting, a full bank and a full bag, all on the first page.
+- [ ] Further bank pages and the exact sort order.
 - [ ] Warehouse sort order and paging.
 - [ ] The dungeon clear counts in the profile window (`S_DUNGEON_CLEAR_COUNT_LIST`) after clearing a dungeon.
 - [ ] The rare-drop dice window (`S_ASK_BIDDING_RARE_ITEM`): roll, pass, timeout and the winner's loot; `/roll` in party chat.

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 use super::*;
+use tera_database::Container;
 
 #[tokio::test]
 async fn configured_companion_registration_consumes_the_selected_owned_stack_once() {
@@ -222,7 +223,13 @@ async fn inventory_mutations_persist_and_publish_equipment_to_peers() {
         .await;
     alice.expect(opcode::S_REPLY_REQUEST_CONTRACT).await;
     assert_eq!(alice.receive::<S_REQUEST_CONTRACT>().await.Type, 26);
-    assert!(alice.receive::<S_VIEW_WARE_EX>().await.Items.is_empty());
+    let empty = alice.receive::<S_VIEW_WARE_EX>().await;
+    assert!(empty.Items.is_empty());
+    assert_eq!(
+        (empty.Container, empty.NumUsedSlots, empty.MaxUsedSlot),
+        (1, 0, 0)
+    );
+    assert_eq!(empty.encode().unwrap().len(), 46);
     alice
         .send(C_PUT_WARE_ITEM {
             GameId: actor.GameId,
@@ -283,6 +290,9 @@ async fn inventory_mutations_persist_and_publish_equipment_to_peers() {
             GameId: actor.GameId,
             FromSlot: 0,
             DbId: 100,
+            ItemId: vault.Items[0].Id as u32,
+            Amount: vault.Items[0].Amount,
+            ToPocket: -1,
             ..Default::default()
         })
         .await;
@@ -572,6 +582,9 @@ async fn warehouse_contract_transfers_sort_and_reject_stale_requests() {
     let mut alice = TestClient::connect(address, "first", 1).await;
     let deposit = |money| C_PUT_WARE_ITEM {
         Money: money,
+        FromPocket: -1,
+        FromSlot: -1,
+        ItemId: u32::MAX,
         ..Default::default()
     };
     alice.send(deposit(100)).await;
@@ -605,6 +618,18 @@ async fn warehouse_contract_transfers_sort_and_reject_stale_requests() {
             ..deposit(100)
         })
         .await;
+    alice
+        .send(C_PUT_WARE_ITEM {
+            ItemId: 800,
+            ..deposit(100)
+        })
+        .await;
+    alice
+        .send(C_PUT_WARE_ITEM {
+            DbId: 1,
+            ..deposit(100)
+        })
+        .await;
     ping(&mut alice).await;
     alice.send(deposit(750)).await;
     let bag = alice.receive::<S_ITEMLIST>().await;
@@ -612,8 +637,18 @@ async fn warehouse_contract_transfers_sort_and_reject_stale_requests() {
     assert_eq!(alice.receive::<S_VIEW_WARE_EX>().await.Money, 750);
     let withdraw = |money| C_GET_WARE_ITEM {
         Money: money,
+        FromSlot: -1,
+        DbId: u64::MAX,
+        Amount: -1,
         ..Default::default()
     };
+    assert_eq!(withdraw(250).encode().unwrap().len(), 64);
+    alice
+        .send(C_GET_WARE_ITEM {
+            ItemId: 800,
+            ..withdraw(100)
+        })
+        .await;
     alice.send(withdraw(751)).await;
     ping(&mut alice).await;
     alice.send(withdraw(250)).await;
@@ -644,6 +679,11 @@ async fn warehouse_contract_transfers_sort_and_reject_stale_requests() {
     assert_eq!(alice.receive::<S_ITEMLIST>().await.Items[0].Amount, 5);
     let vault = alice.receive::<S_VIEW_WARE_EX>().await;
     let split = vault.Items[0].DbId;
+    assert_eq!((vault.NumUsedSlots, vault.MaxUsedSlot), (1, 5));
+    assert_eq!(
+        (vault.Items[0].Container, vault.Items[0].AmountTotal),
+        (1, 3)
+    );
     assert_ne!(split, bag.Items[0].DbId);
     assert_eq!((vault.Items[0].Slot, vault.Items[0].Amount), (5, 3));
     alice
@@ -657,15 +697,31 @@ async fn warehouse_contract_transfers_sort_and_reject_stale_requests() {
         .await;
     alice.expect(opcode::S_ITEMLIST).await;
     alice.expect(opcode::S_VIEW_WARE_EX).await;
+    let relocate = |id, from, to| C_MOVE_WARE_POS {
+        DbId: id,
+        FromSlot: from,
+        ToSlot: to,
+        ..Default::default()
+    };
+    alice.send(relocate(split, 5, 29)).await;
+    let relocated = alice.receive::<S_VIEW_WARE_EX>().await;
+    assert_eq!(
+        (relocated.Items[1].Slot, relocated.Items[1].DbId),
+        (29, split)
+    );
+    alice.send(relocate(split, 2, 29)).await;
+    alice.send(relocate(0, 29, 2)).await;
+    ping(&mut alice).await;
     alice
         .send(C_MOVE_WARE_POS {
-            FromSlot: 5,
+            DbId: split,
+            FromSlot: 29,
             ToSlot: 2,
             ..Default::default()
         })
         .await;
     let moved = alice.receive::<S_VIEW_WARE_EX>().await;
-    assert_eq!((moved.Items[0].DbId, moved.Items[1].Slot), (split, 5));
+    assert_eq!((moved.Items[0].DbId, moved.Items[1].Slot), (split, 29));
     alice
         .send(C_WAREHOUSE_AUTO_SORT {
             Unk1: 1,
@@ -673,18 +729,53 @@ async fn warehouse_contract_transfers_sort_and_reject_stale_requests() {
         })
         .await;
     ping(&mut alice).await;
-    alice.send(C_WAREHOUSE_AUTO_SORT::default()).await;
+    alice
+        .send(C_WAREHOUSE_AUTO_SORT {
+            PageSize: 73,
+            ..Default::default()
+        })
+        .await;
+    ping(&mut alice).await;
+    alice
+        .send(C_WAREHOUSE_AUTO_SORT {
+            PageSize: 72,
+            ..Default::default()
+        })
+        .await;
     let sorted = alice.receive::<S_VIEW_WARE_EX>().await;
     assert_eq!((sorted.Items[0].Slot, sorted.Items[0].Id), (0, 500));
     assert_eq!((sorted.Items[1].Slot, sorted.Items[1].DbId), (1, split));
     let take = |slot| C_GET_WARE_ITEM {
         FromSlot: slot,
         DbId: split,
+        ItemId: 800,
         Amount: 2,
         ToSlot: 0,
         ..Default::default()
     };
+    let stock: Vec<_> = (1..db.lock().container_slots(1, Container::Inventory).unwrap())
+        .map(|slot| (100 + slot, 1))
+        .collect();
+    db.lock().exchange(1, &stock, 0).unwrap().unwrap();
+    alice
+        .send(C_GET_WARE_ITEM {
+            ToSlot: -1,
+            ToPocket: -1,
+            ..take(1)
+        })
+        .await;
+    assert_eq!(
+        alice.receive::<S_SYSTEM_MESSAGE>().await.Message,
+        format!("@{}", tera_protocol::sysmsg::id("SMT_INVEN_FULL").unwrap())
+    );
+    assert_eq!(db.lock().items(1, Container::Vault).unwrap()[1].amount, 3);
     alice.send(take(0)).await;
+    alice
+        .send(C_GET_WARE_ITEM {
+            ItemId: 501,
+            ..take(1)
+        })
+        .await;
     ping(&mut alice).await;
     alice.send(take(1)).await;
     let updated = alice.receive::<S_ITEMLIST>().await;
@@ -693,6 +784,25 @@ async fn warehouse_contract_transfers_sort_and_reject_stale_requests() {
         (bag.Items[0].DbId, 7)
     );
     assert_eq!(alice.receive::<S_VIEW_WARE_EX>().await.Items[1].Amount, 1);
+    alice
+        .send(C_PUT_WARE_ITEM {
+            ToSlot: 0,
+            ..put(7)
+        })
+        .await;
+    let after = alice.receive::<S_ITEMLIST>().await;
+    assert!(
+        !after
+            .Items
+            .iter()
+            .any(|item| item.DbId == bag.Items[0].DbId)
+    );
+    let deposited = alice.receive::<S_VIEW_WARE_EX>().await;
+    assert_eq!(deposited.Items[0].DbId, sorted.Items[0].DbId);
+    assert_eq!(
+        (deposited.Items[2].Slot, deposited.Items[2].DbId),
+        (2, bag.Items[0].DbId)
+    );
     alice
         .send(C_CANCEL_CONTRACT {
             Type: 26,

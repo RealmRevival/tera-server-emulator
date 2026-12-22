@@ -147,7 +147,10 @@ mod tests {
                 swap: true,
                 expected_id: None,
             };
-            assert_eq!(db.move_quantity(1, movement, 3, 800).unwrap(), None);
+            assert_eq!(
+                db.move_quantity(1, movement, 3, 800).unwrap(),
+                crate::MoveOutcome::Rejected
+            );
         }
         assert_eq!(db.items(1, Container::Inventory).unwrap()[0].amount, 8);
         let before = db.items(1, Container::Vault).unwrap();
