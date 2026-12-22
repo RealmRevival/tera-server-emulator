@@ -77,7 +77,8 @@ Everything below passes headless or encrypted loopback tests but has not been co
 - [ ] Loot drops, pickup rights, the changed-slot highlight and the equip sound (issue #11).
 - [ ] Dialog rendering, overhead markers, inventory capacity, calendar, achievements and the offline shop entry point. See [First Login and Client Panels](docs/CLIENT_UI.md).
 - [ ] Reward-choice UI, XP thresholds, per-template loot rules and party credit.
-- [ ] The merchant basket, companion manager, crafting, equipment upgrades, vault and broker panels.
+- [x] Aldrey on GF 115.02 (#51): selling several stacks, removing and re-adding the middle one, cancelling a sale, and settling a purchase and a sale together.
+- [ ] Companion manager, crafting, equipment upgrades, vault and broker panels.
 - [x] Personal bank at Eddar on GF 115.02 (#45, #50): item and gold transfers across a restart, partial stacks, slot moves, swaps, sorting, a full bank and a full bag, all on the first page.
 - [ ] Further bank pages and the exact sort order.
 - [ ] Warehouse sort order and paging.

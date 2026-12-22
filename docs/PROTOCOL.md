@@ -1,5 +1,9 @@
 # TERA GF 115.02 Network & Launcher Protocol
 
+## Merchant basket
+
+GF 115.02 sends an eight-byte prefix and a linked list descriptor before the player and contract in `C_STORE_SELL_ADD_BASKET`. Each selection names a template, amount, pocket and slot. The 40-byte `C_STORE_SELL_DEL_BASKET` also names a pocket and slot. The server validates the batch against one inventory snapshot and rejects over-allocation across repeated slots. A partial removal reduces both the quoted amount and the quantity passed to settlement. The fixed section of `S_STORE_BASKET` is 48 bytes including the header. Buy rows start with template and quantity right after the links; sale rows also carry the inventory position.
+
 ## Objective arrow contact
 
 On GF, F at Zo-Zo can send `C_NPC_CONTACT` for arrow `599:197` instead of doll `599:202`. The server resolves the arrow's hide quest and task against the player's visible, ready work objects and requires one matching objective in range of both player and arrow. Ambiguous, unavailable and repeated contacts are ignored without opening a dialog. The selected object uses the normal preparation and completion flow.

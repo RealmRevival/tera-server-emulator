@@ -1,5 +1,9 @@
 # Research & Implementation Status
 
+Aldrey (GF 115.02 desktop, 2026-12-18). An empty basket showed zero. Two Featherlight Potions quoted 10 silver on Sell. Removing the stack restored the original preview without changing inventory or money. Re-adding both and buying one Minor Replenishment Potable at 50 silver showed a net debit of 40 silver. SQLite confirmed 86,102 to 82,102 copper and one replacement item in the freed slot.
+
+Aldrey multi-slot follow-up (GF 115.02). The client sent three separate sale requests for one, three and two potions. Removing the middle stack reduced the quote from 90 to 30 silver. Adding it again appended it after the other two stacks and restored 90 silver on the same contract. In a separate attempt after switching windows the client sent a second removal request for the new middle stack. The trace cannot establish why the client selected it. On retest after switching windows, left-clicking an empty inventory slot before right-clicking the three potions restored the basket. A single commit sold all six potions for 9,000 copper. The remaining inventory matched the baseline.
+
 Pinned emu-reporting for playtest pagination and DataCenter coverage. Summary output matched all existing register pages on isolated copies. Game data and labels remain local.
 
 RealmRevival now hosts the project and shared libraries. Keep the old GitHub namespace unused so installed launchers can follow redirects.
