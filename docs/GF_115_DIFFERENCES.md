@@ -103,6 +103,7 @@ final official PC release, June 2022).
 | Area | Earlier Patch | GF EU `115.02` | Emulator Status |
 | :--- | :--- | :--- | :--- |
 | **Piercing vs Ignore Defence** | Flat reduction (`1009`/`1010`) first, clamped to `[-maxIgnoreDefence, defence]`; piercing (`1007`/`1008`) then scales a non-negative result by `1 - min(p / (p + 10000), 0.8)` | No GF evidence of a change | **Implemented** in `crates/server/src/game/damage.rs` |
+| **Abnormality rules** | The server sheet carries `variation`, `min`, `max`, `maxStackCount`, `noRefresh`, `cancelCondition` and other server-only attributes | GF strips them; `kind`, `level`, `priority`, `infinity`, `notCareDeath` and `canHold` remain. 2,561 GF abnormalities have no older row | **Implemented** with `combat/abnormality_rules.tsv` and `combat/abnormality_effect_rules.tsv`; GF-only rows follow the defaults |
 | **Dynamic `StatLink` Debuffs** | Static/class-specific resistance cuts | **Patch 110:** `<StatLink type="..." ratio="..."/>` scales target `1003`/`1004` (and other stats) from the caster's live stat | **Implemented** in `runtime_extraction/abnormalities.rs`, `npcs/damage.rs`, `npcs/events.rs` |
 | **Boss Gauge Layers** | `BossGage.xml` authors `layer` (segmented `X10` bars) | `BossGage` drops `layer`; client renders one bar and uses `S_BOSS_GAGE_STACK_INFO` for infinity/stack mode | **Implemented** in `combat/hits.rs` |
 | **DPS Meter** | Absent | **Patch 105–109:** Native client DPS meter driven by `S_EACH_SKILL_RESULT` & `S_BOSS_GAGE_INFO` | **Compatible** (wire fields match) |

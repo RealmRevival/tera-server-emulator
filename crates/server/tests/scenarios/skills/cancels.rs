@@ -193,7 +193,7 @@ async fn landed_combo_hits_restore_mp_and_stack_their_buff() {
     .unwrap();
     // Warrior Combo Attack 10100 restores 19 MP per landed targeting
     // (`combat/skills/on_hit_gains.tsv`); Traverse Cut's buff 101300 stacks up to 13
-    // (`combat/abnormality_max_stacks.tsv`).
+    // (`combat/abnormality_rules.tsv`).
     std::fs::write(
         temp.path().join("player_skills.json"),
         r#"[{"TemplateId":10101,"SkillId":10100,"MpCost":100,"StageDurationsMs":[300],"AttackRange":300.0,

@@ -477,6 +477,9 @@ impl Visit {
             }
             .encode()?,
         );
+        if previous.mp > 0 && vitals.mp == 0 && vitals.hp > 0 {
+            frames.extend(self.cancel_abnormalities(CancelCondition::MpEmpty)?);
+        }
         Ok(frames)
     }
 

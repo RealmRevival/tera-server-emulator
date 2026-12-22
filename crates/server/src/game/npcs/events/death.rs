@@ -83,6 +83,9 @@ impl SpawnedNpc {
         self.next_attack_at = None;
         self.combat_ai.reset();
         self.abnormalities.clear();
+        self.abnormality_levels.clear();
+        self.abnormality_follow_ups.clear();
+        self.shield = Default::default();
         self.abnormality_ticks.clear();
         self.abnormality_overrides.clear();
         self.weak_points.clear();

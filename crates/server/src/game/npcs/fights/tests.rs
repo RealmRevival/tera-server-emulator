@@ -40,9 +40,11 @@ fn guard_catalog() -> RuntimeCatalog {
     write(
         "abnormalities.json",
         r#"[{"Id":70000,"DurationMs":5000,"TooltipValues":[{"EffectType":211,"Value":5}]},
-            {"Id":70001,"DurationMs":100,"ThenApply":[70002]},
+            {"Id":70001,"DurationMs":100,"FollowUps":[{"AbnormalityId":70002}]},
             {"Id":70002,"DurationMs":5000},
-            {"Id":70003,"DurationMs":100,"EndsWith":[70002]},
+            {"Id":70003,"DurationMs":100,"Companions":[{"AbnormalityId":70002,"EndsWithOwner":true}]},
+            {"Id":2060,"DurationMs":5000,"Shield":400,
+             "Companions":[{"AbnormalityId":70002,"EndsWithOwner":true}]},
             {"Id":70004,"DurationMs":100,"HpOnEnd":{"Method":3,"Value":0.5}},
             {"Id":70005,"DurationMs":100,"HpOnEnd":{"Method":2,"Value":-10000000}}]"#,
     );
@@ -118,7 +120,7 @@ fn watcher(registry: &NpcRegistry) -> (Players, mpsc::Receiver<Vec<u8>>) {
             displayed_companions: Default::default(),
             pending_despawns: Vec::new(),
             visible_npcs: registry.npcs.keys().copied().collect(),
-            shields: Default::default(),
+            shield: 0,
             damage_guard: Default::default(),
             reaction: None,
             skill_hit_invincibility: None,
@@ -451,7 +453,7 @@ fn a_conversation_holds_the_npc_and_its_end_cancels_the_talking_pose() {
             displayed_companions: Default::default(),
             pending_despawns: Vec::new(),
             visible_npcs: registry.npcs.keys().copied().collect(),
-            shields: Default::default(),
+            shield: 0,
             damage_guard: Default::default(),
             reaction: None,
             skill_hit_invincibility: None,
@@ -780,4 +782,24 @@ fn summon_commands_and_decoys_steer_player_summons() {
     registry.npcs.get_mut(&summon).unwrap().alive = false;
     registry.tick(&players, &usage, None);
     assert_eq!(registry.npcs[&raider].decoy, None);
+}
+
+#[test]
+fn an_npc_shield_absorbs_hits_and_ends_with_its_companion_when_used_up() {
+    let catalog = Arc::new(guard_catalog());
+    let space = WorldSpace::Shared(ZONE);
+    let mut registry = NpcRegistry::default();
+    registry.attach_catalog(catalog.clone());
+    registry.ensure_space(space, &catalog);
+    let raider = find(&registry, RAIDER);
+    let (players, _inbox) = watcher(&registry);
+    let usage = crate::fallbacks::Usage::default();
+    let begun = registry.apply_skill_abnormality(space, raider, 2060, 1, None);
+    assert_eq!(begun.len(), 2, "the shield and its companion begin");
+    for (applied, held) in [(0, 2), (200, 0)] {
+        let hit = registry.apply_damage(space, raider, 1, 300).unwrap();
+        assert_eq!(hit.applied_damage, applied);
+        registry.tick(&players, &usage, None);
+        assert_eq!(registry.npcs[&raider].abnormalities.len(), held);
+    }
 }

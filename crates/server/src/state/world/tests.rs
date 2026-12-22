@@ -197,3 +197,37 @@ async fn verify_departure(during_script: bool) {
     );
     store.release(1);
 }
+
+#[tokio::test]
+async fn only_real_time_abnormalities_run_while_offline() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = empty_inventory_fixture(&dir.path().join("test.db"));
+    let mut visit = select_first(&db, Default::default())
+        .await
+        .unwrap()
+        .unwrap();
+    std::fs::write(
+        dir.path().join("abnormalities.json"),
+        r#"[{"Id":28,"DurationMs":100000},{"Id":29,"DurationMs":100000},
+            {"Id":46750,"DurationMs":100000}]"#,
+    )
+    .unwrap();
+    visit.catalog = Arc::new(RuntimeCatalog::from_cache(dir.path()).unwrap());
+    let saved = |id, remaining_ms| tera_database::SavedAbnormality {
+        id,
+        remaining_ms,
+        stacks: 1,
+    };
+    // 28 and 29 run in real time (`combat/abnormality_rules.tsv`).
+    visit.restore_abnormalities(vec![
+        (saved(28, 90_000), 50_000),
+        (saved(29, 40_000), 50_000),
+        (saved(46750, 40_000), 50_000),
+    ]);
+    let left: Vec<_> = visit
+        .active_abnormalities()
+        .iter()
+        .map(|&(id, ms)| (id, ms.div_ceil(1000)))
+        .collect();
+    assert_eq!(left, [(28, 40), (46750, 40)]);
+}

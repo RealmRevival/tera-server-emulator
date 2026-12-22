@@ -10,13 +10,13 @@ async fn hp_cost_and_stacked_on_hit_effects_follow_the_catalog() {
         temp.path().join("player_skills.json"),
         r#"[
         {"TemplateId":10101,"SkillId":10100,"AttackRange":150,"AttackAngle":90,
-         "SelfAbnormalities":[{"AbnormalityId":61000,"DelayMs":0,"OnHit":true}]},
+         "SelfAbnormalities":[{"AbnormalityId":101700,"DelayMs":0,"OnHit":true}]},
         {"TemplateId":10101,"SkillId":180100,"AttackRange":150,"AttackAngle":90,"HpCost":74}
     ]"#,
     )
     .unwrap();
     std::fs::write(temp.path().join("abnormalities.json"), r#"[
-        {"Id":61000,"DurationMs":10000,"StackTrigger":{"AbnormalityId":61001,"Threshold":14,"NoRefresh":true}},
+        {"Id":101700,"DurationMs":10000,"StackTriggers":[{"AbnormalityId":61001,"Threshold":14,"Method":1}]},
         {"Id":61001,"DurationMs":10000,"AttackSpeedBonus":20}
     ]"#).unwrap();
     std::fs::write(

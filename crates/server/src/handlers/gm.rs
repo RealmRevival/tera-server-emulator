@@ -143,14 +143,14 @@ fn parse_npc(text: &str) -> Option<tera_datacenter::QuestNpc> {
     })
 }
 
-fn life(visit: &Visit, alive: bool) -> io::Result<Vec<u8>> {
+fn alive_again(visit: &Visit) -> io::Result<Vec<u8>> {
     let (_, [x, y, z]) = visit.location();
     let frame = S_CREATURE_LIFE {
         GameId: visit.game_id(),
         X: x,
         Y: y,
         Z: z,
-        Alive: alive,
+        Alive: true,
         ..Default::default()
     }
     .encode()?;

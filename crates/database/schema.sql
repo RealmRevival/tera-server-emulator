@@ -254,3 +254,11 @@ CREATE TABLE IF NOT EXISTS character_titles (
     character_id INTEGER PRIMARY KEY,
     title INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS character_abnormalities (
+    character_id INTEGER NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+    abnormality_id INTEGER NOT NULL,
+    remaining_ms INTEGER NOT NULL,
+    stacks INTEGER NOT NULL,
+    saved_at INTEGER NOT NULL,
+    PRIMARY KEY (character_id, abnormality_id)
+);

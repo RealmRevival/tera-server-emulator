@@ -65,6 +65,7 @@ fn cancel_previous_skill(
     .encode()?;
     visit.broadcast_space_except(&cancel_prev);
     frames.push(cancel_prev);
+    frames.extend(visit.skill_ended(skill_template(previous.skill_id))?);
     Ok(())
 }
 
@@ -88,6 +89,7 @@ fn enter_combat_stance(visit: &mut Visit, frames: &mut Vec<Vec<u8>>) -> io::Resu
     if visit.run_speed_bonus() != speed_before {
         frames.push(visit.build_stat_update().encode()?);
     }
+    frames.extend(visit.stance_changed(true)?);
     Ok(())
 }
 
@@ -219,6 +221,12 @@ fn apply_cast_abnormalities(
     } = cast;
     if let Some(consumed) = consumed_abnormality {
         frames.extend(visit.end_abnormalities(|active| active == consumed)?);
+    }
+    if let Some(skill) = skill_info {
+        frames.extend(visit.cancel_abnormalities_by_skill(
+            tera_assets::CancelCondition::SkillStarted,
+            &skill.categories,
+        )?);
     }
     for buff in skill_info
         .map_or(&[][..], |s| s.self_abnormalities.as_slice())
@@ -1052,6 +1060,7 @@ pub fn play_item_skill(visit: &mut Visit, raw_skill_id: u32) -> io::Result<Vec<V
         .encode()?;
         visit.broadcast_space_except(&end);
         frames.push(end);
+        frames.extend(visit.skill_ended(skill_template(prev.skill_id))?);
     }
     visit.combat.next_action_id = visit.combat.next_action_id.wrapping_add(1).max(1);
     let action_id = visit.combat.next_action_id;

@@ -250,22 +250,6 @@ pub fn skill_edge_gain(template_id: u32, skill_id: u32) -> u32 {
         .unwrap_or(0)
 }
 
-/// Most stacks abnormality `id` holds at once (at least 1,
-/// `combat/abnormality_max_stacks.tsv`).
-pub fn abnormality_max_stacks(id: u32) -> u32 {
-    static TABLE: OnceLock<HashMap<u32, u32>> = OnceLock::new();
-    TABLE
-        .get_or_init(|| {
-            rows(crate::tables::ABNORMALITY_MAX_STACKS)
-                .map(|row| (row.get(0), row.get(1)))
-                .collect()
-        })
-        .get(&id)
-        .copied()
-        .unwrap_or(1)
-        .max(1)
-}
-
 /// Authored flying `userslug` projectile launched by a player skill (`combat/skills/projectiles.tsv`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct UserProjectile {
@@ -408,24 +392,6 @@ pub fn skill_hit_window(
                 .collect()
         })
         .get(&(template, skill, category))
-}
-
-/// Effect 248 requires this many stacks before its linked abnormality is invoked.
-pub fn abnormality_stack_trigger(id: u32, target: u32) -> Option<(u32, bool)> {
-    static TABLE: OnceLock<HashMap<(u32, u32), (u32, bool)>> = OnceLock::new();
-    TABLE
-        .get_or_init(|| {
-            rows(crate::tables::ABNORMALITY_STACK_TRIGGERS)
-                .map(|row| {
-                    (
-                        (row.get(0), row.get(1)),
-                        (row.get(2), row.get::<u8>(3) != 0),
-                    )
-                })
-                .collect()
-        })
-        .get(&(id, target))
-        .copied()
 }
 
 /// Authored air-reaction (knockup / aerial chain) rule for a player skill targeting.

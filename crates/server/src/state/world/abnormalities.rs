@@ -1,138 +1,282 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! Abnormalities (buffs and debuffs) on the player and the GM damage guard.
+//!
+//! The rules are in [`crate::abnormality_rules`]. Whatever begins or ends one here also starts
+//! the follow-ups this set off before it returns.
 
 use super::*;
+use crate::abnormality_rules::{self as rules, Admission, EndReason, MAX_CHAIN};
+use tera_assets::{CancelCondition, abnormality_rule};
+use tera_database::SavedAbnormality;
+
+/// An abnormality that has just ended.
+struct Ended {
+    id: u32,
+    reason: EndReason,
+    stacks: u32,
+}
 
 impl Visit {
+    /// Puts abnormality `id` on the character for `duration_ms`, or refreshes it. The rules of
+    /// its kind may refuse it.
     pub fn apply_abnormality(&mut self, id: u32, duration_ms: u64) -> io::Result<Vec<Vec<u8>>> {
-        if id == 0 || duration_ms == 0 {
-            return Ok(Vec::new());
-        }
-        let (id, duration_ms) = if let Some(trigger) =
-            self.catalog.abnormality_stats(id).stack_trigger
+        let now = tokio::time::Instant::now();
+        let mut frames = Vec::new();
+        if self
+            .abnormalities
+            .active
+            .values()
+            .any(|&until| until <= now)
         {
-            let now = tokio::time::Instant::now();
-            let Some(until) = now.checked_add(Duration::from_millis(duration_ms)) else {
-                return Ok(Vec::new());
-            };
-            let (count, expiry) = self.abnormalities.stacks.entry(id).or_insert((0, until));
-            if *expiry <= now {
-                *count = 0;
-            }
-            *count = count.saturating_add(1);
-            *expiry = until;
-            if *count < trigger.threshold {
-                return Ok(Vec::new());
-            }
-            *count = trigger
-                .remaining_stacks
-                .min(trigger.threshold.saturating_sub(1));
-            if trigger.no_refresh
-                && self.can_inspect_abnormality(self.game_id(), trigger.abnormality_id)
-            {
-                return Ok(Vec::new());
-            }
-            let Some(duration) = self.catalog.abnormality_duration(trigger.abnormality_id) else {
-                return Ok(Vec::new());
-            };
-            (trigger.abnormality_id, duration)
-        } else {
-            (id, duration_ms)
-        };
+            frames.extend(self.expire_abnormalities()?);
+        }
+        frames.extend(self.start_abnormality(id, duration_ms, 0)?);
+        self.start_follow_ups(&mut frames)?;
+        Ok(frames)
+    }
+
+    fn start_abnormality(
+        &mut self,
+        id: u32,
+        duration_ms: u64,
+        depth: usize,
+    ) -> io::Result<Vec<Vec<u8>>> {
         let begin = tokio::time::Instant::now();
         let Some(deadline) = begin.checked_add(Duration::from_millis(duration_ms)) else {
             return Ok(Vec::new());
         };
-        let refreshed = self
-            .abnormalities
-            .active
-            .insert(id, deadline)
-            .is_some_and(|previous| previous > begin);
-        // Reapplying a stacking abnormality adds a stack up to its maximum.
-        let max_stacks = tera_assets::abnormality_max_stacks(id);
-        let stacks = if max_stacks > 1 {
-            let level = self.abnormalities.levels.entry(id).or_insert(0);
-            *level = if refreshed {
-                level.saturating_add(1).min(max_stacks)
-            } else {
-                1
-            };
-            *level as i32
-        } else {
-            0
+        if id == 0 || duration_ms == 0 || depth >= MAX_CHAIN {
+            return Ok(Vec::new());
+        }
+        let catalog = self.catalog.clone();
+        let running: Vec<u32> = self.abnormalities.active.keys().copied().collect();
+        let holder = (self.character().Level.max(1), self.combat.in_combat());
+        let replaces = match rules::admit(&catalog, &running, id, holder) {
+            Admission::Refused => return Ok(Vec::new()),
+            Admission::Refresh => return self.refresh_abnormality(id, deadline, depth),
+            Admission::Begin { replaces } => replaces,
         };
+        let active = &self.abnormalities.active;
+        let makes_room = replaces.or_else(|| {
+            rules::crowded_out(&catalog, active.iter().map(|(&id, &until)| (id, until)))
+        });
+        let mut frames = Vec::new();
+        if let Some(old) = makes_room {
+            frames.extend(self.finish_abnormalities(&[(old, EndReason::Removed)])?);
+        }
+        let stacks = abnormality_rule(id).start_stacks;
+        self.abnormalities.active.insert(id, deadline);
+        self.abnormalities.levels.insert(id, stacks);
+        self.schedule_abnormality_ticks(id, begin, deadline);
         self.achievement_events
             .push(crate::achievements::Event::Abnormality(id));
-        let shield = self.catalog.abnormality_stats(id).shield;
-        if let Some(player) = self.online.lock().players.get_mut(&self.character().Id) {
-            player.abnormalities.insert(id, deadline);
-            // A new or refreshed shield starts with its full pool.
-            if shield > 0 {
-                player.shields.insert(id, shield);
-            }
-        }
-        let changes_stats = refreshed && stacks > 1;
-        let frame = if refreshed {
-            S_ABNORMALITY_REFRESH {
-                Target: self.game_id(),
-                Id: id,
-                Duration: duration_ms as i64,
-                Stacks: stacks,
-            }
-            .encode()?
-        } else {
-            S_ABNORMALITY_BEGIN {
-                Target: self.game_id(),
-                Source: self.game_id(),
-                Id: id,
-                Duration: duration_ms as i64,
-                Stacks: stacks,
-                ..Default::default()
-            }
-            .encode()?
-        };
+        self.share_abnormality(id, deadline);
+        self.fill_shield(id);
+        let frame = self.abnormality_begin(id, duration_ms, stacks)?;
         self.broadcast_space_except(&frame);
         self.publish_party_buffs()?;
-        let mut frames = vec![frame];
-        frames.extend(self.schedule_abnormality_ticks(id, begin, refreshed)?);
-        if (!refreshed || changes_stats) && self.abnormality_changes_stats(id) {
+        frames.push(frame);
+        frames.extend(self.start_linked_abnormalities(id, true, depth)?);
+        if self.abnormalities.active.contains_key(&id) && self.abnormality_changes_stats(id) {
             frames.extend(self.refresh_stats()?);
         }
         Ok(frames)
     }
 
-    /// Starts the periodic HP/MP effects of abnormality `id`. A refresh keeps the running
-    /// schedule; a new abnormality applies its once-only (zero-interval) changes immediately.
+    /// Adds a stack up to the maximum and restarts the time. Periodic effects keep their beat.
+    fn refresh_abnormality(
+        &mut self,
+        id: u32,
+        deadline: tokio::time::Instant,
+        depth: usize,
+    ) -> io::Result<Vec<Vec<u8>>> {
+        let rule = abnormality_rule(id);
+        let before = self.abnormality_stacks(id);
+        self.abnormalities
+            .levels
+            .insert(id, before.max((before + 1).min(rule.max_stacks)));
+        self.achievement_events
+            .push(crate::achievements::Event::Abnormality(id));
+        self.fill_shield(id);
+        let mut frames = self.start_linked_abnormalities(id, false, depth)?;
+        // A stack trigger may have used it up.
+        let Some(&running_until) = self.abnormalities.active.get(&id) else {
+            return Ok(frames);
+        };
+        if !rule.maintain_time {
+            self.abnormalities.active.insert(id, deadline);
+            self.share_abnormality(id, deadline);
+        }
+        let until = if rule.maintain_time {
+            running_until
+        } else {
+            deadline
+        };
+        frames.push(self.abnormality_refresh(id, until)?);
+        self.publish_party_buffs()?;
+        if self.abnormality_stacks(id) != before && self.abnormality_changes_stats(id) {
+            frames.extend(self.refresh_stats()?);
+        }
+        Ok(frames)
+    }
+
+    /// Starts or renews the companions of `id` (effect 264) and what its stack count triggers
+    /// (effect 248).
+    fn start_linked_abnormalities(
+        &mut self,
+        id: u32,
+        begins: bool,
+        depth: usize,
+    ) -> io::Result<Vec<Vec<u8>>> {
+        let catalog = self.catalog.clone();
+        let mut frames = Vec::new();
+        for companion in catalog.abnormality_companions(id) {
+            if let Some(duration) = catalog.abnormality_duration(companion.abnormality_id) {
+                frames.extend(self.start_abnormality(
+                    companion.abnormality_id,
+                    duration,
+                    depth + 1,
+                )?);
+            }
+        }
+        let stacks = self.abnormality_stacks(id);
+        for trigger in catalog.abnormality_stack_triggers(id) {
+            if trigger.threshold != stacks {
+                continue;
+            }
+            if let Some(duration) = catalog.abnormality_duration(trigger.abnormality_id) {
+                frames.extend(self.start_abnormality(
+                    trigger.abnormality_id,
+                    duration,
+                    depth + 1,
+                )?);
+            }
+            let left = trigger.stacks_left(stacks, begins);
+            if left == stacks {
+                continue;
+            }
+            if abnormality_rule(id).clear_stack {
+                if let Some(level) = self.abnormalities.levels.get_mut(&id) {
+                    *level = left;
+                }
+            } else {
+                frames.extend(self.finish_abnormalities(&[(id, EndReason::Removed)])?);
+            }
+        }
+        Ok(frames)
+    }
+
+    /// Starts what ended abnormalities leave behind (effect 223).
+    fn start_follow_ups(&mut self, frames: &mut Vec<Vec<u8>>) -> io::Result<()> {
+        for _ in 0..MAX_CHAIN {
+            let follow_ups = std::mem::take(&mut self.abnormalities.follow_ups);
+            if follow_ups.is_empty() {
+                return Ok(());
+            }
+            for follow_up in follow_ups {
+                if (follow_up.always || self.vitals().hp > 0)
+                    && let Some(duration) =
+                        self.catalog.abnormality_duration(follow_up.abnormality_id)
+                {
+                    frames.extend(self.start_abnormality(follow_up.abnormality_id, duration, 0)?);
+                }
+            }
+        }
+        self.abnormalities.follow_ups.clear();
+        Ok(())
+    }
+
+    fn abnormality_stacks(&self, id: u32) -> u32 {
+        self.abnormalities.levels.get(&id).copied().unwrap_or(1)
+    }
+
+    fn abnormality_begin(&self, id: u32, duration_ms: u64, stacks: u32) -> io::Result<Vec<u8>> {
+        S_ABNORMALITY_BEGIN {
+            Target: self.game_id(),
+            Source: self.game_id(),
+            Id: id,
+            Duration: duration_ms as i64,
+            Stacks: stacks as i32,
+            ..Default::default()
+        }
+        .encode()
+    }
+
+    /// Tells everyone about the stacks and the time of `id`; returns the player's own frame.
+    fn abnormality_refresh(&self, id: u32, until: tokio::time::Instant) -> io::Result<Vec<u8>> {
+        let left = until.saturating_duration_since(tokio::time::Instant::now());
+        let frame = S_ABNORMALITY_REFRESH {
+            Target: self.game_id(),
+            Id: id,
+            // Rounded, so a fresh refresh shows its full time.
+            Duration: (left.as_micros() as i64 + 999) / 1000,
+            Stacks: self.abnormality_stacks(id) as i32,
+        }
+        .encode()?;
+        self.broadcast_space_except(&frame);
+        Ok(frame)
+    }
+
+    /// Publishes the end of `id` for the NPC AI and other players.
+    fn share_abnormality(&self, id: u32, until: tokio::time::Instant) {
+        if let Some(player) = self.online.lock().players.get_mut(&self.character().Id) {
+            player.abnormalities.insert(id, until);
+        }
+    }
+
+    /// A shield abnormality fills the character's one pool, whatever was left in it.
+    fn fill_shield(&self, id: u32) {
+        let shield = self.catalog.abnormality_stats(id).shield;
+        if shield > 0
+            && let Some(player) = self.online.lock().players.get_mut(&self.character().Id)
+        {
+            player.shield = shield;
+        }
+    }
+
+    /// Starts the periodic effects of abnormality `id`.
     fn schedule_abnormality_ticks(
         &mut self,
         id: u32,
         begin: tokio::time::Instant,
-        refreshed: bool,
-    ) -> io::Result<Vec<Vec<u8>>> {
-        let catalog = self.catalog.clone();
-        let ticks = catalog.abnormality_ticks(id);
-        if ticks.is_empty() || refreshed {
-            return Ok(Vec::new());
+        until: tokio::time::Instant,
+    ) {
+        for (index, tick) in self.catalog.abnormality_ticks(id).iter().enumerate() {
+            let first = tick.first_after(until.saturating_duration_since(begin));
+            self.abnormalities.ticks.insert((id, index), begin + first);
         }
-        let mut immediate = Vec::new();
-        for (index, tick) in ticks.iter().enumerate() {
-            if tick.interval_ms == 0 {
-                immediate.push(*tick);
-            } else {
-                self.abnormalities.ticks.insert(
-                    (id, index),
-                    begin + Duration::from_millis(u64::from(tick.interval_ms)),
-                );
-            }
-        }
-        self.apply_ticks(&immediate)
     }
 
-    /// Applies HP and MP changes of periodic effects in one vitals update. HP drains stop at 1:
-    /// periodic damage alone never kills the player.
+    /// What is left of `damage` from an abnormality after the shield and the GM guard, with the
+    /// frame that shows the absorbed part. A duel never kills.
+    fn reduce_abnormality_damage(
+        &self,
+        damage: i64,
+        hp: i64,
+    ) -> io::Result<(i64, Option<Vec<u8>>)> {
+        let mut online = self.online.lock();
+        let Some(player) = online.players.get_mut(&self.character().Id) else {
+            return Ok((self.damage_guard.limit(damage, hp).min(hp), None));
+        };
+        let absorbed = player.absorb(damage);
+        let most = if player.duel.is_some() { hp - 1 } else { hp };
+        let frame = (absorbed > 0)
+            .then(|| {
+                S_ABNORMALITY_DAMAGE_ABSORB {
+                    Target: self.game_id(),
+                    Damage: u32::try_from(absorbed).unwrap_or(u32::MAX),
+                }
+                .encode()
+            })
+            .transpose()?;
+        let damage = self.damage_guard.limit(damage - absorbed, hp).min(most);
+        Ok((damage, frame))
+    }
+
+    /// Applies the due changes of periodic effects, each with its stacks, in one vitals update.
     fn apply_ticks(
         &mut self,
-        ticks: &[tera_datacenter::AbnormalityTick],
+        ticks: &[(tera_datacenter::AbnormalityTick, u32)],
     ) -> io::Result<Vec<Vec<u8>>> {
         let mut vitals = self.vitals();
         if ticks.is_empty() || vitals.hp <= 0 {
@@ -141,37 +285,55 @@ impl Visit {
         let heal_received = self.stat_sheet().get(Stat::HealReceived).max(0.0);
         let (_, max_stamina) = self.stamina();
         let before = (vitals.hp, vitals.mp);
+        let mut frames = Vec::new();
         let mut stamina_delta = 0_i32;
-        for tick in ticks {
+        let mut hurt = false;
+        for &(tick, stacks) in ticks {
             match tick.resource {
                 tera_datacenter::TickResource::Hp => {
-                    let mut change = tick.amount(vitals.max_hp);
+                    let change = tick.amount(vitals.max_hp, stacks);
                     if change > 0 {
-                        change = (change as f64 * heal_received).round() as i64;
+                        let healed = (change as f64 * heal_received).round() as i64;
+                        vitals.hp = vitals.hp.saturating_add(healed).min(vitals.max_hp);
+                    } else if change < 0 {
+                        let (damage, absorbed) =
+                            self.reduce_abnormality_damage(change.saturating_neg(), vitals.hp)?;
+                        frames.extend(absorbed);
+                        hurt |= damage > 0;
+                        vitals.hp -= damage;
+                        if vitals.hp <= 0 {
+                            break;
+                        }
                     }
-                    vitals.hp = (vitals.hp + change).clamp(1.min(vitals.hp), vitals.max_hp);
                 }
                 tera_datacenter::TickResource::Mp => {
-                    let change = tick.amount(i64::from(vitals.max_mp));
-                    vitals.mp =
-                        (i64::from(vitals.mp) + change).clamp(0, i64::from(vitals.max_mp)) as i32;
+                    let change = tick.amount(i64::from(vitals.max_mp), stacks);
+                    vitals.mp = i64::from(vitals.mp)
+                        .saturating_add(change)
+                        .clamp(0, i64::from(vitals.max_mp)) as i32;
                 }
                 tera_datacenter::TickResource::Stamina => {
-                    let change = tick.amount(i64::from(max_stamina));
+                    let change = tick.amount(i64::from(max_stamina), stacks);
                     stamina_delta =
                         stamina_delta.saturating_add(i32::try_from(change).unwrap_or(i32::MAX));
                 }
             }
         }
-        let mut frames = if (vitals.hp, vitals.mp) != before {
-            self.apply_vitals(vitals)?
-        } else {
-            Vec::new()
-        };
+        if (vitals.hp, vitals.mp) != before {
+            let died = vitals.hp <= 0;
+            frames.extend(self.apply_vitals(vitals)?);
+            if died {
+                frames.extend(self.show_death()?);
+                return Ok(frames);
+            }
+        }
         if stamina_delta != 0
             && let Some(frame) = self.change_stamina(stamina_delta)?
         {
             frames.push(frame);
+        }
+        if hurt {
+            frames.extend(self.cancel_abnormalities(CancelCondition::PeriodicDamage)?);
         }
         Ok(frames)
     }
@@ -182,47 +344,185 @@ impl Visit {
         let now = tokio::time::Instant::now();
         let catalog = self.catalog.clone();
         let mut due = Vec::new();
-        let abnormalities = &self.abnormalities.active;
-        self.abnormalities.ticks.retain(|&(id, index), next| {
-            let Some(&until) = abnormalities.get(&id) else {
+        let Abnormalities {
+            active,
+            levels,
+            ticks,
+            ..
+        } = &mut self.abnormalities;
+        ticks.retain(|&(id, index), next| {
+            let Some(&until) = active.get(&id) else {
                 return false;
             };
             let Some(tick) = catalog.abnormality_ticks(id).get(index) else {
                 return false;
             };
-            let interval = Duration::from_millis(u64::from(tick.interval_ms.max(1)));
             while *next <= now && *next <= until {
-                due.push(*tick);
-                *next += interval;
+                due.push((*tick, levels.get(&id).copied().unwrap_or(1)));
+                *next += tick.interval();
             }
-            *next <= until
+            true
         });
         self.apply_ticks(&due)
     }
 
-    /// Ends the active abnormalities `which` selects, as if they expired now.
+    /// Takes the active abnormalities `which` selects off the character.
     pub fn end_abnormalities(&mut self, which: impl Fn(u32) -> bool) -> io::Result<Vec<Vec<u8>>> {
-        let now = tokio::time::Instant::now();
-        self.abnormalities.stacks.retain(|&id, _| !which(id));
-        let ids: Vec<u32> = self
+        let mut ending: Vec<_> = self
             .abnormalities
             .active
             .keys()
-            .copied()
-            .filter(|&id| which(id))
+            .filter(|&&id| which(id))
+            .map(|&id| (id, EndReason::Removed))
             .collect();
-        if ids.is_empty() {
-            return Ok(Vec::new());
-        }
-        if let Some(player) = self.online.lock().players.get_mut(&self.character().Id) {
-            for id in &ids {
-                player.abnormalities.insert(*id, now);
+        ending.sort_unstable_by_key(|&(id, _)| id);
+        let mut frames = self.finish_abnormalities(&ending)?;
+        self.start_follow_ups(&mut frames)?;
+        Ok(frames)
+    }
+
+    /// Ends the abnormalities `condition` cancels, or takes one stack of those that lose them
+    /// one by one.
+    pub(crate) fn cancel_abnormalities(
+        &mut self,
+        condition: CancelCondition,
+    ) -> io::Result<Vec<Vec<u8>>> {
+        self.cancel_abnormalities_by_skill(condition, &[])
+    }
+
+    /// [`Self::cancel_abnormalities`] for a skill with `categories`.
+    pub(crate) fn cancel_abnormalities_by_skill(
+        &mut self,
+        condition: CancelCondition,
+        categories: &[i32],
+    ) -> io::Result<Vec<Vec<u8>>> {
+        let mut frames = Vec::new();
+        let running = self.abnormalities.active.keys().copied();
+        for id in rules::cancelled(running, condition, categories) {
+            let stacks = self.abnormality_stacks(id);
+            let by_stack = abnormality_rule(id).clear_stack && !condition.is_forced();
+            if by_stack && stacks > 1 {
+                let Some(&until) = self.abnormalities.active.get(&id) else {
+                    continue;
+                };
+                self.abnormalities.levels.insert(id, stacks - 1);
+                frames.push(self.abnormality_refresh(id, until)?);
+                if self.abnormality_changes_stats(id) {
+                    frames.extend(self.refresh_stats()?);
+                }
+            } else {
+                let reason = if by_stack || condition.is_forced() {
+                    EndReason::Removed
+                } else {
+                    EndReason::Cancelled
+                };
+                frames.extend(self.finish_abnormalities(&[(id, reason)])?);
             }
         }
-        for &id in &ids {
-            self.abnormalities.active.insert(id, now);
+        self.start_follow_ups(&mut frames)?;
+        Ok(frames)
+    }
+
+    /// Ends the abnormalities that last until skill `skill_id` of the character ends.
+    pub(crate) fn skill_ended(&mut self, skill_id: u32) -> io::Result<Vec<Vec<u8>>> {
+        let catalog = self.catalog.clone();
+        let Some(skill) = catalog.combat.player_skill(self.template_id(), skill_id) else {
+            return Ok(Vec::new());
+        };
+        let later = tokio::time::Instant::now() + Duration::from_secs(1);
+        let running = self.abnormalities.active.keys().copied();
+        self.abnormalities.ending.extend(
+            rules::cancelled(running, CancelCondition::SkillEndedLater, &skill.categories)
+                .into_iter()
+                .map(|id| (later, id)),
+        );
+        self.cancel_abnormalities_by_skill(CancelCondition::SkillEnded, &skill.categories)
+    }
+
+    /// Ends the abnormalities that do not last into combat, or not beyond it.
+    pub(crate) fn stance_changed(&mut self, combat: bool) -> io::Result<Vec<Vec<u8>>> {
+        if !combat {
+            return self.cancel_abnormalities(CancelCondition::CombatEnded);
         }
-        self.finish_abnormalities(&ids)
+        let mut frames = self.cancel_abnormalities(CancelCondition::CombatStarted)?;
+        frames.extend(self.cancel_abnormalities(CancelCondition::CombatStartedForced)?);
+        Ok(frames)
+    }
+
+    /// Ends the abnormality of a shield that damage used up, unless a new one fills the pool
+    /// again.
+    pub(crate) fn shield_broken(&mut self) -> io::Result<Vec<Vec<u8>>> {
+        let filled = self
+            .online
+            .lock()
+            .players
+            .get(&self.character().Id)
+            .is_none_or(|player| player.shield > 0);
+        if filled {
+            return Ok(Vec::new());
+        }
+        self.cancel_abnormalities(CancelCondition::ShieldEmpty)
+    }
+
+    /// Ends every abnormality that does not survive death.
+    pub(crate) fn end_abnormalities_on_death(&mut self) -> io::Result<Vec<Vec<u8>>> {
+        let catalog = self.catalog.clone();
+        self.end_abnormalities(|id| !catalog.abnormality_stats(id).kept_on_death)
+    }
+
+    /// Shows the running abnormalities again after the character entered a space; shields are
+    /// full again.
+    pub(super) fn show_abnormalities(&mut self) -> io::Result<Vec<Vec<u8>>> {
+        let mut frames = Vec::new();
+        for (id, left_ms) in self.active_abnormalities() {
+            self.fill_shield(id);
+            let frame = self.abnormality_begin(id, left_ms, self.abnormality_stacks(id))?;
+            self.broadcast_space_except(&frame);
+            frames.push(frame);
+        }
+        if !frames.is_empty() {
+            self.publish_party_buffs()?;
+        }
+        Ok(frames)
+    }
+
+    /// Takes up what the character carried when it left the game. The time of most stood still
+    /// since then.
+    pub(super) fn restore_abnormalities(&mut self, saved: Vec<(SavedAbnormality, i64)>) {
+        let now = tokio::time::Instant::now();
+        for (saved, offline_ms) in saved {
+            let real_time = abnormality_rule(saved.id).real_time;
+            let left = saved.remaining_ms - if real_time { offline_ms } else { 0 };
+            let Some(until) = u64::try_from(left)
+                .ok()
+                .filter(|&left| left > 0 && self.catalog.abnormality_duration(saved.id).is_some())
+                .and_then(|left| now.checked_add(Duration::from_millis(left)))
+            else {
+                continue;
+            };
+            self.abnormalities.active.insert(saved.id, until);
+            self.abnormalities
+                .levels
+                .insert(saved.id, saved.stacks.max(1));
+            self.schedule_abnormality_ticks(saved.id, now, until);
+        }
+    }
+
+    /// What the character keeps when it leaves the game: whatever has a time limit and is not
+    /// lost by a teleport.
+    pub(super) fn abnormalities_to_save(&mut self) -> Vec<SavedAbnormality> {
+        if let Err(error) = self.cancel_abnormalities(CancelCondition::Teleported) {
+            tracing::warn!("Failed to end abnormalities at logout: {error}");
+        }
+        self.active_abnormalities()
+            .into_iter()
+            .filter(|&(id, _)| !self.catalog.abnormality_stats(id).infinite)
+            .map(|(id, left_ms)| SavedAbnormality {
+                id,
+                remaining_ms: left_ms as i64,
+                stacks: self.abnormality_stacks(id),
+            })
+            .collect()
     }
 
     /// Sends the active abnormalities to the other party members.
@@ -262,14 +562,9 @@ impl Visit {
         self.abnormalities
             .active
             .values()
+            .chain(self.abnormalities.ticks.values())
+            .chain(self.abnormalities.ending.iter().map(|(due, _)| due))
             .copied()
-            .chain(
-                self.abnormalities
-                    .stacks
-                    .values()
-                    .map(|&(_, deadline)| deadline),
-            )
-            .chain(self.abnormalities.ticks.values().copied())
             .min()
     }
 
@@ -298,109 +593,126 @@ impl Visit {
         })
     }
 
+    /// Runs the due periodic effects and ends the abnormalities whose time is up.
     pub fn expire_abnormalities(&mut self) -> io::Result<Vec<Vec<u8>>> {
-        self.finish_abnormalities(&[])
-    }
-
-    /// Ends the abnormalities whose time is up. Each ended one also
-    /// ends the abnormalities it is linked to (effect 264), and one that ran its course, rather
-    /// than being `cancelled`, applies its follow-up (effect 223).
-    fn finish_abnormalities(&mut self, cancelled: &[u32]) -> io::Result<Vec<Vec<u8>>> {
         let mut frames = self.run_abnormality_ticks()?;
         let now = tokio::time::Instant::now();
-        self.abnormalities
-            .stacks
-            .retain(|_, (_, deadline)| *deadline > now);
-        let expired: Vec<u32> = self
+        let mut due: Vec<_> = self
             .abnormalities
             .active
             .iter()
             .filter(|&(_, &until)| until <= now)
-            .map(|(&id, _)| id)
+            .map(|(&id, &until)| (until, id))
             .collect();
-        frames.reserve(expired.len());
-        let refresh = expired.iter().any(|&id| self.abnormality_changes_stats(id));
-        if !expired.is_empty()
-            && let Some(player) = self.online.lock().players.get_mut(&self.character().Id)
-        {
-            player.abnormalities.retain(|_, until| now < *until);
-            let active = &player.abnormalities;
-            player.shields.retain(|id, _| active.contains_key(id));
-        }
-        let ended = !expired.is_empty();
+        due.sort_unstable();
+        let mut due: Vec<_> = due
+            .into_iter()
+            .map(|(_, id)| (id, EndReason::Expired))
+            .collect();
+        self.abnormalities.ending.retain(|&(at, id)| {
+            if at <= now {
+                due.push((id, EndReason::Cancelled));
+            }
+            at > now
+        });
+        frames.extend(self.finish_abnormalities(&due)?);
+        self.start_follow_ups(&mut frames)?;
+        Ok(frames)
+    }
+
+    /// Ends the given abnormalities and the companions that go with them. Follow-ups wait for
+    /// [`Self::start_follow_ups`].
+    fn finish_abnormalities(&mut self, ending: &[(u32, EndReason)]) -> io::Result<Vec<Vec<u8>>> {
         let catalog = self.catalog.clone();
-        let linked: Vec<u32> = expired
-            .iter()
-            .flat_map(|&id| catalog.abnormality_ends_with(id))
-            .copied()
-            .filter(|id| !expired.contains(id))
-            .collect();
-        let follow_ups: Vec<u32> = expired
-            .iter()
-            .filter(|id| !cancelled.contains(id))
-            .flat_map(|&id| catalog.abnormality_then_apply(id))
-            .copied()
-            .collect();
-        let hp_changes: Vec<tera_datacenter::HpChange> = expired
-            .iter()
-            .filter(|id| !cancelled.contains(id))
-            .filter_map(|&id| catalog.abnormality_hp_on_end(id))
-            .collect();
-        for id in expired {
-            self.abnormalities.active.remove(&id);
-            self.abnormalities.levels.remove(&id);
-            self.abnormalities
-                .ticks
-                .retain(|&(tick_id, _), _| tick_id != id);
+        let mut ended = Vec::new();
+        for &(id, reason) in ending {
+            self.take_abnormality(id, reason, &mut ended);
+        }
+        if ended.is_empty() {
+            return Ok(Vec::new());
+        }
+        if let Some(player) = self.online.lock().players.get_mut(&self.character().Id) {
+            for Ended { id, .. } in &ended {
+                player.abnormalities.remove(id);
+                if catalog.abnormality_stats(*id).shield > 0 {
+                    player.shield = 0;
+                }
+            }
+        }
+        let mut frames = Vec::with_capacity(ended.len());
+        for Ended { id, .. } in &ended {
             let frame = S_ABNORMALITY_END {
                 Target: self.game_id(),
-                Id: id,
+                Id: *id,
             }
             .encode()?;
             self.broadcast_space_except(&frame);
             frames.push(frame);
         }
-        if ended {
-            self.publish_party_buffs()?;
-        }
-        if refresh {
+        self.publish_party_buffs()?;
+        if ended
+            .iter()
+            .any(|ended| self.abnormality_changes_stats(ended.id))
+        {
             frames.extend(self.refresh_stats()?);
         }
-        if !hp_changes.is_empty() {
-            let mut vitals = self.vitals();
-            let before_hp = vitals.hp;
-            if before_hp > 0 {
-                for change in hp_changes {
-                    let next = change.apply(vitals.hp, vitals.max_hp);
-                    let delta = next - vitals.hp;
-                    vitals.hp = if delta < 0 {
-                        vitals.hp - self.damage_guard.limit(-delta, vitals.hp)
-                    } else {
-                        next
-                    };
-                }
-                if vitals.hp != before_hp {
-                    let died = vitals.hp == 0;
-                    frames.extend(self.apply_vitals(vitals)?);
-                    if died {
-                        frames.extend(self.show_death()?);
-                    }
-                }
+        let changes: Vec<_> = ended
+            .iter()
+            .filter(|ended| ended.reason == EndReason::Expired)
+            .filter_map(|ended| Some((catalog.abnormality_hp_on_end(ended.id)?, ended.stacks)))
+            .collect();
+        let mut vitals = self.vitals();
+        let before_hp = vitals.hp;
+        for (change, stacks) in changes {
+            if vitals.hp <= 0 {
+                break;
+            }
+            let change = change.amount(vitals.hp, vitals.max_hp, stacks);
+            if change < 0 {
+                let (damage, absorbed) =
+                    self.reduce_abnormality_damage(change.saturating_neg(), vitals.hp)?;
+                frames.extend(absorbed);
+                vitals.hp -= damage;
+            } else {
+                vitals.hp = vitals.hp.saturating_add(change).min(vitals.max_hp);
             }
         }
-        if !linked.is_empty() {
-            frames.extend(self.end_abnormalities(|id| linked.contains(&id))?);
-        }
-        for id in follow_ups {
-            if let Some(duration) = catalog.abnormality_duration(id) {
-                frames.extend(self.apply_abnormality(id, duration)?);
+        if vitals.hp != before_hp {
+            let died = vitals.hp <= 0;
+            frames.extend(self.apply_vitals(vitals)?);
+            if died {
+                frames.extend(self.show_death()?);
             }
         }
         Ok(frames)
     }
 
-    /// Shows the character's death to the space and opens the revive panel.
-    pub(super) fn show_death(&self) -> io::Result<[Vec<u8>; 2]> {
+    /// Removes `id` from the running abnormalities, its companions first, and notes its
+    /// follow-ups.
+    fn take_abnormality(&mut self, id: u32, reason: EndReason, ended: &mut Vec<Ended>) {
+        if self.abnormalities.active.remove(&id).is_none() {
+            return;
+        }
+        let stacks = self.abnormalities.levels.remove(&id).unwrap_or(1);
+        self.abnormalities
+            .ticks
+            .retain(|&(tick_id, _), _| tick_id != id);
+        let catalog = self.catalog.clone();
+        for companion in catalog.abnormality_companions(id) {
+            if companion.ends_with_owner {
+                self.take_abnormality(companion.abnormality_id, EndReason::Removed, ended);
+            }
+        }
+        self.abnormalities
+            .follow_ups
+            .extend(rules::follow_ups(&catalog, id, reason));
+        ended.push(Ended { id, reason, stacks });
+    }
+
+    /// Ends what does not survive death, shows the character's death to the space and opens the
+    /// revive panel.
+    pub(crate) fn show_death(&mut self) -> io::Result<Vec<Vec<u8>>> {
+        let mut frames = self.end_abnormalities_on_death()?;
         let (_, [x, y, z]) = self.location();
         let life = S_CREATURE_LIFE {
             GameId: self.game_id(),
@@ -412,6 +724,8 @@ impl Visit {
         }
         .encode()?;
         self.broadcast_space_except(&life);
-        Ok([life, crate::combat::death_window().encode()?])
+        frames.push(life);
+        frames.push(crate::combat::death_window().encode()?);
+        Ok(frames)
     }
 }

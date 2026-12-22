@@ -589,7 +589,7 @@ fn queued_impacts_revalidate_action_and_scope_and_only_apply_once() {
             displayed_companions: Default::default(),
             pending_despawns: Vec::new(),
             visible_npcs: registry.npcs.keys().copied().collect(),
-            shields: Default::default(),
+            shield: 0,
             damage_guard: Default::default(),
             reaction: None,
             skill_hit_invincibility: None,

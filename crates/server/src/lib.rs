@@ -16,8 +16,8 @@ pub use runtime::{RunningServer, spawn_server};
 
 use frontend::{http, packet_trace, session};
 use game::{
-    achievements, combat, damage, npcs, passive_conditions, progression, stat_sheet, stats,
-    territory, vitals,
+    abnormality_rules, achievements, combat, damage, npcs, passive_conditions, progression,
+    stat_sheet, stats, territory, vitals,
 };
 use handlers::{
     channels, companions, consumables, dialog, dungeons, enchanting, gathering, gm, ingame_store,

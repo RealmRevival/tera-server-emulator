@@ -115,7 +115,7 @@ async fn an_expired_buff_applies_its_follow_up() {
     .unwrap();
     std::fs::write(
         temp.path().join("abnormalities.json"),
-        r#"[{"Id":63000,"DurationMs":200,"ThenApply":[63001]},{"Id":63001,"DurationMs":5000}]"#,
+        r#"[{"Id":63000,"DurationMs":200,"FollowUps":[{"AbnormalityId":63001}]},{"Id":63001,"DurationMs":5000}]"#,
     )
     .unwrap();
     let catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
@@ -206,8 +206,8 @@ async fn periodic_stamina_tick_and_player_hp_on_end_kill_work() {
     std::fs::write(
         temp.path().join("abnormalities.json"),
         r#"[
-            {"Id":64000,"DurationMs":1000,"Ticks":[{"Resource":"Stamina","IntervalMs":0,"Value":-200,"Percent":false}]},
-            {"Id":64001,"DurationMs":40,"HpOnEnd":{"Method":1,"Value":0}}
+            {"Id":64000,"DurationMs":1500,"Ticks":[{"Resource":"Stamina","IntervalMs":0,"Value":-200,"Percent":false}]},
+            {"Id":64001,"DurationMs":1200,"HpOnEnd":{"Method":2,"Value":-100000000}}
         ]"#,
     )
     .unwrap();

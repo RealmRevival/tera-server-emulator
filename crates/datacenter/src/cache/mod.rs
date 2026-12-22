@@ -36,8 +36,8 @@ mod skills;
 
 pub(crate) use abnormalities::AbnormalityEntry;
 pub use abnormalities::{
-    AbnormalityStackTrigger, AbnormalityTick, AbnormalityTooltipValue, HpChange, StatEffect,
-    StatLink, TickResource,
+    AbnormalityStackTrigger, AbnormalityTick, AbnormalityTooltipValue, Companion, FollowUp,
+    FollowUpTime, HpChange, StatEffect, StatLink, TickResource,
 };
 pub use passivities::ConditionalPassive;
 pub(crate) use passivities::{Crest, Passivity};

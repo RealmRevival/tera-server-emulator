@@ -42,6 +42,8 @@ pub struct HeadlessClient {
     pub stats: S_PLAYER_STAT_UPDATE,
     /// Area section item rules, collected aside: the client keeps them as background state.
     pub item_rules: Vec<S_ENABLE_DISABLE_SELLABLE_ITEM_LIST>,
+    /// What the character carried when it entered.
+    pub abnormalities: Vec<S_ABNORMALITY_BEGIN>,
 }
 
 impl HeadlessClient {
@@ -70,6 +72,7 @@ impl HeadlessClient {
             achievements: S_LOAD_ACHIEVEMENT_LIST::default(),
             stats: S_PLAYER_STAT_UPDATE::default(),
             item_rules: Vec::new(),
+            abnormalities: Vec::new(),
         }
     }
     pub async fn connect(address: std::net::SocketAddr, account: &str, id: i32) -> Self {
@@ -103,7 +106,20 @@ impl HeadlessClient {
             .await;
         client.expect(opcode::S_SPAWN_ME).await;
         client.expect(opcode::S_CURRENT_CHANNEL).await;
-        client.expect(opcode::S_SERVER_TIME).await;
+        // Abnormalities kept over the last logout.
+        loop {
+            let frame = client.read().await;
+            match field_u16(&frame, 2).unwrap() {
+                opcode::S_ABNORMALITY_BEGIN => client
+                    .abnormalities
+                    .push(S_ABNORMALITY_BEGIN::decode(&frame).unwrap()),
+                opcode::S_ABNORMALITY_END => {}
+                other => {
+                    assert_eq!(other, opcode::S_SERVER_TIME);
+                    break;
+                }
+            }
+        }
         client.expect(opcode::S_GUARD_PK_POLICY).await;
         client.stats = client.receive().await;
         client.expect(opcode::S_PLAYER_CHANGE_STAMINA).await;

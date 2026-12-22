@@ -1,12 +1,28 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 use super::*;
+use crate::abnormality_rules::{self as rules, Admission, EndReason, MAX_CHAIN};
+use tera_assets::{CancelCondition, abnormality_rule};
+
+/// Who puts an abnormality on an NPC, when, and by which catalog.
+#[derive(Clone, Copy)]
+pub(in crate::game::npcs) struct Applied<'a> {
+    pub catalog: &'a RuntimeCatalog,
+    pub now: Instant,
+    /// Game ID of the creature that applies it.
+    pub source: u64,
+    /// The stats of that creature, which `StatLink` effects scale with.
+    pub caster: Option<&'a StatSheet>,
+}
 
 impl SpawnedNpc {
-    /// Holds an abnormality that blocks damage (`Immunity`).
+    /// Holds an abnormality that blocks damage (`Immunity`). One against reactions only, such as
+    /// the companion of a lift, does not.
     pub(in crate::game::npcs) fn immune(&self, now: Instant, catalog: &RuntimeCatalog) -> bool {
         self.abnormalities.iter().any(|&(id, until)| {
-            until > now && catalog.abnormality_has_effect(id, AbnormalityEffectType::Immunity)
+            until > now
+                && catalog.abnormality_has_effect(id, AbnormalityEffectType::Immunity)
+                && !catalog.abnormality_stats(id).reaction_immunity
         })
     }
 
@@ -37,208 +53,414 @@ impl SpawnedNpc {
         catalog: &RuntimeCatalog,
     ) -> StatSheet {
         let mut sheet = StatSheet::default();
-        let resolved: Vec<tera_datacenter::StatEffect> = self
+        let resolved: Vec<(tera_datacenter::StatEffect, u32)> = self
             .abnormalities
             .iter()
             .filter(|&&(_, until)| until > now)
             .flat_map(|&(id, _)| {
+                let stacks = self.abnormality_stacks(id);
                 self.abnormality_overrides
                     .get(&id)
                     .map_or_else(|| catalog.abnormality_stat_effects(id), Vec::as_slice)
                     .iter()
-                    .copied()
+                    .map(move |&effect| (effect, stacks))
             })
             .collect();
-        sheet.apply(resolved.iter().map(|effect| (effect, 1)));
+        sheet.apply(resolved.iter().map(|(effect, stacks)| (effect, *stacks)));
         sheet
     }
 
-    /// Starts or refreshes abnormality `id`; returns the frame the viewers need.
-    pub(in crate::game::npcs) fn begin_abnormality(
+    pub(in crate::game::npcs) fn abnormality_stacks(&self, id: u32) -> u32 {
+        self.abnormality_levels.get(&id).copied().unwrap_or(1)
+    }
+
+    /// Puts abnormality `id` on the NPC or refreshes it, unless the rules of its kind refuse it;
+    /// returns the frames the viewers need.
+    pub(in crate::game::npcs) fn apply_abnormality(
         &mut self,
         id: u32,
         duration_ms: u64,
-        source: u64,
-        now: Instant,
-        catalog: Option<&RuntimeCatalog>,
-        caster_stats: Option<&StatSheet>,
-    ) -> Option<Vec<u8>> {
-        let refreshed = self.abnormalities.iter().any(|&(known, _)| known == id);
-        self.abnormalities.retain(|&(known, _)| known != id);
-        self.abnormalities
-            .push((id, now + Duration::from_millis(duration_ms)));
-        if let Some(catalog) = catalog {
-            if let Some(caster) = caster_stats {
-                let raw = catalog.abnormality_stat_effects(id);
-                if raw.iter().any(|e| e.stat_link.is_some()) {
-                    self.abnormality_overrides
-                        .insert(id, raw.iter().map(|&e| caster.resolve_effect(e)).collect());
-                }
+        by: Applied<'_>,
+    ) -> Vec<Vec<u8>> {
+        let mut frames = Vec::new();
+        self.start_abnormality(id, duration_ms, by, 0, &mut frames);
+        self.start_follow_ups(by, &mut frames);
+        frames
+    }
+
+    /// Takes abnormality `id` off the NPC.
+    pub(in crate::game::npcs) fn remove_abnormality(
+        &mut self,
+        id: u32,
+        by: Applied<'_>,
+    ) -> Vec<Vec<u8>> {
+        let mut frames = Vec::new();
+        self.finish_abnormality(id, EndReason::Removed, by.catalog, &mut frames);
+        self.start_follow_ups(by, &mut frames);
+        frames
+    }
+
+    fn start_abnormality(
+        &mut self,
+        id: u32,
+        duration_ms: u64,
+        by: Applied<'_>,
+        depth: usize,
+        frames: &mut Vec<Vec<u8>>,
+    ) {
+        if duration_ms == 0 || depth >= MAX_CHAIN {
+            return;
+        }
+        let Applied { catalog, now, .. } = by;
+        let rule = abnormality_rule(id);
+        let deadline = now + Duration::from_millis(duration_ms);
+        let running: Vec<u32> = self.abnormalities.iter().map(|&(id, _)| id).collect();
+        let holder = (self.template.level, self.state == NpcStatus::Combat);
+        let replaces = match rules::admit(catalog, &running, id, holder) {
+            Admission::Refused => return,
+            Admission::Refresh => {
+                return self.refresh_abnormality(id, deadline, by, depth, frames);
             }
-            if !refreshed {
-                for (index, tick) in catalog.abnormality_ticks(id).iter().enumerate() {
-                    if tick.resource == tera_datacenter::TickResource::Hp {
-                        let due = now + Duration::from_millis(u64::from(tick.interval_ms));
-                        self.abnormality_ticks.insert((id, index), due);
-                    }
+            Admission::Begin { replaces } => replaces,
+        };
+        if let Some(old) =
+            replaces.or_else(|| rules::crowded_out(catalog, self.abnormalities.iter().copied()))
+        {
+            self.finish_abnormality(old, EndReason::Removed, catalog, frames);
+        }
+        self.abnormalities.push((id, deadline));
+        self.abnormality_levels.insert(id, rule.start_stacks);
+        self.resolve_stat_links(id, by);
+        self.fill_shield(id, catalog);
+        for (index, tick) in catalog.abnormality_ticks(id).iter().enumerate() {
+            if tick.resource == tera_datacenter::TickResource::Hp {
+                let first = tick.first_after(Duration::from_millis(duration_ms));
+                self.abnormality_ticks.insert((id, index), now + first);
+            }
+        }
+        frames.extend(
+            S_ABNORMALITY_BEGIN {
+                Target: self.game_id,
+                Source: by.source,
+                Id: id,
+                Duration: duration_ms as i64,
+                Stacks: rule.start_stacks as i32,
+                ..Default::default()
+            }
+            .encode(),
+        );
+        self.start_linked_abnormalities(id, true, by, depth, frames);
+    }
+
+    /// Adds a stack up to the maximum and restarts the time. Periodic effects keep their beat.
+    fn refresh_abnormality(
+        &mut self,
+        id: u32,
+        deadline: Instant,
+        by: Applied<'_>,
+        depth: usize,
+        frames: &mut Vec<Vec<u8>>,
+    ) {
+        let rule = abnormality_rule(id);
+        let before = self.abnormality_stacks(id);
+        self.abnormality_levels
+            .insert(id, before.max((before + 1).min(rule.max_stacks)));
+        self.resolve_stat_links(id, by);
+        self.fill_shield(id, by.catalog);
+        self.start_linked_abnormalities(id, false, by, depth, frames);
+        // A stack trigger may have used it up.
+        let Some(entry) = self
+            .abnormalities
+            .iter_mut()
+            .find(|(running, _)| *running == id)
+        else {
+            return;
+        };
+        if !rule.maintain_time {
+            entry.1 = deadline;
+        }
+        let until = entry.1;
+        frames.extend(self.abnormality_refresh(id, until, by.now));
+    }
+
+    /// Starts or renews the companions of `id` (effect 264) and what its stack count triggers
+    /// (effect 248).
+    fn start_linked_abnormalities(
+        &mut self,
+        id: u32,
+        begins: bool,
+        by: Applied<'_>,
+        depth: usize,
+        frames: &mut Vec<Vec<u8>>,
+    ) {
+        for companion in by.catalog.abnormality_companions(id) {
+            if let Some(duration) = by.catalog.abnormality_duration(companion.abnormality_id) {
+                self.start_abnormality(companion.abnormality_id, duration, by, depth + 1, frames);
+            }
+        }
+        let stacks = self.abnormality_stacks(id);
+        for trigger in by.catalog.abnormality_stack_triggers(id) {
+            if trigger.threshold != stacks {
+                continue;
+            }
+            if let Some(duration) = by.catalog.abnormality_duration(trigger.abnormality_id) {
+                self.start_abnormality(trigger.abnormality_id, duration, by, depth + 1, frames);
+            }
+            let left = trigger.stacks_left(stacks, begins);
+            if left == stacks {
+                continue;
+            }
+            if abnormality_rule(id).clear_stack {
+                if let Some(level) = self.abnormality_levels.get_mut(&id) {
+                    *level = left;
+                }
+            } else {
+                self.finish_abnormality(id, EndReason::Removed, by.catalog, frames);
+            }
+        }
+    }
+
+    /// Starts what ended abnormalities leave behind (effect 223).
+    fn start_follow_ups(&mut self, by: Applied<'_>, frames: &mut Vec<Vec<u8>>) {
+        for _ in 0..MAX_CHAIN {
+            let follow_ups = std::mem::take(&mut self.abnormality_follow_ups);
+            if follow_ups.is_empty() {
+                return;
+            }
+            for follow_up in follow_ups {
+                let id = follow_up.abnormality_id;
+                if (follow_up.always || self.hp > 0)
+                    && let Some(duration) = by.catalog.abnormality_duration(id)
+                {
+                    self.start_abnormality(id, duration, by, 0, frames);
                 }
             }
         }
-        let frame = if refreshed {
-            S_ABNORMALITY_REFRESH {
-                Target: self.game_id,
-                Id: id,
-                Duration: duration_ms as i64,
-                ..Default::default()
-            }
-            .encode()
-        } else {
-            S_ABNORMALITY_BEGIN {
-                Target: self.game_id,
-                Source: source,
-                Id: id,
-                Duration: duration_ms as i64,
-                ..Default::default()
-            }
-            .encode()
-        };
-        frame.ok()
+        self.abnormality_follow_ups.clear();
     }
 
-    /// Runs due periodic HP ticks, ends expired abnormalities and tells the viewers. Each ended
-    /// abnormality also ends its linked ones (effect 264), applies its follow-up (effect 223)
-    /// and its HP change (effect 221). Returns whether any HP change left the NPC without HP.
+    /// Scales `StatLink` effects from the caster's live stats.
+    fn resolve_stat_links(&mut self, id: u32, by: Applied<'_>) {
+        let raw = by.catalog.abnormality_stat_effects(id);
+        if let Some(caster) = by.caster
+            && raw.iter().any(|effect| effect.stat_link.is_some())
+        {
+            let resolved = raw.iter().map(|&effect| caster.resolve_effect(effect));
+            self.abnormality_overrides.insert(id, resolved.collect());
+        }
+    }
+
+    /// A shield abnormality fills the NPC's one pool, whatever was left in it.
+    fn fill_shield(&mut self, id: u32, catalog: &RuntimeCatalog) {
+        let shield = catalog.abnormality_stats(id).shield;
+        if shield > 0 {
+            self.shield.pool = shield;
+            self.shield.broken = false;
+        }
+    }
+
+    /// Takes `damage` from the shield first; returns what is left. The next tick tells the
+    /// viewers and ends the abnormality of a shield that is used up.
+    pub(in crate::game::npcs) fn absorb(&mut self, damage: i64) -> i64 {
+        let (absorbed, broken) = rules::absorb(&mut self.shield.pool, damage);
+        self.shield.absorbed += absorbed;
+        self.shield.broken |= broken;
+        damage - absorbed
+    }
+
+    fn abnormality_refresh(&self, id: u32, until: Instant, now: Instant) -> Option<Vec<u8>> {
+        S_ABNORMALITY_REFRESH {
+            Target: self.game_id,
+            Id: id,
+            Duration: until.saturating_duration_since(now).as_millis() as i64,
+            Stacks: self.abnormality_stacks(id) as i32,
+        }
+        .encode()
+        .ok()
+    }
+
+    /// Ends the abnormalities `condition` cancels, or takes one stack of those that lose them
+    /// one by one.
+    fn cancel_abnormalities(
+        &mut self,
+        condition: CancelCondition,
+        by: Applied<'_>,
+        frames: &mut Vec<Vec<u8>>,
+    ) {
+        for id in rules::cancelled(self.abnormalities.iter().map(|&(id, _)| id), condition, &[]) {
+            let stacks = self.abnormality_stacks(id);
+            let by_stack = abnormality_rule(id).clear_stack;
+            if by_stack && stacks > 1 {
+                self.abnormality_levels.insert(id, stacks - 1);
+                if let Some(&(_, until)) = self.abnormalities.iter().find(|(held, _)| *held == id) {
+                    frames.extend(self.abnormality_refresh(id, until, by.now));
+                }
+            } else {
+                let reason = if by_stack {
+                    EndReason::Removed
+                } else {
+                    EndReason::Cancelled
+                };
+                self.finish_abnormality(id, reason, by.catalog, frames);
+            }
+        }
+    }
+
+    /// Ends `id` and, before it, the companions that go with it. Its HP change (effect 221)
+    /// applies here; follow-ups wait for [`Self::start_follow_ups`].
+    fn finish_abnormality(
+        &mut self,
+        id: u32,
+        reason: EndReason,
+        catalog: &RuntimeCatalog,
+        frames: &mut Vec<Vec<u8>>,
+    ) {
+        let Some(place) = self.abnormalities.iter().position(|&(held, _)| held == id) else {
+            return;
+        };
+        self.abnormalities.remove(place);
+        let stacks = self.abnormality_levels.remove(&id).unwrap_or(1);
+        self.abnormality_ticks
+            .retain(|&(tick_id, _), _| tick_id != id);
+        self.abnormality_overrides.remove(&id);
+        if catalog.abnormality_stats(id).shield > 0 {
+            self.shield.pool = 0;
+        }
+        for companion in catalog.abnormality_companions(id) {
+            if companion.ends_with_owner {
+                let companion = companion.abnormality_id;
+                self.finish_abnormality(companion, EndReason::Removed, catalog, frames);
+            }
+        }
+        if reason == EndReason::Expired
+            && let Some(change) = catalog.abnormality_hp_on_end(id)
+        {
+            let change = change.amount(self.hp, self.max_hp, stacks);
+            let change = if change < 0 {
+                -self.absorb(change.saturating_neg())
+            } else {
+                change
+            };
+            self.hp = self.hp.saturating_add(change).clamp(0, self.max_hp);
+        }
+        self.abnormality_follow_ups
+            .extend(rules::follow_ups(catalog, id, reason));
+        frames.extend(
+            S_ABNORMALITY_END {
+                Target: self.game_id,
+                Id: id,
+            }
+            .encode(),
+        );
+    }
+
+    /// Runs due periodic HP ticks, ends expired abnormalities and used-up shields and tells the
+    /// viewers. Returns whether any HP change left the NPC without HP.
     pub(in crate::game::npcs) fn expire_abnormalities(
         &mut self,
         online: &Online,
         now: Instant,
         catalog: Option<&RuntimeCatalog>,
     ) -> bool {
-        let before = self.hp;
-        if let Some(catalog) = catalog
-            && !self.abnormality_ticks.is_empty()
-        {
-            let immune = self.immune(now, catalog);
-            let sheet = self.stat_sheet(now, catalog);
-            let heal_received = sheet.get(crate::stat_sheet::Stat::HealReceived).max(0.0);
-            let damage_taken = sheet.get(crate::stat_sheet::Stat::DamageTaken).max(0.0);
-            let mut due_delta = 0_i64;
-            let abnormalities = &self.abnormalities;
-            let max_hp = self.max_hp;
-            self.abnormality_ticks.retain(|&(id, index), next| {
-                let Some(&(_, until)) = abnormalities.iter().find(|&&(known, _)| known == id)
-                else {
-                    return false;
-                };
-                let Some(tick) = catalog.abnormality_ticks(id).get(index) else {
-                    return false;
-                };
-                if tick.interval_ms == 0 {
-                    if *next <= now {
-                        let raw = tick.amount(max_hp);
-                        let delta = if raw > 0 {
-                            (raw as f64 * heal_received).round() as i64
-                        } else if immune {
-                            0
-                        } else {
-                            (raw as f64 * damage_taken).round() as i64
-                        };
-                        due_delta = due_delta.saturating_add(delta);
-                    }
-                    return false;
-                }
-                let interval = Duration::from_millis(u64::from(tick.interval_ms));
-                while *next <= now && *next <= until {
-                    let raw = tick.amount(max_hp);
-                    let delta = if raw > 0 {
-                        (raw as f64 * heal_received).round() as i64
-                    } else if immune {
-                        0
-                    } else {
-                        (raw as f64 * damage_taken).round() as i64
-                    };
-                    due_delta = due_delta.saturating_add(delta);
-                    *next += interval;
-                }
-                *next <= until
-            });
-            if due_delta != 0 {
-                self.hp = self.hp.saturating_add(due_delta).clamp(0, self.max_hp);
-            }
-        }
-        let mut ended = Vec::new();
-        self.abnormalities.retain(|&(id, until)| {
-            let keep = until > now;
-            if !keep {
-                ended.push(id);
-            }
-            keep
-        });
         let Some(catalog) = catalog else {
-            for id in ended {
-                self.abnormality_ticks
-                    .retain(|&(tick_id, _), _| tick_id != id);
-                self.send_abnormality_end(online, id);
-            }
+            self.abnormalities.retain(|&(_, until)| until > now);
             return false;
         };
-        for change in ended
-            .iter()
-            .filter_map(|&id| catalog.abnormality_hp_on_end(id))
-        {
-            self.hp = change.apply(self.hp, self.max_hp);
-        }
-        if self.hp != before
-            && self.hp > 0
-            && let Ok(frame) = (S_CREATURE_CHANGE_HP {
-                CurHp: self.hp,
-                MaxHp: self.max_hp,
-                Diff: self.hp - before,
-                Target: self.game_id,
-                Source: self.game_id,
-                ..Default::default()
-            })
-            .encode()
-        {
-            self.broadcast(online, &frame);
-        }
-        let linked: Vec<u32> = ended
-            .iter()
-            .flat_map(|&id| catalog.abnormality_ends_with(id))
-            .copied()
-            .filter(|id| self.abnormalities.iter().any(|&(known, _)| known == *id))
-            .collect();
-        self.abnormalities.retain(|(id, _)| !linked.contains(id));
-        let follow_ups: Vec<u32> = ended
-            .iter()
-            .flat_map(|&id| catalog.abnormality_then_apply(id))
-            .copied()
-            .collect();
-        for id in ended.into_iter().chain(linked) {
-            self.abnormality_ticks
-                .retain(|&(tick_id, _), _| tick_id != id);
-            self.abnormality_overrides.remove(&id);
-            self.send_abnormality_end(online, id);
-        }
-        for id in follow_ups {
-            if let Some(duration) = catalog.abnormality_duration(id)
-                && let Some(frame) =
-                    self.begin_abnormality(id, duration, self.game_id, now, Some(catalog), None)
-            {
-                self.broadcast(online, &frame);
+        let by = Applied {
+            catalog,
+            now,
+            source: self.game_id,
+            caster: None,
+        };
+        let mut frames = Vec::new();
+        let before = self.hp;
+        let hurt = self.run_abnormality_ticks(now, catalog);
+        if self.hp > 0 {
+            if hurt {
+                self.cancel_abnormalities(CancelCondition::PeriodicDamage, by, &mut frames);
             }
+            let mut due: Vec<(Instant, u32)> = self
+                .abnormalities
+                .iter()
+                .filter(|&&(_, until)| until <= now)
+                .map(|&(id, until)| (until, id))
+                .collect();
+            due.sort_unstable();
+            for (_, id) in due {
+                self.finish_abnormality(id, EndReason::Expired, catalog, &mut frames);
+            }
+            if std::mem::take(&mut self.shield.broken) {
+                self.cancel_abnormalities(CancelCondition::ShieldEmpty, by, &mut frames);
+            }
+            self.start_follow_ups(by, &mut frames);
+        }
+        let absorbed = std::mem::take(&mut self.shield.absorbed);
+        if absorbed > 0 {
+            frames.extend(
+                S_ABNORMALITY_DAMAGE_ABSORB {
+                    Target: self.game_id,
+                    Damage: u32::try_from(absorbed).unwrap_or(u32::MAX),
+                }
+                .encode(),
+            );
+        }
+        if self.hp != before && self.hp > 0 {
+            frames.extend(
+                S_CREATURE_CHANGE_HP {
+                    CurHp: self.hp,
+                    MaxHp: self.max_hp,
+                    Diff: self.hp - before,
+                    Target: self.game_id,
+                    Source: self.game_id,
+                    ..Default::default()
+                }
+                .encode(),
+            );
+        }
+        for frame in frames {
+            self.broadcast(online, &frame);
         }
         self.hp == 0 && before > 0
     }
 
-    pub(super) fn send_abnormality_end(&self, online: &Online, id: u32) {
-        if let Ok(frame) = (S_ABNORMALITY_END {
-            Target: self.game_id,
-            Id: id,
-        })
-        .encode()
-        {
-            self.broadcast(online, &frame);
+    /// Applies the periodic HP changes due by `now`, one that falls exactly on its
+    /// abnormality's end included. Returns whether any of them hurt.
+    fn run_abnormality_ticks(&mut self, now: Instant, catalog: &RuntimeCatalog) -> bool {
+        let mut due = Vec::new();
+        let (abnormalities, levels) = (&self.abnormalities, &self.abnormality_levels);
+        self.abnormality_ticks.retain(|&(id, index), next| {
+            let Some(&(_, until)) = abnormalities.iter().find(|&&(known, _)| known == id) else {
+                return false;
+            };
+            let Some(tick) = catalog.abnormality_ticks(id).get(index) else {
+                return false;
+            };
+            while *next <= now && *next <= until {
+                due.push((*tick, levels.get(&id).copied().unwrap_or(1)));
+                *next += tick.interval();
+            }
+            true
+        });
+        if due.is_empty() {
+            return false;
         }
+        let immune = self.immune(now, catalog);
+        let heal_received = self
+            .stat_sheet(now, catalog)
+            .get(crate::stat_sheet::Stat::HealReceived)
+            .max(0.0);
+        let mut hurt = false;
+        for (tick, stacks) in due {
+            let change = tick.amount(self.max_hp, stacks);
+            let change = if change >= 0 {
+                (change as f64 * heal_received).round() as i64
+            } else {
+                hurt = true;
+                let damage = self.absorb(change.saturating_neg());
+                if immune { 0 } else { -damage }
+            };
+            self.hp = self.hp.saturating_add(change).clamp(0, self.max_hp);
+        }
+        hurt
     }
 }

@@ -24,6 +24,7 @@ use std::{
     sync::Arc,
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
+use tera_assets::CancelCondition;
 use tera_database::{Selected, SettingsOwner};
 use tera_datacenter::RuntimeCatalog;
 use tera_protocol::{
@@ -127,13 +128,14 @@ pub fn player_template_id(race: i32, gender: i32, class: i32) -> u32 {
 pub(super) struct Abnormalities {
     /// Expiry of each running abnormality.
     pub(super) active: HashMap<u32, tokio::time::Instant>,
-    /// Stack count and expiry of stacking abnormalities.
-    pub(super) stacks: HashMap<u32, (u32, tokio::time::Instant)>,
-    /// Stacks of running abnormalities that stack (`Abnormal@maxStackCount` above 1); each
-    /// stack applies the abnormality's stat effects once more.
+    /// Stacks of the running abnormalities; each stack applies the stat effects once more.
     pub(super) levels: HashMap<u32, u32>,
     /// Next due time of each periodic HP/MP effect, keyed by abnormality and effect index.
     pub(super) ticks: HashMap<(u32, usize), tokio::time::Instant>,
+    /// What ended abnormalities leave behind, started once the current change is complete.
+    follow_ups: Vec<tera_datacenter::FollowUp>,
+    /// Abnormalities a finished skill ends a second later.
+    ending: Vec<(tokio::time::Instant, u32)>,
 }
 
 /// Contracts the character holds with NPC services.
@@ -179,6 +181,8 @@ struct Farewell {
     heading: i16,
     hp: i64,
     mp: i32,
+    /// `None` when the character never entered the world.
+    abnormalities: Option<Vec<tera_database::SavedAbnormality>>,
 }
 
 impl Farewell {
@@ -194,6 +198,10 @@ impl Farewell {
                 db.save_vitals(self.id, self.hp, self.mp)
             }
         };
+        let saved = saved.and_then(|()| match &self.abnormalities {
+            Some(abnormalities) => db.save_abnormalities(self.id, abnormalities),
+            None => Ok(()),
+        });
         if let Err(e) = saved {
             tracing::error!("Failed to persist character state: {e}");
         }
@@ -221,6 +229,8 @@ impl Visit {
     /// Takes the character out of presence and parties and returns what to save.
     fn leave(&mut self) -> Farewell {
         let id = self.state.character.Id;
+        let abnormalities =
+            (self.phase != VisitPhase::Selected).then(|| self.abnormalities_to_save());
         if self.phase != VisitPhase::Selected {
             self.inbox.close();
             if self.entered() {
@@ -237,6 +247,7 @@ impl Visit {
             heading: self.state.heading,
             hp: self.state.character.Hp,
             mp: self.state.character.Mp,
+            abnormalities,
         }
     }
 }
@@ -298,9 +309,13 @@ impl Visit {
             let (stat_inputs, hidden_tracked_quests) =
                 prepare_character(store, &catalog, &account, &mut state)
                     .inspect_err(|_| store.release(id))?;
+            let abnormalities = store
+                .abnormalities(id)
+                .inspect_err(|_| store.release(id))
+                .map_err(io::Error::other)?;
             let (mailbox, inbox) = mpsc::channel(64);
             let (work_mailbox, work_inbox) = mpsc::channel(64);
-            Ok(Some(Self {
+            let mut visit = Self {
                 db,
                 online,
                 parties,
@@ -345,7 +360,9 @@ impl Visit {
                 party_size: 0,
                 dungeon_run: Default::default(),
                 closed: false,
-            }))
+            };
+            visit.restore_abnormalities(abnormalities);
+            Ok(Some(visit))
         })
         .await
     }
@@ -427,7 +444,7 @@ impl Visit {
                 displayed_companions: Default::default(),
                 pending_despawns: Vec::new(),
                 visible_npcs: Default::default(),
-                shields: Default::default(),
+                shield: 0,
                 damage_guard: self.damage_guard,
                 reaction: None,
                 skill_hit_invincibility: None,
@@ -602,7 +619,7 @@ impl Visit {
                 self.phase = VisitPhase::Present;
                 self.publish()?;
                 let [x, y, z] = self.state.xyz;
-                Ok(vec![
+                let mut frames = vec![
                     S_SPAWN_ME {
                         GameId: self.game_id(),
                         X: x,
@@ -617,7 +634,12 @@ impl Visit {
                         ..Default::default()
                     }
                     .encode()?,
-                ])
+                ];
+                if !self.arrived_by_travel {
+                    frames.extend(self.cancel_abnormalities(CancelCondition::LoggedIn)?);
+                }
+                frames.extend(self.show_abnormalities()?);
+                Ok(frames)
             }
             opcode::C_PLAYER_LOCATION if self.entered() => {
                 let request = C_PLAYER_LOCATION::decode(packet)?;

@@ -60,7 +60,7 @@ pub enum AbnormalityEffectType {
     Stun = 211,
     /// HP change when the abnormality finishes; a large negative amount kills the holder.
     HpChange = 221,
-    /// Applies the abnormality named by its value when this one runs its course.
+    /// Applies the abnormality named by its value when this one ends.
     ApplyAbnormality = 223,
     /// Absorbs incoming damage up to a flat pool before HP drops.
     Shield = 227,
@@ -71,9 +71,10 @@ pub enum AbnormalityEffectType {
     /// Immunity to damage, reactions or abnormalities (`method` selects which). NPCs holding
     /// it take no damage, as the Argon Predator during its argon spike phase (`99000085`).
     Immunity = 245,
+    /// Applies the abnormality named by its value at a stack count of this one.
     StackTrigger = 248,
-    /// Ends the abnormality named by its value when this one finishes.
-    EndAbnormality = 264,
+    /// Brings the abnormality named by its value along with this one.
+    Companion = 264,
     AwakeningStat = 335,
     /// Physical amplification (flat or percent).
     PhysicalAttack = 1001,
@@ -136,7 +137,7 @@ impl AbnormalityEffectType {
         Self::Marker,
         Self::Immunity,
         Self::StackTrigger,
-        Self::EndAbnormality,
+        Self::Companion,
         Self::AwakeningStat,
         Self::PhysicalAttack,
         Self::MagicalAttack,
@@ -188,7 +189,7 @@ impl AbnormalityEffectType {
             241 => Some(Self::Marker),
             245 => Some(Self::Immunity),
             248 => Some(Self::StackTrigger),
-            264 => Some(Self::EndAbnormality),
+            264 => Some(Self::Companion),
             335 => Some(Self::AwakeningStat),
             1001 => Some(Self::PhysicalAttack),
             1002 => Some(Self::MagicalAttack),
@@ -246,7 +247,7 @@ impl AbnormalityEffectType {
             Self::Marker => "Marker",
             Self::Immunity => "Immunity",
             Self::StackTrigger => "StackTrigger",
-            Self::EndAbnormality => "EndAbnormality",
+            Self::Companion => "Companion",
             Self::AwakeningStat => "AwakeningStat",
             Self::PhysicalAttack => "PhysicalAttack",
             Self::MagicalAttack => "MagicalAttack",
@@ -282,7 +283,7 @@ impl AbnormalityEffectType {
                 | Self::DamageDealtMultiplier
                 | Self::Stun
                 | Self::ApplyAbnormality
-                | Self::EndAbnormality
+                | Self::Companion
                 | Self::HpChange
                 | Self::Marker
                 | Self::SkillCooldown

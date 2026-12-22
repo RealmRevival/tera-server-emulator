@@ -5,6 +5,7 @@
 //! Each world space runs its own copy, so a solo quest space replays its scene.
 
 mod abnormalities;
+pub(super) use abnormalities::Applied;
 mod death;
 mod gauges;
 mod tasks;

@@ -69,7 +69,7 @@ impl NpcRegistry {
             None => damage.max(1),
         });
         let applied_damage = match damage {
-            Some(damage) if !immune => damage.min(npc.hp),
+            Some(damage) if !immune => npc.absorb(damage).min(npc.hp),
             _ => 0,
         };
         npc.last_player_attacker = Some(attacker_char_id);
@@ -131,8 +131,8 @@ impl NpcRegistry {
         Some(result)
     }
 
-    /// Applies a skill's abnormality to a living NPC and returns the frame its viewers need;
-    /// `None` when the NPC is gone or the abnormality has no duration.
+    /// Applies a skill's abnormality to a living NPC and returns the frames its viewers need;
+    /// none when the NPC is gone or does not take the abnormality.
     pub fn apply_skill_abnormality(
         &mut self,
         space: WorldSpace,
@@ -140,23 +140,25 @@ impl NpcRegistry {
         id: u32,
         source: u64,
         caster_stats: Option<&crate::stat_sheet::StatSheet>,
-    ) -> Option<Vec<u8>> {
-        let catalog = self.catalog.clone();
-        let duration_ms = catalog
-            .as_deref()
-            .and_then(|catalog| catalog.abnormality_duration(id))?;
-        let npc = self.npcs.get_mut(&npc_id)?;
-        if npc.space != space || !npc.alive {
-            return None;
-        }
-        npc.begin_abnormality(
-            id,
-            duration_ms,
+    ) -> Vec<Vec<u8>> {
+        let Some(catalog) = self.catalog.clone() else {
+            return Vec::new();
+        };
+        let (Some(duration_ms), Some(npc)) = (
+            catalog.abnormality_duration(id),
+            self.npcs
+                .get_mut(&npc_id)
+                .filter(|npc| npc.space == space && npc.alive),
+        ) else {
+            return Vec::new();
+        };
+        let by = super::events::Applied {
+            catalog: &catalog,
+            now: Instant::now(),
             source,
-            Instant::now(),
-            catalog.as_deref(),
-            caster_stats,
-        )
+            caster: caster_stats,
+        };
+        npc.apply_abnormality(id, duration_ms, by)
     }
 
     /// Whether a stun holds the NPC.
