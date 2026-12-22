@@ -78,7 +78,7 @@ Everything below passes headless or encrypted loopback tests but has not been co
 - [ ] Bank gold, deposit, withdraw and money transfer with the corrected `S_VIEW_WARE_EX` layout, and changing the bank page (`C_VIEW_WARE` has no send counter, unlike `C_PUT_WARE_ITEM` and `C_GET_WARE_ITEM`).
 - [ ] Warehouse sort order and paging.
 - [ ] The dungeon clear counts in the profile window (`S_DUNGEON_CLEAR_COUNT_LIST`) after clearing a dungeon.
-- [ ] The rare-drop dice window (`S_ASK_BIDDING_RARE_ITEM`): roll, pass, timeout and the winner's loot; `/roll` in party chat.
+- [ ] The looting window of a new party and after a change (does GF start with other values?), server rolls, and the rare-drop dice window (`S_ASK_BIDDING_RARE_ITEM`): roll, pass, timeout, waiting count and the winner's loot; `/roll` in party chat.
 - [ ] The party board (LFG): posting with `/lfg`, search, paging (the page request is read as zero-based), the party window and applications.
 - [ ] Merchant goods from `VillagerMenu` -> `BuyList` (Aldrey `827:206` offers 12 items) and their prices.
 - [ ] Riding skillbooks and mounting through `C_START_SKILL`; gathering XP popups.
@@ -114,7 +114,7 @@ Everything below passes headless or encrypted loopback tests but has not been co
 - [ ] Dismantling, unlocking the extra pocket (its expansion runs), presets, binding, combining and repair through the client's own requests (no stand-in remains since the custom chat commands were removed).
 - [ ] The remaining GM commands by category (118 of 513 in scope; the NPC and inventory basics run), next character and quest tools.
 - [ ] Persistent equipment progression, storage, broker and guild flows; player trade (no `C_ADD_TRADE_BAG` layout) needs GF captures.
-- [ ] Party rolls for class-restricted (`rareClass`) and bind-on-pickup (`methodBound`) items and gold bidding; dice rolls for rare drops run.
+- [ ] Party gold bidding for rare drops and the longer life of bind-on-pickup drops; every other looting option runs.
 - [ ] Party dungeons: weekly limits, clear rewards (`DungeonClearCompensation`) and the native clear notice (`S_DUNGEON_CLEAR`, no known layout); daily entry limits, level and item level checks and clear counts run.
 - [ ] Restore the remaining gameplay tables stripped from the client DataCenter and register their paths in `crates/assets/src/tables.rs`.
 

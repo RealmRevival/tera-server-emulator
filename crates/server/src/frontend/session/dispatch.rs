@@ -40,6 +40,19 @@ pub(crate) struct ServerContext {
     pub(crate) timing: Option<Arc<crate::timing::Trace>>,
 }
 
+impl ServerContext {
+    /// Ends a character's visit; party drops on their way to it go back on the ground.
+    pub(super) async fn close_visit(&self, visit: world::Visit) {
+        let drops = visit.close().await;
+        if !drops.is_empty() {
+            let mut npcs = self.npcs.lock();
+            for drop in drops {
+                npcs.restore_drop(drop);
+            }
+        }
+    }
+}
+
 /// Encrypted, opcode-mapped write half of a client connection.
 pub(super) struct Outbound {
     writer: OwnedWriteHalf,
@@ -252,7 +265,16 @@ pub(crate) async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Resu
                                     after_world_change(&ctx, &mut session.out, active, Change::Quests).await?;
                                     Vec::new()
                                 }
-                                online::WorkEvent::RollWon(drop) => {
+                                online::WorkEvent::GoldShare(amount) => {
+                                    crate::combat::loot::take_gold(
+                                        ctx.db.clone(),
+                                        ctx.catalog.clone(),
+                                        active,
+                                        amount,
+                                    )
+                                    .await?
+                                }
+                                online::WorkEvent::Loot(drop) => {
                                     crate::combat::loot::take_drop(
                                         ctx.db.clone(),
                                         ctx.catalog.clone(),
@@ -362,7 +384,7 @@ pub(crate) async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Resu
     .await;
     if let Some(visit) = session.visit.take() {
         ctx.npcs.lock().cleanup_solo(visit.character().Id);
-        visit.close().await;
+        ctx.close_visit(visit).await;
     }
     result
 }

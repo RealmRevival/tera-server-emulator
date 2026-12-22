@@ -30,6 +30,7 @@ mod inventory;
 mod journal;
 mod merchant;
 mod npc_ai;
+mod party;
 mod quest_world;
 mod services;
 mod skills;

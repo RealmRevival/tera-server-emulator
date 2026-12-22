@@ -1,5 +1,11 @@
 # TERA GF 115.02 Network & Launcher Protocol
 
+## Party looting rule and rolls (2026-12-22)
+
+- Static reading of the GF `115.02` client: `S_PARTY_MEMBER_LIST` holds the looting rule at bytes 0x1e (method), 0x22 (rare grade), 0x26 (gear), 0x27 (fitting class), 0x28 (rare method), 0x2c (bind on pickup) and 0x30 (not in combat). They are the seven fields of `S_PARTY_LOOTING_METHOD`.
+- `S_UPDATE_BIDDING_COUNT` is one 32-bit number, the drops that still wait for a roll.
+- `S_ASK_BIDDING_RARE_ITEM` with `CanBid` 0 goes to members who may only watch. Encrypted loopback checks these bytes; no desktop run has confirmed them yet.
+
 ## Send counter and checksum of client requests (2026-12-22)
 
 - Static reading of the GF `115.02` client: many request writers store a 32-bit counter, raised once per request, right after the header, and a 32-bit checksum of the finished packet behind it. The schemas call the pair `stamp`. The server skips both values and does not verify the checksum.

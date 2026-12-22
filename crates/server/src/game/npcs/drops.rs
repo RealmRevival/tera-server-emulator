@@ -7,11 +7,11 @@ impl NpcRegistry {
         space: WorldSpace,
         source_npc: u64,
         xyz: [f32; 3],
-        owners: &[i32],
+        owners: &DropOwners,
         killer_name: &str,
         template: &NpcTemplate,
     ) -> io::Result<Vec<Vec<u8>>> {
-        let Some(&killer_char_id) = owners.first() else {
+        let Some(&killer_char_id) = owners.players.first() else {
             return Ok(Vec::new());
         };
         let mut to_spawn: Vec<(u32, i32, [f32; 3])> = Vec::new();
@@ -54,16 +54,16 @@ impl NpcRegistry {
                     item_id,
                     amount,
                     xyz: pos,
-                    owners: owners.to_vec(),
+                    owners: owners.clone(),
                     owner_game_id: owner_gid,
                     reserved_until: now + Duration::from_secs_f64(constant("loot_ownership_sec")),
                     expires_at: now + Duration::from_secs_f64(constant("loot_despawn_sec")),
-                    rolled: false,
                 },
             );
             frames.push(
                 S_SPAWN_DROPITEM {
                     Owners: owners
+                        .players
                         .iter()
                         .map(|&owner| DropItemOwner {
                             PlayerId: owner as u32,
@@ -87,15 +87,18 @@ impl NpcRegistry {
         Ok(frames)
     }
 
-    /// Places `amount` of `item` on the ground at `xyz` for `owner` (`dropitem`); returns the
-    /// spawn frame for the space.
+    /// Places `amount` of `item` on the ground at `xyz` as a drop of `owners` (`dropitem`);
+    /// returns the spawn frame for the space.
     pub fn gm_drop(
         &mut self,
         space: WorldSpace,
         xyz: [f32; 3],
-        (owner, owner_name): (i32, &str),
+        (owners, owner_name): (&DropOwners, &str),
         (item_id, amount): (u32, i32),
     ) -> io::Result<Vec<u8>> {
+        let Some(&owner) = owners.players.first() else {
+            return Err(io::ErrorKind::InvalidInput.into());
+        };
         let now = Instant::now();
         let drop_id = NEXT_DROP_ID.fetch_add(1, Ordering::Relaxed);
         self.drops.insert(
@@ -106,17 +109,20 @@ impl NpcRegistry {
                 item_id,
                 amount,
                 xyz,
-                owners: vec![owner],
+                owners: owners.clone(),
                 owner_game_id: game_id(owner),
                 reserved_until: now + Duration::from_secs_f64(constant("loot_ownership_sec")),
                 expires_at: now + Duration::from_secs_f64(constant("loot_despawn_sec")),
-                rolled: false,
             },
         );
         S_SPAWN_DROPITEM {
-            Owners: vec![DropItemOwner {
-                PlayerId: owner as u32,
-            }],
+            Owners: owners
+                .players
+                .iter()
+                .map(|&owner| DropItemOwner {
+                    PlayerId: owner as u32,
+                })
+                .collect(),
             OwnerName: owner_name.to_string(),
             GameId: drop_id,
             X: xyz[0],
@@ -144,7 +150,7 @@ impl NpcRegistry {
         {
             return None;
         }
-        if !drop.owners.contains(&looter_char_id) && Instant::now() < drop.reserved_until {
+        if !drop.owners.players.contains(&looter_char_id) && Instant::now() < drop.reserved_until {
             return None;
         }
         self.drops.remove(&drop_id)

@@ -5,12 +5,15 @@
 //! `party/board.rs`.
 
 mod board;
+mod loot;
 mod rolls;
+
+pub use loot::{DropOwners, Pickup};
 
 use parking_lot::Mutex;
 
 use std::{
-    collections::HashMap,
+    collections::{HashMap, VecDeque},
     io,
     sync::Arc,
     time::{Duration, Instant},
@@ -20,7 +23,7 @@ use tera_protocol::{opcode, packets::*, wire::Packet};
 
 use crate::{
     online::{Online, Player},
-    social::{system_chat, system_chat_frame},
+    social::{system_chat, system_chat_frame, system_message},
 };
 
 pub(crate) const INVITE_TYPE: i32 = 4;
@@ -29,23 +32,15 @@ const POSITION_INTERVAL: Duration = Duration::from_secs(2);
 const LIMIT: usize = 5;
 const INVITE_DURATION: Duration = Duration::from_secs(30);
 
-/// How a party shares its drops (`C_PARTY_LOOTING_METHOD`).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum LootRule {
-    /// No rule chosen: the killer owns the drops.
-    #[default]
-    Killer,
-    /// Free for all: every member in the space may loot at once.
-    FreeForAll,
-    /// Round robin: the drops go to the members in turn.
-    RoundRobin,
-}
-
 #[derive(Default)]
 pub struct Directory {
     groups: HashMap<u64, Vec<Player>>,
-    /// The looting settings of each party, as the leader last sent them.
-    looting: HashMap<u64, (C_PARTY_LOOTING_METHOD, usize)>,
+    /// The looting rule of each party whose leader changed it; others use the default.
+    looting: HashMap<u64, C_PARTY_LOOTING_METHOD>,
+    /// Whose turn it is to receive an ordinary drop, next member first.
+    turns: HashMap<u64, VecDeque<i32>>,
+    /// The party a player was still in when it ended: its drops stay open to them.
+    heirs: HashMap<i32, u64>,
     /// When each member's position last reached the party.
     positions_sent: HashMap<i32, Instant>,
     invites: HashMap<u32, Invitation>,
@@ -267,7 +262,7 @@ impl Directory {
         let group = self.group(sender.id).unwrap_or(u64::from(id));
         let members = self.groups.entry(group).or_insert_with(|| vec![sender]);
         members.push(recipient);
-        publish(group, members)
+        self.publish(group)
     }
 
     pub fn update_vitals(&mut self, player: i32, vitals: &crate::vitals::Vitals) -> io::Result<()> {
@@ -384,31 +379,6 @@ impl Directory {
         Ok(())
     }
 
-    /// Who may pick up the drops of a kill by `killer` among `present` members of the space,
-    /// by the party's looting rule.
-    pub fn loot_owners(&mut self, killer: i32, present: &[i32]) -> Vec<i32> {
-        let Some(id) = self.group(killer) else {
-            return vec![killer];
-        };
-        let members: Vec<i32> = self.groups[&id]
-            .iter()
-            .map(|member| member.id)
-            .filter(|member| present.contains(member) || *member == killer)
-            .collect();
-        let Some((settings, turn)) = self.looting.get_mut(&id) else {
-            return vec![killer];
-        };
-        match rule_of(settings) {
-            LootRule::Killer => vec![killer],
-            LootRule::FreeForAll => members,
-            LootRule::RoundRobin => {
-                let owner = members[*turn % members.len()];
-                *turn = turn.wrapping_add(1);
-                vec![owner]
-            }
-        }
-    }
-
     /// `/roll` (`C_REQUEST_DICE_THROW`): a number from `min` to `max` that `player`'s party
     /// (or the player alone) sees as `SMT_CHAT_DICE_THROW`.
     pub fn throw_dice(&self, online: &Online, player: i32, min: i32, max: i32) -> io::Result<()> {
@@ -418,7 +388,7 @@ impl Directory {
         let (min, max) = (min.clamp(0, 9_999), max.clamp(0, 9_999));
         let (low, high) = (min.min(max), min.max(max));
         let value = low + (getrandom::u32().unwrap_or(0) % (high - low + 1) as u32) as i32;
-        let frames = crate::social::system_message(
+        let frames = system_message(
             "SMT_CHAT_DICE_THROW",
             &[
                 ("UserName", &thrower.name),
@@ -461,8 +431,8 @@ impl Directory {
         }
         self.next_id += 1;
         let id = u64::from(self.next_id) | (1 << 40);
-        publish(id, &group)?;
         self.groups.insert(id, group);
+        self.publish(id)?;
         Ok(joined)
     }
 
@@ -480,6 +450,7 @@ impl Directory {
             return Ok(false);
         };
         if self.groups[&id][0].id != leader
+            || (kick && self.rolls.running(id))
             || !self.groups[&id].iter().any(|member| member.id == target)
         {
             return Ok(false);
@@ -509,6 +480,7 @@ impl Directory {
 
     pub fn disconnect(&mut self, player: i32) {
         self.positions_sent.remove(&player);
+        self.heirs.remove(&player);
         self.board.forget(player);
         self.leave_rolls(player);
         self.invites
@@ -541,12 +513,21 @@ impl Directory {
         }
         publish_leave(&removed)?;
         if members.len() == 1 {
-            self.looting.remove(&id);
-            for member in self.groups.remove(&id).unwrap() {
-                publish_leave(&member)?;
-            }
+            self.dissolve(id)
         } else {
-            publish(id, members)?;
+            self.publish(id)
+        }
+    }
+
+    /// Ends party `id` for the members still in it.
+    fn dissolve(&mut self, id: u64) -> io::Result<()> {
+        self.quest_shares.retain(|_, share| share.group != id);
+        self.looting.remove(&id);
+        self.turns.remove(&id);
+        self.close_rolls(id);
+        for member in self.groups.remove(&id).unwrap_or_default() {
+            self.heirs.insert(member.id, id);
+            publish_leave(&member)?;
         }
         Ok(())
     }
@@ -577,14 +558,15 @@ impl Directory {
             return Ok(());
         }
         match code {
-            opcode::C_DISMISS_PARTY => {
-                self.quest_shares.retain(|_, share| share.group != id);
-                self.looting.remove(&id);
-                for member in self.groups.remove(&id).unwrap() {
-                    publish_leave(&member)?;
-                }
-            }
+            opcode::C_DISMISS_PARTY => self.dissolve(id)?,
             opcode::C_BAN_PARTY_MEMBER => {
+                // Nobody loses a drop the party is rolling for by being kicked.
+                if self.rolls.running(id) {
+                    for frame in system_message("SMT_CANT_PARTYPLAYER_BAN_ON_ITEM_DIVISION", &[])? {
+                        send(&members[0], frame);
+                    }
+                    return Ok(());
+                }
                 let target = C_BAN_PARTY_MEMBER::decode(packet)?.PlayerId as i32;
                 if target != player
                     && let Some(banned) = members.iter().find(|member| member.id == target)
@@ -627,11 +609,14 @@ impl Directory {
                     for member in members.iter() {
                         send(member, frame.clone());
                     }
-                    publish(id, members)?;
+                    self.publish(id)?;
                 }
             }
             opcode::C_PARTY_LOOTING_METHOD => {
                 let settings = C_PARTY_LOOTING_METHOD::decode(packet)?;
+                if !loot::is_valid(&settings) {
+                    return Ok(());
+                }
                 let frame = S_PARTY_LOOTING_METHOD {
                     MethodLoot: settings.MethodLoot,
                     RareGrade: settings.RareGrade,
@@ -645,20 +630,76 @@ impl Directory {
                 for member in members.iter() {
                     send(member, frame.clone());
                 }
-                self.looting.insert(id, (settings, 0));
+                self.looting.insert(id, settings);
             }
             _ => {}
         }
         Ok(())
     }
-}
 
-/// The rule a `C_PARTY_LOOTING_METHOD` sets: 0 free for all, 1 round robin.
-fn rule_of(settings: &C_PARTY_LOOTING_METHOD) -> LootRule {
-    match settings.MethodLoot {
-        0 => LootRule::FreeForAll,
-        1 => LootRule::RoundRobin,
-        _ => LootRule::Killer,
+    /// Sends the roster of party `id` with its looting rule, and every member's state.
+    fn publish(&self, id: u64) -> io::Result<()> {
+        let members = &self.groups[&id];
+        let rule = self.rule(id);
+        let entries = members
+            .iter()
+            .enumerate()
+            .map(|(index, member)| PartyMemberEntry {
+                Name: member.name.clone(),
+                PlayerId: member.id as u32,
+                Level: member.level as u32,
+                Class: member.class as u32,
+                Race: member.race as u32,
+                Gender: member.gender as u32,
+                GameId: member.game_id(),
+                Order: index as i32,
+                CanInvite: index == 0,
+                ..Default::default()
+            })
+            .collect();
+        let roster = S_PARTY_MEMBER_LIST {
+            Members: entries,
+            PartyId: id,
+            MemberLimit: LIMIT as u32,
+            LeaderPlayerId: members[0].id as u32,
+            LootMethod: rule.MethodLoot as u32,
+            LootRarity: rule.RareGrade as u32,
+            DistributeAllEquipment: rule.RareEquipment,
+            DistributeOnlyRequiredClass: rule.RareClass,
+            DistributeMode: rule.MethodRare as u32,
+            DistributeModeBindOnPickup: rule.MethodBound as u32,
+            DisableCombatLooting: rule.NoCombat,
+            ..Default::default()
+        }
+        .encode()?;
+        for member in members {
+            send(member, roster.clone());
+            for peer in members {
+                send(
+                    member,
+                    S_PARTY_INFO {
+                        GameId: peer.game_id(),
+                        PartyId: id,
+                        ..Default::default()
+                    }
+                    .encode()?,
+                );
+                send(
+                    member,
+                    S_PARTY_MEMBER_STAT_UPDATE {
+                        PlayerId: peer.id as u32,
+                        CurHp: peer.hp,
+                        CurMp: peer.mp,
+                        MaxHp: peer.max_hp,
+                        MaxMp: peer.max_mp,
+                        Level: peer.level as i16,
+                        ..Default::default()
+                    }
+                    .encode()?,
+                );
+            }
+        }
+        Ok(())
     }
 }
 
@@ -676,61 +717,6 @@ fn publish_leave(player: &Player) -> io::Result<()> {
         }
         .encode()?,
     );
-    Ok(())
-}
-
-fn publish(id: u64, members: &[Player]) -> io::Result<()> {
-    let entries = members
-        .iter()
-        .enumerate()
-        .map(|(index, member)| PartyMemberEntry {
-            Name: member.name.clone(),
-            PlayerId: member.id as u32,
-            Level: member.level as u32,
-            Class: member.class as u32,
-            Race: member.race as u32,
-            Gender: member.gender as u32,
-            GameId: member.game_id(),
-            Order: index as i32,
-            CanInvite: index == 0,
-            ..Default::default()
-        })
-        .collect();
-    let roster = S_PARTY_MEMBER_LIST {
-        Members: entries,
-        PartyId: id,
-        MemberLimit: LIMIT as u32,
-        LeaderPlayerId: members[0].id as u32,
-        ..Default::default()
-    }
-    .encode()?;
-    for member in members {
-        send(member, roster.clone());
-        for peer in members {
-            send(
-                member,
-                S_PARTY_INFO {
-                    GameId: peer.game_id(),
-                    PartyId: id,
-                    ..Default::default()
-                }
-                .encode()?,
-            );
-            send(
-                member,
-                S_PARTY_MEMBER_STAT_UPDATE {
-                    PlayerId: peer.id as u32,
-                    CurHp: peer.hp,
-                    CurMp: peer.mp,
-                    MaxHp: peer.max_hp,
-                    MaxMp: peer.max_mp,
-                    Level: peer.level as i16,
-                    ..Default::default()
-                }
-                .encode()?,
-            );
-        }
-    }
     Ok(())
 }
 

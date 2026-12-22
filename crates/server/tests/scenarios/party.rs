@@ -1,0 +1,402 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+//! Parties of three: looting rules and what happens when somebody leaves in the middle.
+use super::*;
+
+const LANCER: i32 = 1;
+/// Common; uncommon and for Lancers; bind on pickup.
+const PLAIN: u32 = 6000;
+const LANCE: u32 = 5000;
+const BOUND: u32 = 5001;
+const GOLD: u32 = 20_000_000;
+const JAB: u64 = (1 << 28) | 10100;
+
+struct Trio {
+    alice: TestClient,
+    boris: TestClient,
+    clara: TestClient,
+    server: tokio::task::JoinHandle<()>,
+    _temp: tempfile::TempDir,
+}
+
+/// Alice leads Boris (both Warriors) and Clara, a Lancer.
+async fn trio() -> Trio {
+    let temp = tempfile::tempdir().unwrap();
+    let db = empty_inventory_fixture(&temp.path().join("test.db"));
+    db.lock()
+        .create(
+            "third",
+            &C_CREATE_USER {
+                Name: "Clara".into(),
+                Class: LANCER,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    std::fs::write(
+        temp.path().join("item_metadata.json"),
+        format!(
+            r#"{{"equipment":{{}},"categories":{{}},"cooldowns":{{}},
+                "rare_grades":{{"{LANCE}":3,"{BOUND}":1}},"bind_on_pickup":[{BOUND}],
+                "class_masks":{{"{LANCE}":{}}}}}"#,
+            1 << LANCER
+        ),
+    )
+    .unwrap();
+    std::fs::write(
+        temp.path().join("player_skills.json"),
+        r#"[{"TemplateId": 10101, "SkillId": 10100, "AttackRange": 300.0, "AttackAngle": 360.0,
+             "DamageMultiplier": 0.1, "StageDurationsMs": [100]}]"#,
+    )
+    .unwrap();
+    let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
+    let (address, server) = host_test_world(db, catalog, None, 3).await;
+    let mut alice = TestClient::connect(address, "first", 1).await;
+    let mut boris = TestClient::connect(address, "second", 2).await;
+    let mut clara = TestClient::connect(address, "third", 3).await;
+    form_party(&mut alice, &mut boris, "Boris").await;
+    form_party(&mut alice, &mut clara, "Clara").await;
+    boris.receive_next::<S_PARTY_MEMBER_LIST>().await;
+    Trio {
+        alice,
+        boris,
+        clara,
+        server,
+        _temp: temp,
+    }
+}
+
+impl Trio {
+    fn all(&mut self) -> [&mut TestClient; 3] {
+        [&mut self.alice, &mut self.boris, &mut self.clara]
+    }
+
+    async fn set_rule(&mut self, rule: C_PARTY_LOOTING_METHOD) {
+        self.alice.send(rule).await;
+        for client in self.all() {
+            client.receive_next::<S_PARTY_LOOTING_METHOD>().await;
+        }
+    }
+
+    /// Alice drops `item` as a monster would and picks it up.
+    async fn drop_and_take(&mut self, item: u32, amount: u32) -> u64 {
+        let id = self.put_down(item, amount).await;
+        self.alice.send(C_TRY_LOOT_DROPITEM { GameId: id }).await;
+        id
+    }
+
+    async fn put_down(&mut self, item: u32, amount: u32) -> u64 {
+        self.alice
+            .send(C_CHAT {
+                Message: format!("/@dropitem {item} {amount}"),
+                Channel: 0,
+            })
+            .await;
+        let shown = self.alice.receive_next::<S_SPAWN_DROPITEM>().await;
+        let owners: Vec<_> = shown.Owners.iter().map(|owner| owner.PlayerId).collect();
+        assert_eq!(owners, [1, 2, 3]);
+        shown.GameId
+    }
+
+    async fn finish(self) {
+        drop((self.alice, self.boris, self.clara));
+        self.server.await.unwrap();
+    }
+}
+
+fn rule(method: i32) -> C_PARTY_LOOTING_METHOD {
+    C_PARTY_LOOTING_METHOD {
+        MethodLoot: method,
+        ..Default::default()
+    }
+}
+
+/// The item `client` receives next.
+async fn looted(client: &mut TestClient) -> i32 {
+    client
+        .receive_next::<S_SYSTEM_MESSAGE_LOOT_ITEM>()
+        .await
+        .Item
+}
+
+/// Reads `count` numbers the server rolled, with their members, and whether an item arrived
+/// meanwhile: both reach the winner on separate ways, so either may come first.
+async fn rolls(client: &mut TestClient, count: usize) -> (Vec<(i32, String)>, bool) {
+    let start = format!(
+        "@{}\x0bItemName\x0b@item:{LANCE}\x0bUserName\x0b",
+        tera_protocol::sysmsg::id("SMT_ITEM_ROULETTE_VALUE").unwrap()
+    );
+    let (mut rolls, mut taken) = (Vec::new(), false);
+    while rolls.len() < count {
+        let frame = client.read().await;
+        match field_u16(&frame, 2).unwrap() {
+            S_SYSTEM_MESSAGE_LOOT_ITEM::OPCODE => taken = true,
+            S_SYSTEM_MESSAGE::OPCODE => {
+                let text = S_SYSTEM_MESSAGE::decode(&frame).unwrap().Message;
+                if let Some((name, value)) = text
+                    .strip_prefix(&start)
+                    .and_then(|rest| rest.split_once("\x0bAmount\x0b"))
+                {
+                    rolls.push((value.parse().unwrap(), name.to_owned()));
+                }
+            }
+            _ => {}
+        }
+    }
+    (rolls, taken)
+}
+
+/// The next system message called `name`, skipping other frames.
+async fn message(client: &mut TestClient, name: &str) -> String {
+    let start = format!("@{}", tera_protocol::sysmsg::id(name).unwrap());
+    loop {
+        let text = client.receive_next::<S_SYSTEM_MESSAGE>().await.Message;
+        if text.split('\x0b').next() == Some(&start) {
+            return text;
+        }
+    }
+}
+
+#[tokio::test]
+async fn rosters_carry_the_looting_rule() {
+    let (address, server) = start_test_world(None).await;
+    let mut alice = TestClient::connect(address, "first", 1).await;
+    let mut boris = TestClient::connect(address, "second", 2).await;
+    alice
+        .send(C_REQUEST_CONTRACT {
+            Name: "Boris".into(),
+            Type: 4,
+            ..Default::default()
+        })
+        .await;
+    let question = boris
+        .receive_next::<S_BEGIN_THROUGH_ARBITER_CONTRACT>()
+        .await;
+    boris.send(arbiter_reply("Alice", &question, true)).await;
+
+    // The raw bytes the client reads: in turn, uncommon, server roll, not only gear, fitting
+    // class, bind-on-pickup items by dice, also in combat.
+    let number =
+        |bytes: &[u8], at: usize| i32::from_le_bytes(bytes[at..at + 4].try_into().unwrap());
+    let fields = |bytes: &[u8]| {
+        (
+            [0x1e, 0x22, 0x28, 0x2c].map(|at| number(bytes, at)),
+            [0x26, 0x27, 0x30].map(|at| bytes[at]),
+        )
+    };
+    let roster = alice.receive_next::<S_PARTY_MEMBER_LIST>().await;
+    assert_eq!(fields(&roster.encode().unwrap()), ([1, 1, 0, 1], [0, 1, 0]));
+
+    alice
+        .send(C_PARTY_LOOTING_METHOD {
+            MethodLoot: 1,
+            RareGrade: 3,
+            MethodRare: 1,
+            RareEquipment: true,
+            RareClass: false,
+            MethodBound: 0,
+            NoCombat: true,
+        })
+        .await;
+    alice.receive_next::<S_PARTY_LOOTING_METHOD>().await;
+    // A new leader finds the rule in the next roster.
+    alice
+        .send(C_CHANGE_PARTY_MANAGER {
+            PlayerId: 2,
+            ..Default::default()
+        })
+        .await;
+    let roster = alice.receive_next::<S_PARTY_MEMBER_LIST>().await;
+    assert_eq!(roster.LeaderPlayerId, 2);
+    assert_eq!(fields(&roster.encode().unwrap()), ([1, 3, 1, 0], [1, 0, 1]));
+    drop((alice, boris));
+    server.await.unwrap();
+}
+
+#[tokio::test]
+async fn ordinary_drops_go_round_and_gold_is_divided() {
+    let mut party = trio().await;
+    // The rule of a new party; Alice picks everything up.
+    party.drop_and_take(PLAIN, 1).await;
+    assert_eq!(looted(&mut party.alice).await, PLAIN as i32);
+    party.drop_and_take(PLAIN, 1).await;
+    assert_eq!(looted(&mut party.boris).await, PLAIN as i32);
+    party.drop_and_take(PLAIN, 1).await;
+    assert_eq!(looted(&mut party.clara).await, PLAIN as i32);
+
+    party.drop_and_take(GOLD, 100).await;
+    let mut shares = Vec::new();
+    for client in party.all() {
+        let text = message(client, "SMT_LOOTED_MONEY").await;
+        shares.push(text.rsplit('\x0b').next().unwrap().parse::<i32>().unwrap());
+    }
+    shares.sort_unstable();
+    assert_eq!(shares, [33, 33, 34]);
+
+    // Free for all: the picker keeps it.
+    party.set_rule(rule(0)).await;
+    party.drop_and_take(PLAIN, 1).await;
+    assert_eq!(looted(&mut party.alice).await, PLAIN as i32);
+    party.finish().await;
+}
+
+#[tokio::test]
+async fn the_server_rolls_among_the_members_who_can_use_the_item() {
+    let mut party = trio().await;
+    party.drop_and_take(LANCE, 1).await;
+    // Only the Lancer rolls, and everybody sees the number.
+    let mut taken = false;
+    for client in party.all() {
+        let (numbers, item) = rolls(client, 1).await;
+        assert_eq!(numbers[0].1, "Clara");
+        taken = item;
+    }
+    assert!(taken || looted(&mut party.clara).await == LANCE as i32);
+
+    party
+        .set_rule(C_PARTY_LOOTING_METHOD {
+            RareGrade: 2,
+            ..rule(1)
+        })
+        .await;
+    party.drop_and_take(LANCE, 1).await;
+    let (rolls, taken) = rolls(&mut party.boris, 3).await;
+    match rolls.iter().max().unwrap().1.as_str() {
+        "Alice" => assert_eq!(looted(&mut party.alice).await, LANCE as i32),
+        "Clara" => assert_eq!(looted(&mut party.clara).await, LANCE as i32),
+        _ => assert!(taken || looted(&mut party.boris).await == LANCE as i32),
+    }
+    party.finish().await;
+}
+
+#[tokio::test]
+async fn a_party_can_forbid_looting_while_somebody_fights() {
+    let mut party = trio().await;
+    party
+        .set_rule(C_PARTY_LOOTING_METHOD {
+            NoCombat: true,
+            ..rule(0)
+        })
+        .await;
+    party
+        .boris
+        .send(C_START_SKILL {
+            SkillId: JAB,
+            X: 16260.0,
+            Y: 1253.0,
+            Z: -4410.0,
+            DestX: 16280.0,
+            DestY: 1253.0,
+            DestZ: -4410.0,
+            ..Default::default()
+        })
+        .await;
+    party.boris.receive_next::<S_USER_STATUS>().await;
+    let id = party.drop_and_take(PLAIN, 1).await;
+    message(&mut party.alice, "SMT_CANT_LOOT_ITEM_IN_BATTLE").await;
+    // The drop stays and keeps its rule when the leader allows looting for later drops.
+    party.set_rule(rule(0)).await;
+    party.alice.send(C_TRY_LOOT_DROPITEM { GameId: id }).await;
+    message(&mut party.alice, "SMT_CANT_LOOT_ITEM_IN_BATTLE").await;
+    party.drop_and_take(PLAIN, 1).await;
+    assert_eq!(looted(&mut party.alice).await, PLAIN as i32);
+    party.finish().await;
+}
+
+#[tokio::test]
+async fn a_member_who_leaves_ends_their_part_in_the_roll() {
+    let mut party = trio().await;
+    // Bind-on-pickup items open the window although other rare items are rolled by the server.
+    party.drop_and_take(BOUND, 1).await;
+    let mut index = 0;
+    for client in party.all() {
+        let ask = client.receive_next::<S_ASK_BIDDING_RARE_ITEM>().await;
+        assert_eq!((ask.CanBid, ask.Duration, ask.Remaining), (1, 60, 0));
+        index = ask.Index;
+    }
+    // The next one waits, and everybody hears how many do.
+    party.drop_and_take(BOUND, 1).await;
+    for client in party.all() {
+        let waiting = client.receive_next::<S_UPDATE_BIDDING_COUNT>().await;
+        assert_eq!(waiting.encode().unwrap()[4..], 1_i32.to_le_bytes());
+    }
+    // Nobody is kicked out of a roll.
+    party
+        .alice
+        .send(C_BAN_PARTY_MEMBER {
+            PlayerId: 2,
+            ..Default::default()
+        })
+        .await;
+    message(
+        &mut party.alice,
+        "SMT_CANT_PARTYPLAYER_BAN_ON_ITEM_DIVISION",
+    )
+    .await;
+
+    let answer = |index: i32, bid: u8| C_TRY_ITEM_BIDDING {
+        Index: index as u32,
+        Bid: bid,
+        Gold: 0,
+    };
+    // Clara rolls and leaves, Alice passes, a new leader changes nothing: Boris wins.
+    party.clara.send(answer(index, 1)).await;
+    party
+        .alice
+        .receive_next::<S_RESULT_BIDDING_DICE_THROW>()
+        .await;
+    party.clara.send(C_LEAVE_PARTY {}).await;
+    party.clara.receive_next::<S_LEAVE_PARTY>().await;
+    party
+        .alice
+        .send(C_CHANGE_PARTY_MANAGER {
+            PlayerId: 2,
+            ..Default::default()
+        })
+        .await;
+    party.alice.receive_next::<S_CHANGE_PARTY_MANAGER>().await;
+    party.boris.send(answer(index, 1)).await;
+    party.alice.send(answer(index, 0)).await;
+    let result = party.alice.receive_next::<S_RESULT_ITEM_BIDDING>().await;
+    assert_eq!(result.WinnerPlayerId, 2);
+
+    // The second roll opens for the two who are left; Boris rolls and Alice disconnects.
+    let (mut ask, mut items) = (None, 0);
+    while ask.is_none() || items == 0 {
+        let frame = party.boris.read().await;
+        match field_u16(&frame, 2).unwrap() {
+            S_SYSTEM_MESSAGE_LOOT_ITEM::OPCODE => items += 1,
+            S_ASK_BIDDING_RARE_ITEM::OPCODE => {
+                ask = Some(S_ASK_BIDDING_RARE_ITEM::decode(&frame).unwrap());
+            }
+            _ => {}
+        }
+    }
+    let ask = ask.unwrap();
+    assert_ne!(ask.Index, index);
+    party.boris.send(answer(ask.Index, 1)).await;
+    party
+        .boris
+        .receive_next::<S_RESULT_BIDDING_DICE_THROW>()
+        .await;
+    drop(party.alice);
+    party.boris.receive_next::<S_LEAVE_PARTY>().await;
+    assert_eq!(looted(&mut party.boris).await, BOUND as i32);
+    drop((party.boris, party.clara));
+    party.server.await.unwrap();
+}
+
+#[tokio::test]
+async fn who_leaves_the_party_loses_its_drops() {
+    let mut party = trio().await;
+    let id = party.put_down(PLAIN, 1).await;
+    party.alice.send(C_LEAVE_PARTY {}).await;
+    party.alice.receive_next::<S_LEAVE_PARTY>().await;
+    party.alice.send(C_TRY_LOOT_DROPITEM { GameId: id }).await;
+    message(&mut party.alice, "SMT_LOOT_ITEM_NO_PERMISSION").await;
+    // The party ends; who was still in it keeps the drop.
+    party.boris.send(C_DISMISS_PARTY {}).await;
+    party.clara.receive_next::<S_LEAVE_PARTY>().await;
+    party.clara.send(C_TRY_LOOT_DROPITEM { GameId: id }).await;
+    assert_eq!(looted(&mut party.clara).await, PLAIN as i32);
+    party.finish().await;
+}

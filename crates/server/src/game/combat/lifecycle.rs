@@ -357,6 +357,7 @@ pub fn update_stance(npcs: &WorldNpcs, visit: &mut Visit) -> io::Result<Vec<Vec<
 fn set_stance(visit: &mut Visit, combat: bool) -> io::Result<Vec<Vec<u8>>> {
     let speed_before = visit.run_speed_bonus();
     visit.combat.in_combat = combat;
+    visit.publish_combat(combat);
     // Edge fades when the fight ends.
     let edge_lost = !combat && std::mem::take(&mut visit.combat.edge) > 0;
     let stance = S_USER_STATUS {

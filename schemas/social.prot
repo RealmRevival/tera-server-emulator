@@ -477,6 +477,11 @@ packet S_ASK_BIDDING_RARE_ITEM {
     int32 Remaining = 0;
 }
 
+# How many drops still wait for a roll, while the party rolls for another one.
+packet S_UPDATE_BIDDING_COUNT {
+    int32 Count;
+}
+
 # Reads the roll index, whether the member rolls and a gold bid (13 bytes).
 packet C_TRY_ITEM_BIDDING {
     uint32 Index;

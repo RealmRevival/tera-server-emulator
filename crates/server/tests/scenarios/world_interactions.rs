@@ -675,7 +675,7 @@ async fn party_dice_rolls_give_a_rare_drop_to_the_highest_roll() {
     form_party(&mut alice, &mut boris, "Boris").await;
     alice
         .send(C_PARTY_LOOTING_METHOD {
-            MethodLoot: 0,
+            MethodLoot: 1,
             RareGrade: 2,
             MethodRare: 1,
             ..Default::default()

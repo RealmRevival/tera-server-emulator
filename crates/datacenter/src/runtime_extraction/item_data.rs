@@ -90,6 +90,15 @@ fn read_items(
         if row.value("tradable").is_some() && !row.flag("tradable") {
             items.untradable.insert(id);
         }
+        if row.text("boundType").eq_ignore_ascii_case("Loot") {
+            items.bind_on_pickup.insert(id);
+        }
+        if row.text("combatItemType").eq_ignore_ascii_case("QUEST") {
+            items.quest_items.insert(id);
+        }
+        if let Some(mask) = class_mask(row.text("requiredClass")) {
+            items.class_masks.entry(id).or_insert(mask);
+        }
         let template = templates
             .get(&row.number("linkEquipmentId"))
             .or_else(|| templates.get(&id));
@@ -111,6 +120,16 @@ fn read_items(
         });
         visit(id, &row, equipment);
     })
+}
+
+/// `ItemData@requiredClass`: class names separated by `;`, as one bit per class index. `None`
+/// when the item names no class.
+fn class_mask(classes: &str) -> Option<u32> {
+    classes
+        .split(';')
+        .filter_map(|class| super::class_index(class.trim()))
+        .map(|class| 1 << class)
+        .reduce(|mask, class| mask | class)
 }
 
 /// `ItemData@linkPassivityId`: passivity IDs separated by `;`.
@@ -495,6 +514,16 @@ pub(super) fn clean_tooltip(raw: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn required_classes_become_a_bit_mask() {
+        assert_eq!(class_mask("WARRIOR"), Some(1));
+        assert_eq!(
+            class_mask("LANCER;BERSERKER;glaiver"),
+            Some(0b1_0000_0000_1010)
+        );
+        assert_eq!(class_mask(""), None);
+    }
 
     #[test]
     fn tooltip_cleanup_preserves_unicode_and_uses_utf16_length() {

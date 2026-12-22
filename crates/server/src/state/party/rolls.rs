@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-//! Party dice rolls for rare drops (`methodRare` 1). When a member picks up a drop of the
-//! leader's rare grade or above (or any gear with `rareEquipment`), the members in the space
-//! roll for it (`S_ASK_BIDDING_RARE_ITEM`, `C_TRY_ITEM_BIDDING`).
+//! The dice window of a party. For the special items its looting rule names (`loot.rs`), the
+//! members in range roll or pass (`S_ASK_BIDDING_RARE_ITEM`, `C_TRY_ITEM_BIDDING`).
 //! Each roll is a distinct number from 1 to 100, a party rolls for one drop at a
 //! time and the highest roll takes it. When everyone passes the drop goes back on the ground
-//! for the next pickup. The roll window lasts [`ROLL_TIME`].
+//! for the next pickup. Members whose class cannot use the item see the window without rolling.
+//! Bidding with gold is not modelled; the dice window stands in for it.
 
 use std::{
     collections::{HashMap, VecDeque},
@@ -12,22 +12,32 @@ use std::{
     time::{Duration, Instant},
 };
 
+use tera_assets::constant;
 use tera_protocol::{packets::*, wire::Packet};
 
-use super::{Directory, send};
+use super::{
+    Directory,
+    loot::{award, distinct_roll},
+    send,
+};
 use crate::{
     npcs::LootDrop,
-    online::{Online, Player, WorkEvent},
+    online::{Online, Player},
     social::system_message,
 };
 
 /// How long members have to roll or pass.
-pub(crate) const ROLL_TIME: Duration = Duration::from_secs(30);
-/// `C_PARTY_LOOTING_METHOD.MethodRare` for dice rolls.
+fn roll_time() -> Duration {
+    Duration::from_secs_f64(constant("loot_roll_sec"))
+}
+
+/// `S_ASK_BIDDING_RARE_ITEM.Method` for dice rolls.
 const DICE: i32 = 1;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Answer {
+    /// Only watches the others roll.
+    Excluded,
     Waiting,
     Passed,
     Rolled(i32),
@@ -36,10 +46,31 @@ enum Answer {
 struct Roll {
     index: u32,
     drop: LootDrop,
-    /// The members in the space when the roll began, with their answers.
+    /// The members in range when the roll began, with their answers.
     members: Vec<(i32, Answer)>,
     /// Set when the roll is shown; queued rolls wait for the one before.
     deadline: Option<Instant>,
+}
+
+impl Roll {
+    fn is_open(&self) -> bool {
+        self.members
+            .iter()
+            .any(|&(_, answer)| answer == Answer::Waiting)
+    }
+
+    /// Counts the missing answers of `player`, or of everybody, as passes and ends a shown
+    /// roll nobody has to answer any more.
+    fn pass_for(&mut self, player: Option<i32>) {
+        for (member, answer) in &mut self.members {
+            if player.is_none_or(|player| player == *member) && *answer == Answer::Waiting {
+                *answer = Answer::Passed;
+            }
+        }
+        if !self.is_open() && self.deadline.is_some() {
+            self.deadline = Some(Instant::now());
+        }
+    }
 }
 
 #[derive(Default)]
@@ -48,8 +79,15 @@ pub(crate) struct Rolls {
     next_index: u32,
 }
 
+impl Rolls {
+    /// Whether `group` rolls for a drop.
+    pub(super) fn running(&self, group: u64) -> bool {
+        self.queues.contains_key(&group)
+    }
+}
+
 /// Sends a system message to a member.
-fn notice(player: &Player, name: &str, params: &[(&str, &str)]) -> io::Result<()> {
+pub(super) fn notice(player: &Player, name: &str, params: &[(&str, &str)]) -> io::Result<()> {
     for frame in system_message(name, params)? {
         send(player, frame);
     }
@@ -57,49 +95,45 @@ fn notice(player: &Player, name: &str, params: &[(&str, &str)]) -> io::Result<()
 }
 
 impl Directory {
-    /// Starts a dice roll for `drop` when `looter`'s party rolls for it: the looting rule is
-    /// dice, the item is rare enough (`grade`, or `gear` with `rareEquipment`) and another
-    /// member is in the space. Gives the drop back when no roll starts.
-    pub fn start_roll(
+    /// Starts a roll for `drop` among the members `near` it, of whom `rolling` take part. A
+    /// party that already rolls hears how many drops wait.
+    pub(super) fn start_roll(
         &mut self,
         online: &Online,
-        looter: i32,
+        group: u64,
         drop: LootDrop,
-        (grade, gear): (u8, bool),
-    ) -> io::Result<Option<LootDrop>> {
-        let Some(group) = self.group(looter) else {
-            return Ok(Some(drop));
-        };
-        let rare = self.looting.get(&group).is_some_and(|(settings, _)| {
-            settings.MethodRare == DICE
-                && ((grade > 0 && i32::from(grade) >= settings.RareGrade)
-                    || (settings.RareEquipment && gear))
-        });
-        let Some(picker) = online.players.get(&looter) else {
-            return Ok(Some(drop));
-        };
-        let members: Vec<(i32, Answer)> = self.groups[&group]
-            .iter()
-            .filter_map(|member| online.players.get(&member.id))
-            .filter(|member| online.same_space(picker, member))
-            .map(|member| (member.id, Answer::Waiting))
-            .collect();
-        if drop.rolled || !rare || members.len() < 2 {
-            return Ok(Some(drop));
-        }
+        (near, rolling): (Vec<i32>, Vec<i32>),
+    ) -> io::Result<()> {
         self.rolls.next_index = self.rolls.next_index.wrapping_add(1).max(1);
-        let roll = Roll {
+        let members = near
+            .into_iter()
+            .map(|member| {
+                let answer = if rolling.contains(&member) {
+                    Answer::Waiting
+                } else {
+                    Answer::Excluded
+                };
+                (member, answer)
+            })
+            .collect();
+        let queue = self.rolls.queues.entry(group).or_default();
+        queue.push_back(Roll {
             index: self.rolls.next_index,
             drop,
             members,
             deadline: None,
-        };
-        let queue = self.rolls.queues.entry(group).or_default();
-        queue.push_back(roll);
+        });
         if queue.len() == 1 {
-            self.show_roll(online, group)?;
+            return self.show_roll(online, group);
         }
-        Ok(None)
+        let waiting = S_UPDATE_BIDDING_COUNT {
+            Count: queue.len() as i32 - 1,
+        }
+        .encode()?;
+        for member in &self.groups[&group] {
+            send(member, waiting.clone());
+        }
+        Ok(())
     }
 
     /// Shows the first queued roll of `group` to its members.
@@ -111,22 +145,27 @@ impl Directory {
         let Some(roll) = queue.front_mut() else {
             return Ok(());
         };
-        roll.deadline = Some(Instant::now() + ROLL_TIME);
-        let frame = S_ASK_BIDDING_RARE_ITEM {
+        if !roll.is_open() {
+            // Everybody who could roll has left the party meanwhile.
+            roll.deadline = Some(Instant::now());
+            return Ok(());
+        }
+        let time = roll_time();
+        roll.deadline = Some(Instant::now() + time);
+        let mut question = S_ASK_BIDDING_RARE_ITEM {
             Options: Vec::new(),
             Index: roll.index as i32,
             Method: DICE,
             Item: roll.drop.item_id,
             Amount: roll.drop.amount,
-            Duration: ROLL_TIME.as_secs() as i32,
-            CanBid: 1,
+            Duration: time.as_secs() as i32,
             Remaining: remaining,
             ..Default::default()
-        }
-        .encode()?;
-        for (member, _) in &roll.members {
+        };
+        for (member, answer) in &roll.members {
             if let Some(player) = online.players.get(member) {
-                send(player, frame.clone());
+                question.CanBid = (*answer == Answer::Waiting).into();
+                send(player, question.encode()?);
             }
         }
         Ok(())
@@ -166,16 +205,15 @@ impl Directory {
             .map(|p| p.name.clone())
             .unwrap_or_default();
         if rolls {
-            let value = loop {
-                let value = (getrandom::u32().unwrap_or(0) % 100) as i32 + 1;
-                if !roll
-                    .members
-                    .iter()
-                    .any(|&(_, answer)| answer == Answer::Rolled(value))
-                {
-                    break value;
-                }
-            };
+            let taken: Vec<i32> = roll
+                .members
+                .iter()
+                .filter_map(|&(_, answer)| match answer {
+                    Answer::Rolled(value) => Some(value),
+                    _ => None,
+                })
+                .collect();
+            let value = distinct_roll(&taken);
             roll.members[position].1 = Answer::Rolled(value);
             let thrown = S_RESULT_BIDDING_DICE_THROW {
                 PlayerId: player as u32,
@@ -215,11 +253,7 @@ impl Directory {
                 }
             }
         }
-        if roll
-            .members
-            .iter()
-            .any(|&(_, answer)| answer == Answer::Waiting)
-        {
+        if roll.is_open() {
             return Ok(None);
         }
         self.finish_roll(online, group)
@@ -295,39 +329,28 @@ impl Directory {
                 send(player, result.clone());
             }
         }
-        roll.drop.rolled = true;
-        if let Some(winner) = winner {
-            roll.drop.owners = vec![winner];
-            if let Some(player) = online.players.get(&winner) {
-                match player
-                    .work_mailbox
-                    .try_send(WorkEvent::RollWon(Box::new(roll.drop)))
-                {
-                    Ok(()) => return Ok(None),
-                    Err(error) => {
-                        let WorkEvent::RollWon(drop) = error.into_inner() else {
-                            return Ok(None);
-                        };
-                        return Ok(Some(*drop));
-                    }
-                }
-            }
-        } else {
-            roll.drop.owners = roll.members.iter().map(|&(member, _)| member).collect();
-        }
-        Ok(Some(roll.drop))
+        let Some(winner) = winner else {
+            let members = roll.members.iter().map(|&(member, _)| member).collect();
+            roll.drop.hold_for(members);
+            return Ok(Some(roll.drop));
+        };
+        roll.drop.hold_for(vec![winner]);
+        Ok(award(online, winner, roll.drop))
     }
 
-    /// A member left or went offline: their open answers become passes.
+    /// Ends every roll of a party that no longer exists; the numbers thrown so far count.
+    pub(super) fn close_rolls(&mut self, group: u64) {
+        for roll in self.rolls.queues.get_mut(&group).into_iter().flatten() {
+            roll.pass_for(None);
+        }
+    }
+
+    /// A member left or went offline: they take no part in the rolls any more, even when they
+    /// already rolled.
     pub(super) fn leave_rolls(&mut self, player: i32) {
-        for queue in self.rolls.queues.values_mut() {
-            for roll in queue.iter_mut() {
-                for (member, answer) in &mut roll.members {
-                    if *member == player && *answer == Answer::Waiting {
-                        *answer = Answer::Passed;
-                    }
-                }
-            }
+        for roll in self.rolls.queues.values_mut().flatten() {
+            roll.pass_for(Some(player));
+            roll.members.retain(|&(member, _)| member != player);
         }
     }
 }

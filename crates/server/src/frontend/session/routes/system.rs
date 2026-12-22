@@ -161,7 +161,7 @@ pub(super) async fn system(
     let frames = match code {
         opcode::C_EXIT => {
             if let Some(visit) = session.visit.take() {
-                visit.close().await;
+                ctx.close_visit(visit).await;
             }
             vec![
                 S_PREPARE_EXIT::default().encode()?,

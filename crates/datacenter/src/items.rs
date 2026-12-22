@@ -106,6 +106,16 @@ pub struct ItemCatalog {
     /// Items players cannot pass on (`ItemData@tradable="false"`).
     #[serde(default)]
     pub(crate) untradable: BTreeSet<u32>,
+    /// Items that bind to whoever receives them (`ItemData@boundType="Loot"`).
+    #[serde(default)]
+    pub(crate) bind_on_pickup: BTreeSet<u32>,
+    /// Items that only serve quests (`ItemData@combatItemType="QUEST"`).
+    #[serde(default)]
+    pub(crate) quest_items: BTreeSet<u32>,
+    /// The classes that can use an item (`ItemData@requiredClass`), one bit per class index;
+    /// items for everybody are left out.
+    #[serde(default, serialize_with = "serialize_ordered")]
+    pub(crate) class_masks: HashMap<u32, u32>,
     #[serde(skip)]
     use_effects: HashMap<u32, ItemUseEffect>,
     /// Drops that take effect when picked up (`combatItemType="IMMEDIATE"`, such as motes).
@@ -212,6 +222,9 @@ impl ItemCatalog {
             passivities: HashMap::new(),
             rare_grades: HashMap::new(),
             untradable: BTreeSet::new(),
+            bind_on_pickup: BTreeSet::new(),
+            quest_items: BTreeSet::new(),
+            class_masks: HashMap::new(),
             equipment: equipment
                 .into_iter()
                 .map(|row| (row.item_id, row.item_level))
@@ -247,6 +260,22 @@ impl ItemCatalog {
     /// Whether players may pass `template` on to each other (`ItemData@tradable`).
     pub fn is_tradable(&self, template: u32) -> bool {
         !self.untradable.contains(&template)
+    }
+
+    /// Whether `template` binds to the player who picks it up.
+    pub fn binds_on_pickup(&self, template: u32) -> bool {
+        self.bind_on_pickup.contains(&template)
+    }
+
+    pub fn is_quest_item(&self, template: u32) -> bool {
+        self.quest_items.contains(&template)
+    }
+
+    /// Whether a character of `class` can use `template`.
+    pub fn fits_class(&self, template: u32, class: i32) -> bool {
+        self.class_masks
+            .get(&template)
+            .is_none_or(|mask| (0..32).contains(&class) && mask >> class & 1 != 0)
     }
 
     /// Gear: an item with an equipment level and no use cooldown (consumables have one).

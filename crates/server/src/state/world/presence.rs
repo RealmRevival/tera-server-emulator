@@ -84,9 +84,9 @@ impl Visit {
             .update_position(self.character().Id, zone, xyz)
     }
 
-    /// Who may pick up the drops of this player's kill, by the party's looting rule: party
-    /// members in the same world space take part.
-    pub fn loot_owners(&self) -> Vec<i32> {
+    /// Who may pick up the drops of this player's kill: the party members in the same world
+    /// space, with the looting rule that shares them.
+    pub fn drop_owners(&self) -> crate::party::DropOwners {
         let me = self.character().Id;
         let space = self.world_space();
         let present: Vec<i32> = {
@@ -98,7 +98,7 @@ impl Visit {
                 .map(|player| player.id)
                 .collect()
         };
-        self.parties.lock().loot_owners(me, &present)
+        self.parties.lock().drop_owners(me, &present)
     }
 
     /// Whether the living player with `target` game ID shares this player's world space.
@@ -157,19 +157,21 @@ impl Visit {
             .offer_quest(&self.online.lock(), self.character().Id, quest_id, title)
     }
 
-    /// Hands a picked-up drop to the party's dice roll when it rolls for it; gives the drop
-    /// back otherwise.
-    pub fn start_party_roll(
-        &self,
-        drop: crate::npcs::LootDrop,
-    ) -> io::Result<Option<crate::npcs::LootDrop>> {
-        let rarity = (
-            self.catalog.items.rare_grade(drop.item_id),
-            self.catalog.items.is_gear(drop.item_id),
-        );
-        self.parties
-            .lock()
-            .start_roll(&self.online.lock(), self.character().Id, drop, rarity)
+    /// Lets the looting rule of the party the drop fell to decide who receives it.
+    pub fn pick_up(&self, drop: crate::npcs::LootDrop) -> io::Result<crate::party::Pickup> {
+        self.parties.lock().pick_up(
+            &self.online.lock(),
+            &self.catalog.items,
+            self.character().Id,
+            drop,
+        )
+    }
+
+    /// Shows the party whether this player is in combat.
+    pub(crate) fn publish_combat(&self, in_combat: bool) {
+        if let Some(player) = self.online.lock().players.get_mut(&self.character().Id) {
+            player.in_combat = in_combat;
+        }
     }
 
     pub fn take_quest_share(&self) -> Option<(i32, i32)> {

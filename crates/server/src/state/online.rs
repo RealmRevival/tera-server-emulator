@@ -45,6 +45,8 @@ pub struct Player {
     pub skill_hit_invincibility: Option<SkillHitWindow>,
     /// Held defence skill and the last block it made.
     pub block: Block,
+    /// The combat stance the player shows.
+    pub in_combat: bool,
     /// When an NPC last damaged this player (PvE damage-taken time); it
     /// starts and holds the combat stance. Cleared when the stance ends.
     pub pve_damaged_at: Option<std::time::Instant>,
@@ -297,8 +299,10 @@ pub enum WorkEvent {
         quest: i32,
         task: i32,
     },
-    /// The player won a party dice roll: the drop goes into their bag.
-    RollWon(Box<crate::npcs::LootDrop>),
+    /// The party's looting rule gives this player a drop: it goes into their bag.
+    Loot(Box<crate::npcs::LootDrop>),
+    /// This player's part of the gold a party member picked up.
+    GoldShare(u32),
     /// Another player (character ID) inspects this one: send them the paperdoll.
     Inspect {
         viewer: i32,

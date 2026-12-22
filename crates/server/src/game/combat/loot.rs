@@ -2,6 +2,7 @@
 //! Loot pickup, kill rewards and kill objectives.
 
 use super::*;
+use crate::party::Pickup;
 
 /// Builds the native TERA item-acquisition popup (`S_SYSTEM_MESSAGE_LOOT_ITEM`, `@379`).
 pub(crate) fn loot_item_popup(player_name: &str, item_id: u32, amount: i32) -> io::Result<Vec<u8>> {
@@ -35,11 +36,35 @@ pub(super) async fn handle_loot(
     let Some(drop) = npcs.lock().claim_drop(space, req.GameId, owner, xyz) else {
         return Ok(Vec::new());
     };
-    // A rare drop of a party that rolls for them waits for the roll instead.
-    let Some(drop) = visit.start_party_roll(drop)? else {
-        return Ok(Vec::new());
-    };
-    take_drop(db, catalog, npcs, visit, drop).await
+    match visit.pick_up(drop)? {
+        Pickup::Take(drop) => take_drop(db, catalog, npcs, visit, drop).await,
+        Pickup::Settled => Ok(Vec::new()),
+        Pickup::Stays(drop, reason) => {
+            npcs.lock().restore_drop(drop);
+            reason.map_or_else(|| Ok(Vec::new()), |name| system_message(name, &[]))
+        }
+    }
+}
+
+/// This player's part of the gold a party member picked up.
+pub(crate) async fn take_gold(
+    db: Database,
+    catalog: Arc<RuntimeCatalog>,
+    visit: &mut Visit,
+    amount: u32,
+) -> io::Result<Vec<Vec<u8>>> {
+    let owner = visit.character().Id;
+    with_database(db.clone(), move |store| {
+        store
+            .grant_loot(owner, GOLD_ITEM_ID, amount, GOLD_ITEM_ID)
+            .map_err(io::Error::other)
+    })
+    .await?;
+    let mut frames = system_message("SMT_LOOTED_MONEY", &[("Money", &amount.to_string())])?;
+    frames.extend(inventory::initial(db.clone(), catalog.clone(), visit).await?);
+    let event = crate::achievements::Event::MoneyEarned(i64::from(amount));
+    frames.extend(crate::achievements::record(db, catalog, visit, &[event]).await?);
+    Ok(frames)
 }
 
 /// Grants a drop already removed from the registry (pickup, or the GM `lootitem`).
@@ -199,7 +224,7 @@ pub(crate) async fn on_monster_killed(
 
     // 3. Spawn loot drops once for the killer's party.
     let space = visit.world_space();
-    let owners = visit.loot_owners();
+    let owners = visit.drop_owners();
     let killer_name = visit.character().Name.clone();
     let drop_frames =
         npcs.lock()
