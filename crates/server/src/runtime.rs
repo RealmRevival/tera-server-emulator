@@ -52,6 +52,12 @@ pub async fn spawn_server(config: ServerConfig) -> io::Result<RunningServer> {
             .limit_stacks(move |item| catalog.items.max_stack(item))
             .map_err(io::Error::other)?;
     }
+    let binding = config.catalog.clone();
+    config
+        .db
+        .lock()
+        .bind_on_pickup(move |item| binding.items.binds_on_pickup(item))
+        .map_err(io::Error::other)?;
 
     let [listener, status_listener] = emu_runtime::bind_all([
         ("game", config.host.as_str(), config.game_port),

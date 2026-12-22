@@ -127,6 +127,10 @@ fn read_items(
                 items.wearers.entry(id).or_insert(wearers);
             }
         }
+        let bound = row.text("boundType");
+        if bound.eq_ignore_ascii_case("Equip") {
+            items.bound_when_worn.insert(id);
+        }
         if kind == "CUSTOM"
             && let Some(part) = CrystalPart::parse(row.text("requiredEquipmentType"))
             && let Some((passivities, chance)) = effects.get(&row.number("linkCustomizingId"))
@@ -135,7 +139,7 @@ fn read_items(
                 part,
                 passivities: passivities.clone(),
                 death_chance: if chance.is_finite() { *chance } else { 0.0 },
-                binds: row.text("boundType") == "EquipToItem",
+                binds: bound.eq_ignore_ascii_case("EquipToItem"),
             });
         }
         if kind.starts_with("EQUIP_") {

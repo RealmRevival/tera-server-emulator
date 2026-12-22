@@ -170,7 +170,8 @@ Everything below passes headless or encrypted loopback tests but has not been co
 - [ ] Action-specific hit cylinders and the projection geometry of other skill categories (walk reachability, path graphs, object-NPC body collision, height snapping, the speed check and fall recall are in place).
 - [ ] Perfect blocks with their counter-hit, attack skills that block while they run (`Defence@superArmor`), effects triggered by a block (passivities 210 and 252, abnormality effects 181-184), and the animations of a broken guard and Shield Wall.
 - [ ] Item options, randomly drawn enchant effects and masterwork gear: the state per item exists, but nothing fills, sends or grants it. `WornItem` (stat inputs) and `ItemDetails` (item packets) are the places to add them. Mail refuses items with such state.
-- [ ] Crystals run headless; confirm attaching, taking out, binding and the loss on death on desktop. Missing: crystal effects 51, 52 (regeneration), 105, 106, 169, 201, 208, 224 and 225, and 102 with condition 18 (critical hits taken), crystal fusion (contract 70), and binding of gear through contract 32.
+- [ ] Binding of gear runs headless; confirm the question and the bar on desktop. Missing: unbinding (contract 75).
+- [ ] Crystals run headless; confirm attaching, taking out, binding and the loss on death on desktop. Missing: crystal effects 51, 52 (regeneration), 105, 106, 169, 201, 208, 224 and 225, and 102 with condition 18 (critical hits taken), and crystal fusion (contract 70).
 - [ ] The passivities of crystals, item options, randomly drawn enchant effects and masterwork gear, once items carry them. Crystals also need the rule that only the first passivity of a kind works.
 - [ ] The level gap of the critical chance for attacking monsters and between players, and the level compensation of some dungeons.
 - [ ] Physical and magical attack and defence of the bosses only GF has (no source).

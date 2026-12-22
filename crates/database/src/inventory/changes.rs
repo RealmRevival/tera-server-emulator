@@ -42,8 +42,9 @@ pub(crate) fn max_stack(connection: &Connection, item: u32) -> Result<u32> {
         .query_row([item], |row| row.get(0))
 }
 
-/// [`add_item`] for copies that are all `bound` to the character or all free. The two never
-/// share a stack.
+/// [`add_item`] for copies that are all `bound` to the character or all free, except that those
+/// of a kind that binds on pickup ([`crate::Store::bind_on_pickup`]) are always bound. The two
+/// never share a stack.
 pub(crate) fn add_copies(
     tx: &impl WriteScope,
     owner: i32,
@@ -55,6 +56,10 @@ pub(crate) fn add_copies(
         return Ok(false);
     }
     let max_stack = max_stack(tx, item)?;
+    let bound = bound
+        || tx
+            .prepare_cached("SELECT binds_on_pickup(?1)")?
+            .query_row([item], |row| row.get(0))?;
     let open: Vec<(i64, u32)> = tx
         .prepare_cached(&format!(
             "SELECT db_id,amount FROM inventory_items
@@ -155,7 +160,7 @@ pub(super) fn remove_from_container(
 }
 
 /// Takes `amount` out of a stack to sell. There is no buying back, so what is on the item goes
-/// with it; only crystals are items of their own and must be taken out first.
+/// with it, also the binding; only crystals are items of their own and must be taken out first.
 pub(crate) fn remove_sale(
     tx: &Transaction<'_>,
     owner: i32,
@@ -168,7 +173,7 @@ pub(crate) fn remove_sale(
         .query_row(
             &format!(
                 "SELECT amount FROM inventory_items WHERE character_id=?1 AND db_id=?2
-                 AND item_id=?3 AND container=0 AND soulbound=0 AND enchant=0
+                 AND item_id=?3 AND container=0 AND enchant=0
                  AND (?4 IS NULL OR slot=?4) AND {NO_CRYSTALS}"
             ),
             params![owner, db_id, item, expected_slot],

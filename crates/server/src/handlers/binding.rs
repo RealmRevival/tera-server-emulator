@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-//! Binding a crystal to gear (contract 32). The client asks for it instead of moving a crystal
-//! that binds, shows its own question once the server agrees, and a bar of five seconds after
-//! the answer. The crystal then sits in the gear and belongs to its kind.
-//!
-//! The client uses the same contract for gear that binds when it is worn, which is not handled.
+//! Binding an item (contract 32): gear that binds when it is worn, and crystals that bind to
+//! their gear. The client asks for the contract instead of moving such an item as long as it is
+//! not bound, shows its own question once the server agrees, and a bar of five seconds after the
+//! answer. Then the item is worn or sits in the gear, and is bound.
 
 use std::{
     io,
@@ -20,9 +19,9 @@ use tera_protocol::{
     wire::{Packet, Record},
 };
 
-use super::enchanting::{cancelled, may_open, may_work};
+use super::enchanting::{cancelled, may_work};
 use crate::{
-    inventory::{self, crystals::Gear},
+    inventory::{self, Consent},
     persistence::{Database, with_database},
     social::system_message,
     world::{StackRef, Visit},
@@ -33,14 +32,14 @@ pub(super) const CONTRACT: i32 = 32;
 const DATA: usize = 24;
 static NEXT_ID: AtomicI32 = AtomicI32::new(20000);
 
-/// A crystal the player was asked about.
+/// An item the player was asked about.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Binding {
     pub id: i32,
-    crystal: i64,
-    /// The same crystal as other contracts name it.
+    item: i64,
+    /// The same item as other contracts name it.
     stack: StackRef,
-    gear: Gear,
+    consent: Consent,
 }
 
 impl Binding {
@@ -92,7 +91,7 @@ pub async fn dispatch(
             };
             visit.contracts.binding = None;
             let mut frames = if may_work(visit) {
-                inventory::bind_crystal(db, catalog, visit, contract.crystal, contract.gear).await?
+                inventory::bind(db, catalog, visit, contract.item, contract.consent).await?
             } else {
                 system_message("SMT_CANNOT_CONTINUE_CONTRACT", &[])?
             };
@@ -101,6 +100,11 @@ pub async fn dispatch(
         }
         _ => Ok(None),
     }
+}
+
+/// Whether the player can be asked now. Moving later does not take the question back.
+fn may_ask(visit: &Visit) -> bool {
+    may_work(visit) && !visit.moving() && visit.reacting().is_none() && !visit.flying()
 }
 
 async fn request_binding(
@@ -113,37 +117,38 @@ async fn request_binding(
         return Ok(Vec::new());
     }
     let asked = BindItemContract::read(&data, &mut 0)?;
-    if !may_open(visit) {
+    if !may_ask(visit) {
         return system_message("SMT_CANNOT_CONTINUE_CONTRACT", &[]);
     }
-    if visit.combat.in_combat() {
-        return system_message("SMT_BATTLE_CANNOT_CUSTOMIZING_ITEM_USE", &[]);
-    }
     let slot = u32::try_from(asked.EquipmentSlot).unwrap_or(0);
-    let crystal = asked.DbId as i64;
+    let item = asked.DbId as i64;
     let owner = visit.character().Id;
     let found = with_database(db.clone(), move |store| {
-        store.item(owner, crystal).map_err(io::Error::other)
+        store.item(owner, item).map_err(io::Error::other)
     })
     .await?;
     let Some(found) = found else {
         return Ok(Vec::new());
     };
-    let stack = StackRef::new(crystal, found.template);
-    if visit.contracts.attached(stack) {
+    let stack = StackRef::new(item, found.template);
+    // An older question does not stand in the way of asking again.
+    let older = visit.contracts.binding.take();
+    let used = visit.contracts.holds(stack);
+    visit.contracts.binding = older;
+    if used {
         return system_message("SMT_CANNOT_USE_ITEM_WHILE_CONTRACT", &[]);
     }
-    let gear = match inventory::may_bind_crystal(db, catalog, visit, crystal, slot).await? {
-        Some(Ok(gear)) => gear,
-        Some(Err(refusal)) => return system_message(refusal, &[]),
+    let consent = match inventory::may_bind(db, catalog, visit, item, slot).await? {
+        Some(Ok(consent)) => consent,
+        Some(Err(refused)) => return Ok(refused.frames),
         None => return Ok(Vec::new()),
     };
     let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
     visit.contracts.binding = Some(Binding {
         id,
-        crystal,
+        item,
         stack,
-        gear,
+        consent,
     });
     let contract = S_REQUEST_CONTRACT {
         SenderName: visit.character().Name.clone(),

@@ -687,7 +687,8 @@ fn unpack(tx: &impl WriteScope, owner: i32, item: &ParcelItem) -> Result<Option<
         return Ok(Some(false));
     };
     tx.execute(
-        "UPDATE inventory_items SET container=0,slot=?2 WHERE db_id=?1",
+        "UPDATE inventory_items SET container=0,slot=?2,
+                soulbound=soulbound OR binds_on_pickup(item_id) WHERE db_id=?1",
         params![item.instance, slot],
     )?;
     Ok(Some(true))

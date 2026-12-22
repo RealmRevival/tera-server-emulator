@@ -195,6 +195,13 @@ impl Store {
         })
     }
 
+    /// Puts an item on, in exchange for what is in its slot, and with `bind` binds it to the
+    /// character: both or neither.
+    pub fn wear_item(&mut self, owner: i32, movement: MoveItem, bind: bool) -> Result<bool> {
+        let outcome = self.relocate(owner, movement, 0, 0, bind)?;
+        Ok(matches!(outcome, MoveOutcome::Moved(_)))
+    }
+
     /// A zero quantity requests the whole stack. An explicit partial transfer
     /// either creates a new stack or tops up an identical stack in the chosen slot.
     pub fn move_quantity(
@@ -203,6 +210,17 @@ impl Store {
         movement: MoveItem,
         amount: u32,
         template: u32,
+    ) -> Result<MoveOutcome> {
+        self.relocate(owner, movement, amount, template, false)
+    }
+
+    fn relocate(
+        &mut self,
+        owner: i32,
+        movement: MoveItem,
+        amount: u32,
+        template: u32,
+        bind: bool,
     ) -> Result<MoveOutcome> {
         let MoveItem {
             from,
@@ -337,6 +355,12 @@ impl Store {
         )
         };
         update(source, to, slot)?;
+        if bind {
+            tx.execute(
+                "UPDATE inventory_items SET soulbound=1 WHERE db_id=?1",
+                [source],
+            )?;
+        }
         if let Some(target) = target {
             update(target.db_id, from.container, from.slot)?;
         }

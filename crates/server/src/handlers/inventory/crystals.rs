@@ -26,14 +26,6 @@ impl Inventory<'_> {
             .is_some_and(|category| category.to_ascii_lowercase().starts_with("customize_"))
     }
 
-    /// The crystal `id` in the bag.
-    pub(super) fn bag_crystal(&self, id: i64) -> io::Result<Option<Item>> {
-        let item = self.db.item(self.owner, id).map_err(io::Error::other)?;
-        Ok(item.filter(|item| {
-            item.position.container == Container::Inventory && self.is_crystal(item)
-        }))
-    }
-
     /// The worn item a crystal for `part` goes into: that in the requested slot if the crystal
     /// fits there, else the first with a free socket. `Err` when there is gear but no room.
     fn socketed_gear(
@@ -70,11 +62,14 @@ impl Inventory<'_> {
 
     /// Checks what the client shows a question about before it binds `crystal` to gear, and
     /// returns that gear.
-    pub(super) fn may_bind(
+    pub(super) fn may_attach(
         &self,
         crystal: &Item,
         requested: u32,
     ) -> io::Result<Result<Gear, &'static str>> {
+        if self.wearer.fighting {
+            return Ok(Err("SMT_BATTLE_CANNOT_CUSTOMIZING_ITEM_USE"));
+        }
         let Some(kind) = self.catalog.items.crystal(crystal.template) else {
             return Ok(Err("SMT_CUSTOMIZING_INVALID_CUSTOMIZING_ITEM"));
         };

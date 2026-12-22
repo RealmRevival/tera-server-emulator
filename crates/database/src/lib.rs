@@ -92,6 +92,7 @@ impl Store {
             journal_version,
         };
         store.limit_stacks(|_| u32::MAX)?;
+        store.bind_on_pickup(|_| false)?;
         Ok(store)
     }
 
@@ -104,6 +105,17 @@ impl Store {
             1,
             FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_DIRECTONLY,
             move |context| Ok(max_stack(context.get(0)?).clamp(1, i32::MAX as u32)),
+        )
+    }
+
+    /// Sets which items are bound to whoever receives them. Everything that adds items to a bag
+    /// keeps to it; a new store binds none. An SQL function like [`Self::limit_stacks`].
+    pub fn bind_on_pickup(&self, binds: impl Fn(u32) -> bool + Send + 'static) -> Result<()> {
+        self.connection.create_scalar_function(
+            "binds_on_pickup",
+            1,
+            FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_DIRECTONLY,
+            move |context| Ok(binds(context.get(0)?)),
         )
     }
 

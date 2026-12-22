@@ -202,6 +202,10 @@ Only desktop testers mark checkboxes. Source keys stay in Markdown comments. Unr
 
 - Catalog format 88 holds race, class, gender and level of 72,901 wearable items. Dragging, using and swapping check them and the item's own slot, which the equipment part decides (85 items whose category says otherwise are listed); 64 unique rings and earrings are worn once. The bank cannot reach the paperdoll. Nothing applies saved presets yet; `apply_preset` takes a check that its future caller must fill. Encrypted scenarios cover each refusal, both ring slots, unique rings, a full bag, a dead and a gathering player and taking off onto a used bag slot. The messages exist in the client. Unverified on desktop.
 
+## Binding (2026-12-22)
+
+- Contract 32 wears and binds gear with `boundType` `Equip`; catalog format 98 lists it (65,000 items). When the client asks was read from the client's code; a scenario sends the request byte for byte as the client writes it and checks the answer at the offsets the client reads. Encrypted scenarios cover every refusal, both ring slots, a full bag, gear worn unbound before, cancelling, two answers at once, an item moved or thrown away meanwhile, death, leaving, new logins, and selling bound gear. A store test covers binding on pickup for each way to receive an item. Trade and mail refuse bound items. Unverified on desktop.
+
 ## Crystals (2026-12-22)
 
 - Catalog format 97 holds 1,074 crystals, the sockets of 11,759 items and the kind of every passivity; compared field by field with the client's data, without a difference. Unit tests cover the sockets, the way back into the bag, a full bag, the kind rule, the draw at 36% with fixed numbers, crystalbind and a disconnect in the moment of death. Encrypted scenarios cover attaching, stats, all four item packets, every refusal, forged slots and items, requests sent at once, contract 32, battle, death by command, by a fall and by a monster, and new logins. The rules come. Nothing is verified on desktop. Which worlds spare crystals is unknown, and 9 passivity types on crystals do nothing yet (see the roadmap).

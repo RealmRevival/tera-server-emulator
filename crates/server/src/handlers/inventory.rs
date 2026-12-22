@@ -2,6 +2,7 @@
 //! Inventory synchronization (`S_INVEN`), item equip/unequip, slot moves, sorting, discard,
 //! and sub-handlers for personal warehouse and gear workshop operations.
 
+mod binding;
 pub(crate) mod crystals;
 pub(crate) mod details;
 pub(crate) mod warehouse;
@@ -12,6 +13,7 @@ use tera_database::{Container, Item, ItemSlot, MoveItem, Store};
 use tera_datacenter::{RuntimeCatalog, Wearers};
 use tera_protocol::{opcode, packets::*, wire::Packet};
 
+pub(crate) use self::binding::{Consent, bind, may_bind};
 use self::{crystals::Gear, details::ItemDetails};
 use crate::{
     persistence::{Database, with_database},
@@ -290,7 +292,7 @@ impl Inventory<'_> {
         }) else {
             return Ok(Update::default());
         };
-        self.wear(&item, 0)
+        self.wear(&item, 0, false)
     }
 
     /// The slot `item` goes to: the requested one of the two for earrings and rings, else a
@@ -353,8 +355,10 @@ impl Inventory<'_> {
     }
 
     /// Puts a carried or worn `item` on, in exchange for what is in its slot. An item that is
-    /// not worn at all changes nothing.
-    fn wear(&mut self, item: &Item, requested: u32) -> io::Result<Update> {
+    /// not worn at all changes nothing. Gear that binds when it is worn needs the player's
+    /// consent (`confirmed`, contract 32); it and what should have been bound on pickup is
+    /// bound in the same step.
+    fn wear(&mut self, item: &Item, requested: u32, confirmed: bool) -> io::Result<Update> {
         let Some(slot) = self
             .worn_slot(item, requested)?
             .filter(|_| item.amount == 1)
@@ -368,9 +372,16 @@ impl Inventory<'_> {
             let name = format!("@item:{}", item.template);
             return notice(refusal, &[("ItemName", &name)]);
         }
-        let moved = self
+        let consent = self.needs_consent(item);
+        if consent && !confirmed {
+            return notice("SMT_CANT_UNBIND_NOT_BOUND", &[]);
+        }
+        let bind = consent
+            || (item.position.container != Container::Equipment
+                && self.catalog.items.binds_on_pickup(item.template));
+        let worn = self
             .db
-            .move_item(
+            .wear_item(
                 self.owner,
                 MoveItem {
                     from: item.position,
@@ -379,9 +390,10 @@ impl Inventory<'_> {
                     swap: true,
                     expected_id: Some(item.db_id),
                 },
+                bind,
             )
             .map_err(io::Error::other)?;
-        if moved.is_none() {
+        if !worn {
             return Ok(Update::default());
         }
         self.gear_refresh(Some(
@@ -434,9 +446,10 @@ impl Inventory<'_> {
                 let other = bag.swap_remove(at);
                 if self.worn_slot(&other, worn)? == Some(worn)
                     && other.amount == 1
+                    && !self.needs_consent(&other)
                     && self.refusal(&other)?.is_none()
                 {
-                    return self.wear(&other, worn);
+                    return self.wear(&other, worn, false);
                 }
             }
             return notice("SMT_INVEN_FULL", &[]);
@@ -496,7 +509,7 @@ impl Inventory<'_> {
                 .find(|item| item.position.slot == request.FromSlot);
             return match item {
                 Some(item) if self.is_crystal(item) => self.attach(item, request.ToSlot, None),
-                Some(item) => self.wear(item, request.ToSlot),
+                Some(item) => self.wear(item, request.ToSlot, false),
                 None => Ok(Update::default()),
             };
         }
@@ -776,43 +789,6 @@ pub async fn dispatch(
         inventory.dispatch(code, &packet)
     })
     .await
-}
-
-/// Whether the crystal `id` in the bag can be bound to gear, for the question the client asks
-/// first: that gear, or the message that refuses it. `None` for anything else.
-pub(crate) async fn may_bind_crystal(
-    db: Database,
-    catalog: Arc<RuntimeCatalog>,
-    visit: &Visit,
-    id: i64,
-    slot: u32,
-) -> io::Result<Option<Result<Gear, &'static str>>> {
-    with_inventory(db, catalog, visit, move |inventory| {
-        match inventory.bag_crystal(id)? {
-            Some(item) => inventory.may_bind(&item, slot).map(Some),
-            None => Ok(None),
-        }
-    })
-    .await
-}
-
-/// Puts the crystal `id` into `gear` and binds it to that, as the player agreed, if both are
-/// still where they were.
-pub(crate) async fn bind_crystal(
-    db: Database,
-    catalog: Arc<RuntimeCatalog>,
-    visit: &mut Visit,
-    id: i64,
-    gear: Gear,
-) -> io::Result<Vec<Vec<u8>>> {
-    let update = with_inventory(db, catalog, visit, move |inventory| {
-        match inventory.bag_crystal(id)? {
-            Some(item) => inventory.attach(&item, gear.slot, Some(gear)),
-            None => notice("SMT_CANNOT_CONTINUE_CONTRACT", &[]),
-        }
-    })
-    .await?;
-    update.apply(visit).await
 }
 
 #[cfg(test)]

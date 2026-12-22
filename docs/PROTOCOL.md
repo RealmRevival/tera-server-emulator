@@ -8,7 +8,7 @@ Read from the client's own packet writers and readers; no desktop run has confir
 | --- | --- |
 | `C_MOVE_ITEM` | attaches a crystal: from the bag to container 14; the target slot is that of the gear, or 0 by right-click |
 | `C_UNEQUIP_ITEM` | takes a crystal out when its last field is the crystal's template instead of the gear's |
-| `C_REQUEST_CONTRACT` type 32 | asks to bind. Data of 24 bytes: instance (64-bit), pocket, slot, equipment slot, and 4 bytes the client leaves unset |
+| `C_REQUEST_CONTRACT` type 32 | asks to bind, instead of `C_MOVE_ITEM`, for an item whose `SoulboundStatus` in the item list is 0 and whose `boundType` is `Equip` or `EquipToItem`, by drag (with the profile slot) and by right click (slot 0). Items the paperdoll already holds are exempt (inferred). Data of 24 bytes: instance (64-bit), pocket, slot, equipment slot, and 4 bytes the client leaves unset |
 | `S_REQUEST_CONTRACT` type 32 | must carry the same 24 bytes; the client then shows its question |
 | `C_BIND_ITEM_BEGIN_PROGRESS`, `C_BIND_ITEM_EXECUTE` | prefix, contract. The first comes with the player's yes, the second after a bar of five seconds |
 | `S_CANCEL_CONTRACT` | closes the contract after binding too (inferred) |

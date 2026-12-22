@@ -760,3 +760,69 @@ fn tokens_and_goods_change_hands_together_or_not_at_all() {
     assert_eq!(buy(&mut db), TokenPurchase::TooFewTokens);
     assert_eq!(db.items(1, Container::Pocket).unwrap()[0].amount, 3);
 }
+
+#[test]
+fn every_way_to_receive_an_item_binds_those_bound_on_pickup() {
+    const BOUND: u32 = 40;
+    const FREE: u32 = 41;
+    let mut db = store();
+    db.limit_stacks(|item| if item == 10 { 10 } else { 1 })
+        .unwrap();
+    // One lies in the mailbox from before.
+    let parcel = |item_id| crate::NewParcel {
+        sender: "Mail",
+        title: "",
+        body: "",
+        money: 0,
+        item_id,
+        item_amount: 1,
+    };
+    let letters = [BOUND, FREE].map(|item| db.create_parcel(1, &parcel(item)).unwrap().unwrap());
+    db.bind_on_pickup(|item| item == BOUND).unwrap();
+    let mut bags = 0;
+    let mut received = |db: &mut Store, way: &str| {
+        bags += 1;
+        let bag = db.items(1, Container::Inventory).unwrap();
+        let of = |kind| -> Vec<bool> {
+            let kind = bag.iter().filter(|item| item.template == kind);
+            kind.map(|item| item.soulbound).collect()
+        };
+        assert_eq!(of(BOUND), vec![true; bags], "{way}");
+        assert_eq!(of(FREE), vec![false; bags], "{way}");
+    };
+    db.exchange(1, &[(10, 5), (BOUND, 1), (FREE, 1)], 0)
+        .unwrap()
+        .unwrap();
+    received(&mut db, "a quest reward or the web shop");
+    for item in [BOUND, FREE] {
+        db.grant_loot(1, item, 1, 0).unwrap().unwrap();
+    }
+    received(&mut db, "loot");
+    let goods = [(BOUND, 1), (FREE, 1)];
+    assert!(db.commit_storefront(1, &goods, &[], -5).unwrap());
+    received(&mut db, "a merchant");
+    let bought = db.buy_with_tokens(1, 10, 1, &goods).unwrap();
+    assert_eq!(bought, crate::TokenPurchase::Bought);
+    received(&mut db, "a token shop");
+    for (node, item) in [(1, BOUND), (2, FREE)] {
+        assert!(db.harvest(1, node, item, 1, 0, 1).unwrap());
+    }
+    received(&mut db, "gathering");
+    for letter in letters {
+        let taken = db.claim_parcel(1, letter).unwrap();
+        assert!(matches!(taken, crate::TakeParcel::Taken { .. }));
+    }
+    received(&mut db, "mail");
+    let given = [BOUND, FREE].map(|item| crate::QuestItemChange {
+        item,
+        amount: 7,
+        mode: crate::QuestItemMode::RestoreMissing,
+    });
+    let start = crate::QuestStart {
+        id: 1,
+        step: 1,
+        target_count: 1,
+    };
+    assert!(db.accept_quest_with_items(1, start, &given).unwrap());
+    received(&mut db, "a quest item");
+}

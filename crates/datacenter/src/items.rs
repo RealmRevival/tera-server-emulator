@@ -311,6 +311,10 @@ pub struct ItemCatalog {
     /// Items a character wears only once (`ItemData@uniqueEquippedItem`).
     #[serde(default)]
     pub(crate) unique: BTreeSet<u32>,
+    /// Gear bound to whoever wears it, which the player has to agree to
+    /// (`ItemData@boundType="Equip"`).
+    #[serde(default)]
+    pub(crate) bound_when_worn: BTreeSet<u32>,
     #[serde(default, serialize_with = "serialize_ordered")]
     pub(crate) crystals: HashMap<u32, Crystal>,
     /// Sockets of gear that has any (`EquipmentData@countOfSlot`).
@@ -502,6 +506,7 @@ impl ItemCatalog {
             wearers: HashMap::new(),
             slots: HashMap::new(),
             unique: BTreeSet::new(),
+            bound_when_worn: BTreeSet::new(),
             crystals: HashMap::new(),
             sockets: HashMap::new(),
             battlefields: BTreeSet::new(),
@@ -557,6 +562,11 @@ impl ItemCatalog {
     /// Whether a character wears item `template` only once.
     pub fn is_unique(&self, template: u32) -> bool {
         self.unique.contains(&template)
+    }
+
+    /// Whether item `template` is bound to whoever wears it, after a question.
+    pub fn binds_when_worn(&self, template: u32) -> bool {
+        self.bound_when_worn.contains(&template)
     }
 
     pub fn crystal(&self, template: u32) -> Option<&Crystal> {

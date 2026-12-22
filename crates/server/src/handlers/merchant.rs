@@ -194,7 +194,6 @@ impl Merchant {
                 item.position.slot == row.Slot
                     && item.template == row.ItemId
                     && item.enchant == 0
-                    && !item.soulbound
                     && item.state.crystals.is_empty()
             }) else {
                 return Ok(Vec::new());
