@@ -553,3 +553,71 @@ async fn kill_closes_the_old_hunt_before_switching_to_talk_and_keeps_other_hunts
     drop(client);
     server.await.unwrap();
 }
+
+/// Bosses have up to ten trillion HP: every packet and the bar keep the whole number.
+#[tokio::test]
+async fn a_boss_with_hp_above_32_bits_shows_and_loses_all_of_it() {
+    const MAX: i64 = 9_999_999_827_968;
+    let dir = tempfile::tempdir().unwrap();
+    let db = empty_inventory_fixture(&dir.path().join("test.db"));
+    for (name, text) in [
+        (
+            "player_skills.json",
+            r#"[{"TemplateId":10101,"SkillId":10100,
+            "AttackRange":300.0,"AttackAngle":360.0,"DamageMultiplier":1.0,"StageDurationsMs":[150]}]"#
+                .to_owned(),
+        ),
+        // A boss whose gauge has 30 bars.
+        (
+            "npcs.tsv",
+            format!("header\n34\t2002\t31\t1\t{MAX}\t1\t0\tBoss\n"),
+        ),
+        (
+            "spawns.tsv",
+            "header\n5\t34\t2002\t16300\t1253\t-4410\n".to_owned(),
+        ),
+    ] {
+        std::fs::write(dir.path().join(name), text).unwrap();
+    }
+    let catalog = RuntimeCatalog::from_cache(dir.path()).unwrap();
+    let (address, server) = host_test_world(db, Arc::new(catalog), None, 1).await;
+    let mut client = TestClient::connect(address, "first", 1).await;
+    let boss = client.receive_next::<S_SPAWN_NPC>().await;
+    assert_eq!(boss.MaxHp, MAX);
+    client
+        .send(C_REQUEST_BOSS_GAGE_INFO {
+            GameId: boss.GameId,
+        })
+        .await;
+    let gauge = client.receive_next::<S_BOSS_GAGE_INFO>().await;
+    assert_eq!((gauge.CurHp, gauge.MaxHp), (MAX, MAX));
+    let bars = client.receive_next::<S_BOSS_GAGE_STACK_INFO>().await;
+    assert_eq!(bars.Stack, 30);
+    client
+        .send(C_START_SKILL {
+            SkillId: (1u64 << 28) | 10100,
+            X: 16260.0,
+            Y: 1253.0,
+            Z: -4410.0,
+            DestX: boss.X,
+            DestY: boss.Y,
+            DestZ: boss.Z,
+            Target: boss.GameId,
+            ..Default::default()
+        })
+        .await;
+    let damage = client.receive_next::<S_EACH_SKILL_RESULT>().await.Value;
+    assert!(damage > 0);
+    let left = MAX - damage;
+    let change = client.receive_next::<S_CREATURE_CHANGE_HP>().await;
+    assert_eq!(
+        (change.CurHp, change.MaxHp, change.Diff),
+        (left, MAX, -damage)
+    );
+    let bar = client.receive_next::<S_SHOW_HP>().await;
+    assert_eq!((bar.CurHp, bar.MaxHp), (left, MAX));
+    let gauge = client.receive_next::<S_BOSS_GAGE_INFO>().await;
+    assert_eq!((gauge.CurHp, gauge.MaxHp), (left, MAX));
+    drop(client);
+    server.await.unwrap();
+}

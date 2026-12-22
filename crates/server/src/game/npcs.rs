@@ -387,6 +387,12 @@ impl SpawnedNpc {
         ((self.hp * 5 + self.max_hp - 1) / self.max_hp).clamp(1, 5) as i16
     }
 
+    /// HP as a share of the maximum. Divided in 64 bits: bosses have more HP than an `f32`
+    /// counts exactly.
+    fn health_ratio(&self) -> f32 {
+        (self.hp as f64 / self.max_hp.max(1) as f64) as f32
+    }
+
     pub fn can_be_attacked(&self) -> bool {
         !self.template.is_villager
     }

@@ -49,6 +49,7 @@ Everything below passes headless or encrypted loopback tests but has not been co
 - [ ] **Abnormality lifecycle**: a stance change swaps both of its icons; a potion keeps its remaining time over a teleport and a relog; death removes ordinary buffs and keeps Adoration; stack counters show their number.
 - [ ] Class combo chains, starting with the Warrior Scythe and the Brawler Quick Dash follow-ups. [Skill connections](docs/PROTOCOL.md#skill-connections-and-combo-chains-2026-12-04)
 - [ ] Damage and critical numbers: 46 (92 critical) for a level 3 Warrior's first combo hit on Varkas, 59 for Varkas's basic attack.
+- [ ] HP bars and boss gauges of bosses above 2,147,483,647 HP (982:3000 has 19.2 billion).
 - [ ] Fireball, Backstep and Anya's Doll rendering; launch and hit timing, NPC HP bars, cooldown sweeps and passive labels.
 - [ ] A knockdown by Varkas and its position reports, getting up with Retaliate and by moving, the death panel, revive and applied equipment.
 - [ ] Combat stance: weapons draw when hit while idle or when a party member in the zone is hit, and sheathe after 15 s without PvE damage while kiting.
@@ -127,7 +128,7 @@ Everything below passes headless or encrypted loopback tests but has not been co
 - [x] Physical and magical attack and defence of 521 end-game monsters, with the type factors of NPC skills and the abnormalities that change them.
 - [x] Level gap, class ratios and low-level balance of finished hits.
 - [ ] The level gap of the critical chance for attacking monsters and between players, and the level compensation of some dungeons.
-- [ ] Such stats for the bosses only GF has (no source), monster HP above 2,147,483,647 (cut by the extractor), the resistance cut of Debilitate and four other class debuffs (GF ships 0), and abnormalities on the power, endurance and critical stats of monsters.
+- [ ] Such stats for the bosses only GF has (no source), the resistance cut of Debilitate and four other class debuffs (GF ships 0), and abnormalities on the power, endurance and critical stats of monsters.
 - [ ] Masterwork stat bonuses (need state per item), and the base value record the client reads for Mahtnan and Frost Flower gear.
 - [ ] Passivity conditions on the kind of reaction (stagger, knockdown), abnormalities of the target and critical hits taken; internal cooldowns. The strength of applied and received abnormalities (162, 228), damage reflection (203), HP and MP over time from gear (51, 52), critical resistance (105, 111), healing received (110, 169) and summon bonuses (227).
 - [ ] Validate damage formulas, rounding, per-NPC critical stats, effect stacking and further glyph and abnormality types against GF evidence. [Hardcoded value audit](docs/GENERALIZATION.md#hardcoded-value-audit-2026-12-03)
