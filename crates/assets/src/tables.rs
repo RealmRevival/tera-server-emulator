@@ -21,6 +21,8 @@ macro_rules! tables {
 tables! {
     ITEM_SECTIONS => "area/item_sections.tsv",
     FALL_TELEPORTS => "area/fall_teleport.tsv",
+    REVIVE_POINTS => "area/revive_points.tsv",
+    SCROLL_POINTS => "area/scroll_points.tsv",
     ABNORMALITY_MAX_STACKS => "combat/abnormality_max_stacks.tsv",
     ABNORMALITY_STACK_TRIGGERS => "combat/abnormality_stack_triggers.tsv",
     BOSS_GAUGE_LAYERS => "combat/boss_gauge_layers.tsv",
@@ -56,6 +58,7 @@ tables! {
     PASSIVITY_EFFECTS => "coverage/passivity_effects.tsv",
     QUEST_TASKS => "coverage/quest_tasks.tsv",
     ITEM_LEVELS => "progression/item_levels.tsv",
+    REUSABLE_TRAVEL_ITEMS => "services/reusable_travel_items.tsv",
     MERCHANT_ITEMS => "services/merchant_items.tsv",
     DUNGEONS => "services/dungeons.tsv",
     DUNGEON_CLEARS => "services/dungeon_clears.tsv",

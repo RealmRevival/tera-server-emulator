@@ -37,6 +37,19 @@ pub enum EvolveOutcome {
     NoMaterial,
 }
 
+/// One way to pay for a journey.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Fare {
+    Gold(i64),
+    /// One piece of an item, or a certain stack of it.
+    Item {
+        item: u32,
+        db_id: Option<i64>,
+    },
+    /// An item that must be in the bag and stays there.
+    Pass(u32),
+}
+
 impl Store {
     pub fn progression(&self, owner: i32) -> Result<Option<CharacterProgression>> {
         self.connection
@@ -426,6 +439,46 @@ impl Store {
             params![owner, continent],
             |row| row.get(0),
         )
+    }
+
+    /// Saves where a journey ends and takes the first of `fares` the character can pay, both or
+    /// neither; no fares at all make it free. Returns whether the character may leave.
+    pub fn depart(
+        &mut self,
+        owner: i32,
+        (zone, xyz): (i32, [f32; 3]),
+        heading: i16,
+        fares: &[Fare],
+    ) -> Result<bool> {
+        let tx = self
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let mut paid = fares.is_empty();
+        for fare in fares {
+            paid = match *fare {
+                Fare::Gold(price) => price >= 0 && change_balance(&tx, owner, -price)?.is_some(),
+                Fare::Item { item, db_id } => consume_inventory_item(&tx, owner, item, db_id)?,
+                Fare::Pass(item) => tx.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM inventory_items
+                     WHERE character_id=?1 AND container=0 AND item_id=?2)",
+                    params![owner, item],
+                    |row| row.get(0),
+                )?,
+            };
+            if paid {
+                break;
+            }
+        }
+        if !paid
+            || tx.execute(
+                "UPDATE characters SET zone_id=?2,x=?3,y=?4,z=?5,heading=?6 WHERE id=?1",
+                params![owner, zone, xyz[0], xyz[1], xyz[2], heading],
+            )? != 1
+        {
+            return Ok(false);
+        }
+        tx.commit()?;
+        Ok(true)
     }
 
     /// The positions a character saved for `C_TELEPORT_TO_POS`, in list order.

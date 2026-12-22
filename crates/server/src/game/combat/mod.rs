@@ -8,7 +8,7 @@ mod target_bars;
 use target_bars::TargetBars;
 mod dispatch;
 pub use dispatch::dispatch;
-pub use skills::play_item_skill;
+pub use skills::{Reading, play_item_skill, read_scroll};
 mod effects;
 use effects::{compute_hp_level, dist_sq, encode_action_skill_id, is_valid_coord, stage_delay_ms};
 
@@ -85,6 +85,8 @@ pub struct CombatState {
     pending_self_buffs: Vec<(u32, u32, tokio::time::Instant)>,
     /// Summons of the active skill waiting for their targeting time: (action, skill, due).
     pending_summons: Vec<(u32, u32, tokio::time::Instant)>,
+    /// The scroll the running cast reads, with its action and the time it takes effect.
+    reading: Option<(u32, tokio::time::Instant, Reading)>,
     /// HP paid by the last cast that costs a share of it; its summon takes it over.
     sacrificed_hp: i64,
     /// Current class resource; `None` until first spent, so a fresh pool uses its initial value.
@@ -127,6 +129,11 @@ pub struct CombatState {
 }
 
 impl CombatState {
+    /// Gives up the scroll being read, if any; nothing has been taken for it yet.
+    pub(crate) fn stop_reading(&mut self) {
+        self.reading = None;
+    }
+
     /// The skill of the running action, if any.
     pub fn active_skill_id(&self) -> Option<u64> {
         self.active_skill.as_ref().map(|active| active.skill_id)
@@ -396,6 +403,7 @@ impl CombatState {
             self.placed_deadline(),
             self.pending_self_buffs.iter().map(|&(_, _, due)| due).min(),
             self.pending_summons.iter().map(|&(_, _, due)| due).min(),
+            self.reading.as_ref().map(|&(_, due, _)| due),
             self.stamina_due,
             self.stamina_changed.then(tokio::time::Instant::now),
             self.target_bars.deadline(),

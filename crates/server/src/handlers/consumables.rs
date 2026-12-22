@@ -176,6 +176,10 @@ async fn use_configured_item(
     {
         return Ok(Some(frames));
     }
+    if let Some(frames) = super::scrolls::read(db.clone(), catalog.clone(), visit, item, id).await?
+    {
+        return Ok(Some(frames));
+    }
     if let Some(text) = catalog.document_text(item) {
         if visit.vitals().hp <= 0 {
             return Ok(Some(Vec::new()));

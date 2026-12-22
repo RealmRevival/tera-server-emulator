@@ -120,6 +120,7 @@ Everything below passes headless or encrypted loopback tests but has not been co
 
 ## World and movement
 
+- [ ] Desktop check of teleport scrolls (region question, cast, arrival); teleport wards, party and guild recalls and the Travel Journal are not modelled.
 - [ ] Teleport camps (`C_TEL_CAMP`, `S_TELEPORT_TO_CAMP`) and the village list (`S_VILLAGE_LIST_TO_TELEPORT`) once their GF destination data is found; desktop check of the saved position list and `/@summonParty`.
 - [ ] Several channels per zone (one runs now) and kicking private channel members (no `C_KICK_CHANNEL_MEMBER` layout).
 - [ ] World objects: jumpgears and statues (no layouts known; doors, shuttles and signs run), special movement (climbing walls from `ClimbingTerritory`, flight limits, fear moves, sticking, position swap, shield push, autopilot), NPC presentation (rotation, scale, mesh, part breaks, effects, sounds, territory steps, gauges), NPC interactions and the topology load progress (no layouts known for the last two).

@@ -1,5 +1,11 @@
 # TERA GF 115.02 Network & Launcher Protocol
 
+## Travel (2026-12-22)
+
+Static reading of the GF `115.02` client's writers and handlers; no desktop run has confirmed it yet.
+
+- `C_REQUEST_RET_VILLAGE_INFO` (36 bytes, no stamp): item template, item instance, kind, continent and position. Kind 1 is the nearest town, 2 a fixed place, 3 a teleport ward, 0 anything else. The client sends it when a teleport scroll is used and waits for `S_REPLY_RET_VILLAGE_INFO` (29 bytes): item, instance, kind, allowed, region name (`StrSheet_Region`), reason. Allowed opens a question with the region's name, and a yes uses the item. A refusal shows `SMT_TOWN_TELEPORT_CANT_USE`; for a ward, reason 0 shows its own message.
+
 ## Send counter and checksum of client requests (2026-12-22)
 
 - Static reading of the GF `115.02` client: many request writers store a 32-bit counter, raised once per request, right after the header, and a 32-bit checksum of the finished packet behind it. The schemas call the pair `stamp`. The server skips both values and does not verify the checksum.

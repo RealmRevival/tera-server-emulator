@@ -22,6 +22,7 @@ pub(crate) mod paperdoll;
 pub(crate) mod party;
 pub(crate) mod peers;
 pub(crate) mod quests;
+pub(crate) mod scrolls;
 pub(crate) mod services;
 pub(crate) mod social;
 pub(crate) mod teleports;
@@ -81,7 +82,6 @@ type StoreProductsPacket = RawPacket<{ opcode::C_REQUEST_INGAMESTORE_PRODUCT_LIS
 type FacialPacket = RawPacket<{ opcode::C_FACIAL_ATTACHMENT }>;
 type SerenGuidePacket = RawPacket<{ opcode::C_REQUEST_SEREN_GUIDE }>;
 type MeetBossPacket = RawPacket<{ opcode::C_MEET_BOSS_INFO }>;
-type VillageInfoPacket = RawPacket<{ opcode::C_REQUEST_RET_VILLAGE_INFO }>;
 type ProjectileHitPacket = RawPacket<{ opcode::C_HIT_USER_PROJECTILE }>;
 type ClientLogPacket = RawPacket<{ opcode::C_CLIENT_LOG }>;
 type HardwareInfoPacket = RawPacket<{ opcode::C_HARDWARE_INFO }>;
@@ -278,6 +278,7 @@ impl Registry {
             C_DELETE_TELEPORT_TO_POS_LIST => C_DELETE_TELEPORT_TO_POS_LIST => Services,
             C_TELEPORT_TO_POS => C_TELEPORT_TO_POS => Services,
             C_REPLY_TELEPORT => C_REPLY_TELEPORT => Services,
+            C_REQUEST_RET_VILLAGE_INFO => C_REQUEST_RET_VILLAGE_INFO => Services,
             C_DUNGEON_COOL_TIME_LIST => C_DUNGEON_COOL_TIME_LIST => Services,
             C_RESET_ALL_DUNGEON => C_RESET_ALL_DUNGEON => Services,
             C_DUNGEON_CLEAR_COUNT_LIST => C_DUNGEON_CLEAR_COUNT_LIST => Services,
@@ -361,12 +362,11 @@ impl Registry {
             C_REQUEST_GAMESTAT_PING => GameStatPingPacket => Handshake,
             C_GUARD_PK_POLICY => GuardPolicyPacket => Handshake,
             C_SERVER_TIME => ServerTimePacket => Handshake,
-            // Accepted without a reply: appearance attachments, the Seren guide, village
-            // return details and the boss encounter notice need no server state, and projectile hits are resolved by the
-            // server's own collision checks.
+            // Accepted without a reply: appearance attachments, the Seren guide and the
+            // boss encounter notice need no server state, and projectile hits are resolved by
+            // the server's own collision checks.
             C_FACIAL_ATTACHMENT => FacialPacket => Ignore,
             C_REQUEST_SEREN_GUIDE => SerenGuidePacket => Ignore,
-            C_REQUEST_RET_VILLAGE_INFO => VillageInfoPacket => Ignore,
             C_MEET_BOSS_INFO => MeetBossPacket => Ignore,
             C_HIT_USER_PROJECTILE => ProjectileHitPacket => Ignore,
             // These client reports have no local consumer or response.

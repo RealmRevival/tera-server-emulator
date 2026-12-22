@@ -285,6 +285,9 @@ pub async fn dispatch(
             .await?;
             Ok(vec![crate::dungeons::cooldowns(db, visit).await?])
         }
+        opcode::C_REQUEST_RET_VILLAGE_INFO => {
+            crate::handlers::scrolls::describe(db, &catalog, visit, packet).await
+        }
         opcode::C_ADD_TELEPORT_TO_POS_LIST
         | opcode::C_DELETE_TELEPORT_TO_POS_LIST
         | opcode::C_TELEPORT_TO_POS

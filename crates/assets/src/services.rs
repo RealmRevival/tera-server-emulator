@@ -77,6 +77,19 @@ pub fn dungeon_clear(
         .copied()
 }
 
+/// Whether a travel item stays in the bag when it is used
+/// (`services/reusable_travel_items.tsv`), like the timed Village Atlas.
+pub fn is_reusable_travel_item(item: u32) -> bool {
+    static TABLE: OnceLock<std::collections::HashSet<u32>> = OnceLock::new();
+    TABLE
+        .get_or_init(|| {
+            rows(crate::tables::REUSABLE_TRAVEL_ITEMS)
+                .map(|row| row.get(0))
+                .collect()
+        })
+        .contains(&item)
+}
+
 /// An item that evolves into another (`progression/equipment_evolution.tsv`), always with success.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Evolution {

@@ -124,6 +124,22 @@ pub async fn tick(
         }
     }
 
+    if let Some((action_id, _, reading)) = visit.combat.reading.take_if(|(_, due, _)| *due <= now)
+        && visit.vitals().hp > 0
+        && visit
+            .combat
+            .active_skill
+            .as_ref()
+            .is_some_and(|action| action.action_id == action_id)
+    {
+        frames.extend(end_cast(visit)?);
+        frames
+            .extend(crate::handlers::scrolls::arrive(db.clone(), &catalog, visit, reading).await?);
+        if !visit.entered() {
+            return Ok(frames);
+        }
+    }
+
     if !visit.combat.flights.is_empty() {
         let active = visit
             .combat

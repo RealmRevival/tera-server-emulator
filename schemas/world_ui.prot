@@ -465,6 +465,28 @@ packet C_REPLY_TELEPORT {
     byte Accept;
 }
 
+# A teleport scroll: the client asks where it leads and uses it after a yes. Kind 1 is the town
+# of the section, 2 the fixed place the request repeats, 3 a teleport ward, 0 anything else.
+packet C_REQUEST_RET_VILLAGE_INFO {
+    uint32 ItemId;
+    uint64 DbId;
+    int32 Kind;
+    int32 Continent = 0;
+    float X = 0;
+    float Y = 0;
+    float Z = 0;
+}
+
+# Region is a StrSheet_Region name. Reason only matters for teleport wards.
+packet S_REPLY_RET_VILLAGE_INFO {
+    uint32 ItemId;
+    uint64 DbId;
+    int32 Kind;
+    bool Allowed;
+    int32 Region = 0;
+    int32 Reason = 0;
+}
+
 packet C_TELEPORT_TO_VILLAGE {
     stamp Stamp;
     uint32 Id = 0;
