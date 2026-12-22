@@ -814,3 +814,48 @@ fn a_journey_takes_the_first_fare_that_can_be_paid_or_nothing() {
     assert_eq!(db.money(1).unwrap(), 0);
     assert_eq!(db.items(1, Container::Inventory).unwrap()[0].amount, 1);
 }
+
+#[test]
+fn tokens_and_goods_change_hands_together_or_not_at_all() {
+    const TOKEN: u32 = 98309;
+    let mut db = store();
+    db.limit_stacks(|_| 10).unwrap();
+    db.exchange(1, &[(TOKEN, 25)], 0).unwrap().unwrap();
+    db.exchange(2, &[(TOKEN, 10)], 0).unwrap().unwrap();
+    let held = |db: &Store| -> Vec<_> {
+        let items = db.items(1, Container::Inventory).unwrap();
+        items.iter().map(|row| (row.template, row.amount)).collect()
+    };
+    let before = held(&db);
+
+    // Too few, although another character has the rest; a free purchase does not exist.
+    for cost in [26, 35, u32::MAX, 0] {
+        let outcome = db.buy_with_tokens(1, TOKEN, cost, &[(50, 1)]).unwrap();
+        assert_eq!(outcome, TokenPurchase::TooFewTokens);
+    }
+    // The first item would fit, all of them do not.
+    let slots = db.container_slots(1, Container::Inventory).unwrap();
+    let goods = [(50, 1), (51, slots * 10)];
+    let outcome = db.buy_with_tokens(1, TOKEN, 25, &goods).unwrap();
+    assert_eq!(outcome, TokenPurchase::BagFull);
+    assert_eq!(held(&db), before);
+
+    // Two purchases that each could pay alone: the second finds too few.
+    let buy = |db: &mut Store| db.buy_with_tokens(1, TOKEN, 15, &[(50, 12)]).unwrap();
+    assert_eq!(buy(&mut db), TokenPurchase::Bought);
+    let after = held(&db);
+    assert_eq!(after.iter().map(|row| row.1).sum::<u32>(), 10 + 12);
+    assert_eq!(buy(&mut db), TokenPurchase::TooFewTokens);
+    assert_eq!(held(&db), after);
+    assert_eq!(db.items(2, Container::Inventory).unwrap()[0].amount, 10);
+
+    // Tokens in the extra pocket pay the rest.
+    let pocket = "INSERT INTO inventory_items (character_id,item_id,container,slot,amount)
+                  VALUES (1,98309,101,3,8)";
+    db.connection.execute(pocket, []).unwrap();
+    assert_eq!(buy(&mut db), TokenPurchase::Bought);
+    assert_eq!(held(&db).iter().map(|row| row.1).sum::<u32>(), 12 + 12);
+    assert_eq!(db.items(1, Container::Pocket).unwrap()[0].amount, 3);
+    assert_eq!(buy(&mut db), TokenPurchase::TooFewTokens);
+    assert_eq!(db.items(1, Container::Pocket).unwrap()[0].amount, 3);
+}

@@ -172,6 +172,7 @@ pub struct Contracts {
     pub(crate) pegasus_map: Option<(i32, [f32; 3])>,
     pub ingame_store: Option<i32>,
     pub merchant: Option<Merchant>,
+    pub(crate) token_shop: Option<crate::handlers::token_shop::TokenShop>,
     pub(crate) pending_recipe: Option<crate::consumables::PendingRecipe>,
 }
 
@@ -188,6 +189,7 @@ impl Contracts {
             || self.travel.is_some()
             || self.ingame_store.is_some()
             || self.merchant.is_some()
+            || self.token_shop.is_some()
     }
 
     /// Whether an open contract already uses this stack.

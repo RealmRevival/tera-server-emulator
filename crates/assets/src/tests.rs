@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 use super::*;
+use std::collections::HashMap;
 
 #[test]
 fn tables_parse_and_cover_every_class_and_level() {
@@ -124,6 +125,51 @@ fn world_merchants_sell_their_configured_lists() {
         merchant_items(827, 209).is_empty(),
         "the banker sells nothing"
     );
+}
+
+#[test]
+fn tokens_open_the_shop_that_takes_them() {
+    let (mut shops, mut rows) = (0, 0);
+    for shop in (0..1_000_000).filter_map(token_shop) {
+        shops += 1;
+        let mut prices = HashMap::new();
+        for &(item, price) in shop.tabs.iter().flat_map(|tab| &tab.goods) {
+            rows += 1;
+            assert!(item > 0 && price > 0, "{}: {item}", shop.token_id);
+            // Requests name only the item, so it has one price in every tab.
+            assert_eq!(*prices.entry(item).or_insert(price), price);
+        }
+    }
+    assert_eq!((shops, rows), (255, 5_061));
+
+    // The tokens of the story quests: XX to LXII and one per class for glyphs.
+    let glyphs = [55644, 56052, 56058, 59019];
+    let quest: Vec<_> = (98309..=98318).chain(97000..=97008).chain(glyphs).collect();
+    let goods = quest.iter().map(|&token| {
+        let tabs = &token_shop(token).unwrap().tabs;
+        (
+            tabs.len(),
+            tabs.iter().map(|tab| tab.goods.len()).sum::<usize>(),
+        )
+    });
+    let totals = goods.fold((0, 0), |sum, row| (sum.0 + row.0, sum.1 + row.1));
+    assert_eq!((quest.len(), totals), (23, (46, 563)));
+
+    let xx = token_shop(98309).unwrap();
+    assert_eq!((xx.menu_id, xx.tabs[0].name_id), (983090, 983091));
+    assert_eq!((xx.price(19740), xx.price(98309)), (Some(5), None));
+    assert_eq!(token_shop(259), None, "its lists are empty in the source");
+    assert_eq!(
+        token_shop(566),
+        None,
+        "the client has no name for its goods"
+    );
+
+    // These have no shop of their own, but NPCs take the first three.
+    let taken = [89897, 89907, 80602, 259].map(merchant_takes_token);
+    assert_eq!(taken, [true, true, true, false]);
+    let both = |&token: &u32| merchant_takes_token(token) && token_shop(token).is_some();
+    assert_eq!((0..1_000_000).find(both), None);
 }
 
 #[test]

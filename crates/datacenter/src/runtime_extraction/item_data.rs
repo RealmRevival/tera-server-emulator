@@ -106,6 +106,9 @@ fn read_items(
         if row.value("destroyable").is_some() && !row.flag("destroyable") {
             items.indestructible.insert(id);
         }
+        if row.integer("periodInMinute", 0) > 0 || row.integer("linkSkillPeriodDay", 0) > 0 {
+            items.timed.insert(id);
+        }
         for (field, least, values) in [
             ("maxStack", 2, &mut items.max_stacks),
             ("slotLimit", 1, &mut items.stack_limits),
@@ -485,6 +488,7 @@ fn item_use_row(
             "IMMEDIATE",
             "INC_INVEN_SLOT",
             "INC_POCKET_SLOT",
+            "MEDAL_USEABLE",
         ]
         .iter()
         .any(|key| combat_item_type.eq_ignore_ascii_case(key))

@@ -95,6 +95,8 @@ tables! {
     MERCHANT_ITEMS => "services/merchant_items.tsv",
     GUILD_JOINING => "services/guild_joining.tsv",
     GUILD_MANAGERS => "services/guild_managers.tsv",
+    TOKEN_SHOPS => "services/token_shops.tsv",
+    TOKEN_MERCHANTS => "services/token_merchants.tsv",
     DUNGEONS => "services/dungeons.tsv",
     DUNGEON_CLEARS => "services/dungeon_clears.tsv",
     ACHIEVEMENT_ANY_CONDITION => "progression/achievement_any_condition.tsv",

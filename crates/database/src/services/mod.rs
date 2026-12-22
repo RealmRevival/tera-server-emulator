@@ -5,9 +5,10 @@
 use rusqlite::{OptionalExtension, Result, TransactionBehavior, params};
 
 use crate::{
-    Store,
+    Container, Store,
     inventory::changes::{
-        add_item, apply_delta, change_balance, consume_inventory_item, remove_items, remove_sale,
+        add_item, apply_delta, change_balance, consume_inventory_item, remove_from, remove_items,
+        remove_sale,
     },
     quest_progress::CharacterProgression,
 };
@@ -17,6 +18,14 @@ pub struct SaleStack {
     pub slot: u32,
     pub item: u32,
     pub amount: u32,
+}
+
+/// How a purchase in a token shop ended. Only `Bought` changes the bag.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TokenPurchase {
+    Bought,
+    TooFewTokens,
+    BagFull,
 }
 
 /// An item changing into another: the exact item and enchant it must have, and the cost.
@@ -202,6 +211,32 @@ impl Store {
         }
         tx.commit()?;
         Ok(true)
+    }
+
+    /// Pays `cost` copies of `token` from the bag and then the extra pocket, over as many stacks
+    /// as it takes, for `goods` (items with their amounts). All or nothing; bag slots the tokens
+    /// leave free count as free.
+    pub fn buy_with_tokens(
+        &mut self,
+        owner: i32,
+        token: u32,
+        cost: u32,
+        goods: &[(u32, u32)],
+    ) -> Result<TokenPurchase> {
+        let tx = self
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let unpaid = remove_from(&tx, owner, Container::Inventory, token, cost)?;
+        if cost == 0 || remove_from(&tx, owner, Container::Pocket, token, unpaid)? > 0 {
+            return Ok(TokenPurchase::TooFewTokens);
+        }
+        for &(item, amount) in goods {
+            if !add_item(&tx, owner, item, amount)? {
+                return Ok(TokenPurchase::BagFull);
+            }
+        }
+        tx.commit()?;
+        Ok(TokenPurchase::Bought)
     }
 
     /// Apply inventory deltas and currency together, or roll back the entire exchange.

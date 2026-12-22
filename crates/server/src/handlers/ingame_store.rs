@@ -152,7 +152,9 @@ fn store_products(catalog: &RuntimeCatalog) -> Vec<StoreProduct> {
         let Ok(item_id) = i32::try_from(item.template_id) else {
             continue;
         };
-        if item_id <= 0 {
+        // The store charges nothing, so a token from here would make the shop that takes it
+        // free as well (Legacy Essence, 206854, buys licences).
+        if item_id <= 0 || catalog.items.is_token(item.template_id) {
             continue;
         }
         let category_id = category_id_for(&item.shop_category);

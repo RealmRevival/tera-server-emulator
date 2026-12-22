@@ -15,6 +15,7 @@ use tera_datacenter::{RuntimeCatalog, Storefront};
 use tera_protocol::{opcode, packets::*, wire::Packet};
 
 use crate::{
+    handlers::token_shop,
     inventory,
     persistence::{Database, with_database},
     social::system_chat,
@@ -277,7 +278,8 @@ fn sale_line(row: &mut (BasketLine, SaleStack)) -> &mut BasketLine {
     &mut row.0
 }
 
-fn cancel(visit: &mut Visit) -> io::Result<Vec<Vec<u8>>> {
+/// Ends the open trade, if any.
+pub(crate) fn cancel(visit: &mut Visit) -> io::Result<Vec<Vec<u8>>> {
     let Some(merchant) = visit.contracts.merchant.take() else {
         return Ok(Vec::new());
     };
@@ -292,6 +294,7 @@ fn cancel(visit: &mut Visit) -> io::Result<Vec<Vec<u8>>> {
     ])
 }
 
+/// Ends a trade, with an NPC or in a token shop, that the player walked away from.
 pub fn close_if_outside(visit: &mut Visit) -> io::Result<Vec<Vec<u8>>> {
     let (zone, xyz) = visit.location();
     if visit
@@ -302,7 +305,7 @@ pub fn close_if_outside(visit: &mut Visit) -> io::Result<Vec<Vec<u8>>> {
     {
         return cancel(visit);
     }
-    Ok(Vec::new())
+    token_shop::close_if_outside(visit)
 }
 
 pub fn open(storefront: &Storefront, visit: &mut Visit) -> io::Result<Vec<Vec<u8>>> {
@@ -317,6 +320,7 @@ pub fn open(storefront: &Storefront, visit: &mut Visit) -> io::Result<Vec<Vec<u8
     };
     let game_id = visit.game_id();
     let mut frames = cancel(visit)?;
+    frames.extend(token_shop::cancel(visit)?);
     frames.extend([
         S_REQUEST_CONTRACT {
             SenderName: visit.character().Name.clone(),
@@ -342,6 +346,11 @@ pub async fn dispatch(
     code: u16,
     packet: &[u8],
 ) -> io::Result<Option<Vec<Vec<u8>>>> {
+    if let Some(frames) =
+        token_shop::dispatch(db.clone(), catalog.clone(), visit, code, packet).await?
+    {
+        return Ok(Some(frames));
+    }
     if code == opcode::C_REQUEST_CONTRACT {
         if packet.len() < 34 || C_REQUEST_CONTRACT::decode(packet)?.Type != CONTRACT_TYPE {
             return Ok(None);

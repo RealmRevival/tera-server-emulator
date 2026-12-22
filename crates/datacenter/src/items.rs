@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 use std::{
-    collections::{BTreeMap, BTreeSet, HashMap},
+    collections::{BTreeMap, BTreeSet, HashMap, HashSet},
     io,
     path::Path,
 };
@@ -187,6 +187,10 @@ pub struct ItemCatalog {
     /// exist.
     #[serde(default, serialize_with = "serialize_ordered")]
     pub(crate) decompositions: HashMap<u32, u32>,
+    /// Items with a lifetime (`ItemData@periodInMinute`), and those that teach a skill for some
+    /// days (`ItemData@linkSkillPeriodDay`).
+    #[serde(default)]
+    pub(crate) timed: BTreeSet<u32>,
     #[serde(skip)]
     use_effects: HashMap<u32, ItemUseEffect>,
     /// Items that open the village list (`combatItemType="TELEPORT_TO_VILLAGE"`).
@@ -209,6 +213,9 @@ pub struct ItemCatalog {
     pub bag_slot_tickets: Vec<u32>,
     #[serde(skip)]
     pub pocket_slot_tickets: Vec<u32>,
+    /// Tokens that open a shop when used (`combatItemType="MEDAL_USEABLE"`).
+    #[serde(skip)]
+    tokens: HashSet<u32>,
     /// Riding skill ID -> `VehicleId` from `item_use.json`.
     #[serde(skip)]
     vehicle_skills: HashMap<u32, u32>,
@@ -271,6 +278,7 @@ impl ItemCatalog {
         let bag_slot_tickets = of_type("INC_INVEN_SLOT");
         let pocket_slot_tickets = of_type("INC_POCKET_SLOT");
         let village_atlases = of_type("TELEPORT_TO_VILLAGE");
+        let tokens: HashSet<u32> = of_type("MEDAL_USEABLE").into_iter().collect();
         let vehicle_skills: HashMap<u32, u32> = uses
             .iter()
             .filter(|row| row.link_skill_id > 0 && row.vehicle_id > 0)
@@ -299,6 +307,7 @@ impl ItemCatalog {
             items.companions = companions;
             items.bag_slot_tickets = bag_slot_tickets;
             items.pocket_slot_tickets = pocket_slot_tickets;
+            items.tokens = tokens;
             return Ok(items);
         }
         Ok(Self {
@@ -312,6 +321,7 @@ impl ItemCatalog {
             companions,
             bag_slot_tickets,
             pocket_slot_tickets,
+            tokens,
             combat_stats,
             cooldowns: equipment
                 .iter()
@@ -329,6 +339,7 @@ impl ItemCatalog {
             rare_grades: HashMap::new(),
             untradable: BTreeSet::new(),
             indestructible: BTreeSet::new(),
+            timed: BTreeSet::new(),
             max_stacks: HashMap::new(),
             stack_limits: HashMap::new(),
             decompositions: HashMap::new(),
@@ -393,6 +404,12 @@ impl ItemCatalog {
     /// Whether players may destroy or dismantle `template` (`ItemData@destroyable`).
     pub fn is_destroyable(&self, template: u32) -> bool {
         !self.indestructible.contains(&template)
+    }
+
+    /// Whether `template`, or the skill it teaches, should end after some time. The server does
+    /// not model lifetimes, so a copy it hands out is permanent.
+    pub fn is_timed(&self, template: u32) -> bool {
+        self.timed.contains(&template)
     }
 
     /// The most one stack of `template` holds (`ItemData@maxStack`): 1 for items that do not
@@ -467,6 +484,11 @@ impl ItemCatalog {
     /// The companion using `template` gives.
     pub fn companion(&self, template: u32) -> Option<CompanionItem> {
         self.companions.get(&template).copied()
+    }
+
+    /// Whether using `template` is meant to open a shop that takes it as payment.
+    pub fn is_token(&self, template: u32) -> bool {
+        self.tokens.contains(&template)
     }
 
     /// Vehicle ID mounted by casting `skill_id` (riding skill).

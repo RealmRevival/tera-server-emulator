@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 use crate::table::rows;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::OnceLock;
 
 /// Entry rules of a dungeon continent (`services/dungeons.tsv`).
@@ -364,4 +364,76 @@ pub fn founds_guilds(hunting_zone_id: u16, template_id: u32) -> bool {
                 .collect()
         })
         .contains(&(hunting_zone_id, template_id))
+}
+
+/// The shop a token opens when it is used from the bag (`services/token_shops.tsv`). Everything
+/// in it is paid with that token.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TokenShop {
+    pub token_id: u32,
+    /// Client menu that titles the window (`MenuList`).
+    pub menu_id: i32,
+    pub tabs: Vec<TokenShopTab>,
+}
+
+/// One tab of a token shop, with its goods in shop order.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TokenShopTab {
+    /// `StrSheet_Npc` string that names the tab.
+    pub name_id: i32,
+    /// Items with their price in tokens.
+    pub goods: Vec<(u32, i32)>,
+}
+
+impl TokenShop {
+    /// What one `item` costs here, if the shop sells it.
+    pub fn price(&self, item: u32) -> Option<i32> {
+        self.tabs
+            .iter()
+            .flat_map(|tab| &tab.goods)
+            .find(|&&(id, _)| id == item)
+            .map(|&(_, price)| price)
+    }
+}
+
+fn token_shops() -> &'static HashMap<u32, TokenShop> {
+    static TABLE: OnceLock<HashMap<u32, TokenShop>> = OnceLock::new();
+    TABLE.get_or_init(|| {
+        let mut table: HashMap<u32, TokenShop> = HashMap::new();
+        for row in rows(crate::tables::TOKEN_SHOPS) {
+            let (token_id, name_id) = (row.get(0), row.get(2));
+            let shop = table.entry(token_id).or_insert_with(|| TokenShop {
+                token_id,
+                menu_id: row.get(1),
+                tabs: Vec::new(),
+            });
+            let offer = (row.get(3), row.get(4));
+            match shop.tabs.last_mut().filter(|tab| tab.name_id == name_id) {
+                Some(tab) => tab.goods.push(offer),
+                None => shop.tabs.push(TokenShopTab {
+                    name_id,
+                    goods: vec![offer],
+                }),
+            }
+        }
+        table
+    })
+}
+
+/// The shop that using token `token_id` opens, if it has one.
+pub fn token_shop(token_id: u32) -> Option<&'static TokenShop> {
+    token_shops().get(&token_id)
+}
+
+/// Whether an NPC merchant should take `token_id` as payment
+/// (`services/token_merchants.tsv`). Those shops are not modelled yet.
+pub fn merchant_takes_token(token_id: u32) -> bool {
+    static TABLE: OnceLock<HashSet<u32>> = OnceLock::new();
+    TABLE
+        .get_or_init(|| {
+            rows(crate::tables::TOKEN_MERCHANTS)
+                .map(|row| row.get(0))
+                .collect()
+        })
+        .contains(&token_id)
 }

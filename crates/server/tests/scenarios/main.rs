@@ -43,6 +43,7 @@ mod quest_world;
 mod reactions;
 mod services;
 mod skills;
+mod token_shops;
 mod trades;
 mod travel;
 mod work_outcomes;
