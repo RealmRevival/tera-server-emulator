@@ -232,15 +232,60 @@ fn build_terrain(args: &[std::ffi::OsString]) -> io::Result<()> {
                 .push(area.clone());
         }
     }
+    let zones = area_zones(&document)?;
     if !only.is_empty() {
         continent_areas.retain(|id, _| only.contains(id));
     }
     let (continents, tiles, placements) =
-        tera_datacenter::terrain::build(&continent_areas, &maps, &output)?;
+        tera_datacenter::terrain::build(&continent_areas, &zones, &maps, &output)?;
     println!(
         "Wrote terrain for {continents} continents ({tiles} tiles) and {placements} collision placements"
     );
     Ok(())
+}
+
+/// The zones of every area in `AreaList`, counted from their continent's origin zone.
+fn area_zones(document: &Document) -> io::Result<tera_datacenter::terrain::AreaZones> {
+    let attribute = |element, key: &str| -> io::Result<Option<Value>> {
+        Ok(document
+            .attributes(element)?
+            .into_iter()
+            .find(|(name, _)| name == key)
+            .map(|(_, value)| value))
+    };
+    let number = |element, key: &str| -> io::Result<i32> {
+        Ok(match attribute(element, key)? {
+            Some(Value::Integer(value)) => value as i32,
+            _ => 0,
+        })
+    };
+    let mut zones = tera_datacenter::terrain::AreaZones::default();
+    for sheet in document.children(document.root()?)? {
+        if document.name(sheet)? != "AreaList" {
+            continue;
+        }
+        for continent in document.children(sheet)? {
+            let origin = (
+                number(continent, "originZoneX")?,
+                number(continent, "originZoneY")?,
+            );
+            for area in document.children(continent)? {
+                let Some(Value::Text(name)) = attribute(area, "name")? else {
+                    continue;
+                };
+                for list in document.children(area)? {
+                    if document.name(list)? != "Zones" {
+                        continue;
+                    }
+                    for zone in document.children(list)? {
+                        let (x, y) = (number(zone, "x")?, number(zone, "y")?);
+                        zones.insert(&name, (x, y), origin);
+                    }
+                }
+            }
+        }
+    }
+    Ok(zones)
 }
 
 /// Builds each continent's path graph from `<catalog>/terrain` and `<catalog>/collision`

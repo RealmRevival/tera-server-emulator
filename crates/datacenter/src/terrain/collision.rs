@@ -4,7 +4,7 @@
 //! positions. A continent stores each mesh once and its placements; queries walk a grid of
 //! placements and a bounding-volume tree per mesh.
 
-use std::{collections::HashMap, fs, io, path::Path};
+use std::{borrow::Cow, collections::HashMap, fs, io, path::Path};
 
 use super::package::{Package, Property, Reader};
 
@@ -57,6 +57,8 @@ pub struct ContinentCollision {
     meshes: Vec<CollisionMesh>,
     placements: Vec<Placement>,
     trees: Vec<MeshTree>,
+    /// Which meshes are closed solids, by [`closed`].
+    solid: Vec<bool>,
     /// Inverse matrices and world bounds of the placements.
     inverses: Vec<[[f32; 3]; 3]>,
     bounds: Vec<([f32; 3], [f32; 3])>,
@@ -173,6 +175,33 @@ fn segment_box(origin: [f32; 3], direction: [f32; 3], min: [f32; 3], max: [f32; 
         }
     }
     true
+}
+
+/// A surface a vertical line crosses.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Crossing {
+    pub z: f32,
+    /// The outward normal's z: positive for tops (and for open sheets, which have two),
+    /// negative for undersides.
+    pub facing: f32,
+    /// Whether it bounds a closed solid rather than an open sheet.
+    pub solid: bool,
+}
+
+/// Whether every edge of a mesh joins two triangles that run it in opposite directions.
+fn closed(mesh: &CollisionMesh) -> bool {
+    let mut edges: HashMap<(u16, u16), i32> = HashMap::new();
+    for &[a, b, c] in &mesh.triangles {
+        for (from, to) in [(a, b), (b, c), (c, a)] {
+            let (edge, way) = if from < to {
+                ((from, to), 1)
+            } else {
+                ((to, from), -1)
+            };
+            *edges.entry(edge).or_default() += way;
+        }
+    }
+    edges.values().all(|&balance| balance == 0)
 }
 
 impl MeshTree {
@@ -310,7 +339,9 @@ impl MeshTree {
 impl ContinentCollision {
     pub fn new(meshes: Vec<CollisionMesh>, placements: Vec<Placement>) -> Self {
         let trees = meshes.iter().map(MeshTree::build).collect();
+        let solid = meshes.iter().map(closed).collect();
         let mut collision = Self {
+            solid,
             meshes,
             placements,
             trees,
@@ -376,9 +407,8 @@ impl ContinentCollision {
         &self.meshes
     }
 
-    /// Every surface the vertical line through `(x, y)` crosses: height and the outward
-    /// normal's z, in no particular order.
-    pub fn column(&self, x: f32, y: f32) -> Vec<(f32, f32)> {
+    /// Every surface the vertical line through `(x, y)` crosses, in no particular order.
+    pub fn column(&self, x: f32, y: f32) -> Vec<Crossing> {
         let cell = |value: f32| (value / CELL).floor() as i32;
         let mut out = Vec::new();
         for &index in self.grid.get(&(cell(x), cell(y))).into_iter().flatten() {
@@ -400,7 +430,13 @@ impl ContinentCollision {
                     )
                 });
                 let size = dot(world, world).sqrt().max(1e-9);
-                out.push((from[2] - length * t, world[2] / size));
+                let solid = self.solid[placement.mesh as usize];
+                let facing = world[2] / size;
+                out.push(Crossing {
+                    z: from[2] - length * t,
+                    facing: if solid { facing } else { facing.abs() },
+                    solid,
+                });
             });
         }
         out
@@ -449,6 +485,10 @@ impl ContinentCollision {
                             dot([inverse[0][2], inverse[1][2], inverse[2][2]], normal),
                         ];
                         let length = dot(world, world).sqrt().max(1e-9);
+                        // An open sheet has no inside: it faces whoever looks at it.
+                        let behind =
+                            !self.solid[placement.mesh as usize] && dot(world, direction) > 0.0;
+                        let length = if behind { -length } else { length };
                         world.map(|value| value / length)
                     };
                     let accept = |normal: [f32; 3]| keep(world(normal));
@@ -567,6 +607,53 @@ impl ContinentCollision {
         }
         Ok(Self::new(meshes, placements))
     }
+}
+
+/// A triangle wider than this counts wherever it reaches, not only at its centre.
+const WIDE: f32 = 2_048.0;
+
+/// The part of a placed mesh whose triangles stand where `keep` holds (given the lowest and
+/// highest corner: the centre for ordinary triangles, the reach of wide ones), with a key of
+/// its own when some fall away; `None` when all do.
+pub fn clip<'a>(
+    key: &'a str,
+    mesh: &'a CollisionMesh,
+    placement: &Placement,
+    keep: impl Fn([f32; 2], [f32; 2]) -> bool,
+) -> Option<(Cow<'a, str>, Cow<'a, CollisionMesh>)> {
+    let kept: Vec<[u16; 3]> = mesh
+        .triangles
+        .iter()
+        .copied()
+        .filter(|triangle| {
+            let (mut min, mut max) = ([f32::MAX; 2], [f32::MIN; 2]);
+            for &index in triangle {
+                let world = apply(&placement.matrix, mesh.vertices[usize::from(index)]);
+                for axis in 0..2 {
+                    let value = world[axis] + placement.translation[axis];
+                    min[axis] = min[axis].min(value);
+                    max[axis] = max[axis].max(value);
+                }
+            }
+            if max[0] - min[0] > WIDE || max[1] - min[1] > WIDE {
+                return keep(min, max);
+            }
+            let middle = [(min[0] + max[0]) / 2.0, (min[1] + max[1]) / 2.0];
+            keep(middle, middle)
+        })
+        .collect();
+    if kept.is_empty() {
+        return None;
+    }
+    if kept.len() == mesh.triangles.len() {
+        return Some((Cow::Borrowed(key), Cow::Borrowed(mesh)));
+    }
+    let key = format!("{key}@{:?}{:?}", placement.translation, placement.matrix);
+    let mesh = CollisionMesh {
+        vertices: mesh.vertices.clone(),
+        triangles: kept,
+    };
+    Some((Cow::Owned(key), Cow::Owned(mesh)))
 }
 
 /// The largest side of a placed mesh's world bounds.
@@ -701,19 +788,20 @@ fn add_rings(
 }
 
 /// The simplified collision body of a mesh (`BodySetup`), which is what moving bodies collide
-/// with: convex hulls, boxes, spheres and capsules. A palm's body is its trunk.
+/// with. A palm's body is its trunk.
 fn read_body(package: &Package, index: usize) -> io::Result<Option<CollisionMesh>> {
     let Some(export) = package.exports.get(index) else {
         return Ok(None);
     };
     let (properties, _) = package.properties(export)?;
-    let Some(geometry) = properties
+    properties
         .iter()
         .find(|property| property.name == "AggGeom")
-        .map(|property| property.value)
-    else {
-        return Ok(None);
-    };
+        .map_or(Ok(None), |property| read_geometry(package, property.value))
+}
+
+/// The convex hulls, boxes, spheres and capsules of an aggregate geometry struct.
+fn read_geometry(package: &Package, geometry: &[u8]) -> io::Result<Option<CollisionMesh>> {
     let nested = |value: &[u8]| {
         let start = value.as_ptr() as usize - package.data.as_ptr() as usize;
         (start, start + value.len())
@@ -834,7 +922,12 @@ fn read_body(package: &Package, index: usize) -> io::Result<Option<CollisionMesh
 /// What a mesh stops moving bodies with. Like UE3, that is its simplified body (a mesh without
 /// one, such as grass or a waterfall, stops nothing) unless the mesh turns
 /// `UseSimpleBoxCollision` off, then its own triangles (see [`read_triangles`]).
-fn read_mesh(package: &Package, index: usize) -> io::Result<Option<CollisionMesh>> {
+/// `triangles` makes them stand in for missing bodies.
+fn read_mesh(
+    package: &Package,
+    index: usize,
+    triangles: bool,
+) -> io::Result<Option<CollisionMesh>> {
     let (properties, _) = package.properties(&package.exports[index])?;
     let simple = !properties.iter().any(|property| {
         property.name == "UseSimpleBoxCollision" && property.value.first() == Some(&0)
@@ -846,7 +939,11 @@ fn read_mesh(package: &Package, index: usize) -> io::Result<Option<CollisionMesh
     if !simple {
         return read_triangles(package, index);
     }
-    body.map_or(Ok(None), |body| read_body(package, body))
+    let solid = body.map_or(Ok(None), |body| read_body(package, body))?;
+    if solid.is_none() && triangles {
+        return read_triangles(package, index);
+    }
+    Ok(solid)
 }
 
 /// A mesh's own triangles: the kDOP triangles over the LOD0 vertex positions.
@@ -921,20 +1018,44 @@ fn read_triangles(package: &Package, index: usize) -> io::Result<Option<Collisio
     Ok(None)
 }
 
+/// The matrix and translation an actor and its component place their mesh with. Brushes are
+/// shifted by their pivot first.
+fn place(actor: &[Property<'_>], component: &[Property<'_>]) -> ([[f32; 3]; 3], [f32; 3]) {
+    let actor_frame = frame(actor, "Location", "Rotation", "DrawScale3D", "DrawScale");
+    let component_frame = frame(component, "Translation", "Rotation", "Scale3D", "Scale");
+    let pivot = actor
+        .iter()
+        .find(|property| property.name == "PrePivot")
+        .and_then(vector)
+        .unwrap_or_default();
+    let outer = scale(rotation(actor_frame.rotation), actor_frame.scale);
+    let inner = scale(rotation(component_frame.rotation), component_frame.scale);
+    let shifted = apply(&outer, sub(component_frame.translation, pivot));
+    (
+        multiply(&outer, &inner),
+        std::array::from_fn(|axis| actor_frame.translation[axis] + shifted[axis]),
+    )
+}
+
 /// The collision placements of one map package, with each mesh keyed by its name and size.
-pub fn read_package(file: &[u8]) -> io::Result<Vec<(String, CollisionMesh, Placement)>> {
+/// `triangles` is for maps whose meshes come without simplified bodies.
+pub fn read_package(
+    file: &[u8],
+    triangles: bool,
+) -> io::Result<Vec<(String, CollisionMesh, Placement)>> {
     let package = Package::parse(file)?;
     let mut meshes: HashMap<usize, Option<CollisionMesh>> = HashMap::new();
     let mut out = Vec::new();
     for export in package
         .exports
         .iter()
-        .filter(|export| export.class == "StaticMeshActor")
+        .filter(|export| matches!(export.class.as_str(), "StaticMeshActor" | "BlockingVolume"))
     {
         let Ok((actor, _)) = package.properties(export) else {
             continue;
         };
-        // Actors without collision, and the coarse far-view doubles of the real meshes.
+        // Actors without collision, volumes that stop only fliers, and the coarse far-view
+        // doubles of the real meshes.
         let flag = |name: &str, set: bool| {
             actor.iter().any(|property| {
                 property.name == name
@@ -948,12 +1069,20 @@ pub fn read_package(file: &[u8]) -> io::Result<Vec<(String, CollisionMesh, Place
         if flag("bCollideActors", false)
             || flag("bBlockActors", false)
             || flag("bIsSuperLowStaticMesh", true)
+            || flag("bBlockOnlyFly", true)
         {
             continue;
         }
+        // Blocking volumes are invisible walls, floors and ceilings: brushes with hulls.
+        let volume = export.class == "BlockingVolume";
+        let component_name = if volume {
+            "BrushComponent"
+        } else {
+            "StaticMeshComponent"
+        };
         let Some(component) = actor
             .iter()
-            .find(|property| property.name == "StaticMeshComponent")
+            .find(|property| property.name == component_name)
             .map(object)
             .and_then(|index| usize::try_from(index - 1).ok())
             .filter(|&index| index < package.exports.len())
@@ -968,6 +1097,26 @@ pub fn read_package(file: &[u8]) -> io::Result<Vec<(String, CollisionMesh, Place
                 && property.kind == "BoolProperty"
                 && property.value.first() == Some(&0))
         });
+        if volume {
+            let hulls = properties
+                .iter()
+                .find(|property| property.name == "BrushAggGeom")
+                .and_then(|property| read_geometry(&package, property.value).ok().flatten());
+            if blocks && let Some(mesh) = hulls {
+                let (matrix, translation) = place(&actor, &properties);
+                let key = format!("{}@{translation:?}{matrix:?}", export.name);
+                out.push((
+                    key,
+                    mesh,
+                    Placement {
+                        mesh: 0,
+                        matrix,
+                        translation,
+                    },
+                ));
+            }
+            continue;
+        }
         let Some(mesh_index) = properties
             .iter()
             .find(|property| property.name == "StaticMesh")
@@ -983,7 +1132,7 @@ pub fn read_package(file: &[u8]) -> io::Result<Vec<(String, CollisionMesh, Place
         let mesh = match meshes.get(&mesh_index) {
             Some(mesh) => mesh.clone(),
             None => {
-                let mesh = read_mesh(&package, mesh_index).ok().flatten();
+                let mesh = read_mesh(&package, mesh_index, triangles).ok().flatten();
                 meshes.insert(mesh_index, mesh.clone());
                 mesh
             }
@@ -991,13 +1140,7 @@ pub fn read_package(file: &[u8]) -> io::Result<Vec<(String, CollisionMesh, Place
         let Some(mesh) = mesh else {
             continue;
         };
-        let actor_frame = frame(&actor, "Location", "Rotation", "DrawScale3D", "DrawScale");
-        let component_frame = frame(&properties, "Translation", "Rotation", "Scale3D", "Scale");
-        let outer = scale(rotation(actor_frame.rotation), actor_frame.scale);
-        let inner = scale(rotation(component_frame.rotation), component_frame.scale);
-        let matrix = multiply(&outer, &inner);
-        let shifted = apply(&outer, component_frame.translation);
-        let translation = std::array::from_fn(|axis| actor_frame.translation[axis] + shifted[axis]);
+        let (matrix, translation) = place(&actor, &properties);
         let key = format!(
             "{}:{}:{}",
             package.exports[mesh_index].name,
@@ -1035,6 +1178,30 @@ mod tests {
     }
 
     #[test]
+    fn clipping_keeps_owned_triangles_and_wide_ones_that_reach_in() {
+        let mut mesh = wall();
+        mesh.vertices.extend([
+            [-5_000.0, 0.0, 0.0],
+            [5_000.0, 10.0, 0.0],
+            [5_000.0, -10.0, 0.0],
+        ]);
+        mesh.triangles.push([4, 5, 6]);
+        let place = Placement {
+            mesh: 0,
+            matrix: rotation([0, 0, 0]),
+            translation: [1_000.0, 0.0, 0.0],
+        };
+        // All of it stands where everything is kept, so the shared mesh stays shared.
+        let (key, _) = clip("wall", &mesh, &place, |_, _| true).unwrap();
+        assert!(matches!(key, Cow::Borrowed("wall")));
+        // Beyond x = 5000 only the wide triangle reaches in.
+        let (key, kept) = clip("wall", &mesh, &place, |_, max| max[0] > 5_000.0).unwrap();
+        assert_eq!(kept.triangles, vec![[4, 5, 6]]);
+        assert_ne!(key, "wall");
+        assert!(clip("wall", &mesh, &place, |_, _| false).is_none());
+    }
+
+    #[test]
     fn solids_face_outward_and_leave_no_room_inside() {
         // A capsule 40 across and 200 tall standing on the origin.
         let mut capsule = CollisionMesh {
@@ -1069,9 +1236,10 @@ mod tests {
             .unwrap();
         assert!(side.normal[0] > 0.8, "{side:?}");
         let mut column = collision.column(3.0, 1.0);
-        column.sort_by(|a, b| b.0.total_cmp(&a.0));
+        column.sort_by(|a, b| b.z.total_cmp(&a.z));
         assert_eq!(column.len(), 3, "{column:?}");
-        assert!(column[0].1 > 0.0 && column[1].1 < 0.0 && column[2].1 > 0.0);
+        assert!(column[0].facing > 0.0 && column[1].facing < 0.0 && column[2].facing > 0.0);
+        assert!(column[0].solid && column[1].solid && !column[2].solid);
         // The top stands under open sky, the floor below under the capsule's underside.
         let ground = super::super::ground::Ground {
             terrain: None,

@@ -86,10 +86,15 @@ pub struct ContinentTerrain {
 }
 
 impl ContinentTerrain {
-    /// The ground height at `(x, y)`, or `None` where no tile has terrain (towns built from
-    /// meshes, dungeons).
+    /// The ground heights at `(x, y)`: none where no tile has terrain (towns built from
+    /// meshes, dungeons), several where terrains overlap.
+    pub fn heights(&self, x: f32, y: f32) -> impl Iterator<Item = f32> + '_ {
+        self.tiles.iter().filter_map(move |tile| tile.height(x, y))
+    }
+
+    /// The highest ground at `(x, y)`.
     pub fn ground_z(&self, x: f32, y: f32) -> Option<f32> {
-        self.tiles.iter().find_map(|tile| tile.height(x, y))
+        self.heights(x, y).reduce(f32::max)
     }
 
     /// Whether a tile covers `(x, y)`, holes included.
@@ -225,16 +230,19 @@ impl WorldTerrain {
     }
 }
 
-/// Reads the terrain of one map tile package; `None` when it has no terrain.
-pub fn read_tile(file: &[u8]) -> io::Result<Option<TerrainTile>> {
+/// Reads the terrains of one map package: none in most, one per map tile, more in some
+/// dungeons.
+pub fn read_tiles(file: &[u8]) -> io::Result<Vec<TerrainTile>> {
     let package = Package::parse(file)?;
-    let Some(export) = package
+    package
         .exports
         .iter()
-        .find(|export| export.class == "Terrain")
-    else {
-        return Ok(None);
-    };
+        .filter(|export| export.class == "Terrain")
+        .filter_map(|export| read_tile(&package, export).transpose())
+        .collect()
+}
+
+fn read_tile(package: &Package, export: &package::Export) -> io::Result<Option<TerrainTile>> {
     let (properties, native) = package.properties(export)?;
     let float = |bytes: &[u8], at: usize| {
         bytes
@@ -295,94 +303,172 @@ pub fn read_tile(file: &[u8]) -> io::Result<Option<TerrainTile>> {
     }))
 }
 
-/// The tile packages under `maps` (`<area>_XXYY.gmp`), grouped by area name.
-pub fn tile_files(maps: &Path) -> io::Result<BTreeMap<String, Vec<PathBuf>>> {
-    let mut areas: BTreeMap<String, Vec<PathBuf>> = BTreeMap::new();
+/// The map packages under `maps` by lower-case name.
+fn map_packages(maps: &Path) -> io::Result<HashMap<String, PathBuf>> {
+    let mut out = HashMap::new();
     let mut pending = vec![maps.to_path_buf()];
     while let Some(directory) = pending.pop() {
         for entry in fs::read_dir(&directory)? {
             let path = entry?.path();
             if path.is_dir() {
                 pending.push(path);
-                continue;
-            }
-            let Some(stem) = path
+            } else if path
                 .extension()
-                .filter(|ext| ext.eq_ignore_ascii_case("gmp"))
-                .and_then(|_| path.file_stem())
-                .and_then(|stem| stem.to_str())
-            else {
-                continue;
-            };
-            if let Some((area, tile)) = stem.rsplit_once('_')
-                && tile.len() == 4
-                && tile.bytes().all(|b| b.is_ascii_digit())
+                .is_some_and(|extension| extension.eq_ignore_ascii_case("gmp"))
+                && let Some(stem) = path.file_stem().and_then(|stem| stem.to_str())
             {
-                areas.entry(area.to_string()).or_default().push(path);
-            }
-        }
-    }
-    Ok(areas)
-}
-
-/// Every map package under `maps`, assigned to the longest area name it starts with
-/// (`<area>.gmp` or `<area>_*.gmp`), so a dungeon's packages stay out of its field.
-fn area_packages(maps: &Path, areas: &[String]) -> io::Result<HashMap<String, Vec<PathBuf>>> {
-    let mut out: HashMap<String, Vec<PathBuf>> = HashMap::new();
-    let mut pending = vec![maps.to_path_buf()];
-    while let Some(directory) = pending.pop() {
-        for entry in fs::read_dir(&directory)? {
-            let path = entry?.path();
-            if path.is_dir() {
-                pending.push(path);
-                continue;
-            }
-            let Some(stem) = path
-                .extension()
-                .filter(|ext| ext.eq_ignore_ascii_case("gmp"))
-                .and_then(|_| path.file_stem())
-                .and_then(|stem| stem.to_str())
-            else {
-                continue;
-            };
-            let owner = areas
-                .iter()
-                .filter(|area| {
-                    stem == area.as_str()
-                        || stem
-                            .strip_prefix(area.as_str())
-                            .is_some_and(|rest| rest.starts_with('_'))
-                })
-                .max_by_key(|area| area.len());
-            if let Some(owner) = owner {
-                out.entry(owner.clone()).or_default().push(path);
+                out.insert(stem.to_ascii_lowercase(), path);
             }
         }
     }
     Ok(out)
 }
 
-/// Builds each continent's terrain from the tiles of its areas (`Area@areaName` without
-/// `_P`) and writes `<output>/terrain/<continent>.bin`, and its static-mesh collision from
-/// all of their packages to `<output>/collision/<continent>.bin`. Returns (continents,
-/// tiles, placements).
+/// The packages an area is played in: its own (`<area>_P`), those it streams in, and the
+/// tiles of its zones (`<area>_<x><y>`). Sounds and the far-view stand-ins for all of them
+/// (super-low copies, voids and swapped black boxes) are left out.
+fn area_packages(
+    packages: &HashMap<String, PathBuf>,
+    zones: &AreaZones,
+    area: &str,
+) -> io::Result<Vec<PathBuf>> {
+    let own = area.to_ascii_lowercase();
+    let base = own.strip_suffix("_p").unwrap_or(&own);
+    let mut names = std::collections::BTreeSet::from([own.clone(), base.to_string()]);
+    if let Some(path) = packages.get(&own) {
+        let levels = package::streamed_levels(&fs::read(path)?)?;
+        for (class, name) in &levels {
+            // The black boxes around a dungeon are solid; those a script swaps are not there
+            // while the area shows.
+            let swapped = levels.iter().any(|(class, other)| {
+                other.eq_ignore_ascii_case(name) && class.ends_with("Kismet")
+            });
+            let name = name.to_ascii_lowercase();
+            let stand_in = ["SuperLow", "Sound", "VOID"]
+                .iter()
+                .any(|kind| class.ends_with(kind))
+                || name.ends_with("_bb") && swapped;
+            if !stand_in {
+                names.insert(name);
+            }
+        }
+    }
+    names.extend(zones.tiles(area).map(|tile| format!("{base}_{tile}")));
+    Ok(names
+        .iter()
+        .filter_map(|name| packages.get(name))
+        .cloned()
+        .collect())
+}
+
+/// Side of a zone, the square map tile areas are made of.
+const ZONE: f32 = 15_360.0;
+
+/// The zones each area owns, by area name (`AreaList`). Areas also hold far scenery beyond
+/// their zones, which other areas model for real.
+#[derive(Clone, Debug, Default)]
+pub struct AreaZones(HashMap<String, AreaZone>);
+
+#[derive(Clone, Debug, Default)]
+struct AreaZone {
+    /// In zones from the world origin.
+    squares: std::collections::HashSet<(i32, i32)>,
+    /// As tile packages name them.
+    tiles: std::collections::BTreeSet<String>,
+}
+
+impl AreaZones {
+    /// Adds the zone `(x, y)` of an area on a continent whose world origin is zone `origin`.
+    pub fn insert(&mut self, area: &str, (x, y): (i32, i32), origin: (i32, i32)) {
+        let zones = self.0.entry(area.to_string()).or_default();
+        zones.squares.insert((x - origin.0, y - origin.1));
+        zones.tiles.insert(format!("{x}{y}"));
+    }
+
+    /// Whether what `area` places there counts; areas without listed zones keep all.
+    /// The corners bound a box: `min` and `max` the same for a point.
+    fn owns(&self, area: &str, min: [f32; 2], max: [f32; 2]) -> bool {
+        let zone = |value: f32| (value / ZONE).floor() as i32;
+        self.0.get(area).is_none_or(|zones| {
+            zones.squares.iter().any(|&(x, y)| {
+                (zone(min[0])..=zone(max[0])).contains(&x)
+                    && (zone(min[1])..=zone(max[1])).contains(&y)
+            })
+        })
+    }
+
+    fn tiles(&self, area: &str) -> impl Iterator<Item = &String> {
+        self.0.get(area).into_iter().flat_map(|zones| &zones.tiles)
+    }
+}
+
+/// What one map package holds: its terrain tiles and its placed meshes with their keys.
+type Contents = (
+    Vec<TerrainTile>,
+    Vec<(String, collision::CollisionMesh, collision::Placement)>,
+);
+
+/// Maps whose floors have no simplified bodies, by the start of their package names.
+const BODILESS_MAPS: [&str; 1] = ["Orca_Temple"];
+
+fn bodiless(package: &Path) -> bool {
+    package
+        .file_stem()
+        .and_then(|stem| stem.to_str())
+        .is_some_and(|stem| BODILESS_MAPS.iter().any(|map| stem.starts_with(map)))
+}
+
+/// Reads packages on all cores. One that cannot be read counts as empty, with a warning.
+fn read_contents(paths: Vec<PathBuf>) -> HashMap<PathBuf, Contents> {
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let out = std::sync::Mutex::new(HashMap::new());
+    let jobs = std::thread::available_parallelism().map_or(4, |cores| cores.get().min(8));
+    std::thread::scope(|scope| {
+        for _ in 0..jobs {
+            scope.spawn(|| {
+                while let Some(path) =
+                    paths.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed))
+                {
+                    let read = fs::read(path)
+                        .and_then(|file| {
+                            Ok((
+                                read_tiles(&file)?,
+                                collision::read_package(&file, bodiless(path))?,
+                            ))
+                        })
+                        .unwrap_or_else(|error| {
+                            eprintln!("Skipping {}: {error}", path.display());
+                            Default::default()
+                        });
+                    out.lock().unwrap().insert(path.clone(), read);
+                }
+            });
+        }
+    });
+    out.into_inner().unwrap()
+}
+
+/// Builds each continent's terrain and static-mesh collision from the packages of its areas
+/// and writes `<output>/terrain/<continent>.bin` and `<output>/collision/<continent>.bin`.
+/// Returns (continents, tiles, placements).
 pub fn build(
     continent_areas: &BTreeMap<i32, Vec<String>>,
+    zones: &AreaZones,
     maps: &Path,
     output: &Path,
 ) -> io::Result<(usize, usize, usize)> {
-    let bases: Vec<String> = continent_areas
-        .values()
-        .flatten()
-        .map(|area| area.strip_suffix("_P").unwrap_or(area).to_string())
-        .collect();
-    let packages = area_packages(maps, &bases)?;
+    let packages = map_packages(maps)?;
+    let mut area_paths: HashMap<&str, Vec<PathBuf>> = HashMap::new();
+    for area in continent_areas.values().flatten() {
+        if !area_paths.contains_key(area.as_str()) {
+            area_paths.insert(area, area_packages(&packages, zones, area)?);
+        }
+    }
+    let unique: std::collections::BTreeSet<PathBuf> =
+        area_paths.values().flatten().cloned().collect();
+    let contents = read_contents(unique.into_iter().collect());
     let collision_directory = output.join("collision");
     fs::create_dir_all(&collision_directory)?;
-    let mut read_packages: HashMap<
-        PathBuf,
-        Vec<(String, collision::CollisionMesh, collision::Placement)>,
-    > = HashMap::new();
     let mut placements_total = 0;
     for (continent, areas) in continent_areas {
         let mut mesh_ids: HashMap<String, u32> = HashMap::new();
@@ -390,19 +476,19 @@ pub fn build(
         let mut placements: Vec<collision::Placement> = Vec::new();
         let mut seen = std::collections::HashSet::new();
         for area in areas {
-            let base = area.strip_suffix("_P").unwrap_or(area);
-            for path in packages.get(base).into_iter().flatten() {
-                if !read_packages.contains_key(path) {
-                    let placed = collision::read_package(&fs::read(path)?).unwrap_or_default();
-                    read_packages.insert(path.clone(), placed);
-                }
-                for (key, mesh, placement) in &read_packages[path] {
+            for path in &area_paths[area.as_str()] {
+                for (key, mesh, placement) in &contents[path].1 {
+                    let Some((key, mesh)) = collision::clip(key, mesh, placement, |min, max| {
+                        zones.owns(area, min, max)
+                    }) else {
+                        continue;
+                    };
                     // Pebbles and flowers block nothing worth modelling.
-                    if collision::placed_extent(mesh, placement) < MIN_COLLISION_EXTENT {
+                    if collision::placed_extent(&mesh, placement) < MIN_COLLISION_EXTENT {
                         continue;
                     }
-                    let id = *mesh_ids.entry(key.clone()).or_insert_with(|| {
-                        meshes.push(mesh.clone());
+                    let id = *mesh_ids.entry(key.into_owned()).or_insert_with(|| {
+                        meshes.push(mesh.into_owned());
                         meshes.len() as u32 - 1
                     });
                     let placement = collision::Placement {
@@ -431,32 +517,17 @@ pub fn build(
                 .write(&collision_directory.join(format!("{continent}.bin")))?;
         }
     }
-    let files = tile_files(maps)?;
     let directory = output.join("terrain");
     fs::create_dir_all(&directory)?;
-    let mut cache: HashMap<PathBuf, Option<TerrainTile>> = HashMap::new();
     let (mut continents, mut total) = (0, 0);
     for (continent, areas) in continent_areas {
         let mut tiles = Vec::new();
         for area in areas {
-            let base = area.strip_suffix("_P").unwrap_or(area);
-            for path in files.get(base).into_iter().flatten() {
-                let tile = match cache.get(path) {
-                    Some(tile) => tile.clone(),
-                    None => {
-                        let tile = read_tile(&fs::read(path)?).map_err(|error| {
-                            io::Error::new(error.kind(), format!("{}: {error}", path.display()))
-                        })?;
-                        cache.insert(path.clone(), tile.clone());
-                        tile
+            for path in &area_paths[area.as_str()] {
+                for tile in &contents[path].0 {
+                    if !tiles.contains(tile) {
+                        tiles.push(tile.clone());
                     }
-                };
-                if let Some(tile) = tile
-                    && !tiles
-                        .iter()
-                        .any(|known: &TerrainTile| known.origin == tile.origin)
-                {
-                    tiles.push(tile);
                 }
             }
         }
@@ -483,6 +554,18 @@ mod tests {
             heights: vec![raw; 9],
             holes: vec![false; 9],
         }
+    }
+
+    #[test]
+    fn areas_own_their_zones_and_tiles() {
+        let mut zones = AreaZones::default();
+        zones.insert("AEN_B_P", (48, 62), (43, 58));
+        let owns = |x: f32, y: f32| zones.owns("AEN_B_P", [x, y], [x, y]);
+        assert!(owns(80_000.0, 65_000.0) && !owns(70_000.0, 65_000.0));
+        // A box counts when any part of it reaches in, and areas without zones own all.
+        assert!(zones.owns("AEN_B_P", [0.0, 0.0], [100_000.0, 100_000.0]));
+        assert!(zones.owns("Elsewhere_P", [0.0; 2], [0.0; 2]));
+        assert_eq!(zones.tiles("AEN_B_P").collect::<Vec<_>>(), ["4862"]);
     }
 
     #[test]

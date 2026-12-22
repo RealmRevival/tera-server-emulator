@@ -223,6 +223,20 @@ impl Package {
         })
     }
 
+    /// A name value with its instance number (`Island` 8 reads `Island_7`).
+    fn full_name(&self, value: &[u8]) -> Option<String> {
+        let word = |at: usize| {
+            value
+                .get(at..at + 4)
+                .map(|bytes| u32::from_le_bytes(bytes.try_into().unwrap()))
+        };
+        let name = self.names.get(word(0)? as usize)?;
+        Some(match word(4)? {
+            0 => name.clone(),
+            number => format!("{name}_{}", number - 1),
+        })
+    }
+
     fn name_at(&self, r: &mut Reader<'_>) -> io::Result<Option<&str>> {
         let index = r.i32()?;
         let _number = r.i32()?;
@@ -272,6 +286,28 @@ impl Package {
             out.push(Property { name, kind, value });
         }
     }
+}
+
+/// The levels a persistent package streams in: streaming class and package name.
+pub(super) fn streamed_levels(file: &[u8]) -> io::Result<Vec<(String, String)>> {
+    let package = Package::parse(file)?;
+    let mut out = Vec::new();
+    for export in &package.exports {
+        if !export.class.contains("LevelStreaming") || export.class.ends_with("Volume") {
+            continue;
+        }
+        let Ok((properties, _)) = package.properties(export) else {
+            continue;
+        };
+        if let Some(name) = properties
+            .iter()
+            .find(|property| property.name == "PackageName")
+            .and_then(|property| package.full_name(property.value))
+        {
+            out.push((export.class.clone(), name));
+        }
+    }
+    Ok(out)
 }
 
 fn inflate(file: &[u8], chunks: &[(usize, usize, usize, usize)]) -> io::Result<Vec<u8>> {

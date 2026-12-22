@@ -74,8 +74,10 @@ impl Ground<'_> {
     pub fn floor_within(&self, x: f32, y: f32, top: f32, bottom: f32) -> Option<f32> {
         let terrain = self
             .terrain
-            .and_then(|terrain| terrain.ground_z(x, y))
-            .filter(|&z| z <= top && z >= bottom);
+            .into_iter()
+            .flat_map(|terrain| terrain.heights(x, y))
+            .filter(|&z| z <= top && z >= bottom)
+            .reduce(f32::max);
         let mesh = self.collision.and_then(|collision| {
             let hit = collision.cast_where([x, y, top], [x, y, bottom], |normal| {
                 normal[2] >= FLOOR_NORMAL_Z
@@ -89,38 +91,40 @@ impl Ground<'_> {
     }
 
     /// The floors of the column at `(x, y)`, highest first, each with the height where the
-    /// open space above it ends: the nearest ceiling (a surface facing down, or the terrain
-    /// overhead). A floor inside a solid (the next surface up faces up, seen from within) has
-    /// no open space and is left out.
+    /// open space above it ends: the nearest underside or open sheet, or the terrain overhead.
+    /// A floor inside a solid (more tops than undersides of solids above it) has no open space
+    /// and is left out.
     pub fn layers(&self, x: f32, y: f32) -> Vec<(f32, f32)> {
-        let terrain = self.terrain.and_then(|terrain| terrain.ground_z(x, y));
+        let terrain: Vec<f32> = self
+            .terrain
+            .map(|terrain| terrain.heights(x, y).collect())
+            .unwrap_or_default();
         let surfaces = self
             .collision
             .map(|collision| collision.column(x, y))
             .unwrap_or_default();
         let mut floors: Vec<f32> = surfaces
             .iter()
-            .filter(|(_, facing)| *facing >= FLOOR_NORMAL_Z)
-            .map(|&(z, _)| z)
-            .chain(terrain)
+            .filter(|surface| surface.facing >= FLOOR_NORMAL_Z)
+            .map(|surface| surface.z)
+            .chain(terrain.iter().copied())
             .collect();
         floors.sort_unstable_by(|a, b| b.total_cmp(a));
         floors.dedup_by(|below, above| *above - *below < 1.0);
         floors
             .into_iter()
             .filter_map(|floor| {
-                let next = |up: bool| {
-                    surfaces
-                        .iter()
-                        .filter(|&&(z, facing)| z > floor + 1.0 && (facing > 0.0) == up)
-                        .map(|&(z, _)| z)
-                        .fold(f32::INFINITY, f32::min)
-                };
-                let ceiling = next(false);
-                (next(true) + 0.5 >= ceiling).then(|| {
-                    let overhead = terrain.filter(|&z| z > floor + 1.0);
-                    (floor, ceiling.min(overhead.unwrap_or(f32::INFINITY)))
-                })
+                let (mut depth, mut ceiling) = (0, f32::INFINITY);
+                for above in surfaces.iter().filter(|above| above.z > floor + 1.0) {
+                    if above.solid {
+                        depth += if above.facing > 0.0 { 1 } else { -1 };
+                    }
+                    if above.facing < 0.0 || !above.solid {
+                        ceiling = ceiling.min(above.z);
+                    }
+                }
+                let overhead = terrain.iter().copied().filter(|&z| z > floor + 1.0);
+                (depth <= 0).then(|| (floor, overhead.fold(ceiling, f32::min)))
             })
             .collect()
     }
