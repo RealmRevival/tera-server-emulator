@@ -11,8 +11,8 @@ use crate::{
     Document, Element, ItemCatalog,
     cache::ShopCatalogItem,
     items::{
-        EquipmentCombatStats, EquipmentStats, ItemMixTiming, Recall, RecallTarget, Wearers,
-        category_slot, part_slot,
+        Crystal, CrystalPart, EquipmentCombatStats, EquipmentStats, ItemMixTiming, Recall,
+        RecallTarget, Wearers, category_slot, part_slot,
     },
 };
 
@@ -23,6 +23,7 @@ struct EquipmentTemplate {
     combat: EquipmentCombatStats,
     level: i32,
     slot: Option<u32>,
+    sockets: u32,
 }
 
 fn read_items(
@@ -50,11 +51,25 @@ fn read_items(
                     combat: base_values(&row),
                     level: row.number("level") as i32,
                     slot: part_slot(row.text("part")),
+                    sockets: row.number("countOfSlot"),
                 },
             );
         }
     })?;
     let groups = equipment_groups(doc)?;
+    let mut effects = HashMap::new();
+    rows(doc, "CustomizingItems", |row| {
+        let id = row.number("id");
+        if id > 0 {
+            let chance = row.float_or_text("destroyProbOnDead");
+            effects.insert(id, (passivity_list(&row, "passivityLink"), chance));
+        }
+    })?;
+    rows(doc, "ContinentData", |row| {
+        if ["battleField", "citywar"].contains(&row.text("channelType")) {
+            items.battlefields.insert(row.integer("id", 0));
+        }
+    })?;
     rows(doc, "MaterialEnchantData", |row| {
         let id = row.integer("materialEnchantId", 0);
         if id > 0 {
@@ -105,15 +120,30 @@ fn read_items(
         {
             items.rare_grades.entry(id).or_insert(grade);
         }
-        if row.text("combatItemType").starts_with("EQUIP_") {
+        let kind = row.text("combatItemType");
+        if kind == "CUSTOM" || kind.starts_with("EQUIP_") {
             let wearers = wearers(&row);
             if wearers != Wearers::default() {
                 items.wearers.entry(id).or_insert(wearers);
             }
-            let slot = templates
-                .get(&row.number("linkEquipmentId"))
-                .and_then(|template| template.slot);
-            if let Some(slot) = slot
+        }
+        if kind == "CUSTOM"
+            && let Some(part) = CrystalPart::parse(row.text("requiredEquipmentType"))
+            && let Some((passivities, chance)) = effects.get(&row.number("linkCustomizingId"))
+        {
+            items.crystals.entry(id).or_insert_with(|| Crystal {
+                part,
+                passivities: passivities.clone(),
+                death_chance: if chance.is_finite() { *chance } else { 0.0 },
+                binds: row.text("boundType") == "EquipToItem",
+            });
+        }
+        if kind.starts_with("EQUIP_") {
+            let template = templates.get(&row.number("linkEquipmentId"));
+            if let Some(sockets) = template.map(|gear| gear.sockets).filter(|&n| n > 0) {
+                items.sockets.entry(id).or_insert(sockets);
+            }
+            if let Some(slot) = template.and_then(|gear| gear.slot)
                 && category_slot(category) != Some(slot)
             {
                 items.slots.entry(id).or_insert(slot);
@@ -260,9 +290,14 @@ fn class_mask(classes: &str) -> Option<u32> {
         .reduce(|mask, class| mask | class)
 }
 
-/// `ItemData@linkPassivityId`: passivity IDs separated by `;`.
+/// `ItemData@linkPassivityId`.
 pub(super) fn item_passivities(row: &Attributes) -> Vec<i32> {
-    row.text("linkPassivityId")
+    passivity_list(row, "linkPassivityId")
+}
+
+/// Passivity IDs separated by `;`.
+pub(super) fn passivity_list(row: &Attributes, field: &str) -> Vec<i32> {
+    row.text(field)
         .split(';')
         .filter_map(|id| id.trim().parse().ok())
         .filter(|&id| id > 0)

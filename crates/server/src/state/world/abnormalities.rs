@@ -216,7 +216,7 @@ impl Visit {
         }
     }
 
-    fn abnormality_stacks(&self, id: u32) -> u32 {
+    pub(crate) fn abnormality_stacks(&self, id: u32) -> u32 {
         self.abnormalities.levels.get(&id).copied().unwrap_or(1)
     }
 
@@ -531,6 +531,45 @@ impl Visit {
             return Ok(Vec::new());
         }
         self.cancel_abnormalities(CancelCondition::ShieldEmpty)
+    }
+
+    /// Takes one stack of `id`; the last one ends it.
+    pub(crate) fn spend_stack(&mut self, id: u32) -> io::Result<Vec<Vec<u8>>> {
+        let stacks = self.abnormality_stacks(id);
+        let Some(&until) = self.abnormalities.active.get(&id) else {
+            return Ok(Vec::new());
+        };
+        if stacks <= 1 {
+            return self.end_abnormalities(|carried| carried == id);
+        }
+        self.abnormalities.levels.insert(id, stacks - 1);
+        let mut frames = vec![self.abnormality_refresh(id, until)?];
+        if self.abnormality_changes_stats(id) {
+            frames.extend(self.refresh_stats()?);
+        }
+        Ok(frames)
+    }
+
+    /// What keeps the crystals of the character whole if it dies here and now. One that is used
+    /// up goes before one that is not.
+    pub(crate) fn crystal_ward(&self) -> Ward {
+        if self.fell || self.catalog.items.is_battlefield(self.location().0) {
+            return Ward::All;
+        }
+        let running = self.active_abnormalities();
+        let with = |effect| {
+            running
+                .iter()
+                .map(|&(id, _)| id)
+                .find(|&id| self.catalog.abnormality_has_effect(id, effect))
+        };
+        if let Some(id) = with(AbnormalityEffectType::CrystalWard) {
+            Ward::Stack(id)
+        } else if with(AbnormalityEffectType::CrystalImmunity).is_some() {
+            Ward::All
+        } else {
+            Ward::None
+        }
     }
 
     /// Ends every abnormality that does not survive death.

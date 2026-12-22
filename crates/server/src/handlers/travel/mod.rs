@@ -22,7 +22,7 @@ use tokio::time::Instant;
 
 use crate::{
     handlers::{
-        consumables, dismantling, enchanting, evolution, expansion, ingame_store,
+        binding, consumables, dismantling, enchanting, evolution, expansion, ingame_store,
         inventory::warehouse, mail, merchant, repair, token_shop,
     },
     persistence::Database,
@@ -186,6 +186,7 @@ fn end_dealings(visit: &mut Visit) -> io::Result<Vec<Vec<u8>>> {
         repair,
         evolution,
         dismantling,
+        binding,
         expansion,
         parcel,
         ingame_store,
@@ -199,6 +200,7 @@ fn end_dealings(visit: &mut Visit) -> io::Result<Vec<Vec<u8>>> {
         (warehouse::WAREHOUSE_CONTRACT, warehouse),
         (enchanting::CONTRACT, enchant.map(|open| open.id)),
         (repair::CONTRACT, repair.map(|open| open.id)),
+        (binding::CONTRACT, binding.map(|open| open.id)),
         (evolution::CONTRACT, evolution),
         (dismantling::CONTRACT, dismantling.map(|open| open.id)),
         (expansion::CONTRACT, expansion),

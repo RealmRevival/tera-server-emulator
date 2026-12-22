@@ -376,6 +376,29 @@ packet S_VIEW_WARE_EX {
     int16 Slots = 72;
 }
 
+# Binding an item (contract type 32 / 0x20). The data of `C_REQUEST_CONTRACT`, which
+# `S_REQUEST_CONTRACT` repeats byte for byte.
+struct BindItemContract {
+    uint64 DbId;
+    int32 Pocket = 0;
+    int32 Slot = 0;
+    # Profile slot the item goes to, or that of the gear a crystal goes into; 0 leaves it open.
+    int32 EquipmentSlot = 0;
+    # The client leaves these bytes unset.
+    uint32 Unk = 0;
+}
+
+# The player agreed; the client shows a bar of five seconds.
+packet C_BIND_ITEM_BEGIN_PROGRESS {
+    pad<8> Prefix;
+    int32 ContractId;
+}
+
+packet C_BIND_ITEM_EXECUTE {
+    pad<8> Prefix;
+    int32 ContractId;
+}
+
 # Native Enchanting UI (contract type 88 / 0x58)
 packet C_REGISTER_ENCHANT_ITEM {
     stamp Stamp;

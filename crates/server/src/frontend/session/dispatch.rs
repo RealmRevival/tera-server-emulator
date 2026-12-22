@@ -4,8 +4,8 @@ use super::{
     transport::{accept_keys, read_frame_into, send_frame, send_work_frames},
 };
 use crate::{
-    combat, consumables, dialog, gathering, gm, handlers, npcs, online, party, persistence, quests,
-    social, work_objects, world,
+    combat, consumables, dialog, gathering, gm, handlers, inventory::crystals, npcs, online, party,
+    persistence, quests, social, work_objects, world,
 };
 use std::{io, sync::Arc, time::Duration};
 use tera_datacenter::RuntimeCatalog;
@@ -180,11 +180,7 @@ pub(crate) async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Resu
             if let Some(active) = &mut session.visit {
                 loop {
                     // Every way to die, by a request, a timer or a monster, comes past here.
-                    if let Some(closed) = handlers::dismantling::end_on_death(active)? {
-                        session.out.send(closed).await?;
-                    }
-                    let closed = handlers::enchanting::end_on_death(active)?;
-                    session.out.send_all(closed).await?;
+                    settle_death(&ctx, &mut session.out, active).await?;
                     let abnormality_deadline = active.abnormality_deadline();
                     let revival_deadline = active.revival_deadline();
                     let flight_deadline = active.flight_deadline();
@@ -201,6 +197,7 @@ pub(crate) async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Resu
                             flush_achievements(&ctx, &mut session.out, active).await?;
                         }
                         Some(event) = active.work_inbox.recv(), if active.entered() => {
+                            settle_death(&ctx, &mut session.out, active).await?;
                             let frames = match event {
                                 online::WorkEvent::RefreshNpcs => {
                                     after_world_change(&ctx, &mut session.out, active, Change::Npcs).await?;
@@ -209,16 +206,12 @@ pub(crate) async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Resu
                                 hit @ (online::WorkEvent::PveDamaged
                                 | online::WorkEvent::BlockedHit
                                 | online::WorkEvent::ShieldBroken
-                                | online::WorkEvent::Reacted
-                                | online::WorkEvent::Died) => {
+                                | online::WorkEvent::Reacted) => {
                                     // The hit frames were queued before this event: send them
                                     // first so what the hit causes follows it.
                                     send_queued(&mut session.out, active).await?;
                                     match hit {
                                         online::WorkEvent::ShieldBroken => active.shield_broken()?,
-                                        online::WorkEvent::Died => {
-                                            active.end_abnormalities_on_death()?
-                                        }
                                         online::WorkEvent::Reacted => combat::reacted(active)?,
                                         online::WorkEvent::BlockedHit => {
                                             combat::settle_block(&ctx.catalog, active)?
@@ -331,6 +324,7 @@ pub(crate) async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Resu
                                     let _ = reply.send(online::GmReply { ok: outcome.ok, message: outcome.message });
                                     frames
                                 }
+                                // A death only wakes the loop; it was settled above.
                                 _ => Vec::new(),
                             };
                             session.out.send_all(frames).await?;
@@ -409,6 +403,10 @@ pub(crate) async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Resu
                 frame.await?
             }
         }
+        // The player may have died since the loop looked last, and the request may be the revival.
+        if let Some(active) = &mut session.visit {
+            settle_death(&ctx, &mut session.out, active).await?;
+        }
         let Some(code) = ctx.opcodes.incoming(field_u16(&packet, 2)?) else {
             continue;
         };
@@ -472,6 +470,25 @@ async fn flush_achievements(
     let events = std::mem::take(&mut active.achievement_events);
     let frames =
         crate::achievements::record(ctx.db.clone(), ctx.catalog.clone(), active, &events).await?;
+    out.send_all(frames).await
+}
+
+/// Does what follows from a death the session has not seen yet: abnormalities end, windows that
+/// work on items close, and a crystal may break. Nothing revives a player before this ran.
+async fn settle_death(
+    ctx: &ServerContext,
+    out: &mut Outbound,
+    active: &mut world::Visit,
+) -> io::Result<()> {
+    if !active.death_pending() {
+        return Ok(());
+    }
+    // The killing hit is still in the mailbox.
+    send_queued(out, active).await?;
+    let mut frames = active.end_abnormalities_on_death()?;
+    frames.extend(handlers::enchanting::end_on_death(active)?);
+    frames.extend(handlers::dismantling::end_on_death(active)?);
+    frames.extend(crystals::settle_death(ctx.db.clone(), ctx.catalog.clone(), active).await?);
     out.send_all(frames).await
 }
 

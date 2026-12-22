@@ -8,13 +8,13 @@ Coverage weighted by how often each kind appears in the game data: a common abno
 
 | System | Kinds | Authored | Coverage |
 | :--- | ---: | ---: | :--- |
-| Abnormality effects | 51/213 | 11949/15151 effect rows | `███████████████░░░░░` 78% |
+| Abnormality effects | 53/213 | 11961/15151 effect rows | `███████████████░░░░░` 78% |
 | Passivity effects | 56/154 | 22598/24263 passivities | `██████████████████░░` 93% |
 | Quest tasks | 24/38 | 6768/6919 tasks | `███████████████████░` 97% |
 
 ## Abnormality effect types
 
-Implemented: **53** / 213 total authored types (57 catalogued in `AbnormalityEffectType`).
+Implemented: **55** / 213 total authored types (59 catalogued in `AbnormalityEffectType`).
 
 | ID | Variant | Status |
 | ---: | :--- | :--- |
@@ -60,9 +60,11 @@ Implemented: **53** / 213 total authored types (57 catalogued in `AbnormalityEff
 | `230` | `SkillMpCost` | Implemented |
 | `234` | `CategoryImmunity` | Implemented |
 | `235` | `SkillAttackSpeed` | Implemented |
+| `237` | `CrystalWard` | Implemented |
 | `241` | `Marker` | Implemented |
 | `245` | `Immunity` | Implemented |
 | `248` | `StackTrigger` | Implemented |
+| `249` | `CrystalImmunity` | Implemented |
 | `264` | `Companion` | Implemented |
 | `335` | `AwakeningStat` | Missing |
 | `1001` | `PhysicalAttack` | Implemented |

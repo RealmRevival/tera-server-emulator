@@ -86,10 +86,10 @@ pub(super) fn check(
     }
     let passivities = service(directory, manifest, "passivities", "passivities.json")?;
     let passivity_ids = passivities.ids("Id")?;
-    let mut granted = |table: &Table<'_>, key, field, passivity: i32| {
+    let mut granted = |table: &'static str, key, field, passivity: i32| {
         reference(
             findings,
-            (table.name, key, field),
+            (table, key, field),
             (passivities.name, id(passivity), &passivity_ids),
         );
     };
@@ -103,7 +103,18 @@ pub(super) fn check(
     for row in profiles.json::<EnchantProfile>()? {
         profiles.unique(&mut keys, id(row.id))?;
         for effect in row.effects {
-            granted(&profiles, id(row.id), "Effects", effect.passivity_id);
+            granted(profiles.name, id(row.id), "Effects", effect.passivity_id);
+        }
+    }
+    let items: crate::ItemCatalog = read_json(directory, crate::items::ITEM_METADATA_FILE)?;
+    for (&crystal, row) in &items.crystals {
+        for &passivity in &row.passivities {
+            granted(
+                crate::items::ITEM_METADATA_FILE,
+                id(crystal),
+                "Crystals",
+                passivity,
+            );
         }
     }
     let sets = service(directory, manifest, "equipment_sets", "equipment_sets.json")?;
@@ -111,7 +122,7 @@ pub(super) fn check(
     for row in sets.json::<EquipmentSet>()? {
         sets.unique(&mut keys, id(row.id))?;
         for passivity in row.effects.iter().flat_map(|effect| &effect.passivities) {
-            granted(&sets, id(row.id), "Effects", *passivity);
+            granted(sets.name, id(row.id), "Effects", *passivity);
         }
     }
     let crests = service(directory, manifest, "crests", "crests.json")?;

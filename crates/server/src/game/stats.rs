@@ -3,7 +3,7 @@
 use std::io;
 
 use tera_database::{Container, Item, Store};
-use tera_datacenter::{EquipmentCombatStats, RuntimeCatalog};
+use tera_datacenter::{EquipmentCombatStats, RuntimeCatalog, WornItem};
 
 use crate::{
     game::immunity::Immunity,
@@ -15,7 +15,8 @@ pub(crate) struct Inputs {
     pub gear: EquipmentCombatStats,
     pub item_level: f32,
     pub crests: Vec<i32>,
-    /// Passivities of the equipped items, their enchant effects and equipment sets.
+    /// Passivities of the crystals, the equipped items, their enchant effects and equipment
+    /// sets.
     pub passives: Vec<i32>,
 }
 
@@ -26,16 +27,22 @@ impl Inputs {
             .map_err(io::Error::other)?;
         // Items that were put into a wrong slot by an older version do nothing there.
         equipment.retain(|item| catalog.items.belongs_in(item.template, item.position.slot));
-        let worn: Vec<_> = equipment
-            .iter()
-            .map(|item| (item.template, item.enchant))
-            .collect();
+        let worn: Vec<_> = equipment.iter().map(worn_item).collect();
         Ok(Self {
             gear: catalog.gear_stats(&worn),
             item_level: item_level(catalog, &equipment),
             crests: store.active_crests(owner).map_err(io::Error::other)?,
             passives: catalog.gear_passivities(&worn),
         })
+    }
+}
+
+/// What the state of an item adds to its effects.
+fn worn_item(item: &Item) -> WornItem {
+    WornItem {
+        template: item.template,
+        enchant: item.enchant,
+        crystals: item.state.crystals.iter().map(|one| one.item).collect(),
     }
 }
 

@@ -166,6 +166,11 @@ pub(super) async fn enchanting(
         .await?;
     }
     if answer.is_none() {
+        answer =
+            crate::handlers::binding::dispatch(db.clone(), catalog.clone(), active, code, packet)
+                .await?;
+    }
+    if answer.is_none() {
         answer = crate::handlers::expansion::dispatch(db, catalog, active, code, packet).await?;
     }
     match answer {
@@ -262,7 +267,7 @@ pub(super) async fn inventory(
     let Some(active) = entered(&mut session.visit) else {
         return Ok(Handled);
     };
-    let mut update = inventory::dispatch(
+    let update = inventory::dispatch(
         ctx.db.clone(),
         ctx.catalog.clone(),
         active,
@@ -270,12 +275,8 @@ pub(super) async fn inventory(
         std::mem::take(packet),
     )
     .await?;
-    if let Some(appearance) = update.appearance {
-        update.frames.push(active.publish_equipment(appearance)?);
-        active.refresh_stat_inputs().await?;
-        update.frames.push(active.build_stat_update().encode()?);
-    }
-    session.out.send_all(update.frames).await?;
+    let frames = update.apply(active).await?;
+    session.out.send_all(frames).await?;
     Ok(Handled)
 }
 

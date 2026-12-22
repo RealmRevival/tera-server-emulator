@@ -32,6 +32,8 @@ use tera_protocol::{
 };
 use tokio::sync::mpsc;
 
+use crate::inventory::crystals::{self, Loss, Ward};
+
 mod abnormalities;
 mod flight;
 mod movement;
@@ -132,6 +134,11 @@ pub struct Visit {
     pub party_size: usize,
     /// Kills toward the clear of the dungeon this run is in.
     pub dungeon_run: crate::dungeons::DungeonRun,
+    /// What follows from the character's death has been done. Nobody logs in dead: whoever left
+    /// without HP comes back with all of it.
+    death_settled: bool,
+    /// The character died of a fall, which breaks no crystals.
+    fell: bool,
     /// `close` already saved the character; `Drop` has nothing left to do.
     closed: bool,
 }
@@ -167,6 +174,7 @@ pub struct Contracts {
     pub(crate) warehouse: Option<i32>,
     pub(crate) enchant: Option<crate::enchanting::ItemContract>,
     pub(crate) repair: Option<crate::enchanting::ItemContract>,
+    pub(crate) binding: Option<crate::handlers::binding::Binding>,
     pub(crate) evolution: Option<i32>,
     pub(crate) dismantling: Option<crate::handlers::dismantling::Dismantling>,
     pub(crate) expansion: Option<i32>,
@@ -209,6 +217,7 @@ impl Contracts {
         self.warehouse.is_some()
             || self.enchant.is_some()
             || self.repair.is_some()
+            || self.binding.is_some()
             || self.evolution.is_some()
             || self.dismantling.is_some()
             || self.expansion.is_some()
@@ -236,6 +245,7 @@ impl Contracts {
             .flatten()
             .filter_map(|contract| contract.item)
             .any(|(id, item)| stack.overlaps(StackRef::new(id as i64, item)))
+            || self.binding.is_some_and(|open| open.holds(stack))
             || self
                 .dismantling
                 .as_ref()
@@ -286,6 +296,28 @@ struct Farewell {
 }
 
 impl Farewell {
+    /// Breaks a crystal, or takes the stack that saves it from the abnormalities to save.
+    fn lose_crystal(
+        &mut self,
+        store: &mut tera_database::Store,
+        catalog: &RuntimeCatalog,
+        ward: Ward,
+    ) {
+        match crystals::lose_on_death(store, catalog, self.id, ward) {
+            Ok(Loss::Warded(id)) => {
+                let saved = self.abnormalities.iter_mut().flatten();
+                for abnormality in saved.filter(|saved| saved.id == id) {
+                    abnormality.stacks = abnormality.stacks.saturating_sub(1);
+                }
+                if let Some(saved) = &mut self.abnormalities {
+                    saved.retain(|saved| saved.id != id || saved.stacks > 0);
+                }
+            }
+            Ok(Loss::Broken(_) | Loss::Nothing) => {}
+            Err(error) => tracing::error!("Failed to break a crystal at logout: {error}"),
+        }
+    }
+
     fn save(&self, db: &mut tera_database::Store) {
         if self.gold > 0 {
             let gold = crate::npcs::GOLD_ITEM_ID;
@@ -320,11 +352,18 @@ impl Visit {
     /// visit this way; `Drop` only covers a visit dropped without it (tests, panics).
     /// Returns the party drops that no longer reached the session.
     pub async fn close(mut self) -> Vec<crate::npcs::LootDrop> {
+        let ward = self.crystal_ward();
         let mut farewell = self.leave();
         let drops = std::mem::take(&mut farewell.drops);
         self.closed = true;
-        let db = self.db.clone();
+        // Whoever leaves in the moment of death pays for it all the same.
+        let dying =
+            farewell.phase == VisitPhase::Present && farewell.hp <= 0 && !self.death_settled;
+        let (db, catalog) = (self.db.clone(), self.catalog.clone());
         let saved = with_database(db, move |store| {
+            if dying {
+                farewell.lose_crystal(store, &catalog, ward);
+            }
             farewell.save(store);
             Ok(())
         })
@@ -461,6 +500,8 @@ impl Visit {
                 .map_err(io::Error::other)?;
             online.lock().guilds.admit(id, tag, mailbox.clone());
             let mut visit = Self {
+                death_settled: false,
+                fell: false,
                 db,
                 online,
                 parties,

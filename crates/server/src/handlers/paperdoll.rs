@@ -5,11 +5,12 @@
 
 use std::io;
 
-use tera_database::Container;
+use tera_database::{Container, Item};
 use tera_protocol::{opcode, packets::*, wire::Packet};
 
 use crate::{
     dungeons,
+    inventory::details::ItemDetails,
     online::WorkEvent,
     persistence::{Database, with_database},
     session::ServerContext,
@@ -86,6 +87,27 @@ pub async fn show(ctx: &ServerContext, visit: &Visit, viewer: i32, zoom: bool) -
     Ok(())
 }
 
+fn entry(item: &Item, owner: i32) -> PaperdollItem {
+    let [first, second, third, fourth, fifth] = ItemDetails(item).sockets();
+    PaperdollItem {
+        Id: item.template as i32,
+        DbId: item.db_id as u64,
+        OwnerId: owner as u64,
+        Container: Container::Equipment as i32,
+        Slot: item.position.slot,
+        Amount: item.amount as i32,
+        Enchant: item.enchant as i32,
+        Durability: 100 - item.wear.min(100) as i32,
+        Soulbound: item.soulbound,
+        Crystal1: first,
+        Crystal2: second,
+        Crystal3: third,
+        Crystal4: fourth,
+        Crystal5: fifth,
+        ..Default::default()
+    }
+}
+
 async fn describe(db: Database, visit: &Visit, zoom: bool) -> io::Result<S_USER_PAPERDOLL_INFO> {
     let character = visit.character();
     let owner = character.Id;
@@ -116,21 +138,7 @@ async fn describe(db: Database, visit: &Visit, zoom: bool) -> io::Result<S_USER_
     let level = character.Level.clamp(1, tera_assets::max_level());
     let level_xp = visit.level_exp();
     Ok(S_USER_PAPERDOLL_INFO {
-        Items: equipment
-            .iter()
-            .map(|item| PaperdollItem {
-                Id: item.template as i32,
-                DbId: item.db_id as u64,
-                OwnerId: owner as u64,
-                Container: Container::Equipment as i32,
-                Slot: item.position.slot,
-                Amount: item.amount as i32,
-                Enchant: item.enchant as i32,
-                Durability: 100 - item.wear.min(100) as i32,
-                Soulbound: item.soulbound,
-                ..Default::default()
-            })
-            .collect(),
+        Items: equipment.iter().map(|item| entry(item, owner)).collect(),
         Dungeons: dungeons
             .into_iter()
             .map(|row| PaperdollDungeon {

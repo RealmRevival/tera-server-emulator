@@ -156,6 +156,50 @@ impl From<Wearers> for [u32; 4] {
     }
 }
 
+/// A crystal (`ItemData@linkCustomizingId`). Each takes one socket.
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct Crystal {
+    pub part: CrystalPart,
+    /// `CustomizingItems@passivityLink`: what the gear it sits in grants.
+    pub passivities: Vec<i32>,
+    /// `destroyProbOnDead`, from 0 to 1.
+    #[serde(default, skip_serializing_if = "crate::combat::is_zero_f32")]
+    pub death_chance: f32,
+    /// `boundType="EquipToItem"`: belongs to the template of the first gear it is put into.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub binds: bool,
+}
+
+/// The gear a crystal fits into (`ItemData@requiredEquipmentType`).
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
+pub enum CrystalPart {
+    Weapon,
+    Body,
+    /// Earrings and rings.
+    Accessory,
+}
+
+impl CrystalPart {
+    pub(crate) fn parse(equipment: &str) -> Option<Self> {
+        Some(match equipment {
+            "EQUIP_WEAPON" => Self::Weapon,
+            "EQUIP_ARMOR_BODY" => Self::Body,
+            "EQUIP_ACCESSORY" => Self::Accessory,
+            _ => return None,
+        })
+    }
+
+    /// Profile slots of that gear.
+    pub fn slots(self) -> std::ops::RangeInclusive<u32> {
+        match self {
+            Self::Weapon => 1..=1,
+            Self::Body => 3..=3,
+            Self::Accessory => 6..=9,
+        }
+    }
+}
+
 /// Profile slot of an equipment part (`EquipmentData@part`). Companions wear `STYLE_PARTNER`.
 pub(crate) fn part_slot(part: &str) -> Option<u32> {
     Some(match part.to_ascii_uppercase().as_str() {
@@ -267,6 +311,15 @@ pub struct ItemCatalog {
     /// Items a character wears only once (`ItemData@uniqueEquippedItem`).
     #[serde(default)]
     pub(crate) unique: BTreeSet<u32>,
+    #[serde(default, serialize_with = "serialize_ordered")]
+    pub(crate) crystals: HashMap<u32, Crystal>,
+    /// Sockets of gear that has any (`EquipmentData@countOfSlot`).
+    #[serde(default, serialize_with = "serialize_ordered")]
+    pub(crate) sockets: HashMap<u32, u32>,
+    /// Worlds made for fighting other players (`ContinentData@channelType` `battleField` and
+    /// `citywar`).
+    #[serde(default)]
+    pub(crate) battlefields: BTreeSet<i32>,
     /// Items players cannot pass on (`ItemData@tradable="false"`).
     #[serde(default)]
     pub(crate) untradable: BTreeSet<u32>,
@@ -449,6 +502,9 @@ impl ItemCatalog {
             wearers: HashMap::new(),
             slots: HashMap::new(),
             unique: BTreeSet::new(),
+            crystals: HashMap::new(),
+            sockets: HashMap::new(),
+            battlefields: BTreeSet::new(),
             untradable: BTreeSet::new(),
             indestructible: BTreeSet::new(),
             timed: BTreeSet::new(),
@@ -501,6 +557,20 @@ impl ItemCatalog {
     /// Whether a character wears item `template` only once.
     pub fn is_unique(&self, template: u32) -> bool {
         self.unique.contains(&template)
+    }
+
+    pub fn crystal(&self, template: u32) -> Option<&Crystal> {
+        self.crystals.get(&template)
+    }
+
+    /// Crystals item `template` can hold.
+    pub fn sockets(&self, template: u32) -> u32 {
+        self.sockets.get(&template).copied().unwrap_or_default()
+    }
+
+    /// Whether world `id` is made for fighting other players.
+    pub fn is_battlefield(&self, id: i32) -> bool {
+        self.battlefields.contains(&id)
     }
 
     /// Passivities item `template` itself grants while equipped, at any enchant level.

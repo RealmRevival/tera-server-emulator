@@ -132,19 +132,19 @@ pub(super) fn may_work(visit: &Visit) -> bool {
     visit.vitals().hp > 0 && visit.combat.active_skill_id().is_none()
 }
 
-/// Death closes the windows of a player that work on items; being hit does not.
+/// Closes the windows of a dying player that work on items; being hit does not.
 pub(crate) fn end_on_death(visit: &mut Visit) -> io::Result<Vec<Vec<u8>>> {
-    let contracts = &visit.contracts;
-    if (contracts.enchant.is_none() && contracts.repair.is_none()) || visit.vitals().hp > 0 {
-        return Ok(Vec::new());
-    }
-    let enchant = visit.contracts.enchant.take().map(|open| (CONTRACT, open));
-    let repair = visit.contracts.repair.take();
-    enchant
-        .into_iter()
-        .chain(repair.map(|open| (super::repair::CONTRACT, open)))
-        .map(|(kind, open)| cancelled(visit, kind, open.id))
-        .collect()
+    let enchant = visit.contracts.enchant.take().map(|open| open.id);
+    let repair = visit.contracts.repair.take().map(|open| open.id);
+    let binding = visit.contracts.binding.take().map(|open| open.id);
+    [
+        (CONTRACT, enchant),
+        (super::repair::CONTRACT, repair),
+        (super::binding::CONTRACT, binding),
+    ]
+    .into_iter()
+    .filter_map(|(kind, id)| Some(cancelled(visit, kind, id?)))
+    .collect()
 }
 
 pub(super) fn opened(visit: &Visit, kind: i32, id: i32) -> io::Result<Vec<Vec<u8>>> {

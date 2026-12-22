@@ -84,6 +84,10 @@ struct Passivity {
     r#type: i32,
     method: i32,
     value: f32,
+    /// Of several passivities of one kind above 0 only the first works. Those of a vehicle
+    /// (`vehicleLevel`) are exempt, so theirs is 0.
+    #[serde(skip_serializing_if = "is_zero_i32")]
+    kind: i32,
     condition: i32,
     #[serde(skip_serializing_if = "crate::combat::is_zero_f32")]
     condition_value: f32,
@@ -166,6 +170,9 @@ fn crests_and_passivities(
     rows(doc, "ItemData", |row| {
         referenced.extend(super::item_data::item_passivities(&row));
     })?;
+    rows(doc, "CustomizingItems", |row| {
+        referenced.extend(super::item_data::passivity_list(&row, "passivityLink"));
+    })?;
     let mut passivities = BTreeMap::new();
     rows(doc, "Passivity", |row| {
         let id = row.integer("id", 0);
@@ -178,6 +185,11 @@ fn crests_and_passivities(
                     value,
                     r#type: row.integer("type", 0),
                     method: row.integer("method", 0),
+                    kind: if row.integer("vehicleLevel", -1) == -1 {
+                        row.integer("kind", 0)
+                    } else {
+                        0
+                    },
                     condition: row.integer("condition", 0),
                     condition_value: Some(row.float_or_text("conditionValue"))
                         .filter(|value| value.is_finite())

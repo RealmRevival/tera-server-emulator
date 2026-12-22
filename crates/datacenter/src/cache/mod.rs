@@ -24,6 +24,7 @@ use crate::{
 
 mod abnormalities;
 mod gear;
+pub use gear::WornItem;
 mod journal;
 mod load;
 mod passivities;

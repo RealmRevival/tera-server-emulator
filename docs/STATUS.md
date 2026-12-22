@@ -202,9 +202,13 @@ Only desktop testers mark checkboxes. Source keys stay in Markdown comments. Unr
 
 - Catalog format 88 holds race, class, gender and level of 72,901 wearable items. Dragging, using and swapping check them and the item's own slot, which the equipment part decides (85 items whose category says otherwise are listed); 64 unique rings and earrings are worn once. The bank cannot reach the paperdoll. Nothing applies saved presets yet; `apply_preset` takes a check that its future caller must fill. Encrypted scenarios cover each refusal, both ring slots, unique rings, a full bag, a dead and a gathering player and taking off onto a used bag slot. The messages exist in the client. Unverified on desktop.
 
+## Crystals (2026-12-22)
+
+- Catalog format 97 holds 1,074 crystals, the sockets of 11,759 items and the kind of every passivity; compared field by field with the client's data, without a difference. Unit tests cover the sockets, the way back into the bag, a full bag, the kind rule, the draw at 36% with fixed numbers, crystalbind and a disconnect in the moment of death. Encrypted scenarios cover attaching, stats, all four item packets, every refusal, forged slots and items, requests sent at once, contract 32, battle, death by command, by a fall and by a monster, and new logins. The rules come. Nothing is verified on desktop. Which worlds spare crystals is unknown, and 9 passivity types on crystals do nothing yet (see the roadmap).
+
 ## State of single items (2026-12-22)
 
-- The database keeps crystals, options and flags per item instance. Unit tests cover every path that moves, merges, splits, sells, uses up, evolves or deletes an item; an encrypted scenario covers the merchant, mail and evolution refusals and a trip over the paperdoll, the bank and a new login. No game rule fills the state yet.
+- The database keeps crystals, options and flags per item instance. Unit tests cover every path that moves, merges, splits, sells, uses up, evolves or deletes an item; an encrypted scenario covers the merchant, mail and evolution refusals and a trip over the paperdoll, the bank and a new login. Crystals fill it; nothing fills options and flags yet.
 
 ## Glyph effects and PvP points (2026-12-22)
 

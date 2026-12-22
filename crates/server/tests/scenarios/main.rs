@@ -27,6 +27,7 @@ mod abnormality_stats;
 mod blocks;
 mod combat;
 mod companions;
+mod crystals;
 mod dismantling;
 mod duels;
 mod enchanting;

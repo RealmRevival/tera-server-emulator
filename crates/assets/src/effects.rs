@@ -84,6 +84,8 @@ pub enum AbnormalityEffectType {
     CategoryImmunity = 234,
     /// Attack speed of the skill categories the abnormality names (chained and basic attacks).
     SkillAttackSpeed = 235,
+    /// Saves one crystal of a dying holder and loses a stack by it (crystalbind).
+    CrystalWard = 237,
     /// An abnormality without effect of its own: shown, held and checked by conditions.
     Marker = 241,
     /// Immunities, one per bit of `method`: 1 attacks, 2 damage, 4 abnormalities, 8 debuffs,
@@ -91,6 +93,8 @@ pub enum AbnormalityEffectType {
     Immunity = 245,
     /// Applies the abnormality named by its value at a stack count of this one.
     StackTrigger = 248,
+    /// Keeps every crystal of a dying holder whole.
+    CrystalImmunity = 249,
     /// Brings the abnormality named by its value along with this one.
     Companion = 264,
     AwakeningStat = 335,
@@ -161,9 +165,11 @@ impl AbnormalityEffectType {
         Self::SkillMpCost,
         Self::CategoryImmunity,
         Self::SkillAttackSpeed,
+        Self::CrystalWard,
         Self::Marker,
         Self::Immunity,
         Self::StackTrigger,
+        Self::CrystalImmunity,
         Self::Companion,
         Self::AwakeningStat,
         Self::PhysicalAttack,
@@ -222,9 +228,11 @@ impl AbnormalityEffectType {
             230 => Some(Self::SkillMpCost),
             234 => Some(Self::CategoryImmunity),
             235 => Some(Self::SkillAttackSpeed),
+            237 => Some(Self::CrystalWard),
             241 => Some(Self::Marker),
             245 => Some(Self::Immunity),
             248 => Some(Self::StackTrigger),
+            249 => Some(Self::CrystalImmunity),
             264 => Some(Self::Companion),
             335 => Some(Self::AwakeningStat),
             1001 => Some(Self::PhysicalAttack),
@@ -289,9 +297,11 @@ impl AbnormalityEffectType {
             Self::SkillMpCost => "SkillMpCost",
             Self::CategoryImmunity => "CategoryImmunity",
             Self::SkillAttackSpeed => "SkillAttackSpeed",
+            Self::CrystalWard => "CrystalWard",
             Self::Marker => "Marker",
             Self::Immunity => "Immunity",
             Self::StackTrigger => "StackTrigger",
+            Self::CrystalImmunity => "CrystalImmunity",
             Self::Companion => "Companion",
             Self::AwakeningStat => "AwakeningStat",
             Self::PhysicalAttack => "PhysicalAttack",
@@ -351,6 +361,8 @@ impl AbnormalityEffectType {
                 | Self::Shield
                 | Self::SkillMpCost
                 | Self::CategoryImmunity
+                | Self::CrystalWard
+                | Self::CrystalImmunity
                 | Self::SkillAttackSpeed
                 | Self::StackTrigger
                 | Self::Immunity

@@ -444,6 +444,7 @@ impl Visit {
         let died = vitals.hp == 0;
         let mut frames = self.apply_vitals(vitals)?;
         if died {
+            self.fell = true;
             frames.extend(self.show_death()?);
         }
         Ok(frames)

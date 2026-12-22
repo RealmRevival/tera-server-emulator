@@ -1,5 +1,19 @@
 # TERA GF 115.02 Network & Launcher Protocol
 
+## Crystals and binding (contract 32) (2026-12-22)
+
+Read from the client's own packet writers and readers; no desktop run has confirmed it. There is no crystal packet: the answer to every change is the item list and the stats.
+
+| Packet | Use |
+| --- | --- |
+| `C_MOVE_ITEM` | attaches a crystal: from the bag to container 14; the target slot is that of the gear, or 0 by right-click |
+| `C_UNEQUIP_ITEM` | takes a crystal out when its last field is the crystal's template instead of the gear's |
+| `C_REQUEST_CONTRACT` type 32 | asks to bind. Data of 24 bytes: instance (64-bit), pocket, slot, equipment slot, and 4 bytes the client leaves unset |
+| `S_REQUEST_CONTRACT` type 32 | must carry the same 24 bytes; the client then shows its question |
+| `C_BIND_ITEM_BEGIN_PROGRESS`, `C_BIND_ITEM_EXECUTE` | prefix, contract. The first comes with the player's yes, the second after a bar of five seconds |
+| `S_CANCEL_CONTRACT` | closes the contract after binding too (inferred) |
+| `S_ITEMLIST`, `S_SHOW_ITEM_TOOLTIP`, `S_VIEW_WARE_EX` | list of crystal templates per item; `S_USER_PAPERDOLL_INFO` has five fixed fields, one per socket |
+
 ## Ready check (2026-12-22)
 
 - Static reading of the GF `115.02` client: `S_CHECK_TO_READY_PARTY` is an array of 13-byte entries (server, player, ready), the number of the check and a byte that opens the question. The client first clears every member's state, so members without an answer are left out of the array. `S_CHECK_TO_READY_PARTY_FIN` is a number the client does not read and the result.

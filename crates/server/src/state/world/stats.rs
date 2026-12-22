@@ -134,11 +134,8 @@ impl Visit {
     pub(crate) fn base_stat_sheet(&self) -> StatSheet {
         let mut sheet = self.class_stat_sheet();
         let passives: Vec<_> = self
-            .granted_passives()
+            .passivities(Vec::new())
             .into_iter()
-            .filter_map(|id| i32::try_from(id).ok())
-            .chain(self.stat_inputs.passives.iter().copied())
-            .chain(self.combat.gm_passivities.iter().copied())
             .filter_map(|id| self.catalog.passive_stat_effect(id))
             .collect();
         sheet.apply_passives(&passives);
@@ -321,7 +318,20 @@ impl Visit {
         }
     }
 
-    /// All active passivity IDs: learned passive skills, equipped items and usable crests, less
+    /// Passivities of learned passive skills, `crests`, worn gear with its crystals, and the GM,
+    /// in this order: of those of one kind only the first counts.
+    fn passivities(&self, crests: Vec<i32>) -> Vec<i32> {
+        let learned = self.granted_passives().into_iter();
+        self.catalog.first_of_each_kind(
+            learned
+                .filter_map(|id| i32::try_from(id).ok())
+                .chain(crests)
+                .chain(self.stat_inputs.passives.iter().copied())
+                .chain(self.combat.gm_passivities.iter().copied()),
+        )
+    }
+
+    /// All active passivity IDs: learned passive skills, usable crests and equipped items, less
     /// those whose stance or buff the character does not carry.
     pub(crate) fn active_passivity_ids(&self) -> Vec<i32> {
         let character = self.character();
@@ -330,12 +340,8 @@ impl Visit {
             character.Class,
             character.Level.max(1),
         );
-        self.granted_passives()
+        self.passivities(crests)
             .into_iter()
-            .filter_map(|id| i32::try_from(id).ok())
-            .chain(self.stat_inputs.passives.iter().copied())
-            .chain(crests)
-            .chain(self.combat.gm_passivities.iter().copied())
             .filter(|&id| {
                 self.catalog
                     .passivity_needs(id)
@@ -595,7 +601,27 @@ impl Visit {
         if let Some(player) = self.online.lock().players.get_mut(&self.character().Id) {
             Self::write_vitals(player, &vitals);
         }
+        if vitals.hp > 0 {
+            self.death_settled = false;
+            self.fell = false;
+        }
         self.publish_vitals(previous, vitals)
+    }
+
+    /// Whether the character has died and nothing has followed from this death yet. Asking
+    /// settles it.
+    pub(crate) fn settle_death(&mut self) -> bool {
+        if !self.entered() {
+            return false;
+        }
+        let dead = self.vitals().hp <= 0;
+        let settled = std::mem::replace(&mut self.death_settled, dead);
+        dead && !settled
+    }
+
+    /// Whether [`Self::settle_death`] has something to do.
+    pub(crate) fn death_pending(&self) -> bool {
+        self.entered() && !self.death_settled && self.vitals().hp <= 0
     }
 
     /// Changes the live HP and MP of the entered character in one step, so no hit in between is

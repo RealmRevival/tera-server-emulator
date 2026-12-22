@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
+pub(crate) mod binding;
 pub(crate) mod channels;
 pub(crate) mod companions;
 pub(crate) mod consumables;
@@ -256,6 +257,8 @@ impl Registry {
             C_RECV_PARCEL_EX => C_RECV_PARCEL_EX => Mail,
             C_RECV_PARCEL_ALL => C_RECV_PARCEL_ALL => Mail,
             C_RETURN_PARCEL => C_RETURN_PARCEL => Mail,
+            C_BIND_ITEM_BEGIN_PROGRESS => C_BIND_ITEM_BEGIN_PROGRESS => Enchanting,
+            C_BIND_ITEM_EXECUTE => C_BIND_ITEM_EXECUTE => Enchanting,
             C_REGISTER_ENCHANT_ITEM => C_REGISTER_ENCHANT_ITEM => Enchanting,
             C_UNREGISTER_ENCHANT_ITEM => C_UNREGISTER_ENCHANT_ITEM => Enchanting,
             C_START_ENCHANT => C_START_ENCHANT => Enchanting,

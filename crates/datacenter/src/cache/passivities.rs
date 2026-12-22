@@ -20,6 +20,8 @@ pub(crate) struct Passivity {
     pub(crate) r#type: i32,
     pub(crate) method: i32,
     pub(crate) value: f32,
+    #[serde(default)]
+    pub(crate) kind: i32,
     pub(crate) condition: i32,
     #[serde(default)]
     pub(crate) condition_value: f32,
@@ -126,6 +128,20 @@ impl HitRestore {
 }
 
 impl RuntimeCatalog {
+    /// `passivities` without those whose kind above 0 an earlier one already has. Passivities of
+    /// kind 0 all count, however often they come.
+    pub fn first_of_each_kind(&self, passivities: impl IntoIterator<Item = i32>) -> Vec<i32> {
+        let mut kinds = HashSet::new();
+        passivities
+            .into_iter()
+            .filter(|id| {
+                self.passivities
+                    .get(id)
+                    .is_none_or(|effect| effect.kind <= 0 || kinds.insert(effect.kind))
+            })
+            .collect()
+    }
+
     /// The stat change passivity `id` always applies: unconditional, not limited to a skill
     /// category, on a creature stat (types 1-9, 17-19, 168 and 1001-1010) with method 1, 2 or 3.
     ///
@@ -436,15 +452,26 @@ impl RuntimeCatalog {
         )
     }
 
-    /// Self-abnormalities triggered when landing a hit (`ApplyAbnormalityOnHit`, type 157).
-    /// Without a skill category every landed hit triggers them.
+    /// Self-abnormalities triggered when landing a hit on a monster (`ApplyAbnormalityOnHit`,
+    /// type 157). Without a skill category every landed hit triggers them. Those of PvP crystals
+    /// and gear need a player as the target.
     pub fn passive_on_hit_abnormalities(
         &self,
         passivities: &[i32],
         categories: &[i32],
     ) -> Vec<(u32, f32)> {
+        let against_players = |id: &i32| {
+            self.passivities
+                .get(id)
+                .is_some_and(|effect| effect.mob_size == Some(crate::PassiveTarget::Player))
+        };
+        let passivities: Vec<_> = passivities
+            .iter()
+            .copied()
+            .filter(|id| !against_players(id))
+            .collect();
         self.passive_abnormality_triggers(
-            passivities,
+            &passivities,
             categories,
             tera_assets::effects::PassivityEffectType::ApplyAbnormalityOnHit,
             25,
@@ -723,6 +750,10 @@ mod tests {
             vec![(10_153_052, 1.0)],
             "no category: every landed hit"
         );
+        let mut pvp = passive(15, 157, 4, 11_125.0, 25, None);
+        pvp.mob_size = Some(crate::PassiveTarget::Player);
+        catalog.passivities.insert(15, pvp);
+        assert!(catalog.passive_on_hit_abnormalities(&[15], &[]).is_empty());
         assert_eq!(catalog.passive_stamina_on_hit(&ids, &[13013]), 5);
         assert_eq!(
             catalog.conditional_passive(5).map(|p| (p.kind, p.method)),

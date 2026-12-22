@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 pub(crate) mod changes;
+mod crystals;
 mod dismantling;
 pub(crate) mod expansion;
 pub(crate) mod state;
@@ -14,6 +15,7 @@ use std::collections::{HashMap, HashSet};
 use rusqlite::{Connection, OptionalExtension, Result, Row, TransactionBehavior, params};
 
 use crate::Store;
+pub use crystals::Detached;
 pub use dismantling::{DismantleInput, DismantleOutcome, DismantleOutput};
 pub use expansion::{ExpandOutcome, ExpansionCost};
 pub use state::{Crystal, ItemState, ItemTraits, SOCKETS};

@@ -2,6 +2,8 @@
 //! Inventory synchronization (`S_INVEN`), item equip/unequip, slot moves, sorting, discard,
 //! and sub-handlers for personal warehouse and gear workshop operations.
 
+pub(crate) mod crystals;
+pub(crate) mod details;
 pub(crate) mod warehouse;
 pub use warehouse::open_warehouse_dialog;
 
@@ -10,6 +12,7 @@ use tera_database::{Container, Item, ItemSlot, MoveItem, Store};
 use tera_datacenter::{RuntimeCatalog, Wearers};
 use tera_protocol::{opcode, packets::*, wire::Packet};
 
+use self::{crystals::Gear, details::ItemDetails};
 use crate::{
     persistence::{Database, with_database},
     social::system_message,
@@ -20,6 +23,24 @@ use crate::{
 pub struct Update {
     pub frames: Vec<Vec<u8>>,
     pub appearance: Option<S_USER_EXTERNAL_CHANGE>,
+    /// The effects of the worn items changed without their look.
+    pub stats: bool,
+}
+
+impl Update {
+    /// Shows the new look and counts the stats again, as far as they changed; returns all frames
+    /// for the player.
+    pub(crate) async fn apply(mut self, visit: &mut Visit) -> io::Result<Vec<Vec<u8>>> {
+        let stats = self.stats || self.appearance.is_some();
+        if let Some(appearance) = self.appearance {
+            self.frames.push(visit.publish_equipment(appearance)?);
+        }
+        if stats {
+            visit.refresh_stat_inputs().await?;
+            self.frames.push(visit.build_stat_update().encode()?);
+        }
+        Ok(self.frames)
+    }
 }
 
 /// What decides whether a character may wear an item.
@@ -29,8 +50,10 @@ struct Wearer {
     race: i32,
     gender: i32,
     level: i32,
-    dead: bool,
+    /// Dead or on a Pegasus.
+    away: bool,
     gathering: bool,
+    fighting: bool,
 }
 
 impl Wearer {
@@ -44,8 +67,9 @@ impl Wearer {
             level: character
                 .Level
                 .max(if character.Class == 8 { 50 } else { 1 }),
-            dead: visit.vitals().hp <= 0,
+            away: visit.vitals().hp <= 0 || visit.flying(),
             gathering: visit.gathering.in_progress(),
+            fighting: visit.combat.in_combat(),
         }
     }
 
@@ -97,6 +121,8 @@ impl Inventory<'_> {
             Items: items
                 .into_iter()
                 .map(|item| InventoryItemEntry {
+                    Crystals: ItemDetails(&item).crystals(),
+                    BoundToItem: ItemDetails(&item).bound_to(),
                     Id: item.template as i32,
                     DbId: item.db_id as u64,
                     OwnerId: self.owner as u64,
@@ -196,6 +222,7 @@ impl Inventory<'_> {
         Ok(Update {
             frames,
             appearance: Some(appearance),
+            ..Default::default()
         })
     }
 
@@ -208,6 +235,8 @@ impl Inventory<'_> {
             return Ok(None);
         };
         S_SHOW_ITEM_TOOLTIP {
+            Crystals: ItemDetails(&item).crystals(),
+            BoundToItem: ItemDetails(&item).bound_to(),
             Type: request.Type as i32,
             DbId: request.DbId,
             DbId2: request.DbId,
@@ -293,9 +322,10 @@ impl Inventory<'_> {
         }))
     }
 
-    /// The answer to a character that cannot change its gear now. The dead get no message.
+    /// The answer to a character that cannot change its gear now. The dead and riders of a
+    /// Pegasus get no message.
     fn hindered(&self) -> io::Result<Option<Update>> {
-        if self.wearer.dead {
+        if self.wearer.away {
             return Ok(Some(Update::default()));
         }
         self.wearer
@@ -367,7 +397,17 @@ impl Inventory<'_> {
         if request.Pocket != 0 || !self.is_self(request.GameId) {
             return Ok(Update::default());
         }
-        self.take_off(request.ProfileSlot, request.InvenSlot)
+        // The request names what comes off: the gear, or a crystal in it.
+        let worn = self.equipment()?.iter().any(|item| {
+            item.position.slot == request.ProfileSlot && item.template == request.ItemId
+        });
+        if request.ItemId == 0 || worn {
+            self.take_off(request.ProfileSlot, request.InvenSlot)
+        } else if self.catalog.items.crystal(request.ItemId).is_some() {
+            self.detach(request.ProfileSlot, request.ItemId)
+        } else {
+            Ok(Update::default())
+        }
     }
 
     /// Takes off what is worn in `worn` and puts it into the bag slot `requested`, or into the
@@ -455,6 +495,7 @@ impl Inventory<'_> {
                 .iter()
                 .find(|item| item.position.slot == request.FromSlot);
             return match item {
+                Some(item) if self.is_crystal(item) => self.attach(item, request.ToSlot, None),
                 Some(item) => self.wear(item, request.ToSlot),
                 None => Ok(Update::default()),
             };
@@ -484,12 +525,12 @@ impl Inventory<'_> {
         if from == Container::Pocket || to == Container::Pocket {
             Ok(Update {
                 frames: self.full_refresh(self.item_level(&self.equipment()?))?,
-                appearance: None,
+                ..Default::default()
             })
         } else {
             Ok(Update {
                 frames: vec![self.inventory_frame()?],
-                appearance: None,
+                ..Default::default()
             })
         }
     }
@@ -575,7 +616,7 @@ impl Inventory<'_> {
         };
         Ok(Update {
             frames,
-            appearance: None,
+            ..Default::default()
         })
     }
 }
@@ -584,7 +625,7 @@ impl Inventory<'_> {
 fn notice(name: &str, parameters: &[(&str, &str)]) -> io::Result<Update> {
     Ok(Update {
         frames: system_message(name, parameters)?,
-        appearance: None,
+        ..Default::default()
     })
 }
 
@@ -683,7 +724,7 @@ pub async fn refresh_after_upgrade(
         return initial(db, catalog, visit).await;
     }
     let (owner, game_id) = (visit.character().Id, visit.game_id());
-    let mut update = with_database(db, move |db| {
+    let update = with_database(db, move |db| {
         Inventory {
             db,
             catalog,
@@ -695,12 +736,33 @@ pub async fn refresh_after_upgrade(
         .gear_refresh(None)
     })
     .await?;
-    if let Some(appearance) = update.appearance {
-        update.frames.push(visit.publish_equipment(appearance)?);
-        visit.refresh_stat_inputs().await?;
-        update.frames.push(visit.build_stat_update().encode()?);
-    }
-    Ok(update.frames)
+    update.apply(visit).await
+}
+
+/// Works with the inventory of `visit`'s character on the store's thread.
+async fn with_inventory<T: Send + 'static>(
+    db: Database,
+    catalog: Arc<RuntimeCatalog>,
+    visit: &Visit,
+    work: impl FnOnce(&mut Inventory<'_>) -> io::Result<T> + Send + 'static,
+) -> io::Result<T> {
+    let (owner, game_id, owner_name) = (
+        visit.character().Id,
+        visit.game_id(),
+        visit.character().Name.clone(),
+    );
+    let wearer = Wearer::new(visit);
+    with_database(db, move |db| {
+        work(&mut Inventory {
+            db,
+            catalog,
+            owner,
+            game_id,
+            owner_name,
+            wearer,
+        })
+    })
+    .await
 }
 
 pub async fn dispatch(
@@ -710,24 +772,47 @@ pub async fn dispatch(
     code: u16,
     packet: Vec<u8>,
 ) -> io::Result<Update> {
-    let (owner, game_id, owner_name) = (
-        visit.character().Id,
-        visit.game_id(),
-        visit.character().Name.clone(),
-    );
-    let wearer = Wearer::new(visit);
-    with_database(db, move |db| {
-        Inventory {
-            db,
-            catalog,
-            owner,
-            game_id,
-            owner_name,
-            wearer,
-        }
-        .dispatch(code, &packet)
+    with_inventory(db, catalog, visit, move |inventory| {
+        inventory.dispatch(code, &packet)
     })
     .await
+}
+
+/// Whether the crystal `id` in the bag can be bound to gear, for the question the client asks
+/// first: that gear, or the message that refuses it. `None` for anything else.
+pub(crate) async fn may_bind_crystal(
+    db: Database,
+    catalog: Arc<RuntimeCatalog>,
+    visit: &Visit,
+    id: i64,
+    slot: u32,
+) -> io::Result<Option<Result<Gear, &'static str>>> {
+    with_inventory(db, catalog, visit, move |inventory| {
+        match inventory.bag_crystal(id)? {
+            Some(item) => inventory.may_bind(&item, slot).map(Some),
+            None => Ok(None),
+        }
+    })
+    .await
+}
+
+/// Puts the crystal `id` into `gear` and binds it to that, as the player agreed, if both are
+/// still where they were.
+pub(crate) async fn bind_crystal(
+    db: Database,
+    catalog: Arc<RuntimeCatalog>,
+    visit: &mut Visit,
+    id: i64,
+    gear: Gear,
+) -> io::Result<Vec<Vec<u8>>> {
+    let update = with_inventory(db, catalog, visit, move |inventory| {
+        match inventory.bag_crystal(id)? {
+            Some(item) => inventory.attach(&item, gear.slot, Some(gear)),
+            None => notice("SMT_CANNOT_CONTINUE_CONTRACT", &[]),
+        }
+    })
+    .await?;
+    update.apply(visit).await
 }
 
 #[cfg(test)]

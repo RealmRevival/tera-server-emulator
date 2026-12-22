@@ -5,12 +5,23 @@
 //! up and never compound, a rate authored for one step replaces the ordinary rate at that step,
 //! and a stat without a rate does not grow.
 //!
-//! Passivities come from the items themselves, their enchant effects and equipment sets. Every
-//! source adds: an enchant effect stays when the next step is reached, a set keeps the
-//! effects of its smaller piece counts, and the same passivity counts once per item granting it.
+//! Passivities come from the crystals in the items, the items themselves, their enchant effects
+//! and equipment sets. Every source adds: an enchant effect stays when the next step is reached,
+//! a set keeps the effects of its smaller piece counts, and the same passivity counts once per
+//! item granting it. Kinds that work only once are sorted out later, together with those of
+//! skills and glyphs ([`RuntimeCatalog::first_of_each_kind`]).
 
 use super::*;
 use crate::EquipmentCombatStats;
+
+/// All that decides what one worn item is worth and grants.
+#[derive(Clone, Debug, Default)]
+pub struct WornItem {
+    pub template: u32,
+    pub enchant: u32,
+    /// Templates of the crystals in its sockets, in their order.
+    pub crystals: Vec<u32>,
+}
 
 /// Enchant data an item links to (`EquipmentEnchantData`).
 #[derive(Deserialize, Serialize)]
@@ -113,9 +124,9 @@ impl RuntimeCatalog {
         }
     }
 
-    /// What worn `gear` (item template and enchant level) is worth together. Attack, defence,
-    /// impact and balance start at 1, also without any gear.
-    pub fn gear_stats(&self, gear: &[(u32, u32)]) -> EquipmentCombatStats {
+    /// What worn `gear` is worth together. Attack, defence, impact and balance start at 1, also
+    /// without any gear.
+    pub fn gear_stats(&self, gear: &[WornItem]) -> EquipmentCombatStats {
         let bare = EquipmentCombatStats {
             min_atk: 1,
             max_atk: 1,
@@ -124,8 +135,8 @@ impl RuntimeCatalog {
             balance: 1.0,
             ..EquipmentCombatStats::default()
         };
-        gear.iter().fold(bare, |total, &(template, enchant)| {
-            let item = self.item_stats(template, enchant);
+        gear.iter().fold(bare, |total, worn| {
+            let item = self.item_stats(worn.template, worn.enchant);
             EquipmentCombatStats {
                 min_atk: total.min_atk.saturating_add(item.min_atk),
                 max_atk: total.max_atk.saturating_add(item.max_atk),
@@ -140,13 +151,19 @@ impl RuntimeCatalog {
         })
     }
 
-    /// Passivities of worn `gear` (item template and enchant level): each item's own, its
-    /// enchant effects up to that level, then the sets. Every worn item of a set is a piece,
-    /// so two equal rings are two pieces.
-    pub fn gear_passivities(&self, gear: &[(u32, u32)]) -> Vec<i32> {
+    /// Passivities of worn `gear`: for each item those of its crystals, its own and its enchant
+    /// effects up to its level, then the sets. Every worn item of a set is a piece, so two equal
+    /// rings are two pieces.
+    pub fn gear_passivities(&self, gear: &[WornItem]) -> Vec<i32> {
         let mut passivities = Vec::new();
         let mut pieces = BTreeMap::<i32, usize>::new();
-        for &(template, enchant) in gear {
+        for worn in gear {
+            let template = worn.template;
+            let crystals = worn
+                .crystals
+                .iter()
+                .filter_map(|&id| self.items.crystal(id));
+            passivities.extend(crystals.flat_map(|crystal| &crystal.passivities));
             passivities.extend(self.items.passivities(template));
             passivities.extend(
                 self.items
@@ -154,7 +171,7 @@ impl RuntimeCatalog {
                     .and_then(|id| self.enchant_profiles.get(&id))
                     .into_iter()
                     .flat_map(|profile| &profile.effects)
-                    .filter(|effect| effect.step <= enchant)
+                    .filter(|effect| effect.step <= worn.enchant)
                     .map(|effect| effect.passivity_id),
             );
             if let Some(set) = self.items.equipment_set(template) {
@@ -178,6 +195,16 @@ impl RuntimeCatalog {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Items by template and enchant level, without crystals.
+    fn worn(items: &[(u32, u32)]) -> Vec<WornItem> {
+        let item = |&(template, enchant)| WornItem {
+            template,
+            enchant,
+            ..Default::default()
+        };
+        items.iter().map(item).collect()
+    }
 
     /// Gloves 10 (own passivity 1, effects at +3, +6 and +9), ring 20 (two pieces when worn
     /// twice) and belt 21 of a set with effects for two and three pieces.
@@ -344,7 +371,7 @@ mod tests {
         assert_eq!((bare.impact, bare.balance), (1.0, 1.0));
         assert_eq!((bare.physical_attack, bare.magical_defence), (0, 0));
         // Each item is truncated before it is added.
-        let worn = catalog.gear_stats(&[(13549, 1), (13549, 1), (90851, 1)]);
+        let worn = catalog.gear_stats(&worn(&[(13549, 1), (13549, 1), (90851, 1)]));
         assert_eq!(worn.max_atk, 1 + 2 * 215);
         assert_eq!(worn.physical_defence, 12_325);
     }
@@ -352,7 +379,7 @@ mod tests {
     #[test]
     fn enchant_effects_add_up_from_their_step_on() {
         let catalog = catalog();
-        let granted = |enchant| catalog.gear_passivities(&[(10, enchant)]);
+        let granted = |enchant| catalog.gear_passivities(&worn(&[(10, enchant)]));
         assert_eq!(granted(0), [1]);
         assert_eq!(granted(2), [1]);
         assert_eq!(granted(3), [1, 2]);
@@ -360,14 +387,18 @@ mod tests {
         // The effect of +9 equals the item's own passivity: both count.
         assert_eq!(granted(15), [1, 2, 3, 1]);
         // Two copies of an item each grant theirs.
-        assert_eq!(catalog.gear_passivities(&[(10, 3), (10, 0)]), [1, 2, 1]);
+        assert_eq!(
+            catalog.gear_passivities(&worn(&[(10, 3), (10, 0)])),
+            [1, 2, 1]
+        );
     }
 
     #[test]
     fn sets_count_every_worn_piece_and_keep_smaller_bonuses() {
         let catalog = catalog();
         let granted = |items: &[u32]| {
-            catalog.gear_passivities(&items.iter().map(|&id| (id, 0)).collect::<Vec<_>>())
+            let items: Vec<_> = items.iter().map(|&id| (id, 0)).collect();
+            catalog.gear_passivities(&worn(&items))
         };
         assert!(granted(&[20]).is_empty());
         assert_eq!(granted(&[20, 20]), [4]);
@@ -375,5 +406,44 @@ mod tests {
         assert_eq!(granted(&[20, 21, 20]), [4, 5, 6]);
         // Items outside the set are no pieces.
         assert_eq!(granted(&[20, 10]), [1]);
+    }
+
+    /// Crystals 30 (kind 0) and 31 (kind 50, two passivities) and passivity 43 of a skill.
+    #[test]
+    fn crystals_come_first_and_a_kind_works_once() {
+        let temp = tempfile::tempdir().unwrap();
+        for (file, text) in [
+            (
+                "item_metadata.json",
+                r#"{"equipment":{},"categories":{},"cooldowns":{},"passivities":{"10":[1]},
+                    "crystals":{"30":{"Part":"Weapon","Passivities":[40]},
+                        "31":{"Part":"Weapon","Passivities":[41,42],"DeathChance":0.36}}}"#,
+            ),
+            (
+                "passivities.json",
+                r#"[{"Id":1,"Type":1,"Method":2,"Value":1.0,"Condition":0},
+                    {"Id":40,"Type":152,"Method":3,"Value":1.085,"Condition":25},
+                    {"Id":41,"Type":167,"Method":2,"Value":1.5,"Condition":24,"Kind":50},
+                    {"Id":42,"Type":1,"Method":2,"Value":9.0,"Condition":0},
+                    {"Id":43,"Type":167,"Method":2,"Value":1.1,"Condition":24,"Kind":50}]"#,
+            ),
+        ] {
+            std::fs::write(temp.path().join(file), text).unwrap();
+        }
+        let catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
+        let sword = |crystals: &[u32]| WornItem {
+            template: 10,
+            enchant: 0,
+            crystals: crystals.to_vec(),
+        };
+        // An unknown crystal grants nothing.
+        let all = catalog.gear_passivities(&[sword(&[30, 31, 30, 31, 99]), sword(&[31])]);
+        assert_eq!(all, [40, 41, 42, 40, 41, 42, 1, 41, 42, 1]);
+        // Both damage crystals count, of the three with kind 50 only the first.
+        let once = catalog.first_of_each_kind(all.iter().copied());
+        assert_eq!(once, [40, 41, 42, 40, 42, 1, 42, 1]);
+        // What a skill grants comes before the gear.
+        let once = catalog.first_of_each_kind([43].into_iter().chain(all));
+        assert_eq!(once, [43, 40, 42, 40, 42, 1, 42, 1]);
     }
 }

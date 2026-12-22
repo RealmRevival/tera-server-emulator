@@ -383,6 +383,7 @@ async fn a_dead_player_revives_alone_after_thirty_minutes() {
     visit.revives_at = Some(before + std::time::Duration::from_secs(150));
     assert_eq!(visit.death_window().MinutesRemaining, 2);
 
+    assert!(visit.settle_death(), "as the session does at once");
     crate::combat::return_and_revive(db.clone(), Default::default(), &mut visit)
         .await
         .unwrap();
@@ -487,6 +488,158 @@ async fn a_logout_right_after_a_killing_hit_saves_only_what_survives_death() {
         saved.iter().map(|(saved, _)| saved.id).collect::<Vec<_>>(),
         [2]
     );
+}
+
+/// A revival the client sent before it could know of its death waits for the loss.
+#[tokio::test]
+async fn nobody_revives_before_the_death_is_settled() {
+    let dir = tempfile::tempdir().unwrap();
+    let players = online::Players::default();
+    let (db, mut visit) = entered_with(&dir, &players, "[]").await;
+    async fn revive(db: &Database, visit: &mut Visit) -> bool {
+        let request = C_REVIVE_NOW::default().encode().unwrap();
+        let answer = crate::combat::dispatch(
+            db.clone(),
+            Arc::default(),
+            Default::default(),
+            visit,
+            opcode::C_REVIVE_NOW,
+            &request,
+        )
+        .await
+        .unwrap();
+        assert_eq!(answer.is_empty(), visit.vitals().hp <= 0);
+        !answer.is_empty()
+    }
+    for _ in 0..2 {
+        players.lock().players.get_mut(&1).unwrap().hp = 0;
+        assert!(!revive(&db, &mut visit).await && visit.death_pending());
+        assert!(visit.settle_death());
+        assert!(revive(&db, &mut visit).await && !visit.death_pending());
+        // At the revive point of its section, once that has loaded.
+        visit.handle(opcode::C_LOAD_TOPO_FIN, &[]).unwrap();
+    }
+}
+
+#[tokio::test]
+async fn a_rider_of_a_pegasus_changes_no_gear_and_no_crystals() {
+    const ITEMS: &str = r#"{"equipment":{},"cooldowns":{},"sockets":{"10":4},
+        "categories":{"10":"dual","31":"customize_weapon"},
+        "crystals":{"31":{"Part":"Weapon","Passivities":[1]}}}"#;
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("item_metadata.json"), ITEMS).unwrap();
+    let (db, mut visit) = entered_with(&dir, &Default::default(), "[]").await;
+    rusqlite::Connection::open(dir.path().join("test.db"))
+        .unwrap()
+        .execute_batch(
+            "INSERT INTO inventory_items(db_id,character_id,item_id,container,slot,amount)
+             VALUES (500,1,10,14,1,1),(501,1,31,0,0,3),(502,1,10,0,1,1);",
+        )
+        .unwrap();
+    let game_id = visit.game_id();
+    let attach = |from| {
+        let request = C_MOVE_ITEM {
+            GameId: game_id,
+            FromSlot: from,
+            ToContainer: 14,
+            ToSlot: 1,
+            ..Default::default()
+        };
+        (opcode::C_MOVE_ITEM, request.encode().unwrap())
+    };
+    let detach = |item| {
+        let request = C_UNEQUIP_ITEM {
+            GameId: game_id,
+            ProfileSlot: 1,
+            ItemId: item,
+            ..Default::default()
+        };
+        (opcode::C_UNEQUIP_ITEM, request.encode().unwrap())
+    };
+    async fn change(db: &Database, visit: &Visit, (code, packet): (u16, Vec<u8>)) -> bool {
+        let catalog = visit.catalog.clone();
+        let update = crate::inventory::dispatch(db.clone(), catalog, visit, code, packet).await;
+        !update.unwrap().frames.is_empty()
+    }
+    assert!(change(&db, &visit, attach(0)).await);
+    visit.take_off(super::flight::Flight {
+        path: 1,
+        pegasus: 1,
+        stage: 0,
+        started: None,
+        next_sync: None,
+        landing: (5, [0.0; 3], 0),
+    });
+    for request in [attach(0), attach(1), detach(31), detach(10), detach(0)] {
+        assert!(!change(&db, &visit, request).await);
+    }
+    visit.touch_down();
+    assert!(change(&db, &visit, detach(31)).await);
+    assert_eq!(db.lock().item(1, 501).unwrap().unwrap().amount, 3);
+}
+
+/// Whoever leaves between the killing hit and the next look of the session pays as well, with a
+/// crystal or a stack of crystalbind, but only once and not after a fall.
+#[tokio::test]
+async fn leaving_in_the_moment_of_death_saves_no_crystal() {
+    use tera_database::{Container, Crystal, ItemState};
+    const ITEMS: &str = r#"{"equipment":{},"cooldowns":{},"categories":{"11":"ring"},
+        "crystals":{"33":{"Part":"Accessory","Passivities":[1],"DeathChance":1.0}},
+        "battlefields":[102]}"#;
+    const BIND: &str = r#"[{"Id":4600,"DurationMs":60000,"KeptOnDeath":true,
+        "TooltipValues":[{"EffectType":237,"Value":1.0}]}]"#;
+    // Stacks of crystalbind before, whether the session has seen the death, the zone; what is
+    // left of both.
+    for (stacks, seen, zone, crystals, left) in [
+        (0, false, 5, 0, None),
+        (0, true, 5, 1, None),
+        (0, false, 102, 1, None),
+        (1, false, 5, 1, None),
+        (3, false, 5, 1, Some(2)),
+        (3, true, 5, 1, Some(3)),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("item_metadata.json"), ITEMS).unwrap();
+        let players = online::Players::default();
+        let (db, mut visit) = entered_with(&dir, &players, BIND).await;
+        rusqlite::Connection::open(dir.path().join("test.db"))
+            .unwrap()
+            .execute_batch(
+                "INSERT INTO inventory_items(db_id,character_id,item_id,container,slot,amount)
+                 VALUES (500,1,11,14,8,1)",
+            )
+            .unwrap();
+        let state = ItemState {
+            crystals: vec![Crystal {
+                socket: 0,
+                item: 33,
+                bound: false,
+            }],
+            ..Default::default()
+        };
+        assert!(db.lock().set_item_state(1, 500, &state).unwrap());
+        for _ in 0..stacks {
+            visit.apply_abnormality(4600, 60_000).unwrap();
+        }
+        visit.state.zone = zone;
+        assert!(!visit.settle_death(), "alive");
+        players.lock().players.get_mut(&1).unwrap().hp = 0;
+        assert!(visit.death_pending());
+        if seen {
+            assert!(visit.settle_death() && !visit.settle_death(), "once");
+        }
+        visit.close().await;
+        let store = db.lock();
+        let ring = store.items(1, Container::Equipment).unwrap().remove(0);
+        assert_eq!(
+            ring.state.crystals.len(),
+            crystals,
+            "{stacks} {seen} {zone}"
+        );
+        let saved = store.abnormalities(1).unwrap();
+        let saved = saved.first().map(|(saved, _)| saved.stacks);
+        assert_eq!(saved, left, "{stacks} {seen} {zone}");
+    }
 }
 
 #[tokio::test]

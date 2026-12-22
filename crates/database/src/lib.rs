@@ -23,7 +23,7 @@ pub use guilds::{
     NewGuild,
 };
 pub use inventory::{
-    Container, Crystal, DismantleInput, DismantleOutcome, DismantleOutput, ExpandOutcome,
+    Container, Crystal, Detached, DismantleInput, DismantleOutcome, DismantleOutput, ExpandOutcome,
     ExpansionCost, Item, ItemCondition, ItemSlot, ItemState, ItemTraits, MoveItem, MoveOutcome,
     SOCKETS, TradeItem, TradeOffer, TradeOutcome,
 };

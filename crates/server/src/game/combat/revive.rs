@@ -42,7 +42,8 @@ pub(crate) async fn return_and_revive(
     visit: &mut Visit,
 ) -> io::Result<Vec<Vec<u8>>> {
     let current = visit.vitals();
-    if current.hp > 0 {
+    // Whoever has just been killed cannot have asked for it yet.
+    if current.hp > 0 || visit.death_pending() {
         return Ok(Vec::new());
     }
     visit.combat.clear_skill_connection();

@@ -26,8 +26,8 @@ pub use cache::{
     QuestReward, QuestRewardItem, QuestWorkObject, ReceivedAbnormality, RuntimeCatalog,
     ShopCatalogItem, SkillCosts, SkillEffect, StatEffect, StatLink, TaskKind, TeleportCondition,
     TeleportDestination, TickResource, VILLAGER_SERVICE_BANKER, VILLAGER_SERVICE_MERCHANT,
-    VILLAGER_SERVICE_SKILL_TRAINER, VillageArrival, WorkNpcSpawn, WorkOutcome, current_ranks,
-    skill_rank_key,
+    VILLAGER_SERVICE_SKILL_TRAINER, VillageArrival, WorkNpcSpawn, WorkOutcome, WornItem,
+    current_ranks, skill_rank_key,
 };
 pub use combat::{
     AbnormalityLanding, AreaHpChange, AreaReaction, BodyReaction, CombatCatalog, ConfiguredNpcRule,
@@ -55,7 +55,8 @@ pub use interactions::{
     ActorTemplate, GatheringNode, QuestActor, QuestActorService, distance_squared,
 };
 pub use items::{
-    CompanionItem, EquipmentCombatStats, ItemCatalog, ItemUseEffect, Recall, RecallTarget, Wearers,
+    CompanionItem, Crystal, CrystalPart, EquipmentCombatStats, ItemCatalog, ItemUseEffect, Recall,
+    RecallTarget, Wearers,
 };
 use std::{
     io::{self, Read, Write},
