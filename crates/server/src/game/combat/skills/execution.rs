@@ -1089,9 +1089,9 @@ pub fn read_scroll(
 }
 
 /// Ends the running cast at once: its reader has reached the end of the scroll.
-pub(in crate::game::combat) fn end_cast(visit: &mut Visit) -> io::Result<Option<Vec<u8>>> {
-    let Some(finished) = visit.combat.active_skill.take() else {
-        return Ok(None);
+pub(in crate::game::combat) fn end_cast(visit: &mut Visit) -> io::Result<Vec<Vec<u8>>> {
+    let Some(finished) = visit.take_action() else {
+        return Ok(Vec::new());
     };
     let (_, [x, y, z]) = visit.location();
     let end = S_ACTION_END {
@@ -1107,7 +1107,9 @@ pub(in crate::game::combat) fn end_cast(visit: &mut Visit) -> io::Result<Option<
     }
     .encode()?;
     visit.broadcast_space_except(&end);
-    Ok(Some(end))
+    let mut frames = vec![end];
+    frames.extend(visit.skill_ended(skill_template(finished.skill_id))?);
+    Ok(frames)
 }
 
 fn cast_item_skill(visit: &mut Visit, raw_skill_id: u32, cast_ms: u32) -> io::Result<Vec<Vec<u8>>> {

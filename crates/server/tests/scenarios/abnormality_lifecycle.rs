@@ -467,3 +467,27 @@ async fn a_hit_the_npc_shield_absorbs_still_lands() {
     drop(client);
     server.await.unwrap();
 }
+
+#[tokio::test]
+async fn what_a_login_ends_outlasts_a_revival() {
+    let temp = tempfile::tempdir().unwrap();
+    // Eternal Power outlasts death and ends at the next login.
+    let (address, server) = world(
+        &temp,
+        r#"[{"Id":13120,"DurationMs":60000,"KeptOnDeath":true}]"#,
+        2,
+    )
+    .await;
+    let mut client = TestClient::connect(address, "first", 1).await;
+    apply(&mut client, 13120, 60000).await;
+    assert_eq!(changes(&mut client, 1).await, [Begin(13120, 1)]);
+    console(&mut client, "/@killme").await;
+    dies_and_revives(&mut client).await;
+    assert_eq!(changes(&mut client, 1).await, [Begin(13120, 1)]);
+    drop(client);
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let client = TestClient::connect(address, "first", 1).await;
+    assert!(client.abnormalities.is_empty());
+    drop(client);
+    server.await.unwrap();
+}

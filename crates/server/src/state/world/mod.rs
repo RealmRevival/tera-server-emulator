@@ -110,6 +110,8 @@ pub struct Visit {
     /// Quest state that lives only for the session: escorts, defences, hidden trackers and
     /// the cached journal.
     pub quest: QuestSession,
+    /// The last topology load was the one after choosing the character.
+    pub(crate) first_entry: bool,
     /// The last topology load ended a travel rather than the first entry or a revival within
     /// the continent.
     pub arrived_by_travel: bool,
@@ -468,6 +470,7 @@ impl Visit {
                 teleport_offer: None,
                 flight: None,
                 landed: false,
+                first_entry: false,
                 arrived_by_travel: false,
                 reviving_here: false,
                 damage_guard: Default::default(),
@@ -742,6 +745,7 @@ impl Visit {
     pub fn handle(&mut self, code: u16, packet: &[u8]) -> io::Result<Vec<Vec<u8>>> {
         match code {
             opcode::C_LOAD_TOPO_FIN if !self.entered() => {
+                self.first_entry = self.phase == VisitPhase::Selected;
                 self.arrived_by_travel = self.phase == VisitPhase::Transferring
                     && !std::mem::take(&mut self.reviving_here);
                 self.phase = VisitPhase::Present;

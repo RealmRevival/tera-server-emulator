@@ -7,8 +7,8 @@ Compact TSV tables for server gameplay balance and rules. The `tera-assets` crat
 | `area/fall_teleport.tsv` | Continents that recall players who fall below them (the floating islands 2000 and 2050): baseline height, landing and the bounds of the wait for a predicted fall. |
 | `area/revive_points.tsv` | Where the dead return per area section: a tree of nodes per continent (parent `0` is an area, whose fence column lists its map blocks of 15,360 units) with priority, fence, height bounds, the revive point and its region name (`StrSheet_Region`). A point missing in part is already filled in from around it. Subsections with the point and priority of their parent are left out |
 | `area/scroll_points.tsv` | Sections of `area/revive_points.tsv` whose Safe Haven scrolls lead elsewhere than the revive point (`-`: nowhere) |
+| `area/camps.tsv`, `services/camp_menus.tsv` | Where the camps lie that NPCs send players to, and the camps and fees of each menu |
 | `area/item_sections.tsv` | Area sections with item rules: fence, height bounds and the enabled, disabled and sellable item lists. The server sends them on entering and leaving a section so territory-only items (such as Stepstone's Flare Gun) can be used. |
-| `area/revive_points.tsv` | Where the dead return per area section: a tree of nodes per continent (parent `0` is an area, whose fence column lists its map blocks of 15,360 units) with priority, fence, height bounds, the revive point and its region name (`StrSheet_Region`). A point missing in part is already filled in from around it. Subsections with the point and priority of their parent are left out |
 | `quest/fixed_poses.tsv` | Hand-checked scene overrides. Keep the model pose by suppressing ambient movement and social animations for the matching template and shape. |
 | `progression/monster_exp.tsv` | Base kill XP rounded to whole points. Used for matching zone, template, shape and level when the client catalog has no positive XP. |
 | `combat/classes/stats.tsv` | Class power, endurance, attack speed, critical factor, resist and power, and directional critical adjustment |
@@ -55,11 +55,19 @@ Compact TSV tables for server gameplay balance and rules. The `tera-assets` crat
 | `progression/item_levels.tsv` | Equipment level of each item with an `itemLevelId` (base level, per-enchant and per-step additions); the character item level weights these by slot |
 | `progression/equipment_evolution.tsv` | Gear that evolves into another item: required enchant, result, whether it must be bound, price and materials (`item:amount`). Holds the certain evolutions of items without masterwork or awakening whose result matches the client's `EquipmentEvolutionData`; chance-based ones are left out |
 | `progression/dismantle_random.tsv` | Random outputs of dismantling per `DecompositionData` row and enchant: chance and amount range (both ends included). The client data names the same items but not their chances or amounts; fixed outputs come from the client data |
+| `progression/enchanting.tsv` | One enchant attempt per `materialEnchantId` and current level: chance, failure bonus in 1/10,000, chances to lose a level and to be damaged, whether the window hides the chance, price and materials (`item:amount`). Holds the rows client items use, without rows 1125 to 1144 and rows 1103, 1106, 1109 and 1112 from +10, whose costs do not agree with the client data |
+| `progression/repair.tsv` | Price and materials to repair a damaged item, per `materialRepairId` and enchant; every listed repair is certain |
 | `services/merchant_items.tsv` | Goods of each world merchant in shop order, with `buyPrice` x `priceRevision` and the `sellPrice` paid back |
 | `services/doors.tsv` | Work objects that only teleport: place, direction, the quest that opens them (0 for everyone), destination and departure script |
 | `services/quest_journeys.tsv` | NPCs that offer their journey only during a quest |
 | `services/guild_joining.tsv` | The most accounts and characters in a guild, and the hours a character waits after leaving one |
 | `services/guild_managers.tsv` | World NPCs whose menu founds a guild |
+| `services/travel_menus.tsv` | NPCs that offer a teleport list, a camp list or Pegasus flights, and which one. NPCs whose list is unknown are left out |
+| `services/teleport_lists.tsv` | Destinations of the NPC teleport lists with position and direction in degrees (`-`: unknown, refused with a message). Names and conditions come from the client |
+| `services/pegasus_routes.tsv` | Pegasus routes per menu: flight path, fee, least level, region names of both ends, and whether the flight starts without the map. The Village Atlas lists their destinations |
+| `services/reusable_travel_items.tsv` | Teleport scrolls and Village Atlases that stay in the bag when used |
+| `services/token_shops.tsv` | The shop each token item opens when used: menu (window title, `MenuList`), tab (`StrSheet_Npc`), item and price in tokens, in shop order. Only tokens and goods that the client has and names are listed |
+| `services/token_merchants.tsv` | Tokens without a shop of their own that NPCs take: menu and NPC (hunting zone and template). Only used to tell the player; those shops are not modelled |
 | `progression/levels.tsv` | Cumulative XP threshold to leave each level (`StatByLevel.expNeeded`) |
 | `progression/exp_level_gap.tsv` | Experience, gold and item penalties by level gap |
 | `quest/hunt_credit.tsv` | Quest item chance below 100 % per monster of hunt-and-deliver objectives |

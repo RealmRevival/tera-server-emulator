@@ -382,19 +382,25 @@ pub fn update_stance(npcs: &WorldNpcs, visit: &mut Visit) -> io::Result<Vec<Vec<
     set_stance(visit, false)
 }
 
-/// Forgets the fight of a player who gets on a Pegasus. The flight has a status of its own, so
-/// only the run speed is sent, when it changes.
+/// Ends the fight of a player who gets on a Pegasus, with the abnormalities that last as long as
+/// it. The flight has a status of its own, so no stance is sent, only the run speed when it
+/// changes.
 pub(crate) fn leave_fight(visit: &mut Visit) -> io::Result<Vec<Vec<u8>>> {
     let speed_before = visit.run_speed_bonus();
     let edge_lost = std::mem::take(&mut visit.combat.edge) > 0;
-    visit.combat.in_combat = false;
+    let fought = std::mem::take(&mut visit.combat.in_combat);
     visit.combat.last_combat_at = None;
     visit.combat.pve_dealt_at = None;
     visit.take_pve_damaged_at(true);
-    if !edge_lost && visit.run_speed_bonus() == speed_before {
-        return Ok(Vec::new());
+    let mut frames = Vec::new();
+    if edge_lost || visit.run_speed_bonus() != speed_before {
+        frames.push(visit.build_stat_update().encode()?);
     }
-    Ok(vec![visit.build_stat_update().encode()?])
+    if fought {
+        visit.publish_combat(false);
+        frames.extend(visit.stance_changed(false)?);
+    }
+    Ok(frames)
 }
 
 /// Sends the stance change (`S_USER_STATUS`) and the run speed when its bonus changes.

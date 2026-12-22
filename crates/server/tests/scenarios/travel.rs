@@ -10,6 +10,8 @@ const HAVEN_SCROLL: u32 = 160;
 const ATLAS: u32 = 5250;
 /// A scroll whose `requiredUserStatus` leaves fights out.
 const PEACE_SCROLL: u32 = 201_025;
+/// A buff that ends with the fight.
+const UNWAVERING: u32 = 201_809;
 /// Velika.
 const TOWN: [f32; 3] = [-2496.0, 9380.0, 2765.0];
 
@@ -65,7 +67,8 @@ fn scrolls(temp: &tempfile::TempDir) -> Arc<RuntimeCatalog> {
     std::fs::write(
         temp.path().join("abnormalities.json"),
         r#"[{"Id":70005,"DurationMs":1000,"HpOnEnd":{"Method":2,"Value":-10000000},
-             "Ticks":[{"Resource":"Hp","IntervalMs":200,"Value":-10,"Percent":false}]}]"#,
+             "Ticks":[{"Resource":"Hp","IntervalMs":200,"Value":-10,"Percent":false}]},
+            {"Id":201809,"DurationMs":60000}]"#,
     )
     .unwrap();
     // The first flights of the Pegasus of Velika: to the Island of Dawn, and to Lumbertown
@@ -838,4 +841,107 @@ async fn ping_quietly(client: &mut TestClient) {
             break;
         }
     }
+}
+
+#[tokio::test]
+async fn a_flight_out_of_a_fight_ends_what_lasts_as_long_as_the_fight() {
+    let temp = tempfile::tempdir().unwrap();
+    let db = bag(&temp.path().join("test.db"));
+    let catalog = villagers(&temp, &[(182, 6075)], "[]");
+    let (address, server) = host_test_world(db, catalog, None, 1).await;
+    let mut alice = TestClient::connect(address, "first", 1).await;
+    let actor = alice.receive_next::<S_SPAWN_NPC>().await.GameId;
+    alice.send(strike()).await;
+    assert_eq!(alice.receive_next::<S_USER_STATUS>().await.Status, 1);
+    alice.receive_next::<S_ACTION_END>().await;
+    command(&mut alice, &format!("abnormality {UNWAVERING} 60000")).await;
+    alice.receive_next::<S_ABNORMALITY_BEGIN>().await;
+
+    pick(&mut alice, actor, "Fly by Pegasus").await;
+    let ended = alice.receive_next::<S_ABNORMALITY_END>().await;
+    assert_eq!(ended.Id, UNWAVERING);
+    alice.receive_next::<S_START_PEGASUS>().await;
+    drop(alice);
+    server.await.unwrap();
+}
+
+#[tokio::test]
+async fn a_flight_closes_every_window_and_ends_the_trade() {
+    let temp = tempfile::tempdir().unwrap();
+    let db = bag(&temp.path().join("test.db"));
+    let catalog = villagers(&temp, &[(182, 6075)], "[]");
+    let (address, server) = host_test_world(db, catalog, None, 2).await;
+    let mut alice = TestClient::connect(address, "first", 1).await;
+    let actor = alice.receive_next::<S_SPAWN_NPC>().await.GameId;
+    let mut boris = TestClient::connect(address, "second", 2).await;
+    alice.receive_next::<S_SPAWN_USER>().await;
+
+    // Mail, expansion, store, enchanting, evolution, dismantling and repair.
+    let mut open = Vec::new();
+    for kind in [8, 37, 63, 88, 89, 90, 95] {
+        alice
+            .send(C_REQUEST_CONTRACT {
+                Type: kind,
+                ..Default::default()
+            })
+            .await;
+        let contract = alice.receive_next::<S_REQUEST_CONTRACT>().await;
+        assert_eq!(contract.Type, kind);
+        open.push((kind, contract.Id));
+    }
+    let enchanting = open[3].1;
+    pick(&mut alice, actor, "Fly by Pegasus").await;
+    let mut closed = Vec::new();
+    while closed.len() < open.len() {
+        let contract = alice.receive_next::<S_CANCEL_CONTRACT>().await;
+        closed.push((contract.Type, contract.Id));
+    }
+    closed.sort_unstable();
+    assert_eq!(closed, open);
+    alice.receive_next::<S_START_PEGASUS>().await;
+    alice
+        .send(C_REGISTER_ENCHANT_ITEM {
+            ContractId: enchanting,
+            DbId: 100,
+            ItemId: SCROLL as i32,
+        })
+        .await;
+    alice
+        .write(frame(opcode::C_REQUEST_GAMESTAT_PING, &[]).unwrap())
+        .await;
+    loop {
+        let code = field_u16(&alice.read().await, 2).unwrap();
+        assert!(![opcode::S_REGISTER_ENCHANT_ITEM, opcode::S_SYSTEM_MESSAGE].contains(&code));
+        if code == opcode::S_RESPONSE_GAMESTAT_PONG {
+            break;
+        }
+    }
+
+    // Boris is the one who flies away from a trade. The first report of a flight takes as long
+    // as the test client waits for a frame.
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    alice.receive_next::<S_END_PEGASUS>().await;
+    move_to(&mut alice, 16_260.0).await;
+    boris
+        .send(C_REQUEST_CONTRACT {
+            Name: "Alice".into(),
+            Type: 3,
+            ..Default::default()
+        })
+        .await;
+    let trade = alice.receive_next::<S_REQUEST_CONTRACT>().await;
+    alice
+        .send(C_ACCEPT_CONTRACT {
+            Type: 3,
+            Id: trade.Id,
+        })
+        .await;
+    boris.receive_next::<S_TRADE_BOX>().await;
+    pick(&mut boris, actor, "Fly by Pegasus").await;
+    for client in [&mut alice, &mut boris] {
+        let ended = client.receive_next::<S_CANCEL_CONTRACT>().await;
+        assert_eq!((ended.Type, ended.Id), (3, trade.Id));
+    }
+    drop((alice, boris));
+    server.await.unwrap();
 }

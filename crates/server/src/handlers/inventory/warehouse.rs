@@ -5,7 +5,7 @@ use super::*;
 use std::sync::atomic::{AtomicI32, Ordering};
 use tera_database::MoveOutcome;
 
-const WAREHOUSE_CONTRACT: i32 = 26;
+pub(in crate::handlers) const WAREHOUSE_CONTRACT: i32 = 26;
 /// Wire container of the personal bank (`S_VIEW_WARE_EX`, `C_VIEW_WARE`, `C_PUT_WARE_ITEM`).
 const BANK: i32 = 1;
 static NEXT_WAREHOUSE_ID: AtomicI32 = AtomicI32::new(1);

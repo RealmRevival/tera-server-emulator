@@ -28,7 +28,7 @@ use crate::{
     world::Visit,
 };
 
-const CONTRACT: i32 = 88;
+pub(super) const CONTRACT: i32 = 88;
 /// Motions of the running progress bar, a success and a failure.
 const PROGRESS_MOTION: u32 = 37;
 pub(super) const SUCCESS_MOTION: u32 = 20;

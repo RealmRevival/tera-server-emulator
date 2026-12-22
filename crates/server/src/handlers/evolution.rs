@@ -23,7 +23,7 @@ use crate::{
     world::Visit,
 };
 
-const CONTRACT: i32 = 89;
+pub(super) const CONTRACT: i32 = 89;
 /// `S_RESULT_EVOLUTION` result of a success.
 const SUCCESS: i32 = 1;
 static NEXT_ID: AtomicI32 = AtomicI32::new(40_000);

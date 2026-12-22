@@ -724,3 +724,25 @@ async fn a_guild_manager_opens_the_founding_window() {
     alice.receive_next::<S_DIALOG_CLOSE>().await;
     world.end(vec![alice]).await;
 }
+
+#[tokio::test]
+async fn a_member_who_revives_does_not_log_on_again() {
+    let world = GuildWorld::host(2).await;
+    let (mut alice, mut boris) = world.wolves().await;
+    ping_past(&mut alice).await;
+    ping_past(&mut boris).await;
+    boris
+        .send(C_CHAT {
+            Channel: 0,
+            Message: "/@killme".into(),
+        })
+        .await;
+    boris.receive_next::<S_SHOW_DEAD_UI>().await;
+    boris.send(C_REVIVE_NOW::default()).await;
+    boris.receive_next::<S_LOAD_TOPO>().await;
+    send_empty(&mut boris, opcode::C_LOAD_TOPO_FIN).await;
+    boris.receive_next::<S_SPAWN_ME>().await;
+    hears_nothing(&mut boris).await;
+    hears_nothing(&mut alice).await;
+    world.end(vec![alice, boris]).await;
+}

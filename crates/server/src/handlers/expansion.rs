@@ -21,7 +21,7 @@ use crate::{
     world::Visit,
 };
 
-const CONTRACT: i32 = 37;
+pub(super) const CONTRACT: i32 = 37;
 /// `C_EXPAND_INVEN_POCKET@CostType`.
 const TICKETS: i32 = 0;
 const GOLD: i32 = 1;

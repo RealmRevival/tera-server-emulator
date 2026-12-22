@@ -26,7 +26,7 @@ use crate::{
 };
 
 /// The contract type of the client's mailbox window.
-const CONTRACT: i32 = 8;
+pub(super) const CONTRACT: i32 = 8;
 // Curated limits and prices. The GF client data has none of them.
 /// Mails from players a mailbox holds. The limit per account is this server's own: a mail costs
 /// 50 copper, so without it one player could fill a mailbox for 5,000.
@@ -53,7 +53,7 @@ const MOST_NAMED: usize = 100;
 /// The open mailbox window and the mail being written in it.
 #[derive(Clone, Default)]
 pub struct Draft {
-    id: i32,
+    pub(super) id: i32,
     /// It may carry items and money (type 1).
     parcel: bool,
     items: Vec<Attachment>,

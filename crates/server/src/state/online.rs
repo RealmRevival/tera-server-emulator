@@ -47,9 +47,9 @@ pub struct Player {
     pub visible_npcs: HashSet<u64>,
     /// GM protection against incoming damage.
     pub damage_guard: DamageGuard,
-    /// The stagger or knockdown it is in, or was in last.
     /// On a Pegasus: nobody can attack this player.
     pub flying: bool,
+    /// The stagger or knockdown it is in, or was in last.
     pub reaction: Option<Reaction>,
     pub reaction_gauge: ReactionGauge,
     /// The skill it plays.

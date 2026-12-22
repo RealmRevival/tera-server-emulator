@@ -279,7 +279,7 @@ async fn world_visit(
     {
         crate::game::terrain::preload(v.location().0);
         // The session holds the abnormalities now; a crash must not bring them back.
-        if !v.arrived_by_travel {
+        if v.first_entry {
             let id = v.character().Id;
             persistence::with_database(db.clone(), move |store| {
                 store
@@ -332,7 +332,7 @@ async fn world_visit(
         }
         replies.extend(npcs.lock().geo_spawns(v.world_space()));
         replies.extend(work_objects::sync(db.clone(), catalog.clone(), v).await?);
-        if !v.arrived_by_travel {
+        if v.first_entry {
             replies.extend(crate::handlers::guild::login(ctx, v.character().Id).await?);
         }
     }

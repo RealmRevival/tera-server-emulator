@@ -127,7 +127,8 @@ async fn ride(
     if !paid {
         return system_message("SMT_INVEN_NOT_ENOUGH_MONEY", &[]);
     }
-    let mut frames = inventory::initial(db, catalog.clone(), visit).await?;
+    let mut frames = super::end_dealings(visit)?;
+    frames.extend(inventory::initial(db, catalog.clone(), visit).await?);
     if visit.mount_id != 0 {
         frames.extend(visit.set_mount(0, 0)?);
         frames.push(visit.build_stat_update().encode()?);

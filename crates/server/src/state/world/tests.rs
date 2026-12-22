@@ -595,3 +595,46 @@ async fn a_follower_waits_at_the_landing_of_a_flight() {
     assert_eq!((shown.GameId, shown.X, shown.Y), (77, 900.0, 800.0));
     assert_eq!(visit.escorted(), Some(shown));
 }
+
+#[tokio::test]
+async fn a_scroll_read_to_its_end_leaves_no_action_behind() {
+    let dir = tempfile::tempdir().unwrap();
+    let (db, mut visit) = entered_with(&dir, &Default::default(), "[]").await;
+    // The reader has no such scroll any more and stays.
+    let reading = crate::combat::Reading {
+        item: 160,
+        db_id: None,
+        target: tera_datacenter::RecallTarget::Haven,
+    };
+    crate::combat::read_scroll(&mut visit, 60_130_100, 0, reading).unwrap();
+    assert!(visit.published_action().is_some());
+    let npcs = crate::npcs::WorldNpcs::default();
+    let frames = crate::combat::tick(db, Arc::default(), npcs, &mut visit, None)
+        .await
+        .unwrap();
+    let ends = frames
+        .iter()
+        .filter(|frame| tera_protocol::field_u16(frame, 2).unwrap() == opcode::S_ACTION_END);
+    assert_eq!(ends.count(), 1);
+    assert!(visit.entered());
+    assert!(visit.published_action().is_none());
+}
+
+#[tokio::test]
+async fn a_player_who_flies_out_of_a_fight_is_at_peace_for_the_others() {
+    let dir = tempfile::tempdir().unwrap();
+    let players = online::Players::default();
+    let (db, mut visit) =
+        entered_with(&dir, &players, r#"[{"Id":201809,"DurationMs":60000}]"#).await;
+    let struck = Some(std::time::Instant::now());
+    players.lock().players.get_mut(&1).unwrap().pve_damaged_at = struck;
+    let npcs = crate::npcs::WorldNpcs::default();
+    crate::combat::tick(db, Arc::default(), npcs, &mut visit, None)
+        .await
+        .unwrap();
+    assert!(players.lock().players[&1].in_combat);
+    visit.apply_abnormality(201_809, 60_000).unwrap();
+    crate::combat::leave_fight(&mut visit).unwrap();
+    assert!(!players.lock().players[&1].in_combat);
+    assert!(carried(&visit).is_empty());
+}

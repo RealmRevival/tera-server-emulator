@@ -544,7 +544,7 @@ impl Visit {
     pub(super) fn show_abnormalities(&mut self) -> io::Result<Vec<Vec<u8>>> {
         self.skip_missed_ticks();
         let mut frames = self.expire_abnormalities()?;
-        if !self.arrived_by_travel {
+        if self.first_entry {
             frames.extend(self.cancel_abnormalities(CancelCondition::LoggedIn)?);
         }
         let shown = frames.len();

@@ -20,7 +20,14 @@ use tera_datacenter::RuntimeCatalog;
 use tera_protocol::{opcode, packets::*, wire::Packet};
 use tokio::time::Instant;
 
-use crate::{persistence::Database, world::Visit};
+use crate::{
+    handlers::{
+        consumables, dismantling, enchanting, evolution, expansion, ingame_store,
+        inventory::warehouse, mail, merchant, repair, token_shop,
+    },
+    persistence::Database,
+    world::{Contracts, Visit},
+};
 
 /// The contract of the journey being chosen. A player has one at a time.
 #[derive(Clone, Copy)]
@@ -160,6 +167,53 @@ pub(crate) fn close(visit: &mut Visit) -> io::Result<Vec<Vec<u8>>> {
         }
         .encode()?,
     );
+    Ok(frames)
+}
+
+/// Closes every window and ends the trade and the guild founding of a player who leaves on a
+/// Pegasus: nothing begun on the ground goes on in the air. A duel has rules of its own.
+fn end_dealings(visit: &mut Visit) -> io::Result<Vec<Vec<u8>>> {
+    let mut frames = close(visit)?;
+    frames.extend(merchant::cancel(visit)?);
+    frames.extend(token_shop::cancel(visit)?);
+    if let Some(recipe) = visit.contracts.pending_recipe.take() {
+        frames.extend(consumables::finish_recipe_frames(visit, &recipe, false)?);
+    }
+    // Named one by one, so that a new contract cannot be forgotten here.
+    let Contracts {
+        warehouse,
+        enchant,
+        repair,
+        evolution,
+        dismantling,
+        expansion,
+        parcel,
+        ingame_store,
+        travel: _,
+        pegasus_map: _,
+        merchant: _,
+        token_shop: _,
+        pending_recipe: _,
+    } = std::mem::take(&mut visit.contracts);
+    for (kind, open) in [
+        (warehouse::WAREHOUSE_CONTRACT, warehouse),
+        (enchanting::CONTRACT, enchant.map(|open| open.id)),
+        (repair::CONTRACT, repair.map(|open| open.id)),
+        (evolution::CONTRACT, evolution),
+        (dismantling::CONTRACT, dismantling.map(|open| open.id)),
+        (expansion::CONTRACT, expansion),
+        (mail::CONTRACT, parcel.map(|open| open.id)),
+        (ingame_store::CONTRACT_TYPE, ingame_store),
+    ] {
+        if let Some(id) = open {
+            frames.push(enchanting::cancelled(visit, kind, id)?);
+        }
+    }
+    let player = visit.character().Id;
+    let online = visit.online();
+    let mut online = online.lock();
+    online.leave_trade(player)?;
+    online.cancel_founding(player)?;
     Ok(frames)
 }
 

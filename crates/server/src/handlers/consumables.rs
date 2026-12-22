@@ -522,7 +522,7 @@ pub(crate) async fn finish_recipe(
     Ok(frames)
 }
 
-fn finish_recipe_frames(
+pub(super) fn finish_recipe_frames(
     visit: &Visit,
     recipe: &PendingRecipe,
     success: bool,

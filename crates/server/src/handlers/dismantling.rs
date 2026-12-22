@@ -25,7 +25,7 @@ use crate::{
     world::Visit,
 };
 
-const CONTRACT: i32 = 90;
+pub(super) const CONTRACT: i32 = 90;
 const MAX_ITEMS: usize = 20;
 /// Motions of the running progress bar and of a success.
 const PROGRESS_MOTION: u32 = 37;
@@ -34,7 +34,7 @@ static NEXT_ID: AtomicI32 = AtomicI32::new(60_000);
 
 /// An open dismantling window and the items in it, in the order of their instance IDs.
 pub(crate) struct Dismantling {
-    id: i32,
+    pub(super) id: i32,
     items: BTreeMap<i64, DismantleInput>,
 }
 
