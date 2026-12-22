@@ -5,6 +5,7 @@ use crate::{
     abnormality_rules::{self as rules, Admission, EndReason, MAX_CHAIN},
     game::immunity::Immunity,
     skill_effects::{Contact, RunningEffect},
+    stat_sheet::linked_stats,
 };
 use tera_assets::{CancelCondition, abnormality_rule};
 
@@ -15,7 +16,7 @@ pub(in crate::game::npcs) struct Applied<'a> {
     pub now: Instant,
     /// Game ID of the creature that applies it.
     pub source: u64,
-    /// The stats of that creature, which `StatLink` effects scale with.
+    /// The stats of that creature, which linked stats are a share of.
     pub caster: Option<&'a StatSheet>,
 }
 
@@ -108,7 +109,7 @@ impl SpawnedNpc {
         }
     }
 
-    /// Stats after the running abnormalities (including resolved `StatLink` debuffs).
+    /// Stats after the running abnormalities.
     pub(in crate::game::npcs) fn stat_sheet(
         &self,
         now: Instant,
@@ -140,21 +141,21 @@ impl SpawnedNpc {
         ] {
             sheet.set(stat, value);
         }
-        let resolved: Vec<(tera_datacenter::StatEffect, u32)> = self
-            .running(now)
-            .flat_map(|id| {
-                let stacks = self.abnormality_stacks(id);
-                self.abnormality_overrides
-                    .get(&id)
-                    .map_or_else(|| catalog.abnormality_stat_effects(id), Vec::as_slice)
-                    .iter()
-                    .map(move |&effect| (effect, stacks))
-            })
-            .collect();
         let own = sheet;
         sheet.apply(
             &own,
-            resolved.iter().map(|(effect, stacks)| (effect, *stacks)),
+            self.running(now).flat_map(|id| {
+                let stacks = self.abnormality_stacks(id);
+                let effects = catalog.abnormality_stat_effects(id);
+                effects.iter().map(move |effect| (effect, stacks))
+            }),
+        );
+        let running: Vec<_> = self.running(now).collect();
+        sheet.apply_links(
+            self.stat_links
+                .iter()
+                .filter(|(id, _)| running.contains(id))
+                .map(|(id, link)| (link, self.abnormality_stacks(id))),
         );
         sheet
     }
@@ -220,7 +221,7 @@ impl SpawnedNpc {
         self.abnormalities.push((id, deadline));
         self.grow_resistance(catalog.abnormality_stats(id).kind, now);
         self.abnormality_levels.insert(id, rule.start_stacks);
-        self.resolve_stat_links(id, by);
+        self.link_stats(id, by);
         self.fill_shield(id, catalog);
         for (index, tick) in catalog.abnormality_ticks(id).iter().enumerate() {
             if tick.resource == tera_datacenter::TickResource::Hp {
@@ -255,7 +256,7 @@ impl SpawnedNpc {
         let before = self.abnormality_stacks(id);
         self.abnormality_levels
             .insert(id, before.max((before + 1).min(rule.max_stacks)));
-        self.resolve_stat_links(id, by);
+        self.link_stats(id, by);
         self.fill_shield(id, by.catalog);
         self.start_linked_abnormalities(id, false, by, depth, frames);
         // A stack trigger may have used it up.
@@ -329,14 +330,11 @@ impl SpawnedNpc {
         self.abnormality_follow_ups.clear();
     }
 
-    /// Scales `StatLink` effects from the caster's live stats.
-    fn resolve_stat_links(&mut self, id: u32, by: Applied<'_>) {
-        let raw = by.catalog.abnormality_stat_effects(id);
-        if let Some(caster) = by.caster
-            && raw.iter().any(|effect| effect.stat_link.is_some())
-        {
-            let resolved = raw.iter().map(|&effect| caster.resolve_effect(effect));
-            self.abnormality_overrides.insert(id, resolved.collect());
+    /// Notes what abnormality `id` draws from the stats of its caster.
+    fn link_stats(&mut self, id: u32, by: Applied<'_>) {
+        if let Some(&caster) = by.caster {
+            let effects = by.catalog.abnormality_stat_effects(id);
+            self.stat_links.set(id, linked_stats(effects, || caster));
         }
     }
 
@@ -412,7 +410,7 @@ impl SpawnedNpc {
         let stacks = self.abnormality_levels.remove(&id).unwrap_or(1);
         self.abnormality_ticks
             .retain(|&(tick_id, _), _| tick_id != id);
-        self.abnormality_overrides.remove(&id);
+        self.stat_links.remove(id);
         if catalog.abnormality_stats(id).shield > 0 {
             self.shield.pool = 0;
         }

@@ -94,6 +94,12 @@ fn abnormality_rules_the_client_data_lacks() {
     assert_eq!(abnormality_range(2_094, 162), None);
     // "Reduces healing effects by 10%", which bounds of zero would forbid altogether.
     assert_eq!(abnormality_range(75_000_021, 105), None);
+    // Debilitate cuts both resistances by a share of the caster's physical one.
+    assert_eq!(abnormality_stat_link(200_302, 1003), Some((1003, -0.2)));
+    assert_eq!(abnormality_stat_link(200_302, 1004), Some((1003, -0.2)));
+    assert_eq!(abnormality_stat_link(200_302, 4), None);
+    // The client text of Hammered names another stat than the older data.
+    assert_eq!(abnormality_stat_link(10_153_142, 1003), None);
     assert_eq!(locked_skill_categories(), [143, 2023]);
 }
 

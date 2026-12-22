@@ -144,6 +144,8 @@ pub(super) struct Abnormalities {
     pub(super) active: HashMap<u32, tokio::time::Instant>,
     /// Stacks of the running abnormalities; each stack applies the stat effects once more.
     pub(super) levels: HashMap<u32, u32>,
+    /// What they draw from the stats of their casters.
+    pub(super) links: crate::stat_sheet::StatLinks,
     /// Next due time of each periodic HP/MP effect, keyed by abnormality and effect index.
     pub(super) ticks: HashMap<(u32, usize), tokio::time::Instant>,
     /// What ended abnormalities leave behind, started once the current change is complete.

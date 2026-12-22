@@ -303,6 +303,10 @@ pub(super) fn resolve_attack_hit(
                             radius: 500.0,
                             id,
                             duration_ms: crate::abnormality_rules::stretched(duration_ms, time),
+                            links: crate::stat_sheet::linked_stats(
+                                catalog.abnormality_stat_effects(id),
+                                || npc.stat_sheet(Instant::now(), catalog),
+                            ),
                         });
                     }
                     landing::Verdict::Fails(Some(landing::Reason::Resisted)) => {

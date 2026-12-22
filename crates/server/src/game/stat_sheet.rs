@@ -227,6 +227,71 @@ const PERCENT_PIVOT: f64 = 0.999_999;
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct StatSheet([f64; STATS]);
 
+/// What an abnormality draws from the creature that put it on: `ratio` per stack of the stat
+/// that creature had then.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LinkedStat {
+    stat: Stat,
+    ratio: f64,
+    source: f64,
+}
+
+/// The linked stats of `effects` put on by `caster`, whose stats are worked out only if needed.
+pub fn linked_stats(effects: &[StatEffect], caster: impl FnOnce() -> StatSheet) -> Vec<LinkedStat> {
+    let links: Vec<_> = effects
+        .iter()
+        .filter_map(|effect| {
+            let link = effect.stat_link?;
+            let stat = Stat::from_effect(effect.kind)?;
+            Some((stat, link.ratio, Stat::from_effect(link.source_type)?))
+        })
+        .collect();
+    if links.is_empty() {
+        return Vec::new();
+    }
+    let caster = caster();
+    links
+        .into_iter()
+        .map(|(stat, ratio, source)| LinkedStat {
+            stat,
+            ratio: f64::from(ratio),
+            source: caster.get(source),
+        })
+        .collect()
+}
+
+/// The linked stats of a creature's abnormalities, in the order these began.
+#[derive(Clone, Debug, Default)]
+pub struct StatLinks(Vec<(u32, Vec<LinkedStat>)>);
+
+impl StatLinks {
+    /// Abnormality `id` begins, or a refresh takes the stats of its caster anew. Nothing changes
+    /// without a caster.
+    pub fn set(&mut self, id: u32, links: Vec<LinkedStat>) {
+        if links.is_empty() {
+            return;
+        }
+        match self.0.iter_mut().find(|(held, _)| *held == id) {
+            Some((_, held)) => *held = links,
+            None => self.0.push((id, links)),
+        }
+    }
+
+    pub fn remove(&mut self, id: u32) {
+        self.0.retain(|&(held, _)| held != id);
+    }
+
+    pub fn clear(&mut self) {
+        self.0.clear();
+    }
+
+    pub fn iter(&self) -> impl Iterator<Item = (u32, LinkedStat)> + '_ {
+        self.0
+            .iter()
+            .flat_map(|(id, links)| links.iter().map(move |&link| (*id, link)))
+    }
+}
+
 impl Default for StatSheet {
     fn default() -> Self {
         let mut sheet = Self([0.0; STATS]);
@@ -253,19 +318,20 @@ impl StatSheet {
         self.0[stat.index()] = value;
     }
 
-    /// Resolves a `StatLink` effect against `self` (the caster's live stat sheet), clamping
-    /// to `[min, max]` when `min < max`. Effects without a `StatLink` are returned unchanged.
-    pub fn resolve_effect(&self, mut effect: StatEffect) -> StatEffect {
-        if let Some(link) = effect.stat_link.take()
-            && let Some(source) = Stat::from_effect(link.source_type)
-        {
-            let mut value = f64::from(effect.value) + self.get(source) * f64::from(link.ratio);
-            if link.min < link.max {
-                value = value.clamp(f64::from(link.min), f64::from(link.max));
+    /// Adds linked stats, each with its stacks, after everything else abnormalities change.
+    /// Several on one stat add their ratios and take them of the source of the first.
+    pub fn apply_links(&mut self, links: impl IntoIterator<Item = (LinkedStat, u32)>) {
+        let mut sums: Vec<LinkedStat> = Vec::new();
+        for (link, stacks) in links {
+            let ratio = link.ratio * f64::from(stacks);
+            match sums.iter_mut().find(|sum| sum.stat == link.stat) {
+                Some(sum) => sum.ratio += ratio,
+                None => sums.push(LinkedStat { ratio, ..link }),
             }
-            effect.value = value as f32;
         }
-        effect
+        for sum in sums {
+            self.set(sum.stat, self.get(sum.stat) + sum.ratio * sum.source);
+        }
     }
 
     /// `stat` rounded to the integer the client shows.
@@ -560,26 +626,45 @@ mod tests {
     }
 
     #[test]
-    fn stat_link_scales_debuff_from_caster_stat_and_clamps() {
-        let mut caster = StatSheet::default();
-        caster.set(Stat::PhysicalDefence, 50_000.0);
-        let debilitate = StatEffect {
-            kind: 1004,
-            method: 2,
-            value: 0.0,
-            stat_link: Some(tera_datacenter::StatLink {
-                source_type: 1003,
-                ratio: -0.2,
-                min: -1_000_000.0,
-                max: 0.0,
-            }),
+    fn linked_stats_take_a_share_of_the_caster_after_everything_else() {
+        let link = |kind, source_type, ratio| StatEffect {
+            stat_link: Some(tera_datacenter::StatLink { source_type, ratio }),
+            ..effect(kind, 2, 0.0)
         };
-        let resolved = caster.resolve_effect(debilitate);
-        assert!((resolved.value - (-10_000.0)).abs() < 1e-3);
-        let mut target = StatSheet::default();
-        target.set(Stat::MagicalDefence, 30_000.0);
-        let own = target;
-        target.apply(&own, [(&resolved, 1)]);
-        assert!((target.get(Stat::MagicalDefence) - 20_000.0).abs() < 1e-3);
+        let caster = |physical, magical| {
+            let mut sheet = StatSheet::default();
+            sheet.set(Stat::PhysicalDefence, physical);
+            sheet.set(Stat::MagicalDefence, magical);
+            sheet
+        };
+        let lancer = linked_stats(&[effect(4, 3, 0.88), link(1003, 1003, -0.2)], || {
+            caster(50_000.0, 1.0)
+        });
+        let priest = linked_stats(&[link(1003, 1004, -0.2), link(1004, 1004, -0.2)], || {
+            caster(1.0, 30_000.0)
+        });
+        let own = caster(40_000.0, 40_000.0);
+        let suffer = |links: &StatLinks| {
+            let mut target = own;
+            // A share of the resistance does not touch the linked cut.
+            target.apply(&own, [(&effect(1003, 3, 0.5), 1)]);
+            target.apply_links(links.iter().map(|(_, link)| (link, 1)));
+            [Stat::PhysicalDefence, Stat::MagicalDefence].map(|stat| target.get(stat).round())
+        };
+        let mut links = StatLinks::default();
+        links.set(200_302, lancer.clone());
+        assert_eq!(suffer(&links), [10_000.0, 40_000.0]);
+        // Both ratios count on the stat of whoever came first: 20,000 - 0.4 x 50,000.
+        links.set(203, priest.clone());
+        assert_eq!(suffer(&links), [0.0, 34_000.0]);
+        // A refresh keeps the place.
+        links.set(200_302, lancer.clone());
+        assert_eq!(suffer(&links), [0.0, 34_000.0]);
+        links.remove(200_302);
+        links.set(200_302, lancer);
+        assert_eq!(suffer(&links), [8_000.0, 34_000.0]);
+
+        let unused = linked_stats(&[effect(3, 2, 5.0)], || unreachable!());
+        assert!(unused.is_empty());
     }
 }

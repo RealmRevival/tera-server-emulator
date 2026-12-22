@@ -44,6 +44,7 @@ Compact TSV tables for server gameplay balance and rules. The `tera-assets` crat
 | `combat/abnormality_effect_rules.tsv` | The server-side parameter (`variation`) of follow-ups (223), final HP changes (221) and companions (264), and the bounds of periodic changes (51, 52, 53), per abnormality, effect and value |
 | `combat/abnormality_stack_triggers.tsv` | Stacks at which an abnormality brings another one (248) |
 | `combat/abnormality_ranges.tsv` | `min` and `max` of healing received (type 105: bounds of the running product) and of damage dealt (type 162: a factor rolled per hit) |
+| `combat/abnormality_stat_links.tsv` | Effects whose strength is a share (`ratio`) of a stat of the caster (`source_type`), per abnormality and effect type; the client ships 0 for them. Only rows whose client text multiplies the same stat |
 | `combat/abnormality_targets.tsv` | Creatures the hit effects of an abnormality are limited to (`any` monster, `player`, or one size); unlisted ones work on everyone |
 | `combat/skills/locked_categories.tsv` | Skill categories that need an abnormality of type 209. Only those whose unlocking abnormalities the server applies; 20 more are not locked |
 | `combat/skills/projectiles.tsv` | Flying `ProjectileSkill` launches (`slug_skill_id`, launch delay, speed, range, radius, detach offset, piercing) for server-spawned `userslug` projectiles |

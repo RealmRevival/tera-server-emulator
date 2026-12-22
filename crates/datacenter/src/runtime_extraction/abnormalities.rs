@@ -219,31 +219,12 @@ pub(super) fn abnormalities(doc: &Document) -> io::Result<Vec<Abnormality>> {
                             chained.insert(target);
                         }
                     }
-                    let mut stat_link = None;
-                    for sub in doc.children(child)? {
-                        if doc.name(sub)? == "StatLink" {
-                            let link = fields(doc, Some(sub))?;
-                            let source_type = link.integer("type", 0);
-                            let ratio = link.float_or_text("ratio");
-                            if source_type > 0 && ratio.is_finite() && ratio != 0.0 {
-                                let min = attrs.float_or_text("min");
-                                let max = attrs.float_or_text("max");
-                                stat_link = Some(crate::StatLink {
-                                    source_type: source_type as u16,
-                                    ratio,
-                                    min: if min.is_finite() { min } else { 0.0 },
-                                    max: if max.is_finite() { max } else { 0.0 },
-                                });
-                            }
-                        }
-                    }
                     if value.is_finite() {
                         abnormality.accumulate(
                             kind,
                             attrs.integer("method", 0),
                             value,
                             attrs.integer("tickInterval", 0),
-                            stat_link,
                         );
                     }
                     let tooltip_value = attrs.decimal("value").or_else(|| {
@@ -329,14 +310,7 @@ fn is_zero_i64(value: &i64) -> bool {
 }
 
 impl Abnormality {
-    fn accumulate(
-        &mut self,
-        kind: i32,
-        method: i32,
-        value: f32,
-        interval: i32,
-        stat_link: Option<crate::StatLink>,
-    ) {
+    fn accumulate(&mut self, kind: i32, method: i32, value: f32, interval: i32) {
         // Effects read per skill or hit. The three multipliers mean the same under any method.
         let skill_effect = match Effect::from_id(kind) {
             Some(Effect::DamageTaken | Effect::HealReceived | Effect::DamageDealtMultiplier) => {
@@ -364,7 +338,7 @@ impl Abnormality {
                 Effect::PeriodicResist,
                 Effect::StunResist,
             ] {
-                self.accumulate(each.id(), method, value, interval, stat_link);
+                self.accumulate(each.id(), method, value, interval);
             }
             return;
         }
@@ -410,7 +384,8 @@ impl Abnormality {
                 kind: kind as u16,
                 method: method as u8,
                 value,
-                stat_link,
+                stat_link: tera_assets::abnormality_stat_link(self.id.unsigned_abs(), kind)
+                    .map(|(source_type, ratio)| crate::StatLink { source_type, ratio }),
             });
             return;
         }
@@ -455,6 +430,34 @@ impl Abnormality {
                 });
             }
             _ => {}
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn linked_debuffs_take_their_strength_from_the_curated_table() {
+        let effects = |id, kind| {
+            let mut abnormality = Abnormality {
+                id,
+                ..Default::default()
+            };
+            abnormality.accumulate(kind, 2, 0.0, 0);
+            abnormality.stat_effects
+        };
+        let link = |source_type, ratio| Some(crate::StatLink { source_type, ratio });
+        for (id, kind, expected) in [
+            (200_302, 1003, link(1003, -0.2)),
+            (200_302, 1004, link(1003, -0.2)),
+            (203, 1003, link(1004, -0.2)),
+            (200_930, 1003, link(1003, 0.15)),
+            (200_930, 1004, None),
+            (10_153_142, 1003, None),
+        ] {
+            assert_eq!(effects(id, kind)[0].stat_link, expected, "{id} {kind}");
         }
     }
 }

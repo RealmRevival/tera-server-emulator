@@ -5,7 +5,10 @@
 //! the follow-ups this set off before it returns.
 
 use super::*;
-use crate::abnormality_rules::{self as rules, Admission, EndReason, MAX_CHAIN};
+use crate::{
+    abnormality_rules::{self as rules, Admission, EndReason, MAX_CHAIN},
+    stat_sheet::{LinkedStat, linked_stats},
+};
 use tera_assets::{CancelCondition, abnormality_rule, effects::AbnormalityEffectType};
 use tera_database::SavedAbnormality;
 
@@ -17,9 +20,22 @@ struct Ended {
 }
 
 impl Visit {
-    /// Puts abnormality `id` on the character for `duration_ms`, or refreshes it. The rules of
-    /// its kind may refuse it.
+    /// Puts an abnormality of the character's own on it, or refreshes it. The rules of its kind
+    /// may refuse it.
     pub fn apply_abnormality(&mut self, id: u32, duration_ms: u64) -> io::Result<Vec<Vec<u8>>> {
+        let links = linked_stats(self.catalog.abnormality_stat_effects(id), || {
+            self.stat_sheet()
+        });
+        self.receive_abnormality(id, duration_ms, links)
+    }
+
+    /// The same for one of another creature, which `links` draws on.
+    pub(crate) fn receive_abnormality(
+        &mut self,
+        id: u32,
+        duration_ms: u64,
+        links: Vec<LinkedStat>,
+    ) -> io::Result<Vec<Vec<u8>>> {
         let now = tokio::time::Instant::now();
         let mut frames = Vec::new();
         if self
@@ -30,7 +46,7 @@ impl Visit {
         {
             frames.extend(self.expire_abnormalities()?);
         }
-        frames.extend(self.start_abnormality(id, duration_ms, 0)?);
+        frames.extend(self.start_abnormality(id, duration_ms, links, 0)?);
         self.start_follow_ups(&mut frames)?;
         Ok(frames)
     }
@@ -45,6 +61,7 @@ impl Visit {
         &mut self,
         id: u32,
         duration_ms: u64,
+        links: Vec<LinkedStat>,
         depth: usize,
     ) -> io::Result<Vec<Vec<u8>>> {
         let duration_ms = rules::stretched(duration_ms, self.received_duration(id));
@@ -60,7 +77,7 @@ impl Visit {
         let holder = (self.character().Level.max(1), self.combat.in_combat());
         let replaces = match rules::admit(&catalog, &running, id, holder) {
             Admission::Refused => return Ok(Vec::new()),
-            Admission::Refresh => return self.refresh_abnormality(id, deadline, depth),
+            Admission::Refresh => return self.refresh_abnormality(id, deadline, links, depth),
             Admission::Begin { replaces } => replaces,
         };
         let active = &self.abnormalities.active;
@@ -74,6 +91,7 @@ impl Visit {
         let stacks = abnormality_rule(id).start_stacks;
         self.abnormalities.active.insert(id, deadline);
         self.abnormalities.levels.insert(id, stacks);
+        self.abnormalities.links.set(id, links);
         self.schedule_abnormality_ticks(id, begin, deadline);
         self.achievement_events
             .push(crate::achievements::Event::Abnormality(id));
@@ -102,6 +120,7 @@ impl Visit {
         &mut self,
         id: u32,
         deadline: tokio::time::Instant,
+        links: Vec<LinkedStat>,
         depth: usize,
     ) -> io::Result<Vec<Vec<u8>>> {
         let rule = abnormality_rule(id);
@@ -109,6 +128,8 @@ impl Visit {
         self.abnormalities
             .levels
             .insert(id, before.max((before + 1).min(rule.max_stacks)));
+        let linked = !links.is_empty();
+        self.abnormalities.links.set(id, links);
         self.achievement_events
             .push(crate::achievements::Event::Abnormality(id));
         self.fill_shield(id);
@@ -130,7 +151,7 @@ impl Visit {
         frames.push(self.abnormality_refresh(id, until)?);
         self.publish_party_buffs()?;
         if self.abnormality_changes_stats(id) {
-            if self.abnormality_stacks(id) != before {
+            if linked || self.abnormality_stacks(id) != before {
                 frames.extend(self.refresh_stats()?);
             } else {
                 // The effects other actors' hits read last longer now.
@@ -155,6 +176,7 @@ impl Visit {
                 frames.extend(self.start_abnormality(
                     companion.abnormality_id,
                     duration,
+                    Vec::new(),
                     depth + 1,
                 )?);
             }
@@ -168,6 +190,7 @@ impl Visit {
                 frames.extend(self.start_abnormality(
                     trigger.abnormality_id,
                     duration,
+                    Vec::new(),
                     depth + 1,
                 )?);
             }
@@ -198,7 +221,12 @@ impl Visit {
                     && let Some(duration) =
                         self.catalog.abnormality_duration(follow_up.abnormality_id)
                 {
-                    frames.extend(self.start_abnormality(follow_up.abnormality_id, duration, 0)?);
+                    frames.extend(self.start_abnormality(
+                        follow_up.abnormality_id,
+                        duration,
+                        Vec::new(),
+                        0,
+                    )?);
                 }
             }
         }
@@ -844,6 +872,7 @@ impl Visit {
         }
         self.abnormalities.territorial.remove(&id);
         let stacks = self.abnormalities.levels.remove(&id).unwrap_or(1);
+        self.abnormalities.links.remove(id);
         self.abnormalities
             .ticks
             .retain(|&(tick_id, _), _| tick_id != id);

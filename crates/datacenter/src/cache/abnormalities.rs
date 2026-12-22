@@ -144,16 +144,13 @@ impl HpChange {
     }
 }
 
-/// Dynamic stat scaling from the caster's stat (`AbnormalityEffect/StatLink`, GF 110+).
+/// The strength of an effect that is a share of a stat of the caster. The client data leaves it
+/// out and ships 0 (`combat/abnormality_stat_links.tsv`).
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq)]
 #[serde(rename_all = "PascalCase")]
 pub struct StatLink {
     pub source_type: u16,
     pub ratio: f32,
-    #[serde(default)]
-    pub min: f32,
-    #[serde(default)]
-    pub max: f32,
 }
 
 /// One authored stat change (`AbnormalityEffect` or passivity `type`, `method`, `value`).

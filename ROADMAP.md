@@ -113,6 +113,7 @@ Everything below passes headless or encrypted loopback tests but has not been co
 - [ ] The monster answer to repeated blocks (forcing an attack after repeated blocks); implement it with GF evidence.
 - [ ] Distance and length of knockdowns by grade (targets of level 6 to 25), motion 7 of NPC areas, slides on staggers (`MiniReactionPush`), a roll for air reactions, and glyphs that add a knockdown (passivity 190).
 - [ ] Remaining per-skill abnormality conditions.
+- [ ] Linked abnormalities the GF texts leave open: Hammered, Punishing Thrust and 33 others (list in `docs/GF_115_DIFFERENCES.md`).
 - [ ] Areas wider than 10,000 units, which the extractor drops: 805 areas in 349 monster skills, among them room-wide debuffs. Areas about 54,000 units out are straight beams with their offset and belong back too.
 - [ ] PvP landing rates and `AbnormalityOnPvp` rows, once the PvP settings are modelled; shove immunity (287) and the equipment lock (338).
 - [ ] Cancel conditions of abnormalities the server does not raise yet: struck by a skill, a reaction starts, an own skill lands, HP shares, damage taken, party changes.
@@ -128,7 +129,7 @@ Everything below passes headless or encrypted loopback tests but has not been co
 - [x] Physical and magical attack and defence of 521 end-game monsters, with the type factors of NPC skills and the abnormalities that change them.
 - [x] Level gap, class ratios and low-level balance of finished hits.
 - [ ] The level gap of the critical chance for attacking monsters and between players, and the level compensation of some dungeons.
-- [ ] Such stats for the bosses only GF has (no source), the resistance cut of Debilitate and four other class debuffs (GF ships 0), and abnormalities on the power, endurance and critical stats of monsters.
+- [ ] Such stats for the bosses only GF has (no source), and abnormalities on the power, endurance and critical stats of monsters.
 - [ ] Masterwork stat bonuses (need state per item), and the base value record the client reads for Mahtnan and Frost Flower gear.
 - [ ] Passivity conditions on the kind of reaction (stagger, knockdown), abnormalities of the target and critical hits taken; internal cooldowns. The strength of applied and received abnormalities (162, 228), damage reflection (203), HP and MP over time from gear (51, 52), critical resistance (105, 111), healing received (110, 169) and summon bonuses (227).
 - [ ] Validate damage formulas, rounding, per-NPC critical stats, effect stacking and further glyph and abnormality types against GF evidence. [Hardcoded value audit](docs/GENERALIZATION.md#hardcoded-value-audit-2026-12-03)

@@ -245,8 +245,8 @@ pub struct SpawnedNpc {
     shield: NpcShield,
     /// Next periodic HP tick per `(abnormality_id, tick_index)`.
     abnormality_ticks: HashMap<(u32, usize), Instant>,
-    /// Resolved `StatLink` stat effects per abnormality ID (scaled from caster's live stats).
-    abnormality_overrides: HashMap<u32, Vec<tera_datacenter::StatEffect>>,
+    /// What the abnormalities draw from the stats of their casters.
+    stat_links: crate::stat_sheet::StatLinks,
     /// Per-attacker weak-point / runemark stacks (0..=7, Valkyrie `S_WEAK_POINT`).
     weak_points: HashMap<i32, u32>,
     /// A `turnAi` step turned the NPC's AI off: it neither notices nor attacks anyone.

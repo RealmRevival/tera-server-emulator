@@ -287,6 +287,8 @@ pub enum WorkEvent {
         radius: f32,
         id: u32,
         duration_ms: u64,
+        /// What it draws from the stats of its caster.
+        links: Vec<crate::stat_sheet::LinkedStat>,
     },
     /// A scripted event killed an NPC this player fought or saw: credit the kill as if the
     /// player had landed the final hit.

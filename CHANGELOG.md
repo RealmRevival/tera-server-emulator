@@ -67,7 +67,7 @@ The third alpha for Gameforge EU `115.02` x64 expands combat AI, dungeon events,
 - Riding skillbook learning and mounting via `C_START_SKILL`, plus world NPC merchant, banker and trainer services with `VillagerMenu` and `BuyList` goods.
 - Party member notices (leave, kick, leader change), live HP/MP and position updates, party looting rules (free-for-all and round-robin) and party kill sharing.
 - Social and world interactions: private password chat channels, zone channel list, saved teleport position list, teleport offers (`/@summonParty`, `/@goto`), player signs, climbing, name cards and aiming relay.
-- Combat parity: GF 110+ `StatLink` debuff scaling, authored charge limits, Valkyrie runemarks (`S_WEAK_POINT`), NPC debuffs on players, heal aggro, combo prompts, physical/magical amplification and resistance stats, conditional crystals and passivities, reaction pushes and peace/combat run speed and stance rules.
+- Combat parity: `StatLink` debuff scaling (without effect: the GF data has no such links), authored charge limits, Valkyrie runemarks (`S_WEAK_POINT`), NPC debuffs on players, heal aggro, combo prompts, physical/magical amplification and resistance stats, conditional crystals and passivities, reaction pushes and peace/combat run speed and stance rules.
 - 118 GM commands (`/@command` or `@command`) across character, world, items, NPC, dungeon, achievement and quest categories.
 - In-process catalog builder in `tera-launcher` with a live stage and percentage progress bar during catalog build and server startup.
 - Gathering XP awards from `CollectionCommonData`.

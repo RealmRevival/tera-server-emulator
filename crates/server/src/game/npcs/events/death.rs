@@ -88,7 +88,7 @@ impl SpawnedNpc {
         self.abnormality_follow_ups.clear();
         self.shield = Default::default();
         self.abnormality_ticks.clear();
-        self.abnormality_overrides.clear();
+        self.stat_links.clear();
         self.weak_points.clear();
         self.clear_aggro();
         self.end_anger();

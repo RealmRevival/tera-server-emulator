@@ -70,11 +70,10 @@ final official PC release, June 2022).
 - **Piercing order (unverified):** an earlier version of this note said piercing (`1007`/`1008`)
   now applies before flat resistance reduction (`1009`/`1010`). No public patch note or GF
   evidence was found for it, so the emulator keeps flat reduction first (see section 2).
-- **Tank & Healer Resistance Debuff Rework (`StatLink`):** Target resistance debuffs were
-  streamlined to scale dynamically off the caster's own stats via `<StatLink type="..." ratio="..."/>`
-  (e.g. Lancer *Debilitate* reducing both physical and magical resistance by a share of the
-  Lancer's physical resistance; Brawler *Jackhammer* scaling physical resistance reduction from
-  self-stats).
+- **Resistance debuffs from the caster's stats (`StatLink`):** an earlier version of this note
+  called this new in patch 110. The older server already had it, on 40 abnormalities. GF ships
+  no `StatLink` at all and 0 as the value of the debuffs (see section 2). New in GF is that each
+  of the class debuffs lowers both resistances instead of one.
 - **PvP:** Temporary 5v5 *Coastal Battleground*.
 
 ### Patches 111 & 112 — Cursed Antaroth's Abyss (December 2021, bundled in EU)
@@ -108,7 +107,7 @@ final official PC release, June 2022).
 | **Reactions** | Motion IDs, rates by size and in PvP, gauges, resistance and no-reaction windows on skills; `Reaction` stats on NPCs and classes | GF keeps `basicRate`, `miniRate` and `ignoreSkill` (nearly all equal to the older data), `BasicActionData`, `ReactionData` without its no-reaction windows, and `ReactionCancel` | **Implemented** in `game/reactions.rs` with curated tables |
 | **Physical and Magical Stats of Monsters** | `NpcData/Stat` authors `physicalAttack`, `magicalAttack`, `physicalDefence` and `magicalDefence` for 521 templates | GF strips them, but keeps `physicalFactor`, `magicalFactor` and `skillDamageType` of NPC skills (the type differs on six) and has changed `atk` or `def` of 164 of the templates | **Implemented** with `combat/npc/type_stats.tsv`; GF-only templates have no source |
 | **Class Ratios and Level Gap in Damage** | `WorldData` authors `SoloAdjust`, `LightPartyAdjust`, `EliteAdjust`, `LevelBalanceAdjust` and `LevelAdjust/Damage`; `NpcData/Template` authors `elite`, `isLightParty` and `isSoloAdjust` | GF strips all but `elite`, which differs on 4 shared templates (all elite in GF) | **Implemented** with `combat/classes/damage_ratios.tsv`, `combat/classes/level_balance.tsv` and `combat/npc/elite_tiers.tsv` |
-| **Dynamic `StatLink` Debuffs** | Static/class-specific resistance cuts | **Patch 110:** `<StatLink type="..." ratio="..."/>` scales target `1003`/`1004` (and other stats) from the caster's live stat. Revision `387463` holds no `StatLink` element, though: the five class debuffs carry 0 and their texts multiply by 0 | **Implemented** in `runtime_extraction/abnormalities.rs`, `npcs/damage.rs`, `npcs/events.rs` |
+| **Linked Debuffs (`StatLink`)** | 40 abnormalities take a share of a stat of the caster | GF strips the element from all 40. The texts multiply a stat by a ratio (`$calcValue(multiple,stat,ratio,..)`), which is 0 in all but one: Pledge of Protection has the older 0.15. The older texts of Divine Punishment and Curse have 0 as well, although that server cuts 20% | **Partly implemented** with `combat/abnormality_stat_links.tsv`: `203`, `204`, `101210`, `200302` and `200930`. That GF still applied the cuts is **Inferred**; the rest is listed below |
 | **Abnormality Target and Bounds** | `Abnormal@mobSize` limits hit effects to players, monsters or one size; `min`/`max` bound healing (105) or roll damage dealt (162) | GF strips the three attributes. One value contradicts the GF text and is left out (`75000021`, "reduces healing effects by 10%") | **Implemented** with `combat/abnormality_targets.tsv` and `combat/abnormality_ranges.tsv` |
 | **Equipment Lock (338)** | On 3 abnormalities | On 51, among them Deadly Gamble, Guardian Shout and Fiery Rage; no client text mentions it | **Open** |
 | **Boss Gauge Layers** | `BossGage.xml` authors `layer` (segmented `X10` bars) | `BossGage` drops `layer`; client renders one bar and uses `S_BOSS_GAGE_STACK_INFO` for infinity/stack mode | **Implemented** in `combat/hits.rs` |
@@ -122,6 +121,11 @@ final official PC release, June 2022).
 | **Enchanting and repair** | `MaterialEnchantData` and `MaterialRepairData` author chances, failure bonus, level loss, damage, price and materials; one packet with a flag adds and removes protection items | GF strips all of these and keeps the number of materials per step, the highest level and the item links. Rows 1125 to 1144 are new, and rows 1103, 1106, 1109 and 1112 need one material from +10 instead of two. Three additive types are new, and protection amounts differ | **Implemented** in `handlers/enchanting.rs` and `handlers/repair.rs` with curated tables; steps where both versions differ or no source exists are refused, additives are missing |
 | **Dismantling** | One item per add request with a success flag in the reply; at most two fixed outputs per enchant | An array of items per request, no flag the client reads, up to four fixed outputs, and other amounts in 85 of the 363 shared rows. The chances and amounts of random outputs are not shipped | **Implemented** in `handlers/dismantling.rs`; random outputs from `progression/dismantle_random.tsv` |
 | **Padded x64 Request Frames** | Unpadded 32-bit/early 64-bit layouts | GF `115.02` x64 adds an 8-byte prefix on `C_START_SKILL`, `C_START_TARGETED_SKILL`, `C_START_INSTANCE_SKILL(_EX)`, `C_START_COMBO_INSTANT_SKILL`, `C_SKILL_LEARN_REQUEST` | **Implemented** in `schemas/*.prot` |
+
+Linked abnormalities left out, because the GF text names another stat than the older data or there is no text to compare:
+
+- The linked effect has no value of its own and does nothing: Hammered `10153142` (the text names physical resistance, the older data 10% of physical attack), Punishing Thrust `302100` (ignore defence against physical attack), and the MP drains `503101` to `503103` (no text).
+- They work with their base value and lack the extra: periodic damage `100510`, `100530`, `600907`, `600927`, `700800`, `700820`; healing `201850`; shields `201305`, `500602`, `702001`, `800304`; damage, power, critical and ignore-defence bonuses `300301`, `602103`, `702003`, `702004`, `805713`, `805800`, `805803`, `10151045`, `10152050`, `10153040`, `10153561`, `10153571`, `10154030`, `10154400`, `10154482`, `10155130`, `10155512`, `10155533`, `10155552`.
 
 ---
 
