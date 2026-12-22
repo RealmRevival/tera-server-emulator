@@ -2,6 +2,11 @@
 
 ## Latest changes
 
+- **2026-12-22 friend requests (`database/src/friends.rs`, `handlers/social.rs`; no catalog rebuild)**: A friendship needs the other player's consent. `C_ADD_FRIEND` puts an open request in both lists (`S_FRIEND_LIST` kind 1 for the asker, 2 for the other); the client opens its question from kind 2. `C_ACCEPT_FRIEND` makes both friends; `C_DELETE_FRIEND` refuses, withdraws or ends, always for both sides. Offline players find the change in their next list.
+  - The message of a request becomes the first note on both sides; `C_CHANGE_FRIEND_MEMO` changes one's own (20 characters). Lists hold 100 entries, requests included. A player can be asked three times a day (GF text of `SMT_FRIEND_OVER_TRIED`; days are UTC, the historical server counted from the login).
+  - Blocking somebody ends the friendship or request and refuses new ones. Characters of one's own account cannot be friends. Only accepted friends count for achievements. Deleting a character takes it off every list.
+  - Existing databases keep working: friends saved earlier count as accepted, and when the missing side asks, both are friends at once.
+  - The GF client has no text for the four messages the historical server sends on asking, refusing and withdrawing, so they are left out. On desktop, ask a friend with a message, refuse, ask again, accept, change the note, delete, and block somebody with an open request.
 - **2026-12-22 party looting rules (`state/party/loot.rs`, `party/rolls.rs`; catalog format 88: run `build-catalog`; terrain, collision and paths stay valid)**: Every option of the looting window works, after the historical server.
   - A drop belongs to the party members present when it falls and keeps the rule of that moment; any of them picks it up. Free for all: the picker keeps it. Round robin: the next member in turn within 3,000 units, who loses the turn when farther away. Money is divided.
   - Special items (rare grade reached, or gear with that option) go to the highest roll: thrown by the server for "random" (everybody sees each number), in the dice window otherwise. Bind-on-pickup items have their own option and always open the window. With "fitting class" only members who can use the item roll, or everybody when none can.

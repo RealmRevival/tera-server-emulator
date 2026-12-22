@@ -9,28 +9,14 @@ pub struct Contact {
     pub name: String,
 }
 
-#[derive(Clone, Copy)]
-pub enum ContactList {
-    Friends,
-    Blocked,
-}
-
-impl ContactList {
-    fn columns(self) -> (&'static str, &'static str) {
-        match self {
-            Self::Friends => ("character_friends", "friend_name"),
-            Self::Blocked => ("character_blocked_users", "blocked_name"),
-        }
-    }
-}
-
 impl Store {
-    pub fn contacts(&self, owner: i32, list: ContactList) -> Result<Vec<Contact>> {
-        let (table, name) = list.columns();
-        let mut query = self.connection.prepare_cached(&format!(
-            "SELECT id, {name} FROM {table} WHERE character_id = ?1 ORDER BY id"
-        ))?;
-        query
+    /// The players `owner` blocks.
+    pub fn blocked_users(&self, owner: i32) -> Result<Vec<Contact>> {
+        self.connection
+            .prepare_cached(
+                "SELECT id, blocked_name FROM character_blocked_users
+                 WHERE character_id = ?1 ORDER BY id",
+            )?
             .query_map([owner], |row| {
                 Ok(Contact {
                     id: row.get(0)?,
@@ -40,30 +26,9 @@ impl Store {
             .collect()
     }
 
-    pub fn add_contact(&mut self, owner: i32, list: ContactList, name: &str) -> Result<u32> {
-        let (table, column) = list.columns();
-        let name = name.trim();
-        let transaction = self.connection.transaction()?;
-        transaction.execute(
-            &format!(
-                "INSERT INTO {table}(character_id, {column}) VALUES (?1, ?2)
-                      ON CONFLICT(character_id, {column}) DO NOTHING"
-            ),
-            params![owner, name],
-        )?;
-        let id = transaction.query_row(
-            &format!("SELECT id FROM {table} WHERE character_id = ?1 AND {column} = ?2"),
-            params![owner, name],
-            |row| row.get(0),
-        )?;
-        transaction.commit()?;
-        Ok(id)
-    }
-
-    pub fn remove_contact(&self, owner: i32, list: ContactList, id: u32) -> Result<bool> {
-        let (table, _) = list.columns();
+    pub fn unblock_user(&self, owner: i32, id: u32) -> Result<bool> {
         Ok(self.connection.execute(
-            &format!("DELETE FROM {table} WHERE character_id = ?1 AND id = ?2"),
+            "DELETE FROM character_blocked_users WHERE character_id = ?1 AND id = ?2",
             params![owner, id],
         )? != 0)
     }

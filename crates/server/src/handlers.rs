@@ -298,6 +298,8 @@ impl Registry {
             C_SAVE_CLIENT_USER_SETTING => C_SAVE_CLIENT_USER_SETTING => UserSettings,
             C_VISIT_NEW_SECTION => C_VISIT_NEW_SECTION => SectionVisit,
             C_ADD_FRIEND => C_ADD_FRIEND => Social,
+            C_ACCEPT_FRIEND => C_ACCEPT_FRIEND => Social,
+            C_CHANGE_FRIEND_MEMO => C_CHANGE_FRIEND_MEMO => Social,
             C_DELETE_FRIEND => C_DELETE_FRIEND => Social,
             C_UPDATE_FRIEND_INFO => UpdateFriendPacket => Social,
             C_ADD_FRIEND_GROUP => C_ADD_FRIEND_GROUP => Social,

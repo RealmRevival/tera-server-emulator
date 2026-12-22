@@ -184,7 +184,7 @@ pub(crate) async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Resu
                     tokio::select! {
                         packet = &mut frame => break packet?,
                         Some(message) = active.inbox.recv() => {
-                            note_party_roster(active, &message);
+                            note_mail(active, &message);
                             session.out.send(message).await?;
                             flush_achievements(&ctx, &mut session.out, active).await?;
                         }
@@ -198,7 +198,7 @@ pub(crate) async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Resu
                                     // The hit frames were queued before this event: send them
                                     // first so the stance change follows the hit.
                                     while let Ok(message) = active.inbox.try_recv() {
-                                        note_party_roster(active, &message);
+                                        note_mail(active, &message);
                                         session.out.send(message).await?;
                                     }
                                     combat::update_stance(&ctx.npcs, active)?
@@ -372,7 +372,7 @@ pub(crate) async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Resu
         }
         if let Some(active) = session.visit.as_mut() {
             // A new friend can complete a friend-count achievement.
-            if code == opcode::C_ADD_FRIEND {
+            if matches!(code, opcode::C_ADD_FRIEND | opcode::C_ACCEPT_FRIEND) {
                 active
                     .achievement_events
                     .push(crate::achievements::Event::Check);
@@ -405,8 +405,15 @@ async fn flush_achievements(
 }
 
 /// Party rosters reach the members through their mailboxes. The first roster after being
-/// alone counts as making a party for its leader and joining one for the others.
-fn note_party_roster(active: &mut world::Visit, message: &[u8]) {
+/// alone counts as making a party for its leader and joining one for the others. A friend list
+/// from there tells that another player accepted a request, which can complete an achievement.
+fn note_mail(active: &mut world::Visit, message: &[u8]) {
+    if field_u16(message, 2).ok() == Some(opcode::S_FRIEND_LIST) {
+        active
+            .achievement_events
+            .push(crate::achievements::Event::Check);
+        return;
+    }
     if field_u16(message, 2).ok() != Some(opcode::S_PARTY_MEMBER_LIST) {
         if field_u16(message, 2).ok() == Some(opcode::S_LEAVE_PARTY) {
             active.party_size = 0;

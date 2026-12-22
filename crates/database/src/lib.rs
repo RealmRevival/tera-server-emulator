@@ -2,6 +2,7 @@
 pub use rusqlite::Result as StoreResult;
 mod achievements;
 mod contacts;
+mod friends;
 mod gm;
 mod inventory;
 mod journal;
@@ -9,7 +10,8 @@ mod parcels;
 mod quest_progress;
 mod services;
 mod settings;
-pub use contacts::{Contact, ContactList};
+pub use contacts::Contact;
+pub use friends::{AskFriend, EndedFriend, Friend, FriendKind, FriendLimits, Peer};
 pub use inventory::{Container, ExpandOutcome, ExpansionCost, Item, ItemSlot, MoveItem};
 pub use journal::SavedQuest;
 pub use parcels::{NewParcel, Parcel, SendParcel};
@@ -131,10 +133,21 @@ impl Store {
         if self.selected_ids.contains(&id) {
             return Ok(false);
         }
-        Ok(self.connection.execute(
+        let tx = self.connection.unchecked_transaction()?;
+        // Friend lists hold names: a later character of the same name must not inherit them.
+        tx.execute(
+            "DELETE FROM character_friends WHERE character_id=?2 OR friend_name=
+                 (SELECT name FROM characters WHERE account_name=?1 AND id=?2)",
+            params![account, id],
+        )?;
+        let deleted = tx.execute(
             "DELETE FROM characters WHERE account_name=?1 AND id=?2",
             params![account, id],
-        )? == 1)
+        )?;
+        if deleted == 1 {
+            tx.commit()?;
+        }
+        Ok(deleted == 1)
     }
 
     pub fn slots(&mut self, account: &str, positions: &[LobbySlot]) -> Result<()> {

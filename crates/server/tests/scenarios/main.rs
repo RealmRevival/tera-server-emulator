@@ -25,6 +25,7 @@ mod abnormalities;
 mod combat;
 mod duels;
 mod fallback_usage;
+mod friends;
 mod gm;
 mod inventory;
 mod journal;
@@ -180,9 +181,14 @@ async fn encrypted_clients_replicate_peers_and_exchange_social_packets() {
             ..Default::default()
         })
         .await;
-    let friend = boris.receive::<S_ADD_FRIEND>().await;
     boris.expect(opcode::S_FRIEND_GROUP_LIST).await;
-    assert_eq!(boris.receive::<S_FRIEND_LIST>().await.Friends[0].Group, 0);
+    let friend = boris.receive::<S_FRIEND_LIST>().await.Friends.remove(0);
+    assert_eq!((friend.Group, friend.Type), (0, 1));
+    // Alice sees the request at once.
+    alice.expect(opcode::S_FRIEND_GROUP_LIST).await;
+    let request = alice.receive::<S_FRIEND_LIST>().await.Friends.remove(0);
+    assert_eq!((request.Name.as_str(), request.Type), ("Boris", 2));
+    alice.expect(opcode::S_UPDATE_FRIEND_INFO).await;
     let states = boris.receive::<S_UPDATE_FRIEND_INFO>().await;
     assert_eq!(states.Friends[0].Status, 0);
 
@@ -236,6 +242,11 @@ async fn encrypted_clients_replicate_peers_and_exchange_social_packets() {
     let list = boris.receive::<S_FRIEND_LIST>().await;
     assert!(list.Friends.is_empty() && list.PersonalNote == "Hello");
     boris.expect(opcode::S_UPDATE_FRIEND_INFO).await;
+    // The withdrawn request leaves Alice's list too.
+    assert_eq!(alice.receive::<S_DELETE_FRIEND>().await.Id, request.Id);
+    alice.expect(opcode::S_FRIEND_GROUP_LIST).await;
+    assert!(alice.receive::<S_FRIEND_LIST>().await.Friends.is_empty());
+    alice.expect(opcode::S_UPDATE_FRIEND_INFO).await;
     boris
         .send(C_BLOCK_USER {
             Name: "Alice".into(),

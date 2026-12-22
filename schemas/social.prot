@@ -294,6 +294,26 @@ packet S_ADD_FRIEND {
     uint32 Race = 0;
     uint32 Class = 0;
     uint32 Gender = 0;
+    int32 WorldId = 0;
+    int32 GuardId = 0;
+    int32 SectionId = 0;
+    byte Unk1 = 0;
+    byte Unk2 = 0;
+}
+
+# The answer to a friend request, by name.
+packet C_ACCEPT_FRIEND {
+    string Name;
+}
+
+packet C_CHANGE_FRIEND_MEMO {
+    string Memo;
+    uint32 Id;
+}
+
+packet S_RESULT_CHANGE_FRIEND_MEMO {
+    string Memo;
+    uint32 Id;
 }
 
 packet C_DELETE_FRIEND {

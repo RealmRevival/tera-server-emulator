@@ -1,5 +1,10 @@
 # TERA GF 115.02 Network & Launcher Protocol
 
+## Friend requests (2026-12-22)
+
+- Static reading of the GF `115.02` client: `S_FRIEND_LIST` entries hold the kind at byte 0x3b (0 friend, 1 asked, 2 was asked), and the client opens the request question for kind 2. `S_ADD_FRIEND` has 40 bytes before the name (the schema had 26). The historical server does not send it for requests, and neither does this one.
+- `C_ACCEPT_FRIEND` is a name. `C_CHANGE_FRIEND_MEMO` and `S_RESULT_CHANGE_FRIEND_MEMO` are a text and the 32-bit friend ID. None carries a stamp.
+
 ## Party looting rule and rolls (2026-12-22)
 
 - Static reading of the GF `115.02` client: `S_PARTY_MEMBER_LIST` holds the looting rule at bytes 0x1e (method), 0x22 (rare grade), 0x26 (gear), 0x27 (fitting class), 0x28 (rare method), 0x2c (bind on pickup) and 0x30 (not in combat). They are the seven fields of `S_PARTY_LOOTING_METHOD`.
