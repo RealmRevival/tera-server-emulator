@@ -31,6 +31,7 @@ tables! {
     MANA => "combat/resources/mana.tsv",
     NPC_AIR_REACTIONS => "combat/npc/air_reactions.tsv",
     NPC_ANGER => "combat/npc/anger.tsv",
+    NPC_ANGER_RATES => "combat/npc/anger_rates.tsv",
     NPC_CRITICAL => "combat/npc/critical.tsv",
     NPC_SPEEDS => "combat/npc/speeds.tsv",
     SKILL_AGGRO => "combat/skills/aggro.tsv",

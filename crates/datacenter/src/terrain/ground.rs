@@ -32,6 +32,9 @@ const MAX_STEPS: usize = 1_000;
 /// Height above the higher floor where walls are tested: just above the highest climb, so
 /// any face taller than a step blocks.
 pub const KNEE: f32 = CLIMB + 5.0;
+/// Distance between the points of a line of sight tested against the terrain (half its
+/// vertex spacing).
+const SIGHT_STEP: f32 = 32.0;
 /// Depth a floor search reaches below its start.
 const SEARCH_DEPTH: f32 = 20_000.0;
 /// Any surface facing up is a floor, however steep: the climb limit alone keeps walks off
@@ -127,6 +130,31 @@ impl Ground<'_> {
                 (depth <= 0).then(|| (floor, overhead.fold(ceiling, f32::min)))
             })
             .collect()
+    }
+
+    /// Whether `to` can be seen from `from`: nothing drawn stands between, and the terrain
+    /// does not rise into the line (seen from above it; caves run below).
+    pub fn sees(&self, from: [f32; 3], to: [f32; 3]) -> bool {
+        if self
+            .collision
+            .is_some_and(|collision| collision.hides(from, to))
+        {
+            return false;
+        }
+        let Some(terrain) = self.terrain else {
+            return true;
+        };
+        let buried = |[x, y, z]: [f32; 3]| terrain.ground_z(x, y).is_some_and(|top| top > z);
+        if buried(from) || buried(to) {
+            return true;
+        }
+        let steps = ((to[0] - from[0]).hypot(to[1] - from[1]) / SIGHT_STEP) as usize;
+        (1..=steps).all(|step| {
+            let t = step as f32 / (steps + 1) as f32;
+            !buried(std::array::from_fn(|axis| {
+                from[axis] + (to[axis] - from[axis]) * t
+            }))
+        })
     }
 
     /// Whether a mesh closes the space between `low` and `high` above `(x, y)`.
@@ -337,6 +365,7 @@ pub(crate) mod tests {
         CollisionMesh {
             vertices: corners.to_vec(),
             triangles: vec![[0, 1, 2], [0, 2, 3]],
+            invisible: false,
         }
     }
 
@@ -432,6 +461,51 @@ pub(crate) mod tests {
                 .walk([9_000.0, 0.0, 0.0], [9_500.0, 0.0, 0.0], true)
                 .reached
         );
+    }
+
+    #[test]
+    fn walls_and_hills_hide_but_invisible_walls_do_not() {
+        let mut collision = fixture();
+        let sees = |collision: &ContinentCollision, from, to| {
+            Ground {
+                terrain: None,
+                collision: Some(collision),
+            }
+            .sees(from, to)
+        };
+        let (near, far) = ([800.0, 0.0, 50.0], [1_200.0, 0.0, 50.0]);
+        assert!(!sees(&collision, near, far));
+        // Over the wall and beside it the view is free.
+        assert!(sees(&collision, [800.0, 0.0, 450.0], [1_200.0, 0.0, 450.0]));
+        assert!(sees(
+            &collision,
+            [800.0, 300.0, 50.0],
+            [1_200.0, 300.0, 50.0]
+        ));
+        let mut meshes = collision.meshes().to_vec();
+        meshes[1].invisible = true;
+        collision = ContinentCollision::new(meshes, collision.placements().to_vec());
+        assert!(sees(&collision, near, far));
+        // A ridge 100 high between two points on flat terrain.
+        let mut heights = vec![32_768; 25];
+        for row in 0..5 {
+            heights[row * 5 + 2] = 32_768 + 200;
+        }
+        let tile = crate::terrain::TerrainTile {
+            origin: [0.0; 3],
+            size: 5,
+            spacing: 64.0,
+            z_scale: 0.5,
+            heights,
+            holes: vec![false; 25],
+        };
+        let terrain = ContinentTerrain::from(vec![tile]);
+        let ground = Ground {
+            terrain: Some(&terrain),
+            collision: None,
+        };
+        assert!(!ground.sees([10.0, 64.0, 50.0], [240.0, 64.0, 50.0]));
+        assert!(ground.sees([10.0, 64.0, 150.0], [240.0, 64.0, 150.0]));
     }
 
     #[test]

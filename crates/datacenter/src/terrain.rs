@@ -85,6 +85,12 @@ pub struct ContinentTerrain {
     tiles: Vec<TerrainTile>,
 }
 
+impl From<Vec<TerrainTile>> for ContinentTerrain {
+    fn from(tiles: Vec<TerrainTile>) -> Self {
+        Self { tiles }
+    }
+}
+
 impl ContinentTerrain {
     /// The ground heights at `(x, y)`: none where no tile has terrain (towns built from
     /// meshes, dungeons), several where terrains overlap.

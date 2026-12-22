@@ -96,6 +96,27 @@ pub fn npc_anger(hunting_zone_id: u16, template_id: u32) -> NpcAnger {
         .unwrap_or_else(|| panic!("combat/npc/anger.tsv lacks the default row"))
 }
 
+/// How fast an NPC template gathers anger with its HP low, medium and high
+/// (`combat/npc/anger_rates.tsv`); templates not listed gather it at their damage taken, and
+/// those with zeros never do.
+pub fn npc_anger_rates(hunting_zone_id: u16, template_id: u32) -> [f64; 3] {
+    static TABLE: OnceLock<HashMap<(u16, u32), [f64; 3]>> = OnceLock::new();
+    TABLE
+        .get_or_init(|| {
+            rows(crate::tables::NPC_ANGER_RATES)
+                .map(|row| {
+                    (
+                        (row.get(0), row.get(1)),
+                        [row.get(2), row.get(3), row.get(4)],
+                    )
+                })
+                .collect()
+        })
+        .get(&(hunting_zone_id, template_id))
+        .copied()
+        .unwrap_or([1.0; 3])
+}
+
 /// HP bar count of a boss gauge (`combat/boss_gauge_layers.tsv`), when it has more than one.
 pub fn boss_gauge_layers(hunting_zone: u16, template: u32) -> Option<u32> {
     static TABLE: OnceLock<HashMap<(u16, u32), u32>> = OnceLock::new();

@@ -16,7 +16,8 @@
 //! Members of the NPC's `TerritoryData` party that the clan did not reach receive them within
 //! `aggroSendToPartyDistance`. `aggroIgnoreClanName` is ignored.
 //!
-//! Anger: damage taken outside anger mode fills the gauge. When the gauge reaches the template's
+//! Anger: damage taken outside anger mode fills the gauge, at the template's rate for its HP
+//! (low, medium or high; the bands are even thirds, an emulator choice). When the gauge reaches the template's
 //! `Anger@gaugeSize`, anger mode lasts for `Anger@time`, and leaving it empties the gauge.
 //! Templates whose gauge is below one, and villagers, never enter anger mode. While angry, the NPC
 //! runs at `moveSpeedUpRate` times its run speed. Entering anger mode casts the template's
@@ -26,6 +27,10 @@
 use super::*;
 use tera_datacenter::NpcAggroRule;
 
+/// Where eyes sit on a body, as a share of its height, and the tallest body counted: a boss
+/// does not look over the walls of its room (emulator choices).
+const EYES: f32 = 0.9;
+const TALLEST_EYES: f32 = 200.0;
 /// How often non-target hate entries decay and spread entries are shared.
 const AGGRO_DECAY_INTERVAL: Duration = Duration::from_secs(1);
 
@@ -57,8 +62,8 @@ pub(super) struct AggroShare {
 }
 
 /// Sight test: within `view_radius` on the ground, within the smaller of the
-/// radius and 500 in height, and inside `heading ± view_angle / 2`. Terrain occlusion is not
-/// modelled.
+/// radius and 500 in height, and inside `heading ± view_angle / 2`, with no wall or
+/// hill between.
 fn sees(npc: &SpawnedNpc, rule: &NpcAggroRule, xyz: [f32; 3]) -> bool {
     if !xyz.iter().all(|value| value.is_finite()) {
         return false;
@@ -69,9 +74,26 @@ fn sees(npc: &SpawnedNpc, rule: &NpcAggroRule, xyz: [f32; 3]) -> bool {
     }
     let view = combat_ai::TargetView::new(npc.xyz, xyz, 0.0, None);
     combat_ai::in_sector(view.angle, npc.heading, 0, rule.view_angle as i32)
+        && npc.has_line_of_sight(xyz)
 }
 
 impl SpawnedNpc {
+    /// Whether no wall or hill stands between this NPC's eyes and a player at `xyz`.
+    pub(super) fn has_line_of_sight(&self, xyz: [f32; 3]) -> bool {
+        let tallest = self
+            .template
+            .hit_cylinders
+            .iter()
+            .map(|body| body.z + body.height)
+            .fold(0.0, f32::max);
+        let eyes = |xyz: [f32; 3], height: f32| [xyz[0], xyz[1], xyz[2] + height * EYES];
+        crate::game::terrain::sees(
+            self.space.zone_id(),
+            eyes(self.xyz, tallest.clamp(PLAYER_BODY.1, TALLEST_EYES)),
+            eyes(xyz, PLAYER_BODY.1),
+        )
+    }
+
     /// Adds the aggro of a player's attack: `amount` times the attacker's scale and this NPC's
     /// weights, and its share for the spread list.
     pub(super) fn add_attack_aggro(&mut self, source: &AggroSource<'_>, amount: f64, now: Instant) {
@@ -277,7 +299,15 @@ impl SpawnedNpc {
         if self.template.is_villager || self.is_enraged(now) || amount <= 0 {
             return false;
         }
-        self.anger = self.anger.saturating_add(amount);
+        let rates = tera_assets::npc_anger_rates(
+            self.template.key.hunting_zone_id,
+            self.template.key.template_id,
+        );
+        let share = self.hp as f64 / self.max_hp.max(1) as f64;
+        let band = ((share * 3.0) as usize).min(2);
+        self.anger = self
+            .anger
+            .saturating_add((amount as f64 * rates[band]) as i64);
         self.anger >= self.template.anger_gauge && self.start_anger(now)
     }
 

@@ -12,6 +12,7 @@ Compact TSV tables for server gameplay balance and rules. The `tera-assets` crat
 | `combat/constants.tsv` | Named combat, recovery, loot and aggro constants |
 | `combat/level_adjust.tsv` | Damage and critical adjustment per level gap |
 | `combat/npc/critical.tsv` | NPC critical stats; the `0 0` row is the default for unlisted templates |
+| `combat/npc/anger_rates.tsv` | How fast NPC templates gather anger with low, medium and high HP, for those that differ from 1 (0 never enrages) |
 | `combat/npc/speeds.tsv` | NPC walk and run speeds (`Stat@walkSpeed`/`runSpeed`); the `0 0` row is the default (`60`/`110`) |
 | `combat/skills/mp_on_hit.tsv` | MP a landed targeting restores per class and skill |
 | `combat/skills/player_summons.tsv` | NPCs player skills summon per player template (delay, NPC, distance, HP/attack/defence ratios, aggro rate, lifetime, owner abnormality) |

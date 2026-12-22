@@ -8,7 +8,7 @@ use std::{borrow::Cow, collections::HashMap, fs, io, path::Path};
 
 use super::package::{Package, Property, Reader};
 
-const MAGIC: &[u8; 4] = b"COL1";
+const MAGIC: &[u8; 4] = b"COL2";
 /// Placement grid cell (world units).
 const CELL: f32 = 1_024.0;
 /// Triangles per tree leaf.
@@ -19,6 +19,8 @@ const LEAF: usize = 8;
 pub struct CollisionMesh {
     pub vertices: Vec<[f32; 3]>,
     pub triangles: Vec<[u16; 3]>,
+    /// Stops movement without being drawn (blocking volumes, hidden boxes): sight passes.
+    pub invisible: bool,
 }
 
 /// A mesh placed in the world: `world = matrix · local + translation`.
@@ -447,6 +449,12 @@ impl ContinentCollision {
         self.cast_where(from, to, |_| true)
     }
 
+    /// Whether something drawn stands between two points.
+    pub fn hides(&self, from: [f32; 3], to: [f32; 3]) -> bool {
+        self.cast_among(from, to, |_| true, |mesh| !mesh.invisible)
+            .is_some()
+    }
+
     /// The first surface the segment `from → to` crosses whose outward world normal (unit
     /// length) `keep` accepts.
     pub fn cast_where(
@@ -454,6 +462,16 @@ impl ContinentCollision {
         from: [f32; 3],
         to: [f32; 3],
         keep: impl Fn([f32; 3]) -> bool,
+    ) -> Option<Hit> {
+        self.cast_among(from, to, keep, |_| true)
+    }
+
+    fn cast_among(
+        &self,
+        from: [f32; 3],
+        to: [f32; 3],
+        keep: impl Fn([f32; 3]) -> bool,
+        among: impl Fn(&CollisionMesh) -> bool,
     ) -> Option<Hit> {
         let direction = sub(to, from);
         let cell = |value: f32| (value / CELL).floor() as i32;
@@ -472,6 +490,9 @@ impl ContinentCollision {
                         continue;
                     }
                     let placement = &self.placements[index as usize];
+                    if !among(&self.meshes[placement.mesh as usize]) {
+                        continue;
+                    }
                     let inverse = &self.inverses[index as usize];
                     let origin = apply(inverse, sub(from, placement.translation));
                     let local = apply(inverse, direction);
@@ -512,6 +533,7 @@ impl ContinentCollision {
         out.extend_from_slice(MAGIC);
         out.extend_from_slice(&(self.meshes.len() as u32).to_le_bytes());
         for mesh in &self.meshes {
+            out.push(u8::from(mesh.invisible));
             out.extend_from_slice(&(mesh.vertices.len() as u32).to_le_bytes());
             for vertex in &mesh.vertices {
                 for value in vertex {
@@ -554,6 +576,7 @@ impl ContinentCollision {
         }
         let mut meshes = Vec::with_capacity(mesh_count);
         for _ in 0..mesh_count {
+            let invisible = r.u8()? != 0;
             let vertex_count = r.u32()? as usize;
             if vertex_count > limit {
                 return Err(bad());
@@ -580,6 +603,7 @@ impl ContinentCollision {
             meshes.push(CollisionMesh {
                 vertices,
                 triangles,
+                invisible,
             });
         }
         let placement_count = r.u32()? as usize;
@@ -652,6 +676,7 @@ pub fn clip<'a>(
     let mesh = CollisionMesh {
         vertices: mesh.vertices.clone(),
         triangles: kept,
+        invisible: mesh.invisible,
     };
     Some((Cow::Owned(key), Cow::Owned(mesh)))
 }
@@ -817,6 +842,7 @@ fn read_geometry(package: &Package, geometry: &[u8]) -> io::Result<Option<Collis
     let mut mesh = CollisionMesh {
         vertices: Vec::new(),
         triangles: Vec::new(),
+        ..Default::default()
     };
     let (start, end) = nested(geometry);
     let (groups, _) = package.read_properties(start, end)?;
@@ -1010,6 +1036,7 @@ fn read_triangles(package: &Package, index: usize) -> io::Result<Option<Collisio
                 return Ok(Some(CollisionMesh {
                     vertices: positions,
                     triangles,
+                    invisible: false,
                 }));
             }
         }
@@ -1102,7 +1129,8 @@ pub fn read_package(
                 .iter()
                 .find(|property| property.name == "BrushAggGeom")
                 .and_then(|property| read_geometry(&package, property.value).ok().flatten());
-            if blocks && let Some(mesh) = hulls {
+            if blocks && let Some(mut mesh) = hulls {
+                mesh.invisible = true;
                 let (matrix, translation) = place(&actor, &properties);
                 let key = format!("{}@{translation:?}{matrix:?}", export.name);
                 out.push((
@@ -1137,15 +1165,20 @@ pub fn read_package(
                 mesh
             }
         };
-        let Some(mesh) = mesh else {
+        let Some(mut mesh) = mesh else {
             continue;
         };
+        mesh.invisible = flag("bHidden", true)
+            || properties.iter().any(|property| {
+                property.name == "HiddenGame" && property.value.first() == Some(&1)
+            });
         let (matrix, translation) = place(&actor, &properties);
         let key = format!(
-            "{}:{}:{}",
+            "{}:{}:{}{}",
             package.exports[mesh_index].name,
             mesh.vertices.len(),
-            mesh.triangles.len()
+            mesh.triangles.len(),
+            if mesh.invisible { ":invisible" } else { "" }
         );
         out.push((
             key,
@@ -1174,6 +1207,7 @@ mod tests {
                 [0.0, -100.0, 200.0],
             ],
             triangles: vec![[0, 1, 2], [0, 2, 3]],
+            invisible: false,
         }
     }
 
@@ -1207,6 +1241,7 @@ mod tests {
         let mut capsule = CollisionMesh {
             vertices: Vec::new(),
             triangles: Vec::new(),
+            ..Default::default()
         };
         add_rings(
             &mut capsule,
@@ -1224,6 +1259,7 @@ mod tests {
                 [-500.0, -500.0, -100.0],
             ],
             triangles: vec![[0, 1, 2], [0, 2, 3]],
+            invisible: false,
         };
         let place = |mesh| Placement {
             mesh,

@@ -86,7 +86,7 @@ Everything below passes headless or encrypted loopback tests but has not been co
 
 ## Combat and NPC behavior
 
-- [ ] Remaining aggro rules: shared hate lists (`aggroShareGroupId`, semantics not yet traced), territory sharing (`aggroSendToTerritory`) and terrain occlusion in the sight test. Party sharing is in place; `aggroIgnoreClanName` is unused.
+- [ ] Remaining aggro rules: shared hate lists (`aggroShareGroupId`, semantics not yet traced), and territory sharing (`aggroSendToTerritory`, about 70 templates). Walls and hills hide players from NPCs. Party sharing is in place; `aggroIgnoreClanName` is unused.
 - [ ] Remaining anger rules: the template abnormalities applied on entering and leaving anger mode and anger on counter-flee. `onChangeAngerMode` and party-death anger are in place.
 - [ ] The remaining AI terms (63 of 90,005 works, 26 of them disabled with a bare `0`): `GetReactionGageRatio`, NPC skill-category selectors and reaction-gauge selectors; abnormality stacks for the `...AbnormalCount` selectors; the skill's minimum range for `PcTargetByDirectionEx`. Reaction selectors accept any reaction kind, since only push and air reactions are modelled.
 - [ ] Remaining AI queries: territory queries and `dynamicSpawn` rows that spawn a whole territory (`territoryId`; only party-member summons are configured). `IsHit` is inferred as "the last attack landed".

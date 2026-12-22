@@ -136,6 +136,12 @@ pub fn floor_in_reach(continent: i32, xyz: [f32; 3]) -> bool {
         .is_none_or(|geo| geo.with(continent, |ground| ground.floor_in_reach(xyz)))
 }
 
+/// Whether nothing drawn and no hill stands between two points.
+pub fn sees(continent: i32, from: [f32; 3], to: [f32; 3]) -> bool {
+    GEO.get()
+        .is_none_or(|geo| geo.with(continent, |ground| ground.sees(from, to)))
+}
+
 /// Waypoints from `from` to `to` (excluding `from`), or `None` when there is no way: the
 /// straight walk, else the continent's path graph, else a bounded grid search where no graph
 /// was built.

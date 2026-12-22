@@ -822,6 +822,32 @@ fn anger_mode_needs_an_authored_gauge_and_lasts_the_authored_time() {
 }
 
 #[test]
+fn anger_fills_at_the_rate_of_the_hp_band() {
+    let mut registry = single_monster(9_000);
+    let space = WorldSpace::Shared(5);
+    let id = *registry.npcs.keys().next().unwrap();
+    let mut anger = |zone: u16, template: u32, hp: i64| {
+        let npc = registry.npcs.get_mut(&id).unwrap();
+        npc.template.key = QuestNpc {
+            hunting_zone_id: zone,
+            template_id: template,
+        };
+        npc.template.anger_gauge = 1_000_000;
+        (npc.anger, npc.hp) = (0, hp);
+        registry.apply_damage(space, id, 1, 100).unwrap();
+        registry.npcs[&id].anger
+    };
+    // Unlisted templates gather the damage itself; 4:3009 half as much again in its middle
+    // third and twice as much in its last; 2:202 never gathers any.
+    assert_eq!(anger(9, 502, 1_000), 100);
+    assert_eq!(
+        [8_900, 5_000, 1_000].map(|hp| anger(4, 3009, hp)),
+        [100, 150, 200]
+    );
+    assert_eq!(anger(2, 202, 1_000), 0);
+}
+
+#[test]
 fn attack_aggro_applies_sight_hate_skill_and_reaction_weights() {
     let mut registry = single_monster(100_000);
     let space = WorldSpace::Shared(5);
