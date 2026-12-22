@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 use crate::table::rows;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::OnceLock;
 
 /// Entry rules of a dungeon continent (`services/dungeons.tsv`).
@@ -206,4 +206,17 @@ fn token_shops() -> &'static HashMap<u32, TokenShop> {
 /// The shop that using token `token_id` opens, if it has one.
 pub fn token_shop(token_id: u32) -> Option<&'static TokenShop> {
     token_shops().get(&token_id)
+}
+
+/// Whether an NPC of the historical server takes `token_id` as payment
+/// (`services/token_merchants.tsv`). Those shops are not modelled yet.
+pub fn merchant_takes_token(token_id: u32) -> bool {
+    static TABLE: OnceLock<HashSet<u32>> = OnceLock::new();
+    TABLE
+        .get_or_init(|| {
+            rows(crate::tables::TOKEN_MERCHANTS)
+                .map(|row| row.get(0))
+                .collect()
+        })
+        .contains(&token_id)
 }

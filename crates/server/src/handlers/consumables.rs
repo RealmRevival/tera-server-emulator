@@ -177,11 +177,10 @@ async fn use_configured_item(
     {
         return Ok(Some(frames));
     }
-    if let Some(shop) = tera_assets::token_shop(item) {
-        return token_shop::open(db, visit, shop, id).await.map(Some);
-    }
-    if catalog.items.is_token(item) {
-        return system_chat("There is no shop for this token.").map(Some);
+    if tera_assets::token_shop(item).is_some() || catalog.items.is_token(item) {
+        return token_shop::open(db, &catalog, visit, item, id)
+            .await
+            .map(Some);
     }
     if let Some(text) = catalog.document_text(item) {
         if visit.vitals().hp <= 0 {

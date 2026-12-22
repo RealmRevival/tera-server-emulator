@@ -202,31 +202,41 @@ pub(crate) fn remove_items(
     tx: &impl WriteScope,
     owner: i32,
     item: u32,
-    mut amount: u32,
+    amount: u32,
 ) -> Result<bool> {
+    remove_from(tx, owner, Container::Inventory, item, amount).map(|left| left == 0)
+}
+
+/// Removes up to `amount` copies from one container and returns how many are still to remove.
+pub(crate) fn remove_from(
+    tx: &impl WriteScope,
+    owner: i32,
+    container: Container,
+    item: u32,
+    mut amount: u32,
+) -> Result<u32> {
     let stacks = {
         let mut query = tx.prepare_cached(
             "SELECT db_id,amount FROM inventory_items
-             WHERE character_id=?1 AND container=0 AND item_id=?2
+             WHERE character_id=?1 AND container=?3 AND item_id=?2
              ORDER BY slot,db_id",
         )?;
         query
-            .query_map(params![owner, item], |row| {
+            .query_map(params![owner, item, container as u32], |row| {
                 Ok((row.get::<_, i64>(0)?, row.get::<_, u32>(1)?))
             })?
             .collect::<Result<Vec<_>>>()?
     };
     for (id, current) in stacks {
         let taken = amount.min(current);
-        if taken > 0 && !remove_stack(tx, owner, id, current, taken)? {
-            return Ok(false);
+        if taken == 0 {
+            break;
         }
-        amount -= taken;
-        if amount == 0 {
-            return Ok(true);
+        if remove_from_container(tx, owner, container, id, current, taken)? {
+            amount -= taken;
         }
     }
-    Ok(amount == 0)
+    Ok(amount)
 }
 
 /// Apply in caller order so consumption can free a slot for a subsequent grant.

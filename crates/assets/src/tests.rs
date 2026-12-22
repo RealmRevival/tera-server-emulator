@@ -111,7 +111,7 @@ fn tokens_open_the_shop_that_takes_them() {
             assert_eq!(*prices.entry(item).or_insert(price), price);
         }
     }
-    assert_eq!((shops, rows), (261, 5_460));
+    assert_eq!((shops, rows), (255, 5_061));
 
     // The tokens of the story quests: XX to LXII and one per class for glyphs.
     let glyphs = [55644, 56052, 56058, 59019];
@@ -130,6 +130,17 @@ fn tokens_open_the_shop_that_takes_them() {
     assert_eq!((xx.menu_id, xx.tabs[0].name_id), (983090, 983091));
     assert_eq!((xx.price(19740), xx.price(98309)), (Some(5), None));
     assert_eq!(token_shop(259), None, "its lists are empty in the source");
+    assert_eq!(
+        token_shop(566),
+        None,
+        "the client has no name for its goods"
+    );
+
+    // These have no shop of their own, but NPCs take the first three.
+    let taken = [89897, 89907, 80602, 259].map(merchant_takes_token);
+    assert_eq!(taken, [true, true, true, false]);
+    let both = |&token: &u32| merchant_takes_token(token) && token_shop(token).is_some();
+    assert_eq!((0..1_000_000).find(both), None);
 }
 
 #[test]

@@ -568,4 +568,14 @@ fn tokens_and_goods_change_hands_together_or_not_at_all() {
     assert_eq!(buy(&mut db), TokenPurchase::TooFewTokens);
     assert_eq!(held(&db), after);
     assert_eq!(db.items(2, Container::Inventory).unwrap()[0].amount, 10);
+
+    // Tokens in the extra pocket pay the rest.
+    let pocket = "INSERT INTO inventory_items (character_id,item_id,container,slot,amount)
+                  VALUES (1,98309,101,3,8)";
+    db.connection.execute(pocket, []).unwrap();
+    assert_eq!(buy(&mut db), TokenPurchase::Bought);
+    assert_eq!(held(&db).iter().map(|row| row.1).sum::<u32>(), 12 + 12);
+    assert_eq!(db.items(1, Container::Pocket).unwrap()[0].amount, 3);
+    assert_eq!(buy(&mut db), TokenPurchase::TooFewTokens);
+    assert_eq!(db.items(1, Container::Pocket).unwrap()[0].amount, 3);
 }

@@ -11,7 +11,11 @@ const GEAR: u32 = 19740;
 const PRICE: i32 = 5;
 const SHOP: i32 = 20;
 
-/// Alice's bag as `(db_id, item, slot, amount)` rows, and a catalog that knows two tokens.
+/// A good of the XX shop and a token with a shop that both have a lifetime in the test catalog.
+const TIMED_GEAR: u32 = 19741;
+const TIMED_TOKEN: u32 = 201041;
+
+/// Alice's bag as `(db_id, item, slot, amount)` rows, and a catalog that knows a few tokens.
 fn fixture(
     directory: &Path,
     bag: &[(i64, u32, u32, u32)],
@@ -31,7 +35,8 @@ fn fixture(
     std::fs::write(
         directory.join("item_metadata.json"),
         r#"{"equipment":{},"categories":{},"cooldowns":{},
-            "max_stacks":{"98309":10,"89897":10,"299010":10}}"#,
+            "max_stacks":{"98309":10,"89897":10,"299010":10},
+            "timed":[19741,201041]}"#,
     )
     .unwrap();
     let token = |id| {
@@ -41,7 +46,10 @@ fn fixture(
     };
     std::fs::write(
         directory.join("item_use.json"),
-        format!("[{},{}]", token(XX), token(89897)),
+        format!(
+            "[{}]",
+            [XX, 4921, 89897, TIMED_TOKEN, 206854].map(token).join(",")
+        ),
     )
     .unwrap();
     let catalog = RuntimeCatalog::from_cache(directory).unwrap();
@@ -151,7 +159,8 @@ async fn a_token_opens_its_shop_and_pays_over_several_stacks() {
     assert_eq!((at(&list, 24), at(&list, 28)), (7, 0));
     assert_eq!((list[32], at(&list, 33)), (0, XX as i32));
     assert_eq!(field_u16(&list, 37).unwrap(), 37);
-    let goods = shop.tabs[0].goods.len();
+    // One of the goods has a lifetime and is not on offer.
+    let goods = shop.tabs[0].goods.len() - 1;
     assert_eq!(field_u16(&list, 41).unwrap() as usize, goods);
     assert_eq!(at(&list, 45), 983091);
     let first = field_u16(&list, 43).unwrap() as usize;
@@ -238,16 +247,27 @@ async fn a_token_opens_its_shop_and_pays_over_several_stacks() {
 #[tokio::test]
 async fn a_token_shop_takes_nothing_from_forged_requests() {
     let temp = tempfile::tempdir().unwrap();
-    let stock = [(100, XX, 0, 10), (101, 89897, 1, 2)];
+    let stock = [
+        (100, XX, 0, 10),
+        (101, 89897, 1, 2),
+        (102, 4921, 2, 1),
+        (103, TIMED_TOKEN, 3, 1),
+    ];
     let (db, catalog, _) = fixture(temp.path(), &stock);
     let before = bag(&db);
     let (address, server) = host_test_world(db.clone(), catalog, None, 1).await;
     let mut alice = TestClient::connect(address, "first", 1).await;
 
-    // A token without a shop says so. A token that is not there opens nothing.
-    alice.send(use_token(89897, 101)).await;
-    let answer = alice.receive::<S_CHAT>().await.Message;
-    assert!(answer.contains("no shop for this token"), "{answer}");
+    // A token that opens nothing says why. A token that is not there does not even do that.
+    for (token, id, reason) in [
+        (89897, 101, "A merchant takes this token"),
+        (4921, 102, "No shop for this token is known"),
+        (TIMED_TOKEN, 103, "lifetimes do not work yet"),
+    ] {
+        alice.send(use_token(token, id)).await;
+        let answer = alice.receive::<S_CHAT>().await.Message;
+        assert!(answer.contains(reason), "{token}: {answer}");
+    }
     alice.send(use_token(97000, 0)).await;
     alice.send(use_token(XX, 101)).await;
     alice.send(ask_again(983090)).await;
@@ -255,7 +275,15 @@ async fn a_token_shop_takes_nothing_from_forged_requests() {
     assert!(until_pong(&mut alice).await.is_empty());
 
     let contract = open(&mut alice).await;
-    // Goods of another shop, the token itself, other contracts and other players.
+    // Goods of another shop, goods with a lifetime, the token itself, other contracts and other
+    // players.
+    assert!(
+        tera_assets::token_shop(XX)
+            .unwrap()
+            .price(TIMED_GEAR)
+            .is_some()
+    );
+    alice.send(add(contract, TIMED_GEAR, 1)).await;
     let foreign = tera_assets::token_shop(97000).unwrap().tabs[0].goods[0].0;
     alice.send(add(contract, foreign, 1)).await;
     alice.send(add(contract, XX, 1)).await;
@@ -444,6 +472,117 @@ async fn a_token_shop_closes_when_the_player_leaves_or_trades_elsewhere() {
     assert_eq!((ended.Type, ended.Id), (9, merchant));
     alice.expect(opcode::S_REQUEST_CONTRACT).await;
     alice.expect(opcode::S_MEDAL_STORE_SELL_LIST).await;
+
+    drop(alice);
+    server.await.unwrap();
+}
+
+#[tokio::test]
+async fn a_token_shop_sells_nothing_to_the_dead_or_to_players_a_skill_took_away() {
+    let temp = tempfile::tempdir().unwrap();
+    std::fs::write(
+        temp.path().join("player_skills.json"),
+        r#"[{"TemplateId":10101,"SkillId":10100,"IsNonDamaging":true,"StageDurationsMs":[100]}]"#,
+    )
+    .unwrap();
+    let (db, catalog, _) = fixture(temp.path(), &[(100, XX, 0, 10)]);
+    let before = bag(&db);
+    let (address, server) = host_test_world(db.clone(), catalog, None, 1).await;
+    let mut alice = TestClient::connect(address, "first", 1).await;
+
+    // No position report follows the skill, so the purchase itself has to notice.
+    let contract = open(&mut alice).await;
+    alice.send(add(contract, GEAR, 1)).await;
+    alice.expect(opcode::S_MEDAL_STORE_BASKET).await;
+    alice
+        .send(C_START_SKILL {
+            SkillId: (1_u64 << 28) | 10100,
+            X: alice.entry.X + 250.0,
+            Y: alice.entry.Y,
+            Z: alice.entry.Z,
+            ..Default::default()
+        })
+        .await;
+    alice.receive_next::<S_ACTION_STAGE>().await;
+    alice.send(commit(contract)).await;
+    assert_eq!(alice.receive_next::<S_CANCEL_CONTRACT>().await.Id, contract);
+    assert_eq!(bag(&db), before);
+
+    until_pong(&mut alice).await;
+    alice.send(use_token(XX, 0)).await;
+    let contract = alice.receive_next::<S_REQUEST_CONTRACT>().await.Id;
+    alice.send(add(contract, GEAR, 1)).await;
+    alice.receive_next::<S_MEDAL_STORE_BASKET>().await;
+    alice
+        .send(C_CHAT {
+            Message: "/@killme".into(),
+            Channel: 0,
+        })
+        .await;
+    alice.send(commit(contract)).await;
+    assert_eq!(alice.receive_next::<S_CANCEL_CONTRACT>().await.Id, contract);
+    alice.send(ask_again(983090)).await;
+    alice.send(use_token(XX, 0)).await;
+    let frames = until_pong(&mut alice).await;
+    let opened = |frame: &Vec<u8>| field_u16(frame, 2).unwrap() == opcode::S_REQUEST_CONTRACT;
+    assert!(!frames.iter().any(opened));
+    assert_eq!(bag(&db), before);
+
+    drop(alice);
+    server.await.unwrap();
+}
+
+#[tokio::test]
+async fn the_free_store_hands_out_no_tokens() {
+    let temp = tempfile::tempdir().unwrap();
+    let product = |id: u32, name: &str| {
+        format!(
+            r#"{{"TemplateId":{id},"Name":"{name}","ShopCategory":"Consumables","RawCategory":"magical","Source":"VIPShop","Price":695,"Amount":10}}"#
+        )
+    };
+    std::fs::write(
+        temp.path().join("shop_items.json"),
+        format!(
+            "[{},{}]",
+            product(206854, "Legacy Essence"),
+            product(299010, "Potion")
+        ),
+    )
+    .unwrap();
+    let (db, catalog, _) = fixture(temp.path(), &[]);
+    let (address, server) = host_test_world(db.clone(), catalog, None, 1).await;
+    let mut alice = TestClient::connect(address, "first", 1).await;
+
+    alice
+        .write(frame(opcode::C_SHOW_AWESOMIUMWEB_SHOP, &[]).unwrap())
+        .await;
+    let contract = alice.receive::<S_REQUEST_CONTRACT>().await.Id;
+    let offered: Vec<_> = until_pong(&mut alice)
+        .await
+        .iter()
+        .filter(|frame| field_u16(frame, 2).unwrap() == S_INGAMESHOP_PRODUCT_ITEMID::OPCODE)
+        .map(|frame| S_INGAMESHOP_PRODUCT_ITEMID::decode(frame).unwrap().ItemId)
+        .collect();
+    assert_eq!(offered, ["299010"]);
+    for product in [206854, 299010] {
+        alice
+            .send(C_BUY_INGAMESTORE_TCATPRODUCT {
+                ContractId: contract,
+                ProductId: product,
+                Quantity: 1,
+            })
+            .await;
+    }
+    alice
+        .send(C_BUY_INGAMESTORE_MONEYPRODUCT {
+            ContractId: contract,
+            ProductId: "206854".into(),
+            Quantity: 99,
+            ..Default::default()
+        })
+        .await;
+    until_pong(&mut alice).await;
+    assert_eq!(bag(&db), [(299010, 1)]);
 
     drop(alice);
     server.await.unwrap();

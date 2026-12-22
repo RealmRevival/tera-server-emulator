@@ -109,6 +109,10 @@ pub struct ItemCatalog {
     /// `ItemData@maxStack` of items that stack (above 1).
     #[serde(default, serialize_with = "serialize_ordered")]
     pub(crate) max_stacks: HashMap<u32, u32>,
+    /// Items with a lifetime (`ItemData@periodInMinute`), and those that teach a skill for some
+    /// days (`ItemData@linkSkillPeriodDay`).
+    #[serde(default)]
+    pub(crate) timed: BTreeSet<u32>,
     #[serde(skip)]
     use_effects: HashMap<u32, ItemUseEffect>,
     /// Drops that take effect when picked up (`combatItemType="IMMEDIATE"`, such as motes).
@@ -221,6 +225,7 @@ impl ItemCatalog {
             passivities: HashMap::new(),
             rare_grades: HashMap::new(),
             untradable: BTreeSet::new(),
+            timed: BTreeSet::new(),
             max_stacks: HashMap::new(),
             equipment: equipment
                 .into_iter()
@@ -257,6 +262,12 @@ impl ItemCatalog {
     /// Whether players may pass `template` on to each other (`ItemData@tradable`).
     pub fn is_tradable(&self, template: u32) -> bool {
         !self.untradable.contains(&template)
+    }
+
+    /// Whether `template`, or the skill it teaches, should end after some time. The server does
+    /// not model lifetimes, so a copy it hands out is permanent.
+    pub fn is_timed(&self, template: u32) -> bool {
+        self.timed.contains(&template)
     }
 
     /// The most one stack of `template` holds (`ItemData@maxStack`): 1 for items that do not

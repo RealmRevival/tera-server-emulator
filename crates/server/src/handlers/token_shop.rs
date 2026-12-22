@@ -10,14 +10,14 @@ use std::{
     },
 };
 
-use tera_database::{Container, Store, TokenPurchase};
+use tera_database::{Container, TokenPurchase};
 use tera_datacenter::RuntimeCatalog;
 use tera_protocol::{opcode, packets::*, wire::Packet};
 
 use crate::{
     achievements, inventory, merchant,
     persistence::{Database, with_database},
-    social::system_message,
+    social::{system_chat, system_message},
     world::Visit,
 };
 
@@ -31,7 +31,7 @@ static NEXT_ID: AtomicI32 = AtomicI32::new(80_000);
 pub(crate) struct TokenShop {
     /// The open contract. A purchase ends it, and the client then asks for the next one.
     contract: Option<i32>,
-    goods: &'static tera_assets::TokenShop,
+    goods: tera_assets::TokenShop,
     opened_at: (i32, [f32; 3]),
     basket: Basket,
 }
@@ -153,7 +153,7 @@ impl TokenShop {
             GameId: game_id,
             ContractId: contract,
             TokensOwned: owned,
-            Cost: self.basket.cost(self.goods),
+            Cost: self.basket.cost(&self.goods),
         }
         .encode()
     }
@@ -164,51 +164,80 @@ impl TokenShop {
     }
 }
 
-/// Copies of `token` in the bag, over all stacks.
-fn tokens_in_bag(store: &Store, owner: i32, token: u32) -> io::Result<i64> {
-    let bag = store.items(owner, Container::Inventory);
-    let stacks = bag.map_err(io::Error::other)?.into_iter();
-    Ok(stacks
-        .filter(|item| item.template == token)
-        .map(|item| i64::from(item.amount))
-        .sum())
+/// What `shop` sells here. Goods with a lifetime are kept out, and a token with one opens
+/// nothing: the server does not model lifetimes, so they would be permanent.
+fn on_offer(
+    catalog: &RuntimeCatalog,
+    shop: &tera_assets::TokenShop,
+) -> Option<tera_assets::TokenShop> {
+    let mut shop = shop.clone();
+    if catalog.items.is_timed(shop.token_id) {
+        return None;
+    }
+    for tab in &mut shop.tabs {
+        tab.goods.retain(|&(item, _)| !catalog.items.is_timed(item));
+    }
+    shop.tabs.retain(|tab| !tab.goods.is_empty());
+    (!shop.tabs.is_empty()).then_some(shop)
+}
+
+/// The stacks of `token` in the bag and the extra pocket, as instance and amount.
+async fn stacks(db: Database, visit: &Visit, token: u32) -> io::Result<Vec<(i64, u32)>> {
+    let owner = visit.character().Id;
+    with_database(db, move |store| {
+        let mut stacks = Vec::new();
+        for container in [Container::Inventory, Container::Pocket] {
+            let items = store.items(owner, container).map_err(io::Error::other)?;
+            let tokens = items.iter().filter(|item| item.template == token);
+            stacks.extend(tokens.map(|item| (item.db_id, item.amount)));
+        }
+        Ok(stacks)
+    })
+    .await
 }
 
 async fn owned(db: Database, visit: &Visit, token: u32) -> io::Result<i64> {
-    let owner = visit.character().Id;
-    with_database(db, move |store| tokens_in_bag(store, owner, token)).await
+    let stacks = stacks(db, visit, token).await?;
+    Ok(stacks.iter().map(|&(_, amount)| i64::from(amount)).sum())
 }
 
-/// Opens the shop of the token that the player used. The token must be in the bag, as the very
-/// stack `instance` when the request names one; it stays there.
+/// Opens the shop of the token that the player used, or says why there is none. The player must
+/// carry the token, as the very stack `instance` when the request names one, and keeps it.
 pub(crate) async fn open(
     db: Database,
+    catalog: &RuntimeCatalog,
     visit: &mut Visit,
-    goods: &'static tera_assets::TokenShop,
+    token: u32,
     instance: Option<i64>,
 ) -> io::Result<Vec<Vec<u8>>> {
     if visit.vitals().hp <= 0 {
         return Ok(Vec::new());
     }
-    let owner = visit.character().Id;
-    let held = with_database(db.clone(), move |store| {
-        let bag = store.items(owner, Container::Inventory);
-        Ok(bag.map_err(io::Error::other)?.iter().any(|item| {
-            item.template == goods.token_id && instance.is_none_or(|id| id == item.db_id)
-        }))
-    })
-    .await?;
-    if !held {
+    let stacks = stacks(db.clone(), visit, token).await?;
+    if !stacks
+        .iter()
+        .any(|&(id, _)| instance.is_none_or(|used| used == id))
+    {
         return Ok(Vec::new());
     }
-    begin(db, visit, goods).await
+    let shop = tera_assets::token_shop(token);
+    if let Some(goods) = shop.and_then(|shop| on_offer(catalog, shop)) {
+        return begin(db, visit, goods).await;
+    }
+    system_chat(if shop.is_some() {
+        "The shop for this token is closed: item lifetimes do not work yet."
+    } else if tera_assets::merchant_takes_token(token) {
+        "A merchant takes this token, but token merchants do not trade yet."
+    } else {
+        "No shop for this token is known."
+    })
 }
 
 /// Starts a new contract with an empty basket. Any other trade ends.
 async fn begin(
     db: Database,
     visit: &mut Visit,
-    goods: &'static tera_assets::TokenShop,
+    goods: tera_assets::TokenShop,
 ) -> io::Result<Vec<Vec<u8>>> {
     let owned = owned(db, visit, goods.token_id).await?;
     let mut frames = merchant::cancel(visit)?;
@@ -269,26 +298,42 @@ pub(crate) async fn dispatch(
     code: u16,
     packet: &[u8],
 ) -> io::Result<Option<Vec<Vec<u8>>>> {
+    let ours = match code {
+        opcode::C_REQUEST_CONTRACT => C_REQUEST_CONTRACT::decode(packet)?.Type == CONTRACT_TYPE,
+        opcode::C_CANCEL_CONTRACT => C_CANCEL_CONTRACT::decode(packet)?.Type == CONTRACT_TYPE,
+        opcode::C_MEDAL_STORE_BUY_ADD_BASKET
+        | opcode::C_MEDAL_STORE_BUY_DEL_BASKET
+        | opcode::C_MEDAL_STORE_COMMIT => true,
+        _ => false,
+    };
+    if !ours {
+        return Ok(None);
+    }
+    // Death and moves without a position report (skills) close the shop here.
+    if visit.vitals().hp <= 0 {
+        return cancel(visit).map(Some);
+    }
+    let closed = close_if_outside(visit)?;
+    if !closed.is_empty() {
+        return Ok(Some(closed));
+    }
     let (user, contract) = match code {
         // The client asks for this only after a purchase, for the shop it was in.
         opcode::C_REQUEST_CONTRACT => {
             let request = C_REQUEST_CONTRACT::decode(packet)?;
-            if request.Type != CONTRACT_TYPE {
-                return Ok(None);
-            }
             let menu = <[u8; 4]>::try_from(request.Data.as_slice()).ok();
             let menu = menu.map(i32::from_le_bytes);
-            let shop = visit.contracts.token_shop.as_ref().map(|shop| shop.goods);
-            return match shop.filter(|goods| menu == Some(goods.menu_id)) {
-                Some(goods) => begin(db, visit, goods).await.map(Some),
+            let shop = visit.contracts.token_shop.as_ref();
+            return match shop.filter(|shop| menu == Some(shop.goods.menu_id)) {
+                Some(shop) => {
+                    let goods = shop.goods.clone();
+                    begin(db, visit, goods).await.map(Some)
+                }
                 None => Ok(Some(Vec::new())),
             };
         }
         opcode::C_CANCEL_CONTRACT => {
             let request = C_CANCEL_CONTRACT::decode(packet)?;
-            if request.Type != CONTRACT_TYPE {
-                return Ok(None);
-            }
             (visit.game_id(), request.Id)
         }
         opcode::C_MEDAL_STORE_BUY_ADD_BASKET => {
@@ -326,7 +371,7 @@ pub(crate) async fn dispatch(
             };
             let offer = (request.ItemId, price);
             let stack = |item| catalog.items.max_stack(item);
-            if !shop.basket.add(shop.goods, offer, request.Amount, stack) {
+            if !shop.basket.add(&shop.goods, offer, request.Amount, stack) {
                 return system_message("SMT_MERCHANT_CANNOT_INSERT_BASKET_FULL", &[]).map(Some);
             }
         }
@@ -369,7 +414,7 @@ async fn commit(
     let Some(shop) = &visit.contracts.token_shop else {
         return Ok(Vec::new());
     };
-    let (token, cost) = (shop.goods.token_id, shop.basket.cost(shop.goods) as u32);
+    let (token, cost) = (shop.goods.token_id, shop.basket.cost(&shop.goods) as u32);
     let bought = shop.basket.0.clone();
     if bought.is_empty() {
         return Ok(Vec::new());
