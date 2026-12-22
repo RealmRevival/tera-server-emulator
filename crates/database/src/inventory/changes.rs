@@ -24,46 +24,74 @@ pub(crate) fn change_balance(tx: &Transaction<'_>, owner: i32, delta: i64) -> Re
     .optional()
 }
 
+/// Adds `amount` of `item` to the bag: first to its plain stacks, up to what a stack may hold
+/// ([`crate::Store::limit_stacks`]), then as new stacks in free slots. `false`, with nothing
+/// written, when the bag has too few free slots.
 pub(crate) fn add_item(tx: &impl WriteScope, owner: i32, item: u32, amount: u32) -> Result<bool> {
     if item == 0 || amount == 0 || amount > i32::MAX as u32 {
         return Ok(false);
     }
-    let existing: Option<i64> = tx
-        .query_row(
-            "SELECT db_id FROM inventory_items
+    let max_stack: u32 = tx
+        .prepare_cached("SELECT max_stack(?1)")?
+        .query_row([item], |row| row.get(0))?;
+    let open: Vec<(i64, u32)> = tx
+        .prepare_cached(
+            "SELECT db_id,amount FROM inventory_items
              WHERE character_id=?1 AND container=0 AND item_id=?2
-               AND enchant=0 AND soulbound=0 AND amount<=?3
+               AND enchant=0 AND soulbound=0 AND amount<?3
                AND NOT EXISTS (SELECT 1 FROM equipment_wear WHERE instance=db_id)
-             ORDER BY slot, db_id LIMIT 1",
-            params![owner, item, i32::MAX as u32 - amount],
-            |row| row.get(0),
-        )
-        .optional()?;
-    if let Some(id) = existing {
+             ORDER BY slot, db_id",
+        )?
+        .query_map(params![owner, item, max_stack], |row| {
+            Ok((row.get(0)?, row.get(1)?))
+        })?
+        .collect::<Result<_>>()?;
+    let mut left = amount;
+    let mut filled = Vec::new();
+    for (id, held) in open {
+        let added = left.min(max_stack - held);
+        if added > 0 {
+            filled.push((id, added));
+            left -= added;
+        }
+    }
+    let needed = left.div_ceil(max_stack) as usize;
+    let free = free_slots(tx, owner, needed)?;
+    if free.len() < needed {
+        return Ok(false);
+    }
+    for (id, added) in filled {
         tx.execute(
             "UPDATE inventory_items SET amount=amount+?2 WHERE db_id=?1",
-            params![id, amount],
+            params![id, added],
         )?;
-        return Ok(true);
     }
-    let occupied = {
-        let mut query = tx.prepare_cached(
-            "SELECT slot FROM inventory_items WHERE character_id=?1 AND container=0",
+    for slot in free {
+        let added = left.min(max_stack);
+        tx.execute(
+            "INSERT INTO inventory_items (character_id,item_id,container,slot,amount)
+             VALUES (?1,?2,0,?3,?4)",
+            params![owner, item, slot, added],
         )?;
-        query
-            .query_map([owner], |row| row.get(0))?
-            .collect::<Result<HashSet<u32>>>()?
-    };
-    let capacity = slots(tx, owner, Container::Inventory)?;
-    let Some(slot) = (0..capacity).find(|slot| !occupied.contains(slot)) else {
-        return Ok(false);
-    };
-    tx.execute(
-        "INSERT INTO inventory_items (character_id,item_id,container,slot,amount)
-         VALUES (?1,?2,0,?3,?4)",
-        params![owner, item, slot, amount],
-    )?;
+        left -= added;
+    }
     Ok(true)
+}
+
+/// The first empty slots of the bag, at most `count`.
+fn free_slots(tx: &impl WriteScope, owner: i32, count: usize) -> Result<Vec<u32>> {
+    if count == 0 {
+        return Ok(Vec::new());
+    }
+    let occupied = tx
+        .prepare_cached("SELECT slot FROM inventory_items WHERE character_id=?1 AND container=0")?
+        .query_map([owner], |row| row.get(0))?
+        .collect::<Result<HashSet<u32>>>()?;
+    let capacity = slots(tx, owner, Container::Inventory)?;
+    Ok((0..capacity)
+        .filter(|slot| !occupied.contains(slot))
+        .take(count)
+        .collect())
 }
 
 /// The stack must still belong to this character and have the observed quantity.

@@ -106,6 +106,9 @@ pub struct ItemCatalog {
     /// Items players cannot pass on (`ItemData@tradable="false"`).
     #[serde(default)]
     pub(crate) untradable: BTreeSet<u32>,
+    /// `ItemData@maxStack` of items that stack (above 1).
+    #[serde(default, serialize_with = "serialize_ordered")]
+    pub(crate) max_stacks: HashMap<u32, u32>,
     #[serde(skip)]
     use_effects: HashMap<u32, ItemUseEffect>,
     /// Drops that take effect when picked up (`combatItemType="IMMEDIATE"`, such as motes).
@@ -212,6 +215,7 @@ impl ItemCatalog {
             passivities: HashMap::new(),
             rare_grades: HashMap::new(),
             untradable: BTreeSet::new(),
+            max_stacks: HashMap::new(),
             equipment: equipment
                 .into_iter()
                 .map(|row| (row.item_id, row.item_level))
@@ -247,6 +251,17 @@ impl ItemCatalog {
     /// Whether players may pass `template` on to each other (`ItemData@tradable`).
     pub fn is_tradable(&self, template: u32) -> bool {
         !self.untradable.contains(&template)
+    }
+
+    /// The most one stack of `template` holds (`ItemData@maxStack`): 1 for items that do not
+    /// stack.
+    pub fn max_stack(&self, template: u32) -> u32 {
+        self.max_stacks.get(&template).copied().unwrap_or(1)
+    }
+
+    /// Whether the catalog knows stack sizes at all. Every catalog built from the client does.
+    pub fn has_stack_sizes(&self) -> bool {
+        !self.max_stacks.is_empty()
     }
 
     /// Gear: an item with an equipment level and no use cooldown (consumables have one).

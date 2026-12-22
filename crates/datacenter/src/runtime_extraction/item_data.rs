@@ -90,6 +90,10 @@ fn read_items(
         if row.value("tradable").is_some() && !row.flag("tradable") {
             items.untradable.insert(id);
         }
+        let max_stack = row.number("maxStack");
+        if max_stack > 1 {
+            items.max_stacks.entry(id).or_insert(max_stack);
+        }
         let template = templates
             .get(&row.number("linkEquipmentId"))
             .or_else(|| templates.get(&id));
