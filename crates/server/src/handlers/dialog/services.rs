@@ -50,6 +50,12 @@ pub(super) fn push_source_entries(
                 OPTION_BUTTON,
             ));
         }
+        if tera_assets::founds_guilds(contact.hunting_zone_id, contact.template_id)
+            && choices.len() < 5
+        {
+            choices.push(Choice::FoundGuild);
+            buttons.push(button("Create Guild", choices.len() as u32, OPTION_BUTTON));
+        }
     }
     for service in source_services(catalog, source) {
         let (choice, label) = match service {

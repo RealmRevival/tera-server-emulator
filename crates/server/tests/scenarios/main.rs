@@ -32,6 +32,7 @@ mod duels;
 mod enchanting;
 mod fallback_usage;
 mod gm;
+mod guilds;
 mod inventory;
 mod journal;
 mod landing;

@@ -131,11 +131,39 @@ pub struct FixedOutput {
     pub amount: u32,
 }
 
+/// What founding a guild takes, and the steps of its level and size (`GuildConfig`).
+#[derive(Clone, Default)]
+pub struct GuildRules {
+    /// The level and money a founder needs; `None` without the data.
+    pub founding: Option<(i32, i64)>,
+    /// Experience that reaches each guild level.
+    pub level_exp: BTreeMap<i32, i64>,
+    /// Accounts that make a guild of each size.
+    pub size_accounts: BTreeMap<i32, i64>,
+}
+
+impl GuildRules {
+    /// Experience at which a guild of `level` reaches the next one; 0 at the last level.
+    pub fn next_level_exp(&self, level: i32) -> i64 {
+        self.level_exp.get(&(level + 1)).copied().unwrap_or(0)
+    }
+
+    /// The size step of a guild with members of `accounts` accounts.
+    pub fn size(&self, accounts: usize) -> i32 {
+        self.size_accounts
+            .iter()
+            .take_while(|&(_, &over)| accounts as i64 >= over)
+            .last()
+            .map_or(0, |(&size, _)| size)
+    }
+}
+
 #[derive(Default)]
 pub struct RuntimeCatalog {
     decompositions: HashMap<u32, Decomposition>,
     pub inventory_expansion: InventoryExpansion,
     pub companions: Companions,
+    pub guild_rules: GuildRules,
     pub workshop: Workshop,
     pub items: ItemCatalog,
     pub combat: CombatCatalog,

@@ -540,7 +540,8 @@ packet C_TEL_CAMP {
     int32 Camp;
 }
 
-# The entry the player chose in an NPC's menu: 12 Pegasus, 19 teleport, 23 camp.
+# The entry the player chose in an NPC's menu: 5 founds a guild (the client opens its window), 12
+# Pegasus, 19 teleport, 23 camp.
 packet S_NPC_MENU_SELECT {
     int32 Type;
 }

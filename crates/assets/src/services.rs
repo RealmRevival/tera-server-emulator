@@ -329,3 +329,39 @@ pub fn merchant_items(hunting_zone_id: u16, template_id: u32) -> &'static [Merch
         .get(&(hunting_zone_id, template_id))
         .map_or(&[], Vec::as_slice)
 }
+
+/// Who may join a guild (`services/guild_joining.tsv`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct GuildJoining {
+    /// The most accounts and characters a guild takes in.
+    pub accounts: u32,
+    pub characters: u32,
+    /// How long a character waits after leaving a guild.
+    pub rejoin_hours: u32,
+}
+
+pub fn guild_joining() -> GuildJoining {
+    static TABLE: OnceLock<GuildJoining> = OnceLock::new();
+    *TABLE.get_or_init(|| {
+        rows(crate::tables::GUILD_JOINING)
+            .map(|row| GuildJoining {
+                accounts: row.get(0),
+                characters: row.get(1),
+                rejoin_hours: row.get(2),
+            })
+            .next()
+            .expect("services/guild_joining.tsv has one row")
+    })
+}
+
+/// Whether the world NPC offers to found a guild (`services/guild_managers.tsv`).
+pub fn founds_guilds(hunting_zone_id: u16, template_id: u32) -> bool {
+    static TABLE: OnceLock<Vec<(u16, u32)>> = OnceLock::new();
+    TABLE
+        .get_or_init(|| {
+            rows(crate::tables::GUILD_MANAGERS)
+                .map(|row| (row.get(0), row.get(1)))
+                .collect()
+        })
+        .contains(&(hunting_zone_id, template_id))
+}

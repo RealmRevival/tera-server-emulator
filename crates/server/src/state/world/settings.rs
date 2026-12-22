@@ -53,9 +53,13 @@ impl Visit {
         .await
     }
 
-    pub async fn visit_section(&self, packet: &[u8]) -> io::Result<Vec<u8>> {
+    pub async fn visit_section(&mut self, packet: &[u8]) -> io::Result<Vec<u8>> {
         let req = C_VISIT_NEW_SECTION::decode(packet)?;
-        let id = self.state.character.Id;
+        let character = &mut self.state.character;
+        let id = character.Id;
+        character.WorldId = req.MapId as i32;
+        character.GuardId = req.GuardId as i32;
+        character.SectionId = req.SectionId as i32;
         with_database(self.db.clone(), move |db| {
             let section = VisitedSectionEntry {
                 MapId: req.MapId,

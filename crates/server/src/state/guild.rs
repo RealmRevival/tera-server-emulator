@@ -1,0 +1,257 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+//! Guilds as the logged-in players see them: whose guild name hangs over whom, and who hears
+//! about a guild's changes. The guilds themselves live in the database; whoever changes one
+//! still holds the store when it updates this registry, so both change in the same order.
+
+mod founding;
+
+use std::{
+    collections::{HashMap, VecDeque},
+    io,
+    sync::Arc,
+    time::Instant,
+};
+
+use tera_database::{GuildMember, GuildTag};
+use tera_protocol::{packets::*, wire::Packet};
+use tokio::sync::mpsc;
+
+use crate::{
+    online::{Online, game_id},
+    social::system_message,
+};
+
+pub(crate) use founding::{Answered, CONTRACT, NAME_UNITS, Outcome, Proposal};
+
+/// `S_GUILD_MEMBER_LIST` status of a member.
+pub(crate) const ONLINE: i32 = 0;
+pub(crate) const OFFLINE: i32 = 2;
+/// Frames kept for a player whose mailbox is full.
+const WAITING_LIMIT: usize = 1_024;
+
+/// A logged-in character. It stays through travel, when the player is in no zone.
+struct Session {
+    tag: Option<GuildTag>,
+    mailbox: mpsc::Sender<Vec<u8>>,
+    /// The character has entered the world; before, its client cannot take guild frames.
+    entered: bool,
+    /// Frames that did not fit the mailbox, oldest first. They go out before any later guild
+    /// frame, so a crowd arriving at once costs nobody the end of a guild or a name.
+    waiting: VecDeque<Vec<u8>>,
+    /// When the character last asked its party to found a guild.
+    proposed: Option<Instant>,
+}
+
+impl Session {
+    fn send(&mut self, frame: Vec<u8>) {
+        self.flush();
+        if self.waiting.len() < WAITING_LIMIT {
+            self.waiting.push_back(frame);
+        }
+        self.flush();
+    }
+
+    fn flush(&mut self) {
+        while let Some(frame) = self.waiting.pop_front() {
+            match self.mailbox.try_send(frame) {
+                Ok(()) => {}
+                Err(mpsc::error::TrySendError::Full(frame)) => {
+                    self.waiting.push_front(frame);
+                    return;
+                }
+                Err(mpsc::error::TrySendError::Closed(_)) => self.waiting.clear(),
+            }
+        }
+    }
+}
+
+#[derive(Default)]
+pub struct Guilds {
+    sessions: HashMap<i32, Session>,
+    foundings: founding::Foundings,
+}
+
+impl Guilds {
+    /// A character logs in with its stored guild.
+    pub(crate) fn admit(&mut self, id: i32, tag: Option<GuildTag>, mailbox: mpsc::Sender<Vec<u8>>) {
+        self.sessions.insert(
+            id,
+            Session {
+                tag,
+                mailbox,
+                entered: false,
+                waiting: VecDeque::new(),
+                proposed: None,
+            },
+        );
+    }
+
+    /// The character's first world entry; returns its guild.
+    pub(crate) fn enter(&mut self, id: i32) -> Option<i32> {
+        let session = self.sessions.get_mut(&id)?;
+        session.entered = true;
+        session.tag.as_ref().map(|tag| tag.guild)
+    }
+
+    pub(crate) fn tag(&self, id: i32) -> Option<&GuildTag> {
+        self.sessions.get(&id)?.tag.as_ref()
+    }
+
+    pub(crate) fn is_online(&self, id: i32) -> bool {
+        self.sessions
+            .get(&id)
+            .is_some_and(|session| session.entered)
+    }
+
+    pub(crate) fn tell(&mut self, id: i32, frames: &[Vec<u8>]) {
+        if let Some(session) = self.sessions.get_mut(&id).filter(|session| session.entered) {
+            for frame in frames {
+                session.send(frame.clone());
+            }
+        }
+    }
+
+    /// Sends what waits for room in a mailbox; the simulation calls this every tick.
+    pub(crate) fn retry(&mut self) {
+        for session in self.sessions.values_mut() {
+            session.flush();
+        }
+    }
+
+    /// Sends `frames` to the members of `guild` who are online, except `except`.
+    pub(crate) fn tell_guild(&mut self, guild: i32, frames: &[Vec<u8>], except: Option<i32>) {
+        let members: Vec<i32> = self
+            .sessions
+            .iter()
+            .filter(|(_, session)| session.tag.as_ref().is_some_and(|tag| tag.guild == guild))
+            .map(|(&id, _)| id)
+            .filter(|&id| Some(id) != except)
+            .collect();
+        for member in members {
+            self.tell(member, frames);
+        }
+    }
+}
+
+impl Online {
+    /// Puts a guild and rank over a character, or takes them away, for everyone who sees it.
+    pub(crate) fn set_guild(&mut self, id: i32, tag: Option<GuildTag>) -> io::Result<()> {
+        let frame = guild_name(id, tag.as_ref())?;
+        if let Some(player) = self.players.get_mut(&id) {
+            let avatar = Arc::make_mut(&mut player.avatar);
+            (avatar.GuildName, avatar.GuildRank) = tag
+                .as_ref()
+                .map(|tag| (tag.name.clone(), tag.rank.clone()))
+                .unwrap_or_default();
+        }
+        if let Some(session) = self.guilds.sessions.get_mut(&id) {
+            session.tag = tag;
+        }
+        self.guilds.tell(id, std::slice::from_ref(&frame));
+        for viewer in self
+            .players
+            .values()
+            .filter(|viewer| viewer.displayed.contains(&id))
+        {
+            if let Some(session) = self.guilds.sessions.get_mut(&viewer.id) {
+                session.send(frame.clone());
+            }
+        }
+        Ok(())
+    }
+
+    /// The character logs out: its guild hears of it, and a founding it asked for ends.
+    pub(crate) fn guild_logout(&mut self, character: &LobbyEntry) -> io::Result<()> {
+        let id = character.Id;
+        self.cancel_founding(id)?;
+        let Some(Session {
+            tag: Some(tag),
+            entered: true,
+            ..
+        }) = self.guilds.sessions.remove(&id)
+        else {
+            return Ok(());
+        };
+        let member = GuildMember {
+            id,
+            account: String::new(),
+            name: character.Name.clone(),
+            rank: tag.rank_id,
+            level: character.Level,
+            race: character.Race,
+            class: character.Class,
+            gender: character.Gender,
+            place: [character.WorldId, character.GuardId, character.SectionId],
+            last_online: 0,
+        };
+        let mut frames = vec![member_update(&member, OFFLINE)?];
+        frames.extend(system_message(
+            "SMT_GUILD_MEMBER_LOGOUT",
+            &[("UserName", &member.name)],
+        )?);
+        self.guilds.tell_guild(tag.guild, &frames, None);
+        Ok(())
+    }
+}
+
+fn guild_name(id: i32, tag: Option<&GuildTag>) -> io::Result<Vec<u8>> {
+    let (guild, rank) = tag
+        .map(|tag| (tag.name.clone(), tag.rank.clone()))
+        .unwrap_or_default();
+    S_GUILD_NAME {
+        Guild: guild,
+        Rank: rank,
+        GameId: game_id(id),
+        ..Default::default()
+    }
+    .encode()
+}
+
+/// A member whose rank or online state changed.
+pub(crate) fn member_update(member: &GuildMember, status: i32) -> io::Result<Vec<u8>> {
+    let [world, guard, section] = member.place;
+    S_UPDATE_GUILD_MEMBER {
+        Name: member.name.clone(),
+        PlayerId: member.id,
+        WorldId: world,
+        GuardId: guard,
+        SectionId: section,
+        RankId: member.rank,
+        Level: member.level,
+        Race: member.race,
+        Class: member.class,
+        Status: status,
+        Gender: member.gender,
+        ..Default::default()
+    }
+    .encode()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn frames_wait_for_room_in_a_full_mailbox_and_keep_their_order() {
+        let mut guilds = Guilds::default();
+        let (mailbox, mut inbox) = mpsc::channel(2);
+        guilds.admit(1, None, mailbox.clone());
+        guilds.tell(1, &[vec![9]]);
+        assert!(inbox.try_recv().is_err(), "not in the world yet");
+        guilds.enter(1);
+        // Arriving neighbours fill the mailbox first.
+        mailbox.try_send(vec![0]).unwrap();
+        guilds.tell(1, &[vec![1], vec![2], vec![3]]);
+        guilds.retry();
+        let mut read = Vec::new();
+        while let Ok(frame) = inbox.try_recv() {
+            read.push(frame[0]);
+            guilds.retry();
+        }
+        assert_eq!(read, [0, 1, 2, 3]);
+        // A closed connection keeps nothing.
+        drop(inbox);
+        guilds.tell(1, &[vec![4]]);
+        assert!(guilds.sessions[&1].waiting.is_empty());
+    }
+}

@@ -90,6 +90,7 @@ Everything below passes headless or encrypted loopback tests but has not been co
 - [ ] The exact sort order of the bank.
 - [ ] Warehouse sort order and paging.
 - [ ] The dungeon clear counts in the profile window (`S_DUNGEON_CLEAR_COUNT_LIST`) after clearing a dungeon.
+- [ ] Guilds: the founding window and its question to the party, both window tabs, an invitation, guild chat, and guild names over characters.
 - [ ] The death window names the region of the revive point, and reviving loads that place, in the open world and in dungeons.
 - [ ] Quest plants and work objects answer from everywhere the client offers the action (70 and 100 units), also on slopes, and the gathering bar matches the 2 s to 15 s of the node.
 - [ ] An unanswered party invitation closes on both clients after 20 s.
@@ -143,6 +144,8 @@ Everything below passes headless or encrypted loopback tests but has not been co
 - [ ] Item grants other than dismantling merge without regard to `ItemData@maxStack`, so items that do not stack share a slot.
 - [ ] Dismantling, unlocking the extra pocket (its expansion runs), presets, binding and combining through the client's own requests (no stand-in remains since the custom chat commands were removed).
 - [ ] The remaining GM commands by category (118 of 513 in scope; the NPC and inventory basics run), next character and quest tools.
+- [ ] The rest of guilds: applications and the recruitment board, the introduction, perks, levels and funds, emblems, wars and the guild bank. Founding, members, ranks, the announcement and chat run.
+- [ ] Persistent equipment progression, storage and broker flows; player trade (no `C_ADD_TRADE_BAG` layout) needs GF captures.
 - [ ] Persistent equipment progression, storage, broker and guild flows.
 - [ ] Player trade: history (`C_SHOW_TRADE_LOG`, `C_SHOW_TRADE_ITEM`), locking offered items, time-limited items, refusing outlaws (the server has no outlaw state) and a desktop check; trading items and money runs. Known race: a confirmation sent just before the other side's change arrives confirms the changed offer, because `C_TRADE_BAG_DONE` names no version of the offer.
 - [ ] Party rolls for class-restricted (`rareClass`) and bind-on-pickup (`methodBound`) items and gold bidding; dice rolls for rare drops run.

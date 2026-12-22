@@ -1,11 +1,16 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-use crate::persistence::{Database, with_database};
+use crate::{
+    handlers::guild,
+    online::Players,
+    persistence::{Database, with_database},
+};
 use std::{io, sync::Arc};
 use tera_database::Container;
 use tera_datacenter::RuntimeCatalog;
 use tera_protocol::{frame, invalid, opcode, packets::*, wire::Packet};
 pub async fn dispatch(
     db: Database,
+    players: Players,
     catalog: Arc<RuntimeCatalog>,
     account: String,
     code: u16,
@@ -82,10 +87,15 @@ pub async fn dispatch(
             opcode::C_DELETE_USER => {
                 let id =
                     i32::from_le_bytes(packet.get(4..8).ok_or_else(invalid)?.try_into().unwrap());
-                frame(
-                    opcode::S_DELETE_USER,
-                    &[db.delete(&account, id).map_err(io::Error::other)? as u8],
-                )?
+                let left = match db.guild_of(id).map_err(io::Error::other)? {
+                    Some(guild) => db.guild(guild).map_err(io::Error::other)?,
+                    None => None,
+                };
+                let deleted = db.delete(&account, id).map_err(io::Error::other)?;
+                if deleted && let Some(left) = left {
+                    guild::after_deletion(db, &players, &catalog, &left, id)?;
+                }
+                frame(opcode::S_DELETE_USER, &[deleted as u8])?
             }
             opcode::C_CHANGE_USER_LOBBY_SLOT_ID => {
                 let req = C_CHANGE_USER_LOBBY_SLOT_ID::decode(&packet)?;

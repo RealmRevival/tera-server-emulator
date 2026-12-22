@@ -280,6 +280,14 @@ pub async fn dispatch(
                 Choice::SkillTrainer => {
                     frames.extend(journal::skills(db.clone(), catalog.clone(), visit).await?);
                 }
+                Choice::FoundGuild => {
+                    frames.push(
+                        S_NPC_MENU_SELECT {
+                            Type: FOUND_GUILD_MENU,
+                        }
+                        .encode()?,
+                    );
+                }
                 Choice::ViewOffer(quest_id) => {
                     if let Some(packet) = open_offer(&catalog, visit, dialog, quest_id)? {
                         return Ok(vec![packet]);

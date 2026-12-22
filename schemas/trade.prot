@@ -67,11 +67,3 @@ packet S_TRADE_ACCEPT {
     int32 Contract;
     int32 Result;
 }
-
-# The client words the message itself (SMT_GENERAL_TIMEOUT_CONTRACT).
-packet S_TIMEOVER_CONTRACT {
-    uint64 SenderId;
-    uint64 RecipientId;
-    int32 Type;
-    int32 Id;
-}

@@ -328,6 +328,8 @@ pub enum WorkEvent {
         quest: i32,
         task: i32,
     },
+    /// Something outside the session changed the player's bag or money: show it.
+    RefreshInventory,
     /// The player won a party dice roll: the drop goes into their bag.
     RollWon(Box<crate::npcs::LootDrop>),
     /// A trade changed the player's bag and purse: show them again.
@@ -632,6 +634,7 @@ pub struct Online {
     pub private_channels: crate::channels::PrivateChannels,
     pub duels: crate::duel::Requests,
     pub trades: crate::trade::Trades,
+    pub guilds: crate::guild::Guilds,
 }
 
 impl Online {

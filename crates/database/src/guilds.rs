@@ -1,0 +1,1097 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+//! Guilds: founding, membership, ranks and invitations. Every change checks the acting
+//! character's guild and rank inside its own transaction, never what a client claims.
+
+use rusqlite::{Connection, OptionalExtension, Result, TransactionBehavior, params};
+
+use crate::{Store, inventory::changes::change_balance};
+
+/// The leader's rank.
+pub const LEADER_RANK: i32 = 1;
+/// The rank of new members, and of members whose rank is removed.
+pub const MEMBER_RANK: i32 = 2;
+/// Rank authority to invite players.
+pub const AUTHORITY_INVITE: i32 = 1;
+/// Rank authority to write the announcement.
+pub const AUTHORITY_ANNOUNCE: i32 = 4;
+/// Ranks a guild can have.
+const RANK_LIMIT: u32 = 30;
+
+/// Why a guild request changed nothing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GuildRefusal {
+    /// The acting character is in a guild already.
+    InGuild,
+    /// The other character is in a guild already.
+    OtherInGuild,
+    NameTaken,
+    NotEnoughMoney,
+    NoSuchGuild,
+    NotInvited,
+    AlreadyInvited,
+    /// The actor's rank lacks the authority.
+    NoAuthority,
+    Full,
+    /// Left a guild too recently; this Unix time ends the wait.
+    TooSoon(i64),
+    /// The same for the other character.
+    OtherTooSoon(i64),
+    /// Something the client offers no button for.
+    NotAllowed,
+}
+
+/// What a guild request came to; a refusal changed nothing.
+pub type GuildAnswer<T> = std::result::Result<T, GuildRefusal>;
+
+/// The guild and rank a character carries over its head.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GuildTag {
+    pub guild: i32,
+    pub name: String,
+    pub rank_id: i32,
+    pub rank: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GuildRank {
+    pub id: i32,
+    pub name: String,
+    pub authority: i32,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GuildMember {
+    pub id: i32,
+    pub account: String,
+    pub name: String,
+    pub rank: i32,
+    pub level: i32,
+    pub race: i32,
+    pub class: i32,
+    pub gender: i32,
+    /// World, guard and section of the last known place.
+    pub place: [i32; 3],
+    /// Unix time of the last logout.
+    pub last_online: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Guild {
+    pub id: i32,
+    pub name: String,
+    pub leader: i32,
+    pub level: i32,
+    pub exp: i64,
+    pub funds: i64,
+    pub announcement: String,
+    pub founded: i64,
+    pub ranks: Vec<GuildRank>,
+    /// Members by character ID.
+    pub members: Vec<GuildMember>,
+}
+
+impl Guild {
+    pub fn member(&self, character: i32) -> Option<&GuildMember> {
+        self.members.iter().find(|member| member.id == character)
+    }
+
+    pub fn leader_name(&self) -> &str {
+        self.member(self.leader)
+            .map_or("", |member| member.name.as_str())
+    }
+
+    pub fn rank_name(&self, rank: i32) -> &str {
+        self.ranks
+            .iter()
+            .find(|entry| entry.id == rank)
+            .map_or("", |entry| entry.name.as_str())
+    }
+
+    /// Different accounts among the members.
+    pub fn accounts(&self) -> usize {
+        self.members
+            .iter()
+            .map(|member| member.account.as_str())
+            .collect::<std::collections::HashSet<_>>()
+            .len()
+    }
+}
+
+/// A guild to found, and what it takes.
+pub struct NewGuild<'a> {
+    pub name: &'a str,
+    pub leader_rank: &'a str,
+    pub member_rank: &'a str,
+    pub min_level: i32,
+    pub cost: i64,
+    /// How long founders wait after leaving another guild.
+    pub rejoin_seconds: i64,
+}
+
+/// How many may join a guild, and how long a character waits after leaving one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct GuildLimits {
+    pub accounts: u32,
+    pub characters: u32,
+    pub rejoin_seconds: i64,
+}
+
+/// A guild someone left, or that ended.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Departure {
+    pub guild: i32,
+    pub name: String,
+    /// The guild is gone: nobody but its leader was left, or the leader ended it.
+    pub disbanded: bool,
+    /// Who was in the guild last, without the character that left.
+    pub members: Vec<i32>,
+}
+
+/// A character's guild, whether it leads it, and the authority of its rank.
+struct Seat {
+    guild: i32,
+    leader: bool,
+    authority: i32,
+}
+
+impl Seat {
+    fn may(&self, authority: i32) -> bool {
+        self.leader || self.authority & authority != 0
+    }
+}
+
+fn seat(db: &Connection, character: i32) -> Result<Option<Seat>> {
+    db.prepare_cached(
+        "SELECT m.guild_id, g.leader_id = m.character_id, r.authority
+         FROM guild_members m
+         JOIN guilds g ON g.id = m.guild_id
+         JOIN guild_ranks r ON r.guild_id = m.guild_id AND r.id = m.rank_id
+         WHERE m.character_id = ?1",
+    )?
+    .query_row([character], |row| {
+        Ok(Seat {
+            guild: row.get(0)?,
+            leader: row.get(1)?,
+            authority: row.get(2)?,
+        })
+    })
+    .optional()
+}
+
+/// The guild `character` leads.
+fn led_guild(db: &Connection, character: i32) -> Result<Option<i32>> {
+    Ok(seat(db, character)?
+        .filter(|seat| seat.leader)
+        .map(|seat| seat.guild))
+}
+
+/// Guild names that differ only in case are the same name.
+fn name_key(name: &str) -> String {
+    name.to_lowercase()
+}
+
+/// When `character` may be in a guild again, if it left one too recently.
+fn wait(db: &Connection, character: i32, rejoin_seconds: i64, now: i64) -> Result<Option<i64>> {
+    let left: Option<i64> = db
+        .query_row(
+            "SELECT left_at FROM guild_departures WHERE character_id = ?1",
+            [character],
+            |row| row.get(0),
+        )
+        .optional()?;
+    Ok(left
+        .map(|left| left + rejoin_seconds)
+        .filter(|&until| now < until))
+}
+
+fn guild_name(db: &Connection, guild: i32) -> Result<Option<String>> {
+    db.query_row("SELECT name FROM guilds WHERE id = ?1", [guild], |row| {
+        row.get(0)
+    })
+    .optional()
+}
+
+fn member_ids(db: &Connection, guild: i32) -> Result<Vec<i32>> {
+    db.prepare_cached(
+        "SELECT character_id FROM guild_members WHERE guild_id = ?1 ORDER BY character_id",
+    )?
+    .query_map([guild], |row| row.get(0))?
+    .collect()
+}
+
+fn enroll(db: &Connection, character: i32, guild: i32, rank: i32) -> Result<()> {
+    db.execute(
+        "INSERT INTO guild_members(character_id, guild_id, rank_id) VALUES (?1, ?2, ?3)",
+        params![character, guild, rank],
+    )?;
+    db.execute(
+        "DELETE FROM guild_invitations WHERE character_id = ?1",
+        [character],
+    )?;
+    Ok(())
+}
+
+/// Ends a guild that has nobody but its leader. Returns who is left and whether it ended.
+pub(crate) fn settle(db: &Connection, guild: i32) -> Result<(Vec<i32>, bool)> {
+    let members = member_ids(db, guild)?;
+    let disbanded = members.len() <= 1;
+    if disbanded {
+        db.execute("DELETE FROM guilds WHERE id = ?1", [guild])?;
+    }
+    Ok((members, disbanded))
+}
+
+/// Takes `character` and the invitations it sent out of `guild`, starts its wait and ends a
+/// guild left with its leader.
+fn depart(db: &Connection, character: i32, guild: i32, now: i64) -> Result<Departure> {
+    let name = guild_name(db, guild)?.unwrap_or_default();
+    db.execute(
+        "DELETE FROM guild_members WHERE character_id = ?1 AND guild_id = ?2",
+        params![character, guild],
+    )?;
+    db.execute(
+        "DELETE FROM guild_invitations WHERE inviter_id = ?1",
+        [character],
+    )?;
+    db.execute(
+        "INSERT INTO guild_departures(character_id, left_at) VALUES (?1, ?2)
+         ON CONFLICT(character_id) DO UPDATE SET left_at = excluded.left_at",
+        params![character, now],
+    )?;
+    let (members, disbanded) = settle(db, guild)?;
+    Ok(Departure {
+        guild,
+        name,
+        disbanded,
+        members,
+    })
+}
+
+impl Store {
+    /// The guild `character` belongs to.
+    pub fn guild_of(&self, character: i32) -> Result<Option<i32>> {
+        Ok(seat(&self.connection, character)?.map(|seat| seat.guild))
+    }
+
+    pub fn guild_tag(&self, character: i32) -> Result<Option<GuildTag>> {
+        self.connection
+            .prepare_cached(
+                "SELECT g.id, g.name, r.id, r.name FROM guild_members m
+                 JOIN guilds g ON g.id = m.guild_id
+                 JOIN guild_ranks r ON r.guild_id = m.guild_id AND r.id = m.rank_id
+                 WHERE m.character_id = ?1",
+            )?
+            .query_row([character], |row| {
+                Ok(GuildTag {
+                    guild: row.get(0)?,
+                    name: row.get(1)?,
+                    rank_id: row.get(2)?,
+                    rank: row.get(3)?,
+                })
+            })
+            .optional()
+    }
+
+    /// Whether the rank of `character` may invite players.
+    pub fn may_invite(&self, character: i32) -> Result<bool> {
+        Ok(seat(&self.connection, character)?.is_some_and(|seat| seat.may(AUTHORITY_INVITE)))
+    }
+
+    /// When `character` may found or join a guild again, if it left one too recently.
+    pub fn guild_wait(&self, character: i32, rejoin_seconds: i64, now: i64) -> Result<Option<i64>> {
+        wait(&self.connection, character, rejoin_seconds, now)
+    }
+
+    /// The guild called `name` in any case.
+    pub fn guild_named(&self, name: &str) -> Result<Option<i32>> {
+        self.connection
+            .query_row(
+                "SELECT id FROM guilds WHERE name_key = ?1",
+                [name_key(name)],
+                |row| row.get(0),
+            )
+            .optional()
+    }
+
+    /// The guild with its ranks and members.
+    pub fn guild(&self, id: i32) -> Result<Option<Guild>> {
+        let Some(mut guild) = self
+            .connection
+            .prepare_cached(
+                "SELECT id, name, leader_id, level, exp, funds, announcement, founded
+                 FROM guilds WHERE id = ?1",
+            )?
+            .query_row([id], |row| {
+                Ok(Guild {
+                    id: row.get(0)?,
+                    name: row.get(1)?,
+                    leader: row.get(2)?,
+                    level: row.get(3)?,
+                    exp: row.get(4)?,
+                    funds: row.get(5)?,
+                    announcement: row.get(6)?,
+                    founded: row.get(7)?,
+                    ranks: Vec::new(),
+                    members: Vec::new(),
+                })
+            })
+            .optional()?
+        else {
+            return Ok(None);
+        };
+        guild.ranks = self
+            .connection
+            .prepare_cached(
+                "SELECT id, name, authority FROM guild_ranks WHERE guild_id = ?1 ORDER BY id",
+            )?
+            .query_map([id], |row| {
+                Ok(GuildRank {
+                    id: row.get(0)?,
+                    name: row.get(1)?,
+                    authority: row.get(2)?,
+                })
+            })?
+            .collect::<Result<_>>()?;
+        guild.members = self
+            .connection
+            .prepare_cached(
+                "SELECT c.id, c.account_name, c.name, m.rank_id, c.level, c.race, c.class,
+                        c.gender, c.world_id, c.guard_id, c.section_id,
+                        COALESCE(NULLIF(c.last_logout_time, 0), c.created_at_unix)
+                 FROM guild_members m JOIN characters c ON c.id = m.character_id
+                 WHERE m.guild_id = ?1 ORDER BY c.id",
+            )?
+            .query_map([id], |row| {
+                Ok(GuildMember {
+                    id: row.get(0)?,
+                    account: row.get(1)?,
+                    name: row.get(2)?,
+                    rank: row.get(3)?,
+                    level: row.get(4)?,
+                    race: row.get(5)?,
+                    class: row.get(6)?,
+                    gender: row.get(7)?,
+                    place: [row.get(8)?, row.get(9)?, row.get(10)?],
+                    last_online: row.get(11)?,
+                })
+            })?
+            .collect::<Result<_>>()?;
+        Ok(Some(guild))
+    }
+
+    /// Founds a guild led by `founder` with `other` as its first member; the founder pays.
+    pub fn found_guild(
+        &mut self,
+        founder: i32,
+        other: i32,
+        new: &NewGuild<'_>,
+        now: i64,
+    ) -> Result<GuildAnswer<i32>> {
+        let tx = self
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        if seat(&tx, founder)?.is_some() {
+            return Ok(Err(GuildRefusal::InGuild));
+        }
+        if founder == other || seat(&tx, other)?.is_some() {
+            return Ok(Err(GuildRefusal::OtherInGuild));
+        }
+        let level: Option<i32> = tx
+            .query_row(
+                "SELECT level FROM characters WHERE id = ?1",
+                [founder],
+                |row| row.get(0),
+            )
+            .optional()?;
+        if level.is_none_or(|level| level < new.min_level) {
+            return Ok(Err(GuildRefusal::NotAllowed));
+        }
+        if let Some(until) = wait(&tx, founder, new.rejoin_seconds, now)? {
+            return Ok(Err(GuildRefusal::TooSoon(until)));
+        }
+        if let Some(until) = wait(&tx, other, new.rejoin_seconds, now)? {
+            return Ok(Err(GuildRefusal::OtherTooSoon(until)));
+        }
+        let guild: Option<i32> = tx
+            .query_row(
+                "INSERT INTO guilds(name, name_key, leader_id, founded) VALUES (?1, ?2, ?3, ?4)
+                 ON CONFLICT(name_key) DO NOTHING RETURNING id",
+                params![new.name, name_key(new.name), founder, now],
+                |row| row.get(0),
+            )
+            .optional()?;
+        let Some(guild) = guild else {
+            return Ok(Err(GuildRefusal::NameTaken));
+        };
+        if change_balance(&tx, founder, -new.cost)?.is_none() {
+            return Ok(Err(GuildRefusal::NotEnoughMoney));
+        }
+        for (rank, name) in [
+            (LEADER_RANK, new.leader_rank),
+            (MEMBER_RANK, new.member_rank),
+        ] {
+            tx.execute(
+                "INSERT INTO guild_ranks(guild_id, id, name) VALUES (?1, ?2, ?3)",
+                params![guild, rank, name],
+            )?;
+        }
+        enroll(&tx, founder, guild, LEADER_RANK)?;
+        enroll(&tx, other, guild, MEMBER_RANK)?;
+        tx.commit()?;
+        Ok(Ok(guild))
+    }
+
+    /// Makes `character` a member. `invited` asks for an invitation; the other founders of a
+    /// new guild need none.
+    pub fn join_guild(
+        &mut self,
+        character: i32,
+        guild: i32,
+        invited: bool,
+        limits: GuildLimits,
+        now: i64,
+    ) -> Result<GuildAnswer<()>> {
+        let tx = self
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        if seat(&tx, character)?.is_some() {
+            return Ok(Err(GuildRefusal::InGuild));
+        }
+        if guild_name(&tx, guild)?.is_none() {
+            return Ok(Err(GuildRefusal::NoSuchGuild));
+        }
+        if invited
+            && !tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM guild_invitations
+                               WHERE character_id = ?1 AND guild_id = ?2)",
+                [character, guild],
+                |row| row.get::<_, bool>(0),
+            )?
+        {
+            return Ok(Err(GuildRefusal::NotInvited));
+        }
+        // Another character of an account that is in counts against the characters only.
+        let (characters, accounts, known): (u32, u32, bool) = tx.query_row(
+            "SELECT COUNT(*), COUNT(DISTINCT c.account_name),
+                    COALESCE(MAX(c.account_name =
+                        (SELECT account_name FROM characters WHERE id = ?2)), 0)
+             FROM guild_members m JOIN characters c ON c.id = m.character_id
+             WHERE m.guild_id = ?1",
+            [guild, character],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )?;
+        if characters >= limits.characters || (accounts >= limits.accounts && !known) {
+            return Ok(Err(GuildRefusal::Full));
+        }
+        if let Some(until) = wait(&tx, character, limits.rejoin_seconds, now)? {
+            return Ok(Err(GuildRefusal::TooSoon(until)));
+        }
+        enroll(&tx, character, guild, MEMBER_RANK)?;
+        tx.commit()?;
+        Ok(Ok(()))
+    }
+
+    /// Leaves an invitation to `inviter`'s guild with `target`. Returns the guild's name.
+    pub fn invite_to_guild(&mut self, inviter: i32, target: i32) -> Result<GuildAnswer<String>> {
+        let tx = self
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let Some(seat) = seat(&tx, inviter)? else {
+            return Ok(Err(GuildRefusal::NotAllowed));
+        };
+        if !seat.may(AUTHORITY_INVITE) {
+            return Ok(Err(GuildRefusal::NoAuthority));
+        }
+        if self::seat(&tx, target)?.is_some() {
+            return Ok(Err(GuildRefusal::OtherInGuild));
+        }
+        let added = tx.execute(
+            "INSERT INTO guild_invitations(character_id, guild_id, inviter_id)
+             VALUES (?1, ?2, ?3) ON CONFLICT DO NOTHING",
+            [target, seat.guild, inviter],
+        )?;
+        if added == 0 {
+            return Ok(Err(GuildRefusal::AlreadyInvited));
+        }
+        let name = guild_name(&tx, seat.guild)?.unwrap_or_default();
+        tx.commit()?;
+        Ok(Ok(name))
+    }
+
+    /// The guilds that invited `character`, by ID.
+    pub fn guild_invitations(&self, character: i32) -> Result<Vec<i32>> {
+        self.connection
+            .prepare_cached(
+                "SELECT guild_id FROM guild_invitations WHERE character_id = ?1 ORDER BY guild_id",
+            )?
+            .query_map([character], |row| row.get(0))?
+            .collect()
+    }
+
+    /// Turns down the invitation of `guild`; `false` when there was none.
+    pub fn decline_guild(&self, character: i32, guild: i32) -> Result<bool> {
+        Ok(self.connection.execute(
+            "DELETE FROM guild_invitations WHERE character_id = ?1 AND guild_id = ?2",
+            [character, guild],
+        )? != 0)
+    }
+
+    /// `character` leaves its guild. The leader cannot.
+    pub fn leave_guild(&mut self, character: i32, now: i64) -> Result<GuildAnswer<Departure>> {
+        let tx = self
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let Some(seat) = seat(&tx, character)?.filter(|seat| !seat.leader) else {
+            return Ok(Err(GuildRefusal::NotAllowed));
+        };
+        let departure = depart(&tx, character, seat.guild, now)?;
+        tx.commit()?;
+        Ok(Ok(departure))
+    }
+
+    /// The leader removes `target`, another member.
+    pub fn banish_guild_member(
+        &mut self,
+        leader: i32,
+        target: i32,
+        now: i64,
+    ) -> Result<GuildAnswer<Departure>> {
+        let tx = self
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let Some(guild) = led_guild(&tx, leader)? else {
+            return Ok(Err(GuildRefusal::NotAllowed));
+        };
+        if !seat(&tx, target)?.is_some_and(|seat| seat.guild == guild && !seat.leader) {
+            return Ok(Err(GuildRefusal::NotAllowed));
+        }
+        let departure = depart(&tx, target, guild, now)?;
+        tx.commit()?;
+        Ok(Ok(departure))
+    }
+
+    /// The leader ends the guild, whoever is still in it.
+    pub fn disband_guild(&mut self, leader: i32) -> Result<GuildAnswer<Departure>> {
+        let tx = self
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let Some(guild) = led_guild(&tx, leader)? else {
+            return Ok(Err(GuildRefusal::NotAllowed));
+        };
+        let departure = Departure {
+            guild,
+            name: guild_name(&tx, guild)?.unwrap_or_default(),
+            disbanded: true,
+            members: member_ids(&tx, guild)?,
+        };
+        tx.execute("DELETE FROM guilds WHERE id = ?1", [guild])?;
+        tx.commit()?;
+        Ok(Ok(departure))
+    }
+
+    /// The leader hands the guild to the member called `name` and becomes an ordinary member.
+    /// Returns the guild and its new leader.
+    pub fn change_guild_leader(
+        &mut self,
+        leader: i32,
+        name: &str,
+    ) -> Result<GuildAnswer<(i32, i32)>> {
+        let tx = self
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let Some(guild) = led_guild(&tx, leader)? else {
+            return Ok(Err(GuildRefusal::NotAllowed));
+        };
+        let target: Option<i32> = tx
+            .query_row(
+                "SELECT c.id FROM characters c JOIN guild_members m ON m.character_id = c.id
+                 WHERE c.name = ?1 AND m.guild_id = ?2 AND c.id != ?3",
+                params![name, guild, leader],
+                |row| row.get(0),
+            )
+            .optional()?;
+        let Some(target) = target else {
+            return Ok(Err(GuildRefusal::NotAllowed));
+        };
+        tx.execute(
+            "UPDATE guilds SET leader_id = ?2 WHERE id = ?1",
+            [guild, target],
+        )?;
+        for (character, rank) in [(leader, MEMBER_RANK), (target, LEADER_RANK)] {
+            tx.execute(
+                "UPDATE guild_members SET rank_id = ?2 WHERE character_id = ?1",
+                [character, rank],
+            )?;
+        }
+        tx.commit()?;
+        Ok(Ok((guild, target)))
+    }
+
+    /// The leader adds a rank without authority.
+    pub fn add_guild_rank(
+        &mut self,
+        leader: i32,
+        name: &str,
+    ) -> Result<GuildAnswer<(i32, GuildRank)>> {
+        let tx = self
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let Some(guild) = led_guild(&tx, leader)? else {
+            return Ok(Err(GuildRefusal::NotAllowed));
+        };
+        let (count, id, taken): (u32, i32, bool) = tx.query_row(
+            "SELECT COUNT(*), MAX(id) + 1, COALESCE(MAX(name = ?2), 0)
+             FROM guild_ranks WHERE guild_id = ?1",
+            params![guild, name],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )?;
+        if count >= RANK_LIMIT || taken {
+            return Ok(Err(GuildRefusal::NotAllowed));
+        }
+        tx.execute(
+            "INSERT INTO guild_ranks(guild_id, id, name) VALUES (?1, ?2, ?3)",
+            params![guild, id, name],
+        )?;
+        tx.commit()?;
+        let rank = GuildRank {
+            id,
+            name: name.into(),
+            authority: 0,
+        };
+        Ok(Ok((guild, rank)))
+    }
+
+    /// The leader removes a rank; who had it becomes an ordinary member. The first two ranks
+    /// stay.
+    pub fn remove_guild_rank(&mut self, leader: i32, rank: i32) -> Result<GuildAnswer<i32>> {
+        let tx = self
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let Some(guild) = led_guild(&tx, leader)?.filter(|_| rank > MEMBER_RANK) else {
+            return Ok(Err(GuildRefusal::NotAllowed));
+        };
+        tx.execute(
+            "UPDATE guild_members SET rank_id = ?3 WHERE guild_id = ?1 AND rank_id = ?2",
+            [guild, rank, MEMBER_RANK],
+        )?;
+        let removed = tx.execute(
+            "DELETE FROM guild_ranks WHERE guild_id = ?1 AND id = ?2",
+            [guild, rank],
+        )?;
+        if removed == 0 {
+            return Ok(Err(GuildRefusal::NotAllowed));
+        }
+        tx.commit()?;
+        Ok(Ok(guild))
+    }
+
+    /// The leader renames a rank and sets its authority. The leader's own rank keeps its name.
+    pub fn edit_guild_rank(&mut self, leader: i32, rank: &GuildRank) -> Result<GuildAnswer<i32>> {
+        let tx = self
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let Some(guild) = led_guild(&tx, leader)? else {
+            return Ok(Err(GuildRefusal::NotAllowed));
+        };
+        let old: Option<String> = tx
+            .query_row(
+                "SELECT name FROM guild_ranks WHERE guild_id = ?1 AND id = ?2",
+                [guild, rank.id],
+                |row| row.get(0),
+            )
+            .optional()?;
+        let taken: bool = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM guild_ranks
+                           WHERE guild_id = ?1 AND id != ?2 AND name = ?3)",
+            params![guild, rank.id, rank.name],
+            |row| row.get(0),
+        )?;
+        if taken || old.is_none_or(|old| rank.id == LEADER_RANK && old != rank.name) {
+            return Ok(Err(GuildRefusal::NotAllowed));
+        }
+        tx.execute(
+            "UPDATE guild_ranks SET name = ?3, authority = ?4 WHERE guild_id = ?1 AND id = ?2",
+            params![guild, rank.id, rank.name, rank.authority],
+        )?;
+        tx.commit()?;
+        Ok(Ok(guild))
+    }
+
+    /// The leader gives another member an existing rank other than the leader's.
+    pub fn set_guild_member_rank(
+        &mut self,
+        leader: i32,
+        target: i32,
+        rank: i32,
+    ) -> Result<GuildAnswer<i32>> {
+        let tx = self
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let Some(guild) = led_guild(&tx, leader)?.filter(|_| target != leader) else {
+            return Ok(Err(GuildRefusal::NotAllowed));
+        };
+        let changed = tx.execute(
+            "UPDATE guild_members SET rank_id = ?3
+             WHERE character_id = ?1 AND guild_id = ?2 AND ?3 != ?4
+               AND EXISTS(SELECT 1 FROM guild_ranks WHERE guild_id = ?2 AND id = ?3)",
+            [target, guild, rank, LEADER_RANK],
+        )?;
+        if changed == 0 {
+            return Ok(Err(GuildRefusal::NotAllowed));
+        }
+        tx.commit()?;
+        Ok(Ok(guild))
+    }
+
+    /// Changes the announcement; the writer's rank needs the authority for it.
+    pub fn set_guild_announcement(&mut self, writer: i32, text: &str) -> Result<GuildAnswer<i32>> {
+        let tx = self
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let Some(seat) = seat(&tx, writer)?.filter(|seat| seat.may(AUTHORITY_ANNOUNCE)) else {
+            return Ok(Err(GuildRefusal::NoAuthority));
+        };
+        tx.execute(
+            "UPDATE guilds SET announcement = ?2 WHERE id = ?1",
+            params![seat.guild, text],
+        )?;
+        tx.commit()?;
+        Ok(Ok(seat.guild))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    use tera_protocol::packets::C_CREATE_USER;
+
+    use super::*;
+
+    const LIMITS: GuildLimits = GuildLimits {
+        accounts: 3,
+        characters: 4,
+        rejoin_seconds: 100,
+    };
+    const NOW: i64 = 1_000;
+
+    /// Characters 1 to 6 on accounts a, b, c, d, a, a: old and rich enough for a guild.
+    fn store() -> Store {
+        let db = Store::open(Path::new(":memory:")).unwrap();
+        for (index, account) in ["a", "b", "c", "d", "a", "a"].into_iter().enumerate() {
+            let request = C_CREATE_USER {
+                Name: format!("Hero{}", index + 1),
+                ..Default::default()
+            };
+            assert!(db.create(account, &request).unwrap());
+        }
+        db.connection
+            .execute("UPDATE characters SET level = 8, money = 1500", [])
+            .unwrap();
+        db
+    }
+
+    fn new(name: &str) -> NewGuild<'_> {
+        NewGuild {
+            name,
+            leader_rank: "Master",
+            member_rank: "Recruit",
+            min_level: 8,
+            cost: 1_000,
+            rejoin_seconds: LIMITS.rejoin_seconds,
+        }
+    }
+
+    fn founded(db: &mut Store) -> i32 {
+        db.found_guild(1, 2, &new("Wolves"), NOW).unwrap().unwrap()
+    }
+
+    fn members(db: &Store, guild: i32) -> Vec<(i32, i32)> {
+        db.guild(guild)
+            .unwrap()
+            .unwrap()
+            .members
+            .iter()
+            .map(|member| (member.id, member.rank))
+            .collect()
+    }
+
+    #[test]
+    fn founding_takes_the_money_once_and_only_with_a_free_name() {
+        let mut db = store();
+        let guild = founded(&mut db);
+        assert_eq!(members(&db, guild), [(1, LEADER_RANK), (2, MEMBER_RANK)]);
+        assert_eq!(db.money(1).unwrap(), 500);
+        let saved = db.guild(guild).unwrap().unwrap();
+        assert_eq!((saved.leader_name(), saved.accounts()), ("Hero1", 2));
+        assert_eq!(db.guild_tag(2).unwrap().unwrap().rank, "Recruit");
+        assert_eq!(db.list("b").unwrap()[0].Guild, "Wolves");
+
+        // The second founder of the same name keeps the money.
+        assert_eq!(
+            db.found_guild(3, 4, &new("WOLVES"), NOW).unwrap(),
+            Err(GuildRefusal::NameTaken)
+        );
+        assert_eq!(db.money(3).unwrap(), 1_500);
+        assert_eq!(
+            db.found_guild(1, 3, &new("Bears"), NOW).unwrap(),
+            Err(GuildRefusal::InGuild)
+        );
+        assert_eq!(
+            db.found_guild(3, 2, &new("Bears"), NOW).unwrap(),
+            Err(GuildRefusal::OtherInGuild)
+        );
+        // Neither a poor nor a low-level founder leaves half a guild behind.
+        for (change, refusal) in [
+            ("money = 999", GuildRefusal::NotEnoughMoney),
+            ("money = 1500, level = 7", GuildRefusal::NotAllowed),
+        ] {
+            db.connection
+                .execute(&format!("UPDATE characters SET {change} WHERE id = 3"), [])
+                .unwrap();
+            assert_eq!(
+                db.found_guild(3, 4, &new("Bears"), NOW).unwrap(),
+                Err(refusal)
+            );
+            assert_eq!(db.guild_named("Bears").unwrap(), None);
+        }
+    }
+
+    #[test]
+    fn only_one_of_two_invitations_can_be_accepted() {
+        let mut db = store();
+        let wolves = founded(&mut db);
+        let bears = db.found_guild(3, 4, &new("Bears"), NOW).unwrap().unwrap();
+        assert_eq!(db.invite_to_guild(1, 5).unwrap(), Ok("Wolves".into()));
+        assert_eq!(db.invite_to_guild(3, 5).unwrap(), Ok("Bears".into()));
+        assert_eq!(
+            db.invite_to_guild(1, 5).unwrap(),
+            Err(GuildRefusal::AlreadyInvited)
+        );
+        assert_eq!(db.guild_invitations(5).unwrap(), [wolves, bears]);
+        assert_eq!(db.join_guild(5, bears, true, LIMITS, NOW).unwrap(), Ok(()));
+        assert_eq!(
+            db.join_guild(5, wolves, true, LIMITS, NOW).unwrap(),
+            Err(GuildRefusal::InGuild)
+        );
+        assert!(db.guild_invitations(5).unwrap().is_empty());
+        assert_eq!(
+            db.invite_to_guild(1, 5).unwrap(),
+            Err(GuildRefusal::OtherInGuild)
+        );
+        // Nobody joins without an invitation. One ends with its sender's membership, so that
+        // somebody else can invite again, and can be turned down.
+        assert_eq!(
+            db.join_guild(6, wolves, true, LIMITS, NOW).unwrap(),
+            Err(GuildRefusal::NotInvited)
+        );
+        db.edit_guild_rank(
+            3,
+            &GuildRank {
+                id: MEMBER_RANK,
+                name: "Recruit".into(),
+                authority: AUTHORITY_INVITE,
+            },
+        )
+        .unwrap()
+        .unwrap();
+        db.invite_to_guild(4, 6).unwrap().unwrap();
+        db.leave_guild(4, NOW).unwrap().unwrap();
+        assert!(db.guild_invitations(6).unwrap().is_empty());
+        assert_eq!(
+            db.join_guild(6, bears, true, LIMITS, NOW).unwrap(),
+            Err(GuildRefusal::NotInvited)
+        );
+        assert_eq!(db.invite_to_guild(3, 6).unwrap(), Ok("Bears".into()));
+        assert!(db.decline_guild(6, bears).unwrap());
+        assert!(!db.decline_guild(6, bears).unwrap());
+    }
+
+    #[test]
+    fn joining_respects_the_limits_and_the_wait_after_leaving() {
+        let mut db = store();
+        let guild = founded(&mut db);
+        db.join_guild(3, guild, false, LIMITS, NOW)
+            .unwrap()
+            .unwrap();
+        // Three accounts are in: another account is one too many, a known one is not.
+        assert_eq!(
+            db.join_guild(4, guild, false, LIMITS, NOW).unwrap(),
+            Err(GuildRefusal::Full)
+        );
+        db.join_guild(5, guild, false, LIMITS, NOW)
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            db.join_guild(6, guild, false, LIMITS, NOW).unwrap(),
+            Err(GuildRefusal::Full)
+        );
+        assert!(!db.leave_guild(5, NOW).unwrap().unwrap().disbanded);
+        assert_eq!(
+            db.join_guild(5, guild, false, LIMITS, NOW + 99).unwrap(),
+            Err(GuildRefusal::TooSoon(NOW + 100))
+        );
+        assert_eq!(
+            db.join_guild(5, guild, false, LIMITS, NOW + 100).unwrap(),
+            Ok(())
+        );
+        assert_eq!(
+            db.join_guild(6, 99, false, LIMITS, NOW).unwrap(),
+            Err(GuildRefusal::NoSuchGuild)
+        );
+    }
+
+    #[test]
+    fn founders_wait_after_leaving_a_guild() {
+        let mut db = store();
+        let guild = founded(&mut db);
+        for member in [3, 5] {
+            db.join_guild(member, guild, false, LIMITS, NOW)
+                .unwrap()
+                .unwrap();
+        }
+        db.leave_guild(3, NOW).unwrap().unwrap();
+        assert_eq!(db.guild_wait(3, 100, NOW + 99).unwrap(), Some(NOW + 100));
+        assert_eq!(db.guild_wait(3, 100, NOW + 100).unwrap(), None);
+        assert_eq!(
+            db.found_guild(3, 4, &new("Bears"), NOW + 99).unwrap(),
+            Err(GuildRefusal::TooSoon(NOW + 100))
+        );
+        assert_eq!(
+            db.found_guild(4, 3, &new("Bears"), NOW + 99).unwrap(),
+            Err(GuildRefusal::OtherTooSoon(NOW + 100))
+        );
+        assert_eq!(db.money(3).unwrap() + db.money(4).unwrap(), 3_000);
+        db.found_guild(3, 4, &new("Bears"), NOW + 100)
+            .unwrap()
+            .unwrap();
+    }
+
+    #[test]
+    fn names_that_differ_only_in_case_are_one_name() {
+        let mut db = store();
+        let guild = db.found_guild(1, 2, &new("Wölfe"), NOW).unwrap().unwrap();
+        assert_eq!(db.guild_named("WÖLFE").unwrap(), Some(guild));
+        assert_eq!(
+            db.found_guild(3, 4, &new("WÖLFE"), NOW).unwrap(),
+            Err(GuildRefusal::NameTaken)
+        );
+    }
+
+    #[test]
+    fn only_the_leader_manages_members_and_cannot_leave() {
+        let mut db = store();
+        let guild = founded(&mut db);
+        db.join_guild(3, guild, false, LIMITS, NOW)
+            .unwrap()
+            .unwrap();
+        for refused in [
+            db.leave_guild(1, NOW).unwrap(),
+            db.leave_guild(4, NOW).unwrap(),
+            db.banish_guild_member(2, 3, NOW).unwrap(),
+            db.banish_guild_member(1, 1, NOW).unwrap(),
+            db.banish_guild_member(1, 4, NOW).unwrap(),
+            db.disband_guild(2).unwrap(),
+        ] {
+            assert_eq!(refused, Err(GuildRefusal::NotAllowed));
+        }
+        assert_eq!(
+            db.invite_to_guild(2, 4).unwrap(),
+            Err(GuildRefusal::NoAuthority)
+        );
+        assert_eq!(
+            db.change_guild_leader(2, "Hero3").unwrap(),
+            Err(GuildRefusal::NotAllowed)
+        );
+        assert_eq!(db.change_guild_leader(1, "hero3").unwrap(), Ok((guild, 3)));
+        assert_eq!(
+            members(&db, guild),
+            [(1, MEMBER_RANK), (2, MEMBER_RANK), (3, LEADER_RANK)]
+        );
+        let banished = db.banish_guild_member(3, 1, NOW).unwrap().unwrap();
+        assert_eq!((banished.disbanded, banished.members), (false, vec![2, 3]));
+        // The guild ends with the last ordinary member.
+        let left = db.leave_guild(2, NOW).unwrap().unwrap();
+        assert_eq!((left.disbanded, left.members), (true, vec![3]));
+        assert!(db.guild(guild).unwrap().is_none());
+        assert_eq!(db.guild_of(3).unwrap(), None);
+    }
+
+    #[test]
+    fn a_guild_can_be_disbanded_with_members_and_frees_its_name() {
+        let mut db = store();
+        let guild = founded(&mut db);
+        db.invite_to_guild(1, 4).unwrap().unwrap();
+        let ended = db.disband_guild(1).unwrap().unwrap();
+        assert_eq!((ended.guild, ended.members), (guild, vec![1, 2]));
+        assert!(db.guild_invitations(4).unwrap().is_empty());
+        db.found_guild(3, 2, &new("Wolves"), NOW).unwrap().unwrap();
+    }
+
+    #[test]
+    fn ranks_and_the_announcement_follow_authority() {
+        let mut db = store();
+        let guild = founded(&mut db);
+        let (_, mut rank) = db.add_guild_rank(1, "Officer").unwrap().unwrap();
+        assert_eq!((rank.id, rank.authority), (3, 0));
+        for refused in [
+            db.add_guild_rank(1, "Officer").unwrap().map(|_| 0),
+            db.add_guild_rank(2, "Other").unwrap().map(|_| 0),
+            db.remove_guild_rank(1, MEMBER_RANK).unwrap(),
+            db.remove_guild_rank(1, 9).unwrap(),
+            db.set_guild_member_rank(1, 1, 3).unwrap(),
+            db.set_guild_member_rank(1, 2, LEADER_RANK).unwrap(),
+            db.set_guild_member_rank(1, 2, 9).unwrap(),
+            db.set_guild_member_rank(2, 2, 3).unwrap(),
+        ] {
+            assert_eq!(refused, Err(GuildRefusal::NotAllowed));
+        }
+        assert_eq!(db.set_guild_member_rank(1, 2, 3).unwrap(), Ok(guild));
+        assert_eq!(
+            db.set_guild_announcement(2, "Hello").unwrap(),
+            Err(GuildRefusal::NoAuthority)
+        );
+        rank.authority = AUTHORITY_ANNOUNCE;
+        assert_eq!(db.edit_guild_rank(1, &rank).unwrap(), Ok(guild));
+        assert_eq!(db.set_guild_announcement(2, "Hello").unwrap(), Ok(guild));
+        assert_eq!(db.guild(guild).unwrap().unwrap().announcement, "Hello");
+        rank.name = "Recruit".into();
+        assert_eq!(
+            db.edit_guild_rank(1, &rank).unwrap(),
+            Err(GuildRefusal::NotAllowed)
+        );
+        rank = GuildRank {
+            id: LEADER_RANK,
+            name: "Chief".into(),
+            authority: 0,
+        };
+        assert_eq!(
+            db.edit_guild_rank(1, &rank).unwrap(),
+            Err(GuildRefusal::NotAllowed)
+        );
+        // Members of a removed rank fall back to the ordinary one.
+        assert_eq!(db.remove_guild_rank(1, 3).unwrap(), Ok(guild));
+        assert_eq!(members(&db, guild), [(1, LEADER_RANK), (2, MEMBER_RANK)]);
+        for index in 0..RANK_LIMIT - 2 {
+            db.add_guild_rank(1, &format!("Rank{index}"))
+                .unwrap()
+                .unwrap();
+        }
+        assert!(db.add_guild_rank(1, "Last").unwrap().is_err());
+    }
+
+    #[test]
+    fn deleting_a_character_keeps_its_guild_consistent() {
+        let mut db = store();
+        let guild = founded(&mut db);
+        db.join_guild(3, guild, false, LIMITS, NOW)
+            .unwrap()
+            .unwrap();
+        assert!(!db.delete("a", 1).unwrap(), "a guild keeps its leader");
+        assert!(db.delete("c", 3).unwrap());
+        assert_eq!(members(&db, guild).len(), 2);
+        assert!(db.delete("b", 2).unwrap());
+        assert!(db.guild(guild).unwrap().is_none());
+        assert!(db.delete("a", 1).unwrap());
+    }
+}

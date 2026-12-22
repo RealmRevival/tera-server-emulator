@@ -82,6 +82,7 @@ pub fn dispatch(
                 return Ok(Vec::new());
             };
             let has_party = !ctx.parties.lock().members(player.id).is_empty();
+            let has_guild = ctx.players.lock().guilds.tag(player.id).is_some();
             let template =
                 crate::world::player_template_id(player.race, player.gender, player.class);
             Ok(vec![
@@ -92,7 +93,7 @@ pub fn dispatch(
                     TemplateId: template as i32,
                     Level: player.level,
                     HasParty: has_party,
-                    HasGuild: false,
+                    HasGuild: has_guild,
                     ServerId: request.ServerId,
                 }
                 .encode()?,

@@ -45,6 +45,7 @@ pub(crate) fn write(
     let companions = companions(doc)?;
     write_json(&directory.join("companions.json"), &companions)?;
     counts.insert("companions", companions.templates.len());
+    write_table(directory, counts, "guild_rules", &guild_rules(doc)?)?;
     write_table(directory, counts, "skill_polishing", &skill_polishing(doc)?)?;
     write_table(
         directory,
@@ -391,6 +392,54 @@ fn inventory_expansion(doc: &Document) -> io::Result<Vec<ExpansionPrice>> {
         }
     }
     Ok(prices)
+}
+
+/// One number of `GuildConfig`. `Rule` is the level or money a founder needs, the experience
+/// that reaches guild level `Step`, or the accounts that make a guild of size `Step`.
+#[derive(Serialize)]
+#[serde(rename_all = "PascalCase")]
+struct GuildRule {
+    id: i32,
+    rule: &'static str,
+    step: i32,
+    value: i64,
+}
+
+fn guild_rules(doc: &Document) -> io::Result<Vec<GuildRule>> {
+    let mut rules = Vec::new();
+    let mut add = |rule, step, value| {
+        rules.push(GuildRule {
+            id: rules.len() as i32 + 1,
+            rule,
+            step,
+            value,
+        });
+    };
+    // Money is authored as text, everything else as a number.
+    let number = |attrs: &super::Attributes, name: &str| match attrs.integer(name, 0) {
+        0 => attrs.text(name).trim().parse().unwrap_or(0),
+        value => i64::from(value),
+    };
+    for sheet in sheets(doc, "GuildConfig")? {
+        for list in doc.children(sheet)? {
+            let (rule, step, value) = match doc.name(list)?.as_str() {
+                "CreateGuild" => {
+                    let attrs = fields(doc, Some(list))?;
+                    add("FounderLevel", 0, number(&attrs, "requiredCharLevel"));
+                    add("FounderMoney", 0, number(&attrs, "requiredMoney"));
+                    continue;
+                }
+                "GuildLevelTable" => ("LevelExp", "level", "guildExpNeeded"),
+                "GuildSizeTable" => ("SizeAccounts", "rank", "accountNumOver"),
+                _ => continue,
+            };
+            for row in doc.children(list)? {
+                let attrs = fields(doc, Some(row))?;
+                add(rule, attrs.integer(step, 0), number(&attrs, value));
+            }
+        }
+    }
+    Ok(rules)
 }
 
 #[derive(Serialize)]

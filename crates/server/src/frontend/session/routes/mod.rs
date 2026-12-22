@@ -93,6 +93,7 @@ pub(super) async fn run(
             Ok(Handled)
         }
         Handler::Party => party(session, ctx, code, packet).await,
+        Handler::Guild => guild(session, ctx, code, packet).await,
         Handler::System => system(session, ctx, code, packet).await,
         Handler::Lobby => lobby(session, ctx, code, packet).await,
         Handler::Handshake => handshake(session, ctx, code, packet).await,
@@ -329,6 +330,9 @@ async fn world_visit(
         }
         replies.extend(npcs.lock().geo_spawns(v.world_space()));
         replies.extend(work_objects::sync(db.clone(), catalog.clone(), v).await?);
+        if !v.arrived_by_travel {
+            replies.extend(crate::handlers::guild::login(ctx, v.character().Id).await?);
+        }
     }
     if code == opcode::C_RETURN_TO_LOBBY {
         npcs.lock().cleanup_solo(v.character().Id);

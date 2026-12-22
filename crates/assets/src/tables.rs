@@ -90,6 +90,8 @@ tables! {
     PEGASUS_ROUTES => "services/pegasus_routes.tsv",
     REUSABLE_TRAVEL_ITEMS => "services/reusable_travel_items.tsv",
     MERCHANT_ITEMS => "services/merchant_items.tsv",
+    GUILD_JOINING => "services/guild_joining.tsv",
+    GUILD_MANAGERS => "services/guild_managers.tsv",
     DUNGEONS => "services/dungeons.tsv",
     DUNGEON_CLEARS => "services/dungeon_clears.tsv",
     ACHIEVEMENT_ANY_CONDITION => "progression/achievement_any_condition.tsv",

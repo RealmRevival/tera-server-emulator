@@ -150,6 +150,7 @@ impl RuntimeCatalog {
             decompositions,
             inventory_expansion,
             companions: read_json(&directory.join("companions.json"))?,
+            guild_rules: guild_rules(&directory.join("guild_rules.json"))?,
             workshop: Default::default(),
             document_texts,
             villager_services,
@@ -248,5 +249,62 @@ impl RuntimeCatalog {
         self.quest_actors = rules.quest_actors;
         self.combat.apply_npc_rules(rules.npcs);
         Ok(())
+    }
+}
+
+fn guild_rules(path: &Path) -> io::Result<GuildRules> {
+    #[derive(Deserialize)]
+    #[serde(rename_all = "PascalCase")]
+    struct Row {
+        rule: String,
+        step: i32,
+        value: i64,
+    }
+    let mut rules = GuildRules::default();
+    let (mut level, mut money) = (None, None);
+    for row in read_json::<Vec<Row>>(path)? {
+        match row.rule.as_str() {
+            "FounderLevel" => level = i32::try_from(row.value).ok(),
+            "FounderMoney" => money = Some(row.value).filter(|&money| money >= 0),
+            "LevelExp" => {
+                rules.level_exp.insert(row.step, row.value);
+            }
+            "SizeAccounts" => {
+                rules.size_accounts.insert(row.step, row.value);
+            }
+            _ => {}
+        }
+    }
+    rules.founding = level.zip(money);
+    Ok(rules)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn guild_rules_give_the_founding_price_and_the_steps_of_level_and_size() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("guild_rules.json");
+        assert!(guild_rules(&path).unwrap().founding.is_none());
+        fs::write(
+            &path,
+            r#"[{"Id":1,"Rule":"FounderLevel","Step":0,"Value":8},
+                {"Id":2,"Rule":"FounderMoney","Step":0,"Value":1000000},
+                {"Id":3,"Rule":"LevelExp","Step":1,"Value":0},
+                {"Id":4,"Rule":"LevelExp","Step":2,"Value":100},
+                {"Id":5,"Rule":"SizeAccounts","Step":0,"Value":1},
+                {"Id":6,"Rule":"SizeAccounts","Step":1,"Value":40},
+                {"Id":7,"Rule":"SizeAccounts","Step":2,"Value":80}]"#,
+        )
+        .unwrap();
+        let rules = guild_rules(&path).unwrap();
+        assert_eq!(rules.founding, Some((8, 1_000_000)));
+        assert_eq!((rules.next_level_exp(1), rules.next_level_exp(2)), (100, 0));
+        assert_eq!(
+            [1, 39, 40, 80].map(|accounts| rules.size(accounts)),
+            [0, 0, 1, 2]
+        );
     }
 }
