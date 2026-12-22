@@ -363,6 +363,8 @@ pub struct NpcTemplate {
     /// An object NPC whose body stops knockbacks and dashes (`isObjectNpc` with
     /// `cannotPassThrough`).
     pub obstacle: bool,
+    /// `elite`: made for a party (see `tera_assets::enemy_tier`).
+    pub elite: bool,
 }
 
 #[derive(Clone, Copy, Deserialize, Serialize)]

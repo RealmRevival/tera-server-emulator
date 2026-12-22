@@ -154,7 +154,7 @@ Only desktop testers mark checkboxes. Source keys stay in Markdown comments. Unr
 ## Landing of debuffs (2026-12-22)
 
 - Catalog format 72 keeps the `property` of abnormalities and merges what GF strips from the skills: landing rate, force and time per target size (`combat/skills/abnormality_landing.tsv`, `combat/npc/abnormality_landing.tsv`). NPC skills keep the time of each abnormality. Strength, resistance, immune categories and forgetting time of 22,508 of 25,979 NPC templates come from `combat/npc/reaction_stats.tsv`. Of the others, 79 bosses (a `BossGage` entry, or `elite`, `showAggroTarget` and at least a billion HP) have the values its bosses share, and the rest use its first row (the most common monster). The formula covers growing resistance and a factor for several targets.
-- Unit tests use worked numbers of that server's formula. Encrypted scenarios cover a landed, a resisted and a refused debuff on a monster and a boss, and a player who resists. The messages in the client are unverified on desktop.
+- Unit tests use worked numbers. Encrypted scenarios cover a landed, a resisted and a refused debuff on a monster and a boss, and a player who resists. The messages in the client are unverified on desktop.
 
 ## Reactions of players (2026-12-22)
 
@@ -179,6 +179,10 @@ Only desktop testers mark checkboxes. Source keys stay in Markdown comments. Unr
 ## Physical and magical stats of monsters (2026-12-22)
 
 - `combat/npc/type_stats.tsv` holds the physical and magical attack and defence of 521 templates; catalog format 81 adds the type factors and damage type of NPC skills. Both enter the damage formula in both directions and between NPCs, with the changes abnormalities make. Unit tests cover the numbers, the table, the extraction and a debuffed monster; an encrypted scenario takes a magical hit with and without magical defence. 3,471 GF-only templates have no source and count as having none. Unverified on desktop.
+
+## Levels and class ratios in damage (2026-12-22)
+
+- The level gap, the class ratios against solo, light party and elite monsters, and the balance of low-level classes end the damage formula. Catalog format 83 adds the `elite` flag of NPC templates. Unit tests cover the tables, both directions, the 80% limit, NPCs among themselves and players among themselves; an encrypted scenario fights an elite monster three levels above both ways. 515 elite templates only GF has may belong to a smaller group. Unverified on desktop.
 
 ## Enchanting and repair (2026-12-22)
 

@@ -19,6 +19,9 @@ Compact TSV tables for server gameplay balance and rules. The `tera-assets` crat
 | `combat/npc/blockable_all_around.tsv` | NPC attacks a block stops from every side (`allDirectionDefence`), per template |
 | `combat/npc/speeds.tsv` | NPC walk and run speeds (`Stat@walkSpeed`/`runSpeed`); the `0 0` row is the default (`60`/`110`) |
 | `combat/npc/abnormality_landing.tsv`, `combat/skills/abnormality_landing.tsv` | How surely a skill puts an abnormality on its target: rate, force (no roll) and duration factor for small, medium and large monsters and players. Unlisted ones land at rate 1. Player rows name a class (last two digits of the template) or one template; NPC skills are written `zone:templates:skills` |
+| `combat/classes/damage_ratios.tsv` | What each class deals to and takes from solo, light party and elite monsters |
+| `combat/classes/level_balance.tsv` | The same by class and level, against every monster; 1 without a row |
+| `combat/npc/elite_tiers.tsv` | Elite NPC templates made for one player or a light party; the other elite ones are for a full party |
 | `combat/npc/type_stats.tsv` | Physical and magical attack and defence of NPC templates and the multiplier of that attack in critical hits; unlisted ones have none |
 | `combat/npc/reaction_stats.tsv` | What decides whether reactions and abnormalities work on an NPC: strength, resistances, knockdown gauge, immune categories and the time after which it forgets repeated abnormalities. The first row (`*`) holds for every unlisted template. The last one lists the newer bosses the older data lacks (a `BossGage` entry, or `elite`, `showAggroTarget` and at least a billion HP) with the values its bosses share |
 | `combat/npc/repeat_resistance.tsv`, `combat/npc/repeat_resistance_steps.tsv` | Resistance a monster grows against a kind of abnormality after the first and each further landing, and templates with another step |

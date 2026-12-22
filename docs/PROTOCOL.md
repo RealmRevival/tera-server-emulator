@@ -12,7 +12,7 @@
 | `S_RESULT_REPAIR_ITEM` | contract, success, instance, template |
 | `S_UNREGISTER_REPAIR_ITEM` | contract, instance, template, whether the item can evolve and be enchanted next |
 Chance kinds: 0 base, 1 experience, 2 failure bonus, 6 total. After a result the server registers the item again for the next attempt.
-Both contracts are refused with `SMT_CANNOT_CONTINUE_CONTRACT` while the player moves, acts, gathers, rides or is dead (a Pegasus flight should refuse them too). Moving counts as a `C_PLAYER_LOCATION` within the last second whose `MoveType` is not 7 (stop): in a recorded client session every gap of more than a second after such a report contains a skill, and skills cut a run short without a stop. Once open, a window survives moving and hits; death and travel close it. A refused enchant closes its contract. A refused repair does not: the server ignores the outcome there and leaves the window as it is.
+Both contracts are refused with `SMT_CANNOT_CONTINUE_CONTRACT` while the player moves, acts, gathers, rides, flies on a Pegasus or is dead. Moving counts as a `C_PLAYER_LOCATION` within the last second whose `MoveType` is not 7 (stop): in a recorded client session every gap of more than a second after such a report contains a skill, and skills cut a run short without a stop. Once open, a window survives moving and hits; death and travel close it. A refused enchant closes its contract. A refused repair does not: the server ignores the outcome there and leaves the window as it is.
 
 ## Travel (2026-12-22)
 
@@ -131,7 +131,6 @@ The steps for **To Soothe a Crying Child** grant the damaged doll and sewing kit
 - `Stacks` is 1 for an abnormality that does not stack. A stack counter sends `S_ABNORMALITY_BEGIN` and `S_ABNORMALITY_REFRESH` as it grows. At its threshold the triggered abnormality begins first; the counter then sends its end or a refresh with the stacks that are left, never the threshold itself when it loses stacks.
 - An abnormality without a time limit is sent with a duration of 2,147,483,647 ms.
 - After `S_SPAWN_ME` the server sends `S_ABNORMALITY_BEGIN` for every running abnormality with its remaining time and stacks, on login and after each teleport. `S_ABNORMALITY_END` for those that ran out while the client was loading comes just before; between `S_LOAD_TOPO` and `C_LOAD_TOPO_FIN` no abnormality frames are sent.
-- After `S_SPAWN_ME` the server sends `S_ABNORMALITY_BEGIN` for every running abnormality with its remaining time and stacks, on login and after each teleport.
 
 ## Resisted abnormalities (2026-12-22)
 
@@ -319,7 +318,7 @@ A C# headless client exercised the Rust server on isolated ports and a disposabl
 
 ## 8. Live First-Login Findings
 
-The original GF `115.02` client completed version check, login, topology loading, movement, and NPC contact. The trace shows `C_DIALOG_EVENT` immediately after the dialog response and the old server's corresponding `S_DIALOG_CLOSE`. It also confirms 21-byte `C_SHOW_ITEMLIST` requests and separate requests for coupon and claimable-item lists. The updated schemas, local behavior, and retest checklist are in [First Login and Client Panels](CLIENT_UI.md).
+The original GF `115.02` client completed version check, login, topology loading, movement, and NPC contact. The trace shows `C_DIALOG_EVENT` immediately after the dialog response and the server's corresponding `S_DIALOG_CLOSE`. It also confirms 21-byte `C_SHOW_ITEMLIST` requests and separate requests for coupon and claimable-item lists. The updated schemas, local behavior, and retest checklist are in [First Login and Client Panels](CLIENT_UI.md).
 
 ### Dialog, quest updates, and contract wire layouts
 

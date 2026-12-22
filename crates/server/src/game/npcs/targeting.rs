@@ -314,6 +314,7 @@ impl NpcRegistry {
             npc.template.level,
             npc.template.defence,
             npc.template.size,
+            npc.template.elite,
         );
         Some((
             self.catalog.as_deref().map_or(defender, |catalog| {

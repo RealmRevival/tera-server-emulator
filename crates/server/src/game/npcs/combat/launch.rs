@@ -123,6 +123,7 @@ impl SpawnedNpc {
             self.template.key.template_id,
             self.template.level,
             self.template.attack,
+            self.template.elite,
         );
         let npc_gid = self.game_id;
         let npc_xyz = self.xyz;

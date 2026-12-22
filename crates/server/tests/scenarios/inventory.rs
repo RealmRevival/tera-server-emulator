@@ -575,9 +575,14 @@ async fn gear_reaches_the_stat_update_and_damage_by_its_authored_rates() {
             ..Default::default()
         })
         .await;
-    // Attack 980 to 1,089 x 3 x 1.58 x 10 / 100 defence, raised by 24,003 / 100,000.
+    // Attack 980 to 1,089 x 3 x 1.58 x 10 / 100 defence, raised by 24,003 / 100,000, times 1.2
+    // against ordinary monsters and 1.44 at this level.
     let hit = alice.receive_next::<S_EACH_SKILL_RESULT>().await;
-    let (low, high) = if hit.Crit { (1_040, 1_156) } else { (576, 640) };
+    let (low, high) = if hit.Crit {
+        (1_797, 1_998)
+    } else {
+        (995, 1_106)
+    };
     assert!((low..=high).contains(&hit.Value), "{}", hit.Value);
     drop(alice);
     server.await.unwrap();

@@ -43,6 +43,7 @@ struct Template {
     obstacle: bool,
     /// `basicActionId`: whose reactions it plays.
     body: u32,
+    elite: bool,
 }
 
 impl Template {
@@ -151,7 +152,7 @@ impl WorldNpcs {
             let name = npc.name.replace(['\t', '\r', '\n'], " ");
             writeln!(
                 npcs,
-                "{zone}\t{template_id}\t{}\t{}\t{}\t{:.3}\t{}\t{name}\t{}\t{}\t{}\t{}\t{}\t0\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
+                "{zone}\t{template_id}\t{}\t{}\t{}\t{:.3}\t{}\t{name}\t{}\t{}\t{}\t{}\t{}\t0\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
                 npc.shape_id,
                 npc.level,
                 npc.max_hp,
@@ -174,6 +175,7 @@ impl WorldNpcs {
                 npc.despawn_script_id,
                 u8::from(npc.obstacle),
                 npc.body,
+                u8::from(npc.elite),
             )?;
         }
         npcs.flush()?;
@@ -313,6 +315,7 @@ fn read_templates(doc: &Document) -> io::Result<BTreeMap<NpcKey, Template>> {
                     scale,
                     body: attrs.number("basicActionId"),
                     villager: matches!(attrs.value("villager"), Some(Value::Bool(true))),
+                    elite: matches!(attrs.value("elite"), Some(Value::Bool(true))),
                     level: stat.integer("level", 1).max(1),
                     // Some templates author fractional HP (weak critters have 0.83),
                     // which rounds up to a single hit point.

@@ -48,7 +48,7 @@ Everything below passes headless or encrypted loopback tests but has not been co
 - [ ] Shield abnormalities show the absorb text and disappear when used up; party members see each other's buffs.
 - [ ] **Abnormality lifecycle**: a stance change swaps both of its icons; a potion keeps its remaining time over a teleport and a relog; death removes ordinary buffs and keeps Adoration; stack counters show their number.
 - [ ] Class combo chains, starting with the Warrior Scythe and the Brawler Quick Dash follow-ups. [Skill connections](docs/PROTOCOL.md#skill-connections-and-combo-chains-2026-12-04)
-- [ ] Damage and critical numbers: 26 (52 critical) for a level 3 Warrior's first combo hit on Varkas, 49 for Varkas's basic attack.
+- [ ] Damage and critical numbers: 46 (92 critical) for a level 3 Warrior's first combo hit on Varkas, 59 for Varkas's basic attack.
 - [ ] Fireball, Backstep and Anya's Doll rendering; launch and hit timing, NPC HP bars, cooldown sweeps and passive labels.
 - [ ] A knockdown by Varkas and its position reports, getting up with Retaliate and by moving, the death panel, revive and applied equipment.
 - [ ] Combat stance: weapons draw when hit while idle or when a party member in the zone is hit, and sheathe after 15 s without PvE damage while kiting.
@@ -123,6 +123,8 @@ Everything below passes headless or encrypted loopback tests but has not been co
 - [ ] Perfect blocks with their counter-hit, attack skills that block while they run (`Defence@superArmor`), effects triggered by a block (passivities 210 and 252, abnormality effects 181-184), and the animations of a broken guard and Shield Wall.
 - [ ] Grant the passivities of crystals, item options, randomly drawn enchant effects and masterwork gear; each needs state saved per item. Crystals also need the rule that only the first passivity of a kind works.
 - [x] Physical and magical attack and defence of 521 end-game monsters, with the type factors of NPC skills and the abnormalities that change them.
+- [x] Level gap, class ratios and low-level balance of finished hits.
+- [ ] The level gap of the critical chance for attacking monsters and between players, and the level compensation of some dungeons.
 - [ ] Such stats for the bosses only GF has (no source), monster HP above 2,147,483,647 (cut by the extractor), the resistance cut of Debilitate and four other class debuffs (GF ships 0), and abnormalities on the power, endurance and critical stats of monsters.
 - [ ] Masterwork stat bonuses (need state per item), and the base value record the client reads for Mahtnan and Frost Flower gear.
 - [ ] Passivity conditions on the kind of reaction (stagger, knockdown), abnormalities of the target and critical hits taken; internal cooldowns. The strength of applied and received abnormalities (162, 228), damage reflection (203), HP and MP over time from gear (51, 52), critical resistance (105, 111), healing received (110, 169) and summon bonuses (227).
@@ -141,12 +143,10 @@ Everything below passes headless or encrypted loopback tests but has not been co
 
 - [ ] Enchanting and repair (contracts 88 and 95) run headless; confirm the windows on desktop. Missing: costs and chances of enchant rows 1125 to 1144 and of 1103, 1106, 1109 and 1112 from +10 (no source), item experience, additives and protection items, enchant scrolls, the announcement of high enchants.
 - [ ] Dismantling (contract 90) runs headless; confirm it on desktop, refuse running players, and check crystals once items have sockets.
-- [ ] Item grants other than dismantling merge without regard to `ItemData@maxStack`, so items that do not stack share a slot.
-- [ ] Dismantling, unlocking the extra pocket (its expansion runs), presets, binding and combining through the client's own requests (no stand-in remains since the custom chat commands were removed).
+- [ ] Unlocking the extra pocket (its expansion runs), presets, binding and combining through the client's own requests (no stand-in remains since the custom chat commands were removed).
 - [ ] The remaining GM commands by category (118 of 513 in scope; the NPC and inventory basics run), next character and quest tools.
 - [ ] The rest of guilds: applications and the recruitment board, the introduction, perks, levels and funds, emblems, wars and the guild bank. Founding, members, ranks, the announcement and chat run.
-- [ ] Persistent equipment progression, storage and broker flows; player trade (no `C_ADD_TRADE_BAG` layout) needs GF captures.
-- [ ] Persistent equipment progression, storage, broker and guild flows.
+- [ ] Persistent equipment progression, storage and broker flows. Player trade runs headless; confirm it on desktop.
 - [ ] Player trade: history (`C_SHOW_TRADE_LOG`, `C_SHOW_TRADE_ITEM`), locking offered items, time-limited items, refusing outlaws (the server has no outlaw state) and a desktop check; trading items and money runs. Known race: a confirmation sent just before the other side's change arrives confirms the changed offer, because `C_TRADE_BAG_DONE` names no version of the offer.
 - [ ] Party rolls for class-restricted (`rareClass`) and bind-on-pickup (`methodBound`) items and gold bidding; dice rolls for rare drops run.
 - [ ] Party dungeons: weekly limits, clear rewards (`DungeonClearCompensation`) and the native clear notice (`S_DUNGEON_CLEAR`, no known layout); daily entry limits, level and item level checks and clear counts run.

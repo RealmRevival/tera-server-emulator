@@ -4,7 +4,7 @@ This audit reviews the Rust server against the GF `115.02` client data and proto
 
 ## Method
 
-- The GF opcode table defines 408 client packet types that the Rust handler registry does not yet route. Most belong to systems outside this audit (servants, vendor trade, cards, battlegrounds, guilds).
+- The GF opcode table defines client packet types that the Rust handler registry does not yet route ([opcode registry](OPCODE_REGISTRY.md)). Most belong to systems outside this audit (cards, battlegrounds).
 - The Rust handler registry in `crates/server/src/handlers.rs` was compared against that list for the three areas.
 - Quest coverage comes from `unsupported_quests.json` in the generated catalog. That file lists every quest task the extractor cannot map to a supported kind.
 - Player skill coverage comes from the `type` of every `SkillData` row in the GF DataCenter.
@@ -49,5 +49,4 @@ Remaining task families include timed or multi-node gathering, unsupported condi
 
 1. Verify the newly supported quest tasks and revive cancellation on the GF desktop.
 2. Implement server-issued reactions and bounded position updates. Verify abnormality tooltip rendering and dynamic values.
-3. Verify GF warehouse requests and sort order. Implement dismantling, pocket expansion, presets, binding and combining.
-3. Verify the warehouse sort order. Check dismantling on the GF desktop. Implement pocket expansion, presets, binding, combining and repair.
+3. Verify the warehouse sort order. Check dismantling on the GF desktop. Implement the extra pocket's requests, presets, binding and combining.
