@@ -49,17 +49,18 @@ impl Visit {
 
     pub(crate) fn set_block_stance(&self, stance: Option<crate::online::BlockStance>) {
         if let Some(player) = self.online.lock().players.get_mut(&self.character().Id) {
-            player.block.stance = stance;
+            player.block = stance;
         }
     }
 
-    /// Whether the player's last block allows a follow-up skill; `spend` uses it up.
-    pub(crate) fn block_follow_up(&self, spend: bool) -> bool {
+    /// Whether the block the player holds has stopped an attack, which opens its follow-ups.
+    pub(crate) fn block_succeeded(&self) -> bool {
         self.online
             .lock()
             .players
-            .get_mut(&self.character().Id)
-            .is_some_and(|player| player.block.follow_up(std::time::Instant::now(), spend))
+            .get(&self.character().Id)
+            .and_then(|player| player.block)
+            .is_some_and(|stance| stance.succeeded)
     }
 
     pub(crate) fn combat_stats(&self) -> CombatStats {

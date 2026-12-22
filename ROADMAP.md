@@ -37,11 +37,11 @@ Everything below passes headless or encrypted loopback tests but has not been co
 
 ### Combat
 
-- [ ] **Blocking** (Lancer Shield Defence first): a frontal hit plays the block reaction (`S_DEFEND_SUCCESS`) and deals no damage; a hit from behind lands; the RE bar drops about 100 per second while blocking, the block breaks at 0 RE after about 15 s, and RE regenerates again 3 s after release.
+- [ ] **Blocking** (Lancer Shield Defence first): a frontal hit plays the block reaction (`S_DEFEND_SUCCESS`) and deals no damage; a hit from more than 60° to the side or from behind lands; the RE bar drops about 100 per second while blocking, the block breaks at 0 RE after about 15 s, and RE regenerates again 3 s after release.
 - [ ] **Unblockable attacks**: monster skills flagged `ignoreDefence` (and areas with `subIgnoreDefence`) hurt through a held block.
-- [ ] **Block follow-ups**: Riposte and the Warrior follow-ups are refused without a block, work once right after a block, and the 2 s window feels right. Berserker and Warrior blocks (no stamina cost) still hold.
+- [ ] **Block follow-ups**: Riposte and the Warrior follow-ups are refused without a block and after letting go of it, and work once while the block that stopped a hit is still held. Berserker and Warrior blocks (no stamina cost) still hold.
 - [ ] **Anger mode and aggro**: Stepstone monsters never show the enrage icon; a monster with an authored gauge enrages, runs faster and plays its anger works; boss side and rear works fire; a second player takes aggro only by out-damaging the bonus.
-- [ ] Held charge limits, the block arc and the 2 s follow-up window; Valkyrie runemarks (`S_WEAK_POINT`) and their detonation.
+- [ ] Held charge limits and the 60° block arc; Valkyrie runemarks (`S_WEAK_POINT`) and their detonation.
 - [ ] Shield abnormalities show the absorb text; party members see each other's buffs.
 - [ ] Class combo chains, starting with the Warrior Scythe and the Brawler Quick Dash follow-ups. [Skill connections](docs/PROTOCOL.md#skill-connections-and-combo-chains-2026-12-04)
 - [ ] Damage and critical numbers: 26 (52 critical) for a level 3 Warrior's first combo hit on Varkas, 49 for Varkas's basic attack.
@@ -98,7 +98,8 @@ Everything below passes headless or encrypted loopback tests but has not been co
 - [ ] Aggro-rank or skill-used target expressions in `ShorttermTarget` triggers.
 - [ ] NPC fights beyond allies against monsters: monsters that start fights with allies, party orders (`Cooperation`), and ally death and respawn rules (allies stop at 1 HP for now).
 - [ ] Action-specific hit cylinders and the projection geometry of other skill categories (walk reachability, path graphs, object-NPC body collision, height snapping, the speed check and fall recall are in place).
-- [ ] Validate damage formulas, direction quadrants, rounding, per-NPC critical stats, effect stacking, conditional passivities and further glyph and abnormality types against GF evidence. [Hardcoded value audit](docs/GENERALIZATION.md#hardcoded-value-audit-2026-12-03)
+- [ ] The damage, stamina cost and ally protection of blocked hits (a block now absorbs the whole hit unless a cap is set).
+- [ ] Validate damage formulas, rounding, per-NPC critical stats, effect stacking, conditional passivities and further glyph and abnormality types against GF evidence. [Hardcoded value audit](docs/GENERALIZATION.md#hardcoded-value-audit-2026-12-03)
 
 ## Quests and world content
 

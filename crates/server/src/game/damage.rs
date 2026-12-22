@@ -53,16 +53,12 @@ pub enum Direction {
 }
 
 impl Direction {
-    /// Direction from the defender's heading (TERA units, 65536 per turn) to the attacker.
-    /// Quadrants of 90° are an emulator assumption.
+    /// Side of the defender's heading the attacker stands on, in quadrants of 90°.
     pub fn from_positions(defender: [f32; 3], heading: i16, attacker: [f32; 3]) -> Self {
-        let angle = angle_from_facing(defender, heading, attacker);
-        if angle <= std::f32::consts::FRAC_PI_4 {
-            Self::Front
-        } else if angle >= 3.0 * std::f32::consts::FRAC_PI_4 {
-            Self::Back
-        } else {
-            Self::Side
+        match turn_to(defender, heading, attacker).unsigned_abs() {
+            0..0x2000 => Self::Front,
+            0x2000..0x6000 => Self::Side,
+            _ => Self::Back,
         }
     }
 
@@ -73,6 +69,15 @@ impl Direction {
             Self::Back => 2,
         }
     }
+}
+
+/// Turn from the defender's heading to the attacker in TERA units (65,536 per turn). An attacker
+/// on the defender's exact position counts as standing toward heading 0.
+pub fn turn_to(defender: [f32; 3], heading: i16, attacker: [f32; 3]) -> i16 {
+    /// Just under 32,768 / π, so that a half turn still fits.
+    const UNITS_PER_RADIAN: f32 = 10_430.219;
+    let angle = (attacker[1] - defender[1]).atan2(attacker[0] - defender[0]);
+    ((angle * UNITS_PER_RADIAN) as i16).wrapping_sub(heading)
 }
 
 /// Angle in radians (0 to π) between the defender's facing and the direction to the attacker;
@@ -570,6 +575,20 @@ mod tests {
             Direction::from_positions([0.0; 3], 0, [0.0, 100.0, 0.0]),
             Direction::Side
         );
+    }
+
+    #[test]
+    fn quadrants_meet_at_an_eighth_of_a_turn() {
+        // The attacker stands toward heading 0; the defender turns away from it.
+        let side = |heading| Direction::from_positions([0.0; 3], heading, [100.0, 0.0, 0.0]);
+        for sign in [-1, 1] {
+            assert_eq!(side(sign * 0x1fff), Direction::Front);
+            assert_eq!(side(sign * 0x2000), Direction::Side);
+            assert_eq!(side(sign * 0x5fff), Direction::Side);
+            assert_eq!(side(sign * 0x6000), Direction::Back);
+        }
+        assert_eq!(side(i16::MIN), Direction::Back);
+        assert_eq!(turn_to([0.0; 3], 0, [-1.0, 0.0, 0.0]), 32_767);
     }
 
     #[test]

@@ -68,13 +68,17 @@ pub(super) fn resolve_attack_hit(
         };
         let target_gid = target.game_id();
         let target_xyz = [target.x, target.y, target.z];
-        let blocked = target.block.stance.filter(|stance| {
-            stance.covers(target_xyz, target.heading, npc_xyz)
+        let heading = target.heading;
+        let blocked = target.block.as_mut().filter(|stance| {
+            stance.covers(target_xyz, heading, npc_xyz, attack.blockable_all_around)
                 && !attack.ignores_block(impact, player_body(target_xyz))
+        });
+        let blocked = blocked.map(|stance| {
+            stance.succeeded = true;
+            *stance
         });
         let block_cap = target.incoming_stats.block_damage_reduction;
         let defend_frame = blocked.and_then(|stance| {
-            target.block.succeeded_at = Some(impact.at);
             S_DEFEND_SUCCESS {
                 GameId: target_gid,
                 SkillId: stance.skill_id,

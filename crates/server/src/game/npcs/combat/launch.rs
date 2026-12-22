@@ -213,6 +213,11 @@ impl SpawnedNpc {
         impacts.reverse();
         let categories = skill.categories.clone();
         let ignore_defence = skill.ignore_defence;
+        let blockable_all_around = tera_assets::npc_blockable_all_around(
+            self.template.key.hunting_zone_id,
+            self.template.key.template_id,
+            skill.skill_id,
+        );
         self.next_attack_at = Some(now + cooldown);
         self.attacks_started = self.attacks_started.wrapping_add(1);
         *next_action_id = next_action_id.wrapping_add(1).max(1);
@@ -224,6 +229,7 @@ impl SpawnedNpc {
                 skill_id,
                 categories,
                 ignore_defence,
+                blockable_all_around,
                 action_id,
                 attacker,
                 impacts,

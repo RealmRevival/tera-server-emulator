@@ -123,10 +123,10 @@ Only desktop testers mark checkboxes. Source keys stay in Markdown comments. Unr
 
 ## Blocking (2026-12-11)
 
-- Holding a GF defence skill blocks NPC attacks from the front half, or from every side when the skill authors `allDirection`. A blocked hit deals no damage and broadcasts `S_DEFEND_SUCCESS`.
+- Holding a GF defence skill blocks NPC attacks from up to 60° to each side of the front, or from every side when the skill authors `allDirection` or the attack is listed in `blockable_all_around.tsv`. A blocked hit deals no damage and broadcasts `S_DEFEND_SUCCESS`.
 - Catalog format 19: a held block spends its authored stamina each interval (Lancer Shield Defence 50 RE every 500 ms) and breaks when the pool cannot pay. Spending stamina holds regeneration for `stRecoveryDelay` (3 s on Lancer and Warrior skills, 1 s on Evasive Roll; `combat/resources/recovery_delays.tsv`), so a Lancer can block for about 15 s. A block lasts until it is released or its stamina runs out; other held skills still end after 8 s.
-- NPC skills with `ignoreDefence` (5,605 attacks) and areas with `subIgnoreDefence` (841) pass through blocks. Skills with `afterDefenceSuccess="onlyAfter"` (146, Riposte and the Warrior follow-ups) need a block in the last 2 s (an emulator assumption) and spend it.
-- Encrypted loopback covers the frontal block, a hit from behind, an unblockable hit, the follow-up gate and the stamina drain; desktop rendering is unverified. Duel opponents block each other too. Not modelled: forced monster attacks after repeated blocks.
+- NPC skills with `ignoreDefence` (5,605 attacks) and areas with `subIgnoreDefence` (841) pass through blocks. Skills with `afterDefenceSuccess="onlyAfter"` (146, Riposte and the Warrior follow-ups) need the block that stopped an attack to be still held; starting them ends it.
+- Encrypted loopback covers the frontal block, hits from 75° and from behind, an attack blockable from behind, an unblockable hit, the follow-up gate and the stamina drain; desktop rendering is unverified. Duel opponents block each other too. Not modelled: forced monster attacks after repeated blocks.
 
 ## Party buffs, shields and changed bag slots (2026-12-11)
 

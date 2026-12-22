@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 use crate::table::rows;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::OnceLock;
 /// NPC critical stats (`combat/npc/critical.tsv`).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -115,6 +115,30 @@ pub fn npc_anger_rates(hunting_zone_id: u16, template_id: u32) -> [f64; 3] {
         .get(&(hunting_zone_id, template_id))
         .copied()
         .unwrap_or([1.0; 3])
+}
+
+/// Whether a block stops the attack `skill_id` of an NPC template from every side, not only from
+/// the front (`combat/npc/blockable_all_around.tsv`).
+pub fn npc_blockable_all_around(hunting_zone_id: u16, template_id: u32, skill_id: u32) -> bool {
+    static TABLE: OnceLock<HashSet<(u16, u32, u32)>> = OnceLock::new();
+    TABLE
+        .get_or_init(|| {
+            rows(crate::tables::NPC_BLOCKABLE_ALL_AROUND)
+                .flat_map(|row| {
+                    let (zone, template) = (row.get(0), row.get(1));
+                    row.text(2)
+                        .split(',')
+                        .map(|skill| {
+                            let skill = skill.parse().unwrap_or_else(|_| {
+                                panic!("{}:{}: invalid skill", row.name, row.line)
+                            });
+                            (zone, template, skill)
+                        })
+                        .collect::<Vec<_>>()
+                })
+                .collect()
+        })
+        .contains(&(hunting_zone_id, template_id, skill_id))
 }
 
 /// HP bar count of a boss gauge (`combat/boss_gauge_layers.tsv`), when it has more than one.

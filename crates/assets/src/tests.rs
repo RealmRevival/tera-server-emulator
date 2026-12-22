@@ -144,6 +144,21 @@ fn registered_tables_have_unique_paths_headers_and_consistent_width() {
 }
 
 #[test]
+fn attacks_blockable_from_every_side() {
+    assert!(npc_blockable_all_around(9, 5006, 1106));
+    assert!(npc_blockable_all_around(9, 5006, 2150));
+    assert!(!npc_blockable_all_around(9, 5006, 1101));
+    assert!(!npc_blockable_all_around(9, 502, 1106));
+    // Gunner (class 9) shots of every race; Warriors have none.
+    let shot = table::rows(tables::SKILL_BLOCKABLE_ALL_AROUND)
+        .find(|row| row.get::<i32>(0) == 9)
+        .unwrap()
+        .get(1);
+    assert!(blockable_all_around(11010, shot) && blockable_all_around(10410, shot));
+    assert!(!blockable_all_around(10101, shot));
+}
+
+#[test]
 fn gameplay_registry_covers_every_tsv() {
     use std::{
         collections::BTreeSet,
