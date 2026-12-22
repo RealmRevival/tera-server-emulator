@@ -662,7 +662,7 @@ pub async fn list(db: Database, catalog: &RuntimeCatalog, visit: &Visit) -> io::
     .encode()
 }
 
-fn unix_seconds() -> i64 {
+pub(crate) fn unix_seconds() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |elapsed| elapsed.as_secs() as i64)

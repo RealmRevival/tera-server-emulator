@@ -20,11 +20,11 @@ use aes::{
 };
 pub use cache::{
     AbnormalityStackTrigger, AbnormalityTick, Achievement, AchievementCondition, BranchOption,
-    ConditionalPassive, EncounterSpawn, HpChange, JournalQuest, JournalTask, LearnableSkill,
-    QuestNpc, QuestPosition, QuestReward, QuestRewardItem, QuestWorkObject, RuntimeCatalog,
-    ShopCatalogItem, StatEffect, StatLink, TaskKind, TickResource, VILLAGER_SERVICE_BANKER,
-    VILLAGER_SERVICE_MERCHANT, VILLAGER_SERVICE_SKILL_TRAINER, WorkNpcSpawn, WorkOutcome,
-    current_ranks, skill_rank_key,
+    CompanionTemplate, Companions, ConditionalPassive, EncounterSpawn, HpChange, JournalQuest,
+    JournalTask, LearnableSkill, QuestNpc, QuestPosition, QuestReward, QuestRewardItem,
+    QuestWorkObject, RuntimeCatalog, ShopCatalogItem, StatEffect, StatLink, TaskKind, TickResource,
+    VILLAGER_SERVICE_BANKER, VILLAGER_SERVICE_MERCHANT, VILLAGER_SERVICE_SKILL_TRAINER,
+    WorkNpcSpawn, WorkOutcome, current_ranks, skill_rank_key,
 };
 pub use combat::{
     CombatCatalog, ConfiguredNpcRule, ConfiguredSpawn, DamageType, HitCylinder, LootRule,
@@ -50,7 +50,7 @@ use flate2::{Compression, read::ZlibDecoder, write::ZlibEncoder};
 pub use interactions::{
     ActorTemplate, GatheringNode, QuestActor, QuestActorService, distance_squared,
 };
-pub use items::{EquipmentCombatStats, ItemCatalog, ItemUseEffect};
+pub use items::{CompanionItem, EquipmentCombatStats, ItemCatalog, ItemUseEffect};
 use std::{
     io::{self, Read, Write},
     ops::Range,

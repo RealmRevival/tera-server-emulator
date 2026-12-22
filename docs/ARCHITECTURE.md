@@ -41,7 +41,7 @@ Rust session mailboxes deliver peer and social frames through the owning session
 
 Inventory movement, sort, stack removal and quest abandonment use scoped transactions. `inventory/changes.rs` owns the shared wallet and stack operations. The caller rolls back a rejected batch. Quest savepoints allow one rejected transition to leave other accepted transitions intact. Recovery counts owned copies across the bag, vault and equipment. Consumption draws from the bag only. The runtime catalog reads normalized metadata and uses the binary DataCenter reader as a fallback for equipment classifications and class skill grants.
 
-Map transfer clears interaction state before the client acknowledges the new topology. Gathering attempts, temporary contracts, document and NPC windows, actor references and companion movement deadlines belong to one map load. Dialog IDs continue across loads. Shared NPC conversations use a weak reference to the work channel created for that presence, so reentry between simulation ticks releases the old conversation.
+Map transfer clears interaction state before the client acknowledges the new topology. Gathering attempts, temporary contracts, document and NPC windows, actor references and follower movement deadlines belong to one map load. Dialog IDs continue across loads. Shared NPC conversations use a weak reference to the work channel created for that presence, so reentry between simulation ticks releases the old conversation.
 
 The Rust storefront keeps quoted lines until the player closes the store, settles the basket or changes maps. The runtime catalog defines range and price rules. SQLite applies gold, exact-stack sales and purchases atomically, and the session clears the basket after settlement.
 
@@ -137,7 +137,7 @@ The export also includes villager dialogue keys and service classifications, ach
 
 ### Catalog validation
 
-`validate --catalog` checks the catalog and extraction format versions, requires all 28 data files, and checks their counts, selected record keys and relationships. The server requires catalog format 46. It retains branch choices and validates reachable endings on load and after world stage updates. Manifests include sizes and SHA-256 digests for every data file and a SHA-256 digest for the unpacked source image.
+`validate --catalog` checks the catalog and extraction format versions, requires all 30 data files, and checks their counts, selected record keys and relationships. The server requires catalog format 77. It retains branch choices and validates reachable endings on load and after world stage updates. Manifests include sizes and SHA-256 digests for every data file and a SHA-256 digest for the unpacked source image.
 
 `audit --input --catalog` additionally checks the full extraction against the manifest and reports unresolved references by source table, record and field. The checked relationships cover NPC placements, quest prerequisites and objectives, work-object destinations, skill redirects and grants, item references, villager records, achievements, recipes and crest passivities. Unresolved references remain visible for investigation, including references to targets outside the current projection. File corruption, missing files, incompatible formats and structural inconsistencies fail validation. Audits write JSON to standard output or to a new file selected by `--output`.
 
@@ -233,7 +233,7 @@ The GF server uses the world rules compiled from [assets/world](../assets/world/
 | `TERA_DB_PATH` | SQLite database, default `data/tera.db`. |
 | `TERA_SOLO_ZONES` | Comma-separated zone IDs that get a private world instance per visit. |
 | `TERA_WORLD_CONTENT_PATH` | JSON file with NPC phases, fallback placements, work effects, visual bindings and teleport destinations; replaces the tables and corrections. |
-| `TERA_GAMEPLAY_RULES_PATH` | JSON file with storefronts, gathering nodes, companions, quest actors and other local rules (below). |
+| `TERA_GAMEPLAY_RULES_PATH` | JSON file with storefronts, gathering nodes, quest actors and other local rules (below). |
 | `TERA_FALLBACK_USAGE_PATH` | Runtime fallback report, default `data/fallback_usage.json`, refreshed every 30 seconds and at shutdown. |
 | `TERA_PACKET_TRACE_PATH` | Writes a TSV trace of every packet for desktop investigations. |
 | `TERA_TRACE_WORK_TRAVEL` | `1` logs the interval between a work-object departure script and the topology load. |
@@ -262,10 +262,6 @@ The GF server uses the world rules compiled from [assets/world](../assets/world/
     "PrepareMs": 3000,
     "RespawnMs": 30000
   }],
-  "Companions": [{
-    "ItemId": 900003,
-    "Template": {"HuntingZoneId": 9, "TemplateId": 92}
-  }],
   "QuestActors": [{
     "Name": "Stepstone Guide",
     "Template": {"HuntingZoneId": 9, "TemplateId": 93},
@@ -277,7 +273,7 @@ The GF server uses the world rules compiled from [assets/world](../assets/world/
 }
 ```
 
-An omitted or zero storefront price disables that direction; an `Npc` lets players open the storefront by talking to that actor. A gathering node's stable `Id` keys each character's cooldown. Using a configured companion item registers it, and an actor template may override `ShapeId`; summoning waits for the client's own request.
+An omitted or zero storefront price disables that direction; an `Npc` lets players open the storefront by talking to that actor. A gathering node's stable `Id` keys each character's cooldown.
 
 ### World-content tables
 
@@ -303,7 +299,7 @@ In an original normalized catalog, `work_objects.json` can still declare `StartS
 | `GatheringNodes` | Unique node `Id`, collection `TemplateId`, `Position`, material `Reward` (`ItemId` and `Amount`), and `RespawnMs`. The cooldown is per character. |
 | `QuestActors` | NPC `Name`, `Template`, `Position`, interaction `Radius`, optional `DialogueTextId`, and optional `Services` (`Banker`, `SkillTrainer`). Quest offers, task contacts and reward groups come from normalized `quests.json`. |
 | `Recipes`, `Vendors`, `Upgrades` | Recipe inputs, outputs and level requirements. Vendors pair nearby NPCs with buy and sell prices. Upgrades specify an item, material, cost, and maximum level. |
-| `Companions`, `ReviveLocations` | Maps an inventory registration item to a friendly NPC template and a zone to a configured revive destination. |
+| `ReviveLocations` | Maps a zone to a configured revive destination. |
 
 Configured quest actors open native quest dialogs, the banker opens the warehouse contract, and the skill trainer sends the character's current skill list. Balances, inventory, gathering cooldowns, quest state, rewards and seller proceeds persist in SQLite.
 

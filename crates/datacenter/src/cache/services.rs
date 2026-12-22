@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-//! Shops, storefronts, companions, gathering nodes and achievements.
+//! Shops, storefronts, gathering nodes and achievements.
 
 use super::*;
 
@@ -24,14 +24,6 @@ impl RuntimeCatalog {
 
     pub fn npc_template_count(&self) -> usize {
         self.combat.npc_template_count()
-    }
-
-    pub fn is_companion_item(&self, item: u32) -> bool {
-        self.companion_items.contains_key(&item)
-    }
-
-    pub fn companion(&self, item: u32) -> Option<ActorTemplate> {
-        self.companion_items.get(&item).copied().flatten()
     }
 
     pub fn gathering_nodes(&self, zone_id: i32) -> &[GatheringNode] {

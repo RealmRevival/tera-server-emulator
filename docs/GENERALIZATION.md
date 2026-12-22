@@ -52,7 +52,7 @@ Open, with the data that can replace them:
 | NPC walk 60, run 160, step 36 and 12 | `npcs.rs` | `NpcData/Template/Stat@walkSpeed`, `@runSpeed` | `combat/npc/speeds.tsv` supplies non-default walk/run pairs with `60`/`110` as the default. |
 | NPC attack fallbacks: damage `level × 18 + 25`, duration 600–10,000 ms, hit delay at least 150 ms | `npcs.rs` | Authored NPC skills | Fallback usage is already recorded. Remove the fallbacks once the catalog covers the observed NPCs. |
 | Player stage duration clamp 150–10,000 ms | `combat/` | Authored stage durations | Same approach as the NPC clamps above. |
-| Companion stop range 95 and speed 220 | `companions.rs` | `WorldData/FollowConfig` (60, 110 and 500) is a candidate | Not yet established that it applies to companions. |
+| Companion stop range 95 and speed 220 | `followers.rs` | `WorldData/FollowConfig` (60, 110 and 500) is a candidate | Not yet established that it applies to companions. |
 | Visibility radius 1,200 and despawn 1,500 | `npcs.rs` | No catalog source found | Keep until a client or catalog source is found. |
 | Party size 5, invitation timeout 30 s, 55 glyph points, 72 warehouse slots, return-to-village point | `party.rs`, `services.rs`, `inventory.rs` | No `WorldData` or `CrestData` field found. `WorldData/VillagePos` and `GlobalSysReturn` hold other return points. | Open. |
 

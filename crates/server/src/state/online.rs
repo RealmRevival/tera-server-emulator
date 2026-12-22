@@ -4,8 +4,10 @@ use std::{
     collections::{BTreeMap, BTreeSet, HashMap, HashSet},
     sync::Arc,
 };
-use tera_protocol::packets::{S_SPAWN_NPC, S_SPAWN_USER};
+use tera_protocol::packets::S_SPAWN_USER;
 use tokio::sync::mpsc;
+
+use crate::followers::{Follower, FollowerKind};
 
 #[derive(Clone)]
 pub struct Player {
@@ -33,10 +35,12 @@ pub struct Player {
     pub avatar: Arc<S_SPAWN_USER>,
     pub heading: i16,
     pub displayed: BTreeSet<i32>,
-    pub companion: Option<S_SPAWN_NPC>,
-    pub displayed_companions: BTreeMap<i32, u64>,
+    /// The escorted NPC and the companion that walk behind this player.
+    pub followers: Vec<Follower>,
+    /// Other players' followers on this player's screen, by game ID, with their owner.
+    pub displayed_followers: BTreeMap<u64, (i32, FollowerKind)>,
     /// Despawns that did not fit this player's full mailbox. They are retried before any
-    /// other peer frame, so a departed avatar or companion never lingers on screen.
+    /// other peer frame, so a departed avatar or follower never lingers on screen.
     pub pending_despawns: Vec<Vec<u8>>,
     pub visible_npcs: HashSet<u64>,
     /// GM protection against incoming damage.

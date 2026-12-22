@@ -297,15 +297,8 @@ fn enchantment_rejects_stale_items_and_rolls_back_materials_and_gold() {
 }
 
 #[test]
-fn companion_registration_and_gathering_are_atomic() {
+fn gathering_is_atomic() {
     let mut db = store();
-    assert!(!db.register_companion(1, 100, None).unwrap());
-    assert!(db.companions(1).unwrap().is_empty());
-    assert!(db.exchange(1, &[(100, 2)], 0).unwrap().is_some());
-    assert!(db.register_companion(1, 100, None).unwrap());
-    assert!(!db.register_companion(1, 100, None).unwrap());
-    assert_eq!(db.companions(1).unwrap(), [100]);
-    assert_eq!(db.items(1, Container::Inventory).unwrap()[0].amount, 1);
     assert!(!db.harvest(1, 5, 200, 0, 1000, 100).unwrap());
     assert!(db.gathering_cooldowns(1).unwrap().is_empty());
     assert!(db.harvest(1, 5, 200, 2, 1000, 100).unwrap());

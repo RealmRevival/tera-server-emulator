@@ -91,7 +91,7 @@ async fn travel_clears_old_interactions_before_topology_acknowledgement() {
     assert_eq!(started.len(), 1);
     assert!(visit.gathering.deadline().is_some());
     visit.contracts.enchant = Some((11, 42));
-    visit.companion_tick = Some(tokio::time::Instant::now());
+    visit.follower_tick = Some(tokio::time::Instant::now());
     let owner = visit.game_id();
     let first = visit.dialogs.read_document(owner, 1, 2).unwrap();
     let page = S_DIALOG::decode(&first[0]).unwrap();
@@ -113,7 +113,7 @@ async fn travel_clears_old_interactions_before_topology_acknowledgement() {
     visit.teleport_to(5, [16260.0, 1253.0, -4410.0], 0).unwrap();
     assert!(visit.gathering.deadline().is_none());
     assert!(visit.contracts.enchant.is_none());
-    assert!(visit.companion_tick.is_none());
+    assert!(visit.follower_tick.is_none());
     visit.handle(opcode::C_LOAD_TOPO_FIN, &[]).unwrap();
     let second = visit.dialogs.read_document(owner, 1, 2).unwrap();
     assert_eq!(second.len(), 1, "no stale document close after reentry");

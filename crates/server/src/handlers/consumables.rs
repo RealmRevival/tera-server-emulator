@@ -235,16 +235,14 @@ async fn use_configured_item(
         frames.extend(inventory::initial(db, catalog, visit).await?);
         return Ok(Some(frames));
     }
-    let companion = catalog.is_companion_item(item);
-    let effect = catalog.items.use_effect(item).cloned();
-    if !companion && effect.is_none() {
-        return Ok(None);
-    }
-    if companion {
-        return register_companion(db, catalog, visit, item, id)
+    if let Some(gives) = catalog.items.companion(item) {
+        return crate::companions::adopt(db, catalog, visit, item, id, gives)
             .await
             .map(Some);
     }
+    let Some(effect) = catalog.items.use_effect(item).cloned() else {
+        return Ok(None);
+    };
     let cooldown_key = catalog
         .items
         .cooldown_group(item)
@@ -253,7 +251,6 @@ async fn use_configured_item(
         return Ok(Some(Vec::new()));
     }
     // The linked common skill's `HpDiff`, `MpDiff` and abnormalities define the effect.
-    let effect = effect.unwrap_or_default();
     let mut vitals = visit.vitals();
     let hp_gain = if effect.hp_diff > 0 {
         let heal_received = visit
@@ -541,28 +538,5 @@ fn finish_recipe_frames(
         visit.broadcast_space_except(&cancel);
         frames.push(cancel);
     }
-    Ok(frames)
-}
-
-async fn register_companion(
-    db: Database,
-    catalog: Arc<RuntimeCatalog>,
-    visit: &Visit,
-    item: u32,
-    db_id: Option<i64>,
-) -> io::Result<Vec<Vec<u8>>> {
-    let owner = visit.character().Id;
-    let registered = with_database(db.clone(), move |db| {
-        db.register_companion(owner, item, db_id)
-            .map_err(io::Error::other)
-    })
-    .await?;
-    if !registered {
-        return system_chat(
-            "Companion registration failed. Check the selected item and registration.",
-        );
-    }
-    let mut frames = inventory::initial(db, catalog, visit).await?;
-    frames.extend(system_chat(&format!("Registered companion #{item}."))?);
     Ok(frames)
 }

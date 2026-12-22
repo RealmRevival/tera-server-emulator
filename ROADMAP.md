@@ -74,7 +74,9 @@ Everything below passes headless or encrypted loopback tests but has not been co
 - [ ] Loot drops, pickup rights, the changed-slot highlight and the equip sound (issue #11).
 - [ ] Dialog rendering, overhead markers, inventory capacity, calendar, achievements and the offline shop entry point. See [First Login and Client Panels](docs/CLIENT_UI.md).
 - [ ] Reward-choice UI, XP thresholds, per-template loot rules and party credit.
-- [ ] The merchant basket, companion manager, crafting, equipment upgrades, vault and broker panels.
+- [ ] The companion window: adopting a store pet, the list, summoning, swapping and dismissing, its return after a map change and login, and the view from a second client.
+- [ ] Companions beyond that: energy loss and what happens at 0, feeding, abilities, partner skills, gifts, fusion, adventures, names, sorting and more storage.
+- [ ] The merchant basket, crafting, equipment upgrades, vault and broker panels.
 - [ ] Bank gold, deposit, withdraw and money transfer with the corrected `S_VIEW_WARE_EX` layout, and changing the bank page (`C_VIEW_WARE` has no send counter, unlike `C_PUT_WARE_ITEM` and `C_GET_WARE_ITEM`).
 - [ ] Warehouse sort order and paging.
 - [ ] The dungeon clear counts in the profile window (`S_DUNGEON_CLEAR_COUNT_LIST`) after clearing a dungeon.

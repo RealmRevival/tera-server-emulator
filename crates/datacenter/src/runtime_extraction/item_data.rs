@@ -230,6 +230,12 @@ pub(crate) struct ItemUse {
     combat_item_type: String,
     link_skill_id: i32,
     vehicle_id: u32,
+    /// The companion a `GET_SERVANT` item gives (`combatItemArg1`) and for how many days
+    /// (`combatItemArg3`, 0 for good).
+    #[serde(skip_serializing_if = "is_zero")]
+    companion_id: i32,
+    #[serde(skip_serializing_if = "is_zero")]
+    companion_days: i32,
     #[serde(flatten)]
     effect: LinkSkillEffect,
 }
@@ -369,6 +375,13 @@ fn item_use_row(
     {
         return None;
     }
+    let companion_arg = |name: &str| {
+        if combat_item_type.eq_ignore_ascii_case("GET_SERVANT") {
+            row.integer(name, 0).max(0)
+        } else {
+            0
+        }
+    };
     Some(ItemUse {
         template_id: id,
         name: name.map_or_else(|| format!("Item #{id}"), str::to_owned),
@@ -376,6 +389,8 @@ fn item_use_row(
         combat_item_type: combat_item_type.to_owned(),
         link_skill_id,
         vehicle_id: mount_vehicles.get(&link_skill_id).copied().unwrap_or(0),
+        companion_id: companion_arg("combatItemArg1"),
+        companion_days: companion_arg("combatItemArg3"),
         effect: link_effects
             .get(&link_skill_id)
             .cloned()

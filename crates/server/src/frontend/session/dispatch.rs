@@ -313,8 +313,8 @@ pub(crate) async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Resu
                                 after_world_change(&ctx, &mut session.out, active, Change::Quests).await?;
                             }
                         }
-                        _ = wait_until(active.companion_tick) => {
-                            session.out.send_all(active.move_companion()?).await?;
+                        _ = wait_until(active.follower_tick) => {
+                            session.out.send_all(active.move_followers()?).await?;
                         }
                         _ = wait_until(active.fall_recall_at) => {
                             session.out.send_all(active.reserved_fall_recall()?).await?;

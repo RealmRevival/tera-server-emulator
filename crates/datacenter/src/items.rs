@@ -43,8 +43,20 @@ struct ItemUse {
     link_skill_id: i32,
     #[serde(default)]
     vehicle_id: u32,
+    #[serde(default)]
+    companion_id: i32,
+    #[serde(default)]
+    companion_days: i32,
     #[serde(flatten)]
     effect: ItemUseEffect,
+}
+
+/// The companion an item gives (`combatItemType="GET_SERVANT"`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CompanionItem {
+    pub companion: i32,
+    /// Days until the companion leaves; 0 for good.
+    pub days: i32,
 }
 
 /// Effect of a consumable's linked common skill on its user.
@@ -125,6 +137,8 @@ pub struct ItemCatalog {
     /// Riding skill ID -> `VehicleId` from `item_use.json`.
     #[serde(skip)]
     vehicle_skills: HashMap<u32, u32>,
+    #[serde(skip)]
+    companions: HashMap<u32, CompanionItem>,
 }
 
 /// `ItemData@combatItemType` of drops applied on pickup instead of entering the inventory.
@@ -182,6 +196,17 @@ impl ItemCatalog {
             .filter(|row| row.link_skill_id > 0 && row.vehicle_id > 0)
             .map(|row| (row.link_skill_id as u32, row.vehicle_id))
             .collect();
+        let companions: HashMap<u32, CompanionItem> = uses
+            .iter()
+            .filter(|row| row.companion_id > 0)
+            .map(|row| {
+                let companion = CompanionItem {
+                    companion: row.companion_id,
+                    days: row.companion_days,
+                };
+                (row.template_id, companion)
+            })
+            .collect();
         if let Some(mut items) = read_json::<Option<Self>>(&directory.join(ITEM_METADATA_FILE))? {
             items.combat_stats = combat_stats;
             items.use_effects = use_effects;
@@ -189,6 +214,7 @@ impl ItemCatalog {
             items.link_skills = link_skills;
             items.skillbooks = skillbooks;
             items.vehicle_skills = vehicle_skills;
+            items.companions = companions;
             items.bag_slot_tickets = bag_slot_tickets;
             items.pocket_slot_tickets = pocket_slot_tickets;
             return Ok(items);
@@ -199,6 +225,7 @@ impl ItemCatalog {
             link_skills,
             skillbooks,
             vehicle_skills,
+            companions,
             bag_slot_tickets,
             pocket_slot_tickets,
             combat_stats,
@@ -288,6 +315,11 @@ impl ItemCatalog {
     /// Skill ID learned by using a skillbook item (`combatItemType="SKILLBOOK"`).
     pub fn skillbook_skill(&self, template: u32) -> Option<u32> {
         self.skillbooks.get(&template).copied()
+    }
+
+    /// The companion using `template` gives.
+    pub fn companion(&self, template: u32) -> Option<CompanionItem> {
+        self.companions.get(&template).copied()
     }
 
     /// Vehicle ID mounted by casting `skill_id` (riding skill).

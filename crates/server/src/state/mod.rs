@@ -2,6 +2,7 @@
 
 pub(crate) mod actors;
 pub(crate) mod duel;
+pub(crate) mod followers;
 pub(crate) mod online;
 pub(crate) mod party;
 pub(crate) mod world;

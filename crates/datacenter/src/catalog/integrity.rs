@@ -18,6 +18,7 @@ pub(super) const TABLE_FILES: &[&str] = &[
     "achievements.json",
     "ambient_npcs.json",
     "class_skills.json",
+    "companions.json",
     "crafting_recipes.json",
     "crest_max_points.json",
     "crests.json",
@@ -234,6 +235,7 @@ mod tests {
         let service_tables = [
             "abnormalities",
             "achievements",
+            "companions",
             "crafting_recipes",
             "crest_max_points",
             "crests",
@@ -251,6 +253,7 @@ mod tests {
         for &file in TABLE_FILES {
             let content = match file {
                 "class_skills.json" | "crest_max_points.json" => "{}\n",
+                "companions.json" => r#"{"Storage":10,"Templates":[]}"#,
                 "item_metadata.json" => r#"{"equipment":{},"categories":{},"cooldowns":{}}"#,
                 "npcs.tsv" => crate::combat::NPC_TABLE_HEADER,
                 "skills.tsv" => "template_id\tskill_ids\n",

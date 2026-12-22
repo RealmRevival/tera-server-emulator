@@ -1,0 +1,101 @@
+# Pets and partners (GF 115.02). The client calls them servants.
+
+# Byte 1 at login, 0 from the companion window; the reply repeats it.
+packet C_REQUEST_SERVANT_INFO_LIST {
+    uint64 GameId;
+    byte Mode;
+}
+
+struct ServantGift {
+    int32 Id = 0;
+    bool Changeable = false;
+}
+
+struct ServantAbility {
+    int32 Id;
+    bool Active;
+}
+
+struct ServantInfo {
+    array<ServantGift> Gifts;
+    array<ServantAbility> Abilities;
+    string Name;
+    uint64 CompanionId;
+    # 0 is a pet, 1 a partner.
+    int32 Type;
+    int32 ServantId;
+    int32 Level;
+    int32 Exp;
+    int32 Energy;
+    int32 MaxEnergy;
+    int32 Fellowship;
+    # Unix time a time-limited companion leaves at, 0 for one that stays.
+    int64 ExpiresAt = 0;
+    int32 SlotOrder = -1;
+    int32 StyleItem = 0;
+    uint64 StyleItemId = 0;
+    int32 ChangedLook = 0;
+}
+
+packet S_REQUEST_SERVANT_INFO_LIST {
+    array<ServantInfo> Servants;
+    byte Mode;
+    int32 Storage;
+}
+
+# Naming the companion that is already out sends it away.
+packet C_REQUEST_SPAWN_SERVANT {
+    stamp Stamp;
+    int32 ServantId;
+    uint64 CompanionId;
+}
+
+struct ServantGiftId {
+    int32 Id;
+}
+
+# Reason 0 is a summon, 1 an actor that comes into view.
+packet S_REQUEST_SPAWN_SERVANT {
+    array<ServantGiftId> Gifts;
+    array<ServantAbility> Abilities;
+    string Name;
+    uint64 GameId;
+    uint64 CompanionId;
+    float X;
+    float Y;
+    float Z;
+    int16 Heading;
+    int32 Type;
+    int32 ServantId;
+    uint32 TemplateId;
+    uint16 HuntingZoneId;
+    int16 WalkSpeed;
+    int16 RunSpeed;
+    uint64 Owner;
+    int32 Energy;
+    int32 MaxEnergy;
+    int32 Reason = 0;
+    int32 Level;
+    # -1 for pets.
+    int32 Fellowship = -1;
+    int32 StyleItem = 0;
+    int32 ChangedLook = 0;
+}
+
+packet C_REQUEST_DESPAWN_SERVANT {
+    stamp Stamp;
+}
+
+# Reason 0 plays the farewell; 1 removes the actor at once.
+packet S_REQUEST_DESPAWN_SERVANT {
+    uint64 GameId;
+    int32 Reason = 0;
+}
+
+packet S_REGISTER_SERVANT_RESULT {
+    uint64 CompanionId;
+    int32 Type;
+    int32 ServantId;
+    bool Success = true;
+    uint32 ItemId;
+}

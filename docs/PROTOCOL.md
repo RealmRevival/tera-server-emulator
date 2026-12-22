@@ -212,7 +212,7 @@ Rust spawns configured storefront actors with `S_SPAWN_NPC`. `C_NPC_CONTACT` ope
 
 Rust also spawns configured `QuestActors` and builds choices from the normalized quest journal and catalog. NPC contact can offer eligible quests, show story dialogue, credit visit or delivery objectives, and complete ready quests through a single SQLite transaction with progression, inventory rewards, completion state, and automatic follow-ups. `C_COMPLETE_QUEST` asks whether a quest is completed and `S_COMPLETE_QUEST` answers it; `C_DIALOG_EVENT` is accepted as a no-response event. The current implementation passes `cargo check`; encrypted quest-dialog behavior and official-client rendering have not been verified yet.
 
-The Rust gathering flow uses `S_SPAWN_COLLECTION`, `C_COLLECTION_PICKSTART` and `S_COLLECTION_PICKSTART` for a visible in-range node. An accepted `C_COLLECTION_PICKEND` cancels the attempt. The timed result uses `S_COLLECTION_PICKEND` with type 3 on success, followed by `S_DESPAWN_COLLECTION` and the inventory refresh. Respawns allocate a fresh game ID. Configured companions use `S_SPAWN_NPC`, `S_NPC_LOCATION` and `S_DESPAWN_NPC`; the encrypted test exercises a newly arrived peer and lobby cleanup. These fixtures verify packet sequences headlessly.
+The Rust gathering flow uses `S_SPAWN_COLLECTION`, `C_COLLECTION_PICKSTART` and `S_COLLECTION_PICKSTART` for a visible in-range node. An accepted `C_COLLECTION_PICKEND` cancels the attempt. The timed result uses `S_COLLECTION_PICKEND` with type 3 on success, followed by `S_DESPAWN_COLLECTION` and the inventory refresh. Respawns allocate a fresh game ID. Escorted quest NPCs use `S_SPAWN_NPC`, `S_NPC_LOCATION` and `S_DESPAWN_NPC`. These fixtures verify packet sequences headlessly.
 
 The current personal warehouse model accepts container 1 or 100 under contract 26 and reports 100 in `S_VIEW_WARE_EX`. The client offset is echoed without paging. A positive money transfer excludes item identity and quantity. Zero item quantity means a whole stack. Successful deposits and withdrawals refresh `S_ITEMLIST` then `S_VIEW_WARE_EX`. A move or sort refreshes only the warehouse.
 
@@ -263,9 +263,11 @@ Each packet uses the standard 4-byte framing header (`uint16 length`, `uint16 op
 | :--- | :--- |
 | `C_STYLE_SHOP_BUY_REPUTATION_ITEM` and `C_STYLE_SHOP_BUY_TCAT_ITEM` | Minimum 16 bytes; 32-bit item selection at byte 12; requires an active type-77 contract. The TCAT acknowledgement carries a single byte; the reputation success packet is header-only. |
 | `C_BUY_INGAMESTORE_TCATPRODUCT` | Minimum 24 bytes; type-63 contract ID at byte 12 followed by two 32-bit values at bytes 16 and 20. |
-| `C_REQUEST_SERVANT_INFO_LIST` | 13 bytes; single byte parameter at offset 12. |
-| `C_REQUEST_SPAWN_SERVANT` | 24 bytes; 32-bit value at byte 12 and 64-bit value at byte 16. |
-| `C_REQUEST_DESPAWN_SERVANT` and `C_SHOW_PETMANAGER` | `C_REQUEST_DESPAWN_SERVANT` is 12 bytes (looks up the active servant); `C_SHOW_PETMANAGER` queries pet-manager state without payload fields. |
+| `C_REQUEST_SERVANT_INFO_LIST` | 13 bytes, no send counter: own game ID at byte 4, a mode at byte 12 (1 at login). `S_REQUEST_SERVANT_INFO_LIST` repeats the mode and adds the storage size. |
+| `C_REQUEST_SPAWN_SERVANT` | 24 bytes with send counter: servant ID at byte 12, the companion's own ID at byte 16. Answered with `S_REQUEST_SPAWN_SERVANT`, or `S_REQUEST_DESPAWN_SERVANT` when that companion is out. |
+| `C_REQUEST_DESPAWN_SERVANT` and `C_SHOW_PETMANAGER` | `C_REQUEST_DESPAWN_SERVANT` is 12 bytes, only the send counter and checksum; `C_SHOW_PETMANAGER` queries pet-manager state without payload fields. |
+
+The client reads `S_REQUEST_SERVANT_INFO_LIST`, `S_REQUEST_SPAWN_SERVANT`, `S_REQUEST_DESPAWN_SERVANT` and `S_REGISTER_SERVANT_RESULT` at the offsets of `schemas/companions.prot`. In the spawn packet it ignores the gift list, and the historical server fills bytes 52 and 56 with the NPC template and hunting zone (1023 for every companion). A despawn with reason 1 removes the actor at once. Companions walk with `S_NPC_LOCATION`. Using a companion item answers with `S_REGISTER_SERVANT_RESULT`, the inventory and the list with mode 0; a full storage answers `SMT_CANNOT_GET_SERVANT_FULL_STORAGE` and keeps the item.
 
 ### Skill cooldowns and NPC quest markers
 
@@ -326,7 +328,7 @@ The GF definitions for `59903` and `59904` specify untimed solo kill credit agai
 
 - **Quest `59906`.** `Tera.Codegen probe-quest 59906` on GF DataCenter revision `387463` reports a territory-entry start, a movement task, a movie task, and a teleport task. The movie and teleport bodies carry no effect parameters in that projection. Task 8 has a tracker position in zone `5`. The server can gate a configured movie step on a matching `C_END_MOVIE` and commit a configured teleport. GF effect parameters still need a desktop trace.
 - **Projectiles.** Configured projectile skills send `S_START_USER_PROJECTILE` and `S_END_USER_PROJECTILE` with the same ID. The server verifies one collision, either on an eligible hit report or through its flight timer. The exact GF wire behavior for desktop projectile skills still needs a capture. [Native mapping follow-up](#native-mapping-follow-up)
-- **Native services.** The merchant basket and commit requests are mapped. Companion list and adventure requests have ignored routes. Local service commands exercise merchant settlement, companion registration, summon, despawn, and the broker through encrypted chat. Native panel verification remains open. [Local gameplay rules](ARCHITECTURE.md#local-gameplay-rules)
+- **Native services.** The merchant basket and commit requests are mapped. The companion adventure request has no route. Local service commands exercise merchant settlement and the broker through encrypted chat. Native panel verification remains open. [Local gameplay rules](ARCHITECTURE.md#local-gameplay-rules)
 - **Verification scope.** Encrypted tests use original synthetic definitions for the event chain, private instances, gathering, projectiles, and service transactions. The actual GF catalog establishes task definitions and placements. The desktop trace through quest `59902` establishes a separate live milestone. [Gameplay fidelity audit](STATUS.md#gameplay-fidelity-audit)
 
 ### Desktop regression evidence

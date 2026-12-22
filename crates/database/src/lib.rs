@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 pub use rusqlite::Result as StoreResult;
 mod achievements;
+mod companions;
 mod contacts;
 mod gm;
 mod inventory;
@@ -9,6 +10,7 @@ mod parcels;
 mod quest_progress;
 mod services;
 mod settings;
+pub use companions::{AdoptOutcome, Companion, NewCompanion};
 pub use contacts::{Contact, ContactList};
 pub use inventory::{Container, ExpandOutcome, ExpansionCost, Item, ItemSlot, MoveItem};
 pub use journal::SavedQuest;
