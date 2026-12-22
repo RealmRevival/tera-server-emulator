@@ -80,6 +80,8 @@ pub enum AbnormalityEffectType {
     Shield = 227,
     /// MP cost of the skills in the abnormality's `bySkillCategory`; the newest one counts.
     SkillMpCost = 230,
+    /// Keeps away the debuffs of the category its value names, or all of them (`0`).
+    CategoryImmunity = 234,
     /// Attack speed of the skill categories the abnormality names (chained and basic attacks).
     SkillAttackSpeed = 235,
     /// An abnormality without effect of its own: shown, held and checked by conditions.
@@ -157,6 +159,7 @@ impl AbnormalityEffectType {
         Self::ApplyAbnormality,
         Self::Shield,
         Self::SkillMpCost,
+        Self::CategoryImmunity,
         Self::SkillAttackSpeed,
         Self::Marker,
         Self::Immunity,
@@ -217,6 +220,7 @@ impl AbnormalityEffectType {
             223 => Some(Self::ApplyAbnormality),
             227 => Some(Self::Shield),
             230 => Some(Self::SkillMpCost),
+            234 => Some(Self::CategoryImmunity),
             235 => Some(Self::SkillAttackSpeed),
             241 => Some(Self::Marker),
             245 => Some(Self::Immunity),
@@ -283,6 +287,7 @@ impl AbnormalityEffectType {
             Self::ApplyAbnormality => "ApplyAbnormality",
             Self::Shield => "Shield",
             Self::SkillMpCost => "SkillMpCost",
+            Self::CategoryImmunity => "CategoryImmunity",
             Self::SkillAttackSpeed => "SkillAttackSpeed",
             Self::Marker => "Marker",
             Self::Immunity => "Immunity",
@@ -345,6 +350,7 @@ impl AbnormalityEffectType {
                 | Self::StaminaRecovery
                 | Self::Shield
                 | Self::SkillMpCost
+                | Self::CategoryImmunity
                 | Self::SkillAttackSpeed
                 | Self::StackTrigger
                 | Self::Immunity

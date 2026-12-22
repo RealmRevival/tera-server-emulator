@@ -1,5 +1,73 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 use super::*;
+use crate::game::landing::{self, Verdict};
+
+/// An abnormality a player's hit puts on an NPC.
+#[derive(Clone, Copy)]
+pub struct SkillAbnormality<'a> {
+    pub id: u32,
+    /// How it lands, and the factor for the number of targets; `None` for one that passivities
+    /// add with a chance of their own.
+    pub landing: Option<(tera_datacenter::AbnormalityLanding, f64)>,
+    pub strength: [f64; 4],
+    pub shift: landing::Shift,
+    /// Game ID of the caster.
+    pub source: u64,
+    pub caster_stats: Option<&'a crate::stat_sheet::StatSheet>,
+    pub duration_scale: f64,
+}
+
+/// What became of an abnormality.
+#[derive(Default)]
+pub struct Landed {
+    /// What its viewers need; none when it did not begin.
+    pub frames: Vec<Vec<u8>>,
+    /// What the caster is told when it failed.
+    pub notice: Option<Vec<u8>>,
+}
+
+impl SpawnedNpc {
+    fn judge_landing(
+        &self,
+        catalog: &RuntimeCatalog,
+        attempt: &landing::Attempt,
+        now: Instant,
+        roll: &mut impl crate::damage::Roll,
+    ) -> Verdict {
+        let key = self.template.key;
+        let own = tera_assets::npc_reaction_stats(key.hunting_zone_id, key.template_id);
+        let mut resistance = landing::resistances(
+            &self.stat_sheet(now, catalog),
+            own.abnormality_resistance[3],
+        );
+        if let Some(attack) = &self.active_attack {
+            let guard = attack.guard(key);
+            let elapsed = now.saturating_duration_since(attack.started_at);
+            if guard.resists_at(elapsed.as_millis() as i64) {
+                for (resistance, added) in resistance.iter_mut().zip(guard.abnormality_resistance) {
+                    *resistance += added;
+                }
+            }
+        }
+        let running: Vec<u32> = self.running(now).collect();
+        let kind = catalog.abnormality_stats(attempt.id).kind;
+        landing::judge(
+            catalog,
+            attempt,
+            &landing::Target {
+                size: Some(self.template.size),
+                resistance,
+                repeat: self.repeat_resistance(kind, now),
+                received: 1.0,
+                running: &running,
+                immunity: self.immunity(now, catalog),
+                immune_categories: &own.immune_categories,
+                knocked_down: false,
+            },
+            roll,
+        )
+    }
+}
 
 impl NpcRegistry {
     #[cfg(test)]
@@ -148,19 +216,34 @@ impl NpcRegistry {
         Some(result)
     }
 
-    /// Applies a skill's abnormality to a living NPC and returns the frames its viewers need;
-    /// none when the NPC is gone, immune or does not take the abnormality.
+    /// Puts abnormality `id` on an NPC without a roll.
+    #[cfg(test)]
+    pub fn put_abnormality(&mut self, space: WorldSpace, npc_id: u64, id: u32) -> Vec<Vec<u8>> {
+        let skill = SkillAbnormality {
+            id,
+            landing: None,
+            strength: [0.0; 4],
+            shift: Default::default(),
+            source: 1,
+            caster_stats: None,
+            duration_scale: 1.0,
+        };
+        self.apply_skill_abnormality(space, npc_id, &skill, &mut crate::damage::SplitMix(1))
+            .frames
+    }
+
+    /// Puts a skill's abnormality on a living NPC, if it lands.
     pub fn apply_skill_abnormality(
         &mut self,
         space: WorldSpace,
         npc_id: u64,
-        id: u32,
-        source: u64,
-        caster_stats: Option<&crate::stat_sheet::StatSheet>,
-        duration_scale: f64,
-    ) -> Vec<Vec<u8>> {
+        skill: &SkillAbnormality<'_>,
+        roll: &mut impl crate::damage::Roll,
+    ) -> Landed {
+        let mut landed = Landed::default();
+        let id = skill.id;
         let Some(catalog) = self.catalog.clone() else {
-            return Vec::new();
+            return landed;
         };
         let (Some(duration_ms), Some(npc)) = (
             catalog.abnormality_duration(id),
@@ -168,23 +251,41 @@ impl NpcRegistry {
                 .get_mut(&npc_id)
                 .filter(|npc| npc.space == space && npc.alive),
         ) else {
-            return Vec::new();
+            return landed;
         };
         let now = Instant::now();
-        if npc.immunity(now, &catalog).refuses(&catalog, id) {
-            return Vec::new();
+        let mut scale = skill.duration_scale;
+        if let Some((landing, crowd)) = skill.landing {
+            let attempt = landing::Attempt {
+                id,
+                landing,
+                strength: skill.strength,
+                shift: skill.shift,
+                crowd,
+            };
+            match npc.judge_landing(&catalog, &attempt, now, roll) {
+                Verdict::Lands(time) => scale *= time,
+                Verdict::Fails(reason) => {
+                    landed.notice =
+                        reason.and_then(|reason| landing::failure_notice(npc_id, id, reason));
+                    return landed;
+                }
+            }
+        } else if npc.immunity(now, &catalog).refuses(&catalog, id) {
+            return landed;
         }
         let by = super::events::Applied {
             catalog: &catalog,
             now,
-            source,
-            caster: caster_stats,
+            source: skill.source,
+            caster: skill.caster_stats,
         };
-        npc.apply_abnormality(
+        landed.frames = npc.apply_abnormality(
             id,
-            crate::abnormality_rules::stretched(duration_ms, duration_scale),
+            crate::abnormality_rules::stretched(duration_ms, scale),
             by,
-        )
+        );
+        landed
     }
 
     /// Whether a stun holds the NPC.

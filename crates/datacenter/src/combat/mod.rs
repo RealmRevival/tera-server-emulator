@@ -37,6 +37,10 @@ pub(crate) fn is_zero_f32(value: &f32) -> bool {
     *value == 0.0
 }
 
+pub(crate) fn is_zero_u8(value: &u8) -> bool {
+    *value == 0
+}
+
 pub(crate) fn is_zero_i16(value: &i16) -> bool {
     *value == 0
 }

@@ -33,6 +33,7 @@ pub struct ActiveNpcAttack {
     /// A block stops this attack from every side, not only from the front.
     pub blockable_all_around: bool,
     pub action_id: u32,
+    pub started_at: Instant,
     /// NPC `Stat@atk` and level.
     pub attacker: crate::damage::Attacker,
     /// Latest first so the next impact can be removed before it is resolved.
@@ -48,8 +49,6 @@ pub struct ActiveNpcAttack {
     pub later_stages: Vec<(u32, Instant, [f32; 3], Vec<ActionStageAnimSeq>)>,
     /// The NPC this attack aims at, when it is not a player.
     pub target_npc: Option<u64>,
-    /// Debuff/abnormality IDs applied to players struck by this attack.
-    pub target_abnormalities: Vec<u32>,
 }
 
 pub(super) struct NpcImpact {
@@ -59,6 +58,8 @@ pub(super) struct NpcImpact {
     /// `totalAtk × Effect@atk`; zero for areas that only apply effects.
     pub(super) power: f64,
     pub(super) areas: Vec<SkillArea>,
+    /// Abnormalities for the players it strikes.
+    pub(super) abnormalities: Vec<tera_datacenter::TargetAbnormality>,
 }
 
 /// Resolves one NPC skill stage's root motion, wire `AnimSeq`, and `S_ACTION_STAGE` `Dest`:
@@ -176,6 +177,18 @@ impl ActiveNpcAttack {
 }
 
 impl ActiveNpcAttack {
+    /// What the skill protects its caster, NPC template `npc`, from.
+    pub(super) fn guard(
+        &self,
+        npc: tera_datacenter::QuestNpc,
+    ) -> &'static tera_assets::ReactionGuard {
+        tera_assets::npc_reaction_guard(
+            npc.hunting_zone_id,
+            npc.template_id,
+            (self.skill_id & 0xFFFF) as u32,
+        )
+    }
+
     /// Whether `impact` passes through a block: the skill ignores defence, or an area that
     /// reaches `target` carries `subIgnoreDefence`.
     fn ignores_block(&self, impact: &NpcImpact, target: Body) -> bool {

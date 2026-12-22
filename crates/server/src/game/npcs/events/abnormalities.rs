@@ -19,8 +19,52 @@ pub(in crate::game::npcs) struct Applied<'a> {
     pub caster: Option<&'a StatSheet>,
 }
 
+/// Resistance an NPC has grown against one kind of abnormality.
+#[derive(Clone, Copy, Debug)]
+pub(in crate::game::npcs) struct Repeat {
+    kind: i32,
+    value: f64,
+    until: Instant,
+}
+
+/// Kinds an NPC remembers at once; no resistance grows against further ones.
+const REMEMBERED_KINDS: usize = 8;
+
 impl SpawnedNpc {
-    fn running(&self, now: Instant) -> impl Iterator<Item = u32> + '_ {
+    /// Resistance grown against abnormalities of `kind`.
+    pub(in crate::game::npcs) fn repeat_resistance(&self, kind: i32, now: Instant) -> f64 {
+        self.repeats
+            .iter()
+            .find(|repeat| repeat.kind == kind && repeat.until > now)
+            .map_or(0.0, |repeat| repeat.value)
+    }
+
+    /// An abnormality of `kind` begins: the next one lands less easily. Refreshes do not count.
+    fn grow_resistance(&mut self, kind: i32, now: Instant) {
+        if kind == 0 {
+            return;
+        }
+        let key = self.template.key;
+        let (first, step) =
+            tera_assets::repeat_resistance(key.hunting_zone_id, key.template_id, kind);
+        let forget =
+            tera_assets::npc_reaction_stats(key.hunting_zone_id, key.template_id).forget_ms;
+        // The time is checked once a second.
+        let until = now + Duration::from_millis(u64::from(forget.max(1_000)));
+        self.repeats.retain(|repeat| repeat.until > now);
+        if let Some(known) = self.repeats.iter_mut().find(|repeat| repeat.kind == kind) {
+            known.value += step;
+            known.until = until;
+        } else if self.repeats.len() < REMEMBERED_KINDS {
+            self.repeats.push(Repeat {
+                kind,
+                value: first,
+                until,
+            });
+        }
+    }
+
+    pub(in crate::game::npcs) fn running(&self, now: Instant) -> impl Iterator<Item = u32> + '_ {
         self.abnormalities
             .iter()
             .filter(move |&&(_, until)| until > now)
@@ -71,6 +115,18 @@ impl SpawnedNpc {
         catalog: &RuntimeCatalog,
     ) -> StatSheet {
         let mut sheet = StatSheet::default();
+        let key = self.template.key;
+        let own = tera_assets::npc_reaction_stats(key.hunting_zone_id, key.template_id);
+        for (stat, value) in [
+            Stat::WeakeningResist,
+            Stat::PeriodicResist,
+            Stat::StunResist,
+        ]
+        .into_iter()
+        .zip(own.abnormality_resistance)
+        {
+            sheet.set(stat, value);
+        }
         let resolved: Vec<(tera_datacenter::StatEffect, u32)> = self
             .running(now)
             .flat_map(|id| {
@@ -149,6 +205,7 @@ impl SpawnedNpc {
             self.finish_abnormality(old, EndReason::Removed, catalog, frames);
         }
         self.abnormalities.push((id, deadline));
+        self.grow_resistance(catalog.abnormality_stats(id).kind, now);
         self.abnormality_levels.insert(id, rule.start_stacks);
         self.resolve_stat_links(id, by);
         self.fill_shield(id, catalog);
@@ -402,6 +459,10 @@ impl SpawnedNpc {
             caster: None,
         };
         let mut frames = Vec::new();
+        // Out of combat the NPC forgets what it grew resistant to.
+        if self.state != NpcStatus::Combat {
+            self.repeats.clear();
+        }
         let before = self.hp;
         let hurt = self.run_abnormality_ticks(now, catalog);
         if self.hp > 0 {

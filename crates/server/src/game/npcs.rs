@@ -4,6 +4,7 @@ mod drops;
 mod obstacles;
 mod simulation;
 mod targeting;
+pub use damage::SkillAbnormality;
 pub use obstacles::PLAYER_BODY;
 pub use targeting::NpcTargetInfo;
 pub use targeting::TargetQuery;
@@ -226,6 +227,8 @@ pub struct SpawnedNpc {
     pub respawn_at: Option<Instant>,
     encounter: Option<(EncounterSpawn, tokio::time::Instant)>,
     work_origin: Option<(i32, [f32; 3])>,
+    /// Kinds of abnormalities the NPC grew resistant to.
+    repeats: Vec<events::Repeat>,
     /// Abnormalities a scripted event or skill put on the NPC, with their end.
     abnormalities: Vec<(u32, Instant)>,
     /// Stacks of the running abnormalities.

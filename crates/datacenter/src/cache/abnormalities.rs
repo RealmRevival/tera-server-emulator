@@ -17,6 +17,9 @@ pub struct AbnormalityStats {
     pub kind: i32,
     /// Decides between abnormalities of the same kind.
     pub level: i32,
+    /// Which strength and resistance decide whether it lands: 1 weakening, 2 periodic damage,
+    /// 3 stuns and other loss of control, 4 others.
+    pub property: u8,
     /// The highest number is dropped first when a creature carries too many.
     pub priority: i32,
     /// It has no time limit.

@@ -121,7 +121,13 @@ pub(crate) fn read(doc: &Document) -> io::Result<CombatSkills> {
             } else if template_id != 0
                 && u16::try_from(skill_id).is_ok()
                 && !seen_attacks.contains(&(zone, template_id, skill_id))
-                && let Some(row) = npc(doc, skill, &attrs, skill_id, &animations)?
+                && let Some(row) = npc(
+                    doc,
+                    skill,
+                    &attrs,
+                    (zone, template_id, skill_id),
+                    &animations,
+                )?
             {
                 seen_attacks.insert((zone, template_id, skill_id));
                 npcs.entry((zone, template_id))

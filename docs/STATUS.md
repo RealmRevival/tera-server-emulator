@@ -133,6 +133,11 @@ Only desktop testers mark checkboxes. Source keys stay in Markdown comments. Unr
 - While a zone loads, periodic effects pause. Abnormalities of scripted territories end with the zone, and a logout at 0 HP keeps only what survives death.
 - Unit tests cover the formulas and rules. Encrypted scenarios cover slow loading with a lethal poison and with an MP drain, absorbed hits on NPCs, companions and stances, a stack trigger, leaving a zone, a relog, a used-up shield, lethal periodic damage and buffs that end with a skill. Nothing was checked on desktop. Landing rolls, resists and the remaining cancel conditions are open (see `SESSION_HANDOFF.md`).
 
+## Landing of debuffs (2026-12-22)
+
+- Catalog format 72 keeps the `property` of abnormalities and merges what GF strips from the skills: landing rate, force and time per target size (`combat/skills/abnormality_landing.tsv`, `combat/npc/abnormality_landing.tsv`). NPC skills keep the time of each abnormality. Strength, resistance, immune categories and forgetting time of 22,508 of 25,979 NPC templates come from `combat/npc/reaction_stats.tsv`; the others use its first row (the most common monster). The formula, the growing resistance and the factor for several targets come from the historical server.
+- Unit tests use worked numbers of that server's formula. Encrypted scenarios cover a landed, a resisted and a refused debuff on a monster and a boss, and a player who resists. The messages in the client are unverified on desktop.
+
 ## Passivity conditions (2026-12-22)
 
 - Catalog format 59 keeps the target kind of a passivity (`mobSize`: any monster, players, small, medium, large) and the abnormality it needs (`needHaveAbnormalId`). Critical chance (155, 179) and critical power (167) follow the values the client's texts give. Unit tests cover the texts, sizes, directions and negated conditions; an encrypted scenario covers a player-only passivity, a large monster and a stance. Desktop damage numbers are unverified.

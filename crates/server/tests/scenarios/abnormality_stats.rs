@@ -199,7 +199,9 @@ async fn bitten(mask: u32) -> Bitten {
     write(
         "npc_skills.json",
         r#"[{"HuntingZoneId": 9, "TemplateId": 502, "Skills": [{"SkillId": 1106,
-             "DurationMs": 700, "AttackRange": 250.0, "TargetAbnormalities": [900, 901]}]}]"#,
+             "DurationMs": 700, "AttackRange": 250.0, "TargetAbnormalities": [
+             {"DelayMs": 0, "AbnormalityId": 900, "Landing": {"Rate": 10.0}},
+             {"DelayMs": 0, "AbnormalityId": 901, "Landing": {"Rate": 10.0}}]}]}]"#,
     );
     write(
         "abnormalities.json",

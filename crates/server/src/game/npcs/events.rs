@@ -6,6 +6,7 @@
 
 mod abnormalities;
 pub(super) use abnormalities::Applied;
+pub(in crate::game::npcs) use abnormalities::Repeat;
 mod death;
 mod gauges;
 mod tasks;
@@ -29,7 +30,7 @@ use super::{
     broadcast_space, dist_sq_2d,
 };
 use crate::online::{Online, WorkEvent};
-use crate::stat_sheet::StatSheet;
+use crate::stat_sheet::{Stat, StatSheet};
 
 /// Chat channel of event messages that also print in chat.
 const EVENT_CHAT_CHANNEL: u32 = 27;

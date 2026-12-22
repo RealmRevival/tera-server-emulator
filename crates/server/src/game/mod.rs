@@ -7,6 +7,7 @@ pub(crate) mod combat;
 pub(crate) mod damage;
 pub(crate) mod hit_area;
 pub(crate) mod immunity;
+pub(crate) mod landing;
 pub(crate) mod npcs;
 pub(crate) mod passive_conditions;
 pub(crate) mod progression;

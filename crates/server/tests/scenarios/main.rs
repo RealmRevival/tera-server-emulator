@@ -31,6 +31,7 @@ mod fallback_usage;
 mod gm;
 mod inventory;
 mod journal;
+mod landing;
 mod merchant;
 mod npc_ai;
 mod quest_world;

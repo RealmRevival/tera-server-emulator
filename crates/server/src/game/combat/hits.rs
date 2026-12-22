@@ -3,6 +3,7 @@
 
 use super::*;
 use std::collections::BTreeSet;
+use tera_datacenter::TargetAbnormality;
 
 /// One targeting of a skill: its action, skill, origin, reach, hit rules and chosen target.
 pub(super) struct Strike {
@@ -115,14 +116,16 @@ pub(super) async fn resolve_skill_hits(
     let skill_info = catalog.combat.player_skill(template_id, raw_skill_id);
     let effects = skill_info.map_or(&[][..], |skill| skill.self_abnormalities.as_slice());
     // Debuffs this targeting puts on the enemies it strikes.
-    let debuffs: BTreeSet<u32> = skill_info
+    let mut debuffs: Vec<TargetAbnormality> = skill_info
         .map_or(&[][..], |skill| skill.target_abnormalities.as_slice())
         .iter()
         .filter(|effect| {
             effect.delay_ms == spec.targeting_ms && effect.second_hit == spec.second_hit
         })
-        .map(|effect| effect.abnormality_id)
+        .copied()
         .collect();
+    debuffs.sort_by_key(|effect| effect.abnormality_id);
+    debuffs.dedup_by_key(|effect| effect.abnormality_id);
     let multi_hit = effects.iter().any(|effect| effect.on_hit)
         || air_rule.is_some()
         || (spec.targeting_index > 0
@@ -164,6 +167,8 @@ pub(super) async fn resolve_skill_hits(
         },
     );
     let taken = explicit_target != 0 && targets.contains(&explicit_target);
+    let crowd = tera_assets::multi_hit_landing(template_id, raw_skill_id, targets.len() as u32);
+    let strength = [tera_assets::class_reactions(visit.character().Class).abnormality_strength; 4];
     // Slices sharing a positive `Targeting@id` strike each
     // target once per cast; `-1` hits are independent. Catalogs without IDs keep one hit per
     // cast unless the skill authors on-hit effects or air reactions.
@@ -256,24 +261,25 @@ pub(super) async fn resolve_skill_hits(
             )?;
             visit.broadcast_npc_viewers(outcome.npc_id, &status_pkt);
             frames.push(status_pkt);
-            for &id in &debuffs {
-                let sheet = visit.stat_sheet();
-                let begin = npcs.lock().apply_skill_abnormality(
+            let sheet = visit.stat_sheet();
+            afflict(
+                &npcs,
+                visit,
+                &debuffs,
+                &Affliction {
                     space,
-                    outcome.npc_id,
-                    id,
-                    visit.game_id(),
-                    Some(&sheet),
-                    applied_duration(id),
-                );
-                if !begin.is_empty() {
-                    afflicted.push((outcome.template.key, id));
-                }
-                for frame in begin {
-                    visit.broadcast_npc_viewers(outcome.npc_id, &frame);
-                    frames.push(frame);
-                }
-            }
+                    target: outcome.npc_id,
+                    // Without damage there is no hit to give the passivities a context.
+                    shift: Default::default(),
+                    crowd,
+                    strength,
+                    caster_stats: &sheet,
+                    seed: (u64::from(hit_id) << 32) ^ target_id ^ skill_id,
+                },
+                &applied_duration,
+                &mut frames,
+                |id| afflicted.push((outcome.template.key, id)),
+            );
             continue;
         }
         let (stood, stunned) = {
@@ -498,23 +504,25 @@ pub(super) async fn resolve_skill_hits(
         frames.push(show_hp_pkt);
         visit.combat.target_bars.show(outcome.npc_id);
         if outcome.landed && !outcome.killed {
-            for &id in &debuffs {
-                let begin = npcs.lock().apply_skill_abnormality(
+            afflict(
+                &npcs,
+                visit,
+                &debuffs,
+                &Affliction {
                     space,
-                    outcome.npc_id,
-                    id,
-                    visit.game_id(),
-                    Some(&sheet),
-                    applied_duration(id),
-                );
-                if !begin.is_empty() {
-                    afflicted.push((outcome.template.key, id));
-                }
-                for frame in begin {
-                    visit.broadcast_npc_viewers(outcome.npc_id, &frame);
-                    frames.push(frame);
-                }
-            }
+                    target: outcome.npc_id,
+                    shift: attack_ctx.as_ref().map_or_else(Default::default, |attack| {
+                        crate::passive_conditions::attack_shift(&passives, 154, attack)
+                    }),
+                    crowd,
+                    strength,
+                    caster_stats: &sheet,
+                    seed: (u64::from(hit_id) << 32) ^ target_id ^ skill_id,
+                },
+                &applied_duration,
+                &mut frames,
+                |id| afflicted.push((outcome.template.key, id)),
+            );
             let target_triggers =
                 catalog.passive_target_abnormalities_on_hit(&active_passivities, skill_categories);
             if !target_triggers.is_empty() {
@@ -524,14 +532,23 @@ pub(super) async fn resolve_skill_hits(
                     if prob < 1.0 && crate::damage::Roll::unit(&mut roll) >= f64::from(prob) {
                         continue;
                     }
-                    let begin = npcs.lock().apply_skill_abnormality(
-                        space,
-                        outcome.npc_id,
-                        abn_id,
-                        visit.game_id(),
-                        Some(&sheet),
-                        applied_duration(abn_id),
-                    );
+                    let begin = npcs
+                        .lock()
+                        .apply_skill_abnormality(
+                            space,
+                            outcome.npc_id,
+                            &crate::npcs::SkillAbnormality {
+                                id: abn_id,
+                                landing: None,
+                                strength,
+                                shift: Default::default(),
+                                source: visit.game_id(),
+                                caster_stats: Some(&sheet),
+                                duration_scale: applied_duration(abn_id),
+                            },
+                            &mut roll,
+                        )
+                        .frames;
                     if !begin.is_empty() {
                         afflicted.push((outcome.template.key, abn_id));
                     }
@@ -668,6 +685,7 @@ pub(super) async fn resolve_skill_hits(
             once_per,
             skill: skill_info,
             debuffs: &debuffs,
+            crowd,
             authored_power,
         },
         &mut frames,
@@ -822,6 +840,56 @@ pub(super) async fn resolve_skill_hits(
         );
     }
     Ok(frames)
+}
+
+/// A hit about to put its abnormalities on an NPC.
+struct Affliction<'a> {
+    space: crate::npcs::WorldSpace,
+    target: u64,
+    shift: crate::game::landing::Shift,
+    /// Factor on the chance for the number of targets struck at once.
+    crowd: f64,
+    strength: [f64; 4],
+    caster_stats: &'a crate::stat_sheet::StatSheet,
+    seed: u64,
+}
+
+/// Puts the `debuffs` that land on the struck NPC, tells everybody, and reports those that began.
+fn afflict(
+    npcs: &WorldNpcs,
+    visit: &Visit,
+    debuffs: &[TargetAbnormality],
+    hit: &Affliction<'_>,
+    duration_scale: &impl Fn(u32) -> f64,
+    frames: &mut Vec<Vec<u8>>,
+    mut began: impl FnMut(u32),
+) {
+    let mut roll = crate::damage::SplitMix(hit.seed.rotate_left(29));
+    for effect in debuffs {
+        let id = effect.abnormality_id;
+        let landed = npcs.lock().apply_skill_abnormality(
+            hit.space,
+            hit.target,
+            &crate::npcs::SkillAbnormality {
+                id,
+                landing: Some((effect.landing, hit.crowd)),
+                strength: hit.strength,
+                shift: hit.shift,
+                source: visit.game_id(),
+                caster_stats: Some(hit.caster_stats),
+                duration_scale: duration_scale(id),
+            },
+            &mut roll,
+        );
+        if !landed.frames.is_empty() {
+            began(id);
+        }
+        for frame in landed.frames {
+            visit.broadcast_npc_viewers(hit.target, &frame);
+            frames.push(frame);
+        }
+        frames.extend(landed.notice);
+    }
 }
 
 /// The GF boss gauge shows its HP bar count (`X10`) through the stack marker, since the client

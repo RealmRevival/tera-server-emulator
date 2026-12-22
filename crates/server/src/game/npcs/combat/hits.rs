@@ -3,7 +3,7 @@
 //! invincibility frames, and reaction pushes) and against rival NPCs.
 
 use super::*;
-use crate::game::block;
+use crate::game::{block, landing};
 
 pub(super) fn resolve_attack_hit(
     npc: &SpawnedNpc,
@@ -67,6 +67,7 @@ pub(super) fn resolve_attack_hit(
     let own_effects = catalog.map_or_else(Vec::new, |catalog| {
         npc.skill_effects(Instant::now(), catalog)
     });
+    let own_stats = tera_assets::npc_reaction_stats(npc_hz_u16, npc_template_id);
     // The hit as the struck player sees it, and as the attacker does.
     let attacked = crate::skill_effects::Contact {
         categories: &attack.categories,
@@ -240,6 +241,41 @@ pub(super) fn resolve_attack_hit(
         let died = new_hp == 0 && before_hp > 0;
         let target_mailbox = target.mailbox.clone();
         let target_work_mailbox = target.work_mailbox.clone();
+        // What leaks through a block carries no abnormalities; allies beside it get them.
+        let lands = applied > 0 || absorbed > 0 || unharmed || impact.power <= 0.0;
+        let (mut afflictions, mut notices) = (Vec::new(), Vec::new());
+        if let Some(catalog) = catalog.filter(|_| lands && !died && !blocks) {
+            let mut roll = crate::damage::SplitMix(
+                ((u64::from(hit_id) << 32) ^ npc_gid ^ attack.skill_id).rotate_left(29),
+            );
+            for effect in &impact.abnormalities {
+                let id = effect.abnormality_id;
+                let Some(duration_ms) = catalog.abnormality_duration(id) else {
+                    continue;
+                };
+                let attempt = landing::Attempt {
+                    id,
+                    landing: effect.landing,
+                    strength: own_stats.abnormality_strength,
+                    shift: Default::default(),
+                    crowd: 1.0,
+                };
+                match target.judge_landing(catalog, &attempt, &mut roll) {
+                    landing::Verdict::Lands(time) => {
+                        afflictions.push(crate::online::WorkEvent::Abnormality {
+                            origin: target_xyz,
+                            radius: 500.0,
+                            id,
+                            duration_ms: crate::abnormality_rules::stretched(duration_ms, time),
+                        });
+                    }
+                    landing::Verdict::Fails(Some(landing::Reason::Resisted)) => {
+                        notices.extend(landing::resist_notice(npc_gid, id));
+                    }
+                    landing::Verdict::Fails(_) => {}
+                }
+            }
+        }
         let reaction = attack
             .reaction_skill_id
             .filter(|_| {
@@ -318,24 +354,13 @@ pub(super) fn resolve_attack_hit(
                 npc.broadcast(online, &hp_pkt);
             }
         }
-        if applied > 0 || absorbed > 0 || unharmed || impact.power <= 0.0 {
+        if lands {
             outcome.landed = true;
-            // What leaks through a block carries no abnormalities; allies beside it get them.
-            if !died && !blocks && !attack.target_abnormalities.is_empty() {
-                for &abn_id in &attack.target_abnormalities {
-                    if catalog.is_some_and(|catalog| immunity.refuses(catalog, abn_id)) {
-                        continue;
-                    }
-                    let duration_ms = catalog
-                        .and_then(|cat| cat.abnormality_duration(abn_id))
-                        .unwrap_or(10_000);
-                    let _ = target_work_mailbox.try_send(crate::online::WorkEvent::Abnormality {
-                        origin: target_xyz,
-                        radius: 500.0,
-                        id: abn_id,
-                        duration_ms,
-                    });
-                }
+            for event in afflictions {
+                let _ = target_work_mailbox.try_send(event);
+            }
+            for notice in notices {
+                let _ = target_mailbox.try_send(notice);
             }
         }
         if died {

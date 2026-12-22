@@ -22,17 +22,18 @@ pub use cache::{
     AbnormalityStackTrigger, AbnormalityTick, Achievement, AchievementCondition, BranchOption,
     Companion, ConditionalPassive, EncounterSpawn, FollowUp, FollowUpTime, HitRestore, HpChange,
     JournalQuest, JournalTask, LearnableSkill, QuestNpc, QuestPosition, QuestReward,
-    QuestRewardItem, QuestWorkObject, RuntimeCatalog, ShopCatalogItem, SkillCosts, SkillEffect,
-    StatEffect, StatLink, TaskKind, TickResource, VILLAGER_SERVICE_BANKER,
+    QuestRewardItem, QuestWorkObject, ReceivedAbnormality, RuntimeCatalog, ShopCatalogItem,
+    SkillCosts, SkillEffect, StatEffect, StatLink, TaskKind, TickResource, VILLAGER_SERVICE_BANKER,
     VILLAGER_SERVICE_MERCHANT, VILLAGER_SERVICE_SKILL_TRAINER, WorkNpcSpawn, WorkOutcome,
     current_ranks, skill_rank_key,
 };
 pub use combat::{
-    CombatCatalog, ConfiguredNpcRule, ConfiguredSpawn, DamageType, HitCylinder, LootRule,
-    NpcAggroRule, NpcAttackFallbacks, NpcAttackPhase, NpcAttackSkill, NpcBehaviorRule, NpcLootBag,
-    NpcLootItem, NpcRandomMove, NpcSize, NpcSpawn, NpcTemplate, PassiveTarget, PlayerSkill,
-    ProjectileSpec, SelfAbnormality, SkillAnimSeq, SkillArea, SkillConnection, SkillDash,
-    SkillDefence, SkillImpact, SkillPlacement, StaminaDrain, SummonCommand, TargetAbnormality,
+    AbnormalityLanding, CombatCatalog, ConfiguredNpcRule, ConfiguredSpawn, DamageType, HitCylinder,
+    LootRule, NpcAggroRule, NpcAttackFallbacks, NpcAttackPhase, NpcAttackSkill, NpcBehaviorRule,
+    NpcLootBag, NpcLootItem, NpcRandomMove, NpcSize, NpcSpawn, NpcTemplate, PassiveTarget,
+    PlayerSkill, ProjectileSpec, SelfAbnormality, SkillAnimSeq, SkillArea, SkillConnection,
+    SkillDash, SkillDefence, SkillImpact, SkillPlacement, StaminaDrain, SummonCommand,
+    TargetAbnormality,
 };
 pub use combat_ai::{
     CategoryUse, Compare, NpcAiAction, NpcAiAttack, NpcAiCondition, NpcAiMove, NpcAiNext,

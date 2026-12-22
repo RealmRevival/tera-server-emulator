@@ -42,7 +42,7 @@ pub(super) fn npc(
     doc: &Document,
     skill: Element<'_>,
     attrs: &Attributes,
-    skill_id: u32,
+    (zone, template_id, skill_id): (u16, u32, u32),
     animations: &AnimationDistances,
 ) -> io::Result<Option<NpcAttackSkill>> {
     if !is_npc_attack(attrs) {
@@ -77,13 +77,9 @@ pub(super) fn npc(
         .last()
         .map_or(duration, |impact| duration.max(impact.delay_ms + 80));
     let reaction_skill_id = npc_reaction_motion_id(doc, skill)?;
-    let (_, target_abns) = skill_abnormalities(doc, skill, attrs, rate)?;
-    let mut target_abnormalities: Vec<u32> = Vec::new();
-    for entry in target_abns {
-        if !target_abnormalities.contains(&entry.abnormality_id) {
-            target_abnormalities.push(entry.abnormality_id);
-        }
-    }
+    let (_, target_abnormalities) = skill_abnormalities(doc, skill, attrs, rate, &|id| {
+        tera_assets::npc_abnormality_landing(zone, template_id, skill_id, id)
+    })?;
     Ok(Some(NpcAttackSkill {
         reaction_skill_id,
         skill_id,

@@ -383,11 +383,48 @@ pub struct SkillDash {
     pub redirect_skill_id: u32,
 }
 
-#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
+/// How surely a skill puts an abnormality on a target, and for how long. The client data leaves
+/// this out; the curated `abnormality_landing.tsv` tables have it.
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq)]
+#[serde(rename_all = "PascalCase", default)]
+pub struct AbnormalityLanding {
+    /// Multiplied with strength and resistance; no probability of its own.
+    pub rate: f32,
+    /// It lands without a roll and whatever the target is immune to.
+    pub forced: bool,
+    /// Multiplier of the duration on small, medium and large monsters and on players.
+    pub time: [f32; 4],
+}
+
+impl Default for AbnormalityLanding {
+    fn default() -> Self {
+        tera_assets::AbnormalityLanding::default().into()
+    }
+}
+
+impl From<tera_assets::AbnormalityLanding> for AbnormalityLanding {
+    fn from(landing: tera_assets::AbnormalityLanding) -> Self {
+        Self {
+            rate: landing.rate,
+            forced: landing.forced,
+            time: landing.time,
+        }
+    }
+}
+
+impl AbnormalityLanding {
+    fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq)]
 #[serde(rename_all = "PascalCase")]
 pub struct TargetAbnormality {
     pub delay_ms: u32,
     pub abnormality_id: u32,
+    #[serde(default, skip_serializing_if = "AbnormalityLanding::is_default")]
+    pub landing: AbnormalityLanding,
     /// It comes with the `second_hit` around the struck target, not with the first strike.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub second_hit: bool,

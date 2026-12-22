@@ -15,6 +15,13 @@ Compact TSV tables for server gameplay balance and rules. The `tera-assets` crat
 | `combat/npc/anger_rates.tsv` | How fast NPC templates gather anger with low, medium and high HP, for those that differ from 1 (0 never enrages) |
 | `combat/npc/blockable_all_around.tsv` | NPC attacks a block stops from every side (`allDirectionDefence`), per template |
 | `combat/npc/speeds.tsv` | NPC walk and run speeds (`Stat@walkSpeed`/`runSpeed`); the `0 0` row is the default (`60`/`110`) |
+| `combat/npc/abnormality_landing.tsv`, `combat/skills/abnormality_landing.tsv` | How surely a skill puts an abnormality on its target: rate, force (no roll) and duration factor for small, medium and large monsters and players. Unlisted ones land at rate 1. Player rows name a class (last two digits of the template) or one template; NPC skills are written `zone:templates:skills` |
+| `combat/npc/reaction_stats.tsv` | What decides whether reactions and abnormalities work on an NPC: strength, resistances, knockdown gauge, immune categories and the time after which it forgets repeated abnormalities. The first row (`*`) holds for every unlisted template |
+| `combat/npc/repeat_resistance.tsv`, `combat/npc/repeat_resistance_steps.tsv` | Resistance a monster grows against a kind of abnormality after the first and each further landing, and templates with another step |
+| `combat/npc/reaction_guards.tsv`, `combat/skills/reaction_guards.tsv` | What a running skill protects its caster from: a window without reactions, and resistances that replace or add to its own |
+| `combat/abnormality_categories.tsv` | Categories of client debuffs, and those that cannot begin during a knockdown |
+| `combat/multi_hit_landing.tsv`, `combat/skills/multi_hit_landing.tsv` | Factor on the landing chance by number of targets, and the skills that do not use row 1 |
+| `combat/classes/reactions.tsv` | Strength and resistance of each class for reactions, strength of its abnormalities, and direction factors for reactions |
 | `combat/skills/blockable_all_around.tsv` | Player skills a block stops from every side (`allDirectionDefence`), used in duels |
 | `combat/skills/shield_walls.tsv` | Blocks that let no damage through to the blocker or the allies in their zone (Lancer Shield Wall), and the abnormality an attack that ignores blocks leaves when it ends them |
 | `combat/skills/crest_connections.tsv` | Skills a glyph turns into another one when cast |

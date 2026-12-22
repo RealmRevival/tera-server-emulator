@@ -41,7 +41,7 @@ pub use abnormalities::{
     FollowUpTime, HpChange, SkillEffect, StatEffect, StatLink, TickResource,
 };
 pub(crate) use gear::{EnchantEffect, EnchantProfile, EquipmentSet, SetEffect};
-pub use passivities::{ConditionalPassive, HitRestore, SkillCosts};
+pub use passivities::{ConditionalPassive, HitRestore, ReceivedAbnormality, SkillCosts};
 pub(crate) use passivities::{Crest, Passivity};
 pub use services::{
     VILLAGER_SERVICE_BANKER, VILLAGER_SERVICE_MERCHANT, VILLAGER_SERVICE_SKILL_TRAINER,

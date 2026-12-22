@@ -346,6 +346,41 @@ impl Player {
     pub fn game_id(&self) -> u64 {
         game_id(self.id)
     }
+
+    /// Judges an abnormality of a hit on this player.
+    pub fn judge_landing(
+        &self,
+        catalog: &tera_datacenter::RuntimeCatalog,
+        attempt: &crate::game::landing::Attempt,
+        roll: &mut impl crate::damage::Roll,
+    ) -> crate::game::landing::Verdict {
+        use crate::game::landing;
+        let now = tokio::time::Instant::now();
+        let running: Vec<u32> = self
+            .abnormalities
+            .iter()
+            .filter(|&(_, &until)| until > now)
+            .map(|(&id, _)| id)
+            .collect();
+        landing::judge(
+            catalog,
+            attempt,
+            &landing::Target {
+                size: None,
+                resistance: landing::resistances(
+                    &self.incoming_stats.sheet(),
+                    tera_assets::class_stats(self.class).abnormality_resist,
+                ),
+                repeat: 0.0,
+                received: catalog.received_factor(&self.incoming_stats.received, attempt.id),
+                running: &running,
+                immunity: self.incoming_stats.immunity(),
+                immune_categories: &[],
+                knocked_down: false,
+            },
+            roll,
+        )
+    }
 }
 
 pub fn game_id(id: i32) -> u64 {

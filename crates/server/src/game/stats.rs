@@ -133,6 +133,8 @@ pub(crate) struct IncomingStats {
     pub immunities: Vec<(tokio::time::Instant, Immunity)>,
     /// Conditional damage-taken passivities (see [`crate::passive_conditions`]).
     pub guards: Vec<tera_datacenter::ConditionalPassive>,
+    /// Passivities that change the landing chance of debuffs (228).
+    pub received: Vec<tera_datacenter::ReceivedAbnormality>,
     /// Flat damage absorbed by a held block (`DamageReduction`, passivity 109).
     pub block_damage_reduction: i64,
     /// Abnormalities that scale the block value (effect 113).

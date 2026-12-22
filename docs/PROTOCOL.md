@@ -55,6 +55,12 @@ The steps for **To Soothe a Crying Child** grant the damaged doll and sewing kit
 - An abnormality without a time limit is sent with a duration of 2,147,483,647 ms.
 - After `S_SPAWN_ME` the server sends `S_ABNORMALITY_BEGIN` for every running abnormality with its remaining time and stacks, on login and after each teleport, as the historical server does on each spawn. `S_ABNORMALITY_END` for those that ran out while the client was loading comes just before; between `S_LOAD_TOPO` and `C_LOAD_TOPO_FIN` no abnormality frames are sent.
 
+## Resisted abnormalities (2026-12-22)
+
+- `S_ABNORMALITY_FAIL` (`39621`) tells an attacker that its abnormality did not land: `uint64 Target`, `uint32 Id`, `uint16 Reason` (1 a stronger one runs, 2 resisted, 3 immune), `bool WithoutTarget`. The GF client shows one message for 3 and another for every other reason; the flag selects one that names only the abnormality. The server always sends it false.
+- `S_ABNORMALITY_RESIST` (`54567`) tells a player what it resisted: `uint64 Attacker`, `uint32 Id`.
+- Both layouts were read from the GF client's handlers.
+
 ## Party buffs, shields and changed bag slots (2026-12-11)
 
 - `S_PARTY_MEMBER_BUFF_UPDATE` (server ID, player ID, linked abnormality entries with ID, remaining milliseconds, unknown 0 and stacks 1, and an empty condition array) goes to the other party members whenever a player's abnormality begins, refreshes or ends. A member who joins later sees the list after the next change.

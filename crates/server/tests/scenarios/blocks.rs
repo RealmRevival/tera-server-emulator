@@ -60,7 +60,8 @@ async fn pack(
         "npc_skills.json",
         &format!(
             r#"[{{"HuntingZoneId":9,"TemplateId":502,"Skills":[{{"SkillId":{BITE},"DurationMs":1400,
-                "ReactionSkillId":77,"AttackRange":250.0,"TargetAbnormalities":[{DEBUFF}]{bite}}}]}}]"#
+                "ReactionSkillId":77,"AttackRange":250.0,"TargetAbnormalities":[
+                {{"DelayMs":0,"AbnormalityId":{DEBUFF},"Landing":{{"Rate":10.0}}}}]{bite}}}]}}]"#
         ),
     );
     let template = 10_101 + class;

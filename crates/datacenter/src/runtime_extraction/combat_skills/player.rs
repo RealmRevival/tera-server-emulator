@@ -80,7 +80,10 @@ pub(super) fn player(
         let value = finite(attrs.float(field, 1.0), 1.0);
         if value < 0.0 { 1.0 } else { value.min(20.0) }
     };
-    let (self_abnormalities, target_abnormalities) = skill_abnormalities(doc, skill, attrs, rate)?;
+    let (self_abnormalities, target_abnormalities) =
+        skill_abnormalities(doc, skill, attrs, rate, &|id| {
+            tera_assets::skill_abnormality_landing(template_id, skill_id, id)
+        })?;
     let max_charge_ms = charge_limit_ms(doc, skill, rate)?;
     let is_projectile = matches!(kind, "projectile" | "userslug");
     Ok(PlayerSkill {

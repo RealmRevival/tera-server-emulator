@@ -96,7 +96,7 @@ Everything below passes headless or encrypted loopback tests but has not been co
 - [ ] The monster answer to repeated blocks (forcing an attack after repeated blocks); implement it with GF evidence.
 - [ ] Authoritative grounded and air reactions with validated position reports.
 - [ ] Remaining per-skill abnormality conditions.
-- [ ] Landing chance of debuffs from strength and resistance (the resistances are only shown) and repeated stuns, reaction chance (103), shove immunity (287) and the equipment lock (338).
+- [ ] PvP landing rates and `AbnormalityOnPvp` rows, once the PvP settings are modelled; reaction chance (103), shove immunity (287) and the equipment lock (338).
 - [ ] Cancel conditions of abnormalities the server does not raise yet: struck by a skill, a reaction starts, an own skill lands, HP shares, damage taken, party changes.
 - [ ] `canHold` buffs that wait behind a stronger one of their kind, critical periodic damage, party auras (226).
 - [ ] The buffs that unlock the remaining locked skill categories (Spinning Counter, Counterpunch, the Valkyrie combos and others); those skills stay usable without them.

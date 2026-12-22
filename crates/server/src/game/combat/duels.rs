@@ -3,13 +3,14 @@
 //! (`state/duel.rs`); the blow follows the rules of a hit on a monster and of a monster's
 //! hit on a player. Knockbacks and staggers between players are not modelled.
 
-use std::collections::BTreeSet;
+use tera_datacenter::TargetAbnormality;
 
 use super::*;
 use crate::{
     game::{
         block,
         hit_area::{self, Body},
+        landing,
     },
     online::{Player, WorkEvent},
 };
@@ -31,7 +32,9 @@ pub(super) struct Blow<'a> {
     /// `Targeting@id` group that strikes each target once per cast.
     pub(super) once_per: Option<i32>,
     pub(super) skill: Option<&'a tera_datacenter::PlayerSkill>,
-    pub(super) debuffs: &'a BTreeSet<u32>,
+    pub(super) debuffs: &'a [TargetAbnormality],
+    /// Factor on the landing chance for the number of targets struck at once.
+    pub(super) crowd: f64,
     pub(super) authored_power: bool,
 }
 
@@ -182,21 +185,22 @@ pub(super) fn strike_opponent(
             && stance.covers(at, target.heading, blow.xyz, all_around)
     });
 
+    let attack = crate::passive_conditions::Attack {
+        categories,
+        direction,
+        target_size: None,
+        target_hp: target.hp as f64 / target.max_hp.max(1) as f64,
+        own_hp: vitals.hp as f64 / vitals.max_hp.max(1) as f64,
+        target_enraged: false,
+        target_has_aggro_on_self: false,
+        target_in_reaction: target.reaction.is_some(),
+        // Air reactions between players are not modelled.
+        target_airborne: false,
+    };
+    let blow_shift = crate::passive_conditions::attack_shift(&passives, 154, &attack);
     let (mut damage, critical) = if !hurts {
         (0, false)
     } else if blow.spec.power > 0.0 {
-        let attack = crate::passive_conditions::Attack {
-            categories,
-            direction,
-            target_size: None,
-            target_hp: target.hp as f64 / target.max_hp.max(1) as f64,
-            own_hp: vitals.hp as f64 / vitals.max_hp.max(1) as f64,
-            target_enraged: false,
-            target_has_aggro_on_self: false,
-            target_in_reaction: target.reaction.is_some(),
-            // Air reactions between players are not modelled.
-            target_airborne: false,
-        };
         let mut attacker = crate::damage::Attacker::player(
             class,
             level,
@@ -344,28 +348,49 @@ pub(super) fn strike_opponent(
         );
     }
     // A blocked skill leaves no debuff, as for monster attacks.
-    let debuffs: Vec<u32> = if blocks || beaten {
-        Vec::new()
-    } else {
-        blow.debuffs
-            .iter()
-            .copied()
-            .filter(|&id| !immunity.refuses(catalog, id))
-            .collect()
-    };
-    for &id in &debuffs {
-        if let Some(duration_ms) = catalog.abnormality_duration(id) {
-            let scale = catalog.passive_applied_duration(&active_passivities, categories, id);
-            let duration_ms = crate::abnormality_rules::stretched(duration_ms, scale);
-            let _ = target.work_mailbox.try_send(WorkEvent::Abnormality {
-                origin: at,
-                radius: 500.0,
+    let mut landed = Vec::new();
+    if !blocks && !beaten {
+        let mut roll = crate::damage::SplitMix(
+            ((u64::from(hit_id) << 32) ^ u64::from(own_id as u32) ^ blow.skill_id).rotate_left(29),
+        );
+        for effect in blow.debuffs {
+            let id = effect.abnormality_id;
+            let Some(duration_ms) = catalog.abnormality_duration(id) else {
+                continue;
+            };
+            let attempt = landing::Attempt {
                 id,
-                duration_ms,
-            });
+                landing: effect.landing,
+                strength: [tera_assets::class_reactions(class).abnormality_strength; 4],
+                shift: blow_shift,
+                crowd: blow.crowd,
+            };
+            match target.judge_landing(catalog, &attempt, &mut roll) {
+                landing::Verdict::Lands(time) => {
+                    let scale = time
+                        * catalog.passive_applied_duration(&active_passivities, categories, id);
+                    let _ = target.work_mailbox.try_send(WorkEvent::Abnormality {
+                        origin: at,
+                        radius: 500.0,
+                        id,
+                        duration_ms: crate::abnormality_rules::stretched(duration_ms, scale),
+                    });
+                    landed.push(id);
+                }
+                landing::Verdict::Fails(reason) => {
+                    frames.extend(
+                        reason.and_then(|why| landing::failure_notice(target_gid, id, why)),
+                    );
+                    if reason == Some(landing::Reason::Resisted)
+                        && let Some(notice) = landing::resist_notice(own_gid, id)
+                    {
+                        let _ = target.mailbox.try_send(notice);
+                    }
+                }
+            }
         }
     }
-    for id in debuffs {
+    for id in landed {
         online.note_duel_debuff(opponent_id, id);
     }
     for frame in &seen_by_all {
