@@ -19,9 +19,9 @@ Use the [manual regression checklist](docs/manual/Regressions/0001.md) to record
 - [ ] **To Help by Gathering**: one 19 copper popup and one 198 XP popup matching the wallet and XP ledger; item-only turn-ins separately.
 - [ ] The manual Learn button with a free shortcut slot and a rank upgrade; custom bindings survive relogging.
 - [ ] **To Soothe a Crying Child** from the damaged doll through repair: one item notification per contact, only Sticky Grass at harvest.
-- [ ] In-place collection updates and first bag appearance (#7, #20), reward popups (#18), departures and pose (#21, #30, #32), speech and combat (#24–27, #31), the localized letter (#29), rescue visuals (#33).
+- [ ] In-place collection updates and first bag appearance (#7, #20), reward popups (#18), departures and pose (#21, #30, #32), speech and combat (#24–27, #31), the localized letter (#29), rescue visuals on a full playthrough (#33).
 - [ ] Issue #28: configured base kill values (`progression/monster_exp.tsv`) predict 11,662 XP after Predator and 19,554 at Walgrey (levels 4 and 5). Capture the XP ledger and look for missing multipliers or reward sources before treating levels 5 and 7 as verified.
-- [ ] Issue #30: Bertell stays visible through the first objective of For Valorous Service in the GF client.
+- [ ] Issue #30: check Bertell on departure after the first objective. Bertell remained visible on acceptance in GF 115.02.
 - [ ] 2026-12-18 leads: Emun's Encouragement (`98270001`) run speed (bonus 190 = class 60 + authored 130); camera jumps on the 170/110 peace/combat speed switch after short fights.
 - [ ] Quest NPCs gated by the `appearAfterTask` rule (640 NPCs) appear exactly when their task completes, not one task late.
 

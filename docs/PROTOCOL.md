@@ -22,7 +22,7 @@ On recovery of a missing starting item the encrypted movie test receives the inv
 
 The registry counts 112 distinct routed requests including the partial tip check. Eight ignored requests and four explicit empty responses are excluded. Outgoing packet construction is counted independently.
 
-Issues #20, #21 and #33. Gathering and quest turn-in send changed bag slots. Departure scripts retain the source NPCs while work markers update. An encrypted fixture verifies Flare advances task 10 once if a request arrives. Confirm client item state, departure visuals and the rescue sequence on desktop.
+Issues #20, #21 and #33. Gathering and quest turn-in send changed bag slots. Departure scripts retain the source NPCs while work markers update. The encrypted Flare Gun test crosses the shrine boundary in both directions. It checks for a single enable on entry, no repeat inside, denial on exit and one advance to step 11 after reentry. On GF 115.02 at `76f261f` with a character seeded at step 9, right-clicking Flare near Deplen sent `C_USE_ITEM` and advanced the tracker to Talk to Deplen. Turn-in granted rewards, removed the item and persisted completion. No new NPC spawn was recorded between item use and the next dialogue. The rescue scene remains unconfirmed.
 
 ## Quest completion and NPC fights (2026-12-12)
 
