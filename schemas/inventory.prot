@@ -96,7 +96,7 @@ packet S_INVEN_USERDATA {
 }
 
 packet C_USE_ITEM {
-    pad<8> Prefix;
+    stamp Stamp;
     uint64 OwnerId;
     uint32 ItemId;
     uint64 DbId;
@@ -116,7 +116,7 @@ packet C_USE_ITEM {
 }
 
 packet C_UNEQUIP_ITEM {
-    pad<8> Prefix;
+    stamp Stamp;
     uint64 GameId;
     uint32 ProfileSlot;
     uint32 Pocket = 0;
@@ -125,7 +125,7 @@ packet C_UNEQUIP_ITEM {
 }
 
 packet C_MOVE_ITEM {
-    pad<8> Reserved;
+    stamp Stamp;
     uint64 GameId;
     uint32 FromContainer;
     uint32 FromPocket;
@@ -136,7 +136,7 @@ packet C_MOVE_ITEM {
 }
 
 packet C_DEL_ITEM {
-    pad<8> Prefix;
+    stamp Stamp;
     uint64 GameId;
     uint32 Pocket = 0;
     uint32 Slot;
@@ -292,7 +292,7 @@ packet C_WAREHOUSE_AUTO_SORT {
 }
 
 packet C_MOVE_WARE_POS {
-    pad<8> Prefix;
+    stamp Stamp;
     uint64 GameId;
     int32 Container = 1;
     int32 Unk1 = 0;
@@ -303,14 +303,13 @@ packet C_MOVE_WARE_POS {
 }
 
 packet C_VIEW_WARE {
-    pad<8> Prefix;
     uint64 GameId;
     int32 Type = 1;
     int32 Offset = 0;
 }
 
 packet C_PUT_WARE_ITEM {
-    pad<8> Prefix;
+    stamp Stamp;
     uint64 GameId;
     int32 Container = 1;
     int32 Offset = 0;
@@ -324,7 +323,7 @@ packet C_PUT_WARE_ITEM {
 }
 
 packet C_GET_WARE_ITEM {
-    pad<8> Prefix;
+    stamp Stamp;
     uint64 GameId;
     int32 Container = 1;
     int32 Offset = 0;
@@ -379,21 +378,20 @@ packet S_VIEW_WARE_EX {
 
 # Native Enchanting UI (contract type 88 / 0x58)
 packet C_REGISTER_ENCHANT_ITEM {
-    pad<8> Prefix;
+    stamp Stamp;
     int32 ContractId;
     uint64 DbId;
     int32 ItemId;
 }
 
 packet C_REGISTER_EVOLUTION_ITEM {
-    pad<8> Prefix;
+    stamp Stamp;
     int32 ContractId;
     uint64 DbId;
     int32 ItemId;
 }
 
 packet C_UNREGISTER_EVOLUTION_ITEM {
-    pad<8> Prefix;
     int32 ContractId;
     uint64 DbId;
     int32 ItemId;
@@ -401,19 +399,19 @@ packet C_UNREGISTER_EVOLUTION_ITEM {
 
 # Confirms the expansion contract (type 37).
 packet C_EXPAND_INVEN_POCKET {
-    pad<8> Prefix;
+    stamp Stamp;
     int32 ContractId;
     int32 Pocket;
     int32 CostType;
 }
 
 packet C_START_EVOLUTION {
-    pad<8> Prefix;
+    stamp Stamp;
     int32 ContractId;
 }
 
 packet C_REQUEST_EVOLUTION {
-    pad<8> Prefix;
+    stamp Stamp;
     int32 ContractId;
     uint64 DbId;
     int32 ItemId;

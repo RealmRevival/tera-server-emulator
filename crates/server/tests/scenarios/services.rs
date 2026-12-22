@@ -168,7 +168,6 @@ async fn crests_parcels_web_shop_and_unstuck_persist_and_roundtrip() {
         .send(C_CANCEL_CONTRACT {
             Type: TERA_STORE_CONTRACT,
             Id: contract.Id,
-            ..Default::default()
         })
         .await;
     let closed = client.receive::<S_CANCEL_CONTRACT>().await;
@@ -476,6 +475,15 @@ async fn bound_gear_evolves_for_its_price_and_materials() {
         (shown.Materials[0].Id, shown.Materials[0].Amount),
         (98523, 1)
     );
+    alice
+        .send(C_UNREGISTER_EVOLUTION_ITEM {
+            ContractId: contract.Id,
+            DbId: gear,
+            ItemId: 19698,
+        })
+        .await;
+    let removed = alice.receive_next::<S_UNREGISTER_EVOLUTION_ITEM>().await;
+    assert_eq!((removed.DbId, removed.ItemId), (gear, 19698));
 
     alice.send(request(19698)).await;
     let result = alice.receive_next::<S_RESULT_EVOLUTION>().await;

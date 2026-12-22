@@ -74,6 +74,53 @@ pub mod packets {
         );
         assert_eq!(decoded.encode().unwrap(), tooltip);
     }
+
+    /// A request as the GF client writes it: the fields after an optional send counter and
+    /// checksum, both of which the server skips.
+    #[cfg(test)]
+    fn request<P: Packet>(stamped: bool, fields: &[&[u8]]) -> P {
+        let mut bytes = vec![0, 0];
+        bytes.extend(P::OPCODE.to_le_bytes());
+        if stamped {
+            bytes.extend([7, 0, 0, 0, 0xef, 0xbe, 0xad, 0xde]);
+        }
+        bytes.extend(fields.concat());
+        patch(&mut bytes, 0).unwrap();
+        assert_eq!(bytes.len(), P::MIN_SIZE, "opcode {}", P::OPCODE);
+        P::decode(&bytes).unwrap()
+    }
+
+    #[test]
+    fn gf_requests_carry_a_stamp_only_where_the_client_writes_one() {
+        let id = 0x0102_0304_0506_0708_u64;
+        let int = |value: i32| value.to_le_bytes();
+        let place = [1.0_f32, -2.0, 3.0].map(f32::to_le_bytes).concat();
+
+        let roll: C_REQUEST_DICE_THROW = request(true, &[&int(1), &int(5), &int(50)]);
+        assert_eq!((roll.Channel, roll.MinRoll, roll.MaxRoll), (1, 5, 50));
+        let teleport: C_TELEPORT_TO_POS = request(true, &[&int(3)]);
+        assert_eq!(teleport.Index, 3);
+        let sign: C_DESPAWN_BUILD_OBJECT = request(true, &[&id.to_le_bytes()]);
+        assert_eq!(sign.GameId, id);
+        let climb: C_BROADCAST_CLIMBING = request(true, &[&place]);
+        assert_eq!([climb.X, climb.Y, climb.Z], [1.0, -2.0, 3.0]);
+        let top: C_END_CLIMBING = request(true, &[&place, &90_i16.to_le_bytes()]);
+        assert_eq!([top.X, top.Y, top.Z], [1.0, -2.0, 3.0]);
+        assert_eq!(top.Heading, 90);
+        request::<C_START_CLIMBING>(true, &[]);
+        request::<C_UNMOUNT_VEHICLE>(true, &[]);
+        let dialog: C_DIALOG = request(true, &[&int(1), &int(2), &int(3), &int(4)]);
+        assert_eq!((dialog.Id, dialog.Index, dialog.QuestReward), (1, 2, 3));
+
+        let bank: C_VIEW_WARE = request(false, &[&id.to_le_bytes(), &int(1), &int(72)]);
+        assert_eq!((bank.GameId, bank.Type, bank.Offset), (id, 1, 72));
+        let evolution: C_UNREGISTER_EVOLUTION_ITEM =
+            request(false, &[&int(9), &id.to_le_bytes(), &int(88)]);
+        assert_eq!(
+            (evolution.ContractId, evolution.DbId, evolution.ItemId),
+            (9, id, 88)
+        );
+    }
 }
 
 pub fn frame(opcode: u16, payload: &[u8]) -> io::Result<Vec<u8>> {

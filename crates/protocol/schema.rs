@@ -37,7 +37,7 @@ fn emit(out: &mut String, kind: &str, name: &str, fields: &[Field]) {
         min_size += match *ty {
             "string" | "int16" | "uint16" => 2,
             "bytes" | "blob" | "float" | "int32" | "uint32" => 4,
-            "int64" | "uint64" => 8,
+            "int64" | "uint64" | "stamp" => 8,
             "byte" | "bool" => 1,
             t if t.starts_with("array<") => 4,
             t if t.starts_with("pad<") || t.starts_with("fixedbytes<") => {
@@ -47,8 +47,9 @@ fn emit(out: &mut String, kind: &str, name: &str, fields: &[Field]) {
         };
         let mut dtype = String::new();
         let mut initial = default.unwrap_or("Default::default()").to_owned();
-        if ty.starts_with("pad<") {
-            let n = parameter(ty);
+        // A stamp is the client's send counter and checksum. The server has no use for either.
+        if *ty == "stamp" || ty.starts_with("pad<") {
+            let n = if *ty == "stamp" { "8" } else { parameter(ty) };
             writeln!(fixed, "        out.extend([0u8; {n}]);").unwrap();
             writeln!(read, "        take(bytes, pos, {n})?;").unwrap();
             continue;

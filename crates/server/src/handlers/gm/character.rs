@@ -390,7 +390,6 @@ pub(super) async fn run(
                 &C_CANCEL_SKILL {
                     SkillId: skill,
                     Type: 2,
-                    ..Default::default()
                 }
                 .encode()?,
             )

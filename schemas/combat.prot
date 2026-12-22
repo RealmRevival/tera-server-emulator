@@ -61,7 +61,7 @@ packet S_WEAK_POINT {
 
 # C_START_SKILL (GF 115.02 x64: 58 bytes = 4 header + 8 prefix + 46 body)
 packet C_START_SKILL {
-    pad<8> Prefix;
+    stamp Stamp;
     uint64 SkillId;
     int16 Heading;
     float X;
@@ -90,7 +90,7 @@ struct SkillEndpoint {
 }
 
 packet C_START_INSTANCE_SKILL {
-    pad<8> Prefix;
+    stamp Stamp;
     array<InstanceSkillTarget> Targets;
     array<SkillEndpoint> Endpoints;
     uint64 SkillId;
@@ -143,13 +143,13 @@ packet S_ACTION_END {
 }
 
 packet C_CANCEL_SKILL {
-    uint64 Context = 0;
+    stamp Stamp;
     uint64 SkillId;
     uint32 Type;
 }
 
 packet C_START_COMBO_INSTANT_SKILL {
-    pad<8> Prefix;
+    stamp Stamp;
     array<InstanceSkillTarget> Targets;
     array<SkillEndpoint> Endpoints;
     uint64 SkillId;
@@ -165,7 +165,7 @@ struct TargetedSkillTarget {
 }
 
 packet C_START_TARGETED_SKILL {
-    pad<8> Prefix;
+    stamp Stamp;
     array<TargetedSkillTarget> Targets;
     uint64 SkillId;
     float X;
@@ -178,7 +178,7 @@ packet C_START_TARGETED_SKILL {
 }
 
 packet C_PRESS_SKILL {
-    pad<8> Prefix;
+    stamp Stamp;
     uint64 SkillId;
     bool Press;
     float X;
@@ -282,7 +282,7 @@ packet S_USER_STATUS {
 }
 
 packet C_SKILL_LEARN_REQUEST {
-    pad<8> Prefix;
+    stamp Stamp;
     uint32 Contract;
     uint32 Id;
     bool Active;
@@ -297,7 +297,7 @@ packet S_SKILL_LEARN_RESULT {
 
 # Extended instance skills & user projectiles (GF 115.02 / majorPatchVersion >= 75)
 packet C_START_INSTANCE_SKILL_EX {
-    pad<8> Prefix;
+    stamp Stamp;
     uint64 SkillId;
     uint64 Projectile;
     float X;
@@ -316,7 +316,7 @@ struct ProjectileHitTarget {
 }
 
 packet C_HIT_USER_PROJECTILE {
-    pad<8> Prefix;
+    stamp Stamp;
     array<ProjectileHitTarget> Targets;
     uint64 Id;
     bool End;
@@ -397,7 +397,7 @@ packet S_CREST_INFO {
 }
 
 packet C_CREST_APPLY {
-    pad<8> Prefix;
+    stamp Stamp;
     int32 Id;
     bool Enable;
 }

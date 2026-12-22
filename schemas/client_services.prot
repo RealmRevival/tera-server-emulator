@@ -186,14 +186,14 @@ packet S_REQUEST_INGAMESTORE_PRODUCT_DETAIL {
 }
 
 packet C_BUY_INGAMESTORE_TCATPRODUCT {
-    pad<8> Prefix;
+    stamp Stamp;
     int32 ContractId;
     int32 ProductId;
     int32 Quantity;
 }
 
 packet C_BUY_INGAMESTORE_MONEYPRODUCT {
-    pad<8> Prefix;
+    stamp Stamp;
     string ProductId;
     int32 ContractId;
     int32 Quantity;
@@ -220,7 +220,7 @@ packet S_END_THROUGH_ARBITER_CONTRACT {
 }
 
 packet C_REQUEST_CONTRACT {
-    pad<8> Prefix;
+    stamp Stamp;
     string Name = "";
     bytes Data;
     int32 Type;
@@ -242,7 +242,7 @@ packet S_REQUEST_CONTRACT {
 }
 
 packet C_CANCEL_CONTRACT {
-    uint64 Context = 0;
+    stamp Stamp;
     int32 Type;
     int32 Id;
 }
@@ -262,13 +262,13 @@ packet S_REJECT_CONTRACT {
 }
 
 packet C_ACCEPT_CONTRACT {
-    pad<8> Prefix;
+    stamp Stamp;
     int32 Type;
     int32 Id;
 }
 
 packet C_REJECT_CONTRACT {
-    pad<8> Prefix;
+    stamp Stamp;
     int32 Type;
     int32 Id;
 }
@@ -284,7 +284,7 @@ packet S_REQUEST_STYLE_SHOP_MARK_PRODUCTLIST {
 
 # Native NPC Merchant store basket (contract type 9, GF 115.02)
 packet C_STORE_BUY_ADD_BASKET {
-    pad<8> Prefix;
+    stamp Stamp;
     uint64 GameId;
     int32 ContractId;
     uint32 ItemId;
@@ -299,14 +299,14 @@ struct SellBasketItem {
 }
 
 packet C_STORE_SELL_ADD_BASKET {
-    pad<8> Prefix;
+    stamp Stamp;
     array<SellBasketItem> Items;
     uint64 GameId;
     int32 ContractId;
 }
 
 packet C_STORE_COMMIT {
-    pad<8> Prefix;
+    stamp Stamp;
     uint64 GameId;
     int32 ContractId;
 }
@@ -320,7 +320,7 @@ struct StoreBasketItem {
 
 # Basket removal: removes `Amount` of `ItemId`, newest lines first.
 packet C_STORE_BUY_DEL_BASKET {
-    pad<8> Prefix;
+    stamp Stamp;
     uint64 GameId;
     int32 ContractId;
     uint32 ItemId;
@@ -328,7 +328,7 @@ packet C_STORE_BUY_DEL_BASKET {
 }
 # 40-byte request; the trailing 64-bit value names the inventory item.
 packet C_STORE_SELL_DEL_BASKET {
-    pad<8> Prefix;
+    stamp Stamp;
     uint64 GameId;
     int32 ContractId;
     uint32 ItemId;
@@ -418,7 +418,7 @@ packet S_PARCEL_READ_RECV_STATUS {
 }
 
 packet C_SEND_PARCEL {
-    pad<8> Prefix;
+    stamp Stamp;
     string Recipient;
     string Title;
     string Body;
@@ -426,7 +426,7 @@ packet C_SEND_PARCEL {
 }
 
 packet C_SET_SEND_PARCEL_ITEM {
-    pad<8> Prefix;
+    stamp Stamp;
     int32 ContractId;
     uint64 DbId;
     uint32 ItemId;
@@ -434,7 +434,7 @@ packet C_SET_SEND_PARCEL_ITEM {
 }
 
 packet C_RECV_PARCEL {
-    pad<8> Prefix;
+    stamp Stamp;
     uint32 ContractId = 0;
     uint32 Id;
 }

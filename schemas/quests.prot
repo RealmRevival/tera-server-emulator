@@ -47,7 +47,7 @@ packet S_COLLECTION_PICKEND {
 }
 
 packet C_DIALOG {
-    uint64 Context;
+    stamp Stamp;
     uint32 Id;
     uint32 Index;
     int32 QuestReward;
@@ -225,7 +225,7 @@ packet C_JUMP_QUEST {
 }
 
 packet C_COMPLETE_QUEST {
-    pad<8> Prefix;
+    stamp Stamp;
     uint32 QuestId;
 }
 
@@ -362,13 +362,13 @@ packet S_END_PRODUCE {
 }
 
 packet C_MERGE_ITEM {
-    pad<8> Prefix;
+    stamp Stamp;
     uint64 FirstItem;
     uint64 SecondItem;
 }
 
 packet C_MERGE_ITEM_EXECUTE {
-    pad<8> Prefix;
+    stamp Stamp;
     int32 ContractId;
 }
 

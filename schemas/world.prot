@@ -119,7 +119,7 @@ packet S_GET_OUT_SHUTTLE {
 }
 
 packet C_SPAWN_BUILD_OBJECT {
-    pad<8> Prefix;
+    stamp Stamp;
     string Message;
     uint32 ItemId;
     int16 Heading;
@@ -138,6 +138,7 @@ packet S_SPAWN_BUILD_OBJECT {
 }
 
 packet C_DESPAWN_BUILD_OBJECT {
+    stamp Stamp;
     uint64 GameId;
 }
 
@@ -146,6 +147,7 @@ packet S_DESPAWN_BUILD_OBJECT {
 }
 
 packet C_START_CLIMBING {
+    stamp Stamp;
 }
 
 packet S_START_CLIMBING {
@@ -161,6 +163,7 @@ packet S_START_CLIMBING {
 }
 
 packet C_END_CLIMBING {
+    stamp Stamp;
     float X;
     float Y;
     float Z;
@@ -168,6 +171,7 @@ packet C_END_CLIMBING {
 }
 
 packet C_BROADCAST_CLIMBING {
+    stamp Stamp;
     float X;
     float Y;
     float Z;
