@@ -78,6 +78,9 @@ pub async fn dispatch(
             let Some((item, evolution)) = found else {
                 return system_message("SMT_INVALID_ENCHANT_ITEM", &[]).map(Some);
             };
+            if let Some(refusal) = refusal(&item) {
+                return system_message(refusal, &[]).map(Some);
+            }
             let level = |template| catalog.items.item_level(template).unwrap_or(0) as f32;
             let (before, after) = (level(item.template), level(evolution.result_id));
             let registered = S_REGISTER_EVOLUTION_ITEM {
@@ -100,7 +103,6 @@ pub async fn dispatch(
                 ItemId: item.template,
                 ResultItemId: evolution.result_id,
                 ResultEnchant: evolution.result_enchant,
-                Damaged: item.damaged,
                 Enchant: item.enchant,
                 ItemLevel: before,
                 ItemLevelMax: before,
@@ -147,8 +149,8 @@ async fn evolve(
     let Some((item, evolution)) = found else {
         return system_message("SMT_INVALID_ENCHANT_ITEM", &[]);
     };
-    if item.damaged {
-        return system_message("SMT_DAMAGE_CANT_UPGRADE", &[]);
+    if let Some(refusal) = refusal(&item) {
+        return system_message(refusal, &[]);
     }
     let (db_id, source, enchant) = (item.db_id, item.template, item.enchant);
     let outcome = with_database(db.clone(), move |store| {
@@ -190,6 +192,17 @@ async fn evolve(
     let equipped = item.position.container == Container::Equipment;
     frames.extend(inventory::refresh_after_upgrade(db, catalog, visit, equipped).await?);
     Ok(frames)
+}
+
+/// What keeps an item with an evolution from it for now: crystals in its sockets, then damage.
+fn refusal(item: &Item) -> Option<&'static str> {
+    if !item.state.crystals.is_empty() {
+        Some("SMT_YOU_MUST_DETACH_CRYSTAL")
+    } else if item.damaged {
+        Some("SMT_DAMAGE_CANT_UPGRADE")
+    } else {
+        None
+    }
 }
 
 /// The owned item a request names and its evolution, if it can evolve as it is now.

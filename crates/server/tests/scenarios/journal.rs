@@ -385,6 +385,21 @@ async fn verify_onboarding(npc_count: usize) {
     client.expect(opcode::S_LOGIN_ARBITER).await;
     client.expect(opcode::S_LOGIN_ACCOUNT_INFO).await;
 
+    // Classes, races and genders that do not exist are refused.
+    for (class, race, gender) in [(13, 0, 0), (-1, 0, 0), (40, 0, 0), (3, 6, 0), (3, 0, 2)] {
+        client
+            .send(C_CREATE_USER {
+                Name: "Anothertest".into(),
+                Class: class,
+                Race: race,
+                Gender: gender,
+                ..Default::default()
+            })
+            .await;
+        let refused = client.expect(opcode::S_CREATE_USER).await;
+        assert_eq!(refused[4], 0);
+    }
+
     // Create a Berserker (class 3) and immediately inspect Character Select.
     client
         .send(C_CREATE_USER {

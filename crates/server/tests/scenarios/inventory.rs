@@ -589,6 +589,357 @@ async fn gear_reaches_the_stat_update_and_damage_by_its_authored_rates() {
 }
 
 #[tokio::test]
+async fn only_fitting_items_come_onto_the_paperdoll() {
+    let temp = tempfile::tempdir().unwrap();
+    let database = temp.path().join("test.db");
+    let db = empty_inventory_fixture(&database);
+    // Alice is a human male warrior of level 1.
+    rusqlite::Connection::open(&database)
+        .unwrap()
+        .execute_batch(
+            "INSERT INTO inventory_items (db_id,character_id,item_id,container,slot,amount)
+             VALUES (100,1,299001,14,1,1),(101,1,299002,0,0,1),(102,1,299003,0,1,5),
+                    (103,1,299004,0,2,1),(104,1,299005,0,3,1),(105,1,299006,0,4,1),
+                    (106,1,299007,0,5,1),(107,1,299008,0,6,1),(108,1,299008,0,7,1),
+                    (109,1,299009,0,8,1),(110,1,299010,0,9,2);",
+        )
+        .unwrap();
+    std::fs::write(
+        temp.path().join("item_metadata.json"),
+        r#"{"equipment":{},"cooldowns":{},
+            "categories":{"299001":"dual","299002":"custom","299003":"combat","299004":"lance",
+                "299005":"bodyLeather","299006":"style_body","299007":"dual","299008":"ring",
+                "299009":"dual","299010":"dual"},
+            "wearers":{"299001":[1,0,0,0],"299004":[2,0,0,0],"299005":[1,2,0,0],
+                "299006":[0,1,2,0],"299007":[1,0,0,2],"299009":[1,1,1,1]}}"#,
+    )
+    .unwrap();
+    let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
+    let (address, server) = host_test_world(db.clone(), catalog, None, 1).await;
+    let mut alice = TestClient::connect(address, "first", 1).await;
+    let place = |id: i64| {
+        let item = db.lock().item(1, id).unwrap().unwrap();
+        (item.position.container as u32, item.position.slot)
+    };
+    let drag = |from: (u32, u32), to: (u32, u32)| C_MOVE_ITEM {
+        GameId: player_game_id(1),
+        FromContainer: from.0,
+        FromSlot: from.1,
+        ToContainer: to.0,
+        ToSlot: to.1,
+        ..Default::default()
+    };
+    // A crystal, a potion and a stack of weapons change nothing, whatever slot they name.
+    for slot in [0, 1, 9] {
+        for to in [0, 1, 3, 8] {
+            alice.send(drag((0, slot), (14, to))).await;
+        }
+    }
+    ping(&mut alice).await;
+    assert_eq!(
+        [100, 101, 102, 110].map(place),
+        [(14, 1), (0, 0), (0, 1), (0, 9)]
+    );
+    // Other classes, races, levels and genders, by dragging and by using.
+    for (slot, db_id, item, refusal) in [
+        (2, 103, 299004, "SMT_BATTLE_USE_ITEM_DISABLE_CLASS"),
+        (3, 104, 299005, "SMT_BATTLE_USE_ITEM_DISABLE_RACE"),
+        (4, 105, 299006, "SMT_CANNOT_USE_CHANGE_GENDER_ITEM"),
+        (5, 106, 299007, "SMT_BATTLE_WEAR_ITEM_DISABLE_LEVEL"),
+    ] {
+        let name = format!("@item:{item}");
+        let refusal = tera_protocol::sysmsg::format(refusal, &[("ItemName", &name)]);
+        alice.send(drag((0, slot), (14, 1))).await;
+        let message = alice.receive_next::<S_SYSTEM_MESSAGE>().await.Message;
+        assert_eq!(message, refusal);
+        alice
+            .send(C_USE_ITEM {
+                ItemId: item,
+                DbId: db_id,
+                ..Default::default()
+            })
+            .await;
+        let message = alice.receive_next::<S_SYSTEM_MESSAGE>().await.Message;
+        assert_eq!(message, refusal);
+        assert_eq!(place(db_id as i64), (0, slot));
+    }
+    // A weapon goes to its own slot, also when it is dropped on another one.
+    alice.send(drag((0, 8), (14, 3))).await;
+    alice.receive_next::<S_EQUIP_ITEM>().await;
+    assert_eq!([109, 100].map(place), [(14, 1), (0, 8)]);
+    // Rings: the slot the player names, then the free one, and back between the two.
+    alice.send(drag((0, 6), (14, 9))).await;
+    alice.receive_next::<S_EQUIP_ITEM>().await;
+    alice.send(drag((0, 7), (14, 0))).await;
+    alice.receive_next::<S_EQUIP_ITEM>().await;
+    assert_eq!([107, 108].map(place), [(14, 9), (14, 8)]);
+    alice.send(drag((14, 9), (14, 8))).await;
+    alice.receive_next::<S_EQUIP_ITEM>().await;
+    assert_eq!([107, 108].map(place), [(14, 8), (14, 9)]);
+    // A weapon dropped on a potion comes off; the potion does not take its place.
+    alice.send(drag((14, 1), (0, 1))).await;
+    alice.receive_next::<S_UNEQUIP_ITEM>().await;
+    assert_eq!([109, 102].map(place), [(0, 6), (0, 1)]);
+    drop(alice);
+    server.await.unwrap();
+}
+
+#[tokio::test]
+async fn unique_rings_full_bags_and_odd_categories() {
+    let temp = tempfile::tempdir().unwrap();
+    let database = temp.path().join("test.db");
+    let db = empty_inventory_fixture(&database);
+    // A mask of category `magical`, two copies of a unique ring, three weapons (one for level
+    // 50), one more in slot 0 from an older version, and potions in the rest of the bag.
+    let mut rows = String::from(
+        "INSERT INTO inventory_items (db_id,character_id,item_id,container,slot,amount)
+         VALUES (100,1,299001,0,0,1),(101,1,299002,0,1,1),(102,1,299002,0,2,1),
+                (103,1,299003,14,1,1),(104,1,299003,0,3,1),(105,1,299004,0,4,1),
+                (106,1,299003,14,0,1)",
+    );
+    for slot in 5..72 {
+        rows.push_str(&format!(",({},1,299005,0,{slot},1)", 200 + slot));
+    }
+    rusqlite::Connection::open(&database)
+        .unwrap()
+        .execute_batch(&rows)
+        .unwrap();
+    std::fs::write(
+        temp.path().join("equipment_stats.json"),
+        r#"[{"ItemId":299003,"MinAtk":100,"MaxAtk":100,"Defense":0,"Impact":0,"Balance":0,"ItemLevel":50}]"#,
+    )
+    .unwrap();
+    std::fs::write(
+        temp.path().join("item_metadata.json"),
+        r#"{"equipment":{},"cooldowns":{},"slots":{"299001":15},"unique":[299002],
+            "categories":{"299001":"magical","299002":"ring","299003":"dual","299004":"dual",
+                "299005":"combat"},
+            "wearers":{"299004":[0,0,0,50]}}"#,
+    )
+    .unwrap();
+    let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
+    let (address, server) = host_test_world(db.clone(), catalog, None, 1).await;
+    let mut alice = TestClient::connect(address, "first", 1).await;
+    let place = |id: i64| {
+        let item = db.lock().item(1, id).unwrap().unwrap();
+        (item.position.container as u32, item.position.slot)
+    };
+    let drag = |from: (u32, u32), to: (u32, u32)| C_MOVE_ITEM {
+        GameId: player_game_id(1),
+        FromContainer: from.0,
+        FromSlot: from.1,
+        ToContainer: to.0,
+        ToSlot: to.1,
+        ..Default::default()
+    };
+    let text = |name: &str| tera_protocol::sysmsg::format(name, &[]);
+    // Of the two weapons only the one in the weapon slot counts: (1 + 100) x 3 x 1.58.
+    assert_eq!(alice.stats.AttackMax, 478);
+
+    // The bag is full: a worn item changes places with one that fits instead of it, and with
+    // nothing else.
+    for to in [5, 4, 0, 99] {
+        alice.send(drag((14, 1), (0, to))).await;
+        let refused = alice.receive_next::<S_SYSTEM_MESSAGE>().await.Message;
+        assert_eq!(refused, text("SMT_INVEN_FULL"), "onto {to}");
+    }
+    assert_eq!(place(103), (14, 1));
+    alice.send(drag((14, 1), (0, 3))).await;
+    alice.receive_next::<S_EQUIP_ITEM>().await;
+    assert_eq!([103, 104].map(place), [(0, 3), (14, 1)]);
+
+    // The equipment part decides, not the category, whatever slot the player names.
+    alice.send(drag((0, 0), (14, 14))).await;
+    alice.receive_next::<S_EQUIP_ITEM>().await;
+    assert_eq!(place(100), (14, 15));
+
+    // One unique ring, in either slot.
+    alice.send(drag((0, 1), (14, 8))).await;
+    alice.receive_next::<S_EQUIP_ITEM>().await;
+    let refusal = tera_protocol::sysmsg::format(
+        "SMT_ALREADY_EQUIP_UNIQUE_ITEM",
+        &[("ItemName", "@item:299002")],
+    );
+    for to in [9, 8, 0] {
+        alice.send(drag((0, 2), (14, to))).await;
+        let refused = alice.receive_next::<S_SYSTEM_MESSAGE>().await.Message;
+        assert_eq!(refused, refusal);
+    }
+    alice.send(drag((14, 8), (14, 9))).await;
+    alice.receive_next::<S_EQUIP_ITEM>().await;
+    assert_eq!([101, 102].map(place), [(14, 9), (0, 2)]);
+
+    // The dead change nothing.
+    alice
+        .send(C_CHAT {
+            Message: "/@killme".into(),
+            ..Default::default()
+        })
+        .await;
+    alice.receive_next::<S_SHOW_DEAD_UI>().await;
+    alice.expect(opcode::S_CHAT).await;
+    alice.send(drag((14, 9), (0, 0))).await;
+    alice.send(drag((0, 3), (14, 1))).await;
+    ping(&mut alice).await;
+    assert_eq!([101, 104].map(place), [(14, 9), (14, 1)]);
+    drop(alice);
+    server.await.unwrap();
+}
+
+#[tokio::test]
+async fn an_item_keeps_its_state_and_refuses_ways_that_would_lose_it() {
+    let temp = tempfile::tempdir().unwrap();
+    let database = temp.path().join("test.db");
+    let db = empty_inventory_fixture(&database);
+    rusqlite::Connection::open(&database)
+        .unwrap()
+        .execute_batch(
+            "INSERT INTO inventory_items (db_id,character_id,item_id,container,slot,amount)
+             VALUES (100,1,299001,0,0,1),(101,1,19698,0,1,1);
+             UPDATE inventory_items SET soulbound=1 WHERE db_id=101;",
+        )
+        .unwrap();
+    let crystal = tera_database::Crystal {
+        socket: 1,
+        item: 299002,
+        bound: false,
+    };
+    let state = tera_database::ItemState {
+        crystals: vec![crystal],
+        options: [vec![7], vec![8]],
+        ..Default::default()
+    };
+    for id in [100, 101] {
+        assert!(db.lock().set_item_state(1, id, &state).unwrap());
+    }
+    std::fs::write(
+        temp.path().join("item_metadata.json"),
+        r#"{"equipment":{},"cooldowns":{},"categories":{"299001":"dual"}}"#,
+    )
+    .unwrap();
+    std::fs::write(
+        temp.path().join("gameplay.json"),
+        r#"{"Storefronts":[{"Name":"Supplies","ZoneId":5,"Position":[16260.0,1253.0,-4410.0],
+            "Radius":250.0,"Offers":[{"ItemId":299001,"SellPrice":40}]}]}"#,
+    )
+    .unwrap();
+    let mut catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
+    catalog
+        .load_gameplay_rules(&temp.path().join("gameplay.json"))
+        .unwrap();
+    let (address, server) = host_test_world(db.clone(), Arc::new(catalog), None, 2).await;
+    let mut alice = TestClient::connect(address, "first", 1).await;
+    let open = |kind| C_REQUEST_CONTRACT {
+        Type: kind,
+        ..Default::default()
+    };
+    let message = |name: &str| tera_protocol::sysmsg::format(name, &[]);
+
+    // The merchant leaves the item out of the basket.
+    alice.send(open(9)).await;
+    let contract = alice.receive_next::<S_REQUEST_CONTRACT>().await;
+    alice.receive_next::<S_STORE_BASKET>().await;
+    alice
+        .send(C_STORE_SELL_ADD_BASKET {
+            Items: vec![SellBasketItem {
+                ItemId: 299001,
+                Amount: 1,
+                Pocket: 0,
+                Slot: 0,
+            }],
+            GameId: player_game_id(1),
+            ContractId: contract.Id,
+        })
+        .await;
+    ping(&mut alice).await;
+    // Mail refuses it.
+    alice.send(open(8)).await;
+    let contract = alice.receive_next::<S_REQUEST_CONTRACT>().await;
+    alice
+        .send(C_SET_SEND_PARCEL_ITEM {
+            ContractId: contract.Id,
+            DbId: 100,
+            ItemId: 299001,
+            Amount: 1,
+        })
+        .await;
+    alice
+        .send(C_SEND_PARCEL {
+            Recipient: "Boris".into(),
+            Title: String::new(),
+            Body: String::new(),
+            ContractId: contract.Id,
+        })
+        .await;
+    let refused = alice.receive_next::<S_SYSTEM_MESSAGE>().await;
+    assert_eq!(refused.Message, message("SMT_CANNOT_PARCEL_THISITEM"));
+    // Gear evolves only without crystals.
+    alice.send(open(89)).await;
+    let contract = alice.receive_next::<S_REQUEST_CONTRACT>().await;
+    alice
+        .send(C_REGISTER_EVOLUTION_ITEM {
+            ContractId: contract.Id,
+            DbId: 101,
+            ItemId: 19698,
+        })
+        .await;
+    let refused = alice.receive_next::<S_SYSTEM_MESSAGE>().await;
+    assert_eq!(refused.Message, message("SMT_YOU_MUST_DETACH_CRYSTAL"));
+
+    // On, off, into the bank and back, and through a new login.
+    alice
+        .send(C_USE_ITEM {
+            ItemId: 299001,
+            DbId: 100,
+            ..Default::default()
+        })
+        .await;
+    alice.receive_next::<S_EQUIP_ITEM>().await;
+    alice
+        .send(C_UNEQUIP_ITEM {
+            GameId: player_game_id(1),
+            ProfileSlot: 1,
+            InvenSlot: 0,
+            ..Default::default()
+        })
+        .await;
+    alice.receive_next::<S_UNEQUIP_ITEM>().await;
+    alice.send(open(26)).await;
+    alice.receive_next::<S_VIEW_WARE_EX>().await;
+    alice
+        .send(C_PUT_WARE_ITEM {
+            ItemId: 299001,
+            DbId: 100,
+            Amount: 1,
+            ToSlot: 3,
+            ..Default::default()
+        })
+        .await;
+    alice.receive_next::<S_VIEW_WARE_EX>().await;
+    alice
+        .send(C_GET_WARE_ITEM {
+            FromSlot: 3,
+            DbId: 100,
+            Amount: 1,
+            ..Default::default()
+        })
+        .await;
+    alice.receive_next::<S_VIEW_WARE_EX>().await;
+    drop(alice);
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let alice = TestClient::connect(address, "first", 1).await;
+    drop(alice);
+    server.await.unwrap();
+    let store = db.lock();
+    for id in [100, 101] {
+        let item = store.item(1, id).unwrap().unwrap();
+        assert_eq!(item.state, state);
+        assert!(item.position.container == tera_database::Container::Inventory);
+    }
+    assert_eq!(store.money(1).unwrap(), 100_000);
+}
+
+#[tokio::test]
 async fn accessories_have_the_client_slots_and_swapped_belts_are_corrected() {
     let temp = tempfile::tempdir().unwrap();
     let database = temp.path().join("test.db");

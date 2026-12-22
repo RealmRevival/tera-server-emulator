@@ -4,8 +4,9 @@
 use rusqlite::{OptionalExtension, Result, Transaction, TransactionBehavior, params};
 
 use super::{
-    Container, ItemCondition,
+    Container, ItemCondition, ItemState,
     changes::{add_item, change_balance, free_slot, remove_from_container},
+    state::{self, STATEFUL},
 };
 use crate::Store;
 
@@ -21,6 +22,8 @@ pub struct TradeItem {
     pub amount: u32,
     /// Enchant level, failure bonus and damage.
     pub condition: ItemCondition,
+    /// Crystals, options and flags.
+    pub state: ItemState,
     /// Copies may join a stack; gear keeps its own row.
     pub stackable: bool,
 }
@@ -99,12 +102,14 @@ fn take(tx: &Transaction<'_>, owner: i32, item: &TradeItem) -> Result<Option<Par
     let condition = item.condition;
     let row: Option<(u32, u32, bool)> = tx
         .query_row(
-            "SELECT container, amount, EXISTS (SELECT 1 FROM equipment_wear WHERE instance=db_id)
+            &format!(
+                "SELECT container, amount, {STATEFUL}
              FROM inventory_items
              WHERE db_id=?1 AND character_id=?2 AND item_id=?3 AND enchant=?4 AND soulbound=0
                AND container IN (?5, ?6)
                AND COALESCE((SELECT failure_bonus FROM item_upgrades WHERE instance=db_id),0)=?7
-               AND COALESCE((SELECT damaged FROM item_upgrades WHERE instance=db_id),0)=?8",
+               AND COALESCE((SELECT damaged FROM item_upgrades WHERE instance=db_id),0)=?8"
+            ),
             params![
                 item.db_id,
                 owner,
@@ -118,14 +123,13 @@ fn take(tx: &Transaction<'_>, owner: i32, item: &TradeItem) -> Result<Option<Par
             |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
         )
         .optional()?;
-    let Some((container, held, worn)) = row else {
+    let Some((container, held, stateful)) = row else {
         return Ok(None);
     };
-    if item.amount == 0 || item.amount > held {
+    if item.amount == 0 || item.amount > held || state::read(tx, item.db_id)? != item.state {
         return Ok(None);
     }
-    let worked_on = condition.failure_bonus != 0 || condition.damaged;
-    let plain = item.stackable && condition == ItemCondition::default() && !worn;
+    let plain = item.stackable && condition.enchant == 0 && !stateful;
     if !plain && item.amount == held {
         tx.execute(
             "UPDATE inventory_items SET container=?2 WHERE db_id=?1",
@@ -133,7 +137,7 @@ fn take(tx: &Transaction<'_>, owner: i32, item: &TradeItem) -> Result<Option<Par
         )?;
         return Ok(Some(Parcel::Row));
     }
-    if worn || worked_on {
+    if stateful {
         return Ok(None);
     }
     let container = if container == Container::Pocket as u32 {
@@ -219,6 +223,7 @@ mod tests {
             template,
             amount,
             condition: ItemCondition::default(),
+            state: ItemState::default(),
             stackable: template != SWORD,
         }
     }
@@ -320,6 +325,7 @@ mod tests {
             "DELETE FROM inventory_items",
             "INSERT INTO item_upgrades SELECT db_id,200,0 FROM inventory_items",
             "INSERT INTO item_upgrades SELECT db_id,0,1 FROM inventory_items",
+            "INSERT INTO item_crystals SELECT db_id,0,20,0 FROM inventory_items",
         ] {
             let (mut store, alice, boris) = pair();
             let potions = put(&store, alice, POTION, 0, 5);

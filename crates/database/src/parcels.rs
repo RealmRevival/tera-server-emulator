@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 use crate::{
     Store,
-    inventory::changes::{add_item, bag_holds, change_balance},
+    inventory::{
+        changes::{add_item, bag_holds, change_balance},
+        state::plain,
+    },
 };
 use rusqlite::{OptionalExtension, Result, Row, TransactionBehavior, params};
 #[derive(Clone)]
@@ -50,8 +53,8 @@ pub enum SendParcel {
     Myself,
     /// The recipient's mailbox holds no more.
     Full,
-    /// The attached stack is gone, too small, bound or enchanted, or more than the recipient's
-    /// bag holds.
+    /// The attached stack is gone, too small, bound, enchanted, carries a state of its own, or is
+    /// more than the recipient's bag holds.
     BadItem,
 }
 
@@ -100,10 +103,12 @@ impl Store {
         if let Some(stack) = stack {
             // A parcel keeps an item's kind and amount, so only plain items travel.
             let taken = tx.execute(
-                "UPDATE inventory_items SET amount = amount - ?4
-                 WHERE db_id = ?1 AND character_id = ?2 AND item_id = ?3 AND container = 0
-                   AND amount >= ?4 AND ?4 > 0 AND enchant = 0 AND soulbound = 0
-                   AND NOT EXISTS (SELECT 1 FROM item_upgrades WHERE instance = db_id)",
+                &format!(
+                    "UPDATE inventory_items SET amount = amount - ?4
+                     WHERE db_id = ?1 AND character_id = ?2 AND item_id = ?3 AND container = 0
+                       AND amount >= ?4 AND ?4 > 0 AND {}",
+                    plain()
+                ),
                 params![stack, sender, parcel.item_id, parcel.item_amount],
             )?;
             if taken == 0 {

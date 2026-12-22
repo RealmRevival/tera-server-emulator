@@ -164,6 +164,26 @@ pub(crate) fn class_index(class: &str) -> Option<i32> {
         .map(|index| index as i32)
 }
 
+pub(crate) fn race_index(race: &str) -> Option<i32> {
+    Some(match race.to_ascii_lowercase().as_str() {
+        "human" => 0,
+        "highelf" => 1,
+        "aman" => 2,
+        "castanic" => 3,
+        "popori" | "elin" => 4,
+        "baraka" => 5,
+        _ => return None,
+    })
+}
+
+pub(crate) fn gender_index(gender: &str) -> Option<i32> {
+    Some(match gender.to_ascii_lowercase().as_str() {
+        "male" => 0,
+        "female" => 1,
+        _ => return None,
+    })
+}
+
 fn selector(row: &Attributes) -> Option<(i32, i32, i32)> {
     let class = row.text("class").trim();
     let class = if class.eq_ignore_ascii_case("common") {
@@ -171,21 +191,13 @@ fn selector(row: &Attributes) -> Option<(i32, i32, i32)> {
     } else {
         class_index(class)?
     };
-    let race = match row.text("race").trim().to_ascii_lowercase().as_str() {
-        "human" => 0,
-        "highelf" => 1,
-        "aman" => 2,
-        "castanic" => 3,
-        "popori" | "elin" => 4,
-        "baraka" => 5,
-        _ => -1,
+    let race = row.text("race").trim();
+    let gender = if race.eq_ignore_ascii_case("elin") {
+        1
+    } else {
+        gender_index(row.text("gender").trim()).unwrap_or(-1)
     };
-    let gender = match row.text("gender").trim().to_ascii_lowercase().as_str() {
-        _ if row.text("race").trim().eq_ignore_ascii_case("elin") => 1,
-        "male" => 0,
-        "female" => 1,
-        _ => -1,
-    };
+    let race = race_index(race).unwrap_or(-1);
     Some((class, race, gender))
 }
 

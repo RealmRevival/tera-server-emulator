@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! Turning items into the items they are made of, in one transaction.
-use super::{Container, changes};
+use super::{Container, changes, state::NO_CRYSTALS};
 use crate::Store;
 use rusqlite::{OptionalExtension, Result, TransactionBehavior, params};
 
@@ -44,9 +44,12 @@ impl Store {
         for input in inputs {
             let held: Option<(u32, u32)> = tx
                 .query_row(
-                    "SELECT container,amount FROM inventory_items
-                     WHERE character_id=?1 AND db_id=?2 AND item_id=?3 AND enchant=?4
-                       AND container IN (0,101)",
+                    // Crystals would be lost with the item.
+                    &format!(
+                        "SELECT container,amount FROM inventory_items
+                         WHERE character_id=?1 AND db_id=?2 AND item_id=?3 AND enchant=?4
+                           AND container IN (0,101) AND {NO_CRYSTALS}"
+                    ),
                     params![owner, input.db_id, input.item, input.enchant],
                     |row| Ok((row.get(0)?, row.get(1)?)),
                 )

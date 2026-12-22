@@ -189,6 +189,14 @@ Only desktop testers mark checkboxes. Source keys stay in Markdown comments. Unr
 
 - Contract 88 registers, unregisters, starts and attempts an enchant; contract 95 repairs damaged gear. Catalog format 78 links items to their enchant row, its highest level and their repair row; chances and costs come from `progression/enchanting.tsv` (1,590 steps) and `progression/repair.tsv` (316). Of 9,724 items with an enchant row, 8,942 can reach their maximum, 366 stop at +10 and 416 cannot be enchanted. Unit tests cover the draws, their distribution and the transaction; encrypted scenarios cover every refusal, opening while running or dead, cancelling, success, lost levels, damage, repair and a disconnect. Packet layouts are read from the client; the windows are unverified on desktop. Additives, item experience and enchant scrolls are missing.
 
+## Who may wear what (2026-12-22)
+
+- Catalog format 88 holds race, class, gender and level of 72,901 wearable items. Dragging, using and swapping check them and the item's own slot, which the equipment part decides (85 items whose category says otherwise are listed); 64 unique rings and earrings are worn once. The bank cannot reach the paperdoll. Nothing applies saved presets yet; `apply_preset` takes a check that its future caller must fill. Encrypted scenarios cover each refusal, both ring slots, unique rings, a full bag, a dead and a gathering player and taking off onto a used bag slot. The messages exist in the client. Unverified on desktop.
+
+## State of single items (2026-12-22)
+
+- The database keeps crystals, options and flags per item instance. Unit tests cover every path that moves, merges, splits, sells, uses up, evolves or deletes an item; an encrypted scenario covers the merchant, mail and evolution refusals and a trip over the paperdoll, the bank and a new login. No game rule fills the state yet.
+
 ## Glyph effects and PvP points (2026-12-22)
 
 - Catalog format 71 adds the abnormality kind and category of a passivity and its per-target flags. Types 73, 82, 158, 159, 163, 211, 212, 218 and 228 (durations) run; 113 and 176 scale duel damage. Unit tests use the numbers of the client's texts and the PvP curve; an encrypted scenario covers free casts, a skipped cooldown, stamina, speed, healing per hit and a stretched debuff. PvP points have no two-client scenario. Desktop banners are unverified.

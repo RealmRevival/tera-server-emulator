@@ -720,6 +720,14 @@ fn dismantling_takes_items_from_the_pocket_but_not_from_the_bank_or_the_body() {
         };
         assert_eq!(db.dismantle(1, &input, &[output]).unwrap(), outcome);
     }
+    // Nor does it take what holds a crystal.
+    let crystal = |db: &Store, sql: &str| db.connection.execute(sql, [id]).unwrap();
+    crystal(
+        &db,
+        "INSERT INTO item_crystals(instance,socket,item_id) VALUES (?1,0,20)",
+    );
+    assert_eq!(db.dismantle(1, &input, &[]).unwrap(), Changed);
+    crystal(&db, "DELETE FROM item_crystals WHERE instance=?1");
     assert_eq!(db.items(1, Container::Pocket).unwrap()[0].amount, 1);
     assert_eq!(db.items(1, Container::Inventory).unwrap()[0].template, 900);
 }

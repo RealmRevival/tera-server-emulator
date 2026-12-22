@@ -2,7 +2,11 @@
 //! Inventory and wallet mutations inside a caller-owned transaction.
 //! A rejected batch must roll back its scope, including any earlier stack changes.
 
-use super::{Container, expansion::slots};
+use super::{
+    Container,
+    expansion::slots,
+    state::{NO_CRYSTALS, STATEFUL},
+};
 use rusqlite::{Connection, OptionalExtension, Result, Savepoint, Transaction, params};
 use std::{collections::HashSet, ops::Deref};
 
@@ -59,14 +63,12 @@ fn add_copies(
     }
     let max_stack = max_stack(tx, item)?;
     let open: Vec<(i64, u32)> = tx
-        .prepare_cached(
+        .prepare_cached(&format!(
             "SELECT db_id,amount FROM inventory_items
-             WHERE character_id=?1 AND container=0 AND item_id=?2
-               AND enchant=0 AND soulbound=?4 AND amount<?3
-               AND NOT EXISTS (SELECT 1 FROM equipment_wear WHERE instance=db_id)
-               AND NOT EXISTS (SELECT 1 FROM item_upgrades WHERE instance=db_id)
-             ORDER BY slot, db_id",
-        )?
+                 WHERE character_id=?1 AND container=0 AND item_id=?2
+                   AND enchant=0 AND soulbound=?4 AND amount<?3 AND NOT {STATEFUL}
+                 ORDER BY slot, db_id"
+        ))?
         .query_map(params![owner, item, max_stack, bound], |row| {
             Ok((row.get(0)?, row.get(1)?))
         })?
@@ -159,6 +161,8 @@ pub(super) fn remove_from_container(
     Ok(affected == 1)
 }
 
+/// Takes `amount` out of a stack to sell. There is no buying back, so what is on the item goes
+/// with it; only crystals are items of their own and must be taken out first.
 pub(crate) fn remove_sale(
     tx: &Transaction<'_>,
     owner: i32,
@@ -169,9 +173,11 @@ pub(crate) fn remove_sale(
 ) -> Result<bool> {
     let current: Option<u32> = tx
         .query_row(
-            "SELECT amount FROM inventory_items WHERE character_id=?1 AND db_id=?2
-         AND item_id=?3 AND container=0 AND soulbound=0 AND enchant=0
-         AND (?4 IS NULL OR slot=?4)",
+            &format!(
+                "SELECT amount FROM inventory_items WHERE character_id=?1 AND db_id=?2
+                 AND item_id=?3 AND container=0 AND soulbound=0 AND enchant=0
+                 AND (?4 IS NULL OR slot=?4) AND {NO_CRYSTALS}"
+            ),
             params![owner, db_id, item, expected_slot],
             |row| row.get(0),
         )
@@ -204,6 +210,8 @@ pub(crate) fn consume_inventory_item(
     remove_stack(tx, owner, id, amount, 1)
 }
 
+/// Takes `amount` copies from the bag, those without a state of their own first. Items that hold
+/// crystals are never taken.
 pub(crate) fn remove_items(
     tx: &impl WriteScope,
     owner: i32,
@@ -222,11 +230,11 @@ pub(crate) fn remove_from(
     mut amount: u32,
 ) -> Result<u32> {
     let stacks = {
-        let mut query = tx.prepare_cached(
+        let mut query = tx.prepare_cached(&format!(
             "SELECT db_id,amount FROM inventory_items
-             WHERE character_id=?1 AND container=?3 AND item_id=?2
-             ORDER BY slot,db_id",
-        )?;
+             WHERE character_id=?1 AND container=?3 AND item_id=?2 AND {NO_CRYSTALS}
+             ORDER BY enchant>0 OR {STATEFUL},slot,db_id"
+        ))?;
         query
             .query_map(params![owner, item, container as u32], |row| {
                 Ok((row.get::<_, i64>(0)?, row.get::<_, u32>(1)?))
@@ -267,8 +275,10 @@ pub(crate) fn discard_owned(
     amount: u32,
 ) -> Result<bool> {
     let held: i64 = tx.query_row(
-        "SELECT COALESCE(SUM(amount),0) FROM inventory_items
-         WHERE character_id=?1 AND container=0 AND item_id=?2",
+        &format!(
+            "SELECT COALESCE(SUM(amount),0) FROM inventory_items
+             WHERE character_id=?1 AND container=0 AND item_id=?2 AND {NO_CRYSTALS}"
+        ),
         params![owner, item],
         |row| row.get(0),
     )?;

@@ -186,11 +186,13 @@ impl Merchant {
             {
                 return Ok(Vec::new());
             }
+            // Crystals would be lost with the item; the player takes them out first.
             let Some(stock) = inventory.iter().find(|item| {
                 item.position.slot == row.Slot
                     && item.template == row.ItemId
                     && item.enchant == 0
                     && !item.soulbound
+                    && item.state.crystals.is_empty()
             }) else {
                 return Ok(Vec::new());
             };

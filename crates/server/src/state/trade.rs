@@ -920,6 +920,7 @@ mod tests {
                 template: 1,
                 amount: 1,
                 condition: Default::default(),
+                state: Default::default(),
                 stackable: true,
             };
             online.offer_item(1, 1, item, 2).unwrap();
@@ -952,6 +953,7 @@ mod tests {
                 enchant: 9,
                 ..Default::default()
             },
+            state: Default::default(),
             stackable: false,
         };
         let side = |player, items| Side {

@@ -9,7 +9,6 @@ use tera_datacenter::RuntimeCatalog;
 use tera_protocol::{opcode, packets::*, wire::Packet};
 
 use crate::{
-    inventory::equipment_slot,
     online::{Players, find_player},
     persistence::{Database, with_database},
     social::system_message,
@@ -169,11 +168,8 @@ async fn offer(
         template: stack.template,
         amount: u32::try_from(request.Amount).unwrap_or(0),
         condition: stack.condition(),
-        stackable: catalog
-            .items
-            .category(stack.template)
-            .and_then(equipment_slot)
-            .is_none(),
+        state: stack.state.clone(),
+        stackable: catalog.items.slot(stack.template).is_none(),
     };
     players.lock().offer_item(player, id, item, stack.amount)?;
     Ok(Vec::new())

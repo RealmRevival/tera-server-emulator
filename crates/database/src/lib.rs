@@ -20,8 +20,9 @@ pub use guilds::{
     NewGuild,
 };
 pub use inventory::{
-    Container, DismantleInput, DismantleOutcome, DismantleOutput, ExpandOutcome, ExpansionCost,
-    Item, ItemCondition, ItemSlot, MoveItem, MoveOutcome, TradeItem, TradeOffer, TradeOutcome,
+    Container, Crystal, DismantleInput, DismantleOutcome, DismantleOutput, ExpandOutcome,
+    ExpansionCost, Item, ItemCondition, ItemSlot, ItemState, ItemTraits, MoveItem, MoveOutcome,
+    SOCKETS, TradeItem, TradeOffer, TradeOutcome,
 };
 pub use journal::SavedQuest;
 pub use parcels::{NewParcel, Parcel, SendParcel};
@@ -161,8 +162,8 @@ impl Store {
         Ok((changed == 1).then(|| self.connection.last_insert_rowid() as i32))
     }
 
-    /// Deletes a character that is not in the world and does not lead a guild. A guild left
-    /// with nobody but its leader ends.
+    /// Deletes a character that is not in the world and does not lead a guild, with its items and
+    /// all that is on them. A guild left with nobody but its leader ends.
     pub fn delete(&mut self, account: &str, id: i32) -> Result<bool> {
         if self.selected_ids.contains(&id) {
             return Ok(false);
@@ -174,8 +175,11 @@ impl Store {
                AND NOT EXISTS (SELECT 1 FROM guilds WHERE leader_id=?2)",
             params![account, id],
         )? == 1;
-        if deleted && let Some(guild) = guild {
-            guilds::settle(&tx, guild)?;
+        if deleted {
+            tx.execute("DELETE FROM inventory_items WHERE character_id=?1", [id])?;
+            if let Some(guild) = guild {
+                guilds::settle(&tx, guild)?;
+            }
         }
         tx.commit()?;
         Ok(deleted)

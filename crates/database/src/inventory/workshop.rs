@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! Character-local inventory services. A rejected operation rolls back its fee.
-use super::{Container, Item, Store, changes, expansion};
+use super::{Container, Item, Store, changes, expansion, state::plain};
 use rusqlite::{OptionalExtension, Result, Transaction, TransactionBehavior, params};
 use std::collections::{BTreeMap, HashSet};
 
@@ -35,17 +35,23 @@ impl Store {
     ) -> Result<bool> {
         if item.position.container != Container::Inventory
             || item.template == output
-            || item.soulbound
-            || item.enchant != 0
-            || item.wear != 0
+            || !item.is_plain()
         {
             return Ok(false);
         }
-        self.paid_change(owner,cost,|tx|{
-            let valid:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM inventory_items WHERE character_id=?1 AND db_id=?2
-                AND item_id=?3 AND slot=?4 AND enchant=0 AND soulbound=0 AND NOT EXISTS(SELECT 1 FROM equipment_wear WHERE instance=db_id))",
-                params![owner,item.db_id,item.template,item.position.slot],|row|row.get(0))?;
-            Ok(valid && changes::remove_stack(tx,owner,item.db_id,item.amount,required)? && changes::add_item(tx,owner,output,amount)?)
+        self.paid_change(owner, cost, |tx| {
+            let valid: bool = tx.query_row(
+                &format!(
+                    "SELECT EXISTS(SELECT 1 FROM inventory_items WHERE character_id=?1 AND db_id=?2
+                AND item_id=?3 AND slot=?4 AND {})",
+                    plain()
+                ),
+                params![owner, item.db_id, item.template, item.position.slot],
+                |row| row.get(0),
+            )?;
+            Ok(valid
+                && changes::remove_stack(tx, owner, item.db_id, item.amount, required)?
+                && changes::add_item(tx, owner, output, amount)?)
         })
     }
 
@@ -208,21 +214,27 @@ impl Store {
     }
 
     /// Build the complete assignment before moving any row. Slots freed by
-    /// incoming gear can hold outgoing pieces even when the bag starts full.
-    pub fn apply_preset(&mut self, owner: i32, preset: u32) -> Result<bool> {
+    /// incoming gear can hold outgoing pieces even when the bag starts full. Nothing changes
+    /// when `fits` refuses an item template for its slot.
+    pub fn apply_preset(
+        &mut self,
+        owner: i32,
+        preset: u32,
+        fits: impl Fn(u32, u32) -> bool,
+    ) -> Result<bool> {
         self.paid_change(owner,0,|tx|{
             let desired=tx.prepare("SELECT instance,slot FROM equipment_presets WHERE owner=?1 AND preset=?2")?
                 .query_map(params![owner,preset],|r|Ok((r.get::<_,i64>(0)?,r.get::<_,u32>(1)?)))?.collect::<Result<BTreeMap<_,_>>>()?;
             if desired.is_empty(){return Ok(false);}
-            let items=tx.prepare("SELECT db_id,container,slot,amount FROM inventory_items
+            let items=tx.prepare("SELECT db_id,container,slot,amount,item_id FROM inventory_items
                 WHERE character_id=?1 AND container IN (0,14) ORDER BY slot,db_id")?
-                .query_map([owner],|r|Ok((r.get::<_,i64>(0)?,r.get::<_,u32>(1)?,r.get::<_,u32>(2)?,r.get::<_,u32>(3)?)))?.collect::<Result<Vec<_>>>()?;
+                .query_map([owner],|r|Ok((r.get::<_,i64>(0)?,r.get::<_,u32>(1)?,r.get::<_,u32>(2)?,r.get::<_,u32>(3)?,r.get::<_,u32>(4)?)))?.collect::<Result<Vec<_>>>()?;
             let mut occupied=HashSet::new();
             let mut outgoing=Vec::new();
             let mut found=0;
-            for (id,container,slot,amount) in items {
+            for (id,container,slot,amount,template) in items {
                 if let Some(&target)=desired.get(&id){
-                    if amount!=1 || target>=Container::Equipment.capacity(){return Ok(false);}
+                    if amount!=1 || target>=Container::Equipment.capacity() || !fits(template,target){return Ok(false);}
                     found+=1;
                 }else if container==0 {occupied.insert(slot);}else{outgoing.push(id);}
             }
@@ -319,6 +331,7 @@ mod tests {
                 .slot,
             19
         );
-        assert!(store.apply_preset(1, 1).unwrap());
+        assert!(!store.apply_preset(1, 1, |_, _| false).unwrap());
+        assert!(store.apply_preset(1, 1, |_, _| true).unwrap());
     }
 }

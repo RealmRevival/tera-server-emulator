@@ -21,9 +21,11 @@ pub(crate) struct Inputs {
 
 impl Inputs {
     pub fn load(store: &Store, catalog: &RuntimeCatalog, owner: i32) -> io::Result<Self> {
-        let equipment = store
+        let mut equipment = store
             .items(owner, Container::Equipment)
             .map_err(io::Error::other)?;
+        // Items that were put into a wrong slot by an older version do nothing there.
+        equipment.retain(|item| catalog.items.belongs_in(item.template, item.position.slot));
         let worn: Vec<_> = equipment
             .iter()
             .map(|item| (item.template, item.enchant))

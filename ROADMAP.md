@@ -123,7 +123,7 @@ Everything below passes headless or encrypted loopback tests but has not been co
 - [ ] NPC fights beyond allies against monsters: monsters that start fights with allies, party orders (`Cooperation`), and ally death and respawn rules (allies stop at 1 HP for now).
 - [ ] Action-specific hit cylinders and the projection geometry of other skill categories (walk reachability, path graphs, object-NPC body collision, height snapping, the speed check and fall recall are in place).
 - [ ] Perfect blocks with their counter-hit, attack skills that block while they run (`Defence@superArmor`), effects triggered by a block (passivities 210 and 252, abnormality effects 181-184), and the animations of a broken guard and Shield Wall.
-- [ ] Grant the passivities of crystals, item options, randomly drawn enchant effects and masterwork gear; each needs state saved per item. Crystals also need the rule that only the first passivity of a kind works.
+- [ ] Grant the passivities of crystals, item options, randomly drawn enchant effects and masterwork gear; the state per item exists, but nothing fills, sends or grants it. Mail refuses items with such state. Crystals also need the rule that only the first passivity of a kind works.
 - [x] Physical and magical attack and defence of 521 end-game monsters, with the type factors of NPC skills and the abnormalities that change them.
 - [x] Level gap, class ratios and low-level balance of finished hits.
 - [ ] The level gap of the critical chance for attacking monsters and between players, and the level compensation of some dungeons.
@@ -144,7 +144,7 @@ Everything below passes headless or encrypted loopback tests but has not been co
 ## Items, services and later systems
 
 - [ ] Enchanting and repair (contracts 88 and 95) run headless; confirm the windows on desktop. Missing: costs and chances of enchant rows 1125 to 1144 and of 1103, 1106, 1109 and 1112 from +10 (no source), item experience, additives and protection items, enchant scrolls, the announcement of high enchants.
-- [ ] Dismantling (contract 90) runs headless; confirm it on desktop, refuse running players, and check crystals once items have sockets.
+- [ ] Dismantling (contract 90) runs headless; confirm it on desktop, and refuse running players.
 - [ ] Unlocking the extra pocket (its expansion runs), presets, binding and combining through the client's own requests (no stand-in remains since the custom chat commands were removed).
 - [ ] The remaining GM commands by category (118 of 513 in scope; the NPC and inventory basics run), next character and quest tools.
 - [ ] The rest of guilds: applications and the recruitment board, the introduction, perks, levels and funds, emblems, wars and the guild bank. Founding, members, ranks, the announcement and chat run.

@@ -10,7 +10,10 @@ use serde::Serialize;
 use crate::{
     Document, Element, ItemCatalog,
     cache::ShopCatalogItem,
-    items::{EquipmentCombatStats, EquipmentStats, ItemMixTiming, Recall, RecallTarget},
+    items::{
+        EquipmentCombatStats, EquipmentStats, ItemMixTiming, Recall, RecallTarget, Wearers,
+        category_slot, part_slot,
+    },
 };
 
 use super::{Attributes, fields, first_child, read_position, rows, sheets, travel::Regions};
@@ -19,6 +22,7 @@ use super::{Attributes, fields, first_child, read_position, rows, sheets, travel
 struct EquipmentTemplate {
     combat: EquipmentCombatStats,
     level: i32,
+    slot: Option<u32>,
 }
 
 fn read_items(
@@ -45,6 +49,7 @@ fn read_items(
                 EquipmentTemplate {
                     combat: base_values(&row),
                     level: row.number("level") as i32,
+                    slot: part_slot(row.text("part")),
                 },
             );
         }
@@ -99,6 +104,23 @@ fn read_items(
             && grade > 0
         {
             items.rare_grades.entry(id).or_insert(grade);
+        }
+        if row.text("combatItemType").starts_with("EQUIP_") {
+            let wearers = wearers(&row);
+            if wearers != Wearers::default() {
+                items.wearers.entry(id).or_insert(wearers);
+            }
+            let slot = templates
+                .get(&row.number("linkEquipmentId"))
+                .and_then(|template| template.slot);
+            if let Some(slot) = slot
+                && category_slot(category) != Some(slot)
+            {
+                items.slots.entry(id).or_insert(slot);
+            }
+            if row.flag("uniqueEquippedItem") {
+                items.unique.insert(id);
+            }
         }
         if row.value("tradable").is_some() && !row.flag("tradable") {
             items.untradable.insert(id);
@@ -185,9 +207,33 @@ fn equipment_groups(doc: &Document) -> io::Result<HashMap<u32, EquipmentTemplate
         .filter(|&(group, _)| group > 0)
         .filter_map(|(group, equipment)| {
             let combat = *values.get(&equipment)?;
-            Some((group, EquipmentTemplate { combat, level: 0 }))
+            Some((
+                group,
+                EquipmentTemplate {
+                    combat,
+                    ..Default::default()
+                },
+            ))
         })
         .collect())
+}
+
+/// Lists are separated by `;`. A requirement of level 1 is none.
+fn wearers(row: &Attributes) -> Wearers {
+    let set = |field, index: fn(&str) -> Option<i32>| {
+        row.text(field)
+            .split(';')
+            .filter_map(|name| index(name.trim()))
+            .fold(0, |set, index| set | 1 << index)
+    };
+    Wearers {
+        classes: set("requiredClass", super::class_index),
+        races: set("requiredRace", super::race_index),
+        genders: set("requiredGender", super::gender_index),
+        level: Some(row.number("requiredLevel"))
+            .filter(|&level| level > 1)
+            .unwrap_or(0),
+    }
 }
 
 /// `ItemData@linkPassivityId`: passivity IDs separated by `;`.

@@ -55,7 +55,7 @@ pub use interactions::{
     ActorTemplate, GatheringNode, QuestActor, QuestActorService, distance_squared,
 };
 pub use items::{
-    CompanionItem, EquipmentCombatStats, ItemCatalog, ItemUseEffect, Recall, RecallTarget,
+    CompanionItem, EquipmentCombatStats, ItemCatalog, ItemUseEffect, Recall, RecallTarget, Wearers,
 };
 use std::{
     io::{self, Read, Write},

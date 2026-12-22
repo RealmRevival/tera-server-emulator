@@ -6,9 +6,12 @@ use rusqlite::{OptionalExtension, Result, TransactionBehavior, params};
 
 use crate::{
     Container, Store,
-    inventory::changes::{
-        add_item, apply_delta, change_balance, consume_inventory_item, remove_from, remove_items,
-        remove_sale,
+    inventory::{
+        changes::{
+            add_item, apply_delta, change_balance, consume_inventory_item, remove_from,
+            remove_items, remove_sale,
+        },
+        state::{MERGED, NO_CRYSTALS},
     },
     quest_progress::CharacterProgression,
 };
@@ -287,8 +290,8 @@ impl Store {
     }
 
     /// Turns the item `db_id` into the result of `change` for its price and materials, all in
-    /// one transaction. The item keeps its slot, binding and wear. A damaged
-    /// item cannot change.
+    /// one transaction. The item keeps its slot, binding, wear and both option sets; merged
+    /// options are lost. An item that is damaged or holds a crystal cannot change.
     pub fn evolve_item(
         &mut self,
         owner: i32,
@@ -300,10 +303,13 @@ impl Store {
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
         // The item changes first, so a material of the same kind never consumes it.
         let changed = tx.execute(
-            "UPDATE inventory_items SET item_id=?5, enchant=?6
-             WHERE character_id=?1 AND db_id=?2 AND item_id=?3 AND enchant=?4
-               AND container IN (0,14) AND amount=1
-               AND NOT EXISTS (SELECT 1 FROM item_upgrades WHERE instance=db_id AND damaged<>0)",
+            &format!(
+                "UPDATE inventory_items SET item_id=?5, enchant=?6
+                 WHERE character_id=?1 AND db_id=?2 AND item_id=?3 AND enchant=?4
+                   AND container IN (0,14) AND amount=1 AND {NO_CRYSTALS}
+                   AND NOT EXISTS (SELECT 1 FROM item_upgrades
+                                   WHERE instance=db_id AND damaged<>0)"
+            ),
             params![
                 owner,
                 db_id,
@@ -318,6 +324,10 @@ impl Store {
         }
         // The result is a new item: what failed attempts gathered is gone.
         tx.execute("DELETE FROM item_upgrades WHERE instance=?1", [db_id])?;
+        tx.execute(
+            "DELETE FROM item_options WHERE instance=?1 AND set_index=?2",
+            params![db_id, MERGED as u32],
+        )?;
         if change.price < 0 || change_balance(&tx, owner, -change.price)?.is_none() {
             return Ok(EvolveOutcome::NoMoney);
         }

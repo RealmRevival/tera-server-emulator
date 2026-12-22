@@ -385,6 +385,9 @@ fn check(catalog: &RuntimeCatalog, item: &Item, amount: u32) -> Result<(), Refus
     if item.position.container == Container::Equipment {
         return Err(vec![message("SMT_YOU_CANT_DECOMPOSE_ITEM_ON_PAPERDOLL")]);
     }
+    if !item.state.crystals.is_empty() {
+        return Err(vec![message("SMT_YOU_MUST_DETACH_CRYSTAL")]);
+    }
     Ok(())
 }
 
