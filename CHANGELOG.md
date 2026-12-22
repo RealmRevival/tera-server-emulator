@@ -2,6 +2,37 @@
 
 All notable changes to the TERA emulator. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow [Semantic Versioning](https://semver.org/). Releases stay alpha (`0.x.y-alpha`) until the roadmap's playable milestone; alpha releases are published as full GitHub releases, not pre-releases.
 
+## [0.4.0-alpha] - 2026-12-22
+
+The fourth alpha for Gameforge EU `115.02` x64 adds world terrain, collision and path graphs extracted from client map packages, authored skill movement, hit areas, traps and landed-hit combat rules, player-vs-player duels, equipment evolution, parcel sending, player inspection, friend groups, expandable inventory slots, tutorial skipping and searchable GM ID pickers. The launcher rebuilds the default game catalog (format 58) on first start after the update.
+
+### Added
+- World geometry from client map packages (`tera-datacenter terrain` and `paths`): terrain heightfields, simplified static-mesh collision bodies, blocking volumes, streamed levels, lazy per-continent loading, precomputed path graphs, line-of-sight checks for NPC aggro, floor snapping, floating-island fall recall, fall damage and movement speed checks.
+- Authored skill movement (`rootMotionXYRate`, wall and obstacle stops, `C_NOTIFY_LOCATION_IN_ACTION` stage termination), full hit-area geometry (offset, inner/outer radius, sector, height, target radius), `second_hit` targetings and repeated `interval`/`until` hits.
+- Placed projectiles and traps (`S_SPAWN_PROJECTILE` / `S_DESPAWN_PROJECTILE`) for Archer traps, Rain of Arrows, Painful Trap, Meteor Strike, Gunner blasts and Ninja smoke, plus per-hit resource/HP/abnormality gains, per-hit critical multipliers, resource decay after combat, cooldown-on-hit rules and `Cost@hpRate` summon stat scaling.
+- Player-vs-player duels (contract 11) with hostility, PvP damage, blocking and `ignoreDefence` support, cancel/timeout handling and 1 HP finish.
+- Equipment evolution (contract 89) for deterministic gear upgrades with gold and material costs.
+- Parcel sending (contract 8) with item attachment validation and live recipient notifications.
+- Online player inspection (`C_REQUEST_USER_PAPERDOLL_INFO` / `..._WITH_GAMEID` -> `S_USER_PAPERDOLL_INFO`).
+- Friend groups (`C_ADD/EDIT/DELETE_FRIEND_GROUP`), player descriptions and the current patch 101 friend list layout (`S_UPDATE_FRIEND_INFO`).
+- Per-character expandable inventory slots (contract 37) via gold, tickets and achievements, starting at 40 slots (48 for Reapers) up to 120.
+- Tutorial and awakening quest skipping ("Skip this for now", `C_JUMP_QUEST`) with group rewards and follow-up quests.
+- Searchable ID, name and description pick lists for GM console commands in `tera-launcher`, built from client texts during catalog generation.
+- Per-template NPC anger rates (`combat/npc/anger_rates.tsv`).
+
+### Fixed
+- Enemy attacks now strike only their authored hit areas (including `allExceptMe`, `allPcIgnoreSpirit` and similar area kinds), removing fallback circles and damage estimates on non-damaging moves.
+- Dying now opens the revive choice window (`S_SHOW_DEAD_UI`) instead of another player's resurrection prompt (`S_SHOW_REVIVE_UI`).
+- Every contract request now receives `S_REPLY_REQUEST_CONTRACT`, preventing the client from blocking subsequent contract windows until relogin.
+- Monsters without authored attack skills (such as training dummies) no longer launch an invented skill that crashes the desktop client.
+- `/@perfect_level` now learns all trainer skills up to the target level in a single skill-list update instead of freezing the client.
+- Stale NPC overhead HP bars now hide (`S_HIDE_HP`) when a monster dies or drops the player from its hate list.
+- Corrected client packet layouts for `C_STORE_SELL_ADD_BASKET`, `C_REPLY_TELEPORT`, `C_SPAWN_BUILD_OBJECT` and `C_DUNGEON_CLEAR_COUNT_LIST`.
+- Rebuilding the game catalog in `tera-launcher` now preserves previously extracted terrain, collision and path geometry.
+
+### Changed
+- Simplified the gameplay/world asset pipeline in `assets/game` and `assets/world` and standardized comments across crates and docs.
+
 ## [0.3.1-alpha] - 2026-12-19
 
 Combat follow-up for Gameforge EU `115.02` x64 fixing the major desktop playtest regressions reported on `0.3.0-alpha`, adding Warrior Edge, abnormality stacking, on-hit MP recovery, dash/backstab movement, player combat summons, dungeon clear counts and party loot dice rolls. The launcher rebuilds the default game catalog (format 50) on first start after the update.
@@ -110,6 +141,7 @@ First packaged alpha for the Gameforge EU `115.02` x64 client. It needs your own
 - Adventure coins do not regenerate; nothing spends them yet.
 - The launcher's News tab shows the Git history only in a source checkout.
 
+[0.4.0-alpha]: https://github.com/RealmRevival/tera-server-emulator/releases/tag/v0.4.0-alpha
 [0.3.1-alpha]: https://github.com/RealmRevival/tera-server-emulator/releases/tag/v0.3.1-alpha
 [0.3.0-alpha]: https://github.com/RealmRevival/tera-server-emulator/releases/tag/v0.3.0-alpha
 [0.2.0-alpha]: https://github.com/RealmRevival/tera-server-emulator/releases/tag/v0.2.0-alpha

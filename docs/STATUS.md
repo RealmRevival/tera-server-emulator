@@ -53,6 +53,10 @@ Catalog format 35 adds GF 110+ `<StatLink>` dynamic debuff scaling (resolving ca
 
 Catalog format 34 extracts `Passivity@prob`, NPC `Area/Reaction` motion IDs (`reaction_skill_id`), periodic stamina ticks (type `53`), and stat effects `19`, `20`, `105`, `168` and `1001`–`1010` (physical/magical amplification, resistance, crit power, piercing, ignore defence and threat). `StatSheet`, `damage.rs` and `S_PLAYER_STAT_UPDATE` apply all of them, and healing paths scale by `HealReceived`. NPCs now track per-player threat (10% aggro hysteresis) and 36 s enrage windows at 10% HP damage (`S_NPC_STATUS.Enraged`), unlocking passive conditions `9`–`11`, `21`, `26` and `29`. Passivities `20` (threat), `21` (MP regen), `25` (attack speed), `77` (skill range), `109` (block bleed-through), `156` (target debuff on hit), `157` (self buff on hit), `164` (skill threat), `165` (skill heal), `167` (conditional crit power), `179` (airborne crit), `183` (stamina on hit), `193` (Valkyrie runemarks via `S_WEAK_POINT`), `194` (crit power scale) and `209` (on-cast self buff) now run, alongside NPC periodic HP ticks and player expiry `HpChange` (`221`). Encrypted tests cover stamina ticks, expiry death, runemark stacking/detonation, NPC enrage, linked target debuffs and physical/magical stats; desktop verification in GF `115.02` remains open.
 
+## Alpha 0.4.0 packaging (2026-12-22)
+
+Prepared `v0.4.0-alpha` (catalog format 58) covering world terrain/collision/path graphs, authored skill movement and hit areas, traps and landed-hit rules, duels, equipment evolution, parcels, player inspection, friend groups, expandable inventory slots, tutorial skipping and searchable GM ID pickers. Desktop verification remains open.
+
 ## Alpha 0.3.1 packaging (2026-12-19)
 
 Prepared `v0.3.1-alpha` (catalog format 50) covering combat cancel windows, zero-power targetings, abnormality stacking, on-hit MP recovery, dash/catchBack skills, Warrior Edge, player summons, dungeon clears and party dice rolls. Desktop verification remains open.

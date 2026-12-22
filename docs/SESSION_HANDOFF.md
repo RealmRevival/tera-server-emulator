@@ -2,6 +2,7 @@
 
 ## Latest changes
 
+- **2026-12-22 release `v0.4.0-alpha` (catalog format 58)**: Bumped workspace version to `0.4.0-alpha`, updated `CHANGELOG.md`, `ROADMAP.md` and `docs/STATUS.md`, and tagged `v0.4.0-alpha` for GitHub Actions packaging and publication.
 - **2026-12-22 enemy hit areas, blocked casters, death window and shadow clones (catalog format 58: the launcher rebuilds it on the next start, or run `build-catalog`; terrain, collision and paths stay valid)**: From a recorded Warrior fight. All damage and cooldowns matched; these did not:
   - 9,465 enemy attacks of the area kinds `allExceptMe`, `allPcIgnoreSpirit` and the like lost their areas in extraction and struck everyone in a circle around the monster, far outside the telegraph. The kinds are read now; the invented circle and damage estimate are gone, so steps, buffs and help for allies strike nobody. `AttackDamage` in gameplay rules still applies to hits without a power.
   - A monster's body stops a caster: `C_NOTIFY_LOCATION_IN_ACTION` ends the movement of its stage there, and hits, later stages and the action end follow from that place (`skills/motion.rs`). Ordinary movement packets no longer shift the plan.
