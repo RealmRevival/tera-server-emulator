@@ -14,6 +14,7 @@ pub(crate) enum Consent {
 }
 
 impl Inventory<'_> {
+    /// The item `id` in the bag, not in its extra pocket.
     fn in_bag(&self, id: i64) -> io::Result<Option<Item>> {
         let item = self.db.item(self.owner, id).map_err(io::Error::other)?;
         Ok(item.filter(|item| item.position.container == Container::Inventory))
@@ -29,12 +30,21 @@ impl Inventory<'_> {
 
     /// Everything that can refuse the item, before the client asks its question.
     fn ask(&self, id: i64, slot: u32) -> io::Result<Option<Result<Consent, Update>>> {
-        let Some(item) = self.in_bag(id)? else {
+        let item = self.db.item(self.owner, id).map_err(io::Error::other)?;
+        let Some(item) = item else {
             return Ok(None);
         };
+        let pocket = item.position.container == Container::Pocket;
+        if !pocket && item.position.container != Container::Inventory {
+            return Ok(None);
+        }
         let crystal = self.is_crystal(&item);
         if !crystal && (item.amount != 1 || !self.needs_consent(&item)) {
             return Ok(None);
+        }
+        // Nothing is worn straight from the extra pocket.
+        if pocket {
+            return Ok(Some(Err(notice("SMT_CANNOT_CONTINUE_CONTRACT", &[])?)));
         }
         if let Some(refused) = self.hindered()? {
             return Ok(Some(Err(refused)));

@@ -264,7 +264,7 @@ impl Store {
         Ok(Some(balance))
     }
 
-    /// Sell an exact, unbound, unenchanted inventory stack.
+    /// Sell an exact, unenchanted inventory stack, bound or not.
     pub fn sell_inventory(
         &mut self,
         owner: i32,

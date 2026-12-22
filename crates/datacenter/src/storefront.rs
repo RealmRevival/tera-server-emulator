@@ -73,12 +73,16 @@ impl Storefront {
         self.distance_in_range(zone_id, xyz).is_some()
     }
 
+    /// What the merchant asks for `item`, or pays for it. It never pays more than it asks: a few
+    /// goods are authored the other way round and would be free money.
     pub fn price(&self, item: u32, buying: bool) -> Option<u32> {
         let offer = self.offers.iter().find(|offer| offer.item_id == item)?;
         let price = if buying {
             offer.buy_price
-        } else {
+        } else if offer.buy_price == 0 {
             offer.sell_price
+        } else {
+            offer.sell_price.min(offer.buy_price)
         };
         (price != 0).then_some(price)
     }
@@ -160,6 +164,46 @@ impl Storefront {
             offers,
             npc: None,
             dialogue_text_id: 1,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::HashMap;
+
+    #[test]
+    fn no_merchant_pays_more_than_it_asks() {
+        let shop = |goods: &[tera_assets::MerchantItem]| {
+            Storefront::for_merchant_goods("Shop".into(), 5, [0.0; 3], goods)
+        };
+        // Authored as 9,346 to buy and 10,000 to sell.
+        let shards = shop(tera_assets::merchant_items(219, 7010)).unwrap();
+        assert_eq!(shards.price(71468, true), Some(9_346));
+        assert_eq!(shards.price(71468, false), Some(9_346));
+        // Nowhere, and at no other merchant either.
+        let (mut asked, mut paid) = (HashMap::new(), HashMap::new());
+        let table = include_str!("../../../assets/game/services/merchant_items.tsv");
+        for row in table.lines().skip(1) {
+            let row: Vec<u32> = row
+                .split('\t')
+                .map(|value| value.parse().unwrap())
+                .collect();
+            let good = tera_assets::MerchantItem {
+                item_id: row[2],
+                buy_price: row[3],
+                sell_price: row[4],
+            };
+            let shop = shop(&[good]).unwrap();
+            let ask = asked.entry(good.item_id).or_insert(u32::MAX);
+            *ask = shop.price(good.item_id, true).unwrap().min(*ask);
+            let pay = paid.entry(good.item_id).or_insert(0);
+            *pay = shop.price(good.item_id, false).unwrap_or(0).max(*pay);
+        }
+        assert!(asked.len() > 300);
+        for (item, pays) in paid {
+            assert!(pays <= asked[&item], "item {item}");
         }
     }
 }

@@ -161,13 +161,14 @@ fn give(tx: &Transaction<'_>, recipient: i32, item: &TradeItem, parcel: &Parcel)
     };
     if matches!(parcel, Parcel::Row) {
         tx.execute(
-            "UPDATE inventory_items SET character_id=?2, container=0, slot=?3 WHERE db_id=?1",
+            "UPDATE inventory_items SET character_id=?2, container=0, slot=?3,
+                    soulbound=soulbound OR binds_on_pickup(item_id) WHERE db_id=?1",
             params![item.db_id, recipient, slot],
         )?;
     } else {
         tx.execute(
-            "INSERT INTO inventory_items (character_id,item_id,container,slot,amount,enchant)
-             VALUES (?1,?2,0,?3,?4,?5)",
+            "INSERT INTO inventory_items (character_id,item_id,container,slot,amount,enchant,soulbound)
+             VALUES (?1,?2,0,?3,?4,?5,binds_on_pickup(?2))",
             params![
                 recipient,
                 item.template,
@@ -310,6 +311,20 @@ mod tests {
         assert_eq!(sword.condition(), condition);
         // The same offers cannot be settled twice.
         refuse(&mut store, offers, TradeOutcome::ItemChanged);
+    }
+
+    #[test]
+    fn an_unbound_item_that_binds_on_pickup_is_bound_for_its_new_owner() {
+        let (mut store, alice, boris) = pair();
+        store.bind_on_pickup(|item| item == SWORD).unwrap();
+        let sword = put(&store, alice, SWORD, 0, 1);
+        let potions = put(&store, boris, POTION, 0, 5);
+        let offers = [offer(alice, 0, &[&sword]), offer(boris, 0, &[&potions])];
+        assert_eq!(store.settle_trade(&offers).unwrap(), TradeOutcome::Done);
+        let bound = |owner, id| store.item(owner, id).unwrap().unwrap().soulbound;
+        assert!(bound(boris, sword.db_id));
+        let bag = store.items(alice, Container::Inventory).unwrap();
+        assert!(!bag[0].soulbound && bag[0].template == POTION);
     }
 
     #[test]
