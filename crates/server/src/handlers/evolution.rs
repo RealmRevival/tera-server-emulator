@@ -100,6 +100,7 @@ pub async fn dispatch(
                 ItemId: item.template,
                 ResultItemId: evolution.result_id,
                 ResultEnchant: evolution.result_enchant,
+                Damaged: item.damaged,
                 Enchant: item.enchant,
                 ItemLevel: before,
                 ItemLevelMax: before,
@@ -146,6 +147,9 @@ async fn evolve(
     let Some((item, evolution)) = found else {
         return system_message("SMT_INVALID_ENCHANT_ITEM", &[]);
     };
+    if item.damaged {
+        return system_message("SMT_DAMAGE_CANT_UPGRADE", &[]);
+    }
     let (db_id, source, enchant) = (item.db_id, item.template, item.enchant);
     let outcome = with_database(db.clone(), move |store| {
         store

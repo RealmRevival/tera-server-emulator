@@ -99,7 +99,8 @@ impl Store {
             let taken = tx.execute(
                 "UPDATE inventory_items SET amount = amount - ?4
                  WHERE db_id = ?1 AND character_id = ?2 AND item_id = ?3 AND container = 0
-                   AND amount >= ?4 AND ?4 > 0 AND enchant = 0 AND soulbound = 0",
+                   AND amount >= ?4 AND ?4 > 0 AND enchant = 0 AND soulbound = 0
+                   AND NOT EXISTS (SELECT 1 FROM item_upgrades WHERE instance = db_id)",
                 params![stack, sender, parcel.item_id, parcel.item_amount],
             )?;
             if taken == 0 {

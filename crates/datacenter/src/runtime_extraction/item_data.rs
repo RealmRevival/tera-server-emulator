@@ -50,6 +50,13 @@ fn read_items(
         }
     })?;
     let groups = equipment_groups(doc)?;
+    rows(doc, "MaterialEnchantData", |row| {
+        let id = row.integer("materialEnchantId", 0);
+        if id > 0 {
+            let limit = row.number("maxEnchantCount");
+            items.enchant_limits.insert(id, limit);
+        }
+    })?;
     rows(doc, "ItemData", |row| {
         let id = row.number("id");
         if id == 0 {
@@ -79,6 +86,8 @@ fn read_items(
         }
         for (link, items) in [
             ("linkEnchantId", &mut items.enchant_profiles),
+            ("linkMaterialEnchantId", &mut items.enchant_rows),
+            ("linkMaterialRepairId", &mut items.repair_rows),
             ("equipmentSetId", &mut items.equipment_sets),
         ] {
             let link = row.integer(link, 0);

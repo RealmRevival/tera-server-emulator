@@ -99,6 +99,7 @@ fn grant(tx: &Transaction<'_>, owner: i32, output: &DismantleOutput) -> Result<b
              WHERE character_id=?1 AND container=0 AND item_id=?2
                AND enchant=0 AND soulbound=0 AND amount<?3
                AND NOT EXISTS (SELECT 1 FROM equipment_wear WHERE instance=db_id)
+               AND NOT EXISTS (SELECT 1 FROM item_upgrades WHERE instance=db_id)
              ORDER BY slot, db_id",
         )?
         .query_map(params![owner, item, max_stack], |row| {

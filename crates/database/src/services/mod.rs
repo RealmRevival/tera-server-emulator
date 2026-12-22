@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-//! Transactional SQLite persistence for gameplay services: merchant settlements, enchanting,
-//! gathering, crests, parcels, and item recovery.
+//! Transactional SQLite persistence for gameplay services: merchant settlements, item
+//! evolution, gathering, crests, parcels, and item recovery.
 
 use rusqlite::{OptionalExtension, Result, TransactionBehavior, params};
 
@@ -251,55 +251,9 @@ impl Store {
         Ok(Some(balance))
     }
 
-    /// Enchant an exact owned item, consuming configured material and currency atomically.
-    pub fn upgrade_inventory(
-        &mut self,
-        owner: i32,
-        db_id: i64,
-        expected_enchant: u32,
-        maximum_level: u32,
-        material: Option<(u32, u32)>,
-        cost: i64,
-    ) -> Result<Option<i64>> {
-        if cost < 0 || expected_enchant >= maximum_level.min(15) {
-            return Ok(None);
-        }
-        let tx = self
-            .connection
-            .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let item: Option<u32> = tx
-            .query_row(
-                "SELECT item_id FROM inventory_items
-                 WHERE character_id=?1 AND db_id=?2 AND container IN (0,14)
-                   AND enchant=?3 AND amount=1",
-                params![owner, db_id, expected_enchant],
-                |row| row.get(0),
-            )
-            .optional()?;
-        let Some(item) = item else {
-            return Ok(None);
-        };
-        let Some(balance) = change_balance(&tx, owner, -cost)? else {
-            return Ok(None);
-        };
-        if let Some((template, amount)) = material
-            && (template == 0
-                || template == item
-                || amount == 0
-                || !remove_items(&tx, owner, template, amount)?)
-        {
-            return Ok(None);
-        }
-        tx.execute(
-            "UPDATE inventory_items SET enchant=enchant+1 WHERE db_id=?1",
-            [db_id],
-        )?;
-        tx.commit()?;
-        Ok(Some(balance))
-    }
-
     /// Turns the item `db_id` into the result of `change` for its price and materials, all in
-    /// one transaction. The item keeps its slot, binding and wear.
+    /// one transaction. The item keeps its slot, binding and wear. A damaged
+    /// item cannot change.
     pub fn evolve_item(
         &mut self,
         owner: i32,
@@ -313,7 +267,8 @@ impl Store {
         let changed = tx.execute(
             "UPDATE inventory_items SET item_id=?5, enchant=?6
              WHERE character_id=?1 AND db_id=?2 AND item_id=?3 AND enchant=?4
-               AND container IN (0,14) AND amount=1",
+               AND container IN (0,14) AND amount=1
+               AND NOT EXISTS (SELECT 1 FROM item_upgrades WHERE instance=db_id AND damaged<>0)",
             params![
                 owner,
                 db_id,
@@ -326,6 +281,8 @@ impl Store {
         if changed == 0 {
             return Ok(EvolveOutcome::BadItem);
         }
+        // The result is a new item: what failed attempts gathered is gone.
+        tx.execute("DELETE FROM item_upgrades WHERE instance=?1", [db_id])?;
         if change.price < 0 || change_balance(&tx, owner, -change.price)?.is_none() {
             return Ok(EvolveOutcome::NoMoney);
         }

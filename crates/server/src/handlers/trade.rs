@@ -168,7 +168,7 @@ async fn offer(
         db_id: stack.db_id,
         template: stack.template,
         amount: u32::try_from(request.Amount).unwrap_or(0),
-        enchant: stack.enchant,
+        condition: stack.condition(),
         stackable: catalog
             .items
             .category(stack.template)

@@ -103,11 +103,20 @@ impl Visit {
         }
     }
 
+    /// Whether the player is moving. The client reports a movement at least once a second and its
+    /// end with a stop. A movement that a skill cuts short ends without one, so an older report
+    /// says nothing any more.
+    pub(crate) fn moving(&self) -> bool {
+        self.moving_at
+            .is_some_and(|at| at.elapsed() < Duration::from_secs(1))
+    }
+
     /// Discard map-local interactions immediately. The next topology may be
     /// the same zone and the player may still be within range of the old NPC.
     fn clear_interactions(&mut self) {
         (self.work_mailbox, self.work_inbox) = mpsc::channel(64);
         self.has_moved = false;
+        self.moving_at = None;
         self.fall_recall_at = None;
         self.fall_last = None;
         self.falling_from = None;
@@ -275,6 +284,8 @@ const FALL_BASELINE_MARGIN: f32 = 1.0;
 pub(crate) const FALL_SPEED: f32 = 600.0;
 /// Falling, and falling after a jump.
 const FALL_MOVE_TYPES: [i32; 2] = [2, 10];
+/// The move type of a report that ends a movement.
+pub(super) const MOVE_STOP: i32 = 7;
 /// Swimming, and leaving the water.
 const SWIM_MOVE_TYPES: [i32; 2] = [8, 9];
 /// Fall damage: the height that is free (`MoveConfig@fallingDamageHeight` in the client's

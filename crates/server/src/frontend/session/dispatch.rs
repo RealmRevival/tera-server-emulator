@@ -170,6 +170,8 @@ pub(crate) async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Resu
                     if let Some(closed) = handlers::dismantling::end_on_death(active)? {
                         session.out.send(closed).await?;
                     }
+                    let closed = handlers::enchanting::end_on_death(active)?;
+                    session.out.send_all(closed).await?;
                     let abnormality_deadline = active.abnormality_deadline();
                     let revival_deadline = active.revival_deadline();
                     let flight_deadline = active.flight_deadline();

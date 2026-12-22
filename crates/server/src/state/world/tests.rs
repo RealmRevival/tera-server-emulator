@@ -175,7 +175,7 @@ async fn travel_clears_old_interactions_before_topology_acknowledgement() {
     let started = gathering::dispatch(&mut visit, opcode::C_COLLECTION_PICKSTART, &pick).unwrap();
     assert_eq!(started.len(), 1);
     assert!(visit.gathering.deadline().is_some());
-    visit.contracts.enchant = Some((11, 42));
+    visit.contracts.enchant = Some(crate::enchanting::ItemContract { id: 11, item: None });
     visit.follower_tick = Some(tokio::time::Instant::now());
     let owner = visit.game_id();
     let first = visit.dialogs.read_document(owner, 1, 2).unwrap();
@@ -203,6 +203,81 @@ async fn travel_clears_old_interactions_before_topology_acknowledgement() {
     let second = visit.dialogs.read_document(owner, 1, 2).unwrap();
     assert_eq!(second.len(), 1, "no stale document close after reentry");
     assert_ne!(S_DIALOG::decode(&second[0]).unwrap().Id, id);
+}
+
+#[tokio::test]
+async fn windows_that_work_on_items_open_only_for_an_idle_player() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = empty_inventory_fixture(&dir.path().join("test.db"));
+    let mut visit = select_first(&db, Default::default())
+        .await
+        .unwrap()
+        .unwrap();
+    visit.handle(opcode::C_LOAD_TOPO_FIN, &[]).unwrap();
+    let refused = |frames: &[Vec<u8>]| {
+        S_SYSTEM_MESSAGE::decode(&frames[0]).unwrap().Message
+            == tera_protocol::sysmsg::format("SMT_CANNOT_CONTINUE_CONTRACT", &[])
+    };
+    async fn send(db: &Database, visit: &mut Visit, code: u16, packet: &[u8]) -> Vec<Vec<u8>> {
+        let answer =
+            crate::enchanting::dispatch(db.clone(), Arc::default(), visit, code, packet).await;
+        answer.unwrap().unwrap()
+    }
+    let open = C_REQUEST_CONTRACT {
+        Type: 88,
+        ..Default::default()
+    }
+    .encode()
+    .unwrap();
+
+    visit.mount_id = 12;
+    assert!(refused(
+        &send(&db, &mut visit, opcode::C_REQUEST_CONTRACT, &open).await
+    ));
+    visit.mount_id = 0;
+    let report = |kind| {
+        C_PLAYER_LOCATION {
+            X: 16260.0,
+            Y: 1253.0,
+            Z: -4410.0,
+            DestX: 16300.0,
+            DestY: 1253.0,
+            DestZ: -4410.0,
+            MoveType: kind,
+            ..Default::default()
+        }
+        .encode()
+        .unwrap()
+    };
+    visit.handle(opcode::C_PLAYER_LOCATION, &report(0)).unwrap();
+    assert!(refused(
+        &send(&db, &mut visit, opcode::C_REQUEST_CONTRACT, &open).await
+    ));
+    assert!(visit.contracts.enchant.is_none());
+    visit.handle(opcode::C_PLAYER_LOCATION, &report(7)).unwrap();
+    let opened = send(&db, &mut visit, opcode::C_REQUEST_CONTRACT, &open).await;
+    let id = S_REQUEST_CONTRACT::decode(&opened[0]).unwrap().Id;
+
+    // A skill in the open window refuses the attempt and closes it.
+    crate::combat::play_item_skill(&mut visit, 60_401_100).unwrap();
+    visit.contracts.enchant = Some(crate::enchanting::ItemContract {
+        id,
+        item: Some((100, 1)),
+    });
+    let request = C_REQUEST_ENCHANT {
+        ContractId: id,
+        DbId: 100,
+        ItemId: 1,
+    }
+    .encode()
+    .unwrap();
+    let answer = send(&db, &mut visit, opcode::C_REQUEST_ENCHANT, &request).await;
+    assert!(refused(&answer));
+    assert_eq!(S_CANCEL_CONTRACT::decode(&answer[1]).unwrap().Id, id);
+    assert!(visit.contracts.enchant.is_none());
+    assert!(refused(
+        &send(&db, &mut visit, opcode::C_REQUEST_CONTRACT, &open).await
+    ));
 }
 
 #[tokio::test]

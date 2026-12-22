@@ -31,6 +31,11 @@ CREATE TABLE IF NOT EXISTS equipment_wear (
     instance INTEGER PRIMARY KEY REFERENCES inventory_items(db_id) ON DELETE CASCADE,
     wear INTEGER NOT NULL CHECK(wear BETWEEN 1 AND 100)
 );
+CREATE TABLE IF NOT EXISTS item_upgrades (
+    instance INTEGER PRIMARY KEY REFERENCES inventory_items(db_id) ON DELETE CASCADE,
+    failure_bonus INTEGER NOT NULL DEFAULT 0 CHECK(failure_bonus BETWEEN 0 AND 10000),
+    damaged INTEGER NOT NULL DEFAULT 0
+);
 CREATE INDEX IF NOT EXISTS idx_inventory_char ON inventory_items(character_id, container, slot);
 CREATE TABLE IF NOT EXISTS inventory_seeded (character_id INTEGER PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS equipment_seeded (character_id INTEGER PRIMARY KEY);

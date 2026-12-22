@@ -134,9 +134,10 @@ Everything below passes headless or encrypted loopback tests but has not been co
 
 ## Items, services and later systems
 
+- [ ] Enchanting and repair (contracts 88 and 95) run headless; confirm the windows on desktop. Missing: costs and chances of enchant rows 1125 to 1144 and of 1103, 1106, 1109 and 1112 from +10 (no source), item experience, additives and protection items, enchant scrolls, the announcement of high enchants.
 - [ ] Dismantling (contract 90) runs headless; confirm it on desktop, refuse running players, and check crystals once items have sockets.
 - [ ] Item grants other than dismantling merge without regard to `ItemData@maxStack`, so items that do not stack share a slot.
-- [ ] Unlocking the extra pocket (its expansion runs), presets, binding, combining and repair through the client's own requests (no stand-in remains since the custom chat commands were removed).
+- [ ] Dismantling, unlocking the extra pocket (its expansion runs), presets, binding and combining through the client's own requests (no stand-in remains since the custom chat commands were removed).
 - [ ] The remaining GM commands by category (118 of 513 in scope; the NPC and inventory basics run), next character and quest tools.
 - [ ] Persistent equipment progression, storage, broker and guild flows.
 - [ ] Player trade: history (`C_SHOW_TRADE_LOG`, `C_SHOW_TRADE_ITEM`), locking offered items, time-limited items, refusing outlaws (the server has no outlaw state) and a desktop check; trading items and money runs. Known race: a confirmation sent just before the other side's change arrives confirms the changed offer, because `C_TRADE_BAG_DONE` names no version of the offer.

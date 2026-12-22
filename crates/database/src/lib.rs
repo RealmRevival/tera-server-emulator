@@ -16,7 +16,7 @@ pub use companions::{AdoptOutcome, Companion, NewCompanion};
 pub use contacts::{Contact, ContactList};
 pub use inventory::{
     Container, DismantleInput, DismantleOutcome, DismantleOutput, ExpandOutcome, ExpansionCost,
-    Item, ItemSlot, MoveItem, MoveOutcome, TradeItem, TradeOffer, TradeOutcome,
+    Item, ItemCondition, ItemSlot, MoveItem, MoveOutcome, TradeItem, TradeOffer, TradeOutcome,
 };
 pub use journal::SavedQuest;
 pub use parcels::{NewParcel, Parcel, SendParcel};

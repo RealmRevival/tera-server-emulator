@@ -130,7 +130,7 @@ fn records(items: &[TradeItem]) -> io::Result<Vec<u8>> {
             Item: item.template,
             Amount: item.amount,
             DbId: item.db_id as u64,
-            Enchant: item.enchant,
+            Enchant: item.condition.enchant,
             ..Default::default()
         }
         .write(&mut block)?;
@@ -919,7 +919,7 @@ mod tests {
                 db_id,
                 template: 1,
                 amount: 1,
-                enchant: 0,
+                condition: Default::default(),
                 stackable: true,
             };
             online.offer_item(1, 1, item, 2).unwrap();
@@ -948,7 +948,10 @@ mod tests {
             db_id: 0x0102_0304_0506,
             template: 10001,
             amount: 3,
-            enchant: 9,
+            condition: tera_database::ItemCondition {
+                enchant: 9,
+                ..Default::default()
+            },
             stackable: false,
         };
         let side = |player, items| Side {

@@ -384,6 +384,146 @@ packet C_REGISTER_ENCHANT_ITEM {
     int32 ItemId;
 }
 
+packet C_UNREGISTER_ENCHANT_ITEM {
+    int32 ContractId;
+    uint64 DbId;
+    int32 ItemId;
+}
+
+# Only starts the animation; the attempt is C_REQUEST_ENCHANT.
+packet C_START_ENCHANT {
+    pad<8> Prefix;
+    int32 ContractId;
+}
+
+# The client shows materials of one `Group` as alternatives, sorted by `Order`.
+struct EnchantMaterial {
+    uint32 Id;
+    uint32 Amount;
+    int32 Order = 0;
+    int32 Group;
+}
+
+# Units of an additive (`Type` 0 against damage, 1 against a lost level) an attempt can take.
+struct EnchantAdditive {
+    int32 Type;
+    int32 Amount;
+}
+
+# Values of gear whose stats the client does not find in its own data. The last four are unknown.
+struct EnchantBaseValues {
+    int32 MinAttack;
+    int32 MaxAttack;
+    int32 Defence;
+    int32 MinPhysicalAttack;
+    int32 MaxPhysicalAttack;
+    int32 MinMagicalAttack;
+    int32 MaxMagicalAttack;
+    int32 PhysicalDefence;
+    int32 MagicalDefence;
+    int32 Unk1 = 0;
+    int32 Unk2 = 0;
+    int64 Unk3 = 0;
+    int64 Unk4 = 0;
+}
+
+packet S_REGISTER_ENCHANT_ITEM {
+    array<EnchantMaterial> Materials;
+    array<EvolutionChance> Chances;
+    array<EnchantAdditive> Additives;
+    array<EnchantBaseValues> BaseValues;
+    int32 ContractId;
+    uint64 DbId;
+    uint32 ItemId;
+    # The item can evolve at its present level.
+    bool CanEvolve = false;
+    bool Damaged = false;
+    bool Masterwork = false;
+    # Below 0: none.
+    int32 MasterworkBonus = -1;
+    uint32 Enchant;
+    int64 Exp = 0;
+    int64 ExpMax = 0;
+    uint32 EnchantMax;
+    float ItemLevel;
+    float ItemLevelMax;
+    int64 Price;
+    bool HideChance = false;
+    float LevelLossChance = 0.0f;
+    float DamageChance = 0.0f;
+}
+
+packet S_UNREGISTER_ENCHANT_ITEM {
+    int32 ContractId;
+    uint64 DbId;
+    uint32 ItemId;
+}
+
+# Result: 1 success, 2 failed, 3 lost a level, 4 damaged, 5 both. With additives: 6 lost level
+# prevented, 7 damage prevented; of both, 8 the lost level, 9 the damage and 10 both prevented.
+packet S_RESULT_ENCHANT {
+    int32 ContractId;
+    int32 Result;
+    uint64 DbId;
+    uint32 ItemId;
+    uint32 Enchant;
+}
+
+# Repair of gear a failed enchant damaged (contract type 95 / 0x5f)
+packet C_REGISTER_REPAIR_ITEM {
+    pad<8> Prefix;
+    int32 ContractId;
+    uint64 DbId;
+    int32 ItemId;
+}
+
+packet C_UNREGISTER_REPAIR_ITEM {
+    int32 ContractId;
+    uint64 DbId;
+    int32 ItemId;
+}
+
+packet C_START_REPAIR_ITEM {
+    pad<8> Prefix;
+    int32 ContractId;
+}
+
+packet C_REQUEST_REPAIR_ITEM {
+    pad<8> Prefix;
+    int32 ContractId;
+    uint64 DbId;
+    int32 ItemId;
+}
+
+packet S_REGISTER_REPAIR_ITEM {
+    array<EvolutionMaterial> Materials;
+    array<EvolutionChance> Chances;
+    int32 ContractId;
+    uint64 DbId;
+    uint32 ItemId;
+    bool Damaged = true;
+    uint32 Enchant;
+    float ItemLevel;
+    float ItemLevelMax;
+    int64 Price;
+}
+
+# What the repaired item can be used for next.
+packet S_UNREGISTER_REPAIR_ITEM {
+    int32 ContractId;
+    uint64 DbId;
+    uint32 ItemId;
+    bool CanEvolve = false;
+    bool CanEnchant = false;
+}
+
+packet S_RESULT_REPAIR_ITEM {
+    int32 ContractId;
+    bool Success;
+    uint64 DbId;
+    uint32 ItemId;
+}
+
 packet C_REGISTER_EVOLUTION_ITEM {
     stamp Stamp;
     int32 ContractId;
@@ -422,7 +562,8 @@ struct EvolutionMaterial {
     uint32 Amount;
 }
 
-# Type 0 is the base chance and 6 the final one, both from 0 to 1.
+# Type 0 is the base chance, 1 the part of the item's experience, 2 its failure bonus and 6 the
+# final chance, all from 0 to 1.
 struct EvolutionChance {
     uint32 Type;
     float Chance;

@@ -165,7 +165,6 @@ impl RuntimeCatalog {
             quests_by_npc,
             class_skills: read_json(&directory.join("class_skills.json"))?,
             template_skills,
-            upgrades: HashMap::new(),
             storefronts: Vec::new(),
             gathering_nodes: HashMap::new(),
             quest_actors: Vec::new(),
@@ -213,22 +212,6 @@ impl RuntimeCatalog {
         let file = fs::File::open(path)?;
         let rules: GameplayRules = serde_json::from_reader(io::BufReader::new(file))
             .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
-        let mut upgrades = HashMap::new();
-        for rule in rules.upgrades {
-            if rule.item_id == 0
-                || rule.material_id == 0
-                || rule.item_id == rule.material_id
-                || rule.material_amount == 0
-                || rule.cost < 0
-                || rule.maximum_level == 0
-                || upgrades.insert(rule.item_id, rule).is_some()
-            {
-                return Err(io::Error::new(
-                    io::ErrorKind::InvalidData,
-                    "invalid or duplicate upgrade rule",
-                ));
-            }
-        }
         for storefront in &rules.storefronts {
             storefront.validate()?;
         }
@@ -260,7 +243,6 @@ impl RuntimeCatalog {
                 ));
             }
         }
-        self.upgrades = upgrades;
         self.storefronts = rules.storefronts;
         self.gathering_nodes = gathering_nodes;
         self.quest_actors = rules.quest_actors;

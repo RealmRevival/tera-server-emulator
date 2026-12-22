@@ -415,98 +415,6 @@ async fn catalog_consumable_restores_both_pools_and_uses_configured_cooldown() {
 }
 
 #[tokio::test]
-async fn enchant_contract_enforces_rules_and_persists_equipment() {
-    let temp = tempfile::tempdir().unwrap();
-    let database = temp.path().join("test.db");
-    let db = test_store(&database);
-    {
-        let connection = rusqlite::Connection::open(&database).unwrap();
-        connection
-            .execute_batch(
-                "INSERT INTO inventory_items (db_id,character_id,item_id,container,slot,amount)
-                 VALUES (100,1,299001,14,1,1),(101,1,7000,0,2,2),(200,2,299001,14,1,1);",
-            )
-            .unwrap();
-    }
-    let rules = temp.path().join("gameplay.json");
-    std::fs::write(
-        &rules,
-        r#"{"Upgrades":[{"ItemId":299001,"MaterialId":7000,"MaterialAmount":1,"Cost":100,"MaximumLevel":1}]}"#,
-    )
-    .unwrap();
-    let mut catalog = RuntimeCatalog::default();
-    catalog.load_gameplay_rules(&rules).unwrap();
-    let (address, server) = host_test_world(db, Arc::new(catalog), None, 1).await;
-    let mut alice = TestClient::connect(address, "first", 1).await;
-    alice
-        .send(C_REQUEST_CONTRACT {
-            Type: 88,
-            ..Default::default()
-        })
-        .await;
-    alice.expect(opcode::S_REPLY_REQUEST_CONTRACT).await;
-    let contract = alice.receive::<S_REQUEST_CONTRACT>().await;
-    assert_eq!(contract.Type, 88);
-    let request = |id| C_REQUEST_ENCHANT {
-        ContractId: contract.Id,
-        DbId: id,
-        ItemId: 299001,
-    };
-    alice.send(request(200)).await;
-    assert!(alice.receive::<S_CHAT>().await.Message.contains("failed"));
-    alice
-        .send(C_REGISTER_ENCHANT_ITEM {
-            ContractId: contract.Id,
-            DbId: 100,
-            ItemId: 299001,
-        })
-        .await;
-    alice.send(request(0)).await;
-    alice.expect(opcode::S_INVEN_USERDATA).await;
-    let bag = alice.receive::<S_ITEMLIST>().await;
-    assert_eq!(bag.Money, 99900);
-    assert_eq!(bag.Items[0].Amount, 1);
-    let equipment = alice.receive::<S_ITEMLIST>().await;
-    assert_eq!(equipment.Items[0].Enchant, 1);
-    alice.expect(opcode::S_USER_ITEMLEVEL_INFO).await;
-    assert_eq!(
-        alice
-            .receive::<S_USER_EXTERNAL_CHANGE>()
-            .await
-            .WeaponEnchant,
-        1
-    );
-    alice.expect(opcode::S_PLAYER_STAT_UPDATE).await;
-    assert!(alice.receive::<S_CHAT>().await.Message.contains("+1"));
-    alice.send(request(100)).await;
-    assert!(alice.receive::<S_CHAT>().await.Message.contains("failed"));
-    alice
-        .send(C_CANCEL_CONTRACT {
-            Type: 88,
-            Id: contract.Id,
-        })
-        .await;
-    alice.expect(opcode::S_CANCEL_CONTRACT).await;
-    alice.send(request(100)).await;
-    alice
-        .write(frame(opcode::C_REQUEST_GAMESTAT_PING, &[]).unwrap())
-        .await;
-    alice.expect(opcode::S_RESPONSE_GAMESTAT_PONG).await;
-    drop(alice);
-    server.await.unwrap();
-    let connection = rusqlite::Connection::open(&database).unwrap();
-    let saved: (i64, i32) = connection
-        .query_row(
-            "SELECT c.money,i.enchant FROM characters c JOIN inventory_items i
-             ON c.id=i.character_id WHERE i.db_id=100",
-            [],
-            |row| Ok((row.get(0)?, row.get(1)?)),
-        )
-        .unwrap();
-    assert_eq!(saved, (99900, 1));
-}
-
-#[tokio::test]
 async fn enchanting_and_wearing_sets_change_the_stat_update() {
     let temp = tempfile::tempdir().unwrap();
     let database = temp.path().join("test.db");
@@ -515,7 +423,7 @@ async fn enchanting_and_wearing_sets_change_the_stat_update() {
         .unwrap()
         .execute_batch(
             "INSERT INTO inventory_items (db_id,character_id,item_id,container,slot,amount,enchant)
-             VALUES (100,1,299001,14,1,1,2),(101,1,299002,0,0,1,0),(102,1,7000,0,1,2,0);",
+             VALUES (100,1,299001,14,1,1,2),(101,1,299002,0,0,1,0),(102,1,94101,0,1,16,0);",
         )
         .unwrap();
     let write = |name: &str, text: &str| std::fs::write(temp.path().join(name), text).unwrap();
@@ -525,6 +433,7 @@ async fn enchanting_and_wearing_sets_change_the_stat_update() {
         "item_metadata.json",
         r#"{"equipment":{"299001":50,"299002":50},"cooldowns":{},
             "categories":{"299001":"staff","299002":"ring"},"passivities":{"299001":[1]},
+            "enchant_rows":{"299001":10100},"enchant_limits":{"10100":12},
             "enchant_profiles":{"299001":70000},"equipment_sets":{"299001":7,"299002":7}}"#,
     );
     write(
@@ -543,43 +452,22 @@ async fn enchanting_and_wearing_sets_change_the_stat_update() {
             {"Id":4,"Type":4,"Method":2,"Value":5,"Condition":0},
             {"Id":5,"Type":4,"Method":2,"Value":50,"Condition":0}]"#,
     );
-    write(
-        "gameplay.json",
-        r#"{"Upgrades":[{"ItemId":299001,"MaterialId":7000,"MaterialAmount":1,"Cost":1,"MaximumLevel":9}]}"#,
-    );
-    let mut catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
-    catalog
-        .load_gameplay_rules(&temp.path().join("gameplay.json"))
-        .unwrap();
+    let catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
     let (address, server) = host_test_world(db, Arc::new(catalog), None, 1).await;
     let mut alice = TestClient::connect(address, "first", 1).await;
     let bonuses = |stats: &S_PLAYER_STAT_UPDATE| (stats.PowerBonus, stats.EnduranceBonus);
     assert_eq!(bonuses(&alice.stats), (3, 0));
 
-    alice
-        .send(C_REQUEST_CONTRACT {
-            Type: 88,
-            ..Default::default()
-        })
-        .await;
-    let contract = alice.receive_next::<S_REQUEST_CONTRACT>().await;
     // +3 adds its effect; +4 adds another and keeps the first.
     for expected in [(23, 0), (63, 0)] {
-        alice
-            .send(C_REQUEST_ENCHANT {
-                ContractId: contract.Id,
-                DbId: 100,
-                ItemId: 299001,
-            })
-            .await;
-        let stats = alice.receive_next::<S_PLAYER_STAT_UPDATE>().await;
+        let stats = super::enchanting::enchant_worn_weapon(&mut alice, 100, 299001).await;
         assert_eq!(bonuses(&stats), expected);
     }
 
     // The second piece completes the pair, and taking the staff off ends everything.
     alice
         .send(C_USE_ITEM {
-            OwnerId: contract.SenderId,
+            OwnerId: player_game_id(1),
             ItemId: 299002,
             DbId: 101,
             ..Default::default()
@@ -589,7 +477,7 @@ async fn enchanting_and_wearing_sets_change_the_stat_update() {
     assert_eq!(bonuses(&stats), (63, 5));
     alice
         .send(C_UNEQUIP_ITEM {
-            GameId: contract.SenderId,
+            GameId: player_game_id(1),
             ProfileSlot: 1,
             InvenSlot: u32::MAX,
             ..Default::default()
@@ -610,7 +498,7 @@ async fn gear_reaches_the_stat_update_and_damage_by_its_authored_rates() {
         .unwrap()
         .execute_batch(
             "INSERT INTO inventory_items (db_id,character_id,item_id,container,slot,amount,enchant)
-             VALUES (100,1,299001,14,1,1,2),(101,1,299002,14,3,1,0),(102,1,7000,0,1,2,0);",
+             VALUES (100,1,299001,14,1,1,2),(101,1,299002,14,3,1,0),(102,1,94101,0,1,8,0);",
         )
         .unwrap();
     let write = |name: &str, text: &str| std::fs::write(temp.path().join(name), text).unwrap();
@@ -623,16 +511,13 @@ async fn gear_reaches_the_stat_update_and_damage_by_its_authored_rates() {
         "item_metadata.json",
         r#"{"equipment":{"299001":50,"299002":50},"cooldowns":{},
             "categories":{"299001":"dual","299002":"bodyLeather"},
+            "enchant_rows":{"299001":10100},"enchant_limits":{"10100":12},
             "enchant_profiles":{"299001":70000}}"#,
     );
     write(
         "enchant_profiles.json",
         r#"[{"Id":70000,"Rates":[{"Stat":"Attack","Rate":1.03},{"Stat":"PhysicalAttack","Rate":1.05},
             {"Stat":"PhysicalAttack","Step":3,"Rate":1.1}]}]"#,
-    );
-    write(
-        "gameplay.json",
-        r#"{"Upgrades":[{"ItemId":299001,"MaterialId":7000,"MaterialAmount":1,"Cost":1,"MaximumLevel":9}]}"#,
     );
     write(
         "player_skills.json",
@@ -645,10 +530,7 @@ async fn gear_reaches_the_stat_update_and_damage_by_its_authored_rates() {
         "header\n9\t92\t31\t1\t100000000\t1\t0\tTarget\t0\t0\t0\t0\t0\t0\t0\t100\t1\n",
     );
     write("spawns.tsv", "header\n5\t9\t92\t16300\t1253\t-4410\n");
-    let mut catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
-    catalog
-        .load_gameplay_rules(&temp.path().join("gameplay.json"))
-        .unwrap();
+    let catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
     let (address, server) = host_test_world(db, Arc::new(catalog), None, 1).await;
     let mut alice = TestClient::connect(address, "first", 1).await;
     let attack = |stats: &S_PLAYER_STAT_UPDATE| {
@@ -676,22 +558,8 @@ async fn gear_reaches_the_stat_update_and_damage_by_its_authored_rates() {
     );
 
     let target = alice.receive_next::<S_SPAWN_NPC>().await.GameId;
-    alice
-        .send(C_REQUEST_CONTRACT {
-            Type: 88,
-            ..Default::default()
-        })
-        .await;
-    let contract = alice.receive_next::<S_REQUEST_CONTRACT>().await;
-    alice
-        .send(C_REQUEST_ENCHANT {
-            ContractId: contract.Id,
-            DbId: 100,
-            ItemId: 299001,
-        })
-        .await;
     // +3: attack gains another 3%, physical attack the 10% authored for this step.
-    let stats = alice.receive_next::<S_PLAYER_STAT_UPDATE>().await;
+    let stats = super::enchanting::enchant_worn_weapon(&mut alice, 100, 299001).await;
     assert_eq!(attack(&stats), ([4645, 5161], [24_003, 24_003], 0));
 
     alice

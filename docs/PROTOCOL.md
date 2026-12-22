@@ -1,5 +1,19 @@
 # TERA GF 115.02 Network & Launcher Protocol
 
+## Enchanting (contract 88) and repair (contract 95) (2026-12-22)
+
+| `C_REGISTER_ENCHANT_ITEM`, `C_REGISTER_REPAIR_ITEM`, `C_REQUEST_REPAIR_ITEM` | prefix, contract, instance (64-bit), template |
+| `C_UNREGISTER_ENCHANT_ITEM`, `C_REQUEST_ENCHANT`, `C_UNREGISTER_REPAIR_ITEM` | contract, instance, template; no prefix |
+| `C_START_ENCHANT`, `C_START_REPAIR_ITEM` | prefix, contract. They start the progress bar; the request follows when it ends. |
+| `S_REGISTER_ENCHANT_ITEM` | arrays of materials, chances, additives and base values; contract at 20, instance, template, whether the item can evolve at its present level (36, meaning unconfirmed), damaged, masterwork, masterwork index, enchant at 43, experience and its maximum, highest enchant, item level and its maximum, price at 75, hidden chance, chances of a lost level (84) and of damage (88). The client groups materials by the last field of an entry and sorts a group by the one before, so each material gets its own group. **Unknown:** what GF sent in both, and four fields of a base value entry; the emulator sends no additives and no base values. |
+| `S_RESULT_ENCHANT` | contract, result, instance, template, enchant. The client names the results in this order: 0 none, 1 success, 2 failed, 3 level lost, 4 damaged, 5 both; with additives 6 lost level prevented, 7 damage prevented, and of both 8 the lost level, 9 the damage, 10 both prevented. |
+| `S_UNREGISTER_ENCHANT_ITEM` | contract, instance, template |
+| `S_REGISTER_REPAIR_ITEM` | arrays of materials and chances, contract at 12, instance, template, a byte that is 1, enchant at 29, item level and its maximum, price at 41 |
+| `S_RESULT_REPAIR_ITEM` | contract, success, instance, template |
+| `S_UNREGISTER_REPAIR_ITEM` | contract, instance, template, whether the item can evolve and be enchanted next |
+Chance kinds: 0 base, 1 experience, 2 failure bonus, 6 total. After a result the server registers the item again for the next attempt.
+Both contracts are refused with `SMT_CANNOT_CONTINUE_CONTRACT` while the player moves, acts, gathers, rides or is dead (a Pegasus flight should refuse them too). Moving counts as a `C_PLAYER_LOCATION` within the last second whose `MoveType` is not 7 (stop): in a recorded client session every gap of more than a second after such a report contains a skill, and skills cut a run short without a stop. Once open, a window survives moving and hits; death and travel close it. A refused enchant closes its contract. A refused repair does not: the server ignores the outcome there and leaves the window as it is.
+
 ## Travel (2026-12-22)
 
 Static reading of the GF `115.02` client's writers and handlers; no desktop run has confirmed it yet.
@@ -14,7 +28,7 @@ Static reading of the GF `115.02` client's writers and handlers; no desktop run 
 
 ## Dismantling, contract type 90 (2026-12-22)
 
-Read from the client's own packet writers and handlers; no desktop run has confirmed it. Offsets count from the start of the frame.
+Read from the client's own packet writers and handlers; no desktop run has confirmed it. Offsets count from the start of the frame. "Prefix" is the 8-byte send counter and checksum.
 
 | Packet | Layout |
 | --- | --- |

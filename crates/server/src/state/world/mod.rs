@@ -70,6 +70,8 @@ pub struct Visit {
     stat_inputs: Inputs,
     phase: VisitPhase,
     has_moved: bool,
+    /// When the client last reported to be moving, unless it reported a stop since.
+    moving_at: Option<Instant>,
     /// Movement speed check.
     speed_check: speed_check::SpeedCheck,
     /// When a player falling below a floating island is recalled if no report comes first.
@@ -159,7 +161,8 @@ pub(super) struct Abnormalities {
 #[derive(Default)]
 pub struct Contracts {
     pub(crate) warehouse: Option<i32>,
-    pub enchant: Option<(i32, u64)>,
+    pub(crate) enchant: Option<crate::enchanting::ItemContract>,
+    pub(crate) repair: Option<crate::enchanting::ItemContract>,
     pub(crate) evolution: Option<i32>,
     pub(crate) dismantling: Option<crate::handlers::dismantling::Dismantling>,
     pub(crate) expansion: Option<i32>,
@@ -177,6 +180,7 @@ impl Contracts {
     pub(crate) fn any_open(&self) -> bool {
         self.warehouse.is_some()
             || self.enchant.is_some()
+            || self.repair.is_some()
             || self.evolution.is_some()
             || self.dismantling.is_some()
             || self.expansion.is_some()
@@ -188,8 +192,10 @@ impl Contracts {
 
     /// Whether an open contract already uses this stack.
     pub(crate) fn holds(&self, stack: i64) -> bool {
-        self.enchant
-            .is_some_and(|(_, target)| target == stack as u64)
+        [self.enchant, self.repair]
+            .into_iter()
+            .flatten()
+            .any(|contract| contract.item.is_some_and(|(id, _)| id == stack as u64))
             || self.parcel.is_some_and(|draft| draft.holds(stack))
             || self
                 .dismantling
@@ -394,6 +400,7 @@ impl Visit {
                 stat_inputs,
                 phase: VisitPhase::Selected,
                 has_moved: false,
+                moving_at: None,
                 speed_check: Default::default(),
                 reaction_report: Default::default(),
                 fall_recall_at: None,
@@ -738,6 +745,8 @@ impl Visit {
                         in_shuttle,
                         reaction,
                     )?;
+                    self.moving_at =
+                        (request.MoveType != movement::MOVE_STOP && !reaction).then(Instant::now);
                     self.state.xyz = xyz;
                     self.state.heading = request.Heading;
                     let motion = S_USER_LOCATION {

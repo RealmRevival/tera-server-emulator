@@ -4,6 +4,7 @@ pub(crate) mod changes;
 mod dismantling;
 pub(crate) mod expansion;
 mod trade;
+mod upgrading;
 mod vault;
 mod workshop;
 
@@ -15,6 +16,7 @@ use crate::Store;
 pub use dismantling::{DismantleInput, DismantleOutcome, DismantleOutput};
 pub use expansion::{ExpandOutcome, ExpansionCost};
 pub use trade::{TradeItem, TradeOffer, TradeOutcome};
+pub use upgrading::ItemCondition;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 #[repr(u32)]
@@ -84,9 +86,13 @@ pub struct Item {
     pub enchant: u32,
     pub soulbound: bool,
     pub wear: u32,
+    /// What failed enchant attempts add to the next one, in 1/10,000.
+    pub failure_bonus: u32,
+    /// A failed enchant attempt damaged the item.
+    pub damaged: bool,
 }
 
-const COLUMNS: &str = "db_id, item_id, container, slot, amount, enchant, soulbound, COALESCE((SELECT wear FROM equipment_wear WHERE instance=db_id),0)";
+const COLUMNS: &str = "db_id, item_id, container, slot, amount, enchant, soulbound, COALESCE((SELECT wear FROM equipment_wear WHERE instance=db_id),0), COALESCE((SELECT failure_bonus FROM item_upgrades WHERE instance=db_id),0), COALESCE((SELECT damaged FROM item_upgrades WHERE instance=db_id),0)";
 
 fn row_item(row: &Row<'_>) -> Result<Item> {
     let container = match row.get(2)? {
@@ -104,6 +110,8 @@ fn row_item(row: &Row<'_>) -> Result<Item> {
         enchant: row.get(5)?,
         soulbound: row.get(6)?,
         wear: row.get(7)?,
+        failure_bonus: row.get(8)?,
+        damaged: row.get(9)?,
     })
 }
 
@@ -220,8 +228,8 @@ impl Store {
                 item.wear == 0
                     && stack.wear == 0
                     && item.template == stack.template
-                    && item.enchant == 0
-                    && stack.enchant == 0
+                    && item.condition() == ItemCondition::default()
+                    && stack.condition() == ItemCondition::default()
                     && !item.soulbound
                     && !stack.soulbound
                     && (item.amount > 1 || stack.amount > 1)

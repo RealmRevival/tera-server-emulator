@@ -491,6 +491,17 @@ async fn bound_gear_evolves_for_its_price_and_materials() {
     let removed = alice.receive_next::<S_UNREGISTER_EVOLUTION_ITEM>().await;
     assert_eq!((removed.DbId, removed.ItemId), (gear, 19698));
 
+    // Damaged gear must be repaired first.
+    sql.execute_batch(
+        "INSERT INTO item_upgrades (instance,damaged)
+         SELECT db_id,1 FROM inventory_items WHERE item_id = 19698",
+    )
+    .unwrap();
+    alice.send(request(19698)).await;
+    let refused = alice.receive_next::<S_SYSTEM_MESSAGE>().await;
+    assert_eq!(refused.Message, message("SMT_DAMAGE_CANT_UPGRADE"));
+    sql.execute_batch("DELETE FROM item_upgrades").unwrap();
+
     alice.send(request(19698)).await;
     let result = alice.receive_next::<S_RESULT_EVOLUTION>().await;
     assert_eq!((result.Result, result.ResultItemId), (1, 19699));

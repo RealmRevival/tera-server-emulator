@@ -4,7 +4,7 @@
 use rusqlite::{OptionalExtension, Result, Transaction, TransactionBehavior, params};
 
 use super::{
-    Container,
+    Container, ItemCondition,
     changes::{add_item, change_balance, free_slot, remove_from_container},
 };
 use crate::Store;
@@ -19,7 +19,8 @@ pub struct TradeItem {
     pub db_id: i64,
     pub template: u32,
     pub amount: u32,
-    pub enchant: u32,
+    /// Enchant level, failure bonus and damage.
+    pub condition: ItemCondition,
     /// Copies may join a stack; gear keeps its own row.
     pub stackable: bool,
 }
@@ -37,7 +38,7 @@ pub enum TradeOutcome {
     Done,
     /// This character has no room for what the other side gives.
     BagFull(i32),
-    /// An offered item left the bag, shrank, was bound or was enchanted since.
+    /// An offered item left the bag, shrank, was bound, enchanted or damaged since.
     ItemChanged,
     /// A purse holds less than it offers, or cannot hold what it would receive.
     MoneyChanged,
@@ -95,19 +96,24 @@ impl Store {
 /// Takes the offered amount out of the owner's bag; `None` when the stack is not what was
 /// offered.
 fn take(tx: &Transaction<'_>, owner: i32, item: &TradeItem) -> Result<Option<Parcel>> {
+    let condition = item.condition;
     let row: Option<(u32, u32, bool)> = tx
         .query_row(
             "SELECT container, amount, EXISTS (SELECT 1 FROM equipment_wear WHERE instance=db_id)
              FROM inventory_items
              WHERE db_id=?1 AND character_id=?2 AND item_id=?3 AND enchant=?4 AND soulbound=0
-               AND container IN (?5, ?6)",
+               AND container IN (?5, ?6)
+               AND COALESCE((SELECT failure_bonus FROM item_upgrades WHERE instance=db_id),0)=?7
+               AND COALESCE((SELECT damaged FROM item_upgrades WHERE instance=db_id),0)=?8",
             params![
                 item.db_id,
                 owner,
                 item.template,
-                item.enchant,
+                condition.enchant,
                 Container::Inventory as u32,
-                Container::Pocket as u32
+                Container::Pocket as u32,
+                condition.failure_bonus,
+                condition.damaged
             ],
             |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
         )
@@ -118,7 +124,8 @@ fn take(tx: &Transaction<'_>, owner: i32, item: &TradeItem) -> Result<Option<Par
     if item.amount == 0 || item.amount > held {
         return Ok(None);
     }
-    let plain = item.stackable && item.enchant == 0 && !worn;
+    let worked_on = condition.failure_bonus != 0 || condition.damaged;
+    let plain = item.stackable && condition == ItemCondition::default() && !worn;
     if !plain && item.amount == held {
         tx.execute(
             "UPDATE inventory_items SET container=?2 WHERE db_id=?1",
@@ -126,7 +133,7 @@ fn take(tx: &Transaction<'_>, owner: i32, item: &TradeItem) -> Result<Option<Par
         )?;
         return Ok(Some(Parcel::Row));
     }
-    if worn {
+    if worn || worked_on {
         return Ok(None);
     }
     let container = if container == Container::Pocket as u32 {
@@ -157,7 +164,13 @@ fn give(tx: &Transaction<'_>, recipient: i32, item: &TradeItem, parcel: &Parcel)
         tx.execute(
             "INSERT INTO inventory_items (character_id,item_id,container,slot,amount,enchant)
              VALUES (?1,?2,0,?3,?4,?5)",
-            params![recipient, item.template, slot, item.amount, item.enchant],
+            params![
+                recipient,
+                item.template,
+                slot,
+                item.amount,
+                item.condition.enchant
+            ],
         )?;
     }
     Ok(true)
@@ -205,7 +218,7 @@ mod tests {
             db_id: store.connection.last_insert_rowid(),
             template,
             amount,
-            enchant: 0,
+            condition: ItemCondition::default(),
             stackable: template != SWORD,
         }
     }
@@ -256,7 +269,7 @@ mod tests {
         let (mut store, alice, boris) = pair();
         let mut potions = put(&store, alice, POTION, 0, 10);
         potions.amount = 4;
-        let sword = put(&store, boris, SWORD, 3, 1);
+        let mut sword = put(&store, boris, SWORD, 3, 1);
         put(&store, alice, SWORD, 1, 1);
         put(&store, boris, POTION, 0, 2);
         store
@@ -266,6 +279,18 @@ mod tests {
                 [sword.db_id],
             )
             .unwrap();
+        store
+            .connection
+            .execute(
+                "INSERT INTO item_upgrades(instance,failure_bonus,damaged) VALUES (?1,400,1)",
+                [sword.db_id],
+            )
+            .unwrap();
+        sword.condition = ItemCondition {
+            enchant: 0,
+            failure_bonus: 400,
+            damaged: true,
+        };
         let offers = [offer(alice, 300, &[&potions]), offer(boris, 50, &[&sword])];
         assert_eq!(store.settle_trade(&offers).unwrap(), TradeOutcome::Done);
         assert_eq!(
@@ -273,9 +298,11 @@ mod tests {
             (vec![(0, POTION, 6), (1, SWORD, 1), (2, SWORD, 1)], 750)
         );
         assert_eq!(state(&store, boris), (vec![(0, POTION, 6)], 1250));
-        // Gear keeps its identity and wear.
+        // Gear keeps its identity, wear and condition.
+        let condition = sword.condition;
         let sword = store.item(alice, sword.db_id).unwrap().unwrap();
         assert_eq!((sword.position.slot, sword.wear), (2, 7));
+        assert_eq!(sword.condition(), condition);
         // The same offers cannot be settled twice.
         refuse(&mut store, offers, TradeOutcome::ItemChanged);
     }
@@ -291,6 +318,8 @@ mod tests {
             "UPDATE inventory_items SET item_id=1",
             "UPDATE inventory_items SET character_id=99",
             "DELETE FROM inventory_items",
+            "INSERT INTO item_upgrades SELECT db_id,200,0 FROM inventory_items",
+            "INSERT INTO item_upgrades SELECT db_id,0,1 FROM inventory_items",
         ] {
             let (mut store, alice, boris) = pair();
             let potions = put(&store, alice, POTION, 0, 5);

@@ -196,6 +196,75 @@ pub mod packets {
         assert_eq!((&committed[6..8], committed[8]), (&[13, 0][..], 1));
         assert_eq!(committed[17..25], id.to_le_bytes());
     }
+
+    #[test]
+    fn enchant_and_repair_packets_have_the_sizes_and_places_the_client_uses() {
+        assert_eq!(
+            [
+                C_REGISTER_ENCHANT_ITEM::MIN_SIZE,
+                C_UNREGISTER_ENCHANT_ITEM::MIN_SIZE,
+                C_START_ENCHANT::MIN_SIZE,
+                C_REQUEST_ENCHANT::MIN_SIZE,
+                C_REGISTER_REPAIR_ITEM::MIN_SIZE,
+                C_UNREGISTER_REPAIR_ITEM::MIN_SIZE,
+                C_START_REPAIR_ITEM::MIN_SIZE,
+                C_REQUEST_REPAIR_ITEM::MIN_SIZE,
+            ],
+            [28, 20, 16, 20, 28, 20, 16, 28]
+        );
+        let shown = S_REGISTER_ENCHANT_ITEM {
+            Materials: vec![EnchantMaterial::default(); 2],
+            Chances: vec![EvolutionChance::default()],
+            Additives: vec![EnchantAdditive::default()],
+            BaseValues: vec![EnchantBaseValues::default()],
+            ContractId: 0x11,
+            CanEvolve: true,
+            Damaged: true,
+            Enchant: 0x12,
+            EnchantMax: 0x13,
+            ItemLevel: 1.0,
+            Price: 0x14,
+            HideChance: true,
+            LevelLossChance: 0.25,
+            DamageChance: 0.5,
+            ..Default::default()
+        }
+        .encode()
+        .unwrap();
+        // The entries follow the 92 bytes of fields: 2 x 20, 12, 12 and 64.
+        assert_eq!(shown.len(), 92 + 40 + 12 + 12 + 64);
+        assert_eq!(
+            [6, 10, 14, 18].map(|at| crate::field_u16(&shown, at).unwrap()),
+            [92, 132, 144, 156]
+        );
+        assert_eq!(
+            (shown[20], shown[36], shown[37], shown[38]),
+            (0x11, 1, 1, 0)
+        );
+        assert_eq!([43, 63, 75, 83].map(|at| shown[at]), [0x12, 0x13, 0x14, 1]);
+        for (at, value) in [(67, 1.0_f32), (84, 0.25), (88, 0.5)] {
+            assert_eq!(shown[at..at + 4], value.to_le_bytes());
+        }
+        let result = S_RESULT_ENCHANT {
+            Result: 3,
+            Enchant: 9,
+            ..Default::default()
+        }
+        .encode()
+        .unwrap();
+        assert_eq!((result.len(), result[8], result[24]), (28, 3, 9));
+        let shown = S_REGISTER_REPAIR_ITEM {
+            Enchant: 9,
+            Price: 7,
+            ..Default::default()
+        }
+        .encode()
+        .unwrap();
+        assert_eq!((shown.len(), shown[28], shown[29]), (49, 1, 9));
+        assert_eq!(shown[41], 7);
+        assert_eq!(S_UNREGISTER_REPAIR_ITEM::MIN_SIZE, 22);
+        assert_eq!(S_RESULT_REPAIR_ITEM::MIN_SIZE, 21);
+    }
 }
 
 pub fn frame(opcode: u16, payload: &[u8]) -> io::Result<Vec<u8>> {
