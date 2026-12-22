@@ -138,6 +138,9 @@ impl NpcRegistry {
                     npc.aggro_target = None;
                     npc.active_attack = None;
                     npc.air_reaction = None;
+                    npc.reaction = None;
+                    npc.wear = Default::default();
+                    npc.repeats.clear();
                     npc.next_attack_at = None;
                     npc.combat_ai.reset();
                     npc.respawn_at = None;
@@ -210,6 +213,9 @@ impl NpcRegistry {
                 if npc.active_attack.is_none() && npc.effects.stunned {
                     continue;
                 }
+            }
+            if npc.advance_reaction(&online, now) {
+                continue;
             }
             if npc.returning
                 && npc.aggro_target.is_none()

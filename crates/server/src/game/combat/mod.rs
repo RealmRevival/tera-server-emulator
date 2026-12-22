@@ -235,6 +235,8 @@ struct HitSpec {
     /// `Targeting@id` (see `SkillImpact::targeting_id`): a positive ID strikes each target once
     /// per cast.
     targeting_id: i32,
+    /// How the hit pushes whom no area of its own names: a projectile's target.
+    reaction: Option<tera_datacenter::AreaReaction>,
     /// Set for a `second_hit` around a struck target; it starts no further one.
     second_hit: bool,
 }
@@ -256,6 +258,7 @@ impl HitSpec {
             targeting_ms,
             targeting_index: 0,
             targeting_id: 0,
+            reaction: None,
             second_hit: false,
         }
     }

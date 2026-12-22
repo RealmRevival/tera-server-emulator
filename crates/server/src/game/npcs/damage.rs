@@ -68,7 +68,7 @@ impl SpawnedNpc {
                 running: &running,
                 immunity: self.immunity(now, catalog),
                 immune_categories: &own.immune_categories,
-                knocked_down: false,
+                knocked_down: self.is_down(now),
             },
             roll,
         )
@@ -375,6 +375,7 @@ impl NpcRegistry {
         let hold_ms = if duration_ms > 0 { duration_ms } else { 150 };
         let stand_up_ms = air_info.stand_up_ms;
         npc.active_attack = None;
+        npc.reaction = None;
         let dx = attacker_xyz[0] - npc.xyz[0];
         let dy = attacker_xyz[1] - npc.xyz[1];
         let angle = if dx * dx + dy * dy > 1.0 {

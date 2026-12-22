@@ -519,6 +519,14 @@ impl Player {
         self.react(catalog, push, push.area.mini_motion, false, now)
     }
 
+    /// What the player was doing is over. The hit that did it tells everybody; then
+    /// [`WorkEvent::Reacted`] tells the player's session.
+    pub fn interrupt(&mut self) {
+        self.action = None;
+        self.block = None;
+        self.skill_hit_invincibility = None;
+    }
+
     fn react(
         &mut self,
         catalog: &tera_datacenter::RuntimeCatalog,

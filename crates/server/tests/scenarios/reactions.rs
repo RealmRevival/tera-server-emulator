@@ -8,6 +8,8 @@ const RETALIATE: u32 = 130_100;
 const BLOCK: u32 = 20_100;
 /// The knockdown of a male human Warrior.
 const KNOCKDOWN: u64 = (1 << 32) | (2 << 28) | 1_010_102;
+/// A boss of the client that nothing throws down.
+const BOSS: (u16, u32) = (126, 5000);
 const START: [f32; 3] = [16260.0, 1253.0, -4410.0];
 
 fn skill(id: u32) -> C_START_SKILL {
@@ -235,4 +237,100 @@ async fn a_block_prevents_the_knockdown() {
     }
     drop(client);
     server.await.unwrap();
+}
+
+/// A monster that a Warrior beside it can throw down, with an attack that strikes late.
+async fn beside_a_monster(
+    temp: &tempfile::TempDir,
+    (hunting_zone, template): (u16, u32),
+) -> (TestClient, u64, tokio::task::JoinHandle<()>) {
+    let db = test_store(&temp.path().join("test.db"));
+    let write = |name: &str, text: &str| std::fs::write(temp.path().join(name), text).unwrap();
+    write(
+        "npcs.tsv",
+        &format!(
+            "header\n{hunting_zone}\t{template}\t31\t1\t100000000\t1\t0\tTarget\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t{}\t0\t0\t0\t0\t42\n",
+            r#"[{"radius":60,"angle":0,"distance":0,"z":0,"height":120}]"#
+        ),
+    );
+    write(
+        "spawns.tsv",
+        &format!("header\n5\t{hunting_zone}\t{template}\t16300\t1253\t-4410\n"),
+    );
+    write(
+        "npc_skills.json",
+        &format!(
+            r#"[{{"HuntingZoneId":{hunting_zone},"TemplateId":{template},"Skills":[{{"SkillId":1106,
+                "DurationMs":9000,"AttackRange":250.0,
+                "Impacts":[{{"DelayMs":8000,"Areas":[{{"Radius":250.0}}]}}]}}]}}]"#
+        ),
+    );
+    write(
+        "player_skills.json",
+        &format!(
+            r#"[{{"TemplateId":10101,"SkillId":{SWING},"StageDurationsMs":[100],"TotalAtk":1.0,
+                "Impacts":[{{"DelayMs":0,"Power":1.0,"TargetingId":-1,"Areas":[{{"Radius":250.0,"Atk":1.0,
+                    "Reaction":{{"BasicRate":100000.0,"BasicMotion":2}}}}]}}]}}]"#
+        ),
+    );
+    write(
+        "reactions.json",
+        r#"[{"Npc":true,"Body":42,"Motion":2,"ReactionId":4202,"DurationMs":500,"FrontMs":200}]"#,
+    );
+    let catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
+    let (address, server) = host_test_world(db, Arc::new(catalog), None, 1).await;
+    let mut client = TestClient::connect(address, "first", 1).await;
+    let npc = client.receive_next::<S_SPAWN_NPC>().await.GameId;
+    (client, npc, server)
+}
+
+#[tokio::test]
+async fn a_thrown_down_monster_breaks_off_its_attack_and_a_boss_does_not() {
+    let fallen = (1 << 32) | (2 << 28) | 4202;
+    // An ordinary monster, and a boss of the client whose balance nothing moves.
+    for (key, falls) in [((9, 92), true), (BOSS, false)] {
+        let temp = tempfile::tempdir().unwrap();
+        let (mut client, npc, server) = beside_a_monster(&temp, key).await;
+        // The first hit provokes it; the second one falls into its attack.
+        client.send(skill(SWING)).await;
+        let first = client.receive_next::<S_EACH_SKILL_RESULT>().await;
+        assert_eq!((first.Target, first.ReactionEnable), (npc, falls));
+        if falls {
+            assert_eq!(first.ReactionSkillId, fallen);
+            let up = loop {
+                let end = client.receive_next::<S_ACTION_END>().await;
+                if end.GameId == npc {
+                    break end;
+                }
+            };
+            assert_eq!(
+                (up.SkillId, up.ActionId, up.Type),
+                (fallen, first.ReactionId, 0)
+            );
+        }
+        let attack = loop {
+            let stage = client.receive_next::<S_ACTION_STAGE>().await;
+            if stage.GameId == npc {
+                break stage;
+            }
+        };
+        client.send(skill(SWING)).await;
+        let mut broken_off = None;
+        loop {
+            let packet = client.read().await;
+            match field_u16(&packet, 2).unwrap() {
+                opcode::S_ACTION_END => {
+                    let end = S_ACTION_END::decode(&packet).unwrap();
+                    if end.GameId == npc {
+                        broken_off = Some((end.SkillId, end.Type));
+                    }
+                }
+                opcode::S_EACH_SKILL_RESULT => break,
+                _ => {}
+            }
+        }
+        assert_eq!(broken_off, falls.then_some((attack.SkillId, 9)));
+        drop(client);
+        server.await.unwrap();
+    }
 }

@@ -142,7 +142,8 @@ Only desktop testers mark checkboxes. Source keys stay in Markdown comments. Unr
 
 - Catalog format 72 joins the client's `basicRate`, `miniRate` and `ignoreSkill` of every area with curated motions (`combat/npc/area_reactions.tsv`, `combat/skills/area_reactions.tsv`) and adds `reactions.json`: stagger and knockdown of 99 player bodies and about 590 NPC bodies with time and distance. An NPC area without a row (5,885 areas of skills the older data lacks) uses the common motions, knockdown 2 and stagger 1.
 - Resistances and windows without reactions of running skills come from `combat/skills/reaction_guards.tsv`; an unlisted skill has the ordinary values. The chance, the order inside a hit and the rules for getting up come from the historical server.
-- Unit tests use worked numbers. Encrypted scenarios cover a knocked down player who cannot act until it ends, getting up by a skill and by moving, a stun of the same hit, position reports, and a block that prevents it. Unverified on desktop.
+- Monsters and duellists react to players by the same rules (`npcs/reactions.rs`, `combat/duels.rs`), with sizes, PvP rates and the wear of repeated reactions.
+- Unit tests use worked numbers. Encrypted scenarios cover a monster that breaks off its attack, a boss that does not, a duellist on the ground, a knocked down player who cannot act until it ends, getting up by a skill and by moving, a stun of the same hit, position reports, and a block that prevents it. Unverified on desktop.
 
 ## Passivity conditions (2026-12-22)
 

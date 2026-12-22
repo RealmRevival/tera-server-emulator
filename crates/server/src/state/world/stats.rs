@@ -97,6 +97,18 @@ impl Visit {
             .is_some_and(|stance| stance.succeeded)
     }
 
+    /// Strength of the staggers and knockdowns the character's hits cause.
+    pub(crate) fn reaction_strength(&self) -> f64 {
+        let own = tera_assets::class_reactions(self.character().Class).strength;
+        self.online
+            .lock()
+            .players
+            .get(&self.character().Id)
+            .map_or(own, |player| {
+                player.incoming_stats.changed(Stat::Impact, own)
+            })
+    }
+
     pub(crate) fn combat_stats(&self) -> CombatStats {
         let base = self.class_stat_sheet();
         let sheet = self.stat_sheet();

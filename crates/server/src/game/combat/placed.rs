@@ -449,6 +449,7 @@ async fn strike(
         .with_targeting(impact.targeting_index.map_or(place, |index| index as usize));
         spec.targeting_id = impact.targeting_id;
         spec.second_hit = impact.second_hit;
+        spec.reaction = impact.areas.iter().find_map(|area| area.reaction);
         frames.extend(
             resolve_skill_hits(
                 db.clone(),

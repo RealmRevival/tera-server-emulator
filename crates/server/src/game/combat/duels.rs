@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! Hits between duelists. A player can only hurt the opponent of its running duel
 //! (`state/duel.rs`); the blow follows the rules of a hit on a monster and of a monster's
-//! hit on a player. Knockbacks and staggers between players are not modelled.
+//! hit on a player.
 
 use tera_datacenter::TargetAbnormality;
 
@@ -43,6 +43,17 @@ fn position(player: &Player) -> [f32; 3] {
 }
 
 impl Blow<'_> {
+    /// How the hit pushes an opponent at `at`.
+    fn area_reaction(&self, at: [f32; 3]) -> Option<tera_datacenter::AreaReaction> {
+        crate::npcs::area_reaction(
+            &self.reach.areas,
+            self.xyz,
+            self.heading,
+            body(at),
+            self.spec.reaction,
+        )
+    }
+
     fn reaches(&self, opponent: &Player) -> bool {
         let at = position(opponent);
         if !self.reach.areas.is_empty() && !self.reach.explicit_only {
@@ -67,12 +78,16 @@ impl Blow<'_> {
     }
 }
 
-fn in_areas(reach: &Reach, xyz: [f32; 3], heading: i16, at: [f32; 3]) -> bool {
-    let body = Body {
+fn body(at: [f32; 3]) -> Body {
+    Body {
         center: at,
         radius: crate::npcs::PLAYER_BODY.0,
         height: crate::npcs::PLAYER_BODY.1,
-    };
+    }
+}
+
+fn in_areas(reach: &Reach, xyz: [f32; 3], heading: i16, at: [f32; 3]) -> bool {
+    let body = body(at);
     let facing = hit_area::facing(heading);
     reach
         .areas
@@ -156,6 +171,7 @@ pub(super) fn strike_opponent(
     let stats = visit.combat_stats();
     let sheet = visit.stat_sheet();
     let vitals = visit.vitals();
+    let reaction_strength = visit.reaction_strength();
     let passives = visit.conditional_passives();
     let skill_effects = visit.skill_effects();
     let contact = crate::skill_effects::Contact {
@@ -316,23 +332,129 @@ pub(super) fn strike_opponent(
     let beaten = damage >= before;
     target.hp = (before - damage).max(1);
     let applied = before - target.hp;
-    if applied > 0 || absorbed > 0 || unharmed {
-        seen_by_all.push(
-            S_EACH_SKILL_RESULT {
-                Source: own_gid,
-                Target: target_gid,
-                TemplateId: template_id,
-                SkillId: blow.skill_id,
-                OriginSkill: blow.skill_id,
-                Targeting: blow.spec.targeting_index,
-                Id: hit_id,
-                Value: applied,
-                Type: 1,
-                Crit: critical,
-                ..Default::default()
-            }
-            .encode()?,
+    // A blocked skill neither pushes nor leaves a debuff, as for monster attacks.
+    let mut landed = Vec::new();
+    let mut reaction = None;
+    let interrupted = target.action;
+    let mut notices = Vec::new();
+    if !blocks && !beaten {
+        let mut roll = crate::damage::SplitMix(
+            ((u64::from(hit_id) << 32) ^ u64::from(own_id as u32) ^ blow.skill_id).rotate_left(29),
         );
+        let area = blow
+            .area_reaction(at)
+            .filter(|_| !immunity.blocks_reactions());
+        let own = tera_assets::class_reactions(class);
+        let mut shift = crate::passive_conditions::attack_shift(&passives, 153, &attack);
+        let taken = crate::passive_conditions::reaction_shift(
+            &target.incoming_stats.guards,
+            &crate::passive_conditions::Defence {
+                direction,
+                attacker_size: None,
+                own_hp: attack.target_hp,
+                attacker_enraged: false,
+                attacker_has_aggro_on_self: false,
+                self_in_reaction: attack.target_in_reaction,
+            },
+            categories,
+        );
+        shift.flat += taken.flat;
+        shift.share += taken.share;
+        let push = area.as_ref().map(|area| crate::online::Push {
+            area,
+            id: hit_id,
+            from: blow.xyz,
+            heading: blow.heading,
+            strength: reaction_strength + own.pvp_strength,
+            level,
+            size: None,
+            shift,
+            critical,
+            categories,
+        });
+        reaction = push
+            .as_ref()
+            .and_then(|push| target.knock_down(catalog, push, &mut roll));
+        let down = target.is_down(Instant::now());
+        let mut held = target.is_held(catalog);
+        for effect in blow.debuffs {
+            let id = effect.abnormality_id;
+            let Some(duration_ms) = catalog.abnormality_duration(id) else {
+                continue;
+            };
+            let attempt = landing::Attempt {
+                id,
+                landing: effect.landing,
+                strength: [tera_assets::class_reactions(class).abnormality_strength; 4],
+                shift: blow_shift,
+                crowd: blow.crowd,
+            };
+            match target.judge_landing(catalog, &attempt, down, &mut roll) {
+                landing::Verdict::Lands(time) => {
+                    held |= landing::holds(catalog, id);
+                    let scale = time
+                        * catalog.passive_applied_duration(&active_passivities, categories, id);
+                    let _ = target.work_mailbox.try_send(WorkEvent::Abnormality {
+                        origin: at,
+                        radius: 500.0,
+                        id,
+                        duration_ms: crate::abnormality_rules::stretched(duration_ms, scale),
+                    });
+                    landed.push(id);
+                }
+                landing::Verdict::Fails(reason) => {
+                    notices.extend(
+                        reason.and_then(|why| landing::failure_notice(target_gid, id, why)),
+                    );
+                    if reason == Some(landing::Reason::Resisted)
+                        && let Some(notice) = landing::resist_notice(own_gid, id)
+                    {
+                        let _ = target.mailbox.try_send(notice);
+                    }
+                }
+            }
+        }
+        if let Some(push) = push.filter(|_| !held && reaction.is_none()) {
+            reaction = target.stagger(catalog, &push, &mut roll);
+        }
+    }
+    if reaction.is_some() {
+        if let Some(action) = interrupted {
+            seen_by_all.push(
+                S_ACTION_END {
+                    GameId: target_gid,
+                    X: at[0],
+                    Y: at[1],
+                    Z: at[2],
+                    Heading: target.heading,
+                    TemplateId: target.template_id(),
+                    SkillId: action.skill_id,
+                    Type: crate::game::reactions::CUT_BY_REACTION,
+                    ActionId: action.action_id,
+                }
+                .encode()?,
+            );
+        }
+        target.interrupt();
+    }
+    if applied > 0 || absorbed > 0 || unharmed || reaction.is_some() {
+        let mut result = S_EACH_SKILL_RESULT {
+            Source: own_gid,
+            Target: target_gid,
+            TemplateId: template_id,
+            SkillId: blow.skill_id,
+            OriginSkill: blow.skill_id,
+            Targeting: blow.spec.targeting_index,
+            Id: hit_id,
+            Value: applied,
+            Type: 1,
+            Crit: critical,
+            ..Default::default()
+        };
+        if let Some(reaction) = &reaction {
+            reaction.show(&mut result, at);
+        }
+        seen_by_all.push(result.encode()?);
         seen_by_all.push(
             S_CREATURE_CHANGE_HP {
                 CurHp: target.hp,
@@ -347,50 +469,6 @@ pub(super) fn strike_opponent(
             .encode()?,
         );
     }
-    // A blocked skill leaves no debuff, as for monster attacks.
-    let mut landed = Vec::new();
-    if !blocks && !beaten {
-        let mut roll = crate::damage::SplitMix(
-            ((u64::from(hit_id) << 32) ^ u64::from(own_id as u32) ^ blow.skill_id).rotate_left(29),
-        );
-        for effect in blow.debuffs {
-            let id = effect.abnormality_id;
-            let Some(duration_ms) = catalog.abnormality_duration(id) else {
-                continue;
-            };
-            let attempt = landing::Attempt {
-                id,
-                landing: effect.landing,
-                strength: [tera_assets::class_reactions(class).abnormality_strength; 4],
-                shift: blow_shift,
-                crowd: blow.crowd,
-            };
-            match target.judge_landing(catalog, &attempt, target.is_down(Instant::now()), &mut roll)
-            {
-                landing::Verdict::Lands(time) => {
-                    let scale = time
-                        * catalog.passive_applied_duration(&active_passivities, categories, id);
-                    let _ = target.work_mailbox.try_send(WorkEvent::Abnormality {
-                        origin: at,
-                        radius: 500.0,
-                        id,
-                        duration_ms: crate::abnormality_rules::stretched(duration_ms, scale),
-                    });
-                    landed.push(id);
-                }
-                landing::Verdict::Fails(reason) => {
-                    frames.extend(
-                        reason.and_then(|why| landing::failure_notice(target_gid, id, why)),
-                    );
-                    if reason == Some(landing::Reason::Resisted)
-                        && let Some(notice) = landing::resist_notice(own_gid, id)
-                    {
-                        let _ = target.mailbox.try_send(notice);
-                    }
-                }
-            }
-        }
-    }
     for id in landed {
         online.note_duel_debuff(opponent_id, id);
     }
@@ -402,8 +480,14 @@ pub(super) fn strike_opponent(
             let _ = viewer.mailbox.try_send(frame.clone());
         }
     }
+    if reaction.is_some()
+        && let Some(target) = online.players.get(&opponent_id)
+    {
+        let _ = target.work_mailbox.try_send(WorkEvent::Reacted);
+    }
     let hit = !seen_by_all.is_empty();
     frames.extend(seen_by_all);
+    frames.extend(notices);
     if hit {
         frames.push(
             S_SHOW_HP {

@@ -315,16 +315,14 @@ pub(super) fn resolve_attack_hit(
                 Heading: target.heading,
                 TemplateId: target.template_id(),
                 SkillId: action.skill_id,
-                Type: ENDED_BY_REACTION,
+                Type: crate::game::reactions::CUT_BY_REACTION,
                 ActionId: action.action_id,
             }
             .encode()
             .ok()
         });
         if reaction.is_some() {
-            target.action = None;
-            target.block = None;
-            target.skill_hit_invincibility = None;
+            target.interrupt();
         }
 
         if let Some(frame) = interruption {
@@ -364,7 +362,7 @@ pub(super) fn resolve_attack_hit(
                 ..Default::default()
             };
             if let Some(reaction) = &reaction {
-                show_reaction(&mut result, reaction, target_xyz);
+                reaction.show(&mut result, target_xyz);
             }
             if let Ok(result) = result.encode() {
                 npc.broadcast(online, &result);
@@ -428,22 +426,6 @@ pub(super) fn resolve_attack_hit(
         }
     }
     outcome
-}
-
-/// `S_ACTION_END` type of a skill that a stagger or knockdown cut short.
-const ENDED_BY_REACTION: u32 = 9;
-
-/// Puts a player's `reaction` at `at` into the skill result, from which the client starts it.
-pub(crate) fn show_reaction(
-    result: &mut S_EACH_SKILL_RESULT,
-    reaction: &crate::game::reactions::Reaction,
-    at: [f32; 3],
-) {
-    result.ReactionEnable = true;
-    result.ReactionId = reaction.id;
-    result.ReactionSkillId = reaction.skill_id;
-    result.ReactionHeading = reaction.heading;
-    [result.ReactionX, result.ReactionY, result.ReactionZ] = at;
 }
 
 /// What an NPC impact did to players.

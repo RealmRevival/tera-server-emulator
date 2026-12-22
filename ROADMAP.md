@@ -92,9 +92,9 @@ Everything below passes headless or encrypted loopback tests but has not been co
 - [ ] Remaining anger rules: the template abnormalities applied on entering and leaving anger mode and anger on counter-flee. `onChangeAngerMode` and party-death anger are in place.
 - [ ] The remaining AI terms (63 of 90,005 works, 26 of them disabled with a bare `0`): `GetReactionGageRatio`, NPC skill-category selectors and reaction-gauge selectors; abnormality stacks for the `...AbnormalCount` selectors; the skill's minimum range for `PcTargetByDirectionEx`. Reaction selectors accept any reaction kind, since only push and air reactions are modelled.
 - [ ] Remaining AI queries: territory queries and `dynamicSpawn` rows that spawn a whole territory (`territoryId`; only party-member summons are configured). `IsHit` is inferred as "the last attack landed".
-- [ ] Player-vs-player combat. Duels deal damage, with blocks and the `ignoreDefence` flag (3,604 catalog skills). Open-world PK, group duels and staggers between players are missing.
+- [ ] Player-vs-player combat. Duels deal damage, with blocks and the `ignoreDefence` flag (3,604 catalog skills). Open-world PK and group duels are missing.
 - [ ] The monster answer to repeated blocks (forcing an attack after repeated blocks); implement it with GF evidence.
-- [ ] Distance and length of knockdowns by grade (targets of level 6 to 25), motion 7 of NPC areas, slides on staggers (`MiniReactionPush`), and a roll for air reactions.
+- [ ] Distance and length of knockdowns by grade (targets of level 6 to 25), motion 7 of NPC areas, slides on staggers (`MiniReactionPush`), a roll for air reactions, and glyphs that add a knockdown (passivity 190).
 - [ ] Remaining per-skill abnormality conditions.
 - [ ] PvP landing rates and `AbnormalityOnPvp` rows, once the PvP settings are modelled; shove immunity (287) and the equipment lock (338).
 - [ ] Cancel conditions of abnormalities the server does not raise yet: struck by a skill, a reaction starts, an own skill lands, HP shares, damage taken, party changes.

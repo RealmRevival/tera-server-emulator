@@ -42,6 +42,8 @@ mod movement;
 mod perception;
 mod player_summons;
 mod presentation;
+mod reactions;
+pub use reactions::area_reaction;
 mod spawn;
 mod summons;
 
@@ -218,6 +220,10 @@ pub struct SpawnedNpc {
     pub aggro_target: Option<i32>,
     pub active_attack: Option<ActiveNpcAttack>,
     pub air_reaction: Option<AirReactionState>,
+    /// The stagger or knockdown it is in.
+    pub reaction: Option<crate::game::reactions::Reaction>,
+    /// How worn it is by knockdowns and by staggers.
+    wear: [reactions::Wear; 2],
     /// What its running abnormalities allow, refreshed every tick.
     pub effects: NpcEffects,
     pub next_attack_at: Option<Instant>,

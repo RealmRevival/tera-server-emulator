@@ -60,6 +60,7 @@ fn schedule_second_hits(
             power: impact.power,
             targeting_ms: impact.delay_ms.max(0) as u32,
             targeting_id: impact.targeting_id,
+            reaction: impact.areas.iter().find_map(|area| area.reaction),
             second_hit: true,
             ..*first
         }
@@ -168,6 +169,11 @@ pub(super) async fn resolve_skill_hits(
     );
     let taken = explicit_target != 0 && targets.contains(&explicit_target);
     let crowd = tera_assets::multi_hit_landing(template_id, raw_skill_id, targets.len() as u32);
+    let reaction_strength = visit.reaction_strength();
+    // How the hit pushes a monster that stands at `body`.
+    let area_reaction = |body: Option<crate::game::hit_area::Body>| {
+        crate::npcs::area_reaction(&reach.areas, xyz, heading, body?, spec.reaction)
+    };
     let strength = [tera_assets::class_reactions(visit.character().Class).abnormality_strength; 4];
     // Slices sharing a positive `Targeting@id` strike each
     // target once per cast; `-1` hits are independent. Catalogs without IDs keep one hit per
@@ -262,7 +268,26 @@ pub(super) async fn resolve_skill_hits(
             visit.broadcast_npc_viewers(outcome.npc_id, &status_pkt);
             frames.push(status_pkt);
             let sheet = visit.stat_sheet();
-            afflict(
+            let body = npcs.lock().hit_body(space, target_id);
+            let mut roll = crate::damage::SplitMix(
+                ((u64::from(hit_id) << 32) ^ target_id ^ skill_id).rotate_left(23),
+            );
+            let area = area_reaction(body);
+            let push = area.as_ref().map(|area| crate::online::Push {
+                area,
+                id: hit_id,
+                from: xyz,
+                heading,
+                strength: reaction_strength,
+                level: level as i32,
+                size: None,
+                shift: Default::default(),
+                critical: false,
+                categories: skill_categories,
+            });
+            let thrown =
+                push.and_then(|push| npcs.lock().react(space, target_id, &push, false, &mut roll));
+            let notices = afflict(
                 &npcs,
                 visit,
                 &debuffs,
@@ -277,16 +302,39 @@ pub(super) async fn resolve_skill_hits(
                     seed: (u64::from(hit_id) << 32) ^ target_id ^ skill_id,
                 },
                 &applied_duration,
-                &mut frames,
                 |id| afflicted.push((outcome.template.key, id)),
             );
+            let reaction = thrown.or_else(|| {
+                let mut registry = npcs.lock();
+                registry.react(space, target_id, &push?, true, &mut roll)
+            });
+            if let Some(started) = reaction {
+                let mut result = S_EACH_SKILL_RESULT {
+                    Source: visit.game_id(),
+                    Target: target_id,
+                    TemplateId: template_id,
+                    SkillId: skill_id,
+                    OriginSkill: skill_id,
+                    Targeting: spec.targeting_index,
+                    Id: hit_id,
+                    Type: 0,
+                    ..Default::default()
+                };
+                started.reaction.show(&mut result, started.at);
+                for frame in started.interruption.into_iter().chain([result.encode()?]) {
+                    visit.broadcast_npc_viewers(target_id, &frame);
+                    frames.push(frame);
+                }
+            }
+            notices.send(visit, target_id, &mut frames);
             continue;
         }
-        let (stood, stunned) = {
+        let (stood, stunned, body) = {
             let registry = npcs.lock();
             (
                 registry.npc_body(space, target_id),
                 registry.is_stunned(space, target_id, &catalog),
+                registry.hit_body(space, target_id),
             )
         };
         let stats = visit.combat_stats();
@@ -449,6 +497,62 @@ pub(super) async fn resolve_skill_hits(
             Crit: is_crit,
             ..Default::default()
         };
+        // A knockdown comes before the debuffs of the hit, a stagger after them.
+        let mut roll = crate::damage::SplitMix(
+            ((u64::from(hit_id) << 32) ^ outcome.npc_id ^ skill_id).rotate_left(23),
+        );
+        let struck = outcome.landed && !outcome.killed;
+        let area = area_reaction(body).filter(|_| struck && air_reaction.is_none());
+        let push = area.as_ref().map(|area| crate::online::Push {
+            area,
+            id: hit_id,
+            from: xyz,
+            heading,
+            strength: reaction_strength,
+            level: level as i32,
+            size: None,
+            shift: attack_ctx.as_ref().map_or_else(Default::default, |attack| {
+                crate::passive_conditions::attack_shift(&passives, 153, attack)
+            }),
+            critical: is_crit,
+            categories: skill_categories,
+        });
+        let thrown = push.and_then(|push| {
+            npcs.lock()
+                .react(space, outcome.npc_id, &push, false, &mut roll)
+        });
+        let mut notices = Notices::default();
+        if struck {
+            notices = afflict(
+                &npcs,
+                visit,
+                &debuffs,
+                &Affliction {
+                    space,
+                    target: outcome.npc_id,
+                    shift: attack_ctx.as_ref().map_or_else(Default::default, |attack| {
+                        crate::passive_conditions::attack_shift(&passives, 154, attack)
+                    }),
+                    crowd,
+                    strength,
+                    caster_stats: &sheet,
+                    seed: (u64::from(hit_id) << 32) ^ target_id ^ skill_id,
+                },
+                &applied_duration,
+                |id| afflicted.push((outcome.template.key, id)),
+            );
+        }
+        let reaction = thrown.or_else(|| {
+            let mut registry = npcs.lock();
+            registry.react(space, outcome.npc_id, &push?, true, &mut roll)
+        });
+        if let Some(started) = reaction {
+            started.reaction.show(&mut hit_result, started.at);
+            if let Some(frame) = started.interruption {
+                visit.broadcast_npc_viewers(outcome.npc_id, &frame);
+                frames.push(frame);
+            }
+        }
         if let Some(air) = air_reaction {
             hit_result.ReactionEnable = true;
             hit_result.ReactionAir = true;
@@ -503,26 +607,8 @@ pub(super) async fn resolve_skill_hits(
         frames.push(status_pkt);
         frames.push(show_hp_pkt);
         visit.combat.target_bars.show(outcome.npc_id);
-        if outcome.landed && !outcome.killed {
-            afflict(
-                &npcs,
-                visit,
-                &debuffs,
-                &Affliction {
-                    space,
-                    target: outcome.npc_id,
-                    shift: attack_ctx.as_ref().map_or_else(Default::default, |attack| {
-                        crate::passive_conditions::attack_shift(&passives, 154, attack)
-                    }),
-                    crowd,
-                    strength,
-                    caster_stats: &sheet,
-                    seed: (u64::from(hit_id) << 32) ^ target_id ^ skill_id,
-                },
-                &applied_duration,
-                &mut frames,
-                |id| afflicted.push((outcome.template.key, id)),
-            );
+        if struck {
+            notices.send(visit, outcome.npc_id, &mut frames);
             let target_triggers =
                 catalog.passive_target_abnormalities_on_hit(&active_passivities, skill_categories);
             if !target_triggers.is_empty() {
@@ -854,17 +940,35 @@ struct Affliction<'a> {
     seed: u64,
 }
 
-/// Puts the `debuffs` that land on the struck NPC, tells everybody, and reports those that began.
+/// What debuffs have to tell once the hit itself is shown.
+#[derive(Default)]
+struct Notices {
+    everyone: Vec<Vec<u8>>,
+    /// Those that did not land.
+    caster: Vec<Vec<u8>>,
+}
+
+impl Notices {
+    fn send(self, visit: &Visit, target: u64, frames: &mut Vec<Vec<u8>>) {
+        for frame in self.everyone {
+            visit.broadcast_npc_viewers(target, &frame);
+            frames.push(frame);
+        }
+        frames.extend(self.caster);
+    }
+}
+
+/// Puts the `debuffs` that land on the struck NPC and reports those that began.
 fn afflict(
     npcs: &WorldNpcs,
     visit: &Visit,
     debuffs: &[TargetAbnormality],
     hit: &Affliction<'_>,
     duration_scale: &impl Fn(u32) -> f64,
-    frames: &mut Vec<Vec<u8>>,
     mut began: impl FnMut(u32),
-) {
+) -> Notices {
     let mut roll = crate::damage::SplitMix(hit.seed.rotate_left(29));
+    let mut notices = Notices::default();
     for effect in debuffs {
         let id = effect.abnormality_id;
         let landed = npcs.lock().apply_skill_abnormality(
@@ -884,12 +988,10 @@ fn afflict(
         if !landed.frames.is_empty() {
             began(id);
         }
-        for frame in landed.frames {
-            visit.broadcast_npc_viewers(hit.target, &frame);
-            frames.push(frame);
-        }
-        frames.extend(landed.notice);
+        notices.everyone.extend(landed.frames);
+        notices.caster.extend(landed.notice);
     }
+    notices
 }
 
 /// The GF boss gauge shows its HP bar count (`X10`) through the stack marker, since the client

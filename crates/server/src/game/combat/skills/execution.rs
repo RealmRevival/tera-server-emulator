@@ -380,6 +380,7 @@ fn build_cast_impacts(
                 );
                 // Repeats carry the abnormalities of their targeting.
                 impact.spec.targeting_ms = i.delay_ms.max(0) as u32;
+                impact.spec.reaction = i.areas.iter().find_map(|area| area.reaction);
                 impact
             })
             .collect(),
@@ -494,12 +495,17 @@ fn schedule_user_slug(
         .player_skill(template_id, slug.slug_skill_id)
         .cloned();
     let slug_power = slug_info.as_ref().map_or(0.0, |s| s.total_atk.max(0.0));
-    let hit_spec = HitSpec::new(
+    let mut hit_spec = HitSpec::new(
         slug_info.as_ref().or(skill_info),
         slug_power,
         base_mult,
         launch_delay_ms as u32,
     );
+    hit_spec.reaction = slug_info
+        .iter()
+        .flat_map(|slug| &slug.impacts)
+        .flat_map(|impact| &impact.areas)
+        .find_map(|area| area.reaction);
     let max_targets = if slug.piercing { 20 } else { 1 };
     let path = (slug.range, slug.radius + PROJECTILE_BODY_ALLOWANCE);
     let mut targets = npcs.lock().projectile_targets(

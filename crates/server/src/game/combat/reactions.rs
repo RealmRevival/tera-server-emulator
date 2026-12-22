@@ -3,11 +3,13 @@
 //! reaction is over or the player gets up.
 
 use super::*;
-use crate::{game::reactions::Reaction, online::PlayerAction};
+use crate::{
+    game::reactions::{CUT_BY_REACTION, Reaction},
+    online::PlayerAction,
+};
 
 /// `S_ACTION_END` types.
 const ENDED: u32 = 0;
-const CUT_BY_REACTION: u32 = 9;
 /// The player moved to get up.
 const GOT_UP: u32 = 7;
 /// A skill took the place of the reaction: one that gets the player up, or any other.

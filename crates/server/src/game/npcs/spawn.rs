@@ -112,6 +112,8 @@ impl NpcRegistry {
                 aggro_target: None,
                 active_attack: None,
                 air_reaction: None,
+                reaction: None,
+                wear: Default::default(),
                 repeats: Vec::new(),
                 effects: Default::default(),
                 next_attack_at: None,

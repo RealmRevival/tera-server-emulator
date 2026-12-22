@@ -15,6 +15,7 @@ use std::time::{Duration, Instant};
 
 use tera_assets::ReactionDirection;
 use tera_datacenter::{AreaReaction, BodyReaction, NpcSize, RuntimeCatalog};
+use tera_protocol::packets::S_EACH_SKILL_RESULT;
 
 use crate::{
     damage::{Direction, Roll},
@@ -78,8 +79,9 @@ impl Odds {
     }
 }
 
-/// Points one reaction wears a monster by.
-const WEAR: f64 = 1_000.0;
+/// Points one reaction wears a monster by, and those it recovers each second.
+pub const WEAR: f64 = 1_000.0;
+const WEAR_RECOVERY: f64 = 80.0;
 
 /// The `chance` against a monster `worn` by earlier reactions.
 fn worn_down(chance: f64, worn: f64) -> f64 {
@@ -92,6 +94,11 @@ fn worn_down(chance: f64, worn: f64) -> f64 {
         1.0
     };
     (share * chance - worn / WEAR * 0.02).max(0.0)
+}
+
+/// How worn a monster still is `since` it was worn to `worn`.
+pub fn recovered(worn: f64, since: Duration) -> f64 {
+    (worn - WEAR_RECOVERY * since.as_secs() as f64).max(0.0)
 }
 
 /// Which side of a factor per direction a hit from `from` meets.
@@ -111,6 +118,9 @@ pub fn basic_motion(area: &AreaReaction, roll: &mut impl Roll) -> u8 {
         area.basic_motion
     }
 }
+
+/// `S_ACTION_END` type of an action that a reaction cut short.
+pub const CUT_BY_REACTION: u32 = 9;
 
 /// Reaction skill ID on the wire.
 fn packed(reaction: u32) -> u64 {
@@ -201,6 +211,16 @@ impl Reaction {
         }
     }
 
+    /// Puts the reaction into the result of the hit, from which the client starts it `at` the
+    /// place of the struck creature.
+    pub fn show(&self, result: &mut S_EACH_SKILL_RESULT, at: [f32; 3]) {
+        result.ReactionEnable = true;
+        result.ReactionId = self.id;
+        result.ReactionSkillId = self.skill_id;
+        result.ReactionHeading = self.heading;
+        [result.ReactionX, result.ReactionY, result.ReactionZ] = at;
+    }
+
     pub fn is_running(&self, now: Instant) -> bool {
         now < self.ends
     }
@@ -208,6 +228,15 @@ impl Reaction {
     /// Whether it protects from another reaction.
     pub fn protects(&self, now: Instant) -> bool {
         self.is_running(now) && self.protects_from < now && now < self.protects_until
+    }
+
+    /// Where it carries the creature.
+    pub fn destination(&self) -> [f32; 3] {
+        [
+            self.start[0] + self.axis[0] * self.distance,
+            self.start[1] + self.axis[1] * self.distance,
+            self.start[2],
+        ]
     }
 
     /// Takes a position the client reports, if it lies on the way of the reaction.
@@ -374,6 +403,8 @@ mod tests {
             ..slayer
         };
         close(glyph, 1.0);
+        assert_eq!(recovered(1_000.0, Duration::from_secs(12)), 40.0);
+        assert_eq!(recovered(1_000.0, Duration::from_secs(13)), 0.0);
     }
 
     #[test]
@@ -395,16 +426,6 @@ mod tests {
             },
             0.0093,
         );
-    }
-
-    impl Reaction {
-        fn end(&self) -> [f32; 3] {
-            [
-                self.start[0] + self.axis[0] * self.distance,
-                self.start[1] + self.axis[1] * self.distance,
-                self.start[2],
-            ]
-        }
     }
 
     #[test]
@@ -431,7 +452,7 @@ mod tests {
         let mut down = Reaction::new(&body, &cause, now);
         // It turns to the attacker and flies backward.
         assert_eq!(down.heading, i16::MIN);
-        let end = down.end();
+        let end = down.destination();
         assert!((end[0] - 200.0).abs() < 0.01 && end[1].abs() < 0.01);
         let at = |ms| now + Duration::from_millis(ms);
         assert!(down.protects(at(600)) && !down.protects(at(701)));
@@ -455,7 +476,7 @@ mod tests {
             },
             now,
         );
-        assert_eq!((stagger.heading, stagger.end()), (0, cause.at));
+        assert_eq!((stagger.heading, stagger.destination()), (0, cause.at));
         assert!(!stagger.protects(at(1)));
     }
 }

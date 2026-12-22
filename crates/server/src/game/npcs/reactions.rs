@@ -1,0 +1,317 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+//! Monsters that hits knock down or stagger.
+
+use super::*;
+use crate::{
+    damage::Roll,
+    game::reactions::{self, CUT_BY_REACTION, Cause, Odds, Reaction, WEAR},
+    online::Push,
+    stat_sheet::Stat,
+};
+use tera_datacenter::{NpcSize, SkillArea};
+
+/// How worn an NPC is by reactions of one sort.
+#[derive(Clone, Copy, Debug, Default)]
+pub(super) struct Wear {
+    points: f64,
+    since: Option<Instant>,
+}
+
+impl Wear {
+    fn left(self, now: Instant) -> f64 {
+        self.since.map_or(0.0, |since| {
+            reactions::recovered(self.points, now.saturating_duration_since(since))
+        })
+    }
+
+    fn add(&mut self, now: Instant) {
+        self.points = self.left(now) + WEAR;
+        self.since = Some(now);
+    }
+}
+
+/// A reaction an NPC has just begun.
+pub struct NpcReaction {
+    pub reaction: Reaction,
+    /// Where it stands.
+    pub at: [f32; 3],
+    /// The end of the attack it interrupted, for the viewers.
+    pub interruption: Option<Vec<u8>>,
+}
+
+impl SpawnedNpc {
+    /// The stagger or knockdown under way.
+    pub(super) fn reacting(&self, now: Instant) -> Option<&Reaction> {
+        self.reaction.as_ref().filter(|it| it.is_running(now))
+    }
+
+    pub(super) fn is_down(&self, now: Instant) -> bool {
+        self.reacting(now).is_some_and(|it| it.knockdown)
+    }
+
+    /// Whether any reaction holds the NPC, in the air or on the ground.
+    pub(super) fn in_reaction(&self, now: Instant) -> bool {
+        self.reacting(now).is_some() || self.air_reaction.is_some_and(|air| air.is_active(now))
+    }
+
+    fn is_held(&self, now: Instant, catalog: &RuntimeCatalog) -> bool {
+        self.abnormalities
+            .iter()
+            .any(|&(id, until)| until > now && crate::game::landing::holds(catalog, id))
+    }
+
+    /// Whether what the NPC does, or an earlier reaction, protects it from every push.
+    fn withstands(&self, ignores_protection: bool, now: Instant) -> bool {
+        // Large ones keep their protection against every skill.
+        if ignores_protection && self.template.size != NpcSize::Large {
+            return false;
+        }
+        self.reaction.is_some_and(|it| it.protects(now))
+            || self.active_attack.as_ref().is_some_and(|attack| {
+                let window = &attack.guard(self.template.key).no_reaction;
+                let elapsed = now.saturating_duration_since(attack.started_at).as_millis();
+                u128::from(window.start) < elapsed && elapsed < u128::from(window.end)
+            })
+    }
+
+    /// The odds of a reaction with `rate` that a player's hit causes; `mini` for a stagger.
+    fn reaction_odds(
+        &self,
+        catalog: &RuntimeCatalog,
+        push: &Push<'_>,
+        rate: f32,
+        mini: bool,
+        now: Instant,
+    ) -> Odds {
+        let key = self.template.key;
+        let own = tera_assets::npc_reaction_stats(key.hunting_zone_id, key.template_id);
+        let guard = self.active_attack.as_ref().and_then(|attack| {
+            let elapsed = now.saturating_duration_since(attack.started_at);
+            let guard = attack.guard(key);
+            guard
+                .resists_at(elapsed.as_millis() as i64)
+                .then_some(guard)
+        });
+        let resistance = match (guard, mini) {
+            (Some(guard), false) => guard.basic_resistance,
+            (Some(guard), true) => guard.mini_resistance,
+            (None, false) => own.basic_resistance,
+            (None, true) => own.mini_resistance,
+        };
+        Odds {
+            rate: f64::from(rate),
+            resistance,
+            strength: push.strength,
+            balance: self.stat_sheet(now, catalog).get(Stat::Balance),
+            levels: (push.level, self.template.level),
+            size: push.size,
+            grade: 0.0,
+            direction: 1.0,
+            shift: push.shift,
+            worn: self.wear[usize::from(mini)].left(now),
+            taken: reactions::reactions_taken(
+                catalog,
+                self.abnormalities
+                    .iter()
+                    .filter(|&&(_, until)| until > now)
+                    .map(|&(id, _)| (id, self.abnormality_stacks(id))),
+                push.categories,
+            ),
+        }
+    }
+
+    /// Whether the push throws the NPC down.
+    fn falls(
+        &self,
+        catalog: &RuntimeCatalog,
+        push: &Push<'_>,
+        now: Instant,
+        roll: &mut impl Roll,
+    ) -> bool {
+        let ignores = push.area.ignores_protection && self.template.size != NpcSize::Large;
+        let (rate, _) = push.area.rates(Some(self.template.size));
+        if push.area.basic_motion == 0 || self.withstands(ignores, now) {
+            return false;
+        }
+        if ignores {
+            return true;
+        }
+        let key = self.template.key;
+        let own = tera_assets::npc_reaction_stats(key.hunting_zone_id, key.template_id);
+        // No skill of a player fills the gauge; one without room is always full.
+        rate > 0.0
+            && (own.gauge_max == 0
+                || self
+                    .reaction_odds(catalog, push, rate, false, now)
+                    .happens(roll))
+    }
+
+    /// Whether the push staggers the NPC, which nothing else may hold.
+    fn staggers(
+        &self,
+        catalog: &RuntimeCatalog,
+        push: &Push<'_>,
+        now: Instant,
+        roll: &mut impl Roll,
+    ) -> bool {
+        let (_, rate) = push.area.rates(Some(self.template.size));
+        push.area.mini_motion > 0
+            && rate > 0.0
+            && !self.in_reaction(now)
+            && !self.is_held(now, catalog)
+            && !self.withstands(push.area.ignores_protection, now)
+            && self
+                .reaction_odds(catalog, push, rate, true, now)
+                .happens(roll)
+    }
+
+    /// Breaks off the running attack where the NPC stands and tells how.
+    fn interrupt(&mut self, now: Instant) -> Option<Vec<u8>> {
+        let attack = self.active_attack.take()?;
+        self.xyz = crate::game::terrain::walk_reachable(
+            self.space.zone_id(),
+            self.xyz,
+            attack.position_at(now),
+            true,
+        )
+        .end;
+        let roll = Roll::unit(&mut self.wander_rng);
+        self.combat_ai.finish_work(roll);
+        S_ACTION_END {
+            GameId: self.game_id,
+            X: self.xyz[0],
+            Y: self.xyz[1],
+            Z: self.xyz[2],
+            Heading: self.heading,
+            TemplateId: self.template.key.template_id,
+            SkillId: attack.skill_id,
+            Type: CUT_BY_REACTION,
+            ActionId: attack.action_id,
+        }
+        .encode()
+        .ok()
+    }
+
+    /// Carries a knocked down NPC to where it lands and ends a reaction that is over. `true`
+    /// while it holds the NPC.
+    pub(super) fn advance_reaction(&mut self, online: &Online, now: Instant) -> bool {
+        let Some(reaction) = self.reaction else {
+            return false;
+        };
+        if reaction.is_running(now) {
+            return true;
+        }
+        self.reaction = None;
+        if let Ok(end) = (S_ACTION_END {
+            GameId: self.game_id,
+            X: self.xyz[0],
+            Y: self.xyz[1],
+            Z: self.xyz[2],
+            Heading: self.heading,
+            TemplateId: self.template.key.template_id,
+            SkillId: reaction.skill_id,
+            ActionId: reaction.id,
+            ..Default::default()
+        })
+        .encode()
+        {
+            self.broadcast(online, &end);
+        }
+        false
+    }
+}
+
+/// How the first of `areas` that touches `body` pushes it; without areas, `fallback` does.
+pub fn area_reaction(
+    areas: &[SkillArea],
+    origin: [f32; 3],
+    heading: i16,
+    body: crate::game::hit_area::Body,
+    fallback: Option<tera_datacenter::AreaReaction>,
+) -> Option<tera_datacenter::AreaReaction> {
+    let facing = crate::game::hit_area::facing(heading);
+    if areas.is_empty() {
+        return fallback;
+    }
+    areas
+        .iter()
+        .find(|area| crate::game::hit_area::touches(area, facing, origin, body))
+        .map_or(fallback, |area| area.reaction)
+}
+
+impl NpcRegistry {
+    /// The hit body of a living NPC.
+    pub fn hit_body(&self, space: WorldSpace, npc_id: u64) -> Option<crate::game::hit_area::Body> {
+        let npc = self.npcs.get(&npc_id)?;
+        (npc.space == space && npc.alive).then(|| npc.body())
+    }
+
+    /// Rolls whether a player's hit throws the NPC down (or, for `mini`, staggers it) and starts
+    /// the reaction. An NPC in the air reacts to nothing of the kind.
+    pub fn react(
+        &mut self,
+        space: WorldSpace,
+        npc_id: u64,
+        push: &Push<'_>,
+        mini: bool,
+        roll: &mut impl Roll,
+    ) -> Option<NpcReaction> {
+        let catalog = self.catalog.clone()?;
+        let now = Instant::now();
+        let npc = self
+            .npcs
+            .get_mut(&npc_id)
+            .filter(|npc| npc.space == space && npc.alive && npc.can_be_attacked())?;
+        let key = npc.template.key;
+        if tera_assets::npc_reaction_stats(key.hunting_zone_id, key.template_id).immune
+            || npc.immunity(now, &catalog).blocks_reactions()
+            || npc.air_reaction.is_some_and(|air| air.is_active(now))
+        {
+            return None;
+        }
+        let motion = if mini {
+            npc.staggers(&catalog, push, now, roll)
+                .then_some(push.area.mini_motion)
+        } else {
+            npc.falls(&catalog, push, now, roll)
+                .then(|| reactions::basic_motion(push.area, roll))
+        }?;
+        let body = *catalog.combat.reaction(true, npc.template.body, motion)?;
+        let interruption = npc.interrupt(now);
+        npc.moving_speed = None;
+        npc.wear[usize::from(mini)].add(now);
+        let at = npc.xyz;
+        let reaction = Reaction::new(
+            &tera_datacenter::BodyReaction {
+                distance: body.distance * npc.template.scale,
+                ..body
+            },
+            &Cause {
+                id: push.id,
+                knockdown: !mini,
+                at,
+                heading: npc.heading,
+                from: push.from,
+                attacker_heading: push.heading,
+                direction: push.area.direction,
+            },
+            now,
+        );
+        npc.heading = reaction.heading;
+        npc.reaction = Some(reaction);
+        npc.next_attack_at = npc.next_attack_at.max(Some(reaction.ends));
+        // Where it lands is settled at once, as for a throw into the air.
+        let (footprint, zone) = (Self::npc_displacement_body(npc), npc.space.zone_id());
+        let clear =
+            self.stop_at_obstacles(space, Some(npc_id), footprint, at, reaction.destination());
+        let landing = crate::game::terrain::walk_reachable(zone, at, clear, false).end;
+        if let Some(npc) = self.npcs.get_mut(&npc_id) {
+            npc.xyz = landing;
+        }
+        Some(NpcReaction {
+            reaction,
+            at,
+            interruption,
+        })
+    }
+}

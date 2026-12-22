@@ -146,7 +146,7 @@ pub(super) fn resolve_stage_motion(
 
 impl ActiveNpcAttack {
     /// NPC position at `at`: interpolates linearly between stage start and end positions.
-    fn position_at(&self, at: Instant) -> [f32; 3] {
+    pub(super) fn position_at(&self, at: Instant) -> [f32; 3] {
         let mut pos = self.start_xyz;
         for pair in self.motion.windows(2) {
             let ((from_at, from), (to_at, to)) = (pair[0], pair[1]);
@@ -179,12 +179,7 @@ impl ActiveNpcAttack {
     /// How the first area of `impact` that touches `target` pushes it.
     fn push(&self, impact: &NpcImpact, target: Body) -> Option<tera_datacenter::AreaReaction> {
         let origin = self.position_at(impact.at);
-        let facing = hit_area::facing(self.heading);
-        impact
-            .areas
-            .iter()
-            .find(|area| hit_area::touches(area, facing, origin, target))
-            .and_then(|area| area.reaction)
+        super::area_reaction(&impact.areas, origin, self.heading, target, None)
     }
 
     /// What the skill protects its caster, NPC template `npc`, from.
