@@ -110,12 +110,8 @@ pub async fn sync(
                 .starting_items
                 .iter()
                 .filter(move |item| !task.use_item_credits(item.item_id).is_empty())
-                .map(move |item| tera_database::QuestRecovery {
-                    quest: quest.quest_id,
-                    step: task.id,
-                    item: item.item_id,
-                    amount: item.amount,
-                })
+                .map(|item| (item.item_id, item.amount))
+                .map(|item| quests::recovery::lost(&catalog, (quest.quest_id, task.id), item))
         })
         .collect();
     let (_, restored) =

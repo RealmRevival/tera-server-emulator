@@ -156,9 +156,8 @@ async fn combat_skills_kill_quests_loot_respawn_and_cooldowns_work_end_to_end() 
         ..Default::default()
     };
     // On a slow machine the fight may end and the mob respawn while the frames below are read.
-    client.fight_may_lapse();
-    client.may_come_early(S_SPAWN_NPC::OPCODE);
-    client.send(cast.clone()).await;
+    client.may_come_early::<S_SPAWN_NPC>(opcode::S_DESPAWN_NPC, Duration::from_millis(1500));
+    client.attack(cast.clone()).await;
 
     let cd = client.receive::<S_START_COOLTIME_SKILL>().await;
     assert_eq!(cd.Milliseconds, 4000);
@@ -289,7 +288,7 @@ async fn combat_skills_kill_quests_loot_respawn_and_cooldowns_work_end_to_end() 
         DestZ: -4410.0,
         ..Default::default()
     };
-    client.send(redirected.clone()).await;
+    client.attack(redirected.clone()).await;
     let red_cd = client.receive::<S_START_COOLTIME_SKILL>().await;
     assert_eq!(red_cd.SkillId, (1u64 << 28) | 10200);
     assert_eq!(red_cd.Milliseconds, 5000);
@@ -313,7 +312,7 @@ async fn combat_skills_kill_quests_loot_respawn_and_cooldowns_work_end_to_end() 
         DestZ: -4410.0,
         ..Default::default()
     };
-    client.send(change.clone()).await;
+    client.attack(change.clone()).await;
     let changed = client.receive::<S_ACTION_STAGE>().await;
     assert_eq!(changed.SkillId, (1u64 << 28) | 10310);
     let changed_end = client.receive::<S_ACTION_END>().await;
@@ -334,6 +333,7 @@ async fn combat_skills_kill_quests_loot_respawn_and_cooldowns_work_end_to_end() 
         SkillId: (1u64 << 28) | 10430,
         ..dash.clone()
     };
+    // The opener only buffs its caster, so it does not prolong the fight.
     client.send(dash.clone()).await;
     let first_dash = client.receive::<S_ACTION_STAGE>().await;
     assert_eq!(first_dash.SkillId, dash.SkillId);
@@ -341,7 +341,7 @@ async fn combat_skills_kill_quests_loot_respawn_and_cooldowns_work_end_to_end() 
     assert_eq!(marker.Id, 10153150);
     client.expect(opcode::S_ACTION_END).await;
 
-    client.send(dash.clone()).await;
+    client.attack(dash.clone()).await;
     let follow_up_cd = client.receive::<S_START_COOLTIME_SKILL>().await;
     assert_eq!(
         (follow_up_cd.SkillId, follow_up_cd.Milliseconds),

@@ -826,3 +826,74 @@ async fn lost_quest_items_are_handed_out_again_only_for_the_active_task() {
     drop(client);
     server.await.unwrap();
 }
+
+#[tokio::test]
+async fn a_recovered_item_players_could_trade_is_bound_and_cannot_be_mailed() {
+    let temp = tempfile::tempdir().unwrap();
+    let db = empty_inventory_fixture(&temp.path().join("test.db"));
+    // Both quests are at a task that hands items out again; only 5062 is untradable.
+    for (id, step) in [(605, 4), (50532, 3)] {
+        let start = tera_database::QuestStart {
+            id,
+            step,
+            target_count: 1,
+        };
+        db.lock().accept_quest(1, start).unwrap();
+    }
+    std::fs::write(
+        temp.path().join("item_metadata.json"),
+        r#"{"equipment":{},"categories":{},"cooldowns":{},"untradable":[5062]}"#,
+    )
+    .unwrap();
+    let catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
+    let (address, server) = host_test_world(db.clone(), Arc::new(catalog), None, 1).await;
+    let mut client = TestClient::connect(address, "first", 1).await;
+    let mut bag = S_ITEMLIST::default();
+    for (quest, task) in [(605, 4), (50532, 3)] {
+        client
+            .send(C_REQUEST_QUEST_BACKUP_ITEM {
+                QuestId: quest,
+                TaskId: task,
+            })
+            .await;
+        bag = client.receive_next::<S_ITEMLIST>().await;
+        client.expect(opcode::S_ITEMLIST).await;
+    }
+    let bound: Vec<_> = bag
+        .Items
+        .iter()
+        .map(|item| (item.Id, item.SoulboundStatus))
+        .collect();
+    assert_eq!(bound, [(5062, 0), (80407, 1)]);
+
+    client
+        .send(C_REQUEST_CONTRACT {
+            Type: 8,
+            ..Default::default()
+        })
+        .await;
+    let contract = client.receive_next::<S_REQUEST_CONTRACT>().await.Id;
+    client
+        .send(C_SET_SEND_PARCEL_ITEM {
+            ContractId: contract,
+            DbId: bag.Items[1].DbId,
+            ItemId: 80407,
+            Amount: 1,
+        })
+        .await;
+    client
+        .send(C_SEND_PARCEL {
+            ContractId: contract,
+            Recipient: "Boris".into(),
+            ..Default::default()
+        })
+        .await;
+    let refused = tera_protocol::sysmsg::id("SMT_CANNOT_PARCEL_THISITEM").unwrap();
+    assert_eq!(
+        client.receive_next::<S_SYSTEM_MESSAGE>().await.Message,
+        format!("@{refused}")
+    );
+    assert!(db.lock().list_parcels(2).unwrap().is_empty());
+    drop(client);
+    server.await.unwrap();
+}

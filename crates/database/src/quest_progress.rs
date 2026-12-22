@@ -31,6 +31,8 @@ pub struct QuestRecovery {
     pub step: i32,
     pub item: u32,
     pub amount: i32,
+    /// Bind the copies to the character, so that they cannot be sent away and asked for again.
+    pub bound: bool,
 }
 
 /// What [`Store::restore_quest_items`] did.
@@ -192,7 +194,13 @@ impl Store {
                 params![owner, request.quest, request.step],
                 |r| r.get(0),
             )?;
-            if active && !restore_missing(&tx, owner, request.item, request.amount)? {
+            let QuestRecovery {
+                item,
+                amount,
+                bound,
+                ..
+            } = *request;
+            if active && !restore_missing(&tx, owner, item, amount, bound)? {
                 return Ok(QuestRestore::BagFull);
             }
         }

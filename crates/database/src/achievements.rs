@@ -9,9 +9,10 @@ use crate::{
     ContactList, Store,
     inventory::{
         Container,
-        changes::{add_item, change_balance},
+        changes::{add_item, bag_holds, change_balance},
         expansion::grow,
     },
+    parcels::{NewParcel, insert_parcel},
 };
 
 impl Store {
@@ -192,24 +193,28 @@ impl Store {
                 mailed.push((item, amount));
             }
         }
-        // One parcel per item; the first also carries money that did not fit.
+        // One parcel per bagful; the first also carries money that did not fit.
         if mailed.is_empty() && mailed_money > 0 {
             mailed.push((0, 0));
         }
-        for (index, (item, amount)) in mailed.into_iter().enumerate() {
-            tx.execute(
-                "INSERT INTO character_parcels
-                 (character_id,sender,title,body,money,item_id,item_amount,status,claimed,created_at)
-                 VALUES (?1,'Achievements','Achievement reward',?2,?3,?4,?5,0,0,?6)",
-                params![
-                    owner,
-                    format!("Reward for achievement #{achievement}; your inventory was full."),
-                    if index == 0 { mailed_money } else { 0 },
-                    i64::from(item),
-                    i64::from(amount),
-                    time
-                ],
-            )?;
+        let body = format!("Reward for achievement #{achievement}; your inventory was full.");
+        for (item, mut left) in mailed {
+            let most = bag_holds(&tx, owner, item)?;
+            loop {
+                let parcel = NewParcel {
+                    sender: "Achievements",
+                    title: "Achievement reward",
+                    body: &body,
+                    money: std::mem::take(&mut mailed_money),
+                    item_id: item,
+                    item_amount: left.min(most),
+                };
+                insert_parcel(&tx, owner, &parcel)?;
+                left -= parcel.item_amount;
+                if left == 0 {
+                    break;
+                }
+            }
         }
         tx.commit()?;
         Ok(Some(direct))

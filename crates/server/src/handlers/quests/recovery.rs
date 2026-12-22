@@ -26,16 +26,27 @@ pub(crate) async fn requested(
 ) -> io::Result<Vec<Vec<u8>>> {
     let items = tera_assets::quest_recovery_items(request.QuestId, request.TaskId)
         .iter()
-        .map(|&(item, amount)| QuestRecovery {
-            quest: request.QuestId,
-            step: request.TaskId,
-            item,
-            amount,
-        })
+        .map(|&item| lost(&catalog, (request.QuestId, request.TaskId), item))
         .collect();
     match restore(db, catalog, visit, items).await? {
         (QuestRestore::BagFull, _) => system_message("SMT_INVEN_FULL", &[]),
         (_, frames) => Ok(frames),
+    }
+}
+
+/// An item (and the amount) that a task of a quest needs. Emulator rule: a new copy that players
+/// could pass on is bound, or they could mail it away and ask for the next one.
+pub(crate) fn lost(
+    catalog: &RuntimeCatalog,
+    (quest, step): (i32, i32),
+    (item, amount): (u32, i32),
+) -> QuestRecovery {
+    QuestRecovery {
+        quest,
+        step,
+        item,
+        amount,
+        bound: catalog.items.is_tradable(item),
     }
 }
 

@@ -23,6 +23,7 @@ async fn crests_parcels_web_shop_and_unstuck_persist_and_roundtrip() {
                 item_amount: 2,
             },
         )
+        .unwrap()
         .unwrap();
     // Start outside the village zone so the village teleport changes zones.
     assert!(

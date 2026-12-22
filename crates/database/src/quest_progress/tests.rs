@@ -36,6 +36,7 @@ fn recovery_checks_active_step_owner_and_missing_quantity() {
         step: 1,
         item: 12,
         amount: 2,
+        bound: false,
     }];
     assert_eq!(
         db.restore_quest_items(1, &recovery).unwrap(),
@@ -91,6 +92,7 @@ fn recovery_finds_items_in_every_container_and_adds_all_or_none() {
         step: 1,
         item,
         amount: 1,
+        bound: false,
     };
     for container in [
         Container::Inventory,
@@ -119,6 +121,32 @@ fn recovery_finds_items_in_every_container_and_adds_all_or_none() {
     );
     let bag = db.items(1, Container::Inventory).unwrap();
     assert_eq!(bag.len(), stock.len());
+}
+
+#[test]
+fn bound_recovery_copies_keep_to_their_own_stack() {
+    let mut db = Store::open(Path::new(":memory:")).unwrap();
+    let hero = C_CREATE_USER {
+        Name: "Alice".into(),
+        ..Default::default()
+    };
+    db.create("first", &hero).unwrap();
+    db.accept_quest(1, start(100, 1, 1)).unwrap();
+    db.exchange(1, &[(12, 1)], 0).unwrap().unwrap();
+    for amount in [2, 3] {
+        let recovery = QuestRecovery {
+            quest: 100,
+            step: 1,
+            item: 12,
+            amount,
+            bound: true,
+        };
+        db.restore_quest_items(1, &[recovery]).unwrap();
+    }
+    db.exchange(1, &[(12, 4)], 0).unwrap().unwrap();
+    let bag = db.items(1, Container::Inventory).unwrap();
+    let stacks: Vec<_> = bag.iter().map(|row| (row.amount, row.soulbound)).collect();
+    assert_eq!(stacks, [(5, false), (2, true)]);
 }
 
 #[test]

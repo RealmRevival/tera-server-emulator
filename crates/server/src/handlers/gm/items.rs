@@ -153,6 +153,11 @@ pub(super) async fn run(
                 .map_err(io::Error::other)
             })
             .await?;
+            let Some(id) = id else {
+                return Ok(Outcome::fail(format!(
+                    "{amount} of item #{item} do not fit {target_name}'s inventory. Send at least one and at most a bag full."
+                )));
+            };
             Ok(Outcome::done(
                 format!("Sent parcel #{id} to {target_name}."),
                 Vec::new(),
