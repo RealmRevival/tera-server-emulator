@@ -115,7 +115,8 @@ Everything below passes headless or encrypted loopback tests but has not been co
 - [ ] NPC fights beyond allies against monsters: monsters that start fights with allies, party orders (`Cooperation`), and ally death and respawn rules (allies stop at 1 HP for now).
 - [ ] Action-specific hit cylinders and the projection geometry of other skill categories (walk reachability, path graphs, object-NPC body collision, height snapping, the speed check and fall recall are in place).
 - [ ] Perfect blocks with their counter-hit, attack skills that block while they run (`Defence@superArmor`), effects triggered by a block (passivities 210 and 252, abnormality effects 181-184), and the animations of a broken guard and Shield Wall.
-- [ ] Grant the passivities of crystals, item options, enchant levels and equipment sets; none of them reach the character yet.
+- [ ] Grant the passivities of crystals, item options, randomly drawn enchant effects and masterwork gear; each needs state saved per item. Crystals also need the rule that only the first passivity of a kind works.
+- [ ] Scale gear attack and defence by the authored enchant rates (`BasicStat`, also per step) instead of 3% per level.
 - [ ] Passivity conditions on the kind of reaction (stagger, knockdown), abnormalities of the target and critical hits taken; PvP attack and defence (176, 113); internal cooldowns.
 - [ ] Validate damage formulas, rounding, per-NPC critical stats, effect stacking and further glyph and abnormality types against GF evidence. [Hardcoded value audit](docs/GENERALIZATION.md#hardcoded-value-audit-2026-12-03)
 

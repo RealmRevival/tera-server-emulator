@@ -11,6 +11,7 @@ mod abnormalities;
 pub(crate) mod character_services;
 pub(crate) mod combat_skills;
 pub(crate) mod field_coverage;
+mod gear;
 pub(crate) mod gm_names;
 pub(crate) mod item_data;
 mod quest_geography;

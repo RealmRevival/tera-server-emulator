@@ -10,7 +10,7 @@ use serde::Serialize;
 
 use crate::{Decomposition, Document, FixedOutput, cache::QuestItemAmount, export::write_json};
 
-use super::{class_index, fields, first_child, rows, sheets};
+use super::{class_index, fields, first_child, gear::GearTables, rows, sheets};
 
 pub(crate) fn write(
     doc: &Document,
@@ -18,7 +18,8 @@ pub(crate) fn write(
     counts: &mut BTreeMap<&'static str, usize>,
 ) -> io::Result<()> {
     let crest_costs = crest_costs(doc)?;
-    let (crests, passivities) = crests_and_passivities(doc)?;
+    let gear = GearTables::read(doc)?;
+    let (crests, passivities) = crests_and_passivities(doc, &gear)?;
     write_json(&directory.join("crest_max_points.json"), &crest_costs)?;
     counts.insert("crest_max_points", crest_costs.len());
     write_table(directory, counts, "crests", &crests)?;
@@ -29,12 +30,8 @@ pub(crate) fn write(
         "crafting_recipes",
         &crafting_recipes(doc)?,
     )?;
-    write_table(
-        directory,
-        counts,
-        "enchant_profiles",
-        &enchant_profiles(doc)?,
-    )?;
+    write_table(directory, counts, "enchant_profiles", &gear.profiles)?;
+    write_table(directory, counts, "equipment_sets", &gear.sets)?;
     write_table(
         directory,
         counts,
@@ -111,13 +108,17 @@ fn crest_costs(doc: &Document) -> io::Result<BTreeMap<i32, i32>> {
     Ok(costs)
 }
 
-fn crests_and_passivities(doc: &Document) -> io::Result<(Vec<Crest>, Vec<Passivity>)> {
+fn crests_and_passivities(
+    doc: &Document,
+    gear: &GearTables,
+) -> io::Result<(Vec<Crest>, Vec<Passivity>)> {
     let mut crests = BTreeMap::new();
     let mut referenced: HashSet<_> = super::skills(doc)?
         .into_values()
         .flatten()
         .filter(|grant| !grant.is_active)
         .filter_map(|grant| i32::try_from(grant.skill_id).ok())
+        .chain(gear.passivities())
         .collect();
     rows(doc, "CrestData", |row| {
         let id = row.integer("id", 0);
@@ -249,55 +250,6 @@ fn crafting_recipes(doc: &Document) -> io::Result<Vec<Recipe>> {
         }
     }
     Ok(recipes.into_values().collect())
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "PascalCase")]
-struct EnchantProfile {
-    id: i32,
-    attack_rate: f32,
-    defense_rate: f32,
-    impact_rate: f32,
-    balance_rate: f32,
-}
-
-fn enchant_profiles(doc: &Document) -> io::Result<Vec<EnchantProfile>> {
-    let mut profiles = BTreeMap::new();
-    for sheet in sheets(doc, "EquipmentEnchantData")? {
-        for group in doc.children(sheet)? {
-            for enchant in doc.children(group)? {
-                let id = fields(doc, Some(enchant))?.integer("id", 0);
-                if id <= 0 {
-                    continue;
-                }
-                let mut profile = EnchantProfile {
-                    id,
-                    attack_rate: 1.03,
-                    defense_rate: 1.03,
-                    impact_rate: 1.03,
-                    balance_rate: 1.03,
-                };
-                for stat in doc.children(enchant)? {
-                    if doc.name(stat)? != "BasicStat" {
-                        continue;
-                    }
-                    let attrs = fields(doc, Some(stat))?;
-                    let rate = attrs.float("rate", 1.03);
-                    if rate.is_finite() && rate > 0.0 {
-                        match attrs.text("kind").to_ascii_lowercase().as_str() {
-                            "attack" => profile.attack_rate = rate,
-                            "defense" => profile.defense_rate = rate,
-                            "impact" => profile.impact_rate = rate,
-                            "balance" => profile.balance_rate = rate,
-                            _ => {}
-                        }
-                    }
-                }
-                profiles.insert(id, profile);
-            }
-        }
-    }
-    Ok(profiles.into_values().collect())
 }
 
 /// What dismantling an item gives (`DecompositionData`): the fixed outputs per enchant. The

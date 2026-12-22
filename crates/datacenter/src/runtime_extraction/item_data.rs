@@ -82,6 +82,15 @@ fn read_items(
         if !passivities.is_empty() {
             items.passivities.entry(id).or_insert(passivities);
         }
+        for (link, items) in [
+            ("linkEnchantId", &mut items.enchant_profiles),
+            ("equipmentSetId", &mut items.equipment_sets),
+        ] {
+            let link = row.integer(link, 0);
+            if link > 0 {
+                items.entry(id).or_insert(link);
+            }
+        }
         if let Ok(grade) = u8::try_from(row.integer("rareGrade", 0))
             && grade > 0
         {
