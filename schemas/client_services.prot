@@ -428,6 +428,58 @@ packet S_PARCEL_READ_RECV_STATUS {
     bool Silent = false;
 }
 
+# 0 letter, 1 with items or money; empties the draft
+packet C_SET_SEND_PARCEL_TYPE {
+    int32 ContractId;
+    int32 Type;
+}
+
+packet C_SET_SEND_PARCEL_MONEY {
+    stamp Stamp;
+    int32 ContractId;
+    int64 Money;
+}
+
+packet C_CLEAR_SEND_PARCEL {
+    int32 ContractId;
+}
+
+# Sent whenever the window of a mail or of the draft closes
+packet C_CLOSE_SEND_PARCEL {
+    int32 ContractId;
+}
+
+# Adds to a slot, or removes from it with a negative Amount. All zero empties the slots.
+packet S_SET_SEND_PARCEL_ITEM {
+    bool Success = true;
+    int32 ContractId;
+    int64 DbId = 0;
+    int32 ItemId = 0;
+    int32 Amount = 0;
+    bool Masterpiece = false;
+    int32 UnidentifiedGrade = 0;
+    int32 EnchantCount = 0;
+    bool Awakened = false;
+}
+
+packet S_SET_SEND_PARCEL_MONEY {
+    bool Success = true;
+    int32 ContractId;
+    int64 Money = 0;
+}
+
+packet S_SEND_PARCEL_TAX {
+    int32 ContractId;
+    int64 Fee;
+}
+
+# Error: 1 no such character, 2 mailbox full, 3 not enough money, 0 anything else.
+# The client asks for the list again, whatever Success says.
+packet S_SEND_PARCEL {
+    bool Success = true;
+    int32 Error = 0;
+}
+
 packet C_SEND_PARCEL {
     stamp Stamp;
     string Recipient;
@@ -441,7 +493,8 @@ packet C_SET_SEND_PARCEL_ITEM {
     int32 ContractId;
     uint64 DbId;
     uint32 ItemId;
-    uint32 Amount;
+    # Negative takes copies out again
+    int32 Amount;
 }
 
 packet C_RECV_PARCEL {
@@ -456,6 +509,43 @@ packet S_RECV_PARCEL {
 }
 
 struct ParcelIdEntry {
+    uint32 Id;
+}
+
+# Takes the contents of the selected mails
+packet C_RECV_PARCEL_EX {
+    stamp Stamp;
+    array<ParcelIdEntry> Ids;
+    int32 ContractId = 0;
+}
+
+struct TakenParcelEntry {
+    bool Success = true;
+    uint32 Id;
+}
+
+packet S_RECV_PARCEL_EX {
+    array<TakenParcelEntry> Parcels;
+}
+
+packet C_RECV_PARCEL_ALL {
+    stamp Stamp;
+    int32 ContractId = 0;
+}
+
+# The client asks for the list again, whatever Success says.
+packet S_RECV_PARCEL_ALL {
+    bool Success = true;
+}
+
+packet C_RETURN_PARCEL {
+    stamp Stamp;
+    int32 ContractId = 0;
+    uint32 Id;
+}
+
+packet S_RETURN_PARCEL {
+    bool Success = false;
     uint32 Id;
 }
 

@@ -320,3 +320,82 @@ fn system_mail_does_not_fill_the_mailbox() {
         SendParcel::Full
     );
 }
+
+#[test]
+fn attachments_fit_the_bag_and_the_slots() {
+    let mut db = store();
+    db.exchange(ALICE, &[(POTION, 60), (SWORD, 6)], 0)
+        .unwrap()
+        .unwrap();
+    let bag = db.items(ALICE, Container::Inventory).unwrap();
+    let potions = bag[0].db_id;
+    let swords: Vec<i64> = bag[6..].iter().map(|row| row.db_id).collect();
+    let ask = |letter: &[Attachment], instance, item, amount| {
+        let wanted = Attachment {
+            instance,
+            item,
+            amount,
+        };
+        db.may_attach(ALICE, letter, wanted).unwrap()
+    };
+    // Copies come from any stack, five full stacks at most.
+    assert_eq!(
+        ask(&[], potions, POTION, 50),
+        Attach::Yes(copies(POTION, 50), 0)
+    );
+    assert_eq!(ask(&[], potions, POTION, 51), Attach::NoRoom);
+    assert_eq!(ask(&[], potions, POTION, 61), Attach::Missing);
+    assert_eq!(
+        ask(&[copies(POTION, 45)], potions, POTION, 6),
+        Attach::NoRoom
+    );
+    assert_eq!(
+        ask(&[copies(POTION, 45)], potions, POTION, 16),
+        Attach::Missing
+    );
+    assert_eq!(ask(&[], potions, POTION, 0), Attach::Missing);
+    let sword = |index: usize| Attachment {
+        instance: swords[index],
+        item: SWORD,
+        amount: 1,
+    };
+    let mut letter = Vec::new();
+    for sword in (0..5).map(sword) {
+        let answer = ask(&letter, sword.instance, SWORD, 1);
+        assert_eq!(answer, Attach::Yes(sword, 0));
+        letter.push(sword);
+    }
+    assert_eq!(ask(&letter, swords[5], SWORD, 1), Attach::NoRoom);
+    assert_eq!(ask(&letter, swords[0], SWORD, 1), Attach::Missing);
+    assert_eq!(ask(&letter[1..], potions, POTION, 11), Attach::NoRoom);
+    assert_eq!(ask(&[], swords[0], SWORD, 2), Attach::Missing);
+    assert_eq!(ask(&[], swords[0], POTION, 1), Attach::Missing);
+}
+
+#[test]
+fn expiry_spares_only_items_that_were_not_taken() {
+    let mut db = store();
+    let mails = [(0, 0, 0), (0, 0, 7), (SWORD, 1, 7), (SWORD, 1, 0)];
+    let ids: Vec<u32> = mails
+        .iter()
+        .map(|&(item, amount, money)| {
+            let parcel = system(item, amount, money);
+            db.create_parcel(ALICE, &parcel).unwrap().unwrap()
+        })
+        .collect();
+    assert_eq!(db.full_parcels(ALICE).unwrap(), [ids[3], ids[2], ids[1]]);
+    assert!(is_taken(db.claim_parcel(ALICE, ids[3]).unwrap()));
+    db.connection
+        .execute("UPDATE character_parcels SET sent_at=1000", [])
+        .unwrap();
+    assert!(db.expire_parcels(1000, 50).unwrap().is_empty());
+    assert_eq!(db.expire_parcels(1001, 1).unwrap(), [ALICE]);
+    assert_eq!(db.expire_parcels(1001, 50).unwrap(), [ALICE, ALICE]);
+    let left = db.list_parcels(ALICE).unwrap();
+    assert_eq!(left.iter().map(|p| p.id).collect::<Vec<_>>(), [ids[2]]);
+    // Its money and its item are still there.
+    assert!(is_taken(db.claim_parcel(ALICE, ids[2]).unwrap()));
+    assert_eq!(bag(&db, ALICE), [(SWORD, 1), (SWORD, 1)]);
+    assert_eq!(db.expire_parcels(1001, 50).unwrap(), [ALICE]);
+    assert_eq!(bag(&db, ALICE).len(), 2);
+}

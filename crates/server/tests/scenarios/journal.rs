@@ -874,6 +874,12 @@ async fn a_recovered_item_players_could_trade_is_bound_and_cannot_be_mailed() {
         .await;
     let contract = client.receive_next::<S_REQUEST_CONTRACT>().await.Id;
     client
+        .send(C_SET_SEND_PARCEL_TYPE {
+            ContractId: contract,
+            Type: 1,
+        })
+        .await;
+    client
         .send(C_SET_SEND_PARCEL_ITEM {
             ContractId: contract,
             DbId: bag.Items[1].DbId,
@@ -881,19 +887,13 @@ async fn a_recovered_item_players_could_trade_is_bound_and_cannot_be_mailed() {
             Amount: 1,
         })
         .await;
-    client
-        .send(C_SEND_PARCEL {
-            ContractId: contract,
-            Recipient: "Boris".into(),
-            ..Default::default()
-        })
-        .await;
-    let refused = tera_protocol::sysmsg::id("SMT_CANNOT_PARCEL_THISITEM").unwrap();
+    let refused =
+        tera_protocol::sysmsg::format("SMT_CANNOT_PARCEL_THISITEM", &[("ItemName", "@item:80407")]);
     assert_eq!(
         client.receive_next::<S_SYSTEM_MESSAGE>().await.Message,
-        format!("@{refused}")
+        refused
     );
-    assert!(db.lock().list_parcels(2).unwrap().is_empty());
+    assert!(!client.receive::<S_SET_SEND_PARCEL_ITEM>().await.Success);
     drop(client);
     server.await.unwrap();
 }

@@ -297,106 +297,498 @@ async fn mail_of_others_and_a_closed_mailbox_give_nothing() {
         alice.receive::<S_SYSTEM_MESSAGE>().await.Message,
         message("SMT_PARCEL_PE_PAID")
     );
-    assert_eq!(db.lock().money(1).unwrap(), 100_005);
+    assert_eq!(purse(&db, 1), 100_005);
     assert_eq!(db.lock().waiting_parcels(2).unwrap(), (1, 0));
     drop(alice);
     server.await.unwrap();
 }
 
-#[tokio::test]
-async fn a_parcel_reaches_the_other_character_with_the_attached_items() {
-    let temp = tempfile::tempdir().unwrap();
-    let path = temp.path().join("test.db");
+fn purse(db: &Database, owner: i32) -> i64 {
+    db.lock().money(owner).unwrap()
+}
+
+/// Alice with 24 potions (item 777, ten to a stack, worth 1,000 each), an enchanted sword (888,
+/// worth 25,050) and an untradable one (889), in slots 0 to 4.
+async fn draft_world(temp: &Path) -> (Database, std::net::SocketAddr, tokio::task::JoinHandle<()>) {
+    let path = temp.join("test.db");
     let db = empty_inventory_fixture(&path);
+    std::fs::write(
+        temp.join("item_metadata.json"),
+        r#"{"equipment":{},"categories":{},"cooldowns":{},"untradable":[889],
+            "max_stacks":{"777":10},"buy_prices":{"777":1000,"888":25050}}"#,
+    )
+    .unwrap();
     rusqlite::Connection::open(&path)
         .unwrap()
         .execute_batch(
-            "INSERT INTO inventory_items(character_id,item_id,container,slot,amount)
-             VALUES (1,777,0,0,5),(1,888,0,1,1);",
+            "INSERT INTO inventory_items(db_id,character_id,item_id,container,slot,amount,enchant)
+             VALUES (900,1,777,0,0,10,0),(901,1,777,0,1,10,0),(902,1,777,0,2,4,0),
+                    (903,1,888,0,3,1,9),(904,1,889,0,4,1,0);",
         )
         .unwrap();
-    std::fs::write(
-        temp.path().join("item_metadata.json"),
-        r#"{"equipment":{},"categories":{},"cooldowns":{},"untradable":[888]}"#,
-    )
-    .unwrap();
-    let catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
-    let (address, server) = host_test_world(db.clone(), Arc::new(catalog), None, 2).await;
-    let mut alice = TestClient::connect(address, "first", 1).await;
-    let mut boris = TestClient::connect(address, "second", 2).await;
-    let stacks = |db: &Database| {
-        let items = db.lock().items(1, tera_database::Container::Inventory);
-        items
-            .unwrap()
-            .into_iter()
-            .map(|item| (item.db_id as u64, item.template, item.amount))
-            .collect::<Vec<_>>()
-    };
-    let (plain, bound) = (stacks(&db)[0].0, stacks(&db)[1].0);
+    let catalog = Arc::new(RuntimeCatalog::from_cache(temp).unwrap());
+    let (address, server) = host_test_world(db.clone(), catalog, None, 2).await;
+    (db, address, server)
+}
 
-    alice
-        .send(C_REQUEST_CONTRACT {
-            Type: 8,
-            ..Default::default()
-        })
-        .await;
-    let contract = alice.receive_next::<S_REQUEST_CONTRACT>().await;
-    assert_eq!(contract.Type, 8);
-    let attach = |stack: u64, item: u32, amount: u32| C_SET_SEND_PARCEL_ITEM {
-        ContractId: contract.Id,
-        DbId: stack,
+fn bag(db: &Database, owner: i32) -> Vec<(u32, u32, u32)> {
+    let items = db
+        .lock()
+        .items(owner, tera_database::Container::Inventory)
+        .unwrap();
+    let row = |item: tera_database::Item| (item.template, item.amount, item.enchant);
+    items.into_iter().map(row).collect()
+}
+
+fn attach(contract: i32, instance: u64, item: u32, amount: i32) -> C_SET_SEND_PARCEL_ITEM {
+    C_SET_SEND_PARCEL_ITEM {
+        ContractId: contract,
+        DbId: instance,
         ItemId: item,
         Amount: amount,
-    };
-    let letter = |to: &str| C_SEND_PARCEL {
+    }
+}
+
+fn letter(contract: i32, to: &str) -> C_SEND_PARCEL {
+    C_SEND_PARCEL {
         Recipient: to.into(),
         Title: "Supplies".into(),
         Body: "For the road".into(),
-        ContractId: contract.Id,
-    };
-    let message = |name: &str| tera_protocol::sysmsg::format(name, &[]);
-
-    // An item that cannot be passed on is refused when attached.
-    alice.send(attach(bound, 888, 1)).await;
-    let refused = alice.receive_next::<S_SYSTEM_MESSAGE>().await;
-    assert_eq!(refused.Message, message("SMT_CANNOT_PARCEL_THISITEM"));
-    // So is more than the stack holds, and nothing leaves the bag.
-    alice.send(attach(plain, 777, 6)).await;
-    alice.send(letter("Boris")).await;
-    let refused = alice.receive_next::<S_SYSTEM_MESSAGE>().await;
-    assert_eq!(refused.Message, message("SMT_CANNOT_PARCEL_THISITEM"));
-    alice.send(attach(plain, 777, 2)).await;
-    for (to, answer) in [
-        ("Nobody", "SMT_CANNOT_SENDPARCEL_NO_RECEIVER"),
-        ("Alice", "SMT_CANNOT_SENDPARCEL_MYSELF"),
-    ] {
-        alice.send(letter(to)).await;
-        let refused = alice.receive_next::<S_SYSTEM_MESSAGE>().await;
-        assert_eq!(refused.Message, message(answer));
+        ContractId: contract,
     }
-    assert_eq!(stacks(&db), [(plain, 777, 5), (bound, 888, 1)]);
+}
 
-    alice.send(letter("boris")).await;
-    let sent = alice.receive_next::<S_SYSTEM_MESSAGE>().await;
-    assert_eq!(sent.Message, message("SMT_SENDPARCEL_OK"));
-    let closed = alice.receive_next::<S_CANCEL_CONTRACT>().await;
-    assert_eq!((closed.Type, closed.Id), (8, contract.Id));
-    assert_eq!(stacks(&db), [(plain, 777, 3), (bound, 888, 1)]);
+/// Opens the mailbox and starts a mail with contents.
+async fn start_parcel(client: &mut TestClient) -> i32 {
+    let contract = open_mailbox(client).await;
+    client
+        .send(C_SET_SEND_PARCEL_TYPE {
+            ContractId: contract,
+            Type: 1,
+        })
+        .await;
+    client.expect(opcode::S_SET_SEND_PARCEL_ITEM).await;
+    client.expect(opcode::S_SET_SEND_PARCEL_MONEY).await;
+    client.expect(opcode::S_SEND_PARCEL_TAX).await;
+    contract
+}
 
-    let waiting = boris.receive_next::<S_PARCEL_READ_RECV_STATUS>().await;
-    assert_eq!((waiting.Unread, waiting.ReadUnclaimed), (1, 0));
-    let parcel = db.lock().list_parcels(2).unwrap().remove(0);
+async fn fee(client: &mut TestClient) -> i64 {
+    client.receive::<S_SEND_PARCEL_TAX>().await.Fee
+}
+
+/// The answer to a sent letter: the frame's flag and error, and the message.
+async fn answer(client: &mut TestClient) -> (bool, i32, String) {
+    let sent = client.receive_next::<S_SEND_PARCEL>().await;
+    let message = client.receive::<S_SYSTEM_MESSAGE>().await.Message;
+    (sent.Success, sent.Error, message)
+}
+
+#[tokio::test]
+async fn draft_frames_have_the_layout_of_the_client() {
+    let temp = tempfile::tempdir().unwrap();
+    let (_db, address, server) = draft_world(temp.path()).await;
+    let mut alice = TestClient::connect(address, "first", 1).await;
+    let boris = TestClient::connect(address, "second", 2).await;
+    alice.expect(opcode::S_SPAWN_USER).await;
+    let contract = open_mailbox(&mut alice).await;
+
+    // C_SET_SEND_PARCEL_TYPE: contract, type; 12 bytes. The answer empties slots and money.
+    send_raw(
+        &mut alice,
+        opcode::C_SET_SEND_PARCEL_TYPE,
+        &body(&[contract, 1]),
+    )
+    .await;
+    let empty = alice.expect(opcode::S_SET_SEND_PARCEL_ITEM).await;
     assert_eq!(
-        (parcel.sender.as_str(), parcel.title.as_str()),
-        ("Alice", "Supplies")
+        (empty.len(), empty[4], i32_at(&empty, 5)),
+        (35, 1, contract)
     );
-    assert_eq!((parcel.items[0].item, parcel.items[0].amount), (777, 2));
-    // The contract ended with the parcel, so a repeated send does nothing.
-    alice.send(letter("Boris")).await;
-    alice.send(C_LIST_PARCEL::default()).await;
-    alice.receive_next::<S_LIST_PARCEL_EX>().await;
-    assert_eq!(db.lock().list_parcels(2).unwrap().len(), 1);
+    assert!(empty[9..].iter().all(|&byte| byte == 0));
+    let money = alice.expect(opcode::S_SET_SEND_PARCEL_MONEY).await;
+    assert_eq!(
+        (money.len(), money[4], i32_at(&money, 5)),
+        (17, 1, contract)
+    );
+    assert_eq!(i64_at(&money, 9), 0);
+    let tax = alice.expect(opcode::S_SEND_PARCEL_TAX).await;
+    assert_eq!(
+        (tax.len(), i32_at(&tax, 4), i64_at(&tax, 8)),
+        (16, contract, 50)
+    );
+
+    // C_SET_SEND_PARCEL_ITEM: stamp, contract, instance, item, amount; 32 bytes.
+    let put = |amount| body(&[1, 99, contract, 903, 0, 888, amount]);
+    send_raw(&mut alice, opcode::C_SET_SEND_PARCEL_ITEM, &put(1)).await;
+    let added = alice.expect(opcode::S_SET_SEND_PARCEL_ITEM).await;
+    assert_eq!((added[4], i64_at(&added, 9)), (1, 903));
+    // Item, amount, unidentified grade and enchant.
+    assert_eq!(
+        [17, 21, 26, 30].map(|at| i32_at(&added, at)),
+        [888, 1, 0, 9]
+    );
+    assert_eq!((added[25], added[34]), (0, 0));
+    // One percent of 25,050 copper.
+    assert_eq!(fee(&mut alice).await, 300);
+    send_raw(&mut alice, opcode::C_SET_SEND_PARCEL_ITEM, &put(-1)).await;
+    let removed = alice.expect(opcode::S_SET_SEND_PARCEL_ITEM).await;
+    assert_eq!((removed[4], i64_at(&removed, 9)), (1, 903));
+    assert_eq!([17, 21].map(|at| i32_at(&removed, at)), [888, -1]);
+    assert_eq!(fee(&mut alice).await, 50);
+
+    // C_SET_SEND_PARCEL_MONEY: stamp, contract, i64; 24 bytes.
+    let pay = body(&[1, 99, contract, 1234, 0]);
+    send_raw(&mut alice, opcode::C_SET_SEND_PARCEL_MONEY, &pay).await;
+    let money = alice.expect(opcode::S_SET_SEND_PARCEL_MONEY).await;
+    assert_eq!((money[4], i64_at(&money, 9)), (1, 1234));
+    assert_eq!(fee(&mut alice).await, 62);
+
+    // C_CLEAR_SEND_PARCEL and C_CLOSE_SEND_PARCEL: contract; 8 bytes.
+    send_raw(&mut alice, opcode::C_CLEAR_SEND_PARCEL, &body(&[contract])).await;
+    assert_eq!(fee(&mut alice).await, 50);
+    send_raw(&mut alice, opcode::C_CLOSE_SEND_PARCEL, &body(&[contract])).await;
+
+    alice.send(letter(contract, "Nobody")).await;
+    let refused = alice.expect(opcode::S_SEND_PARCEL).await;
+    assert_eq!((refused.len(), refused[4], i32_at(&refused, 5)), (9, 0, 1));
+    alice.expect(opcode::S_SYSTEM_MESSAGE).await;
+
+    // C_RETURN_PARCEL: stamp, contract, mail; 20 bytes.
+    let back = body(&[1, 99, contract, 7]);
+    send_raw(&mut alice, opcode::C_RETURN_PARCEL, &back).await;
+    let refused = alice.expect(opcode::S_RETURN_PARCEL).await;
+    assert_eq!((refused.len(), refused[4], i32_at(&refused, 5)), (9, 0, 7));
+    assert_eq!(
+        alice.receive::<S_SYSTEM_MESSAGE>().await.Message,
+        message("SMT_PARCEL_CANT_SENDING_BACK")
+    );
+    drop((alice, boris));
+    server.await.unwrap();
+}
+
+#[tokio::test]
+async fn a_parcel_carries_items_and_money_for_a_fee() {
+    let temp = tempfile::tempdir().unwrap();
+    let (db, address, server) = draft_world(temp.path()).await;
+    let mut alice = TestClient::connect(address, "first", 1).await;
+    let mut boris = TestClient::connect(address, "second", 2).await;
+    alice.expect(opcode::S_SPAWN_USER).await;
+    boris.expect(opcode::S_SPAWN_USER).await;
+    let before = bag(&db, 1);
+
+    // A letter has no room for contents, and only the open window counts.
+    let contract = open_mailbox(&mut alice).await;
+    alice.send(attach(contract, 903, 888, 1)).await;
+    let pay = |money| C_SET_SEND_PARCEL_MONEY {
+        ContractId: contract,
+        Money: money,
+    };
+    alice.send(pay(5)).await;
+    alice.send(letter(contract + 1, "Boris")).await;
+    let kind = C_SET_SEND_PARCEL_TYPE {
+        ContractId: contract,
+        Type: 1,
+    };
+    alice.send(kind).await;
+    alice.expect(opcode::S_SET_SEND_PARCEL_ITEM).await;
+    alice.expect(opcode::S_SET_SEND_PARCEL_MONEY).await;
+    assert_eq!(fee(&mut alice).await, 50);
+
+    // Forged instances, items and amounts stay out.
+    for (instance, item, amount) in [
+        (904, 889, 1),
+        (903, 777, 1),
+        (903, 888, 2),
+        (999, 888, 1),
+        (900, 777, 25),
+        (900, 777, i32::MAX),
+        (900, 777, 0),
+    ] {
+        alice.send(attach(contract, instance, item, amount)).await;
+        let name = format!("@item:{item}");
+        let refused =
+            tera_protocol::sysmsg::format("SMT_CANNOT_PARCEL_THISITEM", &[("ItemName", &name)]);
+        assert_eq!(alice.receive::<S_SYSTEM_MESSAGE>().await.Message, refused);
+        assert!(!alice.receive::<S_SET_SEND_PARCEL_ITEM>().await.Success);
+        assert_eq!(fee(&mut alice).await, 50);
+    }
+    for (money, accepted) in [
+        (-1, false),
+        (100_001, false),
+        (i64::MAX, false),
+        (7_050, true),
+    ] {
+        alice.send(pay(money)).await;
+        let answer = alice.receive::<S_SET_SEND_PARCEL_MONEY>().await;
+        let shown = if accepted { money } else { 0 };
+        assert_eq!((answer.Success, answer.Money), (accepted, shown));
+        fee(&mut alice).await;
+    }
+    // Copies come from several stacks and are named without an instance.
+    alice.send(attach(contract, 902, 777, 20)).await;
+    let added = alice.receive::<S_SET_SEND_PARCEL_ITEM>().await;
+    assert_eq!((added.Success, added.DbId, added.Amount), (true, 0, 20));
+    assert_eq!(fee(&mut alice).await, 50 + 70 + 200);
+    for removed in [-21, i32::MIN] {
+        alice.send(attach(contract, 0, 777, removed)).await;
+        assert!(!alice.receive::<S_SET_SEND_PARCEL_ITEM>().await.Success);
+        fee(&mut alice).await;
+    }
+    alice.send(attach(contract, 0, 777, -8)).await;
+    assert!(alice.receive::<S_SET_SEND_PARCEL_ITEM>().await.Success);
+    assert_eq!(fee(&mut alice).await, 50 + 70 + 120);
+    alice.send(attach(contract, 903, 888, 1)).await;
+    alice.receive::<S_SET_SEND_PARCEL_ITEM>().await;
+    assert_eq!(fee(&mut alice).await, 50 + 70 + 120 + 250);
+    // Nothing has left the bag yet.
+    assert_eq!(bag(&db, 1), before);
+
+    // A refused letter keeps its contents and costs nothing.
+    alice.send(letter(contract, "Nobody")).await;
+    let text = message("SMT_CANNOT_SENDPARCEL_NO_RECEIVER");
+    assert_eq!(answer(&mut alice).await, (false, 1, text));
+    alice.send(letter(contract, "alice")).await;
+    assert_eq!(
+        alice.receive::<S_SYSTEM_MESSAGE>().await.Message,
+        message("SMT_CANNOT_SENDPARCEL_MYSELF")
+    );
+    let money = purse(&db, 1);
+    alice.send(letter(contract, "boris")).await;
+    let text = message("SMT_SENDPARCEL_OK");
+    assert_eq!(answer(&mut alice).await, (true, 0, text));
+    // The draft is empty again and the window stays open.
+    assert_eq!(alice.receive::<S_SET_SEND_PARCEL_ITEM>().await.ItemId, 0);
+    alice.expect(opcode::S_SET_SEND_PARCEL_MONEY).await;
+    assert_eq!(fee(&mut alice).await, 50);
+    assert_eq!(purse(&db, 1), money - 7_050 - 490);
+    assert_eq!(bag(&db, 1), [(777, 8, 0), (777, 4, 0), (889, 1, 0)]);
+    alice.send(letter(contract, "Boris")).await;
+    assert!(answer(&mut alice).await.0);
+    assert_eq!(purse(&db, 1), money - 7_050 - 490 - 50);
+    alice
+        .send(C_LIST_PARCEL {
+            Box: 1,
+            ..Default::default()
+        })
+        .await;
+    let sent = alice.receive_next::<S_LIST_PARCEL_EX>().await;
+    assert_eq!((sent.Box, sent.Total), (1, 2));
+    assert_eq!(sent.Parcels[1].Other, "Boris");
+
+    // Boris hears of both, and takes everything at once.
+    for unread in [1, 2] {
+        let counters = boris.receive::<S_PARCEL_READ_RECV_STATUS>().await;
+        assert_eq!((counters.Unread, counters.ReadUnclaimed), (unread, 0));
+    }
+    let mailbox = open_mailbox(&mut boris).await;
+    send_raw(
+        &mut boris,
+        opcode::C_RECV_PARCEL_ALL,
+        &body(&[1, 99, mailbox]),
+    )
+    .await;
+    let all = boris.expect(opcode::S_RECV_PARCEL_ALL).await;
+    assert_eq!((all.len(), all[4]), (5, 1));
+    let popups = [(777, 10, 0), (777, 2, 0), (888, 1, 9)];
+    for (item, amount, enchant) in popups {
+        let popup = boris.receive_next::<S_SYSTEM_MESSAGE_LOOT_ITEM>().await;
+        assert_eq!(
+            (popup.Item, popup.Amount, popup.EnchantCount),
+            (item, amount, enchant)
+        );
+    }
+    let counters = boris.receive_next::<S_PARCEL_READ_RECV_STATUS>().await;
+    assert_eq!((counters.Unread, counters.ReadUnclaimed), (1, 0));
+    assert_eq!(bag(&db, 2), [(777, 10, 0), (777, 2, 0), (888, 1, 9)]);
+    assert_eq!(purse(&db, 2), 107_050);
+    drop((alice, boris));
+    server.await.unwrap();
+}
+
+#[tokio::test]
+async fn an_attachment_that_left_the_bag_stops_the_letter() {
+    let temp = tempfile::tempdir().unwrap();
+    let (db, address, server) = draft_world(temp.path()).await;
+    let mut alice = TestClient::connect(address, "first", 1).await;
+    let boris = TestClient::connect(address, "second", 2).await;
+    alice.expect(opcode::S_SPAWN_USER).await;
+    let contract = start_parcel(&mut alice).await;
+    for (instance, item, amount) in [(903, 888, 1), (900, 777, 24)] {
+        alice.send(attach(contract, instance, item, amount)).await;
+        assert!(alice.receive::<S_SET_SEND_PARCEL_ITEM>().await.Success);
+        fee(&mut alice).await;
+    }
+    // One potion is used up; then the potions are back and the sword goes to the bank.
+    let exchange = |amount| {
+        let changed = db.lock().exchange(1, &[(777, amount)], 0).unwrap();
+        changed.unwrap()
+    };
+    let to_bank = tera_database::MoveItem {
+        from: tera_database::ItemSlot {
+            container: tera_database::Container::Inventory,
+            slot: 3,
+        },
+        to: tera_database::Container::Vault,
+        destination: Some(0),
+        swap: false,
+        expected_id: Some(903),
+    };
+    exchange(-1);
+    let text = message("SMT_SENDPARCEL_FAIL");
+    alice.send(letter(contract, "Boris")).await;
+    assert_eq!(answer(&mut alice).await, (false, 0, text.clone()));
+    exchange(1);
+    db.lock().move_item(1, to_bank).unwrap().unwrap();
+    let (money, items) = (purse(&db, 1), bag(&db, 1));
+    alice.send(letter(contract, "Boris")).await;
+    assert_eq!(answer(&mut alice).await, (false, 0, text));
+    assert_eq!((purse(&db, 1), bag(&db, 1)), (money, items));
+    assert!(db.lock().list_parcels(2).unwrap().is_empty());
+    drop((alice, boris));
+    server.await.unwrap();
+}
+
+#[tokio::test]
+async fn a_player_who_disconnects_while_sending_loses_nothing() {
+    let temp = tempfile::tempdir().unwrap();
+    let (db, address, server) = draft_world(temp.path()).await;
+    let mut alice = TestClient::connect(address, "first", 1).await;
+    let contract = start_parcel(&mut alice).await;
+    alice.send(attach(contract, 903, 888, 1)).await;
+    alice.send(letter(contract, "Boris")).await;
     drop(alice);
+    let mut boris = TestClient::connect(address, "second", 2).await;
+    let mailbox = open_mailbox(&mut boris).await;
+    let arrived = db.lock().list_parcels(2).unwrap();
+    let swords = |owner| bag(&db, owner).iter().filter(|row| row.0 == 888).count();
+    if let Some(parcel) = arrived.first() {
+        // It was sent before the connection ended: item, fee and mail agree.
+        assert_eq!((arrived.len(), swords(1)), (1, 0));
+        assert_eq!(purse(&db, 1), 100_000 - 300);
+        let take = C_RECV_PARCEL {
+            ContractId: mailbox,
+            Id: parcel.id,
+        };
+        boris.send(take).await;
+        assert!(boris.receive_next::<S_RECV_PARCEL>().await.Success);
+        assert_eq!(swords(2), 1);
+    } else {
+        assert_eq!(swords(1), 1);
+        assert_eq!(purse(&db, 1), 100_000);
+    }
     drop(boris);
+    server.await.unwrap();
+}
+
+#[tokio::test]
+async fn taking_several_mails_stops_at_the_first_that_does_not_fit() {
+    let temp = tempfile::tempdir().unwrap();
+    let (db, address, server) = draft_world(temp.path()).await;
+    let system = |item, amount, money| {
+        let parcel = gift(item, amount, money);
+        let id = db.lock().create_parcel(2, &parcel).unwrap();
+        id.unwrap()
+    };
+    let ids = [
+        system(888, 1, 0),
+        system(888, 5, 9),
+        system(0, 0, 0),
+        system(0, 0, 40),
+    ];
+    // Boris has three free slots.
+    let slots = db
+        .lock()
+        .container_slots(2, tera_database::Container::Inventory)
+        .unwrap();
+    let stock: Vec<_> = (3..slots).map(|slot| (100 + slot, 1)).collect();
+    db.lock().exchange(2, &stock, 0).unwrap().unwrap();
+    let mut boris = TestClient::connect(address, "second", 2).await;
+    let mailbox = open_mailbox(&mut boris).await;
+
+    // C_RECV_PARCEL_EX: stamp, array, contract, then 8 bytes per mail. The letter is passed over.
+    let mut selected = body(&[1, 99]);
+    selected.extend([4, 0, 20, 0]);
+    selected.extend(mailbox.to_le_bytes());
+    let order = [ids[3], ids[2], ids[1], ids[0]];
+    for (index, id) in order.iter().enumerate() {
+        let at = 20 + 8 * index as u16;
+        let next = if index == 3 { 0 } else { at + 8 };
+        selected.extend(at.to_le_bytes());
+        selected.extend(next.to_le_bytes());
+        selected.extend(id.to_le_bytes());
+    }
+    send_raw(&mut boris, opcode::C_RECV_PARCEL_EX, &selected).await;
+    let taken = boris.expect(opcode::S_RECV_PARCEL_EX).await;
+    let entries: Vec<_> = entries_at(&taken, 4)
+        .iter()
+        .map(|&at| (i32_at(&taken, at + 5) as u32, taken[at + 4]))
+        .collect();
+    assert_eq!(
+        entries,
+        [(ids[3], 1), (ids[2], 0), (ids[1], 0), (ids[0], 0)]
+    );
+    let full = message("SMT_INVEN_FULL");
+    while boris.receive_next::<S_SYSTEM_MESSAGE>().await.Message != full {}
+    assert_eq!(purse(&db, 2), 100_040);
+
+    // All: the newest comes first and still does not fit, so nothing more is taken.
+    let all = C_RECV_PARCEL_ALL {
+        ContractId: mailbox,
+    };
+    boris.send(all.clone()).await;
+    assert!(!boris.receive_next::<S_RECV_PARCEL_ALL>().await.Success);
+    assert_eq!(db.lock().full_parcels(2).unwrap(), [ids[1], ids[0]]);
+    db.lock()
+        .exchange(
+            2,
+            &stock[..3].iter().map(|row| (row.0, -1)).collect::<Vec<_>>(),
+            0,
+        )
+        .unwrap()
+        .unwrap();
+    boris.send(all).await;
+    assert!(boris.receive_next::<S_RECV_PARCEL_ALL>().await.Success);
+    assert!(db.lock().full_parcels(2).unwrap().is_empty());
+    assert_eq!(purse(&db, 2), 100_049);
+    let swords = bag(&db, 2).into_iter().filter(|row| row.0 == 888);
+    assert_eq!(swords.count(), 6);
+    let alice = TestClient::connect(address, "first", 1).await;
+    drop((alice, boris));
+    server.await.unwrap();
+}
+
+#[tokio::test]
+async fn expired_mail_disappears_unless_items_wait_in_it() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("test.db");
+    let db = empty_inventory_fixture(&path);
+    for (item, amount, money) in [(0, 0, 0), (0, 0, 40), (888, 1, 9)] {
+        let parcel = gift(item, amount, money);
+        db.lock().create_parcel(1, &parcel).unwrap().unwrap();
+    }
+    rusqlite::Connection::open(&path)
+        .unwrap()
+        .execute(
+            "UPDATE character_parcels SET sent_at=sent_at-180*86400-5",
+            [],
+        )
+        .unwrap();
+    let recent = db.lock().create_parcel(1, &gift(0, 0, 0)).unwrap().unwrap();
+    let (address, server) = host_test_world(db.clone(), Arc::default(), None, 1).await;
+    // The first sweep runs when the world starts.
+    for _ in 0..100 {
+        if db.lock().list_parcels(1).unwrap().len() == 2 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let mut client = TestClient::connect(address, "first", 1).await;
+    client.send(C_LIST_PARCEL::default()).await;
+    let list = client.receive::<S_LIST_PARCEL_EX>().await;
+    let ids: Vec<_> = list.Parcels.iter().map(|mail| mail.Id).collect();
+    assert_eq!(ids, [recent, 3]);
+    assert_eq!(purse(&db, 1), 100_000);
+    drop(client);
     server.await.unwrap();
 }

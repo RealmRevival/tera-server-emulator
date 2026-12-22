@@ -9,7 +9,7 @@ use crate::{
     Store,
     inventory::{
         Container,
-        changes::{add_copies, change_balance, free_slots, max_stack, take_plain},
+        changes::{add_copies, change_balance, free_slots, max_stack, plain_copies, take_plain},
     },
 };
 use rusqlite::{
@@ -108,6 +108,17 @@ pub struct Attachment {
     pub amount: u32,
 }
 
+/// Whether an item may join the attachments of a letter.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Attach {
+    /// It may, as this attachment. Its instance has this enchant.
+    Yes(Attachment, u32),
+    /// The bag does not hold it, or it is bound.
+    Missing,
+    /// Every slot of the parcel is taken.
+    NoRoom,
+}
+
 /// What a character writes to another one.
 pub struct Letter<'a> {
     pub recipient: &'a str,
@@ -144,7 +155,9 @@ pub enum TakeParcel {
     /// They were taken before.
     AlreadyTaken,
     BagFull,
-    /// It is not in this character's mailbox, has no contents, or the purse cannot hold them.
+    /// A letter; there is nothing to take.
+    Empty,
+    /// It is not in this character's mailbox, or the purse cannot hold its money.
     Refused,
 }
 
@@ -302,14 +315,64 @@ impl Store {
         Ok(SendParcel::Sent(target))
     }
 
-    /// The attachment an `item` of this character becomes: stackable ones count without their
-    /// `instance`.
-    pub fn attachment(&self, instance: i64, item: u32, amount: u32) -> Result<Attachment> {
-        let counted = max_stack(&self.connection, item)? > 1;
-        Ok(Attachment {
-            instance: if counted { 0 } else { instance },
+    /// Whether `wanted`, an instance in the bag of `owner`, may join `letter`. Copies of a
+    /// stackable item may come from any of its stacks, so only their number counts.
+    pub fn may_attach(
+        &self,
+        owner: i32,
+        letter: &[Attachment],
+        wanted: Attachment,
+    ) -> Result<Attach> {
+        let Attachment {
+            instance,
             item,
             amount,
+        } = wanted;
+        let enchant: Option<u32> = self
+            .connection
+            .query_row(
+                "SELECT enchant FROM inventory_items
+                 WHERE character_id=?1 AND db_id=?2 AND item_id=?3 AND container=0
+                   AND soulbound=0",
+                params![owner, instance, item],
+                |row| row.get(0),
+            )
+            .optional()?;
+        let Some(enchant) = enchant.filter(|_| amount > 0) else {
+            return Ok(Attach::Missing);
+        };
+        let most = max_stack(&self.connection, item)?;
+        let attachment = if most > 1 {
+            let already = letter.iter().find(|entry| entry.item == item);
+            let total = u64::from(already.map_or(0, |entry| entry.amount)) + u64::from(amount);
+            if total > plain_copies(&self.connection, owner, item)? {
+                return Ok(Attach::Missing);
+            }
+            Attachment {
+                instance: 0,
+                ..wanted
+            }
+        } else {
+            if amount != 1 || letter.iter().any(|entry| entry.instance == instance) {
+                return Ok(Attach::Missing);
+            }
+            wanted
+        };
+        let mut slots = 0;
+        for entry in letter
+            .iter()
+            .filter(|entry| entry.item != item || most == 1)
+        {
+            slots += entry
+                .amount
+                .div_ceil(max_stack(&self.connection, entry.item)?);
+        }
+        let same = letter.iter().filter(|entry| entry.item == item && most > 1);
+        slots += (same.map(|entry| entry.amount).sum::<u32>() + amount).div_ceil(most);
+        Ok(if slots as usize > PARCEL_SLOTS {
+            Attach::NoRoom
+        } else {
+            Attach::Yes(attachment, enchant)
         })
     }
 
@@ -397,6 +460,34 @@ impl Store {
             .optional()
     }
 
+    /// Mails of `owner` whose contents are still inside, newest first.
+    pub fn full_parcels(&self, owner: i32) -> Result<Vec<u32>> {
+        self.connection
+            .prepare_cached(
+                "SELECT id FROM character_parcels WHERE character_id=?1 AND status<2
+                 AND (money>0 OR EXISTS (SELECT 1 FROM parcel_items WHERE parcel=id))
+                 ORDER BY id DESC",
+            )?
+            .query_map([owner], |row| row.get(0))?
+            .collect()
+    }
+
+    /// Removes at most `most` mails sent before `limit` (Unix seconds) from both mailboxes, oldest
+    /// first, and returns who had received them. A mail whose items were not taken stays; one
+    /// with only text or money goes, and its money with it.
+    pub fn expire_parcels(&mut self, limit: i64, most: u32) -> Result<Vec<i32>> {
+        self.connection
+            .prepare_cached(
+                "DELETE FROM character_parcels WHERE id IN (
+                     SELECT id FROM character_parcels WHERE sent_at<?1
+                     AND NOT (status<2 AND EXISTS (SELECT 1 FROM parcel_items WHERE parcel=id))
+                     ORDER BY id LIMIT ?2)
+                 RETURNING character_id",
+            )?
+            .query_map(params![limit, most], |row| row.get(0))?
+            .collect()
+    }
+
     /// Moves all contents of a mail into the bag and the purse, or nothing.
     pub fn claim_parcel(&mut self, owner: i32, id: u32) -> Result<TakeParcel> {
         let tx = self
@@ -412,9 +503,12 @@ impl Store {
                 read_parcel,
             )
             .optional()?;
-        let Some(parcel) = parcel.filter(|parcel| parcel.kind == ParcelKind::Present) else {
+        let Some(parcel) = parcel else {
             return Ok(TakeParcel::Refused);
         };
+        if parcel.kind == ParcelKind::Letter {
+            return Ok(TakeParcel::Empty);
+        }
         // Whoever finishes the mail takes its contents, and that happens once.
         if tx.execute(
             "UPDATE character_parcels SET status=2,was_read=1 WHERE id=?1 AND status<2",

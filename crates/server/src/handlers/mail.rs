@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-//! Mail. The client opens its mailbox window with contract 8 and asks for the lists itself. It
-//! attaches an item with `C_SET_SEND_PARCEL_ITEM` and sends with `C_SEND_PARCEL`.
+//! Mail. The client opens its mailbox window with contract 8 and asks for the lists itself. A
+//! draft belongs to the window: the client fills its slots, money and fee only from the server's
+//! answers. Nothing leaves the bag before `C_SEND_PARCEL`, which checks everything again.
 
 use std::{
     io,
@@ -10,7 +11,7 @@ use std::{
     },
 };
 
-use tera_database::{Letter, MailPage, Mailbox, SendParcel, TakeParcel};
+use tera_database::{Attach, Attachment, Letter, MailPage, Mailbox, SendParcel, TakeParcel};
 use tera_datacenter::RuntimeCatalog;
 use tera_protocol::{opcode, packets::*, wire::Packet};
 
@@ -24,20 +25,83 @@ use crate::{
 
 /// The contract type of the client's mailbox window.
 const CONTRACT: i32 = 8;
+// The historical server's limits and prices. The GF client data has none of them.
 /// Mails from players a mailbox holds.
 const MOST_MAILS: u32 = 100;
-/// Days until a mail expires.
+const MOST_MONEY: i64 = 99_900_000_000;
+/// What any mail costs. Money and items add one percent of their worth.
+const BASE_FEE: i64 = 50;
+/// How long a mail lasts, how often expired ones are looked for, and how many go at once.
 const LIFETIME_S: i64 = 180 * 86_400;
+const SWEEP: std::time::Duration = std::time::Duration::from_secs(20);
+const SWEEP_SIZE: u32 = 50;
 /// The longest title and text, in UTF-16 units.
 const TITLE: usize = 64;
 const BODY: usize = 500;
 static NEXT_ID: AtomicI32 = AtomicI32::new(30_000);
 
-/// A parcel being written: its contract and the attached stack (instance, item, amount).
-#[derive(Clone, Copy)]
+/// Mails one request may name.
+const MOST_NAMED: usize = 100;
+
+/// The open mailbox window and the mail being written in it.
+#[derive(Clone, Default)]
 pub struct Draft {
     id: i32,
-    item: Option<(i64, u32, u32)>,
+    /// It may carry items and money (type 1).
+    parcel: bool,
+    items: Vec<Attachment>,
+    money: i64,
+}
+
+impl Draft {
+    /// Empties the draft; the window stays open.
+    fn clear(&mut self) {
+        self.items.clear();
+        self.money = 0;
+    }
+
+    /// What sending it costs besides the money inside.
+    fn fee(&self, catalog: &RuntimeCatalog) -> i64 {
+        let worth = |entry: &Attachment| {
+            i64::from(entry.amount).saturating_mul(catalog.items.buy_price(entry.item))
+        };
+        let items = self
+            .items
+            .iter()
+            .map(worth)
+            .fold(0_i64, i64::saturating_add);
+        BASE_FEE + self.money / 100 + items / 100
+    }
+
+    fn fee_frame(&self, catalog: &RuntimeCatalog) -> io::Result<Vec<u8>> {
+        S_SEND_PARCEL_TAX {
+            ContractId: self.id,
+            Fee: self.fee(catalog),
+        }
+        .encode()
+    }
+
+    fn money_frame(&self, success: bool) -> io::Result<Vec<u8>> {
+        S_SET_SEND_PARCEL_MONEY {
+            Success: success,
+            ContractId: self.id,
+            Money: self.money,
+        }
+        .encode()
+    }
+
+    /// Shows the emptied draft.
+    fn cleared_frames(&self, catalog: &RuntimeCatalog) -> io::Result<Vec<Vec<u8>>> {
+        Ok(vec![
+            S_SET_SEND_PARCEL_ITEM {
+                ContractId: self.id,
+                ..Default::default()
+            }
+            .encode()?,
+            self.money_frame(true)?,
+            self.fee_frame(catalog)?,
+        ])
+    }
 }
 
 pub async fn dispatch(
@@ -55,7 +119,10 @@ pub async fn dispatch(
                 return Ok(None);
             }
             let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
-            visit.contracts.parcel = Some(Draft { id, item: None });
+            visit.contracts.parcel = Some(Draft {
+                id,
+                ..Default::default()
+            });
             Ok(Some(vec![
                 S_REQUEST_CONTRACT {
                     SenderName: visit.character().Name.clone(),
@@ -115,6 +182,64 @@ pub async fn dispatch(
             frames.extend(taken.frames);
             Ok(Some(frames))
         }
+        opcode::C_RECV_PARCEL_EX => {
+            let request = C_RECV_PARCEL_EX::decode(packet)?;
+            if !is_open(visit, request.ContractId) {
+                return Ok(Some(Vec::new()));
+            }
+            let mut ids: Vec<u32> = request.Ids.into_iter().map(|entry| entry.Id).collect();
+            ids.truncate(MOST_NAMED);
+            let taken = take(db, catalog, visit, ids.clone()).await?;
+            let mut frames = vec![
+                S_RECV_PARCEL_EX {
+                    Parcels: ids
+                        .into_iter()
+                        .map(|id| TakenParcelEntry {
+                            Success: taken.ids.contains(&id),
+                            Id: id,
+                        })
+                        .collect(),
+                }
+                .encode()?,
+            ];
+            frames.extend(taken.frames);
+            Ok(Some(frames))
+        }
+        opcode::C_RECV_PARCEL_ALL => {
+            if !is_open(visit, C_RECV_PARCEL_ALL::decode(packet)?.ContractId) {
+                return Ok(Some(Vec::new()));
+            }
+            let ids = with_database(db.clone(), move |store| {
+                store.full_parcels(owner).map_err(io::Error::other)
+            })
+            .await?;
+            let all = ids.len();
+            let taken = take(db, catalog, visit, ids).await?;
+            let mut frames = vec![
+                S_RECV_PARCEL_ALL {
+                    Success: taken.ids.len() == all,
+                }
+                .encode()?,
+            ];
+            frames.extend(taken.frames);
+            Ok(Some(frames))
+        }
+        // Only cash on delivery goes back, and the client cannot ask for a price.
+        opcode::C_RETURN_PARCEL => {
+            let request = C_RETURN_PARCEL::decode(packet)?;
+            if !is_open(visit, request.ContractId) {
+                return Ok(Some(Vec::new()));
+            }
+            let mut frames = vec![
+                S_RETURN_PARCEL {
+                    Success: false,
+                    Id: request.Id,
+                }
+                .encode()?,
+            ];
+            frames.extend(system_message("SMT_PARCEL_CANT_SENDING_BACK", &[])?);
+            Ok(Some(frames))
+        }
         opcode::C_DELETE_PARCEL => {
             let request = C_DELETE_PARCEL::decode(packet)?;
             if !is_open(visit, request.ContractId) {
@@ -125,7 +250,8 @@ pub async fn dispatch(
             } else {
                 Mailbox::Received
             };
-            let ids: Vec<u32> = request.Ids.into_iter().map(|entry| entry.Id).collect();
+            let entries = request.Ids.into_iter().take(MOST_NAMED);
+            let ids: Vec<u32> = entries.map(|entry| entry.Id).collect();
             let all = with_database(db.clone(), move |store| {
                 store
                     .delete_parcels(owner, mailbox, &ids)
@@ -150,69 +276,60 @@ pub async fn dispatch(
             frames.push(counters(db, owner).await?);
             Ok(Some(frames))
         }
-        opcode::C_SET_SEND_PARCEL_ITEM => {
-            let request = C_SET_SEND_PARCEL_ITEM::decode(packet)?;
-            if let Some(draft) = &mut visit.contracts.parcel
-                && draft.id == request.ContractId
-            {
-                draft.item = (request.DbId != 0 && request.Amount > 0).then_some((
-                    request.DbId as i64,
-                    request.ItemId,
-                    request.Amount,
-                ));
-                if draft.item.is_some() && !catalog.items.is_tradable(request.ItemId) {
-                    draft.item = None;
-                    return system_message("SMT_CANNOT_PARCEL_THISITEM", &[]).map(Some);
-                }
+        opcode::C_SET_SEND_PARCEL_TYPE => {
+            let request = C_SET_SEND_PARCEL_TYPE::decode(packet)?;
+            let Some(draft) = draft(visit, request.ContractId) else {
+                return Ok(Some(Vec::new()));
+            };
+            // Type 2 is cash on delivery.
+            if !matches!(request.Type, 0 | 1) {
+                return Ok(Some(Vec::new()));
+            }
+            draft.parcel = request.Type == 1;
+            draft.clear();
+            draft.cleared_frames(&catalog).map(Some)
+        }
+        opcode::C_CLEAR_SEND_PARCEL => {
+            let request = C_CLEAR_SEND_PARCEL::decode(packet)?;
+            let Some(draft) = draft(visit, request.ContractId) else {
+                return Ok(Some(Vec::new()));
+            };
+            draft.parcel = false;
+            draft.clear();
+            Ok(Some(vec![draft.fee_frame(&catalog)?]))
+        }
+        opcode::C_CLOSE_SEND_PARCEL => {
+            let request = C_CLOSE_SEND_PARCEL::decode(packet)?;
+            if let Some(draft) = draft(visit, request.ContractId) {
+                draft.clear();
             }
             Ok(Some(Vec::new()))
         }
-        opcode::C_SEND_PARCEL => {
-            let request = C_SEND_PARCEL::decode(packet)?;
-            let Some(draft) = visit
-                .contracts
-                .parcel
-                .filter(|draft| draft.id == request.ContractId)
-            else {
-                return Ok(Some(Vec::new()));
-            };
-            let result = with_database(db.clone(), move |store| {
-                let attachments = draft
-                    .item
-                    .map(|(instance, item, amount)| store.attachment(instance, item, amount))
-                    .transpose()
-                    .map_err(io::Error::other)?;
-                let letter = Letter {
-                    recipient: request.Recipient.trim(),
-                    title: &cut(&request.Title, TITLE),
-                    body: &cut(&request.Body, BODY),
-                    money: 0,
-                    fee: 0,
-                    attachments: attachments.as_slice(),
-                };
-                store
-                    .send_parcel(owner, &letter, MOST_MAILS)
-                    .map_err(io::Error::other)
+        opcode::C_SET_SEND_PARCEL_MONEY => {
+            let request = C_SET_SEND_PARCEL_MONEY::decode(packet)?;
+            let purse = with_database(db, move |store| {
+                store.money(owner).map_err(io::Error::other)
             })
             .await?;
-            let message = match result {
-                SendParcel::Sent(_) => "SMT_SENDPARCEL_OK",
-                SendParcel::NoRecipient => "SMT_CANNOT_SENDPARCEL_NO_RECEIVER",
-                SendParcel::Myself => "SMT_CANNOT_SENDPARCEL_MYSELF",
-                SendParcel::Full => "SMT_CANNOT_SENDPARCEL_LIST_FULL",
-                SendParcel::NoMoney => "SMT_CANNOT_SENDPARCEL_LOW_MONEY",
-                SendParcel::BadItem => "SMT_CANNOT_PARCEL_THISITEM",
+            let Some(draft) = draft(visit, request.ContractId).filter(|draft| draft.parcel) else {
+                return Ok(Some(Vec::new()));
             };
-            let mut frames = system_message(message, &[])?;
-            if let SendParcel::Sent(target) = result {
-                notify(db.clone(), players, target).await?;
-                visit.contracts.parcel = None;
-                frames.push(cancelled(visit, draft.id)?);
-                if draft.item.is_some() {
-                    frames.extend(inventory::initial(db, catalog, visit).await?);
-                }
+            let accepted = (0..=purse.min(MOST_MONEY)).contains(&request.Money);
+            if accepted {
+                draft.money = request.Money;
             }
-            Ok(Some(frames))
+            Ok(Some(vec![
+                draft.money_frame(accepted)?,
+                draft.fee_frame(&catalog)?,
+            ]))
+        }
+        opcode::C_SET_SEND_PARCEL_ITEM => {
+            let request = C_SET_SEND_PARCEL_ITEM::decode(packet)?;
+            attach(db, &catalog, visit, request).await.map(Some)
+        }
+        opcode::C_SEND_PARCEL => {
+            let request = C_SEND_PARCEL::decode(packet)?;
+            send(db, catalog, players, visit, request).await.map(Some)
         }
         _ => Ok(None),
     }
@@ -220,11 +337,152 @@ pub async fn dispatch(
 
 /// Whether `contract` is the mailbox window this player has open.
 fn is_open(visit: &Visit, contract: i32) -> bool {
-    visit
-        .contracts
-        .parcel
-        .as_ref()
-        .is_some_and(|draft| draft.id == contract)
+    let window = visit.contracts.parcel.as_ref();
+    window.is_some_and(|draft| draft.id == contract)
+}
+
+/// The draft in the window `contract`, if it is open.
+fn draft(visit: &mut Visit, contract: i32) -> Option<&mut Draft> {
+    let window = visit.contracts.parcel.as_mut();
+    window.filter(|draft| draft.id == contract)
+}
+
+/// Puts an item into a slot of the draft, or takes copies out again when the amount is negative.
+async fn attach(
+    db: Database,
+    catalog: &RuntimeCatalog,
+    visit: &mut Visit,
+    request: C_SET_SEND_PARCEL_ITEM,
+) -> io::Result<Vec<Vec<u8>>> {
+    let owner = visit.character().Id;
+    let Some(draft) = draft(visit, request.ContractId).filter(|draft| draft.parcel) else {
+        return Ok(Vec::new());
+    };
+    let instance = request.DbId as i64;
+    let mut answer = S_SET_SEND_PARCEL_ITEM {
+        ContractId: draft.id,
+        DbId: instance,
+        ItemId: request.ItemId as i32,
+        Amount: request.Amount,
+        ..Default::default()
+    };
+    let mut frames = Vec::new();
+    if request.Amount < 0 {
+        // The client names copies of a stackable item by instance 0, as they were answered.
+        let removed = request.Amount.unsigned_abs();
+        let entry = draft.items.iter_mut().find(|entry| {
+            entry.item == request.ItemId
+                && (entry.instance == 0 || entry.instance == instance)
+                && entry.amount >= removed
+        });
+        if let Some(entry) = entry {
+            entry.amount -= removed;
+            answer.DbId = entry.instance;
+        } else {
+            answer.Success = false;
+        }
+        draft.items.retain(|entry| entry.amount > 0);
+    } else {
+        let wanted = Attachment {
+            instance,
+            item: request.ItemId,
+            amount: request.Amount as u32,
+        };
+        let letter = draft.items.clone();
+        let allowed = if catalog.items.is_tradable(request.ItemId) {
+            with_database(db, move |store| {
+                store
+                    .may_attach(owner, &letter, wanted)
+                    .map_err(io::Error::other)
+            })
+            .await?
+        } else {
+            Attach::Missing
+        };
+        match allowed {
+            Attach::Yes(added, enchant) => {
+                answer.DbId = added.instance;
+                answer.EnchantCount = enchant as i32;
+                let same = |entry: &&mut Attachment| {
+                    (entry.instance, entry.item) == (added.instance, added.item)
+                };
+                match draft.items.iter_mut().find(same) {
+                    Some(entry) => entry.amount += added.amount,
+                    None => draft.items.push(added),
+                }
+            }
+            Attach::Missing => {
+                answer.Success = false;
+                let name = format!("@item:{}", request.ItemId);
+                frames.extend(system_message(
+                    "SMT_CANNOT_PARCEL_THISITEM",
+                    &[("ItemName", &name)],
+                )?);
+            }
+            Attach::NoRoom => {
+                answer.Success = false;
+                frames.extend(system_message("SMT_GENERAL_CANT_REG_ITEM_LIMIT", &[])?);
+            }
+        }
+    }
+    frames.push(answer.encode()?);
+    frames.push(draft.fee_frame(catalog)?);
+    Ok(frames)
+}
+
+/// Sends the draft. The window stays open for the next letter; a refused one keeps its contents.
+async fn send(
+    db: Database,
+    catalog: Arc<RuntimeCatalog>,
+    players: &Players,
+    visit: &mut Visit,
+    request: C_SEND_PARCEL,
+) -> io::Result<Vec<Vec<u8>>> {
+    let owner = visit.character().Id;
+    let Some(draft) = draft(visit, request.ContractId).map(|draft| draft.clone()) else {
+        return Ok(Vec::new());
+    };
+    let fee = draft.fee(&catalog);
+    let (money, items) = (draft.money, draft.items);
+    let result = with_database(db.clone(), move |store| {
+        let letter = Letter {
+            recipient: request.Recipient.trim(),
+            title: &cut(&request.Title, TITLE),
+            body: &cut(&request.Body, BODY),
+            money,
+            fee,
+            attachments: &items,
+        };
+        store
+            .send_parcel(owner, &letter, MOST_MAILS)
+            .map_err(io::Error::other)
+    })
+    .await?;
+    let (error, message) = match result {
+        SendParcel::Myself => return system_message("SMT_CANNOT_SENDPARCEL_MYSELF", &[]),
+        SendParcel::Sent(_) => (0, "SMT_SENDPARCEL_OK"),
+        SendParcel::NoRecipient => (1, "SMT_CANNOT_SENDPARCEL_NO_RECEIVER"),
+        SendParcel::Full => (2, "SMT_CANNOT_SENDPARCEL_LIST_FULL"),
+        SendParcel::NoMoney => (3, "SMT_CANNOT_SENDPARCEL_LOW_MONEY"),
+        SendParcel::BadItem => (0, "SMT_SENDPARCEL_FAIL"),
+    };
+    let mut frames = vec![
+        S_SEND_PARCEL {
+            Success: matches!(result, SendParcel::Sent(_)),
+            Error: error,
+        }
+        .encode()?,
+    ];
+    frames.extend(system_message(message, &[])?);
+    if let SendParcel::Sent(target) = result {
+        notify(db.clone(), players, target).await?;
+        if let Some(draft) = &mut visit.contracts.parcel {
+            draft.clear();
+            frames.extend(draft.cleared_frames(&catalog)?);
+        }
+        frames.extend(inventory::initial(db, catalog, visit).await?);
+    }
+    Ok(frames)
 }
 
 /// `text` without what follows its first `most` UTF-16 units.
@@ -317,12 +575,17 @@ async fn take(
         let before = inventory::bag_snapshot(store, owner)?;
         let mut taken = Vec::new();
         let mut failure = None;
+        let several = ids.len() > 1;
         for id in ids {
             match store.claim_parcel(owner, id).map_err(io::Error::other)? {
                 TakeParcel::Taken { money, items } => taken.push((id, money, items)),
                 TakeParcel::AlreadyTaken => failure = Some("SMT_PARCEL_PE_PAID"),
                 TakeParcel::BagFull => failure = Some("SMT_INVEN_FULL"),
-                TakeParcel::Refused => failure = Some("SMT_CANNOT_RECEIVE_ITEM"),
+                // A letter among the selected mails is no reason to stop.
+                TakeParcel::Empty if several => {}
+                TakeParcel::Empty | TakeParcel::Refused => {
+                    failure = Some("SMT_CANNOT_RECEIVE_ITEM")
+                }
             }
             if failure.is_some() {
                 break;
@@ -386,6 +649,43 @@ pub(crate) async fn notify(db: Database, players: &Players, target: i32) -> io::
     let notice = counters(db, target).await?;
     if let Some(player) = players.lock().players.values().find(|p| p.id == target) {
         let _ = player.mailbox.try_send(notice);
+    }
+    Ok(())
+}
+
+/// Removes expired mails until `closing` changes.
+pub(crate) async fn sweep(
+    db: Database,
+    players: Players,
+    mut closing: tokio::sync::watch::Receiver<bool>,
+) {
+    let mut interval = tokio::time::interval(SWEEP);
+    interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    loop {
+        tokio::select! {
+            _ = closing.changed() => break,
+            _ = interval.tick() => {}
+        }
+        if let Err(error) = expire(db.clone(), &players).await {
+            tracing::warn!("Expired mail: {error}");
+        }
+    }
+}
+
+async fn expire(db: Database, players: &Players) -> io::Result<()> {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |time| time.as_secs() as i64);
+    let recipients: std::collections::BTreeSet<i32> = with_database(db.clone(), move |store| {
+        store
+            .expire_parcels(now - LIFETIME_S, SWEEP_SIZE)
+            .map_err(io::Error::other)
+    })
+    .await?
+    .into_iter()
+    .collect();
+    for recipient in recipients {
+        notify(db.clone(), players, recipient).await?;
     }
     Ok(())
 }

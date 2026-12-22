@@ -109,6 +109,9 @@ pub struct ItemCatalog {
     /// `ItemData@maxStack` of items that stack (above 1).
     #[serde(default, serialize_with = "serialize_ordered")]
     pub(crate) max_stacks: HashMap<u32, u32>,
+    /// `ItemData@buyPrice` of items players can pass on, without fractions.
+    #[serde(default, serialize_with = "serialize_ordered")]
+    pub(crate) buy_prices: HashMap<u32, i64>,
     #[serde(skip)]
     use_effects: HashMap<u32, ItemUseEffect>,
     /// Drops that take effect when picked up (`combatItemType="IMMEDIATE"`, such as motes).
@@ -216,6 +219,7 @@ impl ItemCatalog {
             rare_grades: HashMap::new(),
             untradable: BTreeSet::new(),
             max_stacks: HashMap::new(),
+            buy_prices: HashMap::new(),
             equipment: equipment
                 .into_iter()
                 .map(|row| (row.item_id, row.item_level))
@@ -257,6 +261,12 @@ impl ItemCatalog {
     /// stack.
     pub fn max_stack(&self, template: u32) -> u32 {
         self.max_stacks.get(&template).copied().unwrap_or(1)
+    }
+
+    /// What one copy of a tradable `template` is worth (`ItemData@buyPrice`): the mail fee
+    /// depends on it.
+    pub fn buy_price(&self, template: u32) -> i64 {
+        self.buy_prices.get(&template).copied().unwrap_or_default()
     }
 
     /// Whether the catalog knows stack sizes at all. Every catalog built from the client does.

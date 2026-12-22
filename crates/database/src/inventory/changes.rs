@@ -222,6 +222,18 @@ pub(crate) fn remove_items(
     Ok(amount == 0)
 }
 
+/// Copies of `item` in the bag that are neither bound, enchanted nor worn.
+pub(crate) fn plain_copies(connection: &Connection, owner: i32, item: u32) -> Result<u64> {
+    let held: i64 = connection.query_row(
+        "SELECT COALESCE(SUM(amount),0) FROM inventory_items
+         WHERE character_id=?1 AND container=0 AND item_id=?2 AND enchant=0 AND soulbound=0
+           AND NOT EXISTS (SELECT 1 FROM equipment_wear WHERE instance=db_id)",
+        params![owner, item],
+        |row| row.get(0),
+    )?;
+    Ok(held.max(0) as u64)
+}
+
 /// Takes `amount` plain copies of `item` out of the bag's stacks: none that is bound, enchanted or
 /// worn. `false` when the bag has fewer; the caller rolls back.
 pub(crate) fn take_plain(tx: &impl WriteScope, owner: i32, item: u32, amount: u32) -> Result<bool> {
