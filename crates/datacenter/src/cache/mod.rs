@@ -75,8 +75,35 @@ pub struct InventoryExpansion {
     pub pocket_tickets: Vec<u32>,
 }
 
+/// What dismantling an item gives (`DecompositionData`).
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct Decomposition {
+    pub id: u32,
+    pub fixed: Vec<FixedOutput>,
+}
+
+impl Decomposition {
+    /// Fixed outputs of an item at `enchant`.
+    pub fn fixed_at(&self, enchant: u32) -> impl Iterator<Item = &FixedOutput> {
+        self.fixed
+            .iter()
+            .filter(move |output| output.enchant == enchant)
+    }
+}
+
+/// An output every item at `enchant` gives.
+#[derive(Clone, Copy, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct FixedOutput {
+    pub enchant: u32,
+    pub item_id: u32,
+    pub amount: u32,
+}
+
 #[derive(Default)]
 pub struct RuntimeCatalog {
+    decompositions: HashMap<u32, Decomposition>,
     pub inventory_expansion: InventoryExpansion,
     pub workshop: Workshop,
     pub items: ItemCatalog,
@@ -238,6 +265,12 @@ struct CompanionRegistration {
 }
 
 impl RuntimeCatalog {
+    /// What dismantling `item` gives; `None` for items that cannot be dismantled.
+    pub fn decomposition(&self, item: u32) -> Option<&Decomposition> {
+        self.decompositions
+            .get(self.items.decompositions.get(&item)?)
+    }
+
     /// Counts after deserialization, filtering and key collisions.
     pub fn projection_counts(&self) -> BTreeMap<&'static str, usize> {
         BTreeMap::from([

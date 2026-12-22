@@ -469,6 +469,80 @@ packet S_RESULT_EVOLUTION {
     uint32 ResultEnchant;
 }
 
+# Dismantling (contract type 90). The client asks for several items at once and the replies
+# list what the server accepted.
+struct DismantleItem {
+    uint64 DbId;
+    int32 ItemId;
+    int32 Amount;
+}
+
+packet C_RQ_ADD_ITEM_TO_DECOMPOSITION_CONTRACT {
+    stamp Stamp;
+    array<DismantleItem> Items;
+    int32 ContractId;
+}
+
+# The client adds every listed item and reads no result, so refused items are left out. The
+# historical packet may carry more fields before the first item; the client does not read them.
+packet S_RP_ADD_ITEM_TO_DECOMPOSITION_CONTRACT {
+    array<DismantleItem> Items;
+}
+
+packet C_RQ_UPDATE_ITEM_TO_DECOMPOSITION_CONTRACT {
+    stamp Stamp;
+    int32 ContractId;
+    uint64 DbId;
+    int32 ItemId;
+    int32 Amount;
+}
+
+# `Amount` is added to the amount the window shows.
+packet S_RP_UPDATE_ITEM_TO_DECOMPOSITION_CONTRACT {
+    bool Success;
+    int32 ContractId;
+    uint64 DbId;
+    int32 ItemId;
+    int32 Amount;
+}
+
+packet C_RQ_DEL_ITEM_FROM_DECOMPOSITION_CONTRACT {
+    int32 ContractId;
+    uint64 DbId;
+    int32 ItemId;
+}
+
+packet S_RP_DEL_ITEM_FROM_DECOMPOSITION_CONTRACT {
+    bool Success;
+    int32 ContractId;
+    uint64 DbId;
+    int32 ItemId;
+}
+
+packet C_RQ_START_SOCIAL_ON_PROGRESS_DECOMPOSITION {
+    int32 ContractId;
+}
+
+packet S_RP_START_SOCIAL_ON_PROGRESS_DECOMPOSITION {
+    bool Success;
+    int32 ContractId;
+}
+
+packet C_RQ_COMMIT_DECOMPOSITION_CONTRACT {
+    int32 ContractId;
+}
+
+struct DismantledItem {
+    uint64 DbId;
+}
+
+# The listed items leave the window.
+packet S_RP_COMMIT_DECOMPOSITION_CONTRACT {
+    array<DismantledItem> Items;
+    bool Success;
+    int32 ContractId;
+}
+
 packet C_REQUEST_ENCHANT {
     int32 ContractId;
     uint64 DbId;

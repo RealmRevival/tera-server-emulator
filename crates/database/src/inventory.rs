@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 pub(crate) mod changes;
+mod dismantling;
 pub(crate) mod expansion;
 mod vault;
 mod workshop;
@@ -10,6 +11,7 @@ use std::collections::{HashMap, HashSet};
 use rusqlite::{OptionalExtension, Result, Row, TransactionBehavior, params};
 
 use crate::Store;
+pub use dismantling::{DismantleInput, DismantleOutcome, DismantleOutput};
 pub use expansion::{ExpandOutcome, ExpansionCost};
 
 #[derive(Clone, Copy, PartialEq, Eq)]

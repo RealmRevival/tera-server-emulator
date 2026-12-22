@@ -117,6 +117,40 @@ pub fn evolution(item_id: u32, enchant: u32) -> Option<&'static Evolution> {
         .get(&(item_id, enchant))
 }
 
+/// An item dismantling may give at random (`progression/dismantle_random.tsv`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct RandomOutput {
+    pub item_id: u32,
+    /// Share of the draws that give this item; the outputs of a group add up to 1.
+    pub probability: f64,
+    pub min: u32,
+    pub max: u32,
+}
+
+/// Random outputs of the dismantling row `decomposition_id` for an item at `enchant`. Each
+/// dismantled item gives exactly one of them. Empty for groups with fixed outputs only.
+pub fn dismantle_random_outputs(decomposition_id: u32, enchant: u32) -> &'static [RandomOutput] {
+    static TABLE: OnceLock<HashMap<(u32, u32), Vec<RandomOutput>>> = OnceLock::new();
+    TABLE
+        .get_or_init(|| {
+            let mut table: HashMap<(u32, u32), Vec<RandomOutput>> = HashMap::new();
+            for row in rows(crate::tables::DISMANTLE_RANDOM) {
+                table
+                    .entry((row.get(0), row.get(1)))
+                    .or_default()
+                    .push(RandomOutput {
+                        item_id: row.get(2),
+                        probability: row.get(3),
+                        min: row.get(4),
+                        max: row.get(5),
+                    });
+            }
+            table
+        })
+        .get(&(decomposition_id, enchant))
+        .map_or(&[], Vec::as_slice)
+}
+
 /// One item a world merchant sells (`services/merchant_items.tsv`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct MerchantItem {

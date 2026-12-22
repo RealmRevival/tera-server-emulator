@@ -4,6 +4,7 @@ pub(crate) mod channels;
 pub(crate) mod companions;
 pub(crate) mod consumables;
 pub(crate) mod dialog;
+pub(crate) mod dismantling;
 pub(crate) mod duel;
 pub(crate) mod dungeons;
 pub(crate) mod enchanting;
@@ -224,6 +225,11 @@ impl Registry {
             C_START_EVOLUTION => C_START_EVOLUTION => Enchanting,
             C_REQUEST_EVOLUTION => C_REQUEST_EVOLUTION => Enchanting,
             C_EXPAND_INVEN_POCKET => C_EXPAND_INVEN_POCKET => Enchanting,
+            C_RQ_ADD_ITEM_TO_DECOMPOSITION_CONTRACT => C_RQ_ADD_ITEM_TO_DECOMPOSITION_CONTRACT => Enchanting,
+            C_RQ_UPDATE_ITEM_TO_DECOMPOSITION_CONTRACT => C_RQ_UPDATE_ITEM_TO_DECOMPOSITION_CONTRACT => Enchanting,
+            C_RQ_DEL_ITEM_FROM_DECOMPOSITION_CONTRACT => C_RQ_DEL_ITEM_FROM_DECOMPOSITION_CONTRACT => Enchanting,
+            C_RQ_START_SOCIAL_ON_PROGRESS_DECOMPOSITION => C_RQ_START_SOCIAL_ON_PROGRESS_DECOMPOSITION => Enchanting,
+            C_RQ_COMMIT_DECOMPOSITION_CONTRACT => C_RQ_COMMIT_DECOMPOSITION_CONTRACT => Enchanting,
             C_REQUEST_CONTRACT => C_REQUEST_CONTRACT => Mail,
             C_CANCEL_CONTRACT => C_CANCEL_CONTRACT => Mail,
             C_SET_SEND_PARCEL_ITEM => C_SET_SEND_PARCEL_ITEM => Mail,

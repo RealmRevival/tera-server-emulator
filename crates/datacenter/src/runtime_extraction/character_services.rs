@@ -8,7 +8,7 @@ use std::{
 
 use serde::Serialize;
 
-use crate::{Document, cache::QuestItemAmount, export::write_json};
+use crate::{Decomposition, Document, FixedOutput, cache::QuestItemAmount, export::write_json};
 
 use super::{class_index, fields, first_child, rows, sheets};
 
@@ -41,6 +41,7 @@ pub(crate) fn write(
         "inventory_expansion",
         &inventory_expansion(doc)?,
     )?;
+    write_table(directory, counts, "decompositions", &decompositions(doc)?)?;
     write_table(directory, counts, "skill_polishing", &skill_polishing(doc)?)?;
     write_table(
         directory,
@@ -296,6 +297,41 @@ fn enchant_profiles(doc: &Document) -> io::Result<Vec<EnchantProfile>> {
     Ok(profiles.into_values().collect())
 }
 
+/// What dismantling an item gives (`DecompositionData`): the fixed outputs per enchant. The
+/// client data names the random outputs without their chances and amounts.
+fn decompositions(doc: &Document) -> io::Result<Vec<Decomposition>> {
+    let mut found = Vec::new();
+    for sheet in sheets(doc, "DecompositionData")? {
+        for row in doc.children(sheet)? {
+            let id = fields(doc, Some(row))?.number("id");
+            if id == 0 {
+                continue;
+            }
+            let mut fixed = Vec::new();
+            for group in doc.children(row)? {
+                if doc.name(group)? != "FixedOutput" {
+                    continue;
+                }
+                // A group without an enchant is for items at +0.
+                let enchant = fields(doc, Some(group))?.number("enchantStep");
+                for output in doc.children(group)? {
+                    let attrs = fields(doc, Some(output))?;
+                    let (item_id, amount) = (attrs.number("templateId"), attrs.number("amount"));
+                    if item_id > 0 && amount > 0 {
+                        fixed.push(FixedOutput {
+                            enchant,
+                            item_id,
+                            amount,
+                        });
+                    }
+                }
+            }
+            found.push(Decomposition { id, fixed });
+        }
+    }
+    Ok(found)
+}
+
 /// One price of `InventoryExpansionCost`: `Container` 0 is the bag, 1 an extra pocket;
 /// `Tickets` tells ticket amounts from money.
 #[derive(Serialize)]
@@ -411,4 +447,95 @@ fn skill_polishing(doc: &Document) -> io::Result<Vec<SkillPolishing>> {
         }
     }
     Ok(polishing.into_values().collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::StringTable;
+
+    #[test]
+    fn dismantling_rows_keep_fixed_outputs_by_enchant() {
+        let words = |rows: &[&[u32]]| -> Vec<u8> {
+            rows.concat()
+                .into_iter()
+                .flat_map(u32::to_le_bytes)
+                .collect()
+        };
+        // Name, attributes from, attribute count, children from, child count.
+        let element = |name: u32, attrs: u32, count: u32, children: u32, size: u32| {
+            [name, count | size << 16, attrs << 16, 0, children << 16, 0]
+        };
+        let mut bytes = words(&[
+            &element(0, 0, 0, 1, 1),
+            &element(1, 0, 0, 2, 2),
+            // Row 52: a group without an enchant. Row 53: +2 and a random group.
+            &element(2, 0, 1, 4, 1),
+            &element(2, 1, 1, 5, 2),
+            &element(3, 0, 0, 7, 1),
+            &element(3, 2, 1, 8, 1),
+            &element(4, 0, 0, 9, 1),
+            &element(5, 3, 2, 0, 0),
+            &element(5, 5, 2, 0, 0),
+            &element(5, 7, 1, 0, 0),
+        ]);
+        let attributes = bytes.len();
+        bytes.extend(words(&[
+            &[6 | 1 << 16, 52, 0],
+            &[6 | 1 << 16, 53, 0],
+            &[7 | 1 << 16, 2, 0],
+            &[8 | 1 << 16, 98522, 0],
+            &[9 | 1 << 16, 5, 0],
+            &[8 | 1 << 16, 98675, 0],
+            &[9 | 1 << 16, 7, 0],
+            &[8 | 1 << 16, 98679, 0],
+        ]));
+        let names = bytes.len();
+        let mut addresses = Vec::new();
+        for name in [
+            "DecompositionData",
+            "Decomposition",
+            "FixedOutput",
+            "RandomOutput",
+            "Output",
+            "id",
+            "enchantStep",
+            "templateId",
+            "amount",
+        ] {
+            let offset = ((bytes.len() - names) / 2) as u16;
+            addresses.extend([0, 0]);
+            addresses.extend(offset.to_le_bytes());
+            bytes.extend(name.encode_utf16().chain([0]).flat_map(u16::to_le_bytes));
+        }
+        let table = bytes.len();
+        bytes.extend(addresses);
+        let end = bytes.len();
+        let doc = Document {
+            bytes,
+            version: 1,
+            elements: std::iter::once(0..attributes).collect(),
+            attributes: std::iter::once(attributes..names).collect(),
+            names: StringTable {
+                segments: std::iter::once(names..table).collect(),
+                addresses: table..end,
+            },
+            strings: StringTable {
+                segments: Default::default(),
+                addresses: 0..0,
+            },
+        };
+        let rows: Vec<_> = decompositions(&doc)
+            .unwrap()
+            .into_iter()
+            .map(|row| {
+                let fixed = row.fixed.iter();
+                let fixed: Vec<_> = fixed
+                    .map(|output| (output.enchant, output.item_id, output.amount))
+                    .collect();
+                (row.id, fixed)
+            })
+            .collect();
+        assert_eq!(rows, [(52, vec![(0, 98522, 5)]), (53, vec![(2, 98675, 7)])]);
+    }
 }

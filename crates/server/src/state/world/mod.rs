@@ -142,6 +142,7 @@ pub struct Contracts {
     pub(crate) warehouse: Option<i32>,
     pub enchant: Option<(i32, u64)>,
     pub(crate) evolution: Option<i32>,
+    pub(crate) dismantling: Option<crate::handlers::dismantling::Dismantling>,
     pub(crate) expansion: Option<i32>,
     pub(crate) parcel: Option<crate::handlers::mail::Draft>,
     pub ingame_store: Option<i32>,

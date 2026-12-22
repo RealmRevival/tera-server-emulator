@@ -144,6 +144,36 @@ fn registered_tables_have_unique_paths_headers_and_consistent_width() {
 }
 
 #[test]
+fn random_dismantling_outputs_form_whole_groups() {
+    let mut groups = std::collections::BTreeSet::new();
+    for line in tables::DISMANTLE_RANDOM.text.lines().skip(1) {
+        let mut cells = line
+            .trim()
+            .split('\t')
+            .map(|cell| cell.parse::<f64>().unwrap());
+        groups.insert((cells.next().unwrap() as u32, cells.next().unwrap() as u32));
+    }
+    assert_eq!(groups.len(), 107);
+    for (row, enchant) in groups {
+        let outputs = dismantle_random_outputs(row, enchant);
+        let total: f64 = outputs.iter().map(|output| output.probability).sum();
+        assert!((total - 1.0).abs() < 1e-9, "{row} +{enchant}: {total}");
+        assert!(outputs.iter().all(|o| 0 < o.min && o.min <= o.max));
+    }
+    let costume = dismantle_random_outputs(6, 0);
+    assert_eq!(
+        costume,
+        [RandomOutput {
+            item_id: 202452,
+            probability: 1.0,
+            min: 600,
+            max: 800
+        }]
+    );
+    assert!(dismantle_random_outputs(6, 1).is_empty());
+}
+
+#[test]
 fn gameplay_registry_covers_every_tsv() {
     use std::{
         collections::BTreeSet,

@@ -106,6 +106,19 @@ pub struct ItemCatalog {
     /// Items players cannot pass on (`ItemData@tradable="false"`).
     #[serde(default)]
     pub(crate) untradable: BTreeSet<u32>,
+    /// Items players cannot destroy or dismantle (`ItemData@destroyable="false"`).
+    #[serde(default)]
+    pub(crate) indestructible: BTreeSet<u32>,
+    /// `ItemData@maxStack` of items that stack (above 1).
+    #[serde(default, serialize_with = "serialize_ordered")]
+    pub(crate) max_stacks: HashMap<u32, u32>,
+    /// `ItemData@slotLimit` above zero: how many full stacks a character may own.
+    #[serde(default, serialize_with = "serialize_ordered")]
+    pub(crate) stack_limits: HashMap<u32, u32>,
+    /// `DecompositionData` row each item names (`ItemData@decompositionId`). Some rows do not
+    /// exist.
+    #[serde(default, serialize_with = "serialize_ordered")]
+    pub(crate) decompositions: HashMap<u32, u32>,
     #[serde(skip)]
     use_effects: HashMap<u32, ItemUseEffect>,
     /// Drops that take effect when picked up (`combatItemType="IMMEDIATE"`, such as motes).
@@ -212,6 +225,10 @@ impl ItemCatalog {
             passivities: HashMap::new(),
             rare_grades: HashMap::new(),
             untradable: BTreeSet::new(),
+            indestructible: BTreeSet::new(),
+            max_stacks: HashMap::new(),
+            stack_limits: HashMap::new(),
+            decompositions: HashMap::new(),
             equipment: equipment
                 .into_iter()
                 .map(|row| (row.item_id, row.item_level))
@@ -247,6 +264,24 @@ impl ItemCatalog {
     /// Whether players may pass `template` on to each other (`ItemData@tradable`).
     pub fn is_tradable(&self, template: u32) -> bool {
         !self.untradable.contains(&template)
+    }
+
+    /// Whether players may destroy or dismantle `template` (`ItemData@destroyable`).
+    pub fn is_destroyable(&self, template: u32) -> bool {
+        !self.indestructible.contains(&template)
+    }
+
+    /// The most one stack of `template` holds (`ItemData@maxStack`): 1 for items that do not
+    /// stack.
+    pub fn max_stack(&self, template: u32) -> u32 {
+        self.max_stacks.get(&template).copied().unwrap_or(1)
+    }
+
+    /// The most a character may own of `template` (`ItemData@slotLimit` full stacks), if
+    /// limited.
+    pub fn own_limit(&self, template: u32) -> Option<u64> {
+        let stacks = u64::from(*self.stack_limits.get(&template)?);
+        Some(stacks * u64::from(self.max_stack(template)))
     }
 
     /// Gear: an item with an equipment level and no use cooldown (consumables have one).

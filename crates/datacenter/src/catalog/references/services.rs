@@ -25,7 +25,7 @@ pub(super) fn check(
     index: &Index,
     findings: &mut Vec<MissingReference>,
 ) -> io::Result<()> {
-    count("service tables", 12, manifest.service_tables.len())?;
+    count("service tables", 13, manifest.service_tables.len())?;
     for (name, file, field) in [
         ("enchant_profiles", "enchant_profiles.json", "Id"),
         ("skill_polishing", "skill_polishing.json", "Id"),
@@ -101,6 +101,19 @@ pub(super) fn check(
                 findings,
                 (achievements.name, key, "RewardItems"),
                 ("item index", id(item.item_id), &index.items),
+            );
+        }
+    }
+    let decompositions = service(directory, manifest, "decompositions", "decompositions.json")?;
+    let mut keys = Keys::new();
+    for row in decompositions.json::<crate::Decomposition>()? {
+        let key = id(row.id);
+        decompositions.unique(&mut keys, key)?;
+        for output in row.fixed {
+            reference(
+                findings,
+                (decompositions.name, key, "Fixed"),
+                ("item index", id(output.item_id), &index.items),
             );
         }
     }

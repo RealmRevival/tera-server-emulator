@@ -120,6 +120,81 @@ pub mod packets {
             (evolution.ContractId, evolution.DbId, evolution.ItemId),
             (9, id, 88)
         );
+        let raise: C_RQ_UPDATE_ITEM_TO_DECOMPOSITION_CONTRACT =
+            request(true, &[&int(9), &id.to_le_bytes(), &int(88), &int(3)]);
+        assert_eq!(
+            (raise.ContractId, raise.DbId, raise.ItemId, raise.Amount),
+            (9, id, 88, 3)
+        );
+        let drop: C_RQ_DEL_ITEM_FROM_DECOMPOSITION_CONTRACT =
+            request(false, &[&int(9), &id.to_le_bytes(), &int(88)]);
+        assert_eq!((drop.ContractId, drop.DbId, drop.ItemId), (9, id, 88));
+        let start: C_RQ_START_SOCIAL_ON_PROGRESS_DECOMPOSITION = request(false, &[&int(9)]);
+        assert_eq!(start.ContractId, 9);
+        let commit: C_RQ_COMMIT_DECOMPOSITION_CONTRACT = request(false, &[&int(9)]);
+        assert_eq!(commit.ContractId, 9);
+    }
+
+    #[test]
+    fn gf_dismantling_layouts() {
+        let id = 0x0102_0304_0506_0708_u64;
+        let words = |values: &[u16]| {
+            values
+                .iter()
+                .flat_map(|value| value.to_le_bytes())
+                .collect::<Vec<_>>()
+        };
+        let item = |here: u16, next: u16, item: i32, amount: i32| {
+            [
+                words(&[here, next]),
+                id.to_le_bytes().to_vec(),
+                item.to_le_bytes().to_vec(),
+                amount.to_le_bytes().to_vec(),
+            ]
+            .concat()
+        };
+        // Two items in one request: count at 12, first item at 14, contract at 16.
+        let mut add = words(&[60, C_RQ_ADD_ITEM_TO_DECOMPOSITION_CONTRACT::OPCODE]);
+        add.extend([7, 0, 0, 0, 0xef, 0xbe, 0xad, 0xde]);
+        add.extend(words(&[2, 20]));
+        add.extend(9_i32.to_le_bytes());
+        add.extend(item(20, 40, 88, 3));
+        add.extend(item(40, 0, 89, 1));
+        let add = C_RQ_ADD_ITEM_TO_DECOMPOSITION_CONTRACT::decode(&add).unwrap();
+        assert_eq!(add.ContractId, 9);
+        let items: Vec<_> = add
+            .Items
+            .iter()
+            .map(|item| (item.DbId, item.ItemId, item.Amount))
+            .collect();
+        assert_eq!(items, [(id, 88, 3), (id, 89, 1)]);
+
+        // Where the client reads the replies: arrays by the offset at 6, flags at 4 or 8.
+        let added = S_RP_ADD_ITEM_TO_DECOMPOSITION_CONTRACT {
+            Items: add.Items[..1].to_vec(),
+        };
+        let added = added.encode().unwrap();
+        assert_eq!(added[6..8], [8, 0]);
+        assert_eq!(added[8..], item(8, 0, 88, 3));
+        let updated = S_RP_UPDATE_ITEM_TO_DECOMPOSITION_CONTRACT {
+            Success: true,
+            ContractId: 9,
+            DbId: id,
+            ItemId: 88,
+            Amount: 3,
+        };
+        let updated = updated.encode().unwrap();
+        assert_eq!((updated.len(), updated[4]), (25, 1));
+        assert_eq!(updated[9..17], id.to_le_bytes());
+        assert_eq!(updated[17..25], [88, 0, 0, 0, 3, 0, 0, 0]);
+        let committed = S_RP_COMMIT_DECOMPOSITION_CONTRACT {
+            Items: vec![DismantledItem { DbId: id }],
+            Success: true,
+            ContractId: 9,
+        };
+        let committed = committed.encode().unwrap();
+        assert_eq!((&committed[6..8], committed[8]), (&[13, 0][..], 1));
+        assert_eq!(committed[17..25], id.to_le_bytes());
     }
 }
 

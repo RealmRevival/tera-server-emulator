@@ -1,5 +1,23 @@
 # TERA GF 115.02 Network & Launcher Protocol
 
+## Dismantling, contract type 90 (2026-12-22)
+
+Read from the client's own packet writers and handlers; no desktop run has confirmed it. Offsets count from the start of the frame.
+
+| Packet | Layout |
+| --- | --- |
+| `C_RQ_ADD_ITEM_TO_DECOMPOSITION_CONTRACT` | stamp, item array, contract at 16; an item is instance (64-bit), template and amount. Earlier builds sent one item without an array. |
+| `C_RQ_UPDATE_ITEM_TO_DECOMPOSITION_CONTRACT` | stamp, contract, instance, template, amount to add |
+| `C_RQ_DEL_ITEM_FROM_DECOMPOSITION_CONTRACT` | contract, instance, template; no stamp |
+| `C_RQ_START_SOCIAL_ON_PROGRESS_DECOMPOSITION`, `C_RQ_COMMIT_DECOMPOSITION_CONTRACT` | contract; no stamp |
+| `S_RP_ADD_ITEM_TO_DECOMPOSITION_CONTRACT` | item array. The client adds every entry and reads no result, so refused items are left out. **Unknown:** the bytes between the array header and the first item. The client finds the first item by its offset and never reads them; the emulator sends none. |
+| `S_RP_UPDATE_ITEM_TO_DECOMPOSITION_CONTRACT` | success, contract, instance, template, amount. The client adds the amount to the one it shows. |
+| `S_RP_DEL_ITEM_FROM_DECOMPOSITION_CONTRACT` | success, contract, instance, template |
+| `S_RP_START_SOCIAL_ON_PROGRESS_DECOMPOSITION` | success, contract. A success starts the client's progress bar (`DecompositionData@progressTime`), and the client commits when it ends. |
+| `S_RP_COMMIT_DECOMPOSITION_CONTRACT` | array of instances, success, contract. A success takes the listed instances out of the window. |
+
+The client does not read the contract in the replies, nor the template in the removal reply; their places follow the historical server.
+
 ## Send counter and checksum of client requests (2026-12-22)
 
 - Static reading of the GF `115.02` client: many request writers store a 32-bit counter, raised once per request, right after the header, and a 32-bit checksum of the finished packet behind it. The schemas call the pair `stamp`. The server skips both values and does not verify the checksum.
