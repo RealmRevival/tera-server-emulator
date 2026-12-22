@@ -8,7 +8,8 @@ use std::{
 use tera_datacenter::{QuestNpc, RuntimeCatalog};
 use tera_protocol::{
     packets::{
-        S_ACTION_STAGE, S_DIALOG_EVENT, S_NPC_LOCATION, S_NPC_STATUS, S_SOCIAL_CANCEL, S_SPAWN_USER,
+        S_ACTION_STAGE, S_DIALOG_EVENT, S_EACH_SKILL_RESULT, S_NPC_LOCATION, S_NPC_STATUS,
+        S_SOCIAL_CANCEL, S_SPAWN_USER,
     },
     wire::Packet,
 };
@@ -336,12 +337,131 @@ fn a_finishing_abnormality_changes_hp_and_can_destroy_its_holder() {
     assert!(!registry.npcs[&raider].alive);
 }
 
+fn stepstone_catalog() -> RuntimeCatalog {
+    let path = std::env::var_os("TERA_TEST_CATALOG")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| {
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/game_data")
+        });
+    let mut catalog = RuntimeCatalog::from_cache(&path).unwrap();
+    catalog.load_embedded_world_content().unwrap();
+    catalog
+}
+
+#[test]
+#[ignore = "requires a locally generated GF 115.02 catalog"]
+fn emun_damages_a_player_engaged_enemy_in_shadetree() {
+    let catalog = Arc::new(stepstone_catalog());
+    let space = WorldSpace::Solo(9828, 1);
+    let mut registry = NpcRegistry::default();
+    registry.attach_catalog(catalog.clone());
+    let quest = tera_database::SavedQuest {
+        id: 59906,
+        step: 3,
+        progress: 0,
+        target_count: 1,
+        completed: false,
+        terminal_task: None,
+    };
+    let origin = [18453.52, 8866.715, -3399.898];
+    let mut visible = std::collections::HashSet::new();
+    registry.spawn_near(
+        space,
+        &catalog,
+        origin,
+        &mut visible,
+        &std::collections::HashMap::from([(quest.id, &quest)]),
+    );
+    let emun = find(
+        &registry,
+        QuestNpc {
+            hunting_zone_id: 828,
+            template_id: 102,
+        },
+    );
+    assert!(visible.contains(&emun));
+    // The sentry beside Emun is the player's target, independent of the ally AI.
+    let sentry = QuestNpc {
+        hunting_zone_id: 828,
+        template_id: 5006,
+    };
+    let distance = |npc: &super::super::SpawnedNpc| super::super::dist_sq_2d(origin, npc.xyz);
+    let enemy = registry
+        .npcs
+        .values()
+        .filter(|npc| npc.template.key == sentry)
+        .min_by(|a, b| distance(a).total_cmp(&distance(b)))
+        .unwrap()
+        .game_id;
+    assert!(visible.contains(&enemy));
+    assert_assist(registry, space, origin, visible, emun, enemy);
+}
+
+#[test]
+fn guard_assists_without_taking_aggro_from_the_player() {
+    let catalog = Arc::new(guard_catalog());
+    let space = WorldSpace::Shared(ZONE);
+    let mut registry = NpcRegistry::default();
+    registry.attach_catalog(catalog.clone());
+    registry.ensure_space(space, &catalog);
+    let guard = find(&registry, GUARD);
+    let enemy = find(&registry, RAIDER);
+    let visible = registry.npcs.keys().copied().collect();
+    assert_assist(registry, space, [50.0, 0.0, 0.0], visible, guard, enemy);
+}
+
+fn assert_assist(
+    mut registry: NpcRegistry,
+    space: WorldSpace,
+    origin: [f32; 3],
+    visible: std::collections::HashSet<u64>,
+    ally: u64,
+    enemy: u64,
+) {
+    registry.enable_impact_deadlines();
+    let (players, mut inbox) = watcher(&registry);
+    {
+        let mut online = players.lock();
+        let player = online.players.get_mut(&1).unwrap();
+        player.zone = space.zone_id();
+        player.visible_npcs = visible;
+        [player.x, player.y, player.z] = origin;
+        player.hp = 10000;
+        player.max_hp = player.hp;
+    }
+    registry.apply_damage(space, enemy, 1, 1).unwrap();
+    let hp = registry.npcs[&enemy].hp;
+    let usage = crate::fallbacks::Usage::default();
+    let deadline = Instant::now() + Duration::from_secs(8);
+    loop {
+        registry.dispatch_impacts(&players, None);
+        registry.tick(&players, &usage, None);
+        while let Ok(frame) = inbox.try_recv() {
+            if u16::from_le_bytes([frame[2], frame[3]]) == S_EACH_SKILL_RESULT::OPCODE {
+                let hit = S_EACH_SKILL_RESULT::decode(&frame).unwrap();
+                if hit.Source == ally && hit.Target == enemy && hit.Value > 0 {
+                    assert!(registry.npcs[&enemy].hp < hp);
+                    assert_eq!(registry.npcs[&enemy].aggro_target, Some(1));
+                    return;
+                }
+            }
+        }
+        let npc = &registry.npcs[&ally];
+        assert!(
+            Instant::now() < deadline,
+            "Ally failed to hit {enemy}, target {:?}, attacks {}, pos {:?}",
+            npc.npc_target,
+            npc.attacks_started,
+            npc.xyz
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
 #[test]
 #[ignore = "requires a locally generated GF 115.02 catalog"]
 fn stepstone_runtime_catalog() {
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/game_data");
-    let mut catalog = RuntimeCatalog::from_cache(&path).unwrap();
-    catalog.load_embedded_world_content().unwrap();
+    let catalog = stepstone_catalog();
     assert_eq!(catalog.document_text(81257), Some(1));
     assert_eq!(catalog.attack_speed_for(201550, &[2018]), 20);
     assert_eq!(catalog.attack_speed_for(201550, &[2001]), 0);
