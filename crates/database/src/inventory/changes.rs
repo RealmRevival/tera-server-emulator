@@ -5,17 +5,17 @@
 use super::{
     Container,
     expansion::slots,
-    state::{NO_CRYSTALS, STATEFUL},
+    state::{NO_CRYSTALS, STATEFUL, plain},
 };
 use rusqlite::{Connection, OptionalExtension, Result, Savepoint, Transaction, params};
 use std::{collections::HashSet, ops::Deref};
 
-/// Limit writes to an explicit transaction or a quest event's savepoint.
+/// Limit writes to an explicit transaction or a savepoint in one.
 pub(crate) trait WriteScope: Deref<Target = Connection> {}
 impl WriteScope for Transaction<'_> {}
 impl WriteScope for Savepoint<'_> {}
 
-pub(crate) fn change_balance(tx: &Transaction<'_>, owner: i32, delta: i64) -> Result<Option<i64>> {
+pub(crate) fn change_balance(tx: &impl WriteScope, owner: i32, delta: i64) -> Result<Option<i64>> {
     let Some(minimum) = delta.min(0).checked_neg() else {
         return Ok(None);
     };
@@ -36,22 +36,15 @@ pub(crate) fn add_item(tx: &impl WriteScope, owner: i32, item: u32, amount: u32)
 }
 
 /// The most copies of `item` one stack holds.
-fn max_stack(connection: &Connection, item: u32) -> Result<u32> {
+pub(crate) fn max_stack(connection: &Connection, item: u32) -> Result<u32> {
     connection
         .prepare_cached("SELECT max_stack(?1)")?
         .query_row([item], |row| row.get(0))
 }
 
-/// The most copies of `item` an empty bag of this character takes in one grant.
-pub(crate) fn bag_holds(connection: &Connection, owner: i32, item: u32) -> Result<u32> {
-    let slots = slots(connection, owner, Container::Inventory)?;
-    let most = slots.saturating_mul(max_stack(connection, item)?);
-    Ok(most.min(i32::MAX as u32))
-}
-
 /// [`add_item`] for copies that are all `bound` to the character or all free. The two never
 /// share a stack.
-fn add_copies(
+pub(crate) fn add_copies(
     tx: &impl WriteScope,
     owner: i32,
     item: u32,
@@ -111,7 +104,7 @@ pub(super) fn free_slot(tx: &impl WriteScope, owner: i32) -> Result<Option<u32>>
 }
 
 /// The first empty slots of the bag, at most `count`.
-fn free_slots(tx: &impl WriteScope, owner: i32, count: usize) -> Result<Vec<u32>> {
+pub(crate) fn free_slots(tx: &impl WriteScope, owner: i32, count: usize) -> Result<Vec<u32>> {
     if count == 0 {
         return Ok(Vec::new());
     }
@@ -251,6 +244,43 @@ pub(crate) fn remove_from(
         }
     }
     Ok(amount)
+}
+
+/// Copies of `item` in the bag that are neither bound nor carry a state of their own.
+pub(crate) fn plain_copies(connection: &Connection, owner: i32, item: u32) -> Result<u64> {
+    let held: i64 = connection.query_row(
+        &format!(
+            "SELECT COALESCE(SUM(amount),0) FROM inventory_items
+             WHERE character_id=?1 AND container=0 AND item_id=?2 AND {}",
+            plain()
+        ),
+        params![owner, item],
+        |row| row.get(0),
+    )?;
+    Ok(held.max(0) as u64)
+}
+
+/// Takes `amount` plain copies of `item` out of the bag's stacks: none that is bound or carries a
+/// state of its own. `false` when the bag has fewer; the caller rolls back.
+pub(crate) fn take_plain(tx: &impl WriteScope, owner: i32, item: u32, amount: u32) -> Result<bool> {
+    let stacks: Vec<(i64, u32)> = tx
+        .prepare_cached(&format!(
+            "SELECT db_id,amount FROM inventory_items
+             WHERE character_id=?1 AND container=0 AND item_id=?2 AND {}
+             ORDER BY slot, db_id",
+            plain()
+        ))?
+        .query_map(params![owner, item], |row| Ok((row.get(0)?, row.get(1)?)))?
+        .collect::<Result<_>>()?;
+    let mut left = amount;
+    for (id, held) in stacks {
+        let taken = left.min(held);
+        if taken > 0 && !remove_stack(tx, owner, id, held, taken)? {
+            return Ok(false);
+        }
+        left -= taken;
+    }
+    Ok(left == 0)
 }
 
 /// Apply in caller order so consumption can free a slot for a subsequent grant.

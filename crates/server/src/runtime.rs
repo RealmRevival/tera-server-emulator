@@ -44,6 +44,15 @@ pub async fn spawn_server(config: ServerConfig) -> io::Result<RunningServer> {
         handlers::Registry::route_count()
     );
 
+    // Only catalogs made for tests lack stack sizes; their items stack without limit.
+    if config.catalog.items.has_stack_sizes() {
+        let catalog = config.catalog.clone();
+        let store = config.db.lock();
+        store
+            .limit_stacks(move |item| catalog.items.max_stack(item))
+            .map_err(io::Error::other)?;
+    }
+
     let [listener, status_listener] = emu_runtime::bind_all([
         ("game", config.host.as_str(), config.game_port),
         ("status", "127.0.0.1", config.status_port),
@@ -94,13 +103,6 @@ async fn run(
 
     let timing = timing_path.as_ref().map(|_| Arc::new(timing::Trace::new()));
     world_npcs.lock().attach_catalog(catalog.clone());
-    // Only catalogs made for tests lack stack sizes; their items stack without limit.
-    if catalog.items.has_stack_sizes() {
-        let catalog = catalog.clone();
-        db.lock()
-            .limit_stacks(move |item| catalog.items.max_stack(item))
-            .map_err(io::Error::other)?;
-    }
     let router = http::router(http::HttpState {
         server: name.clone(),
         players: players.clone(),
@@ -209,6 +211,11 @@ async fn run(
             }
         }
     });
+    let mail_task = tokio::spawn(handlers::mail::sweep(
+        db.clone(),
+        players.clone(),
+        closing.subscribe(),
+    ));
     let mut sessions = JoinSet::new();
     let mut outcome = Ok(());
     let mut accepted = 0;
@@ -276,6 +283,7 @@ async fn run(
         tracing::warn!(?report, "Session shutdown incomplete");
     }
     let _ = report_task.await;
+    let _ = mail_task.await;
     if let Some(path) = fallback_path {
         fallbacks::save(path, fallback_usage).await;
     }

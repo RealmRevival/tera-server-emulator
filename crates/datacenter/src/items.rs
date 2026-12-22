@@ -297,6 +297,9 @@ pub struct ItemCatalog {
     /// items for everybody are left out.
     #[serde(default, serialize_with = "serialize_ordered")]
     pub(crate) class_masks: HashMap<u32, u32>,
+    /// `ItemData@buyPrice` of items players can pass on, without fractions.
+    #[serde(default, serialize_with = "serialize_ordered")]
+    pub(crate) buy_prices: HashMap<u32, i64>,
     #[serde(skip)]
     use_effects: HashMap<u32, ItemUseEffect>,
     /// Items that open the village list (`combatItemType="TELEPORT_TO_VILLAGE"`).
@@ -455,6 +458,7 @@ impl ItemCatalog {
             bind_on_pickup: BTreeSet::new(),
             quest_items: BTreeSet::new(),
             class_masks: HashMap::new(),
+            buy_prices: HashMap::new(),
             equipment: equipment
                 .into_iter()
                 .map(|row| (row.item_id, row.item_level))
@@ -563,6 +567,12 @@ impl ItemCatalog {
     pub fn own_limit(&self, template: u32) -> Option<u64> {
         let stacks = u64::from(*self.stack_limits.get(&template)?);
         Some(stacks * u64::from(self.max_stack(template)))
+    }
+
+    /// What one copy of a tradable `template` is worth (`ItemData@buyPrice`): the mail fee
+    /// depends on it.
+    pub fn buy_price(&self, template: u32) -> i64 {
+        self.buy_prices.get(&template).copied().unwrap_or_default()
     }
 
     /// Whether the catalog knows stack sizes at all. Every catalog built from the client does.

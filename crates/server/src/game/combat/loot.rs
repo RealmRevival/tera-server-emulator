@@ -6,11 +6,21 @@ use crate::party::Pickup;
 
 /// Builds the native TERA item-acquisition popup (`S_SYSTEM_MESSAGE_LOOT_ITEM`, `@379`).
 pub(crate) fn loot_item_popup(player_name: &str, item_id: u32, amount: i32) -> io::Result<Vec<u8>> {
+    enchanted_item_popup(player_name, item_id, amount, 0)
+}
+
+pub(crate) fn enchanted_item_popup(
+    player_name: &str,
+    item_id: u32,
+    amount: i32,
+    enchant: u32,
+) -> io::Result<Vec<u8>> {
     S_SYSTEM_MESSAGE_LOOT_ITEM {
         SysMessage: format!(
             "@379\x0bUserName\x0b{player_name}\x0bItemAmount\x0b{amount}\x0bItemName\x0b@item:{item_id}"
         ),
         Item: item_id as i32,
+        EnchantCount: enchant as i32,
         Amount: amount,
         Show: true,
         Awakened: false,

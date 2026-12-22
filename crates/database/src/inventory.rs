@@ -26,6 +26,8 @@ pub enum Container {
     Inventory = 0,
     Vault = 100,
     Pocket = 101,
+    /// Attachments of mails this character has received and not taken yet.
+    Mail = 102,
     Equipment = 14,
 }
 
@@ -47,6 +49,7 @@ impl Container {
             Self::Pocket => 80,
             Self::Equipment => 24,
             Self::Vault => 100,
+            Self::Mail => 0,
         }
     }
 
@@ -113,6 +116,7 @@ fn columns() -> String {
 fn row_item(row: &Row<'_>) -> Result<Item> {
     let container = match row.get(2)? {
         101 => Container::Pocket,
+        102 => Container::Mail,
         id => Container::from_wire(id).ok_or(rusqlite::Error::InvalidQuery)?,
     };
     Ok(Item {

@@ -75,6 +75,8 @@ pub struct HeadlessClient {
     /// The achievement list pushed at world entry.
     pub achievements: S_LOAD_ACHIEVEMENT_LIST,
     pub stats: S_PLAYER_STAT_UPDATE,
+    /// The mail counters sent at world entry.
+    pub mail: S_PARCEL_READ_RECV_STATUS,
     /// Area section item rules, collected aside: the client keeps them as background state.
     pub item_rules: Vec<S_ENABLE_DISABLE_SELLABLE_ITEM_LIST>,
     /// What the character carried when it entered.
@@ -111,6 +113,7 @@ impl HeadlessClient {
             journal: S_QUEST_INFO::default(),
             achievements: S_LOAD_ACHIEVEMENT_LIST::default(),
             stats: S_PLAYER_STAT_UPDATE::default(),
+            mail: S_PARCEL_READ_RECV_STATUS::default(),
             item_rules: Vec::new(),
             abnormalities: Vec::new(),
             fight: None,
@@ -208,6 +211,7 @@ impl HeadlessClient {
         client.expect(opcode::S_VISITED_SECTION_LIST).await;
         client.expect(opcode::S_LOAD_CLIENT_USER_SETTING).await;
         client.expect(opcode::S_USER_BLOCK_LIST).await;
+        client.mail = client.receive().await;
         // The first world entry of a connection announces the server in the system chat.
         client.expect(opcode::S_CHAT).await;
     }

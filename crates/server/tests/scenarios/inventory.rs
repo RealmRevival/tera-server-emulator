@@ -852,27 +852,6 @@ async fn an_item_keeps_its_state_and_refuses_ways_that_would_lose_it() {
         })
         .await;
     ping(&mut alice).await;
-    // Mail refuses it.
-    alice.send(open(8)).await;
-    let contract = alice.receive_next::<S_REQUEST_CONTRACT>().await;
-    alice
-        .send(C_SET_SEND_PARCEL_ITEM {
-            ContractId: contract.Id,
-            DbId: 100,
-            ItemId: 299001,
-            Amount: 1,
-        })
-        .await;
-    alice
-        .send(C_SEND_PARCEL {
-            Recipient: "Boris".into(),
-            Title: String::new(),
-            Body: String::new(),
-            ContractId: contract.Id,
-        })
-        .await;
-    let refused = alice.receive_next::<S_SYSTEM_MESSAGE>().await;
-    assert_eq!(refused.Message, message("SMT_CANNOT_PARCEL_THISITEM"));
     // Gear evolves only without crystals.
     alice.send(open(89)).await;
     let contract = alice.receive_next::<S_REQUEST_CONTRACT>().await;

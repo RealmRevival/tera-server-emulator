@@ -1,39 +1,97 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+//! Mail between characters and from the system.
+//!
+//! An attached item keeps its inventory row: it moves into the container [`Container::Mail`] of
+//! the recipient and leaves it for the bag when it is taken. `parcel_items` remembers what was
+//! attached, since both mailboxes still list it afterwards.
+
 use crate::{
     Store,
     inventory::{
-        changes::{add_item, bag_holds, change_balance},
-        state::plain,
+        Container,
+        changes::{
+            WriteScope, add_copies, change_balance, free_slots, max_stack, plain_copies, take_plain,
+        },
+        state::STATEFUL,
     },
 };
-use rusqlite::{OptionalExtension, Result, Row, TransactionBehavior, params};
-#[derive(Clone)]
+use rusqlite::{
+    Connection, OptionalExtension, Result, Row, Transaction, TransactionBehavior, params,
+};
+
+#[cfg(test)]
+mod tests;
+
+/// Attachments a parcel has room for.
+pub const PARCEL_SLOTS: usize = 5;
+/// Mails the client shows on a page.
+const PAGE: usize = 10;
+
+/// What a parcel is for the client.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(i32)]
+pub enum ParcelKind {
+    Letter = 0,
+    /// With items or money.
+    Present = 1,
+}
+
+/// How far the recipient is with a parcel. Its number is the one the client uses.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(i32)]
+pub enum ParcelStatus {
+    Unread = 0,
+    /// Read, with its contents still inside.
+    Opened = 1,
+    /// Nothing is left to do: the contents are taken, or a letter is read.
+    Finished = 2,
+    /// The recipient deleted it. Only the sender still sees it.
+    Deleted = 4,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ParcelItem {
+    pub instance: i64,
+    pub item: u32,
+    pub amount: u32,
+    pub enchant: u32,
+}
+
+#[derive(Clone, Debug)]
 pub struct Parcel {
     pub id: u32,
+    pub kind: ParcelKind,
+    pub status: ParcelStatus,
     pub sender: String,
+    pub recipient: String,
     pub title: String,
     pub body: String,
     pub money: i64,
-    pub item_id: u32,
-    pub item_amount: u32,
-    pub status: i32,
-    pub claimed: bool,
+    /// Unix seconds.
+    pub sent_at: i64,
+    /// The recipient has opened it.
+    pub was_read: bool,
+    pub items: Vec<ParcelItem>,
 }
 
-fn read_parcel(row: &Row<'_>) -> Result<Parcel> {
-    Ok(Parcel {
-        id: row.get::<_, i64>(0)? as u32,
-        sender: row.get(1)?,
-        title: row.get(2)?,
-        body: row.get(3)?,
-        money: row.get(4)?,
-        item_id: row.get::<_, i64>(5)? as u32,
-        item_amount: row.get::<_, i64>(6)? as u32,
-        status: row.get(7)?,
-        claimed: row.get::<_, i64>(8)? != 0,
-    })
+/// Which mailbox of a character.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Mailbox {
+    Received,
+    Sent,
 }
-/// A parcel to mail: who sends it, its text, money and one attached item stack.
+
+/// One page of a mailbox, newest first.
+pub struct MailPage {
+    /// The page that was read; a page beyond the end gives the last one.
+    pub page: i32,
+    pub pages: i32,
+    /// Mails in the whole box, filtered or not.
+    pub total: i32,
+    pub parcels: Vec<Parcel>,
+}
+
+/// A parcel from the system, with new copies of one item.
 #[derive(Clone, Copy)]
 pub struct NewParcel<'a> {
     pub sender: &'a str,
@@ -44,185 +102,681 @@ pub struct NewParcel<'a> {
     pub item_amount: u32,
 }
 
-/// What became of a parcel a character sent.
+/// An item to attach. Copies of a stackable item count without an instance (0); an item that
+/// does not stack is named by its instance.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Attachment {
+    pub instance: i64,
+    pub item: u32,
+    pub amount: u32,
+}
+
+/// Whether an item may join the attachments of a letter.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Attach {
+    /// It may, as this attachment. Its instance has this enchant.
+    Yes(Attachment, u32),
+    /// The bag does not hold it, or it is bound.
+    Missing,
+    /// Every slot of the parcel is taken.
+    NoRoom,
+}
+
+/// What a character writes to another one.
+pub struct Letter<'a> {
+    pub recipient: &'a str,
+    pub title: &'a str,
+    pub body: &'a str,
+    pub money: i64,
+    /// What sending costs, besides `money`.
+    pub fee: i64,
+    pub attachments: &'a [Attachment],
+}
+
+/// How many mails from players a mailbox takes. Mail counts until its recipient deletes it.
+#[derive(Clone, Copy)]
+pub struct MailLimits {
+    pub mailbox: u32,
+    /// From all characters of one other account together.
+    pub account: u32,
+}
+
+/// What became of a parcel a character sent. Everything but [`SendParcel::Sent`] changed nothing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SendParcel {
     /// Delivered to this character.
     Sent(i32),
     NoRecipient,
     Myself,
-    /// The recipient's mailbox holds no more.
+    /// The recipient's mailbox takes no more, or nothing from this sender. A blocked sender is
+    /// not told which.
     Full,
-    /// The attached stack is gone, too small, bound, enchanted, carries a state of its own, or is
-    /// more than the recipient's bag holds.
+    /// The purse does not hold the money and the fee.
+    NoMoney,
+    /// An attached item is gone, short, bound, or more than a parcel has room for.
     BadItem,
 }
 
+/// What became of the contents of a parcel. Everything but [`TakeParcel::Taken`] changed nothing.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum TakeParcel {
+    Taken {
+        money: i64,
+        items: Vec<ParcelItem>,
+    },
+    /// They were taken before.
+    AlreadyTaken,
+    BagFull,
+    /// A letter; there is nothing to take.
+    Empty,
+    /// It is not in this character's mailbox, or the purse cannot hold its money.
+    Refused,
+}
+
+/// The contents of one emptied mail.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TakenParcel {
+    pub id: u32,
+    pub money: i64,
+    pub items: Vec<ParcelItem>,
+}
+
+/// What became of several mails, emptied one after the other.
+#[derive(Clone, Debug, Default)]
+pub struct TakenParcels {
+    pub taken: Vec<TakenParcel>,
+    /// Why the next one was not taken; it and those after it are as they were.
+    pub stopped: Option<TakeParcel>,
+}
+
+/// The most copies of `item` one parcel holds: a full stack in every slot. An empty bag always
+/// has room for that, so whatever is mailed can be taken.
+pub(crate) fn parcel_holds(connection: &Connection, item: u32) -> Result<u32> {
+    let most = max_stack(connection, item)?.saturating_mul(PARCEL_SLOTS as u32);
+    Ok(most.min(i32::MAX as u32))
+}
+
+const COLUMNS: &str = "id,status,sender,recipient,title,body,money,sent_at,was_read,
+     (money>0 OR EXISTS (SELECT 1 FROM parcel_items WHERE parcel=id))";
+
+fn read_parcel(row: &Row<'_>) -> Result<Parcel> {
+    Ok(Parcel {
+        id: row.get(0)?,
+        status: match row.get(1)? {
+            0 => ParcelStatus::Unread,
+            1 => ParcelStatus::Opened,
+            2 => ParcelStatus::Finished,
+            4 => ParcelStatus::Deleted,
+            _ => return Err(rusqlite::Error::InvalidQuery),
+        },
+        sender: row.get(2)?,
+        recipient: row.get(3)?,
+        title: row.get(4)?,
+        body: row.get(5)?,
+        money: row.get(6)?,
+        sent_at: row.get(7)?,
+        was_read: row.get(8)?,
+        kind: if row.get(9)? {
+            ParcelKind::Present
+        } else {
+            ParcelKind::Letter
+        },
+        items: Vec::new(),
+    })
+}
+
+fn items_of(connection: &Connection, parcel: u32) -> Result<Vec<ParcelItem>> {
+    connection
+        .prepare_cached(
+            "SELECT instance,item_id,amount,enchant FROM parcel_items WHERE parcel=?1 ORDER BY slot",
+        )?
+        .query_map([parcel], |row| {
+            Ok(ParcelItem {
+                instance: row.get(0)?,
+                item: row.get(1)?,
+                amount: row.get(2)?,
+                enchant: row.get(3)?,
+            })
+        })?
+        .collect()
+}
+
+impl Mailbox {
+    /// The rows of this box that `?1` sees.
+    fn filter(self) -> &'static str {
+        match self {
+            Self::Received => "character_id=?1 AND status<4",
+            Self::Sent => "sender_id=?1 AND sender_lists=1",
+        }
+    }
+}
+
 impl Store {
-    /// Puts `parcel` into the mailbox of `owner`. `None` when nobody could ever take its item
-    /// out: none of it, or more than fits an empty bag.
-    pub fn create_parcel(&self, owner: i32, parcel: &NewParcel<'_>) -> Result<Option<u32>> {
-        insert_parcel(&self.connection, owner, parcel)
+    /// Puts a parcel from the system into the mailbox of `owner`. `None` when nobody could ever
+    /// take its item out: none of it, or more than a parcel holds.
+    pub fn create_parcel(&mut self, owner: i32, parcel: &NewParcel<'_>) -> Result<Option<u32>> {
+        let tx = self
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let id = insert_parcel(&tx, owner, parcel)?;
+        if id.is_some() {
+            tx.commit()?;
+        }
+        Ok(id)
     }
 
-    /// Mails `parcel` from `sender` to the character named `recipient`, taking the attached
-    /// amount out of the sender's stack `stack` (its instance). Nothing changes on a refusal.
+    /// Mails `letter` from `sender`: the money, the fee and the attachments leave the sender in
+    /// the transaction that delivers them.
     pub fn send_parcel(
         &mut self,
         sender: i32,
-        recipient: &str,
-        parcel: &NewParcel<'_>,
-        stack: Option<i64>,
-        most: u32,
+        letter: &Letter<'_>,
+        limits: MailLimits,
     ) -> Result<SendParcel> {
-        let target: Option<i32> = self
+        let tx = self
             .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let target: Option<(i32, String)> = tx
             .query_row(
-                "SELECT id FROM characters WHERE name = ?1 COLLATE NOCASE",
-                [recipient],
-                |row| row.get(0),
+                "SELECT id,name FROM characters WHERE name = ?1 COLLATE NOCASE",
+                [letter.recipient],
+                |row| Ok((row.get(0)?, row.get(1)?)),
             )
             .optional()?;
-        let Some(target) = target else {
+        let Some((target, recipient)) = target else {
             return Ok(SendParcel::NoRecipient);
         };
         if target == sender {
             return Ok(SendParcel::Myself);
         }
-        let tx = self
-            .connection
-            .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let waiting: u32 = tx.query_row(
-            "SELECT COUNT(*) FROM character_parcels WHERE character_id = ?1",
-            [target],
-            |row| row.get(0),
-        )?;
-        if waiting >= most {
+        if !accepts_mail(&tx, target, sender, limits)? {
             return Ok(SendParcel::Full);
         }
-        if let Some(stack) = stack {
-            // A parcel keeps an item's kind and amount, so only plain items travel.
-            let taken = tx.execute(
-                &format!(
-                    "UPDATE inventory_items SET amount = amount - ?4
-                     WHERE db_id = ?1 AND character_id = ?2 AND item_id = ?3 AND container = 0
-                       AND amount >= ?4 AND ?4 > 0 AND {}",
-                    plain()
-                ),
-                params![stack, sender, parcel.item_id, parcel.item_amount],
-            )?;
-            if taken == 0 {
+        let cost = letter
+            .money
+            .checked_add(letter.fee)
+            .filter(|_| letter.money >= 0 && letter.fee >= 0);
+        let Some(cost) = cost else {
+            return Ok(SendParcel::NoMoney);
+        };
+        if change_balance(&tx, sender, -cost)?.is_none() {
+            return Ok(SendParcel::NoMoney);
+        }
+        let name: String =
+            tx.query_row("SELECT name FROM characters WHERE id=?1", [sender], |row| {
+                row.get(0)
+            })?;
+        tx.execute(
+            "INSERT INTO character_parcels
+             (character_id,recipient,sender_id,sender,sender_lists,title,body,money,sent_at)
+             VALUES (?1,?2,?3,?4,1,?5,?6,?7,unixepoch())",
+            params![
+                target,
+                recipient,
+                sender,
+                name,
+                letter.title,
+                letter.body,
+                letter.money
+            ],
+        )?;
+        let mut parcel = Filling::new(&tx, target)?;
+        for attachment in letter.attachments {
+            let added = if attachment.instance != 0 {
+                attachment.amount == 1 && parcel.add_instance(sender, attachment)?
+            } else {
+                take_plain(&tx, sender, attachment.item, attachment.amount)?
+                    && parcel.add_copies(attachment.item, attachment.amount)?
+            };
+            if !added {
                 return Ok(SendParcel::BadItem);
             }
-            tx.execute(
-                "DELETE FROM inventory_items WHERE db_id = ?1 AND amount = 0",
-                [stack],
-            )?;
-        }
-        if insert_parcel(&tx, target, parcel)?.is_none() {
-            return Ok(SendParcel::BadItem);
         }
         tx.commit()?;
         Ok(SendParcel::Sent(target))
     }
 
-    /// Parcels `owner` has not opened, and opened ones whose contents are still inside.
-    pub fn waiting_parcels(&self, owner: i32) -> Result<(u32, u32)> {
+    /// Whether `wanted`, an instance in the bag of `owner`, may join `letter`. Copies of a
+    /// stackable item may come from any of its stacks, so only their number counts.
+    pub fn may_attach(
+        &self,
+        owner: i32,
+        letter: &[Attachment],
+        wanted: Attachment,
+    ) -> Result<Attach> {
+        let Attachment {
+            instance,
+            item,
+            amount,
+        } = wanted;
+        let enchant: Option<u32> = self
+            .connection
+            .query_row(
+                "SELECT enchant FROM inventory_items
+                 WHERE character_id=?1 AND db_id=?2 AND item_id=?3 AND container=0
+                   AND soulbound=0",
+                params![owner, instance, item],
+                |row| row.get(0),
+            )
+            .optional()?;
+        let Some(enchant) = enchant.filter(|_| amount > 0) else {
+            return Ok(Attach::Missing);
+        };
+        let most = max_stack(&self.connection, item)?;
+        let attachment = if most > 1 {
+            let already = letter.iter().find(|entry| entry.item == item);
+            let total = u64::from(already.map_or(0, |entry| entry.amount)) + u64::from(amount);
+            if total > plain_copies(&self.connection, owner, item)? {
+                return Ok(Attach::Missing);
+            }
+            Attachment {
+                instance: 0,
+                ..wanted
+            }
+        } else {
+            if amount != 1 || letter.iter().any(|entry| entry.instance == instance) {
+                return Ok(Attach::Missing);
+            }
+            wanted
+        };
+        let mut slots = 0;
+        for entry in letter
+            .iter()
+            .filter(|entry| entry.item != item || most == 1)
+        {
+            slots += entry
+                .amount
+                .div_ceil(max_stack(&self.connection, entry.item)?);
+        }
+        let same = letter.iter().filter(|entry| entry.item == item && most > 1);
+        slots += (same.map(|entry| entry.amount).sum::<u32>() + amount).div_ceil(most);
+        Ok(if slots as usize > PARCEL_SLOTS {
+            Attach::NoRoom
+        } else {
+            Attach::Yes(attachment, enchant)
+        })
+    }
+
+    /// Unread parcels of `owner`, and opened ones whose contents are still inside.
+    pub fn waiting_parcels(&self, owner: i32) -> Result<(i32, i32)> {
         self.connection.query_row(
-            "SELECT COALESCE(SUM(status = 0), 0),
-                    COALESCE(SUM(status <> 0 AND claimed = 0 AND (money > 0 OR item_id > 0)), 0)
-             FROM character_parcels WHERE character_id = ?1",
+            "SELECT COALESCE(SUM(status=0),0),COALESCE(SUM(status=1),0)
+             FROM character_parcels WHERE character_id=?1",
             [owner],
             |row| Ok((row.get(0)?, row.get(1)?)),
         )
     }
 
-    pub fn list_parcels(&self, owner: i32) -> Result<Vec<Parcel>> {
-        let mut query = self.connection.prepare_cached(
-            "SELECT id,sender,title,body,money,item_id,item_amount,status,claimed FROM character_parcels WHERE character_id=?1 ORDER BY id DESC",
-        )?;
-        query.query_map([owner], read_parcel)?.collect()
+    /// Page `page` (from 0) of a mailbox. `unfinished` leaves out finished mails.
+    pub fn mail_page(
+        &self,
+        owner: i32,
+        mailbox: Mailbox,
+        page: i32,
+        unfinished: bool,
+    ) -> Result<MailPage> {
+        let of_box = mailbox.filter();
+        let count = |filter: &str| -> Result<i32> {
+            let sql = format!("SELECT COUNT(*) FROM character_parcels WHERE {of_box}{filter}");
+            self.connection.query_row(&sql, [owner], |row| row.get(0))
+        };
+        let filter = if unfinished { " AND status<2" } else { "" };
+        let pages = (count(filter)? - 1).max(0) / PAGE as i32 + 1;
+        let page = page.clamp(0, pages - 1);
+        let mut parcels: Vec<Parcel> = self
+            .connection
+            .prepare_cached(&format!(
+                "SELECT {COLUMNS} FROM character_parcels WHERE {of_box}{filter}
+                 ORDER BY id DESC LIMIT ?2 OFFSET ?3"
+            ))?
+            .query_map(
+                params![owner, PAGE as i64, i64::from(page) * PAGE as i64],
+                read_parcel,
+            )?
+            .collect::<Result<_>>()?;
+        for parcel in &mut parcels {
+            parcel.items = items_of(&self.connection, parcel.id)?;
+        }
+        Ok(MailPage {
+            page,
+            pages,
+            total: count("")?,
+            parcels,
+        })
     }
 
-    pub fn get_parcel(&self, owner: i32, id: u32) -> Result<Option<Parcel>> {
+    /// Everything in the mailbox of received mails, newest first.
+    pub fn list_parcels(&self, owner: i32) -> Result<Vec<Parcel>> {
+        let mut parcels: Vec<Parcel> = self
+            .connection
+            .prepare_cached(&format!(
+                "SELECT {COLUMNS} FROM character_parcels WHERE {} ORDER BY id DESC",
+                Mailbox::Received.filter()
+            ))?
+            .query_map([owner], read_parcel)?
+            .collect::<Result<_>>()?;
+        for parcel in &mut parcels {
+            parcel.items = items_of(&self.connection, parcel.id)?;
+        }
+        Ok(parcels)
+    }
+
+    /// Opens a mail for its text. The first look of its recipient marks it read, which finishes
+    /// a letter. `None` when `reader` neither received nor sent it.
+    pub fn open_parcel(&self, reader: i32, id: u32) -> Result<Option<String>> {
+        self.connection.execute(
+            "UPDATE character_parcels SET was_read=1,
+                 status=CASE WHEN money>0 OR EXISTS (SELECT 1 FROM parcel_items WHERE parcel=id)
+                             THEN 1 ELSE 2 END
+             WHERE character_id=?1 AND id=?2 AND status=0",
+            params![reader, id],
+        )?;
         self.connection
             .query_row(
-                "SELECT id,sender,title,body,money,item_id,item_amount,status,claimed FROM character_parcels WHERE character_id=?1 AND id=?2",
-                params![owner, i64::from(id)],
-                read_parcel,
+                "SELECT body FROM character_parcels WHERE id=?2
+                 AND ((character_id=?1 AND status<4) OR (sender_id=?1 AND sender_lists=1))",
+                params![reader, id],
+                |row| row.get(0),
             )
             .optional()
     }
 
-    pub fn mark_parcel_read(&self, owner: i32, id: u32) -> Result<()> {
-        self.connection.execute(
-            "UPDATE character_parcels SET status=CASE WHEN status=0 THEN 1 ELSE status END WHERE character_id=?1 AND id=?2",
-            params![owner, i64::from(id)],
-        )?;
-        Ok(())
+    /// At most `most` mails of `owner` whose contents are still inside, newest first.
+    pub fn full_parcels(&self, owner: i32, most: u32) -> Result<Vec<u32>> {
+        self.connection
+            .prepare_cached(
+                "SELECT id FROM character_parcels WHERE character_id=?1 AND status<2
+                 AND (money>0 OR EXISTS (SELECT 1 FROM parcel_items WHERE parcel=id))
+                 ORDER BY id DESC LIMIT ?2",
+            )?
+            .query_map([i64::from(owner), i64::from(most)], |row| row.get(0))?
+            .collect()
     }
 
-    pub fn claim_parcel(&mut self, owner: i32, id: u32) -> Result<bool> {
-        let tx = self
-            .connection
-            .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let Some((money, item_id, item_amount, claimed)) = tx
-            .query_row(
-                "SELECT money,item_id,item_amount,claimed FROM character_parcels WHERE character_id=?1 AND id=?2",
-                params![owner, i64::from(id)],
-                |row| {
-                    Ok((
-                        row.get::<_, i64>(0)?,
-                        row.get::<_, i64>(1)? as u32,
-                        row.get::<_, i64>(2)? as u32,
-                        row.get::<_, i64>(3)? != 0,
-                    ))
-                },
-            )
-            .optional()?
-        else {
-            return Ok(false);
-        };
-        if claimed || (money <= 0 && (item_id == 0 || item_amount == 0)) {
-            return Ok(false);
-        }
-        if money > 0 && change_balance(&tx, owner, money)?.is_none() {
-            return Ok(false);
-        }
-        if item_id > 0 && item_amount > 0 && !add_item(&tx, owner, item_id, item_amount)? {
-            return Ok(false);
-        }
-        tx.execute(
-            "UPDATE character_parcels SET money=0,item_id=0,item_amount=0,status=2,claimed=1 WHERE character_id=?1 AND id=?2",
-            params![owner, i64::from(id)],
-        )?;
-        tx.commit()?;
-        Ok(true)
+    /// Removes at most `most` mails sent before `limit` (Unix seconds) from both mailboxes, oldest
+    /// first, and returns who had received them. A mail whose items were not taken stays; one
+    /// with only text or money goes, and its money with it.
+    pub fn expire_parcels(&mut self, limit: i64, most: u32) -> Result<Vec<i32>> {
+        self.connection
+            .prepare_cached(EXPIRE)?
+            .query_map(params![limit, most], |row| row.get(0))?
+            .collect()
     }
 
-    pub fn delete_parcels(&mut self, owner: i32, ids: &[u32]) -> Result<Vec<u32>> {
-        let tx = self
+    /// Moves all contents of a mail into the bag and the purse, or nothing.
+    pub fn claim_parcel(&mut self, owner: i32, id: u32) -> Result<TakeParcel> {
+        let TakenParcels { mut taken, stopped } = self.claim_parcels(owner, &[id])?;
+        Ok(match taken.pop() {
+            Some(TakenParcel { money, items, .. }) => TakeParcel::Taken { money, items },
+            None => stopped.unwrap_or(TakeParcel::Refused),
+        })
+    }
+
+    /// Empties one mail after the other, each entirely or not at all, up to the first that cannot
+    /// be. All of it is one commit, because everybody waits while the disk confirms one. Letters
+    /// among several mails are passed over.
+    pub fn claim_parcels(&mut self, owner: i32, ids: &[u32]) -> Result<TakenParcels> {
+        let mut tx = self
             .connection
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let mut deleted = Vec::new();
+        let mut result = TakenParcels::default();
         for &id in ids {
-            let removed = tx.execute(
-                "DELETE FROM character_parcels WHERE character_id=?1 AND id=?2 AND (claimed=1 OR (money=0 AND item_id=0))",
-                params![owner, i64::from(id)],
-            )?;
-            if removed > 0 {
-                deleted.push(id);
+            // Rolls back unless it is committed.
+            let step = tx.savepoint()?;
+            match empty_parcel(&step, owner, id)? {
+                TakeParcel::Taken { money, items } => {
+                    step.commit()?;
+                    result.taken.push(TakenParcel { id, money, items });
+                }
+                TakeParcel::Empty if ids.len() > 1 => {}
+                refused => {
+                    result.stopped = Some(refused);
+                    break;
+                }
             }
         }
         tx.commit()?;
-        Ok(deleted)
+        Ok(result)
+    }
+
+    /// Deletes mails from one mailbox. A received mail with contents stays, and so does any mail
+    /// that is not in this box; `false` when there was one.
+    pub fn delete_parcels(&mut self, owner: i32, mailbox: Mailbox, ids: &[u32]) -> Result<bool> {
+        let tx = self
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let hide = match mailbox {
+            Mailbox::Received => {
+                "UPDATE character_parcels SET status=4 WHERE id=?2 AND character_id=?1
+                 AND (status=2 OR (status=0 AND money=0
+                      AND NOT EXISTS (SELECT 1 FROM parcel_items WHERE parcel=id)))"
+            }
+            Mailbox::Sent => {
+                "UPDATE character_parcels SET sender_lists=0
+                 WHERE id=?2 AND sender_id=?1 AND sender_lists=1"
+            }
+        };
+        let mut all = true;
+        for &id in ids {
+            let hidden = tx.execute(hide, params![owner, id])? == 1;
+            if hidden {
+                tx.execute(
+                    "DELETE FROM character_parcels WHERE id=?1 AND status=4 AND sender_lists=0",
+                    [id],
+                )?;
+            }
+            all &= hidden;
+        }
+        tx.commit()?;
+        Ok(all)
     }
 }
 
-/// The only way a parcel comes to be. A claim takes the whole content or nothing, and a parcel
-/// with content cannot be deleted, so an item that can never fit the bag is refused here.
+const EXPIRE: &str = "DELETE FROM character_parcels WHERE id IN (
+         SELECT id FROM character_parcels WHERE sent_at<?1
+         AND NOT (status<2 AND EXISTS (SELECT 1 FROM parcel_items WHERE parcel=id))
+         ORDER BY sent_at LIMIT ?2)
+     RETURNING character_id";
+
+const ACCEPTS: &str = "WITH sender AS (SELECT name,account_name FROM characters WHERE id=?2)
+         SELECT NOT EXISTS (SELECT 1 FROM character_blocked_users
+                            WHERE character_id=?1 AND blocked_name=(SELECT name FROM sender))
+            AND (SELECT COUNT(*) FROM character_parcels
+                 WHERE character_id=?1 AND status<4 AND sender_id<>0) < ?3
+            AND (SELECT COUNT(*) FROM character_parcels p JOIN characters c ON c.id=p.sender_id
+                 WHERE p.character_id=?1 AND p.status<4
+                   AND c.account_name=(SELECT account_name FROM sender)
+                   AND c.account_name<>(SELECT account_name FROM characters WHERE id=?1)) < ?4";
+
+const FORGET: [&str; 3] = [
+    "UPDATE character_parcels SET status=4 WHERE character_id=?1",
+    "UPDATE character_parcels SET sender_lists=0 WHERE sender_id=?1",
+    "DELETE FROM character_parcels WHERE status=4 AND sender_lists=0
+     AND (character_id=?1 OR sender_id=?1)",
+];
+
+/// Whether the mailbox of `target` takes a mail from `sender`. Besides its size,
+/// the block list and the limit per account are rules of this server.
+fn accepts_mail(
+    tx: &Transaction<'_>,
+    target: i32,
+    sender: i32,
+    limits: MailLimits,
+) -> Result<bool> {
+    tx.query_row(
+        ACCEPTS,
+        params![target, sender, limits.mailbox, limits.account],
+        |row| row.get(0),
+    )
+}
+
+/// Takes a deleted character out of all mail. What it had not taken is lost with its items; who
+/// sent it still sees it among the sent mails, as deleted.
+pub(crate) fn forget_character(tx: &Transaction<'_>, character: i32) -> Result<()> {
+    for sql in FORGET {
+        tx.execute(sql, [character])?;
+    }
+    Ok(())
+}
+
+/// Moves all contents of a mail into the bag and the purse. Unless the answer is
+/// [`TakeParcel::Taken`], the caller rolls back.
+fn empty_parcel(tx: &impl WriteScope, owner: i32, id: u32) -> Result<TakeParcel> {
+    let parcel = tx
+        .prepare_cached(&format!(
+            "SELECT {COLUMNS} FROM character_parcels WHERE id=?2 AND {}",
+            Mailbox::Received.filter()
+        ))?
+        .query_row(params![owner, id], read_parcel)
+        .optional()?;
+    let Some(parcel) = parcel else {
+        return Ok(TakeParcel::Refused);
+    };
+    if parcel.kind == ParcelKind::Letter {
+        return Ok(TakeParcel::Empty);
+    }
+    // Whoever finishes the mail takes its contents, and that happens once.
+    if tx.execute(
+        "UPDATE character_parcels SET status=2,was_read=1 WHERE id=?1 AND status<2",
+        [id],
+    )? != 1
+    {
+        return Ok(TakeParcel::AlreadyTaken);
+    }
+    if parcel.money > 0 && change_balance(tx, owner, parcel.money)?.is_none() {
+        return Ok(TakeParcel::Refused);
+    }
+    let items = items_of(tx, id)?;
+    for item in &items {
+        match unpack(tx, owner, item)? {
+            Some(true) => {}
+            Some(false) => return Ok(TakeParcel::BagFull),
+            None => return Ok(TakeParcel::Refused),
+        }
+    }
+    Ok(TakeParcel::Taken {
+        money: parcel.money,
+        items,
+    })
+}
+
+/// Puts one attachment into the bag. Copies of a stackable item join its stacks; anything else
+/// keeps its row. `false` without room, `None` without the item.
+fn unpack(tx: &impl WriteScope, owner: i32, item: &ParcelItem) -> Result<Option<bool>> {
+    let found: Option<(bool, bool)> = tx
+        .query_row(
+            &format!(
+                "SELECT soulbound,{STATEFUL} FROM inventory_items
+                 WHERE db_id=?1 AND character_id=?2 AND container=?3"
+            ),
+            params![item.instance, owner, Container::Mail as u32],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()?;
+    let Some((bound, stateful)) = found else {
+        return Ok(None);
+    };
+    if item.enchant == 0 && !stateful && max_stack(tx, item.item)? > 1 {
+        tx.execute(
+            "DELETE FROM inventory_items WHERE db_id=?1",
+            [item.instance],
+        )?;
+        return add_copies(tx, owner, item.item, item.amount, bound).map(Some);
+    }
+    let Some(&slot) = free_slots(tx, owner, 1)?.first() else {
+        return Ok(Some(false));
+    };
+    tx.execute(
+        "UPDATE inventory_items SET container=0,slot=?2 WHERE db_id=?1",
+        params![item.instance, slot],
+    )?;
+    Ok(Some(true))
+}
+
+/// The parcel inserted last, while items go into its slots.
+struct Filling<'a> {
+    tx: &'a Transaction<'a>,
+    parcel: i64,
+    recipient: i32,
+    slot: usize,
+}
+
+impl<'a> Filling<'a> {
+    fn new(tx: &'a Transaction<'a>, recipient: i32) -> Result<Self> {
+        Ok(Self {
+            tx,
+            parcel: tx.last_insert_rowid(),
+            recipient,
+            slot: 0,
+        })
+    }
+
+    fn record(&mut self, instance: i64) -> Result<()> {
+        self.tx.execute(
+            "INSERT INTO parcel_items (parcel,slot,instance,item_id,amount,enchant)
+             SELECT ?1,?2,db_id,item_id,amount,enchant FROM inventory_items WHERE db_id=?3",
+            params![self.parcel, self.slot as i64, instance],
+        )?;
+        self.slot += 1;
+        Ok(())
+    }
+
+    /// Copies that belong to nobody yet, one slot per stack.
+    fn add_copies(&mut self, item: u32, amount: u32) -> Result<bool> {
+        let most = max_stack(self.tx, item)?;
+        if item == 0 || amount == 0 || amount.div_ceil(most) as usize > PARCEL_SLOTS - self.slot {
+            return Ok(false);
+        }
+        let mut left = amount;
+        while left > 0 {
+            let stack = left.min(most);
+            self.tx.execute(
+                "INSERT INTO inventory_items (character_id,item_id,container,slot,amount)
+                 VALUES (?1,?2,?3,?4,?5)",
+                params![
+                    self.recipient,
+                    item,
+                    Container::Mail as u32,
+                    self.slot as i64,
+                    stack
+                ],
+            )?;
+            self.record(self.tx.last_insert_rowid())?;
+            left -= stack;
+        }
+        Ok(true)
+    }
+
+    /// An item out of the sender's bag, with everything that is tied to its row.
+    fn add_instance(&mut self, sender: i32, attachment: &Attachment) -> Result<bool> {
+        if self.slot >= PARCEL_SLOTS {
+            return Ok(false);
+        }
+        let moved = self.tx.execute(
+            "UPDATE inventory_items SET character_id=?1,container=?2,slot=?3
+             WHERE db_id=?4 AND character_id=?5 AND item_id=?6 AND container=0
+               AND amount=1 AND soulbound=0",
+            params![
+                self.recipient,
+                Container::Mail as u32,
+                self.slot as i64,
+                attachment.instance,
+                sender,
+                attachment.item
+            ],
+        )?;
+        if moved != 1 {
+            return Ok(false);
+        }
+        self.record(attachment.instance)?;
+        Ok(true)
+    }
+}
+
+/// The only way a system parcel comes to be. A claim takes the whole content or nothing, and a
+/// mail with contents cannot be deleted, so what no parcel holds is refused here.
 pub(crate) fn insert_parcel(
-    connection: &rusqlite::Connection,
+    tx: &Transaction<'_>,
     owner: i32,
     parcel: &NewParcel<'_>,
 ) -> Result<Option<u32>> {
@@ -234,24 +788,17 @@ pub(crate) fn insert_parcel(
         item_id,
         item_amount,
     } = *parcel;
-    if item_id != 0 && !(1..=bag_holds(connection, owner, item_id)?).contains(&item_amount) {
+    if item_id != 0 && !(1..=parcel_holds(tx, item_id)?).contains(&item_amount) {
         return Ok(None);
     }
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs() as i64);
-    connection.execute(
-        "INSERT INTO character_parcels (character_id,sender,title,body,money,item_id,item_amount,status,claimed,created_at) VALUES (?1,?2,?3,?4,?5,?6,?7,0,0,?8)",
-        params![
-            owner,
-            sender,
-            title,
-            body,
-            money.max(0),
-            i64::from(item_id),
-            i64::from(item_amount),
-            now
-        ],
+    tx.execute(
+        "INSERT INTO character_parcels (character_id,recipient,sender,title,body,money,sent_at)
+         VALUES (?1,COALESCE((SELECT name FROM characters WHERE id=?1),''),?2,?3,?4,?5,unixepoch())",
+        params![owner, sender, title, body, money.max(0)],
     )?;
-    Ok(Some(connection.last_insert_rowid() as u32))
+    let id = tx.last_insert_rowid();
+    if item_id != 0 && !Filling::new(tx, owner)?.add_copies(item_id, item_amount)? {
+        return Ok(None);
+    }
+    Ok(Some(id as u32))
 }

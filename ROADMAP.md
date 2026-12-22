@@ -77,6 +77,7 @@ Everything below passes headless or encrypted loopback tests but has not been co
 
 - [ ] Peer rendering in both clients, `S_SPAWN_USER`, the party panel, native party invitations and combat-driven party updates.
 - [ ] Loot drops, pickup rights, the changed-slot highlight and the equip sound (issue #11).
+- [ ] The mailbox: received and sent mails, a mail with text, money and items, taking the selected and all, the draft with its fee, the unread notice, and times and expiry as the client shows them; then `C_FINDNAME`.
 - [ ] Lost quest items requested in the journal, with a free slot and with a full bag; then the 24 entries without a known amount or task and the offer to repeat a failed task (`C_ROLLBACK_QUEST`).
 - [ ] Token shops: use an XX token and a class glyph token, buy twice in a row, and check the titles, the token count and the refusals (too few tokens, full bag). Then item lifetimes (`ItemData@periodInMinute`), which bring back 166 offers and 18 shops, binding goods that bind on pickup, and token and point shops at NPCs (`services/token_merchants.tsv`).
 - [ ] Prices in the native store. Until then its items are free, and merchants without their own goods buy them for gold and sell Legacy Essence for 695 gold.
@@ -126,7 +127,7 @@ Everything below passes headless or encrypted loopback tests but has not been co
 - [ ] NPC fights beyond allies against monsters: monsters that start fights with allies, party orders (`Cooperation`), and ally death and respawn rules (allies stop at 1 HP for now).
 - [ ] Action-specific hit cylinders and the projection geometry of other skill categories (walk reachability, path graphs, object-NPC body collision, height snapping, the speed check and fall recall are in place).
 - [ ] Perfect blocks with their counter-hit, attack skills that block while they run (`Defence@superArmor`), effects triggered by a block (passivities 210 and 252, abnormality effects 181-184), and the animations of a broken guard and Shield Wall.
-- [ ] Grant the passivities of crystals, item options, randomly drawn enchant effects and masterwork gear; the state per item exists, but nothing fills, sends or grants it. Mail refuses items with such state. Crystals also need the rule that only the first passivity of a kind works.
+- [ ] Grant the passivities of crystals, item options, randomly drawn enchant effects and masterwork gear; the state per item exists, but nothing fills, sends or grants it. Crystals also need the rule that only the first passivity of a kind works.
 - [x] Physical and magical attack and defence of 521 end-game monsters, with the type factors of NPC skills and the abnormalities that change them.
 - [x] Level gap, class ratios and low-level balance of finished hits.
 - [ ] The level gap of the critical chance for attacking monsters and between players, and the level compensation of some dungeons.

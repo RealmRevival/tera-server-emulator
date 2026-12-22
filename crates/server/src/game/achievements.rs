@@ -396,8 +396,10 @@ pub async fn record(
     );
     frames.push(list(db.clone(), &catalog, visit).await?);
     if rewarded {
-        frames.extend(inventory::initial(db, catalog, visit).await?);
+        frames.extend(inventory::initial(db.clone(), catalog, visit).await?);
     }
+    // What did not fit the bag was mailed.
+    frames.extend(crate::handlers::mail::unread(db, owner).await?);
     Ok(frames)
 }
 
@@ -465,8 +467,10 @@ pub async fn gm_accomplish(
     }
     frames.push(list(db.clone(), &catalog, visit).await?);
     if rewarded {
-        frames.extend(inventory::initial(db, catalog, visit).await?);
+        frames.extend(inventory::initial(db.clone(), catalog, visit).await?);
     }
+    // What did not fit the bag was mailed.
+    frames.extend(crate::handlers::mail::unread(db, owner).await?);
     Ok((accomplished.len(), frames))
 }
 

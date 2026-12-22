@@ -106,6 +106,17 @@ For a delayed server-spawned projectile, the pending action owns both `S_START_U
 
 The server accepts a positive `C_DEL_ITEM.Amount` up to the current stack quantity. The encrypted test expects no refresh for zero or excess amounts, then a refresh after a valid discard. These are server safeguards. Desktop packet values still need confirmation.
 
+## Mail (2026-12-22)
+
+Offsets come from the GF client's own readers and writers. The client opens the window on `S_REQUEST_CONTRACT` type 8 and asks for lists itself.
+
+- `S_LIST_PARCEL` has an empty handler. `S_LIST_PARCEL_EX` carries the mails, `int32 Box` (0 received, 1 sent), `Page`, `Pages` and `Total`. An entry has its items, the other person, the title, ID, type (0 letter, 1 with contents), status (0 unread, 1 opened with contents, 2 finished, 4 deleted), `int64` sent time, money, asked money and expiry time, and whether it was read. Times are Unix seconds: the client divides the time left by 86,400 to show days.
+- An item entry is `int64` instance, `int32` item, `int32` amount, `bool` masterwork, `int32` unidentified grade, `int32` enchant, `bool` awakened. The last four are named after the fields of the item link.
+- `S_SHOW_PARCEL_MESSAGE` is only the text and the ID. `S_RECV_PARCEL` and `S_DELETE_PARCEL` start with their flags. After `S_DELETE_PARCEL` the client asks for the list again, whatever the result.
+- `S_RECV_PARCEL_EX` has a flag per selected mail; `S_RECV_PARCEL_ALL`, `S_RETURN_PARCEL` and `S_SEND_PARCEL` make the client ask for the list again as well, whatever the result. `S_SEND_PARCEL` carries an error: 1 no such character, 2 mailbox full, 3 not enough money.
+- A draft: `C_SET_SEND_PARCEL_TYPE` (0 letter, 1 with contents) empties it. `C_SET_SEND_PARCEL_ITEM` has a signed amount, negative to take copies out. `S_SET_SEND_PARCEL_ITEM` adds to or removes from a slot; item, instance and amount zero empty all. Stackable items are answered with instance 0. `S_SEND_PARCEL_TAX` follows every change.
+- `S_PARCEL_READ_RECV_STATUS`: unread mails, opened ones with contents, and a silent flag. The client announces new mail itself when the first number rises.
+
 ## Quest recovery and route reporting (2026-12-12)
 
 On recovery of a missing starting item the encrypted movie test receives the inventory refresh, item level and one `S_INVEN_CHANGEDSLOT` for the recovered slot. Repeating the movie end leaves one item. This covers automatic recovery.

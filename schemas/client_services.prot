@@ -461,53 +461,116 @@ packet S_MEDAL_STORE_BASKET {
     int32 Cost = 0;
 }
 
-# Native Mail / Parcel UI
+# Native Mail / Parcel UI. The handler of S_LIST_PARCEL is empty in the GF client.
 packet C_LIST_PARCEL {
-    int32 Type = 0;
+    # 0 received, 1 sent
+    int32 Box = 0;
     int32 Page = 0;
-    bool Unk = false;
+    bool OnlyUnfinished = false;
+}
+
+struct ParcelItemEntry {
+    int64 DbId = 0;
+    int32 Item;
+    int32 Amount = 1;
+    bool Masterpiece = false;
+    int32 UnidentifiedGrade = 0;
+    int32 EnchantCount = 0;
+    bool Awakened = false;
 }
 
 struct ParcelListEntry {
-    string Sender = "";
+    array<ParcelItemEntry> Items;
+    # The sender in the box of received mails, the recipient in the box of sent ones
+    string Other = "";
     string Title = "";
     uint32 Id;
+    # 0 letter, 1 with items or money
     int32 Type = 0;
+    # 0 unread, 1 read with contents inside, 2 finished, 4 deleted by the recipient
     int32 Status = 0;
-    int32 ExpireTime = 0;
+    int64 SentAt = 0;
     int64 Money = 0;
+    int64 AskedMoney = 0;
+    int64 ExpiresAt = 0;
+    bool WasRead = false;
 }
 
-packet S_LIST_PARCEL {
-    array<ParcelListEntry> Messages;
-    int32 Type = 0;
-    int32 TotalCount = 0;
+packet S_LIST_PARCEL_EX {
+    array<ParcelListEntry> Parcels;
+    int32 Box = 0;
     int32 Page = 0;
+    int32 Pages = 1;
+    int32 Total = 0;
 }
 
 packet C_SHOW_PARCEL_MESSAGE {
     uint32 Id;
 }
 
-struct ParcelItemEntry {
-    int32 Id;
-    int32 Amount = 1;
-    int32 Enchant = 0;
-}
-
+# Sender, title and contents come from the list.
 packet S_SHOW_PARCEL_MESSAGE {
-    array<ParcelItemEntry> Items;
-    string Sender = "";
-    string Title = "";
     string Body = "";
     uint32 Id;
-    int32 Type = 0;
+}
+
+# The client announces new mail itself when Unread rises, unless Silent.
+packet S_PARCEL_READ_RECV_STATUS {
+    int32 Unread;
+    int32 ReadUnclaimed;
+    bool Silent = false;
+}
+
+# 0 letter, 1 with items or money; empties the draft
+packet C_SET_SEND_PARCEL_TYPE {
+    int32 ContractId;
+    int32 Type;
+}
+
+packet C_SET_SEND_PARCEL_MONEY {
+    stamp Stamp;
+    int32 ContractId;
+    int64 Money;
+}
+
+packet C_CLEAR_SEND_PARCEL {
+    int32 ContractId;
+}
+
+# Sent whenever the window of a mail or of the draft closes
+packet C_CLOSE_SEND_PARCEL {
+    int32 ContractId;
+}
+
+# Adds to a slot, or removes from it with a negative Amount. All zero empties the slots.
+packet S_SET_SEND_PARCEL_ITEM {
+    bool Success = true;
+    int32 ContractId;
+    int64 DbId = 0;
+    int32 ItemId = 0;
+    int32 Amount = 0;
+    bool Masterpiece = false;
+    int32 UnidentifiedGrade = 0;
+    int32 EnchantCount = 0;
+    bool Awakened = false;
+}
+
+packet S_SET_SEND_PARCEL_MONEY {
+    bool Success = true;
+    int32 ContractId;
     int64 Money = 0;
 }
 
-packet S_PARCEL_READ_RECV_STATUS {
-    uint32 Unread;
-    uint32 ReadUnclaimed;
+packet S_SEND_PARCEL_TAX {
+    int32 ContractId;
+    int64 Fee;
+}
+
+# Error: 1 no such character, 2 mailbox full, 3 not enough money, 0 anything else.
+# The client asks for the list again, whatever Success says.
+packet S_SEND_PARCEL {
+    bool Success = true;
+    int32 Error = 0;
 }
 
 packet C_SEND_PARCEL {
@@ -523,28 +586,70 @@ packet C_SET_SEND_PARCEL_ITEM {
     int32 ContractId;
     uint64 DbId;
     uint32 ItemId;
-    uint32 Amount;
+    # Negative takes copies out again
+    int32 Amount;
 }
 
 packet C_RECV_PARCEL {
     stamp Stamp;
-    uint32 ContractId = 0;
+    int32 ContractId = 0;
     uint32 Id;
 }
 
 packet S_RECV_PARCEL {
-    uint32 Id;
     bool Success = true;
+    uint32 Id;
 }
 
 struct ParcelIdEntry {
     uint32 Id;
 }
 
-packet C_DELETE_PARCEL {
+# Takes the contents of the selected mails
+packet C_RECV_PARCEL_EX {
+    stamp Stamp;
     array<ParcelIdEntry> Ids;
+    int32 ContractId = 0;
 }
 
-packet S_DELETE_PARCEL {
+struct TakenParcelEntry {
+    bool Success = true;
+    uint32 Id;
+}
+
+packet S_RECV_PARCEL_EX {
+    array<TakenParcelEntry> Parcels;
+}
+
+packet C_RECV_PARCEL_ALL {
+    stamp Stamp;
+    int32 ContractId = 0;
+}
+
+# The client asks for the list again, whatever Success says.
+packet S_RECV_PARCEL_ALL {
+    bool Success = true;
+}
+
+packet C_RETURN_PARCEL {
+    stamp Stamp;
+    int32 ContractId = 0;
+    uint32 Id;
+}
+
+packet S_RETURN_PARCEL {
+    bool Success = false;
+    uint32 Id;
+}
+
+packet C_DELETE_PARCEL {
     array<ParcelIdEntry> Ids;
+    int32 ContractId = 0;
+    bool SentBox = false;
+}
+
+# The client asks for the list again, whatever Success says.
+packet S_DELETE_PARCEL {
+    bool SentBox = false;
+    bool Success = true;
 }

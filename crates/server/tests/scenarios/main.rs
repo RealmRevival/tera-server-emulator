@@ -37,6 +37,7 @@ mod guilds;
 mod inventory;
 mod journal;
 mod landing;
+mod mail;
 mod merchant;
 mod monster_stats;
 mod npc_ai;

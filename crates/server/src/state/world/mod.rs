@@ -198,7 +198,7 @@ impl Contracts {
             .into_iter()
             .flatten()
             .any(|contract| contract.item.is_some_and(|(id, _)| id == stack as u64))
-            || self.parcel.is_some_and(|draft| draft.holds(stack))
+            || self.parcel.as_ref().is_some_and(|draft| draft.holds(stack))
             || self
                 .dismantling
                 .as_ref()

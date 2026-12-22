@@ -11,6 +11,7 @@ mod inventory;
 mod journal;
 mod parcels;
 mod quest_progress;
+mod schema;
 mod services;
 mod settings;
 pub use abnormalities::SavedAbnormality;
@@ -27,12 +28,16 @@ pub use inventory::{
     SOCKETS, TradeItem, TradeOffer, TradeOutcome,
 };
 pub use journal::SavedQuest;
-pub use parcels::{NewParcel, Parcel, SendParcel};
+pub use parcels::{
+    Attach, Attachment, Letter, MailLimits, MailPage, Mailbox, NewParcel, PARCEL_SLOTS, Parcel,
+    ParcelItem, ParcelKind, ParcelStatus, SendParcel, TakeParcel, TakenParcel, TakenParcels,
+};
 pub use quest_progress::{
     CharacterProgression, QuestEffects, QuestEvent, QuestItemChange, QuestItemMode, QuestRecovery,
     QuestRestore, QuestStart, QuestTransition, QuestTravel,
 };
 use rusqlite::{Connection, OptionalExtension, Result, functions::FunctionFlags, params};
+pub use schema::OpenError;
 pub use services::{EvolveOutcome, Fare, ItemEvolution, SaleStack, SavedPosition, TokenPurchase};
 pub use settings::SettingsOwner;
 use std::{collections::HashSet, path::Path};
@@ -64,11 +69,12 @@ pub fn class_max_vitals(class: i32, level: i32) -> (i64, i32) {
 }
 
 impl Store {
-    pub fn open(path: &Path) -> Result<Self> {
+    pub fn open(path: &Path) -> Result<Self, OpenError> {
         let db = Connection::open(path)?;
         db.busy_timeout(std::time::Duration::from_secs(5))?;
+        schema::check(&db, path)?;
         db.execute_batch("PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;")?;
-        db.execute_batch(include_str!("../schema.sql"))?;
+        db.execute_batch(schema::SCHEMA)?;
         // Any change to a quest journal table bumps the version, so callers holding a copy
         // of a journal know when to read it again without taking the store lock.
         let journal_version = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0));
@@ -185,6 +191,7 @@ impl Store {
         )? == 1;
         if deleted {
             tx.execute("DELETE FROM inventory_items WHERE character_id=?1", [id])?;
+            parcels::forget_character(&tx, id)?;
             if let Some(guild) = guild {
                 guilds::settle(&tx, guild)?;
             }

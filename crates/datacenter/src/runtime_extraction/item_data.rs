@@ -125,6 +125,11 @@ fn read_items(
         if row.value("tradable").is_some() && !row.flag("tradable") {
             items.untradable.insert(id);
         }
+        // Prices reach 25 billion, and two have a fraction.
+        let price = row.decimal("buyPrice").unwrap_or_default() as i64;
+        if price > 0 && !items.untradable.contains(&id) {
+            items.buy_prices.entry(id).or_insert(price);
+        }
         if row.value("destroyable").is_some() && !row.flag("destroyable") {
             items.indestructible.insert(id);
         }

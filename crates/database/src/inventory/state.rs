@@ -182,8 +182,8 @@ pub(super) fn read(connection: &Connection, id: i64) -> Result<ItemState> {
 mod tests {
     use super::*;
     use crate::{
-        Container, EvolveOutcome, ItemEvolution, ItemSlot, MoveItem, NewParcel, SaleStack,
-        SendParcel,
+        Attachment, Container, EvolveOutcome, ItemEvolution, ItemSlot, Letter, MailLimits,
+        MoveItem, SaleStack, SendParcel, TakeParcel,
     };
     use tera_protocol::packets::C_CREATE_USER;
 
@@ -335,23 +335,40 @@ mod tests {
                 (Container::Inventory, 0),
                 1
             ));
-            // Mail would only carry its kind.
-            let parcel = NewParcel {
-                sender: "Alice",
-                title: "",
-                body: "",
-                money: 0,
-                item_id: SWORD,
-                item_amount: 1,
+            // It is not mailed as one of several copies.
+            let swords = db.items(1, Container::Inventory).unwrap();
+            let mut copies = Attachment {
+                instance: 0,
+                item: SWORD,
+                amount: swords.iter().map(|item| item.amount).sum(),
             };
-            assert!(matches!(
-                db.send_parcel(1, "Boris", &parcel, Some(id), 10).unwrap(),
-                SendParcel::BadItem
-            ));
-            // So would a recipe.
+            let limits = MailLimits {
+                mailbox: 10,
+                account: 10,
+            };
+            let send = |db: &mut Store, copies| {
+                let letter = Letter {
+                    recipient: "Boris",
+                    title: "",
+                    body: "",
+                    money: 0,
+                    fee: 0,
+                    attachments: &[copies],
+                };
+                db.send_parcel(1, &letter, limits).unwrap()
+            };
+            assert_eq!(send(&mut db, copies), SendParcel::BadItem);
+            // A recipe would only see its kind.
             let item = db.item(1, id).unwrap().unwrap();
             assert!(!db.convert_stack(1, &item, 1, 30, 1, 0).unwrap());
             assert_eq!(db.item(1, id).unwrap().unwrap().state, state);
+            // Mailed by itself it keeps everything.
+            (copies.instance, copies.amount) = (id, 1);
+            assert_eq!(send(&mut db, copies), SendParcel::Sent(2));
+            let parcel = db.list_parcels(2).unwrap()[0].id;
+            let taken = db.claim_parcel(2, parcel).unwrap();
+            assert!(matches!(taken, TakeParcel::Taken { .. }));
+            assert_eq!(db.item(2, id).unwrap().unwrap().state, state);
         }
     }
 

@@ -6,7 +6,6 @@ use tera_datacenter::RuntimeCatalog;
 use tera_protocol::{opcode, packets::*, wire::Packet};
 
 use crate::{
-    inventory,
     persistence::{Database, with_database},
     world::Visit,
 };
@@ -87,107 +86,6 @@ pub async fn dispatch(
             .await?;
             visit.refresh_stat_inputs().await?;
             Ok(vec![crest_info(db, owner).await?])
-        }
-        opcode::C_LIST_PARCEL => {
-            let req = C_LIST_PARCEL::decode(packet)?;
-            let parcels = with_database(db, move |store| {
-                store.list_parcels(owner).map_err(io::Error::other)
-            })
-            .await?;
-            let total = parcels.len() as i32;
-            let messages = parcels
-                .into_iter()
-                .map(|p| ParcelListEntry {
-                    Sender: p.sender,
-                    Title: p.title,
-                    Id: p.id,
-                    Type: 0,
-                    Status: p.status,
-                    ExpireTime: 86_400 * 30,
-                    Money: p.money,
-                })
-                .collect();
-            Ok(vec![
-                S_LIST_PARCEL {
-                    Messages: messages,
-                    Type: req.Type,
-                    TotalCount: total,
-                    Page: req.Page,
-                }
-                .encode()?,
-            ])
-        }
-        opcode::C_SHOW_PARCEL_MESSAGE => {
-            let req = C_SHOW_PARCEL_MESSAGE::decode(packet)?;
-            let parcel = with_database(db, move |store| {
-                let parcel = store.get_parcel(owner, req.Id).map_err(io::Error::other)?;
-                if parcel.is_some() {
-                    store
-                        .mark_parcel_read(owner, req.Id)
-                        .map_err(io::Error::other)?;
-                }
-                Ok(parcel)
-            })
-            .await?;
-            let Some(p) = parcel else {
-                return Ok(Vec::new());
-            };
-            let items = if p.item_id > 0 && p.item_amount > 0 {
-                vec![ParcelItemEntry {
-                    Id: p.item_id as i32,
-                    Amount: p.item_amount as i32,
-                    Enchant: 0,
-                }]
-            } else {
-                Vec::new()
-            };
-            Ok(vec![
-                S_SHOW_PARCEL_MESSAGE {
-                    Items: items,
-                    Sender: p.sender,
-                    Title: p.title,
-                    Body: p.body,
-                    Id: p.id,
-                    Type: 0,
-                    Money: p.money,
-                }
-                .encode()?,
-            ])
-        }
-        opcode::C_RECV_PARCEL => {
-            let req = C_RECV_PARCEL::decode(packet)?;
-            let claimed = with_database(db.clone(), move |store| {
-                store.claim_parcel(owner, req.Id).map_err(io::Error::other)
-            })
-            .await?;
-            let mut frames = vec![
-                S_RECV_PARCEL {
-                    Id: req.Id,
-                    Success: claimed,
-                }
-                .encode()?,
-            ];
-            if claimed {
-                frames.extend(inventory::initial(db, catalog, visit).await?);
-            }
-            Ok(frames)
-        }
-        opcode::C_DELETE_PARCEL => {
-            let req = C_DELETE_PARCEL::decode(packet)?;
-            let ids: Vec<u32> = req.Ids.into_iter().map(|e| e.Id).collect();
-            let deleted = with_database(db, move |store| {
-                store.delete_parcels(owner, &ids).map_err(io::Error::other)
-            })
-            .await?;
-            Ok(vec![
-                S_DELETE_PARCEL {
-                    Ids: deleted
-                        .into_iter()
-                        .map(|id| ParcelIdEntry { Id: id })
-                        .collect(),
-                }
-                .encode()?,
-            ])
         }
         opcode::C_REQUEST_COUPON_LIST => {
             let req = C_REQUEST_COUPON_LIST::decode(packet)?;

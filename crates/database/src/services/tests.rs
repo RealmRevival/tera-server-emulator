@@ -40,7 +40,7 @@ fn achievement_rewards_are_stored_with_completion_and_mailed_when_the_bag_is_ful
         .list_parcels(1)
         .unwrap()
         .into_iter()
-        .map(|parcel| (parcel.item_id, parcel.item_amount, parcel.money))
+        .map(|parcel| (parcel.items[0].item, parcel.items[0].amount, parcel.money))
         .collect();
     parcels.sort_unstable();
     assert_eq!(parcels, [(98, 1, 0), (99, 2, 0)]);
@@ -53,57 +53,6 @@ fn achievement_rewards_are_stored_with_completion_and_mailed_when_the_bag_is_ful
     assert_eq!(db.money(1).unwrap(), money + 40);
     assert_eq!(db.list_parcels(1).unwrap().len(), 2);
     assert_eq!(db.accomplished_achievements(1).unwrap(), [(19, 100)]);
-}
-
-#[test]
-fn parcel_claim_rolls_back_until_space_is_available_and_pays_once() {
-    let mut db = store();
-    let stock: Vec<_> = (0..db.container_slots(1, Container::Inventory).unwrap())
-        .map(|slot| (100 + slot, 1))
-        .collect();
-    db.exchange(1, &stock, 0).unwrap().unwrap();
-    let id = db
-        .create_parcel(
-            1,
-            &crate::NewParcel {
-                sender: "GM",
-                title: "Gift",
-                body: "Attached",
-                money: 25,
-                item_id: 99,
-                item_amount: 2,
-            },
-        )
-        .unwrap()
-        .unwrap();
-    let balance = db.money(1).unwrap();
-    assert!(!db.claim_parcel(2, id).unwrap());
-    assert!(!db.claim_parcel(1, id).unwrap());
-    let parcel = db.get_parcel(1, id).unwrap().unwrap();
-    assert_eq!(
-        (
-            parcel.money,
-            parcel.item_id,
-            parcel.item_amount,
-            parcel.claimed
-        ),
-        (25, 99, 2, false)
-    );
-    assert_eq!(db.money(1).unwrap(), balance);
-    db.exchange(1, &[(100, -1)], 0).unwrap().unwrap();
-    assert!(db.claim_parcel(1, id).unwrap());
-    assert!(!db.claim_parcel(1, id).unwrap());
-    assert_eq!(db.money(1).unwrap(), balance + 25);
-    assert!(db.list_parcels(1).unwrap()[0].claimed);
-    assert_eq!(
-        db.items(1, Container::Inventory)
-            .unwrap()
-            .iter()
-            .find(|i| i.template == 99)
-            .unwrap()
-            .amount,
-        2
-    );
 }
 
 /// Amounts of `item` in the bag, in slot order.
@@ -152,7 +101,8 @@ fn every_grant_fills_stacks_only_to_their_limit() {
         )
         .unwrap()
         .unwrap();
-    assert!(db.claim_parcel(1, id).unwrap());
+    let taken = db.claim_parcel(1, id).unwrap();
+    assert!(matches!(taken, crate::TakeParcel::Taken { .. }));
     assert_eq!(stacks(&db, POTION), [10, 10, 2]);
     // Quest items.
     let start = crate::QuestStart {
@@ -187,68 +137,11 @@ fn a_grant_that_does_not_fit_leaves_every_stack_as_it_was() {
         .unwrap();
     assert_eq!(paid, Some(false));
     assert_eq!(stacks(&db, 10), [9]);
-    assert_eq!(db.list_parcels(1).unwrap()[0].item_amount, 12);
+    assert_eq!(db.list_parcels(1).unwrap()[0].items[0].amount, 10);
     // One copy completes the stack, ten take the last slot.
     db.grant_loot(1, 10, 11, 0).unwrap().unwrap();
     assert_eq!(stacks(&db, 10), [10, 10]);
     assert!(db.grant_loot(1, 10, 1, 0).unwrap().is_none());
-}
-
-#[test]
-fn no_parcel_holds_more_than_an_empty_bag() {
-    use crate::{NewParcel, SendParcel};
-    let mut db = store();
-    db.limit_stacks(|item| if item == 10 { 10 } else { 1 })
-        .unwrap();
-    let slots = db.container_slots(1, Container::Inventory).unwrap();
-    let parcel = |item_id, item_amount| NewParcel {
-        sender: "GM",
-        title: "",
-        body: "",
-        money: 5,
-        item_id,
-        item_amount,
-    };
-    for (item, amount) in [
-        (20, 0),
-        (20, slots + 1),
-        (20, u32::MAX),
-        (10, slots * 10 + 1),
-    ] {
-        assert_eq!(db.create_parcel(1, &parcel(item, amount)).unwrap(), None);
-    }
-    assert!(db.list_parcels(1).unwrap().is_empty());
-    // Money alone and exactly a bag full are fine, and the latter can be taken out.
-    db.create_parcel(1, &parcel(0, 0)).unwrap().unwrap();
-    let full = db.create_parcel(1, &parcel(10, slots * 10)).unwrap();
-    assert!(db.claim_parcel(1, full.unwrap()).unwrap());
-    assert_eq!(stacks(&db, 10), vec![10; slots as usize]);
-
-    // A stack from before the limit cannot be mailed whole, and stays where it is.
-    db.connection
-        .execute(
-            "INSERT INTO inventory_items(character_id,item_id,slot,amount) VALUES (2,20,0,200)",
-            [],
-        )
-        .unwrap();
-    let stack = db.items(2, Container::Inventory).unwrap()[0].db_id;
-    let sent = db.send_parcel(2, "Alice", &parcel(20, 200), Some(stack), 100);
-    assert_eq!(sent.unwrap(), SendParcel::BadItem);
-    assert_eq!(db.items(2, Container::Inventory).unwrap()[0].amount, 200);
-
-    // An achievement cannot be refused: its reward comes in several parcels.
-    let reward = [(20, slots * 2 + 1)];
-    db.accomplish_achievement_with_rewards(1, 19, 100, &reward, 0, false)
-        .unwrap();
-    let mut mailed: Vec<_> = db
-        .list_parcels(1)
-        .unwrap()
-        .iter()
-        .filter(|parcel| parcel.item_id == 20)
-        .map(|parcel| parcel.item_amount)
-        .collect();
-    mailed.sort_unstable();
-    assert_eq!(mailed, [1, slots, slots]);
 }
 
 #[test]
