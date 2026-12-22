@@ -732,6 +732,108 @@ async fn only_fitting_items_come_onto_the_paperdoll() {
 }
 
 #[tokio::test]
+async fn unique_rings_full_bags_and_odd_categories() {
+    let temp = tempfile::tempdir().unwrap();
+    let database = temp.path().join("test.db");
+    let db = empty_inventory_fixture(&database);
+    // A mask of category `magical`, two copies of a unique ring, three weapons (one for level
+    // 50), one more in slot 0 from an older version, and potions in the rest of the bag.
+    let mut rows = String::from(
+        "INSERT INTO inventory_items (db_id,character_id,item_id,container,slot,amount)
+         VALUES (100,1,299001,0,0,1),(101,1,299002,0,1,1),(102,1,299002,0,2,1),
+                (103,1,299003,14,1,1),(104,1,299003,0,3,1),(105,1,299004,0,4,1),
+                (106,1,299003,14,0,1)",
+    );
+    for slot in 5..72 {
+        rows.push_str(&format!(",({},1,299005,0,{slot},1)", 200 + slot));
+    }
+    rusqlite::Connection::open(&database)
+        .unwrap()
+        .execute_batch(&rows)
+        .unwrap();
+    std::fs::write(
+        temp.path().join("equipment_stats.json"),
+        r#"[{"ItemId":299003,"MinAtk":100,"MaxAtk":100,"Defense":0,"Impact":0,"Balance":0,"ItemLevel":50}]"#,
+    )
+    .unwrap();
+    std::fs::write(
+        temp.path().join("item_metadata.json"),
+        r#"{"equipment":{},"cooldowns":{},"slots":{"299001":15},"unique":[299002],
+            "categories":{"299001":"magical","299002":"ring","299003":"dual","299004":"dual",
+                "299005":"combat"},
+            "wearers":{"299004":[0,0,0,50]}}"#,
+    )
+    .unwrap();
+    let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
+    let (address, server) = host_test_world(db.clone(), catalog, None, 1).await;
+    let mut alice = TestClient::connect(address, "first", 1).await;
+    let place = |id: i64| {
+        let item = db.lock().item(1, id).unwrap().unwrap();
+        (item.position.container as u32, item.position.slot)
+    };
+    let drag = |from: (u32, u32), to: (u32, u32)| C_MOVE_ITEM {
+        GameId: player_game_id(1),
+        FromContainer: from.0,
+        FromSlot: from.1,
+        ToContainer: to.0,
+        ToSlot: to.1,
+        ..Default::default()
+    };
+    let text = |name: &str| tera_protocol::sysmsg::format(name, &[]);
+    // Of the two weapons only the one in the weapon slot counts: (1 + 100) x 3 x 1.58.
+    assert_eq!(alice.stats.AttackMax, 478);
+
+    // The bag is full: a worn item changes places with one that fits instead of it, and with
+    // nothing else.
+    for to in [5, 4, 0, 99] {
+        alice.send(drag((14, 1), (0, to))).await;
+        let refused = alice.receive_next::<S_SYSTEM_MESSAGE>().await.Message;
+        assert_eq!(refused, text("SMT_INVEN_FULL"), "onto {to}");
+    }
+    assert_eq!(place(103), (14, 1));
+    alice.send(drag((14, 1), (0, 3))).await;
+    alice.receive_next::<S_EQUIP_ITEM>().await;
+    assert_eq!([103, 104].map(place), [(0, 3), (14, 1)]);
+
+    // The equipment part decides, not the category, whatever slot the player names.
+    alice.send(drag((0, 0), (14, 14))).await;
+    alice.receive_next::<S_EQUIP_ITEM>().await;
+    assert_eq!(place(100), (14, 15));
+
+    // One unique ring, in either slot.
+    alice.send(drag((0, 1), (14, 8))).await;
+    alice.receive_next::<S_EQUIP_ITEM>().await;
+    let refusal = tera_protocol::sysmsg::format(
+        "SMT_ALREADY_EQUIP_UNIQUE_ITEM",
+        &[("ItemName", "@item:299002")],
+    );
+    for to in [9, 8, 0] {
+        alice.send(drag((0, 2), (14, to))).await;
+        let refused = alice.receive_next::<S_SYSTEM_MESSAGE>().await.Message;
+        assert_eq!(refused, refusal);
+    }
+    alice.send(drag((14, 8), (14, 9))).await;
+    alice.receive_next::<S_EQUIP_ITEM>().await;
+    assert_eq!([101, 102].map(place), [(14, 9), (0, 2)]);
+
+    // The dead change nothing.
+    alice
+        .send(C_CHAT {
+            Message: "/@killme".into(),
+            ..Default::default()
+        })
+        .await;
+    alice.receive_next::<S_SHOW_DEAD_UI>().await;
+    alice.expect(opcode::S_CHAT).await;
+    alice.send(drag((14, 9), (0, 0))).await;
+    alice.send(drag((0, 3), (14, 1))).await;
+    ping(&mut alice).await;
+    assert_eq!([101, 104].map(place), [(14, 9), (14, 1)]);
+    drop(alice);
+    server.await.unwrap();
+}
+
+#[tokio::test]
 async fn an_item_keeps_its_state_and_refuses_ways_that_would_lose_it() {
     let temp = tempfile::tempdir().unwrap();
     let database = temp.path().join("test.db");

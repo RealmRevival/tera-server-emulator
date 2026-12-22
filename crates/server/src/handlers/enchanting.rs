@@ -252,10 +252,7 @@ fn next_step(
     catalog: &RuntimeCatalog,
     item: &Item,
 ) -> Result<(u32, &'static EnchantStep), &'static str> {
-    let slot = catalog
-        .items
-        .category(item.template)
-        .and_then(inventory::equipment_slot);
+    let slot = catalog.items.slot(item.template);
     // Weapons and armour for body, hands and feet.
     if !matches!(slot, Some(1 | 3 | 4 | 5)) {
         return Err("SMT_INVALID_ENCHANT_ITEM");

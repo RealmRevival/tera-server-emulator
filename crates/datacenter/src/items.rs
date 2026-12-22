@@ -117,6 +117,64 @@ impl From<Wearers> for [u32; 4] {
     }
 }
 
+/// Profile slot of an equipment part (`EquipmentData@part`). Companions wear `STYLE_PARTNER`.
+pub(crate) fn part_slot(part: &str) -> Option<u32> {
+    Some(match part.to_ascii_uppercase().as_str() {
+        "WEAPON" => 1,
+        "BODY" => 3,
+        "HAND" => 4,
+        "FEET" => 5,
+        "EAR" => 6,
+        "FINGER" => 8,
+        "NECK" => 10,
+        "UNDERWEAR" => 11,
+        "ACCESSORYHAIR" => 12,
+        "ACCESSORYFACE" => 13,
+        "STYLE_HAIR" => 14,
+        "STYLE_FACE" => 15,
+        "STYLE_WEAPON" => 16,
+        "STYLE_BODY" => 17,
+        "STYLE_BACK" => 18,
+        "BELT" => 19,
+        "BROOCH" => 20,
+        "STYLE_EFFECT" => 21,
+        "HOLYTHING" => 22,
+        "RELIC" => 23,
+        _ => return None,
+    })
+}
+
+/// Profile slot of an item category, for items without an equipment part.
+pub(crate) fn category_slot(category: &str) -> Option<u32> {
+    let category = category.to_ascii_lowercase();
+    Some(match category.as_str() {
+        "dual" | "lance" | "twohand" | "axe" | "circle" | "bow" | "staff" | "rod" | "chain"
+        | "blaster" | "gauntlet" | "shuriken" | "glaive" => 1,
+        "bodycloth" | "bodyleather" | "bodymail" | "bodyrobe" => 3,
+        "handcloth" | "handleather" | "handmail" | "handrobe" => 4,
+        "feetcloth" | "feetleather" | "feetmail" | "feetrobe" => 5,
+        "earring" => 6,
+        "ring" => 8,
+        "necklace" => 10,
+        "underwear" => 11,
+        "accessoryhair" => 12,
+        "accessoryface" => 13,
+        "style_hair" => 14,
+        "style_face" => 15,
+        "style_body" => 17,
+        "style_back" => 18,
+        "belt" => 19,
+        "brooch" => 20,
+        "style_foot_print" => 21,
+        "holything" => 22,
+        "relic" => 23,
+        // Worn by a companion.
+        "style_partner" => return None,
+        _ if category.starts_with("style_") => 16,
+        _ => return None,
+    })
+}
+
 pub(crate) const ITEM_METADATA_FILE: &str = "item_metadata.json";
 
 #[derive(Clone, Copy, Deserialize, Serialize)]
@@ -163,6 +221,13 @@ pub struct ItemCatalog {
     /// Who may wear an item; everyone may wear one that is left out.
     #[serde(default, serialize_with = "serialize_ordered")]
     pub(crate) wearers: HashMap<u32, Wearers>,
+    /// Slot of the items whose equipment part (`EquipmentData@part`) names another one than
+    /// their category, or whose category names none.
+    #[serde(default, serialize_with = "serialize_ordered")]
+    pub(crate) slots: HashMap<u32, u32>,
+    /// Items a character wears only once (`ItemData@uniqueEquippedItem`).
+    #[serde(default)]
+    pub(crate) unique: BTreeSet<u32>,
     /// Items players cannot pass on (`ItemData@tradable="false"`).
     #[serde(default)]
     pub(crate) untradable: BTreeSet<u32>,
@@ -277,6 +342,8 @@ impl ItemCatalog {
             equipment_sets: HashMap::new(),
             rare_grades: HashMap::new(),
             wearers: HashMap::new(),
+            slots: HashMap::new(),
+            unique: BTreeSet::new(),
             untradable: BTreeSet::new(),
             equipment: equipment
                 .into_iter()
@@ -297,6 +364,29 @@ impl ItemCatalog {
     /// Who may wear item `template`.
     pub fn wearers(&self, template: u32) -> Wearers {
         self.wearers.get(&template).copied().unwrap_or_default()
+    }
+
+    /// Profile slot item `template` is worn in, if it can be worn. Earrings and rings have a
+    /// second slot, 7 and 9.
+    pub fn slot(&self, template: u32) -> Option<u32> {
+        self.slots
+            .get(&template)
+            .copied()
+            .or_else(|| category_slot(self.category(template)?))
+    }
+
+    /// Whether item `template` worn in `slot` is where it belongs. Nothing is known against
+    /// items the catalog lacks.
+    pub fn belongs_in(&self, template: u32, slot: u32) -> bool {
+        self.category(template).is_none()
+            || self
+                .slot(template)
+                .is_some_and(|own| slot == own || (matches!(own, 6 | 8) && slot == own + 1))
+    }
+
+    /// Whether a character wears item `template` only once.
+    pub fn is_unique(&self, template: u32) -> bool {
+        self.unique.contains(&template)
     }
 
     /// Passivities item `template` itself grants while equipped, at any enchant level.
@@ -385,5 +475,30 @@ impl ItemCatalog {
     /// Vehicle ID mounted by casting `skill_id` (riding skill).
     pub fn vehicle_for_skill(&self, skill_id: u32) -> Option<u32> {
         self.vehicle_skills.get(&skill_id).copied()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_equipment_part_decides_the_slot_before_the_category() {
+        // A mask sold as `magical`, a mask among the hair styles, a ring and a potion.
+        let items: ItemCatalog = serde_json::from_str(
+            r#"{"equipment":{},"cooldowns":{},"slots":{"1":15,"2":15},
+                "categories":{"1":"magical","2":"style_hair","3":"ring","4":"combat"}}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            [1, 2, 3, 4, 5].map(|item| items.slot(item)),
+            [Some(15), Some(15), Some(8), None, None]
+        );
+        assert!(items.belongs_in(2, 15) && !items.belongs_in(2, 14));
+        assert!(items.belongs_in(3, 8) && items.belongs_in(3, 9) && !items.belongs_in(3, 7));
+        assert!(!items.belongs_in(4, 1));
+        assert!(items.belongs_in(5, 1), "an item the catalog lacks");
+        assert_eq!(part_slot("Weapon"), Some(1));
+        assert_eq!(part_slot("STYLE_PARTNER"), None);
     }
 }

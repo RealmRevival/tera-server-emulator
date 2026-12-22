@@ -291,6 +291,28 @@ mod tests {
     }
 
     #[test]
+    fn a_deleted_character_leaves_no_items() {
+        let mut state = rolled();
+        state.crystals = socketed().crystals;
+        let (mut db, _) = store(&state);
+        db.grant_loot(2, SWORD, 1, 0).unwrap().unwrap();
+        assert!(!db.delete("Boris", 1).unwrap(), "Alice is not Boris's");
+        assert_eq!(db.items(1, Container::Inventory).unwrap().len(), 2);
+        assert!(db.delete("Alice", 1).unwrap());
+        for table in ["item_crystals", "item_options", "item_traits"] {
+            let left: i64 = db
+                .connection
+                .query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |row| {
+                    row.get(0)
+                })
+                .unwrap();
+            assert_eq!(left, 0, "{table}");
+        }
+        assert!(db.items(1, Container::Inventory).unwrap().is_empty());
+        assert_eq!(db.items(2, Container::Inventory).unwrap().len(), 1);
+    }
+
+    #[test]
     fn nothing_joins_or_copies_an_item_with_state() {
         for state in [rolled(), socketed()] {
             let (mut db, id) = store(&state);

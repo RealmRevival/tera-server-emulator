@@ -132,14 +132,21 @@ impl Store {
         Ok((changed == 1).then(|| self.connection.last_insert_rowid() as i32))
     }
 
-    pub fn delete(&self, account: &str, id: i32) -> Result<bool> {
+    /// Deletes a character that is not in the game, with its items and all that is on them.
+    pub fn delete(&mut self, account: &str, id: i32) -> Result<bool> {
         if self.selected_ids.contains(&id) {
             return Ok(false);
         }
-        Ok(self.connection.execute(
+        let tx = self.connection.transaction()?;
+        let deleted = tx.execute(
             "DELETE FROM characters WHERE account_name=?1 AND id=?2",
             params![account, id],
-        )? == 1)
+        )? == 1;
+        if deleted {
+            tx.execute("DELETE FROM inventory_items WHERE character_id=?1", [id])?;
+        }
+        tx.commit()?;
+        Ok(deleted)
     }
 
     pub fn slots(&mut self, account: &str, positions: &[LobbySlot]) -> Result<()> {

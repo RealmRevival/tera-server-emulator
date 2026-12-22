@@ -10,7 +10,9 @@ use serde::Serialize;
 use crate::{
     Document, Element, ItemCatalog,
     cache::ShopCatalogItem,
-    items::{EquipmentCombatStats, EquipmentStats, ItemMixTiming, Wearers},
+    items::{
+        EquipmentCombatStats, EquipmentStats, ItemMixTiming, Wearers, category_slot, part_slot,
+    },
 };
 
 use super::{Attributes, fields, first_child, rows, sheets};
@@ -19,6 +21,7 @@ use super::{Attributes, fields, first_child, rows, sheets};
 struct EquipmentTemplate {
     combat: EquipmentCombatStats,
     level: i32,
+    slot: Option<u32>,
 }
 
 fn read_items(
@@ -45,6 +48,7 @@ fn read_items(
                 EquipmentTemplate {
                     combat: base_values(&row),
                     level: row.number("level") as i32,
+                    slot: part_slot(row.text("part")),
                 },
             );
         }
@@ -104,6 +108,17 @@ fn read_items(
             let wearers = wearers(&row);
             if wearers != Wearers::default() {
                 items.wearers.entry(id).or_insert(wearers);
+            }
+            let slot = templates
+                .get(&row.number("linkEquipmentId"))
+                .and_then(|template| template.slot);
+            if let Some(slot) = slot
+                && category_slot(category) != Some(slot)
+            {
+                items.slots.entry(id).or_insert(slot);
+            }
+            if row.flag("uniqueEquippedItem") {
+                items.unique.insert(id);
             }
         }
         if row.value("tradable").is_some() && !row.flag("tradable") {
@@ -175,7 +190,13 @@ fn equipment_groups(doc: &Document) -> io::Result<HashMap<u32, EquipmentTemplate
         .filter(|&(group, _)| group > 0)
         .filter_map(|(group, equipment)| {
             let combat = *values.get(&equipment)?;
-            Some((group, EquipmentTemplate { combat, level: 0 }))
+            Some((
+                group,
+                EquipmentTemplate {
+                    combat,
+                    ..Default::default()
+                },
+            ))
         })
         .collect())
 }

@@ -12,7 +12,9 @@
   - An item goes only to its own slot, whatever slot the request names. Earrings and rings take the named one of their two slots, else a free one, else the one with the weaker item.
   - `ItemData@requiredRace`, `requiredClass`, `requiredLevel` and `requiredGender` are checked in this order, each with the client's message. Reapers count as level 50, because they start with level 50 gear.
   - A worn item dropped on a used bag slot goes to the first free one. Companion costumes (`style_partner`) no longer fit the weapon costume slot.
-  - Items worn in a wrong slot before stay there until they are taken off. On desktop, drag a potion, a crystal and a ring onto the paperdoll, and a weapon onto a used bag slot.
+  - Items worn in a wrong slot before stay there until they are taken off, but give no stats and no passivities. On desktop, drag a potion, a crystal and a ring onto the paperdoll, and a weapon onto a used bag slot.
+  - From a review: the slot comes from `EquipmentData@part`, the category counts only without one. 47 masks and hair pieces of category `magical` could not be worn, and 38 went to the wrong one of two slots. The 64 rings and earrings with `uniqueEquippedItem` are worn once ("already equipped"). With a full bag a worn item changes places with the bag item it is dropped on if that fits, else the client says that the bag is full. The dead and players who gather change no gear.
+  - Deleting a character deletes its items. A new character needs a class, race and gender that exist.
 - **2026-12-22 review of enchanting and repair (`handlers/enchanting.rs`, `handlers/repair.rs`, `state/world/movement.rs`)**: Both windows open only for a living player on foot who neither moves, acts nor gathers, and death closes them. A dead player could enchant before. An attempt while a skill runs is refused.
   - 13 weapons (148413 to 148425) whose row allows no level went to +1 for free; they are refused now.
   - The enchant window learns whether the item can evolve at its level (byte 36 of `S_REGISTER_ENCHANT_ITEM`). The client's own names confirm the result codes 0 to 10.

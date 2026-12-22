@@ -164,7 +164,7 @@ Only desktop testers mark checkboxes. Source keys stay in Markdown comments. Unr
 
 ## Who may wear what (2026-12-22)
 
-- Catalog format 84 holds race, class, gender and level of 72,901 wearable items. Dragging, using and swapping check them and the item's own slot; the bank cannot reach the paperdoll, and saved presets take the same check. An encrypted scenario covers each refusal, both ring slots and taking off onto a used bag slot. The rules and their order come from the historical server; the messages exist in the client. Unverified on desktop.
+- Catalog format 84 holds race, class, gender and level of 72,901 wearable items. Dragging, using and swapping check them and the item's own slot, which the equipment part decides (85 items whose category says otherwise are listed); 64 unique rings and earrings are worn once. The bank cannot reach the paperdoll. Nothing applies saved presets yet; `apply_preset` takes a check that its future caller must fill. Encrypted scenarios cover each refusal, both ring slots, unique rings, a full bag, a dead and a gathering player and taking off onto a used bag slot. The rules and their order come from the historical server; the messages exist in the client. Unverified on desktop.
 
 ## State of single items (2026-12-22)
 

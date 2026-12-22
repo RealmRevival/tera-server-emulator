@@ -61,7 +61,12 @@ pub async fn dispatch(
             }
             opcode::C_CREATE_USER => {
                 let req = C_CREATE_USER::decode(&packet)?;
-                let created = if valid(&req.Name) {
+                // Thirteen classes, six races and two genders exist; a forged request can name
+                // anything.
+                let exists = (0..13).contains(&req.Class)
+                    && (0..6).contains(&req.Race)
+                    && (0..2).contains(&req.Gender);
+                let created = if valid(&req.Name) && exists {
                     if let Some(id) = db
                         .create_with_id(&account, &req)
                         .map_err(io::Error::other)?

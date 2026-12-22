@@ -29,10 +29,13 @@ struct Wearer {
     race: i32,
     gender: i32,
     level: i32,
+    dead: bool,
+    gathering: bool,
 }
 
 impl Wearer {
-    fn new(character: &LobbyEntry) -> Self {
+    fn new(visit: &Visit) -> Self {
+        let character = visit.character();
         Self {
             class: character.Class,
             race: character.Race,
@@ -41,12 +44,19 @@ impl Wearer {
             level: character
                 .Level
                 .max(if character.Class == 8 { 50 } else { 1 }),
+            dead: visit.vitals().hp <= 0,
+            gathering: visit.gathering.in_progress(),
         }
     }
 
     /// The message that keeps the character from wearing an item, if any.
     fn refusal(&self, item: Wearers) -> Option<&'static str> {
-        let missing = |set: u32, index: i32| set != 0 && set >> index & 1 == 0;
+        let missing = |set: u32, index: i32| {
+            let bit = u32::try_from(index)
+                .ok()
+                .and_then(|bit| 1_u32.checked_shl(bit));
+            set != 0 && set & bit.unwrap_or(0) == 0
+        };
         if missing(item.races, self.race) {
             Some("SMT_BATTLE_USE_ITEM_DISABLE_RACE")
         } else if missing(item.classes, self.class) {
@@ -116,12 +126,7 @@ impl Inventory<'_> {
     fn durability(&self, item: &Item) -> i32 {
         if item.wear > 0
             || (self.catalog.workshop.revive_wear > 0
-                && self
-                    .catalog
-                    .items
-                    .category(item.template)
-                    .and_then(equipment_slot)
-                    .is_some())
+                && self.catalog.items.slot(item.template).is_some())
         {
             100 - item.wear as i32
         } else {
@@ -262,12 +267,7 @@ impl Inventory<'_> {
     /// The slot `item` goes to: the requested one of the two for earrings and rings, else a
     /// free one, else the one with the weaker item. Every other item has only one slot.
     fn worn_slot(&self, item: &Item, requested: u32) -> io::Result<Option<u32>> {
-        let Some(first) = self
-            .catalog
-            .items
-            .category(item.template)
-            .and_then(equipment_slot)
-        else {
+        let Some(first) = self.catalog.items.slot(item.template) else {
             return Ok(None);
         };
         let second = first + 1;
@@ -293,6 +293,35 @@ impl Inventory<'_> {
         }))
     }
 
+    /// The answer to a character that cannot change its gear now. The dead get no message.
+    fn hindered(&self) -> io::Result<Option<Update>> {
+        if self.wearer.dead {
+            return Ok(Some(Update::default()));
+        }
+        self.wearer
+            .gathering
+            .then(|| notice("SMT_COLLECTION_CANT_THIS_ACTION", &[]))
+            .transpose()
+    }
+
+    /// The message that keeps the character from wearing `item`, if any.
+    fn refusal(&self, item: &Item) -> io::Result<Option<&'static str>> {
+        let items = &self.catalog.items;
+        let refusal = self.wearer.refusal(items.wearers(item.template));
+        if refusal.is_some()
+            || !items.is_unique(item.template)
+            // Between its own two slots.
+            || item.position.container == Container::Equipment
+        {
+            return Ok(refusal);
+        }
+        let twin = self
+            .equipment()?
+            .iter()
+            .any(|worn| worn.template == item.template);
+        Ok(twin.then_some("SMT_ALREADY_EQUIP_UNIQUE_ITEM"))
+    }
+
     /// Puts a carried or worn `item` on, in exchange for what is in its slot. An item that is
     /// not worn at all changes nothing.
     fn wear(&mut self, item: &Item, requested: u32) -> io::Result<Update> {
@@ -302,15 +331,12 @@ impl Inventory<'_> {
         else {
             return Ok(Update::default());
         };
-        if let Some(refusal) = self
-            .wearer
-            .refusal(self.catalog.items.wearers(item.template))
-        {
+        if let Some(refused) = self.hindered()? {
+            return Ok(refused);
+        }
+        if let Some(refusal) = self.refusal(item)? {
             let name = format!("@item:{}", item.template);
-            return Ok(Update {
-                frames: system_message(refusal, &[("ItemName", &name)])?,
-                appearance: None,
-            });
+            return notice(refusal, &[("ItemName", &name)]);
         }
         let moved = self
             .db
@@ -345,15 +371,37 @@ impl Inventory<'_> {
     }
 
     /// Takes off what is worn in `worn` and puts it into the bag slot `requested`, or into the
-    /// first free one when that is used: an item in the bag never comes onto the character by it.
+    /// first free one when that is used. Only when the bag is full does it change places with
+    /// the item there, if the character can wear that one in its stead.
     fn take_off(&mut self, worn: u32, requested: u32) -> io::Result<Update> {
+        if let Some(refused) = self.hindered()? {
+            return Ok(refused);
+        }
         let slots = self
             .db
             .container_slots(self.owner, Container::Inventory)
             .map_err(io::Error::other)?;
-        let used = bag_snapshot(self.db, self.owner)?
-            .iter()
-            .any(|item| item.position.slot == requested);
+        let mut bag = bag_snapshot(self.db, self.owner)?;
+        if bag.len() >= slots as usize {
+            if !self
+                .equipment()?
+                .iter()
+                .any(|item| item.position.slot == worn)
+            {
+                return Ok(Update::default());
+            }
+            if let Some(at) = bag.iter().position(|item| item.position.slot == requested) {
+                let other = bag.swap_remove(at);
+                if self.worn_slot(&other, worn)? == Some(worn)
+                    && other.amount == 1
+                    && self.refusal(&other)?.is_none()
+                {
+                    return self.wear(&other, worn);
+                }
+            }
+            return notice("SMT_INVEN_FULL", &[]);
+        }
+        let used = bag.iter().any(|item| item.position.slot == requested);
         let destination = (requested < slots && !used).then_some(requested);
         let result = self
             .db
@@ -532,34 +580,11 @@ impl Inventory<'_> {
     }
 }
 
-/// Profile slot an item category is worn in. Earrings and rings have a second slot, 7 and 9.
-pub(crate) fn equipment_slot(category: &str) -> Option<u32> {
-    let category = category.to_ascii_lowercase();
-    Some(match category.as_str() {
-        "dual" | "lance" | "twohand" | "axe" | "circle" | "bow" | "staff" | "rod" | "chain"
-        | "blaster" | "gauntlet" | "shuriken" | "glaive" => 1,
-        "bodycloth" | "bodyleather" | "bodymail" | "bodyrobe" => 3,
-        "handcloth" | "handleather" | "handmail" | "handrobe" => 4,
-        "feetcloth" | "feetleather" | "feetmail" | "feetrobe" => 5,
-        "earring" => 6,
-        "ring" => 8,
-        "necklace" => 10,
-        "underwear" => 11,
-        "accessoryhair" => 12,
-        "accessoryface" => 13,
-        "style_hair" => 14,
-        "style_face" => 15,
-        "style_body" => 17,
-        "style_back" => 18,
-        "belt" => 19,
-        "brooch" => 20,
-        "style_foot_print" => 21,
-        "holything" => 22,
-        "relic" => 23,
-        // Worn by a companion.
-        "style_partner" => return None,
-        _ if category.starts_with("style_") => 16,
-        _ => return None,
+/// An update that only tells the player something.
+fn notice(name: &str, parameters: &[(&str, &str)]) -> io::Result<Update> {
+    Ok(Update {
+        frames: system_message(name, parameters)?,
+        appearance: None,
     })
 }
 
@@ -690,7 +715,7 @@ pub async fn dispatch(
         visit.game_id(),
         visit.character().Name.clone(),
     );
-    let wearer = Wearer::new(visit.character());
+    let wearer = Wearer::new(visit);
     with_database(db, move |db| {
         Inventory {
             db,
@@ -703,4 +728,26 @@ pub async fn dispatch(
         .dispatch(code, &packet)
     })
     .await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn classes_races_and_genders_that_do_not_exist_wear_nothing_limited() {
+        let warriors = Wearers {
+            classes: 1,
+            ..Default::default()
+        };
+        for class in [-1, 1, 31, 32, i32::MAX, i32::MIN] {
+            let wearer = Wearer {
+                class,
+                ..Default::default()
+            };
+            assert!(wearer.refusal(warriors).is_some(), "{class}");
+            assert!(wearer.refusal(Wearers::default()).is_none());
+        }
+        assert!(Wearer::default().refusal(warriors).is_none());
+    }
 }

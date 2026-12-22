@@ -188,6 +188,17 @@ async fn configured_gathering_checks_attempt_ownership_and_restores_cooldown_on_
     alice.send(start.clone()).await;
     let started = alice.receive::<S_COLLECTION_PICKSTART>().await;
     assert_eq!((started.User, started.Duration), (player_game_id(1), 350));
+    // No gear changes meanwhile.
+    alice
+        .send(C_UNEQUIP_ITEM {
+            ProfileSlot: 1,
+            ..Default::default()
+        })
+        .await;
+    assert_eq!(
+        alice.receive::<S_SYSTEM_MESSAGE>().await.Message,
+        tera_protocol::sysmsg::format("SMT_COLLECTION_CANT_THIS_ACTION", &[])
+    );
     alice
         .send(C_COLLECTION_PICKEND {
             Type: 0,

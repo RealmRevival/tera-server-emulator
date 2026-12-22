@@ -301,12 +301,7 @@ fn prepare_character(
                 io::Error::new(io::ErrorKind::NotFound, "selected character disappeared")
             })?;
     }
-    let corrected = store.correct_worn_slots(id, |template| {
-        catalog
-            .items
-            .category(template)
-            .and_then(crate::inventory::equipment_slot)
-    });
+    let corrected = store.correct_worn_slots(id, |template| catalog.items.slot(template));
     // An item in the wrong slot is no reason to keep the player out.
     if let Err(error) = corrected {
         tracing::warn!(character = id, %error, "Belts and brooches keep their old slots");
