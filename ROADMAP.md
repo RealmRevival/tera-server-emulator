@@ -122,7 +122,8 @@ Everything below passes headless or encrypted loopback tests but has not been co
 
 - [ ] Dismantling, unlocking the extra pocket (its expansion runs), presets, binding, combining and repair through the client's own requests (no stand-in remains since the custom chat commands were removed).
 - [ ] The remaining GM commands by category (118 of 513 in scope; the NPC and inventory basics run), next character and quest tools.
-- [ ] Persistent equipment progression, storage, broker and guild flows; player trade (no `C_ADD_TRADE_BAG` layout) needs GF captures.
+- [ ] Persistent equipment progression, storage, broker and guild flows.
+- [ ] Player trade: history (`C_SHOW_TRADE_LOG`, `C_SHOW_TRADE_ITEM`), locking offered items, time-limited items, refusing outlaws (the server has no outlaw state) and a desktop check; trading items and money runs. Known race: a confirmation sent just before the other side's change arrives confirms the changed offer, because `C_TRADE_BAG_DONE` names no version of the offer.
 - [ ] Party rolls for class-restricted (`rareClass`) and bind-on-pickup (`methodBound`) items and gold bidding; dice rolls for rare drops run.
 - [ ] Party dungeons: weekly limits, clear rewards (`DungeonClearCompensation`) and the native clear notice (`S_DUNGEON_CLEAR`, no known layout); daily entry limits, level and item level checks and clear counts run.
 - [ ] Restore the remaining gameplay tables stripped from the client DataCenter and register their paths in `crates/assets/src/tables.rs`.

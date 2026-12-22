@@ -19,8 +19,15 @@ mod world;
 use args::{Args, int, switch};
 
 use crate::{
-    dialog, inventory, npcs::GOLD_ITEM_ID, online::DamageGuard, persistence::with_database,
-    quests::journal, services, session::ServerContext, social::system_chat, vitals::Vitals,
+    dialog, inventory,
+    npcs::GOLD_ITEM_ID,
+    online::DamageGuard,
+    persistence::{Database, with_database},
+    quests::journal,
+    services,
+    session::ServerContext,
+    social::system_chat,
+    vitals::Vitals,
     world::Visit,
 };
 use std::{
@@ -167,15 +174,24 @@ async fn progression(ctx: &ServerContext, owner: i32) -> io::Result<CharacterPro
     .await
 }
 
-async fn save_progression(
-    ctx: &ServerContext,
+/// Replaces the saved progression by what `change` makes of it and returns the result. Reading
+/// and writing are one job, so money another player's trade moves meanwhile is never undone.
+async fn edit_progression(
+    db: Database,
     owner: i32,
-    progression: CharacterProgression,
-) -> io::Result<()> {
-    with_database(ctx.db.clone(), move |db| {
-        db.save_progression(owner, progression)
-            .map(drop)
-            .map_err(io::Error::other)
+    change: impl FnOnce(CharacterProgression) -> CharacterProgression + Send + 'static,
+) -> io::Result<CharacterProgression> {
+    with_database(db, move |db| {
+        let current = db
+            .progression(owner)
+            .map_err(io::Error::other)?
+            .ok_or_else(|| {
+                io::Error::new(io::ErrorKind::NotFound, "character progression missing")
+            })?;
+        let updated = change(current);
+        db.save_progression(owner, updated)
+            .map_err(io::Error::other)?;
+        Ok(updated)
     })
     .await
 }
@@ -192,16 +208,16 @@ async fn set_level(ctx: &ServerContext, visit: &mut Visit, level: i32) -> io::Re
     let owner = visit.character().Id;
     let class = visit.character().Class;
     let previous = visit.character().Level;
-    let current = progression(ctx, owner).await?;
     let vitals = Vitals::from_saved(class, level, 0, i32::MAX);
-    let updated = CharacterProgression {
+    let (hp, mp) = (vitals.hp, vitals.mp);
+    let updated = edit_progression(ctx.db.clone(), owner, move |current| CharacterProgression {
         level,
         exp: 0,
-        hp: vitals.hp,
-        mp: vitals.mp,
-        money: current.money,
-    };
-    save_progression(ctx, owner, updated).await?;
+        hp,
+        mp,
+        ..current
+    })
+    .await?;
     let mut frames = visit.apply_progression(updated, 0)?;
     if level < previous {
         frames.push(visit.build_stat_update().encode()?);
@@ -232,6 +248,48 @@ mod tests {
             );
             assert!(seen.insert(name), "{name} is listed twice");
         }
+    }
+
+    #[tokio::test]
+    async fn progression_edits_keep_money_that_moves_meanwhile() {
+        let store = tera_database::Store::open(std::path::Path::new(":memory:")).unwrap();
+        let request = tera_protocol::packets::C_CREATE_USER {
+            Name: "Alice".into(),
+            ..Default::default()
+        };
+        let owner = store.create_with_id("account", &request).unwrap().unwrap();
+        let before = store.money(owner).unwrap();
+        let db: Database = std::sync::Arc::new(parking_lot::Mutex::new(store));
+        let mut jobs = tokio::task::JoinSet::new();
+        for _ in 0..20 {
+            let (edited, held) = (db.clone(), db.clone());
+            jobs.spawn(async move {
+                edit_progression(edited, owner, move |current| {
+                    // Nobody can write between the read and the write.
+                    assert!(held.try_lock().is_none());
+                    CharacterProgression {
+                        exp: current.exp + 1,
+                        ..current
+                    }
+                })
+                .await
+                .map(drop)
+            });
+            let earning = db.clone();
+            jobs.spawn(async move {
+                with_database(earning, move |db| {
+                    db.exchange(owner, &[], 5)
+                        .map(drop)
+                        .map_err(io::Error::other)
+                })
+                .await
+            });
+        }
+        while let Some(job) = jobs.join_next().await {
+            job.unwrap().unwrap();
+        }
+        let saved = db.lock().progression(owner).unwrap().unwrap();
+        assert_eq!((saved.exp, saved.money), (20, before + 100));
     }
 
     #[test]

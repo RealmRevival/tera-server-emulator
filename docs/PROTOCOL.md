@@ -8,6 +8,16 @@
 - `C_REQUEST_DICE_THROW` (24 bytes), `C_TELEPORT_TO_POS` (16), `C_DESPAWN_BUILD_OBJECT` (20), `C_START_CLIMBING` (12), `C_BROADCAST_CLIMBING` (24), `C_END_CLIMBING` (26) and `C_UNMOUNT_VEHICLE` (12) are written with one.
 - Byte fixtures and encrypted loopback cover the layouts. No desktop run has confirmed them yet.
 
+## Player trade (2026-12-22)
+
+Read statically from the GF `115.02` client's writers and handlers; no desktop run has confirmed it yet.
+- `C_REQUEST_CONTRACT` type 3 names the target. `S_REQUEST_CONTRACT` goes to both players; the trade window takes the contract ID, both game IDs and both names from it. `C_ACCEPT_CONTRACT`, `C_REJECT_CONTRACT` and `C_CANCEL_CONTRACT` answer it, and `S_TIMEOVER_CONTRACT` (laid out like `S_CANCEL_CONTRACT`) ends an invitation nobody answered. The limit of 30 seconds (also the time in `S_REQUEST_CONTRACT`) and the use of `S_TIMEOVER_CONTRACT` for it are fixed; the GF client only shows how it reads the packet.
+- `C_ADD_TRADE_BAG` (52 bytes with its stamp: requester, target, contract, pocket, slot, amount, 64-bit money) offers an item. Pocket 0, slot -1 and amount 0 set the offered money instead. The client has no request to take an item back.
+- `C_TRADE_BAG_DONE` (40 bytes, ends with the sender's game ID) confirms and `C_TRADE_BAG_CLOSE` (32 bytes) closes the window. The confirmation carries no version of the offer.
+- `S_TRADE_BOX` draws the whole window: two blocks of packed 30-byte item records, both game IDs, the contract, and for each side a 32-bit confirmation flag and 64-bit money. The client ignores a block whose length is not a multiple of 30. Bytes 20 to 25 of a record (probably masterwork, awakened and the unidentified state) are sent as 0.
+- `S_TRADE_MESSAGE` prints a line in the window, in system message format. The client reads only the result of `S_TRADE_ACCEPT`; 1 closes the window.
+- The client ignores `S_ADD_TRADE_BAG`, `S_DEL_TRADE_BAG` and `S_TRADE_BAG_DONE`. The meaning of the fields in `S_SHOW_TRADE_LOG` and `S_SHOW_TRADE_ITEM` is unknown.
+
 ## Merchant basket
 
 GF 115.02 sends an eight-byte prefix and a linked list descriptor before the player and contract in `C_STORE_SELL_ADD_BASKET`. Each selection names a template, amount, pocket and slot. The 40-byte `C_STORE_SELL_DEL_BASKET` also names a pocket and slot. The server validates the batch against one inventory snapshot and rejects over-allocation across repeated slots. A partial removal reduces both the quoted amount and the quantity passed to settlement. The fixed section of `S_STORE_BASKET` is 48 bytes including the header. Buy rows start with template and quantity right after the links; sale rows also carry the inventory position.

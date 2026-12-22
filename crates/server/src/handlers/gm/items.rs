@@ -116,13 +116,17 @@ pub(super) async fn run(
         }
         "makemoney" | "setmoney" | "set_money" => {
             let amount = int(args, 0);
-            let current = progression(ctx, owner).await?;
-            let money = if name == "makemoney" {
-                current.money.saturating_add(amount)
-            } else {
-                amount
-            };
-            save_progression(ctx, owner, CharacterProgression { money, ..current }).await?;
+            let adding = name == "makemoney";
+            let updated = edit_progression(ctx.db.clone(), owner, move |current| {
+                let money = if adding {
+                    current.money.saturating_add(amount)
+                } else {
+                    amount
+                };
+                CharacterProgression { money, ..current }
+            })
+            .await?;
+            let money = updated.money;
             let frames = inventory::initial(ctx.db.clone(), ctx.catalog.clone(), visit).await?;
             Ok(Outcome::done(
                 format!("Money is now {money} copper."),

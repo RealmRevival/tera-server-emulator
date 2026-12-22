@@ -26,17 +26,20 @@ pub(super) async fn run(
             let level = visit.character().Level;
             let cap = tera_assets::exp_to_next(level).map_or(0, |next| next - 1);
             let exp = int(args, 0).min(cap);
-            let progression = progression(ctx, owner).await?;
-            save_progression(ctx, owner, CharacterProgression { exp, ..progression }).await?;
-            let frames = visit.apply_progression(CharacterProgression { exp, ..progression }, 0)?;
+            let updated = edit_progression(ctx.db.clone(), owner, move |current| {
+                CharacterProgression { exp, ..current }
+            })
+            .await?;
+            let frames = visit.apply_progression(updated, 0)?;
             Ok(Outcome::done(format!("Experience set to {exp}."), frames))
         }
         "add_exp" => {
             let amount = int(args, 0);
             let class = visit.character().Class;
-            let current = progression(ctx, owner).await?;
-            let updated = crate::progression::calculate_progression(current, amount, 0, class);
-            save_progression(ctx, owner, updated).await?;
+            let updated = edit_progression(ctx.db.clone(), owner, move |current| {
+                crate::progression::calculate_progression(current, amount, 0, class)
+            })
+            .await?;
             let previous = visit.character().Level;
             crate::progression::record(visit.character().Id, "gm", 0, 0, amount, updated);
             let mut frames = visit.apply_progression(updated, amount)?;

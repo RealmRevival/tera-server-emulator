@@ -4,4 +4,5 @@ pub(crate) mod actors;
 pub(crate) mod duel;
 pub(crate) mod online;
 pub(crate) mod party;
+pub(crate) mod trade;
 pub(crate) mod world;

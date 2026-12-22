@@ -167,6 +167,8 @@ impl Online {
     pub fn remove(&mut self, actor: i32) {
         crate::channels::leave_all(self, actor);
         let _ = self.leave_duel(actor);
+        let _ = self.leave_trade(actor);
+        self.set_engaged(actor, false);
         self.players.remove(&actor);
         let viewers: Vec<_> = self
             .players
@@ -210,7 +212,7 @@ impl Online {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::sync::Arc;
 
     use tera_protocol::packets::S_SPAWN_USER;
@@ -218,7 +220,7 @@ mod tests {
 
     use super::*;
 
-    fn player(id: i32, mailbox: mpsc::Sender<Vec<u8>>) -> Player {
+    pub(crate) fn player(id: i32, mailbox: mpsc::Sender<Vec<u8>>) -> Player {
         let (work_mailbox, _) = mpsc::channel(1);
         Player {
             id,
