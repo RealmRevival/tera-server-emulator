@@ -102,10 +102,6 @@ impl SpawnedNpc {
             }
             return true;
         };
-        let reaction_skill_id = skill
-            .reaction_skill_id
-            .filter(|id| (1..1 << 28).contains(id));
-        let target_abnormalities = skill.target_abnormalities.clone();
         let raw_skill_id = skill.skill_id;
         let record_fallback = |reason| {
             fallback_usage.record(Fallback::NpcAttack {
@@ -190,6 +186,12 @@ impl SpawnedNpc {
                     .iter()
                     .map(|&area| crate::game::hit_area::scaled(area, self.template.scale))
                     .collect(),
+                abnormalities: skill
+                    .target_abnormalities
+                    .iter()
+                    .filter(|effect| effect.delay_ms as i32 == impact.delay_ms)
+                    .copied()
+                    .collect(),
             })
             .collect();
         if impacts.is_empty() && damage > 0 {
@@ -202,6 +204,7 @@ impl SpawnedNpc {
                     angle: 360.0,
                     ..Default::default()
                 }],
+                abnormalities: skill.target_abnormalities.clone(),
             });
         }
         impacts.sort_by_key(|impact| impact.at);
@@ -224,13 +227,13 @@ impl SpawnedNpc {
         let action_id = *next_action_id;
         {
             self.active_attack = Some(ActiveNpcAttack {
-                reaction_skill_id,
                 target_id,
                 skill_id,
                 categories,
                 ignore_defence,
                 blockable_all_around,
                 action_id,
+                started_at: now,
                 attacker,
                 impacts,
                 ends_at,
@@ -247,7 +250,6 @@ impl SpawnedNpc {
                     .rev()
                     .collect(),
                 target_npc,
-                target_abnormalities,
             });
             if let (Some(queue), Some(hit_at)) = (impact_deadlines, hit_at) {
                 queue.push(Reverse(ImpactDeadline {

@@ -4,6 +4,7 @@ mod effects;
 mod impacts;
 mod npc;
 mod player;
+mod reactions;
 
 use effects::{
     ally_abnormalities, ally_zone, charge_limit_ms, skill_abnormalities, skill_placements,
@@ -37,6 +38,7 @@ use super::{Attributes, fields, first_child, sheets};
 pub(crate) struct CombatSkills {
     pub(crate) players: Vec<PlayerSkill>,
     pub(crate) npcs: Vec<NpcSkillGroup>,
+    pub(crate) reactions: Vec<crate::BodyReaction>,
 }
 
 /// Root motion of an animation clip (`AnimationData/AnimSet/Animation`).
@@ -121,7 +123,13 @@ pub(crate) fn read(doc: &Document) -> io::Result<CombatSkills> {
             } else if template_id != 0
                 && u16::try_from(skill_id).is_ok()
                 && !seen_attacks.contains(&(zone, template_id, skill_id))
-                && let Some(row) = npc(doc, skill, &attrs, skill_id, &animations)?
+                && let Some(row) = npc(
+                    doc,
+                    skill,
+                    &attrs,
+                    (zone, template_id, skill_id),
+                    &animations,
+                )?
             {
                 seen_attacks.insert((zone, template_id, skill_id));
                 npcs.entry((zone, template_id))
@@ -177,6 +185,7 @@ pub(crate) fn read(doc: &Document) -> io::Result<CombatSkills> {
     Ok(CombatSkills {
         players: players.into_values().collect(),
         npcs: npcs.into_values().collect(),
+        reactions: reactions::read(doc, &animations)?,
     })
 }
 

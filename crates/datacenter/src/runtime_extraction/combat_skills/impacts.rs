@@ -16,6 +16,7 @@ pub(super) fn read_impacts(
     skill: Element<'_>,
     rate: f32,
     total_atk: f64,
+    motions: &dyn Fn((u32, u32)) -> Option<tera_assets::AreaReactions>,
 ) -> io::Result<Impacts> {
     let mut result = Impacts::default();
     let Some(targetings) = targeting_list(doc, skill)? else {
@@ -45,10 +46,13 @@ pub(super) fn read_impacts(
             id if id > 0 => id,
             _ => -1,
         };
+        let mut place = 0;
         for area in doc.children(areas)? {
             if doc.name(area)? != "Area" {
                 continue;
             }
+            let here = (index, place);
+            place += 1;
             let attrs = fields(doc, Some(area))?;
             let radius = attrs.float("maxRadius", 0.0);
             if !valid_radius(radius) {
@@ -67,6 +71,15 @@ pub(super) fn read_impacts(
                 continue;
             }
             let effect = fields(doc, first_child(doc, Some(area), "Effect")?)?;
+            let pushes = fields(doc, first_child(doc, Some(area), "Reaction")?)?;
+            let rate = |name| finite(pushes.float_or_text(name), 0.0).max(0.0);
+            let rates = (
+                rate("basicRate"),
+                rate("miniRate"),
+                pushes.authored_flag("ignoreSkill"),
+            );
+            let reaction = motions(here)
+                .and_then(|motions| crate::combat::AreaReaction::authored(rates, motions));
             let area = SkillArea {
                 radius,
                 min_radius: finite(attrs.float("minRadius", 0.0), 0.0).clamp(0.0, radius),
@@ -86,6 +99,7 @@ pub(super) fn read_impacts(
                 players_only: kind == "pvp",
                 exact: attrs.authored_flag("ignoreAdjustment"),
                 ignore_defence: attrs.authored_flag("subIgnoreDefence"),
+                reaction,
             };
             if follow_up {
                 follow_ups

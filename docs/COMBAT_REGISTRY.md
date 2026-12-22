@@ -8,13 +8,13 @@ Coverage weighted by how often each kind appears in the game data: a common abno
 
 | System | Kinds | Authored | Coverage |
 | :--- | ---: | ---: | :--- |
-| Abnormality effects | 50/213 | 11906/15151 effect rows | `███████████████░░░░░` 78% |
+| Abnormality effects | 51/213 | 11949/15151 effect rows | `███████████████░░░░░` 78% |
 | Passivity effects | 56/154 | 22598/24263 passivities | `██████████████████░░` 93% |
 | Quest tasks | 24/38 | 6768/6919 tasks | `███████████████████░` 97% |
 
 ## Abnormality effect types
 
-Implemented: **52** / 213 total authored types (56 catalogued in `AbnormalityEffectType`).
+Implemented: **53** / 213 total authored types (57 catalogued in `AbnormalityEffectType`).
 
 | ID | Variant | Status |
 | ---: | :--- | :--- |
@@ -58,6 +58,7 @@ Implemented: **52** / 213 total authored types (56 catalogued in `AbnormalityEff
 | `223` | `ApplyAbnormality` | Implemented |
 | `227` | `Shield` | Implemented |
 | `230` | `SkillMpCost` | Implemented |
+| `234` | `CategoryImmunity` | Implemented |
 | `235` | `SkillAttackSpeed` | Implemented |
 | `241` | `Marker` | Implemented |
 | `245` | `Immunity` | Implemented |

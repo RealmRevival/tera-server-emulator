@@ -2,47 +2,11 @@
 
 use super::*;
 
-/// Reads the first authored reaction motion ID (`basicMotionId` when `basicRate > 0`,
-/// otherwise `miniMotionId` when `miniRate > 0`) from an NPC skill's targeting areas.
-fn npc_reaction_motion_id(doc: &Document, skill: Element<'_>) -> io::Result<Option<u32>> {
-    let Some(targetings) = first_child(doc, Some(skill), "TargetingList")? else {
-        return Ok(None);
-    };
-    for targeting in doc.children(targetings)? {
-        if doc.name(targeting)? != "Targeting" {
-            continue;
-        }
-        let Some(areas) = first_child(doc, Some(targeting), "AreaList")? else {
-            continue;
-        };
-        for area in doc.children(areas)? {
-            if doc.name(area)? != "Area" {
-                continue;
-            }
-            let Some(reaction) = first_child(doc, Some(area), "Reaction")? else {
-                continue;
-            };
-            let attrs = fields(doc, Some(reaction))?;
-            let basic_rate = finite(attrs.float_or_text("basicRate"), 0.0);
-            let basic_motion = attrs.integer("basicMotionId", 0);
-            if basic_rate > 0.0 && basic_motion > 0 {
-                return Ok(Some(basic_motion as u32));
-            }
-            let mini_rate = finite(attrs.float_or_text("miniRate"), 0.0);
-            let mini_motion = attrs.integer("miniMotionId", 0);
-            if mini_rate > 0.0 && mini_motion > 0 {
-                return Ok(Some(mini_motion as u32));
-            }
-        }
-    }
-    Ok(None)
-}
-
 pub(super) fn npc(
     doc: &Document,
     skill: Element<'_>,
     attrs: &Attributes,
-    skill_id: u32,
+    (zone, template_id, skill_id): (u16, u32, u32),
     animations: &AnimationDistances,
 ) -> io::Result<Option<NpcAttackSkill>> {
     if !is_npc_attack(attrs) {
@@ -57,7 +21,15 @@ pub(super) fn npc(
     let duration = stages.durations_ms.iter().sum::<i32>().clamp(700, 10_000);
     let total_atk = total_atk(attrs);
     // NPC attacks run their own impact pipeline; a super-armor reflection is no hit there.
-    let mut impacts = read_impacts(doc, skill, rate, total_atk)?.strikes;
+    let mut impacts = read_impacts(doc, skill, rate, total_atk, &|place| {
+        Some(tera_assets::npc_area_reactions(
+            zone,
+            template_id,
+            skill_id,
+            place,
+        ))
+    })?
+    .strikes;
     impacts.retain(|impact| !impact.super_armor_reflect && !impact.second_hit);
     let hit = impacts.first().map_or(0, |impact| impact.delay_ms);
     let hit_delay_ms = if hit > 0 {
@@ -76,16 +48,10 @@ pub(super) fn npc(
     let duration = impacts
         .last()
         .map_or(duration, |impact| duration.max(impact.delay_ms + 80));
-    let reaction_skill_id = npc_reaction_motion_id(doc, skill)?;
-    let (_, target_abns) = skill_abnormalities(doc, skill, attrs, rate)?;
-    let mut target_abnormalities: Vec<u32> = Vec::new();
-    for entry in target_abns {
-        if !target_abnormalities.contains(&entry.abnormality_id) {
-            target_abnormalities.push(entry.abnormality_id);
-        }
-    }
+    let (_, target_abnormalities) = skill_abnormalities(doc, skill, attrs, rate, &|id| {
+        tera_assets::npc_abnormality_landing(zone, template_id, skill_id, id)
+    })?;
     Ok(Some(NpcAttackSkill {
-        reaction_skill_id,
         skill_id,
         categories: attrs
             .text("category")

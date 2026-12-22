@@ -28,6 +28,8 @@ pub(super) struct Abnormality {
     by_skill_category: Vec<i32>,
     kind: i32,
     level: i32,
+    #[serde(skip_serializing_if = "crate::combat::is_zero_u8")]
+    property: u8,
     priority: i32,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     infinite: bool,
@@ -113,6 +115,7 @@ pub(super) fn abnormalities(doc: &Document) -> io::Result<Vec<Abnormality>> {
                 is_buff: attrs.authored_flag("isBuff"),
                 kind: attrs.integer("kind", 0),
                 level: attrs.integer("level", 0),
+                property: attrs.integer("property", 0).clamp(0, 4) as u8,
                 priority: attrs.integer("priority", 0),
                 infinite,
                 kept_on_death: attrs.authored_flag("notCareDeath")

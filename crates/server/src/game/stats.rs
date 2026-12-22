@@ -133,6 +133,10 @@ pub(crate) struct IncomingStats {
     pub immunities: Vec<(tokio::time::Instant, Immunity)>,
     /// Conditional damage-taken passivities (see [`crate::passive_conditions`]).
     pub guards: Vec<tera_datacenter::ConditionalPassive>,
+    /// Passivities that change the landing chance of debuffs (228).
+    pub received: Vec<tera_datacenter::ReceivedAbnormality>,
+    /// Share added to the resistance against reactions while a skill runs (passivity 74).
+    pub skill_resistance: f64,
     /// Flat damage absorbed by a held block (`DamageReduction`, passivity 109).
     pub block_damage_reduction: i64,
     /// Abnormalities that scale the block value (effect 113).
@@ -162,6 +166,17 @@ impl IncomingStats {
                 .map(|(_, effect, stacks)| (effect, *stacks)),
         );
         sheet
+    }
+
+    /// `own` after the running abnormalities that change `stat`.
+    pub fn changed(&self, stat: Stat, own: f64) -> f64 {
+        let now = tokio::time::Instant::now();
+        let mut sheet = StatSheet::default();
+        sheet.set(stat, own);
+        let base = sheet;
+        let running = self.effects.iter().filter(|(until, ..)| *until > now);
+        sheet.apply(&base, running.map(|(_, effect, stacks)| (effect, *stacks)));
+        sheet.get(stat)
     }
 
     /// Multiplier of the damage a hit does to the player.

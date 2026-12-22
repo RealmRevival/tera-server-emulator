@@ -49,7 +49,8 @@ fn default_prob() -> f32 {
 /// (`Passive@condition`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ConditionalPassive {
-    /// `102` damage taken, `152` damage dealt, `161` skill power, `155` critical chance, `179`
+    /// `103` reactions taken, `153` reactions caused, `154` landing of own abnormalities, `102`
+    /// damage taken, `152` damage dealt, `161` skill power, `155` critical chance, `179`
     /// critical chance against airborne targets, `167` critical power, `113` PvP defence, `176`
     /// PvP attack.
     pub kind: u16,
@@ -61,6 +62,15 @@ pub struct ConditionalPassive {
     pub mob_size: Option<crate::PassiveTarget>,
     /// The skill category the effect is limited to, when any (`9999` and `0` mean any).
     pub skill_category: Option<i32>,
+}
+
+/// A passivity's change to abnormalities its holder receives, limited to a kind or category
+/// unless they are zero.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ReceivedAbnormality {
+    pub kind: i32,
+    pub category: i32,
+    pub share: f64,
 }
 
 /// What passivities make of the costs of a skill.
@@ -154,14 +164,15 @@ impl RuntimeCatalog {
 
     /// Passivity `id` when it changes damage or critical hits under a condition: damage taken
     /// (102), damage dealt (152) or skill power (161) as a share (method 3), critical chance
-    /// (155, 179) added (method 2) or as a share, critical power (167, method 2), or PvP defence
+    /// (155, 179) and the chance of reactions (103 taken, 153 dealt) and of the character's own
+    /// abnormalities (154) added (method 2) or as a share, critical power (167, method 2), or PvP defence
     /// and attack points (113 and 176, method 2; the server ignores their method 3).
     pub fn conditional_passive(&self, id: i32) -> Option<crate::ConditionalPassive> {
         let effect = self.passivities.get(&id)?;
         let valid = match effect.r#type {
             102 | 152 | 161 => effect.method == 3,
             113 | 176 => effect.method == 2,
-            155 | 179 => matches!(effect.method, 2 | 3),
+            103 | 153 | 154 | 155 | 179 => matches!(effect.method, 2 | 3),
             167 => effect.method == 2,
             _ => false,
         };
@@ -285,6 +296,11 @@ impl RuntimeCatalog {
             })
     }
 
+    /// Factor on the resistance against staggers and knockdowns while a skill runs (type 74).
+    pub fn passive_skill_resistance(&self, passivities: &[i32]) -> f64 {
+        self.summed_shares(74, Some(0), passivities, &[])
+    }
+
     /// Speed multiplier of a skill with `categories` (type 218).
     pub fn passive_skill_speed(&self, passivities: &[i32], categories: &[i32]) -> f64 {
         self.summed_shares(218, Some(0), passivities, categories)
@@ -333,20 +349,41 @@ impl RuntimeCatalog {
     }
 
     /// Duration multiplier of abnormality `id` on a character with `passivities` (type 228,
-    /// method 2). Those limited to an abnormality category or a skill are left out: the
-    /// client data names no category for abnormalities.
+    /// method 2).
     pub fn passive_received_duration(&self, passivities: &[i32], id: u32) -> f64 {
-        let kind = self.abnormality_stats(id).kind;
-        let share: f64 = self
-            .matching(passivities, &[])
-            .filter(|effect| {
-                effect.r#type == 228
-                    && effect.method == 2
-                    && effect.condition == 0
-                    && effect.abnormality_category == 0
-                    && (effect.abnormality_kind == 0 || effect.abnormality_kind == kind)
+        let received: Vec<_> = self.received_abnormalities(passivities, 2).collect();
+        self.received_factor(&received, id)
+    }
+
+    /// The passivities that change the time (method 2) or the landing chance (method 3) of
+    /// abnormalities the character receives (type 228).
+    pub fn received_abnormalities(
+        &self,
+        passivities: &[i32],
+        method: i32,
+    ) -> impl Iterator<Item = ReceivedAbnormality> {
+        self.matching(passivities, &[])
+            .filter(move |effect| {
+                effect.r#type == 228 && effect.method == method && effect.condition == 0
             })
-            .map(|effect| f64::from(effect.value) - 1.0)
+            .map(|effect| ReceivedAbnormality {
+                kind: effect.abnormality_kind,
+                category: effect.abnormality_category,
+                share: f64::from(effect.value) - 1.0,
+            })
+    }
+
+    /// What `received` makes of abnormality `id`.
+    pub fn received_factor(&self, received: &[ReceivedAbnormality], id: u32) -> f64 {
+        let kind = self.abnormality_stats(id).kind;
+        let share: f64 = received
+            .iter()
+            .filter(|passive| {
+                (passive.kind == 0 || passive.kind == kind)
+                    && (passive.category == 0
+                        || tera_assets::abnormality_in_categories(id, &[passive.category]))
+            })
+            .map(|passive| passive.share)
             .sum();
         (1.0 + share).max(0.0)
     }

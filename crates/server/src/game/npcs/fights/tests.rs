@@ -125,6 +125,8 @@ fn watcher(registry: &NpcRegistry) -> (Players, mpsc::Receiver<Vec<u8>>) {
             shield: 0,
             damage_guard: Default::default(),
             reaction: None,
+            reaction_gauge: Default::default(),
+            action: None,
             skill_hit_invincibility: None,
             block: Default::default(),
             block_toll: Default::default(),
@@ -579,6 +581,8 @@ fn a_conversation_holds_the_npc_and_its_end_cancels_the_talking_pose() {
             shield: 0,
             damage_guard: Default::default(),
             reaction: None,
+            reaction_gauge: Default::default(),
+            action: None,
             skill_hit_invincibility: None,
             block: Default::default(),
             block_toll: Default::default(),
@@ -954,7 +958,7 @@ fn an_npc_shield_absorbs_hits_and_ends_with_its_companion_when_used_up() {
     let raider = find(&registry, RAIDER);
     let (players, _inbox) = watcher(&registry);
     let usage = crate::fallbacks::Usage::default();
-    let begun = registry.apply_skill_abnormality(space, raider, 2060, 1, None, 1.0);
+    let begun = registry.put_abnormality(space, raider, 2060);
     assert_eq!(begun.len(), 2, "the shield and its companion begin");
     for (applied, held) in [(0, 2), (200, 0)] {
         let hit = registry.apply_damage(space, raider, 1, 300).unwrap();
@@ -965,8 +969,8 @@ fn an_npc_shield_absorbs_hits_and_ends_with_its_companion_when_used_up() {
     }
     // An immunity to the damage of hits spares the HP, not the shield.
     let hp = registry.npcs[&raider].hp;
-    registry.apply_skill_abnormality(space, raider, 2060, 1, None, 1.0);
-    registry.apply_skill_abnormality(space, raider, 70006, 1, None, 1.0);
+    registry.put_abnormality(space, raider, 2060);
+    registry.put_abnormality(space, raider, 70006);
     let hit = registry.apply_damage(space, raider, 1, 300).unwrap();
     assert_eq!((hit.applied_damage, hit.landed), (0, true));
     let raider = &registry.npcs[&raider];

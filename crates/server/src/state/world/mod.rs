@@ -493,6 +493,8 @@ impl Visit {
                 shield: 0,
                 damage_guard: self.damage_guard,
                 reaction: None,
+                reaction_gauge: Default::default(),
+                action: None,
                 skill_hit_invincibility: None,
                 block: Default::default(),
                 block_toll: Default::default(),

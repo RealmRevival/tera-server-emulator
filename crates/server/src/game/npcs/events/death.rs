@@ -80,6 +80,7 @@ impl SpawnedNpc {
         self.aggro_target = None;
         self.npc_target = None;
         self.air_reaction = None;
+        self.reaction = None;
         self.next_attack_at = None;
         self.combat_ai.reset();
         self.abnormalities.clear();

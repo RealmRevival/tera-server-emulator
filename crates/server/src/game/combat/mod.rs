@@ -10,7 +10,9 @@ mod dispatch;
 pub use dispatch::dispatch;
 pub use skills::{play_item_skill, settle_block};
 mod effects;
+mod reactions;
 use effects::{compute_hp_level, dist_sq, encode_action_skill_id, is_valid_coord, stage_delay_ms};
+pub use reactions::reacted;
 
 use std::{
     collections::{HashMap, HashSet, VecDeque},
@@ -100,6 +102,8 @@ pub struct CombatState {
     /// NPCs whose boss gauge the client requested; damage updates keep the gauge current.
     boss_gauges: HashSet<u64>,
     target_bars: TargetBars,
+    /// When the stagger or knockdown the player is in is over.
+    reaction_ends: Option<tokio::time::Instant>,
     in_combat: bool,
     /// Warrior Edge built by landed hits (`StackAccum`), up to [`EDGE_MAX`].
     edge: u32,
@@ -231,6 +235,8 @@ struct HitSpec {
     /// `Targeting@id` (see `SkillImpact::targeting_id`): a positive ID strikes each target once
     /// per cast.
     targeting_id: i32,
+    /// How the hit pushes whom no area of its own names: a projectile's target.
+    reaction: Option<tera_datacenter::AreaReaction>,
     /// Set for a `second_hit` around a struck target; it starts no further one.
     second_hit: bool,
 }
@@ -252,6 +258,7 @@ impl HitSpec {
             targeting_ms,
             targeting_index: 0,
             targeting_id: 0,
+            reaction: None,
             second_hit: false,
         }
     }
@@ -402,6 +409,7 @@ impl CombatState {
             self.stamina_due,
             self.stamina_changed.then(tokio::time::Instant::now),
             self.target_bars.deadline(),
+            self.reaction_ends,
         ]
         .into_iter()
         .flatten()

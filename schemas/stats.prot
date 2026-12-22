@@ -232,6 +232,22 @@ packet S_ABNORMALITY_END {
     uint32 Id;
 }
 
+# Tells an attacker why its abnormality did not land: 1 a stronger one runs, 2 resisted,
+# 3 immune. The client only tells 3 from the others.
+packet S_ABNORMALITY_FAIL {
+    uint64 Target;
+    uint32 Id;
+    uint16 Reason;
+    # The client's message names the abnormality only, not the target.
+    bool WithoutTarget = false;
+}
+
+# Tells a player that it resisted an abnormality.
+packet S_ABNORMALITY_RESIST {
+    uint64 Attacker;
+    uint32 Id;
+}
+
 packet C_REQUEST_ABNORMALITY_TOOLTIP_VALUE {
     uint64 Target;
     uint32 Id;

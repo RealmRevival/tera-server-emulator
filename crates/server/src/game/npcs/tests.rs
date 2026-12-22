@@ -718,6 +718,8 @@ fn queued_impacts_revalidate_action_and_scope_and_only_apply_once() {
             shield: 0,
             damage_guard: Default::default(),
             reaction: None,
+            reaction_gauge: Default::default(),
+            action: None,
             skill_hit_invincibility: None,
             block: Default::default(),
             block_toll: Default::default(),
@@ -744,6 +746,7 @@ fn queued_impacts_revalidate_action_and_scope_and_only_apply_once() {
             damage: 15,
             power: 0.0,
             areas: areas.clone(),
+            abnormalities: Vec::new(),
         }];
         if !cancelled {
             impacts.push(NpcImpact {
@@ -751,16 +754,17 @@ fn queued_impacts_revalidate_action_and_scope_and_only_apply_once() {
                 damage: 10,
                 power: 0.0,
                 areas: areas.clone(),
+                abnormalities: Vec::new(),
             });
             impacts.push(NpcImpact {
                 at: protected,
                 damage: 50,
                 power: 0.0,
                 areas: areas.clone(),
+                abnormalities: Vec::new(),
             });
         }
         npc.active_attack = Some(ActiveNpcAttack {
-            reaction_skill_id: None,
             target_npc: None,
             categories: Vec::new(),
             ignore_defence: false,
@@ -776,7 +780,7 @@ fn queued_impacts_revalidate_action_and_scope_and_only_apply_once() {
             heading: 0,
             motion: vec![(now, npc.xyz)],
             later_stages: Vec::new(),
-            target_abnormalities: Vec::new(),
+            started_at: now,
         });
         let scheduled = Reverse(ImpactDeadline {
             npc_id: npc.game_id,
@@ -925,9 +929,7 @@ fn an_immune_npc_ignores_attacks_or_only_their_damage() {
         let damage = registry
             .apply_attack_damage(space, id, &source, 100)
             .map(|hit| hit.applied_damage);
-        let stunned = !registry
-            .apply_skill_abnormality(space, id, 9, 1, None, 1.0)
-            .is_empty();
+        let stunned = !registry.put_abnormality(space, id, 9).is_empty();
         (damage, stunned)
     };
     assert_eq!(strike(&[]), (Some(100), true));
@@ -1278,4 +1280,43 @@ fn displacements_stop_at_object_npc_bodies() {
     registry.npcs.get_mut(&id).unwrap().template.obstacle = false;
     let through = [200.0, 0.0, 0.0];
     assert_eq!(stop(&registry, [-200.0, 0.0, 0.0], through), through);
+}
+
+#[test]
+fn a_monster_grows_resistant_to_a_kind_until_it_forgets() {
+    let mut registry = single_monster(1_000);
+    let (space, id) = registry
+        .npcs
+        .values()
+        .map(|npc| (npc.space, npc.game_id))
+        .next()
+        .unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    // Two stuns of one kind; the second outranks the first.
+    std::fs::write(
+        dir.path().join("abnormalities.json"),
+        r#"[{"Id":1,"DurationMs":60000,"Kind":22411,"Level":1},
+            {"Id":2,"DurationMs":60000,"Kind":22411,"Level":2},
+            {"Id":3,"DurationMs":60000,"Kind":22411,"Level":3}]"#,
+    )
+    .unwrap();
+    let catalog = Arc::new(RuntimeCatalog::from_cache(dir.path()).unwrap());
+    registry.attach_catalog(catalog.clone());
+    let resistance = |registry: &NpcRegistry| {
+        let value = registry.npcs[&id].repeat_resistance(22411, Instant::now());
+        (value * 10.0).round() / 10.0
+    };
+    assert_eq!(resistance(&registry), 0.0);
+    // A refresh does not count, only what begins.
+    for (abnormality, wanted) in [(1, 0.3), (1, 0.3), (2, 0.6), (3, 0.9)] {
+        assert!(!registry.put_abnormality(space, id, abnormality).is_empty());
+        assert_eq!(resistance(&registry), wanted);
+    }
+    let later = Instant::now() + Duration::from_secs(61);
+    assert_eq!(registry.npcs[&id].repeat_resistance(22411, later), 0.0);
+    // Leaving combat makes it forget at once.
+    let npc = registry.npcs.get_mut(&id).unwrap();
+    npc.state = NpcStatus::Peace;
+    npc.expire_abnormalities(&Online::default(), Instant::now(), Some(&catalog));
+    assert_eq!(resistance(&registry), 0.0);
 }

@@ -918,7 +918,13 @@ async fn configured_push_accepts_only_the_active_path_and_sequence() {
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path().join("test.db");
     let db = test_store(&path);
-    std::fs::write(temp.path().join("npc_skills.json"),r#"[{"HuntingZoneId":9,"TemplateId":502,"Skills":[{"SkillId":1106,"ReactionSkillId":77,"DurationMs":1400,"AttackRange":250.0}]}]"#).unwrap();
+    std::fs::write(temp.path().join("npc_skills.json"),r#"[{"HuntingZoneId":9,"TemplateId":502,"Skills":[{"SkillId":1106,"DurationMs":1400,
+        "AttackRange":250.0,"Impacts":[{"DelayMs":0,"Areas":[{"Radius":250.0,"Reaction":{"BasicRate":1000000.0,"BasicMotion":2}}]}]}]}]"#).unwrap();
+    std::fs::write(
+        temp.path().join("reactions.json"),
+        r#"[{"Body":10101,"Motion":2,"ReactionId":1010102,"DurationMs":3000,"Distance":-100.0}]"#,
+    )
+    .unwrap();
     let rules_path = temp.path().join("gameplay.json");
     std::fs::write(&rules_path,
         r#"{"Npcs":[{"Npc":{"HuntingZoneId":9,"TemplateId":502},"Name":"Wolf","Level":1,"MaxHp":5000,
@@ -930,8 +936,9 @@ async fn configured_push_accepts_only_the_active_path_and_sequence() {
     let (address, server) = host_test_world(db, Arc::new(catalog), None, 1).await;
     let mut client = TestClient::connect(address, "first", 1).await;
     let hit = client.receive_next::<S_EACH_SKILL_RESULT>().await;
-    assert!(hit.ReactionEnable && hit.ReactionPush);
-    let id = u64::from(hit.ReactionId);
+    assert!(hit.ReactionEnable);
+    // Reports name the reaction as a skill, not its action.
+    let id = hit.ReactionSkillId;
     client
         .send(C_NOTIFY_LOCATION_IN_REACTION {
             BehaviorId: id,

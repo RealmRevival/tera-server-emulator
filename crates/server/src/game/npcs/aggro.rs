@@ -120,7 +120,7 @@ impl SpawnedNpc {
             {
                 amount *= f64::from(rule.hate_skill_weight);
             }
-            if self.air_reaction.is_some_and(|air| air.is_active(now)) {
+            if self.is_down(now) || self.air_reaction.is_some_and(|air| air.is_active(now)) {
                 amount *= f64::from(rule.big_reaction_weight);
             }
             let rate = if self.spread.contains_key(&source.char_id) {

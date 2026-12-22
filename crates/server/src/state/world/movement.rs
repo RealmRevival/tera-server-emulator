@@ -46,9 +46,28 @@ impl Visit {
         }))
     }
 
-    pub(crate) fn clear_reaction(&self) {
+    /// The stagger or knockdown the character is in or was in last; `take` it away.
+    pub(crate) fn last_reaction(&self, take: bool) -> Option<crate::game::reactions::Reaction> {
+        let mut online = self.online.lock();
+        let player = online.players.get_mut(&self.character().Id)?;
+        if take {
+            player.reaction.take()
+        } else {
+            player.reaction
+        }
+    }
+
+    /// The action other actors see the character play.
+    pub(crate) fn published_action(&self) -> Option<crate::online::PlayerAction> {
+        let online = self.online.lock();
+        online.players.get(&self.character().Id)?.action
+    }
+
+    /// Turns the character where it stands.
+    pub(crate) fn turn(&mut self, heading: i16) {
+        self.state.heading = heading;
         if let Some(player) = self.online.lock().players.get_mut(&self.character().Id) {
-            player.reaction = None;
+            player.heading = heading;
         }
     }
 
@@ -57,7 +76,6 @@ impl Visit {
         self.state.xyz = xyz;
         self.state.heading = heading;
         if let Some(player) = self.online.lock().players.get_mut(&self.character().Id) {
-            player.reaction = None;
             player.x = xyz[0];
             player.y = xyz[1];
             player.z = xyz[2];

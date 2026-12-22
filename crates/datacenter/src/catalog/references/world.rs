@@ -48,6 +48,7 @@ pub(super) fn check(
             spawn_script_id,
             despawn_script_id,
             obstacle,
+            body,
         ]| {
             let zone = number::<u16>("hunting zone", zone)?;
             let template = number::<u32>("NPC template", template)?;
@@ -93,6 +94,7 @@ pub(super) fn check(
             }
             number::<u32>("spawn script", spawn_script_id)?;
             number::<u32>("despawn script", despawn_script_id)?;
+            number::<u32>("body", body)?;
             table.unique(&mut npcs, pair(zone, template))
         },
     )?;

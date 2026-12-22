@@ -60,6 +60,7 @@ impl CombatState {
     pub(crate) fn leave_space(&mut self) -> Vec<Vec<u8>> {
         self.clear_skill_connection();
         self.active_skill = None;
+        self.reaction_ends = None;
         self.pending_hits.clear();
         self.pending_self_buffs.clear();
         self.locked_targets.clear();

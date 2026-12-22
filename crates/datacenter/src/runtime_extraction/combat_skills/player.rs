@@ -73,14 +73,19 @@ pub(super) fn player(
     let Impacts {
         strikes: impacts,
         areas,
-    } = read_impacts(doc, skill, rate, total_atk)?;
+    } = read_impacts(doc, skill, rate, total_atk, &|place| {
+        tera_assets::skill_area_reactions(template_id, skill_id, place)
+    })?;
     // Keep the first authored area if multiple areas have the same maximum radius.
     let largest_area = areas.iter().rev().max_by(|a, b| a.0.total_cmp(&b.0));
     let factor = |field| {
         let value = finite(attrs.float(field, 1.0), 1.0);
         if value < 0.0 { 1.0 } else { value.min(20.0) }
     };
-    let (self_abnormalities, target_abnormalities) = skill_abnormalities(doc, skill, attrs, rate)?;
+    let (self_abnormalities, target_abnormalities) =
+        skill_abnormalities(doc, skill, attrs, rate, &|id| {
+            tera_assets::skill_abnormality_landing(template_id, skill_id, id)
+        })?;
     let max_charge_ms = charge_limit_ms(doc, skill, rate)?;
     let is_projectile = matches!(kind, "projectile" | "userslug");
     Ok(PlayerSkill {
@@ -97,6 +102,8 @@ pub(super) fn player(
         hp_cost_rate: finite(cost.float("hpRate", 0.0), 0.0).clamp(0.0, 1.0),
         stamina_cost: Some(cost.integer("st", 0).max(0)).filter(|&cost| cost != 0),
         stamina_recovery_delay_ms: tera_assets::stamina_recovery_delay(template_id, skill_id),
+        gets_up: kind == "stand",
+        while_reacting: attrs.authored_flag("useSkillWhileReaction"),
         only_after_defence: property.text("afterDefenceSuccess") == "onlyAfter",
         max_charge_ms,
         cooldown_ms: condition.integer("coolTime", 0).max(0),

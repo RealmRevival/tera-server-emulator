@@ -30,7 +30,7 @@ pub(super) struct NpcSnapshot {
     pub(super) health: f32,
     /// Its running abnormalities.
     pub(super) abnormalities: Vec<u32>,
-    /// In an air or standing hit reaction.
+    /// In any hit reaction.
     pub(super) in_reaction: bool,
     pub(super) aggro_target: Option<i32>,
     /// In anger mode (`IsTargetInAnger`).
@@ -109,7 +109,7 @@ impl NpcRegistry {
                             .filter(|&&(_, until)| until > now)
                             .map(|&(id, _)| id)
                             .collect(),
-                        in_reaction: npc.air_reaction.is_some_and(|air| air.is_active(now)),
+                        in_reaction: npc.in_reaction(now),
                         aggro_target: npc.aggro_target,
                         enraged: npc.is_enraged(now),
                     },

@@ -19,7 +19,7 @@ use crate::{
     cache::{null_to_default, read_json},
 };
 
-pub(crate) const NPC_TABLE_HEADER: &str = "hunting_zone_id\ttemplate_id\tshape_id\tlevel\tmax_hp\tscale\tvillager\tname\tappear_quest_id\tappear_quest_task_id\thide_quest_id\thide_quest_task_id\texp\thide_at_task_start\tattack\tdefence\tsize\twide_broadcaster\twalk_speed\trun_speed\thit_cylinders\tanger_gauge\tspawn_script_id\tdespawn_script_id\tobstacle";
+pub(crate) const NPC_TABLE_HEADER: &str = "hunting_zone_id\ttemplate_id\tshape_id\tlevel\tmax_hp\tscale\tvillager\tname\tappear_quest_id\tappear_quest_task_id\thide_quest_id\thide_quest_task_id\texp\thide_at_task_start\tattack\tdefence\tsize\twide_broadcaster\twalk_speed\trun_speed\thit_cylinders\tanger_gauge\tspawn_script_id\tdespawn_script_id\tobstacle\tbody";
 
 fn default_crit_bp() -> u32 {
     2500
@@ -35,6 +35,10 @@ fn default_one_f32() -> f32 {
 
 pub(crate) fn is_zero_f32(value: &f32) -> bool {
     *value == 0.0
+}
+
+pub(crate) fn is_zero_u8(value: &u8) -> bool {
+    *value == 0
 }
 
 pub(crate) fn is_zero_i16(value: &i16) -> bool {
@@ -55,6 +59,7 @@ pub struct CombatCatalog {
     cooldown_redirects: HashMap<(u32, u32), PlayerSkill>,
     change_skill_buttons: HashMap<(u32, u32), u32>,
     npc_attack_skills: HashMap<QuestNpc, Vec<NpcAttackSkill>>,
+    reactions: HashMap<(bool, u32, u8), BodyReaction>,
     npcs: HashMap<QuestNpc, NpcTemplate>,
     spawns_by_zone: HashMap<i32, Vec<NpcSpawn>>,
     dungeon_events: crate::DungeonEvents,
@@ -62,6 +67,11 @@ pub struct CombatCatalog {
 }
 
 impl CombatCatalog {
+    /// The reaction a body, a player template or an NPC's `basicActionId`, plays for `motion`.
+    pub fn reaction(&self, npc: bool, body: u32, motion: u8) -> Option<&BodyReaction> {
+        self.reactions.get(&(npc, body, motion))
+    }
+
     pub(crate) fn player_skill_count(&self) -> usize {
         self.player_skills.len()
     }
@@ -121,6 +131,10 @@ impl CombatCatalog {
                     )
                 })
                 .collect();
+        let reactions = read_json::<Vec<BodyReaction>>(&directory.join("reactions.json"))?
+            .into_iter()
+            .map(|reaction| ((reaction.npc, reaction.body, reaction.motion), reaction))
+            .collect();
         let npcs = load_npcs_tsv(&directory.join("npcs.tsv"))?;
         let mut spawns_by_zone = load_spawns_tsv(&directory.join("spawns.tsv"))?;
         load_ambient_npcs(&directory.join("ambient_npcs.json"), &mut spawns_by_zone)?;
@@ -129,6 +143,7 @@ impl CombatCatalog {
             cooldown_redirects,
             change_skill_buttons: change_skills,
             npc_attack_skills,
+            reactions,
             npcs,
             spawns_by_zone,
             dungeon_events: Default::default(),
@@ -165,6 +180,7 @@ impl CombatCatalog {
                 run_speed: 0,
                 hit_cylinders: Vec::new(),
                 anger_gauge: 0,
+                body: 0,
                 spawn_script_id: 0,
                 despawn_script_id: 0,
                 obstacle: false,

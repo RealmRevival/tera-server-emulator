@@ -19,7 +19,7 @@ pub(in crate::game::combat) async fn handle_release_press_skill(
         return Ok(Vec::new());
     }
     follow(visit, tokio::time::Instant::now());
-    let finished = visit.combat.active_skill.take().unwrap();
+    let finished = visit.take_action().unwrap();
     visit.set_skill_hit_invincibility(None);
     visit.set_block_stance(None);
     let (_, current_xyz) = visit.location();
@@ -210,6 +210,9 @@ pub(in crate::game::combat) fn handle_cancel_skill(
         return Ok(Vec::new());
     }
     let req = C_CANCEL_SKILL::decode(packet)?;
+    if let Some(frames) = reactions::get_up(visit)? {
+        return Ok(frames);
+    }
     let Some(active) = visit.combat.active_skill.as_ref() else {
         return Ok(Vec::new());
     };
@@ -259,7 +262,7 @@ pub fn settle_block(catalog: &RuntimeCatalog, visit: &mut Visit) -> io::Result<V
 /// Ends the running action where the caster stands, with `S_ACTION_END` of `end_type`.
 fn stop_action(visit: &mut Visit, end_type: u32) -> io::Result<Vec<Vec<u8>>> {
     follow(visit, tokio::time::Instant::now());
-    let Some(active) = visit.combat.active_skill.take() else {
+    let Some(active) = visit.take_action() else {
         return Ok(Vec::new());
     };
     visit.set_skill_hit_invincibility(None);

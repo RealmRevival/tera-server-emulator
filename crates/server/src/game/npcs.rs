@@ -4,6 +4,7 @@ mod drops;
 mod obstacles;
 mod simulation;
 mod targeting;
+pub use damage::SkillAbnormality;
 pub use obstacles::PLAYER_BODY;
 pub use targeting::NpcTargetInfo;
 pub use targeting::TargetQuery;
@@ -42,6 +43,8 @@ mod perception;
 mod player_summons;
 mod presentation;
 pub(crate) use presentation::is_objective_arrow;
+mod reactions;
+pub use reactions::area_reaction;
 mod spawn;
 mod summons;
 
@@ -218,6 +221,10 @@ pub struct SpawnedNpc {
     pub aggro_target: Option<i32>,
     pub active_attack: Option<ActiveNpcAttack>,
     pub air_reaction: Option<AirReactionState>,
+    /// The stagger or knockdown it is in.
+    pub reaction: Option<crate::game::reactions::Reaction>,
+    /// How worn it is by knockdowns and by staggers.
+    wear: [reactions::Wear; 2],
     /// What its running abnormalities allow, refreshed every tick.
     pub effects: NpcEffects,
     pub next_attack_at: Option<Instant>,
@@ -227,6 +234,8 @@ pub struct SpawnedNpc {
     pub respawn_at: Option<Instant>,
     encounter: Option<(EncounterSpawn, tokio::time::Instant)>,
     work_origin: Option<(i32, [f32; 3])>,
+    /// Kinds of abnormalities the NPC grew resistant to.
+    repeats: Vec<events::Repeat>,
     /// Abnormalities a scripted event or skill put on the NPC, with their end.
     abnormalities: Vec<(u32, Instant)>,
     /// Stacks of the running abnormalities.

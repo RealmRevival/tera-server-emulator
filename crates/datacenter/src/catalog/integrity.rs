@@ -36,6 +36,7 @@ pub(super) const TABLE_FILES: &[&str] = &[
     "player_skills.json",
     "quest_collections.json",
     "quests.json",
+    "reactions.json",
     "shop_items.json",
     "skill_polishing.json",
     "skills.tsv",

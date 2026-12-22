@@ -133,6 +133,8 @@ fn player(
         shield: 0,
         damage_guard: Default::default(),
         reaction: None,
+        reaction_gauge: Default::default(),
+        action: None,
         skill_hit_invincibility: None,
         block: Default::default(),
         block_toll: Default::default(),

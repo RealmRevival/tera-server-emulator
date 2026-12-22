@@ -51,6 +51,16 @@ impl Immunity {
         self.has(Self::CONTROL)
     }
 
+    /// Whether the holder refuses an abnormality of a skill without anybody being told: all of
+    /// them, or those that take control of it.
+    pub fn refuses_silently(self, takes_control: bool) -> bool {
+        self.has(Self::ABNORMALITIES) || (takes_control && self.has(Self::CONTROL))
+    }
+
+    pub fn refuses_debuffs(self) -> bool {
+        self.has(Self::DEBUFFS)
+    }
+
     /// Whether the holder refuses abnormality `id` of an enemy's skill.
     pub fn refuses(self, catalog: &RuntimeCatalog, id: u32) -> bool {
         self.has(Self::ABNORMALITIES)

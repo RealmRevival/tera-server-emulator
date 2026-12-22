@@ -9,7 +9,7 @@
 use tera_assets::constant;
 use tera_datacenter::{ConditionalPassive, NpcSize};
 
-use crate::damage::Direction;
+use crate::{damage::Direction, game::landing::Shift};
 
 /// What an attack knows when it lands.
 #[derive(Clone, Copy, Debug)]
@@ -87,6 +87,46 @@ pub fn critical_chance(
     crate::damage::CriticalPassives {
         bonus: held(2).map(|p| f64::from(p.value)).sum(),
         scale: (1.0 + shares(held(3))).max(0.0),
+    }
+}
+
+/// What the attacker's passivities of `kind` (153: reactions, 154: abnormalities) change about a
+/// chance.
+pub fn attack_shift(passives: &[ConditionalPassive], kind: u16, attack: &Attack) -> Shift {
+    let held = |method| {
+        passives
+            .iter()
+            .filter(move |p| p.kind == kind && p.method == method && attack_holds(p, attack))
+    };
+    Shift {
+        flat: held(2).map(|p| f64::from(p.value)).sum(),
+        share: shares(held(3)),
+    }
+}
+
+/// What the struck player's passivities (103) change about the chance of a reaction to a skill
+/// with `categories`.
+pub fn reaction_shift(
+    passives: &[ConditionalPassive],
+    defence: &Defence,
+    categories: &[i32],
+) -> Shift {
+    let held = |method| {
+        passives.iter().filter(move |p| {
+            let any = ConditionalPassive {
+                skill_category: None,
+                ..**p
+            };
+            p.kind == 103
+                && p.method == method
+                && p.skill_category
+                    .is_none_or(|category| category == 0 || categories.contains(&category))
+                && defence_holds(&any, defence)
+        })
+    };
+    Shift {
+        flat: held(2).map(|p| f64::from(p.value)).sum(),
+        share: shares(held(3)),
     }
 }
 

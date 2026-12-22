@@ -2,12 +2,14 @@
 
 use super::*;
 
-/// Abnormalities a skill applies to its caster and to the enemies it strikes.
+/// Abnormalities a skill applies to its caster and to the enemies it strikes; `landing` tells
+/// how each lands on an enemy.
 pub(super) fn skill_abnormalities(
     doc: &Document,
     skill: Element<'_>,
     attrs: &Attributes,
     rate: f32,
+    landing: &dyn Fn(u32) -> tera_assets::AbnormalityLanding,
 ) -> io::Result<(Vec<SelfAbnormality>, Vec<crate::combat::TargetAbnormality>)> {
     let mut out = Vec::new();
     let mut targets = Vec::new();
@@ -68,7 +70,7 @@ pub(super) fn skill_abnormalities(
                 }
                 let node = fields(doc, Some(node))?;
                 let id = node.integer("id", 0);
-                if id <= 0 || finite(node.float("abnormalityRate", 1.0), 1.0) <= 0.0 {
+                if id <= 0 {
                     continue;
                 }
                 if caster {
@@ -82,6 +84,7 @@ pub(super) fn skill_abnormalities(
                     let effect = crate::combat::TargetAbnormality {
                         delay_ms: if on_hit { own_delay } else { delay },
                         abnormality_id: id as u32,
+                        landing: landing(id as u32).into(),
                         second_hit: on_hit,
                     };
                     if !targets.contains(&effect) {
@@ -164,7 +167,7 @@ pub(super) fn ally_abnormalities(
                 }
                 let node = fields(doc, Some(node))?;
                 let abnormality_id = node.number("id");
-                if abnormality_id == 0 || finite(node.float("abnormalityRate", 1.0), 1.0) <= 0.0 {
+                if abnormality_id == 0 {
                     continue;
                 }
                 gifts.push(AllyAbnormality {
@@ -246,6 +249,7 @@ pub(super) fn ally_zone(
         players_only: false,
         exact: true,
         ignore_defence: false,
+        reaction: None,
     }))
 }
 
