@@ -788,3 +788,71 @@ async fn party_dice_rolls_give_a_rare_drop_to_the_highest_roll() {
     drop(boris);
     server.await.unwrap();
 }
+
+#[tokio::test]
+async fn inspecting_a_player_shows_their_gear_to_the_viewer_only() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("test.db");
+    let db = empty_inventory_fixture(&path);
+    rusqlite::Connection::open(&path)
+        .unwrap()
+        .execute_batch(
+            "INSERT INTO inventory_items(character_id,item_id,container,slot,amount,enchant)
+             VALUES (2,10001,14,1,1,7);",
+        )
+        .unwrap();
+    let (address, server) = host_test_world(db, Arc::default(), None, 2).await;
+    let mut alice = TestClient::connect(address, "first", 1).await;
+    let boris = TestClient::connect(address, "second", 2).await;
+    let by_name = C_REQUEST_USER_PAPERDOLL_INFO {
+        Name: "boris".into(),
+        ServerId: 0,
+        Zoom: true,
+    };
+    let by_id = C_REQUEST_USER_PAPERDOLL_INFO_WITH_GAMEID {
+        GameId: player_game_id(2),
+        Zoom: false,
+    };
+    // The same requests with the client's send counter and checksum after the header.
+    let counted = |frame: Vec<u8>, name: bool| {
+        let mut long = frame[..4].to_vec();
+        long.extend([9, 0, 0, 0, 1, 2, 3, 4]);
+        long.extend(&frame[4..]);
+        let length = long.len() as u16;
+        long[..2].copy_from_slice(&length.to_le_bytes());
+        if name {
+            long[12] += 8;
+        }
+        long
+    };
+    let requests = [
+        (by_name.encode().unwrap(), true),
+        (counted(by_name.encode().unwrap(), true), true),
+        (by_id.encode().unwrap(), false),
+        (counted(by_id.encode().unwrap(), false), false),
+    ];
+    for (request, zoom) in requests {
+        alice.write(request).await;
+        let info = alice.receive_next::<S_USER_PAPERDOLL_INFO>().await;
+        assert_eq!((info.Name.as_str(), info.PlayerId), ("Boris", 2));
+        assert_eq!((info.GameId, info.Zoom), (player_game_id(2), zoom));
+        assert_eq!(info.Weapon, 10001);
+        let weapon = &info.Items[0];
+        assert_eq!((weapon.Id, weapon.Slot, weapon.Enchant), (10001, 1, 7));
+        assert!(info.AttackMax > 0 && info.RunSpeed > 0);
+    }
+    alice
+        .send(C_REQUEST_USER_PAPERDOLL_INFO {
+            Name: "Nobody".into(),
+            ..by_name
+        })
+        .await;
+    let missing = alice.receive_next::<S_SYSTEM_MESSAGE>().await;
+    assert_eq!(
+        missing.Message,
+        tera_protocol::sysmsg::format("SMT_PAPERDOLL_CANNOT_FIND_TARGET", &[])
+    );
+    drop(alice);
+    drop(boris);
+    server.await.unwrap();
+}

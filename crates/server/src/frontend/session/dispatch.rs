@@ -199,6 +199,10 @@ pub(crate) async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Resu
                                 online::WorkEvent::TeleportOffer { from, zone, xyz, heading } => {
                                     crate::teleports::offer_from_event(active, &from, zone, xyz, heading)?
                                 }
+                                online::WorkEvent::Inspect { viewer, zoom } => {
+                                    crate::handlers::paperdoll::show(&ctx, active, viewer, zoom).await?;
+                                    Vec::new()
+                                }
                                 online::WorkEvent::EndAbnormality(id) => {
                                     active.end_abnormalities(|carried| carried == id)?
                                 }

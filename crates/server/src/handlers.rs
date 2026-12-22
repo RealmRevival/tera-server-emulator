@@ -15,6 +15,7 @@ pub(crate) mod item_sections;
 pub(crate) mod lobby;
 pub(crate) mod mail;
 pub(crate) mod merchant;
+pub(crate) mod paperdoll;
 pub(crate) mod party;
 pub(crate) mod peers;
 pub(crate) mod quests;
@@ -273,6 +274,8 @@ impl Registry {
             C_DUNGEON_CLEAR_COUNT_LIST => C_DUNGEON_CLEAR_COUNT_LIST => Services,
             C_GET_IN_SHUTTLE => C_GET_IN_SHUTTLE => Interactions,
             C_SPAWN_BUILD_OBJECT => C_SPAWN_BUILD_OBJECT => Interactions,
+            C_REQUEST_USER_PAPERDOLL_INFO => C_REQUEST_USER_PAPERDOLL_INFO => Interactions,
+            C_REQUEST_USER_PAPERDOLL_INFO_WITH_GAMEID => C_REQUEST_USER_PAPERDOLL_INFO_WITH_GAMEID => Interactions,
             C_DESPAWN_BUILD_OBJECT => C_DESPAWN_BUILD_OBJECT => Interactions,
             C_GET_OUT_SHUTTLE => C_GET_OUT_SHUTTLE => Interactions,
             C_REQUEST_RIGHT_ITEM_LIST => RightItemsPacket => Services,

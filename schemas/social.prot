@@ -505,3 +505,168 @@ packet C_REQUEST_DICE_THROW {
     int32 MinRoll = 1;
     int32 MaxRoll = 100;
 }
+
+# Another character's equipment and stats, asked by name or by game ID. Whether the client puts
+# its 8-byte send counter and checksum before the fields is not known, so the handler takes both.
+packet C_REQUEST_USER_PAPERDOLL_INFO {
+    string Name;
+    uint32 ServerId;
+    bool Zoom;
+}
+
+packet C_REQUEST_USER_PAPERDOLL_INFO_WITH_GAMEID {
+    uint64 GameId;
+    bool Zoom;
+}
+
+struct PaperdollItem {
+    array<ItemPassivitySetEntry> PassivitySets;
+    array<ItemPassivityEntry> MergedPassivities;
+    int32 Id;
+    uint64 DbId;
+    uint64 OwnerId;
+    int32 Container;
+    int32 Pocket = 0;
+    uint32 Slot;
+    int32 Amount;
+    int32 Enchant = 0;
+    int32 Durability = 0;
+    bool Soulbound = false;
+    int32 Crystal1 = 0;
+    int32 Crystal2 = 0;
+    int32 Crystal3 = 0;
+    int32 Crystal4 = 0;
+    int32 Crystal5 = 0;
+    bool Masterwork = false;
+    int32 Enigma = 0;
+    int32 EnchantAdvantage = 0;
+    int32 EnchantBonus = 0;
+    int32 EnchantBonusMaxPlus = 0;
+    bool Awakened = false;
+    int32 LiberationStatus = 0;
+    bool Pcbang = false;
+    int32 PassivitySet = 0;
+    int32 ExtraPassivitySets = 0;
+    uint32 DungeonResonanceEtching = 0;
+    bool FromMonthlyPassStyleShop = false;
+    int64 Xp = 0;
+}
+
+struct PaperdollDungeon {
+    uint32 Id;
+    uint32 Type = 0;
+    uint32 Cooldown = 0;
+    int16 EntriesDay;
+    int16 EntriesWeek = -1;
+}
+
+struct PaperdollOverride {
+    uint32 Slot;
+    int32 Id;
+}
+
+packet S_USER_PAPERDOLL_INFO {
+    array<PaperdollItem> Items;
+    array<PaperdollDungeon> Dungeons;
+    array<PaperdollOverride> EquipmentOverrides;
+    string Name;
+    string Status;
+    string Guild = "";
+    string GuildRank = "";
+    uint32 TemplateId = 0;
+    uint32 ServerId = 0;
+    uint64 GameId = 0;
+    uint32 PlayerId = 0;
+    uint32 ActionMode = 0;
+    uint16 Level = 0;
+    uint32 GatherMineral = 0;
+    uint32 GatherBug = 0;
+    uint32 GatherHerb = 0;
+    uint32 GatherEnergy = 0;
+    uint16 HomunculusSkillLevel = 0;
+    int64 TotalXp = 0;
+    int64 LevelXp = 0;
+    int64 NextLevelXp = 0;
+    uint32 TalentLevel = 0;
+    uint64 TalentXp = 0;
+    uint32 TalentDailyXp = 0;
+    uint32 Weapon = 0;
+    uint32 Body = 0;
+    uint32 Hand = 0;
+    uint32 Feet = 0;
+    uint32 Underwear = 0;
+    uint32 Head = 0;
+    uint32 Face = 0;
+    int32 Power = 0;
+    int32 Endurance = 0;
+    float CritRate = 0.0f;
+    float CritResist = 0.0f;
+    float CritPower = 0.0f;
+    float CritPowerPhysical = 0.0f;
+    float CritPowerMagical = 0.0f;
+    int16 AttackSpeed = 0;
+    int16 RunSpeed = 0;
+    int16 WalkSpeed = 0;
+    int32 ImpactFactor = 0;
+    int32 BalanceFactor = 0;
+    int32 TotalAttack = 0;
+    int32 TotalDefense = 0;
+    int32 AttackMin = 0;
+    int32 AttackMax = 0;
+    int32 AttackPhysicalMin = 0;
+    int32 AttackPhysicalMax = 0;
+    int32 AttackMagicalMin = 0;
+    int32 AttackMagicalMax = 0;
+    int32 Defense = 0;
+    int32 DefensePhysical = 0;
+    int32 DefenseMagical = 0;
+    int32 DefenseReductionPhysical = 0;
+    int32 DefenseReductionMagical = 0;
+    float PiercingPhysical = 0.0f;
+    float PiercingMagical = 0.0f;
+    float ResistWeakening = 0.0f;
+    float ResistPeriodic = 0.0f;
+    float ResistStun = 0.0f;
+    int32 PowerBonus = 0;
+    int32 EnduranceBonus = 0;
+    int32 ImpactFactorBonus = 0;
+    int32 BalanceFactorBonus = 0;
+    int16 RunSpeedBonus = 0;
+    int16 AttackSpeedBonus = 0;
+    float CritRateBonus = 0.0f;
+    float CritResistBonus = 0.0f;
+    float CritPowerBonus = 0.0f;
+    float CritPowerPhysicalBonus = 0.0f;
+    float CritPowerMagicalBonus = 0.0f;
+    int32 AttackMinBonus = 0;
+    int32 AttackMaxBonus = 0;
+    int32 DefenseBonus = 0;
+    int32 AttackPhysicalMinBonus = 0;
+    int32 AttackPhysicalMaxBonus = 0;
+    int32 DefensePhysicalBonus = 0;
+    int32 AttackMagicalMinBonus = 0;
+    int32 AttackMagicalMaxBonus = 0;
+    int32 DefenseMagicalBonus = 0;
+    int32 DefenseReductionPhysicalBonus = 0;
+    int32 DefenseReductionMagicalBonus = 0;
+    float PiercingPhysicalBonus = 0.0f;
+    float PiercingMagicalBonus = 0.0f;
+    float ResistWeakeningBonus = 0.0f;
+    float ResistPeriodicBonus = 0.0f;
+    float ResistStunBonus = 0.0f;
+    int16 Vitality = 0;
+    int32 Condition = 0;
+    int32 ConditionMax = 0;
+    float ItemLevelInventory = 0.0f;
+    float ItemLevel = 0.0f;
+    uint32 Infamy = 0;
+    uint32 StyleHead = 0;
+    uint32 StyleFace = 0;
+    uint32 StyleBack = 0;
+    uint32 StyleWeapon = 0;
+    uint32 StyleBody = 0;
+    uint32 StyleFootprint = 0;
+    uint32 FlightDataId = 0;
+    float FlightSpeedMultiplier = 0.0f;
+    bool Zoom = false;
+}

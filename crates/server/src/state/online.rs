@@ -298,6 +298,11 @@ pub enum WorkEvent {
     },
     /// The player won a party dice roll: the drop goes into their bag.
     RollWon(Box<crate::npcs::LootDrop>),
+    /// Another player (character ID) inspects this one: send them the paperdoll.
+    Inspect {
+        viewer: i32,
+        zoom: bool,
+    },
     /// A GM command from the launcher bridge, run against this player's session.
     Gm {
         line: String,

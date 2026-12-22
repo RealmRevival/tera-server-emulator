@@ -118,34 +118,39 @@ async fn refuse(db: Database, visit: &mut Visit, reason: &str) -> io::Result<Vec
 
 /// The dungeon window: daily entries left for every dungeon with a limit.
 pub async fn cooldowns(db: Database, visit: &Visit) -> io::Result<Vec<u8>> {
+    S_DUNGEON_COOL_TIME_LIST {
+        Dungeons: entries_left(db, visit).await?,
+        Battlegrounds: Vec::new(),
+    }
+    .encode()
+}
+
+/// Entries `visit`'s character has left today in every known dungeon (-1 without a limit).
+pub async fn entries_left(db: Database, visit: &Visit) -> io::Result<Vec<DungeonCooldown>> {
     let owner = visit.character().Id;
     let day = today();
     let used = with_database(db, move |store| {
         store.dungeon_entries(owner, day).map_err(io::Error::other)
     })
     .await?;
-    S_DUNGEON_COOL_TIME_LIST {
-        Dungeons: tera_assets::dungeon_rules()
-            .iter()
-            .map(|rule| {
-                let spent = used
-                    .iter()
-                    .find(|(continent, _)| *continent == rule.continent_id)
-                    .map_or(0, |(_, entries)| *entries);
-                DungeonCooldown {
-                    Id: rule.continent_id as u32,
-                    EntriesDay: if rule.daily_limit == 0 {
-                        -1
-                    } else {
-                        rule.daily_limit.saturating_sub(spent).min(i16::MAX as u32) as i16
-                    },
-                    ..Default::default()
-                }
-            })
-            .collect(),
-        Battlegrounds: Vec::new(),
-    }
-    .encode()
+    Ok(tera_assets::dungeon_rules()
+        .iter()
+        .map(|rule| {
+            let spent = used
+                .iter()
+                .find(|(continent, _)| *continent == rule.continent_id)
+                .map_or(0, |(_, entries)| *entries);
+            DungeonCooldown {
+                Id: rule.continent_id as u32,
+                EntriesDay: if rule.daily_limit == 0 {
+                    -1
+                } else {
+                    rule.daily_limit.saturating_sub(spent).min(i16::MAX as u32) as i16
+                },
+                ..Default::default()
+            }
+        })
+        .collect())
 }
 
 /// Credits a kill toward the clear of the dungeon `visit` is in: once kills of one of its

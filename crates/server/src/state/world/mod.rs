@@ -533,6 +533,11 @@ impl Visit {
         self.item_cooldowns.insert(item, Instant::now() + duration);
     }
 
+    /// Experience gained toward the next level.
+    pub fn level_exp(&self) -> i64 {
+        self.state.exp
+    }
+
     pub fn template_id(&self) -> u32 {
         let c = self.character();
         player_template_id(c.Race, c.Gender, c.Class)

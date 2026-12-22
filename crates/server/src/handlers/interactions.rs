@@ -92,6 +92,10 @@ pub fn dispatch(
             ])
         }
         // Aiming (gunners, archers): the others see the aim.
+        opcode::C_REQUEST_USER_PAPERDOLL_INFO
+        | opcode::C_REQUEST_USER_PAPERDOLL_INFO_WITH_GAMEID => {
+            crate::handlers::paperdoll::dispatch(ctx, active, code, packet)
+        }
         opcode::C_USER_AIM => {
             let request = C_USER_AIM::decode(packet)?;
             active.broadcast_space_except(
