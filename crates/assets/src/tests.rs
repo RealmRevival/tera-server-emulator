@@ -311,3 +311,51 @@ fn abnormality_rules_and_effect_parameters() {
     assert_eq!(venom.limits, [-100_000.0, 0.0]);
     assert_eq!(abnormality_stack_trigger(101_700, 101_750), Some(14));
 }
+
+#[test]
+fn safe_haven_scrolls_lead_out_of_dungeons_where_the_dead_stay_inside() {
+    let village = RevivePoint {
+        continent: 5,
+        xyz: [16260.0, 1253.0, -4410.0],
+        region: 599_002,
+    };
+    assert_eq!(scroll_point(5, village.xyz), Some(village));
+    let inside = [76_339.0, 583.0, 310.0];
+    assert_eq!(revive_point(9887, inside).unwrap().continent, 9887);
+    let town = scroll_point(9887, inside).unwrap();
+    assert_eq!((town.continent, town.xyz[0]), (7001, 95_412.7));
+    assert_eq!(scroll_point(999_999, [0.0; 3]), None);
+    // Every section with a point of its own is one of the revive table.
+    let known: std::collections::HashSet<i32> = crate::table::rows(tables::REVIVE_POINTS)
+        .map(|row| row.get(1))
+        .collect();
+    for row in crate::table::rows(tables::SCROLL_POINTS) {
+        assert!(known.contains(&row.get(1)), "line {}", row.line);
+    }
+}
+
+#[test]
+fn timed_travel_items_are_kept_and_scrolls_are_not() {
+    // Village Atlas (15 Days) and the Velika Teleport Scroll.
+    assert!(is_reusable_travel_item(5250));
+    assert!(!is_reusable_travel_item(143));
+}
+
+#[test]
+fn every_travel_menu_leads_somewhere() {
+    for row in crate::table::rows(tables::TRAVEL_MENUS) {
+        let menu = travel_menu(row.get(0), row.get(1)).unwrap();
+        let entries = match menu {
+            TravelMenu::Teleport(list) => teleport_list(list).len(),
+            TravelMenu::Camp(menu) => camp_menu(menu).len(),
+            TravelMenu::Pegasus(menu) => {
+                let routes = pegasus_routes().iter().filter(|route| route.menu == menu);
+                routes.count()
+            }
+        };
+        assert!(entries > 0, "line {}", row.line);
+    }
+    // Directions are degrees in the table and 1/65,536 of a turn in the game.
+    let (xyz, heading) = teleport_list(8307003)[0].place.unwrap();
+    assert_eq!((xyz, heading), ([21_441.0, 4_811.0, 6_190.0], i16::MIN));
+}

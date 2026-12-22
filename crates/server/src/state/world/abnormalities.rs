@@ -322,7 +322,10 @@ impl Visit {
         for &(tick, stacks) in ticks {
             match tick.resource {
                 tera_datacenter::TickResource::Hp => {
-                    let change = tick.amount(vitals.max_hp, stacks);
+                    let mut change = tick.amount(vitals.max_hp, stacks);
+                    if self.flying() {
+                        change = change.max(0);
+                    }
                     if change > 0 {
                         let healed = (change as f64 * heal_received).round() as i64;
                         vitals.hp = vitals.hp.saturating_add(healed).min(vitals.max_hp);
@@ -763,7 +766,7 @@ impl Visit {
                 break;
             }
             // Method 1 sets HP, which is no damage. An immunity spares the HP, not the shield.
-            let harmless = unharmed && change.method != 1;
+            let harmless = self.flying() || (unharmed && change.method != 1);
             let change = change.amount(vitals.hp, vitals.max_hp, stacks);
             if change < 0 {
                 let (damage, absorbed) =

@@ -5,7 +5,7 @@
 
 use std::io;
 
-use tera_database::SavedPosition;
+use tera_database::{Fare, SavedPosition};
 use tera_protocol::{opcode, packets::*, wire::Packet};
 use tokio::time::{Duration, Instant};
 
@@ -75,7 +75,7 @@ pub async fn dispatch(
             else {
                 return Ok(Vec::new());
             };
-            if visit.vitals().hp <= 0 {
+            if visit.vitals().hp <= 0 || visit.flying() {
                 return Ok(Vec::new());
             }
             travel(db, visit, target.zone, target.xyz, visit.heading()).await
@@ -85,7 +85,8 @@ pub async fn dispatch(
             let Some(offer) = visit.teleport_offer.take() else {
                 return Ok(Vec::new());
             };
-            if !accept || Instant::now() > offer.expires || visit.vitals().hp <= 0 {
+            if !accept || Instant::now() > offer.expires || visit.vitals().hp <= 0 || visit.flying()
+            {
                 return Ok(Vec::new());
             }
             travel(db, visit, offer.zone, offer.xyz, offer.heading).await
@@ -184,4 +185,24 @@ pub async fn travel(
     })
     .await?;
     visit.teleport_to(zone, xyz, heading)
+}
+
+/// [`travel`] for one of `fares`, taken together with saving the destination. `None` when the
+/// player can pay none of them: nothing is taken then, and the player stays.
+pub async fn travel_for(
+    db: Database,
+    visit: &mut Visit,
+    (zone, xyz): (i32, [f32; 3]),
+    heading: i16,
+    fares: Vec<Fare>,
+) -> io::Result<Option<Vec<Vec<u8>>>> {
+    let owner = visit.character().Id;
+    let paid = with_database(db, move |store| {
+        store
+            .depart(owner, (zone, xyz), heading, &fares)
+            .map_err(io::Error::other)
+    })
+    .await?;
+    paid.then(|| visit.teleport_to(zone, xyz, heading))
+        .transpose()
 }

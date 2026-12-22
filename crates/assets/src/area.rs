@@ -209,11 +209,10 @@ fn revive_nodes(continent: i32) -> &'static [ReviveNode] {
         .map_or(&[], Vec::as_slice)
 }
 
-/// The revive point for a death at `xyz`: that of the section with the highest priority there,
-/// where a subsection goes before the section around it. Outside all sections the area of the map
-/// block counts, and on a block without an area the first area of the continent. `None` where
-/// neither the section nor anything around it names a point.
-pub fn revive_point(continent: i32, xyz: [f32; 3]) -> Option<RevivePoint> {
+/// The section with the highest priority at `xyz`, where a subsection goes before the section
+/// around it. Outside all sections the area of the map block counts, and on a block without an
+/// area the first area of the continent.
+fn section_at(continent: i32, xyz: [f32; 3]) -> Option<&'static ReviveNode> {
     /// The innermost section at `xyz` below `node`; `best` is the priority to reach.
     fn descend<'a>(
         nodes: &'a [ReviveNode],
@@ -242,5 +241,31 @@ pub fn revive_point(continent: i32, xyz: [f32; 3]) -> Option<RevivePoint> {
         }
     }
     let first_block = |area: &&ReviveNode| (area.fence[0][0] as i32, area.fence[0][1] as i32);
-    section.or_else(|| areas().min_by_key(first_block))?.point
+    section.or_else(|| areas().min_by_key(first_block))
+}
+
+/// The revive point for a death at `xyz`. `None` where neither the section nor anything around
+/// it names a point.
+pub fn revive_point(continent: i32, xyz: [f32; 3]) -> Option<RevivePoint> {
+    section_at(continent, xyz)?.point
+}
+
+/// Where a Safe Haven scroll read at `xyz` leads: the revive point, except in the sections of
+/// `area/scroll_points.tsv`, such as dungeons, which send the reader back to a town.
+pub fn scroll_point(continent: i32, xyz: [f32; 3]) -> Option<RevivePoint> {
+    static TABLE: OnceLock<HashMap<i32, Option<RevivePoint>>> = OnceLock::new();
+    let table = TABLE.get_or_init(|| {
+        rows(crate::tables::SCROLL_POINTS)
+            .map(|row| {
+                let point = (row.text(2) != "-").then(|| RevivePoint {
+                    continent: row.get(2),
+                    xyz: [row.get(3), row.get(4), row.get(5)],
+                    region: row.get(6),
+                });
+                (row.get(1), point)
+            })
+            .collect()
+    });
+    let section = section_at(continent, xyz)?;
+    table.get(&section.id).copied().unwrap_or(section.point)
 }

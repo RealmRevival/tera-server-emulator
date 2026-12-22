@@ -86,6 +86,7 @@ fn enter_combat_stance(visit: &mut Visit, frames: &mut Vec<Vec<u8>>) -> io::Resu
     .encode()?;
     visit.broadcast_space_except(&stance);
     frames.push(stance);
+    frames.extend(crate::handlers::travel::close(visit)?);
     if visit.run_speed_bonus() != speed_before {
         frames.push(visit.build_stat_update().encode()?);
     }
@@ -1054,6 +1055,54 @@ pub(in crate::game::combat) async fn play_skill(
 /// Broadcasts `S_ACTION_STAGE` for an item's linked common skill (`ItemData@linkSkillId`, e.g.
 /// Flare `81258` -> `60401100`) and schedules `S_ACTION_END` via `combat::tick`.
 pub fn play_item_skill(visit: &mut Visit, raw_skill_id: u32) -> io::Result<Vec<Vec<u8>>> {
+    cast_item_skill(visit, raw_skill_id, 1_000)
+}
+
+/// A teleport scroll being read.
+#[derive(Clone, Copy)]
+pub struct Reading {
+    pub item: u32,
+    pub db_id: Option<i64>,
+    pub target: tera_datacenter::RecallTarget,
+}
+
+/// Casts a scroll's skill. `reading` takes effect after `cast_ms`, unless another action, a
+/// movement or a stagger ends the cast before.
+pub fn read_scroll(
+    visit: &mut Visit,
+    raw_skill_id: u32,
+    cast_ms: u32,
+    reading: Reading,
+) -> io::Result<Vec<Vec<u8>>> {
+    let frames = cast_item_skill(visit, raw_skill_id, cast_ms)?;
+    let due = tokio::time::Instant::now() + Duration::from_millis(u64::from(cast_ms));
+    visit.combat.reading = Some((visit.combat.next_action_id, due, reading));
+    Ok(frames)
+}
+
+/// Ends the running cast at once: its reader has reached the end of the scroll.
+pub(in crate::game::combat) fn end_cast(visit: &mut Visit) -> io::Result<Option<Vec<u8>>> {
+    let Some(finished) = visit.combat.active_skill.take() else {
+        return Ok(None);
+    };
+    let (_, [x, y, z]) = visit.location();
+    let end = S_ACTION_END {
+        GameId: visit.game_id(),
+        X: x,
+        Y: y,
+        Z: z,
+        Heading: visit.heading(),
+        TemplateId: visit.template_id(),
+        SkillId: finished.skill_id,
+        Type: 0,
+        ActionId: finished.action_id,
+    }
+    .encode()?;
+    visit.broadcast_space_except(&end);
+    Ok(Some(end))
+}
+
+fn cast_item_skill(visit: &mut Visit, raw_skill_id: u32, cast_ms: u32) -> io::Result<Vec<Vec<u8>>> {
     let mut frames = Vec::new();
     follow(visit, tokio::time::Instant::now());
     let (_, xyz) = visit.location();
@@ -1110,8 +1159,8 @@ pub fn play_item_skill(visit: &mut Visit, raw_skill_id: u32) -> io::Result<Vec<V
         origin: xyz,
         stage: 0,
         started_at: now,
-        next_stage_at: now + Duration::from_millis(1_000),
-        stage_durations_ms: vec![1_000],
+        next_stage_at: now + Duration::from_millis(u64::from(cast_ms)),
+        stage_durations_ms: vec![cast_ms as i32],
         cancel_at: now,
         move_cancel_at: Some(now),
         speed: 1.0,

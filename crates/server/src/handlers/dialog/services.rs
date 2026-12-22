@@ -62,6 +62,21 @@ pub(super) fn push_source_entries(
         choices.push(choice);
         buttons.push(button(label, choices.len() as u32, OPTION_BUTTON));
     }
+    push_journey(contact, choices, buttons);
+}
+
+/// Appends the journey of an NPC, within the same limit.
+fn push_journey(
+    contact: QuestNpc,
+    choices: &mut Vec<Choice>,
+    buttons: &mut Vec<DialogButtonEntry>,
+) {
+    if choices.len() < 5
+        && let Some((choice, label)) = journeys::entry(contact)
+    {
+        choices.push(choice);
+        buttons.push(button(label, choices.len() as u32, OPTION_BUTTON));
+    }
 }
 
 fn source_services(catalog: &RuntimeCatalog, source: ActorSource) -> Vec<QuestActorService> {

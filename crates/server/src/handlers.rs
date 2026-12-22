@@ -27,6 +27,7 @@ pub(crate) mod services;
 pub(crate) mod social;
 pub(crate) mod teleports;
 pub(crate) mod trade;
+pub(crate) mod travel;
 pub(crate) mod work_objects;
 
 use std::io;
@@ -83,7 +84,6 @@ type StoreProductsPacket = RawPacket<{ opcode::C_REQUEST_INGAMESTORE_PRODUCT_LIS
 type FacialPacket = RawPacket<{ opcode::C_FACIAL_ATTACHMENT }>;
 type SerenGuidePacket = RawPacket<{ opcode::C_REQUEST_SEREN_GUIDE }>;
 type MeetBossPacket = RawPacket<{ opcode::C_MEET_BOSS_INFO }>;
-type VillageInfoPacket = RawPacket<{ opcode::C_REQUEST_RET_VILLAGE_INFO }>;
 type ProjectileHitPacket = RawPacket<{ opcode::C_HIT_USER_PROJECTILE }>;
 type ClientLogPacket = RawPacket<{ opcode::C_CLIENT_LOG }>;
 type HardwareInfoPacket = RawPacket<{ opcode::C_HARDWARE_INFO }>;
@@ -106,6 +106,7 @@ pub enum Handler {
     Inventory,
     Journal,
     Services,
+    Travel,
     AccountSettings,
     UserSettings,
     SectionVisit,
@@ -141,6 +142,7 @@ impl Handler {
             Self::Inventory => "session.route.inventory",
             Self::Journal => "session.route.journal",
             Self::Services => "session.route.services",
+            Self::Travel => "session.route.travel",
             Self::AccountSettings => "session.route.account_settings",
             Self::UserSettings => "session.route.user_settings",
             Self::SectionVisit => "session.route.section_visit",
@@ -282,7 +284,13 @@ impl Registry {
             C_RECV_PARCEL => C_RECV_PARCEL => Services,
             C_DELETE_PARCEL => C_DELETE_PARCEL => Services,
             C_REQUEST_COUPON_LIST => C_REQUEST_COUPON_LIST => Services,
-            C_TELEPORT_TO_VILLAGE => C_TELEPORT_TO_VILLAGE => Services,
+            C_REQUEST_CONTRACT => C_REQUEST_CONTRACT => Travel,
+            C_CANCEL_CONTRACT => C_CANCEL_CONTRACT => Travel,
+            C_REQUEST_RET_VILLAGE_INFO => C_REQUEST_RET_VILLAGE_INFO => Travel,
+            C_TELEPORT_TO_VILLAGE => C_TELEPORT_TO_VILLAGE => Travel,
+            C_TELEPORT_TO_CAMP => C_TELEPORT_TO_CAMP => Travel,
+            C_RIDE_PEGASUS => C_RIDE_PEGASUS => Travel,
+            C_MAIN_MENU_COMMAND_EXEC => C_MAIN_MENU_COMMAND_EXEC => Travel,
             C_ADD_TELEPORT_TO_POS_LIST => C_ADD_TELEPORT_TO_POS_LIST => Services,
             C_DELETE_TELEPORT_TO_POS_LIST => C_DELETE_TELEPORT_TO_POS_LIST => Services,
             C_TELEPORT_TO_POS => C_TELEPORT_TO_POS => Services,
@@ -377,13 +385,14 @@ impl Registry {
             C_REQUEST_GAMESTAT_PING => GameStatPingPacket => Handshake,
             C_GUARD_PK_POLICY => GuardPolicyPacket => Handshake,
             C_SERVER_TIME => ServerTimePacket => Handshake,
-            // Accepted without a reply: appearance attachments, the Seren guide, village
-            // return details and the boss encounter notice need no server state, and projectile hits are resolved by the
-            // server's own collision checks.
+            // Accepted without a reply: appearance attachments, the Seren guide and the
+            // boss encounter notice need no server state, and projectile hits are resolved by
+            // the server's own collision checks.
             C_FACIAL_ATTACHMENT => FacialPacket => Ignore,
             C_REQUEST_SEREN_GUIDE => SerenGuidePacket => Ignore,
-            C_REQUEST_RET_VILLAGE_INFO => VillageInfoPacket => Ignore,
             C_MEET_BOSS_INFO => MeetBossPacket => Ignore,
+            // Walking into a camp: no camp has to be discovered.
+            C_TEL_CAMP => C_TEL_CAMP => Ignore,
             C_HIT_USER_PROJECTILE => ProjectileHitPacket => Ignore,
             // These client reports have no local consumer or response.
             C_CLIENT_LOG => ClientLogPacket => Ignore,

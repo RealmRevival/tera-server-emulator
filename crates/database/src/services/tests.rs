@@ -523,3 +523,42 @@ fn dismantling_keeps_outputs_within_their_stack_size() {
     assert_eq!(db.dismantle(1, &input(1), &single).unwrap(), Dismantled);
     assert_eq!(amounts(&db, 206_858), [1, 1]);
 }
+
+#[test]
+fn a_journey_takes_the_first_fare_that_can_be_paid_or_nothing() {
+    use crate::Fare;
+    let mut db = store();
+    let money = db.money(1).unwrap();
+    db.exchange(1, &[(133, 2)], 0).unwrap().unwrap();
+    let town = (7005, [1.0, 2.0, 3.0]);
+    let too_much = Fare::Gold(money + 1);
+    let scroll = Fare::Item {
+        item: 133,
+        db_id: None,
+    };
+    let place = |db: &Store| {
+        db.connection
+            .query_row("SELECT zone_id,x FROM characters WHERE id=1", [], |row| {
+                Ok((row.get::<_, i32>(0)?, row.get::<_, f32>(1)?))
+            })
+            .unwrap()
+    };
+    let home = place(&db);
+    assert!(!db.depart(1, town, 5, &[too_much, Fare::Pass(134)]).unwrap());
+    assert_eq!((place(&db), db.money(1).unwrap()), (home, money));
+
+    // The scroll pays although the money would not, and the money is left alone.
+    assert!(
+        db.depart(1, town, 5, &[too_much, scroll, Fare::Gold(1)])
+            .unwrap()
+    );
+    assert_eq!(place(&db), (7005, 1.0));
+    assert_eq!(db.money(1).unwrap(), money);
+    assert_eq!(db.items(1, Container::Inventory).unwrap()[0].amount, 1);
+    // A pass stays, and a journey without fares is free.
+    assert!(db.depart(1, town, 5, &[Fare::Pass(133)]).unwrap());
+    assert!(db.depart(1, town, 5, &[]).unwrap());
+    assert!(db.depart(1, town, 5, &[Fare::Gold(money)]).unwrap());
+    assert_eq!(db.money(1).unwrap(), 0);
+    assert_eq!(db.items(1, Container::Inventory).unwrap()[0].amount, 1);
+}

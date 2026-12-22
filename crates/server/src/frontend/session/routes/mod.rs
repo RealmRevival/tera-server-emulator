@@ -39,6 +39,10 @@ pub(super) async fn run(
     code: u16,
     packet: &mut Vec<u8>,
 ) -> io::Result<Outcome> {
+    let flying = session.visit.as_ref().is_some_and(world::Visit::flying);
+    if flying && refused_in_flight(handler, code) {
+        return Ok(Handled);
+    }
     match handler {
         Handler::SelectUser => select_user(session, ctx, packet).await,
         Handler::WorldVisit => world_visit(session, ctx, code, packet).await,
@@ -55,6 +59,7 @@ pub(super) async fn run(
         Handler::Inventory => inventory(session, ctx, code, packet).await,
         Handler::Journal => journal(session, ctx, code, packet).await,
         Handler::Services => services(session, ctx, code, packet).await,
+        Handler::Travel => travel(session, ctx, code, packet).await,
         Handler::AccountSettings => account_settings(session, ctx, packet).await,
         Handler::UserSettings => user_settings(session, ctx, packet).await,
         Handler::SectionVisit => section_visit(session, ctx, packet).await,
@@ -83,6 +88,25 @@ pub(super) async fn run(
         Handler::Handshake => handshake(session, ctx, code, packet).await,
         Handler::Ignore => Ok(Handled),
     }
+}
+
+/// What a player on a Pegasus cannot do. Location reports are late ones from before the client
+/// learned of the flight: it moves its own rider.
+fn refused_in_flight(handler: Handler, code: u16) -> bool {
+    handler == Handler::Combat
+        || matches!(
+            code,
+            opcode::C_PLAYER_LOCATION
+                | opcode::C_PLAYER_FLYING_LOCATION
+                | opcode::C_NOTIFY_LOCATION_IN_REACTION
+                | opcode::C_UPDATE_REACTION_POS
+                | opcode::C_USE_ITEM
+                | opcode::C_MERGE_ITEM
+                | opcode::C_COLLECTION_PICKSTART
+                | opcode::C_START_CLIMBING
+                | opcode::C_BROADCAST_CLIMBING
+                | opcode::C_END_CLIMBING
+        )
 }
 
 fn entered(visit: &mut Option<world::Visit>) -> Option<&mut world::Visit> {
@@ -149,7 +173,11 @@ async fn world_visit(
         return Ok(Handled);
     };
     let (db, catalog, npcs) = (&ctx.db, &ctx.catalog, &ctx.npcs);
-    let before = v.location();
+    let before = if code == opcode::C_PLAYER_LOCATION {
+        v.previous_location()
+    } else {
+        Some(v.location())
+    };
     let motion;
     let (code, packet) = if matches!(
         code,
@@ -183,6 +211,7 @@ async fn world_visit(
     }
     if code == opcode::C_PLAYER_LOCATION {
         replies.extend(merchant::close_if_outside(v)?);
+        replies.extend(crate::handlers::travel::close_if_away(v)?);
         let (user, location) = (v.game_id(), v.location());
         replies.extend(v.gathering.on_movement(user, location)?);
         let report = C_PLAYER_LOCATION::decode(packet)?;
@@ -202,9 +231,9 @@ async fn world_visit(
         replies.extend(v.dialogs.on_movement(catalog, user, location)?);
         v.schedule_companion();
         v.update_party_position()?;
-        if v.entered() && before != location {
+        if v.entered() && before != Some(location) {
             replies.extend(crate::item_sections::sync(v)?);
-            let changes = territory::apply(db.clone(), catalog.clone(), v, Some(before)).await?;
+            let changes = territory::apply(db.clone(), catalog.clone(), v, before).await?;
             if changes.journal {
                 replies.extend(
                     journal::changed(
@@ -283,6 +312,9 @@ async fn world_visit(
         replies.extend(quests::escort::sync(catalog, v, &rows)?);
         if v.arrived_by_travel {
             replies.extend(crate::dungeons::on_arrival(db.clone(), catalog.clone(), v).await?);
+        }
+        if v.entered() {
+            replies.extend(crate::handlers::travel::pegasus::begin_stage(catalog, v)?);
         }
         replies.extend(npcs.lock().geo_spawns(v.world_space()));
         replies.extend(work_objects::sync(db.clone(), catalog.clone(), v).await?);

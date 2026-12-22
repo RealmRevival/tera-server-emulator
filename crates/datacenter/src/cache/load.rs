@@ -126,6 +126,12 @@ impl RuntimeCatalog {
             tickets: bool,
             cost: i64,
         }
+        #[derive(Deserialize)]
+        #[serde(rename_all = "PascalCase")]
+        struct PegasusRow {
+            path_id: i32,
+            pegasus_id: i32,
+        }
         let mut inventory_expansion = InventoryExpansion::default();
         for row in read_json::<Vec<ExpansionRow>>(&directory.join("inventory_expansion.json"))? {
             match (row.container, row.tickets) {
@@ -185,6 +191,21 @@ impl RuntimeCatalog {
                 .collect(),
             crest_points: read_json(&directory.join("crest_max_points.json"))?,
             achievements: read_json(&directory.join("achievements.json"))?,
+            pegasi: read_json::<Vec<PegasusRow>>(&directory.join("pegasus_routes.json"))?
+                .into_iter()
+                .map(|row| (row.path_id, row.pegasus_id))
+                .collect(),
+            teleport_destinations: read_json::<Vec<TeleportDestination>>(
+                &directory.join("teleport_destinations.json"),
+            )?
+            .into_iter()
+            .map(|destination| (destination.id, destination))
+            .collect(),
+            flight_paths: read_json::<Vec<FlightPath>>(&directory.join("flight_paths.json"))?
+                .into_iter()
+                .filter(|path| path.landing().is_some())
+                .map(|path| (path.id, path))
+                .collect(),
         })
     }
 

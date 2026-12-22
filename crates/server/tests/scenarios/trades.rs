@@ -438,13 +438,19 @@ async fn leaving_before_the_exchange_ends_the_trade() {
     let mut market = Market::open("").await;
     let before = (market.owned(1), market.owned(2));
 
-    // A trip to the village leaves the place even inside the same zone.
+    // A teleport leaves the place even inside the same zone.
     let id = market.begin().await;
     market.alice.send(add(id, 0, 10)).await;
     market.boxes().await;
     market.boris.send(done(id, 2)).await;
     market.boxes().await;
-    market.alice.send(C_TELEPORT_TO_VILLAGE::default()).await;
+    market
+        .alice
+        .send(C_CHAT {
+            Channel: 0,
+            Message: "/@teleport 5 0 0 0".into(),
+        })
+        .await;
     assert_eq!(
         market.boris.receive_next::<S_CANCEL_CONTRACT>().await.Id,
         id

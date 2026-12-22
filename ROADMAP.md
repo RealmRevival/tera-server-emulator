@@ -143,7 +143,11 @@ Everything below passes headless or encrypted loopback tests but has not been co
 
 ## World and movement
 
-- [ ] Teleport camps (`C_TEL_CAMP`, `S_TELEPORT_TO_CAMP`) and the village list (`S_VILLAGE_LIST_TO_TELEPORT`) once their GF destination data is found; desktop check of the saved position list and `/@summonParty`.
+- [ ] Desktop check of teleport scrolls (region question, cast, arrival); teleport wards, party and guild recalls and the Travel Journal are not modelled.
+- [ ] Desktop check of the Village Atlas list and of "Unstuck" (question, countdown, the message in combat); the waiting time between two uses of "Unstuck" is unknown.
+- [ ] Desktop check of Pegasus flights with a watching client (camera, map change, landing, user status 3), then NPCs below the flight path.
+- [ ] Desktop check of NPC teleport lists and the camp window, including closing it without a choice (request unknown). Not modelled: menu entries that depend on a quest, festival destinations, "teleport and dungeon reset" and the near-town question.
+- [ ] Desktop check of the saved position list and `/@summonParty`.
 - [ ] Several channels per zone (one runs now) and kicking private channel members (no `C_KICK_CHANNEL_MEMBER` layout).
 - [ ] World objects: jumpgears and statues (no layouts known; doors, shuttles and signs run), special movement (climbing walls from `ClimbingTerritory`, flight limits, fear moves, sticking, position swap, shield push, autopilot), NPC presentation (rotation, scale, mesh, part breaks, effects, sounds, territory steps, gauges), NPC interactions and the topology load progress (no layouts known for the last two).
 

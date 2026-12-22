@@ -2,6 +2,8 @@
 //! `C_NPC_CONTACT`, `C_DIALOG`, and `C_COMPLETE_QUEST` dispatch: builds NPC menus, advances
 //! quest conversations/branches/turn-ins, and opens shop, bank, or skill trainer windows.
 
+use tera_assets::TravelMenu;
+
 use super::*;
 
 pub async fn dispatch(
@@ -12,7 +14,7 @@ pub async fn dispatch(
     packet: &[u8],
 ) -> io::Result<Vec<Vec<u8>>> {
     let user = visit.game_id();
-    if visit.vitals().hp <= 0 {
+    if visit.vitals().hp <= 0 || visit.flying() {
         return visit.dialogs.close(user);
     }
     let (zone, xyz) = visit.location();
@@ -198,14 +200,14 @@ pub async fn dispatch(
         let Some(current) = visit.dialogs.active.as_ref() else {
             return Ok(Vec::new());
         };
-        // The client may answer a quest entry with its button ID (the quest ID) instead of its
+        // The client may answer a quest entry or destination with its button ID instead of its
         // position.
         let mut request = request;
         if request.Index as usize > current.choices.len() + 1
             && let Some(position) = current
                 .choices
                 .iter()
-                .position(|choice| choice.quest() == i32::try_from(request.Index).ok())
+                .position(|choice| choice.button_id() == Some(request.Index))
         {
             request.Index = position as u32 + 1;
         }
@@ -350,6 +352,39 @@ pub async fn dispatch(
                         .await?,
                     );
                     frames.extend(refresh_markers(db, catalog, visit).await?);
+                }
+                Choice::Journey(menu) => {
+                    frames.push(journeys::selected(menu)?);
+                    match menu {
+                        TravelMenu::Teleport(list) => {
+                            if let Some(page) = journeys::open_list(&catalog, visit, dialog, list)?
+                            {
+                                frames.push(page);
+                                return Ok(frames);
+                            }
+                        }
+                        TravelMenu::Camp(menu) => {
+                            frames.extend(crate::handlers::travel::camps::open(visit, menu)?);
+                        }
+                        TravelMenu::Pegasus(menu) => {
+                            let (db, catalog) = (db.clone(), catalog.clone());
+                            frames.extend(
+                                crate::handlers::travel::pegasus::open(db, catalog, visit, menu)
+                                    .await?,
+                            );
+                        }
+                    }
+                }
+                Choice::Destination(entry) => {
+                    visit.dialogs.partner = Some(closing_partner);
+                    frames.push(
+                        S_DIALOG_CLOSE {
+                            Id: closing_partner.dialog_id,
+                        }
+                        .encode()?,
+                    );
+                    frames.extend(journeys::depart(db, &catalog, visit, entry).await?);
+                    return Ok(frames);
                 }
                 Choice::Story { quest, task, text } => {
                     frames.extend(open_story(db, catalog, visit, dialog, quest, task, text).await?);

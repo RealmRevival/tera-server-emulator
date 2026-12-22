@@ -71,6 +71,33 @@ pub struct ItemUseEffect {
     pub mp_bonus: i32,
     pub mp_bonus_classes: Vec<i32>,
     pub abnormalities: Vec<u32>,
+    pub recall: Option<Recall>,
+}
+
+/// The teleport of a scroll: how long it is read, and where it leads.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct Recall {
+    pub cast_ms: u32,
+    /// Cannot be read in a fight (`ItemData@requiredUserStatus`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub peace_only: bool,
+    pub target: RecallTarget,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
+pub enum RecallTarget {
+    /// The town of the section the reader stands in.
+    Haven,
+    /// A place the player chose before (Village Atlas).
+    Chosen,
+    /// A fixed place and the name of its region (`StrSheet_Region`).
+    #[serde(rename_all = "PascalCase")]
+    Place {
+        continent: i32,
+        xyz: [f32; 3],
+        region: i32,
+    },
 }
 
 impl ItemUseEffect {
@@ -141,6 +168,12 @@ pub struct ItemCatalog {
     pub(crate) decompositions: HashMap<u32, u32>,
     #[serde(skip)]
     use_effects: HashMap<u32, ItemUseEffect>,
+    /// Items that open the village list (`combatItemType="TELEPORT_TO_VILLAGE"`).
+    #[serde(skip)]
+    village_atlases: Vec<u32>,
+    /// Scrolls that teleport their reader.
+    #[serde(skip)]
+    recalls: HashMap<u32, Recall>,
     /// Drops that take effect when picked up (`combatItemType="IMMEDIATE"`, such as motes).
     #[serde(skip)]
     pickup_effects: HashMap<u32, ItemUseEffect>,
@@ -193,6 +226,10 @@ impl ItemCatalog {
             .filter(|row| row.link_skill_id > 0)
             .map(|row| (row.template_id, row.link_skill_id))
             .collect();
+        let recalls: HashMap<u32, Recall> = uses
+            .iter()
+            .filter_map(|row| Some((row.template_id, row.effect.recall?)))
+            .collect();
         let skillbooks: HashMap<u32, u32> = uses
             .iter()
             .filter(|row| {
@@ -210,6 +247,7 @@ impl ItemCatalog {
         };
         let bag_slot_tickets = of_type("INC_INVEN_SLOT");
         let pocket_slot_tickets = of_type("INC_POCKET_SLOT");
+        let village_atlases = of_type("TELEPORT_TO_VILLAGE");
         let vehicle_skills: HashMap<u32, u32> = uses
             .iter()
             .filter(|row| row.link_skill_id > 0 && row.vehicle_id > 0)
@@ -219,6 +257,8 @@ impl ItemCatalog {
             items.combat_stats = combat_stats;
             items.use_effects = use_effects;
             items.pickup_effects = pickup_effects;
+            items.recalls = recalls;
+            items.village_atlases = village_atlases;
             items.link_skills = link_skills;
             items.skillbooks = skillbooks;
             items.vehicle_skills = vehicle_skills;
@@ -229,6 +269,8 @@ impl ItemCatalog {
         Ok(Self {
             use_effects,
             pickup_effects,
+            recalls,
+            village_atlases,
             link_skills,
             skillbooks,
             vehicle_skills,
@@ -335,6 +377,16 @@ impl ItemCatalog {
     /// HP, MP and abnormality effect of using `template`, from its linked skill.
     pub fn use_effect(&self, template: u32) -> Option<&ItemUseEffect> {
         self.use_effects.get(&template)
+    }
+
+    /// Whether `template` opens the list of villages (Village Atlas).
+    pub fn is_village_atlas(&self, template: u32) -> bool {
+        self.village_atlases.contains(&template)
+    }
+
+    /// The teleport of `template`, if it is a scroll.
+    pub fn recall(&self, template: u32) -> Option<Recall> {
+        self.recalls.get(&template).copied()
     }
 
     /// Effect of a drop that applies on pickup (`combatItemType="IMMEDIATE"`).

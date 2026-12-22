@@ -1,0 +1,182 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+//! Journeys a player chooses: teleport scrolls, the Village Atlas, "Unstuck" of the system menu,
+//! and the camps and Pegasus flights of an NPC. They all end in [`crate::teleports`].
+
+pub(crate) mod camps;
+pub(crate) mod pegasus;
+pub(crate) mod scrolls;
+mod unstuck;
+mod villages;
+
+use std::{
+    io,
+    sync::{
+        Arc,
+        atomic::{AtomicI32, Ordering},
+    },
+};
+
+use tera_datacenter::RuntimeCatalog;
+use tera_protocol::{opcode, packets::*, wire::Packet};
+use tokio::time::Instant;
+
+use crate::{persistence::Database, world::Visit};
+
+/// The contract of the journey being chosen. A player has one at a time.
+#[derive(Clone, Copy)]
+pub(crate) struct TravelContract {
+    id: i32,
+    offer: Offer,
+    /// Where the player stood when it was opened, and when.
+    opened_at: [f32; 3],
+    opened: Instant,
+}
+
+#[derive(Clone, Copy)]
+enum Offer {
+    /// The countdown of "Unstuck".
+    Unstuck,
+    /// The village list of an atlas: the item and its instance.
+    Villages { item: u32, db_id: Option<i64> },
+    /// The camp list of an NPC.
+    Camps { menu: i32 },
+    /// The routes of an NPC's Pegasus.
+    Pegasus { menu: i32 },
+}
+
+impl Offer {
+    /// The client's contract type.
+    fn kind(self) -> i32 {
+        match self {
+            Self::Pegasus { .. } => 14,
+            Self::Unstuck => 16,
+            Self::Camps { .. } => 17,
+            Self::Villages { .. } => 54,
+        }
+    }
+}
+
+/// Answers the requests of a journey; `None` leaves the packet to another handler.
+pub async fn dispatch(
+    db: Database,
+    catalog: Arc<RuntimeCatalog>,
+    visit: &mut Visit,
+    code: u16,
+    packet: &[u8],
+) -> io::Result<Option<Vec<Vec<u8>>>> {
+    match code {
+        opcode::C_REQUEST_RET_VILLAGE_INFO => scrolls::describe(db, &catalog, visit, packet)
+            .await
+            .map(Some),
+        opcode::C_TELEPORT_TO_VILLAGE => villages::choose(&catalog, visit, packet).map(Some),
+        opcode::C_RIDE_PEGASUS => pegasus::choose(db, catalog, visit, packet).await.map(Some),
+        opcode::C_TELEPORT_TO_CAMP => camps::choose(db, visit, packet).await.map(Some),
+        opcode::C_MAIN_MENU_COMMAND_EXEC => unstuck::command(db, visit, packet).await.map(Some),
+        opcode::C_REQUEST_CONTRACT => {
+            let kind = C_REQUEST_CONTRACT::decode(packet)?.Type;
+            if kind == Offer::Unstuck.kind() {
+                unstuck::count_down(visit).map(Some)
+            } else if kind == (Offer::Pegasus { menu: 0 }).kind() {
+                pegasus::show_map(visit)
+            } else {
+                Ok(None)
+            }
+        }
+        opcode::C_CANCEL_CONTRACT => {
+            let request = C_CANCEL_CONTRACT::decode(packet)?;
+            match visit.contracts.travel {
+                Some(open) if open.offer.kind() == request.Type && open.id == request.Id => {
+                    close(visit).map(Some)
+                }
+                _ => Ok(None),
+            }
+        }
+        _ => Ok(None),
+    }
+}
+
+/// Uses a travel item; `None` when `item` is none.
+pub async fn use_item(
+    db: Database,
+    catalog: Arc<RuntimeCatalog>,
+    visit: &mut Visit,
+    item: u32,
+    db_id: Option<i64>,
+) -> io::Result<Option<Vec<Vec<u8>>>> {
+    if catalog.items.is_village_atlas(item) {
+        return villages::open(db, &catalog, visit, item, db_id)
+            .await
+            .map(Some);
+    }
+    scrolls::read(db, &catalog, visit, item, db_id).await
+}
+
+/// Whether the player is dead, casting or already flying, and so cannot leave.
+fn occupied(visit: &Visit) -> bool {
+    visit.vitals().hp <= 0 || visit.flying() || visit.combat.active_skill_id().is_some()
+}
+
+/// Opens the contract of `offer` in place of the one before.
+fn open(visit: &mut Visit, offer: Offer) -> io::Result<Vec<Vec<u8>>> {
+    static NEXT_ID: AtomicI32 = AtomicI32::new(70_000);
+    let mut frames = close(visit)?;
+    let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
+    visit.contracts.travel = Some(TravelContract {
+        id,
+        offer,
+        opened_at: visit.location().1,
+        opened: Instant::now(),
+    });
+    frames.push(
+        S_REQUEST_CONTRACT {
+            SenderName: visit.character().Name.clone(),
+            SenderId: visit.game_id(),
+            Type: offer.kind(),
+            Id: id,
+            ..Default::default()
+        }
+        .encode()?,
+    );
+    Ok(frames)
+}
+
+/// Ends the open contract, if any, and the window that goes with it. A fight does so when it
+/// begins.
+pub(crate) fn close(visit: &mut Visit) -> io::Result<Vec<Vec<u8>>> {
+    visit.contracts.pegasus_map = None;
+    let Some(open) = visit.contracts.travel.take() else {
+        return Ok(Vec::new());
+    };
+    let mut frames = Vec::new();
+    if matches!(open.offer, Offer::Camps { .. }) {
+        frames.push(S_DONE_TEL_CAMP::default().encode()?);
+    }
+    frames.push(
+        S_CANCEL_CONTRACT {
+            SenderId: visit.game_id(),
+            Type: open.offer.kind(),
+            Id: open.id,
+            ..Default::default()
+        }
+        .encode()?,
+    );
+    Ok(frames)
+}
+
+fn is_away(visit: &Visit, from: [f32; 3]) -> bool {
+    const REACH: f32 = 350.0;
+    tera_datacenter::distance_squared(from, visit.location().1) > REACH * REACH
+}
+
+/// Ends the contract with an NPC once the player walks away, as far as from a conversation.
+pub(crate) fn close_if_away(visit: &mut Visit) -> io::Result<Vec<Vec<u8>>> {
+    match visit.contracts.travel {
+        Some(open)
+            if matches!(open.offer, Offer::Camps { .. } | Offer::Pegasus { .. })
+                && is_away(visit, open.opened_at) =>
+        {
+            close(visit)
+        }
+        _ => Ok(Vec::new()),
+    }
+}

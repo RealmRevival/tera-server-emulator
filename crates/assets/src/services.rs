@@ -77,6 +77,160 @@ pub fn dungeon_clear(
         .copied()
 }
 
+/// A journey in an NPC's menu (`services/travel_menus.tsv`), with the list it opens.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TravelMenu {
+    /// A list of [`teleport_list`].
+    Teleport(i32),
+    /// A list of [`camp_menu`].
+    Camp(i32),
+    /// A menu of [`pegasus_routes`].
+    Pegasus(i32),
+}
+
+/// The journey the NPC `hunting_zone_id:template_id` offers; no NPC offers two.
+pub fn travel_menu(hunting_zone_id: u16, template_id: u32) -> Option<TravelMenu> {
+    static TABLE: OnceLock<HashMap<(u16, u32), TravelMenu>> = OnceLock::new();
+    TABLE
+        .get_or_init(|| {
+            rows(crate::tables::TRAVEL_MENUS)
+                .map(|row| {
+                    let menu = row.get(3);
+                    let menu = match row.text(2) {
+                        "teleport" => TravelMenu::Teleport(menu),
+                        "camp" => TravelMenu::Camp(menu),
+                        "pegasus" => TravelMenu::Pegasus(menu),
+                        kind => panic!("{}:{}: unknown kind {kind}", row.name, row.line),
+                    };
+                    ((row.get(0), row.get(1)), menu)
+                })
+                .collect()
+        })
+        .get(&(hunting_zone_id, template_id))
+        .copied()
+}
+
+/// An entry of an NPC's teleport list (`services/teleport_lists.tsv`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TeleportEntry {
+    /// `TeleportData@uniqueId` of the client, which has the name and the conditions.
+    pub destination: i32,
+    /// Position and heading; `None` where no source names them.
+    pub place: Option<([f32; 3], i16)>,
+}
+
+/// The destinations of the teleport list `list`, in menu order.
+pub fn teleport_list(list: i32) -> &'static [TeleportEntry] {
+    static TABLE: OnceLock<HashMap<i32, Vec<TeleportEntry>>> = OnceLock::new();
+    TABLE
+        .get_or_init(|| {
+            let mut table: HashMap<i32, Vec<TeleportEntry>> = HashMap::new();
+            for row in rows(crate::tables::TELEPORT_LISTS) {
+                let place = (row.text(2) != "-").then(|| {
+                    let degrees: f32 = row.get(5);
+                    // A full turn is 65,536 units; the cast wraps into the client's range.
+                    let heading = (degrees * 65_536.0 / 360.0) as i32 as i16;
+                    ([row.get(2), row.get(3), row.get(4)], heading)
+                });
+                table.entry(row.get(0)).or_default().push(TeleportEntry {
+                    destination: row.get(1),
+                    place,
+                });
+            }
+            table
+        })
+        .get(&list)
+        .map_or(&[], Vec::as_slice)
+}
+
+/// A camp an NPC sends players to (`services/camp_menus.tsv`, `area/camps.tsv`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Camp {
+    pub id: i32,
+    pub continent: i32,
+    pub xyz: [f32; 3],
+    pub fee: i64,
+}
+
+/// The camps of the menu `menu`, in order.
+pub fn camp_menu(menu: i32) -> &'static [Camp] {
+    static TABLE: OnceLock<HashMap<i32, Vec<Camp>>> = OnceLock::new();
+    TABLE
+        .get_or_init(|| {
+            let places: HashMap<i32, (i32, [f32; 3])> = rows(crate::tables::CAMPS)
+                .map(|row| {
+                    let xyz = [row.get(2), row.get(3), row.get(4)];
+                    (row.get(0), (row.get(1), xyz))
+                })
+                .collect();
+            let mut table: HashMap<i32, Vec<Camp>> = HashMap::new();
+            for row in rows(crate::tables::CAMP_MENUS) {
+                let id = row.get(1);
+                let Some(&(continent, xyz)) = places.get(&id) else {
+                    panic!("{}:{}: camp {id} has no place", row.name, row.line);
+                };
+                table.entry(row.get(0)).or_default().push(Camp {
+                    id,
+                    continent,
+                    xyz,
+                    fee: row.get(2),
+                });
+            }
+            table
+        })
+        .get(&menu)
+        .map_or(&[], Vec::as_slice)
+}
+
+/// A flight a Pegasus NPC offers (`services/pegasus_routes.tsv`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PegasusRoute {
+    /// The list of routes this one belongs to; an NPC offers one list.
+    pub menu: i32,
+    pub route: i32,
+    /// `PegasusPaths` path of the client.
+    pub path: i32,
+    pub fee: i64,
+    pub min_level: i32,
+    /// `StrSheet_Region` names of both ends.
+    pub start_region: i32,
+    pub destination_region: i32,
+    /// The flight starts without the client's map.
+    pub direct: bool,
+}
+
+/// Every Pegasus route, menu by menu.
+pub fn pegasus_routes() -> &'static [PegasusRoute] {
+    static TABLE: OnceLock<Vec<PegasusRoute>> = OnceLock::new();
+    TABLE.get_or_init(|| {
+        rows(crate::tables::PEGASUS_ROUTES)
+            .map(|row| PegasusRoute {
+                menu: row.get(0),
+                route: row.get(1),
+                path: row.get(2),
+                fee: row.get(3),
+                min_level: row.get(4),
+                start_region: row.get(5),
+                destination_region: row.get(6),
+                direct: row.get::<u8>(7) != 0,
+            })
+            .collect()
+    })
+}
+
+/// Whether a travel item stays in the bag when it is used
+/// (`services/reusable_travel_items.tsv`), like the timed Village Atlas.
+pub fn is_reusable_travel_item(item: u32) -> bool {
+    static TABLE: OnceLock<std::collections::HashSet<u32>> = OnceLock::new();
+    TABLE
+        .get_or_init(|| {
+            rows(crate::tables::REUSABLE_TRAVEL_ITEMS)
+                .map(|row| row.get(0))
+                .collect()
+        })
+        .contains(&item)
+}
+
 /// An item that evolves into another (`progression/equipment_evolution.tsv`), always with success.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Evolution {

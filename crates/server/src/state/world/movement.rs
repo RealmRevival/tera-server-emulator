@@ -5,7 +5,7 @@ use super::*;
 
 impl Visit {
     pub(crate) fn reaction_motion(
-        &self,
+        &mut self,
         code: u16,
         packet: &[u8],
     ) -> io::Result<Option<C_PLAYER_LOCATION>> {
@@ -31,6 +31,8 @@ impl Visit {
         {
             return Ok(None);
         }
+        // A stagger or knockback breaks off the reading of a scroll.
+        self.combat.stop_reading();
         self.reaction_report
             .store(true, std::sync::atomic::Ordering::Relaxed);
         let [x, y, z] = xyz;
@@ -122,6 +124,8 @@ impl Visit {
         self.phase = VisitPhase::Transferring;
         self.reviving_here = false;
         self.clear_interactions();
+        self.flight = None;
+        self.landed = false;
         self.state.zone = zone;
         self.state.xyz = xyz;
         self.state.heading = heading;

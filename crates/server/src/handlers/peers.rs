@@ -251,6 +251,7 @@ pub(crate) mod tests {
             visible_npcs: Default::default(),
             shield: 0,
             damage_guard: Default::default(),
+            flying: false,
             reaction: None,
             reaction_gauge: Default::default(),
             action: None,

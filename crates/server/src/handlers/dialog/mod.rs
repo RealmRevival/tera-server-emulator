@@ -6,6 +6,7 @@ mod conversation;
 pub use conversation::dispatch;
 mod quest_dialog;
 use quest_dialog::{dialog_reward, ends_here, open_offer, open_story, turn_in};
+mod journeys;
 mod menu;
 use menu::{
     COMPLETE_BUTTON, ITEM_DIALOG, MENU_DIALOG, OPTION_BUTTON, QuestButton, build_choices, button,
@@ -107,6 +108,10 @@ enum Choice {
         quest: i32,
         task: i32,
     },
+    /// A teleport list, a camp list or the routes of a Pegasus.
+    Journey(tera_assets::TravelMenu),
+    /// A destination of a teleport list.
+    Destination(tera_assets::TeleportEntry),
 }
 
 impl Choice {
@@ -119,6 +124,14 @@ impl Choice {
             | Self::TurnIn(quest)
             | Self::Story { quest, .. } => Some(quest),
             _ => None,
+        }
+    }
+
+    /// The button ID of an entry whose button does not carry its position.
+    fn button_id(&self) -> Option<u32> {
+        match self {
+            Self::Destination(entry) => u32::try_from(entry.destination).ok(),
+            _ => self.quest().and_then(|quest| u32::try_from(quest).ok()),
         }
     }
 }

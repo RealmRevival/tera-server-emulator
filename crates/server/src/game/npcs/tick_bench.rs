@@ -62,6 +62,7 @@ fn player(id: i32, zone: i32, visible: HashSet<u64>) -> Player {
         visible_npcs: visible,
         shield: 0,
         damage_guard: Default::default(),
+        flying: false,
         reaction: None,
         reaction_gauge: Default::default(),
         action: None,

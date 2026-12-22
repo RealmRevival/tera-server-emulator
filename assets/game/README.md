@@ -5,6 +5,8 @@ Compact TSV tables for server gameplay balance and rules. The `tera-assets` crat
 | Table | Contents |
 | --- | --- |
 | `area/fall_teleport.tsv` | Continents that recall players who fall below them (the floating islands 2000 and 2050): baseline height, landing and the bounds of the wait for a predicted fall. |
+| `area/revive_points.tsv` | Where the dead return per area section: a tree of nodes per continent (parent `0` is an area, whose fence column lists its map blocks of 15,360 units) with priority, fence, height bounds, the revive point and its region name (`StrSheet_Region`). A point missing in part is already filled in from around it. Subsections with the point and priority of their parent are left out |
+| `area/scroll_points.tsv` | Sections of `area/revive_points.tsv` whose Safe Haven scrolls lead elsewhere than the revive point (`-`: nowhere) |
 | `area/item_sections.tsv` | Area sections with item rules: fence, height bounds and the enabled, disabled and sellable item lists. The server sends them on entering and leaving a section so territory-only items (such as Stepstone's Flare Gun) can be used. |
 | `area/revive_points.tsv` | Where the dead return per area section: a tree of nodes per continent (parent `0` is an area, whose fence column lists its map blocks of 15,360 units) with priority, fence, height bounds, the revive point and its region name (`StrSheet_Region`). A point missing in part is already filled in from around it. Subsections with the point and priority of their parent are left out |
 | `quest/fixed_poses.tsv` | Hand-checked scene overrides. Keep the model pose by suppressing ambient movement and social animations for the matching template and shape. |

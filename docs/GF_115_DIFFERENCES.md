@@ -133,3 +133,8 @@ Server-side combat and world rules live in curated TSV tables in `assets/game` a
   starting passives, and projectile geometry (`assets/game/combat/`).
 - **Quest & world tasks:** quest movie/teleport/item-use stages, work-object effects,
   teleport coordinates, and NPC quest phase windows (`assets/world/`).
+- **Travel:** GF ships where each scroll leads (the `Teleport` effect of its skill) and the
+  Pegasus flight paths, but neither the towns of Safe Haven scrolls, nor which travel items are
+  kept on use, nor the routes with their fees and levels. NPC teleports have names, conditions
+  and continents but no positions, and camps only names; which NPC offers which list is missing
+  too (`assets/game/area/`, `assets/game/services/`).

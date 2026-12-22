@@ -44,6 +44,8 @@ pub struct Player {
     /// GM protection against incoming damage.
     pub damage_guard: DamageGuard,
     /// The stagger or knockdown it is in, or was in last.
+    /// On a Pegasus: nobody can attack this player.
+    pub flying: bool,
     pub reaction: Option<Reaction>,
     pub reaction_gauge: ReactionGauge,
     /// The skill it plays.
@@ -74,6 +76,11 @@ pub struct SkillUse {
 }
 
 impl Player {
+    /// Whether monsters and duelists can attack this player.
+    pub fn targetable(&self) -> bool {
+        self.hp > 0 && !self.flying
+    }
+
     /// The longest window AI conditions ask about (`PcTargetBySkillCategoryUsed`).
     const SKILL_MEMORY: usize = 8;
 

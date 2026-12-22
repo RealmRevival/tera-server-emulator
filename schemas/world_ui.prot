@@ -465,7 +465,135 @@ packet C_REPLY_TELEPORT {
     byte Accept;
 }
 
+# A teleport scroll: the client asks where it leads and uses it after a yes. Kind 1 is the town
+# of the section, 2 the fixed place the request repeats, 3 a teleport ward, 0 anything else.
+packet C_REQUEST_RET_VILLAGE_INFO {
+    uint32 ItemId;
+    uint64 DbId;
+    int32 Kind;
+    int32 Continent = 0;
+    float X = 0;
+    float Y = 0;
+    float Z = 0;
+}
+
+# Region is a StrSheet_Region name. Reason only matters for teleport wards.
+packet S_REPLY_RET_VILLAGE_INFO {
+    uint32 ItemId;
+    uint64 DbId;
+    int32 Kind;
+    bool Allowed;
+    int32 Region = 0;
+    int32 Reason = 0;
+}
+
+# The Village Atlas: contract 54 with the list, and the region the player chose from it.
+struct VillageEntry {
+    int32 Region;
+    int32 Continent;
+    float X;
+    float Y;
+    float Z;
+}
+
+packet S_VILLAGE_LIST_TO_TELEPORT {
+    array<VillageEntry> Villages;
+}
+
 packet C_TELEPORT_TO_VILLAGE {
     stamp Stamp;
-    uint32 Id = 0;
+    int32 Region;
+}
+
+# The camps of an NPC: contract 17 with the list, and the camp the player chose from it. An
+# Other of zero opens the camp window; anything else fills another list.
+struct CampEntry {
+    int32 Id;
+    float X;
+    float Y;
+    float Z;
+    int64 Fee;
+    bool Usable = true;
+}
+
+packet S_TELEPORT_TO_CAMP {
+    array<CampEntry> Camps;
+    float X;
+    float Y;
+    float Z;
+    int32 Unknown = 0;
+    bool Other = false;
+}
+
+packet C_TELEPORT_TO_CAMP {
+    stamp Stamp;
+    int32 Camp;
+}
+
+# Closes the camp window.
+packet S_DONE_TEL_CAMP {
+}
+
+# Sent when the player walks into a camp area.
+packet C_TEL_CAMP {
+    stamp Stamp;
+    int32 Camp;
+}
+
+# The entry the player chose in an NPC's menu: 12 Pegasus, 19 teleport, 23 camp.
+packet S_NPC_MENU_SELECT {
+    int32 Type;
+}
+
+# Pegasus routes of an NPC. The client opens its map and requests contract 14 by itself.
+struct PegasusRouteEntry {
+    int32 Route;
+    int32 Fee;
+    int32 StartRegion;
+    int32 DestinationRegion;
+    int32 Level;
+}
+
+packet S_SHOW_PEGASUS_MAP {
+    array<PegasusRouteEntry> Routes;
+}
+
+packet C_RIDE_PEGASUS {
+    stamp Stamp;
+    int32 Route;
+}
+
+# Pegasus: a PegasusData ID.
+packet S_START_PEGASUS {
+    uint64 GameId;
+    int32 Pegasus;
+}
+
+# Path: a PegasusPaths index. Stage 0 is its first part, 1 its second, and 2 announces the map
+# change between them.
+packet S_SYNC_PEGASUS_TIME {
+    uint64 GameId;
+    int32 Path;
+    int32 Stage;
+    int32 ElapsedMs;
+}
+
+packet S_END_PEGASUS {
+    uint64 GameId;
+}
+
+# "Unstuck" of the system menu is Menu 1. Action 0 asks where it leads, a yes requests contract
+# 16, Action 1 of the server starts the client's countdown and Action 2 of the client ends it.
+packet C_MAIN_MENU_COMMAND_EXEC {
+    int32 Menu;
+    int32 Action;
+}
+
+# DelaySec: how long the player still has to wait before the next use. Region: a StrSheet_Region
+# name.
+packet S_MAIN_MENU_COMMAND {
+    int32 Menu;
+    int32 Action;
+    int32 DelaySec = 0;
+    int32 Region = 0;
 }

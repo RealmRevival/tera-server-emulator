@@ -10,10 +10,10 @@ use serde::Serialize;
 use crate::{
     Document, Element, ItemCatalog,
     cache::ShopCatalogItem,
-    items::{EquipmentCombatStats, EquipmentStats, ItemMixTiming},
+    items::{EquipmentCombatStats, EquipmentStats, ItemMixTiming, Recall, RecallTarget},
 };
 
-use super::{Attributes, fields, first_child, rows, sheets};
+use super::{Attributes, fields, first_child, read_position, rows, sheets, travel::Regions};
 
 #[derive(Clone, Copy, Default)]
 struct EquipmentTemplate {
@@ -315,6 +315,8 @@ pub(crate) struct LinkSkillEffect {
     mp_bonus_classes: Vec<i32>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     abnormalities: Vec<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    recall: Option<Recall>,
 }
 
 fn is_zero(value: &i32) -> bool {
@@ -325,6 +327,7 @@ fn is_zero(value: &i32) -> bool {
 fn link_skills(doc: &Document) -> io::Result<(HashMap<i32, u32>, HashMap<i32, LinkSkillEffect>)> {
     let mut vehicles = HashMap::new();
     let mut effects = HashMap::new();
+    let regions = Regions::read(doc)?;
     for sheet in sheets(doc, "SkillData")? {
         for skill in doc.children(sheet)? {
             let attrs = fields(doc, Some(skill))?;
@@ -342,11 +345,17 @@ fn link_skills(doc: &Document) -> io::Result<(HashMap<i32, u32>, HashMap<i32, Li
                             vehicles.insert(skill_id, vehicle_id);
                         }
                     }
-                    "TargetingList" if common => read_effects(doc, entry, &mut effect)?,
+                    "TargetingList" if common => {
+                        read_effects(doc, entry, &regions, &mut effect)?;
+                    }
                     _ => {}
                 }
             }
-            if effect.hp_diff != 0 || effect.mp_diff != 0 || !effect.abnormalities.is_empty() {
+            if effect.hp_diff != 0
+                || effect.mp_diff != 0
+                || !effect.abnormalities.is_empty()
+                || effect.recall.is_some()
+            {
                 effects.insert(skill_id, effect);
             }
         }
@@ -355,8 +364,14 @@ fn link_skills(doc: &Document) -> io::Result<(HashMap<i32, u32>, HashMap<i32, Li
 }
 
 /// Sums `TargetingList/Targeting/AreaList/Area/Effect` changes.
-fn read_effects(doc: &Document, list: Element<'_>, effect: &mut LinkSkillEffect) -> io::Result<()> {
+fn read_effects(
+    doc: &Document,
+    list: Element<'_>,
+    regions: &Regions,
+    effect: &mut LinkSkillEffect,
+) -> io::Result<()> {
     for targeting in doc.children(list)? {
+        let cast_ms = fields(doc, Some(targeting))?.number("time");
         for areas in doc.children(targeting)? {
             if doc.name(areas)? != "AreaList" {
                 continue;
@@ -389,6 +404,15 @@ fn read_effects(doc: &Document, list: Element<'_>, effect: &mut LinkSkillEffect)
                                     effect.abnormalities.push(id as u32);
                                 }
                             }
+                            "Teleport" => {
+                                if let Some(target) = recall_target(&attrs, regions) {
+                                    effect.recall = Some(Recall {
+                                        cast_ms,
+                                        peace_only: false,
+                                        target,
+                                    });
+                                }
+                            }
                             _ => {}
                         }
                     }
@@ -397,6 +421,24 @@ fn read_effects(doc: &Document, list: Element<'_>, effect: &mut LinkSkillEffect)
         }
     }
     Ok(())
+}
+
+/// Where a `Teleport` effect leads. Party, guild and teleport ward recalls are not modelled.
+fn recall_target(attrs: &Attributes, regions: &Regions) -> Option<RecallTarget> {
+    match attrs.text("type") {
+        "MYSELF_VILLAGE" => Some(RecallTarget::Haven),
+        "RESERVED_POS" => Some(RecallTarget::Chosen),
+        "SER_POS" => {
+            let continent = attrs.integer("recallContinent", 0);
+            let xyz = read_position(&mut attrs.text("recallPos").split(','))?;
+            (continent > 0).then(|| RecallTarget::Place {
+                continent,
+                xyz,
+                region: regions.name(continent, xyz),
+            })
+        }
+        _ => None,
+    }
 }
 
 fn item_use_row(
@@ -434,6 +476,18 @@ fn item_use_row(
     {
         return None;
     }
+    let mut effect = link_effects
+        .get(&link_skill_id)
+        .cloned()
+        .unwrap_or_default();
+    if let Some(recall) = &mut effect.recall {
+        // The list names the statuses that may use the item; a fight is `COMBAT`.
+        let allowed = row.text("requiredUserStatus");
+        recall.peace_only = !allowed.is_empty()
+            && !allowed
+                .split(';')
+                .any(|status| status.eq_ignore_ascii_case("COMBAT"));
+    }
     Some(ItemUse {
         template_id: id,
         name: name.map_or_else(|| format!("Item #{id}"), str::to_owned),
@@ -441,10 +495,7 @@ fn item_use_row(
         combat_item_type: combat_item_type.to_owned(),
         link_skill_id,
         vehicle_id: mount_vehicles.get(&link_skill_id).copied().unwrap_or(0),
-        effect: link_effects
-            .get(&link_skill_id)
-            .cloned()
-            .unwrap_or_default(),
+        effect,
     })
 }
 

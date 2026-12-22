@@ -172,6 +172,7 @@ pub(crate) async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Resu
                     }
                     let abnormality_deadline = active.abnormality_deadline();
                     let revival_deadline = active.revival_deadline();
+                    let flight_deadline = active.flight_deadline();
                     let quest_deadline =
                         crate::quests::escort::next_check(active).filter(|_| active.entered());
                     tokio::select! {
@@ -344,6 +345,13 @@ pub(crate) async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Resu
                             let frames = combat::return_and_revive(ctx.db.clone(), ctx.catalog.clone(), active).await?;
                             session.out.send_all(frames).await?;
                             flush_achievements(&ctx, &mut session.out, active).await?;
+                        }
+                        _ = wait_until(flight_deadline), if active.entered() => {
+                            let progress = crate::handlers::travel::pegasus::tick(&ctx.catalog, active)?;
+                            session.out.send_all(progress.frames).await?;
+                            if progress.landed {
+                                after_world_change(&ctx, &mut session.out, active, Change::Npcs).await?;
+                            }
                         }
                         _ = wait_until(active.companion_tick) => {
                             session.out.send_all(active.move_companion()?).await?;

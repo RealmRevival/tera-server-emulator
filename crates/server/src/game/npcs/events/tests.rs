@@ -132,6 +132,7 @@ fn player(
         visible_npcs: registry.npcs.keys().copied().collect(),
         shield: 0,
         damage_guard: Default::default(),
+        flying: false,
         reaction: None,
         reaction_gauge: Default::default(),
         action: None,

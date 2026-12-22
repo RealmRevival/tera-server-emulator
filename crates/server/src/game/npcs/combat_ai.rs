@@ -188,7 +188,7 @@ impl AiWorld<'_> {
                 .players
                 .values()
                 .filter(move |player| {
-                    player.hp > 0 && space.contains_player(player.id, player.zone)
+                    player.targetable() && space.contains_player(player.id, player.zone)
                 })
                 .map(|player| (player.id, [player.x, player.y, player.z]))
         })

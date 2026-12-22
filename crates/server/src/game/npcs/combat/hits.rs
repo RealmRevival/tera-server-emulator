@@ -32,7 +32,7 @@ pub(super) fn resolve_attack_hit(
         .values()
         .filter(|target| {
             space.contains_player(target.id, target.zone)
-                && target.hp > 0
+                && target.targetable()
                 && target.visible_npcs.contains(&npc_gid)
                 && !target
                     .skill_hit_invincibility

@@ -717,6 +717,7 @@ fn queued_impacts_revalidate_action_and_scope_and_only_apply_once() {
             visible_npcs: registry.npcs.keys().copied().collect(),
             shield: 0,
             damage_guard: Default::default(),
+            flying: false,
             reaction: None,
             reaction_gauge: Default::default(),
             action: None,
@@ -820,6 +821,35 @@ fn queued_impacts_revalidate_action_and_scope_and_only_apply_once() {
     let hp = inbox.try_recv().unwrap();
     assert_eq!(S_CREATURE_CHANGE_HP::decode(&hp).unwrap().CurHp, 75);
     assert!(inbox.try_recv().is_err());
+
+    // The same blows pass a player who has got on a Pegasus.
+    players.lock().players.get_mut(&1).unwrap().flying = true;
+    let queue = registry.impact_deadlines.as_mut().unwrap();
+    for npc in registry.npcs.values_mut() {
+        let Some(attack) = npc.active_attack.as_mut().filter(|a| a.action_id == 1) else {
+            continue;
+        };
+        attack.impacts = vec![NpcImpact {
+            at: now,
+            damage: 15,
+            power: 0.0,
+            areas: vec![tera_datacenter::SkillArea {
+                radius: 100.0,
+                angle: 360.0,
+                ..Default::default()
+            }],
+            abnormalities: Vec::new(),
+        }];
+        queue.push(Reverse(ImpactDeadline {
+            npc_id: npc.game_id,
+            action_id: 1,
+            at: now,
+        }));
+    }
+    assert_eq!(registry.next_impact_deadline(), Some(now));
+    registry.dispatch_impacts(&players, None);
+    assert_eq!(registry.next_impact_deadline(), Some(future));
+    assert_eq!(players.lock().players[&1].hp, 75);
 }
 
 #[test]

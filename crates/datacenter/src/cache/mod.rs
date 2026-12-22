@@ -44,7 +44,9 @@ pub(crate) use gear::{EnchantEffect, EnchantProfile, EquipmentSet, GearStat, Set
 pub use passivities::{ConditionalPassive, HitRestore, ReceivedAbnormality, SkillCosts};
 pub(crate) use passivities::{Crest, Passivity};
 pub use services::{
+    FlightPath, FlightStage, FlightStep, TeleportCondition, TeleportDestination,
     VILLAGER_SERVICE_BANKER, VILLAGER_SERVICE_MERCHANT, VILLAGER_SERVICE_SKILL_TRAINER,
+    VillageArrival,
 };
 mod world_content;
 
@@ -135,6 +137,10 @@ pub struct RuntimeCatalog {
     equipment_sets: HashMap<i32, Vec<SetEffect>>,
     crest_points: std::collections::BTreeMap<i32, i32>,
     achievements: Vec<Achievement>,
+    flight_paths: HashMap<i32, FlightPath>,
+    /// The Pegasus of each flight path.
+    pegasi: HashMap<i32, i32>,
+    teleport_destinations: HashMap<i32, TeleportDestination>,
 }
 
 /// An achievement with its conditions and rewards (`AchievementList`).

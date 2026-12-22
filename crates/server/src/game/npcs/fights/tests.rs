@@ -124,6 +124,7 @@ fn watcher(registry: &NpcRegistry) -> (Players, mpsc::Receiver<Vec<u8>>) {
             visible_npcs: registry.npcs.keys().copied().collect(),
             shield: 0,
             damage_guard: Default::default(),
+            flying: false,
             reaction: None,
             reaction_gauge: Default::default(),
             action: None,
@@ -580,6 +581,7 @@ fn a_conversation_holds_the_npc_and_its_end_cancels_the_talking_pose() {
             visible_npcs: registry.npcs.keys().copied().collect(),
             shield: 0,
             damage_guard: Default::default(),
+            flying: false,
             reaction: None,
             reaction_gauge: Default::default(),
             action: None,
@@ -975,4 +977,27 @@ fn an_npc_shield_absorbs_hits_and_ends_with_its_companion_when_used_up() {
     assert_eq!((hit.applied_damage, hit.landed), (0, true));
     let raider = &registry.npcs[&raider];
     assert_eq!((raider.shield.pool, raider.hp), (100, hp));
+}
+
+#[test]
+fn a_monster_gives_up_a_player_on_a_pegasus() {
+    let catalog = Arc::new(guard_catalog());
+    let space = WorldSpace::Shared(ZONE);
+    let target = |flying: bool| {
+        let mut registry = NpcRegistry::default();
+        registry.attach_catalog(catalog.clone());
+        registry.ensure_space(space, &catalog);
+        let raider = find(&registry, RAIDER);
+        registry.npcs.retain(|&id, _| id == raider);
+        let (players, _inbox) = watcher(&registry);
+        if let Some(player) = players.lock().players.get_mut(&1) {
+            (player.x, player.flying) = (200.0, flying);
+        }
+        registry.apply_damage(space, raider, 1, 1).unwrap();
+        assert_eq!(registry.npcs[&raider].aggro_target, Some(1));
+        registry.tick(&players, &crate::fallbacks::Usage::default(), None);
+        registry.npcs[&raider].aggro_target
+    };
+    assert_eq!(target(false), Some(1));
+    assert_eq!(target(true), None);
 }

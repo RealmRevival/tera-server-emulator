@@ -168,6 +168,7 @@ fn open(visit: &mut Visit) -> io::Result<Vec<Vec<u8>>> {
     let busy = visit.vitals().hp <= 0
         || visit.combat.active_skill_id().is_some()
         || visit.mount_id != 0
+        || visit.flying()
         || visit.gathering.in_progress();
     if busy {
         return system_message("SMT_CANNOT_CONTINUE_CONTRACT", &[]);

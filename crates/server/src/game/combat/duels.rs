@@ -104,7 +104,7 @@ pub(super) fn opponent_in_areas(
 ) -> Option<([f32; 3], i16)> {
     let online = visit.online().lock();
     let opponent = online.duel_opponent(visit.character().Id)?;
-    (opponent.hp > 0 && in_areas(reach, xyz, heading, position(opponent)))
+    (opponent.targetable() && in_areas(reach, xyz, heading, position(opponent)))
         .then(|| (position(opponent), opponent.heading))
 }
 
@@ -119,7 +119,8 @@ pub(super) fn opponent_in_path(
     let (dx, dy) = (opponent.x - origin[0], opponent.y - origin[1]);
     let along = dx * dir[0] + dy * dir[1];
     let side = dx * dir[1] - dy * dir[0];
-    ((opponent.z - origin[2]).abs() <= crate::npcs::PROJECTILE_HEIGHT_TOLERANCE
+    (opponent.targetable()
+        && (opponent.z - origin[2]).abs() <= crate::npcs::PROJECTILE_HEIGHT_TOLERANCE
         && (-radius..=length + radius).contains(&along)
         && side.abs() <= radius)
         .then_some((opponent.game_id(), along.max(0.0)))
@@ -142,7 +143,7 @@ pub(super) fn strike_opponent(
         .lock()
         .duel_opponent(own_id)
         .filter(|opponent| {
-            opponent.hp > 0
+            opponent.targetable()
                 && blow.reaches(opponent)
                 && !opponent
                     .skill_hit_invincibility

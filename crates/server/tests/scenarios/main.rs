@@ -40,6 +40,7 @@ mod reactions;
 mod services;
 mod skills;
 mod trades;
+mod travel;
 mod work_outcomes;
 mod world_content;
 mod world_interactions;

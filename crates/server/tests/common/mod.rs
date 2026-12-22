@@ -186,6 +186,32 @@ impl HeadlessClient {
         }
     }
 
+    /// Goes to the town of the section with "Unstuck" of the system menu; `S_LOAD_TOPO` is the
+    /// next frame. The countdown takes 9 of the client's 10 s.
+    pub async fn unstuck(&mut self) {
+        let command = |action| C_MAIN_MENU_COMMAND_EXEC {
+            Menu: 1,
+            Action: action,
+        };
+        self.send(command(0)).await;
+        let question = self.receive_next::<S_MAIN_MENU_COMMAND>().await;
+        assert_eq!((question.Menu, question.Action), (1, 0));
+        self.send(C_REQUEST_CONTRACT {
+            Type: 16,
+            ..Default::default()
+        })
+        .await;
+        let contract = self.receive_next::<S_REQUEST_CONTRACT>().await;
+        assert_eq!(contract.Type, 16);
+        let countdown = self.receive::<S_MAIN_MENU_COMMAND>().await;
+        assert_eq!((countdown.Menu, countdown.Action), (1, 1));
+        assert_eq!(countdown.Region, question.Region);
+        tokio::time::sleep(Duration::from_millis(9_100)).await;
+        self.send(command(2)).await;
+        let closed = self.receive_next::<S_CANCEL_CONTRACT>().await;
+        assert_eq!((closed.Type, closed.Id), (16, contract.Id));
+    }
+
     /// Reads frames until one of type `P` arrives, skipping the others.
     pub async fn receive_next<P: Packet>(&mut self) -> P {
         loop {

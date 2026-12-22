@@ -75,9 +75,9 @@ async fn merchant_contact_binds_the_dialog_and_basket_to_the_selected_actor() {
         .await;
     assert_eq!(client.receive::<S_STORE_BASKET>().await.Cost, 500);
 
-    // Village travel reloads the same zone inside the radius of both stores.
+    // "Unstuck" reloads the same zone inside the radius of both stores.
     let before = db.lock().money(1).unwrap();
-    client.send(C_TELEPORT_TO_VILLAGE::default()).await;
+    client.unstuck().await;
     client.receive_next::<S_LOAD_TOPO>().await;
     client
         .write(frame(opcode::C_LOAD_TOPO_FIN, &[]).unwrap())

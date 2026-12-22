@@ -197,7 +197,8 @@ impl Online {
         if own.duel.is_some() || other.duel.is_some() {
             return Some("SMT_TRADE_CANT_TRADE_PK_OR_DUEL");
         }
-        (own.hp <= 0 || other.hp <= 0).then_some("SMT_CANNOT_CONTINUE_CONTRACT")
+        (own.hp <= 0 || other.hp <= 0 || own.flying || other.flying)
+            .then_some("SMT_CANNOT_CONTINUE_CONTRACT")
     }
 
     /// Invites `target` and shows the invitation to both players.
