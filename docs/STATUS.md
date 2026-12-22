@@ -137,7 +137,8 @@ Only desktop testers mark checkboxes. Source keys stay in Markdown comments. Unr
 - Catalog format 62 keeps `kind`, `level`, `priority`, `infinity` and whether an abnormality survives death. Server-only rules come from `combat/abnormality_rules.tsv` (4,592 abnormalities) and `combat/abnormality_effect_rules.tsv`; both list only IDs the GF client has, and unlisted ones follow the defaults.
 - Players and NPCs share the rules for refusing, replacing, refreshing and cancelling. Companions (264), follow-ups (223), stack triggers (248), final HP changes (221), one shield pool (227) and periodic effects (51 to 53) are applied.
 - Abnormalities with a time limit are saved at logout with their remaining time and stacks; real-time ones also run while offline.
-- Unit tests cover the formulas and rules. Encrypted scenarios cover companions and stances, a stack trigger, leaving a zone, a relog, a used-up shield, lethal periodic damage and buffs that end with a skill. Nothing was checked on desktop. Landing rolls, resists and the remaining cancel conditions are open (see `SESSION_HANDOFF.md`).
+- While a zone loads, periodic effects pause. Abnormalities of scripted territories end with the zone, and a logout at 0 HP keeps only what survives death.
+- Unit tests cover the formulas and rules. Encrypted scenarios cover slow loading with a lethal poison and with an MP drain, absorbed hits on NPCs, companions and stances, a stack trigger, leaving a zone, a relog, a used-up shield, lethal periodic damage and buffs that end with a skill. Nothing was checked on desktop. Landing rolls, resists and the remaining cancel conditions are open (see `SESSION_HANDOFF.md`).
 
 ## Passivity conditions (2026-12-22)
 

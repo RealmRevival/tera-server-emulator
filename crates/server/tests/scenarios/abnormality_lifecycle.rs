@@ -309,3 +309,145 @@ async fn skills_end_the_abnormalities_that_wait_for_them() {
     drop(client);
     server.await.unwrap();
 }
+
+/// Travels to `zone` with a client that needs `loading` for it, and expects no frame meanwhile.
+async fn travel_slowly(client: &mut TestClient, zone: i32, loading: Duration) {
+    console(client, &format!("/@teleport {zone} 0 0 0")).await;
+    client.receive_next::<S_LOAD_TOPO>().await;
+    client.expect(opcode::S_CHAT).await;
+    let early = tokio::time::timeout(loading, client.read()).await;
+    assert!(early.is_err(), "a frame came while the zone was loading");
+    client
+        .write(frame(opcode::C_LOAD_TOPO_FIN, &[]).unwrap())
+        .await;
+}
+
+/// The next tick of a lethal poison kills the player, who can then revive at the revive point.
+async fn dies_and_revives(client: &mut TestClient) {
+    assert!(!client.receive_next::<S_CREATURE_LIFE>().await.Alive);
+    client.receive_next::<S_SHOW_DEAD_UI>().await;
+    client.send(C_REVIVE_NOW::default()).await;
+    assert!(client.receive_next::<S_CREATURE_LIFE>().await.Alive);
+    client.receive_next::<S_LOAD_TOPO>().await;
+    client
+        .write(frame(opcode::C_LOAD_TOPO_FIN, &[]).unwrap())
+        .await;
+}
+
+#[tokio::test]
+async fn a_lethal_poison_waits_until_the_zone_is_loaded() {
+    let temp = tempfile::tempdir().unwrap();
+    let (address, server) = world(
+        &temp,
+        r#"[{"Id":45000027,"DurationMs":60000,
+             "Ticks":[{"Resource":"Hp","IntervalMs":1200,"Value":-1.0,"Percent":true}]}]"#,
+        2,
+    )
+    .await;
+    let mut client = TestClient::connect(address, "first", 1).await;
+    apply(&mut client, 45000027, 60000).await;
+    changes(&mut client, 1).await;
+    travel_slowly(&mut client, 9017, Duration::from_millis(1600)).await;
+    assert_eq!(changes(&mut client, 1).await, [Begin(45000027, 1)]);
+    dies_and_revives(&mut client).await;
+
+    // The same while the first zone after a login is loading.
+    apply(&mut client, 45000027, 60000).await;
+    changes(&mut client, 1).await;
+    drop(client);
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let mut client =
+        TestClient::connect_slowly(address, "first", 1, Duration::from_millis(1600)).await;
+    assert_eq!(client.abnormalities.len(), 1);
+    assert!(client.stats.Hp > 0);
+    // The rows of the last logout are used up.
+    let rows: i32 = rusqlite::Connection::open(temp.path().join("test.db"))
+        .unwrap()
+        .query_row("SELECT COUNT(*) FROM character_abnormalities", [], |row| {
+            row.get(0)
+        })
+        .unwrap();
+    assert_eq!(rows, 0);
+    dies_and_revives(&mut client).await;
+    drop(client);
+    server.await.unwrap();
+}
+
+#[tokio::test]
+async fn loading_a_zone_keeps_mp_above_the_class_maximum() {
+    let temp = tempfile::tempdir().unwrap();
+    let (address, server) = world(
+        &temp,
+        r#"[{"Id":5,"DurationMs":60000,"StatEffects":[{"Type":2,"Method":3,"Value":2.0}]},
+            {"Id":6,"DurationMs":1000,
+             "Ticks":[{"Resource":"Mp","IntervalMs":1000,"Value":1.0,"Percent":true}]},
+            {"Id":7,"DurationMs":60000,
+             "Ticks":[{"Resource":"Mp","IntervalMs":1000,"Value":-1.0,"Percent":false}]}]"#,
+        1,
+    )
+    .await;
+    let mut client = TestClient::connect(address, "first", 1).await;
+    let class_mp = client.stats.MaxMp;
+    // One raises the maximum, one fills the pool, and one drains it while the zone loads.
+    apply(&mut client, 5, 60000).await;
+    apply(&mut client, 6, 1000).await;
+    let full = client.receive_next::<S_PLAYER_CHANGE_MP>().await;
+    assert_eq!(full.Current, full.Max);
+    assert!(full.Max > class_mp);
+    apply(&mut client, 7, 60000).await;
+    travel_slowly(&mut client, 9017, Duration::from_millis(1300)).await;
+    let entered = client.receive_next::<S_PLAYER_CHANGE_MP>().await;
+    assert_eq!((entered.Current, entered.Max), (full.Max, full.Max));
+    drop(client);
+    server.await.unwrap();
+}
+
+#[tokio::test]
+async fn a_hit_the_npc_shield_absorbs_still_lands() {
+    let temp = tempfile::tempdir().unwrap();
+    let write = |name: &str, text: &str| std::fs::write(temp.path().join(name), text).unwrap();
+    write(
+        "player_skills.json",
+        r#"[{"TemplateId":10101,"SkillId":10100,"AttackRange":150,"AttackAngle":90,
+             "TargetAbnormalities":[{"DelayMs":0,"AbnormalityId":2060}]},
+            {"TemplateId":10101,"SkillId":10200,"AttackRange":150,"AttackAngle":90,
+             "TargetAbnormalities":[{"DelayMs":0,"AbnormalityId":62000}],
+             "SelfAbnormalities":[{"DelayMs":0,"AbnormalityId":5,"OnHit":true}]}]"#,
+    );
+    write(
+        "npcs.tsv",
+        concat!(
+            "header\n9\t92\t31\t1\t100000000\t1\t0\tTarget\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t",
+            r#"[{"radius":60,"angle":0,"distance":0,"z":0,"height":120}]"#,
+            "\n"
+        ),
+    );
+    write("spawns.tsv", "header\n5\t9\t92\t16300\t1253\t-4410\n");
+    let (address, server) = world(
+        &temp,
+        r#"[{"Id":2060,"DurationMs":60000,"IsBuff":true,"Shield":100000000},
+            {"Id":62000,"DurationMs":60000},{"Id":5,"DurationMs":60000,"IsBuff":true}]"#,
+        1,
+    )
+    .await;
+    let mut client = TestClient::connect(address, "first", 1).await;
+    client.receive_next::<S_SPAWN_NPC>().await;
+    let cast = |id| C_START_SKILL {
+        SkillId: (1u64 << 28) | id,
+        X: 16260.0,
+        Y: 1253.0,
+        Z: -4410.0,
+        ..Default::default()
+    };
+    client.send(cast(10100)).await;
+    assert!(client.receive_next::<S_EACH_SKILL_RESULT>().await.Value > 0);
+    assert_eq!(changes(&mut client, 1).await, [Begin(2060, 1)]);
+    client.send(cast(10200)).await;
+    assert_eq!(client.receive_next::<S_EACH_SKILL_RESULT>().await.Value, 0);
+    assert_eq!(
+        changes(&mut client, 2).await,
+        [Begin(62000, 1), Begin(5, 1)]
+    );
+    drop(client);
+    server.await.unwrap();
+}

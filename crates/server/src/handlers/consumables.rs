@@ -249,20 +249,23 @@ async fn use_configured_item(
         .items
         .cooldown_group(item)
         .map_or(ItemCooldown::Item(item), ItemCooldown::Group);
-    if !visit.item_ready(cooldown_key) {
+    let mut vitals = visit.vitals();
+    if vitals.hp <= 0 || !visit.item_ready(cooldown_key) {
         return Ok(Some(Vec::new()));
     }
     // The linked common skill's `HpDiff`, `MpDiff` and abnormalities define the effect.
     let effect = effect.unwrap_or_default();
-    let mut vitals = visit.vitals();
     let hp_gain = if effect.hp_diff > 0 {
         (f64::from(effect.hp_diff) * visit.healing_received()).round() as i64
     } else {
         i64::from(effect.hp_diff)
     };
-    vitals.hp = (vitals.hp + hp_gain).clamp(0, vitals.max_hp);
-    let class = visit.character().Class;
-    vitals.mp = (vitals.mp + effect.mp_for(class)).clamp(0, vitals.max_mp);
+    let mp_gain = effect.mp_for(visit.character().Class);
+    let apply = move |vitals: &mut crate::vitals::Vitals| {
+        vitals.hp = (vitals.hp + hp_gain).clamp(0, vitals.max_hp);
+        vitals.mp = (vitals.mp + mp_gain).clamp(0, vitals.max_mp);
+    };
+    apply(&mut vitals);
     let (hp, mp) = (vitals.hp, vitals.mp);
     if !with_database(db.clone(), move |db| {
         db.consume_healing_item(owner, item, id, hp, mp)
@@ -273,10 +276,15 @@ async fn use_configured_item(
         return Ok(Some(Vec::new()));
     }
     let cooldown = catalog.items.cooldown_sec(item);
-    let mut frames = visit.apply_vitals(vitals)?;
-    for &abnormality in &effect.abnormalities {
-        let duration = catalog.abnormality_duration(abnormality).unwrap_or(10_000);
-        frames.extend(visit.apply_abnormality(abnormality, duration)?);
+    // Hits landed while the store was busy: the item changes what they left, and does nothing
+    // for a character they killed.
+    let mut frames = Vec::new();
+    if let Some(changed) = visit.change_vitals(apply)? {
+        frames.extend(changed);
+        for &abnormality in &effect.abnormalities {
+            let duration = catalog.abnormality_duration(abnormality).unwrap_or(10_000);
+            frames.extend(visit.apply_abnormality(abnormality, duration)?);
+        }
     }
     if cooldown > 0 {
         visit.start_item_cooldown(cooldown_key, Duration::from_secs(cooldown as u64));

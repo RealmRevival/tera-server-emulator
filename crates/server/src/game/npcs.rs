@@ -408,6 +408,8 @@ pub struct DamageResult {
     pub hp: i64,
     pub max_hp: i64,
     pub applied_damage: i64,
+    /// The hit counts, though a shield or an immunity may have kept the HP whole.
+    pub landed: bool,
     pub killed: bool,
     pub newly_aggroed: bool,
     pub aggro_target_game_id: u64,

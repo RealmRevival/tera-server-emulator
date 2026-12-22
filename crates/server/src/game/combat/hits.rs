@@ -399,7 +399,7 @@ pub(super) async fn resolve_skill_hits(
         visit.combat.pve_dealt_at = Some(tokio::time::Instant::now());
         // The caster's summons go after what the caster strikes.
         npcs.lock().note_owner_target(char_id, outcome.npc_id);
-        if outcome.applied_damage > 0 {
+        if outcome.landed {
             landed = true;
             hits_landed = hits_landed.saturating_add(1);
             gain_weight += match outcome.template.size {
@@ -490,7 +490,7 @@ pub(super) async fn resolve_skill_hits(
         frames.push(status_pkt);
         frames.push(show_hp_pkt);
         visit.combat.target_bars.show(outcome.npc_id);
-        if outcome.applied_damage > 0 && !outcome.killed {
+        if outcome.landed && !outcome.killed {
             for &id in &debuffs {
                 let begin = npcs.lock().apply_skill_abnormality(
                     space,

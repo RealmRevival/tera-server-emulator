@@ -171,7 +171,7 @@ const STUN: u32 = 900;
 const SLOW: u32 = 901;
 const WARD: u32 = 500;
 
-/// What the wolf's bites did to a player with an immunity, until the immunity ended.
+/// What the wolf's first bites did to a player with an immunity.
 #[derive(Debug, Default)]
 struct Bitten {
     attacks: usize,
@@ -216,9 +216,10 @@ async fn bitten(mask: u32) -> Bitten {
     let (address, server) = host_test_world(db, Arc::new(catalog), None, 1).await;
     let mut client = TestClient::connect(address, "first", 1).await;
     let player = player_game_id(1);
-    afflict(&mut client, WARD, 4_000).await;
+    afflict(&mut client, WARD, 60_000).await;
     let mut seen = Bitten::default();
-    loop {
+    // The fourth bite begins after the first three have landed.
+    while seen.attacks < 4 {
         let packet = client.read().await;
         match field_u16(&packet, 2).unwrap() {
             opcode::S_ACTION_STAGE => seen.attacks += 1,
@@ -230,9 +231,6 @@ async fn bitten(mask: u32) -> Bitten {
             opcode::S_ABNORMALITY_BEGIN => {
                 let begin = S_ABNORMALITY_BEGIN::decode(&packet).unwrap();
                 seen.begun.insert(begin.Id);
-            }
-            opcode::S_ABNORMALITY_END if S_ABNORMALITY_END::decode(&packet).unwrap().Id == WARD => {
-                break;
             }
             _ => {}
         }

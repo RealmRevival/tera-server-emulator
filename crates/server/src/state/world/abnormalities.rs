@@ -319,12 +319,13 @@ impl Visit {
                     if change > 0 {
                         let healed = (change as f64 * heal_received).round() as i64;
                         vitals.hp = vitals.hp.saturating_add(healed).min(vitals.max_hp);
-                    } else if change < 0 && !unharmed {
+                    } else if change < 0 {
                         let (damage, absorbed) =
                             self.reduce_abnormality_damage(change.saturating_neg(), vitals.hp)?;
                         frames.extend(absorbed);
                         hurt |= damage > 0;
-                        vitals.hp -= damage;
+                        // An immunity spares the HP, not the shield.
+                        vitals.hp -= if unharmed { 0 } else { damage };
                         if vitals.hp <= 0 {
                             break;
                         }
@@ -390,6 +391,38 @@ impl Visit {
         self.apply_ticks(&due)
     }
 
+    /// Drops the periodic changes that came due while the client was loading; the beat goes on.
+    fn skip_missed_ticks(&mut self) {
+        let now = tokio::time::Instant::now();
+        let catalog = self.catalog.clone();
+        for (&(id, index), next) in &mut self.abnormalities.ticks {
+            if let Some(tick) = catalog.abnormality_ticks(id).get(index) {
+                while *next <= now {
+                    *next += tick.interval();
+                }
+            }
+        }
+    }
+
+    /// Puts the abnormality of a scripted territory on the character. It goes with the zone.
+    pub(crate) fn enter_abnormal_territory(
+        &mut self,
+        id: u32,
+        duration_ms: u64,
+    ) -> io::Result<Vec<Vec<u8>>> {
+        let frames = self.apply_abnormality(id, duration_ms)?;
+        if self.abnormalities.active.contains_key(&id) {
+            self.abnormalities.territorial.insert(id);
+        }
+        Ok(frames)
+    }
+
+    /// Ends the abnormalities of the territories in the zone the character leaves.
+    pub(super) fn leave_abnormal_territories(&mut self) -> io::Result<Vec<Vec<u8>>> {
+        let territorial = std::mem::take(&mut self.abnormalities.territorial);
+        self.end_abnormalities(|id| territorial.contains(&id))
+    }
+
     /// Takes the active abnormalities `which` selects off the character.
     pub fn end_abnormalities(&mut self, which: impl Fn(u32) -> bool) -> io::Result<Vec<Vec<u8>>> {
         let mut ending: Vec<_> = self
@@ -447,7 +480,9 @@ impl Visit {
         Ok(frames)
     }
 
-    /// Ends the abnormalities that last until skill `skill_id` of the character ends.
+    /// Ends the abnormalities that last until skill `skill_id` of the character ends, some of
+    /// them a second later. That later end stands even if the abnormality ends and begins again
+    /// before it.
     pub(crate) fn skill_ended(&mut self, skill_id: u32) -> io::Result<Vec<Vec<u8>>> {
         let catalog = self.catalog.clone();
         let Some(skill) = catalog.combat.player_skill(self.template_id(), skill_id) else {
@@ -495,16 +530,21 @@ impl Visit {
     }
 
     /// Shows the running abnormalities again after the character entered a space; shields are
-    /// full again.
+    /// full again. Time went on while the client was loading, but periodic effects did not.
     pub(super) fn show_abnormalities(&mut self) -> io::Result<Vec<Vec<u8>>> {
-        let mut frames = Vec::new();
+        self.skip_missed_ticks();
+        let mut frames = self.expire_abnormalities()?;
+        if !self.arrived_by_travel {
+            frames.extend(self.cancel_abnormalities(CancelCondition::LoggedIn)?);
+        }
+        let shown = frames.len();
         for (id, left_ms) in self.active_abnormalities() {
             self.fill_shield(id);
             let frame = self.abnormality_begin(id, left_ms, self.abnormality_stacks(id))?;
             self.broadcast_space_except(&frame);
             frames.push(frame);
         }
-        if !frames.is_empty() {
+        if frames.len() > shown {
             self.publish_party_buffs()?;
         }
         Ok(frames)
@@ -529,13 +569,17 @@ impl Visit {
                 .levels
                 .insert(saved.id, saved.stacks.max(1));
             self.schedule_abnormality_ticks(saved.id, now, until);
+            self.note_mp_cost(saved.id);
         }
     }
 
     /// What the character keeps when it leaves the game: whatever has a time limit and is not
-    /// lost by a teleport.
+    /// lost by a teleport or with the zone.
     pub(super) fn abnormalities_to_save(&mut self) -> Vec<SavedAbnormality> {
-        if let Err(error) = self.cancel_abnormalities(CancelCondition::Teleported) {
+        let ended = self
+            .cancel_abnormalities(CancelCondition::Teleported)
+            .and_then(|_| self.leave_abnormal_territories());
+        if let Err(error) = ended {
             tracing::warn!("Failed to end abnormalities at logout: {error}");
         }
         self.active_abnormalities()
@@ -582,7 +626,11 @@ impl Visit {
         }
     }
 
+    /// When the next periodic effect or end is due. Nothing is while the client loads a zone.
     pub fn abnormality_deadline(&self) -> Option<tokio::time::Instant> {
+        if !self.entered() {
+            return None;
+        }
         self.abnormalities
             .active
             .values()
@@ -617,8 +665,12 @@ impl Visit {
         })
     }
 
-    /// Runs the due periodic effects and ends the abnormalities whose time is up.
+    /// Runs the due periodic effects and ends the abnormalities whose time is up. Does nothing
+    /// while the client loads a zone: the character has no live HP and MP then.
     pub fn expire_abnormalities(&mut self) -> io::Result<Vec<Vec<u8>>> {
+        if !self.entered() {
+            return Ok(Vec::new());
+        }
         let mut frames = self.run_abnormality_ticks()?;
         let now = tokio::time::Instant::now();
         let mut due: Vec<_> = self
@@ -703,14 +755,14 @@ impl Visit {
             if vitals.hp <= 0 {
                 break;
             }
-            // Method 1 sets HP, which is no damage.
+            // Method 1 sets HP, which is no damage. An immunity spares the HP, not the shield.
             let harmless = unharmed && change.method != 1;
             let change = change.amount(vitals.hp, vitals.max_hp, stacks);
-            if change < 0 && !harmless {
+            if change < 0 {
                 let (damage, absorbed) =
                     self.reduce_abnormality_damage(change.saturating_neg(), vitals.hp)?;
                 frames.extend(absorbed);
-                vitals.hp -= damage;
+                vitals.hp -= if harmless { 0 } else { damage };
             } else if change > 0 {
                 vitals.hp = vitals.hp.saturating_add(change).min(vitals.max_hp);
             }
@@ -780,6 +832,7 @@ impl Visit {
         if self.abnormalities.active.remove(&id).is_none() {
             return;
         }
+        self.abnormalities.territorial.remove(&id);
         let stacks = self.abnormalities.levels.remove(&id).unwrap_or(1);
         self.abnormalities
             .ticks

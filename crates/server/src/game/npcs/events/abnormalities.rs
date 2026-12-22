@@ -483,11 +483,11 @@ impl SpawnedNpc {
             let change = tick.amount(self.max_hp, stacks);
             let change = if change >= 0 {
                 (change as f64 * heal_received).round() as i64
-            } else if unharmed {
-                0
             } else {
-                hurt = true;
-                -self.absorb(change.saturating_neg())
+                // An immunity spares the HP, not the shield.
+                let damage = self.absorb(change.saturating_neg());
+                hurt |= damage > 0;
+                if unharmed { 0 } else { -damage }
             };
             self.hp = self.hp.saturating_add(change).clamp(0, self.max_hp);
         }

@@ -264,3 +264,148 @@ async fn only_real_time_abnormalities_run_while_offline() {
         .collect();
     assert_eq!(left, [(28, 40), (46750, 40)]);
 }
+
+/// The first character inside the world, with these abnormalities (JSON).
+async fn entered_with(
+    dir: &tempfile::TempDir,
+    players: &online::Players,
+    abnormalities: &str,
+) -> (Database, Visit) {
+    let db = empty_inventory_fixture(&dir.path().join("test.db"));
+    let mut visit = select_first(&db, players.clone()).await.unwrap().unwrap();
+    std::fs::write(dir.path().join("abnormalities.json"), abnormalities).unwrap();
+    visit.catalog = Arc::new(RuntimeCatalog::from_cache(dir.path()).unwrap());
+    visit.handle(opcode::C_LOAD_TOPO_FIN, &[]).unwrap();
+    (db, visit)
+}
+
+fn carried(visit: &Visit) -> Vec<u32> {
+    let active = visit.active_abnormalities();
+    active.into_iter().map(|(id, _)| id).collect()
+}
+
+#[tokio::test]
+async fn a_territory_abnormality_stays_in_its_zone() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_, mut visit) = entered_with(
+        &dir,
+        &Default::default(),
+        r#"[{"Id":1,"DurationMs":60000},{"Id":2,"DurationMs":60000}]"#,
+    )
+    .await;
+    let here = visit.location().0;
+    visit.apply_abnormality(1, 60_000).unwrap();
+    visit.enter_abnormal_territory(2, 60_000).unwrap();
+    visit.teleport_to(here, [0.0; 3], 0).unwrap();
+    assert_eq!(carried(&visit), [1, 2]);
+    visit.handle(opcode::C_LOAD_TOPO_FIN, &[]).unwrap();
+    visit.teleport_to(9017, [0.0; 3], 0).unwrap();
+    assert_eq!(carried(&visit), [1]);
+    // Neither does a logout keep it.
+    visit.handle(opcode::C_LOAD_TOPO_FIN, &[]).unwrap();
+    visit.enter_abnormal_territory(2, 60_000).unwrap();
+    let saved = visit.abnormalities_to_save();
+    assert_eq!(saved.iter().map(|saved| saved.id).collect::<Vec<_>>(), [1]);
+}
+
+#[tokio::test]
+async fn a_logout_right_after_a_killing_hit_saves_only_what_survives_death() {
+    let dir = tempfile::tempdir().unwrap();
+    let players = online::Players::default();
+    let (db, mut visit) = entered_with(
+        &dir,
+        &players,
+        r#"[{"Id":1,"DurationMs":60000},{"Id":2,"DurationMs":60000,"KeptOnDeath":true}]"#,
+    )
+    .await;
+    visit.apply_abnormality(1, 60_000).unwrap();
+    visit.apply_abnormality(2, 60_000).unwrap();
+    players.lock().players.get_mut(&1).unwrap().hp = 0;
+    drop(visit);
+    let saved = db.lock().abnormalities(1).unwrap();
+    assert_eq!(
+        saved.iter().map(|(saved, _)| saved.id).collect::<Vec<_>>(),
+        [2]
+    );
+}
+
+#[tokio::test]
+async fn a_change_of_vitals_builds_on_hits_in_between_and_never_revives() {
+    let dir = tempfile::tempdir().unwrap();
+    let players = online::Players::default();
+    let (_, mut visit) = entered_with(&dir, &players, "[]").await;
+    players.lock().players.get_mut(&1).unwrap().hp = 100;
+    let heal = |vitals: &mut crate::vitals::Vitals| vitals.hp += 50;
+    assert!(visit.change_vitals(heal).unwrap().is_some());
+    assert_eq!(visit.vitals().hp, 150);
+    players.lock().players.get_mut(&1).unwrap().hp = 0;
+    assert!(visit.change_vitals(heal).unwrap().is_none());
+    assert_eq!(visit.vitals().hp, 0);
+}
+
+#[tokio::test]
+async fn a_restored_abnormality_changes_mp_costs_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_, mut visit) = entered_with(
+        &dir,
+        &Default::default(),
+        r#"[{"Id":801,"DurationMs":60000,"BySkillCategory":[1004],
+             "SkillEffects":[{"Type":230,"Method":2,"Value":-60.0}],
+             "TooltipValues":[{"EffectType":230,"Value":-60.0}]}]"#,
+    )
+    .await;
+    assert_eq!(visit.abnormality_mp_cost(&[1004], 100), 100);
+    let saved = tera_database::SavedAbnormality {
+        id: 801,
+        remaining_ms: 60_000,
+        stacks: 1,
+    };
+    visit.restore_abnormalities(vec![(saved, 0)]);
+    assert_eq!(visit.abnormality_mp_cost(&[1004], 100), 40);
+}
+
+#[tokio::test]
+async fn a_delayed_end_also_takes_an_abnormality_that_began_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_, mut visit) = entered_with(
+        &dir,
+        &Default::default(),
+        r#"[{"Id":1,"DurationMs":60000}]"#,
+    )
+    .await;
+    visit.apply_abnormality(1, 60_000).unwrap();
+    visit
+        .abnormalities
+        .ending
+        .push((tokio::time::Instant::now(), 1));
+    visit.end_abnormalities(|id| id == 1).unwrap();
+    visit.apply_abnormality(1, 60_000).unwrap();
+    visit.expire_abnormalities().unwrap();
+    assert!(carried(&visit).is_empty());
+}
+
+#[tokio::test]
+async fn periodic_damage_drains_the_shield_of_an_immune_player() {
+    let dir = tempfile::tempdir().unwrap();
+    let players = online::Players::default();
+    let (_, mut visit) = entered_with(
+        &dir,
+        &players,
+        r#"[{"Id":2060,"DurationMs":60000,"Shield":100},{"Id":1,"DurationMs":60000,"Immunity":2},
+            {"Id":2,"DurationMs":60000,
+             "Ticks":[{"Resource":"Hp","IntervalMs":2000,"Value":-70.0,"Percent":false}]}]"#,
+    )
+    .await;
+    for id in [2060, 1, 2] {
+        visit.apply_abnormality(id, 60_000).unwrap();
+    }
+    let hp = visit.vitals().hp;
+    for left in [30, 0] {
+        for due in visit.abnormalities.ticks.values_mut() {
+            *due = tokio::time::Instant::now();
+        }
+        visit.expire_abnormalities().unwrap();
+        assert_eq!(players.lock().players[&1].shield, left);
+        assert_eq!(visit.vitals().hp, hp);
+    }
+}

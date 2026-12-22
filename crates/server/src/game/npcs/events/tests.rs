@@ -547,11 +547,9 @@ fn sound_camera_and_territory_abnormality_steps_reach_the_players() {
     assert!(frames.contains(&sound));
     assert!(frames.contains(&camera));
     let events: Vec<WorkEvent> = std::iter::from_fn(|| work_inbox.try_recv().ok()).collect();
-    assert!(
-        events
-            .iter()
-            .any(|event| matches!(event, WorkEvent::Abnormality { id, .. } if *id == IMMUNITY))
-    );
+    assert!(events.iter().any(
+        |event| matches!(event, WorkEvent::TerritoryAbnormality { id, .. } if *id == IMMUNITY)
+    ));
     // Leaving the territory takes the abnormality away.
     registry.player_moved(space, 1, [500.0, 0.0, 0.0], true);
     registry.tick(&players, &usage, None);
@@ -561,6 +559,17 @@ fn sound_camera_and_territory_abnormality_steps_reach_the_players() {
             .iter()
             .any(|event| matches!(event, WorkEvent::EndAbnormality(id) if *id == IMMUNITY))
     );
+    // Travelling out of it and back in starts it again.
+    let mut enters = |registry: &mut NpcRegistry| {
+        registry.player_moved(space, 1, [60.0, 0.0, 0.0], true);
+        registry.tick(&players, &usage, None);
+        std::iter::from_fn(|| work_inbox.try_recv().ok())
+            .any(|event| matches!(event, WorkEvent::TerritoryAbnormality { .. }))
+    };
+    assert!(enters(&mut registry));
+    assert!(!enters(&mut registry));
+    registry.player_moved(WorldSpace::Shared(1), 1, [0.0; 3], true);
+    assert!(enters(&mut registry));
 }
 
 #[test]

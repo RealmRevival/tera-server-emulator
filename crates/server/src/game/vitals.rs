@@ -55,6 +55,7 @@ impl ManaState {
     }
 }
 
+#[derive(Clone, Copy)]
 pub struct Vitals {
     pub hp: i64,
     pub mp: i32,

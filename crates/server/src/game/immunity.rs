@@ -41,7 +41,7 @@ impl Immunity {
         self.has(Self::DAMAGE | Self::HIT_DAMAGE)
     }
 
-    /// Periodic effects and ending abnormalities take no HP.
+    /// Periodic effects and ending abnormalities drain shields, but take no HP.
     pub fn blocks_periodic_damage(self) -> bool {
         self.has(Self::DAMAGE)
     }

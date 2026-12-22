@@ -228,12 +228,7 @@ impl NpcRegistry {
                 if player.hp <= 0 || duration_ms == 0 {
                     continue;
                 }
-                WorkEvent::Abnormality {
-                    origin: [player.x, player.y, player.z],
-                    radius: WHOLE_SPACE,
-                    id,
-                    duration_ms,
-                }
+                WorkEvent::TerritoryAbnormality { id, duration_ms }
             } else {
                 WorkEvent::EndAbnormality(id)
             };
