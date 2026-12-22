@@ -60,7 +60,8 @@ async fn pack(
         "npc_skills.json",
         &format!(
             r#"[{{"HuntingZoneId":9,"TemplateId":502,"Skills":[{{"SkillId":{BITE},"DurationMs":1400,
-                "ReactionSkillId":77,"AttackRange":250.0,"TargetAbnormalities":[
+                "AttackRange":250.0,"Impacts":[{{"DelayMs":0,"Areas":[
+                    {{"Radius":250.0,"Reaction":{{"MiniRate":1000000.0,"MiniMotion":1}}}}]}}],"TargetAbnormalities":[
                 {{"DelayMs":0,"AbnormalityId":{DEBUFF},"Landing":{{"Rate":10.0}}}}]{bite}}}]}}]"#
         ),
     );
@@ -78,6 +79,10 @@ async fn pack(
         &format!(
             r#"[{{"Id":{DEBUFF},"DurationMs":60000,"BlockScale":0.5}},{{"Id":201811,"DurationMs":10000}}]"#
         ),
+    );
+    write(
+        "reactions.json",
+        &format!(r#"[{{"Body":{template},"Motion":1,"ReactionId":1,"DurationMs":100}}]"#),
     );
     grant_block_value(temp, block_value);
     let mut catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();

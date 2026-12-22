@@ -109,6 +109,17 @@ pub(super) fn resolve_attack_hit(
         let before_hp = target.hp;
         let sheet = target.incoming_stats.sheet();
         let immunity = target.incoming_stats.immunity();
+        let direction =
+            crate::damage::Direction::from_positions(target_xyz, target.heading, npc_xyz);
+        let defence = crate::passive_conditions::Defence {
+            direction,
+            attacker_size: Some(npc.template.size),
+            own_hp: target.hp as f64 / target.max_hp.max(1) as f64,
+            attacker_enraged: npc.is_enraged(impact.at),
+            attacker_has_aggro_on_self: npc.aggro_target == Some(target.id),
+            self_in_reaction: target.reacting(Instant::now()).is_some(),
+        };
+        let mut critical = false;
         let damage = if impact.power > 0.0 {
             let defender = crate::damage::Defender::player(
                 target.class,
@@ -125,35 +136,19 @@ pub(super) fn resolve_attack_hit(
                 ignore_defence_rate: 0.0,
                 critical_rate: 1.0,
                 critical_passives: crate::skill_effects::critical_chance(&own_effects, attacking),
-                direction: crate::damage::Direction::from_positions(
-                    target_xyz,
-                    target.heading,
-                    npc_xyz,
-                ),
+                direction,
             };
             let seed = (u64::from(hit_id) << 32) ^ npc_gid ^ attack.skill_id;
-            let amount = crate::damage::resolve(
+            let resolved = crate::damage::resolve(
                 &attack.attacker,
                 &defender,
                 &hit,
                 &mut crate::damage::SplitMix(seed),
-            )
-            .amount;
-            let guards = crate::passive_conditions::incoming(
-                &target.incoming_stats.guards,
-                &crate::passive_conditions::Defence {
-                    direction: crate::damage::Direction::from_positions(
-                        target_xyz,
-                        target.heading,
-                        npc_xyz,
-                    ),
-                    attacker_size: Some(npc.template.size),
-                    own_hp: target.hp as f64 / target.max_hp.max(1) as f64,
-                    attacker_enraged: npc.is_enraged(impact.at),
-                    attacker_has_aggro_on_self: npc.aggro_target == Some(target.id),
-                    self_in_reaction: target.reaction.is_some(),
-                },
             );
+            critical = resolved.critical;
+            let amount = resolved.amount;
+            let guards =
+                crate::passive_conditions::incoming(&target.incoming_stats.guards, &defence);
             let dealt = crate::skill_effects::damage_dealt(
                 &own_effects,
                 attacking,
@@ -241,13 +236,41 @@ pub(super) fn resolve_attack_hit(
         let died = new_hp == 0 && before_hp > 0;
         let target_mailbox = target.mailbox.clone();
         let target_work_mailbox = target.work_mailbox.clone();
-        // What leaks through a block carries no abnormalities; allies beside it get them.
+        // What leaks through a block neither pushes nor carries abnormalities; allies beside it
+        // get them.
         let lands = applied > 0 || absorbed > 0 || unharmed || impact.power <= 0.0;
         let (mut afflictions, mut notices) = (Vec::new(), Vec::new());
+        let mut reaction = None;
+        let interrupted = target.action;
         if let Some(catalog) = catalog.filter(|_| lands && !died && !blocks) {
             let mut roll = crate::damage::SplitMix(
                 ((u64::from(hit_id) << 32) ^ npc_gid ^ attack.skill_id).rotate_left(29),
             );
+            let area = attack
+                .push(impact, player_body(target_xyz))
+                .filter(|_| shelter.is_none() && !immunity.blocks_reactions());
+            let push = area.as_ref().map(|area| crate::online::Push {
+                area,
+                id: hit_id,
+                from: npc_xyz,
+                heading: attack.heading,
+                strength: npc.reaction_strength(catalog),
+                level: npc.template.level,
+                size: Some(npc.template.size),
+                shift: crate::passive_conditions::reaction_shift(
+                    &target.incoming_stats.guards,
+                    &defence,
+                    &attack.categories,
+                ),
+                critical,
+                categories: &attack.categories,
+            });
+            // A knockdown comes before the abnormalities of its hit, a stagger after them.
+            reaction = push
+                .as_ref()
+                .and_then(|push| target.knock_down(catalog, push, &mut roll));
+            let down = target.is_down(Instant::now());
+            let mut held = target.is_held(catalog);
             for effect in &impact.abnormalities {
                 let id = effect.abnormality_id;
                 let Some(duration_ms) = catalog.abnormality_duration(id) else {
@@ -260,8 +283,9 @@ pub(super) fn resolve_attack_hit(
                     shift: Default::default(),
                     crowd: 1.0,
                 };
-                match target.judge_landing(catalog, &attempt, &mut roll) {
+                match target.judge_landing(catalog, &attempt, down, &mut roll) {
                     landing::Verdict::Lands(time) => {
+                        held |= landing::holds(catalog, id);
                         afflictions.push(crate::online::WorkEvent::Abnormality {
                             origin: target_xyz,
                             radius: 500.0,
@@ -275,26 +299,42 @@ pub(super) fn resolve_attack_hit(
                     landing::Verdict::Fails(_) => {}
                 }
             }
+            if let Some(push) = push.filter(|_| !held && reaction.is_none()) {
+                reaction = target.stagger(catalog, &push, &mut roll);
+            }
         }
-        let reaction = attack
-            .reaction_skill_id
-            .filter(|_| {
-                applied > 0 && !died && !blocks && shelter.is_none() && !immunity.blocks_reactions()
-            })
-            .and_then(|skill| {
-                crate::online::Reaction::new(hit_id, npc_xyz, target_xyz)
-                    .map(|state| (skill, state))
-            });
-        if applied > 0 {
-            target.reaction = reaction.map(|(_, state)| state);
+        if died {
+            target.reaction = None;
         }
-        let reaction_heading = target.heading;
+        let interruption = reaction.and(interrupted).and_then(|action| {
+            S_ACTION_END {
+                GameId: target_gid,
+                X: target_xyz[0],
+                Y: target_xyz[1],
+                Z: target_xyz[2],
+                Heading: target.heading,
+                TemplateId: target.template_id(),
+                SkillId: action.skill_id,
+                Type: ENDED_BY_REACTION,
+                ActionId: action.action_id,
+            }
+            .encode()
+            .ok()
+        });
+        if reaction.is_some() {
+            target.action = None;
+            target.block = None;
+            target.skill_hit_invincibility = None;
+        }
 
+        if let Some(frame) = interruption {
+            npc.broadcast(online, &frame);
+        }
         if let Some(frame) = defend_frame {
             npc.broadcast(online, &frame);
         }
         // A fully absorbed hit still lands: the client shows the hit and the absorb text.
-        if applied > 0 || absorbed > 0 || unharmed {
+        if applied > 0 || absorbed > 0 || unharmed || reaction.is_some() {
             tracing::debug!(
                 target: "combat",
                 "NPC {}:{} (gid={:#x}) hit player {} for {} at npc=({:.0},{:.0},{:.0}) player=({:.0},{:.0},{:.0})",
@@ -310,7 +350,7 @@ pub(super) fn resolve_attack_hit(
                 target_xyz[1],
                 target_xyz[2]
             );
-            if let Ok(result) = (S_EACH_SKILL_RESULT {
+            let mut result = S_EACH_SKILL_RESULT {
                 Source: npc_gid,
                 Target: target_gid,
                 TemplateId: npc_template_id,
@@ -318,26 +358,15 @@ pub(super) fn resolve_attack_hit(
                 OriginSkill: attack.skill_id,
                 Id: hit_id,
                 Value: applied,
-                ReactionEnable: reaction.is_some(),
-                ReactionPush: reaction.is_some(),
-                ReactionId: reaction.map_or(0, |_| hit_id),
-                ReactionSkillId: reaction.map_or(0, |(skill, _)| {
-                    (1u64 << 32) | (2u64 << 28) | u64::from(skill)
-                }),
-                ReactionHeading: if reaction.is_some() {
-                    reaction_heading
-                } else {
-                    0
-                },
-                ReactionX: reaction.map_or(0.0, |_| target_xyz[0]),
-                ReactionY: reaction.map_or(0.0, |_| target_xyz[1]),
-                ReactionZ: reaction.map_or(0.0, |_| target_xyz[2]),
                 Type: 1,
                 DamageType: 1,
+                Crit: critical,
                 ..Default::default()
-            })
-            .encode()
-            {
+            };
+            if let Some(reaction) = &reaction {
+                show_reaction(&mut result, reaction, target_xyz);
+            }
+            if let Ok(result) = result.encode() {
                 npc.broadcast(online, &result);
             }
             if let Ok(hp_pkt) = (S_CREATURE_CHANGE_HP {
@@ -356,6 +385,9 @@ pub(super) fn resolve_attack_hit(
         }
         if lands {
             outcome.landed = true;
+            if reaction.is_some() {
+                let _ = target_work_mailbox.try_send(crate::online::WorkEvent::Reacted);
+            }
             for event in afflictions {
                 let _ = target_work_mailbox.try_send(event);
             }
@@ -396,6 +428,22 @@ pub(super) fn resolve_attack_hit(
         }
     }
     outcome
+}
+
+/// `S_ACTION_END` type of a skill that a stagger or knockdown cut short.
+const ENDED_BY_REACTION: u32 = 9;
+
+/// Puts a player's `reaction` at `at` into the skill result, from which the client starts it.
+pub(crate) fn show_reaction(
+    result: &mut S_EACH_SKILL_RESULT,
+    reaction: &crate::game::reactions::Reaction,
+    at: [f32; 3],
+) {
+    result.ReactionEnable = true;
+    result.ReactionId = reaction.id;
+    result.ReactionSkillId = reaction.skill_id;
+    result.ReactionHeading = reaction.heading;
+    [result.ReactionX, result.ReactionY, result.ReactionZ] = at;
 }
 
 /// What an NPC impact did to players.

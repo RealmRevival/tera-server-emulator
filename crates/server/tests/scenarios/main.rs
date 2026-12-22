@@ -35,6 +35,7 @@ mod landing;
 mod merchant;
 mod npc_ai;
 mod quest_world;
+mod reactions;
 mod services;
 mod skills;
 mod work_outcomes;

@@ -352,6 +352,8 @@ pub struct NpcTemplate {
     pub walk_speed: i16,
     pub run_speed: i16,
     pub hit_cylinders: Vec<HitCylinder>,
+    /// The body whose reactions it plays (`basicActionId`).
+    pub body: u32,
     /// GF `Anger@gaugeSize`: accumulated anger that starts anger mode (0 never enrages).
     pub anger_gauge: i64,
     /// Authored `NpcData/Template@spawnScriptId`: action script played on scripted/phase spawn.
@@ -385,8 +387,6 @@ pub struct NpcSpawn {
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(rename_all = "PascalCase")]
 pub struct NpcAttackSkill {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub reaction_skill_id: Option<u32>,
     pub skill_id: u32,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub categories: Vec<i32>,

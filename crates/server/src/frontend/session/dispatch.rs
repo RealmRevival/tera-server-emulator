@@ -184,6 +184,7 @@ pub(crate) async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Resu
                                 hit @ (online::WorkEvent::PveDamaged
                                 | online::WorkEvent::BlockedHit
                                 | online::WorkEvent::ShieldBroken
+                                | online::WorkEvent::Reacted
                                 | online::WorkEvent::Died) => {
                                     // The hit frames were queued before this event: send them
                                     // first so what the hit causes follows it.
@@ -196,6 +197,7 @@ pub(crate) async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Resu
                                         online::WorkEvent::Died => {
                                             active.end_abnormalities_on_death()?
                                         }
+                                        online::WorkEvent::Reacted => combat::reacted(active)?,
                                         online::WorkEvent::BlockedHit => {
                                             combat::settle_block(&ctx.catalog, active)?
                                         }

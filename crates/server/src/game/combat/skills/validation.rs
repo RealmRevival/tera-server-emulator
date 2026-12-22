@@ -42,6 +42,15 @@ pub(super) fn prepare_cast(
         .combat
         .player_skill(template_id, player_skill_id)
         .cloned();
+    if !visit.may_start(skill_info.as_ref()) {
+        *frames = vec![
+            S_CANNOT_START_SKILL {
+                SkillId: requested_skill_id,
+            }
+            .encode()?,
+        ];
+        return Ok(None);
+    }
     if player_skill_id != requested_template_skill {
         cast.skill_id = encode_action_skill_id(player_skill_id);
         cast.held_input &= skill_info

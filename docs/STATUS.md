@@ -138,6 +138,12 @@ Only desktop testers mark checkboxes. Source keys stay in Markdown comments. Unr
 - Catalog format 72 keeps the `property` of abnormalities and merges what GF strips from the skills: landing rate, force and time per target size (`combat/skills/abnormality_landing.tsv`, `combat/npc/abnormality_landing.tsv`). NPC skills keep the time of each abnormality. Strength, resistance, immune categories and forgetting time of 22,508 of 25,979 NPC templates come from `combat/npc/reaction_stats.tsv`; the others use its first row (the most common monster). The formula, the growing resistance and the factor for several targets come from the historical server.
 - Unit tests use worked numbers of that server's formula. Encrypted scenarios cover a landed, a resisted and a refused debuff on a monster and a boss, and a player who resists. The messages in the client are unverified on desktop.
 
+## Reactions of players (2026-12-22)
+
+- Catalog format 72 joins the client's `basicRate`, `miniRate` and `ignoreSkill` of every area with curated motions (`combat/npc/area_reactions.tsv`, `combat/skills/area_reactions.tsv`) and adds `reactions.json`: stagger and knockdown of 99 player bodies and about 590 NPC bodies with time and distance. An NPC area without a row (5,885 areas of skills the older data lacks) uses the common motions, knockdown 2 and stagger 1.
+- Resistances and windows without reactions of running skills come from `combat/skills/reaction_guards.tsv`; an unlisted skill has the ordinary values. The chance, the order inside a hit and the rules for getting up come from the historical server.
+- Unit tests use worked numbers. Encrypted scenarios cover a knocked down player who cannot act until it ends, getting up by a skill and by moving, a stun of the same hit, position reports, and a block that prevents it. Unverified on desktop.
+
 ## Passivity conditions (2026-12-22)
 
 - Catalog format 59 keeps the target kind of a passivity (`mobSize`: any monster, players, small, medium, large) and the abnormality it needs (`needHaveAbnormalId`). Critical chance (155, 179) and critical power (167) follow the values the client's texts give. Unit tests cover the texts, sizes, directions and negated conditions; an encrypted scenario covers a player-only passivity, a large monster and a stance. Desktop damage numbers are unverified.

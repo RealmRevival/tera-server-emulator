@@ -208,12 +208,12 @@ impl AiWorld<'_> {
             })
     }
 
-    /// Whether the player is in a hit reaction. Only push reactions are modelled, so every
+    /// Whether the player is in a hit reaction. Every kind counts, so every
     /// requested kind matches one.
     fn player_in_reaction(&self, char_id: i32) -> bool {
         self.online
             .and_then(|online| online.players.get(&char_id))
-            .is_some_and(|player| player.reaction.is_some())
+            .is_some_and(|player| player.reacting(std::time::Instant::now()).is_some())
     }
 
     fn player_view(&self, origin: [f32; 3], char_id: i32) -> Option<TargetView> {

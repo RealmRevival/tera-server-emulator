@@ -57,6 +57,17 @@ pub(super) fn check(
         );
     }
     count("NPC attack skills", manifest.npc_attack_skills, attacks)?;
+    let reactions = Table {
+        directory,
+        name: "reactions.json",
+        expected: manifest.reactions,
+    };
+    let mut bodies = HashSet::new();
+    for row in reactions.json::<crate::BodyReaction>()? {
+        if !bodies.insert((row.npc, row.body, row.motion)) {
+            return Err(invalid("reactions.json: duplicate reaction of a body"));
+        }
+    }
     let templates = Table {
         directory,
         name: "skills.tsv",

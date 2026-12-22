@@ -77,6 +77,7 @@ pub async fn tick(
     let now = tokio::time::Instant::now();
     let mut frames = Vec::new();
 
+    frames.extend(reactions::tick(visit)?);
     frames.extend(tick_stamina(&catalog, visit, now)?);
     frames.extend(target_bars::tick(&npcs, visit, now)?);
     if visit
@@ -270,7 +271,7 @@ pub async fn tick(
         } else {
             let end_at = visit.combat.active_skill.as_ref().unwrap().next_stage_at;
             follow(visit, end_at.min(now));
-            let finished = visit.combat.active_skill.take().unwrap();
+            let finished = visit.take_action().unwrap();
             visit.set_block_stance(None);
             let (_, [x, y, z]) = visit.location();
             let end = S_ACTION_END {

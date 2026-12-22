@@ -47,7 +47,7 @@ fn cancel_previous_skill(
     frames: &mut Vec<Vec<u8>>,
 ) -> io::Result<()> {
     follow(visit, tokio::time::Instant::now());
-    let Some(previous) = visit.combat.active_skill.take() else {
+    let Some(previous) = visit.take_action() else {
         return Ok(());
     };
     let (_, [px, py, pz]) = visit.location();
@@ -619,6 +619,10 @@ pub(in crate::game::combat) async fn play_skill(
     // Measure the speed check window first, so the
     // skill's own movement never counts.
     visit.flush_speed_check()?;
+    frames.extend(reactions::replaced_by_skill(
+        visit,
+        skill_info.as_ref().is_some_and(|skill| skill.gets_up),
+    )?);
     let template_id = visit.template_id();
     let (mut xyz, mut heading, mut dest) = resolve_cast_origin(visit, &cast);
     cancel_previous_skill(visit, template_id, &mut frames)?;
@@ -800,7 +804,7 @@ pub(in crate::game::combat) async fn play_skill(
         // ends, the button starts the chain from its first hit again.
         expires_at: now_stage + Duration::from_millis(action_length) + CHAIN_LATENCY,
     });
-    visit.combat.active_skill = Some(ActiveSkill {
+    let active = ActiveSkill {
         action_id,
         skill_id: cast.skill_id,
         requested_skill_id,
@@ -833,7 +837,9 @@ pub(in crate::game::combat) async fn play_skill(
             .as_ref()
             .filter(|(rush, redirect)| rush.target != 0 && *redirect != 0)
             .map(|(rush, redirect)| (*redirect, rush.target)),
-    });
+    };
+    let gets_up = skill_info.as_ref().is_some_and(|skill| skill.gets_up);
+    visit.begin_action(active, gets_up);
     visit.broadcast_space_except(&stage);
     frames.push(stage);
     if let Some((rush, _)) = rush.as_ref() {
@@ -1047,7 +1053,7 @@ pub fn play_item_skill(visit: &mut Visit, raw_skill_id: u32) -> io::Result<Vec<V
     let (_, xyz) = visit.location();
     let heading = visit.heading();
     let template_id = visit.template_id();
-    if let Some(prev) = visit.combat.active_skill.take() {
+    if let Some(prev) = visit.take_action() {
         visit.set_skill_hit_invincibility(None);
         visit.set_block_stance(None);
         let end = S_ACTION_END {
@@ -1091,7 +1097,7 @@ pub fn play_item_skill(visit: &mut Visit, raw_skill_id: u32) -> io::Result<Vec<V
     }
     .encode()?;
     let now = tokio::time::Instant::now();
-    visit.combat.active_skill = Some(ActiveSkill {
+    let active = ActiveSkill {
         action_id,
         skill_id,
         requested_skill_id: skill_id,
@@ -1113,7 +1119,8 @@ pub fn play_item_skill(visit: &mut Visit, raw_skill_id: u32) -> io::Result<Vec<V
         stamina_drain: None,
         stamina_recovery_delay_ms: 0,
         follow_up: None,
-    });
+    };
+    visit.begin_action(active, false);
     visit.broadcast_space_except(&stage);
     frames.push(stage);
     Ok(frames)

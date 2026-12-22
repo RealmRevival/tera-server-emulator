@@ -27,6 +27,12 @@ pub struct Landed {
 }
 
 impl SpawnedNpc {
+    /// Strength of the reactions its hits cause.
+    pub(super) fn reaction_strength(&self, catalog: &RuntimeCatalog) -> f64 {
+        self.stat_sheet(Instant::now(), catalog)
+            .get(crate::stat_sheet::Stat::Impact)
+    }
+
     fn judge_landing(
         &self,
         catalog: &RuntimeCatalog,

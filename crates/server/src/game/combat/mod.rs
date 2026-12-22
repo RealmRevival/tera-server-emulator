@@ -10,7 +10,9 @@ mod dispatch;
 pub use dispatch::dispatch;
 pub use skills::{play_item_skill, settle_block};
 mod effects;
+mod reactions;
 use effects::{compute_hp_level, dist_sq, encode_action_skill_id, is_valid_coord, stage_delay_ms};
+pub use reactions::reacted;
 
 use std::{
     collections::{HashMap, HashSet, VecDeque},
@@ -100,6 +102,8 @@ pub struct CombatState {
     /// NPCs whose boss gauge the client requested; damage updates keep the gauge current.
     boss_gauges: HashSet<u64>,
     target_bars: TargetBars,
+    /// When the stagger or knockdown the player is in is over.
+    reaction_ends: Option<tokio::time::Instant>,
     in_combat: bool,
     /// Warrior Edge built by landed hits (`StackAccum`), up to [`EDGE_MAX`].
     edge: u32,
@@ -402,6 +406,7 @@ impl CombatState {
             self.stamina_due,
             self.stamina_changed.then(tokio::time::Instant::now),
             self.target_bars.deadline(),
+            self.reaction_ends,
         ]
         .into_iter()
         .flatten()

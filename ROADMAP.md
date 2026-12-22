@@ -48,7 +48,7 @@ Everything below passes headless or encrypted loopback tests but has not been co
 - [ ] Class combo chains, starting with the Warrior Scythe and the Brawler Quick Dash follow-ups. [Skill connections](docs/PROTOCOL.md#skill-connections-and-combo-chains-2026-12-04)
 - [ ] Damage and critical numbers: 26 (52 critical) for a level 3 Warrior's first combo hit on Varkas, 49 for Varkas's basic attack.
 - [ ] Fireball, Backstep and Anya's Doll rendering; launch and hit timing, NPC HP bars, cooldown sweeps and passive labels.
-- [ ] Reaction movement and its position reports, the death panel, revive and applied equipment.
+- [ ] A knockdown by Varkas and its position reports, getting up with Retaliate and by moving, the death panel, revive and applied equipment.
 - [ ] Combat stance: weapons draw when hit while idle or when a party member in the zone is hit, and sheathe after 15 s without PvE damage while kiting.
 - [ ] NPC teleports before telegraphs (stage motion, `S_ACTION_STAGE.Dest`) and summoner adds (`dynamicSpawn`) that appear once and attack the summoner's target.
 - [ ] Item level from `EquipmentItemLevelData` (a new Brawler shows 1.9).
@@ -94,9 +94,9 @@ Everything below passes headless or encrypted loopback tests but has not been co
 - [ ] Remaining AI queries: territory queries and `dynamicSpawn` rows that spawn a whole territory (`territoryId`; only party-member summons are configured). `IsHit` is inferred as "the last attack landed".
 - [ ] Player-vs-player combat. Duels deal damage, with blocks and the `ignoreDefence` flag (3,604 catalog skills). Open-world PK, group duels and staggers between players are missing.
 - [ ] The monster answer to repeated blocks (forcing an attack after repeated blocks); implement it with GF evidence.
-- [ ] Authoritative grounded and air reactions with validated position reports.
+- [ ] Distance and length of knockdowns by grade (targets of level 6 to 25), motion 7 of NPC areas, slides on staggers (`MiniReactionPush`), and a roll for air reactions.
 - [ ] Remaining per-skill abnormality conditions.
-- [ ] PvP landing rates and `AbnormalityOnPvp` rows, once the PvP settings are modelled; reaction chance (103), shove immunity (287) and the equipment lock (338).
+- [ ] PvP landing rates and `AbnormalityOnPvp` rows, once the PvP settings are modelled; shove immunity (287) and the equipment lock (338).
 - [ ] Cancel conditions of abnormalities the server does not raise yet: struck by a skill, a reaction starts, an own skill lands, HP shares, damage taken, party changes.
 - [ ] `canHold` buffs that wait behind a stronger one of their kind, critical periodic damage, party auras (226).
 - [ ] The buffs that unlock the remaining locked skill categories (Spinning Counter, Counterpunch, the Valkyrie combos and others); those skills stay usable without them.

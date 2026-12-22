@@ -1,0 +1,461 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+//! Knockdowns and staggers: whether a hit causes one, and which way the struck creature goes.
+//!
+//! ```text
+//! push   = rate / resistance × strength × 0.8 / (20 + balance)
+//! chance = (push × level + size + grade) × direction
+//! chance = (chance + flat) × (1 + share), worn down on monsters, × effect 103
+//! ```
+//!
+//! A knockdown comes first, then the abnormalities of the hit, then a stagger if nothing else
+//! holds the target. There is no immunity time after a knockdown: only the reaction itself
+//! protects some bodies for a moment.
+
+use std::time::{Duration, Instant};
+
+use tera_assets::ReactionDirection;
+use tera_datacenter::{AreaReaction, BodyReaction, NpcSize, RuntimeCatalog};
+
+use crate::{
+    damage::{Direction, Roll},
+    game::landing::Shift,
+};
+
+/// Everything the chance of a reaction depends on.
+#[derive(Clone, Copy, Debug)]
+pub struct Odds {
+    pub rate: f64,
+    /// Divisor of the rate; 100 is ordinary.
+    pub resistance: f64,
+    pub strength: f64,
+    pub balance: f64,
+    /// Levels of the attacker and the target.
+    pub levels: (i32, i32),
+    /// Size of the attacker, `None` for a player.
+    pub size: Option<NpcSize>,
+    pub grade: f64,
+    pub direction: f64,
+    pub shift: Shift,
+    /// How worn a monster is by reactions so far.
+    pub worn: f64,
+    /// Product of the target's abnormality effects 103.
+    pub taken: f64,
+}
+
+impl Odds {
+    /// The chance; at 1 and more the reaction is certain.
+    pub fn chance(&self) -> f64 {
+        const STRENGTH_SCALE: f64 = 0.8;
+        const BALANCE_BASE: f64 = 20.0;
+        const LEVEL_SCALE: f64 = 0.02;
+        if self.resistance <= 0.0 {
+            return 0.0;
+        }
+        let push = self.rate / self.resistance * self.strength * STRENGTH_SCALE
+            / (BALANCE_BASE + self.balance);
+        let level = tera_assets::impact_by_level(self.levels.0)
+            / tera_assets::impact_by_level(self.levels.1)
+            * LEVEL_SCALE
+            + 1.0;
+        let extra = if push > 0.0 {
+            self.grade
+                + match self.size {
+                    Some(NpcSize::Large) => 0.1,
+                    Some(NpcSize::Medium) => 0.02,
+                    Some(NpcSize::Small) => 0.015,
+                    None => 0.0,
+                }
+        } else {
+            0.0
+        };
+        let chance =
+            ((push * level + extra) * self.direction + self.shift.flat) * (1.0 + self.shift.share);
+        worn_down(chance, self.worn) * self.taken
+    }
+
+    pub fn happens(&self, roll: &mut impl Roll) -> bool {
+        self.chance() > roll.unit()
+    }
+}
+
+/// Points one reaction wears a monster by.
+const WEAR: f64 = 1_000.0;
+
+/// The `chance` against a monster `worn` by earlier reactions.
+fn worn_down(chance: f64, worn: f64) -> f64 {
+    if worn <= 0.0 {
+        return chance;
+    }
+    let share = if worn > 2.0 * WEAR {
+        2.0 * WEAR / (worn * 1.3)
+    } else {
+        1.0
+    };
+    (share * chance - worn / WEAR * 0.02).max(0.0)
+}
+
+/// Which side of a factor per direction a hit from `from` meets.
+pub fn by_side(factors: [f64; 3], target: ([f32; 3], i16), from: [f32; 3]) -> f64 {
+    factors[match Direction::from_positions(target.0, target.1, from) {
+        Direction::Front => 0,
+        Direction::Side => 1,
+        Direction::Back => 2,
+    }]
+}
+
+/// The motion of a knockdown by `area`.
+pub fn basic_motion(area: &AreaReaction, roll: &mut impl Roll) -> u8 {
+    if area.second_motion > 0 && roll.unit() < f64::from(area.second_chance) {
+        area.second_motion
+    } else {
+        area.basic_motion
+    }
+}
+
+/// Reaction skill ID on the wire.
+fn packed(reaction: u32) -> u64 {
+    (1u64 << 32) | (2u64 << 28) | u64::from(reaction)
+}
+
+/// A stagger or knockdown under way.
+#[derive(Clone, Copy, Debug)]
+pub struct Reaction {
+    /// The reaction as a skill, which the client's position reports name.
+    pub skill_id: u64,
+    /// Its action ID.
+    pub id: u32,
+    /// It threw the creature down, which a stagger does not.
+    pub knockdown: bool,
+    pub heading: i16,
+    pub ends: Instant,
+    /// In between no further reaction works.
+    protects_from: Instant,
+    protects_until: Instant,
+    /// From here a knocked down player may get up.
+    pub up_at: Instant,
+    start: [f32; 3],
+    /// Direction and length of the way it goes.
+    axis: [f32; 2],
+    distance: f32,
+    progress: f32,
+    sequence: Option<u32>,
+}
+
+/// Where a reaction begins and who caused it.
+#[derive(Clone, Copy, Debug)]
+pub struct Cause {
+    pub id: u32,
+    pub knockdown: bool,
+    pub at: [f32; 3],
+    pub heading: i16,
+    pub from: [f32; 3],
+    pub attacker_heading: i16,
+    pub direction: u8,
+}
+
+/// Heading from `at` to `to`; `None` when they stand on one spot.
+fn toward(at: [f32; 3], to: [f32; 3]) -> Option<i16> {
+    let (dx, dy) = (to[0] - at[0], to[1] - at[1]);
+    (dx.hypot(dy) > 0.01)
+        .then(|| (dy.atan2(dx) * (32_768.0 / std::f32::consts::PI)).round() as i32 as i16)
+}
+
+impl Reaction {
+    /// Time a client's last position reports may take after the reaction.
+    const REPORT_DELAY: Duration = Duration::from_millis(500);
+
+    pub fn new(body: &BodyReaction, cause: &Cause, now: Instant) -> Self {
+        let traits = tera_assets::reaction_traits(body.npc, body.reaction_id);
+        let after = |ms: u32| now + Duration::from_millis(u64::from(ms));
+        let facing = toward(cause.at, cause.from).unwrap_or(cause.heading);
+        let direction = ReactionDirection::from_code(cause.direction);
+        let heading = match direction {
+            // A stagger never turns.
+            _ if !cause.knockdown => cause.heading,
+            ReactionDirection::Default if traits.faces_attacker => facing,
+            ReactionDirection::Default | ReactionDirection::Keep => cause.heading,
+            ReactionDirection::ToAttacker => facing,
+            ReactionDirection::AwayFromAttacker => facing.wrapping_add(i16::MIN),
+            ReactionDirection::AsAttacker => cause.attacker_heading,
+            ReactionDirection::AgainstAttacker => cause.attacker_heading.wrapping_add(i16::MIN),
+        };
+        let way = crate::game::hit_area::facing(heading);
+        let sign = body.distance.signum();
+        Self {
+            skill_id: packed(body.reaction_id),
+            id: cause.id,
+            knockdown: cause.knockdown,
+            heading,
+            ends: after(body.duration_ms),
+            protects_from: after(traits.no_reaction.start),
+            protects_until: after(traits.no_reaction.end),
+            up_at: after(
+                body.front_ms
+                    .saturating_add(tera_assets::constant("reaction_cancel_ms") as u32),
+            ),
+            start: cause.at,
+            axis: [way.cos() * sign, way.sin() * sign],
+            distance: body.distance.abs(),
+            progress: 0.0,
+            sequence: None,
+        }
+    }
+
+    pub fn is_running(&self, now: Instant) -> bool {
+        now < self.ends
+    }
+
+    /// Whether it protects from another reaction.
+    pub fn protects(&self, now: Instant) -> bool {
+        self.is_running(now) && self.protects_from < now && now < self.protects_until
+    }
+
+    /// Takes a position the client reports, if it lies on the way of the reaction.
+    pub fn accept(&mut self, skill_id: u64, sequence: Option<u32>, xyz: [f32; 3]) -> bool {
+        if skill_id != self.skill_id
+            || Instant::now() >= self.ends + Self::REPORT_DELAY
+            || xyz.iter().any(|v| !v.is_finite() || v.abs() > 1_000_000.0)
+            || sequence
+                .zip(self.sequence)
+                .is_some_and(|(next, last)| next <= last)
+        {
+            return false;
+        }
+        let dx = xyz[0] - self.start[0];
+        let dy = xyz[1] - self.start[1];
+        let [x, y] = self.axis;
+        let progress = dx * x + dy * y;
+        if !(self.progress..=self.distance + 1.0).contains(&progress)
+            || (dx * y - dy * x).abs() > 4.0
+            // The ground may rise and fall on the way.
+            || (xyz[2] - self.start[2]).abs() > 8.0 + progress
+        {
+            return false;
+        }
+        self.progress = progress;
+        self.sequence = sequence.or(self.sequence);
+        true
+    }
+}
+
+/// Abnormality effect that multiplies the chance of reactions on its holder.
+const REACTION_TAKEN: u32 = 103;
+
+/// Product of the effects 103 of the `running` abnormalities, with their stacks, for a skill
+/// with `categories`.
+pub fn reactions_taken(
+    catalog: &RuntimeCatalog,
+    running: impl IntoIterator<Item = (u32, u32)>,
+    categories: &[i32],
+) -> f64 {
+    running
+        .into_iter()
+        .filter(|&(id, _)| {
+            catalog
+                .abnormality_categories(id)
+                .iter()
+                .all(|category| *category == 9999 || categories.contains(category))
+        })
+        .flat_map(|(id, stacks)| {
+            catalog
+                .abnormality_tooltip_values(id)
+                .iter()
+                .filter(|value| value.effect_type == REACTION_TAKEN)
+                .map(move |value| 1.0 + (f64::from(value.value) - 1.0) * f64::from(stacks))
+        })
+        .product::<f64>()
+        .max(0.0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A medium monster (strength 40) with rate 20 against a standing Warrior.
+    fn odds() -> Odds {
+        Odds {
+            rate: 20.0,
+            resistance: 100.0,
+            strength: 40.0,
+            balance: 60.0,
+            levels: (65, 65),
+            size: Some(NpcSize::Medium),
+            grade: 0.0,
+            direction: 0.62,
+            shift: Shift::default(),
+            worn: 0.0,
+            taken: 1.0,
+        }
+    }
+
+    fn close(odds: Odds, wanted: f64) {
+        let chance = odds.chance();
+        assert!((chance - wanted).abs() < 5e-5, "{chance} for {odds:?}");
+    }
+
+    #[test]
+    fn players_fall_by_the_monsters_strength_size_and_side() {
+        close(odds(), 0.0630);
+        let side = |from| {
+            let factors = tera_assets::class_reactions(0).pve_direction;
+            by_side(factors, ([0.0; 3], 0), from)
+        };
+        assert_eq!(side([100.0, 0.0, 0.0]), 0.62);
+        assert_eq!(side([0.0, 100.0, 0.0]), 0.83);
+        close(
+            Odds {
+                direction: side([-100.0, 0.0, 0.0]),
+                ..odds()
+            },
+            0.1090,
+        );
+        close(
+            Odds {
+                taken: 0.07,
+                ..odds()
+            },
+            0.0044,
+        );
+        let shift = Shift {
+            flat: 0.0,
+            share: -0.35,
+        };
+        close(Odds { shift, ..odds() }, 0.0409);
+        // A large one against a Lancer.
+        close(
+            Odds {
+                rate: 50.0,
+                balance: 70.0,
+                size: Some(NpcSize::Large),
+                direction: 0.78,
+                ..odds()
+            },
+            0.2194,
+        );
+    }
+
+    #[test]
+    fn monsters_fall_less_easily_each_time_and_bosses_never() {
+        let slayer = Odds {
+            rate: 50.0,
+            strength: 80.0,
+            balance: 150.0,
+            size: None,
+            direction: 1.0,
+            ..odds()
+        };
+        close(slayer, 0.1920);
+        let strong = Odds {
+            rate: 200.0,
+            ..slayer
+        };
+        for (falls, wanted) in [(0.0, 0.7680), (1.0, 0.7480), (2.0, 0.7280), (3.0, 0.3338)] {
+            close(
+                Odds {
+                    worn: falls * WEAR,
+                    ..strong
+                },
+                wanted,
+            );
+        }
+        let boss = Odds {
+            balance: 74_999_248.0,
+            resistance: 9_999_900.0,
+            ..strong
+        };
+        assert!(boss.chance() < 1e-10);
+        // A glyph that always knocks down needs no rate of the skill.
+        let glyph = Odds {
+            rate: 0.0,
+            shift: Shift {
+                flat: 1.0,
+                share: 0.0,
+            },
+            ..slayer
+        };
+        close(glyph, 1.0);
+    }
+
+    #[test]
+    fn players_knock_each_other_down_by_their_own_rates() {
+        let lancer = Odds {
+            rate: 300.0,
+            strength: 60.0,
+            balance: 90.0,
+            size: None,
+            direction: 1.0,
+            ..odds()
+        };
+        close(lancer, 1.3353);
+        close(
+            Odds {
+                rate: 1.5,
+                direction: 1.4,
+                ..lancer
+            },
+            0.0093,
+        );
+    }
+
+    impl Reaction {
+        fn end(&self) -> [f32; 3] {
+            [
+                self.start[0] + self.axis[0] * self.distance,
+                self.start[1] + self.axis[1] * self.distance,
+                self.start[2],
+            ]
+        }
+    }
+
+    #[test]
+    fn a_knockdown_protects_turns_and_carries_away() {
+        let body = BodyReaction {
+            npc: false,
+            body: 10101,
+            motion: 2,
+            reaction_id: 1_010_102,
+            duration_ms: 3_192,
+            front_ms: 1_804,
+            distance: -100.0,
+        };
+        let now = Instant::now();
+        let cause = Cause {
+            id: 7,
+            knockdown: true,
+            at: [100.0, 0.0, 0.0],
+            heading: 0,
+            from: [0.0; 3],
+            attacker_heading: 0,
+            direction: 0,
+        };
+        let mut down = Reaction::new(&body, &cause, now);
+        // It turns to the attacker and flies backward.
+        assert_eq!(down.heading, i16::MIN);
+        let end = down.end();
+        assert!((end[0] - 200.0).abs() < 0.01 && end[1].abs() < 0.01);
+        let at = |ms| now + Duration::from_millis(ms);
+        assert!(down.protects(at(600)) && !down.protects(at(701)));
+        assert!(down.is_running(at(3_191)) && !down.is_running(at(3_192)));
+        assert_eq!(down.up_at, at(2_304));
+        let skill = down.skill_id;
+        assert!(down.accept(skill, Some(1), [150.0, 0.0, 0.0]));
+        assert!(!down.accept(skill, Some(2), [140.0, 0.0, 0.0]), "backward");
+        assert!(!down.accept(skill, Some(2), [250.0, 0.0, 0.0]), "too far");
+        assert!(!down.accept(7, Some(2), [160.0, 0.0, 0.0]), "another one");
+        // A stagger keeps the facing and the place.
+        let stagger = Reaction::new(
+            &BodyReaction {
+                reaction_id: 1_010_101,
+                distance: 0.0,
+                ..body
+            },
+            &Cause {
+                knockdown: false,
+                ..cause
+            },
+            now,
+        );
+        assert_eq!((stagger.heading, stagger.end()), (0, cause.at));
+        assert!(!stagger.protects(at(1)));
+    }
+}

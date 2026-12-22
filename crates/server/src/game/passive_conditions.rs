@@ -104,6 +104,32 @@ pub fn attack_shift(passives: &[ConditionalPassive], kind: u16, attack: &Attack)
     }
 }
 
+/// What the struck player's passivities (103) change about the chance of a reaction to a skill
+/// with `categories`.
+pub fn reaction_shift(
+    passives: &[ConditionalPassive],
+    defence: &Defence,
+    categories: &[i32],
+) -> Shift {
+    let held = |method| {
+        passives.iter().filter(move |p| {
+            let any = ConditionalPassive {
+                skill_category: None,
+                ..**p
+            };
+            p.kind == 103
+                && p.method == method
+                && p.skill_category
+                    .is_none_or(|category| category == 0 || categories.contains(&category))
+                && defence_holds(&any, defence)
+        })
+    };
+    Shift {
+        flat: held(2).map(|p| f64::from(p.value)).sum(),
+        share: shares(held(3)),
+    }
+}
+
 /// Sum of the shares passivities add to the damage a player takes (type 102).
 pub fn taken_share(passives: &[ConditionalPassive], defence: &Defence) -> f64 {
     shares(

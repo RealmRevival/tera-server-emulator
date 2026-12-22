@@ -61,6 +61,11 @@ The steps for **To Soothe a Crying Child** grant the damaged doll and sewing kit
 - `S_ABNORMALITY_RESIST` (`54567`) tells a player what it resisted: `uint64 Attacker`, `uint32 Id`.
 - Both layouts were read from the GF client's handlers.
 
+## Reactions (2026-12-22)
+
+- `S_EACH_SKILL_RESULT` starts a reaction: `ReactionEnable`, the target's position and new facing, `ReactionSkillId` (type 2, flag `1 << 32`, the reaction ID of the struck body) and `ReactionId`, its action ID. The client builds a local `S_ACTION_STAGE` from them. `ReactionPush` makes it slide the creature to the position first; an ordinary knockdown carries itself with its animation and leaves it false.
+- The skill the target was playing ends just before with `S_ACTION_END` type 9. The reaction ends with an `S_ACTION_END` of its own IDs: 0 when it is over, 5 for a skill that gets up, 6 for another skill, 7 when the player moves to get up, which the client asks for with `C_CANCEL_SKILL`.
+
 ## Party buffs, shields and changed bag slots (2026-12-11)
 
 - `S_PARTY_MEMBER_BUFF_UPDATE` (server ID, player ID, linked abnormality entries with ID, remaining milliseconds, unknown 0 and stacks 1, and an empty condition array) goes to the other party members whenever a player's abnormality begins, refreshes or ends. A member who joins later sees the list after the next change.
@@ -95,7 +100,7 @@ A manual branch uses the NPC dialog and its current dialog ID and button index. 
 
 The revive-cancel handler resets the death context and reopens the ordinary death panel (`S_SHOW_DEAD_UI`: two 32-bit values, a boolean and two more 32-bit values). The emulator sends the default panel only while dead. Encrypted loopback verifies the cancel reply followed by a normal revive. The GF desktop still needs to confirm the panel and field values.
 
-The GF air-reaction controller sends a 24-byte `C_NOTIFY_LOCATION_IN_REACTION` with the behavior ID and three coordinates. The periodic movement controller sends a 32-byte `C_UPDATE_REACTION_POS` with a 32-bit sequence and checksum before the same behavior and position fields. The checksum calculation skips its own field. The server checks the current behavior and limits movement to the active reaction's path. The Rust schemas reproduce the GF wire layouts in byte fixtures. The report handlers still need server-issued reaction state.
+The GF air-reaction controller sends a 24-byte `C_NOTIFY_LOCATION_IN_REACTION` with the behavior ID and three coordinates. The periodic movement controller sends a 32-byte `C_UPDATE_REACTION_POS` with a 32-bit sequence and checksum before the same behavior and position fields. The checksum calculation skips its own field. The behavior ID is the reaction as a skill (`ReactionSkillId`), not its action ID. The server checks the current behavior and limits movement to the active reaction's path. The Rust schemas reproduce the GF wire layouts in byte fixtures.
 
 The GF `S_EACH_SKILL_RESULT` decoder reads all four reaction flags, the position and heading, reaction skill, stage and ID, and the linked animation entries. The grounded path constructs a local `S_ACTION_STAGE` from these fields. The air path also consults the original skill's targeting and authored air-reaction data. The GF `ReactionData` table has grounded knockdown animations for player templates. [Skill result definition](https://raw.githubusercontent.com/tera-toolbox/tera-data/master/definitions/S_EACH_SKILL_RESULT.15.def)
 

@@ -102,9 +102,6 @@ impl SpawnedNpc {
             }
             return true;
         };
-        let reaction_skill_id = skill
-            .reaction_skill_id
-            .filter(|id| (1..1 << 28).contains(id));
         let raw_skill_id = skill.skill_id;
         let record_fallback = |reason| {
             fallback_usage.record(Fallback::NpcAttack {
@@ -230,7 +227,6 @@ impl SpawnedNpc {
         let action_id = *next_action_id;
         {
             self.active_attack = Some(ActiveNpcAttack {
-                reaction_skill_id,
                 target_id,
                 skill_id,
                 categories,

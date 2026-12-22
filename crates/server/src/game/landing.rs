@@ -36,6 +36,11 @@ fn has_effect(catalog: &RuntimeCatalog, id: u32, types: &[u32]) -> bool {
         .any(|value| types.contains(&value.effect_type))
 }
 
+/// Whether abnormality `id` keeps its holder from being staggered: a stun or fear.
+pub fn holds(catalog: &RuntimeCatalog, id: u32) -> bool {
+    has_effect(catalog, id, &[STUN, HEAVY_STUN, FEAR])
+}
+
 /// What passivities of both sides change about a chance.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Shift {

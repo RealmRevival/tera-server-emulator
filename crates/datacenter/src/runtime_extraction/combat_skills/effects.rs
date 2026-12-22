@@ -249,6 +249,7 @@ pub(super) fn ally_zone(
         players_only: false,
         exact: true,
         ignore_defence: false,
+        reaction: None,
     }))
 }
 

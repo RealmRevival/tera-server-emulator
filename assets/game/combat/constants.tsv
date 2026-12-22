@@ -35,6 +35,7 @@ pvp_attack_points	1200
 pvp_defence_bound	1000
 pvp_defence_limit	5
 pvp_defence_slope	0.005
+reaction_cancel_ms	500
 revival_auto_min	30
 revival_hp_rate	0.3
 type_attack_const	100000

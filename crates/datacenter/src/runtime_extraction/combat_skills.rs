@@ -4,6 +4,7 @@ mod effects;
 mod impacts;
 mod npc;
 mod player;
+mod reactions;
 
 use effects::{
     ally_abnormalities, ally_zone, charge_limit_ms, skill_abnormalities, skill_placements,
@@ -37,6 +38,7 @@ use super::{Attributes, fields, first_child, sheets};
 pub(crate) struct CombatSkills {
     pub(crate) players: Vec<PlayerSkill>,
     pub(crate) npcs: Vec<NpcSkillGroup>,
+    pub(crate) reactions: Vec<crate::BodyReaction>,
 }
 
 /// Root motion of an animation clip (`AnimationData/AnimSet/Animation`).
@@ -183,6 +185,7 @@ pub(crate) fn read(doc: &Document) -> io::Result<CombatSkills> {
     Ok(CombatSkills {
         players: players.into_values().collect(),
         npcs: npcs.into_values().collect(),
+        reactions: reactions::read(doc, &animations)?,
     })
 }
 

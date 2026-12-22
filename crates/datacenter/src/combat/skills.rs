@@ -120,6 +120,125 @@ pub struct SkillArea {
     /// Authored `Area@subIgnoreDefence`: a block does not stop a hit from this area.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub ignore_defence: bool,
+    /// How it staggers and knocks down whom it strikes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reaction: Option<AreaReaction>,
+}
+
+/// The reactions an area causes: the client's rates with the curated motions
+/// ([`tera_assets::AreaReactions`]).
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "PascalCase", default)]
+pub struct AreaReaction {
+    /// Rate of a knockdown (`basicRate`); 100 is ordinary.
+    #[serde(skip_serializing_if = "super::is_zero_f32")]
+    pub basic_rate: f32,
+    /// Rate of a stagger (`miniRate`).
+    #[serde(skip_serializing_if = "super::is_zero_f32")]
+    pub mini_rate: f32,
+    /// It needs no roll, and works through the protection of skills and earlier reactions.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub ignores_protection: bool,
+    #[serde(skip_serializing_if = "super::is_zero_u8")]
+    pub basic_motion: u8,
+    #[serde(skip_serializing_if = "super::is_zero_u8")]
+    pub mini_motion: u8,
+    /// Replaces the basic motion with the chance `second_chance`.
+    #[serde(skip_serializing_if = "super::is_zero_u8")]
+    pub second_motion: u8,
+    #[serde(skip_serializing_if = "super::is_zero_f32")]
+    pub second_chance: f32,
+    #[serde(skip_serializing_if = "is_zero_i32")]
+    pub grade: i32,
+    /// Code of a [`tera_assets::ReactionDirection`].
+    #[serde(skip_serializing_if = "super::is_zero_u8")]
+    pub direction: u8,
+    /// Rates against small, medium and large monsters, when they differ.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub basic_by_size: Option<[f32; 3]>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mini_by_size: Option<[f32; 3]>,
+    /// Rates between players.
+    #[serde(skip_serializing_if = "super::is_zero_f32")]
+    pub pvp_basic_rate: f32,
+    #[serde(skip_serializing_if = "super::is_zero_f32")]
+    pub pvp_mini_rate: f32,
+    /// Points it adds to the gauge that forces a knockdown.
+    #[serde(skip_serializing_if = "zero_u32")]
+    pub gauge: u32,
+}
+
+impl AreaReaction {
+    /// Joins the client's rates with the curated `motions`; `None` when the area never pushes
+    /// anybody.
+    pub fn authored(
+        (basic_rate, mini_rate, ignores_protection): (f32, f32, bool),
+        motions: tera_assets::AreaReactions,
+    ) -> Option<Self> {
+        let by_size = |rates: [Option<f32>; 3], common| {
+            rates
+                .iter()
+                .any(Option::is_some)
+                .then(|| rates.map(|rate| rate.unwrap_or(common)))
+        };
+        let reaction = Self {
+            basic_rate,
+            mini_rate,
+            ignores_protection,
+            basic_motion: motions.basic_motion,
+            mini_motion: motions.mini_motion,
+            second_motion: motions.second.0,
+            second_chance: motions.second.1,
+            grade: motions.grade,
+            direction: motions.direction as u8,
+            basic_by_size: by_size(motions.basic_by_size, basic_rate),
+            mini_by_size: by_size(motions.mini_by_size, mini_rate),
+            pvp_basic_rate: motions.pvp_basic,
+            pvp_mini_rate: motions.pvp_mini,
+            gauge: motions.gauge,
+        };
+        let pushes = |rate: f32, by_size: Option<[f32; 3]>, pvp: f32| {
+            rate > 0.0 || pvp > 0.0 || by_size.is_some_and(|rates| rates.iter().any(|r| *r > 0.0))
+        };
+        let basic = reaction.basic_motion > 0
+            && (ignores_protection
+                || pushes(basic_rate, reaction.basic_by_size, reaction.pvp_basic_rate));
+        let mini = reaction.mini_motion > 0
+            && pushes(mini_rate, reaction.mini_by_size, reaction.pvp_mini_rate);
+        (basic || mini).then_some(reaction)
+    }
+
+    /// Rates of a knockdown and a stagger against a monster of `size`, or a player.
+    pub fn rates(&self, size: Option<super::NpcSize>) -> (f32, f32) {
+        let index = match size {
+            Some(super::NpcSize::Small) => 0,
+            Some(super::NpcSize::Medium) => 1,
+            Some(super::NpcSize::Large) => 2,
+            None => return (self.basic_rate, self.mini_rate),
+        };
+        (
+            self.basic_by_size
+                .map_or(self.basic_rate, |rates| rates[index]),
+            self.mini_by_size
+                .map_or(self.mini_rate, |rates| rates[index]),
+        )
+    }
+}
+
+/// One reaction of a body: a player template, or an NPC's `basicActionId`.
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "PascalCase", default)]
+pub struct BodyReaction {
+    pub npc: bool,
+    pub body: u32,
+    /// The motion a skill names: 1 stagger, 2 and 3 knockdown.
+    pub motion: u8,
+    pub reaction_id: u32,
+    pub duration_ms: u32,
+    /// Until the creature lies on the ground: the time before it may get up counts from here.
+    pub front_ms: u32,
+    /// Distance along the creature's facing; negative goes backward.
+    pub distance: f32,
 }
 
 #[derive(Clone, Copy, Deserialize, Serialize)]
@@ -223,6 +342,12 @@ pub struct PlayerSkill {
     /// (`combat/resources/recovery_delays.tsv`).
     #[serde(default, skip_serializing_if = "zero_u32")]
     pub stamina_recovery_delay_ms: u32,
+    /// It gets the caster up from a knockdown (`type="stand"`, such as Retaliate).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub gets_up: bool,
+    /// It can start during any reaction (`useSkillWhileReaction`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub while_reacting: bool,
     /// Authored `Property@afterDefenceSuccess="onlyAfter"`: the skill (Riposte, Shield
     /// Counter) can only follow a successful block.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]

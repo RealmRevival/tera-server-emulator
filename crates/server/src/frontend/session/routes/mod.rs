@@ -160,8 +160,10 @@ async fn world_visit(
         motion = report.encode()?;
         (opcode::C_PLAYER_LOCATION, motion.as_slice())
     } else {
-        if code == opcode::C_PLAYER_LOCATION {
-            v.clear_reaction();
+        // A staggered or fallen player goes nowhere by itself; what still arrives was sent
+        // before the client knew.
+        if code == opcode::C_PLAYER_LOCATION && v.reacting().is_some() {
+            return Ok(Handled);
         }
         (code, packet)
     };

@@ -193,7 +193,7 @@ pub(super) fn strike_opponent(
         own_hp: vitals.hp as f64 / vitals.max_hp.max(1) as f64,
         target_enraged: false,
         target_has_aggro_on_self: false,
-        target_in_reaction: target.reaction.is_some(),
+        target_in_reaction: target.reacting(Instant::now()).is_some(),
         // Air reactions between players are not modelled.
         target_airborne: false,
     };
@@ -365,7 +365,8 @@ pub(super) fn strike_opponent(
                 shift: blow_shift,
                 crowd: blow.crowd,
             };
-            match target.judge_landing(catalog, &attempt, &mut roll) {
+            match target.judge_landing(catalog, &attempt, target.is_down(Instant::now()), &mut roll)
+            {
                 landing::Verdict::Lands(time) => {
                     let scale = time
                         * catalog.passive_applied_duration(&active_passivities, categories, id);

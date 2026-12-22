@@ -127,6 +127,8 @@ impl SpawnedNpc {
         {
             sheet.set(stat, value);
         }
+        sheet.set(Stat::Impact, own.strength);
+        sheet.set(Stat::Balance, own.resistance);
         let resolved: Vec<(tera_datacenter::StatEffect, u32)> = self
             .running(now)
             .flat_map(|id| {

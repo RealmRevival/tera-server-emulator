@@ -91,6 +91,8 @@ struct Manifest {
     player_template_skill_sets: usize,
     npc_skill_groups: usize,
     npc_attack_skills: usize,
+    #[serde(default)]
+    reactions: usize,
     #[serde(flatten)]
     world_npcs: runtime_extraction::world_npcs::Counts,
     quests: usize,
@@ -369,6 +371,7 @@ fn project_with_progress(
     export::write_json(&output.join("class_skills.json"), &skills)?;
     export::write_json(&output.join("player_skills.json"), &combat_skills.players)?;
     export::write_json(&output.join("npc_skills.json"), &combat_skills.npcs)?;
+    export::write_json(&output.join("reactions.json"), &combat_skills.reactions)?;
     let template_skill_sets =
         write_template_skills(&output.join("skills.tsv"), &combat_skills.players)?;
     on_progress(BuildProgress::new("Writing world & quest tables...", 80));
@@ -407,6 +410,7 @@ fn project_with_progress(
                 .iter()
                 .map(|group| group.skills.len())
                 .sum(),
+            reactions: combat_skills.reactions.len(),
             world_npcs,
             quests: quests.len(),
             quest_tasks,

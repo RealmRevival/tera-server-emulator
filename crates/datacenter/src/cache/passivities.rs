@@ -296,6 +296,11 @@ impl RuntimeCatalog {
             })
     }
 
+    /// Factor on the resistance against staggers and knockdowns while a skill runs (type 74).
+    pub fn passive_skill_resistance(&self, passivities: &[i32]) -> f64 {
+        self.summed_shares(74, Some(0), passivities, &[])
+    }
+
     /// Speed multiplier of a skill with `categories` (type 218).
     pub fn passive_skill_speed(&self, passivities: &[i32], categories: &[i32]) -> f64 {
         self.summed_shares(218, Some(0), passivities, categories)

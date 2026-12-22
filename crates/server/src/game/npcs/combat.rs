@@ -24,7 +24,6 @@ use tera_datacenter::{NpcAttackSkill, SkillArea};
 use tera_protocol::{packets::*, wire::Packet};
 
 pub struct ActiveNpcAttack {
-    pub reaction_skill_id: Option<u32>,
     pub target_id: i32,
     pub skill_id: u64,
     pub categories: Vec<i32>,
@@ -177,6 +176,17 @@ impl ActiveNpcAttack {
 }
 
 impl ActiveNpcAttack {
+    /// How the first area of `impact` that touches `target` pushes it.
+    fn push(&self, impact: &NpcImpact, target: Body) -> Option<tera_datacenter::AreaReaction> {
+        let origin = self.position_at(impact.at);
+        let facing = hit_area::facing(self.heading);
+        impact
+            .areas
+            .iter()
+            .find(|area| hit_area::touches(area, facing, origin, target))
+            .and_then(|area| area.reaction)
+    }
+
     /// What the skill protects its caster, NPC template `npc`, from.
     pub(super) fn guard(
         &self,
@@ -539,6 +549,7 @@ mod tests {
             players_only: false,
             exact: true,
             ignore_defence: false,
+            reaction: None,
         };
         let hits = |x, y| {
             let body = Body {

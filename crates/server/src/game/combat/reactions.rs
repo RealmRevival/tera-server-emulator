@@ -1,0 +1,166 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+//! A player who is staggered or knocked down: its action ends, and nothing new starts until the
+//! reaction is over or the player gets up.
+
+use super::*;
+use crate::{game::reactions::Reaction, online::PlayerAction};
+
+/// `S_ACTION_END` types.
+const ENDED: u32 = 0;
+const CUT_BY_REACTION: u32 = 9;
+/// The player moved to get up.
+const GOT_UP: u32 = 7;
+/// A skill took the place of the reaction: one that gets the player up, or any other.
+const STOOD_UP_BY_SKILL: u32 = 5;
+const CUT_BY_SKILL: u32 = 6;
+
+impl Visit {
+    /// Starts `active` and tells other actors, whose hits may interrupt it.
+    pub(super) fn begin_action(&mut self, active: ActiveSkill, gets_up: bool) {
+        let action = PlayerAction {
+            skill_id: active.skill_id,
+            action_id: active.action_id,
+            started: active.started_at.into_std(),
+            speed: active.speed,
+            gets_up,
+        };
+        self.combat.active_skill = Some(active);
+        self.publish_action(Some(action));
+    }
+
+    /// Takes the running action away.
+    pub(super) fn take_action(&mut self) -> Option<ActiveSkill> {
+        let taken = self.combat.active_skill.take()?;
+        self.publish_action(None);
+        Some(taken)
+    }
+
+    fn publish_action(&self, action: Option<PlayerAction>) {
+        if let Some(player) = self.online().lock().players.get_mut(&self.character().Id) {
+            player.action = action;
+        }
+    }
+
+    /// The stagger or knockdown under way.
+    pub(crate) fn reacting(&self) -> Option<Reaction> {
+        self.online()
+            .lock()
+            .players
+            .get(&self.character().Id)
+            .and_then(|player| player.reacting(Instant::now()).copied())
+    }
+
+    /// Whether the player may start `skill` now: during a reaction only one that gets it up from
+    /// a knockdown, or one that works while reacting.
+    pub(super) fn may_start(&self, skill: Option<&tera_datacenter::PlayerSkill>) -> bool {
+        let gets_up = skill.is_some_and(|skill| skill.gets_up);
+        match self.reacting() {
+            Some(reaction) => {
+                (gets_up && reaction.knockdown) || skill.is_some_and(|skill| skill.while_reacting)
+            }
+            None => !gets_up,
+        }
+    }
+}
+
+/// A hit staggered the player or threw it down: what it was doing is over.
+pub fn reacted(visit: &mut Visit) -> io::Result<Vec<Vec<u8>>> {
+    let Some(reaction) = visit.reacting() else {
+        return Ok(Vec::new());
+    };
+    visit.combat.reaction_ends = Some(reaction.ends.into());
+    visit.turn(reaction.heading);
+    let now = tokio::time::Instant::now();
+    visit.combat.last_combat_at = Some(now);
+    let mut frames = Vec::new();
+    // The hit has ended the action it saw; one that began meanwhile ends here.
+    let seen = visit.published_action().is_none();
+    if let Some(active) = visit.take_action() {
+        visit.set_skill_hit_invincibility(None);
+        visit.set_block_stance(None);
+        visit
+            .combat
+            .pending_hits
+            .retain(|hit| hit.action_id != active.action_id);
+        if !seen {
+            frames.push(action_end(
+                visit,
+                (active.skill_id, active.action_id),
+                CUT_BY_REACTION,
+            )?);
+        }
+        frames.extend(visit.skill_ended(skill_template(active.skill_id))?);
+    }
+    Ok(frames)
+}
+
+/// Ends the reaction under way, or one that has just run out, with `end_type`.
+fn end_reaction(visit: &mut Visit, end_type: u32) -> io::Result<Vec<Vec<u8>>> {
+    visit.combat.reaction_ends = None;
+    // One that ran out stays for the client's last position reports.
+    let Some(reaction) = visit.last_reaction(end_type != ENDED) else {
+        return Ok(Vec::new());
+    };
+    let frame = action_end(visit, (reaction.skill_id, reaction.id), end_type)?;
+    Ok(vec![frame])
+}
+
+/// Ends a reaction that has run out.
+pub(super) fn tick(visit: &mut Visit) -> io::Result<Vec<Vec<u8>>> {
+    let now = tokio::time::Instant::now();
+    if visit.combat.reaction_ends.is_none_or(|ends| now < ends) {
+        return Ok(Vec::new());
+    }
+    // A newer reaction may have taken its place.
+    if let Some(running) = visit.reacting() {
+        visit.combat.reaction_ends = Some(running.ends.into());
+        return Ok(Vec::new());
+    }
+    end_reaction(visit, ENDED)
+}
+
+/// A skill that may start during a reaction takes its place.
+pub(super) fn replaced_by_skill(visit: &mut Visit, gets_up: bool) -> io::Result<Vec<Vec<u8>>> {
+    if visit.reacting().is_none() {
+        return Ok(Vec::new());
+    }
+    let end_type = if gets_up {
+        STOOD_UP_BY_SKILL
+    } else {
+        CUT_BY_SKILL
+    };
+    end_reaction(visit, end_type)
+}
+
+/// The player moves to get up, which works once it has lain on the ground for a moment.
+pub(super) fn get_up(visit: &mut Visit) -> io::Result<Option<Vec<Vec<u8>>>> {
+    let Some(reaction) = visit.reacting() else {
+        return Ok(None);
+    };
+    if !reaction.knockdown || Instant::now() < reaction.up_at {
+        return Ok(Some(Vec::new()));
+    }
+    end_reaction(visit, GOT_UP).map(Some)
+}
+
+fn action_end(
+    visit: &Visit,
+    (skill_id, action_id): (u64, u32),
+    end_type: u32,
+) -> io::Result<Vec<u8>> {
+    let (_, [x, y, z]) = visit.location();
+    let end = S_ACTION_END {
+        GameId: visit.game_id(),
+        X: x,
+        Y: y,
+        Z: z,
+        Heading: visit.heading(),
+        TemplateId: visit.template_id(),
+        SkillId: skill_id,
+        Type: end_type,
+        ActionId: action_id,
+    }
+    .encode()?;
+    visit.broadcast_space_except(&end);
+    Ok(end)
+}

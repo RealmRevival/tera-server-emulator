@@ -7,6 +7,8 @@ use std::{
 use tera_protocol::packets::{S_SPAWN_NPC, S_SPAWN_USER};
 use tokio::sync::mpsc;
 
+use crate::game::reactions::{self, Reaction};
+
 #[derive(Clone)]
 pub struct Player {
     pub id: i32,
@@ -41,7 +43,11 @@ pub struct Player {
     pub visible_npcs: HashSet<u64>,
     /// GM protection against incoming damage.
     pub damage_guard: DamageGuard,
+    /// The stagger or knockdown it is in, or was in last.
     pub reaction: Option<Reaction>,
+    pub reaction_gauge: ReactionGauge,
+    /// The skill it plays.
+    pub action: Option<PlayerAction>,
     pub skill_hit_invincibility: Option<SkillHitWindow>,
     /// Stance of the defence skill the player holds.
     pub block: Option<BlockStance>,
@@ -107,58 +113,47 @@ impl Player {
     }
 }
 
-/// A short, server-issued push along the line away from the attacker.
-#[derive(Clone, Copy)]
-pub struct Reaction {
-    id: u32,
-    start: [f32; 3],
-    axis: [f32; 2],
-    progress: f32,
-    sequence: Option<u32>,
-    deadline: std::time::Instant,
+/// The skill a player's action plays.
+#[derive(Clone, Copy, Debug)]
+pub struct PlayerAction {
+    pub skill_id: u64,
+    pub action_id: u32,
+    pub started: std::time::Instant,
+    pub speed: f32,
+    /// It gets the player up from a knockdown.
+    pub gets_up: bool,
 }
 
-impl Reaction {
-    pub fn new(id: u32, source: [f32; 3], start: [f32; 3]) -> Option<Self> {
-        let dx = start[0] - source[0];
-        let dy = start[1] - source[1];
-        let length = dx.hypot(dy);
-        if id == 0 || !length.is_finite() || length < 0.01 {
-            return None;
+/// Points hits add until a full gauge knocks the player down without a roll.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct ReactionGauge {
+    points: u32,
+    gained: Option<std::time::Instant>,
+}
+
+impl ReactionGauge {
+    /// `UserData` `Reaction@maxBasicGauge` and `basicGaugeResetTime`, the same for every class.
+    const FULL: u32 = 300;
+    const RESET: std::time::Duration = std::time::Duration::from_secs(10);
+
+    /// Adds `points` and tells whether the gauge is full, which empties it.
+    pub fn fill(&mut self, points: u32, now: std::time::Instant) -> bool {
+        if self.gained.is_some_and(|at| now >= at + Self::RESET) {
+            self.points = 0;
         }
-        Some(Self {
-            id,
-            start,
-            axis: [dx / length, dy / length],
-            progress: 0.0,
-            sequence: None,
-            deadline: std::time::Instant::now() + std::time::Duration::from_millis(650),
-        })
+        if points > 0 {
+            self.points = self.points.saturating_add(points);
+            self.gained = Some(now);
+        }
+        let full = self.points >= Self::FULL;
+        if full {
+            self.points = 0;
+        }
+        full
     }
 
-    pub fn accept(&mut self, behavior: u64, sequence: Option<u32>, xyz: [f32; 3]) -> bool {
-        if behavior != u64::from(self.id)
-            || std::time::Instant::now() >= self.deadline
-            || xyz.iter().any(|v| !v.is_finite() || v.abs() > 1_000_000.0)
-            || sequence
-                .zip(self.sequence)
-                .is_some_and(|(next, last)| next <= last)
-        {
-            return false;
-        }
-        let dx = xyz[0] - self.start[0];
-        let dy = xyz[1] - self.start[1];
-        let [x, y] = self.axis;
-        let progress = dx * x + dy * y;
-        if !(self.progress..=100.0).contains(&progress)
-            || (dx * y - dy * x).abs() > 4.0
-            || (xyz[2] - self.start[2]).abs() > 8.0
-        {
-            return false;
-        }
-        self.progress = progress;
-        self.sequence = sequence.or(self.sequence);
-        true
+    pub fn empty(&mut self) {
+        self.points = 0;
     }
 }
 
@@ -270,6 +265,8 @@ pub enum WorkEvent {
     Died,
     /// An NPC hit this player while no PvE damage was on record: re-check the combat stance.
     PveDamaged,
+    /// A hit staggered the player or threw it down: what it was doing ends.
+    Reacted,
     /// A blocked hit cost stamina or ended the block: book [`Player::block_toll`].
     BlockedHit,
     Abnormality {
@@ -332,6 +329,31 @@ pub enum WorkEvent {
     },
 }
 
+impl PlayerAction {
+    fn guard(&self, template_id: u32) -> &'static tera_assets::ReactionGuard {
+        let skill = (self.skill_id & 0x0FFF_FFFF) as u32;
+        tera_assets::skill_reaction_guard(template_id, skill)
+    }
+}
+
+/// A hit that may stagger a player or throw it down.
+#[derive(Clone, Copy)]
+pub struct Push<'a> {
+    pub area: &'a tera_datacenter::AreaReaction,
+    /// Action ID of the reaction it causes.
+    pub id: u32,
+    pub from: [f32; 3],
+    /// Facing of the attacker.
+    pub heading: i16,
+    pub strength: f64,
+    pub level: i32,
+    /// `None` for a player.
+    pub size: Option<tera_datacenter::NpcSize>,
+    pub shift: crate::game::landing::Shift,
+    pub critical: bool,
+    pub categories: &'a [i32],
+}
+
 impl Player {
     /// Takes `damage` from the shield first; returns the absorbed amount. The player's session
     /// ends the abnormality of a shield that is used up.
@@ -347,11 +369,186 @@ impl Player {
         game_id(self.id)
     }
 
+    /// The reaction under way.
+    pub fn reacting(&self, now: std::time::Instant) -> Option<&Reaction> {
+        self.reaction.as_ref().filter(|it| it.is_running(now))
+    }
+
+    /// Whether a knockdown holds the player.
+    pub fn is_down(&self, now: std::time::Instant) -> bool {
+        self.reacting(now).is_some_and(|it| it.knockdown)
+    }
+
+    /// Whether a stun or fear holds the player.
+    pub fn is_held(&self, catalog: &tera_datacenter::RuntimeCatalog) -> bool {
+        let now = tokio::time::Instant::now();
+        self.abnormalities
+            .iter()
+            .any(|(&id, &until)| until > now && crate::game::landing::holds(catalog, id))
+    }
+
+    /// Whether what the player does, or an earlier reaction, protects it from every push.
+    fn withstands(&self, push: &Push<'_>, now: std::time::Instant) -> bool {
+        let action = self.action.as_ref();
+        action.is_some_and(|action| action.gets_up)
+            || (!push.area.ignores_protection
+                && (self.reaction.is_some_and(|it| it.protects(now))
+                    || action.is_some_and(|action| {
+                        let window = &action.guard(self.template_id()).no_reaction;
+                        let elapsed = now.saturating_duration_since(action.started).as_secs_f64()
+                            * 1_000.0
+                            * f64::from(action.speed);
+                        f64::from(window.start) < elapsed && elapsed < f64::from(window.end)
+                    })))
+    }
+
+    pub fn template_id(&self) -> u32 {
+        crate::world::player_template_id(self.race, self.gender, self.class)
+    }
+
+    /// The odds of a reaction with `rate`; `mini` for a stagger.
+    fn reaction_odds(
+        &self,
+        catalog: &tera_datacenter::RuntimeCatalog,
+        push: &Push<'_>,
+        mini: bool,
+        now: std::time::Instant,
+    ) -> reactions::Odds {
+        let own = tera_assets::class_reactions(self.class);
+        let guard = self
+            .action
+            .as_ref()
+            .map(|action| (action, action.guard(self.template_id())))
+            .filter(|(action, guard)| {
+                let elapsed = now.saturating_duration_since(action.started);
+                guard.resists_at(elapsed.as_millis() as i64)
+            })
+            .map(|(_, guard)| guard);
+        let in_skill = 1.0 + self.incoming_stats.skill_resistance;
+        let resistance = match (guard, mini) {
+            (None, _) => 100.0,
+            (Some(guard), false) => guard.basic_resistance * in_skill,
+            (Some(guard), true) => guard.mini_resistance * in_skill,
+        };
+        let (basic_rate, mini_rate) = if push.size.is_none() {
+            (push.area.pvp_basic_rate, push.area.pvp_mini_rate)
+        } else {
+            push.area.rates(None)
+        };
+        let position = ([self.x, self.y, self.z], self.heading);
+        let (factors, pvp_resistance) = if push.size.is_none() {
+            (own.pvp_direction, own.pvp_resistance)
+        } else {
+            (own.pve_direction, 0.0)
+        };
+        let running = tokio::time::Instant::now();
+        reactions::Odds {
+            rate: f64::from(if mini { mini_rate } else { basic_rate }),
+            resistance,
+            strength: push.strength,
+            balance: self
+                .incoming_stats
+                .changed(crate::stat_sheet::Stat::Balance, own.resistance)
+                + pvp_resistance,
+            levels: (push.level, self.level),
+            size: push.size,
+            grade: if mini {
+                let critical = if push.critical { 5 } else { 0 };
+                tera_assets::reaction_grade_chance(push.area.grade + critical - self.level)
+            } else {
+                0.0
+            },
+            direction: reactions::by_side(factors, position, push.from),
+            shift: push.shift,
+            worn: 0.0,
+            taken: reactions::reactions_taken(
+                catalog,
+                self.abnormalities
+                    .iter()
+                    .filter(|&(_, &until)| until > running)
+                    .map(|(&id, _)| (id, 1)),
+                push.categories,
+            ),
+        }
+    }
+
+    /// Rolls whether the hit knocks the player down, and starts the knockdown.
+    pub fn knock_down(
+        &mut self,
+        catalog: &tera_datacenter::RuntimeCatalog,
+        push: &Push<'_>,
+        roll: &mut impl crate::damage::Roll,
+    ) -> Option<Reaction> {
+        let now = std::time::Instant::now();
+        let down = self.is_down(now);
+        let resisted = self.action.as_ref().map_or(10, |action| {
+            action.guard(self.template_id()).gauge_resistance
+        });
+        let points = push.area.gauge.saturating_sub(resisted);
+        let full = self.reaction_gauge.fill(if down { 0 } else { points }, now);
+        if self.withstands(push, now) || push.area.basic_motion == 0 {
+            return None;
+        }
+        let odds = self.reaction_odds(catalog, push, false, now);
+        let certain = push.area.ignores_protection || (full && odds.rate > 0.0);
+        if !certain && (odds.rate <= 0.0 || !odds.happens(roll)) {
+            return None;
+        }
+        let motion = reactions::basic_motion(push.area, roll);
+        let started = self.react(catalog, push, motion, true, now)?;
+        self.reaction_gauge.empty();
+        Some(started)
+    }
+
+    /// Rolls whether the hit staggers the player, unless something holds it already.
+    pub fn stagger(
+        &mut self,
+        catalog: &tera_datacenter::RuntimeCatalog,
+        push: &Push<'_>,
+        roll: &mut impl crate::damage::Roll,
+    ) -> Option<Reaction> {
+        let now = std::time::Instant::now();
+        if push.area.mini_motion == 0 || self.reacting(now).is_some() || self.withstands(push, now)
+        {
+            return None;
+        }
+        let odds = self.reaction_odds(catalog, push, true, now);
+        if odds.rate <= 0.0 || !odds.happens(roll) {
+            return None;
+        }
+        self.react(catalog, push, push.area.mini_motion, false, now)
+    }
+
+    fn react(
+        &mut self,
+        catalog: &tera_datacenter::RuntimeCatalog,
+        push: &Push<'_>,
+        motion: u8,
+        knockdown: bool,
+        now: std::time::Instant,
+    ) -> Option<Reaction> {
+        let body = catalog.combat.reaction(false, self.template_id(), motion)?;
+        let cause = reactions::Cause {
+            id: push.id,
+            knockdown,
+            at: [self.x, self.y, self.z],
+            heading: self.heading,
+            from: push.from,
+            attacker_heading: push.heading,
+            direction: push.area.direction,
+        };
+        let reaction = Reaction::new(body, &cause, now);
+        self.heading = reaction.heading;
+        self.reaction = Some(reaction);
+        Some(reaction)
+    }
+
     /// Judges an abnormality of a hit on this player.
     pub fn judge_landing(
         &self,
         catalog: &tera_datacenter::RuntimeCatalog,
         attempt: &crate::game::landing::Attempt,
+        knocked_down: bool,
         roll: &mut impl crate::damage::Roll,
     ) -> crate::game::landing::Verdict {
         use crate::game::landing;
@@ -376,7 +573,7 @@ impl Player {
                 running: &running,
                 immunity: self.incoming_stats.immunity(),
                 immune_categories: &[],
-                knocked_down: false,
+                knocked_down,
             },
             roll,
         )

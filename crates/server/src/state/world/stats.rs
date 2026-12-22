@@ -335,12 +335,13 @@ impl Visit {
             guards: passivities
                 .iter()
                 .filter_map(|&id| self.catalog.conditional_passive(id))
-                .filter(|passive| matches!(passive.kind, 102 | 113))
+                .filter(|passive| matches!(passive.kind, 102 | 103 | 113))
                 .collect(),
             received: self
                 .catalog
                 .received_abnormalities(&passivities, 3)
                 .collect(),
+            skill_resistance: self.catalog.passive_skill_resistance(&passivities) - 1.0,
             block_damage_reduction: self.catalog.passive_block_damage_reduction(&passivities),
             block_scales: self
                 .abnormalities
