@@ -280,6 +280,7 @@ impl Registry {
             C_WAREHOUSE_AUTO_SORT => C_WAREHOUSE_AUTO_SORT => Warehouse, // coverage: partial
             C_CANCEL_QUEST => C_CANCEL_QUEST => Journal,
             C_JUMP_QUEST => C_JUMP_QUEST => Journal,
+            C_REQUEST_QUEST_BACKUP_ITEM => C_REQUEST_QUEST_BACKUP_ITEM => Journal,
             C_TOGGLE_TASK_INFO_WINDOW => C_TOGGLE_TASK_INFO_WINDOW => Journal,
             C_SKILL_LEARN_REQUEST => C_SKILL_LEARN_REQUEST => Journal,
             C_REQUEST_SHARE_QUEST => C_REQUEST_SHARE_QUEST => Journal,

@@ -94,6 +94,13 @@ async fn run(
 
     let timing = timing_path.as_ref().map(|_| Arc::new(timing::Trace::new()));
     world_npcs.lock().attach_catalog(catalog.clone());
+    // Only catalogs made for tests lack stack sizes; their items stack without limit.
+    if catalog.items.has_stack_sizes() {
+        let catalog = catalog.clone();
+        db.lock()
+            .limit_stacks(move |item| catalog.items.max_stack(item))
+            .map_err(io::Error::other)?;
+    }
     let router = http::router(http::HttpState {
         server: name.clone(),
         players: players.clone(),

@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 //! Encrypted loopback client for integration and in-crate scenario tests.
-use std::{io, time::Duration};
+use std::{
+    io,
+    time::{Duration, Instant},
+};
 use tera_crypto::Session;
 use tera_protocol::{field_u16, frame, opcode, packets::*, wire::Packet};
 use tokio::{
@@ -30,6 +33,36 @@ pub async fn read_frame(
     Ok(frame)
 }
 
+/// The shortest time a player stays in combat after a skill (the server's `COMBAT_PEACE_GRACE`).
+const PEACE_GRACE: Duration = Duration::from_secs(2);
+
+/// A fight a scenario fights with [`HeadlessClient::attack`]. The times are when the client sent
+/// a skill, so the server counts from the same moment or a later one.
+#[derive(Clone, Copy)]
+enum Fight {
+    /// The last skill that prolonged it.
+    Since(Instant),
+    /// It has ended; the last skill before that.
+    Over(Instant),
+}
+
+/// A frame a timer sends once, a fixed time after another frame.
+struct Timed {
+    opcode: u16,
+    after: u16,
+    delay: Duration,
+    /// The earliest moment the server can send it; none before the other frame came.
+    due: Option<Instant>,
+    /// The frame, if it came before the scenario asked for it.
+    early: Option<Vec<u8>>,
+}
+
+impl Timed {
+    fn is_due(&self) -> bool {
+        self.due.is_some_and(|due| Instant::now() >= due)
+    }
+}
+
 pub struct HeadlessClient {
     pub stream: TcpStream,
     pub crypto: Session,
@@ -46,6 +79,10 @@ pub struct HeadlessClient {
     pub item_rules: Vec<S_ENABLE_DISABLE_SELLABLE_ITEM_LIST>,
     /// What the character carried when it entered.
     pub abnormalities: Vec<S_ABNORMALITY_BEGIN>,
+    fight: Option<Fight>,
+    /// When the client sent an attack whose action has not started yet.
+    attacking: Option<Instant>,
+    timed: Option<Timed>,
 }
 
 impl HeadlessClient {
@@ -76,6 +113,9 @@ impl HeadlessClient {
             stats: S_PLAYER_STAT_UPDATE::default(),
             item_rules: Vec::new(),
             abnormalities: Vec::new(),
+            fight: None,
+            attacking: None,
+            timed: None,
         }
     }
     pub async fn connect(address: std::net::SocketAddr, account: &str, id: i32) -> Self {
@@ -191,6 +231,7 @@ impl HeadlessClient {
             .expect("response deadline")
             .unwrap();
             if field_u16(&frame, 2).unwrap() != S_ENABLE_DISABLE_SELLABLE_ITEM_LIST::OPCODE {
+                self.start_timers(field_u16(&frame, 2).unwrap());
                 return frame;
             }
             self.item_rules
@@ -231,13 +272,87 @@ impl HeadlessClient {
             if field_u16(&bytes, 2).unwrap() == P::OPCODE {
                 return P::decode(&bytes).unwrap();
             }
+            self.by_timer(&bytes);
         }
     }
 
-    /// The next frame, which must have this opcode. A timer hides the HP bars of finished
-    /// fights, so that frame may come in between. The notices of locked skill categories that
-    /// follow every skill list are kept in `locked`.
+    /// Sends a skill the server will play and that keeps the player in combat, so neither a
+    /// refused one nor a self buff. [`Self::expect`] then passes over the end of the fight, should
+    /// a slow machine outlast it.
+    pub async fn attack(&mut self, skill: C_START_SKILL) {
+        self.attacking = Some(Instant::now());
+        self.send(skill).await;
+    }
+
+    /// Keeps the next `P` for the [`Self::expect`] that asks for it, should its timer run out
+    /// while the scenario still waits for other frames. The timer starts with the next frame
+    /// `after`, which the last attack caused, and takes at least `delay`.
+    pub fn may_come_early<P: Packet>(&mut self, after: u16, delay: Duration) {
+        self.timed = Some(Timed {
+            opcode: P::OPCODE,
+            after,
+            delay,
+            due: None,
+            early: None,
+        });
+    }
+
+    fn start_timers(&mut self, opcode: u16) {
+        if opcode == S_ACTION_STAGE::OPCODE
+            && let Some(sent) = self.attacking.take()
+        {
+            self.fight = Some(Fight::Since(sent));
+        }
+        if let Some(timed) = &mut self.timed
+            && timed.after == opcode
+            && timed.due.is_none()
+            && let Some(Fight::Since(sent) | Fight::Over(sent)) = self.fight
+        {
+            timed.due = Some(sent + timed.delay);
+        }
+    }
+
+    /// Whether `packet` ends a fight that has lasted its time, or is the stance of the first
+    /// attack after such an end. A stance change at any other moment is not excused.
+    fn fight_lapsed(&mut self, packet: &[u8]) -> bool {
+        if field_u16(packet, 2).unwrap() != S_USER_STATUS::OPCODE {
+            return false;
+        }
+        let stance = S_USER_STATUS::decode(packet).unwrap();
+        match (self.fight, stance.Status, stance.BySkill) {
+            (Some(Fight::Since(sent)), 0, false) if sent.elapsed() >= PEACE_GRACE => {
+                self.fight = Some(Fight::Over(sent));
+                true
+            }
+            (Some(Fight::Over(_)), 1, true) => self.attacking.is_some(),
+            _ => false,
+        }
+    }
+
+    /// Whether a timer sent `packet`, so that it may come between any two other frames: the HP
+    /// bar of a finished fight goes, the fight ends ([`Self::attack`]), or what
+    /// [`Self::may_come_early`] announces.
+    fn by_timer(&mut self, packet: &[u8]) -> bool {
+        let opcode = field_u16(packet, 2).unwrap();
+        if let Some(timed) = &mut self.timed
+            && timed.opcode == opcode
+            && timed.early.is_none()
+            && timed.is_due()
+        {
+            timed.early = Some(packet.to_vec());
+            return true;
+        }
+        opcode == S_HIDE_HP::OPCODE || self.fight_lapsed(packet)
+    }
+
+    /// The next frame, which must have this opcode. Frames that timers send may come in
+    /// between. The notices of locked skill categories that follow every skill list are kept in
+    /// `locked`.
     pub async fn expect(&mut self, opcode: u16) -> Vec<u8> {
+        let mut timed = self.timed.take_if(|timed| timed.opcode == opcode);
+        if let Some(early) = timed.as_mut().and_then(|timed| timed.early.take()) {
+            return early;
+        }
         let mut packet = self.read().await;
         loop {
             let read = field_u16(&packet, 2).unwrap();
@@ -247,12 +362,15 @@ impl HeadlessClient {
                 let notice = S_SKILL_CATEGORY::decode(&packet).unwrap();
                 assert!(!notice.Enabled);
                 self.locked.push(notice.Category);
-            } else if read != S_HIDE_HP::OPCODE {
+            } else if !self.by_timer(&packet) {
                 break;
             }
             packet = self.read().await;
         }
         assert_eq!(field_u16(&packet, 2).unwrap(), opcode);
+        if let Some(timed) = timed {
+            assert!(timed.is_due(), "{opcode} came before its time");
+        }
         packet
     }
 

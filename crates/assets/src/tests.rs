@@ -133,6 +133,13 @@ fn class_resources_follow_level_and_class() {
 }
 
 #[test]
+fn recovery_items_belong_to_one_task() {
+    assert_eq!(quest_recovery_items(605, 4), [(5062, 1)]);
+    assert_eq!(quest_recovery_items(605, 3), []);
+    assert_eq!(quest_recovery_items(50533, 6), [(88744, 1), (88754, 1)]);
+}
+
+#[test]
 fn registered_tables_have_unique_paths_headers_and_consistent_width() {
     let mut paths = std::collections::BTreeSet::new();
     for table in tables::ALL {

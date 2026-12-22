@@ -74,6 +74,7 @@ fn parcel_claim_rolls_back_until_space_is_available_and_pays_once() {
                 item_amount: 2,
             },
         )
+        .unwrap()
         .unwrap();
     let balance = db.money(1).unwrap();
     assert!(!db.claim_parcel(2, id).unwrap());
@@ -103,6 +104,151 @@ fn parcel_claim_rolls_back_until_space_is_available_and_pays_once() {
             .amount,
         2
     );
+}
+
+/// Amounts of `item` in the bag, in slot order.
+fn stacks(db: &Store, item: u32) -> Vec<u32> {
+    let bag = db.items(1, Container::Inventory).unwrap();
+    bag.iter()
+        .filter(|row| row.template == item)
+        .map(|row| row.amount)
+        .collect()
+}
+
+#[test]
+fn every_grant_fills_stacks_only_to_their_limit() {
+    const GEAR: u32 = 20;
+    const POTION: u32 = 10;
+    let mut db = store();
+    db.limit_stacks(|item| if item == POTION { 10 } else { 1 })
+        .unwrap();
+    // Loot and GM grants.
+    db.grant_loot(1, POTION, 7, 0).unwrap().unwrap();
+    db.grant_loot(1, POTION, 8, 0).unwrap().unwrap();
+    assert_eq!(stacks(&db, POTION), [10, 5]);
+    db.grant_loot(1, GEAR, 3, 0).unwrap().unwrap();
+    assert_eq!(stacks(&db, GEAR), [1, 1, 1]);
+    // A merchant's basket.
+    assert!(db.commit_storefront(1, &[(POTION, 12)], &[], -1).unwrap());
+    assert_eq!(stacks(&db, POTION), [10, 10, 7]);
+    // Crafting takes its material from several stacks.
+    db.exchange(1, &[(POTION, -25), (GEAR, 2)], 0)
+        .unwrap()
+        .unwrap();
+    assert_eq!(stacks(&db, POTION), [2]);
+    assert_eq!(stacks(&db, GEAR), [1; 5]);
+    // Mail.
+    let id = db
+        .create_parcel(
+            1,
+            &crate::NewParcel {
+                sender: "GM",
+                title: "",
+                body: "",
+                money: 0,
+                item_id: POTION,
+                item_amount: 20,
+            },
+        )
+        .unwrap()
+        .unwrap();
+    assert!(db.claim_parcel(1, id).unwrap());
+    assert_eq!(stacks(&db, POTION), [10, 10, 2]);
+    // Quest items.
+    let start = crate::QuestStart {
+        id: 7,
+        step: 1,
+        target_count: 1,
+    };
+    let given = crate::QuestItemChange {
+        item: 30,
+        amount: 2,
+        mode: crate::QuestItemMode::Exact,
+    };
+    assert!(db.accept_quest_with_items(1, start, &[given]).unwrap());
+    assert_eq!(stacks(&db, 30), [1, 1]);
+}
+
+#[test]
+fn a_grant_that_does_not_fit_leaves_every_stack_as_it_was() {
+    let mut db = store();
+    db.limit_stacks(|item| if item == 10 { 10 } else { 1 })
+        .unwrap();
+    let slots = db.container_slots(1, Container::Inventory).unwrap();
+    // All slots but two are taken; one more holds nine of ten.
+    let stock: Vec<_> = (0..slots - 2).map(|slot| (100 + slot, 1)).collect();
+    db.exchange(1, &stock, 0).unwrap().unwrap();
+    db.grant_loot(1, 10, 9, 0).unwrap().unwrap();
+    assert!(db.grant_loot(1, 10, 12, 0).unwrap().is_none());
+    assert_eq!(stacks(&db, 10), [9]);
+    // An achievement mails the whole reward instead of splitting it.
+    let paid = db
+        .accomplish_achievement_with_rewards(1, 19, 100, &[(10, 12)], 0, false)
+        .unwrap();
+    assert_eq!(paid, Some(false));
+    assert_eq!(stacks(&db, 10), [9]);
+    assert_eq!(db.list_parcels(1).unwrap()[0].item_amount, 12);
+    // One copy completes the stack, ten take the last slot.
+    db.grant_loot(1, 10, 11, 0).unwrap().unwrap();
+    assert_eq!(stacks(&db, 10), [10, 10]);
+    assert!(db.grant_loot(1, 10, 1, 0).unwrap().is_none());
+}
+
+#[test]
+fn no_parcel_holds_more_than_an_empty_bag() {
+    use crate::{NewParcel, SendParcel};
+    let mut db = store();
+    db.limit_stacks(|item| if item == 10 { 10 } else { 1 })
+        .unwrap();
+    let slots = db.container_slots(1, Container::Inventory).unwrap();
+    let parcel = |item_id, item_amount| NewParcel {
+        sender: "GM",
+        title: "",
+        body: "",
+        money: 5,
+        item_id,
+        item_amount,
+    };
+    for (item, amount) in [
+        (20, 0),
+        (20, slots + 1),
+        (20, u32::MAX),
+        (10, slots * 10 + 1),
+    ] {
+        assert_eq!(db.create_parcel(1, &parcel(item, amount)).unwrap(), None);
+    }
+    assert!(db.list_parcels(1).unwrap().is_empty());
+    // Money alone and exactly a bag full are fine, and the latter can be taken out.
+    db.create_parcel(1, &parcel(0, 0)).unwrap().unwrap();
+    let full = db.create_parcel(1, &parcel(10, slots * 10)).unwrap();
+    assert!(db.claim_parcel(1, full.unwrap()).unwrap());
+    assert_eq!(stacks(&db, 10), vec![10; slots as usize]);
+
+    // A stack from before the limit cannot be mailed whole, and stays where it is.
+    db.connection
+        .execute(
+            "INSERT INTO inventory_items(character_id,item_id,slot,amount) VALUES (2,20,0,200)",
+            [],
+        )
+        .unwrap();
+    let stack = db.items(2, Container::Inventory).unwrap()[0].db_id;
+    let sent = db.send_parcel(2, "Alice", &parcel(20, 200), Some(stack), 100);
+    assert_eq!(sent.unwrap(), SendParcel::BadItem);
+    assert_eq!(db.items(2, Container::Inventory).unwrap()[0].amount, 200);
+
+    // An achievement cannot be refused: its reward comes in several parcels.
+    let reward = [(20, slots * 2 + 1)];
+    db.accomplish_achievement_with_rewards(1, 19, 100, &reward, 0, false)
+        .unwrap();
+    let mut mailed: Vec<_> = db
+        .list_parcels(1)
+        .unwrap()
+        .iter()
+        .filter(|parcel| parcel.item_id == 20)
+        .map(|parcel| parcel.item_amount)
+        .collect();
+    mailed.sort_unstable();
+    assert_eq!(mailed, [1, slots, slots]);
 }
 
 #[test]
@@ -174,7 +320,7 @@ fn discard_rejects_stale_quantities_without_losing_the_stack() {
 
 #[test]
 fn recovery_counts_stored_items_but_consumption_only_uses_the_bag() {
-    use crate::{MoveItem, QuestRecovery, QuestStart};
+    use crate::{MoveItem, QuestRecovery, QuestRestore, QuestStart};
     let mut db = store();
     db.accept_quest(
         1,
@@ -205,9 +351,16 @@ fn recovery_counts_stored_items_but_consumption_only_uses_the_bag() {
         step: 1,
         item: 42,
         amount: 3,
+        bound: false,
     }];
-    assert!(db.restore_quest_items(1, &recovery).unwrap());
-    assert!(!db.restore_quest_items(1, &recovery).unwrap());
+    assert_eq!(
+        db.restore_quest_items(1, &recovery).unwrap(),
+        QuestRestore::Restored
+    );
+    assert_eq!(
+        db.restore_quest_items(1, &recovery).unwrap(),
+        QuestRestore::NothingMissing
+    );
     assert_eq!(db.items(1, Container::Inventory).unwrap()[0].amount, 1);
     assert!(db.exchange(1, &[(42, -2)], 100).unwrap().is_none());
     assert_eq!(db.items(1, Container::Inventory).unwrap()[0].amount, 1);
@@ -509,11 +662,7 @@ fn dismantling_replaces_its_items_at_once_or_changes_nothing() {
     };
     // Part of a stack frees no slot, so a new item has no room in a full bag. The first
     // output would have joined its stack and must be taken back as well.
-    let outputs = [(139, 5), (900, 2)].map(|(item, amount)| DismantleOutput {
-        item,
-        amount,
-        max_stack: 100,
-    });
+    let outputs = [(139, 5), (900, 2)].map(|(item, amount)| DismantleOutput { item, amount });
     let full = db.dismantle(1, &[input(0, 2)], &outputs).unwrap();
     assert_eq!((full, bag(&db)), (Full, before.clone()));
     // A stack that is smaller, enchanted, another item or somebody else's stops everything.
@@ -568,7 +717,6 @@ fn dismantling_takes_items_from_the_pocket_but_not_from_the_bank_or_the_body() {
         let output = DismantleOutput {
             item: 900,
             amount: 1,
-            max_stack: 1,
         };
         assert_eq!(db.dismantle(1, &input, &[output]).unwrap(), outcome);
     }
@@ -603,22 +751,22 @@ fn dismantling_keeps_outputs_within_their_stack_size() {
             amount,
         }]
     };
-    let output = |item, amount, max_stack| {
-        [DismantleOutput {
-            item,
-            amount,
-            max_stack,
-        }]
-    };
+    let output = |item, amount| [DismantleOutput { item, amount }];
+    db.limit_stacks(|item| match item {
+        900 => 10,
+        206_858 => 1,
+        _ => u32::MAX,
+    })
+    .unwrap();
     // Two items that do not stack need two slots, and only one is free.
-    let single = output(206_858, 2, 1);
+    let single = output(206_858, 2);
     assert_eq!(db.dismantle(1, &input(1), &single).unwrap(), Full);
     assert_eq!(
         (amounts(&db, 100), amounts(&db, 206_858)),
         (vec![2], vec![])
     );
     // Three of eight top up the old stack, the rest starts a new one.
-    let some = output(900, 8, 10);
+    let some = output(900, 8);
     assert_eq!(db.dismantle(1, &input(1), &some).unwrap(), Dismantled);
     assert_eq!(amounts(&db, 900), [10, 5]);
     // The last input frees one slot, still one too few; without another item it is enough.

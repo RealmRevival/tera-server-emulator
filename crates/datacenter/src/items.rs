@@ -408,6 +408,11 @@ impl ItemCatalog {
         Some(stacks * u64::from(self.max_stack(template)))
     }
 
+    /// Whether the catalog knows stack sizes at all. Every catalog built from the client does.
+    pub fn has_stack_sizes(&self) -> bool {
+        !self.max_stacks.is_empty()
+    }
+
     /// Gear: an item with an equipment level and no use cooldown (consumables have one).
     pub fn is_gear(&self, template: u32) -> bool {
         self.item_level(template).is_some() && self.cooldown_sec(template) == 0

@@ -301,6 +301,13 @@ pub(super) async fn journal(
             .await
             .map(|()| Handled);
     }
+    if code == opcode::C_REQUEST_QUEST_BACKUP_ITEM {
+        let request = C_REQUEST_QUEST_BACKUP_ITEM::decode(packet)?;
+        let (db, catalog) = (ctx.db.clone(), ctx.catalog.clone());
+        let frames = quests::recovery::requested(db, catalog, active, request).await?;
+        session.out.send_all(frames).await?;
+        return Ok(Handled);
+    }
     let mut frames =
         journal::dispatch(ctx.db.clone(), ctx.catalog.clone(), active, code, packet).await?;
     if code == opcode::C_CANCEL_QUEST {

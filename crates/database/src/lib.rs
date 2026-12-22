@@ -22,9 +22,9 @@ pub use journal::SavedQuest;
 pub use parcels::{NewParcel, Parcel, SendParcel};
 pub use quest_progress::{
     CharacterProgression, QuestEffects, QuestEvent, QuestItemChange, QuestItemMode, QuestRecovery,
-    QuestStart, QuestTransition, QuestTravel,
+    QuestRestore, QuestStart, QuestTransition, QuestTravel,
 };
-use rusqlite::{Connection, Result, params};
+use rusqlite::{Connection, Result, functions::FunctionFlags, params};
 pub use services::{EvolveOutcome, Fare, ItemEvolution, SaleStack, SavedPosition};
 pub use settings::SettingsOwner;
 use std::{collections::HashSet, path::Path};
@@ -72,11 +72,25 @@ impl Store {
                 }
             },
         ));
-        Ok(Self {
+        let store = Self {
             connection: db,
             selected_ids: HashSet::new(),
             journal_version,
-        })
+        };
+        store.limit_stacks(|_| u32::MAX)?;
+        Ok(store)
+    }
+
+    /// Sets how many copies of an item one stack holds. Everything that adds items to a bag
+    /// keeps to it; a new store has no limit. It is an SQL function of this connection, so that
+    /// grants deep inside a transaction know it without being handed the item catalog.
+    pub fn limit_stacks(&self, max_stack: impl Fn(u32) -> u32 + Send + 'static) -> Result<()> {
+        self.connection.create_scalar_function(
+            "max_stack",
+            1,
+            FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_DIRECTONLY,
+            move |context| Ok(max_stack(context.get(0)?).clamp(1, i32::MAX as u32)),
+        )
     }
 
     /// The quest journal version: it changes whenever any journal row is written.

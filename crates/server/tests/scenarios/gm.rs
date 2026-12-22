@@ -712,3 +712,27 @@ async fn gm_revival_action_drop_and_passivity_commands() {
     drop(alice);
     server.await.unwrap();
 }
+
+#[tokio::test]
+async fn a_parcel_nobody_could_empty_is_not_sent() {
+    let temp = tempfile::tempdir().unwrap();
+    let db = empty_inventory_fixture(&temp.path().join("test.db"));
+    std::fs::write(
+        temp.path().join("item_metadata.json"),
+        r#"{"equipment":{},"categories":{},"cooldowns":{},"max_stacks":{"1":100}}"#,
+    )
+    .unwrap();
+    let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
+    let (address, server) = host_test_world(db.clone(), catalog, None, 1).await;
+    let mut client = TestClient::connect(address, "first", 1).await;
+    // Item 299001 does not stack, so 200 of them never fit a bag.
+    let (_, message) = run(&mut client, "/@parcel_send Alice 299001 200 50").await;
+    assert!(message.contains("do not fit"), "{message}");
+    assert!(db.lock().list_parcels(1).unwrap().is_empty());
+    let (_, message) = run(&mut client, "/@parcel_send Alice 299001 2 50").await;
+    assert!(message.contains("Sent parcel"), "{message}");
+    let (_, message) = run(&mut client, "/@recv_all_parcel").await;
+    assert!(message.contains("Received 1"), "{message}");
+    drop(client);
+    server.await.unwrap();
+}

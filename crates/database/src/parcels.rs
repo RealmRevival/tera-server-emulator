@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 use crate::{
     Store,
-    inventory::changes::{add_item, change_balance},
+    inventory::changes::{add_item, bag_holds, change_balance},
 };
 use rusqlite::{OptionalExtension, Result, Row, TransactionBehavior, params};
 #[derive(Clone)]
@@ -50,12 +50,15 @@ pub enum SendParcel {
     Myself,
     /// The recipient's mailbox holds no more.
     Full,
-    /// The attached stack is gone, too small, bound or enchanted.
+    /// The attached stack is gone, too small, bound or enchanted, or more than the recipient's
+    /// bag holds.
     BadItem,
 }
 
 impl Store {
-    pub fn create_parcel(&self, owner: i32, parcel: &NewParcel<'_>) -> Result<u32> {
+    /// Puts `parcel` into the mailbox of `owner`. `None` when nobody could ever take its item
+    /// out: none of it, or more than fits an empty bag.
+    pub fn create_parcel(&self, owner: i32, parcel: &NewParcel<'_>) -> Result<Option<u32>> {
         insert_parcel(&self.connection, owner, parcel)
     }
 
@@ -111,7 +114,9 @@ impl Store {
                 [stack],
             )?;
         }
-        insert_parcel(&tx, target, parcel)?;
+        if insert_parcel(&tx, target, parcel)?.is_none() {
+            return Ok(SendParcel::BadItem);
+        }
         tx.commit()?;
         Ok(SendParcel::Sent(target))
     }
@@ -209,11 +214,13 @@ impl Store {
     }
 }
 
-fn insert_parcel(
+/// The only way a parcel comes to be. A claim takes the whole content or nothing, and a parcel
+/// with content cannot be deleted, so an item that can never fit the bag is refused here.
+pub(crate) fn insert_parcel(
     connection: &rusqlite::Connection,
     owner: i32,
     parcel: &NewParcel<'_>,
-) -> Result<u32> {
+) -> Result<Option<u32>> {
     let NewParcel {
         sender,
         title,
@@ -222,6 +229,9 @@ fn insert_parcel(
         item_id,
         item_amount,
     } = *parcel;
+    if item_id != 0 && !(1..=bag_holds(connection, owner, item_id)?).contains(&item_amount) {
+        return Ok(None);
+    }
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_secs() as i64);
@@ -238,5 +248,5 @@ fn insert_parcel(
             now
         ],
     )?;
-    Ok(connection.last_insert_rowid() as u32)
+    Ok(Some(connection.last_insert_rowid() as u32))
 }

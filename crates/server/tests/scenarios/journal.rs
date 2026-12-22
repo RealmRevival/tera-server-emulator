@@ -737,3 +737,163 @@ async fn skipping_the_opening_quests_completes_their_group_and_pays_the_rewards(
     drop(client);
     server.await.unwrap();
 }
+
+#[tokio::test]
+async fn lost_quest_items_are_handed_out_again_only_for_the_active_task() {
+    use tera_database::Container;
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("test.db");
+    let db = empty_inventory_fixture(&path);
+    // Task 4 of quest 605 delivers item 5062.
+    let start = tera_database::QuestStart {
+        id: 605,
+        step: 3,
+        target_count: 1,
+    };
+    db.lock().accept_quest(1, start).unwrap();
+    let (address, server) = host_test_world(db.clone(), Arc::default(), None, 1).await;
+    let mut client = TestClient::connect(address, "first", 1).await;
+    let sql = |sql: &str| {
+        rusqlite::Connection::open(&path)
+            .unwrap()
+            .execute_batch(sql)
+            .unwrap()
+    };
+    let owned = |container| {
+        let items = db.lock().items(1, container).unwrap();
+        items.iter().filter(|item| item.template == 5062).count()
+    };
+    async fn ask(client: &mut TestClient, quest: i32, task: i32) {
+        client
+            .send(C_REQUEST_QUEST_BACKUP_ITEM {
+                QuestId: quest,
+                TaskId: task,
+            })
+            .await;
+    }
+    /// The server has nothing to say to the requests before.
+    async fn silence(client: &mut TestClient) {
+        client
+            .write(frame(opcode::C_REQUEST_GAMESTAT_PING, &[]).unwrap())
+            .await;
+        client.expect(opcode::S_RESPONSE_GAMESTAT_PONG).await;
+    }
+
+    // Not yet at that task, a task without such items, and a quest the player does not have.
+    ask(&mut client, 605, 4).await;
+    ask(&mut client, 605, 3).await;
+    ask(&mut client, 903, 7).await;
+    silence(&mut client).await;
+    assert_eq!(owned(Container::Inventory), 0);
+
+    sql("UPDATE character_quests SET step=4 WHERE quest_id=605");
+    // A full bag is named, and nothing changes.
+    let slots = db.lock().container_slots(1, Container::Inventory).unwrap();
+    let stock: Vec<_> = (0..slots).map(|slot| (100 + slot, 1)).collect();
+    db.lock().exchange(1, &stock, 0).unwrap().unwrap();
+    ask(&mut client, 605, 4).await;
+    assert_eq!(
+        client.receive::<S_SYSTEM_MESSAGE>().await.Message,
+        format!("@{}", tera_protocol::sysmsg::id("SMT_INVEN_FULL").unwrap())
+    );
+    assert_eq!(owned(Container::Inventory), 0);
+
+    // With a free slot the item comes back, once.
+    db.lock().exchange(1, &[(103, -1)], 0).unwrap().unwrap();
+    ask(&mut client, 605, 4).await;
+    ask(&mut client, 605, 4).await;
+    client.expect(opcode::S_INVEN_USERDATA).await;
+    let bag = client.receive::<S_ITEMLIST>().await;
+    let item = bag.Items.iter().find(|item| item.Id == 5062).unwrap();
+    assert_eq!((item.Amount, item.Slot), (1, 3));
+    client.expect(opcode::S_ITEMLIST).await;
+    client.expect(opcode::S_USER_ITEMLEVEL_INFO).await;
+    let changed = client.receive::<S_INVEN_CHANGEDSLOT>().await;
+    assert_eq!(changed.Slots.len(), 1);
+    assert_eq!(changed.Slots[0].Slot, 3);
+    silence(&mut client).await;
+    assert_eq!(owned(Container::Inventory), 1);
+
+    // An item in the bank is not lost.
+    sql("UPDATE inventory_items SET container=100 WHERE item_id=5062");
+    ask(&mut client, 605, 4).await;
+    silence(&mut client).await;
+    assert_eq!(
+        (owned(Container::Inventory), owned(Container::Vault)),
+        (0, 1)
+    );
+
+    drop(client);
+    server.await.unwrap();
+}
+
+#[tokio::test]
+async fn a_recovered_item_players_could_trade_is_bound_and_cannot_be_mailed() {
+    let temp = tempfile::tempdir().unwrap();
+    let db = empty_inventory_fixture(&temp.path().join("test.db"));
+    // Both quests are at a task that hands items out again; only 5062 is untradable.
+    for (id, step) in [(605, 4), (50532, 3)] {
+        let start = tera_database::QuestStart {
+            id,
+            step,
+            target_count: 1,
+        };
+        db.lock().accept_quest(1, start).unwrap();
+    }
+    std::fs::write(
+        temp.path().join("item_metadata.json"),
+        r#"{"equipment":{},"categories":{},"cooldowns":{},"untradable":[5062]}"#,
+    )
+    .unwrap();
+    let catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
+    let (address, server) = host_test_world(db.clone(), Arc::new(catalog), None, 1).await;
+    let mut client = TestClient::connect(address, "first", 1).await;
+    let mut bag = S_ITEMLIST::default();
+    for (quest, task) in [(605, 4), (50532, 3)] {
+        client
+            .send(C_REQUEST_QUEST_BACKUP_ITEM {
+                QuestId: quest,
+                TaskId: task,
+            })
+            .await;
+        bag = client.receive_next::<S_ITEMLIST>().await;
+        client.expect(opcode::S_ITEMLIST).await;
+    }
+    let bound: Vec<_> = bag
+        .Items
+        .iter()
+        .map(|item| (item.Id, item.SoulboundStatus))
+        .collect();
+    assert_eq!(bound, [(5062, 0), (80407, 1)]);
+
+    client
+        .send(C_REQUEST_CONTRACT {
+            Type: 8,
+            ..Default::default()
+        })
+        .await;
+    let contract = client.receive_next::<S_REQUEST_CONTRACT>().await.Id;
+    client
+        .send(C_SET_SEND_PARCEL_ITEM {
+            ContractId: contract,
+            DbId: bag.Items[1].DbId,
+            ItemId: 80407,
+            Amount: 1,
+        })
+        .await;
+    client
+        .send(C_SEND_PARCEL {
+            ContractId: contract,
+            Recipient: "Boris".into(),
+            ..Default::default()
+        })
+        .await;
+    let refused = tera_protocol::sysmsg::id("SMT_CANNOT_PARCEL_THISITEM").unwrap();
+    assert_eq!(
+        client.receive_next::<S_SYSTEM_MESSAGE>().await.Message,
+        format!("@{refused}")
+    );
+    assert!(db.lock().list_parcels(2).unwrap().is_empty());
+    drop(client);
+    server.await.unwrap();
+}

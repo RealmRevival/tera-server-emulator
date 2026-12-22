@@ -32,7 +32,6 @@ use crate::{
     dialog,
     fallbacks::{Fallback, TravelReason},
     handlers::interactions::within_reach,
-    inventory,
     npcs::{WorldNpcs, dist_sq_2d},
     online::WorkEvent,
     persistence::{Database, with_database},

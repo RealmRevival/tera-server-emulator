@@ -31,6 +31,18 @@ pub struct QuestRecovery {
     pub step: i32,
     pub item: u32,
     pub amount: i32,
+    /// Bind the copies to the character, so that they cannot be sent away and asked for again.
+    pub bound: bool,
+}
+
+/// What [`Store::restore_quest_items`] did.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum QuestRestore {
+    Restored,
+    /// The character owns every item, or the tasks are not active.
+    NothingMissing,
+    /// The missing items do not fit the bag; none was added.
+    BagFull,
 }
 
 pub struct QuestItemChange {
@@ -160,9 +172,14 @@ impl Store {
         Ok(true)
     }
 
+    /// Adds what the character lacks of the requested items, wherever it keeps the others.
     /// Recheck the journal inside the write transaction. An earlier world snapshot
     /// may refer to a task the character has already finished or abandoned.
-    pub fn restore_quest_items(&mut self, owner: i32, requests: &[QuestRecovery]) -> Result<bool> {
+    pub fn restore_quest_items(
+        &mut self,
+        owner: i32,
+        requests: &[QuestRecovery],
+    ) -> Result<QuestRestore> {
         let tx = self
             .connection
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -177,13 +194,23 @@ impl Store {
                 params![owner, request.quest, request.step],
                 |r| r.get(0),
             )?;
-            if active && !restore_missing(&tx, owner, request.item, request.amount)? {
-                return Ok(false);
+            let QuestRecovery {
+                item,
+                amount,
+                bound,
+                ..
+            } = *request;
+            if active && !restore_missing(&tx, owner, item, amount, bound)? {
+                return Ok(QuestRestore::BagFull);
             }
         }
         let changed = tx.total_changes() != before;
         tx.commit()?;
-        Ok(changed)
+        Ok(if changed {
+            QuestRestore::Restored
+        } else {
+            QuestRestore::NothingMissing
+        })
     }
 
     /// Credit authoritative objective events, advancing and applying effects only at the goal.

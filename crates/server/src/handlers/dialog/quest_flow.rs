@@ -114,6 +114,17 @@ async fn accept_quest(
     .await
 }
 
+/// What became of a turn-in. Everything but [`TurnIn::Paid`] changed nothing.
+enum TurnIn {
+    Paid,
+    /// The items to deliver are missing, or the reward does not fit the bag.
+    Undelivered,
+    /// The reward does not fit the bag.
+    BagFull,
+    /// The journal moved on since the dialog opened.
+    Changed,
+}
+
 pub(super) async fn complete_quest(
     db: Database,
     catalog: Arc<RuntimeCatalog>,
@@ -155,92 +166,102 @@ pub(super) async fn complete_quest(
                 target_count: task.target_count()?,
             })
         }));
-    let (completed, retry_delivery, progression, slots, accepted) =
-        with_database(db.clone(), move |db| {
-            let current = db
-                .progression(owner)
+    let (outcome, progression, slots, accepted) = with_database(db.clone(), move |db| {
+        let current = db
+            .progression(owner)
+            .map_err(io::Error::other)?
+            .ok_or_else(|| {
+                io::Error::new(io::ErrorKind::NotFound, "character progression missing")
+            })?;
+        let rows = db.quest_journal(owner).map_err(io::Error::other)?;
+        let changed = (TurnIn::Changed, current, Vec::new(), Vec::new());
+        let Some(row) = rows.iter().find(|row| row.id == quest_id && !row.completed) else {
+            return Ok(changed);
+        };
+        if row.step != expected_step || row.terminal_task != expected_terminal {
+            return Ok(changed);
+        }
+        let delivering = row.step != 0;
+        let mut items = if delivering {
+            let Some((_, required)) = delivery.filter(|(step, _)| *step == row.step) else {
+                return Ok(changed);
+            };
+            required
+        } else {
+            Vec::new()
+        };
+        items.extend(item_changes);
+        let refused = if delivering {
+            TurnIn::Undelivered
+        } else if items.iter().any(|change| change.amount > 0) {
+            TurnIn::BagFull
+        } else {
+            TurnIn::Changed
+        };
+        let follow_ups: Vec<_> = follow_catalog
+            .chained_quests(quest_id)
+            .filter(|quest| {
+                quest.prerequisites().all(|id| {
+                    id == quest_id || rows.iter().any(|saved| saved.id == id && saved.completed)
+                })
+            })
+            .filter_map(|quest| {
+                let task = quest.first_task()?;
+                Some(QuestStart {
+                    id: quest.quest_id,
+                    step: task.id,
+                    target_count: task.target_count()?,
+                })
+            })
+            .collect();
+        let progression = calculate_progression(current, gained_exp, money_reward, class);
+        let before = (!items.is_empty())
+            .then(|| inventory::bag_snapshot(db, owner))
+            .transpose()?;
+        // Quests the turn-in starts: the follow-ups, or the next round of a repeatable quest.
+        let accepted: Vec<i32> = if repeat.is_some() {
+            vec![quest_id]
+        } else {
+            follow_ups.iter().map(|start| start.id).collect()
+        };
+        let completed = if let Some((limit, restart)) = repeat {
+            let effects = QuestEffects {
+                items,
+                progression: Some(progression),
+                ..Default::default()
+            };
+            db.repeat_quest_at_step(owner, quest_id, row.step, &effects, restart, limit)
                 .map_err(io::Error::other)?
-                .ok_or_else(|| {
-                    io::Error::new(io::ErrorKind::NotFound, "character progression missing")
-                })?;
-            let rows = db.quest_journal(owner).map_err(io::Error::other)?;
-            let Some(row) = rows.iter().find(|row| row.id == quest_id && !row.completed) else {
-                return Ok((false, false, current, Vec::new(), Vec::new()));
-            };
-            if row.step != expected_step || row.terminal_task != expected_terminal {
-                return Ok((false, false, current, Vec::new(), Vec::new()));
-            }
-            let delivering = row.step != 0;
-            let mut items = if delivering {
-                let Some((_, required)) = delivery.filter(|(step, _)| *step == row.step) else {
-                    return Ok((false, false, current, Vec::new(), Vec::new()));
-                };
-                required
-            } else {
-                Vec::new()
-            };
-            items.extend(item_changes);
-            let follow_ups: Vec<_> = follow_catalog
-                .chained_quests(quest_id)
-                .filter(|quest| {
-                    quest.prerequisites().all(|id| {
-                        id == quest_id || rows.iter().any(|saved| saved.id == id && saved.completed)
-                    })
-                })
-                .filter_map(|quest| {
-                    let task = quest.first_task()?;
-                    Some(QuestStart {
-                        id: quest.quest_id,
-                        step: task.id,
-                        target_count: task.target_count()?,
-                    })
-                })
-                .collect();
-            let progression = calculate_progression(current, gained_exp, money_reward, class);
-            let before = (!items.is_empty())
-                .then(|| inventory::bag_snapshot(db, owner))
-                .transpose()?;
-            // Quests the turn-in starts: the follow-ups, or the next round of a repeatable quest.
-            let accepted: Vec<i32> = if repeat.is_some() {
-                vec![quest_id]
-            } else {
-                follow_ups.iter().map(|start| start.id).collect()
-            };
-            let completed = if let Some((limit, restart)) = repeat {
-                let effects = QuestEffects {
+        } else {
+            db.complete_quest_at_step(
+                owner,
+                quest_id,
+                row.step,
+                &QuestEffects {
                     items,
                     progression: Some(progression),
                     ..Default::default()
-                };
-                db.repeat_quest_at_step(owner, quest_id, row.step, &effects, restart, limit)
-                    .map_err(io::Error::other)?
-            } else {
-                db.complete_quest_at_step(
-                    owner,
-                    quest_id,
-                    row.step,
-                    &QuestEffects {
-                        items,
-                        progression: Some(progression),
-                        ..Default::default()
-                    },
-                    &follow_ups,
-                )
-                .map_err(io::Error::other)?
-            };
-            let slots = if let Some(before) = before {
-                inventory::changed_slots(&before, &inventory::bag_snapshot(db, owner)?)
-            } else {
-                Vec::new()
-            };
-            Ok((completed, delivering, progression, slots, accepted))
-        })
-        .await?;
-    if !completed {
-        if retry_delivery {
+                },
+                &follow_ups,
+            )
+            .map_err(io::Error::other)?
+        };
+        let slots = if let Some(before) = before {
+            inventory::changed_slots(&before, &inventory::bag_snapshot(db, owner)?)
+        } else {
+            Vec::new()
+        };
+        let outcome = if completed { TurnIn::Paid } else { refused };
+        Ok((outcome, progression, slots, accepted))
+    })
+    .await?;
+    match outcome {
+        TurnIn::Paid => {}
+        TurnIn::Undelivered => {
             return system_chat("Bring the required items and leave room for the quest reward.");
         }
-        return Ok(Vec::new());
+        TurnIn::BagFull => return crate::social::system_message("SMT_INVEN_FULL", &[]),
+        TurnIn::Changed => return Ok(Vec::new()),
     }
     // Journal removal carries compensation modifiers. The HUD needs the actual awards separately.
     let mut frames = vec![

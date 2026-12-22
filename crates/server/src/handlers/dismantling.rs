@@ -556,7 +556,6 @@ fn dismantle(
             item,
             // More than a bag can hold; the grant fails.
             amount: u32::try_from(amount).unwrap_or(u32::MAX),
-            max_stack: catalog.items.max_stack(item),
         })
         .collect();
     let inputs: Vec<DismantleInput> = items.values().copied().collect();

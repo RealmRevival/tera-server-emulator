@@ -219,3 +219,85 @@ async fn intermediate_talk_previews_and_pays_only_its_own_reward_once() {
     server.await.unwrap();
     assert_eq!(db.lock().money(1).unwrap(), before + 19);
 }
+
+#[tokio::test]
+async fn turn_in_names_a_full_bag_and_pays_once_there_is_room() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = empty_inventory_fixture(&dir.path().join("test.db"));
+    let start = tera_database::QuestStart {
+        id: 302,
+        step: 1,
+        target_count: 1,
+    };
+    db.lock().accept_quest(1, start).unwrap();
+    // The last task is done: only the turn-in is left.
+    db.lock()
+        .record_objectives(1, 302, 1, &[(0, 1)], &Default::default())
+        .unwrap()
+        .unwrap();
+    // Two copies of an item that does not stack.
+    std::fs::write(
+        dir.path().join("quests.json"),
+        r#"[{"QuestId":302,"IsMission":true,
+        "Rewards":[{"Exp":0,"Money":7,"Items":[{"ItemId":20341,"Amount":2}]}],"Tasks":[
+        {"Id":1,"Kind":1,"RewardGroup":1,"Objectives":[{"Targets":[{"HuntingZoneId":9,"TemplateId":93}],"RequiredCount":1}]}
+    ]}]"#,
+    )
+    .unwrap();
+    std::fs::write(
+        dir.path().join("item_metadata.json"),
+        r#"{"equipment":{},"categories":{},"cooldowns":{},"max_stacks":{"1":100}}"#,
+    )
+    .unwrap();
+    let rules = dir.path().join("gameplay.json");
+    std::fs::write(
+        &rules,
+        r#"{"QuestActors":[{"Name":"Guide","Template":{"HuntingZoneId":9,"TemplateId":93},
+        "Position":{"ZoneId":5,"X":16260,"Y":1253,"Z":-4410},"Radius":350}]}"#,
+    )
+    .unwrap();
+    let mut catalog = RuntimeCatalog::from_cache(dir.path()).unwrap();
+    catalog.load_gameplay_rules(&rules).unwrap();
+    let slots = db.lock().container_slots(1, Container::Inventory).unwrap();
+    let stock: Vec<_> = (1..slots).map(|slot| (100 + slot, 1)).collect();
+    db.lock().exchange(1, &stock, 0).unwrap().unwrap();
+    let before = db.lock().money(1).unwrap();
+    let (address, server) = host_test_world(db.clone(), Arc::new(catalog), None, 1).await;
+    let mut client = TestClient::connect(address, "first", 1).await;
+    let actor = client.receive_next::<S_SPAWN_NPC>().await.GameId;
+
+    // One free slot is not enough.
+    turn_in(&mut client, actor).await;
+    let full = tera_protocol::sysmsg::id("SMT_INVEN_FULL").unwrap();
+    assert_eq!(
+        client.receive_next::<S_SYSTEM_MESSAGE>().await.Message,
+        format!("@{full}")
+    );
+    assert_eq!(db.lock().money(1).unwrap(), before);
+    assert!(!db.lock().quest_journal(1).unwrap()[0].completed);
+    // The menu opens again and still offers the turn-in.
+    client.receive::<S_DIALOG>().await;
+
+    db.lock().exchange(1, &[(101, -1)], 0).unwrap().unwrap();
+    turn_in(&mut client, actor).await;
+    assert_eq!(client.receive_next::<S_DELETE_QUEST>().await.Id, 302);
+    let bag = client.receive_next::<S_ITEMLIST>().await;
+    let paid = bag.Items.iter().filter(|item| item.Id == 20341);
+    assert_eq!(paid.map(|item| item.Amount).collect::<Vec<_>>(), [1, 1]);
+    assert_eq!(bag.Money, before + 7);
+    drop(client);
+    server.await.unwrap();
+}
+
+/// Talks to `actor` and presses the first button of each page until the quest is handed in.
+async fn turn_in(client: &mut TestClient, actor: u64) {
+    client.send(C_NPC_CONTACT { GameId: actor }).await;
+    let page = client.receive_next::<S_DIALOG>().await;
+    client
+        .send(C_DIALOG {
+            Id: page.Id,
+            Index: page.Buttons[0].Index,
+            ..Default::default()
+        })
+        .await;
+}

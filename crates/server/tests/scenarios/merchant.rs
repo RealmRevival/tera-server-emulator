@@ -385,6 +385,103 @@ async fn middle_sale_can_be_readded_without_reopening_the_shop() {
     );
 }
 
+#[tokio::test]
+async fn granted_items_take_a_slot_per_full_stack_and_need_room_for_all() {
+    let temp = tempfile::tempdir().unwrap();
+    let db = empty_inventory_fixture(&temp.path().join("test.db"));
+    std::fs::write(
+        temp.path().join("item_metadata.json"),
+        r#"{"equipment":{},"categories":{},"cooldowns":{},"max_stacks":{"299010":10}}"#,
+    )
+    .unwrap();
+    let rules = temp.path().join("rules.json");
+    std::fs::write(
+        &rules,
+        r#"{"Storefronts": [{
+            "Name": "Local Supplies", "ZoneId": 5, "Position": [16260.0, 1253.0, -4410.0],
+            "Radius": 250.0, "Offers": [{"ItemId": 299010, "BuyPrice": 10}]
+        }]}"#,
+    )
+    .unwrap();
+    let mut catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
+    catalog.load_gameplay_rules(&rules).unwrap();
+    let store = db.clone();
+    let (address, server) = host_test_world(db, Arc::new(catalog), None, 1).await;
+    let mut alice = TestClient::connect(address, "first", 1).await;
+    let gm = |command: &str| C_CHAT {
+        Message: command.into(),
+        Channel: 0,
+    };
+    let amounts = |bag: S_ITEMLIST| -> Vec<_> {
+        let items = bag.Items.iter();
+        items.map(|item| (item.Id, item.Amount)).collect()
+    };
+
+    // Item 299001 does not stack.
+    alice.send(gm("/@makeitem 299001 2")).await;
+    let bag = alice.receive_next::<S_ITEMLIST>().await;
+    assert_eq!(amounts(bag), [(299001, 1), (299001, 1)]);
+
+    alice
+        .send(C_REQUEST_CONTRACT {
+            Type: 9,
+            ..Default::default()
+        })
+        .await;
+    let contract = alice.receive_next::<S_REQUEST_CONTRACT>().await.Id;
+    let buy = C_STORE_BUY_ADD_BASKET {
+        GameId: player_game_id(1),
+        ContractId: contract,
+        ItemId: 299010,
+        Amount: 25,
+    };
+    let commit = C_STORE_COMMIT {
+        GameId: player_game_id(1),
+        ContractId: contract,
+    };
+    alice.send(buy.clone()).await;
+    alice.send(commit.clone()).await;
+    let bag = alice.receive_next::<S_ITEMLIST>().await;
+    assert_eq!(amounts(bag)[2..], [(299010, 10), (299010, 10), (299010, 5)]);
+    ping_past(&mut alice).await;
+
+    // One free slot and five places in the last stack: 25 more do not fit, and cost nothing.
+    let slots = store
+        .lock()
+        .container_slots(1, tera_database::Container::Inventory)
+        .unwrap();
+    let left = slots - 5 - 1;
+    alice.send(gm(&format!("/@makeitem 299001 {left}"))).await;
+    let bag = alice.receive_next::<S_ITEMLIST>().await;
+    assert_eq!(bag.Items.len() as u32, slots - 1);
+    ping_past(&mut alice).await;
+    let money = store.lock().money(1).unwrap();
+    alice.send(buy.clone()).await;
+    alice.send(commit.clone()).await;
+    let refusal = alice.receive_next::<S_CHAT>().await.Message;
+    assert!(refusal.contains("Check inventory space"), "{refusal}");
+    assert_eq!(store.lock().money(1).unwrap(), money);
+    // 15 do.
+    alice
+        .send(C_STORE_BUY_ADD_BASKET { Amount: 15, ..buy })
+        .await;
+    alice.send(commit).await;
+    let bag = amounts(alice.receive_next::<S_ITEMLIST>().await);
+    let bought: Vec<_> = bag.iter().filter(|row| row.0 == 299010).collect();
+    assert_eq!(bought, [&(299010, 10); 4]);
+
+    drop(alice);
+    server.await.unwrap();
+}
+
+/// Skips every frame the server still had to send.
+async fn ping_past(client: &mut TestClient) {
+    client
+        .write(frame(opcode::C_REQUEST_GAMESTAT_PING, &[]).unwrap())
+        .await;
+    client.receive_next::<S_RESPONSE_GAMESTAT_PONG>().await;
+}
+
 async fn ping(client: &mut TestClient) {
     client
         .write(frame(opcode::C_REQUEST_GAMESTAT_PING, &[]).unwrap())

@@ -224,6 +224,12 @@ packet C_JUMP_QUEST {
     int32 QuestId;
 }
 
+# C_REQUEST_QUEST_BACKUP_ITEM (12 bytes): hand out the lost items of a quest's active task again
+packet C_REQUEST_QUEST_BACKUP_ITEM {
+    int32 QuestId;
+    int32 TaskId;
+}
+
 packet C_COMPLETE_QUEST {
     stamp Stamp;
     uint32 QuestId;

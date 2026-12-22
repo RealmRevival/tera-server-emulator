@@ -128,6 +128,26 @@ pub fn quest_jump_group(quest: i32) -> Option<&'static [i32]> {
         .map(Vec::as_slice)
 }
 
+/// Items (and amounts) the quest journal hands out again while `task` of `quest` is active
+/// (`quest/recovery_items.tsv`).
+pub fn quest_recovery_items(quest: i32, task: i32) -> &'static [(u32, i32)] {
+    type Items = Vec<(u32, i32)>;
+    static TABLE: OnceLock<HashMap<(i32, i32), Items>> = OnceLock::new();
+    TABLE
+        .get_or_init(|| {
+            let mut table = HashMap::<_, Items>::new();
+            for row in rows(crate::tables::RECOVERY_ITEMS) {
+                table
+                    .entry((row.get(0), row.get(1)))
+                    .or_default()
+                    .push((row.get(2), row.get(3)));
+            }
+            table
+        })
+        .get(&(quest, task))
+        .map_or(&[], Vec::as_slice)
+}
+
 /// Items a quest task inserts into or deletes from the bag on completion (`quest/task_items.tsv`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct QuestTaskItems {
