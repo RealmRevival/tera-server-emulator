@@ -6,7 +6,7 @@
 
 use super::*;
 use crate::abnormality_rules::{self as rules, Admission, EndReason, MAX_CHAIN};
-use tera_assets::{CancelCondition, abnormality_rule};
+use tera_assets::{CancelCondition, abnormality_rule, effects::AbnormalityEffectType};
 use tera_database::SavedAbnormality;
 
 /// An abnormality that has just ended.
@@ -72,6 +72,7 @@ impl Visit {
             .push(crate::achievements::Event::Abnormality(id));
         self.share_abnormality(id, deadline);
         self.fill_shield(id);
+        self.note_mp_cost(id);
         let frame = self.abnormality_begin(id, duration_ms, stacks)?;
         self.broadcast_space_except(&frame);
         self.publish_party_buffs()?;
@@ -79,6 +80,12 @@ impl Visit {
         frames.extend(self.start_linked_abnormalities(id, true, depth)?);
         if self.abnormalities.active.contains_key(&id) && self.abnormality_changes_stats(id) {
             frames.extend(self.refresh_stats()?);
+        }
+        if self
+            .catalog
+            .abnormality_has_effect(id, AbnormalityEffectType::SkillUnlock)
+        {
+            frames.extend(self.skill_category_notices(&[id])?);
         }
         Ok(frames)
     }
@@ -98,6 +105,7 @@ impl Visit {
         self.achievement_events
             .push(crate::achievements::Event::Abnormality(id));
         self.fill_shield(id);
+        self.note_mp_cost(id);
         let mut frames = self.start_linked_abnormalities(id, false, depth)?;
         // A stack trigger may have used it up.
         let Some(&running_until) = self.abnormalities.active.get(&id) else {
@@ -114,8 +122,13 @@ impl Visit {
         };
         frames.push(self.abnormality_refresh(id, until)?);
         self.publish_party_buffs()?;
-        if self.abnormality_stacks(id) != before && self.abnormality_changes_stats(id) {
-            frames.extend(self.refresh_stats()?);
+        if self.abnormality_changes_stats(id) {
+            if self.abnormality_stacks(id) != before {
+                frames.extend(self.refresh_stats()?);
+            } else {
+                // The effects other actors' hits read last longer now.
+                self.sync_combat_stats();
+            }
         }
         Ok(frames)
     }
@@ -184,6 +197,16 @@ impl Visit {
         }
         self.abnormalities.follow_ups.clear();
         Ok(())
+    }
+
+    /// Remembers `id` when it changes MP costs: only the newest such abnormality counts.
+    fn note_mp_cost(&mut self, id: u32) {
+        if self
+            .catalog
+            .abnormality_has_effect(id, AbnormalityEffectType::SkillMpCost)
+        {
+            self.abnormalities.mp_cost = Some(id);
+        }
     }
 
     fn abnormality_stacks(&self, id: u32) -> u32 {
@@ -282,7 +305,8 @@ impl Visit {
         if ticks.is_empty() || vitals.hp <= 0 {
             return Ok(Vec::new());
         }
-        let heal_received = self.stat_sheet().get(Stat::HealReceived).max(0.0);
+        let heal_received = self.healing_received();
+        let unharmed = self.immunity().blocks_periodic_damage();
         let (_, max_stamina) = self.stamina();
         let before = (vitals.hp, vitals.mp);
         let mut frames = Vec::new();
@@ -295,7 +319,7 @@ impl Visit {
                     if change > 0 {
                         let healed = (change as f64 * heal_received).round() as i64;
                         vitals.hp = vitals.hp.saturating_add(healed).min(vitals.max_hp);
-                    } else if change < 0 {
+                    } else if change < 0 && !unharmed {
                         let (damage, absorbed) =
                             self.reduce_abnormality_damage(change.saturating_neg(), vitals.hp)?;
                         frames.extend(absorbed);
@@ -639,6 +663,16 @@ impl Visit {
                 }
             }
         }
+        let relocked: Vec<u32> = ended
+            .iter()
+            .map(|ended| ended.id)
+            .filter(|&id| catalog.abnormality_has_effect(id, AbnormalityEffectType::SkillUnlock))
+            .collect();
+        if ended.iter().any(|ended| {
+            catalog.abnormality_has_effect(ended.id, AbnormalityEffectType::SkillMpCost)
+        }) {
+            self.abnormalities.mp_cost = None;
+        }
         let mut frames = Vec::with_capacity(ended.len());
         for Ended { id, .. } in &ended {
             let frame = S_ABNORMALITY_END {
@@ -656,6 +690,8 @@ impl Visit {
         {
             frames.extend(self.refresh_stats()?);
         }
+        frames.extend(self.skill_category_notices(&relocked)?);
+        let unharmed = self.immunity().blocks_periodic_damage();
         let changes: Vec<_> = ended
             .iter()
             .filter(|ended| ended.reason == EndReason::Expired)
@@ -667,13 +703,15 @@ impl Visit {
             if vitals.hp <= 0 {
                 break;
             }
+            // Method 1 sets HP, which is no damage.
+            let harmless = unharmed && change.method != 1;
             let change = change.amount(vitals.hp, vitals.max_hp, stacks);
-            if change < 0 {
+            if change < 0 && !harmless {
                 let (damage, absorbed) =
                     self.reduce_abnormality_damage(change.saturating_neg(), vitals.hp)?;
                 frames.extend(absorbed);
                 vitals.hp -= damage;
-            } else {
+            } else if change > 0 {
                 vitals.hp = vitals.hp.saturating_add(change).min(vitals.max_hp);
             }
         }
@@ -685,6 +723,55 @@ impl Visit {
             }
         }
         Ok(frames)
+    }
+
+    /// Whether a skill with `categories` is locked: it carries a locked category, and no
+    /// running abnormality unlocks one of its categories (effect 209).
+    pub(crate) fn skill_locked(&self, categories: &[i32]) -> bool {
+        let locked = tera_assets::locked_skill_categories();
+        categories.iter().any(|category| locked.contains(category))
+            && !categories
+                .iter()
+                .any(|&category| self.skill_category_unlocked(category))
+    }
+
+    fn skill_category_unlocked(&self, category: i32) -> bool {
+        let now = tokio::time::Instant::now();
+        self.abnormalities.active.iter().any(|(&id, &until)| {
+            until > now
+                && self
+                    .catalog
+                    .abnormality_has_effect(id, AbnormalityEffectType::SkillUnlock)
+                && self.catalog.abnormality_categories(id).contains(&category)
+        })
+    }
+
+    /// Tells the client whether the locked categories that abnormalities `ids` name are usable
+    /// now.
+    fn skill_category_notices(&self, ids: &[u32]) -> io::Result<Vec<Vec<u8>>> {
+        ids.iter()
+            .flat_map(|&id| self.catalog.abnormality_categories(id))
+            .filter(|category| tera_assets::locked_skill_categories().contains(category))
+            .map(|&category| self.skill_category_notice(category))
+            .collect()
+    }
+
+    /// Tells the client which skill categories are locked, along with its skill list.
+    pub(crate) fn locked_category_notices(&self) -> io::Result<Vec<Vec<u8>>> {
+        tera_assets::locked_skill_categories()
+            .iter()
+            .filter(|&&category| !self.skill_category_unlocked(category))
+            .map(|&category| self.skill_category_notice(category))
+            .collect()
+    }
+
+    fn skill_category_notice(&self, category: i32) -> io::Result<Vec<u8>> {
+        S_SKILL_CATEGORY {
+            Category: category.unsigned_abs(),
+            Enabled: self.skill_category_unlocked(category),
+            ..Default::default()
+        }
+        .encode()
     }
 
     /// Removes `id` from the running abnormalities, its companions first, and notes its

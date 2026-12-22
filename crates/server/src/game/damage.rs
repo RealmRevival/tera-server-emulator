@@ -273,16 +273,27 @@ pub struct Hit {
     pub ignore_defence_rate: f64,
     /// `Property@criticalRate` (1 when absent).
     pub critical_rate: f64,
-    /// What the attacker's passivities do to the critical chance.
+    /// What the attacker's passivities and abnormalities do to the critical chance.
     pub critical_passives: CriticalPassives,
     pub direction: Direction,
 }
 
-/// Critical chance from passivities: the bonus is added, then the scale applies to the sum.
+/// Critical chance from passivities and abnormalities: the bonus is added, then the scale
+/// applies to the sum.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct CriticalPassives {
     pub bonus: f64,
     pub scale: f64,
+}
+
+impl CriticalPassives {
+    /// Both sources together: bonuses and shares add up.
+    pub fn plus(self, other: Self) -> Self {
+        Self {
+            bonus: self.bonus + other.bonus,
+            scale: (self.scale + other.scale - 1.0).max(0.0),
+        }
+    }
 }
 
 impl Default for CriticalPassives {
@@ -662,7 +673,8 @@ mod tests {
                 stat_link: None,
             },
         ];
-        sheet.apply(effects.iter().map(|e| (e, 1)));
+        let own = sheet;
+        sheet.apply(&own, effects.iter().map(|e| (e, 1)));
         let boosted = Attacker::player(0, 65, 100, 100, 0).with_stats(&sheet);
         let boosted_dmg = resolve(&boosted, &defender, &strike, &mut Fixed(vec![0.99])).amount;
         assert!(boosted_dmg > base_dmg);

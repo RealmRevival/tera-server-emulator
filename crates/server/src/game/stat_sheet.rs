@@ -7,15 +7,16 @@
 //! 1. sets the stat to the value;
 //! 2. adds the value;
 //! 3. adds `base × (value − 0.999999)` when the value is at least 1, otherwise subtracts
-//!    `base × (1 − value)`, where `base` is the stat after passes 1 and 2, so two `+10%`
-//!    buffs give `+20%` rather than `+21%`;
+//!    `base × (1 − value)`, so two `+10%` buffs give `+20%` rather than `+21%`;
 //! 4. multiplies the stat by the value.
 //!
-//! Every pass scales the change by the effect's stack count.
+//! The base of pass 3 is the creature's own stat (class, level and equipment, without
+//! passivities or passes 1 and 2). Maximum HP and MP and the physical and magical stats (types
+//! 1001-1010) take the stat after passes 1 and 2 instead, and so do the peace and combat run
+//! speed, which start at zero.
 //!
-//! Damage taken (`104`) and dealt (`162`) are read by the damage calculation rather than
-//! this engine; they are combined here
-//! through the same passes (percentages add up).
+//! Every pass scales the change by the effect's stack count. Effects on hits and skills, such
+//! as damage taken, are no stats: see `skill_effects.rs`.
 
 use tera_assets::effects::AbnormalityEffectType as Effect;
 use tera_datacenter::StatEffect;
@@ -32,10 +33,12 @@ pub enum Stat {
     Impact,
     Balance,
     AttackSpeed,
-    /// Multiplier of the damage the creature takes; `1` by default.
-    DamageTaken,
-    /// Multiplier of the damage the creature deals; `1` by default.
-    DamageDealt,
+    /// Resistance to weakening effects (type 14).
+    WeakeningResist,
+    /// Resistance to periodic damage (type 15).
+    PeriodicResist,
+    /// Resistance to stuns and other loss of control (type 16).
+    StunResist,
     /// Multiplier of the distance skill stages move the creature (lunges, charges); `1` by
     /// default. Slows author it next to their run-speed cut.
     SkillMoveRate,
@@ -53,8 +56,6 @@ pub enum Stat {
     MpRegen,
     /// Flat heal power bonus (passivity 168).
     HealPower,
-    /// Multiplier of healing received (abnormality 105); `1` by default.
-    HealReceived,
     /// Physical amplification (type 1001).
     PhysicalAttack,
     /// Magical amplification (type 1002).
@@ -107,9 +108,9 @@ impl Stat {
             Effect::MoveSpeed => Self::RunSpeed,
             Effect::MoveSpeedPercent => Self::PeaceSpeed,
             Effect::CombatMoveSpeed => Self::CombatSpeed,
-            Effect::DamageTaken => Self::DamageTaken,
-            Effect::HealReceived => Self::HealReceived,
-            Effect::DamageDealtMultiplier => Self::DamageDealt,
+            Effect::WeakeningResist => Self::WeakeningResist,
+            Effect::PeriodicResist => Self::PeriodicResist,
+            Effect::StunResist => Self::StunResist,
             Effect::PhysicalAttack => Self::PhysicalAttack,
             Effect::MagicalAttack => Self::MagicalAttack,
             Effect::PhysicalDefence => Self::PhysicalDefence,
@@ -122,6 +123,28 @@ impl Stat {
             Effect::MagicalIgnoreDefence => Self::MagicalIgnoreDefence,
             _ => return None,
         })
+    }
+
+    /// Whether percentages of abnormalities take the stat after flat changes as their base
+    /// instead of the creature's own stat.
+    fn shares_follow_flat_changes(self) -> bool {
+        matches!(
+            self,
+            Self::MaxHp
+                | Self::MaxMp
+                | Self::PeaceSpeed
+                | Self::CombatSpeed
+                | Self::PhysicalAttack
+                | Self::MagicalAttack
+                | Self::PhysicalDefence
+                | Self::MagicalDefence
+                | Self::PhysicalCritPower
+                | Self::MagicalCritPower
+                | Self::PhysicalPiercing
+                | Self::MagicalPiercing
+                | Self::PhysicalIgnoreDefence
+                | Self::MagicalIgnoreDefence
+        )
     }
 
     fn index(self) -> usize {
@@ -155,6 +178,13 @@ pub fn player_base(
     sheet.set(Stat::CritPower, class_stats.critical_power);
     sheet.set(Stat::PhysicalCritPower, class_stats.physical_critical_power);
     sheet.set(Stat::MagicalCritPower, class_stats.magical_critical_power);
+    for resist in [
+        Stat::WeakeningResist,
+        Stat::PeriodicResist,
+        Stat::StunResist,
+    ] {
+        sheet.set(resist, class_stats.abnormality_resist);
+    }
     sheet
 }
 
@@ -188,10 +218,7 @@ pub struct StatSheet([f64; STATS]);
 impl Default for StatSheet {
     fn default() -> Self {
         let mut sheet = Self([0.0; STATS]);
-        sheet.set(Stat::DamageTaken, 1.0);
-        sheet.set(Stat::DamageDealt, 1.0);
         sheet.set(Stat::SkillMoveRate, 1.0);
-        sheet.set(Stat::HealReceived, 1.0);
         sheet.set(Stat::Threat, 1.0);
         sheet.set(Stat::CritPower, 2.0);
         sheet.set(Stat::PhysicalCritPower, 1.0);
@@ -270,9 +297,13 @@ impl StatSheet {
         }
     }
 
-    /// Applies `(effect, stacks)` pairs in order. Effects on stats this sheet
-    /// does not model are skipped.
-    pub fn apply<'a>(&mut self, effects: impl IntoIterator<Item = (&'a StatEffect, u32)>) {
+    /// Applies the `(effect, stacks)` pairs of abnormalities on top of passivities; `own` is the
+    /// creature before passivities. Effects on stats this sheet does not model are skipped.
+    pub fn apply<'a>(
+        &mut self,
+        own: &StatSheet,
+        effects: impl IntoIterator<Item = (&'a StatEffect, u32)>,
+    ) {
         let effects: Vec<_> = effects
             .into_iter()
             .filter_map(|(effect, stacks)| {
@@ -291,9 +322,13 @@ impl StatSheet {
         for (stat, value, stacks) in pass(2) {
             self.set(stat, self.get(stat) + value * stacks);
         }
-        let base = *self;
+        let flat = *self;
         for (stat, value, stacks) in pass(3) {
-            let base = base.get(stat);
+            let base = if stat.shares_follow_flat_changes() {
+                flat.get(stat)
+            } else {
+                own.get(stat)
+            };
             let change = if value >= 1.0 {
                 stacks * base * (value - PERCENT_PIVOT)
             } else {
@@ -327,17 +362,61 @@ mod tests {
     }
 
     #[test]
-    fn percentages_add_up_on_the_flat_total() {
-        let mut stats = sheet(100.0);
+    fn percentages_add_up_on_the_own_stat() {
+        let own = sheet(100.0);
+        let mut stats = own;
         let effects = [
             effect(3, 3, 1.1),
             effect(3, 3, 1.1),
             effect(3, 2, 20.0),
             effect(3, 4, 1.5),
         ];
-        stats.apply(effects.iter().map(|e| (e, 1)));
-        // (100 + 20) + 2 × 120 × 0.100001 = 144.00024, then × 1.5.
-        assert!((stats.get(Stat::Power) - 216.00036).abs() < 1e-3);
+        stats.apply(&own, effects.iter().map(|e| (e, 1)));
+        // (100 + 20) + 2 × 100 × 0.100001 = 140.0002, then × 1.5.
+        assert!((stats.get(Stat::Power) - 210.0003).abs() < 1e-3);
+    }
+
+    #[test]
+    fn shares_of_buffs_ignore_passivities_except_for_hp_mp_and_amplification() {
+        let mut own = sheet(100.0);
+        own.set(Stat::MaxHp, 1000.0);
+        let mut stats = own;
+        stats.apply_passives(&[effect(3, 2, 20.0), effect(1, 2, 200.0)]);
+        let buffs = [
+            effect(3, 2, 5.0),
+            effect(3, 3, 1.09),
+            effect(1, 2, 100.0),
+            effect(1, 3, 1.1),
+            effect(1001, 2, 1000.0),
+            effect(1001, 3, 1.2),
+        ];
+        stats.apply(&own, buffs.iter().map(|e| (e, 1)));
+        // 100 + 20 + 5 + 100 × 0.090001.
+        assert!((stats.get(Stat::Power) - 134.0001).abs() < 1e-3);
+        // (1000 + 200 + 100) × 1.100001.
+        assert!((stats.get(Stat::MaxHp) - 1430.0013).abs() < 1e-3);
+        assert!((stats.get(Stat::PhysicalAttack) - 1200.001).abs() < 1e-2);
+    }
+
+    #[test]
+    fn debuff_resistances_start_at_the_class_value() {
+        let own = player_base(0, 1, &Default::default());
+        let resists = |stats: &StatSheet| {
+            [
+                Stat::WeakeningResist,
+                Stat::PeriodicResist,
+                Stat::StunResist,
+            ]
+            .map(|s| stats.get(s))
+        };
+        assert_eq!(resists(&own), [41.0; 3]);
+        // Godsword: Vulnerability lowers all three by 15%.
+        let mut cursed = own;
+        let cuts = [14, 15, 16].map(|kind| effect(kind, 3, 0.85));
+        cursed.apply(&own, cuts.iter().map(|e| (e, 1)));
+        for value in resists(&cursed) {
+            assert!((value - 34.85).abs() < 1e-4);
+        }
     }
 
     #[test]
@@ -363,16 +442,18 @@ mod tests {
         let mut stats = StatSheet::default();
         assert_eq!(stats.skill_move_rate(), 1.0);
         let frostbite = effect(28, 3, 0.7);
-        stats.apply([(&frostbite, 1)]);
+        let own = stats;
+        stats.apply(&own, [(&frostbite, 1)]);
         assert!((stats.skill_move_rate() - 0.7).abs() < 1e-6);
         let rooted = effect(28, 4, 0.0);
-        stats.apply([(&rooted, 1)]);
+        stats.apply(&own, [(&rooted, 1)]);
         assert_eq!(stats.skill_move_rate(), MIN_SKILL_MOVE_RATE);
     }
 
     #[test]
     fn run_speed_slows_cut_the_base_and_bonuses_stay_separate() {
-        let mut stats = player_base(0, 1, &Default::default());
+        let own = player_base(0, 1, &Default::default());
+        let mut stats = own;
         assert_eq!(stats.get(Stat::RunSpeed), 120.0);
         let passives = [StatEffect {
             kind: 27,
@@ -383,7 +464,7 @@ mod tests {
         stats.apply_passives(&passives);
         let slow = effect(5, 4, 0.5);
         let skirmish = effect(25, 2, 30.0);
-        stats.apply([(&slow, 1), (&skirmish, 1)]);
+        stats.apply(&own, [(&slow, 1), (&skirmish, 1)]);
         assert_eq!(
             (
                 stats.get(Stat::RunSpeed),
@@ -396,26 +477,29 @@ mod tests {
 
     #[test]
     fn cuts_below_one_and_set_happens_first() {
-        let mut stats = sheet(100.0);
+        let own = sheet(100.0);
+        let mut stats = own;
         let effects = [effect(3, 3, 0.8), effect(3, 1, 50.0)];
-        stats.apply(effects.iter().map(|e| (e, 1)));
-        assert!((stats.get(Stat::Power) - 40.0).abs() < 1e-4);
+        stats.apply(&own, effects.iter().map(|e| (e, 1)));
+        // 50 less 20% of the own 100.
+        assert!((stats.get(Stat::Power) - 30.0).abs() < 1e-4);
     }
 
     #[test]
-    fn stacks_scale_each_change_and_damage_taken_starts_at_one() {
+    fn stacks_scale_each_change() {
         let mut stats = StatSheet::default();
-        let contagion = effect(104, 3, 1.2);
-        stats.apply([(&contagion, 2)]);
-        assert!((stats.get(Stat::DamageTaken) - 1.400002).abs() < 1e-6);
+        let own = stats;
+        let threat = effect(20, 3, 1.2);
+        stats.apply(&own, [(&threat, 2)]);
+        assert!((stats.get(Stat::Threat) - 1.400002).abs() < 1e-6);
         let unknown = effect(30, 2, 5.0);
         let before = stats;
-        stats.apply([(&unknown, 1)]);
+        stats.apply(&own, [(&unknown, 1)]);
         assert_eq!(stats, before);
     }
 
     #[test]
-    fn crit_heal_and_physical_magical_stats_flow_through_sheet() {
+    fn crit_and_physical_magical_stats_flow_through_sheet() {
         let mut stats = player_base(0, 1, &Default::default());
         let passives = [
             effect(19, 2, 0.06),
@@ -426,12 +510,9 @@ mod tests {
             effect(1009, 2, 2000.0),
         ];
         stats.apply_passives(&passives);
-        let heal_buff = effect(105, 3, 1.1);
-        stats.apply([(&heal_buff, 1)]);
         let base_phys_crit = tera_assets::class_stats(0).physical_critical_power;
         assert!((stats.get(Stat::CritPower) - 2.06).abs() < 1e-5);
         assert!((stats.get(Stat::HealPower) - 72.0).abs() < 1e-5);
-        assert!((stats.get(Stat::HealReceived) - 1.1).abs() < 1e-4);
         assert!((stats.get(Stat::PhysicalAttack) - 1500.0).abs() < 1e-5);
         assert!((stats.get(Stat::PhysicalCritPower) - (base_phys_crit + 0.04)).abs() < 1e-5);
         assert!((stats.get(Stat::PhysicalPiercing) - 4000.0).abs() < 1e-5);
@@ -457,7 +538,8 @@ mod tests {
         assert!((resolved.value - (-10_000.0)).abs() < 1e-3);
         let mut target = StatSheet::default();
         target.set(Stat::MagicalDefence, 30_000.0);
-        target.apply([(&resolved, 1)]);
+        let own = target;
+        target.apply(&own, [(&resolved, 1)]);
         assert!((target.get(Stat::MagicalDefence) - 20_000.0).abs() < 1e-3);
     }
 }

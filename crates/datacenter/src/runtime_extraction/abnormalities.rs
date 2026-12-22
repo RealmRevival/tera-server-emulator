@@ -33,8 +33,6 @@ pub(super) struct Abnormality {
     infinite: bool,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     kept_on_death: bool,
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
-    reaction_immunity: bool,
     /// Abnormalities that begin at a stack count (type 248).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     stack_triggers: Vec<crate::AbnormalityStackTrigger>,
@@ -42,6 +40,11 @@ pub(super) struct Abnormality {
     shield: i64,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     stat_effects: Vec<crate::StatEffect>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    skill_effects: Vec<crate::SkillEffect>,
+    /// Immunities as a bit mask (type 245, `method`).
+    #[serde(skip_serializing_if = "is_zero_u32")]
+    immunity: u32,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     ticks: Vec<AbnormalityTick>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -126,11 +129,12 @@ pub(super) fn abnormalities(doc: &Document) -> io::Result<Vec<Abnormality>> {
                     if kind == Effect::Marker.id() {
                         abnormality.marker = true;
                     }
-                    if kind == Effect::Immunity.id() {
-                        abnormality.reaction_immunity = attrs.integer("method", 0) == 16;
-                    }
                     if kind == Effect::Restraint.id() {
                         abnormality.blocks_skills = true;
+                    }
+                    if kind == Effect::Immunity.id() {
+                        abnormality.immunity |=
+                            u32::try_from(attrs.integer("method", 0)).unwrap_or(0);
                     }
                     if kind == Effect::SkillCooldown.id()
                         && matches!(attrs.integer("method", 0), 0 | 3)
@@ -245,6 +249,8 @@ pub(super) fn abnormalities(doc: &Document) -> io::Result<Vec<Abnormality>> {
                     .iter()
                     .any(|&value| value != 0)
                 || !abnormality.stat_effects.is_empty()
+                || !abnormality.skill_effects.is_empty()
+                || abnormality.immunity != 0
                 || !abnormality.ticks.is_empty()
                 || !abnormality.follow_ups.is_empty()
                 || !abnormality.companions.is_empty()
@@ -296,6 +302,10 @@ fn variation(id: i32, effect: i32, value: f64) -> Option<f64> {
     tera_assets::abnormality_effect_rule(id as u32, effect, value).map(|rule| rule.variation)
 }
 
+fn is_zero_u32(value: &u32) -> bool {
+    *value == 0
+}
+
 fn is_zero_i64(value: &i64) -> bool {
     *value == 0
 }
@@ -309,9 +319,40 @@ impl Abnormality {
         interval: i32,
         stat_link: Option<crate::StatLink>,
     ) {
+        // Effects read per skill or hit. The three multipliers mean the same under any method.
+        let skill_effect = match Effect::from_id(kind) {
+            Some(Effect::DamageTaken | Effect::HealReceived | Effect::DamageDealtMultiplier) => {
+                true
+            }
+            Some(Effect::CritChance) => matches!(method, 2 | 3),
+            Some(Effect::SkillMpCost) => true,
+            _ => false,
+        };
+        if skill_effect && let Ok(method) = u8::try_from(method) {
+            let id = self.id.unsigned_abs();
+            self.skill_effects.push(crate::SkillEffect {
+                kind: kind as u16,
+                method,
+                value,
+                target: tera_assets::abnormality_target(id).and_then(crate::PassiveTarget::parse),
+                range: tera_assets::abnormality_range(id, kind),
+            });
+            return;
+        }
+        // One effect for all three resistances.
+        if kind == Effect::DebuffResist.id() {
+            for each in [
+                Effect::WeakeningResist,
+                Effect::PeriodicResist,
+                Effect::StunResist,
+            ] {
+                self.accumulate(each.id(), method, value, interval, stat_link);
+            }
+            return;
+        }
         // Creature stats (max HP and MP, power, endurance, critical factor and resist, impact,
-        // balance, attack speed with 45 sharing 24's stat, damage taken and dealt) run through
-        // the runtime stat engine.
+        // balance, resistances, attack speed with 45 sharing 24's stat) run through the runtime
+        // stat engine.
         if matches!(
             Effect::from_id(kind),
             Some(
@@ -323,6 +364,9 @@ impl Abnormality {
                     | Effect::CritResist
                     | Effect::ImpactFactor
                     | Effect::BalanceFactor
+                    | Effect::WeakeningResist
+                    | Effect::PeriodicResist
+                    | Effect::StunResist
                     | Effect::CritPower
                     | Effect::Threat
                     | Effect::AttackSpeed
@@ -331,9 +375,6 @@ impl Abnormality {
                     | Effect::MoveSpeed
                     | Effect::CombatMoveSpeed
                     | Effect::MoveSpeedPercent
-                    | Effect::DamageTaken
-                    | Effect::HealReceived
-                    | Effect::DamageDealtMultiplier
                     | Effect::PhysicalAttack
                     | Effect::MagicalAttack
                     | Effect::PhysicalDefence

@@ -13,7 +13,8 @@ use crate::{
 };
 
 /// Builds `S_SKILL_LIST` combining level-granted skills with manually learned skills, keeping
-/// only the highest rank of each active skill family.
+/// only the highest rank of each active skill family. The notices of locked skill categories
+/// follow it.
 pub async fn skills(
     db: Database,
     catalog: Arc<RuntimeCatalog>,
@@ -22,6 +23,7 @@ pub async fn skills(
     let character = visit.character();
     let owner = character.Id;
     let (class, race, gender) = (character.Class, character.Race, character.Gender);
+    let locked = visit.locked_category_notices()?;
     let skills = catalog.granted_skills(class, character.Level, visit.template_id(), race, gender);
     with_database(db, move |db| {
         let mut present: HashSet<_> = skills.iter().map(|&(id, _)| id).collect();
@@ -42,7 +44,9 @@ pub async fn skills(
                 Active: active,
             })
             .collect();
-        Ok(vec![S_SKILL_LIST { Skills: skills }.encode()?])
+        let mut frames = vec![S_SKILL_LIST { Skills: skills }.encode()?];
+        frames.extend(locked);
+        Ok(frames)
     })
     .await
 }

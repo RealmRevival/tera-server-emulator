@@ -5,7 +5,11 @@ use std::io;
 use tera_database::{Container, Item, Store};
 use tera_datacenter::{EquipmentCombatStats, RuntimeCatalog};
 
-use crate::stat_sheet::{Stat, StatSheet};
+use crate::{
+    game::immunity::Immunity,
+    skill_effects::{self, Contact, RunningEffect},
+    stat_sheet::{Stat, StatSheet},
+};
 
 pub(crate) struct Inputs {
     pub gear: EquipmentCombatStats,
@@ -119,8 +123,14 @@ impl CombatStats {
 #[derive(Clone, Default)]
 pub(crate) struct IncomingStats {
     pub gear_defense: i32,
+    /// Class, level and equipment.
+    pub own: StatSheet,
+    /// The same after passivities.
     pub base: StatSheet,
-    pub effects: Vec<(tokio::time::Instant, tera_datacenter::StatEffect)>,
+    /// Stat effects with their stacks.
+    pub effects: Vec<(tokio::time::Instant, tera_datacenter::StatEffect, u32)>,
+    pub skill_effects: Vec<(tokio::time::Instant, RunningEffect)>,
+    pub immunities: Vec<(tokio::time::Instant, Immunity)>,
     /// Conditional damage-taken passivities (see [`crate::passive_conditions`]).
     pub guards: Vec<tera_datacenter::ConditionalPassive>,
     /// Flat damage absorbed by a held block (`DamageReduction`, passivity 109).
@@ -133,12 +143,35 @@ impl IncomingStats {
         let now = tokio::time::Instant::now();
         let mut sheet = self.base;
         sheet.apply(
+            &self.own,
             self.effects
                 .iter()
-                .filter(|(until, _)| *until > now)
-                .map(|(_, effect)| (effect, 1)),
+                .filter(|(until, ..)| *until > now)
+                .map(|(_, effect, stacks)| (effect, *stacks)),
         );
         sheet
+    }
+
+    /// Multiplier of the damage a hit does to the player.
+    pub fn damage_taken(&self, contact: Contact) -> f64 {
+        let now = tokio::time::Instant::now();
+        skill_effects::damage_taken(
+            self.skill_effects
+                .iter()
+                .filter(|(until, _)| *until > now)
+                .map(|(_, running)| running),
+            contact,
+        )
+    }
+
+    /// Immunities of the abnormalities still running.
+    pub fn immunity(&self) -> Immunity {
+        let now = tokio::time::Instant::now();
+        self.immunities
+            .iter()
+            .filter(|(until, _)| *until > now)
+            .map(|&(_, immunity)| immunity)
+            .collect()
     }
 
     /// Endurance from active abnormalities.
@@ -147,25 +180,22 @@ impl IncomingStats {
     }
 
     /// Damage of an estimated (non-formula) hit after defence and damage taken.
-    pub fn damage(&self, level: i32, damage: i64) -> i64 {
+    pub fn damage(&self, level: i32, damage: i64, contact: Contact) -> i64 {
         let level = i64::from(level.max(1));
         let endurance = i64::from(self.endurance_bonus());
         let endurance_defense = endurance * (80 + level * 15) / (50 + level * 2);
         let mitigation = (i64::from(self.gear_defense) + endurance_defense) / 4;
-        taken(&self.sheet(), damage.saturating_sub(mitigation).max(10))
+        scaled(
+            damage.saturating_sub(mitigation).max(10),
+            self.damage_taken(contact),
+        )
     }
 }
 
-/// `damage` scaled by the attacker's damage-dealt stat.
-pub(crate) fn dealt(sheet: &StatSheet, damage: i64) -> i64 {
-    let scaled = damage as f64 * sheet.get(Stat::DamageDealt).max(0.0);
-    (scaled.round() as i64).max(i64::from(damage > 0))
-}
-
-/// `damage` scaled by the target's damage-taken stat.
-pub(crate) fn taken(sheet: &StatSheet, damage: i64) -> i64 {
-    let scaled = damage as f64 * sheet.get(Stat::DamageTaken).max(0.0);
-    (scaled.round() as i64).max(i64::from(damage > 0))
+/// `damage` times `factor`; a hit keeps at least one point unless the factor is zero.
+pub(crate) fn scaled(damage: i64, factor: f64) -> i64 {
+    let scaled = damage as f64 * factor;
+    (scaled.round() as i64).max(i64::from(damage > 0 && factor > 0.0))
 }
 
 #[cfg(test)]
@@ -184,26 +214,34 @@ mod tests {
         };
         let mut defenses = IncomingStats {
             gear_defense: 160,
-            base: StatSheet::default(),
-            block_damage_reduction: 0,
-            guards: Vec::new(),
             effects: vec![
-                (now - Duration::from_secs(1), effect(4, 200.0)),
-                (now + Duration::from_secs(1), effect(4, 52.0)),
+                (now - Duration::from_secs(1), effect(4, 200.0), 1),
+                (now + Duration::from_secs(1), effect(4, 26.0), 2),
             ],
+            ..IncomingStats::default()
         };
-        assert_eq!(defenses.damage(1, 200), 137);
+        let contact = Contact {
+            categories: &[],
+            other: None,
+        };
+        assert_eq!(defenses.damage(1, 200, contact), 137);
         // Contagion-style debuff: 20% more damage taken.
-        defenses.effects.push((
-            now + Duration::from_secs(1),
-            tera_datacenter::StatEffect {
+        let contagion = RunningEffect {
+            effect: tera_datacenter::SkillEffect {
                 kind: 104,
                 method: 3,
                 value: 1.2,
-                stat_link: None,
+                target: None,
+                range: None,
             },
-        ));
-        assert_eq!(defenses.damage(1, 200), 164);
+            stacks: 1,
+            categories: Vec::new(),
+        };
+        defenses
+            .skill_effects
+            .push((now + Duration::from_secs(1), contagion));
+        assert_eq!(defenses.damage(1, 200, contact), 164);
+        assert_eq!((scaled(3, 0.01), scaled(3, 0.0)), (1, 0));
         assert_eq!(
             CombatStats::default().outgoing_damage(1, 0, 1.0, false),
             235

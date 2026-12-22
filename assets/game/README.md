@@ -8,7 +8,7 @@ Compact TSV tables for server gameplay balance and rules. The `tera-assets` crat
 | `area/item_sections.tsv` | Area sections with item rules: fence, height bounds and the enabled, disabled and sellable item lists. The server sends them on entering and leaving a section so territory-only items (such as Stepstone's Flare Gun) can be used. |
 | `quest/fixed_poses.tsv` | Hand-checked scene overrides. Keep the model pose by suppressing ambient movement and social animations for the matching template and shape. |
 | `progression/monster_exp.tsv` | Base kill XP rounded to whole points. Used for matching zone, template, shape and level when the client catalog has no positive XP. |
-| `combat/classes/stats.tsv` | Class power, endurance, attack speed, critical factor, resist and power, and directional critical adjustment |
+| `combat/classes/stats.tsv` | Class power, endurance, attack speed, critical factor, resist and power, directional critical adjustment, and resistance to abnormalities |
 | `combat/constants.tsv` | Named combat, recovery, loot and aggro constants |
 | `combat/level_adjust.tsv` | Damage and critical adjustment per level gap |
 | `combat/npc/critical.tsv` | NPC critical stats; the `0 0` row is the default for unlisted templates |
@@ -25,6 +25,9 @@ Compact TSV tables for server gameplay balance and rules. The `tera-assets` crat
 | `combat/abnormality_rules.tsv` | What the client data leaves out about abnormalities: most and first stacks, holder levels, a needed abnormality, refresh and overwrite flags, and the conditions that cancel them (`code` or `code:value`). Holds only client abnormalities that differ from the defaults; an unlisted one follows the defaults |
 | `combat/abnormality_effect_rules.tsv` | The server-side parameter (`variation`) of follow-ups (223), final HP changes (221) and companions (264), and the bounds of periodic changes (51, 52, 53), per abnormality, effect and value |
 | `combat/abnormality_stack_triggers.tsv` | Stacks at which an abnormality brings another one (248) |
+| `combat/abnormality_ranges.tsv` | `min` and `max` of healing received (type 105: bounds of the running product) and of damage dealt (type 162: a factor rolled per hit) |
+| `combat/abnormality_targets.tsv` | Creatures the hit effects of an abnormality are limited to (`any` monster, `player`, or one size); unlisted ones work on everyone |
+| `combat/skills/locked_categories.tsv` | Skill categories that need an abnormality of type 209. Only those whose unlocking abnormalities the server applies; the historical server locks 20 more |
 | `combat/skills/projectiles.tsv` | Flying `ProjectileSkill` launches (`slug_skill_id`, launch delay, speed, range, radius, detach offset, piercing) for server-spawned `userslug` projectiles |
 | `combat/resources/stamina.tsv` | Class resource maximum, tick and recovery rates (negative: decay), with level-dependent maximums, the abnormality held while full and whether death empties it |
 | `combat/resources/mana.tsv` | Class mana management mode, heartbeat cycle, recovery or decay amount, and decay delays |

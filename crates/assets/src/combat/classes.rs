@@ -15,6 +15,8 @@ pub struct ClassStats {
     pub magical_critical_power: f64,
     /// Critical chance multiplier when hit from the front, side and back.
     pub direction_adjust: [f64; 3],
+    /// Resistance to weakening effects, periodic damage and stuns alike.
+    pub abnormality_resist: f64,
 }
 
 pub(crate) fn classes() -> &'static [ClassStats] {
@@ -33,6 +35,7 @@ pub(crate) fn classes() -> &'static [ClassStats] {
                 physical_critical_power: row.get(8),
                 magical_critical_power: row.get(9),
                 direction_adjust: [row.get(10), row.get(11), row.get(12)],
+                abnormality_resist: row.get(13),
             });
         }
         classes

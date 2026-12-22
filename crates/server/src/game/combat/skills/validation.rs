@@ -93,9 +93,10 @@ pub(super) fn prepare_cast(
         .cloned();
 
     let mp_cost = skill_info.as_ref().map_or(0, |s| {
-        s.mp_cost
-            .saturating_add(visit.crest_skill_modifiers(&s.categories).1)
-            .max(0)
+        let cost = s
+            .mp_cost
+            .saturating_add(visit.crest_skill_modifiers(&s.categories).1);
+        visit.abnormality_mp_cost(&s.categories, cost).max(0)
     });
     // A share of maximum HP never kills: it leaves at least 1 HP.
     let hp_rate = skill_info.as_ref().map_or(0.0, |s| s.hp_cost_rate);
@@ -123,7 +124,8 @@ pub(super) fn prepare_cast(
         ];
         return Ok(None);
     }
-    let blocked = visit.skill_blocked(skill_info.as_ref().map_or(&[][..], |s| &s.categories));
+    let categories = skill_info.as_ref().map_or(&[][..], |s| &s.categories);
+    let blocked = visit.skill_blocked(categories) || visit.skill_locked(categories);
     if blocked
         || hp_cost >= vitals.hp
         || mp_cost > vitals.mp

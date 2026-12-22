@@ -394,6 +394,44 @@ pub fn skill_hit_window(
         .get(&(template, skill, category))
 }
 
+/// Creatures the hit-time effects of abnormality `id` are limited to, as `Abnormal@mobSize`
+/// names them (`combat/abnormality_targets.tsv`); `None` for everyone.
+pub fn abnormality_target(id: u32) -> Option<&'static str> {
+    static TABLE: OnceLock<HashMap<u32, &'static str>> = OnceLock::new();
+    TABLE
+        .get_or_init(|| {
+            rows(crate::tables::ABNORMALITY_TARGETS)
+                .map(|row| (row.get(0), row.text(1)))
+                .collect()
+        })
+        .get(&id)
+        .copied()
+}
+
+/// `min` and `max` of the effect `kind` of abnormality `id` (`combat/abnormality_ranges.tsv`).
+pub fn abnormality_range(id: u32, kind: i32) -> Option<[f32; 2]> {
+    static TABLE: OnceLock<HashMap<(u32, i32), [f32; 2]>> = OnceLock::new();
+    TABLE
+        .get_or_init(|| {
+            rows(crate::tables::ABNORMALITY_RANGES)
+                .map(|row| ((row.get(0), row.get(1)), [row.get(2), row.get(3)]))
+                .collect()
+        })
+        .get(&(id, kind))
+        .copied()
+}
+
+/// Skill categories nobody may use unless an abnormality unlocks them
+/// (`combat/skills/locked_categories.tsv`).
+pub fn locked_skill_categories() -> &'static [i32] {
+    static TABLE: OnceLock<Vec<i32>> = OnceLock::new();
+    TABLE.get_or_init(|| {
+        rows(crate::tables::LOCKED_SKILL_CATEGORIES)
+            .map(|row| row.get(0))
+            .collect()
+    })
+}
+
 /// Authored air-reaction (knockup / aerial chain) rule for a player skill targeting.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SkillAirReaction {

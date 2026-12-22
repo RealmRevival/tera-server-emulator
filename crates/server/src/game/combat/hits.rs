@@ -136,6 +136,7 @@ pub(super) async fn resolve_skill_hits(
     let mut struck_at: Vec<Struck> = Vec::new();
     let active_passivities = visit.active_passivity_ids();
     let passives = visit.conditional_passives();
+    let skill_effects = visit.skill_effects();
     let skill_categories = skill_info.map_or(&[][..], |skill| skill.categories.as_slice());
     // Extracted targetings carry their areas and `Effect@atk`, so a zero power is authored, not
     // missing data.
@@ -293,6 +294,10 @@ pub(super) async fn resolve_skill_hits(
                 target_in_reaction: ctx.in_reaction,
                 target_airborne: ctx.airborne,
             });
+        let contact = crate::skill_effects::Contact {
+            categories: skill_categories,
+            other: attack_ctx.as_ref().and_then(|attack| attack.target_size),
+        };
         let defender = (spec.power > 0.0)
             .then(|| npcs.lock().defender(space, target_id, xyz))
             .flatten();
@@ -326,7 +331,9 @@ pub(super) async fn resolve_skill_hits(
                     spec.targeting_index,
                 ),
                 critical_passives: attack_ctx.as_ref().map_or_else(Default::default, |attack| {
-                    crate::passive_conditions::critical_chance(&passives, attack)
+                    crate::passive_conditions::critical_chance(&passives, attack).plus(
+                        crate::skill_effects::critical_chance(&skill_effects, contact),
+                    )
                 }),
                 direction,
             };
@@ -353,9 +360,12 @@ pub(super) async fn resolve_skill_hits(
                 is_crit,
             )
         };
-        let damage = crate::stats::dealt(&sheet, damage);
         let damage = match attack_ctx {
             Some(ref attack) => {
+                let mut roll =
+                    crate::damage::SplitMix((u64::from(hit_id) << 32) ^ target_id ^ skill_id);
+                let dealt = crate::skill_effects::damage_dealt(&skill_effects, contact, &mut roll);
+                let damage = crate::stats::scaled(damage, dealt);
                 let scale = crate::passive_conditions::outgoing(&passives, attack, 0.0);
                 ((damage as f64 * scale).round() as i64).max(i64::from(damage > 0))
             }

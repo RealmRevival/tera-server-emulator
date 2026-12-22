@@ -256,11 +256,7 @@ async fn use_configured_item(
     let effect = effect.unwrap_or_default();
     let mut vitals = visit.vitals();
     let hp_gain = if effect.hp_diff > 0 {
-        let heal_received = visit
-            .stat_sheet()
-            .get(crate::stat_sheet::Stat::HealReceived)
-            .max(0.0);
-        (f64::from(effect.hp_diff) * heal_received).round() as i64
+        (f64::from(effect.hp_diff) * visit.healing_received()).round() as i64
     } else {
         i64::from(effect.hp_diff)
     };

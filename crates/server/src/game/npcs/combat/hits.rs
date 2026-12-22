@@ -37,6 +37,8 @@ pub(super) fn resolve_attack_hit(
                     .skill_hit_invincibility
                     .as_ref()
                     .is_some_and(|window| window.blocks(impact.at, &attack.categories))
+                && !((impact.power > 0.0 || impact.damage > 0)
+                    && target.incoming_stats.immunity().ignores_attacks())
                 && attack.reaches(impact, player_body([target.x, target.y, target.z]))
         })
         .map(|target| {
@@ -61,6 +63,18 @@ pub(super) fn resolve_attack_hit(
         victims.truncate(max_targets);
     }
 
+    let own_effects = catalog.map_or_else(Vec::new, |catalog| {
+        npc.skill_effects(Instant::now(), catalog)
+    });
+    // The hit as the struck player sees it, and as the attacker does.
+    let attacked = crate::skill_effects::Contact {
+        categories: &attack.categories,
+        other: Some(npc.template.size),
+    };
+    let attacking = crate::skill_effects::Contact {
+        other: None,
+        ..attacked
+    };
     let mut outcome = PlayerHits::default();
     for (player_id, _) in victims {
         let Some(target) = online.players.get_mut(&player_id) else {
@@ -98,6 +112,7 @@ pub(super) fn resolve_attack_hit(
         let hit_id = *next_hit_id;
         let before_hp = target.hp;
         let sheet = target.incoming_stats.sheet();
+        let immunity = target.incoming_stats.immunity();
         let damage = if impact.power > 0.0 {
             let defender = crate::damage::Defender::player(
                 target.class,
@@ -113,7 +128,7 @@ pub(super) fn resolve_attack_hit(
                 damage_type: tera_datacenter::DamageType::None,
                 ignore_defence_rate: 0.0,
                 critical_rate: 1.0,
-                critical_passives: Default::default(),
+                critical_passives: crate::skill_effects::critical_chance(&own_effects, attacking),
                 direction: crate::damage::Direction::from_positions(
                     target_xyz,
                     target.heading,
@@ -143,10 +158,19 @@ pub(super) fn resolve_attack_hit(
                     self_in_reaction: target.reaction.is_some(),
                 },
             );
-            let amount = (amount as f64 * guards).round() as i64;
-            crate::stats::taken(&sheet, amount.max(i64::from(amount > 0)))
+            let dealt = crate::skill_effects::damage_dealt(
+                &own_effects,
+                attacking,
+                &mut crate::damage::SplitMix(seed.rotate_left(17)),
+            );
+            crate::stats::scaled(
+                crate::stats::scaled(amount, dealt * guards),
+                target.incoming_stats.damage_taken(attacked),
+            )
         } else if impact.damage > 0 {
-            target.incoming_stats.damage(target.level, impact.damage)
+            target
+                .incoming_stats
+                .damage(target.level, impact.damage, attacked)
         } else {
             // The area only applies effects.
             0
@@ -173,7 +197,10 @@ pub(super) fn resolve_attack_hit(
         {
             let _ = target.mailbox.try_send(frame);
         }
-        let damage = target.damage_guard.limit(damage - absorbed, target.hp);
+        // Such a hit still lands and drains shields.
+        let unharmed = damage > 0 && immunity.blocks_hit_damage();
+        let damage = if unharmed { 0 } else { damage - absorbed };
+        let damage = target.damage_guard.limit(damage, target.hp);
         target.hp = (target.hp - damage).max(0);
         // The first hit since the stance ended wakes the session to start combat, after the
         // hit frames below.
@@ -195,7 +222,7 @@ pub(super) fn resolve_attack_hit(
         let target_work_mailbox = target.work_mailbox.clone();
         let reaction = attack
             .reaction_skill_id
-            .filter(|_| applied > 0 && !died)
+            .filter(|_| applied > 0 && !died && !immunity.blocks_reactions())
             .and_then(|skill| {
                 crate::online::Reaction::new(hit_id, npc_xyz, target_xyz)
                     .map(|state| (skill, state))
@@ -209,7 +236,7 @@ pub(super) fn resolve_attack_hit(
             npc.broadcast(online, &frame);
         }
         // A fully absorbed hit still lands: the client shows the hit and the absorb text.
-        if applied > 0 || absorbed > 0 {
+        if applied > 0 || absorbed > 0 || unharmed {
             tracing::debug!(
                 target: "combat",
                 "NPC {}:{} (gid={:#x}) hit player {} for {} at npc=({:.0},{:.0},{:.0}) player=({:.0},{:.0},{:.0})",
@@ -269,10 +296,13 @@ pub(super) fn resolve_attack_hit(
                 npc.broadcast(online, &hp_pkt);
             }
         }
-        if applied > 0 || absorbed > 0 || impact.power <= 0.0 {
+        if applied > 0 || absorbed > 0 || unharmed || impact.power <= 0.0 {
             outcome.landed = true;
             if !died && !attack.target_abnormalities.is_empty() {
                 for &abn_id in &attack.target_abnormalities {
+                    if catalog.is_some_and(|catalog| immunity.refuses(catalog, abn_id)) {
+                        continue;
+                    }
                     let duration_ms = catalog
                         .and_then(|cat| cat.abnormality_duration(abn_id))
                         .unwrap_or(10_000);
@@ -371,6 +401,7 @@ pub(super) fn npc_hits(
             attacker: npc.game_id,
             target,
             skill_id: attack.skill_id,
+            categories: attack.categories.clone(),
             damage: impact.damage,
             power: impact.power,
             stats: attack.attacker,

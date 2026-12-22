@@ -192,6 +192,7 @@ fn a_guard_attacks_a_nearby_monster_which_fights_back_without_killing_it() {
         skill_id: 1101,
         damage: 1_000_000,
         power: 0.0,
+        categories: Vec::new(),
         stats: crate::damage::Attacker::npc(99, 5022, 5, 0.0),
         from: [150.0, 0.0, 0.0],
     };

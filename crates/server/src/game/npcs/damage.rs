@@ -57,19 +57,30 @@ impl NpcRegistry {
             return None;
         }
         let now = Instant::now();
-        // A scripted invincibility (the Argon Predator's argon spike phase) blocks the damage
-        // but the hit still draws the NPC's attention.
-        let immune = self
+        // Some immunities ignore the whole attack. Others (the Argon Predator's argon spike
+        // phase) lose no HP, but the hit still draws the NPC's attention.
+        let immunity = self
             .catalog
             .as_deref()
-            .is_some_and(|catalog| npc.immune(now, catalog));
+            .map_or_else(Default::default, |catalog| npc.immunity(now, catalog));
+        if damage.is_some() && immunity.ignores_attacks() {
+            return None;
+        }
         // Damage-taken abnormalities (vulnerability debuffs, `0` for invulnerability).
-        let damage = damage.map(|damage| match self.catalog.as_deref() {
-            Some(catalog) => crate::stats::taken(&npc.stat_sheet(now, catalog), damage.max(1)),
-            None => damage.max(1),
+        let damage = damage.map(|damage| {
+            let taken = self.catalog.as_deref().map_or(1.0, |catalog| {
+                crate::skill_effects::damage_taken(
+                    &npc.skill_effects(now, catalog),
+                    crate::skill_effects::Contact {
+                        categories: source.skill_categories,
+                        other: None,
+                    },
+                )
+            });
+            crate::stats::scaled(damage.max(1), taken)
         });
         let applied_damage = match damage {
-            Some(damage) if !immune => npc.absorb(damage).min(npc.hp),
+            Some(damage) if !immunity.blocks_hit_damage() => npc.absorb(damage).min(npc.hp),
             _ => 0,
         };
         npc.last_player_attacker = Some(attacker_char_id);
@@ -132,7 +143,7 @@ impl NpcRegistry {
     }
 
     /// Applies a skill's abnormality to a living NPC and returns the frames its viewers need;
-    /// none when the NPC is gone or does not take the abnormality.
+    /// none when the NPC is gone, immune or does not take the abnormality.
     pub fn apply_skill_abnormality(
         &mut self,
         space: WorldSpace,
@@ -152,9 +163,13 @@ impl NpcRegistry {
         ) else {
             return Vec::new();
         };
+        let now = Instant::now();
+        if npc.immunity(now, &catalog).refuses(&catalog, id) {
+            return Vec::new();
+        }
         let by = super::events::Applied {
             catalog: &catalog,
-            now: Instant::now(),
+            now,
             source,
             caster: caster_stats,
         };
@@ -223,6 +238,13 @@ impl NpcRegistry {
             npc.template.key.template_id,
         )?;
         let now = Instant::now();
+        if self
+            .catalog
+            .as_deref()
+            .is_some_and(|catalog| npc.immunity(now, catalog).blocks_reactions())
+        {
+            return None;
+        }
         let was_airborne = npc.air_reaction.is_some_and(|air| air.is_airborne(now));
         if !was_airborne && !rule.can_start {
             return None;

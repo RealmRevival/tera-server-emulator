@@ -1,7 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 use super::*;
-use crate::abnormality_rules::{self as rules, Admission, EndReason, MAX_CHAIN};
+use crate::{
+    abnormality_rules::{self as rules, Admission, EndReason, MAX_CHAIN},
+    game::immunity::Immunity,
+    skill_effects::{Contact, RunningEffect},
+};
 use tera_assets::{CancelCondition, abnormality_rule};
 
 /// Who puts an abnormality on an NPC, when, and by which catalog.
@@ -16,14 +20,31 @@ pub(in crate::game::npcs) struct Applied<'a> {
 }
 
 impl SpawnedNpc {
-    /// Holds an abnormality that blocks damage (`Immunity`). One against reactions only, such as
-    /// the companion of a lift, does not.
-    pub(in crate::game::npcs) fn immune(&self, now: Instant, catalog: &RuntimeCatalog) -> bool {
-        self.abnormalities.iter().any(|&(id, until)| {
-            until > now
-                && catalog.abnormality_has_effect(id, AbnormalityEffectType::Immunity)
-                && !catalog.abnormality_stats(id).reaction_immunity
-        })
+    fn running(&self, now: Instant) -> impl Iterator<Item = u32> + '_ {
+        self.abnormalities
+            .iter()
+            .filter(move |&&(_, until)| until > now)
+            .map(|&(id, _)| id)
+    }
+
+    /// What the running abnormalities protect the NPC from.
+    pub(in crate::game::npcs) fn immunity(
+        &self,
+        now: Instant,
+        catalog: &RuntimeCatalog,
+    ) -> Immunity {
+        Immunity::of(catalog, self.running(now))
+    }
+
+    /// What the running abnormalities do to the NPC's hits and to those it takes.
+    pub(in crate::game::npcs) fn skill_effects(
+        &self,
+        now: Instant,
+        catalog: &RuntimeCatalog,
+    ) -> Vec<RunningEffect> {
+        self.running(now)
+            .flat_map(|id| crate::skill_effects::running(catalog, id, self.abnormality_stacks(id)))
+            .collect()
     }
 
     /// What the abnormalities running at `now` allow.
@@ -32,16 +53,13 @@ impl SpawnedNpc {
         now: Instant,
         catalog: &RuntimeCatalog,
     ) -> NpcEffects {
-        let running = || {
-            self.abnormalities
-                .iter()
-                .filter(move |&&(_, until)| until > now)
-                .map(|&(id, _)| id)
-        };
         NpcEffects {
-            stunned: running()
+            stunned: self
+                .running(now)
                 .any(|id| catalog.abnormality_has_effect(id, AbnormalityEffectType::Stun)),
-            silenced: running().any(|id| catalog.abnormality_blocks_skill(id, &[])),
+            silenced: self
+                .running(now)
+                .any(|id| catalog.abnormality_blocks_skill(id, &[])),
             skill_move_rate: self.stat_sheet(now, catalog).skill_move_rate() as f32,
         }
     }
@@ -54,10 +72,8 @@ impl SpawnedNpc {
     ) -> StatSheet {
         let mut sheet = StatSheet::default();
         let resolved: Vec<(tera_datacenter::StatEffect, u32)> = self
-            .abnormalities
-            .iter()
-            .filter(|&&(_, until)| until > now)
-            .flat_map(|&(id, _)| {
+            .running(now)
+            .flat_map(|id| {
                 let stacks = self.abnormality_stacks(id);
                 self.abnormality_overrides
                     .get(&id)
@@ -66,7 +82,11 @@ impl SpawnedNpc {
                     .map(move |&effect| (effect, stacks))
             })
             .collect();
-        sheet.apply(resolved.iter().map(|(effect, stacks)| (effect, *stacks)));
+        let own = sheet;
+        sheet.apply(
+            &own,
+            resolved.iter().map(|(effect, stacks)| (effect, *stacks)),
+        );
         sheet
     }
 
@@ -335,7 +355,16 @@ impl SpawnedNpc {
         if reason == EndReason::Expired
             && let Some(change) = catalog.abnormality_hp_on_end(id)
         {
+            let held = self.abnormalities.iter().map(|&(id, _)| id);
+            let unharmed = Immunity::of(catalog, held).blocks_periodic_damage();
+            let method = change.method;
             let change = change.amount(self.hp, self.max_hp, stacks);
+            // Method 1 sets HP, which is no damage.
+            let change = if unharmed && method != 1 {
+                change.max(0)
+            } else {
+                change
+            };
             let change = if change < 0 {
                 -self.absorb(change.saturating_neg())
             } else {
@@ -444,20 +473,21 @@ impl SpawnedNpc {
         if due.is_empty() {
             return false;
         }
-        let immune = self.immune(now, catalog);
-        let heal_received = self
-            .stat_sheet(now, catalog)
-            .get(crate::stat_sheet::Stat::HealReceived)
-            .max(0.0);
+        let unharmed = self.immunity(now, catalog).blocks_periodic_damage();
+        let heal_received = crate::skill_effects::healing_received(
+            &self.skill_effects(now, catalog),
+            Contact::HEALING,
+        );
         let mut hurt = false;
         for (tick, stacks) in due {
             let change = tick.amount(self.max_hp, stacks);
             let change = if change >= 0 {
                 (change as f64 * heal_received).round() as i64
+            } else if unharmed {
+                0
             } else {
                 hurt = true;
-                let damage = self.absorb(change.saturating_neg());
-                if immune { 0 } else { -damage }
+                -self.absorb(change.saturating_neg())
             };
             self.hp = self.hp.saturating_add(change).clamp(0, self.max_hp);
         }

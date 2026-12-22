@@ -42,6 +42,7 @@ pub(super) struct PendingNpcHit {
     pub(super) attacker: u64,
     pub(super) target: u64,
     pub(super) skill_id: u64,
+    pub(super) categories: Vec<i32>,
     pub(super) damage: i64,
     pub(super) power: f64,
     pub(super) stats: crate::damage::Attacker,
@@ -138,7 +139,13 @@ impl NpcRegistry {
             .flatten();
         self.next_hit_id = self.next_hit_id.wrapping_add(1).max(1);
         let hit_id = self.next_hit_id;
-        let immune = self.catalog.clone();
+        let catalog = self.catalog.clone();
+        let (own_effects, attacker_size) = (
+            catalog
+                .as_deref()
+                .map_or_else(Vec::new, |catalog| attacker.skill_effects(now, catalog)),
+            attacker.template.size,
+        );
         let Some(target) = self
             .npcs
             .get_mut(&hit.target)
@@ -146,6 +153,18 @@ impl NpcRegistry {
         else {
             return;
         };
+        let target_size = target.template.size;
+        let immunity = catalog
+            .as_deref()
+            .map_or_else(Default::default, |catalog| target.immunity(now, catalog));
+        if immunity.ignores_attacks() {
+            return;
+        }
+        let seen_from = |other| crate::skill_effects::Contact {
+            categories: &hit.categories,
+            other: Some(other),
+        };
+        let seed = (u64::from(hit_id) << 32) ^ hit.attacker ^ hit.skill_id;
         let amount = match defender {
             Some((defender, direction)) => {
                 let roll = crate::damage::Hit {
@@ -155,30 +174,43 @@ impl NpcRegistry {
                     damage_type: tera_datacenter::DamageType::None,
                     ignore_defence_rate: 0.0,
                     critical_rate: 1.0,
-                    critical_passives: Default::default(),
+                    critical_passives: crate::skill_effects::critical_chance(
+                        &own_effects,
+                        seen_from(target_size),
+                    ),
                     direction,
                 };
-                let seed = (u64::from(hit_id) << 32) ^ hit.attacker ^ hit.skill_id;
-                crate::damage::resolve(
+                let amount = crate::damage::resolve(
                     &hit.stats,
                     &defender,
                     &roll,
                     &mut crate::damage::SplitMix(seed),
                 )
-                .amount
+                .amount;
+                let dealt = crate::skill_effects::damage_dealt(
+                    &own_effects,
+                    seen_from(target_size),
+                    &mut crate::damage::SplitMix(seed.rotate_left(17)),
+                );
+                crate::stats::scaled(amount, dealt)
             }
             None => hit.damage,
         };
-        let immune = immune
-            .as_deref()
-            .is_some_and(|catalog| target.immune(now, catalog));
+        let taken = catalog.as_deref().map_or(1.0, |catalog| {
+            crate::skill_effects::damage_taken(
+                &target.skill_effects(now, catalog),
+                seen_from(attacker_size),
+            )
+        });
         // Guards and companions are not meant to fall: their HP stops at 1.
         // A player's summon falls like any fighter.
         let floor = i64::from(target.template.is_villager && target.player_owner.is_none());
-        let applied = if immune {
+        let applied = if immunity.blocks_hit_damage() {
             0
         } else {
-            target.absorb(amount.max(1)).min((target.hp - floor).max(0))
+            target
+                .absorb(crate::stats::scaled(amount.max(1), taken))
+                .min((target.hp - floor).max(0))
         };
         target.hp -= applied;
         if let Ok(frame) = (S_EACH_SKILL_RESULT {

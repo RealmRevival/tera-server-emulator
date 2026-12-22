@@ -23,6 +23,7 @@ use tokio::io::AsyncWriteExt;
 
 mod abnormalities;
 mod abnormality_lifecycle;
+mod abnormality_stats;
 mod combat;
 mod duels;
 mod fallback_usage;
