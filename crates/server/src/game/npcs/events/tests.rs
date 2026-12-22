@@ -132,6 +132,7 @@ fn player(
         visible_npcs: registry.npcs.keys().copied().collect(),
         shields: Default::default(),
         damage_guard: Default::default(),
+        flying: false,
         reaction: None,
         skill_hit_invincibility: None,
         block: Default::default(),

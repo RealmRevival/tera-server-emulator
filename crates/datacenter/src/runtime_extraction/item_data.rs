@@ -341,7 +341,11 @@ fn read_effects(
                             }
                             "Teleport" => {
                                 if let Some(target) = recall_target(&attrs, regions) {
-                                    effect.recall = Some(Recall { cast_ms, target });
+                                    effect.recall = Some(Recall {
+                                        cast_ms,
+                                        peace_only: false,
+                                        target,
+                                    });
                                 }
                             }
                             _ => {}
@@ -407,6 +411,18 @@ fn item_use_row(
     {
         return None;
     }
+    let mut effect = link_effects
+        .get(&link_skill_id)
+        .cloned()
+        .unwrap_or_default();
+    if let Some(recall) = &mut effect.recall {
+        // The list names the statuses that may use the item; a fight is `COMBAT`.
+        let allowed = row.text("requiredUserStatus");
+        recall.peace_only = !allowed.is_empty()
+            && !allowed
+                .split(';')
+                .any(|status| status.eq_ignore_ascii_case("COMBAT"));
+    }
     Some(ItemUse {
         template_id: id,
         name: name.map_or_else(|| format!("Item #{id}"), str::to_owned),
@@ -414,10 +430,7 @@ fn item_use_row(
         combat_item_type: combat_item_type.to_owned(),
         link_skill_id,
         vehicle_id: mount_vehicles.get(&link_skill_id).copied().unwrap_or(0),
-        effect: link_effects
-            .get(&link_skill_id)
-            .cloned()
-            .unwrap_or_default(),
+        effect,
     })
 }
 

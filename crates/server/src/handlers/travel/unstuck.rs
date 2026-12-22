@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! "Unstuck" of the system menu (`C_MAIN_MENU_COMMAND_EXEC`). The client asks where it leads,
 //! requests contract 16 after a yes, counts down (`WorldData/NearTown@countDownSec`, 10 s) and
-//! reports the end; the player then goes to the revive point of the section.
+//! reports the end; the player then goes to the revive point of the section. The beginning of a
+//! fight ends the contract.
 
-use std::io;
+use std::{io, time::Duration};
 
 use tera_assets::RevivePoint;
 use tera_protocol::{packets::*, wire::Packet};
@@ -16,6 +17,10 @@ const UNSTUCK: i32 = 1;
 const ASK: i32 = 0;
 const COUNT_DOWN: i32 = 1;
 const LEAVE: i32 = 2;
+/// The least time between the start of the countdown and its end: the client's ten seconds, less
+/// one for the way of the packets. The historical server trusted the client here; this check is
+/// the emulator's.
+const COUNTDOWN: Duration = Duration::from_secs(9);
 
 fn town(visit: &Visit) -> Option<RevivePoint> {
     let (zone, xyz) = visit.location();
@@ -47,14 +52,17 @@ pub(super) async fn command(
     match (request.Menu, request.Action) {
         (UNSTUCK, ASK) => step(visit, ASK),
         (UNSTUCK, LEAVE) => {
-            let counting = visit
-                .contracts
-                .travel
-                .is_some_and(|open| matches!(open.offer, Offer::Unstuck));
-            if !counting || visit.vitals().hp <= 0 {
+            let counted = visit.contracts.travel.is_some_and(|open| {
+                matches!(open.offer, Offer::Unstuck) && open.opened.elapsed() >= COUNTDOWN
+            });
+            if !counted {
                 return Ok(Vec::new());
             }
             let mut frames = close(visit)?;
+            if super::occupied(visit) || visit.combat.in_combat() {
+                frames.extend(system_message("SMT_ESCAPE_FAILED_BUSY", &[])?);
+                return Ok(frames);
+            }
             if let Some(town) = town(visit) {
                 let heading = visit.heading();
                 frames.extend(

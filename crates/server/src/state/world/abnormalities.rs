@@ -146,6 +146,9 @@ impl Visit {
             match tick.resource {
                 tera_datacenter::TickResource::Hp => {
                     let mut change = tick.amount(vitals.max_hp);
+                    if self.flying() {
+                        change = change.max(0);
+                    }
                     if change > 0 {
                         change = (change as f64 * heal_received).round() as i64;
                     }
@@ -373,7 +376,9 @@ impl Visit {
                 for change in hp_changes {
                     let next = change.apply(vitals.hp, vitals.max_hp);
                     let delta = next - vitals.hp;
-                    vitals.hp = if delta < 0 {
+                    vitals.hp = if delta < 0 && self.flying() {
+                        vitals.hp
+                    } else if delta < 0 {
                         vitals.hp - self.damage_guard.limit(-delta, vitals.hp)
                     } else {
                         next

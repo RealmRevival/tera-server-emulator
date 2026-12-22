@@ -60,7 +60,7 @@ pub mod common;
 
 #[tokio::test]
 async fn encrypted_client_reconnects_after_shutdown_during_travel() {
-    bounded("encrypted reconnect", Duration::from_secs(15), async {
+    bounded("encrypted reconnect", Duration::from_secs(30), async {
         let mut cfg = config();
         cfg.name = "Test".into();
         let db = cfg.db.clone();

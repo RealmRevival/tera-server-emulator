@@ -204,6 +204,7 @@ fn flight_paths(doc: &Document) -> io::Result<Vec<FlightPath>> {
                 if let Some(stage) = flight_stage(doc, stage, &continents)? {
                     let path = paths.entry(id).or_insert(FlightPath {
                         id,
+                        dungeon: false,
                         stages: Vec::new(),
                     });
                     let place = if arrival { path.stages.len() } else { 0 };
@@ -212,7 +213,25 @@ fn flight_paths(doc: &Document) -> io::Result<Vec<FlightPath>> {
             }
         }
     }
+    let dungeons = dungeons(doc)?;
+    for path in paths.values_mut() {
+        path.dungeon = path
+            .stages
+            .last()
+            .is_some_and(|stage| dungeons.contains(&stage.continent));
+    }
     Ok(paths.into_values().collect())
+}
+
+/// The continents that are dungeons (`Continent@channelType`).
+fn dungeons(doc: &Document) -> io::Result<HashSet<i32>> {
+    let mut dungeons = HashSet::new();
+    rows(doc, "ContinentData", |row| {
+        if row.text("channelType") == "dungeon" {
+            dungeons.insert(row.integer("id", 0));
+        }
+    })?;
+    Ok(dungeons)
 }
 
 fn flight_stage(
@@ -262,12 +281,7 @@ fn flight_stage(
 }
 
 fn destinations(doc: &Document) -> io::Result<Vec<TeleportDestination>> {
-    let mut dungeons = HashSet::new();
-    rows(doc, "ContinentData", |row| {
-        if row.text("channelType") == "dungeon" {
-            dungeons.insert(row.integer("id", 0));
-        }
-    })?;
+    let dungeons = dungeons(doc)?;
     let mut destinations = BTreeMap::new();
     for sheet in sheets(doc, "TeleportData")? {
         for list in doc.children(sheet)? {

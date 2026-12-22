@@ -126,6 +126,9 @@ pub(super) async fn read(
     if !holds(db, visit, item, db_id).await? {
         return system_message("SMT_NO_ITEM", &[]).map(Some);
     }
+    if recall.peace_only && visit.combat.in_combat() {
+        return system_message("SMT_BATTLE_CANT_USE_ITEM_THIS_STATUS", &[]).map(Some);
+    }
     if destination(visit, recall.target).is_none() {
         return system_message("SMT_TOWN_TELEPORT_CANT_USE", &[]).map(Some);
     }

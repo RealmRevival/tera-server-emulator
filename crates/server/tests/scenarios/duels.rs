@@ -47,7 +47,7 @@ async fn ask(alice: &mut TestClient, boris: &mut TestClient) -> i32 {
     request.Id
 }
 
-async fn begin(alice: &mut TestClient, boris: &mut TestClient) {
+pub(super) async fn begin(alice: &mut TestClient, boris: &mut TestClient) {
     let id = ask(alice, boris).await;
     boris.send(C_ACCEPT_CONTRACT { Type: DUEL, Id: id }).await;
     for client in [&mut *alice, &mut *boris] {

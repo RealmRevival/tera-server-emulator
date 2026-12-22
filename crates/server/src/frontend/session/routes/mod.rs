@@ -39,6 +39,10 @@ pub(super) async fn run(
     code: u16,
     packet: &mut Vec<u8>,
 ) -> io::Result<Outcome> {
+    let flying = session.visit.as_ref().is_some_and(world::Visit::flying);
+    if flying && refused_in_flight(handler, code) {
+        return Ok(Handled);
+    }
     match handler {
         Handler::SelectUser => select_user(session, ctx, packet).await,
         Handler::WorldVisit => world_visit(session, ctx, code, packet).await,
@@ -83,6 +87,25 @@ pub(super) async fn run(
         Handler::Handshake => handshake(session, ctx, code, packet).await,
         Handler::Ignore => Ok(Handled),
     }
+}
+
+/// What a player on a Pegasus cannot do. Location reports are late ones from before the client
+/// learned of the flight: it moves its own rider.
+fn refused_in_flight(handler: Handler, code: u16) -> bool {
+    handler == Handler::Combat
+        || matches!(
+            code,
+            opcode::C_PLAYER_LOCATION
+                | opcode::C_PLAYER_FLYING_LOCATION
+                | opcode::C_NOTIFY_LOCATION_IN_REACTION
+                | opcode::C_UPDATE_REACTION_POS
+                | opcode::C_USE_ITEM
+                | opcode::C_MERGE_ITEM
+                | opcode::C_COLLECTION_PICKSTART
+                | opcode::C_START_CLIMBING
+                | opcode::C_BROADCAST_CLIMBING
+                | opcode::C_END_CLIMBING
+        )
 }
 
 fn entered(visit: &mut Option<world::Visit>) -> Option<&mut world::Visit> {
@@ -149,18 +172,6 @@ async fn world_visit(
         return Ok(Handled);
     };
     let (db, catalog, npcs) = (&ctx.db, &ctx.catalog, &ctx.npcs);
-    // The client moves its own rider; reports made before it learned of the flight are late.
-    if v.flying()
-        && matches!(
-            code,
-            opcode::C_PLAYER_LOCATION
-                | opcode::C_PLAYER_FLYING_LOCATION
-                | opcode::C_NOTIFY_LOCATION_IN_REACTION
-                | opcode::C_UPDATE_REACTION_POS
-        )
-    {
-        return Ok(Handled);
-    }
     let before = if code == opcode::C_PLAYER_LOCATION {
         v.previous_location()
     } else {

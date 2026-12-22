@@ -3,9 +3,9 @@
 ## Travel (2026-12-22)
 
 - Teleport scrolls (catalog format 75 adds the `Teleport` effect of item skills): the region question, the 10 s cast and the teleport run headless; the scroll is taken together with the arrival. Encrypted scenarios cover a broken-off cast, a forged destination, the cooldown and the Safe Haven rules. No desktop run yet.
-- The Village Atlas lists the destinations of the Pegasus routes and leads to one choice per opening. "Unstuck" of the system menu runs through its own request and contract 16. Both headless only.
+- The Village Atlas lists the destinations of the Pegasus routes and leads to one choice per opening. "Unstuck" of the system menu runs through its own request and contract 16, with a countdown the server checks (an emulator rule). A fight closes both. Both headless only.
 - NPC teleport lists (688 NPCs) and camps (58 NPCs) take their fare together with the arrival. Encrypted scenarios cover too little money, an unknown place, the list closing behind the player and both arrivals. Headless only.
-- Pegasus flights (42 NPCs, 233 routes, 287 client paths) run over one or two maps. Encrypted scenarios cover the map, the fee, a watching player, the map change, the landing in another town and a rider who logs out. A check with the real catalog follows every NPC journey from Stepstone Isle and Velika: 75 zones, 89 flights, 153 teleports and 158 camps, all with a known place. Headless only.
+- Pegasus flights (42 NPCs, 233 routes, 287 client paths) run over one or two maps. Encrypted scenarios cover the map, the fee, a watching player, the map change, the landing in another town, a rider who logs out, damage and death in flight, and a duelist striking at a rider. A check with the real catalog follows every NPC journey from Stepstone Isle and Velika: 75 zones, 89 flights, 153 teleports and 158 camps, all with a known place. Headless only.
 
 Pinned emu-reporting for playtest pagination and DataCenter coverage. Summary output matched all existing register pages on isolated copies. Game data and labels remain local.
 

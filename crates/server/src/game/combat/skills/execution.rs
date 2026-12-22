@@ -85,6 +85,7 @@ fn enter_combat_stance(visit: &mut Visit, frames: &mut Vec<Vec<u8>>) -> io::Resu
     .encode()?;
     visit.broadcast_space_except(&stance);
     frames.push(stance);
+    frames.extend(crate::handlers::travel::close(visit)?);
     if visit.run_speed_bonus() != speed_before {
         frames.push(visit.build_stat_update().encode()?);
     }

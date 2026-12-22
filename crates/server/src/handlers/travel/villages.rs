@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! The Village Atlas: using it opens contract 54 with the list of villages, and the player's
-//! choice (`C_TELEPORT_TO_VILLAGE`) casts the item's skill like a teleport scroll.
+//! choice (`C_TELEPORT_TO_VILLAGE`) casts the item's skill like a teleport scroll. Neither works
+//! in a fight.
 
 use std::io;
 
@@ -24,7 +25,7 @@ pub(super) async fn open(
     if !scrolls::holds(db, visit, item, db_id).await? {
         return system_message("SMT_NO_ITEM", &[]);
     }
-    if visit.combat.active_skill_id().is_some() {
+    if super::occupied(visit) || visit.combat.in_combat() {
         return system_message("SMT_CANNOT_USE_ITEM_WHILE_CONTRACT", &[]);
     }
     let mut frames = super::open(visit, Offer::Villages { item, db_id })?;
@@ -58,7 +59,7 @@ pub(super) fn choose(
     else {
         return Ok(Vec::new());
     };
-    if super::occupied(visit) {
+    if super::occupied(visit) || visit.combat.in_combat() {
         return system_message("SMT_CANNOT_USE_ITEM_WHILE_CONTRACT", &[]);
     }
     let mut frames = close(visit)?;

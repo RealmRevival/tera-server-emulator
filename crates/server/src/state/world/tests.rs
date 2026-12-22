@@ -197,3 +197,26 @@ async fn verify_departure(during_script: bool) {
     );
     store.release(1);
 }
+
+#[tokio::test]
+async fn a_companion_waits_at_the_landing_of_a_flight() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = empty_inventory_fixture(&dir.path().join("test.db"));
+    let mut visit = select_first(&db, Default::default())
+        .await
+        .unwrap()
+        .unwrap();
+    visit.handle(opcode::C_LOAD_TOPO_FIN, &[]).unwrap();
+    assert!(visit.fetch_companion().unwrap().is_empty());
+    let companion = S_SPAWN_NPC {
+        GameId: 77,
+        ..Default::default()
+    };
+    visit.set_companion(Some(companion)).unwrap();
+    visit.fly_to([900.0, 800.0, 700.0], 0).unwrap();
+    let frames = visit.fetch_companion().unwrap();
+    assert_eq!(S_DESPAWN_NPC::decode(&frames[0]).unwrap().GameId, 77);
+    let shown = S_SPAWN_NPC::decode(&frames[1]).unwrap();
+    assert_eq!((shown.GameId, shown.X, shown.Y), (77, 900.0, 800.0));
+    assert_eq!(visit.companion(), Some(shown));
+}

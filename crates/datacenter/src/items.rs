@@ -65,6 +65,9 @@ pub struct ItemUseEffect {
 #[serde(rename_all = "PascalCase")]
 pub struct Recall {
     pub cast_ms: u32,
+    /// Cannot be read in a fight (`ItemData@requiredUserStatus`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub peace_only: bool,
     pub target: RecallTarget,
 }
 

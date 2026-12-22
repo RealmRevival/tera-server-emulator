@@ -8,6 +8,8 @@ const SCROLL: u32 = 143;
 const HAVEN_SCROLL: u32 = 160;
 /// Village Atlas (15 Days).
 const ATLAS: u32 = 5250;
+/// A scroll whose `requiredUserStatus` leaves fights out.
+const PEACE_SCROLL: u32 = 201_025;
 /// Velika.
 const TOWN: [f32; 3] = [-2496.0, 9380.0, 2765.0];
 
@@ -19,7 +21,8 @@ fn bag(path: &Path) -> Database {
         .execute_batch(
             "INSERT INTO inventory_items (db_id, character_id, item_id, container, slot, amount)
              VALUES (100, 1, 143, 0, 0, 2), (101, 1, 160, 0, 1, 1),
-                    (102, 1, 5250, 0, 2, 1);",
+                    (102, 1, 5250, 0, 2, 1),
+                    (103, 1, 201025, 0, 3, 1);",
         )
         .unwrap();
     db
@@ -34,6 +37,9 @@ fn scrolls(temp: &tempfile::TempDir) -> Arc<RuntimeCatalog> {
             {"TemplateId":5250,"Name":"","Category":"magical",
              "CombatItemType":"TELEPORT_TO_VILLAGE","LinkSkillId":60130134,
              "Recall":{"CastMs":400,"Target":"Chosen"}},
+            {"TemplateId":201025,"Name":"","Category":"magical","CombatItemType":"DISPOSAL",
+             "LinkSkillId":60130111,"Recall":{"CastMs":400,"PeaceOnly":true,"Target":{"Place":
+             {"Continent":7005,"Xyz":[-2496.0,9380.0,2765.0],"Region":63001}}}},
             {"TemplateId":160,"Name":"","Category":"magical","CombatItemType":"DISPOSAL",
              "LinkSkillId":60130100,"Recall":{"CastMs":400,"Target":"Haven"}}]"#,
     )
@@ -47,6 +53,19 @@ fn scrolls(temp: &tempfile::TempDir) -> Arc<RuntimeCatalog> {
     std::fs::write(
         temp.path().join("item_metadata.json"),
         r#"{"equipment":{},"categories":{},"cooldowns":{"143":30}}"#,
+    )
+    .unwrap();
+    // A strike that starts a fight, and an abnormality that hurts all the time and kills.
+    std::fs::write(
+        temp.path().join("player_skills.json"),
+        r#"[{"TemplateId":10101,"SkillId":10100,"AttackRange":300.0,"AttackAngle":360.0,
+             "DamageMultiplier":1000.0,"StageDurationsMs":[100]}]"#,
+    )
+    .unwrap();
+    std::fs::write(
+        temp.path().join("abnormalities.json"),
+        r#"[{"Id":70005,"DurationMs":1000,"HpOnEnd":{"Method":2,"Value":-10000000},
+             "Ticks":[{"Resource":"Hp","IntervalMs":200,"Value":-10,"Percent":false}]}]"#,
     )
     .unwrap();
     // The first flights of the Pegasus of Velika: to the Island of Dawn, and to Lumbertown
@@ -68,6 +87,8 @@ fn scrolls(temp: &tempfile::TempDir) -> Arc<RuntimeCatalog> {
              {"Continent":7005,"Heading":22448,"Steps":[
               {"TimeMs":0,"Xyz":[-8000.0,3000.0,3000.0]},
               {"TimeMs":300,"Xyz":[1603.0,3044.0,1746.0]}]}]},
+            {"Id":9781,"Dungeon":true,"Stages":[{"Continent":9781,"Heading":0,"Steps":[
+              {"TimeMs":0,"Xyz":[0.0,0.0,0.0]},{"TimeMs":100,"Xyz":[1.0,0.0,0.0]}]}]},
             {"Id":2000,"Stages":[{"Continent":5,"Heading":-5,"Steps":[
               {"TimeMs":0,"Xyz":[16290.0,1253.0,-4400.0]},
               {"TimeMs":3300,"Xyz":[17290.0,1253.0,-4400.0]}]}]}]"#,
@@ -251,6 +272,33 @@ async fn the_village_atlas_leads_to_one_choice_per_opening_and_stays_in_the_bag(
     server.await.unwrap();
 }
 
+/// Opens "Unstuck" up to the countdown and returns its contract.
+async fn count_down(client: &mut TestClient) -> i32 {
+    client
+        .send(C_REQUEST_CONTRACT {
+            Type: 16,
+            ..Default::default()
+        })
+        .await;
+    let contract = client.receive_next::<S_REQUEST_CONTRACT>().await;
+    client.receive::<S_MAIN_MENU_COMMAND>().await;
+    contract.Id
+}
+
+/// Strikes at nobody, which starts a fight all the same.
+fn strike() -> C_START_SKILL {
+    C_START_SKILL {
+        SkillId: (1u64 << 28) | 10100,
+        X: 16260.0,
+        Y: 1253.0,
+        Z: -4410.0,
+        DestX: 16280.0,
+        DestY: 1253.0,
+        DestZ: -4410.0,
+        ..Default::default()
+    }
+}
+
 #[tokio::test]
 async fn unstuck_needs_its_countdown() {
     let (address, server) = start_test_world(None).await;
@@ -260,29 +308,85 @@ async fn unstuck_needs_its_countdown() {
     ping(&mut alice).await;
 
     // Closing the countdown gives up the journey.
+    let contract = count_down(&mut alice).await;
+    alice
+        .send(C_CANCEL_CONTRACT {
+            Type: 16,
+            Id: contract,
+        })
+        .await;
+    assert_eq!(alice.receive::<S_CANCEL_CONTRACT>().await.Id, contract);
+    alice.send(leave.clone()).await;
+    ping(&mut alice).await;
+
+    // Its end is not believed before it is due.
+    let contract = count_down(&mut alice).await;
+    alice.send(leave.clone()).await;
+    ping(&mut alice).await;
+    tokio::time::sleep(Duration::from_millis(9_100)).await;
+    alice.send(leave).await;
+    assert_eq!(alice.receive::<S_CANCEL_CONTRACT>().await.Id, contract);
+    let topo = alice.receive::<S_LOAD_TOPO>().await;
+    assert_eq!((topo.Zone, topo.X), (5, 16_260.0));
+    drop(alice);
+    server.abort();
+}
+
+#[tokio::test]
+async fn a_fight_ends_the_countdown_and_the_village_list() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("test.db");
+    let db = bag(&path);
+    let (address, server) = host_test_world(db.clone(), scrolls(&temp), None, 1).await;
+    let mut alice = TestClient::connect(address, "first", 1).await;
+    let busy = message("SMT_CANNOT_USE_ITEM_WHILE_CONTRACT");
+
+    // Unstuck, opened at peace: the first blow closes it.
+    let contract = count_down(&mut alice).await;
+    alice.send(strike()).await;
+    assert_eq!(alice.receive_next::<S_USER_STATUS>().await.Status, 1);
+    assert_eq!(alice.receive::<S_CANCEL_CONTRACT>().await.Id, contract);
+    tokio::time::sleep(Duration::from_millis(150)).await;
+    alice
+        .send(C_MAIN_MENU_COMMAND_EXEC { Menu: 1, Action: 2 })
+        .await;
     alice
         .send(C_REQUEST_CONTRACT {
             Type: 16,
             ..Default::default()
         })
         .await;
-    let contract = alice.receive_next::<S_REQUEST_CONTRACT>().await;
-    alice.receive::<S_MAIN_MENU_COMMAND>().await;
-    alice
-        .send(C_CANCEL_CONTRACT {
-            Type: 16,
-            Id: contract.Id,
-        })
-        .await;
-    assert_eq!(alice.receive::<S_CANCEL_CONTRACT>().await.Id, contract.Id);
-    alice.send(leave).await;
-    ping(&mut alice).await;
+    let refusal = alice.receive_next::<S_SYSTEM_MESSAGE>().await.Message;
+    assert_eq!(refusal, message("SMT_ESCAPE_FAILED_BUSY"));
 
-    alice.unstuck().await;
-    let topo = alice.receive::<S_LOAD_TOPO>().await;
-    assert_eq!((topo.Zone, topo.X), (5, 16_260.0));
+    // Neither the atlas nor a scroll for peace opens in the fight; an ordinary one can be read.
+    alice.send(use_item(ATLAS)).await;
+    assert_eq!(alice.receive_next::<S_SYSTEM_MESSAGE>().await.Message, busy);
+    alice.send(use_item(PEACE_SCROLL)).await;
+    assert_eq!(
+        alice.receive_next::<S_SYSTEM_MESSAGE>().await.Message,
+        message("SMT_BATTLE_CANT_USE_ITEM_THIS_STATUS")
+    );
+
+    // A list opened at peace closes with the first blow, so its choice comes too late.
+    tokio::time::sleep(Duration::from_millis(2_300)).await;
+    alice.send(use_item(ATLAS)).await;
+    let contract = alice.receive_next::<S_REQUEST_CONTRACT>().await;
+    alice.receive::<S_VILLAGE_LIST_TO_TELEPORT>().await;
+    alice.send(strike()).await;
+    assert_eq!(
+        alice.receive_next::<S_CANCEL_CONTRACT>().await.Id,
+        contract.Id
+    );
+    tokio::time::sleep(Duration::from_millis(150)).await;
+    alice.send(C_TELEPORT_TO_VILLAGE { Region: 60_001 }).await;
+    alice.send(use_item(SCROLL)).await;
+    let cast = alice.receive_next::<S_ACTION_STAGE>().await;
+    assert_ne!(cast.SkillId & 0x0FFF_FFFF, 60_130_134);
+    let topo = alice.receive_next::<S_LOAD_TOPO>().await;
+    assert_eq!(topo.Zone, 7005);
     drop(alice);
-    server.abort();
+    server.await.unwrap();
 }
 
 /// A world whose villagers stand beside the new character, with the client's names and
@@ -498,7 +602,9 @@ async fn a_pegasus_flies_over_two_maps_and_lands_in_another_town() {
     assert_eq!(alice.receive::<S_CANCEL_CONTRACT>().await.Id, contract.Id);
 
     // The rider and those who see it hear of the start and of the time.
-    let start = alice.receive_next::<S_START_PEGASUS>().await;
+    let status = alice.receive_next::<S_USER_STATUS>().await;
+    assert_eq!((status.GameId, status.Status), (rider, 3));
+    let start = alice.receive::<S_START_PEGASUS>().await;
     assert_eq!((start.GameId, start.Pegasus), (rider, 1));
     let times = |sync: S_SYNC_PEGASUS_TIME| (sync.Path, sync.Stage, sync.ElapsedMs);
     assert_eq!(times(alice.receive().await), (9, 0, 0));
@@ -517,6 +623,7 @@ async fn a_pegasus_flies_over_two_maps_and_lands_in_another_town() {
     assert_eq!(alice.receive_next::<S_START_PEGASUS>().await, start);
     assert_eq!(times(alice.receive().await), (9, 1, 0));
     assert_eq!(times(alice.receive().await), (9, 1, 300));
+    assert_eq!(alice.receive::<S_USER_STATUS>().await.Status, 0);
     assert_eq!(alice.receive::<S_END_PEGASUS>().await.GameId, rider);
     drop((alice, boris));
     server.await.unwrap();
@@ -548,6 +655,9 @@ async fn a_single_route_starts_at_once_and_a_rider_who_leaves_is_saved_at_the_la
     // The rider cannot do anything else on the way.
     alice.send(use_item(SCROLL)).await;
     alice.send(C_NPC_CONTACT { GameId: actor }).await;
+    alice.send(C_START_CLIMBING::default()).await;
+    alice.send(C_COLLECTION_PICKSTART::default()).await;
+    alice.send(strike()).await;
     ping_quietly(&mut alice).await;
     drop(alice);
 
@@ -576,7 +686,135 @@ async fn a_single_route_starts_at_once_and_a_rider_who_leaves_is_saved_at_the_la
         elapsed.push(alice.receive_next::<S_SYNC_PEGASUS_TIME>().await.ElapsedMs);
     }
     assert!(elapsed[0] == 0 && (3_000..3_300).contains(&elapsed[1]) && elapsed[2] == 3_300);
-    alice.receive::<S_END_PEGASUS>().await;
+    alice.receive_next::<S_END_PEGASUS>().await;
+    drop(alice);
+    server.await.unwrap();
+}
+
+/// Starts the flight of the only route of 182:6075, which takes 3.3 s.
+async fn take_off(client: &mut TestClient, actor: u64) {
+    pick(client, actor, "Fly by Pegasus").await;
+    client.receive_next::<S_START_PEGASUS>().await;
+    client.receive::<S_SYNC_PEGASUS_TIME>().await;
+}
+
+async fn command(client: &mut TestClient, line: &str) {
+    client
+        .send(C_CHAT {
+            Channel: 0,
+            Message: format!("/@{line}"),
+        })
+        .await;
+}
+
+#[tokio::test]
+async fn a_rider_takes_no_damage_and_a_dead_one_does_not_arrive_alive() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("test.db");
+    let db = bag(&path);
+    let catalog = villagers(&temp, &[(182, 6075)], "[]");
+    let (address, server) = host_test_world(db.clone(), catalog, None, 2).await;
+    let mut alice = TestClient::connect(address, "first", 1).await;
+    let actor = alice.receive_next::<S_SPAWN_NPC>().await.GameId;
+
+    // An abnormality that hurts and would kill at its end passes without harm.
+    take_off(&mut alice, actor).await;
+    command(&mut alice, "abnormality 70005 1000").await;
+    alice.receive_next::<S_ABNORMALITY_BEGIN>().await;
+    let mut ended = false;
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    loop {
+        let bytes = alice.read().await;
+        match field_u16(&bytes, 2).unwrap() {
+            opcode::S_CREATURE_CHANGE_HP => {
+                let change = S_CREATURE_CHANGE_HP::decode(&bytes).unwrap();
+                assert!(change.Diff >= 0, "{}", change.Diff);
+            }
+            opcode::S_ABNORMALITY_END => ended = true,
+            opcode::S_END_PEGASUS => break,
+            _ => {}
+        }
+    }
+    assert!(ended);
+    drop(alice);
+
+    // Death ends the flight where it is, and the player revives as after any death.
+    let mut boris = TestClient::connect(address, "second", 2).await;
+    let actor = boris.receive_next::<S_SPAWN_NPC>().await.GameId;
+    take_off(&mut boris, actor).await;
+    command(&mut boris, "killme").await;
+    boris.receive_next::<S_SHOW_DEAD_UI>().await;
+    assert_eq!(boris.receive_next::<S_USER_STATUS>().await.Status, 0);
+    boris.receive::<S_END_PEGASUS>().await;
+    boris.send(C_REVIVE_NOW::default()).await;
+    assert!(boris.receive_next::<S_CREATURE_LIFE>().await.Alive);
+    drop(boris);
+    server.await.unwrap();
+}
+
+#[tokio::test]
+async fn a_duelist_cannot_strike_an_opponent_who_flies() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("test.db");
+    let db = bag(&path);
+    let catalog = villagers(&temp, &[(182, 6075)], "[]");
+    let (address, server) = host_test_world(db.clone(), catalog, None, 2).await;
+    let mut alice = TestClient::connect(address, "first", 1).await;
+    let actor = alice.receive_next::<S_SPAWN_NPC>().await.GameId;
+    let mut boris = TestClient::connect(address, "second", 2).await;
+    super::duels::begin(&mut alice, &mut boris).await;
+
+    take_off(&mut alice, actor).await;
+    boris.receive_next::<S_SYNC_PEGASUS_TIME>().await;
+    boris.send(strike()).await;
+    boris.receive_next::<S_ACTION_END>().await;
+    boris
+        .write(frame(opcode::C_REQUEST_GAMESTAT_PING, &[]).unwrap())
+        .await;
+    loop {
+        let bytes = boris.read().await;
+        let code = field_u16(&bytes, 2).unwrap();
+        assert_ne!(code, opcode::S_EACH_SKILL_RESULT);
+        assert_ne!(code, opcode::S_DUEL_TAG);
+        if code == opcode::S_RESPONSE_GAMESTAT_PONG {
+            break;
+        }
+    }
+    drop((alice, boris));
+    server.await.unwrap();
+}
+
+#[tokio::test]
+async fn the_pegasus_map_opens_only_beside_its_npc() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("test.db");
+    let db = bag(&path);
+    let catalog = villagers(&temp, &[(60, 1015)], "[]");
+    let (address, server) = host_test_world(db.clone(), catalog, None, 1).await;
+    let mut alice = TestClient::connect(address, "first", 1).await;
+    let actor = alice.receive_next::<S_SPAWN_NPC>().await.GameId;
+    pick(&mut alice, actor, "Fly by Pegasus").await;
+    alice.receive_next::<S_SHOW_PEGASUS_MAP>().await;
+    alice.receive::<S_DIALOG_CLOSE>().await;
+    move_to(&mut alice, 16_900.0).await;
+    alice
+        .send(C_REQUEST_CONTRACT {
+            Type: 14,
+            ..Default::default()
+        })
+        .await;
+    alice.receive_next::<S_REPLY_REQUEST_CONTRACT>().await;
+    alice.send(C_RIDE_PEGASUS { Route: 9 }).await;
+    alice
+        .write(frame(opcode::C_REQUEST_GAMESTAT_PING, &[]).unwrap())
+        .await;
+    loop {
+        let code = field_u16(&alice.read().await, 2).unwrap();
+        assert!(![opcode::S_REQUEST_CONTRACT, opcode::S_START_PEGASUS].contains(&code));
+        if code == opcode::S_RESPONSE_GAMESTAT_PONG {
+            break;
+        }
+    }
     drop(alice);
     server.await.unwrap();
 }

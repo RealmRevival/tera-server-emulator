@@ -151,8 +151,8 @@ pub struct Contracts {
     pub(crate) expansion: Option<i32>,
     pub(crate) parcel: Option<crate::handlers::mail::Draft>,
     pub(crate) travel: Option<crate::handlers::travel::TravelContract>,
-    /// The Pegasus menu whose map the client is opening.
-    pub(crate) pegasus_map: Option<i32>,
+    /// The Pegasus menu whose map the client is opening, and where it was chosen.
+    pub(crate) pegasus_map: Option<(i32, [f32; 3])>,
     pub ingame_store: Option<i32>,
     pub merchant: Option<Merchant>,
     pub(crate) pending_recipe: Option<crate::consumables::PendingRecipe>,
@@ -445,6 +445,7 @@ impl Visit {
                 visible_npcs: Default::default(),
                 shields: Default::default(),
                 damage_guard: self.damage_guard,
+                flying: self.flight.is_some(),
                 reaction: None,
                 skill_hit_invincibility: None,
                 block: Default::default(),

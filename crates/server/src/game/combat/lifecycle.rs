@@ -334,6 +334,9 @@ pub async fn tick(
 /// period, it ends when no living enemy holds aggro on the player, or when one does but no PvE
 /// damage was dealt or taken for `timeoutOnPve`; ending forgets the damage times.
 pub fn update_stance(npcs: &WorldNpcs, visit: &mut Visit) -> io::Result<Vec<Vec<u8>>> {
+    if visit.flying() {
+        return Ok(Vec::new());
+    }
     let now = tokio::time::Instant::now();
     let timeout = combat_timeout_pve();
     visit.share_pve_damage();
@@ -370,6 +373,21 @@ pub fn update_stance(npcs: &WorldNpcs, visit: &mut Visit) -> io::Result<Vec<Vec<
     set_stance(visit, false)
 }
 
+/// Forgets the fight of a player who gets on a Pegasus. The flight has a status of its own, so
+/// only the run speed is sent, when it changes.
+pub(crate) fn leave_fight(visit: &mut Visit) -> io::Result<Vec<Vec<u8>>> {
+    let speed_before = visit.run_speed_bonus();
+    let edge_lost = std::mem::take(&mut visit.combat.edge) > 0;
+    visit.combat.in_combat = false;
+    visit.combat.last_combat_at = None;
+    visit.combat.pve_dealt_at = None;
+    visit.take_pve_damaged_at(true);
+    if !edge_lost && visit.run_speed_bonus() == speed_before {
+        return Ok(Vec::new());
+    }
+    Ok(vec![visit.build_stat_update().encode()?])
+}
+
 /// Sends the stance change (`S_USER_STATUS`) and the run speed when its bonus changes.
 fn set_stance(visit: &mut Visit, combat: bool) -> io::Result<Vec<Vec<u8>>> {
     let speed_before = visit.run_speed_bonus();
@@ -384,6 +402,9 @@ fn set_stance(visit: &mut Visit, combat: bool) -> io::Result<Vec<Vec<u8>>> {
     .encode()?;
     visit.broadcast_space_except(&stance);
     let mut frames = vec![stance];
+    if combat {
+        frames.extend(crate::handlers::travel::close(visit)?);
+    }
     if edge_lost || visit.run_speed_bonus() != speed_before {
         frames.push(visit.build_stat_update().encode()?);
     }

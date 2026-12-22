@@ -18,6 +18,7 @@ use std::{
 
 use tera_datacenter::RuntimeCatalog;
 use tera_protocol::{opcode, packets::*, wire::Packet};
+use tokio::time::Instant;
 
 use crate::{persistence::Database, world::Visit};
 
@@ -26,8 +27,9 @@ use crate::{persistence::Database, world::Visit};
 pub(crate) struct TravelContract {
     id: i32,
     offer: Offer,
-    /// Where the player stood when it was opened.
+    /// Where the player stood when it was opened, and when.
     opened_at: [f32; 3],
+    opened: Instant,
 }
 
 #[derive(Clone, Copy)]
@@ -123,6 +125,7 @@ fn open(visit: &mut Visit, offer: Offer) -> io::Result<Vec<Vec<u8>>> {
         id,
         offer,
         opened_at: visit.location().1,
+        opened: Instant::now(),
     });
     frames.push(
         S_REQUEST_CONTRACT {
@@ -137,8 +140,10 @@ fn open(visit: &mut Visit, offer: Offer) -> io::Result<Vec<Vec<u8>>> {
     Ok(frames)
 }
 
-/// Ends the open contract, if any, and the window that goes with it.
-fn close(visit: &mut Visit) -> io::Result<Vec<Vec<u8>>> {
+/// Ends the open contract, if any, and the window that goes with it. A fight does so when it
+/// begins.
+pub(crate) fn close(visit: &mut Visit) -> io::Result<Vec<Vec<u8>>> {
+    visit.contracts.pegasus_map = None;
     let Some(open) = visit.contracts.travel.take() else {
         return Ok(Vec::new());
     };
@@ -158,14 +163,17 @@ fn close(visit: &mut Visit) -> io::Result<Vec<Vec<u8>>> {
     Ok(frames)
 }
 
+fn is_away(visit: &Visit, from: [f32; 3]) -> bool {
+    const REACH: f32 = 350.0;
+    tera_datacenter::distance_squared(from, visit.location().1) > REACH * REACH
+}
+
 /// Ends the contract with an NPC once the player walks away, as far as from a conversation.
 pub(crate) fn close_if_away(visit: &mut Visit) -> io::Result<Vec<Vec<u8>>> {
-    const REACH: f32 = 350.0;
-    let (_, xyz) = visit.location();
     match visit.contracts.travel {
         Some(open)
             if matches!(open.offer, Offer::Camps { .. } | Offer::Pegasus { .. })
-                && tera_datacenter::distance_squared(open.opened_at, xyz) > REACH * REACH =>
+                && is_away(visit, open.opened_at) =>
         {
             close(visit)
         }

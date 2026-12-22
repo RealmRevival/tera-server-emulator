@@ -12,6 +12,9 @@ pub const VILLAGER_SERVICE_SKILL_TRAINER: u16 = 1 << 6;
 #[serde(rename_all = "PascalCase")]
 pub struct FlightPath {
     pub id: i32,
+    /// The flight ends in a dungeon.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub dungeon: bool,
     /// One stage, or two when the flight changes continents on the way.
     pub stages: Vec<FlightStage>,
 }
@@ -115,13 +118,15 @@ impl RuntimeCatalog {
         self.flight_paths.get(&id)
     }
 
-    /// The towns of the Village Atlas by region: every destination of a Pegasus, at the landing
-    /// of the first route that leads there.
+    /// The towns of the Village Atlas by region: every destination of a Pegasus outside dungeons,
+    /// at the landing of the first route that leads there.
     pub fn villages(&self) -> Vec<VillageArrival> {
         let mut villages = BTreeMap::new();
         for route in tera_assets::pegasus_routes() {
-            if let Some((continent, xyz, _)) =
-                self.flight_path(route.path).and_then(FlightPath::landing)
+            if let Some((continent, xyz, _)) = self
+                .flight_path(route.path)
+                .filter(|path| !path.dungeon)
+                .and_then(FlightPath::landing)
             {
                 villages
                     .entry(route.destination_region)
@@ -238,7 +243,7 @@ mod tests {
             assert!(path.landing().is_some() && path.stages.iter().all(|s| s.at(0).is_some()));
             assert!(catalog.pegasus(route.path).is_some());
         }
-        assert_eq!(catalog.villages().len(), 36);
+        assert_eq!(catalog.villages().len(), 27);
 
         // Zones to look at, and the kinds of journeys the NPCs standing there offer.
         let mut open = vec![5, 7005];

@@ -2,6 +2,7 @@
 mod flights;
 use flights::{Flight, Launch, next_projectile_id};
 mod lifecycle;
+pub(crate) use lifecycle::leave_fight;
 use lifecycle::summon_for_skill;
 pub use lifecycle::{tick, update_stance};
 mod target_bars;

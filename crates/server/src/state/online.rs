@@ -41,6 +41,8 @@ pub struct Player {
     pub visible_npcs: HashSet<u64>,
     /// GM protection against incoming damage.
     pub damage_guard: DamageGuard,
+    /// On a Pegasus: nobody can attack this player.
+    pub flying: bool,
     pub reaction: Option<Reaction>,
     pub skill_hit_invincibility: Option<SkillHitWindow>,
     /// Held defence skill and the last block it made.
@@ -66,6 +68,11 @@ pub struct SkillUse {
 }
 
 impl Player {
+    /// Whether monsters and duelists can attack this player.
+    pub fn targetable(&self) -> bool {
+        self.hp > 0 && !self.flying
+    }
+
     /// The longest window AI conditions ask about (`PcTargetBySkillCategoryUsed`).
     const SKILL_MEMORY: usize = 8;
 

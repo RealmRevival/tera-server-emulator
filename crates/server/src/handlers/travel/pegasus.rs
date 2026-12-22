@@ -20,6 +20,9 @@ use crate::{
     world::{Flight, Visit},
 };
 
+/// `S_USER_STATUS@Status` of a rider, and of a player at peace.
+const FLYING: u32 = 3;
+const AT_PEACE: u32 = 0;
 /// Pause between two reports of the flight time.
 const SYNC_INTERVAL: Duration = Duration::from_millis(3_000);
 /// `S_SYNC_PEGASUS_TIME@Stage` while the map changes; the stages of a path are 0 and 1.
@@ -44,7 +47,7 @@ pub(crate) async fn open(
     {
         return ride(db, catalog, visit, route).await;
     }
-    visit.contracts.pegasus_map = Some(menu);
+    visit.contracts.pegasus_map = Some((menu, visit.location().1));
     Ok(vec![
         S_SHOW_PEGASUS_MAP {
             Routes: routes(menu)
@@ -61,12 +64,20 @@ pub(crate) async fn open(
     ])
 }
 
-/// The client's contract request after it has opened the map.
+/// The client's contract request after it has opened the map, as long as the player still stands
+/// where the menu was.
 pub(super) fn show_map(visit: &mut Visit) -> io::Result<Option<Vec<Vec<u8>>>> {
-    match visit.contracts.pegasus_map.take() {
-        Some(menu) => super::open(visit, Offer::Pegasus { menu }).map(Some),
-        None => Ok(None),
+    let Some((menu, chosen_at)) = visit.contracts.pegasus_map.take() else {
+        return Ok(None);
+    };
+    if super::is_away(visit, chosen_at) {
+        return Ok(Some(Vec::new()));
     }
+    let frames = super::open(visit, Offer::Pegasus { menu })?;
+    if let Some(open) = &mut visit.contracts.travel {
+        open.opened_at = chosen_at;
+    }
+    Ok(Some(frames))
 }
 
 /// `C_RIDE_PEGASUS`: a route of the open map, which it closes.
@@ -121,7 +132,8 @@ async fn ride(
         frames.extend(visit.set_mount(0, 0)?);
         frames.push(visit.build_stat_update().encode()?);
     }
-    visit.flight = Some(Flight {
+    frames.extend(crate::combat::leave_fight(visit)?);
+    visit.take_off(Flight {
         path: route.path,
         pegasus,
         stage: 0,
@@ -129,6 +141,7 @@ async fn ride(
         next_sync: None,
         landing,
     });
+    frames.push(status(visit, FLYING)?);
     frames.extend(begin_stage(&catalog, visit)?);
     Ok(frames)
 }
@@ -137,6 +150,27 @@ async fn ride(
 fn show(visit: &Visit, frame: Vec<u8>) -> Vec<u8> {
     visit.broadcast_space_except(&frame);
     frame
+}
+
+fn status(visit: &Visit, status: u32) -> io::Result<Vec<u8>> {
+    let frame = S_USER_STATUS {
+        GameId: visit.game_id(),
+        Status: status,
+        BySkill: false,
+    }
+    .encode()?;
+    Ok(show(visit, frame))
+}
+
+/// Takes the rider off the Pegasus where it is.
+fn dismount(visit: &mut Visit) -> io::Result<Vec<Vec<u8>>> {
+    let end = S_END_PEGASUS {
+        GameId: visit.game_id(),
+    }
+    .encode()?;
+    let frames = vec![status(visit, AT_PEACE)?, show(visit, end)];
+    visit.touch_down();
+    Ok(frames)
 }
 
 fn sync(visit: &Visit, flight: &Flight, stage: i32, elapsed_ms: u32) -> io::Result<Vec<u8>> {
@@ -203,6 +237,13 @@ pub(crate) fn tick(catalog: &RuntimeCatalog, visit: &mut Visit) -> io::Result<Pr
     let (Some(started), Some(path)) = (flight.started, catalog.flight_path(flight.path)) else {
         return Ok(progress);
     };
+    // Nothing can attack a rider, but a rider who dies all the same dies here: a death must not
+    // travel on to the next map, which would bring the player back to life.
+    if visit.vitals().hp <= 0 {
+        progress.frames = dismount(visit)?;
+        progress.landed = true;
+        return Ok(progress);
+    }
     let stage = &path.stages[flight.stage];
     let end = stage.duration_ms();
     let now = Instant::now();
@@ -252,14 +293,10 @@ pub(crate) fn tick(catalog: &RuntimeCatalog, visit: &mut Visit) -> io::Result<Pr
         });
         return Ok(progress);
     }
-    let end = S_END_PEGASUS {
-        GameId: visit.game_id(),
-    }
-    .encode()?;
-    progress.frames.push(show(visit, end));
-    visit.touch_down();
+    progress.frames.extend(dismount(visit)?);
     let (zone, xyz, heading) = flight.landing;
     if zone == visit.location().0 {
+        progress.frames.extend(visit.fetch_companion()?);
         progress.landed = true;
     } else {
         progress

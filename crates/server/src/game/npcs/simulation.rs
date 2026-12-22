@@ -315,7 +315,7 @@ impl NpcRegistry {
                 .get(&target_id)
                 .filter(|p| {
                     npc.space.contains_player(p.id, p.zone)
-                        && p.hp > 0
+                        && p.targetable()
                         && p.visible_npcs.contains(&npc.game_id)
                 })
                 .map(|p| [p.x, p.y, p.z]);
