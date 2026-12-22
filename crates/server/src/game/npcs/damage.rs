@@ -79,9 +79,14 @@ impl NpcRegistry {
             });
             crate::stats::scaled(damage.max(1), taken)
         });
-        let applied_damage = match damage {
-            Some(damage) if !immunity.blocks_hit_damage() => npc.absorb(damage).min(npc.hp),
-            _ => 0,
+        // An immunity spares the HP, not the shield. Such a hit lands, like one the shield
+        // absorbs whole; one without any damage does not.
+        let landed = damage.is_some_and(|damage| damage > 0);
+        let left = damage.map_or(0, |damage| npc.absorb(damage));
+        let applied_damage = if immunity.blocks_hit_damage() {
+            0
+        } else {
+            left.min(npc.hp)
         };
         npc.last_player_attacker = Some(attacker_char_id);
         npc.hp -= applied_damage;
@@ -124,6 +129,7 @@ impl NpcRegistry {
             hp: npc.hp,
             max_hp: npc.max_hp,
             applied_damage,
+            landed,
             killed,
             newly_aggroed,
             aggro_target_game_id,

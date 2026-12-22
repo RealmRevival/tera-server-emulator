@@ -53,7 +53,7 @@ The steps for **To Soothe a Crying Child** grant the damaged doll and sewing kit
 
 - `Stacks` is 1 for an abnormality that does not stack. A stack counter sends `S_ABNORMALITY_BEGIN` and `S_ABNORMALITY_REFRESH` as it grows. At its threshold the triggered abnormality begins first; the counter then sends its end or a refresh with the stacks that are left, never the threshold itself when it loses stacks.
 - An abnormality without a time limit is sent with a duration of 2,147,483,647 ms.
-- After `S_SPAWN_ME` the server sends `S_ABNORMALITY_BEGIN` for every running abnormality with its remaining time and stacks, on login and after each teleport, as the historical server does on each spawn.
+- After `S_SPAWN_ME` the server sends `S_ABNORMALITY_BEGIN` for every running abnormality with its remaining time and stacks, on login and after each teleport, as the historical server does on each spawn. `S_ABNORMALITY_END` for those that ran out while the client was loading comes just before; between `S_LOAD_TOPO` and `C_LOAD_TOPO_FIN` no abnormality frames are sent.
 
 ## Party buffs, shields and changed bag slots (2026-12-11)
 

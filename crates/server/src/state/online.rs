@@ -292,6 +292,12 @@ pub enum WorkEvent {
         template: Box<tera_datacenter::NpcTemplate>,
         exp: i64,
     },
+    /// The player stands in a territory whose abnormality is on. It ends with the territory
+    /// or the zone.
+    TerritoryAbnormality {
+        id: u32,
+        duration_ms: u64,
+    },
     /// Ends an abnormality the player carries (a territory abnormality left behind).
     EndAbnormality(u32),
     /// A scripted event moves the player (`setPos`, `teleport`); `zone` absent keeps the zone.

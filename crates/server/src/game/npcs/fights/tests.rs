@@ -45,6 +45,7 @@ fn guard_catalog() -> RuntimeCatalog {
             {"Id":70003,"DurationMs":100,"Companions":[{"AbnormalityId":70002,"EndsWithOwner":true}]},
             {"Id":2060,"DurationMs":5000,"Shield":400,
              "Companions":[{"AbnormalityId":70002,"EndsWithOwner":true}]},
+            {"Id":70006,"DurationMs":5000,"Immunity":64},
             {"Id":70004,"DurationMs":100,"HpOnEnd":{"Method":3,"Value":0.5}},
             {"Id":70005,"DurationMs":100,"HpOnEnd":{"Method":2,"Value":-10000000}}]"#,
     );
@@ -802,7 +803,16 @@ fn an_npc_shield_absorbs_hits_and_ends_with_its_companion_when_used_up() {
     for (applied, held) in [(0, 2), (200, 0)] {
         let hit = registry.apply_damage(space, raider, 1, 300).unwrap();
         assert_eq!(hit.applied_damage, applied);
+        assert!(hit.landed);
         registry.tick(&players, &usage, None);
         assert_eq!(registry.npcs[&raider].abnormalities.len(), held);
     }
+    // An immunity to the damage of hits spares the HP, not the shield.
+    let hp = registry.npcs[&raider].hp;
+    registry.apply_skill_abnormality(space, raider, 2060, 1, None);
+    registry.apply_skill_abnormality(space, raider, 70006, 1, None);
+    let hit = registry.apply_damage(space, raider, 1, 300).unwrap();
+    assert_eq!((hit.applied_damage, hit.landed), (0, true));
+    let raider = &registry.npcs[&raider];
+    assert_eq!((raider.shield.pool, raider.hp), (100, hp));
 }

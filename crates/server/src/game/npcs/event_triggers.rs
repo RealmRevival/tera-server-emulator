@@ -50,7 +50,7 @@ impl TriggerState {
             .is_some_and(|inside| inside.contains(&territory))
     }
 
-    /// Forgets a player who left the world or travelled, in every space.
+    /// Forgets a player who left the world, in every space.
     pub(super) fn forget_player(&mut self, char_id: i32) {
         self.inside.retain(|(_, id), _| *id != char_id);
         self.quest_steps.retain(|(_, id), _| *id != char_id);
@@ -90,10 +90,10 @@ impl NpcRegistry {
             .filter(|territory| territory.contains(xyz))
             .map(|territory| territory.id)
             .collect();
-        let before = self
-            .events
-            .triggers
-            .inside
+        // What a player left behind in another zone starts anew when they come back.
+        let inside = &mut self.events.triggers.inside;
+        inside.retain(|&(known, id), _| id != char_id || known == space);
+        let before = inside
             .insert((space, char_id), now_inside.clone())
             .unwrap_or_default();
         let steps = self
@@ -120,12 +120,7 @@ impl NpcRegistry {
                 if !alive || duration_ms == 0 {
                     continue;
                 }
-                crate::online::WorkEvent::Abnormality {
-                    origin: xyz,
-                    radius: f32::MAX.sqrt(),
-                    id,
-                    duration_ms,
-                }
+                crate::online::WorkEvent::TerritoryAbnormality { id, duration_ms }
             } else {
                 crate::online::WorkEvent::EndAbnormality(id)
             };

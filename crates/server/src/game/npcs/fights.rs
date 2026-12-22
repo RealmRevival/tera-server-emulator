@@ -205,12 +205,11 @@ impl NpcRegistry {
         // Guards and companions are not meant to fall: their HP stops at 1.
         // A player's summon falls like any fighter.
         let floor = i64::from(target.template.is_villager && target.player_owner.is_none());
+        let left = target.absorb(crate::stats::scaled(amount.max(1), taken));
         let applied = if immunity.blocks_hit_damage() {
             0
         } else {
-            target
-                .absorb(crate::stats::scaled(amount.max(1), taken))
-                .min((target.hp - floor).max(0))
+            left.min((target.hp - floor).max(0))
         };
         target.hp -= applied;
         if let Ok(frame) = (S_EACH_SKILL_RESULT {

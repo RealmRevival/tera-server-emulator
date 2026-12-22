@@ -79,6 +79,16 @@ impl HeadlessClient {
         }
     }
     pub async fn connect(address: std::net::SocketAddr, account: &str, id: i32) -> Self {
+        Self::connect_slowly(address, account, id, Duration::ZERO).await
+    }
+
+    /// Enters the world with a client that needs `loading` for its first zone.
+    pub async fn connect_slowly(
+        address: std::net::SocketAddr,
+        account: &str,
+        id: i32,
+        loading: Duration,
+    ) -> Self {
         let mut client = Self::handshake(address).await;
         let mut login = vec![10, 0, 0, 0, 0, 0]; // name offset, empty ticket
         login.extend(account.encode_utf16().chain([0]).flat_map(u16::to_le_bytes));
@@ -104,6 +114,7 @@ impl HeadlessClient {
         client.expect(opcode::S_SELECT_USER).await;
         client.expect(opcode::S_LOGIN).await;
         client.entry = client.receive().await;
+        tokio::time::sleep(loading).await;
         client
             .write(frame(opcode::C_LOAD_TOPO_FIN, &[]).unwrap())
             .await;

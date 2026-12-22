@@ -235,6 +235,16 @@ async fn world_visit(
         && let Some(owner) = session.account.as_ref()
     {
         crate::game::terrain::preload(v.location().0);
+        // The session holds the abnormalities now; a crash must not bring them back.
+        if !v.arrived_by_travel {
+            let id = v.character().Id;
+            persistence::with_database(db.clone(), move |store| {
+                store
+                    .save_abnormalities(id, &[])
+                    .map_err(std::io::Error::other)
+            })
+            .await?;
+        }
         replies.extend(v.initial_vitals_packets()?);
         replies.extend(crate::item_sections::reset(v)?);
         territory::apply(db.clone(), catalog.clone(), v, None).await?;

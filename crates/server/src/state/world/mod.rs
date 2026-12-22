@@ -136,6 +136,8 @@ pub(super) struct Abnormalities {
     follow_ups: Vec<tera_datacenter::FollowUp>,
     /// Abnormalities a finished skill ends a second later.
     ending: Vec<(tokio::time::Instant, u32)>,
+    /// Abnormalities of scripted territories the character stands in.
+    territorial: HashSet<u32>,
     /// The newest abnormality that changes MP costs (effect 230); older ones do nothing, and
     /// the end of any of them clears it.
     pub(super) mp_cost: Option<u32>,
@@ -232,7 +234,7 @@ impl Visit {
     /// Takes the character out of presence and parties and returns what to save.
     fn leave(&mut self) -> Farewell {
         let id = self.state.character.Id;
-        let abnormalities =
+        let mut abnormalities =
             (self.phase != VisitPhase::Selected).then(|| self.abnormalities_to_save());
         if self.phase != VisitPhase::Selected {
             self.inbox.close();
@@ -240,6 +242,12 @@ impl Visit {
                 self.unpublish();
             }
             self.parties.lock().disconnect(id);
+        }
+        // A killing hit may not have reached this session yet.
+        if self.state.character.Hp <= 0
+            && let Some(saved) = &mut abnormalities
+        {
+            saved.retain(|saved| self.catalog.abnormality_stats(saved.id).kept_on_death);
         }
         Farewell {
             id,
@@ -639,9 +647,6 @@ impl Visit {
                     }
                     .encode()?,
                 ];
-                if !self.arrived_by_travel {
-                    frames.extend(self.cancel_abnormalities(CancelCondition::LoggedIn)?);
-                }
                 frames.extend(self.show_abnormalities()?);
                 Ok(frames)
             }

@@ -208,6 +208,11 @@ pub(crate) async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Resu
                                 {
                                     active.apply_abnormality(id, duration_ms)?
                                 }
+                                online::WorkEvent::TerritoryAbnormality { id, duration_ms }
+                                    if active.vitals().hp > 0 =>
+                                {
+                                    active.enter_abnormal_territory(id, duration_ms)?
+                                }
                                 online::WorkEvent::Teleport { zone, xyz, heading } => {
                                     let zone = zone.unwrap_or(active.location().0);
                                     crate::teleports::travel(ctx.db.clone(), active, zone, xyz, heading).await?

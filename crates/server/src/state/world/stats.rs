@@ -541,27 +541,68 @@ impl Visit {
                 max_mp: player.max_mp,
             };
         }
-        Vitals::from_saved(c.Class, c.Level, c.Hp, c.Mp)
+        let (max_hp, max_mp) = self.max_vitals();
+        Vitals::within(c.Hp, c.Mp, max_hp, max_mp)
     }
 
+    /// Sets HP and MP to values derived from [`Self::vitals`] just before. After an `await`,
+    /// use [`Self::change_vitals`]: other actors change the live values at any time.
     pub fn apply_vitals(&mut self, vitals: Vitals) -> io::Result<Vec<Vec<u8>>> {
         let previous = self.vitals();
+        if let Some(player) = self.online.lock().players.get_mut(&self.character().Id) {
+            Self::write_vitals(player, &vitals);
+        }
+        self.publish_vitals(previous, vitals)
+    }
+
+    /// Changes the live HP and MP of the entered character in one step, so no hit in between is
+    /// lost. `None` when the character is dead: nothing changes then.
+    pub(crate) fn change_vitals(
+        &mut self,
+        change: impl FnOnce(&mut Vitals),
+    ) -> io::Result<Option<Vec<Vec<u8>>>> {
+        let (previous, vitals) = {
+            let mut online = self.online.lock();
+            let Some(player) = online
+                .players
+                .get_mut(&self.character().Id)
+                .filter(|player| player.hp > 0)
+            else {
+                return Ok(None);
+            };
+            let previous = Vitals {
+                hp: player.hp,
+                max_hp: player.max_hp,
+                mp: player.mp,
+                max_mp: player.max_mp,
+            };
+            let mut vitals = previous;
+            change(&mut vitals);
+            Self::write_vitals(player, &vitals);
+            (previous, vitals)
+        };
+        self.publish_vitals(previous, vitals).map(Some)
+    }
+
+    fn write_vitals(player: &mut Player, vitals: &Vitals) {
+        if player.hp > 0 {
+            player
+                .mana
+                .record_gain(player.class, player.mp, vitals.mp, player.max_mp);
+        }
+        player.hp = vitals.hp;
+        player.mp = vitals.mp;
+    }
+
+    /// Tells the client, its viewers and the party about changed HP and MP.
+    fn publish_vitals(&mut self, previous: Vitals, vitals: Vitals) -> io::Result<Vec<Vec<u8>>> {
         let id = self.character().Id;
         let game_id = self.game_id();
         self.state.character.Hp = vitals.hp;
         self.state.character.Mp = vitals.mp;
         let mut frames = Vec::new();
         {
-            let mut online = self.online.lock();
-            if let Some(player) = online.players.get_mut(&id) {
-                player.hp = vitals.hp;
-                if previous.hp > 0 {
-                    player
-                        .mana
-                        .record_gain(player.class, player.mp, vitals.mp, player.max_mp);
-                }
-                player.mp = vitals.mp;
-            }
+            let online = self.online.lock();
             if vitals.hp != previous.hp {
                 let frame = S_CREATURE_CHANGE_HP {
                     CurHp: vitals.hp,

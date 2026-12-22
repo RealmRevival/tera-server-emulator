@@ -96,6 +96,10 @@ impl Visit {
             let _ = self.speed_check.flush(|| run_speed);
         }
         let mut frames = self.cancel_abnormalities(CancelCondition::Teleported)?;
+        // Within a zone the territories themselves notice who left.
+        if zone != self.state.zone {
+            frames.extend(self.leave_abnormal_territories()?);
+        }
         self.unpublish();
         self.phase = VisitPhase::Transferring;
         self.clear_interactions();

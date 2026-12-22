@@ -806,3 +806,55 @@ async fn warehouse_contract_transfers_sort_and_reject_stale_requests() {
     assert_eq!(store.vault_money(2).unwrap(), 0);
     assert_eq!(store.money(2).unwrap(), 100000);
 }
+
+#[tokio::test]
+async fn a_dead_character_cannot_use_a_potion() {
+    let temp = tempfile::tempdir().unwrap();
+    let database = temp.path().join("test.db");
+    let db = test_store(&database);
+    rusqlite::Connection::open(&database)
+        .unwrap()
+        .execute_batch(
+            "INSERT INTO inventory_items (db_id,character_id,item_id,slot,amount)
+             VALUES (100,1,6550,0,2);",
+        )
+        .unwrap();
+    std::fs::write(
+        temp.path().join("item_use.json"),
+        r#"[{"TemplateId":6550,"Category":"combat","HpDiff":2500}]"#,
+    )
+    .unwrap();
+    let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
+    let (address, server) = host_test_world(db, catalog, None, 1).await;
+    let mut client = TestClient::connect(address, "first", 1).await;
+    client
+        .send(C_CHAT {
+            Channel: 0,
+            Message: "/@killme".into(),
+        })
+        .await;
+    client.receive_next::<S_SHOW_DEAD_UI>().await;
+    client.expect(opcode::S_CHAT).await;
+    client
+        .send(C_USE_ITEM {
+            ItemId: 6550,
+            DbId: 100,
+            ..Default::default()
+        })
+        .await;
+    client
+        .write(frame(opcode::C_REQUEST_GAMESTAT_PING, &[]).unwrap())
+        .await;
+    client.expect(opcode::S_RESPONSE_GAMESTAT_PONG).await;
+    let left: i32 = rusqlite::Connection::open(&database)
+        .unwrap()
+        .query_row(
+            "SELECT amount FROM inventory_items WHERE db_id = 100",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(left, 2);
+    drop(client);
+    server.await.unwrap();
+}
