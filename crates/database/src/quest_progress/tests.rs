@@ -37,12 +37,24 @@ fn recovery_checks_active_step_owner_and_missing_quantity() {
         item: 12,
         amount: 2,
     }];
-    assert!(!db.restore_quest_items(1, &recovery).unwrap());
+    assert_eq!(
+        db.restore_quest_items(1, &recovery).unwrap(),
+        QuestRestore::NothingMissing
+    );
     db.accept_quest(1, start(100, 1, 1)).unwrap();
-    assert!(!db.restore_quest_items(2, &recovery).unwrap());
+    assert_eq!(
+        db.restore_quest_items(2, &recovery).unwrap(),
+        QuestRestore::NothingMissing
+    );
     db.exchange(1, &[(12, 1)], 0).unwrap().unwrap();
-    assert!(db.restore_quest_items(1, &recovery).unwrap());
-    assert!(!db.restore_quest_items(1, &recovery).unwrap());
+    assert_eq!(
+        db.restore_quest_items(1, &recovery).unwrap(),
+        QuestRestore::Restored
+    );
+    assert_eq!(
+        db.restore_quest_items(1, &recovery).unwrap(),
+        QuestRestore::NothingMissing
+    );
     assert_eq!(db.items(1, Container::Inventory).unwrap()[0].amount, 2);
     db.exchange(1, &[(12, -2)], 0).unwrap().unwrap();
     db.advance_quest(
@@ -58,8 +70,55 @@ fn recovery_checks_active_step_owner_and_missing_quantity() {
     )
     .unwrap()
     .unwrap();
-    assert!(!db.restore_quest_items(1, &recovery).unwrap());
+    assert_eq!(
+        db.restore_quest_items(1, &recovery).unwrap(),
+        QuestRestore::NothingMissing
+    );
     assert!(db.items(1, Container::Inventory).unwrap().is_empty());
+}
+
+#[test]
+fn recovery_finds_items_in_every_container_and_adds_all_or_none() {
+    let mut db = Store::open(Path::new(":memory:")).unwrap();
+    let hero = C_CREATE_USER {
+        Name: "Alice".into(),
+        ..Default::default()
+    };
+    db.create("first", &hero).unwrap();
+    db.accept_quest(1, start(100, 1, 1)).unwrap();
+    let want = |item| QuestRecovery {
+        quest: 100,
+        step: 1,
+        item,
+        amount: 1,
+    };
+    for container in [
+        Container::Inventory,
+        Container::Pocket,
+        Container::Vault,
+        Container::Equipment,
+    ] {
+        db.exchange(1, &[(12, 1)], 0).unwrap().unwrap();
+        let place = "UPDATE inventory_items SET container=?1";
+        db.connection.execute(place, [container as u32]).unwrap();
+        assert_eq!(
+            db.restore_quest_items(1, &[want(12)]).unwrap(),
+            QuestRestore::NothingMissing
+        );
+        db.connection
+            .execute("DELETE FROM inventory_items", [])
+            .unwrap();
+    }
+    // One free slot is not enough for two different items.
+    let slots = db.container_slots(1, Container::Inventory).unwrap();
+    let stock: Vec<_> = (1..slots).map(|slot| (100 + slot, 1)).collect();
+    db.exchange(1, &stock, 0).unwrap().unwrap();
+    assert_eq!(
+        db.restore_quest_items(1, &[want(12), want(13)]).unwrap(),
+        QuestRestore::BagFull
+    );
+    let bag = db.items(1, Container::Inventory).unwrap();
+    assert_eq!(bag.len(), stock.len());
 }
 
 #[test]

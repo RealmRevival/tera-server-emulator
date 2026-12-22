@@ -118,26 +118,9 @@ pub async fn sync(
                 })
         })
         .collect();
-    if !recover_items.is_empty() {
-        let slots = with_database(db.clone(), move |store| {
-            let before = inventory::bag_snapshot(store, owner)?;
-            if !store
-                .restore_quest_items(owner, &recover_items)
-                .map_err(io::Error::other)?
-            {
-                return Ok(Vec::new());
-            }
-            Ok(inventory::changed_slots(
-                &before,
-                &inventory::bag_snapshot(store, owner)?,
-            ))
-        })
-        .await?;
-        if let Some(update) = inventory::changed_slot_frame(slots)? {
-            frames.extend(inventory::initial(db.clone(), catalog.clone(), visit).await?);
-            frames.push(update);
-        }
-    }
+    let (_, restored) =
+        quests::recovery::restore(db.clone(), catalog.clone(), visit, recover_items).await?;
+    frames.extend(restored);
     // (template, position, interactive). Objects of an active work task are interactive.
     let mut desired: Vec<(QuestWorkObject, QuestPosition, bool)> = Vec::new();
     for row in rows.iter().filter(|r| !r.completed && r.step > 0) {

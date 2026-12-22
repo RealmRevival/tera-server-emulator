@@ -261,7 +261,7 @@ fn discard_rejects_stale_quantities_without_losing_the_stack() {
 
 #[test]
 fn recovery_counts_stored_items_but_consumption_only_uses_the_bag() {
-    use crate::{MoveItem, QuestRecovery, QuestStart};
+    use crate::{MoveItem, QuestRecovery, QuestRestore, QuestStart};
     let mut db = store();
     db.accept_quest(
         1,
@@ -293,8 +293,14 @@ fn recovery_counts_stored_items_but_consumption_only_uses_the_bag() {
         item: 42,
         amount: 3,
     }];
-    assert!(db.restore_quest_items(1, &recovery).unwrap());
-    assert!(!db.restore_quest_items(1, &recovery).unwrap());
+    assert_eq!(
+        db.restore_quest_items(1, &recovery).unwrap(),
+        QuestRestore::Restored
+    );
+    assert_eq!(
+        db.restore_quest_items(1, &recovery).unwrap(),
+        QuestRestore::NothingMissing
+    );
     assert_eq!(db.items(1, Container::Inventory).unwrap()[0].amount, 1);
     assert!(db.exchange(1, &[(42, -2)], 100).unwrap().is_none());
     assert_eq!(db.items(1, Container::Inventory).unwrap()[0].amount, 1);

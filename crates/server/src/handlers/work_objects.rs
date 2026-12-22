@@ -31,7 +31,6 @@ use tokio::time::Instant;
 use crate::{
     dialog,
     fallbacks::{Fallback, TravelReason},
-    inventory,
     npcs::{WorldNpcs, dist_sq_2d},
     online::WorkEvent,
     persistence::{Database, with_database},

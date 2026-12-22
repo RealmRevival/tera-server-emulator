@@ -26,7 +26,9 @@ The server accepts a positive `C_DEL_ITEM.Amount` up to the current stack quanti
 
 ## Quest recovery and route reporting (2026-12-12)
 
-On recovery of a missing starting item the encrypted movie test receives the inventory refresh, item level and one `S_INVEN_CHANGEDSLOT` for the recovered slot. Repeating the movie end leaves one item. This covers automatic recovery only. The standalone backup request remains unhandled.
+On recovery of a missing starting item the encrypted movie test receives the inventory refresh, item level and one `S_INVEN_CHANGEDSLOT` for the recovered slot. Repeating the movie end leaves one item. This covers automatic recovery.
+
+The player can also ask: `C_REQUEST_QUEST_BACKUP_ITEM` (`59034`, 12 bytes, no stamp) carries `int32 QuestId` and `int32 TaskId`. The task must be the active one. The answer is the same bag refresh, `SMT_INVEN_FULL` for a full bag, or nothing. The GF client ignores `S_SEND_QUEST_ITEM_INFO`.
 
 The registry counts 112 distinct routed requests including the partial tip check. Eight ignored requests and four explicit empty responses are excluded. Outgoing packet construction is counted independently.
 

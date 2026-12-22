@@ -72,6 +72,7 @@ Everything below passes headless or encrypted loopback tests but has not been co
 
 - [ ] Peer rendering in both clients, `S_SPAWN_USER`, the party panel, native party invitations and combat-driven party updates.
 - [ ] Loot drops, pickup rights, the changed-slot highlight and the equip sound (issue #11).
+- [ ] Lost quest items requested in the journal, with a free slot and with a full bag; then the 20 entries without a known amount and the offer to repeat a failed task (`C_ROLLBACK_QUEST`).
 - [ ] Items that do not stack take one slot each, and stacks end at the client's size; then the same for merging stacks in the bank, and `ItemData@slotLimit`.
 - [ ] Dialog rendering, overhead markers, inventory capacity, calendar, achievements and the offline shop entry point. See [First Login and Client Panels](docs/CLIENT_UI.md).
 - [ ] Reward-choice UI, XP thresholds, per-template loot rules and party credit.

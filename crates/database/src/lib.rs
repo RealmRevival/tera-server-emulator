@@ -15,7 +15,7 @@ pub use journal::SavedQuest;
 pub use parcels::{NewParcel, Parcel, SendParcel};
 pub use quest_progress::{
     CharacterProgression, QuestEffects, QuestEvent, QuestItemChange, QuestItemMode, QuestRecovery,
-    QuestStart, QuestTransition, QuestTravel,
+    QuestRestore, QuestStart, QuestTransition, QuestTravel,
 };
 use rusqlite::{Connection, Result, functions::FunctionFlags, params};
 pub use services::{EvolveOutcome, ItemEvolution, SaleStack, SavedPosition};

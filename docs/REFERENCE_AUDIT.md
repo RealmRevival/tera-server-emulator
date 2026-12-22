@@ -27,8 +27,7 @@ The regenerated catalog supports repeat hunts (313 tasks), gather-and-deliver (1
 Remaining task families include timed or multi-node gathering, unsupported conditions, movies and travel outside the world-content overlay and hunts with extra progress conditions or multiple items.
 
 - `C_SHOW_QUEST_INFO_DIALOG` is not routed (opens the quest dialog for quests started from items or the guide).
-- `C_REQUEST_QUEST_BACKUP_ITEM` is not routed. It re-issues lost quest items.
-- `C_ROLLBACK_QUEST` is not routed.
+- `C_ROLLBACK_QUEST` is not routed. It accepts the server's offer (contract 48, on entering a dungeon) to repeat a failed task; the client data does not name the step to return to.
 
 ### Combat
 

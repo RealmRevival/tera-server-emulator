@@ -5,6 +5,7 @@ pub mod effects;
 pub(crate) mod engine;
 pub mod escort;
 pub mod journal;
+pub(crate) mod recovery;
 pub(crate) mod skills;
 pub(crate) mod skip;
 
