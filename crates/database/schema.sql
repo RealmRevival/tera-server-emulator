@@ -192,6 +192,21 @@ CREATE TABLE IF NOT EXISTS character_friends (
     UNIQUE(character_id, friend_name)
 );
 CREATE INDEX IF NOT EXISTS idx_friends_char ON character_friends(character_id);
+-- Kind (0 friends, 1 the owner asked, 2 the owner was asked) and the owner's note. A friend
+-- without a row is an accepted one without a note.
+CREATE TABLE IF NOT EXISTS character_friend_details (
+    friend_id INTEGER PRIMARY KEY REFERENCES character_friends(id) ON DELETE CASCADE,
+    kind INTEGER NOT NULL DEFAULT 0,
+    memo TEXT NOT NULL DEFAULT ''
+);
+-- Friend requests to one player on the last day the character asked them.
+CREATE TABLE IF NOT EXISTS character_friend_asks (
+    character_id INTEGER NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+    target_id INTEGER NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+    day INTEGER NOT NULL,
+    count INTEGER NOT NULL,
+    PRIMARY KEY(character_id, target_id)
+);
 CREATE TABLE IF NOT EXISTS character_friend_groups (
     character_id INTEGER NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
     id INTEGER NOT NULL,

@@ -40,6 +40,19 @@ pub(crate) struct ServerContext {
     pub(crate) timing: Option<Arc<crate::timing::Trace>>,
 }
 
+impl ServerContext {
+    /// Ends a character's visit; party drops on their way to it go back on the ground.
+    pub(super) async fn close_visit(&self, visit: world::Visit) {
+        let drops = visit.close().await;
+        if !drops.is_empty() {
+            let mut npcs = self.npcs.lock();
+            for drop in drops {
+                npcs.restore_drop(drop);
+            }
+        }
+    }
+}
+
 /// Encrypted, opcode-mapped write half of a client connection.
 pub(super) struct Outbound {
     writer: OwnedWriteHalf,
@@ -180,7 +193,7 @@ pub(crate) async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Resu
                     tokio::select! {
                         packet = &mut frame => break packet?,
                         Some(message) = active.inbox.recv() => {
-                            note_party_roster(active, &message);
+                            note_mail(active, &message);
                             session.out.send(message).await?;
                             flush_achievements(&ctx, &mut session.out, active).await?;
                         }
@@ -287,7 +300,16 @@ pub(crate) async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Resu
                                 online::WorkEvent::RefreshInventory => {
                                     crate::inventory::initial(ctx.db.clone(), ctx.catalog.clone(), active).await?
                                 }
-                                online::WorkEvent::RollWon(drop) => {
+                                online::WorkEvent::GoldShare(amount) => {
+                                    crate::combat::loot::take_gold(
+                                        ctx.db.clone(),
+                                        ctx.catalog.clone(),
+                                        active,
+                                        amount,
+                                    )
+                                    .await?
+                                }
+                                online::WorkEvent::Loot(drop) => {
                                     crate::combat::loot::take_drop(
                                         ctx.db.clone(),
                                         ctx.catalog.clone(),
@@ -408,7 +430,7 @@ pub(crate) async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Resu
         }
         if let Some(active) = session.visit.as_mut() {
             // A new friend can complete a friend-count achievement.
-            if code == opcode::C_ADD_FRIEND {
+            if matches!(code, opcode::C_ADD_FRIEND | opcode::C_ACCEPT_FRIEND) {
                 active
                     .achievement_events
                     .push(crate::achievements::Event::Check);
@@ -420,7 +442,7 @@ pub(crate) async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Resu
     .await;
     if let Some(visit) = session.visit.take() {
         ctx.npcs.lock().cleanup_solo(visit.character().Id);
-        visit.close().await;
+        ctx.close_visit(visit).await;
     }
     result
 }
@@ -428,7 +450,7 @@ pub(crate) async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Resu
 /// Sends the peer messages already waiting, so what follows cannot overtake them.
 async fn send_queued(out: &mut Outbound, active: &mut world::Visit) -> io::Result<()> {
     while let Ok(message) = active.inbox.try_recv() {
-        note_party_roster(active, &message);
+        note_mail(active, &message);
         out.send(message).await?;
     }
     Ok(())
@@ -450,8 +472,15 @@ async fn flush_achievements(
 }
 
 /// Party rosters reach the members through their mailboxes. The first roster after being
-/// alone counts as making a party for its leader and joining one for the others.
-fn note_party_roster(active: &mut world::Visit, message: &[u8]) {
+/// alone counts as making a party for its leader and joining one for the others. A friend list
+/// from there tells that another player accepted a request, which can complete an achievement.
+fn note_mail(active: &mut world::Visit, message: &[u8]) {
+    if field_u16(message, 2).ok() == Some(opcode::S_FRIEND_LIST) {
+        active
+            .achievement_events
+            .push(crate::achievements::Event::Check);
+        return;
+    }
     if field_u16(message, 2).ok() != Some(opcode::S_PARTY_MEMBER_LIST) {
         if field_u16(message, 2).ok() == Some(opcode::S_LEAVE_PARTY) {
             active.party_size = 0;

@@ -4,6 +4,7 @@ mod abnormalities;
 mod achievements;
 mod companions;
 mod contacts;
+mod friends;
 mod gm;
 mod guilds;
 mod inventory;
@@ -14,7 +15,8 @@ mod services;
 mod settings;
 pub use abnormalities::SavedAbnormality;
 pub use companions::{AdoptOutcome, Companion, NewCompanion};
-pub use contacts::{Contact, ContactList};
+pub use contacts::Contact;
+pub use friends::{AskFriend, EndedFriend, Friend, FriendKind, FriendLimits, Peer};
 pub use guilds::{
     Departure, Guild, GuildAnswer, GuildLimits, GuildMember, GuildRank, GuildRefusal, GuildTag,
     NewGuild,
@@ -170,6 +172,12 @@ impl Store {
         }
         let guild = self.guild_of(id)?;
         let tx = self.connection.transaction()?;
+        // Friend lists hold names: a later character of the same name must not inherit them.
+        tx.execute(
+            "DELETE FROM character_friends WHERE character_id=?2 OR friend_name=
+                 (SELECT name FROM characters WHERE account_name=?1 AND id=?2)",
+            params![account, id],
+        )?;
         let deleted = tx.execute(
             "DELETE FROM characters WHERE account_name=?1 AND id=?2
                AND NOT EXISTS (SELECT 1 FROM guilds WHERE leader_id=?2)",
@@ -180,8 +188,8 @@ impl Store {
             if let Some(guild) = guild {
                 guilds::settle(&tx, guild)?;
             }
+            tx.commit()?;
         }
-        tx.commit()?;
         Ok(deleted)
     }
 

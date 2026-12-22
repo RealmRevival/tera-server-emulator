@@ -92,6 +92,9 @@ Everything below passes headless or encrypted loopback tests but has not been co
 - [ ] The exact sort order of the bank.
 - [ ] Warehouse sort order and paging.
 - [ ] The dungeon clear counts in the profile window (`S_DUNGEON_CLEAR_COUNT_LIST`) after clearing a dungeon.
+- [ ] The looting window of a new party and after a change (does GF start with other values?), server rolls, and the rare-drop dice window (`S_ASK_BIDDING_RARE_ITEM`): roll, pass, timeout, waiting count and the winner's loot; `/roll` in party chat.
+- [ ] The ready check with two clients: question, answers beside the members, result and timeout.
+- [ ] Friend requests with two clients: the question window, accept, refuse, the note and a block.
 - [ ] Guilds: the founding window and its question to the party, both window tabs, an invitation, guild chat, and guild names over characters.
 - [ ] The death window names the region of the revive point, and reviving loads that place, in the open world and in dungeons.
 - [ ] Quest plants and work objects answer from everywhere the client offers the action (70 and 100 units), also on slopes, and the gathering bar matches the 2 s to 15 s of the node.
@@ -147,10 +150,11 @@ Everything below passes headless or encrypted loopback tests but has not been co
 - [ ] Dismantling (contract 90) runs headless; confirm it on desktop, and refuse running players.
 - [ ] Unlocking the extra pocket (its expansion runs), presets, binding and combining through the client's own requests (no stand-in remains since the custom chat commands were removed).
 - [ ] The remaining GM commands by category (118 of 513 in scope; the NPC and inventory basics run), next character and quest tools.
+- [ ] Raids (extending, places, the right to invite, merging) and party votes (kick, dismiss, looting rule, dungeon reset); the leader still decides alone.
+- [ ] Party gold bidding for rare drops and the longer life of bind-on-pickup drops; every other looting option runs.
 - [ ] The rest of guilds: applications and the recruitment board, the introduction, perks, levels and funds, emblems, wars and the guild bank. Founding, members, ranks, the announcement and chat run.
 - [ ] Persistent equipment progression, storage and broker flows. Player trade runs headless; confirm it on desktop.
 - [ ] Player trade: history (`C_SHOW_TRADE_LOG`, `C_SHOW_TRADE_ITEM`), locking offered items, time-limited items, refusing outlaws (the server has no outlaw state) and a desktop check; trading items and money runs. Known race: a confirmation sent just before the other side's change arrives confirms the changed offer, because `C_TRADE_BAG_DONE` names no version of the offer.
-- [ ] Party rolls for class-restricted (`rareClass`) and bind-on-pickup (`methodBound`) items and gold bidding; dice rolls for rare drops run.
 - [ ] Party dungeons: weekly limits, clear rewards (`DungeonClearCompensation`) and the native clear notice (`S_DUNGEON_CLEAR`, no known layout); daily entry limits, level and item level checks and clear counts run.
 - [ ] Restore the remaining gameplay tables stripped from the client DataCenter and register their paths in `crates/assets/src/tables.rs`.
 

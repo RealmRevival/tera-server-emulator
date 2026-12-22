@@ -2,7 +2,7 @@
 
 use std::{collections::HashMap, io};
 
-use tera_database::{ContactList, Store};
+use tera_database::{AskFriend, EndedFriend, FriendKind, FriendLimits, Peer, Store};
 use tera_protocol::{opcode, packets::*, wire::Packet};
 
 use crate::{
@@ -17,16 +17,33 @@ use crate::{
 const FRIEND_GROUPS: u32 = 20;
 const GROUP_NAME: usize = 32;
 const DESCRIPTION: usize = 256;
+/// Entries of a friend list, requests included, and requests to the same player per day (GF
+/// `SMT_FRIEND_OVER_TRIED`).
+const FRIENDS: FriendLimits = FriendLimits {
+    entries: 100,
+    asks: 3,
+};
+/// Longest message of a friend request and note about a friend, in UTF-16 units.
+const FRIEND_MEMO: usize = 20;
 
 fn shortened(text: &str, most: usize) -> String {
     text.trim().chars().take(most).collect()
 }
 
-/// The friend panel: the groups, the friends in them and who is online.
+fn is_memo(text: &str) -> bool {
+    text.encode_utf16().count() <= FRIEND_MEMO
+}
+
+fn today() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |elapsed| (elapsed.as_secs() / 86_400) as i64)
+}
+
+/// The friend panel: the groups, the friends in them and who is online. Open requests tell
+/// nothing about the other player but the name.
 fn friend_list(db: &Store, players: &Players, owner: i32) -> io::Result<[Vec<u8>; 3]> {
-    let rows = db
-        .contacts(owner, ContactList::Friends)
-        .map_err(io::Error::other)?;
+    let rows = db.friends(owner).map_err(io::Error::other)?;
     let groups = db.friend_groups(owner).map_err(io::Error::other)?;
     let members: HashMap<u32, u32> = db
         .friend_group_members(owner)
@@ -37,7 +54,9 @@ fn friend_list(db: &Store, players: &Players, owner: i32) -> io::Result<[Vec<u8>
     for row in rows {
         let mut entry = FriendEntry {
             Name: row.name.clone(),
+            MyNote: row.memo,
             Id: row.id,
+            Type: row.kind as u32,
             Group: members.get(&row.id).map_or(0, |&group| group as i32),
             ..Default::default()
         };
@@ -46,7 +65,9 @@ fn friend_list(db: &Store, players: &Players, owner: i32) -> io::Result<[Vec<u8>
             Id: row.id,
             ..Default::default()
         };
-        if let Some(player) = find_player(players, &entry.Name) {
+        if row.shown
+            && let Some(player) = find_player(players, &entry.Name)
+        {
             let shown = (player.level, player.race, player.class, player.gender);
             (entry.Level, entry.Race, entry.Class, entry.Gender) = shown;
             (state.Level, state.Race, state.Class, state.Gender) = shown;
@@ -75,10 +96,94 @@ fn friend_list(db: &Store, players: &Players, owner: i32) -> io::Result<[Vec<u8>
     ])
 }
 
-fn block_list(db: &Store, players: &Players, owner: i32) -> io::Result<Vec<u8>> {
-    let rows = db
-        .contacts(owner, ContactList::Blocked)
+/// Sends `frames` and the fresh friend panel to `peer` when they are online.
+fn tell_friend(
+    db: &Store,
+    players: &Players,
+    peer: &Peer,
+    mut frames: Vec<Vec<u8>>,
+) -> io::Result<()> {
+    if let Some(online) = find_player(players, &peer.name) {
+        frames.extend(friend_list(db, players, peer.character)?);
+        for frame in frames {
+            let _ = online.mailbox.try_send(frame);
+        }
+    }
+    Ok(())
+}
+
+/// `owner` asks for a friendship. The client shows both sides the open request from its kind in
+/// the list; GF has no text for more than that.
+fn ask_friend(
+    db: &mut Store,
+    players: &Players,
+    (owner, owner_name): (i32, &str),
+    request: &C_ADD_FRIEND,
+) -> io::Result<Vec<Vec<u8>>> {
+    let name = request.Name.trim();
+    if name.is_empty() || !is_memo(&request.Message) {
+        return Ok(Vec::new());
+    }
+    let asked = db
+        .ask_friend(owner, name, &request.Message, &FRIENDS, today())
         .map_err(io::Error::other)?;
+    let (refusal, about) = match &asked {
+        AskFriend::Asked(peer) => {
+            tell_friend(db, players, peer, Vec::new())?;
+            return Ok(friend_list(db, players, owner)?.into());
+        }
+        AskFriend::Friends(peer) => return befriended(db, players, (owner, owner_name), peer),
+        AskFriend::NoSuchPlayer => ("SMT_FRIEND_NOT_EXIST_USER", None),
+        AskFriend::InvalidTarget => ("SMT_FRIEND_INVALID_TARGET", None),
+        AskFriend::ListFull => ("SMT_FRIEND_LIST_IS_FULL", None),
+        AskFriend::TheirListFull => ("SMT_TARGET_FRIEND_LIST_IS_FULL", None),
+        AskFriend::AlreadyListed => ("SMT_FRIEND_ALREADY_EXIST", None),
+        AskFriend::TooOften => ("SMT_FRIEND_OVER_TRIED", None),
+        AskFriend::BlockedByYou(name) => ("SMT_FRIEND_CANT_INVITE_IS_BAN_USER", Some(name)),
+        AskFriend::BlockedByThem(name) => ("SMT_FRIEND_BLOCKED_USER", Some(name)),
+    };
+    let params: Vec<_> = about
+        .iter()
+        .map(|name| ("UserName", name.as_str()))
+        .collect();
+    system_message(refusal, &params)
+}
+
+/// Tells both sides that they are friends now.
+fn befriended(
+    db: &Store,
+    players: &Players,
+    (owner, owner_name): (i32, &str),
+    peer: &Peer,
+) -> io::Result<Vec<Vec<u8>>> {
+    let notice = system_message("SMT_FRIEND_SOMEONE_ADDED_ME", &[("UserName", owner_name)])?;
+    tell_friend(db, players, peer, notice)?;
+    let mut replies = system_message("SMT_FRIEND_ADD_SUCCESS", &[("UserName", &peer.name)])?;
+    replies.extend(friend_list(db, players, owner)?);
+    Ok(replies)
+}
+
+/// Takes an ended friendship or request off both lists.
+fn friend_ended(
+    db: &Store,
+    players: &Players,
+    owner: i32,
+    ended: &EndedFriend,
+) -> io::Result<Vec<Vec<u8>>> {
+    if let Some((peer, id)) = &ended.peer {
+        let removed = S_DELETE_FRIEND { Id: *id }.encode()?;
+        tell_friend(db, players, peer, vec![removed])?;
+    }
+    let Some(id) = ended.id else {
+        return Ok(Vec::new());
+    };
+    let mut replies = vec![S_DELETE_FRIEND { Id: id }.encode()?];
+    replies.extend(friend_list(db, players, owner)?);
+    Ok(replies)
+}
+
+fn block_list(db: &Store, players: &Players, owner: i32) -> io::Result<Vec<u8>> {
+    let rows = db.blocked_users(owner).map_err(io::Error::other)?;
     let block_list = rows
         .into_iter()
         .map(|row| {
@@ -125,35 +230,39 @@ pub async fn dispatch(
             opcode::C_UPDATE_FRIEND_INFO => replies.extend(friend_list(db, &players, owner)?),
             opcode::C_ADD_FRIEND => {
                 let request = C_ADD_FRIEND::decode(&packet)?;
-                let name = request.Name.trim();
-                if name.is_empty() {
-                    return Ok(replies);
+                replies.extend(ask_friend(db, &players, (owner, &owner_name), &request)?);
+            }
+            opcode::C_ACCEPT_FRIEND => {
+                let request = C_ACCEPT_FRIEND::decode(&packet)?;
+                if let Some(peer) = db
+                    .accept_friend(owner, &request.Name)
+                    .map_err(io::Error::other)?
+                {
+                    replies.extend(befriended(db, &players, (owner, &owner_name), &peer)?);
                 }
-                let id = db
-                    .add_contact(owner, ContactList::Friends, name)
-                    .map_err(io::Error::other)?;
-                let mut reply = S_ADD_FRIEND {
-                    Name: name.into(),
-                    Id: id,
-                    ..Default::default()
-                };
-                if let Some(player) = find_player(&players, name) {
-                    reply.Level = player.level as u32;
-                    reply.Class = player.class as u32;
-                    reply.Race = player.race as u32;
-                    reply.Gender = player.gender as u32;
+            }
+            opcode::C_CHANGE_FRIEND_MEMO => {
+                let request = C_CHANGE_FRIEND_MEMO::decode(&packet)?;
+                if is_memo(&request.Memo)
+                    && db
+                        .set_friend_memo(owner, request.Id, &request.Memo)
+                        .map_err(io::Error::other)?
+                {
+                    let result = S_RESULT_CHANGE_FRIEND_MEMO {
+                        Memo: request.Memo,
+                        Id: request.Id,
+                    };
+                    replies.push(result.encode()?);
                 }
-                replies.push(reply.encode()?);
-                replies.extend(friend_list(db, &players, owner)?);
             }
             opcode::C_DELETE_FRIEND => {
                 let request = C_DELETE_FRIEND::decode(&packet)?;
-                if db
-                    .remove_contact(owner, ContactList::Friends, request.Id)
-                    .map_err(io::Error::other)?
-                {
-                    replies.push(S_DELETE_FRIEND { Id: request.Id }.encode()?);
-                    replies.extend(friend_list(db, &players, owner)?);
+                if let Some(ended) = db.end_friend(owner, request.Id).map_err(io::Error::other)? {
+                    replies.extend(friend_ended(db, &players, owner, &ended)?);
+                    if ended.kind == FriendKind::Friends {
+                        let name = [("UserName", ended.name.as_str())];
+                        replies.extend(system_message("SMT_FRIEND_DELETE_SUCCESS", &name)?);
+                    }
                 }
             }
             opcode::C_ADD_FRIEND_GROUP => {
@@ -195,14 +304,15 @@ pub async fn dispatch(
                 let request = C_BLOCK_USER::decode(&packet)?;
                 let name = request.Name.trim();
                 if !name.is_empty() && !name.eq_ignore_ascii_case(&owner_name) {
-                    db.add_contact(owner, ContactList::Blocked, name)
-                        .map_err(io::Error::other)?;
+                    if let Some(ended) = db.block_user(owner, name).map_err(io::Error::other)? {
+                        replies.extend(friend_ended(db, &players, owner, &ended)?);
+                    }
                     replies.push(block_list(db, &players, owner)?);
                 }
             }
             opcode::C_REMOVE_BLOCKED_USER => {
                 let request = C_REMOVE_BLOCKED_USER::decode(&packet)?;
-                db.remove_contact(owner, ContactList::Blocked, request.PlayerId)
+                db.unblock_user(owner, request.PlayerId)
                     .map_err(io::Error::other)?;
                 replies.push(block_list(db, &players, owner)?);
             }

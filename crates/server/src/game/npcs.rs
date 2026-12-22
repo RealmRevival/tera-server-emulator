@@ -62,7 +62,8 @@ use tera_protocol::{packets::*, wire::Packet};
 
 use crate::{
     fallbacks::Usage,
-    online::{Online, Players, game_id},
+    online::{Online, Player, Players, game_id},
+    party::DropOwners,
 };
 
 pub const GOLD_ITEM_ID: u32 = 20_000_000;
@@ -434,14 +435,31 @@ pub struct LootDrop {
     pub item_id: u32,
     pub amount: i32,
     pub xyz: [f32; 3],
-    /// Players who may pick the drop up before its reservation ends (the party's looting
-    /// rule; the killer alone without one).
-    pub owners: Vec<i32>,
+    /// Who may pick the drop up before its reservation ends, and the party rule that shares it.
+    pub owners: DropOwners,
     pub owner_game_id: u64,
     pub reserved_until: Instant,
     pub expires_at: Instant,
-    /// The party already rolled for it and everyone passed: the next pickup takes it.
-    pub rolled: bool,
+}
+
+impl LootDrop {
+    /// Reserves the drop for `players` alone from now on: the party has decided about it.
+    pub fn hold_for(&mut self, players: Vec<i32>) {
+        let now = Instant::now();
+        self.owners = DropOwners {
+            players,
+            party: None,
+        };
+        self.reserved_until = now + Duration::from_secs_f64(constant("loot_ownership_sec"));
+        self.expires_at = now + Duration::from_secs_f64(constant("loot_despawn_sec"));
+    }
+
+    /// Whether `player` is close enough to receive a share of the drop.
+    pub fn in_sharing_range(&self, player: &Player) -> bool {
+        self.space.contains_player(player.id, player.zone)
+            && dist_sq_3d(self.xyz, [player.x, player.y, player.z])
+                <= (constant("loot_distribution_distance") as f32).powi(2)
+    }
 }
 
 #[derive(Default)]

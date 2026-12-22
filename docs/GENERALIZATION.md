@@ -77,7 +77,7 @@ Where the GF client ships a value, the GF DataCenter wins; the rest are curated.
 | Value | Before | Now | Source |
 |---|---|---|---|
 | Party invitation | 30 s, noticed only when answered | 20 s, then withdrawn on both sides | Rule of the party contract; `party_invite_sec` |
-| Dice roll for a rare drop | 30 s | 60 s, plus half a second for late answers | `DroppedItem@divideSec`; `party_roll_sec` |
+| Dice roll for a rare drop | 30 s | 60 s, plus half a second for late answers | `DroppedItem@divideSec`; `loot_roll_sec` |
 | Party board | 10 listings per page, 64 characters, whole search text | 16 per page, 60 characters, any word of the search, own listing first | Rules of the board |
 | Private channel members | No limit | 100 | Rule of the chat channels |
 | Saved teleport positions | 20 | 15 | GF `WorldData/BookmarkTeleport@maxTeleportPosCount` |

@@ -308,10 +308,12 @@ pub(super) async fn run(
             let amount = args.int(1).unwrap_or(1).clamp(1, i64::from(i32::MAX)) as i32;
             let (_, xyz) = visit.location();
             let name = visit.character().Name.clone();
+            // The party's looting rule shares it like the drop of a kill.
+            let owners = visit.drop_owners();
             let frame = ctx.npcs.lock().gm_drop(
                 visit.world_space(),
                 [xyz[0] + 30.0, xyz[1], xyz[2]],
-                (owner, &name),
+                (&owners, &name),
                 (item, amount),
             )?;
             visit.broadcast_space_except(&frame);

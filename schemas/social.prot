@@ -294,6 +294,26 @@ packet S_ADD_FRIEND {
     uint32 Race = 0;
     uint32 Class = 0;
     uint32 Gender = 0;
+    int32 WorldId = 0;
+    int32 GuardId = 0;
+    int32 SectionId = 0;
+    byte Unk1 = 0;
+    byte Unk2 = 0;
+}
+
+# The answer to a friend request, by name.
+packet C_ACCEPT_FRIEND {
+    string Name;
+}
+
+packet C_CHANGE_FRIEND_MEMO {
+    string Memo;
+    uint32 Id;
+}
+
+packet S_RESULT_CHANGE_FRIEND_MEMO {
+    string Memo;
+    uint32 Id;
 }
 
 packet C_DELETE_FRIEND {
@@ -325,6 +345,33 @@ packet C_BLOCK_USER {
 packet C_REMOVE_BLOCKED_USER {
     uint32 PlayerId;
     uint32 ServerId;
+}
+
+# Ready check. The answer carries the number of the check it belongs to.
+packet C_CHECK_TO_READY_PARTY {
+}
+
+packet C_CHECK_TO_READY_PARTY_ANSWER {
+    int32 Check;
+    bool Ready;
+}
+
+struct ReadyMember {
+    uint32 ServerId = 2800;
+    uint32 PlayerId;
+    bool Ready;
+}
+
+# The answers known so far; `Start` asks the receiver.
+packet S_CHECK_TO_READY_PARTY {
+    array<ReadyMember> Members;
+    int32 Check;
+    bool Start;
+}
+
+packet S_CHECK_TO_READY_PARTY_FIN {
+    int32 Check;
+    bool Ready;
 }
 
 # A party marker: its colour and the marked creature (14-byte array entries).
@@ -475,6 +522,11 @@ packet S_ASK_BIDDING_RARE_ITEM {
     int32 Duration;
     byte CanBid = 1;
     int32 Remaining = 0;
+}
+
+# How many drops still wait for a roll, while the party rolls for another one.
+packet S_UPDATE_BIDDING_COUNT {
+    int32 Count;
 }
 
 # Reads the roll index, whether the member rolls and a gold bid (13 bytes).

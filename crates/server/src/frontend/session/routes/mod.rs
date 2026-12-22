@@ -337,7 +337,7 @@ async fn world_visit(
     if code == opcode::C_RETURN_TO_LOBBY {
         npcs.lock().cleanup_solo(v.character().Id);
         if let Some(visit) = session.visit.take() {
-            visit.close().await;
+            ctx.close_visit(visit).await;
         }
     }
     session.out.send_all(replies).await?;

@@ -173,6 +173,7 @@ async fn run(
                             let mut parties = sim_parties.lock();
                             let now = std::time::Instant::now();
                             let _ = parties.expire_invites(now);
+                            let _ = parties.expire_checks(now);
                             parties
                                 .expire_rolls(&sim_players.lock(), now)
                                 .unwrap_or_default()

@@ -240,10 +240,20 @@ struct Farewell {
     mp: i32,
     /// `None` when the character never entered the world.
     abnormalities: Option<Vec<tera_database::SavedAbnormality>>,
+    /// Party gold the session had not received yet.
+    gold: u32,
+    /// Party drops the session had not received yet; they go back on the ground.
+    drops: Vec<crate::npcs::LootDrop>,
 }
 
 impl Farewell {
     fn save(&self, db: &mut tera_database::Store) {
+        if self.gold > 0 {
+            let gold = crate::npcs::GOLD_ITEM_ID;
+            if let Err(e) = db.grant_loot(self.id, gold, self.gold, gold) {
+                tracing::error!("Failed to pay out shared gold: {e}");
+            }
+        }
         // Travel has already committed the destination. During a departure
         // script the visible coordinates still describe the previous map.
         let saved = match self.phase {
@@ -269,8 +279,10 @@ impl Farewell {
 impl Visit {
     /// Leaves the world and saves the character on a blocking thread. Sessions end their
     /// visit this way; `Drop` only covers a visit dropped without it (tests, panics).
-    pub async fn close(mut self) {
-        let farewell = self.leave();
+    /// Returns the party drops that no longer reached the session.
+    pub async fn close(mut self) -> Vec<crate::npcs::LootDrop> {
+        let mut farewell = self.leave();
+        let drops = std::mem::take(&mut farewell.drops);
         self.closed = true;
         let db = self.db.clone();
         let saved = with_database(db, move |store| {
@@ -281,6 +293,7 @@ impl Visit {
         if let Err(e) = saved {
             tracing::error!("Failed to persist character state: {e}");
         }
+        drops
     }
 
     /// Takes the character out of presence and parties and returns what to save.
@@ -309,6 +322,16 @@ impl Visit {
         if let Err(error) = self.online.lock().guild_logout(&self.state.character) {
             tracing::warn!("Could not tell a guild of a logout: {error}");
         }
+        // What the party gives from now on finds a closed mailbox and stays on the ground.
+        self.work_inbox.close();
+        let (mut gold, mut drops) = (0_u32, Vec::new());
+        while let Ok(event) = self.work_inbox.try_recv() {
+            match event {
+                WorkEvent::GoldShare(amount) => gold = gold.saturating_add(amount),
+                WorkEvent::Loot(drop) => drops.push(*drop),
+                _ => {}
+            }
+        }
         Farewell {
             id,
             phase: self.phase,
@@ -319,6 +342,8 @@ impl Visit {
             hp: self.state.character.Hp,
             mp: self.state.character.Mp,
             abnormalities,
+            gold,
+            drops,
         }
     }
 }
@@ -547,6 +572,7 @@ impl Visit {
                 skill_hit_invincibility: None,
                 block: Default::default(),
                 block_toll: Default::default(),
+                in_combat: self.combat.in_combat(),
                 pve_damaged_at: None,
                 pve_cleared_at: None,
                 recent_skills: Default::default(),

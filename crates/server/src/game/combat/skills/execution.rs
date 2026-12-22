@@ -78,6 +78,7 @@ fn enter_combat_stance(visit: &mut Visit, frames: &mut Vec<Vec<u8>>) -> io::Resu
     }
     let speed_before = visit.run_speed_bonus();
     visit.combat.in_combat = true;
+    visit.publish_combat(true);
     let stance = S_USER_STATUS {
         GameId: visit.game_id(),
         Status: 1,

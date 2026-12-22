@@ -59,6 +59,8 @@ pub struct Player {
     pub block: Option<BlockStance>,
     /// What blocked hits cost, until the player's session books it.
     pub block_toll: BlockToll,
+    /// The combat stance the player shows.
+    pub in_combat: bool,
     /// When an NPC last damaged this player (PvE damage-taken time); it
     /// starts and holds the combat stance. Cleared when the stance ends.
     pub pve_damaged_at: Option<std::time::Instant>,
@@ -330,8 +332,10 @@ pub enum WorkEvent {
     },
     /// Something outside the session changed the player's bag or money: show it.
     RefreshInventory,
-    /// The player won a party dice roll: the drop goes into their bag.
-    RollWon(Box<crate::npcs::LootDrop>),
+    /// The party's looting rule gives this player a drop: it goes into their bag.
+    Loot(Box<crate::npcs::LootDrop>),
+    /// This player's part of the gold a party member picked up.
+    GoldShare(u32),
     /// A trade changed the player's bag and purse: show them again.
     InventoryChanged,
     /// Another player (character ID) inspects this one: send them the paperdoll.

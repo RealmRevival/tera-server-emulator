@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use rusqlite::{Result, TransactionBehavior, params};
 
 use crate::{
-    ContactList, Store,
+    FriendKind, Store,
     inventory::{
         Container,
         changes::{add_item, bag_holds, change_balance},
@@ -99,7 +99,11 @@ impl Store {
     }
 
     pub fn friend_count(&self, owner: i32) -> Result<usize> {
-        Ok(self.contacts(owner, ContactList::Friends)?.len())
+        // Requests nobody accepted yet are no friends.
+        let friends = self.friends(owner)?.into_iter();
+        Ok(friends
+            .filter(|friend| friend.kind == FriendKind::Friends)
+            .count())
     }
 
     /// The applied achievement title; 0 when none.

@@ -1,5 +1,21 @@
 # TERA GF 115.02 Network & Launcher Protocol
 
+## Ready check (2026-12-22)
+
+- Static reading of the GF `115.02` client: `S_CHECK_TO_READY_PARTY` is an array of 13-byte entries (server, player, ready), the number of the check and a byte that opens the question. The client first clears every member's state, so members without an answer are left out of the array. `S_CHECK_TO_READY_PARTY_FIN` is a number the client does not read and the result.
+- `C_CHECK_TO_READY_PARTY` is empty. `C_CHECK_TO_READY_PARTY_ANSWER` echoes the number of the check before the answer. Neither carries a stamp.
+
+## Friend requests (2026-12-22)
+
+- Static reading of the GF `115.02` client: `S_FRIEND_LIST` entries hold the kind at byte 0x3b (0 friend, 1 asked, 2 was asked), and the client opens the request question for kind 2. `S_ADD_FRIEND` has 40 bytes before the name (the schema had 26). It is not sent for requests.
+- `C_ACCEPT_FRIEND` is a name. `C_CHANGE_FRIEND_MEMO` and `S_RESULT_CHANGE_FRIEND_MEMO` are a text and the 32-bit friend ID. None carries a stamp.
+
+## Party looting rule and rolls (2026-12-22)
+
+- Static reading of the GF `115.02` client: `S_PARTY_MEMBER_LIST` holds the looting rule at bytes 0x1e (method), 0x22 (rare grade), 0x26 (gear), 0x27 (fitting class), 0x28 (rare method), 0x2c (bind on pickup) and 0x30 (not in combat). They are the seven fields of `S_PARTY_LOOTING_METHOD`.
+- `S_UPDATE_BIDDING_COUNT` is one 32-bit number, the drops that still wait for a roll.
+- `S_ASK_BIDDING_RARE_ITEM` with `CanBid` 0 goes to members who may only watch. Encrypted loopback checks these bytes; no desktop run has confirmed them yet.
+
 ## Enchanting (contract 88) and repair (contract 95) (2026-12-22)
 
 | `C_REGISTER_ENCHANT_ITEM`, `C_REGISTER_REPAIR_ITEM`, `C_REQUEST_REPAIR_ITEM` | prefix, contract, instance (64-bit), template |
