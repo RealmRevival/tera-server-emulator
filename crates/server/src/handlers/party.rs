@@ -4,11 +4,7 @@
 
 use std::io;
 
-use tera_protocol::{
-    opcode,
-    packets::*,
-    wire::{Packet, Record},
-};
+use tera_protocol::{opcode, packets::*, wire::Packet};
 
 use crate::{
     online::{Players, find_player},
@@ -17,15 +13,8 @@ use crate::{
     social::system_message,
 };
 
-fn arbiter_response(packet: &[u8]) -> Option<(u32, bool)> {
-    [4, 12].into_iter().find_map(|mut position| {
-        let offset = usize::from(u16::read(packet, &mut position).ok()?);
-        let kind = i32::read(packet, &mut position).ok()?;
-        let id = u32::try_from(u64::read(packet, &mut position).ok()?).ok()?;
-        let accept = u32::read(packet, &mut position).ok()? != 0;
-        (kind == INVITE_TYPE && (position..=packet.len()).contains(&offset)).then_some((id, accept))
-    })
-}
+/// `C_REPLY_THROUGH_ARBITER_CONTRACT@Answer` of a yes; 2 is a no.
+pub(crate) const ARBITER_YES: i32 = 1;
 
 /// Party board (LFG) requests; `None` for other packets.
 fn board(
@@ -173,8 +162,10 @@ pub async fn dispatch(
     let mut directory = parties.lock();
     match code {
         opcode::C_REPLY_THROUGH_ARBITER_CONTRACT => {
-            if let Some((id, accept)) = arbiter_response(packet) {
-                directory.respond(player, id, accept, true)?;
+            let answer = C_REPLY_THROUGH_ARBITER_CONTRACT::decode(packet)?;
+            if answer.Type == INVITE_TYPE {
+                let accept = answer.Answer == ARBITER_YES;
+                directory.respond(player, answer.Id as u32, accept, true)?;
             }
         }
         opcode::C_ACCEPT_CONTRACT => {
