@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-//! NPC impact resolution against players (including frontal block, invincibility frames, and
-//! reaction pushes) and against rival NPCs.
+//! NPC impact resolution against players (including blocks and the allies they shelter,
+//! invincibility frames, and reaction pushes) and against rival NPCs.
 
 use super::*;
+use crate::game::block;
 
 pub(super) fn resolve_attack_hit(
     npc: &SpawnedNpc,
@@ -75,39 +76,33 @@ pub(super) fn resolve_attack_hit(
         other: None,
         ..attacked
     };
+    let stops = |target: &crate::online::Player, stance: &crate::online::BlockStance| {
+        let xyz = [target.x, target.y, target.z];
+        stance.covers(xyz, target.heading, npc_xyz, attack.blockable_all_around)
+            && (stance.wall.is_some() || !attack.ignores_block(impact, player_body(xyz)))
+    };
+    let struck: Vec<i32> = victims.iter().map(|&(id, _)| id).collect();
+    let sheltered = block::sheltered(online, &struck, |target| {
+        target
+            .block
+            .as_ref()
+            .is_some_and(|stance| stops(target, stance))
+    });
     let mut outcome = PlayerHits::default();
-    for (player_id, _) in victims {
+    for player_id in struck {
         let Some(target) = online.players.get_mut(&player_id) else {
             continue;
         };
         let target_gid = target.game_id();
         let target_xyz = [target.x, target.y, target.z];
-        let heading = target.heading;
-        let blocked = target.block.as_mut().filter(|stance| {
-            stance.covers(target_xyz, heading, npc_xyz, attack.blockable_all_around)
-                && !attack.ignores_block(impact, player_body(target_xyz))
-        });
-        let blocked = blocked.map(|stance| {
-            stance.succeeded = true;
-            *stance
-        });
-        let block_cap = target.incoming_stats.block_damage_reduction;
-        let defend_frame = blocked.and_then(|stance| {
-            S_DEFEND_SUCCESS {
-                GameId: target_gid,
-                SkillId: stance.skill_id,
-                ..Default::default()
-            }
-            .encode()
-            .ok()
-        });
-        if blocked.is_some() && block_cap <= 0 {
-            if let Some(frame) = defend_frame {
-                npc.broadcast(online, &frame);
-            }
-            // Without an authored block cap, a held block absorbs the entire hit.
-            continue;
-        }
+        let shelter = sheltered.get(&player_id).copied();
+        let ignores_blocks =
+            target.block.is_some() && attack.ignores_block(impact, player_body(target_xyz));
+        // A sheltered player who holds a block uses it whatever side the attack comes from.
+        let blocks = target
+            .block
+            .as_ref()
+            .is_some_and(|stance| stops(target, stance) || (shelter.is_some() && !ignores_blocks));
         *next_hit_id = next_hit_id.wrapping_add(1).max(1);
         let hit_id = *next_hit_id;
         let before_hp = target.hp;
@@ -175,17 +170,42 @@ pub(super) fn resolve_attack_hit(
             // The area only applies effects.
             0
         };
-        let damage = if blocked.is_some() {
-            let bleed = damage.saturating_sub(block_cap);
-            if bleed <= 0 {
+        let mut defend_frame = None;
+        let damage = if blocks {
+            let blocked = target.block_hit(block::Hit {
+                damage,
+                from_player: false,
+                categories: &attack.categories,
+                ignores_blocks,
+            });
+            defend_frame = blocked.reported.and_then(|stamina| {
+                S_DEFEND_SUCCESS {
+                    GameId: target_gid,
+                    SkillId: attack.skill_id,
+                    Stamina: stamina,
+                    ..Default::default()
+                }
+                .encode()
+                .ok()
+            });
+            if blocked.damage <= 0 {
                 if let Some(frame) = defend_frame {
                     npc.broadcast(online, &frame);
                 }
                 continue;
             }
-            bleed
+            blocked.damage
         } else {
-            damage
+            match shelter {
+                Some(block::Shelter::Wall) => {
+                    if let Ok(frame) = (S_PROTECT { GameId: target_gid }).encode() {
+                        let _ = target.mailbox.try_send(frame);
+                    }
+                    continue;
+                }
+                Some(block::Shelter::Share) => block::sheltered_share(damage),
+                None => damage,
+            }
         };
         let absorbed = target.absorb(damage);
         if absorbed > 0
@@ -222,7 +242,9 @@ pub(super) fn resolve_attack_hit(
         let target_work_mailbox = target.work_mailbox.clone();
         let reaction = attack
             .reaction_skill_id
-            .filter(|_| applied > 0 && !died && !immunity.blocks_reactions())
+            .filter(|_| {
+                applied > 0 && !died && !blocks && shelter.is_none() && !immunity.blocks_reactions()
+            })
             .and_then(|skill| {
                 crate::online::Reaction::new(hit_id, npc_xyz, target_xyz)
                     .map(|state| (skill, state))
@@ -298,7 +320,8 @@ pub(super) fn resolve_attack_hit(
         }
         if applied > 0 || absorbed > 0 || unharmed || impact.power <= 0.0 {
             outcome.landed = true;
-            if !died && !attack.target_abnormalities.is_empty() {
+            // What leaks through a block carries no abnormalities; allies beside it get them.
+            if !died && !blocks && !attack.target_abnormalities.is_empty() {
                 for &abn_id in &attack.target_abnormalities {
                     if catalog.is_some_and(|catalog| immunity.refuses(catalog, abn_id)) {
                         continue;

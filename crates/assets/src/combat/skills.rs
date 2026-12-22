@@ -152,6 +152,21 @@ pub fn blockable_all_around(template_id: u32, skill_id: u32) -> bool {
         .contains(&(class_of(template_id), skill_id))
 }
 
+/// The abnormality left on the blocker when an attack that ignores blocks ends `skill_id`, a
+/// block that lets no damage through (Shield Wall, `combat/skills/shield_walls.tsv`); `None`
+/// for ordinary blocks.
+pub fn shield_wall(template_id: u32, skill_id: u32) -> Option<u32> {
+    static TABLE: OnceLock<HashMap<(i32, u32), u32>> = OnceLock::new();
+    TABLE
+        .get_or_init(|| {
+            rows(crate::tables::SHIELD_WALLS)
+                .map(|row| ((row.get(0), row.get(1)), row.get(2)))
+                .collect()
+        })
+        .get(&(class_of(template_id), skill_id))
+        .copied()
+}
+
 /// Whether the projectile `skill_id` ends with its first hit
 /// (`combat/skills/vanishing_projectiles.tsv`).
 pub fn projectile_vanishes(template_id: u32, skill_id: u32) -> bool {

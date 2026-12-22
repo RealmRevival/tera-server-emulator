@@ -766,9 +766,13 @@ pub(in crate::game::combat) async fn play_skill(
             .as_ref()
             .and_then(|skill| skill.defence)
             .map(|defence| crate::online::BlockStance {
-                skill_id: cast.skill_id,
+                action_id,
                 all_direction: defence.all_direction,
                 succeeded: false,
+                zone: defence.ally_zone,
+                wall: tera_assets::shield_wall(template_id, player_skill_id),
+                stamina: 0,
+                max_stamina: 0,
             }),
     );
     let action_length: u64 = stage_durations

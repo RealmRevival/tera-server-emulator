@@ -54,6 +54,8 @@ tables! {
     VANISHING_PROJECTILES => "combat/skills/vanishing_projectiles.tsv",
     PLAYER_SUMMONS => "combat/skills/player_summons.tsv",
     SKILL_EDGE_GAIN => "combat/skills/edge_gain.tsv",
+    BLOCK_COSTS => "combat/resources/block_costs.tsv",
+    SHIELD_WALLS => "combat/skills/shield_walls.tsv",
     STAMINA => "combat/resources/stamina.tsv",
     STAMINA_RECOVERY_DELAYS => "combat/resources/recovery_delays.tsv",
     TARGET_COUNT_ADJUST => "combat/target_count_adjust.tsv",

@@ -16,6 +16,7 @@ Compact TSV tables for server gameplay balance and rules. The `tera-assets` crat
 | `combat/npc/blockable_all_around.tsv` | NPC attacks a block stops from every side (`allDirectionDefence`), per template |
 | `combat/npc/speeds.tsv` | NPC walk and run speeds (`Stat@walkSpeed`/`runSpeed`); the `0 0` row is the default (`60`/`110`) |
 | `combat/skills/blockable_all_around.tsv` | Player skills a block stops from every side (`allDirectionDefence`), used in duels |
+| `combat/skills/shield_walls.tsv` | Blocks that let no damage through to the blocker or the allies in their zone (Lancer Shield Wall), and the abnormality an attack that ignores blocks leaves when it ends them |
 | `combat/skills/crest_connections.tsv` | Skills a glyph turns into another one when cast |
 | `combat/skills/cooldown_on_hit.tsv` | Skills whose cooldown starts with the first landed hit |
 | `combat/skills/vanishing_projectiles.tsv` | Projectiles lying in the world that burst once and disappear when a target sets them off |
@@ -30,6 +31,7 @@ Compact TSV tables for server gameplay balance and rules. The `tera-assets` crat
 | `combat/skills/locked_categories.tsv` | Skill categories that need an abnormality of type 209. Only those whose unlocking abnormalities the server applies; the historical server locks 20 more |
 | `combat/skills/projectiles.tsv` | Flying `ProjectileSkill` launches (`slug_skill_id`, launch delay, speed, range, radius, detach offset, piercing) for server-spawned `userslug` projectiles |
 | `combat/resources/stamina.tsv` | Class resource maximum, tick and recovery rates (negative: decay), with level-dependent maximums, the abnormality held while full and whether death empties it |
+| `combat/resources/block_costs.tsv` | Stamina a blocked hit costs per class (share of the maximum for a hit as large as the block value), from monsters and from players; classes without a row pay nothing |
 | `combat/resources/mana.tsv` | Class mana management mode, heartbeat cycle, recovery or decay amount, and decay delays |
 | `combat/target_count_adjust.tsv` | Damage share by number of targets hit |
 | `progression/class_levels.tsv` | Maximum HP and MP by class and level |

@@ -89,7 +89,7 @@ pub(crate) fn is_zero_i32(value: &i32) -> bool {
     *value == 0
 }
 
-#[derive(Clone, Copy, Default, Deserialize, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "PascalCase")]
 pub struct SkillArea {
     pub radius: f32,
@@ -403,6 +403,10 @@ pub struct SkillDefence {
     /// with a `Cost@st`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stamina_drain: Option<StaminaDrain>,
+    /// Where the block also shelters allies struck by the same attack: the first area of its
+    /// first `Targeting`, unless that is for the blocker alone (`type="me"`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ally_zone: Option<SkillArea>,
 }
 
 /// Stamina a held skill spends: `amount` at `first_ms` after the start, then every

@@ -225,8 +225,43 @@ pub(in crate::game::combat) fn handle_cancel_skill(
     {
         return Ok(Vec::new());
     }
+    stop_action(visit, req.Type)
+}
+
+/// Books the stamina that blocked hits cost, and ends the block when one of them broke it.
+pub fn settle_block(catalog: &RuntimeCatalog, visit: &mut Visit) -> io::Result<Vec<Vec<u8>>> {
+    let toll = visit.take_block_toll();
+    let mut frames = Vec::new();
+    if toll.stamina > 0 {
+        frames.extend(visit.change_stamina(-toll.stamina)?);
+    }
+    visit.publish_block_stamina();
+    let Some(ended) = toll.ended else {
+        return Ok(frames);
+    };
+    if visit
+        .combat
+        .active_skill
+        .as_ref()
+        .is_some_and(|active| active.action_id == ended.action_id)
+    {
+        frames.extend(stop_action(visit, ended.end_type)?);
+    }
+    if let Some(id) = ended.abnormality
+        && visit.vitals().hp > 0
+        && let Some(duration) = catalog.abnormality_duration(id)
+    {
+        frames.extend(visit.apply_abnormality(id, duration)?);
+    }
+    Ok(frames)
+}
+
+/// Ends the running action where the caster stands, with `S_ACTION_END` of `end_type`.
+fn stop_action(visit: &mut Visit, end_type: u32) -> io::Result<Vec<Vec<u8>>> {
     follow(visit, tokio::time::Instant::now());
-    let active = visit.combat.active_skill.take().unwrap();
+    let Some(active) = visit.combat.active_skill.take() else {
+        return Ok(Vec::new());
+    };
     visit.set_skill_hit_invincibility(None);
     visit.set_block_stance(None);
     visit
@@ -242,7 +277,7 @@ pub(in crate::game::combat) fn handle_cancel_skill(
         Heading: visit.heading(),
         TemplateId: visit.template_id(),
         SkillId: active.skill_id,
-        Type: req.Type,
+        Type: end_type,
         ActionId: active.action_id,
     }
     .encode()?;

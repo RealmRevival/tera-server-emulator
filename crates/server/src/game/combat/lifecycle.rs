@@ -44,6 +44,7 @@ fn tick_stamina(
         }
     }
     if std::mem::take(&mut visit.combat.stamina_changed) {
+        visit.publish_block_stamina();
         let (current, max) = visit.stamina();
         if current == 0 {
             frames.extend(visit.cancel_abnormalities(tera_assets::CancelCondition::ResourceEmpty)?);

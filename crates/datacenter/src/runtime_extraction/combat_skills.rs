@@ -6,7 +6,8 @@ mod npc;
 mod player;
 
 use effects::{
-    ally_abnormalities, charge_limit_ms, skill_abnormalities, skill_placements, stamina_drain,
+    ally_abnormalities, ally_zone, charge_limit_ms, skill_abnormalities, skill_placements,
+    stamina_drain,
 };
 
 use impacts::{Impacts, read_impacts, repetition, strikes_enemies, targeting_list};

@@ -19,6 +19,20 @@ pub fn stamina_recovery_delay(template_id: u32, skill_id: u32) -> u32 {
         .unwrap_or(0)
 }
 
+/// Stamina rate of a hit that a `class` blocks (`combat/resources/block_costs.tsv`): the share of
+/// the maximum it costs when the hit is as large as the block value.
+pub fn block_cost_rate(class: i32, from_player: bool) -> f64 {
+    static TABLE: OnceLock<HashMap<i32, [f64; 2]>> = OnceLock::new();
+    TABLE
+        .get_or_init(|| {
+            rows(crate::tables::BLOCK_COSTS)
+                .map(|row| (row.get(0), [row.get(2), row.get(3)]))
+                .collect()
+        })
+        .get(&class)
+        .map_or(0.0, |rates| rates[usize::from(from_player)])
+}
+
 /// Class resource pool (`combat/resources/stamina.tsv`): Warrior and Lancer RE, Archer focus, and the
 /// resources other classes build in combat.
 #[derive(Clone, Copy, Debug, PartialEq)]

@@ -135,6 +135,18 @@ pub(crate) struct IncomingStats {
     pub guards: Vec<tera_datacenter::ConditionalPassive>,
     /// Flat damage absorbed by a held block (`DamageReduction`, passivity 109).
     pub block_damage_reduction: i64,
+    /// Abnormalities that scale the block value (effect 113).
+    pub block_scales: Vec<BlockScale>,
+}
+
+/// One abnormality's change of the block value.
+#[derive(Clone)]
+pub(crate) struct BlockScale {
+    pub until: tokio::time::Instant,
+    /// Share of the block value it adds, all stacks together.
+    pub share: f64,
+    /// Categories of the attacks it counts against; none mean every attack.
+    pub categories: Vec<i32>,
 }
 
 impl IncomingStats {
@@ -174,6 +186,22 @@ impl IncomingStats {
             .collect()
     }
 
+    /// Damage a held block absorbs from an attack with `categories`.
+    pub fn block_value(&self, categories: &[i32]) -> f64 {
+        let now = tokio::time::Instant::now();
+        let shares: f64 = self
+            .block_scales
+            .iter()
+            .filter(|scale| {
+                scale.until > now
+                    && (scale.categories.is_empty()
+                        || scale.categories.iter().any(|id| categories.contains(id)))
+            })
+            .map(|scale| scale.share)
+            .sum();
+        self.block_damage_reduction as f64 * (1.0 + shares).max(0.0)
+    }
+
     /// Endurance from active abnormalities.
     pub fn endurance_bonus(&self) -> i32 {
         (self.sheet().get(Stat::Endurance) - self.base.get(Stat::Endurance)).round() as i32
@@ -202,6 +230,33 @@ pub(crate) fn scaled(damage: i64, factor: f64) -> i64 {
 mod tests {
     use super::*;
     use std::time::Duration;
+
+    #[test]
+    fn abnormalities_scale_the_block_value() {
+        let now = tokio::time::Instant::now();
+        let scale = |seconds: i64, share, categories: &[i32]| BlockScale {
+            until: if seconds < 0 {
+                now - Duration::from_secs(1)
+            } else {
+                now + Duration::from_secs(60)
+            },
+            share,
+            categories: categories.to_vec(),
+        };
+        let mut stats = IncomingStats {
+            block_damage_reduction: 84_776,
+            block_scales: vec![scale(1, 0.6, &[]), scale(-1, 5.0, &[])],
+            ..IncomingStats::default()
+        };
+        assert!((stats.block_value(&[]) - 135_641.6).abs() < 0.01);
+        // One limited to a category counts only against such attacks.
+        stats.block_scales = vec![scale(1, 0.5, &[147])];
+        assert_eq!(stats.block_value(&[9011]), 84_776.0);
+        assert_eq!(stats.block_value(&[9011, 147]), 127_164.0);
+        // Stacked reductions never turn the value negative.
+        stats.block_scales = vec![scale(1, -1.4, &[])];
+        assert_eq!(stats.block_value(&[]), 0.0);
+    }
 
     #[test]
     fn combat_modifiers_apply_and_expired_endurance_is_ignored() {
