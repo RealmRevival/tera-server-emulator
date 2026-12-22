@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 use std::{
-    collections::{BTreeMap, BTreeSet, HashMap},
+    collections::{BTreeMap, BTreeSet, HashMap, HashSet},
     io,
     path::Path,
 };
@@ -125,6 +125,9 @@ pub struct ItemCatalog {
     pub bag_slot_tickets: Vec<u32>,
     #[serde(skip)]
     pub pocket_slot_tickets: Vec<u32>,
+    /// Tokens that open a shop when used (`combatItemType="MEDAL_USEABLE"`).
+    #[serde(skip)]
+    tokens: HashSet<u32>,
     /// Riding skill ID -> `VehicleId` from `item_use.json`.
     #[serde(skip)]
     vehicle_skills: HashMap<u32, u32>,
@@ -180,6 +183,7 @@ impl ItemCatalog {
         };
         let bag_slot_tickets = of_type("INC_INVEN_SLOT");
         let pocket_slot_tickets = of_type("INC_POCKET_SLOT");
+        let tokens: HashSet<u32> = of_type("MEDAL_USEABLE").into_iter().collect();
         let vehicle_skills: HashMap<u32, u32> = uses
             .iter()
             .filter(|row| row.link_skill_id > 0 && row.vehicle_id > 0)
@@ -194,6 +198,7 @@ impl ItemCatalog {
             items.vehicle_skills = vehicle_skills;
             items.bag_slot_tickets = bag_slot_tickets;
             items.pocket_slot_tickets = pocket_slot_tickets;
+            items.tokens = tokens;
             return Ok(items);
         }
         Ok(Self {
@@ -204,6 +209,7 @@ impl ItemCatalog {
             vehicle_skills,
             bag_slot_tickets,
             pocket_slot_tickets,
+            tokens,
             combat_stats,
             cooldowns: equipment
                 .iter()
@@ -303,6 +309,11 @@ impl ItemCatalog {
     /// Skill ID learned by using a skillbook item (`combatItemType="SKILLBOOK"`).
     pub fn skillbook_skill(&self, template: u32) -> Option<u32> {
         self.skillbooks.get(&template).copied()
+    }
+
+    /// Whether using `template` is meant to open a shop that takes it as payment.
+    pub fn is_token(&self, template: u32) -> bool {
+        self.tokens.contains(&template)
     }
 
     /// Vehicle ID mounted by casting `skill_id` (riding skill).

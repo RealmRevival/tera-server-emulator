@@ -368,6 +368,70 @@ packet S_STORE_SELL_LIST {
     bool CanBuy = true;
 }
 
+# Token shop (contract type 20): goods paid with one kind of token.
+packet C_MEDAL_STORE_BUY_ADD_BASKET {
+    stamp Stamp;
+    uint64 GameId;
+    int32 ContractId;
+    uint32 ItemId;
+    int32 Amount;
+}
+
+packet C_MEDAL_STORE_BUY_DEL_BASKET {
+    stamp Stamp;
+    uint64 GameId;
+    int32 ContractId;
+    uint32 ItemId;
+    int32 Amount;
+}
+
+packet C_MEDAL_STORE_COMMIT {
+    stamp Stamp;
+    uint64 GameId;
+    int32 ContractId;
+}
+
+struct TokenShopItem {
+    uint32 ItemId;
+    int32 Price;
+    bool HasAccountLimit = false;
+    int32 AccountLimit = -1;
+    int32 AccountRemaining = -1;
+    bool HasServerLimit = false;
+    int32 ServerRemaining = 0;
+}
+
+struct TokenShopTab {
+    array<TokenShopItem> Items;
+    # StrSheet_Npc
+    int32 NameId;
+}
+
+packet S_MEDAL_STORE_SELL_LIST {
+    array<TokenShopTab> Tabs;
+    uint64 GameId;
+    int32 ContractId;
+    # Titles the window (MenuList).
+    int32 MenuId;
+    int64 TokensOwned;
+    bool Limited = false;
+    uint32 TokenItemId;
+}
+
+struct TokenShopBasketItem {
+    uint32 ItemId;
+    int32 Amount;
+}
+
+# The basket in whole stacks. The client also takes the number of tokens left from here.
+packet S_MEDAL_STORE_BASKET {
+    array<TokenShopBasketItem> Items;
+    uint64 GameId;
+    int32 ContractId;
+    int64 TokensOwned;
+    int32 Cost = 0;
+}
+
 # Native Mail / Parcel UI
 packet C_LIST_PARCEL {
     int32 Type = 0;

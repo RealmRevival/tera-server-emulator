@@ -25,6 +25,7 @@ pub(crate) mod quests;
 pub(crate) mod services;
 pub(crate) mod social;
 pub(crate) mod teleports;
+pub(crate) mod token_shop;
 pub(crate) mod work_objects;
 
 use std::io;
@@ -244,6 +245,9 @@ impl Registry {
             C_STORE_COMMIT => C_STORE_COMMIT => Merchant,
             C_STORE_BUY_DEL_BASKET => C_STORE_BUY_DEL_BASKET => Merchant,
             C_STORE_SELL_DEL_BASKET => C_STORE_SELL_DEL_BASKET => Merchant,
+            C_MEDAL_STORE_BUY_ADD_BASKET => C_MEDAL_STORE_BUY_ADD_BASKET => Merchant,
+            C_MEDAL_STORE_BUY_DEL_BASKET => C_MEDAL_STORE_BUY_DEL_BASKET => Merchant,
+            C_MEDAL_STORE_COMMIT => C_MEDAL_STORE_COMMIT => Merchant,
             C_SHOW_ITEMLIST => C_SHOW_ITEMLIST => Inventory,
             C_SHOW_ITEM_TOOLTIP_EX => C_SHOW_ITEM_TOOLTIP_EX => Inventory,
             C_REQUEST_USER_ITEMLEVEL_INFO => C_REQUEST_USER_ITEMLEVEL_INFO => Inventory,

@@ -367,6 +367,7 @@ fn item_use_row(
             "IMMEDIATE",
             "INC_INVEN_SLOT",
             "INC_POCKET_SLOT",
+            "MEDAL_USEABLE",
         ]
         .iter()
         .any(|key| combat_item_type.eq_ignore_ascii_case(key))

@@ -146,6 +146,7 @@ pub struct Contracts {
     pub(crate) parcel: Option<crate::handlers::mail::Draft>,
     pub ingame_store: Option<i32>,
     pub merchant: Option<Merchant>,
+    pub(crate) token_shop: Option<crate::handlers::token_shop::TokenShop>,
     pub(crate) pending_recipe: Option<crate::consumables::PendingRecipe>,
 }
 
