@@ -13,7 +13,8 @@ mod settings;
 pub use abnormalities::SavedAbnormality;
 pub use contacts::{Contact, ContactList};
 pub use inventory::{
-    Container, ExpandOutcome, ExpansionCost, Item, ItemCondition, ItemSlot, MoveItem,
+    Container, Crystal, ExpandOutcome, ExpansionCost, Item, ItemCondition, ItemSlot, ItemState,
+    ItemTraits, MoveItem, SOCKETS,
 };
 pub use journal::SavedQuest;
 pub use parcels::{NewParcel, Parcel, SendParcel};

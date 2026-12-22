@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! Character-local inventory services. A rejected operation rolls back its fee.
-use super::{Container, Item, Store, changes, expansion};
+use super::{Container, Item, Store, changes, expansion, state::plain};
 use rusqlite::{OptionalExtension, Result, Transaction, TransactionBehavior, params};
 use std::collections::{BTreeMap, HashSet};
 
@@ -35,17 +35,23 @@ impl Store {
     ) -> Result<bool> {
         if item.position.container != Container::Inventory
             || item.template == output
-            || item.soulbound
-            || item.enchant != 0
-            || item.wear != 0
+            || !item.is_plain()
         {
             return Ok(false);
         }
-        self.paid_change(owner,cost,|tx|{
-            let valid:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM inventory_items WHERE character_id=?1 AND db_id=?2
-                AND item_id=?3 AND slot=?4 AND enchant=0 AND soulbound=0 AND NOT EXISTS(SELECT 1 FROM equipment_wear WHERE instance=db_id))",
-                params![owner,item.db_id,item.template,item.position.slot],|row|row.get(0))?;
-            Ok(valid && changes::remove_stack(tx,owner,item.db_id,item.amount,required)? && changes::add_item(tx,owner,output,amount)?)
+        self.paid_change(owner, cost, |tx| {
+            let valid: bool = tx.query_row(
+                &format!(
+                    "SELECT EXISTS(SELECT 1 FROM inventory_items WHERE character_id=?1 AND db_id=?2
+                AND item_id=?3 AND slot=?4 AND {})",
+                    plain()
+                ),
+                params![owner, item.db_id, item.template, item.position.slot],
+                |row| row.get(0),
+            )?;
+            Ok(valid
+                && changes::remove_stack(tx, owner, item.db_id, item.amount, required)?
+                && changes::add_item(tx, owner, output, amount)?)
         })
     }
 

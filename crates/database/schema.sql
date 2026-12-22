@@ -36,6 +36,29 @@ CREATE TABLE IF NOT EXISTS item_upgrades (
     failure_bonus INTEGER NOT NULL DEFAULT 0 CHECK(failure_bonus BETWEEN 0 AND 10000),
     damaged INTEGER NOT NULL DEFAULT 0
 );
+CREATE TABLE IF NOT EXISTS item_crystals (
+    instance INTEGER NOT NULL REFERENCES inventory_items(db_id) ON DELETE CASCADE,
+    socket INTEGER NOT NULL CHECK(socket BETWEEN 0 AND 4),
+    item_id INTEGER NOT NULL CHECK(item_id > 0),
+    bound INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY(instance,socket)
+);
+-- Sets 0 and 1 are rolled, set 2 holds merged lines.
+CREATE TABLE IF NOT EXISTS item_options (
+    instance INTEGER NOT NULL REFERENCES inventory_items(db_id) ON DELETE CASCADE,
+    set_index INTEGER NOT NULL CHECK(set_index BETWEEN 0 AND 2),
+    line INTEGER NOT NULL,
+    passivity INTEGER NOT NULL,
+    PRIMARY KEY(instance,set_index,line)
+);
+CREATE TABLE IF NOT EXISTS item_traits (
+    instance INTEGER PRIMARY KEY REFERENCES inventory_items(db_id) ON DELETE CASCADE,
+    active_set INTEGER NOT NULL DEFAULT 0 CHECK(active_set BETWEEN 0 AND 1),
+    extra_sets INTEGER NOT NULL DEFAULT 0,
+    unidentified INTEGER NOT NULL DEFAULT 0,
+    masterwork INTEGER,
+    bound_to INTEGER NOT NULL DEFAULT 0
+);
 CREATE INDEX IF NOT EXISTS idx_inventory_char ON inventory_items(character_id, container, slot);
 CREATE TABLE IF NOT EXISTS inventory_seeded (character_id INTEGER PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS equipment_seeded (character_id INTEGER PRIMARY KEY);

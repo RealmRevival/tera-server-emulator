@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! Work on one piece of gear (enchanting, repair): its price, its materials and what becomes of
 //! the item change together or not at all.
-use super::{Item, changes};
+use super::{Item, changes, state::NO_CRYSTALS};
 use crate::Store;
 use rusqlite::{Result, TransactionBehavior, params};
 
@@ -30,8 +30,10 @@ impl Store {
     /// Items of `template` in the bag, where [`Store::work_on_item`] takes its materials.
     pub fn amount_in_bag(&self, owner: i32, template: u32) -> Result<u64> {
         let held: i64 = self.connection.query_row(
-            "SELECT COALESCE(SUM(amount),0) FROM inventory_items
-             WHERE character_id=?1 AND container=0 AND item_id=?2",
+            &format!(
+                "SELECT COALESCE(SUM(amount),0) FROM inventory_items
+                 WHERE character_id=?1 AND container=0 AND item_id=?2 AND {NO_CRYSTALS}"
+            ),
             params![owner, template],
             |row| row.get(0),
         )?;

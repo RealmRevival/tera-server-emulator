@@ -166,6 +166,10 @@ Only desktop testers mark checkboxes. Source keys stay in Markdown comments. Unr
 
 - Catalog format 84 holds race, class, gender and level of 72,901 wearable items. Dragging, using and swapping check them and the item's own slot; the bank cannot reach the paperdoll, and saved presets take the same check. An encrypted scenario covers each refusal, both ring slots and taking off onto a used bag slot. The rules and their order come from the historical server; the messages exist in the client. Unverified on desktop.
 
+## State of single items (2026-12-22)
+
+- The database keeps crystals, options and flags per item instance. Unit tests cover every path that moves, merges, splits, sells, uses up, evolves or deletes an item; an encrypted scenario covers the merchant, mail and evolution refusals and a trip over the paperdoll, the bank and a new login. No game rule fills the state yet.
+
 ## Glyph effects and PvP points (2026-12-22)
 
 - Catalog format 71 adds the abnormality kind and category of a passivity and its per-target flags. Types 73, 82, 158, 159, 163, 211, 212, 218 and 228 (durations) run; 113 and 176 scale duel damage. Unit tests use the numbers of the client's texts and the historical PvP curve; an encrypted scenario covers free casts, a skipped cooldown, stamina, speed, healing per hit and a stretched debuff. PvP points have no two-client scenario. Desktop banners are unverified.

@@ -170,9 +170,13 @@ impl Merchant {
                 .find(|item| item.position.slot == position))
         })
         .await?;
-        let Some(stock) = stock
-            .filter(|item| item.template == request.ItemId && item.enchant == 0 && !item.soulbound)
-        else {
+        // Crystals would be lost with the item; the player takes them out first.
+        let Some(stock) = stock.filter(|item| {
+            item.template == request.ItemId
+                && item.enchant == 0
+                && !item.soulbound
+                && item.state.crystals.is_empty()
+        }) else {
             return Ok(Vec::new());
         };
         let allocated: u64 = self

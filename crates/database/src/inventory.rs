@@ -2,16 +2,18 @@
 
 pub(crate) mod changes;
 pub(crate) mod expansion;
+pub(crate) mod state;
 mod upgrading;
 mod vault;
 mod workshop;
 
 use std::collections::{HashMap, HashSet};
 
-use rusqlite::{OptionalExtension, Result, Row, TransactionBehavior, params};
+use rusqlite::{Connection, OptionalExtension, Result, Row, TransactionBehavior, params};
 
 use crate::Store;
 pub use expansion::{ExpandOutcome, ExpansionCost};
+pub use state::{Crystal, ItemState, ItemTraits, SOCKETS};
 pub use upgrading::ItemCondition;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -79,9 +81,23 @@ pub struct Item {
     pub failure_bonus: u32,
     /// A failed enchant attempt damaged the item.
     pub damaged: bool,
+    /// Crystals, options and flags of this instance.
+    pub state: ItemState,
+    /// Anything of the above is stored for this instance.
+    stateful: bool,
 }
 
-const COLUMNS: &str = "db_id, item_id, container, slot, amount, enchant, soulbound, COALESCE((SELECT wear FROM equipment_wear WHERE instance=db_id),0), COALESCE((SELECT failure_bonus FROM item_upgrades WHERE instance=db_id),0), COALESCE((SELECT damaged FROM item_upgrades WHERE instance=db_id),0)";
+/// The columns [`row_item`] reads.
+fn columns() -> String {
+    format!(
+        "db_id, item_id, container, slot, amount, enchant, soulbound,
+         COALESCE((SELECT wear FROM equipment_wear WHERE instance=db_id),0),
+         COALESCE((SELECT failure_bonus FROM item_upgrades WHERE instance=db_id),0),
+         COALESCE((SELECT damaged FROM item_upgrades WHERE instance=db_id),0),
+         {}",
+        state::STATEFUL
+    )
+}
 
 fn row_item(row: &Row<'_>) -> Result<Item> {
     let container = match row.get(2)? {
@@ -101,17 +117,29 @@ fn row_item(row: &Row<'_>) -> Result<Item> {
         wear: row.get(7)?,
         failure_bonus: row.get(8)?,
         damaged: row.get(9)?,
+        state: ItemState::default(),
+        stateful: row.get(10)?,
     })
+}
+
+/// Adds the state that has its own tables.
+fn with_state(connection: &Connection, mut item: Item) -> Result<Item> {
+    if item.stateful {
+        item.state = state::read(connection, item.db_id)?;
+    }
+    Ok(item)
 }
 
 impl Store {
     pub fn items(&self, owner: i32, container: Container) -> Result<Vec<Item>> {
         let mut query = self.connection.prepare_cached(&format!(
-            "SELECT {COLUMNS} FROM inventory_items
-             WHERE character_id = ?1 AND container = ?2 ORDER BY slot, db_id"
+            "SELECT {} FROM inventory_items
+             WHERE character_id = ?1 AND container = ?2 ORDER BY slot, db_id",
+            columns()
         ))?;
         query
             .query_map(params![owner, container as u32], row_item)?
+            .map(|item| with_state(&self.connection, item?))
             .collect()
     }
 
@@ -119,12 +147,15 @@ impl Store {
         self.connection
             .query_row(
                 &format!(
-                    "SELECT {COLUMNS} FROM inventory_items WHERE character_id = ?1 AND db_id = ?2"
+                    "SELECT {} FROM inventory_items WHERE character_id = ?1 AND db_id = ?2",
+                    columns()
                 ),
                 params![owner, id],
                 row_item,
             )
-            .optional()
+            .optional()?
+            .map(|item| with_state(&self.connection, item))
+            .transpose()
     }
 
     pub fn money(&self, owner: i32) -> Result<i64> {
@@ -174,7 +205,7 @@ impl Store {
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
         let read_slot = |position: ItemSlot| {
             tx.query_row(
-                &format!("SELECT {COLUMNS} FROM inventory_items WHERE character_id=?1 AND container=?2 AND slot=?3 ORDER BY db_id LIMIT 1"),
+                &format!("SELECT {} FROM inventory_items WHERE character_id=?1 AND container=?2 AND slot=?3 ORDER BY db_id LIMIT 1", columns()),
                 params![owner, position.container as u32, position.slot],
                 row_item,
             ).optional()
@@ -222,16 +253,13 @@ impl Store {
         let partial = amount > 0 && amount < stack.amount;
         let merge = amount > 0
             && target.as_ref().is_some_and(|item| {
-                item.wear == 0
-                    && stack.wear == 0
+                item.is_plain()
+                    && stack.is_plain()
                     && item.template == stack.template
-                    && item.condition() == ItemCondition::default()
-                    && stack.condition() == ItemCondition::default()
-                    && !item.soulbound
-                    && !stack.soulbound
                     && (item.amount > 1 || stack.amount > 1)
             });
-        if target.is_some() && !merge && (partial || !swap) {
+        // A part of a stack is a new instance, which state cannot follow.
+        if (target.is_some() && !merge && (partial || !swap)) || (partial && stack.stateful) {
             return Ok(None);
         }
         if partial || merge {

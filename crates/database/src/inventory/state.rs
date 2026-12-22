@@ -1,0 +1,388 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+//! What sits on one item instance beside its kind, amount, level and binding: crystals, rolled
+//! options and the flags that go with them. The rows hang on the instance, so moving an item
+//! carries them and deleting it deletes them. Whatever recreates an item from its kind and
+//! amount must take plain items only ([`Item::is_plain`], [`PLAIN`]).
+use super::Item;
+use crate::Store;
+use rusqlite::{Connection, Result, Transaction, TransactionBehavior, params};
+
+/// Sockets an item can have at most.
+pub const SOCKETS: usize = 5;
+
+/// SQL condition on a row of `inventory_items`: the instance carries state of its own.
+pub(crate) const STATEFUL: &str = "(EXISTS (SELECT 1 FROM equipment_wear WHERE instance=db_id)
+    OR EXISTS (SELECT 1 FROM item_upgrades WHERE instance=db_id)
+    OR EXISTS (SELECT 1 FROM item_crystals WHERE instance=db_id)
+    OR EXISTS (SELECT 1 FROM item_options WHERE instance=db_id)
+    OR EXISTS (SELECT 1 FROM item_traits WHERE instance=db_id))";
+
+/// SQL condition on a row of `inventory_items`: its kind and amount say everything about it.
+/// The same as [`Item::is_plain`].
+pub(crate) fn plain() -> String {
+    format!("enchant=0 AND soulbound=0 AND NOT {STATEFUL}")
+}
+
+/// SQL condition on a row of `inventory_items`: no crystal would be lost with the item.
+pub(crate) const NO_CRYSTALS: &str =
+    "NOT EXISTS (SELECT 1 FROM item_crystals WHERE instance=db_id)";
+
+/// A crystal in a socket.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Crystal {
+    /// Socket, from 0.
+    pub socket: u32,
+    pub item: u32,
+    /// The crystal goes back to the bag bound to its gear.
+    pub bound: bool,
+}
+
+/// Flags of an item instance.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ItemTraits {
+    /// The option set that works, 0 or 1.
+    pub active_set: u32,
+    /// Option sets opened beside the first.
+    pub extra_sets: u32,
+    /// Grade of an unidentified item; 0 is identified.
+    pub unidentified: u32,
+    /// Index into the bonus list of a masterwork item.
+    pub masterwork: Option<u32>,
+    /// Gear template a crystal is bound to; 0 for none.
+    pub bound_to: u32,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ItemState {
+    /// Filled sockets in their order.
+    pub crystals: Vec<Crystal>,
+    /// Passivities of both option sets: the options first, then the enchant effects.
+    pub options: [Vec<i32>; 2],
+    /// Passivities merged into the item from another one.
+    pub merged: Vec<i32>,
+    pub traits: ItemTraits,
+}
+
+/// Index of the merged lines in `item_options`, after the two sets.
+pub(crate) const MERGED: usize = 2;
+
+impl Item {
+    /// Whether kind and amount say everything about the item. Only such items may join a stack
+    /// or be made anew elsewhere.
+    pub fn is_plain(&self) -> bool {
+        self.enchant == 0 && !self.soulbound && !self.stateful
+    }
+}
+
+impl Store {
+    /// Replaces the state of the single item `id`. `false` when the character has no such item.
+    pub fn set_item_state(&mut self, owner: i32, id: i64, state: &ItemState) -> Result<bool> {
+        let tx = self
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let owned: bool = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM inventory_items
+             WHERE character_id=?1 AND db_id=?2 AND amount=1)",
+            params![owner, id],
+            |row| row.get(0),
+        )?;
+        if !owned {
+            return Ok(false);
+        }
+        write(&tx, id, state)?;
+        tx.commit()?;
+        Ok(true)
+    }
+}
+
+fn write(tx: &Transaction<'_>, id: i64, state: &ItemState) -> Result<()> {
+    for table in ["item_crystals", "item_options", "item_traits"] {
+        tx.execute(&format!("DELETE FROM {table} WHERE instance=?1"), [id])?;
+    }
+    for crystal in &state.crystals {
+        tx.execute(
+            "INSERT INTO item_crystals(instance,socket,item_id,bound) VALUES (?1,?2,?3,?4)",
+            params![id, crystal.socket, crystal.item, crystal.bound],
+        )?;
+    }
+    for (set, lines) in state.options.iter().chain([&state.merged]).enumerate() {
+        for (line, passivity) in lines.iter().enumerate() {
+            tx.execute(
+                "INSERT INTO item_options(instance,set_index,line,passivity) VALUES (?1,?2,?3,?4)",
+                params![id, set as u32, line as u32, passivity],
+            )?;
+        }
+    }
+    let traits = state.traits;
+    if traits != ItemTraits::default() {
+        tx.execute(
+            "INSERT INTO item_traits(instance,active_set,extra_sets,unidentified,masterwork,bound_to)
+             VALUES (?1,?2,?3,?4,?5,?6)",
+            params![
+                id,
+                traits.active_set,
+                traits.extra_sets,
+                traits.unidentified,
+                traits.masterwork,
+                traits.bound_to
+            ],
+        )?;
+    }
+    Ok(())
+}
+
+/// Reads the state of an instance.
+pub(super) fn read(connection: &Connection, id: i64) -> Result<ItemState> {
+    let mut state = ItemState {
+        crystals: connection
+            .prepare_cached(
+                "SELECT socket,item_id,bound FROM item_crystals WHERE instance=?1 ORDER BY socket",
+            )?
+            .query_map([id], |row| {
+                Ok(Crystal {
+                    socket: row.get(0)?,
+                    item: row.get(1)?,
+                    bound: row.get(2)?,
+                })
+            })?
+            .collect::<Result<_>>()?,
+        ..Default::default()
+    };
+    let mut lines = connection.prepare_cached(
+        "SELECT set_index,passivity FROM item_options WHERE instance=?1 ORDER BY set_index,line",
+    )?;
+    for line in lines.query_map([id], |row| {
+        Ok((row.get::<_, u32>(0)? as usize, row.get(1)?))
+    })? {
+        let (set, passivity) = line?;
+        if set == MERGED {
+            state.merged.push(passivity);
+        } else {
+            state.options[set].push(passivity);
+        }
+    }
+    let mut traits = connection.prepare_cached(
+        "SELECT active_set,extra_sets,unidentified,masterwork,bound_to FROM item_traits
+         WHERE instance=?1",
+    )?;
+    let mut rows = traits.query([id])?;
+    if let Some(row) = rows.next()? {
+        state.traits = ItemTraits {
+            active_set: row.get(0)?,
+            extra_sets: row.get(1)?,
+            unidentified: row.get(2)?,
+            masterwork: row.get(3)?,
+            bound_to: row.get(4)?,
+        };
+    }
+    Ok(state)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        Container, EvolveOutcome, ItemEvolution, ItemSlot, MoveItem, NewParcel, SaleStack,
+        SendParcel,
+    };
+    use tera_protocol::packets::C_CREATE_USER;
+
+    const SWORD: u32 = 10;
+    const RUNE: u32 = 20;
+
+    /// Alice with two swords in the bag, the first of them with `state`; returns its instance.
+    fn store(state: &ItemState) -> (Store, i64) {
+        let mut db = Store::open(std::path::Path::new(":memory:")).unwrap();
+        for name in ["Alice", "Boris"] {
+            let user = C_CREATE_USER {
+                Name: name.into(),
+                ..Default::default()
+            };
+            assert!(db.create(name, &user).unwrap());
+        }
+        db.connection
+            .execute_batch(
+                "INSERT INTO inventory_items(character_id,item_id,container,slot,amount)
+                 VALUES (1,10,0,0,1),(1,10,0,1,1);",
+            )
+            .unwrap();
+        let id = db.items(1, Container::Inventory).unwrap()[0].db_id;
+        assert!(db.set_item_state(1, id, state).unwrap());
+        (db, id)
+    }
+
+    fn rolled() -> ItemState {
+        ItemState {
+            options: [vec![5, 0, 7], vec![8]],
+            merged: vec![9],
+            traits: ItemTraits {
+                active_set: 1,
+                extra_sets: 1,
+                unidentified: 0,
+                masterwork: Some(0),
+                bound_to: 0,
+            },
+            ..Default::default()
+        }
+    }
+
+    fn socketed() -> ItemState {
+        let crystal = |socket, bound| Crystal {
+            socket,
+            item: RUNE,
+            bound,
+        };
+        ItemState {
+            crystals: vec![crystal(0, false), crystal(3, true)],
+            ..Default::default()
+        }
+    }
+
+    fn go(db: &mut Store, from: (Container, u32), to: (Container, u32), amount: u32) -> bool {
+        let movement = MoveItem {
+            from: ItemSlot {
+                container: from.0,
+                slot: from.1,
+            },
+            to: to.0,
+            destination: Some(to.1),
+            swap: true,
+            expected_id: None,
+        };
+        let template = if amount > 0 { SWORD } else { 0 };
+        db.move_quantity(1, movement, amount, template)
+            .unwrap()
+            .is_some()
+    }
+
+    #[test]
+    fn state_moves_with_its_item_and_dies_with_it() {
+        use Container::{Equipment, Inventory, Vault};
+        let mut state = rolled();
+        state.crystals = socketed().crystals;
+        let (mut db, id) = store(&state);
+        let of = |db: &Store| db.item(1, id).unwrap().unwrap().state;
+        assert_eq!(of(&db), state);
+        for (from, to, amount) in [
+            ((Inventory, 0), (Vault, 5), 1),
+            ((Vault, 5), (Inventory, 7), 1),
+            ((Inventory, 7), (Equipment, 1), 0),
+            ((Equipment, 1), (Inventory, 0), 0),
+        ] {
+            assert!(go(&mut db, from, to, amount));
+            assert_eq!(of(&db), state);
+        }
+        assert!(db.sort_inventory(1, &[(id, 9)]).unwrap());
+        db.sort_vault(1).unwrap();
+        assert_eq!(of(&db), state);
+        assert_eq!(db.items(1, Inventory).unwrap()[1].state, state, "in a list");
+        assert!(!db.set_item_state(2, id, &rolled()).unwrap(), "not Boris's");
+
+        assert!(db.remove_inventory_amount(1, 9, 1).unwrap());
+        for table in ["item_crystals", "item_options", "item_traits"] {
+            let left: i64 = db
+                .connection
+                .query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |row| {
+                    row.get(0)
+                })
+                .unwrap();
+            assert_eq!(left, 0, "{table}");
+        }
+    }
+
+    #[test]
+    fn nothing_joins_or_copies_an_item_with_state() {
+        for state in [rolled(), socketed()] {
+            let (mut db, id) = store(&state);
+            // The second, plain sword takes the new one.
+            db.grant_loot(1, SWORD, 1, 0).unwrap().unwrap();
+            let bag = db.items(1, Container::Inventory).unwrap();
+            assert_eq!([bag[0].amount, bag[1].amount], [1, 2]);
+            assert!(!bag[0].is_plain() && bag[1].is_plain());
+            // Nor does a moved stack.
+            assert!(go(
+                &mut db,
+                (Container::Inventory, 1),
+                (Container::Vault, 0),
+                2
+            ));
+            assert!(!go(
+                &mut db,
+                (Container::Vault, 0),
+                (Container::Inventory, 0),
+                1
+            ));
+            // Mail would only carry its kind.
+            let parcel = NewParcel {
+                sender: "Alice",
+                title: "",
+                body: "",
+                money: 0,
+                item_id: SWORD,
+                item_amount: 1,
+            };
+            assert!(matches!(
+                db.send_parcel(1, "Boris", &parcel, Some(id), 10).unwrap(),
+                SendParcel::BadItem
+            ));
+            // So would a recipe.
+            let item = db.item(1, id).unwrap().unwrap();
+            assert!(!db.convert_stack(1, &item, 1, 30, 1, 0).unwrap());
+            assert_eq!(db.item(1, id).unwrap().unwrap().state, state);
+        }
+    }
+
+    #[test]
+    fn crystals_are_never_sold_or_used_up_with_their_gear() {
+        let sale = |db: &mut Store, id| {
+            let stack = SaleStack {
+                db_id: id,
+                slot: 0,
+                item: SWORD,
+                amount: 1,
+            };
+            db.commit_storefront(1, &[], &[stack], 5).unwrap()
+        };
+        let (mut db, id) = store(&socketed());
+        assert!(!sale(&mut db, id));
+        assert!(db.sell_inventory(1, id, SWORD, 1, 5).unwrap().is_none());
+        assert_eq!(db.money(1).unwrap(), 100_000);
+        // A material or quest item: the plain sword goes, the one with crystals stays.
+        assert_eq!(db.amount_in_bag(1, SWORD).unwrap(), 1);
+        assert!(db.exchange(1, &[(SWORD, -2)], 0).unwrap().is_none());
+        assert!(db.exchange(1, &[(SWORD, -1)], 0).unwrap().is_some());
+        assert_eq!(db.items(1, Container::Inventory).unwrap()[0].db_id, id);
+
+        // Options end with their item, but a plain one is taken first.
+        let (mut db, id) = store(&rolled());
+        assert!(db.exchange(1, &[(SWORD, -1)], 0).unwrap().is_some());
+        assert_eq!(db.items(1, Container::Inventory).unwrap()[0].db_id, id);
+        assert!(sale(&mut db, id));
+        assert_eq!(db.money(1).unwrap(), 100_005);
+    }
+
+    #[test]
+    fn evolution_keeps_both_sets_and_waits_for_empty_sockets() {
+        let evolution = ItemEvolution {
+            item: SWORD,
+            enchant: 0,
+            result: 11,
+            result_enchant: 0,
+            price: 0,
+            materials: &[],
+        };
+        let (mut db, id) = store(&socketed());
+        let refused = db.evolve_item(1, id, &evolution).unwrap();
+        assert_eq!(refused, EvolveOutcome::BadItem);
+        let (mut db, id) = store(&rolled());
+        let done = db.evolve_item(1, id, &evolution).unwrap();
+        assert_eq!(done, EvolveOutcome::Evolved);
+        let item = db.item(1, id).unwrap().unwrap();
+        assert_eq!(item.template, 11);
+        let kept = ItemState {
+            merged: Vec::new(),
+            ..rolled()
+        };
+        assert_eq!(item.state, kept);
+    }
+}

@@ -2,6 +2,12 @@
 
 ## Latest changes
 
+- **2026-12-22 state of single items (`inventory/state.rs` in the database crate)**: Room for crystals (up to five sockets), both option sets, merged options and flags (active set, unidentified, masterwork, gear a crystal is bound to) per item instance, in the tables `item_crystals`, `item_options` and `item_traits`. Nothing fills them yet and nothing is sent or granted; crystals and options follow. Existing databases keep working.
+  - Moving an item carries its state (bag, pocket, bank, paperdoll, presets, logout), deleting it deletes the state.
+  - `Item::is_plain` and its SQL twin decide what may join a stack, be mailed or be converted. Mail still sends only kind and amount, so it refuses everything else.
+  - Crystals are items of their own: gear that holds one cannot be sold, used up as material or quest item, or evolve ("You must detach the crystal", as on the historical server). Options are sold and used up with their item, because there is no buying back, but plain copies are used up first.
+  - Evolution keeps both option sets and drops merged options, as on the historical server.
+  - When merging: dismantling (`feat/dismantling`) must refuse gear with crystals and stack only onto plain items; trading (`feat/player-trade`) moves the row and is safe. The stack limit of `feat/quest-item-recovery` touches the same condition in `add_item`; keep `plain()` there.
 - **2026-12-22 only fitting items are worn (`handlers/inventory.rs`, `items.rs`, `runtime_extraction/item_data.rs`; catalog format 84: the launcher rebuilds it on the next start, or run `build-catalog`; terrain, collision and paths stay valid)**: Anything dropped on a paperdoll slot was worn there. A crystal dropped on the weapon slot took the weapon off, and a worn item dropped on a bag item put that one on.
   - An item goes only to its own slot, whatever slot the request names. Earrings and rings take the named one of their two slots, else a free one, else the one with the weaker item.
   - `ItemData@requiredRace`, `requiredClass`, `requiredLevel` and `requiredGender` are checked in this order, each with the client's message. Reapers count as level 50, because they start with level 50 gear.
