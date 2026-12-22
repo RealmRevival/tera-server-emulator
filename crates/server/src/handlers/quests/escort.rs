@@ -139,10 +139,18 @@ fn sync_escort(
         Some((row.id, row.step, task.escort_target()?, task.time_limit_s))
     });
     match (active, &visit.quest.escort) {
-        (Some((quest, task, _, _)), Some(escort))
+        (Some((quest, task, npc, _)), Some(escort))
             if escort.quest == quest && escort.task == task =>
         {
-            Ok(Vec::new())
+            // A map change leaves the NPC behind; it comes back beside the player, and a
+            // time limit keeps running.
+            if visit.escorted().is_some() {
+                return Ok(Vec::new());
+            }
+            match escort_actor(catalog, visit, npc) {
+                Some(actor) => visit.set_follower(FollowerKind::Escort, Some(actor)),
+                None => Ok(Vec::new()),
+            }
         }
         (Some((quest, task, npc, time_limit_s)), _) => {
             let Some(actor) = escort_actor(catalog, visit, npc) else {

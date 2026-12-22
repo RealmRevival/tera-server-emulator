@@ -259,6 +259,63 @@ async fn an_escort_follows_the_player_and_ends_in_its_goal_territory() {
 }
 
 #[tokio::test]
+async fn an_escort_returns_after_a_map_change_without_getting_its_time_back() {
+    const LIMIT: Duration = Duration::from_secs(4);
+    let temp = tempfile::tempdir().unwrap();
+    let db = empty_inventory_fixture(&temp.path().join("test.db"));
+    let quest = tera_database::QuestStart {
+        id: 7001,
+        step: 1,
+        target_count: 1,
+    };
+    db.lock().accept_quest(1, quest).unwrap();
+    std::fs::write(
+        temp.path().join("npcs.tsv"),
+        "header\n5\t900\t77\t1\t100\t1\t1\tSerabi\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t[]\n",
+    )
+    .unwrap();
+    std::fs::write(
+        temp.path().join("quests.json"),
+        r#"[{"QuestId":7001,"IsMission":true,"Tasks":[{"Id":1,"Kind":22,"TimeLimitS":4,
+            "Objectives":[{"Targets":[{"HuntingZoneId":5,"TemplateId":900}],
+            "TerritoryId":8,"RequiredCount":1}]}]}]"#,
+    )
+    .unwrap();
+    let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
+    let (address, server) = host_test_world(db, catalog, None, 1).await;
+    let mut client = TestClient::connect(address, "first", 1).await;
+    let started = std::time::Instant::now();
+    let escort = client.receive_next::<S_SPAWN_NPC>().await;
+    assert_eq!(escort.TemplateId, 900);
+
+    tokio::time::sleep(LIMIT / 2).await;
+    client
+        .send(C_ADD_TELEPORT_TO_POS_LIST {
+            Name: "Here".into(),
+        })
+        .await;
+    client.receive_next::<S_LOAD_TELEPORT_TO_POS_LIST>().await;
+    client.send(C_TELEPORT_TO_POS::default()).await;
+    client.receive_next::<S_LOAD_TOPO>().await;
+    client
+        .write(frame(opcode::C_LOAD_TOPO_FIN, &[]).unwrap())
+        .await;
+    let back = client.receive_next::<S_SPAWN_NPC>().await;
+    assert_eq!(back.TemplateId, 900);
+    assert_ne!(back.GameId, escort.GameId);
+    // It comes with the new map, not with the restart at the end of the limit.
+    assert!(started.elapsed() < LIMIT - Duration::from_millis(500));
+
+    // The limit still counts from the first start.
+    let late = client.receive_next::<S_CHAT>().await;
+    assert!(late.Message.contains("took too long"), "{}", late.Message);
+    let elapsed = started.elapsed();
+    assert!(elapsed < LIMIT + Duration::from_secs(1), "{elapsed:?}");
+    drop(client);
+    server.await.unwrap();
+}
+
+#[tokio::test]
 async fn a_defence_completes_when_its_time_runs_out() {
     let temp = tempfile::tempdir().unwrap();
     let db = empty_inventory_fixture(&temp.path().join("test.db"));

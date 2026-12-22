@@ -6,6 +6,7 @@ RealmRevival now hosts the project and shared libraries. Keep the old GitHub nam
 
 ## Party board and later systems (2026-12-18)
 
+- An escorted NPC returns beside its player after a map change; the escort's time limit keeps running. Headless only.
 - Pets and partners (catalog format 77): companion items give a companion of their own, `C_REQUEST_SERVANT_INFO_LIST`, `C_REQUEST_SPAWN_SERVANT` and `C_REQUEST_DESPAWN_SERVANT` list, summon, swap and dismiss them, other players see them, and the active one returns after a map change or login. Energy stays full; feeding, abilities, partner skills and adventures are missing. Headless only.
 - Inventory size is per character: 40 slots (Reapers 48), eight more per purchase or per `extendInven` achievement, at most 120. Contract 37 with `C_EXPAND_INVEN_POCKET` buys them at the client's own prices (`InventoryExpansionCost`). Headless only.
 - The party board (LFG) posts, searches and pages listings and carries applications (`C_REGISTER_PARTY_INFO`, `C_REQUEST_PARTY_MATCH_INFO(_PAGE)`, `S_SHOW_PARTY_MATCH_INFO`, `C_REQUEST_PARTY_INFO`/`S_PARTY_MEMBER_INFO`, `C_APPLY_PARTY`/`S_OTHER_USER_APPLY_PARTY`, `C_PARTY_APPLICATION_DENIED`). Layouts come from tera-data; the reference world server only names these packets, so page size (10), goal limit (64 characters) and search rules are the emulator's. An encrypted two-client scenario covers posting, search, the party window, a denied application and listing removal on joining a party. Desktop rendering is unverified.
