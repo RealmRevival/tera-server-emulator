@@ -22,10 +22,28 @@ pub use binary::pack;
 pub use coverage::coverage;
 pub use integrity::{audit, validate};
 
-const FORMAT_VERSION: u32 = 54;
+const FORMAT_VERSION: u32 = 55;
 const GENERATOR: &str = env!("TERA_CATALOG_GENERATOR");
 
 /// Fails unless `directory` holds a catalog in the current format.
+/// An ID a GM command takes, with the text a pick list shows for it.
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct GmName {
+    /// `npc` (its ID is `zone:template`), `item`, `quest`, `skill`, `abnormality`, `crest`,
+    /// `passivity`, `social` or `achievement`.
+    pub kind: String,
+    pub id: String,
+    pub text: String,
+}
+
+/// The names stored in a catalog. The server does not load them.
+pub fn gm_names(directory: &Path) -> io::Result<Vec<GmName>> {
+    binary::read(&directory.join(GM_NAMES_FILE))
+}
+
+const GM_NAMES_FILE: &str = "gm_names.json";
+
 pub fn check_current(directory: &Path) -> io::Result<()> {
     require_current(directory)
 }
@@ -357,6 +375,10 @@ fn project_with_progress(
     let mut service_tables = BTreeMap::new();
     runtime_extraction::world_services::write(document, &world_npcs, output, &mut service_tables)?;
     runtime_extraction::character_services::write(document, output, &mut service_tables)?;
+    export::write_json(
+        &output.join(GM_NAMES_FILE),
+        &runtime_extraction::gm_names::names(document, &items, &world_npcs, &quests)?,
+    )?;
     let world_npcs = world_npcs.write(output)?;
     let quest_rows: Vec<_> = quests.values().collect();
     export::write_json(&output.join("quests.json"), &quest_rows)?;

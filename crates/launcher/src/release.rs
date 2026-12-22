@@ -62,6 +62,13 @@ pub fn catalog_ready(root: &Path) -> bool {
     tera_datacenter::catalog::check_current(&root.join(CATALOG)).is_ok()
 }
 
+/// Names of the IDs GM commands take, from the current catalog.
+pub fn gm_names(root: &Path) -> io::Result<Vec<tera_datacenter::catalog::GmName>> {
+    let directory = root.join(CATALOG);
+    tera_datacenter::catalog::check_current(&directory)?;
+    tera_datacenter::catalog::gm_names(&directory)
+}
+
 /// Builds the catalog from the client DataCenter into a new folder, then swaps it in. The
 /// previous catalog is kept as `data/game_data.previous` until the next build.
 pub fn build_catalog(

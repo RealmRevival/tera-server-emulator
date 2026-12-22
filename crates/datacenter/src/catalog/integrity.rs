@@ -23,6 +23,7 @@ pub(super) const TABLE_FILES: &[&str] = &[
     "crests.json",
     "enchant_profiles.json",
     "equipment_stats.json",
+    "gm_names.json",
     "inventory_expansion.json",
     "item_metadata.json",
     "item_use.json",

@@ -49,7 +49,7 @@ show_condition	std	character	in			Show your condition (fatigue) value.
 show_social_learn	std	character	in			Show learnable social animations.
 show_user_status	std	character	in			Print your status (level, HP, MP, experience, position).
 skip_hero_select	std	character	in			Skip the hero selection.
-social	std	character	in	social:int:1:2000000000:31	<social>	Play a social animation.
+social	std	character	in	social:int:1:2000000000:16	<social>	Play a social animation.
 speed	std	character	in	multiplier:text:::2	<multiplier>	Set your movement speed multiplier (3 or more can disconnect the client).
 stfull	std	character	in	state?:text:::on	[on|off]	Keep stamina full.
 use_exp_gain_data	std	character	in			Use an experience gain table.
@@ -173,14 +173,14 @@ task_goal	std	quests	in		<quest> 0 <count>	Credit the current task's goal.
 clear_all_crest	std	skills	in			Forget every glyph.
 clear_all_skill	std	skills	in			Forget every learned skill except the basic ones.
 clearcool	std	skills	in			Reset every skill and item cooldown.
-crest	std	skills	in	crest:int:1:2000000000:25002	<glyph>	Learn a glyph.
+crest	std	skills	in	crest:int:1:2000000000:21000	<glyph>	Learn a glyph.
 crest_all	std	skills	in			Create every glyph of your class (expand the inventory first).
 crest_window	std	skills	in			Open the glyph window.
 forget_skill	std	skills	in	skill_id:int:1:999999999:10100		Forget a learned skill.
 learn_skill	std	skills	in	skill_id:int:1:999999999:10100		Learn a skill.
 nocool	std	skills	in	state?:text:::	[on|off]	Skills and items ignore their cooldowns.
-passive_off	std	skills	in	passivity?:int:1:2000000000:100100	[passivity]	Disable a passivity on yourself.
-passive_on	std	skills	in	passivity:int:1:2000000000:100100	<passivity>	Apply a passivity to yourself (repeat to stack).
+passive_off	std	skills	in	passivity?:int:1:2000000000:	[passivity]	Disable a passivity on yourself.
+passive_on	std	skills	in	passivity:int:1:2000000000:10000	<passivity>	Apply a passivity to yourself (repeat to stack).
 passive_see	std	skills	in		on|off	Show the passivities applied to you.
 passive_show	std	skills	in			Print your active passivities.
 show_skill_learn	std	skills	in			Open the skill learning window.
@@ -283,7 +283,7 @@ remove_guildtower	std	guild	in		<area>	Remove the outposts of an area.
 remove_target_guildtower	std	guild	in			Remove the targeted outpost.
 accomplish_achievement_rate	std	achievements	in	percent:int:0:100:50	<percent>	Complete a share of the achievements.
 add_npcguild	std	achievements	in		<faction>	Show a reputation faction.
-clear_achievement	std	achievements	in	achievement:int:1:2000000000:300001	<achievement>	Reset a completed achievement.
+clear_achievement	std	achievements	in	achievement:int:1:2000000000:56	<achievement>	Reset a completed achievement.
 clear_all_achievement	std	achievements	in			Reset every completed achievement.
 give_achievement	std	achievements	in			Grant an achievement to a character.
 rank_add_point	std	achievements	in		<points>	Add party ranking points.
@@ -297,7 +297,7 @@ ranktimer_reset	std	achievements	in			Reset the ranking timer.
 ranktimer_state	std	achievements	in			Show the ranking timer state.
 reload_rank	std	achievements	in			Reload rankings.
 reputation_time_init	std	achievements	in		[faction]	Reset the reputation gain limit date.
-set_achievement_accomplished	std	achievements	in	achievement:int:1:2000000000:300001	<achievement>	Complete an achievement.
+set_achievement_accomplished	std	achievements	in	achievement:int:1:2000000000:56	<achievement>	Complete an achievement.
 set_achievement_cond_value	std	achievements	in	template:int:1:2000000000:1009;param?:int:0:2000000000:0;value?:int:0:2000000000:100	<condition> [value1] [value]	Set an achievement condition.
 set_all_achievement_accomplished	std	achievements	in			Complete every achievement.
 set_npcguild_exp	std	achievements	in		<faction> <level> <exp>	Set a faction's reputation level and experience.

@@ -103,10 +103,85 @@ pub fn gm_commands() -> Vec<GmCommand> {
         .collect()
 }
 
+/// The kind of ID (`tera_datacenter::catalog::GmName`) a GM parameter takes.
+fn id_kind(param: &str) -> Option<&'static str> {
+    Some(match param {
+        "npc" => "npc",
+        "item" | "item_id" | "first" | "last" => "item",
+        "quest" | "quest_id" => "quest",
+        "skill_id" => "skill",
+        "abnormality_id" => "abnormality",
+        "crest" => "crest",
+        "passivity" => "passivity",
+        "social" => "social",
+        "achievement" => "achievement",
+        _ => return None,
+    })
+}
+
+/// A pick list for one parameter of one command.
+pub struct IdChoices {
+    pub command: String,
+    pub param: String,
+    /// `ID — name: description [group]`; the console searches and filters these.
+    pub choices: Vec<String>,
+}
+
+/// Pick lists for every parameter that takes an ID the catalog names.
+pub fn id_choices(names: Vec<tera_datacenter::catalog::GmName>) -> Vec<IdChoices> {
+    let mut lists = std::collections::HashMap::<String, Vec<String>>::new();
+    for name in names {
+        lists
+            .entry(name.kind)
+            .or_default()
+            .push(format!("{} \u{2014} {}", name.id, name.text));
+    }
+    let commands = gm_commands();
+    let mut output = Vec::new();
+    for command in &commands {
+        for param in &command.params {
+            if let Some(choices) = id_kind(&param.name).and_then(|kind| lists.get(kind)) {
+                output.push(IdChoices {
+                    command: command.name.clone(),
+                    param: param.name.clone(),
+                    choices: choices.clone(),
+                });
+            }
+        }
+    }
+    output
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::collections::HashSet;
+
+    #[test]
+    fn id_parameters_get_named_choices() {
+        let name = |kind: &str, id: &str, text: &str| tera_datacenter::catalog::GmName {
+            kind: kind.into(),
+            id: id.into(),
+            text: text.into(),
+        };
+        let lists = id_choices(vec![
+            name("npc", "827:5017", "Agitated Ghilliedhu: Lv 1 [Monster]"),
+            name("item", "6552", "Prime Recovery Potable [combat]"),
+        ]);
+        let list = |command: &str| lists.iter().find(|list| list.command == command);
+        let npcs = list("/@spawnnpc").unwrap();
+        assert_eq!(npcs.param, "npc");
+        let mut command = gm_commands()
+            .into_iter()
+            .find(|command| command.name == "/@spawnnpc")
+            .unwrap();
+        command.params[0].kind = emu_launcher_core::gm::ParamKind::Choice(npcs.choices.clone());
+        assert!(command.params[0].validate("827:5017").is_ok());
+        assert!(command.params[0].validate("827:1").is_err());
+        assert_eq!(list("/@item_add").unwrap().choices.len(), 1);
+        // Kinds the catalog does not name keep their plain field.
+        assert!(list("/@start_quest").is_none());
+    }
 
     #[test]
     fn catalog_is_consistent() {

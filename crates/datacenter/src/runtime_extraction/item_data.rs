@@ -452,7 +452,7 @@ fn shop_category(category: &str, name: &str) -> &'static str {
     }
 }
 
-fn clean_tooltip(raw: &str) -> String {
+pub(super) fn clean_tooltip(raw: &str) -> String {
     let mut text = String::new();
     let mut in_tag = false;
     for character in raw.chars() {

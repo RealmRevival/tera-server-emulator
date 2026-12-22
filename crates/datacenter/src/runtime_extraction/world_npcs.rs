@@ -124,6 +124,13 @@ impl WorldNpcs {
             .map_or("", |row| row.name.as_str())
     }
 
+    /// Every template: its key, name, level and whether it is a villager.
+    pub(super) fn templates(&self) -> impl Iterator<Item = (NpcKey, &str, i32, bool)> {
+        self.templates
+            .iter()
+            .map(|(&key, row)| (key, row.name.as_str(), row.level, row.villager))
+    }
+
     pub(crate) fn read(doc: &Document) -> io::Result<Self> {
         let templates = read_templates(doc)?;
         let regular = read_spawns(doc)?;

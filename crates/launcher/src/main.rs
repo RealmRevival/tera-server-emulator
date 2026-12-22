@@ -216,12 +216,34 @@ impl Launcher {
             _subscriptions: subscriptions,
         };
         view.refresh_changelog(cx);
+        view.load_gm_names(cx);
         view.poll(cx);
         if !view.settings.development {
             update::remove_leftovers(&view.settings.root, release::PROTECTED);
             view.check_for_update(cx);
         }
         view
+    }
+
+    /// Turns the ID fields of the GM console into pick lists. Without a current catalog the
+    /// fields stay plain; the lists load once it is built.
+    fn load_gm_names(&mut self, cx: &mut Context<Self>) {
+        let root = self.settings.root.clone();
+        let executor = cx.background_executor().clone();
+        cx.spawn(async move |view, cx| {
+            let lists = executor
+                .spawn(async move { release::gm_names(&root).map(catalog::id_choices) })
+                .await;
+            let Ok(lists) = lists else { return };
+            let _ = view.update(cx, |view, cx| {
+                view.gm.update(cx, |gm, cx| {
+                    for list in lists {
+                        gm.set_param_choices(&list.command, &list.param, list.choices, cx);
+                    }
+                });
+            });
+        })
+        .detach();
     }
 
     fn log_event(&mut self, entry: impl Into<String>) {
@@ -396,6 +418,7 @@ impl Launcher {
             let _ = view.update(cx, |view, cx| match built {
                 Ok(true) => {
                     view.log_event("[Setup] Game data ready.");
+                    view.load_gm_names(cx);
                     view.startup = Some(StartupProgress {
                         stage: "Starting server...".into(),
                         percent: 93,

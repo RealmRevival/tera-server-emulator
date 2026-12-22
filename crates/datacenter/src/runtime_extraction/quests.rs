@@ -241,6 +241,14 @@ pub(crate) struct Quest {
 }
 
 impl Quest {
+    pub(super) fn title(&self) -> Option<&str> {
+        self.title.as_deref()
+    }
+
+    pub(super) fn is_mission(&self) -> bool {
+        self.is_mission
+    }
+
     pub(super) fn work_destination(
         &self,
         template_id: i32,
