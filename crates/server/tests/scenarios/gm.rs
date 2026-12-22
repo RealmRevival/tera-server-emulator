@@ -142,6 +142,44 @@ async fn enter_dungeon(client: &mut TestClient) {
 }
 
 #[tokio::test]
+async fn long_falls_hurt_on_landing_and_water_breaks_them() {
+    let temp = tempfile::tempdir().unwrap();
+    let db = test_store(&temp.path().join("test.db"));
+    let (address, server) = host_test_world(db, Arc::new(RuntimeCatalog::default()), None, 1).await;
+    let mut alice = TestClient::connect(address, "first", 1).await;
+    let report = |z: f32, kind: i32| C_PLAYER_LOCATION {
+        X: 16_260.0,
+        Y: 1_253.0,
+        Z: z,
+        DestX: 16_260.0,
+        DestY: 1_253.0,
+        DestZ: z,
+        MoveType: kind,
+        ..Default::default()
+    };
+    // 410 down is within the free height, and water breaks any fall.
+    for (z, kind) in [(1_000.0, 2), (590.0, 7), (3_000.0, 2), (0.0, 8), (0.0, 9)] {
+        alice.send(report(z, kind)).await;
+    }
+    let (seen, _) = run(&mut alice, "/@set_pc_loc").await;
+    assert!(!seen.contains(&opcode::S_CREATURE_CHANGE_HP));
+    // 700 down is ten units of 30 past the free 400: 30% of the maximum HP.
+    alice.send(report(1_000.0, 2)).await;
+    alice.send(report(600.0, 10)).await;
+    alice.send(report(300.0, 7)).await;
+    let hurt = alice.receive_next::<S_CREATURE_CHANGE_HP>().await;
+    let expected = (hurt.MaxHp as f64 * 0.3).ceil() as i64;
+    assert_eq!(hurt.Diff, -expected);
+    // A fall past the last unit of health kills.
+    alice.send(report(9_000.0, 2)).await;
+    alice.send(report(300.0, 7)).await;
+    assert_eq!(alice.receive_next::<S_CREATURE_CHANGE_HP>().await.CurHp, 0);
+    assert!(!alice.receive_next::<S_CREATURE_LIFE>().await.Alive);
+    drop(alice);
+    server.await.unwrap();
+}
+
+#[tokio::test]
 async fn falling_below_a_floating_island_recalls_to_its_landing() {
     let temp = tempfile::tempdir().unwrap();
     let db = test_store(&temp.path().join("test.db"));

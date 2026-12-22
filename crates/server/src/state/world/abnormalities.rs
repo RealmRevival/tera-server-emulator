@@ -383,19 +383,7 @@ impl Visit {
                     let died = vitals.hp == 0;
                     frames.extend(self.apply_vitals(vitals)?);
                     if died {
-                        let (_, [x, y, z]) = self.location();
-                        let life = S_CREATURE_LIFE {
-                            GameId: self.game_id(),
-                            X: x,
-                            Y: y,
-                            Z: z,
-                            Alive: false,
-                            ..Default::default()
-                        }
-                        .encode()?;
-                        self.broadcast_space_except(&life);
-                        frames.push(life);
-                        frames.push(S_SHOW_REVIVE_UI::default().encode()?);
+                        frames.extend(self.show_death()?);
                     }
                 }
             }
@@ -409,5 +397,21 @@ impl Visit {
             }
         }
         Ok(frames)
+    }
+
+    /// Shows the character's death to the space and opens the revive panel.
+    pub(super) fn show_death(&self) -> io::Result<[Vec<u8>; 2]> {
+        let (_, [x, y, z]) = self.location();
+        let life = S_CREATURE_LIFE {
+            GameId: self.game_id(),
+            X: x,
+            Y: y,
+            Z: z,
+            Alive: false,
+            ..Default::default()
+        }
+        .encode()?;
+        self.broadcast_space_except(&life);
+        Ok([life, S_SHOW_REVIVE_UI::default().encode()?])
     }
 }

@@ -73,6 +73,8 @@ pub struct Visit {
     pub fall_recall_at: Option<tokio::time::Instant>,
     /// When and at what height the previous location report was.
     fall_last: Option<(tokio::time::Instant, f32)>,
+    /// The highest point of the fall under way.
+    falling_from: Option<f32>,
     /// The location report being handled comes from a reaction (knockback, stagger).
     reaction_report: std::sync::atomic::AtomicBool,
     /// Whether movement reports are checked (`ServerConfig::movement_checks`).
@@ -308,6 +310,7 @@ impl Visit {
                 reaction_report: Default::default(),
                 fall_recall_at: None,
                 fall_last: None,
+                falling_from: None,
                 movement_checks: true,
                 mailbox,
                 inbox,
@@ -647,7 +650,12 @@ impl Visit {
                         .lock()
                         .movement(self.character().Id, motion, !self.has_moved)?;
                     self.has_moved = true;
-                    return self.fall_recall(xyz);
+                    let recalled = self.fall_recall(xyz)?;
+                    if !recalled.is_empty() {
+                        return Ok(recalled);
+                    }
+                    let carried = in_shuttle || reaction;
+                    return self.fall_damage(xyz[2], request.MoveType, carried);
                 }
                 Ok(vec![])
             }

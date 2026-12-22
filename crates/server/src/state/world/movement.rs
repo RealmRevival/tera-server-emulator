@@ -53,6 +53,7 @@ impl Visit {
     }
 
     pub fn set_action_position(&mut self, xyz: [f32; 3], heading: i16) {
+        self.falling_from = None;
         self.state.xyz = xyz;
         self.state.heading = heading;
         if let Some(player) = self.online.lock().players.get_mut(&self.character().Id) {
@@ -71,6 +72,7 @@ impl Visit {
         self.has_moved = false;
         self.fall_recall_at = None;
         self.fall_last = None;
+        self.falling_from = None;
         self.dialogs.leave_space();
         self.gathering = Gathering::default();
         self.contracts.clear();
@@ -196,6 +198,15 @@ const DESTINATION_GAP: f32 = 2.0;
 const FALL_BASELINE_MARGIN: f32 = 1.0;
 /// Maximum fall speed (units per second).
 const FALL_SPEED: f32 = 600.0;
+/// Falling, and falling after a jump.
+const FALL_MOVE_TYPES: [i32; 2] = [2, 10];
+/// Swimming, and leaving the water.
+const SWIM_MOVE_TYPES: [i32; 2] = [8, 9];
+/// Fall damage: the height that is free (`MoveConfig@fallingDamageHeight` in the client's
+/// `WorldData`), then the share of the maximum HP each further unit of height costs.
+const FALL_DAMAGE_HEIGHT: f32 = 400.0;
+const FALL_DAMAGE_UNIT: f32 = 30.0;
+const FALL_DAMAGE_RATE: f64 = 0.03;
 /// Move types whose destination keeps its height (skipping ground snapping).
 const UNSNAPPED_MOVE_TYPES: [i32; 2] = [8, 9];
 
@@ -310,6 +321,46 @@ impl Visit {
                 ))
             }
         }
+    }
+
+    /// Follows a fall through the movement reports and applies its damage on landing: past
+    /// [`FALL_DAMAGE_HEIGHT`], each [`FALL_DAMAGE_UNIT`] costs [`FALL_DAMAGE_RATE`] of the
+    /// maximum HP. Water, shuttles and reactions (`carried`) break a fall.
+    pub(super) fn fall_damage(
+        &mut self,
+        z: f32,
+        move_type: i32,
+        carried: bool,
+    ) -> io::Result<Vec<Vec<u8>>> {
+        if carried || SWIM_MOVE_TYPES.contains(&move_type) {
+            self.falling_from = None;
+            return Ok(Vec::new());
+        }
+        if FALL_MOVE_TYPES.contains(&move_type) {
+            self.falling_from = Some(self.falling_from.map_or(z, |top| top.max(z)));
+            return Ok(Vec::new());
+        }
+        let Some(top) = self.falling_from.take() else {
+            return Ok(Vec::new());
+        };
+        let mut vitals = self.vitals();
+        let units = ((top - z - FALL_DAMAGE_HEIGHT) / FALL_DAMAGE_UNIT).floor();
+        if units < 1.0 || vitals.hp <= 0 {
+            return Ok(Vec::new());
+        }
+        let share = f64::from(units) * FALL_DAMAGE_RATE;
+        let damage = (vitals.max_hp as f64 * share).ceil() as i64;
+        let damage = self.damage_guard.limit(damage, vitals.hp);
+        if damage <= 0 {
+            return Ok(Vec::new());
+        }
+        vitals.hp = (vitals.hp - damage).max(0);
+        let died = vitals.hp == 0;
+        let mut frames = self.apply_vitals(vitals)?;
+        if died {
+            frames.extend(self.show_death()?);
+        }
+        Ok(frames)
     }
 
     /// Recalls a player who fell below a floating island (`area/fall_teleport.tsv`):

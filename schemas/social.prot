@@ -196,17 +196,90 @@ struct FriendEntry {
     string MyNote = "";
     string TheirNote = "";
     uint32 Id;
-    uint32 Group = 0;
-    uint32 Level = 1;
-    uint32 Race = 0;
-    uint32 Class = 0;
-    uint32 Gender = 0;
-    uint32 Status = 0;
+    int32 Group = 0;
+    int32 Level = 1;
+    int32 Race = 0;
+    int32 Class = 0;
+    int32 Gender = 0;
+    int32 WorldId = 0;
+    int32 GuardId = 0;
+    int32 SectionId = 0;
+    int32 DungeonDifficulty = 0;
+    bool Summonable = false;
+    int64 LastOnline = 0;
+    # 0 friend, 1 outgoing request, 2 incoming request
+    uint32 Type = 0;
+    int32 Bonds = 0;
 }
 
 packet S_FRIEND_LIST {
     array<FriendEntry> Friends;
     string PersonalNote = "";
+}
+
+struct FriendStateEntry {
+    string Name;
+    uint32 Id;
+    int32 Level = 1;
+    int32 Race = 0;
+    int32 Class = 0;
+    int32 Gender = 0;
+    # 0 online, 1 busy, 2 offline
+    int32 Status = 2;
+    int32 WorldId = 0;
+    int32 GuardId = 0;
+    int32 SectionId = 0;
+    int32 DungeonDifficulty = 0;
+    bool Updated = true;
+    bool IsWorldEventTarget = false;
+    bool Summonable = false;
+    int64 LastOnline = 0;
+}
+
+packet S_UPDATE_FRIEND_INFO {
+    array<FriendStateEntry> Friends;
+}
+
+struct FriendGroupEntry {
+    string Name;
+    int32 Id;
+}
+
+packet S_FRIEND_GROUP_LIST {
+    array<FriendGroupEntry> Groups;
+}
+
+struct FriendIdEntry {
+    uint32 Id;
+}
+
+packet C_ADD_FRIEND_GROUP {
+    array<FriendIdEntry> Friends;
+    string Name;
+    uint32 Id = 0;
+}
+
+struct FriendMoveEntry {
+    uint32 Friend;
+    uint32 Group;
+}
+
+packet C_EDIT_FRIEND_GROUP {
+    array<FriendMoveEntry> Friends;
+    string Name;
+    uint32 Id;
+}
+
+packet C_DELETE_FRIEND_GROUP {
+    uint32 Id;
+}
+
+packet C_UPDATE_MY_DESCRIPTION {
+    string Text;
+}
+
+packet S_MY_DESCRIPTION {
+    string Text;
 }
 
 packet C_ADD_FRIEND {

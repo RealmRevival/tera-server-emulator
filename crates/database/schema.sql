@@ -148,6 +148,23 @@ CREATE TABLE IF NOT EXISTS character_friends (
     UNIQUE(character_id, friend_name)
 );
 CREATE INDEX IF NOT EXISTS idx_friends_char ON character_friends(character_id);
+CREATE TABLE IF NOT EXISTS character_friend_groups (
+    character_id INTEGER NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+    id INTEGER NOT NULL,
+    name TEXT NOT NULL,
+    PRIMARY KEY(character_id, id)
+);
+CREATE TABLE IF NOT EXISTS character_friend_group_members (
+    friend_id INTEGER PRIMARY KEY REFERENCES character_friends(id) ON DELETE CASCADE,
+    character_id INTEGER NOT NULL,
+    group_id INTEGER NOT NULL,
+    FOREIGN KEY(character_id, group_id)
+        REFERENCES character_friend_groups(character_id, id) ON DELETE CASCADE
+);
+CREATE TABLE IF NOT EXISTS character_descriptions (
+    character_id INTEGER PRIMARY KEY REFERENCES characters(id) ON DELETE CASCADE,
+    text TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS character_blocked_users (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     character_id INTEGER NOT NULL,

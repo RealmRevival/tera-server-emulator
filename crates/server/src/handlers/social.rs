@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
-use std::io;
+use std::{collections::HashMap, io};
 
 use tera_database::{ContactList, Store};
 use tera_protocol::{opcode, packets::*, wire::Packet};
@@ -12,35 +12,67 @@ use crate::{
     world::Visit,
 };
 
-fn friend_list(db: &Store, players: &Players, owner: i32) -> io::Result<Vec<u8>> {
+/// Friend groups a character may have, and the longest group name and description kept
+/// (emulator limits).
+const FRIEND_GROUPS: u32 = 20;
+const GROUP_NAME: usize = 32;
+const DESCRIPTION: usize = 256;
+
+fn shortened(text: &str, most: usize) -> String {
+    text.trim().chars().take(most).collect()
+}
+
+/// The friend panel: the groups, the friends in them and who is online.
+fn friend_list(db: &Store, players: &Players, owner: i32) -> io::Result<[Vec<u8>; 3]> {
     let rows = db
         .contacts(owner, ContactList::Friends)
         .map_err(io::Error::other)?;
-    let friends = rows
+    let groups = db.friend_groups(owner).map_err(io::Error::other)?;
+    let members: HashMap<u32, u32> = db
+        .friend_group_members(owner)
+        .map_err(io::Error::other)?
         .into_iter()
-        .map(|row| {
-            let player = find_player(players, &row.name);
-            let mut entry = FriendEntry {
-                Name: row.name,
-                Id: row.id,
-                Status: 2,
-                ..Default::default()
-            };
-            if let Some(player) = player {
-                entry.Status = 0;
-                entry.Level = player.level as u32;
-                entry.Class = player.class as u32;
-                entry.Race = player.race as u32;
-                entry.Gender = player.gender as u32;
-            }
-            entry
-        })
         .collect();
-    S_FRIEND_LIST {
-        Friends: friends,
-        ..Default::default()
+    let (mut friends, mut states) = (Vec::new(), Vec::new());
+    for row in rows {
+        let mut entry = FriendEntry {
+            Name: row.name.clone(),
+            Id: row.id,
+            Group: members.get(&row.id).map_or(0, |&group| group as i32),
+            ..Default::default()
+        };
+        let mut state = FriendStateEntry {
+            Name: row.name,
+            Id: row.id,
+            ..Default::default()
+        };
+        if let Some(player) = find_player(players, &entry.Name) {
+            let shown = (player.level, player.race, player.class, player.gender);
+            (entry.Level, entry.Race, entry.Class, entry.Gender) = shown;
+            (state.Level, state.Race, state.Class, state.Gender) = shown;
+            state.Status = 0;
+        }
+        friends.push(entry);
+        states.push(state);
     }
-    .encode()
+    Ok([
+        S_FRIEND_GROUP_LIST {
+            Groups: groups
+                .into_iter()
+                .map(|(id, name)| FriendGroupEntry {
+                    Name: name,
+                    Id: id as i32,
+                })
+                .collect(),
+        }
+        .encode()?,
+        S_FRIEND_LIST {
+            Friends: friends,
+            PersonalNote: db.description(owner).map_err(io::Error::other)?,
+        }
+        .encode()?,
+        S_UPDATE_FRIEND_INFO { Friends: states }.encode()?,
+    ])
 }
 
 fn block_list(db: &Store, players: &Players, owner: i32) -> io::Result<Vec<u8>> {
@@ -90,7 +122,7 @@ pub async fn dispatch(
     with_database(db, move |db| {
         let mut replies = Vec::new();
         match code {
-            opcode::C_UPDATE_FRIEND_INFO => replies.push(friend_list(db, &players, owner)?),
+            opcode::C_UPDATE_FRIEND_INFO => replies.extend(friend_list(db, &players, owner)?),
             opcode::C_ADD_FRIEND => {
                 let request = C_ADD_FRIEND::decode(&packet)?;
                 let name = request.Name.trim();
@@ -112,7 +144,7 @@ pub async fn dispatch(
                     reply.Gender = player.gender as u32;
                 }
                 replies.push(reply.encode()?);
-                replies.push(friend_list(db, &players, owner)?);
+                replies.extend(friend_list(db, &players, owner)?);
             }
             opcode::C_DELETE_FRIEND => {
                 let request = C_DELETE_FRIEND::decode(&packet)?;
@@ -121,8 +153,43 @@ pub async fn dispatch(
                     .map_err(io::Error::other)?
                 {
                     replies.push(S_DELETE_FRIEND { Id: request.Id }.encode()?);
-                    replies.push(friend_list(db, &players, owner)?);
+                    replies.extend(friend_list(db, &players, owner)?);
                 }
+            }
+            opcode::C_ADD_FRIEND_GROUP => {
+                let request = C_ADD_FRIEND_GROUP::decode(&packet)?;
+                let name = shortened(&request.Name, GROUP_NAME);
+                if name.is_empty() {
+                    return Ok(replies);
+                }
+                let friends: Vec<u32> = request.Friends.iter().map(|entry| entry.Id).collect();
+                db.add_friend_group(owner, &name, &friends, FRIEND_GROUPS)
+                    .map_err(io::Error::other)?;
+                replies.extend(friend_list(db, &players, owner)?);
+            }
+            opcode::C_EDIT_FRIEND_GROUP => {
+                let request = C_EDIT_FRIEND_GROUP::decode(&packet)?;
+                let moves: Vec<(u32, u32)> = request
+                    .Friends
+                    .iter()
+                    .map(|entry| (entry.Friend, entry.Group))
+                    .collect();
+                let name = shortened(&request.Name, GROUP_NAME);
+                db.edit_friend_group(owner, request.Id, &name, &moves)
+                    .map_err(io::Error::other)?;
+                replies.extend(friend_list(db, &players, owner)?);
+            }
+            opcode::C_DELETE_FRIEND_GROUP => {
+                let request = C_DELETE_FRIEND_GROUP::decode(&packet)?;
+                db.delete_friend_group(owner, request.Id)
+                    .map_err(io::Error::other)?;
+                replies.extend(friend_list(db, &players, owner)?);
+            }
+            opcode::C_UPDATE_MY_DESCRIPTION => {
+                let request = C_UPDATE_MY_DESCRIPTION::decode(&packet)?;
+                let text = shortened(&request.Text, DESCRIPTION);
+                db.set_description(owner, &text).map_err(io::Error::other)?;
+                replies.push(S_MY_DESCRIPTION { Text: text }.encode()?);
             }
             opcode::C_BLOCK_USER => {
                 let request = C_BLOCK_USER::decode(&packet)?;

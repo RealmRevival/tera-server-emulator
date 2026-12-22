@@ -162,7 +162,15 @@ async fn encrypted_clients_replicate_peers_and_exchange_social_packets() {
     assert_eq!(alice.receive::<S_WHISPER>().await, delivered);
     assert_eq!(delivered.Message, "Salut!");
     boris.stream.write_all(&partial[2..]).await.unwrap();
+    assert!(
+        boris
+            .receive::<S_FRIEND_GROUP_LIST>()
+            .await
+            .Groups
+            .is_empty()
+    );
     assert!(boris.receive::<S_FRIEND_LIST>().await.Friends.is_empty());
+    boris.expect(opcode::S_UPDATE_FRIEND_INFO).await;
 
     boris
         .send(C_ADD_FRIEND {
@@ -171,10 +179,61 @@ async fn encrypted_clients_replicate_peers_and_exchange_social_packets() {
         })
         .await;
     let friend = boris.receive::<S_ADD_FRIEND>().await;
-    assert_eq!(boris.receive::<S_FRIEND_LIST>().await.Friends[0].Status, 0);
+    boris.expect(opcode::S_FRIEND_GROUP_LIST).await;
+    assert_eq!(boris.receive::<S_FRIEND_LIST>().await.Friends[0].Group, 0);
+    let states = boris.receive::<S_UPDATE_FRIEND_INFO>().await;
+    assert_eq!(states.Friends[0].Status, 0);
+
+    // A group with the friend in it, renamed, then deleted: the friend stays.
+    boris
+        .send(C_ADD_FRIEND_GROUP {
+            Friends: vec![FriendIdEntry { Id: friend.Id }],
+            Name: "Raiders".into(),
+            ..Default::default()
+        })
+        .await;
+    let groups = boris.receive::<S_FRIEND_GROUP_LIST>().await.Groups;
+    assert_eq!((groups.len(), groups[0].Name.as_str()), (1, "Raiders"));
+    let id = groups[0].Id;
+    assert_eq!(boris.receive::<S_FRIEND_LIST>().await.Friends[0].Group, id);
+    boris.expect(opcode::S_UPDATE_FRIEND_INFO).await;
+    boris
+        .send(C_EDIT_FRIEND_GROUP {
+            Friends: vec![FriendMoveEntry {
+                Friend: friend.Id,
+                Group: 0,
+            }],
+            Name: "Old raiders".into(),
+            Id: id as u32,
+        })
+        .await;
+    let groups = boris.receive::<S_FRIEND_GROUP_LIST>().await.Groups;
+    assert_eq!(groups[0].Name, "Old raiders");
+    assert_eq!(boris.receive::<S_FRIEND_LIST>().await.Friends[0].Group, 0);
+    boris.expect(opcode::S_UPDATE_FRIEND_INFO).await;
+    boris.send(C_DELETE_FRIEND_GROUP { Id: id as u32 }).await;
+    assert!(
+        boris
+            .receive::<S_FRIEND_GROUP_LIST>()
+            .await
+            .Groups
+            .is_empty()
+    );
+    assert_eq!(boris.receive::<S_FRIEND_LIST>().await.Friends.len(), 1);
+    boris.expect(opcode::S_UPDATE_FRIEND_INFO).await;
+    boris
+        .send(C_UPDATE_MY_DESCRIPTION {
+            Text: " Hello ".into(),
+        })
+        .await;
+    assert_eq!(boris.receive::<S_MY_DESCRIPTION>().await.Text, "Hello");
+
     boris.send(C_DELETE_FRIEND { Id: friend.Id }).await;
     boris.expect(opcode::S_DELETE_FRIEND).await;
-    assert!(boris.receive::<S_FRIEND_LIST>().await.Friends.is_empty());
+    boris.expect(opcode::S_FRIEND_GROUP_LIST).await;
+    let list = boris.receive::<S_FRIEND_LIST>().await;
+    assert!(list.Friends.is_empty() && list.PersonalNote == "Hello");
+    boris.expect(opcode::S_UPDATE_FRIEND_INFO).await;
     boris
         .send(C_BLOCK_USER {
             Name: "Alice".into(),
