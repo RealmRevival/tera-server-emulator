@@ -3,6 +3,8 @@
 //! `S_ACTION_STAGE` broadcast, and scheduled impact/projectile launches.
 
 use super::*;
+use crate::online::PerfectStance;
+use tera_assets::PerfectBlock;
 use tera_datacenter::SkillLaunch;
 
 #[derive(Clone)]
@@ -264,6 +266,9 @@ fn apply_cast_abnormalities(
                 now_stage + Duration::from_millis(scale_ms(buff.delay_ms as i32, speed) as u64),
             ));
         }
+    }
+    if skill_info.is_some_and(|skill| skill.is_held) {
+        frames.extend(visit.charging_started(categories)?);
     }
     let connection_effect = skill_info
         .and_then(|skill| skill.connection_effect)
@@ -1176,6 +1181,15 @@ pub(in crate::game::combat) async fn play_skill(
                 wall: tera_assets::shield_wall(template_id, player_skill_id),
                 stamina: 0,
                 max_stamina: 0,
+                perfect: match tera_assets::perfect_block(template_id, player_skill_id) {
+                    None => PerfectStance::Never,
+                    Some(PerfectBlock { window_ms: 0, .. }) => PerfectStance::Always,
+                    Some(PerfectBlock { window_ms, .. }) => PerfectStance::Until(
+                        Instant::now() + Duration::from_millis(u64::from(window_ms)),
+                    ),
+                },
+                perfect_gift: tera_assets::perfect_block(template_id, player_skill_id)
+                    .map_or(0, |block| block.abnormality),
             }),
     );
     let action_length: u64 = stage_durations

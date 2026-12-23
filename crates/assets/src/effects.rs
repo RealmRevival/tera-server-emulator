@@ -514,6 +514,8 @@ pub enum PassivityEffectType {
     IncomingDamageRate = 102,
     /// Chance to be struck critically.
     CritChanceTaken = 105,
+    /// A hit the character takes brings an abnormality on itself.
+    AbnormalityWhenHit = 106,
     DamageReduction = 109,
     /// Healing by skills it receives.
     HealingReceived = 110,
@@ -562,8 +564,14 @@ pub enum PassivityEffectType {
     /// Milliseconds each struck target takes off another skill's cooldown.
     CooldownCut = 182,
     StaminaRecoveryOnHit = 183,
+    /// A landed hit brings an abnormality on the character, like 157.
+    OwnAbnormalityOnHit = 184,
+    /// A successful hit shortens the cooldown of another skill, once per use.
+    CooldownCutOnHit = 192,
     RunemarkOrEdgeStack = 193,
     CritPowerScale = 194,
+    /// The same as 192, with enough time to end the cooldown.
+    CooldownResetOnHit = 195,
     /// Abnormality on the holder that a hit staggers or knocks down.
     AbnormalityOnReaction = 201,
     /// Share of the damage taken that goes back to the attacker.
@@ -600,6 +608,12 @@ pub enum PassivityEffectType {
     /// Raises the class resource that hits of the skill give.
     StaminaOnHitScale = 231,
     ComboHotkeyTrigger = 247,
+    /// Brings an abnormality while a held skill runs.
+    AbnormalityWhileCharging = 248,
+    /// A perfect block brings an abnormality (method 4).
+    AbnormalityOnPerfectBlock = 252,
+    /// Brings an abnormality while enough of the class resource is left.
+    AbnormalityByResource = 255,
     PhysicalAttack = 1001,
     MagicalAttack = 1002,
     PhysicalDefence = 1003,
@@ -642,6 +656,7 @@ impl PassivityEffectType {
         Self::SkillStaminaCostDelta,
         Self::IncomingDamageRate,
         Self::CritChanceTaken,
+        Self::AbnormalityWhenHit,
         Self::DamageReduction,
         Self::HealingReceived,
         Self::CritPowerTaken,
@@ -672,8 +687,11 @@ impl PassivityEffectType {
         Self::AirTargetCritMultiplier,
         Self::CooldownCut,
         Self::StaminaRecoveryOnHit,
+        Self::OwnAbnormalityOnHit,
+        Self::CooldownCutOnHit,
         Self::RunemarkOrEdgeStack,
         Self::CritPowerScale,
+        Self::CooldownResetOnHit,
         Self::AbnormalityOnReaction,
         Self::ReflectDamage,
         Self::AbnormalityOnCombat,
@@ -695,6 +713,9 @@ impl PassivityEffectType {
         Self::ReceivedAbnormality,
         Self::StaminaOnHitScale,
         Self::ComboHotkeyTrigger,
+        Self::AbnormalityWhileCharging,
+        Self::AbnormalityOnPerfectBlock,
+        Self::AbnormalityByResource,
         Self::PhysicalAttack,
         Self::MagicalAttack,
         Self::PhysicalDefence,
@@ -736,6 +757,7 @@ impl PassivityEffectType {
             82 => Some(Self::SkillStaminaCostDelta),
             102 => Some(Self::IncomingDamageRate),
             105 => Some(Self::CritChanceTaken),
+            106 => Some(Self::AbnormalityWhenHit),
             109 => Some(Self::DamageReduction),
             110 => Some(Self::HealingReceived),
             111 => Some(Self::CritPowerTaken),
@@ -766,8 +788,11 @@ impl PassivityEffectType {
             179 => Some(Self::AirTargetCritMultiplier),
             182 => Some(Self::CooldownCut),
             183 => Some(Self::StaminaRecoveryOnHit),
+            184 => Some(Self::OwnAbnormalityOnHit),
+            192 => Some(Self::CooldownCutOnHit),
             193 => Some(Self::RunemarkOrEdgeStack),
             194 => Some(Self::CritPowerScale),
+            195 => Some(Self::CooldownResetOnHit),
             201 => Some(Self::AbnormalityOnReaction),
             203 => Some(Self::ReflectDamage),
             207 => Some(Self::AbnormalityOnCombat),
@@ -789,6 +814,9 @@ impl PassivityEffectType {
             228 => Some(Self::ReceivedAbnormality),
             231 => Some(Self::StaminaOnHitScale),
             247 => Some(Self::ComboHotkeyTrigger),
+            248 => Some(Self::AbnormalityWhileCharging),
+            252 => Some(Self::AbnormalityOnPerfectBlock),
+            255 => Some(Self::AbnormalityByResource),
             1001 => Some(Self::PhysicalAttack),
             1002 => Some(Self::MagicalAttack),
             1003 => Some(Self::PhysicalDefence),
@@ -836,6 +864,7 @@ impl PassivityEffectType {
             Self::SkillStaminaCostDelta => "SkillStaminaCostDelta",
             Self::IncomingDamageRate => "IncomingDamageRate",
             Self::CritChanceTaken => "CritChanceTaken",
+            Self::AbnormalityWhenHit => "AbnormalityWhenHit",
             Self::DamageReduction => "DamageReduction",
             Self::HealingReceived => "HealingReceived",
             Self::CritPowerTaken => "CritPowerTaken",
@@ -866,8 +895,11 @@ impl PassivityEffectType {
             Self::AirTargetCritMultiplier => "AirTargetCritMultiplier",
             Self::CooldownCut => "CooldownCut",
             Self::StaminaRecoveryOnHit => "StaminaRecoveryOnHit",
+            Self::OwnAbnormalityOnHit => "OwnAbnormalityOnHit",
+            Self::CooldownCutOnHit => "CooldownCutOnHit",
             Self::RunemarkOrEdgeStack => "RunemarkOrEdgeStack",
             Self::CritPowerScale => "CritPowerScale",
+            Self::CooldownResetOnHit => "CooldownResetOnHit",
             Self::AbnormalityOnReaction => "AbnormalityOnReaction",
             Self::ReflectDamage => "ReflectDamage",
             Self::AbnormalityOnCombat => "AbnormalityOnCombat",
@@ -889,6 +921,9 @@ impl PassivityEffectType {
             Self::ReceivedAbnormality => "ReceivedAbnormality",
             Self::StaminaOnHitScale => "StaminaOnHitScale",
             Self::ComboHotkeyTrigger => "ComboHotkeyTrigger",
+            Self::AbnormalityWhileCharging => "AbnormalityWhileCharging",
+            Self::AbnormalityOnPerfectBlock => "AbnormalityOnPerfectBlock",
+            Self::AbnormalityByResource => "AbnormalityByResource",
             Self::PhysicalAttack => "PhysicalAttack",
             Self::MagicalAttack => "MagicalAttack",
             Self::PhysicalDefence => "PhysicalDefence",
@@ -948,14 +983,21 @@ impl PassivityEffectType {
                 | Self::MpOnHit
                 | Self::AirTargetCritMultiplier
                 | Self::StaminaRecoveryOnHit
+                | Self::OwnAbnormalityOnHit
+                | Self::CooldownCutOnHit
                 | Self::RunemarkOrEdgeStack
                 | Self::CritPowerScale
+                | Self::CooldownResetOnHit
+                | Self::AbnormalityWhileCharging
+                | Self::AbnormalityOnPerfectBlock
+                | Self::AbnormalityByResource
                 | Self::SkillAbnormalityTrigger
                 | Self::FreeMpChance
                 | Self::NoCooldownChance
                 | Self::SkillSpeedScale
                 | Self::ReceivedAbnormality
                 | Self::CritChanceTaken
+                | Self::AbnormalityWhenHit
                 | Self::CritPowerTaken
                 | Self::AbnormalityOnReaction
                 | Self::AbnormalityOnCombat

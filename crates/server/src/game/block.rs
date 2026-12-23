@@ -5,13 +5,13 @@
 //! abnormalities. A block costs stamina for each hit; a hit it cannot pay for breaks the guard.
 //! Allies struck by the same attack inside the zone of the block share its protection.
 
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, time::Instant};
 
 use tera_datacenter::SkillArea;
 
 use crate::{
     game::hit_area::{self, Body},
-    online::{BlockEnd, BlockStance, Online, Player, WorkEvent},
+    online::{BlockEnd, BlockStance, Online, PerfectStance, Player, WorkEvent},
 };
 
 /// `S_ACTION_END` type of a block whose guard broke. The action just ends: how the reaction to a
@@ -38,6 +38,8 @@ pub struct Blocked {
     /// Stamina that `S_DEFEND_SUCCESS` reports. `None` sends no such packet: the guard broke, or
     /// the hit had no damage to block.
     pub reported: Option<u32>,
+    /// The block began just before the hit.
+    pub perfect: bool,
 }
 
 /// The stamina side of a block.
@@ -95,16 +97,23 @@ impl Player {
             return Blocked {
                 damage: hit.damage,
                 reported: None,
+                perfect: false,
             };
         };
         stance.succeeded = true;
         let blocking = self.action.as_ref().map(|action| action.skill_id);
         self.block_toll.blocked_by.extend(blocking);
         let _ = self.work_mailbox.try_send(WorkEvent::BlockedHit);
+        let perfect = match stance.perfect {
+            PerfectStance::Never => false,
+            PerfectStance::Until(end) => Instant::now() <= end,
+            PerfectStance::Always => true,
+        };
         if hit.damage <= 0 {
             return Blocked {
                 damage: 0,
                 reported: None,
+                perfect,
             };
         }
         let rate = tera_assets::block_cost_rate(self.class, hit.from_player);
@@ -132,6 +141,7 @@ impl Player {
             _ => None,
         };
         let is_wall = stance.wall.is_some();
+        let guard_broken = outcome.broken && !is_wall;
         if ended.is_some() {
             self.block_toll.ended = ended;
             self.block = None;
@@ -143,6 +153,7 @@ impl Player {
             } else {
                 outcome.cost as u32
             }),
+            perfect: perfect && !guard_broken,
         }
     }
 }
@@ -303,6 +314,8 @@ mod tests {
             wall: None,
             stamina: 0,
             max_stamina: 0,
+            perfect: Default::default(),
+            perfect_gift: 0,
         }
     }
 

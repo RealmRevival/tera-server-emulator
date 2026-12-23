@@ -374,6 +374,11 @@ pub(crate) async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Resu
                                     crate::inventory::initial(ctx.db.clone(), ctx.catalog.clone(), active).await?
                                 }
                                 online::WorkEvent::DuelEnded => active.clear_runemarks()?,
+                                online::WorkEvent::Answers { triggers, perfect } => {
+                                    // The frames of the hit were queued first here too.
+                                    send_queued(&mut session.out, active).await?;
+                                    active.answer_blow(triggers, perfect)?
+                                }
                                 online::WorkEvent::EndAbnormality(id) => {
                                     active.end_abnormalities(|carried| carried == id)?
                                 }

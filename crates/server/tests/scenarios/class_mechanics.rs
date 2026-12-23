@@ -10,12 +10,12 @@ const MYSTIC: i32 = 7;
 const BRAWLER: i32 = 10;
 const VALKYRIE: i32 = 12;
 
-fn action(id: u32) -> u64 {
+pub(super) fn action(id: u32) -> u64 {
     (1u64 << 28) | u64::from(id)
 }
 
 /// A character of `class` before a monster that hardly feels its hits.
-async fn before_a_target(
+pub(super) async fn before_a_target(
     class: i32,
     files: &[(&str, String)],
 ) -> (
@@ -31,7 +31,7 @@ async fn before_a_target(
 }
 
 /// The world of [`before_a_target`] for so many connections.
-async fn world_with_a_target(
+pub(super) async fn world_with_a_target(
     class: i32,
     files: &[(&str, String)],
     connections: usize,
@@ -73,7 +73,7 @@ async fn world_with_a_target(
     (temp, db, address, server)
 }
 
-fn learned(class: i32, skills: &[u32]) -> (&'static str, String) {
+pub(super) fn learned(class: i32, skills: &[u32]) -> (&'static str, String) {
     let rows: Vec<_> = skills
         .iter()
         .map(|id| {
@@ -87,26 +87,26 @@ fn learned(class: i32, skills: &[u32]) -> (&'static str, String) {
 }
 
 #[derive(Default)]
-struct Seen {
+pub(super) struct Seen {
     /// Skill and damage of each hit; a critical one counts as an ordinary one.
-    hits: Vec<(u64, f64)>,
+    pub(super) hits: Vec<(u64, f64)>,
     /// Whom each of `hits` struck.
     struck: Vec<u64>,
     marks: Vec<(u32, u32, u32)>,
-    begun: Vec<u32>,
-    ended: Vec<u32>,
-    renewed: Vec<u32>,
+    pub(super) begun: Vec<u32>,
+    pub(super) ended: Vec<u32>,
+    pub(super) renewed: Vec<u32>,
     /// Whom each of `marks` was about.
     marked: Vec<u64>,
     /// The element gauge of each stat update.
     gauges: Vec<[u32; 3]>,
-    refused: bool,
+    pub(super) refused: bool,
     /// Damage as it was dealt, critical or not.
     dealt: f64,
 }
 
 /// Casts `skill` and reports what happens until `wait_ms` after its end.
-async fn cast(client: &mut TestClient, skill: u32, wait_ms: u64) -> Seen {
+pub(super) async fn cast(client: &mut TestClient, skill: u32, wait_ms: u64) -> Seen {
     client
         .send(C_START_SKILL {
             SkillId: action(skill),
@@ -773,7 +773,7 @@ async fn both_names_of_zenobias_vortex_launch_the_same_whirl_once() {
 }
 
 /// A skill of 1,000 power that strikes everybody around once.
-fn blow(template_id: u32, id: u32) -> String {
+pub(super) fn blow(template_id: u32, id: u32) -> String {
     format!(
         r#"{{"TemplateId":{template_id},"SkillId":{id},"PhysicalFactor":1.0,"MagicalFactor":1.0,
             "StageDurationsMs":[150],
@@ -897,5 +897,67 @@ async fn only_a_projectile_that_is_no_skill_itself_goes_without_damage() {
         "{bolt:?} {plain:?}"
     );
     drop(client);
+    server.await.unwrap();
+}
+
+#[tokio::test]
+async fn a_duelist_is_struck_harder_the_weaker_it_is() {
+    const PUNCH: u32 = 10_100;
+    const HAYMAKER: u32 = 60_101;
+    let skills = [blow(10_111, PUNCH), blow(10_111, HAYMAKER)];
+    let files = [
+        ("player_skills.json", format!("[{}]", skills.join(","))),
+        learned(BRAWLER, &[PUNCH, HAYMAKER]),
+        ("spawns.tsv", "header\n".into()),
+        // A GM takes critical hits away: they multiply otherwise against players.
+        (
+            "passivities.json",
+            r#"[{"Id":1,"Type":155,"Method":3,"Value":0.0001,"Condition":25}]"#.into(),
+        ),
+    ];
+    let (temp, db, address, server) = world_with_a_target(BRAWLER, &files, 2).await;
+    let boris = C_CREATE_USER {
+        Name: "Boris".into(),
+        Class: BRAWLER,
+        ..Default::default()
+    };
+    db.lock().create("second", &boris).unwrap();
+    let store = rusqlite::Connection::open(temp.path().join("test.db")).unwrap();
+    store
+        .execute_batch(
+            "UPDATE characters SET zone_id=5,x=16320,y=1253,z=-4410,heading=0,level=65,
+             hp=1000000,mp=100000 WHERE id=2",
+        )
+        .unwrap();
+    let mut alice = TestClient::connect(address, "first", 1).await;
+    let mut boris = TestClient::connect(address, "second", 2).await;
+    super::duels::begin(&mut alice, &mut boris).await;
+    let steady = C_CHAT {
+        Channel: 0,
+        Message: "/@passive_on 1".into(),
+    };
+    alice.send(steady).await;
+    // In steps of 5% from full HP down.
+    let share = |hp: &S_CREATURE_CHANGE_HP| match (hp.CurHp as f64 / hp.MaxHp as f64 * 20.0) as u32
+    {
+        20 => 1.0,
+        left @ 10..=19 => 1.0 + 0.04 * f64::from(19 - left),
+        left => 1.42 + 0.04 * f64::from(9 - left),
+    };
+    let plain = cast(&mut alice, PUNCH, 0).await.hits[0].1;
+    let hp = boris.receive_next::<S_CREATURE_CHANGE_HP>().await;
+    let first = cast(&mut alice, HAYMAKER, 0).await.hits[0].1 / plain;
+    assert!((first - share(&hp)).abs() < 0.02, "{first} {hp:?}");
+    let hp = boris.receive_next::<S_CREATURE_CHANGE_HP>().await;
+    let lose = C_CHAT {
+        Channel: 0,
+        Message: format!("/@add_hp {}", hp.MaxHp * 32 / 100 - hp.CurHp),
+    };
+    boris.send(lose).await;
+    let hp = boris.receive_next::<S_CREATURE_CHANGE_HP>().await;
+    let weak = cast(&mut alice, HAYMAKER, 0).await.hits[0].1 / plain;
+    assert!((weak - share(&hp)).abs() < 0.02, "{weak} {hp:?}");
+    assert!(weak > 1.5);
+    drop((alice, boris));
     server.await.unwrap();
 }

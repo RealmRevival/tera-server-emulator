@@ -9,7 +9,7 @@ Coverage weighted by how often each kind appears in the game data: a common abno
 | System | Kinds | Authored | Coverage |
 | :--- | ---: | ---: | :--- |
 | Abnormality effects | 67/213 | 12340/15151 effect rows | `████████████████░░░░` 81% |
-| Passivity effects | 89/154 | 23558/24263 passivities | `███████████████████░` 97% |
+| Passivity effects | 96/154 | 23636/24263 passivities | `███████████████████░` 97% |
 | Quest tasks | 24/38 | 6768/6919 tasks | `███████████████████░` 97% |
 
 ## Abnormality effect types
@@ -95,7 +95,7 @@ Implemented: **69** / 213 total authored types (74 catalogued in `AbnormalityEff
 
 ## Passivity effect types
 
-Implemented: **89** / 154 total authored types (90 catalogued in `PassivityEffectType`).
+Implemented: **96** / 154 total authored types (97 catalogued in `PassivityEffectType`).
 
 | ID | Variant | Status |
 | ---: | :--- | :--- |
@@ -126,6 +126,7 @@ Implemented: **89** / 154 total authored types (90 catalogued in `PassivityEffec
 | `82` | `SkillStaminaCostDelta` | Implemented |
 | `102` | `IncomingDamageRate` | Implemented |
 | `105` | `CritChanceTaken` | Implemented |
+| `106` | `AbnormalityWhenHit` | Implemented |
 | `109` | `DamageReduction` | Implemented |
 | `110` | `HealingReceived` | Implemented |
 | `111` | `CritPowerTaken` | Implemented |
@@ -156,8 +157,11 @@ Implemented: **89** / 154 total authored types (90 catalogued in `PassivityEffec
 | `179` | `AirTargetCritMultiplier` | Implemented |
 | `182` | `CooldownCut` | Implemented |
 | `183` | `StaminaRecoveryOnHit` | Implemented |
+| `184` | `OwnAbnormalityOnHit` | Implemented |
+| `192` | `CooldownCutOnHit` | Implemented |
 | `193` | `RunemarkOrEdgeStack` | Implemented |
 | `194` | `CritPowerScale` | Implemented |
+| `195` | `CooldownResetOnHit` | Implemented |
 | `201` | `AbnormalityOnReaction` | Implemented |
 | `203` | `ReflectDamage` | Implemented |
 | `207` | `AbnormalityOnCombat` | Implemented |
@@ -179,6 +183,9 @@ Implemented: **89** / 154 total authored types (90 catalogued in `PassivityEffec
 | `228` | `ReceivedAbnormality` | Implemented |
 | `231` | `StaminaOnHitScale` | Implemented |
 | `247` | `ComboHotkeyTrigger` | Missing |
+| `248` | `AbnormalityWhileCharging` | Implemented |
+| `252` | `AbnormalityOnPerfectBlock` | Implemented |
+| `255` | `AbnormalityByResource` | Implemented |
 | `1001` | `PhysicalAttack` | Implemented |
 | `1002` | `MagicalAttack` | Implemented |
 | `1003` | `PhysicalDefence` | Implemented |

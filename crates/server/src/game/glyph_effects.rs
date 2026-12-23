@@ -10,6 +10,7 @@ use tera_datacenter::{Crest, FriendlySide, NpcSize, PlayerSkill, RuntimeCatalog,
 
 use crate::{
     damage::Direction,
+    game::passive_triggers::WHEN_HIT,
     passive_conditions::{self as conditions, Attack},
     skill_effects::{self, Contact},
 };
@@ -18,7 +19,7 @@ use crate::{
 const WITHOUT_EFFECT: &[i32] = &[
     // The type of their passivity is missing (31038: its data does not fit its text).
     21083, 24006, 24049, 24062, 24095, 25060, 25073, 25082, 27014, 27076, 27078, 27081, 27098,
-    27099, 31004, 31038, 32033, 32058,
+    27099, 31038, 32033, 32058,
     // They ask for a hit, but their skill only helps, gives its caster something or evades.
     22036, 23011, 23072, 24011, 24016, 24060, 24061, 24092, 25005, 27058, 27064, 28040, 28041,
     28061, 28067, 28078, 33032, 33062,
@@ -171,6 +172,12 @@ impl Class<'_> {
         }
         if catalog.passive_max_stamina(&ids) != 0 {
             return Some("resource");
+        }
+        // The answers to a hit are judged as if a perfect block had stopped it.
+        let answers = catalog.passive_triggers(&ids, &[], &WHEN_HIT);
+        let blocks = |skill: &PlayerSkill| skill.defence.is_some();
+        if answers.iter().any(|it| self.acts(it.abnormality, 0)) && self.any(blocks) {
+            return Some("hit taken");
         }
         self.skills
             .iter()

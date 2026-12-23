@@ -27,6 +27,7 @@
 ## Learned passive skills (2026-12-23)
 
 - An encrypted scenario learns two ranks of a passive, forgets them, changes the level and starts a new session, with a granted passive that is learned as well. With the real catalog, an ignored test learns all 106 passives one at a time: no stat moves by more than 35% or 20 points. The end of a passive learned for some days has no test of its own. Unverified on desktop.
+- 25 more of them: encrypted scenarios measure a passive that draws on the maximum MP, a cooldown shortened once for two targets, abnormalities by hits, by rage and by a held skill, and a perfect and an ordinary block in a duel. A unit test covers piercing drawn from critical power. The conditions of type 106 on gear have no tests of their own. Unverified on desktop.
 
 ## Travel (2026-12-22)
 
@@ -243,7 +244,7 @@ Only desktop testers mark checkboxes. Source keys stay in Markdown comments. Unr
 
 ## Class mechanics (2026-12-22)
 
-- Power by HP: a unit test covers the edges of the steps. Encrypted scenarios strike a target from full HP down, and as a Slayer with 100% and 35% HP. All 202 skills of `skills/power_by_hp.tsv` were found in the real catalog. The same rule for duel opponents has no test. Unverified on desktop.
+- Power by HP: a unit test covers the edges of the steps. Encrypted scenarios strike a target from full HP down, and as a Slayer with 100% and 35% HP. All 202 skills of `skills/power_by_hp.tsv` were found in the real catalog. A scenario covers a duel opponent. Unverified on desktop.
 - Elements of the Sorcerer: unit tests cover all pairs, the third element and Mana Boost II. An encrypted scenario starts without the learned skills, and covers a miss, refused Fusions, Prime Flame, Iceberg, Elemental Fusion and Implosion with hand-calculated shares, the gauge, and a new login with an open Fusion. With the real catalog, all 33 skills of `skills/elements.tsv` exist, three Fusion skills hit with their full power and Prime Flame with two halves, and Implosion strikes four times after Elemental Fusion a target that stands still. Monsters that walk can escape its last and strongest strike, because its pull is missing. Another scenario casts Zenobia's Vortex by both of its names. Unverified on desktop.
 - Catalog format 116 keeps the places of areas that deal with runemarks, and the projectiles of the `delayed` targetings behind them. Unit tests cover the counter, its end and the choice of an area. Encrypted scenarios build marks, spend them in Shining Crescent and Runeburst, and compare the damage with hand-calculated shares; strike four monsters at once and kill one; and fight a duel with a block, up to its end. Another casts Backstab at an enemy without marks while a second one carries them. The places of `skills/runemarks.tsv` for enemies were found in the real catalog. Unverified on desktop.
 
@@ -460,7 +461,7 @@ Only desktop testers mark checkboxes. Source keys stay in Markdown comments. Unr
 - **Inferred:** a better glyph replaces all lower grades of its family and stays on if the old one was; nothing but the family keeps two glyphs of one skill apart; changes need peace, but no place, fee or pause.
 - **Emulator choices:** saved glyphs that break the rules are switched off once, with a chat message. Below the level of its item a learned glyph rests, and the one it improves is back.
 - What glyphs do goes by the type of their passivity. That each type is evaluated does not mean that each glyph has been tried. New are 26, 177, 178, 210, 217, 220, 221, 231 and the units of 77, and of the buffs they give 29, 236, 280, 169 and 261. **Inferred:** charge speeds add up with the attack speed and shorten every stage; 169 and 261 end the cooldown of a skill category when the buff begins, which the server does for the buffs of glyphs only, because many skills use 261 to allow a second use.
-- **Do nothing yet, 41.** An ignored test switches on every glyph of a local GF catalog and looks for a skill or stat of its class that changes; it knows this list. Those that come with a level reach every character of the class:
+- **Do nothing yet, 40.** An ignored test switches on every glyph of a local GF catalog and looks for a skill or stat of its class that changes; it knows this list. Those that come with a level reach every character of the class:
 
   | What is missing | With a level | By item |
   | --- | --- | --- |
@@ -470,7 +471,7 @@ Only desktop testers mark checkboxes. Source keys stay in Markdown comments. Unr
   | 236 | 32033 | 32058 |
   | 80, 232: what thralls and totems give | | 27076, 27078, 27081, 27098, 27099 |
   | 221: the HP that a held charge costs, which the server does not take | | 26063 |
-  | 215: MP of a ring; 106: perfect block; 173: damage that stacks; 170: damage by lost HP; 78: moving while charging | 27014, 31004 | 21083, 24062, 25082 |
+  | 215: MP of a ring; 173: damage that stacks; 170: damage by lost HP; 78: moving while charging | 27014 | 21083, 24062, 25082 |
   | 31038 has data that does not fit its text | 31038 | |
 
   Three more (25021, 27019, 28020) are called "no longer used" by their own text.

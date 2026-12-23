@@ -315,6 +315,8 @@ fn a_block_faces_the_place_a_projectile_was_thrown_from() {
                 wall: Some(0),
                 stamina: 1_000,
                 max_stamina: 1_000,
+                perfect: Default::default(),
+                perfect_gift: 0,
             });
         });
         lair.change(1, |player| {

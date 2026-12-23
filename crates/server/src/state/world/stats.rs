@@ -8,6 +8,12 @@ use crate::{
     stat_sheet::LinkedStat,
 };
 
+/// What passivity `id` draws from the stats of its holder, if it is linked to one.
+fn drawn(id: i32, sheet: &StatSheet) -> Option<f64> {
+    let (source, ratio) = tera_assets::passivity_stat_link(id)?;
+    Some(sheet.get(Stat::from_effect(source)?) * ratio)
+}
+
 impl Visit {
     /// Skill speed: the attack-speed stat's share of the class base, plus the percentages of
     /// abnormalities limited to `categories` (added, as the stat engine adds percentages).
@@ -195,6 +201,19 @@ impl Visit {
                 .into_iter()
                 .map(|(_, link, stacks)| (link, stacks)),
         );
+        // What passivities draw from another stat of the character.
+        let before = sheet;
+        for id in self.active_passivity_ids() {
+            if let Some(drawn) = drawn(id, &before)
+                && let Some(effect) = self
+                    .catalog
+                    .passive_stat_effect(id, self.character().Level)
+                    .filter(|effect| effect.method == 2)
+                && let Some(stat) = Stat::from_effect(effect.kind)
+            {
+                sheet.add(stat, drawn);
+            }
+        }
         sheet
     }
 
@@ -479,10 +498,35 @@ impl Visit {
     /// Passivities of passive skills, equipped items and usable crests that scale damage under
     /// a condition.
     pub(crate) fn conditional_passives(&self) -> Vec<tera_datacenter::ConditionalPassive> {
-        self.active_passivity_ids()
-            .into_iter()
-            .filter_map(|id| self.catalog.conditional_passive(id))
+        let ids = self.active_passivity_ids();
+        let linked = ids
+            .iter()
+            .any(|&id| tera_assets::passivity_stat_link(id).is_some());
+        let sheet = linked.then(|| self.stat_sheet());
+        ids.into_iter()
+            .filter_map(|id| {
+                let mut passive = self.catalog.conditional_passive(id)?;
+                let drawn = sheet.as_ref().and_then(|sheet| drawn(id, sheet));
+                passive.value += drawn.unwrap_or_default() as f32;
+                Some(passive)
+            })
             .collect()
+    }
+
+    /// The stats a hit of a skill with `categories` strikes with: some passivities add piercing
+    /// and ignored resistance to it by another stat (1007 to 1010 with condition 25).
+    pub(crate) fn strike_sheet(&self, categories: &[i32]) -> StatSheet {
+        let sheet = self.stat_sheet();
+        let mut strike = sheet;
+        for id in self.active_passivity_ids() {
+            if let Some(drawn) = drawn(id, &sheet)
+                && let Some((kind, value)) = self.catalog.passive_strike_stat(id, categories)
+                && let Some(stat) = Stat::from_effect(kind)
+            {
+                strike.add(stat, (value + drawn).max(0.0));
+            }
+        }
+        strike
     }
 
     pub(super) fn incoming_stats(&self) -> IncomingStats {
@@ -498,6 +542,11 @@ impl Visit {
                 .catalog
                 .received_abnormalities(&passivities, 3)
                 .collect(),
+            answers: self.catalog.passive_triggers(
+                &passivities,
+                &[],
+                &crate::game::passive_triggers::WHEN_HIT,
+            ),
             reflections: self.catalog.passive_reflections(&passivities),
             healing_share: self.catalog.passive_healing_received(&passivities) - 1.0,
             skill_resistance: self.catalog.passive_skill_resistance(&passivities) - 1.0,

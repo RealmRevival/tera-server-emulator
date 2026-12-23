@@ -210,7 +210,7 @@ pub(super) fn strike_opponent(
     let template_id = visit.template_id();
     let own_gid = visit.game_id();
     let stats = visit.combat_stats();
-    let sheet = visit.stat_sheet();
+    let sheet = visit.strike_sheet(categories);
     let vitals = visit.vitals();
     let reaction_strength = visit.reaction_strength();
     let mut chance = crate::damage::SplitMix(
@@ -382,6 +382,14 @@ pub(super) fn strike_opponent(
     };
 
     let mut seen_by_all = Vec::new();
+    let mut struck = passive_triggers::Struck {
+        defence: crate::passive_conditions::Defence {
+            critical,
+            ..defence
+        },
+        hurt: damage > 0,
+        block: None,
+    };
     if blocks {
         let blocked = target.block_hit(block::Hit {
             damage,
@@ -395,13 +403,16 @@ pub(super) fn strike_opponent(
                     GameId: target_gid,
                     SkillId: blow.skill_id,
                     Stamina: stamina,
-                    ..Default::default()
+                    Perfect: blocked.perfect,
                 }
                 .encode()?,
             );
         }
         damage = blocked.damage;
+        struck.block = Some(blocked.perfect);
+        struck.hurt = damage > 0;
     }
+    let answers = passive_triggers::answers_of(target, &struck);
     let thrown_back = target.incoming_stats.reflected(None, damage, target.hp);
     let absorbed = target.absorb(damage);
     if absorbed > 0 {
@@ -614,10 +625,13 @@ pub(super) fn strike_opponent(
             let _ = viewer.mailbox.try_send(frame.clone());
         }
     }
-    if reaction.is_some()
-        && let Some(target) = online.players.get(&opponent_id)
-    {
-        let _ = target.work_mailbox.try_send(WorkEvent::Reacted);
+    if let Some(target) = online.players.get(&opponent_id) {
+        if reaction.is_some() {
+            let _ = target.work_mailbox.try_send(WorkEvent::Reacted);
+        }
+        if let Some(answers) = answers.filter(|_| !beaten) {
+            let _ = target.work_mailbox.try_send(answers);
+        }
     }
     let hit = !seen_by_all.is_empty();
     frames.extend(seen_by_all);

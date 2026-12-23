@@ -163,7 +163,7 @@ pub struct Reflection {
     pub share: f32,
 }
 
-/// Time a landed hit takes off the cooldowns of other skills (182).
+/// Time a landed hit takes off the cooldowns of other skills (182, 192, 195).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CooldownCut {
     pub passivity: i32,
@@ -172,6 +172,8 @@ pub struct CooldownCut {
     pub milliseconds: u32,
     /// The struck creatures it works on, when not all.
     pub target: Option<crate::PassiveTarget>,
+    /// It works once for each use of the skill, however many it strikes (192, 195).
+    pub once: bool,
 }
 
 /// Multipliers of what a skill summons (227).
@@ -288,6 +290,16 @@ impl RuntimeCatalog {
             value: effect.value,
             stat_link: None,
         })
+    }
+
+    /// The stat (1007 to 1010) and the flat change of it that passivity `id` gives the hits of a
+    /// skill with `categories` alone (condition 25).
+    pub fn passive_strike_stat(&self, id: i32, categories: &[i32]) -> Option<(u16, f64)> {
+        self.matching(&[id], categories)
+            .find(|effect| {
+                matches!(effect.r#type, 1007..=1010) && effect.method == 2 && effect.condition == 25
+            })
+            .map(|effect| (effect.r#type as u16, f64::from(effect.value)))
     }
 
     /// The abnormality the owner of passivity `id` has to carry for it to work, such as a
@@ -500,20 +512,25 @@ impl RuntimeCatalog {
         self.received_factor(&received, id)
     }
 
-    /// The cooldowns each target struck by a skill with `categories` shortens (182).
+    /// The cooldowns that the hits of a skill with `categories` shorten (182, 192, 195).
     pub fn passive_cooldown_cuts(
         &self,
         passivities: &[i32],
         categories: &[i32],
     ) -> Vec<CooldownCut> {
         self.matching(passivities, categories)
-            .filter(|effect| effect.r#type == 182 && effect.condition == 25 && effect.value > 0.0)
+            .filter(|effect| {
+                matches!(effect.r#type, 182 | 192 | 195)
+                    && effect.condition == 25
+                    && effect.value > 0.0
+            })
             .filter_map(|effect| {
                 Some(CooldownCut {
                     passivity: effect.id,
                     category: tera_assets::passivity_cooldown_target(effect.id)?,
                     milliseconds: effect.value as u32,
                     target: effect.mob_size,
+                    once: effect.r#type != 182,
                 })
             })
             .collect()
@@ -639,22 +656,6 @@ impl RuntimeCatalog {
         .into_iter()
         .map(|trigger| (trigger.abnormality, trigger.chance))
         .collect()
-    }
-
-    /// Self-abnormalities triggered when landing a hit on a monster (`ApplyAbnormalityOnHit`,
-    /// type 157). Without a skill category every landed hit triggers them. Those of PvP crystals
-    /// and gear need a player as the target.
-    pub fn passive_on_hit_abnormalities(
-        &self,
-        passivities: &[i32],
-        categories: &[i32],
-    ) -> Vec<PassiveTrigger> {
-        self.passive_abnormality_triggers(
-            passivities,
-            categories,
-            tera_assets::effects::PassivityEffectType::ApplyAbnormalityOnHit,
-            25,
-        )
     }
 
     fn passive_abnormality_triggers(

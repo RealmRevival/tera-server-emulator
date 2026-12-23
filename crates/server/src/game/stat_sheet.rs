@@ -348,6 +348,10 @@ impl StatSheet {
         }
     }
 
+    pub fn add(&mut self, stat: Stat, amount: f64) {
+        self.set(stat, self.get(stat) + amount);
+    }
+
     /// `stat` rounded to the integer the client shows.
     pub fn whole(&self, stat: Stat) -> i64 {
         self.get(stat).round() as i64
