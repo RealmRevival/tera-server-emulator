@@ -537,7 +537,7 @@ async fn gm_damage_glyph_parcel_and_quest_failure_commands() {
     assert!(message.contains("25002"), "{message}");
     assert!(seen.contains(&opcode::S_CREST_INFO));
     let (_, message) = run(&mut alice, "/@clear_all_crest").await;
-    assert!(message.contains("every glyph"), "{message}");
+    assert!(message.contains("Forgot every glyph"), "{message}");
 
     let (_, message) = run(&mut alice, "/@parcel_send Boris 0 1 500").await;
     assert!(message.contains("to Boris"), "{message}");

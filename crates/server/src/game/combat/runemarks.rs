@@ -597,7 +597,12 @@ mod tests {
         };
         // Shining Crescent: 65% without marks, 5% more for each.
         let areas: Vec<_> = (1..=8).map(|at| area(at, 0.6 + 0.05 * at as f32)).collect();
-        let crescent = Marking::of(10_113, 110_100, &Reach::authored(&areas, 1.0), 8);
+        let crescent = Marking::of(
+            10_113,
+            110_100,
+            &Reach::authored(&areas, Default::default()),
+            8,
+        );
         for (marks, share, count) in [(0, 0.65, 0), (3, 0.8, -7), (7, 1.0, -7)] {
             let found = crescent.on(marks).unwrap();
             assert!((found.share - share).abs() < 1e-6, "{marks}: {found:?}");
@@ -605,7 +610,12 @@ mod tests {
         }
         // Runeburst has nothing for an enemy without marks.
         let areas: Vec<_> = (0..7).map(|at| area(at, 0.0)).collect();
-        let burst = Marking::of(10_113, 160_100, &Reach::authored(&areas, 1.0), 0);
+        let burst = Marking::of(
+            10_113,
+            160_100,
+            &Reach::authored(&areas, Default::default()),
+            0,
+        );
         assert_eq!(burst.on(0), None);
         assert_eq!(burst.on(4).unwrap().targeting, 3);
         // Dream Slash flies without areas: it adds marks only where there are some.

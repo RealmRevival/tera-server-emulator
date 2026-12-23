@@ -386,7 +386,7 @@ async fn world_visit(
         replies.extend(inventory::initial(db.clone(), catalog.clone(), v).await?);
         replies.extend(journal::initial(db.clone(), catalog.clone(), v).await?);
         replies.extend(crate::handlers::vanguard::enter(db.clone(), catalog, v).await?);
-        replies.push(services::crest_info(db.clone(), v.character().Id).await?);
+        replies.extend(crate::handlers::glyphs::settle(db.clone(), catalog, v).await?);
         // Push the achievement list on every spawn; the GF window
         // shows nothing without it and does not request it on open.
         replies.extend(crate::achievements::record(db.clone(), catalog.clone(), v, &[]).await?);

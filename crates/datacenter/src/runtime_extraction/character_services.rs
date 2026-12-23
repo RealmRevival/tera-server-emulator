@@ -92,6 +92,12 @@ struct Crest {
     required_level: i32,
     cost_points: i32,
     passivity_id: i32,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    by_item: bool,
+    #[serde(skip_serializing_if = "is_zero_i32")]
+    grade: i32,
+    #[serde(skip_serializing_if = "is_zero_i32")]
+    parent_id: i32,
 }
 
 #[derive(Serialize)]
@@ -182,20 +188,38 @@ fn crests_and_passivities(
                 .flat_map(|effect| effect.passivities.iter().copied()),
         )
         .collect();
+    // The lowest level at which an item teaches a glyph.
+    let mut taught: HashMap<i32, i32> = HashMap::new();
+    rows(doc, "ItemData", |row| {
+        if row.text("combatItemType") == "CREST" {
+            let level = row.integer("requiredLevel", 1).max(1);
+            let least = taught.entry(row.integer("linkCrestId", 0)).or_insert(level);
+            *least = level.min(*least);
+        }
+    })?;
     rows(doc, "CrestData", |row| {
         let id = row.integer("id", 0);
         if id > 0
             && let Some(character_class) = class_index(row.text("class").trim())
         {
             let passivity_id = row.integer("passivityLink", 0);
+            // The class learns it by itself at this level.
+            let learned = row.integer("level", 0);
             crests.insert(
                 id,
                 Crest {
                     id,
                     character_class,
-                    required_level: row.integer("level", 20).max(1),
+                    required_level: if learned > 0 {
+                        learned
+                    } else {
+                        taught.get(&id).copied().unwrap_or(1)
+                    },
                     cost_points: row.integer("takePoint", 3).max(1),
                     passivity_id,
+                    by_item: learned <= 0,
+                    grade: row.integer("grade", 0),
+                    parent_id: row.integer("parentId", 0),
                 },
             );
             if passivity_id > 0 {

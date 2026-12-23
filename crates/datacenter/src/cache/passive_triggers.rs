@@ -11,7 +11,7 @@ pub struct PassiveTrigger {
     pub passivity: i32,
     /// What starts it: `156` and `157` a landed hit (on the target, on the holder), `201` a
     /// reaction of the holder, `207` the start of combat, `208` a reaction the holder causes,
-    /// `209` a cast, `224` and `225` a critical hit (on the holder, on the target).
+    /// `209` a cast, `210` a block, `224` and `225` a critical hit (on the holder, on the target).
     pub event: Effect,
     pub abnormality: u32,
     pub chance: f32,

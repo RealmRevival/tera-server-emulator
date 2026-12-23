@@ -66,6 +66,16 @@ pub(super) struct Abnormality {
     /// Cooldown multiplier of the skills in `by_skill_category` (type 208, methods 0 and 3).
     #[serde(skip_serializing_if = "Option::is_none")]
     cooldown_scale: Option<f32>,
+    /// Multiplier on the speed at which the skills in `by_skill_category`, or all, charge (types
+    /// 236 and 29, method 3).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    charge_speed: Option<f32>,
+    /// Class resource the carrier gets when it begins or is renewed (type 280, not as a share).
+    #[serde(skip_serializing_if = "crate::combat::is_zero")]
+    stamina_on_begin: i32,
+    /// Skill categories whose cooldown ends when it begins (types 169 and 261, methods 0 and 3).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    cooldown_resets: Vec<i32>,
     /// Forbids the skills in `by_skill_category`, or every skill without one (type 210).
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     blocks_skills: bool,
@@ -151,6 +161,27 @@ pub(super) fn abnormalities(doc: &Document) -> io::Result<Vec<Abnormality>> {
                     {
                         abnormality.cooldown_scale =
                             Some(abnormality.cooldown_scale.unwrap_or(1.0) * value);
+                    }
+                    let method = attrs.integer("method", 0);
+                    if (kind == Effect::SkillChargeSpeed.id() || kind == Effect::ChargeBoost.id())
+                        && method == 3
+                        && value.is_finite()
+                        && value > 0.0
+                    {
+                        let speed = abnormality.charge_speed.unwrap_or(1.0);
+                        abnormality.charge_speed = Some(speed * value);
+                    }
+                    if (kind == Effect::LinkedCooldownReset.id()
+                        || kind == Effect::SkillCooldownReset.id())
+                        && matches!(method, 0 | 3)
+                        && value >= 1.0
+                    {
+                        abnormality
+                            .cooldown_resets
+                            .push(value.round_ties_even() as i32);
+                    }
+                    if kind == Effect::StaminaGain.id() && method != 3 && value.is_finite() {
+                        abnormality.stamina_on_begin += value.round_ties_even() as i32;
                     }
                     if kind == Effect::BlockValue.id()
                         && attrs.integer("method", 0) == 3

@@ -10,7 +10,6 @@ use crate::{
     world::Visit,
 };
 
-const MAX_GLYPH_POINTS: i32 = 55;
 /// Zone and position of the safe village.
 pub(crate) fn safe_village() -> (i32, [f32; 3]) {
     (SAFE_VILLAGE_ZONE, SAFE_VILLAGE_XYZ)
@@ -18,26 +17,6 @@ pub(crate) fn safe_village() -> (i32, [f32; 3]) {
 
 const SAFE_VILLAGE_ZONE: i32 = 5;
 const SAFE_VILLAGE_XYZ: [f32; 3] = [16260.0, 1253.0, -4410.0];
-
-pub async fn crest_info(db: Database, owner: i32) -> io::Result<Vec<u8>> {
-    let crests = with_database(db, move |store| {
-        store.active_crests(owner).map_err(io::Error::other)
-    })
-    .await?;
-    let active_points = (crests.len() as i32 * 3).min(MAX_GLYPH_POINTS);
-    S_CREST_INFO {
-        Crests: crests
-            .into_iter()
-            .map(|id| CrestEntry {
-                Id: id,
-                Enable: true,
-            })
-            .collect(),
-        Points: MAX_GLYPH_POINTS,
-        PointsActive: active_points,
-    }
-    .encode()
-}
 
 pub async fn dispatch(
     db: Database,
@@ -48,44 +27,8 @@ pub async fn dispatch(
 ) -> io::Result<Vec<Vec<u8>>> {
     let owner = visit.character().Id;
     match code {
-        opcode::C_CREST_APPLY => {
-            let req = C_CREST_APPLY::decode(packet)?;
-            if req.Id <= 0 {
-                return Ok(Vec::new());
-            }
-            with_database(db.clone(), move |store| {
-                store
-                    .set_crest(owner, req.Id, req.Enable)
-                    .map_err(io::Error::other)
-            })
-            .await?;
-            visit.refresh_stat_inputs().await?;
-            Ok(vec![
-                S_CREST_APPLY {
-                    Id: req.Id,
-                    Enable: req.Enable,
-                }
-                .encode()?,
-                crest_info(db, owner).await?,
-            ])
-        }
-        opcode::C_CREST_APPLY_LIST => {
-            let req = C_CREST_APPLY_LIST::decode(packet)?;
-            let ids: Vec<i32> = req.Glyphs.into_iter().map(|g| g.Id).collect();
-            with_database(db.clone(), move |store| {
-                store.replace_crests(owner, &ids).map_err(io::Error::other)
-            })
-            .await?;
-            visit.refresh_stat_inputs().await?;
-            Ok(vec![crest_info(db, owner).await?])
-        }
-        opcode::C_CREST_DISAPPLY_ALL => {
-            with_database(db.clone(), move |store| {
-                store.replace_crests(owner, &[]).map_err(io::Error::other)
-            })
-            .await?;
-            visit.refresh_stat_inputs().await?;
-            Ok(vec![crest_info(db, owner).await?])
+        opcode::C_CREST_APPLY | opcode::C_CREST_APPLY_LIST | opcode::C_CREST_DISAPPLY_ALL => {
+            crate::handlers::glyphs::dispatch(db, &catalog, visit, code, packet).await
         }
         opcode::C_REQUEST_COUPON_LIST => {
             let req = C_REQUEST_COUPON_LIST::decode(packet)?;

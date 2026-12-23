@@ -141,6 +141,14 @@ fn read_items(
                 items.wearers.entry(id).or_insert(wearers);
             }
         }
+        let link = row.integer("linkCrestId", 0);
+        if kind == "CREST" && link > 0 {
+            items.crests.insert(id, link);
+        } else if kind == "CREST_POINT" && link > 0 {
+            // Here the link is the number of points.
+            let level = row.integer("requiredLevel", 1);
+            items.crest_points.insert(id, (link, level));
+        }
         let bound = row.text("boundType");
         if bound.eq_ignore_ascii_case("Equip") {
             items.bound_when_worn.insert(id);

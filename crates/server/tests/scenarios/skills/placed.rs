@@ -313,7 +313,7 @@ async fn a_glyph_turns_a_skill_into_another_one() {
         let path = temp.path().join("test.db");
         let db = test_store(&path);
         if applied {
-            db.lock().set_crest(1, 32_065, true).unwrap();
+            db.lock().activate_crests(1, &[32_065]).unwrap();
         }
         std::fs::write(
             temp.path().join("player_skills.json"),
@@ -321,6 +321,11 @@ async fn a_glyph_turns_a_skill_into_another_one() {
             {"TemplateId":10101,"SkillId":90100,"IsNonDamaging":true,"StageDurationsMs":[150],
              "IsConnect":true,"Connections":[{"SkillId":90131,"RequiredCrest":32065}]},
             {"TemplateId":10101,"SkillId":90131,"IsNonDamaging":true,"StageDurationsMs":[150]}]"#,
+        )
+        .unwrap();
+        std::fs::write(
+            temp.path().join("crests.json"),
+            r#"[{"Id":32065,"CharacterClass":0,"RequiredLevel":1,"CostPoints":2,"PassivityId":1}]"#,
         )
         .unwrap();
         let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());

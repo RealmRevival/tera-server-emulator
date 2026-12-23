@@ -43,6 +43,7 @@ mod enchanting;
 mod fallback_usage;
 mod fixed_damage;
 mod friends;
+mod glyphs;
 mod gm;
 mod guilds;
 mod healing;

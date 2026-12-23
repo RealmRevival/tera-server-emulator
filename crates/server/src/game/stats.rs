@@ -14,7 +14,7 @@ use crate::{
 pub(crate) struct Inputs {
     pub gear: EquipmentCombatStats,
     pub item_level: f32,
-    pub crests: Vec<i32>,
+    pub crests: tera_database::Crests,
     /// The skills the character learned.
     pub learned: Vec<u64>,
     /// Passivities of the crystals, the equipped items, their enchant effects and equipment
@@ -48,7 +48,7 @@ impl Inputs {
             polishing_passives,
             gear: catalog.gear_stats(&worn),
             item_level: item_level(catalog, &equipment),
-            crests: store.active_crests(owner).map_err(io::Error::other)?,
+            crests: store.crests(owner).map_err(io::Error::other)?,
             learned: store.learned_skills(owner).map_err(io::Error::other)?,
             passives: catalog.gear_passivities(&worn),
         })

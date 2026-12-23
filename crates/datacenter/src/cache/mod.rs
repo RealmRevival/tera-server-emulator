@@ -37,6 +37,7 @@ use quest_types::JournalObjective;
 pub use quest_types::*;
 mod adventure_coins;
 mod boxes;
+mod crests;
 mod quests;
 mod reach;
 mod reputations;
@@ -51,6 +52,7 @@ pub use abnormalities::{
 };
 pub use adventure_coins::{AdventureCoins, CoinLevel};
 pub use boxes::{BoxContents, BoxDraw, BoxKind, GoodRange, ItemBox, Opener, Recipients};
+pub use crests::{Crest, CrestOwner};
 pub use dungeon_matching::{
     ClassRole, Composition, DungeonMatching, MatchRole, MatchedDungeon, RoleCounts,
 };
@@ -59,11 +61,11 @@ pub(crate) use gear::{
 };
 pub use option_changes::{OptionChanges, OptionToken, TokenGroup, TokenKind};
 pub use passive_triggers::PassiveTrigger;
+pub(crate) use passivities::Passivity;
 pub use passivities::{
     ConditionalPassive, CooldownCut, HitRestore, PassiveRegeneration, ReceivedAbnormality,
-    Reflection, SkillCosts, SummonBonus,
+    Reflection, SkillCosts, SkillReach, SummonBonus,
 };
-pub(crate) use passivities::{Crest, Passivity};
 pub use polishing::{PolishingEffect, PolishingScroll, SkillPolishing};
 pub use reputations::{Reputation, ReputationGood};
 pub use services::{

@@ -47,10 +47,12 @@ packet S_SKILL_LEARN_LIST {
 }
 
 # GF 115.02 uses the skill cooldown layout introduced in patch 114.
+# Type 3: the glyph is known already, 4: its skill is missing, 5: learned, 6: SkillId is off its
+# cooldown, 7: SkillId costs no MP.
 packet S_CREST_MESSAGE {
-    uint32 Unk1 = 0;
+    int32 CrestId = 0;
     uint32 Type;
-    uint32 SkillId;
+    uint32 SkillId = 0;
 }
 
 packet S_START_COOLTIME_SKILL {
@@ -406,7 +408,7 @@ packet S_END_USER_PROJECTILE {
     int32 Unk5 = 0;
 }
 
-# Glyphs / Crests (GF 115.02)
+# Glyphs / Crests (GF 115.02): all that the character knows.
 struct CrestEntry {
     int32 Id;
     bool Enable = true;
@@ -415,7 +417,18 @@ struct CrestEntry {
 packet S_CREST_INFO {
     array<CrestEntry> Crests;
     int32 Points = 55;
+    # What the active ones cost together.
     int32 PointsActive = 0;
+}
+
+# The client tells the player to look at its new glyphs.
+packet S_SHOW_CREST_LEARN {
+}
+
+# A better glyph has taken the place of another one.
+packet S_CREST_UPGRADE_INFO {
+    int32 Old;
+    int32 New;
 }
 
 packet C_CREST_APPLY {
@@ -438,7 +451,9 @@ packet C_CREST_APPLY_LIST {
     bool UseResetItem = false;
 }
 
+# The answer to the question whether to switch all off.
 packet C_CREST_DISAPPLY_ALL {
+    bool Confirmed;
 }
 
 # Combat feedback, cooldown reduction, and category toggles (GF 115.02)

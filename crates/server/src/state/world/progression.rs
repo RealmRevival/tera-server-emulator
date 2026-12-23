@@ -68,6 +68,9 @@ impl Visit {
             }
             drop(online);
             frames.push(self.build_stat_update().encode()?);
+            let catalog = self.catalog.clone();
+            let glyphs = crate::handlers::glyphs::leveled(&catalog, self, previous_level)?;
+            frames.extend(glyphs);
         }
         frames.push(
             S_PLAYER_CHANGE_EXP {

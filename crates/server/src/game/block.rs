@@ -98,6 +98,8 @@ impl Player {
             };
         };
         stance.succeeded = true;
+        self.block_toll.blocked += 1;
+        let _ = self.work_mailbox.try_send(WorkEvent::BlockedHit);
         if hit.damage <= 0 {
             return Blocked {
                 damage: 0,
@@ -132,9 +134,6 @@ impl Player {
         if ended.is_some() {
             self.block_toll.ended = ended;
             self.block = None;
-        }
-        if spent > 0 || ended.is_some() {
-            let _ = self.work_mailbox.try_send(WorkEvent::BlockedHit);
         }
         Blocked {
             damage: if is_wall { 0 } else { outcome.damage },

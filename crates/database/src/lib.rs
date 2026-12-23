@@ -8,6 +8,7 @@ mod clock;
 mod coins;
 mod companions;
 mod contacts;
+mod crests;
 mod dungeon_returns;
 mod friends;
 mod gm;
@@ -31,6 +32,7 @@ pub use broker::{
 pub use clock::{Clock, ClockStart, computer_time};
 pub use companions::{AdoptOutcome, Companion, NewCompanion};
 pub use contacts::Contact;
+pub use crests::Crests;
 pub use dungeon_returns::Place;
 pub use friends::{AskFriend, EndedFriend, Friend, FriendKind, FriendLimits, Peer};
 pub use guilds::{

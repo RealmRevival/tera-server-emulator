@@ -320,12 +320,12 @@ impl Reach {
         }
     }
 
-    /// The authored areas, their outer radius grown by `range_scale`.
-    fn authored(areas: &[tera_datacenter::SkillArea], range_scale: f32) -> Self {
+    /// The authored areas, their outer radius grown by what passivities make of the `reach`.
+    fn authored(areas: &[tera_datacenter::SkillArea], reach: tera_datacenter::SkillReach) -> Self {
         let areas: Vec<_> = areas
             .iter()
             .map(|&area| tera_datacenter::SkillArea {
-                radius: area.radius * range_scale,
+                radius: reach.of(area.radius),
                 ..area
             })
             .collect();

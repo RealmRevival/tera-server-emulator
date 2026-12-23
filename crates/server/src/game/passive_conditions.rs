@@ -68,7 +68,13 @@ pub fn outgoing(passives: &[ConditionalPassive], attack: &Attack, taken: f64) ->
                 .filter(|p| p.kind == kind && attack_holds(p, attack)),
         )
     };
-    (1.0 + share(152) + taken).max(0.0) * (1.0 + share(161)).max(0.0)
+    // 178 is the same against a target in the air.
+    let airborne = if attack.target_airborne {
+        share(178)
+    } else {
+        0.0
+    };
+    (1.0 + share(152) + airborne + taken).max(0.0) * (1.0 + share(161)).max(0.0)
 }
 
 /// Critical power added by passivities (type 167): a value of 1.2 adds 0.2 of the attacker's
@@ -431,6 +437,10 @@ mod tests {
             ..ATTACK
         };
         assert!((critical_chance(&air, &airborne).scale - 3.0).abs() < 1e-6);
+        // So does 178, which joins the shares of damage.
+        let both = [passive(178, 1.1, 25, 0.0), passive(152, 1.2, 25, 0.0)];
+        assert!((outgoing(&both, &ATTACK, 0.0) - 1.2).abs() < 1e-6);
+        assert!((outgoing(&both, &airborne, 0.0) - 1.3).abs() < 1e-6);
         // Critical power 1.2 reads "by 0.4".
         let power = [passive(167, 1.2, 25, 3.0)];
         assert!((crit_power_bonus(&power, &ATTACK, 2.0) - 0.4).abs() < 1e-6);

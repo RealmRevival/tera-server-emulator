@@ -124,6 +124,12 @@ pub(crate) struct AbnormalityEntry {
     #[serde(default)]
     cooldown_scale: Option<f32>,
     #[serde(default)]
+    charge_speed: Option<f32>,
+    #[serde(default)]
+    stamina_on_begin: i32,
+    #[serde(default)]
+    cooldown_resets: Vec<i32>,
+    #[serde(default)]
     blocks_skills: bool,
     #[serde(default)]
     block_scale: Option<f32>,
@@ -458,6 +464,36 @@ impl RuntimeCatalog {
                 .iter()
                 .any(|category| *category == 9999 || categories.contains(category));
         if covered { f64::from(scale) } else { 1.0 }
+    }
+
+    /// Multiplier of abnormality `id` on the speed at which a skill with `categories` charges.
+    pub fn abnormality_charge_speed(&self, id: u32, categories: &[i32]) -> f64 {
+        let Some(entry) = self.abnormalities.get(&id) else {
+            return 1.0;
+        };
+        let covered = entry.by_skill_category.is_empty()
+            || entry
+                .by_skill_category
+                .iter()
+                .any(|category| *category == 9999 || categories.contains(category));
+        entry
+            .charge_speed
+            .filter(|_| covered)
+            .map_or(1.0, f64::from)
+    }
+
+    /// The skill categories whose cooldowns abnormality `id` ends when it begins.
+    pub fn abnormality_cooldown_resets(&self, id: u32) -> &[i32] {
+        self.abnormalities
+            .get(&id)
+            .map_or(&[], |entry| &entry.cooldown_resets)
+    }
+
+    /// The class resource abnormality `id` gives when it begins or is renewed.
+    pub fn abnormality_stamina_on_begin(&self, id: u32) -> i32 {
+        self.abnormalities
+            .get(&id)
+            .map_or(0, |entry| entry.stamina_on_begin)
     }
 
     /// Whether abnormality `id` forbids a skill with `categories` (effect 210): the skills of

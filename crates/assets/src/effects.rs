@@ -67,6 +67,8 @@ pub enum AbnormalityEffectType {
     DamageDealtMultiplier = 162,
     /// Critical chance of the holder's hits: `method` 2 adds, 3 is a share.
     CritChance = 167,
+    /// Ends the cooldown of the skills in category `value`, for another skill of a glyph.
+    LinkedCooldownReset = 169,
     /// No recovery of HP (method 1) or MP (method 2).
     RecoveryBlock = 202,
     /// Multiplies the cooldown of the skills in the abnormality's `bySkillCategory`.
@@ -95,6 +97,8 @@ pub enum AbnormalityEffectType {
     CategoryImmunity = 234,
     /// Attack speed of the skill categories the abnormality names (chained and basic attacks).
     SkillAttackSpeed = 235,
+    /// Speeds up the charging of the skills in `bySkillCategory`.
+    SkillChargeSpeed = 236,
     /// Saves one crystal of a dying holder and loses a stack by it (crystalbind).
     CrystalWard = 237,
     /// Class resource cost of the skills in the abnormality's `bySkillCategory` (`method` 2 adds).
@@ -108,8 +112,12 @@ pub enum AbnormalityEffectType {
     StackTrigger = 248,
     /// Keeps every crystal of a dying holder whole.
     CrystalImmunity = 249,
+    /// Ends the cooldown of the skills in category `value`; evaluated for glyphs.
+    SkillCooldownReset = 261,
     /// Brings the abnormality named by its value along with this one.
     Companion = 264,
+    /// Class resource the holder gets when it begins.
+    StaminaGain = 280,
     /// Hits of the holder count as hits from behind: on everyone (`method` 0), monsters (1) or
     /// players (2).
     StrikeFromBehind = 316,
@@ -178,6 +186,7 @@ impl AbnormalityEffectType {
         Self::BlockValue,
         Self::DamageDealtMultiplier,
         Self::CritChance,
+        Self::LinkedCooldownReset,
         Self::RecoveryBlock,
         Self::SkillCooldown,
         Self::SkillUnlock,
@@ -192,13 +201,16 @@ impl AbnormalityEffectType {
         Self::SkillMpCost,
         Self::CategoryImmunity,
         Self::SkillAttackSpeed,
+        Self::SkillChargeSpeed,
         Self::CrystalWard,
         Self::SkillStaminaCost,
         Self::Marker,
         Self::Immunity,
         Self::StackTrigger,
         Self::CrystalImmunity,
+        Self::SkillCooldownReset,
         Self::Companion,
+        Self::StaminaGain,
         Self::StrikeFromBehind,
         Self::ThreeElements,
         Self::ElementsReady,
@@ -251,6 +263,7 @@ impl AbnormalityEffectType {
             113 => Some(Self::BlockValue),
             162 => Some(Self::DamageDealtMultiplier),
             167 => Some(Self::CritChance),
+            169 => Some(Self::LinkedCooldownReset),
             202 => Some(Self::RecoveryBlock),
             208 => Some(Self::SkillCooldown),
             209 => Some(Self::SkillUnlock),
@@ -265,13 +278,16 @@ impl AbnormalityEffectType {
             230 => Some(Self::SkillMpCost),
             234 => Some(Self::CategoryImmunity),
             235 => Some(Self::SkillAttackSpeed),
+            236 => Some(Self::SkillChargeSpeed),
             237 => Some(Self::CrystalWard),
             239 => Some(Self::SkillStaminaCost),
             241 => Some(Self::Marker),
             245 => Some(Self::Immunity),
             248 => Some(Self::StackTrigger),
             249 => Some(Self::CrystalImmunity),
+            261 => Some(Self::SkillCooldownReset),
             264 => Some(Self::Companion),
+            280 => Some(Self::StaminaGain),
             316 => Some(Self::StrikeFromBehind),
             351 => Some(Self::ThreeElements),
             354 => Some(Self::ElementsReady),
@@ -330,6 +346,7 @@ impl AbnormalityEffectType {
             Self::BlockValue => "BlockValue",
             Self::DamageDealtMultiplier => "DamageDealtMultiplier",
             Self::CritChance => "CritChance",
+            Self::LinkedCooldownReset => "LinkedCooldownReset",
             Self::RecoveryBlock => "RecoveryBlock",
             Self::SkillCooldown => "SkillCooldown",
             Self::SkillUnlock => "SkillUnlock",
@@ -344,13 +361,16 @@ impl AbnormalityEffectType {
             Self::SkillMpCost => "SkillMpCost",
             Self::CategoryImmunity => "CategoryImmunity",
             Self::SkillAttackSpeed => "SkillAttackSpeed",
+            Self::SkillChargeSpeed => "SkillChargeSpeed",
             Self::CrystalWard => "CrystalWard",
             Self::SkillStaminaCost => "SkillStaminaCost",
             Self::Marker => "Marker",
             Self::Immunity => "Immunity",
             Self::StackTrigger => "StackTrigger",
             Self::CrystalImmunity => "CrystalImmunity",
+            Self::SkillCooldownReset => "SkillCooldownReset",
             Self::Companion => "Companion",
+            Self::StaminaGain => "StaminaGain",
             Self::StrikeFromBehind => "StrikeFromBehind",
             Self::ThreeElements => "ThreeElements",
             Self::ElementsReady => "ElementsReady",
@@ -435,6 +455,12 @@ impl AbnormalityEffectType {
                 | Self::MagicalPiercing
                 | Self::PhysicalIgnoreDefence
                 | Self::MagicalIgnoreDefence
+                | Self::SkillChargeSpeed
+                | Self::StaminaGain
+                | Self::LinkedCooldownReset
+                | Self::SkillCooldownReset
+                | Self::ManaBarrier
+                | Self::ChargeBoost
         )
     }
 }
@@ -463,6 +489,8 @@ pub enum PassivityEffectType {
     MpRegen = 21,
     /// Attack speed bonus (shares the same stat as abnormality 24).
     AttackSpeed = 25,
+    /// Added to the maximum of the class resource.
+    MaxStamina = 26,
     /// HP recovered every few seconds.
     HpRegeneration = 51,
     /// MP recovered every few seconds.
@@ -486,6 +514,10 @@ pub enum PassivityEffectType {
     PvpDamage = 113,
     /// Multiplies damage dealt to the targets the condition names.
     DamageBonus = 152,
+    /// Changes the chance of staggers and knockdowns the skill causes.
+    ReactionChance = 153,
+    /// Changes the chance that the abnormalities of the skill land.
+    AbnormalityChance = 154,
     SkillCritRateMultiplier = 155,
     /// Refers to another skill, passivity or abnormality by its value.
     LinkedEffect = 156,
@@ -507,9 +539,17 @@ pub enum PassivityEffectType {
     HealPower = 168,
     /// Heal power of the skills it names.
     HealPowerScale = 169,
+    /// More Edge for each hit of the skill.
+    EdgeGain = 171,
+    /// Raises the damage of an Edge explosion.
+    EdgeDamage = 172,
     /// The shares of HP and MP whoever the holder resurrects gets up with.
     ResurrectionShare = 174,
     PvpAttack = 176,
+    /// Raises the class resource the skill gives.
+    SkillStaminaGiven = 177,
+    /// Raises the damage to targets in the air.
+    AirborneDamage = 178,
     AirTargetCritMultiplier = 179,
     /// Milliseconds each struck target takes off another skill's cooldown.
     CooldownCut = 182,
@@ -525,9 +565,21 @@ pub enum PassivityEffectType {
     /// Abnormality on the holder whose hit staggers or knocks down.
     AbnormalityOnReactionCaused = 208,
     SkillAbnormalityTrigger = 209,
+    /// MP or an abnormality for an attack the skill blocks.
+    BlockTrigger = 210,
     FreeMpChance = 211,
     NoCooldownChance = 212,
+    /// Raises the MP that hits of the skill restore.
+    MpOnHitScale = 213,
+    /// More targets to lock on; the client picks them.
+    LockOnTargets = 216,
+    /// Units added to the reach of the skill.
+    SkillRangeAdded = 217,
     SkillSpeedScale = 218,
+    /// Speeds up the charging of the skill.
+    SkillChargeSpeed = 220,
+    /// Changes the HP the skill costs.
+    ChargeHpCost = 221,
     /// Abnormality on the holder whose hit is critical.
     AbnormalityOnCrit = 224,
     /// Abnormality on the target of a critical hit.
@@ -535,6 +587,8 @@ pub enum PassivityEffectType {
     /// Damage, defence and time of what a skill summons.
     SummonBonus = 227,
     ReceivedAbnormality = 228,
+    /// Raises the class resource that hits of the skill give.
+    StaminaOnHitScale = 231,
     ComboHotkeyTrigger = 247,
     PhysicalAttack = 1001,
     MagicalAttack = 1002,
@@ -566,6 +620,7 @@ impl PassivityEffectType {
         Self::Threat,
         Self::MpRegen,
         Self::AttackSpeed,
+        Self::MaxStamina,
         Self::HpRegeneration,
         Self::MpRegeneration,
         Self::SkillCooldownScale,
@@ -581,6 +636,8 @@ impl PassivityEffectType {
         Self::CritPowerTaken,
         Self::PvpDamage,
         Self::DamageBonus,
+        Self::ReactionChance,
+        Self::AbnormalityChance,
         Self::SkillCritRateMultiplier,
         Self::LinkedEffect,
         Self::ApplyAbnormalityOnHit,
@@ -595,8 +652,12 @@ impl PassivityEffectType {
         Self::ConditionalCritPower,
         Self::HealPower,
         Self::HealPowerScale,
+        Self::EdgeGain,
+        Self::EdgeDamage,
         Self::ResurrectionShare,
         Self::PvpAttack,
+        Self::SkillStaminaGiven,
+        Self::AirborneDamage,
         Self::AirTargetCritMultiplier,
         Self::CooldownCut,
         Self::StaminaRecoveryOnHit,
@@ -607,13 +668,20 @@ impl PassivityEffectType {
         Self::AbnormalityOnCombat,
         Self::AbnormalityOnReactionCaused,
         Self::SkillAbnormalityTrigger,
+        Self::BlockTrigger,
         Self::FreeMpChance,
         Self::NoCooldownChance,
+        Self::MpOnHitScale,
+        Self::LockOnTargets,
+        Self::SkillRangeAdded,
         Self::SkillSpeedScale,
+        Self::SkillChargeSpeed,
+        Self::ChargeHpCost,
         Self::AbnormalityOnCrit,
         Self::TargetAbnormalityOnCrit,
         Self::SummonBonus,
         Self::ReceivedAbnormality,
+        Self::StaminaOnHitScale,
         Self::ComboHotkeyTrigger,
         Self::PhysicalAttack,
         Self::MagicalAttack,
@@ -644,6 +712,7 @@ impl PassivityEffectType {
             20 => Some(Self::Threat),
             21 => Some(Self::MpRegen),
             25 => Some(Self::AttackSpeed),
+            26 => Some(Self::MaxStamina),
             51 => Some(Self::HpRegeneration),
             52 => Some(Self::MpRegeneration),
             71 => Some(Self::SkillCooldownScale),
@@ -659,6 +728,8 @@ impl PassivityEffectType {
             111 => Some(Self::CritPowerTaken),
             113 => Some(Self::PvpDamage),
             152 => Some(Self::DamageBonus),
+            153 => Some(Self::ReactionChance),
+            154 => Some(Self::AbnormalityChance),
             155 => Some(Self::SkillCritRateMultiplier),
             156 => Some(Self::LinkedEffect),
             157 => Some(Self::ApplyAbnormalityOnHit),
@@ -673,8 +744,12 @@ impl PassivityEffectType {
             167 => Some(Self::ConditionalCritPower),
             168 => Some(Self::HealPower),
             169 => Some(Self::HealPowerScale),
+            171 => Some(Self::EdgeGain),
+            172 => Some(Self::EdgeDamage),
             174 => Some(Self::ResurrectionShare),
             176 => Some(Self::PvpAttack),
+            177 => Some(Self::SkillStaminaGiven),
+            178 => Some(Self::AirborneDamage),
             179 => Some(Self::AirTargetCritMultiplier),
             182 => Some(Self::CooldownCut),
             183 => Some(Self::StaminaRecoveryOnHit),
@@ -685,13 +760,20 @@ impl PassivityEffectType {
             207 => Some(Self::AbnormalityOnCombat),
             208 => Some(Self::AbnormalityOnReactionCaused),
             209 => Some(Self::SkillAbnormalityTrigger),
+            210 => Some(Self::BlockTrigger),
             211 => Some(Self::FreeMpChance),
             212 => Some(Self::NoCooldownChance),
+            213 => Some(Self::MpOnHitScale),
+            216 => Some(Self::LockOnTargets),
+            217 => Some(Self::SkillRangeAdded),
             218 => Some(Self::SkillSpeedScale),
+            220 => Some(Self::SkillChargeSpeed),
+            221 => Some(Self::ChargeHpCost),
             224 => Some(Self::AbnormalityOnCrit),
             225 => Some(Self::TargetAbnormalityOnCrit),
             227 => Some(Self::SummonBonus),
             228 => Some(Self::ReceivedAbnormality),
+            231 => Some(Self::StaminaOnHitScale),
             247 => Some(Self::ComboHotkeyTrigger),
             1001 => Some(Self::PhysicalAttack),
             1002 => Some(Self::MagicalAttack),
@@ -728,6 +810,7 @@ impl PassivityEffectType {
             Self::Threat => "Threat",
             Self::MpRegen => "MpRegen",
             Self::AttackSpeed => "AttackSpeed",
+            Self::MaxStamina => "MaxStamina",
             Self::HpRegeneration => "HpRegeneration",
             Self::MpRegeneration => "MpRegeneration",
             Self::SkillCooldownScale => "SkillCooldownScale",
@@ -743,6 +826,8 @@ impl PassivityEffectType {
             Self::CritPowerTaken => "CritPowerTaken",
             Self::PvpDamage => "PvpDamage",
             Self::DamageBonus => "DamageBonus",
+            Self::ReactionChance => "ReactionChance",
+            Self::AbnormalityChance => "AbnormalityChance",
             Self::SkillCritRateMultiplier => "SkillCritRateMultiplier",
             Self::LinkedEffect => "LinkedEffect",
             Self::ApplyAbnormalityOnHit => "ApplyAbnormalityOnHit",
@@ -757,8 +842,12 @@ impl PassivityEffectType {
             Self::ConditionalCritPower => "ConditionalCritPower",
             Self::HealPower => "HealPower",
             Self::HealPowerScale => "HealPowerScale",
+            Self::EdgeGain => "EdgeGain",
+            Self::EdgeDamage => "EdgeDamage",
             Self::ResurrectionShare => "ResurrectionShare",
             Self::PvpAttack => "PvpAttack",
+            Self::SkillStaminaGiven => "SkillStaminaGiven",
+            Self::AirborneDamage => "AirborneDamage",
             Self::AirTargetCritMultiplier => "AirTargetCritMultiplier",
             Self::CooldownCut => "CooldownCut",
             Self::StaminaRecoveryOnHit => "StaminaRecoveryOnHit",
@@ -769,13 +858,20 @@ impl PassivityEffectType {
             Self::AbnormalityOnCombat => "AbnormalityOnCombat",
             Self::AbnormalityOnReactionCaused => "AbnormalityOnReactionCaused",
             Self::SkillAbnormalityTrigger => "SkillAbnormalityTrigger",
+            Self::BlockTrigger => "BlockTrigger",
             Self::FreeMpChance => "FreeMpChance",
             Self::NoCooldownChance => "NoCooldownChance",
+            Self::MpOnHitScale => "MpOnHitScale",
+            Self::LockOnTargets => "LockOnTargets",
+            Self::SkillRangeAdded => "SkillRangeAdded",
             Self::SkillSpeedScale => "SkillSpeedScale",
+            Self::SkillChargeSpeed => "SkillChargeSpeed",
+            Self::ChargeHpCost => "ChargeHpCost",
             Self::AbnormalityOnCrit => "AbnormalityOnCrit",
             Self::TargetAbnormalityOnCrit => "TargetAbnormalityOnCrit",
             Self::SummonBonus => "SummonBonus",
             Self::ReceivedAbnormality => "ReceivedAbnormality",
+            Self::StaminaOnHitScale => "StaminaOnHitScale",
             Self::ComboHotkeyTrigger => "ComboHotkeyTrigger",
             Self::PhysicalAttack => "PhysicalAttack",
             Self::MagicalAttack => "MagicalAttack",
@@ -867,6 +963,20 @@ impl PassivityEffectType {
                 | Self::MagicalPiercing
                 | Self::PhysicalIgnoreDefence
                 | Self::MagicalIgnoreDefence
+                | Self::MaxStamina
+                | Self::ReactionChance
+                | Self::AbnormalityChance
+                | Self::EdgeGain
+                | Self::EdgeDamage
+                | Self::SkillStaminaGiven
+                | Self::AirborneDamage
+                | Self::BlockTrigger
+                | Self::MpOnHitScale
+                | Self::LockOnTargets
+                | Self::SkillRangeAdded
+                | Self::SkillChargeSpeed
+                | Self::ChargeHpCost
+                | Self::StaminaOnHitScale
         )
     }
 }

@@ -55,11 +55,15 @@ Since 2026-12-23 every task of the 64 missions from 17216 to 5002 runs in the re
 - [x] Shops that take reputation points.
 - [x] Merchants that take tokens.
 - [x] Costumes for Vanguard points in the dressing room.
+- [x] Glyphs: learned by level and item, points, checks on every request.
+- [ ] The 29 glyphs that do nothing yet (`docs/STATUS.md`), first those that come with a level: moving while charging (219), damage taken while casting (75), HP for a follow-up (151).
+- [ ] Glyphs on desktop: the window, sets, a glyph item, the notice after a level.
 - [ ] Mystery merchants: a stock that changes, and limits per account.
 - [ ] Reputation shops on desktop: the dressing room, both windows of Highwatch, a second purchase, the button of the request window. Elite points, which many requests pay.
+- [ ] What nothing can use yet and shops hold back: boxes, cards, dyes, recipes, scrolls for gear nobody can get (`services/point_shops.tsv`).
 - [x] Boxes: contents by class, draws, the box window, mail for what finds no room.
 - [ ] Boxes on desktop: the window with one and with several boxes, a full bag, a box without a window. Boxes without known chances (21 of quests, two others) and boxes with a choice stay shut; rare finds are not announced yet.
-- [ ] What nothing can use yet and shops hold back: glyph tokens, cards, dyes, recipes, scrolls for gear nobody can get (`services/point_shops.tsv`).
+- [ ] What nothing can use yet and shops hold back: cards, dyes, recipes, scrolls for gear nobody can get (`services/point_shops.tsv`).
 - [ ] Without a party the last hit gets the kill. Check who should: whoever struck first, or whoever dealt most.
 - [x] Dungeons through the matching window: ready parties, matching by role, joining a running dungeon, their own copy, one entry per run and the way back.
 - [ ] Battlegrounds (over 70 quest tasks need battleground wins, 36 of them for Vanguard requests; the pool in `state/matching.rs` is ready for them), then raids.
