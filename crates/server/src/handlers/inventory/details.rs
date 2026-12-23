@@ -54,8 +54,8 @@ impl ItemDetails<'_> {
         (0..).zip(&item.state.options).map(entry).collect()
     }
 
-    /// The effects of the etching and the seconds until each ends, 0 for good (not seen on
-    /// desktop) and in the places that are left.
+    /// The effects of the etching and the seconds until each ends. The client ignores
+    /// them for lasting effects, which get 0 as do the places that are left.
     pub fn etching(&self, now: i64) -> [(i32, i64); ETCHING_EFFECTS] {
         let mut effects = [(0, 0); ETCHING_EFFECTS];
         if let Some(etching) = self.0.state.etching {

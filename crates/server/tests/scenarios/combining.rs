@@ -428,3 +428,75 @@ async fn whatever_happens_while_the_bar_runs_nothing_is_lost() {
     drop((alice, boris));
     server.await.unwrap();
 }
+
+#[tokio::test]
+async fn combining_all_pays_and_draws_for_each() {
+    let temp = tempfile::tempdir().unwrap();
+    let mut rows = vec![
+        (100, ARCANE, 0, 4),
+        (101, FEEDSTOCK, 1, 65),
+        (102, FRAGMENT, 2, 100),
+        (103, BAD_LUCK, 3, 1),
+        (104, BAD_LUCK, 4, 1),
+        (105, BAD_LUCK, 5, 1),
+    ];
+    let slots = Store::open(Path::new(":memory:")).unwrap();
+    let slots = slots.container_slots(1, Container::Inventory).unwrap();
+    // Three slots are free, and results of the feedstock do not stack.
+    rows.extend((6..slots - 3).map(|slot| (100 + i64::from(slot), 299_001, slot, 1)));
+    let (db, address, server) = world(temp.path(), &rows, 1).await;
+    let mut alice = TestClient::connect(address, "first", 1).await;
+    let all = |item: u32, times: i32| C_USE_ITEM {
+        Amount: times,
+        ..used(item)
+    };
+    let held = |db: &Database, item: u32| db.lock().amount_in_bag(1, item).unwrap();
+    let before = bag(&db);
+
+    // More than there is material for, also so much that it could not be counted.
+    for times in [4, i32::MAX] {
+        alice.send(all(ARCANE, times)).await;
+        told(&mut alice, "SMT_ITEM_MIX_NEED_METERIAL").await;
+    }
+    // Ten essences find no room, and a cut costs nothing.
+    let id = begin(&mut alice, all(FRAGMENT, 10)).await;
+    fails(&mut alice, id, "SMT_INVEN_FULL").await;
+    let id = begin(&mut alice, all(ARCANE, 3)).await;
+    alice
+        .send(C_CANCEL_CONTRACT {
+            Type: CONTRACT,
+            Id: id,
+        })
+        .await;
+    alice.receive_next::<S_CANCEL_CONTRACT>().await;
+    assert_eq!(bag(&db), before);
+
+    // Three times in one bar.
+    let id = begin(&mut alice, all(ARCANE, 3)).await;
+    alice.send(C_MERGE_ITEM_EXECUTE { ContractId: id }).await;
+    let popup = alice.receive_next::<S_SYSTEM_MESSAGE_LOOT_ITEM>().await;
+    assert_eq!((popup.Item, popup.Amount), (IMPROVED as _, 3));
+    told(&mut alice, "SMT_ITEM_MIX_SUCCESS").await;
+    assert_eq!((held(&db, ARCANE), held(&db, FEEDSTOCK)), (1, 5));
+    assert_eq!(held(&db, IMPROVED), 3);
+
+    // Each failure leaves its own items; the start items come from several stacks.
+    alice.send(all(BAD_LUCK, 3)).await;
+    let id = alice.receive_next::<S_REQUEST_CONTRACT>().await.Id;
+    fails(&mut alice, id, "SMT_INVEN_FULL").await;
+    db.lock()
+        .exchange(1, &[(299_001, -10)], 0)
+        .unwrap()
+        .unwrap();
+    let id = begin(&mut alice, all(BAD_LUCK, 3)).await;
+    fails(&mut alice, id, "SMT_ITEM_MIX_FAILED").await;
+    assert_eq!((held(&db, BAD_LUCK), held(&db, FEEDSTOCK)), (0, 2));
+    assert_eq!((held(&db, SCRAP), held(&db, IMPROVED)), (6, 3));
+
+    let id = begin(&mut alice, all(FRAGMENT, 10)).await;
+    alice.send(C_MERGE_ITEM_EXECUTE { ContractId: id }).await;
+    told(&mut alice, "SMT_ITEM_MIX_SUCCESS").await;
+    assert_eq!((held(&db, FRAGMENT), held(&db, ESSENCE)), (0, 10));
+    drop(alice);
+    server.await.unwrap();
+}

@@ -45,13 +45,13 @@ fn refusal(
     used.then_some("SMT_CANNOT_USE_ITEM_WHILE_CONTRACT")
 }
 
-/// Begins to combine with `item`; `None` when it starts no recipe.
+/// Begins to combine `times` with `item`, in one go; `None` when it starts no recipe.
 pub(crate) async fn begin(
     db: Database,
     catalog: &Arc<RuntimeCatalog>,
     visit: &mut Visit,
-    item: u32,
-    instance: Option<i64>,
+    (item, instance): (u32, Option<i64>),
+    times: u32,
 ) -> io::Result<Option<Vec<Vec<u8>>>> {
     let Some(mix) = catalog.items.mix(item) else {
         return Ok(None);
@@ -80,7 +80,7 @@ pub(crate) async fn begin(
         let plain = |held: &&Item| held.enchant == 0 && held.state.crystals.is_empty();
         let held = bag.iter().filter(|held| held.template == kind);
         let held = held.filter(|held| kind == item || plain(held));
-        held.map(|held| u64::from(held.amount)).sum::<u64>() >= u64::from(amount)
+        held.map(|held| u64::from(held.amount)).sum::<u64>() >= u64::from(amount) * u64::from(times)
     });
     if !enough {
         return system_message("SMT_ITEM_MIX_NEED_METERIAL", &[]).map(Some);
@@ -88,6 +88,7 @@ pub(crate) async fn begin(
     let work = Work {
         item,
         item_instance: start.db_id,
+        times,
         task: None,
         motion: mix.social,
         duration_ms: mix.duration_ms,
@@ -95,14 +96,15 @@ pub(crate) async fn begin(
     prepare(visit, work, true).map(Some)
 }
 
-/// Combines at the end of the time; whether it worked, and what follows. Everything is checked
+/// Combines at the end of the time, each time with a draw of its own; whether any worked, and
+/// what follows. Everything is checked
 /// again: the player may have done anything meanwhile.
 pub(super) async fn finish(
     db: Database,
     catalog: Arc<RuntimeCatalog>,
     visit: &mut Visit,
-    item: u32,
-    instance: i64,
+    (item, instance): (u32, i64),
+    times: u32,
 ) -> io::Result<(bool, Vec<Vec<u8>>)> {
     let Some(mix) = catalog.items.mix(item) else {
         return Ok((false, Vec::new()));
@@ -112,19 +114,35 @@ pub(super) async fn finish(
     }
     let owner = visit.character().Id;
     let mut rng = SplitMix(getrandom::u64().unwrap_or_default());
-    let succeeded = rng.unit() < mix.chance;
-    let failed: Vec<_> = mix.failure.into_iter().collect();
-    let goods = if succeeded {
-        vec![mix.result]
-    } else {
-        failed.clone()
+    let worked = (0..times).filter(|_| rng.unit() < mix.chance).count() as u32;
+    let made = |of: Option<(u32, u32)>, times: u32| -> Option<Vec<(u32, u32)>> {
+        let goods = of.filter(|_| times > 0).into_iter();
+        goods
+            .map(|(good, amount)| Some((good, amount.checked_mul(times)?)))
+            .collect()
     };
-    let mut outcomes = vec![vec![mix.result]];
-    if mix.chance < 1.0 {
-        outcomes.push(failed);
-    }
+    let both = |results: u32, failures: u32| {
+        let results = made(Some(mix.result), results)?;
+        Some([results, made(mix.failure, failures)?].concat())
+    };
+    // Whatever may come out has to fit: of several draws the results and what failures leave.
+    let outcomes: Option<Vec<_>> = match (mix.chance < 1.0, times) {
+        (false, _) => [both(times, 0)].into_iter().collect(),
+        (true, 1) => [both(1, 0), both(0, 1)].into_iter().collect(),
+        (true, _) => [both(times, times)].into_iter().collect(),
+    };
+    // The one that was used goes first, further ones from any stack.
+    let further = mix.uses_start.then_some((item, times - 1));
+    let materials = made_of(&mix.materials, times);
+    let (Some(outcomes), Some(goods), Some(mut materials)) =
+        (outcomes, both(worked, times - worked), materials)
+    else {
+        return Ok((false, Vec::new()));
+    };
+    materials.extend(further.filter(|&(_, amount)| amount > 0));
+    let succeeded = worked > 0;
     let tool = mix.uses_start.then_some((item, instance));
-    let (materials, given) = (mix.materials.clone(), goods.clone());
+    let given = goods.clone();
     let combined = with_database(db.clone(), move |store| {
         store
             .combine(owner, tool, &materials, &given, &outcomes)
@@ -156,4 +174,11 @@ pub(super) async fn finish(
             Ok((succeeded, frames))
         }
     }
+}
+
+/// `materials` for combining `times`; `None` beyond what can be counted.
+fn made_of(materials: &[(u32, u32)], times: u32) -> Option<Vec<(u32, u32)>> {
+    let all = materials.iter();
+    all.map(|&(kind, amount)| Some((kind, amount.checked_mul(times)?)))
+        .collect()
 }

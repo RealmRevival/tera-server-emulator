@@ -21,6 +21,8 @@ use crate::{
 pub(super) struct Work {
     pub item: u32,
     pub item_instance: i64,
+    /// How often; more than once outside of quests only.
+    pub times: u32,
     /// The step of the quest it is for.
     pub task: Option<(i32, i32)>,
     pub motion: u32,
@@ -194,7 +196,7 @@ async fn open_merge_contract(
     if let Some(frames) = quest.await? {
         return Ok(Some(frames));
     }
-    let begun = combining::begin(db, &catalog, visit, id, Some(instance)).await?;
+    let begun = combining::begin(db, &catalog, visit, (id, Some(instance)), 1).await?;
     Ok(Some(begun.unwrap_or_default()))
 }
 
@@ -328,7 +330,10 @@ async fn use_configured_item(
             .map(Some);
     }
     // A box or token with a recipe is opened by itself and combined by dropping a material on it.
-    if let Some(frames) = combining::begin(db.clone(), &catalog, visit, item, id).await? {
+    // "Combine all" asks for as many as the materials allow.
+    let times = u32::try_from(request.Amount).unwrap_or(0).max(1);
+    let begun = combining::begin(db.clone(), &catalog, visit, (item, id), times);
+    if let Some(frames) = begun.await? {
         return Ok(Some(frames));
     }
     if let Some(page) = catalog.document_page(item) {
@@ -755,6 +760,7 @@ async fn try_use_quest_item(
             let work = Work {
                 item: item_id,
                 item_instance,
+                times: 1,
                 task: Some(task),
                 motion,
                 duration_ms: duration,
@@ -828,11 +834,13 @@ pub(crate) async fn finish_recipe(
     let Work {
         item,
         item_instance,
+        times,
         task,
         ..
     } = recipe.work;
     if ready && task.is_none() {
-        let (success, frames) = combining::finish(db, catalog, visit, item, item_instance).await?;
+        let (success, frames) =
+            combining::finish(db, catalog, visit, (item, item_instance), times).await?;
         let mut all = finish_recipe_frames(visit, &recipe, success)?;
         all.extend(frames);
         return Ok(all);

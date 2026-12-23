@@ -34,6 +34,7 @@ All notable changes to the TERA emulator. The format follows [Keep a Changelog](
 - Monsters call for help with their skills, as many bosses do. Their helpers no longer pile up without end, and they leave when the fight is over.
 - Items combine outside of quests too: right-click the item that starts the recipe, for example to turn 20 Dark Shard Feedstock into an improved one.
 - Etchings work: use one on a weapon, armor or accessory from level 60 on, and its effect stays on the gear, for good or for three days.
+- Combine a whole stack at once with Shift and right-click.
 
 ### Changed
 - Custom catalogs have to be rebuilt; the launcher rebuilds the default one.
@@ -46,6 +47,7 @@ All notable changes to the TERA emulator. The format follows [Keep a Changelog](
 - The fishing missions give their bait and fish filets once per character, and merchants buy both.
 - The monsters of a pack stand beside each other instead of inside each other.
 - Combining takes as many items as their text says, one more than before for many fragments, and recipes for dishes stay after use.
+- Merchants refuse what is combined only from goods that cost nothing, such as a dish made of quest ingredients.
 
 ### Fixed
 - "Reset all instances" no longer gives back the dungeon entries of the day.
@@ -82,6 +84,7 @@ All notable changes to the TERA emulator. The format follows [Keep a Changelog](
 - Troius in Velika and Gaderong no longer stand in two places at once, and eight others no longer twice on the same spot.
 - Nobody disappears whom a quest still needs: a reward that finds no room no longer loses the quest, and quests with a choice go on.
 - The battle of Shadetree starts over when you give its quest up and take it again.
+- Critical resistance on chests, boots and jewelry works. A level 69 chest and boots take 42% off the critical hits a Warrior takes.
 
 ## [0.5.1-alpha] - 2026-12-23
 
