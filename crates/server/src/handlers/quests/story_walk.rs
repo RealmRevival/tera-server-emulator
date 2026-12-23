@@ -24,6 +24,8 @@ use tera_datacenter::{DungeonEventAction, QuestNpc, RuntimeCatalog, TaskKind};
 use tera_protocol::{field_u16, frame, opcode, packets::*, wire::Packet};
 
 mod side_quests;
+
+mod gear;
 mod tasks;
 mod walker;
 mod ways;

@@ -500,6 +500,23 @@ Only desktop testers mark checkboxes. Source keys stay in Markdown comments. Unr
 
 - The level gap, the class ratios against solo, light party and elite monsters, and the balance of low-level classes end the damage formula. Catalog format 83 adds the `elite` flag of NPC templates. Unit tests cover the tables, both directions, the 80% limit, NPCs among themselves and players among themselves; an encrypted scenario fights an elite monster three levels above both ways. 515 elite templates only GF has may belong to a smaller group. Unverified on desktop.
 
+## Item levels of the last sets (2026-12-23)
+
+- **What was wrong:** Kaia's Soul, Mahtnan and Frost Flower had no item level, 337 items, and counted by the level of the item, 65. The full Frost Flower set that every class gets from a quest at level 65 (50549) came to 76, so nearly every dungeon and Vanguard request of level 65 and above stayed closed.
+- **Now, with the jewellery, belt, brooch and underwear of that quest:** the full set has 512 at +0 and 526 at +12. **Inferred**, as GF does not ship the levels: the first dungeon that came with Frost Flower asks for 512, the last for 526. The other sets lie between: Kaia's Fury 461 to 496, Kaia's Soul 498 to 507 (its dungeons 498 and 501), Mahtnan rare 501, legendary 504, mythical 507 to 511 (504 and 510), Frost Flower mythical from 518. A better set begins above the weaker one at its best where they are of different kinds, and grades keep their order at each enchant.
+- 219 items are twins of others with a level, same category, rank and stats, and have the same; among them are the jewellery, belt and brooch of the quest. The belts and brooches of Kaia's Fury and the Starshimmer jewellery are one step above the best before them (**Inferred**).
+- **What opens** with the quest gear at +0, by an ignored test that plays the quest with a class of each kind of armour, opens the boxes, binds and wears what comes out (item level 512.1 for each):
+
+  | Level | Dungeons by their entry rules | Group matching | Vanguard requests at once |
+  |---|---|---|---|
+  | 65 | 0 to 1 of 1 | 0 to 1 (9809) | 1 to 5 |
+  | 68 | 0 to 7 of 7 | 0 to 1 (9809) | 1 to 9 |
+  | 70 | 0 to 21 of 21 | 0 to 1 (9809); 6 at +12 | 1 to 9; 14 at +12 |
+
+  Nothing that was open closes. The other dungeons of the matching window ask for 513 to 524, which needs enchants, and **no enchant row of these sets has costs yet**: GF ships how many kinds of material a step takes, but neither chances nor amounts nor prices.
+- **Seconds to kill** at level 70 with the quest gear, all classes but Lancer and Reaper, by the simple bot of `ROADMAP.md`: 4 to 11 for an ordinary monster of Exodor and 7 to 26 for an elite, against 5 to 16 and 13 to 32 with Kaia's Soul +9 in the same run. At +12 it would be 2 to 7 and 5 to 24.
+- **Unverified on desktop.**
+
 ## Enchanting and repair (2026-12-22)
 
 - Contract 88 registers, unregisters, starts and attempts an enchant; contract 95 repairs damaged gear. Catalog format 78 links items to their enchant row, its highest level and their repair row; chances and costs come from `progression/enchanting.tsv` (1,590 steps) and `progression/repair.tsv` (316). Of 9,724 items with an enchant row, 8,942 can reach their maximum, 366 stop at +10 and 416 cannot be enchanted. Unit tests cover the draws, their distribution and the transaction; encrypted scenarios cover every refusal, opening while running or dead, cancelling, success, lost levels, damage, repair and a disconnect. Packet layouts are read from the client; the windows are unverified on desktop. Additives, item experience and enchant scrolls are missing.

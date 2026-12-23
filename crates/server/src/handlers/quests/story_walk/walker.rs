@@ -71,6 +71,11 @@ impl Walker {
         (class, race, gender): (i32, i32, i32),
     ) -> Self {
         let store = Store::open(&directory.join(format!("{class}-{race}-{gender}.db"))).unwrap();
+        // As the server does when it starts.
+        let items = catalog.clone();
+        store
+            .limit_stacks(move |item| items.items.max_stack(item))
+            .unwrap();
         let db = Arc::new(Mutex::new(store));
         db.lock()
             .create(
