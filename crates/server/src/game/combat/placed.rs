@@ -332,11 +332,9 @@ pub(super) async fn tick(
                 Beat::Gift(index) => {
                     let gift = skill.ally_abnormalities[index];
                     let away = dist_sq(visit.location().1, placed.xyz).sqrt();
-                    if visit.vitals().hp > 0
-                        && (gift.min_radius..=gift.radius).contains(&away)
-                        && let Some(duration) = catalog.abnormality_duration(gift.abnormality_id)
-                    {
-                        frames.extend(visit.apply_abnormality(gift.abnormality_id, duration)?);
+                    if visit.vitals().hp > 0 && (gift.min_radius..=gift.radius).contains(&away) {
+                        let id = gift.abnormality_id;
+                        frames.extend(visit.receive_from_skill(id, &skill.categories)?);
                     }
                 }
             }

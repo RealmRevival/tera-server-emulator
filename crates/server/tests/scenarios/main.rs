@@ -45,6 +45,7 @@ mod merchant;
 mod monster_stats;
 mod npc_ai;
 mod party;
+mod passivities;
 mod quest_world;
 mod reactions;
 mod services;

@@ -88,6 +88,7 @@ async fn a_reaction_that_found_the_mailbox_full_still_ends_the_skill() {
             .is_ok()
         {}
         let cause = crate::game::reactions::Cause {
+            by: Default::default(),
             id: 7,
             knockdown: true,
             at: [player.x, player.y, player.z],
@@ -1024,4 +1025,60 @@ fn two_heals_at_once_add_up_and_stop_at_the_maximum() {
     assert_eq!(player.restore(40, 0), (40, 0));
     assert_eq!(player.restore(70, 10), (50, 5));
     assert_eq!((player.hp, player.mp), (100, 100));
+}
+
+#[tokio::test]
+async fn strength_and_links_count_in_the_own_sheet_and_for_the_hits_of_others() {
+    use crate::stat_sheet::{Stat, StatSheet, linked_stats};
+    let dir = tempfile::tempdir().unwrap();
+    let (_, mut visit) = entered_with(
+        &dir,
+        &Default::default(),
+        r#"[{"Id":1,"DurationMs":60000,"StatEffects":[{"Type":1003,"Method":2,"Value":-1000.0,
+              "StatLink":{"SourceType":1003,"Ratio":-0.2}}]}]"#,
+    )
+    .await;
+    let mut lancer = StatSheet::default();
+    lancer.set(Stat::PhysicalDefence, 100_000.0);
+    for (strength, cut) in [(1.5, -21_500.0), (1.0, -21_000.0)] {
+        let potency = crate::world::Potency {
+            strength,
+            ..Default::default()
+        };
+        let links = linked_stats(visit.catalog.abnormality_stat_effects(1), || lancer);
+        visit
+            .receive_abnormality(1, 60_000, potency, links)
+            .unwrap();
+        for sheet in [visit.stat_sheet(), visit.incoming_stats().sheet()] {
+            assert_eq!(sheet.get(Stat::PhysicalDefence).round(), cut);
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_passivity_goes_on_resting_after_a_new_login() {
+    // Kaia's Soul rests for 60 s, a Berserker passive for 100 ms.
+    const KAIA: i32 = 5_012_237;
+    const BRIEF: i32 = 14_070;
+    let dir = tempfile::tempdir().unwrap();
+    let (db, mut visit) = entered_with(&dir, &Default::default(), "[]").await;
+    assert!(visit.combat.passivity_works(KAIA) && visit.combat.passivity_works(BRIEF));
+    assert!(!visit.combat.passivity_works(KAIA));
+    drop(visit);
+    let saved = db.lock().passivity_cooldowns(1).unwrap();
+    let kaia = saved.iter().find(|(id, _)| *id == KAIA).unwrap();
+    assert!((50_000..=60_000).contains(&kaia.1), "{saved:?}");
+    db.lock()
+        .save_passivity_cooldowns(1, &[*kaia, (BRIEF, 0)])
+        .unwrap();
+
+    let mut visit = select_first(&db, Default::default())
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(!visit.combat.passivity_works(KAIA));
+    assert!(visit.combat.passivity_works(BRIEF));
+    // Leaving without having entered keeps what was saved.
+    drop(visit);
+    assert_eq!(db.lock().passivity_cooldowns(1).unwrap()[1], *kaia);
 }

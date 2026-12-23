@@ -404,3 +404,45 @@ pub(in crate::game::combat) fn start_cooldown(
     }
     Ok(())
 }
+
+/// Takes `less` off the running cooldowns of the skills in `category` and tells the client what
+/// is left of each.
+pub(in crate::game::combat) fn shorten_cooldowns(
+    catalog: &RuntimeCatalog,
+    visit: &mut Visit,
+    category: i32,
+    less: Duration,
+) -> io::Result<Vec<Vec<u8>>> {
+    if less.is_zero() {
+        return Ok(Vec::new());
+    }
+    let now = Instant::now();
+    let template_id = visit.template_id();
+    let mut frames = Vec::new();
+    for (&skill_id, queue) in &mut visit.combat.skill_cooldowns {
+        while queue.front().is_some_and(|&ready| ready <= now) {
+            queue.pop_front();
+        }
+        let belongs = catalog
+            .combat
+            .player_skill(template_id, skill_id)
+            .is_some_and(|skill| skill.categories.contains(&category));
+        if queue.is_empty() || !belongs {
+            continue;
+        }
+        for ready in queue.iter_mut() {
+            *ready = ready.checked_sub(less).map_or(now, |ready| ready.max(now));
+        }
+        let left = queue[0].saturating_duration_since(now);
+        queue.retain(|&ready| ready > now);
+        frames.push(
+            S_DECREASE_COOLTIME_SKILL {
+                SkillId: encode_action_skill_id(skill_id),
+                Cooldown: left.as_millis() as u32,
+                ..Default::default()
+            }
+            .encode()?,
+        );
+    }
+    Ok(frames)
+}

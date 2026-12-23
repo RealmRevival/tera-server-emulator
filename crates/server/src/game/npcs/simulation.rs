@@ -120,6 +120,7 @@ impl NpcRegistry {
             next_hit_id,
             impact_deadlines,
             npc_hits,
+            recoils,
             catalog,
             ..
         } = self;
@@ -253,7 +254,7 @@ impl NpcRegistry {
                 now,
                 impact_deadlines.is_some(),
                 next_hit_id,
-                (&npc_index, npc_hits),
+                (&npc_index, npc_hits, recoils),
                 (catalog.as_deref(), timing),
             ) {
                 continue;
@@ -382,7 +383,7 @@ impl NpcRegistry {
             .collect();
         self.apply_npc_hits(&online, now);
         for id in finished {
-            self.kill_npc(&online, id, now);
+            self.kill_npc(&online, id, None, now);
         }
         for (space, group) in groups {
             self.queue_group(space, group);

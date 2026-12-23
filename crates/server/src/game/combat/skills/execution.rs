@@ -230,15 +230,14 @@ fn apply_cast_abnormalities(
             &skill.categories,
         )?);
     }
+    let categories = skill_info.map_or(&[][..], |skill| skill.categories.as_slice());
     for buff in skill_info
         .map_or(&[][..], |s| s.self_abnormalities.as_slice())
         .iter()
         .filter(|buff| !buff.on_hit)
     {
-        if buff.delay_ms == 0
-            && let Some(duration) = catalog.abnormality_duration(buff.abnormality_id)
-        {
-            frames.extend(visit.apply_abnormality(buff.abnormality_id, duration)?);
+        if buff.delay_ms == 0 {
+            frames.extend(visit.receive_from_skill(buff.abnormality_id, categories)?);
         } else {
             visit.combat.pending_self_buffs.push((
                 action_id,
@@ -249,14 +248,14 @@ fn apply_cast_abnormalities(
     }
     let connection_effect = skill_info
         .and_then(|skill| skill.connection_effect)
-        .and_then(|effect| {
+        .filter(|effect| {
             catalog
                 .abnormality_duration(effect.abnormality_id)
-                .map(|duration| (effect, duration))
+                .is_some()
         });
-    if let Some((effect, duration)) = connection_effect {
+    if let Some(effect) = connection_effect {
         if effect.delay_ms == 0 {
-            frames.extend(visit.apply_abnormality(effect.abnormality_id, duration)?);
+            frames.extend(visit.receive_from_skill(effect.abnormality_id, categories)?);
         } else {
             visit.combat.pending_self_buffs.push((
                 action_id,
@@ -273,13 +272,7 @@ fn apply_cast_abnormalities(
         let mut roll = crate::damage::SplitMix(
             (u64::from(action_id) << 32) ^ u64::from(player_skill_id) ^ visit.game_id(),
         );
-        for (abn_id, prob) in triggers {
-            if (prob >= 1.0 || crate::damage::Roll::unit(&mut roll) < f64::from(prob))
-                && let Some(duration) = catalog.abnormality_duration(abn_id)
-            {
-                frames.extend(visit.apply_abnormality(abn_id, duration)?);
-            }
-        }
+        frames.extend(visit.fire_triggers(triggers, &mut roll)?);
         let combo_prompts = catalog.passive_combo_hotkey_triggers(&passivities, &skill.categories);
         for (combo_skill_id, prob) in combo_prompts {
             if prob >= 1.0 || crate::damage::Roll::unit(&mut roll) < f64::from(prob) {

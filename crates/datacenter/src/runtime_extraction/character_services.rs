@@ -102,6 +102,9 @@ struct Passivity {
     abnormality_kind: i32,
     #[serde(skip_serializing_if = "is_zero_i32")]
     abnormality_category: i32,
+    /// `tickInterval`: seconds between two gains of a periodic passivity.
+    #[serde(skip_serializing_if = "is_zero_i32")]
+    tick_interval: i32,
     /// `balancedByTargetCount`: the struck targets share the gain.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     balanced: bool,
@@ -200,6 +203,7 @@ fn crests_and_passivities(
                         .filter(|&id| id > 0),
                     abnormality_kind: row.integer("abnormalityKind", 0),
                     abnormality_category: row.integer("abnormalityCategory", 0),
+                    tick_interval: row.integer("tickInterval", 0),
                     balanced: row.authored_flag("balancedByTargetCount"),
                     once: row.authored_flag("judgmentOnce"),
                     skill_category: row

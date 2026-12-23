@@ -18,6 +18,9 @@ pub(in crate::game::npcs) struct Applied<'a> {
     pub source: u64,
     /// The stats of that creature, which linked stats are a share of.
     pub caster: Option<&'a StatSheet>,
+    /// Multiplier its passivities put on stat changes and HP over time (162). What the
+    /// abnormality brings along keeps its own values.
+    pub strength: f64,
 }
 
 /// Resistance an NPC has grown against one kind of abnormality.
@@ -163,13 +166,20 @@ impl SpawnedNpc {
             sheet.set(stat, value);
         }
         let own = sheet;
+        let effects: Vec<_> = self
+            .running(now)
+            .flat_map(|id| {
+                let stacks = self.abnormality_stacks(id);
+                let strength = self.strength_of(id);
+                let effects = catalog.abnormality_stat_effects(id);
+                effects
+                    .iter()
+                    .map(move |effect| (effect.strengthened(strength), stacks))
+            })
+            .collect();
         sheet.apply(
             &own,
-            self.running(now).flat_map(|id| {
-                let stacks = self.abnormality_stacks(id);
-                let effects = catalog.abnormality_stat_effects(id);
-                effects.iter().map(move |effect| (effect, stacks))
-            }),
+            effects.iter().map(|(effect, stacks)| (effect, *stacks)),
         );
         let running: Vec<_> = self.running(now).collect();
         sheet.apply_links(
@@ -197,6 +207,10 @@ impl SpawnedNpc {
             }
         }
         sheet
+    }
+
+    fn strength_of(&self, id: u32) -> f64 {
+        self.abnormality_strength.get(&id).copied().unwrap_or(1.0)
     }
 
     pub(in crate::game::npcs) fn abnormality_stacks(&self, id: u32) -> u32 {
@@ -263,7 +277,7 @@ impl SpawnedNpc {
         if rule.counts_damage() {
             self.abnormality_damage.insert(id, 0);
         }
-        self.link_stats(id, by);
+        self.note_caster(id, by);
         self.fill_shield(id, catalog);
         for (index, tick) in catalog.abnormality_ticks(id).iter().enumerate() {
             if tick.resource == tera_datacenter::TickResource::Hp {
@@ -298,7 +312,7 @@ impl SpawnedNpc {
         let before = self.abnormality_stacks(id);
         self.abnormality_levels
             .insert(id, before.max((before + 1).min(rule.max_stacks)));
-        self.link_stats(id, by);
+        self.note_caster(id, by);
         self.fill_shield(id, by.catalog);
         self.start_linked_abnormalities(id, false, by, depth, frames);
         // A stack trigger may have used it up.
@@ -326,6 +340,10 @@ impl SpawnedNpc {
         depth: usize,
         frames: &mut Vec<Vec<u8>>,
     ) {
+        let by = Applied {
+            strength: 1.0,
+            ..by
+        };
         for companion in by.catalog.abnormality_companions(id) {
             if let Some(duration) = by.catalog.abnormality_duration(companion.abnormality_id) {
                 self.start_abnormality(companion.abnormality_id, duration, by, depth + 1, frames);
@@ -355,6 +373,10 @@ impl SpawnedNpc {
 
     /// Starts what ended abnormalities leave behind (effect 223).
     fn start_follow_ups(&mut self, by: Applied<'_>, frames: &mut Vec<Vec<u8>>) {
+        let by = Applied {
+            strength: 1.0,
+            ..by
+        };
         for _ in 0..MAX_CHAIN {
             let follow_ups = std::mem::take(&mut self.abnormality_follow_ups);
             if follow_ups.is_empty() {
@@ -372,12 +394,18 @@ impl SpawnedNpc {
         self.abnormality_follow_ups.clear();
     }
 
-    /// Notes what abnormality `id` draws from the stats of its caster.
-    fn link_stats(&mut self, id: u32, by: Applied<'_>) {
+    /// Notes what abnormality `id` draws from the stats of its caster, and how strong the
+    /// passivities of that one make it.
+    fn note_caster(&mut self, id: u32, by: Applied<'_>) {
         let links = by.caster.map_or_else(Vec::new, |&caster| {
             linked_stats(by.catalog.abnormality_stat_effects(id), || caster)
         });
         self.stat_links.set(id, links);
+        if by.strength == 1.0 {
+            self.abnormality_strength.remove(&id);
+        } else {
+            self.abnormality_strength.insert(id, by.strength);
+        }
     }
 
     /// A shield abnormality fills the NPC's one pool, whatever was left in it.
@@ -458,6 +486,7 @@ impl SpawnedNpc {
             now,
             source: self.game_id,
             caster: None,
+            strength: 1.0,
         };
         let mut frames = std::mem::take(&mut self.abnormality_frames);
         end(self, by, &mut frames);
@@ -512,6 +541,7 @@ impl SpawnedNpc {
         self.abnormality_ticks
             .retain(|&(tick_id, _), _| tick_id != id);
         self.stat_links.remove(id);
+        self.abnormality_strength.remove(&id);
         if catalog.abnormality_stats(id).shield > 0 {
             self.shield.pool = 0;
         }
@@ -569,6 +599,7 @@ impl SpawnedNpc {
             now,
             source: self.game_id,
             caster: None,
+            strength: 1.0,
         };
         let mut frames = Vec::new();
         // Out of combat the NPC forgets what it grew resistant to.
@@ -632,6 +663,7 @@ impl SpawnedNpc {
     fn run_abnormality_ticks(&mut self, now: Instant, catalog: &RuntimeCatalog) -> (bool, i64) {
         let mut due = Vec::new();
         let (abnormalities, levels) = (&self.abnormalities, &self.abnormality_levels);
+        let strength = &self.abnormality_strength;
         self.abnormality_ticks.retain(|&(id, index), next| {
             let Some(&(_, until)) = abnormalities.iter().find(|&&(known, _)| known == id) else {
                 return false;
@@ -640,7 +672,8 @@ impl SpawnedNpc {
                 return false;
             };
             while *next <= now && *next <= until {
-                due.push((*tick, levels.get(&id).copied().unwrap_or(1)));
+                let tick = tick.strengthened(strength.get(&id).copied().unwrap_or(1.0));
+                due.push((tick, levels.get(&id).copied().unwrap_or(1)));
                 *next += tick.interval();
             }
             true

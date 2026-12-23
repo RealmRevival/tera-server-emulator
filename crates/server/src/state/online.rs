@@ -291,6 +291,8 @@ pub enum WorkEvent {
         duration_ms: u64,
         /// What it draws from the stats of its caster.
         links: Vec<crate::stat_sheet::LinkedStat>,
+        /// What passivities of who applied it make of its effects.
+        strength: f64,
     },
     /// A scripted event killed an NPC this player fought or saw: credit the kill as if the
     /// player had landed the final hit.
@@ -372,6 +374,7 @@ pub struct Push<'a> {
     pub level: i32,
     /// `None` for a player.
     pub size: Option<tera_datacenter::NpcSize>,
+    pub enraged: bool,
     pub shift: crate::game::landing::Shift,
     pub critical: bool,
     pub categories: &'a [i32],
@@ -595,6 +598,10 @@ impl Player {
             from: push.from,
             attacker_heading: push.heading,
             direction: push.area.direction,
+            by: reactions::Causer {
+                size: push.size,
+                enraged: push.enraged,
+            },
         };
         let reaction = Reaction::new(body, &cause, now);
         self.heading = reaction.heading;

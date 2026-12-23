@@ -362,6 +362,7 @@ impl NpcRegistry {
                 self.catalog.as_deref(),
                 timing,
             );
+            self.recoils.extend(hits.recoils);
             npc.combat_ai.note_hit(hits.landed);
             if hits.target_died {
                 // The killed player leaves the hate list; the next entry becomes the target.
@@ -437,6 +438,7 @@ impl SpawnedNpc {
         npc_fight: (
             &super::fights::NpcIndex,
             &mut Vec<super::fights::PendingNpcHit>,
+            &mut Vec<super::fights::Recoil>,
         ),
         ctx: (
             Option<&tera_datacenter::RuntimeCatalog>,
@@ -502,6 +504,7 @@ impl SpawnedNpc {
                     catalog,
                     timing,
                 );
+                npc_fight.2.extend(hits.recoils);
                 self.combat_ai.note_hit(hits.landed);
                 if hits.target_died {
                     target_died = true;

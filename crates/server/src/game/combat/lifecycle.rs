@@ -95,14 +95,17 @@ pub async fn tick(
         for (action_id, abnormality, _) in due {
             // A cancelled action does not reach its targeting time.
             if visit.vitals().hp > 0
-                && visit
+                && let Some(action) = visit
                     .combat
                     .active_skill
                     .as_ref()
-                    .is_some_and(|action| action.action_id == action_id)
-                && let Some(duration) = catalog.abnormality_duration(abnormality)
+                    .filter(|action| action.action_id == action_id)
             {
-                frames.extend(visit.apply_abnormality(abnormality, duration)?);
+                let categories = catalog
+                    .combat
+                    .player_skill(visit.template_id(), skill_template(action.skill_id))
+                    .map_or(&[][..], |skill| &skill.categories);
+                frames.extend(visit.receive_from_skill(abnormality, categories)?);
             }
         }
     }
@@ -449,6 +452,11 @@ pub(super) fn summon_for_skill(
     }
     let (_, anchor) = visit.location();
     let gear = visit.combat_stats().gear;
+    let categories = catalog
+        .combat
+        .player_skill(visit.template_id(), skill_id)
+        .map_or(&[][..], |skill| &skill.categories);
+    let bonus = catalog.passive_summon_bonus(&visit.active_passivity_ids(), categories);
     let request = crate::npcs::SummonRequest {
         owner: visit.character().Id,
         owner_max_hp: vitals.max_hp,
@@ -458,6 +466,7 @@ pub(super) fn summon_for_skill(
         anchor,
         heading: visit.heading(),
         spec,
+        bonus,
     };
     let space = visit.world_space();
     let spawned = {
@@ -475,7 +484,10 @@ pub(super) fn summon_for_skill(
         return Ok(Vec::new());
     }
     match catalog.abnormality_duration(spec.owner_abnormality_id) {
-        Some(_) => visit.apply_abnormality(spec.owner_abnormality_id, u64::from(spec.lifetime_ms)),
+        Some(_) => visit.apply_abnormality(
+            spec.owner_abnormality_id,
+            crate::abnormality_rules::stretched(u64::from(spec.lifetime_ms), bonus.duration),
+        ),
         None => Ok(Vec::new()),
     }
 }

@@ -127,6 +127,21 @@ fn packed(reaction: u32) -> u64 {
     (1u64 << 32) | (2u64 << 28) | u64::from(reaction)
 }
 
+/// Reactions by the numbers the conditions of passivities use.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ReactionKind {
+    Stagger = 1,
+    Knockdown = 2,
+}
+
+/// Who caused a reaction.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Causer {
+    /// `None` for a player.
+    pub size: Option<NpcSize>,
+    pub enraged: bool,
+}
+
 /// A stagger or knockdown under way.
 #[derive(Clone, Copy, Debug)]
 pub struct Reaction {
@@ -136,6 +151,7 @@ pub struct Reaction {
     pub id: u32,
     /// It threw the creature down, which a stagger does not.
     pub knockdown: bool,
+    pub by: Causer,
     pub heading: i16,
     pub ends: Instant,
     /// In between no further reaction works.
@@ -165,6 +181,7 @@ pub struct Cause {
     pub from: [f32; 3],
     pub attacker_heading: i16,
     pub direction: u8,
+    pub by: Causer,
 }
 
 /// Heading from `at` to `to`; `None` when they stand on one spot.
@@ -208,6 +225,7 @@ impl Reaction {
             skill_id: packed(body.reaction_id),
             id: cause.id,
             knockdown: cause.knockdown,
+            by: cause.by,
             heading,
             ends: after(body.duration_ms),
             protects_from: after(traits.no_reaction.start),
@@ -235,6 +253,14 @@ impl Reaction {
         result.ReactionSkillId = self.skill_id;
         result.ReactionHeading = self.heading;
         [result.ReactionX, result.ReactionY, result.ReactionZ] = at;
+    }
+
+    pub fn kind(&self) -> ReactionKind {
+        if self.knockdown {
+            ReactionKind::Knockdown
+        } else {
+            ReactionKind::Stagger
+        }
     }
 
     pub fn is_running(&self, now: Instant) -> bool {
@@ -493,6 +519,7 @@ mod tests {
             heading: 0,
             from: [0.0; 3],
             attacker_heading: 0,
+            by: Causer::default(),
             direction: 0,
         };
         Reaction::new(&body, &cause, now)
@@ -574,6 +601,7 @@ mod tests {
             heading: 0,
             from: [0.0; 3],
             attacker_heading: 0,
+            by: Causer::default(),
             direction: 0,
         };
         let mut down = Reaction::new(&body, &cause, now);

@@ -50,6 +50,7 @@ mod placed;
 mod revive;
 mod skills;
 mod support;
+mod triggers;
 
 pub use edge::{Edge, edge_max, edge_min};
 use hits::*;
@@ -72,6 +73,8 @@ pub(crate) fn skill_template(packed: u64) -> u32 {
 pub struct CombatState {
     skill_cooldowns: HashMap<u32, VecDeque<Instant>>,
     shared_cooldowns: HashMap<i32, Instant>,
+    /// When passivities that rest after they worked may work again.
+    resting: HashMap<i32, Instant>,
     active_skill: Option<ActiveSkill>,
     last_cast: Option<LastCast>,
     pending_hits: Vec<PendingHit>,
@@ -112,8 +115,8 @@ pub struct CombatState {
     /// When the player last hit an NPC (PvE damage-dealt time).
     pve_dealt_at: Option<tokio::time::Instant>,
     next_action_id: u32,
-    /// Passivities that already worked on a target of an action, for those that count each
-    /// target once per skill use.
+    /// Passivities already judged for a target of an action, for those that judge each target
+    /// once per skill use.
     restored: (Option<u32>, HashSet<(i32, u64)>),
     next_hit_id: u32,
     /// Targets accepted by `C_CAN_LOCKON_TARGET` for the current lock-on skill.
@@ -146,10 +149,76 @@ impl CombatState {
     /// Forgets every running skill cooldown and returns the client skill IDs to reset.
     pub fn reset_cooldowns(&mut self) -> Vec<u64> {
         self.shared_cooldowns.clear();
+        self.resting.clear();
         self.skill_cooldowns
             .drain()
             .map(|(skill, _)| encode_action_skill_id(skill))
             .collect()
+    }
+}
+
+impl CombatState {
+    /// Whether passivity `id` may work now. One with a cooldown rests from here on.
+    pub(crate) fn passivity_works(&mut self, id: i32) -> bool {
+        let cooldown = tera_assets::passivity_cooldown(id);
+        if cooldown == 0 || self.no_cooldown {
+            return true;
+        }
+        let now = Instant::now();
+        if self.resting.get(&id).is_some_and(|&until| now < until) {
+            return false;
+        }
+        self.resting
+            .insert(id, now + Duration::from_millis(cooldown));
+        true
+    }
+
+    /// Whether passivity `id`, which judges each target `once` per skill use, may judge `target`
+    /// for `action`. The chance does not matter: it is not rolled again.
+    pub(crate) fn may_judge(
+        &mut self,
+        id: i32,
+        once: bool,
+        action: Option<u32>,
+        target: u64,
+    ) -> bool {
+        if !once {
+            return true;
+        }
+        if action.is_none() || self.restored.0 != action {
+            self.restored = (action, HashSet::new());
+        }
+        self.restored.1.insert((id, target))
+    }
+
+    /// The passivities that rest, with the milliseconds left.
+    pub(crate) fn resting_passivities(&self) -> Vec<(i32, i64)> {
+        let now = Instant::now();
+        self.resting
+            .iter()
+            .map(|(&id, until)| (id, until.saturating_duration_since(now).as_millis() as i64))
+            .filter(|&(_, left)| left > 0)
+            .collect()
+    }
+
+    /// Lets passivities go on resting after a login.
+    pub(crate) fn rest_passivities(&mut self, resting: &[(i32, i64)]) {
+        let now = Instant::now();
+        self.resting
+            .extend(resting.iter().filter_map(|&(id, left)| {
+                let left = Duration::from_millis(u64::try_from(left).ok()?);
+                Some((id, now.checked_add(left)?))
+            }));
+    }
+
+    /// Rolls the chance of `trigger` and whether its passivity may work.
+    pub(crate) fn trigger_fires(
+        &mut self,
+        trigger: &tera_datacenter::PassiveTrigger,
+        roll: &mut impl crate::damage::Roll,
+    ) -> bool {
+        (trigger.chance >= 1.0 || roll.unit() < f64::from(trigger.chance))
+            && self.passivity_works(trigger.passivity)
     }
 }
 

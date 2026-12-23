@@ -836,6 +836,7 @@ fn a_player_summon_follows_its_owner_fights_the_owner_target_and_expires() {
         anchor,
         heading: 0,
         spec,
+        bonus: Default::default(),
     };
     let (own_hp, own_attack, own_defence) = {
         let guard = &registry.npcs[&find(&registry, GUARD)];
@@ -880,6 +881,30 @@ fn a_player_summon_follows_its_owner_fights_the_owner_target_and_expires() {
     assert!(!registry.npcs.contains_key(&summon));
     registry.update_player_summons(&mut players.lock(), now + Duration::from_millis(1_100));
     assert!(!registry.npcs.contains_key(&replacement));
+
+    // Glyphs: 25% more damage and defence, and a quarter longer.
+    let bonus = tera_datacenter::SummonBonus {
+        damage: 1.25,
+        defence: 1.25,
+        duration: 1.25,
+    };
+    let glyphed = super::super::SummonRequest {
+        bonus,
+        ..request([3_000.0, 0.0, 0.0])
+    };
+    let summon = registry
+        .spawn_player_summon(&mut players.lock(), &catalog, space, glyphed, now)
+        .unwrap();
+    let npc = &registry.npcs[&summon];
+    let rate = tera_assets::constant("attack_stat_rate");
+    let damage = |attack: f32| 1.0 + f64::from(attack) * rate;
+    let grown = damage(npc.template.attack) / damage(own_attack + 30.0);
+    assert!((grown - 1.25).abs() < 1e-4, "{grown}");
+    assert_eq!(npc.template.defence, (own_defence + 40.0) * 1.25);
+    for (after, stays) in [(1_200, true), (1_300, false)] {
+        registry.update_player_summons(&mut players.lock(), now + Duration::from_millis(after));
+        assert_eq!(registry.npcs.contains_key(&summon), stays);
+    }
 }
 
 #[test]
@@ -920,6 +945,7 @@ fn summon_commands_and_decoys_steer_player_summons() {
                 anchor: [100.0, 0.0, 0.0],
                 heading: 0,
                 spec,
+                bonus: Default::default(),
             },
             now,
         )
@@ -1003,4 +1029,52 @@ fn a_monster_gives_up_a_player_on_a_pegasus() {
     };
     assert_eq!(target(false), Some(1));
     assert_eq!(target(true), None);
+}
+
+#[test]
+fn a_kill_by_reflection_counts_for_the_player_who_reflected() {
+    let catalog = Arc::new(guard_catalog());
+    let space = WorldSpace::Shared(ZONE);
+    let (reflecting, elsewhere) = (2, 3);
+    for (by, credited) in [(reflecting, reflecting), (elsewhere, 1)] {
+        let mut registry = NpcRegistry::default();
+        registry.attach_catalog(catalog.clone());
+        registry.ensure_space(space, &catalog);
+        let raider = find(&registry, RAIDER);
+        let (players, _inbox) = watcher(&registry);
+        let mut online = players.lock();
+        let mut kills = std::collections::HashMap::new();
+        for id in [1, reflecting, elsewhere] {
+            let mut player = online.players[&1].clone();
+            let (work_mailbox, inbox) = mpsc::channel(8);
+            (player.id, player.work_mailbox) = (id, work_mailbox);
+            if id == elsewhere {
+                player.zone = ZONE + 1;
+            }
+            online.players.insert(id, player);
+            kills.insert(id, inbox);
+        }
+        // The raider is after the first player and strikes another one along with it.
+        let npc = registry.npcs.get_mut(&raider).unwrap();
+        npc.aggro_target = Some(1);
+        npc.last_player_attacker = Some(1);
+        npc.hp = 10;
+        for (damage, left) in [(4, 6), (50, 0)] {
+            registry.recoils.push(super::Recoil {
+                npc: raider,
+                player: by,
+                damage,
+            });
+            registry.apply_npc_hits(&online, Instant::now());
+            assert_eq!(registry.npcs[&raider].hp, left);
+        }
+        assert!(!registry.npcs[&raider].alive);
+        for (id, inbox) in &mut kills {
+            let killed = matches!(
+                inbox.try_recv(),
+                Ok(crate::online::WorkEvent::NpcKilled { npc_id, .. }) if npc_id == raider
+            );
+            assert_eq!(killed, *id == credited, "player {id}");
+        }
+    }
 }

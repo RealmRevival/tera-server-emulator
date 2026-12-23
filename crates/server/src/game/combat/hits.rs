@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! Hit resolution against NPC targets and the boss gauge.
 
+use super::triggers::Prey;
 use super::*;
+use crate::game::passive_triggers::{AFTER_HIT, Landed};
 use std::collections::BTreeSet;
 use tera_datacenter::TargetAbnormality;
 
@@ -147,11 +149,19 @@ pub(super) async fn resolve_skill_hits(
     let passives = visit.conditional_passives();
     let skill_effects = visit.skill_effects();
     let skill_categories = skill_info.map_or(&[][..], |skill| skill.categories.as_slice());
-    let applied_duration =
-        |id: u32| catalog.passive_applied_duration(&active_passivities, skill_categories, id);
+    // What the attacker's passivities make of the time and strength of a debuff.
+    let potency = |id: u32| {
+        (
+            catalog.passive_applied_duration(&active_passivities, skill_categories, id),
+            catalog.passive_applied_strength(&active_passivities, skill_categories, id),
+        )
+    };
+    let cooldown_cuts = catalog.passive_cooldown_cuts(&active_passivities, skill_categories);
     let restores = catalog.passive_hit_restores(&active_passivities, skill_categories);
+    let triggers = catalog.passive_triggers(&active_passivities, skill_categories, &AFTER_HIT);
     // Who was struck, for passivities that count each target once per skill use.
     let mut struck_ids: Vec<u64> = Vec::new();
+    let mut struck_sizes: Vec<Option<tera_datacenter::NpcSize>> = Vec::new();
     // Extracted targetings carry their areas and `Effect@atk`, so a zero power is authored, not
     // missing data.
     let authored_power =
@@ -286,6 +296,7 @@ pub(super) async fn resolve_skill_hits(
                 strength: reaction_strength,
                 level: level as i32,
                 size: None,
+                enraged: false,
                 shift: Default::default(),
                 critical: false,
                 categories: skill_categories,
@@ -306,13 +317,14 @@ pub(super) async fn resolve_skill_hits(
                     caster_stats: &sheet,
                     seed: (u64::from(hit_id) << 32) ^ target_id ^ skill_id,
                 },
-                &applied_duration,
+                &potency,
                 |id| afflicted.push((outcome.template.key, id)),
             );
             let reaction = thrown.or_else(|| {
                 let mut registry = npcs.lock();
                 registry.react(space, target_id, &push?, true, &mut roll)
             });
+            let reacted = reaction.is_some();
             if let Some(started) = reaction {
                 let mut result = S_EACH_SKILL_RESULT {
                     Source: visit.game_id(),
@@ -332,6 +344,24 @@ pub(super) async fn resolve_skill_hits(
                 }
             }
             notices.send(visit, target_id, &mut frames);
+            // A shout can throw its target down, which answers like any hit that does.
+            if reacted && !triggers.is_empty() {
+                let hit = Landed {
+                    critical: false,
+                    direction: crate::damage::Direction::Front,
+                    reacted,
+                    reaction: npcs.lock().reaction_kind(space, target_id),
+                    target: Some(outcome.template.size),
+                };
+                let prey = Prey {
+                    npcs: &npcs,
+                    space,
+                    id: target_id,
+                    strength,
+                    caster_stats: &sheet,
+                };
+                prey.answer(visit, &triggers, &hit, &mut roll, &mut frames)?;
+            }
             continue;
         }
         let (stood, stunned, body) = {
@@ -475,6 +505,7 @@ pub(super) async fn resolve_skill_hits(
             landed = true;
             hits_landed = hits_landed.saturating_add(1);
             struck_ids.push(outcome.npc_id);
+            struck_sizes.push(Some(outcome.template.size));
             gain_weight += match outcome.template.size {
                 tera_datacenter::NpcSize::Small => SMALL_TARGET_GAIN,
                 _ => 1.0,
@@ -524,6 +555,7 @@ pub(super) async fn resolve_skill_hits(
             strength: reaction_strength,
             level: level as i32,
             size: None,
+            enraged: false,
             shift: attack_ctx.as_ref().map_or_else(Default::default, |attack| {
                 crate::passive_conditions::attack_shift(&passives, 153, attack)
             }),
@@ -551,7 +583,7 @@ pub(super) async fn resolve_skill_hits(
                     caster_stats: &sheet,
                     seed: (u64::from(hit_id) << 32) ^ target_id ^ skill_id,
                 },
-                &applied_duration,
+                &potency,
                 |id| afflicted.push((outcome.template.key, id)),
             );
         }
@@ -559,6 +591,7 @@ pub(super) async fn resolve_skill_hits(
             let mut registry = npcs.lock();
             registry.react(space, outcome.npc_id, &push?, true, &mut roll)
         });
+        let reacted = reaction.is_some();
         if let Some(started) = reaction {
             started.reaction.show(&mut hit_result, started.at);
             if let Some(frame) = started.interruption {
@@ -622,43 +655,44 @@ pub(super) async fn resolve_skill_hits(
         visit.combat.target_bars.show(outcome.npc_id);
         if struck {
             notices.send(visit, outcome.npc_id, &mut frames);
-            let target_triggers = catalog.passive_target_abnormalities_on_hit(
-                &active_passivities,
-                skill_categories,
-                Some(outcome.template.size),
-            );
-            if !target_triggers.is_empty() {
-                let mut roll =
-                    crate::damage::SplitMix((u64::from(hit_id) << 32) ^ outcome.npc_id ^ skill_id);
-                for (abn_id, prob) in target_triggers {
-                    if prob < 1.0 && crate::damage::Roll::unit(&mut roll) >= f64::from(prob) {
-                        continue;
-                    }
-                    // It lands by the ordinary rate and runs its own time; what changes the
-                    // abnormalities of the skill does not count.
-                    let landed = npcs.lock().apply_skill_abnormality(
-                        space,
+            let size = Some(outcome.template.size);
+            let prey = Prey {
+                npcs: &npcs,
+                space,
+                id: outcome.npc_id,
+                strength,
+                caster_stats: &sheet,
+            };
+            let mut roll =
+                crate::damage::SplitMix((u64::from(hit_id) << 32) ^ outcome.npc_id ^ skill_id);
+            for trigger in
+                catalog.passive_target_abnormalities_on_hit(&active_passivities, skill_categories)
+            {
+                if trigger.meets(size)
+                    && visit.combat.may_judge(
+                        trigger.passivity,
+                        trigger.once,
+                        action_id,
                         outcome.npc_id,
-                        &crate::npcs::SkillAbnormality {
-                            id: abn_id,
-                            landing: Some((Default::default(), 1.0)),
-                            strength,
-                            shift: Default::default(),
-                            source: visit.game_id(),
-                            caster_stats: Some(&sheet),
-                            duration_scale: 1.0,
-                        },
-                        &mut roll,
-                    );
-                    if !landed.frames.is_empty() {
-                        afflicted.push((outcome.template.key, abn_id));
-                    }
-                    for frame in landed.frames {
-                        visit.broadcast_npc_viewers(outcome.npc_id, &frame);
-                        frames.push(frame);
-                    }
-                    frames.extend(landed.notice);
+                    )
+                    && visit.combat.trigger_fires(&trigger, &mut roll)
+                    && prey.afflict(visit, trigger.abnormality, &mut roll, &mut frames)
+                {
+                    afflicted.push((outcome.template.key, trigger.abnormality));
                 }
+            }
+            if !triggers.is_empty()
+                && let Some(attack) = &attack_ctx
+            {
+                let hit = Landed {
+                    critical: is_crit,
+                    direction: attack.direction,
+                    reacted,
+                    reaction: npcs.lock().reaction_kind(space, outcome.npc_id),
+                    target: size,
+                };
+                let began = prey.answer(visit, &triggers, &hit, &mut roll, &mut frames)?;
+                afflicted.extend(began.into_iter().map(|id| (outcome.template.key, id)));
             }
             let is_detonate = skill_categories
                 .iter()
@@ -802,9 +836,20 @@ pub(super) async fn resolve_skill_hits(
         hits_landed = hits_landed.saturating_add(1);
         gain_weight += 1.0;
         struck_ids.push(explicit_target);
+        struck_sizes.push(None);
     }
     if landed {
         frames.extend(visit.restore_on_hit(&restores, &struck_ids, action_id)?);
+        for cut in &cooldown_cuts {
+            // Every struck target counts, unless the passivity has to rest.
+            let times = struck_sizes
+                .iter()
+                .filter(|&&size| cut.target.is_none_or(|wanted| wanted.includes(size)))
+                .filter(|_| visit.combat.passivity_works(cut.passivity))
+                .count() as u32;
+            let less = Duration::from_millis(u64::from(cut.milliseconds)) * times;
+            frames.extend(shorten_cooldowns(&catalog, visit, cut.category, less)?);
+        }
         if visit
             .combat
             .cooldown_on_hit
@@ -822,9 +867,7 @@ pub(super) async fn resolve_skill_hits(
             .map(|effect| effect.abnormality_id)
             .collect();
         for id in on_hit {
-            if let Some(duration) = catalog.abnormality_duration(id) {
-                frames.extend(visit.apply_abnormality(id, duration)?);
-            }
+            frames.extend(visit.receive_from_skill(id, skill_categories)?);
         }
         let edge = tera_assets::skill_edge_gain(template_id, raw_skill_id, spec.targeting_index);
         if edge > 0 {
@@ -898,11 +941,13 @@ pub(super) async fn resolve_skill_hits(
             let mut roll = crate::damage::SplitMix(
                 (u64::from(visit.combat.next_hit_id) << 32) ^ u64::from(char_id as u32) ^ skill_id,
             );
-            for (abn_id, prob) in passive_triggers {
-                if (prob >= 1.0 || crate::damage::Roll::unit(&mut roll) < f64::from(prob))
-                    && let Some(duration) = catalog.abnormality_duration(abn_id)
-                {
-                    frames.extend(visit.apply_abnormality(abn_id, duration)?);
+            // Every struck target is judged on its own.
+            for (&target, &size) in struck_ids.iter().zip(&struck_sizes) {
+                for trigger in &passive_triggers {
+                    let (id, once) = (trigger.passivity, trigger.once);
+                    if trigger.meets(size) && visit.combat.may_judge(id, once, action_id, target) {
+                        frames.extend(visit.fire_triggers([*trigger], &mut roll)?);
+                    }
                 }
             }
         }
@@ -982,13 +1027,14 @@ fn afflict(
     visit: &Visit,
     debuffs: &[TargetAbnormality],
     hit: &Affliction<'_>,
-    duration_scale: &impl Fn(u32) -> f64,
+    potency: &impl Fn(u32) -> (f64, f64),
     mut began: impl FnMut(u32),
 ) -> Notices {
     let mut roll = crate::damage::SplitMix(hit.seed.rotate_left(29));
     let mut notices = Notices::default();
     for effect in debuffs {
         let id = effect.abnormality_id;
+        let (duration_scale, strength_scale) = potency(id);
         let landed = npcs.lock().apply_skill_abnormality(
             hit.space,
             hit.target,
@@ -999,7 +1045,8 @@ fn afflict(
                 shift: hit.shift,
                 source: visit.game_id(),
                 caster_stats: Some(hit.caster_stats),
-                duration_scale: duration_scale(id),
+                duration_scale,
+                strength_scale,
             },
             &mut roll,
         );
@@ -1052,13 +1099,13 @@ impl Visit {
         if restores.is_empty() || vitals.hp <= 0 {
             return Ok(Vec::new());
         }
-        if action.is_none() || self.combat.restored.0 != action {
-            self.combat.restored = (action, HashSet::new());
-        }
         let before = (vitals.hp, vitals.mp);
         for restore in restores {
             for &target in struck {
-                if restore.once && !self.combat.restored.1.insert((restore.passivity, target)) {
+                let id = restore.passivity;
+                if !self.combat.may_judge(id, restore.once, action, target)
+                    || !self.combat.passivity_works(id)
+                {
                     continue;
                 }
                 let targets = struck.len() as u32;

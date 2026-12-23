@@ -12,6 +12,7 @@ pub(crate) mod immunity;
 pub(crate) mod landing;
 pub(crate) mod npcs;
 pub(crate) mod passive_conditions;
+pub(crate) mod passive_triggers;
 pub(crate) mod progression;
 pub(crate) mod reactions;
 pub(crate) mod skill_effects;

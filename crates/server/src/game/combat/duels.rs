@@ -3,6 +3,7 @@
 //! (`state/duel.rs`); the blow follows the rules of a hit on a monster and of a monster's
 //! hit on a player.
 
+use tera_assets::effects::PassivityEffectType as Effect;
 use tera_datacenter::TargetAbnormality;
 
 use super::*;
@@ -11,6 +12,8 @@ use crate::{
         block,
         hit_area::{self, Body},
         landing,
+        passive_triggers::{self, Landed},
+        reactions::Reaction,
     },
     online::{Player, WorkEvent},
 };
@@ -183,8 +186,19 @@ pub(super) fn strike_opponent(
     };
     let active_passivities = visit.active_passivity_ids();
     let fallback = visit.fallback_usage.clone();
+    let triggers = catalog.passive_triggers(
+        &active_passivities,
+        categories,
+        &passive_triggers::AFTER_HIT,
+    );
+    // What a debuff draws from the attacker.
+    let linked =
+        |id: u32| crate::stat_sheet::linked_stats(catalog.abnormality_stat_effects(id), || sheet);
+    // What the hit brings its attacker, once the opponent is dealt with.
+    let mut own_triggers = Vec::new();
 
-    let mut online = visit.online().lock();
+    let players = visit.online().clone();
+    let mut online = players.lock();
     let Some(target) = online.players.get_mut(&opponent_id) else {
         return Ok(None);
     };
@@ -218,6 +232,16 @@ pub(super) fn strike_opponent(
         target_airborne: false,
     };
     let blow_shift = crate::passive_conditions::attack_shift(&passives, 154, &attack);
+    let defence = crate::passive_conditions::Defence {
+        direction,
+        attacker_size: None,
+        own_hp: attack.target_hp,
+        attacker_enraged: false,
+        attacker_has_aggro_on_self: false,
+        self_in_reaction: attack.target_in_reaction,
+        critical: false,
+    };
+    let guards = &target.incoming_stats.guards;
     let (mut damage, critical) = if !hurts {
         (0, false)
     } else if blow.spec.power > 0.0 {
@@ -229,11 +253,10 @@ pub(super) fn strike_opponent(
             stats.power_bonus,
         )
         .with_stats(&sheet);
-        attacker.critical_power += crate::passive_conditions::crit_power_bonus(
-            &passives,
-            &attack,
-            tera_assets::class_stats(class).critical_power,
-        );
+        let own_power = tera_assets::class_stats(class).critical_power;
+        attacker.critical_power +=
+            crate::passive_conditions::crit_power_bonus(&passives, &attack, own_power)
+                - crate::passive_conditions::crit_power_taken(guards, &defence, own_power);
         attacker.critical_power *=
             catalog.passive_crit_power_scale(&active_passivities, categories);
         let defender = crate::damage::Defender::player(
@@ -259,6 +282,9 @@ pub(super) fn strike_opponent(
                     &skill_effects,
                     contact,
                 ))
+                .plus(crate::passive_conditions::critical_chance_taken(
+                    guards, &defence,
+                ))
                 .times(blow.spec.exploding.unwrap_or(1.0)),
             direction,
         };
@@ -269,15 +295,6 @@ pub(super) fn strike_opponent(
             &hit,
             &mut crate::damage::SplitMix(seed),
         );
-        let defence = crate::passive_conditions::Defence {
-            direction,
-            attacker_size: None,
-            own_hp: attack.target_hp,
-            attacker_enraged: false,
-            attacker_has_aggro_on_self: false,
-            self_in_reaction: attack.target_in_reaction,
-        };
-        let guards = &target.incoming_stats.guards;
         let taken = crate::passive_conditions::taken_share(guards, &defence);
         let pvp = crate::passive_conditions::pvp(&passives, &attack, guards, &defence);
         let mut roll = crate::damage::SplitMix(seed.rotate_left(17));
@@ -325,6 +342,7 @@ pub(super) fn strike_opponent(
         }
         damage = blocked.damage;
     }
+    let thrown_back = target.incoming_stats.reflected(None, damage, target.hp);
     let absorbed = target.absorb(damage);
     if absorbed > 0 {
         let frame = S_ABNORMALITY_DAMAGE_ABSORB {
@@ -359,14 +377,7 @@ pub(super) fn strike_opponent(
         let mut shift = crate::passive_conditions::attack_shift(&passives, 153, &attack);
         let taken = crate::passive_conditions::reaction_shift(
             &target.incoming_stats.guards,
-            &crate::passive_conditions::Defence {
-                direction,
-                attacker_size: None,
-                own_hp: attack.target_hp,
-                attacker_enraged: false,
-                attacker_has_aggro_on_self: false,
-                self_in_reaction: attack.target_in_reaction,
-            },
+            &defence,
             categories,
         );
         shift.flat += taken.flat;
@@ -379,6 +390,7 @@ pub(super) fn strike_opponent(
             strength: reaction_strength + own.pvp_strength,
             level,
             size: None,
+            enraged: false,
             shift,
             critical,
             categories,
@@ -405,32 +417,74 @@ pub(super) fn strike_opponent(
                     held |= landing::holds(catalog, id);
                     let scale = time
                         * catalog.passive_applied_duration(&active_passivities, categories, id);
-                    let _ = target.work_mailbox.try_send(WorkEvent::Abnormality {
-                        origin: at,
-                        radius: 500.0,
-                        id,
-                        duration_ms: crate::abnormality_rules::stretched(duration_ms, scale),
-                        links: crate::stat_sheet::linked_stats(
-                            catalog.abnormality_stat_effects(id),
-                            || sheet,
-                        ),
-                    });
+                    let ms = crate::abnormality_rules::stretched(duration_ms, scale);
+                    let strength =
+                        catalog.passive_applied_strength(&active_passivities, categories, id);
+                    receive(target, at, id, ms, strength, linked(id));
                     landed.push(id);
                 }
                 landing::Verdict::Fails(reason) => {
-                    notices.extend(
-                        reason.and_then(|why| landing::failure_notice(target_gid, id, why)),
-                    );
-                    if reason == Some(landing::Reason::Resisted)
-                        && let Some(notice) = landing::resist_notice(own_gid, id)
-                    {
-                        let _ = target.mailbox.try_send(notice);
-                    }
+                    notices.extend(resisted(target, own_gid, id, reason));
                 }
             }
         }
         if let Some(push) = push.filter(|_| !held && reaction.is_none()) {
             reaction = target.stagger(catalog, &push, &mut roll);
+        }
+        let now = Instant::now();
+        let hit = Landed {
+            critical,
+            direction,
+            reacted: reaction.is_some(),
+            reaction: target.reacting(now).map(Reaction::kind),
+            target: None,
+        };
+        // Debuffs of gear and glyphs (156) come with hits that did damage.
+        let mut answers = Vec::new();
+        if applied > 0 || absorbed > 0 || unharmed {
+            answers = catalog.passive_target_abnormalities_on_hit(&active_passivities, categories);
+            answers.retain(|trigger| {
+                let (id, once) = (trigger.passivity, trigger.once);
+                trigger.meets(None) && visit.combat.may_judge(id, once, blow.action_id, target_gid)
+            });
+        }
+        answers.extend(
+            triggers
+                .into_iter()
+                .filter(|trigger| passive_triggers::answers_hit(trigger, &hit)),
+        );
+        for trigger in &answers {
+            if matches!(
+                trigger.event,
+                Effect::AbnormalityOnReactionCaused | Effect::AbnormalityOnCrit
+            ) {
+                own_triggers.push(*trigger);
+                continue;
+            }
+            let id = trigger.abnormality;
+            let Some(duration_ms) = catalog.abnormality_duration(id) else {
+                continue;
+            };
+            if !visit.combat.trigger_fires(trigger, &mut roll) {
+                continue;
+            }
+            let attempt = landing::Attempt {
+                id,
+                landing: Default::default(),
+                strength: [tera_assets::class_reactions(class).abnormality_strength; 4],
+                shift: Default::default(),
+                crowd: 1.0,
+            };
+            match target.judge_landing(catalog, &attempt, target.is_down(now), &mut roll) {
+                landing::Verdict::Lands(time) => {
+                    let ms = crate::abnormality_rules::stretched(duration_ms, time);
+                    receive(target, at, id, ms, 1.0, linked(id));
+                    landed.push(id);
+                }
+                landing::Verdict::Fails(reason) => {
+                    notices.extend(resisted(target, own_gid, id, reason));
+                }
+            }
         }
     }
     if reaction.is_some() {
@@ -518,6 +572,92 @@ pub(super) fn strike_opponent(
     }
     if beaten {
         online.lose_duel(opponent_id)?;
+    } else if thrown_back > 0 {
+        frames.extend(recoil(&mut online, own_id, target_gid, thrown_back)?);
+    }
+    drop(online);
+    if !own_triggers.is_empty() {
+        let seed = (u64::from(hit_id) << 32) ^ u64::from(own_id as u32) ^ blow.skill_id;
+        let mut roll = crate::damage::SplitMix(seed.rotate_left(41));
+        frames.extend(visit.fire_triggers(own_triggers, &mut roll)?);
     }
     Ok(Some(applied > 0))
+}
+
+/// Damage the opponent `source` throws back at the attacker `id` (passivity 203). It is no hit:
+/// no shield keeps it away and nothing reflects it again, but an immunity against damage does.
+/// It can decide the duel, which leaves one HP.
+fn recoil(
+    online: &mut crate::online::Online,
+    id: i32,
+    source: u64,
+    damage: i64,
+) -> io::Result<Option<Vec<u8>>> {
+    let Some(player) = online.players.get_mut(&id).filter(|player| player.hp > 0) else {
+        return Ok(None);
+    };
+    if player.incoming_stats.immunity().blocks_hit_damage() {
+        return Ok(None);
+    }
+    let before = player.hp;
+    let damage = player.damage_guard.limit(damage, before);
+    if damage <= 0 {
+        return Ok(None);
+    }
+    player.hp = (before - damage).max(1);
+    let frame = S_CREATURE_CHANGE_HP {
+        CurHp: player.hp,
+        MaxHp: player.max_hp,
+        Diff: player.hp - before,
+        Type: 0,
+        Target: player.game_id(),
+        Source: source,
+        ..Default::default()
+    }
+    .encode()?;
+    for viewer in online
+        .players
+        .values()
+        .filter(|viewer| viewer.id != id && viewer.displayed.contains(&id))
+    {
+        let _ = viewer.mailbox.try_send(frame.clone());
+    }
+    if damage >= before {
+        online.lose_duel(id)?;
+    }
+    Ok(Some(frame))
+}
+
+/// Hands abnormality `id`, which has landed, to the session of `target`.
+fn receive(
+    target: &Player,
+    at: [f32; 3],
+    id: u32,
+    duration_ms: u64,
+    strength: f64,
+    links: Vec<crate::stat_sheet::LinkedStat>,
+) {
+    let _ = target.work_mailbox.try_send(WorkEvent::Abnormality {
+        origin: at,
+        radius: 500.0,
+        id,
+        duration_ms,
+        links,
+        strength,
+    });
+}
+
+/// Tells `target` that it resisted abnormality `id`; returns what the attacker is told.
+fn resisted(
+    target: &Player,
+    attacker: u64,
+    id: u32,
+    reason: Option<landing::Reason>,
+) -> Option<Vec<u8>> {
+    if reason == Some(landing::Reason::Resisted)
+        && let Some(notice) = landing::resist_notice(attacker, id)
+    {
+        let _ = target.mailbox.try_send(notice);
+    }
+    landing::failure_notice(target.game_id(), id, reason?)
 }

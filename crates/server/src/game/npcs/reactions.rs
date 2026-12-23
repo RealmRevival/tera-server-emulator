@@ -220,6 +220,16 @@ impl SpawnedNpc {
     }
 }
 
+impl NpcRegistry {
+    /// The stagger or knockdown a living NPC is in.
+    pub fn reaction_kind(&self, space: WorldSpace, npc_id: u64) -> Option<reactions::ReactionKind> {
+        let npc = self.npcs.get(&npc_id)?;
+        (npc.space == space && npc.alive)
+            .then(|| npc.reacting(Instant::now()).map(Reaction::kind))
+            .flatten()
+    }
+}
+
 /// How the first of `areas` that touches `body` pushes it; without areas, `fallback` does.
 pub fn area_reaction(
     areas: &[SkillArea],
@@ -293,6 +303,7 @@ impl NpcRegistry {
                 from: push.from,
                 attacker_heading: push.heading,
                 direction: push.area.direction,
+                by: Default::default(),
             },
             now,
         );

@@ -109,6 +109,17 @@ fn abnormality_rules_the_client_data_lacks() {
 }
 
 #[test]
+fn some_passivities_rest_after_they_worked() {
+    // "The cooldown of the effect is 60 seconds."
+    assert_eq!(passivity_cooldown(5_012_237), 60_000);
+    assert_eq!(passivity_cooldown(14_070), 100);
+    assert_eq!(passivity_cooldown(40_090), 0);
+    // Blade Master: Measured Slice shortens the cooldown of Punishing Blow.
+    assert_eq!(passivity_cooldown_target(13_050), Some(3_026));
+    assert_eq!(passivity_cooldown_target(13_052), None);
+}
+
+#[test]
 fn equipment_item_level_follows_level_table_and_enchant_steps() {
     // Brawler starter gear: the weapon starts at 5, the armour at 1.
     assert_eq!(equipment_item_level(82005, 0), Some(5.0));

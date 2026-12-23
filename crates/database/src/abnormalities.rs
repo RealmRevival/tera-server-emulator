@@ -35,6 +35,34 @@ impl Store {
         tx.commit()
     }
 
+    /// Replaces the passivities of character `id` that rest, each with the milliseconds left.
+    pub fn save_passivity_cooldowns(&mut self, id: i32, resting: &[(i32, i64)]) -> Result<()> {
+        let tx = self.connection.transaction()?;
+        tx.execute(
+            "DELETE FROM character_passivity_cooldowns WHERE character_id = ?1",
+            [id],
+        )?;
+        for (passivity, remaining_ms) in resting {
+            tx.execute(
+                "INSERT INTO character_passivity_cooldowns VALUES (?1, ?2, ?3)",
+                params![id, passivity, remaining_ms],
+            )?;
+        }
+        tx.commit()
+    }
+
+    /// The passivities that rested when character `id` left the game. That time stands still
+    /// while it is away.
+    pub fn passivity_cooldowns(&self, id: i32) -> Result<Vec<(i32, i64)>> {
+        self.connection
+            .prepare_cached(
+                "SELECT passivity_id, remaining_ms FROM character_passivity_cooldowns
+                 WHERE character_id = ?1 ORDER BY passivity_id",
+            )?
+            .query_map([id], |row| Ok((row.get(0)?, row.get(1)?)))?
+            .collect()
+    }
+
     /// What character `id` carried at its last logout, each with the milliseconds since then.
     pub fn abnormalities(&self, id: i32) -> Result<Vec<(SavedAbnormality, i64)>> {
         self.connection

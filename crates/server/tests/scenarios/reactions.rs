@@ -354,16 +354,26 @@ async fn a_block_prevents_the_knockdown() {
 }
 
 /// A monster that a Warrior beside it can throw down, with an attack that strikes late.
-async fn beside_a_monster(
+pub(super) async fn beside_a_monster(
+    temp: &tempfile::TempDir,
+    key: (u16, u32),
+) -> (TestClient, u64, tokio::task::JoinHandle<()>) {
+    beside_a_monster_with(temp, key, "", "[]").await
+}
+
+/// [`beside_a_monster`] with `more` skills, and `categories` for the ordinary one.
+pub(super) async fn beside_a_monster_with(
     temp: &tempfile::TempDir,
     (hunting_zone, template): (u16, u32),
+    more: &str,
+    categories: &str,
 ) -> (TestClient, u64, tokio::task::JoinHandle<()>) {
     let db = test_store(&temp.path().join("test.db"));
     let write = |name: &str, text: &str| std::fs::write(temp.path().join(name), text).unwrap();
     write(
         "npcs.tsv",
         &format!(
-            "header\n{hunting_zone}\t{template}\t31\t1\t100000000\t1\t0\tTarget\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t{}\t0\t0\t0\t0\t42\n",
+            "header\n{hunting_zone}\t{template}\t31\t1\t100000000\t1\t0\tTarget\t0\t0\t0\t0\t0\t0\t0\t10\t0\t0\t0\t0\t{}\t0\t0\t0\t0\t42\n",
             r#"[{"radius":60,"angle":0,"distance":0,"z":0,"height":120}]"#
         ),
     );
@@ -383,8 +393,9 @@ async fn beside_a_monster(
         "player_skills.json",
         &format!(
             r#"[{{"TemplateId":10101,"SkillId":{SWING},"StageDurationsMs":[100],"TotalAtk":1.0,
+                "Categories":{categories},
                 "Impacts":[{{"DelayMs":0,"Power":1.0,"TargetingId":-1,"Areas":[{{"Radius":250.0,"Atk":1.0,
-                    "Reaction":{{"BasicRate":100000.0,"BasicMotion":2}}}}]}}]}}]"#
+                    "Reaction":{{"BasicRate":100000.0,"BasicMotion":2}}}}]}}]}}{more}]"#
         ),
     );
     write(

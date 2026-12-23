@@ -14,6 +14,8 @@ pub struct SkillAbnormality<'a> {
     pub source: u64,
     pub caster_stats: Option<&'a crate::stat_sheet::StatSheet>,
     pub duration_scale: f64,
+    /// Multiplier of its stat changes and HP over time.
+    pub strength_scale: f64,
 }
 
 /// What became of an abnormality.
@@ -234,6 +236,7 @@ impl NpcRegistry {
             source: 1,
             caster_stats: None,
             duration_scale: 1.0,
+            strength_scale: 1.0,
         };
         self.apply_skill_abnormality(space, npc_id, &skill, &mut crate::damage::SplitMix(1))
             .frames
@@ -286,6 +289,7 @@ impl NpcRegistry {
             now,
             source: skill.source,
             caster: skill.caster_stats,
+            strength: skill.strength_scale,
         };
         landed.frames = npc.apply_abnormality(
             id,

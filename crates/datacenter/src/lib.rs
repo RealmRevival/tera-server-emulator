@@ -20,11 +20,12 @@ use aes::{
 };
 pub use cache::{
     AbnormalityStackTrigger, AbnormalityTick, Achievement, AchievementCondition, BranchOption,
-    Companion, CompanionTemplate, Companions, ConditionalPassive, Decomposition, EncounterSpawn,
-    FixedOutput, FlightPath, FlightStage, FlightStep, FollowUp, FollowUpTime, GuildRules,
-    HitRestore, HpChange, JournalQuest, JournalTask, LearnableSkill, QuestNpc, QuestPosition,
-    QuestReward, QuestRewardItem, QuestWorkObject, ReceivedAbnormality, RuntimeCatalog,
-    ShopCatalogItem, SkillCosts, SkillEffect, StatEffect, StatLink, TaskKind, TeleportCondition,
+    Companion, CompanionTemplate, Companions, ConditionalPassive, CooldownCut, Decomposition,
+    EncounterSpawn, FixedOutput, FlightPath, FlightStage, FlightStep, FollowUp, FollowUpTime,
+    GuildRules, HitRestore, HpChange, JournalQuest, JournalTask, LearnableSkill,
+    PassiveRegeneration, PassiveTrigger, QuestNpc, QuestPosition, QuestReward, QuestRewardItem,
+    QuestWorkObject, ReceivedAbnormality, Reflection, RuntimeCatalog, ShopCatalogItem, SkillCosts,
+    SkillEffect, StatEffect, StatLink, SummonBonus, TaskKind, TeleportCondition,
     TeleportDestination, TickResource, VILLAGER_SERVICE_BANKER, VILLAGER_SERVICE_MERCHANT,
     VILLAGER_SERVICE_SKILL_TRAINER, VillageArrival, WorkNpcSpawn, WorkOutcome, WornItem,
     current_ranks, skill_rank_key,

@@ -3,9 +3,15 @@
 use super::*;
 
 impl NpcRegistry {
-    /// Kills an NPC without an attacker (an event `killNpc`). The player it fought, or else a
-    /// player who sees it, receives the kill credit.
-    pub(in crate::game::npcs) fn kill_npc(&mut self, online: &Online, npc_id: u64, now: Instant) {
+    /// Kills an NPC without a hit (an event `killNpc`, periodic or reflected damage). `by`
+    /// receives the kill credit, or else the player it fought.
+    pub(in crate::game::npcs) fn kill_npc(
+        &mut self,
+        online: &Online,
+        npc_id: u64,
+        by: Option<i32>,
+        now: Instant,
+    ) {
         let Some(npc) = self.npcs.get_mut(&npc_id).filter(|npc| npc.alive) else {
             return;
         };
@@ -14,9 +20,12 @@ impl NpcRegistry {
         // Only credit a scripted `killNpc` (e.g. Argon Predator 828:5000 when the spike dies) to
         // a player who actually fought/damaged that NPC; unaggroed cleanup kills (e.g. remaining
         // Agitated Ghilliedhus 827:5017 after Varkas dies) drop no loot and award no XP.
-        let credited = fought
-            .and_then(|id| online.players.get(&id))
-            .filter(|player| npc.space.contains_player(player.id, player.zone));
+        let credited = [by, fought].into_iter().flatten().find_map(|id| {
+            let player = online.players.get(&id)?;
+            npc.space
+                .contains_player(player.id, player.zone)
+                .then_some(player)
+        });
         if let Some(player) = credited {
             let _ = player.work_mailbox.try_send(WorkEvent::NpcKilled {
                 npc_id,
@@ -93,6 +102,7 @@ impl SpawnedNpc {
         self.shield = Default::default();
         self.abnormality_ticks.clear();
         self.stat_links.clear();
+        self.abnormality_strength.clear();
         self.weak_points.clear();
         self.clear_aggro();
         self.end_anger();

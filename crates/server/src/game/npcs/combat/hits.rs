@@ -136,6 +136,7 @@ pub(super) fn resolve_attack_hit(
             attacker_enraged: npc.is_enraged(impact.at),
             attacker_has_aggro_on_self: npc.aggro_target == Some(target.id),
             self_in_reaction: target.reacting(Instant::now()).is_some(),
+            critical: false,
         };
         let mut critical = false;
         let damage = if impact.power > 0.0 {
@@ -153,10 +154,21 @@ pub(super) fn resolve_attack_hit(
                 damage_type: attack.type_factors.damage_type,
                 ignore_defence_rate: 0.0,
                 critical_rate: 1.0,
-                critical_passives: crate::skill_effects::critical_chance(&own_effects, attacking),
+                critical_passives: crate::skill_effects::critical_chance(&own_effects, attacking)
+                    .plus(crate::passive_conditions::critical_chance_taken(
+                        &target.incoming_stats.guards,
+                        &defence,
+                    )),
                 direction,
             };
             let seed = (u64::from(hit_id) << 32) ^ npc_gid ^ attack.skill_id;
+            let mut attacker = attacker;
+            // The share is of the monster's own critical power, before abnormalities.
+            attacker.critical_power -= crate::passive_conditions::crit_power_taken(
+                &target.incoming_stats.guards,
+                &defence,
+                attack.attacker.critical_power,
+            );
             let resolved = crate::damage::resolve(
                 &attacker,
                 &defender,
@@ -221,6 +233,18 @@ pub(super) fn resolve_attack_hit(
                 None => damage,
             }
         };
+        // The attacker takes it once all are struck.
+        let thrown_back =
+            target
+                .incoming_stats
+                .reflected(Some(npc.template.size), damage, target.hp);
+        if thrown_back > 0 {
+            outcome.recoils.push(crate::npcs::fights::Recoil {
+                npc: npc_gid,
+                player: player_id,
+                damage: thrown_back,
+            });
+        }
         let absorbed = target.absorb(damage);
         if absorbed > 0
             && let Ok(frame) = (S_ABNORMALITY_DAMAGE_ABSORB {
@@ -275,6 +299,7 @@ pub(super) fn resolve_attack_hit(
                 strength: npc.reaction_strength(catalog),
                 level: npc.template.level,
                 size: Some(npc.template.size),
+                enraged: npc.is_enraged(impact.at),
                 shift: crate::passive_conditions::reaction_shift(
                     &target.incoming_stats.guards,
                     &defence,
@@ -313,6 +338,7 @@ pub(super) fn resolve_attack_hit(
                                 catalog.abnormality_stat_effects(id),
                                 || npc.stat_sheet(Instant::now(), catalog),
                             ),
+                            strength: 1.0,
                         });
                     }
                     landing::Verdict::Fails(Some(landing::Reason::Resisted)) => {
@@ -462,6 +488,8 @@ pub(super) struct PlayerHits {
     pub(super) target_died: bool,
     /// The impact landed on a player (`IsHit`).
     pub(super) landed: bool,
+    /// What the struck players throw back.
+    pub(super) recoils: Vec<crate::npcs::fights::Recoil>,
 }
 
 /// Every opposing NPC reached by this impact's area (up to `max_targets`), ordered nearest-first.

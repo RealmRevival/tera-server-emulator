@@ -278,12 +278,14 @@ async fn world_visit(
         && let Some(owner) = session.account.as_ref()
     {
         crate::game::terrain::preload(v.location().0);
-        // The session holds the abnormalities now; a crash must not bring them back.
+        // The session holds the abnormalities and cooldowns now; a crash must not bring them
+        // back.
         if v.first_entry {
             let id = v.character().Id;
             persistence::with_database(db.clone(), move |store| {
                 store
                     .save_abnormalities(id, &[])
+                    .and_then(|()| store.save_passivity_cooldowns(id, &[]))
                     .map_err(std::io::Error::other)
             })
             .await?;

@@ -127,6 +127,7 @@ pub fn reacted(visit: &mut Visit) -> io::Result<Vec<Vec<u8>>> {
         }
         frames.extend(visit.skill_ended(skill_template(active.skill_id))?);
     }
+    frames.extend(visit.reaction_started(&reaction)?);
     Ok(frames)
 }
 

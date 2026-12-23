@@ -34,6 +34,8 @@ pub(crate) struct Passivity {
     #[serde(default)]
     pub(crate) abnormality_category: i32,
     #[serde(default)]
+    pub(crate) tick_interval: u32,
+    #[serde(default)]
     pub(crate) balanced: bool,
     #[serde(default)]
     pub(crate) once: bool,
@@ -51,8 +53,8 @@ fn default_prob() -> f32 {
 /// (`Passive@condition`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ConditionalPassive {
-    /// `103` reactions taken, `153` reactions caused, `154` landing of own abnormalities, `102`
-    /// damage taken, `152` damage dealt, `161` skill power, `155` critical chance, `179`
+    /// `103` reactions taken, `153` reactions caused, `154` landing of own abnormalities, `105`
+    /// chance to be struck critically, `111` damage of critical hits taken, `102` damage taken, `152` damage dealt, `161` skill power, `155` critical chance, `179`
     /// critical chance against airborne targets, `167` critical power, `113` PvP defence, `176`
     /// PvP attack.
     pub kind: u16,
@@ -92,6 +94,75 @@ pub struct SkillCosts {
     pub no_cooldown: Vec<f32>,
 }
 
+/// The authored decimals of a value, without the error single precision adds.
+fn decimals(value: f64) -> f64 {
+    (value * 1e6).round() / 1e6
+}
+
+/// HP (51) or MP (52) a passivity gives back at intervals.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PassiveRegeneration {
+    pub passivity: i32,
+    pub hp: bool,
+    /// `2` gives the value, `3` that share of the maximum.
+    pub method: i32,
+    pub value: f32,
+    /// Seconds from one gain to the next.
+    pub interval: u32,
+    /// Works only below this share of the maximum HP.
+    pub below: Option<f32>,
+}
+
+impl PassiveRegeneration {
+    /// What a character with `max` HP or MP gets each time.
+    pub fn amount(&self, max: i64) -> i64 {
+        let value = decimals(f64::from(self.value));
+        if self.method == 3 {
+            (max as f64 * value) as i64
+        } else {
+            value as i64
+        }
+    }
+}
+
+/// Damage a struck character throws back (203).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Reflection {
+    /// The attackers it works against, when not all.
+    pub from: Option<crate::PassiveTarget>,
+    /// Share of the damage taken.
+    pub share: f32,
+}
+
+/// Time a landed hit takes off the cooldowns of other skills (182).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CooldownCut {
+    pub passivity: i32,
+    /// Category of the skills it shortens.
+    pub category: i32,
+    pub milliseconds: u32,
+    /// The struck creatures it works on, when not all.
+    pub target: Option<crate::PassiveTarget>,
+}
+
+/// Multipliers of what a skill summons (227).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SummonBonus {
+    pub damage: f64,
+    pub defence: f64,
+    pub duration: f64,
+}
+
+impl Default for SummonBonus {
+    fn default() -> Self {
+        Self {
+            damage: 1.0,
+            defence: 1.0,
+            duration: 1.0,
+        }
+    }
+}
+
 /// HP (158) or MP (159) a landed hit gives back.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct HitRestore {
@@ -111,8 +182,7 @@ impl HitRestore {
     pub fn amount(&self, max: i64, targets: u32) -> i64 {
         let value = f64::from(self.value);
         let mut amount = if self.method == 3 {
-            // The authored decimals, without the error single precision adds.
-            max as f64 * ((value - 1.0) * 1e6).round() / 1e6
+            max as f64 * decimals(value - 1.0)
         } else {
             value
         };
@@ -180,19 +250,20 @@ impl RuntimeCatalog {
 
     /// Passivity `id` when it changes damage or critical hits under a condition: damage taken
     /// (102), damage dealt (152) or skill power (161) as a share (method 3), critical chance
-    /// (155, 179) and the chance of reactions (103 taken, 153 dealt) and of the character's own
-    /// abnormalities (154) added (method 2) or as a share, critical power (167, method 2), or PvP defence
-    /// and attack points (113 and 176, method 2; the server ignores their method 3).
+    /// (155, 179; 105 for hits taken, which method 2 may lower) and the chance of reactions (103 taken, 153 dealt) and of the character's own
+    /// abnormalities (154) added (method 2) or as a share, critical power (167, and 111 for hits
+    /// taken; method 2), or PvP defence and attack points (113 and 176, method 2; the server
+    /// ignores their method 3).
     pub fn conditional_passive(&self, id: i32) -> Option<crate::ConditionalPassive> {
         let effect = self.passivities.get(&id)?;
         let valid = match effect.r#type {
             102 | 152 | 161 => effect.method == 3,
-            113 | 176 => effect.method == 2,
-            103 | 153 | 154 | 155 | 179 => matches!(effect.method, 2 | 3),
-            167 => effect.method == 2,
+            111 | 113 | 167 | 176 => effect.method == 2,
+            103 | 105 | 153 | 154 | 155 | 179 => matches!(effect.method, 2 | 3),
             _ => false,
         };
-        (valid && effect.value.is_finite() && effect.value > 0.0).then_some(
+        let lowers = effect.r#type == 105 && effect.method == 2;
+        (valid && effect.value.is_finite() && (effect.value > 0.0 || lowers)).then_some(
             crate::ConditionalPassive {
                 kind: effect.r#type as u16,
                 method: effect.method as u8,
@@ -296,7 +367,7 @@ impl RuntimeCatalog {
     }
 
     /// The passivities that work for a skill with `categories`.
-    fn matching(
+    pub(super) fn matching(
         &self,
         passivities: &[i32],
         categories: &[i32],
@@ -341,6 +412,37 @@ impl RuntimeCatalog {
             .collect()
     }
 
+    /// What `passivities` reflect of the damage their holder takes (203).
+    pub fn passive_reflections(&self, passivities: &[i32]) -> Vec<Reflection> {
+        self.matching(passivities, &[])
+            .filter(|effect| effect.r#type == 203 && effect.condition == 0 && effect.value > 0.0)
+            .map(|effect| Reflection {
+                from: effect.mob_size,
+                share: effect.value,
+            })
+            .collect()
+    }
+
+    /// The passivities among `passivities` that give HP or MP back at intervals (51, 52).
+    pub fn passive_regeneration(&self, passivities: &[i32]) -> Vec<PassiveRegeneration> {
+        self.matching(passivities, &[])
+            .filter(|effect| {
+                matches!(effect.r#type, 51 | 52)
+                    && matches!(effect.method, 2 | 3)
+                    && matches!(effect.condition, 0 | 1)
+                    && effect.tick_interval > 0
+            })
+            .map(|effect| PassiveRegeneration {
+                passivity: effect.id,
+                hp: effect.r#type == 51,
+                method: effect.method,
+                value: effect.value,
+                interval: effect.tick_interval,
+                below: (effect.condition == 1).then_some(effect.condition_value),
+            })
+            .collect()
+    }
+
     /// Duration multiplier of abnormality `id` when a skill with `categories` puts it on a
     /// target (type 163).
     pub fn passive_applied_duration(
@@ -349,11 +451,28 @@ impl RuntimeCatalog {
         categories: &[i32],
         id: u32,
     ) -> f64 {
+        self.applied_share(163, passivities, categories, id)
+    }
+
+    /// Multiplier of the stat changes and periodic effects of abnormality `id` when a skill with
+    /// `categories` puts it on a creature (type 162). It works on the authored values, before
+    /// their method: 1.1 makes 1.32 of a share of 1.2. One glyph authors method 2 and a value
+    /// its text contradicts (31038), so only method 3 counts.
+    pub fn passive_applied_strength(
+        &self,
+        passivities: &[i32],
+        categories: &[i32],
+        id: u32,
+    ) -> f64 {
+        self.applied_share(162, passivities, categories, id)
+    }
+
+    fn applied_share(&self, wanted: i32, passivities: &[i32], categories: &[i32], id: u32) -> f64 {
         let kind = self.abnormality_stats(id).kind;
         let share: f64 = self
             .matching(passivities, categories)
             .filter(|effect| {
-                effect.r#type == 163
+                effect.r#type == wanted
                     && effect.method == 3
                     && effect.condition == 25
                     && effect.abnormality_kind != 0
@@ -371,8 +490,52 @@ impl RuntimeCatalog {
         self.received_factor(&received, id)
     }
 
-    /// The passivities that change the time (method 2) or the landing chance (method 3) of
-    /// abnormalities the character receives (type 228).
+    /// Multiplier of the stat changes and periodic effects of abnormality `id` on a character with
+    /// `passivities` (type 228, method 1).
+    pub fn passive_received_strength(&self, passivities: &[i32], id: u32) -> f64 {
+        let received: Vec<_> = self.received_abnormalities(passivities, 1).collect();
+        self.received_factor(&received, id)
+    }
+
+    /// The cooldowns each target struck by a skill with `categories` shortens (182).
+    pub fn passive_cooldown_cuts(
+        &self,
+        passivities: &[i32],
+        categories: &[i32],
+    ) -> Vec<CooldownCut> {
+        self.matching(passivities, categories)
+            .filter(|effect| effect.r#type == 182 && effect.condition == 25 && effect.value > 0.0)
+            .filter_map(|effect| {
+                Some(CooldownCut {
+                    passivity: effect.id,
+                    category: tera_assets::passivity_cooldown_target(effect.id)?,
+                    milliseconds: effect.value as u32,
+                    target: effect.mob_size,
+                })
+            })
+            .collect()
+    }
+
+    /// What `passivities` make of the NPC a skill with `categories` summons (227): method 1
+    /// raises its damage, 2 its defence and 3 its time.
+    pub fn passive_summon_bonus(&self, passivities: &[i32], categories: &[i32]) -> SummonBonus {
+        let rate = |method| {
+            let sum: f64 = self
+                .matching(passivities, categories)
+                .filter(|effect| effect.r#type == 227 && effect.method == method)
+                .map(|effect| f64::from(effect.value))
+                .sum();
+            if sum > -1.0 { 1.0 + sum } else { 1.0 }
+        };
+        SummonBonus {
+            damage: rate(1),
+            defence: rate(2),
+            duration: rate(3),
+        }
+    }
+
+    /// The passivities that change the strength (method 1), the time (method 2) or the landing
+    /// chance (method 3) of abnormalities the character receives (type 228).
     pub fn received_abnormalities(
         &self,
         passivities: &[i32],
@@ -429,7 +592,7 @@ impl RuntimeCatalog {
         &self,
         passivities: &[i32],
         categories: &[i32],
-    ) -> Vec<(u32, f32)> {
+    ) -> Vec<PassiveTrigger> {
         self.passive_abnormality_triggers(
             passivities,
             categories,
@@ -450,6 +613,9 @@ impl RuntimeCatalog {
             tera_assets::effects::PassivityEffectType::ComboHotkeyTrigger,
             0,
         )
+        .into_iter()
+        .map(|trigger| (trigger.abnormality, trigger.chance))
+        .collect()
     }
 
     /// Self-abnormalities triggered when landing a hit on a monster (`ApplyAbnormalityOnHit`,
@@ -459,19 +625,9 @@ impl RuntimeCatalog {
         &self,
         passivities: &[i32],
         categories: &[i32],
-    ) -> Vec<(u32, f32)> {
-        let against_players = |id: &i32| {
-            self.passivities
-                .get(id)
-                .is_some_and(|effect| effect.mob_size == Some(crate::PassiveTarget::Player))
-        };
-        let passivities: Vec<_> = passivities
-            .iter()
-            .copied()
-            .filter(|id| !against_players(id))
-            .collect();
+    ) -> Vec<PassiveTrigger> {
         self.passive_abnormality_triggers(
-            &passivities,
+            passivities,
             categories,
             tera_assets::effects::PassivityEffectType::ApplyAbnormalityOnHit,
             25,
@@ -484,7 +640,7 @@ impl RuntimeCatalog {
         categories: &[i32],
         wanted: tera_assets::effects::PassivityEffectType,
         condition: i32,
-    ) -> Vec<(u32, f32)> {
+    ) -> Vec<PassiveTrigger> {
         let mut out = Vec::new();
         for &id in passivities {
             let Some(effect) = self.passivities.get(&id) else {
@@ -500,7 +656,16 @@ impl RuntimeCatalog {
             {
                 let abn_id = effect.value.round_ties_even() as u32;
                 if abn_id > 0 {
-                    out.push((abn_id, effect.prob.clamp(0.0, 1.0)));
+                    out.push(PassiveTrigger {
+                        passivity: id,
+                        event: wanted,
+                        abnormality: abn_id,
+                        chance: effect.prob.clamp(0.0, 1.0),
+                        condition: effect.condition,
+                        condition_value: effect.condition_value,
+                        other: effect.mob_size,
+                        once: effect.once,
+                    });
                 }
             }
         }
@@ -580,22 +745,15 @@ impl RuntimeCatalog {
         gain
     }
 
-    /// Abnormalities a hit puts on its target of `size`, a player without one (`LinkedEffect`,
-    /// type 156). Those of PvP gear need a player.
+    /// Abnormalities a hit puts on its target (`LinkedEffect`, type 156). Those of PvP gear need
+    /// a player ([`PassiveTrigger::other`]).
     pub fn passive_target_abnormalities_on_hit(
         &self,
         passivities: &[i32],
         categories: &[i32],
-        size: Option<crate::NpcSize>,
-    ) -> Vec<(u32, f32)> {
-        let meant = |id: &i32| {
-            self.passivities
-                .get(id)
-                .is_some_and(|effect| effect.mob_size.is_none_or(|wanted| wanted.includes(size)))
-        };
-        let passivities: Vec<_> = passivities.iter().copied().filter(meant).collect();
+    ) -> Vec<PassiveTrigger> {
         self.passive_abnormality_triggers(
-            &passivities,
+            passivities,
             categories,
             tera_assets::effects::PassivityEffectType::LinkedEffect,
             25,
@@ -628,6 +786,13 @@ impl RuntimeCatalog {
     /// Threat multiplier for matching skill categories (`SkillThreatScale`, type 164).
     pub fn passive_skill_threat_scale(&self, passivities: &[i32], categories: &[i32]) -> f64 {
         self.summed_shares(164, Some(25), passivities, categories)
+    }
+
+    /// What passivities make of the healing by an own skill with `categories`: the skill's (165)
+    /// and the healed character's (110) share one sum.
+    pub fn passive_own_healing(&self, passivities: &[i32], categories: &[i32]) -> f64 {
+        let received = self.summed_shares(110, Some(15), passivities, categories);
+        (self.passive_skill_heal_scale(passivities, categories) + received - 1.0).max(0.0)
     }
 
     /// `1 + Σ (value − 1)` of the method 3 passivities of one type for a skill: shares of the
@@ -774,28 +939,35 @@ mod tests {
             .passivities
             .insert(7, passive(7, 193, 1, 1.0, 33, Some(761)));
         let ids = [1, 2, 3, 4, 5, 6, 7];
+        let brought = |triggers: Vec<PassiveTrigger>| -> Vec<_> {
+            triggers
+                .iter()
+                .map(|trigger| (trigger.passivity, trigger.abnormality, trigger.chance))
+                .collect()
+        };
 
         assert_eq!(catalog.passive_block_damage_reduction(&ids), 650);
         assert_eq!(
-            catalog.passive_skill_abnormality_triggers(&ids, &[1002]),
-            vec![(21010, 1.0)]
+            brought(catalog.passive_skill_abnormality_triggers(&ids, &[1002])),
+            [(2, 21010, 1.0)]
         );
         assert_eq!(
-            catalog.passive_on_hit_abnormalities(&ids, &[1010]),
-            vec![(21160, 1.0)]
+            brought(catalog.passive_on_hit_abnormalities(&ids, &[1010])),
+            [(3, 21160, 1.0)]
         );
         catalog
             .passivities
             .insert(8, passive(8, 157, 4, 10_153_052.0, 25, None));
         assert_eq!(
-            catalog.passive_on_hit_abnormalities(&[8], &[1010]),
-            vec![(10_153_052, 1.0)],
+            brought(catalog.passive_on_hit_abnormalities(&[8], &[1010])),
+            [(8, 10_153_052, 1.0)],
             "no category: every landed hit"
         );
         let mut pvp = passive(15, 157, 4, 11_125.0, 25, None);
         pvp.mob_size = Some(crate::PassiveTarget::Player);
         catalog.passivities.insert(15, pvp);
-        assert!(catalog.passive_on_hit_abnormalities(&[15], &[]).is_empty());
+        let pvp = catalog.passive_on_hit_abnormalities(&[15], &[])[0];
+        assert!(pvp.meets(None) && !pvp.meets(Some(crate::NpcSize::Small)));
         assert_eq!(catalog.passive_stamina_on_hit(&ids, &[13013]), 5);
         assert_eq!(
             catalog.conditional_passive(5).map(|p| (p.kind, p.method)),
@@ -825,24 +997,29 @@ mod tests {
         let more = [8, 9, 10, 11, 12];
         assert!((catalog.passive_skill_range_scale(&more, &[8047]) - 1.25).abs() < 1e-6);
         assert_eq!(
-            catalog.passive_target_abnormalities_on_hit(&more, &[1001], None),
-            vec![(21120, 1.0)]
+            brought(catalog.passive_target_abnormalities_on_hit(&more, &[1001])),
+            [(9, 21120, 1.0)]
         );
         // Stagnant Tide is meant for players alone.
         let mut tide = passive(14, 156, 4, 18_806.0, 25, None);
         tide.mob_size = Some(crate::PassiveTarget::Player);
         catalog.passivities.insert(14, tide);
-        let brought = |size| {
-            catalog
-                .passive_target_abnormalities_on_hit(&[14], &[], size)
-                .len()
-        };
+        let tide = catalog.passive_target_abnormalities_on_hit(&[14], &[]);
         assert_eq!(
-            (brought(Some(crate::NpcSize::Large)), brought(None)),
-            (0, 1)
+            (
+                tide[0].meets(Some(crate::NpcSize::Large)),
+                tide[0].meets(None)
+            ),
+            (false, true)
         );
         assert!((catalog.passive_skill_threat_scale(&more, &[1017]) - 2.0).abs() < 1e-6);
         assert!((catalog.passive_skill_heal_scale(&more, &[7018]) - 1.2).abs() < 1e-6);
+        // "Healing skills affecting you increase by ..." joins the healer's 20%: x1.286.
+        catalog
+            .passivities
+            .insert(14, passive(14, 110, 3, 1.086, 15, None));
+        assert!((catalog.passive_own_healing(&[14], &[7018]) - 1.086).abs() < 1e-6);
+        assert!((catalog.passive_own_healing(&[11, 14], &[7018]) - 1.286).abs() < 1e-6);
         assert_eq!(catalog.conditional_passive(12).map(|p| p.kind), Some(167));
         // 25009 gives a tenth more MP.
         catalog
@@ -899,6 +1076,35 @@ mod tests {
     }
 
     #[test]
+    fn periodic_passivities_give_shares_and_flat_amounts() {
+        let mut catalog = RuntimeCatalog::default();
+        let every = |seconds, effect: Passivity| Passivity {
+            tick_interval: seconds,
+            ..effect
+        };
+        for effect in [
+            // "Recovers 1.2% of total HP every 5 seconds", "Replenishes 18 MP per 5".
+            every(5, passive(420_070, 51, 3, 0.012, 0, None)),
+            every(5, passive(40_180, 52, 2, 18.0, 0, None)),
+            every(5, passive(3, 52, 3, 0.065, 0, None)),
+            // Without an interval, or with a condition of another type, nothing happens.
+            passive(4, 51, 2, 10.0, 0, None),
+            every(5, passive(5, 51, 2, 10.0, 25, None)),
+        ] {
+            catalog.passivities.insert(effect.id, effect);
+        }
+        let parts = catalog.passive_regeneration(&[420_070, 40_180, 3, 4, 5]);
+        let amounts: Vec<_> = parts
+            .iter()
+            .map(|part| (part.hp, part.interval, part.amount(100_000)))
+            .collect();
+        assert_eq!(
+            amounts,
+            [(true, 5, 1_200), (false, 5, 18), (false, 5, 6_500)]
+        );
+    }
+
+    #[test]
     fn passivities_stretch_abnormalities_of_their_kind() {
         let temp = tempfile::tempdir().unwrap();
         std::fs::write(
@@ -916,6 +1122,18 @@ mod tests {
                 abnormality_kind: 19,
                 ..passive(2, 228, 2, 1.4, 0, None)
             },
+            Passivity {
+                abnormality_kind: 22406,
+                ..passive(3, 162, 3, 1.1, 25, Some(1022))
+            },
+            Passivity {
+                abnormality_kind: 22406,
+                ..passive(4, 162, 2, 0.2, 25, Some(1022))
+            },
+            Passivity {
+                abnormality_kind: 19,
+                ..passive(5, 228, 1, 0.7, 0, None)
+            },
         ] {
             catalog.passivities.insert(effect.id, effect);
         }
@@ -925,5 +1143,37 @@ mod tests {
         let received = |id| catalog.passive_received_duration(&[1, 2], id);
         assert!((received(2) - 1.4).abs() < 1e-6);
         assert_eq!(received(1), 1.0);
+        // Strength follows the same filters; a flat value counts for nothing.
+        let applied = |skill, id| catalog.passive_applied_strength(&[1, 3, 4], &[skill], id);
+        assert!((applied(1022, 1) - 1.1).abs() < 1e-6);
+        assert_eq!((applied(1022, 2), applied(1, 1)), (1.0, 1.0));
+        let received = |id| catalog.passive_received_strength(&[2, 5], id);
+        assert!((received(2) - 0.7).abs() < 1e-6);
+        assert_eq!(received(1), 1.0);
+    }
+
+    #[test]
+    fn hits_shorten_cooldowns_and_glyphs_strengthen_summons() {
+        let mut catalog = RuntimeCatalog::default();
+        for effect in [
+            // Measured Slice takes 2 s off Punishing Blow; a passivity without a known target.
+            passive(13_050, 182, 3, 2_000.0, 25, Some(3023)),
+            passive(9, 182, 2, 2_000.0, 25, Some(3023)),
+            passive(27_046, 227, 1, 0.25, 0, Some(8033)),
+            passive(27_047, 227, 2, 0.25, 0, Some(8033)),
+            passive(27_048, 227, 3, 0.25, 0, Some(8033)),
+            passive(27_069, 227, 3, 0.35, 0, Some(8033)),
+        ] {
+            catalog.passivities.insert(effect.id, effect);
+        }
+        let ids = [13_050, 9, 27_046, 27_047, 27_048, 27_069];
+        let cuts = catalog.passive_cooldown_cuts(&ids, &[3023]);
+        assert_eq!(cuts.len(), 1);
+        assert_eq!((cuts[0].category, cuts[0].milliseconds), (3026, 2_000));
+        assert_eq!(catalog.passive_cooldown_cuts(&ids, &[3003]), []);
+        let thrall = catalog.passive_summon_bonus(&ids, &[8033]);
+        assert!((thrall.damage - 1.25).abs() < 1e-6 && (thrall.defence - 1.25).abs() < 1e-6);
+        assert!((thrall.duration - 1.6).abs() < 1e-6);
+        assert_eq!(catalog.passive_summon_bonus(&ids, &[8025]).damage, 1.0);
     }
 }

@@ -131,10 +131,12 @@ pub(crate) struct IncomingStats {
     pub links: Vec<(tokio::time::Instant, LinkedStat, u32)>,
     pub skill_effects: Vec<(tokio::time::Instant, RunningEffect)>,
     pub immunities: Vec<(tokio::time::Instant, Immunity)>,
-    /// Conditional damage-taken passivities (see [`crate::passive_conditions`]).
+    /// Conditional passivities that change the hits it takes (see [`crate::passive_conditions`]).
     pub guards: Vec<tera_datacenter::ConditionalPassive>,
     /// Passivities that change the landing chance of debuffs (228).
     pub received: Vec<tera_datacenter::ReceivedAbnormality>,
+    /// What its passivities throw back of the damage it takes (203).
+    pub reflections: Vec<tera_datacenter::Reflection>,
     /// Share added to the resistance against reactions while a skill runs (passivity 74).
     pub skill_resistance: f64,
     /// Flat damage absorbed by a held block (`DamageReduction`, passivity 109).
@@ -210,6 +212,21 @@ impl IncomingStats {
             .collect()
     }
 
+    /// What an attacker of size `from` (`None` for a player) takes back from a hit for `damage`
+    /// on the character with `hp`: the shares add up, and neither the hit nor its reflection
+    /// counts for more than the HP that are left. Shields and immunities of the character do not
+    /// lower it.
+    pub fn reflected(&self, from: Option<tera_datacenter::NpcSize>, damage: i64, hp: i64) -> i64 {
+        let share: f32 = self
+            .reflections
+            .iter()
+            .filter(|part| part.from.is_none_or(|wanted| wanted.includes(from)))
+            .map(|part| part.share)
+            .sum();
+        // Single precision, as the values are authored: 6% of 10,000 are 600.
+        ((damage.min(hp) as f32 * share) as i64).clamp(0, hp.max(0))
+    }
+
     /// Damage a held block absorbs from an attack with `categories`.
     pub fn block_value(&self, categories: &[i32]) -> f64 {
         let now = tokio::time::Instant::now();
@@ -280,6 +297,27 @@ mod tests {
         // Stacked reductions never turn the value negative.
         stats.block_scales = vec![scale(1, -1.4, &[])];
         assert_eq!(stats.block_value(&[]), 0.0);
+    }
+
+    #[test]
+    fn reflected_damage_adds_shares_and_stays_within_the_hp() {
+        let part = |share, from| tera_datacenter::Reflection { from, share };
+        let mut stats = IncomingStats {
+            reflections: vec![part(0.15, None)],
+            ..IncomingStats::default()
+        };
+        let wolf = Some(tera_datacenter::NpcSize::Medium);
+        // "Reflects 15% of damage to the attacker."
+        assert_eq!(stats.reflected(wolf, 10_000, 50_000), 1_500);
+        assert_eq!(stats.reflected(wolf, 10_000, 4_000), 600);
+        // PvP gear reflects the hits of players only.
+        let player = Some(tera_datacenter::PassiveTarget::Player);
+        stats.reflections.push(part(0.06, player));
+        assert_eq!(stats.reflected(wolf, 10_000, 50_000), 1_500);
+        assert_eq!(stats.reflected(None, 10_000, 50_000), 2_100);
+        stats.reflections = vec![part(3.0, None)];
+        assert_eq!(stats.reflected(wolf, 10_000, 4_000), 4_000);
+        assert_eq!(IncomingStats::default().reflected(None, 10_000, 4_000), 0);
     }
 
     #[test]

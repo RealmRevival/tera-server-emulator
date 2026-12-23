@@ -169,6 +169,17 @@ pub struct StatEffect {
     pub stat_link: Option<StatLink>,
 }
 
+impl StatEffect {
+    /// The effect with `strength` times its value, which counts before the method: 1.1 makes
+    /// 1.32 of a share of 1.2. What it draws from its caster stays.
+    pub fn strengthened(self, strength: f64) -> Self {
+        Self {
+            value: (f64::from(self.value) * strength) as f32,
+            ..self
+        }
+    }
+}
+
 /// An abnormality effect read when its holder uses a skill, deals a hit or is hit, instead of
 /// changing a stat: damage taken (`AbnormalityEffect` type 104), healing received (105),
 /// damage dealt (162), critical chance (167) and MP cost (230).
@@ -229,6 +240,17 @@ impl AbnormalityTick {
             interval.min(lasts)
         } else {
             interval
+        }
+    }
+
+    /// The same tick with HP and MP changes `strength` times as strong. The bounds stay.
+    pub fn strengthened(self, strength: f64) -> Self {
+        match self.resource {
+            TickResource::Hp | TickResource::Mp => Self {
+                value: (f64::from(self.value) * strength) as f32,
+                ..self
+            },
+            TickResource::Stamina => self,
         }
     }
 

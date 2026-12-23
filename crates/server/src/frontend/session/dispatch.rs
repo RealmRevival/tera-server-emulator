@@ -189,6 +189,7 @@ pub(crate) async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Resu
                         .chain(crate::quests::timed::next_check(active))
                         .min()
                         .filter(|_| active.entered());
+                    let regeneration_deadline = active.regeneration_deadline();
                     tokio::select! {
                         packet = &mut frame => break packet?,
                         Some(message) = active.inbox.recv() => {
@@ -219,13 +220,14 @@ pub(crate) async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Resu
                                         _ => combat::update_stance(&ctx.npcs, active)?,
                                     }
                                 }
-                                online::WorkEvent::Abnormality { origin, radius, id, duration_ms, links }
+                                online::WorkEvent::Abnormality { origin, radius, id, duration_ms, strength, links }
                                     if active.vitals().hp > 0
                                         && npcs::dist_sq_2d(active.published_place(), origin) <= radius * radius =>
                                 {
                                     // Its hit comes first here too.
                                     send_queued(&mut session.out, active).await?;
-                                    active.receive_abnormality(id, duration_ms, links)?
+                                    let potency = world::Potency { strength, ..Default::default() };
+                                    active.receive_abnormality(id, duration_ms, potency, links)?
                                 }
                                 online::WorkEvent::TerritoryAbnormality { id, duration_ms }
                                     if active.vitals().hp > 0 =>
@@ -366,6 +368,9 @@ pub(crate) async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Resu
                         }
                         _ = wait_until(abnormality_deadline) => {
                             session.out.send_all(active.expire_abnormalities()?).await?;
+                        }
+                        _ = wait_until(regeneration_deadline) => {
+                            session.out.send_all(active.regenerate()?).await?;
                         }
                         _ = wait_until(quest_deadline) => {
                             let mut frames = crate::quests::escort::tick(ctx.db.clone(), ctx.catalog.clone(), &ctx.npcs, active).await?;

@@ -27,6 +27,7 @@ mod gear;
 pub use gear::WornItem;
 mod journal;
 mod load;
+mod passive_triggers;
 mod passivities;
 mod quest_types;
 use quest_types::JournalObjective;
@@ -41,7 +42,11 @@ pub use abnormalities::{
     FollowUpTime, HpChange, SkillEffect, StatEffect, StatLink, TickResource,
 };
 pub(crate) use gear::{EnchantEffect, EnchantProfile, EquipmentSet, GearStat, SetEffect, StatRate};
-pub use passivities::{ConditionalPassive, HitRestore, ReceivedAbnormality, SkillCosts};
+pub use passive_triggers::PassiveTrigger;
+pub use passivities::{
+    ConditionalPassive, CooldownCut, HitRestore, PassiveRegeneration, ReceivedAbnormality,
+    Reflection, SkillCosts, SummonBonus,
+};
 pub(crate) use passivities::{Crest, Passivity};
 pub use services::{
     FlightPath, FlightStage, FlightStep, TeleportCondition, TeleportDestination,

@@ -147,12 +147,19 @@ impl Visit {
     pub(crate) fn stat_sheet(&self) -> StatSheet {
         let base = self.base_stat_sheet();
         let mut sheet = base;
+        let effects: Vec<_> = self
+            .running_abnormalities()
+            .flat_map(|(id, _, stacks)| {
+                let strength = self.abnormalities.strength(id);
+                let effects = self.catalog.abnormality_stat_effects(id);
+                effects
+                    .iter()
+                    .map(move |effect| (effect.strengthened(strength), stacks))
+            })
+            .collect();
         sheet.apply(
             &self.class_stat_sheet(),
-            self.running_abnormalities().flat_map(|(id, _, stacks)| {
-                let effects = self.catalog.abnormality_stat_effects(id);
-                effects.iter().map(move |effect| (effect, stacks))
-            }),
+            effects.iter().map(|(effect, stacks)| (effect, *stacks)),
         );
         sheet.apply_links(
             self.running_links()
@@ -322,6 +329,7 @@ impl Visit {
         .await?;
         self.sync_max_vitals();
         self.sync_combat_stats();
+        self.sync_regeneration();
         Ok(())
     }
 
@@ -380,12 +388,13 @@ impl Visit {
             guards: passivities
                 .iter()
                 .filter_map(|&id| self.catalog.conditional_passive(id))
-                .filter(|passive| matches!(passive.kind, 102 | 103 | 113))
+                .filter(|passive| matches!(passive.kind, 102 | 103 | 105 | 111 | 113))
                 .collect(),
             received: self
                 .catalog
                 .received_abnormalities(&passivities, 3)
                 .collect(),
+            reflections: self.catalog.passive_reflections(&passivities),
             skill_resistance: self.catalog.passive_skill_resistance(&passivities) - 1.0,
             block_damage_reduction: self.catalog.passive_block_damage_reduction(&passivities),
             block_scales: self
@@ -408,10 +417,11 @@ impl Visit {
             effects: self
                 .running_abnormalities()
                 .flat_map(|(id, until, stacks)| {
+                    let strength = self.abnormalities.strength(id);
                     self.catalog
                         .abnormality_stat_effects(id)
                         .iter()
-                        .map(move |&effect| (until, effect, stacks))
+                        .map(move |effect| (until, effect.strengthened(strength), stacks))
                 })
                 .collect(),
             links: self.running_links(),

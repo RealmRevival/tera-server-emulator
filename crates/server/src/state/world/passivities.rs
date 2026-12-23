@@ -1,0 +1,249 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+//! Passivities that work when something happens to the character.
+
+use super::*;
+use crate::{
+    abnormality_rules::stretched,
+    damage::{Roll, SplitMix},
+    game::{
+        landing::{Attempt, Verdict},
+        passive_triggers,
+        reactions::Reaction,
+    },
+    stat_sheet::linked_stats,
+};
+use tera_assets::effects::PassivityEffectType as Effect;
+use tera_datacenter::{PassiveRegeneration, PassiveTrigger};
+
+/// HP and MP that passivities give back at intervals (51, 52).
+#[derive(Default)]
+pub(super) struct Regeneration {
+    /// The passivities, with the beats each has counted since it last gave something.
+    parts: Vec<(PassiveRegeneration, u32)>,
+    next_beat: Option<tokio::time::Instant>,
+}
+
+impl Regeneration {
+    /// Intervals are counted in beats of the character.
+    const BEAT: Duration = Duration::from_secs(1);
+
+    /// The gains due at this beat for a character with `vitals`, in HP and MP.
+    fn beat(&mut self, vitals: &Vitals) -> (i64, i64) {
+        let health = vitals.hp as f64 / vitals.max_hp.max(1) as f64;
+        let mut gains = (0, 0);
+        for (part, beats) in &mut self.parts {
+            *beats += 1;
+            if *beats < part.interval {
+                continue;
+            }
+            *beats = 0;
+            if part.below.is_some_and(|below| health >= f64::from(below)) {
+                continue;
+            }
+            if part.hp {
+                gains.0 += part.amount(vitals.max_hp);
+            } else {
+                gains.1 += part.amount(i64::from(vitals.max_mp));
+            }
+        }
+        gains
+    }
+}
+
+impl Visit {
+    /// Takes over the periodic passivities the character has now. Those it had before start to
+    /// count anew when any of them changed.
+    pub(super) fn sync_regeneration(&mut self) {
+        let parts = self
+            .catalog
+            .passive_regeneration(&self.active_passivity_ids());
+        if parts
+            .iter()
+            .eq(self.regeneration.parts.iter().map(|(part, _)| part))
+        {
+            return;
+        }
+        self.regeneration.next_beat =
+            (!parts.is_empty()).then(|| tokio::time::Instant::now() + Regeneration::BEAT);
+        self.regeneration.parts = parts.into_iter().map(|part| (part, 0)).collect();
+    }
+
+    /// The character's beat starts now: it has just arrived in a zone.
+    pub(super) fn resume_regeneration(&mut self) {
+        self.sync_regeneration();
+        if let Some(beat) = &mut self.regeneration.next_beat {
+            *beat = tokio::time::Instant::now() + Regeneration::BEAT;
+        }
+    }
+
+    /// When periodic passivities count their next beat; never while the client loads a zone.
+    pub fn regeneration_deadline(&self) -> Option<tokio::time::Instant> {
+        self.regeneration.next_beat.filter(|_| self.entered())
+    }
+
+    /// Counts the beats due and gives what periodic passivities promise. The dead get nothing,
+    /// and their beats do not count.
+    pub fn regenerate(&mut self) -> io::Result<Vec<Vec<u8>>> {
+        let mut frames = Vec::new();
+        let now = tokio::time::Instant::now();
+        while let Some(beat) = self.regeneration_deadline().filter(|&beat| beat <= now) {
+            self.regeneration.next_beat = Some(beat + Regeneration::BEAT);
+            let vitals = self.vitals();
+            // On a Pegasus everything that changes HP pauses, as periodic damage does.
+            if vitals.hp <= 0 || self.flying() {
+                continue;
+            }
+            let (hp, mp) = self.regeneration.beat(&vitals);
+            if (hp > 0 && vitals.hp < vitals.max_hp) || (mp > 0 && vitals.mp < vitals.max_mp) {
+                let given = self.change_vitals(|vitals| {
+                    vitals.hp = (vitals.hp + hp).min(vitals.max_hp.max(vitals.hp));
+                    let most = i64::from(vitals.max_mp.max(vitals.mp));
+                    vitals.mp = (i64::from(vitals.mp) + mp).min(most) as i32;
+                })?;
+                frames.extend(given.into_iter().flatten());
+            }
+        }
+        Ok(frames)
+    }
+
+    /// Puts the abnormalities of `triggers` on the character, each by its chance and unless its
+    /// passivity rests.
+    pub(crate) fn fire_triggers(
+        &mut self,
+        triggers: impl IntoIterator<Item = PassiveTrigger>,
+        roll: &mut impl Roll,
+    ) -> io::Result<Vec<Vec<u8>>> {
+        let mut frames = Vec::new();
+        for trigger in triggers {
+            if self.vitals().hp > 0 && self.combat.trigger_fires(&trigger, roll) {
+                frames.extend(self.receive_own(trigger.abnormality, roll)?);
+            }
+        }
+        Ok(frames)
+    }
+
+    /// Puts abnormality `id` of an own skill with `categories` on the character. Passivities may
+    /// strengthen and stretch it (110, 162, 163, 165).
+    pub(crate) fn receive_from_skill(
+        &mut self,
+        id: u32,
+        categories: &[i32],
+    ) -> io::Result<Vec<Vec<u8>>> {
+        let Some(duration_ms) = self.catalog.abnormality_duration(id) else {
+            return Ok(Vec::new());
+        };
+        let passivities = self.active_passivity_ids();
+        let catalog = &self.catalog;
+        let potency = Potency {
+            strength: catalog.passive_applied_strength(&passivities, categories, id),
+            healing: catalog.passive_own_healing(&passivities, categories),
+        };
+        let mut time = catalog.passive_applied_duration(&passivities, categories, id);
+        if catalog.abnormality_is_buff(id) {
+            // Buffs never last less than their time.
+            time = time.max(1.0);
+        }
+        let duration_ms = stretched(duration_ms, time);
+        let links = linked_stats(self.catalog.abnormality_stat_effects(id), || {
+            self.stat_sheet()
+        });
+        self.receive_abnormality(id, duration_ms, potency, links)
+    }
+
+    /// Puts abnormality `id` of an own passivity on the character. A debuff has to land like
+    /// that of anyone else.
+    fn receive_own(&mut self, id: u32, roll: &mut impl Roll) -> io::Result<Vec<Vec<u8>>> {
+        let Some(duration_ms) = self.catalog.abnormality_duration(id) else {
+            return Ok(Vec::new());
+        };
+        let strength = tera_assets::class_reactions(self.character().Class).abnormality_strength;
+        let attempt = Attempt {
+            id,
+            landing: Default::default(),
+            strength: [strength; 4],
+            shift: Default::default(),
+            crowd: 1.0,
+        };
+        let verdict = self
+            .online
+            .lock()
+            .players
+            .get(&self.character().Id)
+            .map(|player| {
+                let down = player.is_down(Instant::now());
+                player.judge_landing(&self.catalog, &attempt, down, roll)
+            });
+        match verdict {
+            Some(Verdict::Lands(time)) => self.apply_abnormality(id, stretched(duration_ms, time)),
+            _ => Ok(Vec::new()),
+        }
+    }
+
+    /// The character has entered combat.
+    pub(super) fn combat_started(&mut self) -> io::Result<Vec<Vec<u8>>> {
+        self.answer(&[Effect::AbnormalityOnCombat], |trigger| {
+            trigger.condition == 0
+        })
+    }
+
+    /// A hit has staggered the character or thrown it down.
+    pub(crate) fn reaction_started(&mut self, reaction: &Reaction) -> io::Result<Vec<Vec<u8>>> {
+        self.answer(&[Effect::AbnormalityOnReaction], |trigger| {
+            passive_triggers::answers_reaction(trigger, reaction.kind(), reaction.by)
+        })
+    }
+
+    fn answer(
+        &mut self,
+        events: &[Effect],
+        holds: impl Fn(&PassiveTrigger) -> bool,
+    ) -> io::Result<Vec<Vec<u8>>> {
+        let mut triggers = self
+            .catalog
+            .passive_triggers(&self.active_passivity_ids(), &[], events);
+        triggers.retain(holds);
+        if triggers.is_empty() {
+            return Ok(Vec::new());
+        }
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |since| since.as_nanos() as u64);
+        self.fire_triggers(triggers, &mut SplitMix(nanos ^ self.game_id()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn each_passivity_counts_its_own_beats() {
+        let part = |passivity, hp, method, value, interval, below| PassiveRegeneration {
+            passivity,
+            hp,
+            method,
+            value,
+            interval,
+            below,
+        };
+        let mut regeneration = Regeneration {
+            parts: vec![
+                (part(1, true, 3, 0.012, 5, None), 0),
+                (part(2, false, 2, 18.0, 2, None), 0),
+                (part(3, true, 2, 7.0, 1, Some(0.5)), 0),
+            ],
+            next_beat: None,
+        };
+        let vitals = |hp| Vitals {
+            hp,
+            max_hp: 100_000,
+            mp: 0,
+            max_mp: 1_000,
+        };
+        let gains: Vec<_> = (0..5).map(|_| regeneration.beat(&vitals(90_000))).collect();
+        assert_eq!(gains, [(0, 0), (0, 18), (0, 0), (0, 18), (1_200, 0)]);
+        // The last one works below half of the HP, at every beat.
+        assert_eq!(regeneration.beat(&vitals(49_000)), (7, 18));
+        assert_eq!(regeneration.beat(&vitals(50_000)), (0, 0));
+    }
+}

@@ -186,12 +186,13 @@ Everything below passes headless or encrypted loopback tests but has not been co
 - [ ] The level gap of the critical chance for attacking monsters and between players, and the level compensation of some dungeons.
 - [x] Abnormalities on the attack, defence, critical stats, run and attack speed of monsters.
 - [ ] Buffs monsters give themselves with their skills, and changes of their maximum HP.
-- [ ] Knockdowns (condition 2) and damage taken (15, 21) end abnormalities of monsters only, not of players. Debuffs of PvP gear (passivity 156 against players) in duels.
+- [ ] Knockdowns (condition 2) and damage taken (15, 21) end abnormalities of monsters only, not of players.
 - [ ] Such stats for the bosses only GF has (no source).
 - [ ] Physical and magical attack and defence of the bosses only GF has (no source).
 - [ ] After #96: the 22 of 40 abnormalities that scale with a stat of the caster and are not in yet (periodic damage, healing, shields, damage multipliers). After #94: attacks with several possible successors (454, the tables hold one).
 - [ ] Masterwork stat bonuses (need state per item), and the base value record the client reads for Mahtnan and Frost Flower gear.
-- [ ] Passivity conditions on the kind of reaction (stagger, knockdown), abnormalities of the target and critical hits taken; internal cooldowns. The strength of applied and received abnormalities (162, 228), damage reflection (203), HP and MP over time from gear (51, 52), critical resistance (105, 111), healing received (110, 169) and summon bonuses (227).
+- [ ] Passivity conditions 11 and 21 on the kind of reaction (stagger, knockdown), abnormalities of the target, value 7 of the knockdown triggers (208), and the triggers 106, 107 (hits taken) and 206 (resurrection). Passivities of cards and EP.
+- [ ] Healing spells (at once, and for others) with heal power (168) and its multiplier (169). Only what skills heal over time on their caster works.
 - [ ] Validate damage formulas, rounding, per-NPC critical stats, effect stacking and further glyph and abnormality types against GF evidence. [Hardcoded value audit](docs/GENERALIZATION.md#hardcoded-value-audit-2026-12-03)
 
 ## Quests and world content

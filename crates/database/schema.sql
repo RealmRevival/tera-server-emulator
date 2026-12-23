@@ -368,3 +368,9 @@ CREATE TABLE IF NOT EXISTS guild_departures (
     character_id INTEGER PRIMARY KEY REFERENCES characters(id) ON DELETE CASCADE,
     left_at INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS character_passivity_cooldowns (
+    character_id INTEGER NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+    passivity_id INTEGER NOT NULL,
+    remaining_ms INTEGER NOT NULL,
+    PRIMARY KEY (character_id, passivity_id)
+);

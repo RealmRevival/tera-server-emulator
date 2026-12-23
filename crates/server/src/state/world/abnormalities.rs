@@ -19,6 +19,26 @@ struct Ended {
     stacks: u32,
 }
 
+impl Abnormalities {
+    /// Notes what passivities make of `id`, from its beginning or its latest refresh. Returns
+    /// whether that changed.
+    fn strengthen(&mut self, id: u32, potency: Potency) -> bool {
+        let before = if potency == Potency::default() {
+            self.potency.remove(&id)
+        } else {
+            self.potency.insert(id, potency)
+        };
+        before.unwrap_or_default() != potency
+    }
+
+    /// Multiplier of what the running abnormality `id` does to stats and over time.
+    pub(super) fn strength(&self, id: u32) -> f64 {
+        self.potency
+            .get(&id)
+            .map_or(1.0, |potency| potency.strength)
+    }
+}
+
 impl Visit {
     /// Puts an abnormality of the character's own on it, or refreshes it. The rules of its kind
     /// may refuse it.
@@ -26,14 +46,16 @@ impl Visit {
         let links = linked_stats(self.catalog.abnormality_stat_effects(id), || {
             self.stat_sheet()
         });
-        self.receive_abnormality(id, duration_ms, links)
+        self.receive_abnormality(id, duration_ms, Potency::default(), links)
     }
 
-    /// The same for one of another creature, which `links` draws on.
+    /// The same for one that passivities change (`potency`) or that draws on the stats of its
+    /// caster (`links`). What it brings along keeps its own values.
     pub(crate) fn receive_abnormality(
         &mut self,
         id: u32,
         duration_ms: u64,
+        potency: Potency,
         links: Vec<LinkedStat>,
     ) -> io::Result<Vec<Vec<u8>>> {
         let now = tokio::time::Instant::now();
@@ -46,25 +68,34 @@ impl Visit {
         {
             frames.extend(self.expire_abnormalities()?);
         }
-        frames.extend(self.start_abnormality(id, duration_ms, links, 0)?);
+        frames.extend(self.start_abnormality(id, duration_ms, potency, links, 0)?);
         self.start_follow_ups(&mut frames)?;
         Ok(frames)
     }
 
-    /// What the character's passivities make of the time abnormality `id` runs.
-    fn received_duration(&self, id: u32) -> f64 {
-        self.catalog
-            .passive_received_duration(&self.active_passivity_ids(), id)
+    /// What the character's passivities (228) make of the time and strength of abnormality `id`.
+    fn received(&self, id: u32) -> (f64, f64) {
+        let passivities = self.active_passivity_ids();
+        (
+            self.catalog.passive_received_duration(&passivities, id),
+            self.catalog.passive_received_strength(&passivities, id),
+        )
     }
 
     fn start_abnormality(
         &mut self,
         id: u32,
         duration_ms: u64,
+        potency: Potency,
         links: Vec<LinkedStat>,
         depth: usize,
     ) -> io::Result<Vec<Vec<u8>>> {
-        let duration_ms = rules::stretched(duration_ms, self.received_duration(id));
+        let (time, strength) = self.received(id);
+        let duration_ms = rules::stretched(duration_ms, time);
+        let potency = Potency {
+            strength: potency.strength * strength,
+            ..potency
+        };
         let begin = tokio::time::Instant::now();
         let Some(deadline) = begin.checked_add(Duration::from_millis(duration_ms)) else {
             return Ok(Vec::new());
@@ -77,7 +108,9 @@ impl Visit {
         let holder = (self.character().Level.max(1), self.combat.in_combat());
         let replaces = match rules::admit(&catalog, &running, id, holder) {
             Admission::Refused => return Ok(Vec::new()),
-            Admission::Refresh => return self.refresh_abnormality(id, deadline, links, depth),
+            Admission::Refresh => {
+                return self.refresh_abnormality(id, deadline, potency, links, depth);
+            }
             Admission::Begin { replaces } => replaces,
         };
         let active = &self.abnormalities.active;
@@ -92,6 +125,7 @@ impl Visit {
         self.abnormalities.active.insert(id, deadline);
         self.abnormalities.levels.insert(id, stacks);
         self.abnormalities.links.set(id, links);
+        self.abnormalities.strengthen(id, potency);
         self.schedule_abnormality_ticks(id, begin, deadline);
         self.achievement_events
             .push(crate::achievements::Event::Abnormality(id));
@@ -120,6 +154,7 @@ impl Visit {
         &mut self,
         id: u32,
         deadline: tokio::time::Instant,
+        potency: Potency,
         links: Vec<LinkedStat>,
         depth: usize,
     ) -> io::Result<Vec<Vec<u8>>> {
@@ -130,6 +165,7 @@ impl Visit {
             .insert(id, before.max((before + 1).min(rule.max_stacks)));
         let linked = !links.is_empty();
         self.abnormalities.links.set(id, links);
+        let changed = self.abnormalities.strengthen(id, potency);
         self.achievement_events
             .push(crate::achievements::Event::Abnormality(id));
         self.fill_shield(id);
@@ -151,7 +187,7 @@ impl Visit {
         frames.push(self.abnormality_refresh(id, until)?);
         self.publish_party_buffs()?;
         if self.abnormality_changes_stats(id) {
-            if linked || self.abnormality_stacks(id) != before {
+            if linked || changed || self.abnormality_stacks(id) != before {
                 frames.extend(self.refresh_stats()?);
             } else {
                 // The effects other actors' hits read last longer now.
@@ -176,6 +212,7 @@ impl Visit {
                 frames.extend(self.start_abnormality(
                     companion.abnormality_id,
                     duration,
+                    Potency::default(),
                     Vec::new(),
                     depth + 1,
                 )?);
@@ -190,6 +227,7 @@ impl Visit {
                 frames.extend(self.start_abnormality(
                     trigger.abnormality_id,
                     duration,
+                    Potency::default(),
                     Vec::new(),
                     depth + 1,
                 )?);
@@ -224,6 +262,7 @@ impl Visit {
                     frames.extend(self.start_abnormality(
                         follow_up.abnormality_id,
                         duration,
+                        Potency::default(),
                         Vec::new(),
                         0,
                     )?);
@@ -334,7 +373,7 @@ impl Visit {
     /// Applies the due changes of periodic effects, each with its stacks, in one vitals update.
     fn apply_ticks(
         &mut self,
-        ticks: &[(tera_datacenter::AbnormalityTick, u32)],
+        ticks: &[(tera_datacenter::AbnormalityTick, u32, Potency)],
     ) -> io::Result<Vec<Vec<u8>>> {
         let mut vitals = self.vitals();
         if ticks.is_empty() || vitals.hp <= 0 {
@@ -347,7 +386,8 @@ impl Visit {
         let mut frames = Vec::new();
         let mut stamina_delta = 0_i32;
         let mut hurt = false;
-        for &(tick, stacks) in ticks {
+        for &(tick, stacks, potency) in ticks {
+            let tick = tick.strengthened(potency.strength);
             match tick.resource {
                 tera_datacenter::TickResource::Hp => {
                     let mut change = tick.amount(vitals.max_hp, stacks);
@@ -355,7 +395,8 @@ impl Visit {
                         change = change.max(0);
                     }
                     if change > 0 {
-                        let healed = (change as f64 * heal_received).round() as i64;
+                        let healed =
+                            (change as f64 * heal_received * potency.healing).round() as i64;
                         vitals.hp = vitals.hp.saturating_add(healed).min(vitals.max_hp);
                     } else if change < 0 {
                         let (damage, absorbed) =
@@ -410,6 +451,7 @@ impl Visit {
         let Abnormalities {
             active,
             levels,
+            potency,
             ticks,
             ..
         } = &mut self.abnormalities;
@@ -421,7 +463,11 @@ impl Visit {
                 return false;
             };
             while *next <= now && *next <= until {
-                due.push((*tick, levels.get(&id).copied().unwrap_or(1)));
+                due.push((
+                    *tick,
+                    levels.get(&id).copied().unwrap_or(1),
+                    potency.get(&id).copied().unwrap_or_default(),
+                ));
                 *next += tick.interval();
             }
             true
@@ -536,13 +582,15 @@ impl Visit {
         self.cancel_abnormalities_by_skill(CancelCondition::SkillEnded, &skill.categories)
     }
 
-    /// Ends the abnormalities that do not last into combat, or not beyond it.
+    /// Ends the abnormalities that do not last into combat, or not beyond it. Passivities may
+    /// bring others when combat starts.
     pub(crate) fn stance_changed(&mut self, combat: bool) -> io::Result<Vec<Vec<u8>>> {
         if !combat {
             return self.cancel_abnormalities(CancelCondition::CombatEnded);
         }
         let mut frames = self.cancel_abnormalities(CancelCondition::CombatStarted)?;
         frames.extend(self.cancel_abnormalities(CancelCondition::CombatStartedForced)?);
+        frames.extend(self.combat_started()?);
         Ok(frames)
     }
 
@@ -646,6 +694,13 @@ impl Visit {
                 .levels
                 .insert(saved.id, saved.stacks.max(1));
             self.abnormalities.links.set(saved.id, Vec::new());
+            // What the skill of its caster added is not kept.
+            let (_, strength) = self.received(saved.id);
+            let potency = Potency {
+                strength,
+                ..Potency::default()
+            };
+            self.abnormalities.strengthen(saved.id, potency);
             self.schedule_abnormality_ticks(saved.id, now, until);
             self.note_mp_cost(saved.id);
         }
@@ -913,6 +968,7 @@ impl Visit {
         self.abnormalities.territorial.remove(&id);
         let stacks = self.abnormalities.levels.remove(&id).unwrap_or(1);
         self.abnormalities.links.remove(id);
+        self.abnormalities.potency.remove(&id);
         self.abnormalities
             .ticks
             .retain(|&(tick_id, _), _| tick_id != id);

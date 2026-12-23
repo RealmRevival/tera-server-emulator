@@ -38,6 +38,7 @@ mod abnormalities;
 mod flight;
 mod movement;
 pub(crate) use movement::FALL_SPEED;
+mod passivities;
 mod presence;
 mod progression;
 mod settings;
@@ -106,6 +107,7 @@ pub struct Visit {
     pub(crate) encounter_deadline: Option<tokio::time::Instant>,
     pub mount_id: u32,
     abnormalities: Abnormalities,
+    regeneration: passivities::Regeneration,
     pub follower_tick: Option<tokio::time::Instant>,
     /// When the time of the companion that is out is over.
     pub companion_leaves_at: Option<tokio::time::Instant>,
@@ -148,6 +150,24 @@ pub fn player_template_id(race: i32, gender: i32, class: i32) -> u32 {
     (10_000 + (i64::from(race) * 2 + i64::from(gender) + 1) * 100 + i64::from(class) + 1) as u32
 }
 
+/// What passivities make of an abnormality on the character.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Potency {
+    /// Multiplier of its stat changes and of what it does to HP and MP over time (162, 228).
+    pub strength: f64,
+    /// Multiplier of the HP it gives over time (110, 165).
+    pub healing: f64,
+}
+
+impl Default for Potency {
+    fn default() -> Self {
+        Self {
+            strength: 1.0,
+            healing: 1.0,
+        }
+    }
+}
+
 /// The running abnormalities of the character.
 #[derive(Default)]
 pub(super) struct Abnormalities {
@@ -157,6 +177,8 @@ pub(super) struct Abnormalities {
     pub(super) levels: HashMap<u32, u32>,
     /// What they draw from the stats of their casters.
     pub(super) links: crate::stat_sheet::StatLinks,
+    /// What passivities make of a running abnormality, where they change it.
+    pub(super) potency: HashMap<u32, Potency>,
     /// Next due time of each periodic HP/MP effect, keyed by abnormality and effect index.
     pub(super) ticks: HashMap<(u32, usize), tokio::time::Instant>,
     /// What ended abnormalities leave behind, started once the current change is complete.
@@ -295,6 +317,8 @@ struct Farewell {
     gold: u32,
     /// Party drops the session had not received yet; they go back on the ground.
     drops: Vec<crate::npcs::LootDrop>,
+    /// Passivities that rest, saved along with the abnormalities.
+    resting: Vec<(i32, i64)>,
 }
 
 impl Farewell {
@@ -339,7 +363,9 @@ impl Farewell {
             }
         };
         let saved = saved.and_then(|()| match &self.abnormalities {
-            Some(abnormalities) => db.save_abnormalities(self.id, abnormalities),
+            Some(abnormalities) => db
+                .save_abnormalities(self.id, abnormalities)
+                .and_then(|()| db.save_passivity_cooldowns(self.id, &self.resting)),
             None => Ok(()),
         });
         if let Err(e) = saved {
@@ -424,6 +450,7 @@ impl Visit {
             abnormalities,
             gold,
             drops,
+            resting: self.combat.resting_passivities(),
         }
     }
 }
@@ -494,6 +521,10 @@ impl Visit {
                 .abnormalities(id)
                 .inspect_err(|_| store.release(id))
                 .map_err(io::Error::other)?;
+            let resting = store
+                .passivity_cooldowns(id)
+                .inspect_err(|_| store.release(id))
+                .map_err(io::Error::other)?;
             let (mailbox, inbox) = mpsc::channel(64);
             let (work_mailbox, work_inbox) = mpsc::channel(64);
             let tag = store
@@ -536,6 +567,7 @@ impl Visit {
                 encounter_deadline: None,
                 mount_id: 0,
                 abnormalities: Abnormalities::default(),
+                regeneration: Default::default(),
                 follower_tick: None,
                 companion_leaves_at: None,
                 startable: None,
@@ -559,6 +591,7 @@ impl Visit {
                 closed: false,
             };
             visit.restore_abnormalities(abnormalities);
+            visit.combat.rest_passivities(&resting);
             Ok(Some(visit))
         })
         .await
@@ -847,6 +880,7 @@ impl Visit {
                     .encode()?,
                 ];
                 frames.extend(self.show_abnormalities()?);
+                self.resume_regeneration();
                 Ok(frames)
             }
             opcode::C_PLAYER_LOCATION if self.entered() => {

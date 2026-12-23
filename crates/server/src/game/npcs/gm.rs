@@ -86,7 +86,7 @@ impl NpcRegistry {
             .collect();
         for &id in &ids {
             if action == GmNpcAction::Kill {
-                self.kill_npc(online, id, now);
+                self.kill_npc(online, id, None, now);
                 continue;
             }
             let Some(npc) = self.npcs.get_mut(&id) else {

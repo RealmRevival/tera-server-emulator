@@ -993,6 +993,7 @@ fn abnormalities_change_the_type_stats_of_an_npc() {
         now: Instant::now(),
         source: id,
         caster: None,
+        strength: 1.0,
     };
     assert!(!npc.apply_abnormality(1, 60_000, by).is_empty());
     let attacker = crate::damage::Attacker::npc(3203, 1000, 73, 0.0, true)
@@ -1059,6 +1060,7 @@ impl Afflicted {
             now: Instant::now(),
             source: 1,
             caster: None,
+            strength: 1.0,
         };
         assert!(
             !self
@@ -1300,6 +1302,7 @@ fn a_knockdown_ends_roots_and_a_stagger_does_not() {
             strength: 1.0e9,
             level: 1,
             size: None,
+            enraged: false,
             shift: Default::default(),
             critical: false,
             categories: &[],
@@ -1318,6 +1321,7 @@ fn a_knockdown_ends_roots_and_a_stagger_does_not() {
         now: Instant::now(),
         source: 1,
         caster: None,
+        strength: 1.0,
     };
     let frames = monster.npc().apply_abnormality(300_200, 60_000, by);
     let opcodes: Vec<_> = frames
@@ -1370,6 +1374,7 @@ fn a_boss_refuses_slows_but_not_a_cut_of_its_defence() {
             source: 1,
             caster_stats: None,
             duration_scale: 1.0,
+            strength_scale: 1.0,
         };
         let mut roll = crate::damage::SplitMix(1);
         let landed = boss.registry.apply_skill_abnormality(
@@ -1414,6 +1419,7 @@ fn a_linked_debuff_is_taken_off_the_resistance_of_a_monster_once() {
         now: Instant::now(),
         source: 1,
         caster: Some(&lancer),
+        strength: 1.0,
     };
     let defences = |registry: &NpcRegistry| {
         let (defender, _) = registry
@@ -1431,6 +1437,38 @@ fn a_linked_debuff_is_taken_off_the_resistance_of_a_monster_once() {
     let npc = registry.npcs.get_mut(&id).unwrap();
     npc.remove_abnormality(200_302, by);
     assert_eq!(defences(&registry), [90_000.0; 2]);
+}
+
+#[test]
+fn strength_scales_the_value_of_a_linked_debuff_but_not_the_link() {
+    // Nightmare Undying Warlord, 90,000 of either resistance.
+    let mut monster = Afflicted::new(
+        3203,
+        1000,
+        r#"[{"Id":1,"DurationMs":60000,"StatEffects":[
+              {"Type":1003,"Method":2,"Value":-1000.0,"StatLink":{"SourceType":1003,"Ratio":-0.2}},
+              {"Type":1004,"Method":2,"Value":-1000.0}]}]"#,
+    );
+    let mut lancer = crate::stat_sheet::StatSheet::default();
+    lancer.set(crate::stat_sheet::Stat::PhysicalDefence, 100_000.0);
+    let catalog = monster.catalog.clone();
+    // A refresh by someone without the glyph takes its strength away.
+    for (strength, left) in [(1.5, [68_500.0, 88_500.0]), (1.0, [69_000.0, 89_000.0])] {
+        let by = super::events::Applied {
+            catalog: &catalog,
+            now: Instant::now(),
+            source: 1,
+            caster: Some(&lancer),
+            strength,
+        };
+        assert!(!monster.npc().apply_abnormality(1, 60_000, by).is_empty());
+        let (defender, _) = monster
+            .registry
+            .defender(WorldSpace::Shared(5), monster.id, [0.0; 3])
+            .unwrap();
+        let defences = [defender.physical_defence, defender.magical_defence];
+        assert_eq!(defences.map(f64::round), left);
+    }
 }
 
 #[test]
@@ -1463,6 +1501,7 @@ fn an_immune_npc_ignores_attacks_or_only_their_damage() {
                 now: Instant::now(),
                 source: id,
                 caster: None,
+                strength: 1.0,
             };
             let npc = registry.npcs.get_mut(&id).unwrap();
             assert!(!npc.apply_abnormality(abnormality, 60_000, by).is_empty());
@@ -1828,6 +1867,58 @@ fn displacements_stop_at_object_npc_bodies() {
     registry.npcs.get_mut(&id).unwrap().template.obstacle = false;
     let through = [200.0, 0.0, 0.0];
     assert_eq!(stop(&registry, [-200.0, 0.0, 0.0], through), through);
+}
+
+#[test]
+fn glyphs_strengthen_a_debuff_until_someone_else_renews_it() {
+    let mut registry = single_monster(1_000);
+    let (space, id) = registry
+        .npcs
+        .values()
+        .map(|npc| (npc.space, npc.game_id))
+        .next()
+        .unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    // A slow and poison in one.
+    std::fs::write(
+        dir.path().join("abnormalities.json"),
+        r#"[{"Id":1,"DurationMs":60000,"Kind":7,
+             "StatEffects":[{"Type":9,"Method":2,"Value":-20.0}],
+             "Ticks":[{"Resource":"Hp","IntervalMs":1000,"Value":-40.0,"Percent":false}]}]"#,
+    )
+    .unwrap();
+    let catalog = Arc::new(RuntimeCatalog::from_cache(dir.path()).unwrap());
+    registry.attach_catalog(catalog.clone());
+    let balance = |registry: &NpcRegistry| {
+        registry.npcs[&id]
+            .stat_sheet(Instant::now(), &catalog)
+            .get(crate::stat_sheet::Stat::Balance)
+    };
+    let own = balance(&registry);
+    let online = Online::default();
+    for (round, (strength_scale, harm, slow)) in
+        [(1.2, 48, 24.0), (1.0, 40, 20.0)].into_iter().enumerate()
+    {
+        let debuff = super::SkillAbnormality {
+            id: 1,
+            landing: None,
+            strength: [0.0; 4],
+            shift: Default::default(),
+            source: 1,
+            caster_stats: None,
+            duration_scale: 1.0,
+            strength_scale,
+        };
+        let mut roll = crate::damage::SplitMix(1);
+        let began = registry.apply_skill_abnormality(space, id, &debuff, &mut roll);
+        assert!(!began.frames.is_empty());
+        assert!((own - balance(&registry) - slow).abs() < 1e-4);
+        let npc = registry.npcs.get_mut(&id).unwrap();
+        npc.hp = npc.max_hp;
+        let due = Instant::now() + Duration::from_millis(1_050 + 1_000 * round as u64);
+        npc.expire_abnormalities(&online, due, Some(&catalog));
+        assert_eq!(npc.max_hp - npc.hp, harm);
+    }
 }
 
 #[test]

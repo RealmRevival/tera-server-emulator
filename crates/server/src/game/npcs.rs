@@ -261,6 +261,8 @@ pub struct SpawnedNpc {
     abnormality_ticks: HashMap<(u32, usize), Instant>,
     /// What the abnormalities draw from the stats of their casters.
     stat_links: crate::stat_sheet::StatLinks,
+    /// Multiplier the caster's passivities put on an abnormality, when there is one.
+    abnormality_strength: HashMap<u32, f64>,
     /// Per-attacker weak-point / runemark stacks (0..=7, Valkyrie `S_WEAK_POINT`).
     weak_points: HashMap<i32, u32>,
     /// A `turnAi` step turned the NPC's AI off: it neither notices nor attacks anyone.
@@ -504,6 +506,7 @@ pub struct NpcRegistry {
     events: events::EventRuntime,
     geo: geo::GeoRuntime,
     npc_hits: Vec<fights::PendingNpcHit>,
+    recoils: Vec<fights::Recoil>,
     /// Members of `dynamicSpawn` works waiting for their delay.
     summons: Vec<summons::PendingSummon>,
 }

@@ -38,6 +38,8 @@ pub struct SummonRequest {
     pub anchor: [f32; 3],
     pub heading: i16,
     pub spec: tera_assets::PlayerSummon,
+    /// What the owner's passivities add (227).
+    pub bonus: tera_datacenter::SummonBonus,
 }
 
 impl NpcRegistry {
@@ -60,6 +62,7 @@ impl NpcRegistry {
             anchor,
             heading,
             spec,
+            bonus,
         } = request;
         self.ensure_space(space, catalog);
         let key = QuestNpc {
@@ -112,9 +115,18 @@ impl NpcRegistry {
         npc.hp = npc.max_hp;
         npc.template.attack += (owner_attack as f32 * spec.atk_ratio).trunc();
         npc.template.defence += (owner_defence as f32 * spec.def_ratio).trunc();
+        if bonus.damage != 1.0 {
+            // Damage grows with 1 + attack x rate, so this raises it by exactly the bonus.
+            let rate = constant("attack_stat_rate");
+            let attack = f64::from(npc.template.attack);
+            npc.template.attack = (((1.0 + attack * rate) * bonus.damage - 1.0) / rate) as f32;
+        }
+        npc.template.defence *= bonus.defence as f32;
         npc.player_owner = Some(PlayerOwner {
             char_id: owner,
-            expires_at: now + Duration::from_millis(u64::from(spec.lifetime_ms.max(1_000))),
+            expires_at: now
+                + Duration::from_millis(u64::from(spec.lifetime_ms.max(1_000)))
+                    .mul_f64(bonus.duration),
             target: None,
             draws_aggro: spec.aggro_rate > 0.0,
             standing: false,

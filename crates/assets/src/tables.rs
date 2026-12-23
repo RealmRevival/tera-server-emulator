@@ -58,6 +58,8 @@ tables! {
     NPC_SPEEDS => "combat/npc/speeds.tsv",
     NPC_TYPE_STATS => "combat/npc/type_stats.tsv",
     NPC_WIDE_AREAS => "combat/npc/wide_areas.tsv",
+    PASSIVITY_COOLDOWN_TARGETS => "combat/passivity_cooldown_targets.tsv",
+    PASSIVITY_COOLDOWNS => "combat/passivity_cooldowns.tsv",
     REACTIONS => "combat/reactions.tsv",
     REACTION_GRADES => "combat/reaction_grades.tsv",
     SKILL_ABNORMALITY_LANDING => "combat/skills/abnormality_landing.tsv",

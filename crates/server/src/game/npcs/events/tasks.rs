@@ -31,7 +31,7 @@ impl NpcRegistry {
                     .map(|candidate| candidate.game_id)
                     .collect();
                 for id in ids {
-                    self.kill_npc(online, id, now);
+                    self.kill_npc(online, id, None, now);
                 }
             }
             DungeonEventAction::ActionScript(script) => {
@@ -92,7 +92,7 @@ impl NpcRegistry {
                     .map(|npc| npc.game_id)
                     .collect();
                 for id in ids {
-                    self.kill_npc(online, id, now);
+                    self.kill_npc(online, id, None, now);
                 }
             }
             DungeonEventAction::KillCount(counter) => {
@@ -287,6 +287,7 @@ impl NpcRegistry {
                         id: abnormality.id,
                         duration_ms,
                         links: Vec::new(),
+                        strength: 1.0,
                     });
                 }
             }
@@ -302,6 +303,7 @@ impl NpcRegistry {
                 now,
                 source: npc.game_id,
                 caster: None,
+                strength: 1.0,
             };
             let frames = if abnormality.remove {
                 npc.remove_abnormality(abnormality.id, by)

@@ -50,6 +50,14 @@ pub(super) struct PendingNpcHit {
     pub(super) from: [f32; 3],
 }
 
+/// Damage of an NPC's attack that a struck player throws back (passivity 203), applied after the
+/// NPC pass.
+pub(super) struct Recoil {
+    pub(super) npc: u64,
+    pub(super) player: i32,
+    pub(super) damage: i64,
+}
+
 pub(super) type NpcIndex = HashMap<u64, NpcSnapshot>;
 
 impl SpawnedNpc {
@@ -123,6 +131,48 @@ impl NpcRegistry {
     pub(super) fn apply_npc_hits(&mut self, online: &Online, now: Instant) {
         for hit in std::mem::take(&mut self.npc_hits) {
             self.apply_npc_hit(online, hit, now);
+        }
+        for recoil in std::mem::take(&mut self.recoils) {
+            self.apply_recoil(online, &recoil, now);
+        }
+    }
+
+    /// Takes reflected damage from the NPC, which may die of it. It is no hit: no shield, no
+    /// change of damage taken and no passivity counts, and nothing reflects it again. An
+    /// immunity against damage keeps it away.
+    fn apply_recoil(&mut self, online: &Online, recoil: &Recoil, now: Instant) {
+        let catalog = self.catalog.clone();
+        let Some(npc) = self.npcs.get_mut(&recoil.npc).filter(|npc| npc.alive) else {
+            return;
+        };
+        let immune = catalog
+            .as_deref()
+            .is_some_and(|catalog| npc.immunity(now, catalog).blocks_hit_damage());
+        let applied = recoil.damage.min(npc.hp);
+        if immune || applied <= 0 {
+            return;
+        }
+        npc.hp -= applied;
+        npc.last_player_attacker = Some(recoil.player);
+        if let Ok(frame) = (S_CREATURE_CHANGE_HP {
+            CurHp: npc.hp,
+            MaxHp: npc.max_hp,
+            Diff: -applied,
+            Target: recoil.npc,
+            Source: crate::online::game_id(recoil.player),
+            ..Default::default()
+        })
+        .encode()
+        {
+            npc.broadcast(online, &frame);
+        }
+        if npc.hp > 0 {
+            if let Some(catalog) = catalog.as_deref() {
+                npc.suffer(applied, now, catalog);
+            }
+            self.check_hp_triggers(recoil.npc);
+        } else {
+            self.kill_npc(online, recoil.npc, Some(recoil.player), now);
         }
     }
 

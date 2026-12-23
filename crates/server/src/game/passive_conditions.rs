@@ -3,7 +3,8 @@
 //!
 //! Resolves the passivities whose condition holds and adds up their shares (`value − 1`).
 //! Damage dealt (152) and damage taken (102) form one sum, skill power (161) another; critical
-//! chance (155, 179) and critical power (167) go into the critical roll. Conditions the
+//! chance (155, 179, and 105 of the struck player) and critical power (167 less 111) go into the
+//! critical roll. Conditions the
 //! emulator cannot judge yet (such as abnormalities on the target) never hold.
 
 use tera_assets::constant;
@@ -38,6 +39,8 @@ pub struct Defence {
     pub attacker_enraged: bool,
     pub attacker_has_aggro_on_self: bool,
     pub self_in_reaction: bool,
+    /// The hit is critical.
+    pub critical: bool,
 }
 
 fn shares<'a>(held: impl Iterator<Item = &'a ConditionalPassive>) -> f64 {
@@ -88,6 +91,43 @@ pub fn critical_chance(
         bonus: held(2).map(|p| f64::from(p.value)).sum(),
         scale: (1.0 + shares(held(3))).max(0.0),
     }
+}
+
+/// What the struck player's passivities (105) do to the critical chance of a hit. It shares the
+/// sums of the attacker's.
+pub fn critical_chance_taken(
+    passives: &[ConditionalPassive],
+    defence: &Defence,
+) -> crate::damage::CriticalPassives {
+    let held = |method| {
+        passives
+            .iter()
+            .filter(move |p| p.kind == 105 && p.method == method && defence_holds(p, defence))
+    };
+    crate::damage::CriticalPassives {
+        bonus: held(2).map(|p| f64::from(p.value)).sum(),
+        scale: (1.0 + shares(held(3))).max(0.0),
+    }
+}
+
+/// Critical power the struck player's passivities (111) take from an attacker whose own is
+/// `critical_power`: a value of 0.07 takes 7% of it.
+pub fn crit_power_taken(
+    passives: &[ConditionalPassive],
+    defence: &Defence,
+    critical_power: f64,
+) -> f64 {
+    // It only matters for a hit that is critical.
+    let defence = Defence {
+        critical: true,
+        ..*defence
+    };
+    critical_power
+        * passives
+            .iter()
+            .filter(|p| p.kind == 111 && defence_holds(p, &defence))
+            .map(|p| f64::from(p.value))
+            .sum::<f64>()
 }
 
 /// What the attacker's passivities of `kind` (153: reactions, 154: abnormalities) change about a
@@ -224,6 +264,7 @@ fn defence_holds(passive: &ConditionalPassive, defence: &Defence) -> bool {
             14 => side(passive.condition_value, defence.direction),
             15 => true,
             17 => defence.own_hp <= value,
+            18 => defence.critical,
             19 => defence.own_hp >= value,
             _ => false,
         }
@@ -297,6 +338,7 @@ mod tests {
             attacker_enraged: false,
             attacker_has_aggro_on_self: false,
             self_in_reaction: false,
+            critical: false,
         };
         assert!((incoming(&passives, &front) - 0.87).abs() < 1e-6);
         let low_from_behind = Defence {
@@ -334,6 +376,7 @@ mod tests {
             attacker_enraged: true,
             attacker_has_aggro_on_self: true,
             self_in_reaction: true,
+            critical: false,
         };
         assert!((incoming(&passives, &def) - 0.7).abs() < 1e-6);
     }
@@ -365,6 +408,47 @@ mod tests {
     }
 
     #[test]
+    fn the_struck_player_lowers_critical_chance_and_power() {
+        let defence = Defence {
+            direction: Direction::Front,
+            attacker_size: Some(NpcSize::Medium),
+            own_hp: 0.5,
+            attacker_enraged: false,
+            attacker_has_aggro_on_self: false,
+            self_in_reaction: false,
+            critical: false,
+        };
+        let flat = |kind, value, condition| ConditionalPassive {
+            method: 2,
+            ..passive(kind, value, condition, 0.0)
+        };
+        let chance = |passives: &[ConditionalPassive], defence: &Defence| {
+            let taken = critical_chance_taken(passives, defence);
+            (0.2 + taken.bonus) * taken.scale
+        };
+        // "Increases the chance to resist crits by 1.25%."
+        assert!((chance(&[flat(105, -0.0125, 15)], &defence) - 0.1875).abs() < 1e-6);
+        // A share that works below 60% HP.
+        let below = [passive(105, 0.961, 17, 0.6)];
+        assert!((chance(&below, &defence) - 0.1922).abs() < 1e-6);
+        let healthy = Defence {
+            own_hp: 0.9,
+            ..defence
+        };
+        assert!((chance(&below, &healthy) - 0.2).abs() < 1e-6);
+        // "Decreases damage taken from crits": 0.07 of the attacker's critical power, whether
+        // the row names every hit (15) or critical ones (18).
+        for condition in [15, 18] {
+            let taken = crit_power_taken(&[flat(111, 0.07, condition)], &defence, 2.0);
+            assert!((2.0 - taken - 1.86).abs() < 1e-6);
+        }
+        // PvP gear counts against players only.
+        let mut against_players = flat(111, 0.2, 15);
+        against_players.mob_size = Some(PassiveTarget::Player);
+        assert_eq!(crit_power_taken(&[against_players], &defence, 2.0), 0.0);
+    }
+
+    #[test]
     fn pvp_points_scale_damage_between_players() {
         let points = |kind, value| {
             let mut points = passive(kind, value, if kind == 176 { 25 } else { 15 }, 3.0);
@@ -383,6 +467,7 @@ mod tests {
             attacker_enraged: false,
             attacker_has_aggro_on_self: false,
             self_in_reaction: false,
+            critical: false,
         };
         let scale = |a: f32, d: f32| {
             10_000.0 * pvp(&[points(176, a)], &attack, &[points(113, d)], &defence)

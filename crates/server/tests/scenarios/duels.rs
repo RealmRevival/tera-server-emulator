@@ -52,6 +52,21 @@ async fn duelists() -> (
     )
     .unwrap();
     blocks::grant_block_value(&temp, 1000);
+    // Reflecting passivities a GM may put on.
+    std::fs::write(
+        temp.path().join("passivities.json"),
+        r#"[{"Id":1,"Type":109,"Method":2,"Value":1000.0,"Condition":16},
+            {"Id":2,"Type":203,"Method":3,"Value":0.5,"Condition":0,"MobSize":"Player"},
+            {"Id":3,"Type":203,"Method":3,"Value":1000.0,"Condition":0},
+            {"Id":4,"Type":156,"Method":4,"Value":18806,"Condition":25,"MobSize":"Player"},
+            {"Id":5,"Type":156,"Method":4,"Value":18807,"Condition":25,"MobSize":"Monster"}]"#,
+    )
+    .unwrap();
+    std::fs::write(
+        temp.path().join("abnormalities.json"),
+        r#"[{"Id":18806,"DurationMs":60000,"Kind":1},{"Id":18807,"DurationMs":60000,"Kind":2}]"#,
+    )
+    .unwrap();
     let catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
     let (address, server) = host_test_world(db, Arc::new(catalog), None, 2).await;
     let alice = TestClient::connect(address, "first", 1).await;
@@ -88,6 +103,17 @@ pub(super) async fn begin(alice: &mut TestClient, boris: &mut TestClient) {
         assert_eq!(client.receive_next::<S_CHANGE_RELATION>().await.Relation, 5);
         assert!(client.receive_next::<S_SHOW_HP>().await.Enemy);
     }
+}
+
+/// Gives the player a passivity of the catalog, as a GM may.
+async fn put_on(client: &mut TestClient, passivity: u32) {
+    client
+        .send(C_CHAT {
+            Channel: 0,
+            Message: format!("/@passive_on {passivity}"),
+        })
+        .await;
+    client.receive_next::<S_PLAYER_STAT_UPDATE>().await;
 }
 
 fn swing(skill: u32) -> C_START_SKILL {
@@ -201,6 +227,72 @@ async fn a_duelist_is_thrown_down_and_cannot_strike_back_from_the_ground() {
 }
 
 #[tokio::test]
+async fn a_duelist_reflects_damage_which_can_decide_the_duel() {
+    let (mut alice, mut boris, server, _temp) = duelists().await;
+    // Both reflect, but a reflection is no hit that the other could throw back.
+    put_on(&mut alice, 2).await;
+    put_on(&mut boris, 2).await;
+    begin(&mut alice, &mut boris).await;
+    alice.send(swing(JAB)).await;
+    let hit = alice.receive_next::<S_EACH_SKILL_RESULT>().await;
+    let struck = alice.receive_next::<S_CREATURE_CHANGE_HP>().await;
+    assert_eq!((struck.Target, struck.Diff), (hit.Target, -hit.Value));
+    let back = alice.receive_next::<S_CREATURE_CHANGE_HP>().await;
+    assert_eq!((back.Target, back.Source), (hit.Source, hit.Target));
+    assert_eq!(back.Diff, -(hit.Value / 2));
+    boris.receive_next::<S_CREATURE_CHANGE_HP>().await;
+    assert_eq!(boris.receive_next::<S_CREATURE_CHANGE_HP>().await, back);
+
+    // However large the share, no more comes back than Boris had left. The second time that is
+    // more than Alice has: it beats her, with one HP.
+    put_on(&mut boris, 3).await;
+    let mut left = struck.CurHp;
+    for beaten in [false, true] {
+        alice.receive_next::<S_ACTION_END>().await;
+        alice.send(swing(JAB)).await;
+        let struck = alice.receive_next::<S_CREATURE_CHANGE_HP>().await;
+        let back = alice.receive_next::<S_CREATURE_CHANGE_HP>().await;
+        if beaten {
+            assert_eq!(back.CurHp, 1);
+        } else {
+            assert_eq!(back.Diff, -left);
+        }
+        left = struck.CurHp;
+    }
+    let tag = boris.receive_next::<S_DUEL_TAG>().await;
+    assert_eq!((tag.Winner, tag.Loser), (hit.Target, hit.Source));
+    drop((alice, boris));
+    server.await.unwrap();
+}
+
+#[tokio::test]
+async fn debuffs_of_pvp_gear_come_with_the_hits_of_a_duelist() {
+    let (mut alice, mut boris, server, _temp) = duelists().await;
+    // Stagnant Tide, for players only, and one for monsters.
+    put_on(&mut alice, 4).await;
+    put_on(&mut alice, 5).await;
+    begin(&mut alice, &mut boris).await;
+    alice.send(swing(JAB)).await;
+    let hit = boris.receive_next::<S_EACH_SKILL_RESULT>().await;
+    let debuff = boris.receive_next::<S_ABNORMALITY_BEGIN>().await;
+    assert_eq!((debuff.Target, debuff.Id), (hit.Target, 18_806));
+    alice.receive_next::<S_ACTION_END>().await;
+    alice.send(swing(JAB)).await;
+    boris.receive_next::<S_EACH_SKILL_RESULT>().await;
+    // Again the one, and never the other.
+    loop {
+        let packet = boris.read().await;
+        match field_u16(&packet, 2).unwrap() {
+            opcode::S_ABNORMALITY_BEGIN => panic!("the debuff for monsters"),
+            opcode::S_ABNORMALITY_REFRESH => break,
+            _ => {}
+        }
+    }
+    drop((alice, boris));
+    server.await.unwrap();
+}
+
+#[tokio::test]
 async fn duels_can_be_refused_given_up_and_abandoned() {
     let (mut alice, mut boris, server, _temp) = duelists().await;
 
@@ -295,6 +387,43 @@ async fn a_duelists_linked_debuff_takes_a_share_of_the_attackers_resistance() {
     assert_eq!(
         [stats.DefensePhysicalBonus, stats.DefenseMagicalBonus],
         [0, 0]
+    );
+    drop((alice, boris));
+    server.await.unwrap();
+}
+
+#[tokio::test]
+async fn a_duelists_glyph_strengthens_the_value_of_a_linked_debuff_not_the_link() {
+    let temp = tempfile::tempdir().unwrap();
+    let db = abnormality_stats::strong_gear(&temp, 60_000);
+    std::fs::write(
+        temp.path().join("abnormalities.json"),
+        r#"[{"Id":200302,"DurationMs":60000,"Kind":22409,"StatEffects":[
+            {"Type":1003,"Method":2,"Value":-1000.0,"StatLink":{"SourceType":1003,"Ratio":-0.2}},
+            {"Type":1004,"Method":2,"Value":-1000.0}]}]"#,
+    )
+    .unwrap();
+    std::fs::write(
+        temp.path().join("passivities.json"),
+        r#"[{"Id":1,"Type":162,"Method":3,"Value":1.5,"Condition":25,"AbnormalityKind":22409}]"#,
+    )
+    .unwrap();
+    let catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
+    let (address, server) = host_test_world(db, Arc::new(catalog), None, 2).await;
+    let mut alice = TestClient::connect(address, "first", 1).await;
+    let mut boris = TestClient::connect(address, "second", 2).await;
+    put_on(&mut alice, 1).await;
+    begin(&mut alice, &mut boris).await;
+    alice.send(swing(10200)).await;
+    assert_eq!(
+        boris.receive_next::<S_ABNORMALITY_BEGIN>().await.Id,
+        200_302
+    );
+    // Half as much again of the 1,000, and a fifth of the 100,000 Alice has.
+    let stats = boris.receive_next::<S_PLAYER_STAT_UPDATE>().await;
+    assert_eq!(
+        [stats.DefensePhysicalBonus, stats.DefenseMagicalBonus],
+        [-21_500, -1_500]
     );
     drop((alice, boris));
     server.await.unwrap();
