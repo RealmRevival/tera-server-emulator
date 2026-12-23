@@ -166,6 +166,33 @@ fn a_spawn_step_brings_every_party_whole_and_only_the_last_death_clears_it() {
 }
 
 #[test]
+fn a_territory_that_draws_holds_one_npc_or_none() {
+    let chance = |x, value| npc(6000, x, &format!(r#", "chance": {value}"#));
+    let sure = [chance(100, 0.4), chance(200, 0.6), chance(300, 0.0)];
+    let mut scene = Scene::new(
+        &[],
+        &[
+            territory(1, "", &sure),
+            territory(2, "", &[chance(100, 0.0)]),
+        ],
+    );
+    let mut places = std::collections::BTreeSet::new();
+    for _ in 0..60 {
+        scene.spawn(1);
+        // Another spawn step finds it taken.
+        scene.spawn(1);
+        let [id] = scene.living(1)[..] else {
+            panic!("one of three");
+        };
+        places.insert(scene.registry.npcs[&id].xyz[0] as i32);
+        scene.registry.npcs.clear();
+    }
+    assert_eq!(places.into_iter().collect::<Vec<_>>(), [100, 200]);
+    scene.spawn(2);
+    assert!(scene.living(2).is_empty());
+}
+
+#[test]
 fn removed_npcs_clear_nothing() {
     let mut scene = Scene::new(
         &[event(r#"{"eliminate": 1}"#, &flag("cleared"))],

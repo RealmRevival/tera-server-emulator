@@ -208,6 +208,34 @@ fn event_territories_hold_their_parties() {
 }
 
 #[test]
+fn ordinary_monsters_stand_in_their_dungeons() {
+    let (_, territories) = dungeon_events();
+    let standing = |zone: i32, hunting_zone: u16| -> usize {
+        let here = territories
+            .iter()
+            .filter(|row| row.placed_in.contains(&zone));
+        let npcs = here.flat_map(|row| row.npcs_of(std::slice::from_ref(&hunting_zone)));
+        npcs.filter(|npc| npc.npc.hunting_zone_id == hunting_zone)
+            .map(|npc| usize::from(npc.count))
+            .sum()
+    };
+    assert!(standing(3008, 3008) > 300);
+    // Nightmare Lumikan, whose dungeon has no events.
+    assert_eq!(standing(3204, 3204), 1);
+    // Held back, as they kill anybody at a stroke: only its twelve prison doors stand there.
+    assert_eq!(standing(2101, 2101), 12);
+    // One of four kinds stands in each of these places, and somebody always does.
+    let draws = |row: &&crate::EventTerritory| row.npcs.iter().any(|npc| npc.chance.is_some());
+    let drawn: Vec<_> = territories.iter().filter(draws).collect();
+    assert!(drawn.len() > 10);
+    for territory in drawn {
+        assert_eq!(territory.placed_in, [3031]);
+        let chances: f32 = territory.npcs.iter().filter_map(|npc| npc.chance).sum();
+        assert!((chances - 1.0).abs() < 0.001, "{}: {chances}", territory.id);
+    }
+}
+
+#[test]
 fn event_steps_name_their_alternatives_and_the_territories_they_wait_for() {
     let (events, territories) = dungeon_events();
     let known: std::collections::HashSet<u32> = territories.iter().map(|row| row.id).collect();

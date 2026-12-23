@@ -37,7 +37,20 @@ impl NpcRegistry {
         self.cancel_respawns(space, territory_id);
         let mut claimed = HashSet::new();
         let own = catalog.combat.hunting_zones(space.zone_id());
-        for row in territory.npcs_of(own) {
+        let rows: Vec<_> = territory.npcs_of(own).collect();
+        // A territory that draws holds one NPC, until that one is gone.
+        let draws = rows.iter().any(|row| row.chance.is_some());
+        let taken = draws
+            && self.npcs.values().any(|npc| {
+                npc.alive && npc.space == space && npc.event_territory == Some(territory_id)
+            });
+        let drawn = (draws && !taken)
+            .then(|| tera_datacenter::EventTerritory::draw(&rows, self.unit_roll()))
+            .flatten();
+        for (index, row) in rows.into_iter().enumerate() {
+            if draws && drawn != Some(index) {
+                continue;
+            }
             let copies: Vec<(u64, bool)> = self
                 .npcs
                 .within(space)
