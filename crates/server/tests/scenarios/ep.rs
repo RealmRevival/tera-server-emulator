@@ -6,6 +6,7 @@ use tera_protocol::sysmsg;
 const RESET_ITEM: u32 = 201_106;
 /// One point for good, 500 experience, and the limit of the day anew.
 const POINT: u32 = 96_011;
+const MANY_POINTS: u32 = 96_014;
 const EXP: u32 = 96_010;
 const DAY: u32 = 201_107;
 /// 20 and 30 power, for every class.
@@ -144,6 +145,7 @@ async fn world_with(level: i32, hp: i64, connections: usize) -> World {
             "UPDATE characters SET level={level}, money=150 WHERE id=1;
              INSERT INTO inventory_items (db_id,character_id,item_id,container,slot,amount)
              VALUES (900,1,{RESET_ITEM},0,0,2), ({POINT},1,{POINT},0,1,2),
+             ({MANY_POINTS},1,{MANY_POINTS},0,7,1),
                 ({EXP},1,{EXP},0,2,2), ({DAY},1,{DAY},0,3,2);"
         ))
         .unwrap();
@@ -548,6 +550,11 @@ async fn experience_brings_levels_within_the_limit_of_the_day() {
     let frames = consume(&mut alice, EXP, EXP.into()).await;
     assert!(says(&frames, "SMT_EP_CANT_USE_ITEM_BY_EP_LEVEL_MAX"));
     assert_eq!(world.copies(EXP), 1);
+
+    // An item with 100 points tells of those that fit below the limit of 50.
+    let frames = consume(&mut alice, MANY_POINTS, MANY_POINTS.into()).await;
+    let points: S_CHANGE_EP_POINT = last(&frames);
+    assert_eq!((points.Points, points.Gained), (50, 43));
     drop(alice);
     world.server.await.unwrap();
 }

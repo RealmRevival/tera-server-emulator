@@ -479,6 +479,7 @@ pub(crate) async fn use_item(
     match gives {
         EpItem::ClearPage => return ask_reset(visit, item, instance).map(Some),
         EpItem::Points(more) => {
+            let before = owner(catalog.ep(), character(visit), visit.ep()).points;
             let add = move |state: &mut EpState| {
                 let ep = known.ep();
                 let room = ep.max_points - ep.points(state.exp, state.extra_points);
@@ -495,7 +496,8 @@ pub(crate) async fn use_item(
             let points = owner(catalog.ep(), character(visit), visit.ep()).points;
             let news = S_CHANGE_EP_POINT {
                 Points: points,
-                Gained: more,
+                // Fewer than the item has when that reaches the limit.
+                Gained: points - before,
             };
             frames.push(news.encode()?);
         }

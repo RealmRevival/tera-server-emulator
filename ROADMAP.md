@@ -4,7 +4,7 @@ Open work for **tera-server-emulator** targeting **TERA Online PC (Gameforge EU 
 
 ## Priorities (audit of 2026-12-23)
 
-Measured on a catalog built from the GF client (format 133) with the server's own rules applied. "Can be finished" means that the giver and every target are placed and every task has a kind the server runs; it does not replace a playthrough.
+Measured on a catalog built from the GF client (format 141) with the server's own rules applied. "Can be finished" means that the giver and every target are placed and every task has a kind the server runs; it does not replace a playthrough.
 
 | Area | Measured | Gap |
 | --- | --- | --- |
@@ -12,7 +12,7 @@ Measured on a catalog built from the GF client (format 133) with the server's ow
 | Side quests | 1,658 of 2,322 can be finished taken alone | 664: a target (449) or the giver (170) stands nowhere, or a task has no known kind |
 | Quest tasks | 6,849 of 7,094 have a kind | 245: conditions (78), Vanguard rewards (34), teleports (29), Dark Rifts (25), movies, minigames and others |
 | Monsters | On the map 1,895 templates: 1,852 with XP, 1,657 with combat AI, 1,305 with loot. With events and dungeons 7,056: 7,013, 5,006 and 2,217 | Loot in dungeons, and AI at level 71 and up (226 of 406) |
-| Client requests | 270 routed, 7 in part | 522 missing, most in guilds (67), commerce (66), PvP and matching (65), items (63), GM commands (46), and pets and mounts (46) |
+| Client requests | 281 routed, 7 in part | 511 missing, most in guilds (67), commerce (66), PvP and matching (65), items (63), GM commands (46), and pets and mounts (46) |
 | Desktop checks | 0 of 98,798 marked in the [playtest register](docs/manual/README.md) | Apart from a few confirmed flows in [Status](docs/STATUS.md), such as Aldrey's shop, the results are headless |
 
 ### 1. Play the main story through
@@ -65,15 +65,11 @@ A test walks all 147 story quests through the server's own handlers (`the_main_s
 - [ ] Vanguard requests on desktop: the window, tracker, teleport, report and weekly bonus.
 - [ ] The 16 glyphs that do nothing yet (`docs/STATUS.md`): overcharge damage, thralls and totems, the HP of held charges, a perfect evasion.
 - [ ] Glyphs on desktop: the window, sets, a glyph item, the notice after a level.
-- [x] Combining items outside of quests.
-- [x] Etchings on gear.
-- [x] Enhancement points from level 65 on: experience, points, 399 perks, pages.
 - [ ] Enhancement points on desktop: the window, a page, a reset item, the bar after a kill. Then the 12 effects of perks that do nothing yet, and auras that thralls carry (`docs/STATUS.md`).
 - [ ] Mystery merchants: a stock that changes, and limits per account.
 - [ ] Reputation shops on desktop: the dressing room, both windows of Highwatch, a second purchase, the button of the request window.
 - [ ] Gathering on desktop: the nodes in the world, the bar, the points, two players at one node. Then proficiency, the buff after a pick, kits, and items that restore points.
 - [ ] Crafting on desktop: a design, a series, an additive, walking away. Then the proficiency tests for grades 1 and 2 (they need fishing for two professions) and extraction.
-- [x] Crafting: designs, the recipe list, making items and proficiency.
 - [ ] Boxes on desktop: the window with one and with several boxes, a full bag, a box without a window. Boxes without known chances (21 of quests, two others) and boxes with a choice stay shut; rare finds are not announced yet.
 - [ ] What nothing can use yet and shops hold back: cards, dyes, recipes, scrolls for gear nobody can get (`services/point_shops.tsv`).
 - [ ] Without a party the last hit gets the kill. Check who should: whoever struck first, or whoever dealt most.
@@ -219,7 +215,6 @@ Everything below passes headless or encrypted loopback tests but has not been co
 - [ ] The buffs that unlock the remaining locked skill categories (Spinning Counter, Counterpunch, the Valkyrie combos and others); those skills stay usable without them.
 - [ ] AI works that start event groups: 1,009 groups wait for works the AI tables lack, and 2,784 kinds of event NPCs have no AI profile. Skills that start events (`skill_events.tsv`) lack 54 groups.
 - [ ] Event groups that end when their NPC resets, dies or fights (`stopWhenReset`, `stopWhenDeath`, `stopWhenCombat`).
-- [x] Teleporters of ordinary dungeon territories.
 - [ ] Monster skills that bring a territory (`DynamicSpawn`; 88 skills, 42 territories nothing else brings).
 - [ ] Other villagers, chests, traps and barricades of ordinary dungeon territories (about 2,700 places); objects that cast a skill when they die.
 - [ ] Spawn steps that send their NPCs at a target (`startAggro`, `targetNpcId`; 607 steps), and flocks (`Party@flock`).
@@ -241,8 +236,6 @@ Everything below passes headless or encrypted loopback tests but has not been co
 - [ ] Passivities of masterwork gear, once items carry them.
 - [ ] The level gap of the critical chance for attacking monsters and between players, and the level compensation of some dungeons.
 - [ ] Changes of a monster's maximum HP (type 1; no boss of GF uses them), and dungeon events of monster skills that only spawn, kill or move something (57).
-- [x] Monster skills that call members of their party.
-- [x] A limit for the companions of a monster (64 places in its party), and companions that leave with a fight.
 - [ ] Lift `held_back` from the immunity of Kartunan (47701000) once his helper has its territory (42700019).
 - [ ] Leaps of monsters that are as long as the way to the target (`adjustAnimToTarget`) and those that do not end at it (`pushtarget`).
 - [ ] Rest of the monster AI: the last work of a pattern when none can run, the counter of monsters after a block of their own (414:8000), works of several monsters together, and moves toward a target.
@@ -287,7 +280,7 @@ Everything below passes headless or encrypted loopback tests but has not been co
 
 ## Engineering
 
-- [ ] The tests on a real catalog are ignored in CI, so they fall behind unseen: three of them had on 2026-12-23. Run them before every release (`cargo test --release -- --ignored` with `TERA_TEST_CATALOG`).
+- [ ] The tests on a real catalog are ignored in CI, so they fall behind unseen: four of them had on 2026-12-23. Run them before every release (`cargo test --release -- --ignored` with `TERA_TEST_CATALOG`).
 - [ ] `ItemData@requiredClass` is stored twice in the catalog (`wearers` for gear, `class_masks` for looting); keep one.
 - [ ] Some scenarios (`abnormality_stats`) are reported to fail now and then on a loaded machine. Make timing-bound ones wait for events instead of elapsed time.
 - [ ] Port the encrypted combat-deadline benchmark client to Rust.

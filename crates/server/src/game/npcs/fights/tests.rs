@@ -382,6 +382,12 @@ fn emun_damages_a_player_engaged_enemy_in_shadetree() {
         completed: false,
         terminal_task: None,
     };
+    // The events of the map bring everybody who fights there.
+    registry.quest_progress(space, 1, &[(quest.id, quest.step)]);
+    registry.ensure_space(space, &catalog);
+    for _ in 0..80 {
+        registry.run_events(&mut Players::default().lock(), Instant::now());
+    }
     let origin = [18453.52, 8866.715, -3399.898];
     let mut visible = std::collections::HashSet::new();
     registry.spawn_near(
