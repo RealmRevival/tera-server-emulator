@@ -76,8 +76,7 @@ pub use recipes::{Material, Recipe};
 pub use reputations::{Reputation, ReputationGood};
 pub use services::{
     DocumentPage, FlightPath, FlightStage, FlightStep, TeleportCondition, TeleportDestination,
-    VILLAGER_SERVICE_BANKER, VILLAGER_SERVICE_BROKER, VILLAGER_SERVICE_SKILL_TRAINER,
-    VillageArrival,
+    VILLAGER_SERVICE_BANKER, VILLAGER_SERVICE_BROKER, VillageArrival,
 };
 pub use vanguard::{
     PayKind, RequestKind, RequestLetter, RequestLimits, RequestPay, RequestPlace, VanguardRequest,

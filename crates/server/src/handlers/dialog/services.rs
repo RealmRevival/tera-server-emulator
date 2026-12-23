@@ -69,7 +69,7 @@ pub(super) fn push_source_entries(
             choices.push(Choice::Broker);
             buttons.push(button("Trade Broker", choices.len() as u32, OPTION_BUTTON));
         }
-        if flags & tera_datacenter::VILLAGER_SERVICE_SKILL_TRAINER != 0 && choices.len() < 5 {
+        if tera_assets::teaches_skills(zone, template) && choices.len() < 5 {
             choices.push(Choice::SkillTrainer);
             buttons.push(button(
                 "Tactics & Skills",
@@ -163,6 +163,66 @@ mod tests {
         // Who takes points has no second shop with general goods.
         assert_eq!(sold_by(&catalog, npc(183, 2058)), None);
         assert_eq!(sold_by(&catalog, npc(83, 1011)), None);
+    }
+
+    /// Whoever stands in the world and offers a journey leads somewhere, and whoever has skills to
+    /// teach offers them.
+    #[test]
+    #[ignore = "reads the runtime catalog of the client"]
+    fn every_journey_in_the_world_leads_somewhere() {
+        use tera_assets::TravelMenu;
+        let path = std::env::var_os("TERA_TEST_CATALOG").map(std::path::PathBuf::from);
+        let path = path.unwrap_or_else(|| "../../data/game_data".into());
+        let mut catalog = RuntimeCatalog::load(&path).unwrap();
+        catalog.load_embedded_world_content().unwrap();
+        let standing: std::collections::BTreeSet<_> = catalog
+            .combat
+            .all_spawns()
+            .map(|(_, spawn)| (spawn.npc.hunting_zone_id, spawn.npc.template_id))
+            .collect();
+        let (mut led, mut trainers, mut nowhere, mut silent) = (0, 0, Vec::new(), Vec::new());
+        for (zone, template) in standing {
+            let source = ActorSource::WorldNpc {
+                zone: 5,
+                xyz: [0.0; 3],
+            };
+            let (mut choices, mut buttons) = (Vec::new(), Vec::new());
+            let who = npc(zone, template);
+            push_source_entries(&catalog, who, source, &[], &mut choices, &mut buttons);
+            if tera_assets::teaches_skills(zone, template) {
+                let teaches = |choice: &Choice| matches!(choice, Choice::SkillTrainer);
+                trainers += 1;
+                if !choices.iter().any(teaches) {
+                    silent.push((zone, template));
+                }
+            }
+            for choice in choices {
+                let Choice::Journey(menu) = choice else {
+                    continue;
+                };
+                let leads = match menu {
+                    TravelMenu::Teleport(list) => {
+                        tera_assets::teleport_list(list).iter().any(|entry| {
+                            let to = catalog.teleport_destination(entry.destination);
+                            to.is_some_and(|to| to.is_offered())
+                        })
+                    }
+                    TravelMenu::Camp(menu) => !tera_assets::camp_menu(menu).is_empty(),
+                    TravelMenu::Pegasus(menu) => {
+                        let mut routes = tera_assets::pegasus_routes().iter();
+                        routes.any(|route| route.menu == menu)
+                    }
+                };
+                if leads {
+                    led += 1;
+                } else {
+                    nowhere.push((zone, template));
+                }
+            }
+        }
+        println!("{led} journeys, {trainers} trainers; nowhere: {nowhere:?}");
+        assert!(silent.is_empty(), "{silent:?}");
+        assert!(nowhere.is_empty(), "{nowhere:?}");
     }
 
     /// Every merchant that stands in the world offers its goods in its menu.

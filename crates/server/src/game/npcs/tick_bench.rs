@@ -17,7 +17,7 @@
 // Parallel-vector loops index every column with the same entity index on purpose.
 #![allow(clippy::needless_range_loop)]
 
-use super::*;
+use super::{presentation::Viewer, *};
 use crate::online::Player;
 use std::{hint::black_box, time::Instant as StdInstant};
 use tokio::sync::mpsc;
@@ -291,4 +291,82 @@ fn npc_tick_storage() {
             ids.len()
         );
     }
+}
+
+/// Opens every map of the shared world with somebody among most of its villagers, and prints what
+/// the people there cost: the tick, and the packets of one player who logs in or runs by.
+#[test]
+#[ignore = "benchmark over a locally generated GF 115.02 catalog; run in release"]
+fn every_map_open() {
+    let path = std::env::var_os("TERA_TEST_CATALOG").map(std::path::PathBuf::from);
+    let path = path.unwrap_or_else(|| "../../data/game_data".into());
+    let mut catalog = RuntimeCatalog::load(&path).unwrap();
+    catalog.load_embedded_world_content().unwrap();
+    let zones: std::collections::BTreeSet<_> =
+        catalog.combat.all_spawns().map(|(zone, _)| zone).collect();
+    let mut registry = NpcRegistry::default();
+    let known = HashMap::new();
+    let viewer = Viewer::new(&catalog, &known, super::tests::anyone());
+    // What a character without quests sees: whom quests hide is not in view, near or far.
+    let shown = |npc: &SpawnedNpc, at| viewer.sees(npc) && !npc.out_of_view(at);
+    let mut places = Vec::new();
+    for &zone in &zones {
+        let space = WorldSpace::Shared(zone);
+        registry.ensure_space(space, &catalog);
+        let villagers = || {
+            let there = registry.npcs.within(space);
+            there.filter(|npc| npc.template.is_villager)
+        };
+        let company = |at| villagers().filter(|npc| shown(npc, at)).count();
+        if let Some(npc) = villagers().max_by_key(|npc| company(npc.xyz)) {
+            places.push((company(npc.xyz), zone, npc.xyz));
+        }
+    }
+    places.sort_by_key(|place| std::cmp::Reverse((place.0, place.1)));
+    let players = Players::default();
+    for (id, &(_, zone, at)) in (1..).zip(&places) {
+        let there: Vec<_> = registry.npcs.within(WorldSpace::Shared(zone)).collect();
+        let seen = |at: [f32; 3]| there.iter().filter(move |npc| shown(npc, at));
+        let visible: HashSet<u64> = seen(at).map(|npc| npc.game_id).collect();
+        if id <= 12 {
+            let packets = seen(at).map(|npc| npc.spawn_packet().encode().unwrap().len());
+            let login: usize = packets.sum();
+            // A run of 8,000 units straight through the place, looking around every 250.
+            let (mut known, mut most) = (HashSet::new(), 0);
+            for step in -16..=16 {
+                let [x, y, z] = at;
+                let before = known.len();
+                known.extend(seen([x + 250.0 * step as f32, y, z]).map(|npc| npc.game_id));
+                if step > -16 {
+                    most = most.max(known.len() - before);
+                }
+            }
+            println!(
+                "map {zone}: {} NPCs in view at {at:?}, {login} bytes; a run shows {}, at most {most} at once",
+                visible.len(),
+                known.len()
+            );
+        }
+        let mut one = player(id, zone, visible);
+        [one.x, one.y, one.z] = at;
+        players.lock().players.insert(id, one);
+    }
+    let count = registry.npcs.values().count();
+    let (usage, start) = (Usage::default(), Instant::now());
+    let mut times: Vec<f64> = (0..200)
+        .map(|tick| {
+            let now = start + Duration::from_millis(100 * tick);
+            let begun = StdInstant::now();
+            registry.tick_at(&players, &usage, None, now);
+            begun.elapsed().as_secs_f64() * 1e3
+        })
+        .collect();
+    times.sort_by(f64::total_cmp);
+    println!(
+        "{count} NPCs, {} maps with a player each: tick {:.1} ms at best, {:.1} median, {:.1} p95",
+        places.len(),
+        times[0],
+        times[100],
+        times[190]
+    );
 }

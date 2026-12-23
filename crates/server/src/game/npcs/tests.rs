@@ -3187,3 +3187,52 @@ fn the_battle_of_shadetree_can_be_fought_again() {
         registry.quest_progress(space, 1, &[]);
     }
 }
+
+/// Looks at every map as somebody sees it who has done no quest: nobody with goods, skills or
+/// another service is there twice. The same one may stand in several places far apart.
+#[test]
+#[ignore = "requires a locally generated GF 115.02 catalog"]
+fn nobody_with_a_service_stands_there_twice() {
+    let path = std::env::var_os("TERA_TEST_CATALOG").map(std::path::PathBuf::from);
+    let path = path.unwrap_or_else(|| "../../data/game_data".into());
+    let mut catalog = RuntimeCatalog::load(&path).unwrap();
+    catalog.load_embedded_world_content().unwrap();
+    let zones: std::collections::BTreeSet<_> =
+        catalog.combat.all_spawns().map(|(zone, _)| zone).collect();
+    let (known, mut twice, mut people) = (HashMap::new(), Vec::new(), 0);
+    for zone in zones {
+        let viewer = Viewer::new(&catalog, &known, anyone());
+        let space = WorldSpace::Shared(zone);
+        let mut registry = NpcRegistry::default();
+        registry.ensure_space(space, &catalog);
+        let mut seen = HashMap::<String, Vec<(QuestNpc, [f32; 3])>>::new();
+        for npc in registry.npcs.within(space) {
+            let key = npc.template.key;
+            let (hunting_zone, template) = (key.hunting_zone_id, key.template_id);
+            let serves = catalog.villager_services(key) != 0
+                || tera_assets::teaches_skills(hunting_zone, template)
+                || !tera_assets::merchant_items(hunting_zone, template).is_empty();
+            // GF puts the three Mystery Merchants of Velika, who take turns, on one spot.
+            let takes_turns = hunting_zone == 63 && (1271..=1273).contains(&template);
+            if serves && !takes_turns && viewer.sees(npc) {
+                people += 1;
+                let name = npc.template.name.clone();
+                seen.entry(name).or_default().push((key, npc.xyz));
+            }
+        }
+        for (name, places) in seen {
+            for (index, (key, at)) in places.iter().enumerate() {
+                for (other, there) in &places[..index] {
+                    let near = if key == other { 500.0_f32 } else { 1_500.0 };
+                    let level = (at[2] - there[2]).abs() < 300.0;
+                    if level && super::dist_sq_2d(*at, *there) < near.powi(2) {
+                        let ids = (key.template_id, other.template_id);
+                        twice.push(format!("{zone}: {name} {ids:?} {at:?} {there:?}"));
+                    }
+                }
+            }
+        }
+    }
+    println!("{people} people with a service");
+    assert!(twice.is_empty(), "{}: {twice:#?}", twice.len());
+}

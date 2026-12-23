@@ -586,6 +586,17 @@ pub fn founds_guilds(hunting_zone_id: u16, template_id: u32) -> bool {
         .contains(&(hunting_zone_id, template_id))
 }
 
+/// Whether the world NPC has skills to teach (`services/skill_trainers.tsv`).
+pub fn teaches_skills(hunting_zone_id: u16, template_id: u32) -> bool {
+    static TABLE: OnceLock<std::collections::HashSet<(u16, u32)>> = OnceLock::new();
+    TABLE
+        .get_or_init(|| {
+            let rows = rows(crate::tables::SKILL_TRAINERS);
+            rows.map(|row| (row.get(0), row.get(1))).collect()
+        })
+        .contains(&(hunting_zone_id, template_id))
+}
+
 /// Fees and limits of the trade broker (`services/trade_broker.tsv`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TradeBroker {

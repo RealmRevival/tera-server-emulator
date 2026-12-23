@@ -528,3 +528,57 @@ async fn inventory_slots_are_bought_with_gold_or_tickets_and_earned_by_level() {
         .container_slots(1, tera_database::Container::Inventory);
     assert_eq!(slots.unwrap(), 64);
 }
+
+#[tokio::test]
+async fn a_trainer_without_a_title_teaches_and_a_title_alone_does_not() {
+    let temp = tempfile::tempdir().unwrap();
+    let db = empty_inventory_fixture(&temp.path().join("test.db"));
+    std::fs::write(
+        temp.path().join("gameplay.json"),
+        r#"{"Npcs":[
+            {"Npc":{"HuntingZoneId":63,"TemplateId":1093},"Name":"Trainer",
+             "Level":1,"MaxHp":5000,"Exp":0,"IsVillager":true,
+             "Spawns":[{"ZoneId":5,"X":16290.0,"Y":1253.0,"Z":-4410.0}]},
+            {"Npc":{"HuntingZoneId":231,"TemplateId":1026},"Name":"Skilled Explorer",
+             "Level":1,"MaxHp":5000,"Exp":0,"IsVillager":true,
+             "Spawns":[{"ZoneId":5,"X":16250.0,"Y":1253.0,"Z":-4410.0}]}]}"#,
+    )
+    .unwrap();
+    let mut catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
+    catalog
+        .load_gameplay_rules(&temp.path().join("gameplay.json"))
+        .unwrap();
+    let (address, server) = host_test_world(db, Arc::new(catalog), None, 1).await;
+    let mut client = TestClient::connect(address, "first", 1).await;
+    let mut taught = Vec::new();
+    let people = [
+        client.receive_next::<S_SPAWN_NPC>().await,
+        client.receive_next::<S_SPAWN_NPC>().await,
+    ];
+    for npc in people {
+        let contact = C_NPC_CONTACT { GameId: npc.GameId };
+        client.send(contact).await;
+        let answers = client.frames_so_far().await;
+        let menus = answers.iter().filter_map(|frame| {
+            let opcode = tera_protocol::field_u16(frame, 2).unwrap();
+            (opcode == opcode::S_DIALOG).then(|| S_DIALOG::decode(frame).unwrap())
+        });
+        for menu in menus {
+            let mut entries = menu.Buttons.iter();
+            let Some(entry) = entries.find(|entry| entry.Text == "Tactics & Skills") else {
+                continue;
+            };
+            taught.push(npc.TemplateId);
+            let answer = C_DIALOG {
+                Id: menu.Id,
+                Index: entry.Index,
+                ..Default::default()
+            };
+            client.send(answer).await;
+            client.receive_next::<S_SKILL_LIST>().await;
+        }
+    }
+    assert_eq!(taught, [1093]);
+    drop(client);
+    server.await.unwrap();
+}
