@@ -535,7 +535,7 @@ async fn a_rod_that_is_gone_catches_nothing() {
     let mut scene = scene((0.0, 1.0), false, 1).await;
     scene.cast().await;
     scene.bitten().await;
-    scene.play().await;
+    let game = scene.play().await;
     let bag = scene.db.lock().items(1, Container::Inventory).unwrap();
     let slot = bag.iter().find(|held| held.template == ROD).unwrap();
     scene
@@ -548,8 +548,7 @@ async fn a_rod_that_is_gone_catches_nothing() {
         .await;
     scene.alice.receive_next::<S_ITEMLIST>().await;
     assert_eq!(scene.held(ROD), 0);
-    tokio::time::sleep(Duration::from_millis(2_100)).await;
-    scene.end_game(true).await;
+    scene.win(&game).await;
     scene.alice.receive_next::<S_FISHING_STOP>().await;
     assert!(scene.catch().is_empty());
     scene.end().await;
@@ -560,11 +559,10 @@ async fn a_full_bag_neither_loses_a_catch_in_silence_nor_draws_again() {
     let mut scene = scene((0.0, 1.0), false, 1).await;
     scene.cast().await;
     scene.bitten().await;
-    scene.play().await;
+    let game = scene.play().await;
     // The bag fills up while she plays: the mailman brings the catch.
     scene.fill(0);
-    tokio::time::sleep(Duration::from_millis(2_100)).await;
-    scene.end_game(true).await;
+    scene.win(&game).await;
     scene.alice.receive_next::<S_FISHING_CATCH>().await;
     scene
         .alice
@@ -582,7 +580,7 @@ async fn a_full_bag_neither_loses_a_catch_in_silence_nor_draws_again() {
     scene.charge().await;
     scene.alice.send(scene.throw(0)).await;
     scene.bitten().await;
-    scene.play().await;
+    let game = scene.play().await;
     scene.fill(0);
     let letter = NewParcel {
         sender: "",
@@ -595,8 +593,7 @@ async fn a_full_bag_neither_loses_a_catch_in_silence_nor_draws_again() {
     for _ in mails..100 {
         scene.db.lock().create_parcel(1, &letter).unwrap();
     }
-    tokio::time::sleep(Duration::from_millis(2_100)).await;
-    scene.end_game(true).await;
+    scene.win(&game).await;
     told(&mut scene.alice, "SMT_CANNOT_FISHING_FULL_INVEN").await;
     scene.alice.receive_next::<S_FISHING_CATCH_FAIL>().await;
     assert_eq!((scene.held(BAIT), scene.catch().len()), (1, 0));
