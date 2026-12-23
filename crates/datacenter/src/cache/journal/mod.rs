@@ -711,3 +711,5 @@ impl JournalTask {
 
 #[cfg(test)]
 mod journal_task_tests;
+#[cfg(test)]
+mod supplies_tests;

@@ -19,6 +19,26 @@ The walk below goes from place to place at once. With `TERA_STORY_GEOMETRY` it a
 - Places a little under the floor (15 to 36 units, 9 NPCs and objects) are GF's coordinates. 191:1221, object 81807 and two plants stand inside a solid.
 - Players fly out of every town a Pegasus leads to; 17 flight masters are curated (`placements.tsv`).
 
+## Gear and potions of the main story (2026-12-23)
+
+What quests give, by item level; twelve classes get the same, apart from a few levels' difference for gloves and boots (`gf_the_main_story_keeps_every_class_in_gear_and_potions`). Headless only.
+
+| Level | Weapon | Body, hands, feet | Best potion |
+|--:|--:|---|---|
+| 11 | 11 | 11 | 6550, 2,500 HP every 6 s |
+| 20 | 22 | 13 | 6550 |
+| 30 | 29 | 31 | 6550 |
+| 40 | 37 | 42 | 6551, 7,520 HP every 10 s |
+| 49 | 42 | 48 | 6551 |
+| 55 | 55 | 55 | 6551 |
+| 58 | 72 | 59 | 6552, 14,500 HP every 10 s |
+| 60 | 74 | 80, 61, 61 | 6552 |
+| 62 | 76 | 82 | 6552 |
+| 64 | 84 | 82 | 6552 |
+
+- Reapers begin with item level 59 and get 72 and 68 by 58, then the same as the others.
+- Merchants sell all three potions for gold. Rings, earrings and necklaces of quests stay at item level 15; monsters of the level drop better ones.
+
 ## The main story, walked by a test (2026-12-23)
 
 `the_main_story_can_be_played` (ignored, needs a local GF catalog) plays the 147 quests of the main story, 59901 to 5002 and the Reapers' own 8701 to 8709, through the server's own handlers and lets the dungeon scripts run on a clock of its own. `TERA_STORY_CLASS`, `TERA_STORY_QUESTS`, `TERA_STORY_STRETCH` and `TERA_STORY_REPORT` choose the class, the quests, how many one walker plays and a file for the report. It fails as long as a place is left where a player stops. It wins every fight with one blow, and in the open a monster stands up at once. Ways on foot are a check of their own, see above; a map needs a teleporter, a flight or a door. Emotes go to the quest engine without a request, and a stretch that skips quests gets their items as they are.

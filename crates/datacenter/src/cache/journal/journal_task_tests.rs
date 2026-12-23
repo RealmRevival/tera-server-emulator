@@ -369,7 +369,7 @@ fn quests_open_and_begin_by_their_conditions() {
     assert!(!begins(&format!(r#"{itself}"Festival":true,"#), 1));
 }
 
-fn gf_catalog() -> std::path::PathBuf {
+pub(super) fn gf_catalog() -> std::path::PathBuf {
     let named = std::env::var_os("TERA_TEST_CATALOG").map(std::path::PathBuf::from);
     let own = || std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/game_data");
     named.unwrap_or_else(own)
