@@ -294,6 +294,16 @@ impl Visit {
         }
     }
 
+    /// Sends `frame` to everybody who sees this player.
+    pub(crate) fn tell_viewers(&self, frame: &[u8]) {
+        let me = self.character().Id;
+        let online = self.online.lock();
+        let viewers = online.players.values();
+        for viewer in viewers.filter(|viewer| viewer.displayed.contains(&me)) {
+            let _ = viewer.mailbox.try_send(frame.to_vec());
+        }
+    }
+
     pub fn broadcast_space_except(&self, frame: &[u8]) {
         let online = self.online.lock();
         let space = WorldSpace::for_player(&online, self.state.zone, self.character().Id);

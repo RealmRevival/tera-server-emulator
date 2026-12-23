@@ -12,6 +12,15 @@ Read from the client's writers and handlers; no desktop run has confirmed it. La
 - `S_ASK_INTER_PARTY_MAKE` of type 0 (dungeon, question, type and a number the client does not read) asks somebody who waits, and is not matched yet, to join a dungeon in progress; type 1 is for battlegrounds. `C_REPLY_INTER_PARTY_MAKE` has 9 bytes: question and yes or no.
 - **Unknown:** the number behind the array of `S_ADD_INTER_PARTY_MATCH_POOL`, which the client skips; `S_MATCH_PROGRESS` (32 bytes per dungeon, three numbers at 20) and `S_MATCH_POOL_INFO`, which are not sent.
 
+## Fishing (2026-12-23)
+
+Read from the client's writers and handlers; no desktop run has confirmed it. Layouts are in `schemas/fishing.prot`.
+
+- Using a rod (`C_USE_ITEM`) is answered with `S_START_FISHING_CHARGE`. The client then sends `C_CAST_FISHING_ROD` with the skill 99004, the rod and the steps it was charged. `S_CAST_FISHING_ROD` says where the bait lies, or that nothing was cast.
+- `S_FISHING_BITE` carries the milliseconds until the fish is caught without the player. `C_START_FISHING_MINIGAME` asks for the game, `S_START_FISHING_MINIGAME` gives its level, and `C_END_FISHING_MINIGAME` tells whether it was won.
+- `S_FISHING_CATCH`, `S_FISHING_CATCH_FAIL` and `S_FISHING_STOP` end it; `C_STOP_FISHING` is the player's own end, with a reason the server does not use.
+- Inferred: which of the last two numbers of `S_START_FISHING_MINIGAME` is the script and which the shape of the fish.
+
 ## Option sets of an item (2026-12-22)
 
 Read from the client's reader of an item entry; no desktop run has confirmed it. The item list, the tooltip and the paperdoll share it.

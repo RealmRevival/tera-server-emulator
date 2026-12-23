@@ -1,0 +1,76 @@
+# Fishing. Layouts read in the GF 115.02 client.
+#
+# The client uses a rod like any item (C_USE_ITEM). S_START_FISHING_CHARGE lets the player hold
+# the button, and C_CAST_FISHING_ROD tells how long. The replies about a player go to everybody
+# who sees it. The minigame runs in the client alone.
+
+packet S_START_FISHING_CHARGE {
+    bool Started;
+    uint32 Rod;
+}
+
+packet C_CAST_FISHING_ROD {
+    stamp Stamp;
+    # `fishingSkillId` of the client's data, always the same.
+    int32 Skill;
+    uint32 Rod;
+    uint64 DbId;
+    # Steps the button was held for, from 0.
+    int32 Charge;
+}
+
+packet S_CAST_FISHING_ROD {
+    uint64 GameId;
+    bool Cast;
+    # Where the bait lies.
+    float X;
+    float Y;
+    float Z;
+    uint32 Rod;
+}
+
+packet S_FISHING_BITE {
+    uint32 Rod;
+    uint64 GameId;
+    # Until the fish is caught without the player.
+    int64 WaitMs;
+}
+
+packet C_START_FISHING_MINIGAME {
+    stamp Stamp;
+}
+
+packet S_START_FISHING_MINIGAME {
+    uint32 Rod;
+    uint64 GameId;
+    int32 Level;
+    # How the player and the fish look when it is caught; the order of the two is inferred.
+    int32 Script;
+    int32 Shape;
+}
+
+packet C_END_FISHING_MINIGAME {
+    stamp Stamp;
+    bool Won;
+}
+
+packet S_FISHING_CATCH {
+    uint32 Rod;
+    uint64 GameId;
+    int32 Effect;
+}
+
+packet S_FISHING_CATCH_FAIL {
+    uint32 Rod;
+    uint64 GameId;
+}
+
+packet C_STOP_FISHING {
+    stamp Stamp;
+    # Why, in the client's own numbers.
+    int32 Reason;
+}
+
+packet S_FISHING_STOP {
+    uint64 GameId;
+}

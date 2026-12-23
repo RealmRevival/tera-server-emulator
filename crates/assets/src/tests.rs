@@ -309,7 +309,7 @@ fn merchants_take_points() {
             held += 1;
         }
     }
-    assert_eq!((sold, held), (55, 52));
+    assert_eq!((sold, held), (56, 51));
     let place = reputation_merchants_place();
     assert_eq!((place.min_level, place.zone_id), (65, 7031));
 }
@@ -327,10 +327,14 @@ fn merchants_take_tokens() {
         (Some(12), None)
     );
     assert_eq!(token_merchant(98778), Some((411, 7002)));
-    // Nobody can fish, so nobody trades for Angler Tokens.
-    assert!(merchant_shop(183, 2061).unwrap().tabs.is_empty());
-    assert_eq!(token_merchant(204051), None);
-    assert!(merchant_takes_token(204051));
+    // Rods and bait for Angler Tokens; the designs wait for crafting.
+    let anglers = merchant_shop(183, 2061).unwrap();
+    assert_eq!(anglers.tabs.len(), 2);
+    assert_eq!(
+        (anglers.price(206701), anglers.price(204100)),
+        (Some(10), None)
+    );
+    assert_eq!(token_merchant(204051), Some((61, 9904)));
     let mut seen = std::collections::HashSet::new();
     for row in crate::table::rows(tables::MERCHANT_TOKEN_SHOPS) {
         assert!(seen.insert((row.get::<i32>(1), row.get::<u32>(3))));

@@ -10,6 +10,8 @@ mod combat;
 pub mod effects;
 mod enchanting;
 mod gathering;
+
+mod fishing;
 pub mod gm;
 mod progression;
 mod quest;
@@ -23,6 +25,8 @@ pub use area::*;
 pub use combat::*;
 pub use enchanting::*;
 pub use gathering::*;
+
+pub use fishing::*;
 pub use progression::*;
 pub use quest::*;
 pub use services::*;

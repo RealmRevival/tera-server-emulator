@@ -27,7 +27,7 @@ impl ItemSection {
 }
 
 /// Whether a point lies inside a fence polygon and its height bounds.
-fn fenced(fence: &[[f32; 2]], (min_z, max_z): (f32, f32), [x, y, z]: [f32; 3]) -> bool {
+pub(crate) fn fenced(fence: &[[f32; 2]], (min_z, max_z): (f32, f32), [x, y, z]: [f32; 3]) -> bool {
     if z < min_z || z > max_z {
         return false;
     }
@@ -49,7 +49,7 @@ fn fenced(fence: &[[f32; 2]], (min_z, max_z): (f32, f32), [x, y, z]: [f32; 3]) -
 }
 
 /// Reads a fence column: `x:y` points separated by commas.
-fn fence(row: &Row, column: usize) -> Vec<[f32; 2]> {
+pub(crate) fn fence(row: &Row, column: usize) -> Vec<[f32; 2]> {
     row.text(column)
         .split(',')
         .map(|point| {

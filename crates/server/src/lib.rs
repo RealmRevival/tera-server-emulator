@@ -21,8 +21,9 @@ use game::{
     skill_effects, stat_sheet, stats, territory, vitals,
 };
 use handlers::{
-    channels, companions, consumables, dialog, dungeons, enchanting, gathering, gm, ingame_store,
-    inventory, item_sections, lobby, merchant, quests, services, social, teleports, work_objects,
+    channels, companions, consumables, dialog, dungeons, enchanting, fishing, gathering, gm,
+    ingame_store, inventory, item_sections, lobby, merchant, quests, services, social, teleports,
+    work_objects,
 };
 use state::{actors, duel, followers, guild, matching, online, party, seat, trade, world};
 

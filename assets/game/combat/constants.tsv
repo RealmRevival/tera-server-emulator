@@ -33,6 +33,12 @@ edge_period_ms	8000
 element_full	4
 element_passivity	15050
 endurance_defence_rate	0.01
+fishing_automatic_sec	180
+fishing_bite_sec	30
+fishing_bite_spread_sec	10
+fishing_cast_step	200
+fishing_game_least_sec	2
+fishing_game_sec	30
 hit_count_damage_a	0.2
 hit_count_damage_b	1.25
 hp_recovery_interval_ms	3000

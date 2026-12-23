@@ -97,6 +97,11 @@ Compact TSV tables for server gameplay balance and rules. The `tera-assets` crat
 | `progression/repair.tsv` | Price and materials to repair a damaged item, per `materialRepairId` and enchant; every listed repair is certain |
 | `progression/skill_polishing_exp.tsv` | Total skill polishing experience at which each level ends, from level 0, and the points the level gives |
 | `progression/skill_polishing_items.tsv` | Skill polishing experience of items: used from the bag (`use`), on pickup (`pickup`), or on pickup for the party (`party`), and the character level an item from the bag needs |
+| `fishing/rods.tsv` | The grades of fish each rod catches and the abnormality with its bonuses. A lucky draw gives one grade more, which GF's texts count |
+| `fishing/areas.tsv` | Water with fish: its height, its shore and its rewards. Confirmed by the sections where GF allows bait; the exact shore is Inferred |
+| `fishing/rewards.tsv` | What bites, per water: the draws in their order with their chance, the grade by weight, then one catch by weight with its minigame, experience and goods (`item:amount`, `item:least-most`). The fish of each water agree with GF's texts; chances, weights, levels and experience are Inferred |
+| `fishing/chance_bonuses.tsv` | Which draw bait, rods and dishes raise, and how. The values are GF's |
+| `fishing/experience.tsv` | What the experience of a catch is multiplied by at each level. Inferred |
 | `services/box_chances.tsv` | Chances of the goods of which one comes out of a box, in the order of the client data (`Gacha`, `RandomReward`), per class, race and gender where it has lists of their own. GF ships the goods, not the chances. Inferred: only boxes whose goods and amounts agree with GF one by one are listed |
 | `services/box_goods.tsv` | Goods of boxes that open without a window and of which GF ships no goods (`ItemConversion`): one draw comes, with all of its rows. Draw 0 tells the amount of a fixed good. Inferred; where GF tells how many sets there are and how large, they agree |
 | `services/adventure_coin_items.tsv` | Adventure coins of the item skills, with their certainty: known, or read from the name of the item |

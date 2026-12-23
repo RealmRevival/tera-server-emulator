@@ -23,7 +23,11 @@ pub enum OpenedBox {
 type Goods = Vec<(u32, u32)>;
 
 /// Puts `goods` into the bag. Returns what finds no room, and for each whether that is so.
-fn put(tx: &impl WriteScope, owner: i32, goods: &[(u32, u32)]) -> Result<(Goods, Vec<bool>)> {
+pub(super) fn put(
+    tx: &impl WriteScope,
+    owner: i32,
+    goods: &[(u32, u32)],
+) -> Result<(Goods, Vec<bool>)> {
     let (mut over, mut parted) = (Vec::new(), Vec::with_capacity(goods.len()));
     for &(good, amount) in goods {
         let most = max_stack(tx, good)?;

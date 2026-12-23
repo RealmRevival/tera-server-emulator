@@ -410,6 +410,22 @@ Only desktop testers mark checkboxes. Source keys stay in Markdown comments. Unr
 - Open: accounts with a benefit (2,400 at most, 5 at a time), and refunds, of which nothing is known.
 - Unit tests cover growth, the maximum, gifts, a night and a confirmed week without the server, a clock that ran a year ahead and is corrected, one that is behind, levels, items, two payments at once, relogs, the end of a run outside, by its age and by copy, kills that count once, a maximum that grows with a level, too few coins and entries. Encrypted scenarios cover a run with its clear and the next ones, a request for a monster that clears nothing, a relog after the clear, two kills at once of which the first cannot be paid, with a party, a stance brought along, a relog and a way outside, too few coins at an NPC and by another way, an item, the lobby and a new level. Nothing is verified on desktop.
 
+## Fishing (2026-12-23)
+
+- Works: rods, bait as a switch, 25 waters in six fisheries, Highwatch and Exodor, casting, bites, the minigame, catches without it, experience, Angler Tokens, and the merchants that take them. Fish go bad after two days, sell for gold, and 23 kinds can be dismantled into fish filets for cooking and bait.
+- Unit tests cover the tables, the grades of a rod, lucky draws, bait and rods that raise a chance, big fish only for those who play, and the bag. Encrypted scenarios cover a catch without the player that another one watches, bait that is used up, a won, a lost and a much too fast minigame, everything a player may lack, a full bag with room in the mailbox and without, and each end: the player, a step, a hit, death, travel, a contract, and a rod that is gone. Unverified on desktop.
+- **What an hour brings**, computed from the tables with GF's prices, bait taken off, in Vexatus Swamp. "Plays" is somebody who wins every minigame in ten seconds, so also a bot. The first rod costs 10 gold once, the rods I cost 10 tokens. Rod VIII costs 94,200 tokens and materials that only crafting makes, so nobody has it yet.
+
+  | Rod and bait | Waits: catches, gold, tokens | Plays: catches, gold, tokens |
+  | --- | --- | --- |
+  | Old Fishing Rod, Bait I | 17, 28, 17 | 84, 176, 107 |
+  | Xermetal Rod I, Bait I | 17, 62, 18 | 85, 350, 113 |
+  | Fairywing Rod I, Bait I | 17, 63, 18 | 84, 340, 111 |
+  | Xermetal Rod VIII, Bait V | 17, 383, 230 | 91, 2,058, 1,236 |
+  | Old Fishing Rod in Exodor | 17, 93, none | 84, 521, none |
+
+- Experience: a player with the old rod who wins every game gains a level in about 2.6 hours at level 20, in 5.3 hours at 40 and in 53 hours at 65. Waiting takes five times as long.
+
 ## Vanguard requests (2026-12-23)
 
 - Catalog format 117 carries `EventMatching`: 171 requests with their quests, levels, item level, places and pay, the limits of a day and the weekly bonus. **86 are handed out, and all of them can be finished**: 48 field hunts (27 with full, 21 with reduced pay), 36 in dungeons, 15 of them only through the matching window (800003, 1101, 2101, 2127, 2147, 2157, 2171, 2180 and their reduced ones), and Celestial Arena (98301, 98302).
@@ -469,7 +485,7 @@ Only desktop testers mark checkboxes. Source keys stay in Markdown comments. Unr
   | Held back: Tyrant's Soul (616), Lumikan's Horn Piece (617) | 9,600 | 9.6 | 5.5 |
 
   A single skill scroll costs little, and one day at level 70 pays 35 of the best, but a class needs 9,625 of them for all its skills: about 82 days of both incomes. That is the price in the client data. At another reputation (611, whose shop is not here) the same scrolls cost 1,000 to 4,000 points.
-- Held back are 52 of the 107 goods. The four Mahtnan scrolls work on 84 pieces of gear that only crafting and crates give, which the server does not have.
+- Held back are 51 of the 107 goods. The four Mahtnan scrolls work on 84 pieces of gear that only crafting and crates give, which the server does not have.
 - Unit tests cover the transaction, goods that do not fit, range and the extraction. Encrypted scenarios cover a purchase with the bytes of both windows, two commits at once, the next contract, too few points, a grade that is too low, goods that are not on offer, foreign contracts and requests of the other shop type, a full bag, walking away and the button of the request window. Points above the maximum are lost, and the player is told. Ignored tests on a local GF catalog find a price for everything on offer, and a use: a crystal with an effect and gear with sockets for it, a material for gear, a scroll for a skill, a quest, a box with such things for every class. Gear counts if placed monsters drop it or tokens buy it. The windows are unverified on desktop.
 - **Vanguard points turn into money through the Consumables Boon Box** (97010): it costs 190 points and gives 10 to 20 of item 200999, which merchants buy for 30,000 copper (3 gold) each. That is 30 to 60 gold, 45 on average. Price and sell price are both those of GF, and the points of a day limit it: 4 boxes or about 190 gold at level 62 to 64 (800 points) and in dungeons at level 70 (815), about 70 gold in dungeons at 65 to 69 (305), 12 to 26 gold alone from 65 on (50 to 110). So it stays as it is.
 
@@ -499,7 +515,7 @@ Only desktop testers mark checkboxes. Source keys stay in Markdown comments. Unr
   | Leshoff (230:1016) | 45327 Downy Fur: monsters | 45323 Dampening Shroud, 5 (quest 3032) |
   | Petam (63:2951), Ezart (29:6101) | 80602, 80603: quest 2950 | 80601 and 80600 for the same quest, 1 each |
 
-- Held back: everything for Angler Tokens (204051), since nobody can fish; 98777, which only upgrades Kaia's gear; 45324, which no quest uses.
+- Held back: the designs that the Angler merchants sell, until there is crafting; 98777, which only upgrades Kaia's gear; 45324, which no quest uses.
 - Not here, although the merchant stands in the world, because nobody can get the currency: Cupra Ensiforms (45) and victory points of battlegrounds, Frontlines Tokens (25), the tokens of holidays (73, 74, 560, 561), points of the Velika union (605).
 - Missing, with a currency that exists: the mystery merchants in Velika and Essenia. Each character gets one Mystery Market Coin (204069), from quest 2950. Their stock changes with each merchant and is limited per account, which needs counters that no other reachable shop has.
 - An encrypted scenario covers what the tokens and an empty merchant say, a purchase, two commits at once, too few tokens and requests of the other shop type. Unverified on desktop.
