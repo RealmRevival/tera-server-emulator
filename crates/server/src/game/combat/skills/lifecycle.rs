@@ -291,7 +291,7 @@ fn reward_block(
         visit.combat.next_hit_id = visit.combat.next_hit_id.wrapping_add(1);
         let mut roll =
             crate::damage::SplitMix((u64::from(visit.combat.next_hit_id) << 32) ^ visit.game_id());
-        frames.extend(visit.fire_triggers(triggers, &mut roll)?);
+        frames.extend(visit.fire_triggers(triggers, &skill.categories, &mut roll)?);
     }
     Ok(frames)
 }

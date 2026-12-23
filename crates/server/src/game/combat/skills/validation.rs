@@ -447,7 +447,7 @@ pub(in crate::game::combat) fn start_cooldown(
 
 /// Takes `less` off the running cooldowns of the skills in `category` and tells the client what
 /// is left of each.
-pub(in crate::game::combat) fn shorten_cooldowns(
+pub(crate) fn shorten_cooldowns(
     catalog: &RuntimeCatalog,
     visit: &mut Visit,
     category: i32,

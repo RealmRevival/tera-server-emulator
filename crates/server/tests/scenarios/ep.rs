@@ -16,6 +16,15 @@ const AFTER: i32 = 2;
 const LANCER: i32 = 3;
 /// Asks for six points in all, spent or not.
 const RICH: i32 = 4;
+/// Attack through the skill, twice as much at the second level.
+const STRIKE: i32 = 5;
+/// A kill ends the cooldown of the skill, and a cast gives a shield that lasts longer with
+/// [`LONGER`].
+const RELOAD: i32 = 6;
+const SHIELD: i32 = 7;
+const LONGER: i32 = 8;
+/// Less damage after getting up from the dead.
+const PHOENIX: i32 = 9;
 
 /// Five levels with one point each, the last with two; a page costs 100.
 pub(super) const EP: &str = r#"{"MaxLevel":5,"MaxPoints":50,"Pages":2,"PageCost":100,
@@ -30,7 +39,48 @@ pub(super) const EP: &str = r#"{"MaxLevel":5,"MaxPoints":50,"Pages":2,"PageCost"
       {"Id":3,"CharacterClass":1,"Levels":[
         {"Cost":1,"RequiredLevel":1,"RequiredPoints":1,"Effects":[]}]},
       {"Id":4,"CharacterClass":0,"Levels":[
-        {"Cost":1,"RequiredLevel":1,"RequiredPoints":6,"Effects":[]}]}]}"#;
+        {"Cost":1,"RequiredLevel":1,"RequiredPoints":6,"Effects":[]}]},
+      {"Id":5,"Levels":[
+        {"Cost":0,"RequiredLevel":1,"RequiredPoints":0,"Effects":[{"Passivity":11,"Value":0.5,"Prob":1}]},
+        {"Cost":0,"RequiredLevel":1,"RequiredPoints":0,"Effects":[{"Passivity":11,"Value":1,"Prob":1}]}]},
+      {"Id":6,"Levels":[
+        {"Cost":0,"RequiredLevel":1,"RequiredPoints":0,"Effects":[{"Passivity":12,"Value":88000012,"Prob":1}]}]},
+      {"Id":7,"Levels":[
+        {"Cost":0,"RequiredLevel":1,"RequiredPoints":0,"Effects":[{"Passivity":13,"Value":88000013,"Prob":1}]}]},
+      {"Id":8,"Levels":[
+        {"Cost":0,"RequiredLevel":1,"RequiredPoints":0,"Effects":[{"Passivity":14,"Value":2000,"Prob":1}]}]},
+      {"Id":9,"Levels":[
+        {"Cost":0,"RequiredLevel":1,"RequiredPoints":0,"Effects":[{"Passivity":15,"Value":88000015,"Prob":1}]}]}]}"#;
+
+const PASSIVITIES: &str = r#"[
+    {"Id":10,"Type":3,"Method":2,"Value":1,"Condition":0},
+    {"Id":11,"Type":181,"Method":2,"Value":1,"Condition":25,"SkillCategory":700},
+    {"Id":12,"Type":262,"Method":4,"Value":1,"Condition":25,"SkillCategory":700},
+    {"Id":13,"Type":209,"Method":4,"Value":1,"Condition":0,"SkillCategory":700,"AlsoCategory":701},
+    {"Id":14,"Type":240,"Method":2,"Value":1,"Condition":0,"SkillCategory":700,"AbnormalityKind":13},
+    {"Id":15,"Type":206,"Method":4,"Value":1,"Condition":0}]"#;
+
+const ABNORMALITIES: &str = r#"[
+    {"Id":88000012,"Kind":12,"DurationMs":100,"IsBuff":true,"CooldownResets":[700]},
+    {"Id":88000013,"Kind":13,"DurationMs":10000,"IsBuff":true,"Shield":2500},
+    {"Id":88000015,"Kind":15,"DurationMs":5000,"IsBuff":true,
+     "SkillEffects":[{"Type":104,"Method":3,"Value":0.5}]}]"#;
+
+/// Two like it, but only the first has category 701.
+const SKILLS: &str = r#"[
+    {"TemplateId":10101,"SkillId":10100,"AttackRange":300.0,"AttackAngle":360.0,
+     "DamageMultiplier":1.0,"StageDurationsMs":[100]},
+    {"TemplateId":10101,"SkillId":20100,"Categories":[700,701],"PhysicalFactor":1.0,
+     "StageDurationsMs":[100],"CooldownMs":60000,
+     "Impacts":[{"DelayMs":0,"Power":10.0,"Areas":[{"Radius":300.0,"Angle":360.0,"Atk":1.0}]}]},
+    {"TemplateId":10101,"SkillId":30100,"Categories":[700],"PhysicalFactor":1.0,
+     "StageDurationsMs":[100],
+     "Impacts":[{"DelayMs":0,"Power":10.0,"Areas":[{"Radius":300.0,"Angle":360.0,"Atk":1.0}]}]}]"#;
+
+const CLASS_SKILLS: &str = r#"{"0":[
+    {"SkillId":10100,"IsActive":true,"RequiredLevel":1,"Race":-1,"Gender":-1,"AutoLearn":true},
+    {"SkillId":20100,"IsActive":true,"RequiredLevel":1,"Race":-1,"Gender":-1,"AutoLearn":true},
+    {"SkillId":30100,"IsActive":true,"RequiredLevel":1,"Race":-1,"Gender":-1,"AutoLearn":true}]}"#;
 
 struct World {
     path: PathBuf,
@@ -41,6 +91,11 @@ struct World {
 
 /// Alice, a Warrior of `level` with 150 money and two items that clear a page.
 async fn world(level: i32, connections: usize) -> World {
+    world_with(level, 1, connections).await
+}
+
+/// The same with a monster of `hp` before Alice.
+async fn world_with(level: i32, hp: i64, connections: usize) -> World {
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path().join("test.db");
     let db = empty_inventory_fixture(&path);
@@ -56,19 +111,24 @@ async fn world(level: i32, connections: usize) -> World {
     for (name, text) in [
         ("ep.json", EP),
         (
-            "passivities.json",
-            r#"[{"Id":10,"Type":3,"Method":2,"Value":1,"Condition":0}]"#,
+            "npcs.tsv",
+            &format!(
+                "header\n3035\t1003\t31\t65\t{hp}\t1\t0\tShade{}\t0\t100{}\t\t0\t0\t0\t0\t0\t1\n",
+                "\t0".repeat(6),
+                "\t0".repeat(4),
+            ),
         ),
-        (
-            "player_skills.json",
-            r#"[{"TemplateId":10101,"SkillId":10100,"AttackRange":300.0,"AttackAngle":360.0,
-                "DamageMultiplier":1.0,"StageDurationsMs":[100]}]"#,
-        ),
+        ("passivities.json", PASSIVITIES),
+        ("abnormalities.json", ABNORMALITIES),
+        ("class_skills.json", CLASS_SKILLS),
+        ("player_skills.json", SKILLS),
         (
             "gameplay.json",
-            r#"{"Npcs":[{"Npc":{"HuntingZoneId":3035,"TemplateId":1003},"Name":"Shade","Level":68,
-                "MaxHp":1,"Exp":0,"Behavior":{"RespawnMs":600000},
-                "Spawns":[{"ZoneId":5,"X":16280.0,"Y":1253.0,"Z":-4410.0}]}]}"#,
+            &format!(
+                r#"{{"Npcs":[{{"Npc":{{"HuntingZoneId":3035,"TemplateId":1003}},"Name":"Shade",
+                "Level":65,"MaxHp":{hp},"Exp":0,"Behavior":{{"RespawnMs":600000}},
+                "Spawns":[{{"ZoneId":5,"X":16280.0,"Y":1253.0,"Z":-4410.0}}]}}]}}"#
+            ),
         ),
     ] {
         std::fs::write(temp.path().join(name), text).unwrap();
@@ -476,4 +536,93 @@ async fn a_kill_gives_experience_to_those_who_have_begun() {
         drop(alice);
         world.server.await.unwrap();
     }
+}
+
+/// Casts `skill` at the monster and returns all that came of it.
+async fn cast(client: &mut TestClient, skill: u64) -> Vec<Vec<u8>> {
+    let request = C_START_SKILL {
+        SkillId: (1u64 << 28) | skill,
+        X: 16260.0,
+        Y: 1253.0,
+        Z: -4410.0,
+        DestX: 16280.0,
+        DestY: 1253.0,
+        DestZ: -4410.0,
+        ..Default::default()
+    };
+    client.send(request).await;
+    let mut frames = Vec::new();
+    while all::<S_ACTION_END>(&frames).is_empty() {
+        frames.push(client.read().await);
+    }
+    frames.extend(client.frames_so_far().await);
+    frames
+}
+
+fn buffs(frames: &[Vec<u8>]) -> Vec<(u32, i64)> {
+    let begun: Vec<S_ABNORMALITY_BEGIN> = all(frames);
+    begun.iter().map(|it| (it.Id, it.Duration)).collect()
+}
+
+#[tokio::test]
+async fn attack_of_perks_goes_through_the_skill() {
+    let mut damage = Vec::new();
+    for level in 0..3 {
+        let world = world_with(65, 2_000_000_000, 1).await;
+        let (mut alice, _) = world.enter().await;
+        if level > 0 {
+            open(&mut alice).await;
+            assert!(learn(&mut alice, &[(STRIKE, level)]).await.1);
+        }
+        let hits = cast(&mut alice, 30100).await;
+        let hit: S_EACH_SKILL_RESULT = last(&hits);
+        assert!(!hit.Crit);
+        damage.push(hit.Value);
+        drop(alice);
+        world.server.await.unwrap();
+    }
+    let (one, two) = (damage[1] - damage[0], damage[2] - damage[0]);
+    // Half of the 9,762 of a Warrior, times a power of 10, against a defence of 100.
+    assert_eq!(one, 488, "{damage:?}");
+    assert!((two - 2 * one).abs() <= 1, "{damage:?}");
+}
+
+#[tokio::test]
+async fn perks_answer_casts_kills_and_a_resurrection() {
+    let world = world(65, 1).await;
+    let (mut alice, _) = world.enter().await;
+    open(&mut alice).await;
+    let all_of_them = [(RELOAD, 1), (SHIELD, 1), (PHOENIX, 1)];
+    assert!(learn(&mut alice, &all_of_them).await.1);
+    // The kill ends the cooldown the cast began, and the cast brought a shield.
+    let frames = cast(&mut alice, 20100).await;
+    assert!(buffs(&frames).contains(&(88_000_013, 10_000)));
+    let cooldowns: Vec<S_START_COOLTIME_SKILL> = all(&frames);
+    let times: Vec<_> = cooldowns.iter().map(|it| it.Milliseconds).collect();
+    assert_eq!(times, [60_000, 0]);
+
+    // After a death it takes less damage for a while.
+    console(&mut alice, "/@killme").await;
+    let frames = console(&mut alice, "/@resurrection").await;
+    assert!(
+        buffs(&frames).contains(&(88_000_015, 5_000)),
+        "{:?}",
+        buffs(&frames)
+    );
+    drop(alice);
+    world.server.await.unwrap();
+}
+
+#[tokio::test]
+async fn a_perk_lengthens_what_another_brings_with_the_same_skill() {
+    let world = world_with(65, 2_000_000_000, 1).await;
+    let (mut alice, _) = world.enter().await;
+    open(&mut alice).await;
+    assert!(learn(&mut alice, &[(SHIELD, 1), (LONGER, 1)]).await.1);
+    // It asks for both categories.
+    assert!(buffs(&cast(&mut alice, 30100).await).is_empty());
+    let frames = cast(&mut alice, 20100).await;
+    assert_eq!(buffs(&frames), [(88_000_013, 12_000)]);
+    drop(alice);
+    world.server.await.unwrap();
 }

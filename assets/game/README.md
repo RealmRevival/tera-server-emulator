@@ -97,6 +97,7 @@ Compact TSV tables for server gameplay balance and rules. The `tera-assets` crat
 | `progression/dismantle_random.tsv` | Random outputs of dismantling per `DecompositionData` row and enchant: chance and amount range (both ends included). The client data names the same items but not their chances or amounts; fixed outputs come from the client data |
 | `progression/enchanting.tsv` | One enchant attempt per `materialEnchantId` and current level: chance, failure bonus in 1/10,000, chances to lose a level and to be damaged, whether the window hides the chance, price and materials (`item:amount`). Holds the rows client items use, without rows 1125 to 1144 and rows 1103, 1106, 1109 and 1112 from +10, whose costs do not agree with the client data |
 | `progression/repair.tsv` | Price and materials to repair a damaged item, per `materialRepairId` and enchant; every listed repair is certain |
+| `progression/ep_attack.tsv` | The attack of each class from level 65 on, of which EP perks add a share to a skill |
 | `progression/ep_daily_limits.tsv` | EP experience of a day at each EP level. Beyond it a little less and less is gained |
 | `progression/ep_enchant.tsv` | The share of an EP level that enchanting gear of a rank to a level gives |
 | `progression/ep_items.tsv` | What items do to enhancement points: `points` for good, `exp`, a fresh `daily_limit`, or `clear_page` for the page of perks in use. GF ships the kind of each item (`combatItemType`), the amounts are in its texts or curated |

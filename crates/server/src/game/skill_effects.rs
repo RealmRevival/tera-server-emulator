@@ -134,6 +134,18 @@ pub fn strikes_from_behind<'a>(
         .any(|running| running.works_on(316, contact))
 }
 
+/// What `effects` add to the chance that a hit staggers their holder or throws it down (103).
+pub fn reaction_share<'a>(
+    effects: impl IntoIterator<Item = &'a RunningEffect>,
+    contact: Contact,
+) -> f64 {
+    effects
+        .into_iter()
+        .filter(|running| running.works_on(103, contact))
+        .map(|running| running.share(1.0))
+        .sum()
+}
+
 /// Multiplier of the damage the holder of `effects` takes.
 pub fn damage_taken<'a>(
     effects: impl IntoIterator<Item = &'a RunningEffect>,

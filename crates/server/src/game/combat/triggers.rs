@@ -66,7 +66,7 @@ impl Prey<'_> {
     ) -> io::Result<()> {
         for trigger in triggers.iter().filter(|trigger| answers_hit(trigger, hit)) {
             if trigger.event != Effect::TargetAbnormalityOnCrit {
-                frames.extend(visit.fire_triggers([*trigger], roll)?);
+                frames.extend(visit.fire_triggers([*trigger], &[], roll)?);
             } else if visit.combat.trigger_fires(trigger, roll) {
                 self.afflict(visit, trigger.abnormality, roll, frames);
             }

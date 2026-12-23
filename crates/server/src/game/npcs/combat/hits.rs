@@ -159,6 +159,7 @@ pub(super) fn resolve_attack_hit(
             attacker_enraged: npc.is_enraged(impact.at),
             attacker_has_aggro_on_self: npc.aggro_target == Some(target.id),
             self_in_reaction: target.reacting(Instant::now()).is_some(),
+            self_down: target.is_down(Instant::now()),
             critical: false,
         };
         let mut critical = false;
@@ -232,6 +233,7 @@ pub(super) fn resolve_attack_hit(
         };
         let mut defend_frame = None;
         let mut struck = crate::game::passive_triggers::Struck {
+            categories: &[],
             defence: crate::passive_conditions::Defence {
                 critical,
                 ..defence
@@ -259,7 +261,7 @@ pub(super) fn resolve_attack_hit(
             struck.block = Some(blocked.perfect);
             struck.hurt = blocked.damage > 0 || fixed < 0;
             if blocked.damage <= 0 && fixed == 0 {
-                let answers = crate::game::passive_triggers::answers_of(target, &struck);
+                let answers = crate::game::passive_triggers::answers_of(catalog, target, &struck);
                 let session = target.work_mailbox.clone();
                 if let Some(frame) = defend_frame {
                     npc.tell(online, player_id, &frame);
@@ -282,7 +284,7 @@ pub(super) fn resolve_attack_hit(
                 None => damage,
             }
         };
-        let answers = crate::game::passive_triggers::answers_of(target, &struck);
+        let answers = crate::game::passive_triggers::answers_of(catalog, target, &struck);
         // The attacker takes it once all are struck.
         let thrown_back =
             target
@@ -362,11 +364,15 @@ pub(super) fn resolve_attack_hit(
                 level: npc.template.level,
                 size: Some(npc.template.size),
                 enraged: npc.is_enraged(impact.at),
-                shift: crate::passive_conditions::reaction_shift(
-                    &target.incoming_stats.guards,
-                    &defence,
-                    &attack.categories,
-                ),
+                shift: {
+                    let mut shift = crate::passive_conditions::reaction_shift(
+                        &target.incoming_stats.guards,
+                        &defence,
+                        &attack.categories,
+                    );
+                    shift.share += target.incoming_stats.reaction_share(attacked);
+                    shift
+                },
                 critical,
                 categories: &attack.categories,
                 obstacles,

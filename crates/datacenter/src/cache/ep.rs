@@ -183,7 +183,8 @@ impl EpSystem {
     }
 
     /// Puts what the perks make of their passivities into `passivities`: a level brings its own
-    /// value and chance, the rest is that of the client's passivity.
+    /// value and chance, the rest is that of the client's passivity, also the ID by which
+    /// tables and cooldowns know it. A character has one level of a perk at a time.
     pub(super) fn bind(&mut self, passivities: &mut HashMap<i32, Passivity>) {
         self.perks.sort_unstable_by_key(|perk| perk.id);
         let mut next = FIRST_PASSIVITY;
@@ -193,7 +194,6 @@ impl EpSystem {
                     continue;
                 };
                 let own = Passivity {
-                    id: next,
                     value: effect.value,
                     prob: effect.prob,
                     ..base.clone()
@@ -209,6 +209,12 @@ impl EpSystem {
 impl RuntimeCatalog {
     pub fn ep(&self) -> &EpSystem {
         &self.ep
+    }
+
+    /// The ID the client gives passivity `id`: that of a perk has another one here at every
+    /// level.
+    pub fn authored_passivity(&self, id: i32) -> Option<i32> {
+        self.passivities.get(&id).map(|passivity| passivity.id)
     }
 }
 

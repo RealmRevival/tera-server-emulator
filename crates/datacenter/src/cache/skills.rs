@@ -358,6 +358,7 @@ mod tests {
                 condition: 0,
                 condition_value: 0.0,
                 skill_category: None,
+                also_category: None,
                 prob: 1.0,
                 ..Passivity::default()
             },
@@ -404,6 +405,7 @@ mod tests {
                 condition: 0,
                 condition_value: 0.0,
                 skill_category: Some(754),
+                also_category: None,
                 prob: 1.0,
                 ..Passivity::default()
             },
@@ -418,6 +420,7 @@ mod tests {
                 condition: 25,
                 condition_value: 0.0,
                 skill_category: Some(755),
+                also_category: None,
                 prob: 1.0,
                 ..Passivity::default()
             },

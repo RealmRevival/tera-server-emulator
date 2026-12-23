@@ -243,6 +243,14 @@ impl IncomingStats {
         )
     }
 
+    /// What the abnormalities still running add to the chance that a hit staggers the player or
+    /// throws it down.
+    pub fn reaction_share(&self, contact: Contact) -> f64 {
+        let now = tokio::time::Instant::now();
+        let running = self.skill_effects.iter().filter(|(until, _)| *until > now);
+        skill_effects::reaction_share(running.map(|(_, running)| running), contact)
+    }
+
     /// Immunities of the abnormalities still running.
     pub fn immunity(&self) -> Immunity {
         let now = tokio::time::Instant::now();

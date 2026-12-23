@@ -37,6 +37,7 @@ edge_period_ms	8000
 element_full	4
 element_passivity	15050
 endurance_defence_rate	0.01
+ep_critical_power	2
 ep_day_factor	1
 ep_first_exp	300
 ep_from_level	65
@@ -68,6 +69,7 @@ max_damage_penetration	0.8
 max_ignore_defence	33333
 max_skill_attack_advantage_level	65
 party_absence_sec	300
+party_effect_range	1000
 party_invite_sec	20
 party_loading_sec	180
 party_loot_bound_method	1

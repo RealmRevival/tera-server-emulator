@@ -65,7 +65,13 @@ impl Visit {
             .map(|&(id, _)| self.catalog.abnormality_charge_speed(id, categories) - 1.0)
             .sum();
         let passivities = self.active_passivity_ids();
-        (buffs + self.catalog.passive_charge_speed(&passivities, categories) - 1.0) as f32
+        (buffs
+            + self
+                .catalog
+                .passive_charge_speed(&passivities, categories, |condition, value| {
+                    self.event_holds(condition, value)
+                })
+            - 1.0) as f32
     }
 
     /// Attack-speed bonus the stat update shows: the class base times the global multiplier.
@@ -466,8 +472,14 @@ impl Visit {
         self.stat_inputs.ep = ep;
     }
 
+    /// Whether a perk that works now brings passivity `id`, as the client names it.
+    pub(crate) fn ep_grants(&self, id: i32) -> bool {
+        let mut own = self.ep_passives().iter();
+        own.any(|&own| self.catalog.authored_passivity(own) == Some(id))
+    }
+
     /// Passivities of the perks. They rest while the character is below the level that opens them.
-    fn ep_passives(&self) -> &[i32] {
+    pub(super) fn ep_passives(&self) -> &[i32] {
         if self.character().Level < crate::handlers::ep::from_level() {
             return &[];
         }
@@ -566,11 +578,9 @@ impl Visit {
                 .catalog
                 .received_abnormalities(&passivities, 3)
                 .collect(),
-            answers: self.catalog.passive_triggers(
-                &passivities,
-                &[],
-                &crate::game::passive_triggers::WHEN_HIT,
-            ),
+            answers: self
+                .catalog
+                .passive_answers(&passivities, &crate::game::passive_triggers::WHEN_HIT),
             reflections: self.catalog.passive_reflections(&passivities),
             healing_share: self.catalog.passive_healing_received(&passivities) - 1.0,
             skill_resistance: self.catalog.passive_skill_resistance(&passivities) - 1.0,

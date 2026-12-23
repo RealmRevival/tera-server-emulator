@@ -91,7 +91,7 @@ fn perk_level(doc: &Document, entry: crate::Element<'_>) -> io::Result<EpPerkLev
                     let effect = fields(doc, Some(effect))?;
                     level.effects.push(EpEffect {
                         passivity: effect.integer("id", 0),
-                        value: effect.decimal("value").unwrap_or(0.0),
+                        value: effect.precise("value"),
                         prob: effect.decimal("prob").map_or(1.0, |prob| prob as f32),
                     });
                 }

@@ -7,6 +7,7 @@ use tera_assets::effects::PassivityEffectType as Effect;
 use tera_datacenter::TargetAbnormality;
 
 use super::*;
+use crate::passive_conditions::{Attack, LandedHit};
 use crate::{
     game::{
         block,
@@ -151,10 +152,10 @@ pub(super) fn opponent_in_path(
 }
 
 /// What a strike did to the duel opponent.
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub(super) struct OpponentHit {
-    /// It lost HP.
-    pub(super) hurt: bool,
+    /// Given when it lost HP, without the categories of the skill.
+    pub(super) hurt: Option<LandedHit<'static>>,
     pub(super) blocked: bool,
     /// A critical hit that did damage, though a shield may have taken it.
     pub(super) critical: bool,
@@ -283,9 +284,19 @@ pub(super) fn strike_opponent(
         target_enraged: false,
         target_has_aggro_on_self: false,
         target_in_reaction: target.reacting(Instant::now()).is_some(),
+        target_down: target.is_down(Instant::now()),
         // Air reactions between players are not modelled.
         target_airborne: false,
+        critical: false,
     };
+    let target_held = target.held_abnormalities();
+    let own_held = visit.held_abnormalities();
+    let passives = crate::passive_conditions::Held {
+        catalog: Some(catalog),
+        target: &target_held,
+        attacker: &own_held,
+    }
+    .sift(passives);
     let blow_shift = crate::passive_conditions::attack_shift(&passives, 154, &attack);
     let defence = crate::passive_conditions::Defence {
         direction,
@@ -294,6 +305,7 @@ pub(super) fn strike_opponent(
         attacker_enraged: false,
         attacker_has_aggro_on_self: false,
         self_in_reaction: attack.target_in_reaction,
+        self_down: attack.target_down,
         critical: false,
     };
     let guards = &target.incoming_stats.guards;
@@ -356,17 +368,25 @@ pub(super) fn strike_opponent(
             &hit,
             &mut crate::damage::SplitMix(seed),
         );
+        let struck = crate::passive_conditions::Attack {
+            critical: outcome.critical,
+            ..attack
+        };
+        let ep = crate::passive_conditions::ep_attack(&passives, &struck)
+            * tera_assets::ep_attack(class);
+        let ep = crate::damage::ep_damage(&attacker, &defender, &hit, ep, outcome.critical);
         let taken = crate::passive_conditions::taken_share(guards, &defence);
         let pvp = crate::passive_conditions::pvp(&passives, &attack, guards, &defence);
         let mut roll = crate::damage::SplitMix(seed.rotate_left(17));
-        let dealt = crate::skill_effects::damage_dealt(&skill_effects, contact, &mut roll)
-            * crate::passive_conditions::outgoing(&passives, &attack, taken)
+        // The part of the EP perks heeds everything but the passivities for damage.
+        let both = crate::skill_effects::damage_dealt(&skill_effects, contact, &mut roll)
             * target.damage_while_casting()
             * pvp
             * blow.share;
+        let dealt = both * crate::passive_conditions::outgoing(&passives, &struck, taken);
         (
             crate::stats::scaled(
-                crate::stats::scaled(outcome.amount, dealt),
+                crate::stats::scaled(outcome.amount, dealt) + crate::stats::scaled(ep, both),
                 target.incoming_stats.damage_taken(contact),
             ),
             outcome.critical,
@@ -386,6 +406,7 @@ pub(super) fn strike_opponent(
 
     let mut seen_by_all = Vec::new();
     let mut struck = passive_triggers::Struck {
+        categories,
         defence: crate::passive_conditions::Defence {
             critical,
             ..defence
@@ -415,7 +436,7 @@ pub(super) fn strike_opponent(
         struck.block = Some(blocked.perfect);
         struck.hurt = damage > 0;
     }
-    let answers = passive_triggers::answers_of(target, &struck);
+    let answers = passive_triggers::answers_of(Some(catalog), target, &struck);
     let thrown_back = target.incoming_stats.reflected(None, damage, target.hp);
     let absorbed = target.absorb(damage);
     if absorbed > 0 {
@@ -456,7 +477,7 @@ pub(super) fn strike_opponent(
             categories,
         );
         shift.flat += taken.flat;
-        shift.share += taken.share;
+        shift.share += taken.share + target.incoming_stats.reaction_share(contact);
         let push = area.as_ref().map(|area| crate::online::Push {
             area,
             id: hit_id,
@@ -516,13 +537,19 @@ pub(super) fn strike_opponent(
             reaction: target.reacting(now).map(Reaction::kind),
             target: None,
         };
+        let landed_hit = LandedHit {
+            attack: crate::passive_conditions::Attack { critical, ..attack },
+            target_held: target_held.clone(),
+            killed: false,
+        };
         // Debuffs of gear and glyphs (156) come with hits that did damage.
         let mut answers = Vec::new();
         if applied > 0 || absorbed > 0 || unharmed {
             answers = catalog.passive_target_abnormalities_on_hit(&active_passivities, categories);
             answers.retain(|trigger| {
                 let (id, once) = (trigger.passivity, trigger.once);
-                trigger.meets(None) && visit.combat.may_judge(id, once, blow.cast, target_gid)
+                landed_hit.meets(catalog, &trigger.when(), &own_held)
+                    && visit.combat.may_judge(id, once, blow.cast, target_gid)
             });
         }
         answers.extend(
@@ -660,10 +687,19 @@ pub(super) fn strike_opponent(
     if !own_triggers.is_empty() {
         let seed = (u64::from(hit_id) << 32) ^ u64::from(own_id as u32) ^ blow.skill_id;
         let mut roll = crate::damage::SplitMix(seed.rotate_left(41));
-        frames.extend(visit.fire_triggers(own_triggers, &mut roll)?);
+        frames.extend(visit.fire_triggers(own_triggers, categories, &mut roll)?);
     }
     Ok(Some(OpponentHit {
-        hurt: applied > 0,
+        hurt: (applied > 0).then_some(LandedHit {
+            attack: Attack {
+                categories: &[],
+                critical,
+                ..attack
+            },
+            target_held,
+            // The beaten player keeps one HP.
+            killed: false,
+        }),
         blocked: blocks,
         critical: critical && (applied > 0 || absorbed > 0 || unharmed),
     }))

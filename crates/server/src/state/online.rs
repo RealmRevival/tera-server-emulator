@@ -552,6 +552,16 @@ impl Player {
         shielded + paid_for
     }
 
+    /// The abnormalities it carries now.
+    pub fn held_abnormalities(&self) -> Vec<u32> {
+        let now = tokio::time::Instant::now();
+        let running = self.abnormalities.iter();
+        running
+            .filter(|&(_, &until)| until > now)
+            .map(|(&id, _)| id)
+            .collect()
+    }
+
     /// A skill with `categories` cost the player `damage` HP: some abnormalities end with it,
     /// sleep among them, before the skill adds its own.
     pub fn struck(&mut self, categories: &[i32], damage: i64) {

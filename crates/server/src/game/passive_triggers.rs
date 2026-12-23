@@ -17,13 +17,13 @@
 //! trigger starts another one.
 
 use tera_assets::effects::PassivityEffectType as Effect;
-use tera_datacenter::{NpcSize, PassiveTrigger};
+use tera_datacenter::{NpcSize, PassiveTrigger, RuntimeCatalog};
 
 use crate::{
     damage::Direction,
     game::reactions::{Causer, ReactionKind},
     online::{Player, WorkEvent},
-    passive_conditions::{Defence, struck_holds},
+    passive_conditions::{Defence, Held, struck_holds},
 };
 
 /// The types that answer an own hit.
@@ -81,14 +81,17 @@ pub fn answers_hit(trigger: &PassiveTrigger, hit: &Landed) -> bool {
 }
 
 /// The types that answer a hit on their holder.
-pub const WHEN_HIT: [Effect; 2] = [
+pub const WHEN_HIT: [Effect; 3] = [
     Effect::AbnormalityWhenHit,
+    Effect::CooldownCutWhenHit,
     Effect::AbnormalityOnPerfectBlock,
 ];
 
 /// A hit on the holder of a trigger.
 #[derive(Clone, Copy, Debug)]
-pub struct Struck {
+pub struct Struck<'a> {
+    /// Categories of the skill that struck it, if a player's.
+    pub categories: &'a [i32],
     pub defence: Defence,
     /// It did damage, though a shield may have taken it.
     pub hurt: bool,
@@ -97,28 +100,42 @@ pub struct Struck {
 }
 
 /// Whether `trigger` answers a hit on its holder.
-pub fn answers_blow(trigger: &PassiveTrigger, blow: &Struck) -> bool {
+pub fn answers_blow(trigger: &PassiveTrigger, blow: &Struck, held: &Held) -> bool {
     let any = trigger.condition_value == 0.0;
+    let holds = |condition| {
+        held.meets(condition, trigger.condition_value)
+            .unwrap_or_else(|| struck_holds(condition, trigger.condition_value, &blow.defence))
+    };
     trigger.meets(blow.defence.attacker_size)
+        && trigger.for_skill(blow.categories)
         && match (trigger.event, trigger.condition) {
             (Effect::AbnormalityOnPerfectBlock, 0) => blow.block == Some(true),
             (Effect::AbnormalityWhenHit, 0) => true,
             (Effect::AbnormalityWhenHit, 8) => blow.block == Some(true),
             (Effect::AbnormalityWhenHit, 15) => any || blow.hurt,
             (Effect::AbnormalityWhenHit, 16) => blow.block.is_some_and(|perfect| any || perfect),
-            (Effect::AbnormalityWhenHit, condition) => {
-                struck_holds(condition, trigger.condition_value, &blow.defence)
-            }
+            (Effect::AbnormalityWhenHit, condition) => holds(condition),
+            (Effect::CooldownCutWhenHit, condition) => blow.hurt && holds(condition),
             _ => false,
         }
 }
 
 /// What a hit on the living `player` starts, for its session.
-pub fn answers_of(player: &Player, blow: &Struck) -> Option<WorkEvent> {
+pub fn answers_of(
+    catalog: Option<&RuntimeCatalog>,
+    player: &Player,
+    blow: &Struck,
+) -> Option<WorkEvent> {
     let answers = &player.incoming_stats.answers;
+    let own = player.held_abnormalities();
+    let held = Held {
+        catalog,
+        target: &own,
+        attacker: &[],
+    };
     let triggers: Vec<_> = answers
         .iter()
-        .filter(|trigger| answers_blow(trigger, blow))
+        .filter(|trigger| answers_blow(trigger, blow, &held))
         .copied()
         .collect();
     let gift = player.block.map(|stance| stance.perfect_gift);
@@ -143,7 +160,7 @@ mod tests {
     use super::*;
     use tera_datacenter::PassiveTarget;
 
-    fn trigger(event: Effect, condition: i32, condition_value: f32) -> PassiveTrigger {
+    fn trigger(event: Effect, condition: i32, condition_value: f64) -> PassiveTrigger {
         PassiveTrigger {
             passivity: 1,
             event,
@@ -152,6 +169,7 @@ mod tests {
             condition,
             condition_value,
             other: None,
+            skill: [None; 2],
             once: false,
         }
     }

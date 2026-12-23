@@ -139,6 +139,21 @@ pub(crate) struct AbnormalityEntry {
     rebirth: Option<Rebirth>,
     #[serde(default)]
     auras: Vec<Aura>,
+    #[serde(default)]
+    pulses: Vec<Aura>,
+    #[serde(default)]
+    cleanses: Option<i32>,
+    #[serde(default)]
+    stamina_on_end: Option<StaminaOnEnd>,
+}
+
+/// Class resource an abnormality gives when it ends (type 262).
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq)]
+#[serde(rename_all = "PascalCase")]
+pub struct StaminaOnEnd {
+    pub value: f32,
+    /// The value is a share of the maximum.
+    pub share: bool,
 }
 
 /// What an abnormality gives to the party around its holder (type 226).
@@ -507,6 +522,31 @@ impl RuntimeCatalog {
             let share = f64::from(entry.stamina_share_on_begin) * f64::from(most);
             entry.stamina_on_begin + share.round() as i32
         })
+    }
+
+    /// The class resource abnormality `id` gives with its end to somebody who can hold `most`.
+    pub fn abnormality_stamina_on_end(&self, id: u32, most: i32) -> i32 {
+        let gain = self
+            .abnormalities
+            .get(&id)
+            .and_then(|entry| entry.stamina_on_end);
+        gain.map_or(0, |gain| {
+            let most = if gain.share { most as f32 } else { 1.0 };
+            (gain.value * most).round() as i32
+        })
+    }
+
+    /// What abnormality `id` gives the party around its holder at every beat (64, 66, 67). It
+    /// lasts as long as it does, wherever the holder goes.
+    pub fn abnormality_pulses(&self, id: u32) -> &[Aura] {
+        self.abnormalities
+            .get(&id)
+            .map_or(&[], |entry| entry.pulses.as_slice())
+    }
+
+    /// The highest level of debuffs that abnormality `id` takes off its holder (290).
+    pub fn abnormality_cleanses(&self, id: u32) -> Option<i32> {
+        self.abnormalities.get(&id)?.cleanses
     }
 
     /// Whether abnormality `id` forbids a skill with `categories` (effect 210): the skills of

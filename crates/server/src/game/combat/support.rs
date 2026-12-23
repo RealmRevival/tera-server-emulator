@@ -523,8 +523,10 @@ pub(super) fn glyphs_help(
         // Numbers of characters and of monsters do not meet.
         let key = target as u64;
         for trigger in &glyphs.own {
-            if visit.combat.may_judge(trigger.passivity, true, once, key) {
-                frames.extend(visit.fire_triggers([*trigger], &mut roll)?);
+            if visit.holds_for(trigger)
+                && visit.combat.may_judge(trigger.passivity, true, once, key)
+            {
+                frames.extend(visit.fire_triggers([*trigger], categories, &mut roll)?);
             }
         }
         for trigger in &glyphs.theirs {
@@ -545,9 +547,43 @@ pub(super) fn glyphs_help(
             restore.once = true;
         }
         let keys: Vec<u64> = targets.iter().map(|&id| id as u64).collect();
-        frames.extend(visit.restore_on_hit(&glyphs.restores, &keys, once)?);
+        // Nothing is known of them, and the glyphs that work here ask for nothing.
+        let reached = crate::passive_conditions::LandedHit {
+            attack: crate::passive_conditions::Attack::of(categories),
+            target_held: Vec::new(),
+            killed: false,
+        };
+        let reached = vec![reached; keys.len()];
+        frames.extend(visit.restore_on_hit(&glyphs.restores, &keys, &reached, once)?);
     }
     Ok(())
+}
+
+/// Gives abnormality `id` to the character and the living of its party within `radius` of
+/// `center`.
+pub(crate) fn give_party(
+    visit: &mut Visit,
+    id: u32,
+    (center, radius): ([f32; 3], f32),
+    categories: &[i32],
+) -> io::Result<Vec<Vec<u8>>> {
+    let near = |at| tera_datacenter::distance_squared(center, at) <= radius * radius;
+    let mates: Vec<i32> = {
+        let mates = visit.party_teammates_in_space();
+        let online = visit.online().lock();
+        let there = mates.iter().filter(|mate| {
+            let player = online.players.get(&mate.id);
+            mate.alive && player.is_some_and(|player| near([player.x, player.y, player.z]))
+        });
+        there.map(|mate| mate.id).collect()
+    };
+    for mate in mates {
+        send_support(visit, mate, id, categories);
+    }
+    if visit.vitals().hp > 0 && near(visit.location().1) {
+        return visit.receive_from_skill(id, categories);
+    }
+    Ok(Vec::new())
 }
 
 /// Sends abnormality `id` of a skill with `categories` to the player `target`.
@@ -898,7 +934,9 @@ impl Visit {
             target_enraged: false,
             target_has_aggro_on_self: false,
             target_in_reaction: false,
+            target_down: false,
             target_airborne: false,
+            critical: false,
         };
         let contact = skill_effects::Contact {
             categories: &skill.categories,

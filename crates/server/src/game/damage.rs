@@ -612,6 +612,27 @@ pub fn resolve(
     }
 }
 
+/// Damage of EP perks: their `attack` goes through the power of the skill beside that of the
+/// weapon, and nothing but the defence and the level of the target changes it.
+pub fn ep_damage(
+    attacker: &Attacker,
+    defender: &Defender,
+    hit: &Hit,
+    attack: f64,
+    critical: bool,
+) -> i64 {
+    let critical = if critical {
+        constant("ep_critical_power")
+    } else {
+        1.0
+    };
+    let amount = attack.max(0.0) * hit.power * critical
+        / defence(defender, hit.ignore_defence_rate)
+        * (1.0 + level_gap(attacker, defender))
+        * class_ratio(attacker, defender);
+    if amount.is_finite() { amount as i64 } else { 0 }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -667,6 +688,25 @@ mod tests {
                 critical: true
             }
         );
+    }
+
+    #[test]
+    fn perks_add_their_own_attack_through_the_power_of_the_skill() {
+        let warrior = Attacker::player(0, 2, 38, 38, 0);
+        let strike = |attack, critical| {
+            ep_damage(
+                &warrior,
+                &varkas(),
+                &hit(10.0, Direction::Front),
+                attack,
+                critical,
+            )
+        };
+        // 100 x 10 / 30.24, without anything of the weapon and the type attack.
+        let plain = 33.07 * class_ratio(&warrior, &varkas());
+        assert_eq!(strike(100.0, false), plain as i64);
+        assert!((strike(100.0, true) - (2.0 * plain) as i64).abs() <= 1);
+        assert_eq!((strike(0.0, true), strike(-5.0, false)), (0, 0));
     }
 
     #[test]

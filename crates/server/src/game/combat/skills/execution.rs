@@ -297,15 +297,21 @@ fn apply_cast_abnormalities(
         let passivities = visit.active_passivity_ids();
         let mut triggers =
             catalog.passive_skill_abnormality_triggers(&passivities, &skill.categories);
-        let vitals = visit.vitals();
-        let own_hp = vitals.hp as f64 / vitals.max_hp.max(1) as f64;
-        triggers.retain(|trigger| {
-            trigger.condition != 35 || own_hp >= f64::from(trigger.condition_value)
-        });
+        triggers.retain(|trigger| visit.event_holds(trigger.condition, trigger.condition_value));
         let mut roll = crate::damage::SplitMix(
             (u64::from(action_id) << 32) ^ u64::from(player_skill_id) ^ visit.game_id(),
         );
-        frames.extend(visit.fire_triggers(triggers, &mut roll)?);
+        frames.extend(visit.fire_triggers(triggers, &skill.categories, &mut roll)?);
+        for trigger in catalog.passive_party_abnormalities(&passivities, &skill.categories) {
+            if visit.combat.trigger_fires(&trigger, &mut roll) {
+                let around = (
+                    visit.location().1,
+                    tera_assets::constant("party_effect_range") as f32,
+                );
+                let id = trigger.abnormality;
+                frames.extend(support::give_party(visit, id, around, &skill.categories)?);
+            }
+        }
         let combo_prompts = catalog.passive_combo_hotkey_triggers(&passivities, &skill.categories);
         for (combo_skill_id, prob) in combo_prompts {
             if prob >= 1.0 || crate::damage::Roll::unit(&mut roll) < f64::from(prob) {

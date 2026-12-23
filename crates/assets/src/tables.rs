@@ -170,6 +170,7 @@ tables! {
     DISMANTLE_RANDOM => "progression/dismantle_random.tsv",
     ENCHANTING => "progression/enchanting.tsv",
     REPAIR => "progression/repair.tsv",
+    EP_ATTACK => "progression/ep_attack.tsv",
     EP_DAILY_LIMITS => "progression/ep_daily_limits.tsv",
     EP_ENCHANT => "progression/ep_enchant.tsv",
     EP_MONSTERS => "progression/ep_monsters.tsv",

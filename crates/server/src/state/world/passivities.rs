@@ -117,20 +117,22 @@ impl Visit {
     }
 
     /// Puts the abnormalities of `triggers` on the character, each by its chance and unless its
-    /// passivity rests.
+    /// passivity rests. An own skill with `categories` has started them, if any.
     pub(crate) fn fire_triggers(
         &mut self,
         triggers: impl IntoIterator<Item = PassiveTrigger>,
+        categories: &[i32],
         roll: &mut impl Roll,
     ) -> io::Result<Vec<Vec<u8>>> {
         let mut frames = Vec::new();
         for trigger in triggers {
             if self.vitals().hp > 0 && self.combat.trigger_fires(&trigger, roll) {
-                let given = self.receive_own(trigger.abnormality, roll)?;
-                // Only for glyphs: what the same effect does to the buffs of skills, which
+                let given = self.receive_own(trigger.abnormality, categories, roll)?;
+                // Only for glyphs and EP perks: what the same effect does to the buffs of skills, which
                 // allow a second use, is open.
-                let resets =
-                    !given.is_empty() && self.crest_passivities().contains(&trigger.passivity);
+                let resets = !given.is_empty()
+                    && (self.crest_passivities().contains(&trigger.passivity)
+                        || self.ep_grants(trigger.passivity));
                 frames.extend(given);
                 if resets {
                     let catalog = self.catalog.clone();
@@ -221,23 +223,49 @@ impl Visit {
     }
 
     /// What the active glyphs do when a skill with `categories` reaches somebody without hurting
-    /// it: they ask for a hit, and their text names a skill that only helps, or a shout. Other
-    /// passivities do nothing then, least of all those that want an enemy.
+    /// it: they ask for a hit, and their text names a skill that only helps, or a shout. Of the
+    /// EP perks those that bring a player something good do the same. Other passivities do
+    /// nothing then, least of all those that want an enemy.
     pub(crate) fn glyphs_without_a_blow(&self, categories: &[i32]) -> SoftHit {
         let glyphs = self.crest_passivities();
         let mut ids = self.active_passivity_ids();
-        ids.retain(|id| glyphs.contains(id));
+        let perks = self.ep_passives();
+        ids.retain(|id| glyphs.contains(id) || perks.contains(id));
         let catalog = &self.catalog;
+        let kind = |trigger: &mut PassiveTrigger| {
+            if glyphs.contains(&trigger.passivity) {
+                return true;
+            }
+            let player = trigger.other.take() == Some(tera_datacenter::PassiveTarget::Player);
+            player && catalog.abnormality_is_buff(trigger.abnormality)
+        };
+        let mut own = catalog.passive_on_hit_abnormalities(&ids, categories);
+        own.retain(|trigger| {
+            matches!(trigger.condition, 25 | 37 | 38) && glyphs.contains(&trigger.passivity)
+        });
+        let mut theirs = catalog.passive_target_abnormalities_on_hit(&ids, categories);
+        theirs.retain_mut(|trigger| trigger.condition == 25 && kind(trigger));
+        let mut restores = catalog.passive_hit_restores(&ids, categories);
+        restores
+            .retain(|restore| restore.when.condition == 25 && glyphs.contains(&restore.passivity));
+        for restore in &mut restores {
+            restore.when.target = None;
+        }
         SoftHit {
-            own: catalog.passive_on_hit_abnormalities(&ids, categories),
-            theirs: catalog.passive_target_abnormalities_on_hit(&ids, categories),
-            restores: catalog.passive_hit_restores(&ids, categories),
+            own,
+            theirs,
+            restores,
         }
     }
 
     /// Puts abnormality `id` of an own passivity on the character. A debuff has to land like
     /// that of anyone else.
-    fn receive_own(&mut self, id: u32, roll: &mut impl Roll) -> io::Result<Vec<Vec<u8>>> {
+    fn receive_own(
+        &mut self,
+        id: u32,
+        categories: &[i32],
+        roll: &mut impl Roll,
+    ) -> io::Result<Vec<Vec<u8>>> {
         let Some(duration_ms) = self.catalog.abnormality_duration(id) else {
             return Ok(Vec::new());
         };
@@ -260,9 +288,33 @@ impl Visit {
                 player.judge_landing(&self.catalog, &attempt, down, roll)
             });
         match verdict {
-            Some(Verdict::Lands(time)) => self.apply_abnormality(id, stretched(duration_ms, time)),
+            Some(Verdict::Lands(time)) => {
+                let ids = self.active_passivity_ids();
+                let (strength, longer) = self.catalog.passive_own_changes(&ids, categories, id);
+                let duration_ms = stretched(duration_ms, time * longer);
+                if strength == 1.0 {
+                    return self.apply_abnormality(id, duration_ms);
+                }
+                let potency = Potency {
+                    strength,
+                    ..Potency::default()
+                };
+                let links = linked_stats(self.catalog.abnormality_stat_effects(id), || {
+                    self.stat_sheet()
+                });
+                self.receive_abnormality(id, duration_ms, potency, links)
+            }
             _ => Ok(Vec::new()),
         }
+    }
+
+    pub(crate) fn catalog_handle(&self) -> std::sync::Arc<tera_datacenter::RuntimeCatalog> {
+        self.catalog.clone()
+    }
+
+    /// The abnormalities the character carries.
+    pub(crate) fn held_abnormalities(&self) -> Vec<u32> {
+        self.running_abnormalities().map(|(id, ..)| id).collect()
     }
 
     /// Whether the character meets the condition of a passivity that answers its hits: 37 asks
@@ -291,8 +343,53 @@ impl Visit {
             frames.extend(self.apply_abnormality(id, duration)?);
         }
         let mut roll = self.trigger_roll();
-        frames.extend(self.fire_triggers(triggers, &mut roll)?);
+        let (cuts, triggers): (Vec<_>, Vec<_>) = triggers
+            .into_iter()
+            .partition(|trigger| trigger.event == Effect::CooldownCutWhenHit);
+        frames.extend(self.fire_triggers(triggers, &[], &mut roll)?);
+        for cut in cuts {
+            // Here the value is a time.
+            let less = Duration::from_millis(u64::from(cut.abnormality));
+            if let Some(category) = tera_assets::passivity_cooldown_target(cut.passivity)
+                && self.combat.trigger_fires(&cut, &mut roll)
+            {
+                let catalog = self.catalog.clone();
+                frames.extend(crate::combat::shorten_cooldowns(
+                    &catalog, self, category, less,
+                )?);
+            }
+        }
         Ok(frames)
+    }
+
+    /// Whether a condition holds that asks for no hit (`Passive@condition` 35 and 91 to 102).
+    pub(crate) fn event_holds(&self, condition: i32, value: f64) -> bool {
+        let vitals = self.vitals();
+        let health = vitals.hp as f64 / vitals.max_hp.max(1) as f64;
+        let (left, most) = self.stamina();
+        let resource = f64::from(left) / f64::from(most.max(1));
+        let held = self.held_abnormalities();
+        match condition {
+            0 => true,
+            35 => health >= value,
+            91 | 97 => held.contains(&(value as u32)),
+            92 | 98 => {
+                let mut kinds = held.iter().map(|&id| self.catalog.abnormality_kind(id));
+                kinds.any(|kind| kind == value as i32)
+            }
+            94 => health < value,
+            95 => health > value,
+            101 => resource <= value,
+            102 => resource >= value,
+            _ => false,
+        }
+    }
+
+    /// The character got up from the dead.
+    pub(crate) fn risen(&mut self) -> io::Result<Vec<Vec<u8>>> {
+        self.answer(&[Effect::AbnormalityOnRevival], |trigger| {
+            trigger.condition == 0
+        })
     }
 
     /// A held skill with `categories` begins.
@@ -302,7 +399,7 @@ impl Visit {
         let mut triggers = self.catalog.passive_triggers(&ids, categories, &events);
         triggers.retain(|trigger| trigger.condition == 0);
         let mut roll = self.trigger_roll();
-        self.fire_triggers(triggers, &mut roll)
+        self.fire_triggers(triggers, categories, &mut roll)
     }
 
     /// The class resource changed to `left` of its maximum: some passivities work from a share
@@ -315,10 +412,10 @@ impl Visit {
         let mut frames = Vec::new();
         for trigger in triggers {
             let held = self.abnormalities.active.contains_key(&trigger.abnormality);
-            let wanted = self.vitals().hp > 0 && left >= f64::from(trigger.condition_value);
+            let wanted = self.vitals().hp > 0 && left >= trigger.condition_value;
             if wanted && !held {
                 let mut roll = self.trigger_roll();
-                frames.extend(self.fire_triggers([trigger], &mut roll)?);
+                frames.extend(self.fire_triggers([trigger], &[], &mut roll)?);
             } else if held && !wanted {
                 frames.extend(self.end_abnormalities(|id| id == trigger.abnormality)?);
             }
@@ -353,7 +450,7 @@ impl Visit {
             return Ok(Vec::new());
         }
         let mut roll = self.trigger_roll();
-        self.fire_triggers(triggers, &mut roll)
+        self.fire_triggers(triggers, &[], &mut roll)
     }
 
     /// Dice for what no hit of the character starts.

@@ -178,6 +178,7 @@ pub(super) async fn run(
             save_vitals(ctx, owner, now.hp, now.mp).await?;
             if dead {
                 frames.push(alive_again(visit)?);
+                frames.extend(visit.risen()?);
             }
             frames.push(visit.build_stat_update().encode()?);
             let result = if (now.hp, now.mp) == (full.hp, full.mp) {

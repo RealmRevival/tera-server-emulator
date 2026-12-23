@@ -207,6 +207,17 @@ pub fn ep_item(item: u32) -> Option<EpItem> {
     table.get(&item).copied()
 }
 
+/// The attack of `class` of which EP perks add a share to a skill (`progression/ep_attack.tsv`).
+pub fn ep_attack(class: i32) -> f64 {
+    static TABLE: OnceLock<HashMap<i32, f64>> = OnceLock::new();
+    let table = TABLE.get_or_init(|| {
+        rows(crate::tables::EP_ATTACK)
+            .map(|row| (row.get(0), row.get(1)))
+            .collect()
+    });
+    table.get(&class).copied().unwrap_or(0.0)
+}
+
 /// EP experience of a day at EP `level` (`progression/ep_daily_limits.tsv`); 0 when unknown.
 pub fn ep_daily_limit(level: i32) -> i64 {
     static TABLE: OnceLock<HashMap<i32, i64>> = OnceLock::new();

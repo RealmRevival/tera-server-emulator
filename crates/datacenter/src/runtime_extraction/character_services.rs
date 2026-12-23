@@ -110,14 +110,14 @@ struct Passivity {
     id: i32,
     r#type: i32,
     method: i32,
-    value: f32,
+    value: f64,
     /// Of several passivities of one kind above 0 only the first works. Those of a vehicle
     /// (`vehicleLevel`) are exempt, so theirs is 0.
     #[serde(skip_serializing_if = "is_zero_i32")]
     kind: i32,
     condition: i32,
-    #[serde(skip_serializing_if = "crate::combat::is_zero_f32")]
-    condition_value: f32,
+    #[serde(skip_serializing_if = "crate::combat::is_zero_f64")]
+    condition_value: f64,
     /// `mobSize`: the creatures the passivity is limited to, when not `all`.
     #[serde(skip_serializing_if = "Option::is_none")]
     mob_size: Option<crate::PassiveTarget>,
@@ -140,6 +140,8 @@ struct Passivity {
     once: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     skill_category: Option<i32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    also_category: Option<i32>,
     #[serde(skip_serializing_if = "is_one_f32")]
     prob: f32,
     /// `passiveTransSkillIdsFrom`: skills the client replaces with `replacement_skill`.
@@ -247,7 +249,9 @@ fn crests_and_passivities(
     let mut passivities = BTreeMap::new();
     rows(doc, "Passivity", |row| {
         let id = row.integer("id", 0);
-        let value = row.float_or_text("value");
+        let value = row.precise("value");
+        let mut categories = numbers::<i32>(&row, "conditionCategory");
+        categories.retain(|&category| category > 0);
         if value.is_finite() && referenced.contains(&id) {
             passivities.insert(
                 id,
@@ -262,9 +266,7 @@ fn crests_and_passivities(
                         0
                     },
                     condition: row.integer("condition", 0),
-                    condition_value: Some(row.float_or_text("conditionValue"))
-                        .filter(|value| value.is_finite())
-                        .unwrap_or(0.0),
+                    condition_value: row.precise("conditionValue"),
                     mob_size: crate::PassiveTarget::parse(row.text("mobSize")),
                     needed_abnormality: u32::try_from(row.integer("needHaveAbnormalId", 0))
                         .ok()
@@ -274,12 +276,8 @@ fn crests_and_passivities(
                     tick_interval: row.integer("tickInterval", 0),
                     balanced: row.authored_flag("balancedByTargetCount"),
                     once: row.authored_flag("judgmentOnce"),
-                    skill_category: row
-                        .text("conditionCategory")
-                        .trim()
-                        .parse::<i32>()
-                        .ok()
-                        .filter(|&id| id > 0),
+                    skill_category: categories.first().copied(),
+                    also_category: categories.get(1).copied(),
                     prob: Some(row.float_or_text("prob"))
                         .filter(|p| p.is_finite() && *p > 0.0)
                         .unwrap_or(1.0),

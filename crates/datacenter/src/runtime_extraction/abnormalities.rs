@@ -92,6 +92,15 @@ pub(super) struct Abnormality {
     /// What it gives to the party around its holder (type 226).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     auras: Vec<crate::Aura>,
+    /// What it gives the party nearby at each beat (types 64, 66 and 67).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pulses: Vec<crate::Aura>,
+    /// The highest level of debuffs it takes off its holder (type 290, method 2).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    cleanses: Option<i32>,
+    /// The class resource it gives when it ends (type 262).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    stamina_on_end: Option<crate::StaminaOnEnd>,
 }
 
 /// Duration sent for an abnormality without a time limit.
@@ -182,6 +191,21 @@ pub(super) fn abnormalities(doc: &Document) -> io::Result<Vec<Abnormality>> {
                             .cooldown_resets
                             .push(value.round_ties_even() as i32);
                     }
+                    if kind == Effect::StaminaAtOnce.id() && method == 2 && value.is_finite() {
+                        abnormality.stamina_on_begin += value.round_ties_even() as i32;
+                    }
+                    if kind == Effect::StaminaOnEnd.id()
+                        && matches!(method, 2 | 3)
+                        && value.is_finite()
+                    {
+                        abnormality.stamina_on_end = Some(crate::StaminaOnEnd {
+                            value,
+                            share: method == 3,
+                        });
+                    }
+                    if kind == Effect::Cleanse.id() && method == 2 && value > 0.0 {
+                        abnormality.cleanses = Some(value as i32);
+                    }
                     if kind == Effect::StaminaGain.id() && value.is_finite() {
                         if method == 3 {
                             abnormality.stamina_share_on_begin += value - 1.0;
@@ -250,6 +274,16 @@ pub(super) fn abnormalities(doc: &Document) -> io::Result<Vec<Abnormality>> {
                                         radius: radius as f32,
                                         interval: attrs.integer("tickInterval", 1).max(1) as u32,
                                         own: matches!(method, 1 | 4),
+                                    });
+                                }
+                            }
+                            Some(Effect::PartyPulse | Effect::AlliesPulse | Effect::GroupPulse) => {
+                                if let Some(radius) = variation.filter(|&radius| radius > 0.0) {
+                                    abnormality.pulses.push(crate::Aura {
+                                        abnormality_id: target,
+                                        radius: radius as f32,
+                                        interval: attrs.integer("tickInterval", 1).max(1) as u32,
+                                        own: true,
                                     });
                                 }
                             }
@@ -337,6 +371,7 @@ impl Abnormality {
             ) => true,
             Some(Effect::CritChance) => matches!(method, 2 | 3),
             Some(Effect::SkillMpCost) => true,
+            Some(Effect::ReactionTaken) => method == 3,
             Some(Effect::HpOnHit) => matches!(method, 2 | 3),
             Some(Effect::SkillStaminaCost) => method == 2,
             Some(Effect::StrikeFromBehind) => (0..=2).contains(&method),
@@ -435,8 +470,8 @@ impl Abnormality {
             Some(Effect::SkillAttackSpeed) if method == 3 => {
                 self.attack_speed_bonus = self.attack_speed_bonus.saturating_add(bonus(100.0));
             }
-            // Flat absorb pools (`method` 0 or 2).
-            Some(Effect::Shield) if value > 0.0 && matches!(method, 0 | 2) => {
+            // Flat absorb pools (`method` 0, 2 or 9).
+            Some(Effect::Shield) if value > 0.0 && matches!(method, 0 | 2 | 9) => {
                 self.shield = self.shield.saturating_add(value.round() as i64);
             }
             // GF does not ship what it costs; one without a known cost does nothing.

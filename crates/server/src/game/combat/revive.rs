@@ -171,6 +171,7 @@ async fn get_up(
     visit.broadcast_space_except(&life);
     frames.push(life);
     frames.push(visit.build_stat_update().encode()?);
+    frames.extend(visit.risen()?);
     if wear > 0 {
         frames.extend(crate::inventory::initial(db.clone(), catalog.clone(), visit).await?);
     }

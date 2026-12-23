@@ -205,6 +205,20 @@ impl Visit {
         let most = self.stamina().1;
         let stamina = self.catalog.abnormality_stamina_on_begin(id, most);
         frames.extend(self.change_stamina(stamina)?);
+        if let Some(level) = self.catalog.abnormality_cleanses(id) {
+            let debuffs = tera_assets::Cleanse {
+                kinds: Vec::new(),
+                level: Some(level),
+                reactions: false,
+            };
+            frames.extend(self.cleanse(&debuffs)?);
+        }
+        let catalog = self.catalog.clone();
+        for pulse in catalog.abnormality_pulses(id) {
+            let around = (self.location().1, pulse.radius);
+            let given = pulse.abnormality_id;
+            frames.extend(crate::combat::give_party(self, given, around, &[])?);
+        }
         frames.extend(self.change_cooldowns(id, |change| {
             change.when == CooldownMoment::Begun && !change.starts
         })?);
@@ -414,12 +428,15 @@ impl Visit {
     /// barrier the other one.
     fn fill_shield(&self, id: u32) {
         let stats = self.catalog.abnormality_stats(id);
+        let passivities = self.active_passivity_ids();
+        let strength = self.catalog.passive_received_strength(&passivities, id);
         if let Some(player) = self.online.lock().players.get_mut(&self.character().Id) {
             if stats.shield > 0 {
-                player.shield = stats.shield;
+                player.shield = crate::stats::scaled(stats.shield, strength);
             }
             if let Some(barrier) = stats.barrier {
                 player.barrier = barrier;
+                player.barrier.pool = crate::stats::scaled(barrier.pool, strength);
             }
         }
     }
@@ -1089,6 +1106,11 @@ impl Visit {
             } else if catalog.abnormality_has_effect(id, AbnormalityEffectType::ElementsReady) {
                 frames.extend(self.fusion_closed(id)?);
             }
+        }
+        let most = self.stamina().1;
+        for ended in &ended {
+            let gain = catalog.abnormality_stamina_on_end(ended.id, most);
+            frames.extend(self.change_stamina(gain)?);
         }
         let unharmed = self.immunity().blocks_periodic_damage();
         let changes: Vec<_> = ended

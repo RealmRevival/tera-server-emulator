@@ -18,13 +18,23 @@ use crate::{
 /// Glyphs in use that do nothing on this server yet; `docs/STATUS.md` says what is missing.
 const WITHOUT_EFFECT: &[i32] = &[
     // The type of their passivity is missing (31038: its data does not fit its text).
-    21083, 24006, 24049, 24062, 24095, 25060, 25073, 25082, 27014, 27076, 27078, 27081, 27098,
-    27099, 31038, 32033, 32058,
-    // They ask for a perfect evasion, which the server does not recognise.
+    21083, 24006, 24049, 24062, 24095, 25060, 25073, 25082, 27014, 27078, 27081, 27099,
+    31038, // They ask for a perfect evasion, which the server does not recognise.
     33032, 33062,
     // The HP a charge costs while it is held.
     26063, // "No longer used", as their own text says.
     25021, 27019, 28020,
+];
+
+/// Passivities of EP perks that do nothing yet, by the ID of the client.
+const PERKS_WITHOUT_EFFECT: &[i32] = &[
+    // More stacks of a buff.
+    88325200, // A knockdown by chance.
+    88203100, 88716110, // A mount that is faster for a while.
+    81020100, // Takes buffs off a target.
+    88735200, // Their skill strikes nobody here.
+    88829100, 88829200, // Their skill never brings the abnormality they change.
+    88217120, 88317000, 89311100, 89417010, 89417020,
 ];
 
 /// A class with everything its skills do.
@@ -32,6 +42,8 @@ struct Class<'a> {
     catalog: &'a RuntimeCatalog,
     template: u32,
     skills: Vec<&'a PlayerSkill>,
+    /// What the perks of the class bring its characters.
+    brought: Vec<u32>,
 }
 
 fn strikes(skill: &PlayerSkill) -> bool {
@@ -118,8 +130,16 @@ impl Class<'_> {
                     .map(|it| it.abnormality_id),
             );
         !catalog.abnormality_stat_effects(id).is_empty()
+            || catalog.abnormality_cleanses(id).is_some()
+            || catalog.abnormality_stamina_on_end(id, 1_000) != 0
+            || catalog
+                .abnormality_pulses(id)
+                .iter()
+                .any(|pulse| self.acts(pulse.abnormality_id, depth + 1))
             || !catalog.abnormality_ticks(id).is_empty()
             || stats.shield > 0
+            || skill_effects::damage_taken(&effects, Contact::HEALING) != 1.0
+            || skill_effects::reaction_share(&effects, Contact::HEALING) != 0.0
             || stats.barrier.is_some()
             || tera_assets::abnormality_hp_on_hit(id).is_some()
                 && self.any(|skill| {
@@ -168,7 +188,12 @@ impl Class<'_> {
 
     /// What glyph `crest` changes, or `None`.
     fn effect(&self, crest: &Crest) -> Option<&'static str> {
-        let (catalog, ids) = (self.catalog, [crest.passivity_id]);
+        self.passivity_effect(crest.passivity_id, Some(crest.id))
+    }
+
+    /// The same for a passivity, of glyph `crest` if any.
+    fn passivity_effect(&self, passivity: i32, crest: Option<i32>) -> Option<&'static str> {
+        let (catalog, ids) = (self.catalog, [passivity]);
         let stat = catalog.passive_stat_effect(ids[0], 70);
         if stat.is_some_and(|it| it.method != 3 && it.value != 0.0 || it.value != 1.0) {
             return Some("stat");
@@ -182,13 +207,38 @@ impl Class<'_> {
         if answers.iter().any(|it| self.acts(it.abnormality, 0)) && self.any(blocks) {
             return Some("hit taken");
         }
+        use tera_assets::effects::PassivityEffectType as Event;
+        // What happens to the character without a skill of its own.
+        let events = [
+            Event::AbnormalityWhenHit,
+            Event::CooldownCutWhenHit,
+            Event::AbnormalityOnReaction,
+            Event::AbnormalityOnReactionCaused,
+            Event::AbnormalityOnRevival,
+            Event::AbnormalityWhileCharging,
+        ];
+        for trigger in catalog.passive_answers(&ids, &events) {
+            if trigger.event == Event::CooldownCutWhenHit {
+                let cut = tera_assets::passivity_cooldown_target(trigger.passivity);
+                if cut.is_some_and(|of| self.any(|it| it.categories.contains(&of))) {
+                    return Some("cooldown when hit");
+                }
+            } else if self.acts(trigger.abnormality, 0) {
+                return Some("event");
+            }
+        }
         self.skills
             .iter()
-            .find_map(|skill| self.changes(crest, skill))
+            .find_map(|skill| self.changes(passivity, crest, skill))
     }
 
-    fn changes(&self, crest: &Crest, skill: &PlayerSkill) -> Option<&'static str> {
-        let (catalog, ids) = (self.catalog, &[crest.passivity_id][..]);
+    fn changes(
+        &self,
+        passivity: i32,
+        crest: Option<i32>,
+        skill: &PlayerSkill,
+    ) -> Option<&'static str> {
+        let (catalog, ids) = (self.catalog, &[passivity][..]);
         let of = &skill.categories[..];
         let (template, id) = (skill.template_id, skill.skill_id);
         let costs = catalog.passive_skill_costs(ids, of);
@@ -266,7 +316,7 @@ impl Class<'_> {
         ))
         .or(yes(
             "charge",
-            skill.is_charge() && differs(catalog.passive_charge_speed(ids, of), 1.0),
+            skill.is_charge() && differs(catalog.passive_charge_speed(ids, of, |_, _| true), 1.0),
         ))
         .or(yes(
             "full speed",
@@ -285,12 +335,13 @@ impl Class<'_> {
                     || skill.projectile.is_some()
                     || skill.launches.iter().any(flies)),
         ))
-        .or(self.strike(crest, skill))
+        .or(self.strike(passivity, skill))
         .or(yes(
             "cast",
             catalog
                 .passive_skill_abnormality_triggers(ids, of)
                 .iter()
+                .chain(&catalog.passive_party_abnormalities(ids, of))
                 .any(|it| acts(it.abnormality)),
         ))
         .or(yes(
@@ -316,6 +367,32 @@ impl Class<'_> {
             given(|_, _, time, _| differs(time, 1.0)),
         ))
         .or(yes(
+            "own buff",
+            self.brought
+                .iter()
+                .any(|&id| catalog.passive_own_changes(ids, of, id) != (1.0, 1.0)),
+        ))
+        .or(yes(
+            "shield",
+            gives(skill).any(|id| {
+                let stats = catalog.abnormality_stats(id);
+                (stats.shield > 0 || stats.barrier.is_some())
+                    && differs(catalog.passive_received_strength(ids, id), 1.0)
+            }),
+        ))
+        .or(yes(
+            "help",
+            !skill.friendly.is_empty()
+                && catalog
+                    .passive_target_abnormalities_on_hit(ids, of)
+                    .iter()
+                    .any(|it| {
+                        it.other == Some(tera_datacenter::PassiveTarget::Player)
+                            && catalog.abnormality_is_buff(it.abnormality)
+                            && acts(it.abnormality)
+                    }),
+        ))
+        .or(yes(
             "strength of a buff",
             given(|class, id, _, strength| differs(strength, 1.0) && class.acts(id, 0)),
         ))
@@ -331,7 +408,7 @@ impl Class<'_> {
         ))
         .or(yes(
             "resource on hit",
-            landed && catalog.passive_stamina_on_hit(ids, of) != 0
+            landed && !catalog.passive_stamina_on_hit(ids, of).is_empty()
                 || gain(|it| it.stamina > 0.0)
                     && differs(catalog.passive_stamina_on_hit_scale(ids, of), 1.0),
         ))
@@ -388,7 +465,7 @@ impl Class<'_> {
             skill
                 .connections
                 .iter()
-                .any(|way| way.required_crest == Some(crest.id))
+                .any(|way| crest.is_some() && way.required_crest == crest)
                 || !catalog.passive_combo_hotkey_triggers(ids, of).is_empty(),
         ))
         // The client finds as many targets as the glyph allows, and the server takes them.
@@ -399,24 +476,36 @@ impl Class<'_> {
     }
 
     /// What changes about a strike under some circumstances.
-    fn strike(&self, crest: &Crest, skill: &PlayerSkill) -> Option<&'static str> {
+    fn strike(&self, passivity: i32, skill: &PlayerSkill) -> Option<&'static str> {
         let catalog = self.catalog;
         let categories = &skill.categories[..];
         if differs(
-            catalog.passive_crit_power_scale(&[crest.passivity_id], categories),
+            catalog.passive_crit_power_scale(&[passivity], categories),
             1.0,
         ) && strikes(skill)
         {
             return Some("critical power");
         }
-        let passive = [catalog.conditional_passive(crest.passivity_id)?];
+        let mut passive = [catalog.conditional_passive(passivity)?];
+        let named = [passive[0].skill_category, passive[0].also_category];
+        if !named
+            .iter()
+            .flatten()
+            .all(|it| *it == 0 || categories.contains(it))
+        {
+            return None;
+        }
+        if matches!(passive[0].condition, 22 | 23 | 36 | 37 | 38) {
+            // The abnormality it asks for is there.
+            passive[0].condition = 25;
+        }
         let sizes = [
             None,
             Some(NpcSize::Small),
             Some(NpcSize::Medium),
             Some(NpcSize::Large),
         ];
-        for (at, size) in (0..256).flat_map(|at| sizes.map(|size| (at, size))) {
+        for (at, size) in (0..512).flat_map(|at| sizes.map(|size| (at, size))) {
             let is = |bit: u32| at >> bit & 1 != 0;
             let attack = Attack {
                 categories,
@@ -431,9 +520,14 @@ impl Class<'_> {
                 target_enraged: is(4),
                 target_has_aggro_on_self: is(5),
                 target_in_reaction: is(6),
+                target_down: is(6) && is(8),
                 target_airborne: is(7),
+                critical: true,
             };
             let critical = conditions::critical_chance(&passive, &attack);
+            if strikes(skill) && conditions::ep_attack(&passive, &attack) > 0.0 {
+                return Some("EP attack");
+            }
             if strikes(skill)
                 && (differs(conditions::outgoing(&passive, &attack, 0.0), 1.0)
                     || differs(conditions::crit_power_bonus(&passive, &attack, 2.0), 0.0)
@@ -473,6 +567,7 @@ fn every_glyph_of_the_client_changes_something_but_the_known_ones() {
             catalog: &catalog,
             template: 10_101 + number as u32,
             skills: catalog.combat.class_skills(number).collect(),
+            brought: Vec::new(),
         };
         assert!(
             !crests.is_empty() && !class.skills.is_empty(),
@@ -489,6 +584,63 @@ fn every_glyph_of_the_client_changes_something_but_the_known_ones() {
     }
     println!("{found:?}");
     let known: BTreeSet<_> = WITHOUT_EFFECT.iter().copied().collect();
+    let new: Vec<_> = without.difference(&known).collect();
+    let works: Vec<_> = known.difference(&without).collect();
+    assert!(
+        new.is_empty() && works.is_empty(),
+        "nothing: {new:?}; works now: {works:?}"
+    );
+}
+
+#[test]
+#[ignore = "requires a local GF catalog"]
+fn every_perk_of_the_client_changes_something_but_the_known_ones() {
+    let path = std::env::var_os("TERA_TEST_CATALOG").map(std::path::PathBuf::from);
+    let path = path.unwrap_or_else(|| {
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/game_data")
+    });
+    let catalog = RuntimeCatalog::load(&path).unwrap();
+    let mut without = BTreeSet::new();
+    let mut found = std::collections::BTreeMap::new();
+    for number in 0..13 {
+        let mut class = Class {
+            catalog: &catalog,
+            template: 10_101 + number as u32,
+            skills: catalog.combat.class_skills(number).collect(),
+            brought: Vec::new(),
+        };
+        let perks = catalog.ep().perks.iter();
+        let perks: Vec<_> = perks
+            .filter(|perk| perk.character_class.is_none_or(|of| of == number))
+            .collect();
+        let first = perks.iter().flat_map(|perk| &perk.levels[0].passivities);
+        let first: Vec<i32> = first.copied().collect();
+        for skill in &class.skills {
+            let cast = catalog.passive_skill_abnormality_triggers(&first, &skill.categories);
+            let hit = catalog.passive_on_hit_abnormalities(&first, &skill.categories);
+            let brought = cast.iter().chain(&hit).map(|it| it.abnormality);
+            class.brought.extend(brought);
+        }
+        class.brought.sort_unstable();
+        class.brought.dedup();
+        for perk in perks {
+            // The levels between differ from these in their numbers only.
+            let last = perk.levels.len() - 1;
+            for level in std::collections::BTreeSet::from([0, last]) {
+                let step = &perk.levels[level];
+                for (&passivity, effect) in step.passivities.iter().zip(&step.effects) {
+                    match class.passivity_effect(passivity, None) {
+                        Some(what) => *found.entry(what).or_insert(0) += 1,
+                        None => {
+                            without.insert(effect.passivity);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    println!("{found:?}");
+    let known: BTreeSet<_> = PERKS_WITHOUT_EFFECT.iter().copied().collect();
     let new: Vec<_> = without.difference(&known).collect();
     let works: Vec<_> = known.difference(&without).collect();
     assert!(

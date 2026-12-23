@@ -905,6 +905,7 @@ fn a_player_summon_follows_its_owner_fights_the_owner_target_and_expires() {
         damage: 1.25,
         defence: 1.25,
         duration: 1.25,
+        ..Default::default()
     };
     let glyphed = super::super::SummonRequest {
         bonus,

@@ -51,7 +51,8 @@ mod vanguard;
 pub(crate) use abnormalities::AbnormalityEntry;
 pub use abnormalities::{
     AbnormalityStackTrigger, AbnormalityTick, AbnormalityTooltipValue, Aura, Barrier, Companion,
-    FollowUp, FollowUpTime, HpChange, Rebirth, SkillEffect, StatEffect, StatLink, TickResource,
+    FollowUp, FollowUpTime, HpChange, Rebirth, SkillEffect, StaminaOnEnd, StatEffect, StatLink,
+    TickResource,
 };
 pub use adventure_coins::{AdventureCoins, CoinLevel};
 pub use boxes::{BoxContents, BoxDraw, BoxKind, GoodRange, ItemBox, Opener, Recipients};
@@ -67,8 +68,8 @@ pub use option_changes::{OptionChanges, OptionToken, TokenGroup, TokenKind};
 pub use passive_triggers::PassiveTrigger;
 pub(crate) use passivities::Passivity;
 pub use passivities::{
-    ConditionalPassive, CooldownCut, HitRestore, PassiveRegeneration, ReceivedAbnormality,
-    Reflection, SkillCosts, SkillReach, SummonBonus,
+    ConditionalPassive, CooldownCut, HitCondition, HitRestore, PassiveRegeneration,
+    ReceivedAbnormality, Reflection, SkillCosts, SkillReach, SummonBonus,
 };
 pub use polishing::{PolishingEffect, PolishingScroll, SkillPolishing};
 pub use recipes::{Material, Recipe};

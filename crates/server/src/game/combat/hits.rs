@@ -5,6 +5,7 @@ use super::triggers::Prey;
 use super::*;
 use crate::game::passive_triggers::{AFTER_HIT, Landed};
 use crate::game::target_count::{self, Crowd};
+use crate::passive_conditions::{Attack, LandedHit};
 use std::collections::BTreeSet;
 use tera_datacenter::TargetAbnormality;
 
@@ -181,7 +182,6 @@ pub(super) async fn resolve_skill_hits(
     let mut landed = false;
     // The strike met a target, hurt or not.
     let mut reached = false;
-    let mut hits_landed = 0_i32;
     // Struck targets weighed by their size, for gains per target.
     let mut gain_weight = 0.0_f64;
     let mut struck_npcs: Vec<QuestNpc> = Vec::new();
@@ -205,8 +205,8 @@ pub(super) async fn resolve_skill_hits(
     let triggers = catalog.passive_triggers(&active_passivities, skill_categories, &AFTER_HIT);
     // Who was struck, for passivities that count each target once per skill use.
     let mut struck_ids: Vec<u64> = Vec::new();
-    let mut struck_sizes: Vec<Option<tera_datacenter::NpcSize>> = Vec::new();
-    let mut struck_criticals: Vec<bool> = Vec::new();
+    // What each of them was like, for the passivities that answer.
+    let mut blows: Vec<LandedHit> = Vec::new();
     // Extracted targetings carry their areas and `Effect@atk`, so a zero power is authored, not
     // missing data.
     let authored_power = spec.harmless
@@ -526,6 +526,18 @@ pub(super) async fn resolve_skill_hits(
             ((u64::from(hit_id) << 32) ^ target_id ^ skill_id).rotate_left(41),
         );
         let passives = crate::passive_conditions::rolled(&held_passives, &mut chance);
+        let (target_held, target_down) = {
+            let registry = npcs.lock();
+            let reaction = registry.reaction_kind(space, target_id);
+            let down = reaction == Some(crate::game::reactions::ReactionKind::Knockdown);
+            (registry.abnormality_ids(target_id), down)
+        };
+        let passives = crate::passive_conditions::Held {
+            catalog: Some(&catalog),
+            target: &target_held,
+            attacker: &visit.held_abnormalities(),
+        }
+        .sift(passives);
         let stats = visit.combat_stats();
         let sheet = visit.strike_sheet(skill_categories);
         let vitals = visit.vitals();
@@ -541,7 +553,9 @@ pub(super) async fn resolve_skill_hits(
                 target_enraged: ctx.enraged,
                 target_has_aggro_on_self: ctx.aggro_on_attacker,
                 target_in_reaction: ctx.in_reaction,
+                target_down,
                 target_airborne: ctx.airborne,
+                critical: false,
             });
         // Some skills grow stronger with the HP that they or their targets have lost.
         let by_hp = attack_ctx.as_ref().map_or(1.0, |attack| {
@@ -563,7 +577,7 @@ pub(super) async fn resolve_skill_hits(
                 *direction = back;
             }
         }
-        let (damage, is_crit) = if let Some((defender, direction)) = defender {
+        let (damage, ep_damage, is_crit) = if let Some((defender, direction)) = defender {
             let mut attacker = crate::damage::Attacker::player(
                 visit.character().Class,
                 level as i32,
@@ -612,7 +626,15 @@ pub(super) async fn resolve_skill_hits(
                 &hit,
                 &mut crate::damage::SplitMix(seed),
             );
-            (outcome.amount, outcome.critical)
+            if let Some(attack) = &mut attack_ctx {
+                attack.critical = outcome.critical;
+            }
+            let ep = attack_ctx.as_ref().map_or(0.0, |attack| {
+                crate::passive_conditions::ep_attack(&passives, attack)
+                    * tera_assets::ep_attack(visit.character().Class)
+            });
+            let extra = crate::damage::ep_damage(&attacker, &defender, &hit, ep, outcome.critical);
+            (outcome.amount, extra, outcome.critical)
         } else {
             visit.fallback_usage.record(Fallback::PlayerSkill {
                 template_id,
@@ -625,6 +647,7 @@ pub(super) async fn resolve_skill_hits(
             let variance = i64::from(hit_id.wrapping_mul(224_682_251) % (80 + level as u32 * 15));
             (
                 stats.outgoing_damage(level as i32, variance, spec.legacy_multiplier, is_crit),
+                0,
                 is_crit,
             )
         };
@@ -633,9 +656,11 @@ pub(super) async fn resolve_skill_hits(
                 let mut roll =
                     crate::damage::SplitMix((u64::from(hit_id) << 32) ^ target_id ^ skill_id);
                 let dealt = crate::skill_effects::damage_dealt(&skill_effects, contact, &mut roll);
-                let damage = crate::stats::scaled(damage, dealt * share_of(place, contact));
+                let dealt = dealt * share_of(place, contact);
+                let damage = crate::stats::scaled(damage, dealt);
                 let scale = crate::passive_conditions::outgoing(&passives, attack, 0.0);
                 ((damage as f64 * scale).round() as i64).max(i64::from(damage > 0))
+                    + crate::stats::scaled(ep_damage, dealt)
             }
             None => damage,
         };
@@ -670,10 +695,16 @@ pub(super) async fn resolve_skill_hits(
         npcs.lock().note_owner_target(char_id, outcome.npc_id);
         if outcome.landed {
             landed = true;
-            hits_landed = hits_landed.saturating_add(1);
             struck_ids.push(outcome.npc_id);
-            struck_criticals.push(is_crit);
-            struck_sizes.push(Some(outcome.template.size));
+            blows.push(LandedHit {
+                attack: attack_ctx.unwrap_or(Attack {
+                    target_size: Some(outcome.template.size),
+                    critical: is_crit,
+                    ..Attack::of(skill_categories)
+                }),
+                target_held,
+                killed: outcome.killed,
+            });
             gain_weight += match outcome.template.size {
                 tera_datacenter::NpcSize::Small => SMALL_TARGET_GAIN,
                 _ => 1.0,
@@ -833,10 +864,13 @@ pub(super) async fn resolve_skill_hits(
             };
             let mut roll =
                 crate::damage::SplitMix((u64::from(hit_id) << 32) ^ outcome.npc_id ^ skill_id);
+            let own_held = visit.held_abnormalities();
             for trigger in
                 catalog.passive_target_abnormalities_on_hit(&active_passivities, skill_categories)
             {
-                if trigger.meets(size)
+                if blows
+                    .last()
+                    .is_some_and(|blow| blow.meets(&catalog, &trigger.when(), &own_held))
                     && visit
                         .combat
                         .may_judge(trigger.passivity, trigger.once, cast, outcome.npc_id)
@@ -1007,26 +1041,31 @@ pub(super) async fn resolve_skill_hits(
         visit.combat.edge.spend();
         frames.push(visit.build_stat_update().encode()?);
     }
-    if opponent_hit.is_some_and(|hit| hit.hurt) {
+    if let Some(blow) = opponent_hit.and_then(|hit| hit.hurt) {
+        blows.push(LandedHit {
+            attack: Attack {
+                categories: skill_categories,
+                ..blow.attack
+            },
+            ..blow
+        });
         landed = true;
-        hits_landed = hits_landed.saturating_add(1);
         gain_weight += 1.0;
         struck_ids.push(explicit_target);
-        struck_criticals.push(opponent_hit.is_some_and(|hit| hit.critical));
-        struck_sizes.push(None);
     }
     if landed {
-        frames.extend(visit.restore_on_hit(&restores, &struck_ids, cast)?);
+        frames.extend(visit.restore_on_hit(&restores, &struck_ids, &blows, cast)?);
         frames.extend(visit.hp_on_hit(&catalog, skill_categories, &struck_ids, cast)?);
         for cut in &cooldown_cuts {
             // Every struck target counts, unless the passivity has to rest or works once per use.
-            let meets = |size: &&_| cut.target.is_none_or(|wanted| wanted.includes(**size));
+            let own_held = visit.held_abnormalities();
+            let meets = |blow: &&LandedHit| blow.meets(&catalog, &cut.when, &own_held);
             let most = match cut.once {
                 false => usize::MAX,
-                true if !struck_sizes.iter().any(|size| meets(&size)) => 0,
+                true if !blows.iter().any(|blow| meets(&blow)) => 0,
                 true => usize::from(visit.combat.may_judge(cut.passivity, true, cast, 0)),
             };
-            let times = struck_sizes
+            let times = blows
                 .iter()
                 .filter(meets)
                 .take(most)
@@ -1132,10 +1171,19 @@ pub(super) async fn resolve_skill_hits(
                 }
             }
         }
-        let stamina_per_hit = catalog.passive_stamina_on_hit(&active_passivities, skill_categories);
-        if stamina_per_hit != 0
-            && let Some(frame) =
-                visit.change_stamina(stamina_per_hit.saturating_mul(hits_landed))?
+        let own_held = visit.held_abnormalities();
+        let stamina: i32 = catalog
+            .passive_stamina_on_hit(&active_passivities, skill_categories)
+            .iter()
+            .map(|(when, amount)| {
+                let hits = blows
+                    .iter()
+                    .filter(|blow| blow.meets(&catalog, when, &own_held));
+                amount.saturating_mul(hits.count() as i32)
+            })
+            .sum();
+        if stamina != 0
+            && let Some(frame) = visit.change_stamina(stamina)?
         {
             frames.push(frame);
         }
@@ -1146,22 +1194,24 @@ pub(super) async fn resolve_skill_hits(
                 (u64::from(visit.combat.next_hit_id) << 32) ^ u64::from(char_id as u32) ^ skill_id,
             );
             // Every struck target is judged on its own.
-            let struck = struck_ids.iter().zip(&struck_sizes).zip(&struck_criticals);
-            for ((&target, &size), &critical) in struck {
+            for (&target, blow) in struck_ids.iter().zip(&blows) {
                 for trigger in &passive_triggers {
                     let (id, once) = (trigger.passivity, trigger.once);
-                    if !trigger.meets(size)
-                        || !visit.holds_for(trigger)
+                    if !blow.meets(&catalog, &trigger.when(), &visit.held_abnormalities())
                         || !visit.combat.may_judge(id, once, cast, target)
                     {
                         continue;
                     }
-                    if critical && tera_assets::stacks_until_critical(id) {
+                    if blow.attack.critical && tera_assets::stacks_until_critical(id) {
                         frames.extend(
                             visit.end_abnormalities(|carried| carried == trigger.abnormality)?,
                         );
                     } else {
-                        frames.extend(visit.fire_triggers([*trigger], &mut roll)?);
+                        frames.extend(visit.fire_triggers(
+                            [*trigger],
+                            skill_categories,
+                            &mut roll,
+                        )?);
                     }
                 }
             }
@@ -1335,6 +1385,7 @@ impl Visit {
         &mut self,
         restores: &[tera_datacenter::HitRestore],
         struck: &[u64],
+        blows: &[LandedHit<'_>],
         action: Option<u32>,
     ) -> io::Result<Vec<Vec<u8>>> {
         let mut vitals = self.vitals();
@@ -1342,10 +1393,12 @@ impl Visit {
             return Ok(Vec::new());
         }
         let before = (vitals.hp, vitals.mp);
+        let (own, catalog) = (self.held_abnormalities(), self.catalog_handle());
         for restore in restores {
-            for &target in struck {
+            for (&target, blow) in struck.iter().zip(blows) {
                 let id = restore.passivity;
-                if !self.combat.may_judge(id, restore.once, action, target)
+                if !blow.meets(&catalog, &restore.when, &own)
+                    || !self.combat.may_judge(id, restore.once, action, target)
                     || !self.combat.passivity_works(id)
                 {
                     continue;

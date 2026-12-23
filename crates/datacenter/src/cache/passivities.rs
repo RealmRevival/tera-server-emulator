@@ -42,7 +42,8 @@ pub(crate) struct Passivity {
     pub(crate) kind: i32,
     pub(crate) condition: i32,
     #[serde(default)]
-    pub(crate) condition_value: f32,
+    /// Exact for the IDs of abnormalities.
+    pub(crate) condition_value: f64,
     #[serde(default)]
     pub(crate) mob_size: Option<crate::PassiveTarget>,
     #[serde(default)]
@@ -59,6 +60,9 @@ pub(crate) struct Passivity {
     pub(crate) once: bool,
     #[serde(default)]
     pub(crate) skill_category: Option<i32>,
+    /// A second category the skill has to have as well.
+    #[serde(default)]
+    pub(crate) also_category: Option<i32>,
     #[serde(default = "default_prob")]
     pub(crate) prob: f32,
     /// Skills the client replaces with `replacement_skill` while the passivity works.
@@ -69,6 +73,29 @@ pub(crate) struct Passivity {
     /// Skills of this category cannot be used.
     #[serde(default)]
     pub(crate) banned_category: Option<i32>,
+}
+
+impl Passivity {
+    /// Whether it works for a skill with `categories`: all it names have to be among them.
+    pub(crate) fn for_skill(&self, categories: &[i32]) -> bool {
+        let named = [self.skill_category, self.also_category];
+        named
+            .into_iter()
+            .flatten()
+            .all(|category| category == 9999 || categories.contains(&category))
+    }
+}
+
+impl Passivity {
+    /// The own hits it answers; `None` for a condition that does not ask for one.
+    fn on_hit(&self) -> Option<HitCondition> {
+        (21..=38).contains(&self.condition).then_some(HitCondition {
+            condition: self.condition,
+            value: self.condition_value,
+            target: self.mob_size,
+            kill: matches!(self.r#type, 185 | 186),
+        })
+    }
 }
 
 fn default_prob() -> f32 {
@@ -82,16 +109,18 @@ pub struct ConditionalPassive {
     /// `103` reactions taken, `153` reactions caused, `154` landing of own abnormalities, `105`
     /// chance to be struck critically, `111` damage of critical hits taken, `102` damage taken, `152` damage dealt, `161` skill power, `155` critical chance, `179`
     /// critical chance against airborne targets, `167` critical power, `113` PvP defence, `176`
-    /// PvP attack.
+    /// PvP attack, `181` attack of EP perks.
     pub kind: u16,
     /// `2` adds the value, `3` is a share (`value − 1`).
     pub method: u8,
     pub value: f32,
     pub condition: i32,
-    pub condition_value: f32,
+    pub condition_value: f64,
     pub mob_size: Option<crate::PassiveTarget>,
     /// The skill category the effect is limited to, when any (`9999` and `0` mean any).
     pub skill_category: Option<i32>,
+    /// A second one the skill has to have as well.
+    pub also_category: Option<i32>,
     /// The chance to work, rolled for each struck target.
     pub prob: f32,
 }
@@ -164,15 +193,27 @@ pub struct Reflection {
     pub share: f32,
 }
 
-/// Time a landed hit takes off the cooldowns of other skills (182, 192, 195).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// Which own hits a passivity answers.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct HitCondition {
+    /// `Passive@condition`, 21 to 38; 25 takes every hit.
+    pub condition: i32,
+    pub value: f64,
+    /// The struck creatures it works on, when not all.
+    pub target: Option<crate::PassiveTarget>,
+    /// Only a hit that kills counts.
+    pub kill: bool,
+}
+
+/// Time a landed hit takes off the cooldowns of other skills (182, 192, 195, 196; 185 only for
+/// one that kills).
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct CooldownCut {
     pub passivity: i32,
     /// Category of the skills it shortens.
     pub category: i32,
     pub milliseconds: u32,
-    /// The struck creatures it works on, when not all.
-    pub target: Option<crate::PassiveTarget>,
+    pub when: HitCondition,
     /// It works once for each use of the skill, however many it strikes (192, 195).
     pub once: bool,
 }
@@ -183,6 +224,8 @@ pub struct SummonBonus {
     pub damage: f64,
     pub defence: f64,
     pub duration: f64,
+    /// What it carries from the start; 0 for none.
+    pub abnormalities: [u32; 3],
 }
 
 impl Default for SummonBonus {
@@ -191,6 +234,7 @@ impl Default for SummonBonus {
             damage: 1.0,
             defence: 1.0,
             duration: 1.0,
+            abnormalities: [0; 3],
         }
     }
 }
@@ -214,6 +258,7 @@ pub struct HitRestore {
     pub balanced: bool,
     /// Counts once per struck target and skill use.
     pub once: bool,
+    pub when: HitCondition,
 }
 
 impl HitRestore {
@@ -276,8 +321,8 @@ impl RuntimeCatalog {
         };
         let condition_ok = match effect.condition {
             0 => true,
-            2 => level as f32 <= effect.condition_value,
-            3 => level as f32 >= effect.condition_value,
+            2 => f64::from(level) <= effect.condition_value,
+            3 => f64::from(level) >= effect.condition_value,
             25 => effect.r#type == 168,
             _ => false,
         };
@@ -300,7 +345,7 @@ impl RuntimeCatalog {
             .find(|effect| {
                 matches!(effect.r#type, 1007..=1010) && effect.method == 2 && effect.condition == 25
             })
-            .map(|effect| (effect.r#type as u16, f64::from(effect.value)))
+            .map(|effect| (effect.r#type as u16, effect.value))
     }
 
     /// The abnormality the owner of passivity `id` has to carry for it to work, such as a
@@ -320,7 +365,7 @@ impl RuntimeCatalog {
         let effect = self.passivities.get(&id)?;
         let valid = match effect.r#type {
             102 | 152 | 178 => effect.method == 3,
-            111 | 113 | 167 | 176 => effect.method == 2,
+            111 | 113 | 167 | 176 | 181 => effect.method == 2,
             103 | 105 | 153 | 154 | 155 | 161 | 179 => matches!(effect.method, 2 | 3),
             _ => false,
         };
@@ -334,6 +379,7 @@ impl RuntimeCatalog {
                 condition_value: effect.condition_value,
                 mob_size: effect.mob_size,
                 skill_category: effect.skill_category.filter(|&c| c != 9999),
+                also_category: effect.also_category,
                 prob: effect.prob,
             },
         )
@@ -391,12 +437,7 @@ impl RuntimeCatalog {
         passivities
             .iter()
             .filter_map(|id| self.passivities.get(id))
-            .filter(|effect| {
-                effect.value.is_finite()
-                    && effect
-                        .skill_category
-                        .is_none_or(|cat| cat == 9999 || categories.contains(&cat))
-            })
+            .filter(|effect| effect.value.is_finite() && effect.for_skill(categories))
     }
 
     /// Factor on the resistance against staggers and knockdowns while a skill runs (type 74).
@@ -409,21 +450,23 @@ impl RuntimeCatalog {
         self.summed_shares(218, Some(0), passivities, categories)
     }
 
-    /// HP and MP each target struck by a skill with `categories` gives back (158, 159).
+    /// HP and MP each target struck by a skill with `categories` gives back (158, 159; 186 when it
+    /// dies).
     pub fn passive_hit_restores(&self, passivities: &[i32], categories: &[i32]) -> Vec<HitRestore> {
         self.matching(passivities, categories)
             .filter(|effect| {
-                matches!(effect.r#type, 158 | 159)
-                    && matches!(effect.method, 2 | 3)
-                    && effect.condition == 25
+                matches!(effect.r#type, 158 | 159 | 186) && matches!(effect.method, 2 | 3)
             })
-            .map(|effect| HitRestore {
-                passivity: effect.id,
-                hp: effect.r#type == 158,
-                method: effect.method,
-                value: effect.value as f32,
-                balanced: effect.balanced,
-                once: effect.once,
+            .filter_map(|effect| {
+                Some(HitRestore {
+                    passivity: effect.id,
+                    hp: effect.r#type != 159,
+                    method: effect.method,
+                    value: effect.value as f32,
+                    balanced: effect.balanced,
+                    once: effect.once,
+                    when: effect.on_hit()?,
+                })
             })
             .collect()
     }
@@ -454,7 +497,7 @@ impl RuntimeCatalog {
                 method: effect.method,
                 value: effect.value as f32,
                 interval: effect.tick_interval,
-                below: (effect.condition == 1).then_some(effect.condition_value),
+                below: (effect.condition == 1).then_some(effect.condition_value as f32),
             })
             .collect()
     }
@@ -467,7 +510,8 @@ impl RuntimeCatalog {
         categories: &[i32],
         id: u32,
     ) -> f64 {
-        self.applied_share(163, passivities, categories, id)
+        let share = self.applied_share(163, passivities, categories, id);
+        share + self.own_change(2, passivities, categories, id)
     }
 
     /// Multiplier of the stat changes and periodic effects of abnormality `id` when a skill with
@@ -480,7 +524,40 @@ impl RuntimeCatalog {
         categories: &[i32],
         id: u32,
     ) -> f64 {
-        self.applied_share(162, passivities, categories, id)
+        let share = self.applied_share(162, passivities, categories, id);
+        share + self.own_change(1, passivities, categories, id)
+    }
+
+    /// What a passivity that a skill with `categories` starts makes of the strength and the time
+    /// of its abnormality `id` (240).
+    pub fn passive_own_changes(
+        &self,
+        passivities: &[i32],
+        categories: &[i32],
+        id: u32,
+    ) -> (f64, f64) {
+        let change = |method| 1.0 + self.own_change(method, passivities, categories, id);
+        (change(1), change(2).max(0.0))
+    }
+
+    /// The share that type 240 adds to abnormality `id` of a skill with `categories`: to its
+    /// strength (method 1) or to its time (method 2, in milliseconds).
+    fn own_change(&self, method: i32, passivities: &[i32], categories: &[i32], id: u32) -> f64 {
+        let kind = self.abnormality_kind(id);
+        let changes = self.matching(passivities, categories).filter(|effect| {
+            effect.r#type == 240
+                && effect.method == method
+                && [0, kind].contains(&effect.abnormality_kind)
+        });
+        if method == 1 {
+            return changes.map(|effect| effect.value - 1.0).sum();
+        }
+        let added: f64 = changes.map(|effect| effect.value).sum();
+        let time = self.abnormality_duration(id).unwrap_or(0);
+        if added == 0.0 || time == 0 || time >= i32::MAX as u64 {
+            return 0.0;
+        }
+        added / time as f64
     }
 
     fn applied_share(&self, wanted: i32, passivities: &[i32], categories: &[i32], id: u32) -> f64 {
@@ -521,17 +598,15 @@ impl RuntimeCatalog {
     ) -> Vec<CooldownCut> {
         self.matching(passivities, categories)
             .filter(|effect| {
-                matches!(effect.r#type, 182 | 192 | 195)
-                    && effect.condition == 25
-                    && effect.value > 0.0
+                matches!(effect.r#type, 182 | 185 | 192 | 195 | 196) && effect.value > 0.0
             })
             .filter_map(|effect| {
                 Some(CooldownCut {
                     passivity: effect.id,
                     category: tera_assets::passivity_cooldown_target(effect.id)?,
                     milliseconds: effect.value as u32,
-                    target: effect.mob_size,
-                    once: effect.r#type != 182,
+                    when: effect.on_hit()?,
+                    once: matches!(effect.r#type, 192 | 195),
                 })
             })
             .collect()
@@ -548,10 +623,18 @@ impl RuntimeCatalog {
                 .sum();
             if sum > -1.0 { 1.0 + sum } else { 1.0 }
         };
+        let mut abnormalities = [0; 3];
+        let brings = self
+            .matching(passivities, categories)
+            .filter(|effect| effect.r#type == 227 && effect.method == 4);
+        for (place, effect) in abnormalities.iter_mut().zip(brings) {
+            *place = effect.value as u32;
+        }
         SummonBonus {
             damage: rate(1),
             defence: rate(2),
             duration: rate(3),
+            abnormalities,
         }
     }
 
@@ -562,15 +645,17 @@ impl RuntimeCatalog {
         passivities: &[i32],
         method: i32,
     ) -> impl Iterator<Item = ReceivedAbnormality> {
-        self.matching(passivities, &[])
-            .filter(move |effect| {
-                effect.r#type == 228 && effect.method == method && effect.condition == 0
-            })
-            .map(|effect| ReceivedAbnormality {
-                kind: effect.abnormality_kind,
-                category: effect.abnormality_category,
-                share: effect.value - 1.0,
-            })
+        // The skill some of them name is the one that brings the abnormality; its kind says
+        // the same.
+        let held = passivities.iter().filter_map(|id| self.passivities.get(id));
+        held.filter(move |effect| {
+            effect.r#type == 228 && effect.method == method && effect.condition == 0
+        })
+        .map(|effect| ReceivedAbnormality {
+            kind: effect.abnormality_kind,
+            category: effect.abnormality_category,
+            share: effect.value - 1.0,
+        })
     }
 
     /// What `received` makes of abnormality `id`.
@@ -606,26 +691,6 @@ impl RuntimeCatalog {
             }
         }
         total
-    }
-
-    /// Self-abnormalities triggered when casting a skill (`SkillAbnormalityTrigger`, type 209).
-    pub fn passive_skill_abnormality_triggers(
-        &self,
-        passivities: &[i32],
-        categories: &[i32],
-    ) -> Vec<PassiveTrigger> {
-        // 0 always works, 35 from a share of the own HP on.
-        let on = |condition| {
-            self.passive_abnormality_triggers(
-                passivities,
-                categories,
-                tera_assets::effects::PassivityEffectType::SkillAbnormalityTrigger,
-                condition,
-            )
-        };
-        let mut triggers = on(0);
-        triggers.extend(on(35));
-        triggers
     }
 
     /// Self-abnormalities triggered when a skill with `categories` blocks an attack (type 210).
@@ -675,20 +740,20 @@ impl RuntimeCatalog {
                 && effect.condition == condition
                 && effect.value.is_finite()
                 && effect.value > 0.0
-                && effect.skill_category.map_or(condition == 25, |cat| {
-                    cat == 9999 || categories.contains(&cat)
-                })
+                && (condition == 25 || effect.skill_category.is_some())
+                && effect.for_skill(categories)
             {
                 let abn_id = effect.value.round_ties_even() as u32;
                 if abn_id > 0 {
                     out.push(PassiveTrigger {
-                        passivity: id,
+                        passivity: effect.id,
                         event: wanted,
                         abnormality: abn_id,
                         chance: effect.prob.clamp(0.0, 1.0),
                         condition: effect.condition,
                         condition_value: effect.condition_value,
                         other: effect.mob_size,
+                        skill: [effect.skill_category, effect.also_category],
                         once: effect.once,
                     });
                 }
@@ -698,25 +763,17 @@ impl RuntimeCatalog {
     }
 
     /// Class resource / stamina recovered per hit (`StaminaRecoveryOnHit`, type 183).
-    pub fn passive_stamina_on_hit(&self, passivities: &[i32], categories: &[i32]) -> i32 {
-        let mut total = 0_i32;
-        for &id in passivities {
-            let Some(effect) = self.passivities.get(&id) else {
-                continue;
-            };
-            if tera_assets::effects::PassivityEffectType::from_id(effect.r#type)
-                == Some(tera_assets::effects::PassivityEffectType::StaminaRecoveryOnHit)
-                && effect.method == 2
-                && effect.condition == 25
-                && effect.value.is_finite()
-                && effect
-                    .skill_category
-                    .is_some_and(|cat| cat == 9999 || categories.contains(&cat))
-            {
-                total = total.saturating_add(effect.value.round_ties_even() as i32);
-            }
-        }
-        total
+    pub fn passive_stamina_on_hit(
+        &self,
+        passivities: &[i32],
+        categories: &[i32],
+    ) -> Vec<(HitCondition, i32)> {
+        self.matching(passivities, categories)
+            .filter(|effect| {
+                effect.r#type == 183 && effect.method == 2 && effect.skill_category.is_some()
+            })
+            .filter_map(|effect| Some((effect.on_hit()?, effect.value.round_ties_even() as i32)))
+            .collect()
     }
 
     /// Critical power multiplier for specific skill categories (`CritPowerScale`, type 194).
@@ -731,9 +788,8 @@ impl RuntimeCatalog {
                 && effect.method == 3
                 && effect.value.is_finite()
                 && effect.value > 0.0
-                && effect
-                    .skill_category
-                    .is_some_and(|cat| cat == 9999 || categories.contains(&cat))
+                && effect.skill_category.is_some()
+                && effect.for_skill(categories)
             {
                 mul *= effect.value;
             }
@@ -760,9 +816,8 @@ impl RuntimeCatalog {
                 && effect
                     .mob_size
                     .is_none_or(|wanted| wanted.includes(target_size))
-                && effect
-                    .skill_category
-                    .is_some_and(|cat| cat == 9999 || categories.contains(&cat))
+                && effect.skill_category.is_some()
+                && effect.for_skill(categories)
             {
                 gain = gain.saturating_add(effect.value.round_ties_even() as u32);
             }
@@ -777,12 +832,10 @@ impl RuntimeCatalog {
         passivities: &[i32],
         categories: &[i32],
     ) -> Vec<PassiveTrigger> {
-        self.passive_abnormality_triggers(
-            passivities,
-            categories,
-            tera_assets::effects::PassivityEffectType::LinkedEffect,
-            25,
-        )
+        let events = [tera_assets::effects::PassivityEffectType::LinkedEffect];
+        let mut triggers = self.passive_triggers(passivities, categories, &events);
+        triggers.retain(|trigger| (21..=38).contains(&trigger.condition));
+        triggers
     }
 
     /// What passivities make of the reach of a skill with `categories`: a share (77, method 3)
@@ -844,9 +897,7 @@ impl RuntimeCatalog {
                     && condition.is_none_or(|wanted| effect.condition == wanted)
                     && effect.value.is_finite()
                     && effect.value > 0.0
-                    && effect
-                        .skill_category
-                        .is_none_or(|cat| cat == 9999 || categories.contains(&cat))
+                    && effect.for_skill(categories)
             })
             .map(|effect| effect.value - 1.0)
             .sum();
@@ -863,11 +914,10 @@ impl RuntimeCatalog {
                 effect.r#type == 229
                     && effect.method == 1
                     && effect.value.is_finite()
-                    && effect
-                        .skill_category
-                        .is_some_and(|cat| cat == 9999 || categories.contains(&cat))
+                    && effect.skill_category.is_some()
+                    && effect.for_skill(categories)
             })
-            .map(|effect| f64::from(effect.value))
+            .map(|effect| effect.value)
             .sum()
     }
 
@@ -880,9 +930,8 @@ impl RuntimeCatalog {
                 effect.r#type == 171
                     && effect.method == 2
                     && effect.value.is_finite()
-                    && effect
-                        .skill_category
-                        .is_some_and(|cat| cat == 9999 || categories.contains(&cat))
+                    && effect.skill_category.is_some()
+                    && effect.for_skill(categories)
             })
             .map(|effect| effect.value as i32)
             .sum()
@@ -898,9 +947,7 @@ impl RuntimeCatalog {
                 effect.r#type == 172
                     && effect.method == 1
                     && effect.value.is_finite()
-                    && effect
-                        .skill_category
-                        .is_none_or(|cat| cat == 9999 || categories.contains(&cat))
+                    && effect.for_skill(categories)
             })
             .map(|effect| effect.value - 1.0)
             .sum();
@@ -941,8 +988,19 @@ impl RuntimeCatalog {
     }
 
     /// Multiplier on the speed at which a skill charges (type 220).
-    pub fn passive_charge_speed(&self, passivities: &[i32], categories: &[i32]) -> f64 {
-        self.summed_shares(220, Some(0), passivities, categories)
+    pub fn passive_charge_speed(
+        &self,
+        passivities: &[i32],
+        categories: &[i32],
+        holds: impl Fn(i32, f64) -> bool,
+    ) -> f64 {
+        let shares: f64 = self
+            .matching(passivities, categories)
+            .filter(|effect| effect.r#type == 220 && effect.method == 3 && effect.value > 0.0)
+            .filter(|effect| holds(effect.condition, effect.condition_value))
+            .map(|effect| effect.value - 1.0)
+            .sum();
+        (1.0 + shares).max(0.0)
     }
 
     /// Whether a charge with `categories` leaves its caster its full speed (type 219).
@@ -1046,6 +1104,39 @@ mod tests {
     }
 
     #[test]
+    fn own_skills_change_the_time_and_strength_of_a_kind() {
+        let mut catalog = RuntimeCatalog::default();
+        let changes = [
+            (1, 1, 1.02, 13, None),
+            (2, 2, 1_000.0, 13, None),
+            (3, 2, 500.0, 14, None),
+            (4, 2, 400.0, 13, Some(701)),
+        ];
+        for (id, method, value, kind, also_category) in changes {
+            let mut change = passive(id, 240, method, 0.0, 0, Some(700));
+            change.value = value;
+            change.abnormality_kind = kind;
+            change.also_category = also_category;
+            catalog.passivities.insert(id, change);
+        }
+        let entry = r#"{"Id":9,"Kind":13,"DurationMs":10000}"#;
+        let entry: AbnormalityEntry = serde_json::from_str(entry).unwrap();
+        catalog.abnormalities.insert(9, entry);
+        let near = |value: (f64, f64), wanted: (f64, f64)| {
+            let far = (value.0 - wanted.0).abs() + (value.1 - wanted.1).abs();
+            assert!(far < 1e-9, "{value:?}");
+        };
+        let ids = [1, 2, 3, 4];
+        near(catalog.passive_own_changes(&ids, &[700], 9), (1.02, 1.1));
+        near(
+            catalog.passive_own_changes(&ids, &[700, 701], 9),
+            (1.02, 1.14),
+        );
+        near(catalog.passive_own_changes(&ids, &[701], 9), (1.0, 1.0));
+        assert!((catalog.passive_applied_duration(&ids, &[700], 9) - 1.1).abs() < 1e-9);
+    }
+
+    #[test]
     fn edge_glyphs_add_their_shares() {
         let mut catalog = RuntimeCatalog::default();
         for effect in [
@@ -1114,7 +1205,8 @@ mod tests {
         catalog.passivities.insert(15, pvp);
         let pvp = catalog.passive_on_hit_abnormalities(&[15], &[])[0];
         assert!(pvp.meets(None) && !pvp.meets(Some(crate::NpcSize::Small)));
-        assert_eq!(catalog.passive_stamina_on_hit(&ids, &[13013]), 5);
+        let stamina = catalog.passive_stamina_on_hit(&ids, &[13013]);
+        assert_eq!(stamina.iter().map(|(_, amount)| amount).sum::<i32>(), 5);
         assert_eq!(
             catalog.conditional_passive(5).map(|p| (p.kind, p.method)),
             Some((179, 3))
@@ -1260,8 +1352,11 @@ mod tests {
             SkillReach::default()
         );
         let near = |value: f64, wanted: f64| assert!((value - wanted).abs() < 1e-6, "{value}");
-        near(catalog.passive_charge_speed(&ids, &[1013]), 1.3);
-        near(catalog.passive_charge_speed(&ids, &[1]), 1.0);
+        near(
+            catalog.passive_charge_speed(&ids, &[1013], |condition, _| condition == 0),
+            1.3,
+        );
+        near(catalog.passive_charge_speed(&ids, &[1], |_, _| true), 1.0);
         near(catalog.passive_stamina_on_hit_scale(&ids, &[1013]), 1.5);
         // While a skill runs, the first row for the first category counts.
         for effect in [

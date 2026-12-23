@@ -518,16 +518,34 @@ pub(super) fn summon_for_skill(
             std::time::Instant::now(),
         )
     };
-    if spawned.is_none() || spec.owner_abnormality_id == 0 {
+    if spawned.is_none() {
         return Ok(Vec::new());
     }
-    match catalog.abnormality_duration(spec.owner_abnormality_id) {
-        Some(_) => visit.apply_abnormality(
-            spec.owner_abnormality_id,
-            crate::abnormality_rules::stretched(u64::from(spec.lifetime_ms), bonus.duration),
-        ),
-        None => Ok(Vec::new()),
+    // A beat of what it carries, if that ends at once. The server's summons carry nothing.
+    let mut frames = Vec::new();
+    let carried = bonus.abnormalities.into_iter().filter(|&id| id != 0);
+    for pulse in carried.flat_map(|id| catalog.abnormality_pulses(id)) {
+        let around = (anchor, pulse.radius);
+        frames.extend(support::give_party(
+            visit,
+            pulse.abnormality_id,
+            around,
+            &[],
+        )?);
     }
+    if spec.owner_abnormality_id == 0 {
+        return Ok(frames);
+    }
+    frames.extend(
+        match catalog.abnormality_duration(spec.owner_abnormality_id) {
+            Some(_) => visit.apply_abnormality(
+                spec.owner_abnormality_id,
+                crate::abnormality_rules::stretched(u64::from(spec.lifetime_ms), bonus.duration),
+            )?,
+            None => Vec::new(),
+        },
+    );
+    Ok(frames)
 }
 
 /// The release of a charge that has lasted as long as it can: its shot goes off by itself.

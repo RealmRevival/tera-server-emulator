@@ -294,6 +294,16 @@ impl SpawnedNpc {
 
 impl NpcRegistry {
     /// The stagger or knockdown a living NPC is in.
+    /// The abnormalities of a living NPC.
+    pub fn abnormality_ids(&self, npc_id: u64) -> Vec<u32> {
+        let now = Instant::now();
+        let held = self.npcs.get(&npc_id).filter(|npc| npc.alive);
+        let held = held.iter().flat_map(|npc| &npc.abnormalities);
+        held.filter(|(_, until)| *until > now)
+            .map(|&(id, _)| id)
+            .collect()
+    }
+
     pub fn reaction_kind(&self, space: WorldSpace, npc_id: u64) -> Option<reactions::ReactionKind> {
         let npc = self.npcs.get(&npc_id)?;
         (npc.space == space && npc.alive)

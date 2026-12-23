@@ -9,7 +9,7 @@
 //! emulator cannot judge yet (such as abnormalities on the target) never hold.
 
 use tera_assets::constant;
-use tera_datacenter::{ConditionalPassive, NpcSize};
+use tera_datacenter::{ConditionalPassive, HitCondition, NpcSize, RuntimeCatalog};
 
 use crate::{
     damage::{Direction, Roll},
@@ -29,7 +29,102 @@ pub struct Attack<'a> {
     pub target_enraged: bool,
     pub target_has_aggro_on_self: bool,
     pub target_in_reaction: bool,
+    /// The reaction is a knockdown.
+    pub target_down: bool,
     pub target_airborne: bool,
+    /// The hit is critical; `false` until that is known.
+    pub critical: bool,
+}
+
+impl<'a> Attack<'a> {
+    /// A hit of a skill with `categories` of which nothing else is known.
+    pub fn of(categories: &'a [i32]) -> Self {
+        Self {
+            categories,
+            direction: Direction::Front,
+            target_size: None,
+            target_hp: 1.0,
+            own_hp: 1.0,
+            target_enraged: false,
+            target_has_aggro_on_self: false,
+            target_in_reaction: false,
+            target_down: false,
+            target_airborne: false,
+            critical: false,
+        }
+    }
+}
+
+/// The abnormalities on both sides of a hit when it strikes.
+#[derive(Clone, Copy)]
+pub struct Held<'a> {
+    /// Without it no kind is known.
+    pub catalog: Option<&'a RuntimeCatalog>,
+    /// Of who is struck.
+    pub target: &'a [u32],
+    pub attacker: &'a [u32],
+}
+
+impl Held<'_> {
+    /// Whether a condition that asks for an abnormality or one of a kind holds; `None` for the
+    /// other conditions.
+    pub fn meets(&self, condition: i32, value: f64) -> Option<bool> {
+        let named = |held: &[u32]| held.contains(&(value as u32));
+        let of_kind = |held: &[u32]| {
+            let kind = |&id: &u32| self.catalog.map(|catalog| catalog.abnormality_kind(id));
+            held.iter().any(|id| kind(id) == Some(value as i32))
+        };
+        Some(match condition {
+            12 | 22 => named(self.target),
+            13 | 23 => of_kind(self.target),
+            37 => named(self.attacker),
+            36 => {
+                let mut held = self.target.iter();
+                held.any(|&id| tera_assets::abnormality_in_categories(id, &[value as i32]))
+            }
+            38 => of_kind(self.attacker),
+            _ => return None,
+        })
+    }
+
+    /// `passives` without those whose abnormality is missing. The others count as unconditional.
+    pub fn sift(&self, passives: Vec<ConditionalPassive>) -> Vec<ConditionalPassive> {
+        let sifted = passives.into_iter().filter_map(|mut passive| {
+            match self.meets(passive.condition, passive.condition_value) {
+                Some(true) => passive.condition = 25,
+                Some(false) => return None,
+                None => {}
+            }
+            Some(passive)
+        });
+        sifted.collect()
+    }
+}
+
+/// A hit that landed, for what answers it.
+#[derive(Clone, Debug)]
+pub struct LandedHit<'a> {
+    pub attack: Attack<'a>,
+    /// The abnormalities its target had before it.
+    pub target_held: Vec<u32>,
+    pub killed: bool,
+}
+
+impl LandedHit<'_> {
+    /// Whether a passivity of the attacker, who has the abnormalities `own`, answers it.
+    pub fn meets(&self, catalog: &RuntimeCatalog, when: &HitCondition, own: &[u32]) -> bool {
+        let held = Held {
+            catalog: Some(catalog),
+            target: &self.target_held,
+            attacker: own,
+        };
+        let size = self.attack.target_size;
+        when.target.is_none_or(|wanted| wanted.includes(size))
+            && (!when.kill || self.killed)
+            && held
+                .meets(when.condition, when.value)
+                .unwrap_or_else(|| hit_holds(when.condition, when.value, &self.attack))
+    }
 }
 
 /// What a hit on a player knows.
@@ -43,6 +138,8 @@ pub struct Defence {
     pub attacker_enraged: bool,
     pub attacker_has_aggro_on_self: bool,
     pub self_in_reaction: bool,
+    /// The reaction is a knockdown.
+    pub self_down: bool,
     /// The hit is critical.
     pub critical: bool,
 }
@@ -76,6 +173,14 @@ pub fn outgoing(passives: &[ConditionalPassive], attack: &Attack, taken: f64) ->
         0.0
     };
     (1.0 + share(152) + airborne + taken).max(0.0) * (1.0 + share(161)).max(0.0)
+}
+
+/// Attack that EP perks add to a hit (181), as a share of [`tera_assets::ep_attack`].
+pub fn ep_attack(passives: &[ConditionalPassive], attack: &Attack) -> f64 {
+    let held = passives
+        .iter()
+        .filter(|p| p.kind == 181 && attack_holds(p, attack));
+    held.map(|p| f64::from(p.value)).sum()
 }
 
 /// Critical power added by passivities (type 167): a value of 1.2 adds 0.2 of the attacker's
@@ -234,7 +339,7 @@ pub fn incoming(passives: &[ConditionalPassive], defence: &Defence) -> f64 {
 
 /// Direction conditions: `1` holds for every hit that is not from behind, `2` for hits from
 /// behind and `10` for those from behind or the side.
-fn side(value: f32, direction: Direction) -> bool {
+fn side(value: f64, direction: Direction) -> bool {
     match value as i32 {
         1 => direction != Direction::Back,
         2 => direction == Direction::Back,
@@ -248,26 +353,49 @@ fn size_matches(passive: &ConditionalPassive, size: Option<NpcSize>) -> bool {
 }
 
 fn attack_holds(passive: &ConditionalPassive, attack: &Attack) -> bool {
-    let value = f64::from(passive.condition_value);
+    [passive.skill_category, passive.also_category]
+        .into_iter()
+        .flatten()
+        .all(|category| category == 0 || attack.categories.contains(&category))
+        && size_matches(passive, attack.target_size)
+        && hit_holds(passive.condition, passive.condition_value, attack)
+}
+
+/// Whether somebody is in the reaction `value` names: 1 a stagger, 2 a knockdown, else any.
+fn reaction_holds(value: f64, reacting: bool, down: bool) -> bool {
+    match value as i32 {
+        1 => reacting && !down,
+        2 => down,
+        _ => reacting,
+    }
+}
+
+/// Whether a condition holds that asks for nothing but the hit itself.
+fn hit_holds(condition: i32, value: f64, attack: &Attack) -> bool {
     // 4: enraged, 5: not enraged.
     let wants_enraged = value != 5.0;
-    passive
-        .skill_category
-        .is_none_or(|category| category == 0 || attack.categories.contains(&category))
-        && size_matches(passive, attack.target_size)
-        && match passive.condition {
-            21 => attack.target_in_reaction,
-            24 => side(passive.condition_value, attack.direction),
-            25 => true,
-            26 => attack.target_enraged == wants_enraged,
-            27 => attack.target_hp <= value,
-            28 => attack.own_hp <= value,
-            // 6: the target is after the attacker, 7: it is not.
-            29 => attack.target_has_aggro_on_self == (value != 7.0),
-            34 => attack.target_hp >= value,
-            35 => attack.own_hp >= value,
-            _ => false,
+    match condition {
+        21 => reaction_holds(value, attack.target_in_reaction, attack.target_down),
+        24 => side(value, attack.direction),
+        25 => true,
+        26 => attack.target_enraged == wants_enraged,
+        27 => attack.target_hp <= value,
+        28 => attack.own_hp <= value,
+        // 6: the target is after the attacker, 7: it is not.
+        29 => attack.target_has_aggro_on_self == (value != 7.0),
+        // 9: the target is down, 11: any critical hit, else by its side.
+        33 => {
+            attack.critical
+                && match value as i32 {
+                    9 => attack.target_down,
+                    11 => true,
+                    _ => side(value, attack.direction),
+                }
         }
+        34 => attack.target_hp >= value,
+        35 => attack.own_hp >= value,
+        _ => false,
+    }
 }
 
 fn defence_holds(passive: &ConditionalPassive, defence: &Defence) -> bool {
@@ -277,14 +405,13 @@ fn defence_holds(passive: &ConditionalPassive, defence: &Defence) -> bool {
 }
 
 /// Whether a condition of somebody who is struck holds.
-pub fn struck_holds(condition: i32, condition_value: f32, defence: &Defence) -> bool {
-    let value = f64::from(condition_value);
+pub fn struck_holds(condition: i32, value: f64, defence: &Defence) -> bool {
     let wants_enraged = value != 5.0;
     match condition {
         9 => defence.attacker_enraged == wants_enraged,
         10 => defence.attacker_has_aggro_on_self,
-        11 => defence.self_in_reaction,
-        14 => side(condition_value, defence.direction),
+        11 => reaction_holds(value, defence.self_in_reaction, defence.self_down),
+        14 => side(value, defence.direction),
         15 => true,
         17 => defence.own_hp <= value,
         18 => defence.critical,
@@ -298,7 +425,7 @@ mod tests {
     use super::*;
     use tera_datacenter::PassiveTarget;
 
-    fn passive(kind: u16, value: f32, condition: i32, condition_value: f32) -> ConditionalPassive {
+    fn passive(kind: u16, value: f32, condition: i32, condition_value: f64) -> ConditionalPassive {
         ConditionalPassive {
             kind,
             method: 3,
@@ -307,6 +434,7 @@ mod tests {
             condition_value,
             mob_size: None,
             skill_category: None,
+            also_category: None,
             prob: 1.0,
         }
     }
@@ -337,7 +465,9 @@ mod tests {
         target_enraged: false,
         target_has_aggro_on_self: false,
         target_in_reaction: false,
+        target_down: false,
         target_airborne: false,
+        critical: false,
     };
 
     #[test]
@@ -379,6 +509,7 @@ mod tests {
             attacker_enraged: false,
             attacker_has_aggro_on_self: false,
             self_in_reaction: false,
+            self_down: false,
             critical: false,
         };
         assert!((incoming(&passives, &front) - 0.87).abs() < 1e-6);
@@ -417,6 +548,7 @@ mod tests {
             attacker_enraged: true,
             attacker_has_aggro_on_self: true,
             self_in_reaction: true,
+            self_down: true,
             critical: false,
         };
         assert!((incoming(&passives, &def) - 0.7).abs() < 1e-6);
@@ -461,6 +593,7 @@ mod tests {
             attacker_enraged: false,
             attacker_has_aggro_on_self: false,
             self_in_reaction: false,
+            self_down: false,
             critical: false,
         };
         let flat = |kind, value, condition| ConditionalPassive {
@@ -512,6 +645,7 @@ mod tests {
             attacker_enraged: false,
             attacker_has_aggro_on_self: false,
             self_in_reaction: false,
+            self_down: false,
             critical: false,
         };
         let scale = |a: f32, d: f32| {
@@ -567,5 +701,76 @@ mod tests {
         assert!(!attack_holds(&passive(152, 1.1, 26, 4.0), &ATTACK));
         assert!(attack_holds(&passive(152, 1.1, 29, 7.0), &ATTACK));
         assert!(!attack_holds(&passive(152, 1.1, 29, 6.0), &ATTACK));
+    }
+
+    #[test]
+    fn a_passivity_answers_the_hits_its_condition_names() {
+        let catalog = RuntimeCatalog::default();
+        let plain = LandedHit {
+            attack: Attack::of(&[]),
+            target_held: vec![89_011_301],
+            killed: false,
+        };
+        let answers = |hit: &LandedHit, condition, value| {
+            let when = HitCondition {
+                condition,
+                value,
+                target: None,
+                kill: false,
+            };
+            hit.meets(&catalog, &when, &[7])
+        };
+        assert!(answers(&plain, 25, 0.0));
+        // Neighbours among large IDs are told apart.
+        assert!(answers(&plain, 22, 89_011_301.0) && !answers(&plain, 22, 89_011_302.0));
+        assert!(answers(&plain, 37, 7.0) && !answers(&plain, 37, 89_011_301.0));
+        assert!(!answers(&plain, 23, 5.0) && !answers(&plain, 38, 5.0));
+        // Critical hits: any, from behind, not from behind, on somebody down.
+        assert!(!answers(&plain, 33, 11.0));
+        let mut critical = plain.clone();
+        critical.attack.critical = true;
+        let held = [11.0, 2.0, 1.0, 9.0].map(|value| answers(&critical, 33, value));
+        assert_eq!(held, [true, false, true, false]);
+        critical.attack.direction = Direction::Back;
+        critical.attack.target_in_reaction = true;
+        critical.attack.target_down = true;
+        let held = [11.0, 2.0, 1.0, 9.0].map(|value| answers(&critical, 33, value));
+        assert_eq!(held, [true, true, false, true]);
+        // Any reaction, a stagger, a knockdown.
+        let held = [0.0, 1.0, 2.0].map(|value| answers(&critical, 21, value));
+        assert_eq!(held, [true, false, true]);
+
+        let kill = HitCondition {
+            condition: 25,
+            value: 0.0,
+            target: Some(PassiveTarget::Player),
+            kill: true,
+        };
+        assert!(!plain.meets(&catalog, &kill, &[]));
+        let mut last = LandedHit {
+            killed: true,
+            ..plain
+        };
+        assert!(last.meets(&catalog, &kill, &[]));
+        last.attack.target_size = Some(NpcSize::Large);
+        assert!(!last.meets(&catalog, &kill, &[]), "no player");
+    }
+
+    #[test]
+    fn attack_of_perks_adds_up_where_its_condition_holds() {
+        let share = |value, condition, condition_value| ConditionalPassive {
+            method: 2,
+            ..passive(181, value, condition, condition_value)
+        };
+        let mut both = share(0.25, 25, 0.0);
+        both.skill_category = Some(3014);
+        both.also_category = Some(10_002);
+        let perks = [share(0.5, 25, 0.0), share(1.0, 33, 11.0), both];
+        let mut attack = Attack::of(&[3014]);
+        assert_eq!(ep_attack(&perks, &attack), 0.5);
+        attack.categories = &[3014, 10_002];
+        assert_eq!(ep_attack(&perks, &attack), 0.75);
+        attack.critical = true;
+        assert_eq!(ep_attack(&perks, &attack), 1.75);
     }
 }

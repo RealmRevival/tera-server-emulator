@@ -61,10 +61,12 @@ A test walks all 147 story quests through the server's own handlers (`the_main_s
 - [ ] Ways into the dungeons outside the story: 33 Vanguard requests wait for them.
 - [ ] Adventure coins on desktop: lobby, profile, a run, and the window for too few. The higher maximum of accounts with a benefit.
 - [ ] Vanguard requests on desktop: the window, tracker, teleport, report and weekly bonus.
-- [ ] The 20 glyphs that do nothing yet (`docs/STATUS.md`): overcharge damage, thralls and totems, the HP of held charges, a perfect evasion.
+- [ ] The 16 glyphs that do nothing yet (`docs/STATUS.md`): overcharge damage, thralls and totems, the HP of held charges, a perfect evasion.
 - [ ] Glyphs on desktop: the window, sets, a glyph item, the notice after a level.
+- [x] Enhancement points from level 65 on: experience, points, 399 perks, pages.
+- [ ] Enhancement points on desktop: the window, a page, a reset item, the bar after a kill. Then the 12 effects of perks that do nothing yet, and auras that thralls carry (`docs/STATUS.md`).
 - [ ] Mystery merchants: a stock that changes, and limits per account.
-- [ ] Reputation shops on desktop: the dressing room, both windows of Highwatch, a second purchase, the button of the request window. Elite points, which many requests pay.
+- [ ] Reputation shops on desktop: the dressing room, both windows of Highwatch, a second purchase, the button of the request window.
 - [ ] Gathering on desktop: the nodes in the world, the bar, the points, two players at one node. Then proficiency, the buff after a pick, kits, and items that restore points.
 - [ ] Crafting on desktop: a design, a series, an additive, walking away. Then the proficiency tests for grades 1 and 2 (they need fishing for two professions) and extraction.
 - [x] Crafting: designs, the recipe list, making items and proficiency.
@@ -234,7 +236,7 @@ Everything below passes headless or encrypted loopback tests but has not been co
 - [ ] Rest of the monster AI: the last work of a pattern when none can run, the counter of monsters after a block of their own (414:8000), works of several monsters together, moves toward a target, and the share of moves between attacks.
 - [ ] Physical and magical attack and defence of the bosses only GF has (no source).
 - [ ] Masterwork stat bonuses (need state per item), and the base value record the client reads for Mahtnan and Frost Flower gear.
-- [ ] Passivity conditions 11 and 21 on the kind of reaction (stagger, knockdown), abnormalities of the target, value 7 of the knockdown triggers (208), and the triggers 106, 107 (hits taken) and 206 (resurrection). Passivities of cards and EP.
+- [ ] Value 7 of the knockdown triggers (208) and the trigger 107 (hits taken). Passivities of cards.
 - [ ] Validate damage formulas, rounding, per-NPC critical stats, effect stacking and further glyph and abnormality types against GF evidence. [Hardcoded value audit](docs/GENERALIZATION.md#hardcoded-value-audit-2026-12-03)
 
 ## Quests and world content

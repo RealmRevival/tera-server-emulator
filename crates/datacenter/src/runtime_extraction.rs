@@ -91,7 +91,8 @@ impl Attributes {
         let value = match self.value(name) {
             Some(Value::Text(text)) => text.trim().parse().unwrap_or(0.0),
             Some(Value::Integer(value)) => f64::from(*value as i32),
-            Some(Value::Float(value)) => f64::from(*value),
+            // 1.05 and not 1.0499999523.
+            Some(Value::Float(value)) => value.to_string().parse().unwrap_or(0.0),
             _ => 0.0,
         };
         if value.is_finite() { value } else { 0.0 }
