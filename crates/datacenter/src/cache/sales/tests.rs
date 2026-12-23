@@ -287,8 +287,10 @@ fn nothing_free_or_cheaper_turns_into_gold_in_the_client_catalog() {
     let path = path.unwrap_or_else(|| "../../data/game_data".into());
     let catalog = RuntimeCatalog::from_cache(&path).unwrap();
     assert!(catalog.items.sell_prices.len() > 27_000);
-    // A Diamond at the price of the client.
+    // A Diamond at the price of the client, and what the fishing missions give once.
     assert_eq!(catalog.merchant_pays(369, None), Some(100_000_000));
+    assert_eq!(catalog.merchant_pays(206000, None), Some(1_000));
+    assert_eq!(catalog.merchant_pays(204052, None), Some(1_000));
 
     let limits = catalog.find_sale_limits();
     let asks = limits.asks.iter().map(|(&item, &ask)| (item, ask as f64));

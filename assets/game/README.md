@@ -139,6 +139,7 @@ Compact TSV tables for server gameplay balance and rules. The `tera-assets` crat
 | `progression/starting_kit.tsv` | What new characters of each class wear (slot) and have in the bag (slot 0). All of it is bound |
 | `area/class_confinement.tsv` | The quest task after which scrolls, saved places, offers and the matching window lead a class away from the map its story begins on |
 | `quest/starting_items.tsv` | Items a quest hands out when it begins. GF does not ship them. Those no task needs and players could pass on come once per character |
+| `quest/presents.tsv` | Items that a task hands out only once per character, because they have other sources and can be sold. An emulator choice |
 | `quest/dungeon_quests.tsv` | The quests that go back when their player leaves a dungeon (`RestoreTargetQuest` of the client) |
 | `quest/return_tasks.tsv` | The task each task of these quests goes back to, the same one if it only starts over. Three rows that would skip a task are left out |
 | `quest/social_tasks.tsv` | The emote of the social tasks whose `소셜ID` the client data leaves out |

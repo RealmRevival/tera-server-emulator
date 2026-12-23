@@ -22,7 +22,7 @@ All notable changes to the TERA emulator. The format follows [Keep a Changelog](
 - About 6,850 ordinary monsters stand in 71 dungeons, which were nearly empty between their bosses.
 - Plants, ores and essences grow all over the world and can be gathered by everybody, for experience and materials. Gathering takes production points, which grow back with time.
 - Fishing quests: the mission "Let's Go Fishing" from level 68 on gives a first rod and bait, and the Vanguard asks for ten fish a day from level 65 on.
-- Fishing: rods, bait, the minigame or a longer wait, fish to dismantle, and merchants for Angler Tokens.
+- Fishing: rods, bait, the minigame or a longer wait, fish to sell or dismantle, and merchants for Angler Tokens.
 - Pets with Auto-Loot walk to the loot and bring it, items or gold only, as the switch in their window says. Pets and partners lose one energy a minute while they are out and leave without any. Merchants sell food and presents that give it back.
 - Merchants buy loot, gathered goods and old gear, enchanted and bound pieces too, for the price the client shows. They do not take what the free store gives away or what quests hand out again.
 
@@ -34,6 +34,7 @@ All notable changes to the TERA emulator. The format follows [Keep a Changelog](
 - Cooldowns go on after a logout instead of being gone.
 - Fashion Shop Coins no longer buy a Pearl, since costumes from the store are free.
 - What new characters begin with is bound to them.
+- The fishing missions give their bait and fish filets once per character, and merchants buy both.
 
 ### Fixed
 - "Reset all instances" no longer gives back the dungeon entries of the day.

@@ -191,4 +191,5 @@ tables! {
     SOCIAL_TASKS => "quest/social_tasks.tsv",
     TASK_ITEMS => "quest/task_items.tsv",
     STARTING_ITEMS => "quest/starting_items.tsv",
+    QUEST_PRESENTS => "quest/presents.tsv",
 }

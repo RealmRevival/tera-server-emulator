@@ -291,6 +291,19 @@ pub fn return_task(quest: i32, task: i32) -> Option<i32> {
         .copied()
 }
 
+/// Whether `task` of `quest` hands `item` out only the first time a character gets there
+/// (`quest/presents.tsv`).
+pub fn is_task_present(quest: i32, task: i32, item: u32) -> bool {
+    static TABLE: OnceLock<std::collections::HashSet<(i32, i32, u32)>> = OnceLock::new();
+    TABLE
+        .get_or_init(|| {
+            let rows = rows(crate::tables::QUEST_PRESENTS);
+            rows.map(|row| (row.get(0), row.get(1), row.get(2)))
+                .collect()
+        })
+        .contains(&(quest, task, item))
+}
+
 /// Items (item, amount) `quest` hands out when it begins (`quest/starting_items.tsv`).
 pub fn quest_starting_items(quest: i32) -> &'static [(u32, i32)] {
     static TABLE: OnceLock<HashMap<i32, Vec<(u32, i32)>>> = OnceLock::new();

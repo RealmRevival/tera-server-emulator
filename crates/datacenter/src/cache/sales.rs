@@ -42,6 +42,7 @@ impl RuntimeCatalog {
                 let same = |taken: &&QuestItemAmount| taken.item_id == given.item_id;
                 let taken = task.consumed_items.iter().filter(same);
                 taken.map(|taken| taken.amount).sum::<i32>() < given.amount
+                    && !tera_assets::is_task_present(quest.quest_id, task.id, given.item_id)
             });
             let given = given.map(|given| given.item_id);
             given.chain(requested.iter().map(|&(item, _)| item))

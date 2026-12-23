@@ -60,7 +60,7 @@ pub(crate) fn step<'a>(
     extra: QuestEffects,
 ) -> io::Result<Step<'a>> {
     let reward = next.and_then(|_| quest.reward(task.reward_group));
-    let mut transition = step_transition(store, owner, class, task, next, reward)?;
+    let mut transition = step_transition(store, owner, class, quest.quest_id, task, next, reward)?;
     transition.complete = next.is_none() && quest.auto_complete;
     transition.effects.items.extend(extra.items);
     transition.effects.travel = extra.travel;
