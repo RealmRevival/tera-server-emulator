@@ -232,3 +232,75 @@ async fn a_quest_waits_for_its_recipe() {
 async fn a_recipe_known_before_the_quest_counts() {
     santias_workshop(true).await;
 }
+
+#[tokio::test]
+async fn a_craft_shop_without_a_title_sells_its_designs() {
+    /// Design: Dauntless Mahtnan Twin Swords, for 30,000 gold, and a Craft Kit.
+    const DESIGN: u32 = 4_811;
+    const KIT: u32 = 204_050;
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("test.db");
+    let db = empty_inventory_fixture(&path);
+    let sql = rusqlite::Connection::open(&path).unwrap();
+    sql.execute("UPDATE characters SET money=300020000", [])
+        .unwrap();
+    let file = |name: &str, text: &str| std::fs::write(temp.path().join(name), text).unwrap();
+    file(
+        "crafting_recipes.json",
+        r#"[{"Id":4811,"CategoryId":2001,"ResultItemId":4717,"ResultCount":1,
+            "CriticalItemId":4718,"CriticalCount":1,"RequiredSkillId":21,
+            "RequiredProficiency":0,"Grade":0,"MostProficiency":500,"ProficiencyGain":2,
+            "ProductionPoints":800,"DesignItemId":4811,"Materials":[]}]"#,
+    );
+    file(
+        "gameplay.json",
+        r#"{"Npcs":[{"Npc":{"HuntingZoneId":183,"TemplateId":2007},"Name":"Rukan",
+            "Level":1,"MaxHp":5000,"Exp":0,"IsVillager":true,
+            "Spawns":[{"ZoneId":5,"X":16290.0,"Y":1253.0,"Z":-4410.0}]}]}"#,
+    );
+    let mut catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
+    catalog
+        .load_gameplay_rules(&temp.path().join("gameplay.json"))
+        .unwrap();
+    let (address, server) = host_test_world(db.clone(), Arc::new(catalog), None, 1).await;
+    let mut alice = TestClient::connect(address, "first", 1).await;
+    let smith = alice.receive_next::<S_SPAWN_NPC>().await;
+    let contact = C_NPC_CONTACT {
+        GameId: smith.GameId,
+    };
+    alice.send(contact).await;
+    let menu = alice.receive_next::<S_DIALOG>().await;
+    let entry = menu.Buttons.iter().find(|entry| entry.Text == "Open Shop");
+    let answer = C_DIALOG {
+        Id: menu.Id,
+        Index: entry.expect("he sells something").Index,
+        ..Default::default()
+    };
+    alice.send(answer).await;
+    let shop = alice.receive_next::<S_STORE_SELL_LIST>().await;
+    for (item, amount) in [(DESIGN, 1), (KIT, 2)] {
+        let basket = C_STORE_BUY_ADD_BASKET {
+            GameId: player_game_id(1),
+            ContractId: shop.ContractId,
+            ItemId: item,
+            Amount: amount,
+        };
+        alice.send(basket).await;
+    }
+    let commit = C_STORE_COMMIT {
+        GameId: player_game_id(1),
+        ContractId: shop.ContractId,
+    };
+    alice.send(commit).await;
+    alice.frames_so_far().await;
+    assert_eq!(db.lock().money(1).unwrap(), 0);
+    let using = C_USE_ITEM {
+        ItemId: DESIGN,
+        ..Default::default()
+    };
+    alice.send(using).await;
+    alice.receive_next::<S_ARTISAN_RECIPE_LIST>().await;
+    assert_eq!(db.lock().recipes(1).unwrap()[0].id, DESIGN as i32);
+    drop(alice);
+    server.await.unwrap();
+}

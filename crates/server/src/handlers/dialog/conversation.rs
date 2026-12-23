@@ -256,30 +256,8 @@ pub async fn dispatch(
                         ActorSource::WorldNpc { zone, xyz } => (zone, xyz),
                         _ => (zone, xyz),
                     };
-                    let name = catalog
-                        .combat
-                        .npc(dialog.npc)
-                        .map(|npc| npc.name.clone())
-                        .filter(|name| !name.trim().is_empty())
-                        .unwrap_or_else(|| "Merchant".to_owned());
-                    let goods = tera_assets::merchant_items(
-                        dialog.npc.hunting_zone_id,
-                        dialog.npc.template_id,
-                    );
-                    let storefront = tera_datacenter::Storefront::for_merchant_goods(
-                        name.clone(),
-                        shop_zone,
-                        shop_xyz,
-                        goods,
-                    )
-                    .unwrap_or_else(|| {
-                        tera_datacenter::Storefront::for_world_merchant(
-                            name,
-                            shop_zone,
-                            shop_xyz,
-                            catalog.shop_items(),
-                        )
-                    });
+                    let storefront =
+                        services::world_shop(&catalog, dialog.npc, shop_zone, shop_xyz);
                     frames.extend(merchant::open(&storefront, visit)?);
                 }
                 Choice::CurrencyShop => {
