@@ -330,6 +330,55 @@ fn attack_selection_uses_the_most_specific_health_phase_and_available_range() {
 }
 
 #[test]
+fn the_rotation_leaves_out_attacks_nobody_can_avoid_unless_there_is_no_other() {
+    let circle = |id, radius, min_radius, angle| {
+        format!(
+            r#"{{"SkillId":{id},"AttackRange":150,"Impacts":[{{"DelayMs":500,"DamageMultiplier":1.0,
+                "Areas":[{{"Radius":{radius},"MinRadius":{min_radius},"Angle":{angle}}}]}}]}}"#
+        )
+    };
+    let chosen = |skills: &[String]| {
+        let directory = tempfile::tempdir().unwrap();
+        let rules = directory.path().join("rules.json");
+        std::fs::write(
+            &rules,
+            r#"{"Npcs":[{"Npc":{"HuntingZoneId":9,"TemplateId":501},
+                "Spawns":[{"ZoneId":5,"X":0,"Y":0,"Z":0}]}]}"#,
+        )
+        .unwrap();
+        let skills = skills.join(",");
+        std::fs::write(
+            directory.path().join("npc_skills.json"),
+            format!(r#"[{{"HuntingZoneId":9,"TemplateId":501,"Skills":[{skills}]}}]"#),
+        )
+        .unwrap();
+        let mut catalog = RuntimeCatalog::from_cache(directory.path()).unwrap();
+        catalog.load_gameplay_rules(&rules).unwrap();
+        let mut registry = NpcRegistry::default();
+        registry.ensure_space(WorldSpace::Shared(5), &catalog);
+        let npc = registry.npcs.values_mut().next().unwrap();
+        (0..8)
+            .map(|started| {
+                npc.attacks_started = started;
+                npc.select_attack(20.0, 150.0).unwrap().skill_id
+            })
+            .collect::<std::collections::BTreeSet<_>>()
+    };
+    // A bite, a circle one can run out of, a ring with a safe middle, a wide cone, and the
+    // circle of the whole room.
+    let room = circle(1105, 20_000.0, 0.0, 360.0);
+    let skills = [
+        circle(1101, 100.0, 0.0, 90.0),
+        circle(1102, 900.0, 0.0, 360.0),
+        circle(1103, 5_000.0, 330.0, 360.0),
+        circle(1104, 5_000.0, 0.0, 120.0),
+        room.clone(),
+    ];
+    assert_eq!(chosen(&skills), [1101, 1102, 1103, 1104].into());
+    assert_eq!(chosen(&[room]), [1105].into());
+}
+
+#[test]
 fn authored_attack_checks_range_time_and_work_cooldown() {
     use super::combat_ai::Chosen;
     use tera_datacenter::{NpcAiAction, NpcAiAttack, NpcAiCondition, NpcCombatAi};
@@ -767,6 +816,7 @@ fn queued_impacts_revalidate_action_and_scope_and_only_apply_once() {
             });
         }
         npc.active_attack = Some(ActiveNpcAttack {
+            zone: npc.space.zone_id(),
             target_npc: None,
             categories: Vec::new(),
             ignore_defence: false,
@@ -1817,4 +1867,139 @@ fn a_monster_grows_resistant_to_a_kind_until_it_forgets() {
     npc.state = NpcStatus::Peace;
     npc.expire_abnormalities(&Online::default(), Instant::now(), Some(&catalog));
     assert_eq!(resistance(&registry), 0.0);
+}
+
+/// A wolf at the origin of zone 5 whose attack strikes one area of 20,000 units.
+fn room_wide_wolf(space: WorldSpace) -> NpcRegistry {
+    let directory = tempfile::tempdir().unwrap();
+    let rules = directory.path().join("rules.json");
+    std::fs::write(
+        &rules,
+        r#"{"Npcs":[{"Npc":{"HuntingZoneId":9,"TemplateId":501},"MaxHp":1000,"Spawns":[
+            {"ZoneId":5,"X":0,"Y":0,"Z":0}]}]}"#,
+    )
+    .unwrap();
+    let mut catalog = RuntimeCatalog::default();
+    catalog.load_gameplay_rules(&rules).unwrap();
+    let mut registry = NpcRegistry::default();
+    registry.enable_impact_deadlines();
+    registry.ensure_space(space, &catalog);
+    let now = Instant::now();
+    let npc = registry.npcs.values_mut().next().unwrap();
+    npc.template.is_villager = false;
+    npc.active_attack = Some(ActiveNpcAttack {
+        zone: 5,
+        target_npc: None,
+        categories: Vec::new(),
+        ignore_defence: false,
+        blockable_all_around: false,
+        target_id: 1,
+        skill_id: 1308,
+        speed: 1.0,
+        action_id: 1,
+        attacker: crate::damage::Attacker::npc(0, 0, 1, 0.0, false),
+        type_factors: Default::default(),
+        impacts: vec![NpcImpact {
+            at: now,
+            damage: 10,
+            power: 0.0,
+            areas: vec![tera_datacenter::SkillArea {
+                radius: 20_000.0,
+                angle: 360.0,
+                max_targets: 1_000,
+                needs_sight: true,
+                ..Default::default()
+            }],
+            abnormalities: Vec::new(),
+        }],
+        ends_at: now + Duration::from_secs(30),
+        end_xyz: npc.xyz,
+        start_xyz: npc.xyz,
+        heading: 0,
+        motion: vec![(now, npc.xyz)],
+        later_stages: Vec::new(),
+        started_at: now,
+    });
+    let scheduled = Reverse(ImpactDeadline {
+        npc_id: npc.game_id,
+        action_id: 1,
+        at: now,
+    });
+    registry.impact_deadlines.as_mut().unwrap().push(scheduled);
+    registry
+}
+
+#[test]
+fn a_room_wide_area_reaches_two_hundred_players_but_only_the_living_of_its_space() {
+    let wounded = |space| {
+        let mut registry = room_wide_wolf(space);
+        let wolf: HashSet<u64> = registry.npcs.keys().copied().collect();
+        let players = Players::default();
+        for id in 1..=206 {
+            // The first hundred stand where they see the wolf, the others farther away.
+            let near = id <= 100;
+            let seen = if near { wolf.clone() } else { HashSet::new() };
+            let mut player = tick_bench::player(id, 5, seen);
+            player.x = if near { 1_000.0 } else { 9_000.0 };
+            (player.y, player.z) = (id as f32, 0.0);
+            match id {
+                201 => player.hp = 0,
+                202 => player.zone = 6,
+                203 => player.x = 14_990.0,
+                // Past the limit of sight, past the area, and near by but hidden by its phase.
+                204 => player.x = 15_100.0,
+                205 => player.x = 20_100.0,
+                206 => player.x = 500.0,
+                _ => {}
+            }
+            players.lock().players.insert(id, player);
+        }
+        registry.dispatch_impacts(&players, None);
+        let online = players.lock();
+        let mut struck: Vec<i32> = online
+            .players
+            .values()
+            .filter(|player| player.hp == 90)
+            .map(|player| player.id)
+            .collect();
+        struck.sort_unstable();
+        struck
+    };
+    let expected: Vec<i32> = (1..=200).chain([203]).collect();
+    assert_eq!(wounded(WorldSpace::Shared(5)), expected);
+    // In the instance of one player nobody else is struck.
+    assert_eq!(wounded(WorldSpace::Solo(5, 150)), [150]);
+}
+
+/// Whether walls shelter from an ordinary area is not known, so it strikes nobody who is too
+/// far away to see the monster.
+#[test]
+fn only_a_wide_area_strikes_players_out_of_view() {
+    let struck = |radius| {
+        let mut registry = room_wide_wolf(WorldSpace::Shared(5));
+        let wolf: HashSet<u64> = registry.npcs.keys().copied().collect();
+        let npc = registry.npcs.values_mut().next().unwrap();
+        npc.active_attack.as_mut().unwrap().impacts[0].areas[0].radius = radius;
+        let players = Players::default();
+        for (id, x, seen) in [(1, 1_000.0, wolf), (2, 4_000.0, HashSet::new())] {
+            let mut player = tick_bench::player(id, 5, seen);
+            (player.x, player.y, player.z) = (x, 0.0, 0.0);
+            players.lock().players.insert(id, player);
+        }
+        registry.dispatch_impacts(&players, None);
+        let online = players.lock();
+        [1, 2].map(|id| online.players[&id].hp == 90)
+    };
+    assert_eq!(struck(5_000.0), [true, false]);
+    assert_eq!(struck(10_500.0), [true, true]);
+}
+
+#[test]
+fn an_npc_that_quests_hide_does_not_strike_players_who_cannot_see_it() {
+    let mut registry = room_wide_wolf(WorldSpace::Shared(5));
+    let npc = registry.npcs.values_mut().next().unwrap();
+    let (near, far) = ([2_000.0, 0.0, 0.0], [3_000.0, 0.0, 0.0]);
+    assert!(!npc.out_of_view(near) && npc.out_of_view(far));
+    npc.template.hide_quest_id = 7;
+    assert!(!npc.out_of_view(far));
 }

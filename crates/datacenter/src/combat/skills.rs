@@ -165,7 +165,7 @@ pub struct SkillArea {
     /// Authored `Area@subIgnoreDefence`: a block does not stop a hit from this area.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub ignore_defence: bool,
-    /// Walls and hills shelter from it.
+    /// Walls and hills shelter from it (known for the areas in `combat/npc/wide_areas.tsv`).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub needs_sight: bool,
     /// `height` counts from the ground under each target, not from the caster.
@@ -177,6 +177,27 @@ pub struct SkillArea {
     /// How it staggers and knocks down whom it strikes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reaction: Option<AreaReaction>,
+}
+
+impl SkillArea {
+    /// The least outer radius of a wide area. `needs_sight` and `on_ground` are known for wide
+    /// areas only (`combat/npc/wide_areas.tsv`).
+    const WIDE: f32 = 10_000.0;
+    /// A full circle that reaches this far from its caster leaves nobody a way out.
+    const INESCAPABLE: f32 = 2_000.0;
+
+    /// Whether it covers a whole room, or is a beam or wave cut from a ring that large. `scale`
+    /// is what the area has been enlarged by.
+    pub fn is_wide(&self, scale: f32) -> bool {
+        self.radius > Self::WIDE * scale
+    }
+
+    /// Whether everybody around the caster stands in it, wherever they run.
+    pub fn is_inescapable(&self) -> bool {
+        self.angle >= 360.0
+            && self.min_radius <= 0.0
+            && self.radius - self.offset.abs() >= Self::INESCAPABLE
+    }
 }
 
 /// `Effect/HpDiff`: what an area adds to the HP of whom it strikes, or takes when negative.

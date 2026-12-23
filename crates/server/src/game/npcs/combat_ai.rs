@@ -9,7 +9,9 @@ use std::{
     time::{Duration, Instant},
 };
 
-use tera_datacenter::{NpcAiAction, NpcAiCondition, NpcAiMove, NpcAiNext, PICK_FIRST, PICK_RANDOM};
+use tera_datacenter::{
+    NpcAiAction, NpcAiCondition, NpcAiMove, NpcAiNext, PICK_FIRST, PICK_RANDOM, RuntimeCatalog,
+};
 
 use crate::damage::Roll;
 
@@ -125,8 +127,8 @@ pub(super) struct CombatAiState {
     flee_checked: bool,
     work_ready: HashMap<u32, Instant>,
     trigger_ready: HashMap<u32, Instant>,
-    /// Work a trigger or the previous work selected; it runs next whatever its conditions.
-    queued: Option<u32>,
+    /// Work a trigger or the previous work selected; it runs next.
+    queued: Option<Queued>,
     /// Link to follow when the current attack or move ends.
     after: Option<NpcAiNext>,
     /// Destination of a scripted move (`activeMove`).
@@ -171,6 +173,15 @@ pub(super) struct CombatAiState {
     phase: Option<(usize, Instant)>,
 }
 
+/// A work that waits to run regardless of range and cooldown.
+#[derive(Clone, Copy)]
+struct Queued {
+    work: u32,
+    /// It runs only if its own conditions hold (a link that asks for it). A trigger has checked
+    /// conditions of its own.
+    checked: bool,
+}
+
 /// What the AI sees beyond its own NPC: the online players and the other NPCs.
 #[derive(Default, Clone, Copy)]
 pub(super) struct AiWorld<'a> {
@@ -178,6 +189,8 @@ pub(super) struct AiWorld<'a> {
     pub(super) npcs: Option<&'a NpcIndex>,
     /// The fenced event territories (`IsNpcInTerritory`).
     pub(super) territories: Option<&'a tera_datacenter::DungeonEvents>,
+    /// Tells the kind of an abnormality.
+    pub(super) catalog: Option<&'a RuntimeCatalog>,
 }
 
 impl AiWorld<'_> {
@@ -244,10 +257,24 @@ impl AiWorld<'_> {
         Some(view)
     }
 
-    fn player_has(&self, char_id: i32, abnormality: u32) -> bool {
+    /// Whether abnormality `id` is of `kind`. The AI asks for kinds, never for one abnormality:
+    /// every boss has its own copies of a mark, and they share the kind.
+    fn is_kind(&self, id: u32, kind: u32) -> bool {
+        self.catalog.is_some_and(|catalog| {
+            u32::try_from(catalog.abnormality_stats(id).kind) == Ok(kind) && kind > 0
+        })
+    }
+
+    /// Whether the player carries an abnormality of `kind`.
+    fn player_has(&self, char_id: i32, kind: u32) -> bool {
         self.online
             .and_then(|online| online.players.get(&char_id))
-            .is_some_and(|player| player.abnormalities.contains_key(&abnormality))
+            .is_some_and(|player| {
+                player
+                    .abnormalities
+                    .keys()
+                    .any(|&carried| self.is_kind(carried, kind))
+            })
     }
 }
 
@@ -387,7 +414,10 @@ impl CombatAiState {
         if let Some(next) = self.after.take()
             && roll < f64::from(next.probability)
         {
-            self.queued = Some(next.attack);
+            self.queued = Some(Queued {
+                work: next.attack,
+                checked: next.checked,
+            });
         }
     }
 }
@@ -398,6 +428,8 @@ pub(super) enum Chosen {
     Rules,
     /// Wait: no authored work applies now.
     Wait,
+    /// Stay put until the pause after the last attack is over.
+    Pause,
     Act(NpcAiAction),
 }
 
@@ -570,11 +602,21 @@ impl SpawnedNpc {
             category_asked: Cell::new(false),
             selected: Cell::new(None),
         };
-        let mut selected = self
-            .combat_ai
-            .queued
-            .take()
-            .and_then(|id| profile.attack(id));
+        let queued = self.combat_ai.queued.take();
+        let mut selected = queued.and_then(|queued| profile.attack(queued.work));
+        if let Some(work) = selected
+            && queued.is_some_and(|queued| queued.checked)
+        {
+            // Target selectors among the conditions aim the work, as for an ordinary choice.
+            aimed = holds(&work.conditions, &at);
+            if aimed.is_none() {
+                // The chain ends here, and the usual pause before the next choice counts again.
+                if self.next_attack_at.is_some_and(|at| now < at) {
+                    return Chosen::Pause;
+                }
+                selected = None;
+            }
+        }
         if selected.is_none() {
             aimed = None;
             selected = profile.attacks.iter().find(|work| {
@@ -774,7 +816,10 @@ impl SpawnedNpc {
             trigger.id,
             now + Duration::from_millis(u64::from(trigger.cooldown_ms)),
         );
-        self.combat_ai.queued = Some(trigger.attack);
+        self.combat_ai.queued = Some(Queued {
+            work: trigger.attack,
+            checked: false,
+        });
         self.combat_ai.queued_target = aimed;
         true
     }
@@ -1051,7 +1096,7 @@ fn evaluate(
                 .npc
                 .abnormalities
                 .iter()
-                .any(|&(abnormality, until)| abnormality == *id && until > at.now);
+                .any(|&(carried, until)| until > at.now && at.world.is_kind(carried, *id));
             check(carries == *expected)
         }
         NpcAiCondition::TargetInAbnormality { id, expected } => {
@@ -1226,7 +1271,8 @@ fn evaluate(
                         && template.is_none_or(|template| other.key.template_id == template)
                         && health.is_none_or(|[low, high]| (low..=high).contains(&other.health))
                         && abnormality.is_none_or(|id| {
-                            other.abnormalities.contains(&id) && stacks_reach(*min_stacks)
+                            let carries = |&carried| at.world.is_kind(carried, id);
+                            other.abnormalities.iter().any(carries) && stacks_reach(*min_stacks)
                         })
                         && reaction.is_none_or(|_| other.in_reaction)
                         && (*min_distance..=*max_distance).contains(&ground)
@@ -1486,6 +1532,20 @@ mod tests {
         assert!(pick([0.0; 3], PICK_RANDOM, 0.5, &[]).is_none());
     }
 
+    /// A catalog that knows these abnormalities, `(id, kind)`, and the files given.
+    fn catalog(kinds: &[(u32, i32)], files: &[(&str, &str)]) -> RuntimeCatalog {
+        let directory = tempfile::tempdir().unwrap();
+        let rows: Vec<String> = kinds
+            .iter()
+            .map(|(id, kind)| format!(r#"{{"Id":{id},"DurationMs":90000,"Kind":{kind}}}"#))
+            .collect();
+        let rows = format!("[{}]", rows.join(","));
+        for (name, text) in files.iter().chain([&("abnormalities.json", rows.as_str())]) {
+            std::fs::write(directory.path().join(name), text).unwrap();
+        }
+        RuntimeCatalog::from_cache(directory.path()).unwrap()
+    }
+
     /// The shared parts of a test situation; `at` borrows them.
     struct Fixture {
         recent: RecentWorks,
@@ -1699,10 +1759,13 @@ mod tests {
         use tera_datacenter::Compare;
         let mut fixture = Fixture::new();
         let now = fixture.now;
-        fixture.abnormalities = vec![(28803, now + Duration::from_secs(5)), (9, now)];
+        let catalog = catalog(&[(700, 28_803), (28_804, 5), (701, 9)], &[]);
+        let soon = now + Duration::from_secs(5);
+        fixture.abnormalities = vec![(700, soon), (28_804, soon), (701, now)];
         fixture.work_counts.insert(210, 2);
         let target = TargetView::new([0.0; 3], [100.0, 0.0, 0.0], 100.0, None).of(7);
         let mut at = fixture.at(target, &[]);
+        at.world.catalog = Some(&catalog);
         at.origin = [1300.0, 0.0, 0.0];
         at.last_hit = true;
         let check = |at: &Situation<'_>, condition| holds(&[condition], at).is_some();
@@ -1711,6 +1774,14 @@ mod tests {
             NpcAiCondition::InAbnormality {
                 id: 28803,
                 expected: true
+            }
+        ));
+        // The number names a kind, not an ID that happens to be the same.
+        assert!(check(
+            &at,
+            NpcAiCondition::InAbnormality {
+                id: 28804,
+                expected: false
             }
         ));
         // An abnormality that ended this instant no longer counts.
@@ -1866,7 +1937,7 @@ mod tests {
             enraged: false,
         };
         let index: NpcIndex = [
-            (2, snapshot(20, [100.0, 0.0, 0.0], 0.3, vec![45603])),
+            (2, snapshot(20, [100.0, 0.0, 0.0], 0.3, vec![700])),
             (3, snapshot(21, [200.0, 0.0, 0.0], 0.9, vec![])),
             (4, snapshot(22, [150.0, 0.0, 0.0], 1.0, vec![])),
             (5, snapshot(30, [300.0, 0.0, 0.0], 1.0, vec![])),
@@ -1881,8 +1952,10 @@ mod tests {
         let fixture = Fixture::new();
         let target = TargetView::new([0.0; 3], [10.0, 0.0, 0.0], 10.0, None).of(7);
         let mut at = fixture.at(target, &[]);
+        let catalog = catalog(&[(700, 45_603)], &[]);
         at.world = AiWorld {
             npcs: Some(&index),
+            catalog: Some(&catalog),
             ..AiWorld::default()
         };
         at.npc.party = &party;
@@ -1945,6 +2018,81 @@ mod tests {
             )
             .is_some()
         );
+    }
+
+    /// Shandra Manaya (427:2005) marks three players, waits (work 75) and then breaks loose
+    /// (work 57, skill 2204) if one of the three marks is missing.
+    #[test]
+    fn a_failed_mechanic_is_punished_and_a_passed_one_is_not() {
+        let mut catalog = catalog(
+            &[
+                (47_702_900, 28_899),
+                (98_850_092, 28_900),
+                (30_471_006, 28_901),
+            ],
+            &[
+                (
+                    "npcs.tsv",
+                    "header\n427\t2005\t302120\t60\t1000\t1\t0\tShandra\t0\t0\t0\t0\t0\t0\t0\t0\t2\t0\t0\t0\t[]\n",
+                ),
+                (
+                    "npc_skills.json",
+                    r#"[{"HuntingZoneId":427,"TemplateId":2005,"Skills":[
+                        {"SkillId":1310,"AttackRange":500},{"SkillId":2204,"AttackRange":500}]}]"#,
+                ),
+            ],
+        );
+        catalog.load_embedded_world_content().unwrap();
+        let now = Instant::now();
+        // What follows the wait while the first players of the room carry `marks`.
+        let after_the_wait = |marks: &[u32], paused: bool| {
+            let space = WorldSpace::Shared(5);
+            let mut registry = super::super::NpcRegistry::default();
+            let mut online = Online::default();
+            let key = tera_datacenter::QuestNpc {
+                hunting_zone_id: 427,
+                template_id: 2005,
+            };
+            registry.gm_spawn(&online, &catalog, space, (key, 1), ([0.0; 3], 0));
+            let npc = registry.npcs.values_mut().next().unwrap();
+            for id in 1..=3 {
+                let mut player = super::super::tick_bench::player(id, 5, Default::default());
+                (player.x, player.y) = (100.0 * id as f32, 0.0);
+                let until = tokio::time::Instant::now() + Duration::from_secs(90);
+                let mark = marks.get(id as usize - 1);
+                player.abnormalities.extend(mark.map(|&mark| (mark, until)));
+                online.players.insert(id, player);
+                npc.add_aggro(id, 100.0 / f64::from(id));
+            }
+            let views = npc.hate_list_views(&online);
+            let world = AiWorld {
+                online: Some(&online),
+                catalog: Some(&catalog),
+                ..AiWorld::default()
+            };
+            npc.combat_ai.started = Some(now);
+            npc.combat_ai.queued = Some(Queued {
+                work: 75,
+                checked: false,
+            });
+            let wait = npc.choose_work_for(views[0], &views, world, now);
+            assert!(matches!(wait, Chosen::Act(NpcAiAction::Skill(1310))));
+            npc.combat_ai.finish_work(0.0);
+            npc.next_attack_at = paused.then(|| now + Duration::from_secs(1));
+            npc.choose_work_for(views[0], &views, world, now)
+        };
+        let punished = |chosen: &Chosen| matches!(chosen, Chosen::Act(NpcAiAction::Skill(2204)));
+        // Every boss has marks of its own; the kinds tell that all three are there.
+        let all = [47_702_900, 98_850_092, 30_471_006];
+        for paused in [false, true] {
+            assert!(punished(&after_the_wait(&[], paused)));
+            assert!(punished(&after_the_wait(&all[..2], paused)));
+            // The kind's own number is no mark.
+            assert!(punished(&after_the_wait(&[all[0], all[1], 28_901], paused)));
+            assert!(!punished(&after_the_wait(&all, paused)));
+        }
+        // The chain has ended, and the pause after the last attack counts again.
+        assert!(matches!(after_the_wait(&all, true), Chosen::Pause));
     }
 
     #[test]

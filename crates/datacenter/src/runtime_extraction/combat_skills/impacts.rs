@@ -17,6 +17,7 @@ pub(super) fn read_impacts(
     rate: f32,
     total_atk: f64,
     motions: &dyn Fn((u32, u32)) -> Option<tera_assets::AreaReactions>,
+    wide: &dyn Fn((u32, u32)) -> tera_assets::WideArea,
 ) -> io::Result<Impacts> {
     let mut result = Impacts::default();
     let Some(targetings) = targeting_list(doc, skill)? else {
@@ -59,7 +60,7 @@ pub(super) fn read_impacts(
                 continue;
             }
             let angle = finite(attrs.float("rangeAngle", 360.0), 360.0).abs();
-            let offset = finite(attrs.float("offsetDistance", 0.0), 0.0).clamp(-10_000.0, 10_000.0);
+            let offset = area_offset(&attrs);
             result.areas.push((radius, angle.min(360.0), offset));
             // Areas for the caster, allies and parties heal and buff; they strike nobody.
             let kind = attrs.text("type");
@@ -80,11 +81,14 @@ pub(super) fn read_impacts(
             );
             let reaction = motions(here)
                 .and_then(|motions| crate::combat::AreaReaction::authored(rates, motions));
+            let wide = wide(here);
             let area = SkillArea {
                 atk: finite(effect.float("atk", 0.0), 0.0).max(0.0),
                 players_only: kind == "pvp",
                 exact: attrs.authored_flag("ignoreAdjustment"),
                 ignore_defence: attrs.authored_flag("subIgnoreDefence"),
+                needs_sight: wide.needs_sight,
+                on_ground: wide.on_ground,
                 reaction,
                 ..shape(&attrs, radius)
             };
@@ -168,10 +172,10 @@ pub(super) fn shape(attrs: &Attributes, radius: f32) -> SkillArea {
         angle: finite(attrs.float("rangeAngle", 360.0), 360.0)
             .abs()
             .min(360.0),
-        offset: finite(attrs.float("offsetDistance", 0.0), 0.0).clamp(-10_000.0, 10_000.0),
+        offset: area_offset(attrs),
         offset_angle: finite(attrs.float("offsetAngle", 0.0), 0.0),
         rotate_angle: finite(attrs.float("rotateAngle", 0.0), 0.0),
-        max_targets: attrs.integer("maxCount", 0).clamp(0, 64),
+        max_targets: attrs.integer("maxCount", 0).clamp(0, MOST_TARGETS),
         height: (attrs.value("minHeight").is_some() || attrs.value("maxHeight").is_some()).then(
             || {
                 (

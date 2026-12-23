@@ -40,6 +40,14 @@ impl SpawnedNpc {
             || (self.event_territory.is_some() && !self.is_objective_arrow())
             || is_npc_visible(&self.template, known)
     }
+
+    /// Whether a player at `xyz` misses this NPC only because it is too far away. One that
+    /// quests hide from some players may be hidden from this one too.
+    pub(super) fn out_of_view(&self, xyz: [f32; 3]) -> bool {
+        self.template.appear_quest_id == 0
+            && self.template.hide_quest_id == 0
+            && super::dist_sq_2d(self.xyz, xyz) > self.presentation.ranges.0
+    }
 }
 /// Area-of-interest cell edge. Objects are shared across the 3×3 block of
 /// cells around a player, or 5×5 for `isWideBroadcaster` templates, so one cell is the distance

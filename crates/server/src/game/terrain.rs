@@ -150,6 +150,15 @@ pub fn ground_below(continent: i32, [x, y, z]: [f32; 3]) -> Option<f32> {
     })
 }
 
+/// The height of the ground under `target` as an area around `center` sees it
+/// ([`tera_datacenter::terrain::ground::Ground::ground_from`]). Without data the target stands
+/// on the ground.
+pub fn ground_from(continent: i32, center: [f32; 3], target: [f32; 3]) -> f32 {
+    GEO.get().map_or(target[2], |geo| {
+        geo.with(continent, |ground| ground.ground_from(center, target))
+    })
+}
+
 /// Whether nothing drawn and no hill stands between two points.
 pub fn sees(continent: i32, from: [f32; 3], to: [f32; 3]) -> bool {
     GEO.get()

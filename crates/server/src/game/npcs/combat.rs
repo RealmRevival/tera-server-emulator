@@ -24,6 +24,8 @@ use tera_datacenter::{NpcAttackSkill, SkillArea};
 use tera_protocol::{packets::*, wire::Packet};
 
 pub struct ActiveNpcAttack {
+    /// Zone of the attacker, whose ground and walls its areas meet.
+    pub zone: i32,
     pub target_id: i32,
     pub skill_id: u64,
     pub categories: Vec<i32>,
@@ -175,20 +177,52 @@ impl ActiveNpcAttack {
 
     /// Whether `target` touches any authored area at the impact time.
     fn reaches(&self, impact: &NpcImpact, target: Body) -> bool {
+        self.area_at(impact, target).is_some()
+    }
+
+    /// Whether a wide area of `impact` touches `target`. Those also reach players too far away
+    /// to see the NPC; whether a wall shelters from another area is not known, so it has to
+    /// see whom it strikes.
+    fn reaches_unseen(&self, impact: &NpcImpact, scale: f32, target: Body) -> bool {
         let origin = self.position_at(impact.at);
-        let facing = hit_area::facing(self.heading);
         impact
             .areas
             .iter()
-            .any(|area| hit_area::touches(area, facing, origin, target))
+            .any(|area| area.is_wide(scale) && self.area_reaches(area, origin, target))
+    }
+
+    /// The first area of `impact` that reaches `target`.
+    fn area_at<'a>(&self, impact: &'a NpcImpact, target: Body) -> Option<&'a SkillArea> {
+        let origin = self.position_at(impact.at);
+        impact
+            .areas
+            .iter()
+            .find(|area| self.area_reaches(area, origin, target))
+    }
+
+    fn area_reaches(&self, area: &SkillArea, origin: [f32; 3], target: Body) -> bool {
+        let facing = hit_area::facing(self.heading);
+        let level = |area: &SkillArea| hit_area::touches(area, facing, origin, target);
+        let touched = if area.on_ground {
+            let above = SkillArea {
+                height: None,
+                ..*area
+            };
+            level(&above) && {
+                let ground = crate::game::terrain::ground_from(self.zone, origin, target.center);
+                hit_area::follows_ground(area, origin, ground, target)
+            }
+        } else {
+            level(area)
+        };
+        touched && (!area.needs_sight || hit_area::in_sight(self.zone, area, origin, target))
     }
 }
 
 impl ActiveNpcAttack {
     /// How the first area of `impact` that touches `target` pushes it.
     fn push(&self, impact: &NpcImpact, target: Body) -> Option<tera_datacenter::AreaReaction> {
-        let origin = self.position_at(impact.at);
-        super::area_reaction(&impact.areas, origin, self.heading, target, None)
+        self.area_at(impact, target)?.reaction
     }
 
     /// What the skill protects its caster, NPC template `npc`, from.
@@ -210,11 +244,10 @@ impl ActiveNpcAttack {
             return true;
         }
         let origin = self.position_at(impact.at);
-        let facing = hit_area::facing(self.heading);
         impact
             .areas
             .iter()
-            .any(|area| area.ignore_defence && hit_area::touches(area, facing, origin, target))
+            .any(|area| area.ignore_defence && self.area_reaches(area, origin, target))
     }
 }
 
@@ -378,12 +411,12 @@ impl SpawnedNpc {
         }
         // Without authored priorities, rotate through the attacks that reach the target so the
         // NPC does not repeat the first catalog entry forever. Motion-only skills (roars, back
-        // jumps) play only when an authored work asks for them.
-        let attacks = || {
-            self.attack_skills
-                .iter()
-                .filter(|skill| skill.deals_damage())
-        };
+        // jumps) play only when an authored work asks for them, and so do those nobody can
+        // avoid: without authored AI nothing tells when the players earned one. A helper
+        // that has nothing else still casts it.
+        let damaging = || self.attack_skills.iter().filter(|s| s.deals_damage());
+        let spared = damaging().any(|skill| !skill.is_inescapable());
+        let attacks = || damaging().filter(move |skill| !(spared && skill.is_inescapable()));
         let in_range: Vec<&NpcAttackSkill> = attacks()
             .filter(|skill| {
                 skill.attack_range <= 0.0 || distance <= skill.attack_range.max(attack_range)
@@ -551,7 +584,6 @@ mod tests {
             max_targets: 1,
             atk: 1.0,
             height: None,
-            players_only: false,
             exact: true,
             ..Default::default()
         };
@@ -568,6 +600,88 @@ mod tests {
         assert!(!hits(-90.0, 100.0)); // Just outside the outer radius.
         assert!(!hits(-50.0, 122.0)); // Just beyond the sector edge.
         assert!(!hits(50.0, 100.0)); // Opposite side.
+    }
+
+    fn standing(at: [f32; 3]) -> Body {
+        player_body(at)
+    }
+
+    fn attack(areas: Vec<SkillArea>) -> (ActiveNpcAttack, NpcImpact) {
+        let now = Instant::now();
+        let attack = ActiveNpcAttack {
+            zone: 5,
+            target_id: 1,
+            skill_id: 1308,
+            categories: Vec::new(),
+            ignore_defence: false,
+            blockable_all_around: false,
+            action_id: 1,
+            started_at: now,
+            speed: 1.0,
+            attacker: crate::damage::Attacker::npc(0, 0, 1, 0.0, false),
+            type_factors: Default::default(),
+            impacts: Vec::new(),
+            ends_at: now,
+            end_xyz: [0.0; 3],
+            start_xyz: [0.0; 3],
+            heading: 0,
+            motion: Vec::new(),
+            later_stages: Vec::new(),
+            target_npc: None,
+        };
+        let impact = NpcImpact {
+            at: now,
+            damage: 0,
+            power: 0.0,
+            areas,
+            abnormalities: Vec::new(),
+        };
+        (attack, impact)
+    }
+
+    #[test]
+    fn a_ring_far_behind_the_caster_is_a_beam_ahead() {
+        // Skill 1107 of the hunting zone 3040: 500 units each way, about 190 wide.
+        let beam = SkillArea {
+            radius: 55_000.0,
+            min_radius: 54_000.0,
+            angle: 0.2,
+            offset: -54_500.0,
+            ..Default::default()
+        };
+        let (attack, impact) = attack(vec![beam]);
+        let hits = |x, y| attack.reaches(&impact, standing([x, y, 0.0]));
+        for x in [-480.0, 0.0, 250.0, 480.0] {
+            assert!(hits(x, 0.0) && hits(x, 90.0) && hits(x, -90.0), "{x}");
+            assert!(!hits(x, 160.0) && !hits(x, -160.0), "{x}");
+        }
+        assert!(!hits(600.0, 0.0) && !hits(-600.0, 0.0));
+    }
+
+    #[test]
+    fn a_room_wide_circle_ends_at_its_height_and_the_limit_of_sight() {
+        let room = SkillArea {
+            radius: 20_000.0,
+            angle: 360.0,
+            height: Some((0.0, 60.0)),
+            on_ground: true,
+            ..Default::default()
+        };
+        let (attack, impact) = attack(vec![room]);
+        let hits = |x, z| attack.reaches(&impact, standing([x, 0.0, z]));
+        // Without ground data everybody stands on the ground, at most 1,000 up or down.
+        assert!(hits(19_900.0, 0.0) && hits(5_000.0, 900.0) && hits(5_000.0, -900.0));
+        assert!(!hits(20_100.0, 0.0) && !hits(5_000.0, 1_100.0));
+        // On a ledge the height counts from the ledge: a jump of 70 leads over the area.
+        let origin = [0.0; 3];
+        let jumping = |z| hit_area::follows_ground(&room, origin, 300.0, standing([0.0, 0.0, z]));
+        assert!(jumping(300.0) && jumping(355.0) && !jumping(370.0));
+        let seen = SkillArea {
+            needs_sight: true,
+            ..room
+        };
+        let at = |x| hit_area::in_sight(5, &seen, origin, standing([x, 0.0, 0.0]));
+        assert!(at(14_900.0) && !at(15_100.0));
     }
 
     #[test]

@@ -349,8 +349,22 @@ pub(super) fn read_stages(
     Ok(result)
 }
 
+/// The widest distance between two positions the server takes from a client (each coordinate
+/// lies within a million units). A number beyond it says nothing about the world.
+const WORLD_SPAN: f32 = 2_000_000.0;
+/// Most targets the client authors for one area.
+const MOST_TARGETS: i32 = 1_000;
+
+/// Whether an area of this outer radius can strike anything. Wide ones are meant: a full circle
+/// covers the whole room, and a thin ring whose center lies far behind the caster is a straight
+/// beam (radius 10,000 to 15,000 around a point 10,000 behind reaches from 0 to 5,000 ahead).
 pub(super) fn valid_radius(radius: f32) -> bool {
-    radius.is_finite() && radius > 0.0 && radius <= 10_000.0
+    radius.is_finite() && radius > 0.0 && radius <= WORLD_SPAN
+}
+
+/// `Area@offsetDistance`: how far ahead of the caster the center lies, behind when negative.
+fn area_offset(attrs: &Attributes) -> f32 {
+    finite(attrs.float("offsetDistance", 0.0), 0.0).clamp(-WORLD_SPAN, WORLD_SPAN)
 }
 
 /// Skills of items and other common ones belong to this template.

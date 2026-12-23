@@ -29,6 +29,9 @@ pub const HEADROOM: f32 = 50.0;
 pub const ARRIVE: f32 = 16.0;
 /// A walk gives up after this many steps.
 const MAX_STEPS: usize = 1_000;
+/// How steeply the ground may rise from the center of an area to a target that cannot be
+/// walked to from there.
+const RISE: f32 = 0.75;
 /// Height above the higher floor where walls are tested: just above the highest climb, so
 /// any face taller than a step blocks.
 pub const KNEE: f32 = CLIMB + 5.0;
@@ -252,6 +255,21 @@ impl Ground<'_> {
         }
     }
 
+    /// The height of the ground under `target` as an area around `center` sees it: the floor a
+    /// walk from the center arrives on, however deep it falls on the way. Where something stops
+    /// the walk, the highest floor below a line that rises with [`RISE`] from the center, else
+    /// the height of the center.
+    pub fn ground_from(&self, center: [f32; 3], target: [f32; 3]) -> f32 {
+        let end = self.walk(center, target, false).end;
+        if (end[0], end[1]) == (target[0], target[1]) {
+            return end[2];
+        }
+        let across = (target[0] - center[0]).hypot(target[1] - center[1]);
+        let line = center[2] + across * RISE;
+        self.floor_below(target[0], target[1], line + CLIMB)
+            .unwrap_or(center[2])
+    }
+
     /// The fallback path search for continents without a path graph: A* over a 60-unit grid
     /// around `from`, each move a walk with the falling check, smoothed by jumping to the
     /// farthest waypoint walkable in a straight line. Waypoints exclude `from`.
@@ -467,6 +485,28 @@ pub(crate) mod tests {
                 .walk([9_000.0, 0.0, 0.0], [9_500.0, 0.0, 0.0], true)
                 .reached
         );
+    }
+
+    #[test]
+    fn an_area_finds_the_ground_by_walking_or_below_a_rising_line() {
+        let collision = fixture();
+        let ground = Ground {
+            terrain: None,
+            collision: Some(&collision),
+        };
+        let under = |center: [f32; 3], x, y, z, floor: f32| {
+            let found = ground.ground_from(center, [x, y, z]);
+            assert!((found - floor).abs() < 0.01, "{x}: {found}");
+        };
+        // A jumper is above the floor the walk arrives on, also past a cliff.
+        under([0.0; 3], 600.0, 0.0, 70.0, 0.0);
+        under([2_950.0, 0.0, 0.0], 3_100.0, 0.0, 0.0, -100.0);
+        // The block 200 high stops the walk: from far away its top lies below the line, from
+        // near its foot it does not, and the floor below it counts.
+        under([1_700.0, 700.0, 0.0], 2_100.0, 700.0, 200.0, 200.0);
+        under([1_950.0, 700.0, 0.0], 2_100.0, 700.0, 200.0, 0.0);
+        // Behind a wall the floor is found all the same.
+        under([800.0, 0.0, 0.0], 1_200.0, 0.0, 0.0, 0.0);
     }
 
     #[test]

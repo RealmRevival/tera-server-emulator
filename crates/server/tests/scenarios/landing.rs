@@ -153,3 +153,93 @@ async fn a_player_is_told_what_it_resisted() {
     drop(client);
     server.await.unwrap();
 }
+
+/// Which of three players a wolf beside Alice puts a debuff on with an area as wide as the room:
+/// Boris stands 4,000 units away, where he cannot see it, and Chandra in another zone.
+async fn debuffed_across_the_room(solo_zone: Option<i32>) -> [bool; 3] {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("test.db");
+    let db = test_store(&path);
+    db.lock()
+        .create(
+            "third",
+            &C_CREATE_USER {
+                Name: "Chandra".into(),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    rusqlite::Connection::open(&path)
+        .unwrap()
+        .execute_batch(
+            "UPDATE characters SET zone_id=5,x=16260,y=1253,z=-4410;
+             UPDATE characters SET x=20260 WHERE id=2;
+             UPDATE characters SET zone_id=6 WHERE id=3;",
+        )
+        .unwrap();
+    let write = |name: &str, text: &str| std::fs::write(temp.path().join(name), text).unwrap();
+    write(
+        "gameplay.json",
+        r#"{"Npcs":[{"Npc":{"HuntingZoneId":9,"TemplateId":502},"Name":"Wolf","Level":1,"MaxHp":5000,
+            "Behavior":{"Aggressive":true,"AggroRadius":300.0,"AttackRange":250.0,"AttackDamage":0,
+            "AttackCooldownMs":60000},
+            "Spawns":[{"ZoneId":5,"X":16280.0,"Y":1253.0,"Z":-4410.0}]}]}"#,
+    );
+    write(
+        "npc_skills.json",
+        &format!(
+            r#"[{{"HuntingZoneId":9,"TemplateId":502,"Skills":[{{"SkillId":1308,"DurationMs":1400,
+                "AttackRange":250.0,"TargetAbnormalities":[
+                    {{"DelayMs":400,"AbnormalityId":{SURE},"Landing":{{"Forced":true}}}}],
+                "Impacts":[{{"DelayMs":400,"Areas":[{{"Radius":20000.0,"MaxTargets":1000,
+                    "NeedsSight":true,"OnGround":true,"Height":[0.0,60.0]}}]}}]}}]}}]"#
+        ),
+    );
+    write(
+        "abnormalities.json",
+        &format!(
+            r#"[{{"Id":{SURE},"DurationMs":60000,"StatEffects":[{{"Type":5,"Method":3,"Value":0.5}}]}}]"#
+        ),
+    );
+    let mut catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
+    catalog
+        .load_gameplay_rules(&temp.path().join("gameplay.json"))
+        .unwrap();
+    let (address, server) = host_test_world(db, Arc::new(catalog), solo_zone, 3).await;
+    // Alice comes last, so everybody is there when the wolf attacks her.
+    let mut chandra = TestClient::connect(address, "third", 3).await;
+    let mut boris = TestClient::connect(address, "second", 2).await;
+    let mut alice = TestClient::connect(address, "first", 1).await;
+    loop {
+        if begins(&alice.read().await) == Some(SURE) {
+            break;
+        }
+    }
+    let mut debuffed = [true, false, false];
+    for (index, client) in [(1, &mut boris), (2, &mut chandra)] {
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        client
+            .write(frame(opcode::C_REQUEST_GAMESTAT_PING, &[]).unwrap())
+            .await;
+        loop {
+            let packet = client.read().await;
+            debuffed[index] |= begins(&packet) == Some(SURE);
+            if field_u16(&packet, 2).unwrap() == opcode::S_RESPONSE_GAMESTAT_PONG {
+                break;
+            }
+        }
+    }
+    drop((alice, boris, chandra));
+    server.await.unwrap();
+    debuffed
+}
+
+#[tokio::test]
+async fn a_room_wide_debuff_reaches_the_whole_room_and_nobody_elsewhere() {
+    assert_eq!(debuffed_across_the_room(None).await, [true, true, false]);
+    // Each player has an instance of the zone.
+    assert_eq!(
+        debuffed_across_the_room(Some(5)).await,
+        [true, false, false]
+    );
+}

@@ -440,6 +440,17 @@ impl NpcAttackSkill {
         !self.motion_only
     }
 
+    /// Whether the skill strikes everybody around with no way to avoid it. The authored AI
+    /// data casts such skills only in answer to something: as the next work of a chain, from a
+    /// trigger, or under conditions (a failed mechanic, the end of a time limit). Only
+    /// invisible helper NPCs choose them freely.
+    pub fn is_inescapable(&self) -> bool {
+        self.impacts
+            .iter()
+            .flat_map(|impact| &impact.areas)
+            .any(crate::SkillArea::is_inescapable)
+    }
+
     /// Whether the skill can hit anything: an attack, or authored hit areas without `totalAtk`
     /// (guards and quest companions author their attacks on monsters this way).
     pub fn hits(&self) -> bool {

@@ -6,7 +6,7 @@ The [layout registry](../../crates/datacenter/src/world_tables/layout.rs) maps t
 
 | Logical table | Contents |
 | --- | --- |
-| `npcCombatAi` → `_profiles` → `_profiles_attacks` (→ `_conditions`), `_profiles_triggers` (→ `_conditions`) | Each NPC's AI profile: its flee rule; its works (skill, scripted move or zone event group, with cooldown, distance, probability, conditions and the work that follows); and its short-term triggers (the HP thresholds that start a scripted phase) |
+| `npcCombatAi` → `_profiles` → `_profiles_attacks` (→ `_conditions`), `_profiles_triggers` (→ `_conditions`) | Each NPC's AI profile: its flee rule; its works (skill, scripted move or zone event group, with cooldown, distance, probability, conditions and the work that follows, which with `next.checked` follows only while its own conditions hold; numbers of abnormalities in conditions are kinds, not IDs); and its short-term triggers (the HP thresholds that start a scripted phase) |
 | `dungeonEvents` → `_tasks` | Scripted zone events by continent: started by an AI work, an NPC health threshold or a flag; their messages, abnormalities, spawns, despawns, kills, action scripts and flags in order, with the wait after each |
 | `eventTerritories` → `_npcs` | The NPCs an event spawn or despawn step names through its territory |
 | `npcPerceptions` → `_profiles` | Aggro, alert and leash ranges |

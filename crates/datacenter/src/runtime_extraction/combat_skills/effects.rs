@@ -325,7 +325,7 @@ pub(super) fn ally_zone(
         angle: finite(attrs.float("rangeAngle", 360.0), 360.0)
             .abs()
             .min(360.0),
-        offset: finite(attrs.float("offsetDistance", 0.0), 0.0).clamp(-10_000.0, 10_000.0),
+        offset: area_offset(&attrs),
         offset_angle: 0.0,
         rotate_angle: finite(attrs.float("rotateAngle", 0.0), 0.0),
         max_targets: 0,

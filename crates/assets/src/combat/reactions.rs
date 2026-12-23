@@ -181,6 +181,38 @@ pub fn npc_area_reactions(
         })
 }
 
+/// How an area that reaches farther than 10,000 units, or lies around a point that far away,
+/// finds its targets.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct WideArea {
+    /// Walls and hills shelter from it.
+    pub needs_sight: bool,
+    /// Its height counts from the ground under each target.
+    pub on_ground: bool,
+}
+
+/// How the wide area `(targeting, area)` of an NPC skill (zone, template, skill) finds its
+/// targets (`combat/npc/wide_areas.tsv`); an unlisted one goes through walls.
+pub fn npc_wide_area(skill: (u16, u32, u32), place: (u32, u32)) -> WideArea {
+    type Key = ((u16, u32, u32), (u32, u32));
+    static TABLE: OnceLock<HashMap<Key, WideArea>> = OnceLock::new();
+    let table = TABLE.get_or_init(|| {
+        let mut table = HashMap::new();
+        for row in rows(crate::tables::NPC_WIDE_AREAS) {
+            let wide = WideArea {
+                needs_sight: row.get::<u8>(0) != 0,
+                on_ground: row.get::<u8>(1) != 0,
+            };
+            let skills = npc_skills(&row, 3);
+            for place in places(row.text(2)).into_iter().flatten() {
+                table.extend(skills.iter().map(|&skill| ((skill, place), wide)));
+            }
+        }
+        table
+    });
+    table.get(&(skill, place)).copied().unwrap_or_default()
+}
+
 /// What a reaction does besides its animation (`combat/reactions.tsv`).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ReactionTraits {
@@ -264,6 +296,15 @@ mod tests {
         let ordinary = npc_area_reactions(1, 1, 1, (0, 0));
         assert_eq!((ordinary.basic_motion, ordinary.mini_motion), (2, 1));
         assert_eq!(npc_area_reactions(13, 5007, 6029, (0, 0)).basic_motion, 0);
+        // The debuffs of Shandra Manaya: one follows the ground, the other goes through walls.
+        let wide = |skill, place| {
+            let area = npc_wide_area((1023, 885_200, skill), place);
+            (area.needs_sight, area.on_ground)
+        };
+        assert_eq!(wide(1308, (0, 0)), (true, true));
+        assert_eq!(wide(2204, (1, 0)), (false, true));
+        assert_eq!(wide(2204, (0, 0)), (false, false));
+        assert!(npc_wide_area((3040, 1000, 1107), (2, 1)).needs_sight);
     }
 
     #[test]

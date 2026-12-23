@@ -21,14 +21,22 @@ pub(super) fn npc(
     let duration = stages.durations_ms.iter().sum::<i32>().clamp(700, 10_000);
     let total_atk = total_atk(attrs);
     // NPC attacks run their own impact pipeline; a super-armor reflection is no hit there.
-    let mut impacts = read_impacts(doc, skill, rate, total_atk, &|place| {
-        Some(tera_assets::npc_area_reactions(
-            zone,
-            template_id,
-            skill_id,
-            place,
-        ))
-    })?
+    let key = (zone, template_id, skill_id);
+    let mut impacts = read_impacts(
+        doc,
+        skill,
+        rate,
+        total_atk,
+        &|place| {
+            Some(tera_assets::npc_area_reactions(
+                zone,
+                template_id,
+                skill_id,
+                place,
+            ))
+        },
+        &|place| tera_assets::npc_wide_area(key, place),
+    )?
     .strikes;
     impacts.retain(|impact| !impact.super_armor_reflect && !impact.second_hit);
     let hit = impacts.first().map_or(0, |impact| impact.delay_ms);

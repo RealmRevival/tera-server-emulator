@@ -73,9 +73,15 @@ pub(super) fn player(
     let Impacts {
         strikes: impacts,
         areas,
-    } = read_impacts(doc, skill, rate, total_atk, &|place| {
-        tera_assets::skill_area_reactions(template_id, skill_id, place)
-    })?;
+    } = read_impacts(
+        doc,
+        skill,
+        rate,
+        total_atk,
+        &|place| tera_assets::skill_area_reactions(template_id, skill_id, place),
+        // No player skill has an area that wide.
+        &|_| tera_assets::WideArea::default(),
+    )?;
     // Keep the first authored area if multiple areas have the same maximum radius.
     let largest_area = areas.iter().rev().max_by(|a, b| a.0.total_cmp(&b.0));
     let type_factors = type_factors(attrs);

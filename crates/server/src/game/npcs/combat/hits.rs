@@ -38,16 +38,22 @@ pub(super) fn resolve_attack_hit(
         .players
         .values()
         .filter(|target| {
+            let at = [target.x, target.y, target.z];
+            let sees = target.visible_npcs.contains(&npc_gid);
             space.contains_player(target.id, target.zone)
                 && target.targetable()
-                && target.visible_npcs.contains(&npc_gid)
+                && (sees || npc.out_of_view(at))
                 && !target
                     .skill_hit_invincibility
                     .as_ref()
                     .is_some_and(|window| window.blocks(impact.at, &attack.categories))
                 && !((impact.power > 0.0 || impact.damage > 0)
                     && target.incoming_stats.immunity().ignores_attacks())
-                && attack.reaches(impact, player_body([target.x, target.y, target.z]))
+                && if sees {
+                    attack.reaches(impact, player_body(at))
+                } else {
+                    attack.reaches_unseen(impact, npc.template.scale, player_body(at))
+                }
         })
         .map(|target| {
             let d2 = dist_sq_3d(npc_xyz, [target.x, target.y, target.z]);
@@ -198,7 +204,7 @@ pub(super) fn resolve_attack_hit(
             });
             if blocked.damage <= 0 {
                 if let Some(frame) = defend_frame {
-                    npc.broadcast(online, &frame);
+                    npc.tell(online, player_id, &frame);
                 }
                 continue;
             }
@@ -342,10 +348,10 @@ pub(super) fn resolve_attack_hit(
         }
 
         if let Some(frame) = interruption {
-            npc.broadcast(online, &frame);
+            npc.tell(online, player_id, &frame);
         }
         if let Some(frame) = defend_frame {
-            npc.broadcast(online, &frame);
+            npc.tell(online, player_id, &frame);
         }
         // A fully absorbed hit still lands: the client shows the hit and the absorb text.
         if applied > 0 || absorbed > 0 || unharmed || reaction.is_some() {
@@ -381,7 +387,7 @@ pub(super) fn resolve_attack_hit(
                 reaction.show(&mut result, target_xyz);
             }
             if let Ok(result) = result.encode() {
-                npc.broadcast(online, &result);
+                npc.tell(online, player_id, &result);
             }
             if let Ok(hp_pkt) = (S_CREATURE_CHANGE_HP {
                 CurHp: new_hp,
@@ -394,7 +400,7 @@ pub(super) fn resolve_attack_hit(
             })
             .encode()
             {
-                npc.broadcast(online, &hp_pkt);
+                npc.tell(online, player_id, &hp_pkt);
             }
         }
         if lands {

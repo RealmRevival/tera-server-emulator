@@ -31,6 +31,7 @@ Compact TSV tables for server gameplay balance and rules. The `tera-assets` crat
 | `combat/classes/healing.tsv` | Share of heal power and of magical attack in the heals of a class (`HealAdjust`, `MagicalHealAdjust`) |
 | `combat/npc/reaction_guards.tsv`, `combat/skills/reaction_guards.tsv` | What a running skill protects its caster from: a window without reactions, and resistances that replace or add to its own |
 | `combat/npc/area_reactions.tsv`, `combat/skills/area_reactions.tsv` | Which reaction an area causes: basic motion (2 and 3 knock down), stagger, a second motion and its chance, grade, turn of the target, gauge points, and for players rates by monster size and between players. `areas` lists `targeting/area` places or `*`. NPC skills without a row use motions 2 and 1; player skills without one cause none |
+| `combat/npc/wide_areas.tsv` | Monster areas with a radius over 10,000: whether walls and hills shelter from them (`sight`) and whether their height counts from the ground under each target (`ground`). `areas` lists `targeting/area` places. Unlisted ones have neither |
 | `combat/reactions.tsv` | Reactions (`npc` 0 for players) that turn the creature to the attacker, and the milliseconds in which they protect from another one |
 | `combat/reaction_grades.tsv`, `combat/impact_by_level.tsv` | What the grade of a hit adds to a stagger, and the impact and balance of each level |
 | `combat/abnormality_categories.tsv` | Categories of client debuffs, and those that cannot begin during a knockdown |

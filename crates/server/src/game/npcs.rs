@@ -348,6 +348,16 @@ impl SpawnedNpc {
         broadcast_npc_viewers(online, self.space, self.game_id, None, frame);
     }
 
+    /// Tells the viewers, and `player` even when it is too far away to be one.
+    fn tell(&self, online: &Online, player: i32, frame: &[u8]) {
+        self.broadcast(online, frame);
+        if let Some(player) = online.players.get(&player)
+            && !player.visible_npcs.contains(&self.game_id)
+        {
+            let _ = player.mailbox.try_send(frame.to_vec());
+        }
+    }
+
     /// Moves the NPC to `status` and tells its viewers; an unchanged state sends nothing.
     fn set_state(&mut self, online: &Online, status: NpcStatus, target: u64) {
         if self.state == status {

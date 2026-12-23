@@ -175,6 +175,10 @@ impl NpcAiAttack {
 pub struct NpcAiNext {
     pub attack: u32,
     pub probability: f32,
+    /// `referenceNextAttackPreprocess`: the work follows only while its own conditions hold.
+    /// Without it, it follows whatever they say.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub checked: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Deserialize, Serialize)]

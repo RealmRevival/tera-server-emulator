@@ -310,7 +310,7 @@ impl SpawnedNpc {
     pub(super) fn engage(
         &mut self,
         online: &Online,
-        (npc_index, territories): (&NpcIndex, Option<&tera_datacenter::DungeonEvents>),
+        (npc_index, catalog): (&NpcIndex, Option<&tera_datacenter::RuntimeCatalog>),
         now: Instant,
         target: (i32, Option<u64>, [f32; 3]),
         scheduler: (
@@ -340,7 +340,7 @@ impl SpawnedNpc {
         self.heading = super::heading_toward(self.xyz, target_xyz);
         let held_position = (dist <= attack_range || self.combat_ai.has_queued())
             && self.start_attack(
-                (online, npc_index, territories),
+                (online, npc_index, catalog),
                 now,
                 (target_id, target_npc, target_xyz),
                 (dist, attack_range),

@@ -7,10 +7,10 @@ use super::*;
 impl SpawnedNpc {
     pub(in crate::game::npcs) fn start_attack(
         &mut self,
-        (online, npc_index, territories): (
+        (online, npc_index, catalog): (
             &Online,
             &crate::npcs::fights::NpcIndex,
-            Option<&tera_datacenter::DungeonEvents>,
+            Option<&tera_datacenter::RuntimeCatalog>,
         ),
         now: Instant,
         target: (i32, Option<u64>, [f32; 3]),
@@ -39,7 +39,8 @@ impl SpawnedNpc {
         let world = crate::npcs::combat_ai::AiWorld {
             online: Some(online),
             npcs: Some(npc_index),
-            territories,
+            territories: catalog.map(|catalog| catalog.combat.dungeon_events()),
+            catalog,
         };
         if self.next_attack_at.is_some_and(|at| now < at)
             && !self.combat_ai.has_queued()
@@ -85,6 +86,7 @@ impl SpawnedNpc {
                 self.attack_skills.iter().find(|skill| skill.skill_id == id)
             }
             Chosen::Wait => return false,
+            Chosen::Pause => return true,
             Chosen::Rules => self.select_attack(dist, attack_range),
         };
         // The client knows no other attacks than the authored ones, and one it does not know
@@ -239,6 +241,7 @@ impl SpawnedNpc {
         let action_id = *next_action_id;
         {
             self.active_attack = Some(ActiveNpcAttack {
+                zone: self.space.zone_id(),
                 target_id,
                 skill_id,
                 categories,
