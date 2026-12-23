@@ -17,6 +17,7 @@ All notable changes to the TERA emulator. The format follows [Keep a Changelog](
 - Timers of dungeon events run and are shown.
 - Who loses the connection keeps the place in the party, the dungeon and the paid run for a few minutes.
 - Boxes open in their own window, among them the story crystals and the gear of level 65. What does not fit into the bag comes by mail. Boxes whose contents or chances are not known stay shut and are not used up.
+- Glyphs are learned by level and from items, within the glyph points of the level; the glyph tokens lead to glyphs that can be learned.
 
 ### Changed
 - Custom catalogs have to be rebuilt; the launcher rebuilds the default one.
@@ -26,6 +27,7 @@ All notable changes to the TERA emulator. The format follows [Keep a Changelog](
 - Shots strike only targets they can reach, and each target once.
 - Monsters find their way around walls and to other storeys, and give up without a way.
 - Skills send out all their projectiles and strike with every attack.
+- Many glyphs that did nothing work, among them faster charging, longer range and lower HP costs.
 
 ## [0.5.1-alpha] - 2026-12-23
 

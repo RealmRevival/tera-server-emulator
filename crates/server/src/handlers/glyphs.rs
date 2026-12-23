@@ -148,7 +148,7 @@ pub(crate) async fn dispatch(
         let request = C_CREST_APPLY::decode(packet)?;
         return switch(db, catalog, visit, request.Id, request.Enable).await;
     }
-    let wanted = match code {
+    let wanted: Vec<i32> = match code {
         opcode::C_CREST_APPLY_LIST => {
             let request = C_CREST_APPLY_LIST::decode(packet)?;
             request.Glyphs.iter().map(|glyph| glyph.Id).collect()
@@ -164,10 +164,16 @@ pub(crate) async fn dispatch(
     } else {
         // A set of the client may name glyphs that a better one has replaced since.
         let owner = owner(visit);
-        let mut known: Vec<i32> = wanted;
-        known.retain(|&id| catalog.knows_crest(&owner, id));
+        let own = |&id: &i32| catalog.crest_in_place(&owner, id);
+        let mut known: Vec<i32> = wanted.iter().filter_map(own).map(|own| own.id).collect();
+        let strange = wanted.len() - known.len();
         known.sort_unstable();
         known.dedup();
+        if strange > 0 {
+            frames.extend(system_chat(&format!(
+                "{strange} glyphs of this set are left out: you have not learned them."
+            ))?);
+        }
         let fitting = ids(&catalog.fitting_crests(&owner, &known));
         if fitting.len() < known.len() {
             frames.extend(system_message("SMT_CREST_INSUFFICIENCY", &[])?);
@@ -247,6 +253,10 @@ pub(crate) async fn use_item(
         )?);
     }
     if let Some(crest) = crest {
+        // It may take the place of an active one, and those stay as they are in a fight.
+        if visit.combat.in_combat() {
+            return system_message("SMT_CANT_CHANGE_CREST_INCOMBAT", &[]).map(Some);
+        }
         if let Some(refusal) = refusal(&catalog, visit, crest)? {
             return Ok(Some(refusal));
         }
@@ -302,7 +312,8 @@ fn refusal(
 }
 
 /// Adds `crest` to `glyphs` in place of the one of its family, and switches it on when that one
-/// was on and the points allow it. Returns the one it replaces.
+/// was on and the points allow it. Returns the one it replaces. One that asks for a higher level
+/// waits beside the lower one, which goes on working until then.
 fn learn(
     catalog: &RuntimeCatalog,
     visit: &Visit,
@@ -313,6 +324,12 @@ fn learn(
         let known = catalog.crest(*id);
         known.is_some_and(|known| known.family() == crest.family())
     };
+    if crest.required_level > visit.character().Level.max(1) {
+        if !glyphs.learned.contains(&crest.id) {
+            glyphs.learned.push(crest.id);
+        }
+        return None;
+    }
     let known = ids(&catalog.known_crests(&owner(visit)));
     let old = known.into_iter().find(of_family);
     let was_active = active(catalog, visit).iter().any(of_family);

@@ -149,7 +149,8 @@ pub(super) fn prepare_cast(
     let hp_cost = if hp_rate > 0.0 {
         sacrifice.min(vitals.hp - 1)
     } else {
-        skill_info.as_ref().map_or(0, |s| i64::from(s.hp_cost))
+        let flat = skill_info.as_ref().map_or(0, |s| i64::from(s.hp_cost));
+        (flat as f64 * costs.hp) as i64
     };
     let stamina_cost = skill_info
         .as_ref()
@@ -279,8 +280,14 @@ pub(super) fn prepare_cast(
     // Apply passive skill cooldown resets (passivity type 76, e.g. Valkyrie Slash 4th hit
     // resetting Leaping Slash category 13006).
     if let Some(skill) = skill_info.as_ref() {
-        let reset_categories =
-            catalog.passive_cooldown_reset_categories(&visit.passive_skills(), &skill.categories);
+        let resets = catalog
+            .passive_cooldown_reset_categories(&visit.active_passivity_ids(), &skill.categories);
+        let mut reset_categories = Vec::new();
+        for (category, chance) in resets {
+            if lucky(&[chance]) {
+                reset_categories.push(category);
+            }
+        }
         if !reset_categories.is_empty() {
             frames.extend(visit.clear_cooldowns(catalog, &reset_categories)?);
         }

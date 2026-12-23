@@ -980,7 +980,7 @@ pub(super) async fn resolve_skill_hits(
                 }
             }
             let more = if gain.stamina > 0.0 {
-                catalog.passive_stamina_gain_scale(&active_passivities, skill_categories)
+                catalog.passive_stamina_on_hit_scale(&active_passivities, skill_categories)
             } else {
                 1.0
             };

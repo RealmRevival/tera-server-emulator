@@ -96,6 +96,18 @@ impl RuntimeCatalog {
         (!crest.by_item || owner.learned.contains(&id)) && !better
     }
 
+    /// The glyph `id` if `owner` has it, or the better one that has taken its place.
+    pub fn crest_in_place(&self, owner: &CrestOwner, id: i32) -> Option<&Crest> {
+        if self.knows_crest(owner, id) {
+            return self.crest(id);
+        }
+        let old = self.crest(id)?;
+        let learned = owner.learned.iter().filter_map(|&id| self.crest(id));
+        learned
+            .filter(|crest| crest.family() == old.family() && crest.grade > old.grade)
+            .find(|crest| self.knows_crest(owner, crest.id))
+    }
+
     /// All glyphs of `owner`, in ID order.
     pub fn known_crests(&self, owner: &CrestOwner) -> Vec<&Crest> {
         let mut known = self.class_crests(owner.character_class);
@@ -104,12 +116,12 @@ impl RuntimeCatalog {
     }
 
     /// Those of `ids` that `owner` has and that fit into its points, each once, first come first
-    /// served.
+    /// served. One that a better glyph has replaced stands for that.
     pub fn fitting_crests(&self, owner: &CrestOwner, ids: &[i32]) -> Vec<&Crest> {
         let mut left = self.crest_points(owner);
         let mut fitting: Vec<&Crest> = Vec::new();
         for &id in ids {
-            let Some(crest) = self.crest(id).filter(|_| self.knows_crest(owner, id)) else {
+            let Some(crest) = self.crest_in_place(owner, id) else {
                 continue;
             };
             if crest.cost_points <= left && !fitting.contains(&crest) {
@@ -201,6 +213,10 @@ mod tests {
         assert_eq!(fitting(tight(-11), &[11, 10]), [11]);
         assert_eq!(fitting(tight(-10), &[11, 10]), [11, 10]);
         assert_eq!(catalog.crest_points(&tight(5)), 25);
+        // The better one has taken the place of the first, once its level fits.
+        assert_eq!(fitting(owner(58, &[20, 21]), &[10, 20]), [21]);
+        assert_eq!(fitting(owner(57, &[21]), &[10]), [10]);
+        assert_eq!(fitting(owner(58, &[20]), &[21]), [0; 0]);
         assert_eq!(catalog.crest_points(&owner(19, &[])), 0);
     }
 
@@ -224,7 +240,8 @@ mod tests {
         assert!((catalog.abnormality_charge_speed(24_130, &[4003]) - 1.3).abs() < 1e-6);
         assert!((catalog.abnormality_charge_speed(24_130, &[4010]) - 1.0).abs() < 1e-6);
         assert_eq!(catalog.abnormality_cooldown_resets(28_133), [7037]);
-        assert_eq!(catalog.abnormality_stamina_on_begin(30_090), 50);
+        assert_eq!(catalog.abnormality_stamina_on_begin(30_090, 1_200), 50);
+        assert_eq!(catalog.abnormality_stamina_on_begin(31_050, 1_200), 36);
         // What an item teaches can be learned by its class at level 70 and is there at once.
         assert_eq!(catalog.items.crests.len(), 451);
         for &id in catalog.items.crests.values() {

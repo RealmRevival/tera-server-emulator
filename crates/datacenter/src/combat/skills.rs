@@ -713,6 +713,13 @@ pub struct PlayerSkill {
     pub lock_mp: i32,
 }
 
+impl PlayerSkill {
+    /// Whether it gets stronger while its button is held, and strikes when that is let go.
+    pub fn is_charge(&self) -> bool {
+        self.is_held && self.hit_on_release
+    }
+}
+
 /// `Targeting@method` of a summon order.
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
 pub enum SummonCommand {

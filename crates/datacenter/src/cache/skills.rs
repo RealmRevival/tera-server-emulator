@@ -431,7 +431,7 @@ mod tests {
         );
         assert_eq!(
             catalog.passive_cooldown_reset_categories(&passives, &[13001, 754, 755]),
-            vec![13006]
+            [(13006, 1.0)]
         );
         assert!(
             catalog

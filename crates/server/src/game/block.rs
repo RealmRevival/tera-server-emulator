@@ -98,7 +98,8 @@ impl Player {
             };
         };
         stance.succeeded = true;
-        self.block_toll.blocked += 1;
+        let blocking = self.action.as_ref().map(|action| action.skill_id);
+        self.block_toll.blocked_by.extend(blocking);
         let _ = self.work_mailbox.try_send(WorkEvent::BlockedHit);
         if hit.damage <= 0 {
             return Blocked {

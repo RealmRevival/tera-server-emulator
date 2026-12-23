@@ -214,10 +214,10 @@ pub struct BlockStance {
 }
 
 /// What blocked hits cost a player: stamina, and the block they ended.
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct BlockToll {
-    /// Attacks the block has stopped.
-    pub blocked: u32,
+    /// The skill that was held, once for each attack it has stopped.
+    pub blocked_by: Vec<u64>,
     pub stamina: i32,
     pub ended: Option<BlockEnd>,
 }

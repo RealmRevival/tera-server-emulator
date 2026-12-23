@@ -263,6 +263,17 @@ impl CombatCatalog {
         self.player_skills.get(&(template_id, skill_id))
     }
 
+    /// The skills of one body of a class (zero-based class ID); all bodies have the same.
+    pub fn class_skills(&self, class: i32) -> impl Iterator<Item = &PlayerSkill> {
+        let of_class = |template: u32| template > 10_000 && template % 100 == class as u32 + 1;
+        let templates = self.player_skills.keys().map(|&(template, _)| template);
+        let body = templates.filter(|&template| of_class(template)).min();
+        let skills = self.player_skills.iter();
+        skills
+            .filter(move |((template, _), _)| Some(*template) == body)
+            .map(|(_, skill)| skill)
+    }
+
     pub fn skill_cooldown(&self, template_id: u32, skill_id: u32) -> Option<&PlayerSkill> {
         self.cooldown_redirects
             .get(&(template_id, skill_id))

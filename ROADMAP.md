@@ -56,7 +56,7 @@ Since 2026-12-23 every task of the 64 missions from 17216 to 5002 runs in the re
 - [x] Merchants that take tokens.
 - [x] Costumes for Vanguard points in the dressing room.
 - [x] Glyphs: learned by level and item, points, checks on every request.
-- [ ] The 29 glyphs that do nothing yet (`docs/STATUS.md`), first those that come with a level: moving while charging (219), damage taken while casting (75), HP for a follow-up (151).
+- [ ] The 52 glyphs that do nothing yet (`docs/STATUS.md`), first those of support skills, then moving while charging (219), damage taken while casting (75), HP for a follow-up (151).
 - [ ] Glyphs on desktop: the window, sets, a glyph item, the notice after a level.
 - [ ] Mystery merchants: a stock that changes, and limits per account.
 - [ ] Reputation shops on desktop: the dressing room, both windows of Highwatch, a second purchase, the button of the request window. Elite points, which many requests pay.
