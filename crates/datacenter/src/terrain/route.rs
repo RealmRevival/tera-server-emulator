@@ -66,7 +66,8 @@ impl Route {
     }
 
     /// One step of `length` from `from` toward `goal`. `walk` moves over the ground, and
-    /// `search` looks for a path from the first point to the second.
+    /// `search` looks for a path from the first point to the second. Until one is found to a
+    /// goal that has moved, the step stays on the path to where it was.
     pub fn step(
         &mut self,
         from: [f32; 3],
@@ -75,8 +76,10 @@ impl Route {
         walk: impl Fn([f32; 3], [f32; 3]) -> Reach,
         search: impl FnOnce([f32; 3], [f32; 3]) -> Search,
     ) -> Step {
-        if across(self.goal, goal) > DRIFT {
+        let mut drifted = !self.is_straight() && across(self.goal, goal) > DRIFT;
+        if drifted && walk(from, goal).reached {
             self.clear();
+            drifted = false;
         }
         let next = |toward: [f32; 3]| -> [f32; 3] {
             let ratio = (length / across(from, toward).max(1.0)).min(1.0);
@@ -107,33 +110,43 @@ impl Route {
             }
             None => stride(goal),
         };
-        if taken.is_none() {
-            self.clear();
+        if drifted || taken.is_none() {
             // A path that has led back to where it began, or not away from there, is none.
             let again = |[start, end]: [[f32; 3]; 2]| {
                 across(start, from) <= 1.0 && across(end, goal) <= 1.0
             };
             if self.searched.is_some_and(again) {
+                self.clear();
                 self.searched = None;
                 return Step::Blocked;
             }
             match search(from, goal) {
-                Search::Found(points) => self.points = points,
-                Search::NoWay => return Step::Blocked,
-                Search::Later => return Step::Waiting,
+                Search::Found(points) => {
+                    self.points = points;
+                    self.goal = goal;
+                    self.searched = Some([from, goal]);
+                    self.leg = from;
+                    // A path may begin where the search does.
+                    let here = |point: &[f32; 3]| across(from, *point) <= 1.0;
+                    while self.points.len() > 1 && here(&self.points[0]) {
+                        self.leg = self.points.remove(0);
+                    }
+                    taken = self
+                        .points
+                        .first()
+                        .and_then(|&point| follow(self.leg, point));
+                }
+                // The path to where the goal was still leads nearer.
+                Search::Later | Search::NoWay if taken.is_some() => {}
+                Search::Later => {
+                    self.clear();
+                    return Step::Waiting;
+                }
+                Search::NoWay => {
+                    self.clear();
+                    return Step::Blocked;
+                }
             }
-            self.goal = goal;
-            self.searched = Some([from, goal]);
-            self.leg = from;
-            // A path may begin where the search does.
-            let here = |point: &[f32; 3]| across(from, *point) <= 1.0;
-            while self.points.len() > 1 && here(&self.points[0]) {
-                self.leg = self.points.remove(0);
-            }
-            taken = self
-                .points
-                .first()
-                .and_then(|&point| follow(self.leg, point));
         }
         let Some((toward, end)) = taken else {
             self.clear();
@@ -287,6 +300,45 @@ mod tests {
         let goal = [300.0, 0.0, -9_000.0];
         let step = Route::default().step([0.0; 3], goal, 30.0, free, |_, _| Search::NoWay);
         assert!(matches!(step, Step::Taken { end, .. } if end[0] == 30.0));
+    }
+
+    #[test]
+    fn a_goal_that_moves_on_is_followed_on_the_old_path_until_another_is_found() {
+        let collision = fixture();
+        let ground = Ground {
+            terrain: None,
+            collision: Some(&collision),
+        };
+        let start = [990.0, 0.0, 0.0];
+        let step = |route: &mut Route, goal, search: Search| {
+            let walk = |a, b| ground.walk(a, b, true);
+            route.step(start, goal, 30.0, walk, |_, _| search)
+        };
+        let (side, goal) = ([990.0, 230.0, 0.0], [1_100.0, 0.0, 0.0]);
+        let on_path = || {
+            let mut route = Route::default();
+            let found = Search::Found(vec![side, [1_100.0, 230.0, 0.0], goal]);
+            let first = step(&mut route, goal, found);
+            assert!(matches!(first, Step::Taken { toward, .. } if toward == side));
+            route
+        };
+        let toward = |step: Step| match step {
+            Step::Taken { toward, .. } => toward,
+            other => panic!("{other:?}"),
+        };
+        let moved = [1_300.0, -100.0, 0.0];
+        let mut route = on_path();
+        for answer in [Search::Later, Search::NoWay, Search::Later] {
+            assert_eq!(toward(step(&mut route, moved, answer)), side);
+        }
+        // The answer replaces it, and a goal in sight needs none.
+        let other = [990.0, -230.0, 0.0];
+        let found = Search::Found(vec![other, [1_300.0, -230.0, 0.0], moved]);
+        assert_eq!(toward(step(&mut route, moved, found)), other);
+        let open = [500.0, 0.0, 0.0];
+        let mut route = on_path();
+        assert_eq!(toward(step(&mut route, open, Search::Later)), open);
+        assert!(route.is_straight());
     }
 
     #[test]

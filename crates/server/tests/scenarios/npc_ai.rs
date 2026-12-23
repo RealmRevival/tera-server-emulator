@@ -1297,7 +1297,7 @@ async fn a_monster_comes_around_a_wall_and_goes_home_around_it() {
             "Name": "Fierce Wolf", "Level": 5, "MaxHp": 5000,
             "Behavior": {{"Aggressive": true, "AggroRadius": 400.0, "AttackRange": 80.0,
                 "AttackDamage": 99999, "AttackCooldownMs": 500}},
-            "Spawns": [{{"ZoneId": {CONTINENT}, "X": -100.0, "Y": 0.0, "Z": 0.0}}]
+            "Spawns": [{{"ZoneId": {CONTINENT}, "X": -280.0, "Y": 0.0, "Z": 0.0}}]
         }}]}}"#
         ),
     )
@@ -1311,7 +1311,7 @@ async fn a_monster_comes_around_a_wall_and_goes_home_around_it() {
     catalog.load_gameplay_rules(&rules_path).unwrap();
     let (address, server) = host_test_world(db, Arc::new(catalog), None, 1).await;
     let mut client = TestClient::connect(address, "first", 1).await;
-    // The wolf has noticed the player, who gets behind the wall.
+    // The wolf has noticed the player, who gets behind the wall long before it could bite.
     let aggro = client.receive_next::<S_NPC_TARGET_USER>().await;
     assert_eq!(aggro.Status, 1);
     client
@@ -1340,14 +1340,14 @@ async fn a_monster_comes_around_a_wall_and_goes_home_around_it() {
                 from = Some([step.X, step.Y]);
                 let side = &mut widest[usize::from(dead)];
                 *side = side.max(step.Y.abs());
-                if dead && step.MoveType == 7 && step.DestX == -100.0 {
+                if dead && step.MoveType == 7 && step.DestX == -280.0 {
                     break step;
                 }
             }
             _ => {}
         }
     };
-    assert_eq!([home.DestX, home.DestY, home.DestZ], [-100.0, 0.0, 0.0]);
+    assert_eq!([home.DestX, home.DestY, home.DestZ], [-280.0, 0.0, 0.0]);
     assert!(widest.iter().all(|&side| side > 150.0), "{widest:?}");
     drop(client);
     server.await.unwrap();
