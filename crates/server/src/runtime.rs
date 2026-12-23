@@ -184,7 +184,11 @@ async fn run(
     let fallback_usage = Arc::new(fallbacks::Usage::default());
     let players = online::Players::default();
     players.lock().solo_zones = solo_zones;
-    players.lock().solo_zones.extend(catalog.encounter_zones());
+    {
+        let mut online = players.lock();
+        online.solo_zones.extend(catalog.encounter_zones());
+        online.solo_zones.extend(tera_assets::private_dungeons());
+    }
     let parties = party::Parties::default();
     let world_npcs = npcs::WorldNpcs::default();
     if impact_deadlines {

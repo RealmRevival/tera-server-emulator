@@ -703,13 +703,25 @@ impl Walker {
         self.accept(id).await;
         let level = self.visit.character().Level;
         self.levels.push(format!("{id}@{level}"));
-        for _ in 0..80 {
+        // Leaving goes over the way to each task once more.
+        let mut left = std::env::var_os("TERA_STORY_LEAVE").map(|_| BTreeSet::new());
+        for _ in 0..if left.is_some() { 400 } else { 80 } {
             let row = self.row(id).unwrap();
             if row.completed {
                 return;
             }
             self.at = (id, row.step);
             self.chat.clear();
+            let zone = self.visit.location().0;
+            if row.step > 0
+                && tera_assets::quest_dungeons(id).contains(&zone)
+                && left.as_mut().is_some_and(|left| left.insert(row.step))
+                && let Some((outside, xyz, _)) =
+                    tera_assets::dungeon_place(zone).and_then(|place| place.exit)
+            {
+                self.go((outside, xyz)).await.unwrap();
+                continue;
+            }
             let before = self.state(id);
             let catalog = self.catalog.clone();
             let outcome = if row.step == 0 {

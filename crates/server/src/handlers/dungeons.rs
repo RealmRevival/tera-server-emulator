@@ -245,18 +245,30 @@ pub async fn on_arrival(
     Ok(frames)
 }
 
+/// Whether everybody has a copy of its own of the dungeon `zone`.
+fn is_private(zone: i32) -> bool {
+    tera_assets::dungeon_place(zone).is_some_and(|place| place.private)
+}
+
 /// Before the world loads for a player who logs in: one who was inside a dungeon that has started
-/// over since begins outside of it (an emulator choice). The monsters would stand around it.
+/// over since, as a private one always has, begins outside of it (an emulator choice). The
+/// monsters would stand around it.
 pub async fn before_login(db: Database, npcs: &WorldNpcs, visit: &mut Visit) -> io::Result<()> {
-    let owner = visit.character().Id;
-    if !npcs.lock().is_stranded(visit.world_space(), owner) {
+    let (space, owner) = (visit.world_space(), visit.character().Id);
+    let private = matches!(space, crate::npcs::WorldSpace::Solo(..)) && is_private(space.zone_id());
+    if !private && !npcs.lock().is_stranded(space, owner) {
         return Ok(());
     }
     let dungeon = visit.location().0;
     if exit_of(dungeon).0 == dungeon {
         return Ok(());
     }
-    let (zone, xyz, heading) = move_out(db, owner, dungeon).await?;
+    let (zone, xyz, heading) = move_out(db.clone(), owner, dungeon).await?;
+    // Its run there is left as well: it goes on for a while, but not once it is cleared.
+    with_database(db, move |store| {
+        store.leave_run(owner).map_err(io::Error::other)
+    })
+    .await?;
     visit.begin_at(zone, xyz, heading);
     Ok(())
 }

@@ -1,0 +1,288 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+//! One player and the script of its dungeon: 59910 with the tracked events of map 9829, which
+//! the tasks of the quest start.
+
+use super::*;
+
+const DUNGEON: i32 = 9829;
+const PREDATOR: (u16, u32) = (829, 5001);
+
+/// The people of the quest where they stand, the client's tasks of it, and a quick strike.
+fn world(temp: &tempfile::TempDir) -> Arc<RuntimeCatalog> {
+    let write = |file: &str, text: &str| std::fs::write(temp.path().join(file), text).unwrap();
+    write(
+        "npcs.tsv",
+        "huntingZoneId\ttemplateId\tshapeId\tlevel\tmaxHp\tscale\tvillager\tname\n\
+         599\t194\t530960\t40\t10000\t1.0\t1\tWalgrey\n\
+         599\t907\t600920\t65\t10000\t0.625\t1\tCheckpoint Teleportal\n\
+         829\t104\t522010\t65\t120000000\t1.0\t1\tDougal\n\
+         829\t107\t522010\t65\t120000000\t1.0\t1\tDougal\n\
+         829\t5001\t300722\t10\t5200\t1.0\t0\tArgon Predator\n",
+    );
+    write(
+        "spawns.tsv",
+        "continent_id\thunting_zone_id\ttemplate_id\tx\ty\tz\n\
+         5\t599\t194\t26307.0\t6314.0\t-1742.0\n\
+         5\t599\t907\t33823.0\t8681.0\t-1421.0\n\
+         9829\t829\t104\t52443.0\t-145456.0\t667.0\n\
+         9829\t829\t107\t55909.0\t-144797.0\t972.0\n\
+         9829\t829\t5001\t55747.0\t-145390.0\t972.0\n",
+    );
+    write(
+        "teleport_destinations.json",
+        r#"[{"Id":5990100,"Continent":9829,"Name":"@rgn:829001","Dungeon":true,"Conditions":[]}]"#,
+    );
+    write(
+        "player_skills.json",
+        r#"[{"TemplateId":10101,"SkillId":10100,"AttackRange":400.0,"AttackAngle":360.0,
+             "DamageMultiplier":1000.0,"StageDurationsMs":[150]}]"#,
+    );
+    write(
+        "work_objects.json",
+        r#"[{"TemplateId":81815,"QuestId":59910,"FirstTask":11,"LastTask":11,
+             "DespawnAfterWork":false,"PrepareMs":100,"SocialMotionId":78,
+             "Locations":[{"ZoneId":9829,"X":56321.0,"Y":-144121.0,"Z":1001.0}]}]"#,
+    );
+    let visit = |id: i32, next: &str, zone: u16, npc: u32, text: i32| {
+        format!(
+            r#"{{"Id":{id},{next}"Kind":1,"DialogTextId":{text},"Objectives":[
+                {{"Targets":[{{"HuntingZoneId":{zone},"TemplateId":{npc}}}],"RequiredCount":1}}]}}"#
+        )
+    };
+    let tasks = [
+        visit(7, r#""NextId":8,"#, 829, 104, 6),
+        r#"{"Id":8,"NextId":9,"Kind":8,"Objectives":[{"RequiredCount":1,"TerritoryId":82900045}],
+            "Area":{"ZoneId":9829,"TerritoryId":82900045,"MinZ":561.0,"MaxZ":1396.0,"Fence":[
+             {"ZoneId":9829,"X":53757.0,"Y":-145674.0,"Z":1196.0},
+             {"ZoneId":9829,"X":53634.0,"Y":-144930.0,"Z":1137.0},
+             {"ZoneId":9829,"X":53370.0,"Y":-144995.0,"Z":791.0},
+             {"ZoneId":9829,"X":53470.0,"Y":-145743.0,"Z":1161.0}]}}"#
+            .into(),
+        r#"{"Id":9,"NextId":10,"Kind":0}"#.into(),
+        r#"{"Id":10,"NextId":11,"Kind":2,"Objectives":[
+            {"Targets":[{"HuntingZoneId":829,"TemplateId":5001}],"RequiredCount":1}]}"#
+            .into(),
+        r#"{"Id":11,"NextId":12,"Kind":3,"Objectives":[{"WorkObjectId":81815,"RequiredCount":1}]}"#
+            .into(),
+        r#"{"Id":12,"NextId":13,"Kind":0}"#.into(),
+        visit(13, r#""NextId":14,"#, 829, 107, 7),
+        r#"{"Id":14,"NextId":15,"Kind":0}"#.into(),
+        visit(15, "", 599, 194, 8),
+    ];
+    write(
+        "quests.json",
+        &format!(
+            r#"[{{"QuestId":59910,"Title":"For the Children","IsMission":true,"Tasks":[{}]}}]"#,
+            tasks.join(",")
+        ),
+    );
+    let mut catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
+    catalog.load_embedded_world_content().unwrap();
+    Arc::new(catalog)
+}
+
+async fn go(client: &mut TestClient, [x, y, z]: [f32; 3]) {
+    client
+        .send(C_PLAYER_LOCATION {
+            X: x,
+            Y: y,
+            Z: z,
+            DestX: x,
+            DestY: y,
+            DestZ: z,
+            ..Default::default()
+        })
+        .await;
+}
+
+/// Waits until somebody of `template` comes into sight.
+async fn meet(client: &mut TestClient, (zone, template): (u16, u32)) -> S_SPAWN_NPC {
+    loop {
+        let npc = client.receive_next::<S_SPAWN_NPC>().await;
+        if (npc.HuntingZoneId, npc.TemplateId) == (zone, template) {
+            return npc;
+        }
+    }
+}
+
+/// Talks to `actor` through its menu to the end of the task.
+async fn talk(client: &mut TestClient, actor: u64) {
+    client.send(C_NPC_CONTACT { GameId: actor }).await;
+    for _ in 0..2 {
+        let page = client.receive_next::<S_DIALOG>().await;
+        client
+            .send(C_DIALOG {
+                Id: page.Id,
+                Index: page.Buttons[0].Index,
+                ..Default::default()
+            })
+            .await;
+    }
+}
+
+/// Waits for the task the quest reaches.
+async fn reach(client: &mut TestClient, step: i32) {
+    loop {
+        let journal = client.receive_next::<S_QUEST_INFO>().await;
+        if journal.Quests.iter().any(|quest| quest.Step == step) {
+            return;
+        }
+    }
+}
+
+async fn watch(client: &mut TestClient, movie: u32) {
+    assert_eq!(client.receive_next::<S_PLAY_MOVIE>().await.Movie, movie);
+    client
+        .send(C_END_MOVIE {
+            Movie: movie,
+            ..Default::default()
+        })
+        .await;
+}
+
+async fn load(client: &mut TestClient) -> S_LOAD_TOPO {
+    let topo = client.receive_next::<S_LOAD_TOPO>().await;
+    client
+        .write(frame(opcode::C_LOAD_TOPO_FIN, &[]).unwrap())
+        .await;
+    topo
+}
+
+/// The character was saved where it was stuck before: in front of the boss that never came.
+#[tokio::test]
+async fn a_player_stuck_in_a_dungeon_comes_back_and_plays_its_script_to_the_end() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("test.db");
+    let db = empty_inventory_fixture(&path);
+    let stuck = tera_database::QuestStart {
+        id: 59910,
+        step: 10,
+        target_count: 1,
+    };
+    assert!(db.lock().accept_quest(1, stuck).unwrap());
+    db.lock()
+        .save_location(1, DUNGEON, [55_700.0, -145_300.0, 972.0], 0)
+        .unwrap();
+    let step = {
+        let db = db.clone();
+        move || db.lock().quest_journal(1).unwrap()[0].step
+    };
+    let (address, server) = host_test_world(db.clone(), world(&temp), None, 1).await;
+
+    // It comes out at the entrance, and the quest is at the talk that starts the script.
+    let mut alice = TestClient::select(address, "first", 1).await;
+    assert_eq!((alice.entry.Zone, alice.entry.X), (5, 33_652.0));
+    alice
+        .write(frame(opcode::C_LOAD_TOPO_FIN, &[]).unwrap())
+        .await;
+    reach(&mut alice, 7).await;
+    let stone = meet(&mut alice, (599, 907)).await.GameId;
+    talk(&mut alice, stone).await;
+    assert_eq!(load(&mut alice).await.Zone, DUNGEON);
+    let dougal = meet(&mut alice, (829, 104)).await.GameId;
+    let device = alice.receive_next::<S_SPAWN_WORKOBJECT>().await;
+    assert_eq!((device.TemplateId, device.Status), (81815, 0));
+    assert_eq!(step(), 7, "entering changes nothing");
+
+    go(&mut alice, [52_400.0, -145_430.0, 667.0]).await;
+    talk(&mut alice, dougal).await;
+    reach(&mut alice, 8).await;
+    go(&mut alice, [53_560.0, -145_350.0, 900.0]).await;
+    watch(&mut alice, 3004).await;
+    reach(&mut alice, 10).await;
+
+    // The talk has brought the boss.
+    go(&mut alice, [55_700.0, -145_300.0, 972.0]).await;
+    let predator = meet(&mut alice, PREDATOR).await;
+    alice
+        .attack(C_START_SKILL {
+            SkillId: (1u64 << 28) | 10100,
+            X: 55_700.0,
+            Y: -145_300.0,
+            Z: 972.0,
+            DestX: predator.X,
+            DestY: predator.Y,
+            DestZ: predator.Z,
+            ..Default::default()
+        })
+        .await;
+
+    // Its death makes the device ready.
+    let ready = alice.receive_next::<S_SET_WORKOBJECT>().await;
+    assert_eq!((ready.GameId, ready.State), (device.GameId, 2));
+    assert_eq!(step(), 11);
+    go(&mut alice, [56_321.0, -144_150.0, 1001.0]).await;
+    alice
+        .send(C_PREPARE_WORKOBJECT {
+            GameId: device.GameId,
+        })
+        .await;
+    watch(&mut alice, 3005).await;
+    reach(&mut alice, 13).await;
+
+    // The movie has brought Dougal once more, and he sends the player home.
+    let dougal = meet(&mut alice, (829, 107)).await.GameId;
+    go(&mut alice, [55_950.0, -144_760.0, 972.0]).await;
+    talk(&mut alice, dougal).await;
+    let home = load(&mut alice).await;
+    assert_eq!((home.Zone, home.X), (5, 26_254.0));
+    let walgrey = meet(&mut alice, (599, 194)).await.GameId;
+    assert_eq!(step(), 15, "nothing goes back after the dungeon");
+    talk(&mut alice, walgrey).await;
+    alice.receive_next::<S_COMPLETED_MISSION_INFO>().await;
+    assert!(db.lock().quest_journal(1).unwrap()[0].completed);
+    drop(alice);
+    server.await.unwrap();
+}
+
+/// Three quests of dungeons the player is not in: one goes back and returns what its tasks took,
+/// one goes back, and one stays, since its task is the way out.
+#[tokio::test]
+async fn quests_go_back_outside_their_dungeons_but_not_from_the_way_out() {
+    let temp = tempfile::tempdir().unwrap();
+    let db = empty_inventory_fixture(&temp.path().join("test.db"));
+    let task = |id: i32, more: &str| {
+        format!(
+            r#"{{"Id":{id},"NextId":{},"Kind":1,{more}"Objectives":[
+                {{"Targets":[{{"HuntingZoneId":9,"TemplateId":93}}],"RequiredCount":1}}]}}"#,
+            id + 1
+        )
+    };
+    let quest = |id: i32, tasks: Vec<String>| {
+        format!(
+            r#"{{"QuestId":{id},"IsMission":true,"Tasks":[{}]}}"#,
+            tasks.join(",")
+        )
+    };
+    let took = r#""ConsumedItems":[{"ItemId":88700,"Amount":1}],"#;
+    let outside = r#"{"Id":5,"Kind":8,"Objectives":[{"RequiredCount":1,"TerritoryId":1}],
+        "Area":{"ZoneId":7001,"TerritoryId":1,"MinZ":0,"MaxZ":1,"Fence":[]}}"#;
+    let quests = [
+        quest(604, vec![task(2, ""), outside.to_owned()]),
+        quest(904, vec![task(4, ""), task(8, "")]),
+        quest(50531, vec![task(3, ""), task(6, took), task(7, "")]),
+    ];
+    std::fs::write(
+        temp.path().join("quests.json"),
+        format!("[{}]", quests.join(",")),
+    )
+    .unwrap();
+    for (id, step) in [(604, 5), (904, 8), (50531, 7)] {
+        let start = tera_database::QuestStart {
+            id,
+            step,
+            target_count: 1,
+        };
+        assert!(db.lock().accept_quest(1, start).unwrap());
+    }
+    let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
+    let (address, server) = host_test_world(db.clone(), catalog, None, 1).await;
+    let alice = TestClient::connect(address, "first", 1).await;
+    let rows = db.lock().quest_journal(1).unwrap();
+    let steps: Vec<_> = rows.iter().map(|row| (row.id, row.step)).collect();
+    assert_eq!(steps, [(604, 5), (904, 4), (50531, 3)]);
+    let bag = db.lock().items(1, Container::Inventory).unwrap();
+    assert_eq!((bag[0].template, bag[0].amount), (88700, 1));
+    drop(alice);
+    server.await.unwrap();
+}

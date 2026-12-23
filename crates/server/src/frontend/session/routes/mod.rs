@@ -294,6 +294,9 @@ async fn world_visit(
         }
         (code, packet)
     };
+    if code == opcode::C_LOAD_TOPO_FIN && !v.entered() {
+        quests::returns::on_load(db.clone(), catalog, npcs, v).await?;
+    }
     let mut replies = v.handle(code, packet)?;
     if code == opcode::C_SOCIAL && v.entered() {
         let emote = C_SOCIAL::decode(packet)?.Emote;
@@ -415,6 +418,7 @@ async fn world_visit(
         let (zone, who) = (v.location().0, v.applicant());
         replies.extend(v.dialogs.spawn_actors(catalog, zone, &rows, who)?);
         replies.extend(dialog::sync_world_npcs_with(catalog, npcs, v, &rows)?);
+        quests::report_tasks(npcs, v, &rows);
         replies.extend(quests::escort::sync(catalog, v, &rows)?);
         replies.extend(quests::timed::sync(catalog, v, &rows)?);
         replies.extend(crate::companions::enter(db.clone(), catalog, v).await?);

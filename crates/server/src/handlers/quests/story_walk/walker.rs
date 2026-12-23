@@ -63,7 +63,11 @@ impl Walker {
             )
             .unwrap();
         let players = online::Players::default();
-        players.lock().solo_zones.extend(catalog.encounter_zones());
+        {
+            let mut online = players.lock();
+            online.solo_zones.extend(catalog.encounter_zones());
+            online.solo_zones.extend(tera_assets::private_dungeons());
+        }
         let visit = Visit::select(
             db.clone(),
             players,
@@ -196,6 +200,9 @@ impl Walker {
         self.dialog = None;
         let (db, catalog) = (self.db.clone(), self.catalog.clone());
         let visit = &mut self.visit;
+        quests::returns::on_load(db.clone(), &catalog, &self.npcs, visit)
+            .await
+            .unwrap();
         visit.handle(opcode::C_LOAD_TOPO_FIN, &[]).unwrap();
         crate::item_sections::reset(visit).unwrap();
         territory::apply(db.clone(), catalog.clone(), visit, None)

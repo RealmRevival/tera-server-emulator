@@ -262,6 +262,35 @@ pub fn class_confinement(class: i32, zone: i32) -> Option<(i32, i32)> {
         .copied()
 }
 
+/// The dungeons that send `quest` back when its player leaves them (`quest/dungeon_quests.tsv`).
+pub fn quest_dungeons(quest: i32) -> &'static [i32] {
+    static TABLE: OnceLock<HashMap<i32, Vec<i32>>> = OnceLock::new();
+    TABLE
+        .get_or_init(|| {
+            let mut table: HashMap<i32, Vec<_>> = HashMap::new();
+            for row in rows(crate::tables::DUNGEON_QUESTS) {
+                table.entry(row.get(1)).or_default().push(row.get(0));
+            }
+            table
+        })
+        .get(&quest)
+        .map_or(&[], Vec::as_slice)
+}
+
+/// The task `quest` goes back to from `task`, which may be the same one
+/// (`quest/return_tasks.tsv`).
+pub fn return_task(quest: i32, task: i32) -> Option<i32> {
+    static TABLE: OnceLock<HashMap<(i32, i32), i32>> = OnceLock::new();
+    TABLE
+        .get_or_init(|| {
+            rows(crate::tables::RETURN_TASKS)
+                .map(|row| ((row.get(0), row.get(1)), row.get(2)))
+                .collect()
+        })
+        .get(&(quest, task))
+        .copied()
+}
+
 /// Items (item, amount) `quest` hands out when it begins (`quest/starting_items.tsv`).
 pub fn quest_starting_items(quest: i32) -> &'static [(u32, i32)] {
     static TABLE: OnceLock<HashMap<i32, Vec<(u32, i32)>>> = OnceLock::new();

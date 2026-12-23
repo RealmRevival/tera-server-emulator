@@ -4,7 +4,7 @@ use std::collections::HashSet;
 
 use rusqlite::{Result, TransactionBehavior, params};
 
-use crate::Store;
+use crate::{QuestStart, Store};
 
 pub struct SavedQuest {
     pub id: i32,
@@ -125,6 +125,27 @@ impl Store {
         }
         tx.commit()?;
         Ok(restarted)
+    }
+
+    /// Sends an active quest from the task `from` back to `start`, whose progress begins anew.
+    /// False when the quest has moved on.
+    pub fn send_quest_back(&mut self, owner: i32, from: i32, start: QuestStart) -> Result<bool> {
+        let tx = self
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let sent = tx.execute(
+            "UPDATE character_quests SET step=?4, progress=0, target_count=?5
+             WHERE character_id=?1 AND quest_id=?2 AND step=?3 AND completed=0",
+            params![owner, start.id, from, start.step, start.target_count],
+        )? != 0;
+        if sent {
+            tx.execute(
+                "DELETE FROM quest_objective_progress WHERE character_id=?1 AND quest_id=?2",
+                params![owner, start.id],
+            )?;
+        }
+        tx.commit()?;
+        Ok(sent)
     }
 
     pub fn abandon_quests(&mut self, owner: i32, quests: &[i32]) -> Result<Vec<i32>> {

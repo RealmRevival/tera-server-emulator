@@ -6,6 +6,7 @@ pub(crate) mod engine;
 pub mod escort;
 pub mod journal;
 pub(crate) mod recovery;
+pub(crate) mod returns;
 pub(crate) mod skills;
 pub(crate) mod skip;
 pub(crate) mod starts;
@@ -79,6 +80,14 @@ pub async fn load_journal(db: Database, owner: i32) -> io::Result<Vec<SavedQuest
     .await
 }
 
+/// Tells the scripts of the map which tasks the player is at: some of them start events.
+pub(crate) fn report_tasks(npcs: &WorldNpcs, visit: &Visit, rows: &[SavedQuest]) {
+    let active = rows.iter().filter(|row| !row.completed);
+    let steps: Vec<(i32, i32)> = active.map(|row| (row.id, row.step)).collect();
+    npcs.lock()
+        .quest_progress(visit.world_space(), visit.character().Id, &steps);
+}
+
 /// Resends the quest-dependent world a player sees, from a single journal read: NPC quest
 /// markers (when `markers` is set), quest collection nodes, then nearby world NPCs.
 pub async fn sync_world(
@@ -89,13 +98,7 @@ pub async fn sync_world(
     markers: bool,
 ) -> io::Result<Vec<Vec<u8>>> {
     let rows = cached_journal(db, visit).await?;
-    let steps: Vec<(i32, i32)> = rows
-        .iter()
-        .filter(|row| !row.completed)
-        .map(|row| (row.id, row.step))
-        .collect();
-    npcs.lock()
-        .quest_progress(visit.world_space(), visit.character().Id, &steps);
+    report_tasks(npcs, visit, &rows);
     let mut frames = Vec::new();
     if markers {
         let who = visit.applicant();
