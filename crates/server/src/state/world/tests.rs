@@ -128,6 +128,135 @@ async fn a_companion_loses_energy_only_while_it_is_out_and_leaves_without_any() 
     assert!(come.unwrap().is_empty());
 }
 
+/// Alice at x 0 with a pet beside her that loots everything.
+async fn with_a_looting_pet(dir: &Path) -> (Visit, Database, Arc<RuntimeCatalog>) {
+    let path = dir.join("test.db");
+    let db = empty_inventory_fixture(&path);
+    let sql =
+        "INSERT INTO owned_companions (id,character_id,template,energy,active) VALUES (7,1,1,99,1);
+        INSERT INTO companion_switches VALUES (7,31);";
+    let direct = rusqlite::Connection::open(&path).unwrap();
+    direct.execute_batch(sql).unwrap();
+    let file = |name: &str, text: &str| std::fs::write(dir.join(name), text).unwrap();
+    file(
+        "companions.json",
+        r#"{"Storage":10,"Templates":[{"Id":1,"Partner":false,"MaxEnergy":100,"Name":"Fetch",
+            "Npc":{"HuntingZoneId":1023,"TemplateId":84000}}],
+            "Abilities":[{"Id":31,"Work":3,"Switch":true,"Kind":1}]}"#,
+    );
+    file(
+        "npcs.tsv",
+        "header\n1023\t84000\t840\t1\t10\t1\t0\tFetch\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t60\t110\t[]\n",
+    );
+    let catalog = Arc::new(RuntimeCatalog::from_cache(dir).unwrap());
+    let mut visit = select_first(&db, Default::default())
+        .await
+        .unwrap()
+        .unwrap();
+    visit.begin_at(5, [0.0; 3], 0);
+    visit.handle(opcode::C_LOAD_TOPO_FIN, &[]).unwrap();
+    let come = crate::companions::enter(db.clone(), &catalog, &mut visit).await;
+    assert_eq!(come.unwrap().len(), 1);
+    (visit, db, catalog)
+}
+
+/// Half a second in which the pet looks around, and the steps it takes in it. Returns the frames
+/// of the look.
+async fn looks(
+    visit: &mut Visit,
+    (db, catalog, npcs): (&Database, &Arc<RuntimeCatalog>, &crate::npcs::WorldNpcs),
+) -> Vec<Vec<u8>> {
+    tokio::time::advance(std::time::Duration::from_millis(500)).await;
+    for _ in 0..5 {
+        visit.move_followers().unwrap();
+    }
+    let tick = crate::companions::tick(db.clone(), catalog.clone(), npcs.clone(), visit);
+    tick.await.unwrap()
+}
+
+/// Something of Alice's falls at `x`.
+fn falls(visit: &Visit, npcs: &crate::npcs::WorldNpcs, x: f32) -> u64 {
+    let owners = party::DropOwners {
+        players: vec![1],
+        party: None,
+    };
+    let (space, item) = (visit.world_space(), (30_000, 1));
+    let shown = npcs
+        .lock()
+        .gm_drop(space, [x, 0.0, 0.0], (&owners, "Alice"), item);
+    S_SPAWN_DROPITEM::decode(&shown.unwrap()).unwrap().GameId
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_pet_brings_only_what_its_owner_could_get_and_no_heap_hides_the_rest() {
+    use crate::game::terrain::WALL;
+    let dir = tempfile::tempdir().unwrap();
+    let (mut visit, db, catalog) = with_a_looting_pet(dir.path()).await;
+    let npcs = crate::npcs::WorldNpcs::default();
+    let all = (&db, &catalog, &npcs);
+    WALL.set(Some(50.0));
+    // More lies behind the wall than one look considers, and all of it nearer.
+    for _ in 0..12 {
+        falls(&visit, &npcs, 60.0);
+    }
+    let mine = falls(&visit, &npcs, -200.0);
+    looks(&mut visit, all).await;
+    assert_eq!(visit.outing.goal(), None);
+    looks(&mut visit, all).await;
+    assert_eq!(visit.outing.goal(), Some([-200.0, 0.0, 0.0]));
+    for _ in 0..4 {
+        looks(&mut visit, all).await;
+    }
+    let left = |id| npcs.lock().drop_place(visit.world_space(), id);
+    assert_eq!(left(mine), None);
+    assert_eq!(
+        db.lock()
+            .items(1, tera_database::Container::Inventory)
+            .unwrap()
+            .len(),
+        1
+    );
+
+    // A pet that has followed through the wall starts from its owner's side.
+    visit.put_companion([300.0, 0.0, 0.0]).unwrap();
+    let next = falls(&visit, &npcs, -150.0);
+    let frames = looks(&mut visit, all).await;
+    let pet = visit.companion().unwrap();
+    assert!(pet.X.hypot(pet.Y) < 30.0, "{}", pet.X);
+    assert_eq!(
+        frames.len(),
+        2,
+        "it goes and comes for everybody who sees it"
+    );
+    assert_eq!(visit.outing.goal(), Some([-150.0, 0.0, 0.0]));
+    // Nobody else's hand is faster: it is gone when the pet arrives, and the pet comes back.
+    npcs.lock()
+        .claim_drop(visit.world_space(), next, 1, [-150.0, 0.0, 0.0]);
+    visit.follower_tick = None;
+    looks(&mut visit, all).await;
+    assert!(visit.outing.goal().is_none() && visit.follower_tick.is_some());
+    WALL.set(None);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_pet_lets_go_of_loot_that_its_owner_has_left_behind() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut visit, db, catalog) = with_a_looting_pet(dir.path()).await;
+    let npcs = crate::npcs::WorldNpcs::default();
+    let all = (&db, &catalog, &npcs);
+    let drop = falls(&visit, &npcs, 390.0);
+    looks(&mut visit, all).await;
+    assert!(visit.outing.goal().is_some());
+    visit.begin_at(5, [-60.0, 0.0, 0.0], 0);
+    looks(&mut visit, all).await;
+    assert!(visit.outing.goal().is_some(), "a few steps change nothing");
+    visit.begin_at(5, [-300.0, 0.0, 0.0], 0);
+    visit.follower_tick = None;
+    looks(&mut visit, all).await;
+    assert!(visit.outing.goal().is_none() && visit.follower_tick.is_some());
+    assert!(npcs.lock().drop_place(visit.world_space(), drop).is_some());
+}
+
 #[tokio::test]
 async fn a_reaction_that_found_the_mailbox_full_still_ends_the_skill() {
     let dir = tempfile::tempdir().unwrap();

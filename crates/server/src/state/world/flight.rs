@@ -4,6 +4,7 @@
 use tokio::time::Instant;
 
 use super::*;
+use crate::followers::FollowerKind;
 
 /// A flight under way. The fare is paid and the landing saved when it starts.
 #[derive(Clone, Copy)]
@@ -75,6 +76,19 @@ impl Visit {
             frames.extend(self.set_follower(follower.kind(), None)?);
             frames.extend(self.set_follower(follower.kind(), Some(follower))?);
         }
+        Ok(frames)
+    }
+
+    /// Puts the companion at `xyz`, where nobody sees it walk to.
+    pub(crate) fn put_companion(&mut self, xyz: [f32; 3]) -> io::Result<Vec<Vec<u8>>> {
+        let all = self.followers().into_iter();
+        let mut companion = all.filter(|one| one.kind() == FollowerKind::Companion);
+        let Some(mut companion) = companion.next() else {
+            return Ok(Vec::new());
+        };
+        companion.put(xyz);
+        let mut frames = self.set_follower(FollowerKind::Companion, None)?;
+        frames.extend(self.set_follower(FollowerKind::Companion, Some(companion))?);
         Ok(frames)
     }
 

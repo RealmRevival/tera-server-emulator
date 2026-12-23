@@ -19,10 +19,10 @@ use crate::{
     followers::{self, ERRAND_RANGE, Follower, FollowerKind},
     game::terrain,
     inventory,
-    npcs::{GOLD_ITEM_ID, PLAYER_BODY, WorldNpcs, dist_sq_3d},
+    npcs::{GOLD_ITEM_ID, LootDrop, PLAYER_BODY, WorldNpcs, dist_sq_3d},
     persistence::{Database, with_database},
     social::system_message,
-    world::Visit,
+    world::{StackRef, Visit},
 };
 
 const DAY_SECONDS: i64 = 86_400;
@@ -42,6 +42,10 @@ const LOOK: Duration = Duration::from_millis(500);
 const WALK: Duration = Duration::from_secs(10);
 const LEAVE_ALONE: Duration = Duration::from_secs(10);
 const COMPLAIN: Duration = Duration::from_secs(60);
+/// How many drops it considers in one look, and how much farther than when it set out for a drop
+/// this may lie from its owner (emulator choices).
+const CONSIDERS: usize = 8;
+const LOOT_MARGIN: f32 = 100.0;
 
 /// What the companion that is out does. What it is stands in its actor.
 #[derive(Default)]
@@ -50,7 +54,9 @@ pub(crate) struct Outing {
     leaves_at: Option<Instant>,
     /// When it loses its next energy.
     tires_at: Option<Instant>,
-    /// What was left of that time when the last one went. Sending it away saves no energy.
+    /// What was left of that time when the last one went. Sending it away saves no energy. A
+    /// logout does: it forgets the begun minute, which is accepted, since coming back takes
+    /// longer than it is worth.
     rest: Option<Duration>,
     /// When it looks for loot again.
     looks_at: Option<Instant>,
@@ -466,7 +472,7 @@ async fn switch(
         GameId: actor.GameId,
     };
     visit.change_companion(|actor| actor.Abilities = abilities);
-    visit.outing.errand = None;
+    call_back(visit);
     visit.outing.looks_at = looting(catalog, visit).map(|_| Instant::now());
     Ok(vec![answer.encode()?])
 }
@@ -529,6 +535,13 @@ async fn tire(db: Database, visit: &mut Visit) -> io::Result<Vec<Vec<u8>>> {
     Ok(frames)
 }
 
+/// The companion gives up what it was after, and goes to its owner. Returns the drop.
+fn call_back(visit: &mut Visit) -> Option<u64> {
+    let errand = visit.outing.errand.take()?;
+    visit.follower_tick = Some(followers::next_tick());
+    Some(errand.drop)
+}
+
 /// Looks for loot, or takes what the companion has reached.
 async fn look(
     db: Database,
@@ -542,51 +555,64 @@ async fn look(
         return Ok(Vec::new());
     };
     visit.outing.looks_at = Some(now + LOOK);
-    let errand = visit.outing.errand.take();
     if visit.vitals().hp <= 0 || visit.flying() || is_tired(&actor) {
+        call_back(visit);
         return Ok(Vec::new());
     }
     visit.outing.refused.retain(|&(_, until)| until > now);
-    let (space, here) = (visit.world_space(), [actor.X, actor.Y, actor.Z]);
-    if let Some(errand) = errand {
-        let place = npcs.lock().drop_place(space, errand.drop);
-        let reached = |place| dist_sq_3d(here, place) <= (ERRAND_RANGE + 1.0).powi(2);
-        if place.is_some_and(reached) {
-            return take(db, catalog, npcs, visit, errand.drop, here).await;
+    let (space, mut here) = (visit.world_space(), [actor.X, actor.Y, actor.Z]);
+    let (zone, stands) = visit.location();
+    let range = constant("companion_loot_range") as f32;
+    if let Some(errand) = &visit.outing.errand {
+        let (drop, waits) = (errand.drop, now < errand.gives_up);
+        let near = |a, b, most: f32| dist_sq_3d(a, b) <= most.powi(2);
+        let place = npcs.lock().drop_place(space, drop);
+        // The owner may have gone on meanwhile.
+        let place = place.filter(|&place| near(place, stands, range + LOOT_MARGIN));
+        if place.is_some_and(|place| near(here, place, ERRAND_RANGE + 1.0)) {
+            call_back(visit);
+            return take(db, catalog, npcs, visit, drop, here).await;
         }
-        if place.is_some() && now < errand.gives_up {
-            visit.outing.errand = Some(errand);
+        if place.is_some() && waits {
             return Ok(Vec::new());
         }
-        visit.outing.refused.push((errand.drop, now + LEAVE_ALONE));
-    }
-    let (zone, stands) = visit.location();
-    let owner = (
-        visit.character().Id,
-        stands,
-        constant("companion_loot_range") as f32,
-    );
-    let gold_only = ability.work == LOOT_GOLD;
-    let refused = &visit.outing.refused;
-    let wanted = |drop: &crate::npcs::LootDrop| {
-        (!gold_only || drop.item_id == GOLD_ITEM_ID)
-            && refused.iter().all(|&(id, _)| id != drop.game_id)
-    };
-    let found = npcs.lock().nearest_drop(space, owner, here, wanted);
-    let Some((drop, place)) = found else {
-        return Ok(Vec::new());
-    };
-    if !terrain::walk_reachable(zone, here, place, false).reached {
+        call_back(visit);
         visit.outing.refused.push((drop, now + LEAVE_ALONE));
-        return Ok(Vec::new());
     }
-    visit.outing.errand = Some(Errand {
-        drop,
-        place,
-        gives_up: now + WALK,
-    });
-    visit.follower_tick = Some(followers::next_tick());
-    Ok(Vec::new())
+    let walks = |from, to| terrain::walk_reachable(zone, from, to, true).reached;
+    let gold_only = ability.work == LOOT_GOLD;
+    let mut frames = Vec::new();
+    for _ in 0..CONSIDERS {
+        let refused = &visit.outing.refused;
+        let wanted = |drop: &LootDrop| {
+            (!gold_only || drop.item_id == GOLD_ITEM_ID)
+                && refused.iter().all(|&(id, _)| id != drop.game_id)
+        };
+        let owner = (visit.character().Id, stands, range);
+        let found = npcs.lock().nearest_drop(space, owner, here, wanted);
+        let Some((drop, place)) = found else {
+            break;
+        };
+        // It brings what its owner could get, and nothing from behind a wall. It follows its
+        // owner through walls itself, and starts from the owner's side then.
+        let mut reaches = walks(stands, place);
+        if reaches && !(walks(stands, here) && walks(here, place)) {
+            here = beside(zone, stands, visit.heading());
+            frames.extend(visit.put_companion(here)?);
+            reaches = walks(here, place);
+        }
+        if reaches {
+            visit.outing.errand = Some(Errand {
+                drop,
+                place,
+                gives_up: now + WALK,
+            });
+            visit.follower_tick = Some(followers::next_tick());
+            break;
+        }
+        visit.outing.refused.push((drop, now + LEAVE_ALONE));
+    }
+    Ok(frames)
 }
 
 /// Takes a drop for the owner. What the owner cannot have stays there, and the companion leaves
@@ -602,13 +628,14 @@ async fn take(
     let space = visit.world_space();
     let taken = crate::combat::loot::pick_up(db, catalog, npcs.clone(), visit, drop, here);
     let mut frames = taken.await?;
-    // On to the next one, or back to the owner.
-    visit.outing.looks_at = Some(Instant::now());
-    visit.follower_tick = Some(followers::next_tick());
-    let refused = npcs.lock().drop_place(space, drop).is_some();
-    if refused {
-        let (now, outing) = (Instant::now(), &mut visit.outing);
-        outing.refused.push((drop, now + LEAVE_ALONE));
+    // On to the next one, or back to the owner. This one it leaves alone, whatever came of it: a
+    // member of the party whose turn it was may put it back later.
+    let now = Instant::now();
+    visit.outing.looks_at = Some(now);
+    visit.outing.refused.push((drop, now + LEAVE_ALONE));
+    let stays = npcs.lock().drop_place(space, drop).is_some();
+    if stays {
+        let outing = &mut visit.outing;
         let quiet = |at: Instant| now.duration_since(at) < COMPLAIN;
         if outing.complained_at.is_some_and(quiet) {
             frames.clear();
@@ -631,6 +658,11 @@ async fn feed(
         return Ok(Vec::new());
     };
     let (owner, id) = (visit.character().Id, request.CompanionId as i64);
+    // Any stack of the food may be eaten.
+    let stack = StackRef::new(0, item);
+    if visit.contracts.holds(stack) || visit.online().lock().offers(owner, stack) {
+        return system_message("SMT_CANNOT_USE_ITEM_WHILE_CONTRACT", &[]);
+    }
     let rules = catalog.clone();
     let fed = with_database(db.clone(), move |store| {
         let now = store.clock().now();

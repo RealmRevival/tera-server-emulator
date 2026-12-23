@@ -537,6 +537,35 @@ async fn a_tired_pet_eats_and_works_again() {
     helped.alice.send(meal(1)).await;
     helped.told("SMT_CANNOT_USE_PET_FEED_FULL").await;
 
+    // Food that hangs on a letter is not eaten.
+    tire(&helped, 50);
+    let write = C_REQUEST_CONTRACT {
+        Type: 8,
+        ..Default::default()
+    };
+    helped.alice.send(write).await;
+    let contract = helped.alice.receive_next::<S_REQUEST_CONTRACT>().await.Id;
+    let kind = C_SET_SEND_PARCEL_TYPE {
+        ContractId: contract,
+        Type: 1,
+    };
+    helped.alice.send(kind).await;
+    let bag = tera_database::Container::Inventory;
+    let bag = helped.db.lock().items(1, bag).unwrap();
+    let food = bag.iter().find(|held| held.template == FOOD).unwrap().db_id;
+    let attached = mail::attach(contract, food as u64, FOOD, 1);
+    helped.alice.send(attached).await;
+    let attached = helped.alice.receive_next::<S_SET_SEND_PARCEL_ITEM>().await;
+    assert!(attached.Success);
+    helped.alice.send(meal(1)).await;
+    helped.told("SMT_CANNOT_USE_ITEM_WHILE_CONTRACT").await;
+    assert_eq!(amount(&helped.db, FOOD), 4);
+    let close = C_CANCEL_CONTRACT {
+        Type: 8,
+        Id: contract,
+    };
+    helped.alice.send(close).await;
+
     // Under a tenth of its energy it does not work.
     summon(&mut helped.alice, &helped.pet).await;
     tire(&helped, 9);
