@@ -237,12 +237,13 @@ pub enum PerfectStance {
 /// A perfect block close enough to the attacker that its skill may strike back.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct StrikeBack {
-    /// The action skill ID of the block.
+    /// The action skill ID of the block, and its action.
     pub blocking: u64,
+    pub action_id: u32,
     pub attacker: u64,
 }
 
-/// What blocked hits cost a player: stamina, and the block they ended.
+/// What blocked hits cost a player: stamina, and the Shield Wall they ended.
 #[derive(Clone, Debug, Default)]
 pub struct BlockToll {
     /// The skill that was held, once for each attack it has stopped.

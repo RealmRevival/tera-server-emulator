@@ -90,6 +90,7 @@ fn schedule_second_hits(
             targeting_id: impact.targeting_id,
             reaction: impact.areas.iter().find_map(|area| area.reaction),
             second_hit: true,
+            strikes_back: false,
             ..*first
         }
         .with_targeting(impact.targeting_index.map_or(place, |index| index as usize));
@@ -246,9 +247,10 @@ pub(super) async fn resolve_skill_hits(
     // Slices sharing a positive `Targeting@id` strike each
     // target once per cast; `-1` hits are independent. Catalogs without IDs keep one hit per
     // cast unless the skill authors on-hit effects or air reactions. A second hit looks for its
-    // targets anew, and the one it starts from is among them.
+    // targets anew, and the one it starts from is among them. What a perfect block strikes back
+    // with leaves the attacker to the strike of the skill itself.
     let once_per = match spec.targeting_id {
-        _ if spec.second_hit || projectile.is_some() => None,
+        _ if spec.second_hit || spec.strikes_back || projectile.is_some() => None,
         id if id > 0 => Some(id),
         0 if !multi_hit => Some(0),
         _ => None,

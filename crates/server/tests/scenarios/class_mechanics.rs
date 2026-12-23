@@ -503,7 +503,8 @@ async fn a_valkyrie_marks_a_duelist_whose_block_only_keeps_marks_away() {
     let burst = cast(&mut alice, RUNEBURST, 300).await;
     assert_eq!(burst.marks, [(2, 0, 1)]);
     boris.send(block(false)).await;
-    boris.receive_next::<S_ACTION_END>().await;
+    // Alice hears of it too, and must not take it for the end of her next strike.
+    while alice.receive_next::<S_ACTION_END>().await.SkillId != action(BLOCK) {}
     cast(&mut alice, GLAIVE, 0).await;
     let burst = cast(&mut alice, RUNEBURST, 300).await;
     assert_eq!(burst.marks, [(2, 0, 1)]);

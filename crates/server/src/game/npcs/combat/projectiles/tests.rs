@@ -335,11 +335,10 @@ fn a_block_faces_the_place_a_projectile_was_thrown_from() {
         lair.launch();
         lair.until(700);
         assert_eq!(lair.hp(1), left, "{heading}");
-        // The blocked hit remembers the skill that stopped it, should that end before the
-        // session gets to it.
+        // It takes HP without doing damage, which is not worth anything to a block.
         lair.change(1, |player| {
-            let stopped = if left == 100 { vec![77] } else { Vec::new() };
-            assert_eq!(player.block_toll.blocked_by, stopped);
+            assert_eq!(player.block.unwrap().succeeded, left == 100);
+            assert!(player.block_toll.blocked_by.is_empty());
         });
     }
 }

@@ -140,13 +140,21 @@ pub fn answers_of(
         .filter(|trigger| answers_blow(trigger, blow, &held))
         .copied()
         .collect();
-    let gift = player.block.map(|stance| stance.perfect_gift);
-    let perfect = gift.filter(|&id| id != 0 && blow.block == Some(true));
+    // Each blocked hit counts, also several of one attack.
+    let stance = player.block.filter(|_| blow.block == Some(true));
+    let perfect = stance
+        .map(|stance| stance.perfect_gift)
+        .filter(|&id| id != 0);
     let blocking = player.action.as_ref().map(|action| action.skill_id);
-    let strike_back = blocking
-        .zip(blow.attacker)
-        .filter(|_| blow.block == Some(true))
-        .map(|(blocking, attacker)| crate::online::StrikeBack { blocking, attacker });
+    let strike_back =
+        stance
+            .zip(blocking)
+            .zip(blow.attacker)
+            .map(|((stance, blocking), attacker)| crate::online::StrikeBack {
+                blocking,
+                action_id: stance.action_id,
+                attacker,
+            });
     let answered = !triggers.is_empty() || perfect.is_some() || strike_back.is_some();
     answered.then_some(WorkEvent::Answers {
         triggers,

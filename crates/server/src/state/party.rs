@@ -992,7 +992,7 @@ mod tests {
 }
 
 #[cfg(test)]
-mod testing {
+pub(crate) mod testing {
     use tokio::sync::mpsc;
 
     use super::*;

@@ -2,7 +2,9 @@
 //! What a held block does to a hit, for monster and player attackers alike.
 //!
 //! The block value comes from the weapon (`DamageReduction` passivities) and is scaled by
-//! abnormalities. A block costs stamina for each hit; a hit it cannot pay for breaks the guard.
+//! abnormalities. A block costs stamina for each hit. A hit it cannot pay for breaks through and
+//! takes all stamina, but ends neither the block nor its skill: a held block then ends when it
+//! cannot pay for its next interval.
 //! Allies struck by the same attack inside the zone of the block share its protection.
 
 use std::collections::BTreeMap;
@@ -15,9 +17,6 @@ use crate::{
     online::{BlockEnd, BlockStance, Online, PerfectStance, Player, WorkEvent},
 };
 
-/// `S_ACTION_END` type of a block whose guard broke. The action just ends: how the reaction to a
-/// broken guard looks is unknown.
-const GUARD_BROKEN: u32 = 0;
 /// `S_ACTION_END` type of a Shield Wall ended by an attack that ignores blocks.
 const SHIELD_WALL_BROKEN: u32 = 55;
 
@@ -91,8 +90,8 @@ impl Guard {
 }
 
 impl Player {
-    /// Runs a hit that the held block stops. The session of the player books the stamina and
-    /// ends a broken block (`combat::settle_block`); later hits already see both.
+    /// Runs a hit that the block stops. The session of the player books the stamina and ends a
+    /// broken Shield Wall (`combat::settle_block`); later hits already see both.
     pub fn block_hit(&mut self, hit: Hit) -> Blocked {
         let Some(stance) = self.block.as_mut() else {
             return Blocked {
@@ -102,6 +101,14 @@ impl Player {
             };
         };
         stance.succeeded = true;
+        // A hit without damage opens what follows a block, and brings nothing else.
+        if hit.damage <= 0 {
+            return Blocked {
+                damage: 0,
+                reported: None,
+                perfect: false,
+            };
+        }
         let blocking = self.action.as_ref().map(|action| action.skill_id);
         self.block_toll.blocked_by.extend(blocking);
         let _ = self.work_mailbox.try_send(WorkEvent::BlockedHit);
@@ -110,13 +117,6 @@ impl Player {
             PerfectStance::Until(end) => Instant::now() <= end,
             PerfectStance::Always => true,
         };
-        if hit.damage <= 0 {
-            return Blocked {
-                damage: 0,
-                reported: None,
-                perfect,
-            };
-        }
         let rate = tera_assets::block_cost_rate(self.class, hit.from_player);
         let outcome = Guard {
             value: self.incoming_stats.block_value(hit.categories),
@@ -129,20 +129,15 @@ impl Player {
         let spent = outcome.cost.ceil().min(f64::from(stance.stamina)) as i32;
         stance.stamina -= spent;
         self.block_toll.stamina += spent;
-        let end = |end_type, abnormality| BlockEnd {
-            action_id: stance.action_id,
-            end_type,
-            abnormality,
-        };
-        let ended = match stance.wall {
-            Some(abnormality) if hit.ignores_blocks => {
-                Some(end(SHIELD_WALL_BROKEN, Some(abnormality)))
-            }
-            None if outcome.broken => Some(end(GUARD_BROKEN, None)),
-            _ => None,
-        };
         let is_wall = stance.wall.is_some();
-        let guard_broken = outcome.broken && !is_wall;
+        let ended = stance
+            .wall
+            .filter(|_| hit.ignores_blocks)
+            .map(|abnormality| BlockEnd {
+                action_id: stance.action_id,
+                end_type: SHIELD_WALL_BROKEN,
+                abnormality: Some(abnormality),
+            });
         if ended.is_some() {
             self.block_toll.ended = ended;
             self.block = None;
@@ -154,7 +149,7 @@ impl Player {
             } else {
                 outcome.cost as u32
             }),
-            perfect: perfect && !guard_broken,
+            perfect,
         }
     }
 }
@@ -327,6 +322,57 @@ mod tests {
             lent_by: None,
             monsters_only: false,
         }
+    }
+
+    #[test]
+    fn each_blocked_hit_counts_and_none_ends_the_block() {
+        let (mut player, _, _) = crate::party::testing::player(1);
+        player.block = Some(BlockStance {
+            stamina: 100,
+            max_stamina: 1_000,
+            perfect: PerfectStance::Always,
+            ..stance(r#"{"Radius":1.0}"#)
+        });
+        player.action = Some(crate::online::PlayerAction {
+            skill_id: 77,
+            action_id: 1,
+            started: Instant::now(),
+            speed: 1.0,
+            gets_up: false,
+            damage_rate: 1.0,
+            motion: Default::default(),
+        });
+        let mut hit = |damage| {
+            player.block_hit(Hit {
+                damage,
+                from_player: false,
+                categories: &[],
+                ignores_blocks: false,
+            })
+        };
+        // It does nothing, so nobody is struck back for it.
+        let nothing = hit(0);
+        assert!(!nothing.perfect && nothing.reported.is_none());
+        // Three of one attack, without a block value: the first is paid for, the others are not.
+        let hits = [60, 60, 60].map(|damage| {
+            let blocked = hit(damage);
+            (blocked.perfect, blocked.reported)
+        });
+        assert_eq!(hits, [(true, Some(0)), (true, None), (true, None)]);
+        let stance = player.block.expect("the block goes on");
+        assert_eq!((stance.stamina, stance.succeeded), (0, true));
+        assert_eq!(player.block_toll.stamina, 100);
+        // Should the skill end before the session books them, it still counts.
+        assert_eq!(player.block_toll.blocked_by, [77; 3]);
+        assert!(player.block_toll.ended.is_none());
+    }
+
+    #[test]
+    fn a_perfect_block_strikes_back_at_whoever_is_near_enough() {
+        let near = |x, more| strikes_back([0.0; 3], [x, 0.0, 0.0], more);
+        assert!(near(200.0, 0.0) && !near(201.0, 0.0));
+        let more = tera_assets::strike_back_allowance(3026, 1000);
+        assert!(near(600.0, more) && !near(601.0, more));
     }
 
     #[test]

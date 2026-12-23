@@ -429,7 +429,7 @@ async fn duels_can_be_refused_given_up_and_abandoned() {
 }
 
 #[tokio::test]
-async fn a_duelist_pays_for_a_block_with_stamina_until_the_guard_breaks() {
+async fn a_duelist_pays_for_a_block_with_stamina_until_it_cannot() {
     let (mut alice, mut boris, server, _temp) = duelists().await;
     begin(&mut alice, &mut boris).await;
     let block = (1u64 << 28) | u64::from(BLOCK);
@@ -455,7 +455,7 @@ async fn a_duelist_pays_for_a_block_with_stamina_until_the_guard_breaks() {
     assert_eq!(1500 - paid.Current, defended.Stamina as i32 + 1);
     alice.receive_next::<S_ACTION_END>().await;
 
-    // A blow the stamina cannot pay for breaks the guard, and still leaves one HP.
+    // A blow the stamina cannot pay for comes through, and still leaves one HP.
     alice.send(swing(FINISHER)).await;
     loop {
         let packet = boris.read().await;
@@ -468,13 +468,14 @@ async fn a_duelist_pays_for_a_block_with_stamina_until_the_guard_breaks() {
             _ => {}
         }
     }
-    let end = loop {
-        let end = boris.receive_next::<S_ACTION_END>().await;
-        if end.SkillId == block {
-            break end;
-        }
+    // The block goes on until it is let go.
+    alice.receive_next::<S_ACTION_END>().await;
+    let seen = boris.frames_so_far().await;
+    let ended = |frame: &Vec<u8>| {
+        field_u16(frame, 2).unwrap() == opcode::S_ACTION_END
+            && S_ACTION_END::decode(frame).unwrap().SkillId == block
     };
-    assert_eq!(end.Type, 0);
+    assert!(!seen.iter().any(ended));
     drop((alice, boris));
     server.await.unwrap();
 }

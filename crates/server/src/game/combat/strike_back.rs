@@ -9,15 +9,14 @@ use crate::online::StrikeBack;
 const ANYWHERE: f32 = 1_000.0;
 
 /// Queues the strikes with which the skill of a perfect block answers its attacker, if it has
-/// any. They strike nobody else, whatever their areas say.
+/// any. They strike nobody else, whatever their areas say, and walls do not matter. The second
+/// hits of the skill follow them like its other strikes (One-Inch Punch), around the attacker.
 pub(crate) fn strike_back(catalog: &RuntimeCatalog, visit: &mut Visit, back: StrikeBack) {
     let skill = skill_template(back.blocking);
     let Some(skill) = catalog.combat.player_skill(visit.template_id(), skill) else {
         return;
     };
     let now = tokio::time::Instant::now();
-    let action_id = visit.combat.active_skill.as_ref();
-    let action_id = action_id.map_or(0, |active| active.action_id);
     // Some passivities strengthen them.
     let share = visit.strike_back_share() as f32;
     for (place, impact) in skill.impacts.iter().enumerate() {
@@ -35,7 +34,7 @@ pub(crate) fn strike_back(catalog: &RuntimeCatalog, visit: &mut Visit, back: Str
         spec.strikes_back = true;
         visit.combat.pending_hits.push(PendingHit {
             due_at: now,
-            action_id,
+            action_id: back.action_id,
             skill_id: back.blocking,
             reach: Reach {
                 explicit_only: true,
