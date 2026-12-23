@@ -289,7 +289,13 @@ pub(super) fn strike_opponent(
         )
         .with_stats(&target.incoming_stats.sheet());
         let hit = crate::damage::Hit {
-            power: blow.spec.power,
+            power: blow.spec.power
+                * tera_assets::power_by_hp(
+                    template_id,
+                    skill_template(blow.skill_id),
+                    attack.own_hp,
+                    attack.target_hp,
+                ),
             physical_factor: f64::from(blow.spec.physical_factor),
             magical_factor: f64::from(blow.spec.magical_factor),
             damage_type: blow.spec.damage_type,

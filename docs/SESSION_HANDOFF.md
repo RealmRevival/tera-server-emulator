@@ -2,6 +2,10 @@
 
 ## Latest changes
 
+- **2026-12-23 power by HP (`skills/power_by_hp.tsv`)**: 202 skills strike harder as their caster or their target loses HP; all of them always struck with their full power.
+  - By the HP of the target: Haymaker and One-Inch Punch of the Brawler and Sundering Strike of the Reaper, from 100% above 95% HP to 178% below 5%. Over a whole fight that is about 35% more for skills that deal half of the damage of a Brawler and a third of that of a Reaper: together about 15% and 9% more damage.
+  - By their own HP: Fury Strike of the Slayer (30% to 200%, so it is weak at full HP now), Rising Fury of the Warrior and Rhythmic Blows of the Brawler (100% to 200%), Vampiric Blow and Lethal Strike of the Berserker (100% to 136%). Players are targets like monsters.
+  - A launched projectile looks for its abnormalities at its own time, not at that of the cast, so Frost Sphere of the Sorcerer slows. One without power and strikes deals no damage but still brings its abnormalities. Open: Ancient Binding of the Mystic and Zenobia's Vortex of the Priest slow and stun nobody, because the extraction drops areas without an angle.
 - **2026-12-23 elements and Fusion of the Sorcerer (`game/combat/elements.rs`, `skills/elements.tsv`, `skills/fusions.tsv`)**: Fusion was always the same weak strike, because no hit charged an element. In real fights the four Fusion skills make about 26% of the damage of a Sorcerer, and Implosion 4%.
   - A landed hit of a fire, ice or arcane skill fills its element. Two of them open the Fusion of their pair for 12 seconds, and a third drives out the older one. While Mana Boost II lasts, all three stay and open Elemental Fusion instead, which in turn unlocks Implosion; it was free before. Mana Boost II empties the elements when it begins and when it ends.
   - Starting a Fusion spends all elements. Inferred: those that opened it also go when the 12 seconds run out. They need the learned passive skill 15050. Neither they nor an open Fusion outlast a logout. The gauge is in `S_PLAYER_STAT_UPDATE`.

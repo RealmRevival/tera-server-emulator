@@ -256,6 +256,46 @@ pub fn runemark_rules(template_id: u32, skill_id: u32) -> &'static [RunemarkRule
         .map_or(&[], Vec::as_slice)
 }
 
+/// How the power of a skill follows the HP of somebody.
+struct PowerByHp {
+    /// The HP of its caster count, not those of its target.
+    own: bool,
+    /// The share of the power in equal steps from full HP down.
+    shares: Vec<f64>,
+}
+
+/// The share of its power that `skill_id` strikes with, given which part of their HP its caster
+/// and its target have left (`combat/skills/power_by_hp.tsv`). A step includes its lower end.
+pub fn power_by_hp(template_id: u32, skill_id: u32, own_hp: f64, target_hp: f64) -> f64 {
+    static TABLE: OnceLock<HashMap<(i32, u32), std::sync::Arc<PowerByHp>>> = OnceLock::new();
+    let rule = TABLE
+        .get_or_init(|| {
+            let mut table = HashMap::new();
+            for row in rows(crate::tables::SKILL_POWER_BY_HP) {
+                let class: i32 = row.get(0);
+                let rule = std::sync::Arc::new(PowerByHp {
+                    own: match row.text(1) {
+                        "own" => true,
+                        "target" => false,
+                        other => panic!("unknown HP {other}"),
+                    },
+                    shares: ids(&row, 2).collect(),
+                });
+                for skill in ids::<u32>(&row, 3) {
+                    table.insert((class, skill), rule.clone());
+                }
+            }
+            table
+        })
+        .get(&(class_of(template_id), skill_id));
+    rule.map_or(1.0, |rule| {
+        let hp = if rule.own { own_hp } else { target_hp };
+        let steps = rule.shares.len();
+        let above = (hp.clamp(0.0, 1.0) * steps as f64) as usize;
+        rule.shares[(steps - 1).saturating_sub(above)]
+    })
+}
+
 /// The abnormality of a Valkyrie from the runemark with this number on, and the one it gets when
 /// the marked enemy dies with so many (`combat/skills/runemark_gifts.tsv`); `0` for none.
 pub fn runemark_gifts(marks: u32) -> (u32, u32) {

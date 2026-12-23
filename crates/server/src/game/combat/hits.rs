@@ -176,8 +176,9 @@ pub(super) async fn resolve_skill_hits(
     let mut struck_sizes: Vec<Option<tera_datacenter::NpcSize>> = Vec::new();
     // Extracted targetings carry their areas and `Effect@atk`, so a zero power is authored, not
     // missing data.
-    let authored_power =
-        skill_info.is_some_and(|skill| skill.impacts.iter().any(|impact| !impact.areas.is_empty()));
+    let authored_power = spec.harmless
+        || skill_info
+            .is_some_and(|skill| skill.impacts.iter().any(|impact| !impact.areas.is_empty()));
     let level = i64::from(visit.character().Level.max(1));
     let targets = npcs.lock().find_targets(
         space,
@@ -422,6 +423,10 @@ pub(super) async fn resolve_skill_hits(
                 target_in_reaction: ctx.in_reaction,
                 target_airborne: ctx.airborne,
             });
+        // Some skills grow stronger with the HP that they or their targets have lost.
+        let by_hp = attack_ctx.as_ref().map_or(1.0, |attack| {
+            tera_assets::power_by_hp(template_id, raw_skill_id, attack.own_hp, attack.target_hp)
+        });
         let contact = crate::skill_effects::Contact {
             categories: skill_categories,
             other: attack_ctx.as_ref().and_then(|attack| attack.target_size),
@@ -460,7 +465,7 @@ pub(super) async fn resolve_skill_hits(
             attacker.critical_power *=
                 catalog.passive_crit_power_scale(&active_passivities, skill_categories);
             let hit = crate::damage::Hit {
-                power: strong.power * marked.share,
+                power: strong.power * marked.share * by_hp,
                 physical_factor: f64::from(spec.physical_factor),
                 magical_factor: f64::from(spec.magical_factor),
                 damage_type: spec.damage_type,

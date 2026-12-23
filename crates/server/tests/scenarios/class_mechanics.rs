@@ -3,8 +3,11 @@
 
 use super::*;
 
+const SLAYER: i32 = 2;
 const SORCERER: i32 = 4;
 const PRIEST: i32 = 6;
+const MYSTIC: i32 = 7;
+const BRAWLER: i32 = 10;
 const VALKYRIE: i32 = 12;
 
 fn action(id: u32) -> u64 {
@@ -96,6 +99,8 @@ struct Seen {
     /// The element gauge of each stat update.
     gauges: Vec<[u32; 3]>,
     refused: bool,
+    /// Damage as it was dealt, critical or not.
+    dealt: f64,
 }
 
 /// Casts `skill` and reports what happens until `wait_ms` after its end.
@@ -118,6 +123,7 @@ async fn cast(client: &mut TestClient, skill: u32, wait_ms: u64) -> Seen {
                 let hit = S_EACH_SKILL_RESULT::decode(&packet).unwrap();
                 let critical = if hit.Crit { 2.0 } else { 1.0 };
                 seen.hits.push((hit.SkillId, hit.Value as f64 / critical));
+                seen.dealt += hit.Value as f64;
             }
             opcode::S_WEAK_POINT => {
                 let marks = S_WEAK_POINT::decode(&packet).unwrap();
@@ -692,4 +698,118 @@ fn blow(template_id: u32, id: u32) -> String {
             "Impacts":[{{"DelayMs":30,"Power":1000.0,"TargetingId":1,"TargetingIndex":0,
                          "Areas":[{{"Radius":300.0,"Angle":360.0,"Atk":1.0}}]}}]}}"#
     )
+}
+
+#[tokio::test]
+async fn a_brawler_strikes_harder_the_weaker_its_target_is() {
+    const PUNCH: u32 = 10_100;
+    const HAYMAKER: u32 = 60_101;
+    const HP: f64 = 600.0;
+    let skills = [blow(10_111, PUNCH), blow(10_111, HAYMAKER)];
+    let npcs = concat!(
+        "header\n9\t92\t31\t1\t600\t1\t0\tTarget\t0\t0\t0\t0\t0\t0\t0\t100\t1\t0\t0\t0\t",
+        r#"[{"radius":60,"angle":0,"distance":0,"z":0,"height":120}]"#,
+        "\n"
+    );
+    let files = [
+        ("player_skills.json", format!("[{}]", skills.join(","))),
+        learned(BRAWLER, &[PUNCH, HAYMAKER]),
+        ("npcs.tsv", npcs.to_owned()),
+    ];
+    let (_temp, mut client, _, server) = before_a_target(BRAWLER, &files).await;
+    let plain = cast(&mut client, PUNCH, 0).await;
+    let mut left = HP - plain.dealt;
+    for _ in 0..3 {
+        // In steps of 5% from full HP down.
+        let share = match (left / HP * 20.0) as u32 {
+            lost @ 10..=19 => 1.0 + 0.04 * f64::from(19 - lost),
+            lost => 1.42 + 0.04 * f64::from(9 - lost),
+        };
+        let strong = cast(&mut client, HAYMAKER, 0).await;
+        let found = strong.hits[0].1 / plain.hits[0].1;
+        assert!((found - share).abs() < 0.02, "{found} {share} {left}");
+        left -= strong.dealt;
+    }
+    drop(client);
+    server.await.unwrap();
+}
+
+#[tokio::test]
+async fn a_slayer_strikes_harder_the_weaker_it_is_itself() {
+    const STRIKE: u32 = 10_100;
+    const FURY: u32 = 160_100;
+    const BLEED: u32 = 240_100;
+    let bleed = format!(
+        r#"{{"TemplateId":10103,"SkillId":{BLEED},"IsNonDamaging":true,"HpCostRate":0.65,
+            "StageDurationsMs":[100]}}"#
+    );
+    let skills = [blow(10_103, STRIKE), blow(10_103, FURY), bleed];
+    let files = [
+        ("player_skills.json", format!("[{}]", skills.join(","))),
+        learned(SLAYER, &[STRIKE, FURY, BLEED]),
+    ];
+    let (_temp, mut client, _, server) = before_a_target(SLAYER, &files).await;
+    let plain = cast(&mut client, STRIKE, 0).await.hits[0].1;
+    let healthy = cast(&mut client, FURY, 0).await.hits[0].1 / plain;
+    assert!((healthy - 0.3).abs() < 0.02, "{healthy}");
+    cast(&mut client, BLEED, 0).await;
+    // 35% are left.
+    let hurt = cast(&mut client, FURY, 0).await.hits[0].1 / plain;
+    assert!((hurt - 1.5).abs() < 0.02, "{hurt}");
+    drop(client);
+    server.await.unwrap();
+}
+
+#[tokio::test]
+async fn only_a_projectile_that_is_no_skill_itself_goes_without_damage() {
+    const BINDING: u32 = 40_600;
+    const FIREBALL: u32 = 11_500;
+    const SLOW: u32 = 700_500;
+    // Ancient Binding launches a bolt that only slows.
+    let binding = [
+        format!(r#"{{"TemplateId":10108,"SkillId":{BINDING},"StageDurationsMs":[1000]}}"#),
+        format!(
+            r#"{{"TemplateId":10108,"SkillId":40620,
+                "TargetAbnormalities":[{{"DelayMs":0,"AbnormalityId":{SLOW}}}]}}"#
+        ),
+    ];
+    let files = [
+        ("player_skills.json", format!("[{}]", binding.join(","))),
+        learned(MYSTIC, &[BINDING]),
+        (
+            "abnormalities.json",
+            format!(r#"[{{"Id":{SLOW},"DurationMs":5000}}]"#),
+        ),
+    ];
+    let (_temp, mut client, _, server) = before_a_target(MYSTIC, &files).await;
+    let bound = cast(&mut client, BINDING, 1500).await;
+    assert_eq!(bound.dealt, 0.0, "{:?}", bound.hits);
+    assert_eq!(bound.begun, [SLOW]);
+    drop(client);
+    server.await.unwrap();
+
+    // Fireball flies as well, but with the power of the skill.
+    let fireball = format!(
+        r#"[{{"TemplateId":10105,"SkillId":{FIREBALL},"PhysicalFactor":1.0,"MagicalFactor":1.0,
+             "TotalAtk":1000.0,"StageDurationsMs":[300],
+             "Projectile":{{"Speed":1000.0,"Range":500.0,"Radius":10.0,"LaunchDelayMs":50}},
+             "Impacts":[{{"DelayMs":50,"Power":1000.0,"TargetingId":1,
+                          "Areas":[{{"Radius":465.0,"Angle":360.0,"Atk":1.0}}]}}]}},{}]"#,
+        blow(10_105, 180_600)
+    );
+    let files = [
+        ("player_skills.json", fireball),
+        learned(SORCERER, &[FIREBALL, 180_600]),
+    ];
+    let (_temp, mut client, _, server) = before_a_target(SORCERER, &files).await;
+    let plain = cast(&mut client, 180_600, 0).await.hits;
+    let bolt = cast(&mut client, FIREBALL, 500).await.hits;
+    assert_eq!((plain.len(), bolt.len()), (1, 1));
+    assert_eq!(bolt[0].0, action(FIREBALL));
+    assert!(
+        (bolt[0].1 / plain[0].1 - 1.0).abs() < 0.02,
+        "{bolt:?} {plain:?}"
+    );
+    drop(client);
+    server.await.unwrap();
 }

@@ -82,6 +82,7 @@ tables! {
     LOCKED_SKILL_CATEGORIES => "combat/skills/locked_categories.tsv",
     SKILL_SUPPORT_AGGRO => "combat/skills/support_aggro.tsv",
     RUNEMARK_GIFTS => "combat/skills/runemark_gifts.tsv",
+    SKILL_POWER_BY_HP => "combat/skills/power_by_hp.tsv",
     SKILL_RUNEMARKS => "combat/skills/runemarks.tsv",
     SKILL_RESURRECTIONS => "combat/skills/resurrections.tsv",
     UNCLEANSABLE => "combat/skills/uncleansable.tsv",

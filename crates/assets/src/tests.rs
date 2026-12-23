@@ -580,3 +580,23 @@ fn the_trade_broker_has_its_fees_and_limits() {
     assert_eq!(rules.highest_price, 99_900_000_000);
     assert_eq!((rules.average_days, rules.history_days), (3, 30));
 }
+
+#[test]
+fn some_skills_grow_stronger_as_somebody_loses_hp() {
+    let haymaker = |target| power_by_hp(10_111, 60_101, 0.0, target);
+    // Each step includes its lower end.
+    assert_eq!([1.0, 0.95, 0.94, 0.9].map(haymaker), [1.0, 1.0, 1.04, 1.04]);
+    assert_eq!(
+        [0.5, 0.49, 0.05, 0.04, 0.0].map(haymaker),
+        [1.36, 1.42, 1.74, 1.78, 1.78]
+    );
+    let fury = |own| power_by_hp(10_103, 160_100, own, 0.0);
+    assert_eq!(
+        [1.0, 0.9, 0.89, 0.65, 0.09].map(fury),
+        [0.3, 0.3, 0.6, 1.0, 2.0]
+    );
+    // Rising Fury and Vampiric Blow.
+    assert_eq!(power_by_hp(10_101, 190_100, 0.05, 1.0), 2.0);
+    assert_eq!(power_by_hp(10_104, 150_100, 0.05, 1.0), 1.36);
+    assert_eq!(power_by_hp(10_101, 10_100, 0.05, 0.05), 1.0);
+}

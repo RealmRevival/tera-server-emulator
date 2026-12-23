@@ -338,6 +338,8 @@ struct HitSpec {
     reaction: Option<tera_datacenter::AreaReaction>,
     /// Set for a `second_hit` around a struck target; it starts no further one.
     second_hit: bool,
+    /// It brings abnormalities at most, so a missing power is no reason to estimate one.
+    harmless: bool,
     /// Factor on the critical chance of a strike that Edge makes explode; `None` for others.
     exploding: Option<f64>,
 }
@@ -369,6 +371,7 @@ impl HitSpec {
             targeting_id: 0,
             reaction: None,
             second_hit: false,
+            harmless: false,
             exploding: None,
         }
     }

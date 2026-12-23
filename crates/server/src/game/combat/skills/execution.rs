@@ -436,6 +436,12 @@ fn ahead_of(start: [f32; 3], dir: [f32; 2], distance: f32) -> [f32; 3] {
     ]
 }
 
+/// Whether a projectile has neither power nor strikes of its own, so that nobody may guess its
+/// damage. A shot that is a skill itself, like Fireball, has the power of the skill.
+fn is_harmless(slug: &tera_datacenter::PlayerSkill) -> bool {
+    slug.total_atk <= 0.0 && slug.impacts.is_empty()
+}
+
 fn schedule_user_slug(
     catalog: &RuntimeCatalog,
     npcs: &WorldNpcs,
@@ -505,8 +511,14 @@ fn schedule_user_slug(
         slug_info.as_ref().or(skill_info),
         slug_power,
         base_mult,
-        launch_delay_ms as u32,
+        // Its abnormalities have the times of the projectile, not of the cast.
+        slug_info
+            .as_ref()
+            .and_then(|slug| slug.impacts.first())
+            .map_or(0, |impact| impact.delay_ms.max(0) as u32),
     );
+    // Ancient Binding only slows whom it meets.
+    hit_spec.harmless = slug_info.as_ref().is_some_and(is_harmless);
     hit_spec.reaction = slug_info
         .iter()
         .flat_map(|slug| &slug.impacts)
@@ -548,9 +560,10 @@ fn schedule_user_slug(
         targets.clear();
     }
     // Iceberg only carries what bursts where it meets someone.
-    let harmless = slug_info
-        .as_ref()
-        .is_some_and(|slug| slug.total_atk <= 0.0 && slug.impacts.is_empty());
+    let bears_nothing = hit_spec.harmless
+        && slug_info
+            .as_ref()
+            .is_some_and(|slug| slug.target_abnormalities.is_empty());
     let mut end_delay_ms = (slug.range / slug.speed.max(1.0) * 1000.0) as u64;
     let mut end_target = 0;
     let mut scheduled = Vec::with_capacity(targets.len());
@@ -568,7 +581,7 @@ fn schedule_user_slug(
                 travel_ms,
             ));
         }
-        if harmless {
+        if bears_nothing {
             continue;
         }
         let hit = PendingHit {
@@ -657,7 +670,8 @@ fn schedule_user_slug(
     // What a projectile without strikes of its own carries bursts at its end.
     let bursts = |skill_id| {
         let child = catalog.combat.player_skill(template_id, skill_id);
-        harmless && child.is_some_and(|child| child.impacts.iter().any(|it| it.power > 0.0))
+        hit_spec.harmless
+            && child.is_some_and(|child| child.impacts.iter().any(|it| it.power > 0.0))
     };
     visit.combat.placements.extend(
         children
@@ -1345,4 +1359,23 @@ fn cast_item_skill(visit: &mut Visit, raw_skill_id: u32, cast_ms: u32) -> io::Re
     visit.broadcast_space_except(&stage);
     frames.push(stage);
     Ok(frames)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_shot_with_the_power_of_its_skill_is_not_harmless() {
+        let harmless = |more: &str| {
+            let row = format!(r#"{{"TemplateId":10105,"SkillId":11500{more}}}"#);
+            is_harmless(&serde_json::from_str(&row).unwrap())
+        };
+        // Fireball: its flight has no power, the skill has.
+        let flight = r#","Projectile":{"Speed":1250.0,"Range":550.0,"Radius":10.0}"#;
+        assert!(!harmless(&format!(r#"{flight},"TotalAtk":573.0"#)));
+        let strike = r#","Impacts":[{"DelayMs":0,"Power":573.0,"Areas":[]}]"#;
+        assert!(!harmless(&format!("{flight}{strike}")));
+        assert!(harmless(flight) && harmless(""));
+    }
 }

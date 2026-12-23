@@ -194,6 +194,7 @@ Only desktop testers mark checkboxes. Source keys stay in Markdown comments. Unr
 
 ## Class mechanics (2026-12-22)
 
+- Power by HP: a unit test covers the edges of the steps. Encrypted scenarios strike a target from full HP down, and as a Slayer with 100% and 35% HP. All 202 skills of `skills/power_by_hp.tsv` were found in the real catalog. The same rule for duel opponents has no test. Unverified on desktop.
 - Elements of the Sorcerer: unit tests cover all pairs, the third element and Mana Boost II. An encrypted scenario starts without the learned skills, and covers a miss, refused Fusions, Prime Flame, Iceberg, Elemental Fusion and Implosion with hand-calculated shares, the gauge, and a new login with an open Fusion. With the real catalog, all 33 skills of `skills/elements.tsv` exist, three Fusion skills hit with their full power and Prime Flame with two halves, and Implosion strikes four times after Elemental Fusion. Another scenario casts Zenobia's Vortex by both of its names. Unverified on desktop.
 - Catalog format 116 keeps the places of areas that deal with runemarks, and the projectiles of the `delayed` targetings behind them. Unit tests cover the counter, its end and the choice of an area. Encrypted scenarios build marks, spend them in Shining Crescent and Runeburst, and compare the damage with hand-calculated shares; strike four monsters at once and kill one; and fight a duel with a block, up to its end. All places of `skills/runemarks.tsv` were found in the real catalog. Unverified on desktop.
 
