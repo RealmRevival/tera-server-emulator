@@ -63,9 +63,18 @@ impl Visit {
     /// mailbox full. The hit sends the event before anyone else can see the reaction, so an
     /// empty mailbox means that it was lost.
     pub(crate) fn missed_reaction(&self) -> bool {
+        self.untold_reaction() && !self.has_work()
+    }
+
+    /// A reaction whose event is still among the waiting ones. The hit has ended the running
+    /// skill, so nothing of that may go on before the session takes the event up.
+    pub(super) fn reaction_waits(&self) -> bool {
+        self.entered() && self.untold_reaction() && self.has_work()
+    }
+
+    fn untold_reaction(&self) -> bool {
         self.reacting()
             .is_some_and(|it| self.combat.reaction_ends != Some(it.ends.into()))
-            && !self.has_work()
     }
 
     /// The stagger or knockdown under way.

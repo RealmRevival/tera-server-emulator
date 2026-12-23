@@ -145,6 +145,55 @@ async fn a_reaction_that_found_the_mailbox_full_still_ends_the_skill() {
 }
 
 #[tokio::test]
+async fn a_skill_a_hit_has_cut_does_not_end_again_before_the_session_hears_of_the_hit() {
+    let dir = tempfile::tempdir().unwrap();
+    let (db, mut visit) = entered_with(&dir, &Default::default(), "[]").await;
+    // The session is late: the skill is over by its own time as well.
+    let reading = crate::combat::Reading {
+        item: 160,
+        db_id: None,
+        effect: crate::combat::ScrollEffect::Teleport(tera_datacenter::RecallTarget::Haven),
+    };
+    crate::combat::read_scroll(&mut visit, 60_130_100, 0, reading).unwrap();
+    let body = tera_datacenter::BodyReaction {
+        npc: false,
+        body: 10101,
+        motion: 2,
+        reaction_id: 1_010_102,
+        duration_ms: 60_000,
+        front_ms: 100,
+        distance: 0.0,
+    };
+    {
+        let mut online = visit.online().lock();
+        let player = online.players.get_mut(&1).unwrap();
+        let cause = crate::game::reactions::Cause {
+            id: 7,
+            knockdown: true,
+            by: Default::default(),
+            at: [player.x, player.y, player.z],
+            heading: player.heading,
+            from: [0.0; 3],
+            attacker_heading: 0,
+            direction: 1,
+        };
+        let now = std::time::Instant::now();
+        player.reaction = Some(crate::game::reactions::Reaction::new(&body, &cause, now));
+        player.interrupt();
+        let told = player.work_mailbox.try_send(online::WorkEvent::Reacted);
+        assert!(told.is_ok());
+    }
+    let npcs = crate::npcs::WorldNpcs::default();
+    let frames = crate::combat::tick(db, Arc::default(), npcs, &mut visit, None)
+        .await
+        .unwrap();
+    assert!(frames.is_empty(), "the hit has told of the end");
+    while visit.work_inbox.try_recv().is_ok() {}
+    assert!(crate::combat::reacted(&mut visit).unwrap().is_empty());
+    assert!(visit.combat.active_skill_id().is_none());
+}
+
+#[tokio::test]
 async fn travel_clears_old_interactions_before_topology_acknowledgement() {
     let dir = tempfile::tempdir().unwrap();
     let db = empty_inventory_fixture(&dir.path().join("test.db"));

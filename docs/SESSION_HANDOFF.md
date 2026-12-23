@@ -2,6 +2,8 @@
 
 ## Latest changes
 
+- **2026-12-22 a skill that a hit cuts ends once (`game/combat/reactions.rs`; no catalog rebuild)**: When a skill ran out in the moment a hit cut it, the player got a second end for it. The session's timer now waits until it has taken up the hit.
+  - Scenarios: the answer to a ping can overtake what other players and monsters cause. Use `frames_so_far` and `frames_after` of the test client to check that somebody hears nothing.
 - **2026-12-23 tokens that draw options anew (`handlers/options/tokens.rs`, `cache/option_changes.rs`; no further catalog rebuild after format 109)**: 137 reroll tokens work through their window (contract 108) on 519 pieces of gear of rank 18 and higher.
   - 26 draw how many options the item has (0.39, 0.38, 0.21 and 0.02 for none to three on Kaia's Soul) and then all of them, 56 draw the options again, 42 do that but spare locked ones, 13 lead to the item with one more option and keep the others. A locked option costs what the token names. Enchant effects, level, binding and wear stay.
   - Refused: gear that is in no group of the token, has no options for a token that only draws options, holds a crystal, is damaged, unidentified, outside the bag or has its second set open; unbound gear for 123 tokens; anything during a fight; locks that repeat, do not exist, leave no option free or come with another token. Token, locks and change are one transaction. A refused use closes the window (an emulator choice), since the client keeps its button locked until an answer comes.

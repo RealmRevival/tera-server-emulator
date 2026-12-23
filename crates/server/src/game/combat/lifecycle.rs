@@ -74,6 +74,9 @@ pub async fn tick(
     visit: &mut Visit,
     timing: Option<&crate::timing::Trace>,
 ) -> io::Result<Vec<Vec<u8>>> {
+    if visit.reaction_waits() {
+        return Ok(Vec::new());
+    }
     let now = tokio::time::Instant::now();
     let mut frames = Vec::new();
 
