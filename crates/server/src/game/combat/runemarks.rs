@@ -317,7 +317,7 @@ impl Visit {
     }
 
     /// The enemy that carries the marks.
-    pub(super) fn marked_enemy(&self) -> Option<u64> {
+    fn marked_enemy(&self) -> Option<u64> {
         self.combat.runemarks.target(tokio::time::Instant::now())
     }
 

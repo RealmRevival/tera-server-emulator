@@ -299,16 +299,26 @@ pub fn power_by_hp(template_id: u32, skill_id: u32, own_hp: f64, target_hp: f64)
 /// The abnormality of a Valkyrie from the runemark with this number on, and the one it gets when
 /// the marked enemy dies with so many (`combat/skills/runemark_gifts.tsv`); `0` for none.
 pub fn runemark_gifts(marks: u32) -> (u32, u32) {
-    static TABLE: OnceLock<HashMap<u32, (u32, u32)>> = OnceLock::new();
-    TABLE
-        .get_or_init(|| {
-            rows(crate::tables::RUNEMARK_GIFTS)
-                .map(|row| (row.get(0), (row.get(1), row.get(2))))
-                .collect()
-        })
+    all_runemark_gifts()
         .get(&marks)
         .copied()
         .unwrap_or_default()
+}
+
+/// Whether an abnormality comes with runemarks and means nothing without them.
+pub fn comes_with_runemarks(abnormality: u32) -> bool {
+    all_runemark_gifts()
+        .values()
+        .any(|&(held, left)| abnormality == held || abnormality == left)
+}
+
+fn all_runemark_gifts() -> &'static HashMap<u32, (u32, u32)> {
+    static TABLE: OnceLock<HashMap<u32, (u32, u32)>> = OnceLock::new();
+    TABLE.get_or_init(|| {
+        rows(crate::tables::RUNEMARK_GIFTS)
+            .map(|row| (row.get(0), (row.get(1), row.get(2))))
+            .collect()
+    })
 }
 
 /// The place of an element of the Sorcerer on the gauge of the client.

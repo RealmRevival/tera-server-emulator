@@ -1387,6 +1387,23 @@ async fn a_passivity_goes_on_resting_after_a_new_login() {
 }
 
 #[tokio::test]
+async fn what_comes_with_runemarks_is_not_kept_for_the_next_login() {
+    let dir = tempfile::tempdir().unwrap();
+    let abnormalities = r#"[{"Id":1,"DurationMs":60000},{"Id":10155200,"DurationMs":60000},
+                            {"Id":10155201,"DurationMs":60000}]"#;
+    let (_, mut visit) = entered_with(&dir, &Default::default(), abnormalities).await;
+    for id in [1, 10_155_200, 10_155_201] {
+        visit.apply_abnormality(id, 60_000).unwrap();
+    }
+    let saved: Vec<_> = visit
+        .abnormalities_to_save()
+        .iter()
+        .map(|it| it.id)
+        .collect();
+    assert_eq!(saved, [1]);
+}
+
+#[tokio::test]
 async fn an_ally_ends_a_knockdown() {
     let dir = tempfile::tempdir().unwrap();
     let (_, mut visit) = entered_with(&dir, &Default::default(), "[]").await;

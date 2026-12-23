@@ -864,10 +864,12 @@ impl Visit {
         self.active_abnormalities()
             .into_iter()
             .filter(|&(id, _)| !self.catalog.abnormality_stats(id).infinite)
-            // A Fusion does not stay open without the elements, which are not kept.
+            // A Fusion does not stay open without the elements, and what comes with runemarks not
+            // without them; neither are kept.
             .filter(|&(id, _)| {
                 let effect = AbnormalityEffectType::ElementsReady;
                 !self.catalog.abnormality_has_effect(id, effect)
+                    && !tera_assets::comes_with_runemarks(id)
             })
             .map(|(id, left_ms)| SavedAbnormality {
                 id,

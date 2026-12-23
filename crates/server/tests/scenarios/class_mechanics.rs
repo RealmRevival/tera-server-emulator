@@ -90,6 +90,8 @@ fn learned(class: i32, skills: &[u32]) -> (&'static str, String) {
 struct Seen {
     /// Skill and damage of each hit; a critical one counts as an ordinary one.
     hits: Vec<(u64, f64)>,
+    /// Whom each of `hits` struck.
+    struck: Vec<u64>,
     marks: Vec<(u32, u32, u32)>,
     begun: Vec<u32>,
     ended: Vec<u32>,
@@ -123,6 +125,7 @@ async fn cast(client: &mut TestClient, skill: u32, wait_ms: u64) -> Seen {
                 let hit = S_EACH_SKILL_RESULT::decode(&packet).unwrap();
                 let critical = if hit.Crit { 2.0 } else { 1.0 };
                 seen.hits.push((hit.SkillId, hit.Value as f64 / critical));
+                seen.struck.push(hit.Target);
                 seen.dealt += hit.Value as f64;
             }
             opcode::S_WEAK_POINT => {
@@ -337,9 +340,47 @@ async fn marks_belong_to_the_strike_and_outlive_the_enemy_it_killed() {
 }
 
 #[tokio::test]
+async fn backstab_goes_to_the_enemy_ahead_whoever_carries_the_marks() {
+    const BACKSTAB: u32 = 200_100;
+    let mut files = valkyrie();
+    // It reaches less far than the way to the enemy.
+    let skill = format!(
+        r#"[{{"TemplateId":10113,"SkillId":{BACKSTAB},"PhysicalFactor":1.0,"MagicalFactor":1.0,
+              "StageDurationsMs":[150],"AttackRange":700.0,"CatchBack":true,
+              "Impacts":[{{"DelayMs":30,"Power":1000.0,"TargetingId":1,"TargetingIndex":0,
+                           "Areas":[{{"Radius":150.0,"Angle":360.0,"Atk":1.0}}]}}]}},"#
+    );
+    files[0].1 = files[0].1.replacen('[', &skill, 1);
+    files[1] = learned(VALKYRIE, &[GLAIVE, BACKSTAB]);
+    // One enemy 600 units ahead, one beside the Valkyrie.
+    files.push((
+        "spawns.tsv",
+        "header\n5\t9\t92\t16860\t1253\t-4410\n5\t9\t92\t16260\t1403\t-4410\n".into(),
+    ));
+    let (_temp, _, address, server) = world_with_a_target(VALKYRIE, &files, 1).await;
+    let mut client = TestClient::connect(address, "first", 1).await;
+    let mut enemies = [
+        client.receive_next::<S_SPAWN_NPC>().await,
+        client.receive_next::<S_SPAWN_NPC>().await,
+    ];
+    enemies.sort_by(|a, b| a.X.total_cmp(&b.X));
+    let [beside, ahead] = enemies.map(|enemy| enemy.GameId);
+    assert_eq!(cast(&mut client, BACKSTAB, 0).await.struck, [ahead]);
+    // The marks of another enemy change nothing.
+    let marked = cast(&mut client, GLAIVE, 0).await;
+    assert_eq!(
+        (&marked.struck[..], &marked.marked[..]),
+        (&[beside][..], &[beside][..])
+    );
+    assert_eq!(cast(&mut client, BACKSTAB, 0).await.struck, [ahead]);
+    drop(client);
+    server.await.unwrap();
+}
+
+#[tokio::test]
 async fn a_strike_that_kills_spends_the_marks() {
     let mut files = valkyrie();
-    // Two Glaives leave it a little life.
+    // The Crescent kills it.
     files.push((
         "npcs.tsv",
         concat!(
