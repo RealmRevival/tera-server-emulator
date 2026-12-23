@@ -616,13 +616,25 @@ pub fn guild_joining() -> GuildJoining {
     })
 }
 
-/// The requests behind buttons for systems that are missing, by the name of the packet, with the
-/// reason (`services/unavailable.tsv`).
-pub fn unavailable() -> &'static [(String, String)] {
-    static TABLE: OnceLock<Vec<(String, String)>> = OnceLock::new();
+/// The request behind a button for a system that is missing (`services/unavailable.tsv`).
+#[derive(Debug)]
+pub struct Unavailable {
+    /// The name of the packet.
+    pub request: String,
+    /// The contract it asks for, if the packet is `C_REQUEST_CONTRACT`.
+    pub contract: Option<i32>,
+    pub reason: String,
+}
+
+pub fn unavailable() -> &'static [Unavailable] {
+    static TABLE: OnceLock<Vec<Unavailable>> = OnceLock::new();
     TABLE.get_or_init(|| {
         rows(crate::tables::UNAVAILABLE)
-            .map(|row| (row.get(0), row.get(1)))
+            .map(|row| Unavailable {
+                request: row.get(0),
+                contract: (row.text(1) != "-").then(|| row.get(1)),
+                reason: row.get(2),
+            })
             .collect()
     })
 }

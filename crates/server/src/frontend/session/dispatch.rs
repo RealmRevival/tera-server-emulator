@@ -619,10 +619,12 @@ pub(crate) async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Resu
         let _request = emu_telemetry::scope!("session.request");
         // The client holds back every later contract request until this reply arrives, so each
         // one is answered here whatever its type and outcome.
+        let mut contract = None;
         if code == opcode::C_REQUEST_CONTRACT
             && session.visit.as_ref().is_some_and(world::Visit::entered)
             && let Ok(request) = C_REQUEST_CONTRACT::decode(&packet)
         {
+            contract = Some(request.Type);
             let reply = S_REPLY_REQUEST_CONTRACT { Type: request.Type };
             session.out.send_all(vec![reply.encode()?]).await?;
         }
@@ -636,8 +638,11 @@ pub(crate) async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Resu
                 break;
             }
         }
-        if !routed && let Some(active) = session.visit.as_mut().filter(|v| v.entered()) {
-            let frames = active.notices.answer(code, tokio::time::Instant::now())?;
+        if (!routed || contract.is_some())
+            && let Some(active) = session.visit.as_mut().filter(|v| v.entered())
+        {
+            let now = tokio::time::Instant::now();
+            let frames = active.notices.answer(code, contract, now)?;
             session.out.send_all(frames).await?;
         }
         if let Some(active) = session.visit.as_mut() {

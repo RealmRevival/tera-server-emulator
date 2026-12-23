@@ -769,6 +769,39 @@ async fn buttons_of_missing_systems_say_so() {
     }
     assert_eq!(told(alice.frames_so_far().await), 1);
     assert_eq!(told(boris.frames_so_far().await), 0);
+
+    // Contracts of missing systems: the client may ask for the next one, the player is told, and
+    // nothing else happens. Whoever answers one deletes its row in `services/unavailable.tsv`.
+    let missing = tera_assets::unavailable();
+    let missing = Vec::from_iter(missing.iter().filter_map(|row| row.contract));
+    for &kind in &missing {
+        boris
+            .send(C_REQUEST_CONTRACT {
+                Name: "Alice".into(),
+                Type: kind,
+                ..Default::default()
+            })
+            .await;
+        let answer = boris.receive_next::<S_REPLY_REQUEST_CONTRACT>().await;
+        assert_eq!(answer.Type, kind);
+        for frame in boris.frames_so_far().await {
+            let code = field_u16(&frame, 2).unwrap();
+            assert_ne!(code, S_REQUEST_CONTRACT::OPCODE, "{kind}");
+            assert_ne!(code, S_BEGIN_THROUGH_ARBITER_CONTRACT::OPCODE, "{kind}");
+            if code == S_SYSTEM_MESSAGE::OPCODE {
+                let message = S_SYSTEM_MESSAGE::decode(&frame).unwrap().Message;
+                assert_eq!(message, unavailable, "{kind}");
+            }
+        }
+    }
+    tokio::time::sleep(Duration::from_millis(1_100)).await;
+    boris
+        .send(C_REQUEST_CONTRACT {
+            Type: missing[0],
+            ..Default::default()
+        })
+        .await;
+    assert_eq!(told(boris.frames_so_far().await), 1);
     drop((alice, boris));
     server.await.unwrap();
 }
