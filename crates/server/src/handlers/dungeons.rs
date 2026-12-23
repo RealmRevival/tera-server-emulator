@@ -440,7 +440,7 @@ pub async fn on_kill(db: Database, visit: &mut Visit) -> io::Result<Vec<Vec<u8>>
         return Ok(Vec::new());
     }
     visit.dungeon_run.cleared = true;
-    visit.cleared_run();
+    visit.cleared_run()?;
     let (owner, zone, copy) = (
         visit.character().Id,
         visit.dungeon_run.zone,

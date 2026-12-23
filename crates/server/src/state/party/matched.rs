@@ -5,19 +5,19 @@
 //! The run ends when nobody has been inside for [`answer_time`], after a clear at once.
 
 use std::{
-    collections::HashSet,
+    collections::{HashMap, HashSet},
     io,
     time::{Duration, Instant},
 };
 
-use tera_datacenter::MatchRole;
+use tera_datacenter::{Composition, MatchRole};
 use tera_protocol::{packets::*, wire::Packet};
 
 use super::{Directory, send};
 use crate::online::Player;
 
 /// How long a member has to enter; the client counts down from the same number.
-fn answer_time() -> Duration {
+pub(super) fn answer_time() -> Duration {
     Duration::from_secs_f64(tera_assets::constant("matching_answer_sec"))
 }
 
@@ -30,22 +30,27 @@ pub struct Content {
 
 /// What a party is up to in a dungeon.
 pub(super) struct Run {
-    content: Content,
+    pub(super) content: Content,
     /// Members of a full party.
     pub(super) seats: u32,
-    roles: Vec<(i32, MatchRole)>,
+    pub(super) roles: Vec<(i32, MatchRole)>,
     /// The number of its copy of the dungeon.
     copy: u64,
     /// Who has been on the run. What it costs and whether it is paid is in the store.
     been: HashSet<i32>,
     /// Who has set out for it.
     entered: HashSet<i32>,
-    cleared: bool,
-    /// The pool has made the party for this run. It ends with it, and whoever does not enter
-    /// in time or leaves before the dungeon is cleared is a dropout.
+    pub(super) cleared: bool,
+    /// The pool has made the party for this run, and it ends with it.
     pub(super) made: bool,
-    /// When those who have not entered are kicked.
-    deadline: Option<Instant>,
+    /// Members from the pool: who leaves before the dungeon is cleared is a dropout.
+    pub(super) strangers: HashSet<i32>,
+    /// When a member from the pool is kicked unless it has entered.
+    pub(super) deadlines: HashMap<i32, Instant>,
+    /// The full party, while it looks for more members.
+    pub(super) recruits: Option<Composition>,
+    /// Who does not want to join.
+    pub(super) refused: HashSet<i32>,
     inside: HashSet<i32>,
     empty_since: Instant,
 }
@@ -76,7 +81,7 @@ impl Directory {
                 id
             }
         };
-        self.end_run(id);
+        self.end_run(id)?;
         for &player in &players {
             self.leave_queue(player, "SMT_DUNGEONMATCHING_CANCEL2")?;
         }
@@ -101,18 +106,16 @@ impl Directory {
                 entered: HashSet::new(),
                 cleared: false,
                 made: false,
-                deadline: None,
+                strangers: HashSet::new(),
+                deadlines: HashMap::new(),
+                recruits: None,
+                refused: HashSet::new(),
                 inside: HashSet::new(),
                 empty_since: Instant::now(),
             },
         );
         self.publish(id)?;
-        let question = S_FIN_INTER_PARTY_MATCH {
-            Id: content.dungeon,
-            FreeRoles: content.free_roles.into(),
-            ..Default::default()
-        }
-        .encode()?;
+        let question = self.runs[&id].question()?;
         for (player, _) in &members {
             send(player, question.clone());
         }
@@ -132,7 +135,9 @@ impl Directory {
     pub(super) fn bind_run(&mut self, id: u64) -> io::Result<()> {
         if let Some(run) = self.runs.get_mut(&id) {
             run.made = true;
-            run.deadline = Some(Instant::now() + answer_time());
+            let deadline = Instant::now() + answer_time();
+            run.strangers = run.roles.iter().map(|&(member, _)| member).collect();
+            run.deadlines = run.strangers.iter().map(|&one| (one, deadline)).collect();
             for member in &self.groups[&id] {
                 super::rolls::notice(member, "SMT_DUNGEONMATCHING_SECESSION_PENALTY", &[])?;
             }
@@ -144,7 +149,7 @@ impl Directory {
     pub(super) fn desert(&mut self, player: i32) {
         if self
             .run_of(player)
-            .is_some_and(|run| run.made && !run.cleared)
+            .is_some_and(|run| run.strangers.contains(&player) && !run.cleared)
         {
             self.dropouts.insert(player);
         }
@@ -182,11 +187,13 @@ impl Directory {
     }
 
     /// Whether `player`'s party is on its way to a dungeon or in one. Friends may go somewhere
-    /// else once all have come out again; a party of the pool never does.
+    /// else once all have come out again; those with members from the pool do not.
     pub fn is_away(&self, player: i32) -> bool {
         self.group(player)
             .and_then(|id| self.runs.get(&id))
-            .is_some_and(|run| run.made || run.entered.is_empty() || !run.inside.is_empty())
+            .is_some_and(|run| {
+                run.has_strangers() || run.entered.is_empty() || !run.inside.is_empty()
+            })
     }
 
     /// Whether `player`'s party may enter `dungeon` now.
@@ -238,13 +245,18 @@ impl Directory {
         }
     }
 
-    /// `player` has cleared `dungeon`.
-    pub fn cleared(&mut self, player: i32, dungeon: i32) {
-        if let Some(run) = self.run_of(player)
+    /// `player` has cleared `dungeon`; nobody else is wanted there.
+    pub fn cleared(&mut self, player: i32, dungeon: i32) -> io::Result<()> {
+        let Some(id) = self.group(player) else {
+            return Ok(());
+        };
+        if let Some(run) = self.runs.get_mut(&id)
             && run.content.dungeon == dungeon
         {
             run.cleared = true;
+            self.stop_recruiting(id)?;
         }
+        Ok(())
     }
 
     /// Whether the leader of party `id` may kick: in a matched party only inside the dungeon.
@@ -258,30 +270,31 @@ impl Directory {
     pub(super) fn leave_run(&mut self, id: u64, player: i32) {
         if let Some(run) = self.runs.get_mut(&id) {
             run.roles.retain(|(member, _)| *member != player);
+            run.strangers.remove(&player);
+            run.deadlines.remove(&player);
             run.leave(player);
         }
     }
 
     /// Ends the run of party `id` and its copy of the dungeon.
-    pub(super) fn end_run(&mut self, id: u64) {
+    pub(super) fn end_run(&mut self, id: u64) -> io::Result<()> {
+        self.stop_recruiting(id)?;
         if let Some(run) = self.runs.remove(&id) {
             self.ended_copies.push(run.copy);
         }
+        Ok(())
     }
 
     /// Kicks those who have not entered in time from the parties the pool has made.
     fn kick_latecomers(&mut self, now: Instant) -> io::Result<()> {
         let mut late = Vec::new();
         for (&id, run) in &mut self.runs {
-            if run.deadline.is_some_and(|deadline| now >= deadline) {
-                run.deadline = None;
-                let members = run.roles.iter().map(|&(member, _)| member);
-                late.extend(
-                    members
-                        .filter(|member| !run.entered.contains(member))
-                        .map(|member| (id, member)),
-                );
-            }
+            run.deadlines.retain(|&member, &mut deadline| {
+                if now >= deadline && !run.entered.contains(&member) {
+                    late.push((id, member));
+                }
+                now < deadline
+            });
         }
         for (id, member) in late {
             self.dropouts.insert(member);
@@ -295,6 +308,8 @@ impl Directory {
     /// Ends the runs whose dungeon has been empty for too long, or is empty after a clear. A
     /// party stays together, unless the pool has made it.
     pub fn end_runs(&mut self, now: Instant) -> io::Result<()> {
+        self.expire_questions(now)?;
+        self.ask_to_join()?;
         self.kick_latecomers(now)?;
         let over: Vec<u64> = self
             .runs
@@ -306,7 +321,7 @@ impl Directory {
             .collect();
         for id in over {
             let made = self.runs[&id].made;
-            self.end_run(id);
+            self.end_run(id)?;
             if made || self.groups[&id].len() == 1 {
                 self.dissolve(id)?;
             } else {
@@ -327,6 +342,22 @@ impl Directory {
 }
 
 impl Run {
+    /// Whether somebody is in the party for this run alone, so that nobody may end it or lead
+    /// it elsewhere.
+    pub(super) fn has_strangers(&self) -> bool {
+        self.made || !self.strangers.is_empty()
+    }
+
+    /// Asks a member whether it enters now.
+    pub(super) fn question(&self) -> io::Result<Vec<u8>> {
+        S_FIN_INTER_PARTY_MATCH {
+            Id: self.content.dungeon,
+            FreeRoles: self.content.free_roles.into(),
+            ..Default::default()
+        }
+        .encode()
+    }
+
     /// Whether `player` was inside until now.
     fn leave(&mut self, player: i32) -> bool {
         let left = self.inside.remove(&player);
@@ -418,7 +449,7 @@ mod tests {
         parties.moved(1, 7001).unwrap();
         assert!(!parties.is_away(1) && parties.start_run(members, DUNGEON, 3).unwrap());
         assert!(parties.moved(1, 9087).unwrap() != second);
-        parties.cleared(1, 9087);
+        parties.cleared(1, 9087).unwrap();
         parties.end_runs(Instant::now()).unwrap();
         assert!(parties.may_enter(1, 9087), "Alice is still inside");
         let been = parties.copy_of(1, 9087).unwrap().1;
@@ -487,7 +518,7 @@ mod tests {
         assert_eq!(parties.members(1).len(), 3);
         assert!(leave(&mut parties, 3));
         parties.moved(1, 9087).unwrap();
-        parties.cleared(1, 9087);
+        parties.cleared(1, 9087).unwrap();
         assert!(!leave(&mut parties, 2));
         // A party the pool has made ends with its run.
         parties.moved(1, 7001).unwrap();
@@ -525,7 +556,7 @@ mod tests {
         assert!(!parties.may_enter(3, 9088) && parties.may_enter(3, 9087));
         // Nor does logging out let anybody off.
         assert!(parties.disconnect(1));
-        parties.cleared(2, 9087);
+        parties.cleared(2, 9087).unwrap();
         assert!(!parties.disconnect(2));
     }
 

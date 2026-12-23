@@ -54,7 +54,7 @@ Since 2026-12-23 every task of the 64 missions from 17216 to 5002 runs in the re
 - [ ] Vanguard requests on desktop: the window, tracker, teleport, report and weekly bonus.
 - [ ] Shops that take reputation points, and elite points, which many requests pay.
 - [ ] Without a party the last hit gets the kill. Check who should: whoever struck first, or whoever dealt most.
-- [x] Dungeons through the matching window: ready parties, matching by role, their own copy, one entry per run and the way back.
+- [x] Dungeons through the matching window: ready parties, matching by role, joining a running dungeon, their own copy, one entry per run and the way back.
 - [ ] Battlegrounds (over 70 quest tasks need battleground wins, 36 of them for Vanguard requests; the pool in `state/matching.rs` is ready for them), then raids.
 - [ ] Mounts and companions beyond summoning, fishing, and the rest of guilds.
 

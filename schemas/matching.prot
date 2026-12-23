@@ -117,6 +117,19 @@ packet S_FIN_INTER_PARTY_MATCH {
     int32 FreeRoles = 0;
 }
 
+# Asks somebody who waits whether it joins a party that is in the dungeon already.
+packet S_ASK_INTER_PARTY_MAKE {
+    int32 Id;
+    int32 Question;
+    int32 Type = 0;
+    int32 Unk = 0;
+}
+
+packet C_REPLY_INTER_PARTY_MAKE {
+    uint32 Question;
+    bool Accept;
+}
+
 # The window may ask again whether to enter now; after a yes it does not on its own.
 packet S_ENTER_DUNGEON_POP_UP_REOPEN {
 }

@@ -78,15 +78,32 @@ impl Directory {
             self.pool.add(Unit {
                 members: players,
                 wishes: wishes.collect(),
+                held: false,
             });
             let players = members.into_iter().map(|(player, _)| (player.id, player));
             self.waiting.extend(players);
         }
-        if let Some((content, units)) = self.pool.take_match(&contents, &needed) {
-            let seats = needed(content).map_or(0, |composition| composition.members);
+        for content in contents {
+            if let Some(composition) = needed(content) {
+                self.compositions.insert(content, composition);
+            }
+        }
+        self.match_waiting()?;
+        Ok(true)
+    }
+
+    /// Asks those who fit into parties that recruit, and makes new parties of the others.
+    pub(super) fn match_waiting(&mut self) -> io::Result<()> {
+        self.ask_to_join()?;
+        loop {
+            let contents = self.pool.contents();
+            let needed = |content| self.compositions.get(&content).copied();
+            let Some((content, units)) = self.pool.take_match(&contents, needed) else {
+                return Ok(());
+            };
+            let seats = self.compositions[&content].members;
             self.unite(units, content, seats)?;
         }
-        Ok(true)
     }
 
     /// What `player` or its party waits for.
@@ -156,6 +173,9 @@ impl Directory {
             self.notify_unit(&unit, "SMT_DUNGEONMATCHING_CANCEL")?;
             if unit.wishes.is_empty() {
                 self.forget_waiting(&unit);
+                self.forget_question(unit.members[0]);
+            } else {
+                self.withdraw_question(unit.members[0], &gone)?;
             }
         }
         Ok(true)
@@ -167,6 +187,7 @@ impl Directory {
             self.tell_unit_gone(&unit, &unit.contents())?;
             self.notify_unit(&unit, reason)?;
             self.forget_waiting(&unit);
+            self.forget_question(unit.members[0]);
         }
         Ok(())
     }
@@ -178,7 +199,11 @@ impl Directory {
     }
 
     /// Takes `contents` out of the members' windows.
-    fn tell_unit_gone(&self, unit: &Unit<Content>, contents: &[Content]) -> io::Result<()> {
+    pub(super) fn tell_unit_gone(
+        &self,
+        unit: &Unit<Content>,
+        contents: &[Content],
+    ) -> io::Result<()> {
         let gone = S_DEL_INTER_PARTY_MATCH_POOL {
             Contents: contents
                 .iter()

@@ -46,6 +46,7 @@ loot_distribution_distance	3000
 loot_ownership_sec	45
 loot_roll_sec	60
 matching_answer_sec	300
+matching_join_sec	30
 max_damage_penetration	0.8
 max_ignore_defence	33333
 max_skill_attack_advantage_level	65

@@ -9,6 +9,7 @@ mod loot;
 mod matched;
 mod queue;
 mod ready;
+mod recruit;
 mod rolls;
 
 pub use loot::{DropOwners, Pickup};
@@ -71,6 +72,10 @@ pub struct Directory {
     /// Those who wait to be matched, by ID and as they were when they asked.
     pool: crate::matching::Pool<Content>,
     waiting: HashMap<i32, Player>,
+    /// The full party of everything somebody has waited for.
+    compositions: HashMap<Content, tera_datacenter::Composition>,
+    /// The open questions whether to join a party, by number.
+    questions: HashMap<u32, recruit::JoinQuestion>,
     /// Who has left a party that the pool made too early.
     dropouts: HashSet<i32>,
 }
@@ -634,7 +639,7 @@ impl Directory {
         self.close_rolls(id);
         self.settle_check(id, None, false)?;
         self.checks.remove(&id);
-        self.end_run(id);
+        self.end_run(id)?;
         for member in self.groups.remove(&id).unwrap_or_default() {
             self.heirs.insert(member.id, id);
             publish_leave(&member)?;
@@ -677,8 +682,10 @@ impl Directory {
             // Ending the party would count missing answers as passes, for the good of whoever
             // has rolled already.
             opcode::C_DISMISS_PARTY if self.rolls.running(id) => refuse_division(&members[0])?,
-            // Nobody ends a party the pool has made for the others.
-            opcode::C_DISMISS_PARTY if self.runs.get(&id).is_some_and(|run| run.made) => {
+            // Nobody ends the run of those who came from the pool.
+            opcode::C_DISMISS_PARTY
+                if self.runs.get(&id).is_some_and(matched::Run::has_strangers) =>
+            {
                 rolls::notice(&members[0], "SMT_DUNGEONMATCHING_CANNOT", &[])?;
             }
             opcode::C_DISMISS_PARTY => self.dissolve(id)?,
