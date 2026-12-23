@@ -192,6 +192,13 @@ pub(super) fn task_objectives(
                 },
             )
         }
+        "낚시성공Task" => (
+            Kind::Fish,
+            vec![Objective {
+                required_count: body.number_at("횟수")?.max(1),
+                ..Objective::default()
+            }],
+        ),
         "반복Task" => (Kind::RepeatHunt, repeat_hunt(body)?.into_iter().collect()),
         "채집Task" => (Kind::GatherDeliver, gather_delivery(body)?),
         "조건Task" => condition(body)?,

@@ -257,6 +257,22 @@ fn enchant_conditions_credit_only_their_task_kind() {
 }
 
 #[test]
+fn a_catch_counts_only_where_fish_are_wanted() {
+    let quest = quest(
+        r#"{"QuestId":2,"IsMission":false,"Tasks":[
+            {"Id":1,"Kind":25,"Objectives":[{"RequiredCount":10}]},
+            {"Id":2,"Kind":5,"Objectives":[{"CollectionId":5,"RequiredCount":1}]}]}"#,
+    );
+    let fish = quest.task(1).unwrap();
+    assert_eq!(fish.kind(), TaskKind::Fish);
+    assert_eq!(
+        (fish.target_count(), fish.fish_credits()),
+        (Some(10), vec![(0, 10)])
+    );
+    assert!(quest.task(2).unwrap().fish_credits().is_empty());
+}
+
+#[test]
 fn a_round_of_visits_asks_for_every_npc_and_ends_with_any() {
     let quest = quest(
         r#"{"QuestId":1,"IsMission":true,"Tasks":[{"Id":1,"Kind":1,"DialogTextId":2,"Objectives":[
@@ -431,6 +447,8 @@ fn gf_main_story_can_be_finished() {
         .filter_map(|quest| Some((quest.quest_id, problem(quest)?)))
         .collect();
     assert!(stopped.is_empty(), "{stopped:?}");
+    // The first mission of the fishing tour gives a rod, bait and a fish to catch.
+    assert_eq!(problem(catalog.quest(61_901).unwrap()), None);
 }
 
 /// How many quests come to a character by themselves on one login in a town.

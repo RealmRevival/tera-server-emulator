@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! Fishing: bait, rod, cast, bite, the catch with and without the minigame, and what ends it.
 use super::*;
-use tera_database::{Container, NewParcel};
+use tera_database::{Container, NewParcel, QuestStart};
 
 const ROD: u32 = 206_700;
 const BAIT: u32 = 206_000;
@@ -9,6 +9,8 @@ const TOKEN: u32 = 204_051;
 const BAIT_ON: u32 = 70_271;
 const ROD_OUT: u32 = 70_330;
 const STONE: u32 = 5_000;
+/// Wants two fish, and then a word with somebody.
+const QUEST: i32 = 61_901;
 /// In Vexatus Swamp, with water all around, and the height of the water.
 const SWAMP: (i32, [f32; 3]) = (7004, [86_300.0, 63_700.0, 1_100.0]);
 const WATER: f32 = 1_010.0;
@@ -23,7 +25,7 @@ struct Scene {
     _temp: tempfile::TempDir,
 }
 
-/// Alice stands in the swamp with a rod and three pieces of bait. A bite takes the share `bite`
+/// Alice stands in the swamp with a rod, three pieces of bait and a quest for two fish. A bite takes the share `bite`
 /// of its time, and the catch without the minigame the share `caught`.
 async fn scene((bite, caught): (f32, f32), wolf: bool, connections: usize) -> Scene {
     let temp = tempfile::tempdir().unwrap();
@@ -74,7 +76,22 @@ async fn scene((bite, caught): (f32, f32), wolf: bool, connections: usize) -> Sc
         r#"[{"HuntingZoneId":9,"TemplateId":502,"Skills":[{"SkillId":1106,"DurationMs":1400,
             "HitDelayMs":100,"AttackRange":250.0}]}]"#,
     );
+    write(
+        "quests.json",
+        &format!(
+            r#"[{{"QuestId":{QUEST},"IsMission":true,"Title":"Let's Go Fishing","Tasks":[
+                {{"Id":1,"NextId":2,"Kind":25,"Objectives":[{{"RequiredCount":2}}]}},
+                {{"Id":2,"Kind":1,"Objectives":[
+                    {{"Targets":[{{"HuntingZoneId":207,"TemplateId":9904}}],"RequiredCount":1}}]}}]}}]"#
+        ),
+    );
     let db = empty_inventory_fixture(&temp.path().join("test.db"));
+    let start = QuestStart {
+        id: QUEST,
+        step: 1,
+        target_count: 2,
+    };
+    db.lock().accept_quest(1, start).unwrap();
     let mut catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
     catalog
         .load_gameplay_rules(&temp.path().join("gameplay.json"))
@@ -145,6 +162,13 @@ impl Scene {
         let of = bag.iter().map(|held| (held.template, held.amount));
         of.filter(|(item, _)| ![ROD, BAIT, STONE].contains(item))
             .collect()
+    }
+
+    /// The step of the quest and the fish that count for it.
+    fn quest(&self) -> (i32, i32) {
+        let journal = self.db.lock().quest_journal(1).unwrap();
+        let quest = journal.iter().find(|row| row.id == QUEST).unwrap();
+        (quest.step, quest.progress)
     }
 
     fn rod(&self) -> u64 {
@@ -244,6 +268,7 @@ async fn a_fish_is_caught_without_the_player() {
     told(&mut scene.alice, "SMT_FISHING_RESULT_SUCCESS").await;
     scene.alice.receive_next::<S_PLAYER_CHANGE_EXP>().await;
     assert!(!scene.catch().is_empty());
+    assert_eq!(scene.quest(), (1, 1));
 
     // Boris has seen all of it.
     assert_eq!(boris.receive_next::<S_CAST_FISHING_ROD>().await, cast);
@@ -256,6 +281,8 @@ async fn a_fish_is_caught_without_the_player() {
         scene.alice.send(scene.throw(0)).await;
         scene.alice.receive_next::<S_FISHING_CATCH>().await;
         assert_eq!(scene.held(BAIT), left);
+        // The second fish was the last one the quest wanted.
+        assert_eq!(scene.quest(), (2, 0));
     }
     while scene.alice.receive_next::<S_ABNORMALITY_END>().await.Id != BAIT_ON {}
     scene.alice.send(uses(ROD)).await;
@@ -290,6 +317,7 @@ async fn the_minigame_decides_and_nobody_wins_it_at_once() {
     scene.end_game(true).await;
     scene.alice.receive_next::<S_FISHING_STOP>().await;
     assert_eq!((scene.held(BAIT), scene.catch().len()), (1, 0));
+    assert_eq!(scene.quest(), (1, 0), "only a catch counts");
 
     scene.charge().await;
     scene.alice.send(scene.throw(0)).await;
@@ -303,7 +331,7 @@ async fn the_minigame_decides_and_nobody_wins_it_at_once() {
     // Once is enough.
     scene.end_game(true).await;
     scene.alice.frames_so_far().await;
-    assert_eq!(scene.catch(), catch);
+    assert_eq!((scene.catch(), scene.quest()), (catch, (1, 1)));
     scene.end().await;
 }
 

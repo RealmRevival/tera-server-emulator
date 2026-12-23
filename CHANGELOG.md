@@ -22,6 +22,7 @@ All notable changes to the TERA emulator. The format follows [Keep a Changelog](
 - About 6,850 ordinary monsters stand in 71 dungeons, which were nearly empty between their bosses.
 - Plants, ores and essences grow all over the world and can be gathered by everybody, for experience and materials. Gathering takes production points, which grow back with time.
 - Fishing: rods, bait, the minigame or a longer wait, fish to sell or dismantle, and merchants for Angler Tokens.
+- Fishing quests: the mission "Let's Go Fishing" from level 68 on gives a first rod and bait, and the Vanguard asks for ten fish a day from level 65 on.
 
 ### Changed
 - Custom catalogs have to be rebuilt; the launcher rebuilds the default one.

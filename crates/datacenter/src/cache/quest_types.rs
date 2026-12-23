@@ -404,6 +404,8 @@ pub enum TaskKind {
     ConditionEnchant = 23,
     /// Defend (`수호Task`): keep the listed NPC alive until the time limit runs out.
     Defend = 24,
+    /// Catch fish (`낚시성공Task`), whatever they are.
+    Fish = 25,
 }
 
 impl Serialize for TaskKind {
@@ -440,6 +442,7 @@ impl TaskKind {
             22 => Escort,
             23 => ConditionEnchant,
             24 => Defend,
+            25 => Fish,
             _ => Unsupported,
         }
     }
