@@ -201,6 +201,10 @@ fn read_items(
         if price > 0 && !items.untradable.contains(&id) {
             items.buy_prices.entry(id).or_insert(price);
         }
+        if row.flag("storeSellable") {
+            let price = row.decimal("sellPrice").unwrap_or_default() as i64;
+            items.sell_prices.entry(id).or_insert(price.max(0));
+        }
         if row.value("destroyable").is_some() && !row.flag("destroyable") {
             items.indestructible.insert(id);
         }

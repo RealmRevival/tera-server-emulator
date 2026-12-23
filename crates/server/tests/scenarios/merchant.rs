@@ -511,3 +511,179 @@ fn sale_request_uses_a_linked_selection_after_the_client_prefix() {
         (6551, 3, 0, 6)
     );
 }
+
+const LOOT: u32 = 299020;
+const SWORD: u32 = 299021;
+const KEEPSAKE: u32 = 299022;
+const STORE_GOOD: u32 = 299023;
+const HANDED_OUT: u32 = 299024;
+const SOLD_HERE: u32 = 299025;
+const JUNK: u32 = 299026;
+
+/// Alice and Boris next to a merchant who sells [`SOLD_HERE`] for less than the client pays.
+async fn market(
+    temp: &std::path::Path,
+) -> (Database, std::net::SocketAddr, tokio::task::JoinHandle<()>) {
+    let path = temp.join("test.db");
+    let db = empty_inventory_fixture(&path);
+    let file = |name: &str, text: &str| std::fs::write(temp.join(name), text).unwrap();
+    file(
+        "item_metadata.json",
+        r#"{"equipment":{},"cooldowns":{},"categories":{"299021":"dual"},
+            "max_stacks":{"299020":100,"299025":100},
+            "sell_prices":{"299020":180,"299021":5000,"299023":70,"299024":90,"299025":100,
+                "299026":0}}"#,
+    );
+    file(
+        "shop_items.json",
+        r#"[{"TemplateId":299023,"Name":"Free","ShopCategory":"Consumables","Price":900}]"#,
+    );
+    file(
+        "quests.json",
+        r#"[{"QuestId":825201,"IsMission":false,"Title":"","Tasks":[{"Id":1,"Kind":2,
+            "Objectives":[{}],"GrantedItems":[{"ItemId":299024,"Amount":1}]}]}]"#,
+    );
+    file(
+        "rules.json",
+        r#"{"Storefronts": [{"Name": "Supplies", "ZoneId": 5,
+            "Position": [16260.0, 1253.0, -4410.0], "Radius": 250.0,
+            "Offers": [{"ItemId": 299025, "BuyPrice": 40}]}]}"#,
+    );
+    rusqlite::Connection::open(&path)
+        .unwrap()
+        .execute_batch(
+            "INSERT INTO inventory_items(db_id,character_id,item_id,container,slot,amount)
+             VALUES (100,1,299020,0,0,30),(102,1,299022,0,2,1),(103,1,299023,0,3,1),
+                    (104,1,299024,0,4,1),(105,1,299025,0,5,2),(106,1,299026,0,6,1),
+                    (107,1,299020,101,0,7),(108,1,299021,14,1,1),(200,2,299020,0,0,50);
+             INSERT INTO inventory_items(db_id,character_id,item_id,container,slot,amount,enchant,soulbound)
+             VALUES (101,1,299021,0,1,1,9,1);",
+        )
+        .unwrap();
+    let crystal = tera_database::Crystal {
+        socket: 0,
+        item: 299002,
+        bound: false,
+    };
+    let state = tera_database::ItemState {
+        crystals: vec![crystal],
+        ..Default::default()
+    };
+    assert!(db.lock().set_item_state(1, 101, &state).unwrap());
+    let mut catalog = RuntimeCatalog::from_cache(temp).unwrap();
+    catalog
+        .load_gameplay_rules(&temp.join("rules.json"))
+        .unwrap();
+    let (address, server) = host_test_world(db.clone(), Arc::new(catalog), None, 1).await;
+    (db, address, server)
+}
+
+#[tokio::test]
+async fn every_merchant_buys_loot_and_gear_but_nothing_that_is_free() {
+    let temp = tempfile::tempdir().unwrap();
+    let (db, address, server) = market(temp.path()).await;
+    let mut alice = TestClient::connect(address, "first", 1).await;
+    alice
+        .send(C_REQUEST_CONTRACT {
+            Type: 9,
+            ..Default::default()
+        })
+        .await;
+    let contract = alice.receive_next::<S_REQUEST_CONTRACT>().await.Id;
+    alice.receive_next::<S_STORE_BASKET>().await;
+    let row = |item, amount, pocket, slot| SellBasketItem {
+        ItemId: item,
+        Amount: amount,
+        Pocket: pocket,
+        Slot: slot,
+    };
+    let sell = |rows: &[SellBasketItem]| C_STORE_SELL_ADD_BASKET {
+        GameId: player_game_id(1),
+        ContractId: contract,
+        Items: rows.to_vec(),
+    };
+    let commit = C_STORE_COMMIT {
+        GameId: player_game_id(1),
+        ContractId: contract,
+    };
+
+    // Refused in the client's words, with everything that was selected along with it.
+    for (item, slot) in [(KEEPSAKE, 2), (STORE_GOOD, 3), (HANDED_OUT, 4)] {
+        let rows = [row(LOOT, 1, 0, 0), row(item, 1, 0, slot)];
+        alice.send(sell(&rows)).await;
+        let refusal = alice.receive_next::<S_SYSTEM_MESSAGE>().await.Message;
+        let name = format!("@item:{item}");
+        let expected =
+            tera_protocol::sysmsg::format("SMT_MERCHANT_CANT_SELL_ITEM", &[("ItemName", &name)]);
+        assert_eq!(refusal, expected);
+    }
+    // Requests no client makes: more than there is, nothing, another item, somebody else's
+    // stack, worn gear, unknown bags. None of them reaches the basket.
+    for forged in [
+        row(LOOT, 31, 0, 0),
+        row(LOOT, 0, 0, 0),
+        row(LOOT, u32::MAX, 0, 0),
+        row(SWORD, 1, 0, 0),
+        row(LOOT, 50, 0, 7),
+        row(SWORD, 1, 14, 1),
+        row(LOOT, 1, 100, 0),
+        row(LOOT, 1, 101, 0),
+        row(LOOT, 1, u32::MAX, 0),
+    ] {
+        alice.send(sell(&[forged])).await;
+    }
+    ping_past(&mut alice).await;
+
+    // The sum stands in the basket before the sale. The enchanted, bound sword with a crystal
+    // brings its plain price, the merchant's own good no more than it costs there.
+    let rows = [
+        row(LOOT, 30, 0, 0),
+        row(SWORD, 1, 0, 1),
+        row(SOLD_HERE, 2, 0, 5),
+        row(JUNK, 1, 0, 6),
+        row(LOOT, 7, 1, 0),
+    ];
+    let sum = 30 * 180 + 5000 + 2 * 40 + 7 * 180;
+    alice.send(sell(&rows)).await;
+    let basket = alice.receive_next::<S_STORE_BASKET>().await;
+    assert_eq!((basket.Profit, basket.Cost), (sum, 0));
+    let places: Vec<_> = basket
+        .SellItems
+        .iter()
+        .map(|r| (r.Pocket, r.Slot))
+        .collect();
+    assert_eq!(places, [(0, 0), (0, 1), (0, 5), (0, 6), (1, 0)]);
+    // The same slot number in the other bag is another stack.
+    let take_back = |pocket, amount| C_STORE_SELL_DEL_BASKET {
+        GameId: player_game_id(1),
+        ContractId: contract,
+        ItemId: LOOT,
+        Amount: amount,
+        Pocket: pocket,
+        Slot: 0,
+    };
+    alice.send(take_back(1, 7)).await;
+    let basket = alice.receive_next::<S_STORE_BASKET>().await;
+    assert_eq!(basket.Profit, sum - 7 * 180);
+    alice.send(sell(&rows[4..])).await;
+    assert_eq!(alice.receive_next::<S_STORE_BASKET>().await.Profit, sum);
+
+    // Two commits at once pay once.
+    alice.send(commit.clone()).await;
+    alice.send(commit).await;
+    let bag = alice.receive_next::<S_ITEMLIST>().await;
+    assert_eq!(bag.Money, 100_000 + sum);
+    ping_past(&mut alice).await;
+    drop(alice);
+    server.await.unwrap();
+    let store = db.lock();
+    assert_eq!(store.money(1).unwrap(), 100_000 + sum);
+    let left = store.items(1, tera_database::Container::Inventory).unwrap();
+    let left: Vec<_> = left.iter().map(|item| item.db_id).collect();
+    assert_eq!(left, [102, 103, 104]);
+    for sold in [100, 101, 105, 106, 107] {
+        assert!(store.item(1, sold).unwrap().is_none(), "{sold}");
+    }
+    assert!(store.item(1, 108).unwrap().is_some());
+    assert_eq!(store.item(2, 200).unwrap().unwrap().amount, 50);
+}

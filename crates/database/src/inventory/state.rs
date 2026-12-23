@@ -494,9 +494,10 @@ mod tests {
     }
 
     #[test]
-    fn crystals_are_never_sold_or_used_up_with_their_gear() {
+    fn a_sale_takes_everything_on_the_gear_but_a_payment_spares_crystals() {
         let sale = |db: &mut Store, id| {
             let stack = SaleStack {
+                container: Container::Inventory,
                 db_id: id,
                 slot: 0,
                 item: SWORD,
@@ -505,14 +506,20 @@ mod tests {
             db.commit_storefront(1, &[], &[stack], 5).unwrap()
         };
         let (mut db, id) = store(&socketed());
-        assert!(!sale(&mut db, id));
-        assert!(db.sell_inventory(1, id, SWORD, 1, 5).unwrap().is_none());
-        assert_eq!(db.money(1).unwrap(), 100_000);
         // A material or quest item: the plain sword goes, the one with crystals stays.
         assert_eq!(db.amount_in_bag(1, SWORD).unwrap(), 1);
         assert!(db.exchange(1, &[(SWORD, -2)], 0).unwrap().is_none());
         assert!(db.exchange(1, &[(SWORD, -1)], 0).unwrap().is_some());
         assert_eq!(db.items(1, Container::Inventory).unwrap()[0].db_id, id);
+        // Sold, its crystals and options are gone with it.
+        assert!(sale(&mut db, id));
+        assert!(!sale(&mut db, id));
+        assert_eq!(db.money(1).unwrap(), 100_005);
+        for table in ["item_crystals", "item_options", "item_traits"] {
+            let count = format!("SELECT COUNT(*) FROM {table} WHERE instance=?1");
+            let left = db.connection.query_row(&count, [id], |row| row.get(0));
+            assert_eq!(left, Ok(0_i64), "{table}");
+        }
 
         // Options end with their item, but a plain one is taken first.
         let (mut db, id) = store(&rolled());

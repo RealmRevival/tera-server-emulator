@@ -41,6 +41,7 @@ mod crests;
 mod quests;
 mod reach;
 mod reputations;
+mod sales;
 mod services;
 mod skills;
 mod vanguard;
@@ -261,6 +262,8 @@ pub struct RuntimeCatalog {
     /// Whom some quest task sends the player to.
     quest_contacts: HashSet<QuestNpc>,
     shop_items: Vec<ShopCatalogItem>,
+    /// See [`RuntimeCatalog::merchant_pays`]; worked out on first use.
+    sale_limits: std::sync::OnceLock<sales::SaleLimits>,
     /// What the trade broker takes.
     pub broker: crate::Broker,
     abnormalities: HashMap<u32, AbnormalityEntry>,

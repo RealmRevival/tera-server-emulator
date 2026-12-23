@@ -69,6 +69,8 @@ fn fixture(revision: u32, edited: bool, item_level: u32) -> Vec<u8> {
         [9 | 3 << 16, string_offset << 16, 0],
         [17 | 1 << 16, 50, 0],
         [18 | 1 << 16, 700, 0],
+        [19 | 5 << 16, 1, 0],
+        [20 | 1 << 16, 70, 0],
         [13 | 1 << 16, 101, 0],
         [14 | 1 << 16, 20, 0],
         [15 | 3 << 16, position_offset << 16, 0],
@@ -87,12 +89,12 @@ fn fixture(revision: u32, edited: bool, item_level: u32) -> Vec<u8> {
         element(3, 0, 0, 7, 1),
         element(10, 0, 0, 8, 1),
         element(4, 0, 2, 0, 0),
-        element(4, 2, 6, 0, 0),
+        element(4, 2, 8, 0, 0),
         element(4, 0, 0, 0, 0),
         element(11, 0, 0, 9, 3),
-        element(12, 8, 4, 0, 0),
-        element(12, 12, 3, 0, 0),
-        element(12, 15, 3, 0, 0),
+        element(12, 10, 4, 0, 0),
+        element(12, 14, 3, 0, 0),
+        element(12, 17, 3, 0, 0),
     ];
     append_words(
         &mut bytes,
@@ -134,6 +136,8 @@ fn fixture(revision: u32, edited: bool, item_level: u32) -> Vec<u8> {
         "dir",
         "maxStack",
         "buyPrice",
+        "storeSellable",
+        "sellPrice",
     ] {
         addresses.push((names.len() as u32) << 16);
         names.extend(name.encode_utf16().chain([0]));
@@ -180,6 +184,7 @@ fn cli_extracts_checks_and_compares_synthetic_catalogs() {
         serde_json::from_slice(&fs::read(catalog.join("item_metadata.json")).unwrap()).unwrap();
     assert_eq!(metadata["max_stacks"]["840001"], 50);
     assert_eq!(metadata["buy_prices"]["840001"], 700);
+    assert_eq!(metadata["sell_prices"]["840001"], 70);
     let audited = cli(&["audit", "--input", path(&old), "--catalog", path(&catalog)]);
     let audited: Value = serde_json::from_slice(&audited.stdout).unwrap();
     assert_eq!(audited["source_checksum_verified"], true);

@@ -653,9 +653,14 @@ impl Walker {
             if !self.catalog.items.is_quest_item(item.template)
                 && !self.needed.contains(&item.template)
             {
-                store
-                    .sell_inventory(1, item.db_id, item.template, item.amount, 1)
-                    .unwrap();
+                let stack = tera_database::SaleStack {
+                    container: Container::Inventory,
+                    db_id: item.db_id,
+                    slot: item.position.slot,
+                    item: item.template,
+                    amount: item.amount,
+                };
+                store.commit_storefront(1, &[], &[stack], 1).unwrap();
             }
         }
     }

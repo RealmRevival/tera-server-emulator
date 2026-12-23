@@ -169,7 +169,8 @@ Server-side combat and world rules live in curated TSV tables in `assets/game` a
   life time and areas.
 - **Shops:** what merchants and tokens sell, and for how much. The client ships only the titles of
   windows and tabs (`assets/game/services/`), and for reputation points also price and grade
-  (`ReputationItem`), but not the shop.
+  (`ReputationItem`), but not the shop. What merchants pay for items is in the client
+  (`ItemData@sellPrice`); that they take nothing free is an emulator rule.
 - **Quest & world tasks:** quest movie/teleport/item-use stages, work-object effects,
   teleport coordinates, and NPC quest phase windows (`assets/world/`).
 - **Dungeons:** GF ships the dungeons of the matching window with levels, item level, coins and

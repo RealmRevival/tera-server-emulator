@@ -272,9 +272,26 @@ fn exchange_and_sale_rollback_and_isolate_owners() {
     assert_eq!(items.len(), 1);
     assert_eq!(items[0].amount, 3);
     let id = items[0].db_id;
-    assert_eq!(db.sell_inventory(2, id, 10, 1, 50).unwrap(), None);
-    assert_eq!(db.sell_inventory(1, id, 20, 1, 50).unwrap(), None);
-    assert_eq!(db.sell_inventory(1, id, 10, 1, 50).unwrap(), Some(99950));
+    let mut sell = |owner, container, item, amount| {
+        let stack = SaleStack {
+            container,
+            db_id: id,
+            slot: 0,
+            item,
+            amount,
+        };
+        db.commit_storefront(owner, &[], &[stack], 50).unwrap()
+    };
+    assert!(!sell(2, Container::Inventory, 10, 1));
+    assert!(!sell(1, Container::Inventory, 20, 1));
+    assert!(!sell(1, Container::Pocket, 10, 1));
+    assert!(!sell(1, Container::Inventory, 10, 4));
+    assert!(!sell(1, Container::Inventory, 10, 0));
+    assert!(sell(1, Container::Inventory, 10, 1));
+    assert_eq!(
+        (db.money(1).unwrap(), db.money(2).unwrap()),
+        (99950, 100000)
+    );
     assert_eq!(db.item(1, id).unwrap().unwrap().amount, 2);
 }
 
@@ -287,6 +304,7 @@ fn storefront_rolls_back_if_purchases_cannot_fit_after_sales() {
     db.exchange(1, &stock, 0).unwrap().unwrap();
     let item = db.items(1, Container::Inventory).unwrap().pop().unwrap();
     let mut sale = SaleStack {
+        container: Container::Inventory,
         db_id: item.db_id,
         slot: item.position.slot,
         item: item.template,

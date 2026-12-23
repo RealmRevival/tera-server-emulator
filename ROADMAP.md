@@ -54,7 +54,8 @@ A test walks all 147 story quests through the server's own handlers (`the_main_s
 
 ### 4. Close the economy loophole
 
-- [ ] The native store is free, and merchants without goods of their own buy its items for gold. Give the store prices, or stop merchants from buying what it gives away.
+- [x] Merchants buy what players find, and nothing that the free native store gives away or that quests hand out again.
+- [ ] Look at the two sources that bring far more gold than all others: the Sea of Honor Voyage Map and the Diamonds of bosses.
 
 ### 5. Largest missing systems
 
@@ -180,6 +181,7 @@ Everything below passes headless or encrypted loopback tests but has not been co
 - [x] Pets loot, lose energy, leave at 0 and eat.
 - [ ] Companions beyond that: special storage, potions, eating by themselves, gathering and big fish, names, deleting, sorting and more storage; then partner skills, gifts, fusion, evolution and adventures.
 - [ ] Changing the bank page (`C_VIEW_WARE` has no send counter, unlike `C_PUT_WARE_ITEM` and `C_GET_WARE_ITEM`).
+- [ ] Sell loot, an enchanted weapon and gear with a crystal to a merchant: does the client ask first, and does it show the same sum as the basket?
 - [ ] The merchant basket, crafting, equipment upgrade and vault panels.
 - [ ] The exact sort order of the bank.
 - [ ] The dungeon clear counts in the profile window (`S_DUNGEON_CLEAR_COUNT_LIST`) after clearing a dungeon.

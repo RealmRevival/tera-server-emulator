@@ -391,6 +391,10 @@ pub struct ItemCatalog {
     /// `ItemData@buyPrice` of items players can pass on, without fractions.
     #[serde(default, serialize_with = "serialize_ordered")]
     pub(crate) buy_prices: HashMap<u32, i64>,
+    /// What merchants pay (`ItemData@sellPrice`) for the items they take
+    /// (`ItemData@storeSellable`); zero for those they take for nothing.
+    #[serde(default, serialize_with = "serialize_ordered")]
+    pub(crate) sell_prices: HashMap<u32, i64>,
     #[serde(skip)]
     use_effects: HashMap<u32, ItemUseEffect>,
     /// Items that open the village list (`combatItemType="TELEPORT_TO_VILLAGE"`).
@@ -564,6 +568,7 @@ impl ItemCatalog {
             quest_items: BTreeSet::new(),
             class_masks: HashMap::new(),
             buy_prices: HashMap::new(),
+            sell_prices: HashMap::new(),
             equipment: equipment
                 .into_iter()
                 .map(|row| (row.item_id, row.item_level))
@@ -746,6 +751,13 @@ impl ItemCatalog {
     /// depends on it.
     pub fn buy_price(&self, template: u32) -> i64 {
         self.buy_prices.get(&template).copied().unwrap_or_default()
+    }
+
+    /// What the client shows as the sale price of one `template`, `None` when merchants do not
+    /// take it. [`RuntimeCatalog::merchant_pays`](crate::RuntimeCatalog::merchant_pays) is what
+    /// they pay here.
+    pub(crate) fn sell_price(&self, template: u32) -> Option<i64> {
+        self.sell_prices.get(&template).copied()
     }
 
     /// Whether the catalog knows stack sizes at all. Every catalog built from the client does.

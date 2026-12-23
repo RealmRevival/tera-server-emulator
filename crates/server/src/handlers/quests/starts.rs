@@ -39,19 +39,18 @@ pub(crate) fn starting_items(
     quest
         .starting_items
         .iter()
-        .map(|item| {
-            let tradable = catalog.items.is_tradable(item.item_id);
-            QuestItemChange {
-                item: item.item_id,
-                amount: item.amount,
-                mode: if tradable && !quest.needs_item(item.item_id) {
-                    QuestItemMode::Gift {
-                        quest: quest.quest_id,
-                    }
-                } else {
-                    QuestItemMode::RestoreMissing { bound: tradable }
-                },
-            }
+        .map(|item| QuestItemChange {
+            item: item.item_id,
+            amount: item.amount,
+            mode: if catalog.is_quest_present(quest, item.item_id) {
+                QuestItemMode::Gift {
+                    quest: quest.quest_id,
+                }
+            } else {
+                QuestItemMode::RestoreMissing {
+                    bound: catalog.items.is_tradable(item.item_id),
+                }
+            },
         })
         .collect()
 }
