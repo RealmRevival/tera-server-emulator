@@ -71,7 +71,7 @@ impl NpcRegistry {
         };
         let replaced: Vec<u64> = self
             .npcs
-            .values()
+            .awake()
             .filter(|npc| {
                 npc.template.key == key
                     && npc
@@ -148,7 +148,7 @@ impl NpcRegistry {
         use tera_datacenter::SummonCommand;
         let space = self
             .npcs
-            .values()
+            .awake()
             .find(|npc| {
                 npc.player_owner
                     .is_some_and(|summon| summon.char_id == owner)
@@ -168,7 +168,7 @@ impl NpcRegistry {
                 .map(|npc| npc.game_id)
                 .or_else(|| {
                     self.npcs
-                        .values()
+                        .within(space)
                         .filter(|npc| hostile(npc))
                         .map(|npc| (npc.game_id, dist_sq_2d(npc.xyz, origin)))
                         .filter(|&(_, d2)| d2 <= radius * radius)
@@ -177,7 +177,7 @@ impl NpcRegistry {
                 }),
             SummonCommand::Follow | SummonCommand::StandBy => None,
         };
-        for npc in self.npcs.values_mut() {
+        for npc in self.npcs.awake_mut() {
             let Some(summon) = npc.player_owner.as_mut() else {
                 continue;
             };
@@ -201,7 +201,7 @@ impl NpcRegistry {
 
     /// Records the monster `owner` struck, for that owner's summons.
     pub fn note_owner_target(&mut self, owner: i32, target: u64) {
-        for npc in self.npcs.values_mut() {
+        for npc in self.npcs.awake_mut() {
             if let Some(summon) = npc.player_owner.as_mut()
                 && summon.char_id == owner
             {
@@ -217,11 +217,11 @@ impl NpcRegistry {
         let mut decoys = Vec::new();
         let hostile: HashSet<u64> = self
             .npcs
-            .values()
+            .awake()
             .filter(|npc| npc.alive && !npc.template.is_villager && npc.can_be_attacked())
             .map(|npc| npc.game_id)
             .collect();
-        for npc in self.npcs.values_mut() {
+        for npc in self.npcs.awake_mut() {
             let Some(summon) = npc.player_owner.as_mut() else {
                 continue;
             };
@@ -258,11 +258,11 @@ impl NpcRegistry {
         // A monster whose decoy fell or left goes back to its player.
         let live: HashSet<u64> = self
             .npcs
-            .values()
+            .awake()
             .filter(|npc| npc.alive && npc.player_owner.is_some())
             .map(|npc| npc.game_id)
             .collect();
-        for npc in self.npcs.values_mut() {
+        for npc in self.npcs.awake_mut() {
             if let Some(decoy) = npc.decoy
                 && !live.contains(&decoy)
             {
@@ -274,9 +274,8 @@ impl NpcRegistry {
         }
         // Like `getAggroFromPc`, monsters fighting the owner near a decoy turn to it.
         for (decoy, owner, space, at) in decoys {
-            for npc in self.npcs.values_mut() {
+            for npc in self.npcs.within_mut(space) {
                 if npc.alive
-                    && npc.space == space
                     && npc.aggro_target == Some(owner)
                     && npc.decoy.is_none()
                     && dist_sq_2d(npc.xyz, at) <= DECOY_RADIUS * DECOY_RADIUS

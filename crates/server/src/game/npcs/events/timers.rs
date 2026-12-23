@@ -113,11 +113,8 @@ impl NpcRegistry {
             && let Some(frame) = timer.frame()
         {
             broadcast_space(online, space, &frame);
-            let there = online.players.values();
-            let told = there
-                .filter(|player| space.contains_player(player))
-                .map(|player| player.id)
-                .collect();
+            let there = online.players.within(space);
+            let told = there.map(|player| player.id).collect();
             let shown = &mut self.events.shown_timers;
             shown.insert(space, (step.name.clone(), told));
         }
@@ -138,9 +135,8 @@ impl NpcRegistry {
                 player.is_some_and(|player| space.contains_player(player))
             };
             told.retain(here);
-            for player in online.players.values() {
-                if space.contains_player(player)
-                    && told.insert(player.id)
+            for player in online.players.within(*space) {
+                if told.insert(player.id)
                     && let Some(frame) = timer.frame()
                 {
                     let _ = player.mailbox.try_send(frame);

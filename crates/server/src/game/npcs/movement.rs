@@ -29,9 +29,8 @@ fn distance_per_tick(speed: i16) -> f32 {
 
 impl SpawnedNpc {
     fn has_viewer(&self, online: &Online) -> bool {
-        online.players.values().any(|player| {
-            self.space.contains_player(player) && player.visible_npcs.contains(&self.game_id)
-        })
+        let mut there = online.players.within(self.space);
+        there.any(|player| player.visible_npcs.contains(&self.game_id))
     }
 
     pub(super) fn walk_speed(&self) -> i16 {

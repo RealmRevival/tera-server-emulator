@@ -11,7 +11,7 @@ impl NpcRegistry {
         let mut online = players.lock();
         let aggroed_players: HashSet<i32> = self
             .npcs
-            .values()
+            .awake()
             .filter(|npc| npc.alive)
             .filter_map(|npc| npc.aggro_target)
             .collect();
@@ -104,16 +104,18 @@ impl NpcRegistry {
 
         // Player positions cannot change while the tick holds the player lock.
         let index = emu_telemetry::scope!("npc.tick.index_players");
-        let mut by_zone: HashMap<i32, Vec<(i32, [f32; 3])>> = HashMap::new();
-        for player in online.players.values() {
-            by_zone
-                .entry(player.zone)
-                .or_default()
-                .push((player.id, [player.x, player.y, player.z]));
+        let mut by_space: HashMap<WorldSpace, Vec<(i32, [f32; 3])>> = HashMap::new();
+        for space in self.npcs.spaces() {
+            let there = online.players.within(space);
+            let there: Vec<_> = there.map(|one| (one.id, [one.x, one.y, one.z])).collect();
+            if !there.is_empty() {
+                by_space.insert(space, there);
+            }
         }
         index.stop();
 
-        let npc_index = self.snapshot(|zone| by_zone.contains_key(&zone));
+        self.npcs.wake(|space| by_space.contains_key(&space), now);
+        let npc_index = self.snapshot(|space| by_space.contains_key(&space));
 
         // 2. Update NPCs (respawns, perception, chase, leash, retaliation attacks).
         let _npcs = emu_telemetry::scope!("npc.tick.npcs");
@@ -132,7 +134,7 @@ impl NpcRegistry {
         let mut resets = Vec::new();
         let mut homebound = HashSet::new();
         let mut shares = Vec::new();
-        for npc in npcs.values_mut() {
+        for npc in npcs.awake_mut() {
             if !npc.alive {
                 let _respawn = emu_telemetry::scope!("npc.tick.npcs.respawn");
                 if npc.respawn_at.is_some_and(|at| now >= at) {
@@ -161,10 +163,8 @@ impl NpcRegistry {
                     npc.moving_speed = None;
                     npc.state = NpcStatus::Peace;
                     if let Ok(frame) = npc.spawn_packet().encode() {
-                        for player in online.players.values() {
-                            if npc.space.contains_player(player)
-                                && player.visible_npcs.contains(&npc.game_id)
-                            {
+                        for player in online.players.within(npc.space) {
+                            if player.visible_npcs.contains(&npc.game_id) {
                                 let _ = player.mailbox.try_send(frame.clone());
                             }
                         }
@@ -255,7 +255,7 @@ impl NpcRegistry {
                 npc.idle(&online, now);
             }
 
-            npc.perceive(&online, &by_zone, now);
+            npc.perceive(&online, &by_space, now);
 
             if npc.advance_attack(
                 &mut online,
@@ -384,7 +384,7 @@ impl NpcRegistry {
 
         // A member that finds no way, or strayed too far (an emulator choice), takes its whole
         // party home.
-        for npc in npcs.values_mut().filter(|npc| {
+        for npc in npcs.awake_mut().filter(|npc| {
             npc.alive
                 && npc.state == NpcStatus::Combat
                 && npc
@@ -399,14 +399,14 @@ impl NpcRegistry {
 
         // 3. Scripted zone events started by AI works, health thresholds and flags.
         let groups: Vec<(WorldSpace, u32)> = npcs
-            .values_mut()
+            .awake_mut()
             .filter_map(|npc| {
                 let group = npc.combat_ai.pending_event.take()?;
                 Some((npc.space, group))
             })
             .collect();
         let summons: Vec<(u64, u32)> = npcs
-            .values_mut()
+            .awake_mut()
             .filter_map(|npc| Some((npc.game_id, npc.combat_ai.pending_spawn.take()?)))
             .collect();
         self.advance_projectiles(&mut online, now);
@@ -432,5 +432,6 @@ impl NpcRegistry {
             self.queue_npc_reset(space, key);
         }
         self.run_events(&mut online, now);
+        self.npcs.settle(|space| by_space.contains_key(&space));
     }
 }

@@ -226,8 +226,8 @@ impl AiWorld<'_> {
         self.online.into_iter().flat_map(move |online| {
             online
                 .players
-                .values()
-                .filter(move |player| player.targetable() && space.contains_player(player))
+                .within(space)
+                .filter(|player| player.targetable())
                 .map(|player| (player.id, [player.x, player.y, player.z]))
         })
     }
@@ -482,6 +482,17 @@ impl CombatAiState {
     /// Whether a chained or triggered work may run now regardless of range and cooldown.
     pub(super) fn has_queued(&self) -> bool {
         self.queued.is_some() || self.ended.is_some() || !self.pended.is_empty()
+    }
+
+    /// Whether nothing is left of a fight, and nothing waits for the next tick.
+    pub(super) fn is_idle(&self) -> bool {
+        self.started.is_none()
+            && !self.has_queued()
+            && self.moving.is_none()
+            && !self.new_target
+            && !self.taunted
+            && self.pending_event.is_none()
+            && self.pending_spawn.is_none()
     }
 
     /// The work under way is over: the next choice follows its links.
@@ -1396,10 +1407,9 @@ fn evaluate(
                 *reach
             };
             let count = at.world.npcs.map_or(0, |npcs| {
-                npcs.iter()
-                    .filter(|&(&id, other)| {
+                npcs.within(at.npc.space)
+                    .filter(|&(id, other)| {
                         id != at.npc.game_id
-                            && other.space == at.npc.space
                             && at.npc.groups_with(other)
                             && super::dist_sq_2d(at.origin, other.xyz) <= reach * reach
                     })
@@ -1418,11 +1428,8 @@ fn evaluate(
                 .and_then(|events| events.territory(*territory));
             let inside = fence.is_some_and(|fence| {
                 at.world.npcs.is_some_and(|npcs| {
-                    npcs.values().any(|other| {
-                        other.space == at.npc.space
-                            && other.key == npc.key()
-                            && fence.contains(other.xyz)
-                    })
+                    npcs.within(at.npc.space)
+                        .any(|(_, other)| other.key == npc.key() && fence.contains(other.xyz))
                 })
             });
             check(inside == *expected)
@@ -1459,12 +1466,11 @@ fn evaluate(
         } => {
             let npcs = at.world.npcs?;
             let accepted: Vec<TargetView> = npcs
-                .iter()
-                .filter(|&(&id, other)| {
+                .within(at.npc.space)
+                .filter(|&(id, other)| {
                     let ground = super::dist_sq_2d(at.origin, other.xyz).sqrt();
                     let view = TargetView::new(at.origin, other.xyz, ground, None);
                     id != at.npc.game_id
-                        && other.space == at.npc.space
                         && !other.returning
                         && (*all || at.npc.groups_with(other))
                         && template.is_none_or(|template| other.key.template_id == template)
@@ -1477,7 +1483,7 @@ fn evaluate(
                         && (*min_distance..=*max_distance).contains(&ground)
                         && in_sector(view.angle, at.heading, *direction, *spread)
                 })
-                .filter_map(|(&id, _)| at.world.npc_view(at.origin, id))
+                .filter_map(|(id, _)| at.world.npc_view(at.origin, id))
                 .collect();
             // The index is a map: order by game ID so ties and random picks are stable.
             let mut accepted = accepted;
@@ -1487,9 +1493,9 @@ fn evaluate(
         NpcAiCondition::Boss => {
             let boss = at.npc.boss?;
             let npcs = at.world.npcs?;
-            let (&id, _) = npcs
-                .iter()
-                .filter(|(_, other)| other.space == at.npc.space && other.key == boss.key())
+            let (id, _) = npcs
+                .within(at.npc.space)
+                .filter(|(_, other)| other.key == boss.key())
                 .min_by(|a, b| {
                     super::dist_sq_2d(at.origin, a.1.xyz)
                         .total_cmp(&super::dist_sq_2d(at.origin, b.1.xyz))
@@ -1502,9 +1508,9 @@ fn evaluate(
                 .boss
                 .zip(at.world.npcs)
                 .and_then(|(boss, npcs)| {
-                    npcs.values()
-                        .filter(|other| other.space == at.npc.space && other.key == boss.key())
-                        .map(|other| super::dist_sq_2d(at.origin, other.xyz).sqrt())
+                    npcs.within(at.npc.space)
+                        .filter(|(_, other)| other.key == boss.key())
+                        .map(|(_, other)| super::dist_sq_2d(at.origin, other.xyz).sqrt())
                         .min_by(f32::total_cmp)
                 })
                 .unwrap_or(0.0);
@@ -1633,11 +1639,8 @@ fn evaluate(
         NpcAiCondition::PartyInReaction(expected) => {
             let reacting = !at.npc.party.is_empty()
                 && at.world.npcs.is_some_and(|npcs| {
-                    npcs.iter().any(|(&id, other)| {
-                        id != at.npc.game_id
-                            && other.space == at.npc.space
-                            && at.npc.groups_with(other)
-                            && other.in_reaction
+                    npcs.within(at.npc.space).any(|(id, other)| {
+                        id != at.npc.game_id && at.npc.groups_with(other) && other.in_reaction
                     })
                 });
             check(reacting == *expected)
@@ -2428,7 +2431,7 @@ mod tests {
                 ..Default::default()
             }],
         );
-        let mut index: NpcIndex = [
+        let index: NpcIndex = [
             (2, snapshot(20, [50.0, 50.0, 0.0])),
             (3, snapshot(21, [500.0, 0.0, 0.0])),
         ]
@@ -2469,7 +2472,11 @@ mod tests {
             assert!(holds(&[unknown], &at).is_none(), "no fence, nobody inside");
         }
         // Another space does not count.
-        index.get_mut(&2).unwrap().space = WorldSpace::Shared(6);
+        let elsewhere = NpcSnapshot {
+            space: WorldSpace::Shared(6),
+            ..snapshot(20, [50.0, 50.0, 0.0])
+        };
+        let index: NpcIndex = [(2, elsewhere)].into_iter().collect();
         let mut at = fixture.at(target, &[]);
         at.world = AiWorld {
             npcs: Some(&index),

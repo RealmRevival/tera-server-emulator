@@ -17,7 +17,7 @@ const UNKNOWN_BODY: f32 = 30.0;
 impl NpcRegistry {
     pub fn has_aggro_on(&self, char_id: i32) -> bool {
         self.npcs
-            .values()
+            .awake()
             .any(|npc| npc.alive && npc.aggro_target == Some(char_id))
     }
 
@@ -143,13 +143,8 @@ impl NpcRegistry {
         };
         let mut hits: Vec<(f32, u64)> = self
             .npcs
-            .values()
-            .filter(|npc| {
-                npc.space == space
-                    && npc.alive
-                    && npc.can_be_attacked()
-                    && visible.contains(&npc.game_id)
-            })
+            .within(space)
+            .filter(|npc| npc.alive && npc.can_be_attacked() && visible.contains(&npc.game_id))
             .filter_map(|npc| {
                 npc.hit_bodies()
                     .filter_map(|(center, body_radius, height)| {
@@ -200,13 +195,8 @@ impl NpcRegistry {
         for area in areas.iter().filter(|area| !area.players_only) {
             let mut struck: Vec<(f32, u64)> = self
                 .npcs
-                .values()
-                .filter(|npc| {
-                    npc.space == space
-                        && npc.alive
-                        && npc.can_be_attacked()
-                        && visible.contains(&npc.game_id)
-                })
+                .within(space)
+                .filter(|npc| npc.alive && npc.can_be_attacked() && visible.contains(&npc.game_id))
                 .filter_map(|npc| {
                     npc.hit_bodies()
                         .map(|(center, radius, height)| hit_area::Body {
@@ -300,13 +290,8 @@ impl NpcRegistry {
     ) -> Vec<(u64, f32)> {
         let mut hits: Vec<(u64, f32)> = self
             .npcs
-            .values()
-            .filter(|npc| {
-                npc.space == space
-                    && npc.alive
-                    && npc.can_be_attacked()
-                    && visible.contains(&npc.game_id)
-            })
+            .within(space)
+            .filter(|npc| npc.alive && npc.can_be_attacked() && visible.contains(&npc.game_id))
             .filter_map(|npc| {
                 let ways = npc.hit_bodies().filter_map(|(center, body, height)| {
                     let body = if npc.template.hit_cylinders.is_empty() {

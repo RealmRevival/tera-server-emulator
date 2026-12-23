@@ -110,7 +110,7 @@ ECS storage would not reduce this cost. The measured gains come from indexing pl
 
 The [profiler](PROFILING.md) split the production tick by step. Perception took 69–71 % of the tick at 9,600 NPCs with five players per space and at 30,000 NPCs. Each idle NPC scanned every online player twice, once for the aggro radius and once for the alert radius, and checked the visible-NPC set before the distance. The NPC loop also collected every ID and looked each NPC up again, which took 20–43 % of the tick.
 
-The tick now indexes player positions by zone once, under the player lock it already holds. Each NPC makes one scan within its larger radius, checking distance before space, life and visibility. The nearest player within the larger radius is also the nearest within the smaller one whenever a player is inside it, so aggro and alert keep their previous targets. Ties still resolve to the lowest player ID. The loop iterates the NPC map directly.
+The tick now indexes player positions by world space once, under the player lock it already holds, and leaves out spaces without players whose NPCs are at peace. Each NPC makes one scan within its larger radius, checking distance before space, life and visibility. The nearest player within the larger radius is also the nearest within the smaller one whenever a player is inside it, so aggro and alert keep their previous targets. Ties still resolve to the lowest player ID. The loop iterates the NPC map directly.
 
 Unprofiled microseconds per tick, three runs each:
 

@@ -111,7 +111,7 @@ impl NpcRegistry {
         }
         let orphans: Vec<u64> = self
             .npcs
-            .values()
+            .awake()
             .filter(|npc| {
                 npc.alive
                     && npc.summoner.is_some_and(|summoner| {

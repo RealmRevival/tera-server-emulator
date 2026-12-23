@@ -14,6 +14,9 @@ use crate::game::reactions::{self, Reaction};
 
 use crate::followers::{Follower, FollowerKind};
 
+mod crowd;
+pub use crowd::Crowd;
+
 #[derive(Clone)]
 pub struct Player {
     pub id: i32,
@@ -800,7 +803,7 @@ pub fn character_id(game_id: u64) -> Option<i32> {
 
 #[derive(Default)]
 pub struct Online {
-    pub players: BTreeMap<i32, Player>,
+    pub players: Crowd,
     pub solo_zones: BTreeSet<i32>,
     /// Characters in the copy of a dungeon that belongs to their matched party: its continent
     /// and number.

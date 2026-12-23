@@ -138,12 +138,9 @@ impl NpcRegistry {
                 summoner.leaves_with_owner && !owner.is_some_and(|owner| owner.alive)
             })
         };
-        self.npcs.values().any(|npc| {
-            npc.space == space
-                && npc.alive
-                && npc.event_territory == Some(territory)
-                && !leaving(npc)
-        })
+        self.npcs
+            .within(space)
+            .any(|npc| npc.alive && npc.event_territory == Some(territory) && !leaving(npc))
     }
 
     /// Those of `territories` that have living NPCs, with their removals so far. A step that
@@ -187,10 +184,8 @@ impl NpcRegistry {
         let mut back = vec![place];
         if place.respawn.is_some_and(|respawn| respawn.party) {
             let party = npc.event_party;
-            let survivor = |other: &SpawnedNpc| {
-                other.alive && other.space == space && other.event_party == party
-            };
-            if party.is_none() || self.npcs.values().any(survivor) {
+            let survivor = |other: &SpawnedNpc| other.alive && other.event_party == party;
+            if party.is_none() || self.npcs.within(space).any(survivor) {
                 return;
             }
             let Some(catalog) = &self.catalog else {
@@ -218,7 +213,7 @@ impl NpcRegistry {
         }
         let member = self
             .npcs
-            .values()
+            .within(party.space)
             .find(|npc| npc.alive && npc.event_party == Some(party) && npc.event_place.is_some());
         let (Some(territory), Some(catalog)) = (
             member.and_then(|npc| npc.event_territory),
@@ -257,15 +252,14 @@ impl NpcRegistry {
             let Some(territory) = events.territory(respawn.territory) else {
                 continue;
             };
-            let there = self.npcs.values().filter(|npc| {
+            let there = self.npcs.within(respawn.space).filter(|npc| {
                 npc.alive
-                    && npc.space == respawn.space
                     && npc.event_territory == Some(respawn.territory)
                     && npc.event_place == Some(respawn.place)
             });
             if respawn.at_peace {
                 let party = PartyKey::of(respawn.space, &respawn.place);
-                let members = self.npcs.values();
+                let members = self.npcs.within(respawn.space);
                 let mut members = members.filter(|npc| npc.alive && npc.event_party == party);
                 // It fights again, or its last member has died since: then the whole party comes
                 // back after its own time.
@@ -340,7 +334,7 @@ impl NpcRegistry {
         };
         let together = self
             .npcs
-            .values()
+            .within(space)
             .any(|npc| npc.alive && npc.event_party == Some(party));
         if together && let Some(&shift) = self.events.formations.get(&party) {
             return shift;
@@ -364,10 +358,8 @@ impl NpcRegistry {
         let radius = template.map_or(0.0, body_radius);
         let others: Vec<([f32; 3], f32)> = self
             .npcs
-            .values()
-            .filter(|npc| {
-                npc.alive && npc.space == space && npc.event_territory == Some(territory.id)
-            })
+            .within(space)
+            .filter(|npc| npc.alive && npc.event_territory == Some(territory.id))
             .map(|npc| (npc.xyz, npc.body_radius()))
             .collect();
         let heading = (self.unit_roll() * 65_536.0) as i32 as u16 as i16;

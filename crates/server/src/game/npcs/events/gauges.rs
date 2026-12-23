@@ -102,7 +102,7 @@ impl NpcRegistry {
         if values.is_empty() {
             return;
         }
-        for npc in self.npcs.values_mut().filter(|npc| npc.space == space) {
+        for npc in self.npcs.within_mut(space) {
             npc.combat_ai.gauges.clone_from(&values);
         }
     }

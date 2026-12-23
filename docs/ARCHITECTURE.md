@@ -16,7 +16,7 @@ The server binary owns logging, launcher stdin and Ctrl+C. The tera-server libra
 | `http/` | Router and application state, with separate status, shop and GM handlers. HTTP database operations use the blocking-task helper in `persistence.rs`. |
 | `session/` | TCP handshake and encrypted framing in `transport.rs`; session dispatch, mailbox delivery and optional deadlines in `dispatch.rs`. A pending frame read remains pinned across timer and mailbox events. |
 | `persistence.rs` | Shared database handle and blocking SQLite access used by async handlers. |
-| `npcs/` | Spawn visibility and quest phases, perception, movement, timed attacks, and passive debugging overrides. The registry owns actors and loot by world space. NPC replication checks each session's tracked actors. |
+| `npcs/` | Spawn visibility and quest phases, perception, movement, timed attacks, and passive debugging overrides. The registry owns actors and loot by world space, and spaces without players rest once their NPCs are at peace. NPC replication checks each session's tracked actors. |
 
 Starter equipment and potions use the built-in loadout and per-character SQLite seed markers. The catalog's NPC population is independent of onboarding. In the launcher, `server.rs` owns the TERA server command line and the status and GM endpoints, `geometry.rs` owns the background build of terrain and walls, and `ipc.rs` owns the client `WM_COPYDATA` broker.
 

@@ -18,7 +18,6 @@ pub(super) struct TriggerState {
     /// Running `killCount` counters by name.
     kill_counters: HashMap<(WorldSpace, String), KillCounter>,
     /// The last state an NPC reported, for `npcState`.
-    npc_states: HashMap<u64, NpcStatus>,
     /// Players per space, for `userCountInDungeon`.
     space_counts: HashMap<WorldSpace, u32>,
     /// Players per watched territory, for `userCountInTerritory`.
@@ -159,9 +158,8 @@ impl NpcRegistry {
         party: Option<super::events::PartyKey>,
     ) {
         let now = std::time::Instant::now();
-        for npc in self.npcs.values_mut() {
+        for npc in self.npcs.within_mut(space) {
             let member = npc.alive
-                && npc.space == space
                 && npc
                     .template
                     .behavior
@@ -243,8 +241,8 @@ impl NpcRegistry {
         let mut found = false;
         for npc in self
             .npcs
-            .values()
-            .filter(|npc| npc.space == space && npc.template.key == key)
+            .within(space)
+            .filter(|npc| npc.template.key == key)
         {
             if npc.alive {
                 return Some(true);
@@ -341,10 +339,8 @@ impl NpcRegistry {
     /// tick.
     pub(super) fn check_npc_states(&mut self) {
         let mut entered = Vec::new();
-        let states = &mut self.events.triggers.npc_states;
-        for npc in self.npcs.values() {
-            let previous = states.insert(npc.game_id, npc.state);
-            if previous == Some(npc.state) {
+        for npc in self.npcs.awake_mut() {
+            if std::mem::replace(&mut npc.noted_state, npc.state) == npc.state {
                 continue;
             }
             let state = match npc.state {
@@ -354,7 +350,6 @@ impl NpcRegistry {
             };
             entered.push((npc.space, npc.template.key, state));
         }
-        states.retain(|id, _| self.npcs.contains_key(id));
         for (space, key, state) in entered {
             self.queue_matching(space, |trigger| {
                 matches!(trigger, DungeonEventTrigger::NpcState { npc, state: wanted }

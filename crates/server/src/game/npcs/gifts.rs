@@ -42,8 +42,6 @@ pub(super) enum Aftermath {
 }
 
 /// The NPCs of each space.
-type SpaceIndex = HashMap<WorldSpace, Vec<u64>>;
-
 /// Who may get a gift.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub(super) enum Receiver {
@@ -156,7 +154,7 @@ impl NpcRegistry {
     pub(super) fn settle_aftermath(&mut self, online: &Online, index: &NpcIndex, now: Instant) {
         let mut casters: Vec<(u64, Vec<Aftermath>)> = self
             .npcs
-            .values_mut()
+            .awake_mut()
             .filter(|npc| !npc.aftermath.is_empty())
             .map(|npc| (npc.game_id, std::mem::take(&mut npc.aftermath)))
             .collect();
@@ -165,11 +163,6 @@ impl NpcRegistry {
         };
         if casters.is_empty() {
             return;
-        }
-        // Of all NPCs of the world the index holds those with players around.
-        let mut near = SpaceIndex::new();
-        for (&id, npc) in index {
-            near.entry(npc.space).or_default().push(id);
         }
         casters.sort_unstable_by_key(|&(id, _)| id);
         for (caster, list) in casters {
@@ -195,7 +188,7 @@ impl NpcRegistry {
                             areas.push(*due);
                         }
                         let place = (origin, heading);
-                        self.give((online, &near), caster, &areas, place, now, &catalog);
+                        self.give((online, index), caster, &areas, place, now, &catalog);
                     }
                 }
             }
@@ -205,7 +198,7 @@ impl NpcRegistry {
     /// Gives what the areas of one targeting hold.
     fn give(
         &mut self,
-        (online, near): (&Online, &SpaceIndex),
+        (online, near): (&Online, &NpcIndex),
         caster: u64,
         areas: &[DueGift],
         place: ([f32; 3], i16),
@@ -332,7 +325,7 @@ impl NpcRegistry {
     /// first, and no more than its most targets.
     fn receivers(
         &self,
-        (online, near): (&Online, &SpaceIndex),
+        (online, near): (&Online, &NpcIndex),
         caster: &SpawnedNpc,
         due: &DueGift,
         (origin, heading): ([f32; 3], i16),
@@ -364,8 +357,9 @@ impl NpcRegistry {
                     members.any(|member| member.key() == npc.template.key)
                 })
         };
-        let near = near.get(&caster.space).into_iter().flatten();
-        let near = near.filter_map(|id| self.npcs.get(id));
+        // The index holds the NPCs with players around.
+        let near = near.within(caster.space);
+        let near = near.filter_map(|(id, _)| self.npcs.get(&id));
         let mut found: Vec<(f32, Receiver)> = near
             .filter(|npc| {
                 npc.alive
@@ -383,10 +377,9 @@ impl NpcRegistry {
             catalog.abnormality_is_buff(given.abnormality_id)
         };
         if caster.template.is_villager && !gift.party && gift.abnormalities.iter().all(helps) {
-            found.extend(online.players.values().filter_map(|player| {
+            found.extend(online.players.within(caster.space).filter_map(|player| {
                 let xyz = [player.x, player.y, player.z];
-                (caster.space.contains_player(player)
-                    && player.hp > 0
+                (player.hp > 0
                     && hit_area::touches(&area, facing, origin, combat::player_body(xyz))
                     && free(Receiver::Player(player.id)))
                 .then(|| (dist_sq_3d(origin, xyz), Receiver::Player(player.id)))

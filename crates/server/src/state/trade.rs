@@ -773,7 +773,9 @@ mod tests {
         let (mut online, _inboxes) = pair();
         let own = |online: &mut Online, change: fn(&mut crate::online::Player)| {
             let unchanged = online.players[&2].clone();
-            change(online.players.get_mut(&2).unwrap());
+            let mut other = unchanged.clone();
+            change(&mut other);
+            online.players.insert(2, other);
             let refusal = online.trade_refusal(1, 2);
             online.players.insert(2, unchanged);
             refusal

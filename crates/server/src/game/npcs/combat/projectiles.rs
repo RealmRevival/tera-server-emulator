@@ -307,7 +307,7 @@ impl NpcRegistry {
                 .collect();
             let new: Vec<i32> = online
                 .players
-                .values()
+                .within(space)
                 .filter(|player| !projectile.seen_by.contains(&player.id) && sees(player))
                 .map(|player| player.id)
                 .collect();
@@ -364,11 +364,10 @@ impl NpcRegistry {
         let condition = place.and_then(|at| tera_assets::npc_target_condition(launched.skill, at));
         online
             .players
-            .values()
+            .within(npc.space)
             .filter(|player| {
                 let at = [player.x, player.y, player.z];
-                npc.space.contains_player(player)
-                    && player.targetable()
+                player.targetable()
                     && player.visible_npcs.contains(&npc.game_id)
                     && dist_sq_3d(launched.xyz, at) <= within * within
                     && condition.is_none_or(|condition| {
@@ -445,10 +444,8 @@ impl NpcRegistry {
             let mut projectile = projectile;
             projectile.seen_by = online
                 .players
-                .values()
-                .filter(|player| {
-                    npc.space.contains_player(player) && player.visible_npcs.contains(&npc.game_id)
-                })
+                .within(npc.space)
+                .filter(|player| player.visible_npcs.contains(&npc.game_id))
                 .map(|player| player.id)
                 .collect();
             let from = projectile.strike.start_xyz;
@@ -589,12 +586,9 @@ impl NpcRegistry {
             .entry((npc.space, villagers))
             .or_insert_with(|| {
                 self.npcs
-                    .values()
+                    .within(npc.space)
                     .filter(|other| {
-                        other.template.is_villager == villagers
-                            && other.space == npc.space
-                            && other.alive
-                            && !other.returning
+                        other.template.is_villager == villagers && other.alive && !other.returning
                     })
                     .map(|other| (other.game_id, other.body()))
                     .collect()

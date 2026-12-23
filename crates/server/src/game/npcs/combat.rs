@@ -440,13 +440,8 @@ impl NpcRegistry {
             let conditional = self.npcs.get(&deadline.npc_id).is_some_and(asks);
             let fighters: Vec<(Candidate, bool)> = self
                 .npcs
-                .values()
-                .filter(|other| {
-                    other.game_id != deadline.npc_id
-                        && other.alive
-                        && other.space == space
-                        && !other.returning
-                })
+                .within(space)
+                .filter(|other| other.game_id != deadline.npc_id && other.alive && !other.returning)
                 .map(|other| {
                     let hostile = !other.template.is_villager && other.can_be_attacked();
                     let candidate = Candidate {

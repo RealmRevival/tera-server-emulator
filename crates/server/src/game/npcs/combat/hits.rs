@@ -39,12 +39,11 @@ pub(super) fn resolve_attack_hit(
     // monster is fighting an allied NPC or another party member), ordered nearest-first.
     let mut victims: Vec<(i32, f32, Vec<Taken>)> = online
         .players
-        .values()
+        .within(space)
         .filter_map(|target| {
             let at = [target.x, target.y, target.z];
             let sees = target.visible_npcs.contains(&npc_gid);
-            let exposed = space.contains_player(target)
-                && target.targetable()
+            let exposed = target.targetable()
                 && (sees || npc.out_of_view(at))
                 && !target
                     .skill_hit_invincibility
@@ -665,13 +664,12 @@ pub(super) fn npc_candidates<'a>(
     catalog: Option<&'a tera_datacenter::RuntimeCatalog>,
 ) -> impl Iterator<Item = Candidate<'a>> + use<'a> {
     let conditional = !impact.conditions.is_empty();
-    let (own_id, space) = (npc.game_id, npc.space);
+    let own_id = npc.game_id;
     let hostile = npc.template.is_villager == impact.own_side.is_none();
     index
-        .iter()
-        .filter(move |&(&id, other)| {
+        .within(npc.space)
+        .filter(move |&(id, other)| {
             id != own_id
-                && other.space == space
                 && !other.returning
                 && if hostile {
                     other.hostile
@@ -679,7 +677,7 @@ pub(super) fn npc_candidates<'a>(
                     other.ally_fighter
                 }
         })
-        .map(move |(&id, other)| Candidate {
+        .map(move |(id, other)| Candidate {
             id,
             body: other.body,
             subject: conditional.then(|| Subject {
