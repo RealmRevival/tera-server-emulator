@@ -137,6 +137,7 @@ pub(in crate::game::combat) async fn handle_release_press_skill(
                         info.hit_delay_ms.max(0) as u32,
                     ),
                     target: 0,
+                    at: tokio::time::Instant::now(),
                 },
                 None,
             )

@@ -518,6 +518,7 @@ async fn strike(
                     reach: Reach::authored(&impact.areas, scale),
                     spec,
                     target: 0,
+                    at: tokio::time::Instant::now(),
                 },
                 None,
             )

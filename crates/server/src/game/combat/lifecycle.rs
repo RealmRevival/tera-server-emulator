@@ -191,8 +191,9 @@ pub async fn tick(
         frames.push(visit.build_stat_update().encode()?);
     }
 
-    // 1. Resolve any delayed skill impacts whose windup time has elapsed.
-    if visit.combat.pending_hits.iter().any(|h| h.due_at <= now) {
+    // 1. Resolve any delayed skill impacts whose windup time has elapsed. Those they cause may be
+    // due as well, and must strike before a late session ends the action.
+    while visit.combat.pending_hits.iter().any(|h| h.due_at <= now) {
         let mut remaining = Vec::new();
         let mut due = Vec::new();
         for hit in visit.combat.pending_hits.drain(..) {
@@ -230,6 +231,7 @@ pub async fn tick(
                         reach: hit.reach,
                         spec: hit.spec,
                         target: hit.target,
+                        at: hit.due_at,
                     },
                     timing.map(|trace| (trace, hit.due_at.into_std(), std::time::Instant::now())),
                 )

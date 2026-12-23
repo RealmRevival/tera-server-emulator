@@ -16,6 +16,8 @@ pub(super) struct Strike {
     pub(super) reach: Reach,
     pub(super) spec: HitSpec,
     pub(super) target: u64,
+    /// When it was due.
+    pub(super) at: tokio::time::Instant,
 }
 
 /// Share of a per-target gain a small monster gives (`WorldData` `MpBonusAdjust`,
@@ -30,13 +32,15 @@ struct Struck {
 }
 
 /// Queues the skill's `second_hit` targetings around each target that a targeting with the same
-/// `Targeting@id` just struck: they start where the target stands and face as it does.
+/// `Targeting@id` just struck: they start where the target stands and face as it does. Their
+/// time counts from `at`, when the first one was due.
 fn schedule_second_hits(
     visit: &mut Visit,
     skill: &tera_datacenter::PlayerSkill,
     (action_id, skill_id): (u32, u64),
     first: &HitSpec,
     struck_at: &[Struck],
+    at: tokio::time::Instant,
 ) {
     // Cascade of Stuns and its kin only follow up on a target that a stun already held.
     let needs_stun =
@@ -49,7 +53,6 @@ fn schedule_second_hits(
         return;
     }
     let speed = visit.attack_speed_multiplier(&skill.categories);
-    let now = tokio::time::Instant::now();
     for (place, impact) in skill.impacts.iter().enumerate() {
         let harmless = impact.power <= 0.0
             && !skill.target_abnormalities.iter().any(|effect| {
@@ -68,7 +71,7 @@ fn schedule_second_hits(
         }
         .with_targeting(impact.targeting_index.map_or(place, |index| index as usize));
         spec.legacy_multiplier *= impact.damage_multiplier;
-        let due_at = now + Duration::from_millis(scale_ms(impact.delay_ms.max(0), speed) as u64);
+        let due_at = at + Duration::from_millis(scale_ms(impact.delay_ms.max(0), speed) as u64);
         visit
             .combat
             .pending_hits
@@ -106,6 +109,7 @@ pub(super) async fn resolve_skill_hits(
         reach,
         spec,
         target: explicit_target,
+        at,
     } = strike;
     let mut frames = Vec::new();
     let mut kills = Vec::new();
@@ -817,7 +821,7 @@ pub(super) async fn resolve_skill_hits(
         }
     }
     if let (Some(action_id), Some(skill)) = (action_id, skill_info) {
-        schedule_second_hits(visit, skill, (action_id, skill_id), &spec, &struck_at);
+        schedule_second_hits(visit, skill, (action_id, skill_id), &spec, &struck_at, at);
     }
     let opponent_hit = duels::strike_opponent(
         &catalog,

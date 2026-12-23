@@ -240,6 +240,18 @@ async fn a_repeating_targeting_strikes_at_each_interval() {
 
 #[tokio::test]
 async fn cascade_of_stuns_strikes_twice_only_at_a_target_already_stunned() {
+    cascade_of_stuns(Duration::ZERO).await;
+}
+
+#[tokio::test]
+async fn a_second_strike_is_not_lost_when_the_server_is_late_for_both() {
+    // The strike is due after 100 ms and the end of the skill after 400.
+    cascade_of_stuns(Duration::from_millis(600)).await;
+}
+
+/// Two casts, during each of which the server, on the same thread as the client, stands still
+/// for `late`.
+async fn cascade_of_stuns(late: Duration) {
     let skills = r#"[{"TemplateId":10101,"SkillId":210100,"StageDurationsMs":[400],
         "AttackRange":120.0,"TotalAtk":10.0,
         "TargetAbnormalities":[{"DelayMs":100,"AbnormalityId":100900,"Landing":{"Rate":10.0}}],
@@ -254,6 +266,8 @@ async fn cascade_of_stuns_strikes_twice_only_at_a_target_already_stunned() {
         // The first cast stuns, but only after it struck.
         for expected in [1, 2] {
             client.send(cast(210_100)).await;
+            client.receive_next::<S_ACTION_STAGE>().await;
+            std::thread::sleep(late);
             let frames = until::<S_ACTION_END>(&mut client).await;
             assert_eq!(hits_on(mob, &frames), expected);
         }

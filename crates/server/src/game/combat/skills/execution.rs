@@ -1181,6 +1181,7 @@ pub(in crate::game::combat) async fn play_skill(
                             reach,
                             spec,
                             target,
+                            at: tokio::time::Instant::now(),
                         },
                         None,
                     )
