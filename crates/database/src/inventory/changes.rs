@@ -178,7 +178,11 @@ pub(crate) fn take_out(tx: &impl WriteScope, instance: i64, container: Container
         "UPDATE inventory_items SET character_id=0,container=?2,slot=0 WHERE db_id=?1",
         params![instance, container as u32],
     )?;
-    // A gear set that names an item which is gone could not be put on any more.
+    forget_in_gear_sets(tx, instance)
+}
+
+/// A gear set that names an item which is gone could not be put on any more.
+fn forget_in_gear_sets(tx: &impl WriteScope, instance: i64) -> Result<()> {
     tx.execute(
         "DELETE FROM equipment_presets WHERE instance=?1",
         [instance],
@@ -277,8 +281,12 @@ pub(crate) fn remove_from_container(
         return Ok(false);
     }
     let affected = if amount == current {
-        tx.execute("DELETE FROM inventory_items WHERE character_id=?1 AND container=?4 AND db_id=?2 AND amount=?3",
-            params![owner, id, current, container as u32])?
+        let gone = tx.execute("DELETE FROM inventory_items WHERE character_id=?1 AND container=?4 AND db_id=?2 AND amount=?3",
+            params![owner, id, current, container as u32])?;
+        if gone == 1 {
+            forget_in_gear_sets(tx, id)?;
+        }
+        gone
     } else {
         tx.execute(
             "UPDATE inventory_items SET amount=amount-?4
@@ -289,13 +297,15 @@ pub(crate) fn remove_from_container(
     Ok(affected == 1)
 }
 
-/// Takes what a merchant buys out of its stack. There is no buying back: enchantment, options,
-/// binding and crystals go with the item, as the client warns before the sale.
+/// Takes what a merchant buys out of its stack. There is no buying back: enchantment, options and
+/// binding go with the item. Crystals are items of their own and must be taken out first.
 pub(crate) fn remove_sale(tx: &Transaction<'_>, owner: i32, sale: &SaleStack) -> Result<bool> {
     let current: Option<u32> = tx
         .query_row(
-            "SELECT amount FROM inventory_items WHERE character_id=?1 AND db_id=?2
-             AND item_id=?3 AND container=?4 AND slot=?5",
+            &format!(
+                "SELECT amount FROM inventory_items WHERE character_id=?1 AND db_id=?2
+                 AND item_id=?3 AND container=?4 AND slot=?5 AND {NO_CRYSTALS}"
+            ),
             params![
                 owner,
                 sale.db_id,

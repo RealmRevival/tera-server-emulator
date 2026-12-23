@@ -835,7 +835,7 @@ async fn an_item_keeps_its_state_and_refuses_ways_that_would_lose_it() {
     };
     let message = |name: &str| tera_protocol::sysmsg::format(name, &[]);
 
-    // The merchant takes it as it is (the client asks first), and it is taken back out.
+    // The merchant refuses it: its crystal would be lost.
     alice.send(open(9)).await;
     let contract = alice.receive_next::<S_REQUEST_CONTRACT>().await;
     alice.receive_next::<S_STORE_BASKET>().await;
@@ -851,18 +851,8 @@ async fn an_item_keeps_its_state_and_refuses_ways_that_would_lose_it() {
             ContractId: contract.Id,
         })
         .await;
-    assert_eq!(alice.receive_next::<S_STORE_BASKET>().await.Profit, 40);
-    alice
-        .send(C_STORE_SELL_DEL_BASKET {
-            GameId: player_game_id(1),
-            ContractId: contract.Id,
-            ItemId: 299001,
-            Amount: 1,
-            Pocket: 0,
-            Slot: 0,
-        })
-        .await;
-    assert_eq!(alice.receive_next::<S_STORE_BASKET>().await.Profit, 0);
+    let refused = alice.receive_next::<S_SYSTEM_MESSAGE>().await;
+    assert_eq!(refused.Message, message("SMT_YOU_MUST_DETACH_CRYSTAL"));
     // Mail takes it as this instance, but not the bound one.
     alice.send(open(8)).await;
     let contract = alice.receive_next::<S_REQUEST_CONTRACT>().await;

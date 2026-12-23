@@ -136,6 +136,7 @@ Compact TSV tables for server gameplay balance and rules. The `tera-assets` crat
 | `quest/task_items.tsv` | Items each quest task inserts (`완료시삽입아이템`) and deletes (`완료시삭제아이템`) on completion. The extractor merges them into every supported task. |
 | `quest/finished_at_creation.tsv` | The missions a new character has behind it, for classes that begin later in the story: the client's story groups 1 to 15 for Reapers |
 | `progression/creation.tsv` | Level, map, place and direction (degrees) of new characters that do not begin at level 1 on Stepstone Isle |
+| `progression/starting_kit.tsv` | What new characters of each class wear (slot) and have in the bag (slot 0). All of it is bound |
 | `area/class_confinement.tsv` | The quest task after which scrolls, saved places, offers and the matching window lead a class away from the map its story begins on |
 | `quest/starting_items.tsv` | Items a quest hands out when it begins. GF does not ship them. Those no task needs and players could pass on come once per character |
 | `quest/dungeon_quests.tsv` | The quests that go back when their player leaves a dungeon (`RestoreTargetQuest` of the client) |

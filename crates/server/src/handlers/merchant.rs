@@ -182,13 +182,16 @@ impl Merchant {
             }) else {
                 return Ok(false);
             };
-            let own_offer = self.storefront.price(stock.template, false);
-            let Some(price) = own_offer
-                .map(i64::from)
-                .or_else(|| catalog.merchant_pays(stock.template))
-            else {
+            let own_price = self.storefront.price(stock.template, false);
+            let given = stock.is_from_starting_kit();
+            let price = catalog.merchant_pays(stock.template, own_price.map(i64::from));
+            let Some(price) = price.filter(|&price| price == 0 || !given) else {
                 return Err(("SMT_MERCHANT_CANT_SELL_ITEM", Some(stock.template)));
             };
+            // They would be lost with the item.
+            if !stock.state.crystals.is_empty() {
+                return Err(("SMT_YOU_MUST_DETACH_CRYSTAL", None));
+            }
             if used(StackRef::new(stock.db_id, stock.template)) {
                 return Err(("SMT_CANNOT_USE_ITEM_WHILE_CONTRACT", None));
             }

@@ -695,6 +695,17 @@ pub fn token_shop(token_id: u32) -> Option<&'static CurrencyShop> {
     token_shops().get(&token_id)
 }
 
+/// What `token_id` buys anywhere, in its own shop or from merchants, with the prices.
+pub fn token_offers(token_id: u32) -> impl Iterator<Item = (u32, i32)> {
+    let at_merchants = merchant_shops().values();
+    let at_merchants = at_merchants
+        .filter(move |shop| matches!(shop.currency, Currency::Token(id) if id == token_id));
+    let shops = token_shop(token_id).into_iter().chain(at_merchants);
+    shops
+        .flat_map(|shop| &shop.tabs)
+        .flat_map(|tab| tab.goods.iter().copied())
+}
+
 /// The shops of merchants by menu (`services/point_shops.tsv`,
 /// `services/merchant_token_shops.tsv`). Goods that nothing on the server can use yet are held
 /// back; a shop whose goods all are stays without tabs.

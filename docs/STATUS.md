@@ -523,19 +523,25 @@ Only desktop testers mark checkboxes. Source keys stay in Markdown comments. Unr
 
 ## Selling to merchants (2026-12-23)
 
+- **Confirmed by the client data:** which items can be sold, their price, that enchanted gear and gear with crystals can be sold, and that a sale cannot be undone; there is no packet for buying back. **Read in the client, not seen on desktop:** it asks before such a sale. Until that is seen the server refuses gear with crystals, which would be lost with it. **Inferred:** the price is per piece, the same for enchanted gear and gear with options, and bound items sell like others. **Unknown:** what the list of sellable items does that some fishing waters send; it limits nothing here.
 - Every merchant with the ordinary window (contract 9) buys what the client data lets players sell, at its price (`ItemData@storeSellable`, `sellPrice`; catalog format 133). Before, a merchant bought only what it sold itself, so loot, gathered goods and old gear had no buyer. 27,650 of 123,909 items can be sold; 2,273 of them bring nothing. Merchants for tokens and points, bankers and the broker have other windows and buy nothing.
 - **Confirmed by the client data:** which items can be sold, their price, that enchanted gear and gear with crystals can be sold, and that a sale cannot be undone; the client asks before such a sale and has no packet for buying back. **Inferred:** the price is per piece, the same for enchanted gear and gear with crystals or options, and bound items sell like others. **Unknown:** what the list of sellable items does that some fishing waters send; it limits nothing here.
-- The basket shows the sum before the sale. Items come from the bag and the extra pocket, never from what is worn, and not while another window or a trade uses them. The sale takes items and pays in one transaction, and crystals and options go with the item. Refusals are in the client's words.
+- The basket shows the sum before the sale. Items come from the bag and the extra pocket, never from what is worn, and not while another window or a trade uses them. The sale takes items and pays in one transaction. Options go with the item, and saved gear sets forget it. Refusals are in the client's words.
 - **Nothing that is free becomes gold (emulator rules):**
   - The native store gives its goods away, so merchants take none of them (43 would have had a price, the dearest 6,000 copper). They refuse the kind and not the copy, because only two of them also drop or come from quests.
   - Items that a quest hands out again after it was abandoned are not taken (48 with a price, most of them teleport scrolls, recipes and quest goods; also Fish Filet, Bait I and Bait II). Presents that come once, and items a task gives back, can be sold.
   - No merchant pays more than the least that any merchant asks. That concerns the Gold Ticket (71468) and the Diamond Ticket (71471).
   - A dismantled costume from the free store gives up to 800 Fashion Shop Coins. Their only offer, the Pearl for 1,000 coins, sells for 50 gold; it is held back.
-- An ignored test follows everything from the store, from repeated quests and from merchants through boxes, dismantling and token shops of a local GF catalog, and finds nothing that brings more gold than it costs.
+  - What a new character begins with (`progression/starting_kit.tsv`) is bound, and bound copies of it can neither be sold for gold nor dismantled. The kit of a Reaper was worth 23 gold. Reapers from before keep their unbound copies.
+  - The limits hold for storefronts of the local rules too.
+- **Open:** every new character has 10 gold and can send them away. An account has a limited number of characters, but nothing limits how often they are deleted and created.
+- An ignored test (`cache/sales/tests.rs`) begins with everything from the store, from repeated quests, from merchants and from the starting kits of a local GF catalog. It works out what each item costs at least through boxes (every class, race and gender), enchanting, dismantling, evolution and the shops of tokens and of merchants that take them, and finds nothing that brings more gold than it costs. Recipes of several materials go into its function `recipes`.
 - What brings gold for something other than gold, and stays because its number is limited:
 
   | Source | Brings | Limit |
   | --- | --- | --- |
+  | Money of Vanguard requests at level 70 (gold a report) | 2157: 6,000; 2180: 3,630; 2127: 3,300; 2171: 2,475; 2147: 1,650. From level 65, 2101: 1,500 | adventure coins: about five runs of 2157 a day, 30,000 gold |
+  | Weekly Vanguard bonus, whose jewels can be sold now | 100 gold at level 20 to 37, 204 at 38 to 57, 405 at 58 to 64, 2 from 65 on | once a week |
   | Potables 6553 and 6563 for points of reputation 616 | 2 gold for 10 points | about 350 gold a day at level 70 |
   | Consumables Boon Box (97010) for Vanguard points | 45 gold for 190 points | see "Shops for reputation points" |
   | Dagon's Weapon Chest (98423) for Vanguard points | 23 gold for 2,500 points | points of a day |
@@ -551,8 +557,9 @@ Only desktop testers mark checkboxes. Source keys stay in Markdown comments. Unr
   | 65 | 18 | 41 (13 without the map) | 59 | 2,226 more |
   | 70 | 93 | 502 (36 without the map) | 595 | none |
 
-  A potable costs 0.5, 2 or 5 gold. Gear needs a repair only after a failed enchantment, for 319 to 4,250 gold at +0. So the prices of the client fit up to level 65. Two things do not: the **Sea of Honor Voyage Map (206884) sells for 50,000 gold** and makes half of the income at level 65 and most of it at 70, although about one kill in 10,000 drops it there, and Diamonds make a boss such as Nightmare Desolarus worth about 12,600 gold a kill. Both are prices of the client; the chances are the place to change it.
-- Unit tests cover the rule, the transaction and the extraction. An encrypted scenario sells loot, an enchanted and bound sword with a crystal, goods of the merchant and items without a price from both bags, and covers every refusal, forged requests and two commits at once. Unverified on desktop.
+  A potable costs 0.5, 2 or 5 gold. Gear needs a repair only after a failed enchantment, for 319 to 4,250 gold at +0. So the prices of the client fit up to level 65.
+- **What makes the income at level 70:** the money of Vanguard requests, up to 30,000 gold a day, comes from the client data. Of what monsters drop, two items outweigh the rest. The **Sea of Honor Voyage Map (206884) sells for 50,000 gold** and makes most of what ordinary monsters bring, although only about one kill in 10,000 drops it. **Diamonds (369), 10,000 gold each,** make a boss such as Nightmare Desolarus worth about 12,600 gold a kill. Their prices are those of the client. Their chances are Inferred and stand in `assets/world/npc/loot/bags.tsv` (chance of a bag for each monster) and `assets/world/loot/items.tsv` (weight in the bag); that is where to change them.
+- Unit tests cover the rule, the transaction and the extraction. An encrypted scenario sells loot, an enchanted and bound sword, goods of the merchant and items without a price from both bags, and covers every refusal, forged requests and two commits at once. Unverified on desktop.
 
 ## Glyphs (2026-12-23)
 

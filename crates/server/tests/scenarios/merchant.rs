@@ -519,6 +519,8 @@ const STORE_GOOD: u32 = 299023;
 const HANDED_OUT: u32 = 299024;
 const SOLD_HERE: u32 = 299025;
 const JUNK: u32 = 299026;
+/// Every Reaper begins with five, which are bound.
+const SOLUTION: u32 = 200999;
 
 /// Alice and Boris next to a merchant who sells [`SOLD_HERE`] for less than the client pays.
 async fn market(
@@ -532,7 +534,7 @@ async fn market(
         r#"{"equipment":{},"cooldowns":{},"categories":{"299021":"dual"},
             "max_stacks":{"299020":100,"299025":100},
             "sell_prices":{"299020":180,"299021":5000,"299023":70,"299024":90,"299025":100,
-                "299026":0}}"#,
+                "299026":0,"200999":30000}}"#,
     );
     file(
         "shop_items.json",
@@ -547,7 +549,8 @@ async fn market(
         "rules.json",
         r#"{"Storefronts": [{"Name": "Supplies", "ZoneId": 5,
             "Position": [16260.0, 1253.0, -4410.0], "Radius": 250.0,
-            "Offers": [{"ItemId": 299025, "BuyPrice": 40}]}]}"#,
+            "Offers": [{"ItemId": 299025, "BuyPrice": 40},
+                {"ItemId": 299023, "SellPrice": 5}]}]}"#,
     );
     rusqlite::Connection::open(&path)
         .unwrap()
@@ -555,9 +558,9 @@ async fn market(
             "INSERT INTO inventory_items(db_id,character_id,item_id,container,slot,amount)
              VALUES (100,1,299020,0,0,30),(102,1,299022,0,2,1),(103,1,299023,0,3,1),
                     (104,1,299024,0,4,1),(105,1,299025,0,5,2),(106,1,299026,0,6,1),
-                    (107,1,299020,101,0,7),(108,1,299021,14,1,1),(200,2,299020,0,0,50);
+                    (107,1,299020,101,0,7),(108,1,299021,14,1,1),(110,1,200999,0,9,1),(200,2,299020,0,0,50);
              INSERT INTO inventory_items(db_id,character_id,item_id,container,slot,amount,enchant,soulbound)
-             VALUES (101,1,299021,0,1,1,9,1);",
+             VALUES (101,1,299021,0,1,1,9,1),(109,1,299021,0,7,1,9,1),(111,1,200999,0,8,5,0,1);",
         )
         .unwrap();
     let crystal = tera_database::Crystal {
@@ -569,7 +572,7 @@ async fn market(
         crystals: vec![crystal],
         ..Default::default()
     };
-    assert!(db.lock().set_item_state(1, 101, &state).unwrap());
+    assert!(db.lock().set_item_state(1, 109, &state).unwrap());
     let mut catalog = RuntimeCatalog::from_cache(temp).unwrap();
     catalog
         .load_gameplay_rules(&temp.join("rules.json"))
@@ -608,7 +611,12 @@ async fn every_merchant_buys_loot_and_gear_but_nothing_that_is_free() {
     };
 
     // Refused in the client's words, with everything that was selected along with it.
-    for (item, slot) in [(KEEPSAKE, 2), (STORE_GOOD, 3), (HANDED_OUT, 4)] {
+    for (item, slot) in [
+        (KEEPSAKE, 2),
+        (STORE_GOOD, 3),
+        (HANDED_OUT, 4),
+        (SOLUTION, 8),
+    ] {
         let rows = [row(LOOT, 1, 0, 0), row(item, 1, 0, slot)];
         alice.send(sell(&rows)).await;
         let refusal = alice.receive_next::<S_SYSTEM_MESSAGE>().await.Message;
@@ -617,6 +625,10 @@ async fn every_merchant_buys_loot_and_gear_but_nothing_that_is_free() {
             tera_protocol::sysmsg::format("SMT_MERCHANT_CANT_SELL_ITEM", &[("ItemName", &name)]);
         assert_eq!(refusal, expected);
     }
+    alice.send(sell(&[row(SWORD, 1, 0, 7)])).await;
+    let refusal = alice.receive_next::<S_SYSTEM_MESSAGE>().await.Message;
+    let expected = tera_protocol::sysmsg::format("SMT_YOU_MUST_DETACH_CRYSTAL", &[]);
+    assert_eq!(refusal, expected);
     // Requests no client makes: more than there is, nothing, another item, somebody else's
     // stack, worn gear, unknown bags. None of them reaches the basket.
     for forged in [
@@ -624,7 +636,7 @@ async fn every_merchant_buys_loot_and_gear_but_nothing_that_is_free() {
         row(LOOT, 0, 0, 0),
         row(LOOT, u32::MAX, 0, 0),
         row(SWORD, 1, 0, 0),
-        row(LOOT, 50, 0, 7),
+        row(LOOT, 50, 0, 17),
         row(SWORD, 1, 14, 1),
         row(LOOT, 1, 100, 0),
         row(LOOT, 1, 101, 0),
@@ -634,7 +646,7 @@ async fn every_merchant_buys_loot_and_gear_but_nothing_that_is_free() {
     }
     ping_past(&mut alice).await;
 
-    // The sum stands in the basket before the sale. The enchanted, bound sword with a crystal
+    // The sum stands in the basket before the sale. The enchanted, bound sword
     // brings its plain price, the merchant's own good no more than it costs there.
     let rows = [
         row(LOOT, 30, 0, 0),
@@ -642,8 +654,9 @@ async fn every_merchant_buys_loot_and_gear_but_nothing_that_is_free() {
         row(SOLD_HERE, 2, 0, 5),
         row(JUNK, 1, 0, 6),
         row(LOOT, 7, 1, 0),
+        row(SOLUTION, 1, 0, 9),
     ];
-    let sum = 30 * 180 + 5000 + 2 * 40 + 7 * 180;
+    let sum = 30 * 180 + 5000 + 2 * 40 + 7 * 180 + 30_000;
     alice.send(sell(&rows)).await;
     let basket = alice.receive_next::<S_STORE_BASKET>().await;
     assert_eq!((basket.Profit, basket.Cost), (sum, 0));
@@ -652,7 +665,7 @@ async fn every_merchant_buys_loot_and_gear_but_nothing_that_is_free() {
         .iter()
         .map(|r| (r.Pocket, r.Slot))
         .collect();
-    assert_eq!(places, [(0, 0), (0, 1), (0, 5), (0, 6), (1, 0)]);
+    assert_eq!(places, [(0, 0), (0, 1), (0, 5), (0, 6), (1, 0), (0, 9)]);
     // The same slot number in the other bag is another stack.
     let take_back = |pocket, amount| C_STORE_SELL_DEL_BASKET {
         GameId: player_game_id(1),
@@ -665,7 +678,7 @@ async fn every_merchant_buys_loot_and_gear_but_nothing_that_is_free() {
     alice.send(take_back(1, 7)).await;
     let basket = alice.receive_next::<S_STORE_BASKET>().await;
     assert_eq!(basket.Profit, sum - 7 * 180);
-    alice.send(sell(&rows[4..])).await;
+    alice.send(sell(&rows[4..5])).await;
     assert_eq!(alice.receive_next::<S_STORE_BASKET>().await.Profit, sum);
 
     // Two commits at once pay once.
@@ -680,8 +693,8 @@ async fn every_merchant_buys_loot_and_gear_but_nothing_that_is_free() {
     assert_eq!(store.money(1).unwrap(), 100_000 + sum);
     let left = store.items(1, tera_database::Container::Inventory).unwrap();
     let left: Vec<_> = left.iter().map(|item| item.db_id).collect();
-    assert_eq!(left, [102, 103, 104]);
-    for sold in [100, 101, 105, 106, 107] {
+    assert_eq!(left, [102, 103, 104, 109, 111]);
+    for sold in [100, 101, 105, 106, 107, 110] {
         assert!(store.item(1, sold).unwrap().is_none(), "{sold}");
     }
     assert!(store.item(1, 108).unwrap().is_some());

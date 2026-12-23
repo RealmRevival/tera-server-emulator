@@ -218,7 +218,7 @@ Read statically from the GF `115.02` client's writers and handlers; no desktop r
 
 GF 115.02 sends an eight-byte prefix and a linked list descriptor before the player and contract in `C_STORE_SELL_ADD_BASKET`. Each selection names a template, amount, pocket and slot. The 40-byte `C_STORE_SELL_DEL_BASKET` also names a pocket and slot. The server validates the batch against one inventory snapshot and rejects over-allocation across repeated slots. A partial removal reduces both the quoted amount and the quantity passed to settlement. The fixed section of `S_STORE_BASKET` is 48 bytes including the header. Buy rows start with template and quantity right after the links; sale rows also carry the inventory position. Pocket 0 is the bag and 1 the extra pocket.
 
-The client reads from its own data what can be sold and for how much, and asks by itself before it sells gear that is enchanted or holds crystals. The server checks both again and answers with `SMT_MERCHANT_CANT_SELL_ITEM` (parameter `ItemName`), `SMT_CANNOT_USE_ITEM_WHILE_CONTRACT` or `SMT_MERCHANT_CANNOT_INSERT_BASKET_FULL`. There is no packet for buying back.
+Read in the client, not seen on desktop: it takes from its own data what can be sold and for how much, and asks by itself before it sells gear that is enchanted or holds crystals. Until the question is seen, the server refuses gear with crystals (`SMT_YOU_MUST_DETACH_CRYSTAL`). Other refusals are `SMT_MERCHANT_CANT_SELL_ITEM` (parameter `ItemName`), `SMT_CANNOT_USE_ITEM_WHILE_CONTRACT` or `SMT_MERCHANT_CANNOT_INSERT_BASKET_FULL`. There is no packet for buying back.
 
 ## Objective arrow contact
 

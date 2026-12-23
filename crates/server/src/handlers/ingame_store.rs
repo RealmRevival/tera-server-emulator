@@ -111,12 +111,6 @@ const FALLBACK_PRODUCTS: &[(&str, i32, &str, Option<&str>)] = &[
         Some("HOT"),
     ),
     ("__BHS__TCAT__SUB__7", 6550, "Minor Recovery Potable", None),
-    (
-        "__BHS__TCAT__SUB__7",
-        200999,
-        "Prime Battle Solution",
-        Some("NEW"),
-    ),
 ];
 
 fn category_id_for(shop_category: &str) -> &'static str {
