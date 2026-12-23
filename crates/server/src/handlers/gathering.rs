@@ -526,7 +526,7 @@ fn begin_shared(visit: &mut Visit, node: SharedNode) -> io::Result<Vec<Vec<u8>>>
     Ok(vec![frame])
 }
 
-fn production_rules(online: bool) -> ProductionRules {
+pub(crate) fn production_rules(online: bool) -> ProductionRules {
     let every = if online {
         "production_points_growth_online_sec"
     } else {
@@ -537,6 +537,14 @@ fn production_rules(online: bool) -> ProductionRules {
         first: constant("production_points_first") as i32,
         growth: constant("production_points_growth") as i32,
         every_s: constant(every) as i64,
+    }
+}
+
+impl Production {
+    /// Takes over what is left after points were spent, and tells the client.
+    pub(crate) fn changed(&mut self, points: i32) -> io::Result<Vec<u8>> {
+        self.points = points;
+        points_frame(points)
     }
 }
 
@@ -740,7 +748,6 @@ async fn finish_shared(
         }
         return Ok(frames);
     };
-    visit.production.points = left;
     visit.gathering.shared.remove(&node.id);
     let plentiful = rng.unit() < kind.plentiful_chance;
     let gift = if plentiful { kind.plentiful_gift } else { gift };
@@ -760,7 +767,7 @@ async fn finish_shared(
             Collected: true,
         }
         .encode()?,
-        points_frame(left)?,
+        visit.production.changed(left)?,
     ];
     // They are for who gathered them, whatever the party's rule.
     let owners = DropOwners {
@@ -943,10 +950,22 @@ async fn award_gather_exp(
     collection_id: i32,
     grade: i32,
 ) -> io::Result<Vec<Vec<u8>>> {
+    let gained_exp = tera_assets::collection_exp(grade, visit.character().Level);
+    let source = ("gather", zone_id, i64::from(collection_id));
+    award_exp(db, catalog, visit, source, gained_exp).await
+}
+
+/// Gives experience that comes from no fight; `source` names its kind, zone and number.
+pub(crate) async fn award_exp(
+    db: Database,
+    catalog: Arc<RuntimeCatalog>,
+    visit: &mut Visit,
+    (kind, zone_id, id): (&str, u16, i64),
+    gained_exp: i64,
+) -> io::Result<Vec<Vec<u8>>> {
     let owner = visit.character().Id;
     let class = visit.character().Class;
     let previous_level = visit.character().Level;
-    let gained_exp = tera_assets::collection_exp(grade, previous_level);
     if gained_exp <= 0 {
         return Ok(Vec::new());
     }
@@ -964,14 +983,7 @@ async fn award_gather_exp(
     let Some(progression) = progression else {
         return Ok(Vec::new());
     };
-    crate::progression::record(
-        owner,
-        "gather",
-        zone_id,
-        collection_id.into(),
-        gained_exp,
-        progression,
-    );
+    crate::progression::record(owner, kind, zone_id, id, gained_exp, progression);
     let mut frames = visit.apply_progression(progression, gained_exp)?;
     if visit.character().Level > previous_level {
         frames.extend(quests::journal::skills(db, catalog, visit).await?);

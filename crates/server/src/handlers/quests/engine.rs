@@ -489,6 +489,48 @@ mod tests {
     }
 
     #[test]
+    fn presents_of_a_task_come_once_however_often_the_quest_is_taken() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = |name: &str, text: &str| std::fs::write(dir.path().join(name), text).unwrap();
+        file(
+            "quests.json",
+            r#"[{"QuestId":6383,"IsMission":false,"Tasks":[
+                {"Id":2,"NextId":3,"Kind":5,
+                 "GrantedItems":[{"ItemId":204050,"Amount":15},{"ItemId":300,"Amount":1}],
+                 "Objectives":[{"CollectionId":11,"RequiredCount":1}]},
+                {"Id":3,"Kind":5,"Objectives":[{"CollectionId":12,"RequiredCount":1}]}]}]"#,
+        );
+        file(
+            "item_metadata.json",
+            r#"{"equipment":{},"categories":{},"cooldowns":{},"max_stacks":{"204050":100,"300":100}}"#,
+        );
+        let catalog = RuntimeCatalog::from_cache(dir.path()).unwrap();
+        let mut store = store(dir.path());
+        let given = |progress: &Progress| progress.awards.given().to_vec();
+        let start = QuestStart {
+            id: 6383,
+            step: 2,
+            target_count: 1,
+        };
+        store.accept_quest(1, start).unwrap();
+        let first = gather(&mut store, &catalog, 11);
+        assert_eq!(given(&first), [(204_050, 15), (300, 1)]);
+        assert_eq!(store.abandon_quests(1, &[6383]).unwrap(), [6383]);
+        store.accept_quest(1, start).unwrap();
+        // The quest goes on, and what is no present comes again.
+        let second = gather(&mut store, &catalog, 11);
+        assert_eq!(given(&second), [(300, 1)]);
+        let rows = store.quest_journal(1).unwrap();
+        assert!(rows.iter().any(|row| row.id == 6383 && row.step == 3));
+        let held = |item: u32| -> u64 {
+            let bag = store.items(1, tera_database::Container::Inventory).unwrap();
+            let stacks = bag.iter().filter(|stack| stack.template == item);
+            stacks.map(|stack| u64::from(stack.amount)).sum()
+        };
+        assert_eq!((held(204_050), held(300)), (15, 2));
+    }
+
+    #[test]
     fn auto_complete_quests_finish_on_their_last_task() {
         let dir = tempfile::tempdir().unwrap();
         let catalog = catalog(dir.path(), true);

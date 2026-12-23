@@ -225,6 +225,11 @@ impl CombatState {
         true
     }
 
+    /// The number of the last skill or item motion.
+    pub(crate) fn last_action(&self) -> u32 {
+        self.next_action_id
+    }
+
     /// Whether passivity `id`, which judges each target `once` per skill use, may judge `target`
     /// for `action`. The chance does not matter: it is not rolled again.
     pub(crate) fn may_judge(

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
-mod boxes;
+pub(crate) mod boxes;
 pub(crate) mod changes;
 mod crystals;
 mod dismantling;

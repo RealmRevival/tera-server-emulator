@@ -148,6 +148,15 @@ impl Store {
         Ok(sent)
     }
 
+    /// Whether the character got `item` from `quest` as a present, which comes once.
+    pub fn has_quest_gift(&self, owner: i32, quest: i32, item: u32) -> Result<bool> {
+        self.connection.query_row(
+            "SELECT EXISTS(SELECT 1 FROM quest_gifts WHERE owner=?1 AND quest_id=?2 AND item_id=?3)",
+            params![owner, quest, item],
+            |row| row.get(0),
+        )
+    }
+
     pub fn abandon_quests(&mut self, owner: i32, quests: &[i32]) -> Result<Vec<i32>> {
         let tx = self
             .connection

@@ -40,6 +40,7 @@ mod boxes;
 mod crests;
 mod quests;
 mod reach;
+mod recipes;
 mod reputations;
 mod sales;
 mod services;
@@ -68,6 +69,7 @@ pub use passivities::{
     Reflection, SkillCosts, SkillReach, SummonBonus,
 };
 pub use polishing::{PolishingEffect, PolishingScroll, SkillPolishing};
+pub use recipes::{Material, Recipe};
 pub use reputations::{Reputation, ReputationGood};
 pub use services::{
     DocumentPage, FlightPath, FlightStage, FlightStep, TeleportCondition, TeleportDestination,
@@ -234,6 +236,9 @@ impl GuildRules {
 pub struct RuntimeCatalog {
     decompositions: HashMap<u32, Decomposition>,
     boxes: HashMap<u32, ItemBox>,
+    recipes: HashMap<i32, Recipe>,
+    /// The recipe each design teaches.
+    designs: HashMap<u32, i32>,
     pub inventory_expansion: InventoryExpansion,
     pub option_changes: OptionChanges,
     pub companions: Companions,

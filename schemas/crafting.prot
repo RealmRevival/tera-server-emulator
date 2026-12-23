@@ -1,0 +1,75 @@
+# Crafting. Layouts read in the GF 115.02 client.
+#
+# The client opens its window by itself from the two lists. It asks for one piece of work at a
+# time and, in a series, for the next one as soon as the last has ended. S_START_PRODUCE and
+# S_END_PRODUCE show and hide the bar.
+
+packet C_START_PRODUCE {
+    int32 Recipe;
+    # 0 for none.
+    int32 Additive;
+}
+
+packet C_SET_RECIPE_BOOKMARK {
+    int32 Recipe;
+    bool Marked;
+}
+
+packet S_SET_RECIPE_BOOKMARK {
+    int32 Recipe;
+    bool Marked;
+}
+
+struct ProfessionEntry {
+    int32 Id;
+    int32 NameId;
+    int32 Proficiency;
+    int32 Grade = 0;
+    # 2 when the proficiency test for the next grade can begin, 3 while it runs, else 4.
+    int32 Test = 4;
+    # Points of the running test; -1 without one.
+    int32 TestPoints = -1;
+    int32 NextGrade = 1;
+}
+
+packet S_ARTISAN_SKILL_LIST {
+    array<ProfessionEntry> Professions;
+    # Whether the entries are added to those the client has.
+    bool Added = false;
+}
+
+struct RecipeMaterialEntry {
+    int32 Item;
+    int32 Amount;
+    # The enchant level it needs; -1 for any.
+    int32 Enchant = -1;
+    bool Unk = false;
+}
+
+struct RecipeEntry {
+    array<RecipeMaterialEntry> Materials;
+    int32 Id;
+    int32 Profession;
+    # Unknown: 0 for goods that are not worn.
+    int32 Unk1 = 0;
+    int32 Item;
+    int32 Amount;
+    int32 Enchant = 0;
+    bool Unk2 = false;
+    int32 Proficiency;
+    # Unix seconds.
+    int64 LearnedAt;
+    bool Marked;
+}
+
+packet S_ARTISAN_RECIPE_LIST {
+    array<RecipeEntry> Recipes;
+    # Whether the entries are added to those the client has.
+    bool Added;
+    # Whether the list is complete with these.
+    bool Last;
+}
+
+# The popup for exceptional work.
+packet S_PRODUCE_CRITICAL {
+}

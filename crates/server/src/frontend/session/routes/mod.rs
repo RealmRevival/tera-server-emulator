@@ -316,6 +316,7 @@ async fn world_visit(
         replies.extend(merchant::close_if_outside(v)?);
         replies.extend(crate::handlers::travel::close_if_away(v)?);
         replies.extend(gathering::on_movement(v)?);
+        replies.extend(crate::handlers::crafting::on_movement(v)?);
         let (user, location) = (v.game_id(), v.location());
         let report = C_PLAYER_LOCATION::decode(packet)?;
         replies.extend(work_objects::on_movement(
@@ -406,6 +407,7 @@ async fn world_visit(
         replies.push(crate::handlers::mail::counters(db.clone(), v.character().Id).await?);
         if v.first_entry {
             replies.push(gathering::on_login(db.clone(), v).await?);
+            replies.extend(crate::handlers::crafting::lists(db.clone(), catalog, v).await?);
         }
         // Author attribution that NOTICE.md (AGPL-3.0 section 7(b)) requires every version to keep
         // displaying, once per connection.

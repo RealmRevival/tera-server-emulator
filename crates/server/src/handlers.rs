@@ -7,6 +7,7 @@ pub(crate) mod channels;
 pub(crate) mod coins;
 pub(crate) mod companions;
 pub(crate) mod consumables;
+pub(crate) mod crafting;
 pub(crate) mod currency_shop;
 pub(crate) mod dialog;
 pub(crate) mod dismantling;
@@ -260,6 +261,8 @@ impl Registry {
             C_STOP_FISHING => C_STOP_FISHING => Fishing,
             C_USE_ITEM => C_USE_ITEM => Consumable,
             C_GACHA_TRY => C_GACHA_TRY => Consumable,
+            C_START_PRODUCE => C_START_PRODUCE => Consumable,
+            C_SET_RECIPE_BOOKMARK => C_SET_RECIPE_BOOKMARK => Consumable,
             C_GACHA_CANCEL => C_GACHA_CANCEL => Consumable,
             C_MERGE_ITEM => C_MERGE_ITEM => Consumable,
             C_MERGE_ITEM_EXECUTE => C_MERGE_ITEM_EXECUTE => Consumable,

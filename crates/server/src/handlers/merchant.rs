@@ -32,6 +32,13 @@ struct BasketLine {
     price: i64,
 }
 
+impl BasketLine {
+    /// `None` for more than a purse can hold.
+    fn total(&self) -> Option<i64> {
+        self.price.checked_mul(i64::from(self.amount))
+    }
+}
+
 pub struct Merchant {
     id: i32,
     cost: i64,
@@ -84,7 +91,7 @@ impl Merchant {
             .take(MAX_STORE_ITEMS)
             .map(|(item_id, price)| StoreSellItem {
                 ItemId: item_id,
-                Price: i64::from(price),
+                Price: price,
                 ..Default::default()
             })
             .collect();
@@ -106,20 +113,22 @@ impl Merchant {
     }
 
     fn add_purchase(&mut self, item: u32, amount: u32, game_id: u64) -> io::Result<Vec<Vec<u8>>> {
-        let Some(price) = self.storefront.price(item, true).map(i64::from) else {
+        let Some(price) = self.storefront.price(item, true) else {
             return Ok(Vec::new());
         };
         if amount == 0 || amount > i32::MAX as u32 || self.purchases.len() >= MAX_BASKET_LINES {
             return Ok(Vec::new());
         }
-        let Some(cost) = self.cost.checked_add(price * i64::from(amount)) else {
-            return Ok(Vec::new());
-        };
-        self.purchases.push(BasketLine {
+        let line = BasketLine {
             item,
             amount,
             price,
-        });
+        };
+        let cost = line.total().and_then(|total| self.cost.checked_add(total));
+        let Some(cost) = cost else {
+            return Ok(Vec::new());
+        };
+        self.purchases.push(line);
         self.cost = cost;
         Ok(vec![self.basket(game_id)?])
     }
@@ -184,7 +193,7 @@ impl Merchant {
             };
             let own_price = self.storefront.price(stock.template, false);
             let given = stock.is_from_starting_kit();
-            let price = catalog.merchant_pays(stock.template, own_price.map(i64::from));
+            let price = catalog.merchant_pays(stock.template, own_price);
             let Some(price) = price.filter(|&price| price == 0 || !given) else {
                 return Err(("SMT_MERCHANT_CANT_SELL_ITEM", Some(stock.template)));
             };
@@ -205,17 +214,18 @@ impl Merchant {
             if row.Amount == 0 || allocated + u64::from(row.Amount) > u64::from(stock.amount) {
                 return Ok(false);
             }
-            let value = price.checked_mul(i64::from(row.Amount));
-            let Some(total) = value.and_then(|value| profit.checked_add(value)) else {
+            let line = BasketLine {
+                item: stock.template,
+                amount: row.Amount,
+                price,
+            };
+            let total = line.total().and_then(|total| profit.checked_add(total));
+            let Some(total) = total else {
                 return Ok(false);
             };
             profit = total;
             pending.push((
-                BasketLine {
-                    item: stock.template,
-                    amount: row.Amount,
-                    price,
-                },
+                line,
                 SaleStack {
                     container: stock.position.container,
                     db_id: stock.db_id,
@@ -536,4 +546,47 @@ async fn commit(
     };
     frames.push(empty);
     Ok(frames)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The smelting shop of Highwatch.
+    fn smelter() -> Merchant {
+        let goods = tera_assets::merchant_items(183, 2007);
+        let storefront = Storefront::for_merchant_goods("Shop".into(), 7031, [0.0; 3], goods);
+        Merchant {
+            id: 1,
+            cost: 0,
+            profit: 0,
+            storefront: storefront.unwrap(),
+            purchases: Vec::new(),
+            sales: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn the_dearest_designs_have_their_price() {
+        /// Design: Dauntless Mahtnan Twin Swords (Mythical), 800,000 gold.
+        const DESIGN: u32 = 4_813;
+        let mut shop = smelter();
+        let list = S_STORE_SELL_LIST::decode(&shop.sell_list(1).unwrap()).unwrap();
+        let goods = &list.Tabs[0].Items;
+        // Nothing is cut off the list.
+        assert_eq!(goods.len(), tera_assets::merchant_items(183, 2007).len());
+        let design = goods.iter().find(|good| good.ItemId == DESIGN).unwrap();
+        assert_eq!(design.Price, 8_000_000_000);
+        // A forged amount costs more than any purse holds.
+        assert!(
+            shop.add_purchase(DESIGN, i32::MAX as u32, 1)
+                .unwrap()
+                .is_empty()
+        );
+        assert_eq!((shop.cost, shop.purchases.len()), (0, 0));
+        assert_eq!(shop.add_purchase(DESIGN, 2, 1).unwrap().len(), 1);
+        assert_eq!(shop.cost, 16_000_000_000);
+        shop.remove_purchase(DESIGN, 1, 1).unwrap();
+        assert_eq!(shop.cost, 8_000_000_000);
+    }
 }

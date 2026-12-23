@@ -507,6 +507,10 @@ pub(crate) async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Resu
                             session.out.send_all(frames).await?;
                             after_world_change(&ctx, &mut session.out, active, Change::Npcs).await?;
                         }
+                        _ = wait_until(active.contracts.crafting.map(|work| work.ready_at())) => {
+                            let frames = handlers::crafting::finish(ctx.db.clone(), ctx.catalog.clone(), active).await?;
+                            session.out.send_all(frames).await?;
+                        }
                         _ = wait_until(active.work_objects.deadline()) => {
                             let replies = work_objects::tick(ctx.db.clone(), ctx.catalog.clone(), &ctx.npcs, active).await?;
                             session.out.send_work(replies, ctx.trace_work_travel, active.game_id()).await?;
@@ -672,6 +676,7 @@ async fn settle_death(
     send_queued(out, active).await?;
     let mut frames = active.end_abnormalities_on_death()?;
     frames.extend(handlers::enchanting::end_on_death(active)?);
+    frames.extend(handlers::crafting::cancel(active)?);
     frames.extend(handlers::dismantling::end_on_death(active)?);
     frames.extend(crystals::settle_death(ctx.db.clone(), ctx.catalog.clone(), active).await?);
     out.send_all(frames).await?;

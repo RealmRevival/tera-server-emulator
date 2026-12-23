@@ -98,6 +98,8 @@ pub struct HeadlessClient {
     pub mail: S_PARCEL_READ_RECV_STATUS,
     /// The production points at the login.
     pub production: S_FATIGABILITY_POINT,
+    pub professions: S_ARTISAN_SKILL_LIST,
+    pub recipes: S_ARTISAN_RECIPE_LIST,
     /// Area section item rules, collected aside: the client keeps them as background state.
     pub item_rules: Vec<S_ENABLE_DISABLE_SELLABLE_ITEM_LIST>,
     /// What the character carried when it entered.
@@ -137,6 +139,8 @@ impl HeadlessClient {
             stats: S_PLAYER_STAT_UPDATE::default(),
             mail: S_PARCEL_READ_RECV_STATUS::default(),
             production: S_FATIGABILITY_POINT::default(),
+            professions: S_ARTISAN_SKILL_LIST::default(),
+            recipes: S_ARTISAN_RECIPE_LIST::default(),
             item_rules: Vec::new(),
             abnormalities: Vec::new(),
             fight: None,
@@ -247,6 +251,8 @@ impl HeadlessClient {
         client.expect(opcode::S_USER_BLOCK_LIST).await;
         client.mail = client.receive().await;
         client.production = client.receive().await;
+        client.professions = client.receive().await;
+        client.recipes = client.receive().await;
         // The first world entry of a connection announces the server in the system chat.
         client.expect(opcode::S_CHAT).await;
     }

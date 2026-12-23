@@ -7,6 +7,7 @@
 
 mod area;
 mod combat;
+mod crafting;
 pub mod effects;
 mod enchanting;
 mod gathering;
@@ -23,6 +24,7 @@ mod tests;
 
 pub use area::*;
 pub use combat::*;
+pub use crafting::*;
 pub use enchanting::*;
 pub use gathering::*;
 

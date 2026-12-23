@@ -514,7 +514,8 @@ pub fn dismantle_random_outputs(decomposition_id: u32, enchant: u32) -> &'static
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct MerchantItem {
     pub item_id: u32,
-    pub buy_price: u32,
+    /// Some designs cost more than 32 bits hold.
+    pub buy_price: i64,
 }
 
 type MerchantGoods = HashMap<(u16, u32), Vec<MerchantItem>>;

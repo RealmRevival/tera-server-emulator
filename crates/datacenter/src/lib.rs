@@ -38,6 +38,7 @@ pub use cache::{
     WorkNpcSpawn, WorkOutcome, WornItem, current_ranks, skill_rank_key,
 };
 pub use cache::{BoxContents, BoxDraw, BoxKind, GoodRange, ItemBox, Opener, Recipients};
+pub use cache::{Material, Recipe};
 pub use combat::{
     AbnormalityLanding, AreaHpChange, AreaReaction, BodyReaction, Burst, ChargeStage,
     CombatCatalog, ConfiguredNpcRule, ConfiguredSpawn, DamageType, FriendlyArea, FriendlySide,

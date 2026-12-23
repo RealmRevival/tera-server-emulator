@@ -298,6 +298,11 @@ struct Recipe {
     critical_count: i32,
     required_skill_id: i32,
     required_proficiency: i32,
+    grade: i32,
+    most_proficiency: i32,
+    proficiency_gain: i32,
+    production_points: i32,
+    design_item_id: u32,
     materials: Vec<QuestItemAmount>,
 }
 
@@ -320,6 +325,11 @@ fn crafting_recipes(doc: &Document) -> io::Result<Vec<Recipe>> {
                     critical_count: 0,
                     required_skill_id: attrs.integer("needSkillId", 0),
                     required_proficiency: attrs.integer("needSkillProf", 0),
+                    grade: attrs.integer("needGrade", 0),
+                    most_proficiency: attrs.integer("maxSkillProf", 0),
+                    proficiency_gain: attrs.integer("addOnSuccessProf", 0),
+                    production_points: attrs.integer("subFatiguePoint", 0),
+                    design_item_id: attrs.integer("recipeItemId", 0).max(0) as u32,
                     materials: Vec::new(),
                 };
                 for child in doc.children(entry)? {

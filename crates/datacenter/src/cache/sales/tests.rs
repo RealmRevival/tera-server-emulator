@@ -182,10 +182,35 @@ fn openers() -> impl Iterator<Item = (i32, i32, i32)> {
     (0..13 * 6 * 2).map(|n| (n % 13, n / 13 % 6, n / 78))
 }
 
-/// Exchanges of several materials that players can repeat. There are none on this server yet;
-/// what crafts items adds its recipes here, with their average yield, criticals included.
-fn recipes(_: &RuntimeCatalog) -> Vec<Exchange> {
-    Vec::new()
+/// Exchanges of several materials that players can repeat: every recipe, of all grades, without
+/// an additive and with each, with the average yield, criticals included.
+fn recipes(catalog: &RuntimeCatalog) -> Vec<Exchange> {
+    let mut found = Vec::new();
+    for recipe in catalog.recipes() {
+        let known = tera_assets::craft_result(recipe.id).critical_chance;
+        let additives = tera_assets::additives(recipe.profession).filter(|_| known > 0.0);
+        let additives = additives.map(|(item, more)| (Some(item), known + more));
+        for (additive, chance) in std::iter::once((None, known)).chain(additives) {
+            let chance = chance.min(1.0);
+            let materials = recipe.materials.iter();
+            let materials = materials.map(|one| (one.item_id, f64::from(one.amount)));
+            let usual = (1.0 - chance) * f64::from(recipe.result_count);
+            let mut gives = vec![(recipe.result_item_id, usual)];
+            if recipe.critical_item_id == recipe.result_item_id {
+                gives[0].1 += chance * f64::from(recipe.critical_count);
+            } else if recipe.critical_item_id > 0 {
+                let critical = chance * f64::from(recipe.critical_count);
+                gives.push((recipe.critical_item_id, critical));
+            }
+            found.push(Exchange {
+                by: format!("craft {} with {additive:?}", recipe.id),
+                price: 0.0,
+                takes: materials.chain(additive.map(|item| (item, 1.0))).collect(),
+                gives,
+            });
+        }
+    }
+    found
 }
 
 /// Everything that brings more gold than it costs. `costs` begins with what items cost that can
@@ -308,6 +333,26 @@ fn nothing_free_or_cheaper_turns_into_gold_in_the_client_catalog() {
         ways.retain(|way| !kit.contains(&item) || !way.by.starts_with("dismantle"));
         ways
     };
-    let found = machines(pays, ways, recipes(&catalog), costs, &kit);
+    let mut recipes = recipes(&catalog);
+    assert!(recipes.len() > 218);
+    let costs: HashMap<u32, f64> = costs;
+    let found = machines(pays, ways, recipes.clone(), costs.clone(), &kit);
+    assert!(found.is_empty(), "{}: {found:#?}", found.len());
+
+    // Work with goods of merchants does not pay either for who found the other materials and
+    // could sell them. Recipes of found things alone may.
+    recipes.retain(|recipe| {
+        recipe
+            .takes
+            .iter()
+            .any(|(item, _)| costs.contains_key(item))
+    });
+    let mut worth = costs;
+    for &(item, _) in recipes.iter().flat_map(|recipe| &recipe.takes) {
+        if pays(item) > 0.0 {
+            worth.entry(item).or_insert(pays(item));
+        }
+    }
+    let found = machines(pays, |_| Vec::new(), recipes, worth, &kit);
     assert!(found.is_empty(), "{}: {found:#?}", found.len());
 }

@@ -71,6 +71,10 @@ pub async fn dispatch(
     if let Some(frames) = boxes.await? {
         return Ok(Some(frames));
     }
+    let crafting = super::crafting::dispatch(db.clone(), catalog.clone(), visit, code, packet);
+    if let Some(frames) = crafting.await? {
+        return Ok(Some(frames));
+    }
     match code {
         opcode::C_USE_ITEM => use_configured_item(db, catalog, visit, packet).await,
         opcode::C_MERGE_ITEM => open_merge_contract(db, catalog, visit, packet).await,
@@ -275,6 +279,11 @@ async fn use_configured_item(
         return Ok(Some(frames));
     }
     if let Some(frames) = super::fishing::use_bait(db.clone(), catalog.clone(), visit, item).await?
+    {
+        return Ok(Some(frames));
+    }
+    if let Some(frames) =
+        super::crafting::use_design(db.clone(), catalog.clone(), visit, item, id).await?
     {
         return Ok(Some(frames));
     }
@@ -514,7 +523,8 @@ async fn try_use_quest_item(
     let owner = visit.character().Id;
     let class = visit.character().Class;
     let cat = catalog.clone();
-    let recipe_pending = visit.contracts.pending_recipe.is_some();
+    let recipe_pending =
+        visit.contracts.pending_recipe.is_some() || visit.contracts.crafting.is_some();
     let alive = visit.vitals().hp > 0;
     let result = with_database(db.clone(), move |store| {
         let rows = store.quest_journal(owner).map_err(io::Error::other)?;

@@ -66,7 +66,8 @@ A test walks all 147 story quests through the server's own handlers (`the_main_s
 - [ ] Mystery merchants: a stock that changes, and limits per account.
 - [ ] Reputation shops on desktop: the dressing room, both windows of Highwatch, a second purchase, the button of the request window. Elite points, which many requests pay.
 - [ ] Gathering on desktop: the nodes in the world, the bar, the points, two players at one node. Then proficiency, the buff after a pick, kits, and items that restore points.
-- [ ] Crafting: designs, the recipe list, making items, proficiency and grades.
+- [ ] Crafting on desktop: a design, a series, an additive, walking away. Then the proficiency tests for grades 1 and 2 (they need fishing for two professions) and extraction.
+- [x] Crafting: designs, the recipe list, making items and proficiency.
 - [ ] Boxes on desktop: the window with one and with several boxes, a full bag, a box without a window. Boxes without known chances (21 of quests, two others) and boxes with a choice stay shut; rare finds are not announced yet.
 - [ ] What nothing can use yet and shops hold back: cards, dyes, recipes, scrolls for gear nobody can get (`services/point_shops.tsv`).
 - [ ] Without a party the last hit gets the kill. Check who should: whoever struck first, or whoever dealt most.

@@ -161,9 +161,14 @@ impl RuntimeCatalog {
                 .map(|row| (row.id, row))
                 .collect();
         let boxes = read_json::<Vec<ItemBox>>(&directory.join("boxes.json"))?;
+        let recipes = read_json::<Vec<Recipe>>(&directory.join("crafting_recipes.json"))?;
+        let designs = recipes.iter().map(|made| (made.design_item_id, made.id));
+        let designs = designs.filter(|&(item, _)| item > 0).collect();
         let mut catalog = Self {
             decompositions,
             boxes: boxes.into_iter().map(|known| (known.id, known)).collect(),
+            recipes: recipes.into_iter().map(|made| (made.id, made)).collect(),
+            designs,
             inventory_expansion,
             option_changes: read_json(&directory.join("option_changes.json"))?,
             companions: read_json(&directory.join("companions.json"))?,

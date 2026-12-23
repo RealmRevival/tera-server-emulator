@@ -5,7 +5,7 @@ use crate::{
     Store,
     parcels::{NewParcel, mail_copies, waiting_parcels},
 };
-use rusqlite::{Result, TransactionBehavior};
+use rusqlite::{Result, Transaction, TransactionBehavior};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum OpenedBox {
@@ -23,7 +23,7 @@ pub enum OpenedBox {
 type Goods = Vec<(u32, u32)>;
 
 /// Puts `goods` into the bag. Returns what finds no room, and for each whether that is so.
-pub(super) fn put(
+pub(crate) fn put(
     tx: &impl WriteScope,
     owner: i32,
     goods: &[(u32, u32)],
@@ -45,6 +45,18 @@ pub(super) fn put(
         parted.push(short);
     }
     Ok((over, parted))
+}
+
+/// Whether the bag has room for each of `outcomes` alone. It changes nothing.
+pub(crate) fn fits_each(tx: &mut Transaction<'_>, owner: i32, outcomes: &[Goods]) -> Result<bool> {
+    for outcome in outcomes {
+        // It rolls back when it is dropped.
+        let trial = tx.savepoint()?;
+        if !put(&trial, owner, outcome)?.0.is_empty() {
+            return Ok(false);
+        }
+    }
+    Ok(true)
 }
 
 impl Store {
@@ -82,14 +94,8 @@ impl Store {
             Some((letter, most)) if waiting_parcels(&tx, owner)? < most => Some(letter),
             _ => None,
         };
-        if letter.is_none() {
-            for outcome in outcomes {
-                // It rolls back when it is dropped.
-                let trial = tx.savepoint()?;
-                if !put(&trial, owner, outcome)?.0.is_empty() {
-                    return Ok(OpenedBox::Full);
-                }
-            }
+        if letter.is_none() && !fits_each(&mut tx, owner, outcomes)? {
+            return Ok(OpenedBox::Full);
         }
         let (over, by_mail) = put(&tx, owner, goods)?;
         if !over.is_empty() {

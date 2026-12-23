@@ -104,12 +104,12 @@ async fn a_merchant_takes_tokens_and_the_token_names_the_merchant() {
         let said = alice.receive_next::<S_CHAT>().await.Message;
         assert!(said.contains(answer), "{said}");
     }
-    // Auralin has rods and bait for Angler Tokens.
+    // Auralin has rods, bait and designs for Angler Tokens.
     talk(&mut alice, merchants[&2061]).await;
     let list = alice.receive_next::<S_MEDAL_STORE_SELL_LIST>().await;
     assert_eq!((list.TokenItemId, list.TokensOwned), (FISH, 5));
     let goods: Vec<usize> = list.Tabs.iter().map(|tab| tab.Items.len()).collect();
-    assert_eq!(goods, [3, 6]);
+    assert_eq!(goods, [3, 6, 2, 2]);
 
     talk(&mut alice, merchants[&7002]).await;
     let contract = alice.receive_next::<S_REQUEST_CONTRACT>().await;

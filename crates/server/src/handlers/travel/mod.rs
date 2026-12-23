@@ -202,6 +202,7 @@ fn end_dealings(visit: &mut Visit) -> io::Result<Vec<Vec<u8>>> {
     if let Some(recipe) = visit.contracts.pending_recipe.take() {
         frames.extend(consumables::finish_recipe_frames(visit, &recipe, false)?);
     }
+    frames.extend(crate::handlers::crafting::cancel(visit)?);
     // Named one by one, so that a new contract cannot be forgotten here.
     let Contracts {
         warehouse,
@@ -224,6 +225,7 @@ fn end_dealings(visit: &mut Visit) -> io::Result<Vec<Vec<u8>>> {
         broker: _,
         broker_asked,
         pending_recipe: _,
+        crafting: _,
     } = std::mem::take(&mut visit.contracts);
     visit.contracts.broker_asked = broker_asked;
     for (kind, open) in [

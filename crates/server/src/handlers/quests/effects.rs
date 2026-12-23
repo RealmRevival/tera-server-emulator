@@ -65,7 +65,17 @@ pub(crate) fn step_transition(
     next: Option<&JournalTask>,
     reward: Option<&QuestReward>,
 ) -> io::Result<QuestTransition> {
-    let mut items = task_item_changes(quest, task);
+    let mut items = Vec::new();
+    for change in task_item_changes(quest, task) {
+        let gift = matches!(change.mode, QuestItemMode::Gift { .. });
+        let given = gift
+            && store
+                .has_quest_gift(owner, quest, change.item)
+                .map_err(io::Error::other)?;
+        if !given {
+            items.push(change);
+        }
+    }
     let mut progression = None;
     if let Some(reward) = reward {
         items.extend(reward_item_changes(reward, class));
@@ -127,7 +137,10 @@ impl StepAwards {
             effects
                 .items
                 .iter()
-                .filter(|item| item.amount > 0 && item.mode == QuestItemMode::Exact)
+                .filter(|item| item.amount > 0)
+                .filter(|item| {
+                    matches!(item.mode, QuestItemMode::Exact | QuestItemMode::Gift { .. })
+                })
                 .map(|item| (item.item, item.amount)),
         );
         if let (Some(state), Some(reward)) = (effects.progression, reward) {
@@ -137,6 +150,11 @@ impl StepAwards {
             self.progression = Some(state);
             crate::progression::record(owner, "step", 0, quest.into(), reward.exp, state);
         }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn given(&self) -> &[(u32, i32)] {
+        &self.grants
     }
 
     /// Whether the bag changed, leaving the inventory refresh to the caller.

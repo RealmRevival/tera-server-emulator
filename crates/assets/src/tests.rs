@@ -327,7 +327,7 @@ fn merchants_take_points() {
             held += 1;
         }
     }
-    assert_eq!((sold, held), (56, 51));
+    assert_eq!((sold, held), (58, 49));
     let place = reputation_merchants_place();
     assert_eq!((place.min_level, place.zone_id), (65, 7031));
 }
@@ -345,12 +345,12 @@ fn merchants_take_tokens() {
         (Some(12), None)
     );
     assert_eq!(token_merchant(98778), Some((411, 7002)));
-    // Rods and bait for Angler Tokens; the designs wait for crafting.
+    // Rods, bait and designs for Angler Tokens, but no designs above the first grade yet.
     let anglers = merchant_shop(183, 2061).unwrap();
-    assert_eq!(anglers.tabs.len(), 2);
+    assert_eq!(anglers.tabs.len(), 4);
     assert_eq!(
-        (anglers.price(206701), anglers.price(204100)),
-        (Some(10), None)
+        [206701, 204100, 204102].map(|item| anglers.price(item)),
+        [Some(10), Some(10), None]
     );
     assert_eq!(token_merchant(204051), Some((61, 9904)));
     let mut seen = std::collections::HashSet::new();

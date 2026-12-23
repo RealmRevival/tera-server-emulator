@@ -245,6 +245,7 @@ pub struct Contracts {
     /// When the player last looked through offers. It outlives the window.
     pub(crate) broker_asked: Option<tokio::time::Instant>,
     pub(crate) pending_recipe: Option<crate::consumables::PendingRecipe>,
+    pub(crate) crafting: Option<crate::handlers::crafting::Crafting>,
 }
 
 /// A stack as contracts name it: one instance, or copies of an item from any of its stacks
@@ -289,6 +290,7 @@ impl Contracts {
             || self.merchant.is_some()
             || self.currency_shop.is_some()
             || self.broker.is_some()
+            || self.crafting.is_some()
     }
 
     /// Whether an open contract already uses this stack.

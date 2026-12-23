@@ -65,6 +65,25 @@ fn save(tx: &Transaction<'_>, account: &str, points: i32, since: i64) -> Result<
     Ok(())
 }
 
+/// Takes `cost` points and returns what is left; `None` when there are too few.
+pub(crate) fn spend(
+    tx: &Transaction<'_>,
+    owner: i32,
+    rules: ProductionRules,
+    cost: i32,
+) -> Result<Option<i32>> {
+    let left = count(tx, owner, rules, rules.every_s)?.map(|points| points - cost.max(0));
+    let left = left.filter(|&left| left >= 0);
+    if let Some(left) = left {
+        tx.execute(
+            "UPDATE account_production SET points=?2
+             WHERE account_name=(SELECT account_name FROM characters WHERE id=?1)",
+            params![owner, left],
+        )?;
+    }
+    Ok(left)
+}
+
 impl Store {
     /// The points the account of `owner` has now; 0 without such a character.
     pub fn production_points(&mut self, owner: i32, rules: ProductionRules) -> Result<i32> {
@@ -98,15 +117,7 @@ impl Store {
         let tx = self
             .connection
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let left = count(&tx, owner, rules, rules.every_s)?.map(|points| points - cost.max(0));
-        let left = left.filter(|&left| left >= 0);
-        if let Some(left) = left {
-            tx.execute(
-                "UPDATE account_production SET points=?2
-                 WHERE account_name=(SELECT account_name FROM characters WHERE id=?1)",
-                params![owner, left],
-            )?;
-        }
+        let left = spend(&tx, owner, rules, cost)?;
         tx.commit()?;
         Ok(left)
     }

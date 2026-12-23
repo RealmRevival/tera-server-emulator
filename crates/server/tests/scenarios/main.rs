@@ -35,6 +35,7 @@ mod class_passives;
 mod coins;
 mod combat;
 mod companions;
+mod crafting;
 mod crystals;
 mod dismantling;
 mod dressing_room;

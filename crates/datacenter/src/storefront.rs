@@ -30,7 +30,7 @@ struct Offer {
     #[serde(alias = "itemId")]
     item_id: u32,
     #[serde(alias = "buyPrice", default)]
-    buy_price: u32,
+    buy_price: i64,
     #[serde(alias = "sellPrice", default)]
     sell_price: u32,
 }
@@ -49,6 +49,7 @@ impl Storefront {
             || self.offers.is_empty()
             || self.offers.iter().any(|offer| {
                 offer.item_id == 0
+                    || offer.buy_price < 0
                     || (offer.buy_price == 0 && offer.sell_price == 0)
                     || !ids.insert(offer.item_id)
             })
@@ -76,14 +77,15 @@ impl Storefront {
     /// What the merchant asks for `item`, or pays for it by its own configuration, never more
     /// than it asks. [`RuntimeCatalog::merchant_pays`](crate::RuntimeCatalog::merchant_pays) sets
     /// the limits for it and knows what merchants pay for everything else.
-    pub fn price(&self, item: u32, buying: bool) -> Option<u32> {
+    pub fn price(&self, item: u32, buying: bool) -> Option<i64> {
         let offer = self.offers.iter().find(|offer| offer.item_id == item)?;
+        let pays = i64::from(offer.sell_price);
         let price = if buying {
             offer.buy_price
         } else if offer.buy_price == 0 {
-            offer.sell_price
+            pays
         } else {
-            offer.sell_price.min(offer.buy_price)
+            pays.min(offer.buy_price)
         };
         (price != 0).then_some(price)
     }
@@ -92,7 +94,7 @@ impl Storefront {
         self.dialogue_text_id
     }
 
-    pub fn offers(&self) -> impl Iterator<Item = (u32, u32)> + '_ {
+    pub fn offers(&self) -> impl Iterator<Item = (u32, i64)> + '_ {
         self.offers
             .iter()
             .filter(|offer| offer.buy_price > 0)
@@ -153,7 +155,7 @@ impl Storefront {
             .filter(|item| seen.insert(item.template_id))
             .map(|item| Offer {
                 item_id: item.template_id,
-                buy_price: item.price,
+                buy_price: i64::from(item.price),
                 sell_price: 0,
             })
             .collect();

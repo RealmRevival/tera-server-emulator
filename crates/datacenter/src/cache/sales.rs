@@ -62,8 +62,8 @@ impl RuntimeCatalog {
         let goods = tera_assets::all_merchant_items().map(|good| (good.item_id, good.buy_price));
         let configured = self.storefronts.iter().flat_map(Storefront::offers);
         for (item, price) in goods.chain(configured).filter(|&(_, price)| price > 0) {
-            let ask = asks.entry(item).or_insert(i64::from(price));
-            *ask = i64::from(price).min(*ask);
+            let ask = asks.entry(item).or_insert(price);
+            *ask = price.min(*ask);
         }
         SaleLimits { refused, asks }
     }

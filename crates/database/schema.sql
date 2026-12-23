@@ -522,6 +522,22 @@ CREATE TABLE IF NOT EXISTS character_skill_cooldowns (
     saved_at INTEGER NOT NULL,
     PRIMARY KEY (character_id, skill_id, charge)
 );
+-- Recipes a character has learned, when (Unix seconds), and whether it has marked them.
+CREATE TABLE IF NOT EXISTS character_recipes (
+    character_id INTEGER NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+    recipe_id INTEGER NOT NULL,
+    learned_at INTEGER NOT NULL,
+    marked INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (character_id, recipe_id)
+);
+
+CREATE TABLE IF NOT EXISTS character_professions (
+    character_id INTEGER NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+    profession_id INTEGER NOT NULL,
+    proficiency INTEGER NOT NULL,
+    PRIMARY KEY (character_id, profession_id)
+);
+
 -- Production points of an account and when they were last counted, in Unix seconds.
 CREATE TABLE IF NOT EXISTS account_production (
     account_name TEXT PRIMARY KEY,
