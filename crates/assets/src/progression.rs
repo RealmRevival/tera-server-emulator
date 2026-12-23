@@ -93,6 +93,34 @@ pub fn combining_uses_start(item: u32) -> Option<bool> {
         .copied()
 }
 
+fn etchings() -> &'static HashMap<u32, Vec<i32>> {
+    static TABLE: OnceLock<HashMap<u32, Vec<i32>>> = OnceLock::new();
+    TABLE.get_or_init(|| {
+        let mut table = HashMap::new();
+        for row in rows(crate::tables::ETCHINGS) {
+            let numbers = |column| row.text(column).split(',').map(|id| id.parse());
+            let effects: Vec<i32> = numbers(0).map(Result::unwrap).collect();
+            assert!(effects.len() <= ETCHING_EFFECTS);
+            table.extend(numbers(1).map(|item| (item.unwrap() as u32, effects.clone())));
+        }
+        table
+    })
+}
+
+/// The passivities that the etching `item` gives the gear it is put on, at most
+/// [`ETCHING_EFFECTS`] (`progression/etchings.tsv`). Empty for etchings nothing is known about.
+pub fn etching_passivities(item: u32) -> &'static [i32] {
+    etchings().get(&item).map_or(&[], Vec::as_slice)
+}
+
+/// The passivities of all etchings, some of them several times.
+pub fn etching_effects() -> impl Iterator<Item = i32> {
+    etchings().values().flatten().copied()
+}
+
+/// Effects of an etching that the client can show.
+pub const ETCHING_EFFECTS: usize = 4;
+
 /// `StatByLevel.expNeeded` is cumulative.
 /// Index zero is the starting XP at level one.
 fn xp_thresholds() -> &'static [i64] {

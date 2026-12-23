@@ -2,6 +2,7 @@
 //! What the item packets tell about the state of one item. The item list, the tooltip, the bank
 //! and the paperdoll take their lists from here, so what is new on items is added in one place.
 
+use tera_assets::ETCHING_EFFECTS;
 use tera_database::{Item, SOCKETS};
 use tera_datacenter::RuntimeCatalog;
 use tera_protocol::packets::{ItemCrystalEntry, ItemPassivityEntry, ItemPassivitySetEntry};
@@ -51,6 +52,20 @@ impl ItemDetails<'_> {
             ..Default::default()
         };
         (0..).zip(&item.state.options).map(entry).collect()
+    }
+
+    /// The effects of the etching and the seconds until each ends, 0 for good (not seen on
+    /// desktop) and in the places that are left.
+    pub fn etching(&self, now: i64) -> [(i32, i64); ETCHING_EFFECTS] {
+        let mut effects = [(0, 0); ETCHING_EFFECTS];
+        if let Some(etching) = self.0.state.etching {
+            let left = etching.ends_at.map_or(0, |end| (end - now).max(1));
+            let known = tera_assets::etching_passivities(etching.item);
+            for (place, &effect) in effects.iter_mut().zip(known) {
+                *place = (effect, left);
+            }
+        }
+        effects
     }
 
     /// Index of the option set that works.

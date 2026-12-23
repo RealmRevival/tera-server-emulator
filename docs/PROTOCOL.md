@@ -214,6 +214,10 @@ Read statically from the GF `115.02` client's writers and handlers; no desktop r
 - `S_TRADE_MESSAGE` prints a line in the window, in system message format. The client reads only the result of `S_TRADE_ACCEPT`; 1 closes the window.
 - The client ignores `S_ADD_TRADE_BAG`, `S_DEL_TRADE_BAG` and `S_TRADE_BAG_DONE`. The meaning of the fields in `S_SHOW_TRADE_LOG` and `S_SHOW_TRADE_ITEM` is unknown.
 
+## Etchings
+
+The client asks the player and sends an ordinary `C_USE_ITEM`: `ItemId` and `DbId` name the etching, `Target` the instance of the gear. `S_ENCHANT_SCROLL_RESULT` answers with a flag, the instance and the kind of the gear; the client reads only successes, so refusals come as system messages. `S_ITEMLIST` marks such gear with `HasEtching`. `S_SHOW_ITEM_TOOLTIP` has eight places for passivities and as many for the seconds left; the client treats the first four and the last four as two groups, of which the server fills the first. The `IMPRINT` packets do not belong here: their texts speak of gear resonance.
+
 ## Merchant basket
 
 GF 115.02 sends an eight-byte prefix and a linked list descriptor before the player and contract in `C_STORE_SELL_ADD_BASKET`. Each selection names a template, amount, pocket and slot. The 40-byte `C_STORE_SELL_DEL_BASKET` also names a pocket and slot. The server validates the batch against one inventory snapshot and rejects over-allocation across repeated slots. A partial removal reduces both the quoted amount and the quantity passed to settlement. The fixed section of `S_STORE_BASKET` is 48 bytes including the header. Buy rows start with template and quantity right after the links; sale rows also carry the inventory position. Pocket 0 is the bag and 1 the extra pocket.

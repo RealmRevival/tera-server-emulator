@@ -59,6 +59,12 @@ CREATE TABLE IF NOT EXISTS item_traits (
     masterwork INTEGER,
     bound_to INTEGER NOT NULL DEFAULT 0
 );
+-- The etching on a piece of gear, by its item, and when it ends in Unix seconds (NULL for good).
+CREATE TABLE IF NOT EXISTS item_etchings (
+    instance INTEGER PRIMARY KEY REFERENCES inventory_items(db_id) ON DELETE CASCADE,
+    item_id INTEGER NOT NULL CHECK(item_id > 0),
+    ends_at INTEGER
+);
 -- When an item ends, in Unix seconds. An item without a row lasts for good.
 CREATE TABLE IF NOT EXISTS item_ends (
     instance INTEGER PRIMARY KEY REFERENCES inventory_items(db_id) ON DELETE CASCADE,

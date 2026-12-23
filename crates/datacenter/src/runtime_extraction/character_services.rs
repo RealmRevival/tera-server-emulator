@@ -150,6 +150,9 @@ struct Passivity {
     /// `passiveTransSkillIdTo`.
     #[serde(skip_serializing_if = "Option::is_none")]
     replacement_skill: Option<u32>,
+    /// `passivityChangeTime`: seconds until it ends on an item.
+    #[serde(skip_serializing_if = "is_zero_i32")]
+    lasts_s: i32,
     /// `banSkillCategory`: skills of this category cannot be used.
     #[serde(skip_serializing_if = "Option::is_none")]
     banned_category: Option<i32>,
@@ -200,6 +203,7 @@ fn crests_and_passivities(
                 .flat_map(|perk| &perk.levels)
                 .flat_map(|level| level.effects.iter().map(|effect| effect.passivity)),
         )
+        .chain(tera_assets::etching_effects())
         .collect();
     // The lowest level at which an item teaches a glyph.
     let mut taught: HashMap<i32, i32> = HashMap::new();
@@ -284,6 +288,7 @@ fn crests_and_passivities(
                     replaced_skills: numbers(&row, "passiveTransSkillIdsFrom"),
                     replacement_skill: Some(row.number("passiveTransSkillIdTo"))
                         .filter(|&id| id > 0),
+                    lasts_s: row.integer("passivityChangeTime", 0),
                     banned_category: Some(row.integer("banSkillCategory", 0)).filter(|&id| id > 0),
                 },
             );

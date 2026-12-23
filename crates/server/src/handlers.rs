@@ -17,6 +17,8 @@ pub(crate) mod duel;
 pub(crate) mod dungeons;
 pub(crate) mod enchanting;
 pub(crate) mod ep;
+
+mod etching;
 pub(crate) mod evolution;
 pub(crate) mod expansion;
 pub(crate) mod fishing;

@@ -66,6 +66,7 @@ A test walks all 147 story quests through the server's own handlers (`the_main_s
 - [ ] The 16 glyphs that do nothing yet (`docs/STATUS.md`): overcharge damage, thralls and totems, the HP of held charges, a perfect evasion.
 - [ ] Glyphs on desktop: the window, sets, a glyph item, the notice after a level.
 - [x] Combining items outside of quests.
+- [x] Etchings on gear.
 - [x] Enhancement points from level 65 on: experience, points, 399 perks, pages.
 - [ ] Enhancement points on desktop: the window, a page, a reset item, the bar after a kill. Then the 12 effects of perks that do nothing yet, and auras that thralls carry (`docs/STATUS.md`).
 - [ ] Mystery merchants: a stock that changes, and limits per account.
@@ -171,6 +172,7 @@ Everything below passes headless or encrypted loopback tests but has not been co
 - [ ] The companion window: adopting a store pet, the list, summoning, swapping and dismissing, its return after a map change and login, and the view from a second client. Then the switch for Auto-Loot, the energy that falls, and food by a right click.
 - [ ] Companions beyond that: special storage, potions, eating by themselves, gathering and big fish, names, deleting, sorting and more storage; then partner skills, gifts, fusion, evolution and adventures.
 - [ ] Changing the bank page (`C_VIEW_WARE` has no send counter, unlike `C_PUT_WARE_ITEM` and `C_GET_WARE_ITEM`).
+- [ ] Put an ephemeral and a lasting etching on worn and on other gear: does the client ask first, and what do the tooltip and its time say?
 - [ ] Combine 20 Dark Shard Weapon Feedstock with a Honed Dark Shard Cohesion Arcane: does the bar run, and does the client ask first?
 - [ ] Sell loot and an enchanted weapon to a merchant: does the client show the same sum as the basket, and does it ask before the weapon and before gear with a crystal? If it does, gear with crystals can be sold.
 - [ ] The merchant basket, crafting, equipment upgrade and vault panels.

@@ -45,6 +45,7 @@ mod dungeon_visits;
 mod dungeon_waves;
 mod enchanting;
 mod ep;
+mod etching;
 mod fallback_usage;
 mod fishing;
 mod fixed_damage;

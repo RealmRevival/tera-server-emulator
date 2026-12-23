@@ -440,6 +440,10 @@ pub struct ItemCatalog {
     /// (`ItemData@storeSellable`); zero for those they take for nothing.
     #[serde(default, serialize_with = "serialize_ordered")]
     pub(crate) sell_prices: HashMap<u32, i64>,
+    /// The profile slot whose gear an etching is made for (`ItemData@enchantEquipPart` of
+    /// `combatItemType="EnchantSeal"`).
+    #[serde(default, serialize_with = "serialize_ordered")]
+    pub(crate) etchings: HashMap<u32, u32>,
     #[serde(skip)]
     use_effects: HashMap<u32, ItemUseEffect>,
     /// Items that open the village list (`combatItemType="TELEPORT_TO_VILLAGE"`).
@@ -616,6 +620,7 @@ impl ItemCatalog {
             class_masks: HashMap::new(),
             buy_prices: HashMap::new(),
             sell_prices: HashMap::new(),
+            etchings: HashMap::new(),
             equipment: equipment
                 .into_iter()
                 .map(|row| (row.item_id, row.item_level))
@@ -844,6 +849,12 @@ impl ItemCatalog {
 
     pub fn cooldown_group(&self, template: u32) -> Option<u32> {
         self.cooldown_groups.get(&template).copied()
+    }
+
+    /// The profile slot whose gear the etching `template` is made for; earrings and rings by
+    /// their first slot. `None` when it is no etching.
+    pub fn etching_slot(&self, template: u32) -> Option<u32> {
+        self.etchings.get(&template).copied()
     }
 
     /// The recipe that using `template` starts.

@@ -178,6 +178,8 @@ Server-side combat and world rules live in curated TSV tables in `assets/game` a
 - **Dungeons:** GF ships the dungeons of the matching window with levels, item level, coins and
   party, but neither where a dungeon begins nor where it lets players out, only the direction for
   some (`services/dungeon_places.tsv`).
+- **Etchings:** GF ships the items, their texts and the passivities, but not which passivities an
+  etching gives (`progression/etchings.tsv`).
 - **Travel:** GF ships where each scroll leads (the `Teleport` effect of its skill) and the
   Pegasus flight paths, but neither the towns of Safe Haven scrolls, nor which travel items are
   kept on use, nor the routes with their fees and levels. NPC teleports have names, conditions

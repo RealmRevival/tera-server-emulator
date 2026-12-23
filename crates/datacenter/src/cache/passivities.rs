@@ -70,6 +70,9 @@ pub(crate) struct Passivity {
     pub(crate) replaced_skills: Vec<u32>,
     #[serde(default)]
     pub(crate) replacement_skill: Option<u32>,
+    /// Seconds until it ends on an item; 0 for good.
+    #[serde(default)]
+    pub(crate) lasts_s: u32,
     /// Skills of this category cannot be used.
     #[serde(default)]
     pub(crate) banned_category: Option<i32>,
@@ -324,6 +327,8 @@ impl RuntimeCatalog {
             2 => f64::from(level) <= effect.condition_value,
             3 => f64::from(level) >= effect.condition_value,
             25 => effect.r#type == 168,
+            // Critical resistance works when its owner is hit, as it does anyway.
+            15 => effect.r#type == 7,
             _ => false,
         };
         (condition_ok
@@ -346,6 +351,13 @@ impl RuntimeCatalog {
                 matches!(effect.r#type, 1007..=1010) && effect.method == 2 && effect.condition == 25
             })
             .map(|effect| (effect.r#type as u16, effect.value))
+    }
+
+    /// How long the etching `item` lasts on gear, in seconds; `None` for good.
+    pub fn etching_time(&self, item: u32) -> Option<u32> {
+        let effects = tera_assets::etching_passivities(item).iter();
+        let times = effects.filter_map(|id| Some(self.passivities.get(id)?.lasts_s));
+        times.filter(|&time| time > 0).min()
     }
 
     /// The abnormality the owner of passivity `id` has to carry for it to work, such as a

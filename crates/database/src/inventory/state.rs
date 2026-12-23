@@ -5,7 +5,9 @@
 //! amount must take plain items only ([`Item::is_plain`], [`PLAIN`]).
 use super::{Item, lifetimes::ENDS_AT};
 use crate::Store;
-use rusqlite::{Connection, Result, Transaction, TransactionBehavior, params, types::Value};
+use rusqlite::{
+    Connection, OptionalExtension, Result, Transaction, TransactionBehavior, params, types::Value,
+};
 
 /// Sockets an item can have at most.
 pub const SOCKETS: usize = 5;
@@ -15,6 +17,7 @@ pub(crate) const STATEFUL: &str = "(EXISTS (SELECT 1 FROM equipment_wear WHERE i
     OR EXISTS (SELECT 1 FROM item_upgrades WHERE instance=db_id)
     OR EXISTS (SELECT 1 FROM item_crystals WHERE instance=db_id)
     OR EXISTS (SELECT 1 FROM item_options WHERE instance=db_id)
+    OR EXISTS (SELECT 1 FROM item_etchings WHERE instance=db_id)
     OR EXISTS (SELECT 1 FROM item_traits WHERE instance=db_id))";
 
 /// SQL condition on a row of `inventory_items`: its kind and amount say everything about it.
@@ -52,6 +55,14 @@ pub struct ItemTraits {
     pub bound_to: u32,
 }
 
+/// An etching on a piece of gear.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Etching {
+    pub item: u32,
+    /// In Unix seconds; `None` for good.
+    pub ends_at: Option<i64>,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ItemState {
     /// Filled sockets in their order.
@@ -61,6 +72,8 @@ pub struct ItemState {
     /// Passivities merged into the item from another one.
     pub merged: Vec<i32>,
     pub traits: ItemTraits,
+    /// Its etching, unless that has ended.
+    pub etching: Option<Etching>,
 }
 
 /// What a new item starts with.
@@ -158,7 +171,12 @@ fn insert_line(tx: &Connection, id: i64, set: usize, line: usize, passivity: i32
 }
 
 pub(super) fn write(tx: &Transaction<'_>, id: i64, state: &ItemState) -> Result<()> {
-    for table in ["item_crystals", "item_options", "item_traits"] {
+    for table in [
+        "item_crystals",
+        "item_options",
+        "item_traits",
+        "item_etchings",
+    ] {
         tx.execute(&format!("DELETE FROM {table} WHERE instance=?1"), [id])?;
     }
     for crystal in &state.crystals {
@@ -171,6 +189,9 @@ pub(super) fn write(tx: &Transaction<'_>, id: i64, state: &ItemState) -> Result<
         for (line, passivity) in lines.iter().enumerate() {
             insert_line(tx, id, set, line, *passivity)?;
         }
+    }
+    if let Some(etching) = state.etching {
+        set_etching(tx, id, etching)?;
     }
     let traits = state.traits;
     if traits != ItemTraits::default() {
@@ -190,6 +211,15 @@ pub(super) fn write(tx: &Transaction<'_>, id: i64, state: &ItemState) -> Result<
     Ok(())
 }
 
+/// Puts an etching on an instance, in place of an older one.
+pub(super) fn set_etching(tx: &Connection, id: i64, etching: Etching) -> Result<()> {
+    tx.execute(
+        "INSERT OR REPLACE INTO item_etchings(instance,item_id,ends_at) VALUES (?1,?2,?3)",
+        params![id, etching.item, etching.ends_at],
+    )?;
+    Ok(())
+}
+
 /// Reads the state of an instance.
 pub(crate) fn read(connection: &Connection, id: i64) -> Result<ItemState> {
     let mut state = ItemState {
@@ -205,6 +235,18 @@ pub(crate) fn read(connection: &Connection, id: i64) -> Result<ItemState> {
                 })
             })?
             .collect::<Result<_>>()?,
+        etching: connection
+            .prepare_cached(
+                "SELECT item_id,ends_at FROM item_etchings
+                 WHERE instance=?1 AND (ends_at IS NULL OR ends_at>server_time())",
+            )?
+            .query_row([id], |row| {
+                Ok(Etching {
+                    item: row.get(0)?,
+                    ends_at: row.get(1)?,
+                })
+            })
+            .optional()?,
         ..Default::default()
     };
     let mut lines = connection.prepare_cached(

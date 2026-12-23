@@ -9,7 +9,7 @@ use tera_datacenter::RuntimeCatalog;
 use tera_protocol::{opcode, packets::*, wire::Packet};
 
 use crate::{
-    handlers::{combining, currency_shop},
+    handlers::{combining, currency_shop, etching},
     inventory,
     persistence::{Database, with_database},
     quests::engine::{self, Progress, Scope},
@@ -291,6 +291,10 @@ async fn use_configured_item(
     )
     .await?
     {
+        return Ok(Some(frames));
+    }
+    let etching = etching::use_item(db.clone(), &catalog, visit, (item, id), request.Target);
+    if let Some(frames) = etching.await? {
         return Ok(Some(frames));
     }
     if let Some(frames) =

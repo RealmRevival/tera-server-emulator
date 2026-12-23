@@ -77,6 +77,7 @@ pub(crate) fn end_before_entry(
         .end_items(owner, |crystal| catalog.items.crystal_binds(crystal))
         .map_err(io::Error::other)?;
     store.end_skills(owner).map_err(io::Error::other)?;
+    store.end_etchings(owner).map_err(io::Error::other)?;
     let worn = ended.items.iter().any(|item| item.worn.is_some());
     let kinds = ended.items.iter().map(|item| item.template).collect();
     Ok((kinds, worn))
@@ -94,19 +95,21 @@ pub(crate) async fn tick(
     }
     let owner = visit.character().Id;
     let known = catalog.clone();
-    let (now, ended, items, forgotten, skills) = with_database(db.clone(), move |store| {
-        let look = |store: &mut Store| {
-            Ok((
-                store.clock().now(),
-                store.end_items(owner, |crystal| known.items.crystal_binds(crystal))?,
-                store.timed_items(owner)?,
-                store.end_skills(owner)?,
-                store.skill_ends(owner)?,
-            ))
-        };
-        look(store).map_err(|error: tera_database::StoreError| io::Error::other(error))
-    })
-    .await?;
+    let (now, ended, items, forgotten, skills, etchings) =
+        with_database(db.clone(), move |store| {
+            let look = |store: &mut Store| {
+                Ok((
+                    store.clock().now(),
+                    store.end_items(owner, |crystal| known.items.crystal_binds(crystal))?,
+                    store.timed_items(owner)?,
+                    store.end_skills(owner)?,
+                    store.skill_ends(owner)?,
+                    store.end_etchings(owner)?,
+                ))
+            };
+            look(store).map_err(|error: tera_database::StoreError| io::Error::other(error))
+        })
+        .await?;
     let next = items
         .iter()
         .map(|item| item.ends_at)
@@ -116,8 +119,8 @@ pub(crate) async fn tick(
     visit.lifetimes.look_at = Instant::now() + Duration::from_secs(next as u64);
 
     let mut frames = Vec::new();
-    if !ended.items.is_empty() {
-        let worn = ended.items.iter().any(|item| item.worn.is_some());
+    if !ended.items.is_empty() || etchings.is_some() {
+        let worn = ended.items.iter().any(|item| item.worn.is_some()) || etchings == Some(true);
         frames.extend(refresh_after_upgrade(db.clone(), catalog.clone(), visit, worn).await?);
     }
     if ended.mailed {

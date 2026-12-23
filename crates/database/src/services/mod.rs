@@ -283,6 +283,7 @@ impl Store {
             "DELETE FROM item_options WHERE instance=?1 AND set_index=?2",
             params![db_id, MERGED as u32],
         )?;
+        tx.execute("DELETE FROM item_etchings WHERE instance=?1", [db_id])?;
         if change.price < 0 || change_balance(&tx, owner, -change.price)?.is_none() {
             return Ok(EvolveOutcome::NoMoney);
         }

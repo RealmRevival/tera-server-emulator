@@ -261,6 +261,13 @@ fn read_items(
         if price > 0 && !items.untradable.contains(&id) {
             items.buy_prices.entry(id).or_insert(price);
         }
+        if row
+            .text("combatItemType")
+            .eq_ignore_ascii_case("EnchantSeal")
+            && let Some(slot) = part_slot(row.text("enchantEquipPart"))
+        {
+            items.etchings.entry(id).or_insert(slot);
+        }
         if row.flag("storeSellable") {
             let price = row.decimal("sellPrice").unwrap_or_default() as i64;
             items.sell_prices.entry(id).or_insert(price.max(0));

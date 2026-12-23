@@ -182,6 +182,7 @@ tables! {
     SKILL_POLISHING_EXP => "progression/skill_polishing_exp.tsv",
     SKILL_POLISHING_ITEMS => "progression/skill_polishing_items.tsv",
     COMBINING_STARTS => "progression/combining_starts.tsv",
+    ETCHINGS => "progression/etchings.tsv",
     EQUIPMENT_EVOLUTION => "progression/equipment_evolution.tsv",
     EXP_LEVEL_GAP => "progression/exp_level_gap.tsv",
     LEVELS => "progression/levels.tsv",

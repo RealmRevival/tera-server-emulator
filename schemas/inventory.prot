@@ -115,6 +115,13 @@ packet C_USE_ITEM {
     bool Unk4 = true;
 }
 
+# An etching was put on the gear `DbId` of kind `ItemId`. The client reads only successes.
+packet S_ENCHANT_SCROLL_RESULT {
+    bool Success;
+    uint64 DbId;
+    uint32 ItemId;
+}
+
 packet C_UNEQUIP_ITEM {
     stamp Stamp;
     uint64 GameId;

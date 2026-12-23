@@ -33,6 +33,7 @@ All notable changes to the TERA emulator. The format follows [Keep a Changelog](
 - Enhancement points (EP) from level 65 on: large monsters, Vanguard requests and items give experience, and the points buy perks that work in fights.
 - Monsters call for help with their skills, as many bosses do. Their helpers no longer pile up without end, and they leave when the fight is over.
 - Items combine outside of quests too: right-click the item that starts the recipe, for example to turn 20 Dark Shard Feedstock into an improved one.
+- Etchings work: use one on a weapon, armor or accessory from level 60 on, and its effect stays on the gear, for good or for three days.
 
 ### Changed
 - Custom catalogs have to be rebuilt; the launcher rebuilds the default one.

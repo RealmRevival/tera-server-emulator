@@ -47,9 +47,9 @@ pub use guilds::{
 };
 pub use inventory::{
     Combined, Container, Crystal, Detached, DismantleInput, DismantleOutcome, DismantleOutput,
-    EndedItems, ExpandOutcome, ExpansionCost, Item, ItemCondition, ItemSlot, ItemState, ItemTraits,
-    KeptItem, Landed, MoveItem, MoveOutcome, NewOptions, OpenedBox, OptionChange, OptionOutcome,
-    SOCKETS, Tackle, TimedItem, TradeItem, TradeOffer, TradeOutcome,
+    EndedItems, EtchOutcome, Etching, ExpandOutcome, ExpansionCost, Item, ItemCondition, ItemSlot,
+    ItemState, ItemTraits, KeptItem, Landed, MoveItem, MoveOutcome, NewOptions, OpenedBox,
+    OptionChange, OptionOutcome, SOCKETS, Tackle, TimedItem, TradeItem, TradeOffer, TradeOutcome,
 };
 pub use journal::SavedQuest;
 pub use parcels::{

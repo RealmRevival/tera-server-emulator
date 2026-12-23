@@ -485,7 +485,7 @@ Only desktop testers mark checkboxes. Source keys stay in Markdown comments. Unr
 
 ## State of single items (2026-12-22)
 
-- The database keeps crystals, options and flags per item instance. Unit tests cover every path that moves, merges, splits, sells, uses up, evolves or deletes an item; an encrypted scenario covers the merchant, mail and evolution refusals and a trip over the paperdoll, the bank and a new login. Crystals fill it; nothing fills options and flags yet.
+- The database keeps crystals, options and flags per item instance. Unit tests cover every path that moves, merges, splits, sells, uses up, evolves or deletes an item; an encrypted scenario covers the merchant, mail and evolution refusals and a trip over the paperdoll, the bank and a new login. Crystals, options, flags and etchings fill it.
 
 ## Adventure coins (2026-12-23)
 
@@ -648,6 +648,16 @@ Only desktop testers mark checkboxes. Source keys stay in Markdown comments. Unr
   A potable costs 0.5, 2 or 5 gold. Gear needs a repair only after a failed enchantment, for 319 to 4,250 gold at +0. So the prices of the client fit up to level 65.
 - **What makes the income at level 70:** the money of Vanguard requests, up to 30,000 gold a day, comes from the client data. Of what monsters drop, two items outweigh the rest. The **Sea of Honor Voyage Map (206884) sells for 50,000 gold** and makes most of what ordinary monsters bring, although only about one kill in 10,000 drops it. **Diamonds (369), 10,000 gold each,** make a boss such as Nightmare Desolarus worth about 12,600 gold a kill. Their prices are those of the client. Their chances are Inferred and stand in `assets/world/npc/loot/bags.tsv` (chance of a bag for each monster) and `assets/world/loot/items.tsv` (weight in the bag); that is where to change them.
 - Unit tests cover the rule, the transaction and the extraction. An encrypted scenario sells loot, an enchanted and bound sword, goods of the merchant and items without a price from both bags, and covers every refusal, forged requests and two commits at once. Unverified on desktop.
+
+## Etchings (2026-12-23)
+
+- An etching goes onto a piece of gear, worn or in the bag, and gives it up to three more effects: power, critical chance, attack speed, cooldowns, HP, healing, speed and others (catalog format 140, `progression/etchings.tsv`). It is used up. A newer one replaces the older, and evolving the gear removes it. It stays with the gear in the bag, the bank, a mail, a trade and over a logout, and goes with it when the gear is sold or dismantled.
+- Refused in the client's words: gear of another slot, gear below the level of the etching, unidentified gear, and gear or etchings in another window or in a trade. Nothing is used up then.
+- **Confirmed by the client data and texts:** slots, levels, effects, the three days of the ephemeral ones, that a new one replaces the old and that upgrading removes it. The reply is read in the client. **Inferred:** which effects belong to which etching. The client does not ship it, so each was compared with its text, number by number: 304 agree, and 8 do what their text says with an effect that adds nothing, with an HP bonus in two parts, or, for one (6527), with 1% attack speed that the text does not name. **Unverified on desktop:** the whole feature, above all how the tooltip shows the time; for lasting etchings the server sends 0.
+- The time of an ephemeral etching runs in real time, also while its owner is away. Its effects end at that moment, and it is taken off within ten seconds, outside of a fight.
+- **All 261 etchings that players can get work**, and so do all 262 that shops offer for tokens; 34 of those cost tokens that nobody can get yet. An ignored test checks on a GF catalog that everything on sale is known and that every effect changes something. 87 of the 399 are not known here, and nobody can get them: those that work by chance, those for the back, choices of several, and some for 15 or 30 days. Such an item stays and says that it cannot be used.
+- Critical resistance with the condition "when hit" (type 7, condition 15) counts now. Other gear has it too.
+- Unit tests cover the transaction, the end and the replacement. Encrypted scenarios cover worn gear and gear in the bag, the maximum HP with each etching, the tooltip, the end while playing, a logout and every refusal.
 
 ## Combining items (2026-12-23)
 - An item with a recipe (`ItemMixData`, catalog format 139) combines with a right-click, or when a material is dropped on it. The materials go and the result comes in one transaction, at the end of the client's bar (1 second for 770 recipes, 5 seconds for about 260), however early the client asks for it. Missing materials, a full bag, materials in another window or in a trade, and combining during a fight or on a mount are answered in the client's words and cost nothing. Everything is checked again at the end. Breaking off and logging out change nothing.

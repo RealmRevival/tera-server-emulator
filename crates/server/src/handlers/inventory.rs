@@ -153,6 +153,7 @@ impl Inventory<'_> {
                     ExtraPassivitySets: ItemDetails(&item).extra_sets(),
                     BoundToItem: ItemDetails(&item).bound_to(),
                     Enigma: ItemDetails(&item).unidentified(),
+                    HasEtching: item.state.etching.is_some(),
                     Id: item.template as i32,
                     DbId: item.db_id as u64,
                     OwnerId: self.owner as u64,
@@ -277,6 +278,8 @@ impl Inventory<'_> {
         if let Some((_, amount)) = offered {
             item.amount = amount;
         }
+        let now = self.db.clock().now();
+        let etching = ItemDetails(&item).etching(now);
         S_SHOW_ITEM_TOOLTIP {
             Crystals: ItemDetails(&item).crystals(),
             PassivitySets: ItemDetails(&item).option_sets(&self.catalog),
@@ -306,7 +309,15 @@ impl Inventory<'_> {
             } else {
                 String::new()
             },
-            SecRemaining: ItemDetails(&item).seconds_left(self.db.clock().now()),
+            SecRemaining: ItemDetails(&item).seconds_left(now),
+            Etching1: etching[0].0,
+            Etching2: etching[1].0,
+            Etching3: etching[2].0,
+            Etching4: etching[3].0,
+            EtchingSecRemaining1: etching[0].1,
+            EtchingSecRemaining2: etching[1].1,
+            EtchingSecRemaining3: etching[2].1,
+            EtchingSecRemaining4: etching[3].1,
             ..Default::default()
         }
         .encode()
