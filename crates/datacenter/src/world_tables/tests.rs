@@ -222,8 +222,10 @@ fn ordinary_monsters_stand_in_their_dungeons() {
     assert!(standing(3008, 3008) > 300);
     // Nightmare Lumikan, whose dungeon has no events.
     assert_eq!(standing(3204, 3204), 1);
-    // Held back, as they kill anybody at a stroke: only its twelve prison doors stand there.
-    assert_eq!(standing(2101, 2101), 12);
+    // Monsters like those of the land around it, and twelve prison doors.
+    assert_eq!(standing(2101, 2101), 43);
+    // The doors of a village are no monsters.
+    assert_eq!(standing(9739, 739), 0);
     // One of four kinds stands in each of these places, and somebody always does.
     let draws = |row: &&crate::EventTerritory| row.npcs.iter().any(|npc| npc.chance.is_some());
     let drawn: Vec<_> = territories.iter().filter(draws).collect();

@@ -59,8 +59,8 @@ pub use dungeon_events::{
     EventAbnormality, EventActionScript, EventFlag, EventGaugeChange, EventKillCount, EventMessage,
     EventMove, EventNpc, EventNpcAi, EventNpcState, EventPatternList, EventSound, EventStateToggle,
     EventTerritory, EventTerritoryKill, EventTerritoryNpc, EventTerritoryToggle, EventTimer,
-    EventTimerAction, EventTimerPoint, EventTurnAi, GaugeAction, GaugeCompare, NpcHpTrigger,
-    QuestStep, gauge_key,
+    EventTimerAction, EventTimerPoint, EventTurnAi, FLOOR_DRIFT, GaugeAction, GaugeCompare,
+    NpcHpTrigger, QuestStep, gauge_key,
 };
 pub use dynamic_geo::{DynamicGeo, GeoDoor, GeoShuttle, ShuttleStop};
 use flate2::{Compression, read::ZlibDecoder, write::ZlibEncoder};

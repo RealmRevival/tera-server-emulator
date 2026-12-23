@@ -9,6 +9,15 @@ use serde::{Deserialize, Serialize};
 
 use crate::QuestNpc;
 
+/// How far the floor may lie above or below the vertical bounds of a territory, which often end
+/// right on it. An emulator choice.
+pub const FLOOR_DRIFT: f32 = 50.0;
+/// Two places this far apart in height are on different storeys. An emulator choice.
+const STOREY: f32 = 200.0;
+/// How far outside its fence the client's map may show an NPC of a territory. An emulator choice:
+/// the only ones outside stand 250 away, and the nearest of another territory more than 350.
+const FENCE_DRIFT: f32 = 300.0;
+
 /// One event group of a zone (continent) and the tasks it runs in order.
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -489,7 +498,8 @@ impl EventTerritory {
     }
 
     /// Whether a placed NPC is the one of `row`: the same template within `distance` of its
-    /// place, or anywhere inside the fence if that place is random.
+    /// place, or anywhere inside the fence if that place is random. The client's map has whole
+    /// heights, so one that stands on the lower bound may lie just below it.
     pub fn stands_at(
         &self,
         row: &EventTerritoryNpc,
@@ -499,14 +509,35 @@ impl EventTerritory {
     ) -> bool {
         row.npc.key() == npc
             && ((row.x - xyz[0]).hypot(row.y - xyz[1]) <= distance
-                || (row.random || row.formation) && self.contains(xyz))
+                && (row.z - xyz[2]).abs() <= STOREY
+                || (row.random || row.formation) && self.is_level(xyz) && self.surrounds(xyz))
+    }
+
+    /// Whether an NPC of the client's map is one of this territory's: it stands at a place of
+    /// its kind, or right beside the fence.
+    pub fn owns(&self, npc: QuestNpc, xyz: [f32; 3]) -> bool {
+        self.npcs.iter().any(|row| {
+            self.stands_at(row, npc, xyz, 100.0)
+                || (row.random || row.formation)
+                    && row.npc.key() == npc
+                    && self.is_level(xyz)
+                    && crate::territory::fence_distance(&self.fence, xyz) <= FENCE_DRIFT
+        })
     }
 
     /// Whether `xyz` lies inside the fence and its vertical bounds.
     pub fn contains(&self, xyz: [f32; 3]) -> bool {
+        (self.min_z..=self.max_z).contains(&xyz[2]) && self.surrounds(xyz)
+    }
+
+    fn surrounds(&self, xyz: [f32; 3]) -> bool {
         self.fence.len() >= 3
-            && (self.min_z..=self.max_z).contains(&xyz[2])
             && crate::territory::fence_contains(self.fence.iter().map(|[x, y]| (*x, *y)), xyz)
+    }
+
+    /// Whether `xyz` is on the floor of the territory, give or take [`FLOOR_DRIFT`].
+    fn is_level(&self, xyz: [f32; 3]) -> bool {
+        (self.min_z - FLOOR_DRIFT..=self.max_z + FLOOR_DRIFT).contains(&xyz[2])
     }
 }
 
@@ -809,6 +840,103 @@ fn is_one(value: &u16) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_map_npc_just_below_its_territory_belongs_to_it() {
+        let territory: EventTerritory = serde_json::from_str(
+            r#"{"id": 1, "minZ": 2482.8127, "maxZ": 2738.9,
+                "fence": [[0.0, 0.0], [900.0, 0.0], [900.0, 900.0], [0.0, 900.0]],
+                "npcs": [
+                    {"npc": {"huntingZoneId": 2, "templateId": 7}, "x": 0.0, "y": 0.0, "z": 0.0,
+                        "random": true},
+                    {"npc": {"huntingZoneId": 2, "templateId": 8}, "x": 400.0, "y": 400.0,
+                        "z": 2490.0}]}"#,
+        )
+        .unwrap();
+        let npc = |template_id| QuestNpc {
+            hunting_zone_id: 2,
+            template_id,
+        };
+        let floor = [400.0, 400.0, 2482.0];
+        assert!(territory.stands_at(&territory.npcs[0], npc(7), floor, 50.0));
+        // Players still have to be inside.
+        assert!(!territory.contains(floor));
+        for (template, xyz, owned) in [
+            (7, floor, true),
+            (7, [-250.0, 400.0, 2482.0], true),
+            (7, [-350.0, 400.0, 2482.0], false),
+            (7, [400.0, 400.0, 2400.0], false),
+            (8, floor, true),
+            (8, [600.0, 400.0, 2482.0], false),
+            // The storey above.
+            (8, [400.0, 400.0, 2890.0], false),
+            (9, floor, false),
+        ] {
+            assert_eq!(
+                territory.owns(npc(template), xyz),
+                owned,
+                "{template} {xyz:?}"
+            );
+        }
+    }
+
+    #[test]
+    #[ignore = "requires a local GF catalog"]
+    fn no_monster_of_the_client_map_stands_beside_its_filled_territory() {
+        let path = std::env::var_os("TERA_TEST_CATALOG").map(std::path::PathBuf::from);
+        let path = path.unwrap_or_else(|| {
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/game_data")
+        });
+        let mut catalog = crate::RuntimeCatalog::load(&path).unwrap();
+        catalog.load_embedded_world_content().unwrap();
+        let events = catalog.combat.dungeon_events();
+        let (mut taken_over, mut doubles) = (0, Vec::<String>::new());
+        for &zone in events.placed.keys() {
+            let standing: Vec<_> = catalog.combat.standing_spawns(zone).collect();
+            taken_over += catalog.combat.spawns(zone).len() - standing.len();
+            for id in events.placed_territories(zone) {
+                let territory = events.territory(*id).unwrap();
+                let (low, high) = (territory.min_z - 5.0, territory.max_z + 5.0);
+                for row in &territory.npcs {
+                    doubles.extend(
+                        standing
+                            .iter()
+                            .filter(|spawn| {
+                                let [x, y, z] = spawn.xyz;
+                                spawn.npc == row.npc.key()
+                                    && if row.random || row.formation {
+                                        let fence = territory.fence.iter().map(|[x, y]| (*x, *y));
+                                        (low..=high).contains(&z)
+                                            && crate::territory::fence_contains(fence, spawn.xyz)
+                                    } else {
+                                        (row.x - x).hypot(row.y - y) <= 100.0
+                                            && (row.z - z).abs() <= 100.0
+                                    }
+                            })
+                            .map(|spawn| {
+                                format!("{zone}: {} {:?}", spawn.npc.template_id, spawn.xyz)
+                            }),
+                    );
+                }
+            }
+        }
+        println!("{taken_over} of the client's map come with their territories");
+        assert!(doubles.is_empty(), "{doubles:?}");
+        assert!(taken_over > 1_000);
+        // Dark Imps, 250 outside their fence, and Lokian Darkweavers that events bring.
+        for (zone, template) in [(3001, 2001), (3002, 12)] {
+            let key = QuestNpc {
+                hunting_zone_id: zone as u16,
+                template_id: template,
+            };
+            assert!(
+                !catalog
+                    .combat
+                    .standing_spawns(zone)
+                    .any(|spawn| spawn.npc == key)
+            );
+        }
+    }
 
     #[test]
     fn a_shared_territory_has_the_npcs_of_the_difficulty() {

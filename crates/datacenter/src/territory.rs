@@ -90,3 +90,16 @@ pub fn fence_contains(
     }
     inside
 }
+
+/// The horizontal distance from a place to the nearest side of a fence; endless without one.
+pub(crate) fn fence_distance(fence: &[[f32; 2]], [x, y, _]: [f32; 3]) -> f32 {
+    let sides = fence.iter().zip(fence.iter().cycle().skip(1));
+    sides
+        .map(|(a, b)| {
+            let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+            let along = (x - a[0]) * dx + (y - a[1]) * dy;
+            let share = (along / (dx * dx + dy * dy).max(f32::EPSILON)).clamp(0.0, 1.0);
+            (x - a[0] - dx * share).hypot(y - a[1] - dy * share)
+        })
+        .fold(f32::INFINITY, f32::min)
+}

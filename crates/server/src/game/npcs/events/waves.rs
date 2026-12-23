@@ -7,14 +7,11 @@
 //! all at once after the last member died. A territory counts as cleared when its last living
 //! NPC dies, whether some are due to come back or not. Removing NPCs clears nothing.
 
-use tera_datacenter::{EventTerritory, EventTerritoryNpc};
+use tera_datacenter::{EventTerritory, EventTerritoryNpc, FLOOR_DRIFT};
 
 use super::*;
 use crate::game::terrain;
 
-/// How far the floor may lie outside the vertical bounds of a territory, which often end right
-/// on it.
-const FLOOR_DRIFT: f32 = 50.0;
 /// Tries for a random place on open ground, and how many of them look for one with room.
 const PLACE_TRIES: usize = 100;
 const ROOMY_TRIES: usize = 12;
@@ -89,8 +86,7 @@ fn party_places(
 
 impl NpcRegistry {
     /// Starts the events of a space that just came to be: the territories that stand from the
-    /// start take over their placed NPCs and get the missing ones, then the `initialize` groups
-    /// run.
+    /// start are filled, then the `initialize` groups run.
     pub(in crate::game::npcs) fn open_events(
         &mut self,
         space: WorldSpace,
@@ -452,7 +448,7 @@ fn starting_point(zone: i32, catalog: &RuntimeCatalog, territory: &EventTerritor
         .dungeon_events()
         .authored_places(&hunting_zones)
         .chain(placed)
-        .filter(|xyz| (territory.min_z..=territory.max_z).contains(&xyz[2]))
+        .filter(|xyz| (territory.min_z - FLOOR_DRIFT..=territory.max_z).contains(&xyz[2]))
         .collect();
     let distance = |xyz: &&[f32; 3]| dist_sq_2d(**xyz, [x, y, 0.0]);
     let nearest = |places: &mut dyn Iterator<Item = &[f32; 3]>| {
@@ -460,7 +456,10 @@ fn starting_point(zone: i32, catalog: &RuntimeCatalog, territory: &EventTerritor
             .min_by(|a, b| distance(a).total_cmp(&distance(b)))
             .copied()
     };
-    if let Some(inside) = nearest(&mut known.iter().filter(|xyz| territory.contains(**xyz))) {
+    if let Some(inside) = nearest(&mut known.iter().filter(|xyz| {
+        let level = xyz[2].max(territory.min_z);
+        territory.contains([xyz[0], xyz[1], level])
+    })) {
         return inside;
     }
     let ground = terrain::ground_below(zone, [x, y, territory.max_z]);
