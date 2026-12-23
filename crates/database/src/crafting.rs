@@ -5,10 +5,10 @@
 use rusqlite::{OptionalExtension, Result, TransactionBehavior, params};
 
 use crate::{
-    ProductionRules, Store,
+    Container, ProductionRules, Store,
     inventory::{
         boxes::{fits_each, put},
-        changes::{consume_inventory_item, remove_items},
+        changes::{consume_inventory_item, remove_from},
     },
     production,
 };
@@ -163,7 +163,9 @@ impl Store {
             return Ok(Worked::TooFewPoints);
         };
         for &(item, amount) in work.materials {
-            if !remove_items(&tx, owner, item, amount)? {
+            // The client counts the bag and the extra pocket.
+            let left = remove_from(&tx, owner, Container::Inventory, item, amount)?;
+            if left > 0 && remove_from(&tx, owner, Container::Pocket, item, left)? > 0 {
                 return Ok(Worked::MissingMaterials);
             }
         }
@@ -196,7 +198,6 @@ impl Store {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::Container;
     use tera_protocol::packets::C_CREATE_USER;
 
     const DESIGN: u32 = 900;
@@ -323,5 +324,40 @@ mod tests {
         let made = db.craft(1, &last, RULES, Some(1)).unwrap();
         assert_eq!(made, done(12, 3, true));
         assert_eq!(held(&db, INGOT), 11);
+    }
+
+    #[test]
+    fn materials_come_from_the_extra_pocket_too() {
+        let mut db = store();
+        assert!(give(&mut db, DESIGN, 1));
+        db.learn_recipe(1, (DESIGN, None), 5).unwrap();
+        assert!(give(&mut db, ORE, 2));
+        let pocket = "UPDATE inventory_items SET container=101 WHERE item_id=?1";
+        db.connection.execute(pocket, [ORE]).unwrap();
+        assert!(give(&mut db, ORE, 1));
+        let all = |db: &Store| {
+            let sum = "SELECT COALESCE(SUM(amount),0) FROM inventory_items WHERE item_id=?1";
+            let sum = db
+                .connection
+                .query_row(sum, [ORE], |row| row.get::<_, u32>(0));
+            sum.unwrap()
+        };
+        let outcomes = [vec![(INGOT, 1)]];
+        let hungry = Work {
+            materials: &[(ORE, 4)],
+            ..work(&outcomes)
+        };
+        let refused = db.craft(1, &hungry, RULES, Some(0)).unwrap();
+        assert_eq!((refused, all(&db)), (Worked::MissingMaterials, 3));
+        let fed = Work {
+            materials: &[(ORE, 2)],
+            ..work(&outcomes)
+        };
+        assert!(matches!(
+            db.craft(1, &fed, RULES, Some(0)).unwrap(),
+            Worked::Done { .. }
+        ));
+        // The bag first, then the pocket.
+        assert_eq!((held(&db, ORE), all(&db)), (0, 1));
     }
 }

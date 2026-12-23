@@ -182,6 +182,29 @@ fn openers() -> impl Iterator<Item = (i32, i32, i32)> {
     (0..13 * 6 * 2).map(|n| (n % 13, n / 13 % 6, n / 78))
 }
 
+/// The work on `recipe` with an additive or without, criticals by their `chance`.
+fn work(recipe: &Recipe, additive: Option<u32>, chance: f64) -> Exchange {
+    let chance = chance.min(1.0);
+    let materials = recipe.materials.iter();
+    let materials = materials.map(|one| (one.item_id, f64::from(one.amount)));
+    let mut gives = vec![(
+        recipe.result_item_id,
+        (1.0 - chance) * f64::from(recipe.result_count),
+    )];
+    let critical = chance * f64::from(recipe.critical_count);
+    if recipe.critical_item_id == recipe.result_item_id {
+        gives[0].1 += critical;
+    } else if recipe.critical_item_id > 0 {
+        gives.push((recipe.critical_item_id, critical));
+    }
+    Exchange {
+        by: format!("craft {} with {additive:?}", recipe.id),
+        price: 0.0,
+        takes: materials.chain(additive.map(|item| (item, 1.0))).collect(),
+        gives,
+    }
+}
+
 /// Exchanges of several materials that players can repeat: every recipe, of all grades, without
 /// an additive and with each, with the average yield, criticals included.
 fn recipes(catalog: &RuntimeCatalog) -> Vec<Exchange> {
@@ -189,28 +212,84 @@ fn recipes(catalog: &RuntimeCatalog) -> Vec<Exchange> {
     for recipe in catalog.recipes() {
         let known = tera_assets::craft_result(recipe.id).critical_chance;
         let additives = tera_assets::additives(recipe.profession).filter(|_| known > 0.0);
-        let additives = additives.map(|(item, more)| (Some(item), known + more));
-        for (additive, chance) in std::iter::once((None, known)).chain(additives) {
-            let chance = chance.min(1.0);
-            let materials = recipe.materials.iter();
-            let materials = materials.map(|one| (one.item_id, f64::from(one.amount)));
-            let usual = (1.0 - chance) * f64::from(recipe.result_count);
-            let mut gives = vec![(recipe.result_item_id, usual)];
-            if recipe.critical_item_id == recipe.result_item_id {
-                gives[0].1 += chance * f64::from(recipe.critical_count);
-            } else if recipe.critical_item_id > 0 {
-                let critical = chance * f64::from(recipe.critical_count);
-                gives.push((recipe.critical_item_id, critical));
-            }
-            found.push(Exchange {
-                by: format!("craft {} with {additive:?}", recipe.id),
-                price: 0.0,
-                takes: materials.chain(additive.map(|item| (item, 1.0))).collect(),
-                gives,
-            });
-        }
+        found.push(work(recipe, None, known));
+        found.extend(additives.map(|(item, more)| work(recipe, Some(item), known + more)));
     }
     found
+}
+
+/// What one `item` takes that no merchant may sell: the gold for the goods of merchants in it, or
+/// what merchants pay for a found one, which can be nothing. And whether it takes any such goods.
+fn outlay(
+    catalog: &RuntimeCatalog,
+    costs: &HashMap<u32, f64>,
+    item: u32,
+    steps: u32,
+) -> (f64, bool) {
+    if let Some(&cost) = costs.get(&item) {
+        return (cost, true);
+    }
+    let found = catalog.merchant_pays(item, None).unwrap_or(0) as f64;
+    let mut recipes = catalog
+        .recipes()
+        .filter(|recipe| recipe.result_item_id == item);
+    if let Some(recipe) = recipes.next().filter(|_| steps > 0 && found == 0.0) {
+        let known = tera_assets::craft_result(recipe.id).critical_chance;
+        let work = work(recipe, None, known);
+        let made = work.gives[0].1;
+        let parts = work.takes.iter().map(|&(item, amount)| {
+            let (cost, bought) = outlay(catalog, costs, item, steps - 1);
+            (cost * amount / made, bought)
+        });
+        return parts.fold((0.0, false), |all, one| (all.0 + one.0, all.1 || one.1));
+    }
+    (found, false)
+}
+
+/// Tells what work brings beyond the [`outlay`] for its materials. Only production points and the
+/// finding of the materials limit this gold, so it is for people to judge.
+fn report_gains(catalog: &RuntimeCatalog, costs: &HashMap<u32, f64>, pays: impl Fn(u32) -> f64) {
+    let mut gains = Vec::new();
+    for recipe in catalog.recipes() {
+        let known = tera_assets::craft_result(recipe.id).critical_chance;
+        let work = work(recipe, None, known);
+        let (mut takes, mut bought) = (0.0, false);
+        for &(item, amount) in &work.takes {
+            let one = outlay(catalog, costs, item, 3);
+            takes += one.0 * amount / 10_000.0;
+            bought |= one.1;
+        }
+        let brings = work.gives.iter().map(|&(item, amount)| amount * pays(item));
+        let brings = brings.sum::<f64>() / 10_000.0;
+        let each = (brings - takes) / f64::from(recipe.production_points.max(1));
+        if each > 0.0 {
+            gains.push((bought, each, recipe, takes, brings));
+        }
+        for way in exchanges_of(catalog, recipe.result_item_id) {
+            for &(item, back) in way.gives.iter().filter(|_| way.by.starts_with("dismantle")) {
+                let taken = work.takes.iter().find(|taken| taken.0 == item);
+                if let Some(&(_, taken)) = taken.filter(|taken| back >= taken.1) {
+                    println!(
+                        "{}: {} gives {back:.1} of {item} back, the work takes {taken}",
+                        recipe.id, way.by
+                    );
+                }
+            }
+        }
+    }
+    gains.sort_by(|a, b| (a.0, b.1).partial_cmp(&(b.0, a.1)).unwrap());
+    for (bought, each, recipe, takes, brings) in gains {
+        println!(
+            "{} (grade {}) {}: {brings:.2} gold for {takes:.2}, {each:.2} a production point",
+            recipe.id,
+            recipe.grade,
+            if bought {
+                "with goods of merchants"
+            } else {
+                "from found materials only"
+            },
+        );
+    }
 }
 
 /// Everything that brings more gold than it costs. `costs` begins with what items cost that can
@@ -339,6 +418,7 @@ fn nothing_free_or_cheaper_turns_into_gold_in_the_client_catalog() {
     let found = machines(pays, ways, recipes.clone(), costs.clone(), &kit);
     assert!(found.is_empty(), "{}: {found:#?}", found.len());
 
+    report_gains(&catalog, &costs, pays);
     // Work with goods of merchants does not pay either for who found the other materials and
     // could sell them. Recipes of found things alone may.
     recipes.retain(|recipe| {

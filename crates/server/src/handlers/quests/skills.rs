@@ -126,6 +126,31 @@ pub(crate) async fn current_skills(
     .await
 }
 
+/// Those of `lessons` the character has had: recipes, and skills of that rank or a higher one.
+pub(crate) async fn known_lessons(
+    db: Database,
+    catalog: &Arc<RuntimeCatalog>,
+    visit: &Visit,
+    mut lessons: Vec<u32>,
+) -> io::Result<Vec<u32>> {
+    let skills = current_skills(db.clone(), catalog, visit).await?;
+    let owner = visit.character().Id;
+    let recipes = with_database(db, move |store| {
+        store.recipes(owner).map_err(io::Error::other)
+    })
+    .await?;
+    let knows = |lesson: u32, (id, active): (u64, bool)| {
+        let id = crate::combat::skill_template(id);
+        let rank = |id: u32| tera_datacenter::skill_rank_key(u64::from(id));
+        id == lesson || active && id > lesson && rank(id) == rank(lesson)
+    };
+    lessons.retain(|&lesson| {
+        recipes.iter().any(|known| known.id as u32 == lesson)
+            || skills.iter().any(|&skill| knows(lesson, skill))
+    });
+    Ok(lessons)
+}
+
 /// Handles `C_SKILL_LEARN_REQUEST`: validates level, prerequisite rank, and gold cost, persists
 /// the learned skill, broadcasts `S_SKILL_LEARN_RESULT` followed by skill list, inventory, and
 /// crest refreshes, and credits any quest condition task waiting for the skill.

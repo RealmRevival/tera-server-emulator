@@ -558,6 +558,13 @@ impl JournalTask {
             .collect()
     }
 
+    /// What a condition task wants learned: skills, or the recipe of a design.
+    pub fn lessons(&self) -> impl Iterator<Item = u32> + '_ {
+        let waits = self.kind() == TaskKind::ConditionLearnSkill;
+        let goals = self.objectives.iter().filter(move |_| waits);
+        goals.map(|goal| goal.skill_id).filter(|&id| id != 0)
+    }
+
     /// Objectives learning `skill_id` completes in a condition task.
     pub fn learned_skill_credits(&self, skill_id: u32) -> Vec<(i32, i32)> {
         if self.kind() != TaskKind::ConditionLearnSkill || skill_id == 0 {

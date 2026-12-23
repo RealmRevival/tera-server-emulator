@@ -1,7 +1,16 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 use super::*;
+use std::pin::Pin;
 
-pub async fn sync(
+type Synced<'a> = Pin<Box<dyn Future<Output = io::Result<Vec<Vec<u8>>>> + Send + 'a>>;
+
+/// Finishes tasks that need no action, and shows the work objects and movies of the others. A
+/// finished task leads back here for the next one, hence the box.
+pub fn sync(db: Database, catalog: Arc<RuntimeCatalog>, visit: &mut Visit) -> Synced<'_> {
+    Box::pin(sync_tasks(db, catalog, visit))
+}
+
+async fn sync_tasks(
     db: Database,
     catalog: Arc<RuntimeCatalog>,
     visit: &mut Visit,
@@ -10,8 +19,27 @@ pub async fn sync(
     let mut frames = Vec::new();
     let mut teleported = false;
 
-    // 1. Handle automatic Teleport (kind == 10) tasks first.
     let rows = quests::cached_journal(db.clone(), visit).await?;
+
+    // What the character learned before a task asks for it counts at once.
+    let active = rows.iter().filter(|row| !row.completed && row.step > 0);
+    let tasks = active.filter_map(|row| catalog.quest(row.id)?.task(row.step));
+    let lessons: Vec<u32> = tasks.flat_map(|task| task.lessons()).collect();
+    if !lessons.is_empty() {
+        let known = quests::skills::known_lessons(db.clone(), &catalog, visit, lessons).await?;
+        let credits = move |_, task: &tera_datacenter::JournalTask| {
+            let credits = known.iter().map(|&id| task.learned_skill_credits(id));
+            credits.flatten().collect()
+        };
+        let credited = quests::credit_objectives(db.clone(), catalog.clone(), visit, credits);
+        let credited = credited.await?;
+        // The next task of the quest went through all of this already.
+        if !credited.is_empty() {
+            return Ok(credited);
+        }
+    }
+
+    // 1. Handle automatic Teleport (kind == 10) tasks first.
 
     for row in rows.iter().filter(|r| !r.completed && r.step > 0) {
         let Some(quest) = catalog.quest(row.id) else {

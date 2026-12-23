@@ -90,3 +90,145 @@ async fn a_design_is_learned_and_its_goods_are_made() {
     drop(alice);
     server.await.unwrap();
 }
+
+/// Talks with `npc` and gives the first answer to each page until there is none.
+async fn talk(alice: &mut TestClient, npc: u64) {
+    alice.send(C_NPC_CONTACT { GameId: npc }).await;
+    let mut page = Some(alice.receive_next::<S_DIALOG>().await);
+    while let Some(open) = page {
+        let answer = C_DIALOG {
+            Id: open.Id,
+            Index: 1,
+            ..Default::default()
+        };
+        alice.send(answer).await;
+        let frames = alice.frames_so_far().await;
+        let mut pages = frames
+            .iter()
+            .filter(|frame| field_u16(frame, 2).unwrap() == S_DIALOG::OPCODE);
+        page = pages.next().map(|frame| S_DIALOG::decode(frame).unwrap());
+    }
+}
+
+/// "Santia's Workshop" (6383) from its first to its last task. Whoever `knows` the recipe before
+/// has nothing to learn in the fourth.
+async fn santias_workshop(knows: bool) {
+    const QUEST: i32 = 6_383;
+    const DESIGN: u32 = 204_207;
+    const INGOT: u32 = 206_814;
+    let temp = tempfile::tempdir().unwrap();
+    let db = empty_inventory_fixture(&temp.path().join("test.db"));
+    let file = |name: &str, text: &str| std::fs::write(temp.path().join(name), text).unwrap();
+    file(
+        "item_metadata.json",
+        r#"{"equipment":{},"categories":{},"cooldowns":{},
+            "max_stacks":{"206809":100,"204050":100,"206814":100}}"#,
+    );
+    file(
+        "crafting_recipes.json",
+        r#"[{"Id":204207,"CategoryId":2001,"ResultItemId":206814,"ResultCount":1,
+            "CriticalItemId":206814,"CriticalCount":2,"RequiredSkillId":21,
+            "RequiredProficiency":0,"Grade":0,"MostProficiency":500,"ProficiencyGain":2,
+            "ProductionPoints":10,"DesignItemId":204207,
+            "Materials":[{"ItemId":206809,"Amount":10},{"ItemId":204050,"Amount":15}]}]"#,
+    );
+    let visit = |id: i32, npc: u32, item: u32, amount: u32| {
+        format!(
+            r#"{{"Id":{id},"NextId":{},"Kind":1,"GrantedItems":[{{"ItemId":{item},"Amount":{amount}}}],
+            "Objectives":[{{"Targets":[{{"HuntingZoneId":63,"TemplateId":{npc}}}],"RequiredCount":1}}]}}"#,
+            id + 1
+        )
+    };
+    let tasks = [
+        visit(1, 1098, 206_809, 10),
+        visit(2, 1193, 204_050, 15),
+        visit(3, 1199, DESIGN, 1),
+        r#"{"Id":4,"NextId":5,"Kind":15,"Objectives":[{"RequiredCount":1,"SkillId":204207}]}"#
+            .into(),
+        r#"{"Id":5,"Kind":7,"RewardGroup":1,"ConsumedItems":[{"ItemId":206814,"Amount":1}],
+            "Objectives":[{"ItemId":206814,"RequiredCount":1,
+            "Targets":[{"HuntingZoneId":63,"TemplateId":1098}]}]}"#
+            .into(),
+    ];
+    file(
+        "quests.json",
+        &format!(
+            r#"[{{"QuestId":6383,"IsMission":false,"Rewards":[{{"Exp":0,"Money":70}}],"Tasks":[{}]}}]"#,
+            tasks.join(",")
+        ),
+    );
+    let actor = |template: u32, x: i32| {
+        format!(
+            r#"{{"Name":"{template}","Template":{{"HuntingZoneId":63,"TemplateId":{template}}},
+            "Position":{{"ZoneId":5,"X":{x},"Y":1253,"Z":-4410}},"Radius":350}}"#
+        )
+    };
+    let actors = [(1098, 16_260), (1193, 16_290), (1199, 16_320)].map(|(id, x)| actor(id, x));
+    file(
+        "gameplay.json",
+        &format!(r#"{{"QuestActors":[{}]}}"#, actors.join(",")),
+    );
+    if knows {
+        db.lock().grant_loot(1, DESIGN, 1, 0).unwrap().unwrap();
+        db.lock()
+            .learn_recipe(1, (DESIGN, None), DESIGN as i32)
+            .unwrap();
+    }
+    let start = tera_database::QuestStart {
+        id: QUEST,
+        step: 1,
+        target_count: 1,
+    };
+    assert!(db.lock().accept_quest(1, start).unwrap());
+    let mut catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
+    catalog
+        .load_gameplay_rules(&temp.path().join("gameplay.json"))
+        .unwrap();
+    let (address, server) = host_test_world(db.clone(), Arc::new(catalog), None, 1).await;
+    let mut alice = TestClient::connect(address, "first", 1).await;
+    let mut actors = std::collections::HashMap::new();
+    while actors.len() < 3 {
+        let npc = alice.receive_next::<S_SPAWN_NPC>().await;
+        actors.insert(npc.TemplateId as u32, npc.GameId);
+    }
+    let step = || db.lock().quest_journal(1).unwrap()[0].step;
+    for (at, npc) in [(1, 1098), (2, 1193), (3, 1199)] {
+        assert_eq!(step(), at);
+        talk(&mut alice, actors[&npc]).await;
+    }
+    if !knows {
+        assert_eq!(step(), 4);
+        let using = C_USE_ITEM {
+            ItemId: DESIGN,
+            ..Default::default()
+        };
+        alice.send(using).await;
+        alice.receive_next::<S_ARTISAN_RECIPE_LIST>().await;
+        alice.frames_so_far().await;
+    }
+    assert_eq!(step(), 5);
+
+    let work = C_START_PRODUCE {
+        Recipe: DESIGN as i32,
+        Additive: 0,
+    };
+    alice.send(work).await;
+    assert!(alice.receive_next::<S_END_PRODUCE>().await.Success);
+    talk(&mut alice, actors[&1098]).await;
+    assert!(db.lock().quest_journal(1).unwrap()[0].completed);
+    let bag = db.lock().items(1, Container::Inventory).unwrap();
+    let ingots = bag.iter().filter(|held| held.template == INGOT);
+    assert!(ingots.map(|held| held.amount).sum::<u32>() <= 1);
+    drop(alice);
+    server.await.unwrap();
+}
+
+#[tokio::test]
+async fn a_quest_waits_for_its_recipe() {
+    santias_workshop(false).await;
+}
+
+#[tokio::test]
+async fn a_recipe_known_before_the_quest_counts() {
+    santias_workshop(true).await;
+}

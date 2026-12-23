@@ -7,7 +7,7 @@ use std::{io, sync::Arc, time::Duration};
 
 use tera_assets::{Profession, additive_chance, constant, craft_result, professions};
 use tera_database::{Lesson, Work, Worked};
-use tera_datacenter::{Recipe, RuntimeCatalog};
+use tera_datacenter::{JournalTask, Recipe, RuntimeCatalog};
 use tera_protocol::{opcode, packets::*, wire::Packet};
 use tokio::time::Instant;
 
@@ -186,17 +186,20 @@ pub(crate) async fn use_design(
             .map_err(io::Error::other)
     })
     .await?;
-    let frames = match lesson {
-        Lesson::Missing => Vec::new(),
+    let mut frames = match lesson {
+        Lesson::Missing => return Ok(Some(Vec::new())),
         Lesson::Known => system_message("SMT_ALREADY_HAS_RECIPE", &[])?,
         Lesson::Learned => {
             let name = format!("@item:{}", recipe.result_item_id);
             let mut frames = lists(db.clone(), &catalog, visit).await?;
-            frames.extend(inventory::initial(db, catalog.clone(), visit).await?);
+            frames.extend(inventory::initial(db.clone(), catalog.clone(), visit).await?);
             frames.extend(system_message("SMT_LEARN_RECIPE", &[("Recipe", &name)])?);
             frames
         }
     };
+    let learned = id as u32;
+    let waiting = move |_, task: &JournalTask| task.learned_skill_credits(learned);
+    frames.extend(crate::quests::credit_objectives(db, catalog, visit, waiting).await?);
     Ok(Some(frames))
 }
 
