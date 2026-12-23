@@ -42,7 +42,14 @@ impl SpawnedNpc {
             territories: catalog.map(|catalog| catalog.combat.dungeon_events()),
             catalog,
         };
-        if self.next_attack_at.is_some_and(|at| now < at)
+        let ground = crate::npcs::dist_sq_2d(self.xyz, target_xyz).sqrt();
+        let arrived = self.combat_ai.arrive(ground, now);
+        if self.combat_ai.approach.is_some() {
+            // No trigger comes between: many order a step back, and it would never get there.
+            return false;
+        }
+        if arrived.is_none()
+            && self.next_attack_at.is_some_and(|at| now < at)
             && !self.combat_ai.has_queued()
             && !self.fire_trigger(target, &candidates, world, now)
         {
@@ -52,7 +59,10 @@ impl SpawnedNpc {
             Some(crate::npcs::LastAct::Due(skill)) => Some(skill),
             _ => None,
         };
-        let chosen = match last.or(self.repeated_skill.map(|(skill, _)| skill)) {
+        let chosen = match last
+            .or(self.repeated_skill.map(|(skill, _)| skill))
+            .or(arrived)
+        {
             Some(skill) => Chosen::Act(NpcAiAction::Skill(skill)),
             None => self.choose_work_for(target, &candidates, world, now),
         };
@@ -86,13 +96,16 @@ impl SpawnedNpc {
                 self.play_rotation(online, id, target_xyz, now);
                 return true;
             }
-            Chosen::Act(NpcAiAction::Move(_) | NpcAiAction::Event(_) | NpcAiAction::Spawn(_)) => {
-                return true;
-            }
+            Chosen::Act(
+                NpcAiAction::Move(_)
+                | NpcAiAction::Walk(_)
+                | NpcAiAction::Event(_)
+                | NpcAiAction::Spawn(_),
+            ) => return true,
             Chosen::Act(NpcAiAction::Skill(id)) => {
                 self.attack_skills.iter().find(|skill| skill.skill_id == id)
             }
-            Chosen::Wait => return false,
+            Chosen::Wait | Chosen::Approach => return false,
             Chosen::Pause => return true,
             Chosen::Rules => {
                 self.select_attack(dist, attack_range, player.map(|player| player.max_hp))

@@ -11,7 +11,8 @@ use std::{
 use tokio::time::Instant;
 
 use tera_datacenter::{
-    NpcAiAction, NpcAiCondition, NpcAiMove, PICK_FIRST, PICK_RANDOM, RuntimeCatalog,
+    NpcAiAction, NpcAiCondition, NpcAiMove, NpcAiWalk, PICK_FIRST, PICK_RANDOM, RuntimeCatalog,
+    WalkKind,
 };
 
 use crate::damage::Roll;
@@ -146,8 +147,12 @@ pub(super) struct CombatAiState {
     pub(super) new_target: bool,
     /// That player taunted it.
     pub(super) taunted: bool,
-    /// The scripted move leads to a fixed place of the dungeon.
-    walks_to_place: bool,
+    /// The walk under way goes on for any target.
+    keeps_walking: bool,
+    /// A walk after the target, and how near.
+    pub(super) following: Option<f32>,
+    /// The skill it has chosen and walks into the reach of.
+    pub(super) approach: Option<Approach>,
     /// Since when it has found nothing to do where it stands, and how near it comes for that.
     pub(super) at_a_loss: Option<(Instant, f32)>,
     /// It shoots, but something stands between it and its target.
@@ -209,6 +214,14 @@ const AT_A_LOSS: Duration = Duration::from_secs(1);
 /// How long nothing it could do has begun before a monster without a way to its target gives
 /// up. Longer than the pauses between attacks (emulator choice).
 const GIVE_UP_AFTER: Duration = Duration::from_secs(10);
+/// How long an NPC steps back from a target that comes after it, before it uses its skill all the
+/// same. An emulator choice.
+const STEPS_BACK_FOR: Duration = Duration::from_secs(5);
+/// How much nearer than its skill reaches a target may be before the NPC steps back.
+const NEAR_ENOUGH: f32 = 4.0;
+/// How far out a step may end, as a share of how far the NPC may stray from its place. The rest is
+/// for the attacks that follow, which carry it farther. An emulator choice.
+const ROOM_FOR_STEPS: f32 = 0.8;
 /// Most works a chain has.
 const LONGEST_CHAIN: u32 = 30;
 
@@ -270,6 +283,11 @@ impl AiWorld<'_> {
             .of(char_id)
             .with_health(player.hp, player.max_hp),
         )
+    }
+
+    /// Where the player looks.
+    fn facing(&self, char_id: i32) -> Option<i16> {
+        Some(self.online?.players.get(&char_id)?.heading)
     }
 
     /// The player or NPC a chain is aimed at, if it still can be a target.
@@ -394,7 +412,7 @@ impl CombatAiState {
     /// The fight is over: the NPC has nobody left to fight, or goes home. Another target, also
     /// after the death of the last one, or another pattern leaves everything as it is.
     pub(super) fn reset(&mut self) {
-        if self.started.is_some() || self.queued.is_some() || self.moving.is_some() {
+        if self.started.is_some() || self.queued.is_some() || self.is_walking() {
             let pending_event = self.pending_event.take();
             let gauges = std::mem::take(&mut self.gauges);
             *self = Self {
@@ -484,7 +502,7 @@ impl CombatAiState {
 
     /// Whether a scripted move is under way or a work waits.
     pub(super) fn is_busy(&self) -> bool {
-        self.moving.is_some() || self.has_queued()
+        self.is_walking() || self.has_queued()
     }
 
     /// Lets `work` run next, whatever its cooldown, conditions and range say.
@@ -538,10 +556,28 @@ impl CombatAiState {
         self.ignores_new_target || self.recent.is_empty()
     }
 
-    /// Whether the NPC is on its way to a fixed place. No new target stops it, although nothing
-    /// in the data says so: the scene that waits there would never play. An emulator choice.
-    pub(super) fn walks_to_a_place(&self) -> bool {
-        self.walks_to_place && self.moving.is_some()
+    fn is_walking(&self) -> bool {
+        self.moving.is_some() || self.following.is_some() || self.approach.is_some()
+    }
+
+    /// Whether the NPC is on a walk that no new target stops: one whose data says so, and any to
+    /// a fixed place, since the scene that waits there would never play. The latter is an
+    /// emulator choice.
+    pub(super) fn keeps_walking(&self) -> bool {
+        self.keeps_walking && self.is_walking()
+    }
+
+    /// The skill it walked for, if the target is in its reach now, `distance` away on the ground.
+    /// No time ends the walk: it goes on until the target is there, is another or is too far from
+    /// the NPC's place.
+    pub(super) fn arrive(&mut self, distance: f32, now: Instant) -> Option<u32> {
+        let approach = self.approach?;
+        let late = now >= approach.until;
+        if distance <= approach.reach && (late || distance >= approach.nearest - NEAR_ENOUGH) {
+            self.approach = None;
+            return Some(approach.skill);
+        }
+        None
     }
 
     /// Drops the rest of the chain and what waits behind it.
@@ -549,6 +585,7 @@ impl CombatAiState {
         self.linked = None;
         self.ended = None;
         self.pended.clear();
+        self.approach = None;
     }
 }
 
@@ -561,6 +598,18 @@ pub(super) enum Chosen {
     /// Stay put until the pause after the last attack is over.
     Pause,
     Act(NpcAiAction),
+    /// Walk into the reach of the chosen skill first.
+    Approach,
+}
+
+/// A chosen skill whose target is not in reach yet.
+#[derive(Clone, Copy)]
+pub(super) struct Approach {
+    skill: u32,
+    pub(super) reach: f32,
+    /// How near the target may be; it steps back from one that is nearer.
+    pub(super) nearest: f32,
+    until: Instant,
 }
 
 impl SpawnedNpc {
@@ -651,6 +700,7 @@ impl SpawnedNpc {
                 }),
                 NpcAiAction::Flee(_) => Some(fallback),
                 NpcAiAction::Move(_)
+                | NpcAiAction::Walk(_)
                 | NpcAiAction::Event(_)
                 | NpcAiAction::Social(_)
                 | NpcAiAction::Spawn(_)
@@ -698,7 +748,7 @@ impl SpawnedNpc {
     pub(super) fn choose_work(&mut self, distance: f32, now: Instant) -> Chosen {
         let ahead = TargetView {
             char_id: 0,
-            xyz: self.xyz,
+            xyz: [self.xyz[0] + distance, self.xyz[1], self.xyz[2]],
             distance,
             angle: self.heading,
             class: None,
@@ -812,6 +862,8 @@ impl SpawnedNpc {
         };
         let mut selected = None;
         let mut chained = false;
+        let mut distance_rate = None;
+        let stance = self.stance(world.facing(target.char_id));
         let was_linked = ended
             .filter(|_| self.combat_ai.links < LONGEST_CHAIN)
             .and_then(|work| profile.attack(work));
@@ -857,7 +909,12 @@ impl SpawnedNpc {
                     } else {
                         Some(target)
                     };
-                    selected = profile.attack(next.attack).filter(|_| aimed.is_some());
+                    selected = profile.attack(next.attack).filter(|next| {
+                        let to = aimed.map(|aimed| aimed.xyz);
+                        to.is_some_and(|to| {
+                            !stance.leads_away(next.action_for(enraged), to, &self.attack_skills)
+                        })
+                    });
                     chained = selected.is_some();
                     break;
                 }
@@ -881,21 +938,28 @@ impl SpawnedNpc {
             let drawn = works.iter().find(|(work, weight)| {
                 let action = work.action_for(enraged);
                 let range = match action {
-                    NpcAiAction::Skill(id) => skill_range(&self.attack_skills, id, fallback),
+                    NpcAiAction::Skill(id) => work_range(&self.attack_skills, work, id, fallback),
                     NpcAiAction::Flee(_) => fallback,
                     NpcAiAction::Move(_)
+                    | NpcAiAction::Walk(_)
                     | NpcAiAction::Event(_)
                     | NpcAiAction::Social(_)
                     | NpcAiAction::Spawn(_)
                     | NpcAiAction::Rotate(_) => f32::INFINITY,
                 };
                 weight.probability > 0.0
-                    && distance <= scaled_range(range, weight.distance_rate)
+                    && (work.walks_into_reach && !stance.stays
+                        || work
+                            .conditions
+                            .iter()
+                            .any(NpcAiCondition::asks_for_distance)
+                        || distance <= scaled_range(range, weight.distance_rate))
                     && self
                         .combat_ai
                         .work_ready
                         .get(&work.id)
                         .is_none_or(|&ready| now >= ready)
+                    && !stance.leads_away(action, target.xyz, &self.attack_skills)
                     && {
                         at.selected.set(None);
                         true
@@ -906,21 +970,31 @@ impl SpawnedNpc {
                     })
                     && self.wander_rng.unit() < f64::from(weight.probability)
             });
-            selected = drawn.map(|&(work, _)| work);
-            if selected.is_none()
-                && let Some(work) = profile.last_in(phase, enraged)
-            {
-                // Nothing can play: the last one does, unless it would strike the air. What takes
-                // no time heeds its cooldown, or it would play in every tick. A step (back, most
-                // of them) waits for its turn, as nothing leads back from it.
+            if let Some(&(work, weight)) = drawn {
+                selected = Some(work);
+                distance_rate = Some(weight.distance_rate);
+            } else if let Some(work) = profile.last_in(phase, enraged) {
+                // Nothing can play: the last one does, unless it would strike the air. A gesture or
+                // a step (back, most of them) heeds its cooldown and does not follow itself, or
+                // the monster would step back until it goes home.
                 let ready = self.combat_ai.work_ready.get(&work.id);
+                let again = self.combat_ai.recent.matches(true, work.id);
                 let plays = match work.action_for(enraged) {
                     NpcAiAction::Skill(id) => {
-                        let range = skill_range(&self.attack_skills, id, fallback);
-                        distance <= scaled_range(range, work.distance_rate)
+                        let range = work_range(&self.attack_skills, work, id, fallback);
+                        let reach = scaled_range(range, work.distance_rate);
+                        (distance <= reach || work.walks_into_reach && !stance.stays)
+                            && !stance.leads_away(
+                                work.action_for(enraged),
+                                target.xyz,
+                                &self.attack_skills,
+                            )
                     }
-                    NpcAiAction::Move(_) | NpcAiAction::Flee(_) => false,
-                    _ => ready.is_none_or(|&ready| now >= ready),
+                    action => {
+                        !again
+                            && ready.is_none_or(|&ready| now >= ready)
+                            && !stance.leads_away(action, target.xyz, &self.attack_skills)
+                    }
                 };
                 selected = plays.then_some(work);
                 aimed = Some(target);
@@ -966,8 +1040,11 @@ impl SpawnedNpc {
         self.combat_ai.ignores_new_target = profile.ignores_new_target || work.ignores_new_target;
         match action {
             NpcAiAction::Move(point) => {
-                self.combat_ai.moving = Some(self.move_destination(point));
-                self.combat_ai.walks_to_place = !point.relative;
+                self.combat_ai.moving = Some(stance.destination(point));
+                self.combat_ai.keeps_walking = point.ignores_new_target || !point.relative;
+            }
+            NpcAiAction::Walk(walk) => {
+                self.begin_walk(walk, aim.xyz, self.stance(world.facing(aim.char_id)));
             }
             NpcAiAction::Event(group) => {
                 self.combat_ai.pending_event = Some(group);
@@ -981,9 +1058,62 @@ impl SpawnedNpc {
                 self.combat_ai.spawns_started += 1;
                 self.combat_ai.finish_work();
             }
-            NpcAiAction::Skill(_) | NpcAiAction::Flee(_) => {}
+            NpcAiAction::Skill(id) => {
+                let rate = distance_rate.unwrap_or(work.distance_rate);
+                let range = work_range(&self.attack_skills, work, id, fallback);
+                let reach = scaled_range(range, rate);
+                let mut skills = self.attack_skills.iter();
+                let nearest = match skills.find(|skill| skill.skill_id == id) {
+                    Some(skill) if work.keeps_distance => scaled_range(skill.keeps_away(), rate),
+                    _ => 0.0,
+                };
+                let back = NpcAiAction::Walk(NpcAiWalk {
+                    kind: WalkKind::Apart,
+                    x: 0.0,
+                    y: 0.0,
+                    distance: nearest,
+                    spread: 0.0,
+                    ignores_new_target: false,
+                });
+                let stays = stance.leads_away(back, aim.xyz, &self.attack_skills);
+                let nearest = if stays { 0.0 } else { nearest };
+                let ground = super::dist_sq_2d(self.xyz, aim.xyz).sqrt();
+                let there = ground <= reach && ground >= nearest - NEAR_ENOUGH;
+                let walks = work.walks_into_reach && !stance.stays;
+                if walks && self.combat_ai.aimed.is_none() && !there {
+                    self.combat_ai.keeps_walking = false;
+                    self.combat_ai.approach = Some(Approach {
+                        skill: id,
+                        reach,
+                        nearest,
+                        until: now + STEPS_BACK_FOR,
+                    });
+                    return Chosen::Approach;
+                }
+            }
+            NpcAiAction::Flee(_) => {}
         }
         Chosen::Act(action)
+    }
+
+    /// Starts a walk that depends on the target at `at`.
+    fn begin_walk(&mut self, walk: NpcAiWalk, at: [f32; 3], stance: Stance) {
+        self.combat_ai.keeps_walking = walk.ignores_new_target;
+        let mut place = match walk.kind {
+            WalkKind::UpTo => {
+                let extra = self.wander_rng.unit() as f32 * walk.spread;
+                self.combat_ai.following = Some(walk.distance + extra);
+                return;
+            }
+            WalkKind::Beside => stance.beside(at, walk),
+            WalkKind::Apart => stance.apart(at, walk.distance),
+        };
+        if walk.spread > 0.0 {
+            let (sin, cos) = (self.wander_rng.unit() as f32 * 2.0 * PI).sin_cos();
+            let far = (self.wander_rng.unit() as f32).sqrt() * walk.spread;
+            place = [place[0] + cos * far, place[1] + sin * far, place[2]];
+        }
+        self.combat_ai.moving = Some(place);
     }
 
     /// Checks the short-term triggers and queues the work of the first that fires.
@@ -1064,8 +1194,13 @@ impl SpawnedNpc {
             selected: Cell::new(None),
         };
         let triggers = profile.triggers_in(phase, enraged);
+        let stance = self.stance(world.facing(target.char_id));
         let drawn = triggers.iter().find(|(trigger, probability)| {
-            self.combat_ai
+            let work = profile.attack(trigger.attack);
+            !work.is_some_and(|work| {
+                stance.leads_away(work.action_for(enraged), target.xyz, &self.attack_skills)
+            }) && self
+                .combat_ai
                 .trigger_ready
                 .get(&trigger.id)
                 .is_none_or(|&ready| now >= ready)
@@ -1101,8 +1236,54 @@ impl SpawnedNpc {
         true
     }
 
+    /// Steps back from a target at `at` that is nearer than the chosen skill asks for. `false` if
+    /// it is not.
+    pub(super) fn steps_back(&mut self, online: &Online, at: [f32; 3], distance: f32) -> bool {
+        let nearest = self.combat_ai.approach.map_or(0.0, |it| it.nearest);
+        if distance >= nearest - NEAR_ENOUGH {
+            return false;
+        }
+        let place = self.stance(None).apart(at, nearest);
+        if self.step_to(online, place)
+            && let Some(approach) = &mut self.combat_ai.approach
+        {
+            // There, or against a wall: it uses the skill from here.
+            approach.nearest = 0.0;
+        }
+        true
+    }
+
+    /// `faces`: where its target looks, if that is a player.
+    fn stance(&self, faces: Option<i16>) -> Stance {
+        Stance {
+            faces: faces.unwrap_or_default(),
+            xyz: self.xyz,
+            heading: self.heading,
+            scale: self.template.scale,
+            home: self.spawn_xyz,
+            leash_sq: self.leash_sq(),
+            stays: self.is_rooted() || self.own_run_speed(Instant::now()) <= 0,
+        }
+    }
+}
+
+/// Where an NPC stands and how far it may stray, for its steps.
+#[derive(Clone, Copy)]
+struct Stance {
+    xyz: [f32; 3],
+    heading: i16,
+    scale: f32,
+    home: [f32; 3],
+    leash_sq: f32,
+    /// It never leaves its place, so it uses only what reaches from there.
+    stays: bool,
+    /// Where its target looks.
+    faces: i16,
+}
+
+impl Stance {
     /// The point a scripted move walks to: fixed, or (forward, left, up) from the NPC.
-    fn move_destination(&self, point: NpcAiMove) -> [f32; 3] {
+    fn destination(&self, point: NpcAiMove) -> [f32; 3] {
         if !point.relative {
             return [point.x, point.y, point.z];
         }
@@ -1113,6 +1294,57 @@ impl SpawnedNpc {
             self.xyz[2] + point.z,
         ]
     }
+
+    /// The place of `walk` beside the target at `at`.
+    fn beside(&self, at: [f32; 3], walk: NpcAiWalk) -> [f32; 3] {
+        let (sin, cos) = (f32::from(self.faces) * (PI / 32_768.0)).sin_cos();
+        let forward = [cos * walk.x - sin * walk.y, sin * walk.x + cos * walk.y];
+        [at[0] + forward[0], at[1] + forward[1], at[2]]
+    }
+
+    /// The place `distance` away from `at`, on the line to where the NPC stands.
+    fn apart(&self, at: [f32; 3], distance: f32) -> [f32; 3] {
+        let away = [self.xyz[0] - at[0], self.xyz[1] - at[1]];
+        let length = away[0].hypot(away[1]);
+        let rate = if length > 1.0 { distance / length } else { 0.0 };
+        [at[0] + away[0] * rate, at[1] + away[1] * rate, at[2]]
+    }
+
+    /// Whether `action` is a step that would end so far from the NPC's place that it is about to go
+    /// home and be whole again. Such steps are left out, an emulator choice.
+    fn leads_away(
+        &self,
+        action: NpcAiAction,
+        target: [f32; 3],
+        skills: &[tera_datacenter::NpcAttackSkill],
+    ) -> bool {
+        let place = match action {
+            // Many steps back are skills. One that only goes forward ends at the target.
+            NpcAiAction::Skill(id) => {
+                let skill = skills.iter().find(|skill| skill.skill_id == id);
+                let motion = skill.map_or(&[][..], |skill| &skill.stage_anim_seqs);
+                let steps = motion.iter().flatten();
+                if steps.clone().all(|step| step.move_dir == 0) {
+                    return false;
+                }
+                steps.fold(self.xyz, |at, step| {
+                    let way = f32::from(self.heading.wrapping_add(step.move_dir));
+                    let (sin, cos) = (way * (PI / 32_768.0)).sin_cos();
+                    let far = step.distance.abs() * self.scale;
+                    [at[0] + cos * far, at[1] + sin * far, at[2]]
+                })
+            }
+            NpcAiAction::Move(point) if point.relative => self.destination(point),
+            NpcAiAction::Walk(walk) if walk.kind == WalkKind::Apart => {
+                self.apart(target, walk.distance + walk.spread)
+            }
+            NpcAiAction::Walk(walk) if walk.kind == WalkKind::Beside => self.beside(target, walk),
+            _ => return false,
+        };
+        let strays = super::dist_sq_2d(place, self.home);
+        let most = self.leash_sq * ROOM_FOR_STEPS * ROOM_FOR_STEPS;
+        strays > most && strays > super::dist_sq_2d(self.xyz, self.home)
+    }
 }
 
 fn skill_range(skills: &[tera_datacenter::NpcAttackSkill], id: u32, fallback: f32) -> f32 {
@@ -1122,6 +1354,21 @@ fn skill_range(skills: &[tera_datacenter::NpcAttackSkill], id: u32, fallback: f3
         .map(tera_datacenter::NpcAttackSkill::begins_within)
         .filter(|&range| range > 0.0)
         .unwrap_or(fallback)
+}
+
+/// How far away the target of `work` may be for its skill `id`. One it walks for reaches all the
+/// way.
+fn work_range(
+    skills: &[tera_datacenter::NpcAttackSkill],
+    work: &tera_datacenter::NpcAiAttack,
+    id: u32,
+    fallback: f32,
+) -> f32 {
+    let mut known = skills.iter();
+    match known.find(|skill| skill.skill_id == id && work.walks_into_reach) {
+        Some(skill) if skill.farthest() > 0.0 => skill.farthest(),
+        _ => skill_range(skills, id, fallback),
+    }
 }
 
 fn scaled_range(range: f32, rate: f32) -> f32 {

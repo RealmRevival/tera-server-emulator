@@ -191,7 +191,7 @@ impl SpawnedNpc {
         let taunted = std::mem::take(&mut self.combat_ai.taunted);
         if !std::mem::take(&mut self.combat_ai.new_target)
             || self.in_reaction(now)
-            || self.combat_ai.walks_to_a_place()
+            || self.combat_ai.keeps_walking()
         {
             return;
         }
@@ -234,6 +234,7 @@ impl SpawnedNpc {
             self.next_attack_at = None;
         }
         self.combat_ai.moving = None;
+        self.combat_ai.following = None;
     }
 
     /// Breaks off the running attack where the NPC stands, with the rest of its chain, and tells

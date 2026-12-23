@@ -20,6 +20,8 @@ const LONG: u32 = 9;
 
 fn work(id: u32, nexts: &[(u32, f32, bool)]) -> NpcAiAttack {
     NpcAiAttack {
+        walks_into_reach: false,
+        keeps_distance: false,
         id,
         action: NpcAiAction::Skill(1100 + id),
         anger_action: None,
@@ -490,6 +492,7 @@ fn a_walk_to_a_fixed_place_goes_on_for_any_target() {
             y: 0.0,
             z: 0.0,
             relative,
+            ignores_new_target: false,
         });
         let mut fight = Fight::new(vec![walk, work(2, &[])], Vec::new());
         fight.npc().add_aggro(1, 100.0);
@@ -768,4 +771,225 @@ fn a_gesture_as_the_last_work_heeds_its_cooldown() {
     assert!(matches!(first, Chosen::Act(NpcAiAction::Social(3))));
     fight.npc().combat_ai.cut_chain();
     assert!(matches!(fight.npc().choose_work(100.0, now), Chosen::Wait));
+}
+
+#[test]
+fn a_monster_walks_into_the_reach_of_the_skill_it_has_chosen() {
+    let mut near = work(1, &[]);
+    (near.probability, near.distance_rate, near.walks_into_reach) = (1.0, 0.1, true);
+    let near_work = near.clone();
+    let mut fight = Fight::new(vec![near], Vec::new());
+    fight.npc().add_aggro(1, 100.0);
+    let now = Instant::now();
+    assert!(matches!(
+        fight.npc().choose_work(400.0, now),
+        Chosen::Approach
+    ));
+    let state = &mut fight.npc().combat_ai;
+    assert_eq!(state.approach.unwrap().reach, 50.0);
+    assert_eq!(state.arrive(51.0, now), None);
+    assert_eq!(state.arrive(50.0, now), Some(1101));
+    assert!(state.approach.is_none());
+    // No time ends the walk.
+    assert!(matches!(
+        fight.npc().choose_work(400.0, now),
+        Chosen::Approach
+    ));
+    let state = &mut fight.npc().combat_ai;
+    assert_eq!(state.arrive(400.0, now + Duration::from_secs(60)), None);
+    assert!(state.approach.is_some());
+    // Whoever never leaves its place uses only what reaches from there.
+    fight.npc().combat_ai = CombatAiState::default();
+    fight.npc().template.run_speed = 0;
+    let far = fight.npc().choose_work(400.0, now);
+    assert!(matches!(far, Chosen::Wait));
+    let near = fight.npc().choose_work(50.0, now);
+    assert!(matches!(near, Chosen::Act(NpcAiAction::Skill(1101))));
+    // One that something else led to plays at once, as it can never walk there.
+    fight.npc().combat_ai.start_at_once(1);
+    let led = fight.npc().choose_work(400.0, now);
+    assert!(matches!(led, Chosen::Act(NpcAiAction::Skill(1101))));
+    let mut fight = Fight::new(vec![near_work], Vec::new());
+    fight.npc().add_aggro(1, 100.0);
+    // And it does walk: the player stands at 100 units.
+    fight.npc().combat_ai = CombatAiState::default();
+    assert_eq!(fight.begun(1), [1]);
+    let at = fight.npc().xyz;
+    assert!(at[0] > 40.0, "{at:?}");
+}
+
+#[test]
+fn the_reach_a_monster_walks_into_is_measured_on_the_ground() {
+    let mut near = work(1, &[]);
+    (near.probability, near.distance_rate, near.walks_into_reach) = (1.0, 0.1, true);
+    let mut fight = Fight::new(vec![near], Vec::new());
+    fight.npc().add_aggro(1, 100.0);
+    // On a ledge 45 units away and 150 above it; the skill reaches 50.
+    let from = fight.npc().xyz;
+    for player in fight.players.lock().players.values_mut() {
+        (player.x, player.y, player.z) = (from[0] + 45.0, from[1], 150.0);
+    }
+    assert_eq!(fight.begun(1), [1]);
+    assert_eq!(fight.npc().xyz, from);
+}
+
+#[test]
+fn a_work_that_asks_for_the_distance_itself_may_go_beyond_its_reach() {
+    let mut leap = work(1, &[]);
+    leap.probability = 1.0;
+    let begins = |conditions: Vec<NpcAiCondition>| {
+        let leap = NpcAiAttack {
+            conditions,
+            ..leap.clone()
+        };
+        let mut fight = Fight::new(vec![leap], Vec::new());
+        fight.npc().add_aggro(1, 100.0);
+        // Its skill reaches 500 units.
+        let from = fight.npc().xyz;
+        let to = [from[0] + 800.0, from[1], from[2]];
+        let target = TargetView::new(from, to, 800.0, None);
+        let world = AiWorld::default();
+        let chosen = fight
+            .npc()
+            .choose_work_for(target, &[], world, Instant::now());
+        matches!(chosen, Chosen::Act(NpcAiAction::Skill(1101)))
+    };
+    let farther = |value| NpcAiCondition::TargetDistance {
+        compare: tera_datacenter::Compare::Greater,
+        value,
+    };
+    assert!(!begins(Vec::new()));
+    assert!(begins(vec![farther(600.0)]));
+    assert!(!begins(vec![farther(900.0)]));
+    let or = |ways| vec![NpcAiCondition::Any(ways)];
+    assert!(begins(or(vec![vec![farther(600.0)], vec![farther(700.0)]])));
+    let mood = NpcAiCondition::InAnger(false);
+    assert!(!begins(or(vec![vec![farther(600.0)], vec![mood]])));
+}
+
+#[test]
+fn a_monster_steps_back_for_a_skill_that_keeps_its_distance() {
+    let mut far = work(1, &[]);
+    (far.probability, far.distance_rate) = (1.0, 0.8);
+    (far.walks_into_reach, far.keeps_distance) = (true, true);
+    let distance = |leash: f32| {
+        let mut fight = Fight::new(vec![far.clone()], Vec::new());
+        fight.npc().template.behavior.leash_range = leash;
+        fight.npc().add_aggro(1, 100.0);
+        assert_eq!(fight.begun(1), [1]);
+        let at = fight.npc().xyz;
+        (at[0] - 100.0).hypot(at[1] - 10.0)
+    };
+    // The skill reaches 500 units, the work asks for 0.8 of that, and the player stands at 100.
+    assert!((389.0..=401.0).contains(&distance(10_000.0)));
+    // It strikes from where it stands if it would leave its fight.
+    assert!(distance(300.0) < 110.0);
+}
+
+#[test]
+fn a_step_does_not_lead_a_monster_out_of_its_fight() {
+    let mut back = work(1, &[]);
+    back.probability = 1.0;
+    back.action = NpcAiAction::Move(tera_datacenter::NpcAiMove {
+        x: -300.0,
+        y: 0.0,
+        z: 0.0,
+        relative: true,
+        ignores_new_target: false,
+    });
+    let steps = |leash: f32| {
+        let mut fight = Fight::new(vec![back.clone()], Vec::new());
+        fight.npc().template.behavior.leash_range = leash;
+        fight.npc().xyz[0] = -100.0;
+        fight.npc().heading = 0;
+        let chosen = fight.npc().choose_work(100.0, Instant::now());
+        matches!(chosen, Chosen::Act(NpcAiAction::Move(_)))
+    };
+    // It would end 460 units from its place. A fifth of the way it may stray is left for attacks.
+    assert!(steps(600.0));
+    assert!(!steps(500.0));
+    // The same for a step that is linked to an attack: the chain ends there.
+    let after_an_attack = |leash: f32| {
+        let mut back = back.clone();
+        (back.id, back.probability) = (2, 0.0);
+        let mut fight = Fight::new(vec![work(1, &[(2, 1.0, false)]), back], Vec::new());
+        let npc = fight.npc();
+        npc.template.behavior.leash_range = leash;
+        (npc.xyz[0], npc.heading) = (-100.0, 0);
+        npc.combat_ai.start_at_once(1);
+        let now = Instant::now();
+        assert!(matches!(
+            npc.choose_work(100.0, now),
+            Chosen::Act(NpcAiAction::Skill(1101))
+        ));
+        npc.combat_ai.finish_work();
+        let next = npc.choose_work(100.0, now);
+        matches!(next, Chosen::Act(NpcAiAction::Move(_)))
+    };
+    assert!(after_an_attack(600.0));
+    assert!(!after_an_attack(500.0));
+    // Many steps back are skills that only move their caster.
+    let as_a_skill = |leash: f32, way: i16| {
+        let mut leap = work(1, &[]);
+        leap.probability = 1.0;
+        let mut fight = Fight::new(vec![leap], Vec::new());
+        let npc = fight.npc();
+        npc.template.behavior.leash_range = leash;
+        (npc.xyz[0], npc.heading) = (-100.0, 0);
+        let mut skills = npc.attack_skills.to_vec();
+        skills[0].stage_anim_seqs = vec![vec![tera_datacenter::SkillAnimSeq {
+            duration_ms: 100,
+            xy_rate: 1.0,
+            z_rate: 1.0,
+            distance: 300.0,
+            move_dir: way,
+            pace: Default::default(),
+        }]];
+        npc.attack_skills = skills;
+        let chosen = npc.choose_work(100.0, Instant::now());
+        matches!(chosen, Chosen::Act(NpcAiAction::Skill(1101)))
+    };
+    assert!(as_a_skill(600.0, i16::MAX));
+    assert!(!as_a_skill(500.0, i16::MAX));
+    // Forward it goes to its target.
+    assert!(as_a_skill(500.0, 0));
+}
+
+#[test]
+fn walks_that_depend_on_the_target_end_where_they_should() {
+    let walk = |kind, x, y, distance| {
+        NpcAiAction::Walk(NpcAiWalk {
+            kind,
+            x,
+            y,
+            distance,
+            spread: 0.0,
+            ignores_new_target: true,
+        })
+    };
+    let begin = |action| {
+        let mut first = work(1, &[(2, 1.0, false)]);
+        (first.probability, first.action) = (1.0, action);
+        let mut fight = Fight::new(vec![first, work(2, &[])], Vec::new());
+        fight.players.lock().players.get_mut(&1).unwrap().heading = 16_384;
+        fight.npc().add_aggro(1, 100.0);
+        assert_eq!(fight.ended(), None);
+        fight
+    };
+    // The wolf stands at the origin and the player at 100, 10, facing along y.
+    let mut fight = begin(walk(WalkKind::Beside, 50.0, 0.0, 0.0));
+    let place = fight.npc().combat_ai.moving.unwrap();
+    assert!((place[0] - 100.0).abs() < 1.0 && (place[1] - 60.0).abs() < 1.0);
+    let mut fight = begin(walk(WalkKind::Apart, 0.0, 0.0, 201.0));
+    let place = fight.npc().combat_ai.moving.unwrap();
+    let away = (place[0] - 100.0).hypot(place[1] - 10.0);
+    assert!((away - 201.0).abs() < 1.0 && place[0] < -50.0, "{place:?}");
+    // No new target stops these, and the linked work follows.
+    fight.npc().add_aggro(2, 1_000.0);
+    assert_eq!(fight.ended(), None);
+    assert!(fight.npc().combat_ai.moving.is_some());
+    let mut fight = begin(walk(WalkKind::UpTo, 0.0, 0.0, 60.0));
+    assert!(fight.npc().combat_ai.following.is_some());
+    assert_eq!(fight.begun(1), [2]);
+    assert!(fight.npc().xyz[0] > 40.0);
 }

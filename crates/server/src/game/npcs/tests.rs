@@ -416,6 +416,8 @@ fn authored_attack_checks_range_time_and_work_cooldown() {
     npc.template.behavior.combat_ai = Some(NpcCombatAi {
         ignores_new_target: false,
         attacks: vec![NpcAiAttack {
+            walks_into_reach: false,
+            keeps_distance: false,
             id: 8,
             action: NpcAiAction::Flee(350.0),
             anger_action: None,
@@ -478,6 +480,8 @@ fn combat_ai_uses_anger_skill_when_enraged_and_checks_angle_and_class() {
         ignores_new_target: false,
         attacks: vec![
             NpcAiAttack {
+                walks_into_reach: false,
+                keeps_distance: false,
                 id: 1,
                 action: NpcAiAction::Skill(3104),
                 anger_action: Some(NpcAiAction::Skill(2104)),
@@ -501,6 +505,8 @@ fn combat_ai_uses_anger_skill_when_enraged_and_checks_angle_and_class() {
                 ignores_new_target: false,
             },
             NpcAiAttack {
+                walks_into_reach: false,
+                keeps_distance: false,
                 id: 2,
                 action: NpcAiAction::Skill(3101),
                 anger_action: Some(NpcAiAction::Skill(2101)),
@@ -596,6 +602,8 @@ fn large_monster() -> NpcRegistry {
     registry.gm_spawn(&online.lock(), &catalog, space, (key, 1), place);
     let npc = registry.npcs.values_mut().next().unwrap();
     let work = |id, skill| NpcAiAttack {
+        walks_into_reach: false,
+        keeps_distance: false,
         id,
         action: NpcAiAction::Skill(skill),
         anger_action: None,
@@ -792,6 +800,8 @@ fn a_party_death_can_start_anger_mode_and_anger_casts_the_change_skill_first() {
     npc.template.behavior.combat_ai = Some(NpcCombatAi {
         ignores_new_target: false,
         attacks: vec![NpcAiAttack {
+            walks_into_reach: false,
+            keeps_distance: false,
             id: 1,
             action: NpcAiAction::Skill(1101),
             anger_action: None,
@@ -1986,6 +1996,8 @@ fn hp_patterns_and_pattern_list_changes_pick_the_work_weights() {
     let id = *registry.npcs.keys().next().unwrap();
     let npc = registry.npcs.get_mut(&id).unwrap();
     let work = |id, skill, probability| NpcAiAttack {
+        walks_into_reach: false,
+        keeps_distance: false,
         id,
         action: NpcAiAction::Skill(skill),
         anger_action: None,
@@ -2050,6 +2062,8 @@ fn active_rotate_works_turn_the_npc_and_wait_for_the_turn() {
     npc.template.behavior.combat_ai = Some(NpcCombatAi {
         ignores_new_target: false,
         attacks: vec![NpcAiAttack {
+            walks_into_reach: false,
+            keeps_distance: false,
             id: 28,
             action: NpcAiAction::Rotate(5),
             anger_action: None,
