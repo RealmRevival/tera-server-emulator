@@ -26,6 +26,7 @@ All notable changes to the TERA emulator. The format follows [Keep a Changelog](
 - The page of a Vanguard request for a dungeon shows how often you have cleared it.
 - Pets and partners can be given a name and let go.
 - Pets and partners use potions for you and eat by themselves, as you set it in their windows.
+- The daily Vanguard request for shells from the fisheries of Exodor (level 70) is handed out.
 
 ### Changed
 - 194 monsters use their own attack patterns instead of all their attacks in turn, among them Berylheart, Gulsig, Terkasia, Kelsaik and other bosses of the main story and of dungeons. Berylheart calls imps that heal: kill them on their way.

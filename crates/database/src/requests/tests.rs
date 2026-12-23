@@ -101,6 +101,48 @@ fn a_ready_request_pays_and_counts_once() {
     assert_eq!((other.today(), other.reported.len()), (0, 0));
 }
 
+/// The report takes ten shells, over several stacks, and what is left of them when some are gone.
+/// More than it asks for stay.
+#[test]
+fn a_report_takes_what_is_left_of_the_gathered_items() {
+    const SHELL: u32 = 46_734;
+    for (stacks, left) in [
+        (&[10][..], 0),
+        (&[4, 6], 0),
+        (&[3], 0),
+        (&[], 0),
+        (&[8, 7], 5),
+    ] {
+        let mut store = store();
+        store.limit_stacks(|_| 10).unwrap();
+        hold(&mut store, 1, TODAY, 2);
+        for (slot, amount) in (1..).zip(stacks) {
+            store
+                .connection
+                .execute(
+                    "INSERT INTO inventory_items (character_id,item_id,container,slot,amount)
+                     VALUES (1,?1,0,?2,?3)",
+                    (SHELL, slot, amount),
+                )
+                .unwrap();
+        }
+        let mut asked = report(&[]);
+        asked.effects.items = vec![crate::QuestItemChange {
+            item: SHELL,
+            amount: -10,
+            mode: crate::QuestItemMode::DiscardOwned,
+        }];
+        let paid = store.report_request(1, TODAY, &asked).unwrap();
+        assert!(paid.is_some(), "{stacks:?}");
+        assert_eq!(copies(&store, 1, SHELL), left, "{stacks:?}");
+        // The second of two reports takes and pays nothing.
+        store.set_reputation(1, 609, 0).unwrap();
+        assert_eq!(store.report_request(1, TODAY, &asked).unwrap(), None);
+        assert_eq!(copies(&store, 1, SHELL), left, "{stacks:?}");
+        assert_eq!(store.reputations(1).unwrap(), [(609, 0)]);
+    }
+}
+
 #[test]
 fn a_refused_reward_leaves_the_request() {
     let mut store = store();

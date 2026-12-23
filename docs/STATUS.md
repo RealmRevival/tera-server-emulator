@@ -553,7 +553,7 @@ Only desktop testers mark checkboxes. Source keys stay in Markdown comments. Unr
   |---|---|---|---|
   | 65 | 0 to 1 of 1 | 0 to 1 (9809) | 1 to 5 |
   | 68 | 0 to 7 of 7 | 0 to 1 (9809) | 1 to 9 |
-  | 70 | 0 to 21 of 21 | 0 to 1 (9809); 2 at +1, 3 at +3, 5 at +6, 6 at +9 | 1 to 9; 14 at +9 |
+  | 70 | 0 to 21 of 21 | 0 to 1 (9809); 2 at +1, 3 at +3, 5 at +6, 6 at +9 | 1 to 10; 16 at +9 |
 
   Meeting the rules is not a way in: 3030, 3103, 3126, 3202 and 3203 have no boss in the world, and others no entrance that stands. Matching asks for a full party unless `TERA_SMALL_PARTIES=1`; the teleportals outside let anybody in who meets the rules. Those of 9809, 9794, 3027 and 3036 (191:1502, 172:1072, 38:1502, 191:1505) come with the villagers of the towns, those of 9920 and 9068 (63:1404, 183:9000) stand where the client's territories have them. The list of 183:9000 is **Inferred** from its number.
 
@@ -691,8 +691,10 @@ Only desktop testers mark checkboxes. Source keys stay in Markdown comments. Unr
 
 ## Vanguard requests (2026-12-23)
 
-- Catalog format 117 carries `EventMatching`: 171 requests with their quests, levels, item level, places and pay, the limits of a day and the weekly bonus. **87 are handed out, and all of them can be finished**: 48 field hunts (27 with full, 21 with reduced pay), ten fish (98351: once a day from level 65, for 500 gold, 20 Angler Tokens, five Red Angleworms and a box of materials), 36 in dungeons, 15 of them only through the matching window (800003, 1101, 2101, 2127, 2147, 2157, 2171, 2180 and their reduced ones), and Celestial Arena (98301, 98302).
-- Held back, by the data: 33 whose monsters stand in dungeons no journey leads to, among them Echoes of Aranea (98311, 98312), which the data calls field hunts; 51 that need battlegrounds (36), festivals (8), Guardian Legion missions (4), gathering, or monsters that stand nowhere (2330, 92330). A new entrance opens the first kind by itself.
+- Catalog format 117 carries `EventMatching`: 171 requests with their quests, levels, item level, places and pay, the limits of a day and the weekly bonus. **90 are handed out, and all of them can be finished**: 48 field hunts (27 with full, 21 with reduced pay), ten fish (98351: once a day from level 65, for 500 gold, 20 Angler Tokens, five Red Angleworms and a box of materials), ten shells from the fisheries of Exodor (98359: once a day at level 70 from item level 446 on), 38 in dungeons, 15 of them only through the matching window (800003, 1101, 2101, 2127, 2147, 2157, 2171, 2180 and their reduced ones), and Celestial Arena (98301, 98302).
+- Held back, by the data: 31 whose monsters stand in dungeons no journey leads to, among them Echoes of Aranea (98311, 98312), which the data calls field hunts; 42 that need battlegrounds (36), Guardian Legion missions (4), or monsters that stand nowhere (2330, 92330). A new entrance opens the first kind by itself.
+- **Held back by our choice: the eight requests of festivals** (7001 to 7004 and their reduced copies 97001 to 97004, levels 50 to 70). Their texts in the client name the Festival of the Sun, the Castanica Beach Party and the Harvest Festival, and nobody knows when a festival should end. `services/festival_requests.tsv` lists them, and **deleting a row opens the request**. An ignored test has finished 7001, 7002, 7003 and their copies that way; 7004 needs taproots besides, whose places GF does not ship.
+- **Requests for plants** count each pick, and the report takes what was gathered, as GF's data says. **An emulator choice:** it also accepts fewer when some were thrown away. The shells can neither be sold nor traded, so nobody gains by it, and nobody is left with a finished request that cannot be reported.
 - **Dungeon requests level fast, and that is what GF ships.** The server changes nothing about it. `repeat` brings them back after each report, their dungeons have no daily limit, a run costs 40 adventure coins, and each new level fills those. So coins hold nobody up before level 65. The reduced requests (from 810001 on) pay the same experience up to 810008.
 
   | Request | Levels | One report, in levels, at the lowest and highest | Reports for all its levels |

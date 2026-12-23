@@ -28,6 +28,7 @@ mod side_quests;
 mod crafting;
 mod gear;
 mod portals;
+mod requests;
 mod tasks;
 mod walker;
 mod ways;

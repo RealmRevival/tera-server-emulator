@@ -11,8 +11,8 @@ mod reputation;
 use std::{io, sync::Arc, time::Duration};
 
 use tera_database::{
-    NewParcel, PaidItems, QuestEffects, QuestStart, ReputationPay, RequestReport, RequestState,
-    SavedQuest, Store,
+    NewParcel, PaidItems, QuestEffects, QuestItemMode, QuestStart, ReputationPay, RequestReport,
+    RequestState, SavedQuest, Store,
 };
 use tera_datacenter::{
     JournalQuest, PayKind, RequestKind, RequestLetter, RuntimeCatalog, VanguardRequest, WeeklyBonus,
@@ -517,7 +517,14 @@ fn pay(
         class,
     );
     let ep = ep_pay(store, catalog, owner, current.level, request)?;
+    // What was gathered is handed over. Whoever has thrown some of it away would never get rid
+    // of the request, and none of it can be sold, so the report takes what is left.
+    let mut handed_over = crate::quests::effects::task_item_changes(request.quest_id, report);
+    for item in &mut handed_over {
+        item.mode = QuestItemMode::DiscardOwned;
+    }
     let effects = QuestEffects {
+        items: handed_over,
         progression: Some(progression),
         ep: ep.as_ref().map(|(state, _)| state.clone()),
         polishing_exp: sum(request, PayKind::SkillPolishingExp),

@@ -126,6 +126,7 @@ Compact TSV tables for server gameplay balance and rules. The `tera-assets` crat
 | `services/dungeon_loot.tsv` | What bosses of dungeons drop besides `assets/world/npc/loot`: how often each item is drawn, the chance of a draw and the amount. The items follow from the texts of the client, amounts and chances are an emulator choice |
 | `services/adventure_coin_items.tsv` | Adventure coins of the item skills, with their certainty: known, or read from the name of the item |
 | `services/dungeons_paid_on_entry.tsv` | Dungeons whose runs are paid on entry instead of when the first fight begins |
+| `services/festival_requests.tsv` | Vanguard requests that belong to a festival by their text in the client, with its name. They are not handed out, as nobody knows when a festival should end (an emulator choice): deleting a row opens the request, if what it asks for can be found |
 | `services/merchant_items.tsv` | Goods of each world merchant in shop order, with `buyPrice` x `priceRevision`. What merchants pay comes from the client data |
 | `services/doors.tsv` | Work objects that only teleport: place, direction, the quest that opens them (0 for everyone), destination and departure script |
 | `services/quest_journeys.tsv` | NPCs that offer their journey only during a quest, or one of several |

@@ -286,6 +286,24 @@ fn bosses_drop_what_the_texts_name_their_dungeon_for() {
     assert_eq!(lotus.buy_price, 9_345_795);
 }
 
+/// Each request of a festival is held back together with the one that takes its place after the
+/// day's limit. Whether the client has them needs its data: `cache/vanguard.rs` in the datacenter
+/// crate looks.
+#[test]
+fn festivals_hold_back_both_requests_of_a_kind() {
+    let requests = festival_requests();
+    assert_eq!(requests.len(), 8);
+    for (id, festival) in requests {
+        let twin = if *id < 90_000 {
+            id + 90_000
+        } else {
+            id - 90_000
+        };
+        assert_eq!(requests.get(&twin), Some(festival), "{id}");
+        assert!(!festival.is_empty());
+    }
+}
+
 /// Mythical Frost Flower is crafted: the smith of Highwatch sells what it takes, at the prices of
 /// the client, and each song buys one of four boxes.
 #[test]
