@@ -4,6 +4,7 @@ use emu_testkit::{Reservation, assert_released, bounded};
 use parking_lot::Mutex;
 use std::{io, path::Path, sync::Arc, time::Duration};
 use tera_database::Store;
+use tera_protocol::{frame, opcode};
 use tera_server::{ServerConfig, spawn_server};
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
@@ -96,4 +97,32 @@ async fn encrypted_client_reconnects_after_shutdown_during_travel() {
         second.shutdown().await.unwrap();
     })
     .await;
+}
+
+#[tokio::test]
+async fn a_connection_that_does_not_log_in_is_closed() {
+    let mut cfg = config();
+    cfg.login_deadline = Duration::ZERO;
+    let server = spawn_server(cfg).await.unwrap();
+    let mut client = common::HeadlessClient::handshake(server.game_addr).await;
+    let mut rest = [0; 16];
+    let end = client.stream.read(&mut rest).await;
+    assert!(end.is_err() || end.is_ok_and(|read| read == 0));
+    server.shutdown().await.unwrap();
+}
+
+#[tokio::test]
+async fn a_client_that_has_logged_in_may_stay_in_the_lobby() {
+    let mut cfg = config();
+    cfg.name = "Test".into();
+    cfg.login_deadline = Duration::from_secs(5);
+    let limit = cfg.login_deadline;
+    let server = spawn_server(cfg).await.unwrap();
+    let mut client = common::HeadlessClient::login(server.game_addr, "first").await;
+    tokio::time::sleep(limit).await;
+    client
+        .write(frame(opcode::C_REQUEST_GAMESTAT_PING, &[]).unwrap())
+        .await;
+    client.expect(opcode::S_RESPONSE_GAMESTAT_PONG).await;
+    server.shutdown().await.unwrap();
 }

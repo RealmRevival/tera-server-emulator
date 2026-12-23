@@ -42,6 +42,7 @@ pub(crate) struct ServerContext {
     /// See [`crate::ServerConfig::small_parties`].
     pub(crate) small_parties: bool,
     pub(crate) timing: Option<Arc<crate::timing::Trace>>,
+    pub(crate) login_deadline: Duration,
 }
 
 impl ServerContext {
@@ -222,6 +223,7 @@ pub(crate) async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Resu
             takeover: None,
         },
     };
+    let login_by = Instant::now() + ctx.login_deadline;
     let mut packet = Vec::with_capacity(4096);
     // The loop ends with the connection (an error); the visit is then saved off the workers.
     let result: io::Result<()> = async {
@@ -528,6 +530,12 @@ pub(crate) async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Resu
                         }
                     }
                 }
+            } else if session.account.is_none() {
+                // Nobody may hold a connection without saying who it is.
+                tokio::time::timeout_at(login_by, frame).await.map_err(|_| {
+                    let reason = "the client did not log in";
+                    io::Error::new(io::ErrorKind::ConnectionAborted, reason)
+                })??
             } else {
                 frame.await?
             }

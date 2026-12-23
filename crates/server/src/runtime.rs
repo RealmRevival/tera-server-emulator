@@ -98,6 +98,7 @@ pub async fn spawn_server(config: ServerConfig) -> io::Result<RunningServer> {
     .await?;
     let game_addr = listener.local_addr()?;
     let status_addr = status_listener.local_addr()?;
+    warn_about_address(game_addr);
     let (stop, shutdown) = tokio::sync::oneshot::channel();
     let task = tokio::spawn(run(config, listener, status_listener, shutdown));
     Ok(RunningServer {
@@ -125,6 +126,16 @@ fn upgrade(store: &mut tera_database::Store) -> tera_database::StoreResult<()> {
         );
     }
     Ok(())
+}
+
+/// Tells the operator who can reach the server, unless only this computer can.
+fn warn_about_address(address: SocketAddr) {
+    if !address.ip().to_canonical().is_loopback() {
+        tracing::warn!(
+            "The game port listens on {address}, so other computers can reach it. {}",
+            tera_assets::OPEN_SERVER_WARNING
+        );
+    }
 }
 
 /// Tells the operator when the computer's clock is not what the server goes by.
@@ -167,6 +178,7 @@ async fn run(
         fallback_path,
         profile_path,
         scenario_connections: limit,
+        login_deadline,
         ..
     } = config;
     let fallback_usage = Arc::new(fallbacks::Usage::default());
@@ -315,14 +327,20 @@ async fn run(
     let mut sessions = JoinSet::new();
     let mut outcome = Ok(());
     let mut accepted = 0;
+    let admission = crate::admission::Admission::default();
     loop {
         let full = limit == Some(accepted);
         if full && sessions.is_empty() {
             break;
         }
-        let (stream, _) = tokio::select! {
+        let (stream, peer) = tokio::select! {
             result = listener.accept(), if !full => match result {
                 Ok(pair) => pair,
+                // The client was gone before the server took the connection.
+                Err(error) if matches!(
+                    error.kind(),
+                    io::ErrorKind::ConnectionReset | io::ErrorKind::ConnectionAborted
+                ) => continue,
                 Err(error) => {outcome = Err(error); break;}
             },
             result = &mut status_task => {
@@ -337,6 +355,9 @@ async fn run(
                 }
                 continue;
             }
+        };
+        let Some(admitted) = admission.admit(peer.ip()) else {
+            continue;
         };
         accepted += 1;
         let ctx = ServerContext {
@@ -354,9 +375,11 @@ async fn run(
             movement_checks,
             small_parties,
             timing: timing.clone(),
+            login_deadline,
         };
         let mut signal = closing.subscribe();
         sessions.spawn(async move {
+            let _admitted = admitted;
             let result = tokio::select! {
                 result = serve(stream, ctx) => result,
                 _ = signal.changed() => Ok(()),

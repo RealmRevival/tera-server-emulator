@@ -75,6 +75,20 @@ fn server_command(exe: PathBuf, settings: &Settings) -> Command {
     command
 }
 
+/// The address the local server listens on, when other computers can reach it there.
+pub fn open_address(settings: &Settings) -> Option<String> {
+    let spec = crate::catalog::server_options()
+        .into_iter()
+        .find(|spec| spec.key == "TERA_BIND_ADDRESS")
+        .filter(|spec| spec.is_active(&settings.server_options))?;
+    let address = spec.value(&settings.server_options);
+    let only_here = address.eq_ignore_ascii_case("localhost")
+        || address
+            .parse::<std::net::IpAddr>()
+            .is_ok_and(|ip| ip.to_canonical().is_loopback());
+    (!only_here).then(|| address.to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -98,6 +112,26 @@ mod tests {
         );
         let crashed = log(&["The server stopped: the port is taken", "INFO started"]);
         assert_eq!(stop_reason(&crashed), None, "that was an earlier run");
+    }
+
+    #[test]
+    fn only_an_address_others_can_reach_is_open() {
+        let mut settings = Settings::default();
+        assert_eq!(open_address(&settings), None);
+        for (address, open) in [
+            ("127.0.0.1", false),
+            ("localhost", false),
+            ("::1", false),
+            ("", false),
+            ("0.0.0.0", true),
+            ("::", true),
+            ("192.168.1.20", true),
+            ("my-pc", true),
+        ] {
+            let key = "TERA_BIND_ADDRESS".to_owned();
+            settings.server_options.insert(key, address.into());
+            assert_eq!(open_address(&settings).is_some(), open, "{address}");
+        }
     }
 
     #[test]

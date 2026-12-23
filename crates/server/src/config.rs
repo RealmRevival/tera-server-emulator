@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 use crate::{Database, packet_trace, progression};
-use std::{collections::BTreeSet, env, io, path::PathBuf, sync::Arc};
+use std::{collections::BTreeSet, env, io, path::PathBuf, sync::Arc, time::Duration};
 use tera_datacenter::RuntimeCatalog;
 use tera_protocol::OpcodeMap;
 
@@ -30,7 +30,12 @@ pub struct ServerConfig {
     /// disconnect. Scenario hosts run the accelerated 80 ms simulation clock without passive
     /// regeneration and treat unexpected session errors as failures.
     pub scenario_connections: Option<usize>,
+    /// How long a connection may take to log in.
+    pub login_deadline: Duration,
 }
+
+/// A client logs in as soon as it is connected.
+const LOGIN_DEADLINE: Duration = Duration::from_secs(30);
 
 impl ServerConfig {
     /// Isolated loopback defaults with ephemeral game and status ports.
@@ -52,6 +57,7 @@ impl ServerConfig {
             timing_path: None,
             profile_path: None,
             scenario_connections: None,
+            login_deadline: LOGIN_DEADLINE,
         })
     }
 
@@ -151,6 +157,7 @@ impl ServerConfig {
             fallback_path: Some(fallback_path),
             catalog: Arc::new(catalog),
             scenario_connections: None,
+            login_deadline: LOGIN_DEADLINE,
         })
     }
 }

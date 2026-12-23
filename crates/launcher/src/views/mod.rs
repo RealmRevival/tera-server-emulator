@@ -156,6 +156,17 @@ impl Render for Launcher {
             .on_mouse_down(MouseButton::Left, |_, window, _| window.blur())
             .child(self.render_header(&t, cx))
             .child(shell::accent_rule(&t))
+            .children(crate::server::open_address(&self.settings).map(|address| {
+                div()
+                    .px(px(16.))
+                    .py(px(6.))
+                    .text_size(px(12.))
+                    .text_color(rgb(t.warn))
+                    .child(format!(
+                        "The local server listens on {address}. {}",
+                        tera_assets::OPEN_SERVER_WARNING
+                    ))
+            }))
             .child(shell::body().child(page))
             .child(self.render_footer(&t, cx))
     }
