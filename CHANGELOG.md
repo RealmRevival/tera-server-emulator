@@ -21,6 +21,7 @@ All notable changes to the TERA emulator. The format follows [Keep a Changelog](
 
 ### Changed
 - Custom catalogs have to be rebuilt; the launcher rebuilds the default one.
+- The server needs far less time when many maps and dungeons are open.
 
 ### Fixed
 - "Reset all instances" no longer gives back the dungeon entries of the day.

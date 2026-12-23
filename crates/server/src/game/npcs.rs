@@ -43,6 +43,7 @@ pub(crate) use loot::roll_loot_bags;
 mod movement;
 mod perception;
 mod player_summons;
+mod population;
 mod presentation;
 pub(crate) use presentation::is_objective_arrow;
 mod reactions;
@@ -109,7 +110,7 @@ static NEXT_DROP_ID: AtomicU64 = AtomicU64::new(0x0000_D000_0000_0001);
 
 pub type WorldNpcs = Arc<Mutex<NpcRegistry>>;
 
-#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum WorldSpace {
     Shared(i32),
     Solo(i32, i32),
@@ -239,6 +240,8 @@ pub struct SpawnedNpc {
     returning: bool,
     /// The state the client last saw (`S_NPC_STATUS`).
     state: NpcStatus,
+    /// The state the events of its space last heard of.
+    noted_state: NpcStatus,
     /// The NPC ignores perception until this time after it becomes visible, so the client can
     /// finish loading its model before movement and combat packets arrive.
     engage_after: Option<Instant>,
@@ -551,7 +554,7 @@ impl LootDrop {
 #[derive(Default)]
 pub struct NpcRegistry {
     initialized_spaces: HashSet<WorldSpace>,
-    npcs: HashMap<u64, SpawnedNpc>,
+    npcs: population::Population,
     drops: HashMap<u64, LootDrop>,
     next_action_id: u32,
     next_hit_id: u32,
@@ -625,7 +628,7 @@ impl NpcRegistry {
     /// Forgets everything in these spaces; the next visit finds them new.
     fn forget_spaces(&mut self, gone: impl Fn(WorldSpace) -> bool) {
         self.initialized_spaces.retain(|space| !gone(*space));
-        self.npcs.retain(|_, npc| !gone(npc.space));
+        self.npcs.forget_spaces(&gone);
         self.drops.retain(|_, drop| !gone(drop.space));
         self.events.forget_spaces(&gone);
         self.geo.forget_spaces(&gone);
@@ -644,10 +647,8 @@ impl NpcRegistry {
 }
 
 pub fn broadcast_space(online: &Online, space: WorldSpace, frame: &[u8]) {
-    for player in online.players.values() {
-        if space.contains_player(player) {
-            let _ = player.mailbox.try_send(frame.to_vec());
-        }
+    for player in online.players.within(space) {
+        let _ = player.mailbox.try_send(frame.to_vec());
     }
 }
 
@@ -658,18 +659,18 @@ pub fn broadcast_npc_viewers(
     exclude_char: Option<i32>,
     frame: &[u8],
 ) {
-    for player in online.players.values().filter(|player| {
-        Some(player.id) != exclude_char
-            && space.contains_player(player)
-            && player.visible_npcs.contains(&npc_id)
-    }) {
+    for player in online
+        .players
+        .within(space)
+        .filter(|player| Some(player.id) != exclude_char && player.visible_npcs.contains(&npc_id))
+    {
         let _ = player.mailbox.try_send(frame.to_vec());
     }
 }
 
 pub fn broadcast_space_except(online: &Online, space: WorldSpace, exclude_char: i32, frame: &[u8]) {
-    for player in online.players.values() {
-        if player.id != exclude_char && space.contains_player(player) {
+    for player in online.players.within(space) {
+        if player.id != exclude_char {
             let _ = player.mailbox.try_send(frame.to_vec());
         }
     }

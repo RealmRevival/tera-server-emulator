@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
-use super::{NpcStatus, Online, SpawnedNpc, debug_passive, dist_sq_3d, heading_toward};
+use super::{NpcStatus, Online, SpawnedNpc, WorldSpace, debug_passive, dist_sq_3d, heading_toward};
 use crate::online::Player;
 use std::{collections::HashMap, time::Instant};
 use tera_protocol::{
@@ -11,7 +11,7 @@ use tera_protocol::{
 const NPC_AI_EVENT_CAUTION: i32 = 4;
 
 /// Nearest living player within `radius_sq` that shares the NPC's world space and sees it.
-/// `candidates` are the player IDs and positions in the NPC's zone, in player ID order, so ties
+/// `candidates` are the player IDs and positions in the NPC's space, in player ID order, so ties
 /// resolve to the lowest ID as a scan of the online map would.
 fn nearest_perceiving<'a>(
     online: &'a Online,
@@ -43,7 +43,7 @@ impl SpawnedNpc {
     pub(super) fn perceive(
         &mut self,
         online: &Online,
-        by_zone: &HashMap<i32, Vec<(i32, [f32; 3])>>,
+        by_space: &HashMap<WorldSpace, Vec<(i32, [f32; 3])>>,
         now: Instant,
     ) {
         // Alert & aggressive perception when idle.
@@ -71,9 +71,7 @@ impl SpawnedNpc {
             // within the smaller one whenever any player is inside it.
             let nearest = (aggro_sq.max(alert_sq) > 0.0)
                 .then(|| {
-                    let candidates = by_zone
-                        .get(&self.space.zone_id())
-                        .map_or(&[][..], Vec::as_slice);
+                    let candidates = by_space.get(&self.space).map_or(&[][..], Vec::as_slice);
                     nearest_perceiving(online, candidates, self, aggro_sq.max(alert_sq))
                 })
                 .flatten();

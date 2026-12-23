@@ -26,7 +26,7 @@ impl NpcRegistry {
             DungeonEventAction::KillNpc(npc) => {
                 let ids: Vec<u64> = self
                     .npcs
-                    .values()
+                    .within(space)
                     .filter(|candidate| candidate.matches(space, *npc))
                     .map(|candidate| candidate.game_id)
                     .collect();
@@ -37,7 +37,7 @@ impl NpcRegistry {
             DungeonEventAction::ActionScript(script) => {
                 for npc in self
                     .npcs
-                    .values()
+                    .within(space)
                     .filter(|npc| npc.matches(space, script.npc))
                 {
                     if let Ok(frame) = (S_START_ACTION_SCRIPT {
@@ -69,10 +69,9 @@ impl NpcRegistry {
             DungeonEventAction::KillInTerritory(kill) => {
                 let ids: Vec<u64> = self
                     .npcs
-                    .values()
+                    .within(space)
                     .filter(|npc| {
-                        npc.space == space
-                            && npc.alive
+                        npc.alive
                             && npc.event_territory == Some(kill.territory)
                             && kill
                                 .template_id
@@ -88,9 +87,8 @@ impl NpcRegistry {
                 self.set_kill_counter(space, &counter.name, counter.start, &counter.npcs);
             }
             DungeonEventAction::TurnAi(turn) => {
-                for npc in self.npcs.values_mut().filter(|npc| {
-                    npc.space == space
-                        && npc.event_territory == Some(turn.territory)
+                for npc in self.npcs.within_mut(space).filter(|npc| {
+                    npc.event_territory == Some(turn.territory)
                         && turn
                             .template_id
                             .is_none_or(|id| npc.template.key.template_id == id)
@@ -103,13 +101,11 @@ impl NpcRegistry {
                 }
             }
             DungeonEventAction::UpdateQuest(step) => {
-                for player in online.players.values() {
-                    if space.contains_player(player) {
-                        let _ = player.work_mailbox.try_send(WorkEvent::QuestTask {
-                            quest: step.quest,
-                            task: step.task,
-                        });
-                    }
+                for player in online.players.within(space) {
+                    let _ = player.work_mailbox.try_send(WorkEvent::QuestTask {
+                        quest: step.quest,
+                        task: step.task,
+                    });
                 }
             }
             DungeonEventAction::PlayMovie(movie) => {
@@ -141,8 +137,8 @@ impl NpcRegistry {
             DungeonEventAction::DynamicGeo(id) => self.open_door(online, space, *id),
             DungeonEventAction::Shuttle(id) => self.call_shuttle(space, *id, now),
             DungeonEventAction::MovePlayers(step) => {
-                for player in online.players.values() {
-                    if space.contains_player(player) && (!step.alive_only || player.hp > 0) {
+                for player in online.players.within(space) {
+                    if !step.alive_only || player.hp > 0 {
                         let _ = player.work_mailbox.try_send(WorkEvent::Teleport {
                             zone: step.zone,
                             xyz: [step.x, step.y, step.z],
@@ -165,7 +161,7 @@ impl NpcRegistry {
             DungeonEventAction::ChangePatternList(change) => {
                 for npc in self
                     .npcs
-                    .values_mut()
+                    .within_mut(space)
                     .filter(|npc| npc.matches(space, change.npc))
                 {
                     npc.combat_ai.change_pattern_list(change.list);
@@ -202,12 +198,11 @@ impl NpcRegistry {
             return;
         }
         let duration_ms = catalog.abnormality_duration(id).unwrap_or(0);
-        for player in online.players.values() {
-            if !space.contains_player(player)
-                || !self
-                    .events
-                    .triggers
-                    .is_inside(space, player.id, toggle.territory)
+        for player in online.players.within(space) {
+            if !self
+                .events
+                .triggers
+                .is_inside(space, player.id, toggle.territory)
             {
                 continue;
             }
@@ -227,7 +222,7 @@ impl NpcRegistry {
         if let Some(npc) = message.npc {
             for speaker in self
                 .npcs
-                .values()
+                .within(space)
                 .filter(|candidate| candidate.matches(space, npc))
             {
                 if let Ok(frame) = (S_QUEST_BALLOON {
@@ -263,10 +258,7 @@ impl NpcRegistry {
     ) {
         let duration_ms = catalog.abnormality_duration(abnormality.id).unwrap_or(0);
         let Some(target) = abnormality.npc else {
-            for player in online.players.values() {
-                if !space.contains_player(player) {
-                    continue;
-                }
+            for player in online.players.within(space) {
                 if abnormality.remove {
                     let event = WorkEvent::EndAbnormality(abnormality.id);
                     let _ = player.work_mailbox.try_send(event);
@@ -285,7 +277,7 @@ impl NpcRegistry {
         };
         for npc in self
             .npcs
-            .values_mut()
+            .within_mut(space)
             .filter(|npc| npc.matches(space, target))
         {
             let by = Applied {

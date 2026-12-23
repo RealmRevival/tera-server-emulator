@@ -144,10 +144,7 @@ impl NpcRegistry {
         let shared = self.initialized_spaces.iter().copied();
         let spaces: Vec<WorldSpace> = shared.filter(|space| self.starts_over(*space)).collect();
         for space in spaces {
-            let players = online.players.values();
-            let inside: Vec<_> = players
-                .filter(|player| space.contains_player(player))
-                .collect();
+            let inside: Vec<_> = online.players.within(space).collect();
             let visits = self.events.visits.entry(space).or_default();
             if inside.is_empty() {
                 let since = *visits.empty_since.get_or_insert(now);
@@ -174,10 +171,7 @@ impl NpcRegistry {
             let Some(cleared) = &mut visits.cleared else {
                 continue;
             };
-            let mut there = self
-                .npcs
-                .values()
-                .filter(|npc| npc.space == space && npc.alive);
+            let mut there = self.npcs.within(space).filter(|npc| npc.alive);
             if there.clone().any(|npc| npc.state == NpcStatus::Combat) {
                 cleared.fought_at = now;
             }

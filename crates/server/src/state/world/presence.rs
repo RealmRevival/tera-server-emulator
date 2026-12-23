@@ -265,8 +265,7 @@ impl Visit {
             let online = self.online.lock();
             online
                 .players
-                .values()
-                .filter(|player| space.contains_player(player))
+                .within(space)
                 .map(|player| player.id)
                 .collect()
         };

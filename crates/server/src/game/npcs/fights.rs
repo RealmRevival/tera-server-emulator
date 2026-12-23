@@ -64,7 +64,39 @@ pub(super) struct Recoil {
     pub(super) damage: i64,
 }
 
-pub(super) type NpcIndex = HashMap<u64, NpcSnapshot>;
+#[derive(Default)]
+pub(super) struct NpcIndex {
+    all: HashMap<u64, NpcSnapshot>,
+    spaces: HashMap<WorldSpace, Vec<u64>>,
+}
+
+impl NpcIndex {
+    pub(super) fn get(&self, id: &u64) -> Option<&NpcSnapshot> {
+        self.all.get(id)
+    }
+
+    /// The NPC to change it, but not its space.
+    #[cfg(test)]
+    pub(super) fn get_mut(&mut self, id: &u64) -> Option<&mut NpcSnapshot> {
+        self.all.get_mut(id)
+    }
+
+    pub(super) fn within(&self, space: WorldSpace) -> impl Iterator<Item = (u64, &NpcSnapshot)> {
+        let ids = self.spaces.get(&space).into_iter().flatten();
+        ids.map(|id| (*id, &self.all[id]))
+    }
+}
+
+impl FromIterator<(u64, NpcSnapshot)> for NpcIndex {
+    fn from_iter<T: IntoIterator<Item = (u64, NpcSnapshot)>>(npcs: T) -> Self {
+        let mut index = Self::default();
+        for (id, npc) in npcs {
+            index.spaces.entry(npc.space).or_default().push(id);
+            index.all.insert(id, npc);
+        }
+        index
+    }
+}
 
 impl SpawnedNpc {
     /// A villager that fights: placed aggressive, with a view radius and an authored AI.
@@ -89,10 +121,10 @@ impl SpawnedNpc {
         let radius = self.template.behavior.aggro_radius;
         let leash_sq = self.leash_sq();
         index
-            .iter()
-            .filter(|(_, other)| other.space == self.space && other.hostile && !other.returning)
+            .within(self.space)
+            .filter(|(_, other)| other.hostile && !other.returning)
             .filter(|(_, other)| super::dist_sq_3d(self.spawn_xyz, other.xyz) <= leash_sq)
-            .map(|(&id, other)| (id, dist_sq_2d(self.xyz, other.xyz)))
+            .map(|(id, other)| (id, dist_sq_2d(self.xyz, other.xyz)))
             .filter(|&(_, d2)| d2 <= radius * radius)
             .min_by(|a, b| a.1.total_cmp(&b.1))
             .map(|(id, _)| id)
@@ -100,12 +132,12 @@ impl SpawnedNpc {
 }
 
 impl NpcRegistry {
-    /// Living NPCs of the zones players are in.
-    pub(super) fn snapshot(&self, zones: impl Fn(i32) -> bool) -> NpcIndex {
+    /// Living NPCs of the spaces players are in.
+    pub(super) fn snapshot(&self, occupied: impl Fn(WorldSpace) -> bool) -> NpcIndex {
         let now = std::time::Instant::now();
         self.npcs
-            .values()
-            .filter(|npc| npc.alive && zones(npc.space.zone_id()))
+            .awake()
+            .filter(|npc| npc.alive && occupied(npc.space))
             .map(|npc| {
                 (
                     npc.game_id,
@@ -345,7 +377,7 @@ impl NpcRegistry {
             return;
         }
         let fought = target.last_player_attacker;
-        for npc in self.npcs.values_mut() {
+        for npc in self.npcs.within_mut(space) {
             if npc.npc_target == Some(hit.target) {
                 npc.npc_target = None;
             }

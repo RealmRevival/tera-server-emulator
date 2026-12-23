@@ -32,9 +32,11 @@ impl NpcRegistry {
             (z <= bottom && bottom <= z + height) || (bottom <= z && z <= top)
         };
         let mut best = 1.0_f32;
-        for npc in self.npcs.values().filter(|npc| {
-            npc.space == space && npc.alive && npc.template.obstacle && Some(npc.game_id) != mover
-        }) {
+        for npc in self
+            .npcs
+            .within(space)
+            .filter(|npc| npc.alive && npc.template.obstacle && Some(npc.game_id) != mover)
+        {
             for (center, body, tall) in npc.hit_bodies() {
                 if body <= 1e-6 {
                     continue;

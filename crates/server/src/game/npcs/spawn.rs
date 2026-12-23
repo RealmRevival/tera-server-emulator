@@ -115,6 +115,7 @@ impl NpcRegistry {
                 alert_target: None,
                 returning: false,
                 state: super::NpcStatus::Peace,
+                noted_state: super::NpcStatus::Peace,
                 engage_after: None,
                 aggro_target: None,
                 active_attack: None,
@@ -189,10 +190,9 @@ impl NpcRegistry {
             }
             let existing = self
                 .npcs
-                .values()
+                .within(space)
                 .filter(|npc| {
-                    npc.space == space
-                        && npc.alive
+                    npc.alive
                         && npc.template.key == spawn.npc
                         && npc.work_origin == Some(work_origin)
                 })
@@ -225,9 +225,9 @@ impl NpcRegistry {
     }
 
     pub fn has_work_npcs(&self, space: WorldSpace) -> bool {
-        self.npcs.values().any(|npc| {
-            npc.space == space && (npc.work_origin.is_some() || npc.player_owner.is_some())
-        })
+        self.npcs
+            .within(space)
+            .any(|npc| npc.work_origin.is_some() || npc.player_owner.is_some())
     }
 
     pub fn spawn_near(
@@ -244,8 +244,8 @@ impl NpcRegistry {
         if matches!(space, WorldSpace::Solo(..)) {
             self.sync_encounters(space, catalog, known, already_visible, &mut result, now);
         }
-        for npc in self.npcs.values_mut() {
-            if npc.space != space || !npc.alive {
+        for npc in self.npcs.within_mut(space) {
+            if !npc.alive {
                 continue;
             }
             if let Some((_, at)) = npc.encounter
@@ -328,9 +328,8 @@ impl NpcRegistry {
         known: &HashMap<i32, &SavedQuest>,
     ) -> Vec<DespawnedNpc> {
         let mut despawned = Vec::new();
-        for npc in self.npcs.values() {
-            if npc.space != space
-                || !npc.alive
+        for npc in self.npcs.within(space) {
+            if !npc.alive
                 || (!npc.template.appear_after_task && !npc.is_objective_arrow())
                 || npc.template.hide_at_task_start
                 || npc.visible_in_phase(known)
@@ -367,8 +366,8 @@ impl NpcRegistry {
             })
             .flat_map(|(_, spawns)| spawns.iter().copied())
             .collect();
-        self.npcs.retain(|_, npc| {
-            let Some((spawn, _)) = npc.encounter.filter(|_| npc.space == space) else {
+        self.npcs.retain_within(space, |npc| {
+            let Some((spawn, _)) = npc.encounter else {
                 return true;
             };
             if let Some(index) = pending.iter().position(|row| *row == spawn) {

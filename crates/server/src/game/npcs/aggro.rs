@@ -411,14 +411,13 @@ impl SpawnedNpc {
 
 /// Delivers this second's shared spread entries to the clan members in range.
 pub(super) fn share_aggro(
-    npcs: &mut HashMap<u64, SpawnedNpc>,
+    npcs: &mut super::population::Population,
     online: &Online,
     shares: Vec<AggroShare>,
 ) {
     for share in shares {
-        for npc in npcs.values_mut() {
+        for npc in npcs.within_mut(share.space) {
             if npc.game_id == share.from
-                || npc.space != share.space
                 || !npc.alive
                 || npc.returning
                 || npc.template.is_villager
@@ -486,9 +485,8 @@ impl super::NpcRegistry {
         (helped_id, xyz): (i32, [f32; 3]),
         amount: f64,
     ) {
-        for npc in self.npcs.values_mut() {
+        for npc in self.npcs.within_mut(space) {
             if npc.alive
-                && npc.space == space
                 && !npc.template.is_villager
                 && !npc.returning
                 && npc.threat.contains_key(&helped_id)
@@ -515,9 +513,8 @@ impl super::NpcRegistry {
             return;
         }
         let threat = (amount * 0.5).max(1.0);
-        for npc in self.npcs.values_mut() {
+        for npc in self.npcs.within_mut(space) {
             if npc.alive
-                && npc.space == space
                 && !npc.template.is_villager
                 && !npc.returning
                 && npc.threat.contains_key(&healed_id)

@@ -40,10 +40,9 @@ impl NpcRegistry {
         for row in territory.npcs_of(own) {
             let copies: Vec<(u64, bool)> = self
                 .npcs
-                .values()
+                .within(space)
                 .filter(|npc| {
-                    npc.space == space
-                        && !claimed.contains(&npc.game_id)
+                    !claimed.contains(&npc.game_id)
                         && match npc.event_place {
                             Some(place) => {
                                 npc.event_territory == Some(territory_id) && place == *row
@@ -103,23 +102,22 @@ impl NpcRegistry {
         self.cancel_respawns(space, territory_id);
         let removed: Vec<u64> = self
             .npcs
-            .values()
+            .within(space)
             .filter(|npc| {
-                npc.space == space
-                    && (npc.event_territory == Some(territory_id)
-                        || npc.event_territory.is_none()
-                            && npc.summoner.is_none()
-                            && npc.player_owner.is_none()
-                            && territory.is_some_and(|territory| {
-                                territory.npcs.iter().any(|row| {
-                                    territory.stands_at(
-                                        row,
-                                        npc.template.key,
-                                        npc.spawn_xyz,
-                                        TERRITORY_MATCH_DISTANCE,
-                                    )
-                                })
-                            }))
+                npc.event_territory == Some(territory_id)
+                    || npc.event_territory.is_none()
+                        && npc.summoner.is_none()
+                        && npc.player_owner.is_none()
+                        && territory.is_some_and(|territory| {
+                            territory.npcs.iter().any(|row| {
+                                territory.stands_at(
+                                    row,
+                                    npc.template.key,
+                                    npc.spawn_xyz,
+                                    TERRITORY_MATCH_DISTANCE,
+                                )
+                            })
+                        })
             })
             .map(|npc| npc.game_id)
             .collect();
@@ -173,9 +171,8 @@ impl NpcRegistry {
         helper: tera_datacenter::QuestNpc,
         now: Instant,
     ) {
-        let is_helper =
-            |npc: &SpawnedNpc| npc.space == space && npc.alive && npc.template.key == helper;
-        if self.npcs.values().any(is_helper) {
+        let is_helper = |npc: &SpawnedNpc| npc.alive && npc.template.key == helper;
+        if self.npcs.within(space).any(is_helper) {
             return;
         }
         for (_, event) in catalog.combat.dungeon_events().in_zone(space.zone_id()) {

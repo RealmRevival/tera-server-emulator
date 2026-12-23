@@ -6,8 +6,8 @@
 //!
 //! It compares three layouts doing the same steady-state perception work (aggressive NPCs, no
 //! player in range, so no state changes and no packets):
-//! - `registry`: the production `NpcRegistry::tick` (map of fat `SpawnedNpc` structs, every NPC
-//!   scans every online player);
+//! - `registry`: the production `NpcRegistry::tick` (fat `SpawnedNpc` structs in one map per
+//!   space, every NPC scans the players of its space);
 //! - `aos`: the same perception checks over the existing `SpawnedNpc` map, which separates the
 //!   layout cost from the rest of the production tick;
 //! - `soa`: positions, spaces and radii in parallel vectors, the layout an ECS query iterates,
@@ -82,7 +82,11 @@ pub(super) fn player(id: i32, zone: i32, visible: HashSet<u64>) -> Player {
     }
 }
 
-fn build(spaces: i32, npcs_per_space: usize, players_per_space: i32) -> (NpcRegistry, Players) {
+pub(super) fn build(
+    spaces: i32,
+    npcs_per_space: usize,
+    players_per_space: i32,
+) -> (NpcRegistry, Players) {
     let directory = tempfile::tempdir().unwrap();
     let rules = directory.path().join("rules.json");
     let spawns: Vec<String> = (1..=spaces)

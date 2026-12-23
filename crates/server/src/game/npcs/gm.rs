@@ -75,10 +75,9 @@ impl NpcRegistry {
         let now = Instant::now();
         let ids: Vec<u64> = self
             .npcs
-            .values()
+            .within(space)
             .filter(|npc| {
-                npc.space == space
-                    && npc.alive
+                npc.alive
                     && dist_sq_2d(npc.xyz, origin) <= range * range
                     && (action != GmNpcAction::Kill || npc.can_be_attacked())
             })
@@ -125,12 +124,9 @@ impl NpcRegistry {
     ) -> usize {
         let ids: Vec<u64> = self
             .npcs
-            .values()
+            .within(space)
             .filter(|npc| {
-                npc.space == space
-                    && npc.alive
-                    && npc.can_be_attacked()
-                    && dist_sq_2d(npc.xyz, origin) <= range * range
+                npc.alive && npc.can_be_attacked() && dist_sq_2d(npc.xyz, origin) <= range * range
             })
             .map(|npc| npc.game_id)
             .collect();
@@ -152,12 +148,7 @@ impl NpcRegistry {
     /// Removes every NPC of `space` (`despawnallnpc`); `spawnallnpc` places the zone's spawns
     /// again. Returns how many NPCs were removed.
     pub fn gm_despawn_all(&mut self, online: &Online, space: WorldSpace) -> usize {
-        let ids: Vec<u64> = self
-            .npcs
-            .values()
-            .filter(|npc| npc.space == space)
-            .map(|npc| npc.game_id)
-            .collect();
+        let ids: Vec<u64> = self.npcs.within(space).map(|npc| npc.game_id).collect();
         for id in &ids {
             if let Some(npc) = self.npcs.remove(id)
                 && let Ok(frame) = (S_DESPAWN_NPC {
@@ -224,8 +215,8 @@ impl NpcRegistry {
     ) -> Option<QuestNpc> {
         let id = self
             .npcs
-            .values()
-            .filter(|npc| npc.space == space && npc.alive)
+            .within(space)
+            .filter(|npc| npc.alive)
             .min_by(|a, b| dist_sq_2d(a.xyz, origin).total_cmp(&dist_sq_2d(b.xyz, origin)))
             .map(|npc| npc.game_id)?;
         let npc = self.npcs.remove(&id)?;

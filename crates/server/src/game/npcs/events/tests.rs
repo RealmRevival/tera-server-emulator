@@ -705,7 +705,9 @@ fn events_put_abnormalities_on_players_and_take_them_off() {
     let (work, mut other_inbox) = mpsc::channel(64);
     let mut elsewhere = player(&registry, mailbox, work);
     (elsewhere.id, elsewhere.zone) = (2, ZONE + 1);
-    players.lock().players.extend([(1, here), (2, elsewhere)]);
+    for (id, player) in [(1, here), (2, elsewhere)] {
+        players.lock().players.insert(id, player);
+    }
     for _ in 0..3 {
         registry.tick(&players, &crate::fallbacks::Usage::default(), None);
     }

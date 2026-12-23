@@ -65,7 +65,10 @@ impl Lair {
     }
 
     fn change(&self, id: i32, change: impl FnOnce(&mut Player)) {
-        change(self.players.lock().players.get_mut(&id).unwrap());
+        let mut online = self.players.lock();
+        let mut player = online.players.remove(&id).unwrap();
+        change(&mut player);
+        online.players.insert(id, player);
     }
 
     /// The drake sends its projectile towards where player 1 stands.

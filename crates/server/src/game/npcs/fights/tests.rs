@@ -440,12 +440,13 @@ fn assert_assist(
     let (players, mut inbox) = watcher(&registry);
     {
         let mut online = players.lock();
-        let player = online.players.get_mut(&1).unwrap();
+        let mut player = online.players.remove(&1).unwrap();
         player.zone = space.zone_id();
         player.visible_npcs = visible;
         [player.x, player.y, player.z] = origin;
         player.hp = 10000;
         player.max_hp = player.hp;
+        online.players.insert(1, player);
     }
     registry.apply_damage(space, enemy, 1, 1).unwrap();
     let hp = registry.npcs[&enemy].hp;

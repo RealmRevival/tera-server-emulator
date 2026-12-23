@@ -688,14 +688,13 @@ fn reached(
         let opponent = online.duel_opponent(own_id).map(|player| player.id);
         online
             .players
-            .values()
+            .within(space)
             .filter(|player| {
                 (if dead {
                     player.hp <= 0
                 } else {
                     player.targetable()
-                }) && space.contains_player(player)
-                    && Some(player.id) != opponent
+                }) && Some(player.id) != opponent
                     && if itself || player.id == own_id {
                         player.id == own_id && !area.others_only
                     } else {
