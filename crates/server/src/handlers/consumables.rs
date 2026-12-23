@@ -9,7 +9,7 @@ use tera_datacenter::RuntimeCatalog;
 use tera_protocol::{opcode, packets::*, wire::Packet};
 
 use crate::{
-    handlers::token_shop,
+    handlers::currency_shop,
     inventory,
     persistence::{Database, with_database},
     quests::engine::{self, Progress, Scope},
@@ -258,7 +258,7 @@ async fn use_configured_item(
         return Ok(Some(frames));
     }
     if tera_assets::token_shop(item).is_some() || catalog.items.is_token(item) {
-        return token_shop::open(db, &catalog, visit, item, id)
+        return currency_shop::use_token(db, &catalog, visit, item, id)
             .await
             .map(Some);
     }

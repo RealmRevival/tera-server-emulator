@@ -130,6 +130,10 @@ impl World {
             std::fs::write(temp.path().join(name), text).unwrap();
         };
         write("quests.json", QUESTS);
+        write(
+            "reputations.json",
+            r#"[{"Id":609,"Group":3,"Grade":6,"MostPoints":20000}]"#,
+        );
         write("vanguard.json", &vanguard());
         write(
             "player_skills.json",

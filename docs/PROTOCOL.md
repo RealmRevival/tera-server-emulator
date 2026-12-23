@@ -106,6 +106,21 @@ Read from the client's own packet writers and handlers; no desktop run has confi
 
 Pay entries hold an item and a 64-bit amount; money, experience and points use the icon items of `Compensation@templateId`. Requests are never in `S_QUEST_INFO` or `S_UPDATE_QUEST`.
 
+## Shops for reputation points, contract type 49 (2026-12-23)
+
+Read from the client's own packet writers and handlers; no desktop run has confirmed it.
+
+| Packet | Layout |
+| --- | --- |
+| `C_POINT_STORE_BUY_ADD_BASKET`, `C_POINT_STORE_BUY_DEL_BASKET` (32 bytes), `C_POINT_STORE_COMMIT` (24 bytes) | as the requests of token shops (contract 20) |
+| `S_POINT_STORE_SELL_LIST` | tabs, player (64-bit), contract, menu, points, grade, a byte for limits, reputation |
+| its tabs | goods, name (`StrSheet_Npc`) |
+| its goods (30 bytes) | item, price, grade it takes, and the 14 bytes for limits that token shops have |
+| `S_POINT_STORE_BASKET` (32 bytes and items) | whole stacks, player, contract, points, grade, cost |
+| `C_REQUEST_REPUTATION_STORE_TELEPORT` (12 bytes) | prefix only: the button of the request window |
+
+The rest is as in token shops: `S_ACCEPT_CONTRACT` ends the contract after a purchase, and the client asks for the next one with the menu in the data. The points left come with `S_UPDATE_NPCGUILD`.
+
 ## Skill polishing, contract types 97 and 98 (2026-12-22)
 
 Read from the client's own packet writers and handlers; no desktop run has confirmed it. "Prefix" is the 8-byte send counter and checksum. A polishing is a row of `SkillPolishingList`, an effect one of `SkillPolishingEffectList`.

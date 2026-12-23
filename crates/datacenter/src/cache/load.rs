@@ -153,6 +153,7 @@ impl RuntimeCatalog {
             companions: read_json(&directory.join("companions.json"))?,
             vanguard: read_json(&directory.join("vanguard.json"))?,
             adventure_coins: read_json(&directory.join("adventure_coins.json"))?,
+            reputations: read_json(&directory.join("reputations.json"))?,
             open_requests: Default::default(),
             requested_kills: Default::default(),
             offered_dungeons: Default::default(),

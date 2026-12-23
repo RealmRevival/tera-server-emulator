@@ -61,7 +61,7 @@ use rusqlite::{
     Connection, OptionalExtension, Result, functions::FunctionFlags, params, types::Value,
 };
 pub use schema::OpenError;
-pub use services::{EvolveOutcome, Fare, ItemEvolution, SaleStack, SavedPosition, TokenPurchase};
+pub use services::{EvolveOutcome, Fare, ItemEvolution, SaleStack, SavedPosition, ShopPurchase};
 pub use settings::SettingsOwner;
 pub use skill_ends::SkillLesson;
 use std::{collections::HashSet, path::Path};

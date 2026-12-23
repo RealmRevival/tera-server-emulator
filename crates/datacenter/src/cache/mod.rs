@@ -38,6 +38,7 @@ pub use quest_types::*;
 mod adventure_coins;
 mod quests;
 mod reach;
+mod reputations;
 mod services;
 mod skills;
 mod vanguard;
@@ -62,6 +63,7 @@ pub use passivities::{
 };
 pub(crate) use passivities::{Crest, Passivity};
 pub use polishing::{PolishingEffect, PolishingScroll, SkillPolishing};
+pub use reputations::{Reputation, ReputationGood};
 pub use services::{
     FlightPath, FlightStage, FlightStep, TeleportCondition, TeleportDestination,
     VILLAGER_SERVICE_BANKER, VILLAGER_SERVICE_BROKER, VILLAGER_SERVICE_MERCHANT,
@@ -230,6 +232,7 @@ pub struct RuntimeCatalog {
     teleport_destinations: HashMap<i32, TeleportDestination>,
     vanguard: VanguardRules,
     pub adventure_coins: AdventureCoins,
+    reputations: Vec<Reputation>,
     /// See [`RuntimeCatalog::open_requests`], by place; worked out on first use.
     open_requests: std::sync::OnceLock<Vec<usize>>,
     /// See [`RuntimeCatalog::requested_kills`].

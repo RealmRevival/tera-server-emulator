@@ -6,6 +6,7 @@ pub(crate) mod channels;
 pub(crate) mod coins;
 pub(crate) mod companions;
 pub(crate) mod consumables;
+pub(crate) mod currency_shop;
 pub(crate) mod dialog;
 pub(crate) mod dismantling;
 pub(crate) mod duel;
@@ -35,7 +36,6 @@ pub(crate) mod resurrection;
 pub(crate) mod services;
 pub(crate) mod social;
 pub(crate) mod teleports;
-pub(crate) mod token_shop;
 pub(crate) mod trade;
 pub(crate) mod travel;
 pub(crate) mod vanguard;
@@ -310,6 +310,9 @@ impl Registry {
             C_MEDAL_STORE_BUY_ADD_BASKET => C_MEDAL_STORE_BUY_ADD_BASKET => Merchant,
             C_MEDAL_STORE_BUY_DEL_BASKET => C_MEDAL_STORE_BUY_DEL_BASKET => Merchant,
             C_MEDAL_STORE_COMMIT => C_MEDAL_STORE_COMMIT => Merchant,
+            C_POINT_STORE_BUY_ADD_BASKET => C_POINT_STORE_BUY_ADD_BASKET => Merchant,
+            C_POINT_STORE_BUY_DEL_BASKET => C_POINT_STORE_BUY_DEL_BASKET => Merchant,
+            C_POINT_STORE_COMMIT => C_POINT_STORE_COMMIT => Merchant,
             C_REQUEST_CONTRACT => C_REQUEST_CONTRACT => Broker,
             C_CANCEL_CONTRACT => C_CANCEL_CONTRACT => Broker,
             C_TRADE_BROKER_CLOSE => C_TRADE_BROKER_CLOSE => Broker,
@@ -388,6 +391,7 @@ impl Registry {
             C_CHECK_EVENT_MATCHING_LIST_CHECKBOX => C_CHECK_EVENT_MATCHING_LIST_CHECKBOX => Vanguard,
             C_REQUEST_EVENT_MATCHING_TELEPORT => C_REQUEST_EVENT_MATCHING_TELEPORT => Vanguard,
             C_NPCGUILD_LIST => C_NPCGUILD_LIST => Vanguard,
+            C_REQUEST_REPUTATION_STORE_TELEPORT => C_REQUEST_REPUTATION_STORE_TELEPORT => Vanguard,
             C_REQUEST_ACHIEVEMENT_LIST => AchievementListPacket => Services,
             C_APPLY_TITLE => C_APPLY_TITLE => Services,
             C_SKILL_LEARN_LIST => SkillLearnListPacket => Services,

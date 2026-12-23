@@ -82,10 +82,15 @@ struct DialogActor {
     source: ActorSource,
 }
 
+/// How far from an NPC of the world a player can still talk to it and trade.
+const NPC_RANGE: f32 = 350.0;
+
 #[derive(Clone, Copy)]
 enum Choice {
     Shop(usize),
     WorldShop,
+    /// A shop that takes something else than gold.
+    CurrencyShop,
     Banker,
     Broker,
     SkillTrainer,
@@ -396,7 +401,7 @@ impl Dialogs {
                     .zip(xyz)
                     .map(|(a, b)| (a - b).powi(2))
                     .sum::<f32>();
-                delta <= 350.0 * 350.0
+                delta <= NPC_RANGE * NPC_RANGE
             }
         }
     }

@@ -26,7 +26,7 @@ pub(super) fn check(
     index: &Index,
     findings: &mut Vec<MissingReference>,
 ) -> io::Result<()> {
-    count("service tables", 24, manifest.service_tables.len())?;
+    count("service tables", 25, manifest.service_tables.len())?;
     for (name, file, field) in [
         ("inventory_expansion", "inventory_expansion.json", "Id"),
         ("flight_paths", "flight_paths.json", "Id"),
@@ -108,6 +108,13 @@ pub(super) fn check(
     )?;
     let known: crate::AdventureCoins = read_json(directory, coins.name)?;
     coins.count(known.levels.len())?;
+    let reputations = service(directory, manifest, "reputations", "reputations.json")?;
+    let known: Vec<crate::Reputation> = read_json(directory, reputations.name)?;
+    reputations.count(known.len())?;
+    let mut keys = Keys::new();
+    for reputation in &known {
+        reputations.unique(&mut keys, id(reputation.id))?;
+    }
     let vanguard = service(directory, manifest, "vanguard", "vanguard.json")?;
     let known: crate::VanguardRules = read_json(directory, vanguard.name)?;
     vanguard.count(known.requests.len())?;

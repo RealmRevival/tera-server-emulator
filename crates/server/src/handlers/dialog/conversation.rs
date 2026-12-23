@@ -4,7 +4,7 @@
 
 use tera_assets::TravelMenu;
 
-use crate::handlers::broker;
+use crate::handlers::{broker, currency_shop};
 
 use super::*;
 
@@ -279,6 +279,23 @@ pub async fn dispatch(
                         )
                     });
                     frames.extend(merchant::open(&storefront, visit)?);
+                }
+                Choice::CurrencyShop => {
+                    let npc = dialog.npc;
+                    if let ActorSource::WorldNpc { zone, xyz } = dialog.source
+                        && let Some(shop) =
+                            tera_assets::merchant_shop(npc.hunting_zone_id, npc.template_id)
+                    {
+                        let place = currency_shop::Place {
+                            zone,
+                            xyz,
+                            range: NPC_RANGE,
+                        };
+                        frames.extend(
+                            currency_shop::at_merchant(db.clone(), &catalog, visit, shop, place)
+                                .await?,
+                        );
+                    }
                 }
                 Choice::Banker => {
                     frames.extend(

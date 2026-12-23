@@ -21,6 +21,7 @@ mod quest_geography;
 pub(crate) mod quest_objects;
 pub(crate) mod quests;
 pub(crate) mod reference_sources;
+mod reputations;
 pub(crate) mod travel;
 mod vanguard;
 pub(crate) mod world_npcs;

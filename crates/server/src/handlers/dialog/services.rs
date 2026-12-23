@@ -35,7 +35,15 @@ pub(super) fn push_source_entries(
     }
     if matches!(source, ActorSource::WorldNpc { .. }) {
         let flags = catalog.villager_services(contact);
-        if flags & tera_datacenter::VILLAGER_SERVICE_MERCHANT != 0 && choices.len() < 5 {
+        let (zone, template) = (contact.hunting_zone_id, contact.template_id);
+        let other = tera_assets::merchant_shop(zone, template).is_some();
+        // Without goods of its own a merchant sells general ones, but not next to its real shop.
+        let gold = !other || !tera_assets::merchant_items(zone, template).is_empty();
+        if other && choices.len() < 5 {
+            choices.push(Choice::CurrencyShop);
+            buttons.push(button("Open Shop", choices.len() as u32, OPTION_BUTTON));
+        }
+        if flags & tera_datacenter::VILLAGER_SERVICE_MERCHANT != 0 && gold && choices.len() < 5 {
             choices.push(Choice::WorldShop);
             buttons.push(button("Open Shop", choices.len() as u32, OPTION_BUTTON));
         }

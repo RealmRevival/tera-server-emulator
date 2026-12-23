@@ -366,7 +366,7 @@ mod tests {
         for request in &rules.requests {
             assert!(catalog.quest(request.quest_id).is_some(), "{}", request.id);
             for pay in request.pay.iter().filter(|pay| pay.reputation > 0) {
-                assert!(tera_assets::reputation(pay.reputation).is_some());
+                assert!(catalog.reputation(pay.reputation).is_some());
             }
         }
     }
