@@ -55,6 +55,7 @@ tables! {
     NPC_PUSHES => "combat/npc/pushes.tsv",
     NPC_AREA_REACTIONS => "combat/npc/area_reactions.tsv",
     NPC_BLOCKABLE_ALL_AROUND => "combat/npc/blockable_all_around.tsv",
+    NPC_BORROWED_SKILLS => "combat/npc/borrowed_skills.tsv",
     NPC_CRITICAL => "combat/npc/critical.tsv",
     NPC_ELITE_TIERS => "combat/npc/elite_tiers.tsv",
     NPC_FIXED_SPEED_SKILLS => "combat/npc/fixed_speed_skills.tsv",

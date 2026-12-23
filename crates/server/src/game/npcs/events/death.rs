@@ -54,7 +54,7 @@ impl NpcRegistry {
                 Y: npc.xyz[1],
                 Z: npc.xyz[2],
                 Heading: attack.heading,
-                TemplateId: npc.template.key.template_id,
+                TemplateId: npc.template.key.skill_lender().template_id,
                 SkillId: attack.skill_id,
                 Type: 23,
                 ActionId: attack.action_id,

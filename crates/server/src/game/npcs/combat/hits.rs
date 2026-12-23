@@ -26,6 +26,7 @@ pub(super) fn resolve_attack_hit(
     let npc_xyz = attack.position_at(impact.at);
     let npc_hz_u16 = npc.template.key.hunting_zone_id;
     let npc_template_id = npc.template.key.template_id;
+    let skills_of = npc.template.key.skill_lender().template_id;
     let dispatch = timing.map(|_| Instant::now());
 
     // A skill that moves its caster has carried it somewhere else by now.
@@ -379,11 +380,7 @@ pub(super) fn resolve_attack_hit(
             let from_these = |effect: &&tera_datacenter::TargetAbnormality| {
                 effect.place.is_none() || areas.iter().any(|area| area.place == effect.place)
             };
-            let skill = (
-                npc_hz_u16,
-                npc_template_id,
-                (attack.skill_id & 0xffff) as u32,
-            );
+            let skill = (npc_hz_u16, skills_of, (attack.skill_id & 0xffff) as u32);
             for place in areas.iter().filter_map(|area| area.place) {
                 let removals = tera_assets::npc_skill_removals(skill, place).iter();
                 afflictions.extend(removals.map(crate::online::WorkEvent::TakeOff));
@@ -475,7 +472,7 @@ pub(super) fn resolve_attack_hit(
             let mut result = S_EACH_SKILL_RESULT {
                 Source: npc_gid,
                 Target: target_gid,
-                TemplateId: npc_template_id,
+                TemplateId: skills_of,
                 SkillId: attack.skill_id,
                 OriginSkill: attack.skill_id,
                 Id: hit_id,
@@ -526,7 +523,7 @@ pub(super) fn resolve_attack_hit(
             let result = S_EACH_SKILL_RESULT {
                 Source: npc_gid,
                 Target: target_gid,
-                TemplateId: npc_template_id,
+                TemplateId: skills_of,
                 SkillId: attack.skill_id,
                 OriginSkill: attack.skill_id,
                 Id: hit_id,

@@ -18,6 +18,7 @@ Compact TSV tables for server gameplay balance and rules. The `tera-assets` crat
 | `combat/npc/anger_rates.tsv` | How fast NPC templates gather anger with low, medium and high HP, for those that differ from 1 (0 never enrages) |
 | `combat/npc/fixed_speed_skills.tsv` | NPC skills that keep their pace whatever the attack speed (`ignoreAttackSpeed`), per template |
 | `combat/npc/blockable_all_around.tsv` | NPC attacks a block stops from every side (`allDirectionDefence`), per template |
+| `combat/npc/borrowed_skills.tsv` | Monsters that use the skills of another template of their zone (`lender`). GF ships those skills, but not who borrows them. Inferred: listed are only monsters whose own skills are missing or have no power in GF, and which have the body or the model of the lender. Tables of skills list the lender |
 | `combat/npc/speeds.tsv` | NPC walk and run speeds (`Stat@walkSpeed`/`runSpeed`); the `0 0` row is the default (`60`/`110`) |
 | `combat/npc/abnormality_landing.tsv`, `combat/skills/abnormality_landing.tsv` | How surely a skill puts an abnormality on its target: rate, force (no roll) and duration factor for small, medium and large monsters and players. Unlisted ones land at rate 1. Player rows name a class (last two digits of the template) or one template; NPC skills are written `zone:templates:skills` |
 | `combat/classes/damage_ratios.tsv` | What each class deals to and takes from solo, light party and elite monsters |

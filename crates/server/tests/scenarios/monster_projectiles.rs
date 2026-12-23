@@ -237,3 +237,48 @@ async fn who_dies_and_comes_back_sees_the_cloud_again() {
     drop((alice, boris));
     server.await.unwrap();
 }
+
+/// The Red Crabber (2000:1000) has no skills of its own in the client data; it uses those of
+/// 2000:104, which nobody places. The client looks actions up by the template they name.
+#[tokio::test]
+async fn a_monster_strikes_with_the_skills_it_borrows() {
+    let temp = tempfile::tempdir().unwrap();
+    let write = |name: &str, text: &str| std::fs::write(temp.path().join(name), text).unwrap();
+    let db = test_store(&temp.path().join("test.db"));
+    write(
+        "gameplay.json",
+        r#"{"Npcs":[{"Npc":{"HuntingZoneId":2000,"TemplateId":1000},"Name":"Red Crabber",
+            "Level":5,"MaxHp":5000,"Behavior":{"Aggressive":true,"AggroRadius":600.0,
+            "AttackRange":600.0,"AttackDamage":0,"AttackCooldownMs":10000},
+            "Spawns":[{"ZoneId":5,"X":16660.0,"Y":1253.0,"Z":-4410.0}]}]}"#,
+    );
+    let launch = r#""Launches":[{"SkillId":1102,"DelayMs":200,"Speed":500.0,"Range":900.0}]"#;
+    write(
+        "npc_skills.json",
+        &format!(
+            r#"[{{"HuntingZoneId":2000,"TemplateId":104,"Skills":[{{"SkillId":1101,
+                "DurationMs":700,"AttackRange":600.0,{launch}}}],"Projectiles":[{BOLT}]}}]"#
+        ),
+    );
+    let mut catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
+    catalog
+        .load_gameplay_rules(&temp.path().join("gameplay.json"))
+        .unwrap();
+    let (address, server) = host_test_world(db, Arc::new(catalog), None, 1).await;
+    let mut client = TestClient::connect(address, "first", 1).await;
+
+    let stage = client.receive_next::<S_ACTION_STAGE>().await;
+    let of_lender = |skill: u64| (1 << 32) | (1 << 28) | (2000 << 16) | skill;
+    assert_eq!((stage.TemplateId, stage.SkillId), (104, of_lender(1101)));
+    let shot = client.receive_next::<S_SPAWN_PROJECTILE>().await;
+    assert_eq!((shot.TemplateId, shot.SkillId), (104, of_lender(1102)));
+    let end = client.receive_next::<S_ACTION_END>().await;
+    assert_eq!((end.GameId, end.TemplateId), (stage.GameId, 104));
+    let hit = client.receive_next::<S_EACH_SKILL_RESULT>().await;
+    assert_eq!(
+        (hit.Source, hit.TemplateId, hit.Value),
+        (stage.GameId, 104, 7)
+    );
+    drop(client);
+    server.await.unwrap();
+}

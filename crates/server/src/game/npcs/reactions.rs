@@ -254,7 +254,7 @@ impl SpawnedNpc {
             Y: self.xyz[1],
             Z: self.xyz[2],
             Heading: self.heading,
-            TemplateId: self.template.key.template_id,
+            TemplateId: self.template.key.skill_lender().template_id,
             SkillId: attack.skill_id,
             Type: kind,
             ActionId: attack.action_id,
@@ -279,7 +279,7 @@ impl SpawnedNpc {
             Y: self.xyz[1],
             Z: self.xyz[2],
             Heading: self.heading,
-            TemplateId: self.template.key.template_id,
+            TemplateId: self.template.key.skill_lender().template_id,
             SkillId: reaction.skill_id,
             ActionId: reaction.id,
             ..Default::default()

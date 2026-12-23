@@ -15,6 +15,18 @@ pub struct QuestNpc {
     pub template_id: u32,
 }
 
+impl QuestNpc {
+    /// The template whose skills it uses: itself, or the one it borrows them from. The client
+    /// knows the skills by that template too, so packets about them name it.
+    pub fn skill_lender(self) -> Self {
+        let lender = tera_assets::npc_skill_lender(self.hunting_zone_id, self.template_id);
+        Self {
+            template_id: lender,
+            ..self
+        }
+    }
+}
+
 /// What the conditions of a quest look at.
 #[derive(Clone, Copy, Debug)]
 pub struct Applicant {

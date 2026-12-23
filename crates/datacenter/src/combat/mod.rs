@@ -344,8 +344,11 @@ impl CombatCatalog {
         self.npcs.get(&key)
     }
 
+    /// The skills NPC template `key` attacks with, its own or those it borrows.
     pub fn npc_attack_skills(&self, key: QuestNpc) -> &[NpcAttackSkill] {
-        self.npc_attack_skills.get(&key).map_or(&[], Vec::as_slice)
+        self.npc_attack_skills
+            .get(&key.skill_lender())
+            .map_or(&[], Vec::as_slice)
     }
 
     pub fn npc_template_count(&self) -> usize {

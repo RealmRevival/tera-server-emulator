@@ -228,7 +228,7 @@ impl NpcRegistry {
         };
         let (space, attacker_template, attacker_ally) = (
             attacker.space,
-            attacker.template.key.template_id,
+            attacker.template.key.skill_lender().template_id,
             attacker.template.is_villager,
         );
         let defender = (hit.power > 0.0)

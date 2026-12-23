@@ -11,7 +11,7 @@ Measured on a catalog built from the GF client (format 95) with the server's own
 | Story missions | 191 of 269 can be finished with everything they require (format 123) | 44 missions stop on their own, below |
 | Side quests | 1,643 of 2,322 can be finished taken alone | Mostly givers and targets without a place in the world |
 | Quest tasks | 6,700 of 7,094 have a kind before the world stages restore more | 394, most of them movies, conditions and teleports that GF ships without their data |
-| Placed monsters | 1,895 templates: 1,852 with XP, 1,521 with combat AI, 1,305 with loot | AI is thinnest at level 71 and up (38 of 107) |
+| Placed monsters | 1,895 templates: 1,852 with XP, 1,660 with combat AI, 1,305 with loot | AI is thinnest at level 71 and up (64 of 107) |
 | Client requests | 216 routed | 575 missing, most in commerce (91), PvP and matching (71), guilds (68) and items (67) |
 | Desktop checks | 0 of 98,798 marked in the [playtest register](docs/manual/README.md) | Apart from a few confirmed flows in [Status](docs/STATUS.md), such as Aldrey's shop, the results are headless |
 
