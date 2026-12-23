@@ -26,11 +26,27 @@ fn is_chain_marker_abnormality(
         })
 }
 
+/// Whether `off` ends what `on` has switched on, a stance or an aura: the two skills lead to each
+/// other, and the character still has what `on` gives.
+fn switched_on(
+    visit: &Visit,
+    on: &tera_datacenter::PlayerSkill,
+    off: &tera_datacenter::PlayerSkill,
+) -> bool {
+    on.next_skill_id == off.skill_id
+        && off.next_skill_id == on.skill_id
+        && on
+            .self_abnormalities
+            .iter()
+            .any(|given| visit.has_abnormality(given.abnormality_id))
+}
+
 /// The button through which the character may start `skill` now, a skill that nobody learns.
 ///
 /// It is a further step of a chain. Either its button would play it if pressed, and then it costs
 /// what the button costs. Or the running skill, or one that has just ended, leads to it by a way
-/// whose condition the server does not know; then it counts as a button of its own.
+/// whose condition the server does not know; then it counts as a button of its own. So does the
+/// skill that ends a stance or an aura, for as long as that lasts.
 pub(in crate::game::combat) fn opened_by(
     catalog: &RuntimeCatalog,
     visit: &Visit,
@@ -49,8 +65,17 @@ pub(in crate::game::combat) fn opened_by(
     if let Some(button) = pressed.next() {
         return Some(button);
     }
-    let previous = visit.combat.last_cast.as_ref()?;
     let known = |id| catalog.combat.player_skill(template, id);
+    let buttons = visit.learned_skills().iter().copied();
+    if let Some(off) = known(skill)
+        && buttons
+            .chain(visit.unlocked_skills())
+            .filter_map(known)
+            .any(|on| switched_on(visit, on, off))
+    {
+        return Some(skill);
+    }
+    let previous = visit.combat.last_cast.as_ref()?;
     // No step follows itself, although the client data says so of some, but for the automatic
     // fire of the Gunner: shots without a cooldown.
     let fires_on =
