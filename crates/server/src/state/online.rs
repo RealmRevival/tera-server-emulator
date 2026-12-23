@@ -15,7 +15,9 @@ use crate::game::reactions::{self, Reaction};
 use crate::followers::{Follower, FollowerKind};
 
 mod crowd;
+mod links;
 pub use crowd::Crowd;
+pub(crate) use links::{ItemLinks, Linker};
 
 #[derive(Clone)]
 pub struct Player {
@@ -905,6 +907,8 @@ pub struct Online {
     pub private_channels: crate::channels::PrivateChannels,
     pub duels: crate::duel::Requests,
     pub trades: crate::trade::Trades,
+    /// Items that somebody has linked in the chat.
+    pub(crate) links: ItemLinks,
     pub guilds: crate::guild::Guilds,
     /// The plants, ores and essences everybody can gather.
     pub(crate) nodes: super::nodes::Nodes,

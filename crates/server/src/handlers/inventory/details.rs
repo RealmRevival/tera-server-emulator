@@ -11,6 +11,17 @@ use crate::enchanting::item_level;
 
 pub(crate) struct ItemDetails<'a>(pub &'a Item);
 
+/// An item of a kind as somebody would get it now: with its whole time ahead, and unidentified
+/// when its options are still to be chosen.
+pub(crate) fn new_item(catalog: &RuntimeCatalog, template: u32, now: i64) -> Item {
+    let mut item = Item::sample(template);
+    let grade = catalog.unidentified_grade(template, false);
+    item.state.traits.unidentified = grade.unwrap_or(0);
+    let lifetime = catalog.items.lifetime(template);
+    item.ends_at = lifetime.map(|seconds| now + seconds);
+    item
+}
+
 impl ItemDetails<'_> {
     pub fn crystals(&self) -> Vec<ItemCrystalEntry> {
         let entry = |crystal: &tera_database::Crystal| ItemCrystalEntry { Id: crystal.item };

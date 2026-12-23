@@ -371,6 +371,7 @@ impl Registry {
             C_TRADE_BROKER_REGISTERED_ITEM_LIST => C_TRADE_BROKER_REGISTERED_ITEM_LIST => Broker,
             C_SHOW_ITEMLIST => C_SHOW_ITEMLIST => Inventory,
             C_SHOW_ITEM_TOOLTIP_EX => C_SHOW_ITEM_TOOLTIP_EX => Inventory,
+            C_REQUEST_NONDB_ITEM_INFO => C_REQUEST_NONDB_ITEM_INFO => Inventory,
             C_REQUEST_USER_ITEMLEVEL_INFO => C_REQUEST_USER_ITEMLEVEL_INFO => Inventory,
             C_USE_ITEM => C_USE_ITEM => Inventory,
             C_UNEQUIP_ITEM => C_UNEQUIP_ITEM => Inventory,

@@ -1319,3 +1319,138 @@ async fn a_dead_character_cannot_use_a_potion() {
     drop(client);
     server.await.unwrap();
 }
+
+/// The client shows no tooltip for goods, links and rewards before this answer comes.
+#[tokio::test]
+async fn an_item_nobody_owns_is_described_by_its_kind() {
+    const STAFF: u32 = 299_001;
+    const ENIGMATIC: u32 = 299_002;
+    const FOR_A_DAY: u32 = 299_003;
+    let temp = tempfile::tempdir().unwrap();
+    let db = empty_inventory_fixture(&temp.path().join("test.db"));
+    let file = |name: &str, text: &str| std::fs::write(temp.path().join(name), text).unwrap();
+    file(
+        "item_metadata.json",
+        r#"{"equipment":{},"cooldowns":{},"lifetimes":{"299003":1440},
+            "categories":{"299001":"staff","299002":"bodymail"},
+            "unidentified":{"299001":4,"299002":3},"option_pools":{"299002":[1]}}"#,
+    );
+    file(
+        "passivity_pools.json",
+        r#"[{"Id":1,"Passivities":[11,12]}]"#,
+    );
+    let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
+    let (address, server) = host_test_world(db, catalog, None, 1).await;
+    let mut alice = TestClient::connect(address, "first", 1).await;
+    let about = |item: u32| C_REQUEST_NONDB_ITEM_INFO {
+        ItemId: item,
+        ..Default::default()
+    };
+    let none = S_REPLY_NONDB_ITEM_INFO::default();
+    // A kind that does not exist gets an answer too.
+    for (item, grade, left) in [
+        (STAFF, 0, -2),
+        (ENIGMATIC, 3, -2),
+        (FOR_A_DAY, 0, 86_400),
+        (0, 0, -2),
+        (u32::MAX, 0, -2),
+    ] {
+        alice.send(about(item)).await;
+        let told = alice.receive_next::<S_REPLY_NONDB_ITEM_INFO>().await;
+        let expected = S_REPLY_NONDB_ITEM_INFO {
+            ItemId: item,
+            Enigma: grade,
+            SecRemaining: left,
+            ..none.clone()
+        };
+        assert_eq!(told, expected);
+    }
+    // Whoever asks without end gets no answer after a while, and everything else goes on.
+    for _ in 0..500 {
+        alice.send(about(STAFF)).await;
+    }
+    alice
+        .write(frame(opcode::C_REQUEST_GAMESTAT_PING, &[]).unwrap())
+        .await;
+    let mut answers = 0;
+    loop {
+        let packet = alice.read().await;
+        match u16::from_le_bytes([packet[2], packet[3]]) {
+            opcode::S_REPLY_NONDB_ITEM_INFO => answers += 1,
+            opcode::S_RESPONSE_GAMESTAT_PONG => break,
+            _ => {}
+        }
+    }
+    assert!((40..300).contains(&answers), "{answers}");
+    drop(alice);
+    server.await.unwrap();
+}
+
+#[tokio::test]
+async fn an_item_linked_in_the_chat_can_be_looked_at() {
+    const STAFF: u32 = 299_001;
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("test.db");
+    let db = empty_inventory_fixture(&path);
+    rusqlite::Connection::open(&path)
+        .unwrap()
+        .execute_batch(
+            "INSERT INTO inventory_items(db_id,character_id,item_id,container,slot,amount,enchant,soulbound)
+             VALUES (100,1,299001,0,0,1,7,1),(101,1,299001,0,1,1,0,0),(200,2,299001,0,0,1,0,0);",
+        )
+        .unwrap();
+    std::fs::write(
+        temp.path().join("item_metadata.json"),
+        r#"{"equipment":{},"categories":{"299001":"staff"},"cooldowns":{}}"#,
+    )
+    .unwrap();
+    let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
+    let (address, server) = host_test_world(db.clone(), catalog, None, 2).await;
+    let mut alice = TestClient::connect(address, "first", 1).await;
+    let mut boris = TestClient::connect(address, "second", 2).await;
+    alice.expect(opcode::S_SPAWN_USER).await;
+    let look = |item: u64| C_SHOW_ITEM_TOOLTIP_EX {
+        Type: 20,
+        DbId: item,
+        Name: "Alice".into(),
+        ..Default::default()
+    };
+    let link = |item: u64| {
+        format!(r#"<ChatLinkAction param="1#####{STAFF}@{item}@Alice">[Staff]</ChatLinkAction>"#)
+    };
+    // Not before it is linked, and nobody opens the bag of somebody else with a link of their own.
+    boris.send(look(100)).await;
+    boris
+        .send(C_CHAT {
+            Channel: 0,
+            Message: link(101),
+        })
+        .await;
+    boris.receive_next::<S_CHAT>().await;
+    boris.send(look(101)).await;
+    alice
+        .send(C_WHISPER {
+            Target: "Boris".into(),
+            Message: format!("<FONT>{}</FONT>", link(100)),
+        })
+        .await;
+    alice.receive_next::<S_WHISPER>().await;
+    boris.receive_next::<S_WHISPER>().await;
+    boris.send(look(100)).await;
+    // The first answer is the one for the linked item.
+    let shown = boris.receive_next::<S_SHOW_ITEM_TOOLTIP>().await;
+    assert_eq!((shown.DbId, shown.Id, shown.Enchant), (100, STAFF, 7));
+    assert_eq!(
+        (shown.Soulbound, shown.SoulboundName.as_str()),
+        (true, "Alice")
+    );
+    assert_eq!(shown.OwnerId, player_game_id(1));
+    // Once it is gone, so is the tooltip.
+    assert!(db.lock().remove_inventory_amount(1, 0, 1).unwrap());
+    boris.send(look(100)).await;
+    boris.send(look(200)).await;
+    let shown = boris.receive_next::<S_SHOW_ITEM_TOOLTIP>().await;
+    assert_eq!(shown.DbId, 200);
+    drop((alice, boris));
+    server.await.unwrap();
+}

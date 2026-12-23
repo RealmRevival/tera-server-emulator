@@ -327,6 +327,11 @@ pub(super) async fn inventory(
     let Some(active) = entered(&mut session.visit) else {
         return Ok(Handled);
     };
+    if code == opcode::C_REQUEST_NONDB_ITEM_INFO
+        && !active.questions.allows(tokio::time::Instant::now())
+    {
+        return Ok(Handled);
+    }
     let update = inventory::dispatch(
         ctx.db.clone(),
         ctx.catalog.clone(),

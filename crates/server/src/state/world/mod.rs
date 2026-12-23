@@ -44,6 +44,7 @@ mod passivities;
 mod presence;
 pub(crate) use presence::KillScene;
 mod progression;
+mod questions;
 mod settings;
 mod speed_check;
 mod stats;
@@ -127,6 +128,8 @@ pub struct Visit {
     pub(crate) requests: crate::handlers::vanguard::Requests,
     /// Adventure coins.
     pub(crate) purse: crate::handlers::coins::Purse,
+    /// How many questions about items and players the client may still ask now.
+    pub(crate) questions: questions::Questions,
     /// What ends go by, and the only time to send to a client.
     pub(crate) clock: tera_database::Clock,
     /// The skills the character may start, once its skill list went out.
@@ -696,6 +699,7 @@ impl Visit {
                 lifetimes: crate::inventory::lifetimes::Lifetimes::new(ended),
                 requests: Default::default(),
                 purse: crate::handlers::coins::Purse::new(coins),
+                questions: Default::default(),
                 clock: store.clock(),
                 startable: None,
                 quest: QuestSession {

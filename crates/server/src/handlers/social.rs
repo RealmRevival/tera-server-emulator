@@ -347,6 +347,8 @@ async fn whisper(
         }
     }
 
+    let author = (character.Id, character.Name.as_str());
+    players.lock().links.keep(author, &request.Message);
     let wire = S_WHISPER {
         Name: character.Name.clone(),
         Recipient: recipient.name,
@@ -416,6 +418,8 @@ pub fn chat(
         return Ok(Vec::new());
     }
     let owner = visit.character();
+    let author = (owner.Id, owner.Name.as_str());
+    players.lock().links.keep(author, &request.Message);
     let wire = S_CHAT {
         AuthorName: owner.Name.clone(),
         Message: request.Message,

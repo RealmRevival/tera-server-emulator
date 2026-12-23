@@ -98,6 +98,27 @@ pub enum NewOptions {
 pub(crate) const MERGED: usize = 2;
 
 impl Item {
+    /// A new item of a kind that nobody owns, to describe it. It is stored nowhere.
+    pub fn sample(template: u32) -> Self {
+        Self {
+            db_id: 0,
+            template,
+            position: super::ItemSlot {
+                container: super::Container::Inventory,
+                slot: 0,
+            },
+            amount: 1,
+            enchant: 0,
+            soulbound: false,
+            wear: 0,
+            failure_bonus: 0,
+            damaged: false,
+            ends_at: None,
+            state: ItemState::default(),
+            stateful: false,
+        }
+    }
+
     /// Whether kind and amount say everything about the item. Only such items may join a stack
     /// or be made anew elsewhere.
     pub fn is_plain(&self) -> bool {
