@@ -256,7 +256,7 @@ impl NpcRegistry {
 
 pub(super) fn notify_space(online: &Online, space: WorldSpace, event: impl Fn() -> WorkEvent) {
     for player in online.players.values() {
-        if space.contains_player(player.id, player.zone) {
+        if space.contains_player(player) {
             let _ = player.work_mailbox.try_send(event());
         }
     }

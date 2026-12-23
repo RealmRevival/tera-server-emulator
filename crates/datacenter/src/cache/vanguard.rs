@@ -289,10 +289,10 @@ mod tests {
         assert_eq!((coins.level(20).most, coins.level(70).growth), (1_400, 3));
         let free = tera_assets::effects::AbnormalityEffectType::FreeDungeonEntry;
         assert!(catalog.abnormality_has_effect(5510, free), "Infinity Coin");
-        for request in [800001, 800002, 800004, 800005, 810001, 1102] {
+        // 800003 through the matching window only.
+        for request in [800001, 800002, 800003, 800004, 800005, 810001, 1102] {
             assert!(!closed.contains(&request), "{request}");
         }
-        assert!(closed.contains(&800003), "its dungeon has no entrance");
         // Not the monster that clears Bastion of Lok.
         let npc = |hunting_zone_id, template_id| QuestNpc {
             hunting_zone_id,

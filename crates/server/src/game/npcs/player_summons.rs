@@ -230,7 +230,7 @@ impl NpcRegistry {
                 npc.alive
                     && summon.expires_at > now
                     && owner.hp > 0
-                    && npc.space.contains_player(owner.id, owner.zone)
+                    && npc.space.contains_player(owner)
             }) else {
                 gone.push(npc.game_id);
                 continue;
@@ -303,8 +303,7 @@ impl NpcRegistry {
             return;
         };
         for player in online.players.values_mut() {
-            if npc.space.contains_player(player.id, player.zone) && player.visible_npcs.remove(&id)
-            {
+            if npc.space.contains_player(player) && player.visible_npcs.remove(&id) {
                 let _ = player.mailbox.try_send(frame.clone());
             }
         }

@@ -22,6 +22,7 @@ pub(crate) mod inventory;
 pub(crate) mod item_sections;
 pub(crate) mod lobby;
 pub(crate) mod mail;
+pub(crate) mod matching;
 pub(crate) mod merchant;
 pub(crate) mod options;
 pub(crate) mod paperdoll;
@@ -136,6 +137,7 @@ pub enum Handler {
     /// Vanguard requests and reputation.
     Vanguard,
     Party,
+    Matching,
     Guild,
     System,
     Lobby,
@@ -177,6 +179,7 @@ impl Handler {
             Self::Vanguard => "session.route.vanguard",
             Self::Companions => "session.route.companions",
             Self::Party => "session.route.party",
+            Self::Matching => "session.route.matching",
             Self::Guild => "session.route.guild",
             Self::System => "session.route.system",
             Self::Lobby => "session.route.lobby",
@@ -425,6 +428,10 @@ impl Registry {
             C_REQUEST_SERVANT_INFO_LIST => C_REQUEST_SERVANT_INFO_LIST => Companions,
             C_REQUEST_SPAWN_SERVANT => C_REQUEST_SPAWN_SERVANT => Companions,
             C_REQUEST_DESPAWN_SERVANT => C_REQUEST_DESPAWN_SERVANT => Companions,
+            C_VIEW_INTER_PARTY_MATCH_DUNGEON_LIST => C_VIEW_INTER_PARTY_MATCH_DUNGEON_LIST => Matching,
+            C_DUNGEON_UI_OPENED => C_DUNGEON_UI_OPENED => Ignore,
+            C_MATCH_ADD => C_MATCH_ADD => Matching,
+            C_ENTER_DUNGEON => C_ENTER_DUNGEON => Matching,
             C_REQUEST_CONTRACT => C_REQUEST_CONTRACT => Party,
             C_REPLY_THROUGH_ARBITER_CONTRACT => C_REPLY_THROUGH_ARBITER_CONTRACT => Party,
             C_ACCEPT_CONTRACT => C_ACCEPT_CONTRACT => Party,

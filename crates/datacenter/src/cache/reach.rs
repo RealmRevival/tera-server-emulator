@@ -58,6 +58,8 @@ impl RuntimeCatalog {
                 Some(TravelMenu::Pegasus(_)) | None => {}
             }
         }
+        // The matching window opens anywhere.
+        ways.extend(self.offered_dungeons().map(|dungeon| (None, dungeon.id)));
         ways
     }
 }

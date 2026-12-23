@@ -49,12 +49,13 @@ Since 2026-12-23 every task of the 64 missions from 17216 to 5002 runs in the re
 - [x] Item lifetimes (`periodInMinute`, `linkSkillPeriodDay`), which also brought back 141 token shop offers.
 - [x] Vanguard requests: field hunts, Celestial Arena, daily limits, the weekly bonus and reputation points.
 - [x] Adventure coins: growth, the price of dungeon runs, items and the lobby.
-- [ ] Ways into the dungeons outside the story: 48 Vanguard requests wait for them.
+- [ ] Ways into the dungeons outside the story: 33 Vanguard requests wait for them.
 - [ ] Adventure coins on desktop: lobby, profile, a run, and the window for too few. The higher maximum of accounts with a benefit.
 - [ ] Vanguard requests on desktop: the window, tracker, teleport, report and weekly bonus.
 - [ ] Shops that take reputation points, and elite points, which many requests pay.
 - [ ] Without a party the last hit gets the kill. Check who should: whoever struck first, or whoever dealt most.
-- [ ] Battlegrounds and dungeon matching (over 70 quest tasks need battleground wins, 36 of them for Vanguard requests), then raids.
+- [x] Dungeons through the matching window for ready parties, with their own copy, one entry per run and the way back.
+- [ ] Battlegrounds and matching with strangers (over 70 quest tasks need battleground wins, 36 of them for Vanguard requests), then raids.
 - [ ] Mounts and companions beyond summoning, fishing, and the rest of guilds.
 
 ## Release and sessions
@@ -239,6 +240,7 @@ Everything below passes headless or encrypted loopback tests but has not been co
 - [ ] The rest of guilds: applications and the recruitment board, the introduction, perks, levels and funds, emblems, wars and the guild bank. Founding, members, ranks, the announcement and chat run.
 - [ ] Trade broker: price offers between two players who are online (`C_TRADE_BROKER_SUGGEST_DEAL`).
 - [ ] Player trade: history (`C_SHOW_TRADE_LOG`, `C_SHOW_TRADE_ITEM`), locking offered items, time-limited items, refusing outlaws (the server has no outlaw state) and a desktop check of the whole window; trading items and money runs. Known race: a confirmation sent just before the other side's change arrives confirms the changed offer, because `C_TRADE_BAG_DONE` names no version of the offer.
+- [ ] Matching window: the entrances of 3047, 3105, 3109 and 3209, dungeons that need a quest, and copies for parties that come through a portal; confirm the window on desktop.
 - [ ] Party dungeons: weekly limits, clear rewards (`DungeonClearCompensation`) and the native clear notice (`S_DUNGEON_CLEAR`, no known layout); daily entry limits, level and item level checks and clear counts run.
 - [ ] Restore the remaining gameplay tables stripped from the client DataCenter and register their paths in `crates/assets/src/tables.rs`.
 

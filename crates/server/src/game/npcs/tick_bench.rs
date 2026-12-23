@@ -67,6 +67,7 @@ pub(super) fn player(id: i32, zone: i32, visible: HashSet<u64>) -> Player {
         flying: false,
         reaction: None,
         reaction_gauge: Default::default(),
+        instance: None,
         action: None,
         skill_hit_invincibility: None,
         block: Default::default(),

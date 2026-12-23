@@ -37,9 +37,7 @@ impl NpcRegistry {
         // Agitated Ghilliedhus 827:5017 after Varkas dies) drop no loot and award no XP.
         let credited = credit.into_iter().flatten().find_map(|id| {
             let player = online.players.get(&id)?;
-            npc.space
-                .contains_player(player.id, player.zone)
-                .then_some(player)
+            npc.space.contains_player(player).then_some(player)
         });
         if let Some(player) = credited {
             let _ = player.work_mailbox.try_send(WorkEvent::NpcKilled {
@@ -123,7 +121,13 @@ impl SpawnedNpc {
         self.abnormality_strength.clear();
         self.clear_aggro();
         self.end_anger();
-        if self.encounter.is_none() && self.event_territory.is_none() && self.summoner.is_none() {
+        // In the copy of a matched party nobody comes back: it is played once.
+        let once = matches!(self.space, WorldSpace::Party(..));
+        if self.encounter.is_none()
+            && self.event_territory.is_none()
+            && self.summoner.is_none()
+            && !once
+        {
             let respawn_ms = self.template.behavior.respawn_ms.max(100);
             self.respawn_at = Some(now + Duration::from_millis(respawn_ms));
         }

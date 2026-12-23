@@ -262,6 +262,7 @@ pub(crate) mod tests {
             flying: false,
             reaction: None,
             reaction_gauge: Default::default(),
+            instance: None,
             action: None,
             skill_hit_invincibility: None,
             block: Default::default(),

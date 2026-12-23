@@ -1,0 +1,128 @@
+# Instance matching. Layouts read in the GF 115.02 client; `Unk` fields it either skips or reads for something not known yet.
+# A content is a dungeon (type 0) or a battleground (type 1). Roles: 0 tank, 1 damage, 2 healer.
+
+# Opens the window; asks for S_VIEW_INTER_PARTY_MATCH_DUNGEON_LIST.
+packet C_VIEW_INTER_PARTY_MATCH_DUNGEON_LIST {
+}
+
+# The window shows a tab: 1 dungeons, 2 solo dungeons.
+packet C_DUNGEON_UI_OPENED {
+    uint32 Tab;
+}
+
+struct MatchListMember {
+    string Name;
+}
+
+# Status -1: everybody may enter; 3: closed at this hour; 4: the named members may not.
+struct MatchListDungeon {
+    uint16 RoleCount = 0;
+    uint16 RoleOffset = 0;
+    array<MatchListMember> Barred;
+    uint16 Unk1Count = 0;
+    uint16 Unk1Offset = 0;
+    int32 Id;
+    byte Unk2 = 0;
+    int32 Status = -1;
+    int32 ClosesIn = -1;
+    byte Unk3 = 0;
+    int32 Coins = 0;
+    byte Unk4 = 0;
+    bool FreeRoles = false;
+    int32 EntriesDay = 0;
+    int32 EntriesLeftDay = 0;
+    int32 EntriesWeek = 0;
+    int32 EntriesLeftWeek = 0;
+}
+
+packet S_VIEW_INTER_PARTY_MATCH_DUNGEON_LIST {
+    array<MatchListDungeon> Dungeons;
+    byte Unk1 = 0;
+    byte Unk2 = 1;
+    bool SoloTab = false;
+}
+
+struct MatchRequest {
+    int32 Id;
+    int32 Type = 0;
+    int32 Difficulty = 0;
+    bool WantsLead = false;
+    int32 FreeRoles = 0;
+}
+
+struct MatchRequestMember {
+    uint32 PlayerId;
+    int32 Role;
+}
+
+# Additional: the matched party looks for more members.
+packet C_MATCH_ADD {
+    array<MatchRequest> Contents;
+    array<MatchRequestMember> Members;
+    bool Additional = false;
+    byte Unk = 0;
+}
+
+struct MatchContent {
+    int32 Id;
+    int32 Type = 0;
+    int32 Difficulty = 0;
+    int32 FreeRoles = 0;
+}
+
+packet C_MATCH_DEL {
+    array<MatchContent> Contents;
+}
+
+struct MatchPoolMember {
+    uint32 ServerId = 2800;
+    uint32 PlayerId;
+    bool WantsLead = false;
+    int32 Role;
+}
+
+struct MatchPoolContent {
+    array<MatchPoolMember> Members;
+    int32 Id;
+    int32 Type = 0;
+    int32 Difficulty = 0;
+    int32 FreeRoles = 0;
+}
+
+packet S_ADD_INTER_PARTY_MATCH_POOL {
+    array<MatchPoolContent> Contents;
+    uint32 Unk = 0;
+}
+
+packet S_DEL_INTER_PARTY_MATCH_POOL {
+    array<MatchContent> Contents;
+}
+
+struct SystemPartyMember {
+    uint32 ServerId = 2800;
+    uint32 PlayerId;
+    int32 Role;
+}
+
+# The roles in a matched party.
+packet S_SYS_PARTY_INFO {
+    array<SystemPartyMember> Members;
+}
+
+# Asks a member of a matched party whether it enters now or later.
+packet S_FIN_INTER_PARTY_MATCH {
+    int32 Id;
+    int32 Type = 0;
+    int32 Difficulty = 0;
+    int32 FreeRoles = 0;
+}
+
+# The window may ask again whether to enter now; after a yes it does not on its own.
+packet S_ENTER_DUNGEON_POP_UP_REOPEN {
+}
+
+# "Enter now". "Enter later" sends nothing.
+packet C_ENTER_DUNGEON {
+    int32 Id;
+    bool FreeRoles = false;
+}

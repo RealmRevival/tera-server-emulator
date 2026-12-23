@@ -492,6 +492,19 @@ fn dungeon_clears_count_per_character_and_continent() {
 }
 
 #[test]
+fn a_dungeon_knows_once_where_a_character_came_from() {
+    let mut db = store();
+    let (inside, home) = ((9087, [1.0, 2.0, 3.0], 4), (5, [6.0, 7.0, 8.0], -9));
+    db.enter_dungeon(1, inside, home).unwrap();
+    assert_eq!(db.take_dungeon_return(1, 9088).unwrap(), None);
+    assert_eq!(db.take_dungeon_return(1, 9087).unwrap(), Some(home));
+    assert_eq!(db.take_dungeon_return(1, 9087).unwrap(), None);
+    db.enter_dungeon(1, inside, home).unwrap();
+    db.forget_dungeon_return(1).unwrap();
+    assert_eq!(db.take_dungeon_return(1, 9087).unwrap(), None);
+}
+
+#[test]
 fn bag_slots_grow_by_eight_to_the_limit_and_failed_payments_change_nothing() {
     use crate::{ExpandOutcome::*, ExpansionCost};
     let mut db = store();

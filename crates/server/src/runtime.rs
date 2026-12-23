@@ -162,6 +162,7 @@ async fn run(
         impact_deadlines,
         trace_work_travel,
         movement_checks,
+        small_parties,
         timing_path,
         fallback_path,
         profile_path,
@@ -250,15 +251,25 @@ async fn run(
                     // Party invitations nobody answered, and dice rolls whose window closed;
                     // drops nobody won go back down.
                     if ticks.is_multiple_of((1000 / tick_ms).max(1)) {
+                        let ended_copies;
                         let unclaimed = {
                             let mut parties = sim_parties.lock();
                             let now = std::time::Instant::now();
                             let _ = parties.expire_invites(now);
                             let _ = parties.expire_checks(now);
+                            let _ = parties.end_empty_runs(now);
+                            let online = sim_players.lock();
+                            let inside = |copy| online.instances.values().any(|&(_, known)| known == copy);
+                            ended_copies = parties.take_ended_copies(inside);
+                            drop(online);
                             parties
                                 .expire_rolls(&sim_players.lock(), now)
                                 .unwrap_or_default()
                         };
+                        if !ended_copies.is_empty() {
+                            let mut npcs = sim_npcs.lock();
+                            ended_copies.into_iter().for_each(|copy| npcs.forget_copy(copy));
+                        }
                         if !unclaimed.is_empty() {
                             let mut npcs = sim_npcs.lock();
                             for drop in unclaimed {
@@ -341,6 +352,7 @@ async fn run(
             fallback_usage: fallback_usage.clone(),
             trace_work_travel,
             movement_checks,
+            small_parties,
             timing: timing.clone(),
         };
         let mut signal = closing.subscribe();

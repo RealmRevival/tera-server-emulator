@@ -684,7 +684,7 @@ fn reached(
                     player.hp <= 0
                 } else {
                     player.targetable()
-                }) && space.contains_player(player.id, player.zone)
+                }) && space.contains_player(player)
                     && Some(player.id) != opponent
                     && if itself || player.id == own_id {
                         player.id == own_id && !area.others_only

@@ -3,7 +3,7 @@
 //! Scripted zone events (`assets/world/events/dungeon`): the
 //! message, invincibility, spawn and kill steps that NPC AI and NPC health thresholds start.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use serde::{Deserialize, Serialize};
 
@@ -430,7 +430,7 @@ impl DungeonEvents {
     /// earlier call added, once; events of one call that share a trigger all stay grouped.
     pub fn extend(&mut self, events: Vec<DungeonEvent>, territories: Vec<EventTerritory>) {
         let earlier = self.events.len();
-        let mut replaced = std::collections::HashSet::new();
+        let mut replaced = HashSet::new();
         for event in events {
             let existing = self.by_zone.get(&event.zone_id).and_then(|indices| {
                 indices.iter().copied().find(|&index| {
@@ -481,7 +481,7 @@ impl DungeonEvents {
 
     /// NPC placements belonging to `event_only` territories spawned by dungeon events in `zone`.
     pub fn event_only_npcs(&self, zone: i32) -> Vec<EventTerritoryNpc> {
-        let mut seen = std::collections::HashSet::new();
+        let mut seen = HashSet::new();
         let mut npcs = Vec::new();
         for (_, event) in self.in_zone(zone) {
             for task in &event.tasks {
@@ -495,6 +495,58 @@ impl DungeonEvents {
             }
         }
         npcs
+    }
+
+    /// The NPCs players can meet in `zone`, given those `placed` there: also all that events
+    /// bring, as far as something can start them. Quests start none, since not everybody has
+    /// them.
+    pub fn npcs_met(
+        &self,
+        zone: i32,
+        hunting_zones: &[u16],
+        placed: HashSet<QuestNpc>,
+    ) -> HashSet<QuestNpc> {
+        let mut met = placed;
+        let (mut brought, mut named) = (HashSet::new(), HashSet::new());
+        let mut asleep: Vec<&DungeonEvent> = self.in_zone(zone).map(|(_, event)| event).collect();
+        loop {
+            let (started, rest): (Vec<_>, Vec<_>) =
+                asleep.into_iter().partition(|event| match &event.trigger {
+                    DungeonEventTrigger::NpcHp(NpcHpTrigger { npc, .. })
+                    | DungeonEventTrigger::NpcReset(npc)
+                    | DungeonEventTrigger::NpcState { npc, .. }
+                    | DungeonEventTrigger::TalkNpc(npc) => met.contains(&npc.key()),
+                    DungeonEventTrigger::Group(_) | DungeonEventTrigger::KillCount { .. } => {
+                        !met.is_empty()
+                    }
+                    DungeonEventTrigger::Eliminate(territory) => brought.contains(territory),
+                    DungeonEventTrigger::Flag(name) | DungeonEventTrigger::Timer(name) => {
+                        named.contains(name.as_str())
+                    }
+                    DungeonEventTrigger::QuestProgress(_)
+                    | DungeonEventTrigger::EnterTerritory { quest: Some(_), .. } => false,
+                    _ => true,
+                });
+            if started.is_empty() {
+                return met;
+            }
+            for task in started.iter().flat_map(|event| &event.tasks) {
+                match &task.action {
+                    DungeonEventAction::Spawn(territory) => {
+                        brought.insert(*territory);
+                        let npcs = self.territory(*territory).into_iter();
+                        let npcs = npcs.flat_map(|territory| territory.npcs_of(hunting_zones));
+                        met.extend(npcs.map(|row| row.npc.key()));
+                    }
+                    DungeonEventAction::Flag(EventFlag { name, .. })
+                    | DungeonEventAction::Timer(EventTimer { name, .. }) => {
+                        named.insert(name.as_str());
+                    }
+                    _ => {}
+                }
+            }
+            asleep = rest;
+        }
     }
 
     /// The fenced territories some trigger of `zone_id` watches.
@@ -563,5 +615,61 @@ mod tests {
         assert_eq!(of(&[754, 9]), [754]);
         assert_eq!(of(&[9]), [454], "never two at once");
         assert_eq!(of(&[]), [454]);
+    }
+
+    #[test]
+    fn only_events_that_something_starts_bring_npcs() {
+        let npc = |template| EventNpc {
+            hunting_zone_id: 447,
+            template_id: template,
+        };
+        let spawn = |trigger, territory, flag: &str| DungeonEvent {
+            zone_id: 9047,
+            trigger,
+            repeat: false,
+            tasks: [
+                DungeonEventAction::Spawn(territory),
+                DungeonEventAction::Flag(EventFlag {
+                    name: flag.into(),
+                    value: 1,
+                }),
+            ]
+            .map(|action| DungeonEventTask { action, wait_ms: 0 })
+            .into(),
+        };
+        let territory = |id| EventTerritory {
+            id,
+            npcs: vec![EventTerritoryNpc {
+                npc: npc(id),
+                x: 0.0,
+                y: 0.0,
+                z: 0.0,
+                heading: 0,
+            }],
+            fence: Vec::new(),
+            min_z: 0.0,
+            max_z: 0.0,
+            event_only: true,
+            abnormality: None,
+            camera: None,
+        };
+        // Talking to 200 brings 1, whose death brings 2, whose flag brings the boss 3.
+        let chain = vec![
+            spawn(DungeonEventTrigger::Flag("won".into()), 3, "over"),
+            spawn(DungeonEventTrigger::Eliminate(1), 2, "won"),
+            spawn(DungeonEventTrigger::TalkNpc(npc(200)), 1, "begun"),
+        ];
+        let mut events = DungeonEvents::default();
+        events.extend(chain, [1, 2, 3].map(territory).into());
+        let met = |placed: &[u32]| {
+            let placed = placed.iter().map(|&template| npc(template).key());
+            let met = events.npcs_met(9047, &[447], placed.collect());
+            let mut met: Vec<u32> = met.iter().map(|npc| npc.template_id).collect();
+            met.sort_unstable();
+            met
+        };
+        assert_eq!(met(&[200]), [1, 2, 3, 200]);
+        assert!(met(&[]).is_empty(), "nobody to talk to");
+        assert_eq!(met(&[7]), [7]);
     }
 }

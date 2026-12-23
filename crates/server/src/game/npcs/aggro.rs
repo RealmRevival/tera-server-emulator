@@ -148,19 +148,17 @@ impl SpawnedNpc {
             .into_iter()
             .filter_map(|(id, _)| {
                 let player = online.players.get(&id)?;
-                (self.space.contains_player(player.id, player.zone) && player.targetable()).then(
-                    || {
-                        let xyz = [player.x, player.y, player.z];
-                        combat_ai::TargetView::new(
-                            self.xyz,
-                            xyz,
-                            dist_sq_3d(self.xyz, xyz).sqrt(),
-                            Some(player.class),
-                        )
-                        .of(id)
-                        .with_health(player.hp, player.max_hp)
-                    },
-                )
+                (self.space.contains_player(player) && player.targetable()).then(|| {
+                    let xyz = [player.x, player.y, player.z];
+                    combat_ai::TargetView::new(
+                        self.xyz,
+                        xyz,
+                        dist_sq_3d(self.xyz, xyz).sqrt(),
+                        Some(player.class),
+                    )
+                    .of(id)
+                    .with_health(player.hp, player.max_hp)
+                })
             })
             .collect()
     }

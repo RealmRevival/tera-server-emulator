@@ -784,6 +784,7 @@ fn queued_impacts_revalidate_action_and_scope_and_only_apply_once() {
             flying: false,
             reaction: None,
             reaction_gauge: Default::default(),
+            instance: None,
             action: None,
             skill_hit_invincibility: None,
             block: Default::default(),
@@ -2548,4 +2549,28 @@ fn an_npc_without_ai_never_picks_a_scripted_kill() {
     // For somebody weaker the second one is a kill as well.
     npc.attack_skills.truncate(3);
     assert!(npc.select_attack(20.0, 150.0, Some(500)).is_none());
+}
+
+#[test]
+fn nobody_comes_back_in_the_copy_of_a_matched_party() {
+    let temp = tempfile::tempdir().unwrap();
+    let npc = format!(
+        "header\n488\t18\t31\t1\t100\t1\t0\tBoss{}\t[]\n",
+        "\t0".repeat(12)
+    );
+    std::fs::write(temp.path().join("npcs.tsv"), npc).unwrap();
+    let spawn = "header\n9088\t488\t18\t0\t0\t0\n";
+    std::fs::write(temp.path().join("spawns.tsv"), spawn).unwrap();
+    let catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
+    let mut registry = NpcRegistry::default();
+    for space in [WorldSpace::Party(9088, 1), WorldSpace::Shared(9088)] {
+        registry.ensure_space(space, &catalog);
+    }
+    for npc in registry.npcs.values_mut() {
+        npc.die(Instant::now());
+        // The shared copy never starts over, so its monsters have to.
+        let shared = matches!(npc.space, WorldSpace::Shared(_));
+        assert_eq!(npc.respawn_at.is_some(), shared);
+    }
+    assert_eq!(registry.npcs.len(), 2);
 }

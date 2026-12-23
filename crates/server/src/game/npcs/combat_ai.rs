@@ -224,9 +224,7 @@ impl AiWorld<'_> {
             online
                 .players
                 .values()
-                .filter(move |player| {
-                    player.targetable() && space.contains_player(player.id, player.zone)
-                })
+                .filter(move |player| player.targetable() && space.contains_player(player))
                 .map(|player| (player.id, [player.x, player.y, player.z]))
         })
     }

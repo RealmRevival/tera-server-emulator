@@ -146,6 +146,8 @@ pub struct Visit {
     pub achievement_events: Vec<crate::achievements::Event>,
     /// Members of the last party roster this player received; 0 outside a party.
     pub party_size: usize,
+    /// The player has just left a party; nobody stays in the dungeon of a party it is not in.
+    pub(crate) left_party: bool,
     /// Kills toward the clear of the dungeon this run is in.
     pub dungeon_run: crate::dungeons::DungeonRun,
     /// What follows from the character's death has been done. Nobody logs in dead: whoever left
@@ -453,6 +455,7 @@ impl Visit {
                 self.unpublish();
             }
             self.parties.lock().disconnect(id);
+            self.online.lock().instances.remove(&id);
         }
         // A killing hit may not have reached this session yet.
         if self.state.character.Hp <= 0
@@ -515,6 +518,14 @@ fn prepare_character(
 ) -> io::Result<(Inputs, HashSet<i32>, Vec<u32>)> {
     let id = selected.character.Id;
     let class = selected.character.Class;
+    // Its party's dungeon is gone: whoever comes back stands where it went in from.
+    let back = store.take_dungeon_return(id, selected.zone);
+    if let Some((zone, xyz, heading)) = back.map_err(io::Error::other)? {
+        store
+            .save_location(id, zone, xyz, heading)
+            .map_err(io::Error::other)?;
+        (selected.zone, selected.xyz, selected.heading) = (zone, xyz, heading);
+    }
     let (ended, undressed) = crate::inventory::lifetimes::end_before_entry(store, catalog, id)?;
     store
         .ensure_starter_items(id, class)
@@ -642,6 +653,7 @@ impl Visit {
                 damage_guard: Default::default(),
                 achievement_events: Vec::new(),
                 party_size: 0,
+                left_party: false,
                 dungeon_run: Default::default(),
                 closed: false,
             };
@@ -707,12 +719,14 @@ impl Visit {
             Level: character.Level,
             ..Default::default()
         };
+        let instance = online.instances.get(&character.Id).map(|&(_, copy)| copy);
         online.players.insert(
             character.Id,
             Player {
                 id: character.Id,
                 name: character.Name.clone(),
                 zone: self.state.zone,
+                instance,
                 level: character.Level,
                 x,
                 y,
@@ -804,10 +818,10 @@ impl Visit {
             return;
         }
         let mut online = self.online.lock();
-        let Some((taken, zone)) = online
+        let Some((taken, place)) = online
             .players
             .get(&id)
-            .and_then(|player| Some((player.pve_damaged_at?, player.zone)))
+            .and_then(|player| Some((player.pve_damaged_at?, (player.zone, player.instance))))
         else {
             return;
         };
@@ -815,7 +829,7 @@ impl Visit {
             let Some(player) = online.players.get_mut(&member) else {
                 continue;
             };
-            if player.zone != zone
+            if (player.zone, player.instance) != place
                 || player.hp <= 0
                 || player
                     .pve_cleared_at

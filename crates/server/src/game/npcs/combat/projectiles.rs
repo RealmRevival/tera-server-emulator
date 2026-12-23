@@ -151,7 +151,7 @@ impl Projectile {
     ) {
         for id in players {
             if let Some(player) = online.players.get(id)
-                && self.space.contains_player(player.id, player.zone)
+                && self.space.contains_player(player)
             {
                 let _ = player.mailbox.try_send(frame.to_vec());
             }
@@ -297,8 +297,7 @@ impl NpcRegistry {
             }
             let space = projectile.space;
             let sees = |player: &crate::online::Player| {
-                space.contains_player(player.id, player.zone)
-                    && player.visible_npcs.contains(&projectile.owner)
+                space.contains_player(player) && player.visible_npcs.contains(&projectile.owner)
             };
             let gone: Vec<i32> = projectile
                 .seen_by
@@ -346,7 +345,7 @@ impl NpcRegistry {
             return (npc.alive && npc.space == space).then(|| npc.body());
         }
         let player = online.players.get(&target.0)?;
-        (player.targetable() && space.contains_player(player.id, player.zone))
+        (player.targetable() && space.contains_player(player))
             .then(|| player_body([player.x, player.y, player.z]))
     }
 
@@ -368,7 +367,7 @@ impl NpcRegistry {
             .values()
             .filter(|player| {
                 let at = [player.x, player.y, player.z];
-                npc.space.contains_player(player.id, player.zone)
+                npc.space.contains_player(player)
                     && player.targetable()
                     && player.visible_npcs.contains(&npc.game_id)
                     && dist_sq_3d(launched.xyz, at) <= within * within
@@ -448,8 +447,7 @@ impl NpcRegistry {
                 .players
                 .values()
                 .filter(|player| {
-                    npc.space.contains_player(player.id, player.zone)
-                        && player.visible_npcs.contains(&npc.game_id)
+                    npc.space.contains_player(player) && player.visible_npcs.contains(&npc.game_id)
                 })
                 .map(|player| player.id)
                 .collect();

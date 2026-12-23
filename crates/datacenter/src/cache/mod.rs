@@ -23,6 +23,7 @@ use crate::{
 };
 
 mod abnormalities;
+mod dungeon_matching;
 mod gear;
 pub use gear::WornItem;
 mod journal;
@@ -47,6 +48,9 @@ pub use abnormalities::{
     FollowUp, FollowUpTime, HpChange, Rebirth, SkillEffect, StatEffect, StatLink, TickResource,
 };
 pub use adventure_coins::{AdventureCoins, CoinLevel};
+pub use dungeon_matching::{
+    ClassRole, Composition, DungeonMatching, MatchRole, MatchedDungeon, RoleCounts,
+};
 pub(crate) use gear::{
     EnchantEffect, EnchantProfile, EquipmentSet, GearStat, PassivityPool, SetEffect, StatRate,
 };
@@ -184,6 +188,7 @@ pub struct RuntimeCatalog {
     pub inventory_expansion: InventoryExpansion,
     pub option_changes: OptionChanges,
     pub companions: Companions,
+    pub dungeon_matching: DungeonMatching,
     pub guild_rules: GuildRules,
     pub workshop: Workshop,
     pub items: ItemCatalog,
@@ -229,6 +234,8 @@ pub struct RuntimeCatalog {
     open_requests: std::sync::OnceLock<Vec<usize>>,
     /// See [`RuntimeCatalog::requested_kills`].
     requested_kills: std::sync::OnceLock<HashMap<QuestNpc, u32>>,
+    /// See [`RuntimeCatalog::offered_dungeons`], by place; worked out on first use.
+    offered_dungeons: std::sync::OnceLock<Vec<usize>>,
 }
 
 /// An achievement with its conditions and rewards (`AchievementList`).

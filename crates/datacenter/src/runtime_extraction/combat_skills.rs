@@ -21,7 +21,7 @@ use player::player;
 use npc::{npc, npc_projectile};
 
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;
 
 use std::{
     collections::{BTreeMap, HashMap, HashSet},

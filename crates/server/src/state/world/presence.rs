@@ -135,6 +135,30 @@ impl Visit {
         WorldSpace::for_player(&self.online.lock(), self.state.zone, self.character().Id)
     }
 
+    /// Whether the character is in the copy of a dungeon that belongs to its matched party.
+    pub(crate) fn in_party_dungeon(&self) -> bool {
+        matches!(self.world_space(), WorldSpace::Party(..))
+    }
+
+    /// The copy of the dungeon the character is in that belongs to its matched party, and
+    /// whether the character has been on the party's run before.
+    pub(crate) fn matched_copy(&self) -> Option<(u64, bool)> {
+        let id = self.character().Id;
+        self.parties.lock().copy_of(id, self.state.zone)
+    }
+
+    /// The character is on the run of its matched party now.
+    pub(crate) fn note_run_entry(&self) {
+        let id = self.character().Id;
+        self.parties.lock().note_entry(id, self.state.zone);
+    }
+
+    /// Tells the character's matched party that the dungeon it is in is cleared.
+    pub(crate) fn cleared_run(&self) {
+        let id = self.character().Id;
+        self.parties.lock().cleared(id, self.state.zone);
+    }
+
     /// The members of the character's party, itself included; empty without a party.
     pub(crate) fn party_members(&self) -> HashSet<i32> {
         let parties = self.parties.lock();
@@ -166,7 +190,7 @@ impl Visit {
         member_ids
             .into_iter()
             .filter_map(|id| online.players.get(&id))
-            .filter(|player| space.contains_player(player.id, player.zone))
+            .filter(|player| space.contains_player(player))
             .map(|player| Teammate {
                 id: player.id,
                 alive: player.hp > 0,
@@ -193,7 +217,7 @@ impl Visit {
             online
                 .players
                 .values()
-                .filter(|player| space.contains_player(player.id, player.zone))
+                .filter(|player| space.contains_player(player))
                 .map(|player| player.id)
                 .collect()
         };
@@ -205,9 +229,7 @@ impl Visit {
         let online = self.online.lock();
         let space = WorldSpace::for_player(&online, self.state.zone, self.character().Id);
         online.players.values().any(|player| {
-            game_id(player.id) == target
-                && player.hp > 0
-                && space.contains_player(player.id, player.zone)
+            game_id(player.id) == target && player.hp > 0 && space.contains_player(player)
         })
     }
 
@@ -215,9 +237,11 @@ impl Visit {
     pub fn send_to_player(&self, target: u64, frame: Vec<u8>) {
         let online = self.online.lock();
         let space = WorldSpace::for_player(&online, self.state.zone, self.character().Id);
-        if let Some(player) = online.players.values().find(|player| {
-            game_id(player.id) == target && space.contains_player(player.id, player.zone)
-        }) {
+        if let Some(player) = online
+            .players
+            .values()
+            .find(|player| game_id(player.id) == target && space.contains_player(player))
+        {
             let _ = player.mailbox.try_send(frame);
         }
     }
@@ -292,7 +316,7 @@ impl Visit {
         for frame in &frames {
             broadcast_space_except(&online, drop.space, me, frame);
         }
-        if !drop.space.contains_player(me, self.state.zone) {
+        if drop.space != WorldSpace::for_player(&online, self.state.zone, me) {
             frames.clear();
         }
         Ok(frames)

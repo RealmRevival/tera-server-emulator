@@ -28,7 +28,7 @@ fn nearest_perceiving<'a>(
                 .players
                 .get(&id)
                 .filter(|p| {
-                    npc.space.contains_player(p.id, p.zone)
+                    npc.space.contains_player(p)
                         && p.targetable()
                         && !super::is_invisible(p.id)
                         && p.visible_npcs.contains(&npc.game_id)
