@@ -351,7 +351,9 @@ async fn a_box_without_a_window_opens_at_once_if_there_is_room() {
         message("SMT_CONVERT_EVENT_SEED_SUCCESS_SET", &[name])
     } else {
         let good = ("ItemName1", "@item:88997");
-        let count = ("ItemCount", "2");
+        // One or two of them come.
+        let count = scene.held(88_997).to_string();
+        let count = ("ItemCount", count.as_str());
         message("SMT_CONVERT_EVENT_SEED_SUCCESS", &[name, good, count])
     };
     assert_eq!(opened.Message, text);
