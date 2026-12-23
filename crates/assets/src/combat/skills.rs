@@ -3,6 +3,28 @@
 use crate::table::{Row, rows};
 use std::collections::{HashMap, HashSet};
 use std::sync::OnceLock;
+/// The skill whose curated rows count for `skill_id`: itself, or the button that turns into it
+/// (`combat/skills/button_rows.tsv`). GF has split some buttons in two since these tables were
+/// made; what the played skill does is the same as before. Every lookup by class and skill goes
+/// through here.
+pub(super) fn rows_of(template_id: u32, skill_id: u32) -> u32 {
+    static TABLE: OnceLock<HashMap<(i32, u32), u32>> = OnceLock::new();
+    TABLE
+        .get_or_init(|| {
+            rows(crate::tables::SKILL_BUTTON_ROWS)
+                .map(|row| ((row.get(0), row.get(1)), row.get(2)))
+                .collect()
+        })
+        .get(&(class_of(template_id), skill_id))
+        .copied()
+        .unwrap_or(skill_id)
+}
+
+/// The class and the skill by which a table is asked for `skill_id`.
+fn key_of(template_id: u32, skill_id: u32) -> (i32, u32) {
+    (class_of(template_id), rows_of(template_id, skill_id))
+}
+
 /// Aggro effects of a player skill's hit areas (`Area/Effect`).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct SkillAggro {
@@ -18,7 +40,6 @@ pub struct SkillAggro {
 
 /// Aggro effects of `skill_id` for the class of `template_id` (`combat/skills/aggro.tsv`).
 pub fn skill_aggro(template_id: u32, skill_id: u32) -> Option<SkillAggro> {
-    let class_id = (template_id % 100) as i32 - 1;
     static TABLE: OnceLock<HashMap<(i32, u32), SkillAggro>> = OnceLock::new();
     TABLE
         .get_or_init(|| {
@@ -36,7 +57,7 @@ pub fn skill_aggro(template_id: u32, skill_id: u32) -> Option<SkillAggro> {
                 })
                 .collect()
         })
-        .get(&(class_id, skill_id))
+        .get(&key_of(template_id, skill_id))
         .copied()
 }
 
@@ -85,7 +106,7 @@ fn by_targeting<T: Clone>(
 fn targeting_key(template_id: u32, skill_id: u32, targeting: i32) -> Option<TargetingKey> {
     Some((
         (template_id % 100) as i32 - 1,
-        skill_id,
+        rows_of(template_id, skill_id),
         u32::try_from(targeting).ok()?,
     ))
 }
@@ -130,7 +151,7 @@ pub fn targeting_critical_rate(template_id: u32, skill_id: u32, targeting: i32) 
     });
     targeting_key(template_id, skill_id, targeting)
         .and_then(|key| targetings.get(&key)?.first())
-        .or_else(|| skills.get(&(class_of(template_id), skill_id)))
+        .or_else(|| skills.get(&key_of(template_id, skill_id)))
         .copied()
         .unwrap_or(1.0)
 }
@@ -141,7 +162,7 @@ pub fn second_hit_needs_reaction(template_id: u32, skill_id: u32) -> bool {
     static TABLE: OnceLock<HashSet<(i32, u32)>> = OnceLock::new();
     TABLE
         .get_or_init(|| class_skills(crate::tables::SECOND_HIT_REACTIONS))
-        .contains(&(class_of(template_id), skill_id))
+        .contains(&key_of(template_id, skill_id))
 }
 
 /// Whether the cooldown of `skill_id` starts with its first landed hit instead of the cast
@@ -150,7 +171,7 @@ pub fn cooldown_starts_on_hit(template_id: u32, skill_id: u32) -> bool {
     static TABLE: OnceLock<HashSet<(i32, u32)>> = OnceLock::new();
     TABLE
         .get_or_init(|| class_skills(crate::tables::SKILL_COOLDOWN_ON_HIT))
-        .contains(&(class_of(template_id), skill_id))
+        .contains(&key_of(template_id, skill_id))
 }
 
 /// Whether a block stops the player skill `skill_id` from every side, not only from the front
@@ -159,7 +180,7 @@ pub fn blockable_all_around(template_id: u32, skill_id: u32) -> bool {
     static TABLE: OnceLock<HashSet<(i32, u32)>> = OnceLock::new();
     TABLE
         .get_or_init(|| class_skills(crate::tables::SKILL_BLOCKABLE_ALL_AROUND))
-        .contains(&(class_of(template_id), skill_id))
+        .contains(&key_of(template_id, skill_id))
 }
 
 /// The abnormality left on the blocker when an attack that ignores blocks ends `skill_id`, a
@@ -173,7 +194,7 @@ pub fn shield_wall(template_id: u32, skill_id: u32) -> Option<u32> {
                 .map(|row| ((row.get(0), row.get(1)), row.get(2)))
                 .collect()
         })
-        .get(&(class_of(template_id), skill_id))
+        .get(&key_of(template_id, skill_id))
         .copied()
 }
 
@@ -183,7 +204,60 @@ pub fn projectile_vanishes(template_id: u32, skill_id: u32) -> bool {
     static TABLE: OnceLock<HashSet<(i32, u32)>> = OnceLock::new();
     TABLE
         .get_or_init(|| class_skills(crate::tables::VANISHING_PROJECTILES))
-        .contains(&(class_of(template_id), skill_id))
+        .contains(&key_of(template_id, skill_id))
+}
+
+/// How long the second hits of `skill_id` wait after the hit they follow, besides their own time
+/// (`combat/skills/second_hit_delays.tsv`).
+pub fn second_hit_delay_ms(template_id: u32, skill_id: u32) -> u64 {
+    static TABLE: OnceLock<HashMap<(i32, u32), u64>> = OnceLock::new();
+    TABLE
+        .get_or_init(|| {
+            rows(crate::tables::SECOND_HIT_DELAYS)
+                .map(|row| ((row.get(0), row.get(1)), row.get(2)))
+                .collect()
+        })
+        .get(&key_of(template_id, skill_id))
+        .copied()
+        .unwrap_or(0)
+}
+
+/// What the client data does not tell about the flight of a projectile
+/// (`combat/skills/projectile_flights.tsv`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ProjectileFlight {
+    /// It turns around when its second targeting begins and flies back to its caster, through
+    /// everybody again.
+    pub returns: bool,
+    /// Speed, range and radius of one flight straight to the crosshair, in place of the authored
+    /// launch.
+    pub course: Option<[f32; 3]>,
+    /// It goes off at the first it meets and strikes everybody in the area of that strike,
+    /// instead of flying through them.
+    pub bursts: bool,
+    /// What a shot of its caster sets off goes off at the end of its way at the latest.
+    pub ends_in_blast: bool,
+}
+
+/// The rules for the flight of the projectile `skill_id`, if it has any of its own.
+pub fn projectile_flight(template_id: u32, skill_id: u32) -> Option<ProjectileFlight> {
+    static TABLE: OnceLock<HashMap<(i32, u32), ProjectileFlight>> = OnceLock::new();
+    TABLE
+        .get_or_init(|| {
+            rows(crate::tables::PROJECTILE_FLIGHTS)
+                .map(|row| {
+                    let flight = ProjectileFlight {
+                        returns: row.get::<u8>(2) == 1,
+                        course: (row.text(3) != "-").then(|| [row.get(3), row.get(4), row.get(5)]),
+                        bursts: row.get::<u8>(6) == 1,
+                        ends_in_blast: row.get::<u8>(7) == 1,
+                    };
+                    ((row.get(0), row.get(1)), flight)
+                })
+                .collect()
+        })
+        .get(&key_of(template_id, skill_id))
+        .copied()
 }
 
 /// The glyph that turns `skill_id` into another skill, and that skill
@@ -213,7 +287,7 @@ pub fn support_aggro(template_id: u32, skill_id: u32) -> Option<f64> {
             }
             table
         })
-        .get(&(class_of(template_id), skill_id))
+        .get(&key_of(template_id, skill_id))
         .copied()
 }
 
@@ -252,7 +326,7 @@ pub fn runemark_rules(template_id: u32, skill_id: u32) -> &'static [RunemarkRule
             }
             table
         })
-        .get(&(class_of(template_id), skill_id))
+        .get(&key_of(template_id, skill_id))
         .map_or(&[], Vec::as_slice)
 }
 
@@ -287,7 +361,7 @@ pub fn power_by_hp(template_id: u32, skill_id: u32, own_hp: f64, target_hp: f64)
             }
             table
         })
-        .get(&(class_of(template_id), skill_id));
+        .get(&key_of(template_id, skill_id));
     rule.map_or(1.0, |rule| {
         let hp = if rule.own { own_hp } else { target_hp };
         let steps = rule.shares.len();
@@ -348,7 +422,7 @@ pub fn skill_element(template_id: u32, skill_id: u32) -> Option<usize> {
             }
             table
         })
-        .get(&(class_of(template_id), skill_id))
+        .get(&key_of(template_id, skill_id))
         .copied()
 }
 
@@ -404,7 +478,7 @@ pub fn resurrection(template_id: u32, skill_id: u32) -> Option<Resurrection> {
             }
             table
         })
-        .get(&(class_of(template_id), skill_id))
+        .get(&key_of(template_id, skill_id))
         .copied()
 }
 
@@ -458,7 +532,11 @@ pub fn cleanse(template_id: u32, skill_id: u32, targeting_id: i32) -> Option<&'s
             }
             table
         })
-        .get(&(class_of(template_id), skill_id, targeting_id))
+        .get(&(
+            class_of(template_id),
+            rows_of(template_id, skill_id),
+            targeting_id,
+        ))
 }
 
 /// The IDs a cell lists.
@@ -542,7 +620,10 @@ pub fn friendly_rule(template_id: u32, skill_id: u32) -> FriendlyRule {
         table
     });
     let class = (template_id % 100) as i32 - 1;
-    table.get(&(class, skill_id)).copied().unwrap_or_default()
+    table
+        .get(&(class, rows_of(template_id, skill_id)))
+        .copied()
+        .unwrap_or_default()
 }
 
 /// An NPC a player skill summons (`combat/skills/player_summons.tsv`).
@@ -591,7 +672,7 @@ pub fn player_summon(template_id: u32, skill_id: u32) -> Option<PlayerSummon> {
                 })
                 .collect()
         })
-        .get(&(template_id, skill_id))
+        .get(&(template_id, rows_of(template_id, skill_id)))
         .copied()
 }
 
@@ -628,48 +709,6 @@ pub fn edge_explosion(template_id: u32, skill_id: u32, targeting: i32) -> Option
     targeting_key(template_id, skill_id, targeting)
         .and_then(|key| table.get(&key)?.first())
         .copied()
-}
-
-/// Authored flying `userslug` projectile launched by a player skill (`combat/skills/projectiles.tsv`).
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct UserProjectile {
-    pub slug_skill_id: u32,
-    pub launch_delay_ms: i32,
-    pub speed: f32,
-    pub range: f32,
-    pub radius: f32,
-    pub detach_distance: f32,
-    pub detach_height: f32,
-    pub piercing: bool,
-    /// It turns around when its second targeting begins and flies back to its caster, through
-    /// everybody again.
-    pub returns: bool,
-}
-
-/// Server-spawned flying projectile launched by `skill_id` for `class`, when authored.
-pub fn user_projectile(class: i32, skill_id: u32) -> Option<UserProjectile> {
-    static TABLE: OnceLock<HashMap<(i32, u32), UserProjectile>> = OnceLock::new();
-    let table = TABLE.get_or_init(|| {
-        rows(crate::tables::USER_PROJECTILES)
-            .map(|row| {
-                (
-                    (row.get(0), row.get(1)),
-                    UserProjectile {
-                        slug_skill_id: row.get(2),
-                        launch_delay_ms: row.get(3),
-                        speed: row.get(4),
-                        range: row.get(5),
-                        radius: row.get(6),
-                        detach_distance: row.get(7),
-                        detach_height: row.get(8),
-                        piercing: row.get::<u8>(9) != 0,
-                        returns: row.get::<u8>(9) == 2,
-                    },
-                )
-            })
-            .collect()
-    });
-    table.get(&(class, skill_id)).copied()
 }
 
 /// Category predicates stripped from the client. The key includes the ordered rule and destination.
@@ -788,7 +827,7 @@ pub fn skill_hit_window(
                 })
                 .collect()
         })
-        .get(&(template, skill, category))
+        .get(&(template, rows_of(template, skill), category))
 }
 
 /// Creatures the hit-time effects of abnormality `id` are limited to, as `Abnormal@mobSize`
@@ -876,6 +915,6 @@ pub fn skill_air_reaction(
                 })
                 .collect()
         })
-        .get(&(class_id, skill_id, targeting))
+        .get(&(class_id, rows_of(template_id, skill_id), targeting))
         .copied()
 }

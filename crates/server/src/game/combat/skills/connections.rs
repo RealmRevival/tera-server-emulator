@@ -109,8 +109,11 @@ fn connected_cast_after(
     // Unwrap pure redirect / ChangeSkill wrappers (e.g. Valkyrie Slash 10199 -> 10100 or
     // 15100 during Ragnarok, or Brawler Counter 20100 -> 20112 after Punch even while 20111's
     // abnormality is still active) before resolving the target skill's own combo connections.
+    // A `change` skill always turns into its redirect skill, also when it has stages.
     let mut redirected = false;
-    if !button_skill.is_connect && button_skill.stage_durations_ms.is_empty() {
+    if !button_skill.is_connect
+        && (button_skill.redirect_skill_id != 0 || button_skill.stage_durations_ms.is_empty())
+    {
         let wrapper_candidates = candidates(button_skill);
         let wrapper_target = wrapper_candidates
             .iter()
@@ -182,7 +185,6 @@ fn connected_cast_after(
         return None;
     }
     if button_skill.redirect_skill_id != 0
-        && button_skill.stage_durations_ms.is_empty()
         && catalog
             .combat
             .player_skill(template, button_skill.redirect_skill_id)

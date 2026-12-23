@@ -151,9 +151,10 @@ async fn projectile_hits_the_first_npc_on_its_path_when_it_arrives() {
 
 /// Shoots an arrow at the crosshair 340 units ahead and tells which of the mobs that stand `at`
 /// these places around the archer it struck, in the order they were struck. It goes through
-/// two targets and flies 360 units. `named` are the mobs the request names. `cut` lets the
-/// archer jump back 350 units while the arrow flies.
-async fn shoot(at: &[(i32, i32)], named: &[usize], cut: bool) -> Vec<usize> {
+/// two targets and flies 360 units. `named` are the mobs the request names; without it the
+/// request aims at nobody. The shot throws its archer back. `cut` lets the archer jump back 350
+/// units while the arrow flies.
+async fn shoot(at: &[(i32, i32)], named: Option<&[usize]>, cut: bool) -> Vec<usize> {
     let temp = tempfile::tempdir().unwrap();
     let db = test_store(&temp.path().join("test.db"));
     std::fs::write(
@@ -173,6 +174,8 @@ async fn shoot(at: &[(i32, i32)], named: &[usize], cut: bool) -> Vec<usize> {
         r#"[{
             "TemplateId": 10101, "SkillId": 10100, "AttackRange": 360.0, "AttackAngle": 0.0,
             "StageDurationsMs": [600], "TotalAtk": 10.0, "ShotLeavesMs": 100,
+            "StageAnimSeqs": [[{"DurationMs": 600, "XyRate": 1.0, "ZRate": 1.0,
+                "Distance": 20.0, "MoveDir": 32767}]],
             "Impacts": [{"DelayMs": 600, "Power": 10.0, "TargetingId": -1,
                 "Areas": [{"Radius": 360.0, "Angle": 0.0, "MaxTargets": 2, "Atk": 1.0}]}]
         }, {
@@ -194,28 +197,40 @@ async fn shoot(at: &[(i32, i32)], named: &[usize], cut: bool) -> Vec<usize> {
         let nearest = |a: &usize, b: &usize| from(&at[*a]).total_cmp(&from(&at[*b]));
         mobs[(0..at.len()).min_by(nearest).unwrap()] = mob.GameId;
     }
-    client
-        .send(C_START_INSTANCE_SKILL {
-            SkillId: (1u64 << 28) | 10100,
-            X: 16260.0,
-            Y: 1253.0,
-            Z: -4410.0,
-            Targets: named
-                .iter()
-                .map(|&place| InstanceSkillTarget {
-                    ArrowId: 0,
-                    GameId: mobs[place],
-                    HitCylinderId: 0,
-                })
-                .collect(),
-            Endpoints: vec![SkillEndpoint {
-                X: 16600.0,
+    if let Some(named) = named {
+        client
+            .send(C_START_INSTANCE_SKILL {
+                SkillId: (1u64 << 28) | 10100,
+                X: 16260.0,
                 Y: 1253.0,
-                Z: -4380.0,
-            }],
-            ..Default::default()
-        })
-        .await;
+                Z: -4410.0,
+                Targets: named
+                    .iter()
+                    .map(|&place| InstanceSkillTarget {
+                        ArrowId: 0,
+                        GameId: mobs[place],
+                        HitCylinderId: 0,
+                    })
+                    .collect(),
+                Endpoints: vec![SkillEndpoint {
+                    X: 16620.0,
+                    Y: 1253.0,
+                    Z: -4380.0,
+                }],
+                ..Default::default()
+            })
+            .await;
+    } else {
+        client
+            .send(C_START_SKILL {
+                SkillId: (1u64 << 28) | 10100,
+                X: 16260.0,
+                Y: 1253.0,
+                Z: -4410.0,
+                ..Default::default()
+            })
+            .await;
+    }
     let mut struck = Vec::new();
     if cut {
         tokio::time::sleep(Duration::from_millis(250)).await;
@@ -267,12 +282,12 @@ const IN_A_ROW: [(i32, i32); 4] = [(100, 0), (200, 0), (300, 0), (700, 0)];
 #[tokio::test]
 async fn a_shot_strikes_whom_the_crosshair_found() {
     // Not the nearest: the archer aimed over it.
-    assert_eq!(shoot(&IN_A_ROW, &[1], false).await, [1]);
+    assert_eq!(shoot(&IN_A_ROW, Some(&[1]), false).await, [1]);
     // An arrow that goes through two targets spares the third.
-    assert_eq!(shoot(&IN_A_ROW, &[0, 1, 2], false).await, [0, 1]);
+    assert_eq!(shoot(&IN_A_ROW, Some(&[0, 1, 2]), false).await, [0, 1]);
     // It misses when the crosshair found nobody, and does not reach beyond its range.
-    assert!(shoot(&IN_A_ROW, &[], false).await.is_empty());
-    assert!(shoot(&IN_A_ROW, &[3], false).await.is_empty());
+    assert!(shoot(&IN_A_ROW, Some(&[]), false).await.is_empty());
+    assert!(shoot(&IN_A_ROW, Some(&[3]), false).await.is_empty());
 }
 
 #[tokio::test]
@@ -280,12 +295,17 @@ async fn a_shot_strikes_nobody_beside_its_way() {
     // One behind the archer and one on each side do not stand in its way; a little beside is
     // where somebody has walked since.
     let around = [(-300, 0), (0, 300), (0, -300), (300, 30)];
-    assert_eq!(shoot(&around, &[0, 1, 2, 3, 3], false).await, [3]);
+    assert_eq!(shoot(&around, Some(&[0, 1, 2, 3, 3]), false).await, [3]);
+}
+
+#[tokio::test]
+async fn a_shot_nobody_aimed_flies_ahead_although_it_throws_its_archer_back() {
+    assert_eq!(shoot(&IN_A_ROW, None, false).await, [0, 1]);
 }
 
 #[tokio::test]
 async fn an_arrow_that_has_left_lands_after_its_archer_jumped_away() {
-    assert_eq!(shoot(&[(350, 0)], &[0], true).await, [0]);
+    assert_eq!(shoot(&[(350, 0)], Some(&[0]), true).await, [0]);
 }
 
 #[tokio::test]
@@ -439,8 +459,8 @@ async fn independent_targetings_each_strike() {
 
 #[tokio::test]
 async fn a_second_hit_starts_from_the_struck_target() {
-    // The follow-up circle is far too small to reach the mob from the caster. An independent
-    // one strikes the mob again; one that shares a positive ID spares it.
+    // The follow-up circle is far too small to reach the mob from the caster. It strikes the
+    // mob again, whether it has an ID of its own or shares a positive one (One-Inch Punch).
     let slices = |id: i32, first_radius: f32| {
         format!(
             r#"{{"DelayMs": 100, "Power": 10.0, "TargetingId": {id},
@@ -450,7 +470,7 @@ async fn a_second_hit_starts_from_the_struck_target() {
         )
     };
     assert_eq!(hits_of(&slices(-1, 120.0)).await, 2);
-    assert_eq!(hits_of(&slices(1, 120.0)).await, 1);
+    assert_eq!(hits_of(&slices(1, 120.0)).await, 2);
     // Without a landed first hit there is no second one.
     assert_eq!(hits_of(&slices(-1, 5.0)).await, 0);
 }

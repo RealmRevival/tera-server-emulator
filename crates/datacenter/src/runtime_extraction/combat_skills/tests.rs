@@ -533,50 +533,58 @@ fn learn_levels_follow_chains_but_not_projectiles() {
 
 #[test]
 fn targetings_cost_mp_unless_they_collect_targets_or_follow_a_hit() {
-    let text = "lockOn\0second_hit";
-    let (int, string) = (|v: u32| (1, v), |v: u32| (3, v << 16));
-    let attribute = |name: u32, (kind, value): (u32, u32)| [name | kind << 16, value, 0];
-    // Four targetings: each costs, but the second locks on and the third follows a hit.
-    let elements = vec![
-        element(1, 0, 0, 1, 1),
-        element(2, 0, 0, 2, 4),
-        element(3, 0, 1, 6, 1),
-        element(3, 1, 1, 7, 1),
-        element(3, 2, 1, 8, 1),
-        element(3, 3, 2, 9, 1),
-        element(4, 5, 1, 0, 0),
-        element(4, 5, 1, 0, 0),
-        element(4, 5, 1, 0, 0),
-        element(4, 5, 1, 0, 0),
-    ];
-    let attributes = vec![
-        attribute(5, int(1_000)),
-        attribute(6, string(0)),
-        attribute(7, string(7)),
-        attribute(5, int(500)),
-        attribute(8, int(1_000)),
-        attribute(9, int(313)),
-    ];
-    let names = [
-        "Skill",
-        "TargetingList",
-        "Targeting",
-        "Cost",
-        "time",
-        "method",
-        "type",
-        "interval",
-        "mp",
-    ];
-    let doc = document(elements, attributes, &names, text);
-    let costs = player::targeting_costs(&doc, doc.root().unwrap(), 1.0).unwrap();
-    let costs: Vec<_> = costs
-        .iter()
-        .map(|cost| (cost.mp, cost.delay_ms, cost.interval_ms))
-        .collect();
-    assert_eq!(costs, [(313, 1_000, 0), (313, 500, 1_000)]);
-    let for_targets = player::lock_mp(&doc, doc.root().unwrap()).unwrap();
-    assert_eq!(for_targets, 313);
+    for method in ["lockOn", "autoLockOn"] {
+        let text = format!("{method}\0second_hit");
+        let second_hit = method.len() as u32 + 1;
+        let (int, string) = (|v: u32| (1, v), |v: u32| (3, v << 16));
+        let attribute = |name: u32, (kind, value): (u32, u32)| [name | kind << 16, value, 0];
+        // Four targetings: each costs, but the second locks on and the third follows a hit.
+        let elements = vec![
+            element(1, 0, 0, 1, 1),
+            element(2, 0, 0, 2, 4),
+            element(3, 0, 1, 6, 1),
+            element(3, 1, 1, 7, 1),
+            element(3, 2, 1, 8, 1),
+            element(3, 3, 2, 9, 1),
+            element(4, 5, 1, 0, 0),
+            element(4, 5, 1, 0, 0),
+            element(4, 5, 1, 0, 0),
+            element(4, 5, 1, 0, 0),
+        ];
+        let attributes = vec![
+            attribute(5, int(1_000)),
+            attribute(6, string(0)),
+            attribute(7, string(second_hit)),
+            attribute(5, int(500)),
+            attribute(8, int(1_000)),
+            attribute(9, int(313)),
+        ];
+        let names = [
+            "Skill",
+            "TargetingList",
+            "Targeting",
+            "Cost",
+            "time",
+            "method",
+            "type",
+            "interval",
+            "mp",
+        ];
+        let doc = document(elements, attributes, &names, &text);
+        let costs = player::targeting_costs(&doc, doc.root().unwrap(), 1.0).unwrap();
+        let costs: Vec<_> = costs
+            .iter()
+            .map(|cost| (cost.mp, cost.delay_ms, cost.interval_ms))
+            .collect();
+        assert_eq!(costs, [(313, 1_000, 0), (313, 500, 1_000)]);
+        let for_targets = player::lock_mp(&doc, doc.root().unwrap()).unwrap();
+        assert_eq!(for_targets, 313);
+        // Both let the caster pick the targets of the next skill.
+        let clips = AnimationDistances(HashMap::new());
+        let attrs = fields(&doc, doc.root().ok()).unwrap();
+        let skill = player(&doc, doc.root().unwrap(), &attrs, 10_107, 193_100, &clips).unwrap();
+        assert!(skill.locks_on && skill.lock_mp == 313);
+    }
 }
 
 #[test]
@@ -729,7 +737,7 @@ fn the_stages_of_a_charge_share_its_mp() {
 #[test]
 fn a_shot_strikes_as_far_as_it_flies_and_goes_through_its_targets() {
     // Fireball: one area without an angle, as far as the bolt flies.
-    let read = |kind: &str| {
+    let read = |kind: &str, atk: f32| {
         let text = format!("{kind}\010.5\05001,21\0enemyOrPvp");
         let at = |part: &str| text.find(part).unwrap() as u32;
         let (int, float, string) = (
@@ -763,7 +771,7 @@ fn a_shot_strikes_as_far_as_it_flies_and_goes_through_its_targets() {
             attribute(20, int(1)),
             attribute(21, int(6)),
             attribute(8, string(at("enemyOrPvp"))),
-            attribute(22, float(1.0)),
+            attribute(22, float(atk)),
         ];
         let names = [
             "Skill",
@@ -796,7 +804,7 @@ fn a_shot_strikes_as_far_as_it_flies_and_goes_through_its_targets() {
         player(&doc, skill, &attrs, 10_105, 10_100, &clips).unwrap()
     };
     for kind in ["instance", "combo_instance"] {
-        let shot = read(kind);
+        let shot = read(kind, 1.0);
         assert!(!shot.spares_enemies, "{kind}");
         assert_eq!(shot.shot_leaves_ms, Some(120));
         assert_eq!(shot.projectile.unwrap().launch_delay_ms, 120);
@@ -810,10 +818,137 @@ fn a_shot_strikes_as_far_as_it_flies_and_goes_through_its_targets() {
         assert!(area.is_aimed());
         assert_eq!((area.radius, area.max_targets), (465.0, 6));
     }
-    // A blow with such an area reaches nobody.
-    let blow = read("combo");
-    assert!(blow.spares_enemies && blow.impacts.is_empty());
-    assert_eq!(blow.shot_leaves_ms, None);
+    // A stab from behind has such an area too: it strikes whom the cast names. Without power the
+    // area only picks a target.
+    let stab = read("catchBack", 1.0);
+    assert!(stab.impacts[0].areas[0].is_aimed());
+    assert_eq!(stab.shot_leaves_ms, None);
+    let grip = read("change", 0.0);
+    assert!(grip.spares_enemies && grip.impacts.is_empty());
+}
+
+#[test]
+fn projectiles_fly_as_the_client_data_says_and_strike_whom_they_meet() {
+    // One skill with both lists: what a cast sends out, and what a projectile strikes.
+    let read = |kind: &str| {
+        let text = format!("{kind}\0100\0-65.5\0delayedShot\0followed");
+        let at = |part: &str| text.find(part).unwrap() as u32;
+        let (int, float, string) = (
+            |v: u32| (1, v),
+            |v: f32| (2, v.to_bits()),
+            |v: u32| (3, v << 16),
+        );
+        let attribute = |name: u32, (kind, value): (u32, u32)| [name | kind << 16, value, 0];
+        let elements = vec![
+            element(1, 0, 2, 1, 2),
+            element(2, 0, 0, 3, 3),
+            element(9, 0, 0, 6, 1),
+            element(3, 2, 2, 7, 1),
+            element(3, 4, 1, 8, 1),
+            element(3, 5, 2, 9, 1),
+            element(2, 0, 0, 10, 1),
+            element(4, 0, 0, 11, 2),
+            element(4, 0, 0, 13, 1),
+            element(4, 0, 0, 14, 1),
+            element(3, 0, 0, 15, 1),
+            element(5, 7, 8, 0, 0),
+            element(5, 15, 2, 0, 0),
+            element(5, 7, 2, 0, 0),
+            element(5, 7, 2, 0, 0),
+            element(6, 0, 0, 16, 1),
+            element(7, 17, 2, 17, 1),
+            element(8, 19, 1, 18, 1),
+            element(23, 20, 1, 0, 0),
+        ];
+        let attributes = vec![
+            attribute(10, string(0)),
+            attribute(11, string(at("100"))),
+            attribute(12, int(1_500)),
+            attribute(10, string(at("delayedShot"))),
+            attribute(12, int(0)),
+            attribute(12, int(900)),
+            attribute(10, string(at("followed"))),
+            attribute(13, int(31_140)),
+            attribute(14, float(1_300.0)),
+            attribute(15, int(380)),
+            attribute(16, string(at("-65.5"))),
+            attribute(17, float(110.0)),
+            attribute(18, float(-15.0)),
+            attribute(19, (5, 1)),
+            attribute(24, (5, 1)),
+            attribute(13, int(51_020)),
+            attribute(16, string(at("100"))),
+            attribute(20, float(0.0)),
+            attribute(21, int(20)),
+            attribute(22, float(0.25)),
+            attribute(13, int(700_502)),
+        ];
+        let names = [
+            "Skill",
+            "TargetingList",
+            "Targeting",
+            "ProjectileSkillList",
+            "ProjectileSkill",
+            "AreaList",
+            "Area",
+            "Effect",
+            "Projectile",
+            "type",
+            "totalAtk",
+            "time",
+            "id",
+            "flyingSpeed",
+            "flyingDistance",
+            "detachDistance",
+            "detachAngle",
+            "shootAngle",
+            "shootForward",
+            "maxRadius",
+            "maxCount",
+            "atk",
+            "AbnormalityOnCommon",
+            "ignoreGeo",
+        ];
+        let doc = document(elements, attributes, &names, &text);
+        let skill = doc.root().unwrap();
+        let attrs = fields(&doc, Some(skill)).unwrap();
+        let clips = AnimationDistances(HashMap::new());
+        player(&doc, skill, &attrs, 10_106, 31_130, &clips).unwrap()
+    };
+    let cast = read("normal");
+    // One lies where it is put, and how one behaves that follows another is unknown.
+    assert_eq!(
+        cast.launches,
+        [
+            crate::SkillLaunch {
+                skill_id: 31_140,
+                delay_ms: 1_500,
+                speed: 1_300.0,
+                range: 380.0,
+                distance: -65.5,
+                angle: 110.0,
+                turn: -15.0,
+                forward: true,
+                ignores_walls: true,
+                on_its_own: true,
+                ..Default::default()
+            },
+            crate::SkillLaunch {
+                skill_id: 31_140,
+                speed: 1_300.0,
+                ..Default::default()
+            }
+        ]
+    );
+    assert_eq!(cast.placements.len(), 1);
+    assert!(cast.impacts.is_empty() && !cast.collides);
+    let slug = read("userslug");
+    assert!(slug.collides && !slug.spares_enemies && slug.launches.is_empty());
+    assert_eq!(slug.impacts[0].power, 25.0);
+    assert_eq!(slug.impacts[0].areas[0].max_targets, 20);
+    // Ancient Binding slows whom it meets.
+    assert_eq!(slug.target_abnormalities[0].abnormality_id, 700_502);
+    assert!(cast.target_abnormalities.is_empty());
 }
 
 /// An element with its attributes, whole numbers or text, and its children.

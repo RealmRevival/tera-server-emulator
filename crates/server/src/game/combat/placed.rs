@@ -15,6 +15,17 @@ pub(super) struct Placement {
     place: Place,
     /// The action that must still run at the given time, or it is never put down.
     action: Option<(u32, tokio::time::Instant)>,
+    flight: Option<Course>,
+    /// The use of the skill it comes from.
+    cast: Option<u32>,
+}
+
+/// How a projectile that strikes at its own times flies: straight ahead for `range`. Then it
+/// stays where it is until its time is over.
+#[derive(Clone, Copy)]
+struct Course {
+    speed: f32,
+    range: f32,
 }
 
 #[derive(Clone, Copy)]
@@ -37,7 +48,29 @@ impl Placement {
             at,
             place,
             action,
+            flight: None,
+            cast: None,
         }
+    }
+
+    pub(super) fn of_cast(self, cast: impl Into<Option<u32>>) -> Self {
+        Self {
+            cast: cast.into(),
+            ..self
+        }
+    }
+
+    #[cfg(test)]
+    pub(super) fn fixed(&self) -> Option<[f32; 3]> {
+        match self.place {
+            Place::Fixed(xyz, _) => Some(xyz),
+            _ => None,
+        }
+    }
+
+    pub(super) fn flying(mut self, speed: f32, range: f32) -> Self {
+        self.flight = Some(Course { speed, range });
+        self
     }
 }
 
@@ -45,13 +78,30 @@ impl Placement {
 pub(super) struct Placed {
     id: u64,
     skill_id: u32,
+    /// Where it lies, or where it started to fly at `since`.
     xyz: [f32; 3],
     heading: i16,
+    flight: Option<Course>,
+    since: tokio::time::Instant,
     /// Its remaining targetings, by time.
     beats: VecDeque<(tokio::time::Instant, Beat)>,
     ends_at: tokio::time::Instant,
+    cast: Option<u32>,
     /// Whom its friendly areas have reached.
     reached: Reached,
+}
+
+impl Placed {
+    fn place_at(&self, now: tokio::time::Instant) -> [f32; 3] {
+        self.flight.map_or(self.xyz, |course| {
+            let time = now.saturating_duration_since(self.since).as_secs_f32();
+            ahead(
+                self.xyz,
+                self.heading,
+                (course.speed * time).min(course.range),
+            )
+        })
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -175,6 +225,7 @@ impl CombatState {
     /// Forgets every projectile; returns the frames that remove the visible ones.
     pub(super) fn clear_placed(&mut self) -> Vec<Vec<u8>> {
         self.placements.clear();
+        self.struck_by.clear();
         self.placed
             .drain(..)
             .filter_map(|placed| despawn(placed.id, false, false).ok())
@@ -197,6 +248,7 @@ fn put_down(
     visit: &mut Visit,
     skill_id: u32,
     (xyz, heading): ([f32; 3], i16),
+    (flight, cast): (Option<Course>, Option<u32>),
     at: tokio::time::Instant,
     frames: &mut Vec<Vec<u8>>,
 ) -> io::Result<()> {
@@ -208,6 +260,8 @@ fn put_down(
         return Ok(());
     };
     let id = next_projectile_id();
+    let range = flight.map_or(0.0, |course| course.range);
+    let dest = ahead(xyz, heading, range);
     let frame = S_SPAWN_PROJECTILE {
         Id: id,
         HuntingZone: 0,
@@ -215,18 +269,18 @@ fn put_down(
         X: xyz[0],
         Y: xyz[1],
         Z: xyz[2],
-        DestX: xyz[0],
-        DestY: xyz[1],
-        DestZ: xyz[2],
-        Moving: false,
-        Speed: 0.0,
+        DestX: dest[0],
+        DestY: dest[1],
+        DestZ: dest[2],
+        Moving: flight.is_some(),
+        Speed: flight.map_or(0.0, |course| course.speed),
         Owner: visit.game_id(),
         TemplateId: template_id as i32,
         VelocityType: 0,
         Acceleration: 0.0,
         Heading: heading,
         ProjectileSpeed: 1.0,
-        FlyingDistance: 0.0,
+        FlyingDistance: range,
         EffectScale: 1.0,
     }
     .encode()?;
@@ -249,6 +303,7 @@ fn put_down(
                         Place::Fixed(ahead(xyz, heading, child.distance), heading),
                         None,
                     )
+                    .of_cast(cast)
                 }),
         );
     visit.combat.placed.push(Placed {
@@ -256,11 +311,14 @@ fn put_down(
         skill_id,
         xyz,
         heading,
+        flight,
+        since: at,
         beats: timeline(skill)
             .into_iter()
             .map(|(time, beat)| (after(time), beat))
             .collect(),
         ends_at: after(life_ms as i32),
+        cast,
         reached: Reached::new(),
     });
     Ok(())
@@ -323,10 +381,15 @@ pub(super) async fn tick(
         if placement.at > now {
             return true;
         }
-        due.push((placement.skill_id, placement.at, placement.place));
+        due.push((
+            placement.skill_id,
+            placement.at,
+            placement.place,
+            (placement.flight, placement.cast),
+        ));
         false
     });
-    for (skill_id, at, place) in due {
+    for (skill_id, at, place, flight) in due {
         let place = match place {
             Place::Ahead(distance) => {
                 follow(visit, at);
@@ -340,7 +403,7 @@ pub(super) async fn tick(
                 place
             }
         };
-        put_down(catalog, visit, skill_id, place, at, &mut frames)?;
+        put_down(catalog, visit, skill_id, place, flight, at, &mut frames)?;
     }
 
     let mut kept = Vec::new();
@@ -353,7 +416,8 @@ pub(super) async fn tick(
         };
         let vanishes = tera_assets::projectile_vanishes(visit.template_id(), placed.skill_id);
         let (mut hit, mut spent) = (false, false);
-        while let Some((_, beat)) = placed.beats.pop_front_if(|(due, _)| *due <= now) {
+        while let Some((due, beat)) = placed.beats.pop_front_if(|(due, _)| *due <= now) {
+            let there = placed.place_at(due);
             match beat {
                 Beat::Strike(index) => {
                     if strike(
@@ -361,20 +425,21 @@ pub(super) async fn tick(
                         catalog,
                         npcs,
                         visit,
-                        (&placed, skill, index),
+                        (&placed, there, skill, index),
                         &mut frames,
                     )
                     .await?
                     {
                         hit = true;
-                        spent = vanishes;
+                        // One that strikes whom it meets goes off once.
+                        spent = vanishes || skill.collides;
                     }
                 }
                 Beat::Support(index) => {
                     if visit.vitals().hp > 0 && !visit.flying() {
                         let once = skill.friendly[index].targeting_id > 0;
                         let center = Center {
-                            xyz: placed.xyz,
+                            xyz: there,
                             heading: placed.heading,
                         };
                         support::support(
@@ -389,7 +454,7 @@ pub(super) async fn tick(
                 }
                 Beat::Gift(index) => {
                     let gift = skill.ally_abnormalities[index];
-                    let away = dist_sq(visit.location().1, placed.xyz).sqrt();
+                    let away = dist_sq(visit.location().1, there).sqrt();
                     if visit.vitals().hp > 0 && (gift.min_radius..=gift.radius).contains(&away) {
                         let id = gift.abnormality_id;
                         frames.extend(visit.receive_from_skill(id, &skill.categories)?);
@@ -405,6 +470,8 @@ pub(super) async fn tick(
             continue;
         }
         let at = if spent { now } else { placed.ends_at };
+        let there = placed.place_at(at);
+        visit.combat.struck_by.retain(|&(by, ..)| by != placed.id);
         let followers: Vec<_> = skill
             .placements
             .iter()
@@ -413,13 +480,27 @@ pub(super) async fn tick(
                 Placement::new(
                     child.skill_id,
                     at,
-                    Place::Fixed(
-                        ahead(placed.xyz, placed.heading, child.distance),
-                        placed.heading,
-                    ),
+                    Place::Fixed(ahead(there, placed.heading, child.distance), placed.heading),
                     None,
                 )
+                .of_cast(placed.cast)
             })
+            .chain(
+                skill
+                    .launches
+                    .iter()
+                    .filter(|next| next.at_end)
+                    .map(|next| {
+                        let start = ahead(there, placed.heading, next.distance);
+                        let facing = crate::game::hit_area::facing(placed.heading);
+                        let way = [facing.cos(), facing.sin()];
+                        let range = clear_range(visit, next, start, way);
+                        let start = Place::Fixed(start, placed.heading);
+                        Placement::new(next.skill_id, at, start, None)
+                            .of_cast(placed.cast)
+                            .flying(next.speed, range)
+                    }),
+            )
             .collect();
         let frame = despawn(placed.id, hit, !followers.is_empty())?;
         visit.combat.placements.extend(followers);
@@ -473,14 +554,16 @@ async fn strike(
     catalog: &Arc<RuntimeCatalog>,
     npcs: &WorldNpcs,
     visit: &mut Visit,
-    (placed, skill, index): (&Placed, &tera_datacenter::PlayerSkill, usize),
+    (placed, there, skill, index): (&Placed, [f32; 3], &tera_datacenter::PlayerSkill, usize),
     frames: &mut Vec<Vec<u8>>,
 ) -> io::Result<bool> {
     let first = &skill.impacts[index];
     let scale = catalog.passive_skill_range_scale(&visit.active_passivity_ids(), &skill.categories);
     let reach = Reach::authored(&first.areas, scale);
-    let touched = touched(npcs, visit, &reach, (placed.xyz, placed.heading));
-    if touched.is_empty() {
+    let touched = touched(npcs, visit, &reach, (there, placed.heading));
+    // A blast that a shot has set off (Arcane Barrage) goes off where it is, whoever is near.
+    let blast = skill.collides.then_some((there, placed.heading));
+    if touched.is_empty() && blast.is_none() {
         return Ok(false);
     }
     let seconds: Vec<_> = skill
@@ -492,9 +575,14 @@ async fn strike(
     let mut hits = Vec::new();
     // A trigger without power only sets off its second hits.
     if first.power > 0.0 || seconds.is_empty() {
-        hits.push((index, first, placed.xyz, placed.heading));
+        hits.push((index, first, there, placed.heading));
     }
-    for &(at, facing) in &touched {
+    let around = if blast.is_some() {
+        blast.into_iter().collect()
+    } else {
+        touched
+    };
+    for &(at, facing) in &around {
         hits.extend(
             seconds
                 .iter()
@@ -520,6 +608,8 @@ async fn strike(
                 visit,
                 Strike {
                     action_id: None,
+                    cast: placed.cast,
+                    projectile: Some(placed.id),
                     skill_id: encode_action_skill_id(placed.skill_id),
                     xyz,
                     heading,

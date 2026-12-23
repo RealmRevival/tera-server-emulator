@@ -3,6 +3,7 @@
 //! do. The client data keeps the rates and the animations but not which reaction follows.
 
 use super::landing::{npc_skills, of_class};
+use super::skills::rows_of;
 use crate::table::{Row, rows};
 use std::collections::HashMap;
 use std::ops::Range;
@@ -127,6 +128,7 @@ pub fn skill_area_reactions(
         }
         table
     });
+    let skill_id = rows_of(template_id, skill_id);
     of_class(template_id, |class| {
         table
             .get(&(class, skill_id, Some(place)))

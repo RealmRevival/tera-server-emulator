@@ -81,6 +81,38 @@ pub struct Burst {
     pub delay_ms: i32,
 }
 
+/// A `ProjectileSkill` with a flying speed: a skill of its own that the caster sends out.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq)]
+#[serde(rename_all = "PascalCase", default)]
+pub struct SkillLaunch {
+    pub skill_id: u32,
+    #[serde(skip_serializing_if = "is_zero_i32")]
+    pub delay_ms: i32,
+    pub speed: f32,
+    pub range: f32,
+    /// `areaRadius`: how close it must pass.
+    pub radius: f32,
+    /// `detachDistance`, `detachAngle` (degrees from the caster's facing) and `detachHeight`:
+    /// where it starts.
+    pub distance: f32,
+    pub angle: f32,
+    pub height: f32,
+    /// `shootAngle`: degrees between its way and the way to the crosshair.
+    pub turn: f32,
+    /// `shootForward`: it flies where the caster faces, not to the crosshair.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub forward: bool,
+    /// It comes from a `second_hit` targeting of a projectile and starts where that one ends.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub at_end: bool,
+    /// `ignoreGeo`: walls and hills do not stop it.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub ignores_walls: bool,
+    /// A `delayedShot`: it leaves even when the action that prepared it is over.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub on_its_own: bool,
+}
+
 /// `Targeting/Cost@mp` of a player skill.
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "PascalCase", default)]
@@ -637,6 +669,20 @@ pub struct PlayerSkill {
     /// Projectiles that follow a strike on runemarks.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub bursts: Vec<Burst>,
+    /// Projectiles the skill sends out.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub launches: Vec<SkillLaunch>,
+    /// Set for a projectile that strikes whom it meets (`userslug`). Its first impact is that
+    /// strike; the `second_hit`s burst around it. Others strike at the times of their targetings.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub collides: bool,
+    /// `Projectile@instanceShotHit`: what this projectile leaves behind waits for a shot that
+    /// sets it off.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub waits_for_shot: bool,
+    /// `Bullet@projectileHit`: a shot that sets off the waiting projectiles of its caster.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub sets_off: bool,
     /// `Projectile@lifeTime` of a projectile skill; zero ends it after its last targeting.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub life_ms: Option<u32>,
@@ -658,7 +704,7 @@ pub struct PlayerSkill {
     /// continuation start.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub opens: Vec<u32>,
-    /// `Targeting@method="lockOn"`: while it runs its caster picks the targets of the skill in
+    /// `Targeting@method` `lockOn` or `autoLockOn`: while it runs its caster picks the targets of the skill in
     /// `next_skill_id`.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub locks_on: bool,

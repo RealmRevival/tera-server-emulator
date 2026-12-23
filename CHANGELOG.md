@@ -24,6 +24,7 @@ All notable changes to the TERA emulator. The format follows [Keep a Changelog](
 - "Reset all instances" no longer gives back the dungeon entries of the day.
 - Shots strike only targets they can reach, and each target once.
 - Monsters find their way around walls and to other storeys, and give up without a way.
+- Skills send out all their projectiles and strike with every attack.
 
 ## [0.5.1-alpha] - 2026-12-23
 

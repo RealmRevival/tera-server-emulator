@@ -11,6 +11,9 @@ pub struct NpcTargetInfo {
     pub abnormalities: Vec<(u32, i64, u32)>,
 }
 
+/// Radius of a body the catalog has no hit cylinders of.
+const UNKNOWN_BODY: f32 = 30.0;
+
 impl NpcRegistry {
     pub fn has_aggro_on(&self, char_id: i32) -> bool {
         self.npcs
@@ -285,7 +288,8 @@ impl NpcRegistry {
     }
 
     /// Attackable visible NPCs hit by a projectile travelling from `origin` along unit horizontal
-    /// direction `dir` over `length` units with a `radius` wide path, nearest first.
+    /// direction `dir` over `length` units with a `radius` wide path, nearest first, with the way
+    /// to the edge of their body.
     pub fn projectile_targets(
         &self,
         space: WorldSpace,
@@ -302,15 +306,27 @@ impl NpcRegistry {
                     && npc.alive
                     && npc.can_be_attacked()
                     && visible.contains(&npc.game_id)
-                    && (npc.xyz[2] - origin[2]).abs() <= PROJECTILE_HEIGHT_TOLERANCE
             })
             .filter_map(|npc| {
-                let dx = npc.xyz[0] - origin[0];
-                let dy = npc.xyz[1] - origin[1];
-                let along = dx * dir[0] + dy * dir[1];
-                let side = dx * dir[1] - dy * dir[0];
-                (along >= -radius && along <= length + radius && side.abs() <= radius)
-                    .then_some((npc.game_id, along.max(0.0)))
+                let ways = npc.hit_bodies().filter_map(|(center, body, height)| {
+                    let body = if npc.template.hit_cylinders.is_empty() {
+                        UNKNOWN_BODY
+                    } else {
+                        body
+                    };
+                    let above = origin[2] - origin[2].clamp(center[2], center[2] + height);
+                    let (dx, dy) = (center[0] - origin[0], center[1] - origin[1]);
+                    let along = dx * dir[0] + dy * dir[1];
+                    let side = (dx * dir[1] - dy * dir[0]).abs();
+                    let reach = body + radius;
+                    let to_edge = along - (body * body - side * side).max(0.0).sqrt();
+                    (above.abs() <= PROJECTILE_HEIGHT_TOLERANCE
+                        && side <= reach
+                        && along >= -reach
+                        && to_edge <= length + radius)
+                        .then_some(to_edge.max(0.0))
+                });
+                Some((npc.game_id, ways.min_by(f32::total_cmp)?))
             })
             .collect();
         hits.sort_by(|(_, a), (_, b)| a.total_cmp(b));

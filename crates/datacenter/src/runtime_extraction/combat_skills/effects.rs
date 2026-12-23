@@ -28,6 +28,8 @@ pub(super) fn skill_abnormalities(
     let Some(targetings) = targeting_list(doc, skill)? else {
         return Ok((out, targets));
     };
+    // The areas of a projectile that strikes whom it meets name no type; they are for enemies.
+    let collides = npc.is_none() && attrs.text("type") == "userslug";
     let mut primary_times = HashMap::new();
     for targeting in doc.children(targetings)? {
         let timing = fields(doc, Some(targeting))?;
@@ -70,7 +72,8 @@ pub(super) fn skill_abnormalities(
             let area_fields = fields(doc, Some(area))?;
             let kind = area_fields.text("type");
             let caster = kind == "me";
-            if !caster && (kind == "pvp" || !strikes_enemies(kind)) {
+            let strikes = strikes_enemies(kind) || collides && kind.is_empty();
+            if !caster && (kind == "pvp" || !strikes) {
                 continue;
             }
             let Some(effect) = first_child(doc, Some(area), "Effect")? else {
@@ -186,6 +189,64 @@ pub(super) fn bursts(
         index += 1;
     }
     Ok(found)
+}
+
+/// The projectiles a skill sends out, in list order. When those leave that follow another
+/// projectile (`followed`) or whom one struck (`condition_hit`) is unknown; they are left out.
+pub(super) fn skill_launches(
+    doc: &Document,
+    skill: Element<'_>,
+    rate: f32,
+) -> io::Result<Vec<SkillLaunch>> {
+    let mut launches = Vec::new();
+    let Some(targetings) = targeting_list(doc, skill)? else {
+        return Ok(launches);
+    };
+    for targeting in doc.children(targetings)? {
+        let timing = fields(doc, Some(targeting))?;
+        let kind = timing.text("type");
+        if doc.name(targeting)? != "Targeting"
+            || !matches!(kind, "" | "none" | "delayedShot" | "second_hit")
+        {
+            continue;
+        }
+        let Some(list) = first_child(doc, Some(targeting), "ProjectileSkillList")? else {
+            continue;
+        };
+        for node in doc.children(list)? {
+            let node = fields(doc, Some(node))?;
+            // The client data holds some of these numbers as text, negative ones too.
+            let number = |name| {
+                let value = node.float(name, 0.0);
+                if value == 0.0 {
+                    node.text(name).trim().parse().unwrap_or(0.0)
+                } else {
+                    value
+                }
+            };
+            let number = |name| finite(number(name), 0.0);
+            let (skill_id, speed) = (node.number("id"), number("flyingSpeed"));
+            if skill_id == 0 || speed <= 0.0 {
+                continue;
+            }
+            launches.push(SkillLaunch {
+                skill_id,
+                delay_ms: round_ms(timing.integer("time", 0) as f32 / rate).clamp(0, 30_000),
+                speed,
+                range: number("flyingDistance").clamp(0.0, 5_000.0),
+                radius: number("areaRadius").clamp(0.0, 1_000.0),
+                distance: number("detachDistance").clamp(-2_000.0, 2_000.0),
+                angle: number("detachAngle"),
+                height: number("detachHeight").clamp(-1_000.0, 1_000.0),
+                turn: number("shootAngle"),
+                forward: node.authored_flag("shootForward"),
+                at_end: kind == "second_hit",
+                ignores_walls: node.authored_flag("ignoreGeo"),
+                on_its_own: kind == "delayedShot",
+            });
+        }
+    }
+    Ok(launches)
 }
 
 /// The areas of a player skill that strike enemies, by the ID of their targeting.
@@ -374,34 +435,25 @@ pub(super) fn ally_abnormalities(
     Ok(gifts)
 }
 
-/// Total authored charge duration from `<ChargingStageList>` (sum of `ChargeStage@duration`
-/// plus up to 4 overcharge `<Interval>` ticks), scaled by `timeRate`.
+/// How long a charge lasts before its shot goes off by itself: its stages, then five seconds
+/// more in the last one. GF does not ship how long the last stage may be held: an emulator
+/// choice. Zero for a skill without stages.
 pub(super) fn charge_limit_ms(doc: &Document, skill: Element<'_>, rate: f32) -> io::Result<u32> {
     let Some(list) = first_child(doc, Some(skill), "ChargingStageList")? else {
         return Ok(0);
     };
-    let mut total_ms = 0.0_f32;
+    let (mut stages, mut total_ms) = (0, 0.0_f32);
     for child in doc.children(list)? {
-        match doc.name(child)?.as_str() {
-            "ChargeStage" => {
-                let d = fields(doc, Some(child))?.float_or_text("duration");
-                if d.is_finite() && d > 0.0 {
-                    total_ms += d;
-                }
-            }
-            "Interval" => {
-                let t = fields(doc, Some(child))?.float_or_text("time");
-                if t.is_finite() && t > 0.0 {
-                    total_ms += t * 4.0;
-                }
-            }
-            _ => {}
+        if doc.name(child)? == "ChargeStage" {
+            stages += 1;
+            let duration = fields(doc, Some(child))?.float_or_text("duration");
+            total_ms += finite(duration, 0.0).max(0.0);
         }
     }
-    if total_ms <= 0.0 {
+    if stages == 0 {
         return Ok(0);
     }
-    Ok(round_ms(total_ms / rate).clamp(500, 30_000) as u32)
+    Ok((round_ms(total_ms / rate).max(0) + 5_000).min(30_000) as u32)
 }
 
 /// The stages of a charge, each with its part of the MP.

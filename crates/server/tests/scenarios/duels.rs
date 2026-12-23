@@ -11,6 +11,8 @@ const LUNGE: u32 = 10400;
 /// Gives four Edge.
 const RAIN: u32 = 360_130;
 const SCYTHE: u32 = 300_100;
+/// Sends out a blade that strikes everybody once, however often it looks.
+const BLADE: u32 = 10500;
 
 /// Two characters who stand together, with a weak and a deadly skill.
 async fn duelists() -> (
@@ -38,6 +40,11 @@ async fn duelists() -> (
                     "Areas": [{{"Radius": 300.0, "Atk": 1.0}}]}}]}},
                 {{"TemplateId": 10101, "SkillId": {SCYTHE}, "StageDurationsMs": [100], "TotalAtk": 10.0,
                   "Impacts": [{{"DelayMs": 0, "Power": 10.0, "Areas": [{{"Radius": 300.0, "Atk": 1.0}}]}}]}},
+                {{"TemplateId": 10101, "SkillId": {BLADE}, "StageDurationsMs": [100],
+                  "Launches": [{{"SkillId": 10520, "Speed": 100.0, "Range": 100.0, "Radius": 60.0}}]}},
+                {{"TemplateId": 10101, "SkillId": 10520, "TotalAtk": 1.0, "LifeMs": 500,
+                  "Impacts": [{{"DelayMs": 0, "IntervalMs": 100, "UntilMs": 400, "TargetingId": 1,
+                    "Power": 1.0, "Areas": [{{"Radius": 300.0, "Atk": 1.0}}]}}]}},
                 {{"TemplateId": 10101, "SkillId": {THROW}, "StageDurationsMs": [100], "TotalAtk": 1.0,
                   "Impacts": [{{"DelayMs": 0, "Power": 1.0, "TargetingId": -1, "Areas": [{{"Radius": 300.0,
                     "Atk": 1.0, "Reaction": {{"PvpBasicRate": 1000000.0, "BasicMotion": 2}}}}]}}]}}]"#,
@@ -185,6 +192,25 @@ async fn edge_builds_on_a_duelist_and_explodes_once() {
         );
         alice.receive_next::<S_ACTION_END>().await;
     }
+    drop((alice, boris));
+    server.await.unwrap();
+}
+
+#[tokio::test]
+async fn a_blade_that_keeps_striking_hurts_a_duelist_once() {
+    let (mut alice, mut boris, server, _temp) = duelists().await;
+    begin(&mut alice, &mut boris).await;
+    alice.send(swing(BLADE)).await;
+    let mut hits = 0;
+    loop {
+        let frame = alice.read().await;
+        match field_u16(&frame, 2).unwrap() {
+            S_EACH_SKILL_RESULT::OPCODE => hits += 1,
+            S_DESPAWN_PROJECTILE::OPCODE => break,
+            _ => {}
+        }
+    }
+    assert_eq!(hits, 1);
     drop((alice, boris));
     server.await.unwrap();
 }

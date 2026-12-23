@@ -9,8 +9,6 @@ const STEP_MS: u64 = 50;
 /// A flying projectile with friendly areas.
 pub(in crate::game::combat) struct Flying {
     pub(in crate::game::combat) skill_id: u32,
-    /// The action that must still run when it leaves its caster; `None` once it has left.
-    pub(in crate::game::combat) action: Option<u32>,
     pub(in crate::game::combat) launch_at: tokio::time::Instant,
     pub(in crate::game::combat) lasts_ms: u64,
     /// When it turns around and flies back to its caster.
@@ -33,12 +31,7 @@ impl Flying {
     }
 
     pub(in crate::game::combat) fn deadline(&self) -> tokio::time::Instant {
-        let next = if self.action.is_some() {
-            0
-        } else {
-            self.next_ms()
-        };
-        self.launch_at + Duration::from_millis(next)
+        self.launch_at + Duration::from_millis(self.next_ms())
     }
 
     /// Flies the next stretch; `home` is where it returns to. Returns its former place and time.
@@ -82,28 +75,15 @@ pub(in crate::game::combat) fn tick_flying(
     if visit.combat.flying.is_empty() {
         return Ok(frames);
     }
-    let running = visit
-        .combat
-        .active_skill
-        .as_ref()
-        .map(|active| active.action_id);
     let mut kept = Vec::new();
     for mut flying in std::mem::take(&mut visit.combat.flying) {
         let skill = catalog
             .combat
             .player_skill(visit.template_id(), flying.skill_id);
-        let stopped = flying.action.is_some() && flying.action != running;
-        let Some(skill) = skill.filter(|_| !stopped && visit.vitals().hp > 0 && !visit.flying())
-        else {
+        let Some(skill) = skill.filter(|_| visit.vitals().hp > 0 && !visit.flying()) else {
             continue;
         };
-        if flying.launch_at <= now {
-            flying.action = None;
-        }
-        while flying.action.is_none()
-            && flying.flown_ms < flying.lasts_ms
-            && flying.deadline() <= now
-        {
+        while flying.flown_ms < flying.lasts_ms && flying.deadline() <= now {
             let (from, start) = flying.advance(visit.location().1);
             let center = Center {
                 xyz: flying.xyz,
@@ -144,7 +124,6 @@ mod tests {
     fn boomerang() -> Flying {
         Flying {
             skill_id: 420_120,
-            action: None,
             launch_at: tokio::time::Instant::now(),
             lasts_ms: 1_500,
             turns_ms: Some(682),

@@ -3,6 +3,7 @@
 //! `S_ACTION_STAGE` broadcast, and scheduled impact/projectile launches.
 
 use super::*;
+use tera_datacenter::SkillLaunch;
 
 #[derive(Clone)]
 struct CastImpact {
@@ -109,7 +110,7 @@ struct Cast<'a> {
 
 /// Where a cast starts and where it aims.
 #[derive(Clone, Copy)]
-pub(super) struct Aim {
+pub(in crate::game::combat) struct Aim {
     pub(super) xyz: [f32; 3],
     pub(super) heading: i16,
     pub(super) dest: [f32; 3],
@@ -419,9 +420,8 @@ fn build_cast_impacts(
     (base_mult, impacts)
 }
 
-/// Schedules a server-spawned flying `userslug` projectile (`S_START_USER_PROJECTILE` /
-/// `S_END_USER_PROJECTILE`, e.g. Sorcerer Arcane Pulse) and its impacts along the flight path.
 /// One projectile launch of a cast: its action, damage multiplier, aim and start time.
+#[derive(Clone, Copy)]
 struct Shot {
     action_id: u32,
     base_mult: f32,
@@ -443,11 +443,157 @@ fn is_harmless(slug: &tera_datacenter::PlayerSkill) -> bool {
     slug.total_atk <= 0.0 && slug.impacts.is_empty()
 }
 
+/// Where a projectile starts, and its way over the ground as a direction of unit length.
+fn way_of(launch: &SkillLaunch, aim: Aim) -> ([f32; 3], [f32; 2]) {
+    let Aim { xyz, heading, dest } = aim;
+    let to_crosshair = |from: [f32; 3]| (dest[1] - from[1]).atan2(dest[0] - from[0]);
+    let aimed = (dest[0] - xyz[0]).hypot(dest[1] - xyz[1]) > launch.distance.abs().max(1.0);
+    let ahead = !aimed || launch.forward;
+    let facing = if ahead {
+        crate::game::hit_area::facing(heading)
+    } else {
+        to_crosshair(xyz)
+    };
+    let from = facing + launch.angle.to_radians();
+    let start = [
+        xyz[0] + from.cos() * launch.distance,
+        xyz[1] + from.sin() * launch.distance,
+        xyz[2] + launch.height,
+    ];
+    let way = if ahead { facing } else { to_crosshair(start) } + launch.turn.to_radians();
+    (start, [way.cos(), way.sin()])
+}
+
+/// How far a projectile flies from `start`: to the end of its range or to the first wall.
+pub(in crate::game::combat) fn clear_range(
+    visit: &Visit,
+    launch: &SkillLaunch,
+    start: [f32; 3],
+    dir: [f32; 2],
+) -> f32 {
+    let zone = visit.location().0;
+    let sees = |distance| crate::game::terrain::sees(zone, start, ahead_of(start, dir, distance));
+    if launch.ignores_walls || sees(launch.range) {
+        return launch.range;
+    }
+    let (mut free, mut blocked) = (0.0, launch.range);
+    while blocked - free > 5.0 {
+        let middle = (free + blocked) * 0.5;
+        if sees(middle) {
+            free = middle;
+        } else {
+            blocked = middle;
+        }
+    }
+    free
+}
+
+/// Sends out one projectile of a cast when its time comes. One that strikes at times of its own,
+/// whomever it is over then, flies as a [`Placement`]; the others strike whom they meet.
+fn launch_projectile(
+    catalog: &RuntimeCatalog,
+    npcs: &WorldNpcs,
+    visit: &mut Visit,
+    launch: SkillLaunch,
+    cast: Cast<'_>,
+    shot: Shot,
+    frames: &mut Vec<Vec<u8>>,
+) -> io::Result<()> {
+    let delay = scale_ms(launch.delay_ms, cast.speed).max(0) as u64;
+    if delay > 0 {
+        visit.combat.launches.push(LaterLaunch {
+            at: shot.now + Duration::from_millis(delay),
+            action_id: shot.action_id,
+            skill_id: cast.player_skill_id,
+            speed: cast.speed,
+            base_mult: shot.base_mult,
+            aim: shot.aim,
+            launch: SkillLaunch {
+                delay_ms: 0,
+                ..launch
+            },
+        });
+        return Ok(());
+    }
+    let Some(projectile) = catalog
+        .combat
+        .player_skill(cast.template_id, launch.skill_id)
+        .filter(|skill| skill.life_ms.is_some())
+    else {
+        return Ok(());
+    };
+    let meets = projectile.collides
+        || !projectile.friendly.is_empty()
+        || tera_assets::projectile_flight(cast.template_id, launch.skill_id)
+            .is_some_and(|flight| flight.returns);
+    if meets {
+        return schedule_user_slug(catalog, npcs, visit, launch, cast, shot, frames);
+    }
+    let (start, dir) = way_of(&launch, shot.aim);
+    let range = clear_range(visit, &launch, start, dir);
+    let heading = (dir[1].atan2(dir[0]) * (32_768.0 / std::f32::consts::PI)) as i32 as i16;
+    visit.combat.placements.push(
+        Placement::new(
+            launch.skill_id,
+            shot.now,
+            Place::Fixed(start, heading),
+            None,
+        )
+        .of_cast(shot.action_id)
+        .flying(launch.speed, range),
+    );
+    Ok(())
+}
+
+/// Sends out the projectiles whose time has come, from where their caster is now. They leave
+/// with the action that prepared them, unless they are on their own.
+pub(in crate::game::combat) fn launch_due(
+    catalog: &RuntimeCatalog,
+    npcs: &WorldNpcs,
+    visit: &mut Visit,
+    now: tokio::time::Instant,
+) -> io::Result<Vec<Vec<u8>>> {
+    let mut frames = Vec::new();
+    let running = visit.combat.active_skill.as_ref();
+    let running = running.map(|active| active.action_id);
+    let alive = visit.vitals().hp > 0;
+    let mut waiting = std::mem::take(&mut visit.combat.launches);
+    waiting.retain(|it| alive && (it.launch.on_its_own || running == Some(it.action_id)));
+    waiting.sort_by_key(|it| it.at);
+    let later = waiting.split_off(waiting.partition_point(|it| it.at <= now));
+    for due in waiting {
+        if running == Some(due.action_id) {
+            follow(visit, due.at);
+        }
+        let template_id = visit.template_id();
+        let cast = Cast {
+            template_id,
+            player_skill_id: due.skill_id,
+            skill_info: catalog.combat.player_skill(template_id, due.skill_id),
+            speed: due.speed,
+        };
+        let shot = Shot {
+            action_id: due.action_id,
+            base_mult: due.base_mult,
+            aim: Aim {
+                xyz: visit.location().1,
+                ..due.aim
+            },
+            now: due.at,
+        };
+        launch_projectile(catalog, npcs, visit, due.launch, cast, shot, &mut frames)?;
+    }
+    visit.combat.launches.extend(later);
+    Ok(frames)
+}
+
+/// Starts the flight of a projectile that strikes whom it meets (`S_START_USER_PROJECTILE` /
+/// `S_END_USER_PROJECTILE`, e.g. Sorcerer Arcane Pulse) and schedules its impacts on the way.
 fn schedule_user_slug(
     catalog: &RuntimeCatalog,
     npcs: &WorldNpcs,
     visit: &mut Visit,
-    slug: tera_assets::UserProjectile,
+    launch: SkillLaunch,
     cast: Cast<'_>,
     shot: Shot,
     frames: &mut Vec<Vec<u8>>,
@@ -455,170 +601,233 @@ fn schedule_user_slug(
     let Cast {
         template_id,
         skill_info,
-        speed,
         ..
     } = cast;
     let Shot {
         action_id,
         base_mult,
-        aim: Aim { xyz, heading, dest },
-        now: now_tokio,
+        aim,
+        now: launch_at,
     } = shot;
-    let (dx, dy) = (dest[0] - xyz[0], dest[1] - xyz[1]);
-    let aimed = (dx * dx + dy * dy).sqrt();
-    let dir = if aimed > 1.0 {
-        [dx / aimed, dy / aimed]
-    } else {
-        let rad = f32::from(heading) * (std::f32::consts::PI / 32_768.0);
-        [rad.cos(), rad.sin()]
-    };
-    let start = [
-        xyz[0] + dir[0] * slug.detach_distance,
-        xyz[1] + dir[1] * slug.detach_distance,
-        xyz[2] + slug.detach_height,
-    ];
-    let end = [
-        start[0] + dir[0] * slug.range,
-        start[1] + dir[1] * slug.range,
-        start[2],
-    ];
-    let launch_delay_ms = scale_ms(slug.launch_delay_ms.max(0), speed).max(0);
-    let launch_at = now_tokio + Duration::from_millis(launch_delay_ms as u64);
+    let flight = tera_assets::projectile_flight(template_id, launch.skill_id);
+    let launch =
+        flight
+            .and_then(|flight| flight.course)
+            .map_or(launch, |[speed, range, radius]| SkillLaunch {
+                speed,
+                range,
+                radius,
+                angle: 0.0,
+                turn: 0.0,
+                forward: false,
+                ..launch
+            });
+    let (start, dir) = way_of(&launch, aim);
+    let clear = clear_range(visit, &launch, start, dir);
+    let end = ahead_of(start, dir, clear);
     let proj_id = next_projectile_id();
     let start_frame = S_START_USER_PROJECTILE {
         GameId: visit.game_id(),
         TemplateId: template_id as i32,
         Unk1: 0,
         Id: proj_id,
-        SkillId: u64::from(slug.slug_skill_id),
+        SkillId: u64::from(launch.skill_id),
         X: start[0],
         Y: start[1],
         Z: start[2],
         DestX: end[0],
         DestY: end[1],
         DestZ: end[2],
-        Speed: slug.speed,
-        Distance: slug.range,
+        Speed: launch.speed,
+        Distance: clear,
         Curve: false,
         ProjectileSpeed: 1.0,
     }
     .encode()?;
+    visit.broadcast_space_except(&start_frame);
+    frames.push(start_frame);
     let slug_info = catalog
         .combat
-        .player_skill(template_id, slug.slug_skill_id)
+        .player_skill(template_id, launch.skill_id)
         .cloned();
-    let slug_power = slug_info.as_ref().map_or(0.0, |s| s.total_atk.max(0.0));
+    let impacts = || {
+        let impacts = slug_info.iter().flat_map(|slug| &slug.impacts);
+        impacts.enumerate().map(|(place, impact)| {
+            let index = impact.targeting_index.map_or(place, |index| index as usize);
+            (index, impact)
+        })
+    };
+    let contact = impacts().find(|(_, impact)| !impact.second_hit);
+    let slug_power = match (contact, &slug_info) {
+        (Some((_, contact)), _) => contact.power,
+        (None, Some(slug)) if slug.impacts.is_empty() => slug.total_atk.max(0.0),
+        _ => 0.0,
+    };
     let mut hit_spec = HitSpec::new(
         slug_info.as_ref().or(skill_info),
         slug_power,
         base_mult,
         // Its abnormalities have the times of the projectile, not of the cast.
-        slug_info
-            .as_ref()
-            .and_then(|slug| slug.impacts.first())
-            .map_or(0, |impact| impact.delay_ms.max(0) as u32),
+        contact.map_or(0, |(_, impact)| impact.delay_ms.max(0) as u32),
     );
+    if let Some((index, contact)) = contact {
+        hit_spec = hit_spec.with_targeting(index);
+        hit_spec.targeting_id = contact.targeting_id;
+        hit_spec.reaction = contact.areas.iter().find_map(|area| area.reaction);
+    }
+    // Every projectile strikes for itself, also when a skill sends out several alike.
+    if hit_spec.targeting_id == 0 {
+        hit_spec.targeting_id = -1;
+    }
+    let returns = flight.is_some_and(|flight| flight.returns);
+    let goes_off = flight.is_some_and(|flight| flight.bursts);
+    let piercing = returns
+        || !goes_off
+            && contact
+                .is_some_and(|(_, contact)| contact.areas.iter().any(|area| area.max_targets > 1));
+    let max_targets = if piercing { 20 } else { 1 };
     // Ancient Binding only slows whom it meets.
     hit_spec.harmless = slug_info.as_ref().is_some_and(is_harmless);
-    hit_spec.reaction = slug_info
-        .iter()
-        .flat_map(|slug| &slug.impacts)
-        .flat_map(|impact| &impact.areas)
-        .find_map(|area| area.reaction);
-    let max_targets = if slug.piercing { 20 } else { 1 };
     // A boomerang turns when its second targeting begins.
-    let turns_ms = slug_info
-        .iter()
-        .filter(|_| slug.returns)
-        .flat_map(|slug| &slug.impacts)
-        .map(|impact| impact.delay_ms.max(0) as u64)
+    let turns_ms = impacts()
+        .filter(|_| returns)
+        .map(|(_, impact)| impact.delay_ms.max(0) as u64)
         .filter(|&delay| delay > 0)
         .min();
-    let range = turns_ms.map_or(slug.range, |turn| {
-        (slug.speed * turn as f32 / 1000.0).min(slug.range)
+    let range = turns_ms.map_or(launch.range, |turn| {
+        (launch.speed * turn as f32 / 1000.0).min(launch.range)
     });
-    let path = (range, slug.radius + PROJECTILE_BODY_ALLOWANCE);
     let mut targets = npcs.lock().projectile_targets(
         visit.world_space(),
         &visit.visible_npcs,
         (start, dir),
-        path,
-        max_targets,
+        (range, launch.radius),
+        usize::MAX,
     );
+    let path = (range, launch.radius + PROJECTILE_BODY_ALLOWANCE);
     targets.extend(duels::opponent_in_path(visit, (start, dir), path));
+    if !launch.ignores_walls {
+        let opponent = duels::opponent_body(visit);
+        let (zone, registry) = (visit.location().0, npcs.lock());
+        targets.retain(|&(target, _)| {
+            let body = match opponent {
+                Some((id, body)) if id == target => Some(body),
+                _ => registry.hit_body(visit.world_space(), target),
+            };
+            body.is_none_or(|body| {
+                let [x, y, z] = body.center;
+                crate::game::terrain::sees(zone, start, [x, y, z + body.height * 0.5])
+            })
+        });
+    }
     targets.sort_by(|(_, a), (_, b)| a.total_cmp(b));
     targets.truncate(max_targets);
     let helps = slug_info
         .as_ref()
         .is_some_and(|slug| !slug.friendly.is_empty());
     // Holy Burst passes its enemies unharmed; only what bursts at its end hurts them.
-    if helps
-        && slug_info
-            .iter()
-            .flat_map(|slug| &slug.impacts)
-            .all(|impact| impact.power <= 0.0)
-    {
+    if helps && impacts().all(|(_, impact)| impact.power <= 0.0) {
         targets.clear();
     }
-    // Iceberg only carries what bursts where it meets someone.
-    let bears_nothing = hit_spec.harmless
-        && slug_info
-            .as_ref()
-            .is_some_and(|slug| slug.target_abnormalities.is_empty());
-    let mut end_delay_ms = (slug.range / slug.speed.max(1.0) * 1000.0) as u64;
+    // One that carries only a burst goes off around whom it meets.
+    let bursts: Vec<_> = impacts()
+        .filter(|(_, impact)| impact.second_hit && slug_power <= 0.0)
+        .filter(|(_, impact)| impact.power > 0.0)
+        .collect();
+    let bears = slug_power > 0.0
+        || slug_info.as_ref().is_none_or(|slug| {
+            slug.impacts.is_empty() && !hit_spec.harmless
+                || slug
+                    .target_abnormalities
+                    .iter()
+                    .any(|effect| !effect.second_hit)
+        });
+    // The way over a hill is not modelled: it goes on at least as far as whom it strikes.
+    let furthest = targets.last().map_or(0.0, |&(_, flight)| flight);
+    let mut end_delay_ms = (clear.max(furthest) / launch.speed.max(1.0) * 1000.0) as u64;
     let mut end_target = 0;
+    let mut met_at = None;
     let mut scheduled = Vec::with_capacity(targets.len());
-    // Where the projectile leaves another one: at each target it passes through and at its end.
-    let mut landings = Vec::new();
-    for (target, flight) in targets {
-        let travel_ms = (flight / slug.speed.max(1.0) * 1000.0) as u64;
-        if !slug.piercing {
+    let met = targets.len() as u32;
+    for (nth, (target, flight)) in (0..).zip(targets) {
+        let travel_ms = (flight / launch.speed.max(1.0) * 1000.0) as u64;
+        let body = npcs.lock().npc_body(visit.world_space(), target);
+        let (at, facing) = body.map_or_else(
+            || (ahead_of(start, dir, flight), aim.heading),
+            |(at, facing, _)| (at, facing),
+        );
+        if !piercing {
             end_delay_ms = travel_ms;
             end_target = target;
-        } else {
-            let body = npcs.lock().npc_body(visit.world_space(), target);
-            landings.push((
-                body.map_or_else(|| ahead_of(start, dir, flight), |(at, ..)| at),
-                travel_ms,
-            ));
-        }
-        if bears_nothing {
-            continue;
+            met_at = Some(at);
         }
         let hit = PendingHit {
             due_at: launch_at + Duration::from_millis(travel_ms),
             action_id,
-            skill_id: encode_action_skill_id(slug.slug_skill_id),
+            skill_id: encode_action_skill_id(launch.skill_id),
             reach: Reach {
                 areas: Arc::default(),
-                range: flight + slug.radius + PROJECTILE_BODY_ALLOWANCE,
+                range: flight + launch.radius + PROJECTILE_BODY_ALLOWANCE,
                 angle: 360.0,
                 max_targets: 1,
                 explicit_only: true,
             },
-            spec: hit_spec,
+            spec: HitSpec { nth, ..hit_spec },
             target,
             origin: Some(start),
             heading: None,
             launched_at: Some(launch_at),
+            projectile: Some(proj_id),
         };
+        for &(index, burst) in &bursts {
+            let mut spec = HitSpec {
+                power: burst.power,
+                targeting_ms: burst.delay_ms.max(0) as u32,
+                targeting_id: burst.targeting_id,
+                second_hit: true,
+                ..hit_spec
+            }
+            .with_targeting(index);
+            spec.reaction = burst.areas.iter().find_map(|area| area.reaction);
+            scheduled.push(PendingHit {
+                due_at: hit.due_at + Duration::from_millis(burst.delay_ms.max(0) as u64),
+                reach: Reach::authored(&burst.areas, 1.0),
+                spec,
+                target: 0,
+                origin: Some(at),
+                heading: Some(facing),
+                ..hit.clone()
+            });
+        }
+        if let Some((_, contact)) = contact.filter(|_| goes_off && slug_power > 0.0) {
+            scheduled.push(PendingHit {
+                reach: Reach::authored(&contact.areas, 1.0),
+                target: 0,
+                origin: Some(at),
+                heading: Some(facing),
+                ..hit
+            });
+            continue;
+        }
         let Some(turn) = turns_ms else {
-            scheduled.push(hit);
+            if bears {
+                scheduled.push(hit);
+            }
             continue;
         };
         // Out and back again, each way with the strength of its own targeting.
         let back_ms = turn + turn.saturating_sub(travel_ms);
-        let impacts = slug_info.iter().flat_map(|slug| &slug.impacts);
-        for (place, impact) in impacts.enumerate().filter(|(_, it)| !it.second_hit) {
+        for (index, impact) in impacts().filter(|(_, it)| !it.second_hit) {
             let returning = impact.delay_ms > 0;
             let at = if returning { back_ms } else { travel_ms };
             let mut spec = HitSpec {
                 power: impact.power,
                 targeting_ms: impact.delay_ms.max(0) as u32,
                 targeting_id: impact.targeting_id,
+                nth: if returning { met - 1 - nth } else { nth },
                 ..hit_spec
             }
-            .with_targeting(impact.targeting_index.map_or(place, |index| index as usize));
+            .with_targeting(index);
             spec.reaction = impact.areas.iter().find_map(|area| area.reaction);
             scheduled.push(PendingHit {
                 due_at: launch_at + Duration::from_millis(at),
@@ -635,67 +844,62 @@ fn schedule_user_slug(
         ..Default::default()
     }
     .encode()?;
-    let launch = if launch_delay_ms == 0 {
-        visit.broadcast_space_except(&start_frame);
-        frames.push(start_frame);
-        visit.combat.pending_hits.extend(scheduled);
-        None
-    } else {
-        Some(Launch {
-            action_id,
-            at: launch_at,
-            frame: start_frame,
-            impacts: scheduled,
-        })
-    };
+    visit.combat.pending_hits.extend(scheduled);
     if helps {
         visit.combat.flying.push(support::Flying {
-            skill_id: slug.slug_skill_id,
-            action: Some(action_id),
+            skill_id: launch.skill_id,
             launch_at,
             lasts_ms: end_delay_ms,
             turns_ms,
             xyz: start,
             dir,
-            speed: slug.speed,
+            speed: launch.speed,
             flown_ms: 0,
             reached: Default::default(),
         });
     }
-    // An arrow that turns into a trap where it lands (Snare).
-    landings.push((
-        ahead_of(start, dir, end_delay_ms as f32 / 1000.0 * slug.speed),
-        end_delay_ms,
-    ));
+    // An arrow that turns into a trap where it lands (Snare). What follows a hit starts where
+    // the struck one stands, however high the shell flew (Obliteration).
+    let end = || ahead_of(start, dir, end_delay_ms as f32 / 1000.0 * launch.speed);
+    let landing = met_at.unwrap_or_else(end);
+    let end_at = launch_at + Duration::from_millis(end_delay_ms);
     let children = slug_info.iter().flat_map(|skill| &skill.placements);
-    // What a projectile without strikes of its own carries bursts at its end.
-    let bursts = |skill_id| {
-        let child = catalog.combat.player_skill(template_id, skill_id);
-        hit_spec.harmless
-            && child.is_some_and(|child| child.impacts.iter().any(|it| it.power > 0.0))
+    // Arc Bomb and Iceberg leave their blast and another one like themselves, which goes on from
+    // there. GF does not ship how far that one goes, so the blast comes where the first ends.
+    let collides = |id| {
+        let child = catalog.combat.player_skill(template_id, id);
+        child.is_some_and(|child| child.collides)
     };
-    visit.combat.placements.extend(
-        children
-            .filter(|child| {
-                child.at_end
-                    && (helps
-                        || bursts(child.skill_id)
-                        || tera_assets::projectile_vanishes(template_id, child.skill_id))
-            })
-            .flat_map(|child| landings.iter().map(move |landing| (child, landing)))
-            .map(|(child, &(at, travel_ms))| {
-                Placement::new(
-                    child.skill_id,
-                    launch_at + Duration::from_millis(travel_ms),
-                    Place::Fixed(at, heading),
-                    (launch_delay_ms > 0).then_some((action_id, launch_at)),
-                )
-            }),
-    );
+    let blasts = children
+        .clone()
+        .any(|child| child.at_end && !collides(child.skill_id));
+    let goes_on = |id| blasts && collides(id);
+    let left = children.filter(|child| child.at_end && !goes_on(child.skill_id));
+    let left: Vec<_> = left.map(|child| child.skill_id).collect();
+    // What a shot has to set off (Arcane Barrage, Snare) does not come by itself.
+    let waits = slug_info.as_ref().is_some_and(|slug| slug.waits_for_shot);
+    let waiting = waits.then(|| Waiting {
+        projectile: proj_id,
+        cast: action_id,
+        start,
+        dir,
+        speed: launch.speed,
+        heading: aim.heading,
+        launch_at,
+        leaves: left.clone(),
+        ends_in_blast: flight.is_some_and(|flight| flight.ends_in_blast),
+    });
+    if !waits {
+        let place = Place::Fixed(landing, aim.heading);
+        visit.combat.placements.extend(
+            left.into_iter()
+                .map(|id| Placement::new(id, end_at, place, None).of_cast(action_id)),
+        );
+    }
     visit.combat.flights.push(Flight {
-        launch,
-        end_at: launch_at + Duration::from_millis(end_delay_ms),
+        end_at,
         end_frame,
+        waiting,
     });
     Ok(())
 }
@@ -787,6 +991,7 @@ pub(in crate::game::combat) async fn play_skill(
     let self_buff_only = skill_info.as_ref().is_some_and(|s| {
         s.self_abnormalities.iter().any(|effect| !effect.on_hit)
             && (s.is_non_damaging || s.total_atk <= 0.0)
+            && s.launches.is_empty()
     });
     if !self_buff_only && !evasive {
         enter_combat_stance(visit, &mut frames)?;
@@ -820,6 +1025,8 @@ pub(in crate::game::combat) async fn play_skill(
     if cast.held_input {
         motion.wait_at(stage_durations.first().copied().unwrap_or(0).max(0) as f32);
     }
+    // What the skill sends out flies to the crosshair, wherever the skill carries its caster.
+    let crosshair = dest;
     let first_move = stage_moves.first().cloned().unwrap_or_default();
     let dest = first_move.dest.unwrap_or(dest);
     let cast_facts = Cast {
@@ -1065,8 +1272,12 @@ pub(in crate::game::combat) async fn play_skill(
                         Place::Ahead(placement.distance),
                         Some((action_id, at)),
                     )
+                    .of_cast(action_id)
                 }),
         );
+    }
+    if skill_info.as_ref().is_some_and(|skill| skill.sets_off) {
+        visit.combat.set_off(now_stage);
     }
 
     if let Some(skill) = skill_info.as_ref() {
@@ -1079,9 +1290,14 @@ pub(in crate::game::combat) async fn play_skill(
             support::schedule_stages(visit, skill, action, now_stage, speed);
         }
     }
-    // Held press inputs (block stances and charge-ups) never deal damage on press.
+    // A held skill strikes at its own times when it has power (the guard of Counter); one that
+    // charges up strikes when it is let go.
+    let only_holds = cast.held_input
+        && skill_info.as_ref().is_none_or(|skill| {
+            skill.hit_on_release || skill.impacts.iter().all(|impact| impact.power <= 0.0)
+        });
     let non_damaging =
-        self_buff_only || cast.held_input || skill_info.as_ref().is_some_and(|s| s.is_non_damaging);
+        self_buff_only || only_holds || skill_info.as_ref().is_some_and(|s| s.is_non_damaging);
     if !non_damaging {
         let (base_mult, mut impacts) = build_cast_impacts(
             &catalog,
@@ -1091,7 +1307,10 @@ pub(in crate::game::combat) async fn play_skill(
             skill_info.as_ref(),
             speed,
         );
-        if puts_down {
+        let launches = skill_info
+            .as_ref()
+            .map_or(&[][..], |skill| skill.launches.as_slice());
+        if puts_down || cast.held_input || !launches.is_empty() {
             impacts.retain(|impact| impact.spec.power > 0.0);
         }
         // Only locked targets are struck one by one; an area strikes whoever it touches.
@@ -1100,25 +1319,31 @@ pub(in crate::game::combat) async fn play_skill(
         if hit_targets.is_empty() {
             hit_targets.push(cast.target);
         }
+        let aim = Aim {
+            xyz,
+            heading,
+            dest: crosshair,
+        };
         let (mut origin, mut launched_at) = (None, None);
         let now_tokio = tokio::time::Instant::now();
-        if let Some(slug) = tera_assets::user_projectile(visit.character().Class, player_skill_id) {
-            schedule_user_slug(
+        for &launch in launches {
+            let shot = Shot {
+                action_id,
+                base_mult,
+                aim,
+                now: now_tokio,
+            };
+            launch_projectile(
                 &catalog,
                 &npcs,
                 visit,
-                slug,
+                launch,
                 cast_facts,
-                Shot {
-                    action_id,
-                    base_mult,
-                    aim: Aim { xyz, heading, dest },
-                    now: now_tokio,
-                },
+                shot,
                 &mut frames,
             )?;
-            impacts.clear();
-        } else if let Some(projectile) = skill_info.as_ref().and_then(|s| s.projectile) {
+        }
+        if let Some(projectile) = skill_info.as_ref().and_then(|s| s.projectile) {
             // A bullet projectile skill's area is its flight range around the caster, not an
             // explosion there: it hits the first NPC on its path, when it gets there.
             let first_delay = impacts
@@ -1126,7 +1351,15 @@ pub(in crate::game::combat) async fn play_skill(
                 .map(|impact| impact.delay_ms)
                 .min()
                 .unwrap_or(0);
-            match aim_projectile(&npcs, visit, projectile, xyz, heading, dest, cast.target) {
+            match aim_projectile(
+                &npcs,
+                visit,
+                projectile,
+                xyz,
+                heading,
+                crosshair,
+                cast.target,
+            ) {
                 Some((target, flight)) => {
                     let arrival = projectile.launch_delay_ms.max(0)
                         + (flight / projectile.speed.max(1.0) * 1000.0) as i32;
@@ -1148,7 +1381,6 @@ pub(in crate::game::combat) async fn play_skill(
                 None => impacts.clear(),
             }
         }
-        let aim = Aim { xyz, heading, dest };
         let shot = skill_info
             .as_ref()
             .and_then(|skill| skill.shot_leaves_ms)
@@ -1157,26 +1389,37 @@ pub(in crate::game::combat) async fn play_skill(
         // An arrow has flown as far as its target stands from where it left.
         let shot_from = |leaves: Duration| {
             let active = visit.combat.active_skill.as_ref();
-            active.and_then(|active| active.motion.place(leaves))
+            let place = active.and_then(|active| active.motion.place(leaves));
+            place.unwrap_or(xyz)
         };
         for mut impact in impacts {
             let area = impact.reach.areas.iter().find(|area| area.is_aimed());
-            let Some((leaves_ms, area)) = shot.zip(area.copied()) else {
+            let named = area
+                .filter(|_| shot.is_some() || cast.targets.is_empty())
+                .copied();
+            let Some(area) = named else {
                 // Locks strike as many targets as the area allows.
                 let struck = hit_targets.iter().take(impact.reach.max_targets.max(1));
                 impact_hits
                     .extend(struck.map(|&target| (impact.clone(), target, origin, launched_at)));
                 continue;
             };
-            // Once the arrow has left it lands, whatever its archer does next.
-            let leaves = Duration::from_millis(scale_ms(leaves_ms as i32, speed).max(0) as u64);
+            // Once the arrow has left it lands, whatever its archer does next. A grip or a stab
+            // from behind reaches its target as directly, but ends with its action.
+            let leaves =
+                shot.map(|ms| Duration::from_millis(scale_ms(ms as i32, speed).max(0) as u64));
             impact.reach.areas = Arc::default();
             impact.reach.explicit_only = true;
-            let from = shot_from(leaves).unwrap_or(xyz);
+            let from = leaves.map(shot_from);
+            let leaves = leaves.map(|leaves| now_tokio + leaves);
             impact_hits.extend(
-                shot_targets(&npcs, visit, &area, aim, &cast)
-                    .into_iter()
-                    .map(|target| (impact.clone(), target, Some(from), Some(now_tokio + leaves))),
+                (0..)
+                    .zip(shot_targets(&npcs, visit, &area, aim, &cast))
+                    .map(|(nth, target)| {
+                        let mut impact = impact.clone();
+                        impact.spec.nth = nth;
+                        (impact, target, from, leaves)
+                    }),
             );
         }
         for (
@@ -1201,6 +1444,7 @@ pub(in crate::game::combat) async fn play_skill(
                     origin,
                     heading: None,
                     launched_at,
+                    projectile: None,
                 });
             } else {
                 frames.extend(
@@ -1211,6 +1455,8 @@ pub(in crate::game::combat) async fn play_skill(
                         visit,
                         Strike {
                             action_id: Some(action_id),
+                            cast: None,
+                            projectile: None,
                             skill_id: cast.skill_id,
                             xyz,
                             heading,

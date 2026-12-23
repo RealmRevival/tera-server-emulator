@@ -10,6 +10,10 @@ use tera_datacenter::TargetAbnormality;
 /// One targeting of a skill: its action, skill, origin, reach, hit rules and chosen target.
 pub(super) struct Strike {
     pub(super) action_id: Option<u32>,
+    /// The use of the skill it belongs to, when its action may be over.
+    pub(super) cast: Option<u32>,
+    /// The projectile that lies or flies there and strikes on its own.
+    pub(super) projectile: Option<u64>,
     pub(super) skill_id: u64,
     pub(super) xyz: [f32; 3],
     pub(super) heading: i16,
@@ -32,8 +36,9 @@ struct Struck {
 }
 
 /// Queues the skill's `second_hit` targetings around each target that a targeting with the same
-/// `Targeting@id` just struck: they start where the target stands and face as it does. Their
-/// time counts from `at`, when the first one was due.
+/// `Targeting@id` just struck: they start where the target stands and face as it does. Each
+/// looks for its targets anew, so in a crowd everybody is struck once for each one struck first
+/// (Confirmed). Their time counts from `at`, when the first one was due.
 fn schedule_second_hits(
     visit: &mut Visit,
     skill: &tera_datacenter::PlayerSkill,
@@ -71,7 +76,12 @@ fn schedule_second_hits(
         }
         .with_targeting(impact.targeting_index.map_or(place, |index| index as usize));
         spec.legacy_multiplier *= impact.damage_multiplier;
-        let due_at = at + Duration::from_millis(scale_ms(impact.delay_ms.max(0), speed) as u64);
+        let due_at = at
+            + Duration::from_millis(scale_ms(impact.delay_ms.max(0), speed) as u64)
+            + Duration::from_millis(tera_assets::second_hit_delay_ms(
+                visit.template_id(),
+                skill_template(skill_id),
+            ));
         visit
             .combat
             .pending_hits
@@ -84,7 +94,9 @@ fn schedule_second_hits(
                 target: 0,
                 origin: Some(struck.xyz),
                 heading: Some(struck.heading),
-                launched_at: None,
+                // It follows a strike that has landed, so a cut does not stop it (Confirmed).
+                launched_at: Some(at),
+                projectile: None,
             }));
     }
 }
@@ -103,6 +115,8 @@ pub(super) async fn resolve_skill_hits(
 ) -> io::Result<Vec<Vec<u8>>> {
     let Strike {
         action_id,
+        cast,
+        projectile,
         skill_id,
         xyz,
         heading,
@@ -111,6 +125,8 @@ pub(super) async fn resolve_skill_hits(
         target: explicit_target,
         at,
     } = strike;
+    // For passivities that count once per skill use.
+    let cast = cast.or(action_id);
     let mut frames = Vec::new();
     let mut kills = Vec::new();
     // Abnormalities this hit put on monsters, for abnormality quest tasks.
@@ -205,8 +221,10 @@ pub(super) async fn resolve_skill_hits(
     let strength = [tera_assets::class_reactions(visit.character().Class).abnormality_strength; 4];
     // Slices sharing a positive `Targeting@id` strike each
     // target once per cast; `-1` hits are independent. Catalogs without IDs keep one hit per
-    // cast unless the skill authors on-hit effects or air reactions.
+    // cast unless the skill authors on-hit effects or air reactions. A second hit looks for its
+    // targets anew, and the one it starts from is among them.
     let once_per = match spec.targeting_id {
+        _ if spec.second_hit || projectile.is_some() => None,
         id if id > 0 => Some(id),
         0 if !multi_hit => Some(0),
         _ => None,
@@ -223,7 +241,17 @@ pub(super) async fn resolve_skill_hits(
         };
         debuffs.iter().filter(meant).copied().collect()
     };
+    // A projectile strikes nobody twice with targetings of the same positive ID either.
+    let by = projectile.filter(|_| spec.targeting_id > 0 && !spec.second_hit);
     for (target_id, marked) in targets {
+        if let Some(projectile) = by
+            && !visit
+                .combat
+                .struck_by
+                .insert((projectile, spec.targeting_id, target_id))
+        {
+            continue;
+        }
         let debuffs = debuffs_for(&marked);
         if let Some(group) = once_per
             && let Some(aid) = action_id
@@ -716,12 +744,9 @@ pub(super) async fn resolve_skill_hits(
                 catalog.passive_target_abnormalities_on_hit(&active_passivities, skill_categories)
             {
                 if trigger.meets(size)
-                    && visit.combat.may_judge(
-                        trigger.passivity,
-                        trigger.once,
-                        action_id,
-                        outcome.npc_id,
-                    )
+                    && visit
+                        .combat
+                        .may_judge(trigger.passivity, trigger.once, cast, outcome.npc_id)
                     && visit.combat.trigger_fires(&trigger, &mut roll)
                     && prey.afflict(visit, trigger.abnormality, &mut roll, &mut frames)
                 {
@@ -837,6 +862,7 @@ pub(super) async fn resolve_skill_hits(
             visit,
             &duels::Blow {
                 action_id,
+                cast,
                 skill_id,
                 xyz,
                 heading,
@@ -845,6 +871,7 @@ pub(super) async fn resolve_skill_hits(
                 explicit_target,
                 taken,
                 once_per,
+                projectile: by,
                 skill: skill_info,
                 debuffs: &debuffs_for(&marked),
                 crowd,
@@ -882,7 +909,7 @@ pub(super) async fn resolve_skill_hits(
         struck_sizes.push(None);
     }
     if landed {
-        frames.extend(visit.restore_on_hit(&restores, &struck_ids, action_id)?);
+        frames.extend(visit.restore_on_hit(&restores, &struck_ids, cast)?);
         for cut in &cooldown_cuts {
             // Every struck target counts, unless the passivity has to rest.
             let times = struck_sizes
@@ -989,7 +1016,7 @@ pub(super) async fn resolve_skill_hits(
             for (&target, &size) in struck_ids.iter().zip(&struck_sizes) {
                 for trigger in &passive_triggers {
                     let (id, once) = (trigger.passivity, trigger.once);
-                    if trigger.meets(size) && visit.combat.may_judge(id, once, action_id, target) {
+                    if trigger.meets(size) && visit.combat.may_judge(id, once, cast, target) {
                         frames.extend(visit.fire_triggers([*trigger], &mut roll)?);
                     }
                 }

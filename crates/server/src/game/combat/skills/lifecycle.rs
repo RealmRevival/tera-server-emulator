@@ -115,6 +115,8 @@ pub(in crate::game::combat) async fn handle_release_press_skill(
                 visit,
                 Strike {
                     action_id: None,
+                    cast: None,
+                    projectile: None,
                     skill_id: finished.skill_id,
                     xyz,
                     heading,

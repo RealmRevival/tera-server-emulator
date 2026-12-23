@@ -384,6 +384,8 @@ impl Visit {
         let speed = self.attack_speed_multiplier(&skill.categories);
         let now = tokio::time::Instant::now();
         let bursts = skill.bursts.iter().filter(|burst| burst.after == after);
+        let running = self.combat.active_skill.as_ref();
+        let cast = running.map(|active| active.action_id);
         self.combat.placements.extend(bursts.map(|burst| {
             let delay = scale_ms(burst.delay_ms, speed).max(0) as u64;
             Placement::new(
@@ -392,6 +394,7 @@ impl Visit {
                 Place::Chase(target, from),
                 None,
             )
+            .of_cast(cast)
         }));
     }
 
