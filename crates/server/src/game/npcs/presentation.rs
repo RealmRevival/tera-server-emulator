@@ -28,11 +28,22 @@ pub(crate) fn is_objective_arrow(template: &NpcTemplate) -> bool {
         && !template.hide_at_task_start
 }
 
+/// Whether the NPC only points at an objective: the floating arrow, or the model of the markers
+/// that glow on the ground.
+fn is_marker(template: &NpcTemplate) -> bool {
+    const GROUND_MARKER_SHAPE: u32 = 611_412;
+    is_objective_arrow(template) || template.shape_id == GROUND_MARKER_SHAPE
+}
+
 impl SpawnedNpc {
     // Stepstone uses the same arrow model for static and event-spawned objectives.
     // The event owns the spawn, but each viewer's journal determines when the arrow expires.
     pub(super) fn is_objective_arrow(&self) -> bool {
         is_objective_arrow(&self.template)
+    }
+
+    pub(super) fn is_marker(&self) -> bool {
+        is_marker(&self.template)
     }
 
     pub(super) fn visible_in_phase(&self, known: &HashMap<i32, &SavedQuest>) -> bool {
@@ -64,6 +75,10 @@ fn aoi_ranges_sq(template: &NpcTemplate) -> (f32, f32) {
     (spawn * spawn, despawn * despawn)
 }
 
+/// Whether the quests of a player let it see the NPC. A rule of the world content names the task
+/// that brings the NPC and the task that takes it away, and both count once that task is done:
+/// the NPC that leaves with a task stays until then, and its successor elsewhere comes in the same
+/// moment. Rows without `appearAfterTask` bring an NPC that the task itself is about.
 fn is_npc_visible(template: &NpcTemplate, known: &HashMap<i32, &SavedQuest>) -> bool {
     if template.appear_quest_id > 0 {
         let Some(appear) = known.get(&template.appear_quest_id) else {
@@ -105,22 +120,26 @@ mod tests {
     use tera_datacenter::{QuestNpc, RuntimeCatalog};
 
     #[test]
-    fn bertell_remains_visible_until_the_first_rescue_objective_is_done() {
+    fn an_npc_that_leaves_with_a_task_stays_until_the_next_one_takes_its_place() {
         let temp = tempfile::tempdir().unwrap();
         std::fs::write(
             temp.path().join("npcs.tsv"),
-            "header\n599\t161\t720480\t1\t100\t1\t1\tBertell\n",
+            "header\n\
+             599\t161\t720480\t1\t100\t1\t1\tBertell\n\
+             599\t162\t720460\t1\t100\t1\t1\tWounded Soldier\n\
+             63\t2950\t530972\t1\t100\t1\t1\tPetam\n\
+             63\t2951\t530972\t1\t100\t1\t1\tPetam\n",
         )
         .unwrap();
         let mut catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
         catalog.load_embedded_world_content().unwrap();
-        let npc = catalog
-            .combat
-            .npc(QuestNpc {
-                hunting_zone_id: 599,
-                template_id: 161,
-            })
-            .unwrap();
+        let npc = |hunting_zone_id, template_id| {
+            let key = QuestNpc {
+                hunting_zone_id,
+                template_id,
+            };
+            catalog.combat.npc(key).unwrap()
+        };
         let quest = |id, step| SavedQuest {
             id,
             step,
@@ -132,11 +151,22 @@ mod tests {
         let prior = quest(59909, 4);
         let accepted = quest(59912, 1);
         let departed = quest(59912, 2);
-        let mut journal = HashMap::from([(prior.id, &prior)]);
-        assert!(is_npc_visible(npc, &journal));
-        journal.insert(accepted.id, &accepted);
-        assert!(is_npc_visible(npc, &journal));
-        journal.insert(departed.id, &departed);
-        assert!(!is_npc_visible(npc, &journal));
+        for template in [161, 162] {
+            let npc = npc(599, template);
+            let before = quest(prior.id, prior.step + 1);
+            let mut journal = HashMap::from([(before.id, &before)]);
+            assert!(is_npc_visible(npc, &journal), "{template}");
+            journal.insert(accepted.id, &accepted);
+            assert!(is_npc_visible(npc, &journal), "{template}");
+            journal.insert(departed.id, &departed);
+            assert!(!is_npc_visible(npc, &journal), "{template}");
+        }
+        // Petam moves on when task 8 is done: he is never gone and never in both places.
+        for (step, moved) in [(8, false), (9, true)] {
+            let moving = quest(2950, step);
+            let journal = HashMap::from([(moving.id, &moving)]);
+            assert_eq!(is_npc_visible(npc(63, 2950), &journal), !moved, "{step}");
+            assert_eq!(is_npc_visible(npc(63, 2951), &journal), moved, "{step}");
+        }
     }
 }

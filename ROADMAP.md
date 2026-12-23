@@ -110,9 +110,9 @@ Use the [manual regression checklist](docs/manual/Regressions/0001.md) to record
 - [ ] Issue #28: configured base kill values (`progression/monster_exp.tsv`) predict 11,662 XP after Predator and 19,554 at Walgrey (levels 4 and 5). Capture the XP ledger and look for missing multipliers or reward sources before treating levels 5 and 7 as verified.
 - [ ] Check Niyum's patrol after dismissing and completing a quest dialog mid-walk (#39). Record movement and animation separately.
 - [ ] Issue #25: Guardian Emun visibly attacks the sentry beside him in the solo Shadetree scene. Headless tests cover the damage and that the sentry stays on the player.
-- [ ] Issue #30: check Bertell on departure after the first objective. Bertell remained visible on acceptance in GF 115.02.
+- [ ] Issue #30: Bertell and the two soldiers beside him stay on acceptance and leave when the player reaches the first area.
 - [ ] 2026-12-18 leads: Emun's Encouragement (`98270001`) run speed (bonus 190 = class 60 + authored 130); camera jumps on the 170/110 peace/combat speed switch after short fights.
-- [ ] Quest NPCs gated by the `appearAfterTask` rule (640 NPCs) appear exactly when their task completes, not one task late.
+- [ ] Quest NPCs come and go exactly when their task is done (1,014 rows of `npc/phases.tsv`): an NPC who moves on with a task is not gone while it lasts.
 
 ## Behavior to verify in the GF desktop client
 

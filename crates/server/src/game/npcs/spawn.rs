@@ -325,9 +325,8 @@ impl NpcRegistry {
         result
     }
 
-    /// Despawns expired objective markers, including arrows shown at task start,
-    /// whose phase window has ended, leaving story scene actors (like `599:202`) intact during a
-    /// departure script (#21, #42).
+    /// Despawns the markers whose objective is done, leaving story scene actors (like `599:202`)
+    /// intact during a departure script (#21, #42).
     pub fn despawn_hidden_markers(
         &self,
         space: WorldSpace,
@@ -336,11 +335,7 @@ impl NpcRegistry {
     ) -> Vec<DespawnedNpc> {
         let mut despawned = Vec::new();
         for npc in self.npcs.within(space) {
-            if !npc.alive
-                || (!npc.template.appear_after_task && !npc.is_objective_arrow())
-                || npc.template.hide_at_task_start
-                || npc.visible_in_phase(known)
-            {
+            if !npc.alive || !npc.is_marker() || npc.visible_in_phase(known) {
                 continue;
             }
             if already_visible.remove(&npc.game_id) {
