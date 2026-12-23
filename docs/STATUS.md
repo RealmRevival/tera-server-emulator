@@ -197,6 +197,12 @@ Only desktop testers mark checkboxes. Source keys stay in Markdown comments. Unr
 - Catalog format 111 keeps the areas without an angle of shots and lock-on shots (`SkillArea::is_aimed`) and when a shot leaves (`ShotLeavesMs`, 4,749 rows). Of 5,743 attack rows without a strike 1,057 are left; most only launch projectiles or lead to other skills.
 - Tests cover the extraction, a target that is not the nearest, an arrow through two of three targets, a miss, a target out of range and an arrow that lands after its archer rolled away. Headless only: that the desktop client names its targets follows from the layout of the request.
 
+## Projectiles and attacks of all classes (2026-12-23)
+
+- Catalog format 122 holds the 3,995 launches of 3,034 player skill rows (`Launches`) and marks the 2,633 projectiles that strike whom they meet (`Collides`). How they fly was in a curated table before, one projectile per skill.
+- The ignored test `attack_skills_reach_the_monster_in_front` needs a local catalog. It casts what each class can start at level 70, without gear, at one monster from eight distances, and fails when an attack hurts nobody that is not in its list of exceptions. It covers Fusions and Implosion, Runeburst on an enemy with runemarks, skills behind a locked category and those of polishing options. It takes about twelve minutes and has a row for each distance. The last run made 1,135 casts of 1,119 skills: 760 hurt the monster somewhere, 62 were refused because they only start from another state, and 11 with power hurt nobody for the reasons that the test lists.
+- Scenarios cover volleys, shells that burst once or wait for a second press, the edge of a big body, second hits in a crowd and after a cut, blades that strike on their way and hand over to another, delayed shots, a stab that turns into another skill, a guard that strikes and a charge that goes off by itself. Walls have no scenario, since tests have no terrain. All headless.
+
 ## Reactions of players (2026-12-22)
 
 - Catalog format 72 joins the client's `basicRate`, `miniRate` and `ignoreSkill` of every area with curated motions (`combat/npc/area_reactions.tsv`, `combat/skills/area_reactions.tsv`) and adds `reactions.json`: stagger and knockdown of 99 player bodies and about 590 NPC bodies with time and distance. An NPC area without a row (5,885 areas of skills the older data lacks) uses the common motions, knockdown 2 and stagger 1.

@@ -9,7 +9,7 @@ mod reactions;
 
 use effects::{
     ally_abnormalities, ally_zone, bursts, charge_limit_ms, charge_stages, friendly_areas,
-    skill_abnormalities, skill_placements, stamina_drain,
+    skill_abnormalities, skill_launches, skill_placements, stamina_drain,
 };
 
 use impacts::{
@@ -33,7 +33,7 @@ use crate::{
     ProjectileSpec, SelfAbnormality, SkillAnimSeq, SkillArea, SkillImpact, TypeFactors,
     combat::{
         AllyAbnormality, FriendlyArea, FriendlySide, NpcAttackFallbacks, NpcSkillGroup,
-        SkillConnection, SkillPlacement,
+        SkillConnection, SkillLaunch, SkillPlacement,
     },
 };
 

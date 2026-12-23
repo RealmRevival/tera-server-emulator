@@ -8,7 +8,7 @@ const MOB: &str = "huntingZoneId\ttemplateId\tshapeId\tlevel\tmaxHp\tscale\tvill
      827\t5017\t300930\t2\t500000\t1.0\t0\tGhilliedhu\n";
 
 /// Runs `play` against one mob `distance` units ahead, with these skills and abnormalities.
-async fn with_mob<F: Future<Output = ()>>(
+pub(super) async fn with_mob<F: Future<Output = ()>>(
     class: i32,
     distance: f32,
     (skills, abnormalities): (&str, &str),
@@ -40,7 +40,7 @@ async fn with_mob<F: Future<Output = ()>>(
     server.await.unwrap();
 }
 
-fn cast(skill: u64) -> C_START_SKILL {
+pub(super) fn cast(skill: u64) -> C_START_SKILL {
     C_START_SKILL {
         SkillId: (1 << 28) | skill,
         X: 16_260.0,
@@ -54,7 +54,7 @@ fn cast(skill: u64) -> C_START_SKILL {
 }
 
 /// Everything until the frame `P`, that one included.
-async fn until<P: Packet>(client: &mut TestClient) -> Vec<Vec<u8>> {
+pub(super) async fn until<P: Packet>(client: &mut TestClient) -> Vec<Vec<u8>> {
     let mut frames = Vec::new();
     loop {
         frames.push(client.read().await);
@@ -64,7 +64,7 @@ async fn until<P: Packet>(client: &mut TestClient) -> Vec<Vec<u8>> {
     }
 }
 
-fn decoded<P: Packet>(frames: &[Vec<u8>]) -> Vec<P> {
+pub(super) fn decoded<P: Packet>(frames: &[Vec<u8>]) -> Vec<P> {
     frames
         .iter()
         .filter(|frame| field_u16(frame, 2).unwrap() == P::OPCODE)
@@ -73,7 +73,7 @@ fn decoded<P: Packet>(frames: &[Vec<u8>]) -> Vec<P> {
 }
 
 /// Results of hits on `mob`; it strikes back.
-fn hits_on(mob: u64, frames: &[Vec<u8>]) -> usize {
+pub(super) fn hits_on(mob: u64, frames: &[Vec<u8>]) -> usize {
     decoded::<S_EACH_SKILL_RESULT>(frames)
         .iter()
         .filter(|hit| hit.Target == mob)
@@ -190,28 +190,31 @@ async fn a_rain_of_arrows_keeps_striking_and_hands_over_to_what_follows() {
 }
 
 #[tokio::test]
-async fn a_snare_arrow_bursts_at_what_it_passes_through_and_traps_its_end() {
-    // 240101 fires the piercing arrow 240120 of the projectile table, 550 units far.
+async fn a_snare_arrow_goes_through_everybody_and_goes_off_at_its_end() {
+    // 240101 fires an arrow through everybody, 550 units far.
     let skills = r#"[
-        {"TemplateId":10106,"SkillId":240101,"StageDurationsMs":[300],"AttackRange":10.0},
-        {"TemplateId":10106,"SkillId":240120,"TotalAtk":5.0,"LifeMs":3000,
+        {"TemplateId":10106,"SkillId":240101,"StageDurationsMs":[300],"AttackRange":10.0,
+         "Launches":[{"SkillId":240120,"Speed":450.0,"Range":550.0,"Radius":60.0,"Distance":15.0,
+         "Angle":20.0,"Height":30.0}]},
+        {"TemplateId":10106,"SkillId":240120,"TotalAtk":5.0,"LifeMs":3000,"Collides":true,
+         "WaitsForShot":true,
+         "Impacts":[{"DelayMs":0,"TargetingId":-1,"Power":5.0,
+         "Areas":[{"Radius":0.0,"Angle":0.0,"MaxTargets":20,"Atk":1.0}]}],
          "Placements":[{"SkillId":240121,"AtEnd":true}]},
-        {"TemplateId":10106,"SkillId":240121,"TotalAtk":10.0,"LifeMs":500,"Impacts":[
+        {"TemplateId":10106,"SkillId":240121,"TotalAtk":10.0,"LifeMs":500,"Collides":true,
+         "Impacts":[
             {"DelayMs":0,"TargetingId":-1,"Power":0.0,"Areas":[{"Radius":10.0,"MaxTargets":20}]},
             {"DelayMs":0,"TargetingId":-1,"TargetingIndex":1,"SecondHit":true,"Power":10.0,
              "Areas":[{"Radius":125.0,"MaxTargets":20,"Atk":1.0}]}]}]"#;
     with_mob(5, 150.0, (skills, "[]"), |mut client, mob| async move {
         client.send(cast(240_101)).await;
         let burst = until::<S_DESPAWN_PROJECTILE>(&mut client).await;
-        // The arrow itself and the burst around the monster.
-        assert_eq!(hits_on(mob, &burst), 2);
-        let end = until::<S_DESPAWN_PROJECTILE>(&mut client).await;
-        assert_eq!(hits_on(mob, &end), 0);
-        assert!(
-            !S_DESPAWN_PROJECTILE::decode(end.last().unwrap())
-                .unwrap()
-                .Hit
-        );
+        // The arrow itself. Its blast comes 400 units behind the monster.
+        assert_eq!(hits_on(mob, &burst), 1);
+        let [blast] = &decoded::<S_SPAWN_PROJECTILE>(&burst)[..] else {
+            panic!("one blast");
+        };
+        assert!(blast.X > 16_700.0, "{}", blast.X);
     })
     .await;
 }

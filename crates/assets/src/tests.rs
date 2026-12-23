@@ -70,17 +70,50 @@ fn tables_parse_and_cover_every_class_and_level() {
     assert_eq!(monster_exp(828, 5000, 300723, 5), None);
     assert_eq!(monster_exp(827, 5019, 300933, 2), Some(149));
     assert_eq!(monster_exp(599, 124, 301600, 1), Some(0));
-    let pulse = user_projectile(4, 40110).unwrap();
-    assert_eq!(
-        (
-            pulse.slug_skill_id,
-            pulse.speed as i32,
-            pulse.range as i32,
-            pulse.piercing
-        ),
-        (40120, 700, 525, true)
-    );
+    assert_eq!(second_hit_delay_ms(10_111, 240_101), 500);
+    assert_eq!(second_hit_delay_ms(10_101, 210_100), 0);
+    // Detonate goes off at the first it meets.
+    assert!(projectile_flight(10_810, 420_120).unwrap().bursts);
+    // Boomerang Pulse comes back, Arcane Pulse does not, and Iceberg flies in one go.
+    assert!(projectile_flight(10_108, 420_120).unwrap().returns);
+    assert_eq!(projectile_flight(10_105, 40_120), None);
+    let iceberg = projectile_flight(10_105, 360_420).unwrap();
+    assert!(!iceberg.returns);
+    assert_eq!(iceberg.course, Some([1_190.0, 400.0, 60.0]));
     assert!(level_adjust("critical", "weak").pve > 0.0);
+}
+
+#[test]
+fn a_skill_that_a_button_turns_into_has_the_rows_of_the_button() {
+    // Backstab, Leaping Strike, Thunderbolt.
+    assert_eq!(
+        skill_edge_gain(10_101, 220_201, 0),
+        skill_edge_gain(10_101, 220_200, 0)
+    );
+    assert!(skill_edge_gain(10_101, 220_201, 0) > 0);
+    let window = |skill| skill_hit_window(10_101, skill, 1_022).map(|window| window.end_ms);
+    assert_eq!(
+        (window(220_201), window(220_202)),
+        (Some(1_000), Some(1_000))
+    );
+    assert_eq!(on_hit_gains(10_104, 110_810, 0)[0].mp, 23.0);
+    assert!(
+        skill_area_reactions(10_104, 110_820, (0, 0))
+            .unwrap()
+            .basic_motion
+            > 0
+    );
+    assert_eq!(
+        skill_reaction_guard(10_106, 290_901),
+        skill_reaction_guard(10_106, 290_900)
+    );
+    assert_eq!(skill_reaction_guard(10_106, 290_901).no_reaction, 0..2_500);
+    // A button has rows of its own, not those of another.
+    let table = || crate::table::rows(crate::tables::SKILL_BUTTON_ROWS);
+    let pairs = |column| table().map(move |row| (row.get(0), row.get(column)));
+    let skills: std::collections::HashSet<(u32, u32)> = pairs(1).collect();
+    assert_eq!(skills.len(), table().count());
+    assert!(pairs(2).all(|button| !skills.contains(&button)));
 }
 
 #[test]

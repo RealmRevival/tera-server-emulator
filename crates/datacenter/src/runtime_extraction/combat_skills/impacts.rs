@@ -34,7 +34,11 @@ pub(super) fn read_impacts(
     let Some(targetings) = targeting_list(doc, skill)? else {
         return Ok(result);
     };
-    let shot = npc.is_none() && is_shot(fields(doc, Some(skill))?.text("type"));
+    let kind = fields(doc, Some(skill))?;
+    let kind = kind.text("type");
+    let shot = npc.is_none() && is_shot(kind);
+    // What a projectile strikes by meeting it has an area without a size.
+    let collides = npc.is_none() && kind == "userslug";
     // Areas are grouped by time and repetition; each keeps its place in the list, its
     // `Targeting@id` and whether it is a super-armor reflection.
     let mut timings = BTreeMap::<(i32, i32, i32), Vec<(u32, i32, bool, SkillArea)>>::new();
@@ -71,7 +75,7 @@ pub(super) fn read_impacts(
             place += 1;
             let attrs = fields(doc, Some(area))?;
             let radius = attrs.float("maxRadius", 0.0);
-            if !valid_radius(radius) {
+            if !valid_radius(radius) && !(collides && radius == 0.0) {
                 continue;
             }
             let angle = finite(attrs.float("rangeAngle", 360.0), 360.0).abs();
@@ -84,13 +88,20 @@ pub(super) fn read_impacts(
             if !strikes && (own_side.is_none() || npc.is_none()) {
                 continue;
             }
+            let effects = first_child(doc, Some(area), "Effect")?;
             // The sign only tells which way a sweep turns. A zero angle is no area to stand in:
-            // its radius is how far a shot flies, or how far off a collected target may be.
+            // its radius is how far a shot flies, or how far off the target may be that a cast
+            // names or a lock-on collected. Without power it only picks a target.
             let aimed = angle == 0.0;
-            if aimed && !(shot || npc.is_none() && timing.text("method") == "useCollected") {
+            if aimed
+                && (npc.is_some()
+                    || !(shot
+                        || collides
+                        || timing.text("method") == "useCollected"
+                        || fields(doc, effects)?.float("atk", 0.0) > 0.0))
+            {
                 continue;
             }
-            let effects = first_child(doc, Some(area), "Effect")?;
             let rule = npc.map_or_else(Default::default, |skill| {
                 tera_assets::npc_hp_rule(skill, here)
             });

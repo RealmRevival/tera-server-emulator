@@ -238,6 +238,12 @@ pub(super) fn player(
         } else {
             Vec::new()
         },
+        launches: skill_launches(doc, skill, rate)?,
+        collides: kind == "userslug",
+        waits_for_shot: fields(doc, first_child(doc, Some(skill), "Projectile")?)?
+            .authored_flag("instanceShotHit"),
+        sets_off: fields(doc, first_child(doc, Some(skill), "Bullet")?)?
+            .authored_flag("projectileHit"),
         life_ms: is_projectile
             .then(|| projectile_life(doc, skill, rate))
             .transpose()?,
@@ -296,6 +302,12 @@ fn opened_skills(doc: &Document, skill: Element<'_>) -> io::Result<Vec<u32>> {
     Ok(opened)
 }
 
+/// Whether a targeting only picks targets for the next skill. `autoLockOn` is taken for a
+/// `lockOn` whose client picks by itself (Inferred).
+fn picks_targets(method: &str) -> bool {
+    matches!(method, "lockOn" | "autoLockOn")
+}
+
 /// The MP costs of the targetings. One that collects targets is paid when they are fired at
 /// ([`lock_mp`]), and a `second_hit` belongs to the hit before it.
 pub(super) fn targeting_costs(
@@ -309,8 +321,7 @@ pub(super) fn targeting_costs(
     };
     for targeting in doc.children(targetings)? {
         let timing = fields(doc, Some(targeting))?;
-        let collects = matches!(timing.text("method"), "lockOn" | "AutoLockOn");
-        if collects || timing.text("type") == "second_hit" {
+        if picks_targets(timing.text("method")) || timing.text("type") == "second_hit" {
             continue;
         }
         let mp = fields(doc, first_child(doc, Some(targeting), "Cost")?)?.integer("mp", 0);
@@ -334,7 +345,7 @@ pub(super) fn lock_mp(doc: &Document, skill: Element<'_>) -> io::Result<i32> {
     };
     let mut mp = 0;
     for targeting in doc.children(targetings)? {
-        if fields(doc, Some(targeting))?.text("method") == "lockOn" {
+        if picks_targets(fields(doc, Some(targeting))?.text("method")) {
             mp += fields(doc, first_child(doc, Some(targeting), "Cost")?)?.integer("mp", 0);
         }
     }
@@ -347,7 +358,7 @@ fn locks_on(doc: &Document, skill: Element<'_>) -> io::Result<bool> {
         return Ok(false);
     };
     for targeting in doc.children(targetings)? {
-        if fields(doc, Some(targeting))?.text("method") == "lockOn" {
+        if picks_targets(fields(doc, Some(targeting))?.text("method")) {
             return Ok(true);
         }
     }

@@ -2,6 +2,7 @@
 //! Whether an abnormality lands on its target: rates of the skills, strength and resistance of
 //! creatures, and what running skills protect from. The client data has none of this.
 
+use super::skills::rows_of;
 use crate::table::{Row, rows};
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
@@ -105,6 +106,7 @@ pub fn skill_abnormality_landing(template_id: u32, skill_id: u32, id: u32) -> Ab
             })
             .collect()
     });
+    let skill_id = rows_of(template_id, skill_id);
     of_class(template_id, |class| {
         table.get(&(class, skill_id, id)).copied()
     })
@@ -159,6 +161,7 @@ pub fn multi_hit_landing(template_id: u32, skill_id: u32, targets: u32) -> f64 {
             .collect()
     });
     // Nearly every skill has row 1, so only the others are listed.
+    let skill_id = rows_of(template_id, skill_id);
     let kind = of_class(template_id, |class| skills.get(&(class, skill_id)).copied()).unwrap_or(1);
     let Some(&[first, near, near_share, far, beyond]) = kinds.get(&kind) else {
         return 1.0;
@@ -415,6 +418,7 @@ pub fn skill_reaction_guard(template_id: u32, skill_id: u32) -> &'static Reactio
             })
             .collect()
     });
+    let skill_id = rows_of(template_id, skill_id);
     of_class(template_id, |class| table.get(&(class, skill_id))).unwrap_or(&PLAIN)
 }
 

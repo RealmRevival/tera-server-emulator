@@ -2,7 +2,7 @@
 use super::execution::Aim;
 use super::*;
 
-/// Room for an NPC's body around a projectile's own radius. GF ships no NPC body radii.
+/// Room for a player's body and movement around a projectile's own radius.
 pub(super) const PROJECTILE_BODY_ALLOWANCE: f32 = 30.0;
 
 /// The NPC a projectile hits and how far it flies to reach it. The client aims with the
@@ -23,9 +23,9 @@ pub(super) fn aim_projectile(
     let registry = npcs.lock();
     if target != 0
         && visit.visible_npcs.contains(&target)
-        && let Some(xyz) = registry.npc_position(space, target)
+        && let Some((xyz, _, body)) = registry.npc_body(space, target)
     {
-        let flight = dist_sq(origin, xyz).sqrt();
+        let flight = (dist_sq(origin, xyz).sqrt() - body).max(0.0);
         if flight <= reach {
             return Some((target, flight));
         }
@@ -38,7 +38,8 @@ pub(super) fn aim_projectile(
         let rad = f32::from(heading) * (std::f32::consts::PI / 32_768.0);
         ([rad.cos(), rad.sin()], projectile.range)
     };
-    let npc = registry.projectile_target(space, &visit.visible_npcs, origin, dir, length, radius);
+    let width = projectile.radius;
+    let npc = registry.projectile_target(space, &visit.visible_npcs, origin, dir, length, width);
     drop(registry);
     let opponent = duels::opponent_in_path(visit, (origin, dir), (length, radius));
     npc.into_iter()
@@ -111,10 +112,14 @@ pub(super) fn shot_targets(
                 crate::game::hit_area::facing(heading)
             };
             let from = (xyz, [facing.cos(), facing.sin()]);
+            let mut met = npcs.lock().projectile_targets(
+                space,
+                &visit.visible_npcs,
+                from,
+                (area.radius, 0.0),
+                most,
+            );
             let path = (area.radius, PROJECTILE_BODY_ALLOWANCE);
-            let mut met =
-                npcs.lock()
-                    .projectile_targets(space, &visit.visible_npcs, from, path, most);
             met.extend(duels::opponent_in_path(visit, from, path));
             met.sort_by(|(_, a), (_, b)| a.total_cmp(b));
             met.into_iter().map(|(target, _)| target).collect()
@@ -129,6 +134,15 @@ pub(super) fn shot_targets(
                 .map(|(_, body)| body))
             .is_none_or(|body| crate::game::hit_area::in_sight(space.zone_id(), area, xyz, body))
     });
+    // The nearest first: an arrow goes through as many as it can.
+    let away = |target: &u64| {
+        let body = match opponent {
+            Some((id, body)) if id == *target => Some(body),
+            _ => registry.hit_body(space, *target),
+        };
+        body.map_or(0.0, |body| dist_sq(xyz, body.center).sqrt() - body.radius)
+    };
+    targets.sort_by(|a, b| away(a).total_cmp(&away(b)));
     targets.truncate(most);
     targets
 }

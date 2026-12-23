@@ -66,7 +66,8 @@ fn skills(class: i32) -> String {
             ),
             format!(
                 r#"{{"TemplateId":{template},"SkillId":420120,"StageDurationsMs":[966],
-                    "Impacts":[{{"DelayMs":330}}]}}"#
+                    "Launches":[{{"SkillId":420121,"DelayMs":330,"Speed":800.0,"Range":350.0,
+                    "Radius":60.0,"Height":35.0,"Forward":true}}]}}"#
             ),
             projectile(
                 420_121,
@@ -94,7 +95,9 @@ fn skills(class: i32) -> String {
         let strikes = r#"{"DelayMs":0,"Power":50.0,"TargetingId":1},{"DelayMs":682,"Power":50.0,"TargetingId":2}"#;
         [
             format!(
-                r#"{{"TemplateId":{template},"SkillId":{BOOMERANG},"StageDurationsMs":[1394]}}"#
+                r#"{{"TemplateId":{template},"SkillId":{BOOMERANG},"StageDurationsMs":[1394],
+                    "Launches":[{{"SkillId":420120,"DelayMs":545,"Speed":600.0,"Range":900.0,
+                    "Radius":100.0,"Distance":5.0,"Height":25.0,"Forward":true}}]}}"#
             ),
             format!(
                 r#"{{"TemplateId":{template},"SkillId":420120,"LifeMs":5000,"Impacts":[{strikes}],

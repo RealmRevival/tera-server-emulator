@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 mod flights;
 pub(in crate::game) use flights::next_projectile_id;
-use flights::{Flight, Launch};
+use flights::{Flight, LaterLaunch, Waiting};
 mod lifecycle;
 pub(crate) use lifecycle::leave_fight;
 use lifecycle::summon_for_skill;
@@ -94,6 +94,7 @@ pub struct CombatState {
     /// Projectiles in the air that help the caster's side.
     flying: Vec<support::Flying>,
     flights: Vec<Flight>,
+    launches: Vec<LaterLaunch>,
     /// Projectiles waiting to be put down, and those lying in the world.
     placements: Vec<Placement>,
     placed: Vec<Placed>,
@@ -132,13 +133,15 @@ pub struct CombatState {
     /// When the player last hit an NPC (PvE damage-dealt time).
     pve_dealt_at: Option<tokio::time::Instant>,
     next_action_id: u32,
-    /// Passivities already judged for a target of an action, for those that judge each target
+    /// Actions with the passivities already judged for a target, for those that judge each target
     /// once per skill use.
-    restored: (Option<u32>, HashSet<(i32, u64)>),
+    judged: HashSet<(u32, i32, u64)>,
     next_hit_id: u32,
     /// Targets accepted by `C_CAN_LOCKON_TARGET` for the current lock-on skill.
     locked_targets: Vec<u64>,
     fired_locks: FiredLocks,
+    /// Whom a projectile that lies or flies has struck, by the ID of its targeting.
+    struck_by: HashSet<(u64, i32, u64)>,
     /// GM switch: skills ignore their cooldowns.
     pub no_cooldown: bool,
     /// GM switch (`stfull`): the class resource is never spent.
@@ -207,13 +210,14 @@ impl CombatState {
         action: Option<u32>,
         target: u64,
     ) -> bool {
-        if !once {
+        let Some(action) = action.filter(|_| once) else {
             return true;
-        }
-        if action.is_none() || self.restored.0 != action {
-            self.restored = (action, HashSet::new());
-        }
-        self.restored.1.insert((id, target))
+        };
+        // Projectiles of a cast may strike after later ones, but not after that many.
+        let newest = self.next_action_id;
+        self.judged
+            .retain(|&(of, ..)| newest.wrapping_sub(of) < JUDGED_ACTIONS);
+        self.judged.insert((action, id, target))
     }
 
     /// The passivities that rest, with the milliseconds left.
@@ -264,7 +268,12 @@ struct PendingHit {
     /// When its projectile leaves the caster. From then on it lands even when the action is
     /// cut.
     launched_at: Option<tokio::time::Instant>,
+    /// The projectile that brings it. Each strikes for itself, whatever others of its cast did.
+    projectile: Option<u64>,
 }
+
+/// For how many actions it is remembered whom passivities have judged that count once per use.
+const JUDGED_ACTIONS: u32 = 32;
 
 /// The area one impact reaches.
 #[derive(Clone)]
@@ -340,6 +349,9 @@ struct HitSpec {
     reaction: Option<tera_datacenter::AreaReaction>,
     /// Set for a `second_hit` around a struck target; it starts no further one.
     second_hit: bool,
+    /// How many targets this arrow or piercing shell struck before this one, for the rule that
+    /// damage falls with their number.
+    nth: u32,
     /// It brings abnormalities at most, so a missing power is no reason to estimate one.
     harmless: bool,
     /// Factor on the critical chance of a strike that Edge makes explode; `None` for others.
@@ -373,6 +385,7 @@ impl HitSpec {
             targeting_id: 0,
             reaction: None,
             second_hit: false,
+            nth: 0,
             harmless: false,
             exploding: None,
         }
@@ -567,7 +580,8 @@ impl CombatState {
             support,
             cost,
             flying,
-            self.flights.iter().map(Flight::deadline).min(),
+            self.flights.iter().map(|it| it.end_at).min(),
+            self.launches.iter().map(|it| it.at).min(),
             stance,
             self.placed_deadline(),
             self.pending_self_buffs.iter().map(|&(_, _, due)| due).min(),

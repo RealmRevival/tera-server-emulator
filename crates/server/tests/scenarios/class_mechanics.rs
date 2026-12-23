@@ -500,6 +500,12 @@ async fn a_sorcerer_charges_two_elements_and_fuses_them() {
             index + 1
         )
     };
+    let flame = |id: u32| {
+        format!(
+            r#"{{"SkillId":{id},"DelayMs":568,"Speed":1100.0,"Range":1825.0,"Radius":60.0,
+                "Distance":20.0,"Height":30.0}}"#
+        )
+    };
     let connections = [
         (FLAME_AND_FROST, 360_200),
         (FROST_AND_ARCANE, 360_400),
@@ -528,22 +534,47 @@ async fn a_sorcerer_charges_two_elements_and_fuses_them() {
             &format!(r#"{locked},"Connections":[{connections}]"#),
         ),
         // Prime Flame flies out and back, Iceberg bursts where it meets someone.
-        skill(360_200, &format!(r#"{pair_used},"StageDurationsMs":[700]"#)),
+        skill(
+            360_200,
+            &format!(
+                r#"{pair_used},"StageDurationsMs":[700],"Launches":[{},{}]"#,
+                flame(360_221),
+                flame(360_222)
+            ),
+        ),
+        // The one without power that flies along takes no strike from it.
+        skill(
+            360_221,
+            &format!(
+                r#""LifeMs":5000,"Impacts":[{},{}]"#,
+                half(0, 0).replace("500.0", "0.0"),
+                half(682, 1).replace("500.0", "0.0")
+            ),
+        ),
         skill(
             360_222,
             &format!(
-                r#""TotalAtk":1000.0,"Impacts":[{},{}]"#,
+                r#""TotalAtk":1000.0,"LifeMs":5000,"Impacts":[{},{}]"#,
                 half(0, 0),
                 half(682, 1)
             ),
         ),
         skill(
             360_400,
-            &format!(r#"{pair_used},"StageDurationsMs":[1100]"#),
+            &format!(
+                r#"{pair_used},"StageDurationsMs":[1100],"Launches":[{{"SkillId":360420,
+                   "DelayMs":1039,"Speed":660.0,"Range":10.0,"Radius":175.0,"Angle":-45.0,
+                   "Turn":-15.0,"Forward":true}}]"#
+            ),
         ),
         skill(
             360_420,
-            r#""LifeMs":5000,"Placements":[{"SkillId":360480,"Distance":0.0,"AtEnd":true}]"#,
+            r#""LifeMs":5000,"Collides":true,"Placements":[{"SkillId":360430,"Distance":0.0,"AtEnd":true},
+               {"SkillId":360480,"Distance":0.0,"AtEnd":true}]"#,
+        ),
+        skill(
+            360_430,
+            r#""LifeMs":100,"Collides":true,"Placements":[{"SkillId":360480,"Distance":0.0,"AtEnd":true}]"#,
         ),
         skill(
             360_480,
@@ -707,9 +738,19 @@ async fn both_names_of_zenobias_vortex_launch_the_same_whirl_once() {
         )
     };
     let skills = [
-        skill(401_000, r#","StageDurationsMs":[1100]"#),
-        skill(401_010, r#","StageDurationsMs":[1100]"#),
-        skill(401_012, r#","TotalAtk":1000.0"#),
+        skill(
+            401_000,
+            r#","RedirectSkillId":401010,"StageDurationsMs":[1100]"#,
+        ),
+        skill(
+            401_010,
+            r#","StageDurationsMs":[1100],"Launches":[{"SkillId":401012,"DelayMs":999,
+               "Speed":332.0,"Range":395.0,"Radius":60.0,"Distance":30.0,"Height":20.0}]"#,
+        ),
+        skill(
+            401_012,
+            r#","TotalAtk":1000.0,"LifeMs":1500,"Collides":true"#,
+        ),
         blow(10_107, 990_100),
     ];
     for button in [401_000, 401_010] {
@@ -808,9 +849,13 @@ async fn only_a_projectile_that_is_no_skill_itself_goes_without_damage() {
     const SLOW: u32 = 700_500;
     // Ancient Binding launches a bolt that only slows.
     let binding = [
-        format!(r#"{{"TemplateId":10108,"SkillId":{BINDING},"StageDurationsMs":[1000]}}"#),
         format!(
-            r#"{{"TemplateId":10108,"SkillId":40620,
+            r#"{{"TemplateId":10108,"SkillId":{BINDING},"StageDurationsMs":[1000],
+                "Launches":[{{"SkillId":40620,"DelayMs":300,"Speed":800.0,"Range":450.0,
+                "Radius":60.0}}]}}"#
+        ),
+        format!(
+            r#"{{"TemplateId":10108,"SkillId":40620,"LifeMs":1350,"Collides":true,
                 "TargetAbnormalities":[{{"DelayMs":0,"AbnormalityId":{SLOW}}}]}}"#
         ),
     ];

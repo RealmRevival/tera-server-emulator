@@ -53,6 +53,8 @@ Compact TSV tables for server gameplay balance and rules. The `tera-assets` crat
 | `combat/skills/crest_connections.tsv` | Skills a glyph turns into another one when cast |
 | `combat/skills/cooldown_on_hit.tsv` | Skills whose cooldown starts with the first landed hit |
 | `combat/skills/vanishing_projectiles.tsv` | Projectiles lying in the world that burst once and disappear when a target sets them off |
+| `combat/skills/button_rows.tsv` | Skills that GF has split off from a button, and the button whose rows count for them in all tables of this folder (Inferred: both strike alike). A skill with rows of its own does not belong here |
+| `combat/skills/second_hit_delays.tsv` | How long the second hits of a skill wait after the hit they follow (One-Inch Punch). GF does not ship it |
 | `combat/skills/second_hit_reactions.tsv` | Skills whose second hit needs a target in a certain reaction (`abnormal`: held by a stun) |
 | `combat/skills/player_summons.tsv` | NPCs player skills summon per player template (delay, NPC, distance, HP/attack/defence ratios, aggro rate, lifetime, owner abnormality) |
 | `combat/skills/critical_rates.tsv`, `combat/skills/targeting_critical_rates.tsv` | Factor on the critical chance of a skill's hits, and of single targetings where they have their own; 1 without a row |
@@ -71,7 +73,7 @@ Compact TSV tables for server gameplay balance and rules. The `tera-assets` crat
 | `combat/skills/fusions.tsv` | The Fusion skill that charged elements open, by the element that is missing (`-` for none), and the abnormality that lasts as long. GF does not ship it |
 | `combat/skills/power_by_hp.tsv` | Skills whose power follows the HP of their caster (`own`) or `target`: its share in equal steps from full HP down. GF does not ship it |
 | `combat/skills/locked_categories.tsv` | Skill categories that need an abnormality of type 209. Only those whose unlocking abnormalities the server applies; 17 more are not locked. Nothing unlocks 5436, the Fusion without elements |
-| `combat/skills/projectiles.tsv` | Flying `ProjectileSkill` launches (`slug_skill_id`, launch delay, speed, range, radius, detach offset, piercing: 1 passes through its targets, 2 also flies back) for server-spawned `userslug` projectiles |
+| `combat/skills/projectile_flights.tsv` | Projectiles that turn around when their second targeting begins and fly back to their caster, through everybody again (`returns`), and those that fly to the crosshair in one go with a speed, range and radius of their own. The Sorcerer's are inferred: Prime Flame has the same two targetings as the Mystic's Boomerang Pulse, and one flight of Iceberg stands for six short ones. `bursts` marks those that go off at the first they meet instead of flying on, and `ends_in_blast` those that go off at the end of their way when no shot has set them off before (Snare, Inferred from its text). How all others start and fly comes from the client data |
 | `combat/resources/stamina.tsv` | Class resource maximum, tick and recovery rates (negative: decay), with level-dependent maximums, the abnormality held while full and whether death empties it |
 | `combat/resources/block_costs.tsv` | Stamina a blocked hit costs per class (share of the maximum for a hit as large as the block value), from monsters and from players; classes without a row pay nothing |
 | `combat/resources/mana.tsv` | Class mana management mode, heartbeat cycle, recovery or decay amount, and decay delays |

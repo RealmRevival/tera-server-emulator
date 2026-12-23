@@ -24,6 +24,7 @@ const MOVEMENT_ALLOWANCE: f32 = 80.0;
 /// One targeting of a player skill, as the duel opponent meets it.
 pub(super) struct Blow<'a> {
     pub(super) action_id: Option<u32>,
+    pub(super) cast: Option<u32>,
     pub(super) skill_id: u64,
     pub(super) xyz: [f32; 3],
     pub(super) heading: i16,
@@ -34,6 +35,8 @@ pub(super) struct Blow<'a> {
     pub(super) taken: bool,
     /// `Targeting@id` group that strikes each target once per cast.
     pub(super) once_per: Option<i32>,
+    /// The projectile that strikes, when its targeting takes each target once.
+    pub(super) projectile: Option<u64>,
     pub(super) skill: Option<&'a tera_datacenter::PlayerSkill>,
     pub(super) debuffs: &'a [TargetAbnormality],
     /// Factor on the landing chance for the number of targets struck at once.
@@ -176,6 +179,14 @@ pub(super) fn strike_opponent(
         return Ok(None);
     };
     let target_gid = crate::online::game_id(opponent_id);
+    if let Some(projectile) = blow.projectile
+        && !visit
+            .combat
+            .struck_by
+            .insert((projectile, blow.spec.targeting_id, target_gid))
+    {
+        return Ok(None);
+    }
     if let Some(group) = blow.once_per
         && let Some(action) = blow.action_id
         && let Some(active) = visit.combat.active_skill.as_mut()
@@ -482,7 +493,7 @@ pub(super) fn strike_opponent(
             answers = catalog.passive_target_abnormalities_on_hit(&active_passivities, categories);
             answers.retain(|trigger| {
                 let (id, once) = (trigger.passivity, trigger.once);
-                trigger.meets(None) && visit.combat.may_judge(id, once, blow.action_id, target_gid)
+                trigger.meets(None) && visit.combat.may_judge(id, once, blow.cast, target_gid)
             });
         }
         answers.extend(

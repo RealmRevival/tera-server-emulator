@@ -175,17 +175,12 @@ pub async fn tick(
         }
     }
 
-    if !visit.combat.flights.is_empty() {
-        let active = visit
-            .combat
-            .active_skill
-            .as_ref()
-            .filter(|_| visit.vitals().hp > 0)
-            .map(|action| action.action_id);
-        for frame in visit.combat.advance_flights(now, active) {
-            visit.broadcast_space_except(&frame);
-            frames.push(frame);
-        }
+    if !visit.combat.launches.is_empty() {
+        frames.extend(launch_due(&catalog, &npcs, visit, now)?);
+    }
+    for frame in visit.combat.advance_flights(now) {
+        visit.broadcast_space_except(&frame);
+        frames.push(frame);
     }
 
     if visit.combat.edge.run_out(now) {
@@ -208,7 +203,7 @@ pub async fn tick(
         let active_id = visit.combat.active_skill.as_ref().map(|a| a.action_id);
         for hit in due {
             if visit.vitals().hp <= 0
-                || (!hit.reach.explicit_only && active_id != Some(hit.action_id))
+                || (hit.launched_at.is_none() && active_id != Some(hit.action_id))
             {
                 continue;
             }
@@ -226,6 +221,8 @@ pub async fn tick(
                     visit,
                     Strike {
                         action_id: Some(hit.action_id),
+                        cast: None,
+                        projectile: hit.projectile,
                         skill_id: hit.skill_id,
                         xyz,
                         heading,
@@ -244,6 +241,10 @@ pub async fn tick(
     frames.extend(support::tick(&catalog, &npcs, visit, now, false)?);
     frames.extend(support::tick_flying(&catalog, &npcs, visit, now)?);
     frames.extend(placed::tick(&db, &catalog, &npcs, visit, now).await?);
+    let combat = &mut visit.combat;
+    if combat.flights.is_empty() && combat.placed.is_empty() && combat.pending_hits.is_empty() {
+        combat.struck_by.clear();
+    }
 
     // A held block spends stamina at each authored interval and breaks when the pool cannot
     // pay the next charge.
@@ -319,6 +320,11 @@ pub async fn tick(
             .encode()?;
             visit.broadcast_space_except(&stage_pkt);
             frames.push(stage_pkt);
+        } else if let Some(held) = overcharged(&catalog, visit) {
+            frames.extend(
+                handle_release_press_skill(db.clone(), catalog.clone(), npcs.clone(), visit, &held)
+                    .await?,
+            );
         } else {
             let end_at = visit.combat.active_skill.as_ref().unwrap().next_stage_at;
             follow(visit, end_at.min(now));
@@ -517,4 +523,21 @@ pub(super) fn summon_for_skill(
         ),
         None => Ok(Vec::new()),
     }
+}
+
+/// The release of a charge that has lasted as long as it can: its shot goes off by itself.
+fn overcharged(catalog: &RuntimeCatalog, visit: &Visit) -> Option<C_PRESS_SKILL> {
+    let active = visit.combat.active_skill.as_ref()?;
+    let skill = catalog
+        .combat
+        .player_skill(visit.template_id(), skill_template(active.skill_id))?;
+    let (_, [x, y, z]) = visit.location();
+    (active.pressed && skill.hit_on_release && visit.vitals().hp > 0).then(|| C_PRESS_SKILL {
+        SkillId: active.skill_id,
+        Press: false,
+        X: x,
+        Y: y,
+        Z: z,
+        Heading: visit.heading(),
+    })
 }
