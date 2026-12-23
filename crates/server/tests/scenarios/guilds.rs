@@ -89,7 +89,10 @@ impl GuildWorld {
         for client in [&mut alice, &mut boris] {
             assert!(client.receive_next::<S_CREATE_GUILD_RESULT>().await.Founded);
             assert_eq!(client.receive_next::<S_GUILD_INFO>().await.Name, "Wolves");
+            client.receive_next::<S_REQUEST_INVITE_GUILD_TAG>().await;
         }
+        // The founder hears last of the founding; an answer to a ping can overtake that.
+        assert_eq!(name_over(&mut alice, 2).await, named("Wolves", "Recruit"));
         (alice, boris)
     }
 
@@ -148,9 +151,14 @@ async fn hears_nothing(client: &mut TestClient) {
     client
         .write(frame(opcode::C_REQUEST_GAMESTAT_PING, &[]).unwrap())
         .await;
+    hears_nothing_before(client, opcode::S_RESPONSE_GAMESTAT_PONG).await;
+}
+
+/// Asserts that the server sends nothing about guilds before the next frame `last`.
+async fn hears_nothing_before(client: &mut TestClient, last: u16) {
     loop {
         let code = field_u16(&client.read().await, 2).unwrap();
-        if code == opcode::S_RESPONSE_GAMESTAT_PONG {
+        if code == last {
             return;
         }
         let name = opcode::name(code).unwrap();
@@ -729,8 +737,6 @@ async fn a_guild_manager_opens_the_founding_window() {
 async fn a_member_who_revives_does_not_log_on_again() {
     let world = GuildWorld::host(2).await;
     let (mut alice, mut boris) = world.wolves().await;
-    ping_past(&mut alice).await;
-    ping_past(&mut boris).await;
     boris
         .send(C_CHAT {
             Channel: 0,
@@ -743,6 +749,13 @@ async fn a_member_who_revives_does_not_log_on_again() {
     send_empty(&mut boris, opcode::C_LOAD_TOPO_FIN).await;
     boris.receive_next::<S_SPAWN_ME>().await;
     hears_nothing(&mut boris).await;
-    hears_nothing(&mut alice).await;
+    // A logon notice would reach Alice before what Boris says afterwards.
+    boris
+        .send(C_CHAT {
+            Channel: GUILD_CHAT,
+            Message: "Back".into(),
+        })
+        .await;
+    hears_nothing_before(&mut alice, opcode::S_CHAT).await;
     world.end(vec![alice, boris]).await;
 }
