@@ -46,6 +46,7 @@ mod progression;
 mod settings;
 mod speed_check;
 mod stats;
+pub(crate) use stats::{USER_AT_PEACE, USER_FLYING};
 #[cfg(test)]
 mod tests;
 

@@ -252,6 +252,8 @@ The player can also ask: `C_REQUEST_QUEST_BACKUP_ITEM` (`59034`, 12 bytes, no st
 
 The registry counts 112 distinct routed requests including the partial tip check. Eight ignored requests and four explicit empty responses are excluded. Outgoing packet construction is counted independently.
 
+`Status` of `S_USER_STATUS` and of `S_PLAYER_STAT_UPDATE` is the same state for the client: 0 at peace, 1 in a fight, 3 on a Pegasus. Each stat update sets it, so the server puts the current one into all of them. `S_USER_STATUS` ends with a fourth field that the stat update calls `AffectedByCampfire`; the client reads it whether it was sent or not. Both are read in the client.
+
 Issues #20, #21 and #33. Gathering and quest turn-in send changed bag slots. Departure scripts retain the source NPCs while work markers update. The encrypted Flare Gun test crosses the shrine boundary in both directions. It checks for a single enable on entry, no repeat inside, denial on exit and one advance to step 11 after reentry. On GF 115.02 at `76f261f` with a character seeded at step 9, right-clicking Flare near Deplen sent `C_USE_ITEM` and advanced the tracker to Talk to Deplen. Turn-in granted rewards, removed the item and persisted completion. No new NPC spawn was recorded between item use and the next dialogue. The rescue scene remains unconfirmed.
 
 ## Quest completion and NPC fights (2026-12-12)

@@ -87,6 +87,7 @@ fn enter_combat_stance(visit: &mut Visit, frames: &mut Vec<Vec<u8>>) -> io::Resu
         GameId: visit.game_id(),
         Status: 1,
         BySkill: true,
+        ..Default::default()
     }
     .encode()?;
     visit.broadcast_space_except(&stance);

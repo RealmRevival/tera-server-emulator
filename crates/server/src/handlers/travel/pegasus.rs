@@ -17,12 +17,9 @@ use crate::{
     inventory,
     persistence::{Database, with_database},
     social::system_message,
-    world::{Flight, Visit},
+    world::{Flight, USER_AT_PEACE, USER_FLYING, Visit},
 };
 
-/// `S_USER_STATUS@Status` of a rider, and of a player at peace.
-const FLYING: u32 = 3;
-const AT_PEACE: u32 = 0;
 /// Pause between two reports of the flight time.
 const SYNC_INTERVAL: Duration = Duration::from_millis(3_000);
 /// `S_SYNC_PEGASUS_TIME@Stage` while the map changes; the stages of a path are 0 and 1.
@@ -142,7 +139,7 @@ async fn ride(
         next_sync: None,
         landing,
     });
-    frames.push(status(visit, FLYING)?);
+    frames.push(status(visit, USER_FLYING)?);
     frames.extend(begin_stage(&catalog, visit)?);
     Ok(frames)
 }
@@ -157,7 +154,7 @@ fn status(visit: &Visit, status: u32) -> io::Result<Vec<u8>> {
     let frame = S_USER_STATUS {
         GameId: visit.game_id(),
         Status: status,
-        BySkill: false,
+        ..Default::default()
     }
     .encode()?;
     Ok(show(visit, frame))
@@ -169,7 +166,7 @@ fn dismount(visit: &mut Visit) -> io::Result<Vec<Vec<u8>>> {
         GameId: visit.game_id(),
     }
     .encode()?;
-    let frames = vec![status(visit, AT_PEACE)?, show(visit, end)];
+    let frames = vec![status(visit, USER_AT_PEACE)?, show(visit, end)];
     visit.touch_down();
     Ok(frames)
 }

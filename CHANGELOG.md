@@ -48,6 +48,7 @@ All notable changes to the TERA emulator. The format follows [Keep a Changelog](
 - Glyphs of buffs, heals and shouts work, such as Pumped Fiery Rage, Grounded Kaia's Shield and Slowing Infuriate.
 - Characters of a quest stay until their task is done, such as Bertell and the wounded soldiers beside him.
 - Letters close with their own words, such as "Close Emun's Letter."
+- The interface no longer leaves a fight in the moment it begins.
 
 ## [0.5.1-alpha] - 2026-12-23
 

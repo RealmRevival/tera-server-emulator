@@ -211,7 +211,7 @@ Encrypted loopback verifies separate grants for Damaged Zo-Zo, Needle and Thread
 
 Catalog format 21 includes documents and skill-specific speed modifiers. Run `cargo test --locked -p tera-server stepstone_runtime_catalog -- --ignored` with a local GF catalog to check the letter, Lancer modifier, pose, speech, ally targets and boss triggers.
 
-Desktop checks pending for Sticky Grass markers and bag tint (#7, #20), turn-in popups (#18), Anya and Zo-Zo during departure (#21), Shadetree speech (#24), Emun and Valkyon allies (#25, #31), Shield Barrage speed and expiry (#26), Predator phase (#27), Emun's letter with its own closing label (#29), Bertell on departure (#30) and Deplen on approach (#32). For #33 verify the rescue sequence from a normal quest playthrough.
+Desktop checks pending for Sticky Grass markers (#7), turn-in popups (#18), Anya and Zo-Zo during departure (#21), Shadetree speech (#24), Emun and Valkyon allies (#25, #31), Shield Barrage speed and expiry (#26), Predator phase (#27), Emun's letter with its own closing label (#29), Bertell on departure (#30) and Deplen on approach (#32). For #33 verify the rescue sequence from a normal quest playthrough.
 
 For #28 set `TERA_XP_TRACE_PATH=data/xp.tsv` before server startup. Each run replaces the file. Compare committed awards at Predator and Walgrey by character, source, zone, template or quest, level, cumulative XP and remaining XP. The recorded route is 4,964 XP short of level 5 at Predator and 27,672 XP short of level 7 at Walgrey. No multiplier has been assumed.
 
@@ -222,6 +222,10 @@ The NPC registry now separates targets, damage, loot, simulation and presentatio
 The [playtest register](manual/README.md) links each indexed name to the checklist and shows passes per name for quests, classes, skills and dungeons. The coverage report counts named and unresolved candidates separately from tester results. Summary refresh preserves the last source report.
 
 Issue #28 remains open. Configured 10,220 base kill XP values in `progression/monster_exp.tsv`. Of 12,425 GF non-villager templates with zero XP, 9,927 match zone, template, shape and level. The recorded Stepstone route originally reached 8,149 total XP after Predator and 16,041 at Walgrey. Replaying with these values predicts 11,662 and 19,554 (levels 4 and 5). Investigate missing multipliers or reward sources before treating levels 5 and 7 as verified.
+
+Issue #20. The client tints an item red while one of its requirements fails, and looks again only when the slot is drawn anew. Sticky Grass is the only item of its quest that requires a player at peace, so it came in red because the client believed the player in a fight at that moment. Every stat update said "at peace" whatever the player did; it carries the true state now, as `S_USER_STATUS` does. Grass picked within the seconds after a fight still arrives red. **Unknown** whether the reporter had just fought.
+
+Issue #47. Armour belongs to the maximum of the MP bar and only a buff shows as a bonus: 1355 / 1355 with the Hauberk of Family Ties. The client draws both numbers as it gets them. An encrypted scenario covers both; the look of the official bar is unconfirmed.
 
 Issues #20, #21 and #33. Gathering and quest turn-in send changed bag slots. Departure scripts retain the source NPCs while work markers update. The encrypted Flare Gun test crosses the shrine boundary in both directions. It checks for a single enable on entry, no repeat inside, denial on exit and one advance to step 11 after reentry. GF inventory use and turn-in passed from a seeded step 9. The rescue scene remains unconfirmed.
 

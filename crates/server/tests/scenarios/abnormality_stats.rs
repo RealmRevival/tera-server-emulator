@@ -75,6 +75,89 @@ async fn a_percent_buff_takes_its_share_of_the_own_stat_without_passivities() {
     server.await.unwrap();
 }
 
+/// #47: what a buff adds is a bonus on top, what armour adds belongs to the maximum.
+#[tokio::test]
+async fn armour_raises_the_mp_maximum_and_only_a_buff_shows_as_a_bonus() {
+    let temp = tempfile::tempdir().unwrap();
+    let database = temp.path().join("test.db");
+    let db = empty_inventory_fixture(&database);
+    rusqlite::Connection::open(&database)
+        .unwrap()
+        .execute_batch(
+            "INSERT INTO inventory_items (db_id,character_id,item_id,container,slot,amount)
+             VALUES (100,1,299002,14,3,1);",
+        )
+        .unwrap();
+    for (name, text) in [
+        (
+            "item_metadata.json",
+            r#"{"equipment":{"299002":50},"cooldowns":{},"categories":{"299002":"bodyMail"},
+                "passivities":{"299002":[1]}}"#,
+        ),
+        (
+            "passivities.json",
+            r#"[{"Id":1,"Type":2,"Method":2,"Value":55.0,"Condition":0}]"#,
+        ),
+        (
+            "abnormalities.json",
+            r#"[{"Id":700,"DurationMs":60000,"IsBuff":true,"StatEffects":[
+                {"Type":2,"Method":2,"Value":200.0}]}]"#,
+        ),
+    ] {
+        std::fs::write(temp.path().join(name), text).unwrap();
+    }
+    let catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
+    let (address, server) = host_test_world(db, Arc::new(catalog), None, 1).await;
+    let mut client = TestClient::connect(address, "first", 1).await;
+    assert_eq!((client.stats.MaxMp, client.stats.MpBonus), (1_355, 0));
+    afflict(&mut client, 700, 60_000).await;
+    let stats = client.receive_next::<S_PLAYER_STAT_UPDATE>().await;
+    assert_eq!((stats.MaxMp, stats.MpBonus), (1_555, 200));
+    drop(client);
+    server.await.unwrap();
+}
+
+/// The client takes the player's state from every stat update, as from `S_USER_STATUS`.
+#[tokio::test]
+async fn every_stat_update_says_whether_the_player_fights() {
+    let temp = tempfile::tempdir().unwrap();
+    let (mut client, server) = world(
+        &temp,
+        &[
+            (
+                "abnormalities.json",
+                r#"[{"Id":700,"DurationMs":60000,"IsBuff":true,"StatEffects":[
+                        {"Type":3,"Method":2,"Value":5.0}]},
+                    {"Id":701,"DurationMs":60000,"IsBuff":true,"StatEffects":[
+                        {"Type":4,"Method":2,"Value":5.0}]}]"#,
+            ),
+            (
+                "player_skills.json",
+                r#"[{"TemplateId":10101,"SkillId":10100,"IsNonDamaging":true,"StageDurationsMs":[100]}]"#,
+            ),
+        ],
+    )
+    .await;
+    assert_eq!(client.stats.Status, 0);
+    afflict(&mut client, 700, 60_000).await;
+    let stats = client.receive_next::<S_PLAYER_STAT_UPDATE>().await;
+    assert_eq!((stats.PowerBonus, stats.Status), (5, 0));
+
+    client.attack(cast(10100)).await;
+    assert_eq!(client.receive_next::<S_USER_STATUS>().await.Status, 1);
+    afflict(&mut client, 701, 60_000).await;
+    let stats = loop {
+        let stats = client.receive_next::<S_PLAYER_STAT_UPDATE>().await;
+        assert_eq!(stats.Status, 1);
+        if stats.EnduranceBonus == 5 {
+            break stats;
+        }
+    };
+    assert_eq!(stats.PowerBonus, 5);
+    drop(client);
+    server.await.unwrap();
+}
+
 #[tokio::test]
 async fn only_the_newest_mp_cost_abnormality_counts_and_only_for_its_skills() {
     let temp = tempfile::tempdir().unwrap();
