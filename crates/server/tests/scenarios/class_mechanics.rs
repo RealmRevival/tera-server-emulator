@@ -959,6 +959,62 @@ async fn only_a_projectile_that_is_no_skill_itself_goes_without_damage() {
 }
 
 #[tokio::test]
+async fn bolts_without_power_leave_their_debuffs() {
+    const BINDING: u32 = 40_200;
+    const LASH: u32 = 60_600;
+    const SLOW: u32 = 700_501;
+    const SLEEP: u32 = 901;
+    let skill = |id: u32, more: &str| format!(r#"{{"TemplateId":10108,"SkillId":{id}{more}}}"#);
+    let launches = |bolt: u32| {
+        format!(
+            r#","StageDurationsMs":[1000],"Launches":[{{"SkillId":{bolt},"DelayMs":300,
+                "Speed":800.0,"Range":450.0,"Radius":60.0}}]"#
+        )
+    };
+    // What a bolt strikes by meeting it, without power.
+    let contact = r#","LifeMs":1350,"Collides":true,
+        "Impacts":[{"DelayMs":0,"Power":0.0,"TargetingId":-1,"TargetingIndex":0,
+                    "Areas":[{"Radius":0.0,"Angle":0.0,"MaxTargets":1,"Atk":0.0}]}"#;
+    let skills = [
+        skill(BINDING, &launches(40_220)),
+        // It has no hatred of its own.
+        skill(
+            40_220,
+            &format!(
+                r#"{contact}],"TargetAbnormalities":[{{"DelayMs":0,"AbnormalityId":{SLOW}}}]"#
+            ),
+        ),
+        skill(LASH, &launches(60_620)),
+        // It bursts around the first enemy in its way.
+        skill(
+            60_620,
+            &format!(
+                r#"{contact},{{"DelayMs":0,"Power":0.0,"TargetingId":-1,"TargetingIndex":1,
+                    "SecondHit":true,"Areas":[{{"Radius":125.0,"Angle":360.0,"Atk":0.0}}]}}],
+                  "TargetAbnormalities":[{{"DelayMs":0,"AbnormalityId":{SLEEP},"SecondHit":true}}]"#
+            ),
+        ),
+    ];
+    let files = [
+        ("player_skills.json", format!("[{}]", skills.join(","))),
+        learned(MYSTIC, &[BINDING, LASH]),
+        (
+            "abnormalities.json",
+            format!(r#"[{{"Id":{SLOW},"DurationMs":60000}},{{"Id":{SLEEP},"DurationMs":60000}}]"#),
+        ),
+    ];
+    for (button, debuff) in [(BINDING, SLOW), (LASH, SLEEP)] {
+        let (_temp, mut client, _, server) = before_a_target(MYSTIC, &files).await;
+        // Long enough for a monster without a target to walk home and lose the debuff there.
+        let seen = cast(&mut client, button, 4_000).await;
+        assert_eq!((seen.begun, seen.ended), (vec![debuff], vec![]), "{button}");
+        assert_eq!(seen.dealt, 0.0);
+        drop(client);
+        server.await.unwrap();
+    }
+}
+
+#[tokio::test]
 async fn a_duelist_is_struck_harder_the_weaker_it_is() {
     const PUNCH: u32 = 10_100;
     const HAYMAKER: u32 = 60_101;

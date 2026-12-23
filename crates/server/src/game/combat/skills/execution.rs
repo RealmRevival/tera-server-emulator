@@ -791,9 +791,14 @@ fn schedule_user_slug(
         targets.clear();
     }
     // One that carries only a burst goes off around whom it meets.
+    // Shara's Lash has no power, but puts to sleep.
+    let brings = slug_info.as_ref().is_some_and(|slug| {
+        let mut effects = slug.target_abnormalities.iter();
+        effects.any(|effect| effect.second_hit)
+    });
     let bursts: Vec<_> = impacts()
         .filter(|(_, impact)| impact.second_hit && slug_power <= 0.0)
-        .filter(|(_, impact)| impact.power > 0.0)
+        .filter(|(_, impact)| impact.power > 0.0 || brings)
         .collect();
     let bears = slug_power > 0.0
         || slug_info.as_ref().is_none_or(|slug| {
