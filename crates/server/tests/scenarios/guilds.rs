@@ -439,7 +439,11 @@ async fn an_invited_player_joins_chats_and_leaves() {
             GuildId: 0,
         })
         .await;
-    read_message(&mut clara, "SMT_GUILD_CANNOT_APPLY", &[]).await;
+    // Without the invitation the client asks about an application.
+    let question = clara
+        .receive_next::<S_REQUEST_GUILD_INFO_BEFORE_APPLY_GUILD>()
+        .await;
+    assert_eq!(question.Name, "Wolves");
     clara
         .send(C_REQUEST_GUILD_INFO {
             GuildId: guild,
@@ -890,5 +894,160 @@ async fn a_player_finds_a_guild_and_reads_about_it() {
         ),
         (5, 20, 40, 2)
     );
+    world.end(vec![alice, boris, clara]).await;
+}
+
+/// Reads until the members hear that `count` applications wait.
+async fn waiting(client: &mut TestClient, count: i32) {
+    while client
+        .receive_next::<S_GUILD_APPLY_COUNT>()
+        .await
+        .Applications
+        != count
+    {}
+}
+
+fn application(message: &str) -> C_APPLY_GUILD {
+    C_APPLY_GUILD {
+        Name: "Wolves".into(),
+        Message: message.into(),
+    }
+}
+
+fn decision(accept: bool) -> C_ACCEPT_GUILD_APPLY {
+    C_ACCEPT_GUILD_APPLY {
+        Accept: accept,
+        PlayerId: 3,
+    }
+}
+
+#[tokio::test]
+async fn a_guild_takes_in_an_applicant_who_is_offline() {
+    let world = GuildWorld::host(4).await;
+    let (mut alice, mut boris) = world.wolves().await;
+    let mut clara = world.clara().await;
+    // The guild by its name, as the chat command also by a member's.
+    for name in ["wolves", "Boris"] {
+        clara
+            .send(C_REQUEST_GUILD_INFO_BEFORE_APPLY_GUILD {
+                Name: name.into(),
+                GuildId: 0,
+            })
+            .await;
+        let question = clara
+            .receive_next::<S_REQUEST_GUILD_INFO_BEFORE_APPLY_GUILD>()
+            .await;
+        assert_eq!((&*question.Name, question.Wars), ("Wolves", 0));
+    }
+    clara
+        .send(C_REQUEST_GUILD_INFO_BEFORE_APPLY_GUILD {
+            Name: "Nobody".into(),
+            GuildId: 0,
+        })
+        .await;
+    let nobody = [("UserName", "Nobody")];
+    let unknown = "SMT_CONTRACT_GUILD_JOIN_FAIL_MISS_USERNAME";
+    read_message(&mut clara, unknown, &nobody).await;
+
+    let sent = [("GuildName", "Wolves")];
+    clara.send(application("First")).await;
+    read_message(&mut clara, "SMT_REQUEST_JOIN_GUILD", &sent).await;
+    waiting(&mut alice, 1).await;
+    clara
+        .send(application("I heal,\n<b>every</b> evening"))
+        .await;
+    read_message(&mut clara, "SMT_REQUEST_JOIN_GUILD", &sent).await;
+    waiting(&mut alice, 1).await;
+    waiting(&mut boris, 1).await;
+
+    // Boris sees the list and decides nothing.
+    send_empty(&mut boris, opcode::C_GUILD_APPLY_LIST).await;
+    let list = boris.receive_next::<S_GUILD_APPLY_LIST>().await;
+    assert_eq!((list.MayDecide, list.Page, list.Pages), (false, 1, 1));
+    let [clara_applies] = &list.Applicants[..] else {
+        panic!("{list:?}");
+    };
+    assert_eq!(
+        (&*clara_applies.Name, &*clara_applies.Message),
+        ("Clara", "I heal,bevery/b evening")
+    );
+    assert_eq!((clara_applies.PlayerId, clara_applies.Level), (3, 8));
+    boris.send(decision(true)).await;
+    read_message(&mut boris, "SMT_INVITE_GUILD_FAIL_HAVENOT_POWER", &[]).await;
+    let list = boris.receive_next::<S_GUILD_APPLY_LIST>().await;
+    assert_eq!((list.MayDecide, list.Applicants.len()), (false, 1));
+    // Nobody outside the guild gets the list or decides.
+    send_empty(&mut clara, opcode::C_GUILD_APPLY_LIST).await;
+    clara.send(decision(true)).await;
+    hears_nothing(&mut clara, &mut boris).await;
+
+    drop(clara);
+    alice.send(C_GUILD_APPLY_LIST_PAGE { Page: 7 }).await;
+    let list = alice.receive_next::<S_GUILD_APPLY_LIST>().await;
+    assert_eq!((list.MayDecide, list.Page), (true, 1));
+    assert_eq!(list.Applicants.len(), 1);
+    alice.send(decision(true)).await;
+    let list = alice.receive_next::<S_GUILD_APPLY_LIST>().await;
+    assert!(list.Applicants.is_empty());
+    let news = [
+        ("Acceptor", "Alice"),
+        ("Acceptee", "Clara"),
+        ("GuildName", "Wolves"),
+    ];
+    read_message(&mut boris, "SMT_GC_SYSMSG_ACCEPT_GUILD_APPLY", &news).await;
+    waiting(&mut boris, 0).await;
+
+    let mut clara = world.clara().await;
+    assert_eq!(clara.receive_next::<S_GUILD_INFO>().await.Name, "Wolves");
+    world.end(vec![alice, boris, clara]).await;
+}
+
+#[tokio::test]
+async fn a_guild_refuses_applicants_is_closed_or_lets_everybody_in() {
+    let world = GuildWorld::host(3).await;
+    let (mut alice, mut boris) = world.wolves().await;
+    let mut clara = world.clara().await;
+    clara.send(application("Please")).await;
+    waiting(&mut alice, 1).await;
+    alice.send(decision(false)).await;
+    let refused = [
+        ("Acceptor", "Alice"),
+        ("Acceptee", "Clara"),
+        ("GuildName", "Wolves"),
+    ];
+    for client in [&mut alice, &mut clara] {
+        read_message(client, "SMT_GC_SYSMSG_REFUSE_GUILD_APPLY", &refused).await;
+    }
+    waiting(&mut boris, 0).await;
+
+    let recruit = |levels: &str, method: i32| {
+        world.sql(&format!(
+            "INSERT OR REPLACE INTO guild_recruiting
+                 SELECT id, '', 0, {levels}, {method} FROM guilds"
+        ));
+    };
+    // Closed, and for higher levels only: a forged application is refused like the question.
+    for (levels, method) in [("1, 70", 3), ("9, 70", 2)] {
+        recruit(levels, method);
+        clara
+            .send(C_REQUEST_GUILD_INFO_BEFORE_APPLY_GUILD {
+                Name: "Wolves".into(),
+                GuildId: 0,
+            })
+            .await;
+        read_message(&mut clara, "SMT_GUILD_CANNOT_APPLY", &[]).await;
+        clara.send(application("Please")).await;
+        read_message(&mut clara, "SMT_GUILD_CANNOT_APPLY", &[]).await;
+    }
+    recruit("1, 70", 2);
+    clara.send(application("")).await;
+    let joined = clara.receive_next::<S_GUILD_INFO>().await;
+    assert_eq!((&*joined.Name, joined.Characters), ("Wolves", 3));
+    let name = [("Name", "Clara")];
+    for client in [&mut alice, &mut boris] {
+        read_message(client, "SMT_GC_MSGBOX_APPLYLIST_1", &name).await;
+    }
+    clara.send(application("Again")).await;
+    read_message(&mut clara, "SMT_GC_SYSMSG_ALREADY_IN_GUILD", &[]).await;
     world.end(vec![alice, boris, clara]).await;
 }

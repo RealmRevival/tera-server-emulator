@@ -4,6 +4,7 @@
 //! everyone concerned leave while the store is still held, so they arrive in the order of the
 //! changes.
 
+mod applications;
 mod frames;
 mod manage;
 mod search;
@@ -246,6 +247,7 @@ pub async fn login(ctx: &ServerContext, player: i32) -> io::Result<Frames> {
             return Ok(own);
         };
         own.push(hall.info(&guild, player, CHANGED)?);
+        own.push(hall.application_count(guild.id)?);
         if !guild.announcement.is_empty() {
             own.push(
                 S_GUILD_ANNOUNCE {
@@ -346,6 +348,25 @@ pub async fn dispatch(
             let request = C_REQUEST_GUILD_INFO_BEFORE_APPLY_GUILD::decode(packet)?;
             in_hall(ctx, move |hall| {
                 hall.join(player, request.GuildId, request.Name.trim())
+            })
+            .await
+        }
+        opcode::C_APPLY_GUILD => {
+            let request = C_APPLY_GUILD::decode(packet)?;
+            in_hall(ctx, move |hall| {
+                hall.apply(player, request.Name.trim(), &request.Message)
+            })
+            .await
+        }
+        opcode::C_GUILD_APPLY_LIST => in_hall(ctx, move |hall| hall.applicants(player, 1)).await,
+        opcode::C_GUILD_APPLY_LIST_PAGE => {
+            let page = C_GUILD_APPLY_LIST_PAGE::decode(packet)?.Page;
+            in_hall(ctx, move |hall| hall.applicants(player, page)).await
+        }
+        opcode::C_ACCEPT_GUILD_APPLY => {
+            let request = C_ACCEPT_GUILD_APPLY::decode(packet)?;
+            in_hall(ctx, move |hall| {
+                hall.decide(player, request.PlayerId, request.Accept)
             })
             .await
         }
@@ -493,7 +514,7 @@ impl Hall<'_> {
                     .join_guild(member, guild, false, limits(), unix_now())
                     .map_err(io::Error::other)?;
                 if joined.is_ok() {
-                    self.joined(guild, member)?;
+                    self.joined(guild, member, &self.arrival(member)?)?;
                 }
             }
             (true, Outcome::Failed) => {}
@@ -631,11 +652,31 @@ impl Hall<'_> {
         Ok(vec![frames::invitations(&guilds, page)?])
     }
 
-    /// An invited player joins the guild.
+    /// The guild of the player called `name`.
+    fn guild_of_named(&self, name: &str) -> io::Result<Option<i32>> {
+        let player = self.store.character_named(name).map_err(io::Error::other)?;
+        match player {
+            Some(player) => self.store.guild_of(player).map_err(io::Error::other),
+            None => Ok(None),
+        }
+    }
+
+    /// An invited player joins the guild; anybody else is asked about an application to it.
     fn join(&mut self, player: i32, guild: i32, name: &str) -> io::Result<Frames> {
         let guild = if guild == 0 {
             let named = self.store.guild_named(name).map_err(io::Error::other)?;
-            named.unwrap_or_default()
+            match named {
+                Some(guild) => guild,
+                None => match self.guild_of_named(name)? {
+                    Some(guild) => guild,
+                    None => {
+                        return system_message(
+                            "SMT_CONTRACT_GUILD_JOIN_FAIL_MISS_USERNAME",
+                            &[("UserName", name)],
+                        );
+                    }
+                },
+            }
         } else {
             guild
         };
@@ -643,15 +684,25 @@ impl Hall<'_> {
             .store
             .join_guild(player, guild, true, limits(), unix_now())
             .map_err(io::Error::other)?;
-        if let Err(refusal) = joined {
-            return refusal_message(refusal);
+        match joined {
+            Ok(()) => {}
+            Err(GuildRefusal::NotInvited) => return self.question(player, guild),
+            Err(refusal) => return refusal_message(refusal),
         }
-        self.joined(guild, player)?;
+        self.joined(guild, player, &self.arrival(player)?)?;
         Ok(Vec::new())
     }
 
-    /// Tells the guild and its new member of each other.
-    fn joined(&self, guild: i32, player: i32) -> io::Result<()> {
+    /// What everybody reads when `player` joined by itself.
+    fn arrival(&self, player: i32) -> io::Result<Frames> {
+        system_message(
+            "SMT_GC_MSGBOX_APPLYLIST_1",
+            &[("Name", &self.name(player)?)],
+        )
+    }
+
+    /// Tells the guild and its new member of each other, both with `message`.
+    fn joined(&self, guild: i32, player: i32, message: &[Vec<u8>]) -> io::Result<()> {
         self.show_name(player)?;
         let Some(guild) = self.guild(guild)? else {
             return Ok(());
@@ -659,15 +710,15 @@ impl Hall<'_> {
         let Some(member) = guild.member(player) else {
             return Ok(());
         };
-        let message = system_message("SMT_GC_MSGBOX_APPLYLIST_1", &[("Name", &member.name)])?;
         let mut news = vec![frames::added(member)?];
-        news.extend(message.iter().cloned());
+        news.extend(message.to_vec());
         self.tell_guild(guild.id, &news, Some(player));
         let mut own = vec![
             self.info(&guild, player, CHANGED)?,
             frames::invitation_count(0)?,
         ];
-        own.extend(message);
+        own.extend(message.to_vec());
+        own.push(self.application_count(guild.id)?);
         self.tell(player, &own);
         Ok(())
     }
@@ -708,7 +759,7 @@ fn refusal_message(refusal: GuildRefusal) -> io::Result<Frames> {
     let name = match refusal {
         GuildRefusal::InGuild => "SMT_GC_SYSMSG_ALREADY_IN_GUILD",
         GuildRefusal::NoSuchGuild => "SMT_GUILD_NOT_EXIST",
-        GuildRefusal::NotInvited => "SMT_GUILD_CANNOT_APPLY",
+        GuildRefusal::NotInvited | GuildRefusal::NotTakenIn => "SMT_GUILD_CANNOT_APPLY",
         GuildRefusal::AlreadyInvited => "SMT_INVITE_GUILD_FAIL_BECAUSE_ALREADY",
         GuildRefusal::NoAuthority => "SMT_INVITE_GUILD_FAIL_HAVENOT_POWER",
         GuildRefusal::Full => "SMT_INVITE_GUILD_FAIL_BECAUSE_LIMIT",

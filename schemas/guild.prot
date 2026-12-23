@@ -200,6 +200,33 @@ packet S_REPLY_GUILD_LIST {
     int32 Unk1 = 0;
 }
 
+# The client shows the battles, asks whether to go on and lets the player write to the guild.
+packet S_REQUEST_GUILD_INFO_BEFORE_APPLY_GUILD {
+    string Name;
+    int32 Wars;
+    bool AtWar;
+}
+
+struct ApplicantEntry {
+    string Name;
+    string Message;
+    int32 PlayerId;
+    int32 Class;
+    int32 Level;
+    int64 Applied;
+}
+
+packet S_GUILD_APPLY_LIST {
+    array<ApplicantEntry> Applicants;
+    bool MayDecide;
+    int32 Page;
+    int32 Pages;
+}
+
+packet S_GUILD_APPLY_COUNT {
+    int32 Applications;
+}
+
 packet S_REQUEST_INVITE_GUILD_TAG {
     int32 Invitations;
 }
@@ -273,10 +300,25 @@ packet C_REQUEST_INVITE_GUILD_LIST_PAGE {
     int32 Page;
 }
 
-# Accepts an invitation; GuildId 0 means the guild of that name.
+# Accepts an invitation, or asks for the question before an application. GuildId 0 means the guild
+# of that name, or that of the player with this name.
 packet C_REQUEST_GUILD_INFO_BEFORE_APPLY_GUILD {
     string Name;
     int32 GuildId;
+}
+
+packet C_APPLY_GUILD {
+    string Name;
+    string Message;
+}
+
+packet C_GUILD_APPLY_LIST_PAGE {
+    int32 Page;
+}
+
+packet C_ACCEPT_GUILD_APPLY {
+    bool Accept;
+    int32 PlayerId;
 }
 
 packet C_REJECT_INVITE_USER_TO_GUILD {

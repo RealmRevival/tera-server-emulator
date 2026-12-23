@@ -546,6 +546,14 @@ CREATE TABLE IF NOT EXISTS guild_recruiting (
     max_level INTEGER NOT NULL,
     join_method INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS guild_applications (
+    character_id INTEGER NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+    guild_id INTEGER NOT NULL REFERENCES guilds(id) ON DELETE CASCADE,
+    message TEXT NOT NULL,
+    applied INTEGER NOT NULL,
+    PRIMARY KEY (character_id, guild_id)
+);
+CREATE INDEX IF NOT EXISTS idx_guild_applications ON guild_applications(guild_id);
 -- When a character last left a guild or was removed from one.
 CREATE TABLE IF NOT EXISTS guild_departures (
     character_id INTEGER PRIMARY KEY REFERENCES characters(id) ON DELETE CASCADE,

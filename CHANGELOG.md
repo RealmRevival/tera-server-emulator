@@ -17,6 +17,7 @@ All notable changes to the TERA emulator. The format follows [Keep a Changelog](
 - Both Ice Thrones can be entered, won and left; their last bosses drop emblems and crates with legendary gear.
 - More bosses call helpers in the middle of a fight, among them Melkatran, Yativio, Demokraxus and Thalweg.
 - Players find guilds in the guild window: by words, level, size, play style and way to join.
+- Players apply to a guild with a message, and the guild accepts or refuses them, even while they are offline.
 
 ### Changed
 - 194 monsters use their own attack patterns instead of all their attacks in turn, among them Berylheart, Gulsig, Terkasia, Kelsaik and other bosses of the main story and of dungeons. Berylheart calls imps that heal: kill them on their way.

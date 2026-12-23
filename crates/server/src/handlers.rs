@@ -81,6 +81,7 @@ type LoadTopologyPacket = RawPacket<{ opcode::C_LOAD_TOPO_FIN }>;
 type ReturnLobbyPacket = RawPacket<{ opcode::C_RETURN_TO_LOBBY }>;
 type UpdateFriendPacket = RawPacket<{ opcode::C_UPDATE_FRIEND_INFO }>;
 type InviteGuildListPacket = RawPacket<{ opcode::C_REQUEST_INVITE_GUILD_LIST }>;
+type GuildApplyListPacket = RawPacket<{ opcode::C_GUILD_APPLY_LIST }>;
 type GuildPerkListPacket = RawPacket<{ opcode::C_REQUEST_GUILD_PERK_LIST }>;
 type LeaveGuildPacket = RawPacket<{ opcode::C_LEAVE_GUILD }>;
 type DestroyGuildPacket = RawPacket<{ opcode::C_DESTROY_GUILD }>;
@@ -507,6 +508,10 @@ impl Registry {
             C_REQUEST_GUILD_INFO => C_REQUEST_GUILD_INFO => Guild, // coverage: partial
             C_REQUEST_GUILD_LIST => C_REQUEST_GUILD_LIST => Guild,
             C_REQUEST_GUILD_LIST_PAGE => C_REQUEST_GUILD_LIST_PAGE => Guild,
+            C_APPLY_GUILD => C_APPLY_GUILD => Guild,
+            C_GUILD_APPLY_LIST => GuildApplyListPacket => Guild,
+            C_GUILD_APPLY_LIST_PAGE => C_GUILD_APPLY_LIST_PAGE => Guild,
+            C_ACCEPT_GUILD_APPLY => C_ACCEPT_GUILD_APPLY => Guild,
             C_REQUEST_GUILD_PERK_LIST => GuildPerkListPacket => Guild, // coverage: empty
             C_INVITE_USER_TO_GUILD => C_INVITE_USER_TO_GUILD => Guild,
             C_REQUEST_INVITE_GUILD_LIST => InviteGuildListPacket => Guild,

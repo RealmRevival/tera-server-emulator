@@ -4,7 +4,7 @@
 
 use std::time::Duration;
 
-use tera_database::{FoundGuild, GuildSearch, JoinMethod};
+use tera_database::{FoundGuilds, GuildSearch, JoinMethod};
 
 use super::*;
 
@@ -40,8 +40,8 @@ pub(super) async fn dispatch(
     }
     let answer = in_hall(ctx, move |hall| {
         let search = hall.players.lock().guilds.search(player);
-        let found = hall.store.search_guilds(player, &search);
-        list(&found.map_err(io::Error::other)?, page)
+        let found = hall.store.search_guilds(player, &search, page, PER_PAGE);
+        list(found.map_err(io::Error::other)?)
     })
     .await?;
     ctx.players.lock().guilds.note_search(player);
@@ -70,15 +70,14 @@ fn filters(request: C_REQUEST_GUILD_LIST, rules: &GuildRules) -> Option<GuildSea
     })
 }
 
-fn list(found: &[FoundGuild], page: i32) -> io::Result<Vec<u8>> {
-    let pages = found.len().div_ceil(PER_PAGE);
-    let page = usize::try_from(page).unwrap_or(1).clamp(1, pages.max(1));
-    let shown = found.iter().skip((page - 1) * PER_PAGE).take(PER_PAGE);
+fn list(found: FoundGuilds) -> io::Result<Vec<u8>> {
     S_REPLY_GUILD_LIST {
-        Guilds: shown
+        Guilds: found
+            .guilds
+            .into_iter()
             .map(|guild| FoundGuildEntry {
-                Name: guild.name.clone(),
-                Introduction: guild.recruiting.introduction.clone(),
+                Name: guild.name,
+                Introduction: guild.recruiting.introduction,
                 GuildId: guild.id,
                 Accounts: guild.accounts,
                 JoinMethod: guild.recruiting.join_method as i32,
@@ -88,8 +87,8 @@ fn list(found: &[FoundGuild], page: i32) -> io::Result<Vec<u8>> {
                 ..Default::default()
             })
             .collect(),
-        Page: page as i32,
-        Pages: pages as i32,
+        Page: found.page,
+        Pages: found.pages,
         ..Default::default()
     }
     .encode()
