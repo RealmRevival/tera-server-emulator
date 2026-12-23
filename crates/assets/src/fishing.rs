@@ -228,13 +228,13 @@ mod tests {
             rewards += 1;
         }
         assert_eq!(rewards, 25);
-        let ordinary = &fishing_draws(6101)[3];
+        let ordinary = &fishing_draws(6101)[4];
         assert_eq!((ordinary.id, ordinary.grades.len()), (3, 10));
         assert_eq!(
             ordinary.grades[0].catches[0].items,
             [(206_401, 1, 1), (204_051, 1, 1)]
         );
-        let big = &fishing_draws(6101)[1];
+        let big = &fishing_draws(6101)[2];
         assert!(big.by_hand && big.id == 1 && big.grades[0].catches[0].announced);
     }
 

@@ -647,6 +647,13 @@ impl JournalTask {
             .collect()
     }
 
+    /// Credits of a fish that the player has caught.
+    pub fn fish_credits(&self) -> Vec<(i32, i32)> {
+        let wanted = self.objectives.first().map(|goal| goal.required_count);
+        let wanted = wanted.filter(|&wanted| self.kind() == TaskKind::Fish && wanted > 0);
+        wanted.map(|wanted| (0, wanted)).into_iter().collect()
+    }
+
     pub fn social_credits(&self, emote_id: u32) -> Vec<(i32, i32)> {
         if self.kind() != TaskKind::Social || emote_id == 0 {
             return Vec::new();

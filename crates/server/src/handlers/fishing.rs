@@ -639,7 +639,12 @@ async fn land(
     let factor = tera_assets::fishing_experience(visit.character().Level);
     let experience = (bite.catch.experience as f64 * factor) as i64;
     let source = ("fishing", visit.location().0 as u16, i64::from(goods[0].0));
-    frames.extend(crate::progression::earn(db, catalog, visit, source, experience).await?);
+    let earned =
+        crate::progression::earn(db.clone(), catalog.clone(), visit, source, experience).await?;
+    frames.extend(earned);
+    let credit =
+        crate::quests::credit_objectives(db, catalog, visit, |_, task| task.fish_credits());
+    frames.extend(credit.await?);
     Ok(frames)
 }
 
@@ -755,6 +760,19 @@ mod tests {
         // The golden rod adds 50%.
         let golden = catches(rod(5, 6), &[77_000], true)[&GOLDEN_SHARK];
         assert!((4_800..5_300).contains(&golden), "{golden}");
+    }
+
+    #[test]
+    fn the_bait_of_a_quest_brings_its_fish_and_only_where_that_lives() {
+        const LURE: u32 = 70_289;
+        const MUSHFISH: u32 = 206_835;
+        assert!(!catches(rod(0, 1), &[], true).contains_key(&MUSHFISH));
+        for by_hand in [true, false] {
+            let lured = catches(rod(0, 1), &[LURE], by_hand);
+            assert_eq!(lured, [(MUSHFISH, 10_000)].into());
+        }
+        // The bait for another water does nothing here.
+        assert!(catches(rod(0, 1), &[70_290], false).len() > 1);
     }
 
     #[test]

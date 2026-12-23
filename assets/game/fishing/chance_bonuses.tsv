@@ -13,6 +13,11 @@ abnormality_id	draw	change	value
 70283	2	add	0.4
 70284	2	add	0.6
 70285	2	add	0.8
+70286	61905	add	1
+70287	61907	add	1
+70288	61907	add	1
+70289	61910	add	1
+70290	61912	add	1
 70330	2	multiply	1
 70331	2	add	0.03
 70332	2	add	0.06

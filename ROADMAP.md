@@ -27,6 +27,7 @@ A test walks all 147 story quests through the server's own handlers (`the_main_s
 - [ ] Walk the chain on the desktop, first of all the mission dungeons 9823, 9822, 9818, 9821 and 9826: their entrances, the escorts and the timed hunts (17206, 17207, 18115, 4801).
 - [ ] The client shows no remaining time for a timed task; the server only says so in chat. The field that carries it is unknown. A missed limit restarts the task instead of going back to an earlier one; `quest/return_tasks.tsv` names it for the quests of dungeons, but the script there has run already.
 - [ ] Markers stay above NPCs already visited in a round of visits; the quest tracker drops them.
+- [ ] The missions still stopped: class trainings and introductions without a giver (1301 to 1384), 401, 1509, 6367 to 6369 and 50540, then the event missions, and the fishing missions from 61902 on (dishes).
 - [ ] The missions still stopped: class trainings and introductions without a giver (1301 to 1384, the start of older characters), 6367 to 6369 and 50540, then the event and fishing missions.
 
 ### 2. Prove it on the desktop
@@ -86,7 +87,8 @@ A test walks all 147 story quests through the server's own handlers (`the_main_s
 - [x] Dungeons through the matching window: ready parties, matching by role, joining a running dungeon, their own copy, one entry per run and the way back.
 - [ ] Battlegrounds (over 70 quest tasks need battleground wins, 36 of them for Vanguard requests; the pool in `state/matching.rs` is ready for them), then raids.
 - [x] Fishing: rods, bait, the minigame, waiting, and the Angler merchants.
-- [ ] Fishing on desktop: the bait switch, the charge and where the bait lands, both ways to catch a fish, a second player who watches. Then the [Fishing] quests.
+- [ ] Fishing on desktop: the bait switch, the charge and where the bait lands, both ways to catch a fish, a second player who watches. Then the mission "Let's Go Fishing" at level 68.
+- [ ] The [Fishing] quests from 61902 on: they want dishes, so they wait for crafting. Besides, 61903 has a step without a known way on, and the givers of 61907 and 61914 stand nowhere.
 - [ ] Mounts and companions beyond summoning, and the rest of guilds.
 
 ## Release and sessions
@@ -276,7 +278,7 @@ Everything below passes headless or encrypted loopback tests but has not been co
 
 ## Quests and world content
 
-- [ ] Remaining quest task kinds: battleground wins (`전장승리`, 76 GF condition tasks, needs battlegrounds), Dark Rift (`검은틈Task`), guardian missions, minigames and fishing. The other kinds run; what is left of them misses its data (see [Priorities](#1-play-the-main-story-through)).
+- [ ] Remaining quest task kinds: battleground wins (`전장승리`, 76 GF condition tasks, needs battlegrounds), Dark Rift (`검은틈Task`), guardian missions and minigames. The other kinds run; what is left of them misses its data (see [Priorities](#1-play-the-main-story-through)).
 - [ ] Quest givers and targets without a place in the world (679 side quests cannot be finished, most for this reason). Sort out first which belong to retired content.
 - [ ] Territory-triggered acceptance, timed expiry and reset.
 - [ ] Remaining movement tracker conflicts, missing territories, absolute-height fences and timed objectives.

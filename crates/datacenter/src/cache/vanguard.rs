@@ -168,7 +168,7 @@ impl RuntimeCatalog {
     }
 
     /// The requests a player can finish here. Held back are, whatever their kind,
-    /// - those with a task the server does not have (battlegrounds, festivals, fishing),
+    /// - those with a task the server does not have (battlegrounds, festivals),
     /// - hunts for monsters that nobody can meet, standing there or brought by an event, or only
     ///   where no journey leads
     ///   ([`RuntimeCatalog::reachable_continents`]); an entrance opens them.
@@ -225,7 +225,8 @@ impl RuntimeCatalog {
         wanted.get(&npc).copied()
     }
 
-    /// Whether every objective is a hunt for a monster that players can meet for the request.
+    /// Whether every objective is a hunt for a monster that players can meet for the request, or
+    /// asks for fish.
     fn can_be_done(
         &self,
         request: &VanguardRequest,
@@ -240,8 +241,10 @@ impl RuntimeCatalog {
         // Every request ends with a report in the window, a visit to an NPC that is nowhere.
         !work.is_empty()
             && report.kind() == TaskKind::VisitNpc
-            && work.iter().all(|task| {
-                task.kind() == TaskKind::Kill && task.target_npcs().any(|npc| met(request, npc))
+            && work.iter().all(|task| match task.kind() {
+                TaskKind::Kill => task.target_npcs().any(|npc| met(request, npc)),
+                TaskKind::Fish => true,
+                _ => false,
             })
     }
 }
@@ -282,6 +285,7 @@ mod tests {
         println!("{} held back: {closed:?}", closed.len());
         assert!(closed.contains(&800050), "a battleground");
         assert!(closed.contains(&2330), "its monsters stand nowhere");
+        assert!(!closed.contains(&98351), "fish");
         // Hunts of the kind `Field` in the dungeon Echoes of Aranea, and a training camp.
         let continents = catalog.reachable_continents();
         for (request, continent) in [(98311, 9069), (98312, 9069), (7005, 3048)] {

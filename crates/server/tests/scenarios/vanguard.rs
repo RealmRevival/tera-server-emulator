@@ -14,6 +14,8 @@ const LESS: i32 = 810030;
 const LATER: i32 = 800031;
 /// Its monsters stand where no journey leads.
 const CLOSED: i32 = 98311;
+/// Asks for ten fish, from level 65 on.
+const FISH: i32 = 98351;
 /// The item level [`HUNT`] asks for. A sword alone gives 115, nothing at all 0.
 const ITEM_LEVEL: f32 = 50.0;
 const SWORD: i32 = 30_000;
@@ -49,6 +51,10 @@ const QUESTS: &str = r#"[
             {"Targets":[{"HuntingZoneId":569,"TemplateId":1000}],"RequiredCount":1}]},
         {"Id":2,"Kind":1,"Objectives":[
             {"Targets":[{"HuntingZoneId":9999,"TemplateId":9999}],"RequiredCount":1}]}]},
+    {"QuestId":98351,"IsMission":false,"Title":"Fishing! So much fun!","Tasks":[
+        {"Id":1,"NextId":2,"Kind":25,"Objectives":[{"RequiredCount":10}]},
+        {"Id":2,"Kind":1,"Objectives":[
+            {"Targets":[{"HuntingZoneId":9999,"TemplateId":9999}],"RequiredCount":1}]}]},
     {"QuestId":800050,"IsMission":false,"Title":"Win in Kumas Royale","Tasks":[
         {"Id":1,"NextId":2,"Kind":0},
         {"Id":2,"Kind":1,"Objectives":[
@@ -82,6 +88,7 @@ fn vanguard() -> String {
         request(LATER, LATER, true, [23, 25, 26], less),
         request(800050, 800050, true, [20, 25, 0], less),
         request(CLOSED, CLOSED, true, [20, 25, 0], less),
+        request(FISH, FISH, true, [65, 0, 0], less),
     ]
     .join(",");
     let letter = |title| format!(r#"{{"Sender":"Vanguard Request","Title":"{title}","Body":""}}"#);
@@ -527,6 +534,15 @@ async fn a_sword_taken_off_costs_only_a_hunt_that_was_not_begun() {
     boris.send(undress(2)).await;
     assert_eq!(entries(&window(&mut boris).await), [(HUNT, 1, 2, false)]);
     drop(boris);
+    world.server.await.unwrap();
+}
+
+#[tokio::test]
+async fn a_request_for_fish_is_handed_out() {
+    let world = World::new([65, 20], &[], 1).await;
+    let (mut alice, _) = world.alice().await;
+    assert_eq!(entries(&window(&mut alice).await), [(FISH, 0, 10, false)]);
+    drop(alice);
     world.server.await.unwrap();
 }
 
