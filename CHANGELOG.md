@@ -29,6 +29,7 @@ All notable changes to the TERA emulator. The format follows [Keep a Changelog](
 - Almost 2,900 monsters that stood still when attacked fight back, among them all of Exodor.
 - Crafting works: designs teach recipes, and materials and production points become dishes, jewels, ingots and Mahtnan's gear. Craft shops sell the designs for that gear.
 - Proficiency tests raise a crafting profession to the next grade, which opens its better recipes. A character can have one profession of each grade.
+- 224 teleporters stand in 151 dungeons; most of them lead out.
 
 ### Changed
 - Custom catalogs have to be rebuilt; the launcher rebuilds the default one.
@@ -63,6 +64,8 @@ All notable changes to the TERA emulator. The format follows [Keep a Changelog](
 - Merchants without a title open their shop, among them the craft shops of Velika and Highwatch.
 - Merchants no longer sell mounts, costumes, bait and tokens of the in-game store for a few coppers. The store still has its goods for free.
 - Stances and auras go off again: a second press of their button ends them. No version could do that before.
+- Doors, walls, barrels and other objects stay where they are when they are hit and no longer strike back.
+- The bosses of two more dungeons appear (3037 and 9710).
 
 ## [0.5.1-alpha] - 2026-12-23
 
