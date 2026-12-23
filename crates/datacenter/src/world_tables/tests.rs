@@ -416,3 +416,21 @@ fn every_ai_an_event_switches_to_is_known() {
         assert!(ai == 0 || known(npc, ai), "{name:?}");
     }
 }
+
+/// The champion of the arena 9830 stands in the client's map, 1,000 units below where his event
+/// dropped him. At another height he would count as a second one and stand there from the start.
+#[test]
+fn the_champion_of_9830_waits_for_the_fifth_stage() {
+    let (_, territories) = dungeon_events();
+    let territory = territories.iter().find(|row| row.id == 83_000_071).unwrap();
+    let champion = crate::QuestNpc {
+        hunting_zone_id: 830,
+        template_id: 2_000_104,
+    };
+    assert!(territory.stands_at(
+        &territory.npcs[0],
+        champion,
+        [22_984.0, -130_320.0, 12_251.0],
+        50.0
+    ));
+}

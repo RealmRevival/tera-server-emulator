@@ -1639,6 +1639,13 @@ async fn an_object_casts_its_last_skill_before_it_is_gone() {
                     seen.push("ends");
                 }
             }
+            opcode::S_NPC_STATUS => {
+                let status = S_NPC_STATUS::decode(&packet).unwrap();
+                if status.GameId == barrel {
+                    assert_eq!(status.Status, 4, "it says nothing but that it is dead");
+                    seen.push("is dead");
+                }
+            }
             opcode::S_DESPAWN_NPC => {
                 let gone = S_DESPAWN_NPC::decode(&packet).unwrap();
                 assert_eq!((gone.GameId, gone.Type), (barrel, 5));
@@ -1647,7 +1654,7 @@ async fn an_object_casts_its_last_skill_before_it_is_gone() {
             _ => {}
         }
     }
-    assert_eq!(seen, ["casts", "strikes", "ends"]);
+    assert_eq!(seen, ["casts", "strikes", "ends", "is dead"]);
     drop(client);
     server.await.unwrap();
 }

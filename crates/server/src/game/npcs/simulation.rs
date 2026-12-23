@@ -157,7 +157,7 @@ impl NpcRegistry {
                         (catalog.as_deref(), timing),
                     )
                 } else {
-                    // It faces whoever struck it last, wherever that one is by now.
+                    // Its target is whoever struck it last, wherever that one is by now.
                     let target = npc.last_player_attacker.unwrap_or_default();
                     let player = online.players.get(&target);
                     let xyz = player

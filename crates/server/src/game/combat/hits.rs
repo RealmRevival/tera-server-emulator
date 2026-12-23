@@ -833,7 +833,7 @@ pub(super) async fn resolve_skill_hits(
             ..Default::default()
         }
         .encode()?;
-        let status = if outcome.killed && !outcome.lingers {
+        let status = if outcome.killed {
             NpcStatus::Dead
         } else if outcome.aggro_target_game_id != 0 {
             NpcStatus::Combat
@@ -857,10 +857,13 @@ pub(super) async fn resolve_skill_hits(
         .encode()?;
         visit.broadcast_npc_viewers(outcome.npc_id, &hit_pkt);
         visit.broadcast_npc_viewers(outcome.npc_id, &hp_pkt);
-        visit.broadcast_npc_viewers(outcome.npc_id, &status_pkt);
         frames.push(hit_pkt);
         frames.push(hp_pkt);
-        frames.push(status_pkt);
+        // An object that still casts its last skill is dead for the client when that is over.
+        if !outcome.lingers {
+            visit.broadcast_npc_viewers(outcome.npc_id, &status_pkt);
+            frames.push(status_pkt);
+        }
         frames.push(show_hp_pkt);
         visit.combat.target_bars.show(outcome.npc_id);
         if struck {

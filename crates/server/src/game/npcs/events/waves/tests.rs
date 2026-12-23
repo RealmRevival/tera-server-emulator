@@ -1437,3 +1437,27 @@ fn a_dead_object_casts_its_last_skill() {
     scene.pass(60_000);
     assert_eq!(scene.living(1).len(), 1);
 }
+
+/// A territory that is filled again leaves an object its last skill, and the new one stands there
+/// beside it.
+#[test]
+fn a_dying_object_keeps_its_last_skill_when_its_territory_is_filled_again() {
+    let mut scene = Scene::new(&[], &[territory(1, "", &[npc(5000, 100, "")])]);
+    scene.spawn(1);
+    let barrel = scene.living(1)[0];
+    let object = scene.registry.npcs.get_mut(&barrel).unwrap();
+    object.death_skill = Some(object.attack_skills[0].skill_id);
+    scene.kill(barrel);
+    scene.spawn(1);
+    let there = scene.living(1);
+    assert!(there.len() == 1 && there[0] != barrel);
+    let usage = crate::fallbacks::Usage::default();
+    scene.registry.tick(&scene.players, &usage, None);
+    let object = scene.registry.npcs.get_mut(&barrel).unwrap();
+    let attack = object.active_attack.as_mut().expect("it casts");
+    attack.impacts.clear();
+    attack.ends_at = tokio::time::Instant::now();
+    scene.registry.tick(&scene.players, &usage, None);
+    assert!(!scene.registry.npcs.contains_key(&barrel));
+    assert_eq!(scene.living(1), there);
+}

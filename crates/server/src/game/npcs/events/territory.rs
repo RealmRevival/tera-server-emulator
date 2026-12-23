@@ -76,6 +76,8 @@ impl NpcRegistry {
                             }
                         }
                 })
+                // One that still casts its last skill goes by itself; another takes its place.
+                .filter(|npc| npc.last_act.is_none())
                 .map(|npc| (npc.game_id, npc.alive))
                 .collect();
             let mut missing = usize::from(row.count);

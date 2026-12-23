@@ -922,3 +922,97 @@ fn a_helper_that_leaves_alive_frees_those_its_death_would_free() {
         "nothing else of its death happens"
     );
 }
+
+/// The mages of 9710 bring Gorgoth and Molek with a skill and are gone then, so nobody can bring
+/// them again. When everybody they fight is dead, their own reset has to put them back.
+#[test]
+fn the_bosses_a_mage_brought_stay_in_their_dungeon() {
+    let directory = tempfile::tempdir().unwrap();
+    let write = |name: &str, content: &str| {
+        std::fs::write(directory.path().join(name), content).unwrap();
+    };
+    let kinds = [
+        (6001, 303_270),
+        (1000, 300_770),
+        (6002, 303_270),
+        (2000, 301_700),
+    ];
+    let rows: String = kinds
+        .map(|(id, shape)| format!("710\t{id}\t{shape}\t68\t1650000000\t1\t0\tNpc\n"))
+        .concat();
+    write("npcs.tsv", &format!("header\n{rows}"));
+    write("hunting_zones.json", r#"{"9710":[710]}"#);
+    let mut catalog = RuntimeCatalog::from_cache(directory.path()).unwrap();
+    catalog.load_embedded_world_content().unwrap();
+    let catalog = Arc::new(catalog);
+    let space = WorldSpace::Shared(9710);
+    let usage = crate::fallbacks::Usage::default();
+    for (mage, stands, skill, boss, waits) in [
+        (6001, 71_000_136, 1303, 1000, 71_000_001),
+        (6002, 71_000_138, 1303, 2000, 71_000_006),
+    ] {
+        for (by_its_hit, others) in [(true, false), (true, true), (false, false)] {
+            let mut registry = NpcRegistry::default();
+            registry.attach_catalog(catalog.clone());
+            registry.ensure_space(space, &catalog);
+            let players = Players::default();
+            let mut now = Instant::now();
+            {
+                let mut online = players.lock();
+                registry.spawn_territory(&online, &catalog, space, stands);
+                let key = |template_id| QuestNpc {
+                    hunting_zone_id: 710,
+                    template_id,
+                };
+                let caster = find(&registry, key(mage)).unwrap();
+                let calls = tera_assets::npc_skill_calls(710, mage, skill);
+                for call in calls {
+                    registry.answer_call(&online, caster, call, 1, now);
+                }
+                registry.despawn_territory(&mut online, &catalog, space, stands);
+                let id = find(&registry, key(boss)).expect("the skill brings the boss");
+                let npc = registry.npcs.get_mut(&id).unwrap();
+                assert_eq!(npc.event_territory, Some(waits));
+                let at = npc.xyz;
+                for (one, away) in [(1, 100.0), (2, 500.0)] {
+                    if one == 2 && !others {
+                        continue;
+                    }
+                    let mut hero = crate::npcs::bench_player(one, 9710);
+                    (hero.x, hero.y, hero.z) = (at[0] + away, at[1], at[2]);
+                    hero.visible_npcs.insert(id);
+                    online.players.insert(one, hero);
+                }
+                npc.add_aggro(1, 100.0);
+                npc.set_state(&online, crate::npcs::NpcStatus::Combat, 1);
+                npc.summoner.as_mut().unwrap().came_at = None;
+            }
+            registry.tick(&players, &usage, None);
+            let key = QuestNpc {
+                hunting_zone_id: 710,
+                template_id: boss,
+            };
+            let id = find(&registry, key).unwrap();
+            players.lock().players.get_mut(&1).unwrap().hp = 0;
+            if by_its_hit {
+                registry.npcs.get_mut(&id).unwrap().drop_aggro(1);
+            }
+            registry.npcs.get_mut(&id).unwrap().active_attack = None;
+            for _ in 0..3 {
+                registry.tick(&players, &usage, None);
+            }
+            // Whoever is still there keeps the boss, even without having drawn any hate.
+            let stays = registry.npcs.get(&id).map(|npc| npc.aggro_target);
+            assert_eq!(stays, others.then_some(Some(2)), "{boss} {by_its_hit}");
+            for _ in 0..40 {
+                now += Duration::from_millis(500);
+                registry.run_events(&mut players.lock(), now);
+            }
+            // His reset brings him back, now as somebody whom an event placed.
+            let id = find(&registry, key).expect("he is there again");
+            let npc = &registry.npcs[&id];
+            assert_eq!(npc.event_territory, Some(waits));
+            assert_eq!(npc.summoner.is_some(), others, "{boss} {by_its_hit}");
+        }
+    }
+}
