@@ -649,3 +649,69 @@ async fn ping_only(client: &mut TestClient) {
         }
     }
 }
+
+#[tokio::test]
+async fn a_companion_gets_a_name_and_is_let_go() {
+    const VOUCHER: u32 = 206_910;
+    let temp = tempfile::tempdir().unwrap();
+    let (db, catalog) = companion_world(&temp, 10);
+    rusqlite::Connection::open(temp.path().join("test.db"))
+        .unwrap()
+        .execute_batch(&format!(
+            "INSERT INTO inventory_items(character_id,item_id,container,slot,amount)
+             VALUES (1,{VOUCHER},0,20,1);"
+        ))
+        .unwrap();
+    let (address, server) = host_test_world(db.clone(), catalog, None, 2).await;
+    let mut alice = TestClient::connect(address, "first", 1).await;
+    let mut boris = TestClient::connect(address, "second", 2).await;
+    let pet = adopt(&mut alice, PET_ITEM).await;
+    let rename = |name: &str| C_CHANGE_SERVANT_NAME {
+        Name: name.into(),
+        CompanionId: pet.CompanionId,
+    };
+    let said = |name: &str| tera_protocol::sysmsg::format(name, &[]);
+
+    // The first name is free, also while the pet is not out.
+    alice.send(rename("Luna")).await;
+    let named = alice.receive_next::<S_CHANGE_SERVANT_NAME>().await;
+    assert_eq!((named.Name.as_str(), named.GameId), ("Luna", 0));
+    assert_eq!(named.CompanionId, pet.CompanionId);
+    assert_eq!(amount(&db, VOUCHER), 1);
+    alice.send(rename("@servant:1")).await;
+    let refused = alice.receive_next::<S_SYSTEM_MESSAGE>().await;
+    assert_eq!(refused.Message, said("SMT_RE_CONFIG_LETTER_RESTRICTION"));
+
+    // The next one takes the voucher, and everybody near hears it.
+    summon(&mut alice, &pet).await;
+    let out = boris.receive_next::<S_REQUEST_SPAWN_SERVANT>().await;
+    assert_eq!(out.Name, "Luna");
+    boris.send(rename("Mine")).await;
+    alice.send(rename("Sol")).await;
+    let named = boris.receive_next::<S_CHANGE_SERVANT_NAME>().await;
+    assert_eq!((named.Name.as_str(), named.GameId), ("Sol", out.GameId));
+    alice.receive_next::<S_CHANGE_SERVANT_NAME>().await;
+    assert_eq!(amount(&db, VOUCHER), 0);
+    alice.send(rename("Luna")).await;
+    let refused = alice.receive_next::<S_SYSTEM_MESSAGE>().await;
+    let voucher = said("SMT_CANNOT_SERVANTNAME_CHANGE_NO_ITEM");
+    assert_eq!(refused.Message, voucher);
+
+    // It stays while it is out, and with everybody but its owner.
+    let release = C_DELETE_SERVANT {
+        CompanionId: pet.CompanionId,
+    };
+    boris.send(release.clone()).await;
+    alice.send(release.clone()).await;
+    let refused = alice.receive_next::<S_SYSTEM_MESSAGE>().await;
+    assert_eq!(refused.Message, said("SMT_CANNOT_SERVANT_DELETE_SPAWNED"));
+    assert_eq!(list(&mut alice, 0).await.Servants[0].Name, "Sol");
+    summon(&mut alice, &pet).await;
+    alice.receive_next::<S_REQUEST_DESPAWN_SERVANT>().await;
+    alice.send(release).await;
+    let gone = alice.receive_next::<S_DELETE_SERVANT>().await;
+    assert!(gone.Success && gone.CompanionId == pet.CompanionId);
+    assert!(list(&mut alice, 0).await.Servants.is_empty());
+    drop((alice, boris));
+    server.await.unwrap();
+}

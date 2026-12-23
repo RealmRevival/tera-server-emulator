@@ -137,3 +137,28 @@ packet C_USE_SERVANT_FEED_ITEM {
     int64 Item;
     int32 Amount;
 }
+
+packet C_CHANGE_SERVANT_NAME {
+    stamp Stamp;
+    string Name;
+    uint64 CompanionId;
+}
+
+# Everybody near hears it. GameId is the actor, 0 for a companion that is not out.
+packet S_CHANGE_SERVANT_NAME {
+    string Name;
+    uint64 GameId = 0;
+    uint64 CompanionId;
+}
+
+# The client has asked the player already.
+packet C_DELETE_SERVANT {
+    stamp Stamp;
+    uint64 CompanionId;
+}
+
+# The client takes the companion off its list, unless Success is false.
+packet S_DELETE_SERVANT {
+    uint64 CompanionId;
+    bool Success = true;
+}

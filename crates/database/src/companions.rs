@@ -65,6 +65,17 @@ pub enum AdoptOutcome {
     NoItem,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RenameOutcome {
+    /// `paid` with a voucher.
+    Renamed {
+        paid: bool,
+    },
+    NoVoucher,
+    /// The owner has no such companion.
+    Nothing,
+}
+
 const COLUMNS: &str = "id,template,name,level,exp,energy,fellowship,expires_at,slot_order,
     (SELECT group_concat(ability) FROM companion_switches WHERE companion_id=id)";
 
@@ -246,6 +257,51 @@ impl Store {
         Ok(MealOutcome::Eaten(eater))
     }
 
+    /// Gives `companion` a name. Its first one is free; every other takes the item `voucher`,
+    /// unless that is `bound` elsewhere.
+    pub fn rename_companion(
+        &mut self,
+        owner: i32,
+        companion: i64,
+        name: &str,
+        (voucher, bound): (u32, bool),
+        now: i64,
+    ) -> Result<RenameOutcome> {
+        let tx = self
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let before: Option<String> = tx
+            .query_row(
+                "SELECT name FROM owned_companions
+                 WHERE id=?1 AND character_id=?2 AND (expires_at=0 OR expires_at>?3)",
+                params![companion, owner, now],
+                |row| row.get(0),
+            )
+            .optional()?;
+        let Some(before) = before else {
+            return Ok(RenameOutcome::Nothing);
+        };
+        let paid = !before.is_empty();
+        if paid && (bound || !consume_inventory_item(&tx, owner, voucher, None)?) {
+            return Ok(RenameOutcome::NoVoucher);
+        }
+        tx.execute(
+            "UPDATE owned_companions SET name=?2 WHERE id=?1",
+            params![companion, name],
+        )?;
+        tx.commit()?;
+        Ok(RenameOutcome::Renamed { paid })
+    }
+
+    /// Lets `companion` go; `false` when `owner` has no such one.
+    pub fn release_companion(&self, owner: i32, companion: i64) -> Result<bool> {
+        let gone = self.connection.execute(
+            "DELETE FROM owned_companions WHERE id=?1 AND character_id=?2",
+            params![companion, owner],
+        )?;
+        Ok(gone == 1)
+    }
+
     /// Remembers `companion` as the active one, or that none is.
     pub fn set_active_companion(&self, owner: i32, companion: Option<i64>) -> Result<()> {
         self.connection.execute(
@@ -317,6 +373,42 @@ mod tests {
             (100, 1, -1)
         );
         assert!(db.companions(2, DAY).unwrap().is_empty());
+    }
+
+    #[test]
+    fn the_first_name_is_free_and_only_the_owner_lets_a_companion_go() {
+        let mut db = store();
+        let AdoptOutcome::Adopted(id) = db.adopt_companion(1, 100, None, pet(DAY), 10, 0).unwrap()
+        else {
+            panic!("a companion");
+        };
+        let name = |db: &mut Store, owner, name: &str, bound| {
+            db.rename_companion(owner, id, name, (100, bound), 0)
+                .unwrap()
+        };
+        let named = |db: &Store| db.companions(1, 0).unwrap()[0].name.clone();
+        assert_eq!(name(&mut db, 2, "Luna", false), RenameOutcome::Nothing);
+        let free = RenameOutcome::Renamed { paid: false };
+        assert_eq!(name(&mut db, 1, "Luna", true), free);
+        assert_eq!((named(&db).as_str(), left(&db)), ("Luna", 3));
+        assert_eq!(name(&mut db, 1, "Sol", true), RenameOutcome::NoVoucher);
+        let paid = RenameOutcome::Renamed { paid: true };
+        assert_eq!(name(&mut db, 1, "Sol", false), paid);
+        assert_eq!((named(&db).as_str(), left(&db)), ("Sol", 2));
+        for _ in 0..2 {
+            assert_eq!(name(&mut db, 1, "Sol", false), paid);
+        }
+        assert_eq!(name(&mut db, 1, "Luna", false), RenameOutcome::NoVoucher);
+        assert_eq!(named(&db), "Sol");
+        // Its time is over.
+        let late = db.rename_companion(1, id, "Luna", (100, false), DAY);
+        assert_eq!(late.unwrap(), RenameOutcome::Nothing);
+
+        db.set_companion_switches(1, id, &[31]).unwrap();
+        assert!(!db.release_companion(2, id).unwrap());
+        assert!(db.release_companion(1, id).unwrap());
+        assert!(!db.release_companion(1, id).unwrap());
+        assert!(db.companions(1, 0).unwrap().is_empty());
     }
 
     #[test]

@@ -208,6 +208,11 @@ fn name_refusal(name: &str) -> Option<&'static str> {
     }
 }
 
+/// Whether `name` is made of letters and digits of one script.
+pub(crate) fn is_plain_name(name: &str) -> bool {
+    name_refusal(name).is_none()
+}
+
 /// Whether `name` has letters of more than one script. The East Asian ones are written
 /// together and count as one.
 fn mixes_scripts(name: &str) -> bool {

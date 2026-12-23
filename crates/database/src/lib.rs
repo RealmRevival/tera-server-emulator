@@ -34,7 +34,7 @@ pub use broker::{
     Withdrawal,
 };
 pub use clock::{Clock, ClockStart, computer_time};
-pub use companions::{AdoptOutcome, Companion, Meal, MealOutcome, NewCompanion};
+pub use companions::{AdoptOutcome, Companion, Meal, MealOutcome, NewCompanion, RenameOutcome};
 pub use contacts::Contact;
 pub use crafting::{KnownRecipe, Lesson, Work, Worked};
 pub use crests::Crests;

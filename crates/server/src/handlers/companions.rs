@@ -6,6 +6,8 @@
 //! abilities are switches. One that loots walks to what its owner may take and takes it for the
 //! owner, by the same rules as if the owner had bent down.
 
+mod care;
+
 use std::{f32::consts::PI, io, sync::Arc, time::Duration};
 
 use tera_assets::constant;
@@ -139,6 +141,14 @@ pub async fn dispatch(
         opcode::C_USE_SERVANT_FEED_ITEM if visit.entered() => {
             let request = C_USE_SERVANT_FEED_ITEM::decode(packet)?;
             feed(db, catalog, visit, request).await
+        }
+        opcode::C_CHANGE_SERVANT_NAME if visit.entered() => {
+            let request = C_CHANGE_SERVANT_NAME::decode(packet)?;
+            care::rename(db, catalog, visit, request).await
+        }
+        opcode::C_DELETE_SERVANT if visit.entered() => {
+            let request = C_DELETE_SERVANT::decode(packet)?;
+            care::release(db, visit, request).await
         }
         _ => Ok(Vec::new()),
     }

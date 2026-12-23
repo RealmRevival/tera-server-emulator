@@ -495,6 +495,8 @@ impl Registry {
             C_SERVANT_ABILITY => C_SERVANT_ABILITY => Companions,
             C_REQUEST_ACTIVE_SERVANT_ENERGY => C_REQUEST_ACTIVE_SERVANT_ENERGY => Companions,
             C_USE_SERVANT_FEED_ITEM => C_USE_SERVANT_FEED_ITEM => Companions,
+            C_CHANGE_SERVANT_NAME => C_CHANGE_SERVANT_NAME => Companions,
+            C_DELETE_SERVANT => C_DELETE_SERVANT => Companions,
             C_VIEW_INTER_PARTY_MATCH_DUNGEON_LIST => C_VIEW_INTER_PARTY_MATCH_DUNGEON_LIST => Matching,
             C_DUNGEON_UI_OPENED => C_DUNGEON_UI_OPENED => Ignore,
             C_MATCH_ADD => C_MATCH_ADD => Matching,
