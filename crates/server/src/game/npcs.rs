@@ -145,6 +145,12 @@ pub struct NpcEffects {
     pub silenced: bool,
     /// Multiplier of the distance its skill stages move it (type 28).
     pub skill_move_rate: f32,
+    /// Its run speed when abnormalities may change it (type 5); walking is never slowed.
+    pub run_speed: Option<i16>,
+    /// Pace of the skills it starts (types 24 and 45).
+    pub attack_speed: f32,
+    /// Type 45 runs, which also changes the pace of skills that otherwise keep theirs.
+    pub paces_every_skill: bool,
 }
 
 impl Default for NpcEffects {
@@ -153,6 +159,9 @@ impl Default for NpcEffects {
             stunned: false,
             silenced: false,
             skill_move_rate: 1.0,
+            run_speed: None,
+            attack_speed: 1.0,
+            paces_every_skill: false,
         }
     }
 }
@@ -244,6 +253,10 @@ pub struct SpawnedNpc {
     /// What ended abnormalities leave behind, started once the current change is complete.
     abnormality_follow_ups: Vec<tera_datacenter::FollowUp>,
     shield: NpcShield,
+    /// Damage taken since those abnormalities began that end after a certain amount.
+    abnormality_damage: HashMap<u32, i64>,
+    /// Frames of abnormalities that ended in between, for the next that begins or the next tick.
+    abnormality_frames: Vec<Vec<u8>>,
     /// Next periodic HP tick per `(abnormality_id, tick_index)`.
     abnormality_ticks: HashMap<(u32, usize), Instant>,
     /// What the abnormalities draw from the stats of their casters.

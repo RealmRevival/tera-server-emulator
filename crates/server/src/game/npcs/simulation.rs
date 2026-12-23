@@ -200,7 +200,7 @@ impl NpcRegistry {
                 }
             }
             npc.effects = Default::default();
-            if !npc.abnormalities.is_empty() {
+            if !npc.abnormalities.is_empty() || !npc.abnormality_frames.is_empty() {
                 if let Some(catalog) = catalog.as_deref() {
                     npc.effects = npc.current_effects(now, catalog);
                 }

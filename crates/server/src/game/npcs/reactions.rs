@@ -69,8 +69,8 @@ impl SpawnedNpc {
         self.reaction.is_some_and(|it| it.protects(now))
             || self.active_attack.as_ref().is_some_and(|attack| {
                 let window = &attack.guard(self.template.key).no_reaction;
-                let elapsed = now.saturating_duration_since(attack.started_at).as_millis();
-                u128::from(window.start) < elapsed && elapsed < u128::from(window.end)
+                let elapsed = attack.skill_time(now);
+                u64::from(window.start) < elapsed && elapsed < u64::from(window.end)
             })
     }
 
@@ -86,10 +86,9 @@ impl SpawnedNpc {
         let key = self.template.key;
         let own = tera_assets::npc_reaction_stats(key.hunting_zone_id, key.template_id);
         let guard = self.active_attack.as_ref().and_then(|attack| {
-            let elapsed = now.saturating_duration_since(attack.started_at);
             let guard = attack.guard(key);
             guard
-                .resists_at(elapsed.as_millis() as i64)
+                .resists_at(attack.skill_time(now) as i64)
                 .then_some(guard)
         });
         let resistance = match (guard, mini) {
@@ -299,6 +298,9 @@ impl NpcRegistry {
         );
         npc.heading = reaction.heading;
         npc.reaction = Some(reaction);
+        if !mini {
+            npc.thrown_down(now, &catalog);
+        }
         npc.next_attack_at = npc.next_attack_at.max(Some(reaction.ends));
         // Where it lands is settled at once, as for a throw into the air.
         let (footprint, zone) = (Self::npc_displacement_body(npc), npc.space.zone_id());

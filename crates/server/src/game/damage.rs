@@ -191,6 +191,7 @@ impl Attacker {
     }
 
     /// Takes offensive stats from the attacker's stat sheet after passivities and abnormalities.
+    /// The attack of an NPC is its power.
     pub fn with_stats(mut self, stats: &crate::stat_sheet::StatSheet) -> Self {
         use crate::stat_sheet::Stat;
         self.attack = stats.get(Stat::Power);
@@ -283,11 +284,15 @@ impl Defender {
         }
     }
 
-    /// Takes endurance, critical resist and physical/magical defence from a player's stats.
+    /// Takes endurance (the defence of an NPC), critical resist and physical/magical defence
+    /// from the defender's stats.
     pub fn with_stats(mut self, stats: &crate::stat_sheet::StatSheet) -> Self {
         use crate::stat_sheet::Stat;
-        if let DefenderKind::Player { endurance, .. } = &mut self.kind {
-            *endurance = stats.get(Stat::Endurance);
+        match &mut self.kind {
+            DefenderKind::Player { endurance, .. }
+            | DefenderKind::Npc {
+                defence: endurance, ..
+            } => *endurance = stats.get(Stat::Endurance),
         }
         self.critical_resist = stats.get(Stat::CritResist);
         self.with_type_stats(stats)

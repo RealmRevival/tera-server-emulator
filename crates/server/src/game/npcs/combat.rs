@@ -33,6 +33,8 @@ pub struct ActiveNpcAttack {
     pub blockable_all_around: bool,
     pub action_id: u32,
     pub started_at: Instant,
+    /// Pace of the skill, fixed when it starts.
+    pub speed: f32,
     /// NPC `Stat@atk` and level.
     pub attacker: crate::damage::Attacker,
     pub type_factors: tera_datacenter::TypeFactors,
@@ -146,6 +148,12 @@ pub(super) fn resolve_stage_motion(
 }
 
 impl ActiveNpcAttack {
+    /// Milliseconds of the skill that have played by `now`, at its own pace.
+    pub(super) fn skill_time(&self, now: Instant) -> u64 {
+        let elapsed = now.saturating_duration_since(self.started_at);
+        (elapsed.as_millis() as f64 * f64::from(self.speed)) as u64
+    }
+
     /// NPC position at `at`: interpolates linearly between stage start and end positions.
     pub(super) fn position_at(&self, at: Instant) -> [f32; 3] {
         let mut pos = self.start_xyz;
@@ -429,7 +437,7 @@ impl SpawnedNpc {
                     TemplateId: npc_template_id,
                     SkillId: attack.skill_id,
                     Stage: index,
-                    Speed: 1.0,
+                    Speed: attack.speed,
                     ProjectileSpeed: 1.0,
                     ActionId: attack.action_id,
                     EffectScale: 1.0,

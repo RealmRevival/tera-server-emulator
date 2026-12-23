@@ -11,6 +11,8 @@ use std::sync::OnceLock;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
 pub enum CancelCondition {
+    /// A reaction throws the holder about; the listed value is its sort ([`KNOCKDOWN`]).
+    Reaction = 2,
     /// The holder starts a skill of the listed category.
     SkillStarted = 3,
     /// The holder enters combat.
@@ -37,6 +39,9 @@ pub enum CancelCondition {
     LoggedIn = 32,
 }
 
+/// The sort of [`CancelCondition::Reaction`] that throws its victim down.
+pub const KNOCKDOWN: i32 = 2;
+
 /// How an abnormality stacks, refreshes and ends (`combat/abnormality_rules.tsv`).
 #[derive(Clone, Debug, PartialEq)]
 pub struct AbnormalityRule {
@@ -62,6 +67,10 @@ pub struct AbnormalityRule {
     pub real_time: bool,
     /// It does not begin in combat.
     pub peace_only: bool,
+    /// Share of the maximum HP the holder loses before it ends (condition 15).
+    ends_at_share: Option<f64>,
+    /// HP the holder loses before it ends (condition 21).
+    ends_at_damage: Option<f64>,
     /// Condition and skill category; a zero category stands for any.
     cancelled_by: Vec<(u8, i32)>,
 }
@@ -87,6 +96,8 @@ impl Default for AbnormalityRule {
             infinity_stack: false,
             real_time: false,
             peace_only: false,
+            ends_at_share: None,
+            ends_at_damage: None,
             cancelled_by: Vec::new(),
         }
     }
@@ -102,6 +113,21 @@ impl AbnormalityRule {
     }
 }
 
+impl AbnormalityRule {
+    /// Whether damage to its holder can end the abnormality.
+    pub fn counts_damage(&self) -> bool {
+        self.ends_at_share.is_some() || self.ends_at_damage.is_some()
+    }
+
+    /// Whether `damage` since it began ends it on a holder with `max_hp`.
+    pub fn ended_by_damage(&self, damage: i64, max_hp: i64) -> bool {
+        let damage = damage as f64;
+        self.ends_at_share
+            .is_some_and(|share| damage / max_hp.max(1) as f64 >= share)
+            || self.ends_at_damage.is_some_and(|most| damage >= most)
+    }
+}
+
 /// The rule of abnormality `id`.
 pub fn abnormality_rule(id: u32) -> &'static AbnormalityRule {
     static TABLE: OnceLock<HashMap<u32, AbnormalityRule>> = OnceLock::new();
@@ -112,6 +138,13 @@ pub fn abnormality_rule(id: u32) -> &'static AbnormalityRule {
                 .map(|row| {
                     let flags = row.text(6);
                     let has = |name| flags.split(',').any(|flag| flag == name);
+                    let limit = |code: &str| {
+                        row.text(7)
+                            .split(',')
+                            .filter_map(|condition| condition.split_once(':'))
+                            .find(|&(known, _)| known == code)
+                            .and_then(|(_, value)| value.parse().ok())
+                    };
                     let rule = AbnormalityRule {
                         max_stacks: row.get::<u32>(1).max(1),
                         start_stacks: row.get(2),
@@ -124,6 +157,8 @@ pub fn abnormality_rule(id: u32) -> &'static AbnormalityRule {
                         infinity_stack: has("infinity_stack"),
                         real_time: has("real_time"),
                         peace_only: has("peace_only"),
+                        ends_at_share: limit("15"),
+                        ends_at_damage: limit("21"),
                         // Fractional values belong to conditions that are not modelled.
                         cancelled_by: row
                             .text(7)

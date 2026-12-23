@@ -7,7 +7,7 @@ use crate::{
     skill_effects::{Contact, RunningEffect},
     stat_sheet::linked_stats,
 };
-use tera_assets::{CancelCondition, abnormality_rule};
+use tera_assets::{CancelCondition, KNOCKDOWN, abnormality_rule};
 
 /// Who puts an abnormality on an NPC, when, and by which catalog.
 #[derive(Clone, Copy)]
@@ -27,6 +27,9 @@ pub(in crate::game::npcs) struct Repeat {
     value: f64,
     until: Instant,
 }
+
+/// Attack speed of every NPC; no template has one of its own.
+const NPC_ATTACK_SPEED: f64 = 100.0;
 
 /// Kinds an NPC remembers at once; no resistance grows against further ones.
 const REMEMBERED_KINDS: usize = 8;
@@ -98,6 +101,7 @@ impl SpawnedNpc {
         now: Instant,
         catalog: &RuntimeCatalog,
     ) -> NpcEffects {
+        let sheet = self.stat_sheet(now, catalog);
         NpcEffects {
             stunned: self
                 .running(now)
@@ -105,7 +109,12 @@ impl SpawnedNpc {
             silenced: self
                 .running(now)
                 .any(|id| catalog.abnormality_blocks_skill(id, &[])),
-            skill_move_rate: self.stat_sheet(now, catalog).skill_move_rate() as f32,
+            skill_move_rate: sheet.skill_move_rate() as f32,
+            run_speed: Some(sheet.get(Stat::RunSpeed) as i16),
+            attack_speed: (sheet.get(Stat::AttackSpeed) / NPC_ATTACK_SPEED).clamp(0.2, 10.0) as f32,
+            paces_every_skill: self.running(now).any(|id| {
+                catalog.abnormality_has_effect(id, AbnormalityEffectType::AttackSpeedCut)
+            }),
         }
     }
 
@@ -130,6 +139,18 @@ impl SpawnedNpc {
         }
         sheet.set(Stat::Impact, own.strength);
         sheet.set(Stat::Balance, own.resistance);
+        let critical = tera_assets::npc_critical(key.hunting_zone_id, key.template_id);
+        for (stat, value) in [
+            (Stat::Power, f64::from(self.template.attack)),
+            (Stat::Endurance, f64::from(self.template.defence)),
+            (Stat::CritFactor, critical.critical_factor),
+            (Stat::CritResist, critical.critical_resist),
+            (Stat::CritPower, critical.critical_power),
+            (Stat::AttackSpeed, NPC_ATTACK_SPEED),
+            (Stat::RunSpeed, f64::from(self.own_run_speed(now))),
+        ] {
+            sheet.set(stat, value);
+        }
         let types = tera_assets::npc_type_stats(key.hunting_zone_id, key.template_id);
         for (stat, value) in [
             (Stat::PhysicalAttack, types.physical_attack),
@@ -157,6 +178,24 @@ impl SpawnedNpc {
                 .filter(|(id, _)| running.contains(id))
                 .map(|(id, link)| (link, self.abnormality_stacks(id))),
         );
+        // The least a changed stat becomes, and whether it is counted in whole points.
+        for (stat, least, whole) in [
+            (Stat::Power, 1.0, true),
+            (Stat::Endurance, 1.0, true),
+            (Stat::CritFactor, 0.0, false),
+            (Stat::CritResist, 0.001, false),
+            (Stat::CritPower, 0.0, false),
+            (Stat::Impact, 0.0, false),
+            (Stat::Balance, 0.001, false),
+            (Stat::AttackSpeed, 1.0, true),
+            (Stat::RunSpeed, 0.0, true),
+        ] {
+            let value = sheet.get(stat);
+            if value != own.get(stat) {
+                let value = if whole { value.trunc() } else { value };
+                sheet.set(stat, value.max(least));
+            }
+        }
         sheet
     }
 
@@ -172,7 +211,7 @@ impl SpawnedNpc {
         duration_ms: u64,
         by: Applied<'_>,
     ) -> Vec<Vec<u8>> {
-        let mut frames = Vec::new();
+        let mut frames = std::mem::take(&mut self.abnormality_frames);
         self.start_abnormality(id, duration_ms, by, 0, &mut frames);
         self.start_follow_ups(by, &mut frames);
         frames
@@ -221,6 +260,9 @@ impl SpawnedNpc {
         self.abnormalities.push((id, deadline));
         self.grow_resistance(catalog.abnormality_stats(id).kind, now);
         self.abnormality_levels.insert(id, rule.start_stacks);
+        if rule.counts_damage() {
+            self.abnormality_damage.insert(id, 0);
+        }
         self.link_stats(id, by);
         self.fill_shield(id, catalog);
         for (index, tick) in catalog.abnormality_ticks(id).iter().enumerate() {
@@ -367,15 +409,73 @@ impl SpawnedNpc {
         .ok()
     }
 
-    /// Ends the abnormalities `condition` cancels, or takes one stack of those that lose them
-    /// one by one.
+    /// Counts `damage` the NPC took and ends the abnormalities that last until a certain amount,
+    /// with all their stacks. A refresh does not start the count anew.
+    pub(in crate::game::npcs) fn suffer(
+        &mut self,
+        damage: i64,
+        now: Instant,
+        catalog: &RuntimeCatalog,
+    ) {
+        if damage <= 0 || self.abnormality_damage.is_empty() {
+            return;
+        }
+        let max_hp = self.max_hp;
+        let mut ended: Vec<u32> = self
+            .abnormality_damage
+            .iter_mut()
+            .filter_map(|(&id, taken)| {
+                *taken = taken.saturating_add(damage);
+                abnormality_rule(id)
+                    .ended_by_damage(*taken, max_hp)
+                    .then_some(id)
+            })
+            .collect();
+        ended.sort_unstable();
+        self.end_in_between(now, catalog, |npc, _, frames| {
+            for id in ended {
+                npc.finish_abnormality(id, EndReason::Cancelled, catalog, frames);
+            }
+        });
+    }
+
+    /// The NPC is thrown down, which ends some abnormalities, roots among them.
+    pub(in crate::game::npcs) fn thrown_down(&mut self, now: Instant, catalog: &RuntimeCatalog) {
+        self.end_in_between(now, catalog, |npc, by, frames| {
+            npc.cancel_abnormalities(CancelCondition::Reaction, &[KNOCKDOWN], by, frames);
+        });
+    }
+
+    /// Lets `end` end abnormalities where nobody can be told at once.
+    fn end_in_between(
+        &mut self,
+        now: Instant,
+        catalog: &RuntimeCatalog,
+        end: impl FnOnce(&mut Self, Applied<'_>, &mut Vec<Vec<u8>>),
+    ) {
+        let by = Applied {
+            catalog,
+            now,
+            source: self.game_id,
+            caster: None,
+        };
+        let mut frames = std::mem::take(&mut self.abnormality_frames);
+        end(self, by, &mut frames);
+        self.start_follow_ups(by, &mut frames);
+        self.abnormality_frames = frames;
+    }
+
+    /// Ends the abnormalities `condition` cancels with one of `values`, or takes one stack of
+    /// those that lose them one by one.
     fn cancel_abnormalities(
         &mut self,
         condition: CancelCondition,
+        values: &[i32],
         by: Applied<'_>,
         frames: &mut Vec<Vec<u8>>,
     ) {
-        for id in rules::cancelled(self.abnormalities.iter().map(|&(id, _)| id), condition, &[]) {
+        let running = self.abnormalities.iter().map(|&(id, _)| id);
+        for id in rules::cancelled(running, condition, values) {
             let stacks = self.abnormality_stacks(id);
             let by_stack = abnormality_rule(id).clear_stack;
             if by_stack && stacks > 1 {
@@ -408,6 +508,7 @@ impl SpawnedNpc {
         };
         self.abnormalities.remove(place);
         let stacks = self.abnormality_levels.remove(&id).unwrap_or(1);
+        self.abnormality_damage.remove(&id);
         self.abnormality_ticks
             .retain(|&(tick_id, _), _| tick_id != id);
         self.stat_links.remove(id);
@@ -475,10 +576,12 @@ impl SpawnedNpc {
             self.repeats.clear();
         }
         let before = self.hp;
-        let hurt = self.run_abnormality_ticks(now, catalog);
+        let (hurt, lost) = self.run_abnormality_ticks(now, catalog);
         if self.hp > 0 {
+            self.suffer(lost, now, catalog);
+            frames.append(&mut self.abnormality_frames);
             if hurt {
-                self.cancel_abnormalities(CancelCondition::PeriodicDamage, by, &mut frames);
+                self.cancel_abnormalities(CancelCondition::PeriodicDamage, &[], by, &mut frames);
             }
             let mut due: Vec<(Instant, u32)> = self
                 .abnormalities
@@ -491,7 +594,7 @@ impl SpawnedNpc {
                 self.finish_abnormality(id, EndReason::Expired, catalog, &mut frames);
             }
             if std::mem::take(&mut self.shield.broken) {
-                self.cancel_abnormalities(CancelCondition::ShieldEmpty, by, &mut frames);
+                self.cancel_abnormalities(CancelCondition::ShieldEmpty, &[], by, &mut frames);
             }
             self.start_follow_ups(by, &mut frames);
         }
@@ -525,8 +628,8 @@ impl SpawnedNpc {
     }
 
     /// Applies the periodic HP changes due by `now`, one that falls exactly on its
-    /// abnormality's end included. Returns whether any of them hurt.
-    fn run_abnormality_ticks(&mut self, now: Instant, catalog: &RuntimeCatalog) -> bool {
+    /// abnormality's end included. Returns whether any of them hurt, and the HP they took.
+    fn run_abnormality_ticks(&mut self, now: Instant, catalog: &RuntimeCatalog) -> (bool, i64) {
         let mut due = Vec::new();
         let (abnormalities, levels) = (&self.abnormalities, &self.abnormality_levels);
         self.abnormality_ticks.retain(|&(id, index), next| {
@@ -543,14 +646,14 @@ impl SpawnedNpc {
             true
         });
         if due.is_empty() {
-            return false;
+            return (false, 0);
         }
         let unharmed = self.immunity(now, catalog).blocks_periodic_damage();
         let heal_received = crate::skill_effects::healing_received(
             &self.skill_effects(now, catalog),
             Contact::HEALING,
         );
-        let mut hurt = false;
+        let (mut hurt, mut lost) = (false, 0_i64);
         for (tick, stacks) in due {
             let change = tick.amount(self.max_hp, stacks);
             let change = if change >= 0 {
@@ -561,8 +664,9 @@ impl SpawnedNpc {
                 hurt |= damage > 0;
                 if unharmed { 0 } else { -damage }
             };
+            lost = lost.saturating_sub(change.min(0));
             self.hp = self.hp.saturating_add(change).clamp(0, self.max_hp);
         }
-        hurt
+        (hurt, lost)
     }
 }

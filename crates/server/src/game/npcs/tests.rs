@@ -774,6 +774,7 @@ fn queued_impacts_revalidate_action_and_scope_and_only_apply_once() {
             target_id: 1,
             skill_id: 1101,
             action_id: if cancelled { 2 } else { 1 },
+            speed: 1.0,
             attacker: crate::damage::Attacker::npc(0, 0, 1, 0.0, false),
             type_factors: Default::default(),
             impacts,
@@ -959,6 +960,380 @@ fn abnormalities_change_the_type_stats_of_an_npc() {
     assert_eq!(defences(&registry), (90_000.0, 90_000.0));
     registry.catalog = Some(catalog);
     assert_eq!(defences(&registry), (70_000.0, 90_000.0));
+}
+
+/// A monster of 100 attack, 1,000 defence and 160 run speed that carries abnormalities.
+struct Afflicted {
+    registry: NpcRegistry,
+    catalog: Arc<RuntimeCatalog>,
+    id: u64,
+}
+
+impl Afflicted {
+    fn new(zone: u16, template: u32, abnormalities: &str) -> Self {
+        let directory = tempfile::tempdir().unwrap();
+        std::fs::write(directory.path().join("abnormalities.json"), abnormalities).unwrap();
+        std::fs::write(
+            directory.path().join("reactions.json"),
+            r#"[{"Npc":true,"Body":0,"Motion":1,"ReactionId":1,"DurationMs":500},
+                {"Npc":true,"Body":0,"Motion":2,"ReactionId":2,"DurationMs":500}]"#,
+        )
+        .unwrap();
+        let catalog = Arc::new(RuntimeCatalog::from_cache(directory.path()).unwrap());
+        let mut registry = single_monster(1_000);
+        registry.catalog = Some(catalog.clone());
+        let id = *registry.npcs.keys().next().unwrap();
+        let npc = registry.npcs.get_mut(&id).unwrap();
+        npc.template.key = tera_datacenter::QuestNpc {
+            hunting_zone_id: zone,
+            template_id: template,
+        };
+        npc.template.attack = 100.0;
+        npc.template.defence = 1_000.0;
+        npc.template.run_speed = 160;
+        Self {
+            registry,
+            catalog,
+            id,
+        }
+    }
+
+    fn npc(&mut self) -> &mut SpawnedNpc {
+        self.registry.npcs.get_mut(&self.id).unwrap()
+    }
+
+    fn put(&mut self, abnormality: u32) {
+        let catalog = self.catalog.clone();
+        let by = super::events::Applied {
+            catalog: &catalog,
+            now: Instant::now(),
+            source: 1,
+            caster: None,
+        };
+        assert!(
+            !self
+                .npc()
+                .apply_abnormality(abnormality, 60_000, by)
+                .is_empty()
+        );
+    }
+
+    fn attacker(&mut self) -> crate::damage::Attacker {
+        let catalog = self.catalog.clone();
+        let sheet = self.npc().stat_sheet(Instant::now(), &catalog);
+        let key = self.npc().template.key;
+        crate::damage::Attacker::npc(key.hunting_zone_id, key.template_id, 1, 100.0, false)
+            .with_stats(&sheet)
+    }
+
+    fn defence(&mut self) -> (f64, f64) {
+        let (defender, _) = self
+            .registry
+            .defender(WorldSpace::Shared(5), self.id, [0.0; 3])
+            .unwrap();
+        (
+            crate::damage::defence(&defender, 0.0),
+            defender.critical_resist,
+        )
+    }
+
+    fn effects(&mut self) -> super::NpcEffects {
+        let catalog = self.catalog.clone();
+        self.npc().current_effects(Instant::now(), &catalog)
+    }
+}
+
+#[test]
+fn abnormalities_change_every_combat_stat_of_a_monster() {
+    // The common monster: critical factor 30, resistance 180, power 1.5; strength 40, balance 150.
+    let mut monster = Afflicted::new(
+        9,
+        502,
+        r#"[
+            {"Id":3,"DurationMs":60000,"StatEffects":[{"Type":3,"Method":3,"Value":1.5}]},
+            {"Id":4,"DurationMs":60000,"StatEffects":[{"Type":4,"Method":3,"Value":0.88}]},
+            {"Id":41,"DurationMs":60000,"StatEffects":[{"Type":4,"Method":3,"Value":0.9}]},
+            {"Id":5,"DurationMs":60000,"StatEffects":[{"Type":5,"Method":4,"Value":0.67}]},
+            {"Id":6,"DurationMs":60000,"StatEffects":[{"Type":6,"Method":2,"Value":10.0}]},
+            {"Id":7,"DurationMs":60000,"StatEffects":[{"Type":7,"Method":2,"Value":-25.0}]},
+            {"Id":8,"DurationMs":60000,"StatEffects":[{"Type":8,"Method":3,"Value":2.0}]},
+            {"Id":9,"DurationMs":60000,"StatEffects":[{"Type":9,"Method":3,"Value":2.0}]},
+            {"Id":19,"DurationMs":60000,"StatEffects":[{"Type":19,"Method":2,"Value":0.5}]},
+            {"Id":24,"DurationMs":60000,"StatEffects":[{"Type":24,"Method":3,"Value":0.85}]},
+            {"Id":45,"DurationMs":60000,"StatEffects":[{"Type":45,"Method":3,"Value":0.8}],
+             "TooltipValues":[{"EffectType":45,"Value":0.8}]}
+        ]"#,
+    );
+    let own = monster.attacker();
+    assert_eq!(
+        (own.attack, own.critical_factor, own.critical_power),
+        (100.0, 30.0, 1.5)
+    );
+    assert_eq!(monster.defence(), (1_000.0, 180.0));
+    for id in [3, 6, 19] {
+        monster.put(id);
+    }
+    let fierce = monster.attacker();
+    assert_eq!(
+        (fierce.attack, fierce.critical_factor, fierce.critical_power),
+        (150.0, 40.0, 2.0)
+    );
+    // 12% and 10% of the monster's own defence, not 10% of what is left. Single precision
+    // makes a cut a trace deeper, and only whole points count.
+    monster.put(4);
+    assert_eq!(monster.defence().0, 879.0);
+    for id in [41, 7] {
+        monster.put(id);
+    }
+    assert_eq!(monster.defence(), (779.0, 155.0));
+
+    let catalog = monster.catalog.clone();
+    for (id, stat, before, after) in [
+        (8, crate::stat_sheet::Stat::Impact, 40.0, 80.0),
+        (9, crate::stat_sheet::Stat::Balance, 150.0, 300.0),
+    ] {
+        let value = |monster: &mut Afflicted| {
+            let sheet = monster.npc().stat_sheet(Instant::now(), &catalog);
+            sheet.get(stat).round()
+        };
+        assert_eq!(value(&mut monster), before);
+        monster.put(id);
+        assert_eq!(value(&mut monster), after);
+    }
+
+    assert_eq!(monster.npc().run_speed(), 160);
+    monster.put(5);
+    monster.put(24);
+    let slowed = monster.effects();
+    assert_eq!((slowed.run_speed, slowed.attack_speed), (Some(107), 0.85));
+    assert!(!slowed.paces_every_skill);
+    monster.npc().effects = slowed;
+    assert_eq!(monster.npc().run_speed(), 107);
+    assert_eq!(monster.npc().walk_speed(), 60, "walking is not slowed");
+    monster.put(45);
+    let slowed = monster.effects();
+    assert_eq!(slowed.attack_speed, 0.65);
+    assert!(slowed.paces_every_skill);
+}
+
+#[test]
+fn stacks_of_a_debuff_add_up_and_end_with_it() {
+    // Hammered stacks three times.
+    let mut monster = Afflicted::new(
+        9,
+        502,
+        r#"[{"Id":10153140,"DurationMs":60000,"StatEffects":[{"Type":4,"Method":3,"Value":0.96}]},
+            {"Id":1,"DurationMs":60000,"StatEffects":[{"Type":4,"Method":2,"Value":-5000.0},
+                                                      {"Type":3,"Method":4,"Value":0.0},
+                                                      {"Type":5,"Method":4,"Value":0.0}]}]"#,
+    );
+    for defence in [960.0, 920.0, 880.0, 880.0] {
+        monster.put(10_153_140);
+        assert!((monster.defence().0 - defence).abs() <= 1.0);
+    }
+    // No stat falls below its least value.
+    monster.put(1);
+    assert_eq!(monster.defence().0, 1.0);
+    assert_eq!(monster.attacker().attack, 1.0);
+    assert_eq!(monster.effects().run_speed, Some(0));
+    for (_, until) in &mut monster.npc().abnormalities {
+        *until = Instant::now();
+    }
+    assert_eq!(monster.defence().0, 1_000.0);
+    assert_eq!(monster.attacker().attack, 100.0);
+}
+
+#[test]
+fn a_bound_monster_neither_chases_nor_walks_home() {
+    let mut monster = Afflicted::new(
+        9,
+        502,
+        r#"[{"Id":300200,"DurationMs":60000,"StatEffects":[{"Type":5,"Method":4,"Value":0.0}]}]"#,
+    );
+    let online = Online::default();
+    let away = [500.0, 0.0, 0.0];
+    let from = monster.npc().xyz;
+    monster.put(300_200);
+    let bound = monster.effects();
+    monster.npc().effects = bound;
+    monster.npc().chase(&online, away, 50.0);
+    assert_eq!(monster.npc().xyz, from);
+    monster.npc().xyz = away;
+    monster.npc().step_home(&online);
+    assert_eq!(monster.npc().xyz, away);
+    monster.npc().effects = Default::default();
+    monster.npc().step_home(&online);
+    assert!(monster.npc().xyz[0] < away[0]);
+}
+
+/// Time Gyre (2% of the maximum HP or a knockdown) and Backstab (a knockdown).
+const ROOTS: &str = r#"[
+    {"Id":501300,"DurationMs":60000,"StatEffects":[{"Type":5,"Method":4,"Value":0.0}]},
+    {"Id":300200,"DurationMs":60000,"StatEffects":[{"Type":5,"Method":4,"Value":0.0}]},
+    {"Id":1,"DurationMs":60000,"Ticks":[{"Resource":"Hp","IntervalMs":1000,"Value":-15.0,"Percent":false}]}]"#;
+
+impl Afflicted {
+    fn held(&mut self) -> Vec<u32> {
+        let now = Instant::now();
+        self.npc().running(now).collect()
+    }
+
+    fn strike(&mut self, damage: i64) {
+        let space = WorldSpace::Shared(5);
+        self.registry
+            .apply_damage(space, self.id, 1, damage)
+            .unwrap();
+    }
+
+    /// What the viewers have not been told yet.
+    fn unsent(&mut self) -> Vec<u32> {
+        let frames = std::mem::take(&mut self.npc().abnormality_frames);
+        frames
+            .iter()
+            .map(|frame| S_ABNORMALITY_END::decode(frame).unwrap().Id)
+            .collect()
+    }
+}
+
+#[test]
+fn enough_damage_ends_a_root() {
+    let mut monster = Afflicted::new(9, 502, ROOTS);
+    // What it took before does not count. The root holds up to 20 of 1,000 HP.
+    monster.strike(100);
+    monster.put(501_300);
+    monster.put(300_200);
+    monster.strike(12);
+    monster.put(501_300);
+    monster.strike(7);
+    assert_eq!(monster.held(), [501_300, 300_200]);
+    monster.strike(1);
+    assert_eq!(monster.held(), [300_200]);
+    assert_eq!(monster.unsent(), [501_300]);
+
+    // Periodic damage counts as well.
+    monster.put(501_300);
+    monster.put(1);
+    let catalog = monster.catalog.clone();
+    for held in [vec![300_200, 501_300, 1], vec![300_200, 1]] {
+        for due in monster.npc().abnormality_ticks.values_mut() {
+            *due = Instant::now();
+        }
+        monster
+            .npc()
+            .expire_abnormalities(&Online::default(), Instant::now(), Some(&catalog));
+        assert_eq!(monster.held(), held);
+    }
+    assert!(monster.unsent().is_empty(), "told with the tick");
+}
+
+#[test]
+fn a_knockdown_ends_roots_and_a_stagger_does_not() {
+    let mut monster = Afflicted::new(9, 502, ROOTS);
+    monster.put(501_300);
+    monster.put(300_200);
+    monster.put(1);
+    let area = tera_datacenter::AreaReaction {
+        basic_rate: 1.0e9,
+        mini_rate: 1.0e9,
+        basic_motion: 2,
+        mini_motion: 1,
+        ..Default::default()
+    };
+    let id = monster.id;
+    for (mini, held) in [(true, vec![501_300, 300_200, 1]), (false, vec![1])] {
+        monster.npc().reaction = None;
+        let push = crate::online::Push {
+            area: &area,
+            id: 1,
+            from: [10.0, 0.0, 0.0],
+            heading: 0,
+            strength: 1.0e9,
+            level: 1,
+            size: None,
+            shift: Default::default(),
+            critical: false,
+            categories: &[],
+        };
+        let mut roll = crate::damage::SplitMix(1);
+        let reaction = monster
+            .registry
+            .react(WorldSpace::Shared(5), id, &push, mini, &mut roll);
+        assert!(reaction.is_some());
+        assert_eq!(monster.held(), held);
+    }
+    // The next abnormality brings the ends along, before it begins.
+    let catalog = monster.catalog.clone();
+    let by = super::events::Applied {
+        catalog: &catalog,
+        now: Instant::now(),
+        source: 1,
+        caster: None,
+    };
+    let frames = monster.npc().apply_abnormality(300_200, 60_000, by);
+    let opcodes: Vec<_> = frames
+        .iter()
+        .map(|frame| u16::from_le_bytes([frame[2], frame[3]]))
+        .collect();
+    assert_eq!(
+        opcodes,
+        [
+            S_ABNORMALITY_END::OPCODE,
+            S_ABNORMALITY_END::OPCODE,
+            S_ABNORMALITY_BEGIN::OPCODE
+        ]
+    );
+}
+
+#[test]
+fn a_monster_that_dies_bound_comes_back_with_its_own_speed() {
+    let mut monster = Afflicted::new(9, 502, ROOTS);
+    monster.put(300_200);
+    let bound = monster.effects();
+    monster.npc().effects = bound;
+    assert_eq!(monster.npc().spawn_packet().RunSpeed, 0);
+    monster.strike(1_000);
+    assert!(!monster.npc().alive);
+    assert_eq!(monster.npc().spawn_packet().RunSpeed, 160);
+}
+
+#[test]
+fn a_boss_refuses_slows_but_not_a_cut_of_its_defence() {
+    // This boss is immune to slows (category 14), not to weakening (1).
+    let mut boss = Afflicted::new(
+        444,
+        7000,
+        r#"[{"Id":101400,"DurationMs":3000,"Property":1,"StatEffects":[{"Type":5,"Method":4,"Value":0.5}]},
+            {"Id":200300,"DurationMs":12000,"Property":1,"StatEffects":[{"Type":4,"Method":3,"Value":0.88}]}]"#,
+    );
+    let mut hit = |id| {
+        let debuff = SkillAbnormality {
+            id,
+            landing: Some((
+                tera_datacenter::AbnormalityLanding {
+                    rate: 100.0,
+                    ..Default::default()
+                },
+                1.0,
+            )),
+            strength: [100.0; 4],
+            shift: Default::default(),
+            source: 1,
+            caster_stats: None,
+            duration_scale: 1.0,
+        };
+        let mut roll = crate::damage::SplitMix(1);
+        let landed = boss.registry.apply_skill_abnormality(
+            WorldSpace::Shared(5),
+            boss.id,
+            &debuff,
+            &mut roll,
+        );
+        !landed.frames.is_empty()
+    };
+    assert!(!hit(101_400));
+    assert!(hit(200_300));
+    assert_eq!(boss.effects().run_speed, Some(160));
+    assert_eq!(boss.defence().0, 879.0);
 }
 
 #[test]

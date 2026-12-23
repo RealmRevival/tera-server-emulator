@@ -6,8 +6,7 @@ use crate::game::landing::{self, Verdict};
 #[derive(Clone, Copy)]
 pub struct SkillAbnormality<'a> {
     pub id: u32,
-    /// How it lands, and the factor for the number of targets; `None` for one that passivities
-    /// add with a chance of their own.
+    /// How it lands, and the factor for the number of targets; `None` lands without a roll.
     pub landing: Option<(tera_datacenter::AbnormalityLanding, f64)>,
     pub strength: [f64; 4],
     pub shift: landing::Shift,
@@ -48,8 +47,7 @@ impl SpawnedNpc {
         );
         if let Some(attack) = &self.active_attack {
             let guard = attack.guard(key);
-            let elapsed = now.saturating_duration_since(attack.started_at);
-            if guard.resists_at(elapsed.as_millis() as i64) {
+            if guard.resists_at(attack.skill_time(now) as i64) {
                 for (resistance, added) in resistance.iter_mut().zip(guard.abnormality_resistance) {
                     *resistance += added;
                 }
@@ -172,7 +170,10 @@ impl NpcRegistry {
         let mut cancelled_attack = None;
         if killed {
             cancelled_attack = npc.die(now);
-        } else if engages {
+        } else if let Some(catalog) = self.catalog.as_deref() {
+            npc.suffer(applied_damage, now, catalog);
+        }
+        if !killed && engages {
             // Periodic damage adds its damage both as aggro
             // and as anger.
             let flat = source.effect.map_or(0.0, |effect| effect.aggro);

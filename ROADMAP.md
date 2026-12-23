@@ -179,7 +179,10 @@ Everything below passes headless or encrypted loopback tests but has not been co
 - [ ] Crystals run headless; confirm attaching, taking out, binding and the loss on death on desktop. Missing: crystal effects 51, 52 (regeneration), 105, 106, 169, 201, 208, 224 and 225, and 102 with condition 18 (critical hits taken), and crystal fusion (contract 70).
 - [ ] The passivities of crystals, item options, randomly drawn enchant effects and masterwork gear, once items carry them. Crystals also need the rule that only the first passivity of a kind works.
 - [ ] The level gap of the critical chance for attacking monsters and between players, and the level compensation of some dungeons.
-- [ ] Such stats for the bosses only GF has (no source), and abnormalities on the power, endurance and critical stats of monsters.
+- [x] Abnormalities on the attack, defence, critical stats, run and attack speed of monsters.
+- [ ] Buffs monsters give themselves with their skills, and changes of their maximum HP.
+- [ ] Knockdowns (condition 2) and damage taken (15, 21) end abnormalities of monsters only, not of players. Debuffs of PvP gear (passivity 156 against players) in duels.
+- [ ] Such stats for the bosses only GF has (no source).
 - [ ] Physical and magical attack and defence of the bosses only GF has (no source).
 - [ ] After #96: the 22 of 40 abnormalities that scale with a stat of the caster and are not in yet (periodic damage, healing, shields, damage multipliers). After #94: attacks with several possible successors (454, the tables hold one).
 - [ ] Masterwork stat bonuses (need state per item), and the base value record the client reads for Mahtnan and Frost Flower gear.

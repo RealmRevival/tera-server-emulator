@@ -77,7 +77,7 @@ pub(super) fn resolve_attack_hit(
     let attacker = catalog.map_or(attack.attacker, |catalog| {
         attack
             .attacker
-            .with_type_stats(&npc.stat_sheet(Instant::now(), catalog))
+            .with_stats(&npc.stat_sheet(Instant::now(), catalog))
     });
     let own_stats = tera_assets::npc_reaction_stats(npc_hz_u16, npc_template_id);
     // The hit as the struck player sees it, and as the attacker does.

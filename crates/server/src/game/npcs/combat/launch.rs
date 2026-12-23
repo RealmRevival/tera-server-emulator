@@ -117,7 +117,17 @@ impl SpawnedNpc {
         if skill.attack_range <= 0.0 || skill.fallbacks.range {
             record_fallback(NpcReason::MissingAttackRange);
         }
-        let duration_ms = skill.duration_ms.clamp(600, 10_000);
+        // The pace is fixed here: a later debuff slows the next skill.
+        let key = self.template.key;
+        let keeps_pace =
+            tera_assets::npc_skill_keeps_pace(key.hunting_zone_id, key.template_id, raw_skill_id);
+        let speed = if keeps_pace && !self.effects.paces_every_skill {
+            1.0
+        } else {
+            self.effects.attack_speed
+        };
+        let paced = |ms: u64| (ms as f32 / speed).round() as u64;
+        let duration_ms = paced(skill.duration_ms.clamp(600, 10_000));
         let attacker = crate::damage::Attacker::npc(
             self.template.key.hunting_zone_id,
             self.template.key.template_id,
@@ -153,7 +163,7 @@ impl SpawnedNpc {
             );
             stages.push((stage_offset, dest, wire_seqs));
             let stage_ms = skill.stage_durations_ms.get(index).copied().unwrap_or(0);
-            let stage_ms = stage_ms.clamp(0, 60_000) as u64;
+            let stage_ms = paced(stage_ms.clamp(0, 60_000) as u64);
             // The clips' own pace, along the straight way to the stage's end.
             for (time, share) in tera_datacenter::SkillAnimSeq::pacing(seqs, stage_ms as f32) {
                 motion.push((
@@ -179,7 +189,7 @@ impl SpawnedNpc {
             .impacts
             .iter()
             .map(|impact| NpcImpact {
-                at: now + Duration::from_millis(impact.delay_ms.max(0) as u64),
+                at: now + Duration::from_millis(paced(impact.delay_ms.max(0) as u64)),
                 damage,
                 power: impact.power,
                 areas: impact
@@ -197,7 +207,7 @@ impl SpawnedNpc {
             .collect();
         if impacts.is_empty() && damage > 0 {
             impacts.push(NpcImpact {
-                at: now + Duration::from_millis(skill.hit_delay_ms),
+                at: now + Duration::from_millis(paced(skill.hit_delay_ms)),
                 damage,
                 power: 0.0,
                 areas: vec![SkillArea {
@@ -236,6 +246,7 @@ impl SpawnedNpc {
                 blockable_all_around,
                 action_id,
                 started_at: now,
+                speed,
                 attacker,
                 type_factors,
                 impacts,
@@ -278,7 +289,7 @@ impl SpawnedNpc {
             Heading: npc_heading,
             TemplateId: npc_template_id,
             SkillId: skill_id,
-            Speed: 1.0,
+            Speed: speed,
             ProjectileSpeed: 1.0,
             ActionId: action_id,
             EffectScale: 1.0,

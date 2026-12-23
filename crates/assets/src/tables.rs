@@ -50,6 +50,7 @@ tables! {
     NPC_BLOCKABLE_ALL_AROUND => "combat/npc/blockable_all_around.tsv",
     NPC_CRITICAL => "combat/npc/critical.tsv",
     NPC_ELITE_TIERS => "combat/npc/elite_tiers.tsv",
+    NPC_FIXED_SPEED_SKILLS => "combat/npc/fixed_speed_skills.tsv",
     NPC_REACTION_GUARDS => "combat/npc/reaction_guards.tsv",
     NPC_REACTION_STATS => "combat/npc/reaction_stats.tsv",
     NPC_REPEAT_RESISTANCE => "combat/npc/repeat_resistance.tsv",

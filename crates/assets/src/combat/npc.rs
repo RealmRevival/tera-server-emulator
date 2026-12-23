@@ -170,23 +170,35 @@ pub fn npc_anger_rates(hunting_zone_id: u16, template_id: u32) -> [f64; 3] {
 pub fn npc_blockable_all_around(hunting_zone_id: u16, template_id: u32, skill_id: u32) -> bool {
     static TABLE: OnceLock<HashSet<(u16, u32, u32)>> = OnceLock::new();
     TABLE
-        .get_or_init(|| {
-            rows(crate::tables::NPC_BLOCKABLE_ALL_AROUND)
-                .flat_map(|row| {
-                    let (zone, template) = (row.get(0), row.get(1));
-                    row.text(2)
-                        .split(',')
-                        .map(|skill| {
-                            let skill = skill.parse().unwrap_or_else(|_| {
-                                panic!("{}:{}: invalid skill", row.name, row.line)
-                            });
-                            (zone, template, skill)
-                        })
-                        .collect::<Vec<_>>()
-                })
-                .collect()
-        })
+        .get_or_init(|| skills_by_template(crate::tables::NPC_BLOCKABLE_ALL_AROUND))
         .contains(&(hunting_zone_id, template_id, skill_id))
+}
+
+/// Whether an NPC skill keeps its pace whatever the attack speed of the NPC
+/// (`combat/npc/fixed_speed_skills.tsv`).
+pub fn npc_skill_keeps_pace(hunting_zone_id: u16, template_id: u32, skill_id: u32) -> bool {
+    static TABLE: OnceLock<HashSet<(u16, u32, u32)>> = OnceLock::new();
+    TABLE
+        .get_or_init(|| skills_by_template(crate::tables::NPC_FIXED_SPEED_SKILLS))
+        .contains(&(hunting_zone_id, template_id, skill_id))
+}
+
+/// The `(zone, template, skill)` keys of a table that lists skills per template.
+fn skills_by_template(table: crate::tables::Table) -> HashSet<(u16, u32, u32)> {
+    rows(table)
+        .flat_map(|row| {
+            let (zone, template) = (row.get(0), row.get(1));
+            row.text(2)
+                .split(',')
+                .map(|skill| {
+                    let skill = skill
+                        .parse()
+                        .unwrap_or_else(|_| panic!("{}:{}: invalid skill", row.name, row.line));
+                    (zone, template, skill)
+                })
+                .collect::<Vec<_>>()
+        })
+        .collect()
 }
 
 /// HP bar count of a boss gauge (`combat/boss_gauge_layers.tsv`), when it has more than one.

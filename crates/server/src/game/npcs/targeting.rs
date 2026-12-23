@@ -318,7 +318,7 @@ impl NpcRegistry {
         );
         Some((
             self.catalog.as_deref().map_or(defender, |catalog| {
-                defender.with_type_stats(&npc.stat_sheet(Instant::now(), catalog))
+                defender.with_stats(&npc.stat_sheet(Instant::now(), catalog))
             }),
             crate::damage::Direction::from_positions(npc.xyz, npc.heading, attacker),
         ))

@@ -622,8 +622,11 @@ pub(super) async fn resolve_skill_hits(
         visit.combat.target_bars.show(outcome.npc_id);
         if struck {
             notices.send(visit, outcome.npc_id, &mut frames);
-            let target_triggers =
-                catalog.passive_target_abnormalities_on_hit(&active_passivities, skill_categories);
+            let target_triggers = catalog.passive_target_abnormalities_on_hit(
+                &active_passivities,
+                skill_categories,
+                Some(outcome.template.size),
+            );
             if !target_triggers.is_empty() {
                 let mut roll =
                     crate::damage::SplitMix((u64::from(hit_id) << 32) ^ outcome.npc_id ^ skill_id);
@@ -631,30 +634,30 @@ pub(super) async fn resolve_skill_hits(
                     if prob < 1.0 && crate::damage::Roll::unit(&mut roll) >= f64::from(prob) {
                         continue;
                     }
-                    let begin = npcs
-                        .lock()
-                        .apply_skill_abnormality(
-                            space,
-                            outcome.npc_id,
-                            &crate::npcs::SkillAbnormality {
-                                id: abn_id,
-                                landing: None,
-                                strength,
-                                shift: Default::default(),
-                                source: visit.game_id(),
-                                caster_stats: Some(&sheet),
-                                duration_scale: applied_duration(abn_id),
-                            },
-                            &mut roll,
-                        )
-                        .frames;
-                    if !begin.is_empty() {
+                    // It lands by the ordinary rate and runs its own time; what changes the
+                    // abnormalities of the skill does not count.
+                    let landed = npcs.lock().apply_skill_abnormality(
+                        space,
+                        outcome.npc_id,
+                        &crate::npcs::SkillAbnormality {
+                            id: abn_id,
+                            landing: Some((Default::default(), 1.0)),
+                            strength,
+                            shift: Default::default(),
+                            source: visit.game_id(),
+                            caster_stats: Some(&sheet),
+                            duration_scale: 1.0,
+                        },
+                        &mut roll,
+                    );
+                    if !landed.frames.is_empty() {
                         afflicted.push((outcome.template.key, abn_id));
                     }
-                    for frame in begin {
+                    for frame in landed.frames {
                         visit.broadcast_npc_viewers(outcome.npc_id, &frame);
                         frames.push(frame);
                     }
+                    frames.extend(landed.notice);
                 }
             }
             let is_detonate = skill_categories

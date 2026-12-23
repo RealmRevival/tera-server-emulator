@@ -85,6 +85,10 @@ impl SpawnedNpc {
         self.combat_ai.reset();
         self.abnormalities.clear();
         self.abnormality_levels.clear();
+        self.abnormality_damage.clear();
+        self.abnormality_frames.clear();
+        // It comes back with its own speed and pace.
+        self.effects = Default::default();
         self.abnormality_follow_ups.clear();
         self.shield = Default::default();
         self.abnormality_ticks.clear();

@@ -580,14 +580,22 @@ impl RuntimeCatalog {
         gain
     }
 
-    /// Target abnormalities applied on hit (`LinkedEffect`, type 156).
+    /// Abnormalities a hit puts on its target of `size`, a player without one (`LinkedEffect`,
+    /// type 156). Those of PvP gear need a player.
     pub fn passive_target_abnormalities_on_hit(
         &self,
         passivities: &[i32],
         categories: &[i32],
+        size: Option<crate::NpcSize>,
     ) -> Vec<(u32, f32)> {
+        let meant = |id: &i32| {
+            self.passivities
+                .get(id)
+                .is_some_and(|effect| effect.mob_size.is_none_or(|wanted| wanted.includes(size)))
+        };
+        let passivities: Vec<_> = passivities.iter().copied().filter(meant).collect();
         self.passive_abnormality_triggers(
-            passivities,
+            &passivities,
             categories,
             tera_assets::effects::PassivityEffectType::LinkedEffect,
             25,
@@ -817,8 +825,21 @@ mod tests {
         let more = [8, 9, 10, 11, 12];
         assert!((catalog.passive_skill_range_scale(&more, &[8047]) - 1.25).abs() < 1e-6);
         assert_eq!(
-            catalog.passive_target_abnormalities_on_hit(&more, &[1001]),
+            catalog.passive_target_abnormalities_on_hit(&more, &[1001], None),
             vec![(21120, 1.0)]
+        );
+        // Stagnant Tide is meant for players alone.
+        let mut tide = passive(14, 156, 4, 18_806.0, 25, None);
+        tide.mob_size = Some(crate::PassiveTarget::Player);
+        catalog.passivities.insert(14, tide);
+        let brought = |size| {
+            catalog
+                .passive_target_abnormalities_on_hit(&[14], &[], size)
+                .len()
+        };
+        assert_eq!(
+            (brought(Some(crate::NpcSize::Large)), brought(None)),
+            (0, 1)
         );
         assert!((catalog.passive_skill_threat_scale(&more, &[1017]) - 2.0).abs() < 1e-6);
         assert!((catalog.passive_skill_heal_scale(&more, &[7018]) - 1.2).abs() < 1e-6);

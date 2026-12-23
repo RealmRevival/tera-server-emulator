@@ -42,12 +42,29 @@ impl SpawnedNpc {
         }
     }
 
+    /// Run speed after abnormalities.
     pub(super) fn run_speed(&self) -> i16 {
+        self.effects
+            .run_speed
+            .unwrap_or_else(|| self.own_run_speed(Instant::now()))
+    }
+
+    /// Whether an abnormality leaves the NPC no run speed, which ends its run.
+    fn is_bound(&mut self, online: &Online) -> bool {
+        let bound = self.run_speed() <= 0;
+        if bound {
+            self.stop_moving(online);
+        }
+        bound
+    }
+
+    /// Run speed before abnormalities, anger included.
+    pub(super) fn own_run_speed(&self, now: Instant) -> i16 {
         let base = match self.template.run_speed {
             1.. => self.template.run_speed,
             _ => NPC_RUN_SPEED,
         };
-        self.angry_run_speed(base, Instant::now())
+        self.angry_run_speed(base, now)
     }
 
     /// Sends a move from `from` toward `dest`. The destination is where the current movement
@@ -110,6 +127,9 @@ impl SpawnedNpc {
     /// One run step toward the spawn point; on arrival the NPC faces its spawn heading and
     /// returns to peace.
     pub(super) fn step_home(&mut self, online: &Online) {
+        if self.is_bound(online) {
+            return;
+        }
         let from = self.xyz;
         let remaining = dist_sq_3d(from, self.spawn_xyz).sqrt();
         let speed = self.run_speed();
@@ -142,6 +162,9 @@ impl SpawnedNpc {
 
     /// One run step of a scripted move toward `dest`; returns whether the NPC arrived.
     pub(super) fn step_to(&mut self, online: &Online, dest: [f32; 3]) -> bool {
+        if self.is_bound(online) {
+            return false;
+        }
         let from = self.xyz;
         let remaining = dist_sq_3d(from, dest).sqrt();
         let speed = self.run_speed();
@@ -335,6 +358,9 @@ impl SpawnedNpc {
         if horizontal <= 1.0 {
             return;
         }
+        if self.is_bound(online) {
+            return;
+        }
         let speed = self.run_speed();
         let remaining = (horizontal - attack_range * 0.85).max(1.0);
         let toward = |distance: f32| {
@@ -396,6 +422,9 @@ impl SpawnedNpc {
     }
 
     pub(super) fn flee(&mut self, online: &Online, target: [f32; 3], remaining: f32) -> f32 {
+        if self.is_bound(online) {
+            return 0.0;
+        }
         let from = self.xyz;
         if dist_sq_2d(from, target) > 1.0 {
             self.heading = heading_toward(target, from);

@@ -148,8 +148,7 @@ impl NpcRegistry {
             attacker.template.size,
         );
         let stats = catalog.as_deref().map_or(hit.stats, |catalog| {
-            hit.stats
-                .with_type_stats(&attacker.stat_sheet(now, catalog))
+            hit.stats.with_stats(&attacker.stat_sheet(now, catalog))
         });
         let Some(target) = self
             .npcs
@@ -217,6 +216,11 @@ impl NpcRegistry {
             left.min((target.hp - floor).max(0))
         };
         target.hp -= applied;
+        if target.hp > 0
+            && let Some(catalog) = catalog.as_deref()
+        {
+            target.suffer(applied, now, catalog);
+        }
         if let Ok(frame) = (S_EACH_SKILL_RESULT {
             Source: hit.attacker,
             Target: hit.target,

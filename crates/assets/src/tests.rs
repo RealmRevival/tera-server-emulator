@@ -98,6 +98,9 @@ fn abnormality_rules_the_client_data_lacks() {
     assert_eq!(abnormality_stat_link(200_302, 1003), Some((1003, -0.2)));
     assert_eq!(abnormality_stat_link(200_302, 1004), Some((1003, -0.2)));
     assert_eq!(abnormality_stat_link(200_302, 4), None);
+    // Some attacks of Kylos keep their pace whatever slows it.
+    assert!(npc_skill_keeps_pace(982, 3000, 1114));
+    assert!(!npc_skill_keeps_pace(982, 3000, 1101));
     // Hammered cuts them by a share of the physical attack.
     assert_eq!(abnormality_stat_link(10_153_142, 1004), Some((1001, -0.1)));
     // Periodic damage does not read links yet.
@@ -376,6 +379,16 @@ fn abnormality_rules_and_effect_parameters() {
         abnormality_rule(u32::MAX),
         &AbnormalityRule::default(),
         "unlisted"
+    );
+    // Time Gyre ends at 2% of the holder's HP or with a knockdown, one abnormality at 49,800 HP.
+    let gyre = abnormality_rule(501_300);
+    assert!(gyre.counts_damage() && gyre.cancelled_by(CancelCondition::Reaction, &[KNOCKDOWN]));
+    assert!(!gyre.ended_by_damage(19, 1_000) && gyre.ended_by_damage(20, 1_000));
+    assert!(!traverse.counts_damage());
+    // Thulsa's Shade counts as one of the newer bosses.
+    assert_eq!(
+        npc_reaction_stats(3054, 3006),
+        npc_reaction_stats(3041, 1000)
     );
     let variation =
         |id, effect, value| abnormality_effect_rule(id, effect, value).map(|rule| rule.variation);

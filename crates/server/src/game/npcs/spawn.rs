@@ -124,6 +124,8 @@ impl NpcRegistry {
                 work_origin,
                 abnormalities: Vec::new(),
                 abnormality_levels: HashMap::new(),
+                abnormality_damage: HashMap::new(),
+                abnormality_frames: Vec::new(),
                 abnormality_follow_ups: Vec::new(),
                 shield: Default::default(),
                 abnormality_ticks: HashMap::new(),

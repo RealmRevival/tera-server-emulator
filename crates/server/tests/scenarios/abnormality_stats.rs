@@ -355,3 +355,167 @@ async fn a_linked_debuff_lowers_a_monsters_resistance_by_a_share_of_the_casters(
     drop(client);
     server.await.unwrap();
 }
+
+/// A player's debuffs on a monster it fights: the monster runs and strikes slower, and takes
+/// more damage.
+#[tokio::test]
+async fn debuffs_slow_a_monster_and_its_attacks_and_open_its_defence() {
+    let temp = tempfile::tempdir().unwrap();
+    let db = empty_inventory_fixture(&temp.path().join("test.db"));
+    let write = |name: &str, text: &str| std::fs::write(temp.path().join(name), text).unwrap();
+    write(
+        "npcs.tsv",
+        "header\n9\t92\t31\t1\t100000000\t1\t0\tHunter\t0\t0\t0\t0\t0\t0\t0\t1000\t0\n",
+    );
+    write(
+        "gameplay.json",
+        r#"{"Npcs":[{"Npc":{"HuntingZoneId":9,"TemplateId":92},"Name":"Hunter","Level":1,
+             "MaxHp":100000000,"Behavior":{"Aggressive":true,"AggroRadius":900.0,"LeashRange":3000.0,
+             "AttackRange":100.0,"AttackCooldownMs":300},
+             "Spawns":[{"ZoneId":5,"X":16900.0,"Y":1253.0,"Z":-4410.0}]}]}"#,
+    );
+    write(
+        "npc_skills.json",
+        r#"[{"HuntingZoneId":9,"TemplateId":92,"Skills":[{"SkillId":1101,"DurationMs":600,
+             "AttackRange":100.0,"Impacts":[{"DelayMs":200,"Power":10.0,"Areas":[{"Radius":150.0}]}]}]}]"#,
+    );
+    write(
+        "abnormalities.json",
+        r#"[{"Id":900,"DurationMs":60000,"StatEffects":[{"Type":4,"Method":3,"Value":0.8},
+              {"Type":5,"Method":4,"Value":0.5},{"Type":24,"Method":3,"Value":0.5}]}]"#,
+    );
+    write(
+        "player_skills.json",
+        r#"[{"TemplateId":10101,"SkillId":10100,"AttackRange":900.0,"AttackAngle":360.0,
+             "StageDurationsMs":[100],"TargetAbnormalities":[{"AbnormalityId":900,"DelayMs":0}],
+             "Impacts":[{"DelayMs":0,"Power":100000.0,"Areas":[{"Radius":900.0,"Angle":360.0,"Atk":1.0}]}]}]"#,
+    );
+    let mut catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
+    catalog
+        .load_gameplay_rules(&temp.path().join("gameplay.json"))
+        .unwrap();
+    let (address, server) = host_test_world(db, Arc::new(catalog), None, 1).await;
+    let mut client = TestClient::connect(address, "first", 1).await;
+    let hunter = client.receive_next::<S_SPAWN_NPC>().await;
+    let speed = hunter.RunSpeed;
+    let chase = client.receive_next::<S_NPC_LOCATION>().await;
+    assert_eq!((chase.GameId, chase.Speed), (hunter.GameId, speed));
+
+    client.send(cast(10100)).await;
+    let plain = client.receive_next::<S_EACH_SKILL_RESULT>().await;
+    assert_eq!(
+        client.receive_next::<S_ABNORMALITY_BEGIN>().await.Target,
+        hunter.GameId
+    );
+    // The next steps are at half the speed.
+    loop {
+        let step = client.receive_next::<S_NPC_LOCATION>().await;
+        if step.MoveType == 0 && step.Speed != speed {
+            assert_eq!(step.Speed, speed / 2);
+            break;
+        }
+    }
+    client.send(cast(10100)).await;
+    let opened = client.receive_next::<S_EACH_SKILL_RESULT>().await;
+    // 1,000 defence, then 800; a critical hit counts twice.
+    let worth = |hit: &S_EACH_SKILL_RESULT| hit.Value as f64 / if hit.Crit { 2.0 } else { 1.0 };
+    let gain = worth(&opened) / worth(&plain);
+    assert!((gain - 1.25).abs() < 0.01, "{gain}");
+
+    // Its attack takes 1,200 ms instead of 600 and strikes after 400 instead of 200.
+    let stage = loop {
+        let stage = client.receive_next::<S_ACTION_STAGE>().await;
+        if stage.GameId == hunter.GameId {
+            break stage;
+        }
+    };
+    let started = tokio::time::Instant::now();
+    assert_eq!(stage.Speed, 0.5);
+    let hit = client.receive_next::<S_EACH_SKILL_RESULT>().await;
+    assert_eq!(hit.Source, hunter.GameId);
+    assert!(started.elapsed() >= Duration::from_millis(300));
+    client.receive_next::<S_ACTION_END>().await;
+    assert!(started.elapsed() >= Duration::from_millis(1_000));
+    drop(client);
+    server.await.unwrap();
+}
+
+/// Passivities of glyphs land like any debuff: a boss immune to them stays free.
+#[tokio::test]
+async fn glyph_debuffs_reach_ordinary_monsters_but_no_immune_boss() {
+    const GLYPHS: [u32; 3] = [22100, 22030, 21100];
+    for (npc, lands) in [("9\t92", true), ("444\t7000", false)] {
+        let temp = tempfile::tempdir().unwrap();
+        let db = empty_inventory_fixture(&temp.path().join("test.db"));
+        let write = |name: &str, text: &str| std::fs::write(temp.path().join(name), text).unwrap();
+        let grants: Vec<_> = (1..=4)
+            .map(|id| {
+                format!(
+                    r#"{{"SkillId":{id},"RequiredLevel":1,"Race":-1,"Gender":-1,"IsActive":false,"AutoLearn":true}}"#
+                )
+            })
+            .collect();
+        write(
+            "class_skills.json",
+            &format!(r#"{{"0":[{}]}}"#, grants.join(",")),
+        );
+        // Numbing, Slowing and Binding, and Stagnant Tide, which is for players only.
+        write(
+            "passivities.json",
+            r#"[
+                {"Id":1,"Type":156,"Method":4,"Value":22100.0,"Condition":25,"SkillCategory":1013},
+                {"Id":2,"Type":156,"Method":4,"Value":22030.0,"Condition":25,"SkillCategory":1013},
+                {"Id":3,"Type":156,"Method":4,"Value":21100.0,"Condition":25,"SkillCategory":1013},
+                {"Id":4,"Type":156,"Method":4,"Value":18806.0,"Condition":25,"MobSize":"Player"}]"#,
+        );
+        write(
+            "abnormalities.json",
+            r#"[
+                {"Id":22100,"DurationMs":60000,"Kind":41601,"Property":1,"StatEffects":[{"Type":24,"Method":3,"Value":0.6}]},
+                {"Id":22030,"DurationMs":60000,"Kind":41604,"Property":1,"StatEffects":[{"Type":5,"Method":4,"Value":0.5}]},
+                {"Id":21100,"DurationMs":60000,"Kind":41602,"Property":1,"StatEffects":[{"Type":5,"Method":4,"Value":0.0}]},
+                {"Id":18806,"DurationMs":60000,"Kind":13006,"Property":1,"StatEffects":[{"Type":5,"Method":4,"Value":0.5}]}]"#,
+        );
+        write(
+            "player_skills.json",
+            r#"[{"TemplateId":10101,"SkillId":10100,"Categories":[1013],"AttackRange":300.0,"AttackAngle":360.0,
+                 "DamageMultiplier":1.0,"StageDurationsMs":[100]}]"#,
+        );
+        write(
+            "npcs.tsv",
+            &format!("header\n{npc}\t31\t1\t100000000\t1\t0\tTarget\n"),
+        );
+        write(
+            "spawns.tsv",
+            &format!("header\n5\t{npc}\t16300\t1253\t-4410\n"),
+        );
+        let catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
+        let (address, server) = host_test_world(db, Arc::new(catalog), None, 1).await;
+        let mut client = TestClient::connect(address, "first", 1).await;
+        client.receive_next::<S_SPAWN_NPC>().await;
+        client.send(cast(10100)).await;
+        let (mut begun, mut refused) = (Vec::new(), Vec::new());
+        loop {
+            let frame = client.read().await;
+            match field_u16(&frame, 2).unwrap() {
+                opcode::S_ABNORMALITY_BEGIN => {
+                    begun.push(S_ABNORMALITY_BEGIN::decode(&frame).unwrap().Id as u32);
+                }
+                opcode::S_ABNORMALITY_FAIL => {
+                    refused.push(S_ABNORMALITY_FAIL::decode(&frame).unwrap().Id);
+                }
+                opcode::S_ACTION_END => break,
+                _ => {}
+            }
+        }
+        let all = GLYPHS.to_vec();
+        let expected = if lands {
+            (all, Vec::new())
+        } else {
+            (Vec::new(), all)
+        };
+        assert_eq!((begun, refused), expected);
+        drop(client);
+        server.await.unwrap();
+    }
+}
