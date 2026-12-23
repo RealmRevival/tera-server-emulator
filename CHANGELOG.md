@@ -14,6 +14,7 @@ All notable changes to the TERA emulator. The format follows [Keep a Changelog](
 
 ### Fixed
 - "Reset all instances" no longer gives back the dungeon entries of the day.
+- Shots strike only targets they can reach, and each target once.
 
 ## [0.5.1-alpha] - 2026-12-23
 

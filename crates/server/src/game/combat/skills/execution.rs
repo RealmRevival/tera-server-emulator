@@ -1154,24 +1154,29 @@ pub(in crate::game::combat) async fn play_skill(
             .and_then(|skill| skill.shot_leaves_ms)
             .filter(|_| launched_at.is_none());
         let mut impact_hits = Vec::new();
+        // An arrow has flown as far as its target stands from where it left.
+        let shot_from = |leaves: Duration| {
+            let active = visit.combat.active_skill.as_ref();
+            active.and_then(|active| active.motion.place(leaves))
+        };
         for mut impact in impacts {
             let area = impact.reach.areas.iter().find(|area| area.is_aimed());
             let Some((leaves_ms, area)) = shot.zip(area.copied()) else {
-                impact_hits.extend(
-                    hit_targets
-                        .iter()
-                        .map(|&target| (impact.clone(), target, launched_at)),
-                );
+                // Locks strike as many targets as the area allows.
+                let struck = hit_targets.iter().take(impact.reach.max_targets.max(1));
+                impact_hits
+                    .extend(struck.map(|&target| (impact.clone(), target, origin, launched_at)));
                 continue;
             };
             // Once the arrow has left it lands, whatever its archer does next.
             let leaves = Duration::from_millis(scale_ms(leaves_ms as i32, speed).max(0) as u64);
             impact.reach.areas = Arc::default();
             impact.reach.explicit_only = true;
+            let from = shot_from(leaves).unwrap_or(xyz);
             impact_hits.extend(
                 shot_targets(&npcs, visit, &area, aim, &cast)
                     .into_iter()
-                    .map(|target| (impact.clone(), target, Some(now_tokio + leaves))),
+                    .map(|target| (impact.clone(), target, Some(from), Some(now_tokio + leaves))),
             );
         }
         for (
@@ -1181,6 +1186,7 @@ pub(in crate::game::combat) async fn play_skill(
                 spec,
             },
             target,
+            origin,
             launched_at,
         ) in impact_hits
         {

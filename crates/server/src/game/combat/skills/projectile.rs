@@ -46,9 +46,36 @@ pub(super) fn aim_projectile(
         .min_by(|(_, a), (_, b)| a.total_cmp(b))
 }
 
+/// How far beside an arrow's way a body may stand that the client named: it has moved since (an
+/// emulator choice).
+const CROSSHAIR_ALLOWANCE: f32 = 50.0;
+/// How far apart the arrows of one shot may fly, as the cosine of 30 degrees (an emulator
+/// choice).
+const ARROWS_APART: f32 = 0.866;
+
+/// The directions of a shot's arrows: to the crosshair, or ahead when it names no place.
+fn arrow_ways(crosshair: &Crosshair, xyz: [f32; 3], heading: i16) -> Vec<[f32; 2]> {
+    let mut ways: Vec<[f32; 2]> = crosshair
+        .ends
+        .iter()
+        .filter_map(|end| {
+            let (x, y) = (end[0] - xyz[0], end[1] - xyz[1]);
+            let length = x.hypot(y);
+            (length > 1.0).then(|| [x / length, y / length])
+        })
+        .collect();
+    if let Some(&[x, y]) = ways.first() {
+        ways.retain(|way| way[0] * x + way[1] * y >= ARROWS_APART);
+    } else {
+        let facing = crate::game::hit_area::facing(heading);
+        ways.push([facing.cos(), facing.sin()]);
+    }
+    ways
+}
+
 /// Whom a shot with this `area` strikes: the targets the client's crosshair found, as many as
-/// the area allows, unless a wall hides them. A shot nobody aimed strikes the first on its way
-/// (an emulator choice).
+/// the area allows, if they stand on the way there and no wall hides them. A shot nobody aimed
+/// strikes the first on its way (an emulator choice).
 pub(super) fn shot_targets(
     npcs: &WorldNpcs,
     visit: &Visit,
@@ -59,8 +86,22 @@ pub(super) fn shot_targets(
     let space = visit.world_space();
     let most = area.max_targets.max(1) as usize;
     let Aim { xyz, heading, dest } = aim;
+    let opponent = duels::opponent_body(visit);
     let mut targets = match &cast.shot_at {
-        Some(named) => named.clone(),
+        Some(crosshair) => {
+            let ways = arrow_ways(crosshair, xyz, heading);
+            let registry = npcs.lock();
+            let on_its_way = |&target: &u64| {
+                ways.iter().any(|&way| match opponent {
+                    Some((id, body)) if id == target => {
+                        crate::game::hit_area::on_way(body, (xyz, way), CROSSHAIR_ALLOWANCE)
+                    }
+                    _ => registry.stands_on_way(space, target, (xyz, way), CROSSHAIR_ALLOWANCE),
+                })
+            };
+            let targets = crosshair.targets.iter().copied();
+            targets.filter(on_its_way).collect()
+        }
         None if cast.target != 0 => vec![cast.target],
         None => {
             let (dx, dy) = (dest[0] - xyz[0], dest[1] - xyz[1]);
@@ -83,6 +124,9 @@ pub(super) fn shot_targets(
     targets.retain(|&target| {
         registry
             .hit_body(space, target)
+            .or(opponent
+                .filter(|&(id, _)| id == target)
+                .map(|(_, body)| body))
             .is_none_or(|body| crate::game::hit_area::in_sight(space.zone_id(), area, xyz, body))
     });
     targets.truncate(most);

@@ -111,6 +111,13 @@ pub(super) fn opponent_in_areas(
         .then(|| (position(opponent), opponent.heading))
 }
 
+/// The duel opponent and its body.
+pub(super) fn opponent_body(visit: &Visit) -> Option<(u64, Body)> {
+    let online = visit.online().lock();
+    let opponent = online.duel_opponent(visit.character().Id)?;
+    Some((opponent.game_id(), body(position(opponent))))
+}
+
 /// The duel opponent when it stands on a projectile's path, and how far the projectile flies.
 pub(super) fn opponent_in_path(
     visit: &Visit,

@@ -23,7 +23,23 @@ async fn start_requested(
     play_skill(db, catalog, npcs, visit, cast).await
 }
 
-/// The targets a shot's request names, without the caster and without repeats.
+/// What the crosshair of a request to shoot found.
+fn crosshair(
+    visit: &Visit,
+    named: impl Iterator<Item = u64>,
+    endpoints: &[SkillEndpoint],
+) -> Crosshair {
+    Crosshair {
+        targets: others(visit, named),
+        ends: endpoints
+            .iter()
+            .map(|end| [end.X, end.Y, end.Z])
+            .filter(|&end| is_valid_coord(end))
+            .collect(),
+    }
+}
+
+/// The targets a request names, without the caster and without repeats.
 fn others(visit: &Visit, named: impl Iterator<Item = u64>) -> Vec<u64> {
     let mut seen = HashSet::new();
     named
@@ -165,13 +181,11 @@ pub async fn dispatch(
         }
         opcode::C_START_INSTANCE_SKILL => {
             let req = C_START_INSTANCE_SKILL::decode(packet)?;
-            let shot_at = others(visit, req.Targets.iter().map(|target| target.GameId));
-            let target = shot_at.first().copied().unwrap_or(0);
-            let dest = req
-                .Endpoints
-                .iter()
-                .find(|p| is_valid_coord([p.X, p.Y, p.Z]))
-                .map_or([req.X, req.Y, req.Z], |p| [p.X, p.Y, p.Z]);
+            let named = req.Targets.iter().map(|target| target.GameId);
+            let shot_at = crosshair(visit, named, &req.Endpoints);
+            let target = shot_at.targets.first().copied().unwrap_or(0);
+            let dest = shot_at.ends.first().copied();
+            let dest = dest.unwrap_or([req.X, req.Y, req.Z]);
             start_requested(
                 db,
                 catalog,
@@ -214,13 +228,11 @@ pub async fn dispatch(
         }
         opcode::C_START_COMBO_INSTANT_SKILL => {
             let req = C_START_COMBO_INSTANT_SKILL::decode(packet)?;
-            let shot_at = others(visit, req.Targets.iter().map(|target| target.GameId));
-            let target = shot_at.first().copied().unwrap_or(0);
-            let dest = req
-                .Endpoints
-                .iter()
-                .find(|p| is_valid_coord([p.X, p.Y, p.Z]))
-                .map_or([req.X, req.Y, req.Z], |p| [p.X, p.Y, p.Z]);
+            let named = req.Targets.iter().map(|target| target.GameId);
+            let shot_at = crosshair(visit, named, &req.Endpoints);
+            let target = shot_at.targets.first().copied().unwrap_or(0);
+            let dest = shot_at.ends.first().copied();
+            let dest = dest.unwrap_or([req.X, req.Y, req.Z]);
             start_requested(
                 db,
                 catalog,
@@ -248,13 +260,9 @@ pub async fn dispatch(
             if !visit.locks_on_for(&catalog, Some(skill_template(req.SkillId))) {
                 locked.clear();
             }
-            let mut targets: Vec<u64> = req
-                .Targets
-                .iter()
-                .map(|t| t.GameId)
-                .filter(|id| *id != 0 && (locked.is_empty() || locked.contains(id)))
-                .collect();
-            targets.dedup();
+            let named = req.Targets.iter().map(|target| target.GameId);
+            let mut targets = others(visit, named);
+            targets.retain(|id| locked.is_empty() || locked.contains(id));
             let fired = targets.iter().filter(|target| locked.contains(target));
             visit.combat.fired_locks = FiredLocks {
                 action_id: 0,

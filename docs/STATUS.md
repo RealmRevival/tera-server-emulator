@@ -182,6 +182,7 @@ Only desktop testers mark checkboxes. Source keys stay in Markdown comments. Unr
 
 ## Shots (2026-12-22)
 
+- Whom a request names is checked: once each, on the way to the crosshair, in sight, no more than the area allows. Scenarios name one target twenty times, enemies behind and beside the archer, and let the archer jump back 350 units while the arrow flies. Sight is not covered by a scenario, since tests have no terrain.
 - Catalog format 111 keeps the areas without an angle of shots and lock-on shots (`SkillArea::is_aimed`) and when a shot leaves (`ShotLeavesMs`, 4,749 rows). Of 5,743 attack rows without a strike 1,057 are left; most only launch projectiles or lead to other skills.
 - Tests cover the extraction, a target that is not the nearest, an arrow through two of three targets, a miss, a target out of range and an arrow that lands after its archer rolled away. Headless only: that the desktop client names its targets follows from the layout of the request.
 
