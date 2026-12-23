@@ -654,6 +654,7 @@ impl CombatState {
             self.reaction_ends,
             self.edge.deadline(),
             self.runemarks.deadline(),
+            self.weak_direction.as_ref().map(|weak| weak.deadline()),
         ]
         .into_iter()
         .flatten()

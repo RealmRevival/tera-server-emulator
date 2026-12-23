@@ -924,11 +924,16 @@ impl Visit {
         self.active_abnormalities()
             .into_iter()
             .filter(|&(id, _)| !self.catalog.abnormality_stats(id).infinite)
-            // A Fusion does not stay open without the elements, and what comes with runemarks not
-            // without them; neither are kept.
+            // A Fusion does not stay open without the elements, a buff that shows the weak side of
+            // a monster is nothing without that, and what comes with runemarks not without them.
+            // None of them is kept.
             .filter(|&(id, _)| {
-                let effect = AbnormalityEffectType::ElementsReady;
-                !self.catalog.abnormality_has_effect(id, effect)
+                let effects = [
+                    AbnormalityEffectType::ElementsReady,
+                    AbnormalityEffectType::WeakDirection,
+                ];
+                let mut effects = effects.into_iter();
+                !effects.any(|effect| self.catalog.abnormality_has_effect(id, effect))
                     && !tera_assets::comes_with_runemarks(id)
             })
             .map(|(id, left_ms)| SavedAbnormality {

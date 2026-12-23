@@ -99,6 +99,14 @@ impl NpcRegistry {
         })
     }
 
+    /// Whether a living NPC has abnormality `id`.
+    pub fn carries(&self, space: WorldSpace, npc_id: u64, id: u32) -> bool {
+        self.npcs.get(&npc_id).is_some_and(|npc| {
+            let mut held = npc.abnormalities.iter();
+            npc.space == space && npc.alive && held.any(|&(carried, _)| carried == id)
+        })
+    }
+
     pub fn npc_position(&self, space: WorldSpace, npc_id: u64) -> Option<[f32; 3]> {
         let npc = self.npcs.get(&npc_id)?;
         (npc.space == space && npc.alive).then_some(npc.xyz)

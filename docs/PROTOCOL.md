@@ -324,7 +324,7 @@ Read from the client's own handlers; no desktop run has confirmed it.
 | `S_DIRECTION_WEAKNESS_BEGIN` (`33400`) | `u64` target at +4, `i32` abnormality at +12, `i16` middle of the arc at +16 as a heading seen from the target, `i16` half its width at +18, `i32` picture at +20, a byte at +24 that is 1 when the arc does not turn with the target, `i32` hit cylinder at +25 (0 for the whole body) |
 | `S_DIRECTION_WEAKNESS_END` (`38385`) | `u64` target at +4, `i32` abnormality at +12 |
 
-The first one follows `S_ABNORMALITY_BEGIN` or `S_ABNORMALITY_REFRESH` of the buff, the second one its `S_ABNORMALITY_END`. Only the Archer gets them.
+The first one follows `S_ABNORMALITY_BEGIN` or `S_ABNORMALITY_REFRESH` of the buff, the second one its `S_ABNORMALITY_END`. Only the Archer gets them. When a new weak side takes the place of one that is open, the second one for the old monster comes first. The first one is sent again after an `S_SPAWN_NPC` of its monster.
 
 ## Resisted abnormalities (2026-12-22)
 

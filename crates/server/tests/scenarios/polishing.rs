@@ -50,9 +50,9 @@ const FILES: [(&str, &str); 7] = [
         "player_skills.json",
         r#"[{"TemplateId":10101,"SkillId":10100,"Categories":[1018],"PhysicalFactor":1.0,"StageDurationsMs":[100],
              "Impacts":[{"DelayMs":0,"Power":10.0,"Areas":[{"Radius":300.0,"Angle":360.0,"Atk":1.0}]}]},
-            {"TemplateId":10101,"SkillId":40900,"Categories":[1004],"IsNonDamaging":true,"CooldownMs":1500,"StageDurationsMs":[50],
+            {"TemplateId":10101,"SkillId":40900,"Categories":[1004],"IsNonDamaging":true,"CooldownMs":60000,"StageDurationsMs":[50],
              "SelfAbnormalities":[{"AbnormalityId":501,"DelayMs":0}]},
-            {"TemplateId":10101,"SkillId":40930,"Categories":[1004],"IsNonDamaging":true,"CooldownMs":1500,"StageDurationsMs":[50],
+            {"TemplateId":10101,"SkillId":40930,"Categories":[1004],"IsNonDamaging":true,"CooldownMs":60000,"StageDurationsMs":[50],
              "SelfAbnormalities":[{"AbnormalityId":501,"DelayMs":0}]},
             {"TemplateId":10101,"SkillId":50100,"Categories":[1],"IsNonDamaging":true,"StageDurationsMs":[50],
              "SelfAbnormalities":[{"AbnormalityId":500,"DelayMs":0}]}]"#,
@@ -112,6 +112,17 @@ async fn settle(client: &mut TestClient) -> Vec<Vec<u8>> {
         }
         frames.push(bytes);
     }
+}
+
+/// Ends every cooldown, and returns once the server says so. The skills of this world cool down
+/// for a minute, so that no step has to come in time.
+async fn cool_down(client: &mut TestClient) {
+    let line = C_CHAT {
+        Channel: 0,
+        Message: "/@clearcool".into(),
+    };
+    client.send(line).await;
+    client.receive_next::<S_DECREASE_COOLTIME_SKILL>().await;
 }
 
 fn find<P: Packet>(frames: &[Vec<u8>]) -> Option<P> {
@@ -393,7 +404,7 @@ async fn options_replace_skills_and_change_only_at_rest() {
     open(&mut client, UNLOCK).await;
     client.send(unlock(21)).await;
     refused(&settle(&mut client).await, COOLING);
-    tokio::time::sleep(Duration::from_millis(1_600)).await;
+    cool_down(&mut client).await;
 
     for effect in [22, 21] {
         open(&mut client, UNLOCK).await;
@@ -428,7 +439,7 @@ async fn options_replace_skills_and_change_only_at_rest() {
     client.send(change(22, true)).await;
     let frames = settle(&mut client).await;
     refused(&frames, COOLING);
-    tokio::time::sleep(Duration::from_millis(1_600)).await;
+    cool_down(&mut client).await;
     // ... nor turned on.
     client.send(change(21, false)).await;
     assert!(changed(&settle(&mut client).await).is_some());
@@ -459,6 +470,7 @@ async fn options_replace_skills_and_change_only_at_rest() {
     assert_eq!(find::<S_PLAYER_STAT_UPDATE>(&latest).unwrap().PowerBonus, 0);
     assert_eq!(db.lock().skill_polishing(1).unwrap().active(102), None);
 
+    cool_down(&mut client).await;
     hit(&mut client).await;
     client.send(change(21, true)).await;
     let frames = settle(&mut client).await;
@@ -690,7 +702,7 @@ async fn a_replacing_skill_pays_the_cooldown_of_its_chain_itself() {
     let id = |skill: u32| (1u64 << 28) | u64::from(skill);
     assert_eq!(
         (started.SkillId, started.Milliseconds),
-        (id(REPLACING), 1_500)
+        (id(REPLACING), 60_000)
     );
     assert_ne!(started.SkillId, id(LEARNED));
     client.send(cast(REPLACING as _)).await;

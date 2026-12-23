@@ -125,6 +125,7 @@ pub fn sync_world_npcs_with(
             });
         }
     }
+    frames.extend(visit.weak_side_seen(&seen)?);
     npcs.lock().forget_projectiles(visit.character().Id, &seen);
     if !villagers.is_empty() {
         frames.push(S_WORLD_QUEST_VILLAGER_INFO { Npcs: villagers }.encode()?);

@@ -126,6 +126,8 @@ pub(crate) struct AbnormalityEntry {
     #[serde(default)]
     charge_speed: Option<f32>,
     #[serde(default)]
+    weak_arc: Option<f32>,
+    #[serde(default)]
     stamina_on_begin: i32,
     #[serde(default)]
     stamina_share_on_begin: f32,
@@ -460,10 +462,11 @@ impl RuntimeCatalog {
     }
 
     /// The category of the skills for which abnormality `id` opens a weak side on a monster
-    /// (effect 357).
-    pub fn abnormality_weak_direction(&self, id: u32) -> Option<i32> {
+    /// (effect 357), and how many degrees wide that is.
+    pub fn abnormality_weak_direction(&self, id: u32) -> Option<(i32, f32)> {
         let effect = tera_assets::effects::AbnormalityEffectType::WeakDirection;
-        self.effect_value(id, effect).map(|value| value as i32)
+        let category = self.effect_value(id, effect)? as i32;
+        Some((category, self.abnormalities.get(&id)?.weak_arc?))
     }
 
     fn effect_value(

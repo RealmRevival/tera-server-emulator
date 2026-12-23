@@ -477,7 +477,8 @@ pub(super) async fn resolve_skill_hits(
             }
             let begun = std::mem::take(&mut notices.begun);
             notices.send(visit, target_id, &mut frames);
-            if let Some((at, ..)) = npcs.lock().npc_body(space, target_id) {
+            let place = npcs.lock().npc_position(space, target_id);
+            if let Some(at) = place {
                 let target = (target_id, at);
                 frames.extend(visit.receive_from_debuffs(&catalog, &begun, target, &mut roll)?);
             }
@@ -578,17 +579,10 @@ pub(super) async fn resolve_skill_hits(
         let weakness = stood
             .as_ref()
             .and_then(|&(at, ..)| visit.finds_weakness((target_id, at), skill_categories));
-        found_weakness = found_weakness.or(weakness);
         if weakness.is_some() || crate::skill_effects::strikes_from_behind(&skill_effects, contact)
         {
-            let back = crate::damage::Direction::Back;
-            if let Some(attack) = &mut attack_ctx {
-                attack.direction = back;
-                attack.weak_side = weakness.is_some();
-            }
-            if let Some((_, direction)) = &mut defender {
-                *direction = back;
-            }
+            let weak = weakness.is_some();
+            weak_direction::turn_to_back(attack_ctx.as_mut(), defender.as_mut(), weak);
         }
         let (damage, ep_damage, is_crit) = if let Some((defender, direction)) = defender {
             let mut attacker = crate::damage::Attacker::player(
@@ -706,6 +700,10 @@ pub(super) async fn resolve_skill_hits(
         visit.combat.pve_dealt_at = Some(tokio::time::Instant::now());
         // The caster's summons go after what the caster strikes.
         npcs.lock().note_owner_target(char_id, outcome.npc_id);
+        // A strike that does nothing leaves the weak side open.
+        if outcome.applied_damage > 0 {
+            found_weakness = found_weakness.or(weakness);
+        }
         if outcome.landed {
             landed = true;
             struck_ids.push(outcome.npc_id);

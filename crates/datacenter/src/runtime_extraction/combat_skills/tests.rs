@@ -500,6 +500,41 @@ fn npc_skills_give_to_their_caster_and_its_side() {
 }
 
 #[test]
+fn a_weak_side_is_as_wide_as_the_picture_of_the_client() {
+    let effect = |kind: &'static str| node("AbnormalityEffect", kind, Vec::new());
+    let doc = tree(node(
+        "DataCenter",
+        "",
+        vec![
+            node(
+                "Abnormality",
+                "",
+                vec![
+                    node(
+                        "Abnormal",
+                        "id=1 time=8000",
+                        vec![effect("type=357 method=3 value=335")],
+                    ),
+                    node(
+                        "Abnormal",
+                        "id=2 time=8000",
+                        vec![effect("type=352 method=0 value=1")],
+                    ),
+                ],
+            ),
+            node(
+                "DirectionalWeakPointEffectData",
+                "class=Archer",
+                vec![node("EffectCondition", "index=0 range=30", Vec::new())],
+            ),
+        ],
+    ));
+    let list = serde_json::to_value(abnormalities(&doc).unwrap()).unwrap();
+    let widths = [0, 1].map(|index| list[index]["WeakArc"].as_f64());
+    assert_eq!(widths, [Some(30.0), None]);
+}
+
+#[test]
 fn abnormalities_without_an_effect_keep_their_duration() {
     let doc = tree(node(
         "DataCenter",

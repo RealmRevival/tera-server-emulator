@@ -190,6 +190,7 @@ pub async fn tick(
         frames.push(frame);
     }
 
+    frames.extend(visit.watch_weak_side(&npcs, now)?);
     if visit.combat.edge.run_out(now) {
         frames.push(visit.build_stat_update().encode()?);
     }

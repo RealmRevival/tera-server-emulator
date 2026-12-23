@@ -83,6 +83,7 @@ mod token_shops;
 mod trades;
 mod travel;
 mod vanguard;
+mod weak_side;
 mod work_outcomes;
 mod world_content;
 mod world_interactions;

@@ -230,6 +230,7 @@ Everything below passes headless or encrypted loopback tests but has not been co
 - [ ] Overcharge of charged skills, and the passive skills that strengthen it (14081, 16026).
 - [ ] A free line before every attack of a monster, not only of those that shoot: whether walls shelter from the others too.
 - [x] Weak points for the Archer (Find Weakness).
+- [ ] The last strike of Binding Scythes, for which the hits of the Reaper on a chained target are counted (abnormality effect 174).
 - [ ] Weak points in duels, and the Archer passives 16090 to 16093 (Weakness Exploited), which nobody can learn yet.
 - [ ] Blocks by the punches of the Brawler, with perfect blocks (Concentrate, Pugilism Mastery).
 - [ ] Reclamation of the Valkyrie.
