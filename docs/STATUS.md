@@ -1,5 +1,9 @@
 # Research & Implementation Status
 
+## Learned passive skills (2026-12-23)
+
+- An encrypted scenario learns two ranks of a passive, forgets them, changes the level and starts a new session, with a granted passive that is learned as well. With the real catalog, an ignored test learns all 106 passives one at a time: no stat moves by more than 35% or 20 points. The end of a passive learned for some days has no test of its own. Unverified on desktop.
+
 ## Travel (2026-12-22)
 
 - Teleport scrolls (catalog format 75 adds the `Teleport` effect of item skills): the region question, the 10 s cast and the teleport run headless; the scroll is taken together with the arrival. Encrypted scenarios cover a broken-off cast, a forged destination, the cooldown and the Safe Haven rules. No desktop run yet.

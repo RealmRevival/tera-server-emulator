@@ -267,6 +267,11 @@ pub(crate) fn skills(doc: &Document) -> io::Result<HashMap<i32, Vec<SkillGrant>>
             && (class >= 0 || race >= 0)
         {
             let is_active = row.flag("isActive");
+            // Passives of a system that enhances Slayers and Archers, which the server does not
+            // know: nobody learns them. Some repeat others that are learned.
+            if !is_active && row.text("learnType").trim() == "classEnhance" {
+                return;
+            }
             let level = row.number("level") as i32;
             let cost = row.number("cost");
             let prev_skill_id = u64::from(row.number("prevSkillId"));

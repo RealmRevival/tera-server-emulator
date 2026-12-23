@@ -139,6 +139,53 @@ impl RuntimeCatalog {
             .is_none_or(|skill| skill.is_active)
     }
 
+    /// The passive skills that work for a character: those granted at its level and those of
+    /// `learned` it is high enough for, each once and at its current rank. A higher rank takes
+    /// the place of the ranks before it.
+    pub fn passive_skills(
+        &self,
+        class: i32,
+        level: i32,
+        template: u32,
+        (race, gender): (i32, i32),
+        learned: &[u64],
+    ) -> Vec<u64> {
+        let mut passives: Vec<u64> = self
+            .granted_skills(class, level, template, race, gender)
+            .into_iter()
+            .filter_map(|(id, active)| (!active).then_some(id))
+            .collect();
+        let mut previous = HashMap::new();
+        for skill in [class, -1]
+            .into_iter()
+            .filter_map(|class| self.class_skills.get(&class))
+            .flatten()
+            .filter(|skill| !skill.is_active)
+            .filter(|skill| skill.race < 0 || skill.race == race)
+            .filter(|skill| skill.gender < 0 || skill.gender == gender)
+        {
+            if skill.prev_skill_id != 0 {
+                previous.insert(skill.skill_id, skill.prev_skill_id);
+            }
+            if skill.required_level <= level
+                && learned.contains(&skill.skill_id)
+                && !passives.contains(&skill.skill_id)
+            {
+                passives.push(skill.skill_id);
+            }
+        }
+        let mut replaced = std::collections::HashSet::new();
+        for mut id in &passives {
+            while let Some(rank) = previous.get(id)
+                && replaced.insert(*rank)
+            {
+                id = rank;
+            }
+        }
+        passives.retain(|id| !replaced.contains(id));
+        passives
+    }
+
     pub fn granted_skills(
         &self,
         class: i32,

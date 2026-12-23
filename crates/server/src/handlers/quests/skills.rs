@@ -35,9 +35,15 @@ pub async fn skills(
             .collect(),
     };
     let mut frames = vec![list.encode()?];
-    frames.extend(crate::inventory::lifetimes::skill_periods(db, visit).await?);
-    frames.extend(visit.locked_category_notices()?);
     visit.startable = Some(Startable::of(&catalog, visit, &current));
+    frames.extend(crate::inventory::lifetimes::skill_periods(db.clone(), visit).await?);
+    frames.extend(visit.locked_category_notices()?);
+    let owner = visit.character().Id;
+    let learned = with_database(db, move |store| {
+        store.learned_skills(owner).map_err(io::Error::other)
+    })
+    .await?;
+    frames.extend(visit.update_learned(learned)?);
     Ok(frames)
 }
 

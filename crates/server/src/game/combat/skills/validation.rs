@@ -264,7 +264,7 @@ pub(super) fn prepare_cast(
     // resetting Leaping Slash category 13006).
     if let Some(skill) = skill_info.as_ref() {
         let reset_categories =
-            catalog.passive_cooldown_reset_categories(&visit.granted_passives(), &skill.categories);
+            catalog.passive_cooldown_reset_categories(&visit.passive_skills(), &skill.categories);
         if !reset_categories.is_empty() {
             let mut cleared = Vec::new();
             visit.combat.skill_cooldowns.retain(|&cd_skill_id, queue| {

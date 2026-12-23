@@ -369,3 +369,92 @@ async fn level_up_announces_granted_skills_so_the_client_fills_the_hotbar() {
     drop(client);
     server.await.unwrap();
 }
+
+#[tokio::test]
+async fn learned_passives_work_once_at_their_current_rank() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("test.db");
+    let db = test_store(&path);
+    let skill = |id: u32, level: i32, more: &str| {
+        format!(
+            r#"{{"SkillId":{id},"IsActive":false,"RequiredLevel":{level},"Race":-1,"Gender":-1,"Cost":1{more}}}"#
+        )
+    };
+    let skills = [
+        skill(500, 1, r#","AutoLearn":false"#),
+        skill(501, 3, r#","AutoLearn":false,"PrevSkillId":500"#),
+        skill(502, 1, r#","AutoLearn":true"#),
+    ];
+    // Maximum HP: 100, then 300, and 7 for the granted one.
+    let passive = |id: u32, hp: u32| {
+        format!(r#"{{"Id":{id},"Type":1,"Method":2,"Value":{hp}.0,"Condition":0}}"#)
+    };
+    let passives = [passive(500, 100), passive(501, 300), passive(502, 7)];
+    for (name, data) in [
+        (
+            "class_skills.json",
+            format!(r#"{{"0":[{}]}}"#, skills.join(",")),
+        ),
+        ("passivities.json", format!("[{}]", passives.join(","))),
+    ] {
+        std::fs::write(temp.path().join(name), data).unwrap();
+    }
+    // The granted one stands among the learned ones as well.
+    rusqlite::Connection::open(&path)
+        .unwrap()
+        .execute_batch(
+            "UPDATE characters SET level=3,money=100;
+             INSERT INTO character_learned_skills (character_id,skill_id) VALUES (1,502);",
+        )
+        .unwrap();
+    let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
+    let (address, server) = host_test_world(db.clone(), catalog, None, 2).await;
+    let mut client = TestClient::connect(address, "first", 1).await;
+    let learn = |id: u32| C_SKILL_LEARN_REQUEST {
+        Id: id,
+        ..Default::default()
+    };
+    async fn max_hp(client: &mut TestClient) -> i64 {
+        client.receive_next::<S_PLAYER_STAT_UPDATE>().await.MaxHp
+    }
+    client.send(learn(500)).await;
+    let first = max_hp(&mut client).await;
+    // The second rank takes the place of the first.
+    client.send(learn(501)).await;
+    assert_eq!(max_hp(&mut client).await, first + 200);
+    let say = |text: &str| C_CHAT {
+        Message: text.into(),
+        Channel: 0,
+    };
+    client.send(say("/@forget_skill 501")).await;
+    assert_eq!(max_hp(&mut client).await, first);
+    client.send(say("/@forget_skill 500")).await;
+    let plain = max_hp(&mut client).await;
+    assert_eq!(first, plain + 100);
+    // Forgetting the learned copy leaves the granted one, so nothing changes.
+    client.send(say("/@forget_skill 502")).await;
+    client.send(say("/@learn_skill 501")).await;
+    assert_eq!(max_hp(&mut client).await, plain + 300);
+    drop(client);
+
+    // It works from the start of the next session, and not below its level.
+    let mut client = crate::companions::relog(&db, address, "first", 1).await;
+    client.send(say("/@forget_skill 501")).await;
+    assert_eq!(max_hp(&mut client).await, plain);
+    client.send(say("/@learn_skill 501")).await;
+    assert_eq!(max_hp(&mut client).await, plain + 300);
+    client.send(say("/@level 2")).await;
+    let lower = loop {
+        let stats = client.receive_next::<S_PLAYER_STAT_UPDATE>().await;
+        if stats.Level == 2 {
+            break stats.MaxHp;
+        }
+    };
+    client.send(say("/@forget_skill 501")).await;
+    client.send(learn(500)).await;
+    let result = client.receive_next::<S_SKILL_LEARN_RESULT>().await;
+    assert!(result.Success);
+    assert_eq!(max_hp(&mut client).await, lower + 100);
+    drop(client);
+    server.await.unwrap();
+}

@@ -347,10 +347,10 @@ impl Visit {
         }
     }
 
-    /// Passivities of learned passive skills, `crests`, worn gear with its crystals, and the GM,
+    /// Passivities of granted and learned passive skills, `crests`, worn gear with its crystals, and the GM,
     /// in this order: of those of one kind only the first counts.
     fn passivities(&self, crests: Vec<i32>) -> Vec<i32> {
-        let learned = self.granted_passives().into_iter();
+        let learned = self.passive_skills().into_iter();
         self.catalog.first_of_each_kind(
             learned
                 .filter_map(|id| i32::try_from(id).ok())
@@ -829,21 +829,31 @@ impl Visit {
         Ok(frames)
     }
 
-    /// Passive skills granted to the character at its current level.
-    pub(crate) fn granted_passives(&self) -> Vec<u64> {
+    /// Passive skills the character was granted or learned, at their current ranks.
+    pub(crate) fn passive_skills(&self) -> Vec<u64> {
         let character = self.character();
-        let level = character.Level.max(1);
-        self.catalog
-            .granted_skills(
-                character.Class,
-                level,
-                self.template_id(),
-                character.Race,
-                character.Gender,
-            )
-            .into_iter()
-            .filter_map(|(id, active)| (!active).then_some(id))
-            .collect()
+        self.catalog.passive_skills(
+            character.Class,
+            character.Level.max(1),
+            self.template_id(),
+            (character.Race, character.Gender),
+            &self.stat_inputs.learned,
+        )
+    }
+
+    /// Takes over the skills the character has `learned` now. When they are others than before,
+    /// their passive effects change the stats.
+    pub(crate) fn update_learned(&mut self, learned: Vec<u64>) -> io::Result<Vec<Vec<u8>>> {
+        if self.stat_inputs.learned == learned {
+            return Ok(Vec::new());
+        }
+        let before = self.passive_skills();
+        self.stat_inputs.learned = learned;
+        if self.passive_skills() == before {
+            return Ok(Vec::new());
+        }
+        self.sync_regeneration();
+        self.refresh_stats()
     }
 
     /// Class resource pool at the current level (`combat/resources/stamina.tsv`).

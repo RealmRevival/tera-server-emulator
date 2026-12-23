@@ -341,7 +341,12 @@ async fn left_world(db: &Database, account: &str, id: i32) {
 }
 
 /// Connects once the previous session has let go of the character.
-async fn relog(db: &Database, address: std::net::SocketAddr, account: &str, id: i32) -> TestClient {
+pub(super) async fn relog(
+    db: &Database,
+    address: std::net::SocketAddr,
+    account: &str,
+    id: i32,
+) -> TestClient {
     left_world(db, account, id).await;
     TestClient::connect(address, account, id).await
 }

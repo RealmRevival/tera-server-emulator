@@ -1571,3 +1571,121 @@ async fn a_mana_barrier_takes_damage_after_the_shield_and_ends_when_it_is_empty(
     assert!(!visit.abnormalities.active.contains_key(&503_081));
     assert_eq!(strike(100), (0, full - 800));
 }
+
+/// Every passive skill that somebody has to learn, one at a time: what it changes stays within
+/// reason. Prints the list.
+#[tokio::test]
+#[ignore = "requires a local GF catalog"]
+async fn no_learned_passive_changes_a_character_beyond_reason() {
+    use crate::stat_sheet::Stat;
+    let path = std::env::var_os("TERA_TEST_CATALOG").map(std::path::PathBuf::from);
+    let path = path.unwrap_or_else(|| {
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/game_data")
+    });
+    let catalog = Arc::new(RuntimeCatalog::load(&path).unwrap());
+    const SHEET: [(Stat, &str); 19] = [
+        (Stat::MaxHp, "HP"),
+        (Stat::MaxMp, "MP"),
+        (Stat::Power, "power"),
+        (Stat::Endurance, "endurance"),
+        (Stat::CritFactor, "crit factor"),
+        (Stat::CritResist, "crit resist"),
+        (Stat::Impact, "impact"),
+        (Stat::Balance, "balance"),
+        (Stat::AttackSpeed, "attack speed"),
+        (Stat::RunSpeed, "run speed"),
+        (Stat::PeaceSpeed, "peace speed"),
+        (Stat::CombatSpeed, "combat speed"),
+        (Stat::CritPower, "crit power"),
+        (Stat::PhysicalAttack, "physical attack"),
+        (Stat::MagicalAttack, "magical attack"),
+        (Stat::PhysicalDefence, "physical defence"),
+        (Stat::MagicalDefence, "magical defence"),
+        (Stat::PhysicalPiercing, "physical piercing"),
+        (Stat::PhysicalIgnoreDefence, "physical ignore"),
+    ];
+    let mut checked = 0;
+    for class in 0..13 {
+        let dir = tempfile::tempdir().unwrap();
+        let db = test_store(&dir.path().join("test.db"));
+        let mut visit = select_first(&db, Default::default())
+            .await
+            .unwrap()
+            .unwrap();
+        (visit.state.character.Class, visit.state.character.Level) = (class, 70);
+        visit.catalog = catalog.clone();
+        let categories: std::collections::BTreeSet<Vec<i32>> = catalog
+            .learnable_skills(class, 0, 0)
+            .iter()
+            .chain(&catalog.learnable_skills(class, 4, 1))
+            .filter_map(|skill| {
+                let id = skill.skill_id as u32;
+                [visit.template_id(), 11_001 + class as u32]
+                    .into_iter()
+                    .find_map(|template| catalog.combat.player_skill(template, id))
+            })
+            .map(|skill| skill.categories.clone())
+            .collect();
+        visit.stat_inputs.learned = Vec::new();
+        let before = visit.base_stat_sheet();
+        let known = visit.active_passivity_ids();
+        for skill in catalog.learnable_skills(class, 0, 0) {
+            if skill.is_active {
+                continue;
+            }
+            checked += 1;
+            visit.stat_inputs.learned = vec![skill.skill_id];
+            let sheet = visit.base_stat_sheet();
+            let mut found = Vec::new();
+            for (stat, name) in SHEET {
+                let (was, is) = (before.get(stat), sheet.get(stat));
+                if was != is {
+                    assert!(
+                        was <= 0.0
+                            || (0.9..=1.35).contains(&(is / was))
+                            || (is - was).abs() <= 20.0,
+                        "class {class}, {}: {name} {was} to {is}",
+                        skill.skill_id
+                    );
+                    found.push(format!("{name} {was} to {is}"));
+                }
+            }
+            let ids = visit.active_passivity_ids();
+            let new: Vec<_> = ids.iter().filter(|id| !known.contains(id)).collect();
+            for passive in new
+                .iter()
+                .filter_map(|&&id| catalog.conditional_passive(id))
+            {
+                found.push(format!("{passive:?}"));
+            }
+            for categories in &categories {
+                let costs = visit.skill_costs(categories);
+                let speed = catalog.passive_skill_speed(&ids, categories);
+                assert!((0.5..=1.0).contains(&costs.cooldown), "{}", skill.skill_id);
+                assert!((0.8..=1.35).contains(&speed), "{}", skill.skill_id);
+                if costs.stamina != 0 {
+                    found.push(format!(
+                        "{:?}: stamina {}",
+                        categories.first(),
+                        costs.stamina
+                    ));
+                }
+                for cut in catalog.passive_cooldown_cuts(&ids, categories) {
+                    let from = categories.first();
+                    found.push(format!(
+                        "{from:?}: -{} ms of {}",
+                        cut.milliseconds, cut.category
+                    ));
+                }
+                let resets =
+                    catalog.passive_cooldown_reset_categories(&visit.passive_skills(), categories);
+                if !resets.is_empty() {
+                    found.push(format!("{:?}: resets {resets:?}", categories.first()));
+                }
+            }
+            found.dedup();
+            println!("{class}\t{}\t{}", skill.skill_id, found.join("; "));
+        }
+    }
+    assert!(checked > 80, "{checked}");
+}
