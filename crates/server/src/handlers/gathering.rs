@@ -20,6 +20,7 @@ use crate::{
     handlers::interactions::within_reach,
     inventory,
     npcs::{WorldNpcs, WorldSpace},
+    party::DropOwners,
     persistence::{Database, with_database},
     quests,
     social::system_message,
@@ -34,6 +35,8 @@ const LINGER: f32 = 500.0;
 const LOOK: Duration = Duration::from_secs(1);
 /// How long after its end a gathering that nobody finished still keeps others away.
 const GRACE: Duration = Duration::from_secs(2);
+/// How long a finished one keeps them away while the store takes the points.
+const SETTLING: Duration = Duration::from_secs(60);
 
 static NEXT_ID: AtomicU64 = AtomicU64::new(0x0000_D000_0000_0000);
 
@@ -89,6 +92,12 @@ pub struct Production {
     points: i32,
     /// When they are counted again.
     count_at: Option<Instant>,
+}
+
+impl Production {
+    pub fn deadline(&self) -> Option<Instant> {
+        self.count_at
+    }
 }
 
 fn unix_millis() -> i64 {
@@ -357,6 +366,9 @@ pub fn dispatch(visit: &mut Visit, code: u16, packet: &[u8]) -> io::Result<Vec<V
     {
         return Ok(Vec::new());
     }
+    if is_disturbed(visit) || visit.combat.in_combat() {
+        return system_message("SMT_COLLECTION_COOLTIMED_SKILL", &[]);
+    }
     let id = C_COLLECTION_PICKSTART::decode(packet)?.GameId;
     let location = visit.location();
     if let Some(&node) = visit.gathering.shared.get(&id) {
@@ -436,6 +448,37 @@ fn cancel(visit: &mut Visit, result: i32) -> io::Result<Vec<Vec<u8>>> {
     Ok(frames)
 }
 
+/// Whether the player cannot gather now. A hit that does not stagger is no reason: Unknown, since
+/// the client data does not tell.
+fn is_disturbed(visit: &Visit) -> bool {
+    visit.vitals().hp <= 0
+        || visit.combat.active_skill_id().is_some()
+        || visit.mount_id != 0
+        || visit.flying()
+        || visit.reacting().is_some()
+}
+
+/// Ends the pick of a player who died, was staggered, began a skill or got on a mount.
+pub fn settle(visit: &mut Visit) -> io::Result<Vec<Vec<u8>>> {
+    if visit.gathering.in_progress() && is_disturbed(visit) {
+        return cancel(visit, 0);
+    }
+    Ok(Vec::new())
+}
+
+/// Leaves a node to others at once when its player goes somewhere else or logs out.
+pub(crate) fn let_go(visit: &mut Visit) {
+    let attempt = visit.gathering.attempt.take();
+    if let Some(AttemptTarget::Shared(node)) = attempt.map(|attempt| attempt.target) {
+        let player = visit.character().Id;
+        visit
+            .online()
+            .lock()
+            .nodes
+            .release(node.zone, node.id, player);
+    }
+}
+
 /// Ends the pick when the player leaves the node.
 pub fn on_movement(visit: &mut Visit) -> io::Result<Vec<Vec<u8>>> {
     let location = visit.location();
@@ -506,12 +549,16 @@ fn points_frame(points: i32) -> io::Result<Vec<u8>> {
     .encode()
 }
 
-/// Counts what the account's points grew by while nobody of it was online.
+/// Counts what the account's points grew by while the character was away.
 pub async fn on_login(db: Database, visit: &mut Visit) -> io::Result<Vec<u8>> {
     let owner = visit.character().Id;
     let points = with_database(db, move |store| {
         store
-            .production_points(owner, production_rules(false))
+            .change_production(
+                owner,
+                production_rules(false),
+                production_rules(true).every_s,
+            )
             .map_err(io::Error::other)
     })
     .await?;
@@ -522,14 +569,43 @@ pub async fn on_login(db: Database, visit: &mut Visit) -> io::Result<Vec<u8>> {
     points_frame(points)
 }
 
+/// Counts the time online before a logout.
+pub(crate) fn on_logout(store: &mut tera_database::Store, owner: i32) {
+    let (online, away) = (production_rules(true), production_rules(false));
+    if let Err(error) = store.change_production(owner, online, away.every_s) {
+        tracing::error!("Failed to count production points: {error}");
+    }
+}
+
+/// The points as they are in the store, for the client if they differ from what it knows.
+pub async fn count_points(db: Database, visit: &mut Visit) -> io::Result<Vec<Vec<u8>>> {
+    let owner = visit.character().Id;
+    let points = with_database(db, move |store| {
+        store
+            .production_points(owner, production_rules(true))
+            .map_err(io::Error::other)
+    })
+    .await?;
+    let known = std::mem::replace(
+        &mut visit.production,
+        Production {
+            points,
+            count_at: Some(Instant::now() + next_count()),
+        },
+    );
+    if known.points == points {
+        return Ok(Vec::new());
+    }
+    Ok(vec![points_frame(points)?])
+}
+
 /// How long the points of somebody online stay the same.
 fn next_count() -> Duration {
     Duration::from_secs(production_rules(true).every_s as u64)
 }
 
-/// Shows the nodes for everybody that got near and takes away those that are gone or far, and
-/// tells the client when its production points grow.
-pub async fn look(db: Database, visit: &mut Visit) -> io::Result<Vec<Vec<u8>>> {
+/// Shows the nodes for everybody that got near and takes away those that are gone or far.
+pub fn look(visit: &mut Visit) -> io::Result<Vec<Vec<u8>>> {
     let now = Instant::now();
     visit.gathering.look_at = Some(now + LOOK);
     let (zone, xyz) = visit.location();
@@ -538,25 +614,6 @@ pub async fn look(db: Database, visit: &mut Visit) -> io::Result<Vec<Vec<u8>>> {
         return Ok(Vec::new());
     }
     let mut frames = Vec::new();
-    if visit.production.count_at.is_none_or(|at| at <= now) {
-        let (owner, rules) = (visit.character().Id, production_rules(true));
-        let points = with_database(db, move |store| {
-            store
-                .production_points(owner, rules)
-                .map_err(io::Error::other)
-        })
-        .await?;
-        let before = std::mem::replace(
-            &mut visit.production,
-            Production {
-                points,
-                count_at: Some(now + next_count()),
-            },
-        );
-        if before.points != points {
-            frames.push(points_frame(points)?);
-        }
-    }
     let (near, gone) = {
         let mut online = visit.online().lock();
         let near = online
@@ -638,7 +695,14 @@ async fn finish_shared(
 ) -> io::Result<Vec<Vec<u8>>> {
     let (user, player) = (visit.game_id(), visit.character().Id);
     let kind = node_kind(node.collection).copied();
-    let kind = kind.filter(|_| visit.vitals().hp > 0 && node.in_range(visit.location()));
+    let kind = kind.filter(|_| !is_disturbed(visit) && node.in_range(visit.location()));
+    // Nobody else gets the node while the store takes the points.
+    let now = Instant::now();
+    let kind = kind.filter(|_| {
+        let mut online = visit.online().lock();
+        let until = now + SETTLING;
+        online.nodes.begin(node.zone, node.id, player, now, until) == Some(true)
+    });
     let left = match kind {
         Some(kind) => {
             with_database(db.clone(), move |store| {
@@ -650,7 +714,7 @@ async fn finish_shared(
         }
         None => None,
     };
-    let (now, mut rng) = (Instant::now(), random());
+    let mut rng = random();
     let gift = {
         let mut online = visit.online().lock();
         if left.is_none() {
@@ -665,7 +729,16 @@ async fn finish_shared(
     let (Some(kind), Some(left), Some(gift)) = (kind, left, gift) else {
         let end = finish_packet(user, node.id, 0)?;
         visit.broadcast_space_except(&end);
-        return Ok(vec![end]);
+        let mut frames = vec![end];
+        // Another character of the account may have spent them meanwhile.
+        if kind.is_some() && left.is_none() {
+            frames.extend(count_points(db, visit).await?);
+            frames.extend(system_message(
+                "SMT_YOU_CANT_COLLECTION_NOT_ENOUGH_FATIGUE",
+                &[],
+            )?);
+        }
+        return Ok(frames);
     };
     visit.production.points = left;
     visit.gathering.shared.remove(&node.id);
@@ -689,7 +762,12 @@ async fn finish_shared(
         .encode()?,
         points_frame(left)?,
     ];
-    let (space, owners) = (visit.world_space(), visit.drop_owners());
+    // They are for who gathered them, whatever the party's rule.
+    let owners = DropOwners {
+        players: vec![player],
+        party: None,
+    };
+    let space = visit.world_space();
     let name = visit.character().Name.clone();
     for (index, goods) in unwrap(gift_bags(gift), &mut rng).into_iter().enumerate() {
         // Side by side, so that they do not lie on one spot.
@@ -915,9 +993,10 @@ mod tests {
     struct World {
         db: Database,
         players: Players,
+        parties: party::Parties,
         npcs: WorldNpcs,
         catalog: Arc<RuntimeCatalog>,
-        _temp: tempfile::TempDir,
+        temp: tempfile::TempDir,
     }
 
     impl World {
@@ -938,9 +1017,10 @@ mod tests {
             Self {
                 db,
                 players: Players::default(),
+                parties: party::Parties::default(),
                 npcs: Arc::new(Mutex::new(NpcRegistry::default())),
                 catalog: Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap()),
-                _temp: temp,
+                temp,
             }
         }
 
@@ -950,7 +1030,7 @@ mod tests {
             let visit = Visit::select(
                 self.db.clone(),
                 self.players.clone(),
-                party::Parties::default(),
+                self.parties.clone(),
                 Arc::default(),
                 Arc::default(),
                 account.into(),
@@ -963,9 +1043,7 @@ mod tests {
             visit.gathering = load.await.unwrap();
             assert!(visit.gathering.look_at().is_some());
             let points = on_login(self.db.clone(), &mut visit).await.unwrap();
-            let mut frames = look(self.db.clone(), &mut visit).await.unwrap();
-            // What the client knows is not sent again.
-            assert!(all::<S_FATIGABILITY_POINT>(&frames).is_empty());
+            let mut frames = look(&mut visit).unwrap();
             frames.push(points);
             (visit, frames)
         }
@@ -1049,7 +1127,7 @@ mod tests {
 
         // It is gone for both, also for a client that asks again.
         assert!(pick(&mut alice, node.GameId).is_empty());
-        let frames = look(world.db.clone(), &mut boris).await.unwrap();
+        let frames = look(&mut boris).unwrap();
         let gone = all::<S_DESPAWN_COLLECTION>(&frames);
         assert_eq!((gone[0].GameId, gone[0].Collected), (node.GameId, true));
         assert!(pick(&mut boris, node.GameId).is_empty());
@@ -1101,6 +1179,16 @@ mod tests {
         let frames = world.finish(&mut alice).await;
         assert_eq!(all::<S_COLLECTION_PICKEND>(&frames)[0].Type, 0);
         assert!(all::<S_SPAWN_DROPITEM>(&frames).is_empty() && world.points(1) == 5);
+        // She learns what is left and why nothing came.
+        assert_eq!(all::<S_FATIGABILITY_POINT>(&frames)[0].Points, 5);
+        let few = system_message("SMT_YOU_CANT_COLLECTION_NOT_ENOUGH_FATIGUE", &[]);
+        assert_eq!(frames.last(), few.unwrap().last());
+        assert!(
+            count_points(world.db.clone(), &mut alice)
+                .await
+                .unwrap()
+                .is_empty()
+        );
         // With too few she does not begin.
         drop(alice);
         let at = [node.X + 40.0, node.Y, node.Z];
@@ -1108,6 +1196,91 @@ mod tests {
         assert_eq!(all::<S_FATIGABILITY_POINT>(&frames)[0].Points, 5);
         let few = system_message("SMT_YOU_CANT_COLLECTION_NOT_ENOUGH_FATIGUE", &[]);
         assert_eq!(pick(&mut alice, node.GameId), few.unwrap());
+    }
+
+    #[tokio::test]
+    async fn nobody_gathers_while_busy() {
+        let world = World::new(&[]);
+        let (alice, node) = beside(&world, "first", 1).await;
+        drop(alice);
+        let busy = system_message("SMT_COLLECTION_COOLTIMED_SKILL", &[]).unwrap();
+        type Change = fn(&mut Visit);
+        let mount: Change = |visit| {
+            visit.set_mount(12, 0).unwrap();
+        };
+        let skill: Change = |visit| {
+            crate::combat::play_item_skill(visit, 60_401_100).unwrap();
+        };
+        let death: Change = |visit| {
+            visit.change_vitals(|vitals| vitals.hp = 0).unwrap();
+        };
+        // Each of them ends a pick, and none begins meanwhile.
+        for (change, answer) in [(mount, &busy[..]), (skill, &busy), (death, &[])] {
+            let at = [node.X, node.Y, node.Z];
+            let (mut alice, _) = world.enter("first", 1, at).await;
+            let begun = pick(&mut alice, node.GameId);
+            assert_eq!(all::<S_COLLECTION_PICKSTART>(&begun).len(), 1);
+            assert!(settle(&mut alice).unwrap().is_empty());
+            change(&mut alice);
+            let frames = settle(&mut alice).unwrap();
+            assert_eq!(all::<S_COLLECTION_PICKEND>(&frames)[0].Type, 0);
+            assert!(!alice.gathering.in_progress());
+            assert_eq!(pick(&mut alice, node.GameId), answer);
+        }
+        assert_eq!(world.points(1), 1_500);
+    }
+
+    #[tokio::test]
+    async fn a_logout_leaves_the_node_and_counts_the_time_online() {
+        let world = World::new(&[]);
+        let (mut alice, node) = beside(&world, "first", 1).await;
+        let at = [node.X, node.Y, node.Z];
+        let (mut boris, _) = world.enter("second", 2, at).await;
+        assert_eq!(pick(&mut alice, node.GameId).len(), 1);
+        // Ten minutes online, wherever she was.
+        world
+            .db
+            .lock()
+            .spend_production_points(1, production_rules(true), 0)
+            .unwrap();
+        let path = world.temp.path().join("test.db");
+        let sql = rusqlite::Connection::open(path).unwrap();
+        sql.execute(
+            "UPDATE account_production SET counted_at=counted_at-600",
+            [],
+        )
+        .unwrap();
+        alice.close().await;
+        assert_eq!(
+            all::<S_COLLECTION_PICKSTART>(&pick(&mut boris, node.GameId)).len(),
+            1
+        );
+        let points = "SELECT points FROM account_production WHERE account_name='first'";
+        let points: i32 = sql.query_row(points, [], |row| row.get(0)).unwrap();
+        assert_eq!(points, 1_530);
+    }
+
+    #[tokio::test]
+    async fn a_party_does_not_share_what_one_gathers() {
+        let world = World::new(&[]);
+        let (mut alice, node) = beside(&world, "first", 1).await;
+        let at = [node.X, node.Y, node.Z];
+        let (_boris, _) = world.enter("second", 2, at).await;
+        {
+            let online = world.players.lock();
+            let [leader, member] = [1, 2].map(|id| online.players[&id].clone());
+            let mut parties = world.parties.lock();
+            parties.gm_make_party(leader, vec![member]).unwrap();
+        }
+        assert!(alice.drop_owners().party.is_some());
+        pick(&mut alice, node.GameId);
+        let frames = world.finish(&mut alice).await;
+        let drops = all::<S_SPAWN_DROPITEM>(&frames);
+        assert!(!drops.is_empty());
+        for drop in drops {
+            let owners: Vec<_> = drop.Owners.iter().map(|owner| owner.PlayerId).collect();
+            assert_eq!(owners, [1]);
+        }
     }
 
     #[tokio::test]

@@ -394,6 +394,9 @@ impl Farewell {
     }
 
     fn save(&self, db: &mut tera_database::Store) {
+        if self.phase != VisitPhase::Selected {
+            crate::gathering::on_logout(db, self.id);
+        }
         if self.gold > 0 {
             let gold = crate::npcs::GOLD_ITEM_ID;
             if let Err(e) = db.grant_loot(self.id, gold, self.gold, gold) {
@@ -460,6 +463,7 @@ impl Visit {
     /// Takes the character out of presence and parties and returns what to save.
     fn leave(&mut self) -> Farewell {
         let id = self.state.character.Id;
+        crate::gathering::let_go(self);
         let marks = crate::combat::close_chains(&self.catalog.clone(), self);
         let mut abnormalities = (self.phase != VisitPhase::Selected).then(|| {
             let mut saved = self.abnormalities_to_save();

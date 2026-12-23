@@ -193,12 +193,9 @@ impl Nodes {
         let set = &mut field.sets[node.set];
         set.free.push(node.index);
         let (base, spread) = (set.rule.respawn_s as i32, set.rule.spread_s as i32);
-        // One without a time does not come back.
-        if base > 0 {
-            let seconds = rng.between(base - spread, base + spread).max(1);
-            let at = now + Duration::from_secs(seconds as u64);
-            field.due.push(Reverse((at, node.set)));
-        }
+        let seconds = rng.between(base - spread, base + spread).max(1);
+        let at = now + Duration::from_secs(seconds as u64);
+        field.due.push(Reverse((at, node.set)));
         Some(set.rule.gift)
     }
 }

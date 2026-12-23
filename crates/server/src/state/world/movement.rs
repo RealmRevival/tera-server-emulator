@@ -121,6 +121,7 @@ impl Visit {
         self.fall_last = None;
         self.falling_from = None;
         self.dialogs.leave_space();
+        crate::gathering::let_go(self);
         self.gathering = Gathering::default();
         self.contracts.clear();
         self.follower_tick = None;

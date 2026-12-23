@@ -19,8 +19,7 @@ pub struct NodeSet {
     pub gift: u32,
     /// How many stand at a time.
     pub alive: usize,
-    /// A gathered one comes back after this many seconds, up to `spread_s` sooner or later; with
-    /// 0 it does not.
+    /// A gathered one comes back after this many seconds, up to `spread_s` sooner or later.
     pub respawn_s: u32,
     pub spread_s: u32,
     pub places: Vec<NodePlace>,

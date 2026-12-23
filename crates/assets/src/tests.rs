@@ -795,7 +795,7 @@ fn every_gathering_node_has_places_and_a_gift() {
         .flat_map(|&continent| node_sets(continent))
     {
         assert!((1..=set.places.len()).contains(&set.alive));
-        assert!(set.spread_s < set.respawn_s || set.respawn_s == 0);
+        assert!(set.spread_s < set.respawn_s);
         kinds.insert(set.collection);
         nodes += set.alive;
         places += set.places.len();
