@@ -18,7 +18,7 @@ The server binary owns logging, launcher stdin and Ctrl+C. The tera-server libra
 | `persistence.rs` | Shared database handle and blocking SQLite access used by async handlers. |
 | `npcs/` | Spawn visibility and quest phases, perception, movement, timed attacks, and passive debugging overrides. The registry owns actors and loot by world space. NPC replication checks each session's tracked actors. |
 
-Starter equipment and potions use the built-in loadout and per-character SQLite seed markers. The catalog's NPC population is independent of onboarding. In the launcher, `server.rs` owns the TERA server command line and the status and GM endpoints, and `ipc.rs` owns the client `WM_COPYDATA` broker.
+Starter equipment and potions use the built-in loadout and per-character SQLite seed markers. The catalog's NPC population is independent of onboarding. In the launcher, `server.rs` owns the TERA server command line and the status and GM endpoints, `geometry.rs` owns the background build of terrain and walls, and `ipc.rs` owns the client `WM_COPYDATA` broker.
 
 ### Implemented workspace
 
@@ -66,6 +66,14 @@ Omit `--input` to use `TERA_DATACENTER_PATH` or the default relative client path
 cargo run -p tera-datacenter --release --locked -- build-catalog --input "<client-DataCenter-path>" --output data/game_data
 cargo run -p tera-datacenter --release --locked -- check-catalog --catalog data/game_data
 
+# Terrain, collision and NPC paths of all maps in one step (what the launcher runs; --jobs N limits the threads)
+cargo run -p tera-datacenter --release --locked -- geometry --input "<client-DataCenter-path>" --output data/game_data
+# The same for single maps, written straight into the catalog
+cargo run -p tera-datacenter --release --locked -- terrain --input "<client-DataCenter-path>" --output data/game_data --continent 13
+cargo run -p tera-datacenter --release --locked -- paths --catalog data/game_data --continent 13
+# Which spawns, arrivals and ways home do not fit the geometry
+cargo run -p tera-datacenter --release --locked --example geometry_report -- data/game_data
+
 # Inspection and raw extraction (add --format xml for XML; --sheet selects sheets)
 cargo run -p tera-datacenter --locked -- inspect --input "<client-DataCenter-path>"
 cargo run -p tera-datacenter --release --locked -- extract --input "<client-DataCenter-path>" --output data/extracted-115
@@ -86,6 +94,18 @@ cargo run -p tera-datacenter --release --locked --example benchmark -- --input "
 ```
 
 Point the server at another catalog with `TERA_GAME_DATA_PATH` (for example `data/catalog-115-binary`). `catalog --format binary` produces the packed format directly; `pack --reuse PREVIOUS_BINARY_DIRECTORY` reuses unchanged binary tables.
+
+### Geometry: terrain, collision and NPC paths
+
+`terrain::geometry` builds the set for every continent: `terrain/`, `collision/` and `paths/` with one file each, and `geometry.json` with the format, a fingerprint of the client's map packages (names and sizes), and size and SHA-256 of every file. It works in a folder beside the catalog (`data/game_data.geometry`). A continent counts once its files are whole and listed, so an interrupted run goes on with the next one, and a file that changed since is built again. A package that cannot be read ends the run, since it would leave holes in the maps; one whose contents make no sense is left out and named. The set is finished only if the client's packages are the same at the end.
+
+`install` renames the old set aside, moves the finished one in and then deletes the old one; if a step fails, the old one comes back. Lock files beside the catalog keep a second build out (`game_data.geometry.lock`) and an installation away from a server that runs (`game_data.server.lock`). Folders with files of others are never deleted.
+
+The set does not depend on the catalog format. It is built again when a file format or `REVISION` in `geometry.rs` changes (raise `REVISION` when the same packages give other files) or when the client's packages do. A catalog rebuild moves it along.
+
+In the launcher `geometry.rs` runs the build after the local server has started, on half of the processor's threads at low priority. It needs 3 GB of free space. A finished set is installed before the next start of the local server, never while one runs. Stopping the build turns off `BuildGeometry` in `data/launcher_config.json` until the player continues it, and Remove deletes what an unfinished build keeps. A custom runtime catalog is left alone.
+
+The server runs with any part missing and says in its log what is missing, damaged, of an older format or not made as one set. Without geometry every move passes unchanged. A file that cannot be read counts as missing; a continent with broken collision counts as unknown altogether, since its terrain alone lies below towns and bridges.
 
 ### Runtime catalog generation
 

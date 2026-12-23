@@ -18,6 +18,8 @@ pub struct Settings {
     pub account: String,
     pub client_count: usize,
     pub server_options: OptionValues,
+    /// Build terrain, walls and NPC paths after the server starts; stopping it turns this off.
+    pub build_geometry: bool,
     #[serde(skip)]
     pub root: PathBuf,
     #[serde(skip)]
@@ -37,6 +39,7 @@ impl Default for Settings {
             account: "dev".into(),
             client_count: 1,
             server_options: OptionValues::new(),
+            build_geometry: true,
             root: PathBuf::new(),
             status_port: 7802,
             development: false,

@@ -123,43 +123,67 @@ impl SpawnedNpc {
         }
     }
 
-    /// One run step toward the spawn point; on arrival the NPC faces its spawn heading and
-    /// returns to peace.
+    /// One run step toward the spawn point, around the walls in between; on arrival the NPC
+    /// faces its spawn heading and returns to peace. Without a way home it is put there (an
+    /// emulator choice), since it could not fight or be fought where it stands.
     pub(super) fn step_home(&mut self, online: &Online) {
         if self.is_bound(online) {
             return;
         }
         let from = self.xyz;
-        let remaining = dist_sq_3d(from, self.spawn_xyz).sqrt();
+        let home = self.spawn_xyz;
         let speed = self.run_speed();
         let step = distance_per_tick(speed);
-        let arrived = remaining <= step;
-        self.xyz = if arrived {
-            self.spawn_xyz
-        } else {
-            let ratio = step / remaining;
-            std::array::from_fn(|i| from[i] + (self.spawn_xyz[i] - from[i]) * ratio)
-        };
-        self.xyz =
-            crate::game::terrain::walk_reachable(self.space.zone_id(), from, self.xyz, true).end;
-        self.heading = if arrived {
-            self.spawn_heading
-        } else {
-            heading_toward(from, self.spawn_xyz)
-        };
-        let move_type = if arrived {
-            NPC_MOVE_STOP
-        } else {
-            NPC_MOVE_WALK
-        };
-        self.send_move(online, from, self.spawn_xyz, speed, move_type);
-        if arrived {
+        let next = self.way_home(step);
+        let near = self.path.is_empty() && dist_sq_2d(from, home) <= step * step;
+        let Some((target, end)) = next.filter(|_| !near) else {
+            self.path.clear();
+            self.xyz = home;
+            self.heading = self.spawn_heading;
+            self.send_move(online, from, home, speed, NPC_MOVE_STOP);
             self.returning = false;
             self.set_state(online, NpcStatus::Peace, 0);
-        }
+            return;
+        };
+        self.xyz = end;
+        self.heading = heading_toward(from, target);
+        self.send_move(online, from, target, speed, NPC_MOVE_WALK);
     }
 
-    /// One run step of a scripted move toward `dest`; returns whether the NPC arrived.
+    /// The point the NPC heads for on its way home and where a step of `length` toward it
+    /// ends: straight home, or along a path once something stands in the way.
+    fn way_home(&mut self, length: f32) -> Option<([f32; 3], [f32; 3])> {
+        let (zone, from, home) = (self.space.zone_id(), self.xyz, self.spawn_xyz);
+        let step = |target: [f32; 3]| {
+            let remaining = dist_sq_3d(from, target).sqrt();
+            let ratio = (length / remaining.max(1.0)).min(1.0);
+            let next = std::array::from_fn(|i| from[i] + (target[i] - from[i]) * ratio);
+            let end = crate::game::terrain::walk_reachable(zone, from, next, true).end;
+            (dist_sq_2d(end, next) <= 1.0).then_some((target, end))
+        };
+        if dist_sq_2d(self.path_goal, home) > PATH_GOAL_DRIFT * PATH_GOAL_DRIFT {
+            self.path.clear();
+        }
+        let taken = match self.path.first() {
+            Some(&waypoint) => step(waypoint),
+            None => step(home),
+        };
+        let taken = match taken {
+            Some(taken) => taken,
+            None => {
+                self.path = crate::game::terrain::find_path(zone, from, home)?;
+                self.path_goal = home;
+                step(*self.path.first()?)?
+            }
+        };
+        if self.path.first() == Some(&taken.0) && dist_sq_2d(taken.0, taken.1) <= 1.0 {
+            self.path.remove(0);
+        }
+        Some(taken)
+    }
+
+    /// One run step of a scripted move toward `dest`; returns whether the move is over: the NPC
+    /// arrived, or something stops it.
     pub(super) fn step_to(&mut self, online: &Online, dest: [f32; 3]) -> bool {
         if self.is_bound(online) {
             return false;
@@ -186,7 +210,7 @@ impl SpawnedNpc {
             NPC_MOVE_WALK
         };
         self.send_move(online, from, dest, speed, move_type);
-        arrived
+        arrived || dist_sq_2d(from, self.xyz) < 1.0
     }
 
     /// Peace-state behaviour: periodic ambient speech balloons, plus `RandomMove`
@@ -260,6 +284,12 @@ impl SpawnedNpc {
                 crate::game::terrain::walk_reachable(self.space.zone_id(), from, self.xyz, true)
                     .end;
             self.heading = heading_toward(from, target);
+            if dist_sq_2d(from, self.xyz) < 1.0 {
+                // It stands at a wall: the walk ends here instead of going on against it.
+                self.wander_target = None;
+                self.stop_moving(online);
+                return;
+            }
             self.send_move(online, from, target, speed, NPC_MOVE_WALK);
             return;
         }
@@ -440,5 +470,100 @@ impl SpawnedNpc {
         ];
         self.send_move(online, from, dest, speed, NPC_MOVE_WALK);
         step
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::{NpcRegistry, WorldSpace, tick_bench::player};
+    use super::*;
+    use crate::online::Players;
+    use tera_datacenter::RuntimeCatalog;
+
+    /// A monster at `home` in the walled continent with a player who sees it.
+    fn monster(home: [f32; 3]) -> (NpcRegistry, Players, u64) {
+        let zone = crate::game::terrain::walled_continent();
+        let directory = tempfile::tempdir().unwrap();
+        let rules = directory.path().join("rules.json");
+        let [x, y, z] = home;
+        std::fs::write(
+            &rules,
+            format!(
+                r#"{{"Npcs":[{{"Npc":{{"HuntingZoneId":9,"TemplateId":501}},"MaxHp":1000,
+                "Spawns":[{{"ZoneId":{zone},"X":{x},"Y":{y},"Z":{z}}}]}}]}}"#
+            ),
+        )
+        .unwrap();
+        let mut catalog = RuntimeCatalog::default();
+        catalog.load_gameplay_rules(&rules).unwrap();
+        let mut registry = NpcRegistry::default();
+        registry.ensure_space(WorldSpace::Shared(zone), &catalog);
+        let id = *registry.npcs.keys().next().unwrap();
+        let players = Players::default();
+        let viewer = player(1, zone, [id].into());
+        players.lock().players.insert(1, viewer);
+        (registry, players, id)
+    }
+
+    #[test]
+    fn a_monster_goes_home_around_a_wall() {
+        let (mut registry, players, id) = monster([1_100.0, 0.0, 0.0]);
+        let npc = registry.npcs.get_mut(&id).unwrap();
+        npc.xyz = [900.0, 0.0, 0.0];
+        npc.returning = true;
+        let mut widest = 0.0f32;
+        for _ in 0..200 {
+            let before = npc.xyz;
+            npc.step_home(&players.lock());
+            assert!(dist_sq_2d(before, npc.xyz).sqrt() <= distance_per_tick(npc.run_speed()) + 1.0);
+            widest = widest.max(npc.xyz[1].abs());
+            if !npc.returning {
+                break;
+            }
+        }
+        assert!(!npc.returning && npc.xyz == npc.spawn_xyz);
+        assert!(widest > 200.0, "it went through the wall");
+    }
+
+    #[test]
+    fn a_monster_without_a_way_home_is_put_there() {
+        let (mut registry, players, id) = monster([0.0, 0.0, 0.0]);
+        let npc = registry.npcs.get_mut(&id).unwrap();
+        // Below the floor nothing leads anywhere.
+        npc.xyz = [500.0, 0.0, -200.0];
+        npc.returning = true;
+        npc.step_home(&players.lock());
+        assert!(!npc.returning && npc.xyz == [0.0; 3]);
+    }
+
+    #[test]
+    fn a_wall_ends_scripted_moves_and_walks() {
+        let (mut registry, players, id) = monster([900.0, 0.0, 0.0]);
+        let npc = registry.npcs.get_mut(&id).unwrap();
+        let online = players.lock();
+        let over = (0..50).any(|_| npc.step_to(&online, [1_500.0, 0.0, 0.0]));
+        assert!(over && npc.xyz[0] < 1_000.0);
+
+        npc.template.behavior.random_move = serde_json::from_str(
+            r#"{"checkIntervalMs":1000,"moveProbability":0,"minDistance":0,"maxDistance":0,
+                "radius":0,"socialProbability":0,"socials":[]}"#,
+        )
+        .unwrap();
+        npc.wander_target = Some([1_500.0, 0.0, 0.0]);
+        for _ in 0..50 {
+            if npc.wander_target.is_none() {
+                break;
+            }
+            npc.wander(&online, Instant::now());
+        }
+        assert!(npc.wander_target.is_none() && npc.xyz[0] < 1_000.0);
+    }
+
+    #[test]
+    fn a_monster_placed_off_the_floor_starts_on_it() {
+        for z in [-150.0, 250.0] {
+            let (registry, _, id) = monster([0.0, 0.0, z]);
+            assert_eq!(registry.npcs[&id].spawn_xyz, [0.0; 3]);
+        }
     }
 }

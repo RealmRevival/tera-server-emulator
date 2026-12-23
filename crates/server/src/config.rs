@@ -111,14 +111,35 @@ impl ServerConfig {
         );
         let cache_path =
             env::var_os("TERA_GAME_DATA_PATH").unwrap_or_else(|| "data/game_data".into());
-        let mut catalog = RuntimeCatalog::load(std::path::Path::new(&cache_path))?;
-        match crate::game::terrain::install(std::path::Path::new(&cache_path))? {
-            (0, 0, _) => {
-                tracing::info!("Geometry: none (run `tera-datacenter terrain` to extract it)")
-            }
-            (terrain, collision, paths) => tracing::info!(
-                "Geometry: terrain for {terrain} continents, collision for {collision}, path graphs for {paths}"
+        // Nobody replaces the geometry while this process runs. Without the lock, as in a folder
+        // that cannot be written, the server runs all the same.
+        static GEOMETRY_IN_USE: std::sync::OnceLock<io::Result<std::fs::File>> =
+            std::sync::OnceLock::new();
+        let directory = std::path::Path::new(&cache_path);
+        GEOMETRY_IN_USE.get_or_init(|| {
+            tera_datacenter::terrain::geometry::hold(directory).inspect_err(
+                |error| tracing::warn!(%error, "Geometry: cannot lock it against changes"),
+            )
+        });
+        let mut catalog = RuntimeCatalog::load(directory)?;
+        match crate::game::terrain::install(directory)? {
+            (0, 0, _) => tracing::warn!(
+                "Geometry: none, so nothing stops at walls (the launcher builds it, or run `tera-datacenter geometry`)"
             ),
+            (terrain, collision, paths) => {
+                tracing::info!(
+                    "Geometry: terrain for {terrain} continents, collision for {collision}, path graphs for {paths}"
+                );
+                use tera_datacenter::terrain::geometry::{Installed, installed};
+                match installed(directory, None) {
+                    Installed::Damaged => tracing::warn!("Geometry: files are missing or damaged"),
+                    Installed::Outdated => tracing::warn!("Geometry: made in an older format"),
+                    Installed::Unlisted => tracing::warn!(
+                        "Geometry: not made as one set, so parts may be missing; run `tera-datacenter geometry` for all of it"
+                    ),
+                    Installed::Missing | Installed::Current => {}
+                }
+            }
         }
         if let Some(path) = env::var_os("TERA_WORLD_CONTENT_PATH") {
             catalog.load_world_content(std::path::Path::new(&path))?;

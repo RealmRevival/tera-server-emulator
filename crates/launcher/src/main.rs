@@ -2,6 +2,7 @@
 // Release builds are window applications: no console behind the launcher.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod catalog;
+mod geometry;
 mod ipc;
 mod release;
 mod server;
@@ -108,6 +109,13 @@ struct Launcher {
     running_clients: usize,
     /// Active catalog preparation or server boot progress, replacing the Start button.
     startup: Option<StartupProgress>,
+    geometry: geometry::State,
+    /// What an unfinished build keeps on the disk.
+    geometry_kept: Option<String>,
+    /// Whether the local server started with terrain and walls.
+    server_has_geometry: bool,
+    /// Ends the running geometry build.
+    geometry_stop: Arc<AtomicBool>,
     /// A newer release, once the background check found one.
     update: Option<update::Release>,
     updating: bool,
@@ -211,12 +219,17 @@ impl Launcher {
             stopping: false,
             running_clients: 0,
             startup: None,
+            geometry: geometry::State::default(),
+            geometry_kept: None,
+            server_has_geometry: false,
+            geometry_stop: Arc::default(),
             update: None,
             updating: false,
             _subscriptions: subscriptions,
         };
         view.refresh_changelog(cx);
         view.load_gm_names(cx);
+        view.look_for_geometry(cx);
         view.poll(cx);
         if !view.settings.development {
             update::remove_leftovers(&view.settings.root, release::PROTECTED);
@@ -330,6 +343,8 @@ impl Launcher {
             return;
         }
         if !release::uses_default_catalog(&self.settings) {
+            self.server_has_geometry =
+                geometry::present(&release::catalog_directory(&self.settings));
             self.startup = Some(StartupProgress {
                 stage: "Starting server...".into(),
                 percent: 50,
@@ -339,6 +354,7 @@ impl Launcher {
         }
         // The server needs a catalog built from this client's DataCenter; make it first.
         let root = self.settings.root.clone();
+        let install_root = root.clone();
         let datacenter = release::datacenter(&self.settings);
         let executor = cx.background_executor().clone();
         self.startup = Some(StartupProgress {
@@ -380,29 +396,13 @@ impl Launcher {
                     percent: 5,
                 }));
                 let done = Arc::new(AtomicBool::new(false));
-                let poll_progress = Arc::clone(&shared_progress);
-                let poll_done = Arc::clone(&done);
-                let poll_executor = executor.clone();
-                let poll_view = view.clone();
-                cx.spawn(async move |cx| {
-                    while !poll_done.load(Ordering::Relaxed) {
-                        poll_executor.timer(Duration::from_millis(80)).await;
-                        if poll_done.load(Ordering::Relaxed) {
-                            break;
-                        }
-                        let snapshot = poll_progress.lock().unwrap().clone();
-                        let updated = poll_view.update(cx, |view, cx| {
-                            if view.startup.as_ref() != Some(&snapshot) {
-                                view.startup = Some(snapshot);
-                                cx.notify();
-                            }
-                        });
-                        if updated.is_err() {
-                            break;
-                        }
-                    }
-                })
-                .detach();
+                Self::follow(
+                    view.clone(),
+                    cx,
+                    Arc::clone(&shared_progress),
+                    Arc::clone(&done),
+                    |view, progress| view.startup = Some(progress),
+                );
                 let build_progress = Arc::clone(&shared_progress);
                 let result = executor
                     .spawn(async move {
@@ -415,6 +415,33 @@ impl Launcher {
                 done.store(true, Ordering::Relaxed);
                 result
             };
+            if built.is_ok() {
+                // No server runs yet, so a finished set can move in.
+                let installed = executor
+                    .spawn(async move {
+                        let installed = geometry::install_finished(&install_root);
+                        (
+                            installed,
+                            geometry::present(&install_root.join(release::CATALOG)),
+                        )
+                    })
+                    .await;
+                let _ = view.update(cx, |view, _| {
+                    view.server_has_geometry = installed.1;
+                    match installed {
+                        (Ok(_), true) => {
+                            view.geometry = geometry::State::Installed;
+                            view.log_event("[Setup] The server runs with terrain and walls.");
+                        }
+                        (Ok(_), false) => {
+                            view.log_event("[Setup] The server runs without terrain and walls.")
+                        }
+                        (Err(error), _) => view.log_event(format!(
+                            "[Setup] Could not install terrain and walls: {error}"
+                        )),
+                    }
+                });
+            }
             let _ = view.update(cx, |view, cx| match built {
                 Ok(true) => {
                     view.log_event("[Setup] Game data ready.");
@@ -424,6 +451,7 @@ impl Launcher {
                         percent: 93,
                     });
                     view.start_server(cx, 96);
+                    view.build_wanted_geometry(cx);
                 }
                 Ok(false) => {
                     view.startup = Some(StartupProgress {
@@ -431,6 +459,7 @@ impl Launcher {
                         percent: 50,
                     });
                     view.start_server(cx, 80);
+                    view.build_wanted_geometry(cx);
                 }
                 Err(error) => {
                     view.startup = None;
@@ -438,6 +467,196 @@ impl Launcher {
                     view.log_event(format!("[Setup] {}", view.message));
                     cx.notify();
                 }
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
+    /// Shows the progress of a background build until it is done.
+    fn follow(
+        view: WeakEntity<Self>,
+        cx: &mut AsyncApp,
+        progress: Arc<Mutex<StartupProgress>>,
+        done: Arc<AtomicBool>,
+        show: fn(&mut Self, StartupProgress),
+    ) {
+        cx.spawn(async move |cx| {
+            let mut shown = None;
+            loop {
+                cx.background_executor()
+                    .timer(Duration::from_millis(80))
+                    .await;
+                if done.load(Ordering::Relaxed) {
+                    break;
+                }
+                let snapshot = progress.lock().unwrap().clone();
+                if shown.as_ref() == Some(&snapshot) {
+                    continue;
+                }
+                shown = Some(snapshot.clone());
+                let updated = view.update(cx, |view, cx| {
+                    show(view, snapshot);
+                    cx.notify();
+                });
+                if updated.is_err() {
+                    break;
+                }
+            }
+        })
+        .detach();
+    }
+
+    /// Deletes what an unfinished build keeps, and builds no more until the player asks.
+    fn remove_kept_geometry(&mut self, cx: &mut Context<Self>) {
+        if !self.geometry.abandoned() {
+            return;
+        }
+        self.settings.build_geometry = false;
+        if let Err(error) = self.settings.save() {
+            self.log_event(format!("[Config] Save failed: {error}"));
+        }
+        let root = self.settings.root.clone();
+        let executor = cx.background_executor().clone();
+        cx.spawn(async move |view, cx| {
+            let removed = executor
+                .spawn(async move { geometry::discard(&root) })
+                .await;
+            let _ = view.update(cx, |view, cx| {
+                match removed {
+                    Ok(()) => {
+                        if !matches!(view.geometry, geometry::State::Installed) {
+                            view.geometry = geometry::State::Missing;
+                        }
+                        view.message = "Removed the unfinished terrain and walls.".into();
+                    }
+                    Err(error) => {
+                        view.message = format!("Could not remove the unfinished build: {error}")
+                    }
+                }
+                view.log_event(format!("[Setup] {}", view.message));
+                view.look_for_geometry(cx);
+            });
+        })
+        .detach();
+    }
+
+    /// Shows whether the catalog holds terrain and walls, before the server starts, and what an
+    /// unfinished build keeps.
+    fn look_for_geometry(&mut self, cx: &mut Context<Self>) {
+        let root = self.settings.root.clone();
+        let executor = cx.background_executor().clone();
+        cx.spawn(async move |view, cx| {
+            let (present, kept) = executor
+                .spawn(async move {
+                    (
+                        geometry::present(&root.join(release::CATALOG)),
+                        geometry::kept(&root),
+                    )
+                })
+                .await;
+            let _ = view.update(cx, |view, cx| {
+                view.geometry_kept = kept;
+                if present && view.geometry == geometry::State::Missing {
+                    view.geometry = geometry::State::Installed;
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn build_wanted_geometry(&mut self, cx: &mut Context<Self>) {
+        if self.settings.build_geometry {
+            self.build_geometry(cx);
+        }
+    }
+
+    /// The button beside the geometry: stops a build, or starts one and remembers the choice.
+    fn toggle_geometry(&mut self, cx: &mut Context<Self>) {
+        let building = matches!(self.geometry, geometry::State::Building(_));
+        self.settings.build_geometry = !building;
+        if let Err(error) = self.settings.save() {
+            self.log_event(format!("[Config] Save failed: {error}"));
+        }
+        if building {
+            self.geometry_stop.store(true, Ordering::Relaxed);
+        } else {
+            self.build_geometry(cx);
+        }
+        cx.notify();
+    }
+
+    /// Builds terrain, walls and NPC paths in the background, unless they are there already.
+    fn build_geometry(&mut self, cx: &mut Context<Self>) {
+        if matches!(self.geometry, geometry::State::Building(_))
+            || !release::uses_default_catalog(&self.settings)
+        {
+            return;
+        }
+        let start = StartupProgress {
+            stage: "Looking at the maps...".into(),
+            percent: 0,
+        };
+        self.geometry = geometry::State::Building(start.clone());
+        self.geometry_stop = Arc::default();
+        let stop = Arc::clone(&self.geometry_stop);
+        let root = self.settings.root.clone();
+        let datacenter = release::datacenter(&self.settings);
+        let progress = Arc::new(Mutex::new(start));
+        let done = Arc::new(AtomicBool::new(false));
+        cx.spawn(async move |view, cx| {
+            Self::follow(
+                view.clone(),
+                cx,
+                Arc::clone(&progress),
+                Arc::clone(&done),
+                |view, progress| view.geometry = geometry::State::Building(progress),
+            );
+            let result = cx
+                .background_executor()
+                .spawn(async move {
+                    geometry::prepare(
+                        &root,
+                        datacenter.as_deref(),
+                        &geometry::free_space,
+                        &stop,
+                        &|update| *progress.lock().unwrap() = update,
+                    )
+                })
+                .await;
+            done.store(true, Ordering::Relaxed);
+            let _ = view.update(cx, |view, cx| {
+                view.geometry = match result {
+                    Ok(geometry::Outcome::Current) => geometry::State::Installed,
+                    Ok(geometry::Outcome::Finished(skipped)) => {
+                        view.message = "Terrain and walls are built. The local server uses \
+                                        them from its next start."
+                            .into();
+                        view.log_event(format!("[Setup] {}", view.message));
+                        if !skipped.is_empty() {
+                            view.log_event(format!(
+                                "[Setup] These map packages make no sense, so their walls \
+                                 are missing: {}",
+                                skipped.join(", ")
+                            ));
+                        }
+                        geometry::State::Finished
+                    }
+                    Ok(geometry::Outcome::Stopped) => {
+                        view.log_event("[Setup] Stopped building terrain and walls.");
+                        geometry::State::Stopped
+                    }
+                    Err(error) => {
+                        view.message = format!(
+                            "Could not build terrain and walls: {error}. You can still play."
+                        );
+                        view.log_event(format!("[Setup] {}", view.message));
+                        geometry::State::Failed(error)
+                    }
+                };
+                view.look_for_geometry(cx);
+                cx.notify();
             });
         })
         .detach();
@@ -753,7 +972,11 @@ impl Launcher {
                         && (view.game_latency.is_some() || view.bridge_online)
                     {
                         view.startup = None;
-                        view.message = "Local server is online.".into();
+                        view.message = if view.server_has_geometry {
+                            "Local server is online, with terrain and walls.".into()
+                        } else {
+                            "Local server is online, without terrain and walls.".into()
+                        };
                     }
                     view.sync_gm_targets(cx);
                     cx.notify();

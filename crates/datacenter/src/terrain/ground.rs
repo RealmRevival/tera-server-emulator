@@ -38,6 +38,9 @@ pub const KNEE: f32 = CLIMB + 5.0;
 /// Distance between the points of a line of sight tested against the terrain (half its
 /// vertex spacing).
 const SIGHT_STEP: f32 = 32.0;
+/// Farthest a creature moves up or down to a floor it can stand on when it is placed
+/// (emulator choice).
+const SETTLE: f32 = 300.0;
 /// Depth a floor search reaches below its start.
 const SEARCH_DEPTH: f32 = 20_000.0;
 /// Any surface facing up is a floor, however steep: the climb limit alone keeps walks off
@@ -184,6 +187,20 @@ impl Ground<'_> {
     pub fn snap_z(&self, [x, y, z]: [f32; 3]) -> Option<f32> {
         let floor = self.floor_below(x, y, z + CLIMB)?;
         ((floor - z).abs() <= ARRIVE).then_some(floor)
+    }
+
+    /// Where a creature placed at `xyz` stands: there when a walk can start from it, else on the
+    /// nearest floor above or below with room to stand.
+    pub fn settle(&self, [x, y, z]: [f32; 3]) -> [f32; 3] {
+        if self.floor_within(x, y, z + CLIMB, z - DROP).is_some() {
+            return [x, y, z];
+        }
+        let floors = self.layers(x, y).into_iter();
+        let nearest = floors
+            .filter(|&(floor, top)| top - floor > HEADROOM && (floor - z).abs() <= SETTLE)
+            .map(|(floor, _)| floor)
+            .min_by(|a, b| (a - z).abs().total_cmp(&(b - z).abs()));
+        [x, y, nearest.unwrap_or(z)]
     }
 
     /// Whether a position has a floor in reach (the highest floor at most 15 above it, however
@@ -572,6 +589,21 @@ pub(crate) mod tests {
         };
         assert!(!ground.sees([10.0, 64.0, 50.0], [240.0, 64.0, 50.0]));
         assert!(ground.sees([10.0, 64.0, 150.0], [240.0, 64.0, 150.0]));
+    }
+
+    #[test]
+    fn a_creature_placed_off_the_floor_settles_on_the_nearest() {
+        let collision = fixture();
+        let ground = Ground {
+            terrain: None,
+            collision: Some(&collision),
+        };
+        let height = |z| ground.settle([0.0, 0.0, z])[2];
+        // Near enough to walk, it stays as it was placed.
+        assert_eq!((height(40.0), height(-10.0)), (40.0, -10.0));
+        assert_eq!((height(250.0), height(-250.0)), (0.0, 0.0));
+        assert_eq!((height(400.0), height(-400.0)), (400.0, -400.0));
+        assert_eq!(Ground::default().settle([0.0, 0.0, 9.0]), [0.0, 0.0, 9.0]);
     }
 
     #[test]

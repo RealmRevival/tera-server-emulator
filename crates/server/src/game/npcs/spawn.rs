@@ -84,6 +84,13 @@ impl NpcRegistry {
         let max_hp = template.max_hp.max(1);
         let attack_skills = catalog.combat.npc_attack_skills(spawn.npc).to_vec();
         let suicides = super::gifts::suicides(&attack_skills, max_hp, catalog);
+        // Above or below the ground a monster could never take a step. Villagers may sit on
+        // things the geometry leaves out.
+        let xyz = if template.is_villager || spawn.passive {
+            spawn.xyz
+        } else {
+            crate::game::terrain::settle(space.zone_id(), spawn.xyz)
+        };
         self.npcs.insert(
             id,
             SpawnedNpc {
@@ -92,9 +99,9 @@ impl NpcRegistry {
                 presentation: super::presentation::Presentation::new(&template),
                 template,
                 attack_skills,
-                spawn_xyz: spawn.xyz,
+                spawn_xyz: xyz,
                 spawn_heading: spawn.heading,
-                xyz: spawn.xyz,
+                xyz,
                 heading: spawn.heading,
                 hp: max_hp,
                 max_hp,

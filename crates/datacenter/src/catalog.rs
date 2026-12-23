@@ -146,7 +146,7 @@ pub struct BuildProgress {
 }
 
 impl BuildProgress {
-    fn new(stage: impl Into<String>, percent: u8) -> Self {
+    pub(crate) fn new(stage: impl Into<String>, percent: u8) -> Self {
         Self {
             stage: stage.into(),
             percent: percent.min(100),

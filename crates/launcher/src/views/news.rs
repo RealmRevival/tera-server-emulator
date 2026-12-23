@@ -193,8 +193,40 @@ impl Launcher {
                             .text_size(px(11.5))
                             .text_color(rgb(probe_color))
                             .child(self.probe_summary()),
+                    )
+                    .children(
+                        release::uses_default_catalog(&self.settings)
+                            .then(|| self.geometry_row(t, cx)),
                     ),
             )
+    }
+
+    /// Whether terrain and walls are there, with the button to build them or to stop.
+    fn geometry_row(&self, t: &Theme, cx: &mut Context<Self>) -> Div {
+        let color = match self.geometry {
+            geometry::State::Installed => t.ok,
+            geometry::State::Failed(_) => t.err,
+            _ => t.text_muted,
+        };
+        let action = self.geometry.action().map(|label| {
+            header_button(t, "geometry", label)
+                .on_click(cx.listener(|view, _, _, cx| view.toggle_geometry(cx)))
+        });
+        let kept = self.geometry_kept.as_ref();
+        let remove = kept.filter(|_| self.geometry.abandoned()).map(|size| {
+            header_button(t, "geometry-remove", format!("Remove {size}"))
+                .on_click(cx.listener(|view, _, _, cx| view.remove_kept_geometry(cx)))
+        });
+        div()
+            .flex()
+            .items_center()
+            .justify_between()
+            .gap(px(8.))
+            .text_size(px(11.5))
+            .text_color(rgb(color))
+            .child(div().flex_1().min_w_0().child(self.geometry.text()))
+            .children(remove)
+            .children(action)
     }
 
     fn options_summary(&self, t: &Theme, cx: &mut Context<Self>) -> Div {

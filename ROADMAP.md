@@ -99,6 +99,8 @@ Everything below passes headless or encrypted loopback tests but has not been co
 - [ ] Desktop IPC and the rest of the world bootstrap, including world reload and lobby return with two clients.
 - [ ] Custom catalog startup and setup error feedback in the launcher; the server options page, GM console, macros and pins.
 - [ ] The installer and the self-update flow of `tera-launcher`.
+- [x] Terrain, walls and NPC paths without a command line: the launcher builds them in the background.
+- [ ] Desktop check of that build: the row "Terrain and walls", Stop and Continue, and how the game runs meanwhile.
 
 ### Combat
 
@@ -198,6 +200,7 @@ Everything below passes headless or encrypted loopback tests but has not been co
 - [ ] Aggro-rank or skill-used target expressions in `ShorttermTarget` triggers.
 - [ ] Logging out while dead: the character comes back alive with full HP where it died, which avoids the revival at the safe place. The death and the time left until the automatic revival are not saved.
 - [ ] NPC fights beyond allies against monsters: monsters that start fights with allies, party orders (`Cooperation`), and ally death and respawn rules (allies stop at 1 HP for now).
+- [ ] Places that do not fit the geometry (`geometry_report`): 127 monsters that cannot leave their spawn, revive point on 156, scroll point on 7011, arrivals on 13, 3, 7021, 2000 and 9507.
 - [ ] Action-specific hit cylinders and the projection geometry of other skill categories (walk reachability, path graphs, object-NPC body collision, height snapping, the speed check and fall recall are in place).
 - [ ] Perfect blocks with their counter-hit, attack skills that block while they run (`Defence@superArmor`), effects triggered by a block (passivities 210 and 252, abnormality effects 181-184), and the animations of a broken guard and Shield Wall.
 - [x] Edge explosions of Scythe and Aerial Scythe, and 3.5% power per level above the learn level.
