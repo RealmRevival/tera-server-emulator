@@ -43,9 +43,9 @@ pub(in crate::game::combat) async fn handle_release_press_skill(
     {
         // Charge skills (e.g. Berserker Thunder Strike 30100 -> 30110..30113, Lethal Strike 100100 -> 100110)
         // chain into their +10 (+ overcharge tier) release swing skill when present in the catalog.
-        let held_ms = tokio::time::Instant::now()
-            .saturating_duration_since(finished.started_at)
-            .as_millis() as u32;
+        let held = tokio::time::Instant::now().saturating_duration_since(finished.started_at);
+        // A faster charge has come farther in the same time. The client was told its speed.
+        let held_ms = (held.as_millis() as f32 * finished.speed.max(0.0)) as u32;
         let max_tier = if info.charge_stages.is_empty() {
             (held_ms / 600).min(3)
         } else {
@@ -261,13 +261,14 @@ pub(in crate::game::combat) fn handle_cancel_skill(
     stop_action(visit, req.Type)
 }
 
-/// What glyphs give for an attack that the running skill has blocked.
-fn reward_block(catalog: &RuntimeCatalog, visit: &mut Visit) -> io::Result<Vec<Vec<u8>>> {
-    let running = visit.combat.active_skill.as_ref();
-    let skill = running.and_then(|active| {
-        let skill = skill_template(active.skill_id);
-        catalog.combat.player_skill(visit.template_id(), skill)
-    });
+/// What glyphs give for an attack that the skill `blocking` has stopped. It may be over by now.
+fn reward_block(
+    catalog: &RuntimeCatalog,
+    visit: &mut Visit,
+    blocking: u64,
+) -> io::Result<Vec<Vec<u8>>> {
+    let skill = skill_template(blocking);
+    let skill = catalog.combat.player_skill(visit.template_id(), skill);
     let Some(skill) = skill.filter(|_| visit.vitals().hp > 0) else {
         return Ok(Vec::new());
     };
@@ -301,8 +302,8 @@ pub fn settle_block(catalog: &RuntimeCatalog, visit: &mut Visit) -> io::Result<V
     if toll.stamina > 0 {
         frames.extend(visit.change_stamina(-toll.stamina)?);
     }
-    for _ in 0..toll.blocked {
-        frames.extend(reward_block(catalog, visit)?);
+    for blocking in toll.blocked_by {
+        frames.extend(reward_block(catalog, visit, blocking)?);
     }
     visit.publish_block_stamina();
     let Some(ended) = toll.ended else {

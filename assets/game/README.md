@@ -51,6 +51,7 @@ Compact TSV tables for server gameplay balance and rules. The `tera-assets` crat
 | `combat/skills/blockable_all_around.tsv` | Player skills a block stops from every side (`allDirectionDefence`), used in duels |
 | `combat/skills/shield_walls.tsv` | Blocks that let no damage through to the blocker or the allies in their zone (Lancer Shield Wall), and the abnormality an attack that ignores blocks leaves when it ends them |
 | `combat/skills/crest_connections.tsv` | Skills a glyph turns into another one when cast |
+| `combat/skills/own_resource.tsv` | Share of the class resource that a skill gives its own caster, whether or not it strikes |
 | `combat/skills/cooldown_on_hit.tsv` | Skills whose cooldown starts with the first landed hit |
 | `combat/skills/vanishing_projectiles.tsv` | Projectiles lying in the world that burst once and disappear when a target sets them off |
 | `combat/skills/button_rows.tsv` | Skills that GF has split off from a button, and the button whose rows count for them in all tables of this folder (Inferred: both strike alike). A skill with rows of its own does not belong here |

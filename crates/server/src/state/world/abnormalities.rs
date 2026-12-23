@@ -139,7 +139,7 @@ impl Visit {
         self.broadcast_space_except(&frame);
         self.publish_party_buffs()?;
         frames.push(frame);
-        let stamina = catalog.abnormality_stamina_on_begin(id);
+        let stamina = catalog.abnormality_stamina_on_begin(id, self.stamina().1);
         frames.extend(self.change_stamina(stamina)?);
         frames.extend(self.start_linked_abnormalities(id, true, depth)?);
         if self.abnormalities.active.contains_key(&id) && self.abnormality_changes_stats(id) {
@@ -182,7 +182,8 @@ impl Visit {
         self.fill_shield(id);
         self.note_mp_cost(id);
         let mut frames = self.start_linked_abnormalities(id, false, depth)?;
-        let stamina = self.catalog.abnormality_stamina_on_begin(id);
+        let most = self.stamina().1;
+        let stamina = self.catalog.abnormality_stamina_on_begin(id, most);
         frames.extend(self.change_stamina(stamina)?);
         // A stack trigger may have used it up.
         let Some(&running_until) = self.abnormalities.active.get(&id) else {

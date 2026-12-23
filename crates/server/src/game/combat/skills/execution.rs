@@ -1048,11 +1048,8 @@ pub(in crate::game::combat) async fn play_skill(
             .as_ref()
             .map_or(&[], |skill| skill.categories.as_slice()),
     );
-    if let Some(charge) = skill_info
-        .as_ref()
-        .filter(|skill| !skill.charge_stages.is_empty())
-    {
-        speed *= visit.charge_speed(&charge.categories);
+    if let Some(charge) = skill_info.as_ref().filter(|skill| skill.is_charge()) {
+        speed += visit.charge_speed_bonus(&charge.categories);
     }
     let StagePlan {
         stage_durations,
@@ -1279,6 +1276,15 @@ pub(in crate::game::combat) async fn play_skill(
         now_stage,
         &mut frames,
     )?;
+    if let Some(skill) = &skill_info
+        && let Some(share) = tera_assets::own_resource(template_id, player_skill_id)
+    {
+        let (_, most) = visit.stamina();
+        let more =
+            catalog.passive_stamina_given_scale(&visit.active_passivity_ids(), &skill.categories);
+        let given = (f64::from(most) * share * more).round() as i32;
+        frames.extend(visit.change_stamina(given)?);
+    }
     // Command skills (`spiritAttack`, `spiritFollow`, ...) order the caster's summons.
     if let Some((command, radius)) = skill_info.as_ref().and_then(|skill| {
         skill

@@ -70,9 +70,12 @@ pub(super) struct Abnormality {
     /// 236 and 29, method 3).
     #[serde(skip_serializing_if = "Option::is_none")]
     charge_speed: Option<f32>,
-    /// Class resource the carrier gets when it begins or is renewed (type 280, not as a share).
+    /// Class resource the carrier gets when it begins or is renewed (type 280).
     #[serde(skip_serializing_if = "crate::combat::is_zero")]
     stamina_on_begin: i32,
+    /// The same as a share of its maximum (method 3: 1.03 gives 3%).
+    #[serde(skip_serializing_if = "crate::combat::is_zero_f32")]
+    stamina_share_on_begin: f32,
     /// Skill categories whose cooldown ends when it begins (types 169 and 261, methods 0 and 3).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     cooldown_resets: Vec<i32>,
@@ -180,8 +183,12 @@ pub(super) fn abnormalities(doc: &Document) -> io::Result<Vec<Abnormality>> {
                             .cooldown_resets
                             .push(value.round_ties_even() as i32);
                     }
-                    if kind == Effect::StaminaGain.id() && method != 3 && value.is_finite() {
-                        abnormality.stamina_on_begin += value.round_ties_even() as i32;
+                    if kind == Effect::StaminaGain.id() && value.is_finite() {
+                        if method == 3 {
+                            abnormality.stamina_share_on_begin += value - 1.0;
+                        } else {
+                            abnormality.stamina_on_begin += value.round_ties_even() as i32;
+                        }
                     }
                     if kind == Effect::BlockValue.id()
                         && attrs.integer("method", 0) == 3

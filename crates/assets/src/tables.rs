@@ -91,6 +91,7 @@ tables! {
     SKILL_FRIENDLY_AREAS => "combat/skills/friendly_areas.tsv",
     SKILL_MULTI_HIT_LANDING => "combat/skills/multi_hit_landing.tsv",
     SKILL_ON_HIT_GAINS => "combat/skills/on_hit_gains.tsv",
+    SKILL_OWN_RESOURCE => "combat/skills/own_resource.tsv",
     SKILL_CRITICAL_RATES => "combat/skills/critical_rates.tsv",
     TARGETING_CRITICAL_RATES => "combat/skills/targeting_critical_rates.tsv",
     SKILL_REACTION_GUARDS => "combat/skills/reaction_guards.tsv",

@@ -438,22 +438,26 @@ Only desktop testers mark checkboxes. Source keys stay in Markdown comments. Unr
 - **Confirmed by the client data** (`CrestData`, `CrestCostData`, `ItemData`; catalog format 124): 1,087 glyphs in 779 families. 636 come with a level of their class, 449 are taught by 451 items, 2 (25006, 25071) by neither. Points: 10 at level 20, one more with each level, 55 at 65, 60 at 70. 32129 gives five more for good. 19 glyphs cost 1,000 points, which nobody has: they are out of use and not shown.
 - **Inferred:** a better glyph replaces all lower grades of its family and stays on if the old one was; nothing but the family keeps two glyphs of one skill apart; changes need peace, but no place, fee or pause.
 - **Emulator choices:** saved glyphs that break the rules are switched off once, with a chat message. Below the level of its item a learned glyph rests, and the one it improves is back.
-- What glyphs do goes by the type of their passivity. That each type is evaluated does not mean that each glyph has been tried. New are 26, 177, 178, 210, 217, 220, 221, 231 and the units of 77, and of the buffs they give 29, 236, 280, 169 and 261. **Inferred:** charge speed shortens every stage; 169 and 261 end the cooldown of a skill category when the buff begins, which the server does for the buffs of glyphs only, because many skills use 261 to allow a second use.
-- **Do nothing yet, 29.** Those that come with a level reach every character of the class:
+- What glyphs do goes by the type of their passivity. That each type is evaluated does not mean that each glyph has been tried. New are 26, 177, 178, 210, 217, 220, 221, 231 and the units of 77, and of the buffs they give 29, 236, 280, 169 and 261. **Inferred:** charge speeds add up with the attack speed and shorten every stage; 169 and 261 end the cooldown of a skill category when the buff begins, which the server does for the buffs of glyphs only, because many skills use 261 to allow a second use.
+- **Do nothing yet, 52.** An ignored test switches on every glyph of a local GF catalog and looks for a skill or stat of its class that changes; it knows this list. Those that come with a level reach every character of the class:
 
-  | Class | With a level | By item | What is missing |
-  | --- | --- | --- | --- |
-  | Archer | 26011, 26012 | 26054, 26055 | 219: full speed while charging |
-  | Berserker | 24005, 24006 | 24049, 24095, 24062 | 219; 222: overcharge damage; 170: damage by lost HP |
-  | Mystic | 27014, 27015 | 27092, 27076, 27098, 27078, 27099, 27081 | 215: MP of a ring; 75: damage taken while casting; 80 and 232: what thralls and totems give |
-  | Slayer | 23015, 23033 | | 75; 151: HP for a follow-up |
-  | Warrior | 21046 | 21083 | 151; 173: damage that stacks |
-  | Sorcerer | 25060 | 25073, 25082 | 229: debuffs on several targets; 78: moving while charging |
-  | Brawler | 31004, 31038 | | 106: perfect block; 31038 has data that does not fit its text |
-  | Ninja | 32033 | 32058 | 236 |
-  | Reaper | 29065 | | 151 |
+  | What is missing | With a level | By item |
+  | --- | --- | --- |
+  | A support skill that reaches somebody counts as no hit, and a shout without power brings no debuff of a glyph | 21093, 22006, 22036, 23011, 24011, 24016, 25005, 27058, 28040, 28041, 31073, 33032 | 22053, 23072, 24060, 24061, 24092, 27064, 28061, 28067, 28078, 33062 |
+  | 219: full speed while charging (nobody is slowed yet) | 24005, 26011, 26012 | 26054, 26055 |
+  | 75: damage taken while a skill runs | 23015, 27015 | 27092 |
+  | 151: HP for a follow-up skill; 29065 also asks for 5% HP | 21046, 23033, 29065 | |
+  | 222: overcharge damage | 24006 | 24049, 24095 |
+  | 229: debuffs on several targets | 25060 | 25073 |
+  | 236 | 32033 | 32058 |
+  | 80, 232: what thralls and totems give | | 27076, 27078, 27081, 27098, 27099 |
+  | 221: the HP that a held charge costs, which the server does not take | | 26063 |
+  | 215: MP of a ring; 106: perfect block; 173: damage that stacks; 170: damage by lost HP; 78: moving while charging | 27014, 31004 | 21083, 24062, 25082 |
+  | 31038 has data that does not fit its text | 31038 | |
 
   Three more (25021, 27019, 28020) are called "no longer used" by their own text.
+- Lancer Second Wind gives half of the resource (`combat/skills/own_resource.tsv`; GF does not ship it). Warrior skill 10 and Ninja skills 17 and 23 do the same and lack it.
+- Buffs of type 280 give their class resource at once when they begin or are renewed; their tick interval is 0 in the client data. A Gunner buff of 200 that brings another one of 200 gives 400. Method 3 is a share of the maximum. **Confirmed.**
 - Unit tests cover families, points, the transaction and the new types. Encrypted scenarios cover learning by level, on entry and by item, every refusal, extra points, forged requests, points, combat, sets, saved glyphs that break the rules, range, charging, blocks and a cooldown. An ignored test checks a local GF catalog. Unverified on desktop.
 
 ## Skill polishing (2026-12-22)

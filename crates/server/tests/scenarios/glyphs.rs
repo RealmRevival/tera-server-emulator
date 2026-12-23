@@ -14,6 +14,8 @@ const RETIRED: i32 = 102;
 /// Lancers.
 const BETTER: i32 = 110;
 const BEST: i32 = 111;
+/// The best of them all, from level 22 on. No item here teaches it.
+const WAITING: i32 = 112;
 const OWN: i32 = 120;
 const LATE: i32 = 121;
 const LANCER: i32 = 130;
@@ -68,6 +70,7 @@ async fn world(level: i32, active: &[i32], connections: usize) -> World {
         glyph(RETIRED, 0, 21, 1_000, ""),
         glyph(BETTER, 0, 20, 5, &better(1)),
         glyph(BEST, 0, 20, 6, &better(2)),
+        glyph(WAITING, 0, 22, 6, &better(3)),
         glyph(OWN, 0, 20, 7, taught),
         glyph(LATE, 0, 65, 1, taught),
         glyph(LANCER, 1, 1, 1, taught),
@@ -332,6 +335,23 @@ async fn items_teach_improve_and_stay_when_they_cannot() {
 }
 
 #[tokio::test]
+async fn a_better_glyph_that_waits_for_its_level_leaves_the_lower_one_at_work() {
+    let world = world(22, &[], 1).await;
+    let (mut alice, _) = world.enter().await;
+    consume(&mut alice, item(BETTER)).await;
+    switch(&mut alice, BETTER, true).await;
+    console(&mut alice, "/@level 21").await;
+    let line = format!("/@crest {WAITING}");
+    let frames = console(&mut alice, &line).await;
+    assert_eq!(listed(&frames).0, [(BETTER, true)]);
+    // With its level it takes the place, and is on.
+    let frames = console(&mut alice, "/@level 22").await;
+    assert_eq!(listed(&frames).0, [(SECOND, false), (WAITING, true)]);
+    drop(alice);
+    world.server.await.unwrap();
+}
+
+#[tokio::test]
 async fn only_known_glyphs_within_the_points_and_outside_a_fight_are_switched() {
     let world = world(22, &[], 1).await;
     let (mut alice, _) = world.enter().await;
@@ -346,6 +366,12 @@ async fn only_known_glyphs_within_the_points_and_outside_a_fight_are_switched() 
 
     // Twice the same counts once, and what it does not know is left out.
     let frames = choose(&mut alice, &[SECOND, SECOND, FIRST, BETTER, LANCER]).await;
+    let told = chats(&frames);
+    assert!(
+        told.iter()
+            .any(|text| text.contains("2 glyphs of this set")),
+        "{told:?}"
+    );
     let both = vec![(FIRST, true), (SECOND, true)];
     assert_eq!(listed(&frames), (both.clone(), 12, 7));
     consume(&mut alice, item(OWN)).await;
@@ -381,6 +407,10 @@ async fn only_known_glyphs_within_the_points_and_outside_a_fight_are_switched() 
     assert_eq!((state[0].Id, state[0].Enable), (FIRST, false));
     let frames = choose(&mut alice, &[FIRST]).await;
     assert!(says(&frames, "SMT_CANT_CHANGE_CREST_INCOMBAT"));
+    // Nor does an item teach one now, and it stays.
+    let taught = consume(&mut alice, item(BETTER)).await;
+    assert!(says(&taught, "SMT_CANT_CHANGE_CREST_INCOMBAT"));
+    assert_eq!(world.left(item(BETTER)), 2);
     assert_eq!(listed(&frames).2, 0);
     assert!(world.store().active.is_empty());
     drop(alice);
@@ -557,25 +587,85 @@ async fn a_glyph_lets_a_projectile_fly_farther() {
     }
 }
 
+/// Thunder Strike of the Berserker with its three strikes, as the client data has them: a charge
+/// that names no stages.
+const THUNDER_STRIKE: &str = r#"[{"TemplateId": 10104, "SkillId": 30300, "Categories": [4003, 157, 13, 102, 9011, 10000, 9999], "RedirectSkillId": 0, "MpCost": 90, "MaxChargeMs": 8273, "CooldownMs": 3000, "MaxStacks": 1, "CooldownGroup": 0, "SharedCooldownMs": 0, "InvincibleMs": 4584, "HitDelayMs": 455, "AttackRange": 100.0, "AttackAngle": 360.0, "OffsetDistance": 0.0, "IsNonDamaging": false, "HitOnRelease": true, "MovesCaster": false, "RootMotionDistance": -0.0, "DamageMultiplier": 1.0, "PhysicalFactor": 1.77, "MagicalFactor": 0.3, "CriticalChanceBasisPoints": 2500, "TotalAtk": 0.0, "DamageType": "Physical", "StageDurationsMs": [], "NextSkillId": 0, "IsHeld": true, "ChainFromMs": 0, "LeadsTo": [30310, 30311, 30312], "Opens": [30310, 30311, 30312]},
+    {"TemplateId": 10104, "SkillId": 30310, "Categories": [4003, 157, 13, 133, 102, 9011, 10001, 9999], "RedirectSkillId": 0, "MpCost": 0, "CooldownMs": 0, "MaxStacks": 1, "CooldownGroup": 0, "SharedCooldownMs": 0, "InvincibleMs": 4584, "HitDelayMs": 348, "AttackRange": 220.0, "AttackAngle": 15.0, "OffsetDistance": -145.0, "IsNonDamaging": false, "HitOnRelease": false, "MovesCaster": false, "RootMotionDistance": 69.704, "DamageMultiplier": 1.0, "PhysicalFactor": 1.77, "MagicalFactor": 0.3, "CriticalChanceBasisPoints": 2500, "TotalAtk": 83.197, "DamageType": "Physical", "StageDurationsMs": [1848], "NextSkillId": 0, "RearCancelMs": 909, "ChainFromMs": 455},
+    {"TemplateId": 10104, "SkillId": 30311, "Categories": [4003, 157, 13, 133, 102, 9011, 10002, 9999], "RedirectSkillId": 0, "MpCost": 0, "CooldownMs": 0, "MaxStacks": 1, "CooldownGroup": 0, "SharedCooldownMs": 0, "InvincibleMs": 4584, "HitDelayMs": 348, "AttackRange": 220.0, "AttackAngle": 15.0, "OffsetDistance": -145.0, "IsNonDamaging": false, "HitOnRelease": false, "MovesCaster": false, "RootMotionDistance": 69.704, "DamageMultiplier": 1.0, "PhysicalFactor": 1.77, "MagicalFactor": 0.3, "CriticalChanceBasisPoints": 2500, "TotalAtk": 153.6075, "DamageType": "Physical", "StageDurationsMs": [1848], "NextSkillId": 0, "RearCancelMs": 909, "ChainFromMs": 455},
+    {"TemplateId": 10104, "SkillId": 30312, "Categories": [4003, 157, 13, 133, 102, 9011, 10003, 9999], "RedirectSkillId": 0, "MpCost": 0, "CooldownMs": 0, "MaxStacks": 1, "CooldownGroup": 0, "SharedCooldownMs": 0, "InvincibleMs": 4584, "HitDelayMs": 348, "AttackRange": 220.0, "AttackAngle": 15.0, "OffsetDistance": -145.0, "IsNonDamaging": false, "HitOnRelease": false, "MovesCaster": false, "RootMotionDistance": 69.704, "DamageMultiplier": 1.0, "PhysicalFactor": 1.77, "MagicalFactor": 0.3, "CriticalChanceBasisPoints": 2500, "TotalAtk": 234.6811, "DamageType": "Physical", "StageDurationsMs": [1848], "NextSkillId": 0, "RearCancelMs": 909, "ChainFromMs": 455},
+    {"TemplateId": 10104, "SkillId": 30313, "Categories": [4003, 157, 13, 133, 102, 9011, 10004, 9999], "RedirectSkillId": 0, "MpCost": 0, "CooldownMs": 0, "MaxStacks": 1, "CooldownGroup": 0, "SharedCooldownMs": 0, "InvincibleMs": 4584, "HitDelayMs": 348, "AttackRange": 220.0, "AttackAngle": 15.0, "OffsetDistance": -145.0, "IsNonDamaging": false, "HitOnRelease": false, "MovesCaster": false, "RootMotionDistance": 69.704, "DamageMultiplier": 1.0, "PhysicalFactor": 1.77, "MagicalFactor": 0.3, "CriticalChanceBasisPoints": 2500, "TotalAtk": 166.064301, "DamageType": "Physical", "StageDurationsMs": [1848], "NextSkillId": 0, "RearCancelMs": 455, "ChainFromMs": 455}]"#;
+
+/// Alice as a Berserker of level 20 who may charge Thunder Strike, with the glyph `on` or not.
 #[tokio::test]
-async fn a_glyph_charges_a_skill_faster() {
-    let faster = r#""Type":220,"Method":3,"Value":1.5"#;
-    let charge = r#""IsHeld":true,"HitOnRelease":true,"MaxChargeMs":9000,
-        "ChargeStages":[{"DurationMs":300},{"DurationMs":300},{"DurationMs":300}]"#;
-    for (on, wanted) in [(true, 1.5), (false, 1.0)] {
-        let (mut client, server, _temp) = with_glyph(on, faster, charge).await;
+async fn a_glyph_charges_a_real_skill_faster() {
+    for (on, speed, strike) in [(true, 1.5, 30_311), (false, 1.0, 30_310)] {
+        let temp = tempfile::tempdir().unwrap();
+        let db: Database = Arc::new(Mutex::new(
+            Store::open(&temp.path().join("test.db")).unwrap(),
+        ));
+        let hero = C_CREATE_USER {
+            Name: "Alice".into(),
+            Class: 3,
+            ..Default::default()
+        };
+        db.lock().create("first", &hero).unwrap();
+        if on {
+            db.lock().activate_crests(1, &[24_067]).unwrap();
+        }
+        for (name, text) in [
+            ("player_skills.json", THUNDER_STRIKE),
+            (
+                "crests.json",
+                r#"[{"Id":24067,"CharacterClass":3,"RequiredLevel":1,"CostPoints":1,"PassivityId":24067}]"#,
+            ),
+            (
+                "passivities.json",
+                r#"[{"Id":24067,"Type":220,"Method":3,"Value":1.5,"Condition":0,"SkillCategory":4003}]"#,
+            ),
+        ] {
+            std::fs::write(temp.path().join(name), text).unwrap();
+        }
+        let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
+        let (address, server) = host_test_world(db, catalog, None, 1).await;
+        let mut client = TestClient::connect(address, "first", 1).await;
+        let hold = |press| C_PRESS_SKILL {
+            SkillId: (1u64 << 28) | 30_300,
+            Press: press,
+            X: 16260.0,
+            Y: 1253.0,
+            Z: -4410.0,
+            Heading: 0,
+        };
+        client.send(hold(true)).await;
+        let stage = client.receive_next::<S_ACTION_STAGE>().await;
+        assert!((stage.Speed - speed).abs() < 1e-4, "{}", stage.Speed);
+        // Half a second is short of the second strike, unless it charges faster.
+        tokio::time::sleep(Duration::from_millis(450)).await;
+        client.send(hold(false)).await;
+        let stage = client.receive_next::<S_ACTION_STAGE>().await;
+        assert_eq!(stage.SkillId & 0xfff_ffff, strike);
+        drop(client);
+        server.await.unwrap();
+    }
+}
+
+#[tokio::test]
+async fn glyphs_halve_a_flat_hp_cost() {
+    let half = r#""Type":73,"Method":3,"Value":0.5"#;
+    let strike = r#""IsNonDamaging":true,"HpCost":74,"StageDurationsMs":[50]"#;
+    for (on, cost) in [(true, 37), (false, 74)] {
+        let (mut client, server, _temp) = with_glyph(on, half, strike).await;
         client
-            .send(C_PRESS_SKILL {
+            .send(C_START_SKILL {
                 SkillId: (1u64 << 28) | 10100,
-                Press: true,
                 X: 16260.0,
                 Y: 1253.0,
                 Z: -4410.0,
-                Heading: 0,
+                ..Default::default()
             })
             .await;
-        let stage = client.receive_next::<S_ACTION_STAGE>().await;
-        assert!((stage.Speed - wanted).abs() < 1e-4, "{}", stage.Speed);
+        let paid = client.receive_next::<S_CREATURE_CHANGE_HP>().await;
+        assert_eq!(paid.CurHp, paid.MaxHp - cost);
         drop(client);
         server.await.unwrap();
     }

@@ -1694,8 +1694,7 @@ async fn no_learned_passive_changes_a_character_beyond_reason() {
                         cut.milliseconds, cut.category
                     ));
                 }
-                let resets =
-                    catalog.passive_cooldown_reset_categories(&visit.passive_skills(), categories);
+                let resets = catalog.passive_cooldown_reset_categories(&ids, categories);
                 if !resets.is_empty() {
                     found.push(format!("{:?}: resets {resets:?}", categories.first()));
                 }

@@ -367,7 +367,11 @@ pub(super) fn support(
     before: Option<&mut Reached>,
     frames: &mut Vec<Vec<u8>>,
 ) -> io::Result<Vec<Center>> {
-    let area = &skill.friendly[index];
+    let mut area = skill.friendly[index].clone();
+    // Glyphs let it reach farther, like a strike.
+    let farther = visit.skill_reach(&skill.categories);
+    area.area.radius = farther.of(area.area.radius);
+    let area = &area;
     let order = tera_assets::friendly_rule(skill.template_id, skill.skill_id).order;
     let mut targets = reached(visit, action_id, area, order, spot);
     let mut most = area.area.max_targets.max(0) as usize;

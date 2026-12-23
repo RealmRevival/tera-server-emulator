@@ -29,15 +29,22 @@ impl Visit {
         (multiplier * skill).max(0.25) as f32
     }
 
-    /// How much faster a skill with `categories` charges.
-    pub(crate) fn charge_speed(&self, categories: &[i32]) -> f32 {
+    /// What passivities make of the reach of a skill with `categories`.
+    pub(crate) fn skill_reach(&self, categories: &[i32]) -> tera_datacenter::SkillReach {
+        self.catalog
+            .passive_skill_reach(&self.active_passivity_ids(), categories)
+    }
+
+    /// What buffs and passivities add to the speed at which a skill with `categories` charges.
+    /// Their shares add up, also with the attack speed.
+    pub(crate) fn charge_speed_bonus(&self, categories: &[i32]) -> f32 {
         let running = self.active_abnormalities();
         let buffs: f64 = running
             .iter()
-            .map(|&(id, _)| self.catalog.abnormality_charge_speed(id, categories))
-            .product();
+            .map(|&(id, _)| self.catalog.abnormality_charge_speed(id, categories) - 1.0)
+            .sum();
         let passivities = self.active_passivity_ids();
-        (buffs * self.catalog.passive_charge_speed(&passivities, categories)) as f32
+        (buffs + self.catalog.passive_charge_speed(&passivities, categories) - 1.0) as f32
     }
 
     /// Attack-speed bonus the stat update shows: the class base times the global multiplier.

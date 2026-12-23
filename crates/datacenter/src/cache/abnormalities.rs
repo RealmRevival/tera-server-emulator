@@ -128,6 +128,8 @@ pub(crate) struct AbnormalityEntry {
     #[serde(default)]
     stamina_on_begin: i32,
     #[serde(default)]
+    stamina_share_on_begin: f32,
+    #[serde(default)]
     cooldown_resets: Vec<i32>,
     #[serde(default)]
     blocks_skills: bool,
@@ -489,11 +491,13 @@ impl RuntimeCatalog {
             .map_or(&[], |entry| &entry.cooldown_resets)
     }
 
-    /// The class resource abnormality `id` gives when it begins or is renewed.
-    pub fn abnormality_stamina_on_begin(&self, id: u32) -> i32 {
-        self.abnormalities
-            .get(&id)
-            .map_or(0, |entry| entry.stamina_on_begin)
+    /// The class resource abnormality `id` gives when it begins or is renewed to somebody who can
+    /// hold `most`.
+    pub fn abnormality_stamina_on_begin(&self, id: u32, most: i32) -> i32 {
+        self.abnormalities.get(&id).map_or(0, |entry| {
+            let share = f64::from(entry.stamina_share_on_begin) * f64::from(most);
+            entry.stamina_on_begin + share.round() as i32
+        })
     }
 
     /// Whether abnormality `id` forbids a skill with `categories` (effect 210): the skills of

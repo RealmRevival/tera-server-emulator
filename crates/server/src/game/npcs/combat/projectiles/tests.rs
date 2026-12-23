@@ -314,9 +314,25 @@ fn a_block_faces_the_place_a_projectile_was_thrown_from() {
                 max_stamina: 1_000,
             });
         });
+        lair.change(1, |player| {
+            player.action = Some(crate::online::PlayerAction {
+                skill_id: 77,
+                action_id: 1,
+                started: std::time::Instant::now(),
+                speed: 1.0,
+                gets_up: false,
+                motion: Default::default(),
+            });
+        });
         lair.launch();
         lair.until(700);
         assert_eq!(lair.hp(1), left, "{heading}");
+        // The blocked hit remembers the skill that stopped it, should that end before the
+        // session gets to it.
+        lair.change(1, |player| {
+            let stopped = if left == 100 { vec![77] } else { Vec::new() };
+            assert_eq!(player.block_toll.blocked_by, stopped);
+        });
     }
 }
 

@@ -326,34 +326,18 @@ impl RuntimeCatalog {
         )
     }
 
-    /// Skill categories whose cooldown should be reset when casting a skill with `categories`
+    /// Skill categories whose cooldown a cast with `categories` may end, each with its chance
     /// (`SkillCooldownReset`, e.g. Valkyrie `94002`: Slash 4th hit resets Leaping Slash `13006`).
     pub fn passive_cooldown_reset_categories(
         &self,
-        granted_passives: &[u64],
+        passivities: &[i32],
         categories: &[i32],
-    ) -> Vec<i32> {
-        let mut reset = Vec::new();
-        for &skill_id in granted_passives {
-            let Ok(id) = i32::try_from(skill_id) else {
-                continue;
-            };
-            let Some(effect) = self.passivities.get(&id) else {
-                continue;
-            };
-            if tera_assets::effects::PassivityEffectType::from_id(effect.r#type)
-                == Some(tera_assets::effects::PassivityEffectType::SkillCooldownReset)
-                && effect
-                    .skill_category
-                    .is_some_and(|category| categories.contains(&category))
-            {
-                let target_category = effect.value.round_ties_even() as i32;
-                if target_category > 0 && !reset.contains(&target_category) {
-                    reset.push(target_category);
-                }
-            }
-        }
-        reset
+    ) -> Vec<(i32, f32)> {
+        self.matching(passivities, categories)
+            .filter(|effect| effect.r#type == 76 && effect.skill_category.is_some())
+            .map(|effect| (effect.value.round_ties_even() as i32, effect.prob))
+            .filter(|&(category, _)| category > 0)
+            .collect()
     }
 
     /// What `passivities` make of the costs of a skill with `categories`.
@@ -902,22 +886,45 @@ impl RuntimeCatalog {
         self.summed_shares(213, None, passivities, categories)
     }
 
-    /// Multiplier on the class resource that a skill gives (types 177 and 231).
-    pub fn passive_stamina_gain_scale(&self, passivities: &[i32], categories: &[i32]) -> f64 {
-        // Those limited to players or monsters are left out: the gain does not know its target.
+    /// Multiplier on the class resource that hits of a skill give (type 231).
+    pub fn passive_stamina_on_hit_scale(&self, passivities: &[i32], categories: &[i32]) -> f64 {
+        self.unlimited_shares(231, 0, passivities, categories)
+    }
+
+    /// Multiplier on the class resource that a skill gives its caster by itself (type 177).
+    pub fn passive_stamina_given_scale(&self, passivities: &[i32], categories: &[i32]) -> f64 {
+        self.unlimited_shares(177, 25, passivities, categories)
+    }
+
+    /// [`Self::summed_shares`] without those limited to players or monsters: a gain does not
+    /// know its target.
+    fn unlimited_shares(
+        &self,
+        kind: i32,
+        condition: i32,
+        passivities: &[i32],
+        categories: &[i32],
+    ) -> f64 {
         let limited = |id: &i32| {
             let effect = self.passivities.get(id);
             effect.is_some_and(|effect| effect.mob_size.is_some())
         };
         let mut open = passivities.to_vec();
         open.retain(|id| !limited(id));
-        self.summed_shares(177, Some(25), &open, categories)
-            * self.summed_shares(231, Some(0), &open, categories)
+        self.summed_shares(kind, Some(condition), &open, categories)
     }
 
     /// Multiplier on the speed at which a skill charges (type 220).
     pub fn passive_charge_speed(&self, passivities: &[i32], categories: &[i32]) -> f64 {
         self.summed_shares(220, Some(0), passivities, categories)
+    }
+
+    /// Targets added to those a skill can lock on (type 216). The client picks them.
+    pub fn passive_lock_on_targets(&self, passivities: &[i32], categories: &[i32]) -> i32 {
+        self.matching(passivities, categories)
+            .filter(|effect| effect.r#type == 216)
+            .map(|effect| effect.value.round_ties_even() as i32)
+            .sum()
     }
 
     /// Added to the maximum of the class resource (type 26, method 2).
@@ -1205,12 +1212,19 @@ mod tests {
         let near = |value: f64, wanted: f64| assert!((value - wanted).abs() < 1e-6, "{value}");
         near(catalog.passive_charge_speed(&ids, &[1013]), 1.3);
         near(catalog.passive_charge_speed(&ids, &[1]), 1.0);
-        near(catalog.passive_stamina_gain_scale(&ids, &[1013]), 1.5);
+        near(catalog.passive_stamina_on_hit_scale(&ids, &[1013]), 1.5);
         // A class passive doubles it against players only.
         let mut duel = passive(11, 231, 3, 2.0, 0, Some(1013));
         duel.mob_size = Some(crate::PassiveTarget::Player);
         catalog.passivities.insert(11, duel);
-        near(catalog.passive_stamina_gain_scale(&[5, 11], &[1013]), 1.5);
+        near(catalog.passive_stamina_on_hit_scale(&[5, 11], &[1013]), 1.5);
+        catalog
+            .passivities
+            .insert(12, passive(12, 177, 3, 1.2, 25, Some(2016)));
+        near(
+            catalog.passive_stamina_given_scale(&[5, 12], &[2016, 1013]),
+            1.2,
+        );
         assert_eq!(catalog.passive_max_stamina(&ids), 500);
         near(catalog.passive_block_mp(&ids, &[9]), 0.03);
         near(catalog.passive_block_mp(&ids, &[1]), 0.0);
