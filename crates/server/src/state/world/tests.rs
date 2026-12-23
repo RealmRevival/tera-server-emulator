@@ -1858,3 +1858,37 @@ async fn a_flight_reports_its_time_every_three_seconds_and_at_its_end() {
     assert!(!progress.landed);
     assert_eq!(visit.flight_deadline(), Some(earlier + seconds(5)));
 }
+
+#[tokio::test]
+async fn a_box_without_a_window_waits_for_a_running_skill() {
+    const BOON_BOX: u32 = 97_010;
+    let dir = tempfile::tempdir().unwrap();
+    let db = empty_inventory_fixture(&dir.path().join("test.db"));
+    let boxes = format!(r#"[{{"Id":{BOON_BOX},"Kind":"Direct"}}]"#);
+    std::fs::write(dir.path().join("boxes.json"), boxes).unwrap();
+    let catalog = Arc::new(RuntimeCatalog::from_cache(dir.path()).unwrap());
+    let players = online::Players::default();
+    let mut visit = select_first(&db, players).await.unwrap().unwrap();
+    visit.handle(opcode::C_LOAD_TOPO_FIN, &[]).unwrap();
+    let owner = visit.character().Id;
+    for _ in 0..2 {
+        let given = db.lock().grant_loot(owner, BOON_BOX, 1, 0).unwrap();
+        assert!(given.is_some());
+    }
+    let left = || {
+        let bag = db.lock().items(owner, tera_database::Container::Inventory);
+        let bag = bag.unwrap();
+        bag.iter().filter(|held| held.template == BOON_BOX).count()
+    };
+    let open = crate::handlers::boxes::use_item;
+    let opened = open(db.clone(), catalog.clone(), &mut visit, BOON_BOX, None).await;
+    assert!(opened.unwrap().is_some() && left() == 1);
+
+    crate::combat::play_item_skill(&mut visit, 60_401_100).unwrap();
+    let skill = visit.combat.active_skill_id();
+    let refused = open(db.clone(), catalog, &mut visit, BOON_BOX, None).await;
+    let busy = crate::social::system_message("SMT_BATTLE_CANT_USE_ITEM_THIS_STATUS", &[]);
+    assert_eq!(refused.unwrap(), Some(busy.unwrap()));
+    assert!(skill.is_some() && visit.combat.active_skill_id() == skill);
+    assert_eq!(left(), 1);
+}

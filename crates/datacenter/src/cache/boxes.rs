@@ -116,11 +116,25 @@ impl RuntimeCatalog {
         self.boxes.get(&item)
     }
 
+    /// Whether somebody may find an item in the box `item` that `wanted` picks.
+    pub fn box_may_give(&self, item: u32, wanted: impl Fn(u32) -> bool) -> bool {
+        self.item_box(item).is_some_and(|known| {
+            let fixed = known.fixed.iter().flat_map(|(_, goods)| goods);
+            let random = known.random.iter().flat_map(|(_, goods)| goods);
+            let gathered = tera_assets::box_goods(item).iter().map(|good| good.item);
+            let shipped = fixed.map(|good| good.0).chain(random.map(|good| good.0));
+            shipped.chain(gathered).any(wanted)
+        })
+    }
+
     /// What `opener` finds in the box `item`.
     pub fn box_contents(&self, item: u32, opener: Opener) -> BoxContents {
         let Some(known) = self.item_box(item) else {
             return BoxContents::Unknown;
         };
+        if known.kind == BoxKind::Locked && known.keys.is_empty() {
+            return BoxContents::Unknown;
+        }
         let goods = tera_assets::box_goods(item);
         let fixed: Option<Vec<_>> = known
             .fixed
@@ -287,10 +301,30 @@ mod tests {
                 sets: vec![2, 1],
                 ..empty(5, BoxKind::Direct)
             },
+            ItemBox {
+                fixed: vec![(everybody, vec![(5, 1)])],
+                ..empty(6, BoxKind::Locked)
+            },
         ]);
         let unknown = |item| catalog.box_contents(item, PRIEST) == BoxContents::Unknown;
         assert!(unknown(1) && unknown(3) && unknown(4) && unknown(5) && unknown(99));
+        assert!(unknown(6), "nobody knows what opens it");
         assert_eq!(catalog.box_contents(2, PRIEST), BoxContents::Nothing);
+    }
+
+    #[test]
+    fn a_box_may_give_what_anybody_finds_in_it() {
+        let catalog = catalog(vec![
+            ItemBox {
+                fixed: vec![(class(0), vec![(5, 1)])],
+                random: vec![(class(6), vec![(8, 1, 1), (9, 1, 1)])],
+                ..empty(1, BoxKind::Window)
+            },
+            empty(203_981, BoxKind::Direct),
+        ]);
+        let gives = |item, good| catalog.box_may_give(item, |found| found == good);
+        assert!(gives(1, 5) && gives(1, 9) && gives(203_981, 88_997));
+        assert!(!gives(1, 7) && !gives(203_981, 5) && !gives(2, 5));
     }
 
     #[test]

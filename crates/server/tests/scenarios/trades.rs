@@ -9,6 +9,8 @@ const HERBS: u32 = 777;
 const KEEPSAKE: u32 = 888;
 const SWORD: u32 = 10001;
 const ORE: u32 = 555;
+/// A box with ore. Nobody has one unless a test gives it.
+const CRATE: u32 = 444;
 
 /// Alice and Boris stand together. Alice has 10 herbs (slot 0), an untradable keepsake (1), a
 /// bound sword (2) and a free +3 sword (3); Boris has 5 ore and 2 herbs. Both own 1000 money.
@@ -42,6 +44,11 @@ impl Market {
                     "untradable":[{KEEPSAKE}],"option_pools":{{"{SWORD}":[1]}},
                     "trade_hours":{{"0":12,"{ORE}":1}}}}"#
             ),
+        )
+        .unwrap();
+        std::fs::write(
+            temp.path().join("boxes.json"),
+            format!(r#"[{{"Id":{CRATE},"Kind":"Window","Fixed":[[[0,0,0],[[{ORE},1]]]]}}]"#),
         )
         .unwrap();
         let catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
@@ -602,5 +609,36 @@ async fn an_item_that_ends_soon_cannot_be_offered() {
     let (kept, given) = (herbs(1), herbs(2));
     assert_eq!(kept[0].0, 6);
     assert!(given.contains(&(4, kept[0].1)), "{given:?}");
+    market.close().await;
+}
+
+#[tokio::test]
+async fn a_box_on_offer_cannot_be_opened() {
+    let mut market = Market::open(&format!(
+        "INSERT INTO inventory_items(character_id,item_id,container,slot,amount)
+         VALUES (1,{CRATE},0,4,1);"
+    ))
+    .await;
+    let using = || C_USE_ITEM {
+        ItemId: CRATE,
+        ..Default::default()
+    };
+    // While its window is open, the box cannot be offered.
+    let trade = market.begin().await;
+    market.alice.send(using()).await;
+    let window = market.alice.receive_next::<S_REQUEST_CONTRACT>().await.Id;
+    market.alice.send(add(trade, 4, 1)).await;
+    let in_use = "SMT_CANNOT_USE_ITEM_WHILE_CONTRACT";
+    told(&mut market.alice, in_use, &[]).await;
+    let cancel = C_GACHA_CANCEL { ContractId: window };
+    market.alice.send(cancel).await;
+    market.alice.receive_next::<S_CANCEL_CONTRACT>().await;
+    // Once it is offered, it cannot be opened.
+    market.alice.send(add(trade, 4, 1)).await;
+    assert_eq!(records(&market.boxes().await.RequesterItems), [(CRATE, 1)]);
+    market.alice.send(using()).await;
+    told(&mut market.alice, in_use, &[]).await;
+    let owned = market.owned(1).0;
+    assert!(owned.contains(&(CRATE, 1, 0)) && owned.iter().all(|item| item.0 != ORE));
     market.close().await;
 }
