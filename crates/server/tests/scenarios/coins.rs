@@ -25,6 +25,9 @@ const REQUEST: i32 = 800_001;
 /// Celestial Arena is paid on entry, twice a day at most.
 const ARENA: i32 = 9830;
 const CHAMPION: (u16, u32) = (830, 2_000_104);
+/// Paid on entry as well, but everybody shares it.
+const SHARED: i32 = 9887;
+const GUARDIAN: (u16, u32) = (887, 3006);
 /// Every monster drops one.
 const DROP: i32 = 777;
 
@@ -93,7 +96,7 @@ impl World {
             "adventure_coins.json",
             &format!(
                 r#"{{"Levels":[{{"Level":1,"Most":{MOST},"Growth":3}}],
-                    "Prices":{{"{LOK}":{PRICE},"{ARENA}":{PRICE}}}}}"#
+                    "Prices":{{"{LOK}":{PRICE},"{ARENA}":{PRICE},"{SHARED}":{PRICE}}}}}"#
             ),
         );
         write(
@@ -161,6 +164,8 @@ impl World {
                 {{"zoneId": {LOK}, "trigger": "initialize", "tasks": [
                     {{"action": {{"flag": {{"name": "open", "value": 1}}}}}}]}},
                 {{"zoneId": {ARENA}, "trigger": "initialize", "tasks": [
+                    {{"action": {{"flag": {{"name": "open", "value": 1}}}}}}]}},
+                {{"zoneId": {SHARED}, "trigger": "initialize", "tasks": [
                     {{"action": {{"flag": {{"name": "open", "value": 1}}}}}}]}}]}}"#
         );
         catalog.apply_world_content(&events).unwrap();
@@ -474,24 +479,24 @@ async fn an_npc_leads_back_into_the_paid_copy_of_the_party() {
 /// others are turned away at the door.
 #[tokio::test]
 async fn nobody_pays_for_a_dungeon_that_others_have_cleared() {
-    let world = World::with(MOST, &[(ARENA, CHAMPION)], 1, 2).await;
+    let world = World::with(MOST, &[(SHARED, GUARDIAN)], 1, 2).await;
     let mut alice = world.alice().await;
-    go(&mut alice, ARENA, DOOR).await;
+    go(&mut alice, SHARED, DOOR).await;
     alice.receive_next::<S_PLAYER_CHANGE_ACTPOINT>().await;
     swing_until(&mut alice, opcode::S_EACH_SKILL_RESULT).await;
-    assert_eq!(world.db.lock().dungeon_clears(1).unwrap(), [(ARENA, 1)]);
+    assert_eq!(world.db.lock().dungeon_clears(1).unwrap(), [(SHARED, 1)]);
     assert_eq!((world.coins(), world.entries()), (60, 1));
 
     let mut boris = world.enter("second", 2).await;
-    console(&mut boris, &format!("/@teleport {ARENA} 76339 583 310")).await;
-    assert_eq!(boris.receive_next::<S_LOAD_TOPO>().await.Zone, ARENA);
+    console(&mut boris, &format!("/@teleport {SHARED} 76339 583 310")).await;
+    assert_eq!(boris.receive_next::<S_LOAD_TOPO>().await.Zone, SHARED);
     arrive(&mut boris).await;
-    assert_eq!(boris.receive_next::<S_LOAD_TOPO>().await.Zone, ARENA_EXIT);
+    assert_eq!(boris.receive_next::<S_LOAD_TOPO>().await.Zone, EXIT);
     assert_eq!(world.db.lock().coins(2).unwrap().amount, MOST);
 
     go(&mut alice, 5, OUTSIDE).await;
     alice.frames_so_far().await;
-    go(&mut alice, ARENA, DOOR).await;
+    go(&mut alice, SHARED, DOOR).await;
     alice.receive_next::<S_ENTER_DUNGEON>().await;
     let frames = alice.frames_so_far().await;
     assert_eq!(told(&frames), []);

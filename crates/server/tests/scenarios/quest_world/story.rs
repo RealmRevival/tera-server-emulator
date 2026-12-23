@@ -499,3 +499,69 @@ async fn an_item_the_quest_gave_before_comes_back_for_the_task_that_takes_it() {
     drop(client);
     server.await.unwrap();
 }
+
+/// Twenty quests fill the journal: the next mission begins all the same, others wait, and the
+/// player is told so.
+#[tokio::test]
+async fn a_full_journal_never_stops_the_main_story() {
+    let temp = tempfile::tempdir().unwrap();
+    let db = empty_inventory_fixture(&temp.path().join("test.db"));
+    let tasks = |npc: u32| {
+        format!(
+            r#""Tasks":[{{"Id":1,"Kind":1,"Objectives":[
+                {{"Targets":[{{"HuntingZoneId":9,"TemplateId":{npc}}}],"RequiredCount":1}}]}}]"#
+        )
+    };
+    let elsewhere = tasks(94);
+    let mut quests: Vec<_> = (101..=119)
+        .map(|id| format!(r#"{{"QuestId":{id},"IsMission":false,{elsewhere}}}"#))
+        .collect();
+    quests.push(format!(r#"{{"QuestId":1,"IsMission":true,{}}}"#, tasks(93)));
+    for (id, mission, before) in [(2, true, 1), (3, false, 1), (4, true, 2)] {
+        quests.push(format!(
+            r#"{{"QuestId":{id},"IsMission":{mission},"RequiredQuestId":{before},{elsewhere}}}"#
+        ));
+    }
+    let catalog = world(
+        &temp,
+        &[("quests.json", &format!("[{}]", quests.join(",")))],
+    );
+    for id in (101..=119).chain([1]) {
+        begin(&db, id, 1, 1);
+    }
+    // One more came from somebody who hands out quests.
+    begin(&db, 900, 1, 1);
+
+    let (address, server) = host_test_world(db.clone(), catalog, None, 1).await;
+    let mut client = TestClient::connect(address, "first", 1).await;
+    let guide = client.receive_next::<S_SPAWN_NPC>().await.GameId;
+    client.send(C_NPC_CONTACT { GameId: guide }).await;
+    let full = format!(
+        "@{}",
+        tera_protocol::sysmsg::id("SMT_QUEST_COUNT_MAX").unwrap()
+    );
+    let mut told = false;
+    while !told {
+        let packet = client.read().await;
+        match field_u16(&packet, 2).unwrap() {
+            opcode::S_DIALOG => {
+                let page = S_DIALOG::decode(&packet).unwrap();
+                let next = C_DIALOG {
+                    Id: page.Id,
+                    Index: page.Buttons[0].Index,
+                    ..Default::default()
+                };
+                client.send(next).await;
+            }
+            opcode::S_SYSTEM_MESSAGE => {
+                told = S_SYSTEM_MESSAGE::decode(&packet).unwrap().Message == full;
+            }
+            _ => {}
+        }
+    }
+    let running = active(&db);
+    assert!(running.contains(&2) && !running.contains(&1), "{running:?}");
+    assert!(!running.contains(&3) && !running.contains(&4));
+    drop(client);
+    server.await.unwrap();
+}

@@ -149,7 +149,7 @@ pub(super) async fn complete_quest(
                 target_count: task.target_count()?,
             })
         }));
-    let (outcome, progression, slots, accepted) = with_database(db.clone(), move |db| {
+    let (outcome, progression, slots, accepted, full) = with_database(db.clone(), move |db| {
         let current = db
             .progression(owner)
             .map_err(io::Error::other)?
@@ -157,7 +157,7 @@ pub(super) async fn complete_quest(
                 io::Error::new(io::ErrorKind::NotFound, "character progression missing")
             })?;
         let rows = db.quest_journal(owner).map_err(io::Error::other)?;
-        let changed = (TurnIn::Changed, current, Vec::new(), Vec::new());
+        let changed = (TurnIn::Changed, current, Vec::new(), Vec::new(), false);
         let Some(row) = rows.iter().find(|row| row.id == quest_id && !row.completed) else {
             return Ok(changed);
         };
@@ -178,7 +178,8 @@ pub(super) async fn complete_quest(
         // The level this turn-in leads to counts.
         seeker.who.level = progression.level;
         let mut follow_ups = Vec::new();
-        for quest in starts::due(&follow_catalog, &seeker, &rows, Some(quest_id)) {
+        let (due, full) = starts::due(&follow_catalog, &seeker, &rows, Some(quest_id));
+        for quest in due {
             if let Some(start) = starts::first_step(quest).filter(|_| repeat.is_none()) {
                 follow_ups.push(start);
                 items.extend(starts::starting_items(&follow_catalog, quest));
@@ -230,7 +231,13 @@ pub(super) async fn complete_quest(
             Vec::new()
         };
         let outcome = if completed { TurnIn::Paid } else { refused };
-        Ok((outcome, progression, slots, accepted))
+        Ok((
+            outcome,
+            progression,
+            slots,
+            accepted,
+            full && repeat.is_none(),
+        ))
     })
     .await?;
     match outcome {
@@ -287,6 +294,7 @@ pub(super) async fn complete_quest(
     {
         frames.push(journal::completed_missions(db.clone(), catalog.clone(), visit).await?);
     }
+    frames.extend(starts::journal_full(full)?);
     frames
         .extend(journal::changed(db.clone(), catalog.clone(), visit, accepted, Vec::new()).await?);
     frames.extend(refresh_markers(db.clone(), catalog.clone(), visit).await?);

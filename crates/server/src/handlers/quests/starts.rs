@@ -16,6 +16,7 @@ use crate::{
     dialog, inventory,
     persistence::{Database, with_database},
     quests::journal,
+    social::system_message,
     world::Visit,
 };
 
@@ -55,8 +56,9 @@ pub(crate) fn starting_items(
         .collect()
 }
 
-/// The client's quest tracker shows this many quests. No quest begins by itself beyond them (an
-/// emulator choice; the client has a message for a full journal, but not the number).
+/// The client's quest tracker shows this many quests. No quest begins by itself beyond them, but
+/// missions do: the main story must go on (an emulator choice; the client has a message for a full
+/// journal, but not the number).
 const TRACKED: usize = 20;
 
 /// Whom quests that begin by themselves come to.
@@ -77,14 +79,14 @@ impl Seeker {
     }
 }
 
-/// The quests that begin by themselves for `seeker` with these journal rows. `completing` counts
-/// as completed.
+/// The quests that begin by themselves for `seeker` with these journal rows, and whether others
+/// have to wait because the journal is full. `completing` counts as completed.
 pub(crate) fn due<'a>(
     catalog: &'a RuntimeCatalog,
     seeker: &Seeker,
     rows: &[SavedQuest],
     completing: Option<i32>,
-) -> Vec<&'a JournalQuest> {
+) -> (Vec<&'a JournalQuest>, bool) {
     let known: HashMap<_, _> = rows.iter().map(|row| (row.id, row.completed)).collect();
     let active = rows
         .iter()
@@ -98,20 +100,38 @@ pub(crate) fn due<'a>(
         }
     });
     quests.retain(|quest| !seeker.abandoned.contains(&quest.quest_id));
-    quests.truncate(TRACKED.saturating_sub(active));
-    quests
+    let mut room = TRACKED.saturating_sub(active);
+    let wanted = quests.len();
+    quests.retain(|quest| {
+        let begins = quest.is_mission || room > 0;
+        room = room.saturating_sub(1);
+        begins
+    });
+    let full = quests.len() < wanted;
+    (quests, full)
 }
 
-/// Begins what is due and returns the quests that began.
+/// What to tell a player for whom quests wait because its journal is full.
+pub(crate) fn journal_full(full: bool) -> io::Result<Vec<Vec<u8>>> {
+    if full {
+        system_message("SMT_QUEST_COUNT_MAX", &[])
+    } else {
+        Ok(Vec::new())
+    }
+}
+
+/// Begins what is due. Returns the quests that began, and whether others wait for room in the
+/// journal.
 pub(crate) fn begin(
     store: &mut Store,
     catalog: &RuntimeCatalog,
     owner: i32,
     seeker: &Seeker,
-) -> io::Result<Vec<i32>> {
+) -> io::Result<(Vec<i32>, bool)> {
     let rows = store.quest_journal(owner).map_err(io::Error::other)?;
     let mut begun = Vec::new();
-    for quest in due(catalog, seeker, &rows, None) {
+    let (quests, full) = due(catalog, seeker, &rows, None);
+    for quest in quests {
         if let Some(start) = first_step(quest)
             && store
                 .accept_quest_with_items(owner, start, &starting_items(catalog, quest))
@@ -120,7 +140,7 @@ pub(crate) fn begin(
             begun.push(quest.quest_id);
         }
     }
-    Ok(begun)
+    Ok((begun, full))
 }
 
 /// After a change of level or gear: begins what is due and shows what NPCs offer now. The caller
@@ -136,7 +156,7 @@ pub(crate) async fn settle(
     let owner = visit.character().Id;
     let seeker = Seeker::of(visit);
     let rules = catalog.clone();
-    let begun = with_database(db.clone(), move |store| {
+    let (begun, full) = with_database(db.clone(), move |store| {
         begin(store, &rules, owner, &seeker)
     })
     .await?;
@@ -145,8 +165,8 @@ pub(crate) async fn settle(
             .quest(id)
             .is_some_and(|quest| !quest.starting_items.is_empty())
     });
-    let mut frames =
-        journal::changed(db.clone(), catalog.clone(), visit, begun, Vec::new()).await?;
+    let mut frames = journal_full(full)?;
+    frames.extend(journal::changed(db.clone(), catalog.clone(), visit, begun, Vec::new()).await?);
     if items {
         frames.extend(inventory::initial(db.clone(), catalog.clone(), visit).await?);
     }

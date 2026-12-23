@@ -135,6 +135,42 @@ impl RuntimeCatalog {
         quests
     }
 
+    /// Whether everything `task` sends the player to lies outside of `dungeons`: its area, its
+    /// people and monsters, its objects and plants. False when it sends nowhere, or to somebody
+    /// whose place is not known.
+    pub fn leads_out(&self, task: &JournalTask, dungeons: &[i32]) -> bool {
+        let mut inside = Vec::new();
+        inside.extend(
+            task.reach_area()
+                .map(|area| dungeons.contains(&area.zone_id)),
+        );
+        for npc in task.target_npcs() {
+            let mut zones = dungeons.iter();
+            let belongs = zones.any(|&zone| {
+                self.combat
+                    .hunting_zones(zone)
+                    .contains(&npc.hunting_zone_id)
+            });
+            let spawns = self.combat.all_spawns();
+            let mut placed = spawns
+                .filter(|(_, spawn)| spawn.npc == npc)
+                .map(|(zone, _)| zone)
+                .peekable();
+            if !belongs && placed.peek().is_none() {
+                return false;
+            }
+            inside.push(belongs || placed.any(|zone| dungeons.contains(&zone)));
+        }
+        let objects = task.work_object_ids().filter_map(|id| self.work_object(id));
+        let objects = objects.flat_map(|object| &object.locations);
+        inside.extend(objects.map(|place| dungeons.contains(&place.zone_id)));
+        let plants = task
+            .collection_ids()
+            .flat_map(|id| self.quest_collection(id));
+        inside.extend(plants.map(|place| dungeons.contains(&place.zone_id)));
+        !inside.is_empty() && !inside.contains(&true)
+    }
+
     /// Whether `npc` is placed on a map that is no dungeon.
     fn stands_outside(&self, npc: QuestNpc) -> bool {
         let placed = self.combat.all_spawns();

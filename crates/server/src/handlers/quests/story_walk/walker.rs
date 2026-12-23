@@ -367,9 +367,6 @@ impl Walker {
                 "{}/{}: {} -> {zone}",
                 self.at.0, self.at.1, before.0
             ));
-            // Nobody waits in the maps left behind.
-            *self.npcs.lock() = Default::default();
-            self.npcs.lock().attach_catalog(self.catalog.clone());
             let frames = self.visit.teleport_to(zone, xyz, heading).unwrap();
             self.read(frames);
         }
@@ -380,6 +377,13 @@ impl Walker {
             return Err(format!("map {zone} sent back to {}: {reason}", now.0));
         }
         Ok(())
+    }
+
+    /// Stays away long enough for a shared dungeon to start over.
+    pub(super) async fn wait_outside(&mut self) {
+        self.simulate_ticks(2).await;
+        self.now += std::time::Duration::from_secs(185);
+        self.simulate_ticks(2).await;
     }
 
     pub(super) async fn simulate_ticks(&mut self, ticks: u32) {
@@ -522,6 +526,12 @@ impl Walker {
                 stops.push(place);
             }
         }
+        // The nearest first, as on foot: who runs ahead may start scenes before their time.
+        let here = self.visit.location().1;
+        stops.sort_by(|a, b| {
+            let far = |stop: &[f32; 3]| crate::npcs::dist_sq_2d(*stop, here);
+            far(a).total_cmp(&far(b))
+        });
         let mut greeted = BTreeSet::new();
         for _ in 0..20 {
             let known: BTreeSet<u64> = self.seen.keys().copied().collect();
