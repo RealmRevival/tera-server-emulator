@@ -72,6 +72,7 @@ All notable changes to the TERA emulator. The format follows [Keep a Changelog](
 - Monsters are whole again when a fight is over and cannot be hit on their way home. Only some bosses, most of them from level 60 on, keep their wounds for the next try.
 - Flight masters stand in 17 more towns, among them Tralion, Acarum, Popolion and Chebika. A Pegasus led there, but nobody flew back.
 - Dungeons go on when the helpers of a boss leave, instead of waiting for them for ever.
+- People of the story on Stepstone Isle stand only where the story has them: no more six Anyas in the village and the camp.
 
 ## [0.5.1-alpha] - 2026-12-23
 

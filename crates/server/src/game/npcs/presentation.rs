@@ -36,20 +36,14 @@ fn is_marker(template: &NpcTemplate) -> bool {
 }
 
 impl SpawnedNpc {
-    // Stepstone uses the same arrow model for static and event-spawned objectives.
-    // The event owns the spawn, but each viewer's journal determines when the arrow expires.
-    pub(super) fn is_objective_arrow(&self) -> bool {
-        is_objective_arrow(&self.template)
-    }
-
     pub(super) fn is_marker(&self) -> bool {
         is_marker(&self.template)
     }
 
+    /// Whether the viewer's quests let it see the NPC. An event that brings an NPC does not lift
+    /// the rule: the event runs for everybody in the zone, the rule asks each viewer.
     pub(super) fn visible_in_phase(&self, known: &HashMap<i32, &SavedQuest>) -> bool {
-        self.encounter.is_some()
-            || (self.event_territory.is_some() && !self.is_objective_arrow())
-            || is_npc_visible(&self.template, known)
+        self.encounter.is_some() || is_npc_visible(&self.template, known)
     }
 
     /// Whether a player at `xyz` misses this NPC only because it is too far away. One that

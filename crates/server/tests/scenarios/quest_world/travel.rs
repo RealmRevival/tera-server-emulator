@@ -263,3 +263,65 @@ async fn dialog_quest_teleport_spawns_destination_npc_after_load_topo_fin() {
     drop(client);
     server.await.unwrap();
 }
+
+/// Walgrey waits at the village until the World Tree is done and at the camp from then on; the
+/// people of two missions that GF lacks are nowhere, and Emun is not on their spot either.
+#[tokio::test]
+async fn people_of_the_story_stand_in_one_place_and_only_when_it_is_theirs() {
+    for (done, expected) in [
+        (&[][..], &[][..]),
+        (&[59906], &[132]),
+        (&[59906, 59909, 59912, 59910], &[142, 194]),
+    ] {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("test.db");
+        let db = test_store(&path);
+        for &id in done {
+            let start = tera_database::QuestStart {
+                id,
+                step: 1,
+                target_count: 1,
+            };
+            db.lock().accept_quest(1, start).unwrap();
+        }
+        rusqlite::Connection::open(&path)
+            .unwrap()
+            .execute("UPDATE character_quests SET completed=1", [])
+            .unwrap();
+        // Walgrey twice, Emun twice, an Anya of a missing mission, and Deplen in the village.
+        let people = [
+            (132, 530960),
+            (194, 530960),
+            (142, 530011),
+            (145, 530011),
+            (183, 400020),
+            (127, 530210),
+        ];
+        let mut npcs = "header\n".to_owned();
+        let mut spawns = "header\n".to_owned();
+        for (place, (template, shape)) in people.into_iter().enumerate() {
+            npcs += &format!("599\t{template}\t{shape}\t40\t1000\t1.0\t1\tN{template}\n");
+            spawns += &format!(
+                "5\t599\t{template}\t{}\t1253\t-4410\n",
+                16_300 + 100 * place
+            );
+        }
+        std::fs::write(temp.path().join("npcs.tsv"), npcs).unwrap();
+        std::fs::write(temp.path().join("spawns.tsv"), spawns).unwrap();
+        let mut catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
+        catalog.load_embedded_world_content().unwrap();
+        let (address, server) = host_test_world(db, Arc::new(catalog), None, 1).await;
+        let mut client = TestClient::connect(address, "first", 1).await;
+        let mut seen: Vec<_> = client
+            .frames_so_far()
+            .await
+            .iter()
+            .filter(|frame| field_u16(frame, 2).unwrap() == opcode::S_SPAWN_NPC)
+            .map(|frame| S_SPAWN_NPC::decode(frame).unwrap().TemplateId)
+            .collect();
+        seen.sort_unstable();
+        assert_eq!(seen, expected, "after {done:?}");
+        drop(client);
+        server.await.unwrap();
+    }
+}

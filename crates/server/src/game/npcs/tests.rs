@@ -2725,3 +2725,38 @@ fn nobody_comes_back_in_the_copy_of_a_matched_party() {
     }
     assert_eq!(registry.npcs.len(), 2);
 }
+
+#[test]
+fn an_event_does_not_show_an_npc_before_its_task() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path();
+    std::fs::write(
+        root.join("npcs.tsv"),
+        "header\n9\t106\t400020\t1\t1\t1\t1\tAnya\n",
+    )
+    .unwrap();
+    std::fs::write(root.join("spawns.tsv"), "header\n5\t9\t106\t0\t0\t0\n").unwrap();
+    let catalog = RuntimeCatalog::from_cache(root).unwrap();
+    let space = WorldSpace::Shared(5);
+    let mut registry = NpcRegistry::default();
+    registry.ensure_space(space, &catalog);
+    let npc = registry.npcs.values_mut().next().unwrap();
+    npc.event_territory = Some(1);
+    npc.template.appear_quest_id = 700;
+    npc.template.appear_quest_task_id = 2;
+    npc.template.appear_after_task = true;
+    for (step, seen) in [(1, 0), (2, 0), (3, 1)] {
+        let quest = tera_database::SavedQuest {
+            id: 700,
+            step,
+            progress: 0,
+            target_count: 1,
+            completed: false,
+            terminal_task: None,
+        };
+        let known = HashMap::from([(700, &quest)]);
+        let mut visible = HashSet::new();
+        registry.spawn_near(space, &catalog, [0.0; 3], &mut visible, &known);
+        assert_eq!(visible.len(), seen, "task {step}");
+    }
+}
