@@ -162,6 +162,10 @@ pub async fn tick(
         }
     }
 
+    if visit.combat.edge.run_out(now) {
+        frames.push(visit.build_stat_update().encode()?);
+    }
+
     // 1. Resolve any delayed skill impacts whose windup time has elapsed.
     if visit.combat.pending_hits.iter().any(|h| h.due_at <= now) {
         let mut remaining = Vec::new();
@@ -388,7 +392,8 @@ pub fn update_stance(npcs: &WorldNpcs, visit: &mut Visit) -> io::Result<Vec<Vec<
 /// changes.
 pub(crate) fn leave_fight(visit: &mut Visit) -> io::Result<Vec<Vec<u8>>> {
     let speed_before = visit.run_speed_bonus();
-    let edge_lost = std::mem::take(&mut visit.combat.edge) > 0;
+    let edge_lost = visit.combat.edge.count(tokio::time::Instant::now()) > 0;
+    visit.combat.edge.spend();
     let fought = std::mem::take(&mut visit.combat.in_combat);
     visit.combat.last_combat_at = None;
     visit.combat.pve_dealt_at = None;
@@ -409,8 +414,6 @@ fn set_stance(visit: &mut Visit, combat: bool) -> io::Result<Vec<Vec<u8>>> {
     let speed_before = visit.run_speed_bonus();
     visit.combat.in_combat = combat;
     visit.publish_combat(combat);
-    // Edge fades when the fight ends.
-    let edge_lost = !combat && std::mem::take(&mut visit.combat.edge) > 0;
     let stance = S_USER_STATUS {
         GameId: visit.game_id(),
         Status: u32::from(combat),
@@ -422,7 +425,7 @@ fn set_stance(visit: &mut Visit, combat: bool) -> io::Result<Vec<Vec<u8>>> {
     if combat {
         frames.extend(crate::handlers::travel::close(visit)?);
     }
-    if edge_lost || visit.run_speed_bonus() != speed_before {
+    if visit.run_speed_bonus() != speed_before {
         frames.push(visit.build_stat_update().encode()?);
     }
     frames.extend(visit.stance_changed(combat)?);

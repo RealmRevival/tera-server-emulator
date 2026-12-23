@@ -463,3 +463,60 @@ fn enchant_steps_keep_chances_costs_and_the_gaps_without_a_source() {
     );
     assert_eq!(repair_cost(1125, 3), None);
 }
+
+#[test]
+fn critical_rates_come_from_the_targeting_or_its_skill() {
+    for (template, skill, targeting, rate) in [
+        // Blade Waltz and the finisher of Aerial Scythe have a rate of their own.
+        (10101, 400_100, 1, 2.0),
+        (10101, 410_131, 0, 10.0),
+        (11101, 410_131, 0, 10.0),
+        (10101, 10_100, 0, 1.0),
+        // A Lancer's Shield Counter: only its second targeting has one.
+        (10102, 20_200, 0, 1.0),
+        (10102, 20_200, 1, 100.0),
+        // A Brawler's hit replaces the rate of its skill, it does not multiply it.
+        (10111, 60_101, 0, 5.0),
+        (10111, 60_101, 1, 100.0),
+    ] {
+        assert_eq!(
+            targeting_critical_rate(template, skill, targeting),
+            rate,
+            "{template}:{skill}:{targeting}"
+        );
+    }
+}
+
+#[test]
+fn edge_comes_from_the_listed_targetings_and_goes_with_scythe() {
+    // Rain of Blows gives two Edge with its seventh hit alone.
+    assert_eq!(skill_edge_gain(10101, 40_400, 6), 2);
+    assert_eq!(skill_edge_gain(10101, 40_400, 0), 0);
+    assert_eq!(skill_edge_gain(10102, 40_400, 6), 0);
+    // Both strikes of 370100 give one; its first targeting is for the caster alone.
+    assert_eq!(
+        [0, 1, 2, 3, 4].map(|place| skill_edge_gain(10101, 370_100, place)),
+        [0, 1, 0, 1, 0]
+    );
+    let mp = |template, skill, place| -> f64 {
+        let gains = on_hit_gains(template, skill, place);
+        gains.iter().map(|gain| gain.mp).sum()
+    };
+    assert_eq!(
+        [0, 1, 3, 4].map(|at| mp(10101, 370_100, at)),
+        [0.0, 10.0, 10.0, 10.0]
+    );
+    assert_eq!([0, 1].map(|at| mp(10103, 270_100, at)), [0.0, 30.0]);
+    let scythe = edge_explosion(11101, 300_930, 0).unwrap();
+    assert_eq!((scythe.power, scythe.critical), ([1.1, 12.5], [1.0, 2.0]));
+    assert_eq!(edge_explosion(10101, 410_131, 0), Some(scythe));
+    // The first part of Aerial Scythe leaves the Edge to its finisher.
+    assert_eq!(edge_explosion(10101, 410_100, 0), None);
+}
+
+#[test]
+fn counters_strike_back_with_a_skill_of_their_own() {
+    assert_eq!(counter_hit(11009, 150_100), Some(150_180));
+    assert_eq!(counter_hit(11009, 150_330), Some(150_380));
+    assert_eq!(counter_hit(10813, 140_100), None);
+}

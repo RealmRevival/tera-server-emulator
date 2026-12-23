@@ -666,6 +666,25 @@ impl RuntimeCatalog {
             .sum()
     }
 
+    /// Multiplier of the power an Edge explosion adds to matching skill categories (type 172,
+    /// method 1).
+    pub fn passive_edge_explosion_scale(&self, passivities: &[i32], categories: &[i32]) -> f64 {
+        let shares: f64 = passivities
+            .iter()
+            .filter_map(|id| self.passivities.get(id))
+            .filter(|effect| {
+                effect.r#type == 172
+                    && effect.method == 1
+                    && effect.value.is_finite()
+                    && effect
+                        .skill_category
+                        .is_none_or(|cat| cat == 9999 || categories.contains(&cat))
+            })
+            .map(|effect| f64::from(effect.value) - 1.0)
+            .sum();
+        (1.0 + shares).max(0.0)
+    }
+
     /// Multiplier on the MP a landed hit of matching skill categories restores (type 213).
     pub fn passive_mp_on_hit_scale(&self, passivities: &[i32], categories: &[i32]) -> f64 {
         self.summed_shares(213, None, passivities, categories)
@@ -705,6 +724,21 @@ mod tests {
             prob: 1.0,
             ..Passivity::default()
         }
+    }
+
+    #[test]
+    fn edge_glyphs_add_their_shares() {
+        let mut catalog = RuntimeCatalog::default();
+        for effect in [
+            passive(21080, 172, 1, 1.25, 25, Some(1030)),
+            passive(21105, 172, 1, 1.3, 25, Some(1030)),
+        ] {
+            catalog.passivities.insert(effect.id, effect);
+        }
+        let scale = |glyphs, categories| catalog.passive_edge_explosion_scale(glyphs, categories);
+        assert!((scale(&[21080, 21105], &[1030, 161]) - 1.55).abs() < 1e-6);
+        assert!((scale(&[21080], &[1030, 161]) - 1.25).abs() < 1e-6);
+        assert_eq!(scale(&[21080, 21105], &[1041]), 1.0);
     }
 
     #[test]

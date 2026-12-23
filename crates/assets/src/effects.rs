@@ -47,6 +47,8 @@ pub enum AbnormalityEffectType {
     GatheringSkill = 31,
     /// Multiplies the recovery or decay of the class resource; `0` stops it.
     StaminaRecovery = 33,
+    /// Added to the critical power of the holder's hits on monsters.
+    MonsterCritPower = 36,
     /// Lowers attack speed through the same stat as 24.
     AttackSpeedCut = 45,
     /// HP change per tick (`method` 3: fraction of maximum, 2: flat); negative values drain.
@@ -146,6 +148,7 @@ impl AbnormalityEffectType {
         Self::Condition,
         Self::GatheringSkill,
         Self::StaminaRecovery,
+        Self::MonsterCritPower,
         Self::AttackSpeedCut,
         Self::PeriodicHpChange,
         Self::PeriodicMpChange,
@@ -209,6 +212,7 @@ impl AbnormalityEffectType {
             30 => Some(Self::Condition),
             31 => Some(Self::GatheringSkill),
             33 => Some(Self::StaminaRecovery),
+            36 => Some(Self::MonsterCritPower),
             45 => Some(Self::AttackSpeedCut),
             51 => Some(Self::PeriodicHpChange),
             52 => Some(Self::PeriodicMpChange),
@@ -278,6 +282,7 @@ impl AbnormalityEffectType {
             Self::Condition => "Condition",
             Self::GatheringSkill => "GatheringSkill",
             Self::StaminaRecovery => "StaminaRecovery",
+            Self::MonsterCritPower => "MonsterCritPower",
             Self::AttackSpeedCut => "AttackSpeedCut",
             Self::PeriodicHpChange => "PeriodicHpChange",
             Self::PeriodicMpChange => "PeriodicMpChange",
@@ -334,6 +339,7 @@ impl AbnormalityEffectType {
                 | Self::StunResist
                 | Self::DebuffResist
                 | Self::CritPower
+                | Self::MonsterCritPower
                 | Self::Threat
                 | Self::AttackSpeed
                 | Self::AttackSpeedCut

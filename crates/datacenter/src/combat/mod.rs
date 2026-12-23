@@ -87,6 +87,14 @@ impl CombatCatalog {
         self.reactions.get(&(npc, body, motion))
     }
 
+    /// The player templates that have skills.
+    pub(crate) fn player_templates(&self) -> std::collections::BTreeSet<u32> {
+        self.player_skills
+            .keys()
+            .map(|&(template, _)| template)
+            .collect()
+    }
+
     pub(crate) fn player_skill_count(&self) -> usize {
         self.player_skills.len()
     }

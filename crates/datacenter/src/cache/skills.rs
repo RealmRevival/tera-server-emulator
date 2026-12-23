@@ -74,6 +74,57 @@ impl RuntimeCatalog {
             })
     }
 
+    /// The level at which player `template` learns `skill_id`, or the skill that leads to it;
+    /// the lowest when several do. `None` for projectiles and skills nobody learns.
+    pub fn learn_level(&self, template: u32, skill_id: u32) -> Option<i32> {
+        self.learn_levels
+            .get_or_init(|| self.find_learn_levels())
+            .get(&(template, skill_id))
+            .copied()
+    }
+
+    fn find_learn_levels(&self) -> HashMap<(u32, u32), i32> {
+        let mut levels = HashMap::<(u32, u32), i32>::new();
+        for template in self.combat.player_templates() {
+            // 10101 is the first race and gender, and the first class.
+            let (class, body) = (
+                (template % 100) as i32 - 1,
+                (template / 100 % 100) as i32 - 1,
+            );
+            let mut learned: Vec<_> = [class, -1]
+                .iter()
+                .filter_map(|class| self.class_skills.get(class))
+                .flatten()
+                .filter(|skill| {
+                    skill.is_active
+                        && !skill.auto_learn
+                        && (skill.race < 0 || skill.race == body / 2)
+                        && (skill.gender < 0 || skill.gender == body % 2)
+                })
+                .filter_map(|skill| {
+                    let id = u32::try_from(skill.skill_id).ok()?;
+                    Some((skill.required_level, id))
+                })
+                .collect();
+            learned.sort_unstable();
+            let known: HashSet<_> = learned.iter().map(|&(_, id)| id).collect();
+            for (level, id) in learned {
+                let mut open = vec![id];
+                while let Some(id) = open.pop() {
+                    if levels.contains_key(&(template, id)) {
+                        continue;
+                    }
+                    let Some(skill) = self.combat.player_skill(template, id) else {
+                        continue;
+                    };
+                    levels.insert((template, id), level);
+                    open.extend(skill.leads_to.iter().filter(|to| !known.contains(to)));
+                }
+            }
+        }
+        levels
+    }
+
     /// Whether a skill ID is active or passive according to the class skill table.
     pub fn skill_is_active(&self, class: i32, race: i32, gender: i32, skill_id: u64) -> bool {
         [class, -1]
@@ -340,5 +391,43 @@ mod tests {
                 .passive_cooldown_reset_categories(&passives, &[13001])
                 .is_empty()
         );
+    }
+
+    #[test]
+    fn a_skill_counts_as_learned_with_the_one_that_leads_to_it() {
+        let temp = tempfile::tempdir().unwrap();
+        for (name, text) in [
+            (
+                "player_skills.json",
+                r#"[{"TemplateId":10101,"SkillId":10100,"LeadsTo":[10101,10200,30100]},
+                    {"TemplateId":10101,"SkillId":10101,"LeadsTo":[10102,10100]},
+                    {"TemplateId":10101,"SkillId":10102},
+                    {"TemplateId":10101,"SkillId":10200,"LeadsTo":[10102]},
+                    {"TemplateId":10101,"SkillId":10120},
+                    {"TemplateId":10101,"SkillId":30100},
+                    {"TemplateId":10201,"SkillId":30100}]"#,
+            ),
+            (
+                "class_skills.json",
+                r#"{"0":[{"SkillId":10100,"IsActive":true,"RequiredLevel":1,"Race":-1,"Gender":-1,"AutoLearn":false},
+                         {"SkillId":10200,"IsActive":true,"RequiredLevel":6,"Race":-1,"Gender":-1,"AutoLearn":false},
+                         {"SkillId":30100,"IsActive":true,"RequiredLevel":1,"Race":0,"Gender":0,"AutoLearn":true},
+                         {"SkillId":30100,"IsActive":true,"RequiredLevel":9,"Race":0,"Gender":1,"AutoLearn":false}]}"#,
+            ),
+        ] {
+            std::fs::write(temp.path().join(name), text).unwrap();
+        }
+        let catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
+        let level = |skill| catalog.learn_level(10101, skill);
+        // Both links of the chain, but the next rank keeps its own level.
+        assert_eq!(
+            [10100, 10101, 10102, 10200].map(level),
+            [Some(1), Some(1), Some(1), Some(6)]
+        );
+        // A projectile that no skill leads to.
+        assert_eq!(level(10120), None);
+        // A starting skill counts by whoever teaches it; without a teacher, by what leads to it.
+        assert_eq!(level(30100), Some(1));
+        assert_eq!(catalog.learn_level(10201, 30100), Some(9));
     }
 }

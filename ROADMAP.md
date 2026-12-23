@@ -169,6 +169,9 @@ Everything below passes headless or encrypted loopback tests but has not been co
 - [ ] NPC fights beyond allies against monsters: monsters that start fights with allies, party orders (`Cooperation`), and ally death and respawn rules (allies stop at 1 HP for now).
 - [ ] Action-specific hit cylinders and the projection geometry of other skill categories (walk reachability, path graphs, object-NPC body collision, height snapping, the speed check and fall recall are in place).
 - [ ] Perfect blocks with their counter-hit, attack skills that block while they run (`Defence@superArmor`), effects triggered by a block (passivities 210 and 252, abnormality effects 181-184), and the animations of a broken guard and Shield Wall.
+- [x] Edge explosions of Scythe and Aerial Scythe, and 3.5% power per level above the learn level.
+- [ ] Runeburst: strikes per runemark (`delayed` targetings) of the Valkyrie, and the element stacks of the Sorcerer.
+- [x] Critical rates of whole skills, for monsters and in duels, and critical power against monsters (36).
 - [ ] Item options, randomly drawn enchant effects and masterwork gear: the state per item exists, but nothing fills, sends or grants it. `WornItem` (stat inputs) and `ItemDetails` (item packets) are the places to add them. Mail refuses items with such state.
 - [ ] Binding of gear runs headless; confirm the question and the bar on desktop. Missing: unbinding (contract 75), and companion gear, for which the client asks for the same contract before `C_EQUIP_SERVANT_ITEM`.
 - [ ] Crystals run headless; confirm attaching, taking out, binding and the loss on death on desktop. Missing: crystal effects 51, 52 (regeneration), 105, 106, 169, 201, 208, 224 and 225, and 102 with condition 18 (critical hits taken), and crystal fusion (contract 70).

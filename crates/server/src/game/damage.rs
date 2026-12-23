@@ -317,7 +317,7 @@ pub struct Hit {
     pub magical_factor: f64,
     pub damage_type: DamageType,
     pub ignore_defence_rate: f64,
-    /// `Property@criticalRate` (1 when absent).
+    /// Factor of the targeting or its skill (`tera_assets::targeting_critical_rate`).
     pub critical_rate: f64,
     /// What the attacker's passivities and abnormalities do to the critical chance.
     pub critical_passives: CriticalPassives,
@@ -338,6 +338,14 @@ impl CriticalPassives {
         Self {
             bonus: self.bonus + other.bonus,
             scale: (self.scale + other.scale - 1.0).max(0.0),
+        }
+    }
+
+    /// The whole chance times `factor`.
+    pub fn times(self, factor: f64) -> Self {
+        Self {
+            scale: self.scale * factor,
+            ..self
         }
     }
 }

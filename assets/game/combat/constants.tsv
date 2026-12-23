@@ -23,6 +23,9 @@ critical_size_player	0.7
 critical_size_small	1
 damage_penetration_const	10000
 defence_exponent	1
+edge_max	10
+edge_min	3
+edge_period_ms	8000
 endurance_defence_rate	0.01
 hit_count_damage_a	0.2
 hit_count_damage_b	1.25
@@ -55,6 +58,7 @@ party_loot_rare_grade	1
 party_loot_rare_method	0
 revival_auto_min	30
 revival_hp_rate	0.3
+skill_attack_advantage_rate	0.035
 type_attack_const	100000
 type_defence_const	100000
 untargeted_pc_damage_large	0.7

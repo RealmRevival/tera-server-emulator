@@ -115,14 +115,24 @@ pub fn on_hit_gains(template_id: u32, skill_id: u32, targeting: i32) -> &'static
         .map_or(&[], Vec::as_slice)
 }
 
-/// Factor on the critical chance of one targeting (`combat/skills/critical_rates.tsv`).
+/// Factor on the critical chance of one targeting: its own
+/// (`combat/skills/targeting_critical_rates.tsv`), else that of the skill
+/// (`combat/skills/critical_rates.tsv`), else 1.
 pub fn targeting_critical_rate(template_id: u32, skill_id: u32, targeting: i32) -> f64 {
-    static TABLE: OnceLock<HashMap<TargetingKey, Vec<f64>>> = OnceLock::new();
-    let table =
-        TABLE.get_or_init(|| by_targeting(crate::tables::SKILL_CRITICAL_RATES, |row| row.get(3)));
+    static TARGETINGS: OnceLock<HashMap<TargetingKey, Vec<f64>>> = OnceLock::new();
+    static SKILLS: OnceLock<HashMap<(i32, u32), f64>> = OnceLock::new();
+    let targetings = TARGETINGS
+        .get_or_init(|| by_targeting(crate::tables::TARGETING_CRITICAL_RATES, |row| row.get(3)));
+    let skills = SKILLS.get_or_init(|| {
+        rows(crate::tables::SKILL_CRITICAL_RATES)
+            .map(|row| ((row.get(0), row.get(1)), row.get(2)))
+            .collect()
+    });
     targeting_key(template_id, skill_id, targeting)
-        .and_then(|key| table.get(&key))
-        .map_or(1.0, |rates| rates.iter().product())
+        .and_then(|key| targetings.get(&key)?.first())
+        .or_else(|| skills.get(&(class_of(template_id), skill_id)))
+        .copied()
+        .unwrap_or(1.0)
 }
 
 /// Whether the second hit of `skill_id` needs its target in a certain hit reaction
@@ -313,20 +323,39 @@ pub fn player_summon(template_id: u32, skill_id: u32) -> Option<PlayerSummon> {
         .copied()
 }
 
-/// Edge a target struck by `skill_id` gives the class of `template_id` (Warrior,
+/// Edge one targeting of `skill_id` gives the class of `template_id` when it lands (Warrior,
 /// `combat/skills/edge_gain.tsv`).
-pub fn skill_edge_gain(template_id: u32, skill_id: u32) -> u32 {
-    let class_id = (template_id % 100) as i32 - 1;
-    static TABLE: OnceLock<HashMap<(i32, u32), u32>> = OnceLock::new();
-    TABLE
-        .get_or_init(|| {
-            rows(crate::tables::SKILL_EDGE_GAIN)
-                .map(|row| ((row.get(0), row.get(1)), row.get(2)))
-                .collect()
-        })
-        .get(&(class_id, skill_id))
+pub fn skill_edge_gain(template_id: u32, skill_id: u32, targeting: i32) -> u32 {
+    static TABLE: OnceLock<HashMap<TargetingKey, Vec<u32>>> = OnceLock::new();
+    let table =
+        TABLE.get_or_init(|| by_targeting(crate::tables::SKILL_EDGE_GAIN, |row| row.get(3)));
+    targeting_key(template_id, skill_id, targeting)
+        .and_then(|key| table.get(&key)?.first())
         .copied()
         .unwrap_or(0)
+}
+
+/// What Edge adds to a hit that spends it, each at the least Edge that explodes and at the most.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct EdgeExplosion {
+    /// Shares of `totalAtk` added to the power of the hit.
+    pub power: [f64; 2],
+    /// Factors on the critical chance.
+    pub critical: [f64; 2],
+}
+
+/// The explosion of one targeting of `skill_id` (`combat/skills/edge_explosions.tsv`).
+pub fn edge_explosion(template_id: u32, skill_id: u32, targeting: i32) -> Option<EdgeExplosion> {
+    static TABLE: OnceLock<HashMap<TargetingKey, Vec<EdgeExplosion>>> = OnceLock::new();
+    let table = TABLE.get_or_init(|| {
+        by_targeting(crate::tables::SKILL_EDGE_EXPLOSIONS, |row| EdgeExplosion {
+            power: [row.get(3), row.get(4)],
+            critical: [row.get(5), row.get(6)],
+        })
+    });
+    targeting_key(template_id, skill_id, targeting)
+        .and_then(|key| table.get(&key)?.first())
+        .copied()
 }
 
 /// Authored flying `userslug` projectile launched by a player skill (`combat/skills/projectiles.tsv`).
@@ -434,6 +463,19 @@ pub fn skill_evade_redirect(template: u32, skill: u32) -> Option<(u32, u32)> {
                 .collect()
         })
         .get(&(template, skill))
+        .copied()
+}
+
+/// The skill with which the counter `skill_id` strikes back (`combat/skills/counter_hits.tsv`).
+pub fn counter_hit(template_id: u32, skill_id: u32) -> Option<u32> {
+    static TABLE: OnceLock<HashMap<(i32, u32), u32>> = OnceLock::new();
+    TABLE
+        .get_or_init(|| {
+            rows(crate::tables::COUNTER_HITS)
+                .map(|row| ((row.get(0), row.get(1)), row.get(2)))
+                .collect()
+        })
+        .get(&(class_of(template_id), skill_id))
         .copied()
 }
 

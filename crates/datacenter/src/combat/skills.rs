@@ -522,6 +522,9 @@ pub struct PlayerSkill {
     pub catch_back: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub connections: Vec<SkillConnection>,
+    /// Skills this one turns into, which count as learned with it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub leads_to: Vec<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub connection_effect: Option<SelfAbnormality>,
     #[serde(default)]

@@ -124,6 +124,9 @@ final official PC release, June 2022).
 | **Binding** | `boundType` with `Loot`, `Equip` and `EquipToItem` | The same, with `Identify` as a fourth type no item has | **Implemented**: bound on pickup, by wearing and by the gear a crystal goes into (contract 32); unbinding is missing |
 | **Crystals** | `CustomizingItems` with one passivity per crystal, a chance to break when taken out (0 everywhere) and one when dying | The chance of taking out is gone, 248 rows have two passivities, and 48 new jewellery crystals always break on death. The flag that exempts worlds from the loss is not shipped | **Implemented** in `handlers/inventory/crystals.rs` and `handlers/binding.rs`; worlds of type `battleField` and `citywar` are exempt as a guess in the player's favour |
 | **Padded x64 Request Frames** | Unpadded 32-bit/early 64-bit layouts | GF `115.02` x64 adds an 8-byte prefix on `C_START_SKILL`, `C_START_TARGETED_SKILL`, `C_START_INSTANCE_SKILL(_EX)`, `C_START_COMBO_INSTANT_SKILL`, `C_SKILL_LEARN_REQUEST` | **Implemented** in `schemas/*.prot` |
+| **Critical rates (`Property@criticalRate`, `Targeting@criticalRate`)** | 914 player skills and 522 with rates on single targetings | GF strips both attributes everywhere | **Implemented** with curated rates (`combat/skills/critical_rates.tsv`, `targeting_critical_rates.tsv`); skills only GF has count as 1 |
+| **Edge explosion (`StackExplode`)** | Power and critical chance by Edge, and the limits of Edge (`StackSystem`: 3 to 10, 8 s) | The element is on the same 22 skills without values; the limits and the Edge each hit gives (`StackAccum`) are gone | **Implemented** in `game/combat/edge.rs` with curated values |
+| **Power by learn level (`TotalAtkBonusPerLevel`)** | 3.5% per level above the learn level, until 65 | GF ships the learn levels and the links between skills, not the rate | **Implemented** with a curated rate (`combat/constants.tsv`) |
 
 ---
 

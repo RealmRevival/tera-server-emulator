@@ -42,7 +42,10 @@ Compact TSV tables for server gameplay balance and rules. The `tera-assets` crat
 | `combat/skills/vanishing_projectiles.tsv` | Projectiles lying in the world that burst once and disappear when a target sets them off |
 | `combat/skills/second_hit_reactions.tsv` | Skills whose second hit needs a target in a certain reaction (`abnormal`: held by a stun) |
 | `combat/skills/player_summons.tsv` | NPCs player skills summon per player template (delay, NPC, distance, HP/attack/defence ratios, aggro rate, lifetime, owner abnormality) |
-| `combat/skills/edge_gain.tsv` | Warrior Edge each struck target gives per skill |
+| `combat/skills/critical_rates.tsv`, `combat/skills/targeting_critical_rates.tsv` | Factor on the critical chance of a skill's hits, and of single targetings where they have their own; 1 without a row |
+| `combat/skills/edge_gain.tsv` | Warrior Edge a skill gives each time one of the listed targetings lands, whatever the number of targets |
+| `combat/skills/counter_hits.tsv` | The skill with which a counter strikes back; it counts as learned with the counter |
+| `combat/skills/edge_explosions.tsv` | What Edge adds to the hits that spend it: shares of `totalAtk` and factors on the critical chance at the least and the most Edge |
 | `combat/abnormality_rules.tsv` | What the client data leaves out about abnormalities: most and first stacks, holder levels, a needed abnormality, refresh and overwrite flags, and the conditions that cancel them (`code` or `code:value`). Holds only client abnormalities that differ from the defaults; an unlisted one follows the defaults |
 | `combat/abnormality_effect_rules.tsv` | The server-side parameter (`variation`) of follow-ups (223), final HP changes (221) and companions (264), and the bounds of periodic changes (51, 52, 53), per abnormality, effect and value |
 | `combat/abnormality_stack_triggers.tsv` | Stacks at which an abnormality brings another one (248) |

@@ -456,6 +456,8 @@ impl Visit {
         });
         let character = self.character();
         let speed = self.run_speed_bonus();
+        let now = tokio::time::Instant::now();
+        let edge = self.combat.edge().count(now);
         let (base_walk_speed, base_run_speed) =
             crate::stat_sheet::class_base_speeds(character.Class);
         S_PLAYER_STAT_UPDATE {
@@ -537,8 +539,15 @@ impl Visit {
             Alive: vitals.hp > 0,
             Condition: 120,
             ConditionMax: 120,
-            Edge: self.combat.edge() as i32,
-            EdgePercentage: self.combat.edge() as f32 / crate::combat::EDGE_MAX as f32,
+            Edge: edge as i32,
+            EdgePercentage: edge as f32 / crate::combat::edge_max() as f32,
+            EdgeTimeRemaining: self.combat.edge().remaining(now).as_millis() as i32,
+            // Only Warriors build Edge.
+            EdgeMin: if character.Class == 0 {
+                crate::combat::edge_min() as i32
+            } else {
+                0
+            },
             Stamina: self.stamina().0,
             StaminaMax: self.stamina().1,
             ItemLevel: self.stat_inputs.item_level,

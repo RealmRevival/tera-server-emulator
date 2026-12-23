@@ -386,6 +386,7 @@ impl Abnormality {
                     | Effect::PeriodicResist
                     | Effect::StunResist
                     | Effect::CritPower
+                    | Effect::MonsterCritPower
                     | Effect::Threat
                     | Effect::AttackSpeed
                     | Effect::AttackSpeedCut

@@ -176,6 +176,8 @@ pub struct RuntimeCatalog {
     quest_collections: HashMap<i32, Vec<QuestPosition>>,
     quests_by_territory: HashMap<i32, Vec<i32>>,
     class_skills: HashMap<i32, Vec<SkillGrant>>,
+    /// See [`RuntimeCatalog::learn_level`]; worked out on first use.
+    learn_levels: std::sync::OnceLock<HashMap<(u32, u32), i32>>,
     template_skills: HashMap<u32, Vec<u64>>,
     storefronts: Vec<Storefront>,
     gathering_nodes: HashMap<i32, Vec<GatheringNode>>,

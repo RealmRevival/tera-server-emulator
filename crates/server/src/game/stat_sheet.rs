@@ -50,6 +50,8 @@ pub enum Stat {
     CombatSpeed,
     /// Critical power multiplier (type 19).
     CritPower,
+    /// Critical power added against monsters alone (type 36).
+    MonsterCritPower,
     /// Threat/aggro generation multiplier (type 20); `1` by default.
     Threat,
     /// Flat MP recovered per heartbeat tick (passivity 21).
@@ -78,7 +80,7 @@ pub enum Stat {
     MagicalIgnoreDefence,
 }
 
-const STATS: usize = 30;
+const STATS: usize = 31;
 
 /// The floor of the skill movement multiplier.
 pub const MIN_SKILL_MOVE_RATE: f64 = 0.0001;
@@ -102,6 +104,7 @@ impl Stat {
             Effect::ImpactFactor => Self::Impact,
             Effect::BalanceFactor => Self::Balance,
             Effect::CritPower => Self::CritPower,
+            Effect::MonsterCritPower => Self::MonsterCritPower,
             Effect::Threat => Self::Threat,
             Effect::AttackSpeed | Effect::AttackSpeedCut => Self::AttackSpeed,
             Effect::SkillMoveRate => Self::SkillMoveRate,
@@ -388,6 +391,17 @@ mod tests {
         stats.apply(&own, effects.iter().map(|e| (e, 1)));
         // (100 + 20) + 2 × 100 × 0.100001 = 140.0002, then × 1.5.
         assert!((stats.get(Stat::Power) - 210.0003).abs() < 1e-3);
+    }
+
+    #[test]
+    fn critical_power_against_monsters_is_a_stat_of_its_own() {
+        let own = StatSheet::default();
+        let mut stats = own;
+        let effects = [effect(36, 2, 2.0), effect(36, 2, 0.6), effect(36, 3, 0.3)];
+        stats.apply(&own, effects.iter().map(|e| (e, 1)));
+        assert_eq!(stats.get(Stat::CritPower), 2.0);
+        // It starts at zero, so the share of the third takes nothing.
+        assert!((stats.get(Stat::MonsterCritPower) - 2.6).abs() < 1e-6);
     }
 
     #[test]

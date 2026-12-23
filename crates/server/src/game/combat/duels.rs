@@ -127,13 +127,14 @@ pub(super) fn opponent_in_path(
         .then_some((opponent.game_id(), along.max(0.0)))
 }
 
-/// Strikes the duel opponent when this targeting reaches it; `true` when it was hurt.
+/// Strikes the duel opponent when this targeting reaches it: whether that hurt, `None` out of
+/// reach.
 pub(super) fn strike_opponent(
     catalog: &RuntimeCatalog,
     visit: &mut Visit,
     blow: &Blow<'_>,
     frames: &mut Vec<Vec<u8>>,
-) -> io::Result<bool> {
+) -> io::Result<Option<bool>> {
     let own_id = visit.character().Id;
     let now = Instant::now();
     let categories = blow
@@ -153,7 +154,7 @@ pub(super) fn strike_opponent(
         })
         .map(|opponent| opponent.id)
     else {
-        return Ok(false);
+        return Ok(None);
     };
     let target_gid = crate::online::game_id(opponent_id);
     if let Some(group) = blow.once_per
@@ -162,7 +163,7 @@ pub(super) fn strike_opponent(
         && active.action_id == action
         && !active.hit_targets.insert((group, target_gid))
     {
-        return Ok(false);
+        return Ok(None);
     }
     visit.combat.next_hit_id = visit.combat.next_hit_id.wrapping_add(1).max(1);
     let hit_id = visit.combat.next_hit_id;
@@ -185,7 +186,7 @@ pub(super) fn strike_opponent(
 
     let mut online = visit.online().lock();
     let Some(target) = online.players.get_mut(&opponent_id) else {
-        return Ok(false);
+        return Ok(None);
     };
     target.follow_action(now);
     let at = [target.x, target.y, target.z];
@@ -197,7 +198,7 @@ pub(super) fn strike_opponent(
     let hurts = blow.spec.power > 0.0 || !blow.authored_power;
     let immunity = target.incoming_stats.immunity();
     if hurts && immunity.ignores_attacks() {
-        return Ok(false);
+        return Ok(None);
     }
     let blocks = target.block.as_ref().is_some_and(|stance| {
         (stance.wall.is_some() || !ignores_block)
@@ -248,10 +249,17 @@ pub(super) fn strike_opponent(
             magical_factor: f64::from(blow.spec.magical_factor),
             damage_type: blow.spec.damage_type,
             ignore_defence_rate: 0.0,
-            critical_rate: 1.0,
-            critical_passives: crate::passive_conditions::critical_chance(&passives, &attack).plus(
-                crate::skill_effects::critical_chance(&skill_effects, contact),
+            critical_rate: tera_assets::targeting_critical_rate(
+                template_id,
+                skill_template(blow.skill_id),
+                blow.spec.targeting_index,
             ),
+            critical_passives: crate::passive_conditions::critical_chance(&passives, &attack)
+                .plus(crate::skill_effects::critical_chance(
+                    &skill_effects,
+                    contact,
+                ))
+                .times(blow.spec.exploding.unwrap_or(1.0)),
             direction,
         };
         let seed = (u64::from(hit_id) << 32) ^ u64::from(own_id as u32) ^ blow.skill_id;
@@ -452,6 +460,7 @@ pub(super) fn strike_opponent(
             Value: applied,
             Type: 1,
             Crit: critical,
+            StackExplode: blow.spec.exploding.is_some(),
             ..Default::default()
         };
         if let Some(reaction) = &reaction {
@@ -506,5 +515,5 @@ pub(super) fn strike_opponent(
     if beaten {
         online.lose_duel(opponent_id)?;
     }
-    Ok(applied > 0)
+    Ok(Some(applied > 0))
 }

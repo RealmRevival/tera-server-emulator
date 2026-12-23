@@ -43,6 +43,7 @@ use crate::{
 };
 
 mod duels;
+mod edge;
 mod hits;
 pub(crate) mod loot;
 mod placed;
@@ -50,6 +51,7 @@ mod revive;
 mod skills;
 mod support;
 
+pub use edge::{Edge, edge_max, edge_min};
 use hits::*;
 use loot::*;
 pub(crate) use loot::{loot_item_popup, take_drop};
@@ -65,12 +67,6 @@ const SKILL_TEMPLATE_MASK: u64 = 0x0FFF_FFFF;
 pub(crate) fn skill_template(packed: u64) -> u32 {
     (packed & SKILL_TEMPLATE_MASK) as u32
 }
-
-/// Most Edge a Warrior holds (the GF Edge gauge; emulator constant).
-pub const EDGE_MAX: u32 = 10;
-/// Skill category of the Edge spenders (Scythe): passivity type 172 scales their damage by
-/// Edge, and they spend it all.
-const EDGE_SPENDER_CATEGORY: i32 = 161;
 
 #[derive(Default)]
 pub struct CombatState {
@@ -111,8 +107,7 @@ pub struct CombatState {
     /// When the stagger or knockdown the player is in is over.
     reaction_ends: Option<tokio::time::Instant>,
     in_combat: bool,
-    /// Warrior Edge built by landed hits (`StackAccum`), up to [`EDGE_MAX`].
-    edge: u32,
+    edge: Edge,
     last_combat_at: Option<tokio::time::Instant>,
     /// When the player last hit an NPC (PvE damage-dealt time).
     pve_dealt_at: Option<tokio::time::Instant>,
@@ -251,6 +246,16 @@ struct HitSpec {
     reaction: Option<tera_datacenter::AreaReaction>,
     /// Set for a `second_hit` around a struck target; it starts no further one.
     second_hit: bool,
+    /// Factor on the critical chance of a strike that Edge makes explode; `None` for others.
+    exploding: Option<f64>,
+}
+
+/// What a skill learned at `learned` gains in power by `level`: a share per level above, which
+/// stops counting at `max_skill_attack_advantage_level`.
+fn level_advantage(level: i32, learned: i32) -> f64 {
+    let constant = tera_assets::constant;
+    let level = f64::from(level).min(constant("max_skill_attack_advantage_level"));
+    1.0 + constant("skill_attack_advantage_rate") * (level - f64::from(learned)).max(0.0)
 }
 
 impl HitSpec {
@@ -272,7 +277,41 @@ impl HitSpec {
             targeting_id: 0,
             reaction: None,
             second_hit: false,
+            exploding: None,
         }
+    }
+
+    /// The strike of `skill` as `visit` lands it now: the Edge of the caster adds its explosion,
+    /// and every level above the one the skill is learned at a share of the power.
+    fn landing(
+        mut self,
+        catalog: &RuntimeCatalog,
+        visit: &Visit,
+        skill: Option<&tera_datacenter::PlayerSkill>,
+    ) -> Self {
+        let Some(skill) = skill.filter(|_| self.power > 0.0) else {
+            return self;
+        };
+        let targeting = self.targeting_index;
+        if let Some(explosion) = tera_assets::edge_explosion(
+            skill.template_id,
+            skill.skill_id,
+            targeting,
+        )
+        .and_then(|explosion| {
+            let scale = catalog
+                .passive_edge_explosion_scale(&visit.active_passivity_ids(), &skill.categories);
+            let now = tokio::time::Instant::now();
+            visit.combat.edge.explode(explosion, scale, now)
+        }) {
+            self.power += explosion.power * skill.total_atk;
+            self.exploding = Some(explosion.critical);
+        }
+        let learned = catalog.learn_level(skill.template_id, skill.skill_id);
+        self.power *= learned.map_or(1.0, |learned| {
+            level_advantage(visit.character().Level, learned)
+        });
+        self
     }
 
     fn with_targeting(mut self, index: usize) -> Self {
@@ -347,8 +386,8 @@ impl CombatState {
         self.in_combat
     }
 
-    pub fn edge(&self) -> u32 {
-        self.edge
+    pub fn edge(&self) -> &Edge {
+        &self.edge
     }
 
     /// Spends `amount` of the class resource and holds regeneration for `recovery_delay_ms`.
@@ -433,6 +472,7 @@ impl CombatState {
             self.stamina_changed.then(tokio::time::Instant::now),
             self.target_bars.deadline(),
             self.reaction_ends,
+            self.edge.deadline(),
         ]
         .into_iter()
         .flatten()
@@ -487,4 +527,27 @@ struct SkillCast {
     held_input: bool,
     /// Lock-on targets of a targeted cast; each receives the skill's impacts.
     targets: Vec<u64>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn levels_above_the_learn_level_add_three_and_a_half_percent_each() {
+        for (level, learned, expected) in [
+            (20, 20, 1.0),
+            (25, 20, 1.175),
+            // Never less than the skill itself, and no more after 65.
+            (10, 20, 1.0),
+            (70, 61, 1.14),
+            (70, 65, 1.0),
+        ] {
+            let advantage = level_advantage(level, learned);
+            assert!(
+                (advantage - expected).abs() < 1e-9,
+                "{level} {learned}: {advantage}"
+            );
+        }
+    }
 }

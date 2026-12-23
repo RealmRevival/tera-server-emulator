@@ -8,6 +8,9 @@ const BLOCK: u32 = 20100;
 const THROW: u32 = 10300;
 /// Carries its caster 200 units ahead within two seconds.
 const LUNGE: u32 = 10400;
+/// Gives four Edge.
+const RAIN: u32 = 360_130;
+const SCYTHE: u32 = 300_100;
 
 /// Two characters who stand together, with a weak and a deadly skill.
 async fn duelists() -> (
@@ -30,6 +33,11 @@ async fn duelists() -> (
             r#"[{}, {}, {{"TemplateId": 10101, "SkillId": {BLOCK}, "Defence": {{}}}},
                 {{"TemplateId": 10101, "SkillId": {LUNGE}, "IsNonDamaging": true,
                   "RootMotionDistance": 200.0, "StageDurationsMs": [2000]}},
+                {{"TemplateId": 10101, "SkillId": {RAIN}, "StageDurationsMs": [100],
+                  "Impacts": [{{"DelayMs": 0, "Power": 1.0, "TargetingIndex": 12,
+                    "Areas": [{{"Radius": 300.0, "Atk": 1.0}}]}}]}},
+                {{"TemplateId": 10101, "SkillId": {SCYTHE}, "StageDurationsMs": [100], "TotalAtk": 10.0,
+                  "Impacts": [{{"DelayMs": 0, "Power": 10.0, "Areas": [{{"Radius": 300.0, "Atk": 1.0}}]}}]}},
                 {{"TemplateId": 10101, "SkillId": {THROW}, "StageDurationsMs": [100], "TotalAtk": 1.0,
                   "Impacts": [{{"DelayMs": 0, "Power": 1.0, "TargetingId": -1, "Areas": [{{"Radius": 300.0,
                     "Atk": 1.0, "Reaction": {{"PvpBasicRate": 1000000.0, "BasicMotion": 2}}}}]}}]}}]"#,
@@ -121,6 +129,34 @@ async fn a_duel_lets_two_players_fight_until_one_is_beaten() {
     for (client, result) in [(&mut alice, 0), (&mut boris, 1)] {
         assert_eq!(client.receive_next::<S_CHANGE_RELATION>().await.Relation, 1);
         assert_eq!(client.receive_next::<S_DUEL_END>().await.Result, result);
+    }
+    drop((alice, boris));
+    server.await.unwrap();
+}
+
+#[tokio::test]
+async fn edge_builds_on_a_duelist_and_explodes_once() {
+    let (mut alice, mut boris, server, _temp) = duelists().await;
+    begin(&mut alice, &mut boris).await;
+    let mut edge = Vec::new();
+    for _ in 0..3 {
+        alice.send(swing(RAIN)).await;
+        edge.push(alice.receive_next::<S_PLAYER_STAT_UPDATE>().await.Edge);
+        alice.receive_next::<S_ACTION_END>().await;
+    }
+    assert_eq!(edge, [4, 8, 10]);
+    // 1 x 3 x 1.58 x 10 / ((1 + 1) x 1.3 defence) = 18.2; critical hits on players have 1.4 times the power.
+    for (explodes, power) in [(true, 13.5), (false, 1.0)] {
+        alice.send(swing(SCYTHE)).await;
+        let hit = alice.receive_next::<S_EACH_SKILL_RESULT>().await;
+        let expected = 47.4 / 2.6 * power * if hit.Crit { 1.4 } else { 1.0 };
+        assert_eq!(hit.StackExplode, explodes);
+        assert!(
+            (hit.Value as f64 - expected).abs() <= 1.0,
+            "{} for {expected}",
+            hit.Value
+        );
+        alice.receive_next::<S_ACTION_END>().await;
     }
     drop((alice, boris));
     server.await.unwrap();

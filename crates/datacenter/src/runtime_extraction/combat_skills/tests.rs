@@ -149,3 +149,16 @@ fn skills_without_type_factors_count_both_attacks_once() {
         }
     );
 }
+
+#[test]
+fn learn_levels_follow_chains_but_not_projectiles() {
+    use super::player::level_links;
+    let has = |kind, link| level_links(kind).contains(&link);
+    assert!(has("combo", ("", "nextSkill")));
+    assert!(has("connect", ("ConnectSkill", "redirectSkill")));
+    assert!(has("movingCharge", ("ChargingStageList", "shotSkillId")));
+    assert!(has("dash", ("Dash", "dashRedirectSkill")));
+    for kind in ["normal", "instance", "projectile", "userslug"] {
+        assert!(level_links(kind).is_empty(), "{kind}");
+    }
+}

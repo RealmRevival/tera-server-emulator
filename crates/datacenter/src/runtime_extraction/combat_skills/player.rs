@@ -213,6 +213,7 @@ pub(super) fn player(
             Vec::new()
         },
         opens: opened_skills(doc, skill)?,
+        leads_to: leads_to(doc, skill, attrs, template_id, skill_id)?,
         locks_on: locks_on(doc, skill)?,
     })
 }
@@ -456,4 +457,61 @@ fn summon_command(
         }
     }
     Ok(None)
+}
+
+/// Where a skill of type `kind` names the skills that count as learned with it: an element
+/// (empty for the skill itself) and the attribute it or its children carry. Projectiles and the
+/// next shot of an `instance` skill never do.
+pub(super) fn level_links(kind: &str) -> &'static [(&'static str, &'static str)] {
+    match kind.to_ascii_lowercase().as_str() {
+        "combo" | "combo_instance" | "drain" | "switch" | "stone" | "movingskill" => {
+            &[("", "nextSkill")]
+        }
+        "evade" => &[("", "nextSkill"), ("Evade", "redirectSkill")],
+        "movingcharge" => &[
+            ("ChargingStageList", "shotSkillId"),
+            ("ChargingStageList", "redirectSkill"),
+        ],
+        "connect" | "change" | "inversecapture" => &[
+            ("ConnectSkill", "redirectSkill"),
+            ("ConnectSkill", "chanceSkill"),
+            ("InverseCapture", "shotSkill"),
+        ],
+        "dash" => &[("Dash", "dashRedirectSkill"), ("Dash", "dashFailSkill")],
+        _ => &[],
+    }
+}
+
+/// The skills that count as learned with `skill`.
+fn leads_to(
+    doc: &Document,
+    skill: Element<'_>,
+    attrs: &Attributes,
+    template: u32,
+    skill_id: u32,
+) -> io::Result<Vec<u32>> {
+    let links = level_links(attrs.text("type"));
+    let mut linked = Vec::new();
+    for &(name, field) in links.iter().chain(&[("AutoContinue", "skillId")]) {
+        if name.is_empty() {
+            linked.push(attrs.number(field));
+        } else if let Some(element) = first_child(doc, Some(skill), name)? {
+            linked.push(fields(doc, Some(element))?.number(field));
+            for child in doc.children(element)? {
+                linked.push(fields(doc, Some(child))?.number(field));
+            }
+        }
+    }
+    // The client lacks these links.
+    if links.iter().any(|link| link.0 == "Evade") {
+        linked.extend(tera_assets::skill_evade_redirect(template, skill_id).map(|to| to.1));
+    }
+    if links.iter().any(|link| link.0 == "ConnectSkill") {
+        linked.extend(tera_assets::crest_connection(template, skill_id).map(|to| to.1));
+    }
+    linked.extend(tera_assets::counter_hit(template, skill_id));
+    linked.retain(|&to| to != 0 && to != skill_id);
+    linked.sort_unstable();
+    linked.dedup();
+    Ok(linked)
 }

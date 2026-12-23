@@ -165,6 +165,7 @@ impl RuntimeCatalog {
             quests_by_territory,
             quests_by_npc,
             class_skills: read_json(&directory.join("class_skills.json"))?,
+            learn_levels: Default::default(),
             template_skills,
             storefronts: Vec::new(),
             gathering_nodes: HashMap::new(),

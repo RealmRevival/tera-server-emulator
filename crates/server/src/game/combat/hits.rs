@@ -117,6 +117,8 @@ pub(super) async fn resolve_skill_hits(
         tera_assets::skill_air_reaction(template_id, raw_skill_id, spec.targeting_index as usize);
     let skill_info = catalog.combat.player_skill(template_id, raw_skill_id);
     let effects = skill_info.map_or(&[][..], |skill| skill.self_abnormalities.as_slice());
+    // The Edge of this moment counts for every target of the strike.
+    let strong = spec.landing(&catalog, visit, skill_info);
     // Debuffs this targeting puts on the enemies it strikes.
     let mut debuffs: Vec<TargetAbnormality> = skill_info
         .map_or(&[][..], |skill| skill.target_abnormalities.as_slice())
@@ -133,6 +135,8 @@ pub(super) async fn resolve_skill_hits(
         || (spec.targeting_index > 0
             && tera_assets::skill_air_reaction(template_id, raw_skill_id, 0).is_some());
     let mut landed = false;
+    // The strike met a target, hurt or not.
+    let mut reached = false;
     let mut hits_landed = 0_i32;
     // Struck targets weighed by their size, for gains per target.
     let mut gain_weight = 0.0_f64;
@@ -371,6 +375,9 @@ pub(super) async fn resolve_skill_hits(
                 stats.power_bonus,
             )
             .with_stats(&sheet);
+            attacker.critical_power += sheet
+                .get(crate::stat_sheet::Stat::MonsterCritPower)
+                .max(0.0);
             if let Some(ref attack) = attack_ctx {
                 attacker.critical_power += crate::passive_conditions::crit_power_bonus(
                     &passives,
@@ -381,7 +388,7 @@ pub(super) async fn resolve_skill_hits(
             attacker.critical_power *=
                 catalog.passive_crit_power_scale(&active_passivities, skill_categories);
             let hit = crate::damage::Hit {
-                power: spec.power,
+                power: strong.power,
                 physical_factor: f64::from(spec.physical_factor),
                 magical_factor: f64::from(spec.magical_factor),
                 damage_type: spec.damage_type,
@@ -391,11 +398,14 @@ pub(super) async fn resolve_skill_hits(
                     raw_skill_id,
                     spec.targeting_index,
                 ),
-                critical_passives: attack_ctx.as_ref().map_or_else(Default::default, |attack| {
-                    crate::passive_conditions::critical_chance(&passives, attack).plus(
-                        crate::skill_effects::critical_chance(&skill_effects, contact),
-                    )
-                }),
+                critical_passives: attack_ctx
+                    .as_ref()
+                    .map_or_else(Default::default, |attack| {
+                        crate::passive_conditions::critical_chance(&passives, attack).plus(
+                            crate::skill_effects::critical_chance(&skill_effects, contact),
+                        )
+                    })
+                    .times(strong.exploding.unwrap_or(1.0)),
                 direction,
             };
             let seed = (u64::from(hit_id) << 32) ^ u64::from(char_id as u32) ^ skill_id;
@@ -457,6 +467,7 @@ pub(super) async fn resolve_skill_hits(
             };
             (outcome, air, timing.map(|_| std::time::Instant::now()))
         };
+        reached = true;
         visit.combat.pve_dealt_at = Some(tokio::time::Instant::now());
         // The caster's summons go after what the caster strikes.
         npcs.lock().note_owner_target(char_id, outcome.npc_id);
@@ -496,6 +507,7 @@ pub(super) async fn resolve_skill_hits(
             Value: outcome.applied_damage,
             Type: 1,
             Crit: is_crit,
+            StackExplode: strong.exploding.is_some(),
             ..Default::default()
         };
         // A knockdown comes before the debuffs of the hit, a stagger after them.
@@ -766,7 +778,7 @@ pub(super) async fn resolve_skill_hits(
             xyz,
             heading,
             reach: &reach,
-            spec: &spec,
+            spec: &strong,
             explicit_target,
             taken,
             once_per,
@@ -777,7 +789,12 @@ pub(super) async fn resolve_skill_hits(
         },
         &mut frames,
     )?;
-    if opponent_hit {
+    reached |= opponent_hit.is_some();
+    if reached && strong.exploding.is_some() {
+        visit.combat.edge.spend();
+        frames.push(visit.build_stat_update().encode()?);
+    }
+    if opponent_hit == Some(true) {
         landed = true;
         hits_landed = hits_landed.saturating_add(1);
         gain_weight += 1.0;
@@ -806,17 +823,14 @@ pub(super) async fn resolve_skill_hits(
                 frames.extend(visit.apply_abnormality(id, duration)?);
             }
         }
-        // Each struck target adds the skill's Edge (`StackAccum`, plus type 171 passivities).
-        let edge_per_hit = tera_assets::skill_edge_gain(template_id, raw_skill_id) as i32
-            + catalog.passive_edge_bonus(&active_passivities, skill_categories);
-        if edge_per_hit > 0 && hits_landed > 0 {
-            let before = visit.combat.edge;
-            visit.combat.edge = before
-                .saturating_add((edge_per_hit * hits_landed) as u32)
-                .min(EDGE_MAX);
-            if visit.combat.edge != before {
-                frames.push(visit.build_stat_update().encode()?);
-            }
+        let edge = tera_assets::skill_edge_gain(template_id, raw_skill_id, spec.targeting_index);
+        if edge > 0 {
+            let more = catalog.passive_edge_bonus(&active_passivities, skill_categories);
+            let amount = edge.saturating_add_signed(more);
+            let now = tokio::time::Instant::now();
+            let hit = action_id.map(|action| (action, spec.targeting_index));
+            visit.combat.edge.gain(hit, amount, now);
+            frames.push(visit.build_stat_update().encode()?);
         }
         // HP, MP, class resource and abnormalities of the landed targeting; MP is scaled by
         // MP-on-hit passivities.
