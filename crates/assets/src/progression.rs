@@ -179,7 +179,12 @@ pub fn skill_polishing_progress(exp: i64) -> PolishingProgress {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EpItem {
     /// Clears the page of perks in use.
-    Reset,
+    ClearPage,
+    /// Points for good.
+    Points(i32),
+    Exp(i64),
+    /// Makes the limit of the day fresh again.
+    DailyLimit,
 }
 
 /// What `item` does to enhancement points (`progression/ep_items.tsv`).
@@ -189,7 +194,10 @@ pub fn ep_item(item: u32) -> Option<EpItem> {
         rows(crate::tables::EP_ITEMS)
             .map(|row| {
                 let does = match row.get::<String>(1).as_str() {
-                    "reset" => EpItem::Reset,
+                    "clear_page" => EpItem::ClearPage,
+                    "points" => EpItem::Points(row.get(2)),
+                    "exp" => EpItem::Exp(row.get(2)),
+                    "daily_limit" => EpItem::DailyLimit,
                     other => panic!("unknown use of an EP item {other}"),
                 };
                 (row.get(0), does)
@@ -197,6 +205,37 @@ pub fn ep_item(item: u32) -> Option<EpItem> {
             .collect()
     });
     table.get(&item).copied()
+}
+
+/// EP experience of a day at EP `level` (`progression/ep_daily_limits.tsv`); 0 when unknown.
+pub fn ep_daily_limit(level: i32) -> i64 {
+    static TABLE: OnceLock<HashMap<i32, i64>> = OnceLock::new();
+    let table = TABLE.get_or_init(|| {
+        rows(crate::tables::EP_DAILY_LIMITS)
+            .map(|row| (row.get(0), row.get(1)))
+            .collect()
+    });
+    table.get(&level).copied().unwrap_or(0)
+}
+
+/// EP experience of a monster that does not follow the rule for its size
+/// (`progression/ep_monsters.tsv`).
+pub fn ep_monster(hunting_zone: u32, template: u32) -> Option<i64> {
+    static TABLE: OnceLock<HashMap<(u32, u32), i64>> = OnceLock::new();
+    let table = TABLE.get_or_init(|| {
+        rows(crate::tables::EP_MONSTERS)
+            .map(|row| ((row.get(0), row.get(1)), row.get(2)))
+            .collect()
+    });
+    table.get(&(hunting_zone, template)).copied()
+}
+
+/// The share of an EP level that enchanting gear of `rank` to `enchant` gives
+/// (`progression/ep_enchant.tsv`).
+pub fn ep_enchant(rank: i32, enchant: u32) -> Option<f64> {
+    rows(crate::tables::EP_ENCHANT)
+        .find(|row| (row.get::<i32>(0), row.get::<u32>(1)) == (rank, enchant))
+        .map(|row| row.get(2))
 }
 
 /// How an item gives skill polishing experience.

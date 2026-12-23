@@ -552,6 +552,13 @@ async fn enchant(
         Enchant: done.after.enchant,
     };
     frames.push(result.encode()?);
+    if done.outcome == Outcome::Success {
+        let rank = catalog.items.rank(done.before.template).unwrap_or(0);
+        if let Some(share) = tera_assets::ep_enchant(rank, done.after.enchant) {
+            let offer = crate::game::ep::Offer::Level(share);
+            frames.extend(super::ep::gain(db.clone(), &catalog, visit, offer).await?);
+        }
+    }
     // Every attempt counts for `강화시도` condition tasks.
     frames.extend(
         crate::quests::credit_objectives(db, catalog, visit, |_, task| task.enchant_credits())

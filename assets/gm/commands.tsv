@@ -308,7 +308,7 @@ set_npcguild_point	std	achievements	in	faction:int:1:2000000000:609;points:int:0
 add_battlepass_exp	std	progression	in			Add battle pass experience.
 add_battlepass_token	std	progression	in			Add battle pass tokens.
 add_ep	std	progression	in	points:int:-500:500:10	<points>	Add or take enhancement points beyond those of the level.
-add_epexp	std	progression	in		<exp>	Add EP experience.
+add_epexp	std	progression	in	exp:int:1:2000000000:1000	<exp>	Add EP experience, less near the limit of the day.
 add_route_epexp	std	progression	in			Add route EP experience.
 add_skill_polishing_exp	std	progression	in	amount:int:1:2000000000:100000	<amount>	Add skill advancement experience.
 card_collection_max_cost	std	progression	in			Set the card collection maximum cost.
@@ -325,7 +325,7 @@ learn_epperk	std	progression	in	perk:int:1:2000000000:111000;level:int:1:100:1	<
 learn_recommended_ep	std	progression	in			Learn the recommended EP perks.
 perfect_skillPolishing	std	progression	in			Max out skill advancement.
 register_card	std	progression	in			Register a card.
-reset_daily_epexp	std	progression	in			Reset daily EP experience.
+reset_daily_epexp	std	progression	in			Give the limit of the day for EP experience anew.
 reset_ep	std	progression	in			Begin anew with EP: experience, points, perks and pages.
 reset_epperk	std	progression	in			Clear the page of EP perks in use.
 tba_account_level	std	progression	in			Set the account level.

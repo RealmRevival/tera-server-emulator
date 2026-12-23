@@ -1,9 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-//! Enhancement points: their beginning, perks, pages and the item that clears one.
+//! Enhancement points: their beginning, experience, perks, pages and items.
 use super::*;
 use tera_protocol::sysmsg;
 
 const RESET_ITEM: u32 = 201_106;
+/// One point for good, 500 experience, and the limit of the day anew.
+const POINT: u32 = 96_011;
+const EXP: u32 = 96_010;
+const DAY: u32 = 201_107;
 /// 20 and 30 power, for every class.
 const POWER: i32 = 1;
 /// Needs the second level of [`POWER`].
@@ -14,7 +18,7 @@ const LANCER: i32 = 3;
 const RICH: i32 = 4;
 
 /// Five levels with one point each, the last with two; a page costs 100.
-const EP: &str = r#"{"MaxLevel":5,"MaxPoints":50,"Pages":2,"PageCost":100,
+pub(super) const EP: &str = r#"{"MaxLevel":5,"MaxPoints":50,"Pages":2,"PageCost":100,
     "Levels":[{"Ends":1,"Points":0},{"Ends":100,"Points":1},{"Ends":200,"Points":1},
               {"Ends":300,"Points":1},{"Ends":500,"Points":1},{"Ends":900,"Points":2}],
     "Perks":[
@@ -45,7 +49,8 @@ async fn world(level: i32, connections: usize) -> World {
         .execute_batch(&format!(
             "UPDATE characters SET level={level}, money=150 WHERE id=1;
              INSERT INTO inventory_items (db_id,character_id,item_id,container,slot,amount)
-             VALUES (900,1,{RESET_ITEM},0,0,2);"
+             VALUES (900,1,{RESET_ITEM},0,0,2), ({POINT},1,{POINT},0,1,2),
+                ({EXP},1,{EXP},0,2,2), ({DAY},1,{DAY},0,3,2);"
         ))
         .unwrap();
     for (name, text) in [
@@ -59,11 +64,20 @@ async fn world(level: i32, connections: usize) -> World {
             r#"[{"TemplateId":10101,"SkillId":10100,"AttackRange":300.0,"AttackAngle":360.0,
                 "DamageMultiplier":1.0,"StageDurationsMs":[100]}]"#,
         ),
+        (
+            "gameplay.json",
+            r#"{"Npcs":[{"Npc":{"HuntingZoneId":3035,"TemplateId":1003},"Name":"Shade","Level":68,
+                "MaxHp":1,"Exp":0,"Behavior":{"RespawnMs":600000},
+                "Spawns":[{"ZoneId":5,"X":16280.0,"Y":1253.0,"Z":-4410.0}]}]}"#,
+        ),
     ] {
         std::fs::write(temp.path().join(name), text).unwrap();
     }
-    let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
-    let (address, server) = host_test_world(db, catalog, None, connections).await;
+    let mut catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
+    catalog
+        .load_gameplay_rules(&temp.path().join("gameplay.json"))
+        .unwrap();
+    let (address, server) = host_test_world(db, Arc::new(catalog), None, connections).await;
     World {
         path,
         address,
@@ -87,12 +101,17 @@ impl World {
         Store::open(&self.path).unwrap().ep(1).unwrap()
     }
 
+    fn copies(&self, item: u32) -> u32 {
+        let store = Store::open(&self.path).unwrap();
+        let bag = store.items(1, tera_database::Container::Inventory).unwrap();
+        let copies = bag.iter().filter(|held| held.template == item);
+        copies.map(|held| held.amount).sum()
+    }
+
     /// Money, and items that clear a page.
     fn wealth(&self) -> (i64, u32) {
         let store = Store::open(&self.path).unwrap();
-        let bag = store.items(1, tera_database::Container::Inventory).unwrap();
-        let items = bag.iter().filter(|item| item.template == RESET_ITEM);
-        (store.money(1).unwrap(), items.map(|item| item.amount).sum())
+        (store.money(1).unwrap(), self.copies(RESET_ITEM))
     }
 }
 
@@ -165,10 +184,14 @@ async fn turn(client: &mut TestClient, page: i32) -> Vec<Vec<u8>> {
 }
 
 async fn use_reset(client: &mut TestClient) -> Vec<Vec<u8>> {
+    consume(client, RESET_ITEM, 900).await
+}
+
+async fn consume(client: &mut TestClient, item: u32, instance: u64) -> Vec<Vec<u8>> {
     let request = C_USE_ITEM {
         OwnerId: player_game_id(1),
-        ItemId: RESET_ITEM,
-        DbId: 900,
+        ItemId: item,
+        DbId: instance,
         Amount: 1,
         ..Default::default()
     };
@@ -377,4 +400,80 @@ async fn pages_are_bought_turned_and_cleared() {
     assert_eq!(world.wealth(), (50, 1));
     drop(alice);
     world.server.await.unwrap();
+}
+
+#[tokio::test]
+async fn experience_brings_levels_within_the_limit_of_the_day() {
+    let world = world(65, 1).await;
+    let (mut alice, _) = world.enter().await;
+    let frames = console(&mut alice, "/@add_epexp 100").await;
+    let news: S_PLAYER_CHANGE_EP = last(&frames);
+    let raw = news.encode().unwrap();
+    let int = |at: usize| i32::from_le_bytes(raw[at..at + 4].try_into().unwrap());
+    assert_eq!(raw.len(), 41);
+    // Gained, all of it, the level, and today out of its limit.
+    assert_eq!((int(4), int(8), int(16)), (100, 401, 4));
+    assert_eq!((int(20), int(24)), (100, 500));
+    assert_eq!((raw[28], int(29)), (0, 4));
+    let share = |at: usize| f32::from_le_bytes(raw[at..at + 4].try_into().unwrap());
+    assert_eq!((share(33), share(37)), (1.0, 1.0));
+    alice
+        .write(frame(opcode::C_LOAD_EP_INFO, &[]).unwrap())
+        .await;
+    let info = alice.receive_next::<S_LOAD_EP_INFO>().await;
+    assert_eq!((info.GainedToday, info.DailyLimit), (100, 500));
+
+    // A fresh day is asked for once there is something to forget.
+    let frames = consume(&mut alice, DAY, DAY.into()).await;
+    let info: S_LOAD_EP_INFO = last(&frames);
+    assert_eq!((info.Exp, info.GainedToday, info.DailyLimit), (401, 0, 500));
+    let frames = consume(&mut alice, DAY, DAY.into()).await;
+    assert!(says(&frames, "SMT_EP_CANT_USE_RESET_EP_ITEM"));
+    assert_eq!(world.copies(DAY), 1);
+
+    // Points for good.
+    let frames = consume(&mut alice, POINT, POINT.into()).await;
+    let points: S_CHANGE_EP_POINT = last(&frames);
+    assert_eq!((points.Points, points.Gained), (5, 1));
+    assert_eq!((world.copies(POINT), world.store().extra_points), (1, 1));
+
+    // The last level ends the experience, and then the item stays.
+    let frames = consume(&mut alice, EXP, EXP.into()).await;
+    let news: S_PLAYER_CHANGE_EP = last(&frames);
+    assert_eq!((news.Exp, news.Level, news.Points), (500, 5, 7));
+    assert!(news.LevelUp);
+    let frames = consume(&mut alice, EXP, EXP.into()).await;
+    assert!(says(&frames, "SMT_EP_CANT_USE_ITEM_BY_EP_LEVEL_MAX"));
+    assert_eq!(world.copies(EXP), 1);
+    drop(alice);
+    world.server.await.unwrap();
+}
+
+#[tokio::test]
+async fn a_kill_gives_experience_to_those_who_have_begun() {
+    for (level, wanted) in [(64, None), (65, Some((500, 5)))] {
+        let world = world(level, 1).await;
+        let (mut alice, _) = world.enter().await;
+        let swing = C_START_SKILL {
+            SkillId: (1u64 << 28) | 10100,
+            X: 16260.0,
+            Y: 1253.0,
+            Z: -4410.0,
+            DestX: 16280.0,
+            DestY: 1253.0,
+            DestZ: -4410.0,
+            ..Default::default()
+        };
+        alice.send(swing).await;
+        let mut frames = Vec::new();
+        while all::<S_PLAYER_CHANGE_EXP>(&frames).is_empty() {
+            frames.push(alice.read().await);
+        }
+        frames.extend(alice.frames_so_far().await);
+        let news = all::<S_PLAYER_CHANGE_EP>(&frames);
+        let news = news.last().map(|news| (news.Exp, news.Level));
+        assert_eq!(news, wanted, "level {level}");
+        drop(alice);
+        world.server.await.unwrap();
+    }
 }

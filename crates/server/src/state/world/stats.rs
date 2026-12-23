@@ -461,6 +461,11 @@ impl Visit {
         &self.stat_inputs.ep
     }
 
+    /// Shows what the store has, after a change that leaves the perks as they are.
+    pub(crate) fn set_ep(&mut self, ep: tera_database::EpState) {
+        self.stat_inputs.ep = ep;
+    }
+
     /// Passivities of the perks. They rest while the character is below the level that opens them.
     fn ep_passives(&self) -> &[i32] {
         if self.character().Level < crate::handlers::ep::from_level() {

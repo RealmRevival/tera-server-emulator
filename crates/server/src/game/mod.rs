@@ -5,6 +5,7 @@ pub(crate) mod achievements;
 pub(crate) mod block;
 pub(crate) mod combat;
 pub(crate) mod damage;
+pub(crate) mod ep;
 #[cfg(test)]
 mod glyph_effects;
 pub(crate) mod healing;

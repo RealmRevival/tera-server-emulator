@@ -1,3 +1,16 @@
-item_id	does
-201100	reset
-201106	reset
+item_id	does	amount
+96010	exp	500
+96011	points	1
+96012	points	3
+96013	points	5
+96014	points	100
+200923	exp	6000
+201100	clear_page	0
+201101	points	1
+201102	points	2
+201105	points	5
+201106	clear_page	0
+201107	daily_limit	0
+201108	daily_limit	0
+201110	daily_limit	0
+209182	points	2

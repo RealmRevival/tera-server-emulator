@@ -315,6 +315,9 @@ pub struct ItemCatalog {
     /// asks for.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(crate) crest_points: BTreeMap<u32, (i32, i32)>,
+    /// `ItemData@rank` of gear from 10 on, which enchanting gives EP experience for.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(crate) ranks: BTreeMap<u32, i32>,
     /// Items a character wears only once (`ItemData@uniqueEquippedItem`).
     #[serde(default)]
     pub(crate) unique: BTreeSet<u32>,
@@ -545,6 +548,7 @@ impl ItemCatalog {
             slots: HashMap::new(),
             crests: BTreeMap::new(),
             crest_points: BTreeMap::new(),
+            ranks: BTreeMap::new(),
             unique: BTreeSet::new(),
             bound_when_worn: BTreeSet::new(),
             option_pools: HashMap::new(),
@@ -732,6 +736,11 @@ impl ItemCatalog {
     /// The glyph points `template` gives for good, and the level it asks for.
     pub fn crest_points(&self, template: u32) -> Option<(i32, i32)> {
         self.crest_points.get(&template).copied()
+    }
+
+    /// The rank of gear from 10 on.
+    pub fn rank(&self, template: u32) -> Option<i32> {
+        self.ranks.get(&template).copied()
     }
 
     /// The most one stack of `template` holds (`ItemData@maxStack`): 1 for items that do not

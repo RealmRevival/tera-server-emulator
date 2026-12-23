@@ -148,6 +148,11 @@ fn save(db: &Connection, owner: i32, before: &EpState, state: &EpState) -> Resul
     Ok(())
 }
 
+/// Makes `state` the EP of `owner`.
+pub(crate) fn replace(db: &Connection, owner: i32, state: &EpState) -> Result<()> {
+    save(db, owner, &read(db, owner)?, state)
+}
+
 impl Store {
     pub fn ep(&self, owner: i32) -> Result<EpState> {
         read(&self.connection, owner)

@@ -10,6 +10,8 @@ use tera_protocol::sysmsg;
 /// The hunt with full pay, and the one that takes its place after the day's limit.
 const HUNT: i32 = 800030;
 const LESS: i32 = 810030;
+/// The same with enhancement points for those who have some.
+const HIGH: i32 = 800060;
 /// The hunt of the next levels.
 const LATER: i32 = 800031;
 /// Its monsters stand where no journey leads.
@@ -32,6 +34,11 @@ const NOON: i64 = 1_797_940_800;
 
 const QUESTS: &str = r#"[
     {"QuestId":800030,"IsMission":false,"Title":"Hunt Basilisks","Tasks":[
+        {"Id":1,"NextId":2,"Kind":2,"Objectives":[
+            {"Targets":[{"HuntingZoneId":3,"TemplateId":300811}],"RequiredCount":2}]},
+        {"Id":2,"Kind":1,"Objectives":[
+            {"Targets":[{"HuntingZoneId":9999,"TemplateId":9999}],"RequiredCount":1}]}]},
+    {"QuestId":800060,"IsMission":false,"Title":"Hunt Basilisks","Tasks":[
         {"Id":1,"NextId":2,"Kind":2,"Objectives":[
             {"Targets":[{"HuntingZoneId":3,"TemplateId":300811}],"RequiredCount":2}]},
         {"Id":2,"Kind":1,"Objectives":[
@@ -85,6 +92,7 @@ fn vanguard() -> String {
     let requests = [
         request(HUNT, HUNT, true, [20, 22, 23], &pay),
         request(LESS, HUNT, false, [20, 22, 23], less),
+        request(HIGH, HIGH, true, [65, 70, 0], &pay),
         request(LATER, LATER, true, [23, 25, 26], less),
         request(800050, 800050, true, [20, 25, 0], less),
         request(CLOSED, CLOSED, true, [20, 25, 0], less),
@@ -142,6 +150,7 @@ impl World {
             r#"[{"Id":609,"Group":3,"Grade":6,"MostPoints":20000}]"#,
         );
         write("vanguard.json", &vanguard());
+        write("ep.json", super::ep::EP);
         write(
             "player_skills.json",
             r#"[{"TemplateId":10101,"SkillId":10100,"AttackRange":300.0,"AttackAngle":360.0,
@@ -347,6 +356,31 @@ async fn until_ready(client: &mut TestClient) -> Vec<Vec<u8>> {
 }
 
 #[tokio::test]
+async fn a_request_pays_experience_for_enhancement_points() {
+    let world = World::new([65, 1], &[16280.0, 16290.0], 1).await;
+    let (mut alice, _) = world.alice().await;
+    let list = window(&mut alice).await;
+    let high = list.Requests.iter().find(|entry| entry.Request == HIGH);
+    let high = high.expect("the request of level 65");
+    assert!(
+        high.Pay
+            .iter()
+            .any(|pay| (pay.Item, pay.Amount) == (20_000_018, 60))
+    );
+    slay(&mut alice).await;
+    let paid = report(&mut alice, HIGH).await;
+    let news = one::<S_PLAYER_CHANGE_EP>(&paid);
+    assert_eq!((news.Gained, news.Exp, news.GainedToday), (60, 361, 60));
+    assert_eq!(world.db.lock().ep(1).unwrap().exp, 361);
+    // It is paid once.
+    let again = report(&mut alice, HIGH).await;
+    assert!(all::<S_PLAYER_CHANGE_EP>(&again).is_empty());
+    assert_eq!(world.db.lock().ep(1).unwrap().exp, 361);
+    drop(alice);
+    world.server.await.unwrap();
+}
+
+#[tokio::test]
 async fn a_hunt_alone_fills_pays_once_and_brings_the_reduced_request() {
     let world = World::new([20, 1], &[16280.0, 16290.0], 1).await;
     let (mut alice, entry) = world.alice().await;
@@ -356,7 +390,7 @@ async fn a_hunt_alone_fills_pays_once_and_brings_the_reduced_request() {
     let list = window(&mut alice).await;
     assert!(list.Show && !list.LimitReached && list.WeeklyBonusOpen);
     assert_eq!(entries(&list), [(HUNT, 0, 2, false)]);
-    // Elite points are not promised.
+    // Experience for enhancement points is not promised below level 65.
     let pay: Vec<(u32, i64)> = list.Requests[0]
         .Pay
         .iter()

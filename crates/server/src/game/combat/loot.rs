@@ -304,6 +304,9 @@ async fn award_kill_credit(
     }
     if let Some(exp) = share.exp {
         frames.extend(gain_exp(db.clone(), catalog.clone(), visit, npc_id, template, exp).await?);
+        let offer =
+            crate::game::ep::Offer::Limited(crate::game::ep::hunt(template.key, template.size));
+        frames.extend(crate::handlers::ep::gain(db.clone(), &catalog, visit, offer).await?);
     }
 
     // Credit active kill quests.

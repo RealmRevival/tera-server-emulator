@@ -11,6 +11,7 @@ use std::{
         Arc,
         atomic::{AtomicI32, Ordering},
     },
+    time::Duration,
 };
 
 use tera_assets::{EpItem, constant};
@@ -20,10 +21,11 @@ use tera_protocol::{opcode, packets::*, wire::Packet};
 
 use super::enchanting::{cancelled, may_open, opened};
 use crate::{
+    game::ep::{self as rules, Gain, Offer},
     inventory,
     persistence::{Database, with_database},
     social::{system_chat, system_message},
-    world::{StackRef, Visit},
+    world::{ItemCooldown, StackRef, Visit},
 };
 
 pub(crate) const CONTRACT: i32 = 78;
@@ -92,6 +94,8 @@ pub(crate) fn info(catalog: &RuntimeCatalog, visit: &Visit) -> io::Result<Vec<u8
     if !begun(visit) {
         return S_LOAD_EP_INFO::default().encode();
     }
+    let mut today = state.clone();
+    rules::begin_day(ep, &mut today, rules::day(visit.clock.now()));
     let owner = owner(ep, character(visit), state);
     S_LOAD_EP_INFO {
         Perks: entries(state.perks()),
@@ -99,6 +103,8 @@ pub(crate) fn info(catalog: &RuntimeCatalog, visit: &Visit) -> io::Result<Vec<u8
         Exp: state.exp,
         Points: owner.points,
         PointsUsed: ep.used(state.perks()),
+        GainedToday: wire(today.today.gained),
+        DailyLimit: wire(rules::limit(ep, &today)),
         SeenLevel: state.seen.0,
         SeenPoints: state.seen.1,
         Page: state.page as i32,
@@ -106,6 +112,10 @@ pub(crate) fn info(catalog: &RuntimeCatalog, visit: &Visit) -> io::Result<Vec<u8
         ..Default::default()
     }
     .encode()
+}
+
+fn wire(exp: i64) -> i32 {
+    i32::try_from(exp).unwrap_or(i32::MAX)
 }
 
 fn page(catalog: &RuntimeCatalog, visit: &Visit) -> io::Result<Vec<u8>> {
@@ -157,11 +167,12 @@ pub(crate) async fn settle(
     if !begins && !wrong {
         return Ok(Vec::new());
     }
-    let known = catalog.clone();
+    let (known, today) = (catalog.clone(), rules::day(visit.clock.now()));
     change(db, visit, EpCost::default(), move |state| {
         let ep = known.ep();
         if state.exp == 0 {
             state.exp = first_exp(ep);
+            state.today.day = today;
         }
         let now = owner(ep, who, state);
         for page in &mut state.pages {
@@ -234,19 +245,26 @@ async fn open(
     if !may_change(visit) || !may_open(visit) {
         return system_message("SMT_EP_CANT_OPEN_WINDOW_WHEN_ACTION", &[]);
     }
-    let known = catalog.clone();
+    let (known, today) = (catalog.clone(), rules::day(visit.clock.now()));
+    let new_day = visit.ep().today.day != today;
     let seen = move |state: &mut EpState| {
         let ep = known.ep();
+        let new_day = rules::begin_day(ep, state, today);
         let now = (
             ep.level(state.exp),
             ep.points(state.exp, state.extra_points),
         );
-        std::mem::replace(&mut state.seen, now) != now
+        std::mem::replace(&mut state.seen, now) != now || new_day
     };
     change(db, visit, EpCost::default(), seen).await?;
     let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
     visit.contracts.ep = Some(id);
-    opened(visit, CONTRACT, id)
+    let mut frames = Vec::new();
+    if new_day {
+        frames.push(info(catalog, visit)?);
+    }
+    frames.extend(opened(visit, CONTRACT, id)?);
+    Ok(frames)
 }
 
 /// Learns all perks of the request, or none.
@@ -351,8 +369,78 @@ async fn expand(
     Ok(frames)
 }
 
-/// Uses an item for EP; `None` when `item` is none. One that clears a page asks first.
+/// Gives a character the experience of `offer`, as far as it has EP and the day lets it.
+pub(crate) async fn gain(
+    db: Database,
+    catalog: &Arc<RuntimeCatalog>,
+    visit: &mut Visit,
+    offer: Offer,
+) -> io::Result<Vec<Vec<u8>>> {
+    let gained = take(db, catalog, visit, EpCost::default(), offer).await?;
+    gained.map_or_else(|| Ok(Vec::new()), |gain| shown(catalog, visit, gain))
+}
+
+/// Pays `cost` for the experience of `offer`. `None`, with nothing paid, when it gives none.
+async fn take(
+    db: Database,
+    catalog: &Arc<RuntimeCatalog>,
+    visit: &mut Visit,
+    cost: EpCost,
+    offer: Offer,
+) -> io::Result<Option<Gain>> {
+    if !begun(visit) || offer == Offer::Limited(0) {
+        return Ok(None);
+    }
+    let (known, owner) = (catalog.clone(), visit.character().Id);
+    let today = rules::day(visit.clock.now());
+    let gained = with_database(db, move |store| {
+        let mut gain = None;
+        let add = |state: &mut EpState| {
+            gain = rules::gain(known.ep(), state, today, offer);
+            gain.is_some()
+        };
+        let outcome = store
+            .change_ep(owner, cost, add)
+            .map_err(io::Error::other)?;
+        Ok(match outcome {
+            EpChange::Done(state) => gain.map(|gain| (state, gain)),
+            _ => None,
+        })
+    })
+    .await?;
+    Ok(gained.map(|(state, gain)| {
+        visit.set_ep(state);
+        gain
+    }))
+}
+
+/// Tells the player of experience already stored.
+pub(crate) fn shown(
+    catalog: &RuntimeCatalog,
+    visit: &Visit,
+    gain: Gain,
+) -> io::Result<Vec<Vec<u8>>> {
+    let (ep, state) = (catalog.ep(), visit.ep());
+    let now = owner(ep, character(visit), state);
+    let news = S_PLAYER_CHANGE_EP {
+        Gained: wire(gain.exp),
+        Exp: state.exp,
+        Level: now.ep_level,
+        GainedToday: wire(state.today.gained),
+        DailyLimit: wire(rules::limit(ep, state)),
+        LevelUp: gain.leveled,
+        Points: now.points,
+        DayBonus: rules::day_factor() as f32,
+        Reduction: gain.reduction as f32,
+    };
+    Ok(vec![news.encode()?])
+}
+
+/// Uses an item for EP; `None` when `item` is none. One that clears a page asks first. What
+/// brings nothing stays in the bag.
 pub(crate) async fn use_item(
+    db: Database,
+    catalog: Arc<RuntimeCatalog>,
     visit: &mut Visit,
     item: u32,
     instance: Option<i64>,
@@ -360,15 +448,80 @@ pub(crate) async fn use_item(
     let Some(gives) = tera_assets::ep_item(item) else {
         return Ok(None);
     };
-    if visit.vitals().hp <= 0 {
+    let group = catalog.items.cooldown_group(item);
+    let cooldown = group.map_or(ItemCooldown::Item(item), ItemCooldown::Group);
+    if visit.vitals().hp <= 0 || !visit.item_ready(cooldown) {
         return Ok(Some(Vec::new()));
     }
     if !begun(visit) {
         return system_message("SMT_EP_CANT_USE_ITEM_BY_EP_LEVEL_ZERO", &[]).map(Some);
     }
-    match gives {
-        EpItem::Reset => ask_reset(visit, item, instance).map(Some),
+    let cost = EpCost {
+        money: 0,
+        item: Some((item, instance)),
+    };
+    let known = catalog.clone();
+    let mut frames = match gives {
+        EpItem::ClearPage => return ask_reset(visit, item, instance).map(Some),
+        EpItem::Points(more) => {
+            let add = move |state: &mut EpState| {
+                let ep = known.ep();
+                let room = ep.max_points - ep.points(state.exp, state.extra_points);
+                state.extra_points += more.min(room);
+                room > 0
+            };
+            match change(db.clone(), visit, cost, add).await? {
+                EpChange::Done(_) => {}
+                EpChange::Refused => {
+                    return system_message("SMT_EP_CANT_EARN_EP_POINT", &[]).map(Some);
+                }
+                _ => return Ok(Some(Vec::new())),
+            }
+            let points = owner(catalog.ep(), character(visit), visit.ep()).points;
+            let news = S_CHANGE_EP_POINT {
+                Points: points,
+                Gained: more,
+            };
+            vec![news.encode()?]
+        }
+        EpItem::Exp(exp) => {
+            if catalog.ep().level(visit.ep().exp) >= catalog.ep().max_level {
+                return system_message("SMT_EP_CANT_USE_ITEM_BY_EP_LEVEL_MAX", &[]).map(Some);
+            }
+            let offer = Offer::Limited(exp);
+            match take(db.clone(), &catalog, visit, cost, offer).await? {
+                Some(gain) => shown(&catalog, visit, gain)?,
+                None => return Ok(Some(Vec::new())),
+            }
+        }
+        EpItem::DailyLimit => {
+            let today = rules::day(visit.clock.now());
+            let anew = move |state: &mut EpState| {
+                rules::begin_day(known.ep(), state, today);
+                let used = state.today.gained > 0;
+                rules::renew(known.ep(), state, 0);
+                used
+            };
+            match change(db.clone(), visit, cost, anew).await? {
+                EpChange::Done(_) => vec![info(&catalog, visit)?],
+                EpChange::Refused => {
+                    return system_message("SMT_EP_CANT_USE_RESET_EP_ITEM", &[]).map(Some);
+                }
+                _ => return Ok(Some(Vec::new())),
+            }
+        }
+    };
+    let seconds = catalog.items.cooldown_sec(item);
+    if seconds > 0 {
+        visit.start_item_cooldown(cooldown, Duration::from_secs(seconds as u64));
+        let wait = S_START_COOLTIME_ITEM {
+            ItemId: item,
+            Cooldown: seconds,
+        };
+        frames.push(wait.encode()?);
     }
+    frames.extend(inventory::initial(db, catalog, visit).await?);
+    Ok(Some(frames))
 }
 
 fn ask_reset(visit: &mut Visit, item: u32, instance: Option<i64>) -> io::Result<Vec<Vec<u8>>> {
@@ -427,6 +580,8 @@ pub(crate) enum GmChange {
     Points(i32),
     /// Empties the page in use.
     Clear,
+    /// Makes the limit of the day fresh.
+    Day,
     /// Begins anew.
     Restart,
 }
@@ -440,16 +595,18 @@ pub(crate) async fn gm_change(
     if !begun(visit) {
         return Ok(None);
     }
-    let most = catalog.ep().max_points;
+    let known = catalog.clone();
     change(db.clone(), visit, EpCost::default(), move |state| {
         match wanted {
             GmChange::Points(more) => {
-                state.extra_points = state.extra_points.saturating_add(more).clamp(0, most);
+                let points = state.extra_points.saturating_add(more);
+                state.extra_points = points.clamp(0, known.ep().max_points);
             }
             GmChange::Clear => {
                 let page = state.page;
                 state.pages[page].clear();
             }
+            GmChange::Day => rules::renew(known.ep(), state, 0),
             GmChange::Restart => *state = EpState::default(),
         }
         true

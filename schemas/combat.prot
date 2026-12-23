@@ -661,3 +661,22 @@ packet C_EXPAND_EP_PAGE {
 packet C_REQUEST_RESET_EPPERK {
     pad<8> Prefix;
 }
+
+# Experience gained. Points are all points of the character. DayBonus multiplies what is gained,
+# and Reduction is what is left of it near the limit of the day.
+packet S_PLAYER_CHANGE_EP {
+    int32 Gained;
+    int64 Exp;
+    int32 Level;
+    int32 GainedToday;
+    int32 DailyLimit;
+    bool LevelUp;
+    int32 Points;
+    float DayBonus = 1.0f;
+    float Reduction = 1.0f;
+}
+
+packet S_CHANGE_EP_POINT {
+    int32 Points;
+    int32 Gained;
+}

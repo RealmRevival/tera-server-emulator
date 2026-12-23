@@ -357,7 +357,9 @@ async fn use_configured_item(
     {
         return Ok(Some(frames));
     }
-    if let Some(frames) = crate::handlers::ep::use_item(visit, item, id).await? {
+    if let Some(frames) =
+        crate::handlers::ep::use_item(db.clone(), catalog.clone(), visit, item, id).await?
+    {
         return Ok(Some(frames));
     }
     if let Some(gives) = catalog.items.companion(item) {

@@ -26,6 +26,8 @@ pub const IMPLEMENTED: &[&str] = &[
     "add_skill_polishing_exp",
     "perfect_skillPolishing",
     "add_ep",
+    "add_epexp",
+    "reset_daily_epexp",
     "learn_epperk",
     "reset_ep",
     "reset_epperk",

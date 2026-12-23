@@ -122,7 +122,7 @@ pub enum PayKind {
     Exp,
     Reputation,
     SkillPolishingExp,
-    /// Elite points; the server has none.
+    /// Experience for enhancement points.
     ElitePointExp,
 }
 

@@ -37,8 +37,13 @@ edge_period_ms	8000
 element_full	4
 element_passivity	15050
 endurance_defence_rate	0.01
+ep_day_factor	1
 ep_first_exp	300
 ep_from_level	65
+ep_large_monster	10
+ep_least_share	0.05
+ep_most_saved_levels	10
+ep_reduced_from	0.9
 fishing_automatic_sec	180
 fishing_bite_sec	30
 fishing_bite_spread_sec	10

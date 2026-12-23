@@ -76,6 +76,9 @@ pub(crate) fn apply_effects(
     {
         return Ok(false);
     }
+    if let Some(ep) = &effects.ep {
+        crate::ep::replace(tx, owner, ep)?;
+    }
     if effects.polishing_exp > 0 {
         crate::polishing::add_exp(tx, owner, effects.polishing_exp)?;
     }

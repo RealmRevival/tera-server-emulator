@@ -165,6 +165,10 @@ fn read_items(
             });
         }
         if kind.starts_with("EQUIP_") {
+            let rank = row.integer("rank", 0);
+            if rank >= 10 {
+                items.ranks.insert(id, rank);
+            }
             // Enchant scrolls carry the attribute too.
             let pools = passivity_list(&row, "linkPassivityCategoryId");
             if !pools.is_empty() {

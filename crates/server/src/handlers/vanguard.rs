@@ -329,9 +329,10 @@ async fn standings(
     .await
 }
 
-/// Pay as the window lists it. What the server cannot give is not promised either.
-fn listed_pay(request: &VanguardRequest) -> Vec<RequestPayEntry> {
-    let given = |pay: &&tera_datacenter::RequestPay| pay.kind != PayKind::ElitePointExp;
+/// Pay as the window lists it, without what a character of `level` does not get.
+fn listed_pay(request: &VanguardRequest, level: i32) -> Vec<RequestPayEntry> {
+    let has_ep = level >= super::ep::from_level();
+    let given = |pay: &&tera_datacenter::RequestPay| has_ep || pay.kind != PayKind::ElitePointExp;
     let entries = request.pay.iter().filter(given);
     entries
         .map(|pay| RequestPayEntry {
@@ -374,7 +375,7 @@ async fn list(
             Count: progress.done,
             Required: progress.wanted,
         }],
-        Pay: listed_pay(request),
+        Pay: listed_pay(request, level),
         Request: request.id,
         QuestDbId: request.quest_id,
         Ready: progress.ready,
@@ -445,6 +446,8 @@ fn sum(request: &VanguardRequest, kind: PayKind) -> i64 {
 struct Paid {
     given: tera_database::RequestPaid,
     progression: tera_database::CharacterProgression,
+    /// The experience for enhancement points, and what the character has of it now.
+    ep: Option<(tera_database::EpState, crate::game::ep::Gain)>,
     last: bool,
 }
 
@@ -494,8 +497,10 @@ fn pay(
         sum(request, PayKind::Money),
         class,
     );
+    let ep = ep_pay(store, catalog, owner, current.level, request)?;
     let effects = QuestEffects {
         progression: Some(progression),
+        ep: ep.as_ref().map(|(state, _)| state.clone()),
         polishing_exp: sum(request, PayKind::SkillPolishingExp),
         ..Default::default()
     };
@@ -517,8 +522,28 @@ fn pay(
     Ok(given.map(|given| Paid {
         given,
         progression,
+        ep,
         last: counts && state.today() + 1 >= vanguard.limits(current.level).total,
     }))
+}
+
+/// What the experience for enhancement points of `request` makes of those `owner` has.
+fn ep_pay(
+    store: &Store,
+    catalog: &RuntimeCatalog,
+    owner: i32,
+    level: i32,
+    request: &VanguardRequest,
+) -> io::Result<Option<(tera_database::EpState, crate::game::ep::Gain)>> {
+    let exp = sum(request, PayKind::ElitePointExp);
+    if exp <= 0 || level < super::ep::from_level() {
+        return Ok(None);
+    }
+    let mut state = store.ep(owner).map_err(io::Error::other)?;
+    let today = crate::game::ep::day(store.clock().now());
+    let offer = crate::game::ep::Offer::Limited(exp);
+    let gain = crate::game::ep::gain(catalog.ep(), &mut state, today, offer);
+    Ok(gain.map(|gain| (state, gain)))
 }
 
 /// Reports a request that is ready: pays it, counts it, and hands out what follows it.
@@ -546,6 +571,10 @@ async fn report(
     frames.extend(crate::quests::effects::reward_messages(money, exp)?);
     if sum(request, PayKind::SkillPolishingExp) > 0 {
         frames.extend(crate::handlers::polishing::gained(&catalog, visit).await?);
+    }
+    if let Some((state, gain)) = paid.ep {
+        visit.set_ep(state);
+        frames.extend(super::ep::shown(&catalog, visit, gain)?);
     }
     for gained in &paid.given.reputation {
         frames.extend(reputation::paid(&catalog, visit, gained)?);

@@ -88,6 +88,8 @@ pub struct QuestEffects {
     pub travel: Option<QuestTravel>,
     /// Skill polishing experience.
     pub polishing_exp: i64,
+    /// The enhancement points after it.
+    pub ep: Option<crate::EpState>,
 }
 
 #[derive(Default)]

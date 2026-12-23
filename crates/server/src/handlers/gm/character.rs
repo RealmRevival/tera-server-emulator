@@ -70,10 +70,11 @@ pub(super) async fn run(
                 frames,
             ))
         }
-        "add_ep" | "reset_ep" | "reset_epperk" => {
+        "add_ep" | "reset_ep" | "reset_epperk" | "reset_daily_epexp" => {
             let change = match name {
                 "add_ep" => GmChange::Points(int(args, 0) as i32),
                 "reset_ep" => GmChange::Restart,
+                "reset_daily_epexp" => GmChange::Day,
                 _ => GmChange::Clear,
             };
             let changed =
@@ -81,6 +82,16 @@ pub(super) async fn run(
             Ok(match changed {
                 Some(frames) => Outcome::done("Enhancement points changed.".to_owned(), frames),
                 None => Outcome::fail("The character has no enhancement points yet."),
+            })
+        }
+        "add_epexp" => {
+            let offer = crate::game::ep::Offer::Limited(int(args, 0));
+            let frames =
+                crate::handlers::ep::gain(ctx.db.clone(), &ctx.catalog, visit, offer).await?;
+            Ok(if frames.is_empty() {
+                Outcome::fail("The character can gain no EP experience now.")
+            } else {
+                Outcome::done("EP experience gained.".to_owned(), frames)
             })
         }
         "learn_epperk" => {
