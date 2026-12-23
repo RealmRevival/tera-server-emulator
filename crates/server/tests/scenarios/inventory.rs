@@ -1427,6 +1427,24 @@ async fn an_item_linked_in_the_chat_can_be_looked_at() {
         })
         .await;
     boris.receive_next::<S_CHAT>().await;
+    alice.receive_next::<S_CHAT>().await;
+    boris.send(look(101)).await;
+    // What Alice links where Boris does not read it stays closed to Boris.
+    for elsewhere in ["Alice", "Nobody"] {
+        alice
+            .send(C_WHISPER {
+                Target: elsewhere.into(),
+                Message: link(101),
+            })
+            .await;
+    }
+    alice
+        .send(C_CHAT {
+            Channel: 1,
+            Message: link(101),
+        })
+        .await;
+    alice.frames_so_far().await;
     boris.send(look(101)).await;
     alice
         .send(C_WHISPER {

@@ -259,12 +259,12 @@ impl Inventory<'_> {
     }
 
     /// Describes an own item, or one that `offered` names: its owner and the offered amount; or
-    /// one that somebody `linked` in the chat, as long as it is still theirs.
+    /// one that somebody of `linked` sent the player in the chat, as long as it is still theirs.
     fn tooltip(
         &self,
         request: C_SHOW_ITEM_TOOLTIP_EX,
         offered: Option<(i32, u32)>,
-        linked: Option<Linker>,
+        linked: Vec<Linker>,
     ) -> io::Result<Option<Vec<u8>>> {
         let owner = offered.map_or(self.owner, |(owner, _)| owner);
         let id = request.DbId as i64;
@@ -276,9 +276,10 @@ impl Inventory<'_> {
         };
         let mut shown = found.map_err(io::Error::other)?;
         let (mut owner, mut owner_name) = (owner, self.owner_name.clone());
-        if shown.is_none()
-            && let Some((linker, name)) = linked
-        {
+        for (linker, name) in linked {
+            if shown.is_some() {
+                break;
+            }
             shown = self.db.item(linker, id).map_err(io::Error::other)?;
             (owner, owner_name) = (linker, name.to_string());
         }
@@ -848,7 +849,7 @@ async fn with_inventory<T: Send + 'static>(
 }
 
 /// Describes an item of the player, one the other side offers in an open trade, or one that
-/// somebody linked in the chat.
+/// somebody linked for the player in the chat.
 pub(crate) async fn tooltip(
     db: Database,
     catalog: Arc<RuntimeCatalog>,
@@ -858,7 +859,10 @@ pub(crate) async fn tooltip(
     let player = visit.character().Id;
     let (offered, linked) = {
         let (online, item) = (visit.online().lock(), request.DbId as i64);
-        (online.offered_to(player, item), online.links.linker(item))
+        (
+            online.offered_to(player, item),
+            online.links.linkers(item, player),
+        )
     };
     with_inventory(db, catalog, visit, move |inventory| {
         inventory.tooltip(request, offered, linked)

@@ -920,6 +920,14 @@ impl Online {
             && first.instance == second.instance
             && (first.instance.is_some() || !self.solo_zones.contains(&first.zone))
     }
+
+    /// Sends the chat line `wire` to `readers`, who may look at what `message` of `author` links.
+    pub(crate) fn say(&mut self, author: (i32, &str), message: &str, readers: &[i32], wire: &[u8]) {
+        self.links.keep(author, message, readers);
+        for online in readers.iter().filter_map(|id| self.players.get(id)) {
+            let _ = online.mailbox.try_send(wire.to_vec());
+        }
+    }
 }
 
 pub type Players = Arc<Mutex<Online>>;

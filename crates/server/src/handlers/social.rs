@@ -347,8 +347,11 @@ async fn whisper(
         }
     }
 
-    let author = (character.Id, character.Name.as_str());
-    players.lock().links.keep(author, &request.Message);
+    if !self_message {
+        let author = (character.Id, character.Name.as_str());
+        let mut online = players.lock();
+        online.links.keep(author, &request.Message, &[recipient.id]);
+    }
     let wire = S_WHISPER {
         Name: character.Name.clone(),
         Recipient: recipient.name,
@@ -419,38 +422,39 @@ pub fn chat(
     }
     let owner = visit.character();
     let author = (owner.Id, owner.Name.as_str());
-    players.lock().links.keep(author, &request.Message);
-    let wire = S_CHAT {
+    let said = S_CHAT {
         AuthorName: owner.Name.clone(),
         Message: request.Message,
         Channel: request.Channel,
         GameId: visit.game_id(),
         ..Default::default()
-    }
-    .encode()?;
+    };
+    let wire = said.encode()?;
 
     match request.Channel {
         channel @ crate::channels::FIRST_CHAT..=crate::channels::LAST_CHAT => {
-            let registry = players.lock();
+            let mut registry = players.lock();
             let members = registry
                 .private_channels
                 .members_at(owner.Id, (channel - crate::channels::FIRST_CHAT) as usize);
-            for online in members
-                .iter()
-                .filter(|id| **id != owner.Id)
-                .filter_map(|id| registry.players.get(id))
-            {
-                let _ = online.mailbox.try_send(wire.clone());
-            }
+            let others = members.into_iter().filter(|&id| id != owner.Id);
+            let readers = Vec::from_iter(others);
+            registry.say(author, &said.Message, &readers, &wire);
         }
         1 | 32 => {
-            let parties = parties.lock();
-            let members = parties.members(owner.Id);
-            if members.is_empty() {
-                return system_message("SMT_CHAT_CANT_INPUT_PARTY", &[]);
-            }
-            for online in members.iter().filter(|member| member.id != owner.Id) {
-                let _ = online.mailbox.try_send(wire.clone());
+            let others = {
+                let parties = parties.lock();
+                let members = parties.members(owner.Id);
+                if members.is_empty() {
+                    return system_message("SMT_CHAT_CANT_INPUT_PARTY", &[]);
+                }
+                let others = members.iter().filter(|member| member.id != owner.Id);
+                Vec::from_iter(others.map(|member| (member.id, member.mailbox.clone())))
+            };
+            let readers = Vec::from_iter(others.iter().map(|&(id, _)| id));
+            players.lock().links.keep(author, &said.Message, &readers);
+            for (_, mailbox) in others {
+                let _ = mailbox.try_send(wire.clone());
             }
         }
         2 => {
@@ -458,21 +462,24 @@ pub fn chat(
             let Some(guild) = registry.guilds.tag(owner.Id).map(|tag| tag.guild) else {
                 return system_message("SMT_CHAT_CANT_INPUT_GUILD", &[]);
             };
-            registry
-                .guilds
-                .tell_guild(guild, std::slice::from_ref(&wire), Some(owner.Id));
+            let mut readers = registry.guilds.online_members(guild);
+            readers.retain(|&id| id != owner.Id);
+            registry.links.keep(author, &said.Message, &readers);
+            for reader in readers {
+                registry.guilds.tell(reader, std::slice::from_ref(&wire));
+            }
         }
         channel => {
-            let registry = players.lock();
+            let mut registry = players.lock();
             let Some(sender) = registry.players.get(&owner.Id) else {
                 return Ok(Vec::new());
             };
-            for online in registry.players.values().filter(|player| {
+            let hearers = registry.players.values().filter(|player| {
                 player.id != owner.Id
                     && (matches!(channel, 4 | 20 | 27) || registry.same_space(sender, player))
-            }) {
-                let _ = online.mailbox.try_send(wire.clone());
-            }
+            });
+            let readers = Vec::from_iter(hearers.map(|player| player.id));
+            registry.say(author, &said.Message, &readers, &wire);
         }
     }
     Ok(vec![wire])
