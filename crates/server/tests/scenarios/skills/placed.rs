@@ -87,7 +87,7 @@ fn trap(life_ms: u32) -> String {
         {{"TemplateId":10106,"SkillId":90100,"AttackRange":10.0,"StageDurationsMs":[300],
           "Placements":[{{"SkillId":90120,"DelayMs":100,"Distance":18.0}}]}},
         {{"TemplateId":10106,"SkillId":90120,"TotalAtk":10.0,"LifeMs":{life_ms},
-          "TargetAbnormalities":[{{"DelayMs":0,"AbnormalityId":600400,"SecondHit":true}}],
+          "TargetAbnormalities":[{{"DelayMs":0,"AbnormalityId":600400,"SecondHit":true,"Landing":{{"Rate":10.0}}}}],
           "Impacts":[
             {{"DelayMs":500,"IntervalMs":200,"TargetingId":-1,"Power":0.0,
               "Areas":[{{"Radius":30.0,"MaxTargets":1}}]}},
