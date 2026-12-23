@@ -204,6 +204,112 @@ pub fn npc_blockable_all_around(hunting_zone_id: u16, template_id: u32, skill_id
         .contains(&(hunting_zone_id, template_id, skill_id))
 }
 
+/// Whom or what a place or a direction of a called monster refers to.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum CallPlace {
+    /// Who calls.
+    #[default]
+    Caller,
+    /// Whom the caller hates most.
+    Target,
+    /// Whom the calling skill aims at.
+    Aim,
+}
+
+/// Where a called monster looks.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum CallFacing {
+    /// Where its caller looks.
+    #[default]
+    AsCaller,
+    Toward(CallPlace),
+    /// An angle of the map, 65,536 to a full turn.
+    Fixed(i16),
+}
+
+/// A member of its party that a skill of a monster calls.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CalledMember {
+    pub template_id: u32,
+    pub place: CallPlace,
+    /// Before that place, beside it, and above it if it flies.
+    pub offset: [f32; 3],
+    pub delay_ms: u32,
+    pub facing: CallFacing,
+    /// `despawnByOwnerDeath`: leaves when its caller dies.
+    pub leaves_with_caller: bool,
+    /// `despawnByCombatReset` is off: stays when its own fight ends.
+    pub stays: bool,
+    /// `despawnByOwnerCombatReset`: leaves as soon as its caller does not fight.
+    pub leaves_with_fight: bool,
+    /// `extraAggro`: beside the target of its caller it hates that one alone.
+    pub hates_one: bool,
+    pub flies: bool,
+}
+
+/// One call of a skill, `at_ms` after the skill began at its own pace.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SkillCall {
+    pub at_ms: u32,
+    pub members: Vec<CalledMember>,
+}
+
+/// Whom a skill of an NPC calls (`DynamicSpawn`, `combat/npc/skill_calls.tsv`), in the order of
+/// time.
+pub fn npc_skill_calls(
+    hunting_zone_id: u16,
+    template_id: u32,
+    skill_id: u32,
+) -> &'static [SkillCall] {
+    type Calls = HashMap<(u16, u32, u32), Vec<SkillCall>>;
+    static TABLE: OnceLock<Calls> = OnceLock::new();
+    let table = TABLE.get_or_init(|| {
+        let place = |text: &str| match text {
+            "me" | "owner" => CallPlace::Caller,
+            "target" => CallPlace::Target,
+            "aim" => CallPlace::Aim,
+            other => panic!("combat/npc/skill_calls.tsv: unknown place {other}"),
+        };
+        let mut table = Calls::new();
+        let mut last = None;
+        for row in rows(crate::tables::NPC_SKILL_CALLS) {
+            let key = (row.get(0), row.get(1), row.get(2));
+            let calls = table.entry(key).or_default();
+            let call: u32 = row.get(4);
+            if last.replace((key, call)) != Some((key, call)) {
+                calls.push(SkillCall {
+                    at_ms: row.get(3),
+                    members: Vec::new(),
+                });
+            }
+            let flags: HashSet<&str> = row.text(12).split(',').collect();
+            let facing = match row.text(11) {
+                "-" => CallFacing::AsCaller,
+                angle if angle.parse::<f32>().is_ok() => {
+                    let turn = angle.parse::<f32>().unwrap() / 360.0 * 65_536.0;
+                    CallFacing::Fixed(turn as i32 as i16)
+                }
+                other => CallFacing::Toward(place(other)),
+            };
+            calls.last_mut().unwrap().members.push(CalledMember {
+                template_id: row.get(5),
+                place: place(row.text(6)),
+                offset: [row.get(7), row.get(8), row.get(9)],
+                delay_ms: row.get(10),
+                facing,
+                leaves_with_caller: flags.contains("dies"),
+                stays: flags.contains("stays"),
+                leaves_with_fight: flags.contains("owner"),
+                hates_one: flags.contains("alone"),
+                flies: flags.contains("flies"),
+            });
+        }
+        table
+    });
+    let calls = table.get(&(hunting_zone_id, template_id, skill_id));
+    calls.map_or(&[], Vec::as_slice)
+}
+
 /// The skill an object NPC repeats on its own, and the milliseconds from one start to the next
 /// (`combat/npc/repeated_skills.tsv`).
 pub fn npc_repeated_skill(hunting_zone_id: u16, template_id: u32) -> Option<(u32, u32)> {

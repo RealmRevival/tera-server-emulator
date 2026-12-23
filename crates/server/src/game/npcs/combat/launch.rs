@@ -215,7 +215,10 @@ impl SpawnedNpc {
         let giver = (key.hunting_zone_id, key.template_id, skill.skill_id);
         let gifts = super::super::gifts::DueGift::of(giver, &skill.gifts, now, paced);
         let hit_at = impacts.first().map(|impact| impact.at);
-        let ends_at = (now + Duration::from_millis(duration_ms))
+        let own = self.template.key;
+        let calls = super::super::summons::DueCall::of(own, raw_skill_id, now, paced);
+        let last_call = calls.first().map_or(now, |due| due.at);
+        let ends_at = (now + Duration::from_millis(duration_ms).max(last_call - now))
             .max(impacts.iter().map(NpcImpact::last_at).max().unwrap_or(now));
         let cooldown =
             Duration::from_millis(self.template.behavior.attack_cooldown_ms).max(ends_at - now);
@@ -257,6 +260,7 @@ impl SpawnedNpc {
                 heading: npc_heading,
                 motion,
                 gifts,
+                calls,
                 later_stages: stages
                     .drain(1..)
                     .enumerate()

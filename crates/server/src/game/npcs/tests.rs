@@ -921,6 +921,7 @@ fn queued_impacts_revalidate_action_and_scope_and_only_apply_once() {
             action_id: if cancelled { 2 } else { 1 },
             speed: 1.0,
             gifts: Vec::new(),
+            calls: Vec::new(),
             attacker: crate::damage::Attacker::npc(0, 0, 1, 0.0, false),
             type_factors: Default::default(),
             impacts,
@@ -2205,6 +2206,7 @@ fn room_wide_wolf(space: WorldSpace) -> NpcRegistry {
     npc.template.is_villager = false;
     npc.active_attack = Some(ActiveNpcAttack {
         gifts: Vec::new(),
+        calls: Vec::new(),
         zone: 5,
         target_npc: None,
         categories: Vec::new(),

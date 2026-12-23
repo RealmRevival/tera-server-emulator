@@ -469,6 +469,11 @@ impl CombatAiState {
         }
     }
 
+    /// A skill of it called companions, which counts like a call of its AI.
+    pub(super) fn summons_called(&mut self) {
+        self.spawns_started += 1;
+    }
+
     /// The companions it called found no place in its party.
     pub(super) fn summons_refused(&mut self) {
         self.spawns_started = self.spawns_started.saturating_sub(1);

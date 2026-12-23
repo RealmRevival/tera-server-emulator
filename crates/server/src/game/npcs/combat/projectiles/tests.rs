@@ -369,6 +369,7 @@ fn a_projectile_gives_where_it_is_as_long_as_its_npc_lives() {
         let due = std::mem::take(&mut npc.aftermath).into_iter();
         due.map(|it| match it {
             Aftermath::Gift { origin, .. } => origin[0].round(),
+            Aftermath::Call(..) => panic!("nobody is called"),
             Aftermath::SkillEnded(_) => panic!("no skill ended"),
         })
         .collect()

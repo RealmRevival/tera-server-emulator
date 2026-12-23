@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-//! AI `dynamicSpawn` works: party members an NPC summons around itself or its target, after
-//! each member's delay. Summons never respawn and hate whom their summoner hates. They join its
+//! AI `dynamicSpawn` works and the calls of skills: party members an NPC summons around itself or
+//! its target, after each member's delay. Summons never respawn and hate whom their summoner hates. They join its
 //! party, which has room for 64, and leave when their data says so: with the death of their
 //! summoner, with the end of its fight or with that of their own.
 
 use super::*;
 use crate::online::WorkEvent;
+use tera_assets::{CallFacing, CallPlace, CalledMember, SkillCall};
 use tera_datacenter::{NpcAiSpawnMember, NpcSpawn};
 
 /// Who summoned an NPC.
@@ -22,7 +23,13 @@ pub(super) struct Summoner {
     pub(super) leaves_on_owner_reset: bool,
     /// Whether it has fought yet.
     pub(super) fought: bool,
+    /// When it came.
+    pub(super) came_at: Option<Instant>,
 }
+
+/// So long a called monster waits for its target to see it, instead of losing it (an emulator
+/// choice).
+const ARRIVAL: Duration = Duration::from_secs(3);
 
 /// How many monsters a party holds. Its authored members keep their places when they are dead.
 const PARTY_PLACES: usize = 64;
@@ -33,13 +40,68 @@ pub(super) struct PendingSummon {
     space: WorldSpace,
     summoner: u64,
     first: u64,
-    member: NpcAiSpawnMember,
+    member: CalledMember,
     anchor: [f32; 3],
+    /// The heading at the anchor, by which its place is laid out.
     heading: i16,
     target: Option<i32>,
+    aim: Option<i32>,
+}
+
+/// A call of a running skill.
+pub(super) struct DueCall {
+    pub(super) at: Instant,
+    pub(super) call: &'static SkillCall,
+}
+
+impl DueCall {
+    /// The calls of the skill `skill` of `npc`, which starts at `start`; the first one last.
+    pub(super) fn of(
+        npc: QuestNpc,
+        skill: u32,
+        start: Instant,
+        pace: impl Fn(u64) -> u64,
+    ) -> Vec<Self> {
+        let calls = tera_assets::npc_skill_calls(npc.hunting_zone_id, npc.template_id, skill);
+        let mut calls: Vec<_> = calls
+            .iter()
+            .map(|call| Self {
+                at: start + Duration::from_millis(pace(u64::from(call.at_ms))),
+                call,
+            })
+            .collect();
+        calls.sort_by_key(|due| std::cmp::Reverse(due.at));
+        calls
+    }
+}
+
+/// A member that a work of the AI calls.
+fn called(member: &NpcAiSpawnMember) -> CalledMember {
+    CalledMember {
+        template_id: member.npc.template_id,
+        place: if member.at_target {
+            CallPlace::Target
+        } else {
+            CallPlace::Caller
+        },
+        offset: [member.x, member.y, member.z],
+        delay_ms: member.delay_ms,
+        facing: CallFacing::AsCaller,
+        leaves_with_caller: member.despawn_with_owner,
+        stays: member.stays_on_reset,
+        leaves_with_fight: member.despawn_on_owner_reset,
+        hates_one: member.extra_aggro,
+        flies: false,
+    }
 }
 
 impl SpawnedNpc {
+    /// Whether somebody called it only a moment ago.
+    pub(super) fn has_just_come(&self, now: Instant) -> bool {
+        let came_at = self.summoner.and_then(|by| by.came_at);
+        came_at.is_some_and(|at| now < at + ARRIVAL)
+    }
+
     /// Joins the fight of its summoner, who hates `hated`: all of them as much, or, if it comes
     /// to the target with `extraAggro`, that one alone.
     fn share_hatred(&mut self, hated: &HashMap<i32, f64>, target: Option<i32>, alone: bool) {
@@ -75,23 +137,51 @@ impl NpcRegistry {
         else {
             return;
         };
+        let members: Vec<_> = spawn.members.iter().map(called).collect();
+        if !self.call(online, summoner, &members, None, now)
+            && let Some(npc) = self.npcs.get_mut(&summoner)
+        {
+            npc.combat_ai.summons_refused();
+        }
+    }
+
+    /// Carries out the call of a skill of `caller` that aims at the player `aim`.
+    pub(super) fn answer_call(
+        &mut self,
+        online: &Online,
+        caller: u64,
+        call: &SkillCall,
+        aim: i32,
+        now: Instant,
+    ) {
+        if self.call(online, caller, &call.members, Some(aim), now)
+            && let Some(npc) = self.npcs.get_mut(&caller)
+        {
+            npc.combat_ai.summons_called();
+        }
+    }
+
+    /// Queues `members` that `summoner` calls. Returns whether its party has room for them.
+    fn call(
+        &mut self,
+        online: &Online,
+        summoner: u64,
+        members: &[CalledMember],
+        aim: Option<i32>,
+        now: Instant,
+    ) -> bool {
+        let Some(npc) = self.npcs.get(&summoner).filter(|npc| npc.alive) else {
+            return false;
+        };
         // A group comes whole or not at all, and then it does not count as called.
         let first = npc.summoner.map_or(summoner, |by| by.first);
-        if self.party_size(npc, first) + spawn.members.len() > PARTY_PLACES {
-            if let Some(npc) = self.npcs.get_mut(&summoner) {
-                npc.combat_ai.summons_refused();
-            }
-            return;
+        if self.party_size(npc, first) + members.len() > PARTY_PLACES {
+            return false;
         }
         let target = npc.aggro_target;
-        let target_pose = target
-            .and_then(|id| online.players.get(&id))
-            .map(|player| ([player.x, player.y, player.z], player.heading));
-        for member in &spawn.members {
-            let (anchor, heading) = match target_pose {
-                Some(pose) if member.at_target => pose,
-                _ => (npc.xyz, npc.heading),
-            };
+        for member in members {
+            let at = pose_of(online, member.place, target, aim);
+            let (anchor, heading) = at.unwrap_or((npc.xyz, npc.heading));
             self.summons.push(PendingSummon {
                 due: now + Duration::from_millis(u64::from(member.delay_ms)),
                 space: npc.space,
@@ -101,8 +191,10 @@ impl NpcRegistry {
                 anchor,
                 heading,
                 target,
+                aim,
             });
         }
+        true
     }
 
     /// How many places of the party of `npc` are taken: by its authored members and the living
@@ -143,11 +235,15 @@ impl NpcRegistry {
                 };
                 let (territory, party) = (owner.event_territory, owner.event_party);
                 let hated = owner.threat.clone();
+                let xyz = summon.place(owner.xyz);
                 let spawn = NpcSpawn {
                     zone_id: summon.space.zone_id(),
-                    npc: summon.member.npc.key(),
-                    xyz: summon_position(summon.anchor, summon.heading, &summon.member),
-                    heading: summon.heading,
+                    npc: QuestNpc {
+                        template_id: summon.member.template_id,
+                        ..owner.template.key
+                    },
+                    xyz,
+                    heading: summon.look(online, xyz, (owner.xyz, owner.heading)),
                     passive: false,
                     patrol_points: Vec::new(),
                 };
@@ -155,14 +251,16 @@ impl NpcRegistry {
                     npc.summoner = Some(Summoner {
                         id: summon.summoner,
                         first: summon.first,
-                        leaves_with_owner: summon.member.despawn_with_owner,
-                        leaves_on_reset: !summon.member.stays_on_reset,
-                        leaves_on_owner_reset: summon.member.despawn_on_owner_reset,
+                        leaves_with_owner: summon.member.leaves_with_caller,
+                        leaves_on_reset: !summon.member.stays,
+                        leaves_on_owner_reset: summon.member.leaves_with_fight,
                         fought: false,
+                        came_at: Some(now),
                     });
                     npc.event_territory = territory;
                     npc.event_party = party;
-                    let alone = summon.member.at_target && summon.member.extra_aggro;
+                    let beside = summon.member.place == CallPlace::Target;
+                    let alone = beside && summon.member.hates_one;
                     npc.share_hatred(&hated, summon.target, alone);
                     if let Some(target) = npc.aggro_target {
                         npc.set_state(online, NpcStatus::Combat, game_id(target));
@@ -225,15 +323,58 @@ impl NpcRegistry {
     }
 }
 
+/// Where the player is, and where it looks, whom `place` means; `None` for the caller, and for a
+/// player who is gone.
+fn pose_of(
+    online: &Online,
+    place: CallPlace,
+    target: Option<i32>,
+    aim: Option<i32>,
+) -> Option<([f32; 3], i16)> {
+    let id = match place {
+        CallPlace::Caller => return None,
+        CallPlace::Target => target,
+        CallPlace::Aim => aim,
+    };
+    let player = online.players.get(&id?)?;
+    Some(([player.x, player.y, player.z], player.heading))
+}
+
+impl PendingSummon {
+    /// Its place. Who does not fly walks there from its caller, so no wall lies between them.
+    fn place(&self, caller: [f32; 3]) -> [f32; 3] {
+        let [x, y, z] = self.member.offset;
+        let [x, y, ground] = summon_position(self.anchor, self.heading, [x, y]);
+        if self.member.flies {
+            return [x, y, ground + z];
+        }
+        let zone = self.space.zone_id();
+        crate::game::terrain::walk_reachable(zone, caller, [x, y, ground], false).end
+    }
+
+    /// Where it looks from its place `at`.
+    fn look(&self, online: &Online, at: [f32; 3], caller: ([f32; 3], i16)) -> i16 {
+        let toward = match self.member.facing {
+            CallFacing::AsCaller => return caller.1,
+            CallFacing::Fixed(heading) => return heading,
+            CallFacing::Toward(CallPlace::Caller) => Some(caller.0),
+            CallFacing::Toward(place) => {
+                pose_of(online, place, self.target, self.aim).map(|(xyz, _)| xyz)
+            }
+        };
+        toward.map_or(caller.1, |toward| heading_toward(at, toward))
+    }
+}
+
 /// The offset's length is laid out at the anchor's heading
 /// minus the offset's own angle.
-fn summon_position(anchor: [f32; 3], heading: i16, member: &NpcAiSpawnMember) -> [f32; 3] {
-    let distance = member.x.hypot(member.y);
-    let angle = f32::from(heading) * (PI / 32_768.0) - member.y.atan2(member.x);
+fn summon_position(anchor: [f32; 3], heading: i16, [x, y]: [f32; 2]) -> [f32; 3] {
+    let distance = x.hypot(y);
+    let angle = f32::from(heading) * (PI / 32_768.0) - y.atan2(x);
     [
         anchor[0] + angle.cos() * distance,
         anchor[1] + angle.sin() * distance,
-        anchor[2] + member.z,
+        anchor[2],
     ]
 }
 
@@ -243,41 +384,111 @@ mod tests {
 
     #[test]
     fn members_are_placed_by_the_anchor_heading_minus_their_offset_angle() {
-        let member = |x, y| NpcAiSpawnMember {
-            npc: tera_datacenter::EventNpc {
-                hunting_zone_id: 10,
-                template_id: 20,
-            },
-            x,
-            y,
-            z: 5.0,
-            delay_ms: 0,
-            at_target: false,
-            despawn_with_owner: false,
-            stays_on_reset: false,
-            despawn_on_owner_reset: false,
-            extra_aggro: false,
-        };
         let close = |a: [f32; 3], b: [f32; 3]| a.iter().zip(b).all(|(a, b)| (a - b).abs() < 0.01);
         // Facing +x, an offset straight ahead lands ahead.
         assert!(close(
-            summon_position([100.0, 0.0, 0.0], 0, &member(50.0, 0.0)),
-            [150.0, 0.0, 5.0]
+            summon_position([100.0, 0.0, 0.0], 0, [50.0, 0.0]),
+            [150.0, 0.0, 0.0]
         ));
         // Facing +y (16384), the same offset lands at +y.
         assert!(close(
-            summon_position([0.0; 3], 16_384, &member(50.0, 0.0)),
-            [0.0, 50.0, 5.0]
+            summon_position([0.0; 3], 16_384, [50.0, 0.0]),
+            [0.0, 50.0, 0.0]
         ));
         // A positive side offset turns against the heading.
         assert!(close(
-            summon_position([0.0; 3], 0, &member(0.0, 50.0)),
-            [0.0, -50.0, 5.0]
+            summon_position([0.0; 3], 0, [0.0, 50.0]),
+            [0.0, -50.0, 0.0]
         ));
     }
 
     /// A chieftain (99:10) whose only work summons two cubs (99:20), one at once and one after
     /// 50 ms; the first leaves with its summoner.
+    /// The Baal of zone 10, whose skill 1301 calls two others after 2.5 seconds, in a fight.
+    fn caller_in_its_skill() -> (NpcRegistry, crate::online::Players, u64) {
+        let directory = tempfile::tempdir().unwrap();
+        let write = |name: &str, content: &str| {
+            std::fs::write(directory.path().join(name), content).unwrap();
+        };
+        write("quests.json", "[]");
+        write(
+            "npc_skills.json",
+            r#"[{"HuntingZoneId":10,"TemplateId":9802,"Skills":[{"SkillId":1301,
+                "DurationMs":4000,"HitDelayMs":300,"AttackRange":300.0,"TotalAtk":0.0,
+                "MotionOnly":true}]}]"#,
+        );
+        write(
+            "npcs.tsv",
+            "hunting_zone_id\ttemplate_id\tshape_id\tlevel\tmax_hp\tscale\tvillager\tname\n\
+             10\t9802\t61\t20\t4000\t1\t0\tCaller\n\
+             10\t9822\t62\t5\t300\t1\t0\tFirst\n\
+             10\t9814\t62\t5\t300\t1\t0\tSecond\n",
+        );
+        write(
+            "spawns.tsv",
+            "continent_id\thunting_zone_id\ttemplate_id\tx\ty\tz\n9099\t10\t9802\t0\t0\t0\n",
+        );
+        let mut catalog = RuntimeCatalog::from_cache(directory.path()).unwrap();
+        catalog
+            .apply_world_content(
+                r#"{"npcCombatAi": [{"npc": {"huntingZoneId": 10, "templateId": 9802},
+                    "attacks": [{"id": 1, "action": {"skill": 1301}, "probability": 1.0,
+                        "distanceRate": 1.0, "cooldownMs": 60000, "conditions": []}],
+                    "flee": null}]}"#,
+            )
+            .unwrap();
+        let catalog = Arc::new(catalog);
+        let mut registry = NpcRegistry::default();
+        registry.attach_catalog(catalog.clone());
+        registry.ensure_space(WorldSpace::Shared(9099), &catalog);
+        let caller = *registry.npcs.keys().next().unwrap();
+        let players = crate::online::Players::default();
+        let mut hero = super::super::tick_bench::player(1, 9099, [caller].into());
+        (hero.x, hero.y, hero.z) = (0.0, 100.0, 0.0);
+        players.lock().players.insert(1, hero);
+        let npc = registry.npcs.get_mut(&caller).unwrap();
+        npc.add_aggro(1, 50.0);
+        let usage = crate::fallbacks::Usage::default();
+        for _ in 0..3 {
+            registry.tick(&players, &usage, None);
+        }
+        (registry, players, caller)
+    }
+
+    #[test]
+    fn a_skill_calls_members_of_the_party_at_its_moment() {
+        for cut in [false, true] {
+            let (mut registry, players, caller) = caller_in_its_skill();
+            let npc = registry.npcs.get_mut(&caller).unwrap();
+            let attack = npc.active_attack.as_mut().expect("it casts its skill");
+            assert_eq!(attack.calls.len(), 1);
+            let after = attack.calls[0].at - attack.started_at;
+            assert_eq!(after, Duration::from_millis(2_500));
+            attack.calls[0].at = Instant::now();
+            if cut {
+                npc.drop_attack();
+                npc.ai_off = true;
+            }
+            let usage = crate::fallbacks::Usage::default();
+            for _ in 0..3 {
+                registry.tick(&players, &usage, None);
+            }
+            let called = registry.npcs.values().filter(|npc| npc.summoner.is_some());
+            let mut called: Vec<_> = called.collect();
+            called.sort_by_key(|npc| npc.template.key.template_id);
+            if cut {
+                assert!(called.is_empty());
+                continue;
+            }
+            let who = called.iter().map(|npc| npc.template.key.template_id);
+            assert_eq!(who.collect::<Vec<_>>(), [9814, 9822]);
+            // The second stands 200 before its caller, which looks at the player.
+            let at = called[0].spawn_xyz;
+            assert!((at[0].abs() < 1.0) && (at[1] - 200.0).abs() < 1.0, "{at:?}");
+            assert!(called.iter().all(|npc| npc.threat.contains_key(&1)));
+        }
+    }
+
     fn chieftain_registry() -> (NpcRegistry, u64) {
         let directory = tempfile::tempdir().unwrap();
         let write = |name: &str, content: &str| {

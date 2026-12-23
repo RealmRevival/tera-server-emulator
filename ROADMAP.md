@@ -233,6 +233,7 @@ Everything below passes headless or encrypted loopback tests but has not been co
 - [ ] Passivities of masterwork gear, once items carry them.
 - [ ] The level gap of the critical chance for attacking monsters and between players, and the level compensation of some dungeons.
 - [ ] Changes of a monster's maximum HP (type 1; no boss of GF uses them), and dungeon events of monster skills that only spawn, kill or move something (57).
+- [x] Monster skills that call members of their party.
 - [x] A limit for the companions of a monster (64 places in its party), and companions that leave with a fight.
 - [ ] Lift `held_back` from the immunity of Kartunan (47701000) once his helper has its territory (42700019).
 - [ ] Leaps of monsters that are as long as the way to the target (`adjustAnimToTarget`) and those that do not end at it (`pushtarget`).

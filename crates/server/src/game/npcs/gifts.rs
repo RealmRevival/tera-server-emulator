@@ -37,6 +37,8 @@ pub(super) enum Aftermath {
         origin: [f32; 3],
         heading: i16,
     },
+    /// The skill calls members of its caster's party, aiming at this player.
+    Call(&'static tera_assets::SkillCall, i32),
     /// The skill is over, or was cut short; its categories.
     SkillEnded(Vec<i32>),
 }
@@ -174,6 +176,7 @@ impl NpcRegistry {
                             npc.skill_ended(&categories, now, &catalog);
                         }
                     }
+                    Aftermath::Call(call, aim) => self.answer_call(online, caster, call, aim, now),
                     Aftermath::Gift {
                         due,
                         origin,

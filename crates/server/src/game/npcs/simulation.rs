@@ -369,6 +369,11 @@ impl NpcRegistry {
                 continue;
             };
             let _engage = emu_telemetry::scope!("npc.tick.npcs.engage");
+            // The client of its target hears of a called monster a moment later.
+            let unknown = |p: &Player| !p.visible_npcs.contains(&npc.game_id);
+            if npc.has_just_come(now) && online.players.get(&target_id).is_some_and(unknown) {
+                continue;
+            }
             let target_pos = online
                 .players
                 .get(&target_id)

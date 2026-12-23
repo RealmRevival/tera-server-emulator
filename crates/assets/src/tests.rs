@@ -775,6 +775,24 @@ fn quest_teleporters_know_their_dungeons() {
 }
 
 #[test]
+fn skills_call_the_members_of_their_table() {
+    let [call] = npc_skill_calls(10, 9802, 1301) else {
+        panic!("one call");
+    };
+    assert_eq!(call.at_ms, 2_500);
+    let members: Vec<_> = call
+        .members
+        .iter()
+        .map(|it| (it.template_id, it.offset[0]))
+        .collect();
+    assert_eq!(members, [(9822, 0.0), (9814, 200.0)]);
+    let first = call.members[0];
+    assert_eq!(first.facing, CallFacing::Toward(CallPlace::Target));
+    assert!(first.stays && first.hates_one && !first.leaves_with_caller && !first.flies);
+    assert!(npc_skill_calls(10, 9802, 1).is_empty());
+}
+
+#[test]
 fn devices_and_starting_items_are_read_from_their_tables() {
     assert_eq!(npc_repeated_skill(420, 4000), Some((1301, 1000)));
     assert_eq!(npc_repeated_skill(420, 1), None);

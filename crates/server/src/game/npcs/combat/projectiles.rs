@@ -8,6 +8,7 @@
 //! ```
 
 use super::super::gifts::{Aftermath, DueGift};
+use super::super::summons::DueCall;
 use super::*;
 use crate::game::{hit_area::facing, npcs::WorldSpace, terrain};
 use std::{
@@ -119,6 +120,10 @@ impl Projectile {
     fn next_at(&self) -> Instant {
         let strike = self.strike.impacts.last().map(|impact| impact.at);
         let gift = self.strike.gifts.last().map(|due| due.at);
+        let gift = gift
+            .into_iter()
+            .chain(self.strike.calls.last().map(|due| due.at))
+            .min();
         let next = strike.into_iter().chain(gift).min();
         next.map_or(self.ends_at, |at| at.min(self.ends_at))
     }
@@ -488,6 +493,14 @@ impl NpcRegistry {
                 });
             }
         }
+        while let Some(due) = projectile.strike.calls.pop_if(|due| due.at <= at) {
+            if due.at <= projectile.ends_at
+                && let Some(npc) = self.npcs.get_mut(&projectile.owner)
+            {
+                let aim = projectile.strike.target_id;
+                npc.aftermath.push(Aftermath::Call(due.call, aim));
+            }
+        }
         let due = |it: &NpcImpact| it.at <= at && it.at <= projectile.ends_at;
         if !projectile.strike.impacts.last().is_some_and(due) {
             return if at >= projectile.ends_at {
@@ -664,7 +677,9 @@ impl Launched {
         let giver = (key.hunting_zone_id, key.template_id, skill.skill_id);
         let gifts = DueGift::of(giver, &skill.gifts, self.at, |ms| ms);
         let ends = impacts.iter().map(NpcImpact::last_at);
-        let last = ends.chain(gifts.first().map(|due| due.at)).max();
+        let calls = DueCall::of(own, skill.skill_id, self.at, |ms| ms);
+        let last = ends.chain(gifts.first().map(|due| due.at));
+        let last = last.chain(calls.first().map(|due| due.at)).max();
         let wire = (1u64 << 32)
             | (1u64 << 28)
             | ((u64::from(key.hunting_zone_id) & 0xFFF) << 16)
@@ -699,6 +714,7 @@ impl Launched {
             heading,
             motion: Vec::new(),
             gifts,
+            calls,
             later_stages: Vec::new(),
             target_npc: target.and_then(|target| target.1),
             areas_at: None,

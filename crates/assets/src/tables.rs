@@ -69,6 +69,7 @@ tables! {
     NPC_REPEATED_SKILLS => "combat/npc/repeated_skills.tsv",
     NPC_REPEAT_RESISTANCE => "combat/npc/repeat_resistance.tsv",
     NPC_REPEAT_RESISTANCE_STEPS => "combat/npc/repeat_resistance_steps.tsv",
+    NPC_SKILL_CALLS => "combat/npc/skill_calls.tsv",
     NPC_SKILL_EVENTS => "combat/npc/skill_events.tsv",
     NPC_SKILL_REMOVALS => "combat/npc/skill_removals.tsv",
     NPC_SPEEDS => "combat/npc/speeds.tsv",

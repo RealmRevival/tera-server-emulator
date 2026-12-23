@@ -61,6 +61,8 @@ pub struct ActiveNpcAttack {
     pub motion: Vec<(Instant, [f32; 3])>,
     /// What it gives to its caster and its side, latest first.
     pub(super) gifts: Vec<super::gifts::DueGift>,
+    /// Whom it calls, latest first.
+    pub(super) calls: Vec<super::summons::DueCall>,
     /// Stages after the first, as `(stage index, start time, dest, animation)`, latest first.
     pub later_stages: Vec<(u32, Instant, [f32; 3], Vec<ActionStageAnimSeq>)>,
     /// The NPC this attack aims at, when it is not a player.
@@ -694,6 +696,12 @@ impl SpawnedNpc {
                 });
             }
 
+            while let Some(due) = attack.calls.pop_if(|due| due.at <= now) {
+                let aim = attack.target_id;
+                self.aftermath
+                    .push(super::gifts::Aftermath::Call(due.call, aim));
+            }
+
             let finished = attack.impacts.is_empty() && now >= attack.ends_at;
             if target_died {
                 self.drop_aggro(attack.target_id);
@@ -842,6 +850,7 @@ mod tests {
         let now = Instant::now();
         let attack = ActiveNpcAttack {
             gifts: Vec::new(),
+            calls: Vec::new(),
             zone: 5,
             target_id: 1,
             skill_id: 1308,
