@@ -148,7 +148,7 @@ impl SpawnedNpc {
                 self.heading = heading_toward(from, toward);
                 self.send_move(online, from, toward, speed, NPC_MOVE_WALK);
             }
-            Step::Waiting => {}
+            Step::Waiting => self.stop_moving(online),
             Step::Arrives | Step::Blocked => {
                 self.route = Default::default();
                 self.xyz = home;
@@ -405,6 +405,10 @@ impl SpawnedNpc {
         if searched {
             self.path_retry_at = Some(now + PATH_RETRY);
         }
+        // Clients let it run on to the last point they know.
+        if !matches!(taken, Step::Taken { .. }) {
+            self.stop_moving(online);
+        }
         match taken {
             Step::Taken { toward, end } => {
                 // Finding a path is no success yet, getting to its end is.
@@ -590,6 +594,62 @@ mod tests {
             way.windows(2)
                 .all(|step| dist_sq_2d(step[0], step[1]) > 1.0)
         );
+    }
+
+    #[test]
+    fn a_chase_goes_on_while_the_target_runs_behind_a_wall() {
+        // At 150 units a second: up and down behind the wall, and away from it.
+        let laps = |tick: i32| [1_100.0, ((tick * 30 % 600 - 300).abs() - 150) as f32, 0.0];
+        let away = |tick: i32| [1_100.0 + (30 * tick.min(28)) as f32, 0.0, 0.0];
+        for (speed, target) in [
+            (80, laps as fn(i32) -> [f32; 3]),
+            (160, laps),
+            (80, away),
+            (160, away),
+        ] {
+            let (mut registry, players, id) = monster([990.0, 0.0, 0.0]);
+            let npc = registry.npcs.get_mut(&id).unwrap();
+            npc.state = NpcStatus::Combat;
+            npc.template.run_speed = speed;
+            let there = (0..100).any(|tick| {
+                let before = npc.xyz;
+                // The next search has to wait as it does between ticks.
+                let passed = Duration::from_millis(crate::NPC_TICK_MS);
+                npc.path_retry_at = npc.path_retry_at.map(|at| at - passed);
+                npc.chase(&players.lock(), target(tick), 80.0);
+                assert!(
+                    dist_sq_2d(before, npc.xyz) > 1.0,
+                    "it stands at {before:?} in tick {tick}"
+                );
+                dist_sq_3d(npc.xyz, target(tick)) <= 80.0 * 80.0
+            });
+            assert!(there, "{speed}: it is at {:?}", npc.xyz);
+        }
+    }
+
+    #[test]
+    fn a_monster_that_waits_for_a_way_is_stopped_once() {
+        let (mut registry, players, id) = monster([900.0, 0.0, 0.0]);
+        let npc = registry.npcs.get_mut(&id).unwrap();
+        let (mailbox, mut inbox) = tokio::sync::mpsc::channel(256);
+        players.lock().players.get_mut(&1).unwrap().mailbox = mailbox;
+        let mut moves = |npc: &mut SpawnedNpc| -> Vec<i32> {
+            for _ in 0..5 {
+                npc.chase(&players.lock(), [1_100.0, 0.0, 0.0], 80.0);
+            }
+            std::iter::from_fn(|| inbox.try_recv().ok())
+                .map(|frame| S_NPC_LOCATION::decode(&frame).unwrap().MoveType)
+                .collect()
+        };
+        npc.path_retry_at = Some(Instant::now() + PATH_RETRY);
+        let stopped = moves(npc);
+        let (stop, walks) = stopped.split_last().unwrap();
+        assert_eq!(*stop, NPC_MOVE_STOP);
+        assert!((1..5).contains(&walks.len()), "{walks:?}");
+        assert!(walks.iter().all(|&walk| walk == NPC_MOVE_WALK));
+        // It goes on as soon as it may search.
+        npc.path_retry_at = None;
+        assert_eq!(moves(npc), [NPC_MOVE_WALK; 5]);
     }
 
     #[test]
