@@ -450,12 +450,14 @@ Only desktop testers mark checkboxes. Source keys stay in Markdown comments. Unr
 
 ## Shots of monsters (2026-12-23)
 
+- **Confirmed:** a monster begins an attack only when nothing stands between it and its target, and goes on to it until then. Here that holds for monsters that have shots; whether walls shelter from the others is as before. Once begun, a wall no longer stops a monster's arrow, only that of a player's summon. An archer that finds no way gives up like any other monster.
+- The shot of the Thrall of Life and its like (27 skills) heals the owner of the summon, wherever that one is in sight.
 - Catalog format 142 holds the 8,487 monster skills of type `instance`, 3,444 of them with power. Archers, priests and mages of 966 templates shoot with them, and others borrow them; 284 templates of the placed ones can shoot. Until then a monster that chose one let the moment pass.
-- **Confirmed:** a shot is no area. It strikes the target of the cast at the time of its targeting, wherever that one is by then, and nobody else; the flight of the arrow is in that time. A wall between them stops it, unless they stand within 25 units. A block, an evasion and an immunity help as against any attack. Only the first area of the first targeting counts. `S_INSTANCE_ARROW` tells the client when the arrow leaves (`Bullet@detachTime`), and to whom.
+- **Confirmed:** a shot is no area. It strikes the target of the cast at the time of its targeting, wherever that one is by then, and nobody else; the flight of the arrow is in that time. A block, an evasion and an immunity help as against any attack. Only the first area of the first targeting counts. `S_INSTANCE_ARROW` tells the client when the arrow leaves (`Bullet@detachTime`), and to whom.
 - Left out: members of the target's party within six units of the line take a shot as well. What shots do that name projectiles too (70 skills, mostly without power) is not known; they launch none.
 - The AI of 760 NPCs asks for shots; their rows in `npc/combat_ai` were made anew, and 180 got an AI.
 - Simulated like the borrowed skills: placed fighters that never hurt anybody fell from 1,281 to 1,000. A third of the damage of those that shoot comes from shots; ordinary ones of levels 31 to 64 kill a Warrior who stands still in 73, 80, 60 and 36 seconds (by level group, median) instead of 85, 98, 73 and 42.
-- A unit test covers walls and distance, another the extraction, and an encrypted scenario two players of whom one is aimed at and runs. Unverified on desktop, above all the flight of the arrow.
+- Unit tests cover walls, storeys and distance, the extraction, an arrow that leaves before it strikes and only to somebody who is there, a summon that heals its owner, and an archer that goes around a wall or gives up. An encrypted scenario covers two players of whom one is aimed at and runs. Unverified on desktop, above all the flight of the arrow.
 
 ## Projectiles of monsters and repeated strikes (2026-12-22)
 

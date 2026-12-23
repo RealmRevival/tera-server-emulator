@@ -953,6 +953,7 @@ fn queued_impacts_revalidate_action_and_scope_and_only_apply_once() {
             areas_at: None,
             aim: npc.xyz,
             arrow_at: None,
+            helps: None,
             struck: Vec::new(),
             thrown_from: None,
         });
@@ -2262,6 +2263,7 @@ fn room_wide_wolf(space: WorldSpace) -> NpcRegistry {
         areas_at: None,
         aim: npc.xyz,
         arrow_at: None,
+        helps: None,
         struck: Vec::new(),
         thrown_from: None,
     });

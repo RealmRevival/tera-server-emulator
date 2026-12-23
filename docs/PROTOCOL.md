@@ -12,6 +12,14 @@ Read from the client's writers and handlers; no desktop run has confirmed it. La
 - `S_ASK_INTER_PARTY_MAKE` of type 0 (dungeon, question, type and a number the client does not read) asks somebody who waits, and is not matched yet, to join a dungeon in progress; type 1 is for battlegrounds. `C_REPLY_INTER_PARTY_MAKE` has 9 bytes: question and yes or no.
 - **Unknown:** the number behind the array of `S_ADD_INTER_PARTY_MATCH_POOL`, which the client skips; `S_MATCH_PROGRESS` (32 bytes per dungeon, three numbers at 20) and `S_MATCH_POOL_INFO`, which are not sent.
 
+## Arrows of monsters (2026-12-23)
+
+Read from the client's handler of the packet; no desktop run has confirmed it, and only the server's own encoder and decoder have been run against each other. The layout is in `schemas/combat.prot`.
+
+- `S_INSTANCE_ARROW` (24142): two arrays (count and offset at 4 and 8), the game ID of the shooter at 12, its template at 20, the packed skill at 24 and the action at 32. An entry of the first array has its own offset and that of the next one, the number of the arrow at 4 and the target at 8; one of the second has a point at 4, 8 and 12. The client walks both together.
+- The client makes the arrow when the action starts and lets it fly when this packet comes, from the `startBone` of the skill to the point, for the first arrow with number 0. It looks the skill up by the template in the packet and the hunting zone of the shooter, and keeps the arrow with the results of the action.
+- The server sends it at `Bullet@detachTime`, and the hit at the time of the targeting, which is that plus the flight.
+
 ## Fishing (2026-12-23)
 
 Read from the client's writers and handlers; no desktop run has confirmed it. Layouts are in `schemas/fishing.prot`.

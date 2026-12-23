@@ -27,8 +27,6 @@ use tera_datacenter::{AreasAt, NpcAttackSkill, NpcLaunch, OwnSide, SkillArea};
 use tera_protocol::{packets::*, wire::Packet};
 use tokio::time::Instant;
 
-/// How near its target a shooter needs no free sight.
-const ARROW_NEEDS_NO_SIGHT: f32 = 25.0;
 /// How far above the feet of its target an arrow ends for the client.
 const ARROW_END_RAISE: f32 = 25.0;
 
@@ -74,6 +72,8 @@ pub struct ActiveNpcAttack {
     pub(super) aim: [f32; 3],
     /// When the arrow of a shot leaves, until it has.
     pub(super) arrow_at: Option<Instant>,
+    /// The owner of the summon, whom a shot for its own side is meant for.
+    pub(super) helps: Option<i32>,
     /// Whom the areas with a shared `Targeting@id` have struck already.
     pub(super) struck: Vec<(i32, u64)>,
     /// Where a projectile started. A block faces that place, wherever the projectile is by now;
@@ -100,7 +100,8 @@ pub(super) struct NpcImpact {
     pub(super) once: Option<i32>,
     /// Set when it launches a projectile and strikes nobody itself.
     pub(super) launch: Option<NpcLaunch>,
-    /// The arrow of a shot: it strikes the target of the attack, wherever it is, and nobody else.
+    /// The arrow of a shot: it strikes the target of the attack, wherever it is, and nobody
+    /// else. For the own side it is meant for the owner of a summon.
     pub(super) shot: bool,
 }
 
@@ -286,6 +287,12 @@ pub(super) fn resolve_stage_motion(
 }
 
 impl ActiveNpcAttack {
+    /// When its next impact strikes, or the arrow of its shot leaves.
+    fn next_due(&self) -> Option<Instant> {
+        let strikes = self.impacts.last().map(|impact| impact.at);
+        self.arrow_at.into_iter().chain(strikes).min()
+    }
+
     /// Puts an impact that has struck back in line for its next strike.
     fn put_back(&mut self, impact: NpcImpact) {
         if let Some(next) = impact.again() {
@@ -360,7 +367,7 @@ impl ActiveNpcAttack {
                 || wide.is_some_and(|scale| !area.is_wide(scale))
                 || asked.is_some_and(|(condition, subject)| !subject.is_taken(condition))
                 || !match impact.shot {
-                    true => self.arrow_reaches(area, origin, target),
+                    true => self.arrow_reaches(area, self.position_at(impact.at), target),
                     false => self.area_reaches(area, origin, target),
                 }
             {
@@ -374,11 +381,10 @@ impl ActiveNpcAttack {
         taken
     }
 
-    /// Whether the arrow of a shot gets from `origin` to `target`: only walls stop it, and not
-    /// right in front of the shooter.
+    /// Whether the arrow of a shot gets from `origin` to `target`. Walls stop only those that
+    /// ask for sight.
     fn arrow_reaches(&self, area: &SkillArea, origin: [f32; 3], target: Body) -> bool {
-        super::dist_sq_2d(origin, target.center) <= ARROW_NEEDS_NO_SIGHT.powi(2)
-            || hit_area::in_sight(self.zone, area, origin, target)
+        !area.needs_sight || hit_area::in_sight(self.zone, area, origin, target)
     }
 
     fn area_reaches(&self, area: &SkillArea, origin: [f32; 3], target: Body) -> bool {
@@ -474,6 +480,23 @@ impl NpcRegistry {
             else {
                 continue;
             };
+            // The arrow of a shot leaves before it strikes.
+            let shooter = self.npcs.get_mut(&deadline.npc_id);
+            if let Some(attack) = shooter.and_then(|npc| npc.active_attack.as_mut())
+                && attack.arrow_at == Some(deadline.at)
+            {
+                attack.arrow_at = None;
+                if let Some(at) = attack.next_due() {
+                    queue.push(Reverse(ImpactDeadline { at, ..deadline }));
+                }
+                let npc = &self.npcs.get(&deadline.npc_id).unwrap();
+                let attack = npc.active_attack.as_ref().unwrap();
+                npc.send_arrow(&online, attack, |id| {
+                    let target = self.npcs.get(&id).filter(|npc| npc.alive);
+                    target.map(|npc| (npc.space, npc.xyz))
+                });
+                continue;
+            }
             let catalog = self.catalog.clone();
             let catalog = catalog.as_deref();
             let asks = |npc: &SpawnedNpc| {
@@ -539,11 +562,8 @@ impl NpcRegistry {
                 attack.impacts.clear();
             } else {
                 attack.put_back(impact);
-                if let Some(next) = attack.impacts.last() {
-                    queue.push(Reverse(ImpactDeadline {
-                        at: next.at,
-                        ..deadline
-                    }));
+                if let Some(at) = attack.next_due() {
+                    queue.push(Reverse(ImpactDeadline { at, ..deadline }));
                 }
             }
             npc.active_attack = Some(attack);
@@ -554,6 +574,57 @@ impl NpcRegistry {
 }
 
 impl SpawnedNpc {
+    /// Whether it has arrows for its enemies.
+    pub(super) fn shoots(&self) -> bool {
+        let mut skills = self.attack_skills.iter();
+        skills.any(|skill| skill.arrow_ms.is_some() && skill.own_side.is_empty())
+    }
+
+    /// Tells the clients that the arrow of `attack` leaves, if its target is still there.
+    /// `place` finds a living NPC.
+    fn send_arrow(
+        &self,
+        online: &Online,
+        attack: &ActiveNpcAttack,
+        place: impl Fn(u64) -> Option<(crate::npcs::WorldSpace, [f32; 3])>,
+    ) {
+        let of_player = |id| {
+            let player = online.players.get(&id)?;
+            let there = player.hp > 0 && player.targetable() && self.space.contains_player(player);
+            there.then(|| (game_id(id), [player.x, player.y, player.z]))
+        };
+        let of_npc = |id| {
+            let (space, xyz) = place(id)?;
+            (space == self.space).then_some((id, xyz))
+        };
+        let target = match (attack.helps, attack.target_npc) {
+            (Some(owner), _) => of_player(owner),
+            (None, Some(id)) => of_npc(id),
+            (None, None) => of_player(attack.target_id),
+        };
+        let Some((target, [x, y, z])) = target else {
+            return;
+        };
+        let arrow = S_INSTANCE_ARROW {
+            Targets: vec![ArrowTarget {
+                Index: 0,
+                Target: target,
+            }],
+            Ends: vec![ArrowEnd {
+                X: x,
+                Y: y,
+                Z: z + ARROW_END_RAISE,
+            }],
+            Source: self.game_id,
+            TemplateId: self.template.key.skill_lender().template_id,
+            SkillId: attack.skill_id,
+            ActionId: attack.action_id,
+        };
+        if let Ok(arrow) = arrow.encode() {
+            self.broadcast(online, &arrow);
+        }
+    }
+
     /// The attack of an NPC without an authored choice, against a player with `target_max_hp`.
     pub(super) fn select_attack(
         &self,
@@ -672,35 +743,11 @@ impl SpawnedNpc {
                 }
             }
 
-            if attack.arrow_at.is_some_and(|at| at <= now) {
+            if !use_deadlines && attack.arrow_at.is_some_and(|at| at <= now) {
                 attack.arrow_at = None;
-                let target = match attack.target_npc {
-                    Some(id) => npc_fight.0.get(&id).map(|npc| (id, npc.xyz)),
-                    None => online.players.get(&attack.target_id).map(|player| {
-                        let at = [player.x, player.y, player.z];
-                        (game_id(attack.target_id), at)
-                    }),
-                };
-                if let Some((target, [x, y, z])) = target
-                    && let Ok(arrow) = (S_INSTANCE_ARROW {
-                        Targets: vec![ArrowTarget {
-                            Index: 0,
-                            Target: target,
-                        }],
-                        Ends: vec![ArrowEnd {
-                            X: x,
-                            Y: y,
-                            Z: z + ARROW_END_RAISE,
-                        }],
-                        Source: npc_gid,
-                        TemplateId: skills_of,
-                        SkillId: attack.skill_id,
-                        ActionId: attack.action_id,
-                    })
-                    .encode()
-                {
-                    self.broadcast(online, &arrow);
-                }
+                self.send_arrow(online, &attack, |id| {
+                    npc_fight.0.get(&id).map(|npc| (npc.space, npc.xyz))
+                });
             }
 
             while !use_deadlines && attack.impacts.last().is_some_and(|impact| impact.at <= now) {
@@ -800,14 +847,13 @@ impl ImpactDeadline {
     pub(super) fn matches(self, npc: &SpawnedNpc) -> bool {
         npc.alive
             && npc.active_attack.as_ref().is_some_and(|attack| {
-                attack.action_id == self.action_id
-                    && attack
-                        .impacts
-                        .last()
-                        .is_some_and(|impact| impact.at == self.at)
+                attack.action_id == self.action_id && attack.next_due() == Some(self.at)
             })
     }
 }
+
+#[cfg(test)]
+mod shot_tests;
 
 #[cfg(test)]
 mod tests {
@@ -921,6 +967,7 @@ mod tests {
             areas_at: None,
             aim: [0.0; 3],
             arrow_at: None,
+            helps: None,
             struck: Vec::new(),
             thrown_from: None,
         };
@@ -951,31 +998,46 @@ mod tests {
     }
 
     #[test]
-    fn an_arrow_finds_its_target_anywhere_but_behind_a_wall() {
+    fn an_arrow_finds_its_target_anywhere_and_a_wall_stops_only_that_of_a_summon() {
         let near = SkillArea {
             radius: 50.0,
             angle: 0.0,
             height: Some((29.0, 29.0)),
             ..Default::default()
         };
-        let (mut attack, impact) = attack(vec![near]);
-        let shot = NpcImpact {
-            shot: true,
-            ..impact
+        let shot = |needs_sight| {
+            let area = SkillArea {
+                needs_sight,
+                ..near
+            };
+            let (mut attack, impact) = attack(vec![area]);
+            attack.zone = crate::game::terrain::walled_continent();
+            let shot = NpcImpact {
+                shot: true,
+                ..impact
+            };
+            (attack, shot)
         };
-        attack.zone = crate::game::terrain::walled_continent();
+        let (attack, of_monster) = shot(false);
+        let (mut summon, of_summon) = shot(true);
         for at in [[600.0, 0.0, 0.0], [-600.0, 300.0, 0.0], [20.0, 0.0, 0.0]] {
-            assert!(reaches(&attack, &shot, at), "{at:?}");
+            assert!(reaches(&attack, &of_monster, at), "{at:?}");
+            assert!(reaches(&summon, &of_summon, at), "{at:?}");
         }
         // The wall stands at 1,000, but not between two who touch.
-        assert!(!reaches(&attack, &shot, [1_100.0, 0.0, 0.0]));
-        attack.start_xyz = [990.0, 0.0, 0.0];
-        assert!(!reaches(&attack, &shot, [1_100.0, 0.0, 0.0]));
-        assert!(reaches(&attack, &shot, [1_012.0, 0.0, 0.0]));
+        let behind = [1_100.0, 0.0, 0.0];
+        assert!(reaches(&attack, &of_monster, behind));
+        assert!(!reaches(&summon, &of_summon, behind));
+        summon.start_xyz = [990.0, 0.0, 0.0];
+        assert!(!reaches(&summon, &of_summon, behind));
+        assert!(reaches(&summon, &of_summon, [1_012.0, 0.0, 0.0]));
+        // The storey above keeps it off, though it lies straight overhead.
+        summon.start_xyz = [-1_250.0, -1_250.0, 0.0];
+        assert!(!reaches(&summon, &of_summon, [-1_250.0, -1_250.0, 300.0]));
         // An area does not reach that far.
         let strike = NpcImpact {
             shot: false,
-            ..shot
+            ..of_monster
         };
         assert!(!reaches(&attack, &strike, [600.0, 0.0, 0.0]));
     }

@@ -223,7 +223,14 @@ impl SpawnedNpc {
         let cooldown =
             Duration::from_millis(self.template.behavior.attack_cooldown_ms).max(ends_at - now);
         impacts.reverse();
-        let arrow_at = skill.arrow_ms.map(|ms| clock(ms as i32));
+        let for_own_side = skill.arrow_ms.is_some() && !skill.own_side.is_empty();
+        let owner = self.player_owner.as_ref().map(|summon| summon.char_id);
+        let helps = owner.filter(|_| for_own_side);
+        let arrow_at = skill
+            .arrow_ms
+            .filter(|_| !for_own_side || helps.is_some())
+            .map(|ms| clock(ms as i32));
+        let target_gid = helps.map_or(target_gid, game_id);
         let categories = skill.categories.clone();
         let ignore_defence = skill.ignore_defence;
         let breaks_immunity = skill.breaks_immunity;
@@ -274,12 +281,14 @@ impl SpawnedNpc {
                 areas_at,
                 aim,
                 arrow_at,
+                helps,
                 struck: Vec::new(),
                 thrown_from: None,
             });
-            if let (Some(queue), Some(hit_at)) = (impact_deadlines, hit_at) {
+            let first = arrow_at.into_iter().chain(hit_at).min();
+            if let (Some(queue), Some(first)) = (impact_deadlines, first) {
                 queue.push(Reverse(ImpactDeadline {
-                    at: hit_at,
+                    at: first,
                     npc_id: self.game_id,
                     action_id,
                 }));
@@ -341,6 +350,13 @@ impl SpawnedNpc {
             (interval_ms > 0 && !every.is_zero() && last > delay_ms).then(|| (every, clock(last)))
         };
         let scaled = |area| crate::game::hit_area::scaled(area, self.template.scale);
+        // Walls stop the arrows of players' summons. A monster shoots only at whom it sees, but
+        // then its arrow gets there.
+        let shot = skill.arrow_ms.is_some();
+        let by_sight = |area: SkillArea| SkillArea {
+            needs_sight: area.needs_sight || (shot && self.player_owner.is_some()),
+            ..area
+        };
         let strikes = skill.impacts.iter().map(|impact| NpcImpact {
             damage,
             power: impact.power,
@@ -353,17 +369,22 @@ impl SpawnedNpc {
             conditions: conditions_of(&impact.areas),
             repeats: repeats(impact.delay_ms, impact.interval_ms, impact.until_ms),
             once: Some(impact.targeting_id).filter(|&id| id > 0),
-            shot: skill.arrow_ms.is_some(),
+            shot,
             ..NpcImpact::new(
                 clock(impact.delay_ms),
-                impact.areas.iter().map(|&area| scaled(area)).collect(),
+                impact
+                    .areas
+                    .iter()
+                    .map(|&area| by_sight(scaled(area)))
+                    .collect(),
             )
         });
         let own_side = skill.own_side.iter().map(|change| NpcImpact {
             own_side: Some(change.side),
             conditions: conditions_of(&[change.area]),
             repeats: repeats(change.delay_ms, change.interval_ms, change.until_ms),
-            ..NpcImpact::new(clock(change.delay_ms), vec![scaled(change.area)])
+            shot,
+            ..NpcImpact::new(clock(change.delay_ms), vec![by_sight(scaled(change.area))])
         });
         let launches = skill.launches.iter().map(|launch| NpcImpact {
             launch: Some(*launch),

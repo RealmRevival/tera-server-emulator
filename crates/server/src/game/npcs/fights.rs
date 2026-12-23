@@ -469,7 +469,17 @@ impl SpawnedNpc {
         let attack_range = self.combat_attack_range();
         let dist = super::dist_sq_3d(self.xyz, target_xyz).sqrt();
         self.heading = super::heading_toward(self.xyz, target_xyz);
-        let held_position = (dist <= attack_range || self.combat_ai.has_queued())
+        let ready = dist <= attack_range || self.combat_ai.has_queued();
+        // Who shoots begins nothing before it sees its target, and goes on to it until then.
+        self.combat_ai.blind = ready && self.shoots() && {
+            let target = super::combat::player_body(target_xyz);
+            let zone = self.space.zone_id();
+            !crate::game::hit_area::in_sight(zone, &Default::default(), self.xyz, target)
+        };
+        if self.combat_ai.blind {
+            return self.chase(online, target_xyz, 0.0);
+        }
+        let held_position = ready
             && self.start_attack(
                 (online, npc_index, catalog),
                 now,

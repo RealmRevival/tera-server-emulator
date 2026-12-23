@@ -720,6 +720,7 @@ impl Launched {
             areas_at: None,
             aim: self.aim,
             arrow_at: None,
+            helps: None,
             struck: Vec::new(),
             thrown_from: Some(from),
         };
