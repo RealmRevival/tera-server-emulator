@@ -97,6 +97,7 @@ Everything below passes headless or encrypted loopback tests but has not been co
 - [ ] **Abnormality lifecycle**: a stance change swaps both of its icons; a potion keeps its remaining time over a teleport and a relog; death removes ordinary buffs and keeps Adoration; stack counters show their number.
 - [ ] Class combo chains, starting with the Warrior Scythe and the Brawler Quick Dash follow-ups. [Skill connections](docs/PROTOCOL.md#skill-connections-and-combo-chains-2026-12-04)
 - [ ] Damage and critical numbers: 46 (92 critical) for a level 3 Warrior's first combo hit on Varkas, 59 for Varkas's basic attack.
+- [ ] HP bars and boss gauges of bosses above 2,147,483,647 HP (982:3000 has 19.2 billion).
 - [ ] Fireball, Backstep and Anya's Doll rendering; launch and hit timing, NPC HP bars, cooldown sweeps and passive labels.
 - [ ] A knockdown by Varkas and its position reports, getting up with Retaliate and by moving, the death panel, revive and applied equipment.
 - [ ] Combat stance: weapons draw when hit while idle or when a party member in the zone is hit, and sheathe after 15 s without PvE damage while kiting.
@@ -158,6 +159,7 @@ Everything below passes headless or encrypted loopback tests but has not been co
 - [ ] The monster answer to repeated blocks (forcing an attack after repeated blocks); implement it with GF evidence.
 - [ ] Distance and length of knockdowns by grade (targets of level 6 to 25), motion 7 of NPC areas, slides on staggers (`MiniReactionPush`), a roll for air reactions, and glyphs that add a knockdown (passivity 190).
 - [ ] Remaining per-skill abnormality conditions.
+- [ ] Links of 22 abnormalities to a stat of the caster in periodic damage and healing, shields (227, 228) and damage multipliers (162); list in `docs/GF_115_DIFFERENCES.md`. The stats of a caster still around should count at every change of the holder's stats.
 - [ ] Healing by player skills beyond normal and lock-on skills: buffs on allies, heals that follow a hit, projectiles, charged heals, allied NPCs and summons.
 - [ ] PvP landing rates and `AbnormalityOnPvp` rows, once the PvP settings are modelled; shove immunity (287) and the equipment lock (338).
 - [ ] Cancel conditions of abnormalities the server does not raise yet: struck by a skill, a reaction starts, an own skill lands, HP shares, damage taken, party changes.
@@ -177,6 +179,7 @@ Everything below passes headless or encrypted loopback tests but has not been co
 - [ ] Crystals run headless; confirm attaching, taking out, binding and the loss on death on desktop. Missing: crystal effects 51, 52 (regeneration), 105, 106, 169, 201, 208, 224 and 225, and 102 with condition 18 (critical hits taken), and crystal fusion (contract 70).
 - [ ] The passivities of crystals, item options, randomly drawn enchant effects and masterwork gear, once items carry them. Crystals also need the rule that only the first passivity of a kind works.
 - [ ] The level gap of the critical chance for attacking monsters and between players, and the level compensation of some dungeons.
+- [ ] Such stats for the bosses only GF has (no source), and abnormalities on the power, endurance and critical stats of monsters.
 - [ ] Physical and magical attack and defence of the bosses only GF has (no source).
 - [ ] After #96: the 22 of 40 abnormalities that scale with a stat of the caster and are not in yet (periodic damage, healing, shields, damage multipliers). After #94: attacks with several possible successors (454, the tables hold one).
 - [ ] Masterwork stat bonuses (need state per item), and the base value record the client reads for Mahtnan and Frost Flower gear.

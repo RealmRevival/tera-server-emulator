@@ -127,7 +127,7 @@ impl NpcRegistry {
                 abnormality_follow_ups: Vec::new(),
                 shield: Default::default(),
                 abnormality_ticks: HashMap::new(),
-                abnormality_overrides: HashMap::new(),
+                stat_links: Default::default(),
                 weak_points: HashMap::new(),
                 ai_off: false,
                 threat: HashMap::new(),

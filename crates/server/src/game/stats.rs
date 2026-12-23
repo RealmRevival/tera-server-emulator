@@ -8,7 +8,7 @@ use tera_datacenter::{EquipmentCombatStats, RuntimeCatalog, WornItem};
 use crate::{
     game::immunity::Immunity,
     skill_effects::{self, Contact, RunningEffect},
-    stat_sheet::{Stat, StatSheet},
+    stat_sheet::{LinkedStat, Stat, StatSheet},
 };
 
 pub(crate) struct Inputs {
@@ -127,6 +127,8 @@ pub(crate) struct IncomingStats {
     pub base: StatSheet,
     /// Stat effects with their stacks.
     pub effects: Vec<(tokio::time::Instant, tera_datacenter::StatEffect, u32)>,
+    /// What those abnormalities draw from the stats of their casters, with their stacks.
+    pub links: Vec<(tokio::time::Instant, LinkedStat, u32)>,
     pub skill_effects: Vec<(tokio::time::Instant, RunningEffect)>,
     pub immunities: Vec<(tokio::time::Instant, Immunity)>,
     /// Conditional damage-taken passivities (see [`crate::passive_conditions`]).
@@ -166,27 +168,24 @@ impl IncomingStats {
 
     /// The player's stats with the abnormalities still running.
     pub fn sheet(&self) -> StatSheet {
+        self.run_abnormalities(self.base, &self.own)
+    }
+
+    /// `sheet` after the abnormalities still running on a creature whose own stats are `own`.
+    fn run_abnormalities(&self, mut sheet: StatSheet, own: &StatSheet) -> StatSheet {
         let now = tokio::time::Instant::now();
-        let mut sheet = self.base;
-        sheet.apply(
-            &self.own,
-            self.effects
-                .iter()
-                .filter(|(until, ..)| *until > now)
-                .map(|(_, effect, stacks)| (effect, *stacks)),
-        );
+        let running = self.effects.iter().filter(|(until, ..)| *until > now);
+        sheet.apply(own, running.map(|(_, effect, stacks)| (effect, *stacks)));
+        let running = self.links.iter().filter(|(until, ..)| *until > now);
+        sheet.apply_links(running.map(|&(_, link, stacks)| (link, stacks)));
         sheet
     }
 
     /// `own` after the running abnormalities that change `stat`.
     pub fn changed(&self, stat: Stat, own: f64) -> f64 {
-        let now = tokio::time::Instant::now();
         let mut sheet = StatSheet::default();
         sheet.set(stat, own);
-        let base = sheet;
-        let running = self.effects.iter().filter(|(until, ..)| *until > now);
-        sheet.apply(&base, running.map(|(_, effect, stacks)| (effect, *stacks)));
-        sheet.get(stat)
+        self.run_abnormalities(sheet, &sheet).get(stat)
     }
 
     /// Multiplier of the damage a hit does to the player.

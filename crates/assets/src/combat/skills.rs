@@ -542,6 +542,20 @@ pub fn abnormality_range(id: u32, kind: i32) -> Option<[f32; 2]> {
         .copied()
 }
 
+/// The caster's stat type and the share of it that the effect `kind` of abnormality `id` takes
+/// or gives (`combat/abnormality_stat_links.tsv`).
+pub fn abnormality_stat_link(id: u32, kind: i32) -> Option<(u16, f32)> {
+    static TABLE: OnceLock<HashMap<(u32, i32), (u16, f32)>> = OnceLock::new();
+    TABLE
+        .get_or_init(|| {
+            rows(crate::tables::ABNORMALITY_STAT_LINKS)
+                .map(|row| ((row.get(0), row.get(1)), (row.get(2), row.get(3))))
+                .collect()
+        })
+        .get(&(id, kind))
+        .copied()
+}
+
 /// Skill categories nobody may use unless an abnormality unlocks them
 /// (`combat/skills/locked_categories.tsv`).
 pub fn locked_skill_categories() -> &'static [i32] {

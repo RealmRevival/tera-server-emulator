@@ -219,13 +219,13 @@ pub(crate) async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Resu
                                         _ => combat::update_stance(&ctx.npcs, active)?,
                                     }
                                 }
-                                online::WorkEvent::Abnormality { origin, radius, id, duration_ms }
+                                online::WorkEvent::Abnormality { origin, radius, id, duration_ms, links }
                                     if active.vitals().hp > 0
                                         && npcs::dist_sq_2d(active.published_place(), origin) <= radius * radius =>
                                 {
                                     // Its hit comes first here too.
                                     send_queued(&mut session.out, active).await?;
-                                    active.apply_abnormality(id, duration_ms)?
+                                    active.receive_abnormality(id, duration_ms, links)?
                                 }
                                 online::WorkEvent::TerritoryAbnormality { id, duration_ms }
                                     if active.vitals().hp > 0 =>

@@ -86,7 +86,7 @@ pub(super) fn tick(
 
 fn frame(target: u64, info: crate::npcs::NpcTargetInfo) -> io::Result<Vec<u8>> {
     let hp_ratio = if info.max_hp > 0 {
-        (info.hp as f32 / info.max_hp as f32).clamp(0.0, 1.0)
+        (info.hp as f64 / info.max_hp as f64).clamp(0.0, 1.0) as f32
     } else {
         0.0
     };

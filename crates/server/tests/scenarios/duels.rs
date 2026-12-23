@@ -271,3 +271,31 @@ async fn a_duelist_pays_for_a_block_with_stamina_until_the_guard_breaks() {
     drop((alice, boris));
     server.await.unwrap();
 }
+
+#[tokio::test]
+async fn a_duelists_linked_debuff_takes_a_share_of_the_attackers_resistance() {
+    let temp = tempfile::tempdir().unwrap();
+    let db = abnormality_stats::strong_gear(&temp, 1_500);
+    let catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
+    let (address, server) = host_test_world(db, Arc::new(catalog), None, 2).await;
+    let mut alice = TestClient::connect(address, "first", 1).await;
+    let mut boris = TestClient::connect(address, "second", 2).await;
+    begin(&mut alice, &mut boris).await;
+    alice.send(swing(10200)).await;
+    let debuff = boris.receive_next::<S_ABNORMALITY_BEGIN>().await;
+    assert_eq!(debuff.Id, 200_302);
+    // Boris has no resistance of his own; the cut is a fifth of the 100,000 Alice has.
+    let stats = boris.receive_next::<S_PLAYER_STAT_UPDATE>().await;
+    assert_eq!(
+        [stats.DefensePhysicalBonus, stats.DefenseMagicalBonus],
+        [-20_000, -20_000]
+    );
+    boris.receive_next::<S_ABNORMALITY_END>().await;
+    let stats = boris.receive_next::<S_PLAYER_STAT_UPDATE>().await;
+    assert_eq!(
+        [stats.DefensePhysicalBonus, stats.DefenseMagicalBonus],
+        [0, 0]
+    );
+    drop((alice, boris));
+    server.await.unwrap();
+}

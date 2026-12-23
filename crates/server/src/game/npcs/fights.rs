@@ -103,7 +103,7 @@ impl NpcRegistry {
                         ally_fighter: npc.is_ally_fighter(),
                         returning: npc.returning,
                         key: npc.template.key,
-                        health: npc.hp as f32 / npc.max_hp.max(1) as f32,
+                        health: npc.health_ratio(),
                         abnormalities: npc
                             .abnormalities
                             .iter()

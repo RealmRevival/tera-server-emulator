@@ -63,7 +63,7 @@ impl TargetView {
 
     pub(super) fn with_health(mut self, hp: i64, max_hp: i64) -> Self {
         self.health = if max_hp > 0 {
-            hp as f32 / max_hp as f32
+            (hp as f64 / max_hp as f64) as f32
         } else {
             0.0
         };
@@ -449,7 +449,7 @@ impl SpawnedNpc {
             .combat_ai
             .as_ref()
             .and_then(|profile| profile.flee)
-            && self.hp as f32 / self.max_hp as f32 <= flee.health_ratio
+            && self.health_ratio() <= flee.health_ratio
         {
             self.combat_ai.flee_checked = true;
             if self.wander_rng.unit() < f64::from(flee.probability) {
@@ -508,7 +508,7 @@ impl SpawnedNpc {
             return Chosen::Rules;
         };
         let elapsed = now.saturating_duration_since(self.combat_ai.started.unwrap_or(now));
-        let health = self.hp as f32 / self.max_hp as f32;
+        let health = self.health_ratio();
         let (phase, pattern_elapsed) = self.combat_ai.enter_phase(profile, health, now);
         let phase = phase.and_then(|index| profile.phases.get(index));
         let fallback = behavior.attack_range.max(60.0);
@@ -678,7 +678,7 @@ impl SpawnedNpc {
             return false;
         };
         let elapsed = now.saturating_duration_since(self.combat_ai.started.unwrap_or(now));
-        let health = self.hp as f32 / self.max_hp as f32;
+        let health = self.health_ratio();
         let (phase, pattern_elapsed) = self.combat_ai.enter_phase(profile, health, now);
         let phase = phase.and_then(|index| profile.phases.get(index));
         let fallback = self.template.behavior.attack_range.max(60.0);

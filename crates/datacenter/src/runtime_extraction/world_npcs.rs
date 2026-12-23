@@ -11,14 +11,14 @@ use serde::{Deserialize, Serialize};
 
 use crate::{Document, Element, QuestPosition, Value, combat::HitCylinder};
 
-use super::{fields, first_child, read_position, rows, sheets};
+use super::{Attributes, fields, first_child, read_position, rows, sheets};
 
 type NpcKey = (i32, i32);
 
 struct Template {
     shape_id: i32,
     level: i32,
-    max_hp: i32,
+    max_hp: i64,
     scale: f32,
     villager: bool,
     name: String,
@@ -250,6 +250,13 @@ fn read_hit_cylinders(doc: &Document) -> io::Result<HashMap<i32, Vec<HitCylinder
     Ok(bodies)
 }
 
+/// `Stat@maxHp`: 81 billion for the strongest boss, ten trillion for some barriers. Weak critters author fractions (0.83),
+/// which round up to a single hit point.
+fn max_hp(stat: &Attributes) -> i64 {
+    stat.decimal("maxHp")
+        .map_or(1000, |hp| hp.ceil().max(1.0) as i64)
+}
+
 fn read_templates(doc: &Document) -> io::Result<BTreeMap<NpcKey, Template>> {
     let hit_cylinders = read_hit_cylinders(doc)?;
     let mut names = HashMap::new();
@@ -317,11 +324,7 @@ fn read_templates(doc: &Document) -> io::Result<BTreeMap<NpcKey, Template>> {
                     villager: matches!(attrs.value("villager"), Some(Value::Bool(true))),
                     elite: matches!(attrs.value("elite"), Some(Value::Bool(true))),
                     level: stat.integer("level", 1).max(1),
-                    // Some templates author fractional HP (weak critters have 0.83),
-                    // which rounds up to a single hit point.
-                    max_hp: stat
-                        .decimal("maxHp")
-                        .map_or(1000, |hp| hp.ceil().clamp(1.0, f64::from(i32::MAX)) as i32),
+                    max_hp: max_hp(&stat),
                     exp: stat.decimal("exp").unwrap_or_default().max(0.0) as i32,
                     attack: stat
                         .decimal("atk")
@@ -527,6 +530,16 @@ fn ambient_placements(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hp_above_32_bits_keeps_its_value() {
+        let hp = |value| max_hp(&Attributes(vec![("maxHp".to_owned(), value)]));
+        assert_eq!(hp(Value::Float(1e13)), 9_999_999_827_968);
+        assert_eq!(hp(Value::Text("7234567890.5".to_owned())), 7_234_567_891);
+        assert_eq!(hp(Value::Integer(2_147_483_647)), 2_147_483_647);
+        assert_eq!(hp(Value::Float(0.83)), 1);
+        assert_eq!(max_hp(&Attributes(Vec::new())), 1000);
+    }
 
     #[test]
     fn patrol_interpolation_rounds_once_when_combining_the_terms() {

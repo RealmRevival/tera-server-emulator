@@ -28,6 +28,7 @@ tables! {
     ABNORMALITY_RULES => "combat/abnormality_rules.tsv",
     SCROLL_POINTS => "area/scroll_points.tsv",
     ABNORMALITY_STACK_TRIGGERS => "combat/abnormality_stack_triggers.tsv",
+    ABNORMALITY_STAT_LINKS => "combat/abnormality_stat_links.tsv",
     ABNORMALITY_TARGETS => "combat/abnormality_targets.tsv",
     BOSS_GAUGE_LAYERS => "combat/boss_gauge_layers.tsv",
     CLASS_DAMAGE_RATIOS => "combat/classes/damage_ratios.tsv",

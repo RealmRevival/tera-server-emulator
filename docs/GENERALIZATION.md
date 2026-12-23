@@ -5,7 +5,7 @@
 | Runtime value | Data source | Behavior |
 | --- | --- | --- |
 | NPC movement speed | `NpcData/Template/Stat@walkSpeed` and `@runSpeed`, with `NpcShape@baseWalkSpeed` and `@baseRunSpeed` as the GF fallback | Spawn and movement packets carry the selected speeds. Step length comes from speed and tick duration. The GF shape supplies 80/200 for the Argon Predator and 30/60 for the mole. Templates without a positive speed keep the emulator defaults. |
-| NPC HP, experience, attack and defence | `NpcData/Template/Stat` | Numeric attributes accept integers, native floats and decimal text. HP rounds up, experience remains integral, and attack and defence preserve fractional values. |
+| NPC HP, experience, attack and defence | `NpcData/Template/Stat` | Numeric attributes accept integers, native floats and decimal text. HP rounds up and keeps 64 bits (423 templates exceed 2,147,483,647), experience remains integral, and attack and defence preserve fractional values. |
 | Consumable cooldown | `ItemData@coolTime` and `@coolTimeGroup` | An accepted use begins the declared duration. Positive groups share lockout within the visit. The client gets the used item ID, and items without a timer skip the cooldown packet. GF item `6552` has 10 seconds and group 66. |
 | Quest item mixing | `ItemData@itemMixId` to `ItemMixData@progressTime` and `@progressSocial` | Needle and Thread resolves recipe `801` to 5,000 ms and social 37. Explicit quest task overrides retain priority. The GF contract start and execute exchange still need wire evidence. |
 

@@ -410,6 +410,10 @@ pub(super) fn strike_opponent(
                         radius: 500.0,
                         id,
                         duration_ms: crate::abnormality_rules::stretched(duration_ms, scale),
+                        links: crate::stat_sheet::linked_stats(
+                            catalog.abnormality_stat_effects(id),
+                            || sheet,
+                        ),
                     });
                     landed.push(id);
                 }

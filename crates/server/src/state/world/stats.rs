@@ -5,6 +5,7 @@ use super::*;
 use crate::{
     game::immunity::Immunity,
     skill_effects::{Contact, RunningEffect},
+    stat_sheet::LinkedStat,
 };
 
 impl Visit {
@@ -146,20 +147,33 @@ impl Visit {
     pub(crate) fn stat_sheet(&self) -> StatSheet {
         let base = self.base_stat_sheet();
         let mut sheet = base;
-        let resolved: Vec<(tera_datacenter::StatEffect, u32)> = self
-            .running_abnormalities()
-            .flat_map(|(id, _, stacks)| {
-                self.catalog
-                    .abnormality_stat_effects(id)
-                    .iter()
-                    .map(move |&effect| (base.resolve_effect(effect), stacks))
-            })
-            .collect();
         sheet.apply(
             &self.class_stat_sheet(),
-            resolved.iter().map(|(effect, stacks)| (effect, *stacks)),
+            self.running_abnormalities().flat_map(|(id, _, stacks)| {
+                let effects = self.catalog.abnormality_stat_effects(id);
+                effects.iter().map(move |effect| (effect, stacks))
+            }),
+        );
+        sheet.apply_links(
+            self.running_links()
+                .into_iter()
+                .map(|(_, link, stacks)| (link, stacks)),
         );
         sheet
+    }
+
+    /// What the running abnormalities draw from their casters, each with its end and stacks, in
+    /// the order they began.
+    fn running_links(&self) -> Vec<(tokio::time::Instant, LinkedStat, u32)> {
+        let running: Vec<_> = self.running_abnormalities().collect();
+        self.abnormalities
+            .links
+            .iter()
+            .filter_map(|(id, link)| {
+                let &(_, until, stacks) = running.iter().find(|(held, ..)| *held == id)?;
+                Some((until, link, stacks))
+            })
+            .collect()
     }
 
     /// Running abnormalities with their end and stacks, in ID order.
@@ -397,9 +411,10 @@ impl Visit {
                     self.catalog
                         .abnormality_stat_effects(id)
                         .iter()
-                        .map(move |&effect| (until, base.resolve_effect(effect), stacks))
+                        .map(move |&effect| (until, effect, stacks))
                 })
                 .collect(),
+            links: self.running_links(),
             skill_effects: self
                 .running_abnormalities()
                 .flat_map(|(id, until, stacks)| {

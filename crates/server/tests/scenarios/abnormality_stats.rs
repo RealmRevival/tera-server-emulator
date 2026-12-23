@@ -270,3 +270,88 @@ async fn immunity_to_attacks_lets_them_pass() {
     assert!(seen.changes.is_empty(), "{seen:?}");
     assert!(seen.begun.is_empty(), "{seen:?}");
 }
+
+/// For the first character: a strong hit (10100) and a weak one (10200) that put Debilitate on
+/// their target, a weapon with 100,000 physical attack and armour with 100,000 physical
+/// resistance. The debuff lasts `duration_ms`.
+pub fn strong_gear(temp: &tempfile::TempDir, duration_ms: u32) -> tera_server::Database {
+    let path = temp.path().join("test.db");
+    let db = empty_inventory_fixture(&path);
+    rusqlite::Connection::open(&path)
+        .unwrap()
+        .execute_batch(
+            "INSERT INTO inventory_items (db_id,character_id,item_id,container,slot,amount)
+             VALUES (100,1,299001,14,1,1),(101,1,299002,14,3,1);",
+        )
+        .unwrap();
+    for (name, text) in [
+        (
+            "equipment_stats.json",
+            r#"[{"ItemId":299001,"MinAtk":999,"MaxAtk":999,"PhysicalAttack":100000,"ItemLevel":50},
+                {"ItemId":299002,"PhysicalDefence":100000,"ItemLevel":50}]"#,
+        ),
+        (
+            "item_metadata.json",
+            r#"{"equipment":{"299001":50,"299002":50},"cooldowns":{},
+                "categories":{"299001":"dual","299002":"bodyLeather"}}"#,
+        ),
+        // Debilitate: both resistances fall by a fifth of the caster's physical one.
+        (
+            "abnormalities.json",
+            r#"[{"Id":200302,"DurationMs":DEBUFF_MS,"StatEffects":[
+                {"Type":1003,"Method":2,"Value":0.0,"StatLink":{"SourceType":1003,"Ratio":-0.2}},
+                {"Type":1004,"Method":2,"Value":0.0,"StatLink":{"SourceType":1003,"Ratio":-0.2}}]}]"#,
+        ),
+        (
+            "player_skills.json",
+            r#"[{"TemplateId":10101,"SkillId":10100,"AttackRange":300.0,"AttackAngle":360.0,
+                 "PhysicalFactor":1.0,"MagicalFactor":1.0,"DamageType":"Physical","StageDurationsMs":[100],
+                 "TargetAbnormalities":[{"AbnormalityId":200302,"DelayMs":0}],
+                 "Impacts":[{"DelayMs":0,"Power":10.0,"Areas":[{"Radius":300.0,"Angle":360.0,"Atk":1.0}]}]},
+                {"TemplateId":10101,"SkillId":10200,"AttackRange":300.0,"AttackAngle":360.0,"StageDurationsMs":[100],
+                 "TargetAbnormalities":[{"AbnormalityId":200302,"DelayMs":0}],
+                 "Impacts":[{"DelayMs":0,"Power":0.001,"Areas":[{"Radius":300.0,"Angle":360.0,"Atk":1.0}]}]}]"#,
+        ),
+    ] {
+        let text = text.replace("DEBUFF_MS", &duration_ms.to_string());
+        std::fs::write(temp.path().join(name), text).unwrap();
+    }
+    db
+}
+
+#[tokio::test]
+async fn a_linked_debuff_lowers_a_monsters_resistance_by_a_share_of_the_casters() {
+    let temp = tempfile::tempdir().unwrap();
+    let db = strong_gear(&temp, 60_000);
+    for (name, text) in [
+        (
+            "npcs.tsv",
+            "header\n3203\t1000\t31\t1\t100000000\t1\t0\tTarget\t0\t0\t0\t0\t0\t0\t0\t100\t1\n",
+        ),
+        ("spawns.tsv", "header\n5\t3203\t1000\t16300\t1253\t-4410\n"),
+    ] {
+        std::fs::write(temp.path().join(name), text).unwrap();
+    }
+    let catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
+    let (address, server) = host_test_world(db, Arc::new(catalog), None, 1).await;
+    let mut client = TestClient::connect(address, "first", 1).await;
+    client.receive_next::<S_SPAWN_NPC>().await;
+    // 1,000 x 3 x 1.58 x 10 / 100 defence, times 1.2 for the class and 1.44 for its level.
+    // 100,000 physical attack add as much again, less what the 90,000 resistance of this
+    // template stops, then what 70,000 do.
+    for resistance in [90_000.0, 70_000.0] {
+        let share = 1.0 - resistance / (resistance + 100_000.0);
+        client.send(cast(10100)).await;
+        let hit = client.receive_next::<S_EACH_SKILL_RESULT>().await;
+        let expected = 474.0 * 1.2 * 1.44 * (if hit.Crit { 2.0 } else { 1.0 } + share);
+        assert!(
+            (hit.Value as f64 - expected).abs() <= 1.0,
+            "{} for {expected}",
+            hit.Value
+        );
+        let begun = client.receive_next::<S_ACTION_END>().await;
+        assert_eq!(begun.GameId, player_game_id(1));
+    }
+    drop(client);
+    server.await.unwrap();
+}

@@ -962,6 +962,53 @@ fn abnormalities_change_the_type_stats_of_an_npc() {
 }
 
 #[test]
+fn a_linked_debuff_is_taken_off_the_resistance_of_a_monster_once() {
+    let directory = tempfile::tempdir().unwrap();
+    std::fs::write(
+        directory.path().join("abnormalities.json"),
+        r#"[{"Id":200302,"DurationMs":60000,"StatEffects":[
+              {"Type":1003,"Method":2,"Value":0.0,"StatLink":{"SourceType":1003,"Ratio":-0.2}},
+              {"Type":1004,"Method":2,"Value":0.0,"StatLink":{"SourceType":1003,"Ratio":-0.2}}]}]"#,
+    )
+    .unwrap();
+    let catalog = Arc::new(RuntimeCatalog::from_cache(directory.path()).unwrap());
+    let mut registry = single_monster(1_000);
+    registry.catalog = Some(catalog.clone());
+    let id = *registry.npcs.keys().next().unwrap();
+    let npc = registry.npcs.get_mut(&id).unwrap();
+    // Nightmare Undying Warlord, 90,000 of either resistance.
+    npc.template.key = tera_datacenter::QuestNpc {
+        hunting_zone_id: 3203,
+        template_id: 1000,
+    };
+    npc.template.defence = 8_960.0;
+    let mut lancer = crate::stat_sheet::StatSheet::default();
+    lancer.set(crate::stat_sheet::Stat::PhysicalDefence, 100_000.0);
+    let by = super::events::Applied {
+        catalog: &catalog,
+        now: Instant::now(),
+        source: 1,
+        caster: Some(&lancer),
+    };
+    let defences = |registry: &NpcRegistry| {
+        let (defender, _) = registry
+            .defender(WorldSpace::Shared(5), id, [0.0; 3])
+            .unwrap();
+        [defender.physical_defence, defender.magical_defence].map(f64::round)
+    };
+    assert_eq!(defences(&registry), [90_000.0; 2]);
+    // Neither the start nor a refresh counts the 20,000 twice.
+    for _ in 0..2 {
+        let npc = registry.npcs.get_mut(&id).unwrap();
+        assert!(!npc.apply_abnormality(200_302, 60_000, by).is_empty());
+        assert_eq!(defences(&registry), [70_000.0; 2]);
+    }
+    let npc = registry.npcs.get_mut(&id).unwrap();
+    npc.remove_abnormality(200_302, by);
+    assert_eq!(defences(&registry), [90_000.0; 2]);
+}
+
+#[test]
 fn an_immune_npc_ignores_attacks_or_only_their_damage() {
     let space = WorldSpace::Shared(5);
     let directory = tempfile::tempdir().unwrap();

@@ -286,6 +286,7 @@ impl NpcRegistry {
                         radius: WHOLE_SPACE,
                         id: abnormality.id,
                         duration_ms,
+                        links: Vec::new(),
                     });
                 }
             }

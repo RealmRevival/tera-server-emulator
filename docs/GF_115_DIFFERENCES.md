@@ -70,11 +70,10 @@ final official PC release, June 2022).
 - **Piercing order (unverified):** an earlier version of this note said piercing (`1007`/`1008`)
   now applies before flat resistance reduction (`1009`/`1010`). No public patch note or GF
   evidence was found for it, so the emulator keeps flat reduction first (see section 2).
-- **Tank & Healer Resistance Debuff Rework (`StatLink`):** Target resistance debuffs were
-  streamlined to scale dynamically off the caster's own stats via `<StatLink type="..." ratio="..."/>`
-  (e.g. Lancer *Debilitate* reducing both physical and magical resistance by a share of the
-  Lancer's physical resistance; Brawler *Jackhammer* scaling physical resistance reduction from
-  self-stats).
+- **Resistance debuffs from the caster's stats (`StatLink`):** an earlier version of this note
+  called this new in patch 110. It is older than that: 40 abnormalities have had it. GF ships
+  no `StatLink` at all and 0 as the value of the debuffs (see section 2). New in GF is that each
+  of the class debuffs lowers both resistances instead of one.
 - **PvP:** Temporary 5v5 *Coastal Battleground*.
 
 ### Patches 111 & 112 — Cursed Antaroth's Abyss (December 2021, bundled in EU)
@@ -108,7 +107,7 @@ final official PC release, June 2022).
 | **Reactions** | Motion IDs, rates by size and in PvP, gauges, resistance and no-reaction windows on skills; `Reaction` stats on NPCs and classes | GF keeps `basicRate`, `miniRate` and `ignoreSkill` (nearly all equal to the older data), `BasicActionData`, `ReactionData` without its no-reaction windows, and `ReactionCancel` | **Implemented** in `game/reactions.rs` with curated tables |
 | **Physical and Magical Stats of Monsters** | `NpcData/Stat` authors `physicalAttack`, `magicalAttack`, `physicalDefence` and `magicalDefence` for 521 templates | GF strips them, but keeps `physicalFactor`, `magicalFactor` and `skillDamageType` of NPC skills (the type differs on six) and has changed `atk` or `def` of 164 of the templates | **Implemented** with `combat/npc/type_stats.tsv`; GF-only templates have no source |
 | **Class Ratios and Level Gap in Damage** | `WorldData` authors `SoloAdjust`, `LightPartyAdjust`, `EliteAdjust`, `LevelBalanceAdjust` and `LevelAdjust/Damage`; `NpcData/Template` authors `elite`, `isLightParty` and `isSoloAdjust` | GF strips all but `elite`, which differs on 4 shared templates (all elite in GF) | **Implemented** with `combat/classes/damage_ratios.tsv`, `combat/classes/level_balance.tsv` and `combat/npc/elite_tiers.tsv` |
-| **Dynamic `StatLink` Debuffs** | Static/class-specific resistance cuts | **Patch 110:** `<StatLink type="..." ratio="..."/>` scales target `1003`/`1004` (and other stats) from the caster's live stat. Revision `387463` holds no `StatLink` element, though: the five class debuffs carry 0 and their texts multiply by 0 | **Implemented** in `runtime_extraction/abnormalities.rs`, `npcs/damage.rs`, `npcs/events.rs` |
+| **Linked Debuffs (`StatLink`)** | 40 abnormalities take a share of a stat of the caster | GF strips the element from all 40. The texts (`$calcValue(multiple,type,ratio,..)`) name the type of the effect, never the stat of the caster, and have the ratio 0 in all but one: Pledge of Protection has 0.15. A 0 in a text does not mean that the link is off | **Partly implemented** with `combat/abnormality_stat_links.tsv` for the 18 that change stats. That GF still applied the links is **Inferred**; the rest is listed below |
 | **Abnormality Target and Bounds** | `Abnormal@mobSize` limits hit effects to players, monsters or one size; `min`/`max` bound healing (105) or roll damage dealt (162) | GF strips the three attributes. One value contradicts the GF text and is left out (`75000021`, "reduces healing effects by 10%") | **Implemented** with `combat/abnormality_targets.tsv` and `combat/abnormality_ranges.tsv` |
 | **Equipment Lock (338)** | On 3 abnormalities | On 51, among them Deadly Gamble, Guardian Shout and Fiery Rage; no client text mentions it | **Open** |
 | **Boss Gauge Layers** | `BossGage.xml` authors `layer` (segmented `X10` bars) | `BossGage` drops `layer`; client renders one bar and uses `S_BOSS_GAGE_STACK_INFO` for infinity/stack mode | **Implemented** in `combat/hits.rs` |
@@ -127,6 +126,12 @@ final official PC release, June 2022).
 | **Critical rates (`Property@criticalRate`, `Targeting@criticalRate`)** | 914 player skills and 522 with rates on single targetings | GF strips both attributes everywhere | **Implemented** with curated rates (`combat/skills/critical_rates.tsv`, `targeting_critical_rates.tsv`); skills only GF has count as 1 |
 | **Edge explosion (`StackExplode`)** | Power and critical chance by Edge, and the limits of Edge (`StackSystem`: 3 to 10, 8 s) | The element is on the same 22 skills without values; the limits and the Edge each hit gives (`StackAccum`) are gone | **Implemented** in `game/combat/edge.rs` with curated values |
 | **Power by learn level (`TotalAtkBonusPerLevel`)** | 3.5% per level above the learn level, until 65 | GF ships the learn levels and the links between skills, not the rate | **Implemented** with a curated rate (`combat/constants.tsv`) |
+
+Links not implemented yet. The share of the stat the caster has at that moment, per stack, belongs on top of the value of the effect:
+
+- Periodic damage `100510`, `100530`, `600907`, `600927`, `700800`, `700820`, periodic healing `201850`, and the MP drains `503101` to `503103`, which do nothing without it.
+- Shields `702001` and `800304`, and the mana shields `201305` and `500602`, whose type (228) is missing altogether.
+- Damage multipliers (162) `300301`, `602103`, `10152050`, `10154030`, `10154400`, `10154482`, `10155533`, `10155552`.
 
 ---
 
