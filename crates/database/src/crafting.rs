@@ -2,15 +2,15 @@
 //! Recipes and professions of a character, and the work itself: materials and points go and the
 //! goods come in one transaction.
 
-use rusqlite::{OptionalExtension, Result, TransactionBehavior, params};
+use rusqlite::{Result, TransactionBehavior, params};
 
 use crate::{
-    Container, ProductionRules, Store,
+    Container, ProductionRules, Store, TestCredit, TestProgress,
     inventory::{
         boxes::{fits_each, put},
         changes::{consume_inventory_item, remove_from},
     },
-    production,
+    production, proficiency,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -27,6 +27,8 @@ pub enum Lesson {
     /// The bag does not hold it.
     Missing,
     Known,
+    /// The profession has not reached the grade of the recipe.
+    GradeTooLow,
     Learned,
 }
 
@@ -36,11 +38,16 @@ pub struct Work<'a> {
     pub recipe: i32,
     pub profession: i32,
     pub proficiency: i32,
-    /// The proficiency this work leads to at most, and what a success gives.
-    pub most_proficiency: i32,
+    /// The grade of the profession it takes.
+    pub grade: i32,
+    /// The proficiency this work leads to at most by the grade the character has, and what a
+    /// success gives.
+    pub most_proficiency: &'a [i32],
     pub gain: i32,
     /// Production points.
     pub cost: i32,
+    /// What it counts for in the proficiency tests of the profession.
+    pub tests: &'a [TestCredit],
     /// Items and amounts, the additive among them.
     pub materials: &'a [(u32, u32)],
     /// All that may come of it. Each has to fit, so that a refusal does not tell what would.
@@ -61,6 +68,7 @@ pub enum Worked {
         proficiency: i32,
         /// Whether the proficiency grew.
         learned: bool,
+        test: Option<TestProgress>,
     },
 }
 
@@ -93,12 +101,14 @@ impl Store {
             .collect()
     }
 
-    /// Uses up the design `item` and learns its recipe. A known recipe leaves the design alone.
+    /// Uses up the design `item` and learns its recipe, which takes a `grade` in `profession`. A
+    /// known recipe leaves the design alone.
     pub fn learn_recipe(
         &mut self,
         owner: i32,
         (item, instance): (u32, Option<i64>),
         recipe: i32,
+        (profession, grade): (i32, i32),
     ) -> Result<Lesson> {
         let tx = self
             .connection
@@ -113,6 +123,9 @@ impl Store {
         )?;
         if learned == 0 {
             return Ok(Lesson::Known);
+        }
+        if proficiency::grades(&tx, owner)?.of(profession) < grade {
+            return Ok(Lesson::GradeTooLow);
         }
         tx.commit()?;
         Ok(Lesson::Learned)
@@ -148,17 +161,12 @@ impl Store {
         if !known {
             return Ok(Worked::Unknown);
         }
-        let before: i32 = tx
-            .prepare_cached(
-                "SELECT proficiency FROM character_professions
-                 WHERE character_id=?1 AND profession_id=?2",
-            )?
-            .query_row([owner, work.profession], |row| row.get(0))
-            .optional()?
-            .unwrap_or(0);
-        if before < work.proficiency {
+        let before = proficiency::proficiency(&tx, owner, work.profession)?;
+        let grade = proficiency::grades(&tx, owner)?.of(work.profession);
+        if before < work.proficiency || grade < work.grade {
             return Ok(Worked::Unskilled);
         }
+        let most = work.most_proficiency.get(grade as usize).copied();
         let Some(points) = production::spend(&tx, owner, rules, work.cost)? else {
             return Ok(Worked::TooFewPoints);
         };
@@ -172,14 +180,15 @@ impl Store {
         if !fits_each(&mut tx, owner, work.outcomes)? {
             return Ok(Worked::BagFull);
         }
-        let grown = before + work.gain.min(work.most_proficiency - before).max(0);
-        let done = Worked::Done {
+        let grown = before + work.gain.min(most.unwrap_or(0) - before).max(0);
+        let done = |test| Worked::Done {
             points,
             proficiency: grown,
             learned: grown > before,
+            test,
         };
         let Some(goods) = outcome.map(|index| &work.outcomes[index]) else {
-            return Ok(done);
+            return Ok(done(None));
         };
         if !put(&tx, owner, goods)?.0.is_empty() {
             return Ok(Worked::BagFull);
@@ -190,8 +199,9 @@ impl Store {
              ON CONFLICT(character_id,profession_id) DO UPDATE SET proficiency=?3",
             params![owner, work.profession, grown],
         )?;
+        let test = proficiency::count(&tx, owner, work.profession, work.tests)?;
         tx.commit()?;
-        Ok(done)
+        Ok(done(test))
     }
 }
 
@@ -238,9 +248,11 @@ mod tests {
             recipe: 5,
             profession: 21,
             proficiency: 0,
-            most_proficiency: 5,
+            grade: 0,
+            most_proficiency: &[5, 9],
             gain: 3,
             cost: 8,
+            tests: &[],
             materials: &[(ORE, 4)],
             outcomes,
         }
@@ -251,6 +263,7 @@ mod tests {
             points,
             proficiency,
             learned,
+            test: None,
         }
     }
 
@@ -258,10 +271,19 @@ mod tests {
     fn a_design_teaches_once() {
         let mut db = store();
         let design = (DESIGN, None);
-        assert_eq!(db.learn_recipe(1, design, 5).unwrap(), Lesson::Missing);
+        assert_eq!(
+            db.learn_recipe(1, design, 5, (21, 0)).unwrap(),
+            Lesson::Missing
+        );
         assert!(give(&mut db, DESIGN, 2));
-        assert_eq!(db.learn_recipe(1, design, 5).unwrap(), Lesson::Learned);
-        assert_eq!(db.learn_recipe(1, design, 5).unwrap(), Lesson::Known);
+        assert_eq!(
+            db.learn_recipe(1, design, 5, (21, 0)).unwrap(),
+            Lesson::Learned
+        );
+        assert_eq!(
+            db.learn_recipe(1, design, 5, (21, 0)).unwrap(),
+            Lesson::Known
+        );
         assert_eq!(held(&db, DESIGN), 1);
         assert!(db.mark_recipe(1, 5, true).unwrap());
         assert!(!db.mark_recipe(1, 6, true).unwrap());
@@ -277,7 +299,7 @@ mod tests {
         let craft = |db: &mut Store, outcome| db.craft(1, &work, RULES, outcome).unwrap();
         assert_eq!(craft(&mut db, Some(0)), Worked::Unknown);
         assert!(give(&mut db, DESIGN, 1) && give(&mut db, ORE, 9));
-        db.learn_recipe(1, (DESIGN, None), 5).unwrap();
+        db.learn_recipe(1, (DESIGN, None), 5, (21, 0)).unwrap();
         // Asking changes nothing.
         assert_eq!(craft(&mut db, None), done(12, 3, true));
         assert_eq!((held(&db, ORE), held(&db, INGOT)), (9, 0));
@@ -305,7 +327,7 @@ mod tests {
     fn a_full_bag_refuses_whatever_would_come() {
         let mut db = store();
         assert!(give(&mut db, DESIGN, 1));
-        db.learn_recipe(1, (DESIGN, None), 5).unwrap();
+        db.learn_recipe(1, (DESIGN, None), 5, (21, 0)).unwrap();
         // One more ingot has room on its stack, two have not.
         assert!(give(&mut db, INGOT, 9) && give(&mut db, ORE, 5));
         while give(&mut db, JUNK, 1) {}
@@ -330,7 +352,7 @@ mod tests {
     fn materials_come_from_the_extra_pocket_too() {
         let mut db = store();
         assert!(give(&mut db, DESIGN, 1));
-        db.learn_recipe(1, (DESIGN, None), 5).unwrap();
+        db.learn_recipe(1, (DESIGN, None), 5, (21, 0)).unwrap();
         assert!(give(&mut db, ORE, 2));
         let pocket = "UPDATE inventory_items SET container=101 WHERE item_id=?1";
         db.connection.execute(pocket, [ORE]).unwrap();

@@ -73,3 +73,59 @@ packet S_ARTISAN_RECIPE_LIST {
 # The popup for exceptional work.
 packet S_PRODUCE_CRITICAL {
 }
+
+# Proficiency tests. Kind is 0, the crafting professions, in all of these. The client sends
+# C_PROMOTION_START and C_PROMOTION_INFO from the same button, by the state of the profession.
+packet C_PROMOTION_START {
+    int32 Kind;
+    int32 Profession;
+    int32 Grade;
+}
+
+packet C_PROMOTION_INFO {
+    int32 Kind;
+    int32 Profession;
+    int32 Grade;
+}
+
+packet C_PROMOTION_CANCEL {
+    int32 Kind;
+    int32 Profession;
+    int32 Grade;
+}
+
+# Gives the grade up.
+packet C_PROMOTION_RESET {
+    int32 Kind;
+    int32 Profession;
+    int32 Grade;
+}
+
+struct TestPartEntry {
+    int32 Id;
+    int32 Points;
+}
+
+# Opens the window of the test.
+packet S_PROMOTION_INFO {
+    array<TestPartEntry> Parts;
+    int32 Kind = 0;
+    int32 Profession;
+    int32 Grade;
+}
+
+packet S_PROMOTION_PROCESS {
+    int32 Kind = 0;
+    int32 Profession;
+    int32 Grade;
+    # The points of all parts.
+    int32 Total;
+    int32 Part;
+    int32 Points;
+}
+
+packet S_PROMOTION_SUCCESS {
+    int32 Kind = 0;
+    int32 Profession;
+    int32 Grade;
+}

@@ -96,3 +96,5 @@ untargeted_pc_damage_small	0.9
 vanguard_reset_hour	7
 warning_hp_ratio	0.25
 weapon_attack_rate	3
+profession_places	1
+profession_reset_item	6446

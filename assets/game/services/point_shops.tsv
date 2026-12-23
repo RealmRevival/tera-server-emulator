@@ -82,11 +82,11 @@ reputation_id	menu_id	tab_id	item_id	tab_known	held_back
 616	6160	2934	4933	no	
 616	6160	6162	300007	yes	card
 616	6160	6162	301007	yes	card
-616	6160	6163	204126	yes	needs a profession grade
-616	6160	6163	204128	yes	needs a profession grade
-616	6160	6163	204129	yes	needs a profession grade
-616	6160	6163	204130	yes	needs a profession grade
-616	6160	6163	204131	yes	needs a profession grade
+616	6160	6163	204126	yes	
+616	6160	6163	204128	yes	
+616	6160	6163	204129	yes	
+616	6160	6163	204130	yes	
+616	6160	6163	204131	yes	
 617	6170	2934	206053	yes	
 617	6170	2934	98667	yes	
 617	6170	2934	98669	yes	
@@ -103,6 +103,6 @@ reputation_id	menu_id	tab_id	item_id	tab_known	held_back
 617	6170	6162	301012	yes	card
 617	6170	6163	204251	yes	
 617	6170	6163	204252	yes	
-617	6170	6163	204253	yes	needs a profession grade
-617	6170	6163	204254	yes	needs a profession grade
-617	6170	6163	204255	yes	needs a profession grade
+617	6170	6163	204253	yes	
+617	6170	6163	204254	yes	
+617	6170	6163	204255	yes	

@@ -132,7 +132,8 @@ Compact TSV tables for server gameplay balance and rules. The `tera-assets` crat
 | `progression/exp_level_gap.tsv` | Experience, gold and item penalties by level gap |
 | `quest/hunt_credit.tsv` | Quest item chance below 100 % per monster of hunt-and-deliver objectives |
 | `crafting/results.tsv` | Chance of exceptional work and experience by recipe, for the recipes where they are known. The jewels (28604 to 28607) have a chance of 0: with their critical results they would bring more gold than they cost |
-| `crafting/professions.tsv` | The five professions: name, motion of the work, and the most proficiency of grade 0 |
+| `crafting/professions.tsv` | The five professions: name, motion of the work, and the most proficiency by grade |
+| `crafting/tests.tsv` | Proficiency tests by profession and grade, as in the client data: the points that pass it, and for each part the recipes that count, their points and the most points |
 | `crafting/additives.tsv` | Additives: profession, and how much more often work turns out exceptionally well |
 | `gathering/nodes.tsv` | Nodes that everybody can gather: continent, kind, gift, how many stand at a time, seconds until one returns and how far that varies, and the places they share (x, y, z, heading). Places without a floor that players get to are left out |
 | `gathering/kinds.tsv` | Time and production points of a pick by kind, and the richer gift with its chance |

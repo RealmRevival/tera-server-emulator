@@ -171,7 +171,7 @@ async fn santias_workshop(knows: bool) {
     if knows {
         db.lock().grant_loot(1, DESIGN, 1, 0).unwrap().unwrap();
         db.lock()
-            .learn_recipe(1, (DESIGN, None), DESIGN as i32)
+            .learn_recipe(1, (DESIGN, None), DESIGN as i32, (21, 0))
             .unwrap();
     }
     let start = tera_database::QuestStart {
@@ -231,6 +231,133 @@ async fn a_quest_waits_for_its_recipe() {
 #[tokio::test]
 async fn a_recipe_known_before_the_quest_counts() {
     santias_workshop(true).await;
+}
+
+/// Reads until the crafting window hears of its professions, and returns the one for cooking.
+async fn cooking(alice: &mut TestClient) -> ProfessionEntry {
+    let list = alice.receive_next::<S_ARTISAN_SKILL_LIST>().await;
+    let mut professions = list.Professions.into_iter();
+    professions.find(|one| one.Id == 24).unwrap()
+}
+
+#[tokio::test]
+async fn a_proficiency_test_opens_the_next_grade_until_it_is_given_up() {
+    /// Purified Water, which counts one point in the first part, and a dish of the next grade.
+    const WATER: i32 = 204_104;
+    const DISH: i32 = 204_108;
+    const RESET: u32 = 6_446;
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("test.db");
+    let db = empty_inventory_fixture(&path);
+    let file = |name: &str, text: &str| std::fs::write(temp.path().join(name), text).unwrap();
+    let recipe = |id: i32, grade: i32| {
+        format!(
+            r#"{{"Id":{id},"CategoryId":5001,"ResultItemId":206010,"ResultCount":1,
+            "CriticalItemId":206010,"CriticalCount":2,"RequiredSkillId":24,
+            "RequiredProficiency":0,"Grade":{grade},"MostProficiency":800,"ProficiencyGain":3,
+            "ProductionPoints":10,"DesignItemId":{id},
+            "Materials":[{{"ItemId":206034,"Amount":1}}]}}"#
+        )
+    };
+    file(
+        "item_metadata.json",
+        r#"{"equipment":{},"categories":{},"cooldowns":{},"max_stacks":{"206034":100,"206010":100}}"#,
+    );
+    file(
+        "crafting_recipes.json",
+        &format!("[{},{}]", recipe(WATER, 0), recipe(DISH, 1)),
+    );
+    for (item, amount) in [(WATER as u32, 1), (DISH as u32, 2), (SUGAR, 5), (RESET, 1)] {
+        db.lock().grant_loot(1, item, amount, 0).unwrap().unwrap();
+    }
+    db.lock()
+        .learn_recipe(1, (WATER as u32, None), WATER, (24, 0))
+        .unwrap();
+    let sql = rusqlite::Connection::open(&path).unwrap();
+    let skilled = "INSERT INTO character_professions VALUES (1,24,500)";
+    sql.execute(skilled, []).unwrap();
+    let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
+    let (address, server) = host_test_world(db.clone(), catalog, None, 2).await;
+    let mut alice = TestClient::connect(address, "first", 1).await;
+    let mut professions = alice.professions.Professions.iter();
+    let before = professions.find(|one| one.Id == 24).unwrap();
+    assert_eq!((before.Grade, before.Test, before.TestPoints), (0, 2, -1));
+
+    // A design of the next grade stays in the bag.
+    let using = C_USE_ITEM {
+        ItemId: DISH as u32,
+        ..Default::default()
+    };
+    alice.send(using.clone()).await;
+    alice.frames_so_far().await;
+    assert_eq!(db.lock().recipes(1).unwrap().len(), 1);
+
+    // The second grade has to wait, another profession has not the proficiency.
+    for (profession, grade) in [(24, 2), (6, 1), (99, 1)] {
+        let early = C_PROMOTION_START {
+            Kind: 0,
+            Profession: profession,
+            Grade: grade,
+        };
+        alice.send(early).await;
+    }
+    let start = C_PROMOTION_START {
+        Kind: 0,
+        Profession: 24,
+        Grade: 1,
+    };
+    alice.send(start).await;
+    let running = cooking(&mut alice).await;
+    assert_eq!((running.Test, running.TestPoints), (3, 0));
+    let window = alice.receive_next::<S_PROMOTION_INFO>().await;
+    assert_eq!((window.Profession, window.Grade), (24, 1));
+    let parts: Vec<_> = window
+        .Parts
+        .iter()
+        .map(|one| (one.Id, one.Points))
+        .collect();
+    assert_eq!(parts, [(1, 0), (2, 0), (3, 0), (4, 0)]);
+
+    // All but one of the dishes are done.
+    let nearly = "UPDATE character_profession_tests SET points=10-(part_id=1)";
+    sql.execute(nearly, []).unwrap();
+    let work = C_START_PRODUCE {
+        Recipe: WATER,
+        Additive: 0,
+    };
+    alice.send(work).await;
+    let last = alice.receive_next::<S_PROMOTION_PROCESS>().await;
+    assert_eq!((last.Total, last.Part, last.Points), (40, 1, 10));
+    let success = alice.receive_next::<S_PROMOTION_SUCCESS>().await;
+    assert_eq!((success.Profession, success.Grade), (24, 1));
+    let passed = cooking(&mut alice).await;
+    assert_eq!((passed.Grade, passed.Test, passed.NextGrade), (1, 4, 2));
+    assert!(alice.receive_next::<S_END_PRODUCE>().await.Success);
+
+    alice.send(using).await;
+    alice.receive_next::<S_ARTISAN_RECIPE_LIST>().await;
+    assert_eq!(db.lock().recipes(1).unwrap().len(), 2);
+    drop(alice);
+    let mut alice = TestClient::connect(address, "first", 1).await;
+    let mut professions = alice.professions.Professions.iter();
+    assert_eq!(professions.find(|one| one.Id == 24).unwrap().Grade, 1);
+
+    let reset = C_PROMOTION_RESET {
+        Kind: 0,
+        Profession: 24,
+        Grade: 1,
+    };
+    alice.send(reset.clone()).await;
+    let again = cooking(&mut alice).await;
+    assert_eq!((again.Grade, again.Proficiency, again.Test), (0, 500, 2));
+    alice.frames_so_far().await;
+    let known = db.lock().recipes(1).unwrap();
+    assert_eq!(known.iter().map(|one| one.id).collect::<Vec<_>>(), [WATER]);
+    // There is nothing left to give up.
+    alice.send(reset).await;
+    assert!(alice.frames_so_far().await.is_empty());
+    drop(alice);
+    server.await.unwrap();
 }
 
 #[tokio::test]

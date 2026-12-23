@@ -87,10 +87,18 @@ RealmRevival now hosts the project and shared libraries. Keep the old GitHub nam
   | 65 | 128,580 | 18,433 |
   | 69 | 156,290 | 169,672 |
 
-- Crafting (catalog format 134, `crafting/results.tsv`, `professions.tsv`, `additives.tsv`): using a design teaches its recipe, `S_ARTISAN_SKILL_LIST` and `S_ARTISAN_RECIPE_LIST` fill the window, and `C_START_PRODUCE` asks for one piece of work at a time. It takes ten seconds; then materials, production points and goods change in one transaction, and proficiency grows up to 500. Unit tests cover designs, refusals, additives, a full bag, the extra pocket, materials that vanish and work that is cut short; encrypted scenarios learn a design, walk away from the work, finish it and log in again, and play 6383 to its end with the recipe learned on the way and before. Unverified on desktop.
+- Crafting (catalog format 134, `crafting/results.tsv`, `professions.tsv`, `additives.tsv`): using a design teaches its recipe, `S_ARTISAN_SKILL_LIST` and `S_ARTISAN_RECIPE_LIST` fill the window, and `C_START_PRODUCE` asks for one piece of work at a time. It takes ten seconds; then materials, production points and goods change in one transaction, and proficiency grows up to 500, or 800 from grade 1 on. Unit tests cover designs, refusals, additives, a full bag, the extra pocket, materials that vanish and work that is cut short; encrypted scenarios learn a design, walk away from the work, finish it and log in again, and play 6383 to its end with the recipe learned on the way and before. Unverified on desktop.
   - **From GF:** materials, goods, exceptional goods, proficiency, points and additives. **Inferred:** the ten seconds, the chances and the experience, known for 121 recipes.
   - **Unknown for 97 recipes:** chance and experience, so they give no exceptional goods and no experience: Mahtnan's gear (4811 to 4894), its scrolls and jewel (4986 to 4990), 975, 6569, 9464, 9465, 9476, 9477, 90184 and 90185.
-  - Designs above grade 0 are refused and stay in the bag: the proficiency tests that raise a grade do not exist yet. That keeps 72 recipes shut.
+  - **Proficiency tests** (`crafting/tests.tsv`, `handlers/proficiency.rs`): whoever has 500 of a profession takes the test for grade 1, with 800 the one for grade 2 ("Take Test" in the crafting window). What is crafted while it runs counts, each part up to its most, and all parts have to be done. One test runs at a time; quitting loses its points. **A character has one profession of grade 1 and one of grade 2.** Item 6446 (200 gold) gives a grade up: back to grade 0 and 500, without the recipes of higher grades. Designs of a grade the character has not reached stay in the bag.
+
+    | Production points for the test | Alchemy | Smelting | Processing | Etching | Cooking |
+    | --- | ---: | ---: | ---: | ---: | ---: |
+    | Grade 1 | 220 | 110 | 70 | 800 | 400 |
+    | Grade 2 | 420 | 105 | 1,075 | 3,500 | 780 |
+
+    - **Confirmed by the client data:** the tests, their recipes and points, the proficiency by grade, the one place for each grade, the item and what it takes away, and the packets. **Inferred:** that a master may have another profession of grade 1, because places count by the exact grade. **Unknown:** GF's text says that the most production points grow with the grades of an account, but the data has only one number (4,000), so they do not grow here.
+    - Unit tests cover parts, places, quitting and giving up; an encrypted scenario takes the test for Cooking, passes it, learns a design of grade 1, logs in again and gives the grade up. Unverified on desktop.
   - Experience of the first 1,500 production points of an account, for a character of level 1. The values stay as they are; `production_points_first` in `combat/constants.tsv` limits them.
 
     | Work | Pieces | Leads to level | Costs |
@@ -103,7 +111,7 @@ RealmRevival now hosts the project and shared libraries. Keep the old GitHub nam
     - The fifteen Craft Kits (204050) of "Santia's Workshop" (6383) come once per character (`quest/presents.tsv`). The quest could be abandoned and taken again after three conversations, and 110 kits make a Ruby for 100 gold.
     - **For the maintainer to decide: gold from found materials.** No merchant sells them, so only production points and the time for them limit this gold. All recipes and prices are GF's, and nothing is held back. `production_points_first`, `production_points_growth` and `production_points_most` in `combat/constants.tsv` are the levers.
       - 1466 turns one gathered ore (206817), which merchants take for nothing, into two or three 200999 for 3 gold each. The first 1,500 points of an account give about 1,300 gold and level 30 in 46 minutes, and every new account begins with them again; later points give about 158 gold an hour.
-      - Fish crates bring far more than their fish. Computed with the old rod and Bait I, bait, Craft Kits and the points for ores and ingots taken off, for the first grade:
+      - Fish crates bring far more than their fish. Computed with the old rod and Bait I, bait, Craft Kits and the points for ores and ingots taken off:
 
         | Crate | Sells for | An hour of waiting | An hour of winning every game | Selling the fish instead |
         | --- | ---: | ---: | ---: | ---: |
@@ -112,7 +120,7 @@ RealmRevival now hosts the project and shared libraries. Keep the old GitHub nam
         | Exodor Fish Crate I (204251) | 220 | 275 | 783 | 93 and 521 |
         | Exodor Fish Crate II (204252) | 384 | 164 | 827 | 93 and 521 |
 
-        The crates of higher grades sell for up to 600 gold, but nobody can learn them yet.
+        Better crates of higher grades sell for up to 600 gold (204255), but take more filets: an hour of winning brings 248 to 290 gold with the others of Vexatus and 716 to 827 with those of Exodor. Better rods bring more filets; then production points are the limit.
       - 9464 and 9465 bring 10 gold for materials that sell for 1 or 2, but one of the materials has no source.
     - Mahtnan's Twin Swords (4717) take 50 of 4808, and dismantled at +5 they would give 51 back. Nobody can enchant them so far: the steps of their row (1129) are not known. Whoever adds them has to look at this again; the test then names it.
   - "Santia's Workshop" (6383) and "Let's Cook Some Fish" (61902) run with crafting. A task that asks for a recipe or a skill counts it when it is learned, and at once when it is known before. 61902 hands out 10 of the 40 Fish Filets for its dish; the others come from fish, and merchants sell the rest. **Nobody hands out 6383 yet:** Jefaln (63:1136) stands nowhere in the world tables, so only a party member can share it.
@@ -525,7 +533,7 @@ Only desktop testers mark checkboxes. Source keys stay in Markdown comments. Unr
   | Held back: Tyrant's Soul (616), Lumikan's Horn Piece (617) | 9,600 | 9.6 | 5.5 |
 
   A single skill scroll costs little, and one day at level 70 pays 35 of the best, but a class needs 9,625 of them for all its skills: about 82 days of both incomes. That is the price in the client data. At another reputation (611, whose shop is not here) the same scrolls cost 1,000 to 4,000 points.
-- Held back are 49 of the 107 goods. The four Mahtnan scrolls work on 84 pieces of gear that only crafting and crates give, which the server does not have.
+- Held back are 41 of the 107 goods. The four Mahtnan scrolls work on 84 pieces of gear that only crafting and crates give, which the server does not have.
 - Unit tests cover the transaction, goods that do not fit, range and the extraction. Encrypted scenarios cover a purchase with the bytes of both windows, two commits at once, the next contract, too few points, a grade that is too low, goods that are not on offer, foreign contracts and requests of the other shop type, a full bag, walking away and the button of the request window. Points above the maximum are lost, and the player is told. Ignored tests on a local GF catalog find a price for everything on offer, and a use: a crystal with an effect and gear with sockets for it, a material for gear, a scroll for a skill, a quest, a box with such things for every class. Gear counts if placed monsters drop it or tokens buy it. The windows are unverified on desktop.
 - **Vanguard points turn into money through the Consumables Boon Box** (97010): it costs 190 points and gives 10 to 20 of item 200999, which merchants buy for 30,000 copper (3 gold) each. That is 30 to 60 gold, 45 on average. Price and sell price are both those of GF, and the points of a day limit it: 4 boxes or about 190 gold at level 62 to 64 (800 points) and in dungeons at level 70 (815), about 70 gold in dungeons at 65 to 69 (305), 12 to 26 gold alone from 65 on (50 to 110). So it stays as it is.
 
@@ -555,7 +563,7 @@ Only desktop testers mark checkboxes. Source keys stay in Markdown comments. Unr
   | Leshoff (230:1016) | 45327 Downy Fur: monsters | 45323 Dampening Shroud, 5 (quest 3032) |
   | Petam (63:2951), Ezart (29:6101) | 80602, 80603: quest 2950 | 80601 and 80600 for the same quest, 1 each |
 
-- The Angler merchants sell the designs of the first grade for bait and fish crates (204100, 204101, 204200, 204201). Held back: five more of a higher grade, which nobody can learn yet; 98777, which only upgrades Kaia's gear; 45324, which no quest uses.
+- The Angler merchants sell the nine designs for bait and fish crates (204100 to 204103, 204200 to 204204). Held back: 98777, which only upgrades Kaia's gear; 45324, which no quest uses.
 - Not here, although the merchant stands in the world, because nobody can get the currency: Cupra Ensiforms (45) and victory points of battlegrounds, Frontlines Tokens (25), the tokens of holidays (73, 74, 560, 561), points of the Velika union (605).
 - Missing, with a currency that exists: the mystery merchants in Velika and Essenia. Each character gets one Mystery Market Coin (204069), from quest 2950. Their stock changes with each merchant and is limited per account, which needs counters that no other reachable shop has.
 - An encrypted scenario covers what the tokens and an empty merchant say, a purchase, two commits at once, too few tokens and requests of the other shop type. Unverified on desktop.

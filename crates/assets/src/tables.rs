@@ -182,6 +182,7 @@ tables! {
     CRAFT_ADDITIVES => "crafting/additives.tsv",
     CRAFT_RESULTS => "crafting/results.tsv",
     PROFESSIONS => "crafting/professions.tsv",
+    PROFICIENCY_TESTS => "crafting/tests.tsv",
     GATHERING_GIFTS => "gathering/gifts.tsv",
     GATHERING_KINDS => "gathering/kinds.tsv",
     GATHERING_NODES => "gathering/nodes.tsv",

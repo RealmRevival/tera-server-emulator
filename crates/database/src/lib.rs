@@ -19,6 +19,7 @@ mod journal;
 mod parcels;
 mod polishing;
 mod production;
+mod proficiency;
 mod quest_progress;
 mod requests;
 mod schema;
@@ -55,6 +56,7 @@ pub use parcels::{
 };
 pub use polishing::{OwnedPolishing, PolishingOutcome, PolishingPurchase, PolishingState};
 pub use production::ProductionRules;
+pub use proficiency::{GradeReset, Grades, TestCredit, TestProgress};
 pub use quest_progress::{
     CharacterProgression, QuestEffects, QuestEvent, QuestItemChange, QuestItemMode, QuestRecovery,
     QuestRestore, QuestStart, QuestTransition, QuestTravel,

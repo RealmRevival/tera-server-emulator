@@ -11,7 +11,7 @@ use tera_datacenter::{JournalTask, Recipe, RuntimeCatalog};
 use tera_protocol::{opcode, packets::*, wire::Packet};
 use tokio::time::Instant;
 
-use super::{enchanting, gathering};
+use super::{enchanting, gathering, proficiency};
 use crate::{
     damage::{Roll, SplitMix},
     inventory,
@@ -89,20 +89,16 @@ pub(crate) async fn lists(
     visit: &Visit,
 ) -> io::Result<Vec<Vec<u8>>> {
     let owner = visit.character().Id;
-    let (known, skilled) = with_database(db, move |store| {
+    let (known, skilled, grades) = with_database(db, move |store| {
         let known = store.recipes(owner).map_err(io::Error::other)?;
         let skilled = store.professions(owner).map_err(io::Error::other)?;
-        Ok((known, skilled))
+        let grades = store.profession_grades(owner).map_err(io::Error::other)?;
+        Ok((known, skilled, grades))
     })
     .await?;
     let entries = professions().iter().map(|one| {
         let skill = skilled.iter().find(|(id, _)| *id == one.id);
-        ProfessionEntry {
-            Id: one.id,
-            NameId: one.name_id,
-            Proficiency: skill.map_or(0, |skill| skill.1),
-            ..Default::default()
-        }
+        proficiency::entry(one, &grades, skill.map_or(0, |skill| skill.1))
     });
     let list = S_ARTISAN_SKILL_LIST {
         Professions: entries.collect(),
@@ -150,7 +146,7 @@ pub(crate) async fn lists(
 }
 
 /// Whether an open window or a trade uses one of these items.
-fn in_use(visit: &Visit, items: &[(u32, u32)]) -> bool {
+pub(super) fn in_use(visit: &Visit, items: &[(u32, u32)]) -> bool {
     let (owner, online) = (visit.character().Id, visit.online().lock());
     items.iter().any(|&(item, _)| {
         let stack = StackRef::new(0, item);
@@ -172,22 +168,22 @@ pub(crate) async fn use_design(
     if visit.vitals().hp <= 0 {
         return Ok(Some(Vec::new()));
     }
-    // Everybody is of grade 0 until the proficiency tests exist.
-    if recipe.grade > 0 {
-        return system_message("SMT_CANT_LEARN_RECIPE_GRADE_NOT_MATCH", &[]).map(Some);
-    }
     if in_use(visit, &[(item, 1)]) {
         return system_message("SMT_CANNOT_USE_ITEM_WHILE_CONTRACT", &[]).map(Some);
     }
     let (owner, id) = (visit.character().Id, recipe.id);
+    let needs = (recipe.profession, recipe.grade);
     let lesson = with_database(db.clone(), move |store| {
         store
-            .learn_recipe(owner, (item, instance), id)
+            .learn_recipe(owner, (item, instance), id, needs)
             .map_err(io::Error::other)
     })
     .await?;
     let mut frames = match lesson {
         Lesson::Missing => return Ok(Some(Vec::new())),
+        Lesson::GradeTooLow => {
+            return system_message("SMT_CANT_LEARN_RECIPE_GRADE_NOT_MATCH", &[]).map(Some);
+        }
         Lesson::Known => system_message("SMT_ALREADY_HAS_RECIPE", &[])?,
         Lesson::Learned => {
             let name = format!("@item:{}", recipe.result_item_id);
@@ -253,7 +249,7 @@ pub async fn dispatch(
             }
             cancel(visit).map(Some)
         }
-        _ => Ok(None),
+        _ => proficiency::dispatch(db, catalog, visit, code, packet).await,
     }
 }
 
@@ -278,18 +274,23 @@ async fn work(
     outcome: Option<usize>,
 ) -> io::Result<Worked> {
     let owner = visit.character().Id;
-    let most = profession(recipe.profession).map_or(0, |known| known.most_proficiency);
+    let most = profession(recipe.profession).map_or(&[][..], |known| &known.most_proficiency);
+    let most = most.iter().map(|&most| most.min(recipe.most_proficiency));
+    let most: Vec<i32> = most.collect();
+    let tests = proficiency::credits(recipe);
     let (id, profession, proficiency) = (recipe.id, recipe.profession, recipe.proficiency);
-    let most = most.min(recipe.most_proficiency);
+    let grade = recipe.grade;
     let (gain, cost) = (recipe.proficiency_gain, recipe.production_points);
     with_database(db, move |store| {
         let work = Work {
             recipe: id,
             profession,
             proficiency,
-            most_proficiency: most,
+            grade,
+            most_proficiency: &most,
             gain,
             cost,
+            tests: &tests,
             materials: &plan.materials,
             outcomes: &plan.outcomes,
         };
@@ -313,7 +314,7 @@ async fn begin(
     else {
         return Ok(Err("SMT_INVALID_RECIPE"));
     };
-    if recipe.grade > 0 || !enchanting::may_open(visit) {
+    if !enchanting::may_open(visit) {
         return Ok(Err("SMT_CANNOT_CONTINUE_CONTRACT"));
     }
     if in_use(visit, &plan.materials) {
@@ -393,7 +394,10 @@ pub(crate) async fn finish(
     let goods = plan.outcomes[usize::from(critical)].clone();
     let outcome = work(db.clone(), visit, recipe, plan, Some(usize::from(critical))).await?;
     let Worked::Done {
-        points, learned, ..
+        points,
+        learned,
+        test,
+        ..
     } = outcome
     else {
         let reason = refusal(outcome).unwrap_or("SMT_CANNOT_CONTINUE_CONTRACT");
@@ -405,8 +409,15 @@ pub(crate) async fn finish(
     // The client asks for the next piece when this one ends, so the bag goes first.
     let mut frames = inventory::initial(db.clone(), catalog.clone(), visit).await?;
     frames.push(visit.production.changed(points)?);
-    if learned {
+    if let Some(test) = test {
+        frames.extend(proficiency::progress(recipe.profession, test)?);
+    }
+    if learned || test.is_some_and(|test| test.passed) {
         frames.extend(lists(db.clone(), &catalog, visit).await?);
+    }
+    if learned {
+        let open = proficiency::invitation(db.clone(), visit, recipe.profession);
+        frames.extend(open.await?);
     }
     let name = visit.character().Name.clone();
     for (item, amount) in goods {

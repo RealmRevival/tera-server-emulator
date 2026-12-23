@@ -28,14 +28,14 @@ pub fn craft_result(recipe: i32) -> CraftResult {
     table.get(&recipe).copied().unwrap_or_default()
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Profession {
     pub id: i32,
     pub name_id: i32,
     /// The social motion of the work.
     pub motion: u32,
-    /// The most proficiency before the first proficiency test.
-    pub most_proficiency: i32,
+    /// The most proficiency by grade, from 0 on.
+    pub most_proficiency: Vec<i32>,
 }
 
 pub fn professions() -> &'static [Profession] {
@@ -46,10 +46,66 @@ pub fn professions() -> &'static [Profession] {
                 id: row.get(0),
                 name_id: row.get(1),
                 motion: row.get(2),
-                most_proficiency: row.get(3),
+                most_proficiency: numbers(row.text(3)),
             })
             .collect()
     })
+}
+
+/// The work that gives points in a proficiency test.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TestPart {
+    pub id: i32,
+    /// For each piece of work on one of the `recipes`, up to `most` for all of them.
+    pub points: i32,
+    pub most: i32,
+    pub recipes: Vec<i32>,
+}
+
+/// What raises a profession to `grade`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ProficiencyTest {
+    pub profession: i32,
+    pub grade: i32,
+    /// The points of all parts together that pass it.
+    pub needed: i32,
+    pub parts: Vec<TestPart>,
+}
+
+pub fn proficiency_tests() -> &'static [ProficiencyTest] {
+    static TABLE: OnceLock<Vec<ProficiencyTest>> = OnceLock::new();
+    TABLE.get_or_init(|| {
+        let mut tests: Vec<ProficiencyTest> = Vec::new();
+        for row in rows(crate::tables::PROFICIENCY_TESTS) {
+            let (profession, grade) = (row.get(0), row.get(1));
+            let part = TestPart {
+                id: row.get(3),
+                points: row.get(4),
+                most: row.get(5),
+                recipes: numbers(row.text(6)),
+            };
+            let same =
+                |test: &&mut ProficiencyTest| (test.profession, test.grade) == (profession, grade);
+            if let Some(test) = tests.iter_mut().find(same) {
+                test.parts.push(part);
+            } else {
+                tests.push(ProficiencyTest {
+                    profession,
+                    grade,
+                    needed: row.get(2),
+                    parts: vec![part],
+                });
+            }
+        }
+        tests
+    })
+}
+
+fn numbers(text: &str) -> Vec<i32> {
+    let numbers = text.split(',');
+    numbers
+        .map(|number| number.parse().expect("a number"))
+        .collect()
 }
 
 /// The additives of `profession`, and how much more often work turns out exceptionally well with

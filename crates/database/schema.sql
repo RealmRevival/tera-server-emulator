@@ -538,6 +538,22 @@ CREATE TABLE IF NOT EXISTS character_professions (
     PRIMARY KEY (character_id, profession_id)
 );
 
+-- Professions above the first grade, and the points in each part of a running proficiency test.
+CREATE TABLE IF NOT EXISTS character_profession_grades (
+    character_id INTEGER NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+    profession_id INTEGER NOT NULL,
+    grade INTEGER NOT NULL,
+    PRIMARY KEY (character_id, profession_id)
+);
+
+CREATE TABLE IF NOT EXISTS character_profession_tests (
+    character_id INTEGER NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+    profession_id INTEGER NOT NULL,
+    part_id INTEGER NOT NULL,
+    points INTEGER NOT NULL,
+    PRIMARY KEY (character_id, profession_id, part_id)
+);
+
 -- Production points of an account and when they were last counted, in Unix seconds.
 CREATE TABLE IF NOT EXISTS account_production (
     account_name TEXT PRIMARY KEY,

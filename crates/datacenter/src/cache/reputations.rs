@@ -150,9 +150,8 @@ mod tests {
                 paid.any(|paid| paid.item_id == item) || scrolls.any(|s| s.item_id == item)
             })
         };
-        if let Some(recipe) = catalog.taught_by(item) {
-            // Nobody can raise a profession above its first grade yet.
-            return (recipe.grade == 0).then_some("design");
+        if catalog.taught_by(item).is_some() {
+            return Some("design");
         }
         if tera_assets::skill_polishing_item(item).is_some() || (0..13).any(polishes) {
             return Some("skills");

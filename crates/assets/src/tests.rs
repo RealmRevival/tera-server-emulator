@@ -327,7 +327,7 @@ fn merchants_take_points() {
             held += 1;
         }
     }
-    assert_eq!((sold, held), (58, 49));
+    assert_eq!((sold, held), (66, 41));
     let place = reputation_merchants_place();
     assert_eq!((place.min_level, place.zone_id), (65, 7031));
 }
@@ -345,12 +345,12 @@ fn merchants_take_tokens() {
         (Some(12), None)
     );
     assert_eq!(token_merchant(98778), Some((411, 7002)));
-    // Rods, bait and designs for Angler Tokens, but no designs above the first grade yet.
+    // Rods, bait and designs for Angler Tokens.
     let anglers = merchant_shop(183, 2061).unwrap();
     assert_eq!(anglers.tabs.len(), 4);
     assert_eq!(
         [206701, 204100, 204102].map(|item| anglers.price(item)),
-        [Some(10), Some(10), None]
+        [Some(10), Some(10), Some(2_000)]
     );
     assert_eq!(token_merchant(204051), Some((61, 9904)));
     let mut seen = std::collections::HashSet::new();
@@ -840,4 +840,21 @@ fn every_gathering_node_has_places_and_a_gift() {
     assert_eq!((continents.len(), kinds.len()), (29, 20));
     assert_eq!((nodes, places), (7_909, 33_530));
     assert_eq!(node_kind(402), None, "only quests need it");
+}
+
+#[test]
+fn every_proficiency_test_can_be_passed() {
+    let tests = proficiency_tests();
+    for profession in professions() {
+        let grades = tests.iter().filter(|test| test.profession == profession.id);
+        assert_eq!(grades.map(|test| test.grade).collect::<Vec<_>>(), [1, 2]);
+        assert_eq!(profession.most_proficiency, [500, 800, 800]);
+    }
+    for test in tests {
+        let most: i32 = test.parts.iter().map(|part| part.most).sum();
+        assert_eq!(most, test.needed, "every part has to be done");
+        for part in &test.parts {
+            assert!(part.points > 0 && !part.recipes.is_empty());
+        }
+    }
 }

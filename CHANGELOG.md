@@ -28,6 +28,7 @@ All notable changes to the TERA emulator. The format follows [Keep a Changelog](
 - Some skills halve the damage you take while they run, among them Axe Counter of the Berserker, Shield Counter of the Lancer, Torrent of Blows and Rain of Blows of the Warrior, and the start of Bull Rush of the Brawler.
 - Almost 2,900 monsters that stood still when attacked fight back, among them all of Exodor.
 - Crafting works: designs teach recipes, and materials and production points become dishes, jewels, ingots and Mahtnan's gear. Craft shops sell the designs for that gear.
+- Proficiency tests raise a crafting profession to the next grade, which opens its better recipes. A character can have one profession of each grade.
 
 ### Changed
 - Custom catalogs have to be rebuilt; the launcher rebuilds the default one.

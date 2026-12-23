@@ -35,6 +35,7 @@ pub(crate) mod paperdoll;
 pub(crate) mod party;
 pub(crate) mod peers;
 pub(crate) mod polishing;
+pub(crate) mod proficiency;
 pub(crate) mod quests;
 pub(crate) mod repair;
 pub(crate) mod resurrection;
@@ -263,6 +264,10 @@ impl Registry {
             C_GACHA_TRY => C_GACHA_TRY => Consumable,
             C_START_PRODUCE => C_START_PRODUCE => Consumable,
             C_SET_RECIPE_BOOKMARK => C_SET_RECIPE_BOOKMARK => Consumable,
+            C_PROMOTION_START => C_PROMOTION_START => Consumable,
+            C_PROMOTION_INFO => C_PROMOTION_INFO => Consumable,
+            C_PROMOTION_CANCEL => C_PROMOTION_CANCEL => Consumable,
+            C_PROMOTION_RESET => C_PROMOTION_RESET => Consumable,
             C_GACHA_CANCEL => C_GACHA_CANCEL => Consumable,
             C_MERGE_ITEM => C_MERGE_ITEM => Consumable,
             C_MERGE_ITEM_EXECUTE => C_MERGE_ITEM_EXECUTE => Consumable,
