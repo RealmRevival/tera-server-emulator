@@ -242,3 +242,66 @@ async fn a_changed_stab_strikes_the_target_it_names() {
     })
     .await;
 }
+
+fn press(press: bool) -> C_PRESS_SKILL {
+    C_PRESS_SKILL {
+        SkillId: (1 << 28) | 20_110,
+        Press: press,
+        X: 16_260.0,
+        Y: 1_253.0,
+        Z: -4_410.0,
+        ..Default::default()
+    }
+}
+
+#[tokio::test]
+async fn a_guard_that_strikes_at_once_does_not_repeat_it_with_every_press() {
+    // Another skill could follow after 1.5 seconds.
+    let guard = r#"[{"TemplateId":10106,"SkillId":20110,"StageDurationsMs":[300,9000],"IsHeld":true,
+        "RearCancelMs":1500,"AttackRange":90.0,"TotalAtk":10.0,"Impacts":[{"DelayMs":0,
+        "TargetingId":-1,"Power":10.0,"Areas":[{"Radius":90.0,"MaxTargets":20,"Atk":1.0}]}]}]"#;
+    with_mob(5, 70.0, (guard, "[]"), |mut client, mob| async move {
+        // Held, and let go in between.
+        for down in [true, true, false, true, false, true, true, false] {
+            client.send(press(down)).await;
+        }
+        let ping = || frame(opcode::C_REQUEST_GAMESTAT_PING, &[]).unwrap();
+        client.write(ping()).await;
+        let frames = until::<S_RESPONSE_GAMESTAT_PONG>(&mut client).await;
+        assert_eq!(hits_on(mob, &frames), 1);
+        assert_eq!(decoded::<S_CANNOT_START_SKILL>(&frames).len(), 4);
+        tokio::time::sleep(Duration::from_millis(1_800)).await;
+        client.send(press(true)).await;
+        client.write(ping()).await;
+        let frames = until::<S_RESPONSE_GAMESTAT_PONG>(&mut client).await;
+        assert_eq!(hits_on(mob, &frames), 1);
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn a_flying_blade_strikes_nobody_once_its_owner_is_dead() {
+    let blade = r#"[
+        {"TemplateId":10106,"SkillId":210100,"StageDurationsMs":[300],"AttackRange":10.0,
+         "Launches":[{"SkillId":210120,"DelayMs":0,"Speed":100.0,"Range":100.0,"Radius":100.0,
+         "Height":30.0,"Forward":true}]},
+        {"TemplateId":10106,"SkillId":210120,"TotalAtk":10.0,"LifeMs":1500,"Impacts":[
+            {"DelayMs":1000,"TargetingId":-1,"Power":10.0,
+             "Areas":[{"Radius":200.0,"MaxTargets":20,"Atk":1.0}]}]}]"#;
+    for dies in [false, true] {
+        with_mob(5, 100.0, (blade, "[]"), |mut client, mob| async move {
+            client.send(cast(210_100)).await;
+            if dies {
+                client
+                    .send(C_CHAT {
+                        Channel: 0,
+                        Message: "/@killme".into(),
+                    })
+                    .await;
+            }
+            let frames = until::<S_DESPAWN_PROJECTILE>(&mut client).await;
+            assert_eq!(hits_on(mob, &frames), usize::from(!dies));
+        })
+        .await;
+    }
+}

@@ -437,6 +437,12 @@ fn ahead_of(start: [f32; 3], dir: [f32; 2], distance: f32) -> [f32; 3] {
     ]
 }
 
+/// Whether a held skill strikes while it is held (the guard of Counter); one that charges up
+/// strikes when it is let go.
+pub(super) fn strikes_while_held(skill: &tera_datacenter::PlayerSkill) -> bool {
+    skill.is_held && !skill.hit_on_release && skill.impacts.iter().any(|impact| impact.power > 0.0)
+}
+
 /// Whether a projectile has neither power nor strikes of its own, so that nobody may guess its
 /// damage. A shot that is a skill itself, like Fireball, has the power of the skill.
 fn is_harmless(slug: &tera_datacenter::PlayerSkill) -> bool {
@@ -521,6 +527,15 @@ fn launch_projectile(
         .filter(|skill| skill.life_ms.is_some())
     else {
         return Ok(());
+    };
+    // It flies no longer than it lives.
+    let reach = match projectile.life_ms {
+        Some(life) if life > 0 => launch.speed * life as f32 / 1_000.0,
+        _ => f32::INFINITY,
+    };
+    let launch = SkillLaunch {
+        range: launch.range.min(reach),
+        ..launch
     };
     let meets = projectile.collides
         || !projectile.friendly.is_empty()
@@ -1290,12 +1305,14 @@ pub(in crate::game::combat) async fn play_skill(
             support::schedule_stages(visit, skill, action, now_stage, speed);
         }
     }
+    let only_holds = cast.held_input && !skill_info.as_ref().is_some_and(strikes_while_held);
+    if cast.held_input && !only_holds {
+        // Its first strike comes at once and it has no cooldown: letting go and pressing again
+        // before another skill could follow does not repeat it.
+        visit.combat.guard_rests = Some(cancel_at);
+    }
     // A held skill strikes at its own times when it has power (the guard of Counter); one that
     // charges up strikes when it is let go.
-    let only_holds = cast.held_input
-        && skill_info.as_ref().is_none_or(|skill| {
-            skill.hit_on_release || skill.impacts.iter().all(|impact| impact.power <= 0.0)
-        });
     let non_damaging =
         self_buff_only || only_holds || skill_info.as_ref().is_some_and(|s| s.is_non_damaging);
     if !non_damaging {
@@ -1394,8 +1411,9 @@ pub(in crate::game::combat) async fn play_skill(
         };
         for mut impact in impacts {
             let area = impact.reach.areas.iter().find(|area| area.is_aimed());
+            // A shot at locked targets strikes those and nobody whom a request names besides.
             let named = area
-                .filter(|_| shot.is_some() || cast.targets.is_empty())
+                .filter(|_| !is_shot && (shot.is_some() || cast.targets.is_empty()))
                 .copied();
             let Some(area) = named else {
                 // Locks strike as many targets as the area allows.

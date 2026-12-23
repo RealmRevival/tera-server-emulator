@@ -114,6 +114,41 @@ fn a_skill_that_a_button_turns_into_has_the_rows_of_the_button() {
     let skills: std::collections::HashSet<(u32, u32)> = pairs(1).collect();
     assert_eq!(skills.len(), table().count());
     assert!(pairs(2).all(|button| !skills.contains(&button)));
+    // Such a skill has no row of its own anywhere, which nothing would read. The column of the
+    // class counts from zero or, with templates in it, from one.
+    use crate::tables::*;
+    for table in [
+        SKILL_ABNORMALITY_LANDING,
+        SKILL_AGGRO,
+        SKILL_AIR_REACTIONS,
+        SKILL_AREA_REACTIONS,
+        SKILL_BLOCKABLE_ALL_AROUND,
+        SKILL_CLEANSES,
+        SKILL_CRITICAL_RATES,
+        SKILL_EDGE_EXPLOSIONS,
+        SKILL_EDGE_GAIN,
+        SKILL_HIT_INVINCIBILITY,
+        SKILL_ON_HIT_GAINS,
+        SKILL_REACTION_GUARDS,
+        TARGETING_CRITICAL_RATES,
+    ] {
+        let mut header = table.text.lines().next().unwrap().split('\t');
+        let owner = header.clone().next().unwrap();
+        let column = header
+            .position(|name| matches!(name, "skill_id" | "skill_ids"))
+            .unwrap();
+        let path = table.path;
+        for row in crate::table::rows(table) {
+            let class = match row.get::<u32>(0) {
+                class if owner == "class_id" => class,
+                template => template % 100 - 1,
+            };
+            for skill in row.text(column).split(',') {
+                let skill = skill.parse().unwrap();
+                assert!(!skills.contains(&(class, skill)), "{path} {skill}");
+            }
+        }
+    }
 }
 
 #[test]

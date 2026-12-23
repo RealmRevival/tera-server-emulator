@@ -241,10 +241,7 @@ pub async fn tick(
     frames.extend(support::tick(&catalog, &npcs, visit, now, false)?);
     frames.extend(support::tick_flying(&catalog, &npcs, visit, now)?);
     frames.extend(placed::tick(&db, &catalog, &npcs, visit, now).await?);
-    let combat = &mut visit.combat;
-    if combat.flights.is_empty() && combat.placed.is_empty() && combat.pending_hits.is_empty() {
-        combat.struck_by.clear();
-    }
+    visit.combat.forget_spent_projectiles();
 
     // A held block spends stamina at each authored interval and breaks when the pool cannot
     // pay the next charge.

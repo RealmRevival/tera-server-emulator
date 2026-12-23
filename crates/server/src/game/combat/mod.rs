@@ -142,6 +142,8 @@ pub struct CombatState {
     fired_locks: FiredLocks,
     /// Whom a projectile that lies or flies has struck, by the ID of its targeting.
     struck_by: HashSet<(u64, i32, u64)>,
+    /// Until then a held guard that has struck does not start again.
+    guard_rests: Option<tokio::time::Instant>,
     /// GM switch: skills ignore their cooldowns.
     pub no_cooldown: bool,
     /// GM switch (`stfull`): the class resource is never spent.
@@ -156,6 +158,19 @@ pub struct CombatState {
 }
 
 impl CombatState {
+    /// Whether the request being handled fires at `target`, which the lock-on skill picked.
+    fn has_fired_lock(&self, target: u64) -> bool {
+        self.fired_locks.action_id == 0 && self.fired_locks.targets.contains(&target)
+    }
+
+    /// Forgets whom projectiles have struck that will strike nobody any more.
+    fn forget_spent_projectiles(&mut self) {
+        let (hits, placed) = (&self.pending_hits, &self.placed);
+        self.struck_by.retain(|&(by, ..)| {
+            hits.iter().any(|hit| hit.projectile == Some(by)) || placed.iter().any(|it| it.is(by))
+        });
+    }
+
     /// Gives up the scroll being read, if any; nothing has been taken for it yet.
     pub(crate) fn stop_reading(&mut self) {
         self.reading = None;

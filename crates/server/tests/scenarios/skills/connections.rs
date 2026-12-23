@@ -189,3 +189,25 @@ async fn redirect_button_advances_abnormality_combo_chain_and_wraps() {
     drop(client);
     server.await.unwrap();
 }
+
+#[tokio::test]
+async fn a_skill_without_a_cost_takes_that_of_the_button_that_turns_into_it() {
+    // Rotation Combo: only the button names what the first strike costs. The second button turns
+    // into a skill with a cost of its own.
+    let skills = r#"[
+        {"TemplateId":10106,"SkillId":300100,"RedirectSkillId":300110,"MpCost":15,
+         "StageDurationsMs":[300]},
+        {"TemplateId":10106,"SkillId":300110,"StageDurationsMs":[300],"SparesEnemies":true},
+        {"TemplateId":10106,"SkillId":20100,"RedirectSkillId":20110,"MpCost":15,
+         "StageDurationsMs":[300]},
+        {"TemplateId":10106,"SkillId":20110,"MpCost":7,"StageDurationsMs":[300],
+         "SparesEnemies":true}]"#;
+    for (button, cost) in [(300_100, -15), (20_100, -7)] {
+        super::placed::with_mob(5, 300.0, (skills, "[]"), |mut client, _| async move {
+            client.send(super::placed::cast(button)).await;
+            let paid = client.receive_next::<S_PLAYER_CHANGE_MP>().await;
+            assert_eq!(paid.Diff, cost);
+        })
+        .await;
+    }
+}

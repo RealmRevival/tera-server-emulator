@@ -70,21 +70,26 @@ pub(super) fn prepare_cast(
     // only its chains, evasive moves and a lock-on skill firing at its targets may cut in;
     // cancelling unconditionally let queued presses cut Blade Draw and other skills short.
     let now = tokio::time::Instant::now();
+    let resting = visit.combat.guard_rests.is_some_and(|until| now < until)
+        && skill_info
+            .as_ref()
+            .is_some_and(execution::strikes_while_held);
     let locked = visit.combat.active_skill.as_ref().is_some_and(|active| {
         !active.pressed
             && now < active.cancel_at
             && !(!cast.targets.is_empty()
                 && skill_template(active.skill_id) == requested_template_skill)
     });
-    if locked
-        && !evasive
-        && !chains_from_previous(
-            catalog,
-            visit,
-            requested_template_skill,
-            player_skill_id,
-            consumed_abnormality,
-        )
+    if resting
+        || locked
+            && !evasive
+            && !chains_from_previous(
+                catalog,
+                visit,
+                requested_template_skill,
+                player_skill_id,
+                consumed_abnormality,
+            )
     {
         *frames = vec![
             S_CANNOT_START_SKILL {
@@ -118,9 +123,19 @@ pub(super) fn prepare_cast(
             lucky | (crate::damage::Roll::unit(&mut roll) < f64::from(chance))
         })
     };
+    // The first strike of Rotation Combo names no cost, but the button that turns into it does,
+    // as much as the later ones cost (Inferred).
+    let button = catalog
+        .combat
+        .player_skill(template_id, requested_template_skill)
+        .filter(|button| button.redirect_skill_id == player_skill_id);
     let full_mp_cost = skill_info.as_ref().map_or(0, |s| {
+        let own = match button {
+            Some(button) if s.mp_cost == 0 && s.targeting_costs.is_empty() => button.mp_cost,
+            _ => s.mp_cost,
+        };
         visit
-            .abnormality_mp_cost(&s.categories, costs.mp_cost(s.mp_cost))
+            .abnormality_mp_cost(&s.categories, costs.mp_cost(own))
             .max(0)
     });
     let free_mp = full_mp_cost > 0 && lucky(&costs.free_mp);
