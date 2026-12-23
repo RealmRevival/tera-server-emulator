@@ -104,6 +104,8 @@ pub struct HeadlessClient {
     pub item_rules: Vec<S_ENABLE_DISABLE_SELLABLE_ITEM_LIST>,
     /// What the character carried when it entered.
     pub abnormalities: Vec<S_ABNORMALITY_BEGIN>,
+    /// The stances and auras of the character, on or off, as told when it enters the world.
+    pub switches: Vec<S_SWITCH_INFO>,
     fight: Option<Fight>,
     /// When the client sent an attack whose action has not started yet.
     attacking: Option<Instant>,
@@ -143,6 +145,7 @@ impl HeadlessClient {
             recipes: S_ARTISAN_RECIPE_LIST::default(),
             item_rules: Vec::new(),
             abnormalities: Vec::new(),
+            switches: Vec::new(),
             fight: None,
             attacking: None,
             timed: None,
@@ -244,7 +247,13 @@ impl HeadlessClient {
         client.completed = client.receive().await;
         client.journal = client.receive().await;
         client.expect(opcode::S_DAILY_QUEST_COMPLETE_COUNT).await;
-        client.expect(opcode::S_CREST_INFO).await;
+        let mut next = client.read().await;
+        while field_u16(&next, 2).unwrap() == opcode::S_SWITCH_INFO {
+            let told = S_SWITCH_INFO::decode(&next).unwrap();
+            client.switches.push(told);
+            next = client.read().await;
+        }
+        assert_eq!(field_u16(&next, 2).unwrap(), opcode::S_CREST_INFO);
         client.achievements = client.receive().await;
         client.expect(opcode::S_VISITED_SECTION_LIST).await;
         client.expect(opcode::S_LOAD_CLIENT_USER_SETTING).await;

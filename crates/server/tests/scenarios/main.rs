@@ -71,6 +71,7 @@ mod reactions;
 mod resurrection;
 mod services;
 mod skills;
+mod switches;
 mod target_count;
 mod token_merchants;
 mod token_shops;

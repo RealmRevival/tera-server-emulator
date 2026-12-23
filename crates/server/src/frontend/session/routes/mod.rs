@@ -392,6 +392,7 @@ async fn world_visit(
         territory::apply(db.clone(), catalog.clone(), v, None).await?;
         replies.extend(inventory::initial(db.clone(), catalog.clone(), v).await?);
         replies.extend(journal::initial(db.clone(), catalog.clone(), v).await?);
+        replies.extend(v.switch_notices()?);
         replies.extend(crate::handlers::vanguard::enter(db.clone(), catalog, v).await?);
         replies.extend(crate::handlers::glyphs::settle(db.clone(), catalog, v).await?);
         // Push the achievement list on every spawn; the GF window

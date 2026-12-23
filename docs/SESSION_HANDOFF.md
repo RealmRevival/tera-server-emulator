@@ -2,6 +2,9 @@
 
 ## Latest changes
 
+- **2026-12-23 stances and auras go off again (`state/world/switches.rs`, `S_SWITCH_INFO`; no catalog rebuild)**: One button switches a stance or an aura on and off, but the client asks for the second skill only after a packet that no version of this server ever sent. It pressed the first skill again, which renewed the stance or was refused for its cooldown.
+  - A pair is two skills that name each other as next skill where only the first gives an abnormality (`PlayerSkill::switched_off_by`). Whatever begins, renews or ends that abnormality reports the pair, so nothing else has to think of it. The second skill starts at any time.
+  - On desktop, switch the stances of a Warrior and an aura of a Mystic on and off, also after a teleport, a death and a login, and watch whether the button changes.
 - **2026-12-23 crafting (`handlers/crafting.rs`, `crafting.rs` in the database crate, `cache/recipes.rs`, `schemas/crafting.prot`, `crafting/*.tsv`; catalog format 134: the launcher rebuilds it on the next start, or run `build-catalog`; databases keep working and get two new tables)**: Designs teach recipes, the crafting window lists them, and work of ten seconds turns materials and production points into goods, proficiency and experience. 192 of the 218 recipes can be learned and made, 72 of them after a proficiency test.
   - Materials, points and goods change in one transaction at the end; until then nothing is lost. The bag needs room for the usual and the exceptional result, whichever comes. Walking, another action, death or a flight ends the work.
   - Craft shops sell the 89 designs for Mahtnan's gear, scrolls and jewel at GF's prices (**Inferred** from "Source: ... Craft Shop" in GF's tooltips; 30,000 to 800,000 gold for gear).

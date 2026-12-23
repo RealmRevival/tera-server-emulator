@@ -844,6 +844,17 @@ impl PlayerSkill {
     pub fn is_charge(&self) -> bool {
         self.is_held && self.hit_on_release
     }
+
+    /// The abnormality that `off` ends when the two switch it on and off, like a stance or an
+    /// aura: they name each other as next skill, and only this one gives something. Steps of a
+    /// combo may name each other too, but give nothing.
+    pub fn switched_off_by(&self, off: &Self) -> Option<u32> {
+        let given = self.self_abnormalities.first()?;
+        (self.next_skill_id == off.skill_id
+            && off.next_skill_id == self.skill_id
+            && off.self_abnormalities.is_empty())
+        .then_some(given.abnormality_id)
+    }
 }
 
 /// `Targeting@method` of a summon order.

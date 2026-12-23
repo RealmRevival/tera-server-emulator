@@ -8,7 +8,7 @@ pub(super) fn stage_delay_ms(stage_durations: &[i32], stage_index: usize) -> u64
     raw.clamp(1, 60_000) as u64
 }
 
-pub(super) fn encode_action_skill_id(skill_id: u32) -> u64 {
+pub(crate) fn encode_action_skill_id(skill_id: u32) -> u64 {
     (1u64 << 28) | u64::from(skill_id & SKILL_TEMPLATE_MASK as u32)
 }
 

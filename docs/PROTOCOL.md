@@ -299,6 +299,10 @@ The steps for **To Soothe a Crying Child** grant the damaged doll and sewing kit
 - An abnormality without a time limit is sent with a duration of 2,147,483,647 ms.
 - After `S_SPAWN_ME` the server sends `S_ABNORMALITY_BEGIN` for every running abnormality with its remaining time and stacks, on login and after each teleport. `S_ABNORMALITY_END` for those that ran out while the client was loading comes just before; between `S_LOAD_TOPO` and `C_LOAD_TOPO_FIN` no abnormality frames are sent.
 
+## Stances and auras with one button (2026-12-23)
+
+`S_SWITCH_INFO` (`53392`, 21 bytes) carries the skill that switches something on (`u64` at +4), the one that switches it off (`u64` at +12), both as action skill IDs, and at +20 a byte that is 1 while it is on. The client keeps the pair while that byte is 1. A press on the first skill then sends `C_START_SKILL` for the second one; without the packet it always sends the first. Read from the client's handler and its key handling; no desktop run has confirmed it.
+
 ## Resisted abnormalities (2026-12-22)
 
 - `S_ABNORMALITY_FAIL` (`39621`) tells an attacker that its abnormality did not land: `uint64 Target`, `uint32 Id`, `uint16 Reason` (1 a stronger one runs, 2 resisted, 3 immune), `bool WithoutTarget`. The GF client shows one message for 3 and another for every other reason; the flag selects one that names only the abnormality. The server always sends it false.

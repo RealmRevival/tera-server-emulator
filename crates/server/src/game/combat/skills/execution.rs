@@ -274,6 +274,7 @@ fn apply_cast_abnormalities(
     if skill_info.is_some_and(|skill| skill.is_held) {
         frames.extend(visit.charging_started(categories)?);
     }
+    frames.extend(visit.nothing_to_switch_off(player_skill_id)?);
     // A catalog without start abnormalities still knows those that connections need.
     let start = skill_info.map_or(&[][..], |skill| skill.start_abnormalities.as_slice());
     let connection = skill_info

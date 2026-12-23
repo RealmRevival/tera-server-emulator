@@ -400,6 +400,26 @@ mod tests {
     use super::*;
 
     #[test]
+    fn only_a_pair_that_gives_something_once_is_a_switch() {
+        let skills: Vec<PlayerSkill> = serde_json::from_str(
+            r#"[{"TemplateId":10101,"SkillId":80100,"NextSkillId":80150,
+                 "SelfAbnormalities":[{"DelayMs":455,"AbnormalityId":100100}]},
+                {"TemplateId":10101,"SkillId":80150,"NextSkillId":80100},
+                {"TemplateId":10101,"SkillId":190100,"NextSkillId":190101},
+                {"TemplateId":10101,"SkillId":190101,"NextSkillId":190100}]"#,
+        )
+        .unwrap();
+        let [on, off, strike, second] = skills.as_slice() else {
+            unreachable!()
+        };
+        assert_eq!(on.switched_off_by(off), Some(100_100));
+        assert_eq!(off.switched_off_by(on), None);
+        assert_eq!(on.switched_off_by(second), None);
+        // Two steps of a combo that name each other.
+        assert_eq!(strike.switched_off_by(second), None);
+    }
+
+    #[test]
     fn a_learned_skill_opens_all_it_leads_to_but_no_projectile() {
         let skills: Vec<PlayerSkill> = serde_json::from_str(
             r#"[{"TemplateId":10101,"SkillId":10100,"NextSkillId":10101,"Opens":[10110,10120]},

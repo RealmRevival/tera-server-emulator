@@ -26,27 +26,12 @@ fn is_chain_marker_abnormality(
         })
 }
 
-/// Whether `off` ends what `on` has switched on, a stance or an aura: the two skills lead to each
-/// other, and the character still has what `on` gives.
-fn switched_on(
-    visit: &Visit,
-    on: &tera_datacenter::PlayerSkill,
-    off: &tera_datacenter::PlayerSkill,
-) -> bool {
-    on.next_skill_id == off.skill_id
-        && off.next_skill_id == on.skill_id
-        && on
-            .self_abnormalities
-            .iter()
-            .any(|given| visit.has_abnormality(given.abnormality_id))
-}
-
 /// The button through which the character may start `skill` now, a skill that nobody learns.
 ///
 /// It is a further step of a chain. Either its button would play it if pressed, and then it costs
 /// what the button costs. Or the running skill, or one that has just ended, leads to it by a way
 /// whose condition the server does not know; then it counts as a button of its own. So does the
-/// skill that ends a stance or an aura, for as long as that lasts.
+/// skill that switches a stance or an aura off, at any time and also when nothing is on.
 pub(in crate::game::combat) fn opened_by(
     catalog: &RuntimeCatalog,
     visit: &Visit,
@@ -71,7 +56,7 @@ pub(in crate::game::combat) fn opened_by(
         && buttons
             .chain(visit.unlocked_skills())
             .filter_map(known)
-            .any(|on| switched_on(visit, on, off))
+            .any(|on| on.switched_off_by(off).is_some())
     {
         return Some(skill);
     }

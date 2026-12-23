@@ -172,17 +172,6 @@ async fn an_aura_ends_for_all_when_it_is_switched_off_or_makes_room() {
     tokio::time::sleep(Duration::from_secs(3)).await;
     cast(&mut alice, OFF).await;
     assert_eq!(next(&mut boris, 2).await, (false, EFFECT));
-    // Nothing is left to switch off.
-    let again = C_START_SKILL {
-        SkillId: action(OFF),
-        X: AT[0],
-        Y: AT[1],
-        Z: AT[2],
-        ..Default::default()
-    };
-    alice.send(again).await;
-    let refused = alice.receive_next::<S_CANNOT_START_SKILL>().await;
-    assert_eq!(refused.SkillId, action(OFF));
     drop((alice, boris));
     server.await.unwrap();
 }

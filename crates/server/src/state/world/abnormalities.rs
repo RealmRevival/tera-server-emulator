@@ -141,6 +141,7 @@ impl Visit {
         self.broadcast_space_except(&frame);
         self.publish_party_buffs()?;
         frames.push(frame);
+        frames.extend(self.switch_changed(id, true)?);
         let stamina = catalog.abnormality_stamina_on_begin(id, self.stamina().1);
         frames.extend(self.change_stamina(stamina)?);
         frames.extend(self.start_linked_abnormalities(id, true, depth)?);
@@ -221,6 +222,7 @@ impl Visit {
             deadline
         };
         frames.push(self.abnormality_refresh(id, until)?);
+        frames.extend(self.switch_changed(id, true)?);
         self.publish_party_buffs()?;
         if self.abnormality_changes_stats(id) {
             if linked || changed || self.abnormality_stacks(id) != before {
@@ -1066,6 +1068,7 @@ impl Visit {
             .encode()?;
             self.broadcast_space_except(&frame);
             frames.push(frame);
+            frames.extend(self.switch_changed(*id, false)?);
         }
         self.publish_party_buffs()?;
         if ended

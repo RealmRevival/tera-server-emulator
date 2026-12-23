@@ -14,7 +14,8 @@ pub use skills::{Reading, ScrollEffect, play_item_skill, read_scroll, settle_blo
 mod costs;
 mod effects;
 mod reactions;
-use effects::{compute_hp_level, dist_sq, encode_action_skill_id, is_valid_coord, stage_delay_ms};
+pub(crate) use effects::encode_action_skill_id;
+use effects::{compute_hp_level, dist_sq, is_valid_coord, stage_delay_ms};
 pub use reactions::reacted;
 pub(crate) use skills::{Motion, change_cooldowns, close_chains, reset_cooldowns, show_cooldowns};
 

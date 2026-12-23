@@ -483,6 +483,14 @@ packet S_SKILL_CATEGORY {
     float Unk = 0.0f;
 }
 
+# A skill that switches a stance or an aura on (+4), the one that switches it off (+12) and
+# whether it is on (+20).
+packet S_SWITCH_INFO {
+    uint64 On;
+    uint64 Off;
+    bool Active;
+}
+
 # Lock-on targeting (GF 115.02: target at +4, a 32-bit value at
 # +12 and the skill at +16 of the 24-byte request). The reply repeats them with a result.
 packet C_CAN_LOCKON_TARGET {
