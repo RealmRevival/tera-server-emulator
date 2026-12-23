@@ -193,6 +193,7 @@ Everything below passes headless or encrypted loopback tests but has not been co
 
 ## Combat and NPC behavior
 
+- [ ] Allied villagers who can die (`NpcData@invincible="false"`, 1,837 kinds) and come back, instead of a floor of one HP for every villager. The soldiers `51:5011` and `51:5021` wait for it. **Inferred:** what they kill counts for no player.
 - [ ] Remaining aggro rules: shared hate lists (`aggroShareGroupId`, semantics not yet traced), and territory sharing (`aggroSendToTerritory`, about 70 templates). Walls and hills hide players from NPCs. Party sharing is in place; `aggroIgnoreClanName` is unused.
 - [ ] Remaining anger rules: the template abnormalities applied on entering and leaving anger mode and anger on counter-flee. `onChangeAngerMode` and party-death anger are in place.
 - [ ] The remaining AI terms (63 of 90,005 works, 26 of them disabled with a bare `0`): `GetReactionGageRatio`, NPC skill-category selectors and reaction-gauge selectors; abnormality stacks for the `...AbnormalCount` selectors; the skill's minimum range for `PcTargetByDirectionEx`. Reaction selectors accept any reaction kind, since only push and air reactions are modelled.

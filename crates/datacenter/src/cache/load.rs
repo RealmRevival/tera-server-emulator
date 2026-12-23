@@ -96,22 +96,25 @@ impl RuntimeCatalog {
             close_button: Option<String>,
         }
         let items = ItemCatalog::from_cache(directory)?;
-        let document_texts =
-            read_json::<Vec<Dialogue>>(&directory.join("villager_dialogues.json"))?
-                .into_iter()
-                .filter(|d| {
-                    d.hunting_zone_id == 0
-                        && d.text_id != 0
-                        && items.category(d.template_id) == Some("document")
-                })
-                .map(|d| {
-                    let page = DocumentPage {
-                        text_id: d.text_id,
-                        close_button: d.close_button,
-                    };
-                    (d.template_id, page)
-                })
-                .collect();
+        let mut speakers = HashSet::new();
+        let mut document_texts = HashMap::new();
+        for text in read_json::<Vec<Dialogue>>(&directory.join("villager_dialogues.json"))? {
+            let Ok(hunting_zone_id) = u16::try_from(text.hunting_zone_id) else {
+                continue;
+            };
+            if hunting_zone_id != 0 {
+                speakers.insert(QuestNpc {
+                    hunting_zone_id,
+                    template_id: text.template_id,
+                });
+            } else if text.text_id != 0 && items.category(text.template_id) == Some("document") {
+                let page = DocumentPage {
+                    text_id: text.text_id,
+                    close_button: text.close_button,
+                };
+                document_texts.insert(text.template_id, page);
+            }
+        }
         #[derive(Deserialize)]
         #[serde(rename_all = "PascalCase")]
         struct ServiceRow {
@@ -191,6 +194,7 @@ impl RuntimeCatalog {
             guild_rules: guild_rules(&directory.join("guild_rules.json"))?,
             workshop: Default::default(),
             document_texts,
+            speakers,
             villager_services,
             items,
             combat: CombatCatalog::from_cache(directory)?,

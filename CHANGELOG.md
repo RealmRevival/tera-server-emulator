@@ -5,7 +5,6 @@ All notable changes to the TERA emulator. The format follows [Keep a Changelog](
 ## [Unreleased]
 
 ### Added
-- Towns are inhabited: over 700 merchants, bankers, brokers, trainers and travel guides stand where they belong, and every large map sells potions.
 - 67 side quests from level 10 to 65 have their givers, who stood nowhere before.
 - Archers, priests and mages among the monsters shoot.
 - Frost Flower gear can be enchanted up to +12. Bosses in six dungeons from level 65 on drop the materials, along with skill scrolls and accessory chests, and Golran in Highwatch sells the lotus.
@@ -13,13 +12,15 @@ All notable changes to the TERA emulator. The format follows [Keep a Changelog](
 - Mythical Frost Flower gear can be crafted; its pollen is what the last three steps of enchanting take.
 - Bosses bring helpers and objects to set places of their dungeon with their skills, among them Koleogg with the coloured stones and the mages before Gorgoth.
 - Objects in dungeons do something when they break: barrels burst, and crystals and buff stones give their effect to whoever is near. About 240 more of them stand in 18 dungeons.
-- Guards, travellers, workers and animals fill towns and roads: over 2,400 people who stood nowhere before.
+- Guards, travellers, workers and animals fill towns and roads: about 2,300 people who stood nowhere before.
+- Towns are inhabited: over 700 merchants, bankers, brokers, trainers and travel guides stand where they belong, and every large map sells potions.
 
 ### Fixed
 - Trainers open the window for learning skills.
 - Find Weakness of the Archer shows the weak side of a monster, and a charged arrow or Thunderbolt from there strikes harder.
 - Kaia's Soul, Mahtnan and Frost Flower gear counts with its real strength for the item level. The gear from the level 65 quest "The Well-meaning Barakas" now opens dungeons and Vanguard requests.
 - Hits no longer arrive late while the server is busy saving.
+- Villagers with nothing to say no longer open an empty window, and untranslated names are no longer shown.
 
 ## [0.6.0-alpha] - 2026-12-23
 

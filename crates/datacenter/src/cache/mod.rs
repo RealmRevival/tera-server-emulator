@@ -266,6 +266,8 @@ pub struct RuntimeCatalog {
     gathering_nodes: HashMap<i32, Vec<GatheringNode>>,
     quest_actors: Vec<QuestActor>,
     document_texts: HashMap<u32, DocumentPage>,
+    /// Who has something to say in the client's own texts.
+    speakers: HashSet<QuestNpc>,
     villager_services: HashMap<QuestNpc, u16>,
     quests_by_npc: HashMap<QuestNpc, Vec<i32>>,
     /// Whom some quest task sends the player to.

@@ -1658,3 +1658,45 @@ async fn an_object_casts_its_last_skill_before_it_is_gone() {
     drop(client);
     server.await.unwrap();
 }
+
+/// Only the client's texts say who talks: a click on anybody else opens no empty window.
+#[tokio::test]
+async fn a_villager_without_a_dialogue_stays_silent() {
+    let temp = tempfile::tempdir().unwrap();
+    let db = test_store(&temp.path().join("test.db"));
+    for (file, data) in [
+        (
+            "npcs.tsv",
+            "huntingZoneId\ttemplateId\tshapeId\tlevel\tmaxHp\tscale\tvillager\tname\n\
+             599\t121\t100\t1\t5000\t1.0\t1\tGuide\n\
+             599\t122\t100\t1\t5000\t1.0\t1\tGuard\n",
+        ),
+        (
+            "spawns.tsv",
+            "continent_id\thunting_zone_id\ttemplate_id\tx\ty\tz\n\
+             5\t599\t121\t16290.0\t1253.0\t-4410.0\n\
+             5\t599\t122\t16230.0\t1253.0\t-4410.0\n",
+        ),
+        (
+            "villager_dialogues.json",
+            r#"[{"HuntingZoneId":599,"TemplateId":121,"TextId":1}]"#,
+        ),
+    ] {
+        std::fs::write(temp.path().join(file), data).unwrap();
+    }
+    let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
+    let (address, server) = host_test_world(db, catalog, None, 1).await;
+    let mut client = TestClient::connect(address, "first", 1).await;
+    let mut ids = std::collections::HashMap::new();
+    while ids.len() < 2 {
+        let npc = client.receive_next::<S_SPAWN_NPC>().await;
+        ids.insert(npc.TemplateId, npc.GameId);
+    }
+    // The first dialog after both clicks is the one of the guide.
+    client.send(C_NPC_CONTACT { GameId: ids[&122] }).await;
+    client.send(C_NPC_CONTACT { GameId: ids[&121] }).await;
+    let dialog = client.receive_next::<S_DIALOG>().await;
+    assert_eq!((dialog.GameId, dialog.Key1), (ids[&121], 121));
+    drop(client);
+    server.await.unwrap();
+}

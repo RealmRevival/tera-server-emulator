@@ -152,6 +152,12 @@ impl RuntimeCatalog {
         self.villager_services.get(&npc).copied().unwrap_or(0)
     }
 
+    /// Whether the client has a dialogue for `npc`. A catalog without any dialogues does not know
+    /// who is silent, so there everybody speaks.
+    pub fn speaks(&self, npc: QuestNpc) -> bool {
+        self.speakers.is_empty() || self.speakers.contains(&npc)
+    }
+
     /// Zone-zero villager pages are addressed by the document item template.
     /// The letter or note the player reads by using the item.
     pub fn document_page(&self, item: u32) -> Option<&DocumentPage> {

@@ -39,7 +39,7 @@ impl SpawnedNpc {
             Target: self.aggro_target.map_or(0, game_id),
             WalkSpeed: self.walk_speed(),
             RunSpeed: self.run_speed(),
-            NpcName: self.template.name.clone(),
+            NpcName: shown_name(&self.template.name),
             SpawnScript: self.template.spawn_script_id,
             Owner: self
                 .player_owner
@@ -47,6 +47,17 @@ impl SpawnedNpc {
                 .map_or(0, |owner| game_id(owner.char_id)),
             ..Default::default()
         }
+    }
+}
+
+/// The name over the head of an NPC. Whoever has none in the client's own table carries the
+/// Korean one of the developers in the catalog, which is not meant for players: none is shown.
+fn shown_name(name: &str) -> String {
+    let hangul = |c| matches!(c, '\u{1100}'..='\u{11ff}' | '\u{3130}'..='\u{318f}' | '\u{ac00}'..='\u{d7a3}');
+    if name.contains(hangul) {
+        String::new()
+    } else {
+        name.to_owned()
     }
 }
 
@@ -477,5 +488,17 @@ impl NpcRegistry {
                 ));
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::shown_name;
+
+    #[test]
+    fn a_name_of_the_developers_is_not_shown() {
+        assert_eq!(shown_name("Jerad"), "Jerad");
+        assert_eq!(shown_name("\u{ACBD}\u{BE44}\u{BCD1} 2"), "");
+        assert_eq!(shown_name(""), "");
     }
 }
