@@ -158,6 +158,7 @@ pub(super) async fn complete_quest(
     let item_changes = reward_item_changes(reward, class);
     let gained_exp = reward.exp.max(0);
     let money_reward = reward.money.max(0);
+    let polishing_exp = reward.skill_polishing_exp;
     let previous_level = visit.character().Level;
     // A repeatable quest pays its reward and restarts at its first task.
     let repeat = quest
@@ -231,6 +232,7 @@ pub(super) async fn complete_quest(
             let effects = QuestEffects {
                 items,
                 progression: Some(progression),
+                polishing_exp,
                 ..Default::default()
             };
             db.repeat_quest_at_step(owner, quest_id, row.step, &effects, restart, limit)
@@ -243,6 +245,7 @@ pub(super) async fn complete_quest(
                 &QuestEffects {
                     items,
                     progression: Some(progression),
+                    polishing_exp,
                     ..Default::default()
                 },
                 &follow_ups,
@@ -288,6 +291,9 @@ pub(super) async fn complete_quest(
         money_reward,
         gained_exp,
     )?);
+    if polishing_exp > 0 {
+        frames.extend(crate::handlers::polishing::gained(&catalog, visit).await?);
+    }
     for change in reward_item_changes(reward, class) {
         if change.amount > 0 {
             frames.push(crate::combat::loot::loot_item_popup(
@@ -358,6 +364,7 @@ pub(crate) async fn force_complete_quest(
         .collect();
     let gained_exp = reward.exp.max(0);
     let money = reward.money.max(0);
+    let polishing_exp = reward.skill_polishing_exp;
     let progression = with_database(db.clone(), move |db| {
         let current = db
             .progression(owner)
@@ -377,6 +384,7 @@ pub(crate) async fn force_complete_quest(
         let effects = QuestEffects {
             items,
             progression: Some(progression),
+            polishing_exp,
             ..Default::default()
         };
         let completed = db
@@ -399,6 +407,9 @@ pub(crate) async fn force_complete_quest(
     );
     let mut frames = visit.apply_progression(progression, gained_exp)?;
     frames.extend(crate::quests::effects::reward_messages(money, gained_exp)?);
+    if polishing_exp > 0 {
+        frames.extend(crate::handlers::polishing::gained(&catalog, visit).await?);
+    }
     if visit.character().Level > previous_level {
         frames.extend(journal::skills(db.clone(), catalog.clone(), visit).await?);
     }
@@ -411,6 +422,7 @@ pub(super) fn final_reward(quest: &JournalQuest, ending: i32) -> &QuestReward {
     static EMPTY: QuestReward = QuestReward {
         exp: 0,
         money: 0,
+        skill_polishing_exp: 0,
         items: Vec::new(),
     };
     quest.final_reward_at(ending).unwrap_or(&EMPTY)

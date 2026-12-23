@@ -13,7 +13,7 @@
 
 use std::{io, time::Instant};
 
-use tera_assets::constant;
+use tera_assets::{PolishingSource, constant};
 use tera_datacenter::ItemCatalog;
 use tera_protocol::packets::C_PARTY_LOOTING_METHOD;
 
@@ -210,6 +210,16 @@ impl Directory {
                 Pickup::Gone(drop)
             });
         }
+        if let Some(gives) = tera_assets::skill_polishing_item(drop.item_id)
+            .filter(|gives| gives.source == PolishingSource::Party)
+        {
+            // Everybody in range gets all of it, not a part.
+            for member in near.iter().filter(|member| member.id != looter) {
+                let gained = WorkEvent::PolishingExp(gives.of(drop.amount));
+                let _ = member.work_mailbox.try_send(gained);
+            }
+            return Ok(Pickup::Take(drop));
+        }
         if items.pickup_effect(drop.item_id).is_some() {
             return Ok(Pickup::Take(drop));
         }
@@ -386,6 +396,40 @@ mod tests {
         assert_eq!(share_of(&rule, &items, 3), Share::Picker);
         rule.MethodLoot = 2;
         assert!(!is_valid(&rule));
+    }
+
+    #[test]
+    fn party_experience_reaches_everybody_in_range() {
+        let mut online = Online::default();
+        let mut parties = Directory::default();
+        let mut inboxes = Vec::new();
+        for (id, x) in [(1, 0.0), (2, 2_999.0), (3, 3_001.0)] {
+            let (mut player, _, work) = crate::party::testing::player(id);
+            player.x = x;
+            inboxes.push(work);
+            online.players.insert(id, player);
+        }
+        let [alice, boris, clara] = [1, 2, 3].map(|id| online.players[&id].clone());
+        parties.gm_make_party(alice, vec![boris, clara]).unwrap();
+        let drop = LootDrop {
+            game_id: 9,
+            space: crate::npcs::WorldSpace::Shared(5),
+            item_id: 209_721,
+            amount: 3,
+            xyz: [0.0; 3],
+            owners: parties.drop_owners(1, &[1, 2, 3]),
+            owner_game_id: 1,
+            reserved_until: Instant::now() + std::time::Duration::from_secs(60),
+            expires_at: Instant::now(),
+        };
+        let taken = parties.pick_up(&online, &items(), 1, drop).unwrap();
+        assert!(matches!(taken, Pickup::Take(_)), "the finder gets it too");
+        let gives = tera_assets::skill_polishing_item(209_721).unwrap();
+        let got = inboxes.iter_mut().map(|inbox| match inbox.try_recv() {
+            Ok(WorkEvent::PolishingExp(exp)) => exp,
+            _ => 0,
+        });
+        assert_eq!(got.collect::<Vec<_>>(), [0, 3 * gives.exp, 0]);
     }
 
     #[test]

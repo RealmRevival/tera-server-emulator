@@ -155,6 +155,14 @@ impl CombatState {
         self.active_skill.as_ref().map(|active| active.skill_id)
     }
 
+    /// Whether a cooldown of the skill `id` runs.
+    pub(crate) fn cooling(&self, id: u32) -> bool {
+        let now = Instant::now();
+        self.skill_cooldowns
+            .get(&id)
+            .is_some_and(|queue| queue.iter().any(|&ready| ready > now))
+    }
+
     /// Forgets every running skill cooldown and returns the client skill IDs to reset.
     pub fn reset_cooldowns(&mut self) -> Vec<u64> {
         self.shared_cooldowns.clear();

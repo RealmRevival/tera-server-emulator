@@ -19,16 +19,17 @@ use aes::{
     cipher::{BlockEncrypt, KeyInit},
 };
 pub use cache::{
-    AbnormalityStackTrigger, AbnormalityTick, Achievement, AchievementCondition, Aura,
+    AbnormalityStackTrigger, AbnormalityTick, Achievement, AchievementCondition, Aura, Barrier,
     BranchOption, Companion, CompanionTemplate, Companions, ConditionalPassive, CooldownCut,
     Decomposition, EncounterSpawn, FixedOutput, FlightPath, FlightStage, FlightStep, FollowUp,
     FollowUpTime, GuildRules, HitRestore, HpChange, JournalQuest, JournalTask, LearnableSkill,
-    OptionChanges, OptionToken, PassiveRegeneration, PassiveTrigger, QuestNpc, QuestPosition,
-    QuestReward, QuestRewardItem, QuestWorkObject, Rebirth, ReceivedAbnormality, Reflection,
-    RuntimeCatalog, ShopCatalogItem, SkillCosts, SkillEffect, StatEffect, StatLink, SummonBonus,
-    TaskKind, TeleportCondition, TeleportDestination, TickResource, TokenGroup, TokenKind,
-    VILLAGER_SERVICE_BANKER, VILLAGER_SERVICE_MERCHANT, VILLAGER_SERVICE_SKILL_TRAINER,
-    VillageArrival, WorkNpcSpawn, WorkOutcome, WornItem, current_ranks, skill_rank_key,
+    OptionChanges, OptionToken, PassiveRegeneration, PassiveTrigger, PolishingEffect,
+    PolishingScroll, QuestNpc, QuestPosition, QuestReward, QuestRewardItem, QuestWorkObject,
+    Rebirth, ReceivedAbnormality, Reflection, RuntimeCatalog, ShopCatalogItem, SkillCosts,
+    SkillEffect, SkillPolishing, StatEffect, StatLink, SummonBonus, TaskKind, TeleportCondition,
+    TeleportDestination, TickResource, TokenGroup, TokenKind, VILLAGER_SERVICE_BANKER,
+    VILLAGER_SERVICE_MERCHANT, VILLAGER_SERVICE_SKILL_TRAINER, VillageArrival, WorkNpcSpawn,
+    WorkOutcome, WornItem, current_ranks, skill_rank_key,
 };
 pub use combat::{
     AbnormalityLanding, AreaHpChange, AreaReaction, BodyReaction, ChargeStage, CombatCatalog,

@@ -482,17 +482,17 @@ packet C_CANCEL_LOCKON_TARGET {
     uint64 SkillId;
 }
 
-# Skill advancement (GF 115.02): option entries are 13 bytes with their links,
-# level entries 12 bytes.
+# Skill polishing, "skill advancement" in the client (GF 115.02): option entries are 13 bytes with
+# their links, level entries 12 bytes. The effect is the ID of the option or of the level reached.
 struct SkillPolishingOption {
-    int32 Skill;
-    int32 Option;
+    int32 Polishing;
+    int32 Effect;
     bool Active;
 }
 
 struct SkillPolishingLevel {
-    int32 Skill;
-    int32 Level;
+    int32 Polishing;
+    int32 Effect;
 }
 
 packet S_RP_SKILL_POLISHING_LIST {
@@ -500,15 +500,58 @@ packet S_RP_SKILL_POLISHING_LIST {
     array<SkillPolishingLevel> Levels;
 }
 
-# Three 32-bit values, then the experience and the thresholds of the previous and current level.
-# The advancement level is third; the first two values are unnamed.
+# Points left and earned, the level, and the total experience with the totals where the level
+# begins and ends. The client announces gained experience and points itself from two of these.
 packet S_RP_SKILL_POLISHING_EXP_INFO {
-    int32 Unk1 = 0;
-    int32 Unk2 = 0;
-    int32 Level = 1;
+    int32 PointsLeft = 0;
+    int32 PointsEarned = 0;
+    int32 Level = 0;
     int64 Exp = 0;
     int64 PreviousLevelExp = 0;
-    int64 NextLevelExp = 0;
+    int64 NextLevelExp = 1;
+}
+
+# 16 bytes. Material: 1 pays money and materials, 2 a scroll and materials, 3 a scroll alone.
+packet C_RQ_SKILL_POLISHING_UNLOCK_OPTION {
+    int32 Polishing;
+    int32 Effect;
+    int32 Material;
+}
+
+# 24 bytes.
+packet C_RQ_SKILL_POLISHING_UPGRADE_LEVEL {
+    pad<8> Prefix;
+    int32 Polishing;
+    int32 Effect;
+    int32 Material;
+}
+
+# 21 bytes; an inactive one turns the option off.
+packet C_RQ_SKILL_POLISHING_CHANGE_OPTION {
+    pad<8> Prefix;
+    int32 Polishing;
+    int32 Effect;
+    bool Active;
+}
+
+packet S_RP_SKILL_POLISHING_UNLOCK_OPTION {
+    int32 Polishing;
+    int32 Effect;
+}
+
+packet S_RP_SKILL_POLISHING_UPGRADE_LEVEL {
+    int32 Polishing;
+    int32 Effect;
+}
+
+packet S_RP_SKILL_POLISHING_CHANGE_OPTION {
+    int32 Polishing;
+    int32 Effect;
+}
+
+# The effect of a new skill polishing level on a player.
+packet S_NOTIFY_USER_SKILL_POLISHING_LEVEL_UP {
+    uint64 GameId;
 }
 
 # Class enhancement (GF 115.02): the client reads one linked array of three 32-bit values per

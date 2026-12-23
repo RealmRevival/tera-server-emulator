@@ -134,10 +134,11 @@ impl Visit {
     /// before abnormalities.
     pub(crate) fn base_stat_sheet(&self) -> StatSheet {
         let mut sheet = self.class_stat_sheet();
+        let level = self.character().Level;
         let passives: Vec<_> = self
             .passivities(Vec::new())
             .into_iter()
-            .filter_map(|id| self.catalog.passive_stat_effect(id))
+            .filter_map(|id| self.catalog.passive_stat_effect(id, level))
             .collect();
         sheet.apply_passives(&passives);
         sheet
@@ -184,7 +185,7 @@ impl Visit {
     }
 
     /// Running abnormalities with their end and stacks, in ID order.
-    fn running_abnormalities(
+    pub(crate) fn running_abnormalities(
         &self,
     ) -> impl Iterator<Item = (u32, tokio::time::Instant, u32)> + use<> {
         let now = tokio::time::Instant::now();
@@ -355,6 +356,7 @@ impl Visit {
                 .filter_map(|id| i32::try_from(id).ok())
                 .chain(crests)
                 .chain(self.stat_inputs.passives.iter().copied())
+                .chain(self.stat_inputs.polishing_passives.iter().copied())
                 .chain(self.combat.gm_passivities.iter().copied()),
         )
     }
@@ -370,12 +372,60 @@ impl Visit {
         );
         self.passivities(crests)
             .into_iter()
-            .filter(|&id| {
-                self.catalog
-                    .passivity_needs(id)
-                    .is_none_or(|needed| self.abnormalities.active.contains_key(&needed))
-            })
+            .filter(|&id| self.passivity_awake(id))
             .collect()
+    }
+
+    /// The character carries the stance or buff passivity `id` needs, if any.
+    fn passivity_awake(&self, id: i32) -> bool {
+        self.catalog
+            .passivity_needs(id)
+            .is_none_or(|needed| self.abnormalities.active.contains_key(&needed))
+    }
+
+    /// Skill polishing experience, levels and options.
+    pub(crate) fn polishing(&self) -> &tera_database::PolishingState {
+        &self.stat_inputs.polishing
+    }
+
+    /// Passivities of the reached polishing levels and the active options.
+    pub(crate) fn polishing_passives(&self) -> &[i32] {
+        &self.stat_inputs.polishing_passives
+    }
+
+    /// The skills that the active polishing options put in place of learned ones, whether or not
+    /// the character carries the buff some of them need.
+    pub(crate) fn unlocked_skills(&self) -> impl Iterator<Item = u32> + '_ {
+        self.stat_inputs
+            .polishing_passives
+            .iter()
+            .filter_map(|&id| self.catalog.replacement_skill(id))
+    }
+
+    /// Whether the active polishing options let the character use `skill`: a skill that replaces
+    /// another one needs its option, the replaced one gives way to it, and an option may forbid
+    /// other skills.
+    pub(crate) fn polishing_allows(&self, skill: u32, categories: &[i32]) -> bool {
+        let passives = &self.stat_inputs.polishing_passives;
+        let replacing = self.catalog.replacement_passivities(skill);
+        let unlocked = replacing.is_empty()
+            || replacing
+                .iter()
+                .any(|id| passives.contains(id) && self.passivity_awake(*id));
+        let replaced = passives
+            .iter()
+            .any(|&id| self.catalog.passivity_replaces(id, skill) && self.passivity_awake(id));
+        unlocked && !replaced && !self.catalog.passive_skill_ban(passives, categories)
+    }
+
+    /// Whether `skill` is on cooldown.
+    pub(crate) fn skill_cooling(&self, skill: u32) -> bool {
+        let info = self
+            .catalog
+            .combat
+            .skill_cooldown(self.template_id(), skill);
+        self.combat
+            .cooling(info.map_or(skill, |info| info.skill_id))
     }
 
     /// Passivities of passive skills, equipped items and usable crests that scale damage under

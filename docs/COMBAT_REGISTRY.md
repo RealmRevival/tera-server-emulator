@@ -14,7 +14,7 @@ Coverage weighted by how often each kind appears in the game data: a common abno
 
 ## Abnormality effect types
 
-Implemented: **59** / 213 total authored types (63 catalogued in `AbnormalityEffectType`).
+Implemented: **59** / 213 total authored types (66 catalogued in `AbnormalityEffectType`).
 
 | ID | Variant | Status |
 | ---: | :--- | :--- |
@@ -60,16 +60,19 @@ Implemented: **59** / 213 total authored types (63 catalogued in `AbnormalityEff
 | `223` | `ApplyAbnormality` | Implemented |
 | `226` | `PartyAura` | Implemented |
 | `227` | `Shield` | Implemented |
+| `228` | `ManaBarrier` | Missing |
 | `229` | `Rebirth` | Implemented |
 | `230` | `SkillMpCost` | Implemented |
 | `234` | `CategoryImmunity` | Implemented |
 | `235` | `SkillAttackSpeed` | Implemented |
 | `237` | `CrystalWard` | Implemented |
+| `239` | `SkillStaminaCost` | Missing |
 | `241` | `Marker` | Implemented |
 | `245` | `Immunity` | Implemented |
 | `248` | `StackTrigger` | Implemented |
 | `249` | `CrystalImmunity` | Implemented |
 | `264` | `Companion` | Implemented |
+| `316` | `StrikeFromBehind` | Missing |
 | `335` | `AwakeningStat` | Missing |
 | `1001` | `PhysicalAttack` | Implemented |
 | `1002` | `MagicalAttack` | Implemented |

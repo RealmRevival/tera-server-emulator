@@ -61,6 +61,7 @@ pub(super) fn player(id: i32, zone: i32, visible: HashSet<u64>) -> Player {
         pending_despawns: Vec::new(),
         visible_npcs: visible,
         shield: 0,
+        barrier: Default::default(),
         damage_guard: Default::default(),
         flying: false,
         reaction: None,

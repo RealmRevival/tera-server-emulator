@@ -38,6 +38,10 @@ pub(super) fn read_reward(compensation: Node<'_>) -> io::Result<Option<QuestRewa
         return Ok(Some(QuestReward {
             exp: reward.number::<i64>("exp")?.unwrap_or(0).max(0),
             money: reward.number::<i64>("gold")?.unwrap_or(0).max(0),
+            skill_polishing_exp: reward
+                .number::<i64>("skillPolishingExp")?
+                .unwrap_or(0)
+                .max(0),
             items,
         }));
     }

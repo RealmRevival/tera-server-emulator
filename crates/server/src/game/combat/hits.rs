@@ -146,7 +146,7 @@ pub(super) async fn resolve_skill_hits(
     // Where the struck targets stand and face, for second hits.
     let mut struck_at: Vec<Struck> = Vec::new();
     let active_passivities = visit.active_passivity_ids();
-    let passives = visit.conditional_passives();
+    let held_passives = visit.conditional_passives();
     let skill_effects = visit.skill_effects();
     let skill_categories = skill_info.map_or(&[][..], |skill| skill.categories.as_slice());
     // What the attacker's passivities make of the time and strength of a debuff.
@@ -372,10 +372,14 @@ pub(super) async fn resolve_skill_hits(
                 registry.hit_body(space, target_id),
             )
         };
+        let mut chance = crate::damage::SplitMix(
+            ((u64::from(hit_id) << 32) ^ target_id ^ skill_id).rotate_left(41),
+        );
+        let passives = crate::passive_conditions::rolled(&held_passives, &mut chance);
         let stats = visit.combat_stats();
         let sheet = visit.stat_sheet();
         let vitals = visit.vitals();
-        let attack_ctx = npcs
+        let mut attack_ctx = npcs
             .lock()
             .attack_context(space, target_id, xyz, char_id)
             .map(|ctx| crate::passive_conditions::Attack {
@@ -393,9 +397,18 @@ pub(super) async fn resolve_skill_hits(
             categories: skill_categories,
             other: attack_ctx.as_ref().and_then(|attack| attack.target_size),
         };
-        let defender = (spec.power > 0.0)
+        let mut defender = (spec.power > 0.0)
             .then(|| npcs.lock().defender(space, target_id, xyz))
             .flatten();
+        if crate::skill_effects::strikes_from_behind(&skill_effects, contact) {
+            let back = crate::damage::Direction::Back;
+            if let Some(attack) = &mut attack_ctx {
+                attack.direction = back;
+            }
+            if let Some((_, direction)) = &mut defender {
+                *direction = back;
+            }
+        }
         let (damage, is_crit) = if let Some((defender, direction)) = defender {
             let mut attacker = crate::damage::Attacker::player(
                 visit.character().Class,

@@ -138,7 +138,7 @@ final official PC release, June 2022).
 Links not implemented yet. The share of the stat the caster has at that moment, per stack, belongs on top of the value of the effect:
 
 - Periodic damage `100510`, `100530`, `600907`, `600927`, `700800`, `700820`, periodic healing `201850`, and the MP drains `503101` to `503103`, which do nothing without it.
-- Shields `702001` and `800304`, and the mana shields `201305` and `500602`, whose type (228) is missing altogether.
+- Shields `702001` and `800304`, and the mana shields `201305` and `500602`.
 - Damage multipliers (162) `300301`, `602103`, `10152050`, `10154030`, `10154400`, `10154482`, `10155533`, `10155552`.
 
 ---

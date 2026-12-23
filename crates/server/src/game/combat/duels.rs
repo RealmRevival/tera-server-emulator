@@ -178,7 +178,10 @@ pub(super) fn strike_opponent(
     let sheet = visit.stat_sheet();
     let vitals = visit.vitals();
     let reaction_strength = visit.reaction_strength();
-    let passives = visit.conditional_passives();
+    let mut chance = crate::damage::SplitMix(
+        ((u64::from(hit_id) << 32) ^ target_gid ^ blow.skill_id).rotate_left(41),
+    );
+    let passives = crate::passive_conditions::rolled(&visit.conditional_passives(), &mut chance);
     let skill_effects = visit.skill_effects();
     let contact = crate::skill_effects::Contact {
         categories,
@@ -204,7 +207,11 @@ pub(super) fn strike_opponent(
     };
     target.follow_action(now);
     let at = [target.x, target.y, target.z];
-    let direction = crate::damage::Direction::from_positions(at, target.heading, blow.xyz);
+    let direction = if crate::skill_effects::strikes_from_behind(&skill_effects, contact) {
+        crate::damage::Direction::Back
+    } else {
+        crate::damage::Direction::from_positions(at, target.heading, blow.xyz)
+    };
     let ignores_block = blow.skill.is_some_and(|skill| skill.ignore_defence);
     let all_around = blow
         .skill

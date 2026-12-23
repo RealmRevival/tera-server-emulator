@@ -89,6 +89,15 @@ pub(super) async fn run(
             session.out.send_all(frames).await?;
             Ok(Handled)
         }
+        Handler::Polishing => {
+            // The client asks for both lists only once, while it still loads its first map.
+            let Some(active) = &mut session.visit else {
+                return Ok(Pass);
+            };
+            let frames = crate::handlers::polishing::state(&ctx.catalog, active, code)?;
+            session.out.send_all(frames).await?;
+            Ok(Handled)
+        }
         Handler::Party => party(session, ctx, code, packet).await,
         Handler::Guild => guild(session, ctx, code, packet).await,
         Handler::System => system(session, ctx, code, packet).await,

@@ -50,6 +50,7 @@ mod npc_ai;
 mod options;
 mod party;
 mod passivities;
+mod polishing;
 mod quest_world;
 mod reactions;
 mod resurrection;

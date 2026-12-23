@@ -55,7 +55,7 @@ Compact TSV tables for server gameplay balance and rules. The `tera-assets` crat
 | `combat/skills/counter_hits.tsv` | The skill with which a counter strikes back; it counts as learned with the counter |
 | `combat/skills/edge_explosions.tsv` | What Edge adds to the hits that spend it: shares of `totalAtk` and factors on the critical chance at the least and the most Edge |
 | `combat/abnormality_rules.tsv` | What the client data leaves out about abnormalities: most and first stacks, holder levels, a needed abnormality, refresh and overwrite flags, and the conditions that cancel them (`code` or `code:value`). Holds only client abnormalities that differ from the defaults; an unlisted one follows the defaults |
-| `combat/abnormality_effect_rules.tsv` | The server-side parameter (`variation`) of follow-ups (223), final HP changes (221) and companions (264), and the bounds of periodic changes (51, 52, 53), per abnormality, effect and value |
+| `combat/abnormality_effect_rules.tsv` | The server-side parameter (`variation`) of follow-ups (223), final HP changes (221) and companions (264), the MP a mana barrier (228) takes for each point of damage, and the bounds of periodic changes (51, 52, 53), per abnormality, effect and value |
 | `combat/abnormality_stack_triggers.tsv` | Stacks at which an abnormality brings another one (248) |
 | `combat/passivity_cooldown_targets.tsv` | Category of the skills whose cooldown a passivity shortens (type 182; `targetCategory`, stripped from GF). 13077 and 13078 have no older row; their texts name the skills of 13050 and 13051 |
 | `combat/passivity_cooldowns.tsv` | Milliseconds a passivity rests after it worked (`passivityCoolTime`, stripped from GF); eleven newer ones (5012237 to 5012250) come from the times their GF texts state |
@@ -74,6 +74,8 @@ Compact TSV tables for server gameplay balance and rules. The `tera-assets` crat
 | `progression/dismantle_random.tsv` | Random outputs of dismantling per `DecompositionData` row and enchant: chance and amount range (both ends included). The client data names the same items but not their chances or amounts; fixed outputs come from the client data |
 | `progression/enchanting.tsv` | One enchant attempt per `materialEnchantId` and current level: chance, failure bonus in 1/10,000, chances to lose a level and to be damaged, whether the window hides the chance, price and materials (`item:amount`). Holds the rows client items use, without rows 1125 to 1144 and rows 1103, 1106, 1109 and 1112 from +10, whose costs do not agree with the client data |
 | `progression/repair.tsv` | Price and materials to repair a damaged item, per `materialRepairId` and enchant; every listed repair is certain |
+| `progression/skill_polishing_exp.tsv` | Total skill polishing experience at which each level ends, from level 0, and the points the level gives |
+| `progression/skill_polishing_items.tsv` | Skill polishing experience of items: used from the bag (`use`), on pickup (`pickup`), or on pickup for the party (`party`), and the character level an item from the bag needs |
 | `services/merchant_items.tsv` | Goods of each world merchant in shop order, with `buyPrice` x `priceRevision` and the `sellPrice` paid back |
 | `services/doors.tsv` | Work objects that only teleport: place, direction, the quest that opens them (0 for everyone), destination and departure script |
 | `services/quest_journeys.tsv` | NPCs that offer their journey only during a quest |

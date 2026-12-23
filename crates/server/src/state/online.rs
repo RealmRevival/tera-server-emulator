@@ -4,7 +4,10 @@ use std::{
     collections::{BTreeMap, BTreeSet, HashMap, HashSet},
     sync::Arc,
 };
-use tera_protocol::packets::S_SPAWN_USER;
+use tera_protocol::{
+    packets::{S_PLAYER_CHANGE_MP, S_SPAWN_USER},
+    wire::Packet,
+};
 use tokio::sync::mpsc;
 
 use crate::game::reactions::{self, Reaction};
@@ -32,6 +35,8 @@ pub struct Player {
     pub abnormalities: HashMap<u32, tokio::time::Instant>,
     /// Damage the running shield abnormality still absorbs; a newer one overwrites it.
     pub shield: i64,
+    /// What the running mana barrier still absorbs once the shield is gone, for MP.
+    pub barrier: tera_datacenter::Barrier,
     pub mailbox: mpsc::Sender<Vec<u8>>,
     pub work_mailbox: mpsc::Sender<WorkEvent>,
     pub avatar: Arc<S_SPAWN_USER>,
@@ -280,6 +285,8 @@ pub enum WorkEvent {
     RefreshNpcs,
     /// Damage used up the player's shield: end its abnormality.
     ShieldBroken,
+    /// The same for its mana barrier.
+    BarrierBroken,
     /// Another actor's hit killed the player: end what does not survive death.
     Died,
     /// An NPC hit this player while no PvE damage was on record: re-check the combat stance.
@@ -340,6 +347,8 @@ pub enum WorkEvent {
         template: Box<tera_datacenter::NpcTemplate>,
         exp: i64,
     },
+    /// A party teammate picked up skill polishing experience for the whole party.
+    PolishingExp(i64),
     /// The player stands in a territory whose abnormality is on. It ends with the territory
     /// or the zone.
     TerritoryAbnormality {
@@ -413,14 +422,38 @@ pub struct Push<'a> {
 }
 
 impl Player {
-    /// Takes `damage` from the shield first; returns the absorbed amount. The player's session
-    /// ends the abnormality of a shield that is used up.
+    /// Takes `damage` from the shield first, then from the mana barrier; returns the absorbed
+    /// amount. The player's session ends the abnormality of one that is used up.
     pub fn absorb(&mut self, damage: i64) -> i64 {
-        let (absorbed, broken) = crate::abnormality_rules::absorb(&mut self.shield, damage);
-        if broken {
-            let _ = self.work_mailbox.try_send(WorkEvent::ShieldBroken);
+        let (shielded, broken) = crate::abnormality_rules::absorb(&mut self.shield, damage);
+        let before = self.mp;
+        let (paid_for, dry) = crate::abnormality_rules::absorb_for_mp(
+            &mut self.barrier,
+            &mut self.mp,
+            damage - shielded,
+        );
+        if self.mp != before {
+            let change = S_PLAYER_CHANGE_MP {
+                Current: self.mp,
+                Max: self.max_mp,
+                Diff: self.mp - before,
+                Type: 0,
+                Target: self.game_id(),
+                Source: self.game_id(),
+            };
+            if let Ok(frame) = change.encode() {
+                let _ = self.mailbox.try_send(frame);
+            }
         }
-        absorbed
+        for (used_up, event) in [
+            (broken, WorkEvent::ShieldBroken),
+            (dry, WorkEvent::BarrierBroken),
+        ] {
+            if used_up {
+                let _ = self.work_mailbox.try_send(event);
+            }
+        }
+        shielded + paid_for
     }
 
     pub fn game_id(&self) -> u64 {

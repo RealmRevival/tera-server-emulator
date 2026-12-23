@@ -273,6 +273,8 @@ pub struct QuestReward {
     pub exp: i64,
     pub money: i64,
     #[serde(default)]
+    pub skill_polishing_exp: i64,
+    #[serde(default)]
     pub items: Vec<QuestRewardItem>,
 }
 

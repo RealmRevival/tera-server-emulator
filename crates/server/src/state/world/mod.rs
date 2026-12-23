@@ -216,6 +216,8 @@ pub struct Contracts {
     pub(crate) evolution: Option<i32>,
     pub(crate) dismantling: Option<crate::handlers::dismantling::Dismantling>,
     pub(crate) expansion: Option<i32>,
+    /// Contract type and ID.
+    pub(crate) polishing: Option<(i32, i32)>,
     pub(crate) parcel: Option<crate::handlers::mail::Draft>,
     pub(crate) travel: Option<crate::handlers::travel::TravelContract>,
     /// The Pegasus menu whose map the client is opening, and where it was chosen.
@@ -260,6 +262,7 @@ impl Contracts {
             || self.evolution.is_some()
             || self.dismantling.is_some()
             || self.expansion.is_some()
+            || self.polishing.is_some()
             || self.parcel.is_some()
             || self.travel.is_some()
             || self.ingame_store.is_some()
@@ -331,6 +334,8 @@ struct Farewell {
     abnormalities: Option<Vec<tera_database::SavedAbnormality>>,
     /// Party gold the session had not received yet.
     gold: u32,
+    /// Skill polishing experience of the party, the same way.
+    polishing_exp: i64,
     /// Party drops the session had not received yet; they go back on the ground.
     drops: Vec<crate::npcs::LootDrop>,
     /// Passivities that rest, saved along with the abnormalities.
@@ -366,6 +371,11 @@ impl Farewell {
             if let Err(e) = db.grant_loot(self.id, gold, self.gold, gold) {
                 tracing::error!("Failed to pay out shared gold: {e}");
             }
+        }
+        if self.polishing_exp > 0
+            && let Err(e) = db.add_polishing_exp(self.id, self.polishing_exp)
+        {
+            tracing::error!("Failed to pay out shared skill polishing experience: {e}");
         }
         // Travel has already committed the destination. During a departure
         // script the visible coordinates still describe the previous map.
@@ -446,10 +456,11 @@ impl Visit {
         }
         // What the party gives from now on finds a closed mailbox and stays on the ground.
         self.work_inbox.close();
-        let (mut gold, mut drops) = (0_u32, Vec::new());
+        let (mut gold, mut polishing_exp, mut drops) = (0_u32, 0_i64, Vec::new());
         while let Ok(event) = self.work_inbox.try_recv() {
             match event {
                 WorkEvent::GoldShare(amount) => gold = gold.saturating_add(amount),
+                WorkEvent::PolishingExp(exp) => polishing_exp = polishing_exp.saturating_add(exp),
                 WorkEvent::Loot(drop) => drops.push(*drop),
                 _ => {}
             }
@@ -465,6 +476,7 @@ impl Visit {
             mp: self.state.character.Mp,
             abnormalities,
             gold,
+            polishing_exp,
             drops,
             resting: self.combat.resting_passivities(),
         }
@@ -704,6 +716,7 @@ impl Visit {
                 pending_despawns: Vec::new(),
                 visible_npcs: Default::default(),
                 shield: 0,
+                barrier: Default::default(),
                 damage_guard: self.damage_guard,
                 flying: self.flight.is_some(),
                 reaction: None,

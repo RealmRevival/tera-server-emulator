@@ -83,6 +83,8 @@ pub struct QuestEffects {
     pub items: Vec<QuestItemChange>,
     pub progression: Option<CharacterProgression>,
     pub travel: Option<QuestTravel>,
+    /// Skill polishing experience.
+    pub polishing_exp: i64,
 }
 
 #[derive(Default)]

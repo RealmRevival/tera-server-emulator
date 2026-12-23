@@ -131,6 +131,7 @@ fn player(
         pending_despawns: Vec::new(),
         visible_npcs: registry.npcs.keys().copied().collect(),
         shield: 0,
+        barrier: Default::default(),
         damage_guard: Default::default(),
         flying: false,
         reaction: None,

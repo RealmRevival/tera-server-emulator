@@ -51,6 +51,24 @@ pub(super) async fn run(
                 frames,
             ))
         }
+        "add_skill_polishing_exp" | "perfect_skillPolishing" => {
+            let amount = if name == "perfect_skillPolishing" {
+                i64::MAX
+            } else {
+                int(args, 0)
+            };
+            let frames =
+                crate::handlers::polishing::gain(ctx.db.clone(), &ctx.catalog, visit, amount)
+                    .await?;
+            let progress = tera_assets::skill_polishing_progress(visit.polishing().exp);
+            Ok(Outcome::done(
+                format!(
+                    "Skill advancement level {}, {} experience.",
+                    progress.level, progress.exp
+                ),
+                frames,
+            ))
+        }
         "add_hp" | "add_mp" | "mpfull" => {
             let mut vitals = visit.vitals();
             if vitals.hp <= 0 {

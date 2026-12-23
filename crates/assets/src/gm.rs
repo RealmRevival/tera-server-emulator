@@ -23,6 +23,8 @@ pub const IMPLEMENTED: &[&str] = &[
     "set_pc_level",
     "set_exp",
     "add_exp",
+    "add_skill_polishing_exp",
+    "perfect_skillPolishing",
     "add_hp",
     "add_mp",
     "mpfull",

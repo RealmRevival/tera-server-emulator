@@ -310,7 +310,7 @@ add_battlepass_token	std	progression	in			Add battle pass tokens.
 add_ep	std	progression	in			Add EP points.
 add_epexp	std	progression	in		<exp>	Add EP experience.
 add_route_epexp	std	progression	in			Add route EP experience.
-add_skill_polishing_exp	std	progression	in			Add skill advancement experience.
+add_skill_polishing_exp	std	progression	in	amount:int:1:2000000000:100000	<amount>	Add skill advancement experience.
 card_collection_max_cost	std	progression	in			Set the card collection maximum cost.
 change_battlepass_level	std	progression	in			Set the battle pass level.
 change_epresettime	std	progression	in		<day>	Change the EP daily limit reset day.

@@ -43,6 +43,14 @@ pub(crate) struct Passivity {
     pub(crate) skill_category: Option<i32>,
     #[serde(default = "default_prob")]
     pub(crate) prob: f32,
+    /// Skills the client replaces with `replacement_skill` while the passivity works.
+    #[serde(default)]
+    pub(crate) replaced_skills: Vec<u32>,
+    #[serde(default)]
+    pub(crate) replacement_skill: Option<u32>,
+    /// Skills of this category cannot be used.
+    #[serde(default)]
+    pub(crate) banned_category: Option<i32>,
 }
 
 fn default_prob() -> f32 {
@@ -66,6 +74,8 @@ pub struct ConditionalPassive {
     pub mob_size: Option<crate::PassiveTarget>,
     /// The skill category the effect is limited to, when any (`9999` and `0` mean any).
     pub skill_category: Option<i32>,
+    /// The chance to work, rolled for each struck target.
+    pub prob: f32,
 }
 
 /// A passivity's change to abnormalities its holder receives, limited to a kind or category
@@ -84,6 +94,8 @@ pub struct SkillCosts {
     pub cooldown: f64,
     /// Added to the MP cost (72).
     pub mp: i32,
+    /// Multiplier of the MP cost (72).
+    pub mp_scale: f64,
     /// Multiplier of an HP cost that is a share of the maximum (73).
     pub hp: f64,
     /// Added to the stamina cost (82).
@@ -163,6 +175,13 @@ impl Default for SummonBonus {
     }
 }
 
+impl SkillCosts {
+    /// What a skill with an MP cost of `base` costs: the flat change first, then the share.
+    pub fn mp_cost(&self, base: i32) -> i32 {
+        (f64::from(base.saturating_add(self.mp)) * decimals(self.mp_scale)) as i32
+    }
+}
+
 /// HP (158) or MP (159) a landed hit gives back.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct HitRestore {
@@ -212,14 +231,15 @@ impl RuntimeCatalog {
             .collect()
     }
 
-    /// The stat change passivity `id` always applies: unconditional, not limited to a skill
-    /// category, on a creature stat (types 1-9, 17-19, 168 and 1001-1010) with method 1, 2 or 3.
+    /// The stat change passivity `id` applies to a character of `level`: unconditional or limited
+    /// to a level (condition 2 up to it, 3 from it), not limited to a skill category, on a
+    /// creature stat (types 1-9, 17-19, 168 and 1001-1010) with method 1, 2 or 3.
     ///
     /// The returned `kind` is in abnormality numbering, which the stat engine reads: passive
     /// run speed (5) stays 5, combat speed (17) becomes 25 and peace speed (18) becomes 27,
     /// mapping to the same stats. Heal power (168) is authored with
     /// condition 25 (on cast) and always feeds the character's heal stat.
-    pub fn passive_stat_effect(&self, id: i32) -> Option<crate::StatEffect> {
+    pub fn passive_stat_effect(&self, id: i32, level: i32) -> Option<crate::StatEffect> {
         let effect = self.passivities.get(&id)?;
         let kind = match effect.r#type {
             kind @ (1..=9 | 19 | 20 | 21 | 168 | 1001..=1010) => kind,
@@ -228,8 +248,13 @@ impl RuntimeCatalog {
             25 => 24,
             _ => return None,
         };
-        let condition_ok =
-            effect.condition == 0 || (effect.r#type == 168 && effect.condition == 25);
+        let condition_ok = match effect.condition {
+            0 => true,
+            2 => level as f32 <= effect.condition_value,
+            3 => level as f32 >= effect.condition_value,
+            25 => effect.r#type == 168,
+            _ => false,
+        };
         (condition_ok
             && effect.skill_category.is_none()
             && (1..=3).contains(&effect.method)
@@ -249,17 +274,18 @@ impl RuntimeCatalog {
     }
 
     /// Passivity `id` when it changes damage or critical hits under a condition: damage taken
-    /// (102), damage dealt (152) or skill power (161) as a share (method 3), critical chance
-    /// (155, 179; 105 for hits taken, which method 2 may lower) and the chance of reactions (103 taken, 153 dealt) and of the character's own
-    /// abnormalities (154) added (method 2) or as a share, critical power (167, and 111 for hits
-    /// taken; method 2), or PvP defence and attack points (113 and 176, method 2; the server
-    /// ignores their method 3).
+    /// (102) or damage dealt (152) as a share (method 3), skill power (161) as a share whatever
+    /// its method, critical chance (155, 179; 105 for hits taken, which method 2 may lower) and
+    /// the chance of reactions (103 taken, 153 dealt) and of the character's own abnormalities
+    /// (154) added (method 2) or as a share, critical power (167, and 111 for hits taken; method
+    /// 2), or PvP defence and attack points (113 and 176, method 2; the server ignores their
+    /// method 3).
     pub fn conditional_passive(&self, id: i32) -> Option<crate::ConditionalPassive> {
         let effect = self.passivities.get(&id)?;
         let valid = match effect.r#type {
-            102 | 152 | 161 => effect.method == 3,
+            102 | 152 => effect.method == 3,
             111 | 113 | 167 | 176 => effect.method == 2,
-            103 | 105 | 153 | 154 | 155 | 179 => matches!(effect.method, 2 | 3),
+            103 | 105 | 153 | 154 | 155 | 161 | 179 => matches!(effect.method, 2 | 3),
             _ => false,
         };
         let lowers = effect.r#type == 105 && effect.method == 2;
@@ -272,6 +298,7 @@ impl RuntimeCatalog {
                 condition_value: effect.condition_value,
                 mob_size: effect.mob_size,
                 skill_category: effect.skill_category.filter(|&c| c != 9999),
+                prob: effect.prob,
             },
         )
     }
@@ -345,6 +372,7 @@ impl RuntimeCatalog {
         let mut costs = SkillCosts {
             cooldown: self.summed_shares(71, Some(0), passivities, categories),
             mp: 0,
+            mp_scale: self.summed_shares(72, Some(0), passivities, categories),
             hp: self.summed_shares(73, Some(0), passivities, categories),
             stamina: 0,
             free_mp: Vec::new(),
@@ -444,7 +472,7 @@ impl RuntimeCatalog {
     }
 
     /// Duration multiplier of abnormality `id` when a skill with `categories` puts it on a
-    /// target (type 163).
+    /// target or its own caster (type 163).
     pub fn passive_applied_duration(
         &self,
         passivities: &[i32],
@@ -1090,11 +1118,16 @@ mod tests {
             ..passive(9, 158, 3, 1.005, 25, Some(1013))
         });
         add(passive(10, 159, 2, 100.0, 25, Some(1013)));
-        let ids: Vec<i32> = (1..=10).collect();
+        add(passive(11, 72, 3, 1.2, 0, Some(1013)));
+        add(passive(12, 72, 3, 1.2, 0, Some(1)));
+        let ids: Vec<i32> = (1..=12).collect();
         let costs = catalog.passive_skill_costs(&ids, &[1013]);
         assert!((costs.cooldown - 0.7).abs() < 1e-6);
         assert!((costs.hp - 0.5).abs() < 1e-6);
         assert_eq!((costs.mp, costs.stamina), (-88, -100));
+        assert!((costs.mp_scale - 1.2).abs() < 1e-6);
+        assert_eq!(costs.mp_cost(188), 120);
+        assert_eq!(costs.mp_cost(194), 127, "the fraction is dropped");
         assert_eq!((costs.no_cooldown, costs.free_mp), (vec![0.25], vec![]));
         assert!((catalog.passive_skill_costs(&ids, &[1]).cooldown - 0.9).abs() < 1e-6);
         assert!((catalog.passive_skill_speed(&ids, &[1013]) - 1.3).abs() < 1e-6);
@@ -1132,6 +1165,48 @@ mod tests {
             amounts,
             [(true, 5, 1_200), (false, 5, 18), (false, 5, 6_500)]
         );
+    }
+
+    #[test]
+    fn polishing_passivities_follow_levels_and_replacements() {
+        let mut catalog = RuntimeCatalog::default();
+        for effect in [
+            Passivity {
+                condition_value: 65.0,
+                ..passive(1, 3, 2, 20.0, 3, None)
+            },
+            Passivity {
+                condition_value: 65.0,
+                ..passive(2, 3, 2, 20.0, 2, None)
+            },
+            Passivity {
+                prob: 0.15,
+                ..passive(3, 161, 2, 2.0, 25, Some(1040))
+            },
+            Passivity {
+                replaced_skills: vec![180_101],
+                replacement_skill: Some(180_141),
+                banned_category: Some(92014),
+                ..passive(5, 3, 3, 1.0, 0, None)
+            },
+        ] {
+            catalog.passivities.insert(effect.id, effect);
+        }
+        catalog.index_replacements();
+        let works = |id, level| catalog.passive_stat_effect(id, level).is_some();
+        assert_eq!((works(1, 64), works(1, 65)), (false, true));
+        assert_eq!((works(2, 65), works(2, 66)), (true, false));
+        // Skill power reads its value as a share whatever the method says.
+        let power = catalog.conditional_passive(3).unwrap();
+        assert_eq!((power.value, power.prob), (2.0, 0.15));
+        assert_eq!(catalog.replacement_passivities(180_141), [5]);
+        assert!(catalog.replacement_passivities(180_101).is_empty());
+        assert_eq!(
+            catalog.replaced_skills(5).collect::<Vec<_>>(),
+            [180_101, 180_141]
+        );
+        assert!(catalog.passive_skill_ban(&[5], &[92014]));
+        assert!(!catalog.passive_skill_ban(&[1, 2], &[92014]));
     }
 
     #[test]

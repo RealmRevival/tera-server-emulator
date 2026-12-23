@@ -40,6 +40,9 @@ pub(super) struct Abnormality {
     stack_triggers: Vec<crate::AbnormalityStackTrigger>,
     #[serde(skip_serializing_if = "is_zero_i64")]
     shield: i64,
+    /// What absorbs damage for MP (type 228).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    barrier: Option<crate::Barrier>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     stat_effects: Vec<crate::StatEffect>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -285,7 +288,8 @@ pub(super) fn abnormalities(doc: &Document) -> io::Result<Vec<Abnormality>> {
                 || abnormality.rebirth.is_some()
                 || !abnormality.auras.is_empty()
                 || abnormality.marker
-                || abnormality.shield > 0;
+                || abnormality.shield > 0
+                || abnormality.barrier.is_some();
             durations.insert(id as u32, abnormality.duration_ms);
             if has_runtime_effect || !abnormality.tooltip_values.is_empty() {
                 if !has_runtime_effect {
@@ -348,6 +352,8 @@ impl Abnormality {
             ) => true,
             Some(Effect::CritChance) => matches!(method, 2 | 3),
             Some(Effect::SkillMpCost) => true,
+            Some(Effect::SkillStaminaCost) => method == 2,
+            Some(Effect::StrikeFromBehind) => (0..=2).contains(&method),
             _ => false,
         };
         if skill_effect && let Ok(method) = u8::try_from(method) {
@@ -356,7 +362,11 @@ impl Abnormality {
                 kind: kind as u16,
                 method,
                 value,
-                target: tera_assets::abnormality_target(id).and_then(crate::PassiveTarget::parse),
+                target: match (Effect::from_id(kind), method) {
+                    (Some(Effect::StrikeFromBehind), 1) => Some(crate::PassiveTarget::Monster),
+                    (Some(Effect::StrikeFromBehind), 2) => Some(crate::PassiveTarget::Player),
+                    _ => tera_assets::abnormality_target(id).and_then(crate::PassiveTarget::parse),
+                },
                 range: tera_assets::abnormality_range(id, kind),
             });
             return;
@@ -435,6 +445,14 @@ impl Abnormality {
             // Flat absorb pools (`method` 0 or 2).
             Some(Effect::Shield) if value > 0.0 && matches!(method, 0 | 2) => {
                 self.shield = self.shield.saturating_add(value.round() as i64);
+            }
+            // GF does not ship what it costs; one without a known cost does nothing.
+            Some(Effect::ManaBarrier) if value > 0.0 => {
+                self.barrier =
+                    variation(self.id, kind, f64::from(value)).map(|mp_rate| crate::Barrier {
+                        pool: value.round() as i64,
+                        mp_rate,
+                    });
             }
             Some(
                 kind @ (Effect::PeriodicHpChange

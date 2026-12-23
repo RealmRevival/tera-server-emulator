@@ -146,7 +146,7 @@ impl RuntimeCatalog {
                 .into_iter()
                 .map(|row| (row.id, row))
                 .collect();
-        Ok(Self {
+        let mut catalog = Self {
             decompositions,
             inventory_expansion,
             option_changes: read_json(&directory.join("option_changes.json"))?,
@@ -181,6 +181,13 @@ impl RuntimeCatalog {
                 .into_iter()
                 .map(|effect| (effect.id, effect))
                 .collect(),
+            skill_polishings: read_json::<Vec<SkillPolishing>>(
+                &directory.join("skill_polishing.json"),
+            )?
+            .into_iter()
+            .map(|polishing| (polishing.id, polishing))
+            .collect(),
+            replacements: HashMap::new(),
             enchant_profiles: read_json::<Vec<EnchantProfile>>(
                 &directory.join("enchant_profiles.json"),
             )?
@@ -214,7 +221,9 @@ impl RuntimeCatalog {
                 .filter(|path| path.landing().is_some())
                 .map(|path| (path.id, path))
                 .collect(),
-        })
+        };
+        catalog.index_replacements();
+        Ok(catalog)
     }
 
     pub fn load_gameplay_rules(&mut self, path: &Path) -> io::Result<()> {

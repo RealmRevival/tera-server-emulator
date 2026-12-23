@@ -9,8 +9,8 @@ use std::{
 use serde::Serialize;
 
 use crate::{
-    CompanionTemplate, Companions, Decomposition, Document, FixedOutput, QuestNpc,
-    cache::QuestItemAmount, export::write_json,
+    CompanionTemplate, Companions, Decomposition, Document, FixedOutput, PolishingEffect,
+    PolishingScroll, QuestNpc, SkillPolishing, cache::QuestItemAmount, export::write_json,
 };
 
 use super::{class_index, fields, first_child, gear::GearTables, rows, sheets};
@@ -22,7 +22,8 @@ pub(crate) fn write(
 ) -> io::Result<()> {
     let crest_costs = crest_costs(doc)?;
     let gear = GearTables::read(doc)?;
-    let (crests, passivities) = crests_and_passivities(doc, &gear)?;
+    let polishing = skill_polishing(doc)?;
+    let (crests, passivities) = crests_and_passivities(doc, &gear, &polishing)?;
     write_json(&directory.join("crest_max_points.json"), &crest_costs)?;
     counts.insert("crest_max_points", crest_costs.len());
     write_table(directory, counts, "crests", &crests)?;
@@ -53,7 +54,7 @@ pub(crate) fn write(
         changes.materials.len() + changes.tokens.len(),
     );
     write_table(directory, counts, "guild_rules", &guild_rules(doc)?)?;
-    write_table(directory, counts, "skill_polishing", &skill_polishing(doc)?)?;
+    write_table(directory, counts, "skill_polishing", &polishing)?;
     write_table(
         directory,
         counts,
@@ -122,6 +123,15 @@ struct Passivity {
     skill_category: Option<i32>,
     #[serde(skip_serializing_if = "is_one_f32")]
     prob: f32,
+    /// `passiveTransSkillIdsFrom`: skills the client replaces with `replacement_skill`.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    replaced_skills: Vec<u32>,
+    /// `passiveTransSkillIdTo`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    replacement_skill: Option<u32>,
+    /// `banSkillCategory`: skills of this category cannot be used.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    banned_category: Option<i32>,
 }
 
 fn is_zero_i32(value: &i32) -> bool {
@@ -147,6 +157,7 @@ fn crest_costs(doc: &Document) -> io::Result<BTreeMap<i32, i32>> {
 fn crests_and_passivities(
     doc: &Document,
     gear: &GearTables,
+    polishing: &[SkillPolishing],
 ) -> io::Result<(Vec<Crest>, Vec<Passivity>)> {
     let mut crests = BTreeMap::new();
     let mut referenced: HashSet<_> = super::skills(doc)?
@@ -155,6 +166,12 @@ fn crests_and_passivities(
         .filter(|grant| !grant.is_active)
         .filter_map(|grant| i32::try_from(grant.skill_id).ok())
         .chain(gear.passivities())
+        .chain(
+            polishing
+                .iter()
+                .flat_map(|polishing| &polishing.effects)
+                .flat_map(|effect| effect.passivities.iter().copied()),
+        )
         .collect();
     rows(doc, "CrestData", |row| {
         let id = row.integer("id", 0);
@@ -222,6 +239,10 @@ fn crests_and_passivities(
                     prob: Some(row.float_or_text("prob"))
                         .filter(|p| p.is_finite() && *p > 0.0)
                         .unwrap_or(1.0),
+                    replaced_skills: numbers(&row, "passiveTransSkillIdsFrom"),
+                    replacement_skill: Some(row.number("passiveTransSkillIdTo"))
+                        .filter(|&id| id > 0),
+                    banned_category: Some(row.integer("banSkillCategory", 0)).filter(|&id| id > 0),
                 },
             );
         }
@@ -465,35 +486,84 @@ fn guild_rules(doc: &Document) -> io::Result<Vec<GuildRule>> {
     Ok(rules)
 }
 
-#[derive(Serialize)]
-#[serde(rename_all = "PascalCase")]
-struct SkillPolishing {
-    id: i32,
-    character_class: i32,
-    required_level: i32,
-    required_skill_id: i32,
-    effect_data_id: i32,
-    gold_cost: i64,
-    sp_cost: i32,
+/// The numbers of an attribute authored as one number or a list with commas.
+fn numbers<T: std::str::FromStr>(row: &super::Attributes, name: &str) -> Vec<T> {
+    match row.integer(name, 0) {
+        0 => row
+            .text(name)
+            .split(',')
+            .filter_map(|part| part.trim().parse().ok())
+            .collect(),
+        number => number.to_string().parse().into_iter().collect(),
+    }
+}
+
+/// Levels and options of `SkillPolishingEffectList`, by ID.
+fn polishing_effects(doc: &Document) -> io::Result<HashMap<i32, PolishingEffect>> {
+    let mut effects = HashMap::new();
+    for sheet in sheets(doc, "SkillPolishingEffectList")? {
+        for entry in doc.children(sheet)? {
+            let attrs = fields(doc, Some(entry))?;
+            let mut effect = PolishingEffect {
+                id: attrs.integer("id", 0),
+                level: attrs.integer("level", 0),
+                ..Default::default()
+            };
+            for child in doc.children(entry)? {
+                match doc.name(child)?.as_str() {
+                    "Cost" => {
+                        let attrs = fields(doc, Some(child))?;
+                        effect.money = i64::from(attrs.integer("money", 0).max(0));
+                        effect.points = attrs.integer("sp", 0).max(0);
+                    }
+                    "RequiredItemList" => {
+                        for item in doc.children(child)? {
+                            let attrs = fields(doc, Some(item))?;
+                            let (id, amount) = (attrs.number("itemId"), attrs.integer("amount", 0));
+                            if id > 0 && amount > 0 {
+                                effect.items.push(QuestItemAmount {
+                                    item_id: id,
+                                    amount,
+                                });
+                            }
+                        }
+                    }
+                    "PassiveList" => {
+                        for passive in doc.children(child)? {
+                            let id = fields(doc, Some(passive))?.integer("id", 0);
+                            if id > 0 {
+                                effect.passivities.push(id);
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            if effect.id > 0 {
+                effects.insert(effect.id, effect);
+            }
+        }
+    }
+    Ok(effects)
 }
 
 fn skill_polishing(doc: &Document) -> io::Result<Vec<SkillPolishing>> {
-    let mut costs = HashMap::new();
-    for sheet in sheets(doc, "SkillPolishingEffectList")? {
+    let effects = polishing_effects(doc)?;
+    let mut scrolls = HashMap::<i32, Vec<PolishingScroll>>::new();
+    for sheet in sheets(doc, "SkillPolishingEnchantScroll")? {
         for entry in doc.children(sheet)? {
-            let id = fields(doc, Some(entry))?.integer("id", 0);
-            if id > 0
-                && !costs.contains_key(&id)
-                && let Some(cost) = first_child(doc, Some(entry), "Cost")?
-            {
-                let attrs = fields(doc, Some(cost))?;
-                costs.insert(
-                    id,
-                    (
-                        i64::from(attrs.integer("money", 0).max(0)),
-                        attrs.integer("sp", 1).max(0),
-                    ),
-                );
+            let attrs = fields(doc, Some(entry))?;
+            let scroll = PolishingScroll {
+                item_id: attrs.number("itemTemplateid"),
+                needs_materials: attrs.flag("needScroll"),
+            };
+            for target in doc.children(entry)? {
+                let id = fields(doc, Some(target))?.integer("id", 0);
+                // The client names some polishings twice.
+                let known = scrolls.entry(id).or_default();
+                if !known.contains(&scroll) {
+                    known.push(scroll);
+                }
             }
         }
     }
@@ -507,26 +577,24 @@ fn skill_polishing(doc: &Document) -> io::Result<Vec<SkillPolishing>> {
             else {
                 continue;
             };
-            let mut effect_data_id = 0;
+            let mut own = Vec::new();
             for effect in doc.children(entry)? {
                 if doc.name(effect)? == "SkillPolishingEffect" {
-                    effect_data_id = fields(doc, Some(effect))?.integer("dataId", 0);
-                    if effect_data_id > 0 {
-                        break;
-                    }
+                    let id = fields(doc, Some(effect))?.integer("dataId", 0);
+                    own.extend(effects.get(&id).cloned());
                 }
             }
-            let (gold_cost, sp_cost) = costs.get(&effect_data_id).copied().unwrap_or_default();
             polishing.insert(
                 id,
                 SkillPolishing {
                     id,
                     character_class,
-                    effect_data_id,
-                    gold_cost,
-                    sp_cost,
-                    required_level: attrs.integer("requiredLevel", 66).max(1),
-                    required_skill_id: attrs.integer("requiredSkillId", 0),
+                    required_level: attrs.integer("requiredLevel", 0),
+                    skill_category: attrs.integer("skillCategoryId", 0),
+                    option: attrs.text("type") == "option",
+                    abnormality_kinds: numbers(&attrs, "checkAbnormalityKind"),
+                    effects: own,
+                    scrolls: scrolls.remove(&id).unwrap_or_default(),
                 },
             );
         }

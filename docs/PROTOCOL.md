@@ -57,6 +57,23 @@ Read from the client's own packet writers and readers; no desktop run has confir
 - `S_UPDATE_BIDDING_COUNT` is one 32-bit number, the drops that still wait for a roll.
 - `S_ASK_BIDDING_RARE_ITEM` with `CanBid` 0 goes to members who may only watch. Encrypted loopback checks these bytes; no desktop run has confirmed them yet.
 
+## Skill polishing, contract types 97 and 98 (2026-12-22)
+
+Read from the client's own packet writers and handlers; no desktop run has confirmed it. "Prefix" is the 8-byte send counter and checksum. A polishing is a row of `SkillPolishingList`, an effect one of `SkillPolishingEffectList`.
+
+| Packet | Layout |
+| --- | --- |
+| `C_RQ_SKILL_POLISHING_LIST`, `C_RQ_SKILL_POLISHING_EXP_INFO` | empty |
+| `C_RQ_SKILL_POLISHING_UNLOCK_OPTION` (16 bytes) | polishing, effect, material; no prefix |
+| `C_RQ_SKILL_POLISHING_UPGRADE_LEVEL` (24 bytes) | prefix, polishing, effect, material |
+| `C_RQ_SKILL_POLISHING_CHANGE_OPTION` (21 bytes) | prefix, polishing, effect, a byte that is 0 to turn the option off |
+| `S_RP_SKILL_POLISHING_LIST` | array of options (polishing, effect, active) and array of levels (polishing, effect of the level reached) |
+| `S_RP_SKILL_POLISHING_EXP_INFO` | points left, points earned, level, then as 64-bit numbers the total experience and the totals where the level begins and ends |
+| `S_RP_SKILL_POLISHING_UNLOCK_OPTION`, `_UPGRADE_LEVEL`, `_CHANGE_OPTION` | polishing, effect |
+| `S_NOTIFY_USER_SKILL_POLISHING_LEVEL_UP` | player |
+
+Material 1 pays money and materials, 2 a scroll and the materials, 3 a scroll alone. The client writes the messages about gained experience and points itself, from two `S_RP_SKILL_POLISHING_EXP_INFO` in a row. It sends the replaced skill's new ID (`passiveTransSkillIdTo`) once `S_SKILL_LIST` holds the passivity as an inactive skill, and closes the contract itself after a success.
+
 ## Enchanting (contract 88) and repair (contract 95) (2026-12-22)
 
 | `C_REGISTER_ENCHANT_ITEM`, `C_REGISTER_REPAIR_ITEM`, `C_REQUEST_REPAIR_ITEM` | prefix, contract, instance (64-bit), template |

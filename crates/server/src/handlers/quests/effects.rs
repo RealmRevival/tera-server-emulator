@@ -84,6 +84,7 @@ pub(crate) fn step_transition(
         effects: QuestEffects {
             items,
             progression,
+            polishing_exp: reward.map_or(0, |reward| reward.skill_polishing_exp),
             ..Default::default()
         },
     })
@@ -96,6 +97,7 @@ pub(crate) struct StepAwards {
     grants: Vec<(u32, i32)>,
     payouts: Vec<(i64, i64)>,
     gained_exp: i64,
+    polishing: bool,
     progression: Option<CharacterProgression>,
     abnormalities: Vec<u32>,
 }
@@ -113,6 +115,7 @@ impl StepAwards {
             self.abnormalities.push(complete_abnormality_id);
         }
         self.inventory |= !effects.items.is_empty();
+        self.polishing |= effects.polishing_exp > 0;
         self.grants.extend(
             effects
                 .items
@@ -147,6 +150,9 @@ impl StepAwards {
             if visit.character().Level > previous_level {
                 frames.extend(super::journal::skills(db.clone(), catalog.clone(), visit).await?);
             }
+        }
+        if self.polishing {
+            frames.extend(crate::handlers::polishing::gained(&catalog, visit).await?);
         }
         for (money, exp) in self.payouts {
             frames.extend(reward_messages(money, exp)?);

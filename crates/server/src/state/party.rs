@@ -959,6 +959,7 @@ mod testing {
             incoming_stats: Default::default(),
             abnormalities: Default::default(),
             shield: Default::default(),
+            barrier: Default::default(),
             mailbox,
             work_mailbox,
             avatar: Arc::default(),

@@ -30,6 +30,7 @@ mod load;
 mod option_changes;
 mod passive_triggers;
 mod passivities;
+mod polishing;
 mod quest_types;
 use quest_types::JournalObjective;
 pub use quest_types::*;
@@ -39,8 +40,8 @@ mod skills;
 
 pub(crate) use abnormalities::AbnormalityEntry;
 pub use abnormalities::{
-    AbnormalityStackTrigger, AbnormalityTick, AbnormalityTooltipValue, Aura, Companion, FollowUp,
-    FollowUpTime, HpChange, Rebirth, SkillEffect, StatEffect, StatLink, TickResource,
+    AbnormalityStackTrigger, AbnormalityTick, AbnormalityTooltipValue, Aura, Barrier, Companion,
+    FollowUp, FollowUpTime, HpChange, Rebirth, SkillEffect, StatEffect, StatLink, TickResource,
 };
 pub(crate) use gear::{
     EnchantEffect, EnchantProfile, EquipmentSet, GearStat, PassivityPool, SetEffect, StatRate,
@@ -52,6 +53,7 @@ pub use passivities::{
     Reflection, SkillCosts, SummonBonus,
 };
 pub(crate) use passivities::{Crest, Passivity};
+pub use polishing::{PolishingEffect, PolishingScroll, SkillPolishing};
 pub use services::{
     FlightPath, FlightStage, FlightStep, TeleportCondition, TeleportDestination,
     VILLAGER_SERVICE_BANKER, VILLAGER_SERVICE_MERCHANT, VILLAGER_SERVICE_SKILL_TRAINER,
@@ -199,6 +201,9 @@ pub struct RuntimeCatalog {
     abnormalities: HashMap<u32, AbnormalityEntry>,
     crests: HashMap<i32, Crest>,
     passivities: HashMap<i32, Passivity>,
+    skill_polishings: BTreeMap<i32, SkillPolishing>,
+    /// Passivities that turn a skill into another one, by the skill they lead to.
+    replacements: HashMap<u32, Vec<i32>>,
     enchant_profiles: HashMap<i32, EnchantProfile>,
     passivity_pools: HashMap<i32, PassivityPool>,
     equipment_sets: HashMap<i32, Vec<SetEffect>>,
@@ -335,6 +340,7 @@ impl RuntimeCatalog {
             ),
             ("CrestData", self.crests.len()),
             ("Passivity", self.passivities.len()),
+            ("SkillPolishingList", self.skill_polishings.len()),
             ("Abnormality", self.abnormalities.len()),
             ("WorkObjectData", self.work_objects.len()),
         ])

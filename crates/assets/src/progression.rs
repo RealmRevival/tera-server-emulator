@@ -61,6 +61,108 @@ pub fn max_level() -> i32 {
     })
 }
 
+/// Skill polishing experience: the total each level needs, from level 0, and the points it gives.
+fn polishing_levels() -> &'static [(i64, i32)] {
+    static TABLE: OnceLock<Vec<(i64, i32)>> = OnceLock::new();
+    TABLE.get_or_init(|| {
+        let mut levels: Vec<(i64, i32)> = Vec::new();
+        for row in rows(crate::tables::SKILL_POLISHING_EXP) {
+            let (level, exp) = (row.get::<usize>(0), row.get(1));
+            assert_eq!(level, levels.len(), "nonconsecutive polishing level");
+            assert!(
+                levels.last().is_none_or(|&(previous, _)| previous < exp),
+                "invalid polishing experience at level {level}"
+            );
+            levels.push((exp, row.get(2)));
+        }
+        levels
+    })
+}
+
+/// Where a total of skill polishing experience stands.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PolishingProgress {
+    pub level: i32,
+    /// The total, no more than the last level holds.
+    pub exp: i64,
+    /// Points earned so far.
+    pub points: i32,
+    /// Totals where this level begins and ends.
+    pub from: i64,
+    pub to: i64,
+}
+
+/// The skill polishing level, points and thresholds of a total of `exp`.
+pub fn skill_polishing_progress(exp: i64) -> PolishingProgress {
+    let levels = polishing_levels();
+    let last = levels.len() - 1;
+    let exp = exp.clamp(0, levels[last].0);
+    let level = levels[..last]
+        .iter()
+        .take_while(|&&(needed, _)| needed <= exp)
+        .count();
+    PolishingProgress {
+        level: level as i32,
+        exp,
+        points: levels[1..=level].iter().map(|&(_, points)| points).sum(),
+        from: level.checked_sub(1).map_or(0, |below| levels[below].0),
+        to: levels[level].0,
+    }
+}
+
+/// How an item gives skill polishing experience.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PolishingSource {
+    /// Used from the bag.
+    Use,
+    /// On pickup; the item never reaches the bag.
+    Pickup,
+    /// On pickup, for the party.
+    Party,
+}
+
+/// An item that gives skill polishing experience.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PolishingExpItem {
+    pub exp: i64,
+    pub source: PolishingSource,
+    /// Character level it needs.
+    pub level: i32,
+}
+
+impl PolishingExpItem {
+    /// The experience of `amount` such items.
+    pub fn of(&self, amount: i32) -> i64 {
+        self.exp.saturating_mul(i64::from(amount.max(0)))
+    }
+}
+
+/// The skill polishing experience `item` gives (`progression/skill_polishing_items.tsv`).
+pub fn skill_polishing_item(item: u32) -> Option<PolishingExpItem> {
+    static TABLE: OnceLock<HashMap<u32, PolishingExpItem>> = OnceLock::new();
+    TABLE
+        .get_or_init(|| {
+            rows(crate::tables::SKILL_POLISHING_ITEMS)
+                .map(|row| {
+                    let source = match row.text(2) {
+                        "use" => PolishingSource::Use,
+                        "pickup" => PolishingSource::Pickup,
+                        "party" => PolishingSource::Party,
+                        other => panic!("unknown polishing experience source {other}"),
+                    };
+                    let item = PolishingExpItem {
+                        exp: row.get(1),
+                        source,
+                        level: row.get(3),
+                    };
+                    (row.get(0), item)
+                })
+                .collect()
+        })
+        .get(&item)
+        .copied()
+}
+
 /// Gathering XP (`CollectionCommonData` `ExpTable` + `ExpLimitTable`).
 /// Grade 1 collections (such as Stepstone quest plants) cap at user level 1 (`196` XP);
 /// grade 2+ collections scale with user level up to 70.
@@ -179,4 +281,36 @@ pub fn equipment_item_level(item: u32, enchant: i32) -> Option<f32> {
         })
         .sum();
     Some(level.base + added)
+}
+
+#[cfg(test)]
+mod polishing_tests {
+    use super::*;
+
+    #[test]
+    fn polishing_experience_gives_a_point_per_level() {
+        let at = |exp| {
+            let progress = skill_polishing_progress(exp);
+            (progress.level, progress.points, progress.from, progress.to)
+        };
+        assert_eq!(at(0), (0, 0, 0, 1));
+        // The first experience is the first level.
+        assert_eq!(at(1), (1, 1, 1, 106_662));
+        assert_eq!(at(106_661), (1, 1, 1, 106_662));
+        assert_eq!(at(106_662), (2, 2, 106_662, 213_734));
+        let last = skill_polishing_progress(i64::MAX);
+        assert_eq!((last.level, last.points), (180, 180));
+        assert_eq!((last.exp, last.to), (24_362_201, 24_362_201));
+        assert_eq!(skill_polishing_progress(24_362_200).level, 180);
+    }
+
+    #[test]
+    fn polishing_items_match_their_client_texts() {
+        let item = |id| skill_polishing_item(id).unwrap();
+        assert_eq!(item(92132).source, PolishingSource::Use);
+        assert_eq!((item(92132).exp, item(92132).level), (1_000, 65));
+        assert_eq!(item(209_601).source, PolishingSource::Pickup);
+        assert_eq!(item(209_721).source, PolishingSource::Party);
+        assert_eq!(skill_polishing_item(1), None);
+    }
 }

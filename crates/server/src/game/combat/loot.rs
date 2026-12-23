@@ -125,6 +125,16 @@ pub(crate) async fn take_drop(
         }
         return Ok(frames);
     }
+    // So does skill polishing experience. The party's part of it went out with the pickup.
+    if let Some(gives) = tera_assets::skill_polishing_item(item_id)
+        .filter(|gives| gives.source != tera_assets::PolishingSource::Use)
+    {
+        let mut frames = visit.show_pickup(&drop)?;
+        frames.extend(
+            crate::handlers::polishing::gain(db, &catalog, visit, gives.of(drop.amount)).await?,
+        );
+        return Ok(frames);
+    }
     let granted = with_database(db.clone(), move |store| {
         let before = inventory::bag_snapshot(store, owner)?;
         let Some(_) = store

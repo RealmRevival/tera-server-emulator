@@ -13,20 +13,26 @@ use crate::{
 };
 
 /// Builds `S_SKILL_LIST` combining level-granted skills with manually learned skills, keeping
-/// only the highest rank of each active skill family. The notices of locked skill categories
-/// and the ends of those learned for some days follow it.
+/// only the highest rank of each active skill family, and the passivities of skill polishing. The
+/// notices of locked skill categories and the ends of those learned for some days follow it.
 pub async fn skills(
     db: Database,
     catalog: Arc<RuntimeCatalog>,
     visit: &mut Visit,
 ) -> io::Result<Vec<Vec<u8>>> {
     let current = current_skills(db.clone(), &catalog, visit).await?;
-    let list = |&(id, active): &(u64, bool)| SkillListEntry {
+    let polishing = visit.polishing_passives().iter();
+    let list = |(id, active): (u64, bool)| SkillListEntry {
         Id: id,
         Active: active,
     };
     let list = S_SKILL_LIST {
-        Skills: current.iter().map(list).collect(),
+        Skills: current
+            .iter()
+            .copied()
+            .chain(polishing.map(|&id| (id as u64, false)))
+            .map(list)
+            .collect(),
     };
     let mut frames = vec![list.encode()?];
     frames.extend(crate::inventory::lifetimes::skill_periods(db, visit).await?);
@@ -53,7 +59,7 @@ impl Startable {
             skills: catalog.knows_active_skills(character.Class).then(|| {
                 catalog
                     .combat
-                    .startable_skills(visit.template_id(), learned)
+                    .startable_skills(visit.template_id(), learned.chain(visit.unlocked_skills()))
             }),
         }
     }
@@ -81,7 +87,7 @@ pub(crate) async fn may_start(
 }
 
 /// Granted and learned skills, each active one at its highest rank, and whether it is active.
-async fn current_skills(
+pub(crate) async fn current_skills(
     db: Database,
     catalog: &Arc<RuntimeCatalog>,
     visit: &Visit,

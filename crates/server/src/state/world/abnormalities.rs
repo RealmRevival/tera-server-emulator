@@ -346,13 +346,17 @@ impl Visit {
         }
     }
 
-    /// A shield abnormality fills the character's one pool, whatever was left in it.
+    /// A shield abnormality fills the character's one pool, whatever was left in it, and a mana
+    /// barrier the other one.
     fn fill_shield(&self, id: u32) {
-        let shield = self.catalog.abnormality_stats(id).shield;
-        if shield > 0
-            && let Some(player) = self.online.lock().players.get_mut(&self.character().Id)
-        {
-            player.shield = shield;
+        let stats = self.catalog.abnormality_stats(id);
+        if let Some(player) = self.online.lock().players.get_mut(&self.character().Id) {
+            if stats.shield > 0 {
+                player.shield = stats.shield;
+            }
+            if let Some(barrier) = stats.barrier {
+                player.barrier = barrier;
+            }
         }
     }
 
@@ -435,8 +439,11 @@ impl Visit {
                             (change as f64 * heal_received * potency.healing).round() as i64;
                         vitals.hp = vitals.hp.saturating_add(healed).min(vitals.max_hp);
                     } else if change < 0 {
+                        let mp = self.vitals().mp;
                         let (damage, absorbed) =
                             self.reduce_abnormality_damage(change.saturating_neg(), vitals.hp)?;
+                        // A mana barrier has taken its price already.
+                        vitals.mp = (vitals.mp - (mp - self.vitals().mp)).max(0);
                         frames.extend(absorbed);
                         hurt |= damage > 0;
                         // An immunity spares the HP, not the shield.
@@ -636,16 +643,29 @@ impl Visit {
     /// Ends the abnormality of a shield that damage used up, unless a new one fills the pool
     /// again.
     pub(crate) fn shield_broken(&mut self) -> io::Result<Vec<Vec<u8>>> {
+        self.pool_empty(CancelCondition::ShieldEmpty, |player| player.shield)
+    }
+
+    /// The same for a mana barrier.
+    pub(crate) fn barrier_broken(&mut self) -> io::Result<Vec<Vec<u8>>> {
+        self.pool_empty(CancelCondition::BarrierEmpty, |player| player.barrier.pool)
+    }
+
+    fn pool_empty(
+        &mut self,
+        condition: CancelCondition,
+        pool: impl Fn(&crate::online::Player) -> i64,
+    ) -> io::Result<Vec<Vec<u8>>> {
         let filled = self
             .online
             .lock()
             .players
             .get(&self.character().Id)
-            .is_none_or(|player| player.shield > 0);
+            .is_none_or(|player| pool(player) > 0);
         if filled {
             return Ok(Vec::new());
         }
-        self.cancel_abnormalities(CancelCondition::ShieldEmpty)
+        self.cancel_abnormalities(condition)
     }
 
     /// Takes one stack of `id`; the last one ends it.
@@ -886,8 +906,12 @@ impl Visit {
         if let Some(player) = self.online.lock().players.get_mut(&self.character().Id) {
             for Ended { id, .. } in &ended {
                 player.abnormalities.remove(id);
-                if catalog.abnormality_stats(*id).shield > 0 {
+                let stats = catalog.abnormality_stats(*id);
+                if stats.shield > 0 {
                     player.shield = 0;
+                }
+                if stats.barrier.is_some() {
+                    player.barrier = Default::default();
                 }
             }
         }
@@ -938,6 +962,8 @@ impl Visit {
             if change < 0 {
                 let (damage, absorbed) =
                     self.reduce_abnormality_damage(change.saturating_neg(), vitals.hp)?;
+                // A mana barrier may have taken its price.
+                vitals.mp = self.vitals().mp;
                 frames.extend(absorbed);
                 vitals.hp -= if harmless { 0 } else { damage };
             } else if change > 0 && !no_hp {

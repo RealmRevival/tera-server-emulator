@@ -160,6 +160,18 @@ CREATE TABLE IF NOT EXISTS ended_skills (
     ran_at INTEGER NOT NULL,
     PRIMARY KEY (character_id, skill_id)
 );
+-- Skill polishing: total experience, and the level or options of each polishing.
+CREATE TABLE IF NOT EXISTS character_polishing_exp (
+    character_id INTEGER PRIMARY KEY REFERENCES characters(id) ON DELETE CASCADE,
+    exp INTEGER NOT NULL CHECK(exp >= 0)
+);
+CREATE TABLE IF NOT EXISTS character_skill_polishing (
+    character_id INTEGER NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+    polishing_id INTEGER NOT NULL,
+    effect_id INTEGER NOT NULL,
+    active INTEGER NOT NULL,
+    PRIMARY KEY (character_id, polishing_id, effect_id)
+);
 CREATE TABLE IF NOT EXISTS character_client_settings (
     character_id INTEGER PRIMARY KEY,
     settings_blob BLOB NOT NULL

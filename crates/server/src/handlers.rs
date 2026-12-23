@@ -25,6 +25,7 @@ pub(crate) mod options;
 pub(crate) mod paperdoll;
 pub(crate) mod party;
 pub(crate) mod peers;
+pub(crate) mod polishing;
 pub(crate) mod quests;
 pub(crate) mod repair;
 pub(crate) mod resurrection;
@@ -125,6 +126,8 @@ pub enum Handler {
     Interactions,
     Trade,
     Companions,
+    /// The state of skill polishing; what changes it belongs to [`Self::Enchanting`].
+    Polishing,
     Party,
     Guild,
     System,
@@ -162,6 +165,7 @@ impl Handler {
             Self::Channels => "session.route.channels",
             Self::Interactions => "session.route.interactions",
             Self::Trade => "session.route.trade",
+            Self::Polishing => "session.route.polishing",
             Self::Companions => "session.route.companions",
             Self::Party => "session.route.party",
             Self::Guild => "session.route.guild",
@@ -242,6 +246,11 @@ impl Registry {
             C_UNREGISTER_EVOLUTION_ITEM => C_UNREGISTER_EVOLUTION_ITEM => Enchanting,
             C_START_EVOLUTION => C_START_EVOLUTION => Enchanting,
             C_REQUEST_EVOLUTION => C_REQUEST_EVOLUTION => Enchanting,
+            C_RQ_SKILL_POLISHING_LIST => SkillPolishingListPacket => Polishing,
+            C_RQ_SKILL_POLISHING_EXP_INFO => SkillPolishingExpPacket => Polishing,
+            C_RQ_SKILL_POLISHING_UNLOCK_OPTION => C_RQ_SKILL_POLISHING_UNLOCK_OPTION => Enchanting,
+            C_RQ_SKILL_POLISHING_UPGRADE_LEVEL => C_RQ_SKILL_POLISHING_UPGRADE_LEVEL => Enchanting,
+            C_RQ_SKILL_POLISHING_CHANGE_OPTION => C_RQ_SKILL_POLISHING_CHANGE_OPTION => Enchanting,
             C_EXPAND_INVEN_POCKET => C_EXPAND_INVEN_POCKET => Enchanting,
             C_RQ_ADD_ITEM_TO_DECOMPOSITION_CONTRACT => C_RQ_ADD_ITEM_TO_DECOMPOSITION_CONTRACT => Enchanting,
             C_RQ_UPDATE_ITEM_TO_DECOMPOSITION_CONTRACT => C_RQ_UPDATE_ITEM_TO_DECOMPOSITION_CONTRACT => Enchanting,
@@ -344,8 +353,6 @@ impl Registry {
             C_REQUEST_ACHIEVEMENT_LIST => AchievementListPacket => Services,
             C_APPLY_TITLE => C_APPLY_TITLE => Services,
             C_SKILL_LEARN_LIST => SkillLearnListPacket => Services,
-            C_RQ_SKILL_POLISHING_LIST => SkillPolishingListPacket => Services, // coverage: empty
-            C_RQ_SKILL_POLISHING_EXP_INFO => SkillPolishingExpPacket => Services, // coverage: empty
             C_CLASS_ENHANCE_SKILL_LIST => ClassEnhanceListPacket => Services, // coverage: empty
             C_SAVE_CLIENT_ACCOUNT_SETTING => C_SAVE_CLIENT_ACCOUNT_SETTING => AccountSettings,
             C_SAVE_CLIENT_USER_SETTING => C_SAVE_CLIENT_USER_SETTING => UserSettings,

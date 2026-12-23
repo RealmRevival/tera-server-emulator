@@ -129,6 +129,28 @@ pub(crate) fn follow_ups(
         })
 }
 
+/// Takes `damage` from `barrier` as long as `mp` pays for it; returns the absorbed part and
+/// whether this used up the barrier, which it also does when the MP run out.
+pub(crate) fn absorb_for_mp(
+    barrier: &mut tera_datacenter::Barrier,
+    mp: &mut i32,
+    damage: i64,
+) -> (i64, bool) {
+    let taken = damage.min(barrier.pool).max(0);
+    if taken == 0 {
+        return (0, false);
+    }
+    let cost = taken as f64 * barrier.mp_rate;
+    let (absorbed, dry) = if cost > f64::from(*mp) {
+        ((f64::from(*mp) / barrier.mp_rate) as i64, true)
+    } else {
+        (taken, false)
+    };
+    *mp = (*mp - (cost as i32).max(1)).max(0);
+    barrier.pool = if dry { 0 } else { barrier.pool - absorbed };
+    (absorbed, barrier.pool == 0)
+}
+
 /// Takes `damage` from a shield `pool`; returns the absorbed part and whether this used the
 /// pool up.
 pub(crate) fn absorb(pool: &mut i64, damage: i64) -> (i64, bool) {
@@ -145,6 +167,25 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(dir.path().join("abnormalities.json"), abnormalities).unwrap();
         RuntimeCatalog::from_cache(dir.path()).unwrap()
+    }
+
+    #[test]
+    fn a_barrier_takes_damage_for_mp() {
+        let full = tera_datacenter::Barrier {
+            pool: 40_000,
+            mp_rate: 0.02,
+        };
+        let hit = |mut barrier: tera_datacenter::Barrier, mut mp, damage| {
+            let taken = absorb_for_mp(&mut barrier, &mut mp, damage);
+            (taken, barrier.pool, mp)
+        };
+        assert_eq!(hit(full, 3_000, 10_000), ((10_000, false), 30_000, 2_800));
+        // The rest of a hit goes through, and even a scratch costs one point.
+        assert_eq!(hit(full, 3_000, 50_000), ((40_000, true), 0, 2_200));
+        assert_eq!(hit(full, 3_000, 10), ((10, false), 39_990, 2_999));
+        // 100 MP pay for 5,000 damage; then it breaks.
+        assert_eq!(hit(full, 100, 10_000), ((5_000, true), 0, 0));
+        assert_eq!(hit(full, 100, 0), ((0, false), 40_000, 100));
     }
 
     #[test]

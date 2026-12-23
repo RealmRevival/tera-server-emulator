@@ -191,6 +191,7 @@ fn end_dealings(visit: &mut Visit) -> io::Result<Vec<Vec<u8>>> {
         expansion,
         parcel,
         ingame_store,
+        polishing,
         travel: _,
         pegasus_map: _,
         merchant: _,
@@ -215,6 +216,9 @@ fn end_dealings(visit: &mut Visit) -> io::Result<Vec<Vec<u8>>> {
         if let Some(id) = open {
             frames.push(enchanting::cancelled(visit, kind, id)?);
         }
+    }
+    if let Some((kind, id)) = polishing {
+        frames.push(enchanting::cancelled(visit, kind, id)?);
     }
     let player = visit.character().Id;
     let online = visit.online();

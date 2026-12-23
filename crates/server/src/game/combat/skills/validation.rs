@@ -41,7 +41,12 @@ pub(super) fn prepare_cast(
         .combat
         .player_skill(template_id, player_skill_id)
         .cloned();
-    if !visit.may_start(skill_info.as_ref()) {
+    let categories = skill_info
+        .as_ref()
+        .map_or(&[][..], |skill| skill.categories.as_slice());
+    if !visit.may_start(skill_info.as_ref())
+        || !visit.polishing_allows(requested_template_skill, categories)
+    {
         *frames = vec![
             S_CANNOT_START_SKILL {
                 SkillId: requested_skill_id,
@@ -114,7 +119,7 @@ pub(super) fn prepare_cast(
     };
     let full_mp_cost = skill_info.as_ref().map_or(0, |s| {
         visit
-            .abnormality_mp_cost(&s.categories, s.mp_cost.saturating_add(costs.mp))
+            .abnormality_mp_cost(&s.categories, costs.mp_cost(s.mp_cost))
             .max(0)
     });
     let free_mp = full_mp_cost > 0 && lucky(&costs.free_mp);
@@ -134,7 +139,15 @@ pub(super) fn prepare_cast(
         .as_ref()
         .and_then(|skill| skill.stamina_cost)
         .filter(|&cost| cost > 0)
-        .map_or(0, |cost| cost.saturating_add(costs.stamina).max(0));
+        .map_or(0, |cost| {
+            let change = costs
+                .stamina
+                .saturating_add(crate::skill_effects::stamina_cost(
+                    &visit.skill_effects(),
+                    categories,
+                ));
+            cost.saturating_add(change).max(0)
+        });
     let (stamina, stamina_max) = visit.stamina();
     // Riposte and Smoke Flanker (`afterDefenceSuccess="onlyAfter"`) answer a block that is
     // still held; starting them ends it, so one block opens one follow-up.

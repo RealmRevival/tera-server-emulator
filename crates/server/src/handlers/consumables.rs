@@ -310,6 +310,11 @@ async fn use_configured_item(
         frames.extend(inventory::initial(db, catalog, visit).await?);
         return Ok(Some(frames));
     }
+    if let Some(frames) =
+        crate::handlers::polishing::use_item(db.clone(), catalog.clone(), visit, item, id).await?
+    {
+        return Ok(Some(frames));
+    }
     if let Some(gives) = catalog.items.companion(item) {
         return crate::companions::adopt(db, catalog, visit, item, id, gives)
             .await

@@ -208,12 +208,14 @@ pub(crate) async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Resu
                                 hit @ (online::WorkEvent::PveDamaged
                                 | online::WorkEvent::BlockedHit
                                 | online::WorkEvent::ShieldBroken
+                                | online::WorkEvent::BarrierBroken
                                 | online::WorkEvent::Reacted) => {
                                     // The hit frames were queued before this event: send them
                                     // first so what the hit causes follows it.
                                     send_queued(&mut session.out, active).await?;
                                     match hit {
                                         online::WorkEvent::ShieldBroken => active.shield_broken()?,
+                                        online::WorkEvent::BarrierBroken => active.barrier_broken()?,
                                         online::WorkEvent::Reacted => combat::reacted(active)?,
                                         online::WorkEvent::BlockedHit => {
                                             combat::settle_block(&ctx.catalog, active)?
@@ -292,6 +294,15 @@ pub(crate) async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Resu
                                         active,
                                         npc_id,
                                         &template,
+                                        exp,
+                                    )
+                                    .await?
+                                }
+                                online::WorkEvent::PolishingExp(exp) => {
+                                    crate::handlers::polishing::gain(
+                                        ctx.db.clone(),
+                                        &ctx.catalog,
+                                        active,
                                         exp,
                                     )
                                     .await?

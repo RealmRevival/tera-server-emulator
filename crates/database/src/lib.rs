@@ -11,6 +11,7 @@ mod guilds;
 mod inventory;
 mod journal;
 mod parcels;
+mod polishing;
 mod quest_progress;
 mod schema;
 mod services;
@@ -36,6 +37,7 @@ pub use parcels::{
     Attach, Attachment, Letter, MailLimits, MailPage, Mailbox, NewParcel, PARCEL_SLOTS, Parcel,
     ParcelItem, ParcelKind, ParcelStatus, SendParcel, TakeParcel, TakenParcel, TakenParcels,
 };
+pub use polishing::{OwnedPolishing, PolishingOutcome, PolishingPurchase, PolishingState};
 pub use quest_progress::{
     CharacterProgression, QuestEffects, QuestEvent, QuestItemChange, QuestItemMode, QuestRecovery,
     QuestRestore, QuestStart, QuestTransition, QuestTravel,

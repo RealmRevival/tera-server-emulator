@@ -28,7 +28,6 @@ pub(super) fn check(
 ) -> io::Result<()> {
     count("service tables", 20, manifest.service_tables.len())?;
     for (name, file, field) in [
-        ("skill_polishing", "skill_polishing.json", "Id"),
         ("inventory_expansion", "inventory_expansion.json", "Id"),
         ("flight_paths", "flight_paths.json", "Id"),
         ("teleport_destinations", "teleport_destinations.json", "Id"),
@@ -172,6 +171,32 @@ pub(super) fn check(
         for passivity in row.effects.iter().flat_map(|effect| &effect.passivities) {
             granted(sets.name, id(row.id), "Effects", *passivity);
         }
+    }
+    let polishings = service(
+        directory,
+        manifest,
+        "skill_polishing",
+        "skill_polishing.json",
+    )?;
+    let mut keys = Keys::new();
+    let mut materials = Vec::new();
+    for row in polishings.json::<crate::SkillPolishing>()? {
+        let key = id(row.id);
+        polishings.unique(&mut keys, key)?;
+        for effect in &row.effects {
+            for passivity in &effect.passivities {
+                granted(polishings.name, key, "Effects", *passivity);
+            }
+            materials.extend(effect.items.iter().map(|item| (key, item.item_id)));
+        }
+        materials.extend(row.scrolls.iter().map(|scroll| (key, scroll.item_id)));
+    }
+    for (key, item) in materials {
+        reference(
+            findings,
+            (polishings.name, key, "Items"),
+            ("item index", id(item), &index.items),
+        );
     }
     let crests = service(directory, manifest, "crests", "crests.json")?;
     let mut keys = Keys::new();

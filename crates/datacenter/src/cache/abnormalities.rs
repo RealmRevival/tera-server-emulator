@@ -13,6 +13,8 @@ pub struct AbnormalityStats {
     pub attack_speed_bonus: i32,
     /// Damage the abnormality absorbs before HP drops (`AbnormalityEffect` type 227).
     pub shield: i64,
+    /// Damage it absorbs for MP, after a shield (type 228).
+    pub barrier: Option<Barrier>,
     /// A creature carries one abnormality of each kind; zero stands for a kind of its own.
     pub kind: i32,
     /// Decides between abnormalities of the same kind.
@@ -26,6 +28,15 @@ pub struct AbnormalityStats {
     pub infinite: bool,
     /// It survives the death of its holder.
     pub kept_on_death: bool,
+}
+
+/// A pool that takes damage and costs its holder MP.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq)]
+#[serde(rename_all = "PascalCase")]
+pub struct Barrier {
+    pub pool: i64,
+    /// MP for each point of damage.
+    pub mp_rate: f64,
 }
 
 /// An abnormality that begins once enough stacks of another have gathered (type 248).

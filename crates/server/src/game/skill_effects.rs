@@ -8,6 +8,8 @@
 //! | 162 | damage dealt | shares (`value − 1`) add up; a range rolls a factor per hit |
 //! | 167 | critical chance | method 2 adds points, method 3 adds shares |
 //! | 230 | MP cost | only the newest counts |
+//! | 239 | cost in the class resource | add up |
+//! | 316 | hits count as from behind | one is enough |
 //!
 //! The first two read no method. Stacks scale each change.
 
@@ -93,6 +95,28 @@ impl RunningEffect {
             cost.saturating_add(change as i32)
         }
     }
+}
+
+/// What `effects` add to the class resource a skill with `categories` costs.
+pub fn stamina_cost<'a>(
+    effects: impl IntoIterator<Item = &'a RunningEffect>,
+    categories: &[i32],
+) -> i32 {
+    effects
+        .into_iter()
+        .filter(|running| running.effect.kind == 239 && running.covers(categories))
+        .map(|running| (running.value() * f64::from(running.stacks)) as i32)
+        .sum()
+}
+
+/// Whether every hit of the holder of `effects` counts as one from behind.
+pub fn strikes_from_behind<'a>(
+    effects: impl IntoIterator<Item = &'a RunningEffect>,
+    contact: Contact,
+) -> bool {
+    effects
+        .into_iter()
+        .any(|running| running.works_on(316, contact))
 }
 
 /// Multiplier of the damage the holder of `effects` takes.
@@ -220,6 +244,24 @@ mod tests {
             ..MONSTER
         };
         close(damage_taken([&clemency], player), 0.0);
+    }
+
+    #[test]
+    fn hits_from_behind_and_resource_costs_follow_target_and_category() {
+        let mut behind = running(316, 1, 0.0);
+        behind.effect.target = Some(PassiveTarget::Monster);
+        let player = Contact {
+            other: None,
+            ..MONSTER
+        };
+        assert!(strikes_from_behind([&behind], MONSTER));
+        assert!(!strikes_from_behind([&behind], player));
+        assert!(strikes_from_behind([&running(316, 0, 80_000.0)], player));
+        // Windsong: "Reduces the RE cost of [Wind Walk] by 10", from 30 less to 40 less.
+        let mut wind = running(239, 2, -40.0);
+        wind.categories = vec![336];
+        assert_eq!(stamina_cost([&wind], &[336, 9999]), -40);
+        assert_eq!(stamina_cost([&wind], &[335]), 0);
     }
 
     #[test]

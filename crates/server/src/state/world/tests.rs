@@ -1225,6 +1225,7 @@ async fn every_class_may_start_all_its_skills() {
         (6, 240_200),
         (7, 423_120),
     ];
+    let mut variants = 0;
     for class in 0..13 {
         let dir = tempfile::tempdir().unwrap();
         let db = Arc::new(Mutex::new(
@@ -1282,7 +1283,41 @@ async fn every_class_may_start_all_its_skills() {
             let may = crate::quests::skills::may_start(db.clone(), &catalog, &mut visit, *id).await;
             assert!(!may.unwrap(), "class {class}, skill {id}");
         }
+        // An option of skill polishing opens the skills it brings, and only as long as it is on.
+        visit.catalog = catalog.clone();
+        for polishing in catalog.class_polishings(class).filter(|it| it.option) {
+            for effect in &polishing.effects {
+                let brought = effect.passivities.iter();
+                let brought: Vec<u32> = brought
+                    .filter_map(|&id| catalog.replacement_skill(id))
+                    .collect();
+                for on in [false, true] {
+                    let option = tera_database::PolishingPurchase {
+                        polishing: polishing.id,
+                        effect: effect.id,
+                        option: true,
+                        price: 0,
+                        materials: &[],
+                    };
+                    if on {
+                        db.lock().buy_polishing(1, &option, |_| true).unwrap();
+                    }
+                    visit.refresh_stat_inputs().await.unwrap();
+                    crate::quests::skills::skills(db.clone(), catalog.clone(), &mut visit)
+                        .await
+                        .unwrap();
+                    for &id in &brought {
+                        let may =
+                            crate::quests::skills::may_start(db.clone(), &catalog, &mut visit, id);
+                        assert_eq!(may.await.unwrap(), on, "class {class}, skill {id}");
+                        assert_eq!(catalog.learn_level(visit.template_id(), id), None);
+                        variants += 1;
+                    }
+                }
+            }
+        }
     }
+    assert_eq!(variants, 2 * 73);
 }
 
 #[test]
@@ -1473,4 +1508,66 @@ async fn an_aura_effect_lasts_as_long_as_somebody_gives_it() {
     assert_eq!(ended.count(), 1);
     visit.handle(opcode::C_LOAD_TOPO_FIN, &[]).unwrap();
     assert!(carried(&visit).is_empty());
+}
+
+#[tokio::test]
+async fn party_experience_on_its_way_survives_a_logout() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = empty_inventory_fixture(&dir.path().join("test.db"));
+    let mut visit = select_first(&db, Default::default())
+        .await
+        .unwrap()
+        .unwrap();
+    visit.handle(opcode::C_LOAD_TOPO_FIN, &[]).unwrap();
+    let mailbox = visit.online().lock().players[&1].work_mailbox.clone();
+    for exp in [500, 700] {
+        let gained = online::WorkEvent::PolishingExp(exp);
+        assert!(mailbox.try_send(gained).is_ok());
+    }
+    visit.close().await;
+    assert_eq!(db.lock().skill_polishing(1).unwrap().exp, 1_200);
+}
+
+#[tokio::test]
+async fn a_mana_barrier_takes_damage_after_the_shield_and_ends_when_it_is_empty() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(
+        dir.path().join("abnormalities.json"),
+        r#"[{"Id":503081,"DurationMs":5000,"IsBuff":true,"Kind":1,
+             "Barrier":{"Pool":40000,"MpRate":0.02}},
+            {"Id":600900,"DurationMs":5000,"IsBuff":true,"Kind":2,"Shield":1000}]"#,
+    )
+    .unwrap();
+    let db = empty_inventory_fixture(&dir.path().join("test.db"));
+    let catalog = Arc::new(RuntimeCatalog::from_cache(dir.path()).unwrap());
+    let selected = select_first(&db, Default::default()).await;
+    let mut visit = selected.unwrap().unwrap();
+    visit.catalog = catalog;
+    visit.handle(opcode::C_LOAD_TOPO_FIN, &[]).unwrap();
+    for id in [503_081, 600_900] {
+        visit.apply_abnormality(id, 5_000).unwrap();
+    }
+    let players = visit.online().clone();
+    let full = {
+        let mut online = players.lock();
+        let player = online.players.get_mut(&1).unwrap();
+        (player.mp, player.max_mp) = (2_000, 2_000);
+        player.mp
+    };
+    let strike = |damage| {
+        let mut online = players.lock();
+        let player = online.players.get_mut(&1).unwrap();
+        (player.absorb(damage), player.mp)
+    };
+    assert_eq!(strike(11_000), (11_000, full - 200));
+    visit.shield_broken().unwrap();
+    visit.barrier_broken().unwrap();
+    assert!(
+        visit.abnormalities.active.contains_key(&503_081),
+        "only one pool is empty"
+    );
+    assert_eq!(strike(50_000), (30_000, full - 800));
+    visit.barrier_broken().unwrap();
+    assert!(!visit.abnormalities.active.contains_key(&503_081));
+    assert_eq!(strike(100), (0, full - 800));
 }

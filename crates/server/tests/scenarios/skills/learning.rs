@@ -125,7 +125,7 @@ async fn skill_window_lists_are_answered_over_encrypted_transport() {
     let polishing = client.receive::<S_RP_SKILL_POLISHING_LIST>().await;
     assert!(polishing.Options.is_empty() && polishing.Levels.is_empty());
     let exp = client.receive::<S_RP_SKILL_POLISHING_EXP_INFO>().await;
-    assert_eq!((exp.Level, exp.Exp), (1, 0));
+    assert_eq!((exp.Level, exp.Exp, exp.NextLevelExp), (0, 0, 1));
     let enhance = client.receive::<S_CLASS_ENHANCE_SKILL_LIST>().await;
     assert!(enhance.Skills.is_empty());
     drop(client);

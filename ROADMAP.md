@@ -147,6 +147,7 @@ Everything below passes headless or encrypted loopback tests but has not been co
 - [ ] An unanswered party invitation closes on both clients after 20 s.
 - [ ] The party board (LFG): posting with `/lfg`, search, paging (the page request is read as zero-based), the party window and applications.
 - [ ] Merchant goods from `VillagerMenu` -> `BuyList` (Aldrey `827:206` offers 12 items) and their prices.
+- [ ] Skill advancement: gain experience, raise a level, unlock and change an option, and use a replaced skill.
 - [ ] Riding skillbooks and mounting through `C_START_SKILL`; gathering XP popups.
 - [ ] Native store item details, currency and purchase across the full 1,337-item catalog; Dressing Room activation and 3D preview (contract `77`).
 
@@ -160,6 +161,7 @@ Everything below passes headless or encrypted loopback tests but has not been co
 - [ ] The monster answer to repeated blocks (forcing an attack after repeated blocks); implement it with GF evidence.
 - [ ] Distance and length of knockdowns by grade (targets of level 6 to 25), motion 7 of NPC areas, slides on staggers (`MiniReactionPush`), a roll for air reactions, and glyphs that add a knockdown (passivity 190).
 - [ ] Remaining per-skill abnormality conditions.
+- [ ] Skill polishing: the 18 options with a missing effect (list in `docs/STATUS.md`), experience bonuses (`SkillPolishingExp` events and abnormality type 47) and experience from vanguard requests.
 - [ ] Links of 22 abnormalities to a stat of the caster in periodic damage and healing, shields (227, 228) and damage multipliers (162); list in `docs/GF_115_DIFFERENCES.md`. The stats of a caster still around should count at every change of the holder's stats.
 - [x] Resurrection by skills, scrolls and Vow of Rebirth; skills that take debuffs off; Divine Charge.
 - [ ] Items that raise their own holder (`C_REVIVE_NOW` type 3), skills that take buffs off enemies, and the MP of the stages of other charges.

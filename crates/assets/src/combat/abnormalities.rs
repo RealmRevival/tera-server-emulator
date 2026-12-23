@@ -19,6 +19,8 @@ pub enum CancelCondition {
     CombatStarted = 4,
     /// The holder has no MP left.
     MpEmpty = 6,
+    /// The holder's mana barrier (effect 228) is used up, or no MP are left to pay for it.
+    BarrierEmpty = 7,
     /// The holder's shield (effect 227) is used up.
     ShieldEmpty = 9,
     /// The holder is teleported, to another zone or within one.

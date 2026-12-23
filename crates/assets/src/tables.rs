@@ -124,6 +124,8 @@ tables! {
     DISMANTLE_RANDOM => "progression/dismantle_random.tsv",
     ENCHANTING => "progression/enchanting.tsv",
     REPAIR => "progression/repair.tsv",
+    SKILL_POLISHING_EXP => "progression/skill_polishing_exp.tsv",
+    SKILL_POLISHING_ITEMS => "progression/skill_polishing_items.tsv",
     EQUIPMENT_EVOLUTION => "progression/equipment_evolution.tsv",
     EXP_LEVEL_GAP => "progression/exp_level_gap.tsv",
     LEVELS => "progression/levels.tsv",

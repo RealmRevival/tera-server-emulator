@@ -10,7 +10,10 @@
 use tera_assets::constant;
 use tera_datacenter::{ConditionalPassive, NpcSize};
 
-use crate::{damage::Direction, game::landing::Shift};
+use crate::{
+    damage::{Direction, Roll},
+    game::landing::Shift,
+};
 
 /// What an attack knows when it lands.
 #[derive(Clone, Copy, Debug)]
@@ -45,6 +48,14 @@ pub struct Defence {
 
 fn shares<'a>(held: impl Iterator<Item = &'a ConditionalPassive>) -> f64 {
     held.map(|p| f64::from(p.value) - 1.0).sum()
+}
+
+/// The passivities that work against one struck target: those with a chance each roll for it.
+pub fn rolled(passives: &[ConditionalPassive], roll: &mut impl Roll) -> Vec<ConditionalPassive> {
+    let works = |passive: &&ConditionalPassive| {
+        passive.prob >= 1.0 || roll.unit() < f64::from(passive.prob)
+    };
+    passives.iter().filter(works).copied().collect()
 }
 
 /// Multiplier of the attacker's damage: `(1 + Σ damage dealt + taken) × (1 + Σ skill power)`.
@@ -284,7 +295,25 @@ mod tests {
             condition_value,
             mob_size: None,
             skill_category: None,
+            prob: 1.0,
         }
+    }
+
+    #[test]
+    fn passivities_with_a_chance_roll_for_each_target() {
+        let lucky = ConditionalPassive {
+            prob: 0.15,
+            ..passive(161, 2.0, 25, 0.0)
+        };
+        let both = [passive(152, 1.1, 25, 0.0), lucky];
+        let mut roll = crate::damage::SplitMix(7);
+        let mut worked = 0;
+        for _ in 0..20_000 {
+            let held = rolled(&both, &mut roll);
+            assert_eq!(held[0], both[0], "a certain one always works");
+            worked += held.len() - 1;
+        }
+        assert!((2_800..3_200).contains(&worked), "{worked}");
     }
 
     const ATTACK: Attack<'static> = Attack {
