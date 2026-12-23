@@ -447,6 +447,9 @@ impl SpawnedNpc {
         ),
         fallback_usage: &crate::fallbacks::Usage,
     ) -> bool {
+        if self.is_thing() {
+            return false;
+        }
         let (target_id, target_npc, target_xyz) = target;
         self.combat_ai.started.get_or_insert(now);
         if let Some(dest) = self.combat_ai.moving {

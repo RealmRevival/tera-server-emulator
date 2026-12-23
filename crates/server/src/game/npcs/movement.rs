@@ -11,7 +11,6 @@ use tera_protocol::{
     wire::Packet,
 };
 
-const NPC_RUN_SPEED: i16 = 160;
 /// How often a blocked chase searches a way around (emulator choice).
 const PATH_RETRY: Duration = Duration::from_secs(2);
 /// Failed searches in a row after which a chasing NPC gives up.
@@ -58,11 +57,18 @@ impl SpawnedNpc {
 
     /// Run speed before abnormalities, anger included.
     pub(super) fn own_run_speed(&self, now: Instant) -> i16 {
-        let base = match self.template.run_speed {
-            1.. => self.template.run_speed,
-            _ => NPC_RUN_SPEED,
-        };
-        self.angry_run_speed(base, now)
+        self.angry_run_speed(self.template.run_speed.max(0), now)
+    }
+
+    /// Whether it is a thing and no monster: a door, a wall or a barrel (`isObjectNpc`) without
+    /// an AI of its own. It neither turns, walks nor strikes, whoever hits it.
+    pub(super) fn is_thing(&self) -> bool {
+        self.template.obstacle && self.template.behavior.combat_ai.is_none()
+    }
+
+    /// Whether it never leaves its place: a thing, or a monster authored without a run speed.
+    fn is_rooted(&self) -> bool {
+        self.template.run_speed <= 0 || self.is_thing()
     }
 
     /// Sends a move from `from` toward `dest`. The destination is where the current movement
@@ -126,7 +132,8 @@ impl SpawnedNpc {
     /// faces its spawn heading and returns to peace. Without a way home it is put there (an
     /// emulator choice), since it could not fight or be fought where it stands.
     pub(super) fn step_home(&mut self, online: &Online) {
-        if self.is_bound(online) {
+        let rooted = self.is_rooted();
+        if !rooted && self.is_bound(online) {
             return;
         }
         let from = self.xyz;
@@ -134,13 +141,17 @@ impl SpawnedNpc {
         let speed = self.run_speed();
         let step = distance_per_tick(speed);
         let zone = self.space.zone_id();
-        let taken = self.route.step(
-            from,
-            home,
-            step,
-            |from, to| terrain::walk_reachable(zone, from, to, true),
-            |from, to| terrain::find_path(zone, from, to),
-        );
+        let taken = if rooted {
+            Step::Blocked
+        } else {
+            self.route.step(
+                from,
+                home,
+                step,
+                |from, to| terrain::walk_reachable(zone, from, to, true),
+                |from, to| terrain::find_path(zone, from, to),
+            )
+        };
         match taken {
             Step::Taken { toward, end } => {
                 self.xyz = end;
@@ -162,6 +173,9 @@ impl SpawnedNpc {
     /// One run step of a scripted move toward `dest`; returns whether the move is over: the NPC
     /// arrived, or something stops it.
     pub(super) fn step_to(&mut self, online: &Online, dest: [f32; 3]) -> bool {
+        if self.is_rooted() {
+            return true;
+        }
         if self.is_bound(online) {
             return false;
         }
@@ -199,6 +213,9 @@ impl SpawnedNpc {
         self.maybe_balloon(online, now);
         // Partners who have gone are forgotten in either case.
         if self.in_conversation(online, now) || self.presentation.fixed_pose {
+            return;
+        }
+        if self.is_thing() || self.template.walk_speed <= 0 {
             return;
         }
         if self.template.behavior.random_move.is_some() {
@@ -368,7 +385,7 @@ impl SpawnedNpc {
         target_xyz: [f32; 3],
         attack_range: f32,
     ) -> bool {
-        if self.is_bound(online) {
+        if self.is_rooted() || self.is_bound(online) {
             return false;
         }
         let now = Instant::now();
@@ -521,6 +538,25 @@ mod tests {
         }
         assert!(!npc.returning && npc.xyz == npc.spawn_xyz);
         assert!(widest > 200.0, "it went through the wall");
+    }
+
+    #[test]
+    fn a_monster_without_a_run_speed_keeps_its_place() {
+        let (mut registry, players, id) = monster([0.0, 0.0, 0.0]);
+        let npc = registry.npcs.get_mut(&id).unwrap();
+        npc.template.run_speed = 0;
+        let online = players.lock();
+        for _ in 0..10 {
+            assert!(!npc.chase(&online, [500.0, 0.0, 0.0], 80.0));
+        }
+        // A scripted move does not wait for it.
+        assert!(npc.step_to(&online, [500.0, 0.0, 0.0]));
+        assert_eq!(npc.xyz, [0.0; 3]);
+        // Who was knocked away is put back.
+        npc.xyz = [50.0, 0.0, 0.0];
+        npc.returning = true;
+        npc.step_home(&online);
+        assert!(!npc.returning && npc.xyz == [0.0; 3]);
     }
 
     #[test]

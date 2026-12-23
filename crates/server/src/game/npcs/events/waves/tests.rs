@@ -737,6 +737,43 @@ fn a_space_opens_with_its_placed_territories_and_initialize_groups() {
     assert!(scene.flag("dead"));
 }
 
+/// A door or a barrel stays where it is and strikes nobody, and its end still counts.
+#[test]
+fn a_thing_takes_hits_without_moving_and_its_end_counts() {
+    let placed = format!(
+        r#"{{"id": 1, "placedIn": [{ZONE}], "npcs": [{}]}}"#,
+        npc(6000, 260, "")
+    );
+    let waits = event(
+        r#"{"npcHp": {"npc": {"huntingZoneId": 88, "templateId": 6000}, "percent": 0.0}}"#,
+        &flag("broken"),
+    );
+    // As a monster it comes for the player; as a thing it does not.
+    for thing in [false, true] {
+        let mut scene = Scene::new(std::slice::from_ref(&waits), std::slice::from_ref(&placed));
+        let [id] = scene.living(1)[..] else {
+            panic!("one device from the start");
+        };
+        scene.registry.npcs.get_mut(&id).unwrap().template.obstacle = thing;
+        let start = scene.registry.npcs[&id].xyz;
+        let hit = |scene: &mut Scene, damage| {
+            let hit = scene.registry.apply_damage(SPACE, id, 1, damage);
+            hit.expect("it can be hit").killed
+        };
+        assert!(!hit(&mut scene, 10));
+        let usage = crate::fallbacks::Usage::default();
+        for _ in 0..5 {
+            scene.registry.tick(&scene.players, &usage, None);
+        }
+        let npc = &scene.registry.npcs[&id];
+        assert_eq!(npc.xyz == start, thing);
+        assert!(!thing || npc.active_attack.is_none());
+        assert!(hit(&mut scene, i64::MAX));
+        scene.pass(10);
+        assert!(scene.flag("broken"));
+    }
+}
+
 #[test]
 fn summons_belong_to_the_territory_unless_they_leave_with_their_summoner() {
     let mut scene = Scene::new(
