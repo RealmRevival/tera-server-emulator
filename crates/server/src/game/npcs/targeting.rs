@@ -262,6 +262,28 @@ impl NpcRegistry {
             .next()
     }
 
+    /// Whether a body of the NPC stands within `width` of the way from a place along a unit
+    /// horizontal direction.
+    pub fn stands_on_way(
+        &self,
+        space: WorldSpace,
+        npc_id: u64,
+        way: ([f32; 3], [f32; 2]),
+        width: f32,
+    ) -> bool {
+        self.npcs.get(&npc_id).is_some_and(|npc| {
+            npc.space == space
+                && npc.hit_bodies().any(|(center, radius, height)| {
+                    let body = hit_area::Body {
+                        center,
+                        radius,
+                        height,
+                    };
+                    hit_area::on_way(body, way, width)
+                })
+        })
+    }
+
     /// Attackable visible NPCs hit by a projectile travelling from `origin` along unit horizontal
     /// direction `dir` over `length` units with a `radius` wide path, nearest first.
     pub fn projectile_targets(

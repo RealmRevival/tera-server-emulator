@@ -181,6 +181,7 @@ Everything below passes headless or encrypted loopback tests but has not been co
 - [ ] Monster areas for everybody (`all`, `allExceptMe`) that strike the monster's own side without naming NPCs.
 - [ ] Projectiles of 12 placed monster skills whose behaviour is unknown (`unknown` in `combat/npc/projectiles.tsv`), the strikes of stages that play several times (GF does not ship which), and the size of projectile areas of enlarged monsters.
 - [x] Shots strike the targets of the client's crosshair (Fireball, arrows, the Mystic's basic attack).
+- [x] Shots strike each named target once, and only those on the way to the crosshair.
 - [ ] Charged shots start on the client's own request after `S_GRANT_SKILL`; the server still lets them go itself, without a crosshair.
 - [x] Monster skills that strike at every `Targeting@interval`, and the projectiles of monsters.
 - [ ] Walls that shelter from ordinary monster areas, and heights counted from the ground (GF ships neither flag; only the areas in `combat/npc/wide_areas.tsv` have them).

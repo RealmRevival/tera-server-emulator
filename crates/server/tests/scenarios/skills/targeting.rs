@@ -125,3 +125,88 @@ async fn locking_onto_a_player_tells_that_player() {
     drop((alice, boris));
     server.await.unwrap();
 }
+
+#[tokio::test]
+async fn a_shot_strikes_each_lock_once_and_no_more_than_its_area_allows() {
+    let temp = tempfile::tempdir().unwrap();
+    let db = test_store(&temp.path().join("test.db"));
+    std::fs::write(
+        temp.path().join("npcs.tsv"),
+        "huntingZoneId\ttemplateId\tshapeId\tlevel\tmaxHp\tscale\tvillager\tname\n\
+         827\t5017\t300930\t2\t500000\t1.0\t0\tGhilliedhu\n",
+    )
+    .unwrap();
+    std::fs::write(
+        temp.path().join("spawns.tsv"),
+        "continent_id\thunting_zone_id\ttemplate_id\tx\ty\tz\n\
+         5\t827\t5017\t16500.0\t1253.0\t-4410.0\n\
+         5\t827\t5017\t16500.0\t1353.0\t-4410.0\n\
+         5\t827\t5017\t16500.0\t1153.0\t-4410.0\n",
+    )
+    .unwrap();
+    std::fs::write(
+        temp.path().join("player_skills.json"),
+        r#"[{"TemplateId":10101,"SkillId":10100,"SparesEnemies":true,"LocksOn":true,
+             "NextSkillId":10110,"StageDurationsMs":[5000]},
+            {"TemplateId":10101,"SkillId":10110,"AttackRange":575.0,"AttackAngle":0.0,
+             "StageDurationsMs":[400],"TotalAtk":10.0,"Impacts":[{"DelayMs":100,"Power":10.0,
+             "TargetingId":-1,"Areas":[{"Radius":575.0,"Angle":0.0,"MaxTargets":2,"Atk":1.0}]}]}]"#,
+    )
+    .unwrap();
+    let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
+    let (address, server) = host_test_world(db, catalog, None, 1).await;
+    let mut client = TestClient::connect(address, "first", 1).await;
+    let mut mobs = Vec::new();
+    for _ in 0..3 {
+        mobs.push(client.receive::<S_SPAWN_NPC>().await.GameId);
+    }
+    client.send(lock_on_skill(10100)).await;
+    for &mob in &mobs {
+        client
+            .send(C_CAN_LOCKON_TARGET {
+                Target: mob,
+                Unk: 0,
+                SkillId: (1u64 << 28) | 10100,
+            })
+            .await;
+        assert!(client.receive_next::<S_CAN_LOCKON_TARGET>().await.Success);
+    }
+    let again_and_again = (0..20).flat_map(|_| mobs.clone());
+    client
+        .send(C_START_TARGETED_SKILL {
+            Targets: again_and_again
+                .map(|mob| TargetedSkillTarget {
+                    GameId: mob,
+                    HitCylinderId: 0,
+                })
+                .collect(),
+            SkillId: (1u64 << 28) | 10110,
+            X: 16260.0,
+            Y: 1253.0,
+            Z: -4410.0,
+            DestX: 16500.0,
+            DestY: 1253.0,
+            DestZ: -4410.0,
+            ..Default::default()
+        })
+        .await;
+    let mut struck = Vec::new();
+    loop {
+        let frame = client.read().await;
+        match field_u16(&frame, 2).unwrap() {
+            S_EACH_SKILL_RESULT::OPCODE => {
+                struck.push(S_EACH_SKILL_RESULT::decode(&frame).unwrap().Target);
+            }
+            S_ACTION_END::OPCODE => {
+                let end = S_ACTION_END::decode(&frame).unwrap();
+                if end.SkillId & 0xFFF_FFFF == 10_110 {
+                    break;
+                }
+            }
+            _ => {}
+        }
+    }
+    assert_eq!(struck, mobs[..2]);
+    drop(client);
+    server.await.unwrap();
+}

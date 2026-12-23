@@ -99,6 +99,15 @@ pub fn in_sight(zone: i32, area: &SkillArea, origin: [f32; 3], target: Body) -> 
     across.hypot(to[2] - from[2]) <= SIGHT_LIMIT && crate::game::terrain::sees(zone, from, to)
 }
 
+/// Whether `body` stands within `width` of the way from `origin` along the unit horizontal
+/// direction `dir`, ahead of `origin` or around it.
+pub fn on_way(body: Body, (origin, dir): ([f32; 3], [f32; 2]), width: f32) -> bool {
+    let (x, y) = (body.center[0] - origin[0], body.center[1] - origin[1]);
+    let along = x * dir[0] + y * dir[1];
+    let side = x * dir[1] - y * dir[0];
+    along >= -body.radius && side.abs() <= body.radius + width
+}
+
 /// `area` enlarged by `scale` in every direction.
 pub fn scaled(mut area: SkillArea, scale: f32) -> SkillArea {
     area.radius *= scale;
@@ -126,6 +135,14 @@ mod tests {
 
     fn hits(area: &SkillArea, body: Body) -> bool {
         touches(area, 0.0, [0.0; 3], body)
+    }
+
+    #[test]
+    fn a_body_stands_on_the_way_ahead_only() {
+        let from_here = |body| on_way(body, ([0.0; 3], [0.0, 1.0]), 50.0);
+        assert!(from_here(at(69.0, 400.0, 0.0)) && !from_here(at(71.0, 400.0, 0.0)));
+        // Around the archer, but not behind.
+        assert!(from_here(at(0.0, -19.0, 0.0)) && !from_here(at(0.0, -21.0, 0.0)));
     }
 
     #[test]

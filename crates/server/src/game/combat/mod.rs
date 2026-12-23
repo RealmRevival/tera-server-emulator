@@ -635,7 +635,13 @@ struct SkillCast {
     targets: Vec<u64>,
     /// Whom the client's crosshair found, in a request to shoot. `None` when nobody has aimed:
     /// the server lets go of a charged shot by itself.
-    shot_at: Option<Vec<u64>>,
+    shot_at: Option<Crosshair>,
+}
+
+/// What the client's crosshair found: whom, and where the arrows end.
+struct Crosshair {
+    targets: Vec<u64>,
+    ends: Vec<[f32; 3]>,
 }
 
 #[cfg(test)]

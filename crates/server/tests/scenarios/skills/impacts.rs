@@ -149,10 +149,11 @@ async fn projectile_hits_the_first_npc_on_its_path_when_it_arrives() {
     server.await.unwrap();
 }
 
-/// Shoots an arrow that goes through two targets, 360 units far, at the mobs `named` by their
-/// place ahead of the archer (0 stands 100 units ahead, then 200, 300 and 700), and tells whom
-/// it struck. `cut` starts the next shot while the arrow flies.
-async fn shoot(named: &[usize], cut: bool) -> Vec<usize> {
+/// Shoots an arrow at the crosshair 340 units ahead and tells which of the mobs that stand `at`
+/// these places around the archer it struck, in the order they were struck. It goes through
+/// two targets and flies 360 units. `named` are the mobs the request names. `cut` lets the
+/// archer jump back 350 units while the arrow flies.
+async fn shoot(at: &[(i32, i32)], named: &[usize], cut: bool) -> Vec<usize> {
     let temp = tempfile::tempdir().unwrap();
     let db = test_store(&temp.path().join("test.db"));
     std::fs::write(
@@ -162,9 +163,9 @@ async fn shoot(named: &[usize], cut: bool) -> Vec<usize> {
     )
     .unwrap();
     let mut spawns = "continent_id\thunting_zone_id\ttemplate_id\tx\ty\tz\n".to_string();
-    for distance in [100, 200, 300, 700] {
-        let x = 16_260 + distance;
-        spawns += &format!("5\t827\t5017\t{x}.0\t1253.0\t-4410.0\n");
+    for (x, y) in at {
+        let (x, y) = (16_260 + x, 1_253 + y);
+        spawns += &format!("5\t827\t5017\t{x}.0\t{y}.0\t-4410.0\n");
     }
     std::fs::write(temp.path().join("spawns.tsv"), spawns).unwrap();
     std::fs::write(
@@ -172,23 +173,27 @@ async fn shoot(named: &[usize], cut: bool) -> Vec<usize> {
         r#"[{
             "TemplateId": 10101, "SkillId": 10100, "AttackRange": 360.0, "AttackAngle": 0.0,
             "StageDurationsMs": [600], "TotalAtk": 10.0, "ShotLeavesMs": 100,
-            "Impacts": [{"DelayMs": 300, "Power": 10.0, "TargetingId": -1,
+            "Impacts": [{"DelayMs": 600, "Power": 10.0, "TargetingId": -1,
                 "Areas": [{"Radius": 360.0, "Angle": 0.0, "MaxTargets": 2, "Atk": 1.0}]}]
         }, {
             "TemplateId": 10101, "SkillId": 70100, "IsNonDamaging": true, "MovesCaster": true,
-            "StageDurationsMs": [500]
+            "StageDurationsMs": [160],
+            "StageAnimSeqs": [[{"DurationMs": 160, "XyRate": 1.0, "ZRate": 1.0,
+                "Distance": 350.0, "MoveDir": -32768}]]
         }]"#,
     )
     .unwrap();
     let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
     let (address, server) = host_test_world(db, catalog, None, 1).await;
     let mut client = TestClient::connect(address, "first", 1).await;
-    let mut mobs = Vec::new();
-    for _ in 0..4 {
-        mobs.push(client.receive::<S_SPAWN_NPC>().await);
+    let mut mobs = vec![0; at.len()];
+    for _ in at {
+        let mob = client.receive::<S_SPAWN_NPC>().await;
+        let from =
+            |&(x, y): &(i32, i32)| (mob.X - 16_260.0 - x as f32).hypot(mob.Y - 1_253.0 - y as f32);
+        let nearest = |a: &usize, b: &usize| from(&at[*a]).total_cmp(&from(&at[*b]));
+        mobs[(0..at.len()).min_by(nearest).unwrap()] = mob.GameId;
     }
-    mobs.sort_by(|a, b| a.X.total_cmp(&b.X));
-    let mobs: Vec<_> = mobs.iter().map(|mob| mob.GameId).collect();
     client
         .send(C_START_INSTANCE_SKILL {
             SkillId: (1u64 << 28) | 10100,
@@ -204,7 +209,7 @@ async fn shoot(named: &[usize], cut: bool) -> Vec<usize> {
                 })
                 .collect(),
             Endpoints: vec![SkillEndpoint {
-                X: 16620.0,
+                X: 16600.0,
                 Y: 1253.0,
                 Z: -4380.0,
             }],
@@ -212,51 +217,75 @@ async fn shoot(named: &[usize], cut: bool) -> Vec<usize> {
         })
         .await;
     let mut struck = Vec::new();
-    let mut ends = 0;
     if cut {
-        tokio::time::sleep(Duration::from_millis(180)).await;
+        tokio::time::sleep(Duration::from_millis(250)).await;
         client
             .send(C_START_SKILL {
                 SkillId: (1u64 << 28) | 70100,
                 X: 16260.0,
                 Y: 1253.0,
                 Z: -4410.0,
+                DestX: 15910.0,
+                DestY: 1253.0,
+                DestZ: -4410.0,
                 ..Default::default()
             })
             .await;
     }
-    while ends < 1 + usize::from(cut) {
-        let frame = client.read().await;
-        match field_u16(&frame, 2).unwrap() {
-            S_EACH_SKILL_RESULT::OPCODE => {
-                let hit = S_EACH_SKILL_RESULT::decode(&frame).unwrap();
-                assert!(hit.Value > 0);
-                struck.push(mobs.iter().position(|&mob| mob == hit.Target).unwrap());
+    let wait = std::time::Instant::now() + Duration::from_millis(900);
+    while std::time::Instant::now() < wait {
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        client
+            .write(frame(opcode::C_REQUEST_GAMESTAT_PING, &[]).unwrap())
+            .await;
+        loop {
+            let frame = client.read().await;
+            match field_u16(&frame, 2).unwrap() {
+                S_EACH_SKILL_RESULT::OPCODE => {
+                    let hit = S_EACH_SKILL_RESULT::decode(&frame).unwrap();
+                    assert!(hit.Value > 0);
+                    struck.push(mobs.iter().position(|&mob| mob == hit.Target).unwrap());
+                }
+                S_ACTION_END::OPCODE if cut => {
+                    let end = S_ACTION_END::decode(&frame).unwrap();
+                    if end.SkillId & 0xFFF_FFFF == 70_100 {
+                        assert!(end.X < 15_950.0, "the archer stands at {}", end.X);
+                    }
+                }
+                opcode::S_RESPONSE_GAMESTAT_PONG => break,
+                _ => {}
             }
-            S_ACTION_END::OPCODE => ends += 1,
-            _ => {}
         }
     }
     drop(client);
     server.await.unwrap();
-    struck.sort_unstable();
     struck
 }
+
+const IN_A_ROW: [(i32, i32); 4] = [(100, 0), (200, 0), (300, 0), (700, 0)];
 
 #[tokio::test]
 async fn a_shot_strikes_whom_the_crosshair_found() {
     // Not the nearest: the archer aimed over it.
-    assert_eq!(shoot(&[1], false).await, [1]);
+    assert_eq!(shoot(&IN_A_ROW, &[1], false).await, [1]);
     // An arrow that goes through two targets spares the third.
-    assert_eq!(shoot(&[0, 1, 2], false).await, [0, 1]);
+    assert_eq!(shoot(&IN_A_ROW, &[0, 1, 2], false).await, [0, 1]);
     // It misses when the crosshair found nobody, and does not reach beyond its range.
-    assert!(shoot(&[], false).await.is_empty());
-    assert!(shoot(&[3], false).await.is_empty());
+    assert!(shoot(&IN_A_ROW, &[], false).await.is_empty());
+    assert!(shoot(&IN_A_ROW, &[3], false).await.is_empty());
 }
 
 #[tokio::test]
-async fn an_arrow_that_has_left_lands_after_its_archer_rolled_away() {
-    assert_eq!(shoot(&[1], true).await, [1]);
+async fn a_shot_strikes_nobody_beside_its_way() {
+    // One behind the archer and one on each side do not stand in its way; a little beside is
+    // where somebody has walked since.
+    let around = [(-300, 0), (0, 300), (0, -300), (300, 30)];
+    assert_eq!(shoot(&around, &[0, 1, 2, 3, 3], false).await, [3]);
+}
+
+#[tokio::test]
+async fn an_arrow_that_has_left_lands_after_its_archer_jumped_away() {
+    assert_eq!(shoot(&[(350, 0)], &[0], true).await, [0]);
 }
 
 #[tokio::test]
