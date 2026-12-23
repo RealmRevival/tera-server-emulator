@@ -516,8 +516,6 @@ CREATE TABLE IF NOT EXISTS character_skill_cooldowns (
     saved_at INTEGER NOT NULL,
     PRIMARY KEY (character_id, skill_id, charge)
 );
--- Adventure coins. Without a row a character has all its level holds. `since` is the time from
--- which on the next ones grow, `most` the maximum at that time.
 -- Production points of an account and when they were last counted, in Unix seconds.
 CREATE TABLE IF NOT EXISTS account_production (
     account_name TEXT PRIMARY KEY,
@@ -525,6 +523,8 @@ CREATE TABLE IF NOT EXISTS account_production (
     counted_at INTEGER NOT NULL
 );
 
+-- Adventure coins. Without a row a character has all its level holds. `since` is the time from
+-- which on the next ones grow, `most` the maximum at that time.
 CREATE TABLE IF NOT EXISTS character_coins (
     character_id INTEGER PRIMARY KEY REFERENCES characters(id) ON DELETE CASCADE,
     coins INTEGER NOT NULL,
