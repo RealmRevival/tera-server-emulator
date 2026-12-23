@@ -725,9 +725,19 @@ impl Launcher {
                                 let msg = if exit.success() {
                                     "Local server stopped.".into()
                                 } else {
-                                    format!(
-                                        "Server exited with {exit}. See {}.",
-                                        server::SERVER_LOG
+                                    // It may have written its last words after the look above.
+                                    let log = view.settings.root.join(server::SERVER_LOG);
+                                    view.server_log_tail = tail_lines(&log, 18);
+                                    // The status line has no room for a long reason.
+                                    view.tab = Tab::Logs;
+                                    server::stop_reason(&view.server_log_tail).map_or_else(
+                                        || {
+                                            format!(
+                                                "Server exited with {exit}. See {}.",
+                                                server::SERVER_LOG
+                                            )
+                                        },
+                                        |reason| format!("The server stopped: {reason}"),
                                     )
                                 };
                                 view.message = msg.clone();

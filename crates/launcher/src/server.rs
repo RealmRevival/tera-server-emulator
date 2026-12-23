@@ -33,6 +33,13 @@ pub fn start_local(settings: &Settings) -> io::Result<ManagedProcess> {
     ManagedProcess::spawn(command, &settings.root.join(SERVER_LOG))
 }
 
+/// Why the server stopped by itself, if that is the last line of its log. Earlier runs are in the
+/// same file.
+pub fn stop_reason(log: &[String]) -> Option<&str> {
+    let last = log.iter().rev().find(|line| !line.trim().is_empty())?;
+    last.trim().strip_prefix("The server stopped: ")
+}
+
 pub fn status(port: u16) -> io::Result<Status> {
     GmBridgeClient::localhost(port)
         .timeout(Duration::from_secs(2))
@@ -71,6 +78,28 @@ fn server_command(exe: PathBuf, settings: &Settings) -> Command {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_last_reason_in_the_log_is_told() {
+        let log = |lines: &[&str]| {
+            lines
+                .iter()
+                .map(|line| line.to_string())
+                .collect::<Vec<_>>()
+        };
+        let lines = log(&[
+            "The server stopped: the port is taken",
+            "INFO started",
+            "The server stopped: The database data/tera.db was made by an older version",
+        ]);
+        assert_eq!(
+            stop_reason(&lines),
+            Some("The database data/tera.db was made by an older version")
+        );
+        let crashed = log(&["The server stopped: the port is taken", "INFO started"]);
+        assert_eq!(stop_reason(&crashed), None, "that was an earlier run");
+    }
+
     #[test]
     fn placeholders_stay_unset_and_overrides_reach_the_process() {
         let mut settings = Settings::default();

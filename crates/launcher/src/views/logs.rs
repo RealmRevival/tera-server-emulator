@@ -23,8 +23,8 @@ impl Launcher {
             );
         } else {
             for line in &self.ipc_logs {
-                console =
-                    console.child(div().text_color(rgb(t.link)).truncate().child(line.clone()));
+                // These wrap: why the server stopped has to be readable in full.
+                console = console.child(div().text_color(rgb(t.link)).child(line.clone()));
             }
             for line in &self.server_log_tail {
                 console = console.child(div().truncate().child(line.clone()));
