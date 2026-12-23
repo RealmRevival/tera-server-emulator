@@ -858,6 +858,8 @@ pub struct Online {
     pub duels: crate::duel::Requests,
     pub trades: crate::trade::Trades,
     pub guilds: crate::guild::Guilds,
+    /// The plants, ores and essences everybody can gather.
+    pub(crate) nodes: super::nodes::Nodes,
 }
 
 impl Online {

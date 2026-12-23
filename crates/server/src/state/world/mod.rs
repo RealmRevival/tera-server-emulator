@@ -104,6 +104,7 @@ pub struct Visit {
     /// Open contracts with NPC services; a map change ends them all.
     pub contracts: Contracts,
     pub gathering: Gathering,
+    pub production: crate::gathering::Production,
     pub dialogs: Dialogs,
     pub combat: CombatState,
     pub work_objects: WorkObjects,
@@ -653,6 +654,7 @@ impl Visit {
                 seat: None,
                 contracts: Contracts::default(),
                 gathering: Gathering::default(),
+                production: Default::default(),
                 dialogs: Dialogs::default(),
                 combat: CombatState::default(),
                 work_objects: WorkObjects::default(),

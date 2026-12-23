@@ -88,9 +88,14 @@ impl Walker {
             };
             tokio::time::sleep_until(deadline).await;
             let picking = self.visit.gathering.in_progress();
-            let frames = gathering::tick(self.db.clone(), self.catalog.clone(), &mut self.visit)
-                .await
-                .unwrap();
+            let frames = gathering::tick(
+                self.db.clone(),
+                self.catalog.clone(),
+                &self.npcs,
+                &mut self.visit,
+            )
+            .await
+            .unwrap();
             self.read(frames);
             if picking && !self.visit.gathering.in_progress() {
                 self.settle().await;

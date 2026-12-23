@@ -75,6 +75,9 @@ A test walks all 147 story quests through the server's own handlers (`the_main_s
 - [ ] Glyphs on desktop: the window, sets, a glyph item, the notice after a level.
 - [ ] Mystery merchants: a stock that changes, and limits per account.
 - [ ] Reputation shops on desktop: the dressing room, both windows of Highwatch, a second purchase, the button of the request window. Elite points, which many requests pay.
+- [x] Plants, ores and essences for everybody, with production points.
+- [ ] Gathering on desktop: the nodes in the world, the bar, the points, two players at one node. Then proficiency, the buff after a pick, kits, and items that restore points.
+- [ ] Crafting: designs, the recipe list, making items, proficiency and grades.
 - [ ] What nothing can use yet and shops hold back: boxes, cards, dyes, recipes, scrolls for gear nobody can get (`services/point_shops.tsv`).
 - [x] Boxes: contents by class, draws, the box window, mail for what finds no room.
 - [ ] Boxes on desktop: the window with one and with several boxes, a full bag, a box without a window. Boxes without known chances (21 of quests, two others) and boxes with a choice stay shut; rare finds are not announced yet.

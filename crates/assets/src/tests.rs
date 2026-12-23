@@ -782,3 +782,40 @@ fn dungeons_know_their_exit_and_the_quests_they_send_back() {
     let back = [9, 10, 11, 13, 15].map(|task| return_task(59_910, task));
     assert_eq!(back, [Some(7), Some(7), Some(11), Some(11), None]);
 }
+
+#[test]
+fn every_gathering_node_has_places_and_a_gift() {
+    let (mut nodes, mut places) = (0, 0);
+    let mut kinds = std::collections::BTreeSet::new();
+    let continents: std::collections::BTreeSet<i32> = crate::table::rows(tables::GATHERING_NODES)
+        .map(|row| row.get(0))
+        .collect();
+    for set in continents
+        .iter()
+        .flat_map(|&continent| node_sets(continent))
+    {
+        assert!((1..=set.places.len()).contains(&set.alive));
+        assert!(set.spread_s < set.respawn_s || set.respawn_s == 0);
+        kinds.insert(set.collection);
+        nodes += set.alive;
+        places += set.places.len();
+        let kind = node_kind(set.collection).unwrap();
+        assert!(kind.points > 0 && kind.gather_ms == 15_000);
+        for gift in [set.gift, kind.plentiful_gift] {
+            let bags = gift_bags(gift);
+            assert!(bags.iter().any(|bag| bag.chance == 1.0), "gift {gift}");
+            for bag in bags {
+                let sum: f64 = bag.items.iter().map(|item| item.chance).sum();
+                assert!((sum - 1.0).abs() < 0.02, "gift {gift}: {sum}");
+                assert!(
+                    bag.items
+                        .iter()
+                        .all(|item| 0 < item.min && item.min <= item.max)
+                );
+            }
+        }
+    }
+    assert_eq!((continents.len(), kinds.len()), (29, 20));
+    assert_eq!((nodes, places), (7_909, 33_530));
+    assert_eq!(node_kind(402), None, "only quests need it");
+}

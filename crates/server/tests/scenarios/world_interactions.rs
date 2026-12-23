@@ -860,3 +860,90 @@ async fn inspecting_a_player_shows_their_gear_to_the_viewer_only() {
     drop(boris);
     server.await.unwrap();
 }
+
+/// The only weed of its set in the south grows on its only place.
+#[tokio::test]
+async fn a_weed_for_everybody_is_gathered_and_picked_up() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("test.db");
+    let db = empty_inventory_fixture(&path);
+    let place = [-32_265.0f32, 56_054.0, 640.0];
+    let [x, y, z] = place;
+    rusqlite::Connection::open(&path)
+        .unwrap()
+        .execute_batch(&format!(
+            "UPDATE characters SET zone_id=7002,x={x}+30,y={y},z={z},heading=0;"
+        ))
+        .unwrap();
+    let catalog = rules(&temp, "{}");
+    let (address, server) = host_test_world(db.clone(), catalog, None, 2).await;
+    let mut alice = TestClient::connect(address, "first", 1).await;
+    let mut boris = TestClient::connect(address, "second", 2).await;
+    let points = &alice.production;
+    assert_eq!((points.Kind, points.Most, points.Points), (1, 4_000, 1_500));
+    let mut seen = Vec::new();
+    for client in [&mut alice, &mut boris] {
+        loop {
+            let node = client.receive_next::<S_SPAWN_COLLECTION>().await;
+            if [node.X, node.Y, node.Z] == place {
+                seen.push(node);
+                break;
+            }
+        }
+    }
+    let weed = seen[0].clone();
+    assert!(weed.TemplateId == 1 && weed == seen[1]);
+
+    let start = C_COLLECTION_PICKSTART {
+        GameId: weed.GameId,
+    };
+    alice.send(start.clone()).await;
+    let started = alice.receive_next::<S_COLLECTION_PICKSTART>().await;
+    assert_eq!(
+        (started.User, started.Duration),
+        (player_game_id(1), 15_000)
+    );
+    assert_eq!(
+        boris.receive_next::<S_COLLECTION_PICKSTART>().await,
+        started
+    );
+    boris.send(start).await;
+    assert_eq!(
+        boris.receive_next::<S_SYSTEM_MESSAGE>().await.Message,
+        tera_protocol::sysmsg::format("SMT_COLLECTION_OTHER_PARTY_OCCUPIED", &[])
+    );
+
+    let end = alice.receive_next::<S_COLLECTION_PICKEND>().await;
+    assert_eq!((end.Collection, end.Type), (weed.GameId, 3));
+    let points = alice.receive_next::<S_FATIGABILITY_POINT>().await;
+    assert_eq!(points.Points, 1_490);
+    let gone = boris.receive_next::<S_DESPAWN_COLLECTION>().await;
+    assert_eq!((gone.GameId, gone.Collected), (weed.GameId, true));
+    // Harmony Grass comes with every weed.
+    let grass = loop {
+        let drop = alice.receive_next::<S_SPAWN_DROPITEM>().await;
+        if drop.Item == 206_800 {
+            break drop;
+        }
+    };
+    alice
+        .send(C_TRY_LOOT_DROPITEM {
+            GameId: grass.GameId,
+        })
+        .await;
+    loop {
+        let popup = alice.receive_next::<S_SYSTEM_MESSAGE_LOOT_ITEM>().await;
+        if popup.Item == 206_800 {
+            assert_eq!(popup.Amount, grass.Amount);
+            break;
+        }
+    }
+    let bag = db
+        .lock()
+        .items(1, tera_database::Container::Inventory)
+        .unwrap();
+    let held = bag.iter().find(|item| item.template == 206_800).unwrap();
+    assert_eq!(held.amount as i32, grass.Amount);
+    drop((alice, boris));
+    server.await.unwrap();
+}
