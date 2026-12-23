@@ -57,6 +57,8 @@ pub struct ParcelItem {
     pub item: u32,
     pub amount: u32,
     pub enchant: u32,
+    /// Grade of an item that is unidentified now; 0 for all others.
+    pub unidentified: u32,
 }
 
 #[derive(Clone, Debug)]
@@ -117,8 +119,8 @@ pub struct Attachment {
 /// Whether an item may join the attachments of a letter.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Attach {
-    /// It may, as this attachment. Its instance has this enchant.
-    Yes(Attachment, u32),
+    /// It may, as this attachment. Its instance has this enchant and this unidentified grade.
+    Yes(Attachment, u32, u32),
     /// The bag does not hold it, or it is bound.
     Missing,
     /// Every slot of the parcel is taken.
@@ -230,18 +232,26 @@ fn read_parcel(row: &Row<'_>) -> Result<Parcel> {
 
 fn items_of(connection: &Connection, parcel: u32) -> Result<Vec<ParcelItem>> {
     connection
-        .prepare_cached(
-            "SELECT instance,item_id,amount,enchant FROM parcel_items WHERE parcel=?1 ORDER BY slot",
-        )?
+        .prepare_cached(&format!(
+            "SELECT instance,item_id,amount,enchant,{} FROM parcel_items WHERE parcel=?1
+                 ORDER BY slot",
+            grade_of("parcel_items.instance")
+        ))?
         .query_map([parcel], |row| {
             Ok(ParcelItem {
                 instance: row.get(0)?,
                 item: row.get(1)?,
                 amount: row.get(2)?,
                 enchant: row.get(3)?,
+                unidentified: row.get(4)?,
             })
         })?
         .collect()
+}
+
+/// SQL expression: the unidentified grade of the item instance `id`.
+fn grade_of(id: &str) -> String {
+    format!("COALESCE((SELECT unidentified FROM item_traits WHERE item_traits.instance={id}),0)")
 }
 
 impl Mailbox {
@@ -352,20 +362,21 @@ impl Store {
             item,
             amount,
         } = wanted;
-        let row: Option<(u32, bool)> = self
+        let row: Option<(u32, bool, u32)> = self
             .connection
             .query_row(
                 &format!(
-                    "SELECT enchant,{} FROM inventory_items
+                    "SELECT enchant,{},{} FROM inventory_items
                      WHERE character_id=?1 AND db_id=?2 AND item_id=?3 AND container=0
                        AND soulbound=0",
-                    plain()
+                    plain(),
+                    grade_of("db_id")
                 ),
                 params![owner, instance, item],
-                |row| Ok((row.get(0)?, row.get(1)?)),
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
             )
             .optional()?;
-        let Some((enchant, plain)) = row.filter(|_| amount > 0) else {
+        let Some((enchant, plain, unidentified)) = row.filter(|_| amount > 0) else {
             return Ok(Attach::Missing);
         };
         let most = max_stack(&self.connection, item)?;
@@ -395,7 +406,7 @@ impl Store {
         Ok(if slots as usize > PARCEL_SLOTS {
             Attach::NoRoom
         } else {
-            Attach::Yes(attachment, enchant)
+            Attach::Yes(attachment, enchant, unidentified)
         })
     }
 
@@ -764,7 +775,7 @@ impl<'a> Filling<'a> {
             )?;
             let instance = self.tx.last_insert_rowid();
             if stack == 1 {
-                roll(self.tx, instance, item)?;
+                roll(self.tx, instance, item, false)?;
             }
             self.record(instance)?;
             left -= stack;

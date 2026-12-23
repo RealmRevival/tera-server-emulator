@@ -125,6 +125,10 @@ impl ServerConfig {
             catalog.load_gameplay_rules(std::path::Path::new(&path))?;
         }
 
+        if env::var("TERA_IDENTIFY_GEAR").is_ok_and(|value| value == "1") {
+            catalog.identify_all_gear();
+        }
+
         Ok(Self {
             host,
             game_port: port,

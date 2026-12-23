@@ -34,6 +34,7 @@ pub(super) const TABLE_FILES: &[&str] = &[
     "item_use.json",
     "npc_skills.json",
     "npcs.tsv",
+    "option_changes.json",
     "passivities.json",
     "passivity_pools.json",
     "pegasus_routes.json",
@@ -252,6 +253,7 @@ mod tests {
             "flight_paths",
             "guild_rules",
             "inventory_expansion",
+            "option_changes",
             "passivities",
             "passivity_pools",
             "pegasus_routes",
@@ -267,6 +269,7 @@ mod tests {
             let content = match file {
                 "class_skills.json" | "crest_max_points.json" => "{}\n",
                 "companions.json" => r#"{"Storage":10,"Templates":[]}"#,
+                "option_changes.json" => r#"{"MaterialsPerLine":1,"Materials":[],"Tokens":[]}"#,
                 "item_metadata.json" => r#"{"equipment":{},"categories":{},"cooldowns":{}}"#,
                 "npcs.tsv" => crate::combat::NPC_TABLE_HEADER,
                 "skills.tsv" => "template_id\tskill_ids\n",

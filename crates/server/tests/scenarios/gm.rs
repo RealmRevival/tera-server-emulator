@@ -4,7 +4,7 @@ use super::*;
 
 /// Sends `command` through chat and reads until its confirmation line. Returns the opcodes sent
 /// before the confirmation and the confirmation text.
-async fn run(client: &mut TestClient, command: &str) -> (Vec<u16>, String) {
+pub(super) async fn run(client: &mut TestClient, command: &str) -> (Vec<u16>, String) {
     client
         .send(C_CHAT {
             Message: command.into(),

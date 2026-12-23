@@ -5,7 +5,7 @@
 //! amount must take plain items only ([`Item::is_plain`], [`PLAIN`]).
 use super::{Item, lifetimes::ENDS_AT};
 use crate::Store;
-use rusqlite::{Connection, Result, Transaction, TransactionBehavior, params};
+use rusqlite::{Connection, Result, Transaction, TransactionBehavior, params, types::Value};
 
 /// Sockets an item can have at most.
 pub const SOCKETS: usize = 5;
@@ -63,6 +63,15 @@ pub struct ItemState {
     pub traits: ItemTraits,
 }
 
+/// What a new item starts with.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum NewOptions {
+    /// Both option sets.
+    Drawn([Vec<i32>; 2]),
+    /// None yet: the item is unidentified, of this grade.
+    Unidentified(u32),
+}
+
 /// Index of the merged lines in `item_options`, after the two sets.
 pub(crate) const MERGED: usize = 2;
 
@@ -110,15 +119,21 @@ impl Store {
 }
 
 /// Draws the options of the new single item `id` of kind `item` and stores them
-/// ([`Store::roll_options`]). Called once for each item, where its row comes to be.
-///
-/// For now every item is drawn at once. Quest, shop and crafted gear is meant to stay unidentified
-/// until the player picks its options (contract 52), and nobody can wear it until then; that
-/// window does not exist yet.
-pub(crate) fn roll(tx: &Connection, id: i64, item: u32) -> Result<()> {
-    let sets: Option<String> = tx
-        .prepare_cached("SELECT roll_options(?1)")?
-        .query_row([item], |row| row.get(0))?;
+/// ([`Store::roll_options`]), or leaves it unidentified. Called once for each item, where its row
+/// comes to be.
+pub(crate) fn roll(tx: &Connection, id: i64, item: u32, dropped: bool) -> Result<()> {
+    let made: Value = tx
+        .prepare_cached("SELECT roll_options(?1,?2)")?
+        .query_row(params![item, dropped], |row| row.get(0))?;
+    let sets = match made {
+        Value::Integer(grade) => {
+            tx.prepare_cached("INSERT INTO item_traits(instance,unidentified) VALUES (?1,?2)")?
+                .execute(params![id, grade])?;
+            None
+        }
+        Value::Text(sets) => Some(sets),
+        _ => None,
+    };
     for (set, lines) in sets.iter().flat_map(|sets| sets.split(';')).enumerate() {
         let lines = lines.split(',').filter_map(|line| line.parse::<i32>().ok());
         for (line, passivity) in lines.enumerate() {
@@ -136,7 +151,7 @@ fn insert_line(tx: &Connection, id: i64, set: usize, line: usize, passivity: i32
     Ok(())
 }
 
-fn write(tx: &Transaction<'_>, id: i64, state: &ItemState) -> Result<()> {
+pub(super) fn write(tx: &Transaction<'_>, id: i64, state: &ItemState) -> Result<()> {
     for table in ["item_crystals", "item_options", "item_traits"] {
         tx.execute(&format!("DELETE FROM {table} WHERE instance=?1"), [id])?;
     }
@@ -446,10 +461,10 @@ mod tests {
             // The item stacks here, so a plain one is mailed as a copy and this one is not.
             let other = db.items(1, Container::Inventory).unwrap()[1].db_id;
             for (letter, instance, answer) in [
-                (vec![], id, Attach::Yes(wanted(id), 0)),
-                (vec![], other, Attach::Yes(wanted(0), 0)),
+                (vec![], id, Attach::Yes(wanted(id), 0, 0)),
+                (vec![], other, Attach::Yes(wanted(0), 0, 0)),
                 (vec![wanted(id)], id, Attach::Missing),
-                (vec![wanted(id)], other, Attach::Yes(wanted(0), 0)),
+                (vec![wanted(id)], other, Attach::Yes(wanted(0), 0, 0)),
                 (vec![wanted(0)], other, Attach::Missing),
             ] {
                 let asked = wanted(instance);

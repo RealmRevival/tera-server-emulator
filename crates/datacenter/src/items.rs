@@ -319,6 +319,15 @@ pub struct ItemCatalog {
     /// (`ItemData@linkPassivityCategoryId`).
     #[serde(default, serialize_with = "serialize_ordered")]
     pub(crate) option_pools: HashMap<u32, Vec<i32>>,
+    /// Grade of gear that is unidentified when it is made (`unidentifiedItemGrade`).
+    #[serde(default, serialize_with = "serialize_ordered")]
+    pub(crate) unidentified: HashMap<u32, u32>,
+    /// Of those, the gear that monsters drop identified (`dropIdentify`).
+    #[serde(default)]
+    pub(crate) identified_drops: BTreeSet<u32>,
+    /// Gear whose options nobody can choose (`optionResetDisable`).
+    #[serde(default)]
+    pub(crate) fixed_options: BTreeSet<u32>,
     #[serde(default, serialize_with = "serialize_ordered")]
     pub(crate) crystals: HashMap<u32, Crystal>,
     /// Sockets of gear that has any (`EquipmentData@countOfSlot`).
@@ -526,6 +535,9 @@ impl ItemCatalog {
             unique: BTreeSet::new(),
             bound_when_worn: BTreeSet::new(),
             option_pools: HashMap::new(),
+            unidentified: HashMap::new(),
+            identified_drops: BTreeSet::new(),
+            fixed_options: BTreeSet::new(),
             crystals: HashMap::new(),
             sockets: HashMap::new(),
             battlefields: BTreeSet::new(),

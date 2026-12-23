@@ -137,10 +137,15 @@ pub(crate) fn end_on_death(visit: &mut Visit) -> io::Result<Vec<Vec<u8>>> {
     let enchant = visit.contracts.enchant.take().map(|open| open.id);
     let repair = visit.contracts.repair.take().map(|open| open.id);
     let binding = visit.contracts.binding.take().map(|open| open.id);
+    let options = visit.contracts.options.take();
     [
         (CONTRACT, enchant),
         (super::repair::CONTRACT, repair),
         (super::binding::CONTRACT, binding),
+        (
+            options.map_or(0, |open| open.kind),
+            options.map(|open| open.id),
+        ),
     ]
     .into_iter()
     .filter_map(|(kind, id)| Some(cancelled(visit, kind, id?)))
@@ -264,6 +269,9 @@ fn next_step(
         .ok_or("SMT_INVALID_MATERIAL_ENCHANT")?;
     if item.enchant >= limit {
         return Err("SMT_CANT_ENCHANT_BECAUSE_ENCAHNT_LIMIT");
+    }
+    if item.state.traits.unidentified > 0 {
+        return Err("SMT_CANT_ENCHANT_UNIDENTIFY_ITEM");
     }
     tera_assets::enchant_step(row, item.enchant)
         .map(|step| (limit, step))

@@ -187,6 +187,7 @@ fn end_dealings(visit: &mut Visit) -> io::Result<Vec<Vec<u8>>> {
         evolution,
         dismantling,
         binding,
+        options,
         expansion,
         parcel,
         ingame_store,
@@ -201,6 +202,10 @@ fn end_dealings(visit: &mut Visit) -> io::Result<Vec<Vec<u8>>> {
         (enchanting::CONTRACT, enchant.map(|open| open.id)),
         (repair::CONTRACT, repair.map(|open| open.id)),
         (binding::CONTRACT, binding.map(|open| open.id)),
+        (
+            options.map_or(0, |open| open.kind),
+            options.map(|open| open.id),
+        ),
         (evolution::CONTRACT, evolution),
         (dismantling::CONTRACT, dismantling.map(|open| open.id)),
         (expansion::CONTRACT, expansion),

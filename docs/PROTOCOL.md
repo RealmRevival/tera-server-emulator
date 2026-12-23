@@ -9,6 +9,15 @@ Read from the client's reader of an item entry; no desktop run has confirmed it.
 - The working set is at 62 of the item entry, the number of opened extra sets at 66. Both sets are always sent.
 - **Unknown:** the entry of `EquipmentStats` has 76 bytes in the client, not the 8 of the schema. The emulator sends none.
 
+## Choosing options (contract 52) (2026-12-23)
+
+Read from the client's writers, its window and its handlers; no desktop run has confirmed it.
+
+- The unidentified grade is at 99 of an item entry; above 0 the client neither wears the item nor lets a material or token be used on it. A right click on such gear requests contract 52 with the 8 bytes of its instance, as does a material used on identified gear.
+- `C_CHANGE_ITEM_PASSIVE_LIST` (opcode 46690, with a stamp) has number and offset of the lines at 12 and 14 and the set at 16; a line has 12 bytes with its number at 4 and the passivity at 8. It names no contract. The numbers count the lines whose pool has more than one entry and is not `unchangeable`: first the options, then the enchant effects.
+- The answer is the item list, `S_CHANGE_ITEM_PASSIVE_LIST` (number and offset at 4 and 6, success at 8) and `S_CANCEL_CONTRACT`. The client reads nothing of the second and closes its window with it. A refusal is a system message (`SMT_OPTIONRESET_FAIL`, `SMT_OPTIONRESET_FAIL_BECAUSE_MATERIAL`) and `S_CANCEL_CONTRACT`; gear without a choice answers `SMT_OPTIONRESET_CANT`, a fight `SMT_OPTIONRESET_CANT_BECAUSE_COMBAT` (inferred).
+- **Inferred:** the item is identified by its first choice.
+
 ## Crystals and binding (contract 32) (2026-12-22)
 
 Read from the client's own packet writers and readers; no desktop run has confirmed it. There is no crystal packet: the answer to every change is the item list and the stats.
@@ -97,7 +106,7 @@ Read statically from the GF `115.02` client's writers and handlers; no desktop r
 - `C_REQUEST_CONTRACT` type 3 names the target. `S_REQUEST_CONTRACT` goes to both players; the trade window takes the contract ID, both game IDs and both names from it. `C_ACCEPT_CONTRACT`, `C_REJECT_CONTRACT` and `C_CANCEL_CONTRACT` answer it, and `S_TIMEOVER_CONTRACT` (laid out like `S_CANCEL_CONTRACT`) ends an invitation nobody answered. The limit of 30 seconds (also the time in `S_REQUEST_CONTRACT`) and the use of `S_TIMEOVER_CONTRACT` for it are fixed; the GF client only shows how it reads the packet.
 - `C_ADD_TRADE_BAG` (52 bytes with its stamp: requester, target, contract, pocket, slot, amount, 64-bit money) offers an item. Pocket 0, slot -1 and amount 0 set the offered money instead. The client has no request to take an item back.
 - `C_TRADE_BAG_DONE` (40 bytes, ends with the sender's game ID) confirms and `C_TRADE_BAG_CLOSE` (32 bytes) closes the window. The confirmation carries no version of the offer.
-- `S_TRADE_BOX` draws the whole window: two blocks of packed 30-byte item records, both game IDs, the contract, and for each side a 32-bit confirmation flag and 64-bit money. The client ignores a block whose length is not a multiple of 30. Bytes 20 to 25 of a record (probably masterwork, awakened and the unidentified state) are sent as 0.
+- `S_TRADE_BOX` draws the whole window: two blocks of packed 30-byte item records, both game IDs, the contract, and for each side a 32-bit confirmation flag and 64-bit money. The client ignores a block whose length is not a multiple of 30. Bytes 20 and 21 of a record (probably masterwork and awakened) are sent as 0; 22 is the unidentified grade and 26 the enchant level, as the client reads them.
 - `S_TRADE_MESSAGE` prints a line in the window, in system message format. The client reads only the result of `S_TRADE_ACCEPT`; 1 closes the window.
 - The client ignores `S_ADD_TRADE_BAG`, `S_DEL_TRADE_BAG` and `S_TRADE_BAG_DONE`. The meaning of the fields in `S_SHOW_TRADE_LOG` and `S_SHOW_TRADE_ITEM` is unknown.
 

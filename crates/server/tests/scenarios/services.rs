@@ -386,6 +386,7 @@ async fn bound_gear_evolves_for_its_price_and_materials() {
     assert_eq!(refused.Message, message("SMT_INVALID_ENCHANT_ITEM"));
     sql.execute_batch("UPDATE inventory_items SET soulbound = 1 WHERE item_id = 19698")
         .unwrap();
+    let again = register.clone();
     alice.send(register).await;
     let shown = alice.receive_next::<S_REGISTER_EVOLUTION_ITEM>().await;
     assert_eq!((shown.ResultItemId, shown.Price), (19699, 10_000));
@@ -402,6 +403,21 @@ async fn bound_gear_evolves_for_its_price_and_materials() {
         .await;
     let removed = alice.receive_next::<S_UNREGISTER_EVOLUTION_ITEM>().await;
     assert_eq!((removed.DbId, removed.ItemId), (gear, 19698));
+
+    // Unidentified gear must be identified first.
+    sql.execute_batch(
+        "INSERT INTO item_traits (instance,unidentified)
+         SELECT db_id,1 FROM inventory_items WHERE item_id = 19698",
+    )
+    .unwrap();
+    alice.send(again).await;
+    let refused = alice.receive_next::<S_SYSTEM_MESSAGE>().await;
+    assert_eq!(refused.Message, message("SMT_CANT_ENCHANT_UNIDENTIFY_ITEM"));
+    alice.send(request(19698)).await;
+    let refused = alice.receive_next::<S_SYSTEM_MESSAGE>().await;
+    assert_eq!(refused.Message, message("SMT_CANT_ENCHANT_UNIDENTIFY_ITEM"));
+    assert_eq!(bag(&db)[0], (19698, 1));
+    sql.execute_batch("DELETE FROM item_traits").unwrap();
 
     // Damaged gear must be repaired first.
     sql.execute_batch(

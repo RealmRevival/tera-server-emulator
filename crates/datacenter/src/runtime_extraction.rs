@@ -14,6 +14,7 @@ pub(crate) mod field_coverage;
 mod gear;
 pub(crate) mod gm_names;
 pub(crate) mod item_data;
+mod option_changes;
 mod quest_geography;
 pub(crate) mod quest_objects;
 pub(crate) mod quests;

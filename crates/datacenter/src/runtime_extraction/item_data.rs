@@ -162,6 +162,16 @@ fn read_items(
             if !pools.is_empty() {
                 items.option_pools.entry(id).or_insert(pools);
             }
+            let grade = row.number("unidentifiedItemGrade");
+            if grade > 0 {
+                items.unidentified.entry(id).or_insert(grade);
+                if row.flag("dropIdentify") {
+                    items.identified_drops.insert(id);
+                }
+            }
+            if row.flag("optionResetDisable") {
+                items.fixed_options.insert(id);
+            }
             let template = templates.get(&row.number("linkEquipmentId"));
             if let Some(sockets) = template.map(|gear| gear.sockets).filter(|&n| n > 0) {
                 items.sockets.entry(id).or_insert(sockets);

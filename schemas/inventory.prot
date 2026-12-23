@@ -754,3 +754,23 @@ packet S_ENABLE_DISABLE_SELLABLE_ITEM_LIST {
     bool ApplyDisabled;
     bool ApplySellable;
 }
+
+# A line of an item's options: its number among the lines the player can choose, options first,
+# then enchant effects.
+struct ChosenPassivity {
+    int32 Index;
+    int32 Passivity;
+}
+
+# What the player picked in the option window (contract 52). It names no contract.
+packet C_CHANGE_ITEM_PASSIVE_LIST {
+    stamp Stamp;
+    array<ChosenPassivity> Lines;
+    int32 Set;
+}
+
+# Closes the option window. The client reads none of it and takes the new lines from the bag.
+packet S_CHANGE_ITEM_PASSIVE_LIST {
+    array<ChosenPassivity> Lines;
+    bool Success;
+}

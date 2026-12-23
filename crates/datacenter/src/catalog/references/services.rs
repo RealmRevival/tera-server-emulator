@@ -26,7 +26,7 @@ pub(super) fn check(
     index: &Index,
     findings: &mut Vec<MissingReference>,
 ) -> io::Result<()> {
-    count("service tables", 19, manifest.service_tables.len())?;
+    count("service tables", 20, manifest.service_tables.len())?;
     for (name, file, field) in [
         ("skill_polishing", "skill_polishing.json", "Id"),
         ("inventory_expansion", "inventory_expansion.json", "Id"),
@@ -48,6 +48,35 @@ pub(super) fn check(
             (companions.name, key, "Npc"),
             ("npcs.tsv", npc_key(template.npc), &index.npcs),
         );
+    }
+    let changes = service(directory, manifest, "option_changes", "option_changes.json")?;
+    let known: crate::OptionChanges = read_json(directory, changes.name)?;
+    changes.count(known.materials.len() + known.tokens.len())?;
+    let mut keys = Keys::new();
+    let mut named = |token: u32, field, item: u32| {
+        reference(
+            findings,
+            (changes.name, id(token), field),
+            ("item index", id(item), &index.items),
+        );
+    };
+    for &material in &known.materials {
+        named(material, "Materials", material);
+    }
+    for token in &known.tokens {
+        changes.unique(&mut keys, id(token.item))?;
+        named(token.item, "Tokens", token.item);
+        if let Some((item, _)) = token.lock {
+            named(token.item, "Lock", item);
+        }
+        for group in &token.groups {
+            for &item in &group.items {
+                named(token.item, "Items", item);
+            }
+            for &(item, _) in &group.results {
+                named(token.item, "Results", item);
+            }
+        }
     }
     let crest_points = service(
         directory,

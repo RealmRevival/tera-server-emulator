@@ -5,6 +5,7 @@ mod crystals;
 mod dismantling;
 pub(crate) mod expansion;
 pub(crate) mod lifetimes;
+mod options;
 pub(crate) mod state;
 mod trade;
 mod upgrading;
@@ -20,11 +21,12 @@ pub use crystals::Detached;
 pub use dismantling::{DismantleInput, DismantleOutcome, DismantleOutput};
 pub use expansion::{ExpandOutcome, ExpansionCost};
 pub use lifetimes::{EndedItems, KeptItem, TimedItem};
-pub use state::{Crystal, ItemState, ItemTraits, SOCKETS};
+pub use options::{OptionChange, OptionOutcome};
+pub use state::{Crystal, ItemState, ItemTraits, NewOptions, SOCKETS};
 pub use trade::{TradeItem, TradeOffer, TradeOutcome};
 pub use upgrading::ItemCondition;
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u32)]
 pub enum Container {
     Inventory = 0,
@@ -73,7 +75,7 @@ impl Container {
     }
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ItemSlot {
     pub container: Container,
     pub slot: u32,
@@ -94,6 +96,7 @@ pub struct MoveItem {
     pub expected_id: Option<i64>,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Item {
     pub db_id: i64,
     pub template: u32,
@@ -152,6 +155,21 @@ fn row_item(row: &Row<'_>) -> Result<Item> {
     })
 }
 
+fn read_item(connection: &Connection, owner: i32, id: i64) -> Result<Option<Item>> {
+    connection
+        .query_row(
+            &format!(
+                "SELECT {} FROM inventory_items WHERE character_id = ?1 AND db_id = ?2",
+                columns()
+            ),
+            params![owner, id],
+            row_item,
+        )
+        .optional()?
+        .map(|item| with_state(connection, item))
+        .transpose()
+}
+
 /// Adds the state that has its own tables.
 fn with_state(connection: &Connection, mut item: Item) -> Result<Item> {
     if item.stateful {
@@ -174,18 +192,7 @@ impl Store {
     }
 
     pub fn item(&self, owner: i32, id: i64) -> Result<Option<Item>> {
-        self.connection
-            .query_row(
-                &format!(
-                    "SELECT {} FROM inventory_items WHERE character_id = ?1 AND db_id = ?2",
-                    columns()
-                ),
-                params![owner, id],
-                row_item,
-            )
-            .optional()?
-            .map(|item| with_state(&self.connection, item))
-            .transpose()
+        read_item(&self.connection, owner, id)
     }
 
     pub fn money(&self, owner: i32) -> Result<i64> {

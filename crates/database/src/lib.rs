@@ -28,7 +28,8 @@ pub use guilds::{
 pub use inventory::{
     Container, Crystal, Detached, DismantleInput, DismantleOutcome, DismantleOutput, EndedItems,
     ExpandOutcome, ExpansionCost, Item, ItemCondition, ItemSlot, ItemState, ItemTraits, KeptItem,
-    MoveItem, MoveOutcome, SOCKETS, TimedItem, TradeItem, TradeOffer, TradeOutcome,
+    MoveItem, MoveOutcome, NewOptions, OptionChange, OptionOutcome, SOCKETS, TimedItem, TradeItem,
+    TradeOffer, TradeOutcome,
 };
 pub use journal::SavedQuest;
 pub use parcels::{
@@ -39,7 +40,9 @@ pub use quest_progress::{
     CharacterProgression, QuestEffects, QuestEvent, QuestItemChange, QuestItemMode, QuestRecovery,
     QuestRestore, QuestStart, QuestTransition, QuestTravel,
 };
-use rusqlite::{Connection, OptionalExtension, Result, functions::FunctionFlags, params};
+use rusqlite::{
+    Connection, OptionalExtension, Result, functions::FunctionFlags, params, types::Value,
+};
 pub use schema::OpenError;
 pub use services::{EvolveOutcome, Fare, ItemEvolution, SaleStack, SavedPosition, TokenPurchase};
 pub use settings::SettingsOwner;
@@ -99,7 +102,7 @@ impl Store {
         };
         store.limit_stacks(|_| u32::MAX)?;
         store.bind_on_pickup(|_| false)?;
-        store.roll_options(|_| Ok(None))?;
+        store.roll_options(|_, _| Ok(None))?;
         store.limit_lifetimes(|_| None)?;
         store.publish_clock()?;
         Ok(store)
@@ -128,12 +131,13 @@ impl Store {
         )
     }
 
-    /// Sets what draws the two option sets of a new item. Everything that makes an item asks once
-    /// for it, in the transaction that makes it; a new store draws nothing. An SQL function like
-    /// [`Self::limit_stacks`], which answers with both sets as text.
+    /// Sets what a new item starts with, given its kind and whether a monster dropped it.
+    /// Everything that makes an item asks once for it, in the transaction that makes it; a new
+    /// store draws nothing. An SQL function like [`Self::limit_stacks`], which answers with both
+    /// sets as text or the grade of an unidentified item as a number.
     pub fn roll_options(
         &self,
-        roll: impl Fn(u32) -> std::io::Result<Option<[Vec<i32>; 2]>> + Send + 'static,
+        roll: impl Fn(u32, bool) -> std::io::Result<Option<NewOptions>> + Send + 'static,
     ) -> Result<()> {
         let list = |lines: &[i32]| {
             let lines: Vec<_> = lines.iter().map(i32::to_string).collect();
@@ -141,12 +145,18 @@ impl Store {
         };
         self.connection.create_scalar_function(
             "roll_options",
-            1,
+            2,
             FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_DIRECTONLY,
             move |context| {
-                let sets = roll(context.get(0)?)
+                let made = roll(context.get(0)?, context.get(1)?)
                     .map_err(|error| rusqlite::Error::UserFunctionError(error.into()))?;
-                Ok(sets.map(|[first, second]| format!("{};{}", list(&first), list(&second))))
+                Ok(match made {
+                    None => Value::Null,
+                    Some(NewOptions::Drawn([first, second])) => {
+                        Value::Text(format!("{};{}", list(&first), list(&second)))
+                    }
+                    Some(NewOptions::Unidentified(grade)) => Value::Integer(grade.into()),
+                })
             },
         )
     }

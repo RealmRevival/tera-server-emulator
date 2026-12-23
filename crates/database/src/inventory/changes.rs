@@ -58,7 +58,14 @@ pub(crate) fn add_copies(
     bound: bool,
 ) -> Result<bool> {
     let ends_at = new_end(tx, item)?;
-    place_copies(tx, owner, item, amount, bound, ends_at)
+    place_copies(tx, owner, (item, amount), bound, ends_at, false)
+}
+
+/// [`add_item`] for what a monster dropped, which may be identified where the same item from
+/// elsewhere is not.
+pub(crate) fn add_drop(tx: &impl WriteScope, owner: i32, item: u32, amount: u32) -> Result<bool> {
+    let ends_at = new_end(tx, item)?;
+    place_copies(tx, owner, (item, amount), false, ends_at, true)
 }
 
 /// Puts copies that had an owner before, and no end, into the bag. Their time does not start now.
@@ -69,16 +76,16 @@ pub(crate) fn move_copies(
     amount: u32,
     bound: bool,
 ) -> Result<bool> {
-    place_copies(tx, owner, item, amount, bound, None)
+    place_copies(tx, owner, (item, amount), bound, None, false)
 }
 
 fn place_copies(
     tx: &impl WriteScope,
     owner: i32,
-    item: u32,
-    amount: u32,
+    (item, amount): (u32, u32),
     bound: bool,
     ends_at: Option<i64>,
+    dropped: bool,
 ) -> Result<bool> {
     if item == 0 || amount == 0 || amount > i32::MAX as u32 {
         return Ok(false);
@@ -142,7 +149,7 @@ fn place_copies(
         let instance = tx.last_insert_rowid();
         set_end(tx, instance, ends_at)?;
         if added == 1 {
-            roll(tx, instance, item)?;
+            roll(tx, instance, item, dropped)?;
         }
         left -= added;
     }

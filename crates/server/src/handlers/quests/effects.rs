@@ -153,6 +153,7 @@ impl StepAwards {
         }
         for (item, amount) in self.grants {
             frames.push(crate::combat::loot::loot_item_popup(
+                &catalog,
                 &visit.character().Name,
                 item,
                 amount,

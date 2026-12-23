@@ -8,7 +8,7 @@ use crate::{
     Container, Store,
     inventory::{
         changes::{
-            add_item, apply_delta, change_balance, consume_inventory_item, remove_from,
+            add_drop, add_item, apply_delta, change_balance, consume_inventory_item, remove_from,
             remove_items, remove_sale,
         },
         state::{MERGED, NO_CRYSTALS},
@@ -115,6 +115,27 @@ impl Store {
         amount: u32,
         gold_item_id: u32,
     ) -> Result<Option<i64>> {
+        self.grant(owner, (item_id, amount), gold_item_id, false)
+    }
+
+    /// [`Self::grant_loot`] for what a monster dropped.
+    pub fn grant_drop(
+        &mut self,
+        owner: i32,
+        item_id: u32,
+        amount: u32,
+        gold_item_id: u32,
+    ) -> Result<Option<i64>> {
+        self.grant(owner, (item_id, amount), gold_item_id, true)
+    }
+
+    fn grant(
+        &mut self,
+        owner: i32,
+        (item_id, amount): (u32, u32),
+        gold_item_id: u32,
+        dropped: bool,
+    ) -> Result<Option<i64>> {
         if amount == 0 {
             return Ok(None);
         }
@@ -127,7 +148,12 @@ impl Store {
             };
             balance
         } else {
-            if !add_item(&tx, owner, item_id, amount)? {
+            let added = if dropped {
+                add_drop(&tx, owner, item_id, amount)?
+            } else {
+                add_item(&tx, owner, item_id, amount)?
+            };
+            if !added {
                 return Ok(None);
             }
             tx.query_row("SELECT money FROM characters WHERE id=?1", [owner], |row| {

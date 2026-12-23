@@ -4,16 +4,23 @@
 use super::*;
 use crate::party::Pickup;
 
-/// Builds the native TERA item-acquisition popup (`S_SYSTEM_MESSAGE_LOOT_ITEM`, `@379`).
-pub(crate) fn loot_item_popup(player_name: &str, item_id: u32, amount: i32) -> io::Result<Vec<u8>> {
-    enchanted_item_popup(player_name, item_id, amount, 0)
-}
-
-pub(crate) fn enchanted_item_popup(
+/// The popup for a new item that no monster dropped.
+pub(crate) fn loot_item_popup(
+    catalog: &RuntimeCatalog,
     player_name: &str,
     item_id: u32,
     amount: i32,
+) -> io::Result<Vec<u8>> {
+    let grade = catalog.unidentified_grade(item_id, false).unwrap_or(0);
+    item_popup(player_name, (item_id, amount), 0, grade)
+}
+
+/// Builds the native TERA item-acquisition popup (`S_SYSTEM_MESSAGE_LOOT_ITEM`, `@379`).
+pub(crate) fn item_popup(
+    player_name: &str,
+    (item_id, amount): (u32, i32),
     enchant: u32,
+    unidentified: u32,
 ) -> io::Result<Vec<u8>> {
     S_SYSTEM_MESSAGE_LOOT_ITEM {
         SysMessage: format!(
@@ -21,6 +28,7 @@ pub(crate) fn enchanted_item_popup(
         ),
         Item: item_id as i32,
         EnchantCount: enchant as i32,
+        UnidentifiedGrade: unidentified as i32,
         Amount: amount,
         Show: true,
         Awakened: false,
@@ -120,7 +128,7 @@ pub(crate) async fn take_drop(
     let granted = with_database(db.clone(), move |store| {
         let before = inventory::bag_snapshot(store, owner)?;
         let Some(_) = store
-            .grant_loot(owner, item_id, amount, GOLD_ITEM_ID)
+            .grant_drop(owner, item_id, amount, GOLD_ITEM_ID)
             .map_err(io::Error::other)?
         else {
             return Ok(None);
@@ -149,10 +157,12 @@ pub(crate) async fn take_drop(
             &[("Money", &drop.amount.to_string())],
         )?);
     } else {
-        frames.push(loot_item_popup(
+        let grade = catalog.unidentified_grade(item_id, true).unwrap_or(0);
+        frames.push(item_popup(
             &visit.character().Name,
-            item_id,
-            drop.amount,
+            (item_id, drop.amount),
+            0,
+            grade,
         )?);
     }
     frames.extend(inventory::initial(db.clone(), catalog.clone(), visit).await?);

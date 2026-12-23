@@ -21,6 +21,7 @@ pub(crate) mod item_sections;
 pub(crate) mod lobby;
 pub(crate) mod mail;
 pub(crate) mod merchant;
+pub(crate) mod options;
 pub(crate) mod paperdoll;
 pub(crate) mod party;
 pub(crate) mod peers;
@@ -260,6 +261,7 @@ impl Registry {
             C_RETURN_PARCEL => C_RETURN_PARCEL => Mail,
             C_BIND_ITEM_BEGIN_PROGRESS => C_BIND_ITEM_BEGIN_PROGRESS => Enchanting,
             C_BIND_ITEM_EXECUTE => C_BIND_ITEM_EXECUTE => Enchanting,
+            C_CHANGE_ITEM_PASSIVE_LIST => C_CHANGE_ITEM_PASSIVE_LIST => Enchanting,
             C_REGISTER_ENCHANT_ITEM => C_REGISTER_ENCHANT_ITEM => Enchanting,
             C_UNREGISTER_ENCHANT_ITEM => C_UNREGISTER_ENCHANT_ITEM => Enchanting,
             C_START_ENCHANT => C_START_ENCHANT => Enchanting,

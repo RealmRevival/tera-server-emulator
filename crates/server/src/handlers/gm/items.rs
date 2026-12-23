@@ -107,6 +107,42 @@ pub(super) async fn run(
             }
             Ok(Outcome::done(text, frames))
         }
+        "identify_items" => {
+            let wanted = args.text(0).to_owned();
+            let own = visit.character().Name.clone();
+            let catalog = ctx.catalog.clone();
+            let found = with_database(ctx.db.clone(), move |db| {
+                let name = if wanted.is_empty() { &own } else { &wanted };
+                let Some(target) = db.character_named(name).map_err(io::Error::other)? else {
+                    return Ok(None);
+                };
+                let count = db
+                    .identify_items(Some(target), |item| {
+                        let sets = crate::handlers::options::draw(&catalog, item)?;
+                        Ok(sets.map(tera_database::NewOptions::Drawn))
+                    })
+                    .map_err(io::Error::other)?;
+                Ok::<_, io::Error>(Some((target, count)))
+            })
+            .await?;
+            let Some((target, count)) = found else {
+                return Ok(Outcome::fail("No character has that name."));
+            };
+            let frames = if target == owner {
+                inventory::initial(ctx.db.clone(), ctx.catalog.clone(), visit).await?
+            } else {
+                let online = ctx.players.lock();
+                if let Some(player) = online.players.get(&target) {
+                    let event = crate::online::WorkEvent::InventoryChanged;
+                    let _ = player.work_mailbox.try_send(event);
+                }
+                Vec::new()
+            };
+            Ok(Outcome::done(
+                format!("Identified {count} item(s)."),
+                frames,
+            ))
+        }
         "item_del" => {
             let item = int(args, 0) as u32;
             let mut left = args.int(1).unwrap_or(1).max(1) as u32;

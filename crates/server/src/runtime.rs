@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
-use crate::damage::{Roll, SplitMix};
+use crate::handlers::options;
 use crate::{
     NPC_TICK_MS, ServerConfig, fallbacks, handlers, http, npcs, online, party,
     session::{ServerContext, serve},
@@ -63,16 +63,7 @@ pub async fn spawn_server(config: ServerConfig) -> io::Result<RunningServer> {
     config
         .db
         .lock()
-        .roll_options(move |item| {
-            // A seed of the operating system for every item, so no earlier one tells anything
-            // about the next.
-            let seed = getrandom::u64().map_err(|error| io::Error::other(error.to_string()))?;
-            let mut rng = SplitMix(seed);
-            Ok(catalog.roll_options(item, |choices| {
-                let last = i32::try_from(choices).unwrap_or(i32::MAX) - 1;
-                rng.between(0, last) as usize
-            }))
-        })
+        .roll_options(move |item, dropped| options::new(&catalog, item, dropped))
         .map_err(io::Error::other)?;
     let lifetimes = config.catalog.clone();
     let clock = {
@@ -83,6 +74,15 @@ pub async fn spawn_server(config: ServerConfig) -> io::Result<RunningServer> {
             .map_err(io::Error::other)?
     };
     warn_about(&clock);
+    // Gear that a former catalog or setting left unidentified would never be wearable.
+    let identified = config
+        .db
+        .lock()
+        .identify_items(None, |item| options::new(&config.catalog, item, false))
+        .map_err(io::Error::other)?;
+    if identified > 0 {
+        tracing::info!("Identified {identified} item(s) whose kind is not unidentified any more");
+    }
 
     let [listener, status_listener] = emu_runtime::bind_all([
         ("game", config.host.as_str(), config.game_port),

@@ -436,6 +436,7 @@ pub async fn tick(
                     .await?,
                 );
                 frames.push(crate::combat::loot::loot_item_popup(
+                    &catalog,
                     &visit.character().Name,
                     item,
                     amount as i32,

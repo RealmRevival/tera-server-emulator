@@ -19,6 +19,14 @@
   ],
   "toggles": [
     {
+      "key": "TERA_IDENTIFY_GEAR",
+      "section": "server",
+      "category": "world",
+      "label": "Identify all gear",
+      "description": "New gear draws its options at once, and gear that is still unidentified does so when the server starts. For clients in which the window that chooses the options does not work.",
+      "default": false
+    },
+    {
       "key": "TERA_NATIVE_ITEM_MIX_TEST",
       "section": "server",
       "category": "test",

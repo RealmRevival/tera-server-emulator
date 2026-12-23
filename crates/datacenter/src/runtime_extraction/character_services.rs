@@ -46,6 +46,12 @@ pub(crate) fn write(
     let companions = companions(doc)?;
     write_json(&directory.join("companions.json"), &companions)?;
     counts.insert("companions", companions.templates.len());
+    let changes = super::option_changes::option_changes(doc)?;
+    write_json(&directory.join("option_changes.json"), &changes)?;
+    counts.insert(
+        "option_changes",
+        changes.materials.len() + changes.tokens.len(),
+    );
     write_table(directory, counts, "guild_rules", &guild_rules(doc)?)?;
     write_table(directory, counts, "skill_polishing", &skill_polishing(doc)?)?;
     write_table(

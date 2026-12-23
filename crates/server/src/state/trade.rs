@@ -134,6 +134,7 @@ fn records(items: &[TradeItem]) -> io::Result<Vec<u8>> {
             Amount: item.amount,
             DbId: item.db_id as u64,
             Enchant: item.condition.enchant,
+            Unidentified: item.state.traits.unidentified as i32,
             ..Default::default()
         }
         .write(&mut block)?;

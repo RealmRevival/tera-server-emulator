@@ -27,6 +27,7 @@ mod gear;
 pub use gear::WornItem;
 mod journal;
 mod load;
+mod option_changes;
 mod passive_triggers;
 mod passivities;
 mod quest_types;
@@ -44,6 +45,7 @@ pub use abnormalities::{
 pub(crate) use gear::{
     EnchantEffect, EnchantProfile, EquipmentSet, GearStat, PassivityPool, SetEffect, StatRate,
 };
+pub use option_changes::{OptionChanges, OptionToken, TokenGroup, TokenKind};
 pub use passive_triggers::PassiveTrigger;
 pub use passivities::{
     ConditionalPassive, CooldownCut, HitRestore, PassiveRegeneration, ReceivedAbnormality,
@@ -170,6 +172,7 @@ impl GuildRules {
 pub struct RuntimeCatalog {
     decompositions: HashMap<u32, Decomposition>,
     pub inventory_expansion: InventoryExpansion,
+    pub option_changes: OptionChanges,
     pub companions: Companions,
     pub guild_rules: GuildRules,
     pub workshop: Workshop,
@@ -197,7 +200,7 @@ pub struct RuntimeCatalog {
     crests: HashMap<i32, Crest>,
     passivities: HashMap<i32, Passivity>,
     enchant_profiles: HashMap<i32, EnchantProfile>,
-    passivity_pools: HashMap<i32, Vec<i32>>,
+    passivity_pools: HashMap<i32, PassivityPool>,
     equipment_sets: HashMap<i32, Vec<SetEffect>>,
     crest_points: std::collections::BTreeMap<i32, i32>,
     achievements: Vec<Achievement>,

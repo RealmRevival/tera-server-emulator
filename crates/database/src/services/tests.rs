@@ -781,9 +781,9 @@ fn every_way_to_receive_an_item_binds_and_draws_once() {
     db.bind_on_pickup(|item| item == BOUND).unwrap();
     // Each new free item draws the next number.
     let next = std::sync::atomic::AtomicI32::new(1);
-    db.roll_options(move |item| {
+    db.roll_options(move |item, _| {
         let draw = || vec![next.fetch_add(1, std::sync::atomic::Ordering::Relaxed)];
-        Ok((item == FREE).then(|| [draw(), draw()]))
+        Ok((item == FREE).then(|| crate::NewOptions::Drawn([draw(), draw()])))
     })
     .unwrap();
     let mut bags = 0;
@@ -845,15 +845,53 @@ fn every_way_to_receive_an_item_binds_and_draws_once() {
 }
 
 #[test]
+fn what_a_monster_drops_may_be_identified_where_a_reward_is_not() {
+    const SWORD: u32 = 41;
+    let mut db = store();
+    db.roll_options(|_, dropped| {
+        Ok(Some(if dropped {
+            crate::NewOptions::Drawn([vec![1], vec![2]])
+        } else {
+            crate::NewOptions::Unidentified(2)
+        }))
+    })
+    .unwrap();
+    db.limit_stacks(|_| 1).unwrap();
+    db.grant_drop(1, SWORD, 1, 0).unwrap().unwrap();
+    db.grant_loot(1, SWORD, 1, 0).unwrap().unwrap();
+    let bag = db.items(1, Container::Inventory).unwrap();
+    let made: Vec<_> = bag
+        .iter()
+        .map(|item| (item.state.options.clone(), item.state.traits.unidentified))
+        .collect();
+    assert_eq!(made, [([vec![1], vec![2]], 0), ([vec![], vec![]], 2)]);
+    assert!(!bag[1].is_plain(), "it must not lose its state on the way");
+    // The list of mails and what was taken out tell the grade.
+    let parcel = crate::NewParcel {
+        sender: "Mail",
+        title: "",
+        body: "",
+        money: 0,
+        item_id: SWORD,
+        item_amount: 1,
+    };
+    let letter = db.create_parcel(1, &parcel).unwrap().unwrap();
+    let page = db.mail_page(1, crate::Mailbox::Received, 1, false).unwrap();
+    assert_eq!(page.parcels[0].items[0].unidentified, 2);
+    let taken = db.claim_parcels(1, &[letter]).unwrap().taken;
+    assert_eq!(taken[0].items[0].unidentified, 2);
+}
+
+#[test]
 fn an_item_keeps_what_it_drew_wherever_it_goes() {
     const SWORD: u32 = 41;
     let mut db = store();
     db.limit_stacks(|item| if item == 10 { 10 } else { 1 })
         .unwrap();
     let next = std::sync::atomic::AtomicI32::new(1);
-    db.roll_options(move |item| {
+    db.roll_options(move |item, _| {
         let draw = || vec![next.fetch_add(1, std::sync::atomic::Ordering::Relaxed), 7];
-        Ok((item == SWORD).then(|| [draw(), draw()]))
+        Ok((item == SWORD).then(|| crate::NewOptions::Drawn([draw(), draw()])))
     })
     .unwrap();
     // A system mail draws when it is written, not when it is opened.
@@ -916,7 +954,7 @@ fn an_item_keeps_what_it_drew_wherever_it_goes() {
     let worn = db.items(2, Container::Equipment).unwrap().remove(0);
     assert_eq!(worn.state.options, options[0]);
     // An item that cannot be drawn is not made at all.
-    db.roll_options(|_| Err(std::io::Error::other("no randomness")))
+    db.roll_options(|_, _| Err(std::io::Error::other("no randomness")))
         .unwrap();
     assert!(db.grant_loot(1, SWORD, 1, 0).is_err());
     assert_eq!(db.items(1, Container::Inventory).unwrap().len(), 1);

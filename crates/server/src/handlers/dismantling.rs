@@ -535,6 +535,7 @@ async fn commit(
             let mut frames = Vec::new();
             for output in given {
                 frames.push(crate::combat::loot_item_popup(
+                    &catalog,
                     &visit.character().Name,
                     output.item,
                     output.amount as i32,

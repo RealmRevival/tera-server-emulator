@@ -130,6 +130,7 @@ impl Inventory<'_> {
                     PassivitySet: ItemDetails(&item).active_set(),
                     ExtraPassivitySets: ItemDetails(&item).extra_sets(),
                     BoundToItem: ItemDetails(&item).bound_to(),
+                    Enigma: ItemDetails(&item).unidentified(),
                     Id: item.template as i32,
                     DbId: item.db_id as u64,
                     OwnerId: self.owner as u64,
@@ -257,6 +258,7 @@ impl Inventory<'_> {
             PassivitySet: ItemDetails(&item).active_set(),
             ExtraPassivitySets: ItemDetails(&item).extra_sets(),
             BoundToItem: ItemDetails(&item).bound_to(),
+            Enigma: ItemDetails(&item).unidentified(),
             Type: request.Type as i32,
             DbId: request.DbId,
             DbId2: request.DbId,
@@ -358,6 +360,9 @@ impl Inventory<'_> {
     /// The message that keeps the character from wearing `item`, if any.
     fn refusal(&self, item: &Item) -> io::Result<Option<&'static str>> {
         let items = &self.catalog.items;
+        if item.state.traits.unidentified > 0 {
+            return Ok(Some("SMT_CANT_EQUIP_UNIDENTIFIED_ITEM"));
+        }
         let refusal = self.wearer.refusal(items.wearers(item.template));
         if refusal.is_some()
             || !items.is_unique(item.template)

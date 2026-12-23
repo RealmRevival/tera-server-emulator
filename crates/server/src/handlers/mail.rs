@@ -427,9 +427,10 @@ async fn attach(
             Attach::Missing
         };
         match allowed {
-            Attach::Yes(added, enchant) => {
+            Attach::Yes(added, enchant, unidentified) => {
                 answer.DbId = added.instance;
                 answer.EnchantCount = enchant as i32;
+                answer.UnidentifiedGrade = unidentified as i32;
                 let same = |entry: &&mut Attachment| {
                     (entry.instance, entry.item) == (added.instance, added.item)
                 };
@@ -551,6 +552,7 @@ async fn list(db: Database, owner: i32, request: C_LIST_PARCEL) -> io::Result<Ve
                     Item: item.item as i32,
                     Amount: item.amount as i32,
                     EnchantCount: item.enchant as i32,
+                    UnidentifiedGrade: item.unidentified as i32,
                     ..Default::default()
                 })
                 .collect(),
@@ -614,11 +616,11 @@ async fn take(
     }
     for parcel in &taken {
         for item in &parcel.items {
-            frames.push(crate::combat::loot::enchanted_item_popup(
+            frames.push(crate::combat::loot::item_popup(
                 &visit.character().Name,
-                item.item,
-                item.amount as i32,
+                (item.item, item.amount as i32),
                 item.enchant,
+                item.unidentified,
             )?);
         }
         if parcel.money > 0 {

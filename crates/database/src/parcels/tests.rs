@@ -353,7 +353,7 @@ fn attachments_fit_the_bag_and_the_slots() {
     // Copies come from any stack, five full stacks at most.
     assert_eq!(
         ask(&[], potions, POTION, 50),
-        Attach::Yes(copies(POTION, 50), 0)
+        Attach::Yes(copies(POTION, 50), 0, 0)
     );
     assert_eq!(ask(&[], potions, POTION, 51), Attach::NoRoom);
     assert_eq!(ask(&[], potions, POTION, 61), Attach::Missing);
@@ -374,7 +374,7 @@ fn attachments_fit_the_bag_and_the_slots() {
     let mut letter = Vec::new();
     for sword in (0..5).map(sword) {
         let answer = ask(&letter, sword.instance, SWORD, 1);
-        assert_eq!(answer, Attach::Yes(sword, 0));
+        assert_eq!(answer, Attach::Yes(sword, 0, 0));
         letter.push(sword);
     }
     assert_eq!(ask(&letter, swords[5], SWORD, 1), Attach::NoRoom);

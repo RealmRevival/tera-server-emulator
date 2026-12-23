@@ -102,6 +102,7 @@ makeplaytestitem	std	items	in			Create a playtest item set.
 makeqbitem	std	items	in			Create an item for quest testing.
 maketestitem	std	items	in		[enchant]	Create level-appropriate test equipment.
 merge_item	std	items	in			Merge item stacks.
+identify_items	own	items	in	name?:text:::	[name]	Identify the unidentified gear in the bag of a character (yours by default) and draw its options.
 open_all_box	std	items	in			Open every box in your inventory.
 rightbaseitem	std	items	in			Create the base equipment for your class and level.
 sealitemnow	std	items	in		1|0	Bind items without their time limit (server-wide).

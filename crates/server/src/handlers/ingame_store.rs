@@ -322,6 +322,7 @@ async fn deliver_purchase(
         return system_message("SMT_INVEN_FULL", &[]);
     };
     let mut frames = vec![loot_item_popup(
+        &catalog,
         &visit.character().Name,
         item_id,
         amount as i32,

@@ -149,6 +149,7 @@ impl RuntimeCatalog {
         Ok(Self {
             decompositions,
             inventory_expansion,
+            option_changes: read_json(&directory.join("option_changes.json"))?,
             companions: read_json(&directory.join("companions.json"))?,
             guild_rules: guild_rules(&directory.join("guild_rules.json"))?,
             workshop: Default::default(),
@@ -190,7 +191,7 @@ impl RuntimeCatalog {
                 &directory.join("passivity_pools.json"),
             )?
             .into_iter()
-            .map(|pool| (pool.id, pool.passivities))
+            .map(|pool| (pool.id, pool))
             .collect(),
             equipment_sets: read_json::<Vec<EquipmentSet>>(&directory.join("equipment_sets.json"))?
                 .into_iter()

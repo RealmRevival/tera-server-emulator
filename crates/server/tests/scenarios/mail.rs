@@ -416,7 +416,12 @@ fn bag(db: &Database, owner: i32) -> Vec<(u32, u32, u32)> {
     items.into_iter().map(row).collect()
 }
 
-fn attach(contract: i32, instance: u64, item: u32, amount: i32) -> C_SET_SEND_PARCEL_ITEM {
+pub(super) fn attach(
+    contract: i32,
+    instance: u64,
+    item: u32,
+    amount: i32,
+) -> C_SET_SEND_PARCEL_ITEM {
     C_SET_SEND_PARCEL_ITEM {
         ContractId: contract,
         DbId: instance,
@@ -435,7 +440,7 @@ fn letter(contract: i32, to: &str) -> C_SEND_PARCEL {
 }
 
 /// Opens the mailbox and starts a mail with contents.
-async fn start_parcel(client: &mut TestClient) -> i32 {
+pub(super) async fn start_parcel(client: &mut TestClient) -> i32 {
     let contract = open_mailbox(client).await;
     client
         .send(C_SET_SEND_PARCEL_TYPE {

@@ -96,6 +96,9 @@ pub(crate) struct EnchantEffect {
 pub(crate) struct PassivityPool {
     pub(crate) id: i32,
     pub(crate) passivities: Vec<i32>,
+    /// Players cannot choose from it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) unchangeable: bool,
 }
 
 fn is_zero(value: &i32) -> bool {
@@ -145,8 +148,7 @@ impl RuntimeCatalog {
             let pool = self.passivity_pools.get(&pool);
             let left: Vec<i32> = pool
                 .into_iter()
-                .flatten()
-                .copied()
+                .flat_map(|pool| pool.passivities.iter().copied())
                 .filter(|id| !taken.contains(id))
                 .collect();
             // Zero keeps the places of the lines after it.
@@ -174,6 +176,43 @@ impl RuntimeCatalog {
         let drawn = |effect: &EnchantEffect| effect.pool != 0;
         !self.items.option_pools(template).is_empty()
             || self.enchant_effects(template).iter().any(drawn)
+    }
+
+    /// The lines a player can choose on item `template`: their places among all its options and
+    /// enchant effects, and what each can be. The client counts only these lines, so lines with
+    /// one possible passivity and those of unchangeable pools have no number of their own.
+    pub fn option_choices(&self, template: u32) -> Vec<(usize, &[i32])> {
+        if self.items.fixed_options.contains(&template) {
+            return Vec::new();
+        }
+        let options = self.items.option_pools(template).iter().copied();
+        let effects = self.enchant_effects(template).iter();
+        options
+            .chain(effects.map(|effect| effect.pool))
+            .enumerate()
+            .filter_map(|(place, pool)| Some((place, self.passivity_pools.get(&pool)?)))
+            .filter(|(_, pool)| pool.passivities.len() > 1 && !pool.unchangeable)
+            .map(|(place, pool)| (place, &pool.passivities[..]))
+            .collect()
+    }
+
+    /// How many of the lines of item `template` are options; the enchant effects follow them.
+    pub fn option_count(&self, template: u32) -> usize {
+        self.items.option_pools(template).len()
+    }
+
+    /// Lets all gear draw its options when it is made, whatever its data says.
+    pub fn identify_all_gear(&mut self) {
+        self.items.unidentified.clear();
+    }
+
+    /// The grade of new gear whose options the player still has to choose, `dropped` by a monster
+    /// or received in any other way. `None` for gear that draws them at once: also where the data
+    /// says otherwise but leaves nothing to choose, or nobody could ever wear it.
+    pub fn unidentified_grade(&self, template: u32, dropped: bool) -> Option<u32> {
+        let &grade = self.items.unidentified.get(&template)?;
+        let identified = dropped && self.items.identified_drops.contains(&template);
+        (!identified && !self.option_choices(template).is_empty()).then_some(grade)
     }
 
     /// The options and enchant effects of an item that drew `lines`, each with the enchant level
@@ -600,6 +639,53 @@ mod tests {
             let drawn = catalog.roll_options(item, |_| panic!("nothing to draw"));
             assert!(drawn.is_none());
         }
+    }
+
+    #[test]
+    fn only_lines_with_a_choice_are_numbered() {
+        let temp = tempfile::tempdir().unwrap();
+        for (file, text) in [
+            (
+                "item_metadata.json",
+                r#"{"equipment":{},"categories":{},"cooldowns":{},
+                    "option_pools":{"10":[1,2,3,4],"11":[1],"12":[2],"13":[1],"14":[1]},
+                    "enchant_profiles":{"10":1},"fixed_options":[13],
+                    "unidentified":{"10":1,"11":2,"12":1,"13":1},"identified_drops":[11]}"#,
+            ),
+            (
+                "enchant_profiles.json",
+                r#"[{"Id":1,"Effects":[{"Step":3,"PassivityId":9},{"Step":6,"Pool":4}]}]"#,
+            ),
+            (
+                "passivity_pools.json",
+                r#"[{"Id":1,"Passivities":[1,2]},{"Id":2,"Passivities":[3]},
+                    {"Id":3,"Passivities":[4,5],"Unchangeable":true},{"Id":4,"Passivities":[6,6,7]}]"#,
+            ),
+        ] {
+            std::fs::write(temp.path().join(file), text).unwrap();
+        }
+        let catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
+        // Neither the line of one passivity, the unchangeable one nor the fixed effect at +3.
+        assert_eq!(
+            catalog.option_choices(10),
+            [(0, &[1, 2][..]), (3, &[6, 6, 7]), (5, &[6, 6, 7])]
+        );
+        assert_eq!(catalog.option_count(10), 4);
+        for (item, given, dropped) in [
+            (10, Some(1), Some(1)),
+            (11, Some(2), None),
+            // Nothing to choose, choosing is disabled, and identified by its data.
+            (12, None, None),
+            (13, None, None),
+            (14, None, None),
+        ] {
+            assert_eq!(catalog.unidentified_grade(item, false), given, "{item}");
+            assert_eq!(catalog.unidentified_grade(item, true), dropped, "{item}");
+        }
+        let mut catalog = catalog;
+        catalog.identify_all_gear();
+        assert_eq!(catalog.unidentified_grade(10, false), None);
+        assert!(catalog.draws_options(10) && !catalog.option_choices(10).is_empty());
     }
 
     #[test]

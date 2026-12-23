@@ -291,6 +291,7 @@ pub(super) async fn complete_quest(
     for change in reward_item_changes(reward, class) {
         if change.amount > 0 {
             frames.push(crate::combat::loot::loot_item_popup(
+                &catalog,
                 &visit.character().Name,
                 change.item,
                 change.amount,

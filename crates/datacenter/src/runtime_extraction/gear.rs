@@ -27,10 +27,7 @@ impl GearTables {
         let (profiles, pools) = enchant_profiles(doc)?;
         Ok(Self {
             profiles,
-            pools: pools
-                .into_iter()
-                .map(|(id, passivities)| PassivityPool { id, passivities })
-                .collect(),
+            pools: pools.into_values().collect(),
             sets: equipment_sets(doc)?,
         })
     }
@@ -56,26 +53,28 @@ fn passivity_ids(text: &str) -> Vec<i32> {
 /// The enchant effects of an item: `steps` pairs an enchant level with a passivity category. A
 /// category of one passivity grants it to every copy; from a larger one each item draws its own
 /// when it is made.
-fn effects(steps: &[(u32, i32)], categories: &BTreeMap<i32, Vec<i32>>) -> Vec<EnchantEffect> {
+fn effects(steps: &[(u32, i32)], categories: &Pools) -> Vec<EnchantEffect> {
     steps
         .iter()
-        .filter_map(|&(step, category)| match categories.get(&category)?[..] {
-            [] => None,
-            [passivity_id] => Some(EnchantEffect {
-                step,
-                passivity_id,
-                pool: 0,
-            }),
-            _ => Some(EnchantEffect {
-                step,
-                passivity_id: 0,
-                pool: category,
-            }),
-        })
+        .filter_map(
+            |&(step, category)| match categories.get(&category)?.passivities[..] {
+                [] => None,
+                [passivity_id] => Some(EnchantEffect {
+                    step,
+                    passivity_id,
+                    pool: 0,
+                }),
+                _ => Some(EnchantEffect {
+                    step,
+                    passivity_id: 0,
+                    pool: category,
+                }),
+            },
+        )
         .collect()
 }
 
-type Pools = BTreeMap<i32, Vec<i32>>;
+type Pools = BTreeMap<i32, PassivityPool>;
 
 fn enchant_profiles(doc: &Document) -> io::Result<(Vec<EnchantProfile>, Pools)> {
     let mut profiles = BTreeMap::new();
@@ -91,7 +90,12 @@ fn enchant_profiles(doc: &Document) -> io::Result<(Vec<EnchantProfile>, Pools)> 
                 }
                 match doc.name(entry)?.as_str() {
                     "Category" => {
-                        categories.insert(id, passivity_ids(attrs.text("passivityLink")));
+                        let pool = PassivityPool {
+                            id,
+                            passivities: passivity_ids(attrs.text("passivityLink")),
+                            unchangeable: attrs.flag("unchangeable"),
+                        };
+                        categories.insert(id, pool);
                     }
                     "Enchant" => {
                         let mut profile = EnchantProfile {
@@ -209,12 +213,22 @@ mod tests {
 
     #[test]
     fn categories_of_one_passivity_are_fixed_and_larger_ones_are_drawn() {
-        let categories = BTreeMap::from([
-            (120316, passivity_ids("5,6, 7")),
-            (120331, passivity_ids("1410178")),
-            (120332, passivity_ids(" 1410179;")),
-            (9, passivity_ids("")),
-        ]);
+        let categories = [
+            (120316, "5,6, 7"),
+            (120331, "1410178"),
+            (120332, " 1410179;"),
+            (9, ""),
+        ]
+        .into_iter()
+        .map(|(id, text)| {
+            let pool = PassivityPool {
+                id,
+                passivities: passivity_ids(text),
+                unchangeable: false,
+            };
+            (id, pool)
+        })
+        .collect();
         let steps = [
             (0, 120316),
             (0, 120316),

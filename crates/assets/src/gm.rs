@@ -129,6 +129,7 @@ pub const IMPLEMENTED: &[&str] = &[
     "item_list",
     "showinven",
     "item_del",
+    "identify_items",
     "increaseinvensize",
     // NPCs
     "spawnnpc",

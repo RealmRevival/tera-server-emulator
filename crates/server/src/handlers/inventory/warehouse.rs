@@ -51,6 +51,7 @@ impl Inventory<'_> {
                 .into_iter()
                 .map(|item| WareItemEntry {
                     Crystals: ItemDetails(&item).crystals(),
+                    Enigma: ItemDetails(&item).unidentified(),
                     Id: item.template as i32,
                     DbId: item.db_id as u64,
                     OwnerId: self.owner as u64,

@@ -195,7 +195,8 @@ async fn evolve(
 }
 
 /// What keeps an item with an evolution from it for now: a mail it is attached to, crystals in
-/// its sockets, then damage.
+/// its sockets, then damage. An unidentified item must be identified first (an emulator choice:
+/// its new form might have nothing left to choose).
 fn refusal(visit: &Visit, item: &Item) -> Option<&'static str> {
     let stack = StackRef::new(item.db_id, item.template);
     if visit.contracts.attached(stack) {
@@ -204,6 +205,8 @@ fn refusal(visit: &Visit, item: &Item) -> Option<&'static str> {
         Some("SMT_YOU_MUST_DETACH_CRYSTAL")
     } else if item.damaged {
         Some("SMT_DAMAGE_CANT_UPGRADE")
+    } else if item.state.traits.unidentified > 0 {
+        Some("SMT_CANT_ENCHANT_UNIDENTIFY_ITEM")
     } else {
         None
     }

@@ -73,6 +73,11 @@ impl ItemDetails<'_> {
         self.0.ends_at.map_or(-2, |end| (end - now).max(0))
     }
 
+    /// Grade of an item whose options are still to be chosen; 0 for all others.
+    pub fn unidentified(&self) -> i32 {
+        self.0.state.traits.unidentified as i32
+    }
+
     /// Template of the gear a crystal is bound to.
     pub fn bound_to(&self) -> i32 {
         self.0.state.traits.bound_to as i32

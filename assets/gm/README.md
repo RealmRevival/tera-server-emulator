@@ -1,6 +1,6 @@
 # GM command catalog
 
-`commands.tsv` lists the GM console command keywords (551 commands). The `tera-assets` crate embeds it; the server, the launcher's GM page and `tera-codegen progress` read it from there.
+`commands.tsv` lists the GM console command keywords (552 commands). The `tera-assets` crate embeds it; the server, the launcher's GM page and `tera-codegen progress` read it from there.
 
 | Column | Meaning |
 | --- | --- |
