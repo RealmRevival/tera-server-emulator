@@ -193,6 +193,11 @@ impl NpcRegistry {
                     spawn.npc.template_id,
                 )
                 .map(|(skill, ms)| (skill, Duration::from_millis(u64::from(ms)))),
+                death_skill: tera_assets::npc_death_skill(
+                    spawn.npc.hunting_zone_id,
+                    spawn.npc.template_id,
+                ),
+                last_act: None,
                 aftermath: Vec::new(),
                 abnormality_follow_ups: Vec::new(),
                 shield: Default::default(),

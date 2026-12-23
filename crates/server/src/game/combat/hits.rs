@@ -833,7 +833,7 @@ pub(super) async fn resolve_skill_hits(
             ..Default::default()
         }
         .encode()?;
-        let status = if outcome.killed {
+        let status = if outcome.killed && !outcome.lingers {
             NpcStatus::Dead
         } else if outcome.aggro_target_game_id != 0 {
             NpcStatus::Combat
@@ -975,17 +975,19 @@ pub(super) async fn resolve_skill_hits(
                 visit.broadcast_npc_viewers(outcome.npc_id, &cancel_action);
                 frames.push(cancel_action);
             }
-            let despawn = S_DESPAWN_NPC {
-                GameId: outcome.npc_id,
-                X: outcome.xyz[0],
-                Y: outcome.xyz[1],
-                Z: outcome.xyz[2],
-                Type: 5,
-                ..Default::default()
+            if !outcome.lingers {
+                let despawn = S_DESPAWN_NPC {
+                    GameId: outcome.npc_id,
+                    X: outcome.xyz[0],
+                    Y: outcome.xyz[1],
+                    Z: outcome.xyz[2],
+                    Type: 5,
+                    ..Default::default()
+                }
+                .encode()?;
+                visit.broadcast_npc_viewers(outcome.npc_id, &despawn);
+                frames.push(despawn);
             }
-            .encode()?;
-            visit.broadcast_npc_viewers(outcome.npc_id, &despawn);
-            frames.push(despawn);
             kills.push(outcome);
         }
     }

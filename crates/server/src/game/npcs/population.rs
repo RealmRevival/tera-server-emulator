@@ -168,7 +168,7 @@ impl SpawnedNpc {
     /// Whether a tick without players would leave the NPC as it is, but for its return from the
     /// dead.
     fn is_at_rest(&self) -> bool {
-        !self.alive
+        !self.alive && self.last_act.is_none()
             || self.state == NpcStatus::Peace
                 && !self.returning
                 && !self.in_fight

@@ -219,8 +219,9 @@ Everything below passes headless or encrypted loopback tests but has not been co
 - [ ] AI works that start event groups: 1,009 groups wait for works the AI tables lack, and 2,784 kinds of event NPCs have no AI profile. Skills that start events (`skill_events.tsv`) lack 54 groups.
 - [ ] Event groups that end when their NPC resets, dies or fights (`stopWhenReset`, `stopWhenDeath`, `stopWhenCombat`).
 - [ ] Works of the AI that bring a territory.
+- [x] Objects that cast a skill when they die.
 - [x] Monster skills that bring a territory (`DynamicSpawn`).
-- [ ] Other villagers, chests, traps and barricades of ordinary dungeon territories (about 2,700 places); objects that cast a skill when they die.
+- [ ] Other villagers, chests, traps and barricades of ordinary dungeon territories (about 2,450 places).
 - [ ] Spawn steps that send their NPCs at a target (`startAggro`, `targetNpcId`; 607 steps), and flocks (`Party@flock`).
 - [ ] Remaining scripted-event triggers (`npcPartBreak`, `questFail`, `phaseInitialize`, two-gauge `ggt`/`glt` comparisons) and steps (guides, work-object spawns, console events, rank and timer UI, `npcAi`).
 - [ ] Aggro-rank or skill-used target expressions in `ShorttermTarget` triggers.

@@ -218,6 +218,7 @@ impl NpcRegistry {
             applied_damage,
             landed,
             killed,
+            lingers: npc.last_act.is_some(),
             newly_aggroed,
             aggro_target_game_id,
             enraged,

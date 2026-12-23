@@ -48,8 +48,12 @@ impl SpawnedNpc {
         {
             return true;
         }
-        let chosen = match self.repeated_skill {
-            Some((skill, _)) => Chosen::Act(NpcAiAction::Skill(skill)),
+        let last = match self.last_act {
+            Some(crate::npcs::LastAct::Due(skill)) => Some(skill),
+            _ => None,
+        };
+        let chosen = match last.or(self.repeated_skill.map(|(skill, _)| skill)) {
+            Some(skill) => Chosen::Act(NpcAiAction::Skill(skill)),
             None => self.choose_work_for(target, &candidates, world, now),
         };
         // A target selector aims this work at another player of the hate list.

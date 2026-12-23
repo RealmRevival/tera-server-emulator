@@ -1401,3 +1401,39 @@ fn a_companion_past_its_leash_goes_alone() {
     assert_eq!(homebound(&mut scene, &ids), [false; 3]);
     assert!(!scene.registry.npcs.contains_key(&cub), "its fight is over");
 }
+
+/// An object that breaks still casts its last skill. Its wave is beaten at once, and it comes back
+/// after its time like any other.
+#[test]
+fn a_dead_object_casts_its_last_skill() {
+    let back = r#", "respawn": {"afterMs": 3000}"#;
+    let mut scene = Scene::new(
+        &[event(r#"{"eliminate": 1}"#, &flag("beaten"))],
+        &[territory(1, "", &[npc(5000, 100, back)])],
+    );
+    scene.spawn(1);
+    let barrel = scene.living(1)[0];
+    let object = scene.registry.npcs.get_mut(&barrel).unwrap();
+    let skill = object
+        .attack_skills
+        .first()
+        .expect("it has a skill")
+        .skill_id;
+    object.death_skill = Some(skill);
+    scene.kill(barrel);
+    scene.pass(10);
+    assert!(scene.flag("beaten") && scene.living(1).is_empty());
+    let usage = crate::fallbacks::Usage::default();
+    scene.registry.tick(&scene.players, &usage, None);
+    let attack = scene.registry.npcs[&barrel].active_attack.as_ref();
+    let raw = attack.expect("it casts").skill_id & 0xFFFF;
+    assert_eq!(raw, u64::from(skill));
+    let object = scene.registry.npcs.get_mut(&barrel).unwrap();
+    let attack = object.active_attack.as_mut().unwrap();
+    attack.impacts.clear();
+    attack.ends_at = tokio::time::Instant::now();
+    scene.registry.tick(&scene.players, &usage, None);
+    assert!(!scene.registry.npcs.contains_key(&barrel), "it is gone");
+    scene.pass(60_000);
+    assert_eq!(scene.living(1).len(), 1);
+}
