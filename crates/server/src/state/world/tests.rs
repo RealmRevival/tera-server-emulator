@@ -183,7 +183,7 @@ fn falls(visit: &Visit, npcs: &crate::npcs::WorldNpcs, x: f32) -> u64 {
     let (space, item) = (visit.world_space(), (30_000, 1));
     let shown = npcs
         .lock()
-        .gm_drop(space, [x, 0.0, 0.0], (&owners, "Alice"), item);
+        .place_drop(space, [x, 0.0, 0.0], (&owners, "Alice"), item, 0);
     S_SPAWN_DROPITEM::decode(&shown.unwrap()).unwrap().GameId
 }
 
@@ -427,6 +427,29 @@ async fn the_cost_of_companions_that_look_after_their_owners() {
     measure(&mut visit, "healthy").await;
     crate::companions::hide(&mut visit).unwrap();
     measure(&mut visit, "no companion").await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_pet_leaves_motes_to_the_players() {
+    let dir = tempfile::tempdir().unwrap();
+    let mote = r#"[{"TemplateId":8008,"Name":"Mote","Category":"combat","LinkSkillId":61180100,
+        "CombatItemType":"IMMEDIATE","VehicleId":0,"Abnormalities":[701500]}]"#;
+    std::fs::write(dir.path().join("item_use.json"), mote).unwrap();
+    let (mut visit, db, catalog) = with_a_looting_pet(dir.path()).await;
+    let npcs = crate::npcs::WorldNpcs::default();
+    let owners = visit.drop_owners();
+    let space = visit.world_space();
+    let put = |item, x| {
+        let mut npcs = npcs.lock();
+        npcs.place_drop(space, [x, 0.0, 0.0], (&owners, "Alice"), (item, 1), 0)
+            .unwrap();
+    };
+    put(8_008, 50.0);
+    looks(&mut visit, (&db, &catalog, &npcs)).await;
+    assert_eq!(visit.outing.goal(), None);
+    put(30_000, 90.0);
+    looks(&mut visit, (&db, &catalog, &npcs)).await;
+    assert_eq!(visit.outing.goal(), Some([90.0, 0.0, 0.0]));
 }
 
 #[tokio::test(start_paused = true)]

@@ -127,6 +127,7 @@ tables! {
     SKILL_COOLDOWN_ON_HIT => "combat/skills/cooldown_on_hit.tsv",
     VANISHING_PROJECTILES => "combat/skills/vanishing_projectiles.tsv",
     PLAYER_SUMMONS => "combat/skills/player_summons.tsv",
+    SKILL_MOTES => "combat/skills/motes.tsv",
     SKILL_EDGE_GAIN => "combat/skills/edge_gain.tsv",
     SKILL_EDGE_EXPLOSIONS => "combat/skills/edge_explosions.tsv",
     BLOCK_COSTS => "combat/resources/block_costs.tsv",

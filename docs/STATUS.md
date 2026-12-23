@@ -986,6 +986,15 @@ Only desktop testers mark checkboxes. Source keys stay in Markdown comments. Unr
 - 110 and 165 scale what the character's own skills heal over time; an encrypted scenario checks x1.286 (20% and 8.6%) and that other healing keeps its value. The 13 passivities of type 110 in the catalog work for that, 47 more are on cards and options. For heals at once and heals of others, 110 counts for whoever is healed, and the 24 of type 169 multiply the heal power; a white-box test covers both.
 - 162 and 228 (method 1) scale the effects of abnormalities, 182 shortens cooldowns and 227 strengthens summons. In the catalog 17 of 18 passivities of type 162 are read and 11 of them belong to skills whose abnormality the server applies (the others need party buffs); all 21 of 228, 19 of 182 and 12 of 227 work. The abnormality on a summon (227 method 4) exists for EP only. Unit tests use the client's 10%, 25% and 2 s; encrypted scenarios cover a stronger and longer buff, weaker poison and a shortened cooldown. Unverified on desktop.
 
+## Motes of the Mystic (2026-12-23)
+
+- **Arun's Vitae and Arun's Tears put a mote on the ground** (`combat/skills/motes.tsv`, `game/combat/motes.rs`). Before, both did nothing at all; the items and what they do were there already.
+- **Confirmed:** one mote for each cast, 667 ms after the key is let go, straight ahead. A full charge (1.1 s at normal speed, sooner with more) puts it 458 units away, a shorter one that share of the way. Without ground there, or with ground 300 lower, it comes nearer in steps of 15. The Mystic and the party of that moment have it for 45 seconds, then everybody; after 60 seconds it is gone. No limit for each Mystic. Vitae takes debuffs up to level 30 off whoever takes it and heals for three seconds, twice as strongly with a second one; Tears gives 1,546 MP. That GF keeps the time, the distance and the level is **Inferred**: it ships none of them.
+- A mote belongs to its place, not to the Mystic: death, a teleport or a logout does not take it away, and the copy of a dungeon has its own. Monsters take none.
+- **Emulator choices:** a mote does not land behind a wall; pets that loot leave motes alone, since they would work on their owner at once; the rule of a party against looting in a fight does not count for motes. A dead Mystic makes none.
+- For all drops: who loads the map later sees them, and the client learns the real 45 seconds instead of 60.
+- Unit tests cover the table, the landing, the rule of the party and the pet. Encrypted scenarios charge a mote fully and let a friend take it with two debuffs, show one to a player who comes later and must not take it, and kill the Mystic in the middle of a cast. Unverified on desktop: where the client shows the mote, and whether it takes one by walking over it. Unknown: the hatred that the skill draws.
+
 ## Blocking (2026-12-11)
 
 - Holding a GF defence skill blocks NPC attacks from up to 60° to each side of the front, or from every side when the skill authors `allDirection` or the attack is listed in `blockable_all_around.tsv`. A block that holds broadcasts `S_DEFEND_SUCCESS`.

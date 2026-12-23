@@ -128,6 +128,7 @@ Everything below passes headless or encrypted loopback tests but has not been co
 
 - [ ] **Blocking** (Lancer Shield Defence first): a frontal hit plays the block reaction (`S_DEFEND_SUCCESS`) and only what exceeds the block value of the weapon gets through, without a push or debuff; a hit from more than 60° to the side or from behind lands; the RE bar drops about 100 per second while blocking, the block breaks at 0 RE after about 15 s, and RE regenerates again 3 s after release.
 - [ ] **Blocks that protect others and break**: a player beside a blocking Lancer takes about a third of the same attack, one behind a Shield Wall takes nothing; in a duel a Warrior's or Lancer's block costs RE; without RE the blow comes through, and the block ends within half a second.
+- [ ] **Motes of the Mystic**: Arun's Vitae and Arun's Tears put a mote ahead, farther the longer the key is held, 18 m at most. Walking over it heals and takes debuffs off, or gives MP; party members can take it for 45 seconds before anybody else.
 - [ ] **Unblockable attacks**: monster skills flagged `ignoreDefence` (and areas with `subIgnoreDefence`) hurt through a held block.
 - [ ] **Block follow-ups**: Riposte and the Warrior follow-ups are refused without a block and after letting go of it, and work once while the block that stopped a hit is still held. Berserker and Warrior blocks (no stamina cost) still hold.
 - [ ] **Anger mode and aggro**: Stepstone monsters never show the enrage icon; a monster with an authored gauge enrages, runs faster and plays its anger works; boss side and rear works fire; a second player takes aggro only by out-damaging the bonus.
@@ -239,6 +240,27 @@ Everything below passes headless or encrypted loopback tests but has not been co
 - [ ] A free line before every attack of a monster, not only of those that shoot: whether walls shelter from the others too.
 - [x] Weak points for the Archer (Find Weakness).
 - [ ] The last strike of Binding Scythes, for which the hits of the Reaper on a chained target are counted (abnormality effect 174).
+- [x] Motes of the Mystic (Arun's Vitae, Arun's Tears).
+- [ ] What of each class does not work yet, by how much its players miss (levels in brackets):
+
+  | Class | What is missing | Open question |
+  | --- | --- | --- |
+  | Gunner | Bombardment hurts nobody (34) | How the client names the place |
+  | Berserker | Intimidation: three times the hatred, no pushes, stacks from blocks (65) | Which pushes still count |
+  | Warrior, Lancer | What a block brings (182, 184): Defensive Stance II, Cross Parry, Thorn Shield | Order against perfect blocks |
+  | Berserker, Archer | The bonus of an overcharge, with 14081, 16026 and three glyphs | Time and amount |
+  | Valkyrie | Reclamation takes no marks from a living enemy (34) | |
+  | Valkyrie | Ragnarok and Godsfall: 20% more range (259), effects 32 and 153 (58) | What 32 and 153 do |
+  | Lancer | Divine Protection: its shield (337; 65) | Whether it stops lethal skills |
+  | Archer, Reaper, Sorcerer | Feign Death, Shrouded Escape and Stone Skin do not end hatred (216) | Whether it returns |
+  | Lancer | Pledge of Protection takes over no damage of allies (233; 56) | Before or after defence |
+  | Priest, Mystic | Summon: Group (22, 40) | Which zones refuse it |
+  | Reaper, Gunner, Brawler | The rescue from a fatal hit once an hour (passivity 242) | What counts as fatal |
+  | Berserker | Unbreakable does not keep one HP (275; 65) | |
+  | Slayer, Berserker | Overcharge of Unsheathe (333), 10% more range of Unleash (259) | |
+  | Lancer | Shield Counter comes back sooner with perfect blocks (318) | |
+  | Sorcerer and others | Skills that draw less hatred (171) | |
+  | Priest, Mystic | Plague of Exhaustion and Regression take no buffs off enemies | Which buffs may go |
 - [ ] Weak points in duels, and the Archer passives 16090 to 16093 (Weakness Exploited), which nobody can learn yet.
 - [x] Blocks by the punches of the Brawler, with perfect blocks (Concentrate, Pugilism Mastery).
 - [ ] Reclamation of the Valkyrie.

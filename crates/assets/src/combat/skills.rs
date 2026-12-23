@@ -747,6 +747,35 @@ pub fn friendly_rule(template_id: u32, skill_id: u32) -> FriendlyRule {
         .unwrap_or_default()
 }
 
+/// A drop a skill puts on the ground (`combat/skills/motes.tsv`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Mote {
+    pub item_id: u32,
+    pub delay_ms: u32,
+    /// How far ahead of the caster a full charge puts it.
+    pub distance: f32,
+}
+
+/// The mote `skill_id` makes.
+pub fn mote(template_id: u32, skill_id: u32) -> Option<Mote> {
+    static TABLE: OnceLock<HashMap<(i32, u32), Mote>> = OnceLock::new();
+    TABLE
+        .get_or_init(|| {
+            rows(crate::tables::SKILL_MOTES)
+                .map(|row| {
+                    let mote = Mote {
+                        item_id: row.get(2),
+                        delay_ms: row.get(3),
+                        distance: row.get(4),
+                    };
+                    ((row.get(0), row.get(1)), mote)
+                })
+                .collect()
+        })
+        .get(&key_of(template_id, skill_id))
+        .copied()
+}
+
 /// An NPC a player skill summons (`combat/skills/player_summons.tsv`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PlayerSummon {
