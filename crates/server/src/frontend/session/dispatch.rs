@@ -338,6 +338,13 @@ pub(crate) async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Resu
                                     let zone = zone.unwrap_or(active.location().0);
                                     crate::teleports::travel(ctx.db.clone(), active, zone, xyz, heading).await?
                                 }
+                                online::WorkEvent::DungeonClosed(zone) => {
+                                    if active.location().0 == zone {
+                                        crate::dungeons::leave(ctx.db.clone(), active).await?
+                                    } else {
+                                        Vec::new()
+                                    }
+                                }
                                 online::WorkEvent::TeleportOffer { from, zone, xyz, heading } => {
                                     crate::teleports::offer_from_event(active, &from, zone, xyz, heading)?
                                 }

@@ -1,0 +1,610 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
+use tokio::sync::mpsc;
+
+use super::super::tests::{BOSS, DEVICE, ZONE, catalog_with, player};
+use super::*;
+use crate::online::Players;
+
+pub(in crate::game::npcs::events) const SPACE: WorldSpace = WorldSpace::Shared(ZONE);
+const FENCE: &str =
+    r#""fence": [[0, 0], [1000, 0], [1000, 1000], [0, 1000]], "minZ": -100, "maxZ": 100"#;
+
+pub(in crate::game::npcs::events) struct Scene {
+    pub registry: NpcRegistry,
+    pub players: Players,
+    now: Instant,
+    inbox: (mpsc::Receiver<Vec<u8>>, mpsc::Receiver<WorkEvent>),
+}
+
+/// One NPC of a territory; template 5000 or 6000.
+pub(in crate::game::npcs::events) fn npc(template: u32, x: i32, more: &str) -> String {
+    format!(
+        r#"{{"npc": {{"huntingZoneId": 88, "templateId": {template}}}, "x": {x}.0, "y": 0.0,
+             "z": 0.0{more}}}"#
+    )
+}
+
+pub(in crate::game::npcs::events) fn territory(id: u32, more: &str, npcs: &[String]) -> String {
+    format!(
+        r#"{{"id": {id}, "eventOnly": true{more}, "npcs": [{}]}}"#,
+        npcs.join(",")
+    )
+}
+
+pub(in crate::game::npcs::events) fn event(trigger: &str, tasks: &str) -> String {
+    format!(r#"{{"zoneId": {ZONE}, "repeat": true, "trigger": {trigger}, "tasks": [{tasks}]}}"#)
+}
+
+pub(in crate::game::npcs::events) fn flag(name: &str) -> String {
+    format!(r#"{{"action": {{"flag": {{"name": "{name}", "value": 1}}}}}}"#)
+}
+
+impl Scene {
+    pub fn new(events: &[String], territories: &[String]) -> Self {
+        let world = format!(
+            r#"{{"dungeonEvents": [{}], "eventTerritories": [{}]}}"#,
+            events.join(","),
+            territories.join(",")
+        );
+        let catalog = Arc::new(catalog_with(&world));
+        let mut registry = NpcRegistry::default();
+        registry.attach_catalog(catalog.clone());
+        registry.ensure_space(SPACE, &catalog);
+        // The placed boss of the fixture is not part of these scenes.
+        registry.npcs.retain(|_, npc| npc.event_territory.is_some());
+        let (mailbox, inbox) = mpsc::channel(256);
+        let (work, work_inbox) = mpsc::channel(256);
+        let players = Players::default();
+        let hero = player(&registry, mailbox, work);
+        players.lock().players.insert(1, hero);
+        Self {
+            registry,
+            players,
+            now: Instant::now(),
+            inbox: (inbox, work_inbox),
+        }
+    }
+
+    pub fn spawn(&mut self, territory: u32) {
+        let catalog = self.registry.catalog.clone().unwrap();
+        let online = self.players.lock();
+        self.registry
+            .spawn_territory(&online, &catalog, SPACE, territory);
+    }
+
+    /// Lets `ms` pass and runs what is due.
+    pub fn pass(&mut self, ms: u64) {
+        self.now += Duration::from_millis(ms);
+        self.registry.run_events(&mut self.players.lock(), self.now);
+    }
+
+    pub fn living(&self, territory: u32) -> Vec<u64> {
+        let npcs = self.registry.npcs.values();
+        let mut ids: Vec<u64> = npcs
+            .filter(|npc| npc.alive && npc.event_territory == Some(territory))
+            .map(|npc| npc.game_id)
+            .collect();
+        ids.sort_unstable();
+        ids
+    }
+
+    pub fn kill(&mut self, id: u64) {
+        let online = self.players.lock();
+        self.registry.kill_npc(&online, id, None, self.now);
+    }
+
+    /// A summon of `boss`, in territory 1 like its summoner.
+    fn summon(&mut self, boss: u64, leaves_with_owner: bool) -> u64 {
+        let catalog = self.registry.catalog.clone().unwrap();
+        let spawn = NpcSpawn {
+            zone_id: ZONE,
+            npc: DEVICE,
+            xyz: [0.0; 3],
+            heading: 0,
+            passive: false,
+            patrol_points: Vec::new(),
+        };
+        let npc = self.registry.insert_spawn(SPACE, &catalog, &spawn, None);
+        let npc = npc.unwrap();
+        npc.event_territory = Some(1);
+        npc.summoner = Some(crate::game::npcs::summons::Summoner {
+            id: boss,
+            leaves_with_owner,
+        });
+        npc.game_id
+    }
+
+    /// What the player's session is to do.
+    pub fn work(&mut self) -> &mut mpsc::Receiver<WorkEvent> {
+        &mut self.inbox.1
+    }
+
+    pub fn flag(&self, name: &str) -> bool {
+        let flags = &self.registry.events.flags;
+        flags.get(&(SPACE, name.to_owned())) == Some(&1)
+    }
+
+    fn clear_flag(&mut self, name: &str) {
+        self.registry.set_event_flag(SPACE, name, 0);
+    }
+}
+
+#[test]
+fn a_spawn_step_brings_every_party_whole_and_only_the_last_death_clears_it() {
+    let party = |id| format!(r#", "party": {id}"#);
+    let members = [
+        npc(5000, 100, &party(1)),
+        npc(6000, 200, &party(1)),
+        npc(6000, 300, &party(2)),
+        npc(6000, 400, r#", "count": 2"#),
+    ];
+    let mut scene = Scene::new(
+        &[event(r#"{"eliminate": 1}"#, &flag("cleared"))],
+        &[territory(1, "", &members)],
+    );
+    scene.spawn(1);
+    assert_eq!(scene.living(1).len(), 5);
+    let killed = scene.living(1)[0];
+    scene.kill(killed);
+    // Another step brings back only the missing one.
+    scene.spawn(1);
+    assert_eq!(scene.living(1).len(), 5);
+    let ids = scene.living(1);
+    for (index, id) in ids.iter().enumerate() {
+        assert!(!scene.flag("cleared"), "{index} of {} dead", ids.len());
+        scene.kill(*id);
+        scene.pass(10);
+    }
+    assert!(scene.flag("cleared"));
+}
+
+#[test]
+fn removed_npcs_clear_nothing() {
+    let mut scene = Scene::new(
+        &[event(r#"{"eliminate": 1}"#, &flag("cleared"))],
+        &[territory(1, "", &[npc(6000, 100, "")])],
+    );
+    scene.spawn(1);
+    let catalog = scene.registry.catalog.clone().unwrap();
+    scene
+        .registry
+        .despawn_territory(&mut scene.players.lock(), &catalog, SPACE, 1);
+    scene.pass(10);
+    assert!(scene.living(1).is_empty() && !scene.flag("cleared"));
+}
+
+#[test]
+fn a_group_waits_for_all_its_territories_and_a_repeated_one_starts_each_time() {
+    let mut scene = Scene::new(
+        &[
+            event(r#"{"eliminateAll": [1, 2]}"#, &flag("both")),
+            event(r#"{"eliminateRepeatedly": 1}"#, &flag("first")),
+        ],
+        &[
+            territory(1, "", &[npc(6000, 100, "")]),
+            territory(2, "", &[npc(6000, 200, "")]),
+        ],
+    );
+    scene.spawn(1);
+    scene.spawn(2);
+    let id = scene.living(1)[0];
+    scene.kill(id);
+    scene.pass(10);
+    assert!(scene.flag("first") && !scene.flag("both"));
+    // The first comes back, so its death counts no more.
+    scene.clear_flag("first");
+    scene.spawn(1);
+    let id = scene.living(2)[0];
+    scene.kill(id);
+    scene.pass(10);
+    assert!(!scene.flag("both"));
+    let id = scene.living(1)[0];
+    scene.kill(id);
+    scene.pass(10);
+    assert!(scene.flag("first") && scene.flag("both"));
+}
+
+#[test]
+fn a_step_waits_until_its_territories_are_cleared() {
+    let tasks = format!(
+        r#"{{"action": {{"spawn": 1}}}}, {{"action": {{"spawn": 2}}, "waitCleared": [1, 2, 3]}},
+           {}"#,
+        flag("done")
+    );
+    let mut scene = Scene::new(
+        &[event(r#"{"flag": "go"}"#, &tasks)],
+        &[
+            territory(1, "", &[npc(6000, 100, "")]),
+            territory(2, "", &[npc(6000, 200, "")]),
+        ],
+    );
+    scene.registry.set_event_flag(SPACE, "go", 1);
+    scene.pass(10);
+    for territory in [1, 2] {
+        assert!(!scene.flag("done"));
+        let id = scene.living(territory)[0];
+        scene.kill(id);
+        scene.pass(10);
+    }
+    // Nothing stands in territory 3, which does not hold the step up.
+    assert!(scene.flag("done"));
+}
+
+/// An event that waits for the wave it spawned, and one that takes the wave away.
+fn waiting_scene() -> Scene {
+    let wave = format!(
+        r#"{{"action": {{"spawn": 1}}, "waitCleared": [1]}}, {}"#,
+        flag("done")
+    );
+    let mut scene = Scene::new(
+        &[
+            event(r#"{"flag": "go"}"#, &wave),
+            event(r#"{"flag": "reset"}"#, r#"{"action": {"despawn": 1}}"#),
+        ],
+        &[territory(1, "", &[npc(5000, 100, "")])],
+    );
+    scene.registry.set_event_flag(SPACE, "go", 1);
+    scene.pass(10);
+    scene
+}
+
+#[test]
+fn an_event_whose_wave_is_taken_away_ends_and_can_start_again() {
+    let mut scene = waiting_scene();
+    let first = scene.living(1);
+
+    scene.registry.set_event_flag(SPACE, "reset", 1);
+    scene.pass(10);
+    assert!(scene.living(1).is_empty() && !scene.flag("done"));
+    scene.registry.set_event_flag(SPACE, "go", 1);
+    scene.pass(10);
+    let second = scene.living(1);
+    assert!(second.len() == 1 && second != first && !scene.flag("done"));
+    scene.kill(second[0]);
+    scene.pass(10);
+    assert!(scene.flag("done"));
+}
+
+#[test]
+fn an_event_goes_on_when_only_the_summons_of_its_dead_wave_are_taken_away() {
+    let mut scene = waiting_scene();
+    let boss = scene.living(1)[0];
+    let summon = scene.summon(boss, false);
+    scene.kill(boss);
+    scene.pass(10);
+    assert!(!scene.flag("done") && scene.living(1) == [summon]);
+    scene.registry.set_event_flag(SPACE, "reset", 1);
+    scene.pass(10);
+    scene.pass(10);
+    assert!(scene.flag("done"));
+}
+
+#[test]
+fn several_flags_all_have_to_be_set() {
+    let mut scene = Scene::new(&[event(r#"{"flag": "a, b,c"}"#, &flag("all"))], &[]);
+    for name in ["c", "a"] {
+        scene.registry.set_event_flag(SPACE, name, 1);
+        scene.pass(10);
+        assert!(!scene.flag("all"));
+    }
+    scene.registry.set_event_flag(SPACE, "d", 1);
+    scene.registry.set_event_flag(SPACE, "b", 1);
+    scene.pass(10);
+    assert!(scene.flag("all"));
+}
+
+#[test]
+fn one_alternative_of_an_event_runs() {
+    let tasks = format!(
+        r#"{}, {{"choice": 1, "action": {{"flag": {{"name": "second", "value": 1}}}}}}"#,
+        flag("first")
+    );
+    let mut scene = Scene::new(
+        &[format!(
+            r#"{{"zoneId": {ZONE}, "repeat": true, "trigger": {{"flag": "go"}},
+                 "chances": [0.5, 0.5], "tasks": [{tasks}]}}"#
+        )],
+        &[],
+    );
+    let mut seen = [0, 0];
+    for _ in 0..60 {
+        scene.clear_flag("first");
+        scene.clear_flag("second");
+        scene.registry.set_event_flag(SPACE, "go", 1);
+        scene.pass(10);
+        let ran = [scene.flag("first"), scene.flag("second")];
+        assert_ne!(ran[0], ran[1], "exactly one");
+        seen[usize::from(ran[1])] += 1;
+    }
+    assert!(seen[0] > 0 && seen[1] > 0, "{seen:?}");
+}
+
+#[test]
+fn npcs_come_back_alone_and_parties_together() {
+    let alone = r#", "respawn": {"afterMs": 1000}"#;
+    let together = r#", "party": 1, "respawn": {"afterMs": 3000, "party": true}"#;
+    let mut scene = Scene::new(
+        &[],
+        &[
+            territory(1, "", &[npc(6000, 100, alone), npc(6000, 200, "")]),
+            territory(2, "", &[npc(5000, 300, together), npc(6000, 400, together)]),
+        ],
+    );
+    scene.spawn(1);
+    scene.spawn(2);
+    for id in scene.living(1) {
+        scene.kill(id);
+    }
+    let [first, last] = scene.living(2)[..] else {
+        panic!("a party of two");
+    };
+    scene.kill(first);
+    scene.pass(1_000);
+    assert_eq!(
+        scene.living(1).len(),
+        1,
+        "the one without a time stays away"
+    );
+    scene.pass(5_000);
+    assert_eq!(scene.living(2), [last], "a member lives");
+    scene.kill(last);
+    scene.pass(2_900);
+    assert!(scene.living(2).is_empty());
+    scene.pass(200);
+    assert_eq!(scene.living(2).len(), 2);
+    // A despawn step ends the wait.
+    for id in scene.living(2) {
+        scene.kill(id);
+    }
+    let catalog = scene.registry.catalog.clone().unwrap();
+    scene
+        .registry
+        .despawn_territory(&mut scene.players.lock(), &catalog, SPACE, 2);
+    scene.pass(10_000);
+    assert!(scene.living(2).is_empty());
+}
+
+#[test]
+fn nobody_of_an_event_comes_back_in_the_copy_of_a_matched_party() {
+    let alone = r#", "respawn": {"afterMs": 1000}"#;
+    let together = r#", "party": 1, "respawn": {"afterMs": 1000, "party": true}"#;
+    let members = [
+        npc(6000, 100, alone),
+        npc(5000, 300, together),
+        npc(6000, 400, together),
+    ];
+    let mut scene = Scene::new(&[], &[territory(1, "", &members)]);
+    let catalog = scene.registry.catalog.clone().unwrap();
+    for (space, back) in [(WorldSpace::Party(ZONE, 7), 0), (SPACE, 3)] {
+        scene.registry.npcs.clear();
+        scene.registry.fill_territory(&catalog, space, 1);
+        let ids = scene.living(1);
+        scene.kill(ids[0]);
+        let party = scene.registry.npcs[&ids[2]].event_party.unwrap();
+        scene.kill(ids[1]);
+        scene.registry.revive_party(party, scene.now);
+        scene.kill(ids[2]);
+        scene.pass(5_000);
+        assert_eq!(scene.living(1).len(), back);
+    }
+}
+
+#[test]
+fn a_party_that_went_home_gets_its_dead_back_in_peace() {
+    let together = r#", "party": 1, "respawn": {"afterMs": 3000, "party": true}"#;
+    let members = [npc(5000, 300, together), npc(6000, 400, together)];
+    let mut scene = Scene::new(&[], &[territory(1, "", &members)]);
+    scene.spawn(1);
+    let [first, last] = scene.living(1)[..] else {
+        panic!("a party of two");
+    };
+    scene.kill(first);
+    let party = scene.registry.npcs[&last].event_party.unwrap();
+    // It fights again in time.
+    scene.registry.revive_party(party, scene.now);
+    scene.registry.npcs.get_mut(&last).unwrap().state = NpcStatus::Combat;
+    scene.pass(3_100);
+    assert_eq!(scene.living(1), [last]);
+    scene.registry.npcs.get_mut(&last).unwrap().state = NpcStatus::Peace;
+    scene.registry.revive_party(party, scene.now);
+    scene.pass(3_100);
+    assert_eq!(scene.living(1).len(), 2);
+}
+
+/// Two members of one party and one of another, all fighting the player.
+fn three_in_combat() -> (Scene, Vec<u64>) {
+    let member = |x, party| npc(6000, x, &format!(r#", "party": {party}"#));
+    let members = [member(100, 1), member(200, 1), member(300, 2)];
+    let mut scene = Scene::new(&[], &[territory(1, "", &members)]);
+    scene.spawn(1);
+    let ids = scene.living(1);
+    for id in &ids {
+        let visible = &mut scene.players.lock();
+        let hero = visible.players.get_mut(&1).unwrap();
+        hero.visible_npcs.insert(*id);
+        let npc = scene.registry.npcs.get_mut(id).unwrap();
+        npc.aggro_target = Some(1);
+        npc.threat.insert(1, 10.0);
+        npc.state = NpcStatus::Combat;
+        npc.xyz[1] = 50.0;
+    }
+    (scene, ids)
+}
+
+/// Which of them walk home after one tick.
+fn homebound(scene: &mut Scene, ids: &[u64]) -> Vec<bool> {
+    let usage = crate::fallbacks::Usage::default();
+    scene.registry.tick(&scene.players, &usage, None);
+    let home = |id: &u64| scene.registry.npcs[id].returning;
+    ids.iter().map(home).collect()
+}
+
+#[test]
+fn a_member_past_its_leash_takes_its_party_home() {
+    let (mut scene, ids) = three_in_combat();
+    scene.registry.npcs.get_mut(&ids[0]).unwrap().xyz[0] = 90_000.0;
+    assert_eq!(homebound(&mut scene, &ids), [true, true, false]);
+}
+
+#[test]
+fn a_member_that_finds_no_way_takes_its_party_home() {
+    let (mut scene, ids) = three_in_combat();
+    for id in &ids {
+        // Out of reach of every skill.
+        scene.registry.npcs.get_mut(id).unwrap().xyz[0] += 1_000.0;
+    }
+    scene.registry.npcs.get_mut(&ids[0]).unwrap().path_failures = 2;
+    crate::game::terrain::WALLED_IN.set(true);
+    let home = homebound(&mut scene, &ids);
+    crate::game::terrain::WALLED_IN.set(false);
+    assert_eq!(home, [true, true, false]);
+}
+
+#[test]
+fn a_member_without_anybody_left_to_hate_goes_home_alone() {
+    let (mut scene, ids) = three_in_combat();
+    // The first hates only somebody who is gone.
+    let npc = scene.registry.npcs.get_mut(&ids[0]).unwrap();
+    npc.aggro_target = Some(2);
+    npc.threat.clear();
+    npc.threat.insert(2, 10.0);
+    assert_eq!(homebound(&mut scene, &ids), [true, false, false]);
+    let other = &scene.registry.npcs[&ids[1]];
+    assert_eq!(other.state, NpcStatus::Combat);
+    assert_eq!(other.aggro_target, Some(1));
+}
+
+#[test]
+fn random_places_lie_inside_the_fence_and_spots_are_taken_once() {
+    let random = r#", "random": true, "count": 8"#;
+    let spots = r#", "spots": [[10, 10, 5], [20, 20, 5], [30, 30, 5]]"#;
+    let fenced = format!(", {FENCE}, \"spacing\": 50");
+    let mut scene = Scene::new(
+        &[],
+        &[
+            // One has a place far outside, as some without a place of their own do.
+            territory(
+                1,
+                &fenced,
+                &[
+                    npc(6000, 100, random),
+                    npc(5000, -9000, r#", "random": true"#),
+                ],
+            ),
+            territory(
+                2,
+                spots,
+                &[npc(6000, 100, r#", "random": true, "count": 3"#)],
+            ),
+        ],
+    );
+    scene.spawn(1);
+    scene.spawn(2);
+    assert_eq!(scene.living(1).len(), 9);
+    let place = |id: &u64| scene.registry.npcs[id].spawn_xyz;
+    for [x, y, z] in scene.living(1).iter().map(place) {
+        assert!((0.0..=1000.0).contains(&x) && (0.0..=1000.0).contains(&y));
+        assert_eq!(z, 0.0);
+    }
+    let mut taken: Vec<i32> = scene
+        .living(2)
+        .iter()
+        .map(|id| place(id)[0] as i32)
+        .collect();
+    taken.sort_unstable();
+    assert_eq!(taken, [10, 20, 30]);
+}
+
+#[test]
+fn without_terrain_a_random_place_is_as_high_as_the_nearest_authored_one() {
+    let at = |x: i32, z: i32| npc(6000, x, "").replace("\"z\": 0.0", &format!("\"z\": {z}.0"));
+    let fenced = |from: i32| {
+        format!(
+            r#", "fence": [[{from}, -50], [{0}, -50], [{0}, 50], [{from}, 50]], "minZ": 0, "maxZ": 1000"#,
+            from + 100
+        )
+    };
+    let homeless = [npc(5000, -9000, r#", "random": true"#)];
+    let scene = Scene::new(
+        &[],
+        &[
+            territory(1, &fenced(0), &homeless),
+            territory(2, &fenced(300), &homeless),
+            // One place lies in the first fence, two beside the second, the nearer one below
+            // its bounds.
+            territory(3, "", &[at(90, 200), at(500, 700), at(420, -300)]),
+        ],
+    );
+    let catalog = scene.registry.catalog.clone().unwrap();
+    let start = |id| {
+        let territory = catalog.combat.dungeon_events().territory(id).unwrap();
+        starting_point(ZONE, &catalog, territory)
+    };
+    assert_eq!(start(1), [90.0, 0.0, 200.0]);
+    assert_eq!(start(2), [350.0, 0.0, 700.0]);
+}
+
+#[test]
+fn a_formation_moves_as_a_whole() {
+    let member = |x| npc(6000, x, r#", "party": 1, "formation": true"#);
+    let fenced = format!(", {FENCE}");
+    let mut scene = Scene::new(&[], &[territory(1, &fenced, &[member(0), member(70)])]);
+    let gap = |scene: &Scene| {
+        let mut at: Vec<[f32; 3]> = scene
+            .living(1)
+            .iter()
+            .map(|id| scene.registry.npcs[id].spawn_xyz)
+            .collect();
+        at.sort_by(|a, b| a[0].total_cmp(&b[0]));
+        [at[1][0] - at[0][0], at[1][1] - at[0][1]]
+    };
+    scene.spawn(1);
+    let near = |[x, y]: [f32; 2]| (x - 70.0).abs() < 0.1 && y.abs() < 0.1;
+    assert!(near(gap(&scene)));
+    // While one lives, the other comes back to the same formation.
+    let id = scene.living(1)[0];
+    scene.kill(id);
+    scene.spawn(1);
+    assert!(near(gap(&scene)));
+}
+
+#[test]
+fn a_space_opens_with_its_placed_territories_and_initialize_groups() {
+    let placed = format!(
+        r#"{{"id": 1, "placedIn": [{ZONE}], "npcs": [{}]}}"#,
+        npc(6000, 100, "")
+    );
+    let waits = event(
+        r#"{"npcHp": {"npc": {"huntingZoneId": 88, "templateId": 6000}, "percent": 0.0}}"#,
+        &flag("dead"),
+    );
+    let mut scene = Scene::new(&[event(r#""initialize""#, &flag("open")), waits], &[placed]);
+    scene.pass(10);
+    assert!(scene.flag("open"));
+    let [id] = scene.living(1)[..] else {
+        panic!("one device from the start");
+    };
+    assert!(scene.registry.npcs[&id].template.key == DEVICE);
+    scene.kill(id);
+    scene.pass(10);
+    assert!(scene.flag("dead"));
+}
+
+#[test]
+fn summons_belong_to_the_territory_unless_they_leave_with_their_summoner() {
+    let mut scene = Scene::new(
+        &[event(r#"{"eliminate": 1}"#, &flag("cleared"))],
+        &[territory(1, "", &[npc(5000, 100, r#", "party": 1"#)])],
+    );
+    scene.spawn(1);
+    let boss = scene.living(1)[0];
+    assert!(scene.registry.npcs[&boss].template.key == BOSS);
+    let (stays, _leaves) = (scene.summon(boss, false), scene.summon(boss, true));
+    scene.kill(boss);
+    scene.pass(10);
+    assert!(!scene.flag("cleared"));
+    scene.kill(stays);
+    scene.pass(10);
+    assert!(scene.flag("cleared"));
+}

@@ -2425,9 +2425,7 @@ mod tests {
                 fence: vec![[0.0, 0.0], [100.0, 0.0], [100.0, 100.0], [0.0, 100.0]],
                 min_z: -10.0,
                 max_z: 10.0,
-                event_only: false,
-                abnormality: None,
-                camera: None,
+                ..Default::default()
             }],
         );
         let mut index: NpcIndex = [

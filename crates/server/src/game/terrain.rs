@@ -82,6 +82,12 @@ struct WorldGeo {
 
 static GEO: OnceLock<WorldGeo> = OnceLock::new();
 
+#[cfg(test)]
+thread_local! {
+    /// Set in a test: nothing can walk anywhere.
+    pub static WALLED_IN: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
 /// Loads the terrain and indexes the collision and path files under `catalog` once at startup;
 /// returns how many continents have terrain, collision and paths.
 pub fn install(catalog: &Path) -> io::Result<(usize, usize, usize)> {
@@ -124,6 +130,13 @@ pub fn preload(continent: i32) {
 /// Walks `from → to` over the ground. `falling` stops the walk at drops deeper than 50;
 /// knockbacks and dashes walk without it.
 pub fn walk_reachable(continent: i32, from: [f32; 3], to: [f32; 3], falling: bool) -> Reach {
+    #[cfg(test)]
+    if WALLED_IN.get() {
+        return Reach {
+            reached: false,
+            end: from,
+        };
+    }
     GEO.get().map_or(
         Reach {
             reached: true,
@@ -211,6 +224,10 @@ impl Drop for SearchLimit {
 /// The way from `from` to `to`: the straight walk, else over the continent's path graph, else
 /// from a bounded grid search where no graph was built. Without data every way is straight.
 pub fn find_path(continent: i32, from: [f32; 3], to: [f32; 3]) -> Search {
+    #[cfg(test)]
+    if WALLED_IN.get() {
+        return Search::NoWay;
+    }
     let Some(geo) = GEO.get() else {
         return Search::Found(vec![to]);
     };

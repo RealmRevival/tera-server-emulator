@@ -1,5 +1,14 @@
 # Research & Implementation Status
 
+## Dungeon events (2026-12-23)
+
+- Event territories hold every place of their single NPCs and parties (5,814 territories, 20,718 places): count, random places, formations, respawn alone or as a party. The rules are Confirmed except where [the handoff](SESSION_HANDOFF.md) names an emulator choice or an inference.
+- Events start when a dungeon opens (`initialize`), when all of several flags are set and when one or all of several territories are cleared. Steps wait for the death of what they spawned, and an event with alternatives runs one of them.
+- A headless bot that enters every territory, talks to everybody, uses every object, starts the event works of the AI and kills everything reaches and kills the clear boss in 135 of 142 dungeons with one (65 before), in the shared copy and in that of a matched party. The matching window offers 20 dungeons instead of 18 (9075 and 9087 are new), and the bot clears them all. At most 280 NPCs live at once (9014). The clear bosses of 129 dungeons also fell to plain damage with their AI, shields and immunities running. This shows that the events lead there, not that a player can win; nothing of it is checked on desktop.
+- Cost of a tick (every 200 ms) in the fullest dungeons, five players: 9014 (280 NPCs) 0.9 ms idle and 2 ms with all of them fighting, 9089 (185) 0.2 and 5 ms, 9043 (240) 0.3 and 13 ms, 34 ms at most. The launcher does not build the path graphs of `tera-datacenter paths`. Without them a chase searches a grid, and with everything fighting at once the worst tick took 3.7 s in 9043 (0.7 s in the middle), 1.2 s in 9979, 0.9 s in 9089 and 46 ms in 9014.
+- Unit tests cover clearing, waiting, waves that are taken away, flags, alternatives, respawns, going home, the party of summons, random places and their height, formations, the restart of an empty and the closing of a cleared dungeon. Encrypted scenarios enter a territory, kill the party an event brings and meet the boss after its last death, and log in inside a dungeon that started over and one that did not, also with a paid run.
+- Unknown or missing: event timers, the ordinary monsters of dungeons (about 8,900 places), `startAggro`, and the scenes of seven clear bosses.
+
 ## Learned passive skills (2026-12-23)
 
 - An encrypted scenario learns two ranks of a passive, forgets them, changes the level and starts a new session, with a granted passive that is learned as well. With the real catalog, an ignored test learns all 106 passives one at a time: no stat moves by more than 35% or 20 points. The end of a passive learned for some days has no test of its own. Unverified on desktop.

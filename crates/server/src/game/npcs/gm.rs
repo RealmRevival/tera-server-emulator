@@ -174,6 +174,8 @@ impl NpcRegistry {
             }
         }
         self.initialized_spaces.remove(&space);
+        // The next `spawnallnpc` starts its events over as well.
+        self.events.forget_spaces(|gone| gone == space);
         ids.len()
     }
 

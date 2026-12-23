@@ -201,6 +201,7 @@ async fn select_user(
     visit.seat = Some(seat);
     visit.set_movement_checks(ctx.movement_checks);
     session.last_character_id = Some(visit.character().Id);
+    crate::dungeons::before_login(ctx.db.clone(), &ctx.npcs, &mut visit).await?;
     let frames = visit.load();
     session.visit = Some(*visit);
     session.out.send_all(frames?).await?;
@@ -414,7 +415,8 @@ async fn world_visit(
         replies.extend(quests::timed::sync(catalog, v, &rows)?);
         replies.extend(crate::companions::enter(db.clone(), catalog, v).await?);
         if v.arrived_by_travel || v.first_entry {
-            replies.extend(crate::dungeons::on_arrival(db.clone(), catalog.clone(), v).await?);
+            replies
+                .extend(crate::dungeons::on_arrival(db.clone(), catalog.clone(), npcs, v).await?);
         }
         if v.entered() {
             replies.extend(crate::handlers::travel::pegasus::begin_stage(catalog, v)?);

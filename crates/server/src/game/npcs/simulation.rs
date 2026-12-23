@@ -130,6 +130,7 @@ impl NpcRegistry {
         } = self;
         let mut finished = Vec::new();
         let mut resets = Vec::new();
+        let mut homebound = HashSet::new();
         let mut shares = Vec::new();
         for npc in npcs.values_mut() {
             if !npc.alive {
@@ -361,6 +362,10 @@ impl NpcRegistry {
                 npc.combat_ai.reset();
                 npc.leave_combat(&online);
                 resets.push((npc.space, npc.template.key));
+                // One that merely has nobody left to hate leaves the others fighting.
+                if !within_leash {
+                    homebound.extend(npc.event_party);
+                }
                 continue;
             };
 
@@ -372,6 +377,26 @@ impl NpcRegistry {
                 (next_action_id, impact_deadlines),
                 fallback_usage,
             );
+            // It found no way to its target.
+            if npc.returning {
+                homebound.extend(npc.event_party);
+            }
+        }
+
+        // A member that finds no way, or strayed too far (an emulator choice), takes its whole
+        // party home.
+        for npc in npcs.values_mut().filter(|npc| {
+            npc.alive
+                && npc.state == NpcStatus::Combat
+                && npc
+                    .event_party
+                    .is_some_and(|party| homebound.contains(&party))
+        }) {
+            npc.active_attack = None;
+            npc.next_attack_at = None;
+            npc.combat_ai.reset();
+            npc.leave_combat(&online);
+            resets.push((npc.space, npc.template.key));
         }
 
         super::aggro::share_aggro(npcs, &online, shares);
@@ -404,6 +429,9 @@ impl NpcRegistry {
         }
         self.update_summons(&mut online, now);
         self.update_player_summons(&mut online, now);
+        for party in homebound {
+            self.revive_party(party, now);
+        }
         for (space, key) in resets {
             self.queue_npc_reset(space, key);
         }

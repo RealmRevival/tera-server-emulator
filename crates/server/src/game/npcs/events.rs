@@ -11,6 +11,9 @@ mod death;
 mod gauges;
 mod tasks;
 mod territory;
+mod visits;
+mod waves;
+pub(super) use waves::PartyKey;
 
 use std::{
     collections::{HashMap, HashSet},
@@ -50,6 +53,16 @@ pub(super) struct EventRuntime {
     timers: HashMap<(WorldSpace, String), Instant>,
     disabled_groups: HashSet<(WorldSpace, u32)>,
     pending: Vec<(WorldSpace, usize)>,
+    /// Territories that lost their last living NPC since the last spawn step.
+    cleared: HashSet<(WorldSpace, u32)>,
+    /// How often a despawn step took living NPCs of a territory away.
+    removals: HashMap<(WorldSpace, u32), u32>,
+    /// NPCs of event territories that come back.
+    respawns: Vec<waves::Respawn>,
+    /// Who is in the shared dungeons, and which of them are cleared.
+    visits: HashMap<WorldSpace, visits::Visits>,
+    /// How far a party placed in formation stands from its own places.
+    formations: HashMap<PartyKey, [f32; 3]>,
     /// Player-driven triggers and kill counters.
     pub(super) triggers: super::event_triggers::TriggerState,
     /// Named event gauges (`eventGage`) by space and whitespace-free name.
@@ -60,12 +73,17 @@ pub(super) struct EventRuntime {
     pub(super) player_events: Vec<(i32, WorkEvent)>,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 struct RunningEvent {
     space: WorldSpace,
     event: usize,
     next_task: usize,
+    /// The alternative it runs, of an event with several.
+    choice: u16,
     resume_at: Instant,
+    /// Territories that have to lose their last NPC before the next task runs, with their
+    /// `removals` when the wait began.
+    waits_for: Vec<(u32, u32)>,
 }
 
 impl EventRuntime {
@@ -76,6 +94,11 @@ impl EventRuntime {
         self.timers.retain(|(space, _), _| !gone(*space));
         self.disabled_groups.retain(|(space, _)| !gone(*space));
         self.pending.retain(|(space, _)| !gone(*space));
+        self.cleared.retain(|(space, _)| !gone(*space));
+        self.removals.retain(|(space, _), _| !gone(*space));
+        self.respawns.retain(|respawn| !gone(respawn.space));
+        self.visits.retain(|space, _| !gone(*space));
+        self.formations.retain(|party, _| !gone(party.space));
         self.gauges.retain(|(space, _), _| !gone(*space));
         self.abnormal_territories.retain(|(space, _)| !gone(*space));
         self.triggers.forget_space(gone);
@@ -93,15 +116,27 @@ impl NpcRegistry {
         self.catalog = Some(catalog);
     }
 
-    /// Sets a flag of `space`; a non-zero value starts the groups waiting for it.
+    /// Sets a flag of `space`; a non-zero value starts the groups waiting for it, those that
+    /// wait for several flags once all of them are set.
     pub(super) fn set_event_flag(&mut self, space: WorldSpace, name: &str, value: i32) {
+        let name = name.trim();
         self.events.flags.insert((space, name.to_owned()), value);
-        if value != 0 {
-            self.queue_matching(
-                space,
-                |trigger| matches!(trigger, DungeonEventTrigger::Flag(flag) if flag == name),
-            );
+        if value == 0 {
+            return;
         }
+        let flags = std::mem::take(&mut self.events.flags);
+        let set = |name: &str| {
+            let flag = flags.get(&(space, name.to_owned()));
+            flag.is_some_and(|value| *value != 0)
+        };
+        self.queue_matching(space, |trigger| match trigger {
+            DungeonEventTrigger::Flag(names) => {
+                let mut names = names.split(',').map(str::trim);
+                names.clone().any(|other| other == name) && names.all(set)
+            }
+            _ => false,
+        });
+        self.events.flags = flags;
     }
 
     /// Queues the event group an AI work names in the NPC's zone.
@@ -109,18 +144,6 @@ impl NpcRegistry {
         self.queue_matching(space, |trigger| {
             *trigger == DungeonEventTrigger::Group(group)
         });
-    }
-
-    /// Fires `Eliminate(territory_id)` if no living NPCs from `territory_id` remain in `space`.
-    pub(super) fn check_eliminate_trigger(&mut self, space: WorldSpace, territory_id: u32) {
-        let any_alive = self.npcs.values().any(|npc| {
-            npc.space == space && npc.alive && npc.event_territory == Some(territory_id)
-        });
-        if !any_alive {
-            self.queue_matching(space, |trigger| {
-                *trigger == DungeonEventTrigger::Eliminate(territory_id)
-            });
-        }
     }
 
     /// Fires `NpcReset` events when an NPC leaves combat and resets.
@@ -176,9 +199,11 @@ impl NpcRegistry {
         let Some(catalog) = self.catalog.clone() else {
             return;
         };
+        self.run_visits(online, now);
         self.check_npc_states();
         self.check_player_counts(online);
         self.update_geo(online, now);
+        self.respawn_event_npcs(online, now);
         for (char_id, event) in std::mem::take(&mut self.events.player_events) {
             if let Some(player) = online.players.get(&char_id) {
                 let _ = player.work_mailbox.try_send(event);
@@ -202,6 +227,7 @@ impl NpcRegistry {
         let events = catalog.combat.dungeon_events();
         let mut starts = 0;
         loop {
+            self.end_called_off_events();
             for (space, index) in std::mem::take(&mut self.events.pending) {
                 starts += 1;
                 let Some(event) = events.get(index) else {
@@ -220,11 +246,14 @@ impl NpcRegistry {
                 if running || (!event.repeat && !self.events.fired.insert((space, index))) {
                     continue;
                 }
+                let choice = event.choose(self.unit_roll());
                 self.events.running.push(RunningEvent {
                     space,
                     event: index,
                     next_task: 0,
+                    choice,
                     resume_at: now,
+                    waits_for: Vec::new(),
                 });
             }
             let mut running = std::mem::take(&mut self.events.running);
@@ -232,15 +261,20 @@ impl NpcRegistry {
                 let Some(event) = events.get(run.event) else {
                     return false;
                 };
-                while run.resume_at <= now {
+                run.waits_for.retain(|(id, _)| self.is_held(run.space, *id));
+                while run.resume_at <= now && run.waits_for.is_empty() {
                     let Some(task) = event.tasks.get(run.next_task) else {
                         return false;
                     };
                     run.next_task += 1;
+                    if task.choice != run.choice {
+                        continue;
+                    }
                     self.run_task(online, &catalog, run.space, &task.action, now);
                     if task.wait_ms > 0 {
                         run.resume_at = now + Duration::from_millis(u64::from(task.wait_ms));
                     }
+                    run.waits_for = self.still_held(run.space, &task.wait_cleared);
                 }
                 run.next_task < event.tasks.len()
             });

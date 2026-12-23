@@ -17,9 +17,11 @@ pub async fn sync_world_npcs(
 }
 
 /// Whether the player's zone can show world NPCs at all, so an empty zone skips the journal read.
+/// In some dungeons every NPC comes with an event, and the first look starts those events.
 pub(super) fn has_world_npcs(catalog: &RuntimeCatalog, npcs: &WorldNpcs, visit: &Visit) -> bool {
     let zone = visit.location().0;
     !catalog.combat.spawns(zone).is_empty()
+        || catalog.combat.dungeon_events().has_zone(zone)
         || catalog.encounter_stages(zone).next().is_some()
         || !visit.visible_npcs.is_empty()
         || npcs.lock().has_work_npcs(visit.world_space())

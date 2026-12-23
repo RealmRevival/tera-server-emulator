@@ -196,6 +196,10 @@ Everything below passes headless or encrypted loopback tests but has not been co
 - [ ] Cancel conditions of abnormalities the server does not raise yet: struck by a skill, a reaction starts, an own skill lands, HP shares, damage taken, party changes.
 - [ ] `canHold` buffs that wait behind a stronger one of their kind, critical periodic damage, auras whose radius is unknown (226) and what changes a radius (314).
 - [ ] The buffs that unlock the remaining locked skill categories (Spinning Counter, Counterpunch, the Valkyrie combos and others); those skills stay usable without them.
+- [x] Parties, random places and respawns in event territories; events that wait for flags, territories and deaths; alternatives of an event.
+- [ ] Event timers: names, several times on one timer, `stop` and `forward`. No `timer` group starts today (469 in the tables, 554 more are missing), which also holds up 9043, 9064, 9808, 9818 and 9950.
+- [ ] Ordinary monsters of dungeons (`normal` territories, about 8,900 places); the client's map data places about 800.
+- [ ] Spawn steps that send their NPCs at a target (`startAggro`, `targetNpcId`; 607 steps), and flocks (`Party@flock`).
 - [ ] Remaining scripted-event triggers (`npcPartBreak`, `questFail`, `phaseInitialize`, two-gauge `ggt`/`glt` comparisons) and steps (guides, work-object spawns, console events, rank and timer UI, `npcAi`).
 - [ ] Aggro-rank or skill-used target expressions in `ShorttermTarget` triggers.
 - [ ] Logging out while dead: the character comes back alive with full HP where it died, which avoids the revival at the safe place. The death and the time left until the automatic revival are not saved.

@@ -68,6 +68,7 @@ pub(super) struct AggroShare {
     distance: f32,
     /// The sender's party and its sharing range.
     party: Vec<QuestNpc>,
+    event_party: Option<super::events::PartyKey>,
     party_distance: f32,
     entries: Vec<(i32, f64)>,
 }
@@ -275,6 +276,7 @@ impl SpawnedNpc {
                 .as_ref()
                 .map(|party| party.members.iter().map(|member| member.key()).collect())
                 .unwrap_or_default(),
+            event_party: self.event_party,
             party_distance: rule.party_distance,
             entries,
         })
@@ -437,7 +439,10 @@ pub(super) fn share_aggro(
             let party = !clan
                 && share.party_distance > 0.0
                 && distance_sq < share.party_distance.powi(2)
-                && share.party.contains(&npc.template.key);
+                && match (share.event_party, npc.event_party) {
+                    (Some(own), Some(other)) => own == other,
+                    _ => share.party.contains(&npc.template.key),
+                };
             if clan || party {
                 npc.receive_shared_aggro(online, &share.entries);
             }

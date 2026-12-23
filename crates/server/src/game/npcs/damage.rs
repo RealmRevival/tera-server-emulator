@@ -223,11 +223,12 @@ impl NpcRegistry {
             },
         };
         let (event_territory, npc_key) = (npc.event_territory, npc.template.key);
+        let event_party = npc.event_party;
         if applied_damage > 0 {
             self.check_hp_triggers(npc_id);
         }
         if killed {
-            self.on_npc_death(space, npc_key, event_territory);
+            self.on_npc_death(space, npc_key, event_territory, event_party);
         }
         self.forget_if_scripted(npc_id);
         Some(result)

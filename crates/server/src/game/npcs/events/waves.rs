@@ -1,0 +1,474 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+//! The NPCs of event territories as groups: where they stand, when they come back, and what
+//! happens once the last one is dead.
+//!
+//! A territory holds single NPCs and parties. A spawn step fills every place of all of them;
+//! nothing is drawn. NPCs that come back do so one by one, or, in a party that spawns together,
+//! all at once after the last member died. A territory counts as cleared when its last living
+//! NPC dies, whether some are due to come back or not. Removing NPCs clears nothing.
+
+use tera_datacenter::{EventTerritory, EventTerritoryNpc};
+
+use super::*;
+use crate::game::terrain;
+
+/// Tries for a random place on open ground, and how many of them look for one with room.
+const PLACE_TRIES: usize = 100;
+const ROOMY_TRIES: usize = 12;
+
+/// A party of an event territory: parties are numbered within their hunting zone.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub(in crate::game::npcs) struct PartyKey {
+    pub(super) space: WorldSpace,
+    hunting_zone: u16,
+    party: u32,
+}
+
+/// An NPC that comes back to its place.
+pub(super) struct Respawn {
+    at: Instant,
+    pub(super) space: WorldSpace,
+    territory: u32,
+    place: EventTerritoryNpc,
+    /// Only if its party is at peace by then.
+    at_peace: bool,
+}
+
+impl PartyKey {
+    /// The party of the NPC that stands at `place`.
+    pub(super) fn of(space: WorldSpace, place: &EventTerritoryNpc) -> Option<Self> {
+        Some(Self {
+            space,
+            hunting_zone: place.npc.hunting_zone_id,
+            party: place.party?,
+        })
+    }
+
+    #[cfg(test)]
+    pub fn new(space: WorldSpace, hunting_zone: u16, party: u32) -> Self {
+        Self {
+            space,
+            hunting_zone,
+            party,
+        }
+    }
+}
+
+impl SpawnedNpc {
+    fn body_radius(&self) -> f32 {
+        body_radius(&self.template)
+    }
+}
+
+fn body_radius(template: &tera_datacenter::NpcTemplate) -> f32 {
+    let bodies = template.hit_cylinders.iter();
+    bodies.map(|body| body.radius).fold(0.0, f32::max)
+}
+
+/// Every place of `party` in a territory, as often as it counts.
+fn party_places(
+    catalog: &RuntimeCatalog,
+    territory: u32,
+    party: Option<PartyKey>,
+) -> Vec<EventTerritoryNpc> {
+    let territory = catalog.combat.dungeon_events().territory(territory);
+    territory
+        .zip(party)
+        .into_iter()
+        .flat_map(|(territory, party)| {
+            let own = catalog.combat.hunting_zones(party.space.zone_id());
+            let members = territory.npcs_of(own);
+            members.filter(move |member| PartyKey::of(party.space, member) == Some(party))
+        })
+        .flat_map(|member| std::iter::repeat_n(*member, usize::from(member.count)))
+        .collect()
+}
+
+impl NpcRegistry {
+    /// Starts the events of a space that just came to be: the territories that stand from the
+    /// start take over their placed NPCs and get the missing ones, then the `initialize` groups
+    /// run.
+    pub(in crate::game::npcs) fn open_events(
+        &mut self,
+        space: WorldSpace,
+        catalog: &RuntimeCatalog,
+    ) {
+        let events = catalog.combat.dungeon_events();
+        for &territory in events.placed_territories(space.zone_id()) {
+            self.fill_territory(catalog, space, territory);
+        }
+        self.queue_matching(space, |trigger| *trigger == DungeonEventTrigger::Initialize);
+    }
+
+    /// After the death of an NPC of `territory`: if it was the last one, starts the groups that
+    /// wait for it. A group that waits for several territories starts when the last of them is
+    /// cleared.
+    pub(in crate::game::npcs) fn check_eliminate_trigger(
+        &mut self,
+        space: WorldSpace,
+        territory: u32,
+    ) {
+        if self.is_held(space, territory) {
+            return;
+        }
+        self.events.cleared.insert((space, territory));
+        let cleared = std::mem::take(&mut self.events.cleared);
+        let done = |id: &u32| cleared.contains(&(space, *id));
+        self.queue_matching(space, |trigger| match trigger {
+            DungeonEventTrigger::Eliminate(id) | DungeonEventTrigger::EliminateRepeatedly(id) => {
+                *id == territory
+            }
+            DungeonEventTrigger::EliminateAll(ids) => {
+                ids.contains(&territory) && ids.iter().all(done)
+            }
+            _ => false,
+        });
+        self.events.cleared = cleared;
+    }
+
+    /// Whether a living NPC of `territory` is in `space`. Its summons count, except those that
+    /// leave with a dead summoner (an emulator choice, as nothing would clear it after them).
+    pub(super) fn is_held(&self, space: WorldSpace, territory: u32) -> bool {
+        let leaving = |npc: &SpawnedNpc| {
+            npc.summoner.is_some_and(|summoner| {
+                let owner = self.npcs.get(&summoner.id);
+                summoner.leaves_with_owner && !owner.is_some_and(|owner| owner.alive)
+            })
+        };
+        self.npcs.values().any(|npc| {
+            npc.space == space
+                && npc.alive
+                && npc.event_territory == Some(territory)
+                && !leaving(npc)
+        })
+    }
+
+    /// Those of `territories` that have living NPCs, with their removals so far. A step that
+    /// waits for a territory nothing could be placed in goes on at once (an emulator choice, so
+    /// that no dungeon stops there).
+    pub(super) fn still_held(&self, space: WorldSpace, territories: &[u32]) -> Vec<(u32, u32)> {
+        let held = territories.iter().copied();
+        held.filter(|&id| self.is_held(space, id))
+            .map(|id| (id, self.removals(space, id)))
+            .collect()
+    }
+
+    fn removals(&self, space: WorldSpace, territory: u32) -> u32 {
+        let removals = &self.events.removals;
+        removals.get(&(space, territory)).copied().unwrap_or(0)
+    }
+
+    /// Ends the events that wait for a wave another event took away: nobody can clear it any
+    /// more, and as long as they run they could not start again (an emulator choice).
+    pub(super) fn end_called_off_events(&mut self) {
+        let mut running = std::mem::take(&mut self.events.running);
+        running.retain(|run| {
+            let mut waits = run.waits_for.iter();
+            waits.all(|&(id, removals)| self.removals(run.space, id) == removals)
+        });
+        self.events.running = running;
+    }
+
+    /// Notes when an NPC that just died comes back. Members of a party that spawns together
+    /// come back together, once the last of them is dead.
+    pub(super) fn queue_event_respawn(&mut self, npc_id: u64) {
+        let Some(npc) = self.npcs.get(&npc_id) else {
+            return;
+        };
+        let (Some(at), Some(territory), Some(place)) =
+            (npc.respawn_at, npc.event_territory, npc.event_place)
+        else {
+            return;
+        };
+        let space = npc.space;
+        let mut back = vec![place];
+        if place.respawn.is_some_and(|respawn| respawn.party) {
+            let party = npc.event_party;
+            let survivor = |other: &SpawnedNpc| {
+                other.alive && other.space == space && other.event_party == party
+            };
+            if party.is_none() || self.npcs.values().any(survivor) {
+                return;
+            }
+            let Some(catalog) = &self.catalog else {
+                return;
+            };
+            back = party_places(catalog, territory, party);
+        }
+        for place in back {
+            self.events.respawns.push(Respawn {
+                at,
+                space,
+                territory,
+                place,
+                at_peace: false,
+            });
+        }
+    }
+
+    /// A party that spawns together went home with members missing: they are back after the
+    /// party's respawn time, unless it fights again by then.
+    pub(in crate::game::npcs) fn revive_party(&mut self, party: PartyKey, now: Instant) {
+        // In the copy of a matched party nobody comes back.
+        if matches!(party.space, WorldSpace::Party(..)) {
+            return;
+        }
+        let member = self
+            .npcs
+            .values()
+            .find(|npc| npc.alive && npc.event_party == Some(party) && npc.event_place.is_some());
+        let (Some(territory), Some(catalog)) = (
+            member.and_then(|npc| npc.event_territory),
+            self.catalog.clone(),
+        ) else {
+            return;
+        };
+        for place in party_places(&catalog, territory, Some(party)) {
+            if let Some(respawn) = place.respawn.filter(|respawn| respawn.party) {
+                self.events.respawns.push(Respawn {
+                    at: now + Duration::from_millis(u64::from(respawn.after_ms)),
+                    space: party.space,
+                    territory,
+                    place,
+                    at_peace: true,
+                });
+            }
+        }
+    }
+
+    /// Brings back the NPCs of event territories whose time has come.
+    pub(super) fn respawn_event_npcs(&mut self, online: &Online, now: Instant) {
+        if self.events.respawns.is_empty() {
+            return;
+        }
+        let Some(catalog) = self.catalog.clone() else {
+            return;
+        };
+        let (due, waiting): (Vec<_>, Vec<_>) = std::mem::take(&mut self.events.respawns)
+            .into_iter()
+            .partition(|respawn| respawn.at <= now);
+        self.events.respawns = waiting;
+        let mut changed = HashSet::new();
+        for respawn in due {
+            let events = catalog.combat.dungeon_events();
+            let Some(territory) = events.territory(respawn.territory) else {
+                continue;
+            };
+            let there = self.npcs.values().filter(|npc| {
+                npc.alive
+                    && npc.space == respawn.space
+                    && npc.event_territory == Some(respawn.territory)
+                    && npc.event_place == Some(respawn.place)
+            });
+            let fights = respawn.at_peace && {
+                let party = PartyKey::of(respawn.space, &respawn.place);
+                self.npcs.values().any(|npc| {
+                    npc.alive && npc.event_party == party && npc.state == NpcStatus::Combat
+                })
+            };
+            if fights {
+                continue;
+            }
+            let twins = territory.npcs.iter().filter(|row| **row == respawn.place);
+            if there.count() < twins.map(|row| usize::from(row.count)).sum() {
+                self.place_npc(respawn.space, &catalog, territory, &respawn.place);
+                changed.insert(respawn.space);
+            }
+        }
+        for space in changed {
+            notify_space(online, space, || WorkEvent::RefreshNpcs);
+        }
+    }
+
+    /// Drops the NPCs of a territory that wait to come back.
+    pub(super) fn cancel_respawns(&mut self, space: WorldSpace, territory: u32) {
+        self.events
+            .respawns
+            .retain(|respawn| (respawn.space, respawn.territory) != (space, territory));
+    }
+
+    /// Puts one NPC on `place`; returns its game ID.
+    pub(super) fn place_npc(
+        &mut self,
+        space: WorldSpace,
+        catalog: &RuntimeCatalog,
+        territory: &EventTerritory,
+        place: &EventTerritoryNpc,
+    ) -> Option<u64> {
+        let (xyz, heading) = if place.random {
+            self.random_place(space, catalog, territory, place)
+        } else if place.formation {
+            let shift = self.formation_shift(space, catalog, territory, place);
+            let [x, y, z] = std::array::from_fn(|i| place.xyz()[i] + shift[i]);
+            let ground = terrain::ground_below(space.zone_id(), [x, y, z + FORMATION_CLIMB]);
+            ([x, y, ground.unwrap_or(z)], place.heading)
+        } else {
+            (place.xyz(), place.heading)
+        };
+        let spawn = NpcSpawn {
+            zone_id: space.zone_id(),
+            npc: place.npc.key(),
+            xyz,
+            heading,
+            passive: false,
+            patrol_points: Vec::new(),
+        };
+        let npc = self.insert_spawn(space, catalog, &spawn, None)?;
+        npc.event_territory = Some(territory.id);
+        npc.event_place = Some(*place);
+        npc.event_party = PartyKey::of(space, place);
+        Some(npc.game_id)
+    }
+
+    /// Where a party placed in formation stands, measured from its own places: the same for
+    /// every member while one of them lives.
+    fn formation_shift(
+        &mut self,
+        space: WorldSpace,
+        catalog: &RuntimeCatalog,
+        territory: &EventTerritory,
+        place: &EventTerritoryNpc,
+    ) -> [f32; 3] {
+        let Some(party) = PartyKey::of(space, place) else {
+            return [0.0; 3];
+        };
+        let together = self
+            .npcs
+            .values()
+            .any(|npc| npc.alive && npc.event_party == Some(party));
+        if together && let Some(&shift) = self.events.formations.get(&party) {
+            return shift;
+        }
+        let to = self.random_point(space.zone_id(), catalog, territory, place);
+        let shift = std::array::from_fn(|i| to[i] - place.xyz()[i]);
+        self.events.formations.insert(party, shift);
+        shift
+    }
+
+    /// A place for an NPC that stands anywhere in its territory: one of the territory's spots
+    /// nobody took, or a point with room around it.
+    fn random_place(
+        &mut self,
+        space: WorldSpace,
+        catalog: &RuntimeCatalog,
+        territory: &EventTerritory,
+        place: &EventTerritoryNpc,
+    ) -> ([f32; 3], i16) {
+        let template = catalog.combat.npc(place.npc.key());
+        let radius = template.map_or(0.0, body_radius);
+        let others: Vec<([f32; 3], f32)> = self
+            .npcs
+            .values()
+            .filter(|npc| {
+                npc.alive && npc.space == space && npc.event_territory == Some(territory.id)
+            })
+            .map(|npc| (npc.xyz, npc.body_radius()))
+            .collect();
+        let heading = (self.unit_roll() * 65_536.0) as i32 as u16 as i16;
+        let free: Vec<[f32; 3]> = territory
+            .spots
+            .iter()
+            .copied()
+            .filter(|&spot| others.iter().all(|&(xyz, _)| dist_sq_2d(xyz, spot) > 1.0))
+            .collect();
+        if !free.is_empty() {
+            let pick = (self.unit_roll() * free.len() as f32) as usize;
+            return (free[pick.min(free.len() - 1)], heading);
+        }
+        let mut xyz = place.xyz();
+        for _ in 0..ROOMY_TRIES {
+            xyz = self.random_point(space.zone_id(), catalog, territory, place);
+            let roomy = others.iter().all(|&(other, body)| {
+                dist_sq_2d(xyz, other) >= territory.spacing.max(radius + body).powi(2)
+            });
+            if roomy {
+                break;
+            }
+        }
+        (xyz, heading)
+    }
+
+    /// A random point inside the fence on ground that can be walked to from the NPC's own
+    /// place, so never inside a wall. Some have no place of their own; those start from
+    /// [`starting_point`]. If no point is found, that start is taken. Without terrain and
+    /// collision data every point of the fence counts as reachable, at the height of the start.
+    fn random_point(
+        &mut self,
+        zone: i32,
+        catalog: &RuntimeCatalog,
+        territory: &EventTerritory,
+        place: &EventTerritoryNpc,
+    ) -> [f32; 3] {
+        if territory.fence.len() < 3 {
+            return place.xyz();
+        }
+        let bounds = |axis: usize| {
+            let values = territory.fence.iter().map(move |point| point[axis]);
+            values.fold((f32::MAX, f32::MIN), |(low, high), v| {
+                (low.min(v), high.max(v))
+            })
+        };
+        let ((left, right), (low, high)) = (bounds(0), bounds(1));
+        let start = if territory.contains(place.xyz()) {
+            place.xyz()
+        } else {
+            starting_point(zone, catalog, territory)
+        };
+        for _ in 0..PLACE_TRIES {
+            let x = left + self.unit_roll() * (right - left);
+            let y = low + self.unit_roll() * (high - low);
+            let end = terrain::walk_reachable(zone, start, [x, y, start[2]], true).end;
+            if dist_sq_2d(end, [x, y, 0.0]) <= 1.0 && territory.contains(end) {
+                return end;
+            }
+        }
+        start
+    }
+}
+
+/// Where a random placement in `territory` starts if its NPC has no place there: on the authored
+/// place nearest to the middle of the fence, of any NPC of the dungeon, as that has ground. If
+/// none lies inside, on the ground in the middle; without terrain data at the height of the
+/// nearest place outside that is within the bounds, else halfway between them.
+fn starting_point(zone: i32, catalog: &RuntimeCatalog, territory: &EventTerritory) -> [f32; 3] {
+    let corners = territory.fence.len() as f32;
+    let [x, y] = std::array::from_fn(|axis| {
+        let values = territory.fence.iter().map(|point| point[axis]);
+        values.sum::<f32>() / corners
+    });
+    let own = catalog.combat.hunting_zones(zone);
+    let mut hunting_zones: Vec<u16> = territory
+        .npcs_of(own)
+        .map(|row| row.npc.hunting_zone_id)
+        .collect();
+    hunting_zones.extend(own);
+    let placed = catalog.combat.spawns(zone).iter().map(|spawn| spawn.xyz);
+    let known: Vec<[f32; 3]> = catalog
+        .combat
+        .dungeon_events()
+        .authored_places(&hunting_zones)
+        .chain(placed)
+        .filter(|xyz| (territory.min_z..=territory.max_z).contains(&xyz[2]))
+        .collect();
+    let distance = |xyz: &&[f32; 3]| dist_sq_2d(**xyz, [x, y, 0.0]);
+    let nearest = |places: &mut dyn Iterator<Item = &[f32; 3]>| {
+        places
+            .min_by(|a, b| distance(a).total_cmp(&distance(b)))
+            .copied()
+    };
+    if let Some(inside) = nearest(&mut known.iter().filter(|xyz| territory.contains(**xyz))) {
+        return inside;
+    }
+    let ground = terrain::ground_below(zone, [x, y, territory.max_z]);
+    let level = ground
+        .filter(|z| *z >= territory.min_z)
+        .or_else(|| nearest(&mut known.iter()).map(|xyz| xyz[2]))
+        .unwrap_or((territory.min_z + territory.max_z) / 2.0);
+    [x, y, level]
+}
+
+/// How far above its shifted height a member of a formation looks for ground.
+const FORMATION_CLIMB: f32 = 100.0;
+
+#[cfg(test)]
+pub(super) mod tests;

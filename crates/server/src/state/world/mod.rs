@@ -860,6 +860,13 @@ impl Visit {
         (self.state.zone, self.state.xyz)
     }
 
+    /// Puts a player whose world has not loaded yet somewhere else.
+    pub(crate) fn begin_at(&mut self, zone: i32, xyz: [f32; 3], heading: i16) {
+        self.state.zone = zone;
+        self.state.xyz = xyz;
+        self.state.heading = heading;
+    }
+
     pub fn heading(&self) -> i16 {
         self.state.heading
     }

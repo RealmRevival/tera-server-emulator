@@ -1,0 +1,177 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
+use super::super::tests::ZONE;
+use super::super::waves::tests::{SPACE, Scene, event, flag, npc};
+use super::*;
+
+/// The NPC whose death clears 9044.
+const CLEAR: QuestNpc = QuestNpc {
+    hunting_zone_id: 444,
+    template_id: 2000,
+};
+
+#[test]
+fn a_dungeon_starts_over_once_it_was_empty_for_a_while() {
+    let placed = format!(
+        r#"{{"id": 1, "placedIn": [{ZONE}], "npcs": [{}]}}"#,
+        npc(6000, 100, "")
+    );
+    let mut scene = Scene::new(&[event(r#""initialize""#, &flag("open"))], &[placed]);
+    scene.pass(10);
+    let id = scene.living(1)[0];
+    scene.kill(id);
+    let hero = scene.players.lock().players.remove(&1).unwrap();
+    scene.pass(1_000);
+    scene.pass(170_000);
+    assert!(scene.flag("open"), "a lost connection keeps the run");
+    scene.players.lock().players.insert(1, hero);
+    scene.pass(200_000);
+    assert!(scene.flag("open") && scene.living(1).is_empty());
+    scene.players.lock().players.remove(&1);
+    scene.pass(1_000);
+    scene.pass(180_000);
+    assert!(!scene.flag("open"));
+    let catalog = scene.registry.catalog.clone().unwrap();
+    scene.registry.ensure_space(SPACE, &catalog);
+    scene.pass(10);
+    assert!(scene.flag("open"));
+    assert_eq!(scene.living(1).len(), 1);
+}
+
+/// A cleared dungeon with one monster left.
+fn cleared_scene() -> Scene {
+    let placed = format!(
+        r#"{{"id": 1, "placedIn": [{ZONE}], "npcs": [{}]}}"#,
+        npc(6000, 100, "")
+    );
+    let mut scene = Scene::new(&[event(r#""initialize""#, &flag("open"))], &[placed]);
+    scene.pass(10);
+    let visits = scene.registry.events.visits.get_mut(&SPACE).unwrap();
+    visits.just_cleared = true;
+    scene.pass(10);
+    scene
+}
+
+fn sent_out(scene: &mut Scene) -> usize {
+    let mut count = 0;
+    while let Ok(event) = scene.work().try_recv() {
+        if let WorkEvent::DungeonClosed(zone) = event {
+            assert_eq!(zone, ZONE);
+            count += 1;
+        }
+    }
+    count
+}
+
+#[test]
+fn a_cleared_dungeon_closes_after_its_last_fight_and_starts_over() {
+    let mut scene = cleared_scene();
+    let monster = scene.living(1)[0];
+    let fight = |scene: &mut Scene, state| {
+        scene.registry.npcs.get_mut(&monster).unwrap().state = state;
+    };
+    scene.pass(200_000);
+    fight(&mut scene, NpcStatus::Combat);
+    scene.pass(10);
+    fight(&mut scene, NpcStatus::Peace);
+    scene.pass(299_000);
+    assert_eq!(sent_out(&mut scene), 0);
+    scene.pass(1_000);
+    assert_eq!(sent_out(&mut scene), 1);
+    // Who does not go is sent again.
+    scene.pass(1_000);
+    assert_eq!(sent_out(&mut scene), 0);
+    scene.pass(10_000);
+    assert_eq!(sent_out(&mut scene), 1);
+    assert!(scene.flag("open"));
+    scene.players.lock().players.remove(&1);
+    scene.pass(10);
+    assert!(!scene.flag("open") && scene.living(1).is_empty());
+}
+
+#[test]
+fn endless_fights_keep_a_cleared_dungeon_open_for_half_an_hour() {
+    let mut scene = cleared_scene();
+    let monster = scene.living(1)[0];
+    scene.registry.npcs.get_mut(&monster).unwrap().state = NpcStatus::Combat;
+    for _ in 0..29 {
+        scene.pass(60_000);
+        assert_eq!(sent_out(&mut scene), 0);
+    }
+    scene.pass(60_000);
+    assert_eq!(sent_out(&mut scene), 1);
+}
+
+#[test]
+fn only_players_who_came_in_since_the_start_belong_into_a_dungeon() {
+    let mut scene = cleared_scene();
+    let registry = &mut scene.registry;
+    assert!(registry.is_stranded(SPACE, 1));
+    let admission = |started_over, notice| Admission {
+        started_over,
+        notice,
+    };
+    assert_eq!(registry.admit(SPACE, 1), admission(true, Some(CLOSES_SOON)));
+    // Out and in again: the same dungeon.
+    assert!(!registry.admit(SPACE, 1).started_over);
+    assert!(!registry.is_stranded(SPACE, 1) && registry.is_stranded(SPACE, 2));
+    // A lost connection keeps the place, a new start does not.
+    let hero = scene.players.lock().players.remove(&1).unwrap();
+    scene.pass(1_000);
+    assert!(!scene.registry.is_stranded(SPACE, 1));
+    scene.pass(180_000);
+    assert!(scene.registry.is_stranded(SPACE, 1));
+    scene.players.lock().players.insert(1, hero);
+    assert_eq!(scene.registry.admit(SPACE, 1), admission(true, None));
+    // Spaces of one player and places without events do not start over.
+    assert!(!scene.registry.is_stranded(WorldSpace::Solo(ZONE, 1), 1));
+    assert!(!scene.registry.is_stranded(WorldSpace::Shared(ZONE + 1), 1));
+}
+
+#[test]
+fn a_killed_clear_boss_is_not_brought_again() {
+    let world = r#"{"dungeonEvents": [{"zoneId": 9044, "trigger": "initialize", "tasks": []}],
+        "eventTerritories": [{"id": 1, "eventOnly": true, "npcs": [
+            {"npc": {"huntingZoneId": 444, "templateId": 2000}, "x": 0.0, "y": 0.0, "z": 0.0}]}]}"#;
+    let catalog = Arc::new(super::super::tests::catalog_with(world));
+    for space in [WorldSpace::Shared(9044), WorldSpace::Solo(9044, 1)] {
+        let mut registry = NpcRegistry::default();
+        registry.attach_catalog(catalog.clone());
+        let mut spawned = |killed| {
+            registry.npcs.clear();
+            if killed {
+                registry.note_clear(space, CLEAR);
+            }
+            registry.fill_territory(&catalog, space, 1);
+            registry.npcs.len()
+        };
+        assert_eq!(spawned(false), 1);
+        // Taken away alive, as after a lost fight, it comes back.
+        assert_eq!(spawned(false), 1);
+        assert_eq!(spawned(true), 0);
+        // The next run has its boss again.
+        registry.forget_spaces(|_| true);
+        registry.fill_territory(&catalog, space, 1);
+        assert_eq!(registry.npcs.len(), 1);
+    }
+}
+
+#[test]
+fn the_death_of_its_boss_clears_a_dungeon() {
+    let world = r#"{"dungeonEvents": [{"zoneId": 9044, "trigger": "initialize", "tasks": []}]}"#;
+    let mut registry = NpcRegistry::default();
+    registry.attach_catalog(Arc::new(super::super::tests::catalog_with(world)));
+    let space = WorldSpace::Shared(9044);
+    let cleared = |registry: &NpcRegistry| {
+        let visits = registry.events.visits.get(&space);
+        visits.is_some_and(|visits| visits.just_cleared)
+    };
+    let other = QuestNpc {
+        template_id: 1000,
+        ..CLEAR
+    };
+    registry.note_clear(space, other);
+    assert!(!cleared(&registry));
+    registry.note_clear(space, CLEAR);
+    assert!(cleared(&registry));
+}

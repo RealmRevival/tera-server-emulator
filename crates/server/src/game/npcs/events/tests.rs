@@ -12,12 +12,12 @@ use tokio::sync::mpsc;
 use super::super::{NpcRegistry, WorldSpace};
 use crate::online::{Player, Players, WorkEvent};
 
-const ZONE: i32 = 9088;
-const BOSS: QuestNpc = QuestNpc {
+pub(super) const ZONE: i32 = 9088;
+pub(super) const BOSS: QuestNpc = QuestNpc {
     hunting_zone_id: 88,
     template_id: 5000,
 };
-const DEVICE: QuestNpc = QuestNpc {
+pub(super) const DEVICE: QuestNpc = QuestNpc {
     hunting_zone_id: 88,
     template_id: 6000,
 };
@@ -31,7 +31,7 @@ fn scene_catalog() -> RuntimeCatalog {
 }
 
 /// The boss, its device and the given world content.
-fn catalog_with(world: &str) -> RuntimeCatalog {
+pub(super) fn catalog_with(world: &str) -> RuntimeCatalog {
     let directory = tempfile::tempdir().unwrap();
     let write = |name: &str, content: &str| {
         std::fs::write(directory.path().join(name), content).unwrap();
@@ -56,7 +56,8 @@ fn catalog_with(world: &str) -> RuntimeCatalog {
         "npcs.tsv",
         "hunting_zone_id\ttemplate_id\tshape_id\tlevel\tmax_hp\tscale\tvillager\tname\n\
          88\t5000\t51\t5\t4000\t1\t0\tPredator\n\
-         88\t6000\t52\t10\t6000\t1\t0\tDevice\n",
+         88\t6000\t52\t10\t6000\t1\t0\tDevice\n\
+         444\t2000\t51\t5\t4000\t1\t0\tClear boss\n",
     );
     write(
         "spawns.tsv",
@@ -98,7 +99,7 @@ const SCENE: &str = r#"{
                 "templateId": 6000}, "x": 120.0, "y": 0.0, "z": 0.0, "heading": 0}]}]
         }"#;
 
-fn player(
+pub(super) fn player(
     registry: &NpcRegistry,
     mailbox: mpsc::Sender<Vec<u8>>,
     work: mpsc::Sender<WorkEvent>,

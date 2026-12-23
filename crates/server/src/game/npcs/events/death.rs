@@ -77,12 +77,13 @@ impl NpcRegistry {
             npc.broadcast(online, &frame);
         }
         let (space, key, territory) = (npc.space, npc.template.key, npc.event_territory);
+        let party = npc.event_party;
         self.check_hp_triggers(npc_id);
-        self.on_npc_death(space, key, territory);
+        self.on_npc_death(space, key, territory, party);
         self.forget_if_scripted(npc_id);
     }
 
-    /// Removes a dead NPC that never respawns (work-object and event spawns).
+    /// Removes a dead NPC that never respawns in place (work-object and event spawns).
     pub(in crate::game::npcs) fn forget_if_scripted(&mut self, npc_id: u64) {
         if self.npcs.get(&npc_id).is_some_and(|npc| {
             !npc.alive
@@ -90,6 +91,7 @@ impl NpcRegistry {
                     || npc.event_territory.is_some()
                     || npc.summoner.is_some())
         }) {
+            self.queue_event_respawn(npc_id);
             self.npcs.remove(&npc_id);
         }
     }
@@ -123,13 +125,17 @@ impl SpawnedNpc {
         self.end_anger();
         // In the copy of a matched party nobody comes back: it is played once.
         let once = matches!(self.space, WorldSpace::Party(..));
-        if self.encounter.is_none()
+        if once {
+            self.respawn_at = None;
+        } else if self.encounter.is_none()
             && self.event_territory.is_none()
             && self.summoner.is_none()
-            && !once
         {
             let respawn_ms = self.template.behavior.respawn_ms.max(100);
             self.respawn_at = Some(now + Duration::from_millis(respawn_ms));
+        } else if let Some(respawn) = self.event_place.and_then(|place| place.respawn) {
+            let roll = crate::damage::Roll::unit(&mut self.wander_rng);
+            self.respawn_at = Some(now + Duration::from_millis(respawn.delay_ms(roll)));
         }
         self.active_attack.take().map(|attack| CancelledNpcAttack {
             skill_id: attack.skill_id,
