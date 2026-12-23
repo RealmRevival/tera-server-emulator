@@ -52,6 +52,7 @@ A test walks all 147 story quests through the server's own handlers (`the_main_s
 ### 4. Close the economy loophole
 
 - [ ] Decide on the chances of the Sea of Honor Voyage Map and of the Diamonds of bosses, which outweigh all other loot. `STATUS.md` compares them with the money of Vanguard requests.
+- [ ] Decide whether called monsters should pay without limit, as they do in the original (Inferred for this version). Khemadia (507:1204) calls a device (507:9500) every 20 seconds below half of her HP, and each is worth 16,991,345 experience; 454:1000 and 754:1000 call 3.2 million for each cast, 450:1002 1.8 million every 45 seconds.
 - [ ] The 10 gold of every new character: limit how often characters are created and deleted, or what they can send away at first.
 
 ### 5. Largest missing systems

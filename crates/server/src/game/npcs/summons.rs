@@ -46,6 +46,8 @@ pub(super) struct PendingSummon {
     heading: i16,
     target: Option<i32>,
     aim: Option<i32>,
+    /// Whether its summoner fought when it called.
+    in_fight: bool,
 }
 
 /// A call of a running skill.
@@ -100,6 +102,17 @@ impl SpawnedNpc {
     pub(super) fn has_just_come(&self, now: Instant) -> bool {
         let came_at = self.summoner.and_then(|by| by.came_at);
         came_at.is_some_and(|at| now < at + ARRIVAL)
+    }
+
+    /// Whether it lives and stands there by the data, called by nobody.
+    pub(super) fn is_authored(&self) -> bool {
+        self.alive && self.summoner.is_none()
+    }
+
+    /// The party that goes home with it. A companion that finds no way or strays too far goes
+    /// alone (an emulator choice).
+    pub(super) fn own_party(&self) -> Option<super::events::PartyKey> {
+        self.event_party.filter(|_| self.summoner.is_none())
     }
 
     /// Joins the fight of its summoner, who hates `hated`: all of them as much, or, if it comes
@@ -192,6 +205,7 @@ impl NpcRegistry {
                 heading,
                 target,
                 aim,
+                in_fight: npc.state == NpcStatus::Combat,
             });
         }
         true
@@ -221,6 +235,12 @@ impl NpcRegistry {
     /// summoner or with the end of a fight.
     pub(super) fn update_summons(&mut self, online: &mut Online, now: Instant) {
         let mut changed = HashSet::new();
+        // Nobody comes any more for a fight that is over (an emulator choice).
+        let npcs = &self.npcs;
+        self.summons.retain(|summon| {
+            let owner = npcs.get(&summon.summoner).filter(|owner| owner.alive);
+            owner.is_some_and(|owner| !summon.in_fight || owner.state == NpcStatus::Combat)
+        });
         if !self.summons.is_empty()
             && let Some(catalog) = self.catalog.clone()
         {
@@ -229,8 +249,7 @@ impl NpcRegistry {
                 .partition(|summon| summon.due <= now);
             self.summons = waiting;
             for summon in due {
-                let owner = self.npcs.get(&summon.summoner);
-                let Some(owner) = owner.filter(|owner| owner.alive) else {
+                let Some(owner) = self.npcs.get(&summon.summoner) else {
                     continue;
                 };
                 let (territory, party) = (owner.event_territory, owner.event_party);
@@ -259,6 +278,9 @@ impl NpcRegistry {
                     });
                     npc.event_territory = territory;
                     npc.event_party = party;
+                    if summon.member.flies {
+                        (npc.xyz, npc.spawn_xyz) = (xyz, xyz);
+                    }
                     let beside = summon.member.place == CallPlace::Target;
                     let alone = beside && summon.member.hates_one;
                     npc.share_hatred(&hated, summon.target, alone);
@@ -289,6 +311,13 @@ impl NpcRegistry {
             })
             .map(|npc| npc.game_id)
             .collect();
+        // Whoever leaves clears its territory like one that dies: nobody else would.
+        let held: HashSet<_> = orphans
+            .iter()
+            .filter_map(|id| self.npcs.get(id))
+            .filter_map(|npc| Some((npc.space, npc.event_territory?)))
+            .filter(|&(space, territory)| self.is_held(space, territory))
+            .collect();
         let mut left = HashSet::new();
         for id in orphans {
             let Some(npc) = self.npcs.remove(&id) else {
@@ -311,6 +340,9 @@ impl NpcRegistry {
                     }
                 }
             }
+        }
+        for (space, territory) in held {
+            self.check_eliminate_trigger(space, territory);
         }
         if let Some(catalog) = self.catalog.clone() {
             for (space, key) in left {
@@ -341,7 +373,8 @@ fn pose_of(
 }
 
 impl PendingSummon {
-    /// Its place. Who does not fly walks there from its caller, so no wall lies between them.
+    /// Its place. Who does not fly walks there from its caller, so neither a wall nor a drop
+    /// lies between them.
     fn place(&self, caller: [f32; 3]) -> [f32; 3] {
         let [x, y, z] = self.member.offset;
         let [x, y, ground] = summon_position(self.anchor, self.heading, [x, y]);
@@ -349,7 +382,7 @@ impl PendingSummon {
             return [x, y, ground + z];
         }
         let zone = self.space.zone_id();
-        crate::game::terrain::walk_reachable(zone, caller, [x, y, ground], false).end
+        crate::game::terrain::walk_reachable(zone, caller, [x, y, ground], true).end
     }
 
     /// Where it looks from its place `at`.
@@ -402,8 +435,6 @@ mod tests {
         ));
     }
 
-    /// A chieftain (99:10) whose only work summons two cubs (99:20), one at once and one after
-    /// 50 ms; the first leaves with its summoner.
     /// The Baal of zone 10, whose skill 1301 calls two others after 2.5 seconds, in a fight.
     fn caller_in_its_skill() -> (NpcRegistry, crate::online::Players, u64) {
         let directory = tempfile::tempdir().unwrap();
@@ -489,6 +520,8 @@ mod tests {
         }
     }
 
+    /// A chieftain (99:10) whose only work summons two cubs (99:20), one at once and one after
+    /// 50 ms; the first leaves with its summoner.
     fn chieftain_registry() -> (NpcRegistry, u64) {
         let directory = tempfile::tempdir().unwrap();
         let write = |name: &str, content: &str| {
@@ -679,6 +712,75 @@ mod tests {
                 "{stays} {with_owner} {owner_ends}"
             );
         }
+    }
+
+    #[test]
+    fn nobody_comes_for_a_fight_that_is_over() {
+        let players = crate::online::Players::default();
+        for over in [false, true] {
+            let (mut registry, chieftain) = chieftain_registry();
+            let now = Instant::now();
+            let mut online = players.lock();
+            let npc = registry.npcs.get_mut(&chieftain).unwrap();
+            npc.threat = [(7, 300.0)].into();
+            npc.aggro_target = Some(7);
+            npc.state = NpcStatus::Combat;
+            registry.queue_summons(&online, chieftain, 1, now);
+            if over {
+                let npc = registry.npcs.get_mut(&chieftain).unwrap();
+                npc.leave_combat(&online);
+                registry.update_summons(&mut online, now);
+                // A fight that begins meanwhile is another one.
+                let npc = registry.npcs.get_mut(&chieftain).unwrap();
+                npc.state = NpcStatus::Combat;
+            }
+            registry.update_summons(&mut online, now + Duration::from_millis(60));
+            assert_eq!(registry.npcs.len() - 1, if over { 0 } else { 2 });
+        }
+    }
+
+    #[test]
+    fn a_called_monster_waits_only_for_a_player_who_can_see_it() {
+        for (zone, keeps) in [(9099, true), (9098, false)] {
+            let (mut registry, _, cubs) = fight_with_cubs(|_| {});
+            let players = crate::online::Players::default();
+            let hero = super::super::tick_bench::player(7, zone, Default::default());
+            players.lock().players.insert(7, hero);
+            let cub = registry.npcs.get_mut(&cubs[0]).unwrap();
+            cub.threat = [(7, 100.0)].into();
+            let usage = crate::fallbacks::Usage::default();
+            registry.tick(&players, &usage, None);
+            let fights = registry.npcs.get(&cubs[0]);
+            let fights = fights.is_some_and(|cub| cub.aggro_target == Some(7));
+            assert_eq!(fights, keeps, "{zone}");
+        }
+    }
+
+    #[test]
+    fn who_flies_comes_at_its_height() {
+        let (mut registry, chieftain) = chieftain_registry();
+        let players = crate::online::Players::default();
+        let mut online = players.lock();
+        let member = CalledMember {
+            offset: [0.0, 0.0, 150.0],
+            flies: true,
+            ..called(
+                &registry.npcs[&chieftain]
+                    .template
+                    .behavior
+                    .combat_ai
+                    .as_ref()
+                    .unwrap()
+                    .spawns[0]
+                    .members[0],
+            )
+        };
+        let now = Instant::now();
+        assert!(registry.call(&online, chieftain, &[member], None, now));
+        registry.update_summons(&mut online, now);
+        let mut cubs = registry.npcs.values().filter(|npc| npc.summoner.is_some());
+        let cub = cubs.next().unwrap();
+        assert_eq!((cub.xyz[2], cub.spawn_xyz[2]), (150.0, 150.0));
     }
 
     #[test]

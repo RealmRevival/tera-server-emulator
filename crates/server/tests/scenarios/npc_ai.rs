@@ -1485,3 +1485,47 @@ async fn an_allied_guard_fights_the_monster_beside_it() {
     drop(client);
     server.await.unwrap();
 }
+
+/// The skill 1102 of 24:9979 calls 24:9978 at once, which nobody places.
+#[tokio::test]
+async fn a_skill_calls_a_monster_that_strikes_the_same_player() {
+    let temp = tempfile::tempdir().unwrap();
+    let db = test_store(&temp.path().join("test.db"));
+    let rules_path = temp.path().join("gameplay.json");
+    std::fs::write(
+        &rules_path,
+        r#"{"Npcs":[
+            {"Npc": {"HuntingZoneId": 24, "TemplateId": 9979}, "Name": "Caller", "Level": 5,
+                "MaxHp": 5000, "Behavior": {"Aggressive": true, "AggroRadius": 300.0,
+                "AttackRange": 250.0, "AttackDamage": 1, "AttackCooldownMs": 60000},
+                "Spawns": [{"ZoneId": 5, "X": 16380.0, "Y": 1253.0, "Z": -4410.0}]},
+            {"Npc": {"HuntingZoneId": 24, "TemplateId": 9978}, "Name": "Called", "Level": 5,
+                "MaxHp": 5000, "Behavior": {"Aggressive": true, "AggroRadius": 300.0,
+                "AttackRange": 250.0, "AttackDamage": 1, "AttackCooldownMs": 500},
+                "Spawns": []}
+        ]}"#,
+    )
+    .unwrap();
+    std::fs::write(
+        temp.path().join("npc_skills.json"),
+        r#"[{"HuntingZoneId": 24, "TemplateId": 9979, "Skills": [{"SkillId": 1102,
+                "DurationMs": 1400, "AttackRange": 250.0}]},
+            {"HuntingZoneId": 24, "TemplateId": 9978, "Skills": [{"SkillId": 1101,
+                "DurationMs": 1400, "AttackRange": 250.0}]}]"#,
+    )
+    .unwrap();
+    let mut catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
+    catalog.load_gameplay_rules(&rules_path).unwrap();
+    let (address, server) = host_test_world(db, Arc::new(catalog), None, 1).await;
+    let mut client = TestClient::connect(address, "first", 1).await;
+
+    let cast = client.receive_next::<S_ACTION_STAGE>().await;
+    assert_eq!(cast.TemplateId, 9979);
+    let called = client.receive_next::<S_SPAWN_NPC>().await;
+    assert_eq!((called.HuntingZoneId, called.TemplateId), (24, 9978));
+    assert!((called.X - 16_380.0).abs() < 1.0 && (called.Y - 1_253.0).abs() < 1.0);
+    let hit = client.receive_next::<S_EACH_SKILL_RESULT>().await;
+    assert_eq!((hit.Source, hit.Target), (called.GameId, player_game_id(1)));
+    drop(client);
+    server.await.unwrap();
+}

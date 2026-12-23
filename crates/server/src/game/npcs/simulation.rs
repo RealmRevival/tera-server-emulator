@@ -364,13 +364,14 @@ impl NpcRegistry {
                 if gave_up {
                     npc.give_up(&online);
                     resets.push((npc.space, npc.template.key));
-                    homebound.extend(npc.event_party);
+                    homebound.extend(npc.own_party());
                 }
                 continue;
             };
             let _engage = emu_telemetry::scope!("npc.tick.npcs.engage");
             // The client of its target hears of a called monster a moment later.
-            let unknown = |p: &Player| !p.visible_npcs.contains(&npc.game_id);
+            let unknown =
+                |p: &Player| npc.space.contains_player(p) && !p.visible_npcs.contains(&npc.game_id);
             if npc.has_just_come(now) && online.players.get(&target_id).is_some_and(unknown) {
                 continue;
             }
@@ -410,7 +411,7 @@ impl NpcRegistry {
                 resets.push((npc.space, npc.template.key));
                 // One that merely has nobody left to hate leaves the others fighting.
                 if !within_leash {
-                    homebound.extend(npc.event_party);
+                    homebound.extend(npc.own_party());
                 }
                 continue;
             };
@@ -427,7 +428,7 @@ impl NpcRegistry {
             if gave_up {
                 npc.give_up(&online);
                 resets.push((npc.space, npc.template.key));
-                homebound.extend(npc.event_party);
+                homebound.extend(npc.own_party());
             }
         }
 

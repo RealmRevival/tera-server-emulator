@@ -31,6 +31,7 @@ All notable changes to the TERA emulator. The format follows [Keep a Changelog](
 - Proficiency tests raise a crafting profession to the next grade, which opens its better recipes. A character can have one profession of each grade.
 - 224 teleporters stand in 151 dungeons; most of them lead out.
 - Enhancement points (EP) from level 65 on: large monsters, Vanguard requests and items give experience, and the points buy perks that work in fights.
+- Monsters call for help with their skills, as many bosses do. Their helpers no longer pile up without end, and they leave when the fight is over.
 
 ### Changed
 - Custom catalogs have to be rebuilt; the launcher rebuilds the default one.
@@ -70,6 +71,7 @@ All notable changes to the TERA emulator. The format follows [Keep a Changelog](
 - Monsters strike from as far away as their size allows: large ones no longer stand idle over a player at their feet, and small ones no longer strike from far away. Grenades and other aimed attacks land where the target stood.
 - Monsters are whole again when a fight is over and cannot be hit on their way home. Only some bosses, most of them from level 60 on, keep their wounds for the next try.
 - Flight masters stand in 17 more towns, among them Tralion, Acarum, Popolion and Chebika. A Pegasus led there, but nobody flew back.
+- Dungeons go on when the helpers of a boss leave, instead of waiting for them for ever.
 
 ## [0.5.1-alpha] - 2026-12-23
 

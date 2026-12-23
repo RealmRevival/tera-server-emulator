@@ -1214,3 +1214,105 @@ fn an_event_switches_the_ai_of_a_monster_and_back() {
         assert_eq!((ids, boss.ai_off), (works, off), "{flag}");
     }
 }
+
+/// `boss` has called somebody who fights beside it, in its party.
+fn companion(scene: &mut Scene, boss: u64, leaves_with_owner: bool) -> u64 {
+    let id = scene.summon(boss, leaves_with_owner);
+    let party = scene.registry.npcs[&boss].event_party;
+    let npc = scene.registry.npcs.get_mut(&id).unwrap();
+    npc.event_party = party;
+    npc.state = NpcStatus::Combat;
+    let by = npc.summoner.as_mut().unwrap();
+    (by.first, by.leaves_on_reset, by.fought) = (boss, true, true);
+    id
+}
+
+#[test]
+fn a_companion_that_leaves_after_its_boss_died_clears_the_territory() {
+    let mut scene = Scene::new(
+        &[event(r#"{"eliminate": 1}"#, &flag("cleared"))],
+        &[territory(1, "", &[npc(5000, 100, r#", "party": 1"#)])],
+    );
+    scene.spawn(1);
+    let boss = scene.living(1)[0];
+    let cub = companion(&mut scene, boss, false);
+    scene.kill(boss);
+    scene.pass(10);
+    assert!(!scene.flag("cleared"), "the companion holds it");
+    scene.registry.npcs.get_mut(&cub).unwrap().state = NpcStatus::Peace;
+    let now = scene.now;
+    scene
+        .registry
+        .update_summons(&mut scene.players.lock(), now);
+    assert!(scene.living(1).is_empty(), "it left");
+    scene.pass(10);
+    assert!(scene.flag("cleared"));
+}
+
+#[test]
+fn a_companion_that_leaves_with_its_boss_clears_nothing_again() {
+    let mut scene = Scene::new(
+        &[event(
+            r#"{"eliminateRepeatedly": 1}"#,
+            r#"{"action": {"spawn": 2}}"#,
+        )],
+        &[
+            territory(1, "", &[npc(5000, 100, "")]),
+            territory(2, "", &[npc(6000, 200, "")]),
+        ],
+    );
+    scene.spawn(1);
+    let boss = scene.living(1)[0];
+    companion(&mut scene, boss, true);
+    scene.kill(boss);
+    scene.pass(10);
+    let wave = scene.living(2);
+    assert_eq!(wave.len(), 1, "it does not hold the territory");
+    scene.kill(wave[0]);
+    let now = scene.now;
+    scene
+        .registry
+        .update_summons(&mut scene.players.lock(), now);
+    scene.pass(10);
+    assert!(scene.living(1).is_empty() && scene.living(2).is_empty());
+}
+
+#[test]
+fn a_party_comes_back_although_a_companion_outlived_it() {
+    let together = r#", "party": 1, "respawn": {"afterMs": 3000, "party": true}"#;
+    for with_owner in [true, false] {
+        let mut scene = Scene::new(&[], &[territory(1, "", &[npc(5000, 300, together)])]);
+        scene.spawn(1);
+        let boss = scene.living(1)[0];
+        let cub = companion(&mut scene, boss, with_owner);
+        scene.kill(boss);
+        let now = scene.now;
+        if with_owner {
+            scene
+                .registry
+                .update_summons(&mut scene.players.lock(), now);
+        } else {
+            scene.kill(cub);
+        }
+        assert!(scene.living(1).is_empty());
+        scene.pass(3_100);
+        assert_eq!(scene.living(1).len(), 1, "{with_owner}");
+    }
+}
+
+#[test]
+fn a_companion_past_its_leash_goes_alone() {
+    let (mut scene, ids) = three_in_combat();
+    let cub = companion(&mut scene, ids[0], false);
+    let hero = |online: &mut crate::online::Online| {
+        let hero = online.players.get_mut(&1).unwrap();
+        hero.visible_npcs.insert(cub);
+    };
+    hero(&mut scene.players.lock());
+    let npc = scene.registry.npcs.get_mut(&cub).unwrap();
+    npc.aggro_target = Some(1);
+    npc.threat.insert(1, 10.0);
+    npc.xyz[0] = 90_000.0;
+    assert_eq!(homebound(&mut scene, &ids), [false; 3]);
+    assert!(!scene.registry.npcs.contains_key(&cub), "its fight is over");
+}

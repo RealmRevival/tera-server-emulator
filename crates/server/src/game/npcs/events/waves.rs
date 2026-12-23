@@ -127,7 +127,7 @@ impl NpcRegistry {
 
     /// Whether a living NPC of `territory` is in `space`. Its summons count, except those that
     /// leave with a dead summoner (an emulator choice, as nothing would clear it after them).
-    pub(super) fn is_held(&self, space: WorldSpace, territory: u32) -> bool {
+    pub(in crate::game::npcs) fn is_held(&self, space: WorldSpace, territory: u32) -> bool {
         let leaving = |npc: &SpawnedNpc| {
             npc.summoner.is_some_and(|summoner| {
                 let owner = self.npcs.get(&summoner.id);
@@ -180,7 +180,8 @@ impl NpcRegistry {
         let mut back = vec![place];
         if place.respawn.is_some_and(|respawn| respawn.party) {
             let party = npc.event_party;
-            let survivor = |other: &SpawnedNpc| other.alive && other.event_party == party;
+            // Companions have no place to come back to, so nobody waits for them.
+            let survivor = |other: &SpawnedNpc| other.is_authored() && other.event_party == party;
             if party.is_none() || self.npcs.within(space).any(survivor) {
                 return;
             }
@@ -256,7 +257,8 @@ impl NpcRegistry {
             if respawn.at_peace {
                 let party = PartyKey::of(respawn.space, &respawn.place);
                 let members = self.npcs.within(respawn.space);
-                let mut members = members.filter(|npc| npc.alive && npc.event_party == party);
+                let mut members =
+                    members.filter(|npc| npc.is_authored() && npc.event_party == party);
                 // It fights again, or its last member has died since: then the whole party comes
                 // back after its own time.
                 let peaceful = members.clone().next().is_some()
@@ -331,7 +333,7 @@ impl NpcRegistry {
         let together = self
             .npcs
             .within(space)
-            .any(|npc| npc.alive && npc.event_party == Some(party));
+            .any(|npc| npc.is_authored() && npc.event_party == Some(party));
         if together && let Some(&shift) = self.events.formations.get(&party) {
             return shift;
         }
