@@ -4,6 +4,7 @@ pub(crate) mod binding;
 pub(crate) mod boxes;
 pub(crate) mod broker;
 pub(crate) mod channels;
+pub(crate) mod client_options;
 pub(crate) mod coins;
 mod combining;
 pub(crate) mod companions;
@@ -140,6 +141,7 @@ pub enum Handler {
     Travel,
     AccountSettings,
     UserSettings,
+    ClientOptions,
     SectionVisit,
     Social,
     Chat,
@@ -187,6 +189,7 @@ impl Handler {
             Self::Travel => "session.route.travel",
             Self::AccountSettings => "session.route.account_settings",
             Self::UserSettings => "session.route.user_settings",
+            Self::ClientOptions => "session.route.client_options",
             Self::SectionVisit => "session.route.section_visit",
             Self::Social => "session.route.social",
             Self::Chat => "session.route.chat",
@@ -438,6 +441,12 @@ impl Registry {
             C_CLASS_ENHANCE_SKILL_LIST => ClassEnhanceListPacket => Services, // coverage: empty
             C_SAVE_CLIENT_ACCOUNT_SETTING => C_SAVE_CLIENT_ACCOUNT_SETTING => AccountSettings,
             C_SAVE_CLIENT_USER_SETTING => C_SAVE_CLIENT_USER_SETTING => UserSettings,
+            C_REQUEST_CLIENT_UI_SETTING => C_REQUEST_CLIENT_UI_SETTING => ClientOptions,
+            C_SAVE_CLIENT_UI_SETTING => C_SAVE_CLIENT_UI_SETTING => ClientOptions,
+            C_REQUEST_CLIENT_CHAT_OPTION_SETTING => C_REQUEST_CLIENT_CHAT_OPTION_SETTING => ClientOptions,
+            C_SAVE_CLIENT_CHAT_OPTION_SETTING => C_SAVE_CLIENT_CHAT_OPTION_SETTING => ClientOptions,
+            C_REQUEST_CUSTOM_ABNORMALITY_INDICATOR_OPTION => C_REQUEST_CUSTOM_ABNORMALITY_INDICATOR_OPTION => ClientOptions,
+            C_SAVE_CUSTOM_ABNORMALITY_INDICATOR_OPTION => C_SAVE_CUSTOM_ABNORMALITY_INDICATOR_OPTION => ClientOptions,
             C_VISIT_NEW_SECTION => C_VISIT_NEW_SECTION => SectionVisit,
             C_ADD_FRIEND => C_ADD_FRIEND => Social,
             C_ACCEPT_FRIEND => C_ACCEPT_FRIEND => Social,

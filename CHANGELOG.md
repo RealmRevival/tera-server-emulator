@@ -37,6 +37,7 @@ All notable changes to the TERA emulator. The format follows [Keep a Changelog](
 - A blow that a block can no longer pay for hurts and empties the resource, but the block and the skill that blocks go on.
 - Guild invitations end after 14 days, or when whoever sent them may not invite any more.
 - Tooltips show up for items you do not own: loot under a roll, goods of the trade broker, links and rewards.
+- The places of windows, the tabs and colours of the chat and the display of buffs are kept until the next login.
 
 ## [0.6.0-alpha] - 2026-12-23
 

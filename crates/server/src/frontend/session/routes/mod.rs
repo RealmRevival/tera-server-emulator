@@ -66,6 +66,7 @@ pub(super) async fn run(
         Handler::Travel => travel(session, ctx, code, packet).await,
         Handler::AccountSettings => account_settings(session, ctx, packet).await,
         Handler::UserSettings => user_settings(session, ctx, packet).await,
+        Handler::ClientOptions => client_options(session, ctx, code, packet).await,
         Handler::SectionVisit => section_visit(session, ctx, packet).await,
         Handler::Social => social(session, ctx, code, packet).await,
         Handler::Chat => chat(session, ctx, packet).await,

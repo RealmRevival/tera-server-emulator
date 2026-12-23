@@ -230,6 +230,10 @@ The client asks the player and sends an ordinary `C_USE_ITEM`: `ItemId` and `DbI
 
 `C_REQUEST_NONDB_ITEM_INFO` names an item and the contract of an open shop, 0 without one; the number between them was 0 in every place that sends it. `S_REPLY_NONDB_ITEM_INFO` has three lists that compare the item with worn gear, then the kind, masterwork, the enchant level, the grade of an unidentified item, the gear a crystal is bound to and the seconds left (only read for items with a time). The fields were named by the places of the same model that `S_SHOW_ITEM_TOOLTIP` fills. Four fields keep `Unk` names; the client does not use the first two.
 
+## Settings kept on the server
+
+`C_REQUEST_CLIENT_UI_SETTING` and `C_REQUEST_CLIENT_CHAT_OPTION_SETTING` carry the account of `S_LOGIN_ACCOUNT_INFO`. A save holds every window that is not at its usual place, so it replaces the last one. The entries of the save and of the answer differ for windows (a byte against 32 bits) and agree for the chat. The names of `Padding` and of the three colour bytes are Inferred. The settings for buffs are one block of data in three parts that only the client reads; `S_SAVE_CUSTOM_ABNORMALITY_INDICATOR_OPTION` has no reader in the client and is not sent.
+
 ## Merchant basket
 
 GF 115.02 sends an eight-byte prefix and a linked list descriptor before the player and contract in `C_STORE_SELL_ADD_BASKET`. Each selection names a template, amount, pocket and slot. The 40-byte `C_STORE_SELL_DEL_BASKET` also names a pocket and slot. The server validates the batch against one inventory snapshot and rejects over-allocation across repeated slots. A partial removal reduces both the quoted amount and the quantity passed to settlement. The fixed section of `S_STORE_BASKET` is 48 bytes including the header. Buy rows start with template and quantity right after the links; sale rows also carry the inventory position. Pocket 0 is the bag and 1 the extra pocket.

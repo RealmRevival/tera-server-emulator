@@ -257,6 +257,20 @@ CREATE TABLE IF NOT EXISTS account_client_settings (
     account_name TEXT PRIMARY KEY,
     settings_blob BLOB NOT NULL
 );
+-- Settings that the client keeps on the server one by one: 1 windows, 2 chat, 10 to 12 how buffs
+-- are shown. Each is stored as the answer to the client, which may be of an older layout.
+CREATE TABLE IF NOT EXISTS account_client_options (
+    account_name TEXT NOT NULL,
+    kind INTEGER NOT NULL,
+    data BLOB NOT NULL,
+    PRIMARY KEY (account_name, kind)
+);
+CREATE TABLE IF NOT EXISTS character_client_options (
+    character_id INTEGER NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+    kind INTEGER NOT NULL,
+    data BLOB NOT NULL,
+    PRIMARY KEY (character_id, kind)
+);
 CREATE TABLE IF NOT EXISTS character_active_crests (
     character_id INTEGER NOT NULL,
     crest_id INTEGER NOT NULL,

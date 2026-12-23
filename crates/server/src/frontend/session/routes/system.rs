@@ -53,6 +53,29 @@ pub(super) async fn user_settings(
     Ok(Handled)
 }
 
+pub(super) async fn client_options(
+    session: &mut Session,
+    ctx: &ServerContext,
+    code: u16,
+    packet: &mut Vec<u8>,
+) -> io::Result<Outcome> {
+    let Some(account) = session.account.clone() else {
+        return Ok(Handled);
+    };
+    let playing = session.visit.as_ref().map(|visit| visit.character().Id);
+    let owner = crate::handlers::client_options::Owner {
+        account,
+        character: playing.or(session.last_character_id),
+    };
+    let packet = std::mem::take(packet);
+    let frames = persistence::with_database(ctx.db.clone(), move |db| {
+        crate::handlers::client_options::dispatch(db, &owner, code, &packet)
+    })
+    .await?;
+    session.out.send_all(frames).await?;
+    Ok(Handled)
+}
+
 pub(super) async fn section_visit(
     session: &mut Session,
     ctx: &ServerContext,

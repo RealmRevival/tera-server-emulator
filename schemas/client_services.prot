@@ -735,3 +735,104 @@ packet S_DELETE_PARCEL {
     bool SentBox = false;
     bool Success = true;
 }
+
+# Where the windows of an account stand, those apart from their usual place only. The client asks
+# after it has loaded its other settings.
+packet C_REQUEST_CLIENT_UI_SETTING {
+    uint64 AccountId;
+}
+
+struct SavedWindowEntry {
+    string Name;
+    bool Moved;
+    float X;
+    float Y;
+}
+
+packet C_SAVE_CLIENT_UI_SETTING {
+    array<SavedWindowEntry> Windows;
+    uint64 AccountId;
+}
+
+struct WindowPlaceEntry {
+    string Name;
+    int32 Moved;
+    float X;
+    float Y;
+}
+
+packet S_REPLY_CLIENT_UI_SETTING {
+    array<WindowPlaceEntry> Windows;
+}
+
+packet S_SAVE_CLIENT_UI_SETTING {
+    bool Success = true;
+}
+
+# The tabs of the chat and the colours of its channels, for an account. The client asks again at
+# once after an answer without success, and saves again at once after a save without.
+packet C_REQUEST_CLIENT_CHAT_OPTION_SETTING {
+    uint64 AccountId;
+}
+
+struct ChatTabChannelEntry {
+    int32 Channel;
+}
+
+struct ChatTabEntry {
+    array<ChatTabChannelEntry> Channels;
+    string Name;
+    string Padding;
+    uint16 Id;
+    float Unk1;
+    float Unk2;
+    uint16 Unk3;
+    uint16 Unk4;
+    uint16 Unk5;
+    uint16 Unk6;
+    bool Unk7;
+    bool Unk8;
+    bool Unk9;
+}
+
+struct ChatChannelColorEntry {
+    int32 Channel;
+    byte Red;
+    byte Green;
+    byte Blue;
+}
+
+packet C_SAVE_CLIENT_CHAT_OPTION_SETTING {
+    array<ChatTabEntry> Tabs;
+    array<ChatChannelColorEntry> Colors;
+    uint64 AccountId;
+}
+
+packet S_REPLY_CLIENT_CHAT_OPTION_SETTING {
+    array<ChatTabEntry> Tabs;
+    array<ChatChannelColorEntry> Colors;
+    bool Success = true;
+}
+
+packet S_SAVE_CLIENT_CHAT_OPTION_SETTING {
+    bool Success = true;
+}
+
+# How buffs and debuffs are shown, in three parts (0 to 2) that only the client reads.
+packet C_REQUEST_CUSTOM_ABNORMALITY_INDICATOR_OPTION {
+    int32 Part;
+}
+
+packet C_SAVE_CUSTOM_ABNORMALITY_INDICATOR_OPTION {
+    bytes Data;
+    int32 Part;
+    bool Compressed;
+    int32 Size;
+}
+
+packet S_RESPONSE_CUSTOM_ABNORMALITY_INDICATOR_OPTION {
+    bytes Data;
+    int32 Part;
+    bool Compressed = false;
+    int32 Size = 0;
+}
