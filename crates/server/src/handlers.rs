@@ -505,6 +505,8 @@ impl Registry {
             C_END_ITEM_BIDDING => C_END_ITEM_BIDDING => Party,
             C_REQUEST_DICE_THROW => C_REQUEST_DICE_THROW => Party,
             C_REQUEST_GUILD_INFO => C_REQUEST_GUILD_INFO => Guild, // coverage: partial
+            C_REQUEST_GUILD_LIST => C_REQUEST_GUILD_LIST => Guild,
+            C_REQUEST_GUILD_LIST_PAGE => C_REQUEST_GUILD_LIST_PAGE => Guild,
             C_REQUEST_GUILD_PERK_LIST => GuildPerkListPacket => Guild, // coverage: empty
             C_INVITE_USER_TO_GUILD => C_INVITE_USER_TO_GUILD => Guild,
             C_REQUEST_INVITE_GUILD_LIST => InviteGuildListPacket => Guild,

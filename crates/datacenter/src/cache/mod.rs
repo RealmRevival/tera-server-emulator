@@ -232,6 +232,13 @@ impl GuildRules {
             .last()
             .map_or(0, |(&size, _)| size)
     }
+
+    /// The least accounts of a guild of `size`, and those that make it larger.
+    pub fn accounts_of(&self, size: i32) -> Option<(i64, i64)> {
+        let least = *self.size_accounts.get(&size)?;
+        let larger = self.size_accounts.range(size + 1..).next();
+        Some((least, larger.map_or(i64::MAX, |(_, &accounts)| accounts)))
+    }
 }
 
 #[derive(Default)]

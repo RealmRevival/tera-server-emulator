@@ -2,7 +2,7 @@
 //! Guilds: founding, membership, ranks and invitations. Every change checks the acting
 //! character's guild and rank inside its own transaction, never what a client claims.
 
-use rusqlite::{Connection, OptionalExtension, Result, TransactionBehavior, params};
+use rusqlite::{Connection, OptionalExtension, Result, Row, TransactionBehavior, params};
 
 use crate::{Store, inventory::changes::change_balance};
 
@@ -75,6 +75,73 @@ pub struct GuildMember {
     pub last_online: i64,
 }
 
+/// How a guild takes in players it did not invite.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(i32)]
+pub enum JoinMethod {
+    /// By an application that a member has to accept.
+    Application = 1,
+    /// At once.
+    Open = 2,
+    /// Not at all.
+    Closed = 3,
+}
+
+impl JoinMethod {
+    pub fn from_id(id: i32) -> Option<Self> {
+        [Self::Application, Self::Open, Self::Closed]
+            .into_iter()
+            .find(|&method| method as i32 == id)
+    }
+}
+
+/// What a guild tells players who look for one.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Recruiting {
+    pub introduction: String,
+    /// Bits: 1 for PvE, 2 for PvP, 4 for casual play.
+    pub play_style: i32,
+    pub min_level: i32,
+    pub max_level: i32,
+    pub join_method: JoinMethod,
+}
+
+/// A guild that never said anything takes applications from everybody.
+impl Default for Recruiting {
+    fn default() -> Self {
+        Self {
+            introduction: String::new(),
+            play_style: 0,
+            min_level: 1,
+            max_level: tera_assets::max_level(),
+            join_method: JoinMethod::Application,
+        }
+    }
+}
+
+/// What a player looks for in a guild.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct GuildSearch {
+    /// Words of the name or the introduction, in any case.
+    pub keywords: String,
+    /// A level the guild takes in; 0 for any.
+    pub level: i32,
+    /// The least accounts, and those that are too many.
+    pub accounts: Option<(i64, i64)>,
+    pub join_method: Option<JoinMethod>,
+    /// Bits the guild's play style has to have, all of them.
+    pub play_style: i32,
+}
+
+/// A guild as a search shows it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FoundGuild {
+    pub id: i32,
+    pub name: String,
+    pub accounts: i32,
+    pub recruiting: Recruiting,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Guild {
     pub id: i32,
@@ -85,6 +152,7 @@ pub struct Guild {
     pub funds: i64,
     pub announcement: String,
     pub founded: i64,
+    pub recruiting: Recruiting,
     pub ranks: Vec<GuildRank>,
     /// Members by character ID.
     pub members: Vec<GuildMember>,
@@ -204,6 +272,22 @@ fn wait(db: &Connection, character: i32, rejoin_seconds: i64, now: i64) -> Resul
         .filter(|&until| now < until))
 }
 
+/// The recruiting data in the five columns of `row` from `first` on, or what a guild without any
+/// has.
+fn recruiting(row: &Row<'_>, first: usize) -> Result<Recruiting> {
+    let Some(introduction) = row.get(first)? else {
+        return Ok(Recruiting::default());
+    };
+    let method = row.get(first + 4)?;
+    Ok(Recruiting {
+        introduction,
+        play_style: row.get(first + 1)?,
+        min_level: row.get(first + 2)?,
+        max_level: row.get(first + 3)?,
+        join_method: JoinMethod::from_id(method).unwrap_or(JoinMethod::Closed),
+    })
+}
+
 fn guild_name(db: &Connection, guild: i32) -> Result<Option<String>> {
     db.query_row("SELECT name FROM guilds WHERE id = ?1", [guild], |row| {
         row.get(0)
@@ -313,6 +397,63 @@ impl Store {
             .optional()
     }
 
+    /// The guilds that fit `search`, without the one of `searcher`: those of the highest level
+    /// first, then those with the most accounts.
+    pub fn search_guilds(&self, searcher: i32, search: &GuildSearch) -> Result<Vec<FoundGuild>> {
+        let (least, too_many) = search.accounts.unwrap_or((0, i64::MAX));
+        let nothing = Recruiting::default();
+        let found: Vec<FoundGuild> = self
+            .connection
+            .prepare_cached(
+                "SELECT g.id, g.name, COUNT(DISTINCT c.account_name) AS accounts,
+                        r.introduction, r.play_style, r.min_level, r.max_level, r.join_method
+                 FROM guilds g
+                 JOIN guild_members m ON m.guild_id = g.id
+                 JOIN characters c ON c.id = m.character_id
+                 LEFT JOIN guild_recruiting r ON r.guild_id = g.id
+                 WHERE NOT EXISTS (SELECT 1 FROM guild_members own
+                                   WHERE own.guild_id = g.id AND own.character_id = ?1)
+                   AND (?2 = 0 OR ?2 BETWEEN COALESCE(r.min_level, ?3) AND COALESCE(r.max_level, ?4))
+                   AND (?5 = 0 OR COALESCE(r.join_method, ?6) = ?5)
+                   AND COALESCE(r.play_style, 0) & ?7 = ?7
+                 GROUP BY g.id
+                 HAVING accounts >= ?8 AND accounts < ?9
+                 ORDER BY g.level DESC, accounts DESC, g.id",
+            )?
+            .query_map(
+                params![
+                    searcher,
+                    search.level,
+                    nothing.min_level,
+                    nothing.max_level,
+                    search.join_method.map_or(0, |method| method as i32),
+                    nothing.join_method as i32,
+                    search.play_style,
+                    least,
+                    too_many,
+                ],
+                |row| {
+                    Ok(FoundGuild {
+                        id: row.get(0)?,
+                        name: row.get(1)?,
+                        accounts: row.get(2)?,
+                        recruiting: recruiting(row, 3)?,
+                    })
+                },
+            )?
+            .collect::<Result<_>>()?;
+        // SQLite folds the case of ASCII letters only.
+        let keywords = search.keywords.to_lowercase();
+        let fits = |guild: &FoundGuild| {
+            let name = name_key(&guild.name);
+            let introduction = guild.recruiting.introduction.to_lowercase();
+            keywords
+                .split_whitespace()
+                .all(|word| name.contains(word) || introduction.contains(word))
+        };
+        Ok(found.into_iter().filter(fits).collect())
+    }
+
     /// The guild with its ranks and members.
     pub fn guild(&self, id: i32) -> Result<Option<Guild>> {
         let Some(mut guild) = self
@@ -331,6 +472,7 @@ impl Store {
                     funds: row.get(5)?,
                     announcement: row.get(6)?,
                     founded: row.get(7)?,
+                    recruiting: Recruiting::default(),
                     ranks: Vec::new(),
                     members: Vec::new(),
                 })
@@ -339,6 +481,15 @@ impl Store {
         else {
             return Ok(None);
         };
+        guild.recruiting = self
+            .connection
+            .prepare_cached(
+                "SELECT introduction, play_style, min_level, max_level, join_method
+                 FROM guild_recruiting WHERE guild_id = ?1",
+            )?
+            .query_row([id], |row| recruiting(row, 0))
+            .optional()?
+            .unwrap_or_default();
         guild.ranks = self
             .connection
             .prepare_cached(
@@ -965,6 +1116,107 @@ mod tests {
         db.found_guild(3, 4, &new("Bears"), NOW + 100)
             .unwrap()
             .unwrap();
+    }
+
+    #[test]
+    fn a_search_looks_at_words_size_level_way_in_and_style() {
+        let mut db = store();
+        // Two accounts, three characters of two accounts, and three accounts.
+        let wolves = db.found_guild(1, 2, &new("Wolves"), NOW).unwrap().unwrap();
+        let bears = db.found_guild(3, 4, &new("Bären"), NOW).unwrap().unwrap();
+        for (character, guild) in [(5, wolves), (6, bears)] {
+            let joined = db.join_guild(character, guild, false, LIMITS, NOW);
+            assert_eq!(joined.unwrap(), Ok(()));
+        }
+        let found = |db: &Store, search: GuildSearch| -> Vec<i32> {
+            let found = db.search_guilds(0, &search).unwrap();
+            found.iter().map(|guild| guild.id).collect()
+        };
+        let any = GuildSearch::default;
+        assert_eq!(found(&db, any()), [bears, wolves], "three accounts first");
+        let accounts: Vec<_> = db.search_guilds(0, &any()).unwrap();
+        assert_eq!(
+            accounts.iter().map(|it| it.accounts).collect::<Vec<_>>(),
+            [3, 2]
+        );
+        assert_eq!(accounts[1].recruiting, Recruiting::default());
+        // Nobody finds the own guild.
+        assert_eq!(db.search_guilds(5, &any()).unwrap()[0].id, bears);
+
+        db.connection
+            .execute(
+                "INSERT INTO guild_recruiting VALUES (?1, 'Ruhige Jäger, late EVENINGS', 5, 20, 40, 3)",
+                [wolves],
+            )
+            .unwrap();
+        let words = |keywords: &str| GuildSearch {
+            keywords: keywords.into(),
+            ..any()
+        };
+        assert_eq!(found(&db, words("BÄR")), [bears]);
+        assert_eq!(found(&db, words("evenings JÄGER")), [wolves]);
+        assert_eq!(found(&db, words("wolves jäger")), [wolves], "name and text");
+        assert!(found(&db, words("jäger bären")).is_empty());
+        assert!(found(&db, words("%")).is_empty());
+        for (level, guilds) in [
+            (19, vec![bears]),
+            (20, vec![bears, wolves]),
+            (41, vec![bears]),
+        ] {
+            assert_eq!(
+                found(&db, GuildSearch { level, ..any() }),
+                guilds,
+                "{level}"
+            );
+        }
+        for (method, guilds) in [
+            (JoinMethod::Application, vec![bears]),
+            (JoinMethod::Open, vec![]),
+            (JoinMethod::Closed, vec![wolves]),
+        ] {
+            let join_method = Some(method);
+            assert_eq!(
+                found(
+                    &db,
+                    GuildSearch {
+                        join_method,
+                        ..any()
+                    }
+                ),
+                guilds
+            );
+        }
+        for (play_style, guilds) in [
+            (1, vec![wolves]),
+            (5, vec![wolves]),
+            (2, vec![]),
+            (7, vec![]),
+        ] {
+            assert_eq!(
+                found(
+                    &db,
+                    GuildSearch {
+                        play_style,
+                        ..any()
+                    }
+                ),
+                guilds,
+                "{play_style}"
+            );
+        }
+        for (accounts, guilds) in [
+            ((1, 3), vec![wolves]),
+            ((3, 9), vec![bears]),
+            ((4, 9), vec![]),
+        ] {
+            let accounts = Some(accounts);
+            assert_eq!(found(&db, GuildSearch { accounts, ..any() }), guilds);
+        }
+        // What a guild said about itself goes with it.
+        db.disband_guild(1).unwrap().unwrap();
+        let left = "SELECT COUNT(*) FROM guild_recruiting";
+        let left: i32 = db.connection.query_row(left, [], |row| row.get(0)).unwrap();
+        assert_eq!(left, 0);
     }
 
     #[test]

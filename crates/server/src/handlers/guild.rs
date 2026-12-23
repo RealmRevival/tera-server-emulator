@@ -6,6 +6,7 @@
 
 mod frames;
 mod manage;
+mod search;
 
 use std::{io, sync::Arc};
 use tokio::time::Instant;
@@ -307,6 +308,9 @@ pub async fn dispatch(
     packet: &[u8],
 ) -> io::Result<Frames> {
     match code {
+        opcode::C_REQUEST_GUILD_LIST | opcode::C_REQUEST_GUILD_LIST_PAGE => {
+            search::dispatch(ctx, player, code, packet).await
+        }
         opcode::C_REQUEST_GUILD_INFO => {
             let request = C_REQUEST_GUILD_INFO::decode(packet)?;
             in_hall(ctx, move |hall| {

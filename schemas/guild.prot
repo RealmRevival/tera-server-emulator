@@ -180,6 +180,26 @@ packet S_GUILD_NAME {
     uint64 GameId;
 }
 
+struct FoundGuildEntry {
+    string Name;
+    string Introduction;
+    string Emblem;
+    int32 GuildId;
+    int32 Accounts;
+    int32 JoinMethod;
+    int32 PlayStyle;
+    int32 MinLevel;
+    int32 MaxLevel;
+}
+
+# Six guilds a page. The client leaves out its own guild.
+packet S_REPLY_GUILD_LIST {
+    array<FoundGuildEntry> Guilds;
+    int32 Page;
+    int32 Pages;
+    int32 Unk1 = 0;
+}
+
 packet S_REQUEST_INVITE_GUILD_TAG {
     int32 Invitations;
 }
@@ -233,6 +253,20 @@ packet C_INVITE_USER_TO_GUILD {
     string Name;
     int32 PlayerId;
     byte Unk1 = 0;
+}
+
+# Level 0 and JoinMethod 0 stand for any, Size -1 too. PlayStyle has the bits 1 (PvE), 2 (PvP)
+# and 4 (casual).
+packet C_REQUEST_GUILD_LIST {
+    string Keywords;
+    int32 Level;
+    int32 Size;
+    int32 JoinMethod;
+    int32 PlayStyle;
+}
+
+packet C_REQUEST_GUILD_LIST_PAGE {
+    int32 Page;
 }
 
 packet C_REQUEST_INVITE_GUILD_LIST_PAGE {

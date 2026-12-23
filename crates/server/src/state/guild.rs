@@ -12,7 +12,7 @@ use std::{
 };
 use tokio::time::Instant;
 
-use tera_database::{GuildMember, GuildTag};
+use tera_database::{GuildMember, GuildSearch, GuildTag};
 use tera_protocol::{packets::*, wire::Packet};
 use tokio::sync::mpsc;
 
@@ -40,6 +40,10 @@ struct Session {
     waiting: VecDeque<Vec<u8>>,
     /// When the character last asked its party to found a guild.
     proposed: Option<Instant>,
+    /// What the character last looked for in a guild; the client asks for a page without it.
+    search: GuildSearch,
+    /// When its last search was answered.
+    searched: Option<tokio::time::Instant>,
 }
 
 impl Session {
@@ -82,6 +86,8 @@ impl Guilds {
                 entered: false,
                 waiting: VecDeque::new(),
                 proposed: None,
+                search: GuildSearch::default(),
+                searched: None,
             },
         );
     }
@@ -101,6 +107,28 @@ impl Guilds {
         self.sessions
             .get(&id)
             .is_some_and(|session| session.entered)
+    }
+
+    pub(crate) fn set_search(&mut self, id: i32, search: GuildSearch) {
+        if let Some(session) = self.sessions.get_mut(&id) {
+            session.search = search;
+        }
+    }
+
+    pub(crate) fn search(&self, id: i32) -> GuildSearch {
+        let session = self.sessions.get(&id);
+        session.map_or_else(GuildSearch::default, |session| session.search.clone())
+    }
+
+    /// When the character's last search was answered.
+    pub(crate) fn searched(&self, id: i32) -> Option<tokio::time::Instant> {
+        self.sessions.get(&id)?.searched
+    }
+
+    pub(crate) fn note_search(&mut self, id: i32) {
+        if let Some(session) = self.sessions.get_mut(&id) {
+            session.searched = Some(tokio::time::Instant::now());
+        }
     }
 
     pub(crate) fn tell(&mut self, id: i32, frames: &[Vec<u8>]) {

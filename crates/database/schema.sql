@@ -537,6 +537,15 @@ CREATE TABLE IF NOT EXISTS guild_invitations (
     inviter_id INTEGER NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
     PRIMARY KEY (character_id, guild_id)
 );
+-- What a guild tells players who look for one. Without a row it takes applications from everybody.
+CREATE TABLE IF NOT EXISTS guild_recruiting (
+    guild_id INTEGER PRIMARY KEY REFERENCES guilds(id) ON DELETE CASCADE,
+    introduction TEXT NOT NULL DEFAULT '',
+    play_style INTEGER NOT NULL DEFAULT 0,
+    min_level INTEGER NOT NULL,
+    max_level INTEGER NOT NULL,
+    join_method INTEGER NOT NULL
+);
 -- When a character last left a guild or was removed from one.
 CREATE TABLE IF NOT EXISTS guild_departures (
     character_id INTEGER PRIMARY KEY REFERENCES characters(id) ON DELETE CASCADE,

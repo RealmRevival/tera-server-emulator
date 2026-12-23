@@ -35,7 +35,10 @@ impl GuildWorld {
             format!(
                 r#"[{{"Id":1,"Rule":"FounderLevel","Step":0,"Value":8}},
                     {{"Id":2,"Rule":"FounderMoney","Step":0,"Value":{PRICE}}},
-                    {{"Id":3,"Rule":"LevelExp","Step":2,"Value":100}}]"#
+                    {{"Id":3,"Rule":"LevelExp","Step":2,"Value":100}},
+                    {{"Id":4,"Rule":"SizeAccounts","Step":0,"Value":1}},
+                    {{"Id":5,"Rule":"SizeAccounts","Step":1,"Value":2}},
+                    {{"Id":6,"Rule":"SizeAccounts","Step":2,"Value":80}}]"#
             ),
         );
         let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
@@ -736,4 +739,156 @@ async fn a_member_who_revives_does_not_log_on_again() {
     hears_nothing(&mut boris, &mut alice).await;
     hears_nothing(&mut alice, &mut boris).await;
     world.end(vec![alice, boris]).await;
+}
+
+/// Eight guilds of one member each, by SQL: Guild10 to Guild17 with the IDs 10 to 17.
+fn eight_guilds() -> String {
+    let guild = |id: i32| {
+        format!(
+            "INSERT INTO characters(id, account_name, name, gender, race, class, appearance, details,
+                                    shape, created_at_unix)
+                 SELECT {id}, 'owner{id}', 'Owner{id}', gender, race, class, appearance, details,
+                        shape, created_at_unix
+                 FROM characters WHERE id = 1;
+             INSERT INTO guilds(id, name, name_key, leader_id, founded)
+                 VALUES ({id}, 'Guild{id}', 'guild{id}', {id}, 5);
+             INSERT INTO guild_ranks(guild_id, id, name) VALUES ({id}, 1, 'Master');
+             INSERT INTO guild_members(character_id, guild_id, rank_id) VALUES ({id}, {id}, 1);"
+        )
+    };
+    (10..18).map(guild).collect()
+}
+
+#[tokio::test]
+async fn a_player_finds_a_guild_and_reads_about_it() {
+    let world = GuildWorld::host(3).await;
+    let (mut alice, boris) = world.wolves().await;
+    let mut clara = world.clara().await;
+    let any = || C_REQUEST_GUILD_LIST {
+        Size: -1,
+        ..Default::default()
+    };
+    let names = |list: &S_REPLY_GUILD_LIST| -> Vec<String> {
+        list.Guilds.iter().map(|guild| guild.Name.clone()).collect()
+    };
+    // A page before any search shows every guild.
+    clara.send(C_REQUEST_GUILD_LIST_PAGE { Page: 1 }).await;
+    let list = clara.receive_next::<S_REPLY_GUILD_LIST>().await;
+    assert_eq!(
+        (names(&list), list.Page, list.Pages),
+        (vec!["Wolves".into()], 1, 1)
+    );
+    let wolves = &list.Guilds[0];
+    assert_eq!((wolves.Accounts, wolves.JoinMethod), (2, 1));
+    assert_eq!((wolves.MinLevel, wolves.MaxLevel), (1, 70));
+    // The own guild is not among them.
+    alice.send(any()).await;
+    let list = alice.receive_next::<S_REPLY_GUILD_LIST>().await;
+    assert_eq!((list.Guilds.len(), list.Page, list.Pages), (0, 1, 0));
+
+    world.sql(&eight_guilds());
+    world.sql(
+        "INSERT INTO guild_recruiting
+             SELECT id, 'We hunt at NIGHT', 5, 20, 40, 2 FROM guilds WHERE name = 'Wolves'",
+    );
+    clara.send(any()).await;
+    let first = clara.receive_next::<S_REPLY_GUILD_LIST>().await;
+    assert_eq!((first.Guilds.len(), first.Page, first.Pages), (6, 1, 2));
+    assert_eq!(first.Guilds[0].Name, "Wolves", "the most accounts");
+    clara.send(C_REQUEST_GUILD_LIST_PAGE { Page: 2 }).await;
+    let second = clara.receive_next::<S_REPLY_GUILD_LIST>().await;
+    assert_eq!(
+        (names(&second), second.Page),
+        (
+            vec!["Guild15".into(), "Guild16".into(), "Guild17".into()],
+            2
+        )
+    );
+    for (page, shown) in [(99, 2), (0, 1), (-5, 1)] {
+        clara.send(C_REQUEST_GUILD_LIST_PAGE { Page: page }).await;
+        assert_eq!(clara.receive_next::<S_REPLY_GUILD_LIST>().await.Page, shown);
+    }
+
+    // Sizes go by accounts: one, two and more, eighty and more.
+    for (size, pages, count) in [(0, 2, 6), (1, 1, 1), (2, 0, 0)] {
+        clara
+            .send(C_REQUEST_GUILD_LIST {
+                Size: size,
+                ..any()
+            })
+            .await;
+        let list = clara.receive_next::<S_REPLY_GUILD_LIST>().await;
+        assert_eq!((list.Pages, list.Guilds.len()), (pages, count), "{size}");
+    }
+
+    // Every filter, which the next page keeps.
+    let search = C_REQUEST_GUILD_LIST {
+        Keywords: "night wolv".into(),
+        Level: 30,
+        Size: -1,
+        JoinMethod: 2,
+        PlayStyle: 4,
+    };
+    clara.send(search).await;
+    let found = clara.receive_next::<S_REPLY_GUILD_LIST>().await;
+    assert_eq!((names(&found), found.Pages), (vec!["Wolves".into()], 1));
+    assert_eq!(found.Guilds[0].Introduction, "We hunt at NIGHT");
+    assert_eq!(
+        (found.Guilds[0].JoinMethod, found.Guilds[0].PlayStyle),
+        (2, 5)
+    );
+    clara.send(C_REQUEST_GUILD_LIST_PAGE { Page: 2 }).await;
+    assert_eq!(clara.receive_next::<S_REPLY_GUILD_LIST>().await.Pages, 1);
+
+    // What the client cannot have sent changes nothing and gets no answer.
+    for forged in [
+        C_REQUEST_GUILD_LIST { Size: 7, ..any() },
+        C_REQUEST_GUILD_LIST { Size: -2, ..any() },
+        C_REQUEST_GUILD_LIST {
+            JoinMethod: 4,
+            ..any()
+        },
+        C_REQUEST_GUILD_LIST {
+            PlayStyle: 8,
+            ..any()
+        },
+        C_REQUEST_GUILD_LIST { Level: 71, ..any() },
+        C_REQUEST_GUILD_LIST { Level: -1, ..any() },
+        C_REQUEST_GUILD_LIST {
+            Keywords: "x".repeat(31),
+            ..any()
+        },
+    ] {
+        clara.send(forged).await;
+    }
+    for frame in clara.frames_so_far().await {
+        assert_ne!(field_u16(&frame, 2).unwrap(), opcode::S_REPLY_GUILD_LIST);
+    }
+    clara.send(C_REQUEST_GUILD_LIST_PAGE { Page: 1 }).await;
+    let kept = clara.receive_next::<S_REPLY_GUILD_LIST>().await;
+    assert_eq!(names(&kept), ["Wolves"]);
+
+    // The page of the guild.
+    let about = C_REQUEST_GUILD_INFO {
+        GuildId: kept.Guilds[0].GuildId,
+        Kind: 3,
+    };
+    clara.send(about).await;
+    let page = clara.receive_next::<S_GUILD_INFO>().await;
+    assert_eq!(
+        (page.Name.as_str(), page.LeaderName.as_str()),
+        ("Wolves", "Alice")
+    );
+    assert_eq!((page.Kind, page.Accounts, page.Characters), (3, 2, 2));
+    assert_eq!(page.Introduction, "We hunt at NIGHT");
+    assert_eq!(
+        (
+            page.PlayStyle,
+            page.MinLevel,
+            page.MaxLevel,
+            page.JoinMethod
+        ),
+        (5, 20, 40, 2)
+    );
+    world.end(vec![alice, boris, clara]).await;
 }

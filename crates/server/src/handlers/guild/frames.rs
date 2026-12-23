@@ -17,8 +17,6 @@ pub(super) const CHANGED: i32 = 0;
 /// Members in one `S_GUILD_MEMBER_LIST`.
 const MEMBERS_PER_PAGE: usize = 31;
 const INVITATIONS_PER_PAGE: usize = 8;
-/// How new guilds take in players who were not invited: by application.
-const JOIN_BY_APPLICATION: i32 = 1;
 
 pub(super) fn unix_now() -> i64 {
     SystemTime::now()
@@ -69,9 +67,11 @@ pub(super) fn info(
         Characters: guild.members.len() as i32,
         Accounts: accounts as i32,
         AccountLimit: tera_assets::guild_joining().accounts as i32,
-        MinLevel: 1,
-        MaxLevel: tera_assets::max_level(),
-        JoinMethod: JOIN_BY_APPLICATION,
+        Introduction: guild.recruiting.introduction.clone(),
+        PlayStyle: guild.recruiting.play_style,
+        MinLevel: guild.recruiting.min_level,
+        MaxLevel: guild.recruiting.max_level,
+        JoinMethod: guild.recruiting.join_method as i32,
         Kind: kind,
         ..Default::default()
     }
@@ -196,9 +196,10 @@ pub(super) fn invitations(guilds: &[Guild], page: i32) -> io::Result<Vec<u8>> {
                 Name: guild.name.clone(),
                 GuildId: guild.id,
                 Characters: guild.members.len() as i32,
-                MinLevel: 1,
-                MaxLevel: tera_assets::max_level(),
-                ..Default::default()
+                Introduction: guild.recruiting.introduction.clone(),
+                PlayStyle: guild.recruiting.play_style,
+                MinLevel: guild.recruiting.min_level,
+                MaxLevel: guild.recruiting.max_level,
             })
             .collect(),
         Page: page as i32,
@@ -237,6 +238,7 @@ mod tests {
             funds: 0,
             announcement: String::new(),
             founded: 5,
+            recruiting: tera_database::Recruiting::default(),
             ranks: vec![GuildRank {
                 id: 1,
                 name: "Master".into(),
