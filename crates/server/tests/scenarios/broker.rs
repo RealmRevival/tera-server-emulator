@@ -1251,3 +1251,47 @@ async fn a_player_looks_through_offers_four_times_a_second_at_most() {
     }
     market.end(vec![alice]).await;
 }
+
+/// Boris buys, and logs in anew while the purchase still waits for the database.
+#[tokio::test]
+async fn a_purchase_under_way_is_complete_when_a_new_login_takes_over() {
+    let market = Market::new(&[], 2).await;
+    market.stock(1, (1, SWORD, 1, 0, 10_007));
+    let mut old = market.enter(2).await;
+    old.frames_so_far().await;
+    let pending = || Arc::strong_count(&market.db);
+    let before = pending();
+    let stuck = Stuck::new(&market.db);
+    old.send(buy(1)).await;
+    // Every step that waits for the database holds it.
+    while pending() == before {
+        tokio::task::yield_now().await;
+    }
+    let mut new = TestClient::login(market.address, "second").await;
+    let bought = pending();
+    tokio::join!(new.choose(2), async {
+        // The new session asks the database for the character.
+        while pending() == bought {
+            tokio::task::yield_now().await;
+        }
+        drop(stuck);
+    });
+    // Paid once, and sold.
+    let paid = PURSE - market.money(2);
+    let sold: i64 = market
+        .sql
+        .query_row(
+            "SELECT COUNT(*) FROM broker_offers WHERE sold_at IS NOT NULL",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!((paid, sold), (11_508, 1));
+    new.write(frame(opcode::C_LOAD_TOPO_FIN, &[]).unwrap())
+        .await;
+    let notice = new.receive_next::<S_TRADE_BROKER_CALC_NOTIFY>().await;
+    assert_eq!((notice.Sold, notice.Bought), (0, 1));
+    assert_eq!(PURSE - market.money(2), paid);
+    drop((old, new));
+    market.server.await.unwrap();
+}

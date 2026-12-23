@@ -5,7 +5,7 @@ use super::{
 };
 use crate::{
     combat, consumables, dialog, gathering, gm, handlers, inventory::crystals, npcs, online, party,
-    persistence, quests, social, work_objects, world,
+    persistence, quests, seat, social, work_objects, world,
 };
 use std::{io, sync::Arc, time::Duration};
 use tera_datacenter::RuntimeCatalog;
@@ -32,6 +32,7 @@ pub(crate) struct ServerContext {
     pub(crate) clock: tera_database::Clock,
     pub(crate) players: online::Players,
     pub(crate) parties: party::Parties,
+    pub(crate) seats: seat::Seats,
     pub(crate) npcs: npcs::WorldNpcs,
     pub(crate) opcodes: Arc<OpcodeMap>,
     pub(crate) catalog: Arc<RuntimeCatalog>,
@@ -60,18 +61,73 @@ pub(super) struct Outbound {
     cipher: tera_crypto::Pike,
     opcodes: Arc<OpcodeMap>,
     connection: u32,
+    /// Set while the session plays a character.
+    pub(super) takeover: Option<seat::Takeover>,
+}
+
+/// Waits until another session takes over the character of this one.
+async fn pushed(takeover: &mut Option<seat::Takeover>) {
+    match takeover {
+        Some(takeover) => takeover.pushed().await,
+        None => std::future::pending().await,
+    }
+}
+
+/// Ends a session whose character another one plays now.
+pub(super) fn taken_over() -> io::Error {
+    io::Error::new(
+        io::ErrorKind::ConnectionAborted,
+        "the character was selected in another session",
+    )
 }
 
 impl Outbound {
+    /// A client that is gone without a word takes no more frames at some point. The session must
+    /// not wait for it when the player is back in another one.
     pub(super) async fn send(&mut self, frame: Vec<u8>) -> io::Result<()> {
-        send_frame(
-            &mut self.writer,
-            &mut self.cipher,
-            &self.opcodes,
-            self.connection,
-            frame,
-        )
-        .await
+        tokio::select! {
+            biased;
+            sent = send_frame(
+                &mut self.writer,
+                &mut self.cipher,
+                &self.opcodes,
+                self.connection,
+                frame,
+            ) => sent,
+            () = pushed(&mut self.takeover) => Err(taken_over()),
+        }
+    }
+
+    /// Tells the client why its session ends, unless it is gone. The client has no text of its
+    /// own for this.
+    async fn farewell(&mut self) {
+        self.takeover = None;
+        let text = "This character is played from another connection now.";
+        if let Ok(frame) = social::system_chat_frame(text) {
+            let _ = tokio::time::timeout(Duration::from_secs(1), self.send(frame)).await;
+        }
+    }
+
+    /// [`Self::send`] for the frames of work objects, whose journeys can be traced.
+    async fn send_work(
+        &mut self,
+        frames: Vec<Vec<u8>>,
+        trace_travel: bool,
+        player: u64,
+    ) -> io::Result<()> {
+        tokio::select! {
+            biased;
+            sent = send_work_frames(
+                &mut self.writer,
+                &mut self.cipher,
+                &self.opcodes,
+                self.connection,
+                frames,
+                trace_travel,
+                player,
+            ) => sent,
+            () = pushed(&mut self.takeover) => Err(taken_over()),
+        }
     }
 
     pub(super) async fn send_all(&mut self, frames: Vec<Vec<u8>>) -> io::Result<()> {
@@ -161,6 +217,7 @@ pub(crate) async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Resu
             cipher: outbound,
             opcodes: ctx.opcodes.clone(),
             connection: NEXT_CONNECTION.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
+            takeover: None,
         },
     };
     let mut packet = Vec::with_capacity(4096);
@@ -179,6 +236,7 @@ pub(crate) async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Resu
             let frame = read_frame_into(&mut reader, &mut inbound, &mut packet);
             tokio::pin!(frame);
             if let Some(active) = &mut session.visit {
+                let mut takeover = session.out.takeover.clone();
                 loop {
                     // Every way to die, by a request, a timer or a monster, comes past here.
                     settle_death(&ctx, &mut session.out, active).await?;
@@ -193,6 +251,10 @@ pub(crate) async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Resu
                     let regeneration_deadline = active.regeneration_deadline();
                     tokio::select! {
                         packet = &mut frame => break packet?,
+                        () = pushed(&mut takeover) => {
+                            session.out.farewell().await;
+                            return Err(taken_over());
+                        }
                         Some(message) = active.inbox.recv() => {
                             note_mail(active, &message);
                             session.out.send(message).await?;
@@ -390,7 +452,7 @@ pub(crate) async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Resu
                         }
                         _ = wait_until(active.work_objects.deadline()) => {
                             let replies = work_objects::tick(ctx.db.clone(), ctx.catalog.clone(), &ctx.npcs, active).await?;
-                            send_work_frames(&mut session.out.writer, &mut session.out.cipher, &session.out.opcodes, session.out.connection, replies, ctx.trace_work_travel, active.game_id()).await?;
+                            session.out.send_work(replies, ctx.trace_work_travel, active.game_id()).await?;
                             after_world_change(&ctx, &mut session.out, active, Change::Quests).await?;
                         }
                         _ = wait_until(active.combat.deadline()) => {
@@ -571,4 +633,41 @@ fn note_mail(active: &mut world::Visit, message: &[u8]) {
         active.achievement_events.push(event);
     }
     active.party_size = size;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn a_session_stuck_on_a_dead_line_gives_its_character_up() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        // This client never reads, so the line is full at some point.
+        let _client = TcpStream::connect(listener.local_addr().unwrap())
+            .await
+            .unwrap();
+        let (stream, _) = listener.accept().await.unwrap();
+        let (_reader, writer) = stream.into_split();
+        let seats = seat::Seats::default();
+        let seat = seats.take(1).await.unwrap();
+        let mut out = Outbound {
+            writer,
+            cipher: tera_crypto::Pike::new(&[7; 128]),
+            opcodes: Arc::new(OpcodeMap::load(None).unwrap()),
+            connection: 0,
+            takeover: Some(seat.takeover()),
+        };
+        let old = async {
+            let _seat = seat;
+            loop {
+                let frame = tera_protocol::frame(opcode::S_CHAT, &[0; 60_000]).unwrap();
+                if let Err(error) = out.send(frame).await {
+                    return error.kind();
+                }
+            }
+        };
+        let (ended, new) = tokio::join!(old, seats.take(1));
+        assert_eq!(ended, io::ErrorKind::ConnectionAborted);
+        assert!(new.is_ok());
+    }
 }

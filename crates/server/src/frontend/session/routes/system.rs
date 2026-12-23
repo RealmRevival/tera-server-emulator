@@ -201,6 +201,7 @@ pub(super) async fn system(
     let frames = match code {
         opcode::C_EXIT => {
             if let Some(visit) = session.visit.take() {
+                session.out.takeover = None;
                 ctx.close_visit(visit).await;
             }
             vec![

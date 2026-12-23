@@ -97,6 +97,9 @@ pub struct Visit {
     /// Area sections with item rules the player is inside (`item_sections`).
     pub item_sections: Vec<crate::item_sections::ActiveSection>,
     item_cooldowns: HashMap<ItemCooldown, Instant>,
+    /// Keeps other sessions from the character until it is saved. The field is dropped after
+    /// that.
+    pub(crate) seat: Option<crate::seat::Seat>,
     /// Open contracts with NPC services; a map change ends them all.
     pub contracts: Contracts,
     pub gathering: Gathering,
@@ -596,6 +599,7 @@ impl Visit {
                 work_inbox,
                 item_sections: Vec::new(),
                 item_cooldowns: HashMap::new(),
+                seat: None,
                 contracts: Contracts::default(),
                 gathering: Gathering::default(),
                 dialogs: Dialogs::default(),

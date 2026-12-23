@@ -145,8 +145,8 @@ impl HeadlessClient {
         client
     }
 
-    /// Logs in and selects a character, up to the first map to load.
-    pub async fn select(address: std::net::SocketAddr, account: &str, id: i32) -> Self {
+    /// Logs in, up to the lobby.
+    pub async fn login(address: std::net::SocketAddr, account: &str) -> Self {
         let mut client = Self::handshake(address).await;
         let mut login = vec![10, 0, 0, 0, 0, 0]; // name offset, empty ticket
         login.extend(account.encode_utf16().chain([0]).flat_map(u16::to_le_bytes));
@@ -165,14 +165,25 @@ impl HeadlessClient {
             (account_info.Unk1, account_info.ServerName.as_str()),
             (1, "Test")
         );
+        client
+    }
 
+    /// Logs in and selects a character, up to the first map to load.
+    pub async fn select(address: std::net::SocketAddr, account: &str, id: i32) -> Self {
+        let mut client = Self::login(address, account).await;
+        client.choose(id).await;
+        client
+    }
+
+    /// Selects a character in the lobby, up to the first map to load.
+    pub async fn choose(&mut self, id: i32) {
+        let client = self;
         client
             .write(frame(opcode::C_SELECT_USER, &id.to_le_bytes()).unwrap())
             .await;
         client.expect(opcode::S_SELECT_USER).await;
         client.name = client.receive::<S_LOGIN>().await.Name;
         client.entry = client.receive().await;
-        client
     }
 
     /// Reports the first map as loaded and reads what the server sends on entry.

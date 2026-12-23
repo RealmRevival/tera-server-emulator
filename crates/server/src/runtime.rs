@@ -163,6 +163,7 @@ async fn run(
     let mut status_task = tokio::spawn(async move { axum::serve(status_listener, router).await });
     tracing::info!("Rust game server listening on {}", listener.local_addr()?);
     let (closing, _) = watch::channel(false);
+    let seats = crate::seat::Seats::default();
     let sim_npcs = world_npcs.clone();
     let sim_players = players.clone();
     let sim_fallbacks = fallback_usage.clone();
@@ -307,6 +308,7 @@ async fn run(
             clock: clock.clone(),
             players: players.clone(),
             parties: parties.clone(),
+            seats: seats.clone(),
             npcs: world_npcs.clone(),
             opcodes: opcodes.clone(),
             catalog: catalog.clone(),

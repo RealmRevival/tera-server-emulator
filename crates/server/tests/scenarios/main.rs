@@ -476,3 +476,94 @@ async fn frames_until_end(client: &mut TestClient) -> Vec<Vec<u8>> {
         }
     }
 }
+
+/// A line that broke without a word leaves its session in the world. Whoever logs in again must
+/// not wait for that one.
+#[tokio::test]
+async fn a_new_login_takes_the_character_over_from_an_old_session() {
+    let db = test_store(Path::new(":memory:"));
+    let (address, server) = host_test_world(db, Arc::default(), None, 3).await;
+    let mut old = TestClient::connect(address, "first", 1).await;
+    move_to(&mut old, 16_300.0).await;
+    old.frames_so_far().await;
+    // Another account cannot push her out, whatever character it names.
+    let mut boris = TestClient::login(address, "second").await;
+    boris
+        .write(frame(opcode::C_SELECT_USER, &1i32.to_le_bytes()).unwrap())
+        .await;
+    ping(&mut boris).await;
+    boris.choose(2).await;
+    boris.enter().await;
+    form_party(&mut old, &mut boris, "Boris").await;
+
+    let new = TestClient::connect(address, "first", 1).await;
+    // The old session has saved the character before.
+    assert_eq!(new.entry.X, 16_300.0);
+    // It has left the party like anybody who logs out, and has told its client why.
+    assert_eq!(
+        boris.receive_next::<S_LEAVE_PARTY_MEMBER>().await.Name,
+        "Alice"
+    );
+    while !old
+        .receive_next::<S_CHAT>()
+        .await
+        .Message
+        .contains("another connection")
+    {}
+    let mut rest = [0; 64];
+    let end = tokio::io::AsyncReadExt::read(&mut old.stream, &mut rest).await;
+    assert!(end.is_err() || end.is_ok_and(|read| read == 0));
+    drop((old, new, boris));
+    server.await.unwrap();
+}
+
+/// Holds the database until it is dropped, from a thread of its own.
+struct Stuck {
+    release: Option<std::sync::mpsc::Sender<()>>,
+    thread: Option<std::thread::JoinHandle<()>>,
+}
+
+impl Stuck {
+    fn new(db: &Database) -> Self {
+        let db = db.clone();
+        let (release, released) = std::sync::mpsc::channel::<()>();
+        let (locked, is_locked) = std::sync::mpsc::channel();
+        let thread = std::thread::spawn(move || {
+            let _store = db.lock();
+            locked.send(()).unwrap();
+            let _ = released.recv();
+        });
+        is_locked.recv().unwrap();
+        Self {
+            release: Some(release),
+            thread: Some(thread),
+        }
+    }
+}
+
+impl Drop for Stuck {
+    fn drop(&mut self) {
+        drop(self.release.take());
+        self.thread.take().unwrap().join().unwrap();
+    }
+}
+
+#[tokio::test]
+async fn a_client_is_told_when_a_character_cannot_be_had() {
+    let db = test_store(Path::new(":memory:"));
+    let (address, server) = host_test_world(db.clone(), Arc::default(), None, 1).await;
+    // Something else holds her and does not give her up.
+    assert!(db.lock().select("first", 1).unwrap().is_some());
+    let mut new = TestClient::login(address, "first").await;
+    new.write(frame(opcode::C_SELECT_USER, &1i32.to_le_bytes()).unwrap())
+        .await;
+    assert_eq!(
+        new.receive::<S_SYSTEM_MESSAGE>().await.Message,
+        tera_protocol::sysmsg::format("SMT_LOBBY_CANNOT_CONNECT_ALREADY_LOGIN", &[])
+    );
+    // It may ask again.
+    db.lock().release(1);
+    new.choose(1).await;
+    drop(new);
+    server.await.unwrap();
+}

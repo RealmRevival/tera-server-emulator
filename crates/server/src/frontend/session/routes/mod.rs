@@ -7,18 +7,23 @@
 
 mod gameplay;
 mod system;
-use super::dispatch::{ServerContext, Session};
+use super::dispatch::{ServerContext, Session, taken_over};
 use crate::{
     combat, consumables, dialog, enchanting, gathering, gm,
     handlers::Handler,
     inventory, lobby, merchant, persistence,
     quests::{self, journal},
+    seat::{Refusal, Seat},
     services, social, territory, work_objects, world,
 };
 use gameplay::*;
 use std::io;
 use system::*;
-use tera_protocol::{opcode, packets::*, wire::Packet};
+use tera_protocol::{
+    opcode,
+    packets::*,
+    wire::{Packet, Record},
+};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Outcome {
@@ -163,7 +168,60 @@ async fn select_user(
     let Some(owner) = session.account.clone() else {
         return Ok(Handled);
     };
-    session.visit = world::Visit::select(
+    let selected = tokio::time::timeout(STUCK, take_character(ctx, owner, packet)).await;
+    let (mut visit, seat) = match selected {
+        Ok(selected) => match selected? {
+            Selected::Character(visit, seat) => (visit, seat),
+            Selected::Strange => return Ok(Handled),
+            Selected::Newer => return Err(taken_over()),
+            Selected::Busy => return refuse_character(session).await,
+        },
+        // The client may ask again.
+        Err(_) => return refuse_character(session).await,
+    };
+    session.out.takeover = Some(seat.takeover());
+    visit.seat = Some(seat);
+    visit.set_movement_checks(ctx.movement_checks);
+    session.last_character_id = Some(visit.character().Id);
+    let frames = visit.load();
+    session.visit = Some(*visit);
+    session.out.send_all(frames?).await?;
+    Ok(Handled)
+}
+
+/// A slow database is no reason to turn a player away, one that does not answer at all is.
+const STUCK: std::time::Duration = std::time::Duration::from_secs(60);
+
+/// What became of a selected character.
+enum Selected {
+    Character(Box<world::Visit>, Seat),
+    /// It does not belong to the account.
+    Strange,
+    /// Another client has selected it after this one.
+    Newer,
+    /// Whoever holds it does not give it up.
+    Busy,
+}
+
+/// Selects a character, once the session that plays it has saved it. Only the account that owns
+/// the character may push a session out.
+async fn take_character(ctx: &ServerContext, owner: String, packet: &[u8]) -> io::Result<Selected> {
+    let id = i32::read(packet, &mut 4)?;
+    let account = owner.clone();
+    let owned = persistence::with_database(ctx.db.clone(), move |store| {
+        let characters = store.list(&account).map_err(io::Error::other)?;
+        Ok(characters.iter().any(|character| character.Id == id))
+    })
+    .await?;
+    if !owned {
+        return Ok(Selected::Strange);
+    }
+    let seat = match ctx.seats.take(id).await {
+        Ok(seat) => seat,
+        Err(Refusal::Newer) => return Ok(Selected::Newer),
+        Err(Refusal::Taken) => return Ok(Selected::Busy),
+    };
+    let visit = world::Visit::select(
         ctx.db.clone(),
         ctx.players.clone(),
         ctx.parties.clone(),
@@ -173,11 +231,14 @@ async fn select_user(
         packet,
     )
     .await?;
-    if let Some(v) = &mut session.visit {
-        v.set_movement_checks(ctx.movement_checks);
-        session.last_character_id = Some(v.character().Id);
-        session.out.send_all(v.load()?).await?;
-    }
+    Ok(visit.map_or(Selected::Busy, |visit| {
+        Selected::Character(Box::new(visit), seat)
+    }))
+}
+
+async fn refuse_character(session: &mut Session) -> io::Result<Outcome> {
+    let refusal = social::system_message("SMT_LOBBY_CANNOT_CONNECT_ALREADY_LOGIN", &[])?;
+    session.out.send_all(refusal).await?;
     Ok(Handled)
 }
 
@@ -350,6 +411,7 @@ async fn world_visit(
     if code == opcode::C_RETURN_TO_LOBBY {
         npcs.lock().cleanup_solo(v.character().Id);
         if let Some(visit) = session.visit.take() {
+            session.out.takeover = None;
             ctx.close_visit(visit).await;
         }
     }
