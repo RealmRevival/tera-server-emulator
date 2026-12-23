@@ -145,6 +145,83 @@ async fn a_reaction_that_found_the_mailbox_full_still_ends_the_skill() {
     assert_eq!(ends, [(7, 0)]);
 }
 
+/// Something pushes the player 500 units along x, for `lasts_ms`, and the session knows.
+fn push_along(visit: &mut Visit, lasts_ms: u64) -> [f32; 3] {
+    let body = tera_datacenter::BodyReaction {
+        npc: false,
+        body: 10101,
+        motion: 1,
+        reaction_id: 1_010_101,
+        duration_ms: 50,
+        front_ms: 50,
+        distance: 0.0,
+    };
+    let at = {
+        let mut online = visit.online().lock();
+        let player = online.players.get_mut(&1).unwrap();
+        let at = [player.x, player.y, player.z];
+        let cause = crate::game::reactions::Cause {
+            slide: Some(crate::game::reactions::Slide {
+                to: [at[0] + 500.0, at[1], at[2]],
+                lasts: std::time::Duration::from_millis(lasts_ms),
+            }),
+            id: 7,
+            knockdown: false,
+            by: Default::default(),
+            at,
+            heading: player.heading,
+            from: [0.0; 3],
+            attacker_heading: 0,
+            direction: 0,
+        };
+        let now = std::time::Instant::now();
+        player.reaction = Some(crate::game::reactions::Reaction::new(&body, &cause, now));
+        at
+    };
+    crate::combat::reacted(visit).unwrap();
+    at
+}
+
+#[tokio::test]
+async fn the_end_of_a_push_moves_only_who_is_still_where_it_began() {
+    let away = [93_000.0, -105_000.0, 3_500.0];
+    for what in ["nothing", "moved", "recalled", "died"] {
+        let dir = tempfile::tempdir().unwrap();
+        let (db, mut visit) = entered_with(&dir, &Default::default(), "[]").await;
+        let [x, y, z] = push_along(&mut visit, 60);
+        let expected = match what {
+            "nothing" => [x + 500.0, y, z],
+            "moved" => {
+                visit.set_action_position([x, y + 300.0, z], 0);
+                [x, y + 300.0, z]
+            }
+            "recalled" => {
+                // Below a floating island.
+                visit.state.zone = 2_000;
+                let moved = visit.fall_recall(away).unwrap();
+                assert!(!moved.is_empty() && visit.last_reaction(false).is_none());
+                [93_020.0, -105_168.0, 13_381.0]
+            }
+            _ => {
+                let full = visit.vitals();
+                visit
+                    .apply_vitals(crate::vitals::Vitals { hp: 0, ..full })
+                    .unwrap();
+                visit.show_death().unwrap();
+                assert!(visit.last_reaction(false).is_none());
+                [x, y, z]
+            }
+        };
+        tokio::time::sleep(std::time::Duration::from_millis(90)).await;
+        let npcs = crate::npcs::WorldNpcs::default();
+        crate::combat::tick(db, Arc::default(), npcs, &mut visit, None)
+            .await
+            .unwrap();
+        assert_eq!(visit.location().1, expected, "{what}");
+        assert_eq!(visit.published_place(), expected, "{what}");
+    }
+}
+
 #[tokio::test]
 async fn a_skill_a_hit_has_cut_does_not_end_again_before_the_session_hears_of_the_hit() {
     let dir = tempfile::tempdir().unwrap();

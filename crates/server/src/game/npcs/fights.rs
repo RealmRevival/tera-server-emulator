@@ -20,6 +20,8 @@ pub(super) struct NpcSnapshot {
     pub(super) xyz: [f32; 3],
     /// Its widest hit cylinder.
     pub(super) body: crate::game::hit_area::Body,
+    /// Its bodies if nobody can pass through it.
+    pub(super) solid: Vec<([f32; 3], f32, f32)>,
     pub(super) hostile: bool,
     pub(super) ally_fighter: bool,
     /// Walking home after a fight: out of reach of new
@@ -145,6 +147,7 @@ impl NpcRegistry {
                         space: npc.space,
                         xyz: npc.xyz,
                         body: npc.body(),
+                        solid: npc.solid_bodies().collect(),
                         hostile: !npc.template.is_villager && npc.can_be_attacked(),
                         ally_fighter: npc.is_ally_fighter(),
                         returning: npc.returning,

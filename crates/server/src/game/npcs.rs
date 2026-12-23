@@ -6,7 +6,7 @@ mod simulation;
 mod targeting;
 pub use damage::SkillAbnormality;
 pub(crate) use events::{Admission, CLOSES_SOON};
-pub use obstacles::PLAYER_BODY;
+pub use obstacles::{OPEN, Obstacles, PLAYER_BODY};
 pub use targeting::NpcTargetInfo;
 pub use targeting::TargetQuery;
 #[cfg(test)]

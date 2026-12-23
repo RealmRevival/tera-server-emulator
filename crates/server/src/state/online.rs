@@ -458,6 +458,8 @@ pub struct Push<'a> {
     pub shift: crate::game::landing::Shift,
     pub critical: bool,
     pub categories: &'a [i32],
+    /// What stops a player on the way; a monster asks its registry.
+    pub obstacles: &'a crate::npcs::Obstacles,
 }
 
 impl Player {
@@ -742,7 +744,10 @@ impl Player {
     ) -> Option<Reaction> {
         let body = catalog.combat.reaction(false, self.template_id(), motion)?;
         let at = [self.x, self.y, self.z];
-        let clear = |from, to| crate::game::terrain::walk_reachable(self.zone, from, to, false).end;
+        let clear = |from, to| {
+            let clear = push.obstacles.stop(crate::npcs::PLAYER_BODY, from, to);
+            crate::game::terrain::walk_reachable(self.zone, from, clear, false).end
+        };
         let strike = (push.from, push.heading);
         let slide = reactions::slide(push.area, motion, None, at, strike, clear);
         let cause = reactions::Cause {

@@ -2129,6 +2129,7 @@ mod tests {
         use super::super::fights::NpcSnapshot;
         use tera_datacenter::{EventNpc, QuestNpc};
         let snapshot = |template, xyz, health: f32, abnormalities: Vec<u32>| NpcSnapshot {
+            solid: Vec::new(),
             space: WorldSpace::Shared(5),
             xyz,
             body: crate::game::hit_area::Body {
@@ -2406,6 +2407,7 @@ mod tests {
         use super::super::fights::NpcSnapshot;
         use tera_datacenter::{DungeonEvents, EventNpc, EventTerritory, QuestNpc};
         let snapshot = |template, xyz| NpcSnapshot {
+            solid: Vec::new(),
             space: WorldSpace::Shared(5),
             xyz,
             body: crate::game::hit_area::Body {

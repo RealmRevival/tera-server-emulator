@@ -1177,6 +1177,7 @@ impl Visit {
     /// Ends what does not survive death, shows the character's death to the space and opens the
     /// revive panel.
     pub(crate) fn show_death(&mut self) -> io::Result<Vec<Vec<u8>>> {
+        let _ = self.last_reaction(true);
         let mut frames = self.end_abnormalities_on_death()?;
         let (_, [x, y, z]) = self.location();
         let life = S_CREATURE_LIFE {

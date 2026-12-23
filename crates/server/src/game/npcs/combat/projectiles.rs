@@ -524,11 +524,15 @@ impl NpcRegistry {
             let candidates = self.candidates(npc, &impact, catalog, bodies);
             npc_hits(npc, strike, &impact, candidates, catalog)
         };
+        let obstacles = match impact.pushes() {
+            true => self.obstacles(npc.space, None),
+            false => Obstacles::default(),
+        };
         let hits = resolve_attack_hit(
             npc,
             strike,
             &impact,
-            online,
+            (online, &obstacles),
             &mut self.next_hit_id,
             catalog,
             None,

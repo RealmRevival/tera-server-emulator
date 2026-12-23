@@ -220,9 +220,10 @@ Only desktop testers mark checkboxes. Source keys stay in Markdown comments. Unr
 
 ## Pushes and pulls (2026-12-23)
 
+- Unit tests cover the way of every kind of push, a wall, large monsters, how long a push takes, how far a slow one gets, which reports of a pulled client count and at which height, fixed objects, the leash, and a player who moved, fell or died before the end. Scenarios stop a pulled player and a pushed duelist at a gate, let a player pull a monster into its next strike and fail with a boss, a monster pull a player whose client stays silent, and a duelist push another. All headless.
 - Catalog format 126 joins the client's speeds of `DynamicReaction` with curated directions and distances (`Push`): 2,565 areas of 688 player skill rows and 2,379 areas of monsters.
 - Unit tests cover the way of every kind of push, a wall, large monsters, how long a push takes, and which reports of a pulled client count. Scenarios let a player pull a monster into its next strike and fail with a boss, a monster pull a player whose client stays silent, and a duelist push another. All headless.
-- The ignored test of all attacks takes the size of its monster from `TERA_AUDIT_SIZE`. At a medium one 760 of 1,135 casts hurt it, as without pushes; nothing lost its hits.
+- The ignored test of all attacks takes the size of its monster from `TERA_AUDIT_SIZE`. At a medium one 760 of 1,135 casts hurt it, as without pushes. The one row that seemed to lose its hit (Brawler, 260100 at 200 units) had continued the chain of the cast before; alone it hits every time.
 
 ## Reactions of players (2026-12-22)
 

@@ -29,6 +29,20 @@ fn skill(id: u32) -> C_START_SKILL {
     }
 }
 
+/// An object nobody passes, 60 wide and `x` along the row the tests stand in.
+pub fn put_gate(temp: &tempfile::TempDir, x: f32) {
+    let write = |name: &str, text: &str| std::fs::write(temp.path().join(name), text).unwrap();
+    write(
+        "npcs.tsv",
+        "header\n9\t300\t31\t1\t100000\t1\t0\tGate\t0\t0\t0\t0\t0\t0\t0\t10\t1\t0\t0\t0\t\
+         [{\"radius\":30,\"angle\":0,\"distance\":0,\"z\":0,\"height\":200}]\t0\t0\t0\t1\t0\n",
+    );
+    write(
+        "spawns.tsv",
+        &format!("header\n5\t9\t300\t{x}\t1253\t-4410\n"),
+    );
+}
+
 /// A Warrior and a wolf 1,000 units away. Its first skill at `START` or a step there brings the
 /// Warrior beside the wolf, which then bites once, 400 ms after it began, with an area that has this
 /// `reaction`. A knockdown takes `lasts` ms, of which 200 to fall.
@@ -622,6 +636,28 @@ async fn a_monster_pulls_a_player_who_ends_beside_it() {
         end
     };
     assert_eq!((end.ActionId, end.X), (hit.ReactionId, hit.ReactionX));
+    drop(client);
+    server.await.unwrap();
+}
+
+#[tokio::test]
+async fn a_gate_stops_a_pulled_player() {
+    let pull = r#"{"BasicRate":1000000.0,"BasicMotion":1,
+        "Push":{"Pull":true,"Relative":true,"Value":50.0,"Speed":600.0,"EndSpeed":600.0}}"#;
+    let temp = tempfile::tempdir().unwrap();
+    // Between the player at 17,100 and the wolf at 17,280.
+    put_gate(&temp, 17_180.0);
+    let (mut client, server) = beside_a_wolf(&temp, pull, 300).await;
+    client
+        .send(C_START_SKILL {
+            X: 17_100.0,
+            ..skill(SWING)
+        })
+        .await;
+    let (hit, _) = bitten(&mut client).await;
+    assert!(hit.ReactionPush);
+    // Its 30 and the player's own 10 before the middle of the gate.
+    assert!((hit.ReactionX - 17_140.0).abs() < 1.0, "{}", hit.ReactionX);
     drop(client);
     server.await.unwrap();
 }

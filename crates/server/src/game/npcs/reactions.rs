@@ -320,6 +320,33 @@ pub fn area_reaction(
         .map_or(fallback, |area| area.reaction)
 }
 
+/// Where a slide `from → to` that ends at `clear(to)` leaves an NPC that lives at `spawn` and may
+/// stray as far as `leash_sq` says: past that it would forget the fight and go home, so the slide
+/// ends there (an emulator choice).
+fn within_leash(
+    (spawn, leash_sq): ([f32; 3], f32),
+    from: [f32; 3],
+    to: [f32; 3],
+    clear: impl Fn([f32; 3]) -> [f32; 3],
+) -> [f32; 3] {
+    let within = |at| dist_sq_3d(spawn, at) <= leash_sq;
+    let end = clear(to);
+    if within(end) {
+        return end;
+    }
+    let (mut best, mut near, mut far) = (from, 0.0, 1.0);
+    for _ in 0..8 {
+        let share = (near + far) * 0.5;
+        let end = clear(std::array::from_fn(|i| from[i] + (to[i] - from[i]) * share));
+        if within(end) {
+            (best, near) = (end, share);
+        } else {
+            far = share;
+        }
+    }
+    best
+}
+
 impl NpcRegistry {
     /// The hit body of a living NPC.
     pub fn hit_body(&self, space: WorldSpace, npc_id: u64) -> Option<crate::game::hit_area::Body> {
@@ -359,7 +386,8 @@ impl NpcRegistry {
         }?;
         let body = *catalog.combat.reaction(true, npc.template.body, motion)?;
         let interruption = npc.interrupt(now, CUT_BY_REACTION);
-        let (at, size) = (npc.xyz, npc.template.size);
+        let (at, size, fixed) = (npc.xyz, npc.template.size, npc.template.obstacle);
+        let home = (npc.spawn_xyz, npc.leash_sq());
         // Where it lands is settled at once, as for a throw into the air.
         let (footprint, zone) = (Self::npc_displacement_body(npc), npc.space.zone_id());
         let clear = |registry: &Self, from, to| {
@@ -367,8 +395,11 @@ impl NpcRegistry {
             crate::game::terrain::walk_reachable(zone, from, clear, false).end
         };
         let strike = (push.from, push.heading);
-        let open = |from, to| clear(self, from, to);
-        let slide = reactions::slide(push.area, motion, Some(size), at, strike, open);
+        let open = |from, to| within_leash(home, from, to, |to| clear(self, from, to));
+        // Fixed objects stay where they are (an emulator choice).
+        let slide = (!fixed)
+            .then(|| reactions::slide(push.area, motion, Some(size), at, strike, open))
+            .flatten();
         let npc = self.npcs.get_mut(&npc_id)?;
         npc.moving_speed = None;
         npc.wear[usize::from(mini)].add(now);
@@ -407,5 +438,27 @@ impl NpcRegistry {
             at,
             interruption,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_slide_ends_at_the_leash() {
+        let home = ([0.0; 3], 1_000.0_f32.powi(2));
+        let slide = |from, to| within_leash(home, from, to, |to| to);
+        let (near, far) = ([900.0, 0.0, 0.0], [1_300.0, 0.0, 0.0]);
+        // 400 units out, of which 100 are left.
+        let end = slide(near, far);
+        assert!((998.0..=1_000.0).contains(&end[0]), "{end:?}");
+        assert_eq!(slide(near, [990.0, 0.0, 0.0]), [990.0, 0.0, 0.0]);
+        // Back home it may go from anywhere, farther away it may not.
+        assert_eq!(slide(far, near), near);
+        assert_eq!(slide(far, [1_400.0, 0.0, 0.0]), far);
+        // The wall comes first.
+        let walled = within_leash(home, near, far, |_| [950.0, 0.0, 0.0]);
+        assert_eq!(walled, [950.0, 0.0, 0.0]);
     }
 }

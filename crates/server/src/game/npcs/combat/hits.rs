@@ -12,7 +12,7 @@ pub(super) fn resolve_attack_hit(
     npc: &SpawnedNpc,
     attack: &ActiveNpcAttack,
     impact: &NpcImpact,
-    online: &mut Online,
+    (online, obstacles): (&mut Online, &Obstacles),
     next_hit_id: &mut u32,
     catalog: Option<&tera_datacenter::RuntimeCatalog>,
     timing: Option<&crate::timing::Trace>,
@@ -343,6 +343,7 @@ pub(super) fn resolve_attack_hit(
                 ),
                 critical,
                 categories: &attack.categories,
+                obstacles,
             });
             // A knockdown comes before the abnormalities of its hit, a stagger after them.
             reaction = push

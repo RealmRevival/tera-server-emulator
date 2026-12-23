@@ -409,6 +409,7 @@ fn a_reaction_ends_the_chain() {
         shift: Default::default(),
         critical: false,
         categories: &[],
+        obstacles: &crate::npcs::OPEN,
     };
     let id = fight.npc().game_id;
     let mut roll = crate::damage::SplitMix(1);
