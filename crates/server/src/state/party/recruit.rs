@@ -492,7 +492,10 @@ mod tests {
             .manage(C_DISMISS_PARTY::OPCODE, 1, &dismiss)
             .unwrap();
         assert_eq!(parties.members(1).len(), 2);
-        assert!(parties.disconnect(2));
-        assert!(!parties.is_away(1));
+        parties.disconnect(2);
+        assert!(parties.is_away(1), "he may come back");
+        let gone = Instant::now() + super::super::absence::patience();
+        parties.end_runs(gone).unwrap();
+        assert!(parties.take_dropout(2) && !parties.is_away(1));
     }
 }

@@ -376,6 +376,9 @@ async fn world_visit(
                     .map_err(std::io::Error::other)
             })
             .await?;
+            v.rejoin_party()?;
+            // Its party may have given up on it.
+            replies.extend(v.label_dropout()?);
         }
         replies.extend(v.initial_vitals_packets()?);
         replies.extend(crate::item_sections::reset(v)?);

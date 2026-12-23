@@ -187,7 +187,7 @@ pub async fn on_arrival(
         .await?;
     }
     let matched = visit.copy_in(zone);
-    if matched.is_none() && visit.arrived_by_travel {
+    if matched.is_none() {
         let back = with_database(db.clone(), move |store| {
             let back = store.leave_dungeon(owner, zone, None);
             back.map_err(io::Error::other)

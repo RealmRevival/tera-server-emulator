@@ -4,6 +4,7 @@
 //! Client requests enter through `handlers/party.rs`; the party board (LFG) lives in
 //! `party/board.rs`.
 
+mod absence;
 mod board;
 mod loot;
 mod matched;
@@ -78,6 +79,8 @@ pub struct Directory {
     questions: HashMap<u32, recruit::JoinQuestion>,
     /// Who has left a party that the pool made too early.
     dropouts: HashSet<i32>,
+    /// Members who are not in the world.
+    absent: HashMap<i32, absence::Absence>,
 }
 
 pub type Parties = Arc<Mutex<Directory>>;
@@ -545,19 +548,10 @@ impl Directory {
         Ok(true)
     }
 
-    /// `player` logs out. Whether that makes it a dropout, as leaving its party would.
-    pub fn disconnect(&mut self, player: i32) -> bool {
-        self.desert(player);
-        self.positions_sent.remove(&player);
-        self.heirs.remove(&player);
-        self.board.forget(player);
-        self.leave_rolls(player);
-        self.invites
-            .retain(|_, invite| invite.sender.id != player && invite.recipient.id != player);
-        if let Err(error) = self.leave(player) {
-            tracing::warn!("Could not publish party update: {error}");
-        }
-        self.take_dropout(player)
+    /// The character `player` is no more.
+    pub(crate) fn forget(&mut self, player: i32) -> io::Result<()> {
+        self.dropouts.remove(&player);
+        self.leave(player)
     }
 
     fn leave(&mut self, player: i32) -> io::Result<()> {
@@ -586,6 +580,7 @@ impl Directory {
             send(member, left.clone());
         }
         publish_leave(&removed)?;
+        self.absent.remove(&player);
         self.leave_check(id, player)?;
         self.leave_run(id, player);
         let left = self.groups[&id].len();
@@ -593,6 +588,7 @@ impl Directory {
         if left == 0 || (left == 1 && !self.runs.contains_key(&id)) {
             self.dissolve(id)
         } else {
+            self.pass_lead_on(id)?;
             self.publish(id)
         }
     }
@@ -641,7 +637,9 @@ impl Directory {
         self.checks.remove(&id);
         self.end_run(id)?;
         for member in self.groups.remove(&id).unwrap_or_default() {
-            self.heirs.insert(member.id, id);
+            if self.absent.remove(&member.id).is_none() {
+                self.heirs.insert(member.id, id);
+            }
             publish_leave(&member)?;
         }
         Ok(())
@@ -726,19 +724,11 @@ impl Directory {
                 if let Some(position) = members.iter().position(|member| member.id == target)
                     && position != 0
                 {
-                    let leader = members.remove(position);
-                    let frame = S_CHANGE_PARTY_MANAGER {
-                        Name: leader.name.clone(),
-                        PlayerId: leader.id as u32,
-                        ..Default::default()
+                    if self.is_absent(target) {
+                        let leader = &self.groups[&id][0];
+                        return rolls::notice(leader, "SMT_PARTY_SET_MANAGER_ONLY_WORLD", &[]);
                     }
-                    .encode()?;
-                    members.insert(0, leader);
-                    // The new leader decides about kicks that still wait.
-                    self.kicks.remove(&id);
-                    for member in members.iter() {
-                        send(member, frame.clone());
-                    }
+                    self.set_leader(id, position)?;
                     self.publish(id)?;
                 }
             }
@@ -767,6 +757,25 @@ impl Directory {
         Ok(())
     }
 
+    /// Lets the member at `position` lead party `id`.
+    fn set_leader(&mut self, id: u64, position: usize) -> io::Result<()> {
+        let members = self.groups.get_mut(&id).unwrap();
+        let leader = members.remove(position);
+        let frame = S_CHANGE_PARTY_MANAGER {
+            Name: leader.name.clone(),
+            PlayerId: leader.id as u32,
+            ..Default::default()
+        }
+        .encode()?;
+        members.insert(0, leader);
+        // The new leader decides about kicks that still wait.
+        self.kicks.remove(&id);
+        for member in members.iter() {
+            send(member, frame.clone());
+        }
+        Ok(())
+    }
+
     /// Sends the roster of party `id` with its looting rule, and every member's state.
     fn publish(&self, id: u64) -> io::Result<()> {
         let members = &self.groups[&id];
@@ -784,6 +793,7 @@ impl Directory {
                 GameId: member.game_id(),
                 Order: index as i32,
                 CanInvite: index == 0,
+                Online: !self.is_absent(member.id),
                 ..Default::default()
             })
             .collect();

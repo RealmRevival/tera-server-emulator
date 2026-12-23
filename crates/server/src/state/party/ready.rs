@@ -51,7 +51,11 @@ impl Directory {
     /// The leader of party `id` asks everybody whether they are ready. Ignored while a check
     /// runs.
     pub(super) fn start_check(&mut self, id: u64) -> io::Result<()> {
-        let members = &self.groups[&id];
+        // Whoever is not there cannot answer.
+        let present = self.groups[&id]
+            .iter()
+            .filter(|one| !self.is_absent(one.id));
+        let members: Vec<_> = present.cloned().collect();
         let check = self.checks.entry(id).or_default();
         if check.deadline.is_some() {
             return Ok(());

@@ -519,14 +519,15 @@ async fn acknowledged_transfer_preserves_party_membership() {
 }
 
 #[tokio::test]
-async fn disconnect_during_transfer_releases_the_party() {
+async fn disconnect_during_transfer_reaches_the_party() {
     let (address, server) = start_test_world(None).await;
     let (mut alice, mut boris) = connect_party(address).await;
     alice.unstuck().await;
     alice.receive_next::<S_LOAD_TOPO>().await;
     // The old presence has gone, but the party still owns this session until disconnect.
     drop(alice);
-    boris.receive_next::<S_LEAVE_PARTY>().await;
+    let gone = boris.receive_next::<S_LOGOUT_PARTY_MEMBER>().await;
+    assert_eq!(gone.PlayerId, 1);
     drop(boris);
     server.await.unwrap();
 }

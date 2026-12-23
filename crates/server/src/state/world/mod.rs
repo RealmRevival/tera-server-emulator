@@ -456,16 +456,11 @@ impl Visit {
             if self.entered() {
                 self.unpublish();
             }
-            let dropout = self.parties.lock().disconnect(id);
-            // A server that shuts down drops its visits instead of closing them.
-            if dropout
-                && self.closed
-                && let Some(saved) = &mut abnormalities
-            {
-                saved.extend(self.dropout_label());
-            }
-            self.online.lock().instances.remove(&id);
+            self.parties.lock().disconnect(id);
+        } else {
+            self.parties.lock().stays_away(id);
         }
+        self.online.lock().instances.remove(&id);
         // A killing hit may not have reached this session yet.
         if self.state.character.Hp <= 0
             && let Some(saved) = &mut abnormalities
@@ -524,13 +519,16 @@ fn prepare_character(
     catalog: &RuntimeCatalog,
     account: &str,
     selected: &mut Selected,
+    keeps_copy: bool,
 ) -> io::Result<(Inputs, HashSet<i32>, Vec<u32>)> {
     let id = selected.character.Id;
     let class = selected.character.Class;
     // Its party's dungeon is gone: whoever comes back stands where it went in from.
-    let back = store.leave_dungeon(id, selected.zone, None);
-    if let Some((zone, xyz, heading)) = back.map_err(io::Error::other)? {
-        (selected.zone, selected.xyz, selected.heading) = (zone, xyz, heading);
+    if !keeps_copy {
+        let back = store.leave_dungeon(id, selected.zone, None);
+        if let Some((zone, xyz, heading)) = back.map_err(io::Error::other)? {
+            (selected.zone, selected.xyz, selected.heading) = (zone, xyz, heading);
+        }
     }
     let (ended, undressed) = crate::inventory::lifetimes::end_before_entry(store, catalog, id)?;
     store
@@ -572,13 +570,16 @@ impl Visit {
         packet: &[u8],
     ) -> io::Result<Option<Self>> {
         let id = i32::read(packet, &mut 4)?;
+        let place = parties.clone();
         with_database(db.clone(), move |store| {
             let Some(mut state) = store.select(&account, id).map_err(io::Error::other)? else {
                 return Ok(None);
             };
+            // A place in a party is kept, and so is the party's copy of a dungeon.
+            let copy = parties.lock().returns(id, state.zone);
             // Until Visit exists there is no Drop handler to release the reservation.
             let (stat_inputs, hidden_tracked_quests, ended) =
-                prepare_character(store, &catalog, &account, &mut state)
+                prepare_character(store, &catalog, &account, &mut state, copy.is_some())
                     .inspect_err(|_| store.release(id))?;
             let abnormalities = store
                 .abnormalities(id)
@@ -598,7 +599,13 @@ impl Visit {
                 .guild_tag(id)
                 .inspect_err(|_| store.release(id))
                 .map_err(io::Error::other)?;
-            online.lock().guilds.admit(id, tag, mailbox.clone());
+            {
+                let mut online = online.lock();
+                online.guilds.admit(id, tag, mailbox.clone());
+                if let Some(copy) = copy {
+                    online.instances.insert(id, (state.zone, copy));
+                }
+            }
             let mut visit = Self {
                 death_settled: false,
                 fell: false,
@@ -668,6 +675,7 @@ impl Visit {
             Ok(Some(visit))
         })
         .await
+        .inspect_err(|_| place.lock().stays_away(id))
     }
 
     fn publish(&self) -> io::Result<()> {

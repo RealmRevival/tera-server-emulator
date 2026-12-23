@@ -223,7 +223,7 @@ A basket expires when travel begins, including transfers within the same zone. A
 
 ## Interrupted topology load (2026-12-12)
 
-The encrypted party regression disconnects the leader after the village teleport sends `S_LOAD_TOPO` and before `C_LOAD_TOPO_FIN`. The remaining player receives `S_LEAVE_PARTY`. A second encrypted test acknowledges the transfer, receives the spawn and verifies that the other member still receives party markers from the leader.
+The encrypted party regression disconnects the leader after the village teleport sends `S_LOAD_TOPO` and before `C_LOAD_TOPO_FIN`. The remaining player receives `S_LOGOUT_PARTY_MEMBER` (12 bytes: server and player), which leaves the member in the party window as offline. A second encrypted test acknowledges the transfer, receives the spawn and verifies that the other member still receives party markers from the leader.
 
 ## Scheduled projectile notifications (2026-12-12)
 

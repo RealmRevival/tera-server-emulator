@@ -202,6 +202,17 @@ impl Directory {
             .is_some_and(|run| run.content.dungeon == dungeon)
     }
 
+    /// Brings `player` into its party's copy of the dungeon `zone`, if it has one. Returns its
+    /// number.
+    pub(super) fn enter_copy(&mut self, player: i32, zone: i32) -> Option<u64> {
+        let run = self.run_of(player)?;
+        (run.content.dungeon == zone).then(|| {
+            run.inside.insert(player);
+            run.entered.insert(player);
+            run.copy
+        })
+    }
+
     /// `player` is about to be on continent `zone`. Returns the number of its party's copy of
     /// the dungeon there.
     pub fn moved(&mut self, player: i32, zone: i32) -> io::Result<Option<u64>> {
@@ -209,14 +220,12 @@ impl Directory {
         if tera_assets::dungeon_place(zone).is_some() {
             self.leave_queue(player, "SMT_DUNGEONMATCHING_CANCEL")?;
         }
+        if let Some(copy) = self.enter_copy(player, zone) {
+            return Ok(Some(copy));
+        }
         let Some(run) = self.run_of(player) else {
             return Ok(None);
         };
-        if run.content.dungeon == zone {
-            run.inside.insert(player);
-            run.entered.insert(player);
-            return Ok(Some(run.copy));
-        }
         // Whoever comes out may go back in.
         if run.leave(player)
             && let Some(member) = self
@@ -305,17 +314,19 @@ impl Directory {
         Ok(())
     }
 
-    /// Ends the runs whose dungeon has been empty for too long, or is empty after a clear. A
-    /// party stays together, unless the pool has made it.
+    /// Ends the runs whose dungeon has been empty for too long, or is empty after a clear and
+    /// nobody may come back to it. A party stays together, unless the pool has made it.
     pub fn end_runs(&mut self, now: Instant) -> io::Result<()> {
         self.expire_questions(now)?;
         self.ask_to_join()?;
+        self.end_absences(now)?;
         self.kick_latecomers(now)?;
         let over: Vec<u64> = self
             .runs
             .iter()
-            .filter(|(_, run)| {
-                run.inside.is_empty() && (run.cleared || now >= run.empty_since + answer_time())
+            .filter(|(id, run)| {
+                let cleared = run.cleared && !self.expects_somebody(**id);
+                run.inside.is_empty() && (cleared || now >= run.empty_since + answer_time())
             })
             .map(|(&id, _)| id)
             .collect();
@@ -342,6 +353,10 @@ impl Directory {
 }
 
 impl Run {
+    pub(super) fn is_inside(&self, player: i32) -> bool {
+        self.inside.contains(&player)
+    }
+
     /// Whether somebody is in the party for this run alone, so that nobody may end it or lead
     /// it elsewhere.
     pub(super) fn has_strangers(&self) -> bool {
@@ -359,7 +374,7 @@ impl Run {
     }
 
     /// Whether `player` was inside until now.
-    fn leave(&mut self, player: i32) -> bool {
+    pub(super) fn leave(&mut self, player: i32) -> bool {
         let left = self.inside.remove(&player);
         if left && self.inside.is_empty() {
             self.empty_since = Instant::now();
@@ -554,10 +569,19 @@ mod tests {
         };
         assert!(!parties.enqueue(members, vec![other], false, trio).unwrap());
         assert!(!parties.may_enter(3, 9088) && parties.may_enter(3, 9087));
-        // Nor does logging out let anybody off.
-        assert!(parties.disconnect(1));
+        // Nor does logging out let anybody off, once the others have waited long enough.
+        let gone = Instant::now() + super::super::absence::patience();
+        parties.disconnect(1);
+        parties.end_runs(gone - answer_time() / 2).unwrap();
+        assert_eq!(parties.members(2).len(), 3);
+        assert!(!parties.take_dropout(1));
+        parties.moved(2, 9087).unwrap();
+        parties.end_runs(gone + answer_time() / 2).unwrap();
+        assert!(parties.take_dropout(1) && parties.members(1).is_empty());
         parties.cleared(2, 9087).unwrap();
-        assert!(!parties.disconnect(2));
+        parties.disconnect(2);
+        parties.end_runs(gone + answer_time()).unwrap();
+        assert!(!parties.take_dropout(2));
     }
 
     #[test]
@@ -583,7 +607,10 @@ mod tests {
         assert_eq!(roster(&mut to_alice), Some((true, 3, 1)));
         let copy = parties.moved(1, 9087).unwrap().unwrap();
         parties.disconnect(1);
-        assert!(parties.groups.is_empty() && parties.runs.is_empty());
+        parties.end_runs(Instant::now()).unwrap();
+        assert!(parties.take_ended_copies(|_| false).is_empty());
+        parties.end_runs(Instant::now() + answer_time()).unwrap();
+        assert!(parties.groups.is_empty() && parties.runs.is_empty() && parties.absent.is_empty());
         assert_eq!(parties.take_ended_copies(|_| false), [copy]);
     }
 }
