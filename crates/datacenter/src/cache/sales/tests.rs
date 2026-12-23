@@ -512,6 +512,48 @@ fn nothing_free_or_cheaper_turns_into_gold_in_the_client_catalog() {
     assert!(found.is_empty(), "{}: {found:#?}", found.len());
 }
 
+/// The song for mythical gear, its boxes, the gear, its pollen and what combining makes of pollen,
+/// seals and glyphs: even with materials for no more than merchants pay for them, nothing on the
+/// way sells for more than it costs.
+#[test]
+#[ignore = "reads the runtime catalog of the client"]
+fn crafting_mythical_gear_makes_no_money() {
+    let path = std::env::var_os("TERA_TEST_CATALOG").map(std::path::PathBuf::from);
+    let path = path.unwrap_or_else(|| "../../data/game_data".into());
+    let catalog = RuntimeCatalog::load(&path).unwrap();
+    let pays = |item| catalog.merchant_pays(item, None).unwrap_or(0) as f64;
+    let mut costs: HashMap<u32, f64> = (9_456..=9_463).map(|item| (item, pays(item))).collect();
+    let goods = tera_assets::merchant_items(183, 2_007);
+    let kit = goods.iter().find(|good| good.item_id == 90_186).unwrap();
+    costs.insert(kit.item_id, kit.buy_price as f64);
+    // Two songs, a glyph from seals, an emblem from glyphs and a crystal from pollen.
+    let mut made = recipes(&catalog);
+    made.retain(|made| {
+        made.gives
+            .iter()
+            .any(|gives| (9_456..=9_466).contains(&gives.0))
+    });
+    let mut takes: Vec<_> = made.iter().map(|made| made.takes.clone()).collect();
+    takes.sort_by_key(|takes| takes[0].0);
+    let songs = [(9_460, 7.0, 20.0), (9_462, 1.0, 8.0)];
+    let [luminous, crystal] = songs.map(|(item, n, kits)| vec![(item, n), (90_186, kits)]);
+    let [glyph, emblem, melted] = [(9_457, 8.0), (9_458, 6.0), (9_461, 3.0)].map(|one| vec![one]);
+    assert_eq!(takes, [glyph, emblem, luminous, melted, crystal]);
+    let ways = |item| exchanges_of(&catalog, item);
+    // The walk really reaches the end of the chain.
+    assert_eq!(tera_assets::token_offers(9_466).count(), 4);
+    for (chest, _) in tera_assets::token_offers(9_466) {
+        assert!(!ways(chest).is_empty(), "{chest} opens");
+        for gear in ways(chest).iter().flat_map(|open| &open.gives) {
+            let apart = ways(gear.0);
+            let mut gives = apart.iter().flat_map(|way| &way.gives);
+            assert!(gives.any(|&(good, _)| good == 9_461), "{gear:?}");
+        }
+    }
+    let found = machines(pays, ways, made, costs, &HashSet::new());
+    assert!(found.is_empty(), "{found:#?}");
+}
+
 /// What merchants pay for `item` at most, over what it opens to, is traded in for, dismantles to
 /// and becomes. Exchanges that take anything else count as if that were free.
 fn worth(catalog: &RuntimeCatalog, item: u32, seen: &mut Vec<u32>) -> f64 {

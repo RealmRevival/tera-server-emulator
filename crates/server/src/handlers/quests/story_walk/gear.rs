@@ -48,7 +48,7 @@ fn open(catalog: &RuntimeCatalog, level: i32, item_level: f32) -> Open {
 
 impl Walker {
     /// Opens the box `item` in its window.
-    async fn unbox(&mut self, item: u32) {
+    pub(super) async fn unbox(&mut self, item: u32) {
         let using = C_USE_ITEM {
             ItemId: item,
             ..Default::default()
@@ -117,9 +117,23 @@ impl Walker {
         }
     }
 
-    /// Takes `item` off, enchants it to `goal` in the window for it and wears it again. Returns
-    /// the attempts; the materials and the money are there.
+    /// Enchants `item` to `goal`. Returns the attempts; the materials and the money are there.
     async fn enchant(&mut self, item: &tera_database::Item, goal: u32) -> u32 {
+        let attempts = self.enchant_within(item, goal, 500).await;
+        let (template, reached) = (item.template, self.held(item).enchant);
+        assert_eq!(reached, goal, "{template} after {attempts} attempts");
+        attempts
+    }
+
+    /// Tries once to enchant `item`, and returns its level then.
+    pub(super) async fn try_enchant(&mut self, item: &tera_database::Item) -> u32 {
+        self.enchant_within(item, u32::MAX, 1).await;
+        self.held(item).enchant
+    }
+
+    /// Takes `item` off, enchants it in the window for it until it has reached `goal` or after
+    /// `most` attempts, and wears it again. Returns the attempts.
+    async fn enchant_within(&mut self, item: &tera_database::Item, goal: u32, most: u32) -> u32 {
         let taking = C_UNEQUIP_ITEM {
             GameId: self.visit.game_id(),
             ProfileSlot: item.position.slot,
@@ -146,13 +160,8 @@ impl Walker {
         self.enchanting(opcode::C_REGISTER_ENCHANT_ITEM, listing.encode())
             .await;
         let mut attempts = 0;
-        while self.held(item).enchant < goal {
+        while attempts < most && self.held(item).enchant < goal {
             attempts += 1;
-            assert!(
-                attempts < 500,
-                "{template} stays at +{}",
-                self.held(item).enchant
-            );
             let trying = C_REQUEST_ENCHANT {
                 ContractId: contract,
                 DbId: id,

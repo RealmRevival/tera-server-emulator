@@ -25,6 +25,7 @@ use tera_protocol::{field_u16, frame, opcode, packets::*, wire::Packet};
 
 mod side_quests;
 
+mod crafting;
 mod gear;
 mod portals;
 mod tasks;

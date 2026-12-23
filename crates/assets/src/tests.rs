@@ -286,6 +286,23 @@ fn bosses_drop_what_the_texts_name_their_dungeon_for() {
     assert_eq!(lotus.buy_price, 9_345_795);
 }
 
+/// Mythical Frost Flower is crafted: the smith of Highwatch sells what it takes, at the prices of
+/// the client, and each song buys one of four boxes.
+#[test]
+fn songs_buy_the_boxes_of_mythical_gear() {
+    let goods = merchant_items(183, 2007);
+    let price = |item| goods.iter().find(|it| it.item_id == item);
+    let price = |item| price(item).map(|it| it.buy_price);
+    for design in [9_464, 9_465] {
+        assert_eq!(price(design), Some(300_000_000));
+    }
+    assert_eq!(price(90_186), Some(4_672_898));
+    for (song, boxes) in [(9_466, 9_468..=9_471), (9_467, 9_472..=9_475)] {
+        let offers: Vec<_> = token_offers(song).collect();
+        assert_eq!(offers, boxes.map(|item| (item, 1)).collect::<Vec<_>>());
+    }
+}
+
 /// The client ships how many kinds of material a step of Frost Flower takes, and the texts of
 /// the materials name their steps.
 #[test]
@@ -350,7 +367,7 @@ fn tokens_open_the_shop_that_takes_them() {
             assert_eq!(*prices.entry(item).or_insert(price), price);
         }
     }
-    assert_eq!((shops, rows), (254, 5_060));
+    assert_eq!((shops, rows), (256, 5_068));
     // Costumes from the free store are dismantled into these; what they bought sells for gold.
     assert_eq!(token_shop(202452), None);
 
