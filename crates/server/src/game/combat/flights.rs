@@ -211,6 +211,19 @@ mod tests {
     }
 
     #[test]
+    fn whom_a_projectile_struck_is_forgotten_with_its_last_hit() {
+        let now = Instant::now();
+        let mut state = flying(now);
+        state.struck_by.extend([(5, 1, 90), (4, 1, 90)]);
+        // Projectile 5 has a hit to come, 4 has none.
+        state.forget_spent_projectiles();
+        assert_eq!(state.struck_by.len(), 1);
+        state.pending_hits.clear();
+        state.forget_spent_projectiles();
+        assert!(state.struck_by.is_empty());
+    }
+
+    #[test]
     fn travel_ends_visible_flights_and_drops_old_impacts() {
         let now = Instant::now();
         let mut state = flying(now);

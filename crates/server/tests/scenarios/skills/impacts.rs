@@ -173,10 +173,10 @@ async fn shoot(at: &[(i32, i32)], named: Option<&[usize]>, cut: bool) -> Vec<usi
         temp.path().join("player_skills.json"),
         r#"[{
             "TemplateId": 10101, "SkillId": 10100, "AttackRange": 360.0, "AttackAngle": 0.0,
-            "StageDurationsMs": [600], "TotalAtk": 10.0, "ShotLeavesMs": 100,
+            "StageDurationsMs": [1100], "TotalAtk": 10.0, "ShotLeavesMs": 100,
             "StageAnimSeqs": [[{"DurationMs": 600, "XyRate": 1.0, "ZRate": 1.0,
                 "Distance": 20.0, "MoveDir": 32767}]],
-            "Impacts": [{"DelayMs": 600, "Power": 10.0, "TargetingId": -1,
+            "Impacts": [{"DelayMs": 1000, "Power": 10.0, "TargetingId": -1,
                 "Areas": [{"Radius": 360.0, "Angle": 0.0, "MaxTargets": 2, "Atk": 1.0}]}]
         }, {
             "TemplateId": 10101, "SkillId": 70100, "IsNonDamaging": true, "MovesCaster": true,
@@ -233,7 +233,7 @@ async fn shoot(at: &[(i32, i32)], named: Option<&[usize]>, cut: bool) -> Vec<usi
     }
     let mut struck = Vec::new();
     if cut {
-        tokio::time::sleep(Duration::from_millis(250)).await;
+        tokio::time::sleep(Duration::from_millis(400)).await;
         client
             .send(C_START_SKILL {
                 SkillId: (1u64 << 28) | 70100,
@@ -247,7 +247,7 @@ async fn shoot(at: &[(i32, i32)], named: Option<&[usize]>, cut: bool) -> Vec<usi
             })
             .await;
     }
-    let wait = std::time::Instant::now() + Duration::from_millis(900);
+    let wait = std::time::Instant::now() + Duration::from_millis(1_400);
     while std::time::Instant::now() < wait {
         tokio::time::sleep(Duration::from_millis(50)).await;
         client

@@ -2,7 +2,8 @@
 use super::*;
 
 /// Starts a skill the client asked for, if the character has it. A skill that fires at locked
-/// targets starts from its lock-on skill, which paid for it.
+/// targets starts from its lock-on skill, which picked and pays for them. Without any it strikes
+/// nobody (`useCollected` in the client data), so it only starts for what it gives its caster.
 async fn start_requested(
     db: Database,
     catalog: Arc<RuntimeCatalog>,
@@ -12,7 +13,16 @@ async fn start_requested(
 ) -> io::Result<Vec<Vec<u8>>> {
     let skill = skill_template(cast.skill_id);
     let is_shot = catalog.combat.is_lock_on_shot(visit.template_id(), skill);
-    if is_shot && !visit.locks_on_for(&catalog, Some(skill))
+    let fires = || {
+        let shot = catalog.combat.player_skill(visit.template_id(), skill);
+        visit.locks_on_for(&catalog, Some(skill))
+            && (cast
+                .targets
+                .iter()
+                .any(|&id| visit.combat.has_fired_lock(id))
+                || shot.is_some_and(gives_its_caster))
+    };
+    if is_shot && !fires()
         || !crate::quests::skills::may_start(db.clone(), &catalog, visit, skill).await?
     {
         let refused = S_CANNOT_START_SKILL {
@@ -21,6 +31,13 @@ async fn start_requested(
         return Ok(vec![refused.encode()?]);
     }
     play_skill(db, catalog, npcs, visit, cast).await
+}
+
+/// Whether a skill gives something to its caster, whomever else it reaches.
+fn gives_its_caster(skill: &tera_datacenter::PlayerSkill) -> bool {
+    let mut areas = skill.friendly.iter();
+    skill.self_abnormalities.iter().any(|effect| !effect.on_hit)
+        || areas.any(|area| area.side == tera_datacenter::FriendlySide::Caster)
 }
 
 /// What the crosshair of a request to shoot found.

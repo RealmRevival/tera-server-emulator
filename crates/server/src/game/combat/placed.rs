@@ -92,6 +92,10 @@ pub(super) struct Placed {
 }
 
 impl Placed {
+    pub(super) fn is(&self, id: u64) -> bool {
+        self.id == id
+    }
+
     fn place_at(&self, now: tokio::time::Instant) -> [f32; 3] {
         self.flight.map_or(self.xyz, |course| {
             let time = now.saturating_duration_since(self.since).as_secs_f32();
@@ -419,6 +423,9 @@ pub(super) async fn tick(
         while let Some((due, beat)) = placed.beats.pop_front_if(|(due, _)| *due <= now) {
             let there = placed.place_at(due);
             match beat {
+                // What still flies when its owner dies strikes nobody, like other projectiles.
+                // Whether traps on the ground go on is unknown; they do.
+                Beat::Strike(_) if placed.flight.is_some() && visit.vitals().hp <= 0 => {}
                 Beat::Strike(index) => {
                     if strike(
                         db,
@@ -471,7 +478,6 @@ pub(super) async fn tick(
         }
         let at = if spent { now } else { placed.ends_at };
         let there = placed.place_at(at);
-        visit.combat.struck_by.retain(|&(by, ..)| by != placed.id);
         let followers: Vec<_> = skill
             .placements
             .iter()

@@ -77,33 +77,32 @@ async fn hits(
     mobs.into_iter().map(|mob| hurt(mob).count()).collect()
 }
 
-const ROW: [(i32, i32); 3] = [(150, 0), (230, 0), (400, 0)];
-
 /// A shell that flies through everybody. A blast waits in it for the second button.
 const WAITING: &str = r#"[
     {"TemplateId":10110,"SkillId":71101,"StageDurationsMs":[100],"AttackRange":10.0,
-     "Launches":[{"SkillId":71120,"Speed":300.0,"Range":550.0,"Radius":60.0,"Height":30.0}]},
+     "Launches":[{"SkillId":71120,"Speed":200.0,"Range":550.0,"Radius":60.0,"Height":30.0}]},
     {"TemplateId":10110,"SkillId":71103,"StageDurationsMs":[100],"AttackRange":10.0,
      "SparesEnemies":true,"SetsOff":true},
-    {"TemplateId":10110,"SkillId":71120,"LifeMs":3000,"TotalAtk":5.0,"Collides":true,
+    {"TemplateId":10110,"SkillId":71120,"LifeMs":6000,"TotalAtk":5.0,"Collides":true,
      "WaitsForShot":true,"Placements":[{"SkillId":71121,"AtEnd":true}],
      "Impacts":[{"DelayMs":0,"TargetingId":-1,"Power":5.0,
                  "Areas":[{"Radius":0.0,"Angle":0.0,"MaxTargets":20,"Atk":1.0}]}]},
     {"TemplateId":10110,"SkillId":71121,"LifeMs":5000,"TotalAtk":50.0,"Collides":true,
      "Impacts":[{"DelayMs":0,"TargetingId":-1,"Power":0.0,"Areas":[{"Radius":10.0,"MaxTargets":20}]},
                 {"DelayMs":0,"TargetingId":-1,"TargetingIndex":1,"SecondHit":true,"Power":50.0,
-                 "Areas":[{"Radius":60.0,"MaxTargets":20,"Atk":1.0}]}]}]"#;
+                 "Areas":[{"Radius":125.0,"MaxTargets":20,"Atk":1.0}]}]}]"#;
 
 #[tokio::test]
 async fn a_waiting_blast_goes_off_only_when_its_caster_presses_again() {
-    let row = (20.0, &ROW[..]);
+    let at = [(100, 0), (150, 0), (500, 0)];
+    let row = (20.0, &at[..]);
     assert_eq!(
-        hits(9, row, WAITING, &[(0, 71_101)], 2_400).await,
+        hits(9, row, WAITING, &[(0, 71_101)], 3_300).await,
         [1, 1, 1]
     );
-    // 700 ms on its way it is 210 units ahead: the first two take the blast, the third neither
-    // that nor the shell.
-    let twice = [(0, 71_101), (700, 71_103)];
+    // After a second it is 200 units ahead: it has passed the first two, which take the blast
+    // as well as long as it is between 130 and 245. The third takes neither that nor the shell.
+    let twice = [(0, 71_101), (900, 71_103)];
     assert_eq!(hits(9, row, WAITING, &twice, 1_800).await, [2, 2, 0]);
 }
 
@@ -116,7 +115,8 @@ async fn a_shell_that_goes_off_at_the_first_strikes_everybody_around_once() {
         {"TemplateId":10110,"SkillId":420120,"LifeMs":5000,"TotalAtk":10.0,"Collides":true,
          "Impacts":[{"DelayMs":0,"TargetingId":-1,"Power":10.0,
                      "Areas":[{"Radius":60.0,"MaxTargets":20,"Atk":1.0}]}]}]"#;
-    let row = (20.0, &ROW[..]);
+    let at = [(150, 0), (230, 0), (400, 0)];
+    let row = (20.0, &at[..]);
     assert_eq!(hits(9, row, shell, &[(0, 420_101)], 900).await, [1, 1, 0]);
 }
 
@@ -198,4 +198,18 @@ async fn a_late_shell_leaves_from_where_its_caster_is_by_then() {
         hits(5, (20.0, &mob), &shell(300.0), &request, 1_100).await,
         [0]
     );
+}
+
+#[tokio::test]
+async fn a_shell_flies_no_farther_than_it_lives() {
+    // The projectile of a Ninja skill: 2,000 units at 1,500 a second within 625 ms.
+    let shell = r#"[
+        {"TemplateId":10106,"SkillId":31130,"StageDurationsMs":[300],"AttackRange":10.0,
+         "Launches":[{"SkillId":31140,"Speed":1000.0,"Range":2000.0,"Radius":10.0,"Height":30.0}]},
+        {"TemplateId":10106,"SkillId":31140,"LifeMs":300,"TotalAtk":10.0,"Collides":true,
+         "Impacts":[{"DelayMs":0,"TargetingId":-1,"Power":10.0,
+                     "Areas":[{"Radius":0.0,"Angle":0.0,"MaxTargets":20,"Atk":1.0}]}]}]"#;
+    let at = [(200, 0), (450, 0)];
+    let request = [(0, 31_130)];
+    assert_eq!(hits(5, (20.0, &at), shell, &request, 1_200).await, [1, 0]);
 }
