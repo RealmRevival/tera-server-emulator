@@ -80,7 +80,8 @@ fn hits_on(mob: u64, frames: &[Vec<u8>]) -> usize {
         .count()
 }
 
-/// The Archer's trap 90100/90120 with short times.
+/// The Archer's trap 90100/90120 with short times. Its debuff always lands: the roll depends on
+/// the monster's ID, which changes with the tests that run beside this one.
 fn trap(life_ms: u32) -> String {
     format!(
         r#"[
@@ -241,7 +242,7 @@ async fn a_repeating_targeting_strikes_at_each_interval() {
 async fn cascade_of_stuns_strikes_twice_only_at_a_target_already_stunned() {
     let skills = r#"[{"TemplateId":10101,"SkillId":210100,"StageDurationsMs":[400],
         "AttackRange":120.0,"TotalAtk":10.0,
-        "TargetAbnormalities":[{"DelayMs":100,"AbnormalityId":100900}],
+        "TargetAbnormalities":[{"DelayMs":100,"AbnormalityId":100900,"Landing":{"Rate":10.0}}],
         "Impacts":[
             {"DelayMs":100,"TargetingId":-1,"Power":5.0,
              "Areas":[{"Radius":120.0,"MaxTargets":20,"Atk":0.5}]},

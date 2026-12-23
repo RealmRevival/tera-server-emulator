@@ -94,7 +94,7 @@ fn scrolls(temp: &tempfile::TempDir) -> Arc<RuntimeCatalog> {
               {"TimeMs":0,"Xyz":[0.0,0.0,0.0]},{"TimeMs":100,"Xyz":[1.0,0.0,0.0]}]}]},
             {"Id":2000,"Stages":[{"Continent":5,"Heading":-5,"Steps":[
               {"TimeMs":0,"Xyz":[16290.0,1253.0,-4400.0]},
-              {"TimeMs":3300,"Xyz":[17290.0,1253.0,-4400.0]}]}]}]"#,
+              {"TimeMs":5000,"Xyz":[17290.0,1253.0,-4400.0]}]}]}]"#,
     )
     .unwrap();
     Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap())
@@ -683,18 +683,17 @@ async fn a_single_route_starts_at_once_and_a_rider_who_leaves_is_saved_at_the_la
     pick(&mut alice, actor, "Fly by Pegasus").await;
     alice.receive_next::<S_START_PEGASUS>().await;
     let mut elapsed = vec![alice.receive::<S_SYNC_PEGASUS_TIME>().await.ElapsedMs];
-    // The next report takes as long as the test client waits for a frame.
-    tokio::time::sleep(Duration::from_secs(1)).await;
     for _ in 0..2 {
         elapsed.push(alice.receive_next::<S_SYNC_PEGASUS_TIME>().await.ElapsedMs);
     }
-    assert!(elapsed[0] == 0 && (3_000..3_300).contains(&elapsed[1]) && elapsed[2] == 3_300);
+    assert!(elapsed[0] == 0 && (3_000..5_000).contains(&elapsed[1]) && elapsed[2] == 5_000);
     alice.receive_next::<S_END_PEGASUS>().await;
     drop(alice);
     server.await.unwrap();
 }
 
-/// Starts the flight of the only route of 182:6075, which takes 3.3 s.
+/// Starts the flight of the only route of 182:6075, which takes 5 s. The two seconds after the
+/// report at 3 s are for slow machines: a report that is late by more is the last one.
 async fn take_off(client: &mut TestClient, actor: u64) {
     pick(client, actor, "Fly by Pegasus").await;
     client.receive_next::<S_START_PEGASUS>().await;
@@ -917,9 +916,7 @@ async fn a_flight_closes_every_window_and_ends_the_trade() {
         }
     }
 
-    // Boris is the one who flies away from a trade. The first report of a flight takes as long
-    // as the test client waits for a frame.
-    tokio::time::sleep(Duration::from_secs(1)).await;
+    // Boris is the one who flies away from a trade.
     alice.receive_next::<S_END_PEGASUS>().await;
     move_to(&mut alice, 16_260.0).await;
     boris

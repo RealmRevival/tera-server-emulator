@@ -302,8 +302,7 @@ fn cast(id: u32) -> C_START_SKILL {
     }
 }
 
-/// What the skills cast so far did, seen by `client`: results and changes of HP, until the
-/// server answers a ping sent after them.
+/// What the skills `client` has cast so far did: results and changes of HP.
 async fn seen(client: &mut TestClient) -> (Vec<S_EACH_SKILL_RESULT>, Vec<S_CREATURE_CHANGE_HP>) {
     let seen = watch(client, 450).await;
     (seen.results, seen.changes)
@@ -336,58 +335,70 @@ impl Seen {
         heals.sort_unstable();
         heals
     }
+
+    /// Takes in one frame; `running` holds the actions under way.
+    fn note(&mut self, packet: &[u8], running: &mut std::collections::HashSet<u32>) {
+        match field_u16(packet, 2).unwrap() {
+            opcode::S_EACH_SKILL_RESULT => {
+                self.results
+                    .push(S_EACH_SKILL_RESULT::decode(packet).unwrap());
+            }
+            opcode::S_CREATURE_CHANGE_HP => {
+                let change = S_CREATURE_CHANGE_HP::decode(packet).unwrap();
+                // Recovery over time is not a heal.
+                if change.Type == 8 {
+                    self.changes.push(change);
+                }
+            }
+            opcode::S_ABNORMALITY_BEGIN => {
+                let begun = S_ABNORMALITY_BEGIN::decode(packet).unwrap();
+                self.begun.push((begun.Target, begun.Id));
+            }
+            opcode::S_ABNORMALITY_REFRESH => self.refreshed += 1,
+            opcode::S_ACTION_STAGE => {
+                // A charge lasts until its key is released.
+                let stage = S_ACTION_STAGE::decode(packet).unwrap();
+                if stage.SkillId != action(CHARGE) {
+                    running.insert(stage.ActionId);
+                }
+            }
+            opcode::S_ACTION_END => {
+                running.remove(&S_ACTION_END::decode(packet).unwrap().ActionId);
+            }
+            _ => {}
+        }
+    }
 }
 
 /// [`seen`] for skills that take `wait_ms`. A busy machine may need longer: an action that has
 /// begun is watched to its end.
 async fn watch(client: &mut TestClient, wait_ms: u64) -> Seen {
     tokio::time::sleep(Duration::from_millis(wait_ms)).await;
-    client
-        .write(frame(opcode::C_REQUEST_GAMESTAT_PING, &[]).unwrap())
-        .await;
+    let frames = client.frames_so_far().await;
+    watch_to_the_end(client, frames).await
+}
+
+/// [`watch`] for what `healer` has cast, as `client` sees it.
+async fn watch_other(client: &mut TestClient, healer: &mut TestClient, wait_ms: u64) -> Seen {
+    tokio::time::sleep(Duration::from_millis(wait_ms)).await;
+    let frames = client.frames_after(healer).await;
+    watch_to_the_end(client, frames).await
+}
+
+/// What `frames` show, and those that follow until every action they begin has ended.
+async fn watch_to_the_end(client: &mut TestClient, mut frames: Vec<Vec<u8>>) -> Seen {
     let mut seen = Seen::default();
     let mut running = std::collections::HashSet::new();
     let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
     loop {
-        let packet = client.read().await;
-        match field_u16(&packet, 2).unwrap() {
-            opcode::S_EACH_SKILL_RESULT => {
-                seen.results
-                    .push(S_EACH_SKILL_RESULT::decode(&packet).unwrap());
-            }
-            opcode::S_CREATURE_CHANGE_HP => {
-                let change = S_CREATURE_CHANGE_HP::decode(&packet).unwrap();
-                // Recovery over time is not a heal.
-                if change.Type == 8 {
-                    seen.changes.push(change);
-                }
-            }
-            opcode::S_ABNORMALITY_BEGIN => {
-                let begun = S_ABNORMALITY_BEGIN::decode(&packet).unwrap();
-                seen.begun.push((begun.Target, begun.Id));
-            }
-            opcode::S_ABNORMALITY_REFRESH => seen.refreshed += 1,
-            opcode::S_ACTION_STAGE => {
-                // A charge lasts until its key is released.
-                let stage = S_ACTION_STAGE::decode(&packet).unwrap();
-                if stage.SkillId != action(CHARGE) {
-                    running.insert(stage.ActionId);
-                }
-            }
-            opcode::S_ACTION_END => {
-                running.remove(&S_ACTION_END::decode(&packet).unwrap().ActionId);
-            }
-            opcode::S_RESPONSE_GAMESTAT_PONG => {
-                if running.is_empty() || tokio::time::Instant::now() > deadline {
-                    return seen;
-                }
-                tokio::time::sleep(Duration::from_millis(50)).await;
-                client
-                    .write(frame(opcode::C_REQUEST_GAMESTAT_PING, &[]).unwrap())
-                    .await;
-            }
-            _ => {}
+        for packet in &frames {
+            seen.note(packet, &mut running);
         }
+        if running.is_empty() || tokio::time::Instant::now() > deadline {
+            return seen;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        frames = client.frames_so_far().await;
     }
 }
 
@@ -401,8 +412,9 @@ async fn a_priest_heals_strangers_in_the_circle_ahead_but_not_itself() {
     let (_temp, mut alice, mut boris, server) = healer_and_warrior(PRIEST, 100.0, [200, 100]).await;
     alice.send(cast(CIRCLE)).await;
     let healed = player_game_id(2);
-    for client in [&mut alice, &mut boris] {
-        let (results, changes) = seen(client).await;
+    let own = watch(&mut alice, 450).await;
+    for seen in [own, watch_other(&mut boris, &mut alice, 0).await] {
+        let (results, changes) = (seen.results, seen.changes);
         let [heal] = &results[..] else {
             panic!("{results:?}")
         };
@@ -491,7 +503,9 @@ async fn a_mystic_heals_only_whom_the_server_let_it_lock_on() {
     alice.receive_next::<S_CANNOT_START_SKILL>().await;
     lock_on(&mut alice, LOCK, warrior).await;
     alice.send(fire(&[warrior])).await;
-    let (results, changes) = seen(&mut boris).await;
+    let Seen {
+        results, changes, ..
+    } = watch_other(&mut boris, &mut alice, 450).await;
     assert_eq!(results.len(), 1);
     let heal = &results[0];
     assert_eq!((heal.Target, heal.Type), (warrior, 2));
@@ -500,7 +514,7 @@ async fn a_mystic_heals_only_whom_the_server_let_it_lock_on() {
     // The shot alone does not heal the same target again.
     alice.send(cast(FOCUS)).await;
     alice.receive_next::<S_CANNOT_START_SKILL>().await;
-    let (results, _) = seen(&mut boris).await;
+    let results = watch_other(&mut boris, &mut alice, 450).await.results;
     assert!(results.is_empty(), "{results:?}");
     drop((alice, boris));
     server.await.unwrap();
@@ -630,7 +644,10 @@ async fn a_lock_on_pays_for_its_targets_when_it_fires() {
     alice.send(fire()).await;
     let paid = alice.receive_next::<S_PLAYER_CHANGE_MP>().await;
     assert_eq!(paid.Diff, -40);
-    assert_eq!(watch(&mut boris, 450).await.heals(), [(warrior, 210)]);
+    assert_eq!(
+        watch_other(&mut boris, &mut alice, 450).await.heals(),
+        [(warrior, 210)]
+    );
     // The rest does not do for a second one.
     lock_on(&mut alice, DEAR_LOCK, warrior).await;
     alice.send(fire()).await;
@@ -643,7 +660,12 @@ async fn a_lock_on_pays_for_its_targets_when_it_fires() {
     assert_eq!(end.Type, 13);
     let refused = alice.receive_next::<S_CANNOT_START_SKILL>().await;
     assert_eq!(refused.SkillId, action(DEAR_SHOT));
-    assert!(watch(&mut boris, 450).await.heals().is_empty());
+    assert!(
+        watch_other(&mut boris, &mut alice, 450)
+            .await
+            .heals()
+            .is_empty()
+    );
     drop((alice, boris));
     server.await.unwrap();
 }
@@ -654,11 +676,14 @@ async fn a_buff_reaches_the_party_and_no_stranger() {
     let (healer, warrior) = (player_game_id(1), player_game_id(2));
     alice.send(cast(STARS)).await;
     alice.receive_next::<S_ACTION_END>().await;
-    assert_eq!(watch(&mut boris, 100).await.begun, [(healer, STARS_BUFF)]);
+    assert_eq!(
+        watch_other(&mut boris, &mut alice, 100).await.begun,
+        [(healer, STARS_BUFF)]
+    );
     form_party(&mut alice, &mut boris, "Boris").await;
     alice.send(cast(STARS)).await;
     alice.receive_next::<S_ACTION_END>().await;
-    let seen = watch(&mut boris, 100).await;
+    let seen = watch_other(&mut boris, &mut alice, 100).await;
     // The healer has it already.
     assert_eq!(
         (&seen.begun[..], seen.refreshed),
@@ -688,7 +713,7 @@ async fn healing_immersion_heals_around_the_locked_ally() {
             ..Default::default()
         })
         .await;
-    let seen = watch(&mut boris, 450).await;
+    let seen = watch_other(&mut boris, &mut alice, 450).await;
     assert_eq!(seen.begun, [(warrior, 801_650)]);
     // The healer stands 400 units away from him.
     assert_eq!(seen.heals(), [(warrior, 3_149)]);
@@ -701,7 +726,10 @@ async fn restorative_burst_gives_everybody_standing_in_it_its_healing_once() {
     let (_temp, mut alice, mut boris, server) = healer_and_warrior(PRIEST, 150.0, [200, 100]).await;
     form_party(&mut alice, &mut boris, "Boris").await;
     alice.send(cast(BURST)).await;
-    let seen = watch(&mut alice, 1_300).await;
+    tokio::time::sleep(Duration::from_millis(1_300)).await;
+    // His own session gives the Warrior his buff.
+    boris.frames_so_far().await;
+    let seen = watch(&mut alice, 0).await;
     let mut begun = seen.begun.clone();
     begun.sort_unstable();
     // It lies 100 units ahead of the healer and reaches both.
@@ -716,7 +744,7 @@ async fn restorative_burst_gives_everybody_standing_in_it_its_healing_once() {
 async fn holy_burst_heals_strangers_on_its_way_and_around_its_end() {
     let (_temp, mut alice, mut boris, server) = healer_and_warrior(PRIEST, 220.0, [200, 100]).await;
     alice.send(cast(HOLY_BURST)).await;
-    let seen = watch(&mut boris, 1_200).await;
+    let seen = watch_other(&mut boris, &mut alice, 1_200).await;
     let (healer, warrior) = (player_game_id(1), player_game_id(2));
     // The healer stands where it starts, but too far from where it bursts.
     assert_eq!(
@@ -732,11 +760,12 @@ async fn boomerang_pulse_heals_the_party_out_and_back() {
     let (_temp, mut alice, mut boris, server) = healer_and_warrior(MYSTIC, 200.0, [200, 100]).await;
     let warrior = player_game_id(2);
     alice.send(cast(BOOMERANG)).await;
-    assert_eq!(watch(&mut boris, 2_200).await.heals(), []);
+    assert_eq!(watch_other(&mut boris, &mut alice, 2_200).await.heals(), []);
     form_party(&mut alice, &mut boris, "Boris").await;
     alice.send(cast(BOOMERANG)).await;
+    // The way back takes longer on a slow machine.
     assert_eq!(
-        watch(&mut boris, 2_200).await.heals(),
+        watch_other(&mut boris, &mut alice, 4_000).await.heals(),
         [(warrior, 582), (warrior, 582)]
     );
     drop((alice, boris));

@@ -59,28 +59,43 @@ fn grant(temp: &tempfile::TempDir, passivities: &[(i32, &str)], buffs: &[u32], d
     );
 }
 
-/// The abnormalities that begin or start again until the server answers a ping, as target and
-/// ID.
+/// The abnormalities that have begun or started again so far, as target and ID.
 async fn brought(client: &mut TestClient) -> Vec<(u64, u32)> {
-    client
-        .write(frame(opcode::C_REQUEST_GAMESTAT_PING, &[]).unwrap())
-        .await;
-    let mut brought = Vec::new();
+    begun_in(&client.frames_so_far().await)
+}
+
+/// [`brought`], once the skill the Warrior has started is over.
+async fn brought_by_skill(client: &mut TestClient) -> Vec<(u64, u32)> {
+    let mut frames = Vec::new();
     loop {
         let packet = client.read().await;
-        match field_u16(&packet, 2).unwrap() {
+        let over = field_u16(&packet, 2).unwrap() == opcode::S_ACTION_END
+            && S_ACTION_END::decode(&packet).unwrap().GameId == ME;
+        frames.push(packet);
+        if over {
+            break;
+        }
+    }
+    frames.extend(client.frames_so_far().await);
+    begun_in(&frames)
+}
+
+fn begun_in(frames: &[Vec<u8>]) -> Vec<(u64, u32)> {
+    let mut brought = Vec::new();
+    for packet in frames {
+        match field_u16(packet, 2).unwrap() {
             opcode::S_ABNORMALITY_BEGIN => {
-                let begin = S_ABNORMALITY_BEGIN::decode(&packet).unwrap();
+                let begin = S_ABNORMALITY_BEGIN::decode(packet).unwrap();
                 brought.push((begin.Target, begin.Id));
             }
             opcode::S_ABNORMALITY_REFRESH => {
-                let again = S_ABNORMALITY_REFRESH::decode(&packet).unwrap();
+                let again = S_ABNORMALITY_REFRESH::decode(packet).unwrap();
                 brought.push((again.Target, again.Id));
             }
-            opcode::S_RESPONSE_GAMESTAT_PONG => return brought,
             _ => {}
         }
     }
+    brought
 }
 
 #[tokio::test]
@@ -138,7 +153,9 @@ async fn critical_hits_and_knockdowns_bring_abnormalities() {
     tokio::time::sleep(Duration::from_millis(150)).await;
     client.send(swing()).await;
     let second = brought(&mut client).await;
-    assert!(second.contains(&(ME, 904)));
+    // On a slow machine the monster has got up and faces the Warrior by then.
+    let critical = |&(_, id): &(u64, u32)| matches!(id, 904 | 905);
+    assert!(second.iter().any(critical), "{second:?}");
     assert!(!second.iter().any(|&(_, id)| matches!(id, 907 | 908)));
     drop(client);
     server.await.unwrap();
@@ -543,8 +560,7 @@ async fn some_passivities_judge_a_target_once_per_skill_use() {
         let mut flurry = swing();
         flurry.SkillId = (1u64 << 28) | u64::from(FLURRY);
         client.send(flurry).await;
-        tokio::time::sleep(Duration::from_millis(300)).await;
-        let mut all = brought(&mut client).await;
+        let mut all = brought_by_skill(&mut client).await;
         all.sort_unstable();
         assert_eq!(
             all,

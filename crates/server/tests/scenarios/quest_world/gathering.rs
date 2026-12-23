@@ -302,10 +302,21 @@ async fn quest_collections_keep_remaining_nodes_after_gathering() {
     let changed = client.receive::<S_INVEN_CHANGEDSLOT>().await;
     assert_eq!(changed.Slots.len(), 1);
     assert_eq!(changed.Slots[0].Slot, bag.Items[0].Slot as i32);
+    // Nothing else follows, except the gathered node, which returns after three seconds.
     client
         .write(frame(opcode::C_REQUEST_GAMESTAT_PING, &[]).unwrap())
         .await;
-    client.expect(opcode::S_RESPONSE_GAMESTAT_PONG).await;
+    loop {
+        let packet = client.read().await;
+        match field_u16(&packet, 2).unwrap() {
+            opcode::S_RESPONSE_GAMESTAT_PONG => break,
+            opcode::S_SPAWN_COLLECTION => {
+                let back = S_SPAWN_COLLECTION::decode(&packet).unwrap();
+                assert_eq!((back.X, back.Y), (first.X, first.Y));
+            }
+            other => panic!("{:?}", opcode::name(other)),
+        }
+    }
     client
         .send(C_COLLECTION_PICKSTART {
             GameId: remaining.GameId,

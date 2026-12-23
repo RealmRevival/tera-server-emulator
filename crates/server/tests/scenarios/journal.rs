@@ -634,13 +634,8 @@ async fn leader_party_markers_reach_every_member_and_others_are_ignored() {
             Markers: Vec::new(),
         })
         .await;
-    boris
-        .write(frame(opcode::C_REQUEST_GAMESTAT_PING, &[]).unwrap())
-        .await;
-    let mut reply = boris.read().await;
-    while field_u16(&reply, 2).unwrap() != S_RESPONSE_GAMESTAT_PONG::OPCODE {
-        assert_ne!(field_u16(&reply, 2).unwrap(), S_PARTY_MARKER::OPCODE);
-        reply = boris.read().await;
+    for frame in boris.frames_after(&mut alice).await {
+        assert_ne!(field_u16(&frame, 2).unwrap(), S_PARTY_MARKER::OPCODE);
     }
     drop((alice, boris));
     server.await.unwrap();

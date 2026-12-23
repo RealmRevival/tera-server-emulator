@@ -409,7 +409,7 @@ async fn verify_doll_departure(permanent: bool, target_arrow: bool) {
 
     // Charge skill 30100 press -> release chains into 30110!
     client
-        .send(C_PRESS_SKILL {
+        .attack(C_PRESS_SKILL {
             SkillId: (1u64 << 28) | 30100,
             Press: true,
             X: 16260.0,
@@ -422,7 +422,7 @@ async fn verify_doll_departure(permanent: bool, target_arrow: bool) {
     let charge_stage = client.receive::<S_ACTION_STAGE>().await;
     assert_eq!(charge_stage.SkillId, (1u64 << 28) | 30100);
     client
-        .send(C_PRESS_SKILL {
+        .attack(C_PRESS_SKILL {
             SkillId: (1u64 << 28) | 30100,
             Press: false,
             X: 16260.0,

@@ -42,7 +42,7 @@ async fn run_work_outcome(solo: bool) {
     .unwrap();
     std::fs::write(
         temp.path().join("abnormalities.json"),
-        r#"[{"Id":888,"DurationMs":1200}]"#,
+        r#"[{"Id":888,"DurationMs":4000}]"#,
     )
     .unwrap();
     let overlay = temp.path().join("world-content.json");
@@ -69,28 +69,14 @@ async fn run_work_outcome(solo: bool) {
         effect.Target == player_game_id(1)
     })
     .await;
-    assert_eq!((effect.Id, effect.Duration), (888, 1200));
+    assert_eq!((effect.Id, effect.Duration), (888, 4000));
     let spawned = receive_matching::<S_SPAWN_NPC>(&mut first, |npc| npc.TemplateId == 24).await;
     assert_eq!(
         (spawned.X, spawned.Y, spawned.Z),
         (16270.0, 1253.0, -4410.0)
     );
 
-    if solo {
-        second
-            .write(frame(opcode::C_REQUEST_GAMESTAT_PING, &[]).unwrap())
-            .await;
-        loop {
-            let frame = read_packet(&mut second).await;
-            match field_u16(&frame, 2).unwrap() {
-                opcode::S_RESPONSE_GAMESTAT_PONG => break,
-                opcode::S_SPAWN_NPC | opcode::S_ABNORMALITY_BEGIN => {
-                    panic!("Effect leaked into another instance")
-                }
-                _ => {}
-            }
-        }
-    } else {
+    if !solo {
         let mut got_abnormality = false;
         let mut got_npc = false;
         while !got_abnormality || !got_npc {
@@ -159,6 +145,13 @@ async fn run_work_outcome(solo: bool) {
             }
             opcode::S_SPAWN_NPC => panic!("Repeated work spawned a duplicate NPC"),
             _ => {}
+        }
+    }
+    if solo {
+        let leaked = [opcode::S_SPAWN_NPC, opcode::S_ABNORMALITY_BEGIN];
+        for frame in second.frames_after(&mut first).await {
+            let code = field_u16(&frame, 2).unwrap();
+            assert!(!leaked.contains(&code), "effect in another instance");
         }
     }
     drop(first);

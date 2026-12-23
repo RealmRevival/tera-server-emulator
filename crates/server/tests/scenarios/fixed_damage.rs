@@ -83,8 +83,14 @@ async fn hold(client: &mut TestClient, skill: u32) {
             Heading: 0,
         })
         .await;
-    let held = client.receive_next::<S_ACTION_STAGE>();
-    assert_eq!(held.await.SkillId & 0x0FFF_FFFF, u64::from(skill));
+    // The wolf may bite once more before.
+    let held = loop {
+        let stage = client.receive_next::<S_ACTION_STAGE>().await;
+        if stage.GameId == player_game_id(1) {
+            break stage;
+        }
+    };
+    assert_eq!(held.SkillId & 0x0FFF_FFFF, u64::from(skill));
 }
 
 #[tokio::test]
@@ -120,21 +126,13 @@ async fn only_a_shield_wall_keeps_fixed_points_off() {
     hold(&mut client, WALL).await;
     // A bite may have come before the wall stood.
     tokio::time::sleep(Duration::from_millis(1_600)).await;
-    client
-        .write(frame(opcode::C_REQUEST_GAMESTAT_PING, &[]).unwrap())
-        .await;
-    client.receive_next::<S_RESPONSE_GAMESTAT_PONG>().await;
+    client.frames_so_far().await;
     tokio::time::sleep(Duration::from_millis(1_600)).await;
-    client
-        .write(frame(opcode::C_REQUEST_GAMESTAT_PING, &[]).unwrap())
-        .await;
     let mut bites = 0;
-    loop {
-        let packet = client.read().await;
+    for packet in client.frames_so_far().await {
         match field_u16(&packet, 2).unwrap() {
             opcode::S_ACTION_STAGE => bites += 1,
             opcode::S_EACH_SKILL_RESULT => panic!("the wall let the loss through"),
-            opcode::S_RESPONSE_GAMESTAT_PONG => break,
             _ => {}
         }
     }

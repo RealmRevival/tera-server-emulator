@@ -218,16 +218,8 @@ async fn debuffed_across_the_room(solo_zone: Option<i32>) -> [bool; 3] {
     let mut debuffed = [true, false, false];
     for (index, client) in [(1, &mut boris), (2, &mut chandra)] {
         tokio::time::sleep(Duration::from_millis(200)).await;
-        client
-            .write(frame(opcode::C_REQUEST_GAMESTAT_PING, &[]).unwrap())
-            .await;
-        loop {
-            let packet = client.read().await;
-            debuffed[index] |= begins(&packet) == Some(SURE);
-            if field_u16(&packet, 2).unwrap() == opcode::S_RESPONSE_GAMESTAT_PONG {
-                break;
-            }
-        }
+        let frames = client.frames_so_far().await;
+        debuffed[index] = frames.iter().any(|packet| begins(packet) == Some(SURE));
     }
     drop((alice, boris, chandra));
     server.await.unwrap();

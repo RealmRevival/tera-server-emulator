@@ -91,7 +91,7 @@ impl GuildWorld {
             assert_eq!(client.receive_next::<S_GUILD_INFO>().await.Name, "Wolves");
             client.receive_next::<S_REQUEST_INVITE_GUILD_TAG>().await;
         }
-        // The founder hears last of the founding; an answer to a ping can overtake that.
+        // The founder hears last of the founding.
         assert_eq!(name_over(&mut alice, 2).await, named("Wolves", "Recruit"));
         (alice, boris)
     }
@@ -146,25 +146,14 @@ async fn read_cooldown(client: &mut TestClient, name: &str, params: &str) {
     }
 }
 
-/// Asserts that the server sends nothing more about guilds before it answers a ping.
-async fn hears_nothing(client: &mut TestClient) {
-    client
-        .write(frame(opcode::C_REQUEST_GAMESTAT_PING, &[]).unwrap())
-        .await;
-    hears_nothing_before(client, opcode::S_RESPONSE_GAMESTAT_PONG).await;
-}
-
-/// Asserts that the server sends nothing about guilds before the next frame `last`.
-async fn hears_nothing_before(client: &mut TestClient, last: u16) {
-    loop {
-        let code = field_u16(&client.read().await, 2).unwrap();
-        if code == last {
-            return;
-        }
-        let name = opcode::name(code).unwrap();
+/// Asserts that nothing about guilds is on its way to `client` after all that it and `other`
+/// have sent.
+async fn hears_nothing(client: &mut TestClient, other: &mut TestClient) {
+    for frame in client.frames_after(other).await {
+        let heard = opcode::name(field_u16(&frame, 2).unwrap()).unwrap();
         assert!(
-            !name.contains("GUILD") && name != "S_SYSTEM_MESSAGE",
-            "{name}"
+            !heard.contains("GUILD") && heard != "S_SYSTEM_MESSAGE",
+            "{heard}"
         );
     }
 }
@@ -288,7 +277,7 @@ async fn a_party_founds_a_guild_with_the_first_yes() {
     assert_eq!(name_over(&mut boris, 3).await, named("Wolves", "Recruit"));
     // Boris may answer once only.
     boris.send(arbiter_reply("Alice", &question, true)).await;
-    hears_nothing(&mut boris).await;
+    hears_nothing(&mut boris, &mut alice).await;
 
     // The name is taken for the next founder, whose money stays.
     send_empty(&mut boris, opcode::C_LEAVE_PARTY).await;
@@ -322,7 +311,7 @@ async fn founding_fails_for_a_bad_or_taken_name_or_an_empty_purse() {
     let taken = [("GuildName", "wolves")];
     alice.send(founding("wolves")).await;
     read_message(&mut alice, "SMT_GUILD_CANT_MAKE_GUILD_ALREADY_NAME", &taken).await;
-    hears_nothing(&mut boris).await;
+    hears_nothing(&mut boris, &mut alice).await;
 
     // Everyone says no.
     alice.send(founding("Bears")).await;
@@ -339,7 +328,7 @@ async fn founding_fails_for_a_bad_or_taken_name_or_an_empty_purse() {
     ping_past(&mut alice).await;
     let refused = [("Name1", "Boris"), ("Name2", "Alice")];
     read_message(&mut boris, "SMT_GC_MSGBOX_APPLYRESULT_2", &refused).await;
-    hears_nothing(&mut boris).await;
+    hears_nothing(&mut boris, &mut alice).await;
     tokio::time::sleep(Duration::from_secs(2)).await;
 
     // The money is gone by the time Boris agrees.
@@ -354,7 +343,7 @@ async fn founding_fails_for_a_bad_or_taken_name_or_an_empty_purse() {
     // Without the money nobody is even asked.
     alice.send(founding("Bears")).await;
     ping_past(&mut alice).await;
-    hears_nothing(&mut boris).await;
+    hears_nothing(&mut boris, &mut alice).await;
     world.end(vec![alice, boris]).await;
 }
 
@@ -640,7 +629,7 @@ async fn the_leader_manages_ranks_the_announcement_and_the_members() {
 
     // Disbanding takes the names away and the window is empty again. Everyone hears of the
     // end before any name goes.
-    ping_past(&mut clara).await;
+    clara.frames_after(&mut boris).await;
     send_empty(&mut clara, opcode::C_DESTROY_GUILD).await;
     loop {
         let code = field_u16(&clara.read().await, 2).unwrap();
@@ -663,11 +652,11 @@ async fn the_leader_manages_ranks_the_announcement_and_the_members() {
     read_message(&mut boris, "SMT_GUILD_NOT_EXIST", &[]).await;
 
     // Boris may found one now, but not with Alice, who is not even asked.
-    ping_past(&mut alice).await;
+    alice.frames_after(&mut clara).await;
     boris.send(founding("Bears")).await;
     let alone = "SMT_CANNOT_GUILD_CREATE_JOIN_COOLTIME";
     read_cooldown(&mut boris, alone, "\x0bUSERNAME\x0bAlice").await;
-    hears_nothing(&mut alice).await;
+    hears_nothing(&mut alice, &mut boris).await;
     world.end(vec![alice, boris, clara]).await;
 }
 
@@ -748,14 +737,7 @@ async fn a_member_who_revives_does_not_log_on_again() {
     boris.receive_next::<S_LOAD_TOPO>().await;
     send_empty(&mut boris, opcode::C_LOAD_TOPO_FIN).await;
     boris.receive_next::<S_SPAWN_ME>().await;
-    hears_nothing(&mut boris).await;
-    // A logon notice would reach Alice before what Boris says afterwards.
-    boris
-        .send(C_CHAT {
-            Channel: GUILD_CHAT,
-            Message: "Back".into(),
-        })
-        .await;
-    hears_nothing_before(&mut alice, opcode::S_CHAT).await;
+    hears_nothing(&mut boris, &mut alice).await;
+    hears_nothing(&mut alice, &mut boris).await;
     world.end(vec![alice, boris]).await;
 }

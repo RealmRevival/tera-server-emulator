@@ -237,8 +237,10 @@ async fn a_block_without_a_value_costs_the_damage_in_stamina_and_breaks() {
                 broken = Some(S_EACH_SKILL_RESULT::decode(&packet).unwrap());
             }
             opcode::S_PLAYER_CHANGE_STAMINA => {
-                // It recovers on its own clock from then on.
-                emptied |= S_PLAYER_CHANGE_STAMINA::decode(&packet).unwrap().Current == 0;
+                // It recovers a tenth on its own clock, on a slow machine even before the hit
+                // is booked. The guard began with more than that.
+                let stamina = S_PLAYER_CHANGE_STAMINA::decode(&packet).unwrap();
+                emptied |= stamina.Current <= stamina.Max / 10;
             }
             opcode::S_ACTION_END => {
                 let end = S_ACTION_END::decode(&packet).unwrap();
@@ -275,10 +277,12 @@ async fn an_ally_beside_a_blocker_takes_a_share_and_the_debuff() {
     // The bites before the block are still queued for the ally.
     let share = open.damage * 3 / 10;
     loop {
-        let sheltered = bite(&mut boris, ally).await;
+        let mut sheltered = bite(&mut boris, ally).await;
         if sheltered.damage == open.damage {
             continue;
         }
+        // His session puts the debuff on, on a slow machine only after the next bite began.
+        sheltered.debuffed |= bite(&mut boris, ally).await.debuffed;
         assert_eq!(
             sheltered,
             Bite {

@@ -379,10 +379,8 @@ async fn solo_zones_hide_peers_and_local_chat_but_keep_global_chat() {
         })
         .await;
     assert_eq!(alice.receive::<S_CHAT>().await.Message, "Private area");
-    boris
-        .write(frame(opcode::C_REQUEST_GAMESTAT_PING, &[]).unwrap())
-        .await;
-    boris.expect(opcode::S_RESPONSE_GAMESTAT_PONG).await;
+    assert!(boris.frames_after(&mut alice).await.is_empty());
+    alice.expect(opcode::S_WHISPER).await;
 
     boris
         .send(C_CHAT {

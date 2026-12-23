@@ -338,14 +338,16 @@ async fn a_block_prevents_the_knockdown() {
             _ => {}
         }
     }
-    client
-        .write(frame(opcode::C_REQUEST_GAMESTAT_PING, &[]).unwrap())
-        .await;
+    // The end of the bite takes the same way as its results, after them.
     loop {
         let packet = client.read().await;
         match field_u16(&packet, 2).unwrap() {
             opcode::S_EACH_SKILL_RESULT => panic!("the block let a reaction through"),
-            opcode::S_RESPONSE_GAMESTAT_PONG => break,
+            opcode::S_ACTION_END
+                if S_ACTION_END::decode(&packet).unwrap().GameId != player_game_id(1) =>
+            {
+                break;
+            }
             _ => {}
         }
     }

@@ -70,6 +70,8 @@ impl Timed {
 pub struct HeadlessClient {
     pub stream: TcpStream,
     pub crypto: Session,
+    /// The name of the character.
+    pub name: String,
     pub entry: S_LOAD_TOPO,
     pub skills: S_SKILL_LIST,
     /// Skill categories the server locked along with a skill list.
@@ -110,6 +112,7 @@ impl HeadlessClient {
         Self {
             stream,
             crypto,
+            name: String::new(),
             entry: S_LOAD_TOPO::default(),
             skills: S_SKILL_LIST::default(),
             locked: Vec::new(),
@@ -167,7 +170,7 @@ impl HeadlessClient {
             .write(frame(opcode::C_SELECT_USER, &id.to_le_bytes()).unwrap())
             .await;
         client.expect(opcode::S_SELECT_USER).await;
-        client.expect(opcode::S_LOGIN).await;
+        client.name = client.receive::<S_LOGIN>().await.Name;
         client.entry = client.receive().await;
         client
     }
@@ -284,10 +287,53 @@ impl HeadlessClient {
         }
     }
 
+    /// Every frame that is on its way to this player once the server has handled what it has
+    /// sent. What other sessions and monsters cause waits in the player's work queue or in its
+    /// mailbox, and the answer to a ping can overtake both. A player who inspects itself sends
+    /// the request through the one and gets the answer through the other, behind all of that.
+    pub async fn frames_so_far(&mut self) -> Vec<Vec<u8>> {
+        self.send(C_REQUEST_USER_PAPERDOLL_INFO {
+            Name: self.name.clone(),
+            ..Default::default()
+        })
+        .await;
+        let mut frames = Vec::new();
+        loop {
+            let packet = self.read().await;
+            if field_u16(&packet, 2).unwrap() == opcode::S_USER_PAPERDOLL_INFO {
+                return frames;
+            }
+            frames.push(packet);
+        }
+    }
+
+    /// [`Self::frames_so_far`], once the server has also handled what `other` has sent. A
+    /// whisper of `other` tells so; `other` gets a copy of it and does not read that here.
+    pub async fn frames_after(&mut self, other: &mut Self) -> Vec<Vec<u8>> {
+        other
+            .send(C_WHISPER {
+                Target: self.name.clone(),
+                Message: "That was all".into(),
+            })
+            .await;
+        let mut frames = Vec::new();
+        loop {
+            let packet = self.read().await;
+            if field_u16(&packet, 2).unwrap() == opcode::S_WHISPER
+                && S_WHISPER::decode(&packet).unwrap().Recipient == self.name
+            {
+                break;
+            }
+            frames.push(packet);
+        }
+        frames.extend(self.frames_so_far().await);
+        frames
+    }
+
     /// Sends a skill the server will play and that keeps the player in combat, so neither a
     /// refused one nor a self buff. [`Self::expect`] then passes over the end of the fight, should
     /// a slow machine outlast it.
-    pub async fn attack(&mut self, skill: C_START_SKILL) {
+    pub async fn attack(&mut self, skill: impl Packet) {
         self.attacking = Some(Instant::now());
         self.send(skill).await;
     }
