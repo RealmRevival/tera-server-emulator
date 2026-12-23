@@ -182,6 +182,32 @@ fn openers() -> impl Iterator<Item = (i32, i32, i32)> {
     (0..13 * 6 * 2).map(|n| (n % 13, n / 13 % 6, n / 78))
 }
 
+/// Combining outside of quests, with the average yield.
+fn combinations(catalog: &RuntimeCatalog) -> Vec<Exchange> {
+    let average = |&(item, amount): &(u32, u32), chance: f64| (item, f64::from(amount) * chance);
+    let mixes = catalog.items.mixes.iter();
+    let mixes = mixes.filter(|(start, _)| !catalog.is_used_by_quests(**start));
+    let recipe = |(&start, mix): (&u32, &crate::ItemMix)| {
+        let mut takes: Vec<_> = mix
+            .materials
+            .iter()
+            .map(|taken| average(taken, 1.0))
+            .collect();
+        if takes.iter().all(|taken| taken.0 != start) {
+            takes.push((start, 1.0));
+        }
+        let mut gives = vec![average(&mix.result, mix.chance)];
+        gives.extend(mix.failure.map(|left| average(&left, 1.0 - mix.chance)));
+        Exchange {
+            by: format!("combine with {start}"),
+            price: 0.0,
+            takes,
+            gives,
+        }
+    };
+    mixes.map(recipe).collect()
+}
+
 /// The work on `recipe` with an additive or without, criticals by their `chance`.
 fn work(recipe: &Recipe, additive: Option<u32>, chance: f64) -> Exchange {
     let chance = chance.min(1.0);
@@ -205,8 +231,8 @@ fn work(recipe: &Recipe, additive: Option<u32>, chance: f64) -> Exchange {
     }
 }
 
-/// Exchanges of several materials that players can repeat: every recipe, of all grades, without
-/// an additive and with each, with the average yield, criticals included.
+/// Exchanges of several materials that players can repeat: combining, and every recipe, of all
+/// grades, without an additive and with each, with the average yield, criticals included.
 fn recipes(catalog: &RuntimeCatalog) -> Vec<Exchange> {
     let mut found = Vec::new();
     for recipe in catalog.recipes() {
@@ -215,6 +241,7 @@ fn recipes(catalog: &RuntimeCatalog) -> Vec<Exchange> {
         found.push(work(recipe, None, known));
         found.extend(additives.map(|(item, more)| work(recipe, Some(item), known + more)));
     }
+    found.extend(combinations(catalog));
     found
 }
 
@@ -401,6 +428,21 @@ fn nothing_free_or_cheaper_turns_into_gold_in_the_client_catalog() {
     let costs = asks
         .chain(limits.refused.iter().map(|&item| (item, 0.0)))
         .collect();
+    // The improved feedstock of the dark shards, from twenty others.
+    let feedstock = catalog.items.mix(98713).unwrap();
+    assert_eq!(feedstock.materials, [(98675, 20)]);
+    assert_eq!((feedstock.result, feedstock.chance), ((98677, 1), 1.0));
+    assert_eq!(
+        catalog
+            .items
+            .mixes
+            .values()
+            .filter(|mix| mix.chance < 1.0)
+            .count(),
+        13
+    );
+    // The recipe that a quest gives is for its step, the one that merchants sell is not.
+    assert!(catalog.is_used_by_quests(80277) && !catalog.is_used_by_quests(71405));
     let kit: HashSet<u32> = (0..13)
         .flat_map(tera_assets::starting_kit)
         .map(|own| own.item)

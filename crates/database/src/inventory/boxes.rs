@@ -20,7 +20,7 @@ pub enum OpenedBox {
 }
 
 /// Items and amounts.
-type Goods = Vec<(u32, u32)>;
+pub(super) type Goods = Vec<(u32, u32)>;
 
 /// Puts `goods` into the bag. Returns what finds no room, and for each whether that is so.
 pub(crate) fn put(

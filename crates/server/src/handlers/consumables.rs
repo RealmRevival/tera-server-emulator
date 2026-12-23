@@ -9,7 +9,7 @@ use tera_datacenter::RuntimeCatalog;
 use tera_protocol::{opcode, packets::*, wire::Packet};
 
 use crate::{
-    handlers::currency_shop,
+    handlers::{combining, currency_shop},
     inventory,
     persistence::{Database, with_database},
     quests::engine::{self, Progress, Scope},
@@ -17,11 +17,18 @@ use crate::{
     world::{ItemCooldown, StackRef, Visit},
 };
 
+/// What a player combines, and with which item of the bag.
+pub(super) struct Work {
+    pub item: u32,
+    pub item_instance: i64,
+    /// The step of the quest it is for.
+    pub task: Option<(i32, i32)>,
+    pub motion: u32,
+    pub duration_ms: u32,
+}
+
 pub(crate) struct PendingRecipe {
-    item: u32,
-    item_instance: i64,
-    task: (i32, i32),
-    motion: u32,
+    work: Work,
     zone: i32,
     ready_at: tokio::time::Instant,
     contract: Option<i32>,
@@ -30,6 +37,8 @@ pub(crate) struct PendingRecipe {
 
 const MERGE_CONTRACT: i32 = 33;
 const MERGE_GRACE: Duration = Duration::from_secs(30);
+/// The bar of the client may end this much before the time here.
+const EARLY: Duration = Duration::from_secs(1);
 static NEXT_MERGE_ID: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(1);
 
 impl PendingRecipe {
@@ -85,6 +94,10 @@ pub async fn dispatch(
                 && tokio::time::Instant::now() < recipe.ready_at + MERGE_GRACE
             {
                 recipe.execute_requested = true;
+                // Whoever asks early gets it once the time is up.
+                if tokio::time::Instant::now() + EARLY < recipe.ready_at {
+                    return Ok(Some(Vec::new()));
+                }
                 return finish_recipe(db, catalog, visit).await.map(Some);
             }
             Ok(Some(Vec::new()))
@@ -150,9 +163,11 @@ async fn open_merge_contract(
     if places.iter().any(|&(pocket, _)| pocket != 0) {
         return system_message("SMT_CANNOT_CONTINUE_CONTRACT", &[]).map(Some);
     }
-    let mut tools = [first, second]
-        .into_iter()
-        .filter(|item| catalog.items.mix_timing(item.template).is_some());
+    let starts = |item: &&Item| {
+        let items = &catalog.items;
+        items.mix_timing(item.template).is_some() || items.mix(item.template).is_some()
+    };
+    let mut tools = [first, second].into_iter().filter(starts);
     let tool = match (tools.next(), tools.next()) {
         (Some(tool), None) => Some((tool.template, tool.db_id)),
         _ => None,
@@ -160,11 +175,20 @@ async fn open_merge_contract(
     let Some((id, instance)) = tool else {
         return Ok(Some(Vec::new()));
     };
-    Ok(Some(
-        try_use_quest_item(db, catalog, visit, id, Some(instance), None, true)
-            .await?
-            .unwrap_or_default(),
-    ))
+    let quest = try_use_quest_item(
+        db.clone(),
+        catalog.clone(),
+        visit,
+        id,
+        Some(instance),
+        None,
+        true,
+    );
+    if let Some(frames) = quest.await? {
+        return Ok(Some(frames));
+    }
+    let begun = combining::begin(db, &catalog, visit, id, Some(instance)).await?;
+    Ok(Some(begun.unwrap_or_default()))
 }
 
 /// Adds the time that `dragged` has left to `target` and uses it up. Only an item that is bound
@@ -260,6 +284,9 @@ async fn use_configured_item(
     )
     .await?
     {
+        return Ok(Some(frames));
+    }
+    if let Some(frames) = combining::begin(db.clone(), &catalog, visit, item, id).await? {
         return Ok(Some(frames));
     }
     if let Some(frames) =
@@ -710,47 +737,14 @@ async fn try_use_quest_item(
             task,
             item_instance,
         } => {
-            let contract = native_merge.then(|| {
-                (NEXT_MERGE_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-                    & (i32::MAX as u32)) as i32
-            });
-            let opening = if let Some(id) = contract {
-                S_REQUEST_CONTRACT {
-                    SenderName: visit.character().Name.clone(),
-                    SenderId: visit.game_id(),
-                    Type: MERGE_CONTRACT,
-                    Id: id,
-                    ..Default::default()
-                }
-                .encode()?
-            } else {
-                S_START_PRODUCE {
-                    DurationMs: i64::from(duration),
-                }
-                .encode()?
-            };
-            let mut frames = vec![opening];
-            if motion != 0 {
-                let social = S_SOCIAL {
-                    Target: visit.game_id(),
-                    Animation: motion,
-                    ..Default::default()
-                }
-                .encode()?;
-                visit.broadcast_space_except(&social);
-                frames.push(social);
-            }
-            visit.contracts.pending_recipe = Some(PendingRecipe {
+            let work = Work {
                 item: item_id,
                 item_instance,
-                task,
+                task: Some(task),
                 motion,
-                zone: visit.location().0,
-                ready_at: tokio::time::Instant::now() + Duration::from_millis(u64::from(duration)),
-                contract,
-                execute_requested: false,
-            });
-            Ok(Some(frames))
+                duration_ms: duration,
+            };
+            prepare(visit, work, native_merge).map(Some)
         }
         QuestItemResult::Delivery if finishing.is_none() => Ok(Some(system_chat(
             "Bring this quest item to the NPC marked on your quest tracker.",
@@ -758,6 +752,52 @@ async fn try_use_quest_item(
         QuestItemResult::Rejected if finishing.is_none() => Ok(Some(Vec::new())),
         _ => Ok(None),
     }
+}
+
+/// Begins `work`, in the client's window for combining or with a bar alone.
+pub(super) fn prepare(
+    visit: &mut Visit,
+    work: Work,
+    by_contract: bool,
+) -> io::Result<Vec<Vec<u8>>> {
+    let contract = by_contract.then(|| {
+        (NEXT_MERGE_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed) & (i32::MAX as u32))
+            as i32
+    });
+    let opening = if let Some(id) = contract {
+        S_REQUEST_CONTRACT {
+            SenderName: visit.character().Name.clone(),
+            SenderId: visit.game_id(),
+            Type: MERGE_CONTRACT,
+            Id: id,
+            ..Default::default()
+        }
+        .encode()?
+    } else {
+        S_START_PRODUCE {
+            DurationMs: i64::from(work.duration_ms),
+        }
+        .encode()?
+    };
+    let mut frames = vec![opening];
+    if work.motion != 0 {
+        let social = S_SOCIAL {
+            Target: visit.game_id(),
+            Animation: work.motion,
+            ..Default::default()
+        }
+        .encode()?;
+        visit.broadcast_space_except(&social);
+        frames.push(social);
+    }
+    visit.contracts.pending_recipe = Some(PendingRecipe {
+        zone: visit.location().0,
+        ready_at: tokio::time::Instant::now() + Duration::from_millis(u64::from(work.duration_ms)),
+        contract,
+        execute_requested: false,
+        work,
+    });
+    Ok(frames)
 }
 
 pub(crate) async fn finish_recipe(
@@ -768,19 +808,22 @@ pub(crate) async fn finish_recipe(
     let Some(recipe) = visit.contracts.pending_recipe.take() else {
         return Ok(Vec::new());
     };
-    let result = if visit.location().0 == recipe.zone
-        && (recipe.contract.is_none() || recipe.execute_requested)
-    {
-        try_use_quest_item(
-            db,
-            catalog,
-            visit,
-            recipe.item,
-            Some(recipe.item_instance),
-            Some(recipe.task),
-            false,
-        )
-        .await?
+    let ready = visit.location().0 == recipe.zone
+        && (recipe.contract.is_none() || recipe.execute_requested);
+    let Work {
+        item,
+        item_instance,
+        task,
+        ..
+    } = recipe.work;
+    if ready && task.is_none() {
+        let (success, frames) = combining::finish(db, catalog, visit, item, item_instance).await?;
+        let mut all = finish_recipe_frames(visit, &recipe, success)?;
+        all.extend(frames);
+        return Ok(all);
+    }
+    let result = if ready {
+        try_use_quest_item(db, catalog, visit, item, Some(item_instance), task, false).await?
     } else {
         None
     };
@@ -812,7 +855,7 @@ pub(super) fn finish_recipe_frames(
     } else {
         vec![S_END_PRODUCE { Success: success }.encode()?]
     };
-    if recipe.motion != 0 {
+    if recipe.work.motion != 0 {
         let cancel = S_SOCIAL_CANCEL {
             Target: visit.game_id(),
         }

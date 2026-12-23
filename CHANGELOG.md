@@ -32,6 +32,7 @@ All notable changes to the TERA emulator. The format follows [Keep a Changelog](
 - 224 teleporters stand in 151 dungeons; most of them lead out.
 - Enhancement points (EP) from level 65 on: large monsters, Vanguard requests and items give experience, and the points buy perks that work in fights.
 - Monsters call for help with their skills, as many bosses do. Their helpers no longer pile up without end, and they leave when the fight is over.
+- Items combine outside of quests too: right-click the item that starts the recipe, for example to turn 20 Dark Shard Feedstock into an improved one.
 
 ### Changed
 - Custom catalogs have to be rebuilt; the launcher rebuilds the default one.

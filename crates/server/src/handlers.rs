@@ -5,6 +5,7 @@ pub(crate) mod boxes;
 pub(crate) mod broker;
 pub(crate) mod channels;
 pub(crate) mod coins;
+mod combining;
 pub(crate) mod companions;
 pub(crate) mod consumables;
 pub(crate) mod crafting;

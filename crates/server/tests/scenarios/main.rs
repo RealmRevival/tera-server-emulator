@@ -34,6 +34,7 @@ mod class_mechanics;
 mod class_passives;
 mod coins;
 mod combat;
+mod combining;
 mod companions;
 mod crafting;
 mod crystals;

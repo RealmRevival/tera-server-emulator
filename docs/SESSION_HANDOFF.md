@@ -2,6 +2,7 @@
 
 ## Latest changes
 
+- **2026-12-23 combining items (`handlers/combining.rs`, `inventory/combining.rs` in the database crate; catalog format 138: the launcher rebuilds it on the next start, or run `build-catalog`; terrain, collision and paths stay valid; databases keep working)**: Recipes that no quest asks for work now, by right-click or by dropping a material on the start item. About a dozen can be started today, above all the improved Dark Shard Feedstock; the others follow once their items can be had. On desktop, try 98713 with 20 of 98675.
 - **2026-12-23 nobody misses whom a quest needs (`npcs/presentation.rs`, `npcs/spawn.rs`, `npc/phases.tsv`; no catalog rebuild)**: The rules of the story people stopped quests. 2501 lost Majuel before its choice, a reward that found no room took its NPC away for good, and 50533 and 250001 could not be begun.
   - An NPC is there, whatever its rule says, for whoever has a quest that needs it at this step (talk, choice, delivery, turn-in) or may take one from it now. The ignored test `nobody_misses_whom_a_quest_of_gf_needs` asks this for every quest of GF.
   - Allies that events bring are visible to everybody in a shared dungeon again; alone and in the open world the rule decides.

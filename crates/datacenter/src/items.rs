@@ -266,6 +266,20 @@ pub struct ItemMixTiming {
     pub social: u32,
 }
 
+/// The recipe that an item starts (`ItemData@itemMixId`, `ItemMixData`). Items with amounts.
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+pub struct ItemMix {
+    pub duration_ms: u32,
+    pub social: u32,
+    /// Chance of success from 0 to 1.
+    pub chance: f64,
+    pub materials: Vec<(u32, u32)>,
+    pub result: (u32, u32),
+    /// What a failure leaves.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub failure: Option<(u32, u32)>,
+}
+
 #[derive(Default, Deserialize, Serialize)]
 pub struct ItemCatalog {
     #[serde(skip)]
@@ -280,6 +294,8 @@ pub struct ItemCatalog {
     pub(crate) cooldown_groups: HashMap<u32, u32>,
     #[serde(default, serialize_with = "serialize_ordered")]
     pub(crate) mix_timing: HashMap<u32, ItemMixTiming>,
+    #[serde(default, serialize_with = "serialize_ordered")]
+    pub(crate) mixes: HashMap<u32, ItemMix>,
     /// Passivities an equipped item grants (`ItemData@linkPassivityId`).
     #[serde(default, serialize_with = "serialize_ordered")]
     pub(crate) passivities: HashMap<u32, Vec<i32>>,
@@ -537,6 +553,7 @@ impl ItemCatalog {
                 .collect(),
             cooldown_groups: HashMap::new(),
             mix_timing: HashMap::new(),
+            mixes: HashMap::new(),
             passivities: HashMap::new(),
             enchant_profiles: HashMap::new(),
             enchant_rows: HashMap::new(),
@@ -801,6 +818,11 @@ impl ItemCatalog {
 
     pub fn cooldown_group(&self, template: u32) -> Option<u32> {
         self.cooldown_groups.get(&template).copied()
+    }
+
+    /// The recipe that using `template` starts.
+    pub fn mix(&self, template: u32) -> Option<&ItemMix> {
+        self.mixes.get(&template)
     }
 
     pub fn mix_timing(&self, template: u32) -> Option<ItemMixTiming> {

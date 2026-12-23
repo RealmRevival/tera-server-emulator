@@ -11,12 +11,14 @@ use crate::{
     BrokerItem, Document, Element, ItemCatalog, broker,
     cache::ShopCatalogItem,
     items::{
-        Crystal, CrystalPart, EquipmentCombatStats, EquipmentStats, ItemMixTiming, Recall,
+        Crystal, CrystalPart, EquipmentCombatStats, EquipmentStats, ItemMix, ItemMixTiming, Recall,
         RecallTarget, Wearers, category_slot, part_slot,
     },
 };
 
-use super::{Attributes, fields, first_child, read_position, rows, sheets, travel::Regions};
+use super::{
+    Attributes, fields, first_child, quests::Node, read_position, rows, sheets, travel::Regions,
+};
 
 #[derive(Clone, Copy, Default)]
 struct EquipmentTemplate {
@@ -26,12 +28,48 @@ struct EquipmentTemplate {
     sockets: u32,
 }
 
+/// The recipes of `ItemMixData` by their number. Without materials there is nothing to combine.
+fn item_mixes(doc: &Document) -> io::Result<HashMap<u32, ItemMix>> {
+    let amount = |node: Node<'_>, item: &str, count: &str| -> io::Result<Option<(u32, u32)>> {
+        let item = node.number::<u32>(item)?.filter(|&item| item > 0);
+        Ok(item.zip(node.number::<u32>(count)?.filter(|&count| count > 0)))
+    };
+    let mut mixes = HashMap::new();
+    for sheet in sheets(doc, "ItemMixData")? {
+        for recipe in Node::new(doc, sheet).children()? {
+            let mut materials = Vec::new();
+            for material in recipe.child("Materials")?.children()? {
+                materials.extend(amount(material, "itemId", "count")?);
+            }
+            let id = recipe.number::<u32>("itemMixId")?.filter(|&id| id > 0);
+            let result = recipe.child("Result")?;
+            let made = amount(result, "successItemId", "successCount")?;
+            let chance = recipe.number::<f64>("successRate")?.unwrap_or_default();
+            let (Some(id), Some(made), false) = (id, made, materials.is_empty() || chance <= 0.0)
+            else {
+                continue;
+            };
+            let seconds = recipe.number::<u32>("progressTime")?.unwrap_or_default();
+            mixes.entry(id).or_insert(ItemMix {
+                duration_ms: seconds.saturating_mul(1_000),
+                social: recipe.number("progressSocial")?.unwrap_or_default(),
+                chance: chance.min(1.0),
+                materials,
+                result: made,
+                failure: amount(result, "failedItemId", "failedCount")?,
+            });
+        }
+    }
+    Ok(mixes)
+}
+
 fn read_items(
     doc: &Document,
     items: &mut ItemCatalog,
     mut visit: impl FnMut(u32, &Attributes, Option<EquipmentStats>),
 ) -> io::Result<()> {
     let mut templates = HashMap::new();
+    let recipes = item_mixes(doc)?;
     let mut mixes = HashMap::new();
     rows(doc, "ItemMixData", |row| {
         let id = row.number("itemMixId");
@@ -106,6 +144,9 @@ fn read_items(
         }
         if let Some(timing) = mixes.get(&row.number("itemMixId")) {
             items.mix_timing.entry(id).or_insert(*timing);
+        }
+        if let Some(recipe) = recipes.get(&row.number("itemMixId")) {
+            items.mixes.entry(id).or_insert_with(|| recipe.clone());
         }
         let category = row.text("category");
         if !category.is_empty() {
@@ -829,6 +870,54 @@ pub(super) fn clean_tooltip(raw: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_recipe_keeps_its_chance_and_what_a_failure_leaves() {
+        use crate::runtime_extraction::combat_skills::tests::{node, tree};
+        let material = |fields: &str| node("Material", fields, Vec::new());
+        let recipe = |fields: &str, result: &str, materials| {
+            let result = node("Result", result, Vec::new());
+            node(
+                "ItemMix",
+                fields,
+                vec![result, node("Materials", "", materials)],
+            )
+        };
+        let sheet = node(
+            "ItemMixData",
+            "",
+            vec![
+                recipe(
+                    "itemMixId=1 successRate=0.25 progressTime=5 progressSocial=37",
+                    "successItemId=11 successCount=1 failedItemId=12 failedCount=2",
+                    vec![
+                        material("itemId=13 count=1"),
+                        material("itemId=14 count=20"),
+                    ],
+                ),
+                recipe(
+                    "itemMixId=2 successRate=1",
+                    "successItemId=11 successCount=1",
+                    vec![],
+                ),
+                recipe(
+                    "itemMixId=3 successRate=1",
+                    "",
+                    vec![material("itemId=13 count=1")],
+                ),
+            ],
+        );
+        let mixes = item_mixes(&tree(node("__root__", "", vec![sheet]))).unwrap();
+        let known = ItemMix {
+            duration_ms: 5_000,
+            social: 37,
+            chance: 0.25,
+            materials: vec![(13, 1), (14, 20)],
+            result: (11, 1),
+            failure: Some((12, 2)),
+        };
+        assert_eq!(mixes, HashMap::from([(1, known)]));
+    }
 
     #[test]
     fn required_classes_become_a_bit_mask() {

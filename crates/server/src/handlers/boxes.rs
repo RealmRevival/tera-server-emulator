@@ -110,7 +110,7 @@ fn on_offer(catalog: &RuntimeCatalog, visit: &Visit, item: u32) -> bool {
 
 /// Whether the character is free for the motion of a box that opens at once. It would end a skill
 /// or a stagger.
-fn is_free(visit: &Visit) -> bool {
+pub(super) fn is_free(visit: &Visit) -> bool {
     may_work(visit)
         && visit.reacting().is_none()
         && !visit.gathering.in_progress()

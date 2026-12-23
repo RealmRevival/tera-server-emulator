@@ -475,7 +475,7 @@ async fn granted_items_take_a_slot_per_full_stack_and_need_room_for_all() {
 }
 
 /// Skips every frame the server still had to send.
-async fn ping_past(client: &mut TestClient) {
+pub(super) async fn ping_past(client: &mut TestClient) {
     client
         .write(frame(opcode::C_REQUEST_GAMESTAT_PING, &[]).unwrap())
         .await;

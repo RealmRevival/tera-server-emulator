@@ -56,7 +56,7 @@ impl<'a> Node<'a> {
         })
     }
 
-    fn children(self) -> io::Result<impl Iterator<Item = Self>> {
+    pub(super) fn children(self) -> io::Result<impl Iterator<Item = Self>> {
         let children = self
             .element
             .map(|element| self.doc.children(element))

@@ -21,9 +21,25 @@ impl RuntimeCatalog {
     /// ([`Self::hands_out_anew`]).
     pub fn merchant_pays(&self, item: u32, own_price: Option<i64>) -> Option<i64> {
         let price = own_price.or_else(|| self.items.sell_price(item))?;
-        let limits = self.sale_limits.get_or_init(|| self.find_sale_limits());
+        let limits = self.sale_limits();
         (!limits.refused.contains(&item))
             .then(|| limits.asks.get(&item).map_or(price, |&ask| price.min(ask)))
+    }
+
+    fn sale_limits(&self) -> &SaleLimits {
+        self.sale_limits.get_or_init(|| self.find_sale_limits())
+    }
+
+    /// Whether `item` serves a quest alone: a task wants it used, or crafts with it and the quest
+    /// hands it out anew.
+    pub fn is_used_by_quests(&self, item: u32) -> bool {
+        let given = self.sale_limits().refused.contains(&item);
+        let mut tasks = self.quests.values().flat_map(|quest| &quest.tasks);
+        tasks.any(|task| {
+            let uses = matches!(task.kind(), TaskKind::UseItem | TaskKind::ConditionUseItem);
+            uses && task.objectives.iter().any(|goal| goal.item_id == item)
+                || given && task.crafts.iter().any(|craft| craft.tool == item)
+        })
     }
 
     /// Whether `quest` hands `item` out at its start as a present, which a character gets once.

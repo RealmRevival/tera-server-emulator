@@ -2,6 +2,7 @@
 
 pub(crate) mod boxes;
 pub(crate) mod changes;
+mod combining;
 mod crystals;
 mod dismantling;
 pub(crate) mod expansion;
@@ -20,6 +21,7 @@ use rusqlite::{Connection, OptionalExtension, Result, Row, TransactionBehavior, 
 
 use crate::Store;
 pub use boxes::OpenedBox;
+pub use combining::Combined;
 pub use crystals::Detached;
 pub use dismantling::{DismantleInput, DismantleOutcome, DismantleOutput};
 pub use expansion::{ExpandOutcome, ExpansionCost};
