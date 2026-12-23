@@ -611,6 +611,96 @@ async fn party_looting_positions_leader_changes_and_bans_reach_the_members() {
 }
 
 #[tokio::test]
+async fn a_listing_is_announced_and_pings_reach_the_party() {
+    let db = test_store(Path::new(":memory:"));
+    let clara = C_CREATE_USER {
+        Name: "Clara".into(),
+        ..Default::default()
+    };
+    assert!(db.lock().create("third", &clara).unwrap());
+    let (address, server) = host_test_world(db, Arc::default(), None, 3).await;
+    let mut alice = TestClient::connect(address, "first", 1).await;
+    let mut boris = TestClient::connect(address, "second", 2).await;
+    let mut clara = TestClient::connect(address, "third", 3).await;
+    let count = |frames: &[Vec<u8>], wanted: u16| {
+        let codes = frames.iter().map(|frame| field_u16(frame, 2).unwrap());
+        codes.filter(|&code| code == wanted).count()
+    };
+    let ping = C_SHARE_USER_PING {
+        Place: "1@2@16260.0,1253.0,-4410.0".into(),
+        Unk: 0,
+        Kind: 156,
+    };
+    // Nothing is listed, and nobody is there to see a ping.
+    alice.send(C_REQUEST_PARTY_MATCH_LINK {}).await;
+    assert_eq!(
+        alice.receive_next::<S_SYSTEM_MESSAGE>().await.Message,
+        message_id("SMT_PARTY_MATCHING_CANT_PR_NO_INFORMATION")
+    );
+    alice.send(ping.clone()).await;
+    let frames = alice.frames_so_far().await;
+    assert_eq!(count(&frames, S_SHARE_USER_PING::OPCODE), 0);
+
+    form_party(&mut alice, &mut boris, "Boris").await;
+    alice
+        .send(C_REGISTER_PARTY_INFO {
+            Message: "Bastion of Lok run".into(),
+            IsRaid: 0,
+        })
+        .await;
+    // Any member announces it, once in a while.
+    for _ in 0..3 {
+        boris.send(C_REQUEST_PARTY_MATCH_LINK {}).await;
+    }
+    boris.frames_so_far().await;
+    alice.send(C_REQUEST_PARTY_MATCH_LINK {}).await;
+    alice.frames_so_far().await;
+    let link = clara.receive_next::<S_PARTY_MATCH_LINK>().await;
+    assert_eq!((link.Name.as_str(), link.PlayerId), ("Alice", 1));
+    assert_eq!(
+        (link.Message.as_str(), link.Raid),
+        ("Bastion of Lok run", false)
+    );
+    let frames = clara.frames_so_far().await;
+    assert_eq!(count(&frames, S_PARTY_MATCH_LINK::OPCODE), 0);
+
+    boris.send(ping.clone()).await;
+    let seen = alice.receive_next::<S_SHARE_USER_PING>().await;
+    assert_eq!((seen.Place, seen.PlayerId, seen.Kind), (ping.Place, 2, 156));
+    boris.frames_so_far().await;
+    let frames = clara.frames_so_far().await;
+    assert_eq!(count(&frames, S_SHARE_USER_PING::OPCODE), 0);
+
+    // The command applies by the name of any member; the leader is asked.
+    for (name, answer) in [
+        ("Nobody", message_id("SMT_GENERAL_NOT_IN_THE_WORLD")),
+        (
+            "Boris",
+            tera_protocol::sysmsg::format("SMT_PARTYBOARD_APPLY", &[("UserName", "Alice")]),
+        ),
+    ] {
+        clara
+            .send(C_REQUEST_CONTRACT {
+                Name: name.into(),
+                Type: 5,
+                ..Default::default()
+            })
+            .await;
+        assert_eq!(
+            clara.receive_next::<S_SYSTEM_MESSAGE>().await.Message,
+            answer
+        );
+    }
+    let application = alice.receive_next::<S_OTHER_USER_APPLY_PARTY>().await;
+    assert_eq!(
+        (application.Name.as_str(), application.PlayerId),
+        ("Clara", 3)
+    );
+    drop((alice, boris, clara));
+    server.await.unwrap();
+}
+
+#[tokio::test]
 async fn party_board_lists_searches_and_carries_applications() {
     let (address, server) = start_test_world(None).await;
     let mut alice = TestClient::connect(address, "first", 1).await;

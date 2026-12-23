@@ -16,6 +16,9 @@ use crate::{
 /// `C_REPLY_THROUGH_ARBITER_CONTRACT@Answer` of a yes; 2 is a no.
 pub(crate) const ARBITER_YES: i32 = 1;
 
+/// The contract of the command that applies to a listed party by the name of a member.
+const APPLY_TYPE: i32 = 5;
+
 /// Party board (LFG) requests; `None` for other packets.
 fn board(
     players: &Players,
@@ -33,6 +36,17 @@ fn board(
         }
         opcode::C_UNREGISTER_PARTY_INFO => parties.lock().remove_listing(player)?,
         opcode::C_REQUEST_MY_PARTY_MATCH_INFO => parties.lock().my_listing(player)?,
+        opcode::C_REQUEST_PARTY_MATCH_LINK => {
+            let now = tokio::time::Instant::now();
+            parties
+                .lock()
+                .announce_listing(&players.lock(), player, now)?
+        }
+        opcode::C_SHARE_USER_PING => {
+            let ping = C_SHARE_USER_PING::decode(packet)?;
+            parties.lock().share_ping(&players.lock(), player, ping)?;
+            Vec::new()
+        }
         opcode::C_REQUEST_PARTY_MATCH_INFO => {
             let request = C_REQUEST_PARTY_MATCH_INFO::decode(packet)?;
             parties.lock().search_listings(
@@ -129,6 +143,15 @@ pub async fn dispatch(
             return Ok(Vec::new());
         }
         let request = C_REQUEST_CONTRACT::decode(packet)?;
+        if request.Type == APPLY_TYPE {
+            let Some(target) = find_player(players, request.Name.trim()) else {
+                return system_message("SMT_GENERAL_NOT_IN_THE_WORLD", &[]);
+            };
+            let mut parties = parties.lock();
+            let members = parties.members(target.id);
+            let leader = members.first().map_or(target.id, |leader| leader.id);
+            return parties.apply_to_listing(&players.lock(), player, leader);
+        }
         if request.Type != INVITE_TYPE {
             return Ok(Vec::new());
         }

@@ -8,7 +8,12 @@
 //! emulator's; the sort columns of the search request are not read yet.
 //! Joining another party or leaving the world takes a player's listing down.
 
-use std::{collections::HashMap, io};
+use std::{
+    collections::HashMap,
+    io,
+    time::Duration,
+};
+use tokio::time::Instant;
 
 use tera_protocol::{packets::*, wire::Packet};
 
@@ -19,6 +24,11 @@ use crate::{online::Online, social::system_message};
 pub(crate) const PAGE_SIZE: usize = 16;
 /// The longest goal a listing keeps, in characters.
 pub(crate) const MESSAGE_LIMIT: usize = 60;
+
+/// How long a player waits before announcing a listing again (emulator choice).
+const ANNOUNCE_PAUSE: Duration = Duration::from_secs(10);
+/// The longest place of a ping that is passed on.
+const PLACE_LIMIT: usize = 256;
 
 struct Listing {
     message: String,
@@ -43,6 +53,8 @@ pub(crate) struct Board {
     searches: HashMap<i32, Search>,
     /// Open applications: applicant to the listing's poster.
     applications: HashMap<i32, i32>,
+    /// When a player announced a listing last.
+    announced: HashMap<i32, Instant>,
 }
 
 impl Board {
@@ -97,6 +109,72 @@ impl Directory {
         let mut frames = system_message(notice, &[])?;
         frames.extend(self.my_listing(player)?);
         Ok(frames)
+    }
+
+    /// `C_REQUEST_PARTY_MATCH_LINK`: writes the listing of `player`'s party into everybody's
+    /// chat.
+    pub fn announce_listing(
+        &mut self,
+        online: &Online,
+        player: i32,
+        now: Instant,
+    ) -> io::Result<Vec<Vec<u8>>> {
+        let leader = self
+            .members(player)
+            .first()
+            .map_or(player, |first| first.id);
+        let (Some(listing), Some(poster)) = (
+            self.board.listings.get(&leader),
+            online.players.get(&leader),
+        ) else {
+            return system_message("SMT_PARTY_MATCHING_CANT_PR_NO_INFORMATION", &[]);
+        };
+        let link = S_PARTY_MATCH_LINK {
+            Name: poster.name.clone(),
+            Message: listing.message.clone(),
+            PlayerId: leader as u32,
+            Raid: listing.raid,
+            Level: poster.level,
+            ..Default::default()
+        }
+        .encode()?;
+        // Members share one pause, so that a party cannot take turns.
+        let announced = &mut self.board.announced;
+        announced.retain(|_, last| now.saturating_duration_since(*last) < ANNOUNCE_PAUSE);
+        if announced.contains_key(&leader) {
+            return Ok(Vec::new());
+        }
+        announced.insert(leader, now);
+        for reader in online.players.values() {
+            send(reader, link.clone());
+        }
+        Ok(Vec::new())
+    }
+
+    /// `C_SHARE_USER_PING`: shows the party of `player` a place.
+    pub fn share_ping(
+        &self,
+        online: &Online,
+        player: i32,
+        ping: C_SHARE_USER_PING,
+    ) -> io::Result<()> {
+        if ping.Place.chars().count() > PLACE_LIMIT {
+            return Ok(());
+        }
+        let shared = S_SHARE_USER_PING {
+            Place: ping.Place,
+            PlayerId: player as u32,
+            Unk: ping.Unk,
+            Kind: ping.Kind,
+            ..Default::default()
+        }
+        .encode()?;
+        for member in self.members(player) {
+            if let Some(member) = online.players.get(&member.id) {
+                send(member, shared.clone());
+            }
+        }
+        Ok(())
     }
 
     /// `C_UNREGISTER_PARTY_INFO`: takes `player`'s listing down.

@@ -33,6 +33,9 @@ impl SeenPlayers {
             opcode::S_OTHER_USER_APPLY_PARTY => {
                 self.add(S_OTHER_USER_APPLY_PARTY::decode(frame).map(|user| user.PlayerId));
             }
+            opcode::S_PARTY_MATCH_LINK => {
+                self.add(S_PARTY_MATCH_LINK::decode(frame).map(|link| link.PlayerId));
+            }
             opcode::S_SHOW_PARTY_MATCH_INFO => {
                 for listing in S_SHOW_PARTY_MATCH_INFO::decode(frame)
                     .into_iter()
@@ -178,6 +181,11 @@ mod tests {
                 ..Default::default()
             }
             .encode(),
+            S_PARTY_MATCH_LINK {
+                PlayerId: 10,
+                ..Default::default()
+            }
+            .encode(),
             S_SHOW_PARTY_MATCH_INFO {
                 Listings: vec![listing],
                 ..Default::default()
@@ -200,7 +208,7 @@ mod tests {
             seen.note(&frame.unwrap());
         }
         let known = (0..20).filter(|&id| seen.contains(id));
-        assert_eq!(Vec::from_iter(known), [5, 6, 7, 8]);
+        assert_eq!(Vec::from_iter(known), [5, 6, 7, 8, 10]);
         for id in 0..=SeenPlayers::MOST as u32 {
             seen.add(Ok(id));
         }
