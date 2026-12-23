@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use rusqlite::{Result, TransactionBehavior, params};
 
@@ -15,7 +15,30 @@ pub struct SavedQuest {
     pub terminal_task: Option<i32>,
 }
 
+/// When a quest was given up: at which level and on which day, as the caller counts days.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct GivenUp {
+    pub level: i32,
+    pub day: i64,
+}
+
 impl Store {
+    /// The quests the character gave up.
+    pub fn abandoned_quests(&self, owner: i32) -> Result<HashMap<i32, GivenUp>> {
+        let mut query = self.connection.prepare_cached(
+            "SELECT quest_id, level, day FROM character_abandoned_quests WHERE character_id=?1",
+        )?;
+        query
+            .query_map([owner], |row| {
+                let given_up = GivenUp {
+                    level: row.get(1)?,
+                    day: row.get(2)?,
+                };
+                Ok((row.get(0)?, given_up))
+            })?
+            .collect()
+    }
+
     pub fn hidden_tracked_quests(&self, owner: i32) -> Result<HashSet<i32>> {
         let mut query = self.connection.prepare_cached(
             "SELECT h.quest_id FROM character_hidden_quests h
@@ -157,7 +180,14 @@ impl Store {
         )
     }
 
-    pub fn abandon_quests(&mut self, owner: i32, quests: &[i32]) -> Result<Vec<i32>> {
+    /// Takes running quests out of the journal and remembers `when` that was. Returns those that
+    /// were there.
+    pub fn abandon_quests(
+        &mut self,
+        owner: i32,
+        quests: &[i32],
+        when: GivenUp,
+    ) -> Result<Vec<i32>> {
         let tx = self
             .connection
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -174,6 +204,11 @@ impl Store {
                 tx.execute(
                     "DELETE FROM character_hidden_quests WHERE character_id=?1 AND quest_id=?2",
                     params![owner, quest],
+                )?;
+                tx.execute(
+                    "INSERT OR REPLACE INTO character_abandoned_quests
+                     (character_id, quest_id, level, day) VALUES (?1, ?2, ?3, ?4)",
+                    params![owner, quest, when.level, when.day],
                 )?;
                 abandoned.push(quest);
             }
@@ -222,5 +257,37 @@ impl Store {
         )?;
         tx.commit()?;
         Ok(true)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_quest_counts_as_given_up_until_it_is_taken_again_or_the_character_goes() {
+        let mut store = Store::open(std::path::Path::new(":memory:")).unwrap();
+        let request = tera_protocol::packets::C_CREATE_USER {
+            Name: "Alice".into(),
+            ..Default::default()
+        };
+        assert!(store.create("first", &request).unwrap());
+        let owner = store.list("first").unwrap()[0].Id;
+        let start = QuestStart {
+            id: 7,
+            step: 1,
+            target_count: 1,
+        };
+        let when = GivenUp { level: 5, day: 9 };
+        assert!(store.accept_quest(owner, start).unwrap());
+        // Only what was in the journal counts.
+        let gone = store.abandon_quests(owner, &[7, 8], when).unwrap();
+        assert_eq!(gone, [7]);
+        assert_eq!(store.abandoned_quests(owner).unwrap(), [(7, when)].into());
+        assert!(store.accept_quest(owner, start).unwrap());
+        assert!(store.abandoned_quests(owner).unwrap().is_empty());
+        store.abandon_quests(owner, &[7], when).unwrap();
+        assert!(store.delete("first", owner).unwrap());
+        assert!(store.abandoned_quests(owner).unwrap().is_empty());
     }
 }

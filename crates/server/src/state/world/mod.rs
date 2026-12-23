@@ -352,6 +352,10 @@ pub struct QuestSession {
     pub hidden_tracked: HashSet<i32>,
     /// Quests the player abandoned since the login.
     pub(crate) abandoned: HashSet<i32>,
+    /// Every quest the character ever abandoned.
+    pub(crate) given_up: std::collections::HashMap<i32, tera_database::GivenUp>,
+    /// The player has read that quests wait for room in the journal.
+    pub(crate) told_of_full_journal: bool,
     /// The level or the gear changed, so other quests may be open now.
     pub(crate) conditions_changed: bool,
     /// The last quest journal read, reused until the store's journal version changes.
@@ -622,6 +626,10 @@ impl Visit {
                 .passivity_cooldowns(id)
                 .inspect_err(|_| store.release(id))
                 .map_err(io::Error::other)?;
+            let given_up = store
+                .abandoned_quests(id)
+                .inspect_err(|_| store.release(id))
+                .map_err(io::Error::other)?;
             let cooldowns = store
                 .skill_cooldowns(id)
                 .inspect_err(|_| store.release(id))
@@ -696,6 +704,8 @@ impl Visit {
                     timed: Vec::new(),
                     hidden_tracked: hidden_tracked_quests,
                     abandoned: HashSet::new(),
+                    given_up,
+                    told_of_full_journal: false,
                     conditions_changed: false,
                     journal: crate::quests::JournalCache::new(store.journal_version()),
                 },

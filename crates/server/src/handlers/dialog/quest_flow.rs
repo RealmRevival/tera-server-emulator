@@ -25,7 +25,7 @@ pub(crate) async fn start_quest(
     match accept_quest(db.clone(), &catalog, visit, quest_id, origin).await? {
         Accepted::Taken => {}
         Accepted::NotOffered => return Ok(None),
-        Accepted::Full => return starts::journal_full(true).map(Some),
+        Accepted::Full => return starts::journal_full().map(Some),
     }
     let changes = territory::apply(db.clone(), catalog.clone(), visit, None).await?;
     let mut advanced = vec![quest_id];
@@ -316,7 +316,7 @@ pub(super) async fn complete_quest(
     {
         frames.push(journal::completed_missions(db.clone(), catalog.clone(), visit).await?);
     }
-    frames.extend(starts::journal_full(full)?);
+    frames.extend(starts::others_wait(visit, full)?);
     frames
         .extend(journal::changed(db.clone(), catalog.clone(), visit, accepted, Vec::new()).await?);
     frames.extend(refresh_markers(db.clone(), catalog.clone(), visit).await?);

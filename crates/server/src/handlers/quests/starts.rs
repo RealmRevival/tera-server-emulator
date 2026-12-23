@@ -9,7 +9,7 @@ use std::{
     sync::Arc,
 };
 
-use tera_database::{QuestItemChange, QuestItemMode, QuestStart, SavedQuest, Store};
+use tera_database::{GivenUp, QuestItemChange, QuestItemMode, QuestStart, SavedQuest, Store};
 use tera_datacenter::{Applicant, JournalQuest, RuntimeCatalog};
 
 use crate::{
@@ -76,8 +76,12 @@ pub(crate) fn places_left(
 pub(crate) struct Seeker {
     pub who: Applicant,
     pub zone: i32,
-    /// Quests abandoned since the login, which must not force themselves back.
+    /// The day, which begins with that of the Vanguard requests.
+    day: i64,
+    /// Quests abandoned since the login.
     abandoned: HashSet<i32>,
+    /// All quests that were ever abandoned.
+    given_up: HashMap<i32, GivenUp>,
 }
 
 impl Seeker {
@@ -85,7 +89,25 @@ impl Seeker {
         Self {
             who: visit.applicant(),
             zone: visit.location().0,
+            day: today(visit),
             abandoned: visit.quest.abandoned.clone(),
+            given_up: visit.quest.given_up.clone(),
+        }
+    }
+
+    /// Whether `quest` was given up and must not force itself back (an emulator choice). Who has a
+    /// giver to ask gets it from there. Without one, a mission comes back at the next login, since
+    /// the story must not get lost, and any other quest with a new level or on the next day.
+    fn is_rid_of(&self, catalog: &RuntimeCatalog, quest: &JournalQuest) -> bool {
+        let Some(given_up) = self.given_up.get(&quest.quest_id) else {
+            return false;
+        };
+        if catalog.giver_stands_outside(quest) {
+            true
+        } else if quest.is_mission {
+            self.abandoned.contains(&quest.quest_id)
+        } else {
+            self.who.level <= given_up.level && self.day <= given_up.day
         }
     }
 }
@@ -106,10 +128,12 @@ pub(crate) fn due<'a>(
             known.get(&id).copied()
         }
     });
-    // A class that begins elsewhere has those of the first maps behind it, in old saves too.
+    // A class that begins elsewhere has the first maps behind it, also where an old save does not
+    // say so. A character of an older release that plays them goes on with them.
     let behind = tera_assets::quests_finished_at_creation(seeker.who.class);
+    let plays_them = rows.iter().any(|row| behind.contains(&row.id));
     quests.retain(|quest| {
-        !seeker.abandoned.contains(&quest.quest_id) && !behind.contains(&quest.quest_id)
+        (plays_them || !behind.contains(&quest.quest_id)) && !seeker.is_rid_of(catalog, quest)
     });
     let mut room = places_left(catalog, rows, completing);
     let wanted = quests.len();
@@ -122,10 +146,20 @@ pub(crate) fn due<'a>(
     (quests, full)
 }
 
-/// What to tell a player for whom quests wait because its journal is full.
-pub(crate) fn journal_full(full: bool) -> io::Result<Vec<Vec<u8>>> {
-    if full {
-        system_message("SMT_QUEST_COUNT_MAX", &[])
+/// The day at which `visit` is.
+pub(crate) fn today(visit: &Visit) -> i64 {
+    crate::game::ep::day(visit.clock.now())
+}
+
+/// Tells a player that its journal is full.
+pub(crate) fn journal_full() -> io::Result<Vec<Vec<u8>>> {
+    system_message("SMT_QUEST_COUNT_MAX", &[])
+}
+
+/// Tells a player once a session that quests wait because its journal is full.
+pub(crate) fn others_wait(visit: &mut Visit, full: bool) -> io::Result<Vec<Vec<u8>>> {
+    if full && !std::mem::replace(&mut visit.quest.told_of_full_journal, true) {
+        journal_full()
     } else {
         Ok(Vec::new())
     }
@@ -176,11 +210,45 @@ pub(crate) async fn settle(
             .quest(id)
             .is_some_and(|quest| !quest.starting_items.is_empty())
     });
-    let mut frames = journal_full(full)?;
+    let mut frames = others_wait(visit, full)?;
     frames.extend(journal::changed(db.clone(), catalog.clone(), visit, begun, Vec::new()).await?);
     if items {
         frames.extend(inventory::initial(db.clone(), catalog.clone(), visit).await?);
     }
     frames.extend(dialog::refresh_markers(db, catalog, visit).await?);
     Ok(frames)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A quest nobody hands out that was given up comes back on the next day or with a new level.
+    #[test]
+    fn a_quest_that_was_given_up_leaves_the_player_alone_for_a_day() {
+        let directory = tempfile::tempdir().unwrap();
+        let quests =
+            r#"[{"QuestId":7,"IsMission":false,"StartsItself":true,"Tasks":[{"Id":1,"Kind":1}]}]"#;
+        std::fs::write(directory.path().join("quests.json"), quests).unwrap();
+        let catalog = RuntimeCatalog::from_cache(directory.path()).unwrap();
+        let begins = |level, day, given_up: Option<GivenUp>| {
+            let seeker = Seeker {
+                who: Applicant {
+                    level,
+                    class: 0,
+                    race: 0,
+                    item_level: 0.0,
+                },
+                zone: 5,
+                day,
+                abandoned: HashSet::new(),
+                given_up: given_up.map(|when| (7, when)).into_iter().collect(),
+            };
+            due(&catalog, &seeker, &[], None).0.len() == 1
+        };
+        let when = Some(GivenUp { level: 70, day: 9 });
+        assert!(begins(70, 9, None));
+        assert!(!begins(70, 9, when));
+        assert!(begins(70, 10, when) && begins(71, 9, when));
+    }
 }

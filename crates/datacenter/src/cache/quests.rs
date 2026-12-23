@@ -185,6 +185,18 @@ impl RuntimeCatalog {
     }
 
     /// Whether the monsters of every abnormality task have a skill that gives the mark.
+    /// Whether the giver of `quest` stands on a map that is no dungeon, so that everybody can ask
+    /// for the quest again.
+    pub fn giver_stands_outside(&self, quest: &JournalQuest) -> bool {
+        let Some(giver) = quest.start_npc else {
+            return false;
+        };
+        let placed = self.combat.all_spawns();
+        placed
+            .filter(|(zone, _)| tera_assets::dungeon_place(*zone).is_none())
+            .any(|(_, spawn)| spawn.npc == giver)
+    }
+
     pub(super) fn marks_can_come(&self, quest: &JournalQuest) -> bool {
         let marks = quest.tasks().iter().flat_map(|task| task.marks());
         marks.into_iter().all(|(npc, mark)| {
