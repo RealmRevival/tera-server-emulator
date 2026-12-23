@@ -74,8 +74,8 @@ impl Storefront {
     }
 
     /// What the merchant asks for `item`, or pays for it by its own configuration, never more
-    /// than it asks. What it pays for everything else is
-    /// [`RuntimeCatalog::merchant_pays`](crate::RuntimeCatalog::merchant_pays).
+    /// than it asks. [`RuntimeCatalog::merchant_pays`](crate::RuntimeCatalog::merchant_pays) sets
+    /// the limits for it and knows what merchants pay for everything else.
     pub fn price(&self, item: u32, buying: bool) -> Option<u32> {
         let offer = self.offers.iter().find(|offer| offer.item_id == item)?;
         let price = if buying {

@@ -163,6 +163,7 @@ tables! {
     CLASS_CONFINEMENT => "area/class_confinement.tsv",
     CLASS_LEVELS => "progression/class_levels.tsv",
     CREATION => "progression/creation.tsv",
+    STARTING_KIT => "progression/starting_kit.tsv",
     FINISHED_AT_CREATION => "quest/finished_at_creation.tsv",
     DISMANTLE_RANDOM => "progression/dismantle_random.tsv",
     ENCHANTING => "progression/enchanting.tsv",

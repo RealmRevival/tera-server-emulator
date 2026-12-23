@@ -455,12 +455,11 @@ impl Store {
         Ok(true)
     }
 
-    /// Seeds a new character's bag with the starting creation items: 20 minor HP and 20
-    /// minor MP potions; Reapers start with their own potions and three extra items.
+    /// Fills a new character's bag (`progression/starting_kit.tsv`). Everything is bound:
+    /// characters are free, so what they begin with must not be worth anything to others.
     pub fn ensure_starter_items(&mut self, owner: i32, class: i32) -> Result<()> {
-        const DEFAULT: &[(u32, u32)] = &[(6550, 20), (6560, 20)];
-        const REAPER: &[(u32, u32)] = &[(6551, 20), (6561, 20), (362, 10), (391, 3), (200999, 5)];
-        let items = if class == 8 { REAPER } else { DEFAULT };
+        let kit = tera_assets::starting_kit(class).iter();
+        let items = kit.filter(|own| own.worn_slot == 0);
         let tx = self
             .connection
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -471,11 +470,12 @@ impl Store {
             |row| row.get(0),
         )?;
         if !seeded {
-            for (slot, (item, amount)) in items.iter().enumerate() {
+            for (slot, own) in items.enumerate() {
                 tx.execute(
-                    "INSERT INTO inventory_items (character_id, item_id, container, slot, amount)
-                     VALUES (?1, ?2, 0, ?3, ?4)",
-                    params![owner, item, slot as i32, amount],
+                    "INSERT INTO inventory_items
+                     (character_id, item_id, container, slot, amount, soulbound)
+                     VALUES (?1, ?2, 0, ?3, ?4, 1)",
+                    params![owner, own.item, slot as i32, own.amount],
                 )?;
             }
         }
@@ -487,33 +487,24 @@ impl Store {
     }
 
     pub fn ensure_starter_equipment(&mut self, owner: i32, class: i32) -> Result<()> {
-        let (weapon, body, gloves, boots) = match class {
-            0 => (10001u32, 15004u32, 15005u32, 15006u32), // Warrior
-            1 => (10002, 15001, 15002, 15003),             // Lancer
-            2 => (10003, 15004, 15005, 15006),             // Slayer
-            3 => (10004, 15001, 15002, 15003),             // Berserker
-            4 => (10005, 15007, 15008, 15009),             // Sorcerer
-            5 => (10006, 15004, 15005, 15006),             // Archer
-            6 => (10007, 15007, 15008, 15009),             // Priest
-            7 => (10008, 15007, 15008, 15009),             // Mystic
-            8 => (80396, 80397, 80398, 80399),             // Reaper
-            9 => (55005, 15001, 15002, 15003),             // Gunner
-            10 => (82005, 15001, 15002, 15003),            // Brawler
-            11 => (58171, 15007, 15008, 15009),            // Ninja
-            12 => (59053, 15004, 15005, 15006),            // Valkyrie (Glaiver)
-            _ => (10001, 15004, 15005, 15006),
-        };
         let tx = self
             .connection
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        tx.execute(
-            "WITH gear(item_id, slot) AS (VALUES (?2, 1), (?3, 3), (?4, 4), (?5, 5))
-             INSERT INTO inventory_items (character_id, item_id, container, slot, amount, soulbound)
-             SELECT ?1, item_id, 14, slot, 1, 1 FROM gear
-             WHERE NOT EXISTS (SELECT 1 FROM equipment_seeded WHERE character_id = ?1)
-               AND NOT EXISTS (SELECT 1 FROM inventory_items WHERE character_id = ?1 AND container = 14)",
-            params![owner, weapon, body, gloves, boots],
+        let seeded: bool = tx.query_row(
+            "SELECT EXISTS (SELECT 1 FROM equipment_seeded WHERE character_id = ?1)
+                 OR EXISTS (SELECT 1 FROM inventory_items WHERE character_id = ?1 AND container = 14)",
+            [owner],
+            |row| row.get(0),
         )?;
+        let kit = tera_assets::starting_kit(class).iter();
+        for own in kit.filter(|own| own.worn_slot > 0 && !seeded) {
+            tx.execute(
+                "INSERT INTO inventory_items
+                 (character_id, item_id, container, slot, amount, soulbound)
+                 VALUES (?1, ?2, 14, ?3, ?4, 1)",
+                params![owner, own.item, own.worn_slot, own.amount],
+            )?;
+        }
         tx.execute(
             "INSERT OR IGNORE INTO equipment_seeded (character_id) VALUES (?1)",
             [owner],

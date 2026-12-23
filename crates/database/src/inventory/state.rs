@@ -82,6 +82,12 @@ impl Item {
         self.is_common() && self.ends_at.is_none()
     }
 
+    /// Whether every new character has this item. Such copies bring neither gold nor materials,
+    /// or creating characters would.
+    pub fn is_from_starting_kit(&self) -> bool {
+        self.soulbound && tera_assets::is_starting_item(self.template)
+    }
+
     /// Whether at most an end sets the item apart from others of its kind.
     fn is_common(&self) -> bool {
         self.enchant == 0 && !self.soulbound && !self.stateful
@@ -494,7 +500,7 @@ mod tests {
     }
 
     #[test]
-    fn a_sale_takes_everything_on_the_gear_but_a_payment_spares_crystals() {
+    fn crystals_are_never_sold_or_used_up_with_their_gear() {
         let sale = |db: &mut Store, id| {
             let stack = SaleStack {
                 container: Container::Inventory,
@@ -506,27 +512,33 @@ mod tests {
             db.commit_storefront(1, &[], &[stack], 5).unwrap()
         };
         let (mut db, id) = store(&socketed());
+        assert!(!sale(&mut db, id));
+        assert_eq!(db.money(1).unwrap(), 100_000);
         // A material or quest item: the plain sword goes, the one with crystals stays.
         assert_eq!(db.amount_in_bag(1, SWORD).unwrap(), 1);
         assert!(db.exchange(1, &[(SWORD, -2)], 0).unwrap().is_none());
         assert!(db.exchange(1, &[(SWORD, -1)], 0).unwrap().is_some());
         assert_eq!(db.items(1, Container::Inventory).unwrap()[0].db_id, id);
-        // Sold, its crystals and options are gone with it.
-        assert!(sale(&mut db, id));
-        assert!(!sale(&mut db, id));
-        assert_eq!(db.money(1).unwrap(), 100_005);
-        for table in ["item_crystals", "item_options", "item_traits"] {
-            let count = format!("SELECT COUNT(*) FROM {table} WHERE instance=?1");
-            let left = db.connection.query_row(&count, [id], |row| row.get(0));
-            assert_eq!(left, Ok(0_i64), "{table}");
-        }
 
         // Options end with their item, but a plain one is taken first.
         let (mut db, id) = store(&rolled());
         assert!(db.exchange(1, &[(SWORD, -1)], 0).unwrap().is_some());
         assert_eq!(db.items(1, Container::Inventory).unwrap()[0].db_id, id);
+        // A saved gear set forgets the sword once it is sold, not before.
+        db.connection
+            .execute("INSERT INTO equipment_presets VALUES (1,1,1,?1)", [id])
+            .unwrap();
+        let count = |db: &Store, table: &str| -> i64 {
+            let count = format!("SELECT COUNT(*) FROM {table} WHERE instance=?1");
+            let left = db.connection.query_row(&count, [id], |row| row.get(0));
+            left.unwrap()
+        };
+        assert_eq!(count(&db, "equipment_presets"), 1);
         assert!(sale(&mut db, id));
         assert_eq!(db.money(1).unwrap(), 100_005);
+        for table in ["equipment_presets", "item_options", "item_traits"] {
+            assert_eq!(count(&db, table), 0, "{table}");
+        }
     }
 
     #[test]

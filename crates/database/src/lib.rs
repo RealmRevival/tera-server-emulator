@@ -574,6 +574,21 @@ mod tests {
             4
         );
         assert_eq!(db.items(priest_id, Container::Equipment).unwrap().len(), 0);
+        // What every character begins with is bound, also the potions of a Reaper.
+        db.ensure_starter_items(priest_id, 8).unwrap();
+        for owner in [berserker_id, priest_id] {
+            let bag = db.items(owner, Container::Inventory).unwrap();
+            assert!(bag.iter().all(crate::Item::is_from_starting_kit));
+        }
+        let kit = db.items(priest_id, Container::Inventory).unwrap();
+        let kit: Vec<_> = kit
+            .iter()
+            .map(|item| (item.template, item.amount))
+            .collect();
+        assert_eq!(
+            kit,
+            [(6551, 20), (6561, 20), (362, 10), (391, 3), (200999, 5)]
+        );
     }
 
     #[test]

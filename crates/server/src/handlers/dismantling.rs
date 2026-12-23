@@ -390,6 +390,7 @@ fn check(catalog: &RuntimeCatalog, item: &Item, amount: u32) -> Result<(), Refus
         || amount > item.amount
         || (amount > 1 && catalog.items.max_stack(item.template) == 1)
         || !catalog.items.is_destroyable(item.template)
+        || item.is_from_starting_kit()
     {
         return Err(not_dismantlable());
     }

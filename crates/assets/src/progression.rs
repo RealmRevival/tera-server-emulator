@@ -46,6 +46,39 @@ pub fn creation(class: i32) -> Option<Creation> {
         .copied()
 }
 
+/// Something a new character has.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct StartingItem {
+    /// The equipment slot it is worn in; 0 for the bag.
+    pub worn_slot: u32,
+    pub item: u32,
+    pub amount: u32,
+}
+
+/// What a new character of `class` has (`progression/starting_kit.tsv`).
+pub fn starting_kit(class: i32) -> &'static [StartingItem] {
+    static TABLE: OnceLock<HashMap<i32, Vec<StartingItem>>> = OnceLock::new();
+    TABLE
+        .get_or_init(|| {
+            let mut table: HashMap<i32, Vec<StartingItem>> = HashMap::new();
+            for row in rows(crate::tables::STARTING_KIT) {
+                table.entry(row.get(0)).or_default().push(StartingItem {
+                    worn_slot: row.get(1),
+                    item: row.get(2),
+                    amount: row.get(3),
+                });
+            }
+            table
+        })
+        .get(&class)
+        .map_or(&[], Vec::as_slice)
+}
+
+/// Whether characters of some class begin with `item`.
+pub fn is_starting_item(item: u32) -> bool {
+    (0..13).any(|class| starting_kit(class).iter().any(|own| own.item == item))
+}
+
 /// `StatByLevel.expNeeded` is cumulative.
 /// Index zero is the starting XP at level one.
 fn xp_thresholds() -> &'static [i64] {

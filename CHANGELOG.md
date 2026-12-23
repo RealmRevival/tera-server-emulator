@@ -33,6 +33,7 @@ All notable changes to the TERA emulator. The format follows [Keep a Changelog](
 - A skill that strikes several targets deals less to each: 80% with two, 70% with three, 57.5% with five. One target takes the same as before.
 - Cooldowns go on after a logout instead of being gone.
 - Fashion Shop Coins no longer buy a Pearl, since costumes from the store are free.
+- What new characters begin with is bound to them.
 
 ### Fixed
 - "Reset all instances" no longer gives back the dungeon entries of the day.

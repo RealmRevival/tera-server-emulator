@@ -1,0 +1,311 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
+use super::*;
+
+#[test]
+fn merchants_pay_the_price_of_the_client_unless_it_makes_money_from_nothing() {
+    let quest = |tasks: &str, start: u32| {
+        format!(
+            r#"{{"QuestId":{start},"IsMission":false,"StartingItems":[{{"ItemId":{start},"Amount":1}}],"Tasks":[{tasks}]}}"#
+        )
+    };
+    let items = serde_json::from_str(
+        r#"{"equipment":{},"categories":{},"cooldowns":{},"untradable":[13],"sell_prices":
+            {"1":180,"2":0,"3":70,"4":70,"5":70,"10":100,"11":100,"12":100,"13":100,"14":100,"15":100}}"#,
+    )
+    .unwrap();
+    let store = r#"[{"TemplateId":3,"Name":"Free","Price":900}]"#;
+    // 11 is a present, 12 is needed by its quest, 13 cannot be passed on, 14 comes from a task
+    // that also looks at 15.
+    let quests = [
+        quest(
+            r#"{"Id":1,"Kind":2,"Objectives":[{}],"ConsumedItems":[{"ItemId":15,"Amount":1}],
+            "GrantedItems":[{"ItemId":14,"Amount":1},{"ItemId":15,"Amount":1}]}"#,
+            11,
+        ),
+        quest(r#"{"Id":1,"Kind":2,"Objectives":[{"ItemId":12}]}"#, 12),
+        quest(r#"{"Id":1,"Kind":2,"Objectives":[{}]}"#, 13),
+    ];
+    let shop = r#"{"Name":"Shop","ZoneId":5,"Position":[0,0,0],"Radius":9,"Offers":[
+        {"ItemId":4,"BuyPrice":60},{"ItemId":5,"BuyPrice":80},{"ItemId":6,"BuyPrice":80}]}"#;
+    let quests: Vec<JournalQuest> = quests
+        .iter()
+        .map(|quest| serde_json::from_str(quest).unwrap())
+        .collect();
+    let catalog = RuntimeCatalog {
+        items,
+        shop_items: serde_json::from_str(store).unwrap(),
+        quests: quests
+            .into_iter()
+            .map(|quest| (quest.quest_id, quest))
+            .collect(),
+        storefronts: vec![serde_json::from_str(shop).unwrap()],
+        ..Default::default()
+    };
+    let pays = |item| catalog.merchant_pays(item, None);
+    assert_eq!(
+        [pays(1), pays(2), pays(10)],
+        [Some(180), Some(0), Some(100)]
+    );
+    // Never more than a merchant asks; nothing the client does not let players sell.
+    assert_eq!(
+        [pays(4), pays(5), pays(6), pays(7)],
+        [Some(60), Some(70), None, None]
+    );
+    // The native store gives 3 away.
+    assert_eq!(pays(3), None);
+    assert_eq!(
+        [pays(11), pays(12), pays(13), pays(14), pays(15)],
+        [Some(100), None, None, None, Some(100)]
+    );
+    // A merchant of the local rules has prices of its own, within the same limits.
+    let own = |item| catalog.merchant_pays(item, Some(65));
+    assert_eq!([own(1), own(7), own(4)], [Some(65), Some(65), Some(60)]);
+    assert_eq!([own(3), own(14)], [None, None]);
+}
+
+/// Turns items into others, for `price` in copper. Amounts are averages.
+#[derive(Clone, Debug)]
+struct Exchange {
+    by: String,
+    price: f64,
+    takes: Vec<(u32, f64)>,
+    gives: Vec<(u32, f64)>,
+}
+
+/// Exchanges that begin with one `item`. More than one material belongs into [`recipes`].
+fn exchanges_of(catalog: &RuntimeCatalog, item: u32) -> Vec<Exchange> {
+    let mut found = Vec::new();
+    let mut add = |by: &str, price: f64, takes: Vec<(u32, f64)>, gives: Vec<(u32, f64)>| {
+        let by = format!("{by} {item}");
+        found.push(Exchange {
+            by,
+            price,
+            takes,
+            gives,
+        });
+    };
+    if let Some(known) = catalog.item_box(item) {
+        let average = |&(good, least, most): &GoodRange| (good, f64::from(least + most) / 2.0);
+        let mut seen = Vec::new();
+        for (class, race, gender) in openers() {
+            let opener = Opener {
+                class,
+                race,
+                gender,
+            };
+            let BoxContents::Known { fixed, draws } = catalog.box_contents(item, opener) else {
+                continue;
+            };
+            let mut gives: Vec<_> = fixed.iter().map(average).collect();
+            for draw in &draws {
+                let goods = draw.goods.iter().map(average);
+                gives.extend(goods.map(|(good, amount)| (good, amount * draw.chance)));
+            }
+            if seen.contains(&gives) {
+                continue;
+            }
+            seen.push(gives.clone());
+            if known.keys.is_empty() {
+                add("open", 0.0, vec![(item, 1.0)], gives);
+            } else {
+                for &key in &known.keys {
+                    add("unlock", 0.0, vec![(item, 1.0), (key, 1.0)], gives.clone());
+                }
+            }
+        }
+    }
+    for (good, price) in tera_assets::token_offers(item) {
+        add(
+            "trade in",
+            0.0,
+            vec![(item, f64::from(price))],
+            vec![(good, 1.0)],
+        );
+    }
+    // Enchanted as far as it goes; what the way there costs on average, without the levels that
+    // failures take away.
+    let (mut price, mut takes) = (0.0, vec![(item, 1.0)]);
+    let row = catalog.items.enchant_row(item);
+    for enchant in 0..=row.map_or(0, |(_, most)| most) {
+        if let Some(rule) = catalog.decomposition(item) {
+            let fixed = rule.fixed_at(enchant);
+            let fixed = fixed.map(|output| (output.item_id, f64::from(output.amount)));
+            let random = tera_assets::dismantle_random_outputs(rule.id, enchant).iter();
+            let random = random.map(|output| {
+                let amount = f64::from(output.min + output.max) / 2.0;
+                (output.item_id, output.probability * amount)
+            });
+            let gives: Vec<_> = fixed.chain(random).collect();
+            if !gives.is_empty() {
+                add(
+                    &format!("dismantle +{enchant}"),
+                    price,
+                    takes.clone(),
+                    gives,
+                );
+            }
+        }
+        if let Some(evolution) = tera_assets::evolution(item, enchant) {
+            let mut takes = takes.clone();
+            takes.extend(
+                evolution
+                    .materials
+                    .iter()
+                    .map(|&(id, n)| (id, f64::from(n))),
+            );
+            let gives = vec![(evolution.result_id, 1.0)];
+            add(
+                &format!("evolve +{enchant}"),
+                price + evolution.price as f64,
+                takes,
+                gives,
+            );
+        }
+        let step = row.and_then(|(row, _)| tera_assets::enchant_step(row, enchant));
+        let Some(step) = step.filter(|step| step.chance > 0.0) else {
+            break;
+        };
+        let tries = 1.0 / f64::from(step.chance.min(1.0));
+        price += step.price as f64 * tries;
+        takes.extend(
+            step.materials
+                .iter()
+                .map(|&(id, n)| (id, f64::from(n) * tries)),
+        );
+    }
+    found
+}
+
+/// Every class, race and gender index.
+fn openers() -> impl Iterator<Item = (i32, i32, i32)> {
+    (0..13 * 6 * 2).map(|n| (n % 13, n / 13 % 6, n / 78))
+}
+
+/// Exchanges of several materials that players can repeat. There are none on this server yet;
+/// what crafts items adds its recipes here, with their average yield, criticals included.
+fn recipes(_: &RuntimeCatalog) -> Vec<Exchange> {
+    Vec::new()
+}
+
+/// Everything that brings more gold than it costs. `costs` begins with what items cost that can
+/// be had as often as wanted; whoever gets a `bound` item for nothing can use it, but not sell it.
+fn machines(
+    pays: impl Fn(u32) -> f64,
+    exchanges_of: impl Fn(u32) -> Vec<Exchange>,
+    mut exchanges: Vec<Exchange>,
+    mut costs: HashMap<u32, f64>,
+    bound: &HashSet<u32>,
+) -> Vec<String> {
+    let cost = |costs: &HashMap<u32, f64>, &(item, amount): &(u32, f64)| {
+        let free = bound.contains(&item).then_some(0.0);
+        Some(amount * free.or_else(|| costs.get(&item).copied())?)
+    };
+    let total = |costs: &HashMap<u32, f64>, exchange: &Exchange| {
+        let takes = exchange.takes.iter().map(|taken| cost(costs, taken));
+        Some(exchange.price + takes.sum::<Option<f64>>()?)
+    };
+    let mut expanded = HashSet::new();
+    // What an item costs at least, over any number of exchanges.
+    for round in 0.. {
+        assert!(round < 60, "some exchange multiplies its own materials");
+        let known: Vec<_> = costs.keys().chain(bound).copied().collect();
+        let mut changed = false;
+        for item in known {
+            if expanded.insert(item) {
+                exchanges.extend(exchanges_of(item));
+                changed = true;
+            }
+        }
+        for exchange in &exchanges {
+            let Some(total) = total(&costs, exchange) else {
+                continue;
+            };
+            for &(good, amount) in exchange.gives.iter().filter(|(_, amount)| *amount > 0.0) {
+                let each = total / amount;
+                if costs.get(&good).is_none_or(|&known| each < known - 1e-6) {
+                    costs.insert(good, each);
+                    changed = true;
+                }
+            }
+        }
+        if !changed {
+            break;
+        }
+    }
+    let mut found: Vec<_> = costs
+        .iter()
+        .filter(|&(&item, &cost)| pays(item) > cost + 1e-6)
+        .map(|(&item, cost)| format!("{item} costs {cost} and sells for {}", pays(item)))
+        .collect();
+    // Goods of one exchange that only together bring more than it costs.
+    for exchange in &exchanges {
+        let brings: f64 = exchange
+            .gives
+            .iter()
+            .map(|&(good, amount)| amount * pays(good))
+            .sum();
+        if let Some(total) = total(&costs, exchange).filter(|total| brings > total + 1e-6) {
+            found.push(format!("{} costs {total} and brings {brings}", exchange.by));
+        }
+    }
+    found.sort();
+    found
+}
+
+#[test]
+fn a_recipe_that_pays_on_average_is_found() {
+    // A jewel for 11 of 100 copper that sells for 1,000, and five of them on a critical.
+    let found = |critical: f64, bound: &[u32]| {
+        let recipe = Exchange {
+            by: "craft".into(),
+            price: 100.0,
+            takes: vec![(1, 10.0)],
+            gives: vec![(2, 1.0 + 4.0 * critical)],
+        };
+        let pays = |item| if item == 2 { 1_000.0 } else { 0.0 };
+        let bound = bound.iter().copied().collect();
+        machines(
+            pays,
+            |_| Vec::new(),
+            vec![recipe],
+            [(1, 100.0)].into(),
+            &bound,
+        )
+    };
+    assert_eq!(found(0.02, &[]), Vec::<String>::new());
+    assert!(!found(0.03, &[]).is_empty());
+    // Something every character begins with costs nothing, and does not count when sold itself.
+    assert!(!found(0.0, &[1]).is_empty());
+    assert_eq!(found(0.0, &[2]), Vec::<String>::new());
+}
+
+#[test]
+#[ignore = "reads the runtime catalog of the client"]
+fn nothing_free_or_cheaper_turns_into_gold_in_the_client_catalog() {
+    let path = std::env::var_os("TERA_TEST_CATALOG").map(std::path::PathBuf::from);
+    let path = path.unwrap_or_else(|| "../../data/game_data".into());
+    let catalog = RuntimeCatalog::from_cache(&path).unwrap();
+    assert!(catalog.items.sell_prices.len() > 27_000);
+    // A Diamond at the price of the client.
+    assert_eq!(catalog.merchant_pays(369, None), Some(100_000_000));
+
+    let limits = catalog.find_sale_limits();
+    let asks = limits.asks.iter().map(|(&item, &ask)| (item, ask as f64));
+    let costs = asks
+        .chain(limits.refused.iter().map(|&item| (item, 0.0)))
+        .collect();
+    let kit: HashSet<u32> = (0..13)
+        .flat_map(tera_assets::starting_kit)
+        .map(|own| own.item)
+        .collect();
+    let pays = |item| catalog.merchant_pays(item, None).unwrap_or(0) as f64;
+    let ways = |item| {
+        let mut ways = exchanges_of(&catalog, item);
+        // The bound copies of a starting kit cannot be dismantled either.
+        ways.retain(|way| !kit.contains(&item) || !way.by.starts_with("dismantle"));
+        ways
+    };
+    let found = machines(pays, ways, recipes(&catalog), costs, &kit);
+    assert!(found.is_empty(), "{}: {found:#?}", found.len());
+}
