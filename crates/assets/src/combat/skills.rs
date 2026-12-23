@@ -153,6 +153,34 @@ pub fn own_resource(template_id: u32, skill_id: u32) -> Option<f64> {
         .copied()
 }
 
+/// What a skill makes of the damage its caster takes while it runs.
+#[derive(Clone, Debug, PartialEq)]
+pub struct DamageTaken {
+    pub share: f64,
+    /// Milliseconds of the skill at normal speed; `None` for all of it.
+    pub window: Option<std::ops::Range<u32>>,
+}
+
+/// The share of the damage that the caster of `skill_id` takes meanwhile
+/// (`combat/skills/damage_taken.tsv`).
+pub fn skill_damage_taken(template_id: u32, skill_id: u32) -> Option<&'static DamageTaken> {
+    static TABLE: OnceLock<HashMap<(i32, u32), DamageTaken>> = OnceLock::new();
+    TABLE
+        .get_or_init(|| {
+            let mut table = HashMap::new();
+            for row in rows(crate::tables::SKILL_DAMAGE_TAKEN) {
+                let taken = DamageTaken {
+                    share: row.get(1),
+                    window: Some(row.get(2)..row.get(3)).filter(|window| !window.is_empty()),
+                };
+                let skills = ids::<u32>(&row, 4);
+                table.extend(skills.map(|skill| ((row.get(0), skill), taken.clone())));
+            }
+            table
+        })
+        .get(&key_of(template_id, skill_id))
+}
+
 /// The abnormality that the charge `skill_id` puts on its caster as long as it is held
 /// (`combat/skills/charge_abnormalities.tsv`).
 pub fn charge_abnormality(template_id: u32, skill_id: u32) -> Option<u32> {

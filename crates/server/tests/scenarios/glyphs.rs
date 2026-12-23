@@ -695,8 +695,9 @@ async fn a_charge_slows_its_caster_until_it_ends_unless_a_glyph_says_no() {
     }
 }
 
-#[tokio::test]
-async fn a_glyph_halves_the_damage_while_its_skill_runs() {
+/// The damage of a strike of the same monster at a Warrior who does nothing, and at one who plays
+/// `skill` of `category`. A glyph halves the damage while a skill of category 3002 runs.
+async fn struck_while_casting(skill: u32, category: i32) -> (i64, i64) {
     let temp = tempfile::tempdir().unwrap();
     let db = empty_inventory_fixture(&temp.path().join("test.db"));
     db.lock().activate_crests(1, &[7]).unwrap();
@@ -711,8 +712,10 @@ async fn a_glyph_halves_the_damage_while_its_skill_runs() {
     );
     write(
         "player_skills.json",
-        r#"[{"TemplateId":10101,"SkillId":10100,"Categories":[3002],"IsNonDamaging":true,
-             "StageDurationsMs":[9000]}]"#,
+        &format!(
+            r#"[{{"TemplateId":10101,"SkillId":{skill},"Categories":[{category}],
+                 "IsNonDamaging":true,"StageDurationsMs":[9000]}}]"#
+        ),
     );
     write(
         "npcs.tsv",
@@ -748,7 +751,7 @@ async fn a_glyph_halves_the_damage_while_its_skill_runs() {
     let whole = struck(&mut client).await;
     client
         .send(C_START_SKILL {
-            SkillId: (1u64 << 28) | 10100,
+            SkillId: (1u64 << 28) | u64::from(skill),
             X: 16260.0,
             Y: 1253.0,
             Z: -4410.0,
@@ -761,13 +764,27 @@ async fn a_glyph_halves_the_damage_while_its_skill_runs() {
             break;
         }
     }
-    let half = struck(&mut client).await;
-    assert!(
-        whole > 10 && (whole - 2 * half).abs() <= 1,
-        "{whole} {half}"
-    );
+    let meanwhile = struck(&mut client).await;
     drop(client);
     server.await.unwrap();
+    (whole, meanwhile)
+}
+
+#[tokio::test]
+async fn glyphs_and_skills_lower_the_damage_while_a_skill_runs() {
+    // Neither, the glyph, a skill that halves it by itself, and both.
+    for (skill, category, parts) in [
+        (10100, 1, 1),
+        (10100, 3002, 2),
+        (30100, 1, 2),
+        (30100, 3002, 4),
+    ] {
+        let (whole, meanwhile) = struck_while_casting(skill, category).await;
+        assert!(
+            whole > 10 && (whole - parts * meanwhile).abs() < parts,
+            "{skill} {category}: {whole} {meanwhile}"
+        );
+    }
 }
 
 #[tokio::test]

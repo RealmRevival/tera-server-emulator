@@ -125,6 +125,7 @@ fn a_skill_that_a_button_turns_into_has_the_rows_of_the_button() {
         SKILL_BLOCKABLE_ALL_AROUND,
         SKILL_CLEANSES,
         SKILL_CRITICAL_RATES,
+        SKILL_DAMAGE_TAKEN,
         SKILL_EDGE_EXPLOSIONS,
         SKILL_EDGE_GAIN,
         SKILL_HIT_INVINCIBILITY,
@@ -149,6 +150,22 @@ fn a_skill_that_a_button_turns_into_has_the_rows_of_the_button() {
             }
         }
     }
+}
+
+#[test]
+fn some_skills_halve_the_damage_their_caster_takes() {
+    let window = |template, skill| {
+        let taken = skill_damage_taken(template, skill)?;
+        assert_eq!(taken.share, 0.5);
+        Some(taken.window.clone())
+    };
+    // Shield Counter of the Lancer and Axe Counter of the Berserker, for any race and gender.
+    assert_eq!(window(10_102, 80_100), Some(None));
+    assert_eq!(window(11_004, 300_100), Some(None));
+    // The Brawler only at the beginning.
+    assert_eq!(window(10_211, 50_100), Some(Some(0..3_500)));
+    assert_eq!(window(10_101, 10_100), None);
+    assert_eq!(window(10_101, 80_100), None);
 }
 
 #[test]
