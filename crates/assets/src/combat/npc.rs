@@ -85,6 +85,27 @@ pub fn npc_type_stats(hunting_zone_id: u16, template_id: u32) -> NpcTypeStats {
         .unwrap_or_default()
 }
 
+/// The template of the same zone whose skills an NPC template uses, itself unless
+/// `combat/npc/borrowed_skills.tsv` names another. Tables of skills go by this one.
+pub fn npc_skill_lender(hunting_zone_id: u16, template_id: u32) -> u32 {
+    static TABLE: OnceLock<HashMap<(u16, u32), u32>> = OnceLock::new();
+    let table = TABLE.get_or_init(|| {
+        let rows = rows(crate::tables::NPC_BORROWED_SKILLS);
+        rows.flat_map(|row| {
+            let borrowers = row.text(2).split(',').map(|id| {
+                id.parse()
+                    .unwrap_or_else(|_| panic!("{}:{}: invalid ID", row.name, row.line))
+            });
+            let borrowers: Vec<u32> = borrowers.collect();
+            let (zone, lender) = (row.get(0), row.get(1));
+            borrowers.into_iter().map(move |id| ((zone, id), lender))
+        })
+        .collect()
+    });
+    let lender = table.get(&(hunting_zone_id, template_id));
+    lender.copied().unwrap_or(template_id)
+}
+
 /// Authored `(walk_speed, run_speed)` for an NPC template (`combat/npc/speeds.tsv`), or the
 /// common default when the template shares it or is absent.
 pub fn npc_speeds(hunting_zone_id: u16, template_id: u32) -> (i16, i16) {
@@ -260,4 +281,27 @@ pub fn npc_air_reaction(hunting_zone_id: u16, template_id: u32) -> Option<NpcAir
 /// Motion-1 air-reaction ID for a normal/minion NPC `(hunting_zone_id, template_id)`.
 pub fn npc_air_reaction_id(hunting_zone_id: u16, template_id: u32) -> Option<u32> {
     npc_air_reaction(hunting_zone_id, template_id).map(|entry| entry.reaction_id)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn nobody_lends_skills_that_it_borrows() {
+        // The Red Crabber of Exodor, its lender, and a monster with skills of its own.
+        assert_eq!(npc_skill_lender(2_000, 1_000), 104);
+        assert_eq!(npc_skill_lender(2_000, 104), 104);
+        assert_eq!(npc_skill_lender(9, 502), 502);
+        let mut borrowers = HashSet::new();
+        for row in rows(crate::tables::NPC_BORROWED_SKILLS) {
+            let (zone, lender) = (row.get(0), row.get(1));
+            assert_eq!(npc_skill_lender(zone, lender), lender, "{zone}:{lender}");
+            for id in row.text(2).split(',') {
+                let new = borrowers.insert((zone, id.parse::<u32>().unwrap()));
+                assert!(new, "{zone}:{id} borrows twice");
+            }
+        }
+        assert_eq!(borrowers.len(), 953);
+    }
 }

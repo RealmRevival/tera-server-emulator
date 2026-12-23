@@ -336,6 +336,15 @@ Only desktop testers mark checkboxes. Source keys stay in Markdown comments. Unr
 - A monster at a loss comes nearer, and a helper that leaves without dying frees those its death would free. Both are emulator choices.
 - Unit tests cover the roll, failed conditions, cooldowns, 30 links, linked triggers, the target of a chain, reactions, a new target, taunts, walks, the reach of a pattern, a monster at a loss, helpers that leave and the gifts of projectiles; an encrypted scenario covers the cut for both players. Simulations of 1,642 placed monsters found none that stops because of it. Unverified on desktop. Open points: ROADMAP.
 
+## Borrowed skills of monsters (2026-12-23)
+
+- 953 templates of monsters, 2,991 of the placed ones, use the skills of another template of their zone (`combat/npc/borrowed_skills.tsv`, `QuestNpc::skill_lender`). GF ships those skills, mostly under a template that nobody places, but not the link. **Inferred**, by three groups: 2,757 placed ones have no skills in GF and the same body as the lender; 108 have no skills and the same model in another variant; 126 have the same skill IDs as the lender, all with power 0. Left out: 201 that have skills of their own with power, 33 villagers, and nine templates of another model than the lender.
+- **Confirmed:** packets about an action name the lender's template, since the client looks the skill up there. Attack, defence, HP and resistances stay those of the monster.
+- 729 of them also got the AI that goes with the skills; 76 have none that attacks and rotate through their skills.
+- Simulated: every placed fighter against a Warrior for ten minutes, beside it and 300 units away. Those that never hurt him fell from 4,147 to 1,280 of 39,620, in Exodor (2000, 2001) from 1,047 to 3. The rest: skills of type `instance`, which are not extracted yet, and monsters whose skills have no power.
+- Danger: a Warrior in the armour of quests who stands still beside them dies about twice as fast as beside other ordinary monsters of levels 16 to 52, and as fast from level 62 on. At Exodor that is 25 seconds in the Frost Flower armour, which quest 50549 gives at level 65. In the armour of the main story (quest 18203) it is three seconds, as beside every monster of level 70. The values are those of GF.
+- A unit test checks the table, an encrypted scenario the template in the packets of a cast, a projectile, its hit and the end. Unverified on desktop.
+
 ## Projectiles of monsters and repeated strikes (2026-12-22)
 
 - Catalog format 112 holds the projectiles of monster skills (`Launches` on skills, `Projectiles` per template). They fly straight, follow their target, or lie on the ground, and strike on their own clock. `combat/npc/projectiles.tsv` has what GF does not ship about them; those it calls `unknown` are not launched.

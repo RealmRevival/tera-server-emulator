@@ -380,6 +380,7 @@ impl ActiveNpcAttack {
         &self,
         npc: tera_datacenter::QuestNpc,
     ) -> &'static tera_assets::ReactionGuard {
+        let npc = npc.skill_lender();
         tera_assets::npc_reaction_guard(
             npc.hunting_zone_id,
             npc.template_id,
@@ -607,7 +608,7 @@ impl SpawnedNpc {
             let npc_gid = self.game_id;
             let npc_xyz = self.xyz;
             let npc_heading = self.heading;
-            let npc_template_id = self.template.key.template_id;
+            let skills_of = self.template.key.skill_lender().template_id;
             let mut target_died = false;
 
             while attack
@@ -624,7 +625,7 @@ impl SpawnedNpc {
                     Y: xyz[1],
                     Z: xyz[2],
                     Heading: attack.heading,
-                    TemplateId: npc_template_id,
+                    TemplateId: skills_of,
                     SkillId: attack.skill_id,
                     Stage: index,
                     Speed: attack.speed,
@@ -716,7 +717,7 @@ impl SpawnedNpc {
                     Y: end_xyz[1],
                     Z: end_xyz[2],
                     Heading: npc_heading,
-                    TemplateId: npc_template_id,
+                    TemplateId: skills_of,
                     SkillId: skill_id,
                     ActionId: action_id,
                     ..Default::default()

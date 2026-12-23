@@ -65,7 +65,7 @@ impl Launched {
         let skill_id = (attack.skill_id & 0xFFFF) as u32;
         let mut skills = npc.attack_skills.iter();
         let skill = skills.find(|skill| skill.skill_id == skill_id)?;
-        let key = npc.template.key;
+        let key = npc.template.key.skill_lender();
         Some(Self {
             npc: npc.game_id,
             launch,
@@ -173,7 +173,7 @@ impl Projectile {
             Moving: !self.lies(),
             Speed: self.speed,
             Owner: self.owner,
-            TemplateId: npc.template.key.template_id as i32,
+            TemplateId: npc.template.key.skill_lender().template_id as i32,
             VelocityType: 0,
             Acceleration: 0.0,
             Heading: self.strike.heading,
@@ -504,7 +504,7 @@ impl NpcRegistry {
         if let Some(launch) = impact.launch
             && let Some(next) = projectile.data.skill.projectile(launch.skill_id)
         {
-            let key = npc.template.key;
+            let key = npc.template.key.skill_lender();
             let skill = projectile.data.skill.skill_id;
             self.launched.push(Launched {
                 npc: npc.game_id,
@@ -659,7 +659,8 @@ impl Launched {
         let mut impacts = npc.impacts_of(skill, 0, &clock, &until);
         impacts.sort_by_key(|impact| impact.at);
         impacts.reverse();
-        let key = npc.template.key;
+        let own = npc.template.key;
+        let key = own.skill_lender();
         let giver = (key.hunting_zone_id, key.template_id, skill.skill_id);
         let gifts = DueGift::of(giver, &skill.gifts, self.at, |ms| ms);
         let ends = impacts.iter().map(NpcImpact::last_at);
@@ -684,8 +685,8 @@ impl Launched {
             started_at: self.at,
             speed: 1.0,
             attacker: crate::damage::Attacker::npc(
-                key.hunting_zone_id,
-                key.template_id,
+                own.hunting_zone_id,
+                own.template_id,
                 npc.template.level,
                 npc.template.attack,
                 npc.template.elite,

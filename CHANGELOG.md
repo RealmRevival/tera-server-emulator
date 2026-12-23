@@ -26,6 +26,7 @@ All notable changes to the TERA emulator. The format follows [Keep a Changelog](
 - Pets with Auto-Loot walk to the loot and bring it, items or gold only, as the switch in their window says. Pets and partners lose one energy a minute while they are out and leave without any. Merchants sell food and presents that give it back.
 - Merchants buy loot, gathered goods and old gear, enchanted and bound pieces too, for the price the client shows. They do not take what the free store gives away or what quests hand out again.
 - Some skills halve the damage you take while they run, among them Axe Counter of the Berserker, Shield Counter of the Lancer, Torrent of Blows and Rain of Blows of the Warrior, and the start of Bull Rush of the Brawler.
+- Almost 2,900 monsters that stood still when attacked fight back, among them all of Exodor.
 
 ### Changed
 - Custom catalogs have to be rebuilt; the launcher rebuilds the default one.

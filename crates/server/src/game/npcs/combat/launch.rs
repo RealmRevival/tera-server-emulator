@@ -124,7 +124,7 @@ impl SpawnedNpc {
             record_fallback(NpcReason::MissingAttackRange);
         }
         // The pace is fixed here: a later debuff slows the next skill.
-        let key = self.template.key;
+        let key = self.template.key.skill_lender();
         let keeps_pace =
             tera_assets::npc_skill_keeps_pace(key.hunting_zone_id, key.template_id, raw_skill_id);
         let speed = if keeps_pace && !self.effects.paces_every_skill {
@@ -144,7 +144,6 @@ impl SpawnedNpc {
         let npc_gid = self.game_id;
         let npc_xyz = self.xyz;
         let npc_heading = self.heading;
-        let npc_template_id = self.template.key.template_id;
         let npc_hz = u64::from(self.template.key.hunting_zone_id);
         let skill_id = (1u64 << 32)
             | (1u64 << 28)
@@ -223,8 +222,8 @@ impl SpawnedNpc {
         let breaks_immunity = skill.breaks_immunity;
         let type_factors = skill.type_factors;
         let blockable_all_around = tera_assets::npc_blockable_all_around(
-            self.template.key.hunting_zone_id,
-            self.template.key.template_id,
+            key.hunting_zone_id,
+            key.template_id,
             skill.skill_id,
         );
         self.next_attack_at = Some(match self.repeated_skill {
@@ -290,7 +289,7 @@ impl SpawnedNpc {
             Y: npc_xyz[1],
             Z: npc_xyz[2],
             Heading: npc_heading,
-            TemplateId: npc_template_id,
+            TemplateId: key.template_id,
             SkillId: skill_id,
             Speed: speed,
             ProjectileSpeed: 1.0,
@@ -318,7 +317,7 @@ impl SpawnedNpc {
         clock: &dyn Fn(i32) -> Instant,
         until: &dyn Fn(i32, i32) -> i32,
     ) -> Vec<NpcImpact> {
-        let key = self.template.key;
+        let key = self.template.key.skill_lender();
         let key = (key.hunting_zone_id, key.template_id, skill.skill_id);
         let conditions_of = |areas: &[SkillArea]| {
             let places = areas.iter().filter_map(|area| area.place);
