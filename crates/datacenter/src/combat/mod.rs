@@ -365,6 +365,25 @@ impl CombatCatalog {
     }
 
     /// Every authored spawn with its continent.
+    /// The NPCs of the client's map that stand in `zone` when it opens: those that events bring
+    /// come with their events instead.
+    pub fn standing_spawns(&self, zone: i32) -> impl Iterator<Item = &NpcSpawn> {
+        let brought = self.dungeon_events().event_only_territories(zone);
+        self.spawns(zone).iter().filter(move |spawn| {
+            !brought.iter().any(|territory| {
+                let mut rows = territory.npcs.iter();
+                rows.any(|row| territory.stands_at(row, spawn.npc, spawn.xyz, 100.0))
+            })
+        })
+    }
+
+    /// The NPCs players can meet in `zone`: those that stand there and those that events bring.
+    pub fn npcs_met(&self, zone: i32) -> HashSet<QuestNpc> {
+        let standing = self.standing_spawns(zone).map(|spawn| spawn.npc);
+        let events = self.dungeon_events();
+        events.npcs_met(zone, self.hunting_zones(zone), standing.collect())
+    }
+
     pub fn all_spawns(&self) -> impl Iterator<Item = (i32, &NpcSpawn)> {
         self.spawns_by_zone
             .iter()

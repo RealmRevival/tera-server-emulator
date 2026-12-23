@@ -169,7 +169,8 @@ impl RuntimeCatalog {
 
     /// The requests a player can finish here. Held back are, whatever their kind,
     /// - those with a task the server does not have (battlegrounds, festivals, fishing),
-    /// - hunts for monsters that stand nowhere, or only where no journey leads
+    /// - hunts for monsters that nobody can meet, standing there or brought by an event, or only
+    ///   where no journey leads
     ///   ([`RuntimeCatalog::reachable_continents`]); an entrance opens them.
     ///
     /// Many come back after each report. What limits those in dungeons is the price of a run in
@@ -178,8 +179,12 @@ impl RuntimeCatalog {
         let open = self.open_requests.get_or_init(|| {
             let reachable = self.reachable_continents();
             let mut spawned = HashMap::<QuestNpc, HashSet<i32>>::new();
-            for (continent, spawn) in self.combat.all_spawns() {
-                spawned.entry(spawn.npc).or_default().insert(continent);
+            let maps = self.combat.all_spawns().map(|(continent, _)| continent);
+            let maps: HashSet<i32> = maps.chain(self.combat.dungeon_events().zones()).collect();
+            for continent in maps {
+                for npc in self.combat.npcs_met(continent) {
+                    spawned.entry(npc).or_default().insert(continent);
+                }
             }
             // The request itself brings its holder to its places.
             let met = |request: &VanguardRequest, npc: QuestNpc| {
@@ -298,6 +303,26 @@ mod tests {
             hunting_zone_id,
             template_id,
         };
+        // What a request asks for stands somewhere, or an event that can start brings it.
+        let combat = &catalog.combat;
+        let maps = combat.all_spawns().map(|(continent, _)| continent);
+        let maps: HashSet<i32> = maps.chain(combat.dungeon_events().zones()).collect();
+        let met = maps
+            .iter()
+            .flat_map(|&continent| combat.npcs_met(continent));
+        let met: HashSet<QuestNpc> = met.collect();
+        for request in catalog.open_requests() {
+            let quest = catalog.quest(request.quest_id).unwrap();
+            let (_, hunts) = quest.tasks().split_last().unwrap();
+            for hunt in hunts {
+                let there = hunt.target_npcs().any(|npc| met.contains(&npc));
+                assert!(there, "{}", request.id);
+            }
+        }
+        // The first comes once Bloodbound Vulcan is down to 10%.
+        for (continent, zone, asked) in [(9087, 487, 101), (9087, 487, 3006), (9025, 425, 8005)] {
+            assert!(combat.npcs_met(continent).contains(&npc(zone, asked)));
+        }
         assert_eq!(catalog.requested_kills(npc(487, 101)), Some(1));
         assert!(tera_assets::dungeon_clear(9087, 487, 101).is_none());
         // Every kill that a request in a dungeon pays for counts only so often in a run.

@@ -159,12 +159,7 @@ impl RuntimeCatalog {
         if clears.is_empty() {
             return false;
         }
-        let placed = self.combat.spawns(dungeon).iter().map(|spawn| spawn.npc);
-        let zones = self.combat.hunting_zones(dungeon);
-        let met = self
-            .combat
-            .dungeon_events()
-            .npcs_met(dungeon, zones, placed.collect());
+        let met = self.combat.npcs_met(dungeon);
         clears.iter().any(|npc| met.contains(npc))
     }
 }

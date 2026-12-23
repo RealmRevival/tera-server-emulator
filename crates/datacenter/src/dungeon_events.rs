@@ -630,6 +630,13 @@ impl DungeonEvents {
             .map(|&index| (index, &self.events[index]))
     }
 
+    /// The zones of [`Self::has_zone`].
+    pub fn zones(&self) -> impl Iterator<Item = i32> {
+        let placed = self.placed.keys();
+        let placed = placed.filter(|zone| !self.by_zone.contains_key(zone));
+        self.by_zone.keys().chain(placed).copied()
+    }
+
     /// Whether the zone is a dungeon with events, or with NPCs that stand there from the start.
     pub fn has_zone(&self, zone_id: i32) -> bool {
         self.by_zone.contains_key(&zone_id) || self.placed.contains_key(&zone_id)
