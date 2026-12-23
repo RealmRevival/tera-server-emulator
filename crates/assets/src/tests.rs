@@ -244,6 +244,32 @@ fn merchants_take_points_for_what_can_be_used() {
 }
 
 #[test]
+fn merchants_take_tokens() {
+    // Fovarth takes Black Core Nodules for ore; what only upgrades Kaia's gear is held back.
+    let fovarth = merchant_shop(411, 7002).unwrap();
+    assert_eq!(
+        (fovarth.currency, fovarth.menu_id),
+        (Currency::Token(98778), 6115)
+    );
+    assert_eq!(
+        (fovarth.price(98681), fovarth.price(98777)),
+        (Some(12), None)
+    );
+    assert_eq!(token_merchant(98778), Some((411, 7002)));
+    // Nobody can fish, so nobody trades for Angler Tokens.
+    assert!(merchant_shop(183, 2061).unwrap().tabs.is_empty());
+    assert_eq!(token_merchant(204051), None);
+    assert!(merchant_takes_token(204051));
+    let mut seen = std::collections::HashSet::new();
+    for row in crate::table::rows(tables::MERCHANT_TOKEN_SHOPS) {
+        assert!(seen.insert((row.get::<i32>(1), row.get::<u32>(3))));
+        assert!(row.get::<i32>(4) > 0);
+        assert!(token_shop(row.get(0)).is_none(), "it opens its own shop");
+    }
+    assert_eq!(seen.len(), 24);
+}
+
+#[test]
 fn class_resources_follow_level_and_class() {
     let warrior = class_resource(0, 1).unwrap();
     assert_eq!((warrior.max, warrior.initial()), (1500, 1500));

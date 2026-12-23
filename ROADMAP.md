@@ -53,6 +53,8 @@ Since 2026-12-23 every task of the 64 missions from 17216 to 5002 runs in the re
 - [ ] Adventure coins on desktop: lobby, profile, a run, and the window for too few. The higher maximum of accounts with a benefit.
 - [ ] Vanguard requests on desktop: the window, tracker, teleport, report and weekly bonus.
 - [x] Shops that take reputation points.
+- [x] Merchants that take tokens.
+- [ ] Mystery merchants: a stock that changes, and limits per account.
 - [ ] Reputation shops on desktop: both windows of Highwatch, a second purchase, the button of the request window. Elite points, which many requests pay.
 - [ ] What nothing can use yet and shops hold back: boxes, cards, dyes, recipes (`services/point_shops.tsv`).
 - [ ] Without a party the last hit gets the kill. Check who should: whoever struck first, or whoever dealt most.
@@ -139,7 +141,7 @@ Everything below passes headless or encrypted loopback tests but has not been co
 - [ ] Loot drops, pickup rights, the changed-slot highlight and the equip sound (issue #11).
 - [ ] The mailbox: received and sent mails, a mail with text, money and items, taking the selected and all, the draft with its fee, the unread notice, and times and expiry as the client shows them; then `C_FINDNAME`.
 - [ ] Lost quest items requested in the journal, with a free slot and with a full bag; then the 24 entries without a known amount or task and the offer to repeat a failed task (`C_ROLLBACK_QUEST`).
-- [ ] Token shops: use an XX token and a class glyph token, buy twice in a row, and check the titles, the token count and the refusals (too few tokens, full bag). Then token and point shops at NPCs (`services/token_merchants.tsv`).
+- [ ] Token shops: use an XX token and a class glyph token, buy twice in a row, and check the titles, the token count and the refusals (too few tokens, full bag). Then the merchants that take tokens (`services/merchant_token_shops.tsv`).
 - [ ] Items that do not stack take one slot each, and stacks end at the client's size; then the same for merging stacks in the bank, and `ItemData@slotLimit`.
 - [ ] Dialog rendering, overhead markers, inventory capacity, calendar, achievements and the offline shop entry point. See [First Login and Client Panels](docs/CLIENT_UI.md).
 - [ ] Reward-choice UI, XP thresholds, per-template loot rules and party credit.
