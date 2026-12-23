@@ -121,9 +121,9 @@ pub fn basic_motion(area: &AreaReaction, roll: &mut impl Roll) -> u8 {
 
 /// `S_ACTION_END` type of an action that a reaction cut short.
 pub const CUT_BY_REACTION: u32 = 9;
-/// The same for one a monster drops because another player became its target (Inferred from the
-/// numbers of the other reasons).
-pub const CUT_BY_NEW_TARGET: u32 = 15;
+/// The same for one a monster drops because another player became its target, or for a work that
+/// takes the place of everything (Inferred from the numbers of the other reasons).
+pub const CUT_BY_CHOICE: u32 = 15;
 
 /// Reaction skill ID on the wire.
 fn packed(reaction: u32) -> u64 {

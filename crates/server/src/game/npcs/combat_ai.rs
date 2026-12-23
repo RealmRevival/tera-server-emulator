@@ -149,6 +149,10 @@ pub(super) struct CombatAiState {
     walks_to_place: bool,
     /// Since when it has found nothing to do where it stands, and how near it comes for that.
     pub(super) at_a_loss: Option<(Instant, f32)>,
+    /// How long the fight had lasted when the works that wait for a time were last checked.
+    cuts_checked: u64,
+    /// When such a work may cut in again.
+    cut_ready: HashMap<u32, Instant>,
     /// Destination of a scripted move (`activeMove`).
     pub(super) moving: Option<[f32; 3]>,
     /// Event group an AI work started, for the registry to run.
@@ -446,6 +450,34 @@ impl CombatAiState {
         }
     }
 
+    /// Whether a scripted move is under way or a work waits.
+    pub(super) fn is_busy(&self) -> bool {
+        self.moving.is_some() || self.has_queued()
+    }
+
+    /// Lets `work` run next, whatever its cooldown, conditions and range say.
+    pub(super) fn start_at_once(&mut self, work: u32) {
+        self.queued = Some(Queued { work, target: None });
+    }
+
+    /// The work whose time has come since the last check.
+    pub(super) fn due_cut(
+        &mut self,
+        cuts: &[tera_datacenter::NpcAiCut],
+        now: Instant,
+    ) -> Option<u32> {
+        let lasted = now.saturating_duration_since(self.started?).as_millis() as u64;
+        let last = std::mem::replace(&mut self.cuts_checked, lasted);
+        let cut = cuts.iter().find(|cut| {
+            cut.during.is_some_and(|[from, to]| {
+                (from..=to).contains(&lasted) || last <= from && to <= lasted
+            }) && self.cut_ready.get(&cut.work).is_none_or(|&at| now >= at)
+        })?;
+        let ready = now + Duration::from_millis(u64::from(cut.cooldown_ms));
+        self.cut_ready.insert(cut.work, ready);
+        Some(cut.work)
+    }
+
     /// Whether a chained or triggered work may run now regardless of range and cooldown.
     pub(super) fn has_queued(&self) -> bool {
         self.queued.is_some() || self.ended.is_some() || !self.pended.is_empty()
@@ -495,6 +527,24 @@ impl SpawnedNpc {
         {
             self.combat_ai.last_aggro_target = Some(previous);
         }
+    }
+
+    /// The work for a new target at `place`, if the AI has one.
+    pub(super) fn work_for_new_target(&self, place: [f32; 2]) -> Option<u32> {
+        let profile = self.template.behavior.combat_ai.as_ref()?;
+        let works = profile.new_target?;
+        let distance = (place[0] - self.xyz[0]).hypot(place[1] - self.xyz[1]);
+        let enraged = self.is_enraged(Instant::now());
+        let reaches = |work: &u32| {
+            let Some(NpcAiAction::Skill(id)) =
+                profile.attack(*work).map(|work| work.action_for(enraged))
+            else {
+                return false;
+            };
+            let mut skills = self.attack_skills.iter();
+            skills.any(|skill| skill.skill_id == id && skill.attack_range > distance)
+        };
+        works.near.filter(reaches).or(works.far)
     }
 
     /// How far the longest work of its pattern reaches.
@@ -694,7 +744,15 @@ impl SpawnedNpc {
         let was_linked = ended
             .filter(|_| self.combat_ai.links < LONGEST_CHAIN)
             .and_then(|work| profile.attack(work));
-        if let Some(work) = was_linked {
+        let cut = ended.and_then(|_| {
+            let mut cuts = profile.cuts.iter().filter(|cut| cut.during.is_none());
+            cuts.find_map(|cut| Some((cut.work, holds(&cut.conditions, &at)?)))
+        });
+        if let Some((work, aim)) = cut {
+            aimed = Some(aim);
+            selected = profile.attack(work);
+            chained = selected.is_some();
+        } else if let Some(work) = was_linked {
             if let Some(link) = work.next_trigger
                 && self.wander_rng.unit() < f64::from(link.probability)
                 && let Some(trigger) = profile.trigger(link.trigger)
@@ -812,8 +870,10 @@ impl SpawnedNpc {
         }
         self.combat_ai.last_hit = false;
         self.combat_ai.recent.push(work.id);
-        self.combat_ai.linked =
-            (!work.nexts.is_empty() || work.next_trigger.is_some()).then_some(work.id);
+        let followed = !work.nexts.is_empty()
+            || work.next_trigger.is_some()
+            || profile.cuts.iter().any(|cut| cut.during.is_none());
+        self.combat_ai.linked = followed.then_some(work.id);
         self.combat_ai.ignores_new_target = profile.ignores_new_target || work.ignores_new_target;
         match action {
             NpcAiAction::Move(point) => {

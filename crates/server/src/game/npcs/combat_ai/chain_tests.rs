@@ -517,3 +517,89 @@ fn a_monster_at_a_loss_comes_nearer() {
     assert_eq!(fight.npc().approach(false, 80.0, later), 50.0);
     assert_eq!(fight.npc().approach(true, 50.0, later), 500.0);
 }
+
+#[test]
+fn a_new_target_gets_the_work_for_its_distance() {
+    // Work 9 lasts a minute, 2 is for a target in reach and 3 for one that is not.
+    let begin = |kept: bool| {
+        let mut long = work(LONG, &[]);
+        long.probability = 1.0;
+        long.ignores_new_target = kept;
+        let mut near = work(2, &[]);
+        near.cooldown_ms = 60_000;
+        near.conditions = never();
+        let mut fight = Fight::new(vec![long, near, work(3, &[])], Vec::new());
+        let ai = fight.npc().template.behavior.combat_ai.as_mut().unwrap();
+        ai.new_target = Some(tera_datacenter::NpcAiNewTarget {
+            near: Some(2),
+            far: Some(3),
+        });
+        fight.npc().add_aggro(1, 100.0);
+        assert_eq!(fight.begun(1), [LONG]);
+        fight
+    };
+    let mut fight = begin(false);
+    fight.npc().add_aggro(2, 1_000.0);
+    assert_eq!(
+        fight.begun(2),
+        [2, LONG],
+        "neither condition nor cooldown count"
+    );
+    fight.players.lock().players.get_mut(&1).unwrap().x = 600.0;
+    fight.npc().add_aggro(1, 10_000.0);
+    assert_eq!(fight.begun(1), [3]);
+    // One that may go on does, and nothing comes afterwards.
+    let mut fight = begin(true);
+    fight.npc().add_aggro(2, 1_000.0);
+    assert_eq!((fight.npc().aggro_target, fight.ended()), (Some(2), None));
+    assert!(!fight.npc().combat_ai.has_queued());
+}
+
+fn cut(
+    work: u32,
+    during: Option<[u64; 2]>,
+    conditions: Vec<NpcAiCondition>,
+) -> tera_datacenter::NpcAiCut {
+    tera_datacenter::NpcAiCut {
+        work,
+        during,
+        cooldown_ms: 60_000,
+        conditions,
+    }
+}
+
+#[test]
+fn a_work_with_a_time_cuts_everything_once() {
+    let mut long = work(LONG, &[(3, 1.0, false)]);
+    long.probability = 1.0;
+    long.ignores_new_target = true;
+    let mut fight = Fight::new(vec![long, work(2, &[]), work(3, &[])], Vec::new());
+    let ai = fight.npc().template.behavior.combat_ai.as_mut().unwrap();
+    ai.cuts = vec![cut(2, Some([300_000, 300_100]), Vec::new())];
+    fight.npc().add_aggro(1, 100.0);
+    assert_eq!(fight.begun(1), [LONG]);
+    assert_eq!(fight.ended(), None);
+    // The time may pass between two looks.
+    let long_ago = Instant::now().checked_sub(Duration::from_secs(301));
+    fight.npc().combat_ai.started = long_ago;
+    assert_eq!(fight.ended(), Some(15));
+    // Then the work, not the rest of the chain.
+    assert_eq!(fight.begun(2), [2, LONG]);
+    assert_eq!(fight.ended(), None);
+}
+
+#[test]
+fn a_work_can_take_the_place_of_the_linked_one() {
+    let after = |work, expected| NpcAiCondition::PrevAttack {
+        last_only: true,
+        work,
+        expected,
+    };
+    let works = || vec![work(1, &[(2, 1.0, false)]), work(2, &[]), work(3, &[])];
+    for (expected, chain) in [(true, [3, 0, 0]), (false, [2, 3, 0])] {
+        let mut fight = Fight::new(works(), Vec::new());
+        let ai = fight.npc().template.behavior.combat_ai.as_mut().unwrap();
+        ai.cuts = vec![cut(3, None, vec![after(1, expected), after(3, false)])];
+        assert_eq!(fight.chain(1, 1, 3), chain);
+    }
+}

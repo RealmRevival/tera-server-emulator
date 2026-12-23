@@ -414,6 +414,7 @@ fn authored_attack_checks_range_time_and_work_cooldown() {
         phases: Vec::new(),
         rotations: Vec::new(),
         triggers: Vec::new(),
+        ..Default::default()
     });
     let now = Instant::now();
     npc.combat_ai.started = Some(now);
@@ -495,6 +496,7 @@ fn combat_ai_uses_anger_skill_when_enraged_and_checks_angle_and_class() {
         phases: Vec::new(),
         rotations: Vec::new(),
         triggers: Vec::new(),
+        ..Default::default()
     });
     let now = Instant::now();
     npc.combat_ai.started = Some(now);

@@ -30,6 +30,37 @@ pub struct NpcCombatAi {
     /// is doing.
     #[serde(default, skip_serializing_if = "is_false")]
     pub ignores_new_target: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub new_target: Option<NpcAiNewTarget>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub cuts: Vec<NpcAiCut>,
+}
+
+/// `AggroChangeAttack`: the work an NPC starts at once when another player becomes its target,
+/// whatever its conditions and cooldown say.
+#[derive(Clone, Copy, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NpcAiNewTarget {
+    /// If the skill of this work reaches the new target.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub near: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub far: Option<u32>,
+}
+
+/// `AbsolutelyAttack`: a work that takes the place of others. With `during` it cuts whatever the
+/// NPC does when the fight has lasted that long, from and to in milliseconds. Without, it follows
+/// the work that ends while the conditions hold, instead of the linked ones.
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NpcAiCut {
+    pub work: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub during: Option<[u64; 2]>,
+    #[serde(default)]
+    pub cooldown_ms: u32,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub conditions: Vec<NpcAiCondition>,
 }
 
 /// An `ActiveRotate` template: a work picks one of its turns.
@@ -673,6 +704,14 @@ impl NpcCombatAi {
             trigger.conditions = conditions(&trigger.conditions);
             works.contains(&trigger.attack)
         });
+        if let Some(new_target) = &mut ai.new_target {
+            new_target.near = new_target.near.filter(|work| works.contains(work));
+            new_target.far = new_target.far.filter(|work| works.contains(work));
+        }
+        ai.cuts.retain_mut(|cut| {
+            cut.conditions = conditions(&cut.conditions);
+            works.contains(&cut.work)
+        });
         let triggers: HashSet<u32> = ai.triggers.iter().map(|trigger| trigger.id).collect();
         for work in &mut ai.attacks {
             work.nexts.retain(|next| works.contains(&next.attack));
@@ -845,7 +884,8 @@ mod tests {
     #[test]
     fn a_relative_gets_the_works_its_skills_allow() {
         let ai: NpcCombatAi = serde_json::from_str(
-            r#"{"flee": null, "attacks": [
+            r#"{"flee": null, "newTarget": {"near": 1, "far": 3},
+              "cuts": [{"work": 2}, {"work": 3}], "attacks": [
                 {"id": 1, "action": {"skill": 1101}, "angerAction": {"skill": 2101},
                  "probability": 1.0, "distanceRate": 1.0, "cooldownMs": 0,
                  "conditions": [{"inSkillRange": [1102, 1.0]}],
@@ -899,6 +939,9 @@ mod tests {
         let triggers: Vec<_> = ai.triggers.iter().map(|trigger| trigger.id).collect();
         assert_eq!(triggers, [1]);
         assert_eq!(ai.phases[0].works.len(), 1);
+        let new_target = ai.new_target.unwrap();
+        assert_eq!((new_target.near, new_target.far), (Some(1), None));
+        assert_eq!(ai.cuts.iter().map(|cut| cut.work).collect::<Vec<_>>(), [2]);
         assert_eq!(ai.phases[0].triggers.len(), 1);
     }
 }

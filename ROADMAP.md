@@ -210,7 +210,7 @@ Everything below passes headless or encrypted loopback tests but has not been co
 - [ ] Changes of a monster's maximum HP (type 1; no boss of GF uses them), and dungeon events of monster skills that only spawn, kill or move something (57).
 - [x] The AI of a monster keeps its cooldowns when its target dies.
 - [ ] Lift `held_back` from the immunity of Kartunan (47701000) once his helper has its territory (42700019).
-- [ ] Rest of the monster AI: the last work of a pattern when none can run, attacks on a change of target (858 AIs), works that take the place of others (22), works of several monsters together, moves toward a target, and the share of moves between attacks.
+- [ ] Rest of the monster AI: the last work of a pattern when none can run, the counter of monsters after a block of their own (414:8000), works of several monsters together, moves toward a target, and the share of moves between attacks.
 - [ ] Event territories whose NPCs stand in parties: 951 are missing, so events spawn nothing there, many bosses among them. Some place their NPCs by a formation that is not known yet.
 - [ ] Such stats for the bosses only GF has (no source).
 - [ ] Physical and magical attack and defence of the bosses only GF has (no source).

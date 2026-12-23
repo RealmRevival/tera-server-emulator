@@ -4,7 +4,7 @@
 use super::*;
 use crate::{
     damage::Roll,
-    game::reactions::{self, CUT_BY_NEW_TARGET, CUT_BY_REACTION, Cause, Odds, Reaction, WEAR},
+    game::reactions::{self, CUT_BY_CHOICE, CUT_BY_REACTION, Cause, Odds, Reaction, WEAR},
     online::Push,
     stat_sheet::Stat,
 };
@@ -184,19 +184,51 @@ impl SpawnedNpc {
                 .happens(roll)
     }
 
-    /// Lets another target than before cut what the NPC is doing, unless it may go on.
+    /// Lets another target than before cut what the NPC is doing, unless it may go on, and
+    /// starts the work it has for a new target.
     pub(super) fn heed_new_target(&mut self, online: &Online, now: Instant) {
         let taunted = std::mem::take(&mut self.combat_ai.taunted);
-        if !std::mem::take(&mut self.combat_ai.new_target) || self.in_reaction(now) {
+        if !std::mem::take(&mut self.combat_ai.new_target)
+            || self.in_reaction(now)
+            || self.combat_ai.walks_to_a_place()
+        {
             return;
         }
         // A taunt also cuts works that go on for any other target.
         let profile = self.template.behavior.combat_ai.as_ref();
         let cut_by_taunt = taunted && profile.is_some_and(|profile| !profile.ignores_new_target);
-        if self.combat_ai.walks_to_a_place() || self.combat_ai.keeps_on() && !cut_by_taunt {
+        if !self.combat_ai.keeps_on() || cut_by_taunt {
+            self.stop_acting(online, now);
+        } else if self.active_attack.is_some() || self.combat_ai.is_busy() {
             return;
         }
-        if let Some(end) = self.interrupt(now, CUT_BY_NEW_TARGET) {
+        let target = self.aggro_target.and_then(|id| online.players.get(&id));
+        if let Some(player) = target
+            && let Some(work) = self.work_for_new_target([player.x, player.y])
+        {
+            self.combat_ai.start_at_once(work);
+            self.next_attack_at = None;
+        }
+    }
+
+    /// Starts the work that takes the place of everything when the fight has lasted long enough.
+    /// A reaction puts it off.
+    pub(super) fn heed_the_time(&mut self, online: &Online, now: Instant) {
+        if self.in_reaction(now) {
+            return;
+        }
+        let cuts = self.template.behavior.combat_ai.as_ref();
+        let cuts = cuts.map_or(&[][..], |profile| &profile.cuts);
+        if let Some(work) = self.combat_ai.due_cut(cuts, now) {
+            self.stop_acting(online, now);
+            self.combat_ai.start_at_once(work);
+            self.next_attack_at = None;
+        }
+    }
+
+    /// Breaks off attack, chain and scripted move by its own choice.
+    fn stop_acting(&mut self, online: &Online, now: Instant) {
+        if let Some(end) = self.interrupt(now, CUT_BY_CHOICE) {
             self.broadcast(online, &end);
             self.next_attack_at = None;
         }
