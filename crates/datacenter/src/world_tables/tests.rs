@@ -263,3 +263,44 @@ fn event_timers_that_groups_wait_for_are_started() {
     let known_gap = |(zone, _): &(i32, &str)| unknown.contains(zone);
     assert!(lost.iter().all(known_gap), "{lost:?}");
 }
+
+#[test]
+fn quest_tasks_start_the_events_of_their_dungeons() {
+    use crate::{DungeonEventAction as Action, DungeonEventTrigger as Trigger};
+    let (events, territories) = dungeon_events();
+    // The tasks of one player set a flag, and the event of the flag brings somebody.
+    for (zone, quest, task, flag, hunting_zone, template) in [
+        (9829, 59_910, 7, "미션3", 829, 5001),
+        (9829, 59_910, 12, "미션5", 829, 107),
+        (9821, 19_110, 2, "미션", 821, 1001),
+        (9826, 19_112, 2, "미션", 826, 1000),
+    ] {
+        let by_task = events.iter().find(|event| {
+            event.zone_id == zone
+                && matches!(event.trigger, Trigger::QuestProgress(step)
+                    if (step.quest, step.task) == (quest, task))
+        });
+        let by_task = by_task.unwrap_or_else(|| panic!("{quest} task {task} starts nothing"));
+        let sets = by_task.tasks.iter().any(
+            |step| matches!(&step.action, Action::Flag(set) if set.name == flag && set.value == 1),
+        );
+        assert!(sets, "{quest} task {task}");
+        let brings = events
+            .iter()
+            .filter(|event| {
+                event.zone_id == zone
+                    && matches!(&event.trigger, Trigger::Flag(name) if name == flag)
+            })
+            .flat_map(|event| &event.tasks)
+            .filter_map(|step| match step.action {
+                Action::Spawn(id) => territories.iter().find(|row| row.id == id),
+                _ => None,
+            })
+            .flat_map(|territory| &territory.npcs)
+            .any(|row| (row.npc.hunting_zone_id, row.npc.template_id) == (hunting_zone, template));
+        assert!(
+            brings,
+            "{flag} of {zone} does not bring {hunting_zone}:{template}"
+        );
+    }
+}
