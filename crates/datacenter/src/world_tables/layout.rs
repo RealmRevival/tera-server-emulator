@@ -44,6 +44,7 @@ const TABLES: &[(&str, &str)] = &[
     ("lootBags_items", "loot/items.tsv"),
     ("npcAggro", "npc/aggro/mappings.tsv"),
     ("npcAggro_profiles", "npc/aggro/profiles.tsv"),
+    ("npcAiRelatives", "npc/ai_relatives.tsv"),
     ("npcBalloons", "npc/balloons/mappings.tsv"),
     ("npcBalloons_profiles", "npc/balloons/profiles.tsv"),
     ("npcCombatAi", "npc/combat_ai/mappings.tsv"),

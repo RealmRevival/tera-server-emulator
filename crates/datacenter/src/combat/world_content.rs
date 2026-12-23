@@ -27,6 +27,8 @@ struct WorldContentFile {
     #[serde(default)]
     npc_combat_ai: Vec<WorldNpcCombatAi>,
     #[serde(default)]
+    npc_ai_relatives: Vec<WorldNpcAiRelative>,
+    #[serde(default)]
     npc_parties: Vec<WorldNpcParty>,
     #[serde(default)]
     dungeon_events: Vec<crate::DungeonEvent>,
@@ -81,6 +83,19 @@ struct WorldNpcCombatAi {
     npc: WorldNpcKey,
     #[serde(flatten)]
     profile: crate::NpcCombatAi,
+}
+
+/// An NPC without an authored AI that borrows the one of a relative.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct WorldNpcAiRelative {
+    npc: WorldNpcKey,
+    relative: WorldNpcKey,
+    /// What its skill IDs are higher by.
+    skill_offset: i32,
+    /// Skills of the NPC that are of another kind than those of the relative.
+    #[serde(default)]
+    unlike: Vec<u32>,
 }
 
 #[derive(Deserialize)]
@@ -196,6 +211,26 @@ impl CombatCatalog {
             };
             if let Some(npc) = self.npcs.get_mut(&key) {
                 npc.behavior.combat_ai = Some(entry.profile);
+            }
+        }
+        for entry in content.npc_ai_relatives {
+            let key = |npc: WorldNpcKey| QuestNpc {
+                hunting_zone_id: npc.hunting_zone_id,
+                template_id: npc.template_id,
+            };
+            let (own, relative) = (key(entry.npc), key(entry.relative));
+            let relative = self.npcs.get(&relative);
+            let Some(ai) = relative.and_then(|npc| npc.behavior.combat_ai.as_ref()) else {
+                continue;
+            };
+            let skills = self.npc_attack_skills(own);
+            let ai = ai.for_relative(entry.skill_offset, |id| {
+                !entry.unlike.contains(&id) && skills.iter().any(|skill| skill.skill_id == id)
+            });
+            if let Some(npc) = self.npcs.get_mut(&own)
+                && npc.behavior.combat_ai.is_none()
+            {
+                npc.behavior.combat_ai = Some(ai);
             }
         }
         for entry in content.npc_parties {

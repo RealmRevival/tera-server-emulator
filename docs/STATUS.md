@@ -230,6 +230,7 @@ Only desktop testers mark checkboxes. Source keys stay in Markdown comments. Unr
 - Unit tests cover extraction, receivers by side, range, party and targeting, conditions, a shield that breaks and one that expires, a buff that raises damage, the end of a skill, the way home, dungeon events, the damage limit of players and the relay that ends the immunity of Fulminar. Encrypted scenarios cover a monster that shields itself twice, a knockdown that ends buffs of a player, hits that end Sleep of a player and a duelist, and a player who comes later and sees what a monster carries. Unverified on desktop.
 
 ## Chains, cooldowns and new targets of monsters (2026-12-23)
+- 3047:1000 and 3055:1000 borrow the AI of 427:2005 (`npc/ai_relatives.tsv`), an emulator choice. Two unit tests cover what a relative keeps and that an AI of its own goes first; both were simulated against the rotation. Unverified on desktop.
 - The cooldowns and the last works of a monster's AI last until it leaves the fight. Works name every work that may follow, with its chance (`npc/combat_ai/attack_nexts.tsv`), and a trigger whose work comes after the chain. All tables were made anew: an NPC has the AI its placements name, or else that of its template.
 - A new target needs a lead of 50 hate and cuts attack and chain, unless the AI or the work forbids it (`S_ACTION_END` type 15, Inferred). Taunts cut too; walks to a fixed place go on.
 - A monster at a loss comes nearer, and a helper that leaves without dying frees those its death would free. Both are emulator choices.

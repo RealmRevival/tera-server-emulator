@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
+use std::collections::HashSet;
+
 use serde::{Deserialize, Serialize};
 
 /// An NPC's combat AI: its attack works, the short-term triggers that interrupt the normal
@@ -629,6 +631,64 @@ fn is_false(value: &bool) -> bool {
 }
 
 impl NpcCombatAi {
+    /// This AI for a relative whose skills have IDs `offset` higher. `knows` tells which skills
+    /// the relative has. Works without a counterpart are left out, and so is what belongs to the
+    /// dungeon of this NPC: zone events, companions and fixed places. Links, patterns and
+    /// triggers lose what leads to them.
+    pub fn for_relative(&self, offset: i32, knows: impl Fn(u32) -> bool) -> Self {
+        let moved = |id: u32| id.checked_add_signed(offset).unwrap_or_default();
+        let action = |action: NpcAiAction| match action {
+            NpcAiAction::Skill(id) => {
+                let id = moved(id);
+                knows(id).then_some(NpcAiAction::Skill(id))
+            }
+            NpcAiAction::Move(point) => point.relative.then_some(action),
+            NpcAiAction::Event(_) | NpcAiAction::Spawn(_) => None,
+            NpcAiAction::Flee(_) | NpcAiAction::Social(_) | NpcAiAction::Rotate(_) => Some(action),
+        };
+        let conditions = |own: &[NpcAiCondition]| {
+            let mut own = own.to_vec();
+            for condition in &mut own {
+                if let NpcAiCondition::TargetInSector { skill_id: id, .. }
+                | NpcAiCondition::InSkillRange(id, _) = condition
+                {
+                    *id = moved(*id);
+                }
+            }
+            own
+        };
+        let mut ai = self.clone();
+        ai.spawns.clear();
+        ai.attacks.retain_mut(|work| {
+            let Some(own) = action(work.action) else {
+                return false;
+            };
+            work.action = own;
+            work.anger_action = work.anger_action.and_then(action);
+            work.conditions = conditions(&work.conditions);
+            true
+        });
+        let works: HashSet<u32> = ai.attacks.iter().map(|work| work.id).collect();
+        ai.triggers.retain_mut(|trigger| {
+            trigger.conditions = conditions(&trigger.conditions);
+            works.contains(&trigger.attack)
+        });
+        let triggers: HashSet<u32> = ai.triggers.iter().map(|trigger| trigger.id).collect();
+        for work in &mut ai.attacks {
+            work.nexts.retain(|next| works.contains(&next.attack));
+            work.next_trigger = work
+                .next_trigger
+                .filter(|link| triggers.contains(&link.trigger));
+        }
+        for phase in &mut ai.phases {
+            phase.works.retain(|weight| works.contains(&weight.work));
+            phase
+                .triggers
+                .retain(|weight| triggers.contains(&weight.trigger));
+        }
+        ai
+    }
+
     pub fn attack(&self, id: u32) -> Option<&NpcAiAttack> {
         self.attacks.iter().find(|attack| attack.id == id)
     }
@@ -708,5 +768,137 @@ impl NpcCombatAi {
             })
             .or_else(|| in_list().find(|(_, phase)| phase.default))
             .map(|(index, _)| index)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_boss_without_an_ai_borrows_the_one_of_its_relative() {
+        let directory = tempfile::tempdir().unwrap();
+        let row = |zone, id| format!("{zone}\t{id}\t61\t20\t4000\t1\t0\tBoss\n");
+        let skills = |zone: u16, id: u32, own: [u32; 2]| {
+            let own = own.map(|skill| {
+                format!(
+                    r#"{{"SkillId":{skill},"DurationMs":1000,"HitDelayMs":0,"AttackRange":100.0}}"#
+                )
+            });
+            let own = own.join(",");
+            format!(r#"{{"HuntingZoneId":{zone},"TemplateId":{id},"Skills":[{own}]}}"#)
+        };
+        let npcs = format!("header\n{}{}{}", row(1, 10), row(2, 20), row(2, 30));
+        let attacks = [
+            (1, 10, [1101, 1102]),
+            (2, 20, [3101, 3102]),
+            (2, 30, [3101, 3102]),
+        ];
+        let attacks = attacks
+            .map(|(zone, id, own)| skills(zone, id, own))
+            .join(",");
+        for (name, text) in [
+            ("npcs.tsv", npcs),
+            ("npc_skills.json", format!("[{attacks}]")),
+        ] {
+            std::fs::write(directory.path().join(name), text).unwrap();
+        }
+        let mut catalog = crate::RuntimeCatalog::from_cache(directory.path()).unwrap();
+        let work = |id: u32| {
+            format!(
+                r#"{{"id":{id},"action":{{"skill":{}}},"probability":1.0,"distanceRate":1.0,
+                    "cooldownMs":0,"conditions":[]}}"#,
+                1100 + id
+            )
+        };
+        let own = r#"{"npc":{"huntingZoneId":2,"templateId":30},"flee":null,"attacks":[]}"#;
+        let ai = format!(
+            r#"{{"npc":{{"huntingZoneId":1,"templateId":10}},"flee":null,"attacks":[{},{}]}}"#,
+            work(1),
+            work(2)
+        );
+        let relative = |id: u32| {
+            format!(
+                r#"{{"npc":{{"huntingZoneId":2,"templateId":{id}}},"skillOffset":2000,
+                    "relative":{{"huntingZoneId":1,"templateId":10}},"unlike":[3102]}}"#
+            )
+        };
+        let content = format!(
+            r#"{{"npcCombatAi":[{ai},{own}],"npcAiRelatives":[{},{}]}}"#,
+            relative(20),
+            relative(30)
+        );
+        catalog.apply_world_content(&content).unwrap();
+        let works = |template_id| {
+            let key = crate::QuestNpc {
+                hunting_zone_id: 2,
+                template_id,
+            };
+            let ai = &catalog.combat.npc(key).unwrap().behavior.combat_ai;
+            let works = ai.as_ref().unwrap().attacks.iter();
+            works.map(|work| work.action).collect::<Vec<_>>()
+        };
+        assert_eq!(works(20), [NpcAiAction::Skill(3101)]);
+        assert!(works(30).is_empty(), "its own AI goes first");
+    }
+
+    #[test]
+    fn a_relative_gets_the_works_its_skills_allow() {
+        let ai: NpcCombatAi = serde_json::from_str(
+            r#"{"flee": null, "attacks": [
+                {"id": 1, "action": {"skill": 1101}, "angerAction": {"skill": 2101},
+                 "probability": 1.0, "distanceRate": 1.0, "cooldownMs": 0,
+                 "conditions": [{"inSkillRange": [1102, 1.0]}],
+                 "nexts": [{"attack": 2, "probability": 0.5}, {"attack": 3, "probability": 0.5}],
+                 "nextTrigger": {"trigger": 1, "probability": 1.0}},
+                {"id": 2, "action": {"skill": 1102}, "probability": 0.0, "distanceRate": 1.0,
+                 "cooldownMs": 0, "conditions": [],
+                 "nextTrigger": {"trigger": 2, "probability": 1.0}},
+                {"id": 3, "action": {"skill": 1103}, "probability": 0.0, "distanceRate": 1.0,
+                 "cooldownMs": 0, "conditions": []},
+                {"id": 4, "action": {"event": 601}, "probability": 1.0, "distanceRate": 1.0,
+                 "cooldownMs": 0, "conditions": []},
+                {"id": 5, "action": {"social": 4}, "probability": 1.0, "distanceRate": 1.0,
+                 "cooldownMs": 0, "conditions": []},
+                {"id": 6, "action": {"move": {"x": 5.0, "y": 5.0, "z": 0.0}}, "probability": 1.0,
+                 "distanceRate": 1.0, "cooldownMs": 0, "conditions": []}],
+              "triggers": [
+                {"id": 1, "attack": 2, "probability": 1.0, "cooldownMs": 0, "conditions": []},
+                {"id": 2, "attack": 3, "probability": 1.0, "cooldownMs": 0, "conditions": []}],
+              "phases": [{"list": 1, "works": [
+                  {"work": 1, "probability": 1.0, "distanceRate": 1.0},
+                  {"work": 3, "probability": 1.0, "distanceRate": 1.0}],
+                "triggers": [{"trigger": 1, "probability": 1.0},
+                    {"trigger": 2, "probability": 1.0}]}]}"#,
+        )
+        .unwrap();
+        let ai = ai.for_relative(2000, |id| [3101, 3102].contains(&id));
+        let works: Vec<_> = ai
+            .attacks
+            .iter()
+            .map(|work| (work.id, work.action))
+            .collect();
+        assert_eq!(
+            works,
+            [
+                (1, NpcAiAction::Skill(3101)),
+                (2, NpcAiAction::Skill(3102)),
+                (5, NpcAiAction::Social(4)),
+            ]
+        );
+        let first = &ai.attacks[0];
+        assert!(first.anger_action.is_none(), "it has no 4101");
+        assert!(matches!(
+            first.conditions[..],
+            [NpcAiCondition::InSkillRange(3102, _)]
+        ));
+        let nexts: Vec<_> = first.nexts.iter().map(|next| next.attack).collect();
+        assert_eq!(nexts, [2]);
+        assert_eq!(first.next_trigger.unwrap().trigger, 1);
+        assert!(ai.attacks[1].next_trigger.is_none());
+        let triggers: Vec<_> = ai.triggers.iter().map(|trigger| trigger.id).collect();
+        assert_eq!(triggers, [1]);
+        assert_eq!(ai.phases[0].works.len(), 1);
+        assert_eq!(ai.phases[0].triggers.len(), 1);
     }
 }
