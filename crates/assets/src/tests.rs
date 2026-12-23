@@ -229,8 +229,7 @@ fn world_merchants_sell_their_configured_lists() {
         aldrey[0],
         MerchantItem {
             item_id: 200001,
-            buy_price: 5000,
-            sell_price: 500
+            buy_price: 5000
         }
     );
     assert!(
@@ -252,7 +251,9 @@ fn tokens_open_the_shop_that_takes_them() {
             assert_eq!(*prices.entry(item).or_insert(price), price);
         }
     }
-    assert_eq!((shops, rows), (255, 5_061));
+    assert_eq!((shops, rows), (254, 5_060));
+    // Costumes from the free store are dismantled into these; what they bought sells for gold.
+    assert_eq!(token_shop(202452), None);
 
     // The tokens of the story quests: XX to LXII and one per class for glyphs.
     let glyphs = [55644, 56052, 56058, 59019];

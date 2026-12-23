@@ -24,6 +24,7 @@ All notable changes to the TERA emulator. The format follows [Keep a Changelog](
 - Fishing quests: the mission "Let's Go Fishing" from level 68 on gives a first rod and bait, and the Vanguard asks for ten fish a day from level 65 on.
 - Fishing: rods, bait, the minigame or a longer wait, fish to dismantle, and merchants for Angler Tokens.
 - Pets with Auto-Loot walk to the loot and bring it, items or gold only, as the switch in their window says. Pets and partners lose one energy a minute while they are out and leave without any. Merchants sell food and presents that give it back.
+- Merchants buy loot, gathered goods and old gear, enchanted and bound pieces too, for the price the client shows. They do not take what the free store gives away or what quests hand out again.
 
 ### Changed
 - Custom catalogs have to be rebuilt; the launcher rebuilds the default one.
@@ -31,6 +32,7 @@ All notable changes to the TERA emulator. The format follows [Keep a Changelog](
 - Charge skills of the Berserker (Thunder Strike, Cyclone, Vampiric Blow) and the Archer (Radiant Arrow, Penetrating Arrow) now halve the run speed of their caster while held, from rank III on. The glyphs Slick Thunder Strike, Slick Radiant Arrow and Slick Penetrating Arrow lift that.
 - A skill that strikes several targets deals less to each: 80% with two, 70% with three, 57.5% with five. One target takes the same as before.
 - Cooldowns go on after a logout instead of being gone.
+- Fashion Shop Coins no longer buy a Pearl, since costumes from the store are free.
 
 ### Fixed
 - "Reset all instances" no longer gives back the dungeon entries of the day.

@@ -16,7 +16,9 @@ use crate::{
     quest_progress::CharacterProgression,
 };
 
+/// Some of a stack in the bag or the extra pocket that a merchant takes.
 pub struct SaleStack {
+    pub container: Container,
     pub db_id: i64,
     pub slot: u32,
     pub item: u32,
@@ -181,14 +183,7 @@ impl Store {
             return Ok(false);
         }
         for sale in sales {
-            if !remove_sale(
-                &tx,
-                owner,
-                sale.db_id,
-                sale.item,
-                sale.amount,
-                Some(sale.slot),
-            )? {
+            if !remove_sale(&tx, owner, sale)? {
                 return Ok(false);
             }
         }
@@ -245,31 +240,6 @@ impl Store {
                 return Ok(None);
             }
         }
-        tx.commit()?;
-        Ok(Some(balance))
-    }
-
-    /// Sell an exact, unenchanted inventory stack, bound or not.
-    pub fn sell_inventory(
-        &mut self,
-        owner: i32,
-        db_id: i64,
-        item: u32,
-        amount: u32,
-        proceeds: i64,
-    ) -> Result<Option<i64>> {
-        if amount == 0 || proceeds <= 0 {
-            return Ok(None);
-        }
-        let tx = self
-            .connection
-            .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        if !remove_sale(&tx, owner, db_id, item, amount, None)? {
-            return Ok(None);
-        }
-        let Some(balance) = change_balance(&tx, owner, proceeds)? else {
-            return Ok(None);
-        };
         tx.commit()?;
         Ok(Some(balance))
     }

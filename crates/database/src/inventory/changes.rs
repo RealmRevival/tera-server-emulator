@@ -8,6 +8,7 @@ use super::{
     lifetimes::{ENDS_AT, end_of, new_end, set_end},
     state::{NO_CRYSTALS, STATEFUL, plain, roll},
 };
+use crate::services::SaleStack;
 use rusqlite::{Connection, OptionalExtension, Result, Savepoint, Transaction, params};
 use std::{collections::HashSet, ops::Deref};
 
@@ -288,31 +289,27 @@ pub(crate) fn remove_from_container(
     Ok(affected == 1)
 }
 
-/// Takes `amount` out of a stack to sell. There is no buying back, so what is on the item goes
-/// with it, also the binding; only crystals are items of their own and must be taken out first.
-pub(crate) fn remove_sale(
-    tx: &Transaction<'_>,
-    owner: i32,
-    db_id: i64,
-    item: u32,
-    amount: u32,
-    expected_slot: Option<u32>,
-) -> Result<bool> {
+/// Takes what a merchant buys out of its stack. There is no buying back: enchantment, options,
+/// binding and crystals go with the item, as the client warns before the sale.
+pub(crate) fn remove_sale(tx: &Transaction<'_>, owner: i32, sale: &SaleStack) -> Result<bool> {
     let current: Option<u32> = tx
         .query_row(
-            &format!(
-                "SELECT amount FROM inventory_items WHERE character_id=?1 AND db_id=?2
-                 AND item_id=?3 AND container=0 AND enchant=0
-                 AND (?4 IS NULL OR slot=?4) AND {NO_CRYSTALS}"
-            ),
-            params![owner, db_id, item, expected_slot],
+            "SELECT amount FROM inventory_items WHERE character_id=?1 AND db_id=?2
+             AND item_id=?3 AND container=?4 AND slot=?5",
+            params![
+                owner,
+                sale.db_id,
+                sale.item,
+                sale.container as u32,
+                sale.slot
+            ],
             |row| row.get(0),
         )
         .optional()?;
-    let Some(current) = current else {
-        return Ok(false);
+    let sold = |current| {
+        remove_from_container(tx, owner, sale.container, sale.db_id, current, sale.amount)
     };
-    remove_stack(tx, owner, db_id, current, amount)
+    current.map_or(Ok(false), sold)
 }
 
 pub(crate) fn consume_inventory_item(

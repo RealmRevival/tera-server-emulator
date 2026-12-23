@@ -109,7 +109,7 @@ Compact TSV tables for server gameplay balance and rules. The `tera-assets` crat
 | `services/box_goods.tsv` | Goods of boxes that open without a window and of which GF ships no goods (`ItemConversion`): one draw comes, with all of its rows. Draw 0 tells the amount of a fixed good. Inferred; where GF tells how many sets there are and how large, they agree |
 | `services/adventure_coin_items.tsv` | Adventure coins of the item skills, with their certainty: known, or read from the name of the item |
 | `services/dungeons_paid_on_entry.tsv` | Dungeons whose runs are paid on entry instead of when the first fight begins |
-| `services/merchant_items.tsv` | Goods of each world merchant in shop order, with `buyPrice` x `priceRevision` and the `sellPrice` paid back |
+| `services/merchant_items.tsv` | Goods of each world merchant in shop order, with `buyPrice` x `priceRevision`. What merchants pay comes from the client data |
 | `services/doors.tsv` | Work objects that only teleport: place, direction, the quest that opens them (0 for everyone), destination and departure script |
 | `services/quest_journeys.tsv` | NPCs that offer their journey only during a quest |
 | `services/guild_joining.tsv` | The most accounts and characters in a guild, and the hours a character waits after leaving one |
