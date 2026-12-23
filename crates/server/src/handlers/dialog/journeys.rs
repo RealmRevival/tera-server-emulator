@@ -4,7 +4,7 @@
 
 use tera_assets::{TeleportEntry, TravelMenu};
 use tera_database::Fare;
-use tera_datacenter::TeleportCondition;
+use tera_datacenter::{TeleportCondition, TeleportDestination};
 
 use super::*;
 use crate::social::system_message;
@@ -15,10 +15,26 @@ const TELEPORT_DIALOG: u32 = 5;
 const PLACE_BUTTON: u32 = 1;
 const DUNGEON_BUTTON: u32 = 2;
 
-/// The menu entry for the journey `contact` offers, if any.
-pub(super) fn entry(contact: QuestNpc) -> Option<(Choice, &'static str)> {
+/// The destinations of the teleport list `list` that players can choose.
+fn destinations(
+    catalog: &RuntimeCatalog,
+    list: i32,
+) -> impl Iterator<Item = (TeleportEntry, &TeleportDestination)> {
+    let entries = tera_assets::teleport_list(list).iter();
+    let placed = entries.filter(|entry| entry.place.is_some());
+    let known = placed.filter_map(|&entry| {
+        let destination = catalog.teleport_destination(entry.destination)?;
+        Some((entry, destination))
+    });
+    known.filter(|(_, destination)| destination.is_offered())
+}
+
+/// The menu entry for the journey `contact` offers, if any. A list on which nothing can be
+/// chosen is none.
+pub(super) fn entry(catalog: &RuntimeCatalog, contact: QuestNpc) -> Option<(Choice, &'static str)> {
     let menu = tera_assets::travel_menu(contact.hunting_zone_id, contact.template_id)?;
     let label = match menu {
+        TravelMenu::Teleport(list) if destinations(catalog, list).next().is_none() => return None,
         TravelMenu::Teleport(_) => "Teleport",
         TravelMenu::Camp(_) => "Travel to a Camp",
         TravelMenu::Pegasus(_) => "Fly by Pegasus",
@@ -49,14 +65,7 @@ pub(super) fn open_list(
 ) -> io::Result<Option<Vec<u8>>> {
     let mut choices = Vec::new();
     let mut buttons = Vec::new();
-    let known = tera_assets::teleport_list(list).iter();
-    for &entry in known.filter(|entry| entry.place.is_some()) {
-        let Some(destination) = catalog
-            .teleport_destination(entry.destination)
-            .filter(|destination| destination.is_offered())
-        else {
-            continue;
-        };
+    for (entry, destination) in destinations(catalog, list) {
         choices.push(Choice::Destination(entry));
         buttons.push(DialogButtonEntry {
             Id: entry.destination as u32,

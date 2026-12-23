@@ -106,8 +106,8 @@ impl RuntimeCatalog {
     /// level. `state` tells of a quest whether the character completed it, or `None` for one it
     /// never took.
     ///
-    /// A quest whose giver stands in the open world waits there instead, and one that opens a map
-    /// begins on that map.
+    /// A quest whose giver stands in the open world waits there instead, but for a few, and one
+    /// that opens a map begins on that map.
     pub fn beginning_quests(
         &self,
         who: Applicant,
@@ -126,7 +126,8 @@ impl RuntimeCatalog {
                     && quest.accepts(who)
                     && quest.prerequisites_met(|id| state(id) == Some(true))
                     && quest.begins_by_itself()
-                    && !quest.start_npc.is_some_and(|npc| self.stands_outside(npc))
+                    && (!quest.start_npc.is_some_and(|npc| self.stands_outside(npc))
+                        || tera_assets::begins_beside_giver(quest.quest_id))
                     && !opens_elsewhere(quest.quest_id)
                     && self.marks_can_come(quest)
             })

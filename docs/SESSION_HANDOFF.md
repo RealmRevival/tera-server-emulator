@@ -6,10 +6,10 @@
   - The server, the store and the tests share that clock: use `tokio::time::Instant`, or `Clock::now`/`now_ms` of the store for lasting times, never `std::time::Instant` or `SystemTime`, for whatever a rule waits for.
   - Tests on several threads keep the real clock. Test stores do not wait for the disk (`Store::write_carelessly`), and a new database gets all its tables in one transaction.
   - `tests/scenarios/kit.rs` holds what scenarios share: `Setup::new().level(60).bag(1, ..).file("item_metadata.json", ..).host(1)` gives a `World` with `alice()`, `boris()`, `db`, `sql` and `end()`, beside helpers such as `ask`, `all`, `says` and `told`. Look there before writing a helper.
-- **2026-12-23 merchants, trainers and other services stand in all towns (`npc/placements.tsv`, `services/skill_trainers.tsv`, `dialog/services.rs`; no catalog rebuild)**: 907 villagers with a service got 1,029 places. Nine large maps had no merchant with potions; each has several now.
+- **2026-12-23 merchants, trainers and other services stand in all towns (`npc/placements.tsv`, `services/skill_trainers.tsv`, `dialog/services.rs`; no catalog rebuild)**: 907 villagers got 1,029 places, and 720 of them offer a service. Nine large maps had no merchant with potions; each has several now.
   - **Confirmed** by GF's `TerritoryData`: who, where and which direction. **Inferred**: the exact spot inside the fence. Who is left out, and why, is in `STATUS.md`.
   - Trainers are who has skills to teach, not who has the title. They open the window for learning (`handlers/training.rs`, contract type 27, **Confirmed** in the client); before, nothing opened.
-  - Eight more dungeons can be entered through their portals, with two more Vanguard requests.
+  - Five more maps can be entered through their portals, and 9036 during its quests. Teleports to dungeons that ask for level 99 are not offered (`DungeonRule::is_closed`).
   - Next: the villagers without a service (about 2,200 kinds).
   - On desktop: visit a town outside Velika, look for people in walls or in the air, buy a potion, open a bank, a trainer and a travel menu.
 - **2026-12-23 release `v0.6.0-alpha`: #149 to #158 are on `main` and checked with a catalog of format 141**: the ignored tests passed but one, `emun_damages_a_player_engaged_enemy_in_shadetree`: it looked for the monsters in the stages kept by hand, and the events of the map bring them now. Databases of all seven releases open. An EP item tells only of the points that fit below the limit (`handlers/ep.rs`). The figures in `ROADMAP.md` are new.

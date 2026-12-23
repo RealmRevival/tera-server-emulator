@@ -3189,17 +3189,34 @@ fn the_battle_of_shadetree_can_be_fought_again() {
 }
 
 /// Looks at every map as somebody sees it who has done no quest: nobody with goods, skills or
-/// another service is there twice. The same one may stand in several places far apart.
+/// another service is there twice, and no villager placed here stands inside another. The same
+/// one may stand in several places far apart.
 #[test]
 #[ignore = "requires a locally generated GF 115.02 catalog"]
 fn nobody_with_a_service_stands_there_twice() {
+    // Actors of scenes, with each other or with an object, who stood that close before.
+    const CLOSE: [[(u16, u32); 2]; 4] = [
+        [(2500, 100), (2500, 9999)],
+        [(2504, 2000), (2504, 3000)],
+        [(827, 106), (827, 222)],
+        [(860, 999), (860, 5000)],
+    ];
     let path = std::env::var_os("TERA_TEST_CATALOG").map(std::path::PathBuf::from);
     let path = path.unwrap_or_else(|| "../../data/game_data".into());
     let mut catalog = RuntimeCatalog::load(&path).unwrap();
+    // GF's own map sets some people closer together than this server would.
+    let place = |zone: i32, npc: QuestNpc, [x, y, _]: [f32; 3]| (zone, npc, x as i32, y as i32);
+    let own = catalog.combat.all_spawns();
+    let own: HashSet<_> = own
+        .map(|(zone, spawn)| place(zone, spawn.npc, spawn.xyz))
+        .collect();
     catalog.load_embedded_world_content().unwrap();
     let zones: std::collections::BTreeSet<_> =
         catalog.combat.all_spawns().map(|(zone, _)| zone).collect();
-    let (known, mut twice, mut people) = (HashMap::new(), Vec::new(), 0);
+    // GF puts the three Mystery Merchants of Velika, who take turns, on one spot.
+    let takes_turns = |(zone, template)| zone == 63 && (1271..=1273).contains(&template);
+    let (known, mut people) = (HashMap::new(), 0);
+    let (mut twice, mut close) = (Vec::new(), Vec::new());
     for zone in zones {
         let viewer = Viewer::new(&catalog, &known, anyone());
         let space = WorldSpace::Shared(zone);
@@ -3212,12 +3229,33 @@ fn nobody_with_a_service_stands_there_twice() {
             let serves = catalog.villager_services(key) != 0
                 || tera_assets::teaches_skills(hunting_zone, template)
                 || !tera_assets::merchant_items(hunting_zone, template).is_empty();
-            // GF puts the three Mystery Merchants of Velika, who take turns, on one spot.
-            let takes_turns = hunting_zone == 63 && (1271..=1273).contains(&template);
-            if serves && !takes_turns && viewer.sees(npc) {
+            if serves && !takes_turns((hunting_zone, template)) && viewer.sees(npc) {
                 people += 1;
                 let name = npc.template.name.clone();
                 seen.entry(name).or_default().push((key, npc.xyz));
+            }
+        }
+        let villagers = registry.npcs.within(space);
+        let villagers = villagers.filter(|npc| npc.template.is_villager && viewer.sees(npc));
+        let villagers: Vec<_> = villagers
+            .map(|npc| (npc.template.key, npc.spawn_xyz))
+            .collect();
+        for (index, &(key, at)) in villagers.iter().enumerate() {
+            for &(other, there) in &villagers[..index] {
+                let level = (at[2] - there[2]).abs() < 150.0;
+                let both = [(key, at), (other, there)];
+                let given = both.map(|(npc, at)| own.contains(&place(zone, npc, at)));
+                let mut ids = [key, other].map(|npc| (npc.hunting_zone_id, npc.template_id));
+                ids.sort_unstable();
+                let known = CLOSE.contains(&ids) || ids.iter().all(|&npc| takes_turns(npc));
+                if level
+                    && key != other
+                    && !known
+                    && given != [true; 2]
+                    && super::dist_sq_2d(at, there) < 40.0_f32.powi(2)
+                {
+                    close.push(format!("{zone}: {ids:?} {at:?}"));
+                }
             }
         }
         for (name, places) in seen {
@@ -3235,4 +3273,5 @@ fn nobody_with_a_service_stands_there_twice() {
     }
     println!("{people} people with a service");
     assert!(twice.is_empty(), "{}: {twice:#?}", twice.len());
+    assert!(close.is_empty(), "{}: {close:#?}", close.len());
 }

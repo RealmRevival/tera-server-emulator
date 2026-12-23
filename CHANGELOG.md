@@ -6,6 +6,7 @@ All notable changes to the TERA emulator. The format follows [Keep a Changelog](
 
 ### Added
 - Towns are inhabited: about 900 merchants, bankers, brokers, trainers and travel guides stand where they belong, and every large map sells potions.
+- Towns are inhabited: over 700 merchants, bankers, brokers, trainers and travel guides stand where they belong, and every large map sells potions.
 
 ### Fixed
 - Ten people, among them Adela and Samael in Velika, no longer stand in two places at once.

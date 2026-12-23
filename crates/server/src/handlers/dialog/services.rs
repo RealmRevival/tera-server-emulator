@@ -95,21 +95,25 @@ pub(super) fn push_source_entries(
         choices.push(choice);
         buttons.push(button(label, choices.len() as u32, OPTION_BUTTON));
     }
-    let offered = tera_assets::journey_quest(contact.hunting_zone_id, contact.template_id)
-        .is_none_or(|quest| rows.iter().any(|row| row.id == quest && !row.completed));
+    let quests = tera_assets::journey_quests(contact.hunting_zone_id, contact.template_id);
+    let offered = quests.is_empty()
+        || rows
+            .iter()
+            .any(|row| quests.contains(&row.id) && !row.completed);
     if offered {
-        push_journey(contact, choices, buttons);
+        push_journey(catalog, contact, choices, buttons);
     }
 }
 
 /// Appends the journey of an NPC, within the same limit.
 fn push_journey(
+    catalog: &RuntimeCatalog,
     contact: QuestNpc,
     choices: &mut Vec<Choice>,
     buttons: &mut Vec<DialogButtonEntry>,
 ) {
     if choices.len() < 5
-        && let Some((choice, label)) = journeys::entry(contact)
+        && let Some((choice, label)) = journeys::entry(catalog, contact)
     {
         choices.push(choice);
         buttons.push(button(label, choices.len() as u32, OPTION_BUTTON));

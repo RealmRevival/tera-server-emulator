@@ -541,8 +541,8 @@ Only desktop testers mark checkboxes. Source keys stay in Markdown comments. Unr
 
 ## Vanguard requests (2026-12-23)
 
-- Catalog format 117 carries `EventMatching`: 171 requests with their quests, levels, item level, places and pay, the limits of a day and the weekly bonus. **89 are handed out, and all of them can be finished**: 48 field hunts (27 with full, 21 with reduced pay), ten fish (98351: once a day from level 65, for 500 gold, 20 Angler Tokens, five Red Angleworms and a box of materials), 38 in dungeons, 15 of them only through the matching window (800003, 1101, 2101, 2127, 2147, 2157, 2171, 2180 and their reduced ones), and Celestial Arena (98301, 98302).
-- Held back, by the data: 31 whose monsters stand in dungeons no journey leads to, among them Echoes of Aranea (98311, 98312), which the data calls field hunts; 51 that need battlegrounds (36), festivals (8), Guardian Legion missions (4), gathering, or monsters that stand nowhere (2330, 92330). A new entrance opens the first kind by itself.
+- Catalog format 117 carries `EventMatching`: 171 requests with their quests, levels, item level, places and pay, the limits of a day and the weekly bonus. **87 are handed out, and all of them can be finished**: 48 field hunts (27 with full, 21 with reduced pay), ten fish (98351: once a day from level 65, for 500 gold, 20 Angler Tokens, five Red Angleworms and a box of materials), 36 in dungeons, 15 of them only through the matching window (800003, 1101, 2101, 2127, 2147, 2157, 2171, 2180 and their reduced ones), and Celestial Arena (98301, 98302).
+- Held back, by the data: 33 whose monsters stand in dungeons no journey leads to, among them Echoes of Aranea (98311, 98312), which the data calls field hunts; 51 that need battlegrounds (36), festivals (8), Guardian Legion missions (4), gathering, or monsters that stand nowhere (2330, 92330). A new entrance opens the first kind by itself.
 - **Dungeon requests level fast, and that is what GF ships.** The server changes nothing about it. `repeat` brings them back after each report, their dungeons have no daily limit, a run costs 40 adventure coins, and each new level fills those. So coins hold nobody up before level 65. The reduced requests (from 810001 on) pay the same experience up to 810008.
 
   | Request | Levels | One report, in levels, at the lowest and highest | Reports for all its levels |
@@ -619,8 +619,8 @@ Only desktop testers mark checkboxes. Source keys stay in Markdown comments. Unr
 
 ## Villagers with a service (2026-12-23)
 
-- 907 merchants, bankers, brokers, trainers, guild managers and people with a travel menu stand in 1,029 places on 131 maps, who stood nowhere before (`npc/placements.tsv`). The client's text links, from which most villagers had their place, name only a part of them. 362 merchants sell their goods instead of 46, and 344 journeys and 93 trainers answer.
-- **Confirmed by GF's `TerritoryData`:** who lives on which map, inside which fence, and the direction. **Inferred:** the exact spot, which lies inside GF's fence for every one of them.
+- 907 villagers whom the client data names merchant, banker, broker, trainer, guild manager or guide stand in 1,029 places on 131 maps, who stood nowhere before (`npc/placements.tsv`). 720 of them offer a service. 187 have only the title, such as a merchant without goods; 173 of those talk, 14 have no text in the client data. The client's text links, from which most villagers had their place, name only a part of them. 362 merchants sell their goods instead of 46, and 358 journeys (17 flight masters included) and 93 trainers answer.
+- **Confirmed by GF's `TerritoryData`:** who lives on which map, inside which fence, and the direction. **Inferred:** the exact spot, which lies inside GF's fence for every one of them. Eight were moved there by 10 to 27 units, so that no two people stand inside each other, and the platform `172:1031` out of the sight of a monster beside it.
 - Everybody stands on the floor of the built terrain; Banker `72:1166` was lifted by 30 units for that. All can be reached on foot from their surroundings, except 36 in closed rooms of dungeons, arenas, battlegrounds and guild halls.
 - Whoever has skills to teach offers them (`services/skill_trainers.tsv`, 113 trainers). Before, the title decided, which 39 trainers do not have, and which `231:1026` "Skilled Explorer" and `490:1003` had without any skill to teach.
 - Merchants with potions, before and after:
@@ -634,7 +634,9 @@ Only desktop testers mark checkboxes. Source keys stay in Markdown comments. Unr
   | 7002 | 0 | 10 | 7013 | 1 | 6 | 7031 | 5 | 15 |
   | 7003 | 1 | 11 | 7014 | 0 | 7 | 8001 | 0 | 6 |
 
-- Their portals open eight more maps (9017, 9018, 9028, 9036, 9065, 9092, 9126, 9781), and with them the Vanguard requests 98321 and 98322 (Pit of Petrax). They also hand out 12 more quests, among them 61907, 61914 and 4721.
+- Their portals open five more maps (9017, 9018, 9065, 9092, 9781), and 9036 to whoever is on the quests 21306 or 21307, whose scenes are all it has. They also hand out nine more quests, among them 4721.
+- Entrances that lead nowhere are not offered: 9126 (Pit of Petrax), 9713 and 9714 ask for level 99, which is how the client data closes a dungeon, so the Vanguard requests 98321 and 98322 stay held back; 9028 waits for monsters that GF lacks.
+- 61907 and 61914 begin by themselves as before, although their givers stand in the world now (`quest/begin_beside_giver.tsv`). GF marks 61 quests with a giver in the open world so (`즉시수주`); the other 59 wait for their giver (**Inferred**).
 - Load (`every_map_open`, an ignored benchmark: 198 maps open, somebody among the most villagers of each, who sees what a character without quests sees; measured together with the givers of side quests, 49,770 NPCs before and 50,855 now): the tick costs the same within the noise of the machine, 66 ms at best against 70 before. Who logs in at such a place gets 10 to 17 people more on most maps: 70 instead of 56 in Highwatch (12 instead of 10 KB), 51 instead of 41 in Velika, 38 instead of 21 on 7015. A run of 8,000 units through it brings at most 7 at once, and about 40 on 9017, as before. The visibility ranges stay as they were.
 - Left out:
   - 716 kinds that GF lets live nowhere, among them closed towns, and 3 whose known spot lies outside GF's fence. For 41 no exact spot is known.
@@ -644,7 +646,7 @@ Only desktop testers mark checkboxes. Source keys stay in Markdown comments. Unr
   - `63:1300`, who would have no floor; and `213:1150` and `63:1170`, whose rules belong to quests that GF lacks.
 - "Tactics & Skills" at a trainer opens the client's window for learning skills (`handlers/training.rs`). Before, it only sent the list of known skills again, and nothing opened. **Confirmed** in the client: contract type 27 opens the window, which then asks for the skills itself. Walking away closes it. Learning goes on as before, also from the window that players open themselves. Unverified on desktop.
 - **Unknown:** the hours or conditions under which somebody leaves, as GF does not ship them. The other villagers (about 2,200 kinds without a service) still stand nowhere.
-- Ignored tests on a local GF catalog go through every map: nobody with a service stands there twice, every merchant sells its goods, and every journey leads somewhere. An encrypted scenario opens the window of a trainer without a title and closes it by walking away; somebody who only has the title offers none. Unverified on desktop.
+- Ignored tests on a local GF catalog go through every map: nobody with a service stands there twice, no villager stands inside another, every merchant sells its goods, and every journey leads somewhere. An encrypted scenario opens the window of a trainer without a title and closes it by walking away; somebody who only has the title offers none. Unverified on desktop.
 
 ## Shops of token merchants (2026-12-23)
 

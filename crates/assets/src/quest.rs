@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 use crate::table::{Row, rows};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::OnceLock;
 /// Chance in percent that a kill of the NPC grants the item of a hunt-and-deliver objective
 /// (`quest/hunt_credit.tsv`); every kill counts when the table has no row.
@@ -332,4 +332,16 @@ pub fn fixed_pose(zone: u16, template: u32, shape: u32) -> bool {
                 .collect()
         })
         .contains(&(zone, template, shape))
+}
+
+/// Whether `quest`, which begins by itself, does so although its giver stands in the open world
+/// (`quest/begin_beside_giver.tsv`).
+pub fn begins_beside_giver(quest: i32) -> bool {
+    static TABLE: OnceLock<HashSet<i32>> = OnceLock::new();
+    TABLE
+        .get_or_init(|| {
+            let rows = rows(crate::tables::BEGIN_BESIDE_GIVER);
+            rows.map(|row| row.get(0)).collect()
+        })
+        .contains(&quest)
 }
