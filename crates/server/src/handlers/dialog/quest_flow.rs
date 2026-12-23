@@ -132,7 +132,7 @@ pub(super) async fn complete_quest(
     let follow_catalog = catalog.clone();
     let delivery = contact
         .and_then(|_| quest.terminal_delivery(ending))
-        .map(|task| (task.id, task_item_changes(task)));
+        .map(|task| (task.id, task_item_changes(quest_id, task)));
     let item_changes = reward_item_changes(reward, class);
     let gained_exp = reward.exp.max(0);
     let money_reward = reward.money.max(0);

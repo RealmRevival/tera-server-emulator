@@ -5,7 +5,7 @@ use tera_database::{CharacterProgression, QuestEffects, QuestTransition, Store};
 use tera_database::{QuestItemChange, QuestItemMode};
 use tera_datacenter::{JournalTask, QuestReward, RuntimeCatalog};
 
-pub(crate) fn task_item_changes(task: &JournalTask) -> Vec<QuestItemChange> {
+pub(crate) fn task_item_changes(quest: i32, task: &JournalTask) -> Vec<QuestItemChange> {
     // A delivery requires its items. Other tasks only clean up what the player still holds on
     // completion (#46: a read letter is already gone when
     // the next visit lists it again).
@@ -21,10 +21,16 @@ pub(crate) fn task_item_changes(task: &JournalTask) -> Vec<QuestItemChange> {
     ] {
         for item in items {
             if item.item_id != 0 && item.amount > 0 {
+                let present =
+                    sign > 0 && tera_assets::is_task_present(quest, task.id, item.item_id);
                 changes.push(QuestItemChange {
                     item: item.item_id,
                     amount: sign * item.amount,
-                    mode,
+                    mode: if present {
+                        QuestItemMode::Gift { quest }
+                    } else {
+                        mode
+                    },
                 });
             }
         }
@@ -54,11 +60,12 @@ pub(crate) fn step_transition(
     store: &Store,
     owner: i32,
     class: i32,
+    quest: i32,
     task: &JournalTask,
     next: Option<&JournalTask>,
     reward: Option<&QuestReward>,
 ) -> io::Result<QuestTransition> {
-    let mut items = task_item_changes(task);
+    let mut items = task_item_changes(quest, task);
     let mut progression = None;
     if let Some(reward) = reward {
         items.extend(reward_item_changes(reward, class));
@@ -238,7 +245,7 @@ mod tests {
         )
         .unwrap();
         let catalog = RuntimeCatalog::from_cache(dir.path()).unwrap();
-        let changes = task_item_changes(catalog.quest(1).unwrap().final_task().unwrap());
+        let changes = task_item_changes(1, catalog.quest(1).unwrap().final_task().unwrap());
         assert_eq!(
             changes
                 .iter()
@@ -249,5 +256,18 @@ mod tests {
                 (2, 3, QuestItemMode::Exact)
             ]
         );
+        // The bait of the fishing mission comes once per character.
+        let task: JournalTask = serde_json::from_str(
+            r#"{"Id":4,"Kind":1,"GrantedItems":[{"ItemId":206700,"Amount":1},
+                {"ItemId":206000,"Amount":10}]}"#,
+        )
+        .unwrap();
+        let modes = |quest| -> Vec<_> {
+            let changes = task_item_changes(quest, &task);
+            changes.iter().map(|change| change.mode).collect()
+        };
+        let present = QuestItemMode::Gift { quest: 61901 };
+        assert_eq!(modes(61901), [QuestItemMode::Exact, present]);
+        assert_eq!(modes(61904), [QuestItemMode::Exact, QuestItemMode::Exact]);
     }
 }
