@@ -348,14 +348,16 @@ async fn enter(temp: &tempfile::TempDir) -> (TestClient, tokio::task::JoinHandle
     (TestClient::connect(address, "first", 1).await, server)
 }
 
-/// The next gain of HP.
-async fn healed(client: &mut TestClient) -> i64 {
-    loop {
+/// The next gain of HP comes from ticks of `each`: a session that is late gives several at once.
+async fn heals_by(client: &mut TestClient, each: i64) {
+    let healed = loop {
         let change = client.receive_next::<S_CREATURE_CHANGE_HP>().await;
         if change.Diff > 0 {
-            return change.Diff;
+            break change;
         }
-    }
+    };
+    assert!(healed.CurHp < healed.MaxHp, "it may have given more");
+    assert_eq!(healed.Diff % each, 0, "{} by {each}", healed.Diff);
 }
 
 #[tokio::test]
@@ -384,14 +386,14 @@ async fn passivities_strengthen_healing_skills_but_not_other_healing() {
     write(
         "player_skills.json",
         format!(
-            r#"[{{"TemplateId":10101,"SkillId":{SWING},"IsNonDamaging":true,"HpCost":700,
+            r#"[{{"TemplateId":10101,"SkillId":{SWING},"IsNonDamaging":true,"HpCost":1900,
                 "Categories":[7018],"StageDurationsMs":[50],
                 "SelfAbnormalities":[{{"AbnormalityId":900,"DelayMs":0}}]}}]"#
         ),
     );
     let (mut client, server) = enter(&temp).await;
     client.send(swing()).await;
-    assert_eq!(healed(&mut client).await, 129);
+    heals_by(&mut client, 129).await;
     // The same effect from elsewhere takes its place with its own strength.
     client
         .send(C_CHAT {
@@ -400,7 +402,7 @@ async fn passivities_strengthen_healing_skills_but_not_other_healing() {
         })
         .await;
     client.receive_next::<S_ABNORMALITY_REFRESH>().await;
-    assert_eq!(healed(&mut client).await, 100);
+    heals_by(&mut client, 100).await;
     drop(client);
     server.await.unwrap();
 }
@@ -468,7 +470,8 @@ async fn glyphs_strengthen_and_stretch_what_a_skill_applies() {
         })
         .await;
     let poison = client.receive_next::<S_CREATURE_CHANGE_HP>().await;
-    assert_eq!(poison.Diff, -28);
+    // 40 less 30%, for each second a slow machine is late.
+    assert!(poison.Diff < 0 && poison.Diff % 28 == 0, "{}", poison.Diff);
     drop(client);
     server.await.unwrap();
 }

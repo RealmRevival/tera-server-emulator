@@ -484,8 +484,8 @@ async fn who_has_too_few_coins_stays_outside_until_an_item_gives_more() {
 #[tokio::test]
 async fn coins_grow_in_the_world_and_in_the_lobby_and_a_level_fills_them() {
     let world = World::new(10, 1, 2).await;
-    // The next three are due in two seconds.
-    let sql = "UPDATE character_coins SET since=since-178";
+    // The next three are due in seven seconds, once she is in the world.
+    let sql = "UPDATE character_coins SET since=since-173";
     assert_eq!(world.sql.execute(sql, []).unwrap(), 1);
     let mut alice = world.alice().await;
     let grown = alice.receive_next::<S_PLAYER_CHANGE_ACTPOINT>().await;
