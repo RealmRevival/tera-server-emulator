@@ -511,11 +511,7 @@ pub(super) fn glyphs_help(
     action_id: u32,
     frames: &mut Vec<Vec<u8>>,
 ) -> io::Result<()> {
-    let mut glyphs = visit.glyphs_without_a_blow(categories);
-    for triggers in [&mut glyphs.own, &mut glyphs.theirs] {
-        // One that wants a monster or an opponent has nothing here.
-        triggers.retain(|trigger| trigger.other.is_none());
-    }
+    let mut glyphs = visit.glyphs_without_a_blow(categories, None);
     let own_id = visit.character().Id;
     let mut roll = SplitMix((u64::from(action_id) << 32) ^ visit.game_id());
     let once = Some(action_id);

@@ -84,6 +84,29 @@ impl RuntimeCatalog {
         self.triggers(held, events)
     }
 
+    /// Every abnormality that `passivities` may put on their holder, whatever it takes.
+    pub fn passive_own_abnormalities(&self, passivities: &[i32]) -> Vec<u32> {
+        let events = [
+            Effect::AbnormalityForParty,
+            Effect::AbnormalityWhenHit,
+            Effect::ApplyAbnormalityOnHit,
+            Effect::OwnAbnormalityOnHit,
+            Effect::AbnormalityOnReaction,
+            Effect::AbnormalityOnRevival,
+            Effect::AbnormalityOnCombat,
+            Effect::AbnormalityOnReactionCaused,
+            Effect::SkillAbnormalityTrigger,
+            Effect::BlockTrigger,
+            Effect::AbnormalityOnCrit,
+            Effect::AbnormalityOnPerfectBlock,
+            Effect::AbnormalityOnSkill,
+            Effect::AbnormalityWhileCharging,
+            Effect::AbnormalityOnKill,
+        ];
+        let brought = self.passive_answers(passivities, &events);
+        brought.iter().map(|it| it.abnormality).collect()
+    }
+
     /// The abnormalities a cast of a skill with `categories` brings (209, 236): on its caster,
     /// each under its condition.
     pub fn passive_skill_abnormality_triggers(

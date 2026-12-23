@@ -25,6 +25,12 @@ const SHIELD: i32 = 7;
 const LONGER: i32 = 8;
 /// Less damage after getting up from the dead.
 const PHOENIX: i32 = 9;
+/// A cast takes debuffs off, gives the party nearby something, or brings a buff without an end.
+const FREEDOM: i32 = 10;
+const GUARD: i32 = 11;
+const ENDLESS: i32 = 12;
+/// One buff for the players a shout reaches, and another for the monsters.
+const SHOUT: i32 = 13;
 
 /// Five levels with one point each, the last with two; a page costs 100.
 pub(super) const EP: &str = r#"{"MaxLevel":5,"MaxPoints":50,"Pages":2,"PageCost":100,
@@ -50,7 +56,16 @@ pub(super) const EP: &str = r#"{"MaxLevel":5,"MaxPoints":50,"Pages":2,"PageCost"
       {"Id":8,"Levels":[
         {"Cost":0,"RequiredLevel":1,"RequiredPoints":0,"Effects":[{"Passivity":14,"Value":2000,"Prob":1}]}]},
       {"Id":9,"Levels":[
-        {"Cost":0,"RequiredLevel":1,"RequiredPoints":0,"Effects":[{"Passivity":15,"Value":88000015,"Prob":1}]}]}]}"#;
+        {"Cost":0,"RequiredLevel":1,"RequiredPoints":0,"Effects":[{"Passivity":15,"Value":88000015,"Prob":1}]}]},
+      {"Id":10,"Levels":[
+        {"Cost":0,"RequiredLevel":1,"RequiredPoints":0,"Effects":[{"Passivity":16,"Value":88000016,"Prob":1}]}]},
+      {"Id":11,"Levels":[
+        {"Cost":0,"RequiredLevel":1,"RequiredPoints":0,"Effects":[{"Passivity":17,"Value":88000017,"Prob":1}]}]},
+      {"Id":12,"Levels":[
+        {"Cost":0,"RequiredLevel":1,"RequiredPoints":0,"Effects":[{"Passivity":18,"Value":88000019,"Prob":1}]}]},
+      {"Id":13,"Levels":[
+        {"Cost":0,"RequiredLevel":1,"RequiredPoints":0,"Effects":[
+          {"Passivity":19,"Value":88000020,"Prob":1},{"Passivity":20,"Value":88000021,"Prob":1}]}]}]}"#;
 
 const PASSIVITIES: &str = r#"[
     {"Id":10,"Type":3,"Method":2,"Value":1,"Condition":0},
@@ -58,13 +73,27 @@ const PASSIVITIES: &str = r#"[
     {"Id":12,"Type":262,"Method":4,"Value":1,"Condition":25,"SkillCategory":700},
     {"Id":13,"Type":209,"Method":4,"Value":1,"Condition":0,"SkillCategory":700,"AlsoCategory":701},
     {"Id":14,"Type":240,"Method":2,"Value":1,"Condition":0,"SkillCategory":700,"AbnormalityKind":13},
-    {"Id":15,"Type":206,"Method":4,"Value":1,"Condition":0}]"#;
+    {"Id":15,"Type":206,"Method":4,"Value":1,"Condition":0},
+    {"Id":16,"Type":209,"Method":4,"Value":1,"Condition":0,"SkillCategory":700},
+    {"Id":17,"Type":209,"Method":4,"Value":1,"Condition":0,"SkillCategory":700},
+    {"Id":18,"Type":209,"Method":4,"Value":1,"Condition":0,"SkillCategory":700},
+    {"Id":19,"Type":156,"Method":4,"Value":1,"Condition":25,"SkillCategory":800,"MobSize":"Monster"},
+    {"Id":20,"Type":156,"Method":4,"Value":1,"Condition":25,"SkillCategory":800,"MobSize":"Player"}]"#;
 
 const ABNORMALITIES: &str = r#"[
     {"Id":88000012,"Kind":12,"DurationMs":100,"IsBuff":true,"CooldownResets":[700]},
     {"Id":88000013,"Kind":13,"DurationMs":10000,"IsBuff":true,"Shield":2500},
     {"Id":88000015,"Kind":15,"DurationMs":5000,"IsBuff":true,
-     "SkillEffects":[{"Type":104,"Method":3,"Value":0.5}]}]"#;
+     "SkillEffects":[{"Type":104,"Method":3,"Value":0.5}]},
+    {"Id":88000016,"Kind":16,"DurationMs":1000,"IsBuff":true,"Cleanses":30},
+    {"Id":88000017,"Kind":17,"DurationMs":1000,"IsBuff":true,
+     "Pulses":[{"AbnormalityId":88000018,"Radius":250.0,"Interval":1,"Own":true}]},
+    {"Id":88000018,"Kind":18,"DurationMs":5000,"IsBuff":true},
+    {"Id":88000019,"Kind":19,"DurationMs":2147483647,"IsBuff":true,"Infinite":true},
+    {"Id":88000020,"Kind":20,"DurationMs":20000,"IsBuff":true},
+    {"Id":88000021,"Kind":21,"DurationMs":8000,"IsBuff":true},
+    {"Id":88000022,"Kind":22,"Level":30,"DurationMs":60000},
+    {"Id":88000023,"Kind":23,"Level":31,"DurationMs":60000}]"#;
 
 /// Two like it, but only the first has category 701.
 const SKILLS: &str = r#"[
@@ -75,12 +104,22 @@ const SKILLS: &str = r#"[
      "Impacts":[{"DelayMs":0,"Power":10.0,"Areas":[{"Radius":300.0,"Angle":360.0,"Atk":1.0}]}]},
     {"TemplateId":10101,"SkillId":30100,"Categories":[700],"PhysicalFactor":1.0,
      "StageDurationsMs":[100],
-     "Impacts":[{"DelayMs":0,"Power":10.0,"Areas":[{"Radius":300.0,"Angle":360.0,"Atk":1.0}]}]}]"#;
+     "Impacts":[{"DelayMs":0,"Power":10.0,"Areas":[{"Radius":300.0,"Angle":360.0,"Atk":1.0}]}]},
+    {"TemplateId":10101,"SkillId":350100,"Categories":[800],"StageDurationsMs":[100],
+     "AttackRange":300.0,"AttackAngle":360.0,
+     "Impacts":[{"DelayMs":50,"Power":0.0,"TargetingId":1,"TargetingIndex":0,
+      "Areas":[{"Radius":300.0,"Angle":360.0,"MaxTargets":20,"Atk":0.0}]}]},
+    {"TemplateId":10101,"SkillId":50100,"Categories":[800],"SparesEnemies":true,
+     "StageDurationsMs":[100],
+     "Friendly":[{"TargetingId":0,"DelayMs":0,"Side":"Allies",
+                  "Area":{"Radius":125.0,"MaxTargets":5}}]}]"#;
 
 const CLASS_SKILLS: &str = r#"{"0":[
     {"SkillId":10100,"IsActive":true,"RequiredLevel":1,"Race":-1,"Gender":-1,"AutoLearn":true},
     {"SkillId":20100,"IsActive":true,"RequiredLevel":1,"Race":-1,"Gender":-1,"AutoLearn":true},
-    {"SkillId":30100,"IsActive":true,"RequiredLevel":1,"Race":-1,"Gender":-1,"AutoLearn":true}]}"#;
+    {"SkillId":30100,"IsActive":true,"RequiredLevel":1,"Race":-1,"Gender":-1,"AutoLearn":true},
+    {"SkillId":350100,"IsActive":true,"RequiredLevel":1,"Race":-1,"Gender":-1,"AutoLearn":true},
+    {"SkillId":50100,"IsActive":true,"RequiredLevel":1,"Race":-1,"Gender":-1,"AutoLearn":true}]}"#;
 
 struct World {
     path: PathBuf,
@@ -149,7 +188,11 @@ async fn world_with(level: i32, hp: i64, connections: usize) -> World {
 impl World {
     /// Enters the world, asking for the window on the way as the client does.
     async fn enter(&self) -> (TestClient, Vec<Vec<u8>>) {
-        let mut client = TestClient::select(self.address, "first", 1).await;
+        self.enter_as("first", 1).await
+    }
+
+    async fn enter_as(&self, account: &str, id: i32) -> (TestClient, Vec<Vec<u8>>) {
+        let mut client = TestClient::select(self.address, account, id).await;
         for code in [opcode::C_LOAD_EP_INFO, opcode::C_LOAD_TOPO_FIN] {
             client.write(frame(code, &[]).unwrap()).await;
         }
@@ -623,6 +666,128 @@ async fn a_perk_lengthens_what_another_brings_with_the_same_skill() {
     assert!(buffs(&cast(&mut alice, 30100).await).is_empty());
     let frames = cast(&mut alice, 20100).await;
     assert_eq!(buffs(&frames), [(88_000_013, 12_000)]);
+    drop(alice);
+    world.server.await.unwrap();
+}
+
+fn ended(frames: &[Vec<u8>]) -> Vec<u32> {
+    let ended: Vec<S_ABNORMALITY_END> = all(frames);
+    ended.iter().map(|it| it.Id).collect()
+}
+
+#[tokio::test]
+async fn the_first_cast_already_frees_from_debuffs_and_helps_the_party() {
+    let world = world_with(65, 2_000_000_000, 2).await;
+    let (mut alice, _) = world.enter().await;
+    let (mut boris, _) = world.enter_as("second", 2).await;
+    form_party(&mut alice, &mut boris, "Boris").await;
+    open(&mut alice).await;
+    assert!(learn(&mut alice, &[(FREEDOM, 1), (GUARD, 1)]).await.1);
+    for debuff in [88_000_022, 88_000_023] {
+        let line = format!("/@abnormality {debuff} 60000");
+        let frames = console(&mut alice, &line).await;
+        assert_eq!(buffs(&frames), [(debuff, 60_000)]);
+    }
+    boris.frames_so_far().await;
+    let frames = cast(&mut alice, 30100).await;
+    // The other debuff is of a higher level than the perk reaches.
+    let gone = ended(&frames);
+    assert!(gone.contains(&88_000_022) && !gone.contains(&88_000_023));
+    assert!(buffs(&frames).contains(&(88_000_018, 5_000)));
+    let begun: Vec<S_ABNORMALITY_BEGIN> = all(&boris.frames_so_far().await);
+    let own = begun.iter().filter(|it| it.Target == player_game_id(2));
+    assert_eq!(own.map(|it| it.Id).collect::<Vec<_>>(), [88_000_018]);
+    drop((alice, boris));
+    world.server.await.unwrap();
+}
+
+#[tokio::test]
+async fn what_a_perk_brought_ends_with_it() {
+    let world = world(65, 1).await;
+    let (mut alice, _) = world.enter().await;
+    open(&mut alice).await;
+    let both = [(ENDLESS, 1), (SHIELD, 1)];
+    assert!(learn(&mut alice, &both).await.1);
+    ask(&mut alice, C_EXPAND_EP_PAGE {}).await;
+    // The second page has the shield as well.
+    assert!(learn(&mut alice, &[(SHIELD, 1)]).await.1);
+    for way in 0..3 {
+        console(&mut alice, "/@clearbuff").await;
+        turn(&mut alice, 0).await;
+        // The kill of the first one and what follows it may keep the fight going for a while.
+        for id in [88_000_019, 88_000_013] {
+            console(&mut alice, &format!("/@abnormality {id} 600000")).await;
+        }
+        let frames = match way {
+            0 => turn(&mut alice, 1).await,
+            1 => console(&mut alice, "/@level 64").await,
+            _ => {
+                use_reset(&mut alice).await;
+                ask(&mut alice, C_REQUEST_RESET_EPPERK {}).await
+            }
+        };
+        let gone = ended(&frames);
+        assert!(gone.contains(&88_000_019), "{way}: {gone:?}");
+        assert_eq!(gone.contains(&88_000_013), way > 0, "{way}: {gone:?}");
+        console(&mut alice, "/@level 65").await;
+    }
+    drop(alice);
+    world.server.await.unwrap();
+}
+
+#[tokio::test]
+async fn a_kill_gives_the_experience_to_members_nearby_only() {
+    let world = world(65, 3).await;
+    let new = C_CREATE_USER {
+        Name: "Clara".into(),
+        ..Default::default()
+    };
+    Store::open(&world.path)
+        .unwrap()
+        .create("third", &new)
+        .unwrap();
+    rusqlite::Connection::open(&world.path)
+        .unwrap()
+        .execute_batch(
+            "UPDATE characters SET level=65 WHERE id>1;
+             UPDATE characters SET x=x+2900 WHERE id=2;
+             UPDATE characters SET x=x+3100 WHERE id=3;",
+        )
+        .unwrap();
+    let (mut alice, _) = world.enter().await;
+    let (mut boris, _) = world.enter_as("second", 2).await;
+    let (mut clara, _) = world.enter_as("third", 3).await;
+    form_party(&mut alice, &mut boris, "Boris").await;
+    form_party(&mut alice, &mut clara, "Clara").await;
+    let mut gained = Vec::new();
+    let mut frames = cast(&mut alice, 30100).await;
+    for client in [&mut alice, &mut boris, &mut clara] {
+        frames.extend(client.frames_so_far().await);
+        let news: Vec<S_PLAYER_CHANGE_EP> = all(&std::mem::take(&mut frames));
+        gained.push(news.iter().map(|it| it.Exp).collect::<Vec<_>>());
+    }
+    assert_eq!(gained, [vec![500], vec![500], vec![]]);
+    drop((alice, boris, clara));
+    world.server.await.unwrap();
+}
+
+#[tokio::test]
+async fn a_shout_gives_monsters_their_version_of_a_perk_and_players_theirs() {
+    let world = world_with(65, 2_000_000_000, 1).await;
+    let (mut alice, _) = world.enter().await;
+    open(&mut alice).await;
+    assert!(learn(&mut alice, &[(SHOUT, 1)]).await.1);
+    let frames = cast(&mut alice, 50100).await;
+    assert_eq!(buffs(&frames), [(88_000_021, 8_000)]);
+    // A monster may resist.
+    let mut begun = Vec::new();
+    for _ in 0..12 {
+        begun = buffs(&cast(&mut alice, 350_100).await);
+        if !begun.is_empty() {
+            break;
+        }
+    }
+    assert_eq!(begun, [(88_000_020, 20_000)]);
     drop(alice);
     world.server.await.unwrap();
 }

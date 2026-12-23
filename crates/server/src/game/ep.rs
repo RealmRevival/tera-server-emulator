@@ -62,15 +62,16 @@ pub(crate) fn renew(ep: &EpSystem, state: &mut EpState, days: i64) {
     state.today.gained = 0;
 }
 
-/// Begins `day` when it is another one than that of `state`. A clock that is set back takes
-/// nothing back.
+/// Begins `day` when it is later than that of `state`. A clock that is set back changes nothing,
+/// so that setting it forward again does not begin the same day once more.
 pub(crate) fn begin_day(ep: &EpSystem, state: &mut EpState, day: i64) -> bool {
     let days = day - state.today.day;
-    state.today.day = day;
-    if days > 0 {
-        renew(ep, state, days);
+    if days <= 0 {
+        return false;
     }
-    days != 0
+    state.today.day = day;
+    renew(ep, state, days);
+    true
 }
 
 /// The share of an offer that is gained today.
@@ -209,7 +210,7 @@ mod tests {
         // No more than ten levels of 200.
         assert_eq!(after(state(301, 0, 0), 400), (0, 2_000, 400));
         assert_eq!(after(state(301, 70, 5), 10), (70, 5, 10), "the same day");
-        assert_eq!(after(state(301, 70, 5), 9), (70, 5, 9), "a clock set back");
+        assert_eq!(after(state(301, 70, 5), 9), (70, 5, 10), "a clock set back");
         let mut anew = state(301, 500, 0);
         renew(&ep, &mut anew, 0);
         assert_eq!((anew.today.gained, limit(&ep, &anew)), (0, 500));

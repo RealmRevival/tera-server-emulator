@@ -96,17 +96,17 @@ pub(super) async fn run(
         }
         "learn_epperk" => {
             let wanted = vec![(int(args, 0) as i32, int(args, 1) as i32)];
+            let mut frames = Vec::new();
             let learned =
-                crate::handlers::ep::buy(ctx.db.clone(), &ctx.catalog, visit, wanted).await?;
+                crate::handlers::ep::buy(ctx.db.clone(), &ctx.catalog, visit, &mut frames, wanted)
+                    .await?;
             if !learned {
                 return Ok(Outcome::fail(
                     "The perk belongs to another class or needs more points, levels or perks.",
                 ));
             }
-            let frames = vec![
-                crate::handlers::ep::info(&ctx.catalog, visit)?,
-                visit.build_stat_update().encode()?,
-            ];
+            frames.push(crate::handlers::ep::info(&ctx.catalog, visit)?);
+            frames.push(visit.build_stat_update().encode()?);
             Ok(Outcome::done("Perk learned.".to_owned(), frames))
         }
         "add_hp" | "add_mp" | "mpfull" => {

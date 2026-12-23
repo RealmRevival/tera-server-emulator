@@ -129,10 +129,12 @@ fn page(catalog: &RuntimeCatalog, visit: &Visit) -> io::Result<Vec<u8>> {
     .encode()
 }
 
-/// Changes what is stored; what the character has follows.
+/// Changes what is stored; what the character has follows. What only perks brought that it has no
+/// more ends, and `frames` show that.
 async fn change(
     db: Database,
     visit: &mut Visit,
+    frames: &mut Vec<Vec<u8>>,
     cost: EpCost,
     change: impl FnOnce(&mut EpState) -> bool + Send + 'static,
 ) -> io::Result<EpChange> {
@@ -144,9 +146,16 @@ async fn change(
     })
     .await?;
     if matches!(outcome, EpChange::Done(_)) {
+        let before = visit.ep_passives().to_vec();
         visit.refresh_stat_inputs().await?;
+        frames.extend(visit.end_what_perks_brought(&before)?);
     }
     Ok(outcome)
+}
+
+/// Whether the EP of the character are due to begin.
+pub(crate) fn begins(catalog: &RuntimeCatalog, visit: &Visit) -> bool {
+    visit.ep().exp == 0 && visit.character().Level >= from_level() && !catalog.ep().perks.is_empty()
 }
 
 /// Begins the EP of a character that has reached the level, also of one that did so long ago,
@@ -161,14 +170,15 @@ pub(crate) async fn settle(
         return Ok(Vec::new());
     }
     let who = character(visit);
-    let begins = visit.ep().exp == 0;
+    let begins = begins(catalog, visit);
     let now = owner(ep, who, visit.ep());
     let wrong = visit.ep().pages.iter().any(|page| !ep.allows(&now, page));
     if !begins && !wrong {
         return Ok(Vec::new());
     }
     let (known, today) = (catalog.clone(), rules::day(visit.clock.now()));
-    change(db, visit, EpCost::default(), move |state| {
+    let mut frames = Vec::new();
+    change(db, visit, &mut frames, EpCost::default(), move |state| {
         let ep = known.ep();
         if state.exp == 0 {
             state.exp = first_exp(ep);
@@ -183,7 +193,7 @@ pub(crate) async fn settle(
         true
     })
     .await?;
-    let mut frames = vec![info(catalog, visit)?];
+    frames.push(info(catalog, visit)?);
     if wrong {
         frames.push(visit.build_stat_update().encode()?);
         frames.extend(system_chat(
@@ -246,7 +256,7 @@ async fn open(
         return system_message("SMT_EP_CANT_OPEN_WINDOW_WHEN_ACTION", &[]);
     }
     let (known, today) = (catalog.clone(), rules::day(visit.clock.now()));
-    let new_day = visit.ep().today.day != today;
+    let new_day = visit.ep().today.day < today;
     let seen = move |state: &mut EpState| {
         let ep = known.ep();
         let new_day = rules::begin_day(ep, state, today);
@@ -256,10 +266,10 @@ async fn open(
         );
         std::mem::replace(&mut state.seen, now) != now || new_day
     };
-    change(db, visit, EpCost::default(), seen).await?;
+    let mut frames = Vec::new();
+    change(db, visit, &mut frames, EpCost::default(), seen).await?;
     let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
     visit.contracts.ep = Some(id);
-    let mut frames = Vec::new();
     if new_day {
         frames.push(info(catalog, visit)?);
     }
@@ -279,14 +289,15 @@ async fn learn(
     }
     let request = C_LEARN_EP_PERK::decode(packet)?;
     let wanted: Vec<_> = request.Perks.iter().map(|it| (it.Id, it.Level)).collect();
-    let learned = may_change(visit) && buy(db, catalog, visit, wanted).await?;
+    let mut frames = Vec::new();
+    let learned = may_change(visit) && buy(db, catalog, visit, &mut frames, wanted).await?;
     let perks = visit.ep().perks();
     let answer = S_LEARN_EP_PERK {
         Perks: entries(perks),
         Success: learned,
         PointsUsed: catalog.ep().used(perks),
     };
-    let mut frames = vec![answer.encode()?];
+    frames.push(answer.encode()?);
     if learned {
         frames.push(visit.build_stat_update().encode()?);
     }
@@ -298,10 +309,11 @@ pub(crate) async fn buy(
     db: Database,
     catalog: &Arc<RuntimeCatalog>,
     visit: &mut Visit,
+    frames: &mut Vec<Vec<u8>>,
     wanted: Vec<(i32, i32)>,
 ) -> io::Result<bool> {
     let (known, who) = (catalog.clone(), character(visit));
-    let outcome = change(db, visit, EpCost::default(), move |state| {
+    let outcome = change(db, visit, frames, EpCost::default(), move |state| {
         let ep = known.ep();
         let now = owner(ep, who, state);
         let Some(learned) = ep.learn(&now, state.perks(), &wanted) else {
@@ -331,11 +343,11 @@ async fn switch(
         state.page = there.unwrap_or(state.page);
         there.is_some()
     };
-    change(db, visit, EpCost::default(), turn).await?;
-    Ok(vec![
-        page(catalog, visit)?,
-        visit.build_stat_update().encode()?,
-    ])
+    let mut frames = Vec::new();
+    change(db, visit, &mut frames, EpCost::default(), turn).await?;
+    frames.push(page(catalog, visit)?);
+    frames.push(visit.build_stat_update().encode()?);
+    Ok(frames)
 }
 
 /// Buys an empty page and turns to it.
@@ -357,14 +369,16 @@ async fn expand(
         state.pages.push(EpPage::new());
         state.pages.len() <= most
     };
-    match change(db.clone(), visit, cost, add).await? {
+    let mut frames = Vec::new();
+    match change(db.clone(), visit, &mut frames, cost, add).await? {
         EpChange::Done(_) => {}
         EpChange::NoMoney => {
             return system_message("SMT_EP_PAGE_CANT_EXPAND_PAGE_NOT_ENOUGH_GOLD", &[]);
         }
         _ => return system_message("SMT_EP_PAGE_CANT_EXPAND_OVER_MAX_VALUE", &[]),
     }
-    let mut frames = vec![page(catalog, visit)?, visit.build_stat_update().encode()?];
+    frames.push(page(catalog, visit)?);
+    frames.push(visit.build_stat_update().encode()?);
     frames.extend(inventory::initial(db, catalog.clone(), visit).await?);
     Ok(frames)
 }
@@ -461,7 +475,8 @@ pub(crate) async fn use_item(
         item: Some((item, instance)),
     };
     let known = catalog.clone();
-    let mut frames = match gives {
+    let mut frames = Vec::new();
+    match gives {
         EpItem::ClearPage => return ask_reset(visit, item, instance).map(Some),
         EpItem::Points(more) => {
             let add = move |state: &mut EpState| {
@@ -470,7 +485,7 @@ pub(crate) async fn use_item(
                 state.extra_points += more.min(room);
                 room > 0
             };
-            match change(db.clone(), visit, cost, add).await? {
+            match change(db.clone(), visit, &mut frames, cost, add).await? {
                 EpChange::Done(_) => {}
                 EpChange::Refused => {
                     return system_message("SMT_EP_CANT_EARN_EP_POINT", &[]).map(Some);
@@ -482,7 +497,7 @@ pub(crate) async fn use_item(
                 Points: points,
                 Gained: more,
             };
-            vec![news.encode()?]
+            frames.push(news.encode()?);
         }
         EpItem::Exp(exp) => {
             if catalog.ep().level(visit.ep().exp) >= catalog.ep().max_level {
@@ -490,7 +505,7 @@ pub(crate) async fn use_item(
             }
             let offer = Offer::Limited(exp);
             match take(db.clone(), &catalog, visit, cost, offer).await? {
-                Some(gain) => shown(&catalog, visit, gain)?,
+                Some(gain) => frames.extend(shown(&catalog, visit, gain)?),
                 None => return Ok(Some(Vec::new())),
             }
         }
@@ -502,15 +517,15 @@ pub(crate) async fn use_item(
                 rules::renew(known.ep(), state, 0);
                 used
             };
-            match change(db.clone(), visit, cost, anew).await? {
-                EpChange::Done(_) => vec![info(&catalog, visit)?],
+            match change(db.clone(), visit, &mut frames, cost, anew).await? {
+                EpChange::Done(_) => frames.push(info(&catalog, visit)?),
                 EpChange::Refused => {
                     return system_message("SMT_EP_CANT_USE_RESET_EP_ITEM", &[]).map(Some);
                 }
                 _ => return Ok(Some(Vec::new())),
             }
         }
-    };
+    }
     let seconds = catalog.items.cooldown_sec(item);
     if seconds > 0 {
         visit.start_item_cooldown(cooldown, Duration::from_secs(seconds as u64));
@@ -559,7 +574,7 @@ async fn reset(
     };
     let cleared = may_change(visit)
         && matches!(
-            change(db.clone(), visit, cost, clear).await?,
+            change(db.clone(), visit, &mut frames, cost, clear).await?,
             EpChange::Done(_)
         );
     frames.push(S_RESET_EP_PERK { Success: cleared }.encode()?);
@@ -596,23 +611,30 @@ pub(crate) async fn gm_change(
         return Ok(None);
     }
     let known = catalog.clone();
-    change(db.clone(), visit, EpCost::default(), move |state| {
-        match wanted {
-            GmChange::Points(more) => {
-                let points = state.extra_points.saturating_add(more);
-                state.extra_points = points.clamp(0, known.ep().max_points);
+    let mut frames = Vec::new();
+    change(
+        db.clone(),
+        visit,
+        &mut frames,
+        EpCost::default(),
+        move |state| {
+            match wanted {
+                GmChange::Points(more) => {
+                    let points = state.extra_points.saturating_add(more);
+                    state.extra_points = points.clamp(0, known.ep().max_points);
+                }
+                GmChange::Clear => {
+                    let page = state.page;
+                    state.pages[page].clear();
+                }
+                GmChange::Day => rules::renew(known.ep(), state, 0),
+                GmChange::Restart => *state = EpState::default(),
             }
-            GmChange::Clear => {
-                let page = state.page;
-                state.pages[page].clear();
-            }
-            GmChange::Day => rules::renew(known.ep(), state, 0),
-            GmChange::Restart => *state = EpState::default(),
-        }
-        true
-    })
+            true
+        },
+    )
     .await?;
-    let mut frames = settle(db, catalog, visit).await?;
+    frames.extend(settle(db, catalog, visit).await?);
     frames.push(info(catalog, visit)?);
     frames.push(visit.build_stat_update().encode()?);
     Ok(Some(frames))

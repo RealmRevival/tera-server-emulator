@@ -144,6 +144,7 @@ impl Visit {
         frames.extend(self.switch_changed(id, true)?);
         let stamina = catalog.abnormality_stamina_on_begin(id, self.stamina().1);
         frames.extend(self.change_stamina(stamina)?);
+        frames.extend(self.act_at_once(id)?);
         frames.extend(self.start_linked_abnormalities(id, true, depth)?);
         if self.abnormalities.active.contains_key(&id) && self.abnormality_changes_stats(id) {
             frames.extend(self.refresh_stats()?);
@@ -161,6 +162,27 @@ impl Visit {
             frames.extend(self.restart_elements()?);
         }
         frames.extend(self.change_cooldowns(id, |change| change.when == CooldownMoment::Begun)?);
+        Ok(frames)
+    }
+
+    /// What abnormality `id` does whenever it begins, also anew: it takes debuffs off its holder
+    /// and gives the party nearby something.
+    fn act_at_once(&mut self, id: u32) -> io::Result<Vec<Vec<u8>>> {
+        let catalog = self.catalog.clone();
+        let mut frames = Vec::new();
+        if let Some(level) = catalog.abnormality_cleanses(id) {
+            let debuffs = tera_assets::Cleanse {
+                kinds: Vec::new(),
+                level: Some(level),
+                reactions: false,
+            };
+            frames.extend(self.cleanse(&debuffs)?);
+        }
+        for pulse in catalog.abnormality_pulses(id) {
+            let around = (self.location().1, pulse.radius);
+            let given = pulse.abnormality_id;
+            frames.extend(crate::combat::give_party(self, given, around, &[])?);
+        }
         Ok(frames)
     }
 
@@ -205,20 +227,7 @@ impl Visit {
         let most = self.stamina().1;
         let stamina = self.catalog.abnormality_stamina_on_begin(id, most);
         frames.extend(self.change_stamina(stamina)?);
-        if let Some(level) = self.catalog.abnormality_cleanses(id) {
-            let debuffs = tera_assets::Cleanse {
-                kinds: Vec::new(),
-                level: Some(level),
-                reactions: false,
-            };
-            frames.extend(self.cleanse(&debuffs)?);
-        }
-        let catalog = self.catalog.clone();
-        for pulse in catalog.abnormality_pulses(id) {
-            let around = (self.location().1, pulse.radius);
-            let given = pulse.abnormality_id;
-            frames.extend(crate::combat::give_party(self, given, around, &[])?);
-        }
+        frames.extend(self.act_at_once(id)?);
         frames.extend(self.change_cooldowns(id, |change| {
             change.when == CooldownMoment::Begun && !change.starts
         })?);

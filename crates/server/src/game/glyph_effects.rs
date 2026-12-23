@@ -2,17 +2,25 @@
 //! Switches on every glyph of the client data and looks for something that it changes about the
 //! skills or stats of its class, through the functions the server asks in a fight. A glyph whose
 //! effect is there, but for a value that no skill has, is found here and not by a fixture.
+//! The abnormalities they bring run once on a character: what it has afterwards counts, and not
+//! that the catalog has an entry for it.
 
-use std::collections::BTreeSet;
+use std::{
+    collections::{BTreeSet, HashMap, hash_map::Entry},
+    sync::Arc,
+    time::Duration,
+};
 
 use tera_assets::effects::AbnormalityEffectType;
 use tera_datacenter::{Crest, FriendlySide, NpcSize, PlayerSkill, RuntimeCatalog, SkillReach};
+use tera_protocol::{frame, opcode, packets::C_CREATE_USER};
 
 use crate::{
     damage::Direction,
-    game::passive_triggers::WHEN_HIT,
+    game::{passive_triggers::WHEN_HIT, stat_sheet::StatSheet, vitals::Vitals},
     passive_conditions::{self as conditions, Attack},
     skill_effects::{self, Contact},
+    world::Visit,
 };
 
 /// Glyphs in use that do nothing on this server yet; `docs/STATUS.md` says what is missing.
@@ -40,10 +48,166 @@ const PERKS_WITHOUT_EFFECT: &[i32] = &[
 /// A class with everything its skills do.
 struct Class<'a> {
     catalog: &'a RuntimeCatalog,
-    template: u32,
     skills: Vec<&'a PlayerSkill>,
     /// What the perks of the class bring its characters.
     brought: Vec<u32>,
+    /// What abnormalities did to a character of the class.
+    trials: HashMap<u32, Trial>,
+}
+
+/// What came of an abnormality on a character.
+#[derive(Default)]
+struct Trial {
+    /// Its stats, HP, MP, resource or shields changed, or a debuff is gone.
+    changed: bool,
+    /// The other abnormalities it had for a while.
+    brought: BTreeSet<u32>,
+}
+
+/// A character of one class in the world, with a debuff, and with half its HP, MP and resource
+/// when a trial begins.
+struct Subject {
+    catalog: Arc<RuntimeCatalog>,
+    visit: Visit,
+    debuff: u32,
+    _dir: tempfile::TempDir,
+}
+
+type Condition = (
+    StatSheet,
+    [i64; 4],
+    (i32, i32),
+    i64,
+    tera_datacenter::Barrier,
+);
+
+impl Subject {
+    async fn new(catalog: &Arc<RuntimeCatalog>, class: i32) -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("test.db");
+        let store = tera_database::Store::open(&path).unwrap();
+        let new = C_CREATE_USER {
+            Name: "Alice".into(),
+            Class: class,
+            ..Default::default()
+        };
+        store.create("first", &new).unwrap();
+        rusqlite::Connection::open(&path)
+            .unwrap()
+            .execute("UPDATE characters SET level=70", [])
+            .unwrap();
+        let mut visit = Visit::select(
+            Arc::new(parking_lot::Mutex::new(store)),
+            Default::default(),
+            Default::default(),
+            Arc::default(),
+            catalog.clone(),
+            "first".into(),
+            &frame(opcode::C_SELECT_USER, &1i32.to_le_bytes()).unwrap(),
+        )
+        .await
+        .unwrap()
+        .unwrap();
+        visit.handle(opcode::C_LOAD_TOPO_FIN, &[]).unwrap();
+        let weakest = tera_assets::Cleanse {
+            kinds: Vec::new(),
+            level: Some(1),
+            reactions: false,
+        };
+        // One that does nothing itself.
+        let debuff = (1..100_000_000).find(|&id| {
+            catalog.abnormality_cleansed(id, &weakest)
+                && catalog.abnormality_stat_effects(id).is_empty()
+                && catalog.abnormality_ticks(id).is_empty()
+                && catalog
+                    .abnormality_duration(id)
+                    .is_some_and(|it| it >= 10_000)
+        });
+        Self {
+            catalog: catalog.clone(),
+            visit,
+            debuff: debuff.expect("a weak debuff"),
+            _dir: dir,
+        }
+    }
+
+    fn condition(&self) -> Condition {
+        let visit = &self.visit;
+        let vitals = visit.vitals();
+        let online = visit.online().lock();
+        let player = &online.players[&visit.character().Id];
+        let (shield, barrier) = (player.shield, player.barrier);
+        drop(online);
+        let pools = [
+            vitals.hp,
+            vitals.mp.into(),
+            vitals.max_hp,
+            vitals.max_mp.into(),
+        ];
+        (visit.stat_sheet(), pools, visit.stamina(), shield, barrier)
+    }
+
+    /// Lets abnormality `id` run for its time, though not for longer than some beats.
+    async fn undergoes(&mut self, id: u32) -> Trial {
+        let mut trial = Trial::default();
+        let Some(lasts) = self.catalog.abnormality_duration(id) else {
+            return trial;
+        };
+        let visit = &mut self.visit;
+        visit.end_abnormalities(|_| true).unwrap();
+        let vitals = visit.vitals();
+        let half = Vitals {
+            hp: vitals.max_hp / 2,
+            mp: vitals.max_mp / 2,
+            ..vitals
+        };
+        visit.apply_vitals(half).unwrap();
+        let (now, most) = visit.stamina();
+        visit.change_stamina(most / 2 - now).unwrap();
+        visit.apply_abnormality(self.debuff, 3_600_000).unwrap();
+        let before = self.condition();
+        self.visit.apply_abnormality(id, lasts.min(6_000)).unwrap();
+        // More stacks only where something waits for them: all else has to work with the first cast.
+        let stacks = self.catalog.abnormality_stack_triggers(id).iter();
+        let stacks = stacks.map(|it| it.threshold).max().unwrap_or(1);
+        for beat in 1..8 + stacks {
+            let running = self.visit.active_abnormalities();
+            let mut running: BTreeSet<u32> = running.into_iter().map(|(id, _)| id).collect();
+            trial.changed |= !running.remove(&self.debuff) || self.condition() != before;
+            running.remove(&id);
+            trial.brought.extend(running);
+            if beat < stacks {
+                self.visit.apply_abnormality(id, lasts.min(6_000)).unwrap();
+                continue;
+            }
+            tokio::time::advance(Duration::from_millis(1_001)).await;
+            self.visit.expire_abnormalities().unwrap();
+        }
+        trial
+    }
+
+    /// Tries every abnormality of the `skills` and those that `passivities` name, and what those
+    /// bring.
+    async fn tries(&mut self, passivities: &[i32], skills: &[&PlayerSkill]) -> HashMap<u32, Trial> {
+        use tera_assets::effects::PassivityEffectType as Event;
+        let catalog = self.catalog.clone();
+        let on_target = [Event::LinkedEffect, Event::TargetAbnormalityOnCrit];
+        let mut due = catalog.passive_own_abnormalities(passivities);
+        let on_target = catalog.passive_answers(passivities, &on_target);
+        due.extend(on_target.iter().map(|it| it.abnormality));
+        due.extend(skills.iter().flat_map(|skill| gives(skill)));
+        let mut trials = HashMap::new();
+        while let Some(id) = due.pop() {
+            if let Entry::Vacant(open) = trials.entry(id) {
+                let trial = self.undergoes(id).await;
+                due.extend(&trial.brought);
+                let auras = catalog.abnormality_auras(id).iter();
+                due.extend(auras.map(|aura| aura.abnormality_id));
+                open.insert(trial);
+            }
+        }
+        trials
+    }
 }
 
 fn strikes(skill: &PlayerSkill) -> bool {
@@ -74,9 +238,9 @@ impl Class<'_> {
     /// Whether abnormality `id` does anything to whom it is on, or for the skills of the class.
     fn acts(&self, id: u32, depth: usize) -> bool {
         let catalog = self.catalog;
-        if depth > 4 || catalog.abnormality_duration(id).is_none() {
+        let Some(trial) = self.trials.get(&id).filter(|_| depth <= 4) else {
             return false;
-        }
+        };
         let stats = catalog.abnormality_stats(id);
         let covered = catalog.abnormality_categories(id);
         let covers = |skill: &PlayerSkill| {
@@ -104,43 +268,12 @@ impl Class<'_> {
                         .iter()
                         .any(|it| it.mp_cost(&skill.categories, skill.mp_cost) != skill.mp_cost)
         };
-        let pool = tera_assets::class_resource((self.template % 100) as i32 - 1, 70);
-        let resource =
-            pool.is_some_and(|pool| catalog.abnormality_stamina_on_begin(id, pool.max) != 0);
-        let more = catalog
-            .abnormality_companions(id)
-            .iter()
-            .map(|it| it.abnormality_id)
-            .chain(
-                catalog
-                    .abnormality_follow_ups(id)
-                    .iter()
-                    .map(|it| it.abnormality_id),
-            )
-            .chain(
-                catalog
-                    .abnormality_stack_triggers(id)
-                    .iter()
-                    .map(|it| it.abnormality_id),
-            )
-            .chain(
-                catalog
-                    .abnormality_auras(id)
-                    .iter()
-                    .map(|it| it.abnormality_id),
-            );
-        !catalog.abnormality_stat_effects(id).is_empty()
-            || catalog.abnormality_cleanses(id).is_some()
-            || catalog.abnormality_stamina_on_end(id, 1_000) != 0
-            || catalog
-                .abnormality_pulses(id)
-                .iter()
-                .any(|pulse| self.acts(pulse.abnormality_id, depth + 1))
-            || !catalog.abnormality_ticks(id).is_empty()
-            || stats.shield > 0
+        // What it gives others does not show on a character alone.
+        let auras = catalog.abnormality_auras(id).iter();
+        let more = trial.brought.iter().copied();
+        trial.changed
             || skill_effects::damage_taken(&effects, Contact::HEALING) != 1.0
             || skill_effects::reaction_share(&effects, Contact::HEALING) != 0.0
-            || stats.barrier.is_some()
             || tera_assets::abnormality_hp_on_hit(id).is_some()
                 && self.any(|skill| {
                     let gives = |it: &skill_effects::RunningEffect| {
@@ -152,9 +285,7 @@ impl Class<'_> {
             || catalog.abnormality_immunity(id) != 0
             || catalog.abnormality_takes_control(id)
             || catalog.abnormality_rebirth(id).is_some()
-            || catalog.abnormality_hp_on_end(id).is_some()
             || catalog.abnormality_block_scale(id).is_some()
-            || resource
             || skill_effects::healing_received(&effects, Contact::HEALING) != 1.0
             || self.any(changes)
             || self.any(|skill| {
@@ -181,8 +312,7 @@ impl Class<'_> {
                 ways.any(|way| way.required_abnormality == Some(id))
             })
             || more
-                .collect::<Vec<_>>()
-                .into_iter()
+                .chain(auras.map(|aura| aura.abnormality_id))
                 .any(|id| self.acts(id, depth + 1))
     }
 
@@ -552,21 +682,24 @@ impl Class<'_> {
     }
 }
 
-#[test]
+#[tokio::test(start_paused = true)]
 #[ignore = "requires a local GF catalog"]
-fn every_glyph_of_the_client_changes_something_but_the_known_ones() {
+async fn every_glyph_of_the_client_changes_something_but_the_known_ones() {
     let path = std::env::var_os("TERA_TEST_CATALOG").map(std::path::PathBuf::from);
     let path = path.unwrap_or_else(|| {
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/game_data")
     });
-    let catalog = RuntimeCatalog::load(&path).unwrap();
+    let catalog = Arc::new(RuntimeCatalog::load(&path).unwrap());
     let (mut found, mut without) = (std::collections::BTreeMap::new(), BTreeSet::new());
     for number in 0..13 {
         let crests = catalog.class_crests(number);
+        let skills: Vec<_> = catalog.combat.class_skills(number).collect();
+        let ids: Vec<i32> = crests.iter().map(|crest| crest.passivity_id).collect();
+        let mut subject = Subject::new(&catalog, number).await;
         let class = Class {
             catalog: &catalog,
-            template: 10_101 + number as u32,
-            skills: catalog.combat.class_skills(number).collect(),
+            trials: subject.tries(&ids, &skills).await,
+            skills,
             brought: Vec::new(),
         };
         assert!(
@@ -592,22 +725,22 @@ fn every_glyph_of_the_client_changes_something_but_the_known_ones() {
     );
 }
 
-#[test]
+#[tokio::test(start_paused = true)]
 #[ignore = "requires a local GF catalog"]
-fn every_perk_of_the_client_changes_something_but_the_known_ones() {
+async fn every_perk_of_the_client_changes_something_but_the_known_ones() {
     let path = std::env::var_os("TERA_TEST_CATALOG").map(std::path::PathBuf::from);
     let path = path.unwrap_or_else(|| {
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/game_data")
     });
-    let catalog = RuntimeCatalog::load(&path).unwrap();
+    let catalog = Arc::new(RuntimeCatalog::load(&path).unwrap());
     let mut without = BTreeSet::new();
     let mut found = std::collections::BTreeMap::new();
     for number in 0..13 {
         let mut class = Class {
             catalog: &catalog,
-            template: 10_101 + number as u32,
             skills: catalog.combat.class_skills(number).collect(),
             brought: Vec::new(),
+            trials: HashMap::new(),
         };
         let perks = catalog.ep().perks.iter();
         let perks: Vec<_> = perks
@@ -623,10 +756,18 @@ fn every_perk_of_the_client_changes_something_but_the_known_ones() {
         }
         class.brought.sort_unstable();
         class.brought.dedup();
+        // The levels between differ from these in their numbers only.
+        let steps =
+            |perk: &tera_datacenter::EpPerk| BTreeSet::from([0, perk.levels.len() - 1]).into_iter();
+        let named = perks.iter().flat_map(|perk| {
+            let levels = steps(perk).map(|level| &perk.levels[level]);
+            levels.flat_map(|level| level.passivities.iter().copied())
+        });
+        let named: Vec<i32> = named.collect();
+        let mut subject = Subject::new(&catalog, number).await;
+        class.trials = subject.tries(&named, &class.skills).await;
         for perk in perks {
-            // The levels between differ from these in their numbers only.
-            let last = perk.levels.len() - 1;
-            for level in std::collections::BTreeSet::from([0, last]) {
+            for level in steps(perk) {
                 let step = &perk.levels[level];
                 for (&passivity, effect) in step.passivities.iter().zip(&step.effects) {
                     match class.passivity_effect(passivity, None) {

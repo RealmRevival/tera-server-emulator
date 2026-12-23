@@ -259,6 +259,11 @@ pub(crate) async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Resu
                         }
                     }
 
+                    if active.entered() && crate::handlers::ep::begins(&ctx.catalog, active) {
+                        let frames = crate::handlers::ep::settle(ctx.db.clone(), &ctx.catalog, active).await?;
+                        session.out.send_all(frames).await?;
+                    }
+
                     // Or past what ends fishing.
                     session.out.send_all(crate::fishing::settle(active)?).await?;
                     let abnormality_deadline = active.abnormality_deadline();
@@ -410,14 +415,6 @@ pub(crate) async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Resu
                                         npc_id,
                                         &template,
                                         share,
-                                    )
-                                    .await?
-                                }
-                                online::WorkEvent::EpBegins => {
-                                    crate::handlers::ep::settle(
-                                        ctx.db.clone(),
-                                        &ctx.catalog,
-                                        active,
                                     )
                                     .await?
                                 }

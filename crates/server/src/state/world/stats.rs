@@ -433,7 +433,7 @@ impl Visit {
 
     /// Passivities of granted and learned passive skills, `crests`, worn gear with its crystals, and the GM,
     /// in this order: of those of one kind only the first counts.
-    fn passivities(&self, crests: Vec<i32>) -> Vec<i32> {
+    pub(super) fn passivities(&self, crests: Vec<i32>) -> Vec<i32> {
         let learned = self.passive_skills().into_iter();
         self.catalog.first_of_each_kind(
             learned
@@ -479,7 +479,7 @@ impl Visit {
     }
 
     /// Passivities of the perks. They rest while the character is below the level that opens them.
-    pub(super) fn ep_passives(&self) -> &[i32] {
+    pub(crate) fn ep_passives(&self) -> &[i32] {
         if self.character().Level < crate::handlers::ep::from_level() {
             return &[];
         }

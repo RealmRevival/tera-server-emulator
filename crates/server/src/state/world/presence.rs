@@ -8,6 +8,7 @@ use super::*;
 pub struct Teammate {
     pub id: i32,
     pub alive: bool,
+    pub at: [f32; 3],
     pub mailbox: tokio::sync::mpsc::Sender<crate::online::WorkEvent>,
 }
 
@@ -243,6 +244,7 @@ impl Visit {
             .map(|player| Teammate {
                 id: player.id,
                 alive: player.hp > 0,
+                at: [player.x, player.y, player.z],
                 mailbox: player.work_mailbox.clone(),
             })
             .collect()

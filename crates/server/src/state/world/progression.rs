@@ -19,6 +19,7 @@ impl Visit {
         monster_game_id: u64,
     ) -> io::Result<Vec<Vec<u8>>> {
         let previous_level = self.state.character.Level;
+        let perks = self.ep_passives().to_vec();
         self.state.character.Level = progression.level;
         self.state.character.Hp = progression.hp;
         self.state.character.Mp = progression.mp;
@@ -31,15 +32,12 @@ impl Visit {
             player.mp = vitals.mp;
             player.max_hp = vitals.max_hp;
             player.max_mp = vitals.max_mp;
-            let begins = crate::handlers::ep::from_level();
-            if (previous_level + 1..=progression.level).contains(&begins) {
-                let _ = player.work_mailbox.try_send(WorkEvent::EpBegins);
-            }
             std::sync::Arc::make_mut(&mut player.avatar).Level = progression.level;
         }
         self.look_at_waiting_again()?;
         let level = progression.level.clamp(1, tera_assets::max_level());
-        let mut frames = Vec::with_capacity(3);
+        // Below the level of the perks they rest.
+        let mut frames = self.end_what_perks_brought(&perks)?;
         // Send `S_USER_LEVELUP` before `S_PLAYER_CHANGE_EXP`:
         // the client resets the XP bar on level-up, so sending the new level's XP afterwards
         // preserves the overflow progress.

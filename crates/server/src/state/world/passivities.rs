@@ -223,28 +223,36 @@ impl Visit {
     }
 
     /// What the active glyphs do when a skill with `categories` reaches somebody without hurting
-    /// it: they ask for a hit, and their text names a skill that only helps, or a shout. Of the
-    /// EP perks those that bring a player something good do the same. Other passivities do
-    /// nothing then, least of all those that want an enemy.
-    pub(crate) fn glyphs_without_a_blow(&self, categories: &[i32]) -> SoftHit {
+    /// it: they ask for a hit, and their text names a skill that only helps, or a shout. The EP
+    /// perks do the same. Other passivities do nothing then. `monster` is the size of the monster
+    /// a shout has reached; without one it is an ally, who gets nothing that wants an enemy.
+    pub(crate) fn glyphs_without_a_blow(
+        &self,
+        categories: &[i32],
+        monster: Option<tera_datacenter::NpcSize>,
+    ) -> SoftHit {
         let glyphs = self.crest_passivities();
         let mut ids = self.active_passivity_ids();
         let perks = self.ep_passives();
         ids.retain(|id| glyphs.contains(id) || perks.contains(id));
         let catalog = &self.catalog;
-        let kind = |trigger: &mut PassiveTrigger| {
-            if glyphs.contains(&trigger.passivity) {
-                return true;
+        let glyph = |trigger: &PassiveTrigger| glyphs.contains(&trigger.passivity);
+        // The same perk may have one version for monsters and another for players.
+        let meant = |trigger: &PassiveTrigger| match trigger.other {
+            _ if monster.is_some() => trigger.meets(monster),
+            None => glyph(trigger),
+            Some(other) => {
+                !glyph(trigger)
+                    && other == tera_datacenter::PassiveTarget::Player
+                    && catalog.abnormality_is_buff(trigger.abnormality)
             }
-            let player = trigger.other.take() == Some(tera_datacenter::PassiveTarget::Player);
-            player && catalog.abnormality_is_buff(trigger.abnormality)
         };
         let mut own = catalog.passive_on_hit_abnormalities(&ids, categories);
         own.retain(|trigger| {
-            matches!(trigger.condition, 25 | 37 | 38) && glyphs.contains(&trigger.passivity)
+            matches!(trigger.condition, 25 | 37 | 38) && glyph(trigger) && meant(trigger)
         });
         let mut theirs = catalog.passive_target_abnormalities_on_hit(&ids, categories);
-        theirs.retain_mut(|trigger| trigger.condition == 25 && kind(trigger));
+        theirs.retain(|trigger| trigger.condition == 25 && meant(trigger));
         let mut restores = catalog.passive_hit_restores(&ids, categories);
         restores
             .retain(|restore| restore.when.condition == 25 && glyphs.contains(&restore.passivity));
@@ -256,6 +264,23 @@ impl Visit {
             theirs,
             restores,
         }
+    }
+
+    /// After a change of the perks, which had the passivities `before`: ends what those that are
+    /// gone have brought the character, and nothing it still has brings. It may have no end of its
+    /// own.
+    pub(crate) fn end_what_perks_brought(&mut self, before: &[i32]) -> io::Result<Vec<Vec<u8>>> {
+        let now = self.ep_passives();
+        let gone = before.iter().filter(|id| !now.contains(id));
+        let gone: Vec<i32> = gone.copied().collect();
+        if gone.is_empty() {
+            return Ok(Vec::new());
+        }
+        let kept = self.passivities(self.crest_passivities());
+        let kept = self.catalog.passive_own_abnormalities(&kept);
+        let mut ending = self.catalog.passive_own_abnormalities(&gone);
+        ending.retain(|id| !kept.contains(id));
+        self.end_abnormalities(|id| ending.contains(&id))
     }
 
     /// Puts abnormality `id` of an own passivity on the character. A debuff has to land like

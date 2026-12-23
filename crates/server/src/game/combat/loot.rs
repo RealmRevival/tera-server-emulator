@@ -204,6 +204,8 @@ pub(crate) async fn take_drop(
 ///   from the monster itself, however far away it is by now, and also when it died meanwhile. A
 ///   member that did not strike gets nothing for them.
 /// - The living members in the same world space share the experience (an emulator choice).
+/// - Experience for enhancement points goes undivided to those of them that struck or are as near
+///   as a member has to be for its share of the loot (an emulator choice).
 ///
 /// Without a party the last hit decides (an emulator choice).
 #[expect(clippy::too_many_arguments)]
@@ -228,10 +230,14 @@ pub(crate) async fn on_monster_killed(
             .round()
             .max(1.0) as i64
     };
+    let reach = tera_assets::constant("loot_distribution_distance") as f32;
     for member in &scene.teammates {
+        let struck = hitters.contains(&member.id);
+        let near = tera_datacenter::distance_squared(member.at, xyz) <= reach * reach;
         let share = KillShare {
             exp: member.alive.then_some(gained_exp),
-            counts: hitters.contains(&member.id),
+            counts: struck,
+            ep: member.alive && (struck || near),
         };
         if share.exp.is_none() && !share.counts {
             continue;
@@ -254,6 +260,7 @@ pub(crate) async fn on_monster_killed(
         KillShare {
             exp: Some(gained_exp),
             counts: true,
+            ep: true,
         },
     )
     .await?;
@@ -304,6 +311,8 @@ async fn award_kill_credit(
     }
     if let Some(exp) = share.exp {
         frames.extend(gain_exp(db.clone(), catalog.clone(), visit, npc_id, template, exp).await?);
+    }
+    if share.ep {
         let offer =
             crate::game::ep::Offer::Limited(crate::game::ep::hunt(template.key, template.size));
         frames.extend(crate::handlers::ep::gain(db.clone(), &catalog, visit, offer).await?);

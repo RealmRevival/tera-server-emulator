@@ -474,9 +474,9 @@ pub(super) async fn resolve_skill_hits(
                 }
             }
             notices.send(visit, target_id, &mut frames);
-            let shouted = visit.glyphs_without_a_blow(skill_categories).theirs;
+            let size = Some(outcome.template.size);
+            let shouted = visit.glyphs_without_a_blow(skill_categories, size).theirs;
             if !shouted.is_empty() {
-                let size = Some(outcome.template.size);
                 let prey = Prey {
                     npcs: &npcs,
                     space,
@@ -486,8 +486,7 @@ pub(super) async fn resolve_skill_hits(
                 };
                 for trigger in shouted {
                     let (id, once) = (trigger.passivity, trigger.once);
-                    if trigger.meets(size)
-                        && visit.combat.may_judge(id, once, cast, target_id)
+                    if visit.combat.may_judge(id, once, cast, target_id)
                         && visit.combat.trigger_fires(&trigger, &mut roll)
                     {
                         prey.afflict(visit, trigger.abnormality, &mut roll, &mut frames);
