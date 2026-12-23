@@ -86,6 +86,7 @@ pub(in crate::game::combat) async fn handle_release_press_skill(
                         target: 0,
                         held_input: false,
                         targets: Vec::new(),
+                        shot_at: None,
                     },
                 )
                 .await?,

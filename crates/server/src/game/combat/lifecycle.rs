@@ -358,6 +358,7 @@ pub async fn tick(
                             target,
                             held_input: false,
                             targets: Vec::new(),
+                            shot_at: None,
                         },
                     )
                     .await?,

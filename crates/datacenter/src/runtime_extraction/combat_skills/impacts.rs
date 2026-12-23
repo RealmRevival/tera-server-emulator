@@ -26,6 +26,7 @@ pub(super) fn read_impacts(
     let Some(targetings) = targeting_list(doc, skill)? else {
         return Ok(result);
     };
+    let shot = npc.is_none() && is_shot(fields(doc, Some(skill))?.text("type"));
     // Areas are grouped by time and repetition; each keeps its place in the list, its
     // `Targeting@id` and whether it is a super-armor reflection.
     let mut timings = BTreeMap::<(i32, i32, i32), Vec<(u32, i32, bool, SkillArea)>>::new();
@@ -72,8 +73,10 @@ pub(super) fn read_impacts(
             if !strikes && (own_side.is_none() || npc.is_none()) {
                 continue;
             }
-            // The sign only tells which way a sweep turns; a zero angle reaches nothing.
-            if angle == 0.0 {
+            // The sign only tells which way a sweep turns. A zero angle is no area to stand in:
+            // its radius is how far a shot flies, or how far off a collected target may be.
+            let aimed = angle == 0.0;
+            if aimed && !(shot || npc.is_none() && timing.text("method") == "useCollected") {
                 continue;
             }
             let effects = first_child(doc, Some(area), "Effect")?;
@@ -107,6 +110,16 @@ pub(super) fn read_impacts(
                 hp_change,
                 reaction,
                 ..shape(&attrs, radius)
+            };
+            // An arrow goes through `pierceDepth` targets.
+            let area = SkillArea {
+                max_targets: if aimed {
+                    let pierced = attrs.integer("pierceDepth", 1).max(1);
+                    area.max_targets.saturating_mul(pierced).min(MOST_TARGETS)
+                } else {
+                    area.max_targets
+                },
+                ..area
             };
             if let Some(side) = own_side {
                 if hp_change.is_some() {
@@ -203,6 +216,11 @@ pub(super) fn read_impacts(
         },
     ));
     Ok(result)
+}
+
+/// Whether a skill of type `kind` is a shot: it strikes whom the crosshair of the client found.
+pub(super) fn is_shot(kind: &str) -> bool {
+    matches!(kind, "instance" | "combo_instance")
 }
 
 /// Where an area of `radius` lies, and how many it reaches.

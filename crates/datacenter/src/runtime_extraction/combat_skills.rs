@@ -11,7 +11,7 @@ use effects::{
     skill_abnormalities, skill_placements, stamina_drain,
 };
 
-use impacts::{Impacts, read_impacts, repetition, strikes_enemies, targeting_list};
+use impacts::{Impacts, is_shot, read_impacts, repetition, strikes_enemies, targeting_list};
 
 use player::player;
 

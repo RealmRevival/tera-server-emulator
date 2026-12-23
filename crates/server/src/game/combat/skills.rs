@@ -22,7 +22,7 @@ pub(crate) use motion::Motion;
 pub(super) use motion::{StageMove, follow};
 mod movement;
 mod projectile;
-use projectile::{PROJECTILE_BODY_ALLOWANCE, aim_projectile};
+use projectile::{PROJECTILE_BODY_ALLOWANCE, aim_projectile, shot_targets};
 
 use super::*;
 

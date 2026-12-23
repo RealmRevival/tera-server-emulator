@@ -617,6 +617,9 @@ struct SkillCast {
     held_input: bool,
     /// Lock-on targets of a targeted cast; each receives the skill's impacts.
     targets: Vec<u64>,
+    /// Whom the client's crosshair found, in a request to shoot. `None` when nobody has aimed:
+    /// the server lets go of a charged shot by itself.
+    shot_at: Option<Vec<u64>>,
 }
 
 #[cfg(test)]

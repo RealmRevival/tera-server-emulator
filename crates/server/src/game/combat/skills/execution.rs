@@ -108,10 +108,10 @@ struct Cast<'a> {
 
 /// Where a cast starts and where it aims.
 #[derive(Clone, Copy)]
-struct Aim {
-    xyz: [f32; 3],
-    heading: i16,
-    dest: [f32; 3],
+pub(super) struct Aim {
+    pub(super) xyz: [f32; 3],
+    pub(super) heading: i16,
+    pub(super) dest: [f32; 3],
 }
 
 fn build_stage_plan(
@@ -1118,14 +1118,32 @@ pub(in crate::game::combat) async fn play_skill(
                 None => impacts.clear(),
             }
         }
-        let impact_hits: Vec<_> = impacts
-            .into_iter()
-            .flat_map(|impact| {
-                hit_targets
-                    .iter()
-                    .map(move |&target| (impact.clone(), target))
-            })
-            .collect();
+        let aim = Aim { xyz, heading, dest };
+        let shot = skill_info
+            .as_ref()
+            .and_then(|skill| skill.shot_leaves_ms)
+            .filter(|_| launched_at.is_none());
+        let mut impact_hits = Vec::new();
+        for mut impact in impacts {
+            let area = impact.reach.areas.iter().find(|area| area.is_aimed());
+            let Some((leaves_ms, area)) = shot.zip(area.copied()) else {
+                impact_hits.extend(
+                    hit_targets
+                        .iter()
+                        .map(|&target| (impact.clone(), target, launched_at)),
+                );
+                continue;
+            };
+            // Once the arrow has left it lands, whatever its archer does next.
+            let leaves = Duration::from_millis(scale_ms(leaves_ms as i32, speed).max(0) as u64);
+            impact.reach.areas = Arc::default();
+            impact.reach.explicit_only = true;
+            impact_hits.extend(
+                shot_targets(&npcs, visit, &area, aim, &cast)
+                    .into_iter()
+                    .map(|target| (impact.clone(), target, Some(now_tokio + leaves))),
+            );
+        }
         for (
             CastImpact {
                 delay_ms,
@@ -1133,6 +1151,7 @@ pub(in crate::game::combat) async fn play_skill(
                 spec,
             },
             target,
+            launched_at,
         ) in impact_hits
         {
             if delay_ms > 0 {

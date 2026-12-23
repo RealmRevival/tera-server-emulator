@@ -530,3 +530,93 @@ fn the_stages_of_a_charge_share_its_mp() {
     let stages: Vec<_> = stages.iter().map(|it| (it.duration_ms, it.mp)).collect();
     assert_eq!(stages, [(900, 300), (3_200, 450)]);
 }
+
+#[test]
+fn a_shot_strikes_as_far_as_it_flies_and_goes_through_its_targets() {
+    // Fireball: one area without an angle, as far as the bolt flies.
+    let read = |kind: &str| {
+        let text = format!("{kind}\010.5\05001,21\0enemyOrPvp");
+        let at = |part: &str| text.find(part).unwrap() as u32;
+        let (int, float, string) = (
+            |v: u32| (1, v),
+            |v: f32| (2, v.to_bits()),
+            |v: u32| (3, v << 16),
+        );
+        let attribute = |name: u32, (kind, value): (u32, u32)| [name | kind << 16, value, 0];
+        let elements = vec![
+            element(1, 0, 4, 1, 2),
+            element(2, 4, 4, 0, 0),
+            element(3, 0, 0, 3, 1),
+            element(4, 8, 2, 4, 1),
+            element(5, 0, 0, 5, 1),
+            element(6, 10, 5, 6, 1),
+            element(7, 15, 1, 0, 0),
+        ];
+        let attributes = vec![
+            attribute(8, string(0)),
+            attribute(9, string(at("10.5"))),
+            attribute(10, string(at("5001"))),
+            attribute(11, float(1.25)),
+            attribute(12, int(10_100)),
+            attribute(13, int(10_100)),
+            attribute(14, float(150.0)),
+            attribute(15, float(550.0)),
+            attribute(16, int(700)),
+            attribute(17, int(1)),
+            attribute(18, float(0.0)),
+            attribute(19, float(465.0)),
+            attribute(20, int(1)),
+            attribute(21, int(6)),
+            attribute(8, string(at("enemyOrPvp"))),
+            attribute(22, float(1.0)),
+        ];
+        let names = [
+            "Skill",
+            "Bullet",
+            "TargetingList",
+            "Targeting",
+            "AreaList",
+            "Area",
+            "Effect",
+            "type",
+            "totalAtk",
+            "category",
+            "timeRate",
+            "startSkill",
+            "shotSkill",
+            "detachTime",
+            "flyingDuration",
+            "time",
+            "id",
+            "rangeAngle",
+            "maxRadius",
+            "maxCount",
+            "pierceDepth",
+            "atk",
+        ];
+        let doc = document(elements, attributes, &names, &text);
+        let skill = doc.root().unwrap();
+        let attrs = fields(&doc, Some(skill)).unwrap();
+        let clips = AnimationDistances(HashMap::new());
+        player(&doc, skill, &attrs, 10_105, 10_100, &clips).unwrap()
+    };
+    for kind in ["instance", "combo_instance"] {
+        let shot = read(kind);
+        assert!(!shot.spares_enemies, "{kind}");
+        assert_eq!(shot.shot_leaves_ms, Some(120));
+        assert_eq!(shot.projectile.unwrap().launch_delay_ms, 120);
+        let [strike] = &shot.impacts[..] else {
+            panic!("{kind}: {} strikes", shot.impacts.len())
+        };
+        assert_eq!((strike.delay_ms, strike.power), (560, 10.5));
+        let [area] = &strike.areas[..] else {
+            panic!("{kind}: {} areas", strike.areas.len())
+        };
+        assert!(area.is_aimed());
+        assert_eq!((area.radius, area.max_targets), (465.0, 6));
+    }
+    // A blow with such an area reaches nobody.
+    let blow = read("combo");
+    assert!(blow.spares_enemies && blow.impacts.is_empty());
+    assert_eq!(blow.shot_leaves_ms, None);
+}

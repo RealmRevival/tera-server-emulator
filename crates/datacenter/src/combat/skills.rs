@@ -236,6 +236,12 @@ impl SkillArea {
     /// A full circle that reaches this far from its caster leaves nobody a way out.
     const INESCAPABLE: f32 = 2_000.0;
 
+    /// Whether it opens no angle: it strikes only those the cast aims at, a shot's targets or
+    /// those a lock-on collected, up to its radius away.
+    pub fn is_aimed(&self) -> bool {
+        self.angle <= 0.0
+    }
+
     /// Whether it covers a whole room, or is a beam or wave cut from a ring that large. `scale`
     /// is what the area has been enlarged by.
     pub fn is_wide(&self, scale: f32) -> bool {
@@ -600,6 +606,10 @@ pub struct PlayerSkill {
     pub connection_effect: Option<SelfAbnormality>,
     #[serde(default)]
     pub projectile: Option<ProjectileSpec>,
+    /// Set for a shot (`type` `instance` or `combo_instance`): when it leaves the caster
+    /// (`Bullet@detachTime`). It strikes the targets that the client's crosshair found.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shot_leaves_ms: Option<u32>,
     /// Abnormalities the skill applies to its caster: `Targeting` areas of type `me` at their
     /// targeting time, and `abnormalityOnShot` at its invoke time.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

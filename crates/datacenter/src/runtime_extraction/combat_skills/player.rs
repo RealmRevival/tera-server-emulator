@@ -221,6 +221,12 @@ pub(super) fn player(
             delay_ms: round_ms(delay as f32 / rate).max(0) as u32,
         }),
         projectile: projectile(doc, skill, attrs, skill_id, rate)?,
+        shot_leaves_ms: if is_shot(kind) {
+            let bullet = fields(doc, first_child(doc, Some(skill), "Bullet")?)?;
+            Some(round_ms(bullet.float("detachTime", 0.0) / rate).clamp(0, 30_000) as u32)
+        } else {
+            None
+        },
         self_abnormalities,
         target_abnormalities,
         placements: skill_placements(doc, skill, rate)?,

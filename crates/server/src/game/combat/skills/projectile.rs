@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+use super::execution::Aim;
 use super::*;
 
 /// Room for an NPC's body around a projectile's own radius. GF ships no NPC body radii.
@@ -43,4 +44,47 @@ pub(super) fn aim_projectile(
     npc.into_iter()
         .chain(opponent)
         .min_by(|(_, a), (_, b)| a.total_cmp(b))
+}
+
+/// Whom a shot with this `area` strikes: the targets the client's crosshair found, as many as
+/// the area allows, unless a wall hides them. A shot nobody aimed strikes the first on its way
+/// (an emulator choice).
+pub(super) fn shot_targets(
+    npcs: &WorldNpcs,
+    visit: &Visit,
+    area: &tera_datacenter::SkillArea,
+    aim: Aim,
+    cast: &SkillCast,
+) -> Vec<u64> {
+    let space = visit.world_space();
+    let most = area.max_targets.max(1) as usize;
+    let Aim { xyz, heading, dest } = aim;
+    let mut targets = match &cast.shot_at {
+        Some(named) => named.clone(),
+        None if cast.target != 0 => vec![cast.target],
+        None => {
+            let (dx, dy) = (dest[0] - xyz[0], dest[1] - xyz[1]);
+            let facing = if dx.hypot(dy) > 1.0 {
+                dy.atan2(dx)
+            } else {
+                crate::game::hit_area::facing(heading)
+            };
+            let from = (xyz, [facing.cos(), facing.sin()]);
+            let path = (area.radius, PROJECTILE_BODY_ALLOWANCE);
+            let mut met =
+                npcs.lock()
+                    .projectile_targets(space, &visit.visible_npcs, from, path, most);
+            met.extend(duels::opponent_in_path(visit, from, path));
+            met.sort_by(|(_, a), (_, b)| a.total_cmp(b));
+            met.into_iter().map(|(target, _)| target).collect()
+        }
+    };
+    let registry = npcs.lock();
+    targets.retain(|&target| {
+        registry
+            .hit_body(space, target)
+            .is_none_or(|body| crate::game::hit_area::in_sight(space.zone_id(), area, xyz, body))
+    });
+    targets.truncate(most);
+    targets
 }

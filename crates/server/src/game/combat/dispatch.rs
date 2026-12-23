@@ -23,6 +23,14 @@ async fn start_requested(
     play_skill(db, catalog, npcs, visit, cast).await
 }
 
+/// The targets a shot's request names, without the caster and without repeats.
+fn others(visit: &Visit, named: impl Iterator<Item = u64>) -> Vec<u64> {
+    let mut seen = HashSet::new();
+    named
+        .filter(|&id| id != 0 && id != visit.game_id() && seen.insert(id))
+        .collect()
+}
+
 pub async fn dispatch(
     db: Database,
     catalog: Arc<RuntimeCatalog>,
@@ -150,17 +158,15 @@ pub async fn dispatch(
                     target: req.Target,
                     held_input: false,
                     targets: Vec::new(),
+                    shot_at: None,
                 },
             )
             .await
         }
         opcode::C_START_INSTANCE_SKILL => {
             let req = C_START_INSTANCE_SKILL::decode(packet)?;
-            let target = req
-                .Targets
-                .iter()
-                .find(|t| t.GameId != 0 && t.GameId != visit.game_id())
-                .map_or(0, |t| t.GameId);
+            let shot_at = others(visit, req.Targets.iter().map(|target| target.GameId));
+            let target = shot_at.first().copied().unwrap_or(0);
             let dest = req
                 .Endpoints
                 .iter()
@@ -180,6 +186,7 @@ pub async fn dispatch(
                     target,
                     held_input: false,
                     targets: Vec::new(),
+                    shot_at: Some(shot_at),
                 },
             )
             .await
@@ -200,17 +207,15 @@ pub async fn dispatch(
                     target: 0,
                     held_input: false,
                     targets: Vec::new(),
+                    shot_at: None,
                 },
             )
             .await
         }
         opcode::C_START_COMBO_INSTANT_SKILL => {
             let req = C_START_COMBO_INSTANT_SKILL::decode(packet)?;
-            let target = req
-                .Targets
-                .iter()
-                .find(|t| t.GameId != 0 && t.GameId != visit.game_id())
-                .map_or(0, |t| t.GameId);
+            let shot_at = others(visit, req.Targets.iter().map(|target| target.GameId));
+            let target = shot_at.first().copied().unwrap_or(0);
             let dest = req
                 .Endpoints
                 .iter()
@@ -230,6 +235,7 @@ pub async fn dispatch(
                     target,
                     held_input: false,
                     targets: Vec::new(),
+                    shot_at: Some(shot_at),
                 },
             )
             .await
@@ -269,6 +275,7 @@ pub async fn dispatch(
                     target,
                     held_input: false,
                     targets,
+                    shot_at: None,
                 },
             )
             .await
@@ -295,6 +302,7 @@ pub async fn dispatch(
                     target: 0,
                     held_input: true,
                     targets: Vec::new(),
+                    shot_at: None,
                 },
             )
             .await
@@ -321,6 +329,7 @@ pub async fn dispatch(
                     target: 0,
                     held_input: false,
                     targets: Vec::new(),
+                    shot_at: None,
                 },
             )
             .await
