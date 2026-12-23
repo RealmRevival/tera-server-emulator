@@ -87,17 +87,22 @@ impl Visit {
         Ok(frames)
     }
 
+    /// The Fusion that `skill_id` is for the class of the character.
+    fn fusion(&self, skill_id: u32) -> Option<&'static Fusion> {
+        let class = self.character().Class;
+        let mut fusions = fusions().iter();
+        fusions.find(|it| it.class == class && it.skill == skill_id)
+    }
+
     /// Whether `skill_id` is no Fusion, or one that is open.
     pub(super) fn may_fuse(&self, skill_id: u32) -> bool {
-        let sorcerer = self.character().Class == 4;
-        let fusion = fusions().iter().find(|it| sorcerer && it.skill == skill_id);
-        fusion.is_none_or(|it| self.can_inspect_abnormality(self.game_id(), it.abnormality))
+        self.fusion(skill_id)
+            .is_none_or(|it| self.can_inspect_abnormality(self.game_id(), it.abnormality))
     }
 
     /// Starting a Fusion skill spends the elements.
     pub(super) fn spend_elements(&mut self, skill_id: u32) -> io::Result<Vec<Vec<u8>>> {
-        let sorcerer = self.character().Class == 4;
-        if sorcerer && fusions().iter().any(|fusion| fusion.skill == skill_id) {
+        if self.fusion(skill_id).is_some() {
             self.clear_elements()
         } else {
             Ok(Vec::new())

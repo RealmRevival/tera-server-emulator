@@ -76,6 +76,9 @@ pub struct SkillPlacement {
 pub struct Burst {
     /// Position of the targeting it follows.
     pub after: u32,
+    /// Its own position, by which it has gains of its own.
+    #[serde(default)]
+    pub targeting: u32,
     pub skill_id: u32,
     #[serde(default, skip_serializing_if = "is_zero_i32")]
     pub delay_ms: i32,

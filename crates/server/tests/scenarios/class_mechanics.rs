@@ -98,6 +98,8 @@ pub(super) struct Seen {
     pub(super) renewed: Vec<u32>,
     /// Whom each of `marks` was about.
     marked: Vec<u64>,
+    /// Changes of the MP.
+    mp: Vec<i32>,
     /// The element gauge of each stat update.
     gauges: Vec<[u32; 3]>,
     pub(super) refused: bool,
@@ -145,6 +147,10 @@ pub(super) async fn cast(client: &mut TestClient, skill: u32, wait_ms: u64) -> S
             opcode::S_ABNORMALITY_END => {
                 seen.ended
                     .push(S_ABNORMALITY_END::decode(&packet).unwrap().Id);
+            }
+            opcode::S_PLAYER_CHANGE_MP => {
+                seen.mp
+                    .push(S_PLAYER_CHANGE_MP::decode(&packet).unwrap().Diff);
             }
             opcode::S_PLAYER_STAT_UPDATE => {
                 let stats = S_PLAYER_STAT_UPDATE::decode(&packet).unwrap();
@@ -198,7 +204,12 @@ fn valkyrie() -> Vec<(&'static str, String)> {
     // As many projectiles as there were marks, 20 ms apart.
     let bursts: Vec<_> = (1..=7)
         .flat_map(|marks| (0..marks).map(move |nth| (marks - 1, nth * 20)))
-        .map(|(after, delay)| format!(r#"{{"After":{after},"SkillId":{RUNE},"DelayMs":{delay}}}"#))
+        .enumerate()
+        .map(|(nth, (after, delay))| {
+            // The first seven targetings are the strikes.
+            let own = 7 + nth;
+            format!(r#"{{"After":{after},"Targeting":{own},"SkillId":{RUNE},"DelayMs":{delay}}}"#)
+        })
         .collect();
     let bursts = format!(r#""Bursts":[{}],"#, bursts.join(","));
     let crescent = [0.65, 0.7, 0.75, 0.8, 0.85, 0.9, 0.95, 1.0];
@@ -247,8 +258,15 @@ async fn a_valkyrie_builds_runemarks_and_spends_them_in_a_burst() {
 
     cast(&mut client, GLAIVE, 0).await;
     cast(&mut client, GLAIVE, 0).await;
+    let empty = C_CHAT {
+        Channel: 0,
+        Message: "/@add_mp -100000".into(),
+    };
+    client.send(empty).await;
     let burst = cast(&mut client, RUNEBURST, 300).await;
     assert_eq!(burst.marks, [(4, 0, 1)]);
+    // Each mark gives 100 MP back, once.
+    assert_eq!(burst.mp.iter().filter(|&&mp| mp > 0).sum::<i32>(), 400);
     assert_eq!(burst.hits.len(), 4, "{:?}", burst.hits);
     for (id, value) in &burst.hits {
         assert_eq!(*id, action(RUNE));
@@ -999,5 +1017,36 @@ async fn a_duelist_is_struck_harder_the_weaker_it_is() {
     assert!((weak - share(&hp)).abs() < 0.02, "{weak} {hp:?}");
     assert!(weak > 1.5);
     drop((alice, boris));
+    server.await.unwrap();
+}
+
+#[tokio::test]
+async fn backstab_resets_leaping_slash_only_on_a_marked_enemy() {
+    const BACKSTAB: u32 = 200_100;
+    const RESET: u32 = 10_155_190;
+    let mut files = valkyrie();
+    // The strike is meant for everybody; the third targeting with the gain only for marks.
+    let backstab = format!(
+        r#"{{"TemplateId":10113,"SkillId":{BACKSTAB},"StageDurationsMs":[150],
+            "Impacts":[{{"DelayMs":30,"Power":1000.0,"TargetingId":-1,"TargetingIndex":1,
+                         "Areas":[{{"Radius":300.0,"Angle":360.0,"Atk":1.0,"Place":[1,0]}},
+                                  {{"Radius":300.0,"Angle":360.0,"Atk":0.0,"Place":[2,0]}}]}}]}},"#
+    );
+    files[0].1 = files[0].1.replacen('[', &format!("[{backstab}"), 1);
+    files[1] = learned(VALKYRIE, &[GLAIVE, BACKSTAB]);
+    files[2].1 = files[2].1.replacen(
+        '[',
+        &format!(r#"[{{"Id":{RESET},"DurationMs":1000,"IsBuff":true}},"#),
+        1,
+    );
+    let (_temp, mut client, _, server) = before_a_target(VALKYRIE, &files).await;
+    let plain = cast(&mut client, BACKSTAB, 0).await;
+    assert_eq!((plain.hits.len(), plain.begun.len()), (1, 0));
+    cast(&mut client, GLAIVE, 0).await;
+    let marked = cast(&mut client, BACKSTAB, 0).await;
+    assert_eq!((marked.hits.len(), &marked.begun[..]), (1, &[RESET][..]));
+    // It spends none of them.
+    assert!(marked.marks.is_empty(), "{:?}", marked.marks);
+    drop(client);
     server.await.unwrap();
 }

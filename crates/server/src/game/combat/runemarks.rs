@@ -224,7 +224,12 @@ fn changed(met: &[Met], carrier: Option<u64>) -> Option<(&Met, i32)> {
 }
 
 impl Marked {
-    /// The targeting that asked for as many marks as the strike found.
+    /// The marks the strike found on its target.
+    pub(super) fn marks(&self) -> u32 {
+        self.marks
+    }
+
+    /// The targeting that asked for so many.
     pub(super) fn targeting(&self) -> u32 {
         self.targeting
     }
@@ -298,6 +303,20 @@ impl Marking {
             .max_by(|a, b| (a.share.total_cmp(&b.share)).then(a.count.abs().cmp(&b.count.abs())))
     }
 
+    /// The targetings beside `struck` that are meant for these marks and struck with it: each
+    /// has gains of its own (Backstab).
+    pub(super) fn others(&self, marks: u32, struck: u32) -> impl Iterator<Item = u32> + '_ {
+        let enemies = self.rules.iter().filter(move |rule| {
+            !rule.own && marks > 0 && rule.targeting != struck && rule.marks.contains(&marks)
+        });
+        enemies
+            .filter(|rule| {
+                let place = Some((rule.targeting, rule.area));
+                self.areas.iter().any(|area| area.place == place)
+            })
+            .map(|rule| rule.targeting)
+    }
+
     /// Whether what comes with the area at `place` is meant for a target with these marks.
     pub(super) fn allows(&self, place: (u32, u32), marked: &Marked) -> bool {
         self.rules
@@ -343,7 +362,8 @@ impl Visit {
         }
         if let Some(skill) = skill {
             for met in met {
-                self.burst(skill, met.marked.targeting, (Some(met.target), met.at));
+                let after = met.marked.targeting;
+                frames.extend(self.burst(skill, after, (Some(met.target), met.at))?);
             }
         }
         Ok(frames)
@@ -381,13 +401,28 @@ impl Visit {
             frames.extend(self.show_marks(&outcome, skill.skill_id)?);
         }
         let at = self.location().1;
-        self.burst(skill, rule.targeting, (None, at));
+        frames.extend(self.burst(skill, rule.targeting, (None, at))?);
         Ok(frames)
     }
 
     /// Puts the projectiles on their time that follow the targeting at `after`. They chase the
-    /// struck enemy, or look for another one around `from`.
-    fn burst(&mut self, skill: &PlayerSkill, after: u32, (target, from): (Option<u64>, [f32; 3])) {
+    /// struck enemy, or look for another one around `from`. Each gives what its targeting gains.
+    fn burst(
+        &mut self,
+        skill: &PlayerSkill,
+        after: u32,
+        (target, from): (Option<u64>, [f32; 3]),
+    ) -> io::Result<Vec<Vec<u8>>> {
+        let gained: f64 = skill
+            .bursts
+            .iter()
+            .filter(|burst| burst.after == after)
+            .flat_map(|burst| {
+                let targeting = burst.targeting as i32;
+                tera_assets::on_hit_gains(skill.template_id, skill.skill_id, targeting)
+            })
+            .map(|gain| gain.mp)
+            .sum();
         let speed = self.attack_speed_multiplier(&skill.categories);
         let now = tokio::time::Instant::now();
         let bursts = skill.bursts.iter().filter(|burst| burst.after == after);
@@ -403,6 +438,13 @@ impl Visit {
             )
             .of_cast(cast)
         }));
+        let mut vitals = self.vitals();
+        if gained <= 0.0 || vitals.hp <= 0 {
+            return Ok(Vec::new());
+        }
+        let most = vitals.max_mp.max(vitals.mp);
+        vitals.mp = vitals.mp.saturating_add(gained.round() as i32).min(most);
+        self.apply_vitals(vitals)
     }
 
     /// Runs out marks and leaves those of the dead with the Valkyrie.
