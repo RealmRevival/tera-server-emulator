@@ -20,16 +20,15 @@
 use std::{
     cmp::Reverse,
     collections::{BinaryHeap, HashMap, HashSet},
-    fs,
-    io::{self, Write},
+    fs, io,
     path::Path,
-    sync::{
-        Mutex,
-        atomic::{AtomicUsize, Ordering},
-    },
+    sync::Mutex,
 };
 
-use super::ground::{CLIMB, DROP, Ground, HEADROOM};
+use super::{
+    Control,
+    ground::{CLIMB, DROP, Ground, HEADROOM},
+};
 
 /// Topography cell side.
 pub const CELL: f32 = 16.0;
@@ -51,7 +50,7 @@ const NEARBY_NODES: usize = 8;
 const NEARBY_TRIES: usize = 32;
 /// Node expansions after which a search fails (emulator choice).
 const SEARCH_NODES: usize = 30_000;
-const MAGIC: &[u8; 4] = b"PTH1";
+pub(super) const MAGIC: &[u8; 4] = b"PTH1";
 /// Neighbour offsets, indexed like the link slots (octants counter-clockwise from +x).
 const DIRS: [(i32, i32); 8] = [
     (1, 0),
@@ -344,8 +343,13 @@ fn build_chunk(
 }
 
 impl PathGraph {
-    /// Builds the graph of one continent's ground over `jobs` threads.
-    pub fn build(ground: Ground<'_>, jobs: usize) -> Self {
+    /// Builds the graph of one continent's ground. `on_chunk` hears how many of its chunks are
+    /// done, and of how many.
+    pub fn build(
+        ground: Ground<'_>,
+        control: &Control<'_>,
+        on_chunk: &(dyn Fn(usize, usize) + Sync),
+    ) -> io::Result<Self> {
         let mut covered = HashSet::new();
         let block_of_xy = |x: f32, y: f32| {
             (
@@ -372,7 +376,7 @@ impl PathGraph {
             }
         }
         if covered.is_empty() {
-            return Self::default();
+            return Ok(Self::default());
         }
         let mut chunks: Vec<(i32, i32)> = covered
             .iter()
@@ -381,22 +385,15 @@ impl PathGraph {
             .into_iter()
             .collect();
         chunks.sort_unstable();
-        let next = AtomicUsize::new(0);
         let results = Mutex::new(Vec::new());
-        std::thread::scope(|scope| {
-            for _ in 0..jobs.max(1) {
-                scope.spawn(|| {
-                    loop {
-                        let index = next.fetch_add(1, Ordering::Relaxed);
-                        let Some(&chunk) = chunks.get(index) else {
-                            break;
-                        };
-                        let built = build_chunk(ground, chunk, &covered);
-                        results.lock().unwrap().extend(built);
-                    }
-                });
-            }
-        });
+        control.each(
+            chunks.len(),
+            |index| {
+                let built = build_chunk(ground, chunks[index], &covered);
+                results.lock().unwrap().extend(built);
+            },
+            &|done| on_chunk(done, chunks.len()),
+        )?;
         let mut blocks = results.into_inner().unwrap();
         blocks.retain(|(_, drafts)| !drafts.is_empty());
         blocks.sort_unstable_by_key(|(block, _)| *block);
@@ -425,10 +422,10 @@ impl PathGraph {
                 }
             })
             .collect();
-        Self {
+        Ok(Self {
             nodes,
             blocks: first,
-        }
+        })
     }
 
     pub fn nodes(&self) -> &[PathNode] {
@@ -445,6 +442,10 @@ impl PathGraph {
     }
 
     pub fn write(&self, path: &Path) -> io::Result<()> {
+        super::write_whole(path, &self.encode())
+    }
+
+    pub(crate) fn encode(&self) -> Vec<u8> {
         let mut blocks: Vec<_> = self.blocks.iter().collect();
         blocks.sort_unstable();
         let mut out = Vec::with_capacity(12 + blocks.len() * 16 + self.nodes.len() * 44);
@@ -466,9 +467,7 @@ impl PathGraph {
                 out.extend_from_slice(&link.to_le_bytes());
             }
         }
-        let temporary = path.with_extension("tmp");
-        fs::File::create(&temporary)?.write_all(&out)?;
-        fs::rename(temporary, path)
+        out
     }
 
     pub fn read(path: &Path) -> io::Result<Self> {
@@ -623,7 +622,17 @@ mod tests {
             terrain: None,
             collision: Some(&collision),
         };
-        let graph = PathGraph::build(ground, 4);
+        let build = |cancel: bool| {
+            let control = Control {
+                jobs: 4,
+                cancel: &std::sync::atomic::AtomicBool::new(cancel),
+                on_thread: &|| {},
+            };
+            PathGraph::build(ground, &control, &|_, _| {})
+        };
+        let stopped = build(true).unwrap_err();
+        assert_eq!(stopped.kind(), io::ErrorKind::Interrupted);
+        let graph = build(false).unwrap();
         assert!(!graph.is_empty());
         // Open floor gets one node per 128-unit block, at the block's (72, 72) cell.
         let open: Vec<_> = graph

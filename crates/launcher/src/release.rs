@@ -17,10 +17,10 @@ use crate::{catalog::RUNTIME_CATALOG_ENV, settings::Settings};
 
 /// Folders an update never writes.
 pub const PROTECTED: &[&str] = &["data"];
-const CATALOG: &str = "data/game_data";
-/// Geometry inside a catalog that `tera-datacenter terrain` and `paths` made separately. A
-/// catalog build does not make it, and it does not depend on the catalog format.
-const GEOMETRY: &[&str] = &["terrain", "collision", "paths"];
+pub const CATALOG: &str = "data/game_data";
+/// Geometry inside a catalog with the list of its files. It is built separately (see
+/// `geometry`), and it does not depend on the catalog format.
+const GEOMETRY: &[&str] = &["terrain", "collision", "paths", "geometry.json"];
 
 pub fn update_source() -> UpdateSource {
     UpdateSource {
@@ -35,12 +35,16 @@ pub fn version() -> Version {
 }
 
 pub fn uses_default_catalog(settings: &Settings) -> bool {
+    catalog_directory(settings) == settings.root.join(CATALOG)
+}
+
+/// The catalog the local server loads.
+pub fn catalog_directory(settings: &Settings) -> PathBuf {
+    let custom = settings.server_options.get(RUNTIME_CATALOG_ENV);
+    let custom = custom.map(|path| path.trim());
     settings
-        .server_options
-        .get(RUNTIME_CATALOG_ENV)
-        .map(|path| path.trim())
-        .filter(|path| !path.is_empty())
-        .is_none_or(|path| settings.root.join(path) == settings.root.join(CATALOG))
+        .root
+        .join(custom.filter(|path| !path.is_empty()).unwrap_or(CATALOG))
 }
 
 /// The client's DataCenter for the selected language: `<client>/S1Game/S1Data/...` next to
@@ -126,7 +130,7 @@ fn install_catalog(fresh: &Path, target: &Path, previous: &Path) -> io::Result<(
     }
     for name in GEOMETRY {
         let (kept, installed) = (previous.join(name), target.join(name));
-        if kept.is_dir() && !installed.exists() {
+        if kept.exists() && !installed.exists() {
             fs::rename(kept, installed)?;
         }
     }
@@ -173,6 +177,7 @@ mod tests {
         fs::write(fresh.join("manifest"), "new")?;
         fs::create_dir(target.join("paths"))?;
         fs::write(target.join("paths/1.bin"), "graph")?;
+        fs::write(target.join("geometry.json"), "list")?;
 
         install_catalog(&fresh, &target, &previous)?;
 
@@ -180,6 +185,7 @@ mod tests {
         assert_eq!(fs::read_to_string(previous.join("manifest"))?, "current");
         // Extracted geometry moves on to the new catalog.
         assert_eq!(fs::read_to_string(target.join("paths/1.bin"))?, "graph");
+        assert_eq!(fs::read_to_string(target.join("geometry.json"))?, "list");
         Ok(())
     }
 

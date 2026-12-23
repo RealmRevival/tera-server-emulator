@@ -1,6 +1,20 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-use std::{collections::BTreeSet, env, ffi::OsString, fs, io, num::NonZeroUsize, path::PathBuf};
-use tera_datacenter::{Document, Element, GF_IV, GF_KEY, Value, catalog, export, patcher, unpack};
+use std::{
+    collections::BTreeSet, env, ffi::OsString, fs, io, num::NonZeroUsize, path::PathBuf,
+    sync::atomic::AtomicBool,
+};
+use tera_datacenter::{
+    Document, Element, GF_IV, GF_KEY, Value, catalog, export, patcher,
+    terrain::{
+        self, Control, WorldTerrain,
+        client::{self, ClientMaps},
+        collision::ContinentCollision,
+        geometry,
+        ground::Ground,
+        paths::PathGraph,
+    },
+    unpack,
+};
 
 struct Options {
     path: PathBuf,
@@ -202,98 +216,104 @@ fn build_terrain(args: &[std::ffi::OsString]) -> io::Result<()> {
     }
     let input = input.unwrap_or_else(default_datacenter);
     let output = output.ok_or_else(|| invalid("Missing --output directory"))?;
-    // `S1Game/S1Data/DataCenter.dat` -> `S1Game/CookedPC/Art_Data/Maps`.
-    let maps = maps.unwrap_or_else(|| {
-        input
-            .parent()
-            .and_then(|data| data.parent())
-            .map(|game| game.join("CookedPC").join("Art_Data").join("Maps"))
-            .unwrap_or_default()
-    });
-    let document = load_document(&input)?;
-    let mut continent_areas: std::collections::BTreeMap<i32, Vec<String>> = Default::default();
-    for sheet in document.children(document.root()?)? {
-        if document.name(sheet)? != "Area" {
-            continue;
+    let maps = maps.unwrap_or_else(|| client::maps_beside(&input));
+    let client = ClientMaps::open(&input, client::packages_in(&maps)?)?;
+    for part in ["terrain", "collision"] {
+        fs::create_dir_all(output.join(part))?;
+    }
+    let (mut continents, mut tiles, mut placements) = (0, 0, 0);
+    for continent in client
+        .continents()
+        .filter(|id| only.is_empty() || only.contains(id))
+    {
+        let geometry = terrain::read_continent(
+            &client.areas(continent)?,
+            client.zones(),
+            &whole_machine(None),
+            &|_| {},
+        )?;
+        for path in &geometry.skipped {
+            eprintln!("Skipping {}: it is no map package", path.display());
         }
-        let attributes = document.attributes(sheet)?;
-        let value = |key: &str| {
-            attributes
-                .iter()
-                .find(|(name, _)| name == key)
-                .map(|(_, v)| v)
-        };
-        if let (Some(Value::Integer(continent)), Some(Value::Text(area))) =
-            (value("continentId"), value("areaName"))
-        {
-            continent_areas
-                .entry(*continent as i32)
-                .or_default()
-                .push(area.clone());
+        let file = format!("{continent}.bin");
+        if let Some(collision) = &geometry.collision {
+            placements += collision.placements().len();
+            collision.write(&output.join("collision").join(&file))?;
+        }
+        if !geometry.terrain.tiles().is_empty() {
+            continents += 1;
+            tiles += geometry.terrain.tiles().len();
+            geometry
+                .terrain
+                .write(&output.join("terrain").join(&file))?;
         }
     }
-    let zones = area_zones(&document)?;
-    if !only.is_empty() {
-        continent_areas.retain(|id, _| only.contains(id));
-    }
-    let (continents, tiles, placements) =
-        tera_datacenter::terrain::build(&continent_areas, &zones, &maps, &output)?;
     println!(
         "Wrote terrain for {continents} continents ({tiles} tiles) and {placements} collision placements"
     );
     Ok(())
 }
 
-/// The zones of every area in `AreaList`, counted from their continent's origin zone.
-fn area_zones(document: &Document) -> io::Result<tera_datacenter::terrain::AreaZones> {
-    let attribute = |element, key: &str| -> io::Result<Option<Value>> {
-        Ok(document
-            .attributes(element)?
-            .into_iter()
-            .find(|(name, _)| name == key)
-            .map(|(_, value)| value))
-    };
-    let number = |element, key: &str| -> io::Result<i32> {
-        Ok(match attribute(element, key)? {
-            Some(Value::Integer(value)) => value as i32,
-            _ => 0,
-        })
-    };
-    let mut zones = tera_datacenter::terrain::AreaZones::default();
-    for sheet in document.children(document.root()?)? {
-        if document.name(sheet)? != "AreaList" {
-            continue;
-        }
-        for continent in document.children(sheet)? {
-            let origin = (
-                number(continent, "originZoneX")?,
-                number(continent, "originZoneY")?,
-            );
-            for area in document.children(continent)? {
-                let Some(Value::Text(name)) = attribute(area, "name")? else {
-                    continue;
-                };
-                for list in document.children(area)? {
-                    if document.name(list)? != "Zones" {
-                        continue;
-                    }
-                    for zone in document.children(list)? {
-                        let (x, y) = (number(zone, "x")?, number(zone, "y")?);
-                        zones.insert(&name, (x, y), origin);
-                    }
-                }
+/// Nothing cancels a command but the end of its process; it takes `jobs` threads or all.
+fn whole_machine(jobs: Option<usize>) -> Control<'static> {
+    static NEVER: AtomicBool = AtomicBool::new(false);
+    Control {
+        jobs: jobs.unwrap_or_else(|| {
+            std::thread::available_parallelism().map_or(4, std::num::NonZeroUsize::get)
+        }),
+        cancel: &NEVER,
+        on_thread: &|| {},
+    }
+}
+
+/// `geometry`: terrain, collision and path graphs of every map, finished as a whole. An
+/// interrupted run leaves the catalog as it was, and the next one goes on where it ended.
+fn build_geometry(args: &[std::ffi::OsString]) -> io::Result<()> {
+    let usage = || invalid("Usage: geometry [--input FILE] [--maps DIR] --output DIR [--jobs N]");
+    let (mut input, mut maps, mut output, mut jobs) = (None, None, None, None);
+    let mut args = args.iter();
+    while let Some(flag) = args.next() {
+        let value = args.next().ok_or_else(usage)?;
+        match flag.to_str() {
+            Some("--input") => input = Some(PathBuf::from(value)),
+            Some("--maps") => maps = Some(PathBuf::from(value)),
+            Some("--output") => output = Some(PathBuf::from(value)),
+            Some("--jobs") => {
+                let count = value.to_str().and_then(|v| v.parse::<usize>().ok());
+                jobs = Some(count.ok_or_else(usage)?);
             }
+            _ => return Err(usage()),
         }
     }
-    Ok(zones)
+    let input = input.unwrap_or_else(default_datacenter);
+    let output = output.ok_or_else(usage)?;
+    let maps = maps.unwrap_or_else(|| client::maps_beside(&input));
+    let staging = geometry::staging(&output);
+    let last = std::sync::Mutex::new(String::new());
+    let skipped = geometry::build(&input, &maps, &staging, &whole_machine(jobs), &|progress| {
+        let line = format!("{:3}% {}", progress.percent, progress.stage);
+        let mut last = last.lock().unwrap();
+        if *last != line {
+            println!("{line}");
+            *last = line;
+        }
+    })?;
+    for package in &skipped {
+        eprintln!("Skipped {package}: it is no map package");
+    }
+    geometry::install(&staging, &output).map_err(|error| {
+        io::Error::new(
+            error.kind(),
+            format!("The geometry is built but not installed: {error}. Run the command again."),
+        )
+    })?;
+    println!("Wrote the geometry to {}", output.display());
+    Ok(())
 }
 
 /// Builds each continent's path graph from `<catalog>/terrain` and `<catalog>/collision`
 /// into `<catalog>/paths/<continent>.bin`.
 fn build_paths(args: &[std::ffi::OsString]) -> io::Result<()> {
-    use tera_datacenter::terrain::{
-        WorldTerrain, collision::ContinentCollision, ground::Ground, paths::PathGraph,
-    };
     let usage = || invalid("Usage: paths --catalog DIR [--continent ID]... [--jobs N]");
     let (mut catalog, mut only, mut jobs) = (None, Vec::new(), None);
     let mut args = args.iter();
@@ -319,9 +339,7 @@ fn build_paths(args: &[std::ffi::OsString]) -> io::Result<()> {
         }
     }
     let catalog = catalog.ok_or_else(usage)?;
-    let jobs = jobs.unwrap_or_else(|| {
-        std::thread::available_parallelism().map_or(4, std::num::NonZeroUsize::get)
-    });
+    let control = whole_machine(jobs);
     let terrain = WorldTerrain::load(&catalog)?;
     let mut continents = std::collections::BTreeSet::new();
     for directory in ["terrain", "collision"] {
@@ -356,7 +374,7 @@ fn build_paths(args: &[std::ffi::OsString]) -> io::Result<()> {
             terrain: terrain.continent(continent),
             collision: collision.as_ref(),
         };
-        let graph = PathGraph::build(ground, jobs);
+        let graph = PathGraph::build(ground, &control, &|_, _| {})?;
         if graph.is_empty() {
             continue;
         }
@@ -560,6 +578,7 @@ fn main() -> io::Result<()> {
              tera-datacenter patch-datacenter <PATCH_JSON> [DATACENTER_FILE]\n\
              tera-datacenter restore-datacenter [DATACENTER_FILE]
              tera-datacenter terrain [--input FILE] [--maps CLIENT_MAPS_DIRECTORY] [--continent ID]... --output CATALOG_DIRECTORY
+             tera-datacenter geometry [--input FILE] [--maps CLIENT_MAPS_DIRECTORY] --output CATALOG_DIRECTORY [--jobs N]
              tera-datacenter paths --catalog CATALOG_DIRECTORY [--continent ID]... [--jobs N]"
         );
         return Ok(());
@@ -626,6 +645,7 @@ fn main() -> io::Result<()> {
             "build-catalog" => return build_catalog(&args[1..]),
             "terrain" => return build_terrain(&args[1..]),
             "paths" => return build_paths(&args[1..]),
+            "geometry" => return build_geometry(&args[1..]),
             "check-catalog" => {
                 return match args.get(1..3) {
                     Some([flag, path]) if flag == "--catalog" => {

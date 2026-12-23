@@ -8,9 +8,11 @@ use std::{borrow::Cow, collections::HashMap, fs, io, path::Path};
 
 use super::package::{Package, Property, Reader};
 
-const MAGIC: &[u8; 4] = b"COL2";
-/// Placement grid cell (world units).
-const CELL: f32 = 1_024.0;
+pub(super) const MAGIC: &[u8; 4] = b"COL2";
+/// Smallest cell of the placement grid (world units), doubled while the grid would have more
+/// than [`MAX_CELLS`].
+const CELL: f32 = 256.0;
+const MAX_CELLS: usize = 1 << 22;
 /// Triangles per tree leaf.
 const LEAF: usize = 8;
 
@@ -64,7 +66,99 @@ pub struct ContinentCollision {
     /// Inverse matrices and world bounds of the placements.
     inverses: Vec<[[f32; 3]; 3]>,
     bounds: Vec<([f32; 3], [f32; 3])>,
-    grid: HashMap<(i32, i32), Vec<u32>>,
+    grid: Grid,
+}
+
+/// The placements by the squares their bounds touch.
+#[derive(Clone, Debug, Default)]
+struct Grid {
+    cell: f32,
+    /// Lowest square and squares per axis.
+    first: [i32; 2],
+    size: [i32; 2],
+    /// Where the items of each square start, row by row, and where the last ones end.
+    starts: Vec<u32>,
+    items: Vec<u32>,
+}
+
+impl Grid {
+    /// `boxes` are the bounds of each placement, `None` for an empty mesh.
+    fn build(boxes: &[Option<([f32; 3], [f32; 3])>]) -> Self {
+        let (mut min, mut max) = ([f32::MAX; 2], [f32::MIN; 2]);
+        for (low, high) in boxes.iter().flatten() {
+            for axis in 0..2 {
+                min[axis] = min[axis].min(low[axis]);
+                max[axis] = max[axis].max(high[axis]);
+            }
+        }
+        if min[0] > max[0] {
+            return Self::default();
+        }
+        let mut grid = Self {
+            cell: CELL,
+            ..Default::default()
+        };
+        loop {
+            grid.first = min.map(|value| grid.square(value));
+            let last = max.map(|value| grid.square(value));
+            let sides = [0, 1].map(|axis| last[axis].abs_diff(grid.first[axis]) as usize + 1);
+            if sides[0].saturating_mul(sides[1]) <= MAX_CELLS {
+                grid.size = sides.map(|side| side as i32);
+                break;
+            }
+            grid.cell *= 2.0;
+        }
+        let mut squares = Vec::new();
+        let mut counts = vec![0u32; (grid.size[0] * grid.size[1]) as usize + 1];
+        for (index, bounds) in boxes.iter().enumerate() {
+            let Some((low, high)) = bounds else { continue };
+            for square in grid.squares([low[0], low[1]], [high[0], high[1]]) {
+                counts[square + 1] += 1;
+                squares.push((square as u32, index as u32));
+            }
+        }
+        for square in 1..counts.len() {
+            counts[square] += counts[square - 1];
+        }
+        let mut next = counts.clone();
+        grid.items = vec![0; squares.len()];
+        for (square, index) in squares {
+            let at = &mut next[square as usize];
+            grid.items[*at as usize] = index;
+            *at += 1;
+        }
+        grid.starts = counts;
+        grid
+    }
+
+    fn square(&self, value: f32) -> i32 {
+        (value / self.cell).floor() as i32
+    }
+
+    /// The squares between two corners, as far as the grid reaches.
+    fn squares(&self, low: [f32; 2], high: [f32; 2]) -> impl Iterator<Item = usize> + use<> {
+        let range = |axis: usize| {
+            let from = self.square(low[axis]).saturating_sub(self.first[axis]);
+            let to = self.square(high[axis]).saturating_sub(self.first[axis]);
+            from.max(0)..to.saturating_add(1).min(self.size[axis])
+        };
+        let (columns, width) = (range(0), self.size[0]);
+        range(1).flat_map(move |row| {
+            columns
+                .clone()
+                .map(move |column| (row * width + column) as usize)
+        })
+    }
+
+    fn items(&self, square: usize) -> &[u32] {
+        &self.items[self.starts[square] as usize..self.starts[square + 1] as usize]
+    }
+
+    /// The placements whose bounds touch the square of `(x, y)`.
+    fn at(&self, x: f32, y: f32) -> &[u32] {
+        let square = self.squares([x, y], [x, y]).next();
+        square.map_or(&[], |square| self.items(square))
+    }
 }
 
 fn sub(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
@@ -356,8 +450,8 @@ impl ContinentCollision {
     fn index(&mut self) {
         self.inverses.clear();
         self.bounds.clear();
-        self.grid.clear();
-        for (index, placement) in self.placements.iter().enumerate() {
+        let mut boxes = Vec::with_capacity(self.placements.len());
+        for placement in &self.placements {
             let mesh = &self.meshes[placement.mesh as usize];
             self.inverses
                 .push(inverse(&placement.matrix).unwrap_or([[0.0; 3]; 3]));
@@ -371,29 +465,17 @@ impl ContinentCollision {
                 }
             }
             self.bounds.push((min, max));
-            if mesh.vertices.is_empty() {
-                continue;
-            }
-            let cell = |value: f32| (value / CELL).floor() as i32;
-            for cx in cell(min[0])..=cell(max[0]) {
-                for cy in cell(min[1])..=cell(max[1]) {
-                    self.grid.entry((cx, cy)).or_default().push(index as u32);
-                }
-            }
+            boxes.push((!mesh.vertices.is_empty()).then_some((min, max)));
         }
+        self.grid = Grid::build(&boxes);
     }
 
     /// Whether a placed mesh's bounds cover `(x, y)`.
     pub fn covers(&self, x: f32, y: f32) -> bool {
-        let cell = |value: f32| (value / CELL).floor() as i32;
-        self.grid
-            .get(&(cell(x), cell(y)))
-            .into_iter()
-            .flatten()
-            .any(|&index| {
-                let (min, max) = self.bounds[index as usize];
-                (min[0]..=max[0]).contains(&x) && (min[1]..=max[1]).contains(&y)
-            })
+        self.grid.at(x, y).iter().any(|&index| {
+            let (min, max) = self.bounds[index as usize];
+            (min[0]..=max[0]).contains(&x) && (min[1]..=max[1]).contains(&y)
+        })
     }
 
     pub fn placements(&self) -> &[Placement] {
@@ -411,9 +493,8 @@ impl ContinentCollision {
 
     /// Every surface the vertical line through `(x, y)` crosses, in no particular order.
     pub fn column(&self, x: f32, y: f32) -> Vec<Crossing> {
-        let cell = |value: f32| (value / CELL).floor() as i32;
         let mut out = Vec::new();
-        for &index in self.grid.get(&(cell(x), cell(y))).into_iter().flatten() {
+        for &index in self.grid.at(x, y) {
             let (min, max) = self.bounds[index as usize];
             if !(min[0]..=max[0]).contains(&x) || !(min[1]..=max[1]).contains(&y) {
                 continue;
@@ -474,54 +555,53 @@ impl ContinentCollision {
         among: impl Fn(&CollisionMesh) -> bool,
     ) -> Option<Hit> {
         let direction = sub(to, from);
-        let cell = |value: f32| (value / CELL).floor() as i32;
-        let (x0, x1) = (cell(from[0].min(to[0])), cell(from[0].max(to[0])));
-        let (y0, y1) = (cell(from[1].min(to[1])), cell(from[1].max(to[1])));
+        let low = [from[0].min(to[0]), from[1].min(to[1])];
+        let high = [from[0].max(to[0]), from[1].max(to[1])];
+        // Only a segment over several squares can meet a placement twice.
+        let single = self.grid.squares(low, high).nth(1).is_none();
         let mut seen = std::collections::HashSet::new();
         let mut best: Option<Hit> = None;
-        for cx in x0..=x1 {
-            for cy in y0..=y1 {
-                for &index in self.grid.get(&(cx, cy)).into_iter().flatten() {
-                    if !seen.insert(index) {
-                        continue;
-                    }
-                    let (min, max) = self.bounds[index as usize];
-                    if !segment_box(from, direction, min, max) {
-                        continue;
-                    }
-                    let placement = &self.placements[index as usize];
-                    if !among(&self.meshes[placement.mesh as usize]) {
-                        continue;
-                    }
-                    let inverse = &self.inverses[index as usize];
-                    let origin = apply(inverse, sub(from, placement.translation));
-                    let local = apply(inverse, direction);
-                    let mesh = &self.meshes[placement.mesh as usize];
-                    // Normals transform with the inverse transpose, which keeps them outward
-                    // for mirrored placements too.
-                    let world = |normal: [f32; 3]| {
-                        let world = [
-                            dot([inverse[0][0], inverse[1][0], inverse[2][0]], normal),
-                            dot([inverse[0][1], inverse[1][1], inverse[2][1]], normal),
-                            dot([inverse[0][2], inverse[1][2], inverse[2][2]], normal),
-                        ];
-                        let length = dot(world, world).sqrt().max(1e-9);
-                        // An open sheet has no inside: it faces whoever looks at it.
-                        let behind =
-                            !self.solid[placement.mesh as usize] && dot(world, direction) > 0.0;
-                        let length = if behind { -length } else { length };
-                        world.map(|value| value / length)
-                    };
-                    let accept = |normal: [f32; 3]| keep(world(normal));
-                    if let Some((fraction, normal)) =
-                        self.trees[placement.mesh as usize].cast(mesh, origin, local, &accept)
-                        && best.is_none_or(|known| fraction < known.fraction)
-                    {
-                        best = Some(Hit {
-                            fraction,
-                            normal: world(normal),
-                        });
-                    }
+        for square in self.grid.squares(low, high) {
+            for &index in self.grid.items(square) {
+                if !single && !seen.insert(index) {
+                    continue;
+                }
+                let (min, max) = self.bounds[index as usize];
+                if !segment_box(from, direction, min, max) {
+                    continue;
+                }
+                let placement = &self.placements[index as usize];
+                if !among(&self.meshes[placement.mesh as usize]) {
+                    continue;
+                }
+                let inverse = &self.inverses[index as usize];
+                let origin = apply(inverse, sub(from, placement.translation));
+                let local = apply(inverse, direction);
+                let mesh = &self.meshes[placement.mesh as usize];
+                // Normals transform with the inverse transpose, which keeps them outward
+                // for mirrored placements too.
+                let world = |normal: [f32; 3]| {
+                    let world = [
+                        dot([inverse[0][0], inverse[1][0], inverse[2][0]], normal),
+                        dot([inverse[0][1], inverse[1][1], inverse[2][1]], normal),
+                        dot([inverse[0][2], inverse[1][2], inverse[2][2]], normal),
+                    ];
+                    let length = dot(world, world).sqrt().max(1e-9);
+                    // An open sheet has no inside: it faces whoever looks at it.
+                    let behind =
+                        !self.solid[placement.mesh as usize] && dot(world, direction) > 0.0;
+                    let length = if behind { -length } else { length };
+                    world.map(|value| value / length)
+                };
+                let accept = |normal: [f32; 3]| keep(world(normal));
+                if let Some((fraction, normal)) =
+                    self.trees[placement.mesh as usize].cast(mesh, origin, local, &accept)
+                    && best.is_none_or(|known| fraction < known.fraction)
+                {
+                    best = Some(Hit {
+                        fraction,
+                        normal: world(normal),
+                    });
                 }
             }
         }
@@ -529,6 +609,10 @@ impl ContinentCollision {
     }
 
     pub fn write(&self, path: &Path) -> io::Result<()> {
+        super::write_whole(path, &self.encode())
+    }
+
+    pub(crate) fn encode(&self) -> Vec<u8> {
         let mut out = Vec::new();
         out.extend_from_slice(MAGIC);
         out.extend_from_slice(&(self.meshes.len() as u32).to_le_bytes());
@@ -559,7 +643,7 @@ impl ContinentCollision {
                 out.extend_from_slice(&value.to_le_bytes());
             }
         }
-        fs::write(path, out)
+        out
     }
 
     pub fn read(path: &Path) -> io::Result<Self> {

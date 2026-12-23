@@ -5,16 +5,19 @@
 //! per continent (`<output>/terrain/<continent>.bin`); the server samples it for ground
 //! heights.
 
+pub mod client;
 pub mod collision;
+pub mod geometry;
 pub mod ground;
 mod lzo;
 mod package;
 pub mod paths;
 
 use std::{
-    collections::{BTreeMap, HashMap},
+    collections::HashMap,
     fs, io,
     path::{Path, PathBuf},
+    sync::atomic::{AtomicBool, AtomicUsize, Ordering},
 };
 
 use package::{Package, Reader};
@@ -121,6 +124,10 @@ impl ContinentTerrain {
     }
 
     pub fn write(&self, path: &Path) -> io::Result<()> {
+        write_whole(path, &self.encode())
+    }
+
+    pub(crate) fn encode(&self) -> Vec<u8> {
         let mut out = Vec::new();
         out.extend_from_slice(MAGIC);
         out.extend_from_slice(&(self.tiles.len() as u32).to_le_bytes());
@@ -136,7 +143,7 @@ impl ContinentTerrain {
             }
             out.extend(tile.holes.iter().map(|&hole| u8::from(hole)));
         }
-        fs::write(path, out)
+        out
     }
 
     pub fn read(path: &Path) -> io::Result<Self> {
@@ -181,6 +188,14 @@ impl ContinentTerrain {
     }
 }
 
+/// Writes a file under another name and renames it, so an interrupted run never leaves half of
+/// one under its real name.
+fn write_whole(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    let temporary = path.with_extension("tmp");
+    fs::write(&temporary, bytes)?;
+    fs::rename(temporary, path)
+}
+
 /// Every continent's terrain, loaded from `<catalog>/terrain/` when it exists.
 #[derive(Clone, Debug, Default)]
 pub struct WorldTerrain {
@@ -203,7 +218,10 @@ impl WorldTerrain {
             else {
                 continue;
             };
-            continents.insert(id, ContinentTerrain::read(&path)?);
+            match ContinentTerrain::read(&path) {
+                Ok(terrain) => drop(continents.insert(id, terrain)),
+                Err(error) => eprintln!("Cannot read {}: {error}", path.display()),
+            }
         }
         Ok(Self { continents })
     }
@@ -342,7 +360,8 @@ fn area_packages(
     let base = own.strip_suffix("_p").unwrap_or(&own);
     let mut names = std::collections::BTreeSet::from([own.clone(), base.to_string()]);
     if let Some(path) = packages.get(&own) {
-        let levels = package::streamed_levels(&fs::read(path)?)?;
+        // Contents that make no sense stream nothing in; reading the area reports them.
+        let levels = package::streamed_levels(&read_package_file(path)?).unwrap_or_default();
         for (class, name) in &levels {
             // The black boxes around a dungeon are solid; those a script swaps are not there
             // while the area shows.
@@ -424,127 +443,177 @@ fn bodiless(package: &Path) -> bool {
         .is_some_and(|stem| BODILESS_MAPS.iter().any(|map| stem.starts_with(map)))
 }
 
-/// Reads packages on all cores. One that cannot be read counts as empty, with a warning.
-fn read_contents(paths: Vec<PathBuf>) -> HashMap<PathBuf, Contents> {
-    let next = std::sync::atomic::AtomicUsize::new(0);
-    let out = std::sync::Mutex::new(HashMap::new());
-    let jobs = std::thread::available_parallelism().map_or(4, |cores| cores.get().min(8));
-    std::thread::scope(|scope| {
-        for _ in 0..jobs {
-            scope.spawn(|| {
-                while let Some(path) =
-                    paths.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed))
-                {
-                    let read = fs::read(path)
-                        .and_then(|file| {
-                            Ok((
-                                read_tiles(&file)?,
-                                collision::read_package(&file, bodiless(path))?,
-                            ))
-                        })
-                        .unwrap_or_else(|error| {
-                            eprintln!("Skipping {}: {error}", path.display());
-                            Default::default()
-                        });
-                    out.lock().unwrap().insert(path.clone(), read);
-                }
-            });
-        }
-    });
-    out.into_inner().unwrap()
+/// How a long build runs: over how many threads, whom it tells how far it is, and what ends it.
+pub struct Control<'a> {
+    pub jobs: usize,
+    /// Set from outside, it ends the build with [`cancelled`].
+    pub cancel: &'a AtomicBool,
+    /// Called first on every worker thread, for example to lower its priority.
+    pub on_thread: &'a (dyn Fn() + Sync),
 }
 
-/// Builds each continent's terrain and static-mesh collision from the packages of its areas
-/// and writes `<output>/terrain/<continent>.bin` and `<output>/collision/<continent>.bin`.
-/// Returns (continents, tiles, placements).
-pub fn build(
-    continent_areas: &BTreeMap<i32, Vec<String>>,
+impl Control<'_> {
+    fn check(&self) -> io::Result<()> {
+        if self.cancel.load(Ordering::Relaxed) {
+            return Err(cancelled());
+        }
+        Ok(())
+    }
+
+    /// Runs `work` for every index below `count` over the threads and counts the finished ones
+    /// in `on_done`. A cancelled run leaves out the rest and fails.
+    fn each(
+        &self,
+        count: usize,
+        work: impl Fn(usize) + Sync,
+        on_done: &(dyn Fn(usize) + Sync),
+    ) -> io::Result<()> {
+        let (next, done) = (AtomicUsize::new(0), AtomicUsize::new(0));
+        std::thread::scope(|scope| {
+            for _ in 0..self.jobs.clamp(1, count.max(1)) {
+                scope.spawn(|| {
+                    (self.on_thread)();
+                    while !self.cancel.load(Ordering::Relaxed) {
+                        let index = next.fetch_add(1, Ordering::Relaxed);
+                        if index >= count {
+                            break;
+                        }
+                        work(index);
+                        on_done(done.fetch_add(1, Ordering::Relaxed) + 1);
+                    }
+                });
+            }
+        });
+        self.check()
+    }
+}
+
+/// What a cancelled build fails with ([`io::ErrorKind::Interrupted`]).
+pub fn cancelled() -> io::Error {
+    io::Error::new(io::ErrorKind::Interrupted, "cancelled")
+}
+
+/// One continent's geometry as the client's packages give it.
+pub struct ContinentGeometry {
+    pub terrain: ContinentTerrain,
+    pub collision: Option<collision::ContinentCollision>,
+    /// Packages whose contents make no sense; they count as empty.
+    pub skipped: Vec<PathBuf>,
+}
+
+/// The bytes of a package. One that cannot be read must not pass for an empty one: the maps
+/// would have holes.
+fn read_package_file(path: &Path) -> io::Result<Vec<u8>> {
+    geometry::patiently(|| fs::read(path)).map_err(|error| {
+        io::Error::new(
+            error.kind(),
+            format!("cannot read {}: {error}", path.display()),
+        )
+    })
+}
+
+/// Reads the terrain and static-mesh collision of one continent from its packages, listed for
+/// each of its areas. Fails when one cannot be read.
+pub fn read_continent(
+    areas: &[(String, Vec<PathBuf>)],
     zones: &AreaZones,
-    maps: &Path,
-    output: &Path,
-) -> io::Result<(usize, usize, usize)> {
-    let packages = map_packages(maps)?;
-    let mut area_paths: HashMap<&str, Vec<PathBuf>> = HashMap::new();
-    for area in continent_areas.values().flatten() {
-        if !area_paths.contains_key(area.as_str()) {
-            area_paths.insert(area, area_packages(&packages, zones, area)?);
-        }
+    control: &Control<'_>,
+    on_package: &(dyn Fn(usize) + Sync),
+) -> io::Result<ContinentGeometry> {
+    let unique: Vec<&PathBuf> = areas
+        .iter()
+        .flat_map(|(_, paths)| paths)
+        .collect::<std::collections::BTreeSet<_>>()
+        .into_iter()
+        .collect();
+    let read = std::sync::Mutex::new((HashMap::new(), Vec::new()));
+    let failed = std::sync::Mutex::new(None);
+    control.each(
+        unique.len(),
+        |index| {
+            let path = unique[index];
+            if failed.lock().unwrap().is_some() {
+                return;
+            }
+            let file = match read_package_file(path) {
+                Ok(file) => file,
+                Err(error) => return *failed.lock().unwrap() = Some(error),
+            };
+            let parse = || -> io::Result<Contents> {
+                Ok((
+                    read_tiles(&file)?,
+                    collision::read_package(&file, bodiless(path))?,
+                ))
+            };
+            let contents = parse();
+            let mut read = read.lock().unwrap();
+            let contents: Contents = contents.unwrap_or_else(|_| {
+                read.1.push(path.clone());
+                Default::default()
+            });
+            read.0.insert(path, contents);
+        },
+        on_package,
+    )?;
+    if let Some(error) = failed.into_inner().unwrap() {
+        return Err(error);
     }
-    let unique: std::collections::BTreeSet<PathBuf> =
-        area_paths.values().flatten().cloned().collect();
-    let contents = read_contents(unique.into_iter().collect());
-    let collision_directory = output.join("collision");
-    fs::create_dir_all(&collision_directory)?;
-    let mut placements_total = 0;
-    for (continent, areas) in continent_areas {
-        let mut mesh_ids: HashMap<String, u32> = HashMap::new();
-        let mut meshes = Vec::new();
-        let mut placements: Vec<collision::Placement> = Vec::new();
-        let mut seen = std::collections::HashSet::new();
-        for area in areas {
-            for path in &area_paths[area.as_str()] {
-                for (key, mesh, placement) in &contents[path].1 {
-                    let Some((key, mesh)) = collision::clip(key, mesh, placement, |min, max| {
-                        zones.owns(area, min, max)
-                    }) else {
-                        continue;
-                    };
-                    // Pebbles and flowers block nothing worth modelling.
-                    if collision::placed_extent(&mesh, placement) < MIN_COLLISION_EXTENT {
-                        continue;
-                    }
-                    let id = *mesh_ids.entry(key.into_owned()).or_insert_with(|| {
-                        meshes.push(mesh.into_owned());
-                        meshes.len() as u32 - 1
-                    });
-                    let placement = collision::Placement {
-                        mesh: id,
-                        ..*placement
-                    };
-                    let identity: Vec<u32> = std::iter::once(id)
-                        .chain(
-                            placement
-                                .matrix
-                                .iter()
-                                .flatten()
-                                .map(|value| value.to_bits()),
-                        )
-                        .chain(placement.translation.iter().map(|value| value.to_bits()))
-                        .collect();
-                    if seen.insert(identity) {
-                        placements.push(placement);
-                    }
-                }
+    let (contents, mut skipped) = read.into_inner().unwrap();
+    skipped.sort_unstable();
+    let mut mesh_ids: HashMap<String, u32> = HashMap::new();
+    let mut meshes = Vec::new();
+    let mut placements: Vec<collision::Placement> = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    let mut tiles = Vec::new();
+    for (area, path) in areas
+        .iter()
+        .flat_map(|(area, paths)| paths.iter().map(move |path| (area, path)))
+    {
+        for tile in &contents[path].0 {
+            if !tiles.contains(tile) {
+                tiles.push(tile.clone());
             }
         }
-        if !placements.is_empty() {
-            placements_total += placements.len();
-            collision::ContinentCollision::new(meshes, placements)
-                .write(&collision_directory.join(format!("{continent}.bin")))?;
-        }
-    }
-    let directory = output.join("terrain");
-    fs::create_dir_all(&directory)?;
-    let (mut continents, mut total) = (0, 0);
-    for (continent, areas) in continent_areas {
-        let mut tiles = Vec::new();
-        for area in areas {
-            for path in &area_paths[area.as_str()] {
-                for tile in &contents[path].0 {
-                    if !tiles.contains(tile) {
-                        tiles.push(tile.clone());
-                    }
-                }
+        for (key, mesh, placement) in &contents[path].1 {
+            let Some((key, mesh)) =
+                collision::clip(key, mesh, placement, |min, max| zones.owns(area, min, max))
+            else {
+                continue;
+            };
+            // Pebbles and flowers block nothing worth modelling.
+            if collision::placed_extent(&mesh, placement) < MIN_COLLISION_EXTENT {
+                continue;
+            }
+            let id = *mesh_ids.entry(key.into_owned()).or_insert_with(|| {
+                meshes.push(mesh.into_owned());
+                meshes.len() as u32 - 1
+            });
+            let placement = collision::Placement {
+                mesh: id,
+                ..*placement
+            };
+            let identity: Vec<u32> = std::iter::once(id)
+                .chain(
+                    placement
+                        .matrix
+                        .iter()
+                        .flatten()
+                        .chain(&placement.translation)
+                        .map(|value| value.to_bits()),
+                )
+                .collect();
+            if seen.insert(identity) {
+                placements.push(placement);
             }
         }
-        if tiles.is_empty() {
-            continue;
-        }
-        total += tiles.len();
-        continents += 1;
-        ContinentTerrain { tiles }.write(&directory.join(format!("{continent}.bin")))?;
     }
-    Ok((continents, total, placements_total))
+    drop(contents);
+    Ok(ContinentGeometry {
+        terrain: ContinentTerrain { tiles },
+        collision: (!placements.is_empty())
+            .then(|| collision::ContinentCollision::new(meshes, placements)),
+        skipped,
+    })
 }
 
 #[cfg(test)]

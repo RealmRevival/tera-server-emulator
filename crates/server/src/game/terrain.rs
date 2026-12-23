@@ -134,6 +134,12 @@ pub fn snap_z(continent: i32, xyz: [f32; 3]) -> Option<f32> {
     GEO.get()?.with(continent, |ground| ground.snap_z(xyz))
 }
 
+/// Where a monster placed at `xyz` stands ([`Ground::settle`]).
+pub fn settle(continent: i32, xyz: [f32; 3]) -> [f32; 3] {
+    GEO.get()
+        .map_or(xyz, |geo| geo.with(continent, |ground| ground.settle(xyz)))
+}
+
 /// Whether a reported position has a floor in reach (the highest floor at most 15 above it,
 /// however deep); positions reported during an action need one. Always true where the
 /// extracted data says nothing.
@@ -199,13 +205,63 @@ fn cached<K: Eq + Hash, V: Clone>(
 }
 
 impl WorldGeo {
+    /// A continent whose collision cannot be read counts as unknown: its terrain alone would
+    /// put everybody on a bridge or in a town onto the ground below.
     fn with<R>(&self, continent: i32, query: impl FnOnce(&Ground<'_>) -> R) -> R {
         let collision = self.collision.get(continent);
+        if collision.is_none() && self.collision.paths.contains_key(&continent) {
+            return query(&Ground::default());
+        }
         query(&Ground {
             terrain: self.terrain.continent(continent),
             collision: collision.as_deref(),
         })
     }
+}
+
+/// Installs a continent for the tests of this process and returns its ID: a floor at height 0
+/// from -2000 to 2000 with a wall 400 high across `x = 1000`, from `y = -200` to 200. Other
+/// continents stay without data.
+#[cfg(test)]
+pub fn walled_continent() -> i32 {
+    use tera_datacenter::terrain::collision::{CollisionMesh, Placement};
+    const CONTINENT: i32 = 990_001;
+    let quad = |vertices: [[f32; 3]; 4]| CollisionMesh {
+        vertices: vertices.to_vec(),
+        triangles: vec![[0, 1, 2], [0, 2, 3]],
+        invisible: false,
+    };
+    let floor = quad([
+        [-2_000.0, 2_000.0, 0.0],
+        [2_000.0, 2_000.0, 0.0],
+        [2_000.0, -2_000.0, 0.0],
+        [-2_000.0, -2_000.0, 0.0],
+    ]);
+    let wall = quad([
+        [1_000.0, -200.0, 0.0],
+        [1_000.0, 200.0, 0.0],
+        [1_000.0, 200.0, 400.0],
+        [1_000.0, -200.0, 400.0],
+    ]);
+    let placed = |mesh| Placement {
+        mesh,
+        matrix: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
+        translation: [0.0; 3],
+    };
+    static READY: std::sync::Once = std::sync::Once::new();
+    READY.call_once(|| {
+        let directory = tempfile::tempdir().unwrap();
+        std::fs::create_dir(directory.path().join("collision")).unwrap();
+        let file = format!("collision/{CONTINENT}.bin");
+        ContinentCollision::new(vec![floor, wall], vec![placed(0), placed(1)])
+            .write(&directory.path().join(file))
+            .unwrap();
+        assert_eq!(install(directory.path()).unwrap(), (0, 1, 0));
+        // Read it before its folder goes.
+        assert!(floor_in_reach(CONTINENT, [0.0; 3]));
+        assert!(snap_z(CONTINENT, [0.0; 3]).is_some());
+    });
+    CONTINENT
 }
 
 #[cfg(test)]
@@ -231,6 +287,44 @@ mod tests {
         assert_eq!(*first, "five");
         assert!(Arc::ptr_eq(&first, &files.get(5).unwrap()));
         assert!(files.get(6).is_none() && files.get(7).is_none());
+    }
+
+    #[test]
+    fn terrain_without_its_broken_collision_says_nothing() {
+        use tera_datacenter::terrain::{ContinentTerrain, TerrainTile};
+        let directory = tempfile::tempdir().unwrap();
+        let tile = TerrainTile {
+            origin: [0.0; 3],
+            size: 3,
+            spacing: 64.0,
+            z_scale: 1.0,
+            heights: vec![32_768; 9],
+            holes: vec![false; 9],
+        };
+        for part in ["terrain", "collision"] {
+            std::fs::create_dir(directory.path().join(part)).unwrap();
+        }
+        for continent in [5, 6] {
+            ContinentTerrain::from(vec![tile.clone()])
+                .write(&directory.path().join(format!("terrain/{continent}.bin")))
+                .unwrap();
+        }
+        std::fs::write(directory.path().join("collision/6.bin"), "broken").unwrap();
+        // A terrain file that cannot be read does not keep the server from starting.
+        std::fs::write(directory.path().join("terrain/7.bin"), "broken").unwrap();
+        let geo = WorldGeo {
+            terrain: WorldTerrain::load(directory.path()).unwrap(),
+            collision: Files::index(
+                &directory.path().join("collision"),
+                ContinentCollision::read,
+            )
+            .unwrap(),
+            graphs: Files::index(&directory.path().join("paths"), PathGraph::read).unwrap(),
+            found: Mutex::default(),
+        };
+        assert_eq!(geo.terrain.continents(), 2);
+        let floor = |continent| geo.with(continent, |ground| ground.snap_z([10.0, 10.0, 5.0]));
+        assert_eq!((floor(5), floor(6), floor(7)), (Some(0.0), None, None));
     }
 
     #[test]

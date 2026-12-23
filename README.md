@@ -15,7 +15,7 @@ An open-source server emulator and launcher, written in Rust, that lets the unmo
 1. You need your own **TERA GF `115.02` (x64)** client ([supported build](#supported-client)); no game files are included.
 2. Download the latest [release](https://github.com/RealmRevival/tera-server-emulator/releases): the installer (`...-setup.exe`, per user, no administrator rights) or the portable zip.
 3. Start **TERA Emulator**, click the client badge and select `Client\Binaries\TERA.exe`.
-4. Start the local server. The first start builds the server's game data from your client's DataCenter (about 20 seconds).
+4. Start the local server. The first start builds the server's game data from your client's DataCenter (about 20 seconds). Then the launcher builds terrain, walls and NPC paths in the background, once: about 7 minutes on a fast processor, 20 or more on one with four cores, and 2.5 GB on the disk. You can play meanwhile; the server uses them from its next start. **Stop** and **Continue** are beside "Terrain and walls".
 5. Press **PLAY TERA**.
 
 The launcher offers updates when a new release is out and never touches `data/` (characters, settings, game data).
@@ -192,17 +192,15 @@ cargo test --workspace --locked
 
 # Game data from your client, then the server (127.0.0.1:7801)
 cargo run --release -p tera-datacenter -- build-catalog --input "<tera>\Client\S1Game\S1Data\DataCenter_Final_EUR.dat" --output data/game_data
-# Optional: terrain and collision from the client's map packages (data/game_data/terrain, collision)
-cargo run --release -p tera-datacenter -- terrain --input "<tera>\Client\S1Game\S1Data\DataCenter_Final_EUR.dat" --output data/game_data
-# Then the NPC path graphs built from them (data/game_data/paths)
-cargo run --release -p tera-datacenter -- paths --catalog data/game_data
+# Only for a server without the launcher: terrain, walls and NPC paths from the client's maps (2.5 GB; goes on where it was interrupted)
+cargo run --release -p tera-datacenter -- geometry --input "<tera>\Client\S1Game\S1Data\DataCenter_Final_EUR.dat" --output data/game_data
 cargo run --release -p tera-server
 
 # The launcher, from a desktop PowerShell window
 cargo run --release -p tera-launcher -- --client "<tera>\Client\Binaries\TERA.exe"
 ```
 
-The launcher can also start the server itself and builds the game data when it is missing. Server settings, environment variables, the gameplay rules file and every DataCenter tool command are in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#server-environment-variables).
+The launcher can also start the server itself and builds the game data, terrain and walls when they are missing. Server settings, environment variables, the gameplay rules file and every DataCenter tool command are in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#server-environment-variables).
 
 <details>
 <summary><b>Workspace layout</b></summary>
