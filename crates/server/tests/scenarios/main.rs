@@ -85,6 +85,7 @@ mod polishing;
 mod quest_world;
 mod reactions;
 mod resurrection;
+mod riding;
 mod services;
 mod skills;
 mod switches;

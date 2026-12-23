@@ -41,6 +41,7 @@ mod auras;
 mod boosts;
 mod flight;
 mod movement;
+mod wings;
 pub(crate) use movement::FALL_SPEED;
 mod passivities;
 mod presence;
@@ -119,6 +120,9 @@ pub struct Visit {
     pub visible_npcs: HashSet<u64>,
     pub(crate) encounter_deadline: Option<tokio::time::Instant>,
     pub mount_id: u32,
+    /// The riding skill the mount came with.
+    pub(crate) mount_skill: u32,
+    pub(crate) flying: wings::Flying,
     abnormalities: Abnormalities,
     regeneration: passivities::Regeneration,
     pub follower_tick: Option<tokio::time::Instant>,
@@ -535,9 +539,9 @@ impl Visit {
         {
             saved.retain(|saved| self.catalog.abnormality_stats(saved.id).kept_on_death);
         }
-        // Who leaves in flight is saved at its landing.
+        // Who leaves in flight is saved at its landing, and who soars on a mount below it.
         let (zone, xyz, heading) = self.flight.map_or(
-            (self.state.zone, self.state.xyz, self.state.heading),
+            (self.state.zone, self.ground_place(), self.state.heading),
             |flight| flight.landing,
         );
         if let Err(error) = self.online.lock().guild_logout(&self.state.character) {
@@ -741,6 +745,8 @@ impl Visit {
                 visible_npcs: HashSet::new(),
                 encounter_deadline: None,
                 mount_id: 0,
+                mount_skill: 0,
+                flying: Default::default(),
                 abnormalities: Abnormalities::default(),
                 regeneration: Default::default(),
                 follower_tick: None,
@@ -1126,6 +1132,7 @@ impl Visit {
                     .all(|value| value.is_finite() && value.abs() <= 1_000_000.0)
                 {
                     let in_shuttle = request.InShuttle != 0;
+                    self.touch_ground();
                     let reaction = self
                         .reaction_report
                         .swap(false, std::sync::atomic::Ordering::Relaxed);
@@ -1244,7 +1251,15 @@ impl Visit {
                 }
                 let heading =
                     (request.DirY.atan2(request.DirX) * (32_768.0 / std::f32::consts::PI)) as i16;
+                let (counts, frames) = self.soar(xyz, request.Type)?;
+                if !counts {
+                    return Ok(frames);
+                }
                 self.set_action_position(xyz, heading);
+                // The way through the air is no run and no fall.
+                self.restart_speed_check()?;
+                self.fall_recall_at = None;
+                self.fall_last = None;
                 let flight = S_USER_FLYING_LOCATION {
                     GameId: self.game_id(),
                     Type: request.Type,
@@ -1264,7 +1279,7 @@ impl Visit {
                 }
                 .encode()?;
                 self.broadcast_space_except(&flight);
-                Ok(Vec::new())
+                Ok(frames)
             }
             opcode::C_RETURN_TO_LOBBY => Ok(vec![
                 S_PREPARE_RETURN_TO_LOBBY { Time: 0 }.encode()?,

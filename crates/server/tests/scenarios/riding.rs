@@ -1,0 +1,225 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+//! Books of mounts, the speed in the saddle, and mounts that fly.
+
+use super::*;
+
+const HORSE_BOOK: u32 = 70;
+const WINGS_BOOK: u32 = 71_002;
+const HORSE: u32 = 111_110;
+const WINGS: u32 = 117_003;
+const SOARING: u32 = 3_000_012;
+
+/// Two players beside each other. The winged mount has energy for a second and a half.
+async fn stable(dir: &tempfile::TempDir, level: i32) -> (Database, TestClient, TestClient) {
+    let path = dir.path().join("test.db");
+    let db = test_store(&path);
+    rusqlite::Connection::open(&path)
+        .unwrap()
+        .execute("UPDATE characters SET level=?1", [level])
+        .unwrap();
+    db.lock()
+        .exchange(1, &[(HORSE_BOOK, 2), (WINGS_BOOK, 1)], 0)
+        .unwrap()
+        .unwrap();
+    std::fs::write(
+        dir.path().join("item_use.json"),
+        format!(
+            r#"[{{"TemplateId":{HORSE_BOOK},"Category":"skillbook","LinkSkillId":{HORSE},"VehicleId":1,
+                "Mount":{{"Speed":250}},"RequiredLevel":11}},
+            {{"TemplateId":{WINGS_BOOK},"Category":"skillbook","LinkSkillId":{WINGS},"VehicleId":206,
+                "Mount":{{"Speed":270,"Effect":{SOARING},"Wings":{{"Energy":150.0,"Recovery":1000.0,
+                "Cost":100.0,"BoostCost":100.0,"DescentCost":10.0,"Speed":500.0}}}},"RequiredLevel":11}}]"#
+        ),
+    )
+    .unwrap();
+    std::fs::write(
+        dir.path().join("abnormalities.json"),
+        format!(
+            r#"[{{"Id":{SOARING},"DurationMs":2147483647,"IsBuff":true,"Kind":48010,"Infinite":true}}]"#
+        ),
+    )
+    .unwrap();
+    let catalog = Arc::new(RuntimeCatalog::from_cache(dir.path()).unwrap());
+    let (address, _) = host_test_world(db.clone(), catalog, None, 3).await;
+    let alice = TestClient::connect(address, "first", 1).await;
+    let boris = TestClient::connect(address, "second", 2).await;
+    (db, alice, boris)
+}
+
+async fn read(client: &mut TestClient, book: u32) {
+    client
+        .send(C_USE_ITEM {
+            OwnerId: player_game_id(1),
+            ItemId: book,
+            Amount: 1,
+            ..Default::default()
+        })
+        .await;
+}
+
+async fn ride(client: &mut TestClient, skill: u32) {
+    client
+        .send(C_START_SKILL {
+            SkillId: (1 << 28) | u64::from(skill),
+            ..Default::default()
+        })
+        .await;
+}
+
+async fn until(client: &mut TestClient, code: u16) {
+    while field_u16(&client.read().await, 2).unwrap() != code {}
+}
+
+fn speed(stats: &S_PLAYER_STAT_UPDATE) -> i32 {
+    i32::from(stats.RunSpeed) + i32::from(stats.RunSpeedBonus)
+}
+
+#[tokio::test]
+async fn a_book_of_a_mount_asks_for_its_level_and_teaches_once() {
+    let text = |name| format!("@{}", tera_protocol::sysmsg::id(name).unwrap());
+    let dir = tempfile::tempdir().unwrap();
+    let (db, mut alice, _boris) = stable(&dir, 10).await;
+    read(&mut alice, HORSE_BOOK).await;
+    let refused = alice.receive_next::<S_SYSTEM_MESSAGE>().await.Message;
+    assert_eq!(refused, text("SMT_SKILLBOOK_REQUIRED_LEVEL_MISMATCH"));
+
+    let dir = tempfile::tempdir().unwrap();
+    let (known, mut alice, _boris) = stable(&dir, 11).await;
+    read(&mut alice, HORSE_BOOK).await;
+    let learned = alice.receive_next::<S_SKILL_LEARN_RESULT>().await;
+    assert_eq!((learned.Success, learned.NewSkill), (true, HORSE));
+    read(&mut alice, HORSE_BOOK).await;
+    let refused = alice.receive_next::<S_SYSTEM_MESSAGE>().await.Message;
+    assert_eq!(refused, text("SMT_SKILLBOOK_ALREADY_LEARNED"));
+    let left = |db: &Database| db.lock().amount_in_bag(1, HORSE_BOOK).unwrap();
+    assert_eq!((left(&db), left(&known)), (2, 1));
+}
+
+#[tokio::test]
+async fn the_speed_of_the_mount_replaces_the_riders_own() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_db, mut alice, mut boris) = stable(&dir, 11).await;
+    let on_foot = speed(&alice.stats);
+    assert_ne!(on_foot, 250);
+    read(&mut alice, HORSE_BOOK).await;
+    for expected in [250, on_foot, 250] {
+        ride(&mut alice, HORSE).await;
+        let stats = alice.receive_next::<S_PLAYER_STAT_UPDATE>().await;
+        assert_eq!(speed(&stats), expected);
+    }
+    let seen = boris.receive_next::<S_MOUNT_VEHICLE>().await;
+    assert_eq!((seen.GameId, seen.Id), (player_game_id(1), 1));
+}
+
+#[tokio::test]
+async fn a_mount_flies_until_its_energy_is_spent_and_then_only_glides_down() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_db, mut alice, mut boris) = stable(&dir, 11).await;
+    let [x, y, z] = [alice.entry.X, alice.entry.Y, alice.entry.Z];
+    let fly = |kind, up: f32| C_PLAYER_FLYING_LOCATION {
+        Type: kind,
+        X: x,
+        Y: y,
+        Z: z + up,
+        ..Default::default()
+    };
+    // On foot nobody flies.
+    alice.send(fly(2, 50.0)).await;
+    read(&mut alice, WINGS_BOOK).await;
+    ride(&mut alice, WINGS).await;
+    let effect = alice.receive_next::<S_ABNORMALITY_BEGIN>().await;
+    assert_eq!(effect.Id, SOARING);
+    let full = alice.receive_next::<S_PLAYER_CHANGE_FLIGHT_ENERGY>().await;
+    assert_eq!(full.Energy, 150.0);
+
+    alice.send(fly(2, 100.0)).await;
+    let up = boris.receive_next::<S_USER_FLYING_LOCATION>().await;
+    assert_eq!((up.GameId, up.Z), (player_game_id(1), z + 100.0));
+    // Farther than any mount flies.
+    alice.send(fly(2, 50_000.0)).await;
+    // The energy goes by the time, and the client hears of it.
+    alice.receive_next::<S_PLAYER_CHANGE_FLIGHT_ENERGY>().await;
+    let less = alice.receive_next::<S_PLAYER_CHANGE_FLIGHT_ENERGY>().await;
+    assert!((1.0..80.0).contains(&less.Energy), "{}", less.Energy);
+    let nothing = alice.receive_next::<S_PLAYER_CHANGE_FLIGHT_ENERGY>().await;
+    assert_eq!(nothing.Energy, 0.0);
+    until(&mut alice, opcode::S_CANT_FLY_ANYMORE).await;
+
+    // Up it goes no more, down it does.
+    alice.send(fly(2, 200.0)).await;
+    until(&mut alice, opcode::S_CANT_FLY_ANYMORE).await;
+    alice.send(fly(7, 60.0)).await;
+    let down = boris.receive_next::<S_USER_FLYING_LOCATION>().await;
+    assert_eq!((down.Type, down.Z), (7, z + 60.0));
+    alice.send(fly(8, 0.0)).await;
+    let landed = boris.receive_next::<S_USER_FLYING_LOCATION>().await;
+    assert_eq!((landed.Type, landed.Z), (8, z));
+
+    // On the ground the energy comes back, and the effect goes with the mount.
+    loop {
+        let energy = alice.receive_next::<S_PLAYER_CHANGE_FLIGHT_ENERGY>().await;
+        if energy.Energy == 150.0 {
+            break;
+        }
+    }
+    ride(&mut alice, WINGS).await;
+    let end = alice.receive_next::<S_ABNORMALITY_END>().await;
+    assert_eq!(end.Id, SOARING);
+}
+
+#[tokio::test]
+async fn who_leaves_the_saddle_in_the_air_falls_and_a_journey_ends_the_flight() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_db, mut alice, mut boris) = stable(&dir, 11).await;
+    let [x, y, z] = [alice.entry.X, alice.entry.Y, alice.entry.Z];
+    let fly = |step: f32| C_PLAYER_FLYING_LOCATION {
+        Type: 2,
+        X: x,
+        Y: y,
+        Z: z + 390.0 * step,
+        ..Default::default()
+    };
+    read(&mut alice, WINGS_BOOK).await;
+    ride(&mut alice, WINGS).await;
+    for step in 1..=5 {
+        alice.send(fly(step as f32)).await;
+        boris.receive_next::<S_USER_FLYING_LOCATION>().await;
+    }
+    alice
+        .send(C_CHAT {
+            Message: "/@teleport 5 16260 1253 -4410".into(),
+            ..Default::default()
+        })
+        .await;
+    until(&mut alice, opcode::S_UNMOUNT_VEHICLE).await;
+    until(&mut alice, opcode::S_LOAD_TOPO).await;
+    alice
+        .write(frame(opcode::C_LOAD_TOPO_FIN, &[]).unwrap())
+        .await;
+    alice.receive_next::<S_SPAWN_ME>().await;
+
+    // Up again, and out of the saddle at 1,950: far more than the 400 that are free.
+    ride(&mut alice, WINGS).await;
+    boris.receive_next::<S_MOUNT_VEHICLE>().await;
+    for step in 1..=5 {
+        alice.send(fly(step as f32)).await;
+        boris.receive_next::<S_USER_FLYING_LOCATION>().await;
+    }
+    ride(&mut alice, WINGS).await;
+    for (kind, height) in [(2, z + 1_950.0), (2, z + 100.0), (7, z)] {
+        alice
+            .send(C_PLAYER_LOCATION {
+                X: x,
+                Y: y,
+                Z: height,
+                DestX: x,
+                DestY: y,
+                DestZ: height,
+                MoveType: kind,
+                ..Default::default()
+            })
+            .await;
+    }
+    let life = alice.receive_next::<S_CREATURE_LIFE>().await;
+    assert_eq!((life.GameId, life.Alive), (player_game_id(1), false));
+}

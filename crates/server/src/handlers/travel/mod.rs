@@ -144,7 +144,7 @@ pub(crate) async fn confined(db: Database, visit: &Visit) -> io::Result<bool> {
 
 /// Whether the player is dead, casting or already flying, and so cannot leave.
 pub(crate) fn occupied(visit: &Visit) -> bool {
-    visit.vitals().hp <= 0 || visit.flying() || visit.combat.active_skill_id().is_some()
+    visit.vitals().hp <= 0 || visit.airborne() || visit.combat.active_skill_id().is_some()
 }
 
 /// Opens the contract of `offer` in place of the one before.

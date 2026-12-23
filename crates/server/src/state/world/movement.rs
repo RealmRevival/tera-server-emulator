@@ -145,6 +145,8 @@ impl Visit {
             let _ = self.speed_check.flush(|| run_speed);
         }
         let mut frames = crate::fishing::stop(self)?;
+        // The client loads the map on foot.
+        frames.extend(self.set_mount(0, 0)?);
         frames.extend(self.cancel_abnormalities(CancelCondition::Teleported)?);
         // The journey ends the running skill, and what lasts as long as it.
         if let Some(skill) = self.combat.active_skill_id() {
@@ -192,7 +194,9 @@ impl Visit {
         }
         // A run-speed change: the speed check measures the window at the old speed first.
         self.flush_speed_check()?;
+        let mut frames = self.fold_wings()?;
         self.mount_id = vehicle_id;
+        self.mount_skill = skill_id;
         let frame = if vehicle_id == 0 {
             S_UNMOUNT_VEHICLE {
                 GameId: self.game_id(),
@@ -210,7 +214,9 @@ impl Visit {
         };
         self.broadcast_space_except(&frame);
         // The client runs at the speed of its stats.
-        Ok(vec![frame, self.build_stat_update().encode()?])
+        frames.extend([frame, self.build_stat_update().encode()?]);
+        frames.extend(self.spread_wings()?);
+        Ok(frames)
     }
 
     /// Replaces the follower of one kind; the frames are for its owner.

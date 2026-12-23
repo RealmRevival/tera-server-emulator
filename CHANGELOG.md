@@ -46,6 +46,7 @@ All notable changes to the TERA emulator. The format follows [Keep a Changelog](
 - Guilds accept quests for hunting, bosses, gathering and fishing. All members work on them together; they bring the guild funds and experience, and every member a box for the tokens of the week.
 - Guilds have a bank. Bankers open it for members once the guild has learned a bank skill; everybody stores items and gold, the rank decides who takes them out, and the log tells who did what.
 - Costumes with an emote of their own bring it: it stands on the page for special emotes while you wear them.
+- Flying mounts take off: they fly until their energy is spent, glide down and recover on the ground.
 
 ### Changed
 - 194 monsters use their own attack patterns instead of all their attacks in turn, among them Berylheart, Gulsig, Terkasia, Kelsaik and other bosses of the main story and of dungeons. Berylheart calls imps that heal: kill them on their way.
@@ -77,6 +78,8 @@ All notable changes to the TERA emulator. The format follows [Keep a Changelog](
 - Monsters move on as soon as a quick attack or step is over instead of standing still for up to 0.7 seconds.
 - Over 1,100 guards, monsters and bosses walk their patrols in the open world instead of standing or strolling about, among them those of the Kelba, the Devans and the Lokians.
 - Whoever joins a party, changes the map or logs in again sees the targets that the leader has marked.
+- Every mount runs at its own speed instead of all at the same.
+- Skill manuals ask for their level, and a second one of a known skill stays in the bag.
 
 ## [0.6.0-alpha] - 2026-12-23
 

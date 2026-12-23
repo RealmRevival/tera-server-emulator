@@ -11,8 +11,8 @@ use crate::{
     BrokerItem, Document, Element, ItemCatalog, broker,
     cache::ShopCatalogItem,
     items::{
-        Crystal, CrystalPart, EquipmentCombatStats, EquipmentStats, ItemMix, ItemMixTiming, Recall,
-        RecallTarget, Wearers, category_slot, part_slot,
+        Crystal, CrystalPart, EquipmentCombatStats, EquipmentStats, ItemMix, ItemMixTiming, Mount,
+        Recall, RecallTarget, Wearers, Wings, category_slot, part_slot,
     },
 };
 
@@ -480,7 +480,7 @@ impl ItemTables {
     pub(crate) fn read(doc: &Document, items: &mut ItemCatalog) -> io::Result<Self> {
         let offers = shop_offers(doc)?;
         let ids: HashSet<_> = offers.iter().map(|offer| offer.id).collect();
-        let (mount_vehicles, link_effects) = link_skills(doc)?;
+        let (rides, link_effects) = link_skills(doc)?;
         let mut localized = HashMap::new();
         rows(doc, "StrSheet_Item", |row| {
             let id = row.number("id");
@@ -537,7 +537,7 @@ impl ItemTables {
             if let Some(item) = item_use_row(
                 id,
                 row,
-                &mount_vehicles,
+                &rides,
                 &link_effects,
                 text.map(|(name, _)| name.as_str()),
                 ids.contains(&id) && text.is_some(),
@@ -587,6 +587,11 @@ pub(crate) struct ItemUse {
     combat_item_type: String,
     link_skill_id: i32,
     vehicle_id: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    mount: Option<Mount>,
+    /// The level a skillbook asks for, above 1.
+    #[serde(skip_serializing_if = "is_zero")]
+    required_level: i32,
     /// The companion a `GET_SERVANT` item gives (`combatItemArg1`) and for how many days
     /// (`combatItemArg3`, 0 for good).
     #[serde(skip_serializing_if = "is_zero")]
@@ -627,9 +632,45 @@ fn is_zero(value: &i32) -> bool {
     *value == 0
 }
 
-/// Mount vehicles and consumable effects of `SkillData` skills, keyed by skill ID.
-fn link_skills(doc: &Document) -> io::Result<(HashMap<i32, u32>, HashMap<i32, LinkSkillEffect>)> {
-    let mut vehicles = HashMap::new();
+/// The mounts of `VehicleData`, without what their skills add.
+fn mounts(doc: &Document) -> io::Result<HashMap<u32, Mount>> {
+    let mut wings = HashMap::new();
+    for sheet in sheets(doc, "FlyingData")? {
+        let common = fields(doc, Some(sheet))?;
+        for entry in doc.children(sheet)? {
+            let row = fields(doc, Some(entry))?;
+            let flight = Wings {
+                energy: common.float("maxFlightEnergy", 0.0),
+                recovery: common.float("recoveryEnergy", 0.0),
+                cost: row.float("basicCost", 0.0),
+                boost_cost: row.float("boostCost", 0.0),
+                descent_cost: row.float("descentCost", 0.0),
+                speed: row
+                    .float("fastSpeed", 0.0)
+                    .max(row.float("descentMaxSpeed", 0.0)),
+            };
+            wings.insert(row.integer("id", 0), flight);
+        }
+    }
+    let mut mounts = HashMap::new();
+    rows(doc, "VehicleData", |row| {
+        let mount = Mount {
+            speed: row.integer("speed", 0),
+            effect: 0,
+            wings: wings.get(&row.integer("flyingDataId", 0)).copied(),
+        };
+        mounts.insert(row.number("id"), mount);
+    })?;
+    Ok(mounts)
+}
+
+/// Vehicle ID and mount of a riding skill, by skill ID.
+type Rides = HashMap<i32, (u32, Mount)>;
+
+/// Mounts and consumable effects of `SkillData` skills, keyed by skill ID.
+fn link_skills(doc: &Document) -> io::Result<(Rides, HashMap<i32, LinkSkillEffect>)> {
+    let mounts = mounts(doc)?;
+    let mut rides = HashMap::new();
     let mut effects = HashMap::new();
     let regions = Regions::read(doc)?;
     for sheet in sheets(doc, "SkillData")? {
@@ -646,7 +687,9 @@ fn link_skills(doc: &Document) -> io::Result<(HashMap<i32, u32>, HashMap<i32, Li
                     "Mount" => {
                         let vehicle_id = fields(doc, Some(entry))?.integer("vehicleId", 0) as u32;
                         if vehicle_id > 0 {
-                            vehicles.insert(skill_id, vehicle_id);
+                            let mut mount = mounts.get(&vehicle_id).copied().unwrap_or_default();
+                            mount.effect = attrs.number("mountAbnormality");
+                            rides.insert(skill_id, (vehicle_id, mount));
                         }
                     }
                     "TargetingList" if common => {
@@ -664,7 +707,7 @@ fn link_skills(doc: &Document) -> io::Result<(HashMap<i32, u32>, HashMap<i32, Li
             }
         }
     }
-    Ok((vehicles, effects))
+    Ok((rides, effects))
 }
 
 /// Sums `TargetingList/Targeting/AreaList/Area/Effect` changes.
@@ -748,7 +791,7 @@ fn recall_target(attrs: &Attributes, regions: &Regions) -> Option<RecallTarget> 
 fn item_use_row(
     id: u32,
     row: &Attributes,
-    mount_vehicles: &HashMap<i32, u32>,
+    rides: &Rides,
     link_effects: &HashMap<i32, LinkSkillEffect>,
     name: Option<&str>,
     offered: bool,
@@ -801,13 +844,21 @@ fn item_use_row(
             0
         }
     };
+    let ride = rides.get(&link_skill_id);
+    let is_book = [category, combat_item_type]
+        .iter()
+        .any(|kind| kind.eq_ignore_ascii_case("skillbook"));
     Some(ItemUse {
         template_id: id,
         name: name.map_or_else(|| format!("Item #{id}"), str::to_owned),
         category: category.to_owned(),
         combat_item_type: combat_item_type.to_owned(),
         link_skill_id,
-        vehicle_id: mount_vehicles.get(&link_skill_id).copied().unwrap_or(0),
+        vehicle_id: ride.map_or(0, |(vehicle, _)| *vehicle),
+        mount: ride.map(|(_, mount)| *mount),
+        required_level: Some(row.integer("requiredLevel", 0))
+            .filter(|&level| level > 1 && is_book)
+            .unwrap_or(0),
         companion_id: companion_arg("GET_SERVANT", "combatItemArg1"),
         companion_days: companion_arg("GET_SERVANT", "combatItemArg3"),
         companion_style: companion_arg("EQUIP_STYLE_PARTNER", "combatItemArg1"),
@@ -1011,6 +1062,70 @@ mod tests {
         assert_eq!(items.etching_slot(20801), Some(3));
         let levels = [20801, 2, 3].map(|item| items.wearers(item).level);
         assert_eq!(levels, [60, 65, 0]);
+    }
+
+    #[test]
+    fn a_riding_skill_carries_the_speed_the_wings_and_the_effect_of_its_mount() {
+        use crate::runtime_extraction::combat_skills::tests::{node, tree};
+        let skill = |fields: &str, vehicle: &str| {
+            let mount = node("Mount", vehicle, Vec::new());
+            node("Skill", fields, vec![mount])
+        };
+        let doc = tree(node(
+            "__root__",
+            "",
+            vec![
+                node(
+                    "FlyingData",
+                    "maxFlightEnergy=1000.0 recoveryEnergy=100.0",
+                    vec![node(
+                        "Data",
+                        "id=2 basicCost=26.0 boostCost=100.0 descentCost=13.0 fastSpeed=510.0 \
+                         descentMaxSpeed=500.0",
+                        Vec::new(),
+                    )],
+                ),
+                node(
+                    "VehicleData",
+                    "",
+                    vec![
+                        node("Vehicle", "id=1 speed=250", Vec::new()),
+                        node("Vehicle", "id=206 speed=270 flyingDataId=2", Vec::new()),
+                    ],
+                ),
+                node(
+                    "SkillData",
+                    "",
+                    vec![
+                        skill("id=111110 templateId=9999", "vehicleId=1"),
+                        skill(
+                            "id=117003 templateId=9999 mountAbnormality=3000012",
+                            "vehicleId=206",
+                        ),
+                    ],
+                ),
+            ],
+        ));
+        let (rides, _) = link_skills(&doc).unwrap();
+        let horse = Mount {
+            speed: 250,
+            ..Default::default()
+        };
+        assert_eq!(rides[&111_110], (1, horse));
+        let wings = Wings {
+            energy: 1000.0,
+            recovery: 100.0,
+            cost: 26.0,
+            boost_cost: 100.0,
+            descent_cost: 13.0,
+            speed: 510.0,
+        };
+        let tulpar = Mount {
+            speed: 270,
+            effect: 3_000_012,
+            wings: Some(wings),
+        };
+        assert_eq!(rides[&117_003], (206, tulpar));
     }
 
     #[test]
