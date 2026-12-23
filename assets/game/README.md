@@ -120,6 +120,7 @@ Compact TSV tables for server gameplay balance and rules. The `tera-assets` crat
 | `fishing/experience.tsv` | What the experience of a catch is multiplied by at each level. Inferred |
 | `services/box_chances.tsv` | Chances of the goods of which one comes out of a box, in the order of the client data (`Gacha`, `RandomReward`), per class, race and gender where it has lists of their own. GF ships the goods, not the chances. Inferred: only boxes whose goods and amounts agree with GF one by one are listed |
 | `services/box_goods.tsv` | Goods of boxes that open without a window and of which GF ships no goods (`ItemConversion`): one draw comes, with all of its rows. Draw 0 tells the amount of a fixed good. Inferred; where GF tells how many sets there are and how large, they agree |
+| `services/dungeon_loot.tsv` | What bosses of dungeons drop besides `assets/world/npc/loot`: how often each item is drawn, the chance of a draw and the amount. The items follow from the texts of the client, amounts and chances are an emulator choice |
 | `services/adventure_coin_items.tsv` | Adventure coins of the item skills, with their certainty: known, or read from the name of the item |
 | `services/dungeons_paid_on_entry.tsv` | Dungeons whose runs are paid on entry instead of when the first fight begins |
 | `services/merchant_items.tsv` | Goods of each world merchant in shop order, with `buyPrice` x `priceRevision`. What merchants pay comes from the client data |

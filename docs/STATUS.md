@@ -539,8 +539,27 @@ Only desktop testers mark checkboxes. Source keys stay in Markdown comments. Unr
   | to +9 | 16 | 54, 74, 16 | 6,000 + 36,800 | 13 |
   | to +12 | 22 | 63, 24, 22 | 13,800 + 57,700 | 12 |
 
-- **Three materials have no source yet, so nobody can enchant the set in play:** Vitality Fragments (GF names 9794, 9809, 3105 and 3027; two in three runs would do), Precious Sky Lotus (the Development Merchant of Highwatch, 183:2005, is not placed and does not have it; GF ships its price, 1,000 gold with the fee of merchants), and from +10 on Magnificent Pollen (from dismantling mythical Frost Flower, which nothing gives). Luminous Pollen, seals, glyphs and emblems come one at a time with the Vanguard requests of the dungeons.
+- **In play the way ends at +9.** From +10 on each attempt takes Magnificent Pollen, which only dismantled mythical Frost Flower gives, and nothing gives that gear yet: the official notes name 3109, 3209 and 3047 for it, which have no way in. The costs of these steps are in the table already.
+- **Up to +9 the lotus decides.** The Development Merchant of Highwatch (183:2005) sells it at the price GF ships, 1,000 gold with the fee of merchants, but does not stand in the world yet: until then nobody can enchant the set. Fragments, seals and glyphs come from bosses (below), and one each of pollen and of the fourth material with the Vanguard request of the dungeon.
 - Rows 1125 to 1136 (Kaia's Soul, Mahtnan) and 1141 to 1144 (28 copies of Frost Flower with one material) stay without costs. The dungeons that gave the materials for Kaia's Soul and Mahtnan are closed in this version.
+
+## Loot of the dungeons from level 65 on (2026-12-23)
+
+- **What was wrong:** the bosses of the dungeons that ask for item level 512 and more dropped money, potions and old accessories, and nothing for the gear of today.
+- **Now** (`services/dungeon_loot.tsv`, besides what they dropped before), for each kill and the whole party:
+
+  | Dungeon | Party | Drops |
+  |---|---|---|
+  | 9809, 9794 | 3 | 3 Vitality Fragments, a Skill Advancement Scroll I, II and III, a Starshimmer chest by 10% |
+  | 3027 | 5 | 4 Vitality Fragments, 5 Stamina Seals, 5 scrolls, a Starglimmer chest by 10% |
+  | 9068, 3036 | 5 | 5 Victory Glyphs, a Starglimmer chest by 10% |
+  | 9920 | 5 | 5 Prestige Emblems, a Starglimmer chest by 10% |
+
+- **Confirmed:** which dungeon gives which item, by the texts of the items. They name four dungeons for Vitality Fragments (9794, 9809, 3105, 3027), so 9068, 3036 and 9920 drop none; fragments can be traded. **An emulator choice:** every amount and chance. The columns `drops`, `chance`, `min_amount` and `max_amount` hold them. Each drop lies on the ground by itself, so the looting rule of the party shares them.
+- 9920 drops nothing yet that takes the set further, as emblems are for +10 to +12.
+- **Evenings for each player of a party of five**, with all adventure coins (1,440), a report for each run and an even share: about 10 to +6 and 23 to +9, of which 2.5 to +3 in 9809. After +6 pollen decides, one a run.
+- **Nobody repeats it without limit.** A run costs 200 to 265 adventure coins with its first fight, and a boss that counts for the clear does not return in the same run. An ignored test plays 9809 alone in the quest gear: 1,400 coins give 7 kills and 21 fragments, then the dungeon lets the player in no more. Another works out what merchants pay at most for the new loot, opened, dismantled or traded in: at most 6 gold an evening, against 10,800 for the requests of 9809.
+- **Missing:** Frost Flower crates, designs, and 3105, 3109, 3209 and 3047, which have no way in. **Unverified on desktop.**
 
 ## Enchanting and repair (2026-12-22)
 

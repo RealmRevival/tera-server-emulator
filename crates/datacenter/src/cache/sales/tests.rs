@@ -511,3 +511,49 @@ fn nothing_free_or_cheaper_turns_into_gold_in_the_client_catalog() {
     let found = machines(pays, |_| Vec::new(), recipes, worth, &kit);
     assert!(found.is_empty(), "{}: {found:#?}", found.len());
 }
+
+/// What merchants pay for `item` at most, over what it opens to, is traded in for, dismantles to
+/// and becomes. Exchanges that take anything else count as if that were free.
+fn worth(catalog: &RuntimeCatalog, item: u32, seen: &mut Vec<u32>) -> f64 {
+    let mut best = catalog.merchant_pays(item, None).unwrap_or(0) as f64;
+    if seen.contains(&item) || seen.len() > 5 {
+        return best;
+    }
+    seen.push(item);
+    for exchange in exchanges_of(catalog, item) {
+        let taken: f64 = exchange.takes[0].1;
+        let gives = exchange.gives.iter();
+        let brings: f64 = gives
+            .map(|&(good, amount)| amount * worth(catalog, good, seen))
+            .sum();
+        best = best.max((brings - exchange.price) / taken);
+    }
+    seen.pop();
+    best
+}
+
+#[test]
+#[ignore = "reads the runtime catalog of the client"]
+fn one_player_makes_no_money_with_what_bosses_drop() {
+    let path = std::env::var_os("TERA_TEST_CATALOG").map(std::path::PathBuf::from);
+    let path = path.unwrap_or_else(|| "../../data/game_data".into());
+    let catalog = RuntimeCatalog::load(&path).unwrap();
+    const COINS_OF_A_DAY: f64 = 1_440.0;
+    for dungeon in [9809, 9794, 3027, 9068, 3036, 9920] {
+        let coins = catalog.adventure_coins.price(dungeon);
+        assert!(coins >= 200, "{dungeon} costs {coins}");
+        let loot = tera_assets::dungeon_loot().iter().filter(|loot| {
+            tera_assets::dungeon_clear(dungeon, loot.hunting_zone_id, loot.template_id).is_some()
+        });
+        let run: f64 = loot
+            .map(|loot| {
+                let amount = f64::from(loot.min_amount + loot.max_amount) / 2.0;
+                let each = worth(&catalog, loot.item_id, &mut Vec::new());
+                f64::from(loot.drops) * loot.chance * amount * each
+            })
+            .sum();
+        let evening = run * COINS_OF_A_DAY / f64::from(coins) / 10_000.0;
+        println!("{dungeon}: {coins} coins, {evening:.1} gold an evening from its new loot");
+        assert!(evening < 100.0, "{dungeon}: {evening}");
+    }
+}

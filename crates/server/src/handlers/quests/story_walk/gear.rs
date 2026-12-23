@@ -286,3 +286,87 @@ fn the_quest_gear_of_level_65_opens_what_asks_for_it() {
         assert!(!now.dungeons.is_empty() && now.requests.len() > before.requests.len());
     }
 }
+
+/// One player alone in Macellarius Catacombs gets all that its boss drops, as often as the
+/// adventure coins last and no oftener.
+#[test]
+#[ignore = "requires a local GF catalog"]
+fn a_player_alone_gets_dungeon_loot_only_for_adventure_coins() {
+    const DUNGEON: i32 = 9809;
+    const BOSS: QuestNpc = QuestNpc {
+        hunting_zone_id: 809,
+        template_id: 6001,
+    };
+    let catalog = load_catalog();
+    let ways = (
+        Arc::new(placements(&catalog)),
+        Arc::new(BTreeSet::from([DUNGEON, 7031])),
+    );
+    let dir = tempfile::tempdir().unwrap();
+    run(async move {
+        let mut walker = Walker::new(catalog.clone(), ways, dir.path(), looks(0)).await;
+        // As the server does when it starts.
+        let rules = catalog.clone();
+        let rules = move |level| crate::handlers::coins::rules(&rules, level);
+        walker.db.lock().grow_coins(rules).unwrap();
+        walker.reach_level(BARAKAS, 65).await;
+        walker.play(BARAKAS).await;
+        for item in 207_741..=207_749 {
+            if walker.holds(item) > 0 {
+                walker.unbox(item).await;
+            }
+        }
+        let bag = walker.db.lock().items(1, Container::Inventory).unwrap();
+        for held in bag {
+            if catalog.items.item_level(held.template).is_some() {
+                walker.wear(&held).await;
+            }
+        }
+        let place = tera_assets::dungeon_place(DUNGEON).unwrap();
+        let (outside, exit, _) = place.exit.unwrap();
+        let price = catalog.adventure_coins.price(DUNGEON);
+        let coins = |walker: &Walker| walker.visit.purse.coins.amount;
+        let before = coins(&walker);
+        let mut kills = 0;
+        // More often than the coins allow, each time in a dungeon that has started over.
+        for _ in 0..before / price + 3 {
+            walker.drops.clear();
+            let arrived = walker.go((DUNGEON, place.start.unwrap().0)).await;
+            if let Err(reason) = arrived {
+                println!("{reason}, item level {}", walker.visit.item_level());
+                break;
+            }
+            let killed = walker.kill(BOSS).await;
+            let stays = walker.visit.location().0 == DUNGEON;
+            println!("kill {killed:?}, stays {stays}, {} coins", coins(&walker));
+            if !stays {
+                break;
+            }
+            killed.unwrap();
+            kills += 1;
+            let of = |item| walker.drops.values().filter(|&&it| it == item).count();
+            assert_eq!([9_456, 98_666, 98_668, 98_670].map(of), [3, 1, 1, 1]);
+            for id in walker.drops.keys().copied().collect::<Vec<_>>() {
+                let taking = C_TRY_LOOT_DROPITEM { GameId: id }.encode().unwrap();
+                let frames = crate::combat::dispatch(
+                    walker.db.clone(),
+                    catalog.clone(),
+                    walker.npcs.clone(),
+                    &mut walker.visit,
+                    opcode::C_TRY_LOOT_DROPITEM,
+                    &taking,
+                );
+                let frames = frames.await.unwrap();
+                walker.read(frames);
+            }
+            walker.go((outside, exit)).await.unwrap();
+            walker.wait_outside().await;
+        }
+        let fragments = walker.holds(9_456);
+        println!("{before} coins: {kills} kills, {fragments} fragments");
+        // Coins grow a little meanwhile.
+        assert!((before / price..=before / price + 1).contains(&kills));
+        assert_eq!(fragments, i64::from(kills) * 3);
+        assert!(coins(&walker) < price);
+    });
+}

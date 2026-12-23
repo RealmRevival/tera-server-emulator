@@ -61,6 +61,8 @@ pub(super) struct Walker {
     pub(super) now: tokio::time::Instant,
     /// The skills each actor played.
     pub(super) skills: HashMap<u64, BTreeSet<u32>>,
+    /// What lies on the ground, by drop, with its item.
+    pub(super) drops: HashMap<u64, u32>,
 }
 
 impl Walker {
@@ -155,6 +157,7 @@ impl Walker {
             open_maps,
             now: tokio::time::Instant::now(),
             skills: HashMap::new(),
+            drops: HashMap::new(),
         };
         walker.npcs.lock().attach_catalog(walker.catalog.clone());
         walker
@@ -179,6 +182,10 @@ impl Walker {
                 S_DESPAWN_NPC::OPCODE => {
                     self.seen
                         .remove(&S_DESPAWN_NPC::decode(&bytes).unwrap().GameId);
+                }
+                S_SPAWN_DROPITEM::OPCODE => {
+                    let drop = S_SPAWN_DROPITEM::decode(&bytes).unwrap();
+                    self.drops.insert(drop.GameId, drop.Item);
                 }
                 S_SPAWN_COLLECTION::OPCODE => {
                     let node = S_SPAWN_COLLECTION::decode(&bytes).unwrap();

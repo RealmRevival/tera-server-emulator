@@ -245,6 +245,42 @@ fn equipment_item_level_follows_level_table_and_enchant_steps() {
     assert!((plus_12 - (448.0 + 10.0 * 0.9 + 2.0 * 1.1)).abs() < 1e-3);
 }
 
+/// The texts of the items name the dungeons that give them.
+#[test]
+fn bosses_drop_what_the_texts_name_their_dungeon_for() {
+    let sources: [(u32, &[i32]); 8] = [
+        (9_456, &[9809, 9794, 3027]),
+        (9_457, &[3027]),
+        (9_458, &[9068, 3036]),
+        (9_459, &[9920]),
+        (90_187, &[9809, 9794]),
+        (90_188, &[3027, 9068, 3036, 9920]),
+        (98_666, &[9809, 9794, 3027]),
+        (98_668, &[9809, 9794, 3027]),
+    ];
+    let clears = |loot: &DungeonLoot, dungeon| {
+        dungeon_clear(dungeon, loot.hunting_zone_id, loot.template_id).is_some()
+    };
+    for (item, dungeons) in sources {
+        for &dungeon in dungeons {
+            let drops = |loot: &&DungeonLoot| loot.item_id == item && clears(loot, dungeon);
+            assert_eq!(dungeon_loot().iter().filter(drops).count(), 1, "{item}");
+        }
+    }
+    for loot in dungeon_loot() {
+        let known = sources.iter().find(|(item, _)| *item == loot.item_id);
+        let dungeons = known.map_or(&[9809, 9794, 3027][..], |(_, dungeons)| *dungeons);
+        let from = dungeons.iter().filter(|&&dungeon| clears(loot, dungeon));
+        assert_eq!(from.count(), 1, "{loot:?}");
+        assert!(loot.drops > 0 && loot.chance > 0.0 && loot.chance <= 1.0);
+        assert!(loot.min_amount > 0 && loot.min_amount <= loot.max_amount);
+    }
+    // The Development Merchant of Highwatch asks for what the client says.
+    let lotus = merchant_items(183, 2005);
+    let lotus = lotus.iter().find(|it| it.item_id == 9_463).unwrap();
+    assert_eq!(lotus.buy_price, 9_345_795);
+}
+
 /// The client ships how many kinds of material a step of Frost Flower takes, and the texts of
 /// the materials name their steps.
 #[test]

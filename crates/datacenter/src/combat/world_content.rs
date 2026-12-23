@@ -443,6 +443,31 @@ impl CombatCatalog {
                 })
                 .collect::<io::Result<_>>()?;
         }
+        self.add_dungeon_loot();
         Ok(())
+    }
+
+    /// Adds what the bosses of dungeons drop besides their ordinary loot.
+    fn add_dungeon_loot(&mut self) {
+        for loot in tera_assets::dungeon_loot() {
+            let key = QuestNpc {
+                hunting_zone_id: loot.hunting_zone_id,
+                template_id: loot.template_id,
+            };
+            let Some(npc) = self.npcs.get_mut(&key) else {
+                continue;
+            };
+            let bag = NpcLootBag {
+                chance_bp: (loot.chance.clamp(0.0, 1.0) * 10_000.0).round() as u32,
+                items: Arc::from([NpcLootItem {
+                    item_id: loot.item_id,
+                    min_amount: loot.min_amount,
+                    max_amount: loot.max_amount,
+                    weight_bp: 1,
+                }]),
+            };
+            npc.loot_bags
+                .extend(std::iter::repeat_n(bag, loot.drops as usize));
+        }
     }
 }
