@@ -8,6 +8,14 @@ pub const VILLAGER_SERVICE_BANKER: u16 = 1 << 1;
 pub const VILLAGER_SERVICE_BROKER: u16 = 1 << 3;
 pub const VILLAGER_SERVICE_SKILL_TRAINER: u16 = 1 << 6;
 
+/// What a letter or note shows (`VillagerDialog` of the item).
+#[derive(Clone, Debug, PartialEq)]
+pub struct DocumentPage {
+    pub text_id: u32,
+    /// The label of its own button to close it.
+    pub close_button: Option<String>,
+}
+
 /// A Pegasus flight path of the client (`PegasusPaths`), thinned out to a step per second.
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "PascalCase")]
@@ -147,8 +155,9 @@ impl RuntimeCatalog {
     }
 
     /// Zone-zero villager pages are addressed by the document item template.
-    pub fn document_text(&self, item: u32) -> Option<u32> {
-        self.document_texts.get(&item).copied()
+    /// The letter or note the player reads by using the item.
+    pub fn document_page(&self, item: u32) -> Option<&DocumentPage> {
+        self.document_texts.get(&item)
     }
 
     pub fn shop_items(&self) -> &[ShopCatalogItem] {

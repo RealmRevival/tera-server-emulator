@@ -66,6 +66,9 @@ struct Dialogue {
     hunting_zone_id: i32,
     template_id: i32,
     text_id: i32,
+    /// What the button that closes a document says (`<CLOSEPAGEBUTTON>` of its last page).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    close_button: Option<String>,
 }
 
 fn dialogues(doc: &Document) -> io::Result<Vec<Dialogue>> {
@@ -80,20 +83,32 @@ fn dialogues(doc: &Document) -> io::Result<Vec<Dialogue>> {
         for row in doc.children(sheet)? {
             if doc.name(row)? == "Text"
                 && fields(doc, Some(row))?.integer("id", 0) == 1
-                && doc.children(row)?.next().is_some()
+                && let Some(last_page) = doc.children(row)?.last()
             {
+                // The items' own texts belong to no hunting zone.
+                let close_button = (hunting_zone_id == 0)
+                    .then(|| fields(doc, Some(last_page)))
+                    .transpose()?
+                    .and_then(|page| close_button(page.text("__value__")));
                 dialogues
                     .entry((hunting_zone_id, template_id))
                     .or_insert(Dialogue {
                         hunting_zone_id,
                         template_id,
                         text_id: 1,
+                        close_button,
                     });
                 break;
             }
         }
     }
     Ok(dialogues.into_values().collect())
+}
+
+fn close_button(page: &str) -> Option<String> {
+    let (_, label) = page.split_once("<CLOSEPAGEBUTTON>")?;
+    let label = label.split_once("</CLOSEPAGEBUTTON>")?.0.trim();
+    (!label.is_empty()).then(|| label.to_owned())
 }
 
 #[derive(Serialize)]

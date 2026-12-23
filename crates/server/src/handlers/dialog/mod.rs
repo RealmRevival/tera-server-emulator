@@ -21,7 +21,8 @@ use std::{collections::HashMap, io, sync::Arc};
 
 use tera_database::{QuestEffects, QuestStart, SavedQuest};
 use tera_datacenter::{
-    Applicant, JournalQuest, QuestActorService, QuestNpc, QuestReward, RuntimeCatalog, TaskKind,
+    Applicant, DocumentPage, JournalQuest, QuestActorService, QuestNpc, QuestReward,
+    RuntimeCatalog, TaskKind,
 };
 use tera_protocol::{opcode, packets::*, wire::Packet};
 
@@ -412,24 +413,24 @@ impl Dialogs {
         &mut self,
         user: u64,
         item: u32,
-        text: u32,
+        page: &DocumentPage,
     ) -> io::Result<Vec<Vec<u8>>> {
         let mut frames = self.close(user)?;
         self.next_id = self.next_id.wrapping_add(1).max(1);
         self.document = Some(self.next_id);
-        // Item dialogs have no speaker (`GameId` 0) and use the
-        // item dialog type, so the client shows the document panel with the item's name and its
-        // book icon (#29). Include an explicit close button (`Index = 1`, `AutoClose = true`):
-        // when `Buttons` is empty on GF 115.02, the fallback `CLOSEPAGEBUTTON` uses id `-3`,
-        // which only cleans up child windows without closing the dialog or sending `C_DIALOG`.
+        let label = page.close_button.as_deref().unwrap_or("Close");
+        // Item dialogs have no speaker (`GameId` 0) and use the item dialog type: only then does
+        // the client title the window with the name of the item (#29). With empty `Buttons` it
+        // draws the button of the page itself, whose id `-3` is not known to close the window. An
+        // emulator choice: the server sends a button of its own with the same label.
         frames.push(
             S_DIALOG {
-                Buttons: vec![button("Close", 1, OPTION_BUTTON)],
+                Buttons: vec![button(label, 1, OPTION_BUTTON)],
                 GameId: 0,
                 Type: ITEM_DIALOG,
                 Key1: item,
                 Key2: 0,
-                TextId: text,
+                TextId: page.text_id,
                 Id: self.next_id,
                 AutoClose: true,
                 ..Default::default()

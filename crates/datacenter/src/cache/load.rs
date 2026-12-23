@@ -92,6 +92,8 @@ impl RuntimeCatalog {
             hunting_zone_id: i32,
             template_id: u32,
             text_id: u32,
+            #[serde(default)]
+            close_button: Option<String>,
         }
         let items = ItemCatalog::from_cache(directory)?;
         let document_texts =
@@ -102,7 +104,13 @@ impl RuntimeCatalog {
                         && d.text_id != 0
                         && items.category(d.template_id) == Some("document")
                 })
-                .map(|d| (d.template_id, d.text_id))
+                .map(|d| {
+                    let page = DocumentPage {
+                        text_id: d.text_id,
+                        close_button: d.close_button,
+                    };
+                    (d.template_id, page)
+                })
                 .collect();
         #[derive(Deserialize)]
         #[serde(rename_all = "PascalCase")]

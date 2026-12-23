@@ -276,7 +276,7 @@ async fn use_configured_item(
             .await
             .map(Some);
     }
-    if let Some(text) = catalog.document_text(item) {
+    if let Some(page) = catalog.document_page(item) {
         if visit.vitals().hp <= 0 {
             return Ok(Some(Vec::new()));
         }
@@ -292,7 +292,7 @@ async fn use_configured_item(
         if !held {
             return Ok(Some(Vec::new()));
         }
-        let mut frames = visit.dialogs.read_document(game_id, item, text)?;
+        let mut frames = visit.dialogs.read_document(game_id, item, page)?;
         frames.extend(credit_use(document_db, catalog, visit, item).await?);
         return Ok(Some(frames));
     }
@@ -653,7 +653,7 @@ async fn try_use_quest_item(
     .await?;
     match result {
         QuestItemResult::Applied(progress) => {
-            let document = catalog.document_text(item_id);
+            let document = catalog.document_page(item_id);
             let mut frames = Vec::new();
             if document.is_none()
                 && let Some(skill_id) = catalog.items.link_skill(item_id)
@@ -661,12 +661,12 @@ async fn try_use_quest_item(
             {
                 frames.extend(crate::combat::play_item_skill(visit, raw)?);
             }
-            frames.extend(engine::publish(db, catalog, visit, *progress).await?);
-            if let Some(text) = document {
+            frames.extend(engine::publish(db, catalog.clone(), visit, *progress).await?);
+            if let Some(page) = document {
                 frames.extend(
                     visit
                         .dialogs
-                        .read_document(visit.game_id(), item_id, text)?,
+                        .read_document(visit.game_id(), item_id, page)?,
                 );
             }
             Ok(Some(frames))
