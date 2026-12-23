@@ -469,6 +469,11 @@ impl CombatAiState {
         }
     }
 
+    /// The companions it called found no place in its party.
+    pub(super) fn summons_refused(&mut self) {
+        self.spawns_started = self.spawns_started.saturating_sub(1);
+    }
+
     /// Whether a scripted move is under way or a work waits.
     pub(super) fn is_busy(&self) -> bool {
         self.moving.is_some() || self.has_queued()

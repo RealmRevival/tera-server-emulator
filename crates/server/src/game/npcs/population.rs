@@ -309,6 +309,7 @@ mod tests {
         registry.npcs.get_mut(&ids[1]).unwrap().summoner = Some(super::super::summons::Summoner {
             id: ids[0],
             leaves_with_owner: true,
+            ..Default::default()
         });
         ticks_to_rest(&mut registry, &players);
         // An event kills the summoner at the end of a tick.

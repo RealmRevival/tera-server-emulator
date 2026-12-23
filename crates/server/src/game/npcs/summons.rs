@@ -1,29 +1,57 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! AI `dynamicSpawn` works: party members an NPC summons around itself or its target, after
-//! each member's delay. Summons never respawn, start fighting the summoner's target, and those
-//! authored to leave with their summoner despawn when it dies.
+//! each member's delay. Summons never respawn and hate whom their summoner hates. They join its
+//! party, which has room for 64, and leave when their data says so: with the death of their
+//! summoner, with the end of its fight or with that of their own.
 
 use super::*;
 use crate::online::WorkEvent;
 use tera_datacenter::{NpcAiSpawnMember, NpcSpawn};
 
 /// Who summoned an NPC.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Default)]
 pub(super) struct Summoner {
     pub(super) id: u64,
+    /// The first summoner: what a companion calls joins the same party.
+    pub(super) first: u64,
     /// `despawnByOwnerDeath`.
     pub(super) leaves_with_owner: bool,
+    /// `despawnByCombatReset`: leaves with the end of its own fight.
+    pub(super) leaves_on_reset: bool,
+    /// `despawnByOwnerCombatReset`: leaves as soon as its summoner does not fight.
+    pub(super) leaves_on_owner_reset: bool,
+    /// Whether it has fought yet.
+    pub(super) fought: bool,
 }
+
+/// How many monsters a party holds. Its authored members keep their places when they are dead.
+const PARTY_PLACES: usize = 64;
 
 /// A member waiting for its delay.
 pub(super) struct PendingSummon {
     due: Instant,
     space: WorldSpace,
     summoner: u64,
+    first: u64,
     member: NpcAiSpawnMember,
     anchor: [f32; 3],
     heading: i16,
     target: Option<i32>,
+}
+
+impl SpawnedNpc {
+    /// Joins the fight of its summoner, who hates `hated`: all of them as much, or, if it comes
+    /// to the target with `extraAggro`, that one alone.
+    fn share_hatred(&mut self, hated: &HashMap<i32, f64>, target: Option<i32>, alone: bool) {
+        match target {
+            Some(target) if alone || hated.is_empty() => {
+                let hate = hated.get(&target).copied().unwrap_or(0.0);
+                self.threat.insert(target, hate.max(1.0));
+            }
+            _ => self.threat.clone_from(hated),
+        }
+        self.retarget_by_aggro();
+    }
 }
 
 impl NpcRegistry {
@@ -47,6 +75,14 @@ impl NpcRegistry {
         else {
             return;
         };
+        // A group comes whole or not at all, and then it does not count as called.
+        let first = npc.summoner.map_or(summoner, |by| by.first);
+        if self.party_size(npc, first) + spawn.members.len() > PARTY_PLACES {
+            if let Some(npc) = self.npcs.get_mut(&summoner) {
+                npc.combat_ai.summons_refused();
+            }
+            return;
+        }
         let target = npc.aggro_target;
         let target_pose = target
             .and_then(|id| online.players.get(&id))
@@ -60,6 +96,7 @@ impl NpcRegistry {
                 due: now + Duration::from_millis(u64::from(member.delay_ms)),
                 space: npc.space,
                 summoner,
+                first,
                 member: *member,
                 anchor,
                 heading,
@@ -68,8 +105,28 @@ impl NpcRegistry {
         }
     }
 
-    /// Places the due summons of living summoners and dismisses the summons whose summoner
-    /// died.
+    /// How many places of the party of `npc` are taken: by its authored members and the living
+    /// companions of all of them. Without a party of an event territory it is that of the
+    /// `first` summoner.
+    fn party_size(&self, npc: &SpawnedNpc, first: u64) -> usize {
+        let same = |id: u64, by: u64| match npc.event_party {
+            Some(party) => {
+                let member = self.npcs.get(&id);
+                member.is_some_and(|member| member.event_party == Some(party))
+            }
+            None => by == first,
+        };
+        let here = self.npcs.within(npc.space);
+        let companions =
+            here.filter(|it| it.alive && it.summoner.is_some_and(|by| same(it.game_id, by.first)));
+        let on_their_way = self.summons.iter().filter(|it| same(it.summoner, it.first));
+        let first = self.npcs.get(&first).unwrap_or(npc);
+        let authored = first.template.behavior.party.as_ref();
+        authored.map_or(1, |party| party.members.len()) + companions.count() + on_their_way.count()
+    }
+
+    /// Places the due summons of living summoners and dismisses those that leave with their
+    /// summoner or with the end of a fight.
     pub(super) fn update_summons(&mut self, online: &mut Online, now: Instant) {
         let mut changed = HashSet::new();
         if !self.summons.is_empty()
@@ -81,12 +138,11 @@ impl NpcRegistry {
             self.summons = waiting;
             for summon in due {
                 let owner = self.npcs.get(&summon.summoner);
-                let Some((territory, party)) = owner
-                    .filter(|owner| owner.alive)
-                    .map(|owner| (owner.event_territory, owner.event_party))
-                else {
+                let Some(owner) = owner.filter(|owner| owner.alive) else {
                     continue;
                 };
+                let (territory, party) = (owner.event_territory, owner.event_party);
+                let hated = owner.threat.clone();
                 let spawn = NpcSpawn {
                     zone_id: summon.space.zone_id(),
                     npc: summon.member.npc.key(),
@@ -98,15 +154,26 @@ impl NpcRegistry {
                 if let Some(npc) = self.insert_spawn(summon.space, &catalog, &spawn, None) {
                     npc.summoner = Some(Summoner {
                         id: summon.summoner,
+                        first: summon.first,
                         leaves_with_owner: summon.member.despawn_with_owner,
+                        leaves_on_reset: !summon.member.stays_on_reset,
+                        leaves_on_owner_reset: summon.member.despawn_on_owner_reset,
+                        fought: false,
                     });
                     npc.event_territory = territory;
                     npc.event_party = party;
-                    if let Some(target) = summon.target {
-                        npc.add_aggro(target, f64::from(summon.member.extra_aggro).max(1.0));
+                    let alone = summon.member.at_target && summon.member.extra_aggro;
+                    npc.share_hatred(&hated, summon.target, alone);
+                    if let Some(target) = npc.aggro_target {
+                        npc.set_state(online, NpcStatus::Combat, game_id(target));
                     }
                     changed.insert(summon.space);
                 }
+            }
+        }
+        for npc in self.npcs.awake_mut() {
+            if let Some(summoner) = &mut npc.summoner {
+                summoner.fought |= npc.state == NpcStatus::Combat;
             }
         }
         let orphans: Vec<u64> = self
@@ -115,8 +182,11 @@ impl NpcRegistry {
             .filter(|npc| {
                 npc.alive
                     && npc.summoner.is_some_and(|summoner| {
-                        summoner.leaves_with_owner
-                            && !self.npcs.get(&summoner.id).is_some_and(|owner| owner.alive)
+                        let owner = self.npcs.get(&summoner.id).filter(|owner| owner.alive);
+                        let fights = |npc: &SpawnedNpc| npc.state == NpcStatus::Combat;
+                        summoner.leaves_with_owner && owner.is_none()
+                            || summoner.leaves_on_owner_reset && !owner.is_some_and(fights)
+                            || summoner.leaves_on_reset && summoner.fought && !fights(npc)
                     })
             })
             .map(|npc| npc.game_id)
@@ -184,7 +254,9 @@ mod tests {
             delay_ms: 0,
             at_target: false,
             despawn_with_owner: false,
-            extra_aggro: 0.0,
+            stays_on_reset: false,
+            despawn_on_owner_reset: false,
+            extra_aggro: false,
         };
         let close = |a: [f32; 3], b: [f32; 3]| a.iter().zip(b).all(|(a, b)| (a - b).abs() < 0.01);
         // Facing +x, an offset straight ahead lands ahead.
@@ -240,9 +312,9 @@ mod tests {
                     "flee": null,
                     "spawns": [{"id": 1, "members": [
                         {"npc": {"huntingZoneId": 99, "templateId": 20}, "x": 50.0, "y": 0.0,
-                            "z": 0.0, "despawnWithOwner": true, "extraAggro": 30.0},
+                            "z": 0.0, "despawnWithOwner": true, "staysOnReset": true},
                         {"npc": {"huntingZoneId": 99, "templateId": 20}, "x": 0.0, "y": 50.0,
-                            "z": 0.0, "delayMs": 50}]}]}]}"#,
+                            "z": 0.0, "delayMs": 50, "staysOnReset": true}]}]}]}"#,
             )
             .unwrap();
         let catalog = Arc::new(catalog);
@@ -311,5 +383,132 @@ mod tests {
         let survivor = registry.npcs.get_mut(&left[0].0).unwrap();
         survivor.die(now);
         assert!(survivor.respawn_at.is_none());
+    }
+
+    #[test]
+    fn a_group_that_finds_no_place_in_the_party_is_not_called() {
+        let (mut registry, chieftain) = chieftain_registry();
+        let now = Instant::now();
+        let players = crate::online::Players::default();
+        let mut online = players.lock();
+        let living = |registry: &NpcRegistry| registry.npcs.len() - 1;
+        // Its party holds 64 and has the chieftain alone: 31 pairs of cubs fit.
+        for called in 1..=33 {
+            let npc = registry.npcs.get_mut(&chieftain).unwrap();
+            npc.combat_ai = Default::default();
+            assert!(matches!(
+                npc.choose_work(20.0, now),
+                super::super::combat_ai::Chosen::Act(tera_datacenter::NpcAiAction::Spawn(1))
+            ));
+            let group = npc.combat_ai.pending_spawn.take().unwrap();
+            registry.queue_summons(&online, chieftain, group, now);
+            registry.update_summons(&mut online, now + Duration::from_millis(60));
+            assert_eq!(living(&registry), 2 * called.min(31));
+        }
+        // The refused call does not count: `GetDynamicSpawnCount() < 1` still holds.
+        let npc = registry.npcs.get_mut(&chieftain).unwrap();
+        assert!(matches!(
+            npc.choose_work(20.0, now),
+            super::super::combat_ai::Chosen::Act(tera_datacenter::NpcAiAction::Spawn(1))
+        ));
+        // One pair falls, and there is room again.
+        let cubs = registry.npcs.values_mut();
+        let cubs = cubs.filter(|npc| npc.summoner.is_some());
+        cubs.take(2).for_each(|cub| cub.alive = false);
+        registry.queue_summons(&online, chieftain, 1, now);
+        registry.update_summons(&mut online, now + Duration::from_millis(60));
+        let alive = registry.npcs.values().filter(|npc| npc.alive).count();
+        assert_eq!(alive, 63);
+    }
+
+    /// The chieftain fights character 7 with two cubs, who have what `change` gives them.
+    fn fight_with_cubs(change: impl Fn(&mut NpcAiSpawnMember)) -> (NpcRegistry, u64, Vec<u64>) {
+        let (mut registry, chieftain) = chieftain_registry();
+        let now = Instant::now();
+        let players = crate::online::Players::default();
+        let mut online = players.lock();
+        let npc = registry.npcs.get_mut(&chieftain).unwrap();
+        npc.threat = [(7, 300.0), (8, 100.0)].into();
+        npc.aggro_target = Some(7);
+        npc.state = NpcStatus::Combat;
+        let ai = npc.template.behavior.combat_ai.as_mut().unwrap();
+        ai.spawns[0].members.iter_mut().for_each(change);
+        registry.queue_summons(&online, chieftain, 1, now);
+        registry.update_summons(&mut online, now + Duration::from_millis(60));
+        let cubs = registry.npcs.values().filter(|npc| npc.summoner.is_some());
+        let cubs = cubs.map(|npc| npc.game_id).collect();
+        (registry, chieftain, cubs)
+    }
+
+    #[test]
+    fn companions_leave_with_the_end_of_a_fight_if_their_data_says_so() {
+        let players = crate::online::Players::default();
+        for (stays, with_owner, owner_ends, left) in [
+            (false, false, false, 1),
+            (false, false, true, 2),
+            (true, true, true, 0),
+            (true, true, false, 2),
+            (true, false, false, 2),
+        ] {
+            let (mut registry, chieftain, cubs) = fight_with_cubs(|member| {
+                (member.stays_on_reset, member.despawn_on_owner_reset) = (stays, with_owner);
+            });
+            let mut online = players.lock();
+            assert!(
+                cubs.iter()
+                    .all(|id| registry.npcs[id].state == NpcStatus::Combat)
+            );
+            registry.update_summons(&mut online, Instant::now());
+            let ends = if owner_ends { chieftain } else { cubs[0] };
+            registry.npcs.get_mut(&ends).unwrap().state = NpcStatus::Peace;
+            registry.update_summons(&mut online, Instant::now());
+            assert_eq!(
+                registry.npcs.len() - 1,
+                left,
+                "{stays} {with_owner} {owner_ends}"
+            );
+        }
+    }
+
+    #[test]
+    fn companions_hate_whom_their_summoner_hates() {
+        // The first target of a monster gets 100 more.
+        for (at_target, extra_aggro, hated) in [
+            (false, true, vec![(7, 400.0), (8, 100.0)]),
+            (true, false, vec![(7, 400.0), (8, 100.0)]),
+            (true, true, vec![(7, 400.0)]),
+        ] {
+            let (registry, _, cubs) = fight_with_cubs(|member| {
+                (member.at_target, member.extra_aggro) = (at_target, extra_aggro);
+            });
+            let mut threat: Vec<_> = registry.npcs[&cubs[0]].threat.clone().into_iter().collect();
+            threat.sort_by_key(|(id, _)| *id);
+            assert_eq!(threat, hated);
+            assert_eq!(registry.npcs[&cubs[0]].aggro_target, Some(7));
+        }
+    }
+
+    #[test]
+    fn the_members_of_a_party_share_its_places() {
+        let (mut registry, chieftain) = chieftain_registry();
+        let now = Instant::now();
+        let players = crate::online::Players::default();
+        let mut online = players.lock();
+        let catalog = registry.catalog.clone().unwrap();
+        let space = registry.npcs[&chieftain].space;
+        let spawn = catalog.combat.spawns(9099)[0].clone();
+        let brother = registry.insert_spawn(space, &catalog, &spawn, None);
+        let brother = brother.unwrap().game_id;
+        let party = super::super::events::PartyKey::new(space, 99, 3);
+        for id in [chieftain, brother] {
+            registry.npcs.get_mut(&id).unwrap().event_party = Some(party);
+        }
+        for call in 0..80 {
+            registry.queue_summons(&online, [chieftain, brother][call % 2], 1, now);
+            registry.update_summons(&mut online, now + Duration::from_millis(60));
+        }
+        // One place is that of the authored member; two pairs less would fit for each alone.
+        let cubs = registry.npcs.values().filter(|npc| npc.summoner.is_some());
+        assert_eq!(cubs.count(), 62);
     }
 }

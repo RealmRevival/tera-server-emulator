@@ -121,6 +121,7 @@ impl Scene {
         npc.summoner = Some(crate::game::npcs::summons::Summoner {
             id: boss,
             leaves_with_owner,
+            ..Default::default()
         });
         npc.game_id
     }

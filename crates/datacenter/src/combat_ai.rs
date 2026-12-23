@@ -168,13 +168,17 @@ pub struct NpcAiSpawnMember {
     /// `despawnByOwnerDeath`: leaves when the summoner dies.
     #[serde(default, skip_serializing_if = "is_false")]
     pub despawn_with_owner: bool,
-    /// `extraAggro`: aggro the member starts with on the summoner's target.
-    #[serde(default, skip_serializing_if = "is_zero")]
-    pub extra_aggro: f32,
-}
-
-fn is_zero(value: &f32) -> bool {
-    *value == 0.0
+    /// `despawnByCombatReset` is off: stays when its own fight ends. Without the attribute it
+    /// leaves.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub stays_on_reset: bool,
+    /// `despawnByOwnerCombatReset`: leaves as soon as the summoner does not fight.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub despawn_on_owner_reset: bool,
+    /// `extraAggro`: with [`Self::at_target`] it hates that target alone, not everybody the
+    /// summoner hates.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub extra_aggro: bool,
 }
 
 /// One authored work. A work with zero probability only runs when a trigger or a previous
