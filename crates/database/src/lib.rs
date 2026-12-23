@@ -252,6 +252,21 @@ impl Store {
             .optional()
     }
 
+    /// Whether `other` is a friend of `owner`, in its guild or blocked by it.
+    pub fn knows(&self, owner: i32, other: i32) -> Result<bool> {
+        self.connection.query_row(
+            "SELECT EXISTS(SELECT 1 FROM characters c JOIN character_friends f
+                           ON f.friend_name = c.name AND f.character_id = ?1 WHERE c.id = ?2)
+                 OR EXISTS(SELECT 1 FROM characters c JOIN character_blocked_users b
+                           ON b.blocked_name = c.name AND b.character_id = ?1 WHERE c.id = ?2)
+                 OR EXISTS(SELECT 1 FROM guild_members mine JOIN guild_members theirs
+                           ON theirs.guild_id = mine.guild_id
+                           WHERE mine.character_id = ?1 AND theirs.character_id = ?2)",
+            [owner, other],
+            |row| row.get(0),
+        )
+    }
+
     /// Who a character is, whether it is online or not.
     pub fn character_card(&self, id: i32) -> Result<Option<CharacterCard>> {
         self.connection

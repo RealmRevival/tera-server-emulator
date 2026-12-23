@@ -16,7 +16,7 @@ use tera_datacenter::RuntimeCatalog;
 use tera_protocol::{
     opcode,
     packets::*,
-    wire::{Packet, Record},
+    wire::{Cursor, Packet, Record},
 };
 
 use super::enchanting::{cancelled, may_work};
@@ -116,7 +116,7 @@ async fn request_binding(
     if data.len() != DATA {
         return Ok(Vec::new());
     }
-    let asked = BindItemContract::read(&data, &mut 0)?;
+    let asked = BindItemContract::read(&data, &mut Cursor::at(&data, 0))?;
     if !may_ask(visit) {
         return system_message("SMT_CANNOT_CONTINUE_CONTRACT", &[]);
     }

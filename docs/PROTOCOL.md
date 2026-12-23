@@ -230,6 +230,10 @@ The client asks the player and sends an ordinary `C_USE_ITEM`: `ItemId` and `DbI
 
 `C_REQUEST_NONDB_ITEM_INFO` names an item and the contract of an open shop, 0 without one; the number between them was 0 in every place that sends it. `S_REPLY_NONDB_ITEM_INFO` has three lists that compare the item with worn gear, then the kind, masterwork, the enchant level, the grade of an unidentified item, the gear a crystal is bound to and the seconds left (only read for items with a time). The fields were named by the places of the same model that `S_SHOW_ITEM_TOOLTIP` fills. Four fields keep `Unk` names; the client does not use the first two.
 
+## How much one packet may hold
+
+Texts, bytes and lists stand behind the fields that name their places, so a packet could name one text in thousands of rows. All that is read of a packet may be at most four times its size; more counts as malformed. The client was seen to write every text once.
+
 ## The menu over a name
 
 `C_ASK_INTERACTIVE_BY_DBID` carries where the menu opens (1 chat, 2 party window), the number of the character and its server; `C_ASK_INTERACTIVE` names the player instead. Both are answered by `S_ANSWER_INTERACTIVE`, and the client opens no menu before. It shows the invitation into a party when `HasParty` is false and the one into a guild when `HasGuild` is false; everything else follows from its own lists.

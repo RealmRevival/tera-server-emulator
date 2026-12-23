@@ -874,7 +874,8 @@ pub(crate) async fn tooltip(
 /// too, or the client would wait for it.
 fn kind_tooltip(catalog: &RuntimeCatalog, visit: &Visit, template: u32) -> io::Result<Vec<u8>> {
     let now = visit.clock.now();
-    let item = details::new_item(catalog, template, now);
+    let dropped = visit.party_rolls_for(template);
+    let item = details::new_item(catalog, template, dropped, now);
     let details = ItemDetails(&item);
     S_REPLY_NONDB_ITEM_INFO {
         ItemId: template,

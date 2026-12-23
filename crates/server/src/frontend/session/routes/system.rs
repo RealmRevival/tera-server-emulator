@@ -3,28 +3,30 @@
 
 use super::*;
 
+use crate::handlers::client_options::{self, Owner, SettingsTarget};
+
+/// Holds back who saves settings faster than a client does. Nothing is lost: the last save may be
+/// the one that counts.
+async fn take_turn(session: &mut Session) {
+    let wait = session.saves.wait(tokio::time::Instant::now());
+    if !wait.is_zero() {
+        tokio::time::sleep(wait).await;
+    }
+}
+
 async fn save_settings(
     ctx: &ServerContext,
-    owner: SettingsTarget,
+    target: SettingsTarget,
     data: Vec<u8>,
 ) -> io::Result<()> {
     if data.is_empty() {
         return Ok(());
     }
     persistence::with_database(ctx.db.clone(), move |db| {
-        let owner = match &owner {
-            SettingsTarget::Account(account) => tera_database::SettingsOwner::Account(account),
-            SettingsTarget::Character(id) => tera_database::SettingsOwner::Character(*id),
-        };
-        db.save_client_settings(owner, &data)
+        db.save_client_settings(target.owner(), &data)
             .map_err(io::Error::other)
     })
     .await
-}
-
-enum SettingsTarget {
-    Account(String),
-    Character(i32),
 }
 
 pub(super) async fn account_settings(
@@ -34,6 +36,7 @@ pub(super) async fn account_settings(
 ) -> io::Result<Outcome> {
     if let Some(owner) = session.account.clone() {
         let request = C_SAVE_CLIENT_ACCOUNT_SETTING::decode(packet)?;
+        take_turn(session).await;
         save_settings(ctx, SettingsTarget::Account(owner), request.Data).await?;
     }
     Ok(Handled)
@@ -44,6 +47,7 @@ pub(super) async fn user_settings(
     ctx: &ServerContext,
     packet: &[u8],
 ) -> io::Result<Outcome> {
+    take_turn(session).await;
     if let Some(v) = &session.visit {
         v.save_settings(packet).await?;
     } else if let Some(char_id) = session.last_character_id {
@@ -57,22 +61,25 @@ pub(super) async fn client_options(
     session: &mut Session,
     ctx: &ServerContext,
     code: u16,
-    packet: &mut Vec<u8>,
+    packet: &[u8],
 ) -> io::Result<Outcome> {
     let Some(account) = session.account.clone() else {
         return Ok(Handled);
     };
+    if client_options::saves(code) {
+        take_turn(session).await;
+    }
     let playing = session.visit.as_ref().map(|visit| visit.character().Id);
-    let owner = crate::handlers::client_options::Owner {
+    let owner = Owner {
         account,
         character: playing.or(session.last_character_id),
     };
-    let packet = std::mem::take(packet);
-    let frames = persistence::with_database(ctx.db.clone(), move |db| {
-        crate::handlers::client_options::dispatch(db, &owner, code, &packet)
-    })
-    .await?;
-    session.out.send_all(frames).await?;
+    let (task, reply) = client_options::read(&owner, code, packet)?;
+    if let Some(task) = task {
+        let answer = persistence::with_database(ctx.db.clone(), move |db| task.run(db)).await?;
+        session.out.send_all(Vec::from_iter(answer)).await?;
+    }
+    session.out.send_all(Vec::from_iter(reply)).await?;
     Ok(Handled)
 }
 

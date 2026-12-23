@@ -346,7 +346,7 @@ pub async fn dispatch(
         }
         opcode::C_NOTIMELINE_SKILL => {
             let skill_id = if packet.len() >= 20 {
-                u64::read(packet, &mut 12)?
+                u64::read(packet, &mut Cursor::at(packet, 12))?
             } else {
                 C_NOTIMELINE_SKILL::decode(packet)?.SkillId
             };

@@ -28,78 +28,148 @@ pub(crate) struct Owner {
     pub character: Option<i32>,
 }
 
-pub(crate) fn dispatch(
-    db: &Store,
+/// Whose setting one is.
+pub(crate) enum SettingsTarget {
+    Account(String),
+    Character(i32),
+}
+
+impl SettingsTarget {
+    pub(crate) fn owner(&self) -> SettingsOwner<'_> {
+        match self {
+            Self::Account(account) => SettingsOwner::Account(account),
+            Self::Character(id) => SettingsOwner::Character(*id),
+        }
+    }
+}
+
+/// Makes the answer out of what is stored.
+type Answer = Box<dyn FnOnce(Option<Vec<u8>>) -> io::Result<Vec<u8>> + Send>;
+
+/// What a request wants from the store. It is read before the store is taken, since everybody
+/// waits for that.
+pub(crate) enum Task {
+    Load {
+        target: SettingsTarget,
+        kind: u32,
+        answer: Answer,
+    },
+    Save {
+        target: SettingsTarget,
+        kind: u32,
+        data: Vec<u8>,
+    },
+}
+
+impl Task {
+    pub(crate) fn run(self, db: &Store) -> io::Result<Option<Vec<u8>>> {
+        match self {
+            Self::Load {
+                target,
+                kind,
+                answer,
+            } => {
+                let stored = db.client_option(&target.owner(), kind);
+                answer(stored.map_err(io::Error::other)?).map(Some)
+            }
+            Self::Save { target, kind, data } => db
+                .save_client_option(&target.owner(), kind, &data)
+                .map(|()| None)
+                .map_err(io::Error::other),
+        }
+    }
+}
+
+/// What is to be done for a request, and what the client hears at once. Without a task there is
+/// nothing to store or to look up.
+pub(crate) fn read(
     owner: &Owner,
     code: u16,
     packet: &[u8],
-) -> io::Result<Vec<Vec<u8>>> {
-    let account = SettingsOwner::Account(&owner.account);
+) -> io::Result<(Option<Task>, Option<Vec<u8>>)> {
+    let account = || SettingsTarget::Account(owner.account.clone());
     Ok(match code {
         opcode::C_REQUEST_CLIENT_UI_SETTING => {
-            vec![load::<S_REPLY_CLIENT_UI_SETTING>(db, &account, WINDOWS)?.encode()?]
+            let answer = |stored| known::<S_REPLY_CLIENT_UI_SETTING>(stored).encode();
+            (Some(load(account(), WINDOWS, answer)), None)
         }
         opcode::C_SAVE_CLIENT_UI_SETTING => {
-            if let Ok(request) = C_SAVE_CLIENT_UI_SETTING::decode(packet) {
-                save(db, &account, WINDOWS, &window_places(request))?;
-            }
-            vec![S_SAVE_CLIENT_UI_SETTING::default().encode()?]
+            let request = C_SAVE_CLIENT_UI_SETTING::decode(packet).ok();
+            let places = request.map(window_places);
+            let task = places.and_then(|places| save(account(), WINDOWS, &places));
+            (task, Some(S_SAVE_CLIENT_UI_SETTING::default().encode()?))
         }
         // Without tabs the client takes its own. It must not hear that something failed: it would
         // ask, or save, again at once and without end.
         opcode::C_REQUEST_CLIENT_CHAT_OPTION_SETTING => {
-            let known = load::<S_REPLY_CLIENT_CHAT_OPTION_SETTING>(db, &account, CHAT)?;
-            let reply = S_REPLY_CLIENT_CHAT_OPTION_SETTING {
-                Success: true,
-                ..known
+            let answer = |stored| {
+                let reply = S_REPLY_CLIENT_CHAT_OPTION_SETTING {
+                    Success: true,
+                    ..known(stored)
+                };
+                reply.encode()
             };
-            vec![reply.encode()?]
+            (Some(load(account(), CHAT, answer)), None)
         }
         opcode::C_SAVE_CLIENT_CHAT_OPTION_SETTING => {
-            if let Ok(request) = C_SAVE_CLIENT_CHAT_OPTION_SETTING::decode(packet) {
+            let request = C_SAVE_CLIENT_CHAT_OPTION_SETTING::decode(packet).ok();
+            let task = request.and_then(|request| {
                 let reply = S_REPLY_CLIENT_CHAT_OPTION_SETTING {
                     Tabs: request.Tabs,
                     Colors: request.Colors,
                     Success: true,
                 };
-                save(db, &account, CHAT, &reply)?;
-            }
-            vec![S_SAVE_CLIENT_CHAT_OPTION_SETTING::default().encode()?]
+                save(account(), CHAT, &reply)
+            });
+            let saved = S_SAVE_CLIENT_CHAT_OPTION_SETTING::default().encode()?;
+            (task, Some(saved))
         }
         opcode::C_REQUEST_CUSTOM_ABNORMALITY_INDICATOR_OPTION => {
             let part = C_REQUEST_CUSTOM_ABNORMALITY_INDICATOR_OPTION::decode(packet)?.Part;
-            let Some((owner, kind)) = buffs(owner, part) else {
-                return Ok(Vec::new());
+            let Some((target, kind)) = buffs(owner, part) else {
+                return Ok((None, None));
             };
-            let known = load::<S_RESPONSE_CUSTOM_ABNORMALITY_INDICATOR_OPTION>(db, &owner, kind)?;
-            let reply = S_RESPONSE_CUSTOM_ABNORMALITY_INDICATOR_OPTION {
-                Part: part,
-                ..known
+            let answer = move |stored| {
+                let reply = S_RESPONSE_CUSTOM_ABNORMALITY_INDICATOR_OPTION {
+                    Part: part,
+                    ..known(stored)
+                };
+                reply.encode()
             };
-            vec![reply.encode()?]
+            (Some(load(target, kind, answer)), None)
         }
         opcode::C_SAVE_CUSTOM_ABNORMALITY_INDICATOR_OPTION => {
-            if let Ok(request) = C_SAVE_CUSTOM_ABNORMALITY_INDICATOR_OPTION::decode(packet)
-                && let Some((owner, kind)) = buffs(owner, request.Part)
-            {
+            let request = C_SAVE_CUSTOM_ABNORMALITY_INDICATOR_OPTION::decode(packet).ok();
+            let task = request.and_then(|request| {
+                let (target, kind) = buffs(owner, request.Part)?;
                 let reply = S_RESPONSE_CUSTOM_ABNORMALITY_INDICATOR_OPTION {
                     Data: request.Data,
                     Part: request.Part,
                     Compressed: request.Compressed,
                     Size: request.Size,
                 };
-                save(db, &owner, kind, &reply)?;
-            }
-            Vec::new()
+                save(target, kind, &reply)
+            });
+            (task, None)
         }
-        _ => Vec::new(),
+        _ => (None, None),
     })
 }
 
+/// Whether the request stores something.
+pub(crate) fn saves(code: u16) -> bool {
+    matches!(
+        code,
+        opcode::C_SAVE_CLIENT_UI_SETTING
+            | opcode::C_SAVE_CLIENT_CHAT_OPTION_SETTING
+            | opcode::C_SAVE_CUSTOM_ABNORMALITY_INDICATOR_OPTION
+    )
+}
+
 /// The settings for buffs belong to a character, as most buffs do to a class.
-fn buffs(owner: &Owner, part: i32) -> Option<(SettingsOwner<'static>, u32)> {
+fn buffs(owner: &Owner, part: i32) -> Option<(SettingsTarget, u32)> {
     let part = u32::try_from(part).ok().filter(|_| part < BUFF_PARTS)?;
-    Some((SettingsOwner::Character(owner.character?), BUFFS + part))
+    Some((SettingsTarget::Character(owner.character?), BUFFS + part))
 }
 
 fn window_places(request: C_SAVE_CLIENT_UI_SETTING) -> S_REPLY_CLIENT_UI_SETTING {
@@ -116,28 +186,43 @@ fn window_places(request: C_SAVE_CLIENT_UI_SETTING) -> S_REPLY_CLIENT_UI_SETTING
     }
 }
 
-/// What is stored, or an answer without anything when that is nothing or cannot be read.
-fn load<P: Packet + Default>(db: &Store, owner: &SettingsOwner<'_>, kind: u32) -> io::Result<P> {
-    let stored = db.client_option(owner, kind).map_err(io::Error::other)?;
-    let known = stored.filter(|data| data.len() <= LARGEST);
-    Ok(known
-        .and_then(|data| P::decode(&data).ok())
-        .unwrap_or_default())
+fn load(
+    target: SettingsTarget,
+    kind: u32,
+    answer: impl FnOnce(Option<Vec<u8>>) -> io::Result<Vec<u8>> + Send + 'static,
+) -> Task {
+    Task::Load {
+        target,
+        kind,
+        answer: Box::new(answer),
+    }
 }
 
-/// Stores the answer for the next time. One that is too large leaves the last one in place.
-fn save(db: &Store, owner: &SettingsOwner<'_>, kind: u32, reply: &impl Packet) -> io::Result<()> {
-    let data = reply.encode()?;
-    if data.len() > LARGEST {
-        return Ok(());
-    }
-    db.save_client_option(owner, kind, &data)
-        .map_err(io::Error::other)
+/// What is stored, or an answer without anything when that is nothing or cannot be read.
+fn known<P: Packet + Default>(stored: Option<Vec<u8>>) -> P {
+    stored
+        .filter(|data| data.len() <= LARGEST)
+        .and_then(|data| P::decode(&data).ok())
+        .unwrap_or_default()
+}
+
+/// Stores the answer for the next time. One that is too large, also for a packet, leaves the last
+/// one in place.
+fn save(target: SettingsTarget, kind: u32, reply: &impl Packet) -> Option<Task> {
+    let data = reply.encode().ok().filter(|data| data.len() <= LARGEST)?;
+    Some(Task::Save { target, kind, data })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// What a request brings about, as the route does it.
+    fn dispatch(db: &Store, owner: &Owner, code: u16, packet: &[u8]) -> io::Result<Vec<Vec<u8>>> {
+        let (task, reply) = read(owner, code, packet)?;
+        let answer = task.map(|task| task.run(db)).transpose()?.flatten();
+        Ok(answer.into_iter().chain(reply).collect())
+    }
 
     fn wide(text: &str) -> Vec<u8> {
         let units = text.encode_utf16().chain([0]);
@@ -278,14 +363,18 @@ mod tests {
         let small = save(1, "Chat2").encode().unwrap();
         dispatch(&db, &owner(), code, &small).unwrap();
         let large = save(1_000, "InventoryWindow").encode().unwrap();
+        // Smaller than a packet, and larger than one as an answer.
+        let nameless = save(3_700, "").encode().unwrap();
         for bad in [
             large,
+            nameless,
             small[..small.len() - 3].to_vec(),
             packet(code, &[9; 8]),
         ] {
             assert_eq!(dispatch(&db, &owner(), code, &bad).unwrap().len(), 1);
             let account = SettingsOwner::Account("first");
-            let known: S_REPLY_CLIENT_UI_SETTING = load(&db, &account, WINDOWS).unwrap();
+            let stored = db.client_option(&account, WINDOWS).unwrap();
+            let known: S_REPLY_CLIENT_UI_SETTING = known(stored);
             assert_eq!(known.Windows.len(), 1);
         }
     }

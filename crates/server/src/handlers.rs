@@ -60,7 +60,7 @@ use std::io;
 use tera_protocol::{
     invalid, opcode,
     packets::*,
-    wire::{Packet, Record},
+    wire::{Cursor, Packet, Record},
 };
 
 struct RawPacket<const OPCODE: u16>;
@@ -70,7 +70,7 @@ impl<const OPCODE: u16> Record for RawPacket<OPCODE> {
         Ok(())
     }
 
-    fn read(_: &[u8], _: &mut usize) -> io::Result<Self> {
+    fn read(_: &[u8], _: &mut Cursor) -> io::Result<Self> {
         Err(invalid())
     }
 }

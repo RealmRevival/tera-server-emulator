@@ -350,7 +350,7 @@ async fn whisper(
     if !self_message {
         let author = (character.Id, character.Name.as_str());
         let mut online = players.lock();
-        online.links.keep(author, &request.Message, &[recipient.id]);
+        online.keep_links(author, &request.Message, &[recipient.id]);
     }
     let wire = S_WHISPER {
         Name: character.Name.clone(),
@@ -452,7 +452,7 @@ pub fn chat(
                 Vec::from_iter(others.map(|member| (member.id, member.mailbox.clone())))
             };
             let readers = Vec::from_iter(others.iter().map(|&(id, _)| id));
-            players.lock().links.keep(author, &said.Message, &readers);
+            players.lock().keep_links(author, &said.Message, &readers);
             for (_, mailbox) in others {
                 let _ = mailbox.try_send(wire.clone());
             }
@@ -464,7 +464,7 @@ pub fn chat(
             };
             let mut readers = registry.guilds.online_members(guild);
             readers.retain(|&id| id != owner.Id);
-            registry.links.keep(author, &said.Message, &readers);
+            registry.keep_links(author, &said.Message, &readers);
             for reader in readers {
                 registry.guilds.tell(reader, std::slice::from_ref(&wire));
             }

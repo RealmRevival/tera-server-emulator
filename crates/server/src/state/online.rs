@@ -921,9 +921,17 @@ impl Online {
             && (first.instance.is_some() || !self.solo_zones.contains(&first.zone))
     }
 
+    /// Lets `readers` look at what `message` of `author` links. Whoever has logged out in the
+    /// meantime reads nothing any more.
+    pub(crate) fn keep_links(&mut self, author: (i32, &str), message: &str, readers: &[i32]) {
+        let there = |id: &&i32| self.guilds.is_online(**id);
+        let readers: Vec<i32> = readers.iter().filter(there).copied().collect();
+        self.links.keep(author, message, &readers);
+    }
+
     /// Sends the chat line `wire` to `readers`, who may look at what `message` of `author` links.
     pub(crate) fn say(&mut self, author: (i32, &str), message: &str, readers: &[i32], wire: &[u8]) {
-        self.links.keep(author, message, readers);
+        self.keep_links(author, message, readers);
         for online in readers.iter().filter_map(|id| self.players.get(id)) {
             let _ = online.mailbox.try_send(wire.to_vec());
         }

@@ -373,15 +373,17 @@ pub(in crate::game::combat) fn handle_action_location(
     let expected = active.skill_id & SKILL_TEMPLATE_MASK;
     let active_stage = active.stage;
     let active_origin = active.origin;
-    let offset = if (u64::read(packet, &mut 4)? & SKILL_TEMPLATE_MASK) == expected {
-        4
-    } else if packet.len() >= 38 && (u64::read(packet, &mut 12)? & SKILL_TEMPLATE_MASK) == expected
-    {
-        12
-    } else {
-        return Ok(Vec::new());
-    };
-    let mut cursor = offset + 8;
+    let offset =
+        if (u64::read(packet, &mut Cursor::at(packet, 4))? & SKILL_TEMPLATE_MASK) == expected {
+            4
+        } else if packet.len() >= 38
+            && (u64::read(packet, &mut Cursor::at(packet, 12))? & SKILL_TEMPLATE_MASK) == expected
+        {
+            12
+        } else {
+            return Ok(Vec::new());
+        };
+    let mut cursor = Cursor::at(packet, offset + 8);
     let stage = u32::read(packet, &mut cursor)?;
     if stage != active_stage {
         return Ok(Vec::new());

@@ -7,8 +7,10 @@ use std::{
     sync::Arc,
 };
 
-/// The links that are kept; the oldest go first.
-const KEPT: usize = 1_000;
+/// The links that are kept of each player; the oldest go first, and nobody else's.
+const KEPT: usize = 40;
+/// The links that are kept in all: those of 250 players who link without end.
+const KEPT_IN_ALL: usize = 10_000;
 /// How many links of one message count.
 const PER_MESSAGE: usize = 8;
 
@@ -47,7 +49,15 @@ impl ItemLinks {
                     readers: HashSet::new(),
                 });
             link.readers.extend(readers);
-            if self.recent.len() >= KEPT {
+            let mut own = self.recent.iter().enumerate();
+            let first = own.find(|(_, link)| link.linker.0 == owner);
+            let first = first.map(|(place, _)| place);
+            let count = self.recent.iter().filter(|link| link.linker.0 == owner);
+            if count.count() >= KEPT
+                && let Some(first) = first
+            {
+                self.recent.remove(first);
+            } else if self.recent.len() >= KEPT_IN_ALL {
                 self.recent.pop_front();
             }
             self.recent.push_back(link);
@@ -113,11 +123,19 @@ mod tests {
         let many: String = (100..200).map(link).collect();
         links.keep((1, "Alice"), &many, &[2]);
         assert!(!links.linkers(107, 2).is_empty() && links.linkers(108, 2).is_empty());
+        // Who links without end loses only their own.
         for item in 1_000..3_000 {
-            links.keep((1, "Alice"), &link(item), &[2]);
+            links.keep((5, "Eve"), &link(item), &[2]);
         }
-        assert_eq!(links.recent.len(), KEPT);
-        assert!(links.linkers(7, 2).is_empty() && !links.linkers(2_999, 2).is_empty());
+        assert_eq!(links.recent.len(), 10 + KEPT);
+        assert!(links.linkers(1_000, 2).is_empty() && !links.linkers(2_999, 2).is_empty());
+        assert!(!links.linkers(7, 2).is_empty());
+        for owner in 0..300 {
+            for item in 0..KEPT as i64 {
+                links.keep((100 + owner, "Many"), &link(5_000 + item), &[2]);
+            }
+        }
+        assert_eq!(links.recent.len(), KEPT_IN_ALL);
     }
 
     #[test]

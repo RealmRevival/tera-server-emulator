@@ -34,7 +34,7 @@ use tera_datacenter::{QuestNpc, RuntimeCatalog, SkillAnimSeq};
 use tera_protocol::{
     opcode,
     packets::*,
-    wire::{Packet, Record},
+    wire::{Cursor, Packet, Record},
 };
 
 use crate::{

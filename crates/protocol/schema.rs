@@ -62,7 +62,7 @@ fn emit(out: &mut String, kind: &str, name: &str, fields: &[Field]) {
                 }
                 writeln!(fixed, "        let off_{f} = reserve(out);").unwrap();
                 writeln!(tail, "        write_text(out, off_{f}, &self.{f})?;").unwrap();
-                "text(bytes, u16::read(bytes, pos)?)?".into()
+                "text(bytes, pos)?".into()
             }
             "bytes" | "blob" => {
                 dtype.push_str("Vec<u8>");
@@ -119,7 +119,7 @@ fn emit(out: &mut String, kind: &str, name: &str, fields: &[Field]) {
     )
     .unwrap();
     writeln!(out, "impl Record for {name} {{\n    fn write(&self, out: &mut Vec<u8>) -> io::Result<()> {{\n{fixed}{tail}        Ok(())\n    }}").unwrap();
-    writeln!(out, "\n    fn read(bytes: &[u8], pos: &mut usize) -> io::Result<Self> {{\n{read}        Ok(Self {{\n{init}        }})\n    }}\n}}\n").unwrap();
+    writeln!(out, "\n    fn read(bytes: &[u8], pos: &mut Cursor) -> io::Result<Self> {{\n{read}        Ok(Self {{\n{init}        }})\n    }}\n}}\n").unwrap();
     if kind == "packet" {
         writeln!(
             out,

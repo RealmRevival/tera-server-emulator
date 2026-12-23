@@ -12,6 +12,7 @@ use crate::{
     party::Parties,
     persistence::{Database, with_database},
     stat_sheet::{Stat, StatSheet},
+    state::allowance::Allowance,
     stats::{CombatStats, IncomingStats, Inputs},
     vitals::Vitals,
     work_objects::WorkObjects,
@@ -28,7 +29,7 @@ use tera_datacenter::RuntimeCatalog;
 use tera_protocol::{
     frame, opcode,
     packets::*,
-    wire::{Packet, Record},
+    wire::{Cursor, Packet, Record},
 };
 use tokio::sync::mpsc;
 use tokio::time::Instant;
@@ -44,7 +45,6 @@ mod passivities;
 mod presence;
 pub(crate) use presence::KillScene;
 mod progression;
-mod questions;
 mod settings;
 mod speed_check;
 mod stats;
@@ -128,8 +128,11 @@ pub struct Visit {
     pub(crate) requests: crate::handlers::vanguard::Requests,
     /// Adventure coins.
     pub(crate) purse: crate::handlers::coins::Purse,
-    /// How many questions about items and players the client may still ask now.
-    pub(crate) questions: questions::Questions,
+    /// The tooltips the client may still ask for: a pointer that runs over a full shop window
+    /// asks for many at once.
+    pub(crate) tooltips: Allowance,
+    /// The questions about a character the client may still ask. A click asks one.
+    pub(crate) name_questions: Allowance,
     /// When the player was last told that a service is unavailable.
     pub(crate) notices: crate::handlers::unavailable::Notices,
     /// What ends go by, and the only time to send to a client.
@@ -546,6 +549,13 @@ impl Visit {
     }
 }
 
+impl Visit {
+    /// Whether the party rolls for a drop of the kind `item`.
+    pub(crate) fn party_rolls_for(&self, item: u32) -> bool {
+        self.parties.lock().rolls_for(self.state.character.Id, item)
+    }
+}
+
 impl Drop for Visit {
     fn drop(&mut self) {
         if self.closed {
@@ -611,7 +621,7 @@ impl Visit {
         account: String,
         packet: &[u8],
     ) -> io::Result<Option<Self>> {
-        let id = i32::read(packet, &mut 4)?;
+        let id = i32::read(packet, &mut Cursor::at(packet, 4))?;
         let place = parties.clone();
         with_database(db.clone(), move |store| {
             let Some(mut state) = store.select(&account, id).map_err(io::Error::other)? else {
@@ -701,7 +711,8 @@ impl Visit {
                 lifetimes: crate::inventory::lifetimes::Lifetimes::new(ended),
                 requests: Default::default(),
                 purse: crate::handlers::coins::Purse::new(coins),
-                questions: Default::default(),
+                tooltips: Allowance::new(60.0, 20.0),
+                name_questions: Allowance::new(10.0, 1.0),
                 notices: Default::default(),
                 clock: store.clock(),
                 startable: None,
@@ -1210,7 +1221,7 @@ impl Visit {
                 frame(opcode::S_RETURN_TO_LOBBY, &[])?,
             ]),
             opcode::C_SET_VISIBLE_RANGE if self.entered() && packet.len() >= 8 => {
-                if let Ok(range) = i32::read(packet, &mut 4) {
+                if let Ok(range) = i32::read(packet, &mut Cursor::at(packet, 4)) {
                     tracing::debug!(target: "world", "C_SET_VISIBLE_RANGE range={range}");
                 }
                 self.online.lock().reconcile(self.character().Id, true)?;

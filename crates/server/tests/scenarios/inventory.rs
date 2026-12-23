@@ -1392,11 +1392,21 @@ async fn an_item_linked_in_the_chat_can_be_looked_at() {
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path().join("test.db");
     let db = empty_inventory_fixture(&path);
+    let clara = C_CREATE_USER {
+        Name: "Clara".into(),
+        ..Default::default()
+    };
+    assert!(db.lock().create("third", &clara).unwrap());
     rusqlite::Connection::open(&path)
         .unwrap()
         .execute_batch(
             "INSERT INTO inventory_items(db_id,character_id,item_id,container,slot,amount,enchant,soulbound)
-             VALUES (100,1,299001,0,0,1,7,1),(101,1,299001,0,1,1,0,0),(200,2,299001,0,0,1,0,0);",
+             VALUES (100,1,299001,0,0,1,7,1),(101,1,299001,0,1,1,0,0),(102,1,299001,0,2,1,2,0),
+                    (103,1,299001,0,3,1,3,0),(200,2,299001,0,0,1,0,0);
+             INSERT INTO guilds(id, name, name_key, leader_id, founded)
+             VALUES (9, 'Linkers', 'linkers', 1, 0);
+             INSERT INTO guild_ranks(guild_id, id, name) VALUES (9, 1, 'Master');
+             INSERT INTO guild_members(character_id, guild_id, rank_id) VALUES (1,9,1),(2,9,1);",
         )
         .unwrap();
     std::fs::write(
@@ -1405,10 +1415,11 @@ async fn an_item_linked_in_the_chat_can_be_looked_at() {
     )
     .unwrap();
     let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
-    let (address, server) = host_test_world(db.clone(), catalog, None, 2).await;
+    let (address, server) = host_test_world(db.clone(), catalog, None, 4).await;
     let mut alice = TestClient::connect(address, "first", 1).await;
     let mut boris = TestClient::connect(address, "second", 2).await;
-    alice.expect(opcode::S_SPAWN_USER).await;
+    let clara = TestClient::connect(address, "third", 3).await;
+    alice.frames_so_far().await;
     let look = |item: u64| C_SHOW_ITEM_TOOLTIP_EX {
         Type: 20,
         DbId: item,
@@ -1430,7 +1441,7 @@ async fn an_item_linked_in_the_chat_can_be_looked_at() {
     alice.receive_next::<S_CHAT>().await;
     boris.send(look(101)).await;
     // What Alice links where Boris does not read it stays closed to Boris.
-    for elsewhere in ["Alice", "Nobody"] {
+    for elsewhere in ["Alice", "Nobody", "Clara"] {
         alice
             .send(C_WHISPER {
                 Target: elsewhere.into(),
@@ -1438,12 +1449,6 @@ async fn an_item_linked_in_the_chat_can_be_looked_at() {
             })
             .await;
     }
-    alice
-        .send(C_CHAT {
-            Channel: 1,
-            Message: link(101),
-        })
-        .await;
     alice.frames_so_far().await;
     boris.send(look(101)).await;
     alice
@@ -1463,12 +1468,34 @@ async fn an_item_linked_in_the_chat_can_be_looked_at() {
         (true, "Alice")
     );
     assert_eq!(shown.OwnerId, player_game_id(1));
+    // Guild and party read links as well.
+    form_party(&mut alice, &mut boris, "Boris").await;
+    for (channel, item, enchant) in [(2, 102, 2), (1, 103, 3)] {
+        alice
+            .send(C_CHAT {
+                Channel: channel,
+                Message: link(item),
+            })
+            .await;
+        while boris.receive_next::<S_CHAT>().await.Channel != channel {}
+        boris.send(look(item)).await;
+        let shown = boris.receive_next::<S_SHOW_ITEM_TOOLTIP>().await;
+        assert_eq!((shown.DbId, shown.Enchant), (item, enchant));
+    }
     // Once it is gone, so is the tooltip.
     assert!(db.lock().remove_inventory_amount(1, 0, 1).unwrap());
     boris.send(look(100)).await;
     boris.send(look(200)).await;
     let shown = boris.receive_next::<S_SHOW_ITEM_TOOLTIP>().await;
     assert_eq!(shown.DbId, 200);
-    drop((alice, boris));
+    // The chat that showed the link is gone with a logout.
+    drop(boris);
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let mut boris = TestClient::connect(address, "second", 2).await;
+    boris.send(look(103)).await;
+    boris.send(look(200)).await;
+    let shown = boris.receive_next::<S_SHOW_ITEM_TOOLTIP>().await;
+    assert_eq!(shown.DbId, 200);
+    drop((alice, boris, clara));
     server.await.unwrap();
 }

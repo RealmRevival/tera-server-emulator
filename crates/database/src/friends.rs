@@ -502,6 +502,31 @@ mod tests {
     }
 
     #[test]
+    fn friends_guild_mates_and_blocked_players_are_known() {
+        let mut db = store();
+        let known = |db: &Store| {
+            let known = (0..7).filter(|&id| db.knows(1, id).unwrap());
+            Vec::from_iter(known)
+        };
+        assert!(known(&db).is_empty());
+        db.ask_friend(1, "Boris", "", &LIMITS, 0).unwrap();
+        db.block_user(1, "clara").unwrap();
+        db.connection
+            .execute_batch(
+                "INSERT INTO guilds(id, name, name_key, leader_id, founded)
+                 VALUES (9, 'Mates', 'mates', 4, 0), (8, 'Others', 'others', 5, 0);
+                 INSERT INTO guild_ranks(guild_id, id, name) VALUES (9, 1, 'M'), (8, 1, 'M');
+                 INSERT INTO guild_members(character_id, guild_id, rank_id)
+                 VALUES (1, 9, 1), (4, 9, 1), (5, 8, 1);",
+            )
+            .unwrap();
+        // A character in a guild knows itself through it.
+        assert_eq!(known(&db), [1, 2, 3, 4]);
+        // Nobody learns that they are blocked.
+        assert!(!db.knows(3, 1).unwrap());
+    }
+
+    #[test]
     fn friends_saved_before_requests_existed_stay_friends() {
         let mut db = store();
         db.connection

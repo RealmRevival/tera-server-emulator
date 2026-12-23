@@ -88,6 +88,12 @@ impl Rolls {
         self.queues.contains_key(&group)
     }
 
+    /// Whether `group` rolls for a drop of the kind `item`, now or later.
+    fn offers(&self, group: u64, item: u32) -> bool {
+        let mut rolls = self.queues.get(&group).into_iter().flatten();
+        rolls.any(|roll| roll.drop.item_id == item)
+    }
+
     /// Whether `player` can still win the roll shown to `group`. Who passed or only watches
     /// cannot.
     pub(super) fn takes_part(&self, group: u64, player: i32) -> bool {
@@ -111,6 +117,12 @@ pub(super) fn notice(player: &Player, name: &str, params: &[(&str, &str)]) -> io
 }
 
 impl Directory {
+    /// Whether the party of `player` rolls for a drop of the kind `item`.
+    pub(crate) fn rolls_for(&self, player: i32, item: u32) -> bool {
+        self.group(player)
+            .is_some_and(|group| self.rolls.offers(group, item))
+    }
+
     /// Starts a roll for `drop` among the members `near` it, of whom `rolling` take part. A
     /// party that already rolls hears how many drops wait.
     pub(super) fn start_roll(

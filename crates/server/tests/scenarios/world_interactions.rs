@@ -469,7 +469,7 @@ async fn the_menu_over_a_name_offers_only_what_works() {
     rusqlite::Connection::open(&path)
         .unwrap()
         .execute_batch(
-            "UPDATE characters SET zone_id=5,x=16320,y=1253,z=-4410 WHERE id=2;
+            "UPDATE characters SET zone_id=7001,x=0,y=0,z=0 WHERE id=2;
              UPDATE characters SET level=40,race=1,gender=1,class=4 WHERE id=3;",
         )
         .unwrap();
@@ -491,7 +491,20 @@ async fn the_menu_over_a_name_offers_only_what_works() {
         (card.Name.clone(), card.PlayerId, card.Type, invitations)
     };
 
-    // Far away, but there: both invitations work.
+    // By number only of players the client knows: nothing about Boris, and nothing about Clara.
+    alice.send(by_id(2, 1)).await;
+    alice.send(by_id(3, 1)).await;
+    let frames = alice.frames_so_far().await;
+    let answered = |frame: &&Vec<u8>| field_u16(frame, 2).unwrap() == S_ANSWER_INTERACTIVE::OPCODE;
+    assert_eq!(frames.iter().filter(answered).count(), 0);
+    // Boris is heard. Far away, but there: both invitations work.
+    boris
+        .send(C_CHAT {
+            Channel: 27,
+            Message: "<FONT>hello</FONT>".into(),
+        })
+        .await;
+    alice.receive_next::<S_CHAT>().await;
     alice.send(by_id(2, 1)).await;
     let card = alice.receive_next::<S_ANSWER_INTERACTIVE>().await;
     assert_eq!(shown(&card), ("Boris".into(), 2, 1, (true, true)));
@@ -501,10 +514,16 @@ async fn the_menu_over_a_name_offers_only_what_works() {
     alice.send(by_id(2, 2)).await;
     let card = alice.receive_next::<S_ANSWER_INTERACTIVE>().await;
     assert_eq!(shown(&card), ("Boris".into(), 2, 2, (false, true)));
-    // Nobody has these numbers and this name, so the next answer is about Clara, who is offline.
-    for nobody in [0, 99, u32::MAX] {
-        alice.send(by_id(nobody, 1)).await;
-    }
+    // Nobody has this number and this name, so the next answer is about Clara, who is offline and
+    // whom Alice blocks.
+    alice
+        .send(C_BLOCK_USER {
+            Name: "Clara".into(),
+            ServerId: 2800,
+        })
+        .await;
+    alice.receive_next::<S_USER_BLOCK_LIST>().await;
+    alice.send(by_id(u32::MAX, 1)).await;
     alice.send(by_name("Nobody")).await;
     alice.send(by_id(3, 1)).await;
     alice.send(by_name("clara")).await;
@@ -518,11 +537,11 @@ async fn the_menu_over_a_name_offers_only_what_works() {
         alice.send(by_id(3, 1)).await;
     }
     let frames = alice.frames_so_far().await;
-    let answers = frames
-        .iter()
-        .filter(|frame| field_u16(frame, 2).unwrap() == S_ANSWER_INTERACTIVE::OPCODE)
-        .count();
-    assert!((1..200).contains(&answers), "{answers}");
+    let answers = frames.iter().filter(answered).count();
+    assert!((1..20).contains(&answers), "{answers}");
+    // Tooltips have a limit of their own.
+    alice.send(C_REQUEST_NONDB_ITEM_INFO::default()).await;
+    alice.receive_next::<S_REPLY_NONDB_ITEM_INFO>().await;
     drop((alice, boris));
     server.await.unwrap();
 }
@@ -761,11 +780,17 @@ async fn party_board_lists_searches_and_carries_applications() {
 async fn party_dice_rolls_give_a_rare_drop_to_the_highest_roll() {
     let temp = tempfile::tempdir().unwrap();
     let db = test_store(&temp.path().join("test.db"));
-    put(
-        &temp,
-        "item_metadata.json",
-        r#"{"equipment":{},"categories":{},"cooldowns":{},"rare_grades":{"5000":3}}"#,
-    );
+    std::fs::write(
+        temp.path().join("item_metadata.json"),
+        r#"{"equipment":{},"categories":{},"cooldowns":{},"rare_grades":{"5000":3},
+            "unidentified":{"5000":3},"option_pools":{"5000":[1]},"identified_drops":[5000]}"#,
+    )
+    .unwrap();
+    std::fs::write(
+        temp.path().join("passivity_pools.json"),
+        r#"[{"Id":1,"Passivities":[11,12]}]"#,
+    )
+    .unwrap();
     let catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
     let (address, server) = host_test_world(db, Arc::new(catalog), None, 2).await;
     let mut alice = TestClient::connect(address, "first", 1).await;
@@ -780,6 +805,14 @@ async fn party_dice_rolls_give_a_rare_drop_to_the_highest_roll() {
         })
         .await;
     boris.receive_next::<S_PARTY_LOOTING_METHOD>().await;
+    // From a merchant or a box it comes unidentified.
+    let about = C_REQUEST_NONDB_ITEM_INFO {
+        ItemId: 5000,
+        ..Default::default()
+    };
+    boris.send(about.clone()).await;
+    let told = boris.receive_next::<S_REPLY_NONDB_ITEM_INFO>().await;
+    assert_eq!(told.Enigma, 3);
 
     alice
         .send(C_CHAT {
@@ -800,6 +833,10 @@ async fn party_dice_rolls_give_a_rare_drop_to_the_highest_roll() {
         boris.receive_next::<S_ASK_BIDDING_RARE_ITEM>().await.Index,
         ask.Index
     );
+    // As a drop it does not, and the party rolls for a drop.
+    boris.send(about).await;
+    let told = boris.receive_next::<S_REPLY_NONDB_ITEM_INFO>().await;
+    assert_eq!(told.Enigma, 0);
 
     alice
         .send(C_TRY_ITEM_BIDDING {
