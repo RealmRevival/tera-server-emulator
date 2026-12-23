@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! Goes into the last dungeons by their teleportals, to the last boss, and out again.
 
-use super::*;
+use super::{walker::Place, *};
 
 fn npc(hunting_zone_id: u16, template_id: u32) -> QuestNpc {
     QuestNpc {
@@ -11,8 +11,13 @@ fn npc(hunting_zone_id: u16, template_id: u32) -> QuestNpc {
 }
 
 impl Walker {
-    /// Takes the first way that the teleportal `portal` offers.
+    /// Takes the first way that the teleportal `portal` offers. Returns the map it leads to.
     async fn ride(&mut self, portal: QuestNpc) -> Result<i32, String> {
+        self.ride_to(portal, 1).await
+    }
+
+    /// Takes the way at `place` in the list of the teleportal `portal`.
+    async fn ride_to(&mut self, portal: QuestNpc, place: u32) -> Result<i32, String> {
         let before = self.visit.location().0;
         // An event may have brought it, and then no list of places knows it.
         let actor = match self.find(portal) {
@@ -22,12 +27,21 @@ impl Walker {
             }
             None => self.approach(portal).await?,
         };
-        let before = self.visit.location().0;
+        // Some lead to another place of the same map. Whoever a dungeon refuses is put beside
+        // its entrance, which is no ride.
+        let (map, from) = self.visit.location();
+        let rode = |(now, xyz): Place| {
+            let far = from
+                .iter()
+                .zip(xyz)
+                .any(|(from, to)| (from - to).abs() > 1_000.0);
+            now != map || far
+        };
         self.contact(actor).await;
         // Its menu, then the list of places.
-        for _ in 0..3 {
+        for index in [1, place, place] {
             self.settle().await;
-            if self.visit.location().0 != before {
+            if rode(self.visit.location()) {
                 break;
             }
             let Some(page) = self.dialog.take() else {
@@ -35,15 +49,15 @@ impl Walker {
             };
             let choice = C_DIALOG {
                 Id: page.Id,
-                Index: 1,
+                Index: index,
                 ..Default::default()
             };
             self.say(opcode::C_DIALOG, &choice.encode().unwrap()).await;
         }
         self.settle().await;
-        let now = self.visit.location().0;
+        let now = self.visit.location();
         let reason = self.chat.last().cloned().unwrap_or_default();
-        (now != before).then_some(now).ok_or_else(|| {
+        rode(now).then_some(now.0).ok_or_else(|| {
             let (zone, id) = (portal.hunting_zone_id, portal.template_id);
             format!("{zone}:{id} leads nowhere: {reason}")
         })
@@ -165,4 +179,62 @@ fn the_hall_of_the_argon_queen_can_be_entered_cleared_and_left() {
         assert_eq!(walker.blocks, [""; 0]);
         walker.walked(HALL);
     });
+}
+
+/// Both Ice Thrones: by the teleportal outside to the start, to Kethro, by the one that his death
+/// brings to Hellen, and out by the one that hers brings.
+#[test]
+#[ignore = "requires a local GF catalog"]
+fn the_ice_thrones_can_be_entered_cleared_and_left() {
+    const OUTSIDE: i32 = 7012;
+    let catalog = load_catalog();
+    let mut places = placements(&catalog);
+    for throne in [3109, 3209] {
+        // An event brings Kethro, and no list of places knows such NPCs.
+        let kethro = (i32::from(throne), [11_266.0, 160_242.0, 3_699.0]);
+        places.insert(npc(throne, 1_000), vec![kethro]);
+    }
+    let places = Arc::new(places);
+    // The place in the list of the teleportal, the enchant that is too little and the one that does.
+    for (throne, place, too_low, enough) in [(3109, 1, 5, 6), (3209, 2, 7, 8)] {
+        let maps = Arc::new(BTreeSet::from([throne, OUTSIDE, 7031]));
+        let (catalog, ways) = (catalog.clone(), (places.clone(), maps));
+        let dir = tempfile::tempdir().unwrap();
+        run(async move {
+            let own = |template| npc(throne as u16, template);
+            let gate = npc(34, 40_200);
+            let mut walker = gear::dressed(&catalog, ways, dir.path(), (0, 70, too_low)).await;
+            assert!(walker.ride_to(gate, place).await.is_err(), "{throne}");
+            assert_eq!(walker.visit.location().0, OUTSIDE);
+            walker.enchant_all(enough).await;
+            assert_eq!(walker.ride_to(gate, place).await, Ok(throne));
+            let start = tera_assets::dungeon_place(throne).unwrap().start.unwrap().0;
+            assert_eq!(walker.visit.location().1, start);
+            let coins = walker.visit.purse.coins.amount;
+
+            assert!(walker.find(own(1_501)).is_some(), "the way back");
+            walker.simulate(2, |_| false).await;
+            assert!(walker.find(own(1_503)).is_none(), "Kethro lives");
+            assert_eq!(walker.ride(own(1_502)).await, Ok(throne));
+            assert_eq!(walker.visit.location().1, [11_255.0, 159_500.0, 3_700.0]);
+            assert!(walker.find(own(1_000)).is_some(), "Kethro waits");
+            walker.kill(own(1_000)).await.unwrap();
+            walker.simulate(3, |_| false).await;
+            assert!(walker.find(own(1_502)).is_none(), "Kethro is dead");
+
+            walker.go((throne, start)).await.unwrap();
+            walker.simulate(2, |_| false).await;
+            assert_eq!(walker.ride(own(1_503)).await, Ok(throne));
+            assert_eq!(walker.visit.location().1, [6_301.0, 164_058.0, 4_243.0]);
+            walker.kill(own(2_000)).await.unwrap();
+            walker.simulate(3, |_| false).await;
+            let price = catalog.adventure_coins.price(throne);
+            assert_eq!(walker.visit.purse.coins.amount, coins - price);
+            // The way out that Hellen's death brings, and not the one at the entrance.
+            let beside = walker.find(own(1_501)).expect("the way out").1;
+            assert!((beside[0] - 4_314.0).abs() < 50.0, "{beside:?}");
+            assert_eq!(walker.ride(own(1_501)).await, Ok(OUTSIDE));
+            assert_eq!(walker.blocks, [""; 0], "{throne}");
+        });
+    }
 }
