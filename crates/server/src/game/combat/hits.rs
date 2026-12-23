@@ -913,6 +913,7 @@ pub(super) async fn resolve_skill_hits(
     }
     if landed {
         frames.extend(visit.restore_on_hit(&restores, &struck_ids, cast)?);
+        frames.extend(visit.hp_on_hit(&catalog, skill_categories, &struck_ids, cast)?);
         for cut in &cooldown_cuts {
             // Every struck target counts, unless the passivity has to rest.
             let times = struck_sizes
@@ -1155,6 +1156,45 @@ pub(super) fn boss_gauge_stack(
 }
 
 impl Visit {
+    /// Gives, or takes, the HP that running abnormalities name for a strike of a skill with
+    /// `categories` (effect 151). The `struck` share it, and it never kills.
+    fn hp_on_hit(
+        &mut self,
+        catalog: &RuntimeCatalog,
+        categories: &[i32],
+        struck: &[u64],
+        action: Option<u32>,
+    ) -> io::Result<Vec<Vec<u8>>> {
+        let mut vitals = self.vitals();
+        let before = vitals.hp;
+        if before <= 0 || struck.is_empty() {
+            return Ok(Vec::new());
+        }
+        for (id, _) in self.active_abnormalities() {
+            let Some(once) = tera_assets::abnormality_hp_on_hit(id) else {
+                continue;
+            };
+            let share: f64 = crate::skill_effects::running(catalog, id, 1)
+                .map(|effect| effect.hp_on_hit(categories, vitals.max_hp))
+                .sum();
+            if share == 0.0 {
+                continue;
+            }
+            // Numbers of abnormalities and passivities do not meet in this list: those here are
+            // negative.
+            let key = -(id as i32);
+            let new = struck
+                .iter()
+                .filter(|&&target| self.combat.may_judge(key, once, action, target));
+            let change = share * new.count() as f64 / struck.len() as f64;
+            vitals.hp = (vitals.hp + change.round() as i64).clamp(1, vitals.max_hp.max(before));
+        }
+        if vitals.hp == before {
+            return Ok(Vec::new());
+        }
+        self.apply_vitals(vitals)
+    }
+
     /// Gives back the HP and MP `restores` promise for the `struck` targets of a landed hit.
     fn restore_on_hit(
         &mut self,

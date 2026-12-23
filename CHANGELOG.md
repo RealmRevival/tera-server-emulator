@@ -23,6 +23,7 @@ All notable changes to the TERA emulator. The format follows [Keep a Changelog](
 ### Changed
 - Custom catalogs have to be rebuilt; the launcher rebuilds the default one.
 - The server needs far less time when many maps and dungeons are open.
+- Charge skills of the Berserker (Thunder Strike, Cyclone, Vampiric Blow) and the Archer (Radiant Arrow, Penetrating Arrow) now halve the run speed of their caster while held, from rank III on. The glyphs Slick Thunder Strike, Slick Radiant Arrow and Slick Penetrating Arrow lift that.
 
 ### Fixed
 - "Reset all instances" no longer gives back the dungeon entries of the day.
@@ -37,6 +38,7 @@ All notable changes to the TERA emulator. The format follows [Keep a Changelog](
 - Kelsaik in "Sikander's Bane" (level 54) strikes with the skill the quest waits for, so the main story can be played to its end with every class.
 - Dying in a story dungeon that several players share no longer leaves the quest waiting for a scene that has been played ("Visions of Destiny", "Sikander's Bane"). Tasks outside a dungeon are no longer repeated, which had made one side quest impossible to finish.
 - The next quest of the main story begins with a full quest log, too. When another quest has to wait for room, the game says so.
+- Glyphs that lower the damage taken while casting, and glyphs that give HP for a follow-up skill, work.
 
 ## [0.5.1-alpha] - 2026-12-23
 

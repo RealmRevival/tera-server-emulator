@@ -153,6 +153,23 @@ pub fn own_resource(template_id: u32, skill_id: u32) -> Option<f64> {
         .copied()
 }
 
+/// The abnormality that the charge `skill_id` puts on its caster as long as it is held
+/// (`combat/skills/charge_abnormalities.tsv`).
+pub fn charge_abnormality(template_id: u32, skill_id: u32) -> Option<u32> {
+    static TABLE: OnceLock<HashMap<(i32, u32), u32>> = OnceLock::new();
+    TABLE
+        .get_or_init(|| {
+            let mut table = HashMap::new();
+            for row in rows(crate::tables::SKILL_CHARGE_ABNORMALITIES) {
+                let charges = ids::<u32>(&row, 2);
+                table.extend(charges.map(|skill| ((row.get(0), skill), row.get(1))));
+            }
+            table
+        })
+        .get(&key_of(template_id, skill_id))
+        .copied()
+}
+
 /// Factor on the critical chance of one targeting: its own
 /// (`combat/skills/targeting_critical_rates.tsv`), else that of the skill
 /// (`combat/skills/critical_rates.tsv`), else 1.

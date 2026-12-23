@@ -244,6 +244,12 @@ fn apply_cast_abnormalities(
         ..
     } = cast;
     let categories = skill_info.map_or(&[][..], |skill| skill.categories.as_slice());
+    if let Some(slowed) = tera_assets::charge_abnormality(cast.template_id, player_skill_id)
+        && !catalog.passive_unhindered_charge(&visit.active_passivity_ids(), categories)
+        && let Some(duration) = catalog.abnormality_duration(slowed)
+    {
+        frames.extend(visit.apply_abnormality(slowed, duration)?);
+    }
     for buff in skill_info
         .map_or(&[][..], |s| s.self_abnormalities.as_slice())
         .iter()
@@ -281,7 +287,13 @@ fn apply_cast_abnormalities(
         && !skill.categories.is_empty()
     {
         let passivities = visit.active_passivity_ids();
-        let triggers = catalog.passive_skill_abnormality_triggers(&passivities, &skill.categories);
+        let mut triggers =
+            catalog.passive_skill_abnormality_triggers(&passivities, &skill.categories);
+        let vitals = visit.vitals();
+        let own_hp = vitals.hp as f64 / vitals.max_hp.max(1) as f64;
+        triggers.retain(|trigger| {
+            trigger.condition != 35 || own_hp >= f64::from(trigger.condition_value)
+        });
         let mut roll = crate::damage::SplitMix(
             (u64::from(action_id) << 32) ^ u64::from(player_skill_id) ^ visit.game_id(),
         );

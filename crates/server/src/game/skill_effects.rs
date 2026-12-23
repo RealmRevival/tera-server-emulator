@@ -4,6 +4,7 @@
 //! | Type | Effect | Several abnormalities |
 //! |---|---|---|
 //! | 104 | damage taken | multiply |
+//! | 151 | HP of the holder with each struck target | each for itself |
 //! | 105 | healing received | multiply, bounded by the range of each |
 //! | 162 | damage dealt | shares (`value − 1`) add up; a range rolls a factor per hit |
 //! | 167 | critical chance | method 2 adds points, method 3 adds shares |
@@ -58,6 +59,19 @@ pub fn running(
 }
 
 impl RunningEffect {
+    /// HP that somebody with `max_hp` gets, or loses, for a strike of a skill with `categories`
+    /// (151). The struck targets share it.
+    pub fn hp_on_hit(&self, categories: &[i32], max_hp: i64) -> f64 {
+        if self.effect.kind != 151 || !self.covers(categories) {
+            return 0.0;
+        }
+        let value = f64::from(self.effect.value) * f64::from(self.stacks.max(1));
+        match self.effect.method {
+            3 => (value - 1.0) * max_hp as f64,
+            _ => value,
+        }
+    }
+
     /// The skill has to carry every category; `9999` stands for all skills.
     fn covers(&self, categories: &[i32]) -> bool {
         self.categories

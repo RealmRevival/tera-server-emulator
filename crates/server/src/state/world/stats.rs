@@ -29,6 +29,16 @@ impl Visit {
         (multiplier * skill).max(0.25) as f32
     }
 
+    /// Multiplier on the damage the character takes while it plays `skill`.
+    pub(crate) fn damage_while_casting(&self, skill: u32) -> f64 {
+        let skill = self.catalog.combat.player_skill(self.template_id(), skill);
+        skill.map_or(1.0, |skill| {
+            let passivities = self.active_passivity_ids();
+            let catalog = &self.catalog;
+            catalog.passive_damage_while_casting(&passivities, &skill.categories)
+        })
+    }
+
     /// What passivities make of the reach of a skill with `categories`.
     pub(crate) fn skill_reach(&self, categories: &[i32]) -> tera_datacenter::SkillReach {
         self.catalog

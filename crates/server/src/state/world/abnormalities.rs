@@ -681,7 +681,12 @@ impl Visit {
                 .into_iter()
                 .map(|id| (later, id)),
         );
-        self.cancel_abnormalities_by_skill(CancelCondition::SkillEnded, &skill.categories)
+        let mut frames =
+            self.cancel_abnormalities_by_skill(CancelCondition::SkillEnded, &skill.categories)?;
+        if let Some(slowed) = tera_assets::charge_abnormality(self.template_id(), skill_id) {
+            frames.extend(self.end_abnormalities(|id| id == slowed)?);
+        }
+        Ok(frames)
     }
 
     /// Ends the abnormalities that do not last into combat, or not beyond it. Passivities may

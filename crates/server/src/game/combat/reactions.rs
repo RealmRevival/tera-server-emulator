@@ -22,6 +22,7 @@ impl Visit {
     /// Starts `active` and tells other actors, whose hits may interrupt it.
     pub(super) fn begin_action(&mut self, active: ActiveSkill, gets_up: bool) {
         let action = PlayerAction {
+            damage_rate: self.damage_while_casting(skill_template(active.skill_id)),
             skill_id: active.skill_id,
             action_id: active.action_id,
             started: active.started_at.into_std(),

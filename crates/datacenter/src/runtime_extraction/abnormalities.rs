@@ -338,6 +338,7 @@ impl Abnormality {
             ) => true,
             Some(Effect::CritChance) => matches!(method, 2 | 3),
             Some(Effect::SkillMpCost) => true,
+            Some(Effect::HpOnHit) => matches!(method, 2 | 3),
             Some(Effect::SkillStaminaCost) => method == 2,
             Some(Effect::StrikeFromBehind) => (0..=2).contains(&method),
             _ => false,

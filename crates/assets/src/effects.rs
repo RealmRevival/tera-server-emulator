@@ -63,6 +63,8 @@ pub enum AbnormalityEffectType {
     HealReceived = 105,
     /// Multiplies the damage a block of the holder absorbs (`method` 3).
     BlockValue = 113,
+    /// HP of the holder with each target that a skill in `bySkillCategory` strikes.
+    HpOnHit = 151,
     /// Multiplies the damage the holder deals (`method` 3), e.g. potions of power and glyphs.
     DamageDealtMultiplier = 162,
     /// Critical chance of the holder's hits: `method` 2 adds, 3 is a share.
@@ -184,6 +186,7 @@ impl AbnormalityEffectType {
         Self::DamageTaken,
         Self::HealReceived,
         Self::BlockValue,
+        Self::HpOnHit,
         Self::DamageDealtMultiplier,
         Self::CritChance,
         Self::LinkedCooldownReset,
@@ -261,6 +264,7 @@ impl AbnormalityEffectType {
             104 => Some(Self::DamageTaken),
             105 => Some(Self::HealReceived),
             113 => Some(Self::BlockValue),
+            151 => Some(Self::HpOnHit),
             162 => Some(Self::DamageDealtMultiplier),
             167 => Some(Self::CritChance),
             169 => Some(Self::LinkedCooldownReset),
@@ -344,6 +348,7 @@ impl AbnormalityEffectType {
             Self::DamageTaken => "DamageTaken",
             Self::HealReceived => "HealReceived",
             Self::BlockValue => "BlockValue",
+            Self::HpOnHit => "HpOnHit",
             Self::DamageDealtMultiplier => "DamageDealtMultiplier",
             Self::CritChance => "CritChance",
             Self::LinkedCooldownReset => "LinkedCooldownReset",
@@ -461,6 +466,7 @@ impl AbnormalityEffectType {
                 | Self::SkillCooldownReset
                 | Self::ManaBarrier
                 | Self::ChargeBoost
+                | Self::HpOnHit
         )
     }
 }
@@ -498,6 +504,8 @@ pub enum PassivityEffectType {
     SkillCooldownScale = 71,
     SkillMpCostDelta = 72,
     SkillHpCostScale = 73,
+    /// Changes the damage taken while the skill runs.
+    DamageWhileCasting = 75,
     SkillCooldownReset = 76,
     /// Multiplies skill reach/radius for matching skill categories.
     SkillRangeScale = 77,
@@ -576,6 +584,8 @@ pub enum PassivityEffectType {
     /// Units added to the reach of the skill.
     SkillRangeAdded = 217,
     SkillSpeedScale = 218,
+    /// The skill does not slow its caster while it charges.
+    UnhinderedCharge = 219,
     /// Speeds up the charging of the skill.
     SkillChargeSpeed = 220,
     /// Changes the HP the skill costs.
@@ -626,6 +636,7 @@ impl PassivityEffectType {
         Self::SkillCooldownScale,
         Self::SkillMpCostDelta,
         Self::SkillHpCostScale,
+        Self::DamageWhileCasting,
         Self::SkillCooldownReset,
         Self::SkillRangeScale,
         Self::SkillStaminaCostDelta,
@@ -675,6 +686,7 @@ impl PassivityEffectType {
         Self::LockOnTargets,
         Self::SkillRangeAdded,
         Self::SkillSpeedScale,
+        Self::UnhinderedCharge,
         Self::SkillChargeSpeed,
         Self::ChargeHpCost,
         Self::AbnormalityOnCrit,
@@ -718,6 +730,7 @@ impl PassivityEffectType {
             71 => Some(Self::SkillCooldownScale),
             72 => Some(Self::SkillMpCostDelta),
             73 => Some(Self::SkillHpCostScale),
+            75 => Some(Self::DamageWhileCasting),
             76 => Some(Self::SkillCooldownReset),
             77 => Some(Self::SkillRangeScale),
             82 => Some(Self::SkillStaminaCostDelta),
@@ -767,6 +780,7 @@ impl PassivityEffectType {
             216 => Some(Self::LockOnTargets),
             217 => Some(Self::SkillRangeAdded),
             218 => Some(Self::SkillSpeedScale),
+            219 => Some(Self::UnhinderedCharge),
             220 => Some(Self::SkillChargeSpeed),
             221 => Some(Self::ChargeHpCost),
             224 => Some(Self::AbnormalityOnCrit),
@@ -816,6 +830,7 @@ impl PassivityEffectType {
             Self::SkillCooldownScale => "SkillCooldownScale",
             Self::SkillMpCostDelta => "SkillMpCostDelta",
             Self::SkillHpCostScale => "SkillHpCostScale",
+            Self::DamageWhileCasting => "DamageWhileCasting",
             Self::SkillCooldownReset => "SkillCooldownReset",
             Self::SkillRangeScale => "SkillRangeScale",
             Self::SkillStaminaCostDelta => "SkillStaminaCostDelta",
@@ -865,6 +880,7 @@ impl PassivityEffectType {
             Self::LockOnTargets => "LockOnTargets",
             Self::SkillRangeAdded => "SkillRangeAdded",
             Self::SkillSpeedScale => "SkillSpeedScale",
+            Self::UnhinderedCharge => "UnhinderedCharge",
             Self::SkillChargeSpeed => "SkillChargeSpeed",
             Self::ChargeHpCost => "ChargeHpCost",
             Self::AbnormalityOnCrit => "AbnormalityOnCrit",
@@ -977,6 +993,8 @@ impl PassivityEffectType {
                 | Self::SkillChargeSpeed
                 | Self::ChargeHpCost
                 | Self::StaminaOnHitScale
+                | Self::DamageWhileCasting
+                | Self::UnhinderedCharge
         )
     }
 }

@@ -51,6 +51,21 @@ pub const STAGGER: i32 = 1;
 pub const KNOCKDOWN: i32 = 2;
 pub const AIRBORNE: i32 = 5;
 
+/// Whether abnormality `id` changes the HP of its holder with the hits of a skill (effect 151), and
+/// then whether each target counts once for a use of the skill
+/// (`combat/abnormality_hp_on_hit.tsv`).
+pub fn abnormality_hp_on_hit(id: u32) -> Option<bool> {
+    static TABLE: OnceLock<HashMap<u32, bool>> = OnceLock::new();
+    TABLE
+        .get_or_init(|| {
+            rows(crate::tables::ABNORMALITY_HP_ON_HIT)
+                .map(|row| (row.get(0), row.get::<u8>(1) != 0))
+                .collect()
+        })
+        .get(&id)
+        .copied()
+}
+
 /// How an abnormality stacks, refreshes and ends (`combat/abnormality_rules.tsv`).
 #[derive(Clone, Debug, PartialEq)]
 pub struct AbnormalityRule {
