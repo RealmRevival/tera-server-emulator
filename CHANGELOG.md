@@ -69,6 +69,7 @@ All notable changes to the TERA emulator. The format follows [Keep a Changelog](
 - The bosses of two more dungeons appear (3037 and 9710).
 - Monsters strike from as far away as their size allows: large ones no longer stand idle over a player at their feet, and small ones no longer strike from far away. Grenades and other aimed attacks land where the target stood.
 - Monsters are whole again when a fight is over and cannot be hit on their way home. Only some bosses, most of them from level 60 on, keep their wounds for the next try.
+- Flight masters stand in 17 more towns, among them Tralion, Acarum, Popolion and Chebika. A Pegasus led there, but nobody flew back.
 
 ## [0.5.1-alpha] - 2026-12-23
 

@@ -4,6 +4,21 @@
 use super::*;
 
 pub(super) type Place = (i32, [f32; 3]);
+
+/// A way the story sends its player on.
+#[derive(Clone, Debug)]
+pub(super) struct Way {
+    /// The quest and its task.
+    pub at: (i32, i32),
+    pub what: String,
+    pub from: Place,
+    pub to: Place,
+    /// `to` is any place in here.
+    pub area: Option<tera_datacenter::QuestArea>,
+    /// The teleport scrolls it carries, how many, and where they lead.
+    pub scrolls: Vec<(u32, u32, Place)>,
+}
+
 /// Every place an NPC may stand, by template.
 pub(super) type Placements = HashMap<QuestNpc, Vec<Place>>;
 
@@ -26,6 +41,13 @@ pub(super) struct Walker {
     pub(super) hunts: Vec<String>,
     pub(super) notes: BTreeSet<String>,
     pub(super) trips: Vec<String>,
+    pub(super) ways: Vec<Way>,
+    /// Whom or what it goes to.
+    pub(super) aim: String,
+    /// It looks around in a dungeon instead of going somewhere.
+    exploring: bool,
+    /// Where it was before that.
+    looked_from: Option<Place>,
     pub(super) levels: Vec<String>,
     pub(super) sales: Vec<String>,
     pub(super) slow: Vec<String>,
@@ -116,6 +138,10 @@ impl Walker {
             hunts: Vec::new(),
             notes: BTreeSet::new(),
             trips: Vec::new(),
+            ways: Vec::new(),
+            aim: String::new(),
+            exploring: false,
+            looked_from: None,
             levels: Vec::new(),
             sales: Vec::new(),
             slow: Vec::new(),
@@ -344,6 +370,23 @@ impl Walker {
         if before.0 == zone && before.1 == xyz {
             return Ok(());
         }
+        if !self.exploring {
+            let from = self.looked_from.take();
+            let bag = self.db.lock().items(1, Container::Inventory).unwrap();
+            let scrolls = bag.iter().filter_map(|held| {
+                let there = ways::scroll(&self.catalog, held.template, before)?;
+                Some((held.template, held.amount, there))
+            });
+            let scrolls = scrolls.collect();
+            self.ways.push(Way {
+                at: self.at,
+                what: self.aim.clone(),
+                from: from.filter(|from| from.0 == before.0).unwrap_or(before),
+                to: (zone, xyz),
+                area: None,
+                scrolls,
+            });
+        }
         let heading = self.visit.heading();
         if before.0 == zone {
             self.visit.set_action_position(xyz, heading);
@@ -377,6 +420,22 @@ impl Walker {
             return Err(format!("map {zone} sent back to {}: {reason}", now.0));
         }
         Ok(())
+    }
+
+    /// Goes into an area.
+    pub(super) async fn go_into(
+        &mut self,
+        area: &tera_datacenter::QuestArea,
+    ) -> Result<(), String> {
+        let Some(point) = area.point_inside() else {
+            return Err(format!("area {} has no inside", area.territory_id));
+        };
+        let known = self.ways.len();
+        let outcome = self.go((area.zone_id, point)).await;
+        if let Some(way) = self.ways.get_mut(known) {
+            way.area = Some(area.clone());
+        }
+        outcome
     }
 
     /// Stays away long enough for a shared dungeon to start over.
@@ -492,6 +551,14 @@ impl Walker {
         spare: Option<QuestNpc>,
         done: impl Fn(&Self) -> bool + Copy,
     ) {
+        let here = self.visit.location();
+        self.looked_from = self.looked_from.or(Some(here));
+        self.exploring = true;
+        self.look_around(spare, done).await;
+        self.exploring = false;
+    }
+
+    async fn look_around(&mut self, spare: Option<QuestNpc>, done: impl Fn(&Self) -> bool + Copy) {
         let catalog = self.catalog.clone();
         let zone = self.visit.location().0;
         let events = catalog.combat.dungeon_events();
@@ -628,6 +695,7 @@ impl Walker {
     /// Goes to a living, visible NPC of this template and names its actor.
     pub(super) async fn approach(&mut self, npc: QuestNpc) -> Result<u64, String> {
         let name = format!("{}:{}", npc.hunting_zone_id, npc.template_id);
+        self.aim.clone_from(&name);
         let places = self.places_of(npc);
         if places.is_empty() {
             return Err(format!("{name} is not placed"));

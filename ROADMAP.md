@@ -19,6 +19,7 @@ Measured on a catalog built from the GF client (format 133) with the server's ow
 
 A test walks all 147 story quests through the server's own handlers (`the_main_story_can_be_played`). It finds no stop for any class ([details](docs/STATUS.md#the-main-story-walked-by-a-test-2026-12-23)).
 
+- [ ] Find the ways the [check of ways](docs/STATUS.md#the-ways-of-the-main-story-2026-12-23) lacks, on the desktop: 3102/6, 4602/10, 5201/9, 5205/2, 5602/5 and the shafts of 3011.
 - [ ] Players who run ahead to the last room of 9012 before task 8 of 4602 send Hasmina away and have to stay outside for three minutes. Find out whether her exit has a condition.
 - [ ] Simulate the fights of the story dungeons with one player of the fitting level in common gear; the walk wins every fight.
 - [ ] Object NPCs whose repeated skill does damage (48 placed ones) stand still, and 33 repeat a skill the catalog does not have.

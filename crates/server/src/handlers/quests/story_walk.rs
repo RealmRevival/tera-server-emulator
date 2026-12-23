@@ -5,7 +5,8 @@
 //! the block and moves the quest on by hand, so one run finds every block of the chain.
 //!
 //! What it does not check:
-//! - ways on foot; a change of map needs somebody or something that leads there, and is listed;
+//! - ways on foot, unless `TERA_STORY_GEOMETRY` names a catalog with terrain, collision and paths
+//!   ([`ways`]); a change of map needs somebody or something that leads there, and is listed;
 //! - fights: nothing hurts the character, one blow kills, and in the open a monster stands up at
 //!   once instead of after its respawn;
 //! - emotes: it reports them to the quest engine instead of sending the client's request;
@@ -24,6 +25,7 @@ use tera_protocol::{field_u16, frame, opcode, packets::*, wire::Packet};
 
 mod tasks;
 mod walker;
+mod ways;
 
 use walker::{Placements, Walker};
 
@@ -234,6 +236,23 @@ fn the_main_story_can_be_played() {
         report("levels", all(|walker| vec![walker.levels.join(" ")])),
     ]
     .concat();
+    let text = match std::env::var_os("TERA_STORY_GEOMETRY") {
+        Some(geometry) => {
+            // A stretch begins where the one before it ends.
+            let mut ways = Vec::new();
+            let mut end = None;
+            for (_, walker) in &stretches {
+                let mut own = walker.ways.clone();
+                if let (Some(first), Some(end)) = (own.first_mut(), end) {
+                    first.from = end;
+                }
+                ways.extend(own);
+                end = Some(walker.visit.location());
+            }
+            text + &ways::judge(std::path::Path::new(&geometry), &catalog, &ways)
+        }
+        None => text,
+    };
     if let Some(path) = std::env::var_os("TERA_STORY_REPORT") {
         std::fs::write(path, &text).unwrap();
     }

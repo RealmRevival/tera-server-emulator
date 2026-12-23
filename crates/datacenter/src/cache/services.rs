@@ -228,6 +228,36 @@ mod tests {
         assert_eq!((empty.duration_ms(), empty.at(0)), (0, None));
     }
 
+    /// Whoever flies to a town finds somebody there who flies it back.
+    #[test]
+    #[ignore = "requires a local GF catalog"]
+    fn gf_every_town_a_pegasus_flies_to_has_a_flight_master() {
+        let dir = std::env::var_os("TERA_TEST_CATALOG")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/game_data"));
+        let mut catalog = RuntimeCatalog::load(&dir).unwrap();
+        catalog.load_embedded_world_content().unwrap();
+        let routes = tera_assets::pegasus_routes();
+        let mut served = std::collections::BTreeSet::new();
+        for (_, spawn) in catalog.combat.all_spawns() {
+            let npc = spawn.npc;
+            if let Some(tera_assets::TravelMenu::Pegasus(menu)) =
+                tera_assets::travel_menu(npc.hunting_zone_id, npc.template_id)
+            {
+                let own = routes.iter().filter(|route| route.menu == menu);
+                served.extend(own.map(|route| route.start_region));
+            }
+        }
+        let towns = catalog.villages();
+        let left: Vec<_> = towns
+            .iter()
+            .filter(|town| routes.iter().any(|route| route.start_region == town.region))
+            .filter(|town| !served.contains(&town.region))
+            .map(|town| town.region)
+            .collect();
+        assert!(left.is_empty(), "nobody flies from {left:?}");
+    }
+
     /// Stepstone Isle and Velika are where new characters set out.
     #[test]
     #[ignore = "requires a local GF catalog"]

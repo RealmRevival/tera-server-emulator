@@ -54,6 +54,7 @@ impl Walker {
     }
 
     pub(super) async fn gather(&mut self, collection: i32) -> Result<(), String> {
+        self.aim = format!("plant {collection}");
         let places = self.catalog.quest_collection(collection).to_vec();
         let here = self.visit.location().0;
         let place = places
@@ -106,6 +107,7 @@ impl Walker {
     }
 
     pub(super) async fn work(&mut self, object: i32) -> Result<(), String> {
+        self.aim = format!("object {object}");
         let Some(work) = self.catalog.work_object(object).cloned() else {
             return Err(format!("object {object} is unknown"));
         };
@@ -237,6 +239,7 @@ impl Walker {
         let catalog = self.catalog.clone();
         let task = catalog.quest(quest).unwrap().task(step).unwrap();
         let place = task.position.map(|at| (at.zone_id, [at.x, at.y, at.z]));
+        self.aim = "goal".into();
         match task.kind() {
             TaskKind::VisitNpc | TaskKind::DeliverWorkSample | TaskKind::Branch => {
                 for npc in task.target_npcs() {
@@ -383,10 +386,7 @@ impl Walker {
             }
             TaskKind::ReachArea => {
                 let area = task.reach_area().unwrap();
-                let Some(point) = area.point_inside() else {
-                    return Err(format!("area {} has no inside", area.territory_id));
-                };
-                self.go((area.zone_id, point)).await
+                self.go_into(area).await
             }
             TaskKind::Escort => {
                 let npc = task.escort_target().unwrap();
@@ -398,7 +398,7 @@ impl Walker {
                 }
                 let area = task.reach_area().unwrap();
                 let point = area.point_inside().ok_or("the goal has no inside")?;
-                self.go((area.zone_id, point)).await?;
+                self.go_into(area).await?;
                 // Over a map load the NPC arrives beside the player, as if it had walked along.
                 let heading = self.visit.heading();
                 let frames = self
@@ -612,10 +612,7 @@ impl Walker {
         let taken = if let Some(npc) = quest.start_npc {
             self.talk(npc, id).await
         } else if let Some(area) = &quest.start_area {
-            match area.point_inside() {
-                Some(point) => self.go((area.zone_id, point)).await,
-                None => Err("the start area has no inside".into()),
-            }
+            self.go_into(area).await
         } else {
             Err("nothing starts it".into())
         };
