@@ -517,6 +517,9 @@ impl Walker {
                 let zone = zone.unwrap_or(self.visit.location().0);
                 self.visit.teleport_to(zone, xyz, heading).unwrap()
             }
+            online::WorkEvent::DungeonClosed(zone) if zone == self.visit.location().0 => {
+                crate::dungeons::leave(db, &mut self.visit).await.unwrap()
+            }
             _ => Vec::new(),
         };
         self.read(frames);

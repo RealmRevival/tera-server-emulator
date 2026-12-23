@@ -330,15 +330,31 @@ async fn a_run_costs_coins_when_its_fight_begins_and_every_clear_ends_one() {
     let clears = |world: &World| world.db.lock().dungeon_clears(1).unwrap();
     assert_eq!(clears(&world), [(LOK, 1)]);
 
-    // Whoever waits for the monster to stand up again pays for the next run.
+    // The monster does not stand up again, however long somebody waits for it.
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    for _ in 0..3 {
+        let frames = swing_until(&mut alice, opcode::S_ACTION_END).await;
+        assert_eq!(told(&frames), []);
+        assert!(all::<S_EACH_SKILL_RESULT>(&frames).is_empty());
+    }
+    assert_eq!((clears(&world), world.entries()), (vec![(LOK, 1)], 1));
+
+    // The next one is there once the dungeon has started over, and that is another run.
+    drop(alice);
+    let world = world.started_again(1).await;
+    let mut alice = world.alice().await;
+    enter(&mut alice).await;
     let frames = swing_until(&mut alice, opcode::S_PLAYER_CHANGE_ACTPOINT).await;
     assert_eq!(told(&frames), [(20, 100)]);
     assert_eq!((clears(&world), world.entries()), (vec![(LOK, 2)], 2));
 
-    // With too few it is out, and the kill counts for nothing.
-    let frames = swing_until(&mut alice, opcode::S_PLAYER_LACK_OF_ACTPOINT).await;
-    assert_eq!(told(&frames), []);
-    assert_eq!(all::<S_LOAD_TOPO>(&frames)[0].Zone, EXIT);
+    // With too few nobody comes in.
+    drop(alice);
+    let world = world.started_again(1).await;
+    let mut alice = world.alice().await;
+    go(&mut alice, LOK, DOOR).await;
+    alice.receive_next::<S_PLAYER_LACK_OF_ACTPOINT>().await;
+    assert_eq!(alice.receive_next::<S_LOAD_TOPO>().await.Zone, EXIT);
     assert_eq!((clears(&world), world.entries()), (vec![(LOK, 2)], 2));
     assert_eq!(world.coins(), 20);
     drop(alice);
@@ -666,27 +682,21 @@ async fn a_stance_brought_along_is_no_fight_of_the_run() {
 
 #[tokio::test]
 async fn after_a_refused_kill_the_next_of_the_swing_counts_nothing_and_the_party_gets_the_drops() {
-    let world = World::with(60, &[(LOK, LAST), (LOK, ASKED)], 1, 2).await;
+    let world = World::with(PRICE, &[(LOK, LAST), (LOK, ASKED)], 1, 2).await;
     let mut alice = world.alice().await;
     let mut boris = world.enter("second", 2).await;
     form_party(&mut alice, &mut boris, "Boris").await;
     enter(&mut alice).await;
     enter(&mut boris).await;
-    // One swing kills both and pays one run.
-    let frames = swing_until(&mut alice, opcode::S_COMPLETE_EVENT_MATCHING_QUEST).await;
-    assert_eq!(told(&frames), [(20, 100)]);
-    assert!(report(&mut alice).await);
-    assert_eq!(world.db.lock().dungeon_clears(1).unwrap(), [(LOK, 1)]);
-    boris.frames_after(&mut alice).await;
-
-    // The next swing kills both again. She cannot pay for the first, and the second is no gift.
-    tokio::time::sleep(Duration::from_millis(500)).await;
+    // Her coins are gone before the fight. One swing kills both: she cannot pay for the first, and
+    // the second is no gift.
+    world.db.lock().add_coins(1, -PRICE).unwrap();
     let frames = swing_until(&mut alice, opcode::S_PLAYER_LACK_OF_ACTPOINT).await;
     assert!(all::<S_COMPLETE_EVENT_MATCHING_QUEST>(&frames).is_empty());
     assert!(all::<S_SPAWN_DROPITEM>(&frames).is_empty());
     arrive(&mut alice).await;
     assert!(!report(&mut alice).await);
-    assert_eq!(world.db.lock().dungeon_clears(1).unwrap(), [(LOK, 1)]);
+    assert!(world.db.lock().dungeon_clears(1).unwrap().is_empty());
     // Both drops lie where the monsters fell and belong to Boris too.
     let mut drops: Vec<S_SPAWN_DROPITEM> = Vec::new();
     while drops.len() < 2 {
@@ -697,8 +707,9 @@ async fn after_a_refused_kill_the_next_of_the_swing_counts_nothing_and_the_party
         let owners: Vec<_> = drop.Owners.iter().map(|owner| owner.PlayerId).collect();
         assert!(owners.contains(&2), "{owners:?}");
     }
-    // Boris shares both kills and can pay for a second run.
-    assert_eq!((world.coins(), world.entries()), (20, 1 + 2));
+    // Boris shares both kills and pays one run for them.
+    assert_eq!((world.coins(), world.entries()), (0, 1));
+    assert_eq!(world.db.lock().dungeon_clears(2).unwrap(), [(LOK, 1)]);
     assert!(all::<S_SPAWN_DROPITEM>(&alice.frames_so_far().await).is_empty());
     drop(alice);
     drop(boris);

@@ -26,6 +26,51 @@ impl Walker {
         bag.into_iter().find(|held| held.template == item)
     }
 
+    /// Buys `goods` in the shop of `merchant`, which its conversation opens.
+    async fn buy(&mut self, merchant: QuestNpc, goods: &[(u32, u32)]) {
+        let actor = self.approach(merchant).await.unwrap();
+        // The shop is one of the lines of its conversation.
+        for index in 1..=4 {
+            self.merge = None;
+            self.contact(actor).await;
+            let page = self.dialog.take().expect("a conversation");
+            let choice = C_DIALOG {
+                Id: page.Id,
+                Index: index,
+                ..Default::default()
+            };
+            self.say(opcode::C_DIALOG, &choice.encode().unwrap()).await;
+            if self.visit.contracts.merchant.is_some() {
+                break;
+            }
+        }
+        let (contract, user) = (self.merge.take().expect("the shop"), self.visit.game_id());
+        let mut requests: Vec<_> = goods
+            .iter()
+            .map(|&(item, amount)| {
+                let adding = C_STORE_BUY_ADD_BASKET {
+                    GameId: user,
+                    ContractId: contract,
+                    ItemId: item,
+                    Amount: amount,
+                };
+                (opcode::C_STORE_BUY_ADD_BASKET, adding.encode().unwrap())
+            })
+            .collect();
+        let buying = C_STORE_COMMIT {
+            GameId: user,
+            ContractId: contract,
+        };
+        requests.push((opcode::C_STORE_COMMIT, buying.encode().unwrap()));
+        for (code, request) in requests {
+            let (db, catalog) = (self.db.clone(), self.catalog.clone());
+            let answer =
+                crate::handlers::merchant::dispatch(db, catalog, &mut self.visit, code, &request)
+                    .await;
+            self.read(answer.unwrap().unwrap_or_default());
+        }
+    }
+
     /// Makes a song by `design` and waits until it is done. Returns what went of `material` and
     /// of the kits.
     async fn craft(&mut self, design: u32, material: u32) -> [i64; 2] {
@@ -141,10 +186,6 @@ fn crafted_mythical_gear_opens_the_way_to_plus_ten() {
     let catalog = load_catalog();
     let places = Arc::new(placements(&catalog));
     assert!(places.contains_key(&SILMAD), "the smith stands");
-    let goods = tera_assets::merchant_items(SILMAD.hunting_zone_id, SILMAD.template_id);
-    for sold in [DESIGNS[0], DESIGNS[1], KIT] {
-        assert!(goods.iter().any(|good| good.item_id == sold), "{sold}");
-    }
     let ways = (places, Arc::new(open_maps(&catalog)));
     let dir = tempfile::tempdir().unwrap();
     run(async move {
@@ -160,9 +201,14 @@ fn crafted_mythical_gear_opens_the_way_to_plus_ten() {
         };
         let sold = walker.db.lock().commit_storefront(1, &[], &[given], 1);
         sold.unwrap();
-        for (item, amount) in [(DESIGNS[0], 1), (DESIGNS[1], 1), (KIT, 1_000)] {
-            walker.db.lock().grant_loot(1, item, amount, 0).unwrap();
+        let goods = [(DESIGNS[0], 1), (DESIGNS[1], 1), (KIT, 400)];
+        let before = walker.db.lock().money(1).unwrap();
+        walker.buy(SILMAD, &goods).await;
+        for (item, amount) in goods {
+            assert_eq!(walker.holds(item), i64::from(amount), "{item}");
         }
+        let paid = before - walker.db.lock().money(1).unwrap();
+        println!("designs and kits for {} gold", paid / 10_000);
         for design in DESIGNS {
             walker.use_item(design).await.unwrap();
             assert_eq!(walker.holds(design), 0, "{design}");

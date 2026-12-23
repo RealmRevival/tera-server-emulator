@@ -581,6 +581,37 @@ impl World {
     }
 }
 
+/// The stretches of `ways` within the map `zone` that nobody gets along on foot, by drops and
+/// jumps, and places nobody can stand on. Portals do not count: the walker takes them itself.
+pub(super) fn barred(
+    geometry: &Path,
+    catalog: &RuntimeCatalog,
+    ways: &[Way],
+    zone: i32,
+) -> Vec<String> {
+    let ways: Vec<Way> = ways
+        .iter()
+        .filter(|way| way.to.0 == zone)
+        .cloned()
+        .collect();
+    let world = World::load(geometry, catalog, &ways);
+    assert!(world.map(zone).is_some(), "no paths of map {zone}");
+    let mut barred = Vec::new();
+    for way in ways {
+        if let Some(fault) = world.fault(way.to) {
+            barred.push(format!("{} {:?}: {fault}", way.what, way.to.1));
+        }
+        let means = [Means::Foot, Means::Fall, Means::Jump];
+        let goal = |means| world.arrive(way.from, Goal::Beside(way.to), means);
+        if way.from.0 == zone && !means.into_iter().any(|means| goal(means).is_some()) {
+            let gap = world.gap(way.from, way.to);
+            let (from, to) = (way.from.1, way.to.1);
+            barred.push(format!("{} {from:?} -> {to:?}: {gap}", way.what));
+        }
+    }
+    barred
+}
+
 /// The report on `ways`: targets nobody reaches, those that need more than walking, and places
 /// in walls or under the floor.
 pub(super) fn judge(geometry: &Path, catalog: &RuntimeCatalog, ways: &[Way]) -> String {

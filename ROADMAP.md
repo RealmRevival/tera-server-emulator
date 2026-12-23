@@ -49,7 +49,7 @@ A test walks all 147 story quests through the server's own handlers (`the_main_s
   | 70, Kaia's Soul +9 | 4 to 13 | 10 to 36 | 2 to 10 hours (made for a party) |
 
   The 21 million per second expected before came from the best parties on servers of 2019 and 2020 with unknown gear; for this version no such number is known. Their high critical shares agree with our formula. The last three rows are without EP. Quest gear is enough for the level 70 zones: "The Well-meaning Barakas" (50549) gives every class a full set at level 65.
-- [ ] After that set nothing better can be had. It can be enchanted to +12 with what bosses drop and what mythical gear, crafted with Silmad's designs, gives when dismantled, once the Development Merchant of Highwatch (183:2005) stands in the world and sells Precious Sky Lotus. Then: ways into 3109 and 3209.
+- [ ] After that set nothing better can be had. It can be enchanted to +12 with what bosses drop and what mythical gear, crafted with Silmad's designs, gives when dismantled; the Development Merchant of Highwatch (183:2005) sells the lotus for it. Then: ways into 3109 and 3209.
 
 ### 4. Close the economy loophole
 
@@ -270,7 +270,7 @@ Everything below passes headless or encrypted loopback tests but has not been co
 - [ ] The rest of guilds: applications and the recruitment board, the introduction, perks, levels and funds, emblems, wars and the guild bank. Founding, members, ranks, the announcement and chat run.
 - [ ] Trade broker: price offers between two players who are online (`C_TRADE_BROKER_SUGGEST_DEAL`).
 - [ ] Player trade: history (`C_SHOW_TRADE_LOG`, `C_SHOW_TRADE_ITEM`), locking offered items, time-limited items, refusing outlaws (the server has no outlaw state) and a desktop check of the whole window; trading items and money runs. Known race: a confirmation sent just before the other side's change arrives confirms the changed offer, because `C_TRADE_BAG_DONE` names no version of the offer.
-- [ ] Matching window: the progress of a wait, the entrances of 3047, 3105, 3109 and 3209, dungeons that need a quest, and copies for parties that come through a portal; confirm the window on desktop.
+- [ ] Matching window: the progress of a wait, the entrances of 3105, 3109 and 3209, dungeons that need a quest, and copies for parties that come through a portal; confirm the window on desktop.
 - [ ] Party dungeons: weekly limits, clear rewards (`DungeonClearCompensation`) and the native clear notice (`S_DUNGEON_CLEAR`, no known layout); daily entry limits, level and item level checks and clear counts run.
 - [ ] Restore the remaining gameplay tables stripped from the client DataCenter and register their paths in `crates/assets/src/tables.rs`.
 
