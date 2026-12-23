@@ -3,7 +3,6 @@
 
 use super::*;
 
-pub const VILLAGER_SERVICE_MERCHANT: u16 = 1 << 0;
 pub const VILLAGER_SERVICE_BANKER: u16 = 1 << 1;
 pub const VILLAGER_SERVICE_BROKER: u16 = 1 << 3;
 pub const VILLAGER_SERVICE_SKILL_TRAINER: u16 = 1 << 6;

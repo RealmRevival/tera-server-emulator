@@ -33,9 +33,9 @@ pub use cache::{
     RequestLetter, RequestLimits, RequestPay, RequestPlace, RoleCounts, RuntimeCatalog,
     ShopCatalogItem, SkillCosts, SkillEffect, SkillPolishing, SkillReach, StatEffect, StatLink,
     SummonBonus, TaskKind, TeleportCondition, TeleportDestination, TickResource, TokenGroup,
-    TokenKind, VILLAGER_SERVICE_BANKER, VILLAGER_SERVICE_BROKER, VILLAGER_SERVICE_MERCHANT,
-    VILLAGER_SERVICE_SKILL_TRAINER, VanguardRequest, VanguardRules, VillageArrival, WeeklyBonus,
-    WorkNpcSpawn, WorkOutcome, WornItem, current_ranks, skill_rank_key,
+    TokenKind, VILLAGER_SERVICE_BANKER, VILLAGER_SERVICE_BROKER, VILLAGER_SERVICE_SKILL_TRAINER,
+    VanguardRequest, VanguardRules, VillageArrival, WeeklyBonus, WorkNpcSpawn, WorkOutcome,
+    WornItem, current_ranks, skill_rank_key,
 };
 pub use cache::{BoxContents, BoxDraw, BoxKind, GoodRange, ItemBox, Opener, Recipients};
 pub use cache::{Material, Recipe};

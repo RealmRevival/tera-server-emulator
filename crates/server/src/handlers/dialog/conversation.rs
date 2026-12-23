@@ -256,9 +256,10 @@ pub async fn dispatch(
                         ActorSource::WorldNpc { zone, xyz } => (zone, xyz),
                         _ => (zone, xyz),
                     };
-                    let storefront =
-                        services::world_shop(&catalog, dialog.npc, shop_zone, shop_xyz);
-                    frames.extend(merchant::open(&storefront, visit)?);
+                    let shop = services::world_shop(&catalog, dialog.npc, shop_zone, shop_xyz);
+                    if let Some(shop) = shop {
+                        frames.extend(merchant::open(&shop, visit)?);
+                    }
                 }
                 Choice::CurrencyShop => {
                     let npc = dialog.npc;

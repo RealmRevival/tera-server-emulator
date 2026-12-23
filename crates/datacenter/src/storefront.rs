@@ -129,46 +129,6 @@ impl Storefront {
             dialogue_text_id: 1,
         })
     }
-
-    /// Builds a runtime storefront for a world merchant NPC without configured goods, backed by
-    /// `shop_items.json`.
-    pub fn for_world_merchant(
-        name: String,
-        zone_id: i32,
-        position: [f32; 3],
-        items: &[crate::ShopCatalogItem],
-    ) -> Self {
-        let mut seen = HashSet::new();
-        let mut ordered: Vec<&crate::ShopCatalogItem> = items
-            .iter()
-            .filter(|item| item.template_id != 0 && item.price > 0)
-            .collect();
-        ordered.sort_by_key(|item| {
-            if item.shop_category == "Consumables" {
-                0u8
-            } else {
-                1u8
-            }
-        });
-        let offers = ordered
-            .into_iter()
-            .filter(|item| seen.insert(item.template_id))
-            .map(|item| Offer {
-                item_id: item.template_id,
-                buy_price: i64::from(item.price),
-                sell_price: 0,
-            })
-            .collect();
-        Self {
-            name,
-            zone_id,
-            position,
-            radius: 350.0,
-            offers,
-            npc: None,
-            dialogue_text_id: 1,
-        }
-    }
 }
 
 #[cfg(test)]

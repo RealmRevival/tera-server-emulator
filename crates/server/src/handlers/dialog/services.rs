@@ -17,20 +17,18 @@ pub(super) fn source_dialog_text_id(catalog: &RuntimeCatalog, source: ActorSourc
     }
 }
 
-/// What the shop of the world NPC `npc` sells: its own goods, or general ones without any.
+/// What the shop of the world NPC `npc` sells for gold; `None` without goods, whatever its title.
 pub(super) fn world_shop(
     catalog: &RuntimeCatalog,
     npc: QuestNpc,
     zone: i32,
     xyz: [f32; 3],
-) -> tera_datacenter::Storefront {
-    use tera_datacenter::Storefront;
+) -> Option<tera_datacenter::Storefront> {
+    let goods = tera_assets::merchant_items(npc.hunting_zone_id, npc.template_id);
     let name = catalog.combat.npc(npc).map(|npc| npc.name.clone());
     let name = name.filter(|name| !name.trim().is_empty());
     let name = name.unwrap_or_else(|| "Merchant".to_owned());
-    let goods = tera_assets::merchant_items(npc.hunting_zone_id, npc.template_id);
-    Storefront::for_merchant_goods(name.clone(), zone, xyz, goods)
-        .unwrap_or_else(|| Storefront::for_world_merchant(name, zone, xyz, catalog.shop_items()))
+    tera_datacenter::Storefront::for_merchant_goods(name, zone, xyz, goods)
 }
 
 /// Appends the source's shop and service entries after its quest entries, within the menu's
@@ -53,15 +51,13 @@ pub(super) fn push_source_entries(
         let flags = catalog.villager_services(contact);
         let (zone, template) = (contact.hunting_zone_id, contact.template_id);
         let other = tera_assets::merchant_shop(zone, template).is_some();
-        // Many merchants have no title that says so, but goods. Without goods of its own a
-        // merchant sells general ones, but not next to its real shop.
+        // By the goods, not by a title: many merchants have none, and some with one sell nothing.
         let goods = !tera_assets::merchant_items(zone, template).is_empty();
-        let merchant = flags & tera_datacenter::VILLAGER_SERVICE_MERCHANT != 0;
         if other && choices.len() < 5 {
             choices.push(Choice::CurrencyShop);
             buttons.push(button("Open Shop", choices.len() as u32, OPTION_BUTTON));
         }
-        if (goods || merchant && !other) && choices.len() < 5 {
+        if goods && choices.len() < 5 {
             choices.push(Choice::WorldShop);
             buttons.push(button("Open Shop", choices.len() as u32, OPTION_BUTTON));
         }
@@ -137,10 +133,8 @@ pub(crate) fn sold_by(catalog: &RuntimeCatalog, npc: QuestNpc) -> Option<Vec<u32
     let (mut choices, mut buttons) = (Vec::new(), Vec::new());
     push_source_entries(catalog, npc, source, &[], &mut choices, &mut buttons);
     let offers = |choice: &Choice| matches!(choice, Choice::WorldShop);
-    choices.iter().any(offers).then(|| {
-        let shop = world_shop(catalog, npc, zone, xyz);
-        shop.offers().map(|(item, _)| item).collect()
-    })
+    let shop = world_shop(catalog, npc, zone, xyz).filter(|_| choices.iter().any(offers))?;
+    Some(shop.offers().map(|(item, _)| item).collect())
 }
 
 #[cfg(test)]
@@ -168,6 +162,7 @@ mod tests {
         assert_eq!(sold_by(&catalog, npc(183, 1)), None);
         // Who takes points has no second shop with general goods.
         assert_eq!(sold_by(&catalog, npc(183, 2058)), None);
+        assert_eq!(sold_by(&catalog, npc(83, 1011)), None);
     }
 
     /// Every merchant that stands in the world offers its goods in its menu.
@@ -183,29 +178,23 @@ mod tests {
             .all_spawns()
             .map(|(_, spawn)| (spawn.npc.hunting_zone_id, spawn.npc.template_id))
             .collect();
-        let (mut with, mut without, mut wrong) = (0, Vec::new(), Vec::new());
+        let (mut with, mut wrong) = (0, Vec::new());
         for (zone, template) in standing {
             let goods = tera_assets::merchant_items(zone, template).iter();
             let goods: std::collections::BTreeSet<_> = goods.map(|good| good.item_id).collect();
             let sold = sold_by(&catalog, npc(zone, template));
-            let same = |sold: &Vec<u32>| sold.iter().copied().eq(goods.iter().copied());
-            let sold = sold.map(|mut sold| {
-                sold.sort_unstable();
-                sold
-            });
-            if goods.is_empty() {
-                without.extend(sold.map(|sold| (zone, template, sold.len())));
-            } else if sold.as_ref().is_some_and(same) {
+            let sold = sold.map(|sold| sold.into_iter().collect::<std::collections::BTreeSet<_>>());
+            // The gold test counts the goods of the table, so nobody may sell anything else.
+            if sold.clone().unwrap_or_default() != goods {
+                let beyond = sold.unwrap_or_default();
+                let beyond: Vec<_> = beyond.difference(&goods).copied().collect();
+                wrong.push((zone, template, beyond));
+            } else if sold.is_some() {
                 with += 1;
-            } else {
-                wrong.push((zone, template));
             }
         }
-        println!(
-            "{with} merchants sell their goods, {} general ones",
-            without.len()
-        );
-        println!("{without:?}");
+        println!("{with} merchants sell their goods");
+        assert!(with > 40);
         assert!(wrong.is_empty(), "{wrong:?}");
     }
 
@@ -216,6 +205,7 @@ mod tests {
             temp.path().join("villager_services.json"),
             r#"[
                 {"HuntingZoneId":599,"TemplateId":158,"Services":1,"Title":"Merchant"},
+                {"HuntingZoneId":83,"TemplateId":1011,"Services":1,"Title":"Shard Merchant"},
                 {"HuntingZoneId":599,"TemplateId":159,"Services":2,"Title":"Banker"}
             ]"#,
         )

@@ -700,3 +700,53 @@ async fn every_merchant_buys_loot_and_gear_but_nothing_that_is_free() {
     assert!(store.item(1, 108).unwrap().is_some());
     assert_eq!(store.item(2, 200).unwrap().unwrap().amount, 50);
 }
+
+#[tokio::test]
+async fn a_merchant_without_goods_talks_and_says_goodbye() {
+    let temp = tempfile::tempdir().unwrap();
+    let db = empty_inventory_fixture(&temp.path().join("test.db"));
+    let file = |name: &str, text: &str| std::fs::write(temp.path().join(name), text).unwrap();
+    // Forsil has the title of a merchant and no goods; what the free store has is not hers.
+    file(
+        "villager_services.json",
+        r#"[{"HuntingZoneId":83,"TemplateId":1011,"Services":1,"Title":"Shard Merchant"}]"#,
+    );
+    file(
+        "shop_items.json",
+        r#"[{"TemplateId":206854,"Name":"Legacy Essence","Price":695}]"#,
+    );
+    file(
+        "gameplay.json",
+        r#"{"Npcs":[{"Npc":{"HuntingZoneId":83,"TemplateId":1011},"Name":"Forsil",
+            "Level":1,"MaxHp":5000,"Exp":0,"IsVillager":true,
+            "Spawns":[{"ZoneId":5,"X":16290.0,"Y":1253.0,"Z":-4410.0}]}]}"#,
+    );
+    let mut catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
+    catalog
+        .load_gameplay_rules(&temp.path().join("gameplay.json"))
+        .unwrap();
+    let (address, server) = host_test_world(db, Arc::new(catalog), None, 1).await;
+    let mut alice = TestClient::connect(address, "first", 1).await;
+    let forsil = alice.receive_next::<S_SPAWN_NPC>().await;
+    // Twice: the first goodbye leaves nothing open.
+    for _ in 0..2 {
+        let contact = C_NPC_CONTACT {
+            GameId: forsil.GameId,
+        };
+        alice.send(contact).await;
+        let menu = alice.receive_next::<S_DIALOG>().await;
+        assert!(menu.Buttons.is_empty());
+        let goodbye = C_DIALOG {
+            Id: menu.Id,
+            Index: 1,
+            ..Default::default()
+        };
+        alice.send(goodbye).await;
+        assert_eq!(alice.receive_next::<S_DIALOG_CLOSE>().await.Id, menu.Id);
+        let more = alice.frames_so_far().await;
+        let shop = |frame: &Vec<u8>| field_u16(frame, 2).unwrap() == S_STORE_SELL_LIST::OPCODE;
+        assert!(!more.iter().any(shop));
+    }
+    drop(alice);
+    server.await.unwrap();
+}

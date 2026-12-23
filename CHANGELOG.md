@@ -61,6 +61,7 @@ All notable changes to the TERA emulator. The format follows [Keep a Changelog](
 - Letters close with their own words, such as "Close Emun's Letter."
 - The interface no longer leaves a fight in the moment it begins.
 - Merchants without a title open their shop, among them the craft shops of Velika and Highwatch.
+- Merchants no longer sell mounts, costumes, bait and tokens of the in-game store for a few coppers. The store still has its goods for free.
 
 ## [0.5.1-alpha] - 2026-12-23
 
