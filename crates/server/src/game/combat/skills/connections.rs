@@ -50,9 +50,32 @@ pub(in crate::game::combat) fn opened_by(
         return Some(button);
     }
     let previous = visit.combat.last_cast.as_ref()?;
-    let leads = [previous.skill_id, previous.button_id]
+    let known = |id| catalog.combat.player_skill(template, id);
+    // No step follows itself, although the client data says so of some, but for the automatic
+    // fire of the Gunner: shots without a cooldown.
+    let fires_on =
+        known(skill).is_some_and(|it| it.shot_leaves_ms.is_some() && it.cooldown_ms == 0);
+    if previous.skill_id == skill && !fires_on {
+        return None;
+    }
+    // Where the button or its first skill names the condition, that has just failed: the second
+    // strike of Shining Crescent asks for seven runemarks.
+    let first = known(previous.button_id);
+    let buttons = visit.learned_skills().iter().copied();
+    let mut family = buttons
+        .chain(visit.unlocked_skills())
+        .filter_map(known)
+        .filter(|button| button.redirect_skill_id == previous.button_id)
+        .chain(first);
+    if family.any(|it| it.connections.iter().any(|rule| rule.skill_id == skill)) {
+        return None;
+    }
+    // The first skill of the chain speaks for itself, not for later steps.
+    let button = first
+        .filter(|first| [first.skill_id, first.redirect_skill_id].contains(&previous.skill_id));
+    let leads = known(previous.skill_id)
         .into_iter()
-        .filter_map(|id| catalog.combat.player_skill(template, id))
+        .chain(button)
         .any(|prior| {
             let known = |rule: &tera_datacenter::SkillConnection| rule.skill_id == skill;
             prior.next_skill_id == skill

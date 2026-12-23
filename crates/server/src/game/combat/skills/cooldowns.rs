@@ -15,6 +15,8 @@ use super::*;
 /// A cooldown that waits for the end of a chain.
 #[derive(Clone, Debug)]
 pub(in crate::game::combat) struct Debt {
+    /// The skill whose cooldown it is.
+    holder: u32,
     /// The category of the button that the marks are about.
     category: i32,
     /// Abnormalities that say that the chain may go on.
@@ -54,6 +56,7 @@ impl Debt {
             (Some(before), Some(mut more)) => {
                 more.marks.extend(before.marks);
                 more.opening = before.opening;
+                more.holder = before.holder;
                 Some(more)
             }
             (before, more) => more.or(before),
@@ -72,11 +75,18 @@ pub(crate) fn change_cooldowns(
         if visit.combat.no_cooldown {
             return Ok(frames);
         }
-        visit
-            .combat
-            .debts
-            .retain(|debt| debt.category != change.skill_category);
-        for button in visit.learned_skills().to_vec() {
+        // Who owes it pays: a polishing option may have put another skill in place of the learned
+        // one. Without a debt it is every learned skill of the category.
+        let (paid, others): (Vec<_>, Vec<_>) = std::mem::take(&mut visit.combat.debts)
+            .into_iter()
+            .partition(|debt| debt.category == change.skill_category);
+        visit.combat.debts = others;
+        let mut buttons: Vec<_> = paid.iter().map(|debt| debt.holder).collect();
+        if buttons.is_empty() {
+            buttons.extend(visit.learned_skills());
+            buttons.extend(visit.unlocked_skills());
+        }
+        for button in buttons {
             start_button(catalog, visit, button, change, &mut frames)?;
         }
     } else {
@@ -163,7 +173,7 @@ pub(in crate::game::combat) fn settle_debts(
     visit.combat.debts = waiting;
     let mut frames = Vec::new();
     for debt in due {
-        frames.extend(change_cooldowns(catalog, visit, &debt.falls_due())?);
+        start_button(catalog, visit, debt.holder, &debt.falls_due(), &mut frames)?;
     }
     Ok(frames)
 }
@@ -174,7 +184,10 @@ pub(crate) fn close_chains(catalog: &RuntimeCatalog, visit: &mut Visit) -> Vec<u
     let mut marks = Vec::new();
     for debt in std::mem::take(&mut visit.combat.debts) {
         marks.extend(&debt.marks);
-        if let Err(error) = change_cooldowns(catalog, visit, &debt.falls_due()) {
+        // The client is gone.
+        let mut unsent = Vec::new();
+        let change = debt.falls_due();
+        if let Err(error) = start_button(catalog, visit, debt.holder, &change, &mut unsent) {
             tracing::warn!("Failed to start a cooldown at logout: {error}");
         }
     }
@@ -203,9 +216,9 @@ pub(crate) fn show_cooldowns(catalog: &RuntimeCatalog, visit: &Visit) -> io::Res
         .collect()
 }
 
-/// What a cast of `played` owes when `button` turned into it: its cooldown, if that waits for the
-/// end of an abnormality that the cast may put on its caster.
-pub(super) fn debt_of(button: &PlayerSkill, played: &PlayerSkill) -> Option<Debt> {
+/// What a cast of `played` owes when `button` turned into it: the cooldown of `holder`, if that
+/// waits for the end of an abnormality that the cast may put on its caster.
+pub(super) fn debt_of(button: &PlayerSkill, played: &PlayerSkill, holder: u32) -> Option<Debt> {
     let category = |id: u32| {
         abnormality_cooldowns(id)
             .iter()
@@ -229,6 +242,7 @@ pub(super) fn debt_of(button: &PlayerSkill, played: &PlayerSkill) -> Option<Debt
     let &(_, category) = marks.first()?;
     let marks: BTreeSet<_> = marks.into_iter().map(|(id, _)| id).collect();
     Some(Debt {
+        holder,
         category,
         marks: marks.iter().copied().collect(),
         action_id: 0,

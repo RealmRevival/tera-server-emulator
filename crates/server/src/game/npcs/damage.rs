@@ -118,6 +118,13 @@ impl NpcRegistry {
         self.apply_attack(space, npc_id, source, None)
     }
 
+    /// Whether every attack on this NPC misses now.
+    pub fn is_missed(&self, space: WorldSpace, npc_id: u64) -> bool {
+        let npc = self.npcs.get(&npc_id).filter(|npc| npc.space == space);
+        npc.zip(self.catalog.as_deref())
+            .is_some_and(|(npc, catalog)| npc.immunity(Instant::now(), catalog).ignores_attacks())
+    }
+
     fn apply_attack(
         &mut self,
         space: WorldSpace,
@@ -131,13 +138,13 @@ impl NpcRegistry {
             return None;
         }
         let now = Instant::now();
-        // Some immunities ignore the whole attack. Others (the Argon Predator's argon spike
+        // Some immunities ignore the whole attack, also one without power. Others (the Argon Predator's argon spike
         // phase) lose no HP, but the hit still draws the NPC's attention.
         let immunity = self
             .catalog
             .as_deref()
             .map_or_else(Default::default, |catalog| npc.immunity(now, catalog));
-        if damage.is_some() && immunity.ignores_attacks() {
+        if immunity.ignores_attacks() {
             return None;
         }
         // Damage-taken abnormalities (vulnerability debuffs, `0` for invulnerability).

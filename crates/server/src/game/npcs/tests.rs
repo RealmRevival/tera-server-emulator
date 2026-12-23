@@ -1638,6 +1638,17 @@ fn an_immune_npc_ignores_attacks_or_only_their_damage() {
         let damage = registry
             .apply_attack_damage(space, id, &source, 100)
             .map(|hit| hit.applied_damage);
+        // A strike without power, such as a taunt, misses like any other.
+        let taunt = AggroSource {
+            effect: Some(tera_assets::SkillAggro {
+                aggro: 1.0,
+                ..Default::default()
+            }),
+            ..source
+        };
+        let taunted = registry.apply_attack_threat(space, id, &taunt).is_some();
+        assert_eq!(taunted, damage.is_some());
+        assert_eq!(registry.is_missed(space, id), damage.is_none());
         let stunned = !registry.put_abnormality(space, id, 9).is_empty();
         (damage, stunned)
     };

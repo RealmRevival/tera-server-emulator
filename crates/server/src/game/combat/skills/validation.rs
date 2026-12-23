@@ -13,6 +13,13 @@ pub(super) struct PreparedCast {
     /// The cooldown that it still owes.
     pub(super) debt: Option<Debt>,
 }
+
+/// Tells the client that a skill does not start, after whatever else has happened.
+fn refuse(frames: &mut Vec<Vec<u8>>, skill: u64) -> io::Result<()> {
+    frames.push(S_CANNOT_START_SKILL { SkillId: skill }.encode()?);
+    Ok(())
+}
+
 /// Resolve the connection and check costs and cooldowns before committing resources.
 pub(super) fn prepare_cast(
     catalog: &RuntimeCatalog,
@@ -33,12 +40,7 @@ pub(super) fn prepare_cast(
     let Some((player_skill_id, button_id, consumed_abnormality)) =
         connected_cast(catalog, visit, requested_template_skill, memory)
     else {
-        *frames = vec![
-            S_CANNOT_START_SKILL {
-                SkillId: requested_skill_id,
-            }
-            .encode()?,
-        ];
+        refuse(frames, requested_skill_id)?;
         return Ok(None);
     };
     let skill_info = catalog
@@ -52,12 +54,7 @@ pub(super) fn prepare_cast(
         || !visit.polishing_allows(requested_template_skill, categories)
         || !visit.may_fuse(player_skill_id)
     {
-        *frames = vec![
-            S_CANNOT_START_SKILL {
-                SkillId: requested_skill_id,
-            }
-            .encode()?,
-        ];
+        refuse(frames, requested_skill_id)?;
         return Ok(None);
     }
     if player_skill_id != requested_template_skill {
@@ -95,12 +92,7 @@ pub(super) fn prepare_cast(
                 consumed_abnormality,
             )
     {
-        *frames = vec![
-            S_CANNOT_START_SKILL {
-                SkillId: requested_skill_id,
-            }
-            .encode()?,
-        ];
+        refuse(frames, requested_skill_id)?;
         return Ok(None);
     }
     // The requested skill keeps its own cooldown when it was redirected.
@@ -174,12 +166,7 @@ pub(super) fn prepare_cast(
     // still held; starting them ends it, so one block opens one follow-up.
     let follows_block = skill_info.as_ref().is_some_and(|s| s.only_after_defence);
     if follows_block && !visit.block_succeeded() {
-        *frames = vec![
-            S_CANNOT_START_SKILL {
-                SkillId: encode_action_skill_id(player_skill_id),
-            }
-            .encode()?,
-        ];
+        refuse(frames, encode_action_skill_id(player_skill_id))?;
         return Ok(None);
     }
     let categories = skill_info.as_ref().map_or(&[][..], |s| &s.categories);
@@ -189,12 +176,7 @@ pub(super) fn prepare_cast(
         || mp_cost > vitals.mp
         || (stamina_cost > 0 && (stamina_max == 0 || stamina_cost > stamina))
     {
-        *frames = vec![
-            S_CANNOT_START_SKILL {
-                SkillId: encode_action_skill_id(player_skill_id),
-            }
-            .encode()?,
-        ];
+        refuse(frames, encode_action_skill_id(player_skill_id))?;
         return Ok(None);
     }
 
@@ -211,12 +193,7 @@ pub(super) fn prepare_cast(
                 .get(&info.cooldown_group)
                 .is_some_and(|&until| until > now)
         {
-            *frames = vec![
-                S_CANNOT_START_SKILL {
-                    SkillId: encode_action_skill_id(player_skill_id),
-                }
-                .encode()?,
-            ];
+            refuse(frames, encode_action_skill_id(player_skill_id))?;
             return Ok(None);
         }
         // `showCoolTime` is display-only on the client; only start
@@ -239,12 +216,7 @@ pub(super) fn prepare_cast(
                 .player_skill(template_id, info.connect_next_skill_id)
                 .map_or(1, |follow_up| follow_up.max_stacks.max(1) as usize);
             if queue.len() >= follow_up_stacks {
-                *frames = vec![
-                    S_CANNOT_START_SKILL {
-                        SkillId: encode_action_skill_id(player_skill_id),
-                    }
-                    .encode()?,
-                ];
+                refuse(frames, encode_action_skill_id(player_skill_id))?;
                 return Ok(None);
             }
         }
@@ -258,20 +230,21 @@ pub(super) fn prepare_cast(
         let chained =
             consumed_abnormality.is_some() && info.skill_id != player_skill_id && !shares_charges;
         let before = owed(visit, info);
+        // A button without a cooldown of its own pays with the longest one in its chain.
+        let holder = if info.cooldown_ms > 0 {
+            info.skill_id
+        } else {
+            requested_template_skill
+        };
         let owes = skill_info
             .as_ref()
-            .and_then(|played| debt_of(info, played))
+            .and_then(|played| debt_of(info, played, holder))
             .filter(|_| info.max_stacks <= 1);
         if before
             .as_ref()
             .is_some_and(|debt| debt.is_begun_by(owes.as_ref()))
         {
-            *frames = vec![
-                S_CANNOT_START_SKILL {
-                    SkillId: encode_action_skill_id(player_skill_id),
-                }
-                .encode()?,
-            ];
+            refuse(frames, encode_action_skill_id(player_skill_id))?;
             return Ok(None);
         }
         let own = [player_skill_id; 2];
@@ -287,12 +260,7 @@ pub(super) fn prepare_cast(
                 queue.pop_front();
             }
             if queue.len() >= stacks {
-                *frames = vec![
-                    S_CANNOT_START_SKILL {
-                        SkillId: encode_action_skill_id(player_skill_id),
-                    }
-                    .encode()?,
-                ];
+                refuse(frames, encode_action_skill_id(player_skill_id))?;
                 return Ok(None);
             }
         }

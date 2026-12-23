@@ -24,6 +24,8 @@ All notable changes to the TERA emulator. The format follows [Keep a Changelog](
 - Custom catalogs have to be rebuilt; the launcher rebuilds the default one.
 - The server needs far less time when many maps and dungeons are open.
 - Charge skills of the Berserker (Thunder Strike, Cyclone, Vampiric Blow) and the Archer (Radiant Arrow, Penetrating Arrow) now halve the run speed of their caster while held, from rank III on. The glyphs Slick Thunder Strike, Slick Radiant Arrow and Slick Penetrating Arrow lift that.
+- A skill that strikes several targets deals less to each: 80% with two, 70% with three, 57.5% with five. One target takes the same as before.
+- Cooldowns go on after a logout instead of being gone.
 
 ### Fixed
 - "Reset all instances" no longer gives back the dungeon entries of the day.
@@ -39,6 +41,8 @@ All notable changes to the TERA emulator. The format follows [Keep a Changelog](
 - Dying in a story dungeon that several players share no longer leaves the quest waiting for a scene that has been played ("Visions of Destiny", "Sikander's Bane"). Tasks outside a dungeon are no longer repeated, which had made one side quest impossible to finish.
 - The next quest of the main story begins with a full quest log, too. When another quest has to wait for room, the game says so.
 - Glyphs that lower the damage taken while casting, and glyphs that give HP for a follow-up skill, work.
+- Stuns, sleep, slows and poisons of skills without damage work on monsters that are not immune, among them Time Gyre, Mire and Mindblast.
+- 25 learned passive skills that did nothing work, and combos such as Blade Waltz and Shining Crescent keep all their steps.
 
 ## [0.5.1-alpha] - 2026-12-23
 

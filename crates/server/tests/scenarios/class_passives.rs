@@ -206,6 +206,11 @@ async fn a_full_rage_and_a_held_skill_bring_their_passives() {
     assert_eq!(client.receive_next::<S_ABNORMALITY_BEGIN>().await.Id, RAGE);
     client.send(press(false)).await;
     assert_eq!(client.receive_next::<S_ABNORMALITY_END>().await.Id, RAGE);
+    // It does not come along on a journey either.
+    client.send(press(true)).await;
+    assert_eq!(client.receive_next::<S_ABNORMALITY_BEGIN>().await.Id, RAGE);
+    client.send(console("teleport 9017 0 0 0")).await;
+    assert_eq!(client.receive_next::<S_ABNORMALITY_END>().await.Id, RAGE);
     drop(client);
     server.await.unwrap();
 }

@@ -650,3 +650,60 @@ async fn the_aura_of_an_option_ends_for_the_others_when_its_holder_teleports() {
     drop((alice, boris));
     server.await.unwrap();
 }
+
+#[tokio::test]
+async fn a_replacing_skill_pays_the_cooldown_of_its_chain_itself() {
+    const LEARNED: u32 = 40_900;
+    const REPLACING: u32 = 40_930;
+    /// Its end starts the cooldown of category 1040.
+    const READY: u32 = 104_100;
+    let temp = tempfile::tempdir().unwrap();
+    let (db, _) = world(&temp);
+    let edit = |name: &str, change: &dyn Fn(String) -> String| {
+        let path = temp.path().join(name);
+        let text = std::fs::read_to_string(&path).unwrap();
+        std::fs::write(&path, change(text)).unwrap();
+    };
+    // The replacing skill turns into one that opens a chain, like Arcane Barrage.
+    let first = format!(
+        r#"[{{"TemplateId":10101,"SkillId":40931,"Categories":[1040],"IsNonDamaging":true,
+              "IsConnect":true,"StageDurationsMs":[50],
+              "StartAbnormalities":[{{"AbnormalityId":{READY},"DelayMs":0}}]}},"#
+    );
+    edit("player_skills.json", &|text| {
+        let turned = format!(r#""SkillId":{REPLACING},"RedirectSkillId":40931,"#);
+        text.replace("\"Categories\":[1004]", "\"Categories\":[1004,1040]")
+            .replacen(&format!(r#""SkillId":{REPLACING},"#), &turned, 1)
+            .replacen('[', &first, 1)
+    });
+    edit("abnormalities.json", &|text| {
+        let mark = format!(r#"[{{"Id":{READY},"DurationMs":200,"IsBuff":true,"Kind":77}},"#);
+        text.replacen('[', &mark, 1)
+    });
+    let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
+    let (address, server) = host_test_world(db, catalog, None, 1).await;
+    let mut client = TestClient::connect(address, "first", 1).await;
+    settle(&mut client).await;
+    open(&mut client, UNLOCK).await;
+    client.send(unlock(21)).await;
+    let frames = settle(&mut client).await;
+    let message = find::<S_SYSTEM_MESSAGE>(&frames).map(|it| it.Message);
+    assert!(
+        find::<S_RP_SKILL_POLISHING_UNLOCK_OPTION>(&frames).is_some(),
+        "{message:?}"
+    );
+
+    client.send(cast(REPLACING as _)).await;
+    client.receive_next::<S_ACTION_STAGE>().await;
+    let started = client.receive_next::<S_START_COOLTIME_SKILL>().await;
+    let id = |skill: u32| (1u64 << 28) | u64::from(skill);
+    assert_eq!(
+        (started.SkillId, started.Milliseconds),
+        (id(REPLACING), 1_500)
+    );
+    assert_ne!(started.SkillId, id(LEARNED));
+    client.send(cast(REPLACING as _)).await;
+    client.receive_next::<S_CANNOT_START_SKILL>().await;
+    drop(client);
+    server.await.unwrap();
+}
