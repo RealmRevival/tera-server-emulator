@@ -109,6 +109,21 @@ packet C_REQUEST_EVENT_MATCHING_TELEPORT {
     int32 Unk3 = 0;
 }
 
+# 12 bytes: a player opens the page of a request for a dungeon.
+packet C_EVENT_MATCHING_DUNGEON_DETAIL_INFO {
+    int32 Request;
+    int32 Dungeon;
+}
+
+# 21 bytes. The page shows both counts, and "Rookie" for whoever is not Skilled.
+packet S_EVENT_MATCHING_DUNGEON_DETAIL_INFO {
+    int32 Request;
+    int32 Dungeon;
+    int32 Clears = 0;
+    int32 Resurrections = 0;
+    bool Skilled = false;
+}
+
 struct RequestIdEntry {
     int32 Request;
 }

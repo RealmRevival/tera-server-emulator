@@ -23,6 +23,7 @@ All notable changes to the TERA emulator. The format follows [Keep a Changelog](
 - Buttons for things this server does not have yet say that the service is unavailable instead of doing nothing.
 - The mail window finds names, friends read your introduction, notes on blocked players are kept, saved places can be renamed, and /playtime works.
 - Party listings can be announced in the chat, pings reach the party, and /partyapply works.
+- The page of a Vanguard request for a dungeon shows how often you have cleared it.
 
 ### Changed
 - 194 monsters use their own attack patterns instead of all their attacks in turn, among them Berylheart, Gulsig, Terkasia, Kelsaik and other bosses of the main story and of dungeons. Berylheart calls imps that heal: kill them on their way.

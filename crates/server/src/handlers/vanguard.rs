@@ -97,6 +97,25 @@ pub async fn dispatch(
             let request = C_REQUEST_EVENT_MATCHING_TELEPORT::decode(packet)?;
             teleport(db, &catalog, visit, request).await
         }
+        opcode::C_EVENT_MATCHING_DUNGEON_DETAIL_INFO => {
+            let asked = C_EVENT_MATCHING_DUNGEON_DETAIL_INFO::decode(packet)?;
+            let owner = visit.character().Id;
+            let clears = with_database(db, move |db| {
+                db.dungeon_clears(owner).map_err(io::Error::other)
+            })
+            .await?;
+            let cleared = clears.iter().find(|(id, _)| *id == asked.Dungeon);
+            let count = cleared.map_or(0, |&(_, count)| count);
+            let page = S_EVENT_MATCHING_DUNGEON_DETAIL_INFO {
+                Request: asked.Request,
+                Dungeon: asked.Dungeon,
+                Clears: i32::try_from(count).unwrap_or(i32::MAX),
+                // There is no help for newcomers.
+                Resurrections: 0,
+                Skilled: count > 0,
+            };
+            Ok(vec![page.encode()?])
+        }
         opcode::C_NPCGUILD_LIST => {
             let name = C_NPCGUILD_LIST::decode(packet)?.Name;
             reputation::list(db, &catalog, visit, &name).await
