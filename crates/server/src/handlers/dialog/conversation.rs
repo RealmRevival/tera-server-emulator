@@ -11,6 +11,7 @@ use super::*;
 pub async fn dispatch(
     db: Database,
     catalog: Arc<RuntimeCatalog>,
+    npcs: &WorldNpcs,
     visit: &mut Visit,
     code: u16,
     packet: &[u8],
@@ -418,7 +419,7 @@ pub async fn dispatch(
                         }
                         .encode()?,
                     );
-                    frames.extend(journeys::depart(db, &catalog, visit, entry).await?);
+                    frames.extend(journeys::depart(db, &catalog, npcs, visit, entry).await?);
                     return Ok(frames);
                 }
                 Choice::Story { quest, task, text } => {

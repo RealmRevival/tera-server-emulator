@@ -13,6 +13,7 @@ mod tasks;
 mod territory;
 mod timers;
 mod visits;
+pub(crate) use visits::{Admission, CLOSES_SOON};
 mod waves;
 pub(super) use waves::PartyKey;
 
@@ -62,6 +63,8 @@ pub(super) struct EventRuntime {
     removals: HashMap<(WorldSpace, u32), u32>,
     /// NPCs of event territories that come back.
     respawns: Vec<waves::Respawn>,
+    /// Where the random placements of a territory start, by zone; see [`waves`].
+    starts: HashMap<(i32, u32), [f32; 3]>,
     /// Who is in the shared dungeons, and which of them are cleared.
     visits: HashMap<WorldSpace, visits::Visits>,
     /// How far a party placed in formation stands from its own places.

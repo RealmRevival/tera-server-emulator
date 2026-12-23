@@ -107,13 +107,16 @@ fn only_players_who_came_in_since_the_start_belong_into_a_dungeon() {
     let mut scene = cleared_scene();
     let registry = &mut scene.registry;
     assert!(registry.is_stranded(SPACE, 1));
-    let admission = |started_over, notice| Admission {
-        started_over,
-        notice,
-    };
-    assert_eq!(registry.admit(SPACE, 1), admission(true, Some(CLOSES_SOON)));
-    // Out and in again: the same dungeon.
-    assert!(!registry.admit(SPACE, 1).started_over);
+    // It is cleared: nobody new gets in, and asking changes nothing.
+    assert_eq!(registry.admit(SPACE, 1), Admission::Closed);
+    let visits = registry.events.visits.get_mut(&SPACE).unwrap();
+    let cleared = visits.cleared.take();
+    assert_eq!(registry.admission(SPACE, 1), Admission::New);
+    assert_eq!(registry.admit(SPACE, 1), Admission::New);
+    // Out and in again: the same dungeon, also once it is cleared.
+    assert_eq!(registry.admit(SPACE, 1), Admission::Back);
+    registry.events.visits.get_mut(&SPACE).unwrap().cleared = cleared;
+    assert_eq!(registry.admit(SPACE, 1), Admission::BackToCleared);
     assert!(!registry.is_stranded(SPACE, 1) && registry.is_stranded(SPACE, 2));
     // A lost connection keeps the place, a new start does not.
     let hero = scene.players.lock().players.remove(&1).unwrap();
@@ -122,7 +125,7 @@ fn only_players_who_came_in_since_the_start_belong_into_a_dungeon() {
     scene.pass(180_000);
     assert!(scene.registry.is_stranded(SPACE, 1));
     scene.players.lock().players.insert(1, hero);
-    assert_eq!(scene.registry.admit(SPACE, 1), admission(true, None));
+    assert_eq!(scene.registry.admit(SPACE, 1), Admission::New);
     // Spaces of one player and places without events do not start over.
     assert!(!scene.registry.is_stranded(WorldSpace::Solo(ZONE, 1), 1));
     assert!(!scene.registry.is_stranded(WorldSpace::Shared(ZONE + 1), 1));

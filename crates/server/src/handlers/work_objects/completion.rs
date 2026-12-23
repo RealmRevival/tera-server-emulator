@@ -74,6 +74,13 @@ pub async fn tick(
             .any(|door| door.template_id == template.template_id)
             && let Some(dest) = template.destination
         {
+            // Whoever is not let in need not go through.
+            let refusal =
+                crate::dungeons::refusal(db.clone(), &catalog, npcs, visit, dest.zone_id).await?;
+            if let Some(refusal) = refusal {
+                frames.extend(refusal);
+                return Ok(frames);
+            }
             frames.push(
                 S_START_ACTION_SCRIPT {
                     GameId: visit.game_id(),

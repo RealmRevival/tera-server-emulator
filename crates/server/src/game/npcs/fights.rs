@@ -404,7 +404,7 @@ impl SpawnedNpc {
             &mut Option<std::collections::BinaryHeap<std::cmp::Reverse<super::ImpactDeadline>>>,
         ),
         fallback_usage: &crate::fallbacks::Usage,
-    ) {
+    ) -> bool {
         let (target_id, target_npc, target_xyz) = target;
         self.combat_ai.started.get_or_insert(now);
         if let Some(dest) = self.combat_ai.moving {
@@ -412,13 +412,13 @@ impl SpawnedNpc {
                 self.combat_ai.moving = None;
                 self.combat_ai.finish_work();
             }
-            return;
+            return false;
         }
         self.check_flee();
         if self.combat_ai.flee_remaining > 0.0 {
             let moved = self.flee(online, target_xyz, self.combat_ai.flee_remaining);
             self.combat_ai.flee_remaining = (self.combat_ai.flee_remaining - moved).max(0.0);
-            return;
+            return false;
         }
         let attack_range = self.combat_attack_range();
         let dist = super::dist_sq_3d(self.xyz, target_xyz).sqrt();
@@ -436,9 +436,7 @@ impl SpawnedNpc {
             self.path_failures = 0;
         }
         let approach = self.approach(held_position, dist, now) * STEP_INTO_REACH;
-        if !held_position && dist > approach {
-            self.chase(online, target_xyz, approach);
-        }
+        !held_position && dist > approach && self.chase(online, target_xyz, approach)
     }
 }
 

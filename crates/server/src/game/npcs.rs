@@ -5,6 +5,7 @@ mod obstacles;
 mod simulation;
 mod targeting;
 pub use damage::SkillAbnormality;
+pub(crate) use events::{Admission, CLOSES_SOON};
 pub use obstacles::PLAYER_BODY;
 pub use targeting::NpcTargetInfo;
 pub use targeting::TargetQuery;
@@ -411,6 +412,32 @@ impl SpawnedNpc {
                 i32::try_from(until.duration_since(now).as_millis()).unwrap_or(i32::MAX),
             ),
             _ => (false, 0),
+        }
+    }
+
+    /// Ends its fight for good and goes home: whoever it was after is told, and the running
+    /// attack ends. The registry owes the zone the events of its reset.
+    fn give_up(&mut self, online: &Online) {
+        self.release_target(online);
+        self.drop_attack();
+        self.next_attack_at = None;
+        self.npc_target = None;
+        self.decoy = None;
+        self.combat_ai.reset();
+        self.leave_combat(online);
+    }
+
+    /// Tells the player it is after that it no longer is.
+    fn release_target(&self, online: &Online) {
+        let target = self.aggro_target.and_then(|id| online.players.get(&id));
+        if let Some(player) = target
+            && let Ok(frame) = (S_NPC_TARGET_USER {
+                Target: self.game_id,
+                Status: 0,
+            })
+            .encode()
+        {
+            let _ = player.mailbox.try_send(frame);
         }
     }
 
