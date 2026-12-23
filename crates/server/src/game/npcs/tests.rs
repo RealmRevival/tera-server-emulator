@@ -1293,6 +1293,55 @@ fn enough_damage_ends_a_root() {
 }
 
 #[test]
+fn a_push_leaves_objects_in_place_and_ends_at_the_leash() {
+    let push_by = |value| tera_datacenter::AreaReaction {
+        mini_rate: 1.0e9,
+        mini_motion: 1,
+        push: Some(tera_datacenter::Push {
+            value,
+            speed: 1_000.0,
+            end_speed: 1_000.0,
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    // Where 1,000 units of push carry the monster, and whether the hit names a push.
+    let pushed = |object: bool, leash: f32| {
+        let mut monster = Afflicted::new(9, 502, "[]");
+        let npc = monster.npc();
+        npc.template.obstacle = object;
+        npc.template.behavior.leash_range = leash;
+        let (home, id) = (npc.spawn_xyz, monster.id);
+        let area = push_by(1_000.0);
+        let push = crate::online::Push {
+            area: &area,
+            id: 1,
+            from: [home[0] - 10.0, home[1], home[2]],
+            heading: 0,
+            strength: 1.0e9,
+            level: 1,
+            size: None,
+            enraged: false,
+            shift: Default::default(),
+            critical: false,
+            categories: &[],
+            obstacles: &OPEN,
+        };
+        let mut roll = crate::damage::SplitMix(1);
+        let space = monster.npc().space;
+        let started = monster.registry.react(space, id, &push, true, &mut roll);
+        let started = started.unwrap();
+        let mut result = S_EACH_SKILL_RESULT::default();
+        started.reaction.show(&mut result, started.at);
+        (monster.npc().xyz[0] - home[0], result.ReactionPush)
+    };
+    assert_eq!(pushed(false, 5_000.0), (1_000.0, true));
+    let (gone, slid) = pushed(false, 400.0);
+    assert!(slid && (396.0..=400.0).contains(&gone), "{gone}");
+    assert_eq!(pushed(true, 5_000.0), (0.0, false));
+}
+
+#[test]
 fn a_knockdown_ends_roots_and_a_stagger_does_not() {
     let mut monster = Afflicted::new(9, 502, ROOTS);
     monster.put(501_300);
@@ -1320,6 +1369,7 @@ fn a_knockdown_ends_roots_and_a_stagger_does_not() {
             shift: Default::default(),
             critical: false,
             categories: &[],
+            obstacles: &OPEN,
         };
         let mut roll = crate::damage::SplitMix(1);
         let reaction = monster

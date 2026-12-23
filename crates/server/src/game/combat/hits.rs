@@ -213,11 +213,10 @@ pub(super) async fn resolve_skill_hits(
     let taken = explicit_target != 0 && targets.contains(&explicit_target);
     let crowd = tera_assets::multi_hit_landing(template_id, raw_skill_id, targets.len() as u32);
     let reaction_strength = visit.reaction_strength();
-    // A push that ends at a distance counts it from the caster, not from its projectile.
     let caster = visit.location().1;
-    let pushed_from = |area: &tera_datacenter::AreaReaction| match area.push {
-        Some(push) if push.relative && projectile.is_some() => caster,
-        _ => xyz,
+    let thrower = projectile.map_or(xyz, |_| caster);
+    let pushed_from = |area: &tera_datacenter::AreaReaction| {
+        crate::game::reactions::pushed_from(area, xyz, thrower)
     };
     // How the hit pushes a monster that stands at `body`.
     let area_reaction = |body: Option<crate::game::hit_area::Body>| {
@@ -363,6 +362,7 @@ pub(super) async fn resolve_skill_hits(
                 shift: Default::default(),
                 critical: false,
                 categories: skill_categories,
+                obstacles: &crate::npcs::OPEN,
             });
             let thrown =
                 push.and_then(|push| npcs.lock().react(space, target_id, &push, false, &mut roll));
@@ -640,6 +640,7 @@ pub(super) async fn resolve_skill_hits(
             }),
             critical: is_crit,
             categories: skill_categories,
+            obstacles: &crate::npcs::OPEN,
         });
         let thrown = push.and_then(|push| {
             npcs.lock()
@@ -859,13 +860,14 @@ pub(super) async fn resolve_skill_hits(
         let mut strong = strong;
         strong.power *= marked.share;
         opponent_hit = duels::strike_opponent(
-            &catalog,
+            (&catalog, &npcs),
             visit,
             &duels::Blow {
                 action_id,
                 cast,
                 skill_id,
                 xyz,
+                thrower,
                 heading,
                 reach: &reach,
                 spec: &strong,

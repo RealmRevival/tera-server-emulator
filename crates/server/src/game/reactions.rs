@@ -176,6 +176,15 @@ pub struct Reaction {
     began: Instant,
 }
 
+/// Where the push of `area` comes from when it strikes at `strike`: one that ends at a distance
+/// counts it from the caster, `thrower`, not from its projectile.
+pub fn pushed_from(area: &AreaReaction, strike: [f32; 3], thrower: [f32; 3]) -> [f32; 3] {
+    match area.push {
+        Some(push) if push.relative => thrower,
+        _ => strike,
+    }
+}
+
 /// Where a reaction begins and who caused it.
 #[derive(Clone, Copy, Debug)]
 pub struct Cause {
@@ -232,7 +241,8 @@ pub fn slide(
         (true, true) => (away - push.value).max(0.0),
         (false, false) => push.value,
         (false, true) => (push.value - away).max(0.0),
-    };
+    }
+    .min(push.reach());
     let outward = if push.facing || away < 0.01 {
         facing + push.angle.to_radians()
     } else {
@@ -371,9 +381,14 @@ impl Reaction {
         self.is_running(now) && self.protects_from < now && now < self.protects_until
     }
 
-    /// Where a push has carried a player whose client has not told anything of the way.
-    pub fn unreported_end(&self) -> Option<[f32; 3]> {
-        self.slides_to.filter(|_| !self.reported)
+    /// Where a push has carried a player who stands `at` a place and whose client has not told
+    /// anything of the way. Whoever is no longer where it began has gone somewhere else since.
+    pub fn unreported_end(&self, at: [f32; 3]) -> Option<[f32; 3]> {
+        let gone = at
+            .iter()
+            .zip(self.start)
+            .any(|(at, start)| (at - start).abs() > Self::JITTER);
+        self.slides_to.filter(|_| !self.reported && !gone)
     }
 
     /// Where it carries the creature.
@@ -428,12 +443,6 @@ impl Reaction {
             start[1] += along * y - side * x;
             start[2] = xyz[2].clamp(start[2], start[2] + Self::START_GAP);
             progress -= along;
-            // A push ends at one place, wherever the client saw it begin.
-            if let Some(end) = self.slides_to {
-                start = xyz;
-                (axis, distance) = way(start, end);
-                progress = 0.0;
-            }
         }
         let climb = xyz[2] - start[2];
         let elapsed = now.saturating_duration_since(self.began).as_secs_f32();
@@ -444,6 +453,12 @@ impl Reaction {
             || !free(self.last, xyz)
         {
             return false;
+        }
+        // A push ends at one place, wherever the client saw it begin.
+        if let Some(end) = self.slides_to.filter(|_| !self.reported) {
+            start = xyz;
+            (axis, distance) = way(start, end);
+            progress = 0.0;
         }
         self.start = start;
         (self.axis, self.distance) = (axis, distance);
@@ -711,6 +726,41 @@ mod tests {
     }
 
     #[test]
+    fn a_slow_push_goes_no_farther_than_its_time_allows() {
+        // 850 units at 50 a second would take 17 seconds.
+        let area = AreaReaction {
+            push: Some(tera_datacenter::Push {
+                value: 850.0,
+                speed: 50.0,
+                end_speed: 50.0,
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        let at = [100.0, 0.0, 0.0];
+        let slide = slide(&area, PUSHED_MOTION, None, at, ([0.0; 3], 0), |_, to| to).unwrap();
+        assert_eq!(slide.to, [350.0, 0.0, 0.0]);
+        assert_eq!(slide.lasts, Duration::from_secs(5));
+    }
+
+    #[test]
+    fn a_push_to_a_distance_counts_from_the_caster() {
+        let (projectile, caster) = ([300.0, 0.0, 0.0], [0.0; 3]);
+        let from = |relative| {
+            let area = pushing(tera_datacenter::Push {
+                relative,
+                ..Default::default()
+            });
+            pushed_from(&area, projectile, caster)
+        };
+        assert_eq!((from(true), from(false)), (caster, projectile));
+        assert_eq!(
+            pushed_from(&AreaReaction::default(), projectile, caster),
+            projectile
+        );
+    }
+
+    #[test]
     fn only_a_stagger_pushes_and_nothing_moves_a_large_monster() {
         let area = pushing(tera_datacenter::Push {
             value: 100.0,
@@ -763,7 +813,9 @@ mod tests {
         };
         let mut pull = pulled();
         assert_eq!((pull.heading, pull.ends), (9, at(1_200)));
-        assert_eq!(pull.unreported_end(), Some(end));
+        assert_eq!(pull.unreported_end([0.0; 3]), Some(end));
+        let recalled = [0.0, 0.0, 500.0];
+        assert_eq!(pull.unreported_end(recalled), None, "somewhere else");
         let mut result = S_EACH_SKILL_RESULT::default();
         pull.show(&mut result, [0.0; 3]);
         assert!(result.ReactionPush && result.ReactionX == 500.0);
@@ -777,9 +829,30 @@ mod tests {
         assert!(!report([540.0, 0.0, 0.0], 800), "past the end");
         assert!(report(end, 800));
         assert!(!report(end, 1_800), "long over");
-        assert_eq!(pull.unreported_end(), None);
+        assert_eq!(pull.unreported_end([0.0; 3]), None);
         let mut pull = pulled();
         assert!(!pull.accept(skill, None, [0.0, 400.0, 0.0], now, |_, _| true));
+        // The first report may lie a jump higher or a fall lower, and no more.
+        for (height, taken) in [
+            (3_000.0, false),
+            (80.0, false),
+            (45.0, true),
+            (-30.0, true),
+            (-300.0, false),
+            (-3_000.0, false),
+        ] {
+            let report = [10.0, 0.0, height];
+            let mut pull = pulled();
+            let accepted = pull.accept(skill, None, report, at(50), |_, _| true);
+            assert_eq!(accepted, taken, "{height}");
+            assert_eq!(pull.unreported_end([0.0; 3]).is_none(), taken);
+        }
+        // From there it goes on to the same end.
+        let mut pull = pulled();
+        let mut report = |xyz, ms| pull.accept(skill, None, xyz, at(ms), |_, _| true);
+        assert!(report([10.0, 0.0, 45.0], 50));
+        assert!(!report([20.0, 0.0, 80.0], 100), "a climb on the way");
+        assert!(report([20.0, 0.0, 40.0], 100) && report(end, 900));
     }
 
     #[test]

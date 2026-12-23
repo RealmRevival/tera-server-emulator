@@ -399,17 +399,35 @@ pub struct Push {
 }
 
 impl Push {
-    /// How long the client takes for `distance`: from its speed to its end speed, which it keeps.
-    pub fn duration(&self, distance: f32) -> std::time::Duration {
+    /// Seconds a push lasts at most (an emulator choice).
+    const LONGEST: f32 = 5.0;
+
+    /// Its first speed, the one it keeps in the end, and how long and how far it goes until then.
+    fn course(&self) -> (f32, f32, f32, f32) {
         const SLOWEST: f32 = 50.0;
-        const LONGEST: f32 = 5.0;
         let (start, end) = (self.speed.max(SLOWEST), self.end_speed.max(SLOWEST));
         let changing = if self.acceleration == 0.0 {
             0.0
         } else {
             ((end - start) / self.acceleration).max(0.0)
         };
-        let covered = (start + end) * 0.5 * changing;
+        let kept = if changing > 0.0 { end } else { start };
+        (start, kept, changing, (start + end) * 0.5 * changing)
+    }
+
+    /// How far it goes in the longest time.
+    pub fn reach(&self) -> f32 {
+        let (start, kept, changing, covered) = self.course();
+        if Self::LONGEST <= changing {
+            Self::LONGEST * (start + self.acceleration * Self::LONGEST * 0.5)
+        } else {
+            covered + (Self::LONGEST - changing) * kept
+        }
+    }
+
+    /// How long the client takes for `distance`: from its speed to its end speed, which it keeps.
+    pub fn duration(&self, distance: f32) -> std::time::Duration {
+        let (start, kept, changing, covered) = self.course();
         let seconds = if distance <= covered {
             // distance = start t + a/2 t^2
             let root = (start * start + 2.0 * self.acceleration * distance)
@@ -417,9 +435,9 @@ impl Push {
                 .sqrt();
             2.0 * distance / (start + root)
         } else {
-            changing + (distance - covered) / if changing > 0.0 { end } else { start }
+            changing + (distance - covered) / kept
         };
-        std::time::Duration::from_secs_f32(seconds.clamp(0.0, LONGEST))
+        std::time::Duration::from_secs_f32(seconds.clamp(0.0, Self::LONGEST))
     }
 }
 
@@ -994,5 +1012,26 @@ mod push_tests {
         assert_eq!(ms(braking, 0.0), 0);
         // Without any speed it does not last for ever.
         assert_eq!(ms(Push::default(), 100_000.0), 5_000);
+    }
+
+    #[test]
+    fn a_push_reaches_as_far_as_five_seconds_carry_it() {
+        let push = |speed, end_speed, acceleration| Push {
+            speed,
+            end_speed,
+            acceleration,
+            ..Default::default()
+        };
+        // At 50 a second 250 units; 850 would take 17 seconds.
+        assert_eq!(push(50.0, 50.0, 0.0).reach(), 250.0);
+        // 750 units in the first second, four more at 500.
+        assert_eq!(push(1_000.0, 500.0, -500.0).reach(), 2_750.0);
+        // Still slowing down after five seconds: 1,000 x 5 - 100 x 25 / 2.
+        let slow = push(1_000.0, 100.0, -100.0);
+        assert_eq!(slow.reach(), 3_750.0);
+        for push in [push(50.0, 50.0, 0.0), slow, push(1_000.0, 500.0, -500.0)] {
+            let lasts = push.duration(push.reach()).as_secs_f32();
+            assert!((lasts - 5.0).abs() < 1e-3, "{lasts}");
+        }
     }
 }

@@ -11,7 +11,7 @@ pub(super) use projectiles::{Launched, Projectiles};
 
 use super::combat_ai::Chosen;
 use super::{
-    ImpactDeadline, NpcRegistry, Online, Players, ROOT_MOTION_STOP_SHORT, SpawnedNpc,
+    ImpactDeadline, NpcRegistry, Obstacles, Online, Players, ROOT_MOTION_STOP_SHORT, SpawnedNpc,
     broadcast_space, dist_sq_3d, game_id,
 };
 use crate::fallbacks::{Fallback, NpcReason, Usage};
@@ -102,6 +102,12 @@ struct Taken<'a> {
 }
 
 impl NpcImpact {
+    /// Whether one of its areas pushes or pulls whom it staggers.
+    fn pushes(&self) -> bool {
+        let mut reactions = self.areas.iter().filter_map(|area| area.reaction);
+        reactions.any(|reaction| reaction.push.is_some())
+    }
+
     /// A single strike of `areas` for enemies, without power.
     pub(super) fn new(at: Instant, areas: Vec<SkillArea>) -> Self {
         Self {
@@ -438,6 +444,16 @@ impl NpcRegistry {
                     .is_some_and(|impact| !impact.conditions.is_empty())
             };
             let conditional = self.npcs.get(&deadline.npc_id).is_some_and(asks);
+            let pushes = |npc: &SpawnedNpc| {
+                let attack = npc.active_attack.as_ref();
+                attack
+                    .and_then(|attack| attack.impacts.last())
+                    .is_some_and(NpcImpact::pushes)
+            };
+            let obstacles = match self.npcs.get(&deadline.npc_id).is_some_and(pushes) {
+                true => Obstacles::of(self.npcs.within(space)),
+                false => Obstacles::default(),
+            };
             let fighters: Vec<(Candidate, bool)> = self
                 .npcs
                 .within(space)
@@ -470,7 +486,7 @@ impl NpcRegistry {
                 npc,
                 &attack,
                 &impact,
-                &mut online,
+                (&mut online, &obstacles),
                 &mut self.next_hit_id,
                 catalog,
                 timing,
@@ -624,11 +640,15 @@ impl SpawnedNpc {
                 let on_npcs = npc_hits(self, &attack, &impact, candidates, catalog);
                 attack.note_struck(&impact, on_npcs.iter().map(|hit| hit.target));
                 npc_fight.1.extend(on_npcs);
+                let obstacles = match impact.pushes() {
+                    true => Obstacles::among(npc_fight.0, self.space),
+                    false => Obstacles::default(),
+                };
                 let hits = resolve_attack_hit(
                     self,
                     &attack,
                     &impact,
-                    online,
+                    (&mut *online, &obstacles),
                     next_hit_id,
                     catalog,
                     timing,

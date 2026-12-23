@@ -27,6 +27,8 @@ pub(super) struct Blow<'a> {
     pub(super) cast: Option<u32>,
     pub(super) skill_id: u64,
     pub(super) xyz: [f32; 3],
+    /// Where the caster stands when a projectile strikes at `xyz`.
+    pub(super) thrower: [f32; 3],
     pub(super) heading: i16,
     pub(super) reach: &'a Reach,
     pub(super) spec: &'a HitSpec,
@@ -49,6 +51,12 @@ fn position(player: &Player) -> [f32; 3] {
 }
 
 impl Blow<'_> {
+    fn pushes(&self) -> bool {
+        let mut areas = self.reach.areas.iter().filter_map(|area| area.reaction);
+        let pushes = |reaction: tera_datacenter::AreaReaction| reaction.push.is_some();
+        areas.any(pushes) || self.spec.reaction.is_some_and(pushes)
+    }
+
     /// How the hit pushes an opponent at `at`.
     fn area_reaction(&self, at: [f32; 3]) -> Option<tera_datacenter::AreaReaction> {
         crate::npcs::area_reaction(
@@ -152,7 +160,7 @@ pub(super) struct OpponentHit {
 
 /// Strikes the duel opponent when this targeting reaches it; `None` out of reach.
 pub(super) fn strike_opponent(
-    catalog: &RuntimeCatalog,
+    (catalog, npcs): (&RuntimeCatalog, &WorldNpcs),
     visit: &mut Visit,
     blow: &Blow<'_>,
     frames: &mut Vec<Vec<u8>>,
@@ -232,6 +240,11 @@ pub(super) fn strike_opponent(
         visit.location().1
     } else {
         blow.xyz
+    };
+    let obstacles = if blow.pushes() {
+        npcs.lock().obstacles(visit.world_space(), None)
+    } else {
+        Default::default()
     };
     let players = visit.online().clone();
     let mut online = players.lock();
@@ -432,7 +445,7 @@ pub(super) fn strike_opponent(
         let push = area.as_ref().map(|area| crate::online::Push {
             area,
             id: hit_id,
-            from: blow.xyz,
+            from: crate::game::reactions::pushed_from(area, blow.xyz, blow.thrower),
             heading: blow.heading,
             strength: reaction_strength + own.pvp_strength,
             level,
@@ -441,6 +454,7 @@ pub(super) fn strike_opponent(
             shift,
             critical,
             categories,
+            obstacles: &obstacles,
         });
         reaction = push
             .as_ref()

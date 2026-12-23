@@ -158,7 +158,8 @@ fn end_reaction(visit: &mut Visit, end_type: u32) -> io::Result<Vec<Vec<u8>>> {
         return Ok(Vec::new());
     };
     if end_type == ENDED
-        && let Some(end) = reaction.unreported_end()
+        && visit.vitals().hp > 0
+        && let Some(end) = reaction.unreported_end(visit.published_place())
     {
         visit.set_action_position(end, visit.heading());
     }

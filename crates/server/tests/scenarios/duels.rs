@@ -22,7 +22,18 @@ async fn duelists() -> (
     tokio::task::JoinHandle<()>,
     tempfile::TempDir,
 ) {
-    let temp = tempfile::tempdir().unwrap();
+    duelists_in(tempfile::tempdir().unwrap()).await
+}
+
+/// The same with what the test has put into the catalog of `temp`.
+async fn duelists_in(
+    temp: tempfile::TempDir,
+) -> (
+    TestClient,
+    TestClient,
+    tokio::task::JoinHandle<()>,
+    tempfile::TempDir,
+) {
     let db = empty_inventory_fixture(&temp.path().join("test.db"));
     let skill = |id: u32, multiplier: f32| {
         format!(
@@ -268,6 +279,26 @@ async fn a_duelist_is_pushed_away() {
     // Both stand on one spot: it goes where Alice faces.
     assert!(hit.ReactionPush);
     assert_eq!((hit.ReactionX, hit.ReactionY), (16_380.0, 1_253.0));
+    drop((alice, boris));
+    server.await.unwrap();
+}
+
+#[tokio::test]
+async fn a_gate_stops_a_pushed_duelist() {
+    let temp = tempfile::tempdir().unwrap();
+    reactions::put_gate(&temp, 16_350.0);
+    let (mut alice, mut boris, server, _temp) = duelists_in(temp).await;
+    begin(&mut alice, &mut boris).await;
+    alice.send(swing(SHOVE)).await;
+    // The shove strikes the gate as well.
+    let hit = loop {
+        let hit = boris.receive_next::<S_EACH_SKILL_RESULT>().await;
+        if hit.Target == player_game_id(2) {
+            break hit;
+        }
+    };
+    assert!(hit.ReactionPush);
+    assert!((hit.ReactionX - 16_310.0).abs() < 1.0, "{}", hit.ReactionX);
     drop((alice, boris));
     server.await.unwrap();
 }

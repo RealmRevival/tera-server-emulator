@@ -37,7 +37,17 @@ A test walks all 147 story quests through the server's own handlers (`the_main_s
 
 ### 3. Make group fights fair
 
-- [ ] Player damage: the author of #96 estimates 1.4 to 2.7 million per second for a level 70 Warrior, where about 21 million is expected; the skills' own critical rates, the Edge bonus, party buffs and further debuffs are missing. Monsters already hit with their full stats, so high-level fights are one-sided until this is in.
+- [ ] Player damage. No wrong factor was found: attack, Power, level gap, class ratio, passives, glyphs, Edge and critical hits follow their rules. Seconds to kill for a solo player with quest gear and glyphs, all classes but Lancer and Reaper, played by a simple bot from the front:
+
+  | Level | Ordinary | Elite | Boss |
+  |---|---|---|---|
+  | 20 | 3 to 11 | 14 to 42 | 47 to about 120 |
+  | 40 | 5 to 17 | 60 to 98 | 3 to 7 minutes |
+  | 65 | 1 to 5 | 9 to 28 | 18 to 91 minutes (made for a party) |
+  | 70, quest gear | half a minute to 7 minutes | 1.5 to 20 minutes | - |
+  | 70, Kaia's Soul +9 | 4 to 13 | 10 to 36 | 2 to 10 hours (made for a party) |
+
+  The 21 million per second expected before came from the best parties on servers of 2019 and 2020 with unknown gear; for this version no such number is known. Their high critical shares agree with our formula. Missing: the extra damage of EP. Open: quest gear ends far below what the level 70 zones ask for.
 - [ ] Then the three drafts that wait for it, in this order: #96 (full boss HP, class debuffs), #94 (room-wide attacks) and #95 (debuffs on monster stats and speed).
 - [x] Shields and other buffs that monsters give themselves; some boss mechanics depend on them.
 
@@ -204,7 +214,7 @@ Everything below passes headless or encrypted loopback tests but has not been co
 - [x] All projectiles of player skills, from the client data, each with its own share of the power.
 - [ ] Damage of arrows and piercing shells that falls with the targets they went through (Penetrating Arrow).
 - [x] Pushes and pulls of skills, for monsters, players and duelists.
-- [ ] Pushes of about 430 skills of newer monsters whose direction is unknown, and object NPCs that stop a pushed player.
+- [ ] Pushes of about 430 skills of newer monsters whose direction is unknown.
 - [ ] Attacks that still hurt nobody: the Gunner's Bombardment (a place picked on the ground), the bounces of Arc Bomb, and projectiles that follow others (`followed`, `condition_hit`).
 - [ ] Charged shots start on the client's own request after `S_GRANT_SKILL`; the server still lets them go itself, without a crosshair.
 - [x] Monster skills that strike at every `Targeting@interval`, and the projectiles of monsters.

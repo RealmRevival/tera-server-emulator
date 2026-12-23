@@ -526,6 +526,8 @@ impl Visit {
     fn recall_fallen(&mut self, fall: tera_assets::FallTeleport) -> io::Result<Vec<Vec<u8>>> {
         self.fall_recall_at = None;
         self.fall_last = None;
+        // Whatever carried the player ends with the fall.
+        let _ = self.last_reaction(true);
         if fall.recall_continent != self.state.zone {
             return self.teleport_to(fall.recall_continent, fall.recall, self.state.heading);
         }
