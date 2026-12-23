@@ -138,6 +138,25 @@ async fn reach(client: &mut TestClient, step: i32) {
     }
 }
 
+/// Waits for the task the quest reaches and for the monster it brings, whichever comes first.
+async fn reach_and_meet(client: &mut TestClient, step: i32, (zone, template): (u16, u32)) {
+    let (mut reached, mut met) = (false, false);
+    while !(reached && met) {
+        let frame = client.read().await;
+        match field_u16(&frame, 2).unwrap() {
+            S_QUEST_INFO::OPCODE => {
+                let journal = S_QUEST_INFO::decode(&frame).unwrap();
+                reached |= journal.Quests.iter().any(|quest| quest.Step == step);
+            }
+            S_SPAWN_NPC::OPCODE => {
+                let npc = S_SPAWN_NPC::decode(&frame).unwrap();
+                met |= (npc.HuntingZoneId, npc.TemplateId) == (zone, template);
+            }
+            _ => {}
+        }
+    }
+}
+
 async fn watch(client: &mut TestClient, movie: u32) {
     assert_eq!(client.receive_next::<S_PLAY_MOVIE>().await.Movie, movie);
     client
@@ -461,9 +480,8 @@ async fn a_quest_goes_back_in_a_shared_dungeon_only_once_that_has_started_over()
     arrive(&mut alice).await;
     let boethia = meet(&mut alice, BOETHIA).await.GameId;
     talk(&mut alice, boethia).await;
-    reach(&mut alice, 8).await;
     go(&mut alice, [52_540.0, -69_400.0, 5_212.0]).await;
-    meet(&mut alice, RIVAL).await;
+    reach_and_meet(&mut alice, 8, RIVAL).await;
     assert_eq!(step(), 8);
 
     // Out, as after a death, and in again: the monster still stands there.
@@ -487,9 +505,8 @@ async fn a_quest_goes_back_in_a_shared_dungeon_only_once_that_has_started_over()
     arrive(&mut alice).await;
     let boethia = meet(&mut alice, BOETHIA).await.GameId;
     talk(&mut alice, boethia).await;
-    reach(&mut alice, 8).await;
     go(&mut alice, [52_540.0, -69_400.0, 5_212.0]).await;
-    meet(&mut alice, RIVAL).await;
+    reach_and_meet(&mut alice, 8, RIVAL).await;
     assert_eq!(step(), 8);
     drop(alice);
     server.await.unwrap();
