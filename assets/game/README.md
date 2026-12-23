@@ -97,6 +97,8 @@ Compact TSV tables for server gameplay balance and rules. The `tera-assets` crat
 | `progression/repair.tsv` | Price and materials to repair a damaged item, per `materialRepairId` and enchant; every listed repair is certain |
 | `progression/skill_polishing_exp.tsv` | Total skill polishing experience at which each level ends, from level 0, and the points the level gives |
 | `progression/skill_polishing_items.tsv` | Skill polishing experience of items: used from the bag (`use`), on pickup (`pickup`), or on pickup for the party (`party`), and the character level an item from the bag needs |
+| `services/companion_abilities.tsv` | What each pet and partner can do from the start. `source`: `text`, the text of its item in GF names the same abilities; `inferred`, no text of GF does or it leaves some out. 54 companions without either are left out |
+| `services/companion_foods.tsv` | The experience a food gives a pet, as its text in GF tells. Food that is not listed gives none |
 | `fishing/rods.tsv` | The grades of fish each rod catches and the abnormality with its bonuses. A lucky draw gives one grade more, which GF's texts count |
 | `fishing/areas.tsv` | Water with fish: its height, its shore and its rewards. Confirmed by the sections where GF allows bait; the exact shore is Inferred |
 | `fishing/rewards.tsv` | What bites, per water: the draws in their order with their chance, the grade by weight, then one catch by weight with its minigame, experience and goods (`item:amount`, `item:least-most`). The fish of each water agree with GF's texts; chances, weights, levels and experience are Inferred |

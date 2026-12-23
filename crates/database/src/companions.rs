@@ -21,6 +21,32 @@ pub struct Companion {
     pub expires_at: i64,
     /// Place in the owner's own order; -1 until it is sorted.
     pub slot_order: i32,
+    /// Its abilities that are turned on.
+    pub switches: Vec<i32>,
+}
+
+/// What one meal of a companion is made of.
+#[derive(Clone, Copy, Debug)]
+pub struct Meal<'a> {
+    pub item: u32,
+    /// How many the owner wants to give; no more are used than fit.
+    pub amount: u32,
+    /// What each gives. The experience shrinks with the part of the energy that finds no room.
+    pub energy: i32,
+    pub experience: i32,
+    pub max_energy: i32,
+    pub max_level: i32,
+    /// The experience each level needs, from level 1 on.
+    pub levels: &'a [i32],
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum MealOutcome {
+    /// The companion after the meal.
+    Eaten(Companion),
+    Full,
+    /// Neither the companion nor the food are there.
+    Nothing,
 }
 
 /// The companion an item gives.
@@ -39,7 +65,8 @@ pub enum AdoptOutcome {
     NoItem,
 }
 
-const COLUMNS: &str = "id,template,name,level,exp,energy,fellowship,expires_at,slot_order";
+const COLUMNS: &str = "id,template,name,level,exp,energy,fellowship,expires_at,slot_order,
+    (SELECT group_concat(ability) FROM companion_switches WHERE companion_id=id)";
 
 fn read(row: &Row<'_>) -> Result<Companion> {
     Ok(Companion {
@@ -52,6 +79,12 @@ fn read(row: &Row<'_>) -> Result<Companion> {
         fellowship: row.get(6)?,
         expires_at: row.get(7)?,
         slot_order: row.get(8)?,
+        switches: row
+            .get::<_, Option<String>>(9)?
+            .iter()
+            .flat_map(|list| list.split(','))
+            .filter_map(|ability| ability.parse().ok())
+            .collect(),
     })
 }
 
@@ -114,6 +147,102 @@ impl Store {
             ))?
             .query_row(params![owner, now], read)
             .optional()
+    }
+
+    /// Remembers which abilities of `companion` are turned on.
+    pub fn set_companion_switches(
+        &mut self,
+        owner: i32,
+        companion: i64,
+        switches: &[i32],
+    ) -> Result<()> {
+        let tx = self.connection.transaction()?;
+        tx.execute(
+            "DELETE FROM companion_switches WHERE companion_id=?1",
+            [companion],
+        )?;
+        for ability in switches {
+            tx.execute(
+                "INSERT INTO companion_switches (companion_id,ability)
+                 SELECT id,?3 FROM owned_companions WHERE id=?1 AND character_id=?2",
+                params![companion, owner, ability],
+            )?;
+        }
+        tx.commit()
+    }
+
+    /// Takes one energy from `companion`; returns what is left.
+    pub fn tire_companion(&self, owner: i32, companion: i64) -> Result<i32> {
+        self.connection
+            .query_row(
+                "UPDATE owned_companions SET energy=max(energy-1,0)
+                 WHERE id=?1 AND character_id=?2 RETURNING energy",
+                params![companion, owner],
+                |row| row.get(0),
+            )
+            .optional()
+            .map(Option::unwrap_or_default)
+    }
+
+    pub fn feed_companion(
+        &mut self,
+        owner: i32,
+        companion: i64,
+        meal: Meal<'_>,
+        now: i64,
+    ) -> Result<MealOutcome> {
+        let tx = self
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let eater = tx
+            .query_row(
+                &format!(
+                    "SELECT {COLUMNS} FROM owned_companions
+                     WHERE id=?1 AND character_id=?2 AND (expires_at=0 OR expires_at>?3)"
+                ),
+                params![companion, owner, now],
+                read,
+            )
+            .optional()?;
+        let Some(mut eater) = eater else {
+            return Ok(MealOutcome::Nothing);
+        };
+        let room = meal.max_energy - eater.energy;
+        if room <= 0 {
+            return Ok(MealOutcome::Full);
+        }
+        let fitting = (room as u32).div_ceil(meal.energy.max(1) as u32);
+        let mut eaten = 0;
+        while eaten < fitting.min(meal.amount)
+            && consume_inventory_item(&tx, owner, meal.item, None)?
+        {
+            eaten += 1;
+        }
+        if eaten == 0 {
+            return Ok(MealOutcome::Nothing);
+        }
+        let (offered, eaten) = (meal.energy.max(1) * eaten as i32, i64::from(eaten));
+        let taken = offered.min(room);
+        eater.energy += taken;
+        let gained = i64::from(meal.experience) * eaten * i64::from(taken) / i64::from(offered);
+        eater.exp += gained as i32;
+        while let Some(&needed) = usize::try_from(eater.level - 1)
+            .ok()
+            .and_then(|level| meal.levels.get(level))
+            .filter(|&&needed| needed > 0 && eater.level < meal.max_level && eater.exp >= needed)
+        {
+            eater.exp -= needed;
+            eater.level += 1;
+        }
+        if eater.level >= meal.max_level {
+            eater.exp = 0;
+        }
+        tx.execute(
+            "UPDATE owned_companions SET energy=?2,exp=?3,level=?4 WHERE id=?1",
+            params![companion, eater.energy, eater.exp, eater.level],
+        )?;
+        tx.commit()?;
+        Ok(MealOutcome::Eaten(eater))
     }
 
     /// Remembers `companion` as the active one, or that none is.
@@ -187,6 +316,65 @@ mod tests {
             (100, 1, -1)
         );
         assert!(db.companions(2, DAY).unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_meal_uses_no_more_food_than_fits_and_raises_the_level() {
+        let mut db = store();
+        let AdoptOutcome::Adopted(id) = db.adopt_companion(1, 100, None, pet(0), 10, 0).unwrap()
+        else {
+            panic!("a companion");
+        };
+        let set = |db: &Store, energy: i32| {
+            let sql = "UPDATE owned_companions SET energy=?1";
+            db.connection.execute(sql, [energy]).unwrap();
+        };
+        let meal = Meal {
+            item: 100,
+            amount: 5,
+            energy: 30,
+            experience: 1_500,
+            max_energy: 100,
+            max_level: 10,
+            levels: &[1_633, 1_936],
+        };
+        let stands = |outcome| match outcome {
+            MealOutcome::Eaten(eater) => (eater.energy, eater.level, eater.exp),
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(
+            db.feed_companion(1, id, meal, 0).unwrap(),
+            MealOutcome::Full
+        );
+        assert_eq!(left(&db), 3);
+        set(&db, 40);
+        let fed = db.feed_companion(1, id, meal, 0).unwrap();
+        assert_eq!((stands(fed), left(&db)), ((100, 2, 1_367), 1));
+        // A third of the last one finds room, and gives a third of its experience.
+        set(&db, 90);
+        let fed = db.feed_companion(1, id, meal, 0).unwrap();
+        assert_eq!((stands(fed), left(&db)), ((100, 2, 1_867), 0));
+        set(&db, 1);
+        assert_eq!(
+            db.feed_companion(1, id, meal, 0).unwrap(),
+            MealOutcome::Nothing
+        );
+        // Nobody feeds, tires or switches the companion of someone else.
+        assert_eq!(
+            db.feed_companion(2, id, meal, 0).unwrap(),
+            MealOutcome::Nothing
+        );
+        db.set_companion_switches(2, id, &[31]).unwrap();
+        assert_eq!(
+            (db.tire_companion(2, id), db.tire_companion(1, id)),
+            (Ok(0), Ok(0))
+        );
+        assert_eq!(db.tire_companion(1, id), Ok(0), "never below nothing");
+        let known = |db: &Store| db.companions(1, 0).unwrap().remove(0);
+        assert!(known(&db).switches.is_empty());
+        db.set_companion_switches(1, id, &[31, 82]).unwrap();
+        db.set_companion_switches(1, id, &[82, 41]).unwrap();
+        assert_eq!(known(&db).switches, [41, 82]);
     }
 
     #[test]

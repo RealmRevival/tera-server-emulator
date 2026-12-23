@@ -125,7 +125,7 @@ impl Visit {
         self.gathering = Gathering::default();
         self.contracts.clear();
         self.follower_tick = None;
-        self.companion_leaves_at = None;
+        self.outing.end();
         self.item_sections.clear();
         self.work_objects.clear();
         self.visible_npcs.clear();
@@ -260,14 +260,37 @@ impl Visit {
 
     /// The companion that is out, by its own ID.
     pub fn companion_id(&self) -> Option<u64> {
+        self.companion().map(|actor| actor.CompanionId)
+    }
+
+    /// The companion that is out.
+    pub(crate) fn companion(&self) -> Option<S_REQUEST_SPAWN_SERVANT> {
         self.follower(|follower| match follower {
-            Follower::Companion(actor) => Some(actor.CompanionId),
+            Follower::Companion(actor) => Some(actor.clone()),
             Follower::Escort(_) => None,
         })
     }
 
+    /// Changes what everybody who meets the companion from now on is told about it.
+    pub(crate) fn change_companion(&self, change: impl FnOnce(&mut S_REQUEST_SPAWN_SERVANT)) {
+        let mut online = self.online.lock();
+        let player = online.players.get_mut(&self.character().Id);
+        let followers = player.into_iter().flat_map(|player| &mut player.followers);
+        let mut companions = followers.filter_map(|follower| match follower {
+            Follower::Companion(actor) => Some(actor),
+            Follower::Escort(_) => None,
+        });
+        if let Some(actor) = companions.next() {
+            change(actor);
+        }
+    }
+
     pub fn move_followers(&mut self) -> io::Result<Vec<Vec<u8>>> {
-        let frames = followers::follow(&mut self.online.lock(), self.character().Id)?;
+        let frames = followers::follow(
+            &mut self.online.lock(),
+            self.character().Id,
+            self.outing.goal(),
+        )?;
         self.follower_tick = (!frames.is_empty()).then(followers::next_tick);
         Ok(frames)
     }

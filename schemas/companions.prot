@@ -100,3 +100,40 @@ packet S_REGISTER_SERVANT_RESULT {
     # 1 came from fusion, 2 from evolution; the client ignores every other value.
     int32 Origin = 0;
 }
+
+# Turns an ability of the companion that is out on or off. Both name its actor.
+packet C_SERVANT_ABILITY {
+    uint64 GameId;
+    int32 Ability;
+}
+
+packet S_SERVANT_ABILITY {
+    array<ServantAbility> Abilities;
+    uint64 GameId;
+}
+
+# The client reads the companion and its energy only.
+packet S_CHANGE_SERVANT_ENERGY {
+    uint64 GameId;
+    uint64 CompanionId;
+    int32 Unk20 = 0;
+    int32 Energy;
+}
+
+# A right click on food in the bag asks this first, to offer as many as fit.
+packet C_REQUEST_ACTIVE_SERVANT_ENERGY {
+}
+
+packet S_RESPONSE_ACTIVE_SERVANT_ENERGY {
+    uint64 CompanionId;
+    int32 Energy;
+    int32 MaxEnergy;
+}
+
+# Food for a pet or a present for a partner.
+packet C_USE_SERVANT_FEED_ITEM {
+    stamp Stamp;
+    uint64 CompanionId;
+    int64 Item;
+    int32 Amount;
+}

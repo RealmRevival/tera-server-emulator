@@ -22,12 +22,12 @@ use aes::{
 pub use broker::{Broker, BrokerItem, ItemQuery, Limits};
 pub use cache::{
     AbnormalityStackTrigger, AbnormalityTick, Achievement, AchievementCondition, AdventureCoins,
-    Applicant, Aura, Barrier, BranchOption, ClassRole, CoinLevel, Companion, CompanionTemplate,
-    Companions, Composition, ConditionalPassive, CooldownCut, Crest, CrestOwner, Decomposition,
-    DocumentPage, DungeonMatching, EncounterSpawn, FixedOutput, FlightPath, FlightStage,
-    FlightStep, FollowUp, FollowUpTime, GuildRules, HitRestore, HpChange, JournalQuest,
-    JournalTask, LearnableSkill, MatchRole, MatchedDungeon, OptionChanges, OptionToken,
-    PassiveRegeneration, PassiveTrigger, PayKind, PolishingEffect, PolishingScroll,
+    Applicant, Aura, Barrier, BranchOption, ClassRole, CoinLevel, Companion, CompanionAbility,
+    CompanionFood, CompanionTemplate, Companions, Composition, ConditionalPassive, CooldownCut,
+    Crest, CrestOwner, Decomposition, DocumentPage, DungeonMatching, EncounterSpawn, FixedOutput,
+    FlightPath, FlightStage, FlightStep, FollowUp, FollowUpTime, GuildRules, HitRestore, HpChange,
+    JournalQuest, JournalTask, LearnableSkill, MatchRole, MatchedDungeon, OptionChanges,
+    OptionToken, PassiveRegeneration, PassiveTrigger, PayKind, PolishingEffect, PolishingScroll,
     QuestItemAmount, QuestNpc, QuestPosition, QuestReward, QuestRewardItem, QuestWorkObject,
     Rebirth, ReceivedAbnormality, Reflection, Reputation, ReputationGood, RequestKind,
     RequestLetter, RequestLimits, RequestPay, RequestPlace, RoleCounts, RuntimeCatalog,

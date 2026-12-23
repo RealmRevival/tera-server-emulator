@@ -88,6 +88,33 @@ pub fn box_chances(item: u32, whom: [u32; 3]) -> Option<&'static [f64]> {
     table.get(&(item, whom)).map(Vec::as_slice)
 }
 
+/// The abilities a companion has from the start (`services/companion_abilities.tsv`).
+pub fn companion_abilities(companion: i32) -> &'static [i32] {
+    static TABLE: OnceLock<HashMap<i32, Vec<i32>>> = OnceLock::new();
+    let table = TABLE.get_or_init(|| {
+        rows(crate::tables::COMPANION_ABILITIES)
+            .map(|row| {
+                let abilities = row.text(1).split(',').map(|id| {
+                    let id = id.parse().ok();
+                    id.unwrap_or_else(|| panic!("companion {}: invalid ability", row.text(0)))
+                });
+                (row.get(0), abilities.collect())
+            })
+            .collect()
+    });
+    table.get(&companion).map_or(&[], Vec::as_slice)
+}
+
+/// The experience the food `item` gives a pet (`services/companion_foods.tsv`).
+pub fn companion_food_experience(item: u32) -> i32 {
+    static TABLE: OnceLock<HashMap<u32, i32>> = OnceLock::new();
+    let table = TABLE.get_or_init(|| {
+        let rows = rows(crate::tables::COMPANION_FOODS);
+        rows.map(|row| (row.get(0), row.get(1))).collect()
+    });
+    table.get(&item).copied().unwrap_or_default()
+}
+
 /// Goods of a box that the client data does not ship (`services/box_goods.tsv`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct BoxGood {

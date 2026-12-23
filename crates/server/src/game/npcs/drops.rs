@@ -156,6 +156,33 @@ impl NpcRegistry {
         self.drops.remove(&drop_id)
     }
 
+    /// Where a drop lies that is still there.
+    pub fn drop_place(&self, space: WorldSpace, drop_id: u64) -> Option<[f32; 3]> {
+        let drop = self.drops.get(&drop_id)?;
+        (drop.space == space).then_some(drop.xyz)
+    }
+
+    /// The drop nearest to `from` that lies within `range` of the player `owner` at `xyz`, that
+    /// it may take and that is `wanted`.
+    pub fn nearest_drop(
+        &self,
+        space: WorldSpace,
+        (owner, xyz, range): (i32, [f32; 3], f32),
+        from: [f32; 3],
+        wanted: impl Fn(&LootDrop) -> bool,
+    ) -> Option<(u64, [f32; 3])> {
+        let now = Instant::now();
+        let near = self.drops.values().filter(|drop| {
+            drop.space == space
+                && dist_sq_3d(drop.xyz, xyz) <= range * range
+                && (drop.owners.players.contains(&owner) || now >= drop.reserved_until)
+                && wanted(drop)
+        });
+        let nearest =
+            near.min_by(|a, b| dist_sq_3d(a.xyz, from).total_cmp(&dist_sq_3d(b.xyz, from)));
+        nearest.map(|drop| (drop.game_id, drop.xyz))
+    }
+
     /// Puts back a drop whose pickup failed (full bag, storage error), so it can still be
     /// looted. A claimed drop is out of the registry while its grant runs, which keeps a
     /// second looter from taking it at the same time.

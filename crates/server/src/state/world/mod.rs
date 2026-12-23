@@ -118,8 +118,8 @@ pub struct Visit {
     abnormalities: Abnormalities,
     regeneration: passivities::Regeneration,
     pub follower_tick: Option<tokio::time::Instant>,
-    /// When the time of the companion that is out is over.
-    pub companion_leaves_at: Option<tokio::time::Instant>,
+    /// What the companion that is out does.
+    pub(crate) outing: crate::companions::Outing,
     /// Items and skills that end.
     pub(crate) lifetimes: crate::inventory::lifetimes::Lifetimes,
     pub(crate) requests: crate::handlers::vanguard::Requests,
@@ -674,7 +674,7 @@ impl Visit {
                 abnormalities: Abnormalities::default(),
                 regeneration: Default::default(),
                 follower_tick: None,
-                companion_leaves_at: None,
+                outing: Default::default(),
                 lifetimes: crate::inventory::lifetimes::Lifetimes::new(ended),
                 requests: Default::default(),
                 purse: crate::handlers::coins::Purse::new(coins),

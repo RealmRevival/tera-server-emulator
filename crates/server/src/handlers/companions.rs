@@ -1,22 +1,27 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! Pets and partners: adopting one from its item, the companion list, summoning and dismissing.
 //! The companion that is out when its owner leaves a map comes back on the next one.
-//! Energy never drops: what should happen once it is used up is not known.
+//!
+//! While it is out it loses energy, and leaves when none is left; food gives it back. Its
+//! abilities are switches. One that loots walks to what its owner may take and takes it for the
+//! owner, by the same rules as if the owner had bent down.
 
 use std::{f32::consts::PI, io, sync::Arc, time::Duration};
 
-use tera_database::{AdoptOutcome, Companion, NewCompanion};
-use tera_datacenter::{CompanionItem, CompanionTemplate, RuntimeCatalog};
+use tera_assets::constant;
+use tera_database::{AdoptOutcome, Companion, Meal, MealOutcome, NewCompanion};
+use tera_datacenter::{CompanionAbility, CompanionItem, CompanionTemplate, RuntimeCatalog};
 use tera_protocol::{opcode, packets::*, wire::Packet};
 use tokio::time::Instant;
 
 use crate::{
     actors,
-    followers::{Follower, FollowerKind},
+    followers::{self, ERRAND_RANGE, Follower, FollowerKind},
     game::terrain,
     inventory,
-    npcs::PLAYER_BODY,
+    npcs::{GOLD_ITEM_ID, PLAYER_BODY, WorldNpcs, dist_sq_3d},
     persistence::{Database, with_database},
+    social::system_message,
     world::Visit,
 };
 
@@ -28,6 +33,66 @@ const WINDOW_LIST: u8 = 0;
 const SPAWN_DISTANCE: f32 = PLAYER_BODY.0 * 2.0;
 /// Sides of the owner tried in turn, relative to the heading: left, right, behind, in front.
 const SPAWN_SIDES: [i16; 4] = [-0x4000, 0x4000, -0x8000, 0];
+/// What an ability does (`Ability@type`).
+const LOOT: i32 = 3;
+const LOOT_GOLD: i32 = 4;
+/// How often a companion looks for loot, how long it walks to a drop at most, how long it leaves
+/// one alone that it could not take, and how often its owner hears why (emulator choices).
+const LOOK: Duration = Duration::from_millis(500);
+const WALK: Duration = Duration::from_secs(10);
+const LEAVE_ALONE: Duration = Duration::from_secs(10);
+const COMPLAIN: Duration = Duration::from_secs(60);
+
+/// What the companion that is out does. What it is stands in its actor.
+#[derive(Default)]
+pub(crate) struct Outing {
+    /// When its time is over, for one that stays some days only.
+    leaves_at: Option<Instant>,
+    /// When it loses its next energy.
+    tires_at: Option<Instant>,
+    /// What was left of that time when the last one went. Sending it away saves no energy.
+    rest: Option<Duration>,
+    /// When it looks for loot again.
+    looks_at: Option<Instant>,
+    errand: Option<Errand>,
+    /// Drops it could not take, and until when it leaves them alone.
+    refused: Vec<(u64, Instant)>,
+    complained_at: Option<Instant>,
+}
+
+/// A drop on which a companion has set its mind.
+struct Errand {
+    drop: u64,
+    place: [f32; 3],
+    gives_up: Instant,
+}
+
+impl Outing {
+    /// When the companion does something by itself.
+    pub fn deadline(&self) -> Option<Instant> {
+        let all = [self.leaves_at, self.tires_at, self.looks_at];
+        all.into_iter().flatten().min()
+    }
+
+    /// Where the companion is sent.
+    pub fn goal(&self) -> Option<[f32; 3]> {
+        self.errand.as_ref().map(|errand| errand.place)
+    }
+
+    /// The companion has gone, for good or until its owner arrives somewhere else.
+    pub fn end(&mut self) {
+        let now = Instant::now();
+        let rest = self.tires_at.map(|at| at.saturating_duration_since(now));
+        *self = Self {
+            rest: rest.or(self.rest),
+            ..Default::default()
+        };
+    }
+}
+
+fn energy_time() -> Duration {
+    Duration::from_secs_f64(constant("companion_energy_sec"))
+}
 
 pub async fn dispatch(
     db: Database,
@@ -49,6 +114,26 @@ pub async fn dispatch(
             C_REQUEST_DESPAWN_SERVANT::decode(packet)?;
             dismiss(db, visit).await
         }
+        opcode::C_SERVANT_ABILITY if visit.entered() => {
+            let request = C_SERVANT_ABILITY::decode(packet)?;
+            switch(db, &catalog, visit, request).await
+        }
+        opcode::C_REQUEST_ACTIVE_SERVANT_ENERGY if visit.entered() => {
+            C_REQUEST_ACTIVE_SERVANT_ENERGY::decode(packet)?;
+            let Some(actor) = visit.companion() else {
+                return Ok(Vec::new());
+            };
+            let answer = S_RESPONSE_ACTIVE_SERVANT_ENERGY {
+                CompanionId: actor.CompanionId,
+                Energy: actor.Energy,
+                MaxEnergy: actor.MaxEnergy,
+            };
+            Ok(vec![answer.encode()?])
+        }
+        opcode::C_USE_SERVANT_FEED_ITEM if visit.entered() => {
+            let request = C_USE_SERVANT_FEED_ITEM::decode(packet)?;
+            feed(db, catalog, visit, request).await
+        }
         _ => Ok(Vec::new()),
     }
 }
@@ -64,6 +149,18 @@ fn shown_name(companion: &Companion, template: &CompanionTemplate) -> String {
     } else {
         companion.name.clone()
     }
+}
+
+/// What a companion can do, and what of it is turned on.
+fn abilities(catalog: &RuntimeCatalog, companion: &Companion) -> Vec<ServantAbility> {
+    let own = tera_assets::companion_abilities(companion.template).iter();
+    let known = own.filter(|&&id| catalog.companions.ability(id).is_some());
+    known
+        .map(|&id| ServantAbility {
+            Id: id,
+            Active: companion.switches.contains(&id),
+        })
+        .collect()
 }
 
 async fn list(
@@ -86,7 +183,7 @@ async fn list(
             Some(ServantInfo {
                 // Three gift places, all of them empty.
                 Gifts: vec![ServantGift::default(); 3],
-                Abilities: Vec::new(),
+                Abilities: abilities(catalog, companion),
                 Name: shown_name(companion, template),
                 CompanionId: companion.id as u64,
                 Type: wire_type(template),
@@ -142,7 +239,7 @@ pub async fn adopt(
     let id = match outcome {
         AdoptOutcome::Adopted(id) => id,
         AdoptOutcome::StorageFull => {
-            return crate::social::system_message("SMT_CANNOT_GET_SERVANT_FULL_STORAGE", &[]);
+            return system_message("SMT_CANNOT_GET_SERVANT_FULL_STORAGE", &[]);
         }
         AdoptOutcome::NoItem => return Ok(Vec::new()),
     };
@@ -181,29 +278,51 @@ async fn toggle(
         Ok(named)
     })
     .await?;
+    if let Some(tired) = companion.as_ref().filter(|companion| companion.energy <= 0) {
+        let template = catalog.companions.get(tired.template);
+        let partner = template.is_some_and(|template| template.partner);
+        return system_message(
+            if partner {
+                "SMT_CANNOT_SPAWN_PARTNER_LACK_ENERGY"
+            } else {
+                "SMT_CANNOT_SPAWN_PET_LACK_ENERGY"
+            },
+            &[],
+        );
+    }
     let Some((companion, actor)) = companion.and_then(|companion| {
         let actor = actor(catalog, visit, &companion)?;
         Some((companion, actor))
     }) else {
         return Ok(Vec::new());
     };
-    let frames = show(visit, &companion, actor)?;
+    let frames = show(catalog, visit, &companion, actor)?;
     remember(db, owner, Some(companion.id)).await?;
     Ok(frames)
 }
 
 /// Puts `companion` beside its owner until it is dismissed or its time is over.
-fn show(visit: &mut Visit, companion: &Companion, actor: Follower) -> io::Result<Vec<Vec<u8>>> {
-    visit.companion_leaves_at = (companion.expires_at > 0).then(|| {
+fn show(
+    catalog: &RuntimeCatalog,
+    visit: &mut Visit,
+    companion: &Companion,
+    actor: Follower,
+) -> io::Result<Vec<Vec<u8>>> {
+    visit.outing.end();
+    let now = Instant::now();
+    visit.outing.leaves_at = (companion.expires_at > 0).then(|| {
         let left = (companion.expires_at - visit.clock.now()).max(0) as u64;
-        Instant::now() + Duration::from_secs(left)
+        now + Duration::from_secs(left)
     });
-    visit.set_follower(FollowerKind::Companion, Some(actor))
+    visit.outing.tires_at = Some(now + visit.outing.rest.unwrap_or_else(energy_time));
+    let frames = visit.set_follower(FollowerKind::Companion, Some(actor))?;
+    visit.outing.looks_at = looting(catalog, visit).map(|_| now + LOOK);
+    Ok(frames)
 }
 
 /// Takes the companion from its owner's side, also when its time is over.
 pub fn hide(visit: &mut Visit) -> io::Result<Vec<Vec<u8>>> {
-    visit.companion_leaves_at = None;
+    visit.outing.end();
     visit.set_follower(FollowerKind::Companion, None)
 }
 
@@ -242,7 +361,7 @@ pub async fn enter(
         return Ok(Vec::new());
     };
     match actor(catalog, visit, &companion) {
-        Some(actor) => show(visit, &companion, actor),
+        Some(actor) => show(catalog, visit, &companion, actor),
         None => Ok(Vec::new()),
     }
 }
@@ -257,6 +376,7 @@ fn actor(catalog: &RuntimeCatalog, visit: &Visit, companion: &Companion) -> Opti
     let (zone, owner) = visit.location();
     let [x, y, z] = beside(zone, owner, visit.heading());
     Some(Follower::Companion(S_REQUEST_SPAWN_SERVANT {
+        Abilities: abilities(catalog, companion),
         Name: shown_name(companion, template),
         GameId: actors::next_id(),
         CompanionId: companion.id as u64,
@@ -281,6 +401,304 @@ fn actor(catalog: &RuntimeCatalog, visit: &Visit, companion: &Companion) -> Opti
         },
         ..Default::default()
     }))
+}
+
+/// Whether too little energy is left for work.
+fn is_tired(actor: &S_REQUEST_SPAWN_SERVANT) -> bool {
+    f64::from(actor.Energy) < f64::from(actor.MaxEnergy) * constant("companion_least_energy")
+}
+
+/// How the companion that is out loots, if it does.
+fn looting<'a>(catalog: &'a RuntimeCatalog, visit: &Visit) -> Option<&'a CompanionAbility> {
+    let on = visit.companion()?.Abilities.into_iter();
+    let mut on = on.filter_map(|ability| {
+        let known = catalog.companions.ability(ability.Id);
+        known.filter(|_| ability.Active)
+    });
+    on.find(|ability| [LOOT, LOOT_GOLD].contains(&ability.work))
+}
+
+/// Turns an ability of the companion that is out on or off.
+async fn switch(
+    db: Database,
+    catalog: &RuntimeCatalog,
+    visit: &mut Visit,
+    request: C_SERVANT_ABILITY,
+) -> io::Result<Vec<Vec<u8>>> {
+    let actor = visit.companion();
+    let Some(actor) = actor.filter(|actor| actor.GameId == request.GameId) else {
+        return Ok(Vec::new());
+    };
+    let known = catalog.companions.ability(request.Ability);
+    let own = actor.Abilities.iter().find(|own| own.Id == request.Ability);
+    let (Some(ability), Some(own)) = (known.filter(|ability| ability.switch), own) else {
+        return Ok(Vec::new());
+    };
+    let turn_on = !own.Active;
+    if turn_on && ![LOOT, LOOT_GOLD].contains(&ability.work) {
+        return system_message("SMT_PET_CANT_ACTION_ORDER", &[]);
+    }
+    if turn_on && is_tired(&actor) {
+        return system_message("SMT_PET_CANT_ACTION_NO_ENERGY", &[]);
+    }
+    let mut abilities = actor.Abilities;
+    for other in &mut abilities {
+        let kind = catalog.companions.ability(other.Id).map(|known| known.kind);
+        if other.Id == ability.id {
+            other.Active = turn_on;
+        } else if turn_on && ability.kind != 0 && kind == Some(ability.kind) {
+            other.Active = false;
+        }
+    }
+    let on = abilities.iter().filter(|ability| ability.Active);
+    let on: Vec<i32> = on.map(|ability| ability.Id).collect();
+    if on.len() > constant("companion_switches") as usize {
+        return system_message("SMT_CANT_ACTIVE_SERVANT_ABILITY", &[]);
+    }
+    let (owner, id) = (visit.character().Id, actor.CompanionId as i64);
+    with_database(db, move |store| {
+        let set = store.set_companion_switches(owner, id, &on);
+        set.map_err(io::Error::other)
+    })
+    .await?;
+    let answer = S_SERVANT_ABILITY {
+        Abilities: abilities.clone(),
+        GameId: actor.GameId,
+    };
+    visit.change_companion(|actor| actor.Abilities = abilities);
+    visit.outing.errand = None;
+    visit.outing.looks_at = looting(catalog, visit).map(|_| Instant::now());
+    Ok(vec![answer.encode()?])
+}
+
+/// Does what the companion does by itself when its time has come.
+pub(crate) async fn tick(
+    db: Database,
+    catalog: Arc<RuntimeCatalog>,
+    npcs: WorldNpcs,
+    visit: &mut Visit,
+) -> io::Result<Vec<Vec<u8>>> {
+    let now = Instant::now();
+    let due = |at: Option<Instant>| at.is_some_and(|at| at <= now);
+    if due(visit.outing.leaves_at) {
+        hide(visit)
+    } else if due(visit.outing.tires_at) {
+        tire(db, visit).await
+    } else if due(visit.outing.looks_at) {
+        look(db, catalog, npcs, visit).await
+    } else {
+        Ok(Vec::new())
+    }
+}
+
+/// Tells the owner the energy of the companion that is out, and everybody who meets it later.
+fn set_energy(visit: &Visit, actor: &S_REQUEST_SPAWN_SERVANT, energy: i32) -> io::Result<Vec<u8>> {
+    visit.change_companion(|actor| actor.Energy = energy);
+    S_CHANGE_SERVANT_ENERGY {
+        GameId: actor.GameId,
+        CompanionId: actor.CompanionId,
+        Energy: energy,
+        ..Default::default()
+    }
+    .encode()
+}
+
+/// The companion loses energy. Without any it leaves.
+async fn tire(db: Database, visit: &mut Visit) -> io::Result<Vec<Vec<u8>>> {
+    let Some(actor) = visit.companion() else {
+        visit.outing.end();
+        return Ok(Vec::new());
+    };
+    visit.outing.tires_at = Some(Instant::now() + energy_time());
+    let (owner, id) = (visit.character().Id, actor.CompanionId as i64);
+    let left = with_database(db.clone(), move |store| {
+        let left = store.tire_companion(owner, id);
+        left.map_err(io::Error::other)
+    });
+    let left = left.await?;
+    let mut frames = vec![set_energy(visit, &actor, left)?];
+    if left == 0 {
+        let message = if actor.Type == 1 {
+            "SMT_DESPAWN_PARTNER_LACK_ENERGY"
+        } else {
+            "SMT_DESPAWN_PET_LACK_ENERGY"
+        };
+        frames.extend(system_message(message, &[("ServantName", &actor.Name)])?);
+        frames.extend(dismiss(db, visit).await?);
+    }
+    Ok(frames)
+}
+
+/// Looks for loot, or takes what the companion has reached.
+async fn look(
+    db: Database,
+    catalog: Arc<RuntimeCatalog>,
+    npcs: WorldNpcs,
+    visit: &mut Visit,
+) -> io::Result<Vec<Vec<u8>>> {
+    let now = Instant::now();
+    let (Some(actor), Some(ability)) = (visit.companion(), looting(&catalog, visit)) else {
+        visit.outing.looks_at = None;
+        return Ok(Vec::new());
+    };
+    visit.outing.looks_at = Some(now + LOOK);
+    let errand = visit.outing.errand.take();
+    if visit.vitals().hp <= 0 || visit.flying() || is_tired(&actor) {
+        return Ok(Vec::new());
+    }
+    visit.outing.refused.retain(|&(_, until)| until > now);
+    let (space, here) = (visit.world_space(), [actor.X, actor.Y, actor.Z]);
+    if let Some(errand) = errand {
+        let place = npcs.lock().drop_place(space, errand.drop);
+        let reached = |place| dist_sq_3d(here, place) <= (ERRAND_RANGE + 1.0).powi(2);
+        if place.is_some_and(reached) {
+            return take(db, catalog, npcs, visit, errand.drop, here).await;
+        }
+        if place.is_some() && now < errand.gives_up {
+            visit.outing.errand = Some(errand);
+            return Ok(Vec::new());
+        }
+        visit.outing.refused.push((errand.drop, now + LEAVE_ALONE));
+    }
+    let (zone, stands) = visit.location();
+    let owner = (
+        visit.character().Id,
+        stands,
+        constant("companion_loot_range") as f32,
+    );
+    let gold_only = ability.work == LOOT_GOLD;
+    let refused = &visit.outing.refused;
+    let wanted = |drop: &crate::npcs::LootDrop| {
+        (!gold_only || drop.item_id == GOLD_ITEM_ID)
+            && refused.iter().all(|&(id, _)| id != drop.game_id)
+    };
+    let found = npcs.lock().nearest_drop(space, owner, here, wanted);
+    let Some((drop, place)) = found else {
+        return Ok(Vec::new());
+    };
+    if !terrain::walk_reachable(zone, here, place, false).reached {
+        visit.outing.refused.push((drop, now + LEAVE_ALONE));
+        return Ok(Vec::new());
+    }
+    visit.outing.errand = Some(Errand {
+        drop,
+        place,
+        gives_up: now + WALK,
+    });
+    visit.follower_tick = Some(followers::next_tick());
+    Ok(Vec::new())
+}
+
+/// Takes a drop for the owner. What the owner cannot have stays there, and the companion leaves
+/// it alone for a while; the owner hears the reason only now and then.
+async fn take(
+    db: Database,
+    catalog: Arc<RuntimeCatalog>,
+    npcs: WorldNpcs,
+    visit: &mut Visit,
+    drop: u64,
+    here: [f32; 3],
+) -> io::Result<Vec<Vec<u8>>> {
+    let space = visit.world_space();
+    let taken = crate::combat::loot::pick_up(db, catalog, npcs.clone(), visit, drop, here);
+    let mut frames = taken.await?;
+    // On to the next one, or back to the owner.
+    visit.outing.looks_at = Some(Instant::now());
+    visit.follower_tick = Some(followers::next_tick());
+    let refused = npcs.lock().drop_place(space, drop).is_some();
+    if refused {
+        let (now, outing) = (Instant::now(), &mut visit.outing);
+        outing.refused.push((drop, now + LEAVE_ALONE));
+        let quiet = |at: Instant| now.duration_since(at) < COMPLAIN;
+        if outing.complained_at.is_some_and(quiet) {
+            frames.clear();
+        } else {
+            outing.complained_at = Some(now);
+        }
+    }
+    Ok(frames)
+}
+
+/// Gives a companion food or a present, whether it is out or not.
+async fn feed(
+    db: Database,
+    catalog: Arc<RuntimeCatalog>,
+    visit: &mut Visit,
+    request: C_USE_SERVANT_FEED_ITEM,
+) -> io::Result<Vec<Vec<u8>>> {
+    let (Ok(item), Ok(amount)) = (u32::try_from(request.Item), u32::try_from(request.Amount))
+    else {
+        return Ok(Vec::new());
+    };
+    let (owner, id) = (visit.character().Id, request.CompanionId as i64);
+    let rules = catalog.clone();
+    let fed = with_database(db.clone(), move |store| {
+        let now = store.clock().now();
+        let owned = store.companions(owner, now).map_err(io::Error::other)?;
+        let Some(eater) = owned.into_iter().find(|companion| companion.id == id) else {
+            return Ok(None);
+        };
+        let all = &rules.companions;
+        let template = all.get(eater.template);
+        let food = template.and_then(|template| all.food(item, template.partner));
+        let (Some(template), Some(food)) = (template, food) else {
+            return Ok(None);
+        };
+        let meal = Meal {
+            item,
+            amount,
+            energy: food.energy,
+            experience: tera_assets::companion_food_experience(item),
+            max_energy: template.max_energy,
+            max_level: template.max_level,
+            levels: &all.levels,
+        };
+        let outcome = store.feed_companion(owner, id, meal, now);
+        Ok(Some((eater, outcome.map_err(io::Error::other)?)))
+    });
+    let Some((before, outcome)) = fed.await? else {
+        return Ok(Vec::new());
+    };
+    let Some(template) = catalog.companions.get(before.template) else {
+        return Ok(Vec::new());
+    };
+    let (full, used) = if template.partner {
+        (
+            "SMT_CANNOT_USE_PARTNER_PRESENT_FULL",
+            "SMT_USE_PARTNER_PRESENT",
+        )
+    } else {
+        ("SMT_CANNOT_USE_PET_FEED_FULL", "SMT_USE_PET_FEED")
+    };
+    let eater = match outcome {
+        MealOutcome::Eaten(eater) => eater,
+        MealOutcome::Full => return system_message(full, &[]),
+        MealOutcome::Nothing => return Ok(Vec::new()),
+    };
+    let name = shown_name(&eater, template);
+    let gained = (eater.energy - before.energy).to_string();
+    let item = format!("@item:{item}");
+    let mut frames = system_message(
+        used,
+        &[
+            ("itemName", &item),
+            ("ServantName", &name),
+            ("Num", &gained),
+        ],
+    )?;
+    if eater.level > before.level {
+        let level = eater.level.to_string();
+        let words = [("ServantName", name.as_str()), ("level", level.as_str())];
+        frames.extend(system_message("SMT_PET_LEVELUP", &words)?);
+    }
+    let out = visit.companion();
+    if let Some(actor) = out.filter(|actor| actor.CompanionId == request.CompanionId) {
+        visit.change_companion(|actor| actor.Level = eater.level);
+        frames.push(set_energy(visit, &actor, eater.energy)?);
+    }
+    frames.extend(inventory::initial(db.clone(), catalog.clone(), visit).await?);
+    frames.push(list(db, &catalog, visit, WINDOW_LIST).await?);
+    Ok(frames)
 }
 
 /// The first side of the owner with open ground, else the owner's own place.

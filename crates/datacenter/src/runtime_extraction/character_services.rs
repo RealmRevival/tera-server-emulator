@@ -9,11 +9,12 @@ use std::{
 use serde::Serialize;
 
 use crate::{
-    CompanionTemplate, Companions, Decomposition, Document, FixedOutput, PolishingEffect,
-    PolishingScroll, QuestNpc, SkillPolishing, cache::QuestItemAmount, export::write_json,
+    CompanionAbility, CompanionFood, CompanionTemplate, Companions, Decomposition, Document,
+    Element, FixedOutput, PolishingEffect, PolishingScroll, QuestNpc, SkillPolishing,
+    cache::QuestItemAmount, export::write_json,
 };
 
-use super::{class_index, fields, first_child, gear::GearTables, rows, sheets};
+use super::{Attributes, class_index, fields, first_child, gear::GearTables, rows, sheets};
 
 pub(crate) fn write(
     doc: &Document,
@@ -407,20 +408,72 @@ fn companions(doc: &Document) -> io::Result<Companions> {
                     template_id,
                 },
                 max_energy: row.integer("maxEnergy", 0).max(0),
+                max_level: row.integer("maxLevel", 1).max(1),
                 name: row.text("defaultName").to_owned(),
             };
             templates.insert(id, template);
         }
     })?;
     let mut storage = 0;
+    let (mut foods, mut levels) = (Vec::new(), BTreeMap::new());
     for sheet in sheets(doc, "ServantConfig")? {
         let size = fields(doc, first_child(doc, Some(sheet), "Storage")?)?;
         storage = storage.max(size.number("initSize"));
+        for (config, list, partner) in [
+            ("PetConfig", "FeedItemList", false),
+            ("PartnerConfig", "PresentItemList", true),
+        ] {
+            for row in entries(doc, sheet, [config, list])? {
+                foods.push(CompanionFood {
+                    item: row.number("templateId"),
+                    energy: row.integer("recoveryPoint", 0),
+                    partner,
+                });
+            }
+        }
+        for row in entries(doc, sheet, ["PetConfig", "PetLevel"])? {
+            if row.integer("level", 0) > 0 {
+                levels.insert(row.integer("level", 0), row.integer("needExp", 0));
+            }
+        }
+    }
+    foods.retain(|food| food.item > 0 && food.energy > 0);
+    let mut abilities = BTreeMap::new();
+    for sheet in sheets(doc, "ServantSkill")? {
+        let categories = entries(doc, sheet, ["AbilityInfo", "AbilityCategory"])?;
+        for row in entries(doc, sheet, ["AbilityInfo", "AbilityData"])? {
+            let category = row.integer("categoryId", 0);
+            let mut all = categories.iter();
+            let category = all.find(|entry| entry.integer("id", 0) == category);
+            let ability = CompanionAbility {
+                id: row.integer("id", 0),
+                work: row.integer("type", 0),
+                switch: category.is_some_and(|entry| entry.text("type") == "switch"),
+                kind: category.map_or(0, |entry| entry.integer("kind", 0)),
+            };
+            abilities.insert(ability.id, ability);
+        }
     }
     Ok(Companions {
         storage,
         templates: templates.into_values().collect(),
+        abilities: abilities.into_values().collect(),
+        foods,
+        levels: levels.into_values().collect(),
     })
+}
+
+/// The entries of the list at `path` in `sheet`.
+fn entries(doc: &Document, sheet: Element<'_>, path: [&str; 2]) -> io::Result<Vec<Attributes>> {
+    let mut list = Some(sheet);
+    for name in path {
+        list = first_child(doc, list, name)?;
+    }
+    let Some(list) = list else {
+        return Ok(Vec::new());
+    };
+    let children = doc.children(list)?;
+    children.map(|entry| fields(doc, Some(entry))).collect()
 }
 
 /// One price of `InventoryExpansionCost`: `Container` 0 is the bag, 1 an extra pocket;

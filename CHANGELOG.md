@@ -23,6 +23,7 @@ All notable changes to the TERA emulator. The format follows [Keep a Changelog](
 - Plants, ores and essences grow all over the world and can be gathered by everybody, for experience and materials. Gathering takes production points, which grow back with time.
 - Fishing quests: the mission "Let's Go Fishing" from level 68 on gives a first rod and bait, and the Vanguard asks for ten fish a day from level 65 on.
 - Fishing: rods, bait, the minigame or a longer wait, fish to dismantle, and merchants for Angler Tokens.
+- Pets with Auto-Loot walk to the loot and bring it, items or gold only, as the switch in their window says. Pets and partners lose one energy a minute while they are out and leave without any. Merchants sell food and presents that give it back.
 
 ### Changed
 - Custom catalogs have to be rebuilt; the launcher rebuilds the default one.

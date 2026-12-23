@@ -299,9 +299,9 @@ pub(crate) mod tests {
         };
         assert_eq!(next(), opcode::S_SPAWN_USER);
         assert!(online.players[&1].displayed_followers.is_empty());
-        followers::follow(&mut online, 2).unwrap();
+        followers::follow(&mut online, 2, None).unwrap();
         assert_eq!(next(), opcode::S_REQUEST_SPAWN_SERVANT);
-        followers::follow(&mut online, 2).unwrap();
+        followers::follow(&mut online, 2, None).unwrap();
         assert_eq!(next(), opcode::S_NPC_LOCATION);
     }
 
