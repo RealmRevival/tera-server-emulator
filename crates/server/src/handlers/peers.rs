@@ -155,9 +155,14 @@ impl Online {
         let mut packet = (*source.avatar).clone();
         (packet.X, packet.Y, packet.Z) = (source.x, source.y, source.z);
         packet.Heading = source.heading;
+        let soaring = source.soaring.clone();
         let viewer = self.players.get_mut(&viewer).unwrap();
         if flush_despawns(viewer) && viewer.mailbox.try_send(packet.encode()?).is_ok() {
             viewer.displayed.insert(actor);
+            // The spawn has no word for flying: whoever is in the air says so right after it.
+            if let Some(soaring) = soaring {
+                let _ = viewer.mailbox.try_send(soaring);
+            }
         }
         Ok(())
     }
@@ -260,6 +265,7 @@ pub(crate) mod tests {
             abnormality_damage: Default::default(),
             damage_guard: Default::default(),
             flying: false,
+            soaring: None,
             reaction: None,
             reaction_gauge: Default::default(),
             instance: None,

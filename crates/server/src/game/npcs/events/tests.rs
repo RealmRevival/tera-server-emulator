@@ -134,6 +134,7 @@ pub(super) fn player(
         abnormality_damage: Default::default(),
         damage_guard: Default::default(),
         flying: false,
+        soaring: None,
         reaction: None,
         reaction_gauge: Default::default(),
         instance: None,

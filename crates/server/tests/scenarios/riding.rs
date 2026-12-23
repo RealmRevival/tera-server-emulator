@@ -9,8 +9,9 @@ const HORSE: u32 = 111_110;
 const WINGS: u32 = 117_003;
 const SOARING: u32 = 3_000_012;
 
-/// Two players beside each other. The winged mount has energy for a second and a half.
-async fn stable(dir: &tempfile::TempDir, level: i32) -> (Database, TestClient, TestClient) {
+/// A world with both books and one villager far off. The winged mount has energy for a second and
+/// a half.
+async fn stable(dir: &tempfile::TempDir, level: i32) -> (Database, std::net::SocketAddr) {
     let path = dir.path().join("test.db");
     let db = test_store(&path);
     rusqlite::Connection::open(&path)
@@ -39,8 +40,24 @@ async fn stable(dir: &tempfile::TempDir, level: i32) -> (Database, TestClient, T
         ),
     )
     .unwrap();
+    std::fs::write(
+        dir.path().join("npcs.tsv"),
+        "header\n9\t92\t31\t1\t100\t1\t1\tFar\n",
+    )
+    .unwrap();
+    std::fs::write(
+        dir.path().join("spawns.tsv"),
+        "header\n5\t9\t92\t19800\t1253\t-4410\n",
+    )
+    .unwrap();
     let catalog = Arc::new(RuntimeCatalog::from_cache(dir.path()).unwrap());
     let (address, _) = host_test_world(db.clone(), catalog, None, 3).await;
+    (db, address)
+}
+
+/// The same with two players beside each other.
+async fn riders(dir: &tempfile::TempDir, level: i32) -> (Database, TestClient, TestClient) {
+    let (db, address) = stable(dir, level).await;
     let alice = TestClient::connect(address, "first", 1).await;
     let boris = TestClient::connect(address, "second", 2).await;
     (db, alice, boris)
@@ -78,13 +95,13 @@ fn speed(stats: &S_PLAYER_STAT_UPDATE) -> i32 {
 async fn a_book_of_a_mount_asks_for_its_level_and_teaches_once() {
     let text = |name| format!("@{}", tera_protocol::sysmsg::id(name).unwrap());
     let dir = tempfile::tempdir().unwrap();
-    let (db, mut alice, _boris) = stable(&dir, 10).await;
+    let (db, mut alice, _boris) = riders(&dir, 10).await;
     read(&mut alice, HORSE_BOOK).await;
     let refused = alice.receive_next::<S_SYSTEM_MESSAGE>().await.Message;
     assert_eq!(refused, text("SMT_SKILLBOOK_REQUIRED_LEVEL_MISMATCH"));
 
     let dir = tempfile::tempdir().unwrap();
-    let (known, mut alice, _boris) = stable(&dir, 11).await;
+    let (known, mut alice, _boris) = riders(&dir, 11).await;
     read(&mut alice, HORSE_BOOK).await;
     let learned = alice.receive_next::<S_SKILL_LEARN_RESULT>().await;
     assert_eq!((learned.Success, learned.NewSkill), (true, HORSE));
@@ -98,7 +115,7 @@ async fn a_book_of_a_mount_asks_for_its_level_and_teaches_once() {
 #[tokio::test]
 async fn the_speed_of_the_mount_replaces_the_riders_own() {
     let dir = tempfile::tempdir().unwrap();
-    let (_db, mut alice, mut boris) = stable(&dir, 11).await;
+    let (_db, mut alice, mut boris) = riders(&dir, 11).await;
     let on_foot = speed(&alice.stats);
     assert_ne!(on_foot, 250);
     read(&mut alice, HORSE_BOOK).await;
@@ -114,7 +131,7 @@ async fn the_speed_of_the_mount_replaces_the_riders_own() {
 #[tokio::test]
 async fn a_mount_flies_until_its_energy_is_spent_and_then_only_glides_down() {
     let dir = tempfile::tempdir().unwrap();
-    let (_db, mut alice, mut boris) = stable(&dir, 11).await;
+    let (_db, mut alice, mut boris) = riders(&dir, 11).await;
     let [x, y, z] = [alice.entry.X, alice.entry.Y, alice.entry.Z];
     let fly = |kind, up: f32| C_PLAYER_FLYING_LOCATION {
         Type: kind,
@@ -170,7 +187,7 @@ async fn a_mount_flies_until_its_energy_is_spent_and_then_only_glides_down() {
 #[tokio::test]
 async fn who_leaves_the_saddle_in_the_air_falls_and_a_journey_ends_the_flight() {
     let dir = tempfile::tempdir().unwrap();
-    let (_db, mut alice, mut boris) = stable(&dir, 11).await;
+    let (_db, mut alice, mut boris) = riders(&dir, 11).await;
     let [x, y, z] = [alice.entry.X, alice.entry.Y, alice.entry.Z];
     let fly = |step: f32| C_PLAYER_FLYING_LOCATION {
         Type: 2,
@@ -222,4 +239,103 @@ async fn who_leaves_the_saddle_in_the_air_falls_and_a_journey_ends_the_flight() 
     }
     let life = alice.receive_next::<S_CREATURE_LIFE>().await;
     assert_eq!((life.GameId, life.Alive), (player_game_id(1), false));
+}
+
+#[tokio::test]
+async fn whoever_comes_near_sees_the_mount_and_the_flight() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_db, address) = stable(&dir, 11).await;
+    let mut alice = TestClient::connect(address, "first", 1).await;
+    let [x, y, z] = [alice.entry.X, alice.entry.Y, alice.entry.Z];
+    read(&mut alice, WINGS_BOOK).await;
+    ride(&mut alice, WINGS).await;
+    alice
+        .send(C_PLAYER_FLYING_LOCATION {
+            Type: 2,
+            X: x,
+            Y: y,
+            Z: z + 300.0,
+            ..Default::default()
+        })
+        .await;
+    alice.frames_so_far().await;
+
+    let mut boris = TestClient::connect(address, "second", 2).await;
+    let seen = boris.receive_next::<S_SPAWN_USER>().await;
+    assert_eq!(
+        (seen.GameId, seen.Mount, seen.Z),
+        (player_game_id(1), 206, z + 300.0)
+    );
+    let flight = boris.receive_next::<S_USER_FLYING_LOCATION>().await;
+    assert_eq!((flight.GameId, flight.Z), (player_game_id(1), z + 300.0));
+}
+
+#[tokio::test]
+async fn the_world_comes_into_view_on_the_way_through_the_air() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_db, address) = stable(&dir, 11).await;
+    let mut alice = TestClient::connect(address, "first", 1).await;
+    let [x, y, z] = [alice.entry.X, alice.entry.Y, alice.entry.Z];
+    read(&mut alice, WINGS_BOOK).await;
+    ride(&mut alice, WINGS).await;
+    let far = |frame: &Vec<u8>| field_u16(frame, 2).unwrap() == opcode::S_SPAWN_NPC;
+    assert!(!alice.frames_so_far().await.iter().any(far));
+    for step in 1..=9 {
+        alice
+            .send(C_PLAYER_FLYING_LOCATION {
+                Type: 2,
+                X: x + 390.0 * step as f32,
+                Y: y,
+                Z: z + 100.0,
+                ..Default::default()
+            })
+            .await;
+    }
+    let villager = alice.receive_next::<S_SPAWN_NPC>().await;
+    assert_eq!((villager.TemplateId, villager.X), (92, 19_800.0));
+}
+
+#[tokio::test]
+async fn nobody_rides_where_it_is_forbidden() {
+    let forbidden = format!(
+        "@{}",
+        tera_protocol::sysmsg::id("SMT_RIDE_PROHIBITED_AREA").unwrap()
+    );
+    // The way into the section of Velika in which nobody rides, and a map where nobody does.
+    for (map, start, inside) in [
+        (
+            7005,
+            [-3_900.0, 9_300.0, 2_200.0],
+            Some([-4_300.0, 9_300.0, 2_200.0]),
+        ),
+        (3102, [0.0, 0.0, 100.0], None),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let (db, address) = stable(&dir, 11).await;
+        db.lock().save_location(1, map, start, 0).unwrap();
+        let mut alice = TestClient::connect(address, "first", 1).await;
+        read(&mut alice, HORSE_BOOK).await;
+        ride(&mut alice, HORSE).await;
+        if let Some([x, y, z]) = inside {
+            assert_eq!(alice.receive_next::<S_MOUNT_VEHICLE>().await.Id, 1);
+            alice
+                .send(C_PLAYER_LOCATION {
+                    X: x,
+                    Y: y,
+                    Z: z,
+                    DestX: x,
+                    DestY: y,
+                    DestZ: z,
+                    ..Default::default()
+                })
+                .await;
+            until(&mut alice, opcode::S_UNMOUNT_VEHICLE).await;
+        }
+        let told = alice.receive_next::<S_SYSTEM_MESSAGE>().await.Message;
+        assert_eq!(told, forbidden, "on map {map}");
+        ride(&mut alice, HORSE).await;
+        let frames = alice.frames_so_far().await;
+        let mounts = |frame: &Vec<u8>| field_u16(frame, 2).unwrap() == opcode::S_MOUNT_VEHICLE;
+        assert!(!frames.iter().any(mounts));
+    }
 }

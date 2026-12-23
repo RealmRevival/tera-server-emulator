@@ -80,7 +80,7 @@ A test walks all 147 story quests through the server's own handlers (`the_main_s
 - [ ] The [Fishing] quests from 61902 on: they want dishes, so they wait for crafting. Besides, 61903 has a step without a known way on.
 - [x] Quests that begin at once, whether or not they have a giver.
 - [ ] The tasks that keep 6370, 50540, 61903, 210601 and 320501 from beginning by themselves; 61903 comes first, since eleven fishing quests wait behind it.
-- [ ] Areas in which riding is forbidden, the rest of companions, and the rest of guilds.
+- [ ] The rest of companions, and the rest of guilds.
 
 ### 6. Effects that still do nothing
 

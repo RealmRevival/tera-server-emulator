@@ -97,6 +97,41 @@ pub fn item_sections(continent: i32) -> &'static [ItemSection] {
         .map_or(&[], Vec::as_slice)
 }
 
+/// A section of a map on which riding is forbidden somewhere (`area/riding.tsv`).
+struct RidingSection {
+    /// The priority, and how deep the section lies in others.
+    rank: (i32, i32),
+    ride: bool,
+    heights: (f32, f32),
+    /// Empty for a map without sections: it is all one.
+    fence: Vec<[f32; 2]>,
+}
+
+/// Whether GF allows riding at `xyz` (`Section@ride`, which goes by its area where it says
+/// nothing). The section of the highest priority there decides, the innermost of several.
+pub fn may_ride(continent: i32, xyz: [f32; 3]) -> bool {
+    static TABLE: OnceLock<HashMap<i32, Vec<RidingSection>>> = OnceLock::new();
+    let table = TABLE.get_or_init(|| {
+        let mut table: HashMap<i32, Vec<_>> = HashMap::new();
+        for row in rows(crate::tables::RIDING) {
+            let sections = row.text(8) != "-";
+            let height = |column| if sections { row.get(column) } else { 0.0 };
+            table.entry(row.get(0)).or_default().push(RidingSection {
+                rank: (row.get(3), row.get(4)),
+                ride: row.get::<u8>(5) != 0,
+                heights: (height(6), height(7)),
+                fence: if sections { fence(&row, 8) } else { Vec::new() },
+            });
+        }
+        table
+    });
+    let sections = table.get(&continent).into_iter().flatten();
+    sections
+        .filter(|section| section.fence.is_empty() || fenced(&section.fence, section.heights, xyz))
+        .max_by_key(|section| section.rank)
+        .is_none_or(|section| section.ride)
+}
+
 /// Whether some section enables `item`: such an item is usable only inside those sections.
 pub fn territory_item(item: u32) -> bool {
     static ITEMS: OnceLock<std::collections::HashSet<u32>> = OnceLock::new();
@@ -268,4 +303,21 @@ pub fn scroll_point(continent: i32, xyz: [f32; 3]) -> Option<RevivePoint> {
     });
     let section = section_at(continent, xyz)?;
     table.get(&section.id).copied().unwrap_or(section.point)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn riding_goes_by_the_section_a_player_is_in() {
+        // Section 71 of Velika, and the square above the city.
+        assert!(!may_ride(7005, [-5_300.0, 9_700.0, 2_200.0]));
+        assert!(may_ride(7005, [-543.0, 8_673.0, 2_181.0]));
+        // The Bastion of Lok forbids it as an area, but its sections do not.
+        assert!(may_ride(3001, [65_640.0, 10_515.0, -40.0]));
+        // A map without sections goes by its area, any other place is free.
+        assert!(!may_ride(3102, [0.0; 3]));
+        assert!(may_ride(7004, [0.0; 3]));
+    }
 }

@@ -65,6 +65,7 @@ pub(super) fn player(id: i32, zone: i32, visible: HashSet<u64>) -> Player {
         abnormality_damage: Default::default(),
         damage_guard: Default::default(),
         flying: false,
+        soaring: None,
         reaction: None,
         reaction_gauge: Default::default(),
         instance: None,

@@ -41,7 +41,7 @@ mod auras;
 mod boosts;
 mod flight;
 mod movement;
-mod wings;
+pub(crate) mod wings;
 pub(crate) use movement::FALL_SPEED;
 mod passivities;
 mod presence;
@@ -890,6 +890,7 @@ impl Visit {
                 abnormality_damage: Default::default(),
                 damage_guard: self.damage_guard,
                 flying: self.flight.is_some(),
+                soaring: None,
                 reaction: None,
                 reaction_gauge: Default::default(),
                 action: None,
@@ -1278,7 +1279,7 @@ impl Visit {
                     ..Default::default()
                 }
                 .encode()?;
-                self.broadcast_space_except(&flight);
+                self.show_soaring(flight)?;
                 Ok(frames)
             }
             opcode::C_RETURN_TO_LOBBY => Ok(vec![

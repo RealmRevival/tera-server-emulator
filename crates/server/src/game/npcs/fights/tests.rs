@@ -125,6 +125,7 @@ fn watcher(registry: &NpcRegistry) -> (Players, mpsc::Receiver<Vec<u8>>) {
             abnormality_damage: Default::default(),
             damage_guard: Default::default(),
             flying: false,
+            soaring: None,
             reaction: None,
             reaction_gauge: Default::default(),
             instance: None,
@@ -388,6 +389,13 @@ fn emun_damages_a_player_engaged_enemy_in_shadetree() {
     }
     let origin = [18453.52, 8866.715, -3399.898];
     let mut visible = std::collections::HashSet::new();
+    // The events of the map bring the party with task 3.
+    registry.quest_progress(space, 1, &[(quest.id, quest.step)]);
+    registry.ensure_space(space, &catalog);
+    for _ in 0..80 {
+        let players = Players::default();
+        registry.run_events(&mut players.lock(), Instant::now());
+    }
     registry.spawn_near(
         space,
         &catalog,
@@ -604,6 +612,7 @@ fn a_conversation_holds_the_npc_and_its_end_cancels_the_talking_pose() {
             abnormality_damage: Default::default(),
             damage_guard: Default::default(),
             flying: false,
+            soaring: None,
             reaction: None,
             reaction_gauge: Default::default(),
             instance: None,

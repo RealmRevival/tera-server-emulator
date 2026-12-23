@@ -28,8 +28,12 @@ pub(crate) struct Flying {
     since: Option<Instant>,
     /// How the rider flies now; `None` on the ground.
     kind: Option<i32>,
+    /// When the last report of the way counted, on the ground or in the air.
+    reported: Option<Instant>,
     /// The client knows that nothing is left.
     exhausted: bool,
+    /// Where the rider took off.
+    from: [f32; 3],
 }
 
 impl Flying {
@@ -47,6 +51,10 @@ impl Flying {
         };
         self.spent = (self.spent + cost * seconds).clamp(0.0, wings.energy);
     }
+}
+
+pub(crate) fn riding_forbidden() -> io::Result<Vec<Vec<u8>>> {
+    crate::social::system_message("SMT_RIDE_PROHIBITED_AREA", &[])
 }
 
 impl Visit {
@@ -117,12 +125,16 @@ impl Visit {
 
     /// The player walks, rides or falls: whatever its client said last, it does not fly.
     pub(super) fn touch_ground(&mut self) {
+        self.flying.reported = Some(Instant::now());
         if let Some(wings) = self.wings().filter(|_| self.soaring()) {
             self.flying.settle(&wings, Instant::now());
             self.flying.exhausted = false;
         }
         if self.flying.kind.take().is_some() {
             self.publish_flying(self.flight.is_some());
+            if let Some(player) = self.online.lock().players.get_mut(&self.character().Id) {
+                player.soaring = None;
+            }
         }
     }
 
@@ -146,10 +158,11 @@ impl Visit {
         }
         let now = Instant::now();
         let from = self.state.xyz;
-        let seconds = match (self.flying.kind, self.flying.since) {
-            (Some(_), Some(since)) => now.duration_since(since).as_secs_f32(),
-            _ => 0.0,
-        };
+        // Reports come about once a second, on foot before the take-off as well. The longer the
+        // last one that counted is ago, the farther the mount can be, so nobody whose messages
+        // were late is left behind for good.
+        let since = self.flying.reported.unwrap_or(now);
+        let seconds = now.duration_since(since).as_secs_f32().max(1.0);
         let away = (0..3).map(|axis| (xyz[axis] - from[axis]).powi(2));
         let away = away.sum::<f32>().sqrt();
         if away > wings.speed * seconds + SLACK {
@@ -160,6 +173,7 @@ impl Visit {
             );
             return refused;
         }
+        self.flying.reported = Some(now);
         self.flying.settle(&wings, now);
         let sinks = [DESCENT, LANDING].contains(&kind);
         if self.flying.spent >= wings.energy && !(sinks && xyz[2] <= from[2]) {
@@ -172,11 +186,42 @@ impl Visit {
         } else {
             self.flying.kind = Some(kind);
             if took_off {
+                self.flying.from = from;
                 self.publish_flying(true);
                 frames.push(self.energy_left(&wings)?);
             }
         }
         Ok((true, frames))
+    }
+
+    /// Shows the player's flight to everyone near, also to those it only now comes near.
+    pub(super) fn show_soaring(&self, flight: Vec<u8>) -> io::Result<()> {
+        let id = self.character().Id;
+        {
+            let mut online = self.online.lock();
+            online.reconcile(id, false)?;
+            if let Some(player) = online.players.get_mut(&id).filter(|_| self.soaring()) {
+                player.soaring = Some(flight.clone());
+            }
+        }
+        self.broadcast_space_except(&flight);
+        Ok(())
+    }
+
+    /// Gets a rider off its mount where riding is forbidden. Whoever is in the air there lands
+    /// first.
+    pub(crate) fn mind_riding(&mut self) -> io::Result<Vec<Vec<u8>>> {
+        if self.mount_id == 0 || self.airborne() || self.may_ride() {
+            return Ok(Vec::new());
+        }
+        let mut frames = self.set_mount(0, 0)?;
+        frames.extend(riding_forbidden()?);
+        Ok(frames)
+    }
+
+    pub(crate) fn may_ride(&self) -> bool {
+        let (zone, xyz) = self.location();
+        tera_assets::may_ride(zone, xyz)
     }
 
     fn exhaust(&mut self, wings: &Wings) -> io::Result<Vec<Vec<u8>>> {
@@ -211,14 +256,15 @@ impl Visit {
         Ok(vec![self.energy_left(&wings)?])
     }
 
-    /// Where a player who leaves the world is found again: below, when it is in the air.
+    /// Where a player who dies or leaves the world is found: on the ground below, when it is in
+    /// the air. Where no ground is known, over a chasm or without the map's terrain, that is the
+    /// place at which it took off, so nobody hangs in the air.
     pub(crate) fn ground_place(&self) -> [f32; 3] {
-        let mut xyz = self.state.xyz;
-        if self.soaring()
-            && let Some(ground) = crate::game::terrain::ground_below(self.state.zone, xyz)
-        {
-            xyz[2] = ground;
+        let [x, y, z] = self.state.xyz;
+        if !self.soaring() {
+            return [x, y, z];
         }
-        xyz
+        crate::game::terrain::ground_below(self.state.zone, [x, y, z])
+            .map_or(self.flying.from, |ground| [x, y, ground])
     }
 }

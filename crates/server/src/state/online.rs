@@ -61,8 +61,10 @@ pub struct Player {
     pub visible_npcs: HashSet<u64>,
     /// GM protection against incoming damage.
     pub damage_guard: DamageGuard,
-    /// On a Pegasus: nobody can attack this player.
+    /// In the air, on a Pegasus or its own mount: nobody can attack this player.
     pub flying: bool,
+    /// Where and how it flies on its own mount, as its viewers were told last.
+    pub soaring: Option<Vec<u8>>,
     /// The stagger or knockdown it is in, or was in last.
     pub reaction: Option<Reaction>,
     pub reaction_gauge: ReactionGauge,

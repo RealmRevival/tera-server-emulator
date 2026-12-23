@@ -2424,3 +2424,52 @@ async fn passives_draw_piercing_from_critical_power_but_never_take_any() {
     assert_eq!(with(&[16_026, 900]), [0.0, 1250.0, 0.0]);
     assert_eq!(with(&[13_062, 901]), [0.0, 0.0, 40.0]);
 }
+
+#[tokio::test]
+async fn who_dies_or_leaves_over_unknown_ground_is_found_where_it_took_off() {
+    const WINGS: u32 = 117_003;
+    let dir = tempfile::tempdir().unwrap();
+    let db = empty_inventory_fixture(&dir.path().join("test.db"));
+    std::fs::write(
+        dir.path().join("item_use.json"),
+        format!(
+            r#"[{{"TemplateId":71002,"Category":"skillbook","LinkSkillId":{WINGS},"VehicleId":206,
+                "Mount":{{"Speed":270,"Wings":{{"Energy":1000.0,"Recovery":100.0,"Cost":26.0,
+                "BoostCost":100.0,"DescentCost":13.0,"Speed":500.0}}}}}}]"#
+        ),
+    )
+    .unwrap();
+    let catalog = Arc::new(RuntimeCatalog::from_cache(dir.path()).unwrap());
+    let players = online::Players::default();
+    let mut visit = select_first(&db, players.clone()).await.unwrap().unwrap();
+    visit.catalog = catalog;
+    visit.handle(opcode::C_LOAD_TOPO_FIN, &[]).unwrap();
+    let start = visit.location().1;
+    let [x, y, z] = start;
+    visit.set_mount(206, WINGS).unwrap();
+    let fly = |visit: &mut Visit, east: f32, up: f32| {
+        let report = C_PLAYER_FLYING_LOCATION {
+            Type: 2,
+            X: x + east,
+            Y: y,
+            Z: z + up,
+            ..Default::default()
+        };
+        visit
+            .handle(opcode::C_PLAYER_FLYING_LOCATION, &report.encode().unwrap())
+            .unwrap();
+    };
+    fly(&mut visit, 100.0, 300.0);
+    fly(&mut visit, 300.0, 500.0);
+    let owner = visit.character().Id;
+    assert_eq!(visit.location().1, [x + 300.0, y, z + 500.0]);
+    assert!(visit.soaring() && players.lock().players[&owner].flying);
+    assert_eq!(visit.ground_place(), start);
+
+    visit.show_death().unwrap();
+    assert_eq!(visit.location().1, start);
+    assert_eq!(visit.mount_id, 0);
+    let online = players.lock();
+    let player = &online.players[&owner];
+    assert!(!player.flying && player.soaring.is_none());
+}

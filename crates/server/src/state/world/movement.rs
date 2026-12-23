@@ -197,6 +197,10 @@ impl Visit {
         let mut frames = self.fold_wings()?;
         self.mount_id = vehicle_id;
         self.mount_skill = skill_id;
+        // Whoever comes near from now on sees the player in the saddle.
+        if let Some(player) = self.online.lock().players.get_mut(&self.character().Id) {
+            Arc::make_mut(&mut player.avatar).Mount = vehicle_id as i32;
+        }
         let frame = if vehicle_id == 0 {
             S_UNMOUNT_VEHICLE {
                 GameId: self.game_id(),
