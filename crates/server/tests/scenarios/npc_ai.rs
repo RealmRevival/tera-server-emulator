@@ -1156,6 +1156,52 @@ async fn a_monster_shields_itself_with_its_skill() {
     server.await.unwrap();
 }
 
+/// A wolf that a player has wounded kills him and is whole again before it turns home.
+#[tokio::test]
+async fn a_monster_is_whole_again_once_it_has_won() {
+    let temp = tempfile::tempdir().unwrap();
+    let (address, server) = wolf_world(
+        &temp,
+        WOLF_BITE,
+        r#"[{"TemplateId":10101,"SkillId":10100,"AttackRange":300.0,"AttackAngle":360.0,
+             "StageDurationsMs":[100],"Impacts":[{"DelayMs":0,"Power":10.0,
+             "Areas":[{"Radius":300.0,"Angle":360.0,"Atk":1.0}]}]}]"#,
+    )
+    .await;
+    let mut client = TestClient::connect(address, "first", 1).await;
+    let wolf = client.receive_next::<S_SPAWN_NPC>().await;
+    client
+        .send(C_START_SKILL {
+            SkillId: (1u64 << 28) | 10100,
+            X: 16260.0,
+            Y: 1253.0,
+            Z: -4410.0,
+            ..Default::default()
+        })
+        .await;
+    let (mut wounds, mut dead) = (0, false);
+    let healed = loop {
+        let packet = client.read().await;
+        match field_u16(&packet, 2).unwrap() {
+            opcode::S_CREATURE_LIFE => {
+                dead |= !S_CREATURE_LIFE::decode(&packet).unwrap().Alive;
+            }
+            opcode::S_CREATURE_CHANGE_HP => {
+                let hp = S_CREATURE_CHANGE_HP::decode(&packet).unwrap();
+                if hp.Target == wolf.GameId && hp.Diff > 0 {
+                    break hp;
+                }
+                wounds -= if hp.Target == wolf.GameId { hp.Diff } else { 0 };
+            }
+            _ => {}
+        }
+    };
+    assert!(dead && wounds > 0);
+    assert_eq!((healed.CurHp, healed.Diff), (healed.MaxHp, wounds));
+    drop(client);
+    server.await.unwrap();
+}
+
 /// A long attack aimed at Alice ends when Boris hurts the monster far more.
 #[tokio::test]
 async fn a_new_target_cuts_the_attack_of_a_monster_for_everyone() {

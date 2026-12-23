@@ -79,7 +79,7 @@ impl NpcRegistry {
             .filter(|npc| {
                 npc.alive
                     && dist_sq_2d(npc.xyz, origin) <= range * range
-                    && (action != GmNpcAction::Kill || npc.can_be_attacked())
+                    && (action != GmNpcAction::Kill || !npc.template.is_villager)
             })
             .map(|npc| npc.game_id)
             .collect();

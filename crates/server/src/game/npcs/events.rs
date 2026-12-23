@@ -153,8 +153,18 @@ impl NpcRegistry {
         });
     }
 
-    /// Fires `NpcReset` events when an NPC leaves combat and resets.
+    /// Fires `NpcReset` events when an NPC leaves combat and resets. What its HP have set off
+    /// ends, if it may happen again.
     pub(super) fn queue_npc_reset(&mut self, space: WorldSpace, key: tera_datacenter::QuestNpc) {
+        if let Some(catalog) = self.catalog.clone() {
+            let events = catalog.combat.dungeon_events();
+            let ends = |event: &tera_datacenter::DungeonEvent| {
+                matches!(event.trigger, DungeonEventTrigger::NpcHp(hp) if hp.npc.key() == key)
+                    && event.repeat
+            };
+            let running = &mut self.events.running;
+            running.retain(|run| run.space != space || !events.get(run.event).is_some_and(ends));
+        }
         self.queue_matching(
             space,
             |trigger| matches!(trigger, DungeonEventTrigger::NpcReset(npc) if npc.key() == key),

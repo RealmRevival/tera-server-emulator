@@ -198,6 +198,10 @@ impl NpcRegistry {
                     continue;
                 }
             }
+            if npc.recover(&online, now) {
+                finished.push(npc.game_id);
+                continue;
+            }
             shares.extend(npc.decay_aggro(now));
             if let Some(until) = npc.enraged_until
                 && now >= until
@@ -327,6 +331,7 @@ impl NpcRegistry {
                     if npc.state == NpcStatus::Combat && npc.active_attack.is_none() {
                         npc.next_attack_at = None;
                         npc.leave_combat(&online);
+                        resets.push((npc.space, npc.template.key));
                     }
                     continue;
                 };
@@ -344,6 +349,7 @@ impl NpcRegistry {
                     npc.next_attack_at = None;
                     npc.combat_ai.reset();
                     npc.leave_combat(&online);
+                    resets.push((npc.space, npc.template.key));
                     continue;
                 };
                 let gave_up = npc.engage(

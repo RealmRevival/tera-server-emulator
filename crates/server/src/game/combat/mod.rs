@@ -62,6 +62,7 @@ mod triggers;
 
 pub use edge::{Edge, edge_max, edge_min};
 pub use elements::Elements;
+pub(crate) use hits::boss_gauge_stack;
 use hits::*;
 use loot::*;
 pub(crate) use loot::{loot_item_popup, take_drop};

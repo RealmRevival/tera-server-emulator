@@ -18,7 +18,7 @@ const NPC_SPAWN_GRACE: Duration = Duration::from_millis(1_500);
 impl SpawnedNpc {
     pub fn spawn_packet(&self) -> S_SPAWN_NPC {
         let [x, y, z] = self.xyz;
-        let attackable = self.can_be_attacked();
+        let attackable = !self.template.is_villager;
         S_SPAWN_NPC {
             GameId: self.game_id,
             X: x,
@@ -75,6 +75,9 @@ impl NpcRegistry {
         let template = catalog.combat.npc(spawn.npc)?.clone();
         let id = NEXT_WORLD_NPC_ID.fetch_add(1, Ordering::Relaxed);
         let max_hp = template.max_hp.max(1);
+        let key = template.key;
+        let recovers_at = tera_assets::npc_hp_recovery(key.hunting_zone_id, key.template_id)
+            .map(|(_, seconds)| Instant::now() + Duration::from_secs(seconds.max(1)));
         let mut attack_skills = catalog.combat.npc_attack_skills(spawn.npc).to_vec();
         for skill in &mut attack_skills {
             skill.reach_as_far_as(template.scale);
@@ -167,6 +170,7 @@ impl NpcRegistry {
                 path_retry_at: None,
                 path_failures: 0,
                 chased: None,
+                recovers_at,
             },
         );
         self.npcs.get_mut(&id)

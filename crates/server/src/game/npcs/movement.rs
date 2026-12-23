@@ -12,6 +12,8 @@ use tera_protocol::{
 };
 
 /// How often a blocked chase searches a way around (emulator choice).
+/// A monster runs home so much faster than it chases.
+const HOMEWARD: f32 = 1.7;
 const PATH_RETRY: Duration = Duration::from_secs(2);
 /// Failed searches in a row after which a chasing NPC gives up.
 const PATH_FAILURES_TO_RETURN: u8 = 3;
@@ -138,7 +140,7 @@ impl SpawnedNpc {
         }
         let from = self.xyz;
         let home = self.spawn_xyz;
-        let speed = self.run_speed();
+        let speed = (f32::from(self.run_speed()) * HOMEWARD) as i16;
         let step = distance_per_tick(speed);
         let zone = self.space.zone_id();
         let taken = if rooted {
@@ -570,7 +572,10 @@ mod tests {
         for _ in 0..200 {
             let before = npc.xyz;
             npc.step_home(&players.lock());
-            assert!(dist_sq_2d(before, npc.xyz).sqrt() <= distance_per_tick(npc.run_speed()) + 1.0);
+            assert!(
+                dist_sq_2d(before, npc.xyz).sqrt()
+                    <= distance_per_tick(npc.run_speed()) * HOMEWARD + 1.0
+            );
             widest = widest.max(npc.xyz[1].abs());
             if !npc.returning {
                 break;

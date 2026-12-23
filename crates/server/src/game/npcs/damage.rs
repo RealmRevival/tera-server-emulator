@@ -199,7 +199,6 @@ impl NpcRegistry {
             if let Some(effect) = source.effect {
                 npc.apply_skill_aggro(attacker_char_id, effect, now);
             }
-            npc.returning = false;
             // The hit reply carries the combat status itself.
             npc.state = super::NpcStatus::Combat;
         }

@@ -331,6 +331,8 @@ pub struct SpawnedNpc {
     path_retry_at: Option<Instant>,
     /// Failed path searches in a row.
     path_failures: u8,
+    /// When its HP recover next, if they do by themselves.
+    recovers_at: Option<Instant>,
     /// Where the target was at the last step toward it.
     chased: Option<[f32; 3]>,
 }
@@ -447,7 +449,8 @@ impl SpawnedNpc {
     }
 
     /// Leaves combat once nothing is left to fight: back home through the return state, or
-    /// straight to peace when already there.
+    /// straight to peace when already there. Its wounds heal at once, unless its AI keeps them,
+    /// and what its HP have set off can happen again.
     pub(super) fn leave_combat(&mut self, online: &Online) {
         self.hitters.clear();
         self.clear_aggro();
@@ -457,12 +460,86 @@ impl SpawnedNpc {
         self.chased = None;
         let carried = self.abnormalities.iter().map(|&(id, _)| id);
         self.left_behind = carried.collect();
+        self.hp_events_fired.clear();
+        let key = self.template.key;
+        if !tera_assets::npc_keeps_wounds(key.hunting_zone_id, key.template_id) {
+            self.change_hp(online, self.max_hp - self.hp);
+        }
         if dist_sq_3d(self.xyz, self.spawn_xyz) > 4.0 {
             self.returning = true;
             self.set_state(online, NpcStatus::Return, 0);
         } else {
             self.set_state(online, NpcStatus::Peace, 0);
         }
+    }
+
+    /// Gains or loses HP outside of any skill and shows it.
+    fn change_hp(&mut self, online: &Online, change: i64) {
+        let before = self.hp;
+        if !self.alive || before <= 0 {
+            return;
+        }
+        self.hp = before.saturating_add(change).clamp(0, self.max_hp);
+        let change = self.hp - before;
+        if change == 0 {
+            return;
+        }
+        let key = self.template.key;
+        let shown = S_CREATURE_CHANGE_HP {
+            CurHp: self.hp,
+            MaxHp: self.max_hp,
+            Diff: change,
+            Target: self.game_id,
+            ..Default::default()
+        };
+        if let Ok(frame) = shown.encode() {
+            self.broadcast(online, &frame);
+        }
+        if !self.template.is_boss {
+            return;
+        }
+        let bar = S_BOSS_GAGE_INFO {
+            GameId: self.game_id,
+            HuntingZoneId: u32::from(key.hunting_zone_id),
+            TemplateId: key.template_id,
+            Target: self.aggro_target.map_or(0, game_id),
+            Unk1: i32::try_from(change).unwrap_or(i32::MAX),
+            CurHp: self.hp,
+            MaxHp: self.max_hp,
+            Unk3: 1,
+            ..Default::default()
+        };
+        if let Ok(frame) = bar.encode() {
+            self.broadcast(online, &frame);
+        }
+        let bars = crate::game::combat::boss_gauge_stack(self.game_id, key, self.hp, self.max_hp);
+        if let Ok(Some(frame)) = bars {
+            self.broadcast(online, &frame);
+        }
+    }
+
+    /// Whether its HP are about to change by themselves.
+    fn is_recovering(&self) -> bool {
+        let key = self.template.key;
+        let rule = || tera_assets::npc_hp_recovery(key.hunting_zone_id, key.template_id);
+        self.recovers_at.is_some()
+            && rule().is_some_and(|(share, _)| share < 0.0 || self.hp < self.max_hp)
+    }
+
+    /// The HP some monsters gain or lose by themselves, in a fight and out of it. Returns
+    /// whether that was their end.
+    fn recover(&mut self, online: &Online, now: Instant) -> bool {
+        if self.recovers_at.is_none_or(|at| now < at) {
+            return false;
+        }
+        let key = self.template.key;
+        let rule = tera_assets::npc_hp_recovery(key.hunting_zone_id, key.template_id);
+        let Some((share, seconds)) = rule else {
+            return false;
+        };
+        self.recovers_at = Some(now + Duration::from_secs(seconds.max(1)));
+        self.change_hp(online, (self.max_hp as f64 * share) as i64);
+        self.hp == 0
     }
 
     pub fn hp_level(&self) -> i16 {
@@ -478,8 +555,9 @@ impl SpawnedNpc {
         (self.hp as f64 / self.max_hp.max(1) as f64) as f32
     }
 
+    /// Whether players may attack it: a villager never, and nobody on the way home.
     pub fn can_be_attacked(&self) -> bool {
-        !self.template.is_villager
+        !self.template.is_villager && !self.returning
     }
 }
 

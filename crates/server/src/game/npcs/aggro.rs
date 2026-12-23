@@ -284,6 +284,10 @@ impl SpawnedNpc {
 
     /// Receives aggro another NPC of its clan shared.
     fn receive_shared_aggro(&mut self, online: &Online, entries: &[(i32, f64)]) {
+        // Nobody matters to it on its way home.
+        if self.returning {
+            return;
+        }
         let Some(rule) = self.template.behavior.aggro.clone() else {
             return;
         };
@@ -299,7 +303,6 @@ impl SpawnedNpc {
             self.add_aggro(char_id, amount * f64::from(rule.receive_rate));
         }
         if idle && let Some(target) = self.aggro_target {
-            self.returning = false;
             self.set_state(online, NpcStatus::Combat, game_id(target));
         }
     }

@@ -186,6 +186,11 @@ fn abnormality_rules_the_client_data_lacks() {
     // Some attacks of Kylos keep their pace whatever slows it.
     assert!(npc_skill_keeps_pace(982, 3000, 1114));
     assert!(!npc_skill_keeps_pace(982, 3000, 1101));
+    // Bahaar and the Argon Predator keep their wounds, an ordinary monster does not.
+    assert!(npc_keeps_wounds(444, 2000) && npc_keeps_wounds(828, 5000));
+    assert!(!npc_keeps_wounds(2, 1));
+    assert_eq!(npc_hp_recovery(19, 7000), Some((0.0015, 1)));
+    assert_eq!(npc_hp_recovery(828, 5000), None);
     // An attack its AI does not use on a target beside it.
     assert_eq!(npc_nearest_reach(3, 10, 1108), 250.0);
     assert_eq!(npc_nearest_reach(3, 10, 1101), 0.0);

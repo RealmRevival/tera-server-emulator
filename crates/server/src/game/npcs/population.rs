@@ -187,6 +187,7 @@ impl SpawnedNpc {
                 && self.dialog_partners.is_empty()
                 && self.player_owner.is_none()
                 && self.combat_ai.is_idle()
+                && !self.is_recovering()
     }
 }
 

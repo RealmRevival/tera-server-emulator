@@ -1313,7 +1313,7 @@ fn afflict(
 
 /// The GF boss gauge shows its HP bar count (`X10`) through the stack marker, since the client
 /// no longer carries `BossGage@layer`. The stack is the number of bars left.
-pub(super) fn boss_gauge_stack(
+pub(crate) fn boss_gauge_stack(
     game_id: u64,
     key: QuestNpc,
     hp: i64,

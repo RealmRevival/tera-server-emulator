@@ -1,11 +1,15 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
-use tera_protocol::{packets::S_CONTENTS_TIMER, wire::Packet};
+use tera_datacenter::QuestNpc;
+use tera_protocol::{
+    packets::{S_CONTENTS_TIMER, S_CREATURE_CHANGE_HP},
+    wire::Packet,
+};
 use tokio::sync::mpsc;
 
 use super::super::tests::{BOSS, DEVICE, ZONE, catalog_with, player};
 use super::*;
-use crate::online::Players;
+use crate::online::{Player, Players};
 
 pub(in crate::game::npcs::events) const SPACE: WorldSpace = WorldSpace::Shared(ZONE);
 const FENCE: &str =
@@ -555,6 +559,107 @@ fn a_member_that_finds_no_way_takes_its_party_home() {
     let home = homebound(&mut scene, &ids);
     crate::game::terrain::WALLED_IN.set(false);
     assert_eq!(home, [true, true, false]);
+}
+
+/// A monster 300 units from home that has lost most of its HP, and what 60% of them start,
+/// which can happen again (`half`) or not (`once`).
+fn wounded(key: QuestNpc) -> (Scene, u64) {
+    let hp = r#"{"npcHp": {"npc": {"huntingZoneId": 88, "templateId": 5000}, "percent": 60.0}}"#;
+    let once = event(hp, &flag("once")).replace(r#""repeat": true"#, r#""repeat": false"#);
+    let slow = format!(r#"{{"action": "wait", "waitMs": 5000}}, {}"#, flag("late"));
+    let events = [event(hp, &flag("half")), once, event(hp, &slow)];
+    let mut scene = Scene::new(&events, &[territory(1, "", &[npc(5000, 0, "")])]);
+    scene.spawn(1);
+    let id = scene.living(1)[0];
+    let see = |hero: &mut Player| hero.visible_npcs.insert(id);
+    see(scene.players.lock().players.get_mut(&1).unwrap());
+    let npc = scene.registry.npcs.get_mut(&id).unwrap();
+    npc.template.key = key;
+    npc.xyz[0] += 300.0;
+    (scene, id)
+}
+
+fn hit(scene: &mut Scene, id: u64) -> bool {
+    let hit = scene.registry.apply_damage(SPACE, id, 1, 3_000).is_some();
+    scene.pass(1);
+    hit
+}
+
+const WOLF: QuestNpc = QuestNpc {
+    hunting_zone_id: 88,
+    template_id: 5000,
+};
+
+#[test]
+fn a_monster_is_whole_again_and_untouchable_on_its_way_home() {
+    let (mut scene, id) = wounded(WOLF);
+    assert!(hit(&mut scene, id));
+    assert!(scene.flag("half") && scene.flag("once"));
+    scene.clear_flag("half");
+    scene.clear_flag("once");
+    while scene.inbox.0.try_recv().is_ok() {}
+    // The last player is gone, by the monster's own hand or another.
+    let players = scene.players.clone();
+    players.lock().players.get_mut(&1).unwrap().hp = 0;
+    scene.registry.npcs.get_mut(&id).unwrap().clear_aggro();
+    scene.registry.tick(&players, &Default::default(), None);
+    let npc = &scene.registry.npcs[&id];
+    assert!(npc.returning && npc.hp == npc.max_hp);
+    let told = std::iter::from_fn(|| scene.inbox.0.try_recv().ok());
+    let change = told
+        .filter_map(|frame| S_CREATURE_CHANGE_HP::decode(&frame).ok())
+        .find(|it| it.Target == id);
+    assert_eq!(change.map(|it| (it.CurHp, it.Diff)), Some((4_000, 3_000)));
+    // Nobody can harm or stop it now.
+    assert!(!hit(&mut scene, id));
+    scene.registry.npcs.get_mut(&id).unwrap().add_aggro(1, 0.0);
+    scene.registry.npcs.get_mut(&id).unwrap().clear_aggro();
+    for _ in 0..100 {
+        scene.registry.tick(&players, &Default::default(), None);
+    }
+    let npc = &scene.registry.npcs[&id];
+    assert!(!npc.returning && npc.xyz == npc.spawn_xyz);
+    // What its HP set off happens again in the next fight, if it may, and what was still going
+    // on from the last one is over.
+    assert!(hit(&mut scene, id));
+    assert!(scene.flag("half") && !scene.flag("once") && !scene.flag("late"));
+}
+
+#[test]
+fn some_bosses_keep_their_wounds() {
+    let bahaar = QuestNpc {
+        hunting_zone_id: 444,
+        template_id: 2000,
+    };
+    let (mut scene, id) = wounded(bahaar);
+    assert!(hit(&mut scene, id));
+    let players = scene.players.clone();
+    let npc = scene.registry.npcs.get_mut(&id).unwrap();
+    npc.leave_combat(&players.lock());
+    assert!(npc.returning && npc.hp == 1_000);
+}
+
+#[test]
+fn some_monsters_recover_by_themselves() {
+    // 0.15% a second.
+    let karascha = QuestNpc {
+        hunting_zone_id: 19,
+        template_id: 7000,
+    };
+    let (mut scene, id) = wounded(karascha);
+    let online = scene.players.clone();
+    let npc = scene.registry.npcs.get_mut(&id).unwrap();
+    npc.hp = 1_000;
+    let now = Instant::now();
+    npc.recovers_at = Some(now);
+    assert!(!npc.recover(&online.lock(), now) && npc.hp == 1_006);
+    assert!(!npc.recover(&online.lock(), now) && npc.hp == 1_006);
+    let later = now + Duration::from_secs(1);
+    assert!(!npc.recover(&online.lock(), later) && npc.hp == 1_012);
+    // Until it is whole its space does not rest.
+    assert!(npc.is_recovering());
+    npc.hp = npc.max_hp;
+    assert!(!npc.is_recovering());
 }
 
 #[test]

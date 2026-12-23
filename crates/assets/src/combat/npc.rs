@@ -227,6 +227,41 @@ pub fn npc_skill_keeps_pace(hunting_zone_id: u16, template_id: u32, skill_id: u3
         .contains(&(hunting_zone_id, template_id, skill_id))
 }
 
+/// Whether an NPC keeps the HP it has lost when a fight is over
+/// (`combat/npc/keeps_wounds.tsv`); all others are whole again at once.
+pub fn npc_keeps_wounds(hunting_zone_id: u16, template_id: u32) -> bool {
+    static TABLE: OnceLock<HashSet<(u16, u32)>> = OnceLock::new();
+    let table = TABLE.get_or_init(|| {
+        let zones = rows(crate::tables::NPC_KEEPS_WOUNDS);
+        let npcs = zones.flat_map(|row| {
+            let zone = row.get(0);
+            let templates = row.text(1).split(',').map(|template| {
+                let template = template.parse();
+                let place = (row.name, row.line);
+                (
+                    zone,
+                    template.unwrap_or_else(|_| panic!("{place:?}: invalid NPC")),
+                )
+            });
+            templates.collect::<Vec<_>>()
+        });
+        npcs.collect()
+    });
+    table.contains(&(hunting_zone_id, template_id))
+}
+
+/// The share of its HP an NPC gains, or loses, every so many seconds, in a fight and out of it
+/// (`combat/npc/hp_recovery.tsv`).
+pub fn npc_hp_recovery(hunting_zone_id: u16, template_id: u32) -> Option<(f64, u64)> {
+    static TABLE: OnceLock<HashMap<(u16, u32), (f64, u64)>> = OnceLock::new();
+    let table = TABLE.get_or_init(|| {
+        rows(crate::tables::NPC_HP_RECOVERY)
+            .map(|row| ((row.get(0), row.get(1)), (row.get(2), row.get(3))))
+            .collect()
+    });
+    table.get(&(hunting_zone_id, template_id)).copied()
+}
+
 /// How near a target may be for the AI of an NPC of ordinary size to use a skill
 /// (`combat/npc/nearest_reach.tsv`).
 pub fn npc_nearest_reach(hunting_zone_id: u16, template_id: u32, skill_id: u32) -> f32 {

@@ -60,6 +60,8 @@ tables! {
     NPC_ELITE_TIERS => "combat/npc/elite_tiers.tsv",
     NPC_FIXED_SPEED_SKILLS => "combat/npc/fixed_speed_skills.tsv",
     NPC_HP_CHANGES => "combat/npc/hp_changes.tsv",
+    NPC_HP_RECOVERY => "combat/npc/hp_recovery.tsv",
+    NPC_KEEPS_WOUNDS => "combat/npc/keeps_wounds.tsv",
     NPC_NEAREST_REACH => "combat/npc/nearest_reach.tsv",
     NPC_PROJECTILES => "combat/npc/projectiles.tsv",
     NPC_REACTION_GUARDS => "combat/npc/reaction_guards.tsv",
